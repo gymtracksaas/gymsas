@@ -3,7 +3,7 @@ import Link from "next/link";
 import { Card } from "@/components/ui/card";
 import { Skeleton } from "@/components/ui/skeleton";
 import { ReminderButtons } from "../../deadlines/reminder-buttons";
-import { formatMad } from "@/lib/format";
+import { formatMad, formatSiteDate } from "@/lib/format";
 import { loadDashboardOverview } from "../../payments/data";
 import type { CashBucket, CashSummary } from "../../payments/summary-contracts";
 import { RenewButton } from "../../deadlines/checkout-triggers";
@@ -151,7 +151,7 @@ function DeadlineList({
                   {item.name}
                 </Link>
                 <time className="whitespace-nowrap text-sm text-muted-foreground tabular-nums" dateTime={item.date}>
-                  {item.date.split("-").reverse().join("/")}
+                  {formatSiteDate(item.date)}
                 </time>
               </div>
               <p className="min-w-0 text-xs break-words text-muted-foreground tabular-nums">

@@ -3,11 +3,8 @@ import {
   contractText,
   contractTimestamp,
   contractArray,
-  contractFail,
   type AdminRequestDependencies,
   requestAdminApi,
-  adminOrganizationPath,
-  requiredText,
 } from "./admin-client.ts";
 
 export interface OwnerInvitation {
@@ -16,10 +13,6 @@ export interface OwnerInvitation {
   readonly targetRole: string;
   readonly expiresAt: string;
   readonly createdAt: string;
-}
-
-export interface CreatedOwnerInvitation extends OwnerInvitation {
-  readonly token: string;
 }
 
 function normalizeOwnerInvitation(value: unknown): OwnerInvitation {
@@ -37,35 +30,6 @@ function normalizeOwnerInvitation(value: unknown): OwnerInvitation {
 export function normalizeOwnerInvitations(value: unknown): OwnerInvitation[] {
   return contractArray(value, "owner invitations").map((item) =>
     normalizeOwnerInvitation(item),
-  );
-}
-
-export function normalizeCreatedOwnerInvitation(
-  value: unknown,
-): CreatedOwnerInvitation {
-  const context = "created owner invitation";
-  const record = contractObject(value, context);
-  const token = contractText(record, "token", context);
-  if (!/^[A-Za-z0-9_-]+$/.test(token)) {
-    contractFail("created owner invitation has a non-base64url token.");
-  }
-  return { ...normalizeOwnerInvitation(record), token };
-}
-
-export function buildOwnerInvitationBody(email: string): { email: string } {
-  return { email: requiredText(email, "Owner email") };
-}
-
-export async function issueOwnerInvitation(
-  organizationId: string,
-  email: string,
-  deps: AdminRequestDependencies = {},
-): Promise<CreatedOwnerInvitation> {
-  return normalizeCreatedOwnerInvitation(
-    await requestAdminApi<unknown>(
-      `${adminOrganizationPath(organizationId)}/owner-invitations`,
-      { ...deps, method: "POST", body: buildOwnerInvitationBody(email) },
-    ),
   );
 }
 

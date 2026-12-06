@@ -85,10 +85,6 @@ export {
 } from "./admin-organizations.ts";
 export {
   type OwnerInvitation,
-  type CreatedOwnerInvitation,
   normalizeOwnerInvitations,
-  normalizeCreatedOwnerInvitation,
-  buildOwnerInvitationBody,
-  issueOwnerInvitation,
   revokeOwnerInvitation,
 } from "./admin-invitations.ts";

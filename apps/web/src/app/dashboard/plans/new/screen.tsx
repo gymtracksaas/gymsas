@@ -1,3 +1,4 @@
+import { createCustomerApiRequester } from "@/lib/api/customer-api";
 import { workspaceLinkClass } from "@/components/ui/link-styles";
 import { FormCancelLink, FormDialogBody } from "@/app/dashboard/_components/dashboard-form-dialog";
 
@@ -14,9 +15,10 @@ import { WorkspaceShell } from "../../_components/workspace-shell";
 export async function NewPlanScreen({ searchParams, inDialog = false }: { inDialog?: boolean; searchParams: Promise<{ organization?: string | string[] }> }) {
   const FormWorkspace = inDialog ? FormDialogBody : WorkspaceShell;
   const params = await searchParams;
-  const selection = await selectedOrganization(params.organization, "/dashboard/plans/new");
+  const request = createCustomerApiRequester();
+  const selection = await selectedOrganization(params.organization, "/dashboard/plans/new", request);
   if ("failure" in selection) return <PlanFailure failure={selection.failure} />;
-  const workspace = await planWorkspace(params.organization);
+  const workspace = await planWorkspace(params.organization, request);
   if ("failure" in workspace) return <PlanFailure failure={workspace.failure} />;
   const organization = workspace.organization;
   const plansHref = `/dashboard/plans?organization=${encodeURIComponent(organization.id)}`;

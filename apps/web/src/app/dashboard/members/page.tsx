@@ -35,7 +35,8 @@ interface SearchParams extends MemberListFilters {
 
 export default async function MembersPage({ searchParams }: { searchParams: Promise<SearchParams> }) {
   const params = await searchParams;
-  const selection = await selectedOrganization(params.organization, "/dashboard/members");
+  const request = createCustomerApiRequester();
+  const selection = await selectedOrganization(params.organization, "/dashboard/members", request);
   if ("failure" in selection) return <MemberFailure failure={selection.failure} />;
   if (typeof selection.organizationId !== "string" || !validUuid(selection.organizationId)) return <MemberFailure failure="validation" />;
 
@@ -55,7 +56,6 @@ export default async function MembersPage({ searchParams }: { searchParams: Prom
   if (q) query.set("q", q);
   if (siteId) query.set("siteId", siteId.toLowerCase());
   if (status) query.set("status", status);
-  const request = createCustomerApiRequester();
   const context = await request.getContext();
   if (!context.ok) return <MemberFailure failure={context.reason} />;
   const selectedId = selection.organizationId.toLowerCase();
