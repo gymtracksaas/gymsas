@@ -106,6 +106,28 @@ export function parseCiApplyRelease(args) {
   return { tag: filtered[1], sha: filtered[3], throughVersion, json };
 }
 
+export async function verifyReleaseRefsApi({ tag, sha, token, fetchImpl = fetch }) {
+  const headers = { 'PRIVATE-TOKEN': token, Accept: 'application/json' };
+  const base = 'https://gitlab.com/api/v4/projects/86933795/repository';
+  let branchRes;
+  let tagRes;
+  try {
+    [branchRes, tagRes] = await Promise.all([
+      fetchImpl(`${base}/branches/main`, { headers }),
+      fetchImpl(`${base}/tags/${encodeURIComponent(tag)}`, { headers }),
+    ]);
+  } catch {
+    stop('Could not verify the release refs on GitLab. Check operator Git access before retrying.');
+  }
+  if (!branchRes.ok || !tagRes.ok) {
+    stop('Could not verify the release refs on GitLab. Check operator Git access before retrying.');
+  }
+  const [branch, tagInfo] = await Promise.all([branchRes.json(), tagRes.json()]);
+  if (branch?.commit?.id !== sha || tagInfo?.commit?.id !== sha) {
+    stop('The approved SHA must match both the live GitLab main head and the release tag.');
+  }
+}
+
 export function verifyReleaseRefs({ tag, sha }, run = runTrustedProcess) {
   const tagRef = `refs/tags/${tag}`;
   const peeledRef = `${tagRef}^{}`;
@@ -312,7 +334,8 @@ export async function runCiProductionMigration(args, {
   verifyTarget = verifyMigrationTarget,
   creatorContract = migrationCreatorContracts.prod,
   readCandidate = readCandidateState,
-  verifyRefs = verifyReleaseRefs,
+  verifyRefs = null,
+  fetchImpl = fetch,
   openSql = defaultPlanSql,
   readManifest = readProdManifest,
   readSql = readMigrationSqlFile,
@@ -340,7 +363,13 @@ export async function runCiProductionMigration(args, {
     stop('Set MIGRATION_CA_FILE to the trusted Supabase database CA certificate in PEM format.');
   }
   const { hostname } = new URL(migrationDatabaseUrl);
-  verifyRefs({ tag: candidate.tag, sha: candidate.sha });
+  if (verifyRefs) {
+    await verifyRefs({ tag: candidate.tag, sha: candidate.sha });
+  } else if (env.GITLAB_RELEASE_TOKEN) {
+    await verifyReleaseRefsApi({ tag: candidate.tag, sha: candidate.sha, token: env.GITLAB_RELEASE_TOKEN, fetchImpl });
+  } else {
+    verifyReleaseRefs({ tag: candidate.tag, sha: candidate.sha });
+  }
 
   const planSql = openSql({ url: migrationDatabaseUrl, ca, hostname });
   let appliedHistory;

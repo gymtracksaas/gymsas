@@ -15,6 +15,7 @@ import {
   runProductionMigration,
   runProductionPlan,
   verifyReleaseRefs,
+  verifyReleaseRefsApi,
 } from './manual-prod.mjs';
 import { registeredMigrationVersions } from './verify-state.mjs';
 
@@ -352,4 +353,22 @@ test('ci-apply refuses unauthorized environments, skips when up to date, blocks 
   assert.equal(applied.summary.pending.length, 1);
   assert.match(applied.summary.receipt, /^\.cache\/migration-prod-prod-v1\.0\.0-/);
   assert.ok(events.includes('execute'));
+});
+
+test('verifyReleaseRefsApi validates matching main head and tag via GitLab HTTPS API', async () => {
+  const okFetch = async (url) => {
+    if (url.endsWith('/branches/main')) return Response.json({ commit: { id: sha } });
+    if (url.endsWith(`/tags/${tag}`)) return Response.json({ commit: { id: sha } });
+    throw new Error(`unexpected ${url}`);
+  };
+  await assert.doesNotReject(() => verifyReleaseRefsApi({ tag, sha, token: 'tok', fetchImpl: okFetch }));
+
+  const mismatchFetch = async (url) => {
+    if (url.endsWith('/branches/main')) return Response.json({ commit: { id: 'b'.repeat(40) } });
+    return Response.json({ commit: { id: sha } });
+  };
+  await assert.rejects(() => verifyReleaseRefsApi({ tag, sha, token: 'tok', fetchImpl: mismatchFetch }), /must match both/);
+
+  const errorFetch = async () => new Response('', { status: 401 });
+  await assert.rejects(() => verifyReleaseRefsApi({ tag, sha, token: 'tok', fetchImpl: errorFetch }), /Could not verify/);
 });
