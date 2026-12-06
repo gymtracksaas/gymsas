@@ -2,11 +2,22 @@
 
 Authoritative end-to-end procedure for rolling out a reviewed Gymtrack revision to production (`www.gymtrack.space`, `api.gymtrack.space`, and the single PROD Supabase project).
 
-## 1. Authorization model ("One OK")
+## 1. Authorization model ("One OK" & CircleCI `main` CD)
 
-Production releases are never automatic. They start **only** when the owner explicitly authorizes a specific release in the conversation (naming the release MR / `develop` SHA or an already-merged `main` SHA).
+Production releases start **only** when a Maintainer merges a validated `develop` revision into protected `main` (push-blocked on GitLab) or explicitly authorizes a manual operator rollout.
 
-Once authorized for that release, the rollout agent acts as an authorized team operator and executes **end-to-end without repeated confirmation prompts**:
+### Automated CircleCI `main` rollout (default path)
+
+Merging `develop → main` triggers CircleCI (`protected-branch-validation` in [.circleci/config.yml](../../.circleci/config.yml)) via a `main`-only GitLab webhook and CircleCI trigger filter:
+
+1. **Validation (`validation-gate`):** Runs unskipped `web-validation`, `api-unit-validation`, `api-e2e-validation`, `delivery-validation` (contract, `lint:tests`, `knip`, `test:delivery`, migration history), `database-validation` (isolated PG 17 RLS), and `member-browser-validation` (4 shards) with zero hosted credentials and zero caches.
+2. **Tag & PROD SQL (`prod-tag-and-sql`, context `gymtrack-prod-release`):** Computes/creates the next immutable `prod-vX.Y.Z` tag via [prod-rollout.mjs](../../scripts/delivery/prod-rollout.mjs), runs locked CI SQL apply via [manual-prod.mjs](../../scripts/db/manual-prod.mjs) (`--ci-apply`, which verifies target/creator/TLS/checksums and refuses destructive DDL automatically), and verifies `gymtrack_runtime` via [verify-api-runtime.mjs](../../scripts/db/verify-api-runtime.mjs).
+3. **Stage & Smoke (`prod-stage-and-smoke`):** Confirms `autoAssignCustomDomains === false` and zero deploy hooks on both Vercel projects, records baseline IDs, stages API & Web (`vercel deploy --prod --skip-domain`), and runs staged protection + public + authenticated synthetic Owner smoke before any domain moves.
+4. **Promote & Record (`prod-promote-and-record`):** Re-checks baseline IDs, promotes API then Web sequentially, verifies both custom domain aliases (`api.gymtrack.space`, `www.gymtrack.space`), runs live public + authenticated smoke, and publishes the secret-free release record to the **GitLab Release** on `prod-vX.Y.Z`.
+
+For destructive/locking SQL (which `--ci-apply` blocks automatically) or manual recovery, use the supervised operator commands below.
+
+Once authorized for a manual release, the rollout agent acts as an authorized team operator and executes **end-to-end without repeated confirmation prompts**:
 
 - Reads the approved local PROD env file as data via Node env-file support (never sources, prints, logs, or commits credentials or env values).
 - Executes merge, CI verification, tagging, PROD SQL migration, Vercel staging, staged smoke, promotion, live public + authenticated smoke, and GitLab Release recording in order.

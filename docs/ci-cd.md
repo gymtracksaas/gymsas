@@ -2,10 +2,10 @@
 
 GitLab hosts `trackgym101/gymsas` with **Pipelines must succeed** enabled and
 skipped pipelines disallowed. Native GitLab jobs are disabled
-([.gitlab-ci.yml](../.gitlab-ci.yml)). GitHub Actions and Blacksmith provide the required
-validation. CircleCI triggers are paused. Use the
-[full GitHub validation procedure](#full-github-validation) to verify
-the exact revision before merging.
+([.gitlab-ci.yml](../.gitlab-ci.yml)). Validation and release execution are split by branch:
+
+- **Feature branches & `develop`:** GitHub Actions + Blacksmith ([full GitHub validation](#full-github-validation)) via `pnpm ci:run`.
+- **`main` (production releases):** CircleCI only ([.circleci/config.yml](../.circleci/config.yml)), triggered exclusively on `main` push by a `main`-filtered GitLab webhook and CircleCI trigger filter. After `validation-gate` passes, CircleCI runs the automated production rollout (`prod-tag-and-sql` → `prod-stage-and-smoke` → `prod-promote-and-record`) using the isolated `gymtrack-prod-release` context.
 
 ## Full GitHub validation
 

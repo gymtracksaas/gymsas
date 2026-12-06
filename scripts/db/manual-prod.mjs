@@ -22,6 +22,34 @@ const releaseRemote = 'git@gitlab.com:trackgym101/gymsas.git';
 const mainRef = 'refs/heads/main';
 const usage = 'Usage: db:apply:prod --release <prod-vTAG> --sha <full SHA> --from <empty or version> --through <version>';
 const planUsage = 'Usage: db:plan:prod --release <prod-vTAG> --sha <full SHA> [--through <version>]';
+const ciApplyUsage = 'Usage: manual-prod.mjs --ci-apply --release <prod-vTAG> --sha <full SHA> [--through <version>] [--json]';
+
+const destructiveSqlPatterns = [
+  { label: 'DROP TABLE/COLUMN/SCHEMA/DATABASE/FUNCTION/TRIGGER/CONSTRAINT', regex: /\bDROP\s+(?:TABLE|COLUMN|SCHEMA|DATABASE|FUNCTION|TRIGGER|CONSTRAINT)\b/i },
+  { label: 'TRUNCATE', regex: /\bTRUNCATE\b/i },
+  { label: 'ALTER COLUMN TYPE', regex: /\bALTER\s+TABLE\b[\s\S]{0,120}\bALTER\s+COLUMN\b[\s\S]{0,80}\bTYPE\b/i },
+];
+
+function stripSqlComments(sql) {
+  return sql.replace(/\/\*[\s\S]*?\*\//g, ' ').replace(/--[^\n]*/g, ' ');
+}
+
+function readMigrationSqlFile(name) {
+  return readFileSync(new URL(`../../supabase/migrations/${name}`, import.meta.url), 'utf8');
+}
+
+export function detectDestructiveSql(pendingEntries, readSql = readMigrationSqlFile) {
+  const findings = [];
+  for (const entry of pendingEntries) {
+    const cleaned = stripSqlComments(readSql(entry.name));
+    for (const pattern of destructiveSqlPatterns) {
+      if (pattern.regex.test(cleaned)) {
+        findings.push({ name: entry.name, pattern: pattern.label });
+      }
+    }
+  }
+  return findings;
+}
 
 function stop(message) {
   throw Object.assign(new Error(message), { operatorMessage: message });
@@ -55,6 +83,27 @@ export function parsePlanRelease(args) {
   const throughVersion = args.length === 7 ? args[6] : versions.at(-1);
   if (!versions.includes(throughVersion)) stop('Use a registered migration boundary.');
   return { tag: args[2], sha: args[4], throughVersion };
+}
+
+export function parseCiApplyRelease(args) {
+  if (!Array.isArray(args) || args[0] !== '--ci-apply') stop(ciApplyUsage);
+  let json = false;
+  const filtered = [];
+  for (let i = 1; i < args.length; i += 1) {
+    if (args[i] === '--json') json = true;
+    else filtered.push(args[i]);
+  }
+  if ((filtered.length !== 4 && filtered.length !== 6)
+    || filtered[0] !== '--release' || filtered[2] !== '--sha'
+    || !/^prod-v[0-9]+(?:[.-][0-9A-Za-z]+)*$/.test(filtered[1])
+    || !/^[0-9a-f]{40}$/.test(filtered[3])
+    || (filtered.length === 6 && filtered[4] !== '--through')) {
+    stop(ciApplyUsage);
+  }
+  const versions = registeredMigrationVersions();
+  const throughVersion = filtered.length === 6 ? filtered[5] : versions.at(-1);
+  if (!versions.includes(throughVersion)) stop('Use a registered migration boundary.');
+  return { tag: filtered[1], sha: filtered[3], throughVersion, json };
 }
 
 export function verifyReleaseRefs({ tag, sha }, run = runTrustedProcess) {
@@ -257,8 +306,129 @@ export async function runProductionPlan(args, {
   }
 }
 
+export async function runCiProductionMigration(args, {
+  env = process.env,
+  execute = applyCutoverPrefix,
+  verifyTarget = verifyMigrationTarget,
+  creatorContract = migrationCreatorContracts.prod,
+  readCandidate = readCandidateState,
+  verifyRefs = verifyReleaseRefs,
+  openSql = defaultPlanSql,
+  readManifest = readProdManifest,
+  readSql = readMigrationSqlFile,
+} = {}) {
+  if (env.CIRCLECI !== 'true' || env.CIRCLE_BRANCH !== 'main' || env.GYMTRACK_PROD_CI_APPLY !== '1') {
+    stop('CI PROD migrations require an authorized CircleCI main release job.');
+  }
+  const candidate = parseCiApplyRelease(args);
+  const migrationDatabaseUrl = env.MIGRATION_DATABASE_URL;
+  let projectRef;
+  try {
+    projectRef = verifyTarget('prod', { targetEnv: 'prod', migrationDatabaseUrl });
+  } catch (error) {
+    stop(error.message);
+  }
+  if (!creatorContract.verified) stop('The PROD migration creator contract is unverified.');
+  if (buildCandidate(readCandidate()).sha !== candidate.sha) {
+    stop('Check out the exact approved release SHA before applying PROD migrations.');
+  }
+  let ca;
+  try {
+    ca = readFileSync(env.MIGRATION_CA_FILE, 'utf8');
+    new X509Certificate(ca);
+  } catch {
+    stop('Set MIGRATION_CA_FILE to the trusted Supabase database CA certificate in PEM format.');
+  }
+  const { hostname } = new URL(migrationDatabaseUrl);
+  verifyRefs({ tag: candidate.tag, sha: candidate.sha });
+
+  const planSql = openSql({ url: migrationDatabaseUrl, ca, hostname });
+  let appliedHistory;
+  try {
+    appliedHistory = await readHistoryReadOnly(planSql);
+  } finally {
+    await planSql.end({ timeout: 5 });
+  }
+
+  let plan;
+  try {
+    plan = buildMigrationPlan({
+      manifest: readManifest(), appliedHistory, throughVersion: candidate.throughVersion,
+    });
+  } catch (error) {
+    stop(`PROD migration plan refused: ${error.message}`);
+  }
+
+  const from = appliedHistory.at(-1) ?? 'empty';
+  if (plan.pending.length === 0) {
+    return {
+      skipped: true,
+      projectRef,
+      tag: candidate.tag,
+      sha: candidate.sha,
+      from,
+      throughVersion: plan.boundary,
+      pending: [],
+      receipt: null,
+      json: candidate.json,
+    };
+  }
+
+  if (env.GYMTRACK_ALLOW_DESTRUCTIVE_SQL !== '1') {
+    const destructive = detectDestructiveSql(plan.pending, readSql);
+    if (destructive.length > 0) {
+      const detail = destructive.map((item) => `${item.name} (${item.pattern})`).join(', ');
+      stop(`Refusing automatic CI apply for destructive or locking SQL: ${detail}. Take a pg_dump backup and run manual db:apply:prod.`);
+    }
+  }
+
+  const release = {
+    tag: candidate.tag,
+    sha: candidate.sha,
+    from,
+    throughVersion: plan.boundary,
+    projectRef,
+  };
+  const receipt = `.cache/migration-prod-${release.tag}-${release.throughVersion}-${randomUUID()}.json`;
+  mkdirSync('.cache', { recursive: true });
+  await execute({
+    environment: 'prod',
+    creatorContract,
+    throughVersion: release.throughVersion,
+    release,
+    receipt,
+    ...(release.throughVersion < receiptInvariantVersion && { verifyBoundary: verifyCatalogAtBoundary }),
+    openSql: () => openSql({ url: migrationDatabaseUrl, ca, hostname }),
+  });
+
+  const postSql = openSql({ url: migrationDatabaseUrl, ca, hostname });
+  let postHistory;
+  try {
+    postHistory = await readHistoryReadOnly(postSql);
+  } finally {
+    await postSql.end({ timeout: 5 });
+  }
+  const postHead = postHistory.at(-1) ?? 'empty';
+  if (postHead !== plan.boundary) {
+    stop(`Post-apply PROD ledger head (${postHead}) did not match expected boundary (${plan.boundary}).`);
+  }
+
+  return {
+    skipped: false,
+    projectRef,
+    tag: candidate.tag,
+    sha: candidate.sha,
+    from,
+    throughVersion: plan.boundary,
+    pending: plan.pending,
+    receipt,
+    json: candidate.json,
+  };
+}
+
 export async function main(args = process.argv.slice(2), deps = {}) {
   if (args[0] === '--plan') return { mode: 'plan', summary: await runProductionPlan(args, deps) };
+  if (args[0] === '--ci-apply') return { mode: 'ci-apply', summary: await runCiProductionMigration(args, deps) };
   return { mode: 'apply', receipt: await runProductionMigration(args, deps) };
 }
 
@@ -266,7 +436,12 @@ if (process.argv[1] && import.meta.url === pathToFileURL(resolve(process.argv[1]
   try {
     const result = await main();
     if (result.mode === 'plan') console.log(formatProductionPlan(result.summary));
-    else console.log(`PROD migration boundary verified. Receipt ${result.receipt}`);
+    else if (result.mode === 'ci-apply') {
+      const { json, ...summary } = result.summary;
+      if (json) console.log(JSON.stringify(summary));
+      else if (summary.skipped) console.log(`PROD migration boundary ${summary.throughVersion} already applied (0 pending).`);
+      else console.log(`PROD migration boundary verified (${summary.from} -> ${summary.throughVersion}). Receipt ${summary.receipt}`);
+    } else console.log(`PROD migration boundary verified. Receipt ${result.receipt}`);
   } catch (error) {
     console.error(error?.operatorMessage ?? 'PROD migration stopped or the outcome is uncertain. Inspect live history and catalog before retrying. Credential details suppressed.');
     process.exitCode = 1;

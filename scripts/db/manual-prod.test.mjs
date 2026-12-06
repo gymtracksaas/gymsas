@@ -5,10 +5,13 @@ import { join } from 'node:path';
 import { rootCertificates } from 'node:tls';
 import test from 'node:test';
 import {
+  detectDestructiveSql,
   formatProductionPlan,
   main,
+  parseCiApplyRelease,
   parsePlanRelease,
   parseRelease,
+  runCiProductionMigration,
   runProductionMigration,
   runProductionPlan,
   verifyReleaseRefs,
@@ -257,4 +260,96 @@ test('plan fails closed on CI, target, contract, checkout SHA, TLS CA, refs and 
     /not a prefix/,
   );
   assert.deepEqual(events, ['refs', 'begin', 'regclass', 'history', 'commit', 'end']);
+});
+
+test('ci-apply argument parsing validates tag, sha, optional boundary, and json flag', () => {
+  assert.deepEqual(parseCiApplyRelease(['--ci-apply', '--release', tag, '--sha', sha]), {
+    tag, sha, throughVersion: boundary, json: false,
+  });
+  assert.deepEqual(parseCiApplyRelease(['--ci-apply', '--release', tag, '--sha', sha, '--through', boundary, '--json']), {
+    tag, sha, throughVersion: boundary, json: true,
+  });
+  for (const invalid of [
+    ['--plan', '--release', tag, '--sha', sha],
+    ['--ci-apply', '--release', 'develop', '--sha', sha],
+    ['--ci-apply', '--release', tag, '--sha', '1234'],
+    ['--ci-apply', '--release', tag, '--sha', sha, '--through', '99991001000000'],
+  ]) {
+    assert.throws(() => parseCiApplyRelease(invalid));
+  }
+});
+
+test('destructive SQL detector flags DROP, TRUNCATE, and ALTER COLUMN TYPE while ignoring comments', () => {
+  const safe = detectDestructiveSql([{ name: 'a.sql' }], () => '-- DROP TABLE app.customers;\n/* TRUNCATE app.customers; */\nALTER POLICY p ON app.customers USING (true);');
+  assert.deepEqual(safe, []);
+  const dropped = detectDestructiveSql([{ name: 'b.sql' }], () => 'DROP TABLE app.customers;');
+  assert.equal(dropped.length, 1);
+  const truncated = detectDestructiveSql([{ name: 'c.sql' }], () => 'TRUNCATE app.customers;');
+  assert.equal(truncated.length, 1);
+  const altered = detectDestructiveSql([{ name: 'd.sql' }], () => 'ALTER TABLE app.customers ALTER COLUMN phone TYPE varchar(20);');
+  assert.equal(altered.length, 1);
+});
+
+test('ci-apply refuses unauthorized environments, skips when up to date, blocks destructive SQL, and verifies post-apply head', async (t) => {
+  const caFile = planCaFile(t);
+  const ciArgs = ['--ci-apply', '--release', tag, '--sha', sha, '--json'];
+  const ciEnv = {
+    CIRCLECI: 'true',
+    CIRCLE_BRANCH: 'main',
+    GYMTRACK_PROD_CI_APPLY: '1',
+    MIGRATION_DATABASE_URL: migrationUrl,
+    MIGRATION_CA_FILE: caFile,
+  };
+
+  for (const badEnv of [
+    { ...ciEnv, CIRCLECI: 'false' },
+    { ...ciEnv, CIRCLE_BRANCH: 'develop' },
+    { ...ciEnv, GYMTRACK_PROD_CI_APPLY: '0' },
+  ]) {
+    await assert.rejects(
+      runCiProductionMigration(ciArgs, planDeps(caFile, [], [], { env: badEnv })),
+      /authorized CircleCI main/,
+    );
+  }
+
+  const skipped = await runCiProductionMigration(ciArgs, planDeps(caFile, versions, [], {
+    env: ciEnv,
+    execute: () => assert.fail('must not execute when zero pending'),
+  }));
+  assert.equal(skipped.skipped, true);
+  assert.equal(skipped.from, boundary);
+  assert.equal(skipped.throughVersion, boundary);
+  assert.deepEqual(skipped.pending, []);
+
+  await assert.rejects(
+    runCiProductionMigration(ciArgs, planDeps(caFile, versions.slice(0, -1), [], {
+      env: ciEnv,
+      readSql: () => 'DROP TABLE app.customers;',
+      execute: () => assert.fail('must block destructive SQL before execute'),
+    })),
+    /destructive or locking SQL/,
+  );
+
+  let openCalls = 0;
+  const events = [];
+  const applied = await main(ciArgs, {
+    ...planDeps(caFile, [], events, { env: ciEnv }),
+    readSql: () => 'ALTER POLICY p ON app.customers USING (true);',
+    openSql: () => {
+      openCalls += 1;
+      return mockPlanSql(openCalls === 1 ? versions.slice(0, -1) : versions, events);
+    },
+    execute: (options) => {
+      events.push('execute');
+      assert.equal(options.release.from, versions.at(-2));
+      assert.equal(options.release.throughVersion, boundary);
+    },
+  });
+  assert.equal(applied.mode, 'ci-apply');
+  assert.equal(applied.summary.skipped, false);
+  assert.equal(applied.summary.from, versions.at(-2));
+  assert.equal(applied.summary.throughVersion, boundary);
+  assert.equal(applied.summary.pending.length, 1);
+  assert.match(applied.summary.receipt, /^\.cache\/migration-prod-prod-v1\.0\.0-/);
+  assert.ok(events.includes('execute'));
 });

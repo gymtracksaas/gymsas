@@ -1,24 +1,10 @@
 version: 2.1
 
-# Validation uses GitLab branch pushes. MR-only trigger filtering is deferred;
-# preserve protected push coverage. See docs/agents/circleci-cutover.md.
 jobs:
-  # The application checks are split into independent jobs so the serial
-  # `pnpm check` chain no longer determines the workflow wall time. Every job
-  # repeats the checkout, toolchain and install guards, and only
-  # `web-validation` writes the pnpm store cache.
   web-validation:
-    parameters:
-      use_feature_cache:
-        type: boolean
-        default: false
     docker:
       - image: node:24.18.0-bookworm
     resource_class: small
-    # The store cache is branch-scoped and discarded after a week: it is a
-    # convenience for repeat pushes, not a durable artifact.
-    retention:
-      caches: 7d
     steps:
       - checkout
       - run:
@@ -37,24 +23,9 @@ jobs:
             corepack enable
             test "$(pnpm --version)" = "11.15.0"
             pnpm config set store-dir /tmp/pnpm-store
-      - when:
-          condition: << parameters.use_feature_cache >>
-          steps:
-            - restore_cache:
-                name: Restore pnpm store
-                keys:
-                  - pnpm-v2-untrusted-{{ .Branch }}-linux-{{ arch }}-node24.18.0-pnpm11.15.0-{{ checksum "package.json" }}-{{ checksum "pnpm-lock.yaml" }}-{{ checksum "pnpm-workspace.yaml" }}
       - run:
           name: Install frozen application dependencies
           command: pnpm install --frozen-lockfile
-      - when:
-          condition: << parameters.use_feature_cache >>
-          steps:
-            - save_cache:
-                name: Save pnpm store
-                key: pnpm-v2-untrusted-{{ .Branch }}-linux-{{ arch }}-node24.18.0-pnpm11.15.0-{{ checksum "package.json" }}-{{ checksum "pnpm-lock.yaml" }}-{{ checksum "pnpm-workspace.yaml" }}
-                paths:
-                  - /tmp/pnpm-store
       - run:
           name: Lint web
           command: pnpm --filter web lint
@@ -69,10 +40,6 @@ jobs:
           command: pnpm --filter web build
 
   api-unit-validation:
-    parameters:
-      use_feature_cache:
-        type: boolean
-        default: false
     docker:
       - image: node:24.18.0-bookworm
     resource_class: small
@@ -94,13 +61,6 @@ jobs:
             corepack enable
             test "$(pnpm --version)" = "11.15.0"
             pnpm config set store-dir /tmp/pnpm-store
-      - when:
-          condition: << parameters.use_feature_cache >>
-          steps:
-            - restore_cache:
-                name: Restore pnpm store
-                keys:
-                  - pnpm-v2-untrusted-{{ .Branch }}-linux-{{ arch }}-node24.18.0-pnpm11.15.0-{{ checksum "package.json" }}-{{ checksum "pnpm-lock.yaml" }}-{{ checksum "pnpm-workspace.yaml" }}
       - run:
           name: Install frozen application dependencies
           command: pnpm install --frozen-lockfile
@@ -118,10 +78,6 @@ jobs:
           command: pnpm --filter api build
 
   api-e2e-validation:
-    parameters:
-      use_feature_cache:
-        type: boolean
-        default: false
     docker:
       - image: node:24.18.0-bookworm
     resource_class: small
@@ -143,13 +99,6 @@ jobs:
             corepack enable
             test "$(pnpm --version)" = "11.15.0"
             pnpm config set store-dir /tmp/pnpm-store
-      - when:
-          condition: << parameters.use_feature_cache >>
-          steps:
-            - restore_cache:
-                name: Restore pnpm store
-                keys:
-                  - pnpm-v2-untrusted-{{ .Branch }}-linux-{{ arch }}-node24.18.0-pnpm11.15.0-{{ checksum "package.json" }}-{{ checksum "pnpm-lock.yaml" }}-{{ checksum "pnpm-workspace.yaml" }}
       - run:
           name: Install frozen application dependencies
           command: pnpm install --frozen-lockfile
@@ -158,10 +107,6 @@ jobs:
           command: pnpm --filter api test:e2e
 
   delivery-validation:
-    parameters:
-      use_feature_cache:
-        type: boolean
-        default: false
     docker:
       - image: node:24.18.0-bookworm
     resource_class: small
@@ -181,17 +126,9 @@ jobs:
             set -eu
             test "$(node --version)" = "v24.18.0"
             corepack enable
-            # Focused-check tests invoke pnpm from temporary projects without a packageManager pin.
             corepack prepare pnpm@11.15.0 --activate
             test "$(pnpm --version)" = "11.15.0"
             pnpm config set store-dir /tmp/pnpm-store
-      - when:
-          condition: << parameters.use_feature_cache >>
-          steps:
-            - restore_cache:
-                name: Restore pnpm store
-                keys:
-                  - pnpm-v2-untrusted-{{ .Branch }}-linux-{{ arch }}-node24.18.0-pnpm11.15.0-{{ checksum "package.json" }}-{{ checksum "pnpm-lock.yaml" }}-{{ checksum "pnpm-workspace.yaml" }}
       - run:
           name: Install frozen application dependencies
           command: pnpm install --frozen-lockfile
@@ -201,6 +138,12 @@ jobs:
       - run:
           name: Validate the customer API contract
           command: pnpm check:contract
+      - run:
+          name: Lint test hygiene
+          command: pnpm lint:tests
+      - run:
+          name: Check unused exports and files
+          command: pnpm knip
       - run:
           name: Delivery and script validation
           command: pnpm test:delivery
@@ -215,15 +158,8 @@ jobs:
             node scripts/db/check-history.mjs --prefetched develop main
 
   database-validation:
-    parameters:
-      use_feature_cache:
-        type: boolean
-        default: false
     docker:
       - image: postgres:17.11-bookworm
-    # Batch 3 measured this job on `medium` and rejected it: 220.6 s versus
-    # 216.2-226.3 s on `small`, i.e. inside run-to-run variance, at twice the
-    # credit rate. Keep `small`; a wall gain has not been demonstrated.
     resource_class: small
     working_directory: /workspace/gymtrack
     steps:
@@ -242,29 +178,6 @@ jobs:
             test -n "${CIRCLE_SHA1:-}"
             test "$actual" = "$CIRCLE_SHA1"
             printf 'CircleCI checkout verified: %s\n' "$actual"
-      - when:
-          condition: << parameters.use_feature_cache >>
-          steps:
-            - run:
-                name: Classify the complete feature diff
-                command: |
-                  set -eu
-                  if ! bash scripts/ci/database-validation-diff.sh "$CIRCLE_SHA1" > /tmp/database-decision; then
-                    printf 'ran %s - classifier-unavailable\n' "$CIRCLE_SHA1" > /tmp/database-decision
-                  fi
-                  if grep -q '^skipped ' /tmp/database-decision; then
-                    printf 'skipped — eligible diff\n'
-                    cp /tmp/database-decision /tmp/database-skip-receipt
-                  fi
-            - store_artifacts:
-                path: /tmp/database-skip-receipt
-                destination: database-skip-receipt
-            - run:
-                name: End eligible feature database job
-                command: |
-                  if test -f /tmp/database-skip-receipt; then
-                    circleci-agent step halt
-                  fi
       - run:
           name: Install pinned application toolchain
           command: |
@@ -274,13 +187,6 @@ jobs:
             corepack enable
             test "$(pnpm --version)" = "11.15.0"
             pnpm config set store-dir /tmp/pnpm-store
-      - when:
-          condition: << parameters.use_feature_cache >>
-          steps:
-            - restore_cache:
-                name: Restore pnpm store
-                keys:
-                  - pnpm-v2-untrusted-{{ .Branch }}-linux-{{ arch }}-node24.18.0-pnpm11.15.0-{{ checksum "package.json" }}-{{ checksum "pnpm-lock.yaml" }}-{{ checksum "pnpm-workspace.yaml" }}
       - run:
           name: Install frozen application dependencies
           command: pnpm install --frozen-lockfile --prefer-offline --filter api...
@@ -290,47 +196,19 @@ jobs:
             set -o pipefail
             set -eu
             ./scripts/db/test-isolated.sh 2>&1 | tee /tmp/isolated-acceptance.log
-            if test -f /tmp/database-decision; then
-              cp /tmp/database-decision /tmp/database-run-receipt
-              cat /tmp/database-run-receipt
-            fi
-      - store_artifacts:
-          path: /tmp/database-run-receipt
-          destination: database-run-receipt
-      # The acceptance output is stored as an artifact, ALWAYS, so a failing
-      # job is diagnosable from the artifact store. The job log itself is not
-      # retrievable with the project token, so a stored copy is the only
-      # channel a reviewer has to read a demonstrated failure.
       - store_artifacts:
           path: /tmp/isolated-acceptance.log
           destination: database-validation
           when: always
 
-  # The disposable Member browser acceptance journey. It reuses the existing
-  # synthetic runner, which builds both applications and starts its own
-  # loopback PostgreSQL cluster, auth server and web/API origins. The image
-  # supplies PostgreSQL 17.11 but no browser runtime, so the job installs the
-  # pinned Chromium build and its OS libraries explicitly instead of assuming
-  # them. It never reads a hosted credential or shared database.
-  #
-  # `initdb` refuses to run as root, so the journey runs as the image's
-  # unprivileged `postgres` account, which owns the checkout for that step.
-  # Nothing is made world-writable and both long steps are time-bounded; a
-  # failed prerequisite or a nonzero runner exit fails the job.
   member-browser-validation:
-    retention:
-      caches: 7d
     parameters:
-      use_feature_cache:
-        type: boolean
-        default: false
       shards:
         type: integer
-        default: 1
+        default: 4
     parallelism: << parameters.shards >>
     docker:
       - image: postgres:17.11-bookworm
-    # The production-mode web build within browser acceptance exited 137 on small.
     resource_class: medium
     working_directory: /workspace/gymtrack
     steps:
@@ -358,25 +236,9 @@ jobs:
             corepack enable
             test "$(pnpm --version)" = "11.15.0"
             pnpm config set store-dir /tmp/pnpm-store
-      - when:
-          condition: << parameters.use_feature_cache >>
-          steps:
-            - restore_cache:
-                name: Restore pnpm store
-                keys:
-                  - pnpm-v2-untrusted-{{ .Branch }}-linux-{{ arch }}-node24.18.0-pnpm11.15.0-{{ checksum "package.json" }}-{{ checksum "pnpm-lock.yaml" }}-{{ checksum "pnpm-workspace.yaml" }}
       - run:
           name: Install frozen application dependencies
           command: pnpm install --frozen-lockfile --prefer-offline
-      - when:
-          condition: << parameters.use_feature_cache >>
-          steps:
-            - run:
-                name: Identify browser cache version
-                command: node -p "require('@playwright/test/package.json').version" > /tmp/member-playwright-version
-            - restore_cache:
-                keys:
-                  - chromium-v1-untrusted-{{ .Branch }}-postgres17.11-bookworm-{{ arch }}-{{ checksum "/tmp/member-playwright-version" }}
       - run:
           name: Install browser and PostgreSQL prerequisites
           command: |
@@ -390,13 +252,6 @@ jobs:
               pnpm exec playwright install --with-deps chromium </dev/null
             PLAYWRIGHT_BROWSERS_PATH=/tmp/playwright-browsers node -e "const {chromium}=require('@playwright/test'); (async()=>{const browser=await chromium.launch(); await browser.close();})().catch(error=>{console.error(error);process.exitCode=1;});"
           no_output_timeout: 20m
-      - when:
-          condition: << parameters.use_feature_cache >>
-          steps:
-            - save_cache:
-                key: chromium-v1-untrusted-{{ .Branch }}-postgres17.11-bookworm-{{ arch }}-{{ checksum "/tmp/member-playwright-version" }}
-                paths:
-                  - /tmp/playwright-browsers
       - run:
           name: Prepare browser acceptance directories
           command: |
@@ -415,9 +270,6 @@ jobs:
           name: Member browser acceptance
           command: |
             set -eu
-            # The disposable cluster is initialised as the unprivileged
-            # account, so the checkout must belong to it for the build output.
-            # The path is never made world-writable.
             chown -R postgres:postgres /workspace/gymtrack
             node_index="${CIRCLE_NODE_INDEX:-0}"
             node_total="${CIRCLE_NODE_TOTAL:-1}"
@@ -427,10 +279,6 @@ jobs:
             if [ "$node_total" -gt 1 ]; then
               shard_args+=("--parallel-builds" "--shard=$((node_index + 1))/$node_total")
             fi
-            # The deadline wraps the runner itself, so the termination signal
-            # reaches the journey process tree directly instead of stopping at
-            # the user switch. TERM first, SIGKILL after a bounded grace; an
-            # expired deadline exits 124 and fails the step.
             runuser -u postgres -- env \
               HOME=/tmp/member-browser-home \
               PLAYWRIGHT_BROWSERS_PATH=/tmp/playwright-browsers \
@@ -447,221 +295,167 @@ jobs:
           destination: member-browser-validation
           when: always
 
-  # Candidate cumulative catalog generator.
-  #
-  # The catalogs under scripts/db/catalogs are GENERATED artifacts: they
-  # record what a live PostgreSQL actually has after the migrations are
-  # applied, so they cannot be hand-written. This job produces the candidate
-  # for an unmerged branch from the real ordered SQL history and stores it as
-  # an artifact a human can review and commit.
-  #
-  # It is deliberately separate from validation: database-validation still
-  # checks the COMMITTED expectations, this job never rewrites them and never
-  # validates them. It runs on unmerged branches only.
-  candidate-catalog:
-    parameters:
-      use_feature_cache:
-        type: boolean
-        default: false
-    docker:
-      - image: postgres:17.11-bookworm
-    resource_class: small
-    working_directory: /workspace/gymtrack
-    steps:
-      - run:
-          name: Install checkout and toolchain prerequisites
-          command: |
-            set -eu
-            apt-get update -qq
-            apt-get install -y -qq git openssh-client ca-certificates curl xz-utils
-      - checkout
-      - run:
-          name: Verify checkout revision
-          command: |
-            set -eu
-            actual="$(git rev-parse HEAD)"
-            test -n "${CIRCLE_SHA1:-}"
-            test "$actual" = "$CIRCLE_SHA1"
-            printf 'CircleCI checkout verified: %s\n' "$actual"
-      - run:
-          name: Install pinned application toolchain
-          command: |
-            set -eu
-            bash scripts/ci/install-node.sh
-            test "$(node --version)" = "v24.18.0"
-            corepack enable
-            test "$(pnpm --version)" = "11.15.0"
-            pnpm config set store-dir /tmp/pnpm-store
-      - when:
-          condition: << parameters.use_feature_cache >>
-          steps:
-            - restore_cache:
-                name: Restore pnpm store
-                keys:
-                  - pnpm-v2-untrusted-{{ .Branch }}-linux-{{ arch }}-node24.18.0-pnpm11.15.0-{{ checksum "package.json" }}-{{ checksum "pnpm-lock.yaml" }}-{{ checksum "pnpm-workspace.yaml" }}
-      - run:
-          name: Install frozen application dependencies
-          command: pnpm install --frozen-lockfile
-      - run:
-          name: Fetch the protected branch refs the frozen-catalog guard reads
-          command: |
-            set -eu
-            git fetch --no-tags origin +refs/heads/develop:refs/remotes/origin/develop +refs/heads/main:refs/remotes/origin/main
-      - run:
-          name: Prepare the non-root generation account
-          command: |
-            set -eu
-            # initdb refuses to run as root, and the generator must not run as
-            # root either. The account that runs the generation OWNS the
-            # checkout, so git's ownership check is satisfied legitimately:
-            # no ownership-check override and no world-writable path.
-            id postgres
-            chown -R postgres:postgres /workspace/gymtrack
-            runuser -u postgres -- id -u
-      - run:
-          name: Generate the candidate cumulative catalog
-          command: |
-            set -eu
-            runuser -u postgres -- node scripts/db/regenerate-candidate-catalogs.mjs
-            runuser -u postgres -- git --no-pager diff --stat -- scripts/db/catalogs || true
-      - run:
-          name: Verify the generated catalog describes the migration
-          command: |
-            set -eu
-            # Every candidate has its own verifier: the membership candidate
-            # keeps verify-candidate-catalog.mjs, the approval candidate uses
-            # verify-approval-candidate-catalog.mjs. A candidate whose catalog
-            # is tracked and unchanged has nothing new to verify.
-            candidate=scripts/db/catalogs/20261019200000.json
-            if runuser -u postgres -- git diff --quiet -- "$candidate" \
-              && runuser -u postgres -- git ls-files --error-unmatch -- "$candidate" >/dev/null 2>&1; then
-              printf 'The generator produced no new candidate for this version; nothing to verify.\n'
-            else
-              runuser -u postgres -- node scripts/db/verify-candidate-catalog.mjs \
-                "$candidate" \
-                scripts/db/catalogs/20261019180000.json \
-                supabase/migrations/20261019200000_membership_permissions.sql
-            fi
-            # The approval candidate is verified whenever the generator produced
-            # it, including when the committed bytes are unchanged. A structural
-            # verifier is not generation evidence, but skipping it on a committed
-            # candidate would leave the new policy/grants unchecked.
-            candidate=scripts/db/catalogs/20261019230000.json
-            if [ -f "$candidate" ]; then
-              runuser -u postgres -- node scripts/db/verify-approval-candidate-catalog.mjs \
-                "$candidate" \
-                scripts/db/catalogs/20261019220000.json \
-                supabase/migrations/20261019230000_provisioning_operations.sql
-            else
-              printf 'The approval candidate was not generated on this branch; nothing to verify.\n'
-            fi
-            # The credential candidate adds its own restrictive business
-            # policies and private gate/intent tables. Verify the generated
-            # candidate against the exact migration and the previous cumulative
-            # catalog; this is structural evidence, while isolated PostgreSQL
-            # generation remains the source of the catalog bytes.
-            candidate=scripts/db/catalogs/20261020000000.json
-            if [ -f "$candidate" ]; then
-              runuser -u postgres -- node scripts/db/verify-credential-onboarding-candidate-catalog.mjs \
-                "$candidate" \
-                scripts/db/catalogs/20261019230000.json \
-                supabase/migrations/20261020000000_credential_onboarding.sql
-            else
-              printf 'The credential candidate was not generated on this branch; nothing to verify.\n'
-            fi
-      - run:
-          name: Verify the Owner first-site candidate
-          command: |
-            runuser -u postgres -- node scripts/db/verify-owner-first-site-candidate-catalog.mjs \
-              scripts/db/catalogs/20261020010000.json \
-              scripts/db/catalogs/20261020000000.json
-      - run:
-          name: Verify the signup invitation cutover candidate
-          command: |
-            runuser -u postgres -- node scripts/db/verify-signup-cutover-candidate-catalog.mjs \
-              scripts/db/catalogs/20261020020000.json \
-              scripts/db/catalogs/20261020010000.json
-      - run:
-          name: Verify the first-site approval successor candidate
-          command: |
-            runuser -u postgres -- node scripts/db/verify-owner-first-site-approval-candidate-catalog.mjs \
-              scripts/db/catalogs/20261029080543.json \
-              scripts/db/catalogs/20261024000000.json \
-              supabase/migrations/20261029080543_owner_first_site_approval_version.sql
-      - run:
-          name: Confirm the generation is deterministic
-          command: |
-            set -eu
-            rm -rf /tmp/first-candidate-catalog
-            runuser -u postgres -- cp -R scripts/db/catalogs /tmp/first-candidate-catalog
-            runuser -u postgres -- node scripts/db/regenerate-candidate-catalogs.mjs --verify-determinism
-            for file in scripts/db/catalogs/*.json; do
-              cmp "/tmp/first-candidate-catalog/$(basename "$file")" "$file"
-            done
-            printf 'Two generations produced identical bytes for every catalog.\n'
-      - store_artifacts:
-          path: scripts/db/catalogs
-          destination: candidate-catalog
+  validation-gate:
+    type: no-op
 
-  github-shared-validation:
+  prod-tag-and-sql:
     docker:
       - image: node:24.18.0-bookworm
     resource_class: small
     steps:
       - checkout
       - run:
-          name: Dispatch and verify the exact GitHub Actions run
+          name: Verify main release revision and toolchain
           command: |
+            set -eu
+            test "${CIRCLE_BRANCH:-}" = "main"
             actual="$(git rev-parse HEAD)"
+            test -n "${CIRCLE_SHA1:-}"
             test "$actual" = "$CIRCLE_SHA1"
-            printf 'CircleCI checkout verified: %s\n' "$actual"
-            node scripts/ci/github-shared-validation.mjs
+            test "$(node --version)" = "v24.18.0"
+            corepack enable
+            test "$(pnpm --version)" = "11.15.0"
+            pnpm config set store-dir /tmp/pnpm-store
+      - run:
+          name: Install frozen API dependencies for SQL verifier
+          command: pnpm install --frozen-lockfile --filter api...
+      - run:
+          name: Tag release and apply compatible PROD SQL
+          command: |
+            set -eu
+            mkdir -p /tmp/release-state
+            tag_json="$(node scripts/delivery/prod-rollout.mjs next-tag --sha "$CIRCLE_SHA1")"
+            tag="$(node -e "console.log(JSON.parse(process.argv[1]).tag)" "$tag_json")"
+            printf '%s' "$PROD_MIGRATION_CA_PEM_B64" | base64 -d > /tmp/prod-ca.pem
+            chmod 600 /tmp/prod-ca.pem
+            trap 'rm -f /tmp/prod-ca.pem' EXIT
+            sql_json="$(
+              GYMTRACK_PROD_CI_APPLY=1 \
+              MIGRATION_DATABASE_URL="$PROD_MIGRATION_DATABASE_URL" \
+              MIGRATION_CA_FILE=/tmp/prod-ca.pem \
+              node scripts/db/manual-prod.mjs --ci-apply --release "$tag" --sha "$CIRCLE_SHA1" --json
+            )"
+            boundary="$(node -e "console.log(JSON.parse(process.argv[1]).throughVersion)" "$sql_json")"
+            DATABASE_URL="$PROD_RUNTIME_DATABASE_URL" \
+              node scripts/db/verify-api-runtime.mjs --catalog-version="$boundary"
+            node -e "
+              const fs = require('node:fs');
+              const state = {
+                tag: process.argv[1],
+                sha: process.env.CIRCLE_SHA1,
+                pipelineUrl: process.env.CIRCLE_BUILD_URL || null,
+                sql: JSON.parse(process.argv[2]),
+              };
+              fs.writeFileSync('/tmp/release-state/release.json', JSON.stringify(state, null, 2));
+            " "$tag" "$sql_json"
+      - persist_to_workspace:
+          root: /tmp/release-state
+          paths:
+            - release.json
 
-  validation-gate:
-    type: no-op
+  prod-stage-and-smoke:
+    docker:
+      - image: node:24.18.0-bookworm
+    resource_class: small
+    steps:
+      - checkout
+      - attach_workspace:
+          at: /tmp/release-state
+      - run:
+          name: Verify revision and install Vercel CLI
+          command: |
+            set -eu
+            test "${CIRCLE_BRANCH:-}" = "main"
+            test "$(git rev-parse HEAD)" = "$CIRCLE_SHA1"
+            npm install -g vercel@59.17.0
+      - run:
+          name: Record baseline, stage API and Web, and run staged smoke
+          command: |
+            set -eu
+            tag="$(node -e "console.log(JSON.parse(require('node:fs').readFileSync('/tmp/release-state/release.json','utf8')).tag)")"
+            baseline_json="$(node scripts/delivery/prod-rollout.mjs vercel-baseline)"
+            api_url="$(VERCEL_ORG_ID="$VERCEL_ORG_ID" VERCEL_PROJECT_ID="$VERCEL_API_PROJECT_ID" vercel deploy --prod --skip-domain --yes --token="$VERCEL_TOKEN" | tail -n 1)"
+            api_dep_json="$(node scripts/delivery/prod-rollout.mjs vercel-deployment --url "$api_url")"
+            web_url="$(VERCEL_ORG_ID="$VERCEL_ORG_ID" VERCEL_PROJECT_ID="$VERCEL_WEB_PROJECT_ID" vercel deploy --prod --skip-domain --yes --token="$VERCEL_TOKEN" | tail -n 1)"
+            web_dep_json="$(node scripts/delivery/prod-rollout.mjs vercel-deployment --url "$web_url")"
+            staged_api_url="$(node -e "console.log(JSON.parse(process.argv[1]).url)" "$api_dep_json")"
+            staged_web_url="$(node -e "console.log(JSON.parse(process.argv[1]).url)" "$web_dep_json")"
+            smoke_json="$(node scripts/delivery/prod-rollout.mjs smoke --mode staged --web-url "$staged_web_url" --api-url "$staged_api_url" --tag "$tag")"
+            node -e "
+              const fs = require('node:fs');
+              const state = JSON.parse(fs.readFileSync('/tmp/release-state/release.json', 'utf8'));
+              const baseline = JSON.parse(process.argv[1]);
+              const apiDep = JSON.parse(process.argv[2]);
+              const webDep = JSON.parse(process.argv[3]);
+              state.vercel = {
+                ...baseline,
+                stagedApiId: apiDep.id,
+                stagedApiUrl: apiDep.url,
+                stagedWebId: webDep.id,
+                stagedWebUrl: webDep.url,
+              };
+              state.stagedSmoke = JSON.parse(process.argv[4]);
+              fs.writeFileSync('/tmp/release-state/release.json', JSON.stringify(state, null, 2));
+            " "$baseline_json" "$api_dep_json" "$web_dep_json" "$smoke_json"
+      - persist_to_workspace:
+          root: /tmp/release-state
+          paths:
+            - release.json
+
+  prod-promote-and-record:
+    docker:
+      - image: node:24.18.0-bookworm
+    resource_class: small
+    steps:
+      - checkout
+      - attach_workspace:
+          at: /tmp/release-state
+      - run:
+          name: Verify revision and install Vercel CLI
+          command: |
+            set -eu
+            test "${CIRCLE_BRANCH:-}" = "main"
+            test "$(git rev-parse HEAD)" = "$CIRCLE_SHA1"
+            npm install -g vercel@59.17.0
+      - run:
+          name: Promote API then Web, run live smoke, and publish GitLab Release
+          command: |
+            set -eu
+            node -e "
+              const fs = require('node:fs');
+              const state = JSON.parse(fs.readFileSync('/tmp/release-state/release.json', 'utf8'));
+              if (!state.stagedSmoke?.passed) throw new Error('Refusing promotion without passing staged smoke.');
+            "
+            current_baseline="$(node scripts/delivery/prod-rollout.mjs vercel-baseline)"
+            node -e "
+              const fs = require('node:fs');
+              const state = JSON.parse(fs.readFileSync('/tmp/release-state/release.json', 'utf8'));
+              const current = JSON.parse(process.argv[1]);
+              if (current.webBaselineId !== state.vercel.webBaselineId || current.apiBaselineId !== state.vercel.apiBaselineId) {
+                throw new Error('Live production domain baseline drifted before promotion.');
+              }
+            " "$current_baseline"
+            tag="$(node -e "console.log(JSON.parse(require('node:fs').readFileSync('/tmp/release-state/release.json','utf8')).tag)")"
+            staged_api_id="$(node -e "console.log(JSON.parse(require('node:fs').readFileSync('/tmp/release-state/release.json','utf8')).vercel.stagedApiId)")"
+            staged_web_id="$(node -e "console.log(JSON.parse(require('node:fs').readFileSync('/tmp/release-state/release.json','utf8')).vercel.stagedWebId)")"
+            VERCEL_ORG_ID="$VERCEL_ORG_ID" VERCEL_PROJECT_ID="$VERCEL_API_PROJECT_ID" vercel promote "$staged_api_id" --yes --token="$VERCEL_TOKEN"
+            node scripts/delivery/prod-rollout.mjs vercel-verify-alias --domain api.gymtrack.space --expected-id "$staged_api_id"
+            VERCEL_ORG_ID="$VERCEL_ORG_ID" VERCEL_PROJECT_ID="$VERCEL_WEB_PROJECT_ID" vercel promote "$staged_web_id" --yes --token="$VERCEL_TOKEN"
+            node scripts/delivery/prod-rollout.mjs vercel-verify-alias --domain www.gymtrack.space --expected-id "$staged_web_id"
+            live_smoke_json="$(node scripts/delivery/prod-rollout.mjs smoke --mode live --tag "$tag")"
+            node -e "
+              const fs = require('node:fs');
+              const state = JSON.parse(fs.readFileSync('/tmp/release-state/release.json', 'utf8'));
+              state.liveSmoke = JSON.parse(process.argv[1]);
+              fs.writeFileSync('/tmp/release-state/release.json', JSON.stringify(state, null, 2));
+            " "$live_smoke_json"
+            node scripts/delivery/prod-rollout.mjs publish-release --state-file /tmp/release-state/release.json
+      - store_artifacts:
+          path: /tmp/release-state/release.json
+          destination: prod-release-record
+          when: always
 
 workflows:
-  pilot-validation:
-    when:
-      and:
-        # Keep the observed GitLab push path until MR-only trigger filtering
-        # is certified in the CircleCI account. Do not also run on MR events.
-        - equal: [push, << pipeline.trigger_parameters.gitlab.type >>]
-        - equal: ['', << pipeline.git.tag >>]
-        # Policy and state branches are reserved for controlled installation
-        # and controller writes; ordinary app validation must never run there.
-        - not:
-            or:
-              - equal: [develop, << pipeline.git.branch >>]
-              - equal: [main, << pipeline.git.branch >>]
-              - equal: [ops/delivery-policy, << pipeline.git.branch >>]
-              - equal: [ops/delivery-state, << pipeline.git.branch >>]
-    jobs:
-      - web-validation:
-          use_feature_cache: true
-      - api-unit-validation:
-          use_feature_cache: true
-      - api-e2e-validation:
-          use_feature_cache: true
-      - delivery-validation:
-          use_feature_cache: true
-      - database-validation:
-          use_feature_cache: true
-      - member-browser-validation:
-          use_feature_cache: true
-          shards: 4
-      - candidate-catalog:
-          use_feature_cache: true
-      - validation-gate:
-          requires:
-            - web-validation
-            - api-unit-validation
-            - api-e2e-validation
-            - delivery-validation
-            - database-validation
-            - member-browser-validation
-            - candidate-catalog
-
   protected-branch-validation:
     when:
       and:
@@ -674,7 +468,8 @@ workflows:
       - api-e2e-validation
       - delivery-validation
       - database-validation
-      - member-browser-validation
+      - member-browser-validation:
+          shards: 4
       - validation-gate:
           requires:
             - web-validation
@@ -683,20 +478,15 @@ workflows:
             - delivery-validation
             - database-validation
             - member-browser-validation
-
-  develop-shared-validation:
-    when:
-      and:
-        - equal: [push, << pipeline.trigger_parameters.gitlab.type >>]
-        - equal: ['', << pipeline.git.tag >>]
-        - equal: [develop, << pipeline.git.branch >>]
-    jobs:
-      - github-shared-validation:
-          context: gymtrack-actions-pilot
-      - api-e2e-validation
-      - delivery-validation
-      - validation-gate:
+      - prod-tag-and-sql:
+          context: gymtrack-prod-release
           requires:
-            - github-shared-validation
-            - api-e2e-validation
-            - delivery-validation
+            - validation-gate
+      - prod-stage-and-smoke:
+          context: gymtrack-prod-release
+          requires:
+            - prod-tag-and-sql
+      - prod-promote-and-record:
+          context: gymtrack-prod-release
+          requires:
+            - prod-stage-and-smoke

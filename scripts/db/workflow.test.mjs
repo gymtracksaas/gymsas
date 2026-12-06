@@ -89,10 +89,11 @@ test('a stale initial develop head blocks entry into the application runner', ()
   assert.equal(result.calls.trim().split('\n').at(-1), 'scripts/ci/assert-current-head.mjs');
 });
 
-test('CI exposes no hosted migration or deployment job; local guards remain intact', () => {
+test('CI exposes no DEV migration job and keeps local guards intact', () => {
   assert.doesNotMatch(pipeline, /migrate_dev:|deliver_dev:|deliver_prod:|prepare_prod:/);
   const circle = readFileSync(new URL('../../.circleci/config.yml', import.meta.url), 'utf8');
-  assert.doesNotMatch(circle, /migrate\.sh apply|db:apply:dev|MIGRATION_DATABASE_URL/);
+  assert.doesNotMatch(circle, /migrate\.sh apply|db:apply:dev/);
+  assert.match(circle, /manual-prod\.mjs --ci-apply/);
   const cli = readFileSync(new URL('./run-cli.mjs', import.meta.url), 'utf8');
   assert.match(cli, /assertWriteContext\(target\)/);
   assert.doesNotMatch(cli, /CI_COMMIT_BRANCH === 'main'/);
