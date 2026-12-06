@@ -213,7 +213,7 @@ export async function runProdSmoke({
   const suffix = randomUUID().slice(0, 8);
   const lastName = `Smoke${mode === 'staged' ? 'Staged' : 'Live'}${suffix}`;
   const orgHeaders = { ...authHeaders, 'x-organization-id': org.id, 'Content-Type': 'application/json' };
-  const createRes = await fetchImpl(`${resolvedApi}/v1/members`, {
+  const createRes = await fetchImpl(`${resolvedApi}/members`, {
     method: 'POST',
     headers: orgHeaders,
     body: JSON.stringify({ siteId: site.id, firstName: 'CI', lastName }),
@@ -223,10 +223,10 @@ export async function runProdSmoke({
   const memberId = created.id ?? created.member?.id;
   if (!memberId) throw new Error('Synthetic member create response missing id.');
 
-  const detailRes = await fetchImpl(`${resolvedApi}/v1/members/${memberId}`, { headers: orgHeaders });
+  const detailRes = await fetchImpl(`${resolvedApi}/members/${memberId}`, { headers: orgHeaders });
   if (!detailRes.ok) throw new Error(`Synthetic member detail reload failed with HTTP ${detailRes.status}.`);
   const listRes = await fetchImpl(
-    `${resolvedApi}/v1/members?siteId=${encodeURIComponent(site.id)}&search=${encodeURIComponent(lastName)}`,
+    `${resolvedApi}/members?siteId=${encodeURIComponent(site.id)}&search=${encodeURIComponent(lastName)}`,
     { headers: orgHeaders },
   );
   if (!listRes.ok) throw new Error(`Synthetic member list lookup failed with HTTP ${listRes.status}.`);

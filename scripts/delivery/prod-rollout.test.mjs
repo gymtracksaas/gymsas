@@ -162,15 +162,15 @@ test('runProdSmoke verifies staged protection, public boundaries, and synthetic 
     if (url.includes('/auth/v1/token')) {
       return Response.json({ access_token: 'jwt-1' });
     }
-    if (url === 'https://staged-api.vercel.app/v1/members' && init.method === 'POST') {
+    if (url === 'https://staged-api.vercel.app/members' && init.method === 'POST') {
       const body = JSON.parse(init.body);
       createdMember = { id: 'mem-1', ...body };
       return Response.json(createdMember, { status: 201 });
     }
-    if (url === 'https://staged-api.vercel.app/v1/members/mem-1') {
+    if (url === 'https://staged-api.vercel.app/members/mem-1') {
       return Response.json(createdMember);
     }
-    if (url.startsWith('https://staged-api.vercel.app/v1/members?siteId=site-1')) {
+    if (url.startsWith('https://staged-api.vercel.app/members?siteId=site-1')) {
       return Response.json({ items: [createdMember] });
     }
     throw new Error(`Unexpected request ${init.method ?? 'GET'} ${url}`);
