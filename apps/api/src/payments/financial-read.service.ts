@@ -1,7 +1,11 @@
-import { Injectable } from '@nestjs/common';
+import { HttpException, Injectable } from '@nestjs/common';
 import { and, desc, eq, inArray, isNull, lte, sql } from 'drizzle-orm';
 import { alias } from 'drizzle-orm/pg-core';
 import type { AuthenticatedUser } from '../auth/auth-user.js';
+import {
+  CredentialGateReadException,
+  CredentialGateService,
+} from '../auth/credential-gate.service.js';
 import type { PermissionKey } from '../authorization/permission-catalog.js';
 import { RbacRolloutState } from '../authorization/rbac-rollout.js';
 import {
@@ -17,7 +21,9 @@ import {
   staffMemberships,
 } from '../database/schema/index.js';
 import {
+  assertCustomerPermission,
   customerPredicate,
+  resolveScope,
   withCustomerRead,
   type CustomerResource,
   type CustomerScope,
@@ -25,6 +31,7 @@ import {
 import { CustomerDomainError } from '../customer-domain/errors/customer-domain.error.js';
 import { translateCustomerDatabaseError } from '../customer-domain/errors/database-errors.js';
 import { bindStaffAdminScope } from '../staff/staff-scope.js';
+import { runObservedDatabaseTransaction } from '../telemetry/telemetry.database.js';
 import type { FinancialQuery, PaymentQuery, PaymentState } from './validation.js';
 
 /**
@@ -298,6 +305,11 @@ export async function readPayment(
   return paymentResource(row);
 }
 
+export const cashSummaryPermission = {
+  resource: 'payments-summary',
+  permission: 'payments.summary.read',
+} as const;
+
 type SummaryGrain = {
   siteId: string;
   siteName: string;
@@ -539,6 +551,9 @@ export class FinancialReadService {
   constructor(
     private readonly database: DatabaseService,
     private readonly rbacRollout: RbacRolloutState = RbacRolloutState.disabled(),
+    private readonly credentialGate: CredentialGateService = new CredentialGateService(
+      database,
+    ),
   ) {}
 
   async periods(
@@ -571,40 +586,74 @@ export class FinancialReadService {
     organizationId: string,
     query: PaymentQuery,
   ) {
-    return this.read(
-      user,
-      organizationId,
-      {
-        resource: 'memberships',
-        permission: 'payments.read',
-        alsoRequire: 'periods.read',
-        ...(query.siteId === undefined ? {} : { siteId: query.siteId }),
-      },
-      async (tx, scope) => {
-        if (scope.role === 'owner') await bindStaffAdminScope(tx, scope);
+    return this.paymentsForRequest(user, () => ({ organizationId, query }));
+  }
+
+  async paymentsForRequest(
+    user: AuthenticatedUser,
+    input: () => { organizationId: string; query: PaymentQuery },
+  ) {
+    try {
+      return await this.credentialGate.withAllowedIdentityRead(user, async (tx) => {
+        const { organizationId, query } = input();
+        const scope = await resolveScope(tx, user.id, organizationId);
+        assertCustomerPermission(
+          scope,
+          {
+            resource: 'memberships',
+            permission: 'payments.read',
+            ...(query.siteId === undefined ? {} : { siteId: query.siteId }),
+          },
+          false,
+          this.rbacRollout,
+        );
+        assertCustomerPermission(
+          scope,
+          {
+            resource: 'memberships',
+            permission: 'periods.read',
+            ...(query.siteId === undefined ? {} : { siteId: query.siteId }),
+          },
+          false,
+          this.rbacRollout,
+        );
+        if (scope.role === 'owner') {
+          await runObservedDatabaseTransaction('staff_admin_scope_bind', async () =>
+            bindStaffAdminScope(tx, scope),
+          );
+        }
         return page(
           (
-            await paymentRows(tx, scope, query)
-              .orderBy(desc(payments.recordedAt), desc(payments.id))
-              .limit(query.limit + 1)
-              .offset(query.offset)
+            await runObservedDatabaseTransaction('payments_ledger', async () =>
+              paymentRows(tx, scope, query)
+                .orderBy(desc(payments.recordedAt), desc(payments.id))
+                .limit(query.limit + 1)
+                .offset(query.offset),
+            )
           ).map(paymentResource),
           query,
         );
-      },
-    );
+      });
+    } catch (error) {
+      if (error instanceof CredentialGateReadException) {
+        throw new HttpException(error.getResponse(), error.getStatus());
+      }
+      throw translateCustomerDatabaseError(error);
+    }
   }
 
   async summary(user: AuthenticatedUser, organizationId: string) {
     return this.read(
       user,
       organizationId,
-      { resource: 'payments-summary', permission: 'payments.summary.read' },
-      async (tx, scope) => {
-        if (scope.role === 'owner') await bindStaffAdminScope(tx, scope);
-        return summarize(await summaryRows(tx, scope));
-      },
+      cashSummaryPermission,
+      (tx, scope) => this.readSummary(tx, scope),
     );
+  }
+
+  async readSummary(tx: DatabaseTransaction, scope: CustomerScope) {
+    if (scope.role === 'owner') await bindStaffAdminScope(tx, scope);
+    return summarize(await summaryRows(tx, scope));
   }
 
   async period(user: AuthenticatedUser, organizationId: string, id: string) {

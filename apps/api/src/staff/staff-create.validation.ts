@@ -35,6 +35,6 @@ export function createStaffMember(value: unknown): CreateStaffMember {
   };
 }
 
-export function staffRequestFingerprint(input: CreateStaffMember): string {
+function staffRequestFingerprint(input: CreateStaffMember): string {
   return createHash('sha256').update(JSON.stringify(input)).digest('hex');
 }

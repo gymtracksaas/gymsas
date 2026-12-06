@@ -1,5 +1,6 @@
 "use client";
 
+import { Button } from "@/components/ui/button";
 import { useActionState } from "react";
 import { WARNING_ACTION_CLASS } from "@/components/actions";
 import { reissueCredentialAction, type ReissueCredentialState } from "../_actions/reissue-credential";
@@ -31,9 +32,9 @@ export function ReissueCredentialForm({ applicationId }: { applicationId: string
           Owner to sign in. The password itself is never shown here.
         </p>
       ) : null}
-      <button className={PRIMARY} disabled={pending} type="submit">
+      <Button variant="unstyled" className={PRIMARY} disabled={pending} type="submit">
         {pending ? "Reissuing…" : "Issue a new temporary credential"}
-      </button>
+      </Button>
     </form>
   );
 }

@@ -13,13 +13,30 @@ import { buildSessionRedirect } from "@/lib/auth/proxy-response";
 // Route policy (which paths are protected, which are public, where an
 // authenticated visitor on /login goes) lives in `@/lib/auth/proxy-routing` so
 // it can be tested without a request context.
+const LOOPBACK_ORIGIN = /^http:\/\/127\.0\.0\.1:\d+$/;
+const RUNTIME_SUPABASE_COOKIE = "gymtrack_runtime_supabase_url";
+
 export default async function proxy(request: NextRequest) {
   let supabaseResponse = NextResponse.next({ request });
 
-  const url = process.env.NEXT_PUBLIC_SUPABASE_URL;
+  const runtimeSupabaseUrl = process.env.GYMTRACK_SUPABASE_URL?.trim();
+  const loopbackOverride = runtimeSupabaseUrl && LOOPBACK_ORIGIN.test(runtimeSupabaseUrl) ? runtimeSupabaseUrl : undefined;
+  const applyLoopbackCookie = (response: NextResponse) => {
+    if (
+      loopbackOverride &&
+      loopbackOverride !== process.env.NEXT_PUBLIC_SUPABASE_URL &&
+      request.method === "GET" &&
+      request.cookies.get(RUNTIME_SUPABASE_COOKIE)?.value !== loopbackOverride
+    ) {
+      response.cookies.set(RUNTIME_SUPABASE_COOKIE, loopbackOverride, { path: "/", sameSite: "lax", httpOnly: false });
+    }
+    return response;
+  };
+
+  const url = loopbackOverride || process.env.NEXT_PUBLIC_SUPABASE_URL;
   const publishableKey = process.env.NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY;
   if (!url || !publishableKey) {
-    return supabaseResponse;
+    return applyLoopbackCookie(supabaseResponse);
   }
 
   const supabase = createServerClient(url, publishableKey, {
@@ -39,9 +56,6 @@ export default async function proxy(request: NextRequest) {
     },
   });
 
-  // Claims-based identity signal: getClaims() verifies the JWT locally
-  // against the Auth JWKS instead of round-tripping to the Auth server on
-  // every proxied request. Never use getSession() alone for identity.
   const { data } = await supabase.auth.getClaims();
   const claims = data?.claims;
 
@@ -51,16 +65,14 @@ export default async function proxy(request: NextRequest) {
   const decision = decideProxyRoute({
     pathname: request.nextUrl.pathname,
     authenticated,
+    reauthenticate: request.nextUrl.searchParams.get("reauth") === "1",
   });
 
   if (decision.kind === "redirect") {
-    // Redirect while preserving the refreshed Supabase session state: a plain
-    // NextResponse.redirect() would drop the cookies written into
-    // supabaseResponse during session refresh.
-    return buildSessionRedirect(request, supabaseResponse, decision.pathname);
+    return applyLoopbackCookie(buildSessionRedirect(request, supabaseResponse, decision.pathname));
   }
 
-  return supabaseResponse;
+  return applyLoopbackCookie(supabaseResponse);
 }
 
 /**

@@ -30,7 +30,7 @@ export interface SupabaseCookieAdapter {
 }
 
 function getPublicEnv() {
-  const url = process.env.NEXT_PUBLIC_SUPABASE_URL;
+  const url = process.env.GYMTRACK_SUPABASE_URL?.trim() || process.env.NEXT_PUBLIC_SUPABASE_URL;
   const publishableKey = process.env.NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY;
   if (!url || !publishableKey) {
     throw new Error(
@@ -61,39 +61,28 @@ export async function createServerSupabaseClient(adapter?: SupabaseCookieAdapter
   return createServerClient(url, publishableKey, { cookies: cookiesAdapter });
 }
 
-/**
- * Resolve the verified request identity and the raw bearer token.
- *
- * `getClaims()` verifies the access-token signature and expiry. With
- * asymmetric JWT signing keys this can use the cached JWKS instead of making
- * the Auth-server round trip performed by `getUser()`.
- *
- * `getSession()` is used only after that verification to obtain the raw access
- * token forwarded to the NestJS API. The session's embedded user object is
- * never trusted for identity.
- *
- * This is the un-memoized resolver. `getVerifiedAuth` below is the entry
- * point callers should use.
- */
+function isMissingOrInvalidSession(error: { name: string; code?: string }): boolean {
+  return error.name === "AuthSessionMissingError" ||
+    error.name === "AuthInvalidJwtError" ||
+    error.code === "bad_jwt" ||
+    error.code === "refresh_token_not_found" ||
+    error.code === "refresh_token_already_used" ||
+    error.code === "session_expired";
+}
+
 async function resolveVerifiedAuth(): Promise<VerifiedAuth | null> {
   const supabase = await createServerSupabaseClient();
+  const { data, error: sessionError } = await supabase.auth.getSession();
+  if (sessionError) {
+    if (isMissingOrInvalidSession(sessionError)) return null;
+    throw sessionError;
+  }
+  const accessToken = data.session?.access_token;
+  if (!accessToken) return null;
 
-  const {
-    data: claimsData,
-    error: claimsError,
-  } = await supabase.auth.getClaims();
-
+  const { data: claimsData, error: claimsError } = await supabase.auth.getClaims(accessToken);
   if (claimsError) {
-    if (
-      claimsError.name === "AuthInvalidJwtError" ||
-      claimsError.name === "AuthSessionMissingError" ||
-      claimsError.code === "bad_jwt" ||
-      claimsError.code === "refresh_token_not_found" ||
-      claimsError.code === "refresh_token_already_used" ||
-      claimsError.code === "session_expired"
-    ) {
-      return null;
-    }
+    if (isMissingOrInvalidSession(claimsError)) return null;
     throw claimsError;
   }
   if (!claimsData?.claims) {
@@ -108,22 +97,6 @@ async function resolveVerifiedAuth(): Promise<VerifiedAuth | null> {
     return null;
   }
 
-  const { data, error: sessionError } = await supabase.auth.getSession();
-  if (sessionError) {
-    if (
-      sessionError.name === "AuthSessionMissingError" ||
-      sessionError.code === "refresh_token_not_found" ||
-      sessionError.code === "refresh_token_already_used" ||
-      sessionError.code === "session_expired"
-    ) return null;
-    throw sessionError;
-  }
-  const { session } = data;
-
-  if (!session?.access_token) {
-    return null;
-  }
-
   const email =
     typeof claims.email === "string" &&
     claims.email.length > 0
@@ -133,7 +106,7 @@ async function resolveVerifiedAuth(): Promise<VerifiedAuth | null> {
   return {
     userId,
     ...(email ? { email } : {}),
-    accessToken: session.access_token,
+    accessToken,
   };
 }
 
@@ -146,12 +119,6 @@ async function resolveVerifiedAuth(): Promise<VerifiedAuth | null> {
  * access token once per outbound request, for one identity per render.
  * Wrapping the resolver in React `cache()` collapses that to a single
  * resolution per render.
- *
- * This is memoization only; it does not change what is verified.
- * `resolveVerifiedAuth` still runs `getClaims()` (signature + expiry) before
- * `getSession()`, still trusts `claims.sub` over any session user object, and
- * still returns `null` for every unauthenticated, malformed or missing-token
- * case, so at least one full verification happens per request.
  *
  * Scope is the React Server render, never the process:
  *

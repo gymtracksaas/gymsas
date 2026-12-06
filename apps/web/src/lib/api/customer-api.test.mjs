@@ -1,5 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
+import { setImmediate } from "node:timers/promises";
 
 import { createCustomerApiRequester, isCurrentCustomerApiResult, requestCustomerApi } from "./customer-api.ts";
 
@@ -102,15 +103,14 @@ test("uses one verified auth snapshot for fresh context proof and exact customer
 test("a validated read dispatches its resource alongside the context proof", async () => {
   await withApiEnv(async () => {
     let contextGate;
-    let resourceStarted;
+    let resourceStarted = false;
     const gate = new Promise((resolve) => { contextGate = resolve; });
-    const started = new Promise((resolve) => { resourceStarted = resolve; });
     const fetcher = async (url) => {
       if (url.endsWith("/v1/me/context")) {
         await gate;
         return context();
       }
-      resourceStarted();
+      resourceStarted = true;
       return customerResponse({ items: ["member"] });
     };
     const pending = requestCustomerApi({
@@ -119,12 +119,11 @@ test("a validated read dispatches its resource alongside the context proof", asy
       validateResponse: (value) => value,
     }, { resolveAuth: async () => auth, fetcher });
 
-    await Promise.race([
-      started,
-      new Promise((_, reject) => setTimeout(() => reject(new Error("resource dispatch waited for context")), 1000)),
-    ]);
+    await setImmediate();
+    const dispatchedBeforeContext = resourceStarted;
     contextGate();
     const result = await pending;
+    assert.equal(dispatchedBeforeContext, true, "resource dispatch waited for context");
     assert.equal(result.ok, true);
     if (result.ok) assert.deepEqual(result.data, { items: ["member"] });
   });
@@ -977,4 +976,54 @@ test("unconfigured transport and unauthenticated auth never dispatch the custome
     if (previousUrl === undefined) delete process.env.NEXT_PUBLIC_API_URL;
     else process.env.NEXT_PUBLIC_API_URL = previousUrl;
   }
+});
+
+test("a pre-aborted caller signal returns a cancelled result without dispatch", async () => {
+  await withApiEnv(async () => {
+    const controller = new AbortController();
+    controller.abort();
+    let called = false;
+    const result = await requestCustomerApi({
+      path: "/members",
+      organizationId: ORG_A,
+      validateResponse: (value) => value,
+      signal: controller.signal,
+    }, {
+      resolveAuth: async () => auth,
+      fetcher: async () => {
+        called = true;
+        return customerResponse();
+      },
+    });
+    assert.equal(called, false);
+    assert.equal(result.ok, false);
+    if (!result.ok) assert.equal(result.code, "REQUEST_CANCELLED");
+  });
+});
+
+test("auth-time abort returns a cancelled result without dispatch", async () => {
+  await withApiEnv(async () => {
+    const controller = new AbortController();
+    let called = false;
+    const resultPromise = requestCustomerApi({
+      path: "/members",
+      organizationId: ORG_A,
+      validateResponse: (value) => value,
+      signal: controller.signal,
+    }, {
+      resolveAuth: async () => {
+        await new Promise((resolve) => controller.signal.addEventListener("abort", resolve, { once: true }));
+        return auth;
+      },
+      fetcher: async () => {
+        called = true;
+        return customerResponse();
+      },
+    });
+    controller.abort();
+    const result = await resultPromise;
+    assert.equal(called, false);
+    assert.equal(result.ok, false);
+    if (!result.ok) assert.equal(result.code, "REQUEST_CANCELLED");
+  });
 });

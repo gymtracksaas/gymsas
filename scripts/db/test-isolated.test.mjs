@@ -22,6 +22,10 @@ const repoRoot = fileURLToPath(new URL('../..', import.meta.url));
 // same expectations hold whatever uid the test itself runs as.
 const initdbStub = `#!/usr/bin/env bash
 set -uo pipefail
+if [[ "\${1:-}" == --version ]]; then
+  printf 'initdb (PostgreSQL) %s.4\\n' "\${FIXTURE_PG_MAJOR:-17}"
+  exit 0
+fi
 data_dir=''
 while [[ $# -gt 0 ]]; do
   case "$1" in
@@ -39,6 +43,10 @@ mkdir -p "$data_dir"
 
 const pgCtlStub = `#!/usr/bin/env bash
 set -uo pipefail
+if [[ "\${1:-}" == --version ]]; then
+  printf 'pg_ctl (PostgreSQL) %s.4\\n' "\${FIXTURE_PG_MAJOR:-17}"
+  exit 0
+fi
 action=''
 for arg in "$@"; do
   case "$arg" in
@@ -158,6 +166,7 @@ function createFixture() {
   writeStub(join(bin, 'pnpm'), pnpmStub);
   writeStub(join(bin, 'node'), nodeStub);
   writeStub(join(bin, 'id'), idStub);
+  writeStub(join(bin, 'df'), '#!/usr/bin/env bash\nexit 1\n');
   writeStub(join(bin, 'chown'), chownStub);
   writeStub(join(bin, 'runuser'), runuserStub);
   return { root, bin, state, tmp };
@@ -432,7 +441,7 @@ test('a failure before the fixture initdb exposes the runner diagnostic', t => {
       assert.throws(
         () => clusterDirectory(fixture, result),
         error => {
-          assert.match(error.message, /Isolated PostgreSQL binaries unavailable/);
+          assert.match(error.message, /GYMTRACK_TEST_PG_BIN must contain executable PostgreSQL 17 initdb and pg_ctl/);
           assert.match(error.message, /runner exit 1/);
           return true;
         },
@@ -475,4 +484,18 @@ test('a focused security run uses only a fresh cluster and forwards its test fil
     assert.match(directory, /^\/tmp\/gymtrack-rls\./);
     assert.equal(existsSync(directory), false);
   });
+});
+
+test('isolated database runner discovers PostgreSQL 17 on PATH and diagnoses an invalid override', t => {
+  const fixture = createFixture();
+  t.after(() => rmSync(fixture.root, { recursive: true, force: true }));
+  const discovered = runRunner(fixture, identities[0], { GYMTRACK_TEST_PG_BIN: '' });
+  assert.equal(discovered.status, 0, discovered.stderr);
+  assert.match(readFileSync(join(fixture.state, 'pg_ctl.log'), 'utf8'), /start/);
+  for (const overrides of [{ GYMTRACK_TEST_PG_BIN: fixture.tmp }, { FIXTURE_PG_MAJOR: '16' }]) {
+    const result = runRunner(fixture, identities[0], overrides);
+    assert.equal(result.status, 1);
+    assert.match(result.stderr, /GYMTRACK_TEST_PG_BIN must contain executable PostgreSQL 17 initdb and pg_ctl/);
+    assert.equal(existsSync(join(fixture.state, 'data-dir')), false);
+  }
 });

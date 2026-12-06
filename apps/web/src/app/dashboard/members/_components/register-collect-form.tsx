@@ -1,5 +1,8 @@
 "use client";
 
+import { operationalFieldClass } from "@/components/ui/field";
+import { Button } from "@/components/ui/button";
+import { NativeSelect } from "@/components/ui/select";
 import { useActionState, useState, useTransition } from "react";
 import Link from "next/link";
 
@@ -7,12 +10,12 @@ import { FORM_SUBMIT_CLASS } from "@/components/actions";
 import { registerAndCollectAction, type RegisterCollectFormState } from "../actions";
 import { memberDetailHref, memberListHref } from "../contracts";
 import { registerPinRequired, replayableRegistration, retryBlocked } from "../register-contract";
-import { CodeButton } from "../../deadlines/checkout-dialog";
+import { cashCodeCopy } from "../../deadlines/cash-code-copy";
+import { CodeButton } from "../../deadlines/checkout-triggers";
+import { MOROCCO_TIME_ZONE } from "@/lib/format";
 import { membershipWindow, siteToday } from "../../deadlines/receipt";
 import { ReceiptSummaryCard } from "../../deadlines/receipt-summary";
 
-const INPUT =
-  "mt-1.5 h-11 w-full rounded-lg border border-border bg-background px-3 text-base text-foreground focus:border-primary focus:outline-none focus-visible:ring-3 focus-visible:ring-ring/50 disabled:opacity-60 sm:text-sm";
 const LABEL = "block text-sm font-medium text-foreground";
 const HINT = "mt-1 text-sm text-muted-foreground";
 
@@ -78,7 +81,7 @@ export function RegisterCollectForm({
           {state.message}
         </p>
       ) : null}
-      {done && state.receipt ? <ReceiptSummaryCard className="w-full" locale="en" receipt={state.receipt} /> : null}
+      {done && state.receipt ? <ReceiptSummaryCard className="w-full" locale="en" receipt={state.receipt} timeZone={sites.find(site => site.id === state.receipt?.site.id)?.timezone ?? MOROCCO_TIME_ZONE} /> : null}
       {done && memberId ? (
         <Link
           className="inline-flex min-h-11 items-center text-sm font-semibold text-primary transition-colors hover:text-success-foreground focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-background focus-visible:outline-none"
@@ -90,40 +93,40 @@ export function RegisterCollectForm({
       <fieldset className="space-y-5 disabled:opacity-70" disabled={pending || unresolved || done}>
         <div>
           <label className={LABEL} htmlFor="register-site">Site</label>
-          <select className={INPUT} id="register-site" name="siteId" onChange={updateSite} required value={draft.siteId}>
+          <NativeSelect className={`mt-1.5 ${operationalFieldClass}`} id="register-site" name="siteId" onChange={updateSite} required value={draft.siteId}>
             <option disabled value="">Choose an authorized site</option>
             {sites.map((site) => <option key={site.id} value={site.id}>{site.name}</option>)}
-          </select>
+          </NativeSelect>
           {sites.length === 1 ? <p className={HINT}>Your only assigned site is selected.</p> : null}
         </div>
         <div>
           <label className={LABEL} htmlFor="register-firstName">First name</label>
-          <input autoComplete="given-name" className={INPUT} id="register-firstName" maxLength={100} name="firstName" onChange={update("firstName")} required value={draft.firstName} />
+          <input autoComplete="given-name" className={`mt-1.5 ${operationalFieldClass}`} id="register-firstName" maxLength={100} name="firstName" onChange={update("firstName")} required value={draft.firstName} />
         </div>
         <div>
           <label className={LABEL} htmlFor="register-lastName">Last name</label>
-          <input autoComplete="family-name" className={INPUT} id="register-lastName" maxLength={100} name="lastName" onChange={update("lastName")} required value={draft.lastName} />
+          <input autoComplete="family-name" className={`mt-1.5 ${operationalFieldClass}`} id="register-lastName" maxLength={100} name="lastName" onChange={update("lastName")} required value={draft.lastName} />
         </div>
         <div>
           <label className={LABEL} htmlFor="register-phone">Phone</label>
           <p className={HINT} id="register-phone-hint">Optional. Use 10 digits starting with 05, 06 or 07, or an international number starting with +. A Moroccan phone enables the WhatsApp receipt.</p>
-          <input aria-describedby="register-phone-hint" autoComplete="tel" className={INPUT} id="register-phone" inputMode="tel" name="phone" onChange={update("phone")} type="tel" value={draft.phone} />
+          <input aria-describedby="register-phone-hint" autoComplete="tel" className={`mt-1.5 ${operationalFieldClass}`} id="register-phone" inputMode="tel" name="phone" onChange={update("phone")} type="tel" value={draft.phone} />
         </div>
         <div>
           <label className={LABEL} htmlFor="register-email">Email</label>
           <p className={HINT} id="register-email-hint">Optional. For example, name@example.com.</p>
-          <input aria-describedby="register-email-hint" autoComplete="email" className={INPUT} id="register-email" maxLength={255} name="email" onChange={update("email")} type="email" value={draft.email} />
+          <input aria-describedby="register-email-hint" autoComplete="email" className={`mt-1.5 ${operationalFieldClass}`} id="register-email" maxLength={255} name="email" onChange={update("email")} type="email" value={draft.email} />
         </div>
         <div>
           <label className={LABEL} htmlFor="register-plan">Plan</label>
-          <select className={INPUT} id="register-plan" name="planId" onChange={update("planId")} required value={draft.planId}>
+          <NativeSelect className={`mt-1.5 ${operationalFieldClass}`} id="register-plan" name="planId" onChange={update("planId")} required value={draft.planId}>
             <option disabled value="">Choose a plan</option>
             {plans.map((item) => <option key={item.id} value={item.id}>{item.name} · {item.price} MAD</option>)}
-          </select>
+          </NativeSelect>
         </div>
         <div>
           <label className={LABEL} htmlFor="register-startDate">Start date</label>
-          <input className={INPUT} id="register-startDate" name="startDate" onChange={update("startDate")} required type="date" value={draft.startDate} />
+          <input className={`mt-1.5 ${operationalFieldClass}`} id="register-startDate" name="startDate" onChange={update("startDate")} required type="date" value={draft.startDate} />
         </div>
         {preview ? (
           <div aria-live="polite" className="rounded-xl border border-border bg-background px-4 py-3 text-sm" data-testid="register-preview">
@@ -138,27 +141,27 @@ export function RegisterCollectForm({
             <p className={HINT} id="register-pin-hint">
               {hasCashPin
                 ? "Your personal cash code confirms this collection."
-                : "Cash collection on paid plans needs your personal cash code. Configure it here before confirming."}
+                : `Cash collection on paid plans needs your personal cash code. Choose “${cashCodeCopy.en.title}” before confirming.`}
             </p>
             {!hasCashPin ? <CodeButton /> : null}
-            <input aria-describedby="register-pin-hint" autoComplete="off" className={INPUT} id="register-pin" inputMode="numeric" maxLength={4} minLength={4} name="pin" pattern="[0-9]{4}" required type="password" />
+            <input aria-describedby="register-pin-hint" autoComplete="off" className={`mt-1.5 ${operationalFieldClass}`} id="register-pin" inputMode="numeric" maxLength={4} minLength={4} name="pin" pattern="[0-9]{4}" required type="password" />
           </div>
         ) : null}
         {state.message && !unresolved ? (
           <p aria-live="polite" className="rounded-lg border border-danger-border bg-danger/50 px-4 py-3 text-sm text-danger-foreground" role="alert">{state.message}</p>
         ) : null}
         {!done && (
-          <button className={FORM_SUBMIT_CLASS} disabled={pending || unresolved} type="submit">
+          <Button variant="unstyled" className={FORM_SUBMIT_CLASS} disabled={pending || unresolved} type="submit">
             {pending ? "Saving…" : free ? "Confirm Free Membership" : "Confirm Cash Received"}
-          </button>
+          </Button>
         )}
       </fieldset>
       {unresolved && attempt ? (
         <div className="flex flex-wrap gap-3">
-          <button className={FORM_SUBMIT_CLASS} disabled={retryDisabled} onClick={() => {
+          <Button variant="unstyled" className={FORM_SUBMIT_CLASS} disabled={retryDisabled} onClick={() => {
             if (retryDisabled) return;
             startRetry(() => formAction(attempt));
-          }} type="button">Retry the same collection</button>
+          }} type="button">Retry the same collection</Button>
           <Link className="inline-flex min-h-11 items-center text-sm font-semibold text-primary underline" href={memberListHref(organizationId)}>
             Check the member list
           </Link>

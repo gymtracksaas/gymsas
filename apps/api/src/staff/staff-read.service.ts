@@ -1,35 +1,59 @@
-import { Injectable } from '@nestjs/common';
-import { and, asc, eq } from 'drizzle-orm';
+import { HttpException, Injectable } from '@nestjs/common';
+import { and, asc, eq, sql } from 'drizzle-orm';
+import { CredentialGateReadException, CredentialGateService } from '../auth/credential-gate.service.js';
 import type { AuthenticatedUser } from '../auth/auth-user.js';
 import { DatabaseService } from '../database/database.service.js';
 import { staffMemberships } from '../database/schema/staff-memberships.schema.js';
 import { staffRoles } from '../database/schema/staff-roles.schema.js';
 import { CustomerDomainError } from '../customer-domain/errors/customer-domain.error.js';
-import { withCustomerRead } from '../customer-domain/scope/customer-scope.js';
+import { translateCustomerDatabaseError } from '../customer-domain/errors/database-errors.js';
+import { assertCustomerPermission, resolveScope, withCustomerRead } from '../customer-domain/scope/customer-scope.js';
 import type { StaffMember, StaffPage } from './staff.contracts.js';
 import { loadActiveSiteIds, toStaffMember } from './staff-membership.js';
 import { bindStaffAdminScope, type StaffQuery } from './staff-scope.js';
+import { literalPrefixPattern } from '../customer-domain/validation/query.js';
+
+const labelWhitespace = '\t\n\v\f\r \u00a0\u1680\u2000\u2001\u2002\u2003\u2004\u2005\u2006\u2007\u2008\u2009\u200a\u2028\u2029\u202f\u205f\u3000\ufeff';
+
+function staffSearchPredicate(search: string) {
+  const pattern = `%${literalPrefixPattern(search)}`;
+  const userId = sql`${staffMemberships.authUserId}::text`;
+  const label = sql`coalesce(
+    nullif(btrim(${staffMemberships.displayName}, ${labelWhitespace}), ''),
+    nullif(btrim(${staffMemberships.contactEmail}, ${labelWhitespace}), ''),
+    ${userId}
+  )`;
+  return sql`(${label} ilike ${pattern} escape '!' or ${userId} ilike ${pattern} escape '!')`;
+}
 
 @Injectable()
 export class StaffReadService {
-  constructor(private readonly database: DatabaseService) {}
+  constructor(
+    private readonly database: DatabaseService,
+    private readonly credentialGate: CredentialGateService = new CredentialGateService(database),
+  ) {}
 
-  async list(
+  async listForRequest(
     user: AuthenticatedUser,
-    organizationId: string,
-    query: StaffQuery,
+    input: () => { organizationId: string; query: StaffQuery },
   ): Promise<StaffPage> {
-    return withCustomerRead(
-      this.database,
-      user,
-      { organizationHeader: organizationId, resource: 'staff' },
-      async (tx, scope) => {
+    try {
+      return await this.credentialGate.withAllowedIdentityRead(user, async (tx) => {
+        const { organizationId, query } = input();
+        const scope = await resolveScope(tx, user.id, organizationId);
+        assertCustomerPermission(scope, { resource: 'staff' }, false);
         await bindStaffAdminScope(tx, scope);
         const rows = await tx
           .select({ membership: staffMemberships, customRoleName: staffRoles.name })
           .from(staffMemberships)
           .leftJoin(staffRoles, eq(staffMemberships.customRoleId, staffRoles.id))
-          .where(eq(staffMemberships.organizationId, scope.organizationId))
+          .where(
+            and(
+              eq(staffMemberships.organizationId, scope.organizationId),
+              query.authUserId ? eq(staffMemberships.authUserId, query.authUserId) : undefined,
+              query.search ? staffSearchPredicate(query.search) : undefined,
+            ),
+          )
           .orderBy(asc(staffMemberships.createdAt), asc(staffMemberships.id))
           .limit(query.limit + 1)
           .offset(query.offset);
@@ -48,8 +72,11 @@ export class StaffReadService {
           offset: query.offset,
           hasMore,
         };
-      },
-    );
+      });
+    } catch (error) {
+      if (error instanceof CredentialGateReadException) throw new HttpException(error.getResponse(), error.getStatus());
+      throw translateCustomerDatabaseError(error);
+    }
   }
 
   async get(

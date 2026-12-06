@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { resolve } from 'node:path';
-import { assertJourneyCleanup, assertJourneySelection, classifyProof, completeJourney, failedJourneyExit, proofExit, summarize } from '../qa/journey-results.mjs';
+import { assertJourneyCleanup, assertJourneySelection, classifyProof, completeJourney, failedJourneyExit, pairProofScreenshots, proofExit, summarize } from '../qa/journey-results.mjs';
 
 test('journey acceptance requires one successful cleanup per actual resource, excluding synthetic probes', () => {
   const encode = (...events) => events.map(event => JSON.stringify(event)).join('\n') + '\n';
@@ -122,4 +122,58 @@ test('grouped journey proof requires a passing case from every explicitly select
   assert.throws(() => assertJourneySelection(report, files.map(file => resolve(rootDir, file))), /b.spec/);
   report.suites[0].specs.pop();
   assert.throws(() => assertJourneySelection(report, files.map(file => resolve(rootDir, file))), /b.spec/);
+});
+
+test('proof screenshot pairing links matching base/head checkpoints, flags missing counterparts and ignores non-proof attachments', () => {
+  const proofRoot = resolve('fixture/proof-1');
+  const baseAttempts = [
+    {
+      attempt: 1,
+      attachments: [
+        { project: 'chromium-member-permissions', test: ['member-list.spec.ts', 'regression'], retry: 0, name: 'proof:before-assert', contentType: 'image/png', path: resolve(proofRoot, 'base/1/test-results/proof-before-assert.png') },
+        { project: 'chromium-member-permissions', test: ['member-list.spec.ts', 'regression'], retry: 0, name: 'proof:base-only', contentType: 'image/png', path: resolve(proofRoot, 'base/1/test-results/proof-base-only.png') },
+        { project: 'chromium-member-permissions', test: ['member-list.spec.ts', 'regression'], retry: 0, name: 'screenshot', contentType: 'image/png', path: resolve(proofRoot, 'base/1/test-results/test-failed-1.png') },
+        { project: 'chromium-member-permissions', test: ['member-list.spec.ts', 'regression'], retry: 1, name: 'proof:retry-only', contentType: 'image/png', path: resolve(proofRoot, 'base/1/test-results/proof-retry-only.png') },
+      ],
+    },
+  ];
+  const headAttempts = [
+    {
+      attempt: 1,
+      attachments: [
+        { project: 'chromium-member-permissions', test: ['member-list.spec.ts', 'regression'], retry: 0, name: 'proof:before-assert', contentType: 'image/png', path: resolve(proofRoot, 'head/1/test-results/proof-before-assert.png') },
+        { project: 'chromium-member-permissions', test: ['member-list.spec.ts', 'regression'], retry: 0, name: 'proof:head-only', contentType: 'image/png', path: resolve(proofRoot, 'head/1/test-results/proof-head-only.png') },
+      ],
+    },
+  ];
+  const pairs = pairProofScreenshots(baseAttempts, headAttempts, proofRoot);
+  assert.deepEqual(pairs, [
+    {
+      attempt: 1,
+      project: 'chromium-member-permissions',
+      test: ['member-list.spec.ts', 'regression'],
+      label: 'base-only',
+      base: 'base/1/test-results/proof-base-only.png',
+      head: null,
+      status: 'missing-head',
+    },
+    {
+      attempt: 1,
+      project: 'chromium-member-permissions',
+      test: ['member-list.spec.ts', 'regression'],
+      label: 'before-assert',
+      base: 'base/1/test-results/proof-before-assert.png',
+      head: 'head/1/test-results/proof-before-assert.png',
+      status: 'paired',
+    },
+    {
+      attempt: 1,
+      project: 'chromium-member-permissions',
+      test: ['member-list.spec.ts', 'regression'],
+      label: 'head-only',
+      base: null,
+      head: 'head/1/test-results/proof-head-only.png',
+      status: 'missing-base',
+    },
+  ]);
 });

@@ -10,11 +10,14 @@
     "dev:web": "pnpm --filter web dev",
     "dev:api": "pnpm --filter api start:dev",
     "lint:web": "pnpm --filter web lint",
-    "lint:web:cached": "pnpm --filter web lint --cache --cache-strategy content --cache-location ../../.cache/eslint-web/",
     "lint:standards": "node scripts/dev/check-diff-standards.mjs",
+    "lint:tests": "node scripts/dev/check-test-hygiene.mjs",
+    "test:delta": "node scripts/test-delta.cjs",
+    "knip": "knip",
     "typecheck:web": "pnpm --filter web typecheck",
     "build:web": "pnpm --filter web build",
     "test:web": "pnpm --filter web test",
+    "test:web:browser": "pnpm --filter web test:browser",
     "lint:api": "pnpm --filter api lint",
     "typecheck:api": "pnpm --filter api exec tsc --noEmit",
     "test:api": "pnpm --filter api test",
@@ -26,11 +29,12 @@
     "ci:status": "node scripts/ci/circleci-inspect.mjs status",
     "ci:logs": "node scripts/ci/circleci-inspect.mjs logs",
     "ci:evidence": "node scripts/ci/circleci-inspect.mjs evidence",
-    "check:contract": "python3 scripts/ci/validate-customer-openapi.py docs/customer-domain-api-contract.yaml docs/payment-periods-api.yaml docs/demo-requests-api.yaml",
+    "ci:run": "node scripts/ci/github-run.mjs",
+    "check:contract": "python3 scripts/ci/validate-customer-openapi.py docs/customer-domain-api-contract.yaml docs/payment-periods-api.yaml docs/demo-requests-api.yaml docs/admin-organizations-api.yaml",
     "test:delivery": "node scripts/dev/require-test-files.mjs \"scripts/tests/*.test.mjs\" \"scripts/db/*.test.mjs\" \"scripts/delivery/*.test.mjs\" \"scripts/ci/*.test.mjs\" \"scripts/dev/*.test.mjs\" && node --test \"scripts/tests/*.test.mjs\" \"scripts/db/*.test.mjs\" \"scripts/delivery/*.test.mjs\" \"scripts/ci/*.test.mjs\" \"scripts/dev/*.test.mjs\"",
     "check:web": "pnpm run lint:web && pnpm run typecheck:web && pnpm run test:web && pnpm run build:web",
     "check:api": "pnpm run lint:api && pnpm run typecheck:api && pnpm run test:api && pnpm run test:e2e:api && pnpm run build:api",
-    "check": "pnpm run check:contract && pnpm run check:web && pnpm run check:api && pnpm run test:delivery",
+    "check": "pnpm run check:contract && pnpm run lint:tests && pnpm run knip && pnpm run check:web && pnpm run check:api && pnpm run test:delivery",
     "db:new": "node scripts/db/new-migration.mjs",
     "db:register": "node scripts/db/register-migrations.mjs",
     "db:plan": "./scripts/db/migrate.sh dry-run",
@@ -39,7 +43,6 @@
     "db:apply:prod": "node scripts/db/manual-prod.mjs",
     "db:plan:prod": "node scripts/db/manual-prod.mjs --plan",
     "test:database": "./scripts/db/test-isolated.sh",
-    "obs:spike": "node scripts/observability/otel-spike.mjs",
     "test:e2e": "playwright test",
     "qa:journeys": "node scripts/qa/run-journeys.mjs",
     "qa:prove": "node scripts/qa/prove-journey.mjs",
@@ -48,9 +51,10 @@
     "test:e2e:smoke": "playwright test --project=chromium-desktop --project=chromium-mobile --project=api",
     "test:e2e:accounts": "node --experimental-strip-types tests/e2e/require-accounts.ts && playwright test --project=chromium-accounts",
     "typecheck:e2e": "pnpm --filter api exec tsc --noEmit --project ../../tests/e2e/tsconfig.json",
-    "lint:e2e": "node scripts/qa/check-journey-rules.mjs && node apps/api/node_modules/oxlint/bin/oxlint tests/e2e playwright.config.ts"
+    "lint:e2e": "node scripts/qa/check-journey-rules.mjs && node scripts/dev/check-test-hygiene.mjs tests/e2e && node apps/api/node_modules/oxlint/bin/oxlint tests/e2e playwright.config.ts"
   },
   "devDependencies": {
-    "@playwright/test": "1.64.1"
+    "@playwright/test": "1.64.1",
+    "knip": "^6.51.1"
   }
 }

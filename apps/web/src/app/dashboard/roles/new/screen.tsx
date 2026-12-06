@@ -1,3 +1,4 @@
+import { workspaceLinkClass } from "@/components/ui/link-styles";
 import { createCustomerApiRequester } from "@/lib/api/customer-api";
 import { FormCancelLink, FormDialogBody } from "@/app/dashboard/_components/dashboard-form-dialog";
 
@@ -8,11 +9,9 @@ import { createRoleAction } from "../actions";
 import { RoleForm } from "../_components/role-form";
 import { RolesFailure } from "../_components/role-state";
 import { canCreateRole, roleListHref } from "../contracts";
-import { loadRoleCatalog, selectedRolesOrganization } from "../workspace";
+import { selectedOwnerOrganization } from "@/app/dashboard/_lib/selected-organization";
+import { loadRoleCatalog } from "../role-catalog";
 
-
-const LINK_CLASS =
-  "inline-flex min-h-11 items-center text-sm font-semibold text-primary transition-colors hover:text-success-foreground focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-background focus-visible:outline-none";
 
 export async function NewRoleScreen({
   searchParams,
@@ -24,7 +23,7 @@ export async function NewRoleScreen({
   const FormWorkspace = inDialog ? FormDialogBody : WorkspaceShell;
   const params = await searchParams;
   const request = createCustomerApiRequester();
-  const selection = await selectedRolesOrganization(
+  const selection = await selectedOwnerOrganization(
     params.organization,
     "/dashboard/roles/new",
     request,
@@ -96,7 +95,7 @@ export async function NewRoleScreen({
           organizationId={selection.organizationId}
         />
         <div>
-          <FormCancelLink className={LINK_CLASS} href={rolesHref}>
+          <FormCancelLink className={workspaceLinkClass} href={rolesHref}>
             Cancel
           </FormCancelLink>
         </div>

@@ -162,6 +162,27 @@ export async function fetchText(url, token) {
   return response.text();
 }
 
+export async function fetchDatabaseReceipt(url, token) {
+  const artifact = new URL(url);
+  if (artifact.protocol !== 'https:' || artifact.username || artifact.password || artifact.port ||
+      !/^(?:[a-z0-9-]+\.)?circle-artifacts\.com$/.test(artifact.hostname)) {
+    throw new Error('Database verdict artifact has an untrusted URL.');
+  }
+  const signal = AbortSignal.timeout(REQUEST_TIMEOUT_MS);
+  let response = await fetch(artifact, { headers: { 'Circle-Token': token }, redirect: 'manual', signal });
+  if ([302, 303, 307, 308].includes(response.status)) {
+    const location = response.headers.get('location');
+    const download = location ? new URL(location) : null;
+    if (!download || download.protocol !== 'https:' || download.username || download.password || download.port ||
+        !/^circleci-tasks-prod\.s3\.[a-z0-9-]+\.amazonaws\.com$/.test(download.hostname)) {
+      throw new Error('Database verdict download has an untrusted URL.');
+    }
+    response = await fetch(download, { redirect: 'error', signal });
+  }
+  if (!response.ok) throw new Error(`Database verdict download returned HTTP ${response.status}.`);
+  return response.text();
+}
+
 export async function fetchAllWorkflowJobs(workflowId, token) {
   const jobs = [];
   let pageToken = null;
@@ -208,6 +229,61 @@ export async function fetchWorkflowsForPipeline(pipelineId, token) {
     if (pages > 1000) throw new Error('CircleCI workflow pagination exceeded the safety limit.');
   } while (pageToken);
   return workflows;
+}
+
+export function assertFeatureDatabaseReceipt({ receipt, sha, ran, expectedSkip }) {
+  const [verdict, head, base, reason, extra] = receipt.trim().split(' ');
+  if (head !== sha || !/^(?:[0-9a-f]{40}|-)$/.test(base ?? '') || extra !== undefined) {
+    throw new Error('Missing or stale database receipt for the candidate SHA.');
+  }
+  if (verdict === 'ran' && ran && [
+    'untrusted-origin', 'unverifiable-base', 'unreadable-diff', 'empty-diff',
+    'ineligible-diff', 'classifier-unavailable',
+  ].includes(reason)) return 'ran';
+  if (verdict === 'skipped' && !ran && expectedSkip === receipt.trim() &&
+      /^[a-f0-9]{40}$/.test(base) && reason === 'eligible-diff') return 'skipped — eligible diff';
+  throw new Error('Database receipt disagrees with the acceptance log or trusted diff verdict.');
+}
+
+async function verifyFeatureDatabaseEvidence({ pipeline, jobs, sha, cwd, token, source }) {
+  const job = jobs.find(item => item.name === 'database-validation');
+  const slug = encodeProjectSlugPath(pipeline.project_slug);
+  const url = `${CIRCLE_API_V2}project/${slug}/${job.job_number}/artifacts`;
+  const artifacts = await fetchJson(url, token);
+  if (!Array.isArray(artifacts.items) || artifacts.next_page_token) {
+    throw new Error('Database artifact inventory is incomplete.');
+  }
+  const logs = artifacts.items.filter(item => item.path === 'database-validation');
+  const receipts = artifacts.items.filter(item =>
+    ['database-skip-receipt', 'database-run-receipt'].includes(item.path));
+  if (!source.includes('database-skip-receipt') && logs.length === 1 && receipts.length === 0) {
+    return 'ran (legacy acceptance log)';
+  }
+  if (receipts.length !== 1 || logs.length > 1) {
+    throw new Error('Missing or ambiguous database verdict artifact.');
+  }
+  const receipt = await fetchDatabaseReceipt(receipts[0].url, token);
+  const ran = receipts[0].path === 'database-run-receipt' && logs.length === 1;
+  let expectedSkip;
+  if (receipts[0].path === 'database-skip-receipt' && logs.length === 0) {
+    expectedSkip = execFileSync('bash', [fileURLToPath(new URL('./database-validation-diff.sh', import.meta.url)), sha], {
+      cwd,
+      encoding: 'utf8',
+      timeout: 30000,
+      stdio: ['ignore', 'pipe', 'pipe'],
+    }).trim();
+    const [, , base] = expectedSkip.split(' ');
+    const trustedConfig = git(cwd, ['show', `${base}:.circleci/config.yml`]);
+    const trustedClassifier = git(cwd, ['show', `${base}:scripts/ci/database-validation-diff.sh`]);
+    const verifierClassifier = readFileSync(new URL('./database-validation-diff.sh', import.meta.url), 'utf8');
+    if (source.trim() !== trustedConfig || verifierClassifier.trim() !== trustedClassifier) {
+      throw new Error('Database skip did not execute the policy and config approved on develop.');
+    }
+  }
+  if (!ran && (receipts[0].path !== 'database-skip-receipt' || logs.length !== 0)) {
+    throw new Error('Database receipt and log inventory disagree.');
+  }
+  return assertFeatureDatabaseReceipt({ receipt, sha, ran, expectedSkip });
 }
 
 export async function fetchJobDetail(projectSlug, jobNumber, token) {
@@ -504,6 +580,15 @@ export async function main(argv = process.argv.slice(2), overrides = {}) {
     });
     if (configMatch !== 'match') {
       throw new Error(`CircleCI config comparison is ${configMatch}, not match.`);
+    }
+    if (expectedWorkflow === 'pilot-validation') {
+      if (pipeline.trigger_parameters?.gitlab?.checkout_sha !== resolvedSha) {
+        throw new Error('Feature pipeline is missing the exact GitLab checkout SHA.');
+      }
+      const verdict = await verifyFeatureDatabaseEvidence({
+        pipeline, jobs, sha: resolvedSha, cwd, token: config.token, source: configResponse.source,
+      });
+      console.log(`Database validation: ${verdict}`);
     }
     const workflowUrl = `https://app.circleci.com/pipelines/${pipeline.project_slug}/${pipeline.number}/workflows/${workflow.id}`;
     const required = requiredJobsForWorkflow(workflow.name);

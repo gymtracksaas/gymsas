@@ -20,8 +20,8 @@ import { isIP } from 'node:net';
  * shared bucket; the database-level global quota bounds rotation regardless.
  */
 
-export const DEMO_REQUEST_RELAY_SECRET_HEADER = 'x-gymtrack-demo-relay-secret';
-export const DEMO_REQUEST_CLIENT_ADDRESS_HEADER = 'x-gymtrack-demo-client-address';
+const DEMO_REQUEST_RELAY_SECRET_HEADER = 'x-gymtrack-demo-relay-secret';
+const DEMO_REQUEST_CLIENT_ADDRESS_HEADER = 'x-gymtrack-demo-client-address';
 
 export const UNKNOWN_CLIENT_ADDRESS = 'unknown';
 

@@ -3,6 +3,7 @@ import { writeFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { parseArgs } from 'node:util';
+import { collectGitHubRunnerTimings } from './github-runner-timings.mjs';
 import {
   discoverCircleConfig,
   encodeProjectSlugPath,
@@ -1217,6 +1218,7 @@ function parseCliArgs(argv) {
     args: argv,
     options: {
       'project-slug': { type: 'string' },
+      'github-run': { type: 'string', multiple: true },
       limit: { type: 'string', default: '60' },
       branch: { type: 'string' },
       sha: { type: 'string' },
@@ -1238,12 +1240,22 @@ export async function main(argv = process.argv.slice(2), overrides = {}) {
     return {
       exitCode: 0,
       output:
-        'node scripts/ci/collect-timings.mjs [--project-slug <slug>] [--limit <N>] [--branch <name>] [--sha <sha>] [--env-file <path>] [--json] [--markdown] [--out <path>] [--include-steps] [--help]',
+        'node scripts/ci/collect-timings.mjs [--github-run <MR IID>:<run ID>] [--project-slug <slug>] [--limit <N>] [--branch <name>] [--sha <sha>] [--env-file <path>] [--json] [--markdown] [--out <path>] [--include-steps] [--help]',
       report: null,
     };
   }
   const env = overrides.env ?? process.env;
   const cwd = overrides.cwd ?? process.cwd();
+  if (values['github-run']) {
+    try {
+      const report = collectGitHubRunnerTimings(values['github-run'], overrides.fetchGitHubRecord);
+      const output = JSON.stringify(report, null, 2);
+      if (values.out) writeFileSync(resolve(cwd, values.out), output + '\n', 'utf8');
+      return { exitCode: 0, output, report };
+    } catch (error) {
+      return { exitCode: 1, output: 'GitHub timings collection failed: ' + error.message.split('\n')[0], report: null };
+    }
+  }
   const config = discoverCircleConfig(env, {
     cwd,
     envFile: values['env-file'],

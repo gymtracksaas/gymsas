@@ -3,7 +3,7 @@ import { expect, test } from "./smoke-fixtures";
 test("AUTH-04 anonymous dashboard request returns to login without arbitrary redirect", async ({
   page,
 }) => {
-  await page.goto("/dashboard?next=https://untrusted.invalid");
+  await page.goto("/dashboard?entry=login&next=https://untrusted.invalid");
   await expect(page).toHaveURL(/\/login$/);
   await expect(
     page.getByRole("heading", { name: "Sign in", exact: true }),
@@ -42,8 +42,13 @@ for (const status of [400, 429]) {
     page,
   }) => {
     let intercepted = 0;
+    let releaseProvider!: () => void;
+    const provider = new Promise<void>((resolve) => {
+      releaseProvider = resolve;
+    });
     await page.route("**/auth/v1/token?**", async (route) => {
       intercepted += 1;
+      await provider;
       await route.fulfill({
         status,
         contentType: "application/json",
@@ -62,7 +67,13 @@ for (const status of [400, 429]) {
     await page
       .getByLabel("Password", { exact: true })
       .fill("synthetic-invalid-password");
-    await page.getByRole("button", { name: "Sign in", exact: true }).click();
+    try {
+      await page.getByRole("button", { name: "Sign in", exact: true }).click();
+      await expect(page.getByRole("status").filter({ hasText: "Signing in…" })).toBeAttached();
+      await expect(page.getByRole("button", { name: "Signing in…" })).toBeDisabled();
+    } finally {
+      releaseProvider();
+    }
     await expect(
       page.getByRole("alert").filter({ hasText: "Sign-in failed" }),
     ).toHaveText("Sign-in failed: Invalid email or password.");

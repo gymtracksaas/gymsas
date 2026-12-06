@@ -6,19 +6,23 @@ import {
   SUBMISSION_DEADLINE_MS,
 } from "./deadline.ts";
 
-test("the deadline aborts the signal and reports expiry", async () => {
+test("the deadline aborts the signal and reports expiry", (t) => {
+  t.mock.timers.enable({ apis: ["setTimeout"] });
   const deadline = createSubmissionDeadline(20);
   assert.equal(deadline.signal.aborted, false);
-  await new Promise((resolve) => setTimeout(resolve, 60));
+  t.mock.timers.tick(19);
+  assert.equal(deadline.signal.aborted, false);
+  t.mock.timers.tick(1);
   assert.equal(deadline.signal.aborted, true);
   assert.equal(deadline.expired(), true);
   deadline.dispose();
 });
 
-test("dispose cancels the timer before expiry", async () => {
+test("dispose cancels the timer before expiry", (t) => {
+  t.mock.timers.enable({ apis: ["setTimeout"] });
   const deadline = createSubmissionDeadline(50);
   deadline.dispose();
-  await new Promise((resolve) => setTimeout(resolve, 80));
+  t.mock.timers.tick(50);
   assert.equal(deadline.signal.aborted, false);
   assert.equal(deadline.expired(), false);
 });

@@ -8,7 +8,7 @@ import { MemberForm } from "../../_components/member-form";
 import { MemberFailure } from "../../_components/member-state";
 import { MembersWorkspace } from "../../_components/members-workspace";
 import { canEditMemberSite, memberResponseValidator, validUuid, type Member } from "../../contracts";
-import { selectedOrganization } from "../../workspace";
+import { selectedOrganization } from "@/app/dashboard/_lib/selected-organization";
 
 
 export async function EditMemberScreen({ params, searchParams, inDialog = false }: { inDialog?: boolean;

@@ -84,10 +84,6 @@ describe('StaffRolesModule wiring (GYM-82)', () => {
   });
 
   it('fails at boot when the rollout provider is missing', async () => {
-    // The read service keeps the established default-constructor pattern of
-    // its sibling services, so this proves the default can never take over in
-    // the real module graph: without the exported provider Nest refuses to
-    // construct the service instead of silently activating nothing.
     await expect(
       Test.createTestingModule({
         providers: [

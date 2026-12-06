@@ -1,20 +1,20 @@
 import type { NextConfig } from "next";
 import { withSentryConfig } from "@sentry/nextjs/config";
-import { preproductionAllowed, validRelease } from "./src/lib/telemetry/policy.ts";
+import { telemetryEnvironment, validRelease } from "./src/lib/telemetry/policy.ts";
 
-const allowed = preproductionAllowed(process.env);
+const environment = telemetryEnvironment(process.env);
 const release = validRelease(process.env.VERCEL_GIT_COMMIT_SHA) ?? validRelease(process.env.NEXT_PUBLIC_TELEMETRY_RELEASE);
+const allowed = environment !== "disabled" && release !== null;
 
 const nextConfig: NextConfig = {
   env: {
     NEXT_PUBLIC_TELEMETRY_ALLOWED: String(allowed),
     NEXT_PUBLIC_TELEMETRY_RELEASE: release ?? "",
-    NEXT_PUBLIC_TELEMETRY_ENVIRONMENT: allowed
-      ? process.env.VERCEL_ENV === "preview" ? "preproduction" : "development"
-      : "disabled",
+    NEXT_PUBLIC_TELEMETRY_ENVIRONMENT: allowed ? environment : "disabled",
   },
   experimental: {
     cpus: 2,
+    optimizePackageImports: ["radix-ui", "@ui-sdk/react"],
   },
   async headers() {
     return [{ source: "/:path*", headers: [{ key: "Referrer-Policy", value: "no-referrer" }] }];

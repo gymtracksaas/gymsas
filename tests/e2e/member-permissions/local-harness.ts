@@ -1,6 +1,7 @@
 import { execFileSync, spawn, type ChildProcess } from 'node:child_process';
 import { randomUUID } from 'node:crypto';
-import { appendFileSync, existsSync, mkdirSync, mkdtempSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
+import { appendFileSync, existsSync, mkdirSync, mkdtempSync, readdirSync, renameSync, rmSync, statfsSync, writeFileSync } from 'node:fs';
+import { createServer as createHttpServer, request as httpRequest } from 'node:http';
 import { createServer } from 'node:net';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
@@ -11,9 +12,9 @@ import { LOCAL_MAIL_KEY, startLocalMailServer, type LocalMailServer } from './lo
 import { grantablePermissionKeys } from '../../../apps/api/src/authorization/permission-catalog.ts';
 import { implementedActions } from '../../../apps/api/src/authorization/implemented-actions.ts';
 
-export const LOCAL_API_PORT = 5601;
+export const LOCAL_API_PORT = Number(process.env.GYMTRACK_E2E_API_PORT || 5601);
 export const LOCAL_API_URL = `http://127.0.0.1:${LOCAL_API_PORT}`;
-export const LOCAL_WEB_PORT = 5600;
+export const LOCAL_WEB_PORT = Number(process.env.GYMTRACK_E2E_WEB_PORT || 5600);
 export const LOCAL_WEB_URL = `http://127.0.0.1:${LOCAL_WEB_PORT}`;
 const APP_ROOT = process.env.GYMTRACK_E2E_APP_ROOT || process.cwd();
 
@@ -28,7 +29,7 @@ const PG_BIN = process.env.GYMTRACK_TEST_PG_BIN ?? (process.platform === 'win32'
   ? join(process.env.ProgramFiles ?? 'C:\\Program Files', 'PostgreSQL', '17', 'bin')
   : '/usr/lib/postgresql/17/bin');
 
-function pgProgram(name: string): string {
+export function pgProgram(name: string): string {
   return join(PG_BIN, process.platform === 'win32' ? `${name}.exe` : name);
 }
 
@@ -389,7 +390,10 @@ export type HarnessStageContext = {
 
 export type HarnessOptions = {
   withWeb?: boolean;
+  webApiUrl?: string;
   templatePort?: number;
+  webApiResponseStatus?: (request: { method: string; path: string }) => number | undefined;
+  webApiResponseCompletion?: (response: { method: string; path: string; status: number }) => void;
   /** Test seam invoked as each resource is acquired. */
   onStage?: (stage: HarnessStage, context: HarnessStageContext) => void;
   /**
@@ -483,7 +487,12 @@ export async function startLocalMemberHarness(
     await waitForServer(`${LOCAL_API_URL}/health/database`, 'API database readiness', 60_000, api);
 
     if (options.withWeb) {
-      const web = startWebProcess();
+      const proxy =
+        options.webApiResponseStatus || options.webApiResponseCompletion
+          ? await startWebApiProxy(options.webApiResponseStatus, options.webApiResponseCompletion)
+          : undefined;
+      if (proxy) owned.own('web API proxy', proxy.close);
+      const web = startWebProcess(options.webApiUrl ?? proxy?.origin);
       owned.own('web process', () => stopOwnedChild(web));
       options.onStage?.('web-started', {
         clusterPort: cluster.port,
@@ -491,6 +500,11 @@ export async function startLocalMemberHarness(
       });
       await waitForServer(`${LOCAL_WEB_URL}/login`, 'web server', 90_000, web);
     }
+
+    writeStartupReceipt({
+      withWeb: Boolean(options.withWeb),
+      ephemeralPorts: LOCAL_WEB_PORT !== 5600 || LOCAL_API_PORT !== 5601 || LOCAL_AUTH_URL !== 'http://127.0.0.1:5599',
+    });
 
     let stopped = false;
     return {
@@ -566,6 +580,20 @@ export async function startJourneyTemplate(appRoot: string, artifactRoot: string
   }
 }
 
+function createClusterDirectory(): string {
+  if (process.platform === 'linux') {
+    try {
+      const { bavail, bsize } = statfsSync('/dev/shm', { bigint: true });
+      if (bavail * bsize >= 1_073_741_824n) {
+        return mkdtempSync('/dev/shm/gymtrack-gym90-');
+      }
+    } catch {
+      return mkdtempSync(join(tmpdir(), 'gymtrack-gym90-'));
+    }
+  }
+  return mkdtempSync(join(tmpdir(), 'gymtrack-gym90-'));
+}
+
 async function startDisposableCluster(
   owned: OwnedResources,
   options: HarnessOptions = {},
@@ -577,7 +605,7 @@ async function startDisposableCluster(
       );
     }
   }
-  const directory = mkdtempSync(join(tmpdir(), 'gymtrack-gym90-'));
+  const directory = createClusterDirectory();
   owned.own('disposable cluster', () =>
     (options.stopCluster ?? stopDisposableCluster)(directory),
     options.stopCluster !== undefined,
@@ -601,7 +629,7 @@ async function startDisposableCluster(
     '-l',
     join(directory, 'server.log'),
     '-o',
-    `-h 127.0.0.1 -p ${port} -c fsync=off -c synchronous_commit=off${process.platform === 'win32' ? '' : ` -k "${directory}"`}`,
+    `-h 127.0.0.1 -p ${port} -c fsync=off -c synchronous_commit=off -c full_page_writes=off -c shared_buffers=256MB${process.platform === 'win32' ? '' : ` -k "${directory}"`}`,
     '-w',
     'start',
   ], { stdio: 'ignore' });
@@ -1167,7 +1195,82 @@ const READY_SETTLE_MS = 500;
  * have been built against the same local origins this harness serves. The
  * runner script performs that build with exactly these values.
  */
-function startWebProcess(): OwnedChild {
+function writeStartupReceipt(state: { withWeb: boolean; ephemeralPorts: boolean }): void {
+  const artifactRoot = process.env.E2E_ARTIFACT_ROOT;
+  if (!artifactRoot) return;
+  const root = resolve(artifactRoot);
+  mkdirSync(root, { recursive: true });
+  const payload = JSON.stringify(
+    {
+      version: 1,
+      workerPid: process.pid,
+      startedAt: new Date().toISOString(),
+      ephemeralPorts: state.ephemeralPorts,
+      origins: {
+        ...(state.withWeb ? { web: LOCAL_WEB_URL } : {}),
+        api: LOCAL_API_URL,
+        auth: LOCAL_AUTH_URL,
+      },
+      ready: {
+        web: state.withWeb,
+        api: true,
+        auth: true,
+        database: true,
+      },
+    },
+    null,
+    2,
+  );
+  for (const name of [`startup-${process.pid}.json`, 'startup.json']) {
+    const target = join(root, name);
+    const temporary = `${target}.${process.pid}.${randomUUID()}.tmp`;
+    writeFileSync(temporary, payload, { mode: 0o600 });
+    renameSync(temporary, target);
+  }
+}
+
+async function startWebApiProxy(
+  responseStatus?: HarnessOptions['webApiResponseStatus'],
+  responseCompletion?: HarnessOptions['webApiResponseCompletion'],
+) {
+  const server = createHttpServer((incoming, response) => {
+    const method = incoming.method ?? 'GET';
+    const path = incoming.url ?? '/';
+    const override = responseStatus ? responseStatus({ method, path }) : undefined;
+    const notifyCompletion = () => {
+      if (responseCompletion) responseCompletion({ method, path, status: response.statusCode ?? 0 });
+    };
+    if (override !== undefined) {
+      response.writeHead(override, { 'content-type': 'application/json' });
+      response.on('finish', notifyCompletion);
+      response.end('{}');
+      return;
+    }
+    const upstream = httpRequest({ hostname: '127.0.0.1', port: LOCAL_API_PORT, method, path, headers: incoming.headers }, result => {
+      response.writeHead(result.statusCode ?? 502, result.headers);
+      result.pipe(response);
+      response.on('finish', notifyCompletion);
+    });
+    upstream.on('error', () => {
+      if (!response.headersSent) response.writeHead(502);
+      response.end();
+    });
+    response.on('close', () => upstream.destroy());
+    incoming.pipe(upstream);
+  });
+  await new Promise<void>((resolve, reject) => {
+    server.once('error', reject);
+    server.listen(0, '127.0.0.1', resolve);
+  });
+  const address = server.address();
+  if (!address || typeof address === 'string') throw new Error('Missing loopback API proxy port.');
+  return {
+    origin: `http://127.0.0.1:${address.port}`,
+    close: (): Promise<void> => new Promise((resolve, reject) => server.close(error => error ? reject(error) : resolve())),
+  };
+}
+
+function startWebProcess(serverApiUrl = LOCAL_API_URL): OwnedChild {
   const entry = join(
     APP_ROOT,
     'apps/web/node_modules/next/dist/bin/next',
@@ -1179,6 +1282,8 @@ function startWebProcess(): OwnedChild {
     entry,
     ['start', 'apps/web', '--hostname', '127.0.0.1', '--port', String(LOCAL_WEB_PORT)],
     {
+      GYMTRACK_API_URL: serverApiUrl,
+      GYMTRACK_SUPABASE_URL: LOCAL_AUTH_URL,
       NEXT_PUBLIC_API_URL: LOCAL_API_URL,
       NEXT_PUBLIC_SUPABASE_URL: LOCAL_AUTH_URL,
       NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY: LOCAL_PUBLISHABLE_KEY,

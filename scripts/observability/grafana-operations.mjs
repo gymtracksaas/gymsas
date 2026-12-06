@@ -1,0 +1,308 @@
+import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { join } from 'node:path';
+import { targets } from './grafana-probes.mjs';
+
+const [dashboardFile, output] = process.argv.slice(2);
+if (!dashboardFile || !output) {
+  throw new Error('Usage: node scripts/observability/grafana-operations.mjs <dashboard.json> <output-directory>');
+}
+
+const dashboard = JSON.parse(readFileSync(dashboardFile, 'utf8'));
+const environmentVariable = dashboard.spec.templating.list.find(({ name }) => name === 'environment');
+const environments = [
+  { name: 'DEV', value: 'development', receiver: 'gymtrack-dev-email' },
+  { name: 'PROD', value: 'production' },
+];
+const environmentOptions = environments.map(({ name, value }, index) => ({
+  text: name,
+  value,
+  selected: index === 0,
+}));
+Object.assign(environmentVariable, {
+  current: environmentOptions[0],
+  options: environmentOptions,
+  query: environments.map(({ name, value }) => `${name} : ${value}`).join(','),
+});
+
+const prometheus = { type: 'prometheus', uid: 'grafanacloud-prom' };
+const loki = { type: 'loki', uid: 'grafanacloud-logs' };
+const serviceSelector = (environment) => `service_name="gymtrack-api",deployment_environment_name="${environment}"`;
+const dashboardSelector = serviceSelector('$environment');
+const completionEvents = (environment) => `{${serviceSelector(environment)}} |= \`"event":"http.server.request.completed"\``;
+const responseEvents = (environment) => `${completionEvents(environment)} != \`"status_class":"aborted"\` != \`"status_class":"unknown"\``;
+const completed = completionEvents('$environment');
+const responses = responseEvents('$environment');
+const errors = `${completed} |= \`"status_class":"5xx"\``;
+const durations = `${responses} | json duration_seconds="duration_seconds" | unwrap duration_seconds | __error__=""`;
+const routeEvents = `${completed} | json route="route" | __error__="" | route!=""`;
+const routeResponses = `${responses} | json route="route" | __error__="" | route!=""`;
+const routeDurations = `${responses} | json route="route", duration_seconds="duration_seconds" | route!="" | unwrap duration_seconds | __error__=""`;
+const repeatedDatabaseWork = `${completed} | json route="route", method="method", db_repeated_transactions="db_repeated_transactions" | route!="" | db_repeated_transactions > 0 | __error__=""`;
+const browserJob = '{job="gymtrack-${environment}-members"}';
+const percentiles = [0.5, 0.95];
+const lokiTarget = (expr, queryType, refId = 'A', legendFormat) => ({
+  datasource: loki, editorMode: 'code', expr, queryType, refId, legendFormat,
+});
+const errorPercentage = (window) =>
+  `(100 * (sum(count_over_time(${errors}[${window}])) or vector(0))) / sum(count_over_time(${responses}[${window}]))`;
+dashboard.spec.description = 'Gymtrack DEV and PROD operations. Compare request latency and volume, find slow requests and repeated database work, and see how long the synthetic Members journey takes.';
+
+const panels = dashboard.spec.panels;
+const throughput = panels.find(({ id }) => id === 5);
+const prometheusRange = { datasource: prometheus, editorMode: 'code', format: 'time_series', instant: false, range: true, refId: 'A' };
+const updateApiPanel = (id, description, targets) => {
+  Object.assign(panels.find((panel) => panel.id === id), { datasource: loki, description, targets });
+};
+updateApiPanel(1, 'Share of completed requests that returned a response other than 5xx in the selected range.', [
+  lokiTarget(`100 - (${errorPercentage('$__range')})`, 'instant'),
+]);
+updateApiPanel(5, 'Observed request completions and connection closes per second by response class over a rolling five-minute window.', [
+  lokiTarget(`sum by (status_class) (rate(${completed} | json status_class="status_class" | __error__="" | status_class!=""[5m]))`, 'range'),
+]);
+updateApiPanel(6, 'Share of completed requests that returned 5xx over a rolling five-minute window.', [
+  lokiTarget(errorPercentage('5m'), 'range', 'A', '5xx'),
+]);
+updateApiPanel(7, 'p50 is the median. p95 is the time within which 95% of requests completed. Each point uses completed requests from the prior five minutes.', percentiles.map((quantile, index) =>
+  lokiTarget(`quantile_over_time(${quantile}, ${durations}[5m]) by ()`, 'range', index === 0 ? 'A' : 'B', `p${quantile * 100}`),
+));
+updateApiPanel(9, 'p95 over the selected range, ranked for routes with at least five completed requests.', [
+  lokiTarget(`topk(10, (quantile_over_time(0.95, ${routeDurations}[$__range]) by (route)) and on (route) (sum by (route) (count_over_time(${routeResponses}[$__range])) >= 5))`, 'instant'),
+]);
+const rankingOptions = {
+  orientation: 'horizontal',
+  displayMode: 'basic',
+  reduceOptions: { calcs: ['lastNotNull'], fields: '', values: false },
+  showUnfilled: false,
+};
+const slowestRoutes = panels.find(({ id }) => id === 9);
+Object.assign(slowestRoutes, { type: 'bargauge', options: rankingOptions });
+
+const connections = panels.find(({ id }) => id === 4);
+const databaseLatency = panels.find(({ id }) => id === 8);
+databaseLatency.title = 'DB transaction latency p50 & p95';
+databaseLatency.description = 'Application-side transaction latency by operation and outcome, including pool acquisition and transaction overhead. Each reporting instance needs at least two histogram samples in a window.';
+databaseLatency.targets = percentiles.map((quantile, index) => ({
+  ...prometheusRange,
+  refId: index === 0 ? 'A' : 'B',
+  expr: `histogram_quantile(${quantile}, sum by (le, db_operation_name, gymtrack_db_outcome) (rate(gymtrack_db_transaction_duration_seconds_bucket{${dashboardSelector}}[5m])))`,
+  legendFormat: `p${quantile * 100} {{db_operation_name}} ({{gymtrack_db_outcome}})`,
+}));
+connections.title = 'Supabase project metrics';
+connections.description = 'Open the project dashboard for database and pooler metrics. The feed is verified for DEV.';
+connections.options.content = '[Supabase Project dashboard](/d/d402d94e-da48-48e4-ac52-53026b96a000)\n\nDEV feed verified. PROD still needs a project-scoped integration.';
+const additions = [
+  {
+    id: 11,
+    title: 'API 5xx responses by route',
+    description: 'Completed 5xx responses by route over a rolling 15-minute window. An empty chart can mean no errors or no telemetry.',
+    expr: `sum by (route) (count_over_time(${errors} | json route="route" | __error__="" | route!=""[15m]))`,
+    datasource: loki,
+    unit: 'short',
+  },
+  {
+    id: 12,
+    title: 'Database transaction outcomes',
+    description: 'Estimated counts of application database transactions by operation and outcome over the last 15 minutes.',
+    expr: `sum by (db_operation_name, gymtrack_db_outcome) (increase(gymtrack_db_transaction_duration_seconds_count{${dashboardSelector}}[15m]))`,
+    legendFormat: '{{db_operation_name}} ({{gymtrack_db_outcome}})',
+    unit: 'short',
+  },
+  {
+    id: 13,
+    title: 'External check success by probe',
+    description: 'Percentage of scheduled synthetic runs that passed per check and probe in the last 15 minutes. This panel needs scheduled checks and ingestion.',
+    expr: '100 * avg_over_time(probe_success{job=~"gymtrack-${environment}-.*"}[15m])',
+    legendFormat: '{{job}} ({{probe}})',
+    unit: 'percent',
+  },
+  {
+    id: 17,
+    title: 'Sign-in and Members journey duration',
+    description: 'Elapsed time of a passing synthetic browser run, including sign-in and waiting for Members to be usable. Requires a scheduled Members browser check.',
+    expr: `probe_duration_seconds${browserJob} and on (job, probe, config_version) (probe_success${browserJob} == 1)`,
+    legendFormat: '{{probe}}',
+    unit: 's',
+  },
+];
+for (const [index, { id, title, description, expr, legendFormat, unit, datasource = prometheus }] of additions.entries()) {
+  const panel = {
+    ...throughput,
+    id,
+    title,
+    description,
+    datasource,
+    gridPos: { x: (index % 2) * 12, y: 29 + Math.floor(index / 2) * 8, h: 8, w: 12 },
+    fieldConfig: { defaults: { noValue: 'No data', unit }, overrides: [] },
+    targets: [datasource === loki ? lokiTarget(expr, 'range') : { ...prometheusRange, expr, legendFormat }],
+  };
+  const priorIndex = panels.findIndex((existing) => existing.id === id);
+  if (priorIndex === -1) panels.push(panel);
+  else panels[priorIndex] = panel;
+}
+
+const performancePanels = [
+  {
+    id: 14,
+    title: 'Most called API routes',
+    description: 'Completed requests by route over the selected time range. Use volume with latency to choose what to investigate first.',
+    expr: `topk(10, sum by (route) (count_over_time(${routeEvents}[$__range])))`,
+    unit: 'short',
+  },
+  {
+    id: 15,
+    title: 'API time spent by route',
+    description: 'Total elapsed response time by route over the selected range. High values can come from slow calls, frequent calls, or both.',
+    expr: `topk(10, sum by (route) (sum_over_time(${routeDurations}[$__range])))`,
+    unit: 's',
+  },
+  {
+    id: 16,
+    title: 'Requests with repeated DB operations',
+    description: 'Counts requests that entered the same observed database transaction type more than once. The repetition is a candidate for investigation and can be intentional.',
+    expr: `topk(10, sum by (route, method) (count_over_time(${repeatedDatabaseWork}[$__range])))`,
+    unit: 'short',
+  },
+  {
+    id: 18,
+    title: 'Slow completed API requests',
+    description: 'Individual requests taking at least one second, including successful ones. Expand an event for transaction counts and copy a sampled trace ID to Tempo Explore.',
+    expr: `${completed} | json duration_seconds="duration_seconds" | duration_seconds >= 1 | __error__=""`,
+    type: 'logs',
+  },
+];
+for (const [index, { id, title, description, expr, unit, type = 'bargauge' }] of performancePanels.entries()) {
+  const template = type === 'logs' ? panels.find((panel) => panel.id === 10) : slowestRoutes;
+  const panel = {
+    ...template,
+    id,
+    title,
+    description,
+    datasource: loki,
+    gridPos: { x: (index % 2) * 12, y: 45 + Math.floor(index / 2) * 8, h: 8, w: 12 },
+    ...(unit ? { fieldConfig: { defaults: { noValue: 'No data', unit }, overrides: [] } } : {}),
+    targets: [lokiTarget(expr, type === 'logs' ? 'range' : 'instant')],
+  };
+  const priorIndex = panels.findIndex((existing) => existing.id === id);
+  if (priorIndex === -1) panels.push(panel);
+  else panels[priorIndex] = panel;
+}
+
+function alertRule({ name, value, receiver }, { key, title, expression, threshold, summary, panelId, datasource = prometheus }) {
+  const env = name.toLowerCase();
+  return {
+    apiVersion: 'rules.alerting.grafana.app/v1beta1',
+    kind: 'AlertRule',
+    metadata: {
+      name: `gymtrack-${env}-${key}`,
+      namespace: dashboard.metadata.namespace,
+      annotations: { 'grafana.app/folder': 'eg59xlhm0ydc0e' },
+    },
+    spec: {
+      title: `Gymtrack ${name} - ${title}`,
+      annotations: { summary, __dashboardUid__: dashboard.metadata.name, __panelId__: String(panelId) },
+      labels: { env: value, service_name: 'gymtrack-api', severity: 'warning' },
+      expressions: {
+        A: {
+          datasourceUID: datasource.uid,
+          model: {
+            datasource,
+            editorMode: 'code',
+            expr: expression,
+            refId: 'A',
+            ...(datasource === loki ? { queryType: 'instant' } : { instant: true, range: false }),
+          },
+          relativeTimeRange: { from: '10m', to: '0s' },
+        },
+        C: {
+          model: {
+            conditions: [{
+              evaluator: { params: [threshold], type: 'gt' },
+              operator: { type: 'and' },
+              query: { params: ['C'] },
+              reducer: { params: [], type: 'last' },
+              type: 'query',
+            }],
+            datasource: { type: '__expr__', uid: '__expr__' },
+            expression: 'A',
+            refId: 'C',
+            type: 'threshold',
+          },
+          queryType: 'expression',
+          source: true,
+        },
+      },
+      for: '5m',
+      trigger: { interval: '1m' },
+      execErrState: 'Error',
+      noDataState: 'Ok',
+      ...(receiver ? { notificationSettings: { receiver, type: 'SimplifiedRouting' } } : {}),
+    },
+  };
+}
+
+function apiRules(environment) {
+  const completed = responseEvents(environment.value);
+  const total = `sum(count_over_time(${completed}[10m]))`;
+  const errors = `sum(count_over_time(${completed} |= \`"status_class":"5xx"\`[10m]))`;
+  const latency = `quantile_over_time(0.95, ${completed} | json duration_seconds="duration_seconds" | unwrap duration_seconds | __error__="" [10m]) by ()`;
+  return [
+    alertRule(environment, {
+      key: 'api-5xx',
+      title: 'API server error rate above 5%',
+      expression: `(100 * (${errors} or vector(0))) / (${total} >= 20)`,
+      datasource: loki,
+      threshold: 5,
+      panelId: 6,
+      summary: 'More than 5% of completed API requests returned 5xx for 5 minutes, with at least 20 completed requests per 10-minute window.',
+    }),
+    alertRule(environment, {
+      key: 'api-latency',
+      title: 'API p95 latency above 1 second',
+      expression: `${latency} and on() (${total} >= 20)`,
+      datasource: loki,
+      threshold: 1,
+      panelId: 7,
+      summary: 'API p95 exceeded 1 second for 5 minutes, with at least 20 completed requests per 10-minute window.',
+    }),
+  ];
+}
+
+function syntheticRules(environment) {
+  const jobs = targets(environment.value).map(({ name }) => `gymtrack-${environment.value}-${name}`);
+  const recent = `max_over_time(probe_success{job=~"${jobs.join('|')}"}[15m])`;
+  const failing = `sum by (job) (max by (job, probe) (${recent}) == bool 0) >= 2`;
+  const noSuccess = `(1 - max by (job) (${recent}))`;
+  const missing = jobs.map((job) => `absent_over_time(probe_success{job="${job}"}[20m])`);
+  const members = `probe_success{job="gymtrack-${environment.value}-members"}`;
+  return [
+    alertRule(environment, {
+      key: 'synthetic',
+      title: 'External health or auth check failing',
+      expression: [failing, noSuccess, ...missing].join(' or '),
+      threshold: 0,
+      panelId: 13,
+      summary: 'At least two probes failed every run, or no reporting probe passed a run, in the last 15 minutes. Also fires when a scheduled check has stopped reporting for 20 minutes.',
+    }),
+    alertRule(environment, {
+      key: 'members',
+      title: 'Browser sign-in or Members check failing',
+      expression: `(1 - max by (job) (max_over_time(${members}[25m]))) or absent_over_time(${members}[30m])`,
+      threshold: 0,
+      panelId: 13,
+      summary: 'No browser check passed in the last 25 minutes, or the scheduled check has stopped reporting for 30 minutes.',
+    }),
+  ];
+}
+
+const rulesPath = join(output, 'rules');
+const syntheticRulesPath = join(output, 'synthetic-rules');
+mkdirSync(rulesPath, { recursive: true });
+mkdirSync(syntheticRulesPath, { recursive: true });
+const writeJson = (file, resource) => writeFileSync(file, `${JSON.stringify(resource, null, 2)}\n`);
+writeJson(join(output, 'dashboard.json'), dashboard);
+for (const rule of environments.flatMap(apiRules)) {
+  writeJson(join(rulesPath, `${rule.metadata.name}.json`), rule);
+}
+for (const rule of environments.flatMap(syntheticRules)) {
+  writeJson(join(syntheticRulesPath, `${rule.metadata.name}.json`), rule);
+}

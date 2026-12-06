@@ -2,6 +2,7 @@
 
 import {
   createContext,
+  memo,
   useCallback,
   useContext,
   useEffect,
@@ -12,9 +13,13 @@ import {
 } from "react";
 import { usePathname, useSearchParams } from "next/navigation";
 
-import type { StaffRole } from "@/lib/api/me-context";
 import { staffRoleLabel } from "@/lib/ui/presentation";
 import { DashboardFrame } from "./dashboard-frame";
+import {
+  matchesWorkspaceSelection,
+  sameWorkspaceProjection,
+  type WorkspaceProjection,
+} from "./dashboard-navigation-model";
 import { TelemetryScreen } from "@/app/_components/telemetry-screen";
 import {
   dashboardNavigation,
@@ -34,16 +39,6 @@ import {
  * projection that no longer matches the committed selection.
  */
 
-export interface WorkspaceProjection {
-  readonly organizationId: string;
-  readonly organizationName: string;
-  readonly role: StaffRole;
-  readonly customRoleName?: string;
-  readonly signedInEmail: string | null;
-  readonly organizationCount?: number;
-  readonly showSwitchOrganization: boolean;
-}
-
 interface WorkspaceRegistration {
   register: (projection: WorkspaceProjection, token: symbol) => void;
   unregister: (token: symbol) => void;
@@ -55,14 +50,12 @@ const WorkspaceContext = createContext<WorkspaceRegistration | null>(null);
 const EMPTY_NAVIGATION: DashboardNavigation = { groups: [], utilities: [] };
 
 export function DashboardShellProvider({ children }: { children: ReactNode }) {
-  const pathname = usePathname();
-  const searchParams = useSearchParams();
   const [projection, setProjection] = useState<WorkspaceProjection | null>(null);
   const currentToken = useRef<symbol | null>(null);
 
   const register = useCallback((next: WorkspaceProjection, token: symbol) => {
     currentToken.current = token;
-    setProjection(next);
+    setProjection(previous => sameWorkspaceProjection(previous, next) ? previous : next);
   }, []);
 
   const unregister = useCallback((token: symbol) => {
@@ -83,18 +76,27 @@ export function DashboardShellProvider({ children }: { children: ReactNode }) {
     [register, unregister, clear],
   );
 
-  const selectedOrganization = searchParams.get("organization")?.toLowerCase() ?? null;
-  // Fail closed: a projection from a previous organization is never displayed
-  // under a different organization URL. The only no-query case that is safe is
-  // a single-organization account, which the application selects implicitly.
-  const verified =
-    projection !== null &&
-    (selectedOrganization === null
-      ? projection.organizationCount === 1
-      : projection.organizationId.toLowerCase() === selectedOrganization);
-  const activeKey = activeKeyFor(pathname);
+  return (
+    <WorkspaceContext.Provider value={contextValue}>
+      <div className="min-h-screen bg-background text-foreground">
+        <div className="lg:flex">
+          <WorkspaceFrameScope projection={projection} />
+          <div className="min-w-0 flex-1">{children}</div>
+        </div>
+      </div>
+    </WorkspaceContext.Provider>
+  );
+}
 
-  const navigation: DashboardNavigation = verified
+function WorkspaceFrameScope({ projection }: { projection: WorkspaceProjection | null }) {
+  const searchParams = useSearchParams();
+  const verified = projection !== null && matchesWorkspaceSelection(projection, searchParams);
+  return <WorkspaceFrame projection={verified ? projection : null} />;
+}
+
+const WorkspaceFrame = memo(function WorkspaceFrame({ projection }: { projection: WorkspaceProjection | null }) {
+  const activeKey = activeKeyFor(usePathname());
+  const navigation = useMemo(() => projection
     ? withOrganizationSwitch(
         dashboardNavigation({
           organizationId: projection.organizationId,
@@ -103,30 +105,19 @@ export function DashboardShellProvider({ children }: { children: ReactNode }) {
         }),
         projection,
       )
-    : EMPTY_NAVIGATION;
+    : EMPTY_NAVIGATION, [projection]);
 
   return (
-    <WorkspaceContext.Provider value={contextValue}>
-      <div className="min-h-screen bg-background text-foreground">
-        <div className="lg:flex">
-          <DashboardFrame
-            activeKey={activeKey}
-            navigation={navigation}
-            neutral={!verified}
-            organizationName={projection?.organizationName ?? ""}
-            roleLabel={
-              projection
-                ? staffRoleLabel(projection.role, projection.customRoleName)
-                : ""
-            }
-            signedInEmail={projection?.signedInEmail ?? null}
-          />
-          <div className="min-w-0 flex-1">{children}</div>
-        </div>
-      </div>
-    </WorkspaceContext.Provider>
+    <DashboardFrame
+      activeKey={activeKey}
+      navigation={navigation}
+      neutral={projection === null}
+      organizationName={projection?.organizationName ?? ""}
+      roleLabel={projection ? staffRoleLabel(projection.role, projection.customRoleName) : ""}
+      signedInEmail={projection?.signedInEmail ?? null}
+    />
   );
-}
+});
 
 function withOrganizationSwitch(
   navigation: DashboardNavigation,

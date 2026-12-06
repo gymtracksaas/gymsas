@@ -2,9 +2,26 @@ import { identityContextOptions } from "./evidence.ts";
 import { randomUUID } from "node:crypto";
 import type { BrowserContext, Page } from "@playwright/test";
 
-import { expect, test } from "./journey-fixtures.ts";
-import { JOURNEY_FIXTURES, type MemberAcceptanceHarness } from "./local-harness.ts";
+import { expect, test as journeyTest } from "./journey-fixtures.ts";
 
+const test = journeyTest.extend<{}, { contextRequests: string[]; contextCompletions: Array<{ method: string; path: string; status: number }> }>({
+  contextRequests: [[], { scope: "worker" }],
+  contextCompletions: [[], { scope: "worker" }],
+  webApiResponseStatus: async ({ contextRequests: requests }, use) => {
+    await use(({ method, path }) => {
+      if (method === "GET" && path.startsWith("/v1/me/context")) requests.push(path);
+      return undefined;
+    });
+  },
+  webApiResponseCompletion: async ({ contextCompletions: completions }, use) => {
+    await use(({ method, path, status }) => {
+      if (method === "GET" && path.startsWith("/v1/me/context")) completions.push({ method, path, status });
+    });
+  },
+});
+import { JOURNEY_FIXTURES, LOCAL_API_URL, type MemberAcceptanceHarness } from "./local-harness.ts";
+
+// quarantine: #109 existing multi-step journey timeout override
 test.setTimeout(180_000);
 
 type Applicant = {
@@ -165,7 +182,9 @@ test.describe("admin onboarding from public demo request to owner workspace", ()
     acceptance,
     page,
     browser,
-  }) => {
+    contextRequests,
+    contextCompletions,
+  }, testInfo) => {
     const applicant = uniqueApplicant("approve");
 
     await test.step("submit and open the pending application", async () => {
@@ -257,13 +276,37 @@ test.describe("admin onboarding from public demo request to owner workspace", ()
       const temporaryPassword = acceptance.mail.credentialFor(applicant.email);
       const replacementPassword = `Owner-Atlas-${Date.now()}!`;
 
+      let temporaryToken: string | undefined;
+      await ownerPage.route("**/auth/v1/token?**", async (route) => {
+        if (route.request().method() !== "POST") {
+          await route.continue();
+          return;
+        }
+        const response = await route.fetch();
+        if (response.ok()) {
+          temporaryToken = asString((await response.json()).access_token, "access_token");
+        }
+        await route.fulfill({ response });
+      });
       await test.step("sign in with the provisioned credential", async () => {
         await signIn(ownerPage, applicant.email, temporaryPassword);
         await expect(
           ownerPage.getByRole("heading", { name: "Credential onboarding" }),
         ).toBeVisible({ timeout: 30_000 });
       });
+      await ownerPage.unroute("**/auth/v1/token?**");
       const temporarySessionCookies = await ownerContext.cookies();
+      const bearer = asString(temporaryToken, "temporary access token");
+      const verifyHotReadDenials = async (status: number, code: string) => {
+        for (const path of ["/v1/me/context", "/dashboard-overview"]) {
+          const response = await ownerContext.request.get(`${LOCAL_API_URL}${path}`, {
+            headers: { Authorization: `Bearer ${bearer}`, "X-Organization-Id": organizationId },
+          });
+          expect(response.status(), path).toBe(status);
+          expect(await response.json(), path).toMatchObject({ code });
+        }
+      };
+      await verifyHotReadDenials(403, "PASSWORD_CHANGE_REQUIRED");
 
       await test.step("change the temporary password", async () => {
         await ownerPage.getByLabel("Current temporary password").fill(temporaryPassword);
@@ -295,6 +338,7 @@ test.describe("admin onboarding from public demo request to owner workspace", ()
       });
 
       await test.step("an invalidated session offers recovery without a redirect loop", async () => {
+        await verifyHotReadDenials(401, "SESSION_INVALIDATED");
         const staleContext = await browser.newContext(identityContextOptions());
         try {
           await staleContext.addCookies(temporarySessionCookies);
@@ -304,8 +348,10 @@ test.describe("admin onboarding from public demo request to owner workspace", ()
           await stalePage.goto("/onboarding/first-site");
           await expect(stalePage.getByRole("heading", { name: "Sign in again", exact: true })).toBeVisible();
           await expect(stalePage.getByRole("button", { name: "Create first site" })).toHaveCount(0);
-          await stalePage.getByRole("button", { name: "Sign out", exact: true }).click();
-          await stalePage.goto("/login");
+          for (const path of ["/dashboard?entry=login", "/start", "/admin", "/select-organization"]) {
+            await stalePage.goto(path);
+            await expect(stalePage).toHaveURL(/\/login\?reauth=1$/);
+          }
           await expect(stalePage.getByRole("button", { name: "Sign in", exact: true })).toBeVisible();
         } finally {
           await staleContext.close();
@@ -317,8 +363,25 @@ test.describe("admin onboarding from public demo request to owner workspace", ()
           ownerPage.getByRole("heading", { name: "Create your first site" }),
         ).toBeVisible();
         await ownerPage.getByLabel("Site name").fill(`Atlas Casa ${Date.now()}`);
+        const attemptStart = contextRequests.length;
+        const completionStart = contextCompletions.length;
         await ownerPage.getByRole("button", { name: "Create first site" }).click();
         await expect(ownerPage, "first site unlocks the dashboard").toHaveURL(/\/dashboard/, { timeout: 30_000 });
+        await expect(
+          ownerPage.locator("#dashboard-heading"),
+          "the dashboard renders the provisioned organization after first-site completion",
+        ).toBeVisible({ timeout: 30_000 });
+        await expect(ownerPage.locator("#dashboard-heading")).toContainText(applicant.gymName);
+        const attemptEnd = contextRequests.length;
+        const completionEnd = contextCompletions.length;
+        const transitionAttempts = contextRequests.slice(attemptStart, attemptEnd);
+        const transitionCompletions = contextCompletions.slice(completionStart, completionEnd);
+        const successfulCompletions = transitionCompletions.filter((entry) => entry.status >= 200 && entry.status < 300).length;
+        await testInfo.attach("first-site completion upstream /v1/me/context count", {
+          body: JSON.stringify({ attempts: transitionAttempts.length, completions: transitionCompletions.length, successful: successfulCompletions }),
+          contentType: "application/json",
+        });
+        console.log(`first-site completion upstream /v1/me/context: attempts=${transitionAttempts.length} completions=${transitionCompletions.length} successful=${successfulCompletions}`);
         const organizations = acceptance.harness.queryRows(
           `SELECT status FROM app.organizations WHERE id = '${organizationId}'`,
         );

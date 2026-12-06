@@ -3,7 +3,7 @@
 import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
 
-import { requestCustomerApi } from "@/lib/api/customer-api";
+import { createCustomerApiRequester, requestCustomerApi } from "@/lib/api/customer-api";
 import type { MeContextOrganization } from "@/lib/api/me-context";
 import { canCreateMemberAtSite, canEditMemberSite, memberDetailHref, memberFailureMessage, memberResponseValidator, type Member } from "./contracts";
 import { registerCollectBody, registerCollectFields, registerCollectFailureMessage, registerCollectValidator, type RegisterCollectResult } from "./register-contract";
@@ -122,7 +122,8 @@ export async function updateMemberAction(state: MemberFormState, data: FormData)
   const payload = fields(data);
   if (!payload || !memberId) return { message: "Enter valid member details." };
 
-  const current = await requestCustomerApi<Member>({
+  const request = createCustomerApiRequester();
+  const current = await request<Member>({
     path: `/members/${memberId}`,
     organizationId,
     validateResponse: memberResponseValidator(organizationId, memberId),
@@ -134,7 +135,7 @@ export async function updateMemberAction(state: MemberFormState, data: FormData)
     return { ...EMPTY_STATE, message: "You cannot edit members at this site." };
   }
 
-  const updated = await requestCustomerApi<Member>({
+  const updated = await request<Member>({
     path: `/members/${memberId}`,
     organizationId: current.organizationId,
     method: "PATCH",

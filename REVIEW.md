@@ -1,6 +1,6 @@
 # Review guidance
 
-Find defects that could break the change's intended behavior. Read the linked issue, [CODE-STANDARDS.md](CODE-STANDARDS.md), relevant contracts and changed callers. [Git/CI shipping](docs/agents/git-ci-shipping.md) owns merge gates and approval policy; [agent delivery](docs/agent-delivery-runbook.md) owns delivery coordination. This guide does not authorize a merge, deployment or subagent.
+Find defects that could break the change's intended behavior. Read the linked issue, [CODE-STANDARDS.md](CODE-STANDARDS.md), relevant contracts and changed callers. [Git/CI shipping](docs/ci-cd.md) owns merge gates and approval policy; [agent delivery](docs/delivery.md) owns delivery coordination. This guide does not authorize a merge, deployment or subagent.
 
 ## Review the exact change
 
@@ -8,6 +8,7 @@ Find defects that could break the change's intended behavior. Read the linked is
 - Scale depth to impact. Read authorization, tenancy, payments, SQL, credentials, CI and release changes closely. For docs, check that instructions are true, usable and consistent with their owning source.
 - Look for submitted IDs treated as entitlement, work escaping identity-bound `tx`, weakened RLS/grants/tests, expanded migration authority or a disabled delivery path described as active.
 - Check the affected existing entry points, callers and failure/recovery paths. A passing mock or skipped database test is not live proof.
+- Apply the [Testing Keep Bar](docs/TESTING.md): any reviewer requesting a new permanent test must name the exact future regression and why existing checks (types, schemas, lint, current tests) would miss it; authors may decline cosmetic or exotic-edge coverage nits.
 - Verify the issue acceptance boundary, [MR template](.gitlab/merge_request_templates/Default.md), exact-revision evidence and recovery method. Separate code readiness, merge readiness and operational readiness. Use `Closes` only when the issue's completion boundary is met.
 
 ## Report findings people can act on
@@ -21,7 +22,7 @@ Report the whole bug class and affected instances together. Exclude style prefer
 Every review must emit two blocks:
 
 1. **Code Verdict (`PASS` / `HOLD`):** `HOLD` for P0–P2 defects and any P3 finding that violates a mandatory acceptance criterion; record non-blocking P3 follow-ups in GitLab without triggering an unnecessary correction cycle. Re-reviews inspect only the delta plus previously open findings.
-2. **Merge Checklist (`READY` / `BLOCKED`):** exact-head CI green (`pnpm ci:status`), MR evidence complete (`pnpm ci:evidence`), and independent human approval or explicit owner exception.
+2. **Merge Checklist (`READY` / `BLOCKED`):** exact-head GitHub Actions + Blacksmith validation green (`pnpm ci:run --mr <iid>` + GitLab `Blacksmith / Gymtrack validation` status), MR evidence complete, and independent human approval or explicit owner exception.
 
 ## Fix and converge
 
@@ -29,6 +30,6 @@ Authors fix each substantive finding or record why it does not apply. Recheck th
 
 When automated reviewers are explicitly requested, use fresh context and bounded scope. After three fix/review rounds, stop repeating patches and reassess the approach with the task owner. Do not install review automation or spawn agents merely because review is required.
 
-Independent human approval is the default for the exact final revision. Follow [Git/CI shipping](docs/agents/git-ci-shipping.md#record-review-or-an-owner-exception) to record the reviewer or an explicit owner exception. Record agent review separately from human approval. Every later push needs renewed evidence.
+Independent human approval is the default for the exact final revision. Follow [Git/CI shipping](docs/ci-cd.md#record-review-or-an-owner-exception) to record the reviewer or an explicit owner exception. Record agent review separately from human approval. Every later push needs renewed evidence.
 
-CI-001 initiative MRs targeting `develop` (`#41`, tasks `#42`–`#50`) may use the narrowly scoped autonomous review gate in [Git/CI shipping](docs/agents/git-ci-shipping.md#ci-001-initiative-review-policy); every other change keeps the default independent human review.
+CI-001 initiative MRs targeting `develop` (`#41`, tasks `#42`–`#50`) may use the narrowly scoped autonomous review gate in [Git/CI shipping](docs/ci-cd.md#record-review-or-an-owner-exception); every other change keeps the default independent human review.

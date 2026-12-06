@@ -1,17 +1,20 @@
 import Link from "next/link";
 import { redirect } from "next/navigation";
 
-import { ActionLink } from "@/components/actions";
+import { ActionLink, actionClass } from "@/components/actions";
+import { EmptyState } from "@/components/empty-state";
 import { Card } from "@/components/ui/card";
 import { createCustomerApiRequester } from "@/lib/api/customer-api";
 import { getMeContext } from "@/lib/api/me-context";
 import { validatePlanPage } from "../../memberships/contracts";
 import { canRegisterAndCollect } from "../../deadlines/contracts";
-import { CheckoutWorkspace } from "../../deadlines/checkout-dialog";
+import { checkoutCapabilities } from "../../deadlines/checkout-capabilities";
+import { CheckoutWorkspace } from "../../deadlines/checkout-workspace";
 import { RegisterCollectForm } from "../_components/register-collect-form";
 import { MemberFailure } from "../_components/member-state";
 import { MembersWorkspace } from "../_components/members-workspace";
-import { selectedOrganization } from "../workspace";
+import { REGISTER_COLLECT_LABEL } from "../register-contract";
+import { selectedOrganization } from "@/app/dashboard/_lib/selected-organization";
 
 export const dynamic = "force-dynamic";
 
@@ -35,7 +38,7 @@ export default async function RegisterCollectPage({ searchParams }: { searchPara
   if (!organization) return <MemberFailure failure="forbidden" />;
 
   const listHref = `/dashboard/members?organization=${encodeURIComponent(organization.id)}`;
-  const trail = [{ label: "Members", href: listHref }, { label: "Register & collect cash" }];
+  const trail = [{ label: "Members", href: listHref }, { label: REGISTER_COLLECT_LABEL }];
 
   if (!canRegisterAndCollect(organization)) {
     const reason = organization.status !== "active"
@@ -72,9 +75,40 @@ export default async function RegisterCollectPage({ searchParams }: { searchPara
     return <MemberFailure failure="contract-error" />;
   }
 
+  if (plansResult.data.items.length === 0) {
+    const isOwner = organization.role === "owner";
+    return (
+      <MembersWorkspace organization={organization} trail={trail}>
+        <h1 className="text-3xl font-semibold tracking-tight break-words sm:text-4xl">
+          Register a member &amp; collect cash
+        </h1>
+        <EmptyState
+          title="No active membership plans"
+          description={isOwner
+            ? "Add or reactivate a plan before registering a member with cash."
+            : "Ask an owner to add or reactivate a plan before registering a member with cash."}
+          action={(
+            <>
+              {isOwner ? (
+                <Link
+                  className={actionClass("primary")}
+                  href={`/dashboard/plans?organization=${encodeURIComponent(organization.id)}`}
+                  prefetch={false}
+                >
+                  Go to Plans
+                </Link>
+              ) : null}
+              <ActionLink emphasis="secondary" href={listHref}>Back to Members</ActionLink>
+            </>
+          )}
+        />
+      </MembersWorkspace>
+    );
+  }
+
   return (
     <MembersWorkspace organization={organization} trail={trail}>
-      <CheckoutWorkspace organization={organization}>
+      <CheckoutWorkspace capabilities={checkoutCapabilities(organization, "en")}>
       <section aria-labelledby="register-heading" className="flex flex-col gap-3">
         <h1 className="text-3xl font-semibold tracking-tight break-words sm:text-4xl" id="register-heading">
           Register a member &amp; collect cash

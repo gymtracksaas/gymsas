@@ -7,6 +7,7 @@ import {
 } from "./environment";
 
 test.beforeEach(() => {
+  // quarantine: #109 requires external QA account fixtures
   test.skip(
     missingAccountConfiguration().length > 0,
     "BLOCKED: dedicated QA accounts/organization fixtures unavailable; run test:e2e:accounts preflight",
@@ -56,6 +57,9 @@ for (const role of roles) {
         ).toBe(true);
     }
     await login(page, role);
+    if ((role === "OWNER" || role === "MANAGER") && context.organizations.length === 1 && !context.platformAdmin) {
+      await expect(page).toHaveURL(/\/dashboard$/);
+    }
     if (role !== "ADMIN") {
       await page.goto(
         `/dashboard?organization=${process.env[`E2E_${role}_ORGANIZATION_ID`]}`,

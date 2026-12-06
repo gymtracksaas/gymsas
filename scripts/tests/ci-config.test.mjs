@@ -59,10 +59,10 @@ test('native GitLab execution stays disabled for every event', () => {
   for (const [, job] of jobs) assert.deepEqual(job.rules, [{ when: 'never' }]);
 });
 
-test('Vercel web and API disable Git deployments from main while preserving other branches', () => {
+test('Vercel web and API enable Git deployments only for develop', () => {
   for (const app of ['web', 'api']) {
     const config = JSON.parse(readFileSync(new URL(`../../apps/${app}/vercel.json`, import.meta.url), 'utf8'));
-    assert.deepEqual(config.git?.deploymentEnabled, { main: false }, app);
+    assert.deepEqual(config.git?.deploymentEnabled, { '**': false, develop: true, main: false }, app);
   }
 });
 
@@ -199,7 +199,9 @@ test('validation-gate requires the complete job set of each workflow', () => {
       }
       assert.equal(jobParameters.context, undefined);
       if (job === 'validation-gate') continue;
-      assert.deepEqual(jobParameters, name === 'pilot-validation' ? { use_feature_cache: true } : {});
+      const expected = name === 'pilot-validation' ? { use_feature_cache: true } : {};
+      if (name === 'pilot-validation' && job === 'member-browser-validation') expected.shards = 4;
+      assert.deepEqual(jobParameters, expected);
       if (name !== 'pilot-validation') {
         const steps = stepsOf(circle.jobs[job], false);
         assert.ok(steps.every(step => !step.restore_cache && !step.save_cache),
@@ -333,7 +335,7 @@ test('every build job preserves exact checkout, pins, frozen install and cache s
 
     const steps = stepsOf(job, true);
     const restoreIndex = steps.findIndex(step => step.restore_cache);
-    const installIndex = steps.findIndex(step => step.run?.command === 'pnpm install --frozen-lockfile');
+    const installIndex = steps.findIndex(step => step.run?.command.startsWith('pnpm install --frozen-lockfile'));
     assert.ok(restoreIndex >= 0 && restoreIndex < installIndex, `${name} must restore before install`);
     const keys = steps[restoreIndex].restore_cache.keys;
     assert.equal(keys.length, 1, `${name} has no cross-scope fallback`);
@@ -365,7 +367,7 @@ test('every build job preserves exact checkout, pins, frozen install and cache s
   // The acceptance output is stored, always: a failing job must stay
   // diagnosable from the artifact store, because the job log is not
   // retrievable with the project token.
-  const acceptanceLog = db.steps.find(step => step.store_artifacts);
+  const acceptanceLog = db.steps.find(step => step.store_artifacts?.destination === 'database-validation');
   assert.ok(acceptanceLog, 'the database validation stores its acceptance output');
   assert.equal(acceptanceLog.store_artifacts.when, 'always');
   assert.equal(acceptanceLog.store_artifacts.path, '/tmp/isolated-acceptance.log');
@@ -421,6 +423,8 @@ test('every CircleCI run step declares only schema-permitted fields', () => {
 test('member-browser-validation reuses the Member runner after the e2e checks', () => {
   const job = circle.jobs['member-browser-validation'];
   assert.ok(job, 'the Member browser job exists');
+  assert.equal(job.parallelism, '<< parameters.shards >>');
+  assert.deepEqual(job.parameters.shards, { type: 'integer', default: 1 });
   const commands = commandsOf(job);
 
   // Both validation workflows must declare it, and the gate must depend on it;
@@ -454,6 +458,7 @@ test('member-browser-validation reuses the Member runner after the e2e checks', 
   const lint = commands.indexOf('pnpm lint:e2e');
   const typecheck = commands.indexOf('pnpm typecheck:e2e');
   const runner = commands.indexOf('bash tests/e2e/member-permissions/run.sh');
+  assert.match(commands, /if \[ "\$\{CIRCLE_NODE_INDEX:-0\}" = 0 \]; then\s+pnpm lint:e2e/);
   assert.ok(lint >= 0, 'the job declares pnpm lint:e2e');
   assert.ok(typecheck >= 0, 'the job declares pnpm typecheck:e2e');
   assert.ok(runner > lint && runner > typecheck,
@@ -462,6 +467,9 @@ test('member-browser-validation reuses the Member runner after the e2e checks', 
   // The runner is the existing one, and its failure cannot become success.
   const runnerStep = job.steps.find(step => step.run?.command.includes('tests/e2e/member-permissions/run.sh'));
   assert.ok(runnerStep, 'the job invokes the existing Member browser runner');
+  assert.match(runnerStep.run.command, /CIRCLE_NODE_TOTAL:-1/);
+  assert.match(runnerStep.run.command, /--shard=\$\(\(node_index \+ 1\)\)\/\$node_total/);
+  assert.match(runnerStep.run.command, /run\.sh "\$\{shard_args\[@\]\}"/);
   assert.match(runnerStep.run.command, /set -eu/);
   assert.doesNotMatch(runnerStep.run.command, /\|\|\s*true/);
   assert.equal(runnerStep.run.no_output_timeout, '30m', 'the journey has a bounded no-output timeout');
@@ -577,8 +585,9 @@ test('the shared CI bridge accepts only the dispatched run for the exact GitLab 
     workflow_id: 435677871,
     event: 'workflow_dispatch',
     head_branch: 'main',
-    head_sha: '6265718be1a9e588a0e07b8e3a49f9feb201588f',
+    head_sha: 'b37e639504397dab55aa5665470c4404078f61ac',
     display_title: 'Gymtrack · refs/heads/develop · ' + sha + ' · shared · browser ×4',
+    run_attempt: 1,
     status: 'completed',
     conclusion: 'success',
   };
@@ -590,6 +599,8 @@ test('the shared CI bridge accepts only the dispatched run for the exact GitLab 
     [{ display_title: 'another revision' }, 1, /identity did not match/],
     [{ head_sha: 'b'.repeat(40) }, 1, /identity did not match/],
     [{ id: 456 }, 1, /identity did not match/],
+    [{ run_attempt: 2 }, 1, /did not pass/],
+    [{ run_attempt: undefined }, 1, /did not pass/],
   ]) {
     const fixture = `
       import assert from 'node:assert/strict';
@@ -607,15 +618,41 @@ test('the shared CI bridge accepts only the dispatched run for the exact GitLab 
           });
           return Response.json({workflow_run_id: 123});
         }
+        if (url === actions + 'runs/123/attempts/1/jobs?per_page=100') {
+          assert.equal(${JSON.stringify(expected)}, 0);
+          const names = [
+            'plan', 'web-validation', 'api-unit-validation', 'database-validation',
+            ...[1, 2, 3, 4].map(shard => 'member-browser-validation (' + shard + '/4)'),
+            'validation-gate', 'api-e2e-validation', 'delivery-validation', 'candidate-catalog', 'publish-gitlab-status',
+          ];
+          const jobs = names.map(name => ({
+            name, status: 'completed', conclusion: ['api-e2e-validation', 'delivery-validation', 'candidate-catalog', 'publish-gitlab-status'].includes(name) ? 'skipped' : 'success',
+          }));
+          return Response.json({total_count: jobs.length, jobs});
+        }
         assert.equal(url, actions + 'runs/123');
         return Response.json(${JSON.stringify({ ...run, ...overrides })});
       };
     `;
     const result = spawnSync(process.execPath, ['--input-type=module'], {
-      input: fixture + bridge, encoding: 'utf8',
+      input: fixture + bridge + '\nawait main();', encoding: 'utf8',
       env: { CIRCLE_SHA1: sha, CIRCLE_BRANCH: 'develop', GITHUB_ACTIONS_BRIDGE_TOKEN: 'fixture' },
     });
     assert.equal(result.status, expected, result.stderr);
     assert.match(result.stdout + result.stderr, error);
   }
+});
+
+test('database skip can only halt a feature job and follows publication of its verdict', () => {
+  const db = circle.jobs['database-validation'];
+  const feature = stepsOf(db, true);
+  const classify = feature.findIndex(step => step.run?.command.includes('database-validation-diff.sh'));
+  const receipt = feature.findIndex(step => step.store_artifacts?.destination === 'database-skip-receipt');
+  const halt = feature.findIndex(step => step.run?.command.includes('step halt'));
+  const toolchain = feature.findIndex(step => step.run?.name === 'Install pinned application toolchain');
+  assert.ok(classify > 0 && classify < receipt && receipt < halt && halt < toolchain);
+  const protectedCommands = stepsOf(db, false).map(step => step.run?.command).join('\n');
+  assert.doesNotMatch(protectedCommands, /database-validation-diff|step halt/);
+  assert.match(protectedCommands, /test-isolated\.sh/);
+  assert.ok(jobNamesOf(circle.workflows['develop-shared-validation']).includes('github-shared-validation'));
 });

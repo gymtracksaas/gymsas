@@ -1,15 +1,24 @@
 import { sql } from 'drizzle-orm';
 import type { DatabaseTransaction } from '../database/database.service.js';
-import { CustomerDomainError } from '../customer-domain/errors/customer-domain.error.js';
+import { CustomerDomainError, invalidRequest } from '../customer-domain/errors/customer-domain.error.js';
 import { pagination, queryRecord, rawCustomerQuery } from '../customer-domain/index.js';
+import { uuid } from '../customer-domain/validation/scalars.js';
 import type { CustomerScope } from '../customer-domain/scope/customer-scope.js';
 import type { Pagination } from '../customer-domain/validation/query.js';
 
-export type StaffQuery = Pagination;
+export type StaffQuery = Pagination & { authUserId?: string; search?: string };
 
-/** Only bound pagination is accepted; unknown or repeated parameters fail closed. */
 export function staffQuery(originalUrl: string): StaffQuery {
-  return pagination(queryRecord(rawCustomerQuery(originalUrl), ['limit', 'offset']));
+  const record = queryRecord(rawCustomerQuery(originalUrl), ['limit', 'offset', 'authUserId', 'q']);
+  const search = typeof record.q === 'string' ? record.q.trim() : undefined;
+  if (search !== undefined && (search.length > 100 || search.includes('\0'))) {
+    invalidRequest();
+  }
+  return {
+    ...pagination(record),
+    authUserId: record.authUserId === undefined ? undefined : uuid(record.authUserId),
+    search,
+  };
 }
 
 /**

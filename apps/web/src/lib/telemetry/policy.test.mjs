@@ -1,17 +1,20 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { parseProductEvent, preproductionAllowed, screenForPath, validRelease } from "./policy.ts";
+import { parseProductEvent, screenForPath, telemetryEnvironment, validRelease } from "./policy.ts";
 import { telemetryConfig } from "./config.ts";
 import { scrubError } from "./sentry-options.ts";
 
-test("only local development and Vercel develop previews can enable telemetry", () => {
+test("production web telemetry requires an explicit Vercel production opt-in", () => {
   for (const env of [{}, { NODE_ENV: "production" }, { NODE_ENV: "development", CI: "1" },
     { VERCEL: "1", VERCEL_ENV: "production", VERCEL_GIT_COMMIT_REF: "develop" },
+    { VERCEL_ENV: "production", GYMTRACK_WEB_TELEMETRY_PRODUCTION: "true" },
+    { VERCEL: "1", VERCEL_ENV: "preview", VERCEL_GIT_COMMIT_REF: "feature", GYMTRACK_WEB_TELEMETRY_PRODUCTION: "true" },
     { VERCEL: "1", VERCEL_ENV: "preview", VERCEL_GIT_COMMIT_REF: "feature" }]) {
-    assert.equal(preproductionAllowed(env), false);
+    assert.equal(telemetryEnvironment(env), "disabled");
   }
-  assert.equal(preproductionAllowed({ NODE_ENV: "development" }), true);
-  assert.equal(preproductionAllowed({ CI: "1", VERCEL: "1", VERCEL_ENV: "preview", VERCEL_GIT_COMMIT_REF: "develop" }), true);
+  assert.equal(telemetryEnvironment({ NODE_ENV: "development" }), "development");
+  assert.equal(telemetryEnvironment({ CI: "1", VERCEL: "1", VERCEL_ENV: "preview", VERCEL_GIT_COMMIT_REF: "develop" }), "preproduction");
+  assert.equal(telemetryEnvironment({ VERCEL: "1", VERCEL_ENV: "production", GYMTRACK_WEB_TELEMETRY_PRODUCTION: "true" }), "production");
   assert.equal(validRelease("<git-commit-sha>"), null);
   assert.equal(validRelease("a".repeat(40)), "a".repeat(40));
 });
@@ -42,11 +45,14 @@ test("malformed configuration fails closed even with enable switches", (t) => {
   }
   assert.equal(telemetryConfig().analytics, true);
   assert.equal(telemetryConfig().sentry, true);
+  process.env.NEXT_PUBLIC_TELEMETRY_ENVIRONMENT = "production";
+  assert.equal(telemetryConfig().analytics, true);
+  assert.equal(telemetryConfig().sentry, true);
   process.env.NEXT_PUBLIC_POSTHOG_HOST = "https://untrusted.example";
   process.env.NEXT_PUBLIC_SENTRY_DSN = "invalid";
   assert.equal(telemetryConfig().analytics, false);
   assert.equal(telemetryConfig().sentry, false);
-  process.env.NEXT_PUBLIC_TELEMETRY_ENVIRONMENT = "production";
+  process.env.NEXT_PUBLIC_TELEMETRY_ALLOWED = "false";
   assert.equal(telemetryConfig().allowed, false);
 });
 

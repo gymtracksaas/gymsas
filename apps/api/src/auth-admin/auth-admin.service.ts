@@ -90,9 +90,9 @@ export type AuthAdminSignOutOutcome =
   | { readonly kind: 'unknown' };
 
 /** The correlation the adapter writes into the principal's server metadata. */
-export const AUTH_ADMIN_OPERATION_METADATA_KEY = 'gymtrack_provisioning_operation_id';
-export const AUTH_ADMIN_CREDENTIAL_GENERATION_METADATA_KEY = 'gymtrack_credential_generation';
-export const AUTH_ADMIN_CREDENTIAL_MUTATION_METADATA_KEY = 'gymtrack_credential_mutation_id';
+const AUTH_ADMIN_OPERATION_METADATA_KEY = 'gymtrack_provisioning_operation_id';
+const AUTH_ADMIN_CREDENTIAL_GENERATION_METADATA_KEY = 'gymtrack_credential_generation';
+const AUTH_ADMIN_CREDENTIAL_MUTATION_METADATA_KEY = 'gymtrack_credential_mutation_id';
 
 const REQUEST_TIMEOUT_MS = 10_000;
 

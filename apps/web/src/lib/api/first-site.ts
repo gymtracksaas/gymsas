@@ -4,7 +4,7 @@ import {
   GymtrackApiError,
 } from "./server-api.ts";
 
-export const FIRST_SITE_PATH = "/owner/onboarding/first-site";
+const FIRST_SITE_PATH = "/owner/onboarding/first-site";
 export type FirstSiteStatus =
   | { state: "ready"; timezone: string }
   | { state: "completed"; siteId: string }

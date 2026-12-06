@@ -1,0 +1,112 @@
+import { execFileSync } from 'node:child_process';
+import { setTimeout as delay } from 'node:timers/promises';
+import { pathToFileURL } from 'node:url';
+import { parseArgs } from 'node:util';
+
+const repository = 'EGA-BUILDS/gymtrack-ci-cd';
+const endpoint = 'repos/' + repository + '/actions/workflows/435677871/dispatches';
+
+function run(command, args, input) {
+  return execFileSync(command, args, {
+    encoding: 'utf8', input, stdio: ['pipe', 'pipe', 'pipe'],
+  }).trim();
+}
+
+export function dispatchValidation(argv, command = run) {
+  const { values } = parseArgs({
+    args: argv,
+    options: {
+      mr: { type: 'string' },
+      'no-report': { type: 'boolean' },
+      'dry-run': { type: 'boolean' },
+      'allow-dirty': { type: 'boolean' },
+      watch: { type: 'boolean' },
+    },
+  });
+  if (values['allow-dirty'] && !values['dry-run']) throw new Error('--allow-dirty requires --dry-run.');
+  if (values.watch && values['dry-run']) throw new Error('--watch requires a dispatch.');
+  const get = (tool, ...args) => command(tool, args);
+  if (!values['allow-dirty'] && get('git', 'status', '--porcelain')) {
+    throw new Error('Commit or stash local changes before dispatching validation.');
+  }
+  const branch = get('git', 'symbolic-ref', '--quiet', '--short', 'HEAD');
+  const sourceRef = 'refs/heads/' + branch;
+  const sourceSha = get('git', 'rev-parse', 'HEAD');
+  const remote = get('git', 'ls-remote', '--exit-code', 'origin', sourceRef);
+  if (!/^[a-f0-9]{40}$/.test(sourceSha) || remote !== sourceSha + '\t' + sourceRef) {
+    throw new Error('Push the exact branch HEAD before dispatching validation.');
+  }
+  const protectedBranch = branch === 'develop' || branch === 'main';
+  if (values.mr && (protectedBranch || !/^[1-9]\d*$/.test(values.mr))) {
+    throw new Error('--mr requires a positive feature merge request IID.');
+  }
+  const reportStatus = !values['no-report'] && !protectedBranch;
+  let mergeRequestIid = values.mr;
+  if (reportStatus && !protectedBranch && !mergeRequestIid) {
+    const mergeRequestsEndpoint = 'projects/86933795/merge_requests?state=opened&target_branch=develop&source_branch='
+      + encodeURIComponent(branch);
+    let mergeRequests;
+    try {
+      mergeRequests = JSON.parse(get('glab', 'api', mergeRequestsEndpoint));
+    } catch {
+      throw new Error('Could not find the GitLab merge request. Pass --mr <iid> or use --no-report.');
+    }
+    const exact = mergeRequests.filter((mr) => mr.state === 'opened' && !mr.draft &&
+      mr.target_branch === 'develop' && mr.source_branch === branch && mr.sha === sourceSha &&
+      mr.source_project_id === 86933795 && mr.target_project_id === 86933795);
+    if (exact.length !== 1 || !Number.isSafeInteger(exact[0].iid) || exact[0].iid < 1) {
+      throw new Error('Status publication requires one ready GitLab merge request for this exact SHA.');
+    }
+    mergeRequestIid = String(exact[0].iid);
+  }
+  const inputs = {
+    source_ref: sourceRef,
+    source_sha: sourceSha,
+    validation_profile: 'full',
+    browser_shards: '4',
+    report_status: String(reportStatus),
+    ...(mergeRequestIid ? { merge_request_iid: mergeRequestIid } : {}),
+  };
+  if (values['dry-run']) return { inputs, mergeRequestIid: mergeRequestIid ?? null };
+  const response = JSON.parse(command('gh', [
+    'api', '--method', 'POST', endpoint, '--input', '-',
+    '-H', 'X-GitHub-Api-Version: 2026-03-10',
+  ], JSON.stringify({ ref: 'main', return_run_details: true, inputs })));
+  if (!Number.isSafeInteger(response.workflow_run_id) || response.workflow_run_id < 1) {
+    throw new Error('GitHub did not return the dispatched run ID.');
+  }
+  return { runId: response.workflow_run_id, watch: values.watch === true };
+}
+
+export async function waitForRunReady(runId, command = run, {
+  maxAttempts = 10,
+  retryDelayMs = 2_000,
+  sleep = delay,
+} = {}) {
+  const runEndpoint = 'repos/' + repository + '/actions/runs/' + String(runId);
+  for (let attempt = 1; ; attempt++) {
+    try {
+      command('gh', ['api', runEndpoint]);
+      return;
+    } catch (error) {
+      const detail = `${error?.message ?? ''}\n${error?.stderr ?? ''}`;
+      if (!/\b404\b|not found/i.test(detail) || attempt >= maxAttempts) throw error;
+      await sleep(retryDelayMs);
+    }
+  }
+}
+
+if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
+  try {
+    const { inputs, mergeRequestIid, runId, watch } = dispatchValidation(process.argv.slice(2));
+    if (inputs) console.log(JSON.stringify({ inputs, mergeRequestIid }, null, 2));
+    if (runId) console.log('https://github.com/' + repository + '/actions/runs/' + runId);
+    if (watch) {
+      await waitForRunReady(runId);
+      execFileSync('gh', ['run', 'watch', String(runId), '-R', repository, '--exit-status'], { stdio: 'inherit' });
+    }
+  } catch (error) {
+    console.error(error.message.split('\n')[0]);
+    process.exitCode = 1;
+  }
+}

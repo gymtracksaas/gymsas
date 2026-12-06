@@ -232,7 +232,7 @@ jobs:
           command: |
             set -eu
             apt-get update -qq
-            apt-get install -y -qq git openssh-client ca-certificates curl xz-utils openssl
+            apt-get install -y -qq --no-install-recommends git openssh-client ca-certificates curl xz-utils openssl
       - checkout
       - run:
           name: Verify checkout revision
@@ -242,6 +242,29 @@ jobs:
             test -n "${CIRCLE_SHA1:-}"
             test "$actual" = "$CIRCLE_SHA1"
             printf 'CircleCI checkout verified: %s\n' "$actual"
+      - when:
+          condition: << parameters.use_feature_cache >>
+          steps:
+            - run:
+                name: Classify the complete feature diff
+                command: |
+                  set -eu
+                  if ! bash scripts/ci/database-validation-diff.sh "$CIRCLE_SHA1" > /tmp/database-decision; then
+                    printf 'ran %s - classifier-unavailable\n' "$CIRCLE_SHA1" > /tmp/database-decision
+                  fi
+                  if grep -q '^skipped ' /tmp/database-decision; then
+                    printf 'skipped — eligible diff\n'
+                    cp /tmp/database-decision /tmp/database-skip-receipt
+                  fi
+            - store_artifacts:
+                path: /tmp/database-skip-receipt
+                destination: database-skip-receipt
+            - run:
+                name: End eligible feature database job
+                command: |
+                  if test -f /tmp/database-skip-receipt; then
+                    circleci-agent step halt
+                  fi
       - run:
           name: Install pinned application toolchain
           command: |
@@ -260,12 +283,20 @@ jobs:
                   - pnpm-v2-untrusted-{{ .Branch }}-linux-{{ arch }}-node24.18.0-pnpm11.15.0-{{ checksum "package.json" }}-{{ checksum "pnpm-lock.yaml" }}-{{ checksum "pnpm-workspace.yaml" }}
       - run:
           name: Install frozen application dependencies
-          command: pnpm install --frozen-lockfile
+          command: pnpm install --frozen-lockfile --prefer-offline --filter api...
       - run:
           name: Isolated PostgreSQL acceptance
           command: |
             set -o pipefail
+            set -eu
             ./scripts/db/test-isolated.sh 2>&1 | tee /tmp/isolated-acceptance.log
+            if test -f /tmp/database-decision; then
+              cp /tmp/database-decision /tmp/database-run-receipt
+              cat /tmp/database-run-receipt
+            fi
+      - store_artifacts:
+          path: /tmp/database-run-receipt
+          destination: database-run-receipt
       # The acceptance output is stored as an artifact, ALWAYS, so a failing
       # job is diagnosable from the artifact store. The job log itself is not
       # retrievable with the project token, so a stored copy is the only
@@ -293,6 +324,10 @@ jobs:
       use_feature_cache:
         type: boolean
         default: false
+      shards:
+        type: integer
+        default: 1
+    parallelism: << parameters.shards >>
     docker:
       - image: postgres:17.11-bookworm
     # The production-mode web build within browser acceptance exited 137 on small.
@@ -304,7 +339,7 @@ jobs:
           command: |
             set -eu
             apt-get update -qq
-            apt-get install -y -qq git openssh-client ca-certificates curl xz-utils
+            apt-get install -y -qq --no-install-recommends git openssh-client ca-certificates curl xz-utils
       - checkout
       - run:
           name: Verify checkout revision
@@ -332,7 +367,7 @@ jobs:
                   - pnpm-v2-untrusted-{{ .Branch }}-linux-{{ arch }}-node24.18.0-pnpm11.15.0-{{ checksum "package.json" }}-{{ checksum "pnpm-lock.yaml" }}-{{ checksum "pnpm-workspace.yaml" }}
       - run:
           name: Install frozen application dependencies
-          command: pnpm install --frozen-lockfile
+          command: pnpm install --frozen-lockfile --prefer-offline
       - when:
           condition: << parameters.use_feature_cache >>
           steps:
@@ -372,8 +407,10 @@ jobs:
           name: Lint and typecheck browser acceptance
           command: |
             set -eu
-            pnpm lint:e2e
-            pnpm typecheck:e2e
+            if [ "${CIRCLE_NODE_INDEX:-0}" = 0 ]; then
+              pnpm lint:e2e
+              pnpm typecheck:e2e
+            fi
       - run:
           name: Member browser acceptance
           command: |
@@ -382,6 +419,14 @@ jobs:
             # account, so the checkout must belong to it for the build output.
             # The path is never made world-writable.
             chown -R postgres:postgres /workspace/gymtrack
+            node_index="${CIRCLE_NODE_INDEX:-0}"
+            node_total="${CIRCLE_NODE_TOTAL:-1}"
+            test "$node_total" -eq "<< parameters.shards >>"
+            test "$node_index" -ge 0 && test "$node_index" -lt "$node_total" || exit 1
+            shard_args=()
+            if [ "$node_total" -gt 1 ]; then
+              shard_args+=("--parallel-builds" "--shard=$((node_index + 1))/$node_total")
+            fi
             # The deadline wraps the runner itself, so the termination signal
             # reaches the journey process tree directly instead of stopping at
             # the user switch. TERM first, SIGKILL after a bounded grace; an
@@ -391,7 +436,7 @@ jobs:
               PLAYWRIGHT_BROWSERS_PATH=/tmp/playwright-browsers \
               E2E_ARTIFACT_ROOT=/tmp/member-browser-artifacts \
               timeout --signal=TERM --kill-after=30s 45m \
-              bash tests/e2e/member-permissions/run.sh
+              bash tests/e2e/member-permissions/run.sh "${shard_args[@]}"
           no_output_timeout: 30m
       - run:
           name: Prepare privacy-safe browser receipt
@@ -604,6 +649,7 @@ workflows:
           use_feature_cache: true
       - member-browser-validation:
           use_feature_cache: true
+          shards: 4
       - candidate-catalog:
           use_feature_cache: true
       - validation-gate:

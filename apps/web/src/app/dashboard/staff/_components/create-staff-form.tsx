@@ -1,5 +1,7 @@
 "use client";
 
+import { Button } from "@/components/ui/button";
+import { NativeSelect } from "@/components/ui/select";
 import { useActionState } from "react";
 import type { CreateStaffAction, CreateStaffState } from "../actions";
 import type { StaffRoleDefinition } from "../../roles/contracts";
@@ -32,10 +34,10 @@ export function CreateStaffForm({
         <input autoComplete="email" className="rounded-lg border border-border bg-background px-3 py-2" defaultValue={email} name="email" type="email" required />
       </label>
       <label className="grid gap-1 text-sm sm:col-span-2">Custom role
-        <select className="rounded-lg border border-border bg-background px-3 py-2" defaultValue={roleId} name="customRoleId" required>
+        <NativeSelect className="rounded-lg border border-border bg-background px-3 py-2" defaultValue={roleId} name="customRoleId" required>
           <option value="" disabled>Select one role</option>
           {roles.map((role) => <option key={role.id} value={role.id}>{role.name}</option>)}
-        </select>
+        </NativeSelect>
       </label>
       <fieldset className="grid gap-2 sm:col-span-2">
         <legend className="text-sm font-semibold">Active site access</legend>
@@ -48,9 +50,9 @@ export function CreateStaffForm({
         {sites.length === 0 ? <p className="text-sm text-muted-foreground">There are no active sites.</p> : null}
       </fieldset>
       <div className="flex flex-wrap items-center gap-3 sm:col-span-2">
-        <button className={SECONDARY_ACTION_CLASS} disabled={pending || roles.length === 0} type="submit">
+        <Button variant="unstyled" className={SECONDARY_ACTION_CLASS} disabled={pending || roles.length === 0} type="submit">
           {pending ? "Creating…" : state.outcomeUnknown ? "Retry reconciliation safely" : "Create staff account"}
-        </button>
+        </Button>
         <p className="text-xs text-muted-foreground">A temporary credential is sent through the approved delivery flow and is never shown here.</p>
       </div>
       {state.message ? <p aria-live="polite" className="sm:col-span-2 rounded-lg border border-border bg-card p-3 text-sm" role={state.outcomeUnknown ? "alert" : "status"}>{state.message}</p> : null}

@@ -22,14 +22,6 @@ export const ACCOUNT_UNCONFIRMED_CODE = "ACCOUNT_UNCONFIRMED";
 export const INVITATION_RESOLVE_ENDPOINT = "/invite/resolve";
 export const INVITATION_ACCEPT_ENDPOINT = "/invite/accept";
 
-/**
- * Invitation lifetime is 72h at issue (Nest). A pending-invite continuation
- * window longer than that would be pointless: the API would reject the token as
- * `INVITATION_INVALID` anyway. Bounded well above the signup → email
- * confirmation → callback round trip.
- */
-export const MAX_PENDING_INVITATION_AGE_MS = 72 * 60 * 60 * 1000;
-
 export type InvitationOrganizationStatus = "provisioning" | "active" | "suspended";
 
 /** Safe, backend-returned invitation facts. Nothing here is client-derived. */
@@ -80,18 +72,6 @@ export type InvitationAcceptResult =
 /** Every status the relay is allowed to emit, resolve and accept alike. */
 export type InvitationRelayStatus = InvitationResolveStatus | InvitationAcceptStatus;
 
-export function isInvitationRelayStatus(value: unknown): value is InvitationRelayStatus {
-  return (
-    value === "resolved" ||
-    value === "accepted" ||
-    value === "account-unconfirmed" ||
-    value === "invalid" ||
-    value === "unauthenticated" ||
-    value === "unavailable" ||
-    value === "failed"
-  );
-}
-
 /**
  * Endpoint-specific guards. A relay answering with the OTHER endpoint's status
  * (or anything unknown) is treated as a transport problem, never as a verdict.
@@ -126,13 +106,13 @@ export function isInvitationAcceptStatus(
   return typeof value === "string" && ACCEPT_STATUSES.includes(value);
 }
 
-export function asRecord(value: unknown): Record<string, unknown> | null {
+function asRecord(value: unknown): Record<string, unknown> | null {
   return typeof value === "object" && value !== null && !Array.isArray(value)
     ? (value as Record<string, unknown>)
     : null;
 }
 
-export function asNonEmptyString(value: unknown): string | null {
+function asNonEmptyString(value: unknown): string | null {
   return typeof value === "string" && value.length > 0 ? value : null;
 }
 

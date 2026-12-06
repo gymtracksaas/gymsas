@@ -4,6 +4,7 @@ import { createRequire } from 'node:module';
 import { join, relative, resolve, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { parseArgs } from 'node:util';
+import { changedPaths, resolveMergeBase } from './checks-changed.mjs';
 
 const root = resolve(import.meta.dirname, '../..');
 const require = createRequire(new URL('../../apps/api/package.json', import.meta.url));
@@ -39,9 +40,12 @@ const ALLOWED_COMMENT_MARKERS = [
   'end:nextjs-agent-rules',
 ];
 
+const QUARANTINE_COMMENT_RE = /^\/\/\s*quarantine:\s+#[1-9]\d*\s+\S+/;
+
 export function isAllowedComment(text) {
   const trimmed = String(text ?? '').trim();
   if (trimmed.startsWith('#!')) return true;
+  if (QUARANTINE_COMMENT_RE.test(trimmed)) return true;
   const lower = trimmed.toLowerCase();
   return ALLOWED_COMMENT_MARKERS.some((marker) => lower.includes(marker));
 }
@@ -170,19 +174,30 @@ export function walkTsxFiles(directory) {
   return result;
 }
 
+function diffPath(header) {
+  if (!header.startsWith('"')) return header.replace(/\t$/, '').slice(2);
+  const escapes = { a: '\x07', b: '\b', t: '\t', n: '\n', v: '\v', f: '\f', r: '\r', '"': '"', '\\': '\\' };
+  return header.slice(1, -1).replace(/\\([abtnvfr"\\])/g, (_, escape) => escapes[escape]).slice(2);
+}
+
 function parseDiffLines(diffText, changedMap) {
   let currentFile = null;
-  for (const line of String(diffText ?? '').split(/\r?\n/)) {
-    if (line.startsWith('+++ b/')) {
-      currentFile = line.slice(6).trim();
-      if (currentFile === '/dev/null') currentFile = null;
-      continue;
+  let inHeader = false;
+  for (const line of diffText.split('\n')) {
+    if (line.startsWith('diff --git ')) {
+      currentFile = null;
+      inHeader = true;
+    }
+    if (inHeader && line.startsWith('+++ ') && line !== '+++ /dev/null') {
+      currentFile = diffPath(line.slice(4));
     }
     if (line.startsWith('@@') && currentFile) {
+      inHeader = false;
       const match = /@@ -\d+(?:,\d+)? \+(\d+)(?:,(\d+))? @@/.exec(line);
       if (!match) continue;
       const start = Number(match[1]);
       const count = match[2] === undefined ? 1 : Number(match[2]);
+      if (!count) continue;
       if (!changedMap.has(currentFile)) changedMap.set(currentFile, new Set());
       const lines = changedMap.get(currentFile);
       for (let i = 0; i < count; i += 1) lines.add(start + i);
@@ -190,73 +205,66 @@ function parseDiffLines(diffText, changedMap) {
   }
 }
 
-export function changedLines(cwd = root, base = 'origin/develop') {
+export function changedLines(cwd = root, base = 'origin/develop', mergeBase = resolveMergeBase(cwd, base)) {
   const changedMap = new Map();
-  let mergeBase = null;
   try {
-    mergeBase = git(cwd, ['merge-base', 'HEAD', base]).trim();
-  } catch {
-    return changedMap;
-  }
-  for (const args of [
-    ['diff', '-U0', '--no-color', mergeBase, 'HEAD', '--'],
-    ['diff', '-U0', '--cached', '--no-color', 'HEAD', '--'],
-    ['diff', '-U0', '--no-color', '--'],
-  ]) {
-    try {
-      parseDiffLines(git(cwd, args), changedMap);
-    } catch {
-    }
-  }
-  try {
-    const untracked = git(cwd, ['ls-files', '--others', '--exclude-standard', '-z'])
-      .split('\0')
-      .filter(Boolean);
-    for (const file of untracked) {
+    const diff = ['-c', 'core.quotepath=false', 'diff', '--no-ext-diff', '--no-textconv', '--no-renames'];
+    const numstat = git(cwd, [...diff, '--numstat', '-z', mergeBase, '--']);
+    for (const entry of numstat.split('\0')) {
+      if (!entry.startsWith('-\t-\t')) continue;
+      const file = entry.slice(4);
+      if (isExcludedPath(file)) continue;
       const fullPath = resolve(cwd, file);
-      if (!existsSync(fullPath) || !statSync(fullPath).isFile()) continue;
-      const lineCount = readFileSync(fullPath, 'utf8').split(/\r?\n/).length;
-      const lines = new Set();
-      for (let i = 1; i <= lineCount; i += 1) lines.add(i);
-      changedMap.set(file.replaceAll('\\', '/'), lines);
+      if (existsSync(fullPath) && statSync(fullPath).isFile()) {
+        throw new Error(`Git suppressed text diff for ${file}.`);
+      }
     }
-  } catch {
+    parseDiffLines(git(cwd, [...diff, '-U0', '--no-color', '--src-prefix=a/', '--dst-prefix=b/', mergeBase, '--']), changedMap);
+    for (const file of git(cwd, ['ls-files', '--others', '--exclude-standard', '-z']).split('\0').filter(Boolean)) {
+      changedMap.set(file, new Set());
+    }
+  } catch (error) {
+    throw new Error(`Cannot read Git diff against ${base}: ${error.message}`);
   }
   return changedMap;
 }
 
-function main() {
+function main(argv = process.argv.slice(2), cwd = root, env = process.env) {
   const { values } = parseArgs({
-    args: process.argv.slice(2),
+    args: argv,
     options: {
-      base: { type: 'string', default: 'origin/develop' },
+      base: { type: 'string', default: env.GYMTRACK_DIFF_BASE || 'origin/develop' },
       help: { type: 'boolean' },
+      full: { type: 'boolean' },
     },
     allowPositionals: true,
   });
   if (values.help) {
-    console.log('node scripts/dev/check-diff-standards.mjs [--base origin/develop]');
+    console.log('node scripts/dev/check-diff-standards.mjs [--base origin/develop] [--full]');
     return 0;
   }
   const allViolations = [];
-  const changedMap = changedLines(root, values.base);
+  const { mergeBase, paths } = changedPaths(cwd, values.base);
+  const changedMap = changedLines(cwd, values.base, mergeBase);
   for (const [file, lines] of changedMap) {
     if (isExcludedPath(file)) continue;
-    const fullPath = resolve(root, file);
-    if (!existsSync(fullPath)) continue;
+    const fullPath = resolve(cwd, file);
+    if (!existsSync(fullPath) || !statSync(fullPath).isFile()) continue;
     const source = readFileSync(fullPath, 'utf8');
     allViolations.push(...commentViolations(source, lines, file));
   }
-  const cssPath = 'apps/web/src/app/globals.css';
-  const cssFullPath = resolve(root, cssPath);
-  if (existsSync(cssFullPath)) {
-    allViolations.push(...cssImportViolations(readFileSync(cssFullPath, 'utf8'), cssPath));
-  }
-  const webSrc = resolve(root, 'apps/web/src');
-  for (const fullPath of walkTsxFiles(webSrc)) {
-    const file = relative(root, fullPath).replaceAll(sep, '/');
-    const source = readFileSync(fullPath, 'utf8');
-    allViolations.push(...overflowViolations(source, file));
+  if (values.full || env.CI || paths.some(file => file.startsWith('apps/web/'))) {
+    const cssPath = 'apps/web/src/app/globals.css';
+    const cssFullPath = resolve(cwd, cssPath);
+    if (existsSync(cssFullPath)) {
+      allViolations.push(...cssImportViolations(readFileSync(cssFullPath, 'utf8'), cssPath));
+    }
+    const webSrc = resolve(cwd, 'apps/web/src');
+    for (const fullPath of walkTsxFiles(webSrc)) {
+      const file = relative(cwd, fullPath).replaceAll(sep, '/');
+      const source = readFileSync(fullPath, 'utf8');
+      allViolations.push(...overflowViolations(source, file));
+    }
   }
   if (allViolations.length > 0) {
     for (const violation of allViolations) console.error(violation);
@@ -266,7 +274,12 @@ function main() {
 }
 
 if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
-  process.exitCode = main();
+  try {
+    process.exitCode = main();
+  } catch (error) {
+    console.error(error.message);
+    process.exitCode = 1;
+  }
 }
 
 export { main as runCheckDiffStandards };

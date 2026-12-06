@@ -1,0 +1,84 @@
+# Architecture, security and stack reference
+
+## Module boundaries and ownership
+
+Gymtrack has two deployable apps — Next.js web (`apps/web`) and modular
+NestJS API (`apps/api`) — backed by Supabase Auth and PostgreSQL (Drizzle /
+Postgres.js). Keep new domain features in Nest modules, not separate services.
+
+| Boundary | Responsibility & example |
+| --- | --- |
+| Web feature | Pages, components, Server Actions (`apps/web/src/app/dashboard/members/`) |
+| Web transport adapter | Verified identity, outbound HTTP, safe results (`apps/web/src/lib/api/server-api.ts`, `customer-api.ts`) |
+| API HTTP adapter | Decode/validate input, call service, map responses (`apps/api/src/members/members.controller.ts`) |
+| Domain operation | Permission-aware services; pure rules (`apps/api/src/payments/calendar.ts`) |
+| Database unit of work | Identity transaction, live scope, locking (`apps/api/src/database/database.service.ts`, `customer-scope.ts`) |
+| Durable integrity | Versioned SQL (`supabase/migrations/`), grants, constraints, RLS, idempotency |
+| Environment & release | Encrypted config repo (`trackgym101/-gymsas-config`), [delivery](../delivery.md), [rollout](../production/rollout.md) |
+
+The API never imports web code; browser code never imports database or server
+transports. Avoid sibling-controller calls and `forwardRef` cycles.
+
+## Design principles (YAGNI, KISS, DRY)
+
+- **YAGNI:** Implement today's accepted behavior; do not add generic CRUD
+  engines, speculative flags, or extension points without a real caller.
+- **KISS:** Prefer plain functions and straightforward control flow over clever
+  abstractions or class hierarchies.
+- **DRY (rule of three):** Give each business rule one owner, but keep
+  request, persistence, and response allowlists explicit at their own
+  boundaries; tolerate duplication twice and abstract on the third real
+  occurrence.
+- **No explanatory comments:** Express intent through domain names, types, and
+  focused functions (keep durable constraints in Markdown docs and task history
+  in issues/MRs; preserve only machine-required directives and applied SQL).
+- **Optimize from evidence:** Measure before/after with representative data;
+  keep transactions short and remote I/O outside them; never weaken locks,
+  grants, or authorization for speed.
+
+## Database and authorization boundary
+
+- Supabase Auth issues JWTs; the API `jose` verifier validates signature,
+  issuer, and audience, resolves live access, and sets transaction-local
+  `gymtrack.auth_user_id` via `withIdentity` (reads) or `withIdentityWrite`
+  (writes). Keep every protected query on the supplied `tx`; never set identity
+  at session scope or treat a client-submitted org/site ID as entitlement.
+- Drizzle/Postgres.js connects as restricted `gymtrack_runtime` (never
+  superuser, table owner, `BYPASSRLS`, or privileged role member). Verify
+  narrow grants, `ENABLE` + `FORCE ROW LEVEL SECURITY`, and policy predicates
+  as `gymtrack_runtime`. Security-definer functions must document why needed,
+  pin `search_path`, validate inputs, restrict `EXECUTE`, and test abuse paths.
+- Business tables are never exposed directly to browser Supabase Data API
+  (`anon`/`authenticated`/`service_role`).
+- API connection pooling (`apps/api/src/database/database.service.ts`) uses
+  session pooler with `prepare: false`, `max: 1`, `idle_timeout: 25`,
+  `connect_timeout: 10`.
+- Keep JWTs, auth headers, tokens, credentials, and raw PII out of logs.
+
+## Stack ownership and official docs
+
+Read `package.json` and `pnpm-lock.yaml` for pinned Node/pnpm and package
+versions (never copy a static version table into docs or upgrade packages just
+to make an example compile). There is no shared Zod/runtime-schema package in
+the workspace today.
+
+- **Next.js:** Check bundled version-matched docs in
+  `apps/web/node_modules/next/dist/docs/` first, then
+  [App Router](https://nextjs.org/docs/app),
+  [Server/Client Components](https://nextjs.org/docs/app/getting-started/server-and-client-components),
+  [Data Security](https://nextjs.org/docs/app/guides/data-security),
+  [Authentication](https://nextjs.org/docs/app/guides/authentication).
+- **NestJS:** [Modules](https://docs.nestjs.com/modules),
+  [Providers](https://docs.nestjs.com/providers),
+  [Validation](https://docs.nestjs.com/techniques/validation),
+  [Authentication](https://docs.nestjs.com/security/authentication),
+  [Authorization](https://docs.nestjs.com/security/authorization),
+  [Testing](https://docs.nestjs.com/fundamentals/testing).
+- **PostgreSQL 17:** [EXPLAIN](https://www.postgresql.org/docs/17/using-explain.html).
+- **GitHub Actions / Blacksmith / GitLab:**
+  [GitHub Actions workflow dispatch](https://docs.github.com/en/actions/using-workflows/events-that-trigger-workflows#workflow_dispatch),
+  [Blacksmith runners](https://docs.blacksmith.sh/),
+  [External commit statuses](https://docs.gitlab.com/ci/ci_cd_for_external_repos/external_commit_statuses/).
+- **CircleCI (paused rollback):**
+  [GitLab triggers](https://circleci.com/docs/guides/orchestrate/gitlab-trigger-options/),
+  [Caching](https://circleci.com/docs/guides/optimize/caching/).

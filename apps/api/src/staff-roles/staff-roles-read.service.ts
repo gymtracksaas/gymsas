@@ -1,5 +1,6 @@
-import { Injectable } from '@nestjs/common';
+import { HttpException, Injectable } from '@nestjs/common';
 import { and, asc, eq, inArray } from 'drizzle-orm';
+import { CredentialGateReadException, CredentialGateService } from '../auth/credential-gate.service.js';
 import type { AuthenticatedUser } from '../auth/auth-user.js';
 import { isImplementedAction } from '../authorization/implemented-actions.js';
 import {
@@ -16,7 +17,8 @@ import {
   staffRoles,
 } from '../database/schema/staff-roles.schema.js';
 import { CustomerDomainError } from '../customer-domain/errors/customer-domain.error.js';
-import { withCustomerRead } from '../customer-domain/scope/customer-scope.js';
+import { translateCustomerDatabaseError } from '../customer-domain/errors/database-errors.js';
+import { assertCustomerPermission, resolveScope, withCustomerRead } from '../customer-domain/scope/customer-scope.js';
 import type {
   StaffRoleDefinition,
   StaffRoleDetail,
@@ -66,23 +68,19 @@ function toStaffRole(
 export class StaffRolesReadService {
   constructor(
     private readonly database: DatabaseService,
-    // The same default-constructor pattern the Member, Plan and Membership
-    // services use. Nest still resolves the provider from the module graph and
-    // refuses to boot without it, so the default is a construction convenience
-    // and never a silent "nothing is activated" fallback.
-    private readonly rbacRollout: RbacRolloutState = RbacRolloutState.disabled(),
+    private readonly rbacRollout: RbacRolloutState,
+    private readonly credentialGate: CredentialGateService,
   ) {}
 
-  async list(
+  async listForRequest(
     user: AuthenticatedUser,
-    organizationId: string,
-    query: StaffRoleQuery,
+    input: () => { organizationId: string; query: StaffRoleQuery },
   ): Promise<StaffRoleListResponse> {
-    return withCustomerRead(
-      this.database,
-      user,
-      { organizationHeader: organizationId, resource: 'staff' },
-      async (tx, scope) => {
+    try {
+      return await this.credentialGate.withAllowedIdentityRead(user, async (tx) => {
+        const { organizationId, query } = input();
+        const scope = await resolveScope(tx, user.id, organizationId);
+        assertCustomerPermission(scope, { resource: 'staff' }, false);
         const rows = await tx
           .select()
           .from(staffRoles)
@@ -107,8 +105,11 @@ export class StaffRolesReadService {
           hasMore,
           catalog: this.permissionCatalog(),
         };
-      },
-    );
+      });
+    } catch (error) {
+      if (error instanceof CredentialGateReadException) throw new HttpException(error.getResponse(), error.getStatus());
+      throw translateCustomerDatabaseError(error);
+    }
   }
 
   async get(

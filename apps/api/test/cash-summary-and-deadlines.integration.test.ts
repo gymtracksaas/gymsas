@@ -1,11 +1,24 @@
+import type { Server, ServerResponse } from 'node:http';
+import { ConfigService } from '@nestjs/config';
+import { InMemoryLogRecordExporter } from '@opentelemetry/sdk-logs';
+import { InMemorySpanExporter } from '@opentelemetry/sdk-trace-node';
+import { AggregationTemporality, InMemoryMetricExporter } from '@opentelemetry/sdk-metrics';
+import request from 'supertest';
+import { readTelemetrySettings } from '../src/telemetry/telemetry.config.js';
+import { createTelemetry } from '../src/telemetry/telemetry.js';
+import { setActiveTelemetryRuntime } from '../src/telemetry/telemetry.runtime.js';
+import { vi } from 'vitest';
+import { CredentialGateService } from '../src/auth/credential-gate.service.js';
 import type { INestApplication } from '@nestjs/common';
 import { Test } from '@nestjs/testing';
+import { sql } from 'drizzle-orm';
 
 import { RbacRolloutState } from '../src/authorization/rbac-rollout.js';
 import { SupabaseJwtGuard } from '../src/auth/supabase-jwt.guard.js';
 import { SupabaseJwtService } from '../src/auth/supabase-jwt.service.js';
+import { DashboardOverviewController } from '../src/dashboard-overview/dashboard-overview.controller.js';
+import { DashboardOverviewService } from '../src/dashboard-overview/dashboard-overview.service.js';
 import { DatabaseService } from '../src/database/database.service.js';
-import { realCredentialGateProvider } from './support/credential-gate-test-double.js';
 import {
   MembershipPeriodsController,
   PaymentsController,
@@ -14,6 +27,7 @@ import { FinancialReadService } from '../src/payments/financial-read.service.js'
 import { FinancialWriteService } from '../src/payments/financial-write.service.js';
 import { MembershipDeadlinesController } from '../src/membership-deadlines/membership-deadlines.controller.js';
 import { MembershipDeadlinesService } from '../src/membership-deadlines/membership-deadlines.service.js';
+import { CustomerDomainError } from '../src/customer-domain/errors/customer-domain.error.js';
 import { RenewalService } from '../src/membership-deadlines/renewal.service.js';
 import {
   customerFixture,
@@ -275,13 +289,16 @@ const verifyJwt = async (token: string) => {
 async function buildApp(
   rollout: RbacRolloutState,
   db: DatabaseService = database,
+  configure?: (target: INestApplication) => void,
 ): Promise<INestApplication> {
+  const gate = new CredentialGateService(db);
   const module = await Test.createTestingModule({
-    controllers: [MembershipPeriodsController, PaymentsController, MembershipDeadlinesController],
+    controllers: [DashboardOverviewController, MembershipPeriodsController, PaymentsController, MembershipDeadlinesController],
     providers: [
       SupabaseJwtGuard,
+      DashboardOverviewService,
       { provide: SupabaseJwtService, useValue: { verify: verifyJwt } },
-      realCredentialGateProvider(db),
+      { provide: CredentialGateService, useValue: gate },
       { provide: RbacRolloutState, useValue: rollout },
       {
         provide: FinancialReadService,
@@ -293,12 +310,13 @@ async function buildApp(
       },
       {
         provide: MembershipDeadlinesService,
-        useValue: new MembershipDeadlinesService(db, rollout),
+        useValue: new MembershipDeadlinesService(db, rollout, gate),
       },
       { provide: RenewalService, useValue: new RenewalService(db) },
     ],
   }).compile();
   const target = module.createNestApplication();
+  configure?.(target);
   await target.init();
   return target;
 }
@@ -507,6 +525,325 @@ const emailOfForOwner = (authUserId: string) =>
     : authUserId === uAssistantB
       ? emailAssistantB
       : null;
+
+function overviewSections(text: string): Record<string, unknown> {
+  const lines = text.trim().split('\n').filter(Boolean);
+  return Object.assign({}, ...lines.map((line) => JSON.parse(line)));
+}
+
+describe('dashboard overview', () => {
+  function deferred<T>() {
+    let resolve!: (value: T) => void;
+    const promise = new Promise<T>((done) => {
+      resolve = done;
+    });
+    return { promise, resolve };
+  }
+
+  function observeResponse(configure: (response: ServerResponse) => void) {
+    const { promise, resolve } = deferred<ServerResponse>();
+    const server: Server = app.getHttpServer();
+    server.prependOnceListener('request', (_request, response) => {
+      configure(response);
+      resolve(response);
+    });
+    return promise;
+  }
+
+  async function runtimeState() {
+    const [state] = await database.db.execute<{
+      pid: number;
+      identity: string | null;
+      statement: string;
+      lock: string;
+    }>(sql`
+      SELECT pg_backend_pid() AS pid,
+        nullif(current_setting('gymtrack.auth_user_id', true), '') AS identity,
+        current_setting('statement_timeout') AS statement,
+        current_setting('lock_timeout') AS lock
+    `);
+    if (!state) throw new Error('Missing PostgreSQL runtime state');
+    expect(state.identity).toBeNull();
+    return state;
+  }
+
+  async function expectHealthyNextRequest(initial: Awaited<ReturnType<typeof runtimeState>>) {
+    const financial = app.get(FinancialReadService);
+    const readSummary = financial.readSummary.bind(financial);
+    const seen = vi.spyOn(financial, 'readSummary').mockImplementationOnce(async (tx, scope) => {
+      const [state] = await tx.execute(sql`
+        SELECT pg_backend_pid() AS pid,
+          current_setting('gymtrack.auth_user_id') AS identity
+      `);
+      expect(state).toEqual({ pid: initial.pid, identity: uForeign });
+      return readSummary(tx, scope);
+    });
+    try {
+      const next = await api(app, 'foreign', rif).get('/dashboard-overview').expect(200);
+      expect(seen).toHaveBeenCalledOnce();
+      expect(overviewSections(next.text).summary).toHaveProperty('today.count', 0);
+      expect(await runtimeState()).toEqual(initial);
+    } finally {
+      seen.mockRestore();
+    }
+  }
+
+  function expectStreamListenersRemoved(response: ServerResponse) {
+    expect(response.listeners('close').map((listener) => listener.name)).not.toContain('onClose');
+    expect(response.listenerCount('drain')).toBe(0);
+  }
+
+  it('recovers from a PostgreSQL statement timeout and reuses the same backend for another tenant', async () => {
+    const initial = await runtimeState();
+    const timedOut = vi.fn();
+    const deadlines = vi.spyOn(app.get(MembershipDeadlinesService), 'readPage')
+      .mockImplementationOnce(async (tx) => {
+        const [settings] = await tx.execute(sql`
+          SELECT current_setting('statement_timeout') AS statement,
+            current_setting('lock_timeout') AS lock
+        `);
+        expect(settings).toEqual({ statement: '5s', lock: '2s' });
+        try {
+          await tx.execute(sql`SELECT pg_sleep(10)`);
+        } catch (error) {
+          timedOut(error);
+          throw error;
+        }
+        throw new Error('Expected statement timeout');
+      });
+    try {
+      const overview = await api(app, 'owner').get('/dashboard-overview')
+        .expect(200).expect('Cache-Control', 'private, no-store, no-transform');
+      expect(timedOut).toHaveBeenCalledWith(expect.objectContaining({
+        cause: expect.objectContaining({ code: '57014' }),
+      }));
+      expect(overviewSections(overview.text)).toMatchObject({
+        upcoming: null,
+        expired: { items: expect.any(Array) },
+        summary: { today: expect.any(Object) },
+      });
+      await expectHealthyNextRequest(initial);
+    } finally {
+      deadlines.mockRestore();
+    }
+  });
+
+  it.each(['deadline', 'disconnect'])(
+    'stops a queued request on %s before headers and skips its credential query after acquisition',
+    async (stop) => {
+      const initial = await runtimeState();
+      const entered = deferred<void>();
+      const release = deferred<void>();
+      const held = database.withIdentity(atlasOwner, async () => {
+        entered.resolve();
+        await release.promise;
+      });
+      const transaction = database.db.transaction.bind(database.db);
+      const queued = deferred<void>();
+      const callbacks = vi.fn();
+      const transactions = vi.spyOn(database.db, 'transaction').mockImplementationOnce((work, config) => {
+        const pending = transaction((tx) => {
+          const execute = tx.execute.bind(tx);
+          vi.spyOn(tx, 'execute').mockImplementation((query) => {
+            callbacks(query);
+            return execute(query);
+          });
+          return work(tx);
+        }, config);
+        queued.resolve();
+        return pending;
+      });
+      try {
+        await entered.promise;
+        const response = observeResponse(() => undefined);
+        const request = api(app, 'owner').get('/dashboard-overview').then(
+          (result) => result,
+          (error: unknown) => error,
+        );
+        await queued.promise;
+        const serverResponse = await response;
+        if (stop === 'disconnect') {
+          serverResponse.destroy();
+          expect(await request).toMatchObject({ code: 'ECONNRESET' });
+          await vi.waitFor(() => expectStreamListenersRemoved(serverResponse));
+        } else {
+          expect(await request).toMatchObject({
+            status: 503,
+            body: {
+              statusCode: 503,
+              code: 'CREDENTIAL_STATUS_UNAVAILABLE',
+              message: 'Credential status is unavailable',
+            },
+          });
+        }
+        expect(serverResponse.headersSent).toBe(stop === 'deadline');
+        release.resolve();
+        await held;
+        await expectHealthyNextRequest(initial);
+        expect(callbacks).not.toHaveBeenCalled();
+        expectStreamListenersRemoved(serverResponse);
+      } finally {
+        release.resolve();
+        await held;
+        transactions.mockRestore();
+      }
+    },
+  );
+
+  it.each(['drain', 'disconnect', 'deadline'])(
+    'waits for %s when the first section hits response backpressure',
+    async (outcome) => {
+      const initial = await runtimeState();
+      const deadlines = vi.spyOn(app.get(MembershipDeadlinesService), 'readPage');
+      const summary = vi.spyOn(app.get(FinancialReadService), 'readSummary');
+      const timeout = AbortSignal.timeout.bind(AbortSignal);
+      const timeouts = vi.spyOn(AbortSignal, 'timeout').mockImplementation((ms) =>
+        timeout(outcome === 'deadline' && ms === 8_000 ? 1_000 : ms),
+      );
+      const firstWrite = deferred<void>();
+      const response = observeResponse((serverResponse) => {
+        const write = serverResponse.write.bind(serverResponse);
+        vi.spyOn(serverResponse, 'write').mockImplementationOnce((chunk: unknown) => {
+          write(chunk);
+          firstWrite.resolve();
+          return false;
+        });
+      });
+      try {
+        const request = api(app, 'owner').get('/dashboard-overview').then(
+          (result) => result,
+          (error: unknown) => error,
+        );
+        const serverResponse = await response;
+        await firstWrite.promise;
+        expect(serverResponse.listenerCount('drain')).toBe(1);
+        expect(deadlines).toHaveBeenCalledOnce();
+        expect(summary).not.toHaveBeenCalled();
+        if (outcome === 'drain') {
+          serverResponse.emit('drain');
+          expect(await request).toMatchObject({ status: 200 });
+          expect(deadlines).toHaveBeenCalledTimes(2);
+          expect(summary).toHaveBeenCalledOnce();
+        } else {
+          if (outcome === 'disconnect') serverResponse.destroy();
+          expect(await request).toMatchObject({ code: 'ECONNRESET' });
+          expect(deadlines).toHaveBeenCalledOnce();
+          expect(summary).not.toHaveBeenCalled();
+          summary.mockRestore();
+          await expectHealthyNextRequest(initial);
+        }
+        expectStreamListenersRemoved(serverResponse);
+      } finally {
+        deadlines.mockRestore();
+        summary.mockRestore();
+        timeouts.mockRestore();
+      }
+    },
+  );
+
+  it('lets executing SQL settle after disconnect before serving the next tenant on the same backend', async () => {
+    const initial = await runtimeState();
+    const dispatched = deferred<void>();
+    const settled = vi.fn();
+    const deadlines = vi.spyOn(app.get(MembershipDeadlinesService), 'readPage')
+      .mockImplementationOnce(async (tx) => {
+        dispatched.resolve();
+        await tx.execute(sql`SELECT pg_sleep(1)`);
+        settled();
+        return { items: [], hasMore: false };
+      });
+    try {
+      const response = observeResponse(() => undefined);
+      const request = api(app, 'owner').get('/dashboard-overview').then(
+        (result) => result,
+        (error: unknown) => error,
+      );
+      const serverResponse = await response;
+      await dispatched.promise;
+      await vi.waitFor(async () => {
+        const active = await admin`
+          SELECT 1 FROM pg_stat_activity
+          WHERE pid = ${initial.pid} AND wait_event = 'PgSleep'
+        `;
+        expect(active).toHaveLength(1);
+      });
+      expect(serverResponse.headersSent).toBe(true);
+      serverResponse.destroy();
+      expect(await request).toMatchObject({ code: 'ECONNRESET' });
+      await expectHealthyNextRequest(initial);
+      expect(settled).toHaveBeenCalledOnce();
+      expect(deadlines.mock.calls.filter(([, scope]) => scope.organizationId === atlas)).toHaveLength(1);
+      expectStreamListenersRemoved(serverResponse);
+    } finally {
+      deadlines.mockRestore();
+    }
+  });
+
+  it('reads Owner sections on one identity transaction using the existing projections', async () => {
+    const tx = vi.spyOn(database, 'withIdentity');
+    try {
+      const overview = await api(app, 'owner').get('/dashboard-overview').expect(200).expect('Content-Type', /application\/x-ndjson/);
+      const sections = overviewSections(overview.text);
+      expect(Object.keys(sections)).toEqual(['upcoming', 'expired', 'summary']);
+      expect(tx).toHaveBeenCalledOnce();
+      for (const view of ['upcoming', 'expired'] as const) {
+        const page = await api(app, 'owner').get(`/membership-deadlines?view=${view}&limit=6`).expect(200);
+        expect(sections[view]).toEqual(page.body);
+      }
+      const cash = await api(app, 'owner').get('/payments/summary').expect(200);
+      expect(sections.summary).toEqual(cash.body);
+    } finally {
+      tx.mockRestore();
+    }
+  });
+
+  it.each(['manager', 'deadlines', 'collectOnly'])(
+    'returns no revenue and skips the financial query for %s',
+    async (principal) => {
+      const cash = vi.spyOn(app.get(FinancialReadService), 'readSummary');
+      const deadlines = vi.spyOn(app.get(MembershipDeadlinesService), 'readPage');
+      try {
+        const overview = await api(app, principal).get('/dashboard-overview').expect(200);
+        const sections = overviewSections(overview.text);
+        expect(sections.summary).toBeUndefined();
+        expect(cash).not.toHaveBeenCalled();
+        if (principal === 'collectOnly') {
+          expect(sections.upcoming).toBeUndefined();
+          expect(sections.expired).toBeUndefined();
+          expect(deadlines).not.toHaveBeenCalled();
+        } else {
+          expect(sections.upcoming).toMatchObject({ items: expect.any(Array), hasMore: expect.any(Boolean) });
+          expect(sections.expired).toMatchObject({ items: expect.any(Array), hasMore: expect.any(Boolean) });
+          expect(deadlines).toHaveBeenCalledTimes(2);
+        }
+      } finally {
+        cash.mockRestore();
+        deadlines.mockRestore();
+      }
+    },
+  );
+
+  it('keeps sibling queries usable after a section fails in PostgreSQL', async () => {
+    const deadlines = vi.spyOn(app.get(MembershipDeadlinesService), 'readPage')
+      .mockImplementationOnce(async (tx) => {
+        await tx.execute(sql`SELECT 1 / 0`);
+        throw new Error('Expected PostgreSQL to reject the query');
+      });
+    try {
+      const overview = await api(app, 'owner').get('/dashboard-overview').expect(200);
+      const sections = overviewSections(overview.text);
+      expect(sections.upcoming).toBeNull();
+      expect(sections.expired).toMatchObject({ items: expect.any(Array), hasMore: expect.any(Boolean) });
+      expect(sections.summary).toHaveProperty('today');
+    } finally {
+      deadlines.mockRestore();
+    }
+  });
+
+  it('denies a foreign organization before entering any section', async () => {
+    await api(app, 'foreign', atlas).get('/dashboard-overview').expect(403).expect(forbiddenBody);
+  });
+});
 
 describe('issue 62 cash summary (AC1, AC2)', () => {
   let boundaries: Map<string, SiteBoundaries>;
@@ -724,6 +1061,118 @@ describe('issue 62 cash ledger filters (AC3)', () => {
   });
 });
 
+describe('deadline list credential transaction', () => {
+  it.each(['change_required', 'stale', 'revoked'])('matches the guarded export for %s credentials before input parsing', async (state) => {
+    const issued = new Date(Date.now() - 60_000);
+    const jwt = vi.spyOn(app.get(SupabaseJwtService), 'verify').mockResolvedValue({
+      id: atlasOwner, issuedAt: Math.floor(issued.getTime() / 1000), credentialGeneration: 1,
+    });
+    try {
+      await admin`INSERT INTO private.credential_gates
+        (auth_user_id, generation, state, organization_id, issued_at, expires_at, invalid_before, completed_at, revoked_at)
+        VALUES (${atlasOwner}, 1, ${state === 'stale' ? 'completed' : state}, ${atlas}, ${issued},
+          ${new Date(issued.getTime() + 72 * 60 * 60 * 1000)}, ${new Date()},
+          ${state === 'stale' ? new Date() : null}, ${state === 'revoked' ? new Date() : null})`;
+      const guarded = await api(app, 'owner', 'invalid').get('/membership-deadlines/export?bad=1');
+      const list = await api(app, 'owner', 'invalid').get('/membership-deadlines?bad=1');
+      expect(guarded.status).toBe(state === 'stale' ? 401 : 403);
+      expect(list.status).toBe(guarded.status);
+      expect(list.body).toEqual(guarded.body);
+      expect(list.headers['cache-control']).toBe(guarded.headers['cache-control']);
+    } finally {
+      jwt.mockRestore();
+      await admin`DELETE FROM private.credential_gates WHERE auth_user_id = ${atlasOwner}`;
+    }
+  });
+
+  it('admits a fresh completed credential', async () => {
+    const issued = new Date(Date.now() - 60_000);
+    const cutoff = new Date(Date.now() - 30_000);
+    const jwt = vi.spyOn(app.get(SupabaseJwtService), 'verify').mockResolvedValue({
+      id: atlasOwner, issuedAt: Math.floor(Date.now() / 1000), credentialGeneration: 1,
+    });
+    try {
+      await admin`INSERT INTO private.credential_gates
+        (auth_user_id, generation, state, organization_id, issued_at, expires_at, invalid_before, completed_at)
+        VALUES (${atlasOwner}, 1, 'completed', ${atlas}, ${issued},
+          ${new Date(issued.getTime() + 72 * 60 * 60 * 1000)}, ${cutoff}, ${cutoff})`;
+      await api(app, 'owner').get('/membership-deadlines').expect(200).expect('Cache-Control', 'private, no-store');
+      await api(app, 'owner').get('/membership-deadlines/export').expect(200);
+    } finally {
+      jwt.mockRestore();
+      await admin`DELETE FROM private.credential_gates WHERE auth_user_id = ${atlasOwner}`;
+    }
+  });
+
+  it('fails closed when the gate is unavailable', async () => {
+    const failure = vi.spyOn(database, 'withIdentity').mockRejectedValue(new Error('gate unavailable'));
+    try {
+      const guarded = await api(app, 'owner').get('/membership-deadlines/export?bad=1');
+      const list = await api(app, 'owner').get('/membership-deadlines?bad=1');
+      expect(guarded.status).toBe(503);
+      expect(list.status).toBe(guarded.status);
+      expect(list.body).toEqual(guarded.body);
+      expect(list.headers['cache-control']).toBe(guarded.headers['cache-control']);
+    } finally { failure.mockRestore(); }
+  });
+
+  it('enforces RLS when revocation commits between the gate and the read', async () => {
+    const gate = app.get(CredentialGateService);
+    const original = gate.withAllowedIdentityRead.bind(gate);
+    const issued = new Date();
+    const intercept = vi.spyOn(gate, 'withAllowedIdentityRead').mockImplementation((user, work) => original(user, async (tx) => {
+      await admin`INSERT INTO private.credential_gates
+        (auth_user_id, generation, state, organization_id, issued_at, expires_at, invalid_before, revoked_at)
+        VALUES (${atlasOwner}, 1, 'revoked', ${atlas}, ${issued},
+          ${new Date(issued.getTime() + 72 * 60 * 60 * 1000)}, ${issued}, ${issued})`;
+      return work(tx);
+    }));
+    try { await api(app, 'owner').get('/membership-deadlines').expect(403); }
+    finally {
+      intercept.mockRestore();
+      await admin`DELETE FROM private.credential_gates WHERE auth_user_id = ${atlasOwner}`;
+    }
+  });
+
+  it('records one transaction and zero repeats for the list', async () => {
+    const settings = readTelemetrySettings({
+      GYMTRACK_TELEMETRY_MODE: 'grafana',
+      GRAFANA_LOCAL_OTLP_ENDPOINT: 'https://otlp-gateway-prod-eu-west-0.grafana.net/otlp',
+      GRAFANA_LOCAL_OTLP_HEADERS: 'Authorization=Basic synthetic',
+    });
+    if (!settings.enabled) throw new Error('Expected telemetry to be enabled');
+    const logs = new InMemoryLogRecordExporter();
+    const telemetry = createTelemetry(settings, {
+      exporters: { log: logs, trace: new InMemorySpanExporter(), metric: new InMemoryMetricExporter(AggregationTemporality.CUMULATIVE) },
+      waitUntil: () => {},
+    });
+    const db = new DatabaseService(new ConfigService({
+      DATABASE_URL: `postgresql://gymtrack_runtime@127.0.0.1:${harness!.port}/${harness!.databaseName}?max=1`,
+    }));
+    if (!telemetry.middleware) throw new Error('Expected telemetry middleware');
+    const middleware = telemetry.middleware;
+    setActiveTelemetryRuntime(telemetry);
+    const instrumented = await buildApp(fullRollout, db, (target) => target.use(middleware));
+    try {
+      await request(instrumented.getHttpServer()).get('/membership-deadlines')
+        .set('Authorization', 'Bearer owner').set('X-Organization-Id', atlas).expect(200);
+      await telemetry.flush();
+      const events = logs.getFinishedLogRecords().map(({ body }) => {
+        if (typeof body !== 'string') throw new Error('Expected JSON telemetry');
+        return JSON.parse(body);
+      });
+      expect(events).toEqual(expect.arrayContaining([
+        expect.objectContaining({ route: '/membership-deadlines', db_transactions: 1, db_repeated_transactions: 0 }),
+      ]));
+    } finally {
+      await instrumented.close();
+      await db.onModuleDestroy();
+      await telemetry.shutdown();
+      setActiveTelemetryRuntime(undefined);
+    }
+  });
+});
+
 describe('issue 62 expired deadlines (AC4)', () => {
   it('lists fully-paid expired memberships without successors, most recently expired first', async () => {
     const response = await api(app, 'owner')
@@ -907,6 +1356,21 @@ describe('issue 62 expired deadlines (AC4)', () => {
       .expect(forbiddenBody);
   });
 
+  it('returns the typed size error before sending a CSV attachment', async () => {
+    const exportSpy = vi.spyOn(app.get(MembershipDeadlinesService), 'export')
+      .mockRejectedValueOnce(new CustomerDomainError('DEADLINE_EXPORT_TOO_LARGE'));
+    try {
+      const response = await api(app, 'owner').get('/membership-deadlines/export?view=expired').expect(413);
+      expect(response.body.code).toBe('DEADLINE_EXPORT_TOO_LARGE');
+      expect(response.headers['cache-control']).toContain('no-store');
+      expect(response.headers['content-type']).not.toContain('text/csv');
+      expect(response.headers['content-disposition']).toBeUndefined();
+      expect(response.text).not.toContain('Nom complet');
+    } finally {
+      exportSpy.mockRestore();
+    }
+  });
+
   it('keeps the CSV export Owner-only', async () => {
     await api(app, 'manager')
       .get('/membership-deadlines/export?view=expired')
@@ -934,6 +1398,10 @@ describe('issue 62 suspended organization reads (AC5)', () => {
         (item: { membershipId: string }) => item.membershipId === id(73),
       ),
     ).toBe(true);
+
+    await api(app, 'suspendedOwner', customerFixture.suspendedOrg)
+      .get('/membership-deadlines/export?view=expired')
+      .expect(200);
 
     const summary = await api(app, 'suspendedOwner', customerFixture.suspendedOrg)
       .get('/payments/summary')

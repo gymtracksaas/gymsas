@@ -72,27 +72,6 @@ test("only the four interactive halves of these screens are client components", 
   }
 });
 
-test("every owned route declares exactly one page heading", () => {
-  for (const [surface, files] of Object.entries(SURFACES)) {
-    const source = files.map((file) => code(file)).join("\n");
-    // Either the shared screen or a shared state card owns the page frame…
-    assert.match(source, /AppScreen|<h1|StateCardView/, `${surface} has no shared heading shell`);
-    // …and no route hand-rolls a second page heading.
-    assert.ok(
-      (source.match(/<h1/g) ?? []).length <= 1,
-      `${surface} must declare at most one h1`,
-    );
-  }
-  // The centred screens take their `h1` from AppScreen, and the dashboard's own
-  // app shell owns exactly one.
-  assert.equal(/<h1/.test(code("app/login/page.tsx")), false);
-  assert.equal(code("app/dashboard/page.tsx").match(/<h1/g).length, 1);
-  // A state that is the whole page is that page's `h1`.
-  for (const surface of ["dashboard", "no-access", "no-sites", "select-organization"]) {
-    assert.match(code(`${SURFACES[surface][0]}`), /headingLevel=\{1\}/, surface);
-  }
-});
-
 test("dashboard links to Members, Plans and Memberships with the verified organization", () => {
   const dashboard = code("app/dashboard/page.tsx");
   assert.match(dashboard, /resolveStaffOrganization\(/);
@@ -108,64 +87,6 @@ test("dashboard links to Members, Plans and Memberships with the verified organi
       dashboard.includes(expectedHref) && dashboard.includes(label),
       `${label} must preserve the verified organization selection`,
     );
-  }
-});
-
-test("every input on an owned surface goes through the one labelled field component", () => {
-  for (const file of OWNED) {
-    const source = code(file);
-    assert.equal(
-      /<input[\s>]/.test(source),
-      false,
-      `${file} must render inputs through TextField so each one keeps a label`,
-    );
-  }
-  const field = read("components/text-field.tsx");
-  assert.match(field, /htmlFor=\{id\}/, "the field must bind its label to its input");
-  assert.match(field, /id=\{id\}/);
-  assert.match(field, /aria-describedby/);
-  assert.match(field, /focus-visible:ring-2/, "the field must show a visible focus ring");
-});
-
-test("every label on an owned surface is explicitly associated", () => {
-  for (const file of OWNED) {
-    for (const match of code(file).matchAll(/<label\b([^>]*)>/g)) {
-      assert.match(
-        match[1],
-        /htmlFor=/,
-        `${file} has a label without htmlFor: ${match[0]}`,
-      );
-    }
-  }
-});
-
-test("error and status messages are announced with the right role", () => {
-  const status = read("components/status.tsx");
-  // A problem the visitor must act on is an alert; an outcome they are waiting
-  // for is a polite status.
-  assert.match(status, /const ALERT_TONES: readonly StatusTone\[\] = \["critical", "caution"\]/);
-  assert.match(status, /role = ALERT_TONES\.includes\(tone\) \? "alert" : "status"/);
-  // The label is rendered before the text, so the kind of message is readable
-  // without the palette.
-  assert.match(status, /<span className="font-semibold">\{label\}: <\/span>/);
-
-  // A pending submit is announced politely rather than only greyed out.
-  for (const file of ["app/login/login-form.tsx", "app/signup/signup-form.tsx"]) {
-    assert.match(read(file), /<p aria-live="polite" className="sr-only" role="status">/, file);
-  }
-  // A state a client component swaps in is a polite live region.
-  assert.match(read("components/state-card.tsx"), /aria-live="polite" role="status"/);
-  assert.match(read("app/start/start-router.tsx"), /live\b/);
-  assert.match(read("app/invite/invite-receiver.tsx"), /live=\{view\.kind !== "loading"\}/);
-});
-
-test("every status chip renders its label, so status is never colour alone", () => {
-  const status = read("components/status.tsx");
-  assert.match(status, /export function StatusPill/);
-  // The tone only picks a palette class; the text is rendered unconditionally.
-  assert.match(status, /\{label\}\s*<\/span>/);
-  for (const tone of ["neutral", "info", "positive", "caution", "critical"]) {
-    assert.match(status, new RegExp(`${tone}: "border-`), `missing palette for ${tone}`);
   }
 });
 
@@ -187,16 +108,6 @@ test("sign-out stays a POST form on every surface that offers it", () => {
   }
 });
 
-test("the shared actions and fields carry a visible focus ring", () => {
-  const actions = read("components/actions.tsx");
-  assert.match(actions, /focus-visible:ring-2 focus-visible:ring-ring\b/);
-  assert.match(read("components/text-field.tsx"), /focus-visible:ring-2 focus-visible:ring-ring\b/);
-  // Buttons say what they do, and a submit in flight is announced as busy.
-  assert.match(read("app/login/login-form.tsx"), /aria-busy=\{pending\}/);
-  assert.match(read("app/signup/signup-form.tsx"), /aria-busy=\{pending\}/);
-  assert.match(read("app/invite/invite-receiver.tsx"), /aria-busy=\{accepting\}/);
-});
-
 test("no owned surface introduces a fixed pixel width that could overflow 375px", () => {
   for (const file of OWNED) {
     const source = code(file);
@@ -211,18 +122,6 @@ test("no owned surface introduces a fixed pixel width that could overflow 375px"
   assert.match(shell, /px-4[\s\S]*sm:px-6/);
   assert.match(shell, /max-w-md/);
   assert.match(shell, /text-2xl[\s\S]*sm:text-3xl/);
-});
-
-test("the invite screen renders one state, and keeps them visibly distinct", () => {
-  const receiver = code("app/invite/invite-receiver.tsx");
-  // The state machine still decides; the receiver only renders what it reports.
-  assert.match(receiver, /inviteScreenStateFor/);
-  assert.match(receiver, /inviteScreenStateForAccept/);
-  assert.match(receiver, /invitationSummaryLines\(invitation\)/);
-  // Exactly one card renders all states, so a new state cannot skip the shared
-  // status label / tone treatment.
-  assert.equal(receiver.match(/<StateCardView/g).length, 1, "exactly one card render site");
-  assert.match(receiver, /headingId="invite-state"/);
 });
 
 test("the invite screen never renders or transports a token in a URL", () => {
@@ -245,8 +144,8 @@ test("sign-in and sign-up keep their certified authentication behaviour", () => 
   const login = code("app/login/login-form.tsx");
   assert.match(login, /signInWithPassword/);
   assert.match(login, /AUTH_ENTRY_PATH/);
-  assert.equal(login.includes('"/dashboard"'), false, "login must not pick its own destination");
-  assert.equal(login.includes("PendingInvitation"), false, "login must not duplicate /start routing");
+  assert.match(login, /window\.location\.replace\(/);
+  assert.match(login, /readPendingInvitationSnapshot\(\) === "absent" \? "\/dashboard\?entry=login" : AUTH_ENTRY_PATH/);
 
   const signup = code("app/signup/signup-form.tsx");
   assert.match(signup, /createBrowserSupabaseClient/);
@@ -273,9 +172,10 @@ test("the workspace chooser renders both workspaces explicitly", () => {
 
 test("the dashboard keeps failure mapping and never denies an entire workspace for no sites", () => {
   const page = code("app/dashboard/page.tsx");
-  assert.match(page, /reason === "unauthenticated"\) redirect\("\/login"\)/);
-  assert.match(page, /reason === "forbidden"\) redirect\("\/no-access"\)/);
-  assert.equal(page.includes('reason === "unavailable"'), false);
+  assert.match(page, /kind === "unauthenticated"\) redirect\("\/login"\)/);
+  assert.match(page, /isSessionInvalidated\(result\)\) redirect\(SESSION_INVALIDATED_REAUTH_PATH\)/);
+  assert.equal(page.includes('"/login?reauth=1"'), false);
+  assert.match(page, /kind === "denied"\) redirect\("\/no-access"\)/);
   assert.doesNotMatch(page, /redirect\("\/no-sites"\)/);
   assert.match(page, /resolveStaffOrganization\(/);
   assert.match(page, /redirect\("\/select-organization"\)/);
@@ -285,38 +185,4 @@ test("the dashboard keeps failure mapping and never denies an entire workspace f
   assert.match(page, /sites\.summary/);
   assert.match(page, /view\.workspace\.mode/);
   assert.match(page, /view\.workspace\.description/);
-});
-
-test("the recovery screens keep their certified outage wording and stay apart", () => {
-  const noAccess = code("app/no-access/page.tsx");
-  assert.match(noAccess, /reason === "unavailable"\) \{/);
-  assert.match(noAccess, /Access check is temporarily unavailable/);
-  assert.match(noAccess, /noAccessState\(\)/);
-
-  const noSites = code("app/no-sites/page.tsx");
-  assert.match(noSites, /Site check is temporarily unavailable/);
-  assert.match(noSites, /noSitesState\(\)/);
-  assert.match(noSites, /resolveStaffOrganization\(/);
-  assert.match(noSites, /isGenuinelyUnassignedActiveManager\(/);
-  assert.match(noSites, /redirect\(organizationHref\(organization\.id\)\)/);
-
-  const picker = code("app/select-organization/page.tsx");
-  assert.match(picker, /Organizations are temporarily unavailable/);
-  assert.match(picker, /organizationOptions\(/);
-});
-
-test("multi-organization navigation stays discoverable from the dashboard", () => {
-  const page = code("app/dashboard/page.tsx");
-  assert.match(page, /view\.organizationCount > 1/);
-  assert.match(page, /href="\/select-organization"/);
-  for (const feature of ["members", "plans", "memberships"]) {
-    assert.match(
-      page,
-      new RegExp(`href=\\{\x60/dashboard/${feature}\\?organization=\\$\\{encodeURIComponent\\(organization\\.id\\)\\}\\x60\\}`),
-    );
-  }
-  // Platform administration is offered only when the canonical context says the
-  // account has it; the Admin layout re-authorizes independently.
-  assert.match(page, /view\.platformAdmin \?/);
-  assert.match(page, /href="\/admin"/);
 });

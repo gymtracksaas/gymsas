@@ -1,4 +1,6 @@
-import { Injectable } from '@nestjs/common';
+import { HttpException, Injectable } from '@nestjs/common';
+import { CredentialGateReadException, CredentialGateService } from '../auth/credential-gate.service.js';
+import { translateCustomerDatabaseError } from '../customer-domain/errors/database-errors.js';
 import { and, desc, eq, sql, type SQL } from 'drizzle-orm';
 
 import type { AuthenticatedUser } from '../auth/auth-user.js';
@@ -14,6 +16,8 @@ import {
 import { CustomerDomainError } from '../customer-domain/errors/customer-domain.error.js';
 import {
   assertCustomerCoGrant,
+  assertCustomerPermission,
+  resolveScope,
   customerPredicate,
   isCustomerPermissionEffective,
   withCustomerRead,
@@ -56,25 +60,23 @@ export class MembershipsReadService {
   constructor(
     private readonly database: DatabaseService,
     private readonly rbacRollout: RbacRolloutState = RbacRolloutState.disabled(),
+    private readonly credentialGate: CredentialGateService = new CredentialGateService(database),
   ) {}
 
-  async list(
+  async listForRequest(
     user: AuthenticatedUser,
-    organizationId: string,
-    query: MembershipQuery,
+    input: () => { organizationId: string; query: MembershipQuery },
   ): Promise<Page<MembershipListRead>> {
-    const evaluatedAt = new Date();
-    return withCustomerRead(
-      this.database,
-      user,
-      {
-        organizationHeader: organizationId,
-        resource: 'memberships',
-        permission: 'memberships.read',
-        rbacRollout: this.rbacRollout,
-        ...(query.siteId === undefined ? {} : { siteId: query.siteId }),
-      },
-      async (tx, scope) => {
+    try {
+      return await this.credentialGate.withAllowedIdentityRead(user, async (tx) => {
+        const { organizationId, query } = input();
+        const evaluatedAt = new Date();
+        const scope = await resolveScope(tx, user.id, organizationId);
+        assertCustomerPermission(scope, {
+          resource: 'memberships',
+          permission: 'memberships.read',
+          ...(query.siteId === undefined ? {} : { siteId: query.siteId }),
+        }, false, this.rbacRollout);
         if (query.memberId !== undefined) {
           // The filter names a Member, so the caller must be allowed to read
           // Members: without the grant the scoped lookup below would answer
@@ -145,8 +147,13 @@ export class MembershipsReadService {
           offset: query.offset,
           hasMore: rows.length > query.limit,
         };
-      },
-    );
+      });
+    } catch (error) {
+      if (error instanceof CredentialGateReadException) {
+        throw new HttpException(error.getResponse(), error.getStatus());
+      }
+      throw translateCustomerDatabaseError(error);
+    }
   }
 
   private async listWithRelations(

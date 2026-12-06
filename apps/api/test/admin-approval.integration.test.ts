@@ -22,6 +22,11 @@ import {
   provisioningOrganizationSlug,
   reservedPrincipalId,
 } from '../src/admin-approval/provisioning-identifiers.js';
+import { parseProvisioningOperationReturningRow } from '../src/admin-approval/provisioning-operation-row.js';
+import {
+  setActiveTelemetryRuntime,
+  type UnexpectedErrorInput,
+} from '../src/telemetry/telemetry.runtime.js';
 import type {
   AuthAdminCreateOutcome,
   AuthAdminCredentialGenerationOutcome,
@@ -355,6 +360,87 @@ describe('the approval provisioning flow against real PostgreSQL', () => {
       FROM private.audit_events WHERE resource_id IN (${applicationId}, ${String(operation.id)})`;
     expect(auditText.text).not.toContain(reservedPrincipalId(applicationId));
     expect(auditText.text).not.toContain(INPUT.email);
+  });
+
+  it('validates the reservation RETURNING contract on real PostgreSQL and keeps runtime grants unchanged', async () => {
+    const applicationId = await createApplication();
+    const operationId = provisioningOperationId(applicationId);
+
+    const view = await service.approve(customerFixture.platformOnly, applicationId, 0);
+    expect(view.provisioning).toMatchObject({ status: 'finalized', attempt: 1, fence: 1 });
+    expect(provider.created).toHaveLength(1);
+
+    const replay = await service.approve(customerFixture.platformOnly, applicationId, 0);
+    expect(replay.provisioning?.operationId).toBe(operationId);
+    const resumed = await service.retryProvisioning(customerFixture.platformOnly, applicationId);
+    expect(resumed.provisioning?.operationId).toBe(operationId);
+    expect(provider.created).toHaveLength(1);
+
+    const rows = await harness.database.withIdentity(customerFixture.platformOnly, (tx) =>
+      tx.execute(sql`
+        SELECT
+          id,
+          application_id AS "applicationId",
+          claimed_decision_version AS "claimedDecisionVersion",
+          organization_id AS "organizationId",
+          reserved_principal_id AS "reservedPrincipalId",
+          auth_user_id AS "authUserId",
+          membership_id AS "membershipId",
+          status,
+          stage,
+          attempt,
+          fence,
+          lease_expires_at AS "leaseExpiresAt",
+          held_at AS "heldAt",
+          failure_code AS "failureCode",
+          credential_intent_status AS "credentialIntentStatus",
+          credential_intent_generation AS "credentialIntentGeneration",
+          credential_intent_at AS "credentialIntentAt",
+          created_at AS "createdAt",
+          updated_at AS "updatedAt"
+        FROM private.provisioning_operations
+        WHERE id = ${operationId}
+      `),
+    );
+    const parsed = parseProvisioningOperationReturningRow(rows);
+    expect(parsed).toMatchObject({
+      id: operationId,
+      applicationId,
+      claimedDecisionVersion: 0,
+      organizationId: provisioningOrganizationId(applicationId),
+      reservedPrincipalId: reservedPrincipalId(applicationId),
+      authUserId: reservedPrincipalId(applicationId),
+      status: 'finalized',
+      stage: 'finalized',
+      attempt: 1,
+      fence: 1,
+      leaseExpiresAt: null,
+      heldAt: null,
+      failureCode: null,
+      credentialIntentGeneration: 1,
+    });
+    expect(parsed.membershipId).toEqual(expect.any(String));
+    expect(parsed.createdAt).toBeInstanceOf(Date);
+    expect(parsed.updatedAt).toBeInstanceOf(Date);
+    expect(parsed.credentialIntentAt).toBeInstanceOf(Date);
+
+    const insertGrants = await harness.admin`
+      SELECT column_name FROM information_schema.column_privileges
+      WHERE table_schema = 'private' AND table_name = 'provisioning_operations'
+        AND grantee = 'gymtrack_runtime' AND privilege_type = 'INSERT'
+      ORDER BY column_name`;
+    expect(insertGrants.map((row) => String(row.column_name))).toEqual([
+      'application_id',
+      'attempt',
+      'claimed_decision_version',
+      'fence',
+      'id',
+      'lease_expires_at',
+      'organization_id',
+      'reserved_principal_id',
+      'stage',
+      'status',
+    ]);
   });
 
   it.each([
@@ -1182,10 +1268,18 @@ describe('the approval provisioning flow against real PostgreSQL', () => {
     await harness.admin`CREATE TRIGGER reject_finalized_audit
       BEFORE INSERT ON private.audit_events
       FOR EACH ROW EXECUTE FUNCTION private.reject_finalized_audit()`;
+    const reports: UnexpectedErrorInput[] = [];
+    setActiveTelemetryRuntime({
+      reportUnexpectedError: (input) => {
+        reports.push(input);
+      },
+      traceDatabaseOperation: async (_operation, work) => work(() => undefined),
+    });
     try {
       await expect(
         service.approve(customerFixture.platformOnly, applicationId, 0),
       ).rejects.toThrow();
+      expect(reports).toHaveLength(0);
       const [organizationCount] = await harness.admin`SELECT count(*)::int AS count
         FROM app.organizations WHERE id = ${provisioningOrganizationId(applicationId)}`;
       expect(Number(organizationCount.count)).toBe(0);
@@ -1198,7 +1292,9 @@ describe('the approval provisioning flow against real PostgreSQL', () => {
       expect(operation.status).toBe('failed');
       expect(operation.failure_code).toBe('PROVISIONING_INTERNAL_ERROR');
       expect(operation.auth_user_id).toBe(reservedPrincipalId(applicationId));
+      expect(reports).toHaveLength(0);
     } finally {
+      setActiveTelemetryRuntime(undefined);
       await harness.admin`DROP TRIGGER reject_finalized_audit ON private.audit_events`;
       await harness.admin`DROP FUNCTION private.reject_finalized_audit()`;
     }
@@ -1207,6 +1303,72 @@ describe('the approval provisioning flow against real PostgreSQL', () => {
     const view = await service.retryProvisioning(customerFixture.platformOnly, applicationId);
     expect(view.provisioning).toMatchObject({ status: 'finalized' });
     expect(provider.created).toHaveLength(1);
+  });
+
+  it('emits one sanitized signal when recording a provisioning failure also fails', async () => {
+    const applicationId = await createApplication();
+    const operationId = provisioningOperationId(applicationId);
+    await harness.admin`CREATE FUNCTION private.reject_failure_audits()
+      RETURNS trigger LANGUAGE plpgsql SECURITY DEFINER SET search_path = pg_catalog AS $$
+      BEGIN
+        IF NEW.event_type IN ('provisioning_operation.finalized', 'provisioning_operation.failed') THEN
+          RAISE EXCEPTION 'audit unavailable canary@example.ma' USING ERRCODE = '42501';
+        END IF;
+        RETURN NEW;
+      END; $$`;
+    await harness.admin`CREATE TRIGGER reject_failure_audits
+      BEFORE INSERT ON private.audit_events
+      FOR EACH ROW EXECUTE FUNCTION private.reject_failure_audits()`;
+    const reports: UnexpectedErrorInput[] = [];
+    setActiveTelemetryRuntime({
+      reportUnexpectedError: (input) => {
+        reports.push(input);
+      },
+      traceDatabaseOperation: async (_operation, work) => work(() => undefined),
+    });
+    try {
+      await expect(
+        service.approve(customerFixture.platformOnly, applicationId, 0),
+      ).rejects.toThrow();
+      expect(reports).toEqual([
+        {
+          route: 'unmatched',
+          method: 'OTHER',
+          status: 500,
+          errorCategory: 'admin_provisioning_failure_persistence_failed',
+          failureCode: 'PROVISIONING_INTERNAL_ERROR',
+          operationId,
+          fence: 1,
+          errorName: 'PostgresError',
+          pgCode: '42501',
+        },
+      ]);
+      const serialized = JSON.stringify(reports);
+      expect(serialized).not.toContain('audit unavailable');
+      expect(serialized).not.toContain('canary@example.ma');
+      expect(serialized).not.toContain(INPUT.email);
+      const operation = await operationRow(applicationId);
+      expect(operation.status).toBe('auth_pending');
+      expect(operation.failure_code).toBeNull();
+      const [organizationCount] = await harness.admin`SELECT count(*)::int AS count
+        FROM app.organizations WHERE id = ${provisioningOrganizationId(applicationId)}`;
+      expect(Number(organizationCount.count)).toBe(0);
+      expect(provider.created).toHaveLength(1);
+    } finally {
+      await harness.admin`DROP TRIGGER reject_failure_audits ON private.audit_events`;
+      await harness.admin`DROP FUNCTION private.reject_failure_audits()`;
+    }
+
+    try {
+      await harness.admin`UPDATE private.provisioning_operations
+        SET lease_expires_at = now() - interval '1 second' WHERE id = ${operationId}`;
+      const view = await service.retryProvisioning(customerFixture.platformOnly, applicationId);
+      expect(view.provisioning).toMatchObject({ status: 'finalized' });
+      expect(provider.created).toHaveLength(1);
+      expect(reports).toHaveLength(1);
+    } finally {
+      setActiveTelemetryRuntime(undefined);
+    }
   });
 
   it('lets the runtime role forge neither an Owner nor a second organization', async () => {

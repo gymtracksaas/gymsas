@@ -15,6 +15,7 @@ const foreign = JOURNEY_SITES.foreign;
 const input = { name: "Additional site", timezone: "Africa/Casablanca" };
 
 test("Owner adds and edits their sites in place and sees the quota dialog", async ({ page, acceptance }) => {
+  // quarantine: #109 existing multi-step journey timeout override
   test.setTimeout(120_000);
   const organizationId = seedOrganization(acceptance.harness);
 
@@ -34,6 +35,7 @@ test("Owner adds and edits their sites in place and sees the quota dialog", asyn
   await create.getByLabel("Site name").fill("Cancelled site");
   await create.getByRole("button", { name: "Cancel" }).click();
   await expect(create).toHaveCount(0);
+  await expect(add).toBeFocused();
   await expect(page.getByText("Cancelled site", { exact: true })).toHaveCount(0);
 
   await add.click();
@@ -73,6 +75,7 @@ test("Owner adds and edits their sites in place and sees the quota dialog", asyn
 });
 
 test("Site API enforces owner scope and the quota across concurrent requests", async ({ request, acceptance }) => {
+  // quarantine: #109 existing multi-step journey timeout override
   test.setTimeout(120_000);
   const organizationId = seedOrganization(acceptance.harness);
 

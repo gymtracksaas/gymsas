@@ -1,31 +1,5 @@
 import type { OrganizationStatus } from "@/lib/api/admin";
 
-/**
- * One badge vocabulary for the whole Admin segment (GYM-32, G2).
- *
- * This module is the single place the Admin decides what a badge *says*. Both
- * Admin surfaces render through it — the organization directory
- * (`organizations/_components/organization-directory-table.tsx`) and the
- * organization workspace (`organizations/[organizationId]/page.tsx`) — so a
- * lifecycle status cannot look one way on the list and another way on the page
- * it links to. It used to have two vocabularies; A3 left a note that the list
- * should adopt its badge and nobody did.
- *
- * Three properties are deliberate:
- *
- * 1. **No markup, no React.** It holds the *decision* (tone, word, glyph,
- *    description), so it can be unit tested by the bare Node test runner, which
- *    resolves neither the `@/` alias nor a bundler.
- * 2. **No value import of `@/lib/api/admin`.** That module reaches
- *    `server-api.ts`, whose dynamic `import("./auth.ts")` pulls `next/headers`
- *    into any browser bundle that touches it. `lib/api/admin-invitation-link.ts`
- *    set the same precedent, and `organization-directory-table.tsx` holds the
- *    rule in a test. The import above is type-only, so it is erased at build
- *    time and costs the test runner nothing.
- * 3. **Colour is redundant.** Every badge renders its word, and a lifecycle badge
- *    also renders a glyph and a plain-language description, so removing the
- *    colour never removes the information.
- */
 export type AdminBadgeTone = "positive" | "caution" | "critical" | "neutral";
 
 export function badgeToneClassName(tone: AdminBadgeTone): string {
@@ -98,17 +72,6 @@ const LIFECYCLE_BADGES: Readonly<Record<OrganizationStatus, LifecycleBadgeView>>
 /** The one lifecycle vocabulary, wherever a status is being rendered. */
 export function lifecycleBadge(status: OrganizationStatus): LifecycleBadgeView {
   return LIFECYCLE_BADGES[status];
-}
-
-/**
- * Tone for a lifecycle status: `provisioning` is "caution" (work still to do),
- * `active` is "positive", `suspended` is "critical".
- *
- * Reads the shared vocabulary rather than restating the mapping, so the tone a
- * caller sees is always the tone the badge renders.
- */
-export function lifecycleStatusTone(status: OrganizationStatus): AdminBadgeTone {
-  return lifecycleBadge(status).tone;
 }
 
 /** Readiness badge content: the label is what makes the state readable. */

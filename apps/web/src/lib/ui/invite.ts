@@ -73,7 +73,7 @@ export function invitationDetails(lines: readonly string[]): InvitationDetail[] 
  * that is not a known vocabulary value is passed through untouched rather than
  * reinterpreted.
  */
-export function describeInvitationValue(label: string, value: string): string {
+function describeInvitationValue(label: string, value: string): string {
   if (label === "Role") {
     const lowered = value.toLowerCase();
     if (lowered === "owner") return "Owner";
@@ -88,7 +88,7 @@ export function describeInvitationValue(label: string, value: string): string {
   return value;
 }
 
-export function invitationDetailsWithLabels(lines: readonly string[]): InvitationDetail[] {
+function invitationDetailsWithLabels(lines: readonly string[]): InvitationDetail[] {
   return invitationDetails(lines).map((detail) => ({
     label: detail.label,
     value: describeInvitationValue(detail.label, detail.value),
@@ -176,6 +176,17 @@ export function inviteViewFor(
           linkAction("/login", "Sign in"),
           linkAction("/", "Back to home"),
         ),
+      };
+
+    case "storage-unavailable":
+      return {
+        kind: "storage-unavailable",
+        status: "Storage unavailable",
+        tone: "caution",
+        heading: "Browser storage is unavailable",
+        description:
+          "Gymtrack could not save this invitation in this browser, so it has not been checked or rejected. Allow storage for Gymtrack in this browser, then open the invitation link from your email again on this device to continue.",
+        actions: links(linkAction("/", "Back to home")),
       };
 
     case "unavailable":

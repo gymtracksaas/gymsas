@@ -18,10 +18,10 @@ export function publicReceipt(manifest, sha) {
       if (!Array.isArray(entry?.command)) continue;
       const { durationMs, exitCode } = entry;
       if (!Number.isFinite(durationMs) || durationMs < 0 || !Number.isInteger(exitCode)) continue;
-      const [command, executable, action] = entry.command;
+      const [command, executable, action, ...args] = entry.command;
       if (command === 'build:api' || command === 'build:web') {
         phases.push({ phase: command, durationMs, exitCode: Number(exitCode !== 0) });
-      } else if (command === 'exec' && executable === 'playwright' && action === 'test') {
+      } else if (command === 'exec' && executable === 'playwright' && action === 'test' && !args.includes('--list')) {
         phases.push({ phase: 'runner', durationMs, exitCode: Number(exitCode !== 0) });
       }
     }

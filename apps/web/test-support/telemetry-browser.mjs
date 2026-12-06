@@ -9,10 +9,12 @@ import { chromium } from "@playwright/test";
 const require = createRequire(new URL("../package.json", import.meta.url));
 const ts = require("typescript");
 
-test("real PostHog SDK sends only approved payloads after consent and stops on withdrawal", { timeout: 15000 }, async (t) => {
+const environment = process.env.TEST_TELEMETRY_ENVIRONMENT ?? "preproduction";
+
+test(`real PostHog SDK sends only approved ${environment} payloads after consent and stops on withdrawal`, { timeout: 15000 }, async (t) => {
   const env = {
     NODE_ENV: "test",
-    NEXT_PUBLIC_TELEMETRY_ALLOWED: "true", NEXT_PUBLIC_TELEMETRY_ENVIRONMENT: "preproduction",
+    NEXT_PUBLIC_TELEMETRY_ALLOWED: "true", NEXT_PUBLIC_TELEMETRY_ENVIRONMENT: environment,
     NEXT_PUBLIC_TELEMETRY_RELEASE: "a".repeat(40), NEXT_PUBLIC_POSTHOG_ENABLED: "true",
     NEXT_PUBLIC_POSTHOG_KEY: "phc_synthetic", NEXT_PUBLIC_POSTHOG_HOST: "https://eu.i.posthog.com",
   };
@@ -82,6 +84,7 @@ test("real PostHog SDK sends only approved payloads after consent and stops on w
   assert.equal(JSON.stringify(first).includes("PRIVATE"), false);
   assert.equal(event.properties.token, "phc_synthetic");
   assert.deepEqual(Object.keys(event.properties).sort(), ["$geoip_disable", "$process_person_profile", "distinct_id", "environment", "release", "schema_version", "screen", "token"].sort());
+  assert.equal(event.properties.environment, environment);
   assert.match(event.properties.distinct_id, /^[a-f0-9-]{36}$/);
   assert.equal(await page.evaluate(() => document.cookie), "");
   assert.deepEqual(await page.evaluate(() => Object.keys(localStorage).sort()), ["gymtrack.analytics-permission.v1", "gymtrack.analytics-sdk-permission.v1"]);

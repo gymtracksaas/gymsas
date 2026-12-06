@@ -2,7 +2,7 @@ import type { CustomerFailure, ResponseValidator } from "@/lib/api/customer-api"
 import type { MeContextOrganization } from "@/lib/api/me-context";
 import { customGrantedPermissions } from "../members/contracts.ts";
 
-export const MEMBERSHIP_STATUSES = ["active", "expired", "cancelled", "suspended"] as const;
+const MEMBERSHIP_STATUSES = ["active", "expired", "cancelled", "suspended"] as const;
 export type MembershipStatus = typeof MEMBERSHIP_STATUSES[number];
 const isMembershipStatus = (value: string): value is MembershipStatus =>
   (MEMBERSHIP_STATUSES as readonly string[]).includes(value);
@@ -158,15 +158,6 @@ function page<T>(value: unknown, validateItem: ResponseValidator<T>, expected: {
 }
 
 export const validateMembershipPage = (value: unknown, expected: { limit: number; offset: number }): Page<Membership> => page(value, validateMembership, expected);
-
-export const validateMember: ResponseValidator<Member> = (value) => {
-  const item = record(value);
-  if (!uuid(item.id) || !uuid(item.organizationId) || !uuid(item.siteId) || !text(item.firstName) || !text(item.lastName) ||
-      (item.status !== "active" && item.status !== "inactive")) throw new Error("Invalid member");
-  return { id: item.id, organizationId: item.organizationId, siteId: item.siteId, firstName: item.firstName, lastName: item.lastName, status: item.status };
-};
-
-export const validateMemberPage = (value: unknown, expected: { limit: number; offset: number }): Page<Member> => page(value, validateMember, expected);
 
 export const validatePlan: ResponseValidator<Plan> = (value) => {
   const item = record(value);
@@ -381,7 +372,7 @@ export function canDisplayMembershipSite(organization: MeContextOrganization, si
  * Membership's Member, or that belongs to another organization or another
  * site, is a contract error even when the Plan was denied or is missing.
  */
-export function membershipMemberMatches(membership: Membership, member: Pick<Member, "id" | "organizationId" | "siteId">): boolean {
+function membershipMemberMatches(membership: Membership, member: Pick<Member, "id" | "organizationId" | "siteId">): boolean {
   return member.id.toLowerCase() === membership.memberId.toLowerCase() &&
     member.organizationId.toLowerCase() === membership.organizationId.toLowerCase() &&
     member.siteId.toLowerCase() === membership.siteId.toLowerCase();
@@ -394,7 +385,7 @@ export function membershipMemberMatches(membership: Membership, member: Pick<Mem
  * the Membership's Plan, or that belongs to another organization, is a
  * contract error even when the Member was denied or is missing.
  */
-export function membershipPlanMatches(membership: Membership, plan: Pick<Plan, "id" | "organizationId">): boolean {
+function membershipPlanMatches(membership: Membership, plan: Pick<Plan, "id" | "organizationId">): boolean {
   return plan.id.toLowerCase() === membership.planId.toLowerCase() &&
     plan.organizationId.toLowerCase() === membership.organizationId.toLowerCase();
 }
@@ -524,7 +515,7 @@ export function membershipUpdateBody(
  */
 export type MembershipCapability = "read" | "create" | "update";
 
-export const membershipCapabilityGrants: Record<MembershipCapability, readonly string[]> = {
+const membershipCapabilityGrants: Record<MembershipCapability, readonly string[]> = {
   read: ["memberships.read"],
   create: ["memberships.create", "memberships.read", "members.read", "plans.read"],
   update: ["memberships.update", "memberships.read"],
@@ -708,7 +699,7 @@ export function membershipUpdateForbiddenMessage(
  * access changed, so the page has to be reloaded before the write can be
  * tried again.
  */
-export function membershipAccessChangedMessage(): string {
+function membershipAccessChangedMessage(): string {
   return "Your access to memberships changed since this page was loaded. Reload the page and try again.";
 }
 

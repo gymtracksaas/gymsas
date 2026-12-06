@@ -1,0 +1,164 @@
+# Pre-production monitoring
+
+Web pre-production telemetry uses **PostHog** (explicit product interactions)
+and **Sentry** (Next.js browser and server errors). PostHog replay, autocapture,
+feature flags, surveys, and errors, as well as Sentry replay, tracing, logs, and
+metrics, remain disabled.
+
+API pre-production telemetry supports two mutually exclusive opt-in paths:
+**NestJS Observe** (`OBSERVE_ENABLED=true`) and an opt-in **Grafana OTLP** path
+(`GYMTRACK_TELEMETRY_MODE=grafana`, which disables itself while
+`OBSERVE_ENABLED=true`). Neither changes database pooling, RLS, or
+authentication. See [Grafana agent operations](grafana-agent.md) for Grafana
+queries and workflows.
+
+## Activation boundary
+
+All telemetry integrations default to disabled.
+
+- **Web (`apps/web`):** Allowed in local development, Vercel Preview
+  deployments built from `develop`, and approved Vercel Production builds with
+  `GYMTRACK_WEB_TELEMETRY_PRODUCTION=true` (see
+  [runtime monitoring](runtime-monitoring.md)). Other preview branches and
+  ordinary CI cannot enable delivery. Hosted builds require Vercel system
+  environment variables and a full lowercase 40-character release SHA; runtime
+  config validates the SHA, the exact PostHog EU host
+  (`https://eu.i.posthog.com`), and the German Sentry ingest DSN pattern.
+- **API (`apps/api`):** Checks CI first and blocks production, CI, and
+  non-`develop` previews. Observe uses separate local and hosted credentials,
+  10% trace sampling, excludes health paths, obfuscates query strings, and
+  disables HTTP capture, outgoing tracing, runtime metrics, and log forwarding
+  (hosted Observe labels a missing SHA `unknown-revision`). Grafana OTLP exports
+  sanitized logs, metrics, traces, and named DB transaction spans.
+
+Set the following on the **web project**, scoped to Preview / `develop`:
+
+| Variable | Source / purpose |
+| --- | --- |
+| `GYMTRACK_WEB_TELEMETRY_PRODUCTION` | Private build switch set to `true` only in Production |
+| `NEXT_PUBLIC_POSTHOG_ENABLED` | Set `true` only after the analytics checks below |
+| `NEXT_PUBLIC_POSTHOG_KEY` | PostHog EU project token; public SDK credential |
+| `NEXT_PUBLIC_POSTHOG_HOST` | `https://eu.i.posthog.com` |
+| `NEXT_PUBLIC_SENTRY_ENABLED` | Set `true` only after the Sentry checks below |
+| `NEXT_PUBLIC_SENTRY_DSN` | Sentry project client key, EU ingest DSN |
+| `SENTRY_AUTH_TOKEN` | Private build credential with source-map upload permissions |
+| `SENTRY_ORG`, `SENTRY_PROJECT` | Sentry organization and project slugs |
+
+Do not add a permanent release SHA to Vercel. The build uses
+`VERCEL_GIT_COMMIT_SHA` and labels allowed previews `preproduction`
+automatically. `NEXT_PUBLIC_TELEMETRY_ALLOWED` is computed by the build, never
+manually enabled. Browser variables are embedded at build time; flag changes
+require a rebuild. Source-map uploads run only for an allowed Sentry-enabled
+build with the private auth token, delete maps after upload, and require both a
+valid SHA and the upload credential.
+
+Locally, the ignored root `.env.dev` supplies the existing app env symlinks.
+Use a current full `git rev-parse HEAD` for `NEXT_PUBLIC_TELEMETRY_RELEASE` when
+explicitly testing local telemetry. Keep the enable switches false otherwise.
+Do not commit env values or expose `SENTRY_AUTH_TOKEN` through browser
+variables. Replay is hard-disabled.
+
+## Web analytics contract (PostHog)
+
+The SDK loads only after opt-in on an approved, successfully loaded screen.
+Allow and Disable controls remain available there. Consent is a browser/device
+choice; Do Not Track and Global Privacy Control override it. No consent means
+no analytics initialization or delivery. Blocked storage or SDK failure cannot
+block a business action.
+
+| Event | Approved fields / trigger |
+| --- | --- |
+| `screen_viewed` | `screen`: `dashboard`, `members_list`, `memberships_list`, `plans_list`, or `first_site` |
+| `first_site_submit_attempted` | First-site form submission |
+| `first_site_completion_observed` | Existing action returns completed, including recovered existing setup |
+| `first_site_submit_failed` | `reason`: `invalid`, `denied`, `blocked`, or `uncertain` |
+
+Every event is reconstructed with only its approved fields, schema version,
+environment, release, public project token, a random in-memory distinct ID, and
+flags disabling person profiles and geolocation. No raw URLs, query strings,
+referrers, names, email, tenant IDs, member data, payments, or form values are
+sent. A no-referrer policy protects outgoing monitoring requests.
+
+Consent keys are the only analytics browser storage. IDs reset on verified
+workspace/account changes, route/query selection changes, screen unmount, hiding
+the page, and withdrawal. Each grant stores a fresh random consent revision;
+queued consent transitions invalidate pending outcomes. Auth removal, account
+replacement, storage clearing, and Supabase sign-in/sign-out broadcasts
+invalidate the scope until a successful screen establishes it again (token
+refreshes do not). Auth callbacks and logout handlers rotate a shared
+browser-readable session revision cookie containing only a random invalidation
+marker, checked before capture/dispatch.
+
+Consequently v1 supports aggregate screen usage and within-screen setup
+outcomes; it does **not** establish cross-screen funnels, persistent retention,
+or unique owner counts. Batching and beacons are disabled; each consent period
+uses an isolated SDK instance and abortable transport.
+
+## Web error contract (Sentry)
+
+Sentry covers browser handlers, React error boundaries, and Next.js
+request-error hooks. Default integrations are disabled; only explicit browser
+error integrations are installed. Node/edge request failures use Next.js
+instrumentation, not NestJS. The browser's final SDK filter drops
+digest-bearing Next.js server error copies so only the server hook captures
+them.
+
+Outgoing events are reconstructed from exception type, safe source locations,
+release/environment, and source-map Debug IDs. Exception messages become a
+generic placeholder; requests, users, cookies, headers, breadcrumbs, tags,
+contexts, extras, frame variables, and function names are excluded. Frames with
+a matching Debug ID use `app:///sentry/<debug-id>.js`; frames without one keep
+only numeric positions. Filename-based source-map fallback is unavailable.
+Handled business failures are not exceptions, and there is no test-error route
+or UI control.
+
+## Owner pre-production acceptance
+
+### Web (PostHog and Sentry)
+
+1. Keep both flags false for the first preview. Confirm navigation and
+   first-site setup work without monitoring requests, consent UI, or SDK
+   delivery.
+2. Enable PostHog on a `develop` preview. With owned synthetic fixtures, inspect
+   network traffic before opt-in, after Allow, after Disable, during
+   account/org changes, and on direct detail/auth/invitation routes. Verify
+   planted private values never appear in bodies, headers, storage, or the
+   PostHog inspector, and confirm DNT/GPC blocks delivery.
+3. Enable Sentry separately. In an isolated preview, trigger controlled browser
+   and Next.js server failures with planted private fields. Confirm redaction in
+   Sentry and resolve an original source line for the exact deployed SHA.
+4. Set vendor usage alerts/limits before sustained traffic; code does not impose
+   a billing cap.
+
+Rollback: set the affected enable switch false and rebuild the preview. Do not
+rotate public SDK credentials as a substitute for disabling the integration.
+
+### API Observe hosted trial evidence
+
+Provision distinct local and hosted DEV Observe applications with separate
+credentials (see [API setup](../../apps/api/README.md#observe-dev-trial)).
+Disposable local E2E proves application behavior, not hosted telemetry delivery.
+Freeze a deployed revision and UTC window and record:
+
+| Evidence | Record |
+| --- | --- |
+| Target | Observe app, local/hosted origin, API host, deployed SHA, region, UTC start/end |
+| Traffic | Route templates, synthetic scenario, request and status counts from Vercel (`200`, `401`, `403`, `400`/`404`) |
+| Trace usefulness | Controller/service waterfall and matching release revision (note missing Postgres.js spans without changing the DB client) |
+| Privacy | Inspect exported paths, headers, errors, stack traces, and attributes for tokens, emails, phones, and identifiers |
+| Delivery | Compare Vercel counts with Observe aggregate counts and retained traces separately (10% retained traces are not total requests) |
+| Latency & budget | Cold/warm server duration vs end-to-end, sample counts, and measured events before/after |
+| Disablement | Observe off leaves API behavior/auth unchanged with zero SDK initialization and no further telemetry |
+
+## Focused local checks
+
+```sh
+pnpm checks:changed --test apps/web/src/lib/telemetry/policy.test.mjs --test apps/web/src/lib/telemetry/sentry.test.mjs
+node --test apps/web/test-support/telemetry-browser.mjs
+TEST_TELEMETRY_ENVIRONMENT=production node --test apps/web/test-support/telemetry-browser.mjs
+pnpm --filter web typecheck
+```
+
+The browser check uses real Chromium and the installed PostHog SDK with
+intercepted synthetic requests; it does not contact provider projects or prove
+hosted delivery.

@@ -12,9 +12,13 @@ export async function signIn(
   await page.getByLabel("Email", { exact: true }).fill(fixture.email);
   await page.getByLabel("Password", { exact: true }).fill(password);
   await page.getByRole("button", { name: "Sign in", exact: true }).click();
-  await expect(page).toHaveURL(/\/(dashboard|select-organization|admin|no-access)(?:\/|\?|$)/, {
-    timeout: 30_000,
-  });
+  await expect(page.getByRole("heading", { level: 1 }).filter({
+    hasNotText: /^(Sign in|Choosing your workspace)$/,
+  }).first()).toBeVisible({ timeout: 30_000 });
+  await expect(page).toHaveURL(url =>
+    /^\/(dashboard|select-organization|admin|no-access|start)(?:\/|$)/.test(url.pathname) &&
+    url.searchParams.get("entry") !== "login",
+  );
 }
 
 export async function signOut(page: Page): Promise<void> {

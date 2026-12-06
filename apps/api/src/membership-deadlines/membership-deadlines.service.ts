@@ -1,9 +1,11 @@
-import { Injectable } from '@nestjs/common';
+import { HttpException, Injectable } from '@nestjs/common';
 import { and, asc, desc, eq, gt, isNull, lt, lte, ne, sql } from 'drizzle-orm';
 import type { AuthenticatedUser } from '../auth/auth-user.js';
+import { CredentialGateReadException, CredentialGateService } from '../auth/credential-gate.service.js';
 import { RbacRolloutState } from '../authorization/rbac-rollout.js';
 import { CustomerDomainError, withCustomerRead, type Pagination } from '../customer-domain/index.js';
-import { customerPredicate, isCustomerPermissionEffective, type CustomerScope } from '../customer-domain/scope/customer-scope.js';
+import { assertCustomerCoGrant, assertCustomerPermission, customerPredicate, isCustomerPermissionEffective, resolveScope, type CustomerScope } from '../customer-domain/scope/customer-scope.js';
+import { translateCustomerDatabaseError } from '../customer-domain/errors/database-errors.js';
 import { DatabaseService, type DatabaseTransaction } from '../database/database.service.js';
 import { customers, membershipPeriods, membershipPlans, memberships, periodSettlements, sites } from '../database/schema/index.js';
 import { periodState } from '../payments/financial-read.service.js';
@@ -114,39 +116,55 @@ function deadlineRows(tx: DatabaseTransaction, scope: CustomerScope, filters: De
     .$dynamic();
 }
 
+export const DEADLINE_EXPORT_MAX_ROWS = 60_000;
+
+export async function boundedDeadlineExport(query: { limit: (count: number) => PromiseLike<DeadlineRow[]> }) {
+  const rows = await query.limit(DEADLINE_EXPORT_MAX_ROWS + 1);
+  if (rows.length > DEADLINE_EXPORT_MAX_ROWS) throw new CustomerDomainError('DEADLINE_EXPORT_TOO_LARGE');
+  return rows;
+}
+
+export const deadlinePermission = { resource: 'memberships', permission: 'memberships.read' } as const;
+export const deadlineMemberPermission = { resource: 'members', permission: 'members.read' } as const;
+
 @Injectable()
 export class MembershipDeadlinesService {
   constructor(
     private readonly database: DatabaseService,
     private readonly rbacRollout: RbacRolloutState = RbacRolloutState.disabled(),
+    private readonly credentialGate: CredentialGateService = new CredentialGateService(database),
   ) {}
 
-  list(user: AuthenticatedUser, organizationHeader: unknown, filters: DeadlineFilters, page: Pagination) {
-    return withCustomerRead(
-      this.database,
-      user,
-      {
-        organizationHeader,
-        resource: 'memberships',
-        permission: 'memberships.read',
-        ...(filters.siteId === undefined ? {} : { siteId: filters.siteId }),
-        alsoRequireAcross: [{ resource: 'members', permission: 'members.read' }],
-        rbacRollout: this.rbacRollout,
-      },
-      async (tx, scope) => {
-        await this.assertSite(tx, scope, filters);
-        if (filters.view === 'overdue' && !isCustomerPermissionEffective(
-          scope,
-          { resource: 'memberships', permission: 'periods.read' },
-          this.rbacRollout,
-        )) {
-          throw new CustomerDomainError('FORBIDDEN');
-        }
-        const rows = deadlineRows(tx, scope, filters, this.rbacRollout);
-        const items: DeadlineRow[] = await rows.limit(page.limit + 1).offset(page.offset);
-        return { items: items.slice(0, page.limit), hasMore: items.length > page.limit };
-      },
-    );
+  async listForRequest(user: AuthenticatedUser, input: () => { organizationId: string; filters: DeadlineFilters; page: Pagination }) {
+    try {
+      return await this.credentialGate.withAllowedIdentityRead(user, async (tx) => {
+        const { organizationId, filters, page } = input();
+        const scope = await resolveScope(tx, user.id, organizationId);
+        assertCustomerPermission(scope, {
+          ...deadlinePermission,
+          ...(filters.siteId === undefined ? {} : { siteId: filters.siteId }),
+        }, false, this.rbacRollout);
+        assertCustomerCoGrant(scope, deadlineMemberPermission, this.rbacRollout);
+        return this.readPage(tx, scope, filters, page);
+      });
+    } catch (error) {
+      if (error instanceof CredentialGateReadException) throw new HttpException(error.getResponse(), error.getStatus());
+      throw translateCustomerDatabaseError(error);
+    }
+  }
+
+  async readPage(tx: DatabaseTransaction, scope: CustomerScope, filters: DeadlineFilters, page: Pagination) {
+    await this.assertSite(tx, scope, filters);
+    if (filters.view === 'overdue' && !isCustomerPermissionEffective(
+      scope,
+      { resource: 'memberships', permission: 'periods.read' },
+      this.rbacRollout,
+    )) {
+      throw new CustomerDomainError('FORBIDDEN');
+    }
+    const items: DeadlineRow[] = await deadlineRows(tx, scope, filters, this.rbacRollout)
+      .limit(page.limit + 1).offset(page.offset);
+    return { items: items.slice(0, page.limit), hasMore: items.length > page.limit };
   }
 
   export(user: AuthenticatedUser, organizationHeader: unknown, filters: DeadlineFilters) {
@@ -156,7 +174,7 @@ export class MembershipDeadlinesService {
       { organizationHeader, resource: 'membership-deadlines' },
       async (tx, scope) => {
         await this.assertSite(tx, scope, filters);
-        return await deadlineRows(tx, scope, filters, this.rbacRollout);
+        return boundedDeadlineExport(deadlineRows(tx, scope, filters, this.rbacRollout));
       },
     );
   }

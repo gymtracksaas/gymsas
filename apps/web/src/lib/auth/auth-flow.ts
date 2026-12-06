@@ -22,12 +22,7 @@
 export const AUTH_ENTRY_PATH = "/start";
 
 export const CALLBACK_PATH = "/auth/callback";
-export const SIGNUP_PATH = "/signup";
-export const LOGIN_PATH = "/login";
-export const INVITE_PATH = "/invite";
-export const DASHBOARD_PATH = "/dashboard";
-export const ADMIN_PATH = "/admin";
-export const NO_ACCESS_PATH = "/no-access";
+const INVITE_PATH = "/invite";
 
 /**
  * Neutral, provider-safe copy. Never names a provider error, an error code, or

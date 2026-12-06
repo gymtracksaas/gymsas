@@ -1,4 +1,4 @@
-import { requestCustomerApi } from "@/lib/api/customer-api";
+import { createCustomerApiRequester, requestCustomerApi } from "@/lib/api/customer-api";
 import type { MeContextOrganization } from "@/lib/api/me-context";
 import { canViewDeadlines, deadlineExport, deadlinePage, type DeadlineView } from "./contracts";
 
@@ -23,11 +23,11 @@ function filterQuery(filters: Filters) {
 
 const owner = (organization: MeContextOrganization) => organization.role === "owner";
 
-export function listDeadlines(organizationId: string, filters: Filters, offset: number, limit = DEADLINE_PAGE_SIZE) {
+export function listDeadlines(organizationId: string, filters: Filters, offset: number, limit = DEADLINE_PAGE_SIZE, request = createCustomerApiRequester()) {
   const query = filterQuery(filters);
   query.set("limit", String(limit));
   query.set("offset", String(offset));
-  return requestCustomerApi({
+  return request({
     path: `/membership-deadlines?${query}`,
     organizationId,
     validateResponse: deadlinePage,

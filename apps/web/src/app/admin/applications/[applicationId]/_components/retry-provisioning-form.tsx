@@ -1,5 +1,6 @@
 "use client";
 
+import { Button } from "@/components/ui/button";
 import { useActionState } from "react";
 
 import {
@@ -54,9 +55,9 @@ export function RetryProvisioningForm({ applicationId }: { applicationId: string
         </p>
       ) : null}
 
-      <button className={SECONDARY} disabled={pending} type="submit">
+      <Button variant="unstyled" className={SECONDARY} disabled={pending} type="submit">
         {pending ? "Retrying provisioning…" : "Retry provisioning"}
-      </button>
+      </Button>
     </form>
   );
 }

@@ -18,7 +18,7 @@ export interface DemoRequestValues {
 
 export type DemoRequestFieldErrors = Partial<Record<DemoRequestField, string>>;
 
-export const DEMO_REQUEST_LIMITS = {
+const DEMO_REQUEST_LIMITS = {
   fullName: 120,
   email: 255,
   phone: 16,

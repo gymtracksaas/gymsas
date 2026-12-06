@@ -9,7 +9,7 @@ import { canCreateMember, customRoleAllows } from "../contracts";
 import { MemberForm } from "../_components/member-form";
 import { MemberFailure } from "../_components/member-state";
 import { MembersWorkspace } from "../_components/members-workspace";
-import { selectedOrganization } from "../workspace";
+import { selectedOrganization } from "@/app/dashboard/_lib/selected-organization";
 
 export const dynamic = "force-dynamic";
 

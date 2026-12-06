@@ -2,7 +2,7 @@
 
 > Single-file visual and interaction specification for Gymtrack's web application (`apps/web`).
 > Executable token source: [apps/web/src/app/globals.css](apps/web/src/app/globals.css).
-> Component and workflow rules: [docs/UI-UX.md](docs/UI-UX.md) and [docs/implementation/frontend-design-system.md](docs/implementation/frontend-design-system.md).
+> Component and workflow rules: [docs/UI-UX.md](docs/UI-UX.md).
 
 ---
 

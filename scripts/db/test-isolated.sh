@@ -1,12 +1,34 @@
 #!/usr/bin/env bash
 set -euo pipefail
-pg_bin="${GYMTRACK_TEST_PG_BIN:-/usr/lib/postgresql/17/bin}"
-for command in initdb pg_ctl; do
-  if [[ ! -x "$pg_bin/$command" ]]; then
-    printf '%s\n' 'Isolated PostgreSQL binaries unavailable; real DB gate pending.' >&2
+is_pg17_bin() {
+  local directory="$1" program version
+  for program in initdb pg_ctl; do
+    [[ -x "$directory/$program" ]] || return 1
+    version="$("$directory/$program" --version)" || return 1
+    [[ "$version" =~ [[:space:]]17([.]|[[:space:]]|$) ]] || return 1
+  done
+}
+
+pg_bin="${GYMTRACK_TEST_PG_BIN:-}"
+if [[ -n "$pg_bin" ]]; then
+  if ! is_pg17_bin "$pg_bin"; then
+    printf 'GYMTRACK_TEST_PG_BIN must contain executable PostgreSQL 17 initdb and pg_ctl: %s\n' "$pg_bin" >&2
     exit 1
   fi
-done
+else
+  IFS=: read -r -a path_dirs <<< "$PATH"
+  for directory in "${path_dirs[@]}" /usr/lib/postgresql/17/bin /opt/homebrew/opt/postgresql@17/bin /usr/local/opt/postgresql@17/bin /usr/pgsql-17/bin /opt/local/lib/postgresql17/bin; do
+    [[ -n "$directory" ]] || continue
+    if is_pg17_bin "$directory"; then
+      pg_bin="$directory"
+      break
+    fi
+  done
+  if [[ -z "$pg_bin" ]]; then
+    printf '%s\n' 'PostgreSQL 17 initdb and pg_ctl were not found together in standard locations or on PATH. Install PostgreSQL 17 or set GYMTRACK_TEST_PG_BIN to its bin directory.' >&2
+    exit 1
+  fi
+fi
 pg_run=()
 if [[ "$(id -u)" == "0" ]]; then pg_run=(runuser -u postgres --); fi
 
@@ -20,7 +42,15 @@ run_phase() (
     cluster_root="${TMPDIR:-/tmp}"
   fi
 
-  cluster="$(mktemp -d "$cluster_root/gymtrack-rls.XXXXXX")"
+  local shm_available
+  if [[ -d /dev/shm && -w /dev/shm ]] &&
+     shm_available="$(df -Pk /dev/shm | awk 'NR == 2 {print $4}')" &&
+     [[ "$shm_available" =~ ^[0-9]+$ ]] && (( shm_available >= 1048576 )); then
+    cluster="$(mktemp -d /dev/shm/gymtrack-rls.XXXXXX)" ||
+      cluster="$(mktemp -d "$cluster_root/gymtrack-rls.XXXXXX")"
+  else
+    cluster="$(mktemp -d "$cluster_root/gymtrack-rls.XXXXXX")"
+  fi
 
   cluster_initialized=0
   cluster_start_attempted=0
@@ -108,11 +138,13 @@ run_phase() (
   }
 
   trap cleanup EXIT
+  trap 'exit 130' INT
+  trap 'exit 143' TERM
   if (( ${#pg_run[@]} > 0 )); then chown postgres:postgres "$cluster"; fi
   "${pg_run[@]}" "$pg_bin/initdb" -D "$cluster/data" -U postgres -A trust --no-sync "${locale_flags[@]}" >"$cluster/init.log"
   cluster_initialized=1
   cluster_start_attempted=1
-  "${pg_run[@]}" "$pg_bin/pg_ctl" -D "$cluster/data" -l "$cluster/server.log" -o "-h 127.0.0.1 -p 55440 -k \"$cluster\" -c fsync=off -c synchronous_commit=off" -w start >/dev/null
+  "${pg_run[@]}" "$pg_bin/pg_ctl" -D "$cluster/data" -l "$cluster/server.log" -o "-h 127.0.0.1 -p 55440 -k \"$cluster\" -c fsync=off -c synchronous_commit=off -c full_page_writes=off -c shared_buffers=256MB" -w start >/dev/null
 
   export GYMTRACK_TEST_DATABASE_SOCKET="$cluster"
   export GYMTRACK_TEST_DATABASE_PORT=55440

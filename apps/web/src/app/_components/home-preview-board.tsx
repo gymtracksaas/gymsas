@@ -1,5 +1,6 @@
 "use client";
 
+import { Button } from "@/components/ui/button";
 import { useState } from "react";
 import { Check, RotateCcw } from "lucide-react";
 import styles from "../page.module.css";
@@ -79,7 +80,7 @@ export function HomePreviewBoard() {
 
         <div className={styles["site-tabs"]} role="group" aria-label="Changer de site fictif">
           {SITES.map((entry) => (
-            <button
+            <Button variant="unstyled"
               key={entry.id}
               type="button"
               aria-pressed={siteId === entry.id}
@@ -90,20 +91,20 @@ export function HomePreviewBoard() {
               }}
             >
               {entry.label}
-            </button>
+            </Button>
           ))}
         </div>
 
         <div className={styles["board-chrome-right"]}>
           {hasSimulatedPayments ? (
-            <button
+            <Button variant="unstyled"
               type="button"
               className={styles["reset-btn"]}
               onClick={() => setPaidIds([])}
             >
               <RotateCcw className="size-3.5" aria-hidden="true" />
               Réinitialiser
-            </button>
+            </Button>
           ) : null}
           <span className={styles.fake}>Démo interactive · fictif</span>
         </div>
@@ -129,38 +130,38 @@ export function HomePreviewBoard() {
 
       <div className={styles["board-toolbar"]}>
         <div className={styles["filter-pills"]} role="group" aria-label="Filtrer par statut">
-          <button
+          <Button variant="unstyled"
             type="button"
             aria-pressed={filter === "all"}
             className={`${styles["filter-pill"]} ${filter === "all" ? styles["filter-pill-active"] : ""}`}
             onClick={() => setFilter("all")}
           >
             Tous <span>{siteMembers.length}</span>
-          </button>
-          <button
+          </Button>
+          <Button variant="unstyled"
             type="button"
             aria-pressed={filter === "retard"}
             className={`${styles["filter-pill"]} ${filter === "retard" ? styles["filter-pill-active"] : ""}`}
             onClick={() => setFilter("retard")}
           >
             En retard <span>{lateCount}</span>
-          </button>
-          <button
+          </Button>
+          <Button variant="unstyled"
             type="button"
             aria-pressed={filter === "renouv"}
             className={`${styles["filter-pill"]} ${filter === "renouv" ? styles["filter-pill-active"] : ""}`}
             onClick={() => setFilter("renouv")}
           >
             À renouveler <span>{renewCount}</span>
-          </button>
-          <button
+          </Button>
+          <Button variant="unstyled"
             type="button"
             aria-pressed={filter === "actif"}
             className={`${styles["filter-pill"]} ${filter === "actif" ? styles["filter-pill-active"] : ""}`}
             onClick={() => setFilter("actif")}
           >
             Actifs <span>{activeCount}</span>
-          </button>
+          </Button>
         </div>
         <p className={styles["toolbar-hint"]}>
           Cliquez sur <strong>Encaisser</strong> pour tester un règlement en MAD.
@@ -214,13 +215,13 @@ export function HomePreviewBoard() {
                 </span>
                 <span className={styles["row-action"]}>
                   {canCollect ? (
-                    <button
+                    <Button variant="unstyled"
                       type="button"
                       className={styles["collect-btn"]}
                       onClick={() => markPaid(member.id)}
                     >
                       Encaisser
-                    </button>
+                    </Button>
                   ) : (
                     <span className={styles["collected-tag"]}>
                       <Check className="size-3.5" aria-hidden="true" />

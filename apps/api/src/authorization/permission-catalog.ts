@@ -88,7 +88,7 @@ export function isGrantablePermissionKey(value: unknown): value is PermissionKey
   return isPermissionKey(value) && permissionCatalog[value].grantable;
 }
 
-export function permissionBoundary(key: PermissionKey): PermissionBoundary {
+function permissionBoundary(key: PermissionKey): PermissionBoundary {
   return permissionCatalog[key].boundary;
 }
 

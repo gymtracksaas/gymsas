@@ -91,6 +91,19 @@ function createService({
 }
 
 describe('AdminProvisioningService organization summary pagination', () => {
+  it('serves the first bounded summary page when a caller omits page', async () => {
+    const { service, chain } = createService();
+
+    const result = await service.listOrganizationSummaries('platform-admin', {});
+
+    expect(result).toMatchObject({ page: 1, hasMore: true });
+    expect(result.items.map(({ organization }) => organization.id)).toEqual(
+      pageRows.slice(0, 20).map(({ id }) => id),
+    );
+    expect(chain.limit).toHaveBeenCalledWith(21);
+    expect(chain.offset).toHaveBeenCalledWith(0);
+  });
+
   it('reports no further pages on the final allowed page even with a lookahead row', async () => {
     const { service, chain } = createService();
 

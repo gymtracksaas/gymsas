@@ -364,9 +364,14 @@ export function permissionAvailabilityLabel(
  */
 export function permissionRequirementLabel(
   permission: StaffRolePermission,
+  labels?: ReadonlyMap<string, string>,
 ): string | null {
   if (permission.requires.length === 0) return null;
-  return `Also needs: ${permission.requires.join(", ")}`;
+  if (!labels) return `Also needs: ${permission.requires.join(", ")}`;
+  const requirements = permission.requires.map(
+    (key) => labels.get(key) ?? "another permission that isn’t listed",
+  );
+  return `Requires ${[...new Set(requirements)].join(", ")}`;
 }
 
 /** Group the catalogue for rendering, preserving the server's group order. */

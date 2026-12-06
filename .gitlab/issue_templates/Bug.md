@@ -1,4 +1,4 @@
-<!-- Title: Fix [component] when [failure condition]. Follow docs/agents/gitlab-tasks.md. -->
+<!-- Title: Fix [component] when [failure condition]. Follow docs/agents/workflow.md. -->
 
 ## Goal
 
@@ -82,7 +82,7 @@
 
 ## Completion evidence
 
-<!-- Fill during implementation, never preclaim results. Follow REVIEW.md and docs/agents/git-ci-shipping.md. -->
+<!-- Fill during implementation, never preclaim results. Follow REVIEW.md and docs/ci-cd.md. -->
 
 - MR URL and exact candidate SHA:
 - Acceptance criterion → actual result/evidence or unresolved gap:

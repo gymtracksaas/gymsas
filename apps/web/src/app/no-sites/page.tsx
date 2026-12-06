@@ -3,7 +3,11 @@ import { redirect } from "next/navigation";
 
 import { ActionLink } from "@/components/actions";
 import { StateCardView } from "@/components/state-card";
-import { getMeContext } from "@/lib/api/me-context";
+import {
+  getWorkspaceBootstrap,
+  isSessionInvalidated,
+  SESSION_INVALIDATED_REAUTH_PATH,
+} from "@/lib/api/workspace-bootstrap";
 import { APP_EYEBROW, serviceProblemState } from "@/lib/ui/presentation";
 import { noSitesState, organizationHref } from "@/lib/ui/staff-shell";
 import {
@@ -34,11 +38,14 @@ export default async function NoSitesPage({
 }: {
   searchParams: Promise<NoSitesSearchParams>;
 }) {
-  const result = await getMeContext();
+  const result = await getWorkspaceBootstrap();
 
-  if (!result.ok) {
-    if (result.reason === "unauthenticated") redirect("/login");
-    if (result.reason === "forbidden") redirect("/no-access");
+  if (isSessionInvalidated(result)) redirect(SESSION_INVALIDATED_REAUTH_PATH);
+  if (result.kind === "credential_required") redirect("/start");
+  if (result.kind === "first_site_required") redirect("/onboarding/first-site");
+  if (result.kind !== "ready") {
+    if (result.kind === "unauthenticated") redirect("/login");
+    if (result.kind === "denied") redirect("/no-access");
     return (
       <RecoveryFrame eyebrow={APP_EYEBROW}>
         <StateCardView

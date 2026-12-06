@@ -9,7 +9,7 @@ const ts = require("typescript");
 const { ErrorBoundaryHandler } = require("next/dist/client/components/error-boundary.js");
 
 async function fallback(name) {
-  const source = await readFile(new URL(`../../app/${name}.tsx`, import.meta.url), "utf8");
+  const source = await readFile(new URL(`../../${name}.tsx`, import.meta.url), "utf8");
   const compiled = ts.transpileModule(source, {
     compilerOptions: { module: ts.ModuleKind.CommonJS, jsx: ts.JsxEmit.ReactJSX },
   }).outputText;
@@ -17,7 +17,7 @@ async function fallback(name) {
   new Function("require", "exports", compiled)((name) => {
     if (name === "react") return { ...React, useEffect: () => {} };
     if (name === "react/jsx-runtime") return require(name);
-    if (name === "@sentry/nextjs") return { captureException: () => assert.fail("telemetry must remain disabled") };
+    if (name === "@/lib/telemetry/sentry-browser") return { captureException: () => assert.fail("telemetry must remain disabled") };
     if (name === "@/lib/telemetry/config") return { telemetryConfig: () => ({ sentry: false }) };
     if (name === "@/components/ui/button") return { Button: "button" };
     throw new Error(`Unexpected fallback dependency: ${name}`);
@@ -31,7 +31,7 @@ function retryControl(element) {
   return React.Children.toArray(element.props.children).map(retryControl).find(Boolean);
 }
 
-for (const name of ["error", "global-error"]) {
+for (const name of ["app/error", "app/global-error", "components/workspace-error"]) {
   test(`${name} recovery asks the installed Next boundary to refresh server data`, async () => {
     const Component = await fallback(name);
     const boundary = new ErrorBoundaryHandler({ pathname: "/dashboard", children: "failed render" });

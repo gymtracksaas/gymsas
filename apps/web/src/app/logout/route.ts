@@ -23,7 +23,7 @@ async function signOutAndRedirect(request: NextRequest) {
     httpOnly: false,
   });
   const redirectUrl = logoutRedirectDestination(request.url);
-  const url = process.env.NEXT_PUBLIC_SUPABASE_URL;
+  const url = process.env.GYMTRACK_SUPABASE_URL?.trim() || process.env.NEXT_PUBLIC_SUPABASE_URL;
   const publishableKey = process.env.NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY;
 
   if (!url || !publishableKey) {

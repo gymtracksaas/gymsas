@@ -29,7 +29,40 @@ export interface DashboardNavigation {
   readonly utilities: readonly DashboardNavItem[];
 }
 
-export function dashboardHref(organizationId: string): string {
+export interface WorkspaceProjection {
+  readonly organizationId: string;
+  readonly organizationName: string;
+  readonly role: StaffRole;
+  readonly customRoleName?: string;
+  readonly signedInEmail: string | null;
+  readonly organizationCount?: number;
+  readonly showSwitchOrganization: boolean;
+}
+
+export function sameWorkspaceProjection(
+  previous: WorkspaceProjection | null,
+  next: WorkspaceProjection,
+): boolean {
+  return previous !== null
+    && previous.organizationId === next.organizationId
+    && previous.organizationName === next.organizationName
+    && previous.role === next.role
+    && previous.customRoleName === next.customRoleName
+    && previous.signedInEmail === next.signedInEmail
+    && previous.organizationCount === next.organizationCount
+    && previous.showSwitchOrganization === next.showSwitchOrganization;
+}
+
+export function matchesWorkspaceSelection(
+  projection: { organizationId: string; organizationCount?: number },
+  params: Pick<URLSearchParams, "getAll">,
+): boolean {
+  const organizations = params.getAll("organization");
+  if (organizations.length === 0) return projection.organizationCount === 1;
+  return organizations.length === 1 && organizations[0]?.toLowerCase() === projection.organizationId.toLowerCase();
+}
+
+function dashboardHref(organizationId: string): string {
   return `/dashboard?organization=${encodeURIComponent(organizationId)}`;
 }
 

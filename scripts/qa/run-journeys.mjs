@@ -25,29 +25,20 @@ function flag(name) {
   args.splice(index, 1);
   return true;
 }
+if (args.some(arg => /^--(?:list|reporter)(?:=|$)/.test(arg))) throw new Error('The journey runner manages Playwright listing and reporters.');
+
 const appRoot = resolve(option('--app-root', root));
 const output = resolve(option('--output', process.env.E2E_ARTIFACT_ROOT || join(root, '.cache/journeys', new Date().toISOString().replaceAll(':', '-'))));
 const record = flag('--record');
+const ephemeralPorts = flag('--ephemeral-ports') || process.env.GYMTRACK_E2E_EPHEMERAL_PORTS === '1';
 const reuse = flag('--reuse-build');
+const parallelBuilds = flag('--parallel-builds');
 const rebuild = flag('--rebuild');
 if (reuse && rebuild) throw new Error('--reuse-build and --rebuild are mutually exclusive');
 const selectedFiles = [];
 while (args.includes('--selected-file')) selectedFiles.push(resolve(root, option('--selected-file')));
 const pnpm = pnpmPath();
 if (process.version !== 'v24.18.0') throw new Error('Use Node 24.18.0.');
-const pgBin = process.env.GYMTRACK_TEST_PG_BIN || (process.platform === 'win32' ? join(process.env.ProgramFiles || 'C:\\Program Files', 'PostgreSQL/17/bin') : '/usr/lib/postgresql/17/bin');
-for (const name of ['initdb', 'pg_ctl', 'psql']) {
-  if (!existsSync(join(pgBin, name + (process.platform === 'win32' ? '.exe' : '')))) throw new Error(`Missing PostgreSQL program: ${name}. Set GYMTRACK_TEST_PG_BIN.`);
-}
-if (!/\b17\./.test(execFileSync(join(pgBin, 'pg_ctl' + (process.platform === 'win32' ? '.exe' : '')), ['--version'], { encoding: 'utf8' }))) throw new Error('PostgreSQL 17 is required.');
-if (!existsSync(chromium.executablePath())) throw new Error('Install Chromium with pnpm exec playwright install chromium.');
-for (const port of [5599, 5600, 5601]) {
-  await new Promise((done, reject) => {
-    const server = createServer();
-    server.once('error', () => reject(new Error(`Port ${port} is occupied; do not stop an unknown listener.`)));
-    server.listen(port, () => server.close(error => error ? reject(error) : done()));
-  });
-}
 const git = (...values) => execFileSync('git', ['-C', appRoot, ...values], { encoding: 'utf8', maxBuffer: 32 * 1024 * 1024 });
 const source = { sha: git('rev-parse', 'HEAD').trim(), diffHash: createHash('sha256').update(git('diff', 'HEAD', '--binary')).digest('hex'), untracked: git('ls-files', '--others', '--exclude-standard').trim().split('\n').filter(Boolean) };
 source.untrackedHash = createHash('sha256').update(Buffer.concat(source.untracked.flatMap(path => [Buffer.from(path), readFileSync(join(appRoot, path))]))).digest('hex');
@@ -58,7 +49,7 @@ for (const name of Object.keys(buildEnv)) if (name.toLowerCase() === 'circle_sha
 const env = { ...journeyEnvironment(process.env), ...publicConfig, E2E_ENVIRONMENT: 'isolated', E2E_START_SERVERS: '0', E2E_WEB_BASE_URL: 'http://127.0.0.1:5600', E2E_API_BASE_URL: 'http://127.0.0.1:5601', E2E_ARTIFACT_ROOT: output, GYMTRACK_E2E_APP_ROOT: appRoot, GYMTRACK_E2E_EVIDENCE: record ? 'record' : 'off' };
 mkdirSync(output, { recursive: true });
 if (existsSync(join(output, 'manifest.json'))) throw new Error('Use a new output directory for each run.');
-const manifest = { startedAt: new Date().toISOString(), source, appRoot, testRoot: root, node: process.version, pnpm: '11.15.0', platform: process.platform, args, record, exitCode: null, summary: null, phases: [], cleanup: 'pending', failureCause: 'unclassified; inspect report and server logs' };
+const manifest = { startedAt: new Date().toISOString(), source, appRoot, testRoot: root, node: process.version, pnpm: '11.15.0', platform: process.platform, args, record, ephemeralPorts, exitCode: null, summary: null, phases: [], cleanup: 'pending', failureCause: 'unclassified; inspect report and server logs' };
 manifest.testSource = {
   sha: execFileSync('git', ['-C', root, 'rev-parse', 'HEAD'], { encoding: 'utf8' }).trim(),
   diffHash: createHash('sha256').update(execFileSync('git', ['-C', root, 'diff', 'HEAD', '--binary'], { maxBuffer: 32 * 1024 * 1024 })).digest('hex'),
@@ -163,31 +154,102 @@ const onSignal = signal => {
 process.on('SIGTERM', onSignal);
 process.on('SIGINT', onSignal);
 try {
+  const project = args.some(arg => arg === '--project' || arg.startsWith('--project=')) ? [] : ['--project=chromium-member-permissions'];
+  const playwright = ['exec', 'playwright', 'test', '--config', join(root, 'playwright.config.ts'), ...project, ...args];
+  const selectionPath = join(output, 'selection.json');
+  const selectionExit = await run([...playwright, '--list', '--reporter=json'], root, 'selection.log', { ...env, PLAYWRIGHT_JSON_OUTPUT_FILE: selectionPath });
+  if (selectionExit) {
+    manifest.exitCode = selectionExit;
+    throw new Error(`Playwright selection failed (${selectionExit}); see selection.log.`);
+  }
+  const selection = JSON.parse(readFileSync(selectionPath, 'utf8'));
+  const listed = summarize(selection);
+  const runnable = listed.tests.filter(test => (test.expectedStatus ?? 'passed') === 'passed');
+  if (listed.errors.length || !runnable.length) throw new Error('Playwright selection did not discover runnable cases.');
+  const selected = new Set(runnable.map(test => resolve(selection.config.rootDir, test.file)));
+  const missing = selectedFiles.filter(file => !selected.has(file));
+  if (missing.length) throw new Error(`No runnable Playwright cases discovered in selected file(s): ${missing.join(', ')}`);
+  const pgBin = process.env.GYMTRACK_TEST_PG_BIN || (process.platform === 'win32' ? join(process.env.ProgramFiles || 'C:\\Program Files', 'PostgreSQL/17/bin') : '/usr/lib/postgresql/17/bin');
+  for (const name of ['initdb', 'pg_ctl', 'psql']) {
+    if (!existsSync(join(pgBin, name + (process.platform === 'win32' ? '.exe' : '')))) throw new Error(`Missing PostgreSQL program: ${name}. Set GYMTRACK_TEST_PG_BIN.`);
+  }
+  if (!/\b17\./.test(execFileSync(join(pgBin, 'pg_ctl' + (process.platform === 'win32' ? '.exe' : '')), ['--version'], { encoding: 'utf8' }))) throw new Error('PostgreSQL 17 is required.');
+  if (!existsSync(chromium.executablePath())) throw new Error('Install Chromium with pnpm exec playwright install chromium.');
+  async function allocateFreePorts(count) {
+    const servers = [];
+    try {
+      const ports = [];
+      for (let i = 0; i < count; i += 1) {
+        const server = createServer();
+        servers.push(server);
+        await new Promise((done, reject) => {
+          server.once('error', reject);
+          server.listen(0, '127.0.0.1', done);
+        });
+        ports.push(server.address().port);
+      }
+      return ports;
+    } finally {
+      await Promise.all(servers.map(server => new Promise(done => server.close(() => done()))));
+    }
+  }
+  let ports = { auth: 5599, web: 5600, api: 5601 };
+  if (ephemeralPorts) {
+    const [auth, web, api] = await allocateFreePorts(3);
+    ports = { auth, web, api };
+  } else {
+    for (const port of [ports.auth, ports.web, ports.api]) {
+      await new Promise((done, reject) => {
+        const server = createServer();
+        server.once('error', () => reject(new Error(`Port ${port} is occupied; do not stop an unknown listener.`)));
+        server.listen(port, () => server.close(error => error ? reject(error) : done()));
+      });
+    }
+  }
+  manifest.ports = ports;
   const preparation = await prepareBuild(appRoot, buildEnv, reuse ? 'reuse' : rebuild ? 'rebuild' : 'auto', async () => {
-    const targets = ['api', 'web'];
     const started = performance.now();
-    const builds = await Promise.allSettled(targets.map(target => run([`build:${target}`], appRoot, `build-${target}.log`, buildEnv)));
-    manifest.buildDurationMs = performance.now() - started;
-    for (const [index, build] of builds.entries()) {
-      if (build.status === 'rejected') throw build.reason;
-      const code = build.value;
-      const target = targets[index];
-      if (code !== 0) { manifest.exitCode = code; throw new Error(`${target} build failed (${code})`); }
+    try {
+      const build = async target => {
+        const code = await run([`build:${target}`], appRoot, `build-${target}.log`, buildEnv);
+        if (code !== 0) {
+          manifest.exitCode = code;
+          throw new Error(`${target} build failed (${code})`);
+        }
+      };
+      if (parallelBuilds) {
+        const results = await Promise.allSettled(['api', 'web'].map(build));
+        const failed = results.find(result => result.status === 'rejected');
+        if (failed) throw failed.reason;
+      } else {
+        await build('api');
+        await build('web');
+      }
+    } finally {
+      manifest.buildDurationMs = performance.now() - started;
     }
   });
   manifest.identity = preparation.identity;
   manifest.build = preparation;
   console.log(`${preparation.action === 'reuse' ? 'SKIP builds' : 'RUN builds'}: ${preparation.reason}`);
   manifest.buildId = readFileSync(join(appRoot, 'apps/web/.next/BUILD_ID'), 'utf8').trim();
-  const project = args.some(arg => arg === '--project' || arg.startsWith('--project=')) ? [] : ['--project=chromium-member-permissions'];
   templateStarted = true;
   const templateStart = performance.now();
   templatePromise = startJourneyTemplate(appRoot, output);
   template = await templatePromise;
   if (interruptedSignal) throw new Error(`Journey runner interrupted by ${interruptedSignal}.`);
   manifest.phases.push({ command: ['prepare browser database template'], durationMs: performance.now() - templateStart, exitCode: 0 });
-  const workerEnv = { ...env, ...journeyEnvironment({}, template.port) };
-  manifest.exitCode = await run(['exec', 'playwright', 'test', '--config', join(root, 'playwright.config.ts'), ...project, ...args], root, 'runner.log', workerEnv);
+  const runtimeOriginEnv = {
+    GYMTRACK_E2E_AUTH_PORT: String(ports.auth),
+    GYMTRACK_E2E_WEB_PORT: String(ports.web),
+    GYMTRACK_E2E_API_PORT: String(ports.api),
+    GYMTRACK_API_URL: `http://127.0.0.1:${ports.api}`,
+    GYMTRACK_SUPABASE_URL: `http://127.0.0.1:${ports.auth}`,
+    E2E_WEB_BASE_URL: `http://127.0.0.1:${ports.web}`,
+    E2E_API_BASE_URL: `http://127.0.0.1:${ports.api}`,
+  };
+  const workerEnv = { ...env, ...runtimeOriginEnv, ...journeyEnvironment({}, template.port) };
+  manifest.exitCode = await run(playwright, root, 'runner.log', workerEnv);
   const reportPath = join(output, 'test-results/results.json');
   if (existsSync(reportPath)) {
     const report = JSON.parse(readFileSync(reportPath, 'utf8'));

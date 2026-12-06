@@ -1,13 +1,14 @@
 "use client";
 
 import { useEffect } from "react";
-import * as Sentry from "@sentry/nextjs";
 import { telemetryConfig } from "@/lib/telemetry/config";
 import { Button } from "@/components/ui/button";
 
 export default function ErrorPage({ error, retry }: { error: Error & { digest?: string }; retry: () => void }) {
   useEffect(() => {
-    if (telemetryConfig().sentry) Sentry.captureException(error);
+    if (telemetryConfig().sentry) {
+      void import("@/lib/telemetry/sentry-browser").then(({ captureException }) => captureException(error)).catch(() => {});
+    }
   }, [error]);
 
   return (

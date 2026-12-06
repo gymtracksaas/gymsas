@@ -7,6 +7,7 @@ import { InMemoryLogRecordExporter } from '@opentelemetry/sdk-logs';
 import { InMemorySpanExporter } from '@opentelemetry/sdk-trace-node';
 
 import { readTelemetrySettings } from './telemetry.config.js';
+import { runTimedDatabaseTransaction } from './telemetry.database.js';
 import { setActiveTelemetryRuntime } from './telemetry.runtime.js';
 import { createAppTelemetry } from './telemetry.bootstrap.js';
 import {
@@ -58,9 +59,18 @@ afterEach(async () => {
   await Promise.allSettled(harnesses.splice(0).map((item) => item.telemetry.shutdown()));
 });
 
+function deferred() {
+  let resolve!: () => void;
+  const promise = new Promise<void>((complete) => {
+    resolve = complete;
+  });
+  return { promise, resolve };
+}
+
 type FakeResponse = {
   statusCode: number;
   writableEnded: boolean;
+  writableFinished: boolean;
   once(event: 'finish' | 'close', listener: () => void): FakeResponse;
   finish(): void;
   close(): void;
@@ -71,6 +81,7 @@ function fakeResponse(statusCode = 200): FakeResponse {
   const response: FakeResponse = {
     statusCode,
     writableEnded: false,
+    writableFinished: false,
     once(event, listener) {
       const existing = listeners.get(event) ?? [];
       existing.push(listener);
@@ -79,6 +90,7 @@ function fakeResponse(statusCode = 200): FakeResponse {
     },
     finish() {
       response.writableEnded = true;
+      response.writableFinished = true;
       for (const listener of listeners.get('finish') ?? []) listener();
     },
     close() {
@@ -177,7 +189,7 @@ describe('telemetry disabled mode', () => {
 });
 
 describe('telemetry request observations', () => {
-  it('records one request duration, one count and one root span', async () => {
+  it('records one request duration, count, root span and completion log', async () => {
     const item = harness();
     const response = fakeResponse(200);
     invoke(
@@ -206,7 +218,25 @@ describe('telemetry request observations', () => {
     expect(spans[0]?.resource.attributes['service.instance.id']).toBeUndefined();
 
     const records = item.logs.getFinishedLogRecords();
-    expect(records).toHaveLength(0);
+    expect(records).toHaveLength(1);
+    expect(records[0]).toMatchObject({ severityText: 'INFO' });
+    expect(records[0]?.resource.attributes).toMatchObject({
+      'service.name': 'gymtrack-api',
+      'deployment.environment.name': 'development',
+    });
+    expect(JSON.parse(records[0]?.body as string)).toEqual({
+      event: 'http.server.request.completed',
+      release: 'local-dev',
+      route: '/v1/memberships/:id',
+      method: 'GET',
+      status_class: '2xx',
+      outcome: 'success',
+      duration_seconds: expect.any(Number),
+      db_transactions: 0,
+      db_repeated_transactions: 0,
+      db_transactions_completed: 0,
+      trace_id: spans[0]?.spanContext().traceId,
+    });
 
     const metrics = item.metrics.getMetrics();
     const histogram = metrics
@@ -251,6 +281,9 @@ describe('telemetry request observations', () => {
       /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/,
     );
     expect(ids[0]).not.toBe(ids[1]);
+    for (const item of [first, second]) {
+      expect(item.logs.getFinishedLogRecords()).toHaveLength(1);
+    }
   });
 
   it('finalizes exactly once when finish and close both fire', async () => {
@@ -263,14 +296,54 @@ describe('telemetry request observations', () => {
     await item.telemetry.flush();
 
     expect(item.spans.getFinishedSpans()).toHaveLength(1);
-    expect(item.logs.getFinishedLogRecords()).toHaveLength(0);
+    expect(item.logs.getFinishedLogRecords()).toHaveLength(1);
     expect(item.scheduled).toHaveLength(1);
+  });
+
+  it('counts observed database transactions and repeats separately for concurrent requests without trace sampling', async () => {
+    const item = harness(0);
+    const runRequest = async (method: string, route: string, repeat: boolean) => {
+      const response = fakeResponse();
+      const request = fakeRequest({ method, route: { path: route } });
+      let work: Promise<void> | undefined;
+      item.telemetry.middleware?.(request as never, response as never, () => {
+        work = (async () => {
+          await item.telemetry.traceDatabaseOperation('identity_write', async () => {});
+          if (repeat) {
+            await item.telemetry.traceDatabaseOperation('identity_write', async () => {
+              throw new Error('rolled back');
+            }).catch(() => {});
+          }
+          response.finish();
+        })();
+      });
+      await work;
+    };
+
+    await Promise.all([
+      runRequest('POST', '/members', true),
+      runRequest('GET', '/v1/me/context', false),
+    ]);
+    await item.telemetry.flush();
+
+    const events = item.logs.getFinishedLogRecords().map(({ body }) => {
+      if (typeof body !== 'string') throw new Error('Expected a JSON completion event');
+      return JSON.parse(body);
+    });
+    expect(events).toHaveLength(2);
+    expect(events).toEqual(expect.arrayContaining([
+      expect.objectContaining({ route: '/members', method: 'POST', db_transactions: 2, db_repeated_transactions: 1 }),
+      expect.objectContaining({ route: '/v1/me/context', method: 'GET', db_transactions: 1, db_repeated_transactions: 0 }),
+    ]));
+    expect(events.every((event) => !Object.hasOwn(event, 'trace_id'))).toBe(true);
+    expect(item.spans.getFinishedSpans()).toHaveLength(0);
   });
 
   it('classifies an aborted connection once and never as a completed 2xx', async () => {
     const item = harness();
     const response = fakeResponse(200);
     invoke(item.telemetry, fakeRequest({ route: { path: '/members' } }), response);
+    response.writableEnded = true;
     response.close();
     response.finish();
     await item.telemetry.flush();
@@ -281,7 +354,14 @@ describe('telemetry request observations', () => {
     });
     expect(item.spans.getFinishedSpans()[0]?.status.code).toBe(2);
     const records = item.logs.getFinishedLogRecords();
-    expect(records).toHaveLength(0);
+    expect(records).toHaveLength(1);
+    expect(JSON.parse(records[0]?.body as string)).toMatchObject({
+      event: 'http.server.request.completed',
+      status_class: 'aborted',
+      outcome: 'aborted',
+      db_transactions: 0,
+      db_transactions_completed: 0,
+    });
     const histogram = item.metrics
       .getMetrics()
       .flatMap((resource) => resource.scopeMetrics)
@@ -291,6 +371,98 @@ describe('telemetry request observations', () => {
       | { attributes: Record<string, unknown> }
       | undefined;
     expect(point?.attributes['http.response.status_class']).toBe('aborted');
+  });
+
+  it.each([
+    { status: 200, statusClass: 'aborted', outcome: 'aborted' },
+    { status: 408, statusClass: '4xx', outcome: 'timeout' },
+    { status: 504, statusClass: '5xx', outcome: 'timeout' },
+    { status: 503, statusClass: '5xx', outcome: 'timeout' },
+    { status: 500, statusClass: '5xx', outcome: 'error' },
+  ])('records $outcome DB work before and after closing with status $status', async ({
+    status, statusClass, outcome,
+  }) => {
+    const item = harness(0);
+    setActiveTelemetryRuntime(item.telemetry);
+    const response = fakeResponse(status);
+    const request = fakeRequest({
+      path: '/members/private-user-id?email=private@example.test',
+      headers: { authorization: 'Bearer private-token', 'x-organization-id': 'private-org-id' },
+      body: { email: 'private@example.test' },
+    });
+    const pendingCommit = deferred();
+    const committing = deferred();
+    let handler: Promise<void> | undefined;
+    item.telemetry.middleware?.(request as never, response as never, () => {
+      handler = (async () => {
+        await runTimedDatabaseTransaction('identity_read', (callback) => callback(null), async () => {
+          if (status !== 503 && status !== 500) return;
+          const reason = status === 503 ? 'statement timeout' : 'user request';
+          const cause = Object.assign(new Error(`canceling statement due to ${reason}`), { code: '57014' });
+          throw new Error('private-sql-parameter', { cause });
+        }).catch(() => {});
+        await runTimedDatabaseTransaction('identity_read', async (callback) => {
+          await callback(null);
+          committing.resolve();
+          await pendingCommit.promise;
+          throw new Error('private-sql-parameter');
+        }, async () => {}).catch(() => {});
+        await runTimedDatabaseTransaction('identity_write', (callback) => callback(null), async () => {});
+      })();
+    });
+
+    await committing.promise;
+    let now = process.hrtime.bigint();
+    const clock = vi.spyOn(process.hrtime, 'bigint').mockImplementation(() => now);
+    if (outcome === 'aborted') response.close();
+    else response.finish();
+    response.close();
+    await item.telemetry.flush();
+
+    const events = () => item.logs.getFinishedLogRecords().map(({ body }) => {
+      if (typeof body !== 'string') throw new Error('Expected a JSON log event');
+      return JSON.parse(body);
+    });
+    const atClose = events();
+    now += 37_000_000n;
+    pendingCommit.resolve();
+    await handler;
+    clock.mockRestore();
+    await item.telemetry.flush();
+
+    const completion = {
+      release: 'local-dev',
+      route: 'unmatched',
+      method: 'GET',
+      status_class: statusClass,
+      outcome,
+    };
+    expect(atClose.filter(({ event }) => event !== 'http.server.error')).toEqual([{
+      ...completion,
+      event: 'http.server.request.completed',
+      duration_seconds: expect.any(Number),
+      db_transactions: 2,
+      db_repeated_transactions: 1,
+      db_transactions_completed: 1,
+    }]);
+
+    expect(events().filter(({ event }) => event === 'http.server.request.db_transaction.settled_after_close')).toEqual([
+      {
+        ...completion,
+        event: 'http.server.request.db_transaction.settled_after_close',
+        db_operation: 'identity_read',
+        db_started_after_close: false,
+        db_post_close_settlement_ms: 37,
+      },
+      {
+        ...completion,
+        event: 'http.server.request.db_transaction.settled_after_close',
+        db_operation: 'identity_write',
+        db_started_after_close: true,
+        db_post_close_settlement_ms: 37,
+      },
+    ]);
+    expect(exportedPayload(item)).not.toMatch(/private-|private@example|canceling statement/);
   });
 
   it('does not emit an error event for an expected 4xx response', async () => {
@@ -305,7 +477,12 @@ describe('telemetry request observations', () => {
     await item.telemetry.flush();
 
     const records = item.logs.getFinishedLogRecords();
-    expect(records).toHaveLength(0);
+    expect(records).toHaveLength(1);
+    expect(JSON.parse(records[0]?.body as string)).toMatchObject({
+      event: 'http.server.request.completed',
+      status_class: '4xx',
+      outcome: 'denied',
+    });
   });
 
   it('uses the unmatched fallback instead of a raw path', async () => {
@@ -348,7 +525,8 @@ describe('telemetry request observations', () => {
     const records = item.logs.getFinishedLogRecords();
     expect(
       records.map((record) => JSON.parse(record.body as string).event),
-    ).toEqual(['http.server.error']);
+    ).toEqual(['http.server.error', 'http.server.request.completed']);
+    expect(JSON.parse(records[1]?.body as string)).toMatchObject({ status_class: '5xx', outcome: 'error' });
     expect(records[0]).toMatchObject({ severityText: 'ERROR', severityNumber: 17 });
     expect(JSON.parse(records[0]?.body as string)).toEqual({
       event: 'http.server.error',
@@ -421,7 +599,7 @@ describe('telemetry trace trust boundary', () => {
     await item.telemetry.flush();
 
     expect(item.spans.getFinishedSpans()).toHaveLength(0);
-    expect(item.logs.getFinishedLogRecords()).toHaveLength(0);
+    expect(item.logs.getFinishedLogRecords()).toHaveLength(1);
     const histogram = item.metrics
       .getMetrics()
       .flatMap((resource) => resource.scopeMetrics)
@@ -493,7 +671,7 @@ describe('telemetry flushing', () => {
     ).not.toThrow();
     response.finish();
     expect(await telemetry.flush()).toBe(true);
-    expect(logs.getFinishedLogRecords()).toHaveLength(0);
+    expect(logs.getFinishedLogRecords()).toHaveLength(1);
     expect(spans.getFinishedSpans()).toHaveLength(1);
   });
 });
@@ -610,7 +788,10 @@ describe('telemetry concurrent flush coverage', () => {
 
     expect(traceExporter.batches[0]).toEqual(['/health']);
     expect(traceExporter.batches[1]).toEqual(['/v1/health']);
-    expect(logExporter.batches).toEqual([]);
+    expect(logExporter.batches).toMatchObject([
+      [{ event: 'http.server.request.completed', route: '/health' }],
+      [{ event: 'http.server.request.completed', route: '/v1/health' }],
+    ]);
     const counterMetric = metricExporter.batches[1]?.find(
       (metric) => metric.name === 'gymtrack.http.server.request.count',
     );
@@ -716,7 +897,8 @@ describe('telemetry middleware context propagation, dedupe and canary matrix', (
     expect(dbCountMetric?.dataPoints[0]?.attributes['db.operation.name']).toBe('identity_write');
 
     const logs = item.logs.getFinishedLogRecords();
-    expect(logs).toHaveLength(1);
+    expect(logs).toHaveLength(2);
+    expect(logs[1]).toMatchObject({ severityText: 'INFO' });
     expect(logs[0]).toMatchObject({ severityText: 'ERROR', severityNumber: 17 });
     const rawBody = typeof logs[0]?.body === 'string' ? logs[0].body : '';
     const errorPayload = JSON.parse(rawBody) as Record<string, unknown>;
@@ -767,7 +949,7 @@ describe('telemetry middleware context propagation, dedupe and canary matrix', (
       reportUnexpectedError: () => {
         throw new Error('reporter boom');
       },
-      traceDatabaseOperation: async (_operation, work) => work(),
+      traceDatabaseOperation: async (_operation, work) => work(() => undefined),
     });
     const { reportFilterUnexpectedError } = await import('./telemetry.errors.js');
     const request = fakeRequest({ method: 'GET', route: { path: '/members' } });
@@ -785,7 +967,8 @@ describe('telemetry middleware context propagation, dedupe and canary matrix', (
 
     await item.telemetry.flush();
     const logs = item.logs.getFinishedLogRecords();
-    expect(logs).toHaveLength(1);
+    expect(logs).toHaveLength(2);
+    expect(logs[1]).toMatchObject({ severityText: 'INFO' });
     expect(logs[0]).toMatchObject({ severityText: 'ERROR', severityNumber: 17 });
     const rawBody = typeof logs[0]?.body === 'string' ? logs[0].body : '';
     expect(JSON.parse(rawBody)).toMatchObject({
@@ -885,7 +1068,8 @@ describe('telemetry middleware context propagation, dedupe and canary matrix', (
       expect.objectContaining({ code: 'SERVICE_UNAVAILABLE' }),
     );
     const logs = item.logs.getFinishedLogRecords();
-    expect(logs).toHaveLength(1);
+    expect(logs).toHaveLength(2);
+    expect(logs[1]).toMatchObject({ severityText: 'INFO' });
     expect(logs[0]).toMatchObject({ severityText: 'ERROR', severityNumber: 17 });
     const rawBody = typeof logs[0]?.body === 'string' ? logs[0].body : '';
     expect(JSON.parse(rawBody)).toMatchObject({
@@ -896,5 +1080,50 @@ describe('telemetry middleware context propagation, dedupe and canary matrix', (
       pg_code: '40P01',
     });
     expect(rawBody).not.toContain('canary demo sql error');
+  });
+
+  it('exports sanitized failure correlation and strips malformed correlation values', async () => {
+    const item = harness();
+    item.telemetry.reportUnexpectedError({
+      route: 'unmatched',
+      method: 'OTHER',
+      status: 500,
+      errorCategory: 'admin_provisioning_failure_persistence_failed',
+      failureCode: 'PROVISIONING_INTERNAL_ERROR',
+      operationId: '11111111-2222-4333-8444-555555555555',
+      fence: 3,
+      errorName: 'PostgresError',
+      pgCode: '42501',
+    });
+    item.telemetry.reportUnexpectedError({
+      route: 'unmatched',
+      method: 'OTHER',
+      status: 500,
+      errorCategory: 'admin_provisioning_failure_persistence_failed',
+      failureCode: 'canary@example.ma secret',
+      operationId: 'canary@example.ma',
+      fence: -1,
+      errorName: 'PostgresError',
+    });
+
+    await item.telemetry.flush();
+    const logs = item.logs.getFinishedLogRecords();
+    expect(logs).toHaveLength(2);
+    const firstBody = typeof logs[0]?.body === 'string' ? logs[0].body : '';
+    const secondBody = typeof logs[1]?.body === 'string' ? logs[1].body : '';
+    expect(JSON.parse(firstBody)).toMatchObject({
+      event: 'http.server.error',
+      error_category: 'admin_provisioning_failure_persistence_failed',
+      failure_code: 'PROVISIONING_INTERNAL_ERROR',
+      operation_id: '11111111-2222-4333-8444-555555555555',
+      fence: 3,
+      error_name: 'PostgresError',
+      pg_code: '42501',
+    });
+    const second = JSON.parse(secondBody) as Record<string, unknown>;
+    expect(second).not.toHaveProperty('failure_code');
+    expect(second).not.toHaveProperty('operation_id');
+    expect(second).not.toHaveProperty('fence');
+    expect(secondBody).not.toContain('canary');
   });
 });

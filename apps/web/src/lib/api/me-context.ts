@@ -48,7 +48,7 @@ import {
 
 export { buildApiHeaders };
 
-export const ME_CONTEXT_PATH = "/v1/me/context";
+const ME_CONTEXT_PATH = "/v1/me/context";
 
 export type StaffRole = "owner" | "manager" | "custom";
 export type OrganizationStatus = "provisioning" | "active" | "suspended";
@@ -105,9 +105,19 @@ export interface MeContext {
 
 export type MeContextFailureReason = "unauthenticated" | "unavailable" | "forbidden";
 
+const CONTEXT_DENIAL_CODES = [
+  "PASSWORD_CHANGE_REQUIRED",
+  "PASSWORD_CHANGE_EXPIRED",
+  "CREDENTIAL_REVOKED",
+  "SESSION_INVALIDATED",
+  "ORGANIZATION_SETUP_REQUIRED",
+] as const;
+
+type ContextDenialCode = (typeof CONTEXT_DENIAL_CODES)[number];
+
 export type MeContextResult =
   | { ok: true; context: MeContext }
-  | { ok: false; reason: MeContextFailureReason };
+  | { ok: false; reason: MeContextFailureReason; code?: ContextDenialCode; reauthenticate?: true };
 
 export interface MeContextRequestAuth {
   user: MeContextUser | null;
@@ -313,7 +323,7 @@ export function normalizeContext(
 }
 
 /** Map a transport failure onto the MeContext reason vocabulary. */
-export function meContextReasonForFailure(failure: GymtrackApiFailure): MeContextFailureReason {
+function meContextReasonForFailure(failure: GymtrackApiFailure): MeContextFailureReason {
   const { error } = failure;
   if (error.kind === "unauthenticated" || error.status === 401) return "unauthenticated";
   if (error.kind === "unconfigured") return "unavailable";
@@ -340,7 +350,12 @@ export async function getMeContextForAuth(
   });
 
   if (!result.ok) {
-    return { ok: false, reason: meContextReasonForFailure(result) };
+    const reason = meContextReasonForFailure(result);
+    const code = CONTEXT_DENIAL_CODES.find((allowed) => allowed === result.error.code &&
+      (result.error.status === 403 || (allowed === "SESSION_INVALIDATED" && result.error.status === 401)));
+    if (code) return { ok: false, reason, code };
+    if (reason === "unauthenticated") return { ok: false, reason, reauthenticate: true };
+    return { ok: false, reason };
   }
 
   const context = normalizeContext(result.data, { id: user.id, email: user.email });

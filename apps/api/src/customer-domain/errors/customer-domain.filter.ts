@@ -5,6 +5,7 @@ import {
   type ExceptionFilter,
 } from '@nestjs/common';
 import type { Request, Response } from 'express';
+import { CredentialGateReadException } from '../../auth/credential-gate.service.js';
 import {
   CustomerDomainError,
   type CustomerErrorCode,
@@ -12,7 +13,7 @@ import {
 import { translateCustomerDatabaseError } from './database-errors.js';
 import { reportFilterUnexpectedError } from '../../telemetry/telemetry.errors.js';
 
-export const CUSTOMER_CACHE_CONTROL = 'private, no-store';
+const CUSTOMER_CACHE_CONTROL = 'private, no-store';
 export function setCustomerCacheControl(
   response: Pick<Response, 'setHeader'>,
 ): void {
@@ -42,7 +43,7 @@ export class CustomerDomainExceptionFilter implements ExceptionFilter {
     setCustomerCacheControl(response);
     const safe =
       error instanceof HttpException
-        ? error instanceof CustomerDomainError
+        ? error instanceof CustomerDomainError || error instanceof CredentialGateReadException
           ? error
           : new CustomerDomainError(errorCode(error))
         : translateCustomerDatabaseError(error);

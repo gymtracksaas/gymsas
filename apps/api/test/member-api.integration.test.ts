@@ -1,5 +1,15 @@
 import type { INestApplication } from '@nestjs/common';
 import { Test } from '@nestjs/testing';
+import { ConfigService } from '@nestjs/config';
+import { vi } from 'vitest';
+import { InMemoryLogRecordExporter } from '@opentelemetry/sdk-logs';
+import { InMemorySpanExporter } from '@opentelemetry/sdk-trace-node';
+import { AggregationTemporality, InMemoryMetricExporter } from '@opentelemetry/sdk-metrics';
+import { RbacRolloutState } from '../src/authorization/rbac-rollout.js';
+import { CredentialGateService } from '../src/auth/credential-gate.service.js';
+import { readTelemetrySettings } from '../src/telemetry/telemetry.config.js';
+import { createTelemetry } from '../src/telemetry/telemetry.js';
+import { setActiveTelemetryRuntime } from '../src/telemetry/telemetry.runtime.js';
 import { sql } from 'drizzle-orm';
 import request from 'supertest';
 import { MembersController } from '../src/members/members.controller.js';
@@ -103,13 +113,14 @@ beforeAll(async () => {
   database = harness.database;
   await seedMemberApiFixtures(admin);
 
+  const gate = new CredentialGateService(database);
   const module = await Test.createTestingModule({
     controllers: [MembersController],
     providers: [
       SupabaseJwtGuard,
       { provide: SupabaseJwtService, useValue: { verify: verifyJwt } },
-      realCredentialGateProvider(database),
-      { provide: MembersReadService, useValue: new MembersReadService(database) },
+      { provide: CredentialGateService, useValue: gate },
+      { provide: MembersReadService, useValue: new MembersReadService(database, RbacRolloutState.disabled(), gate) },
       { provide: MembersWriteService, useValue: new MembersWriteService(database) },
       { provide: RegisterAndCollectService, useValue: new RegisterAndCollectService(database) },
     ],
@@ -124,6 +135,163 @@ afterAll(async () => {
 });
 
 describe('Member HTTP API through real restricted-role PostgreSQL', () => {
+  it('preserves the guarded route response before validating member list input', async () => {
+    const issued = new Date(Date.now() - 60_000);
+    try {
+      await admin`INSERT INTO private.credential_gates
+        (auth_user_id, generation, state, organization_id, issued_at, expires_at, invalid_before)
+        VALUES (${atlasOwner}, 1, 'change_required', ${atlas}, ${issued}, ${new Date(issued.getTime() + 72 * 60 * 60 * 1000)}, ${issued})`;
+      const guarded = await api('owner', 'invalid').get('/members/not-a-uuid?bad=1');
+      const list = await api('owner', 'invalid').get('/members?bad=1');
+      expect(guarded.status).toBe(403);
+      expect(list.status).toBe(guarded.status);
+      expect(list.body).toEqual(guarded.body);
+      expect(list.headers['cache-control']).toBe(guarded.headers['cache-control']);
+    } finally {
+      await admin`DELETE FROM private.credential_gates WHERE auth_user_id = ${atlasOwner}`;
+    }
+  });
+
+  it.each(['stale', 'revoked'])('matches the guarded route for %s credentials', async (state) => {
+    const issued = new Date(Date.now() - 60_000);
+    const jwt = vi.spyOn(app.get(SupabaseJwtService), 'verify').mockResolvedValue({
+      id: atlasOwner,
+      issuedAt: Math.floor(issued.getTime() / 1000),
+      credentialGeneration: 1,
+    });
+    try {
+      await admin`INSERT INTO private.credential_gates
+        (auth_user_id, generation, state, organization_id, issued_at, expires_at, invalid_before, completed_at, revoked_at)
+        VALUES (${atlasOwner}, 1, ${state === 'stale' ? 'completed' : 'revoked'}, ${atlas}, ${issued},
+          ${new Date(issued.getTime() + 72 * 60 * 60 * 1000)}, ${new Date()},
+          ${state === 'stale' ? new Date() : null}, ${state === 'revoked' ? new Date() : null})`;
+      const guarded = await api().get('/members/not-a-uuid?bad=1');
+      const list = await api().get('/members?bad=1');
+      expect(guarded.status).toBe(state === 'stale' ? 401 : 403);
+      expect(list.status).toBe(guarded.status);
+      expect(list.body).toEqual(guarded.body);
+      expect(list.headers['cache-control']).toBe(guarded.headers['cache-control']);
+    } finally {
+      jwt.mockRestore();
+      await admin`DELETE FROM private.credential_gates WHERE auth_user_id = ${atlasOwner}`;
+    }
+  });
+
+  it('admits a fresh credential through the real gate', async () => {
+    const issued = new Date(Date.now() - 60_000);
+    const cutoff = new Date(Date.now() - 30_000);
+    const jwt = vi.spyOn(app.get(SupabaseJwtService), 'verify').mockResolvedValue({
+      id: atlasOwner,
+      issuedAt: Math.floor(Date.now() / 1000),
+      credentialGeneration: 1,
+    });
+    try {
+      await admin`INSERT INTO private.credential_gates
+        (auth_user_id, generation, state, organization_id, issued_at, expires_at, invalid_before, completed_at)
+        VALUES (${atlasOwner}, 1, 'completed', ${atlas}, ${issued},
+          ${new Date(issued.getTime() + 72 * 60 * 60 * 1000)}, ${cutoff}, ${cutoff})`;
+      await api().get('/members').expect(200).expect('Cache-Control', 'private, no-store');
+      const guarded = await api('owner', 'invalid').get('/members/not-a-uuid?bad=1');
+      const list = await api('owner', 'invalid').get('/members?bad=1');
+      expect(guarded.status).toBe(400);
+      expect(list.status).toBe(guarded.status);
+      expect(list.body).toEqual(guarded.body);
+    } finally {
+      jwt.mockRestore();
+      await admin`DELETE FROM private.credential_gates WHERE auth_user_id = ${atlasOwner}`;
+    }
+  });
+
+  it('fails closed when the gate becomes unavailable before either route', async () => {
+    const failure = vi.spyOn(database, 'withIdentity').mockRejectedValue(new Error('gate unavailable'));
+    try {
+      const guarded = await api().get('/members/not-a-uuid?bad=1');
+      const list = await api().get('/members?bad=1');
+      expect(guarded.status).toBe(503);
+      expect(list.status).toBe(guarded.status);
+      expect(list.body).toEqual(guarded.body);
+      expect(list.headers['cache-control']).toBe(guarded.headers['cache-control']);
+    } finally {
+      failure.mockRestore();
+    }
+  });
+
+  it('enforces RLS when credentials are revoked after the gate check and before the data read', async () => {
+    const gate = app.get(CredentialGateService);
+    const original = gate.withAllowedIdentityRead.bind(gate);
+    const issued = new Date();
+    const intercept = vi.spyOn(gate, 'withAllowedIdentityRead').mockImplementation(
+      (user, work) => original(user, async (tx) => {
+        await admin`INSERT INTO private.credential_gates
+          (auth_user_id, generation, state, organization_id, issued_at, expires_at, invalid_before, revoked_at)
+          VALUES (${atlasOwner}, 1, 'revoked', ${atlas}, ${issued},
+            ${new Date(issued.getTime() + 72 * 60 * 60 * 1000)}, ${issued}, ${issued})`;
+        return work(tx);
+      }),
+    );
+    try {
+      await api().get('/members').expect(403);
+    } finally {
+      intercept.mockRestore();
+      await admin`DELETE FROM private.credential_gates WHERE auth_user_id = ${atlasOwner}`;
+    }
+  });
+
+  it('records one transaction and no repeats for the member list request', async () => {
+    const settings = readTelemetrySettings({
+      GYMTRACK_TELEMETRY_MODE: 'grafana',
+      GRAFANA_LOCAL_OTLP_ENDPOINT: 'https://otlp-gateway-prod-eu-west-0.grafana.net/otlp',
+      GRAFANA_LOCAL_OTLP_HEADERS: 'Authorization=Basic synthetic',
+    });
+    if (!settings.enabled) throw new Error('Expected telemetry to be enabled');
+    const logs = new InMemoryLogRecordExporter();
+    const telemetry = createTelemetry(settings, {
+      exporters: {
+        log: logs,
+        trace: new InMemorySpanExporter(),
+        metric: new InMemoryMetricExporter(AggregationTemporality.CUMULATIVE),
+      },
+      waitUntil: () => {},
+    });
+    const telemetryDatabase = new DatabaseService(new ConfigService({
+      DATABASE_URL: `postgresql://gymtrack_runtime@127.0.0.1:${harness!.port}/${harness!.databaseName}?max=1`,
+    }));
+    const module = await Test.createTestingModule({
+      controllers: [MembersController],
+      providers: [
+        SupabaseJwtGuard,
+        realCredentialGateProvider(telemetryDatabase),
+        { provide: SupabaseJwtService, useValue: { verify: verifyJwt } },
+        { provide: DatabaseService, useValue: telemetryDatabase },
+        { provide: RbacRolloutState, useValue: RbacRolloutState.disabled() },
+        MembersReadService,
+        { provide: MembersWriteService, useValue: new MembersWriteService(telemetryDatabase) },
+        { provide: RegisterAndCollectService, useValue: new RegisterAndCollectService(telemetryDatabase) },
+      ],
+    }).compile();
+    const instrumented = module.createNestApplication();
+    if (!telemetry.middleware) throw new Error('Expected telemetry middleware');
+    instrumented.use(telemetry.middleware);
+    setActiveTelemetryRuntime(telemetry);
+    try {
+      await instrumented.init();
+      await request(instrumented.getHttpServer()).get('/members').set('Authorization', 'Bearer owner').set('X-Organization-Id', atlas).expect(200);
+      await telemetry.flush();
+      const events = logs.getFinishedLogRecords().map(({ body }) => {
+        if (typeof body !== 'string') throw new Error('Expected JSON telemetry');
+        return JSON.parse(body);
+      });
+      expect(events).toEqual(expect.arrayContaining([
+        expect.objectContaining({ route: '/members', db_transactions: 1, db_repeated_transactions: 0 }),
+      ]));
+    } finally {
+      await instrumented.close();
+      await telemetry.shutdown();
+      setActiveTelemetryRuntime(undefined);
+    }
+  });
+
+
   it('connects through the real restricted runtime role', async () => {
     const roles = await database.db.execute(sql.raw('SELECT current_user, session_user'));
     expect(roles[0]).toMatchObject({ current_user: 'gymtrack_runtime', session_user: 'gymtrack_runtime' });
@@ -447,6 +615,7 @@ describe('Member HTTP API through real restricted-role PostgreSQL', () => {
       for (let attempt = 0; attempt < 100; attempt += 1) {
         const rows = await observer.unsafe("SELECT count(*)::int AS count FROM pg_stat_activity WHERE datname = current_database() AND usename = 'gymtrack_runtime' AND wait_event_type = 'Lock' AND wait_event = 'advisory'");
         if (Number(rows[0]?.count) > 0) { waiting = true; break; }
+        // quarantine: #109 existing real-time sleep in test
         await new Promise((resolve) => setTimeout(resolve, 50));
       }
     } finally {

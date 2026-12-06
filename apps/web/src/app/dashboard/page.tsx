@@ -1,45 +1,32 @@
-import type { ReactNode } from "react";
 import Link from "next/link";
 import { cookies } from "next/headers";
 import { SESSION_REVISION_COOKIE } from "@/lib/auth/session-revision";
 import { redirect } from "next/navigation";
-import { ChevronRight, MapPin } from "lucide-react";
+import { MapPin } from "lucide-react";
 
 import { AppScreen } from "@/components/app-screen";
 import { StateCardView } from "@/components/state-card";
 import { StatusPill } from "@/components/status";
 import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
-import { getCredentialOnboarding } from "@/lib/api/credential-onboarding";
-import { getMeContext } from "@/lib/api/me-context";
+import {
+  getWorkspaceBootstrap,
+  isSessionInvalidated,
+  SESSION_INVALIDATED_REAUTH_PATH,
+} from "@/lib/api/workspace-bootstrap";
 import { APP_EYEBROW, serviceProblemState } from "@/lib/ui/presentation";
 import { dashboardViewFor } from "@/lib/ui/staff-shell";
 import { resolveStaffOrganization } from "@/lib/ui/staff-workspace-routing";
-import {
-  DashboardNavIcon,
-  type DashboardNavKey,
-} from "./_components/dashboard-navigation";
 import { WorkspaceScope, WorkspaceScopeClear } from "./_components/dashboard-shell";
+import { DirectLoginInvitation, DirectLoginOverview } from "./_components/direct-login-invitation";
+import DashboardLoading from "./loading";
+import { QuickAccessTile } from "./_components/overview/quick-access-tile";
+import { DASHBOARD_LINK_CLASS, dashboardWidgetLayout, dashboardWidgets, Row, WidgetSkeleton } from "./_components/overview/overview-widgets";
 import { QuickMemberSearch } from "./_components/quick-member-search";
-import { CheckoutWorkspace, CodeButton, RenewButton } from "./deadlines/checkout-dialog";
-import { canCollectCash, canRegisterAndCollect, paymentLabels, PLAN_UNKNOWN_LABEL } from "./deadlines/contracts";
-import { ReminderButtons } from "./deadlines/reminder-buttons";
-import { formatMad } from "./deadlines/receipt";
-import { loadDashboardHomeData, type DashboardHomeData } from "./payments/data";
-import type { CashBucket, CashSummary } from "./payments/summary-contracts";
-
-/**
- * Owner / manager dashboard landing screen.
- *
- * Server component; the `?organization=` query value is never trusted on its
- * own — it is validated against the request-scoped `/v1/me/context` result on
- * every request. Membership and plan tools live in their own routes.
- *
- * Presentation only: every failure mapping, redirect and site filter below is
- * unchanged from the certified GYM-31 shell. The frame is rendered by this page
- * rather than a `layout.tsx` so sibling routes under `/dashboard/*` keep their
- * current chrome.
- */
+import { checkoutCapabilities } from "./deadlines/checkout-capabilities";
+import { CheckoutWorkspace } from "./deadlines/checkout-workspace";
+import { CodeButton } from "./deadlines/checkout-triggers";
+import { canCollectCash, canReadCashSummary, canRegisterAndCollect, canViewDeadlines } from "./deadlines/contracts";
 
 /** Certified outage headline. A service problem is never phrased as no access. */
 const DASHBOARD_SERVICE_PROBLEM_TITLE = "Dashboard is temporarily unavailable";
@@ -47,30 +34,32 @@ const DASHBOARD_SERVICE_PROBLEM_TITLE = "Dashboard is temporarily unavailable";
 /** One horizontal box for the top bar and the page content. */
 const DASHBOARD_CONTAINER = "max-w-[90rem]";
 
-const DASHBOARD_PADDING = "px-4 sm:px-6 lg:px-8";
 
-const DASHBOARD_LINK_CLASS =
-  "inline-flex min-h-11 w-fit items-center text-sm font-semibold text-primary transition-colors hover:text-success-foreground focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-background focus-visible:outline-none";
+const DASHBOARD_PADDING = "px-4 sm:px-6 lg:px-8";
 
 export const dynamic = "force-dynamic";
 
 interface DashboardSearchParams {
   organization?: string | string[];
+  entry?: string | string[];
 }
 
-const DASHBOARD_LIST_NOTICE = "This list is temporarily unavailable. Try again from the dashboard.";
 
 export default async function DashboardPage({
   searchParams,
 }: {
   searchParams: Promise<DashboardSearchParams>;
 }) {
-  const result = await getMeContext();
-
-  if (!result.ok) {
-    if (result.reason === "unauthenticated") redirect("/login");
-    if (result.reason === "forbidden") redirect("/no-access");
-    return (
+  const params = await searchParams;
+  const directLogin = params.entry === "login";
+  const result = await getWorkspaceBootstrap(directLogin);
+  if (result.kind !== "ready") {
+    if (isSessionInvalidated(result)) redirect(SESSION_INVALIDATED_REAUTH_PATH);
+    if (result.kind === "unauthenticated") redirect("/login");
+    if (result.kind === "denied") redirect("/no-access");
+    if (result.kind === "credential_required") redirect("/start");
+    if (result.kind === "first_site_required") redirect("/onboarding/first-site");
+    const unavailable = (
       <AppScreen eyebrow={APP_EYEBROW} width="wide">
         <WorkspaceScopeClear />
         <StateCardView
@@ -80,11 +69,18 @@ export default async function DashboardPage({
         />
       </AppScreen>
     );
+    return directLogin && result.onboardingVerified ? (
+      <DirectLoginInvitation fallback={<DashboardLoading />}>{unavailable}</DirectLoginInvitation>
+    ) : unavailable;
+  }
+
+  if (directLogin && (result.context.platformAdmin || result.context.organizations.length !== 1)) {
+    redirect("/start");
   }
 
   const selection = resolveStaffOrganization(
     result.context.organizations,
-    (await searchParams).organization,
+    params.organization,
   );
   if (selection.kind === "no-membership") redirect("/no-access");
   if (selection.kind === "choose") redirect("/select-organization");
@@ -95,11 +91,6 @@ export default async function DashboardPage({
     redirect("/dashboard");
   }
   const organization = selection.organization;
-  if (organization.role === "owner" && organization.status === "provisioning") {
-    const onboarding = await getCredentialOnboarding();
-    if (onboarding.kind === "loaded" && onboarding.status.nextStep === "create_first_site") redirect("/onboarding/first-site");
-  }
-
   // Never redirect the whole workspace for an empty operational site list.
   // Its meaning depends on the selected organization's lifecycle and role;
   // shared staff-shell presentation describes the correct state.
@@ -119,12 +110,20 @@ export default async function DashboardPage({
     ? `/dashboard/members/register?organization=${organizationQuery}`
     : null;
   const ledgerHref = isOwner ? `/dashboard/payments?organization=${organizationQuery}` : null;
+  const showCash = canReadCashSummary(organization);
+  const showDeadlines = canViewDeadlines(organization);
+  const sessionRevision = (await cookies()).get(SESSION_REVISION_COOKIE)?.value ?? null;
+  const organizationId = organization.id;
+  const identityId = result.context.user.id;
+  const widgetOptions = { organizationId, identityId, showCash, showDeadlines, ledgerHref };
+  async function openOverview() {
+    "use server";
+    return dashboardWidgets(widgetOptions);
+  }
 
-  const { upcoming, expired, summary } = await loadDashboardHomeData(organization);
-
-  return (
+  const workspace = (
     <WorkspaceScope
-      sessionRevision={(await cookies()).get(SESSION_REVISION_COOKIE)?.value ?? null}
+      sessionRevision={sessionRevision}
       organizationId={organization.id}
       organizationName={view.organizationName}
       role={organization.role}
@@ -169,7 +168,7 @@ export default async function DashboardPage({
             </div>
 
             <div className={`flex flex-col gap-4 pt-6 pb-10 ${DASHBOARD_PADDING}`}>
-              <CheckoutWorkspace organization={organization} key={organization.id}>
+              <CheckoutWorkspace capabilities={checkoutCapabilities(organization)} key={organization.id}>
               <section aria-labelledby="dashboard-heading" className="flex flex-col gap-3">
                 <div className="flex flex-wrap items-center gap-x-3.5 gap-y-2">
                   <h1
@@ -256,37 +255,13 @@ export default async function DashboardPage({
                 <QuickMemberSearch organizationId={organization.id} />
               </Card>
 
-              {summary ? (
-                summary.ok ? (
-                  <CashOverview ledgerHref={ledgerHref} summary={summary.data} />
-                ) : (
-                  <p
-                    className="rounded-2xl border border-border bg-card px-4 py-3 text-sm leading-relaxed text-muted-foreground"
-                    role="status"
-                  >
-                    {DASHBOARD_LIST_NOTICE}
-                  </p>
-                )
-              ) : null}
-
-              {upcoming ? (
-                <div className="grid gap-4 lg:grid-cols-2 lg:items-start">
-                  <DeadlineList
-                    empty="No membership expires in the next 7 days."
-                    kind="expiring"
-                    list={upcoming}
-                    organizationId={organization.id}
-                    title="Expiring soon"
-                  />
-                  <DeadlineList
-                    empty="No expired membership needs renewal."
-                    kind="expired"
-                    list={expired}
-                    organizationId={organization.id}
-                    title="Expired"
-                  />
-                </div>
-              ) : null}
+              {directLogin ? (
+                <DirectLoginOverview openOverview={openOverview} fallback={dashboardWidgetLayout(
+                  showCash ? <WidgetSkeleton title="Cash overview" /> : null,
+                  showDeadlines ? <WidgetSkeleton title="Expiring soon" /> : null,
+                  showDeadlines ? <WidgetSkeleton title="Expired" /> : null,
+                )} />
+              ) : dashboardWidgets(widgetOptions)}
 
               <div className="grid gap-4 lg:grid-cols-[minmax(0,7fr)_minmax(0,5fr)] lg:items-start">
                 <Card aria-labelledby="sites-heading" className="gap-4 rounded-2xl p-5">
@@ -296,7 +271,7 @@ export default async function DashboardPage({
                     </h2>
                     {sites.kind === "list" ? (
                       <>
-                        <span aria-hidden="true" className="text-[13px] text-muted-foreground">
+                        <span aria-hidden="true" className="text-[13px] text-muted-foreground tabular-nums">
                           {sites.sites.length}
                         </span>
                         <span className="sr-only">{sites.summary}</span>
@@ -412,189 +387,7 @@ export default async function DashboardPage({
       </main>
     </WorkspaceScope>
   );
-}
-
-function QuickAccessTile({
-  href,
-  label,
-  navKey,
-}: {
-  href: string;
-  label: string;
-  navKey: DashboardNavKey;
-}) {
-  return (
-    <Link
-      className="group flex min-h-[60px] items-center gap-3 rounded-2xl border border-border bg-card px-3.5 py-3 transition-colors hover:border-foreground/20 hover:bg-muted/40 focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-background focus-visible:outline-none"
-      href={href}
-    >
-      <span className="flex size-9 shrink-0 items-center justify-center rounded-xl border border-border bg-muted text-primary">
-        <DashboardNavIcon navKey={navKey} />
-      </span>
-      <span className="min-w-0 flex-1 truncate text-sm font-semibold">{label}</span>
-      <ChevronRight aria-hidden="true" className="size-4 shrink-0 text-muted-foreground" />
-    </Link>
-  );
-}
-
-function DeadlineList({
-  list,
-  title,
-  empty,
-  kind,
-  organizationId,
-}: {
-  list: DashboardHomeData["upcoming"];
-  title: string;
-  empty: string;
-  kind: "expiring" | "expired";
-  organizationId: string;
-}) {
-  return (
-    <section aria-labelledby={`${kind}-deadlines-heading`} className="flex flex-col gap-3">
-      <div className="flex min-w-0 flex-wrap items-center justify-between gap-2">
-        <h2 className="text-base font-semibold" id={`${kind}-deadlines-heading`}>
-          {title}
-        </h2>
-        <Link
-          className={DASHBOARD_LINK_CLASS}
-          href={`/dashboard/deadlines?organization=${encodeURIComponent(organizationId)}&view=${kind === "expired" ? "expired" : "upcoming"}`}
-        >
-          View all
-        </Link>
-      </div>
-      {!list ? (
-        <p className="text-sm leading-relaxed text-muted-foreground">
-          {DASHBOARD_LIST_NOTICE}
-        </p>
-      ) : !list.ok ? (
-        <p className="rounded-2xl border border-border bg-card px-4 py-3 text-sm leading-relaxed text-muted-foreground" role="status">
-          {DASHBOARD_LIST_NOTICE}
-        </p>
-      ) : list.data.items.length === 0 ? (
-        <p className="rounded-2xl border border-border bg-card px-4 py-3 text-sm leading-relaxed text-muted-foreground">
-          {empty}
-        </p>
-      ) : (
-        <ul className="flex flex-col gap-2">
-          {list.data.items.map((item) => (
-            <li
-              className="flex min-w-0 flex-col gap-2 rounded-xl border border-border bg-background px-3.5 py-3"
-              key={item.membershipId}
-            >
-              <div className="flex min-w-0 flex-wrap items-baseline justify-between gap-x-4 gap-y-1">
-                <Link
-                  className="min-w-0 truncate font-medium text-primary underline-offset-4 hover:underline"
-                  href={`/dashboard/memberships/${item.membershipId}?organization=${encodeURIComponent(organizationId)}`}
-                  prefetch={false}
-                >
-                  {item.name}
-                </Link>
-                <time className="whitespace-nowrap text-sm text-muted-foreground" dateTime={item.date}>
-                  {item.date.split("-").reverse().join("/")}
-                </time>
-              </div>
-              <p className="min-w-0 text-xs break-words text-muted-foreground">
-                {item.memberNumber} · {item.site} · {item.plan ?? PLAN_UNKNOWN_LABEL} · {paymentLabels[item.paymentState]}
-              </p>
-              <div className="flex min-w-0 flex-wrap items-center gap-2">
-                <RenewButton
-                  membership={{
-                    membershipId: item.membershipId,
-                    name: item.name,
-                    memberNumber: item.memberNumber,
-                    site: item.site,
-                  }}
-                />
-                <ReminderButtons date={item.date} kind={kind} name={item.name} phone={item.phone} />
-              </div>
-            </li>
-          ))}
-        </ul>
-      )}
-    </section>
-  );
-}
-
-function BucketCard({ title, bucket }: { title: string; bucket: CashBucket }) {
-  return (
-    <Card aria-label={title} className="gap-1.5 rounded-2xl p-4">
-      <h3 className="text-[11px] font-semibold tracking-[0.1em] text-muted-foreground uppercase">{title}</h3>
-      <p className="text-2xl font-semibold tracking-tight break-words">{formatMad(bucket.netAmountMinor)}</p>
-      <p className="text-sm text-muted-foreground">{bucket.count} collection{bucket.count === 1 ? "" : "s"}</p>
-      {bucket.reversedCount > 0 ? (
-        <p className="text-sm text-warning-foreground">
-          Reversed: {formatMad(bucket.reversedAmountMinor)} ({bucket.reversedCount})
-        </p>
-      ) : null}
-    </Card>
-  );
-}
-
-function CashOverview({ summary, ledgerHref }: { summary: CashSummary; ledgerHref: string | null }) {
-  const breakdownRows = (
-    entries: Array<{ label: string; today: CashBucket; week: CashBucket; month: CashBucket }>,
-  ) => (
-    <ul className="flex flex-col divide-y divide-border">
-      {entries.map((entry) => (
-        <li className="flex min-w-0 flex-wrap items-baseline justify-between gap-x-4 gap-y-1 py-2.5" key={entry.label}>
-          <span className="min-w-0 break-words text-sm font-medium">{entry.label}</span>
-          <span className="min-w-0 text-sm break-words text-muted-foreground">
-            Today {formatMad(entry.today.netAmountMinor)} · This week {formatMad(entry.week.netAmountMinor)} · This month {formatMad(entry.month.netAmountMinor)}
-          </span>
-        </li>
-      ))}
-    </ul>
-  );
-  return (
-    <section aria-labelledby="cash-overview-heading" className="flex flex-col gap-3">
-      <div className="flex min-w-0 flex-wrap items-center justify-between gap-2">
-        <h2 className="text-base font-semibold" id="cash-overview-heading">
-          Cash overview
-        </h2>
-        {ledgerHref ? (
-          <Link className={DASHBOARD_LINK_CLASS} href={ledgerHref}>
-            Open the cash ledger
-          </Link>
-        ) : null}
-      </div>
-      <div className="grid gap-3 sm:grid-cols-3">
-        <BucketCard bucket={summary.today} title="Today" />
-        <BucketCard bucket={summary.week} title="This week" />
-        <BucketCard bucket={summary.month} title="This month" />
-      </div>
-      <div className="grid gap-4 lg:grid-cols-2 lg:items-start">
-        <Card aria-labelledby="cash-sites-heading" className="gap-2 rounded-2xl p-5">
-          <h3 className="text-[11px] font-semibold tracking-[0.1em] text-muted-foreground uppercase" id="cash-sites-heading">
-            By site
-          </h3>
-          {summary.sites.length
-            ? breakdownRows(summary.sites.map((site) => ({ label: site.siteName, ...site })))
-            : <p className="text-sm text-muted-foreground">No collections yet.</p>}
-        </Card>
-        <Card aria-labelledby="cash-assistants-heading" className="gap-2 rounded-2xl p-5">
-          <h3 className="text-[11px] font-semibold tracking-[0.1em] text-muted-foreground uppercase" id="cash-assistants-heading">
-            By assistant
-          </h3>
-          {summary.assistants.length
-            ? breakdownRows(summary.assistants.map((assistant) => ({
-                label: assistant.email ?? "Unknown assistant",
-                today: assistant.today,
-                week: assistant.week,
-                month: assistant.month,
-              })))
-            : <p className="text-sm text-muted-foreground">No collections yet.</p>}
-        </Card>
-      </div>
-    </section>
-  );
-}
-
-function Row({ label, children }: { label: string; children: ReactNode }) {
-  return (
-    <div className="flex flex-col gap-1 py-3.5 first:pt-0 last:pb-0 sm:flex-row sm:items-baseline sm:justify-between sm:gap-6">
-      <dt className="text-sm text-muted-foreground">{label}</dt>
-      <dd className="text-sm font-medium break-words sm:text-right">{children}</dd>
-    </div>
-  );
+  return directLogin ? (
+    <DirectLoginInvitation fallback={<DashboardLoading />}>{workspace}</DirectLoginInvitation>
+  ) : workspace;
 }

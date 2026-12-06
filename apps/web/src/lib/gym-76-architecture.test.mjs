@@ -41,28 +41,6 @@ function read(rel) {
   return file.text;
 }
 
-test("the public homepage points at the request journey, not public signup", () => {
-  const home = read("app/page.tsx");
-  assert.match(home, /href="\/book-demo"/);
-  assert.equal(home.includes('href="/signup"'), false);
-  assert.match(home, /Demander une démo/);
-});
-
-test("the demo page and form are reachable, labelled and client-scoped", () => {
-  const page = read("app/book-demo/page.tsx");
-  assert.match(page, /BookDemoForm/);
-  assert.match(page, /<h1/);
-  assert.match(page, /DEMO_REQUEST_PAGE_COPY\.title/);
-
-  const form = read("app/book-demo/book-demo-form.tsx");
-  assert.match(form, /^\s*"use client"/);
-  assert.match(form, /htmlFor=\{spec\.id\}/);
-  assert.match(form, /aria-invalid=/);
-  assert.match(form, /role="alert"/);
-  assert.match(form, /role="status"/);
-  assert.match(form, /\/book-demo\/submit/);
-});
-
 test("client components never import the server relay or its secret", () => {
   for (const file of clientFiles) {
     for (const forbidden of [

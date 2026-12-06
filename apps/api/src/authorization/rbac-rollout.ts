@@ -5,7 +5,7 @@ import { implementedActions } from './implemented-actions.js';
 import { isPermissionKey, type PermissionKey } from './permission-catalog.js';
 
 /** Environment variable naming the custom-role actions activated in a deployment. */
-export const RBAC_CUSTOM_ROLE_ACTIONS_ENV = 'RBAC_CUSTOM_ROLE_ACTIONS';
+const RBAC_CUSTOM_ROLE_ACTIONS_ENV = 'RBAC_CUSTOM_ROLE_ACTIONS';
 
 /**
  * Rollout state for custom-role enforcement.

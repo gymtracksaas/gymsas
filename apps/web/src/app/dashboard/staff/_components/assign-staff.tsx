@@ -1,6 +1,7 @@
 "use client";
 
-import { useRouter } from "next/navigation";
+import { Button } from "@/components/ui/button";
+import { NativeSelect } from "@/components/ui/select";
 import { useState, useTransition } from "react";
 
 import { SECONDARY_ACTION_CLASS } from "@/components/actions";
@@ -35,7 +36,6 @@ export function AssignStaffForm({
   roles: StaffRoleDefinition[];
   sites: { id: string; name: string }[];
 }) {
-  const router = useRouter();
   const [roleId, setRoleId] = useState(currentRoleId ?? "");
   const [siteIds, setSiteIds] = useState<string[]>(currentSiteIds);
   const [preview, setPreview] = useState<StaffAssignmentPreview | null>(null);
@@ -80,10 +80,7 @@ export function AssignStaffForm({
       });
       setMessage(result.message);
       setUnknown(result.unknown);
-      if (result.ok) {
-        setPreview(null);
-        router.refresh();
-      } else if (!result.unknown) {
+      if (!result.unknown) {
         setPreview(null);
       }
     });
@@ -93,7 +90,7 @@ export function AssignStaffForm({
     <div className="grid gap-4">
       <label className="grid gap-1 text-sm">
         Replacement custom role
-        <select
+        <NativeSelect
           className="rounded-lg border border-border bg-background px-3 py-2"
           disabled={pending || unknown}
           onChange={(event) => { setRoleId(event.target.value); setPreview(null); }}
@@ -103,7 +100,7 @@ export function AssignStaffForm({
           {roles.map((role) => (
             <option key={role.id} value={role.id}>{role.name}</option>
           ))}
-        </select>
+        </NativeSelect>
       </label>
       <fieldset className="grid gap-2">
         <legend className="text-sm font-semibold">Complete site access</legend>
@@ -126,14 +123,14 @@ export function AssignStaffForm({
         {sites.length === 0 ? <p className="text-sm text-muted-foreground">There are no sites in this gym.</p> : null}
       </fieldset>
       <div className="flex flex-wrap items-center gap-3">
-        <button
+        <Button variant="unstyled"
           className={SECONDARY_ACTION_CLASS}
           disabled={pending || unknown || !roleId}
           onClick={requestPreview}
           type="button"
         >
           {pending && !preview ? "Preparing preview…" : "Preview exact change"}
-        </button>
+        </Button>
       </div>
       {preview ? (
         <div className="grid gap-2 rounded-lg border border-border bg-background p-4 text-sm">
@@ -161,22 +158,22 @@ export function AssignStaffForm({
           </p>
           <p className="text-xs text-muted-foreground">Proposal {preview.intent} expires {preview.expiresAt}.</p>
           <div className="mt-2 flex flex-wrap gap-3">
-            <button
+            <Button variant="unstyled"
               className="rounded-lg bg-primary px-4 py-2 font-medium text-primary-foreground disabled:opacity-50"
               disabled={pending || unknown}
               onClick={confirm}
               type="button"
             >
               {pending ? "Applying…" : "Confirm reassignment"}
-            </button>
-            <button
+            </Button>
+            <Button variant="unstyled"
               className="rounded-lg border border-border px-4 py-2"
               disabled={pending}
               onClick={() => { setPreview(null); setMessage(null); }}
               type="button"
             >
               Cancel
-            </button>
+            </Button>
           </div>
         </div>
       ) : null}

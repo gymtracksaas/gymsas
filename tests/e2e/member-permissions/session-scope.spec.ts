@@ -7,6 +7,7 @@ import {
   JOURNEY_ORGANIZATIONS,
   JOURNEY_SITES,
   LOCAL_WEB_URL,
+  LOCAL_API_URL,
 } from "./local-harness.ts";
 import {
   addMemberControl,
@@ -16,6 +17,7 @@ import {
   signIn,
 } from "./browser-steps.ts";
 
+// quarantine: #109 existing multi-step journey timeout override
 test.setTimeout(120_000);
 
 function requiredText(row: Record<string, unknown>, key: string): string {
@@ -62,6 +64,25 @@ async function createMemberAtSite(
 }
 
 test.describe("session scope isolation", () => {
+  test("the overview enforces organization scope and Manager cash privacy", async ({ acceptance, request }) => {
+    const manager = JOURNEY_FIXTURES.manager;
+    const token = acceptance.auth.tokenFor(manager);
+    const overview = (organizationId: string) => request.get(`${LOCAL_API_URL}/dashboard-overview`, {
+      headers: { Authorization: `Bearer ${token}`, "X-Organization-Id": organizationId },
+    });
+    const allowed = await overview(manager.organizationId);
+    expect(allowed.status()).toBe(200);
+    expect(allowed.headers()["content-type"]).toContain("application/x-ndjson");
+    const sections = (await allowed.text()).trimEnd().split("\n").map(line => JSON.parse(line));
+    expect(sections).toEqual([
+      { upcoming: expect.objectContaining({ items: expect.any(Array), hasMore: expect.any(Boolean) }) },
+      { expired: expect.objectContaining({ items: expect.any(Array), hasMore: expect.any(Boolean) }) },
+    ]);
+    const foreign = await overview(JOURNEY_ORGANIZATIONS.secondary.id);
+    expect(foreign.status()).toBe(403);
+    expect(await foreign.json()).toMatchObject({ code: "FORBIDDEN" });
+  });
+
   test("switching organizations keeps each member list scoped to its query", async ({
     acceptance,
     page,
@@ -75,6 +96,7 @@ test.describe("session scope isolation", () => {
     let primaryMemberId = "";
     try {
       await signIn(page, multi);
+      await expect(page).toHaveURL(/\/select-organization$/);
       await test.step("arrange a distinct record in the primary organization", async () => {
         await createMemberAtSite(page, primary.id, JOURNEY_SITES.primary.id, primaryFirst);
         primaryMemberId = memberIdFromDetailUrl(page.url());

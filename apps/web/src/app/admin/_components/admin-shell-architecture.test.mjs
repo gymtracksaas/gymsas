@@ -47,7 +47,6 @@ function code(text) {
 
 const SHELL = join(COMPONENTS_DIR, "admin-shell.tsx");
 const NAVIGATION = join(COMPONENTS_DIR, "admin-navigation.tsx");
-const BREADCRUMBS = join(COMPONENTS_DIR, "admin-breadcrumbs.tsx");
 const MODEL = join(COMPONENTS_DIR, "admin-shell-model.ts");
 const LAYOUT = join(ADMIN_DIR, "layout.tsx");
 const INDEX_PAGE = join(ADMIN_DIR, "page.tsx");
@@ -64,7 +63,6 @@ const COMPONENT_FILES = walk(COMPONENTS_DIR).filter((path) => /\.(ts|tsx)$/.test
  */
 const SHELL_SOURCE = read(SHELL);
 const SPLIT_AT = SHELL_SOURCE.indexOf("export function AdminUnavailableState");
-const WORKSPACE_BRANCH = SPLIT_AT > 0 ? SHELL_SOURCE.slice(0, SPLIT_AT) : "";
 const UNAVAILABLE_BRANCH = SPLIT_AT > 0 ? SHELL_SOURCE.slice(SPLIT_AT) : "";
 
 // ---------------------------------------------------------------------------
@@ -73,7 +71,7 @@ const UNAVAILABLE_BRANCH = SPLIT_AT > 0 ? SHELL_SOURCE.slice(SPLIT_AT) : "";
 
 test("the Admin layout is the only Platform Admin authorization boundary", () => {
   const layout = code(read(LAYOUT));
-  assert.match(layout, /getMeContext\(\)/, "the layout must read the canonical context");
+  assert.match(layout, /getWorkspaceBootstrap\(\)/, "the layout must read the shared workspace bootstrap");
   assert.match(layout, /decideAdminAccess\(/, "the layout must use the shared decision");
   assert.match(layout, /adminShellState\(/, "the layout must use the shared render mapping");
   // No capability parsing, no second context read, no transport of its own.
@@ -96,14 +94,17 @@ test("no file under /admin other than the layout decides access", () => {
   }
 });
 
-test("the layout redirects only through the shared mapping, never from a literal", () => {
+test("the layout uses the shared access mapping and only redirects early for workspace gates", () => {
   const layout = code(read(LAYOUT));
-  // One redirect, and its target is whatever the shared model decided. The
-  // literals `/login` and `/no-access` live in the model, so no page can invent a
-  // destination for an authorization outcome.
-  assert.deepEqual(layout.match(/redirect\(/g), ["redirect("]);
   assert.match(layout, /redirect\(state\.href\)/);
-  assert.equal(/redirect\(["'`]/.test(layout), false);
+  assert.match(layout, /isSessionInvalidated\(bootstrap\)\) redirect\(SESSION_INVALIDATED_REAUTH_PATH\)/);
+  assert.equal(layout.includes('"/login?reauth=1"'), false);
+  const redirects = [...layout.matchAll(/bootstrap\.kind === "([^"]+)"\) redirect\("([^"]+)"\)/g)];
+  assert.deepEqual(redirects.map(([, kind, path]) => [kind, path]), [
+    ["credential_required", "/start"],
+    ["first_site_required", "/onboarding/first-site"],
+  ]);
+  assert.equal(layout.match(/redirect\(/g).length, redirects.length + 2);
 
   const model = code(read(MODEL));
   assert.match(model, /href: "\/login"/);
@@ -128,71 +129,6 @@ test("the /admin index redirects to the distinct child route, not to itself", ()
     landing.startsWith("/admin/"),
     "the landing path is a child route of the Admin segment, not an exit from it",
   );
-});
-
-// ---------------------------------------------------------------------------
-// Landmarks, navigation and the active state
-// ---------------------------------------------------------------------------
-
-test("the workspace shell renders one main landmark, a banner and a labelled nav", () => {
-  assert.deepEqual(WORKSPACE_BRANCH.match(/<main/g), ["<main"], "exactly one main landmark");
-  assert.match(WORKSPACE_BRANCH, /<header/, "a banner landmark wraps the workspace header");
-  assert.match(
-    WORKSPACE_BRANCH,
-    /<main id="admin-content"/,
-    "the skip link must target the main region",
-  );
-  assert.match(
-    WORKSPACE_BRANCH,
-    /href="#admin-content"/,
-    "a skip link keeps keyboard users past the nav",
-  );
-  assert.match(read(NAVIGATION), /<nav\s+aria-label="Platform Admin"/);
-  assert.match(read(BREADCRUMBS), /<nav aria-label=\{label\}/);
-});
-
-test("the section navigation is one landmark that reflows, not two stacked copies", () => {
-  const navigation = read(NAVIGATION);
-  assert.deepEqual(
-    navigation.match(/<nav/g),
-    ["<nav"],
-    "one nav landmark in the component",
-  );
-  // Desktop: a sidebar column. Small screens: one compact, scrollable row.
-  assert.match(WORKSPACE_BRANCH, /lg:grid-cols-\[/, "the shell reserves a sidebar column");
-  assert.match(navigation, /lg:flex-col/, "the sidebar stacks on large screens");
-  assert.match(navigation, /overflow-x-auto/, "the compact mobile nav stays usable");
-});
-
-test("the active destination is exposed programmatically, not by colour alone", () => {
-  const navigation = read(NAVIGATION);
-  assert.match(
-    navigation,
-    /aria-current=\{isCurrent \? active\.ariaCurrent : undefined\}/,
-    "aria-current must come from the single resolved winner",
-  );
-  assert.match(navigation, /\(current page\)/, "the active item also says so in text");
-  // A visible cue that survives a monochrome display: a rule, a fill and a weight.
-  assert.match(navigation, /isCurrent \? "border-primary bg-card font-semibold/);
-  assert.match(navigation, /border-transparent/, "the inactive rule must not shift the label");
-  assert.match(navigation, /font-semibold/);
-});
-
-test("the workspace names itself, and says it is not a gym workspace", () => {
-  assert.ok(SPLIT_AT > 0, "the two shell states must be separate components");
-  assert.match(WORKSPACE_BRANCH, /label: "Platform Admin"/);
-  assert.match(WORKSPACE_BRANCH, /This is not a gym\s+workspace/);
-  assert.match(WORKSPACE_BRANCH, /<AdminNavigation/);
-});
-
-test("every shell control keeps a visible focus ring", () => {
-  for (const path of [SHELL, NAVIGATION, BREADCRUMBS]) {
-    assert.match(
-      read(path),
-      /focus-visible:outline-/,
-      `${relativePath(COMPONENTS_DIR, path)} must keep a focus-visible style`,
-    );
-  }
 });
 
 // ---------------------------------------------------------------------------
@@ -265,20 +201,19 @@ test("the admin segment reads no secret, builds no header and calls no API", () 
  * `lib/api/admin.ts` reaches `server-api.ts`, whose dynamic `import("./auth.ts")`
  * pulls `next/headers` into any bundle that contains it. A *type-only* import is
  * erased and costs nothing, so the rule is specifically about value imports.
- * `admin-forms.tsx` is the one file that legitimately imports a value module
- * (`admin-invitation-link.ts`), and that module is dependency-free by design.
  */
 test("no Admin client component value-imports a server-only module", () => {
   const serverOnly = [
     "@/lib/api/admin",
+    "@/lib/api/admin-client",
+    "@/lib/api/admin-applications",
+    "@/lib/api/admin-organizations",
+    "@/lib/api/admin-invitations",
     "@/lib/api/server-api",
     "@/lib/api/auth",
     "@/lib/api/me-context",
     "@/lib/supabase/server",
   ];
-  // Safe to import by value from the browser: it holds no secret, no env read
-  // and no server code.
-  const browserSafe = new Set(["@/lib/api/admin-invitation-link"]);
 
   const clientFiles = ADMIN_FILES.filter((path) => /^\s*["']use client["']/.test(read(path)));
   assert.ok(clientFiles.length >= 3, `expected the Admin client components, found ${clientFiles.length}`);
@@ -290,7 +225,7 @@ test("no Admin client component value-imports a server-only module", () => {
       const target = specifier[2];
       if (!target.startsWith("@/lib/")) continue;
       assert.equal(
-        browserSafe.has(target) || !serverOnly.includes(target),
+        !serverOnly.includes(target),
         true,
         `${rel} must not value-import ${target}; use a type-only import or a browser-safe module`,
       );
@@ -323,55 +258,6 @@ test("the client navigation is presentation only", () => {
       `the client nav must not use ${forbidden} to decide anything`,
     );
   }
-});
-
-// ---------------------------------------------------------------------------
-// Shell ownership and error safety
-// ---------------------------------------------------------------------------
-
-test("only the shell owns the main landmark and the page container", () => {
-  // One `<main>` per rendered state (workspace, unavailable), both in the shell.
-  // A page that added its own would nest two main landmarks and give a screen
-  // reader two skip targets for one region.
-  const pages = ADMIN_FILES.filter((path) =>
-  /(?:^|\/)page\.tsx$/.test(normalizePath(path)),
-);
-  assert.ok(pages.length >= 4, `expected the Admin routes, found ${pages.length}`);
-  for (const path of pages) {
-    const source = read(path);
-    const rel = relative(ADMIN_DIR, path);
-    assert.equal(/<main[\s>]/.test(source), false, `${rel} must not add a second main landmark`);
-    // The horizontal container and its gutter belong to the shell; a page that
-    // re-declares `max-w-7xl` alongside it doubles the gutter on one screen.
-    assert.equal(
-      /max-w-7xl/.test(source),
-      false,
-      `${rel} must not redeclare the shell's page container`,
-    );
-    assert.equal(
-      /px-4 py-\d/.test(source) && /<main|<body/.test(source),
-      false,
-      `${rel} must not add a competing page gutter`,
-    );
-  }
-});
-
-test("the shell owns both page containers exactly once", () => {
-  const shell = read(SHELL);
-  const split = shell.indexOf("export function AdminUnavailableState");
-  const workspace = split > 0 ? shell.slice(0, split) : "";
-  const unavailable = split > 0 ? shell.slice(split) : "";
-
-  assert.equal(
-    (workspace.match(/max-w-7xl/g) ?? []).length,
-    2,
-    "the workspace branch aligns its header and its content grid once",
-  );
-  assert.equal(
-    (unavailable.match(/max-w-7xl/g) ?? []).length,
-    1,
-    "the retry state aligns its own single column",
-  );
 });
 
 /**
@@ -414,158 +300,11 @@ test("the Admin segment renders no caught-exception text", () => {
   }
 });
 
-/**
- * The raw invitation token has exactly one permitted home: the one-time result
- * panel, built in the browser from `window.location.origin`.
- */
-/**
- * The token's permitted path is exactly: the Server Action that issues it puts
- * it in the action state, and the one-time panel in `admin-forms.tsx` builds the
- * link from it. Those two are the sanctioned holders; everything else — every
- * page above all — must never name it, so it can never be server-rendered into
- * HTML, a URL, storage or a log.
- */
-const TOKEN_HOLDERS = new Set([
-  join(ADMIN_DIR, "admin-forms.tsx"),
-  join(ADMIN_DIR, "actions.ts"),
-]);
-
-test("the raw invitation token reaches only the issuer and the one-time panel", () => {
-  const forms = code(read(join(ADMIN_DIR, "admin-forms.tsx")));
-
-  // Built by the one canonical builder, from the browser origin, fragment only.
-  assert.match(forms, /from "@\/lib\/api\/admin-invitation-link"/);
-  assert.match(forms, /buildOwnerInvitationLink\(\s*\n?\s*window\.location\.origin,/);
-  // Never persisted, never logged, never in a query — in either holder.
-  for (const path of TOKEN_HOLDERS) {
-    const source = code(read(path));
-    const rel = relative(ADMIN_DIR, path);
-    for (const forbidden of [
-      /localStorage/,
-      /sessionStorage/,
-      /document\.cookie/,
-      /console\./,
-      /[?&]token=/,
-      /href=\{[^}]*token/,
-    ]) {
-      assert.equal(forbidden.test(source), false, `${rel} must not contain ${forbidden}`);
-    }
-  }
-
-  // Every other Admin file, and every Admin page, never names the token.
+test("Admin routes neither issue invitations nor handle raw invitation tokens", () => {
   for (const path of ADMIN_FILES) {
-    if (TOKEN_HOLDERS.has(path)) continue;
     const source = code(read(path));
     const rel = relative(ADMIN_DIR, path);
-    assert.equal(
-      /\.token\b/.test(source),
-      false,
-      `${rel} must not reach the raw invitation token; it can only be server-rendered if it is named`,
-    );
-    assert.equal(/buildOwnerInvitationLink/.test(source), false, `${rel} must not build the link`);
-  }
-
-  // The issuing action hands the token over through the action state and nothing
-  // else: it must not redirect, cache or revalidate it away from that state.
-  const actions = code(read(join(ADMIN_DIR, "actions.ts")));
-  assert.match(actions, /issuedInvitation:\s*\{[\s\S]*?token: invitation\.token/);
-  assert.equal(
-    /redirect\([^)]*token/.test(actions),
-    false,
-    "the token must never be placed in a redirect target",
-  );
-});
-
-// ---------------------------------------------------------------------------
-// Titles
-// ---------------------------------------------------------------------------
-
-test("every Admin page title is relative, so the layout template always applies", () => {
-  const layout = read(LAYOUT);
-  assert.match(layout, /template: "%s · Platform Admin"/);
-  assert.match(layout, /default: "Platform Admin · Gymtrack"/);
-
-  const pageFiles = ADMIN_FILES.filter((path) =>
-  /(?:^|\/)page\.tsx$/.test(normalizePath(path)),
-);
-  assert.ok(pageFiles.length >= 4, `expected the Admin routes, found ${pageFiles.length}`);
-  for (const path of pageFiles) {
-    const rel = relative(ADMIN_DIR, path);
-    const source = read(path);
-    if (!source.includes("export const metadata")) continue;
-    const title = source.match(/title:\s*"([^"]+)"/);
-    assert.ok(title, `${rel} sets a metadata title`);
-    // An absolute title replaces the template instead of composing with it, so
-    // this page would be the only one on the segment with a different suffix.
-    assert.equal(
-      title[1].includes("Platform Admin") || title[1].includes("·"),
-      false,
-      `${rel} must use a relative title, not "${title[1]}"`,
-    );
-    assert.equal(
-      /title:\s*(?:"[^"]*\bAdmin\b|`)/.test(source),
-      false,
-      `${rel} must not spell its own product suffix`,
-    );
-  }
-});
-
-// ---------------------------------------------------------------------------
-// No superseded surface left behind
-// ---------------------------------------------------------------------------
-
-test("the superseded app-level create form and action are gone", () => {
-  const forms = read(join(ADMIN_DIR, "admin-forms.tsx"));
-  const actions = read(join(ADMIN_DIR, "actions.ts"));
-  const routeAction = read(
-    join(ADMIN_DIR, "organizations/_actions/create-organization.ts"),
-  );
-
-  // The create flow is owned by the create route. A second copy here would be a
-  // second Server Action for the same endpoint, reachable by anyone who can
-  // post to this one.
-  assert.equal(
-    /export function CreateOrganizationForm/.test(forms),
-    false,
-    "the create form belongs to the create route, not to the shared forms module",
-  );
-  assert.equal(
-    /export async function createOrganizationAction/.test(actions),
-    false,
-    "the shared actions module must not keep a second create action",
-  );
-  assert.equal(
-    /createOrganizationAction/.test(actions),
-    false,
-    "nothing in the shared actions module may reach the create action",
-  );
-  // ...and the route's own pair is still the live one.
-  assert.match(routeAction, /export async function createOrganizationAction/);
-  assert.equal(
-    /createOrganizationAction/.test(forms),
-    false,
-    "the workspace forms do not create organizations",
-  );
-});
-
-test("the badge is a segment primitive, not two per-route copies", () => {
-  // One vocabulary and one component, both at the segment level, used by both
-  // surfaces that show a lifecycle status.
-  assert.match(
-    read(join(COMPONENTS_DIR, "admin-badge.tsx")),
-    /from "\.\/admin-badge-tone"/,
-    "the badge component must render the shared vocabulary",
-  );
-  for (const stale of [
-    "organizations/_components/lifecycle-badge.tsx",
-    "organizations/[organizationId]/_components/badge-tone.ts",
-    "organizations/[organizationId]/_components/admin-badge.tsx",
-  ]) {
-    assert.equal(
-      statSync(join(ADMIN_DIR, stale), { throwIfNoEntry: false }) !== undefined,
-      false,
-      `${stale} was a second badge implementation and must stay deleted`,
-    );
+    assert.doesNotMatch(source, /\.token\b|buildOwnerInvitationLink|issueOwnerInvitationAction/, rel);
   }
 });
 

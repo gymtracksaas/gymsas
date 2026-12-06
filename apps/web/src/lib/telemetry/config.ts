@@ -4,7 +4,7 @@ export function telemetryConfig() {
   const release = validRelease(process.env.NEXT_PUBLIC_TELEMETRY_RELEASE);
   const environment = process.env.NEXT_PUBLIC_TELEMETRY_ENVIRONMENT;
   const allowed = process.env.NEXT_PUBLIC_TELEMETRY_ALLOWED === "true" &&
-    (environment === "development" || environment === "preproduction") && release !== null;
+    (environment === "development" || environment === "preproduction" || environment === "production") && release !== null;
   return {
     allowed,
     release: release ?? undefined,

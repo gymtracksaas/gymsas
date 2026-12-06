@@ -5,7 +5,7 @@ import { drizzle } from 'drizzle-orm/postgres-js';
 import postgres from 'postgres';
 import * as schema from './schema/index.js';
 
-import { runObservedDatabaseTransaction } from '../telemetry/telemetry.database.js';
+import { runObservedDatabaseTransaction, runTimedDatabaseTransaction } from '../telemetry/telemetry.database.js';
 
 /**
  * Postgres.js runtime connection options for the API process.
@@ -62,6 +62,13 @@ export type DatabaseReadiness = {
   assignmentEditSchemaReady: boolean;
 };
 
+export type IdentityReadBudget = {
+  acquisitionTimeoutMs: number;
+  statementTimeoutMs: number;
+  lockTimeoutMs: number;
+  signal: AbortSignal;
+};
+
 @Injectable()
 export class DatabaseService implements OnModuleDestroy {
   private readonly client: ReturnType<typeof postgres>;
@@ -84,17 +91,30 @@ export class DatabaseService implements OnModuleDestroy {
     authUserId: string,
     work: (tx: DatabaseTransaction) => Promise<T>,
     isolationLevel?: 'repeatable read',
+    budget?: IdentityReadBudget,
   ): Promise<T> {
-    return runObservedDatabaseTransaction('identity_read', () =>
-      this.db.transaction(
-        async (tx) => {
-          await tx.execute(
-            sql`SELECT set_config('gymtrack.auth_user_id', ${authUserId}, true)`,
-          );
-          return work(tx);
-        },
-        { accessMode: 'read only', isolationLevel },
-      ),
+    return runTimedDatabaseTransaction<T, DatabaseTransaction>(
+      'identity_read',
+      (callback) => {
+        const transaction = (work: typeof callback) =>
+          this.db.transaction(work, { accessMode: 'read only', isolationLevel });
+        return budget ? withReadAcquisitionBudget(transaction, callback, budget) : transaction(callback);
+      },
+      async (tx) => {
+        await runObservedDatabaseTransaction('identity_bind', async () => {
+          if (budget) {
+            await tx.execute(sql`
+              SELECT set_config('gymtrack.auth_user_id', ${authUserId}, true),
+                set_config('statement_timeout', ${String(budget.statementTimeoutMs)}, true),
+                set_config('lock_timeout', ${String(budget.lockTimeoutMs)}, true)
+            `);
+          } else {
+            await tx.execute(sql`SELECT set_config('gymtrack.auth_user_id', ${authUserId}, true)`);
+          }
+        });
+        budget?.signal.throwIfAborted();
+        return work(tx);
+      },
     );
   }
 
@@ -104,13 +124,17 @@ export class DatabaseService implements OnModuleDestroy {
     authUserId: string,
     work: (tx: DatabaseTransaction) => Promise<T>,
   ): Promise<T> {
-    return runObservedDatabaseTransaction('identity_write', () =>
-      this.db.transaction(async (tx) => {
-        await tx.execute(
-          sql`SELECT set_config('gymtrack.auth_user_id', ${authUserId}, true)`,
-        );
+    return runTimedDatabaseTransaction<T, DatabaseTransaction>(
+      'identity_write',
+      (callback) => this.db.transaction(callback),
+      async (tx) => {
+        await runObservedDatabaseTransaction('identity_bind', async () => {
+          await tx.execute(
+            sql`SELECT set_config('gymtrack.auth_user_id', ${authUserId}, true)`,
+          );
+        });
         return work(tx);
-      }),
+      },
     );
   }
 
@@ -125,12 +149,14 @@ export class DatabaseService implements OnModuleDestroy {
   async withAnonymousWrite<T>(
     work: (tx: DatabaseTransaction) => Promise<T>,
   ): Promise<T> {
-    return runObservedDatabaseTransaction('anonymous_write', () =>
-      this.db.transaction(async (tx) => {
+    return runTimedDatabaseTransaction<T, DatabaseTransaction>(
+      'anonymous_write',
+      (callback) => this.db.transaction(callback),
+      async (tx) => {
         await tx.execute(sql`SET LOCAL statement_timeout = '5s'`);
         await tx.execute(sql`SET LOCAL lock_timeout = '2s'`);
         return work(tx);
-      }),
+      },
     );
   }
 
@@ -248,3 +274,33 @@ export class DatabaseService implements OnModuleDestroy {
 export type DatabaseTransaction = Parameters<
   Parameters<DatabaseService['db']['transaction']>[0]
 >[0];
+
+async function withReadAcquisitionBudget<T>(
+  transaction: (work: (tx: DatabaseTransaction) => Promise<T>) => Promise<T>,
+  work: (tx: DatabaseTransaction) => Promise<T>,
+  budget: IdentityReadBudget,
+): Promise<T> {
+  const deadline = performance.now() + budget.acquisitionTimeoutMs;
+  const signal = AbortSignal.any([budget.signal, AbortSignal.timeout(budget.acquisitionTimeoutMs)]);
+  signal.throwIfAborted();
+
+  let rejectAcquisition!: (reason: unknown) => void;
+  const acquisition = new Promise<never>((_, reject) => {
+    rejectAcquisition = reject;
+  });
+  const onAbort = () => rejectAcquisition(signal.reason);
+  signal.addEventListener('abort', onAbort, { once: true });
+  try {
+    return await Promise.race([
+      acquisition,
+      transaction((tx) => {
+        signal.removeEventListener('abort', onAbort);
+        signal.throwIfAborted();
+        if (performance.now() >= deadline) throw new Error('Read acquisition deadline exceeded');
+        return work(tx);
+      }),
+    ]);
+  } finally {
+    signal.removeEventListener('abort', onAbort);
+  }
+}

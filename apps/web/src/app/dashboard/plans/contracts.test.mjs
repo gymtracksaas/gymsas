@@ -142,7 +142,7 @@ test("a Plan read denial names the real reason and never an outage", () => {
 test("custom staff are offered no Plan write control, form or server action", async () => {
   // The list page offers Add plan only to an active Owner.
   const list = await readFile(new URL("./page.tsx", import.meta.url), "utf8");
-  assert.match(list, /const canWrite = result\.organization\.role === "owner"/);
+  assert.match(list, /const canWrite = organization\.role === "owner"/);
   // The creation page refuses a non-Owner before any API call.
   const create = await readFile(new URL("./new/screen.tsx", import.meta.url), "utf8");
   assert.match(create, /organization\.role !== "owner"/);

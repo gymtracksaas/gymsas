@@ -5,6 +5,7 @@ import request from 'supertest';
 
 import { AdminAuditService } from '../src/admin-provisioning/admin-audit.service.js';
 import { acquireOrganizationMutex } from '../src/admin-provisioning/organization-write-lock.js';
+import { CredentialGateService } from '../src/auth/credential-gate.service.js';
 import { SupabaseJwtGuard } from '../src/auth/supabase-jwt.guard.js';
 import { SupabaseJwtService } from '../src/auth/supabase-jwt.service.js';
 import { isImplementedAction } from '../src/authorization/implemented-actions.js';
@@ -261,7 +262,7 @@ beforeAll(async () => {
       { provide: RbacRolloutState, useValue: rollout },
       {
         provide: StaffRolesReadService,
-        useValue: new StaffRolesReadService(database, rollout),
+        useValue: new StaffRolesReadService(database, rollout, new CredentialGateService(database)),
       },
       {
         provide: StaffRolesWriteService,
@@ -790,6 +791,7 @@ describe('Owner role management through real restricted-role PostgreSQL (GYM-82/
     // A custom role grants catalogue actions, never role administration: the
     // role directory is structurally ungrantable.
     const before = await roleRows(atlas);
+    await api('customRoleStaff').get('/staff').expect(403).expect(forbiddenBody);
     await api('customRoleStaff').get('/staff-roles').expect(403).expect(forbiddenBody);
     await api('customRoleStaff').get('/staff-roles/permissions').expect(403).expect(forbiddenBody);
     await api('customRoleStaff').get(`/staff-roles/${id(999)}`).expect(403).expect(forbiddenBody);
@@ -832,6 +834,11 @@ describe('Owner role management through real restricted-role PostgreSQL (GYM-82/
       .expect(403).expect(forbiddenBody);
     await api('owner', id(999)).get('/staff-roles').expect(403);
     expect((await roleRows(rif)).length).toBe(before);
+  });
+
+  it('allows the suspended owner to read roles', async () => {
+    await api('suspendedOwner', suspendedOrg).get('/staff-roles')
+      .expect(200).expect('Cache-Control', 'private, no-store');
   });
 
   it('refuses to create in an inactive or provisioning organization', async () => {

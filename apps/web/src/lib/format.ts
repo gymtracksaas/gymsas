@@ -1,0 +1,32 @@
+export const MOROCCO_TIME_ZONE = "Africa/Casablanca";
+
+export function formatSiteDateTime(
+  instant: string | Date,
+  timeZone: string,
+  locale = "fr-MA",
+): string {
+  if (typeof instant === "string" && !/(?:Z|[+-]\d{2}:\d{2})$/i.test(instant)) return "";
+  const date = typeof instant === "string" ? new Date(instant) : instant;
+  if (!Number.isFinite(date.getTime())) return "";
+  try {
+    return new Intl.DateTimeFormat(locale, {
+      timeZone,
+      dateStyle: "short",
+      timeStyle: "medium",
+    }).format(date);
+  } catch (error) {
+    if (!(error instanceof RangeError)) throw error;
+    return "";
+  }
+}
+
+export function formatSiteDate(date: string): string {
+  const parts = /^(\d{4})-(\d{2})-(\d{2})$/.exec(date);
+  return parts ? `${parts[3]}/${parts[2]}/${parts[1]}` : "";
+}
+
+export function formatMad(amountMinor: string, separator: "," | "." = ","): string {
+  if (!/^\d+$/.test(amountMinor)) return "";
+  const digits = amountMinor.padStart(3, "0");
+  return digits.slice(0, -2) + separator + digits.slice(-2) + " MAD";
+}

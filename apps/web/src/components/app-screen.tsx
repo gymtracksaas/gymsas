@@ -25,7 +25,9 @@ export function AppScreen({
   title,
   lead,
   note,
+  lang,
   width = "narrow",
+  embedded = false,
   children,
 }: {
   eyebrow: string;
@@ -33,20 +35,24 @@ export function AppScreen({
   title?: string;
   lead?: string;
   note?: string;
+  lang?: string;
   width?: ScreenWidth;
+  embedded?: boolean;
   children: ReactNode;
 }) {
+  const Root = embedded ? "section" : "main";
+  const Heading = embedded ? "h2" : "h1";
   return (
-    <main className="flex min-h-screen flex-col justify-center bg-background px-4 py-10 text-foreground sm:px-6 sm:py-14">
+    <Root lang={lang} className={embedded ? "rounded-2xl border border-border bg-card p-5" : "flex min-h-screen flex-col justify-center bg-background px-4 py-10 text-foreground sm:px-6 sm:py-14"}>
       <div className={`mx-auto w-full ${WIDTH_CLASS[width]}`}>
         <div className="flex items-center justify-between gap-4">
           <p className="text-xs font-semibold uppercase tracking-[0.2em] text-primary">
             {eyebrow}
           </p>
-          <ThemeSwitch />
+          {!embedded && <ThemeSwitch />}
         </div>
         {title ? (
-          <h1 className="mt-3 text-2xl font-semibold tracking-tight sm:text-3xl">{title}</h1>
+          <Heading className="mt-3 text-2xl font-semibold tracking-tight sm:text-3xl">{title}</Heading>
         ) : null}
         {lead ? <p className="mt-3 leading-relaxed text-foreground/80">{lead}</p> : null}
         {note ? (
@@ -54,6 +60,6 @@ export function AppScreen({
         ) : null}
         <div className={title ? "mt-8" : "mt-6"}>{children}</div>
       </div>
-    </main>
+    </Root>
   );
 }

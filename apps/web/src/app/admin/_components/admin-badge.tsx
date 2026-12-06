@@ -1,5 +1,6 @@
 import type { ReactNode } from "react";
 
+import { Badge } from "@/components/ui/badge";
 import type { OrganizationStatus } from "@/lib/api/admin";
 
 import {
@@ -54,11 +55,11 @@ export function AdminBadge({
   children: ReactNode;
 }) {
   return (
-    <span className={`${ADMIN_BADGE_CLASS} ${badgeToneClassName(tone)}`}>
+    <Badge className={`${ADMIN_BADGE_CLASS} ${badgeToneClassName(tone)}`}>
       {glyph === undefined ? null : <span aria-hidden="true">{glyph}</span>}
       {children}
       {description === undefined ? null : <span className="sr-only">{description}</span>}
-    </span>
+    </Badge>
   );
 }
 

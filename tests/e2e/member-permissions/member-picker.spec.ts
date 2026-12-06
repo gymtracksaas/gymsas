@@ -5,6 +5,7 @@ import { noCustomActionsTest as test, expect } from "./journey-fixtures.ts";
 import { signIn, membershipMemberPicker } from "./browser-steps.ts";
 import { JOURNEY_FIXTURES, JOURNEY_SITES, LOCAL_WEB_URL } from "./local-harness.ts";
 
+// quarantine: #109 existing multi-step journey timeout override
 test.setTimeout(240_000);
 
 const owner = JOURNEY_FIXTURES.owner;
@@ -217,7 +218,7 @@ test("multi-word queries are explicit, rapid typing and delayed responses stay s
     await page.goto(creationUrl());
     await page.getByRole("combobox", { name: "Site", exact: true }).selectOption({ label: primary.name });
     const picker = membershipMemberPicker(page);
-    const listbox = page.getByRole("listbox", { name: "Active member" });
+    const listbox = page.locator('[data-gymtrack-member-picker] [data-slot="combobox-list"]');
 
     await test.step("a genuine full-name query explains the supported prefix behavior", async () => {
       await picker.fill(`${firstName} Picker`);
@@ -303,15 +304,16 @@ test("multi-word queries are explicit, rapid typing and delayed responses stay s
       const dialog = page.getByRole("dialog", { name: "Create membership" });
       await expect(dialog).toBeVisible();
       await dialog.getByRole("combobox", { name: "Site", exact: true }).selectOption({ label: primary.name });
-      await membershipMemberPicker(page).click();
-      await expect(listbox.getByRole("option").first()).toBeVisible();
-      const box = await listbox.boundingBox();
+      await dialog.getByRole("combobox", { name: "Active member", exact: true }).click();
+      const popup = page.locator("[data-gymtrack-member-picker]:visible");
+      await expect(popup.getByRole("option").first()).toBeVisible();
+      const box = await popup.boundingBox();
       expect(box).not.toBeNull();
       expect(box!.x).toBeGreaterThanOrEqual(0);
       expect(box!.y).toBeGreaterThanOrEqual(0);
       expect(box!.x + box!.width).toBeLessThanOrEqual(390);
       expect(box!.y + box!.height).toBeLessThanOrEqual(844);
-      await memberOption(page, `${firstName} Picker`).click();
+      await popup.getByRole("option", { name: `${firstName} Picker`, exact: false }).click();
       await expect.poll(() => submittedMemberId(page)).toBe(memberId);
     });
   } finally {

@@ -1,0 +1,149 @@
+# CI/CD, Git and shipping
+
+GitLab hosts `trackgym101/gymsas` with **Pipelines must succeed** enabled and
+skipped pipelines disallowed. Native GitLab jobs are disabled
+([.gitlab-ci.yml](../.gitlab-ci.yml)). GitHub Actions and Blacksmith provide the required
+validation. CircleCI triggers are paused. Use the
+[full GitHub validation procedure](#full-github-validation) to verify
+the exact revision before merging.
+
+## Full GitHub validation
+
+Run `pnpm ci:run --dry-run` to inspect the dispatch for the clean, pushed
+candidate. Run `pnpm ci:run --mr <iid> --watch` for a ready feature MR and
+`pnpm ci:run --watch` on the pushed `develop` or `main` revision (protected
+branches automatically default `report_status=false` so `GITLAB_STATUS_TOKEN`
+stays least-privilege `Developer` without hitting protected-branch HTTP 403).
+Use `--no-report` on feature branches for standalone evidence.
+Draft pushes do not dispatch validation (0 runner minutes on drafts).
+
+The [full GitHub workflow](https://github.com/EGA-BUILDS/gymtrack-ci-cd/actions/workflows/gymtrack-validation.yml)
+uses a hybrid free-tier runner split: `ubuntu-latest` runs `plan`,
+`delivery-validation`, `api-e2e-validation`, `validation-gate`, and
+`publish-gitlab-status`, while Blacksmith runs `web-validation` (`2vcpu`),
+`api-unit-validation` (`2vcpu`), `database-validation` (`2vcpu`),
+`candidate-catalog` (`2vcpu`), and `member-browser-validation` (4 shards on
+`4vcpu`). Browser shards reuse the validated `.next` and `apps/api/dist` builds
+from the same run.
+
+On feature branches, `plan` evaluates the complete diff against `develop` and
+skips a job only when the trusted plan proves the job is outside the change
+(docs-only, offline `scripts/delivery/**` / `scripts/observability/**` /
+`scripts/ci/**` / `scripts/tests/**` excluding `run-journeys.test.mjs`, and
+test-only scopes skip unneeded Blacksmith and `api-e2e-validation` stages; web-only
+and `tests/e2e`-only MRs also skip `api-e2e-validation`). Workflow, package,
+journey-runner, and ambiguous changes run the complete profile. Both protected
+branches (`develop` and `main`) run every validation job with zero skips when
+dispatched, including the 63-ID Auth/API smoke and full isolated PostgreSQL 17
+RLS acceptance. Use `node scripts/ci/collect-timings.mjs --github-run <MR>:<run-id>`
+for runner minutes and provider billing records for charges.
+
+The final `publish-gitlab-status` job uses the main-only
+`gitlab-status-publisher` environment and verifies the approved workflow
+revision (`workflowSha` pinned in
+[scripts/ci/github-shared-validation.mjs](../scripts/ci/github-shared-validation.mjs)),
+first attempt, job conclusions, and the live GitLab ref before publishing.
+Candidate jobs only receive the read-only checkout credential. The publisher
+checks out only `EGA-BUILDS/gymtrack-ci-cd` and does not run application code
+or share its caches. A failed validation cannot publish success.
+
+GitLab accepts a successful pipeline even if it contains only Vercel checks.
+Keep **Pipelines must succeed** and discussion merge requirements enabled.
+Verify the selected pipeline on the exact SHA and the corresponding GitHub run
+for each merge. If the gate fails after activation, disable status publication
+and restore CircleCI triggers when execution credits are available.
+
+## Record review or an owner exception
+
+Independent non-author human review of the exact source SHA is the default
+requirement (verify live GitLab approval rules via
+`glab api projects/trackgym101%2Fgymsas/approvals`; zero required approvals in
+GitLab does not waive team review). Any new push invalidates prior CI and
+review.
+
+- **Owner waiver (single `develop` MR):** Owner may explicitly waive review for
+  a specific `develop` MR; record MR number, exact SHA, and owner decision.
+- **Owner-authorized autonomous `develop` merges:** When the owner explicitly
+  authorizes autonomous merging into `develop` in the conversation:
+  1. Confirm exact-head `pnpm ci:run --mr <iid> --watch` passes and `Blacksmith / Gymtrack validation` is green on the selected GitLab pipeline.
+  2. Fail-closed pre-MR self-review ([agents/workflow.md](agents/workflow.md#4-self-review-docs-impact-and-merge-readiness)) passes with zero blocking defects.
+  3. SHA-protected merge into `develop` via GitLab API/UI (never `main`, never force merge).
+  4. Record `Owner-authorized autonomous develop merge (self-review only, no external reviewer) at SHA <sha>` in the MR review field.
+  5. Verify post-merge `pnpm ci:run --watch` on the merged `develop` SHA for app/SQL/tooling merges (skip redundant post-merge `develop` dispatch after pure docs-only or CI-script/pin-only merges; `develop` → `main` releases still require full unskipped `develop` and `main` validation).
+- **CI-001 initiative review policy (`#41`, tasks `#42`–`#50`, `develop` only):**
+  Qualifying MRs may use SOL 6.2 Low (`codex / gpt-6.2-sol`, `reasoningEffort: low`)
+  in a fresh review context as the independent technical gate (`APPROVED`/`PASS`,
+  zero unresolved P0/P1/P2 or acceptance-blocking P3 findings, max 2 substantive
+  rejections per task without owner recovery exception, SOL never edits/merges).
+  Record SOL identity, SHA, and verdict distinctly from human approval, and
+  verify post-merge `pnpm ci:run --watch` on `develop`.
+
+Production releases (`main`), hosted PROD migrations, and provider operations
+remain owner-controlled by default (see [production/rollout.md](production/rollout.md)
+and [standing authorization](../AGENTS.md#standing-authorization)).
+
+## Deployments, configuration, and SQL
+
+| Path | Current owner |
+| --- | --- |
+| DEV previews | Vercel Git integration on `develop` (independent of CI) |
+| PROD rollout | [production/rollout.md](production/rollout.md) and [production/database-release.md](production/database-release.md) |
+| Environment config | [`trackgym101/-gymsas-config`](https://github.com/trackgym101/-gymsas-config) (`main`, GitHub Actions) |
+| SQL migrations | [database-migrations.md](database-migrations.md) |
+| Delivery routes & internals | [delivery.md](delivery.md) |
+
+## Vercel Git deployments
+
+Both versioned project configs enable automatic Git deployments only for `develop`.
+Feature branches, including slash-named branches, and `main` do not trigger Git
+deployments. Protected `develop` receives changes through merge; both web and API
+then build for DEV. The GitLab merge gate remains required. Existing failed statuses on earlier commits are historical and are not
+cleared by this policy.
+
+After rollout, verify that a new feature revision creates no failing web or API
+Vercel deployment check and that both projects deploy the resulting merged
+`develop` SHA. The policy is versioned configuration, not proof of hosted behavior.
+To restore the prior branch policy, revert the configuration change on both
+projects through a reviewed MR; retain `main` Git suppression and the manual
+paired PROD staging procedure. See [Vercel Git configuration](https://vercel.com/docs/project-configuration/git-configuration).
+
+## CircleCI rollback workflows (paused)
+
+[.circleci/config.yml](../.circleci/config.yml) is retained as a paused rollback
+net and selects the workflow by push target when CircleCI triggers are restored.
+MR events, tags (`prod-v*`), and reserved branches
+(`ops/delivery-policy`, `ops/delivery-state`) select no workflow.
+
+| Push target | CircleCI workflow | Required jobs |
+| --- | --- | --- |
+| Feature branch | `pilot-validation` | `web-validation`, `api-unit-validation`, `api-e2e-validation`, `delivery-validation`, `database-validation`, `member-browser-validation`, `candidate-catalog`, `validation-gate` (**8 jobs**) |
+| `develop` | `develop-shared-validation` | `github-shared-validation` (dispatches exact GitLab SHA to [gymtrack-validation.yml](https://github.com/EGA-BUILDS/gymtrack-ci-cd/actions/workflows/gymtrack-validation.yml) on GitHub Actions + Blacksmith), `api-e2e-validation`, `delivery-validation`, `validation-gate` (**4 CircleCI jobs** + verified Actions run & receipts) |
+| `main` | `protected-branch-validation` | Six CircleCI validation jobs + `validation-gate` (**7 jobs**; no `candidate-catalog`) |
+
+### Verify CircleCI after rollback
+
+Use the rollback helpers (`scripts/ci/circleci-inspect.mjs`) only when CircleCI
+is reactivated:
+
+```sh
+pnpm ci:status
+pnpm ci:logs
+pnpm ci:evidence
+```
+
+When the rollback workflow is active, verify the exact MR source SHA:
+
+1. **Exact-head CI:** Complete canonical job set (`scripts/ci/circleci-evidence.mjs`)
+   terminal-success once from the same CircleCI pipeline/project, matching
+   `trigger_parameters.gitlab.checkout_sha`, `ref`, and `.circleci/config.yml`
+   revision, with valid GitLab head-pipeline status association. A green
+   `validation-gate` or Vercel preview status alone is never sufficient.
+2. **MR evidence:** Populate all fields in the
+   [MR template](../.gitlab/merge_request_templates/Default.md) (`Final source SHA`,
+   `GitHub Actions/Blacksmith run URL, pinned workflow SHA, and GitLab status association`,
+   `GitLab current-head pipeline/ref association`, and
+   `Independent reviewer and reviewed SHA`).
+3. **Rollback prerequisites:** When restoring CircleCI, enable branch-push
+   delivery (**Build Push and Merge Requests**) and keep **Auto-cancel redundant
+   workflows** disabled so exact merged `develop` and `main` validation runs are
+   never discarded.

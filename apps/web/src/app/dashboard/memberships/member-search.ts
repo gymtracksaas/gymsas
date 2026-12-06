@@ -7,7 +7,10 @@ import { narrowMemberSearchInput } from "./member-search-input";
 import { memberSearchPageValidator } from "./member-search-validation";
 import { MEMBER_SEARCH_LIMIT, type MemberSearchOption, type MemberSearchOutcome } from "./member-search-contract";
 
-export async function searchMembers(input: unknown): Promise<MemberSearchOutcome> {
+export async function searchMembers(
+  input: unknown,
+  signal?: AbortSignal,
+): Promise<MemberSearchOutcome> {
   const narrowed = narrowMemberSearchInput(input);
   if (!narrowed) {
     return { ok: false, message: "Check the member search and try again." };
@@ -25,6 +28,7 @@ export async function searchMembers(input: unknown): Promise<MemberSearchOutcome
   const result = await createCustomerApiRequester()({
     path: `/members?${parameters.toString()}`,
     organizationId,
+    ...(signal ? { signal } : {}),
     validateResponse: memberSearchPageValidator(
       organizationId,
       siteId,

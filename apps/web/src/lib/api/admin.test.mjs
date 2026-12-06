@@ -19,7 +19,6 @@ import {
   buildApproveApplicationBody,
   buildCreateOrganizationBody,
   buildCreateSiteBody,
-  buildOwnerInvitationBody,
   buildUpdateOrganizationBody,
   buildUpdateSiteBody,
   canRequestAdminActivation,
@@ -35,7 +34,6 @@ import {
   getAdminOrganizationReadiness,
   listAdminApplications,
   isAdminSessionFailure,
-  issueOwnerInvitation,
   listAdminOrganizations,
   listAdminSites,
   loadAdminOrganizationOverviews,
@@ -44,7 +42,6 @@ import {
   normalizeAdminApprovalView,
   normalizeAdminOrganization,
   normalizeAdminProvisioningState,
-  normalizeCreatedOwnerInvitation,
   normalizeOrganizationReadiness,
   normalizeOwnerInvitations,
   rejectAdminApplication,
@@ -868,48 +865,6 @@ test("readiness is read from the organization path", async () => {
 // Invitations
 // ===========================================================================
 
-test("issuing an invitation posts exactly {email} and surfaces the one-time token", async () => {
-  await withEnv(API_ENV, async () => {
-    const { fetcher, calls } = recorder({
-      [`https://api.example.test${ORG_PATH}/owner-invitations`]: json({ ...INVITATION, token: TOKEN }, 201),
-    });
-    const invitation = await issueOwnerInvitation("org-1", "  owner@example.test  ", {
-      fetcher,
-      resolveAuth: async () => authenticated,
-    });
-    assert.equal(invitation.token, TOKEN);
-    assert.deepEqual(JSON.parse(calls[0].init.body), { email: "owner@example.test" });
-    assert.deepEqual(Object.keys(JSON.parse(calls[0].init.body)), ["email"]);
-    assert.equal(calls[0].init.method, "POST");
-  });
-});
-
-test("the invitation body accepts nothing but a non-empty email", () => {
-  assert.deepEqual(buildOwnerInvitationBody("owner@example.test"), { email: "owner@example.test" });
-  assert.throws(() => buildOwnerInvitationBody("   "), AdminApiError);
-});
-
-test("issuing a replacement uses the same endpoint and is not a separate code path", async () => {
-  await withEnv(API_ENV, async () => {
-    const first = recorder({
-      [`https://api.example.test${ORG_PATH}/owner-invitations`]: json({ ...INVITATION, token: TOKEN }, 201),
-    });
-    const second = recorder({
-      [`https://api.example.test${ORG_PATH}/owner-invitations`]: json({ ...INVITATION, id: "inv-2", token: TOKEN }, 201),
-    });
-    await issueOwnerInvitation("org-1", "first@example.test", {
-      fetcher: first.fetcher,
-      resolveAuth: async () => authenticated,
-    });
-    const replaced = await issueOwnerInvitation("org-1", "second@example.test", {
-      fetcher: second.fetcher,
-      resolveAuth: async () => authenticated,
-    });
-    assert.equal(first.calls[0].url, second.calls[0].url);
-    assert.equal(replaced.id, "inv-2");
-  });
-});
-
 test("revoking posts to the top-level invitation path with the invitation id only", async () => {
   await withEnv(API_ENV, async () => {
     const { fetcher, calls } = recorder({
@@ -922,60 +877,10 @@ test("revoking posts to the top-level invitation path with the invitation id onl
   });
 });
 
-test("an invitation rejection never carries the raw token or the bypass secret", async () => {
-  await withEnv(API_ENV, async () => {
-    const { fetcher } = recorder({
-      [`https://api.example.test${ORG_PATH}/owner-invitations`]: json(
-        { message: "Organization already has an active Owner", error: "Conflict" },
-        409,
-      ),
-    });
-    const error = await issueOwnerInvitation("org-1", "owner@example.test", {
-      fetcher,
-      resolveAuth: async () => authenticated,
-    }).then(
-      () => null,
-      (caught) => caught,
-    );
-    assert.equal(error.status, 409);
-    assert.equal(
-      adminApiErrorMessage(error),
-      "That change conflicts with the organization's current setup. Review the readiness requirements and try again.",
-    );
-    assert.equal(
-      adminApiErrorMessage(error).includes("active Owner"),
-      false,
-      "backend message prose must never reach the Admin UI",
-    );
-    assert.equal(JSON.stringify(error).includes(BYPASS_SECRET), false);
-    assert.equal(JSON.stringify(error).includes(BEARER), false);
-  });
-});
-
-test("the issued invitation is validated: no token, no query token, no injection", () => {
-  const created = normalizeCreatedOwnerInvitation({ ...INVITATION, token: TOKEN });
-  assert.equal(created.token, TOKEN);
-  assert.equal(created.targetRole, "owner");
-
-  assert.throws(() => normalizeCreatedOwnerInvitation(INVITATION), AdminContractError);
-  assert.throws(
-    () => normalizeCreatedOwnerInvitation({ ...INVITATION, token: "abc?admin=1" }),
-    AdminContractError,
-  );
-  assert.throws(
-    () => normalizeCreatedOwnerInvitation({ ...INVITATION, token: "abc#frag" }),
-    AdminContractError,
-  );
-  assert.throws(
-    () => normalizeCreatedOwnerInvitation({ ...INVITATION, token: "" }),
-    AdminContractError,
-  );
-});
-
 test("a pending invitation listing carries no token field, even if the API sent one", () => {
   const invitations = normalizeOwnerInvitations([{ ...INVITATION, token: TOKEN }]);
   assert.deepEqual(invitations, [INVITATION]);
-  assert.equal("token" in invitations[0], false, "only issuance ever returns a raw token");
+  assert.equal("token" in invitations[0], false);
   assert.throws(() => normalizeOwnerInvitations({}), AdminContractError);
 });
 

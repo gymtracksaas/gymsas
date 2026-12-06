@@ -1,7 +1,14 @@
 import { reverseCash } from "../deadlines/checkout-actions";
 import { reverseValidationError } from "./contracts";
 
+interface ReversalAttempt {
+  readonly key: string;
+  readonly reason: string;
+  readonly pin: string | null;
+}
+
 export interface ReverseDialogState {
+  attempt: ReversalAttempt | null;
   open: boolean;
   done: boolean;
   notice: string;
@@ -9,6 +16,7 @@ export interface ReverseDialogState {
 }
 
 export const initialReverseDialogState: ReverseDialogState = {
+  attempt: null,
   open: false,
   done: false,
   notice: "",
@@ -16,7 +24,7 @@ export const initialReverseDialogState: ReverseDialogState = {
 };
 
 export function reverseDialogOpenToggled(state: ReverseDialogState, open: boolean, pending: boolean): ReverseDialogState {
-  if (pending) return state;
+  if (pending || (!open && state.attempt)) return state;
   if (!open) return { ...state, open: false, done: false, notice: "" };
   return { ...state, open: true };
 }
@@ -32,6 +40,7 @@ export function reversalPinSetupNeeded(state: ReverseDialogState, cashPinRequire
 export type ReversalOutcome =
   | { kind: "invalid"; notice: string }
   | { kind: "refused"; notice: string; pinDemanded: boolean }
+  | { kind: "uncertain"; notice: string; attempt: ReversalAttempt }
   | { kind: "recorded"; notice: string };
 
 const CODE_REQUIRED_NOTICE =
@@ -46,18 +55,22 @@ export async function submitReversal(args: {
   reason: string;
   pin: string | null;
   cashPinRequired: boolean;
+  lockedAttempt?: ReversalAttempt | null;
 }): Promise<ReversalOutcome> {
-  const invalid = reverseValidationError(args.reason, args.pin, args.cashPinRequired);
+  const attempt = args.lockedAttempt ?? { key: args.key, reason: args.reason.trim(), pin: args.pin };
+  const invalid = args.lockedAttempt ? null : reverseValidationError(attempt.reason, attempt.pin, args.cashPinRequired);
+  const uncertain = { kind: "uncertain", notice: CATCH_ALL_NOTICE, attempt } as const;
   if (invalid) return { kind: "invalid", notice: invalid };
   try {
-    const result = await reverseCash(args.organizationId, args.key, args.paymentId, args.reason.trim(), args.pin);
+    const result = await reverseCash(args.organizationId, attempt.key, args.paymentId, attempt.reason, attempt.pin);
     if (!result.ok) {
+      if (result.uncertain || args.lockedAttempt) return uncertain;
       return result.code === "CASH_CODE_REQUIRED"
         ? { kind: "refused", notice: CODE_REQUIRED_NOTICE, pinDemanded: true }
         : { kind: "refused", notice: result.message, pinDemanded: false };
     }
     return { kind: "recorded", notice: RECORDED_NOTICE };
   } catch {
-    return { kind: "refused", notice: CATCH_ALL_NOTICE, pinDemanded: false };
+    return uncertain;
   }
 }

@@ -30,7 +30,7 @@ export async function getRequestAuth(): Promise<VerifiedAuth> {
   return resolveRequestAuth(getVerifiedAuth);
 }
 
-export async function resolveRequestAuth(
+async function resolveRequestAuth(
   resolve: typeof getVerifiedAuth,
 ): Promise<VerifiedAuth> {
   try {

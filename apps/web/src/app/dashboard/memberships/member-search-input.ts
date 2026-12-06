@@ -1,7 +1,7 @@
 import { validUuid } from "../members/contracts.ts";
 
 import { MEMBER_SEARCH_MAX_QUERY } from "./member-search-contract.ts";
-export const MEMBER_SEARCH_MAX_OFFSET = 100_000;
+const MEMBER_SEARCH_MAX_OFFSET = 100_000;
 
 export interface MemberSearchInput {
   organizationId: string;

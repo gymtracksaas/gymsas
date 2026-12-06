@@ -51,20 +51,9 @@ function code(relativePath) {
   return stripComments(readSource(relativePath));
 }
 
-const FORMS = stripComments(
-  readFileSync(new URL("../../app/admin/admin-forms.tsx", import.meta.url), "utf8"),
-);
-
-/**
- * The segment-wide badge vocabulary, comment-stripped. It lives outside this
- * route now, because both Admin surfaces render it; `admin-badge.test.mjs` next
- * to it holds its behaviour.
- */
-function sharedBadge() {
-  return stripComments(
-    readFileSync(new URL("../../app/admin/_components/admin-badge-tone.ts", import.meta.url), "utf8"),
-  );
-}
+const FORMS = ["form-controls", "organization-forms", "site-forms", "revoke-owner-invitation-form"]
+  .map((name) => code(`_components/${name}.tsx`))
+  .join("\n");
 
 // ---------------------------------------------------------------------------
 // G2 — lifecycle status badge
@@ -344,9 +333,9 @@ test("revoke requires a second, explicit confirmation step", () => {
   const revoke = sectionOf(FORMS, "export function RevokeOwnerInvitationForm");
 
   // Step 1 is inert: a plain button, not the submit.
-  assert.match(revoke, /<button[\s\S]*?type="button"/);
+  assert.match(revoke, /<Button[\s\S]*?type="button"/);
   assert.match(revoke, /onClick=\{confirmation\.request\}/);
-  assert.match(revoke, />\s*Revoke invitation\s*\n?\s*<\/button>/);
+  assert.match(revoke, />\s*Revoke invitation\s*\n?\s*<\/Button>/);
 
   // The submit only exists after the reveal, behind an explicit confirm. The
   // submit itself lives in the shared prompt, so this form hands it the focus
@@ -382,7 +371,7 @@ test("suspending an organization requires a second, explicit confirmation step",
     false,
     "suspension must not be described as closing access for every member",
   );
-  assert.match(lifecycle, /<button[\s\S]*?onClick=\{confirmation\.request\}[\s\S]*?type="button"/);
+  assert.match(lifecycle, /<Button[\s\S]*?onClick=\{confirmation\.request\}[\s\S]*?type="button"/);
   // Suspend has exactly one submit in its own body — the activate branch — so a
   // suspension can never be committed from the first click.
   assert.equal(
@@ -444,21 +433,15 @@ test("the confirm control is described by its consequence sentence", () => {
   // merely printed somewhere above it in the same coloured box.
   assert.match(
     prompt,
-    /id=\{DESTRUCTIVE_CONSEQUENCE_ID\}[\s\S]*?\{consequence\}/,
+    /id=\{consequenceId\}[\s\S]*?\{consequence\}/,
     "the sentence of consequence needs an id to be pointed at",
   );
   assert.match(
     prompt,
-    /<button[\s\S]*?aria-describedby=\{DESTRUCTIVE_CONSEQUENCE_ID\}[\s\S]*?type="submit"/,
+    /<Button[\s\S]*?aria-describedby=\{consequenceId\}[\s\S]*?type="submit"/,
     "the confirm button must describe itself with the consequence",
   );
-  // One prompt is open at a time, so a single shared id is unambiguous: declared
-  // once, then used by the paragraph and pointed at by the button.
-  assert.equal(
-    (FORMS.match(/DESTRUCTIVE_CONSEQUENCE_ID/g) ?? []).length,
-    3,
-    "the id is declared once and used twice inside the shared prompt",
-  );
+  assert.match(prompt, /const consequenceId = useId\(\)/);
 });
 
 test("a confirmation prompt needs no dialog library, portal or focus trap", () => {
@@ -468,52 +451,10 @@ test("a confirmation prompt needs no dialog library, portal or focus trap", () =
   const prompt = sectionOf(adminForms, "function ConfirmationPrompt");
   assert.match(prompt, /<div\s+role="group"/);
   assert.equal(
-    /<[A-Z]/.test(prompt.slice(prompt.indexOf("return ("))),
+    /<(?!Button\b)[A-Z]/.test(prompt.slice(prompt.indexOf("return ("))),
     false,
-    "the inline confirmation prompt must use native elements",
+    "the inline prompt must use native elements and shared buttons",
   );
-});
-
-test("replacing an invitation states the consequence before the user commits", () => {
-  const form = sectionOf(FORMS, "export function OwnerInvitationForm");
-  const note = form.slice(0, form.indexOf("Issue Owner invitation"));
-
-  // The consequence is present *before* the submit that issues it.
-  assert.match(note, /Replacing stops the current\s+invitation from working/);
-  assert.match(note, /revokes the\s+pending one immediately/);
-  assert.match(note, /no longer let the\s+Owner in/);
-  // And it is programmatically associated with the button, not just above it.
-  assert.match(form, /aria-describedby=\{[\s\S]*?owner-invitation-replacement-note/);
-  assert.match(form, /Replace Owner invitation/);
-});
-
-test("the one-time link stays a client-side fragment: no query token in the Admin UI", () => {
-  const page = code("page.tsx");
-  const badge = sharedBadge();
-  const nav = code("_components/section-nav.tsx");
-  const sections = code("_components/workspace-sections.ts");
-
-  for (const [name, source] of Object.entries({ page, badge, nav, sections, adminForms: FORMS })) {
-    assert.equal(
-      /[?&]token=/.test(source),
-      false,
-      `${name} must never build or render a ?token= / &token= URL`,
-    );
-    assert.equal(
-      /token=/.test(source),
-      false,
-      `${name} must not spell a token query parameter at all`,
-    );
-  }
-
-  // The link is still built by the one canonical builder, on the client only.
-  assert.match(FORMS, /from "@\/lib\/api\/admin-invitation-link"/);
-  assert.match(FORMS, /buildOwnerInvitationLink\(\s*\n?\s*window\.location\.origin,/);
-  // The page adds no second link builder and never sees the token.
-  assert.equal(/buildOwnerInvitationLink/.test(page), false);
-  assert.equal(/token/.test(page), false, "the page must never handle the raw token");
-  // Nothing persists or logs it.
-  assert.equal(/localStorage|sessionStorage|console\./.test(FORMS), false);
 });
 
 // ---------------------------------------------------------------------------
@@ -551,7 +492,7 @@ test("the retired invitation page preserves pending details and revoke without o
     if (name === "next/link") return { default: ({ children, ...props }) => React.createElement("a", props, children) };
     if (name === "next/navigation") return { notFound: () => { throw new Error("Unexpected not found"); } };
     if (name === "@/lib/api/admin") return { ...admin, loadAdminOrganizationWorkspace: async () => ({ kind: "loaded", workspace }) };
-    if (name === "@/app/admin/admin-forms") return forms;
+    if (/^\.\/_components\/.*-forms?$/.test(name)) return forms;
     if (name.endsWith("workspace-sections")) return { WORKSPACE_SECTIONS };
     if (name.endsWith("admin-badge")) return { LifecycleStatusBadge: () => null, ReadinessBadge: () => null };
     if (name.endsWith("section-nav")) return { SectionNav: () => null };
@@ -570,24 +511,6 @@ test("the retired invitation page preserves pending details and revoke without o
   const empty = await render();
   assert.match(empty, /New Owner invitations are retired/);
   assert.doesNotMatch(empty, /legacy@example.test|Revoke invitation|Pending invitations/);
-});
-
-test("the invitation panel never persists or logs the raw token", () => {
-  const result = sectionOf(FORMS, "function OwnerInvitationResult");
-  assert.equal(/localStorage|sessionStorage|indexedDB|document\.cookie/.test(result), false);
-  assert.equal(/console\.(log|warn|error|info|debug)/.test(result), false);
-  // Still a fragment on the browser origin, never a query string.
-  assert.match(
-    result,
-    /buildOwnerInvitationLink\(\s*window\.location\.origin,\s*invitation\.token/,
-  );
-  assert.equal(/[?&]token=/.test(result), false);
-  // The one builder of the link lives in the shared, dependency-free module.
-  const link = readFileSync(
-    new URL("../../lib/api/admin-invitation-link.ts", import.meta.url),
-    "utf8",
-  );
-  assert.match(link, /#token=\$\{token\}/);
 });
 
 // ---------------------------------------------------------------------------

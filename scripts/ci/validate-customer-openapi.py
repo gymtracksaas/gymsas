@@ -17,6 +17,7 @@ DEFAULT_SPEC = "docs/customer-domain-api-contract.yaml"
 SPECS = sys.argv[1:] or [DEFAULT_SPEC]
 ROOT = Path(__file__).resolve().parents[2]
 TRACKED = {
+    "admin-organizations-api.yaml",
     "customer-domain-api-contract.yaml",
     "payment-periods-api.yaml",
     "demo-requests-api.yaml",
@@ -207,7 +208,7 @@ def validate_customer():
         "/members", "/members/{memberId}", "/members/register-and-collect",
         "/membership-plans", "/membership-plans/{planId}",
         "/memberships", "/memberships/{membershipId}",
-        "/membership-deadlines", "/membership-deadlines/export",
+        "/dashboard-overview", "/membership-deadlines", "/membership-deadlines/export",
     ])
     check(paths == expected, f"path set mismatch: {paths}")
     check(not any(p.startswith("/v1") for p in paths), "/v1 prefix found")
@@ -241,7 +242,7 @@ def validate_customer():
                 check("409" in responses, f"{label}: missing 409")
                 check(op["requestBody"]["required"] is True,
                       f"{label}: requestBody not required")
-    check(ops == 15, f"expected 15 operations, found {ops}")
+    check(ops == 16, f"expected 16 operations, found {ops}")
 
     # --- query allowlists --------------------------------------------------------
     def params(path, method):
@@ -253,6 +254,17 @@ def validate_customer():
           f"plan list query keys: {params('/membership-plans', 'get')}")
     check(params("/memberships", "get") == ["effectiveStatus", "include", "limit", "memberId", "offset", "siteId", "status"],
           f"membership list query keys: {params('/memberships', 'get')}")
+    check(params("/dashboard-overview", "get") == [], "overview accepts no query parameters")
+    media = doc["paths"]["/dashboard-overview"]["get"]["responses"]["200"]["content"]
+    check(set(media) == {"application/x-ndjson"}, "overview streams NDJSON")
+    overview = resolve(media["application/x-ndjson"]["x-ndjson-line-schema"])
+    check(overview["minProperties"] == overview["maxProperties"] == 1,
+          "each overview line carries exactly one section")
+    check(set(overview["properties"]) == {"upcoming", "expired", "summary"},
+          "overview section names")
+    check(not overview.get("required") and all(
+        {"type": "null"} in section["oneOf"] for section in overview["properties"].values()
+    ), "overview sections support omission and null")
     check(params("/membership-deadlines", "get") == ["limit", "offset", "siteId", "view"],
           "deadline list query keys")
     check(params("/membership-deadlines/export", "get") == ["siteId", "view"],

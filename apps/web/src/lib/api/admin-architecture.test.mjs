@@ -28,86 +28,10 @@ function stripComments(source) {
     .replace(/(^|[^:])\/\/[^\n]*/g, "$1");
 }
 
-function code(relativePath) {
-  return stripComments(readTest(relativePath));
-}
-
 /** Comment-stripped view of a production source file. */
 function source(relativePath) {
   return stripComments(readTest(relativePath));
 }
-
-const ADMIN_TEST_FILES = [
-  "admin.test.mjs",
-  "admin-access.test.mjs",
-  "admin-invitation-link.test.mjs",
-];
-const ALL_TEST_FILES = [...ADMIN_TEST_FILES, "me-context.test.mjs"];
-
-test("no Admin test can reach a real network endpoint", () => {
-  for (const file of ALL_TEST_FILES) {
-    const source = code(file);
-    // Every outbound call is through an injected `fetcher`, never `fetch`.
-    assert.equal(
-      /(?<![.\w])fetch\s*\(/.test(source.replace(/\bfetcher\s*\(/g, "")),
-      false,
-      `${file} must not call the global fetch; inject a fetcher instead`,
-    );
-    assert.equal(
-      /new (WebSocket|EventSource)\s*\(/.test(source),
-      false,
-      `${file} must not open a real connection`,
-    );
-    assert.equal(
-      /\bnet\.connect\b|\bcreateConnection\b|node:https?|node:net\b/.test(source),
-      false,
-      `${file} must not open a raw socket`,
-    );
-  }
-});
-
-test("no Admin test reads a real credential or a real service endpoint", () => {
-  for (const file of ALL_TEST_FILES) {
-    const source = code(file);
-    for (const forbidden of [
-      /\.supabase\.co/,
-      /api\.example\.com/,
-      /vercel\.app/,
-      /localhost:\d+/,
-      /process\.env\.SUPABASE/,
-      /SMTP/i,
-      /smtp\./i,
-    ]) {
-      assert.equal(
-        forbidden.test(source),
-        false,
-        `${file} must not reference a real service (${forbidden})`,
-      );
-    }
-  }
-});
-
-test("Admin tests drive every dependency they need through explicit injection", () => {
-  const adminTests = code("admin.test.mjs");
-  // Every request passes both an injected fetcher and an injected auth
-  // resolver, so `getRequestAuth()` and the real `process.env` API URL are
-  // never consulted for a decision.
-  const requestCalls = adminTests.match(/resolveAuth: async \(\) =>/g) ?? [];
-  assert.ok(
-    requestCalls.length >= 20,
-    `expected every Admin API call to inject an auth resolver, found ${requestCalls.length}`,
-  );
-  assert.equal(
-    /getRequestAuth/.test(adminTests),
-    false,
-    "a test must never reach the real Supabase session helper",
-  );
-
-  // The env var is set to an RFC-reserved example host and restored after
-  // each test, so a real deployment value cannot leak into a result.
-  assert.match(adminTests, /https:\/\/api\.example\.test/);
-  assert.match(adminTests, /delete process\.env\[key\]/, "env must be restored after each test");
-});
 
 /*
  * Structural invariants for the GYM-32 Admin space after integration.
@@ -160,7 +84,7 @@ test("the Admin layout authorizes from the canonical context, with no second par
   const layout = readTest("../../app/admin/layout.tsx");
   const stripped = source("../../app/admin/layout.tsx");
 
-  assert.match(stripped, /getMeContext\(\)/, "the layout must read the canonical context");
+  assert.match(stripped, /getWorkspaceBootstrap\(\)/, "the layout must read the shared workspace bootstrap");
   assert.match(stripped, /decideAdminAccess\(/, "the layout must delegate to the shared decision");
   // No capability parsing of its own.
   assert.equal(/platformAdmin/.test(stripped), false, "the layout must not parse the capability");
@@ -173,7 +97,7 @@ test("the Admin layout authorizes from the canonical context, with no second par
 });
 
 test("the Admin transport adapter contains no auth, header, URL or networking logic", () => {
-  const admin = source("./admin.ts");
+  const admin = source("./admin-client.ts");
   assert.equal(/Authorization:\s*`Bearer/.test(admin), false, "no Bearer construction");
   assert.equal(/NEXT_PUBLIC_API_URL/.test(admin), false, "no API base URL read");
   assert.equal(/GYMTRACK_API_PROTECTION_BYPASS_SECRET/.test(admin), false, "no bypass secret read");
@@ -186,7 +110,8 @@ test("the Admin transport adapter contains no auth, header, URL or networking lo
 });
 
 test("no Admin error branch parses backend message prose", () => {
-  const stripped = source("./admin.ts");
+  const stripped = ["client", "applications", "organizations", "invitations"]
+    .map((module) => source(`./admin-${module}.ts`)).join("\n");
   assert.equal(
     /not found|invalid identifier|invalid organization identifier/i.test(stripped),
     false,

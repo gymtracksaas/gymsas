@@ -6,18 +6,34 @@ export type UnexpectedErrorInput = {
   errorCode?: string;
   errorName?: string;
   pgCode?: string;
+  failureCode?: string;
+  operationId?: string;
+  fence?: number;
 };
 
 export type DatabaseOperationName =
   | 'identity_read'
   | 'identity_write'
-  | 'anonymous_write';
+  | 'anonymous_write'
+  | 'me_context'
+  | 'identity_bind'
+  | 'credential_onboarding'
+  | 'customer_scope'
+  | 'dashboard_upcoming'
+  | 'dashboard_expired'
+  | 'dashboard_cash_summary'
+  | 'staff_admin_scope_bind'
+  | 'payments_ledger';
+
+export type DatabaseTimingRecorder = (phase: 'acquire' | 'finish', elapsedMs: number) => void;
+
+export const skipDatabaseTiming: DatabaseTimingRecorder = () => undefined;
 
 export type TelemetryRuntime = {
   reportUnexpectedError(input: UnexpectedErrorInput): void;
   traceDatabaseOperation<T>(
     operation: DatabaseOperationName,
-    work: () => Promise<T>,
+    work: (recordTiming: DatabaseTimingRecorder) => Promise<T>,
   ): Promise<T>;
 };
 

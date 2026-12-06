@@ -93,12 +93,3 @@ export const parseRenewalResult: ResponseValidator<RenewalResult> = (value) => {
     receipt: parseReceiptSummary(row.receipt),
   };
 };
-
-export const renewalFailureMessages = {
-  CASH_CODE_REQUIRED: "Un code de caisse à 4 chiffres est requis. Rouvrez cette fenêtre pour saisir votre code, ou configurez-le d’abord.",
-  CASH_CODE_INVALID: "Code de caisse incorrect.",
-  CASH_CODE_LOCKED: "Trop de tentatives. Réessayez dans 15 minutes.",
-  REAUTH_REQUIRED: "Votre mot de passe n’a pas été confirmé.",
-  BUSINESS_CONFLICT: "La situation a changé. Vérifiez l’abonnement ou le reçu avant de recommencer.",
-  FORBIDDEN: "Vous ne pouvez pas effectuer cette opération.",
-} as const;

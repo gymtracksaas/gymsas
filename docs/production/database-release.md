@@ -1,8 +1,8 @@
 # Production database release
 
-**Status:** Owner-controlled procedure for the single PROD Supabase project. The supervised command requires verified PROD target and creator records before it can connect. The companion first-release specification owns the review, tag, Vercel staging and domain-promotion steps; this document owns the database steps and their evidence.
+**Status:** Owner-controlled procedure for the single PROD Supabase project. The supervised command requires verified PROD target and creator records before it can connect. Start from the [production rollout runbook](rollout.md) for the end-to-end release sequence; this document owns the detailed database controls, credential separation, and recovery rules.
 
-**Authority:** PROD SQL migrations, provider operations, deployments and promotions, merges to `main`, and hosted acceptance are never automatic. The owner controls release execution by default. Under [standing authorization](../../AGENTS.md#standing-authorization), an agent may execute reviewed steps only with explicit authorization in the conversation for the specific production release and only after meeting all applicable gates, target and creator checks, checksum and receipt rules, and credential requirements below. A dashboard query, a browser session or a submitted organization/site ID is never database write authorization.
+**Authority:** PROD SQL migrations, provider operations, deployments and promotions, merges to `main`, and hosted acceptance are never automatic. The owner controls release execution by default. Under [standing authorization](../../AGENTS.md#standing-authorization), an agent may execute the full rollout end-to-end once the user explicitly authorizes the specific production release in the conversation and the agent satisfies all hard gates below (target/creator verification, ordered SQL checksums, live baseline match, and runtime contract verification). A dashboard query, a browser session or a submitted organization/site ID is never database write authorization.
 
 **Vocabulary:** the *baseline* is the observed live PROD state at the moment the release is opened. The *candidate* is the reviewed app/config/SQL tuple on the tagged `main` SHA. The *published tuple* is the observed pairing of target, app SHA, config SHA, schema prefix, catalog digest and deployment ID. One release and one published tuple at a time.
 
@@ -13,13 +13,13 @@ Stop before step 1 if any row is false. Record the evidence, not just the assert
 | Gate | Evidence |
 |---|---|
 | DEV accepted and release record open | Issue/MR record naming the release owner, reviewed `main` SHA, protected tag, config revision and previous published tuple |
-| Protected validation of the exact merged SHA | CircleCI `protected-branch-validation` job set, checkout SHA and GitLab pipeline/ref association per [Git/CI shipping](../agents/git-ci-shipping.md) |
-| Independent exact-revision review | Reviewer and reviewed SHA per [REVIEW.md](../../REVIEW.md); merge itself is not acceptance |
+| Protected validation of the exact merged SHA | Full unskipped GitHub Actions + Blacksmith validation (`pnpm ci:run --watch`), pinned `workflowSha`, attempt 1, and exact `main` SHA per [Git/CI shipping](../ci-cd.md) |
+| Independent review or owner sign-off | Reviewer and reviewed SHA per [REVIEW.md](../../REVIEW.md), or the owner's explicit rollout authorization in the conversation when working solo |
 | Target identity verified | PROD entry in [environment registry](../environments.json) matches the active config repository and the live project |
 | Creator contract verified | Authorized read-only identity, role attributes, PostgreSQL major version and grantor observed and recorded in `scripts/db/prod-creator.json` |
 | Credentials separated and scoped | Distinct migration and runtime identities; deployment tokens scoped to protected jobs/environments; no credential in runtime config or release record |
-| Recovery proven | Backup/PITR available, a restore rehearsed, RTO and potential data loss measured |
-| Single controlled publisher | Merge and tag leave production domains untouched; competing auto-publish paths identified and denied; team-only access still enforced on both apps |
+| Migration validation & backup policy | DEV Supabase validation plus disposable PostgreSQL 17 CI (`pnpm test:database`) passed for the exact candidate. PROD runs on Supabase Free Tier (no managed PITR); for destructive, locking, or high-risk SQL, take a local `pg_dump` to a private operator directory before applying |
+| Single controlled publisher | Merge and tag leave production domains untouched; Vercel auto-assign is OFF on `main`; competing auto-publish paths identified and denied |
 
 ## 1. Record the baseline
 
@@ -42,7 +42,7 @@ The release operator performs the live read-only observations through the approv
 
 ## 2. Rehearse the migration before touching PROD
 
-Prepare migration artifacts on the feature branch before freezing the release SHA. Generate and review catalogs with the feature branch's CircleCI `candidate-catalog` job, register migration hashes with `pnpm db:register`, and commit the reviewed artifacts according to the [migration guide](../database-migrations.md).
+Prepare migration artifacts on the feature branch before freezing the release SHA. Generate and review catalogs with the feature branch's GitHub Actions + Blacksmith `candidate-catalog` job, register migration hashes with `pnpm db:register`, and commit the reviewed artifacts according to the [migration guide](../database-migrations.md).
 
 1. From the tagged release SHA, verify the committed SQL hashes and catalog artifacts against the release record. Restore or reconstruct the observed PROD baseline in a separate, authorized **disposable PostgreSQL 17** environment. Confirm its migration history and catalog match the recorded baseline before replaying the exact pending SQL in order. Compare the resulting catalog with the candidate's committed expectations and record the rehearsal evidence. If the candidate artifacts are missing or differ, stop and correct them through a new reviewed candidate and tag.
 
@@ -89,7 +89,7 @@ A staging deployment pointed at PROD **is** PROD. There is one database shared b
 
 4. Verify the staged pair before promotion: confirm the staged web calls the staged API (`NEXT_PUBLIC_API_URL` binding and server-only protection bypass), verify the restricted runtime against the applied catalog, and run the short team-owned fixture journey. A staged web calling the live API proves only that pairing.
 5. Promote in the reviewed order. Move API first only when the old web, including already-open tabs, works with the new API; otherwise use the reviewed maintenance path. Move web and API separately and re-check the actual domain targets after each move.
-6. After each step, observe `/health/database`, the restricted-runtime catalog and the affected success/denial paths; repeat the smoke on the real production addresses with team-only access. A Vercel rollback restores a build and its config, not the schema. An application rollback does not undo SQL or restore revoked privileges.
+6. After each step, observe `/health/database`, the restricted-runtime catalog (`verify-api-runtime.mjs`) and the affected success/denial paths; repeat the public and authenticated smoke on the real production addresses. A Vercel rollback restores a build and its config, not the schema. An application rollback does not undo SQL or restore revoked privileges.
 
 ## 5. Recover safely
 
@@ -109,8 +109,8 @@ Never rewrite applied SQL, bypass history with dashboard edits, reset the databa
 
 ## How PROD SQL is triggered
 
-`pnpm db:apply:prod` invokes the same supervised command. CircleCI validates the candidate and runs the disposable database rehearsal. The authorized release operator applies PROD separately. The command requires verified database target and creator records. Recheck the live baseline and recovery evidence for each release.
+`pnpm db:apply:prod` invokes the same supervised command. GitHub Actions + Blacksmith validates the candidate and runs the disposable database rehearsal. The authorized release operator applies PROD separately. The command requires verified database target and creator records. Recheck the live baseline and recovery evidence for each release.
 
 ## Completion evidence
 
-Keep one release record containing: baseline observations and their re-check; rehearsal environment, SQL/checksums, catalogs and recovery timings; credential-separation proof; the applied migration versions and secret-free receipt; the previous and final published tuples and actual domain targets; staging and live smoke results; team-only access checks; release owner, timestamp, decision and any stop or recovery action. Distinguish prepared, tested in rehearsal, applied, deployed and accepted. A documentation merge, CI pass or config receipt is none of these.
+Keep one secret-free release record in the **GitLab Release description** on the `prod-v*` tag (no `.factory/` sidecar ledger) containing: baseline observations and their re-check; DEV and disposable PostgreSQL validation (plus local `pg_dump` note for any high-risk SQL); credential-separation proof; the applied migration versions, checksums, and receipt summary; `verify-api-runtime.mjs` result; the previous and final published tuples and actual domain targets; staged and live public + authenticated smoke results; release operator, timestamp, decision and any stop or recovery action. Distinguish prepared, tested locally/in DEV, applied, deployed and accepted. A documentation merge, CI pass or config receipt is none of these.

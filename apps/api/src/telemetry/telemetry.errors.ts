@@ -63,7 +63,7 @@ export function attachSanitizedErrorMetadata(
   } catch {}
 }
 
-export function extractRecognizedPgCode(exception: unknown): string | undefined {
+function extractRecognizedPgCode(exception: unknown): string | undefined {
   const seen = new Set<unknown>();
   const queue: unknown[] = [exception];
   let visited = 0;

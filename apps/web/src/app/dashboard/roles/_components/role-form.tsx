@@ -1,5 +1,6 @@
 "use client";
 
+import { Button } from "@/components/ui/button";
 import Link from "next/link";
 import { useActionState, useState } from "react";
 
@@ -8,13 +9,20 @@ import {
   EMPTY_ROLE_FORM_STATE,
   isSelectablePermission,
   permissionAvailability,
-  permissionAvailabilityLabel,
   permissionGroupsOf,
   permissionRequirementLabel,
   roleListHref,
+  type PermissionAvailability,
   type RoleFormAction,
   type StaffRolePermissionCatalog,
 } from "../contracts";
+
+const AVAILABILITY_LABELS: Record<PermissionAvailability, string> = {
+  "owner-only": "Owner only",
+  unavailable: "Unavailable",
+  "not-activated": "Can be selected · Access unavailable",
+  active: "Available",
+};
 
 /**
  * The role creation form (GYM-82).
@@ -52,6 +60,7 @@ export function RoleForm({
   const [name, setName] = useState("");
   const [selected, setSelected] = useState<string[]>([]);
   const groups = permissionGroupsOf(catalog);
+  const labels = new Map(catalog.items.map(({ key, label }) => [key, label]));
 
   // The action echoes the values it was given: they are the record of the
   // last attempt, and they are what the form shows while an outcome is
@@ -103,10 +112,7 @@ export function RoleForm({
       <fieldset className="space-y-5 border-0 p-0" disabled={blocked}>
         <legend className="text-sm font-medium text-foreground">Permissions</legend>
         <p className="text-xs text-muted-foreground">
-          Nothing is selected to begin with. A permission only grants access once its
-          operation is implemented and activated for this deployment, so a stored
-          permission may still describe nothing that works yet. Where an operation
-          needs another permission as well, that is stated below it.
+          Select the permissions this role needs, including any listed requirements.
         </p>
         {groups.map((group) => (
           <fieldset className="rounded-xl border border-border bg-card p-4" key={group.group}>
@@ -115,11 +121,12 @@ export function RoleForm({
               {group.permissions.map((permission) => {
                 const selectable = isSelectablePermission(permission);
                 const availability = permissionAvailability(permission);
-                const requirement = permissionRequirementLabel(permission);
+                const requirement = permissionRequirementLabel(permission, labels);
                 const id = `permission-${permission.key}`;
                 return (
                   <li className="flex items-start gap-3" key={permission.key}>
                     <input
+                      aria-describedby={`${id}-description`}
                       checked={selected.includes(permission.key)}
                       className="mt-1 h-4 w-4 shrink-0 rounded border-border bg-background text-primary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:opacity-60"
                       disabled={!selectable}
@@ -133,17 +140,13 @@ export function RoleForm({
                       <label className="block text-sm text-foreground" htmlFor={id}>
                         {permission.label}
                       </label>
-                      <span className="mt-0.5 block text-xs text-muted-foreground">
-                        {permission.key} · {permissionAvailabilityLabel(availability)}
+                      <span className="mt-0.5 block space-y-0.5 text-xs" id={`${id}-description`}>
+                        <span className="block text-muted-foreground">{AVAILABILITY_LABELS[availability]}</span>
+                        {requirement ? <span className="block text-foreground/80">{requirement}</span> : null}
+                        {permission.limitation ? (
+                          <span className="block text-muted-foreground">{permission.limitation}</span>
+                        ) : null}
                       </span>
-                      {requirement ? (
-                        <span className="mt-0.5 block text-xs text-foreground/80">{requirement}</span>
-                      ) : null}
-                      {permission.limitation ? (
-                        <span className="mt-0.5 block text-xs text-foreground/80">
-                          {permission.limitation}
-                        </span>
-                      ) : null}
                     </span>
                   </li>
                 );
@@ -180,13 +183,13 @@ export function RoleForm({
           {state.message}
         </p>
       ) : null}
-      <button className={FORM_SUBMIT_CLASS} disabled={blocked} type="submit">
+      <Button variant="unstyled" className={FORM_SUBMIT_CLASS} disabled={blocked} type="submit">
         {pending
           ? "Creating role…"
           : uncertain
             ? "Check roles before creating again"
             : "Create role"}
-      </button>
+      </Button>
     </form>
   );
 }

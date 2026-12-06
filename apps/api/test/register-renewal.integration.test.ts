@@ -84,6 +84,7 @@ async function businessRowCounts(org: string) {
 
 beforeAll(async () => {
   harness = await startCustomerPostgres({ isolation: 'template' });
+  await harness.admin`UPDATE app.sites SET timezone = 'America/Sao_Paulo' WHERE id = ${siteOne}`;
   await harness.admin`
     INSERT INTO auth.users VALUES (${collector}), (${limitedCollector}), (${noPlansCollector})`;
   await harness.admin`
@@ -454,7 +455,7 @@ describe('AC4 renewal options and atomic renewal', () => {
     const result = await api('owner')
       .post(`/membership-deadlines/${lateAgreementThree}/renewal`)
       .set('Idempotency-Key', 'ac4-renewal-free-00000001')
-      .send({ planId: freePlan, startDate: '2027-01-02', endDate: '2027-02-01', price: '0.00', collectCash: true })
+      .send({ planId: freePlan, startDate: '2099-03-02', endDate: '2099-04-01', price: '0.00', collectCash: true })
       .expect(201);
     expect(result.body.receipt).toMatchObject({ paymentId: null, exempt: true, amountMinor: '0' });
     const periods = await harness.admin`

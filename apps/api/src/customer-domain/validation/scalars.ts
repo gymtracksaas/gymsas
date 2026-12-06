@@ -14,7 +14,7 @@ export function organizationHeader(value: unknown): string {
   return uuid(value);
 }
 
-export const MAX_SEARCH_LENGTH = 100;
+const MAX_SEARCH_LENGTH = 100;
 
 /**
  * Bounded `q` search input for GET /members and GET /membership-plans.

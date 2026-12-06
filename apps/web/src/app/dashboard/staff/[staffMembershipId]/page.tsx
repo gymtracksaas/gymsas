@@ -10,7 +10,7 @@ import { ResetCashPinButton } from "../../payments/pin-controls";
 import { deactivateStaffAction } from "../actions";
 import { canDeactivateStaff, staffAccountRoleLabel, staffDisplayLabel, staffListHref, staffMemberResponseValidator, staffRoleDetailLabel, staffStateLabel, validUuid, type StaffMember } from "../contracts";
 import { staffRolePageResponseValidator, type StaffRolePage } from "../../roles/contracts";
-import { selectedStaffOrganization } from "../workspace";
+import { selectedOrganization } from "@/app/dashboard/_lib/selected-organization";
 
 export const dynamic = "force-dynamic";
 
@@ -19,7 +19,7 @@ export default async function StaffDetailPage({ params, searchParams }: {
   searchParams: Promise<{ organization?: string | string[] }>;
 }) {
   const [{ staffMembershipId }, query] = await Promise.all([params, searchParams]);
-  const selection = await selectedStaffOrganization(query.organization, `/dashboard/staff/${encodeURIComponent(staffMembershipId)}`);
+  const selection = await selectedOrganization(query.organization, `/dashboard/staff/${encodeURIComponent(staffMembershipId)}`);
   if ("failure" in selection) return <StaffFailure failure={selection.failure} />;
   if (typeof selection.organizationId !== "string") return <StaffFailure failure="validation" />;
   if (!validUuid(staffMembershipId)) return <StaffFailure failure="not-found" />;
@@ -46,6 +46,9 @@ export default async function StaffDetailPage({ params, searchParams }: {
     .map((siteId) => organization.sites.find((site) => site.id.toLowerCase() === siteId.toLowerCase())?.name)
     .filter((name): name is string => typeof name === "string");
   const deactivated = staff.status === "deactivated";
+  const siteAccess = staff.role === "owner" && !deactivated
+    ? "All sites · Owner"
+    : activeSites.join(", ") || "No site access";
   const listHref = staffListHref(result.organizationId);
 
   return (
@@ -81,7 +84,7 @@ export default async function StaffDetailPage({ params, searchParams }: {
           <Detail label="Access" value={deactivated ? "Revoked" : "Active"} />
           <Detail label="Auth account" value={staff.authUserId} />
           <Detail label="Staff membership" value={staff.id} />
-          <Detail label="Site access" value={activeSites.length ? activeSites.join(", ") : "No site access"} />
+          <Detail label="Site access" value={siteAccess} />
           <Detail label="Deactivated at" value={staff.revokedAt ?? "Not deactivated"} />
         </dl>
 

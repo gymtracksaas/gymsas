@@ -15,10 +15,17 @@ Refs #<iid>
 
 **Multi-session / handoff note (when applicable):** Exact HEAD SHA, owned fixtures/processes, and next concrete action.
 
+## Docs impact
+
+<!-- Update owning docs in this same MR whenever commands, workflows, CI, migrations, API contracts or user journeys change (see docs/agents/workflow.md#docs-impact-trigger-map). Write "None — <reason>" only when no documented surface changed. -->
+
+- Owning docs updated:
+- If none, why no doc update is required:
+
 ## Validation and review
 
 - Final source SHA:
-- CircleCI workflow/config revision and application/database job links:
+- GitHub Actions/Blacksmith run URL, pinned workflow SHA, and GitLab status association:
 - GitLab current-head pipeline/ref association:
 - Independent reviewer and reviewed SHA, or explicit owner exception for this MR and SHA:
 - Local checks and checks not run:

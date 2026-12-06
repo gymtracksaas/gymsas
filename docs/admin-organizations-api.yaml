@@ -1,0 +1,61 @@
+openapi: 3.1.0
+info:
+  title: Gymtrack Legacy Admin Organization List
+  version: 1.0.0
+servers:
+  - url: /v1
+security:
+  - bearerAuth: []
+paths:
+  /admin/organizations:
+    get:
+      operationId: listAdminOrganizations
+      deprecated: true
+      description: >
+        Platform Admin only. Use GET /v1/admin/organizations/summary for
+        paginated directory reads. The legacy array remains unpaginated
+        and ordered by name.
+      responses:
+        '200':
+          description: Full organization list
+          headers:
+            Cache-Control:
+              schema: {type: string, const: 'private, no-store'}
+            Deprecation:
+              description: Deprecation date as an HTTP structured field
+              schema: {type: string, const: '@1796428800'}
+            Link:
+              description: Link to the deprecation and migration guide
+              schema: {type: string}
+          content:
+            application/json:
+              schema:
+                type: array
+                items: {$ref: '#/components/schemas/Organization'}
+        '401':
+          description: Missing or invalid bearer identity or session invalidated by the credential gate
+        '403':
+          description: Credential gate or live Platform Admin eligibility denied access
+        '503':
+          description: Credential status unavailable
+components:
+  securitySchemes:
+    bearerAuth:
+      type: http
+      scheme: bearer
+      bearerFormat: JWT
+  schemas:
+    Organization:
+      type: object
+      required: [id, name, slug, phone, email, currency, timezone, status, createdAt, updatedAt]
+      properties:
+        id: {type: string, format: uuid}
+        name: {type: string}
+        slug: {type: string}
+        phone: {type: [string, 'null']}
+        email: {type: [string, 'null']}
+        currency: {type: string}
+        timezone: {type: string}
+        status: {type: string, enum: [provisioning, active, suspended]}
+        createdAt: {type: string, format: date-time}
+        updatedAt: {type: string, format: date-time}

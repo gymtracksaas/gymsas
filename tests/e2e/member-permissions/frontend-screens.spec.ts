@@ -10,6 +10,7 @@ import {
   LOCAL_WEB_URL,
 } from "./local-harness.ts";
 
+// quarantine: #109 existing multi-step journey timeout override
 test.setTimeout(240_000);
 
 const owner = JOURNEY_FIXTURES.owner;
@@ -252,7 +253,7 @@ test("platform administration pages render for a Platform Admin", async ({ page,
       await expect(
         page.getByRole("navigation", { name: "Platform Admin" }).getByRole("link", { name: "Applications", exact: true }),
       ).toHaveCSS("text-decoration-line", "none");
-      for (const width of [390, 1280]) {
+      for (const width of [360, 375, 390, 1280]) {
         const height = width === 390 ? 844 : 800;
         for (const path of ["/admin/organizations", "/admin/organizations/new", "/admin/applications"]) {
           await expectContainedViewport(page, {
@@ -308,8 +309,8 @@ test("public screens render without an authenticated workspace", async ({ page }
     });
   }
 
-  for (const width of [390, 1280]) {
-    await page.setViewportSize({ width, height: width === 390 ? 844 : 800 });
+  for (const width of [360, 375, 390, 1280]) {
+    await page.setViewportSize({ width, height: width <= 390 ? 844 : 800 });
     for (const path of ["/", "/book-demo", "/login"]) {
       await page.goto(`${LOCAL_WEB_URL}${path}`);
       await expect
@@ -335,7 +336,33 @@ test("narrow viewport navigation, dialog focus and theme switching", async ({ pa
     await page.keyboard.press("Escape");
     await expect(dialog).toBeHidden();
     await expect(open).toBeFocused();
+    await open.click();
+    await expect(dialog).toBeVisible();
+    await page.mouse.click(382, 400);
+    await expect(dialog).toBeHidden();
+    await expect(open).toBeFocused();
   });
+
+  for (const width of [360, 375, 390]) {
+    await test.step(`contain keyboard focus and avoid page overflow at ${width}px`, async () => {
+      await page.setViewportSize({ width, height: 844 });
+      const trigger = page.getByRole("button", { name: "Open navigation", exact: true });
+      await trigger.focus();
+      await page.keyboard.press("Enter");
+      const navigation = page.getByRole("dialog", { name: "Navigation", exact: true });
+      await expect(navigation).toBeVisible();
+      await page.keyboard.press("Shift+Tab");
+      await expect.poll(() => navigation.evaluate(element => element.contains(document.activeElement))).toBe(true);
+      await page.keyboard.press("Tab");
+      await expect.poll(() => navigation.evaluate(element => element.contains(document.activeElement))).toBe(true);
+      await expect.poll(() =>
+        page.evaluate(() => document.documentElement.scrollWidth <= document.documentElement.clientWidth + 1),
+      ).toBe(true);
+      await page.keyboard.press("Escape");
+      await expect(navigation).toBeHidden();
+      await expect(trigger).toBeFocused();
+    });
+  }
 
   await test.step("navigate to a section and keep the dialog closed", async () => {
     await page.getByRole("button", { name: "Open navigation", exact: true }).click();
@@ -394,6 +421,20 @@ test("navigation and button-style links stay un-underlined in both themes", asyn
   await expect(manage.getByRole("link", { name: "Members", exact: true })).toHaveCSS("text-decoration-line", "none");
 });
 
+test("desktop sidebar restores its width after reloading", async ({ page }) => {
+  await page.setViewportSize({ width: 1280, height: 800 });
+  await signIn(page, owner);
+  await page.goto(dashboard("/dashboard"));
+  const sidebar = page.getByRole("complementary", { name: "Workspace sidebar" });
+  await sidebar.getByRole("button", { name: "Collapse sidebar" }).click();
+  await expect(sidebar).toHaveCSS("width", "76px");
+  await page.reload();
+  await expect(sidebar).toHaveCSS("width", "76px");
+  await sidebar.getByRole("button", { name: "Expand sidebar" }).click();
+  await page.reload();
+  await expect(sidebar).toHaveCSS("width", "248px");
+});
+
 test("staff routes do not overflow the document at mobile and desktop widths", async ({ page, acceptance }) => {
   const stamp = randomUUID().slice(0, 8);
   const organizationId = randomUUID();
@@ -436,8 +477,8 @@ test("staff routes do not overflow the document at mobile and desktop widths", a
     "/dashboard/deadlines",
     "/dashboard/payments",
   ];
-  for (const width of [390, 1280]) {
-    await page.setViewportSize({ width, height: width === 390 ? 844 : 800 });
+  for (const width of [360, 375, 390, 1280]) {
+    await page.setViewportSize({ width, height: width <= 390 ? 844 : 800 });
     for (const route of routes) {
       await test.step(`${route} at ${width}px`, async () => {
         await page.goto(route === "/dashboard/payments" ? ledgerUrl : dashboard(route));

@@ -1,4 +1,6 @@
-import { resolve } from 'node:path';
+import { relative, resolve } from 'node:path';
+
+export const PROOF_SCREENSHOT_PREFIX = 'proof:';
 
 export function summarize(report) {
   const tests = [];
@@ -98,4 +100,45 @@ export function assertJourneySelection(report, files) {
   const passed = new Set(summarize(report).tests.filter(test => test.status === 'expected' && test.results?.some(result => result.status === 'passed')).map(test => resolve(report.config.rootDir, test.file)));
   const missing = files.filter(file => !passed.has(resolve(file)));
   if (missing.length) throw new Error(`No test cases passed in selected file(s): ${missing.join(', ')}`);
+}
+
+export function pairProofScreenshots(baseAttempts = [], headAttempts = [], proofRoot = '') {
+  const entries = new Map();
+  const normalizePath = value => (proofRoot ? relative(proofRoot, value) : value).replaceAll('\\', '/');
+  function index(sideName, attempts) {
+    attempts.forEach((attemptEntry, idx) => {
+      const attempt = Number.isInteger(attemptEntry?.attempt) ? attemptEntry.attempt : idx + 1;
+      for (const attachment of attemptEntry?.attachments ?? []) {
+        if (
+          !attachment ||
+          typeof attachment.name !== 'string' ||
+          !attachment.name.startsWith(PROOF_SCREENSHOT_PREFIX) ||
+          attachment.contentType !== 'image/png' ||
+          typeof attachment.path !== 'string' ||
+          !attachment.path.length ||
+          (attachment.retry ?? 0) !== 0
+        ) continue;
+        const label = attachment.name.slice(PROOF_SCREENSHOT_PREFIX.length);
+        const project = typeof attachment.project === 'string' ? attachment.project : '';
+        const test = Array.isArray(attachment.test) ? attachment.test.map(String) : [];
+        const key = JSON.stringify([attempt, project, test, label]);
+        const current = entries.get(key) ?? { attempt, project, test, label, base: null, head: null };
+        current[sideName] = normalizePath(attachment.path);
+        entries.set(key, current);
+      }
+    });
+  }
+  index('base', baseAttempts);
+  index('head', headAttempts);
+  return [...entries.values()]
+    .map(entry => ({
+      ...entry,
+      status: entry.base && entry.head ? 'paired' : entry.base ? 'missing-head' : 'missing-base',
+    }))
+    .sort((a, b) =>
+      a.attempt - b.attempt ||
+      a.project.localeCompare(b.project) ||
+      a.test.join(' > ').localeCompare(b.test.join(' > ')) ||
+      a.label.localeCompare(b.label),
+    );
 }

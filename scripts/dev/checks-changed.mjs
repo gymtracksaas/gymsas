@@ -3,8 +3,11 @@ import { appendFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, realp
 import { isAbsolute, relative, resolve, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { parseArgs } from 'node:util';
+import { createRequire } from 'node:module';
 import { pnpmPath } from '../qa/pnpm-path.mjs';
 import { bashPath } from '../db/bash-path.mjs';
+
+const require = createRequire(import.meta.url);
 
 const root = resolve(import.meta.dirname, '../..');
 const usage = `node scripts/dev/checks-changed.mjs [--plan] [--json] [--base origin/develop]
@@ -17,22 +20,36 @@ function git(cwd, args) {
   return execFileSync('git', args, { cwd, encoding: 'utf8', maxBuffer: 32 * 1024 * 1024 });
 }
 
+export function resolveMergeBase(cwd, base) {
+  try {
+    return git(cwd, ['merge-base', 'HEAD', base]).trim();
+  } catch (error) {
+    throw new Error(`Cannot resolve Git merge base against ${base}: ${error.message}`);
+  }
+}
+
 export function changedPaths(cwd, base) {
-  const mergeBase = git(cwd, ['merge-base', 'HEAD', base]).trim();
+  const mergeBase = resolveMergeBase(cwd, base);
   const paths = new Set();
-  for (const args of [
-    ['diff', '--name-only', '-z', '--no-renames', mergeBase, 'HEAD', '--'],
-    ['diff', '--cached', '--name-only', '-z', '--no-renames', 'HEAD', '--'],
-    ['diff', '--name-only', '-z', '--no-renames', '--'],
-    ['ls-files', '--others', '--exclude-standard', '-z'],
-  ]) for (const path of git(cwd, args).split('\0').filter(Boolean)) paths.add(path);
+  try {
+    for (const args of [
+      ['diff', '--name-only', '-z', '--no-renames', mergeBase, 'HEAD', '--'],
+      ['diff', '--cached', '--name-only', '-z', '--no-renames', 'HEAD', '--'],
+      ['diff', '--name-only', '-z', '--no-renames', '--'],
+      ['ls-files', '--others', '--exclude-standard', '-z'],
+    ]) for (const path of git(cwd, args).split('\0').filter(Boolean)) paths.add(path);
+  } catch (error) {
+    throw new Error(`Cannot read Git changes against ${base}: ${error.message}`);
+  }
   return { mergeBase, paths: [...paths].sort() };
 }
+
+const serverBoundaryTest = 'apps/web/test-support/server-boundary.test.mjs';
 
 export function testKind(path) {
   if (/^scripts\/.+\.test\.mjs$/.test(path)) return 'node';
   if (/^apps\/web\/src\/.+\.test\.mjs$/.test(path)) return 'web';
-  if (path === 'apps/web/test-support/server-boundary.test.mjs') return 'node';
+  if (path === serverBoundaryTest) return 'node';
   if (/^apps\/api\/test\/.+\.integration\.test\.ts$/.test(path)) return 'database';
   if (/^apps\/api\/.+\.e2e-spec\.ts$/.test(path)) return 'http';
   if (/^apps\/api\/.+\.spec\.ts$/.test(path)) return 'api';
@@ -51,6 +68,7 @@ export function explicitPath(cwd, input) {
 }
 
 const scriptCompanionTests = {
+  'scripts/qa/run-journeys.mjs': ['scripts/tests/run-journeys.test.mjs'],
   'scripts/qa/build-provenance.mjs': ['scripts/tests/build-provenance.test.mjs'],
   'scripts/qa/journey-environment.mjs': ['scripts/tests/journey-environment.test.mjs'],
   'scripts/qa/journey-results.mjs': ['scripts/tests/journey-results.test.mjs'],
@@ -80,8 +98,6 @@ const scriptCompanionTests = {
   'scripts/ci/circleci-inspect.mjs': ['scripts/ci/circleci-inspect.test.mjs', 'scripts/ci/collect-timings.test.mjs'],
   'scripts/ci/trusted-process.mjs': ['scripts/db/apply-cutover-prefix.test.mjs', 'scripts/db/manual-receipt.test.mjs', 'scripts/delivery/inputs.test.mjs', 'scripts/delivery/privileged-entry.test.mjs'],
   'scripts/ci/assert-current-head.mjs': ['scripts/db/apply-steps.test.mjs', 'scripts/db/migration-candidate.test.mjs', 'scripts/db/workflow.test.mjs', 'scripts/delivery/coordinator.test.mjs', 'scripts/delivery/inputs.test.mjs', 'scripts/tests/ci.test.mjs', 'scripts/tests/delivery.test.mjs'],
-  'scripts/observability/otel-spike.mjs': ['scripts/tests/otel-spike-harness.test.mjs'],
-  'scripts/observability/otel-spike-queries.mjs': ['scripts/tests/otel-spike-queries.test.mjs'],
   'scripts/db/assert-current-develop.mjs': ['scripts/db/current-develop.test.mjs'],
   'scripts/db/assert-target.mjs': ['scripts/db/target.test.mjs', 'scripts/db/workflow.test.mjs'],
   'scripts/db/bash-path.mjs': ['scripts/dev/bash-path.test.mjs', 'scripts/db/test-isolated.test.mjs', 'scripts/db/workflow.test.mjs', 'scripts/dev/checks-changed.test.mjs'],
@@ -158,14 +174,14 @@ export function makePlan(cwd, options) {
     jobs.push({ files: selected, kind, program, cwd: directory, args });
   }
   const warnings = [];
-  if (!options.test.length && !files.length) warnings.push('No added/modified runnable test files. No tests were run; this is not a validation pass. Use --test for an existing regression test.');
+  if (!options.test.length && !files.length) warnings.push('No runnable tests selected. Use --test for an existing regression test.');
   if (changes.paths.some(path => !testKind(path) && !path.endsWith('.md'))) warnings.push('Non-test inputs changed. This selection does not prove caller coverage, compilation, browser behavior or database security. Record required focused acceptance separately; full suites stay in CI.');
   const removed = changes.paths.filter(path => testKind(path) && !existsSync(resolve(cwd, path)));
   if (removed.length) warnings.push(`Deleted test files are not runnable: ${removed.join(', ')}`);
-  return { base: options.base, mergeBase: changes.mergeBase, changed: changes.paths, files, jobs, decisions: commandDecisions(changes.paths, files), warnings, fullSuites: 'CI only', automaticInstall: false };
+  return { planOnly: Boolean(options.plan), base: options.base, mergeBase: changes.mergeBase, changed: changes.paths, files, jobs, decisions: commandDecisions(changes.paths, files, options), warnings, fullSuites: 'CI only', automaticInstall: false };
 }
 
-export function commandDecisions(paths, files) {
+export function commandDecisions(paths, files, options = {}) {
   const documentation = path => /^(docs\/.*\.md|(?:README|AGENTS|REVIEW|CONTEXT)\.md)$/.test(path);
   const docsOnly = paths.length > 0 && paths.every(documentation);
   const knownSourceInputs = paths.filter(path => !documentation(path)).every(path => /^(apps\/(api|web)\/|tests\/e2e\/|scripts\/).*\.(mjs|ts|tsx|css)$/.test(path));
@@ -183,7 +199,7 @@ export function commandDecisions(paths, files) {
     let status = 'REVIEW';
     let reason = shared ? 'Shared dependency/compiler inputs changed; assess affected scopes.' : 'Unknown inputs changed; assess this scope.';
     if (affected) {
-      status = 'RUN';
+      status = options['with-lint'] ? 'RUN' : 'SEPARATE';
       reason = 'Changed files in this scope require focused lint and applicable types.';
     } else if (docsOnly || (!shared && knownSourceInputs)) {
       status = 'SKIP';
@@ -192,10 +208,26 @@ export function commandDecisions(paths, files) {
     add(scope, status, reason, affected ? commands : []);
   }
   const browser = files.some(file => testKind(file) === 'playwright');
-  add('builds', browser ? 'RUN' : docsOnly || (files.length && paths.every(path => testKind(path))) ? 'SKIP' : 'REVIEW', browser ? 'Prepare production outputs once for the grouped journey; reuse verified outputs or build.' : docsOnly ? 'Documentation needs no application build.' : 'Unit/HTTP tests use source. Build only when compilation or runtime acceptance requires outputs.');
+  const fixtureBuild = files.includes(serverBoundaryTest);
+  if (browser) {
+    const reason = options['reuse-build']
+      ? 'Strict reuse requires verified production outputs; a missing or stale receipt fails the journey.'
+      : options.rebuild ? 'Rebuild production API and web outputs before the grouped journey.'
+      : 'Reuse verified production outputs or build API and web serially before the grouped journey.';
+    add('builds', options['reuse-build'] ? 'SKIP' : options.rebuild ? 'RUN' : 'CONDITIONAL', reason);
+    add('journey prerequisites', 'REQUIRED', 'Matching Playwright project/files/cases, installed dependencies and Chromium, PostgreSQL 17, and free local ports. globals.css can select the theme journey.');
+  } else if (!fixtureBuild) {
+    add('builds', docsOnly || (files.length && paths.every(path => testKind(path))) ? 'SKIP' : 'REVIEW', docsOnly ? 'Documentation needs no application build.' : 'Unit/HTTP tests use source. Build only when compilation or runtime acceptance requires outputs.');
+  }
+  if (fixtureBuild) add('fixture builds', 'RUN', 'The server-boundary test invokes Next builds for its fixtures and requires installed Next dependencies.');
   add('dependencies', manifestInputs ? 'RUN' : shared ? 'REVIEW' : 'SKIP', manifestInputs ? 'Manifest or lockfile inputs changed; verify lockfile/manifest consistency without mutating tracked files before push.' : shared ? 'Compiler/toolchain inputs changed. Diagnose dependency state; install only if required.' : 'Do not install routinely. Execution preflight blocks missing/stale dependencies without installing.', manifestInputs ? ['pnpm install --frozen-lockfile --lockfile-only'] : []);
   add('full suites', 'SKIP', 'Run in required CI; broaden locally only for an explicit diagnostic reason.');
   if (!docsOnly && paths.some(path => /(?:auth|permission|supabase|migration|schema|sql|database)/i.test(path))) add('security/database acceptance', 'REVIEW', 'Select real isolated database and permission/browser proof for the changed boundary; focused tests cannot waive it.');
+  const highDriftDocsTrigger = path => /^(?:\.circleci\/config\.yml|\.gitlab-ci\.yml|scripts\/(?:ci|db|dev)\/|supabase\/migrations\/|package\.json$|apps\/api\/src\/modules\/|apps\/(?:web|api)\/vercel\.json$|docs\/environments\.json$)/.test(path);
+  const hasDocUpdate = paths.some(path => documentation(path) || /^docs\/.*-api.*\.yaml$/.test(path) || /^apps\/(?:web|api)\/AGENTS\.md$/.test(path));
+  if (!docsOnly && !hasDocUpdate && paths.some(highDriftDocsTrigger)) {
+    add('docs impact', 'REVIEW', 'High-drift workflow, CI, migration, command or API module paths changed with no doc update. Check docs/agents/workflow.md#docs-impact-trigger-map and update owning docs in this MR.');
+  }
   return decisions;
 }
 
@@ -264,14 +296,30 @@ export async function main(argv) {
   const plan = makePlan(root, values);
   if (values.json) console.log(JSON.stringify(plan, null, 2));
   else {
+    if (values.plan) console.log('Plan only. No checks executed.');
     console.log(`Selected ${plan.files.length} test file(s) since ${values.base}. Full suites: CI only.`);
     for (const decision of plan.decisions) console.log(`${decision.status} ${decision.scope}: ${decision.reason}${decision.commands.length ? ` Commands: ${decision.commands.join(' ; ')}` : ''}`);
     for (const job of plan.jobs) console.log(JSON.stringify(job));
     for (const warning of plan.warnings) console.log(`NOTICE: ${warning}`);
+    if (plan.files.length > 0 && existsSync(resolve(root, 'scripts/test-delta.cjs'))) {
+      try {
+        const { parseTestDelta, formatAdvisory } = require(resolve(root, 'scripts/test-delta.cjs'));
+        const range = `${values.base}...HEAD`;
+        const diffText = git(root, ['diff', '-U0', '--no-color', '--no-renames', range]);
+        const addedFiles = git(root, ['diff', '--name-only', '--diff-filter=A', '--no-renames', range]).split('\n').map(s => s.trim()).filter(Boolean);
+        const delta = parseTestDelta(diffText, addedFiles);
+        if (delta.triggered) console.log(formatAdvisory(delta, range));
+      } catch {
+      }
+    }
   }
   const lintCommands = [...new Set(plan.decisions.filter((decision) => decision.status === 'RUN' && decision.scope !== 'dependencies').flatMap((decision) => decision.commands))];
   const verifyManifests = plan.decisions.some(decision => decision.scope === 'dependencies' && decision.status === 'RUN');
-  if (values.plan || (!plan.jobs.length && !(values['with-lint'] && lintCommands.length) && !verifyManifests)) return 0;
+  if (values.plan) return 0;
+  if (!plan.jobs.length && !lintCommands.length && !verifyManifests) {
+    console.log('No checks executed.');
+    return 0;
+  }
   if (!/^v24\.18\./.test(process.version)) throw new Error('Use the Node 24.18.x toolchain declared in package.json');
   const outputRoot = resolve(root, '.cache/focused-checks');
   mkdirSync(outputRoot, { recursive: true, mode: 0o700 });
@@ -294,14 +342,12 @@ export async function main(argv) {
       return code;
     }
   }
-  if (values['with-lint']) {
-    if (lintCommands.length) {
-      if (!pnpm) pnpm = pnpmPath();
-      for (const command of lintCommands) {
-        const parts = command.trim().split(/\s+/);
-        const code = await runCommand(process.execPath, [pnpm, ...parts.slice(1)], { cwd: root, timeout, log: resolve(output, 'with-lint.log') });
-        if (code) return code;
-      }
+  if (lintCommands.length) {
+    if (!pnpm) pnpm = pnpmPath();
+    for (const command of lintCommands) {
+      const parts = command.trim().split(/\s+/);
+      const code = await runCommand(process.execPath, [pnpm, ...parts.slice(1)], { cwd: root, timeout, env: { ...process.env, GYMTRACK_DIFF_BASE: values.base }, log: resolve(output, 'with-lint.log') });
+      if (code) return code;
     }
   }
   for (const job of plan.jobs) {

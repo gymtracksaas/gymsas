@@ -1,3 +1,4 @@
+import { CredentialGateService } from '../src/auth/credential-gate.service.js';
 import type { INestApplication } from '@nestjs/common';
 import { Test } from '@nestjs/testing';
 import { sql } from 'drizzle-orm';
@@ -188,7 +189,7 @@ async function buildApp(rollout: RbacRolloutState): Promise<INestApplication> {
       { provide: StaffWriteService, useValue: new StaffWriteService(database) },
       {
         provide: MeService,
-        useValue: new MeService(database, new PlatformAdminService(), rollout),
+        useValue: new MeService(new CredentialGateService(database), rollout),
       },
     ],
   }).compile();

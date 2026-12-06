@@ -2,6 +2,7 @@ import { identityContextOptions } from "./evidence.ts";
 import { randomUUID } from "node:crypto";
 import { expect, memberActionsTest as test } from "./journey-fixtures.ts";
 import type { Page } from "@playwright/test";
+import { captureProofScreenshot } from "../proof-screenshot.ts";
 import {
   JOURNEY_FIXTURES,
   JOURNEY_ORGANIZATIONS,
@@ -13,6 +14,7 @@ import {
   expectNoAddMemberControl,
   membersUrl,
   newMemberUrl,
+  signIn,
 } from "./browser-steps.ts";
 
 const FIXTURE_PASSWORD = "local-fixture-password";
@@ -22,6 +24,15 @@ const OWNER_ONLY_KEYS = ["plans.create", "plans.update"] as const;
 const organizationId = JOURNEY_ORGANIZATIONS.primary.id;
 const primarySite = JOURNEY_SITES.primary;
 const secondarySite = JOURNEY_SITES.secondary;
+
+const apiTrackingTest = test.extend<{}, { webApiRequests: string[] }>({
+  webApiRequests: [[], { scope: "worker" }],
+  webApiResponseStatus: async ({ webApiRequests }, use) => {
+    await use(({ method, path }) => {
+      webApiRequests.push(`${method} ${path}`);
+    });
+  },
+});
 
 function rolesUrl(): string {
   return `/dashboard/roles?organization=${encodeURIComponent(organizationId)}`;
@@ -42,14 +53,7 @@ function staffDetailUrl(staffMembershipId: string): string {
 async function signInWithPassword(page: Page, email: string, password: string): Promise<void> {
   // This journey signs in repeatedly; /login redirects an existing session.
   await page.goto("/logout");
-  await page.goto("/login");
-  await page.getByLabel("Email", { exact: true }).fill(email);
-  await page.getByLabel("Password", { exact: true }).fill(password);
-  await page.getByRole("button", { name: "Sign in", exact: true }).click();
-  await expect(page, `sign-in reaches a workspace route for ${email}`).toHaveURL(
-    /\/(start|dashboard|select-organization)/,
-    { timeout: 30_000 },
-  );
+  await signIn(page, { email }, password);
 }
 
 function idFromDetailUrl(url: string): string {
@@ -142,6 +146,134 @@ function readStaffRow(
   };
 }
 
+apiTrackingTest("Staff details shows the viewed account's effective site access", async ({
+  page, browser, acceptance, webApiRequests,
+}, testInfo) => {
+  const { owner, manager, zeroSiteManager } = JOURNEY_FIXTURES;
+  const ownerAssignment = `staff_membership_id = '${owner.staffMembershipId}' AND site_id = '${primarySite.id}'`;
+  const siteAccess = page.locator("dl > div").filter({
+    has: page.getByText("Site access", { exact: true }),
+  }).locator("dd");
+
+  const staffContext = await browser.newContext(identityContextOptions());
+  try {
+    const staffPage = await staffContext.newPage();
+    await signIn(staffPage, manager);
+    await staffPage.goto(staffDetailUrl(owner.staffMembershipId));
+    await expect(staffPage.getByText("Only the gym Owner can manage staff.")).toBeVisible();
+  } finally {
+    await staffContext.close();
+  }
+
+  await signIn(page, owner);
+  await page.goto(staffDetailUrl(manager.staffMembershipId));
+  await expect(siteAccess).toHaveText(primarySite.name);
+  await page.goto(staffDetailUrl(zeroSiteManager.staffMembershipId));
+  await expect(siteAccess).toHaveText("No site access");
+
+  acceptance.harness.adminSql(`UPDATE app.site_assignments SET revoked_at = now() WHERE ${ownerAssignment}`);
+  try {
+    await page.goto(`/dashboard?organization=${organizationId}`);
+    await expect(page.getByRole("region", { name: owner.organizationName })
+      .getByText(/you can act in every site of this organization/i)).toBeVisible();
+    await page.goto(staffUrl());
+    webApiRequests.length = 0;
+    await page.locator(`a[href="${staffDetailUrl(owner.staffMembershipId)}"]`).click();
+    await expect(page.getByText("Owner (protected)", { exact: true })).toBeVisible();
+    await expect(siteAccess).toBeInViewport();
+    expect([...webApiRequests].sort()).toEqual([
+      `GET /staff/${owner.staffMembershipId}`,
+      "GET /v1/me/context",
+    ]);
+    await testInfo.attach("staff-detail-api-requests", {
+      body: JSON.stringify(webApiRequests),
+      contentType: "application/json",
+    });
+    await captureProofScreenshot(page, testInfo, "owner-staff-site-access", { fullPage: false });
+
+    await test.step("protected Owner site access is organization-wide", async () => {
+      await expect(siteAccess, "Owner details shows access to every site").toHaveText("All sites · Owner");
+    });
+    await expect(page.getByRole("heading", { name: "Deactivate staff access" })).toHaveCount(0);
+  } finally {
+    acceptance.harness.adminSql(`UPDATE app.site_assignments SET revoked_at = NULL WHERE ${ownerAssignment}`);
+  }
+});
+
+apiTrackingTest("Create role explains permission prerequisites in the same panel", async ({
+  page, webApiRequests,
+}, testInfo) => {
+  const { owner, manager } = JOURNEY_FIXTURES;
+  const createRoleUrl = `/dashboard/roles/new?organization=${organizationId}`;
+
+  await signIn(page, manager);
+  await page.goto(createRoleUrl);
+  await expect(page.getByText("Only the gym Owner can manage roles.")).toBeVisible();
+  await expect(page.getByRole("checkbox")).toHaveCount(0);
+
+  await signInWithPassword(page, owner.email, FIXTURE_PASSWORD);
+  await page.goto(rolesUrl());
+  await expect(page.getByRole("heading", { name: "Roles", exact: true })).toBeVisible();
+  webApiRequests.length = 0;
+  await page.getByRole("link", { name: "Create role" }).click();
+  const dialog = page.getByRole("dialog", { name: "Create a role" });
+  await expect(dialog).toBeVisible();
+  await expect(page).toHaveURL(createRoleUrl);
+
+  const viewMembers = dialog.getByRole("checkbox", { name: "View members", exact: true });
+  const addMembers = dialog.getByRole("checkbox", { name: "Add members", exact: true });
+  const permissionRow = (name: string) =>
+    dialog.locator("li").filter({ has: page.getByRole("checkbox", { name, exact: true }) });
+  const addMembersRow = permissionRow("Add members");
+  await expect(addMembers).not.toBeChecked();
+  await expect(addMembersRow).toBeVisible();
+  expect(webApiRequests).toContain("GET /staff-roles/permissions");
+  await testInfo.attach("create-role-api-requests", {
+    body: JSON.stringify(webApiRequests),
+    contentType: "application/json",
+  });
+  const initialRequests = [...webApiRequests];
+  await captureProofScreenshot(page, testInfo, "create-role-permissions", { fullPage: false });
+
+  await test.step("Owner reads the prerequisite next to Add members", async () => {
+    await expect(addMembersRow, "Add members uses the catalog prerequisite label")
+      .toContainText("Requires View members");
+  });
+  await expect(addMembersRow.getByText("Available", { exact: true })).toBeVisible();
+  await expect(addMembersRow).not.toContainText(/members\.(create|read)/);
+  await expect(addMembers).toHaveAccessibleDescription("Available Requires View members");
+
+  await viewMembers.focus();
+  await page.keyboard.press("Tab");
+  await expect(addMembers).toBeFocused();
+  await page.keyboard.press("Space");
+  await expect(addMembers).toBeChecked();
+  await expect(viewMembers).not.toBeChecked();
+
+  const viewPlans = dialog.getByRole("checkbox", { name: "View membership plans", exact: true });
+  const createPlans = dialog.getByRole("checkbox", { name: "Create membership plans", exact: true });
+  const editPlans = dialog.getByRole("checkbox", { name: "Edit membership plans", exact: true });
+  const viewMemberships = dialog.getByRole("checkbox", { name: "View memberships", exact: true });
+  await expect(permissionRow("Create membership plans").getByText("Owner only")).toBeVisible();
+  await expect(createPlans).toBeDisabled();
+  await expect(editPlans).toBeDisabled();
+  await expect(permissionRow("View membership plans")
+    .getByText("Can be selected · Access unavailable", { exact: true })).toBeVisible();
+  await viewPlans.focus();
+  await page.keyboard.press("Space");
+  await expect(viewPlans).toBeChecked();
+  await page.keyboard.press("Tab");
+  await expect(viewMemberships).toBeFocused();
+
+  const generatePeriods = dialog.getByRole("checkbox", { name: "Generate billing periods", exact: true });
+  await generatePeriods.scrollIntoViewIfNeeded();
+  await expect(viewMembers).not.toBeInViewport();
+  await expect(permissionRow("Generate billing periods"))
+    .toContainText("Requires View billing periods, View memberships, View members");
+  await expect(page).toHaveURL(createRoleUrl);
+  expect(webApiRequests).toEqual(initialRequests);
+});
+
 test.describe("Owner role and staff journeys govern member access", () => {
   test("Owner manages role changes, staff reassignment and live revocation", async ({
     page,
@@ -149,6 +281,7 @@ test.describe("Owner role and staff journeys govern member access", () => {
     acceptance,
     request,
   }) => {
+    // quarantine: #109 existing multi-step journey timeout override
     test.setTimeout(240_000);
     let roleOneId = "";
     let roleOneName = "";
@@ -309,7 +442,6 @@ test.describe("Owner role and staff journeys govern member access", () => {
 
           const freshPage = staffPage;
           await signInWithPassword(freshPage, staffEmail, temporaryPassword);
-          await freshPage.goto("/start");
           await expect(
             freshPage.getByRole("heading", { name: "Credential onboarding", exact: true }),
             "first sign-in requires the password change",
@@ -569,6 +701,7 @@ test.describe("Owner role and staff journeys govern member access", () => {
             page.getByText("Role and site access updated. New requests use the new grants immediately."),
             "confirmation acknowledges the applied change",
           ).toBeVisible({ timeout: 30_000 });
+          await expect(page.locator("dd").getByText(`Custom role: ${roleTwoName}`, { exact: true })).toBeVisible();
           const after = readStaffRow(queryRows, staffId);
           expect(after.customRoleId, "confirmed role is stored").toBe(roleTwoId);
           expect(after.sites, "confirmed sites replace the full set").toEqual([secondarySite.id]);

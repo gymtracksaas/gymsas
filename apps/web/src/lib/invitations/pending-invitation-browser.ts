@@ -29,6 +29,7 @@ import {
   captureInvitationFragment,
   type InvitationFragmentOutcome,
 } from "./fragment.ts";
+import { isLexicallyValidInvitationToken } from "./token.ts";
 
 function browserStorage(): PendingInvitationStore | null {
   if (typeof window === "undefined") return null;
@@ -47,6 +48,15 @@ function browserStorage(): PendingInvitationStore | null {
   });
 }
 
+function unavailablePendingInvitationStore(): PendingInvitationStore {
+  return {
+    capture: (token) => ({ captured: false, reason: isLexicallyValidInvitationToken(token) ? "storage-unavailable" : "malformed-token" }),
+    read: () => ({ status: "unreadable" }),
+    clear: () => {},
+    isExpired: () => true,
+  };
+}
+
 let store: PendingInvitationStore | null = null;
 let resolved = false;
 
@@ -59,7 +69,7 @@ function pendingInvitationStore(): PendingInvitationStore | null {
 }
 
 /** Fired on this tab whenever pending state is written or cleared. */
-export const PENDING_INVITATION_CHANGED_EVENT = "gymtrack:pending-invitation-changed";
+const PENDING_INVITATION_CHANGED_EVENT = "gymtrack:pending-invitation-changed";
 
 function notifyPendingInvitationChanged(): void {
   if (typeof window === "undefined") return;
@@ -116,10 +126,10 @@ export function subscribePendingInvitation(onStoreChange: () => void): () => voi
  * client component on mount, before any network behaviour.
  */
 export function captureInvitationFromLocation(): InvitationFragmentOutcome {
-  const activeStore = pendingInvitationStore();
-  if (!activeStore || typeof window === "undefined") {
+  if (typeof window === "undefined") {
     return { status: "absent" };
   }
+  const activeStore = pendingInvitationStore() ?? unavailablePendingInvitationStore();
   const outcome = captureInvitationFragment({
     getFragment: () => window.location.hash.replace(/^#/, ""),
     stripFragment: () => {

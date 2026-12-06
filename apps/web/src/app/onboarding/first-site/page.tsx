@@ -1,3 +1,4 @@
+import { onboardingLinkClass } from "@/components/ui/link-styles";
 import type { ReactNode } from "react";
 import { redirect } from "next/navigation";
 import { cookies } from "next/headers";
@@ -12,9 +13,6 @@ const blockedMessages = {
   site_exists: "This organization already has a site. A Platform Admin must review setup before activation.",
   already_completed: "Setup was already completed with different details. Check setup status to open your workspace.",
 };
-
-const LINK_CLASS =
-  "inline-flex items-center font-semibold text-primary underline decoration-primary/40 underline-offset-4 transition-colors hover:text-primary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-background";
 
 export const dynamic = "force-dynamic";
 
@@ -54,11 +52,11 @@ export default async function FirstSitePage() {
           </p>
           <div className="mt-5 flex flex-wrap items-center gap-x-5 gap-y-3">
             {result.kind === "denied" && result.credentialReview ? (
-              <a className={LINK_CLASS} href="/start">
+              <a className={onboardingLinkClass} href="/start">
                 Review credential onboarding
               </a>
             ) : result.kind === "unavailable" ? (
-              <a className={LINK_CLASS} href="/onboarding/first-site">
+              <a className={onboardingLinkClass} href="/onboarding/first-site">
                 Try again
               </a>
             ) : null}

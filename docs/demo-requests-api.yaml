@@ -3,10 +3,16 @@ info:
   title: Gymtrack public Book a Demo request API
   version: "1.0.0"
   description: |
-    The single public, unauthenticated Gymtrack operation. A visitor submits a
-    request for review; it is not an account, organization, staff membership,
-    role grant or scheduled appointment. It is new and unversioned; existing
+    The public, unauthenticated Book a Demo intake operation. A visitor submits
+    a request for review; it is not an account, organization, staff membership,
+    role grant or scheduled appointment. The route is unversioned; existing
     `/v1/admin/...` and `/v1/me/context` routes are unchanged.
+
+    Operational guards: 8 KiB pre-parse body cap on both web relay and API,
+    15-second browser deadline, PostgreSQL quotas (5 per address per 10 minutes,
+    60 globally per hour), and an atomic transaction writing the applicant row
+    plus a digest-only receipt separate from Admin-readable applicant data.
+    `/signup` redirects to `/invite/account`.
 
     Product decisions recorded with the owner on 2026-10-19:
     - D4: every distinct submission is stored; there is no email-based

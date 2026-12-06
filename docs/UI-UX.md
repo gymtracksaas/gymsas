@@ -8,8 +8,22 @@ shadcn/ui copies component source into this repository; we own that source.
 ## Where things belong
 
 - `apps/web/components.json` owns CLI paths and style configuration.
-- `apps/web/src/components/ui/` contains shadcn components. Start with Button,
-  Card, Input and Label; add others when a screen needs them.
+- `apps/web/src/components/ui/` contains the shared shadcn components and local
+  primitives. Use Button, FieldLabel, Input and NativeSelect for controls.
+  Use Alert for messages, Badge for labelled status, Skeleton for loading and
+  Table for tabular data. Use the shared Pagination for workspace lists.
+- Use Dialog for forms and confirmations. Its default and wide layouts open
+  from the bottom on mobile and center on desktop. Use Sheet for the mobile
+  navigation drawer. Provide an accessible title and verify initial focus,
+  Escape and focus restoration to the initiating control.
+- Use AsyncCombobox for searchable options. Keep permissions, endpoint queries,
+  result validation and option labels in the feature that owns the data.
+- Use 32px controls in dense rows, 40px controls for standard forms and 44px
+  controls for primary operational or touch actions. Use tabular numbers for
+  amounts, counts, dates and member numbers in tables and overview widgets.
+- Use `apps/web/src/lib/format.ts` for site-local dates and timestamps and for
+  MAD amounts in exact minor units. Format a calendar date as a date and
+  use the record’s site time zone for timestamps.
 - `apps/web/src/lib/utils.ts` exports `cn()` for merging conditional or supplied
   class names without conflicting Tailwind utilities.
 - `apps/web/src/app/globals.css` owns semantic theme tokens and radius.
@@ -40,6 +54,17 @@ shadcn/ui copies component source into this repository; we own that source.
 
 ## Visual and interaction rules
 
+- The login form announces “Signing in…” while submitting credentials and
+  “Opening workspace…” during navigation. On password sign-in, the dashboard
+  shows a loading shell while the browser checks for a pending staff invitation.
+  After one context request, the browser checks for a pending invitation again
+  before requesting the dashboard overview. The workspace navigation, shortcuts,
+  and member search render while the overview streams authorized sections. Both
+  deadline sections can finish while cash is loading. Each section has its own
+  loading and failure state. During
+  a context outage, the outage screen still detects invitations if credential
+  onboarding confirms access is ungated.
+
 - Use semantic classes such as `bg-background`, `text-foreground`, `bg-primary`,
   `text-muted-foreground`, `border-border` and `ring-ring` for new or migrated UI.
   Change theme values in global CSS rather than scattering raw colors, inline
@@ -56,6 +81,16 @@ shadcn/ui copies component source into this repository; we own that source.
 - Label inputs, associate inline errors with their fields, and expose pending
   state without false success or duplicate submission. Reuse current validation;
   installing shadcn does not require React Hook Form or Zod.
+- Returning from a member profile with the breadcrumb or Back to Members
+  restores the search, site, status and page carried from the Members list.
+  A profile opened directly returns to the default Members view.
+- In the Members action row, Set my cash code opens personal code setup.
+  Register & collect cash opens registration. The registration form uses the
+  same English setup label when it asks for a cash code.
+- Staff details shows organization-wide site access for the protected Owner.
+  For other staff accounts, it shows their assigned site names or No site access.
+- Create role displays catalog task names, availability and prerequisites together.
+  Requirements are explained beside the checkbox and never selected automatically.
 - Preserve component accessibility props, ARIA relationships, keyboard handling,
   focus visibility and dialog focus restoration. Give icon-only buttons an
   accessible name. Use `lucide-react` icons with consistent sizing, normally
@@ -72,14 +107,21 @@ shadcn/ui copies component source into this repository; we own that source.
 ## Vercel UI SDK pilot
 
 `@ui-sdk/react` and `@ui-sdk/core` are approved for behaviours that the installed
-shadcn/Radix controls do not provide cleanly. The first and currently only use is
-the asynchronous member picker on membership creation
-(`dashboard/memberships/_components/member-combobox.tsx`). It is headless, so
-style it with the same semantic tokens; do not add its CSS or a second component
-library. Compare any further proposed use against the installed shadcn/Radix
-component first, and keep server authorization and the Server Action contract in
-the existing request path. The evaluation and boundaries are recorded in
-[the frontend design system](implementation/frontend-design-system.md).
+shadcn/Radix controls do not provide cleanly. The asynchronous membership member
+picker and cash-ledger collector picker use these headless controls. Style them
+with the same semantic tokens and keep their CSS and additional component
+libraries out of the app. Compare any further proposed use against the installed
+shadcn/Radix component first, and keep server authorization and any Server Action
+contract in the existing request path.
+
+The cash-ledger collector picker cancels a superseded search through the web
+route to the API fetch. The picker displays results for the current search and
+keeps the existing error and retry state for a failed current request.
+
+In Add membership, a blank plan search with no active results prompts the Owner
+to manage plans and asks other staff to contact an Owner. A search with no matches
+offers Clear search, which keeps the dialog, selected site and member search.
+A plan load failure uses the membership error state.
 
 ## Design context and optional Impeccable workflow
 
@@ -99,8 +141,8 @@ templates, and keep `pnpm lint:standards` green on all UI edits.
 
 ## Verify and hand off
 
-Follow [focused checks](agents/testing-debugging.md#focused-checks) and the
-[shipping gate](agents/git-ci-shipping.md), rather than duplicating their rules
+Follow [focused checks](agents/testing.md#changed-test-runner-and-focused-checks) and the
+[shipping gate](ci-cd.md), rather than duplicating their rules
 here. For a changed journey, verify narrow and wide layouts, keyboard operation,
 labels/focus, pending and failure behavior, and each theme the journey supports.
 Record checks not run, including browser or shared-DEV acceptance. A successful
