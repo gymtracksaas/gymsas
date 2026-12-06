@@ -9,7 +9,8 @@ import { MembershipFailure } from "../_components/membership-state";
 import { canUpdateMembershipAtSite, membershipRelationLabel, membershipRelationsVerdict, validUuid, type MembershipMemberSummary, type MembershipPlanSummary, type MembershipRelationResult } from "../contracts";
 import { validateMembershipDetailRead } from "../validity";
 import { MembershipValidityView } from "../_components/membership-validity";
-import { selectedOrganization, membershipRefusalMessage } from "../workspace";
+import { selectedOrganization } from "@/app/dashboard/_lib/selected-organization";
+import { membershipRefusalMessage } from "../refusal-message";
 import { workspaceHref } from "../navigation";
 import { MEMBERSHIP_LINK } from "../_components/membership-list";
 
@@ -17,14 +18,14 @@ export const dynamic = "force-dynamic";
 
 export default async function MembershipDetailPage({ params, searchParams }: { params: Promise<{ membershipId: string }>; searchParams: Promise<{ organization?: string | string[] }> }) {
   const [{ membershipId }, query] = await Promise.all([params, searchParams]);
-  const selected = await selectedOrganization(query.organization, `/dashboard/memberships/${encodeURIComponent(membershipId)}`);
+  const request = createCustomerApiRequester();
+  const selected = await selectedOrganization(query.organization, `/dashboard/memberships/${encodeURIComponent(membershipId)}`, request);
   if ("failure" in selected) return <MembershipFailure failure={selected.failure} />;
   const organizationId = selected.organizationId;
   if (typeof organizationId !== "string" || !validUuid(organizationId) || !validUuid(membershipId)) return <MembershipFailure failure="validation" />;
-  const requestCustomerApi = createCustomerApiRequester();
-  const membershipResult = await requestCustomerApi({ path: `/memberships/${membershipId}?include=relations`, organizationId, validateResponse: validateMembershipDetailRead });
+  const membershipResult = await request({ path: `/memberships/${membershipId}?include=relations`, organizationId, validateResponse: validateMembershipDetailRead });
   if (!membershipResult.ok) {
-    return <MembershipFailure failure={membershipResult.failure} message={await membershipRefusalMessage(membershipResult.failure, organizationId, "read")} />;
+    return <MembershipFailure failure={membershipResult.failure} message={await membershipRefusalMessage(membershipResult.failure, organizationId, "read", {}, request)} />;
   }
   if (membershipResult.data.id.toLowerCase() !== membershipId.toLowerCase()) return <MembershipFailure failure="contract-error" />;
   const membership = membershipResult.data;

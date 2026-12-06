@@ -1,5 +1,6 @@
 "use client";
 
+import { Button } from "@/components/ui/button";
 import { useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
 import { Check, Loader2, RotateCw } from "lucide-react";
@@ -183,7 +184,7 @@ function InviteActions({
         }
         if (action.kind === "retry") {
           return (
-            <button
+            <Button variant="unstyled"
               key={`retry-${action.label}`}
               className={`${SECONDARY_ACTION_CLASS} gap-2`}
               type="button"
@@ -191,11 +192,11 @@ function InviteActions({
             >
               <RotateCw aria-hidden="true" className="size-4 shrink-0" />
               {action.label}
-            </button>
+            </Button>
           );
         }
         return (
-          <button
+          <Button variant="unstyled"
             key="accept"
             aria-busy={accepting}
             className={`${PRIMARY_ACTION_CLASS} gap-2`}
@@ -212,7 +213,7 @@ function InviteActions({
               <Check aria-hidden="true" className="size-4 shrink-0" />
             )}
             {accepting ? action.pendingLabel : action.label}
-          </button>
+          </Button>
         );
       })}
     </ActionRow>

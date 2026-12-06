@@ -131,9 +131,6 @@ const FIELD_DESCRIPTORS: Readonly<
   },
 };
 
-const CREATE_ORGANIZATION_FIELDS: readonly CreateOrganizationFieldDescriptor[] =
-  CREATE_ORGANIZATION_FIELD_NAMES.map((name) => FIELD_DESCRIPTORS[name]);
-
 /** Descriptor for one field, looked up by name rather than by array position. */
 export function organizationField(
   name: CreateOrganizationFieldName,

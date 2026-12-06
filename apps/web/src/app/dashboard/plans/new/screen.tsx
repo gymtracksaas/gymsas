@@ -1,3 +1,5 @@
+import { createCustomerApiRequester } from "@/lib/api/customer-api";
+import { workspaceLinkClass } from "@/components/ui/link-styles";
 import { FormCancelLink, FormDialogBody } from "@/app/dashboard/_components/dashboard-form-dialog";
 
 import { ActionLink } from "@/components/actions";
@@ -5,19 +7,18 @@ import { Card } from "@/components/ui/card";
 import { createPlanAction } from "../actions";
 import { PlanForm } from "../_components/plan-form";
 import { PlanFailure } from "../_components/plan-state";
-import { planWorkspace, ensurePlanSelection } from "../workspace";
+import { selectedOrganization } from "@/app/dashboard/_lib/selected-organization";
+import { planWorkspace } from "../plan-access";
 import { WorkspaceShell } from "../../_components/workspace-shell";
 
-
-const LINK_CLASS =
-  "inline-flex min-h-11 items-center text-sm font-semibold text-primary transition-colors hover:text-success-foreground focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-background focus-visible:outline-none";
 
 export async function NewPlanScreen({ searchParams, inDialog = false }: { inDialog?: boolean; searchParams: Promise<{ organization?: string | string[] }> }) {
   const FormWorkspace = inDialog ? FormDialogBody : WorkspaceShell;
   const params = await searchParams;
-  const selection = await ensurePlanSelection(params.organization, "/dashboard/plans/new");
-  if (selection) return <PlanFailure failure={selection.failure} />;
-  const workspace = await planWorkspace(params.organization);
+  const request = createCustomerApiRequester();
+  const selection = await selectedOrganization(params.organization, "/dashboard/plans/new", request);
+  if ("failure" in selection) return <PlanFailure failure={selection.failure} />;
+  const workspace = await planWorkspace(params.organization, request);
   if ("failure" in workspace) return <PlanFailure failure={workspace.failure} />;
   const organization = workspace.organization;
   const plansHref = `/dashboard/plans?organization=${encodeURIComponent(organization.id)}`;
@@ -44,7 +45,7 @@ export async function NewPlanScreen({ searchParams, inDialog = false }: { inDial
     <Card className="max-w-2xl gap-4 rounded-2xl p-5 sm:p-7">
       <PlanForm action={createPlanAction} organizationId={organization.id} />
       <div>
-        <FormCancelLink className={LINK_CLASS} href={plansHref}>Cancel</FormCancelLink>
+        <FormCancelLink className={workspaceLinkClass} href={plansHref}>Cancel</FormCancelLink>
       </div>
     </Card>
   </FormWorkspace>;

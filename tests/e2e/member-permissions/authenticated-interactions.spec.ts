@@ -133,7 +133,27 @@ async function replaceAccessToken(context: BrowserContext, accessToken: string) 
   await context.addCookies([{ ...first, name, value }]);
 }
 
+test("dashboard quick member search uses a same-document transition", async ({ page }) => {
+  const owner = JOURNEY_FIXTURES.owner;
+  await signIn(page, owner);
+  const search = page.getByRole("searchbox", { name: "Find a member" });
+  await expect(search).toBeVisible();
+  await page.evaluate(() => { document.documentElement.dataset.documentProbe = "dashboard-search"; });
+  await search.focus();
+  await expect(search).toBeFocused();
+  await search.fill("quick-search-probe");
+  await search.press("Enter");
+  await expect(page.getByLabel("Search members", { exact: true })).toHaveValue("quick-search-probe");
+  expect(new URL(page.url()).searchParams.get("organization")).toBe(owner.organizationId);
+  await expect(page.locator("html")).toHaveAttribute("data-document-probe", "dashboard-search");
+});
+
 test("login waits for hydration, announces progress, and loads the dashboard with two API requests", async ({ page, traffic }) => {
+  const dashboardRequests: string[] = [];
+  page.on("request", request => {
+    const url = new URL(request.url());
+    if (url.pathname === "/dashboard") dashboardRequests.push(url.search);
+  });
   let releaseScripts!: () => void;
   const scripts = new Promise<void>(resolve => { releaseScripts = resolve; });
   let releaseProvider!: () => void;
@@ -195,6 +215,7 @@ test("login waits for hydration, announces progress, and loads the dashboard wit
       [watchedPaths.context]: 1,
       [watchedPaths.overview]: 1,
     });
+    expect(dashboardRequests.filter(search => search.includes("invitation=checked"))).toEqual([]);
   } finally {
     releaseProvider();
     releaseScripts();
@@ -428,7 +449,7 @@ test("Payments collector search cancels a superseded upstream request and displa
   await signIn(page, owner);
   await page.goto(`/dashboard/payments?organization=${owner.organizationId}`);
   const input = page.getByRole("combobox", { name: "Encaissé par" });
-  await page.getByRole("button", { name: "Show collectors", exact: true }).click();
+  await page.getByRole("button", { name: "Afficher les assistants", exact: true }).click();
   await expect(page.getByRole("option", { name: new RegExp(JOURNEY_FIXTURES.manager.userId) })).toBeVisible();
 
   let markReceived!: () => void;
@@ -441,7 +462,7 @@ test("Payments collector search cancels a superseded upstream request and displa
     await input.fill(JOURNEY_FIXTURES.owner.userId);
     await expect(page.getByRole("option", { name: new RegExp(JOURNEY_FIXTURES.owner.userId) })).toBeVisible();
     await expect(page.getByRole("option", { name: new RegExp(JOURNEY_FIXTURES.manager.userId) })).toHaveCount(0);
-    await expect(page.getByText("Collector lookup is unavailable.")).toHaveCount(0);
+    await expect(page.getByText("La recherche d’assistants est indisponible.")).toHaveCount(0);
     await expect.poll(() => disconnected, {
       timeout: 3_000,
       message: "The first upstream socket closes before its API transport timeout",
@@ -471,14 +492,17 @@ test("Payments finds a deactivated collector beyond the unfiltered first page", 
   `);
   await signIn(page, owner);
   await page.goto(`/dashboard/payments?organization=${organizationId}`);
-  await page.getByRole("button", { name: "Show collectors", exact: true }).click();
-  const loadMore = page.getByRole("button", { name: "Load more collectors" });
+  await page.getByRole("button", { name: "Afficher les assistants", exact: true }).click();
+  const loadMore = page.getByRole("button", { name: "Afficher plus d’assistants" });
   const collector = page.getByRole("option", { name: /Desk%_! North/ });
   await expect(loadMore).toBeVisible();
   await expect(collector).toHaveCount(0);
   await page.getByRole("combobox", { name: "Encaissé par" }).fill("esk%_!");
-  await expect(collector).toContainText("Deactivated collector");
+  await expect(collector).toContainText("Assistant désactivé");
   await expect(loadMore).toHaveCount(0);
+  await page.getByRole("combobox", { name: "Encaissé par" }).fill("assistant-inexistant");
+  await expect(page.getByText("Aucun assistant ne correspond à « assistant-inexistant ».")).toBeVisible();
+  await expect(page.getByRole("option", { name: /Tous les assistants/ })).toBeVisible();
 });
 
 test("Owner payments collector lookup stays lazy and commits the exact filter", async ({ page, traffic }) => {
@@ -493,7 +517,7 @@ test("Owner payments collector lookup stays lazy and commits the exact filter", 
   await page.goto(`/dashboard/payments?organization=${owner.organizationId}`);
   await expect(page.getByRole("heading", { name: "Caisse", exact: true })).toBeVisible();
   await expect(page.locator("#ledger-site")).toBeEnabled();
-  await expect(page.getByRole("button", { name: "Show collectors", exact: true })).toBeEnabled();
+  await expect(page.getByRole("button", { name: "Afficher les assistants", exact: true })).toBeEnabled();
 
   expect(traffic.count(watchedPaths.staff) - staffBefore, "unfiltered ledger hydration fetches no staff").toBe(0);
   expect(traffic.count(watchedPaths.ledger) - ledgerBefore, "unfiltered ledger hydration fetches the ledger once").toBe(1);
@@ -501,10 +525,10 @@ test("Owner payments collector lookup stays lazy and commits the exact filter", 
   await page.locator("#ledger-site").selectOption(primary.id);
   await expect(page).toHaveURL(new RegExp(`siteId=${primary.id}`));
   await expect(page.getByRole("heading", { name: "Caisse", exact: true })).toBeVisible();
-  await expect(page.getByRole("button", { name: "Show collectors", exact: true })).toBeEnabled();
+  await expect(page.getByRole("button", { name: "Afficher les assistants", exact: true })).toBeEnabled();
 
   const staffOpenBefore = traffic.count(watchedPaths.staff);
-  await page.getByRole("button", { name: "Show collectors", exact: true }).click();
+  await page.getByRole("button", { name: "Afficher les assistants", exact: true }).click();
   await expect.poll(() => traffic.count(watchedPaths.staff) - staffOpenBefore, { timeout: 20_000 }).toBe(1);
   const managerOption = page.getByRole("option", { name: managerCollector });
   await expect(managerOption).toBeVisible();
@@ -523,13 +547,13 @@ test("Owner payments collector lookup stays lazy and commits the exact filter", 
   await expect(page).toHaveURL(new RegExp(`recordedByAuthUserId=${JOURNEY_FIXTURES.manager.userId}`));
   await expect(page).toHaveURL(new RegExp(`siteId=${primary.id}`));
 
-  await page.getByRole("button", { name: "Show collectors", exact: true }).click();
+  await page.getByRole("button", { name: "Afficher les assistants", exact: true }).click();
   await page.getByRole("option", { name: "Tous les assistants" }).click();
   await expect(page).not.toHaveURL(/recordedByAuthUserId=/);
 
   await page.goto(`/dashboard/payments?organization=${owner.organizationId}&recordedByAuthUserId=00000000-0000-4000-8000-000000000999`);
   await expect(page.getByRole("heading", { name: "Caisse", exact: true })).toBeVisible();
-  await page.getByRole("button", { name: "Show collectors", exact: true }).click();
+  await page.getByRole("button", { name: "Afficher les assistants", exact: true }).click();
   await expect(page.getByText("Assistant inconnu")).toBeVisible();
 });
 

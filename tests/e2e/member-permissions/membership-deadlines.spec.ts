@@ -176,7 +176,10 @@ test("Owner views local membership deadlines, exports all matching rows and sees
     await expect(table.getByRole("row")).toHaveCount(5);
     await expect(table.getByText(/Tomorrow/)).toBeVisible();
     await expect(table.getByText(/Day seven/)).toBeVisible();
-    await expect(table.getByRole("row").filter({ hasText: "Upcoming paid" }).getByText("Payé", { exact: true })).toBeVisible();
+    const paidRow = table.getByRole("row").filter({ hasText: "Upcoming paid" });
+    await expect(paidRow.getByRole("cell", { name: "Payé", exact: true })).toBeVisible();
+    await expect(paidRow.getByRole("checkbox")).toHaveCount(0);
+    await expect(paidRow.getByRole("button", { name: "Voir le reçu", exact: true })).toBeVisible();
     await expect(table.getByRole("row").filter({ hasText: "Upcoming exempt" }).getByText("Exonéré", { exact: true })).toBeVisible();
     await expect(table.getByText(/Day eight/)).toHaveCount(0);
 

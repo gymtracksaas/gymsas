@@ -1,3 +1,4 @@
+import { workspaceLinkClass } from "@/components/ui/link-styles";
 import { FormCancelLink, FormDialogBody } from "@/app/dashboard/_components/dashboard-form-dialog";
 import { redirect } from "next/navigation";
 
@@ -9,11 +10,9 @@ import { updatePlanAction } from "../../actions";
 import { validateMembershipPlan, validPlanUuid } from "../../contracts";
 import { PlanForm } from "../../_components/plan-form";
 import { PlanFailure } from "../../_components/plan-state";
-import { ensurePlanSelection, planWorkspace } from "../../workspace";
+import { selectedOrganization } from "@/app/dashboard/_lib/selected-organization";
+import { planWorkspace } from "../../plan-access";
 
-
-const WORKSPACE_LINK =
-  "inline-flex min-h-11 items-center text-sm font-semibold text-primary transition-colors hover:text-success-foreground focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-background focus-visible:outline-none";
 
 function planTrail(organizationId: string, planId: string) {
   return [
@@ -30,15 +29,15 @@ export async function EditPlanScreen({ params, searchParams, inDialog = false }:
   const FormWorkspace = inDialog ? FormDialogBody : WorkspaceShell;
   const [{ planId }, query] = await Promise.all([params, searchParams]);
   const currentPath = `/dashboard/plans/${encodeURIComponent(planId)}/edit`;
-  const selection = await ensurePlanSelection(query.organization, currentPath);
-  if (selection) return <PlanFailure failure={selection.failure} />;
+  const request = createCustomerApiRequester();
+  const selection = await selectedOrganization(query.organization, currentPath, request);
+  if ("failure" in selection) return <PlanFailure failure={selection.failure} />;
   if (typeof query.organization !== "string" || !validPlanUuid(query.organization) || !validPlanUuid(planId)) return <PlanFailure failure="validation" />;
 
   // Plan editing is an Owner-only write surface. Resolve the organization from
   // fresh context BEFORE the Plan read, so a non-Owner is told the truth
   // ("only an Owner can manage plans") instead of a Plan-read denial, and is
   // never handed the edit form. The API enforces the same rule again.
-  const request = createCustomerApiRequester();
   const workspace = await planWorkspace(query.organization, request);
   if ("failure" in workspace) return <PlanFailure failure={workspace.failure} />;
   const organization = workspace.organization;
@@ -70,7 +69,7 @@ export async function EditPlanScreen({ params, searchParams, inDialog = false }:
     <Card className="max-w-2xl gap-4 rounded-2xl p-5 sm:p-7">
       <p className="text-sm leading-relaxed text-muted-foreground">Changes apply to the plan record. Existing memberships keep their recorded dates.</p>
       <PlanForm action={updatePlanAction} organizationId={result.organizationId} plan={result.data} />
-      <div><FormCancelLink className={WORKSPACE_LINK} href={`/dashboard/plans/${encodeURIComponent(planId)}?organization=${encodeURIComponent(result.organizationId)}`}>Cancel</FormCancelLink></div>
+      <div><FormCancelLink className={workspaceLinkClass} href={`/dashboard/plans/${encodeURIComponent(planId)}?organization=${encodeURIComponent(result.organizationId)}`}>Cancel</FormCancelLink></div>
     </Card>
   </FormWorkspace>;
 }

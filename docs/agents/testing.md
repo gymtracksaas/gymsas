@@ -79,6 +79,15 @@ evidence, see [docs/ci-cd.md](../ci-cd.md#shared-workflow-pin-and-smoke).
 - For new authenticated browser journeys, use the worker fixture in
   `tests/e2e/member-permissions/journey-fixtures.ts`.
 
+## Web bundle comparisons
+
+Run `pnpm --filter web analyze --snapshot <name>` to save a Turbopack bundle
+snapshot under `apps/web/.next/diagnostics/analyze` without starting a server.
+Export it with `pnpm --filter web exec next analyze export --snapshot <name>`.
+Compare the same routes and build settings across revisions. The analyzer
+reports bundle composition. Measure RSC transfer and request counts separately
+in the browser journey.
+
 ## Local Sonar review
 
 SonarQube Cloud is an optional local diagnostic (not a CI gate):

@@ -1,3 +1,6 @@
+import { Button } from "@/components/ui/button";
+import { Table } from "@/components/ui/table";
+import { NativeSelect } from "@/components/ui/select";
 import Form from "next/form";
 import Link from "next/link";
 
@@ -113,7 +116,7 @@ function DirectoryFilters({ filters }: { filters: OrganizationDirectoryFilters }
           >
             Lifecycle status
           </label>
-          <select
+          <NativeSelect
             className={`${controlClass} cursor-pointer`}
             id="organization-status"
             defaultValue={filters.status}
@@ -124,12 +127,12 @@ function DirectoryFilters({ filters }: { filters: OrganizationDirectoryFilters }
                 {option.label}
               </option>
             ))}
-          </select>
+          </NativeSelect>
         </div>
         <div className="flex flex-wrap items-center gap-3 sm:pt-[1.625rem]">
-          <button className={secondaryButtonClass} type="submit">
+          <Button variant="unstyled" className={secondaryButtonClass} type="submit">
             Apply filters
-          </button>
+          </Button>
           {hasActiveDirectoryFilters(filters) && (
             <Link className={linkClass} href={ORGANIZATION_DETAIL_PATH_PREFIX}>
               {DIRECTORY_CLEAR_FILTERS_LABEL}
@@ -210,7 +213,7 @@ function OrganizationTable({ rows }: { rows: readonly OrganizationDirectoryRow[]
         className="overflow-x-auto"
         role="region"
       >
-        <table className="w-full min-w-[980px] text-left text-sm">
+        <Table className="w-full min-w-[980px] text-left text-sm">
           <caption className="sr-only">
             Organizations with their lifecycle status, setup progress and a link to
             open each one.
@@ -245,7 +248,7 @@ function OrganizationTable({ rows }: { rows: readonly OrganizationDirectoryRow[]
               <OrganizationRow key={row.id} row={row} />
             ))}
           </tbody>
-        </table>
+        </Table>
       </div>
     </div>
   );

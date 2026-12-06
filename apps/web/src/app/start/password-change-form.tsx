@@ -1,5 +1,6 @@
 "use client";
 
+import { Button } from "@/components/ui/button";
 import { useState } from "react";
 
 import { changePasswordAction, resumePasswordChangeAction } from "./_actions/change-password";
@@ -89,9 +90,9 @@ export function PasswordChangeForm({ mode = "change" }: { mode?: "change" | "res
           {state.kind === "sign_in" ? "Go to sign in" : "Refresh credential status"}
         </a>
       ) : mode === "resume" ? (
-        <button className="rounded-lg bg-primary px-4 py-2 font-semibold text-primary-foreground disabled:opacity-60" disabled={pending} type="submit">
+        <Button variant="unstyled" className="rounded-lg bg-primary px-4 py-2 font-semibold text-primary-foreground disabled:opacity-60" disabled={pending} type="submit">
           {pending ? "Confirming password change…" : "Confirm existing password change"}
-        </button>
+        </Button>
       ) : (
         <>
           <label className="block space-y-2 text-sm font-medium text-foreground">
@@ -106,9 +107,9 @@ export function PasswordChangeForm({ mode = "change" }: { mode?: "change" | "res
             <span>Confirm new password</span>
             <input autoComplete="new-password" className="w-full rounded-lg border border-border bg-background px-3 py-2" disabled={pending} maxLength={72} minLength={8} name="confirmPassword" required type="password" />
           </label>
-          <button className="rounded-lg bg-primary px-4 py-2 font-semibold text-primary-foreground disabled:opacity-60" disabled={pending} type="submit">
+          <Button variant="unstyled" className="rounded-lg bg-primary px-4 py-2 font-semibold text-primary-foreground disabled:opacity-60" disabled={pending} type="submit">
             {pending ? "Changing password…" : "Change password"}
-          </button>
+          </Button>
         </>
       )}
     </form>

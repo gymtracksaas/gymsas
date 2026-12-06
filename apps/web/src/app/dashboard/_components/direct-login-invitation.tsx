@@ -8,7 +8,10 @@ import {
   subscribePendingInvitation,
 } from "@/lib/invitations/pending-invitation-browser";
 
-export function DirectLoginInvitation({ stage }: { stage: "check" | "outage" }) {
+export function DirectLoginInvitation({ children, fallback }: {
+  children: ReactNode;
+  fallback: ReactNode;
+}) {
   const router = useRouter();
   const invitation = useSyncExternalStore(
     subscribePendingInvitation,
@@ -17,14 +20,11 @@ export function DirectLoginInvitation({ stage }: { stage: "check" | "outage" }) 
   );
   useEffect(() => {
     if (invitation === "unknown") return;
-    const pending = readPendingInvitationSnapshot();
-    if (pending === "present") {
-      router.replace(stage === "outage" ? "/invite" : "/start");
-    } else if (stage === "check") {
-      router.replace("/dashboard?entry=login&invitation=checked");
+    if (readPendingInvitationSnapshot() === "present") {
+      router.replace("/invite");
     }
-  }, [invitation, router, stage]);
-  return null;
+  }, [invitation, router]);
+  return invitation === "absent" ? children : fallback;
 }
 
 export function DirectLoginOverview({ openOverview, fallback }: {

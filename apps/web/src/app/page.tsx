@@ -43,7 +43,7 @@ export default function Home() {
           <div className={styles["hero-backdrop"]} aria-hidden="true" />
           <div className={styles.wrap}>
             <div className={styles["hero-grid"]}>
-              <div className={styles["hero-title"]}>
+              <div>
                 <h1>
                   <span>Votre salle,</span> <span>sous contrôle.</span>
                 </h1>
@@ -205,7 +205,7 @@ export default function Home() {
         <section className={styles.close} aria-labelledby="close-titre">
           <div className={styles.wrap}>
             <div className={styles.panel}>
-              <div className={styles["panel-copy"]}>
+              <div>
                 <h2 id="close-titre">Vous gérez une salle de sport ?</h2>
                 <p>
                   Demandez une démo : notre équipe examinera votre demande et vous recontactera. Aucun rendez-vous n’est confirmé automatiquement.

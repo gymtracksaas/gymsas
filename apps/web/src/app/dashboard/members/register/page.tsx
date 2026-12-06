@@ -8,12 +8,13 @@ import { createCustomerApiRequester } from "@/lib/api/customer-api";
 import { getMeContext } from "@/lib/api/me-context";
 import { validatePlanPage } from "../../memberships/contracts";
 import { canRegisterAndCollect } from "../../deadlines/contracts";
-import { CheckoutWorkspace } from "../../deadlines/checkout-dialog";
+import { checkoutCapabilities } from "../../deadlines/checkout-capabilities";
+import { CheckoutWorkspace } from "../../deadlines/checkout-workspace";
 import { RegisterCollectForm } from "../_components/register-collect-form";
 import { MemberFailure } from "../_components/member-state";
 import { MembersWorkspace } from "../_components/members-workspace";
 import { REGISTER_COLLECT_LABEL } from "../register-contract";
-import { selectedOrganization } from "../workspace";
+import { selectedOrganization } from "@/app/dashboard/_lib/selected-organization";
 
 export const dynamic = "force-dynamic";
 
@@ -107,7 +108,7 @@ export default async function RegisterCollectPage({ searchParams }: { searchPara
 
   return (
     <MembersWorkspace organization={organization} trail={trail}>
-      <CheckoutWorkspace organization={organization} cashCodeLocale="en">
+      <CheckoutWorkspace capabilities={checkoutCapabilities(organization, "en")}>
       <section aria-labelledby="register-heading" className="flex flex-col gap-3">
         <h1 className="text-3xl font-semibold tracking-tight break-words sm:text-4xl" id="register-heading">
           Register a member &amp; collect cash

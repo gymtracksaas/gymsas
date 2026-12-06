@@ -56,8 +56,6 @@ const NO_RESPONSE_STATUS = 0;
 const MALFORMED_RESPONSE_STATUS = 502;
 
 /** Upstream application error codes this web layer branches on. */
-const INVITATION_INVALID_CODE = "INVITATION_INVALID";
-const ACCOUNT_UNCONFIRMED_CODE = "ACCOUNT_UNCONFIRMED";
 /** The only path the public (identity-free) transport may call. */
 export const PUBLIC_DEMO_REQUEST_PATH = "/demo-requests";
 export const PUBLIC_INVITATION_ACCOUNT_PATH = "/staff-invitations/account-eligibility";

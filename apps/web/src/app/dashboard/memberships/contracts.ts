@@ -159,15 +159,6 @@ function page<T>(value: unknown, validateItem: ResponseValidator<T>, expected: {
 
 export const validateMembershipPage = (value: unknown, expected: { limit: number; offset: number }): Page<Membership> => page(value, validateMembership, expected);
 
-const validateMember: ResponseValidator<Member> = (value) => {
-  const item = record(value);
-  if (!uuid(item.id) || !uuid(item.organizationId) || !uuid(item.siteId) || !text(item.firstName) || !text(item.lastName) ||
-      (item.status !== "active" && item.status !== "inactive")) throw new Error("Invalid member");
-  return { id: item.id, organizationId: item.organizationId, siteId: item.siteId, firstName: item.firstName, lastName: item.lastName, status: item.status };
-};
-
-const validateMemberPage = (value: unknown, expected: { limit: number; offset: number }): Page<Member> => page(value, validateMember, expected);
-
 export const validatePlan: ResponseValidator<Plan> = (value) => {
   const item = record(value);
   if (!uuid(item.id) || !uuid(item.organizationId) || !text(item.name) || !text(item.price) || !/^(0|[1-9]\d{0,9})\.\d{2}$/.test(item.price) ||

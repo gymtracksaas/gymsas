@@ -1,5 +1,7 @@
 import type { ChangeEvent } from "react";
 
+import { FieldLabel } from "@/components/ui/field";
+
 /**
  * One labelled text input.
  *
@@ -54,9 +56,9 @@ export function TextField({
 
   return (
     <div>
-      <label className="block text-sm font-medium text-foreground" htmlFor={id}>
+      <FieldLabel htmlFor={id}>
         {label}
-      </label>
+      </FieldLabel>
       <input
         aria-describedby={describedByValue}
         autoComplete={autoComplete}

@@ -115,6 +115,7 @@ cashCopyTest("Members cash actions use consistent English for Staff and Owner", 
       await page.keyboard.press("Escape");
     }
     await expect(dialog).toHaveCount(0);
+    await expect(codeButton).toBeFocused();
     await expect(page).toHaveURL(membersPath);
 
     const registerStart = cashCopyRequests.length;
@@ -306,6 +307,27 @@ test("Owner confirms cash with a personal code, corrects a receipt and renews on
     expect((await post("/payments", { ...sale, amountMinor: "100" })).status()).toBe(409);
     await page.reload();
     await expect(row).toBeVisible();
+    const checkoutRead = "**/dashboard/deadlines/checkout-read";
+    let releaseRead!: () => void;
+    const delayedRead = new Promise<void>(resolve => { releaseRead = resolve; });
+    const renewal = row.getByRole("button", { name: "Renouveler" });
+    await page.route(checkoutRead, async (route) => {
+      await delayedRead;
+      await route.fulfill({ status: 503 }).catch(() => {});
+    });
+    try {
+      const requested = page.waitForRequest((candidate) => candidate.url().endsWith("/checkout-read"));
+      await renewal.click();
+      const read = await requested;
+      const cancelled = page.waitForEvent("requestfailed", { predicate: (candidate) => candidate === read });
+      await page.keyboard.press("Escape");
+      await expect(dialog).toHaveCount(0);
+      await expect(renewal).toBeFocused();
+      expect((await cancelled).failure()?.errorText).toBe("net::ERR_ABORTED");
+    } finally {
+      releaseRead();
+      await page.unroute(checkoutRead);
+    }
     await row.getByRole("button", { name: "Renouveler" }).click();
     const startInput = dialog.getByLabel("Date de début");
     const start = await startInput.inputValue();
@@ -322,7 +344,7 @@ test("Owner confirms cash with a personal code, corrects a receipt and renews on
     expect((await post("/membership-deadlines/" + membership + "/renewal",
       { planId: plan, startDate: "2020-02-01", endDate: "2020-02-29", price: "300.00", collectCash: true, pin })).status()).toBe(409);
     expect(harness.queryRows(`SELECT id FROM app.memberships WHERE customer_id='${member}'`)).toHaveLength(2);
-    await row.getByRole("checkbox", { name: "Payé" }).click();
+    await row.getByRole("button", { name: "Encaisser", exact: true }).click();
     await dialog.getByLabel("Code de caisse", { exact: true }).fill(pin);
     await dialog.getByRole("button", { name: "Confirmer les 300,00 MAD" }).click();
     await expect(dialog.getByText("Paiement enregistré.")).toBeVisible();
@@ -331,6 +353,14 @@ test("Owner confirms cash with a personal code, corrects a receipt and renews on
     await dialog.getByRole("button", { name: "Fermer" }).click();
     await expect(row).toHaveCount(0);
     expect((await post("/payments", sale)).status()).toBe(409);
+    await page.goto("/dashboard/payments?organization=" + org);
+    const correct = page.getByRole("button", { name: "Corriger", exact: true }).first();
+    await correct.click();
+    await expect(dialog.getByRole("heading", { name: "Corriger ce règlement" })).toBeVisible();
+    await page.keyboard.press("Escape");
+    await expect(dialog).toHaveCount(0);
+    await expect(correct).toBeFocused();
+
     const correction = "/payments/" + receipts[0]!.id + "/reversals";
     const retry = randomUUID();
     for (const result of await Promise.all([post(correction, { pin, reason: "Correction test" }, retry), post(correction, { pin, reason: "Correction test" }, retry)])) {

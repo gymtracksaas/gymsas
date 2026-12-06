@@ -1,3 +1,4 @@
+import { formatMad, formatSiteDate, formatSiteDateTime, MOROCCO_TIME_ZONE } from "../../../lib/format.ts";
 import type { ResponseValidator } from "@/lib/api/customer-api";
 
 export interface ReceiptSummary {
@@ -78,8 +79,6 @@ export const parseReceiptSummary: ResponseValidator<ReceiptSummary> = (value) =>
   };
 };
 
-const frenchDate = (value: string) => value.split("-").reverse().join("/");
-
 export function whatsappDigits(raw: unknown): string | null {
   if (typeof raw !== "string") return null;
   const cleaned = raw.replace(/[\s().-]/g, "");
@@ -97,12 +96,6 @@ export function whatsappHref(phone: string, message: string): string {
   const digits = whatsappDigits(phone);
   if (!digits) return "";
   return "https://wa.me/" + digits + "?text=" + encodeURIComponent(message);
-}
-
-export function formatMad(amountMinor: string, separator: "," | "." = ","): string {
-  if (!MINOR.test(amountMinor)) return "";
-  const digits = amountMinor.padStart(3, "0");
-  return digits.slice(0, -2) + separator + digits.slice(-2) + " MAD";
 }
 
 export function membershipWindow(start: string, months: number): { endDate: string; nextPaymentDate: string } {
@@ -177,12 +170,12 @@ export function receiptAmountLine(receipt: ReceiptSummary, locale: ReceiptLocale
   return receipt.exempt ? `${amount} (${receiptLabels[locale].free})` : amount;
 }
 
-export function receiptText(receipt: ReceiptSummary, locale: ReceiptLocale): string {
+export function receiptText(receipt: ReceiptSummary, locale: ReceiptLocale, timeZone = MOROCCO_TIME_ZONE): string {
   const copy = receiptLabels[locale];
   const member = `${receipt.member.firstName} ${receipt.member.lastName} (${receipt.member.memberNumber})`;
   const plan = `${receipt.plan.name} · ${receipt.plan.durationMonths} ${locale === "fr" ? "mois" : "month(s)"}`;
-  const period = `${frenchDate(receipt.startDate)} – ${frenchDate(receipt.endDate)}`;
-  const recorded = new Date(receipt.recordedAt).toLocaleString("fr-MA");
+  const period = `${formatSiteDate(receipt.startDate)} – ${formatSiteDate(receipt.endDate)}`;
+  const recorded = formatSiteDateTime(receipt.recordedAt, timeZone, locale === "fr" ? "fr-MA" : "en-GB");
   const reference = receipt.paymentId
     ? `${copy.receipt} ${receipt.paymentId}`
     : `${copy.exempt} · ${copy.cash}`;
@@ -191,7 +184,7 @@ export function receiptText(receipt: ReceiptSummary, locale: ReceiptLocale): str
     `${copy.member} : ${member}`,
     `${copy.plan} : ${plan}`,
     `${copy.period} : ${period}`,
-    `${copy.nextPayment} : ${frenchDate(receipt.nextPaymentDate)}`,
+    `${copy.nextPayment} : ${formatSiteDate(receipt.nextPaymentDate)}`,
     `${copy.amount} : ${receiptAmountLine(receipt, locale)}`,
     `${reference} · ${copy.recorded} ${recorded}`,
   ].join("\n");

@@ -1,5 +1,6 @@
 "use client";
 
+import { Button } from "@/components/ui/button";
 import { useSyncExternalStore } from "react";
 import { Moon, Sun } from "lucide-react";
 
@@ -43,7 +44,7 @@ export function ThemeSwitch() {
   const Icon = light ? Sun : Moon;
   const label = light ? "Light mode" : "Dark mode";
   return (
-    <button
+    <Button variant="unstyled"
       aria-label={label}
       title={label}
       className="group inline-flex size-11 shrink-0 items-center justify-center rounded-full text-muted-foreground transition-colors hover:text-primary focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring"
@@ -53,6 +54,6 @@ export function ThemeSwitch() {
       <span className="inline-flex size-8 items-center justify-center rounded-full border border-border bg-card shadow-xs transition-colors group-hover:border-primary/40">
         <Icon aria-hidden="true" className="size-4" strokeWidth={1.6} />
       </span>
-    </button>
+    </Button>
   );
 }

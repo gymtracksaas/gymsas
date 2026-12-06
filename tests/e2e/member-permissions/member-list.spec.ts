@@ -122,7 +122,8 @@ test('member search, site and status filters survive pagination and can be clear
       page.on('request', onRscRequest);
       const beforeUpstream = listRequests.length;
       const beforeRsc = rscRequests.length;
-      await search.pressSequentially(rapidFinalQuery, { delay: 30 });
+      await search.fill(rapidFinalQuery.slice(0, -3));
+      await search.pressSequentially(rapidFinalQuery.slice(-3), { delay: 175 });
       await expect(page).toHaveURL((url) => url.searchParams.get('q') === rapidFinalQuery);
       await expect(page.getByRole('status').filter({ hasText: 'Updating results...' })).toHaveCount(0);
       page.off('request', onRscRequest);

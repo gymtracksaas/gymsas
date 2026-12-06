@@ -1,5 +1,6 @@
 "use client";
 
+import { Button } from "@/components/ui/button";
 import { useActionState, useEffect, useRef, useState } from "react";
 
 import {
@@ -111,7 +112,7 @@ export function ApproveApplicationForm({
             signing in.
           </p>
           <div className="flex flex-wrap items-center gap-2">
-            <button
+            <Button variant="unstyled"
               aria-describedby="approve-application-consequence"
               className={PRIMARY}
               disabled={pending}
@@ -119,8 +120,8 @@ export function ApproveApplicationForm({
               type="submit"
             >
               {pending ? "Approving…" : "Confirm approval"}
-            </button>
-            <button
+            </Button>
+            <Button variant="unstyled"
               className={SECONDARY}
               disabled={pending}
               onClick={() => {
@@ -130,11 +131,11 @@ export function ApproveApplicationForm({
               type="button"
             >
               Cancel
-            </button>
+            </Button>
           </div>
         </div>
       ) : (
-        <button
+        <Button variant="unstyled"
           className={PRIMARY}
           disabled={pending}
           onClick={() => setConfirming(true)}
@@ -142,7 +143,7 @@ export function ApproveApplicationForm({
           type="button"
         >
           Approve application
-        </button>
+        </Button>
       )}
     </form>
   );

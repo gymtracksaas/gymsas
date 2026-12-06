@@ -1,3 +1,9 @@
+import { Pagination } from "@/components/pagination";
+import { Badge } from "@/components/ui/badge";
+import { Table } from "@/components/ui/table";
+import { NativeSelect } from "@/components/ui/select";
+import type { MeContextOrganization } from "@/lib/api/me-context";
+import { Suspense } from "react";
 import Link from "next/link";
 import { redirect } from "next/navigation";
 
@@ -5,21 +11,22 @@ import { ActionLink } from "@/components/actions";
 import { AppScreen } from "@/components/app-screen";
 import { EmptyState } from "@/components/empty-state";
 import { PageHeader } from "@/components/page-header";
-import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
 import { createCustomerApiRequester } from "@/lib/api/customer-api";
-import { DASHBOARD_EYEBROW } from "@/lib/ui/staff-shell";
 import { canReverseCash } from "../deadlines/contracts";
-import { CheckoutWorkspace } from "../deadlines/checkout-dialog";
-import { formatMad } from "../deadlines/receipt";
+import { checkoutCapabilities } from "../deadlines/checkout-capabilities";
+import { CheckoutWorkspace } from "../deadlines/checkout-workspace";
+import { formatMad, formatSiteDateTime, MOROCCO_TIME_ZONE } from "@/lib/format";
 import { WorkspaceScopeClear } from "../_components/dashboard-shell";
 import { LiveFilterForm } from "../_components/live-filter-form";
+import { ListRowsSkeleton } from "../_components/loading-skeletons";
+import { Skeleton } from "@/components/ui/skeleton";
 import { WorkspaceShell } from "../_components/workspace-shell";
-import { selectedRolesOrganization } from "../roles/workspace";
-import { ledgerFilters, ledgerHref, type LedgerPayment, type LedgerSearchParams } from "./contracts";
+import { selectedOwnerOrganization } from "@/app/dashboard/_lib/selected-organization";
+import { ledgerFilters, ledgerHref, type LedgerFilters, type LedgerPayment, type LedgerSearchParams } from "./contracts";
 import { LEDGER_PAGE_SIZE, listPayments, PAYMENTS_PATH, resolveLedgerCollector } from "./data";
 import { LedgerCollectorCombobox } from "./collector-combobox";
-import { ReversePaymentDialog } from "./reverse-dialog";
+import { ReversePaymentController, ReversePaymentTrigger } from "./reverse-dialog";
 
 export const dynamic = "force-dynamic";
 
@@ -32,7 +39,7 @@ interface PageParams {
 export default async function PaymentsPage({ searchParams }: PageParams) {
   const params = await searchParams;
   const request = createCustomerApiRequester();
-  const selection = await selectedRolesOrganization(params.organization, PAYMENTS_PATH, request);
+  const selection = await selectedOwnerOrganization(params.organization, PAYMENTS_PATH, request);
   if ("failure" in selection) return <Unavailable denied={selection.failure === "forbidden"} />;
   const { organization, organizationId } = selection;
 
@@ -41,91 +48,65 @@ export default async function PaymentsPage({ searchParams }: PageParams) {
   const offset = typeof rawOffset === "string" && /^\d+$/.test(rawOffset) ? Number(rawOffset) : -1;
   if (!filters || !Number.isSafeInteger(offset) || offset < 0 || offset > 100000) return <Unavailable />;
 
-  const ledger = await listPayments(organizationId, filters, offset, request);
-  if (!ledger.ok) {
-    if (ledger.failure === "unauthenticated") redirect("/login");
-    return <Unavailable denied={ledger.failure === "forbidden"} />;
-  }
-
-  const selectedCollector = filters.recordedByAuthUserId
-    ? await resolveLedgerCollector(organizationId, filters.recordedByAuthUserId, request)
+  const ledgerRequest = listPayments(organizationId, filters, offset, request);
+  const selectedCollectorRequest = filters.recordedByAuthUserId
+    ? resolveLedgerCollector(organizationId, filters.recordedByAuthUserId, request)
     : null;
-  const selectedCollectorLabel = selectedCollector?.ok ? selectedCollector.collector?.label ?? null : null;
-
-  const canReverse = canReverseCash(organization);
-  const siteName = (siteId: string) =>
-    organization.sites.find((site) => site.id.toLowerCase() === siteId.toLowerCase())?.name ?? siteId;
-  const hasFilters = Boolean(filters.siteId || filters.recordedByAuthUserId || filters.receivedFrom || filters.receivedTo);
+  const selectedAuthUserId = filters.recordedByAuthUserId;
 
   return (
     <WorkspaceShell organization={organization} trail={[{ label: "Caisse" }]}>
-      <CheckoutWorkspace organization={organization} key={organizationId}>
-        <section aria-labelledby="payments-heading" className="flex flex-col gap-5">
-        <PageHeader
-          description="Tous les encaissements de l’organisation. Filtrez par site, assistant et date d’encaissement."
-          headingId="payments-heading"
-          title="Caisse"
-        />
+      <CheckoutWorkspace capabilities={checkoutCapabilities(organization)} key={organizationId}>
+        <ReversePaymentController organizationId={organizationId} cashPinRequired={organization.cashPinRequired} hasCashPin={organization.hasCashPin}>
+          <section id="payments-region" tabIndex={-1} lang="fr-MA" aria-labelledby="payments-heading" className="flex flex-col gap-5">
+            <PageHeader
+              description="Tous les encaissements de l’organisation. Filtrez par site, assistant et date d’encaissement."
+              headingId="payments-heading"
+              title="Caisse"
+            />
 
-        <LiveFilterForm className="flex flex-wrap items-end gap-3 rounded-2xl border border-border bg-card p-4 sm:p-5">
-          <input type="hidden" name="organization" value={organizationId} />
-          <label className="flex min-w-44 flex-1 flex-col gap-1.5 text-sm font-medium sm:max-w-56" htmlFor="ledger-site">
-            Site
-            <select id="ledger-site" name="siteId" defaultValue={filters.siteId ?? ""} className="h-11 w-full rounded-lg border border-border bg-background px-3 text-foreground focus-visible:border-primary focus-visible:ring-3 focus-visible:ring-ring/50 focus-visible:outline-none">
-              <option value="">Tous les sites</option>
-              {organization.sites.map(site => <option key={site.id} value={site.id}>{site.name}</option>)}
-            </select>
-          </label>
-          <LedgerCollectorCombobox key={organizationId} organizationId={organizationId} selectedAuthUserId={filters.recordedByAuthUserId} selectedLabel={selectedCollectorLabel ?? "Assistant inconnu"} />
-          <label className="flex min-w-44 flex-1 flex-col gap-1.5 text-sm font-medium sm:max-w-56" htmlFor="ledger-received-from">
-            Encaissé du
-            <input type="date" id="ledger-received-from" name="receivedFrom" defaultValue={filters.receivedFrom ?? ""} className="h-11 w-full rounded-lg border border-border bg-background px-3 text-foreground focus-visible:border-primary focus-visible:ring-3 focus-visible:ring-ring/50 focus-visible:outline-none" />
-          </label>
-          <label className="flex min-w-44 flex-1 flex-col gap-1.5 text-sm font-medium sm:max-w-56" htmlFor="ledger-received-to">
-            Au
-            <input type="date" id="ledger-received-to" name="receivedTo" defaultValue={filters.receivedTo ?? ""} className="h-11 w-full rounded-lg border border-border bg-background px-3 text-foreground focus-visible:border-primary focus-visible:ring-3 focus-visible:ring-ring/50 focus-visible:outline-none" />
-          </label>
-        </LiveFilterForm>
+            <LiveFilterForm className="flex flex-wrap items-end gap-3 rounded-2xl border border-border bg-card p-4 sm:p-5">
+              <input type="hidden" name="organization" value={organizationId} />
+              <label className="flex min-w-44 flex-1 flex-col gap-1.5 text-sm font-medium sm:max-w-56" htmlFor="ledger-site">
+                Site
+                <NativeSelect id="ledger-site" name="siteId" defaultValue={filters.siteId ?? ""} className="h-11 w-full rounded-lg border border-border bg-background px-3 text-foreground focus-visible:border-primary focus-visible:ring-3 focus-visible:ring-ring/50 focus-visible:outline-none">
+                  <option value="">Tous les sites</option>
+                  {organization.sites.map(site => <option key={site.id} value={site.id}>{site.name}</option>)}
+                </NativeSelect>
+              </label>
+              {selectedAuthUserId ? (
+                <Suspense fallback={<><input name="recordedByAuthUserId" type="hidden" value={selectedAuthUserId} /><Skeleton className="h-11 min-w-44 flex-1 sm:max-w-56" /></>}>
+                  <SelectedCollector ledgerRequest={ledgerRequest} selectedCollectorRequest={selectedCollectorRequest} organizationId={organizationId} selectedAuthUserId={selectedAuthUserId} />
+                </Suspense>
+              ) : <LedgerCollectorCombobox key={organizationId} organizationId={organizationId} selectedLabel="Assistant inconnu" />}
+              <label className="flex min-w-44 flex-1 flex-col gap-1.5 text-sm font-medium sm:max-w-56" htmlFor="ledger-received-from">
+                Encaissé du
+                <input type="date" id="ledger-received-from" name="receivedFrom" defaultValue={filters.receivedFrom ?? ""} className="h-11 w-full rounded-lg border border-border bg-background px-3 text-foreground focus-visible:border-primary focus-visible:ring-3 focus-visible:ring-ring/50 focus-visible:outline-none" />
+              </label>
+              <label className="flex min-w-44 flex-1 flex-col gap-1.5 text-sm font-medium sm:max-w-56" htmlFor="ledger-received-to">
+                Au
+                <input type="date" id="ledger-received-to" name="receivedTo" defaultValue={filters.receivedTo ?? ""} className="h-11 w-full rounded-lg border border-border bg-background px-3 text-foreground focus-visible:border-primary focus-visible:ring-3 focus-visible:ring-ring/50 focus-visible:outline-none" />
+              </label>
+            </LiveFilterForm>
 
-        {ledger.data.items.length ? (
-          <Card className="gap-0 overflow-x-auto rounded-2xl p-0">
-            <table className="w-full min-w-[48rem] text-left text-sm">
-              <thead className="border-b border-border bg-muted/50 text-muted-foreground">
-                <tr>{[...columns, ...(canReverse ? ["Actions"] : [])].map(column => <th key={column} scope="col" className="px-4 py-3 font-medium">{column}</th>)}</tr>
-              </thead>
-              <tbody className="divide-y divide-border">
-                {ledger.data.items.map(item => <LedgerRow canReverse={canReverse} cashPinRequired={organization.cashPinRequired} hasCashPin={organization.hasCashPin} item={item} key={item.id} organizationId={organizationId} siteName={siteName(item.siteId)} />)}
-              </tbody>
-            </table>
-          </Card>
-        ) : (
-          <EmptyState
-            description={hasFilters ? "Aucun encaissement ne correspond aux filtres sélectionnés." : "Les encaissements apparaîtront ici après la première collecte."}
-            title="Aucun encaissement"
-          />
-        )}
-
-        {offset || ledger.data.hasMore ? (
-          <nav aria-label="Pages de la caisse" className="flex flex-wrap gap-3">
-            {offset > 0 && <Button asChild variant="outline"><Link href={ledgerHref(organizationId, filters, Math.max(0, offset - LEDGER_PAGE_SIZE))}>Page précédente</Link></Button>}
-            {ledger.data.hasMore && offset < 100000 && <Button asChild variant="outline"><Link href={ledgerHref(organizationId, filters, Math.min(100000, offset + LEDGER_PAGE_SIZE))}>Page suivante</Link></Button>}
-          </nav>
-        ) : null}
-      </section>
+            <Suspense fallback={<ListRowsSkeleton label="Chargement des encaissements" table />}>
+              <LedgerRows ledgerRequest={ledgerRequest} organizationId={organizationId} organization={organization} filters={filters} offset={offset} />
+            </Suspense>
+          </section>
+        </ReversePaymentController>
       </CheckoutWorkspace>
     </WorkspaceShell>
   );
 }
 
-function LedgerRow({ item, organizationId, siteName, canReverse, cashPinRequired, hasCashPin }: {
+function LedgerRow({ item, organizationId, siteName, timeZone, canReverse }: {
   item: LedgerPayment;
   organizationId: string;
   siteName: string;
+  timeZone: string;
   canReverse: boolean;
-  cashPinRequired: boolean;
-  hasCashPin: boolean;
 }) {
-  const received = new Date(item.receivedAt).toLocaleString("fr-MA");
+  const received = formatSiteDateTime(item.receivedAt, timeZone);
   return (
     <tr>
       <td className="whitespace-nowrap px-4 py-3"><time dateTime={item.receivedAt}>{received}</time></td>
@@ -134,9 +115,9 @@ function LedgerRow({ item, organizationId, siteName, canReverse, cashPinRequired
       <td className="px-4 py-3">{item.recordedBy.email ?? "Assistant inconnu"}</td>
       {item.reversal ? (
         <td className="px-4 py-3">
-          <span className="rounded-full border border-warning-border bg-warning/40 px-2 py-0.5 text-xs font-medium text-warning-foreground">Inversé</span>
+          <Badge className="border-warning-border bg-warning/40 px-2 py-0.5 font-medium text-warning-foreground">Inversé</Badge>
           <span className="mt-1 block max-w-[16rem] break-words text-xs text-muted-foreground">
-            {item.reversal.reason} · {new Date(item.reversal.reversedAt).toLocaleString("fr-MA")}
+            {item.reversal.reason} · {formatSiteDateTime(item.reversal.reversedAt, timeZone)}
           </span>
         </td>
       ) : (
@@ -146,9 +127,9 @@ function LedgerRow({ item, organizationId, siteName, canReverse, cashPinRequired
         <td className="px-4 py-3">
           {item.reversal ? null : (
             <div className="flex min-w-0 flex-wrap gap-2">
-              <ReversePaymentDialog amountMinor={item.amountMinor} cashPinRequired={cashPinRequired} hasCashPin={hasCashPin} organizationId={organizationId} paymentId={item.id} />
+              <ReversePaymentTrigger amountMinor={item.amountMinor} paymentId={item.id} />
               <Link className="inline-flex min-h-9 items-center rounded-lg border border-border px-3 text-sm font-medium no-underline transition-colors hover:bg-muted/50 focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-background focus-visible:outline-none max-sm:min-h-11"
-                href={`/dashboard/memberships/${item.membershipId}?organization=${organizationId}`}>
+                href={`/dashboard/memberships/${item.membershipId}?organization=${organizationId}`} prefetch={false}>
                 Voir l’abonnement
               </Link>
             </div>
@@ -159,15 +140,64 @@ function LedgerRow({ item, organizationId, siteName, canReverse, cashPinRequired
   );
 }
 
-function Unavailable({ denied = false }: { denied?: boolean }) {
+function Unavailable({ embedded = false, denied = false }: { embedded?: boolean; denied?: boolean }) {
   return (
     <>
       <WorkspaceScopeClear />
-      <AppScreen eyebrow={DASHBOARD_EYEBROW} title={denied ? "Accès refusé" : "Caisse indisponible"}
+      <AppScreen lang="fr-MA" embedded={embedded} eyebrow="Gymtrack · Espace de travail" title={denied ? "Accès refusé" : "Caisse indisponible"}
         lead={denied ? "Seul le propriétaire de l’organisation peut consulter la caisse." : "Vérifiez les filtres ou réessayez depuis le tableau de bord."}
         width="wide">
         <ActionLink emphasis="primary" href="/dashboard">Retour au tableau de bord</ActionLink>
       </AppScreen>
     </>
   );
+}
+
+async function SelectedCollector({ ledgerRequest, selectedCollectorRequest, organizationId, selectedAuthUserId }: { ledgerRequest: ReturnType<typeof listPayments>; selectedCollectorRequest: ReturnType<typeof resolveLedgerCollector> | null; organizationId: string; selectedAuthUserId: string }) {
+    const [ledger, selectedCollector] = await Promise.all([ledgerRequest, selectedCollectorRequest]);
+    if (!ledger.ok) return null;
+    const label = selectedCollector?.ok ? selectedCollector.collector?.label : null;
+    return <LedgerCollectorCombobox key={organizationId} organizationId={organizationId} selectedAuthUserId={selectedAuthUserId} selectedLabel={label ?? "Assistant inconnu"} />;
+}
+
+async function LedgerRows({ ledgerRequest, organizationId, organization, filters, offset }: { ledgerRequest: ReturnType<typeof listPayments>; organizationId: string; organization: MeContextOrganization; filters: LedgerFilters; offset: number }) {
+    const ledger = await ledgerRequest;
+    if (!ledger.ok) {
+      if (ledger.failure === "unauthenticated") redirect("/login");
+      return <Unavailable embedded denied={ledger.failure === "forbidden"} />;
+    }
+  const canReverse = canReverseCash(organization);
+  const sites = new Map(organization.sites.map(site => [site.id.toLowerCase(), site]));
+  const hasFilters = Boolean(filters.siteId || filters.recordedByAuthUserId || filters.receivedFrom || filters.receivedTo);
+  return <>
+      {ledger.data.items.length ? (
+        <Card className="gap-0 overflow-x-auto rounded-2xl p-0">
+          <Table className="w-full min-w-[48rem] text-left text-sm">
+            <thead className="border-b border-border bg-muted/50 text-muted-foreground">
+              <tr>{[...columns, ...(canReverse ? ["Actions"] : [])].map(column => <th key={column} scope="col" className="px-4 py-3 font-medium">{column}</th>)}</tr>
+            </thead>
+            <tbody className="divide-y divide-border">
+              {ledger.data.items.map(item => {
+                const site = sites.get(item.siteId.toLowerCase());
+                return <LedgerRow canReverse={canReverse} item={item} key={item.id} organizationId={organizationId} siteName={site?.name ?? item.siteId} timeZone={site?.timezone ?? MOROCCO_TIME_ZONE} />;
+              })}
+            </tbody>
+          </Table>
+        </Card>
+      ) : (
+        <EmptyState
+          description={hasFilters ? "Aucun encaissement ne correspond aux filtres sélectionnés." : "Les encaissements apparaîtront ici après la première collecte."}
+          title="Aucun encaissement"
+        />
+      )}
+
+      {offset || ledger.data.hasMore ? (
+        <Pagination
+          appearance="operational"
+          label="Pages de la caisse"
+          previous={offset > 0 ? ledgerHref(organizationId, filters, Math.max(0, offset - LEDGER_PAGE_SIZE)) : null}
+          next={ledger.data.hasMore && offset < 100000 ? ledgerHref(organizationId, filters, Math.min(100000, offset + LEDGER_PAGE_SIZE)) : null}
+        />
+      ) : null}
+  </>;
 }

@@ -1,7 +1,5 @@
-import {
-  Skeleton,
-  WorkspaceLoading,
-} from "./_components/loading-skeletons";
+import { WorkspaceLoading } from "./_components/loading-skeletons";
+import { Skeleton } from "@/components/ui/skeleton";
 
 export default function DashboardLoading() {
   return (

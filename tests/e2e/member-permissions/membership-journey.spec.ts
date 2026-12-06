@@ -170,8 +170,20 @@ test('standard creation filters member choices by site and saves only the chosen
   });
 
   await test.step('load choices for one site and confirm only its members are offered', async () => {
+    const lookupRequests: unknown[] = [];
+    page.on('request', (request) => {
+      if (new URL(request.url()).pathname === '/dashboard/memberships/member-search') {
+        lookupRequests.push(request.postDataJSON());
+      }
+    });
     await page.getByRole('combobox', { name: 'Site', exact: true }).selectOption({ label: primarySite.name });
     await expect(page, 'choice loading keeps the selected site').toHaveURL(new RegExp(`siteId=${primarySite.id}`));
+    const picker = page.getByRole('combobox', { name: 'Active member' });
+    await expect(picker).toBeVisible();
+    expect(lookupRequests, 'mounting the member picker does not request options').toEqual([]);
+    await page.getByRole('button', { name: 'Show members' }).click();
+    await expect(page.getByRole('option', { name: new RegExp(memberName) })).toBeVisible();
+    expect(lookupRequests).toEqual([{ organizationId, siteId: primarySite.id, query: '', offset: 0 }]);
     await expectNoMembershipMember(page, `Choice${stamp}`, otherMemberName, memberName);
   });
 

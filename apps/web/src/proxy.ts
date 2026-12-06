@@ -56,9 +56,6 @@ export default async function proxy(request: NextRequest) {
     },
   });
 
-  // Claims-based identity signal: getClaims() verifies the JWT locally
-  // against the Auth JWKS instead of round-tripping to the Auth server on
-  // every proxied request. Never use getSession() alone for identity.
   const { data } = await supabase.auth.getClaims();
   const claims = data?.claims;
 

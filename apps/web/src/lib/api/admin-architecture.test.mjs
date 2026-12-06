@@ -97,7 +97,7 @@ test("the Admin layout authorizes from the canonical context, with no second par
 });
 
 test("the Admin transport adapter contains no auth, header, URL or networking logic", () => {
-  const admin = source("./admin.ts");
+  const admin = source("./admin-client.ts");
   assert.equal(/Authorization:\s*`Bearer/.test(admin), false, "no Bearer construction");
   assert.equal(/NEXT_PUBLIC_API_URL/.test(admin), false, "no API base URL read");
   assert.equal(/GYMTRACK_API_PROTECTION_BYPASS_SECRET/.test(admin), false, "no bypass secret read");
@@ -110,7 +110,8 @@ test("the Admin transport adapter contains no auth, header, URL or networking lo
 });
 
 test("no Admin error branch parses backend message prose", () => {
-  const stripped = source("./admin.ts");
+  const stripped = ["client", "applications", "organizations", "invitations"]
+    .map((module) => source(`./admin-${module}.ts`)).join("\n");
   assert.equal(
     /not found|invalid identifier|invalid organization identifier/i.test(stripped),
     false,

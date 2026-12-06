@@ -1,7 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 
-import { checkoutOperation } from "./checkout-flow.ts";
+import { checkoutMutationFields, checkoutOperation } from "./checkout-flow.ts";
 
 const row = { membershipId: "00000000-0000-4000-8000-000000000001", periodId: "00000000-0000-4000-8000-000000000002" };
 
@@ -19,4 +19,16 @@ test("an uncorrected task keeps its own operation", () => {
   assert.equal(checkoutOperation({ kind: "cash", row }, false, false), "collection");
   assert.equal(checkoutOperation({ kind: "cash", row }, false, true), "collection");
   assert.equal(checkoutOperation({ kind: "cash", row: { ...row, periodId: null } }, false, false), "none");
+});
+
+test("checkout reconciliation uses the captured PIN and reason after the inputs are cleared or changed", () => {
+  const data = new FormData();
+  data.set("pin", "5614");
+  data.set("reason", "  Erreur de saisie  ");
+  const submitted = checkoutMutationFields(data, true, null);
+  assert.deepEqual(submitted, { pin: "5614", reason: "Erreur de saisie" });
+
+  data.delete("pin");
+  data.set("reason", "Different reason");
+  assert.equal(checkoutMutationFields(data, false, submitted), submitted);
 });

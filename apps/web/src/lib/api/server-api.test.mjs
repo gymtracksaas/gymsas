@@ -556,7 +556,7 @@ test("an in-flight abort is classified as cancellation, not a network failure", 
     const controller = new AbortController();
     const resultPromise = tryRequestGymtrackApi("/v1/me/context", {
       resolveAuth: authenticated,
-      fetcher: async (_url, init) => {
+      fetcher: async () => {
         controller.abort();
         throw new DOMException("aborted", "AbortError");
       },

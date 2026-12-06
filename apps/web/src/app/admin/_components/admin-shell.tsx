@@ -1,3 +1,4 @@
+import { Button } from "@/components/ui/button";
 import Link from "next/link";
 import type { ReactNode } from "react";
 import { ThemeSwitch } from "@/components/theme-switch";
@@ -40,9 +41,9 @@ const secondaryControlClass = `rounded-lg border border-border px-3 py-2 text-sm
 function AdminLogoutForm() {
   return (
     <form method="POST" action={LOGOUT_PATH}>
-      <button type="submit" className={secondaryControlClass}>
+      <Button variant="unstyled" type="submit" className={secondaryControlClass}>
         Log out
-      </button>
+      </Button>
     </form>
   );
 }

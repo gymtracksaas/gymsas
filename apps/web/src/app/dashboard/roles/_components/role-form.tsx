@@ -1,5 +1,6 @@
 "use client";
 
+import { Button } from "@/components/ui/button";
 import Link from "next/link";
 import { useActionState, useState } from "react";
 
@@ -182,13 +183,13 @@ export function RoleForm({
           {state.message}
         </p>
       ) : null}
-      <button className={FORM_SUBMIT_CLASS} disabled={blocked} type="submit">
+      <Button variant="unstyled" className={FORM_SUBMIT_CLASS} disabled={blocked} type="submit">
         {pending
           ? "Creating role…"
           : uncertain
             ? "Check roles before creating again"
             : "Create role"}
-      </button>
+      </Button>
     </form>
   );
 }

@@ -1,3 +1,4 @@
+import { Table } from "@/components/ui/table";
 import type { Metadata } from "next";
 import Link from "next/link";
 import { ArrowRight } from "lucide-react";
@@ -118,7 +119,7 @@ export default async function ApplicationsPage({
           {/* The table is wider than a narrow column; the named region says so
               without adding a dead tab stop. Row links are the keyboard path. */}
           <div aria-label="Applications" className="relative overflow-x-auto" role="region">
-            <table className="w-full min-w-[880px] text-left text-sm">
+            <Table className="w-full min-w-[880px] text-left text-sm">
               <thead className="border-b border-border bg-background/60 text-xs uppercase tracking-wide text-muted-foreground">
                 <tr>
                   <th className="px-5 py-3.5 font-semibold" scope="col">
@@ -178,7 +179,7 @@ export default async function ApplicationsPage({
                   </tr>
                 ))}
               </tbody>
-            </table>
+            </Table>
           </div>
         </div>
       )}

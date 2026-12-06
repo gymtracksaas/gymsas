@@ -1,8 +1,8 @@
+import { formatMad } from "../../../lib/format.ts";
 import test from "node:test";
 import assert from "node:assert/strict";
 
 import {
-  formatMad,
   membershipWindow,
   parseReceiptSummary,
   receiptAmountLine,

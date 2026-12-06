@@ -1,22 +1,20 @@
+import { workspaceLinkClass } from "@/components/ui/link-styles";
 import { LiveFilterForm } from "@/app/dashboard/_components/live-filter-form";
 import { FormCancelLink, FormDialogBody } from "../../_components/dashboard-form-dialog";
-import { createCustomerApiRequester } from "@/lib/api/customer-api";
+import type { CustomerApiRequester } from "@/lib/api/customer-api";
 import { WorkspaceShell } from "../../_components/workspace-shell";
 import { createMembershipAction } from "../actions";
 import { loadPrefilledCreation } from "../prefilled-creation";
 import { memberChoiceLabel, workspaceHref } from "../navigation";
 import { MembershipFailure } from "./membership-state";
 import { MembershipForm } from "./membership-form";
-import { membershipRefusalMessage } from "../workspace";
+import { membershipRefusalMessage } from "../refusal-message";
 
 const FIELD =
   "h-11 w-full rounded-lg border border-border bg-background px-3 text-base text-foreground focus:border-primary focus:outline-none focus-visible:ring-3 focus-visible:ring-ring/50 sm:text-sm";
-const WORKSPACE_LINK =
-  "inline-flex min-h-11 items-center text-sm font-semibold text-primary transition-colors hover:text-success-foreground focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-background focus-visible:outline-none";
-
-export async function PrefilledMembership(props: { organizationId: string; memberId: string; siteId: string; planQ: string; inDialog?: boolean }) {
-  const result = await loadPrefilledCreation(createCustomerApiRequester(), props);
-  if (!result.ok) return <MembershipFailure failure={result.failure} message={await membershipRefusalMessage(result.failure, props.organizationId, "create")} />;
+export async function PrefilledMembership(props: { organizationId: string; memberId: string; siteId: string; planQ: string; request: CustomerApiRequester; inDialog?: boolean }) {
+  const result = await loadPrefilledCreation(props.request, props);
+  if (!result.ok) return <MembershipFailure failure={result.failure} message={await membershipRefusalMessage(result.failure, props.organizationId, "create", {}, props.request)} />;
   const { member, organization, plans } = result;
   const selectedMember = { id: member.id, name: memberChoiceLabel(member, organization.sites) };
   const FormWorkspace = props.inDialog ? FormDialogBody : WorkspaceShell;
@@ -41,7 +39,7 @@ export async function PrefilledMembership(props: { organizationId: string; membe
       {result.hasMore ? <p className="text-sm text-muted-foreground">More than 100 plans match. Refine the search to find another plan.</p> : null}
     </section>
     <div>
-      <FormCancelLink className={WORKSPACE_LINK} href={workspaceHref(`/dashboard/members/${member.id}`, props.organizationId)}>Back to member</FormCancelLink>
+      <FormCancelLink className={workspaceLinkClass} href={workspaceHref(`/dashboard/members/${member.id}`, props.organizationId)}>Back to member</FormCancelLink>
     </div>
   </FormWorkspace>;
 }

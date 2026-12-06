@@ -1,5 +1,8 @@
 import type { ReactNode } from "react";
 
+import { Alert } from "@/components/ui/alert";
+import { Badge } from "@/components/ui/badge";
+
 import type { StatusTone } from "@/lib/ui/presentation";
 
 /**
@@ -32,14 +35,6 @@ export const TONE_SURFACE_CLASS: Record<StatusTone, string> = {
   critical: "border-danger-border bg-card",
 };
 
-const TONE_TEXT_CLASS: Record<StatusTone, string> = {
-  neutral: "text-muted-foreground",
-  info: "text-primary",
-  positive: "text-primary",
-  caution: "text-warning-foreground",
-  critical: "text-danger-foreground",
-};
-
 const ALERT_TONES: readonly StatusTone[] = ["critical", "caution"];
 
 /**
@@ -47,11 +42,11 @@ const ALERT_TONES: readonly StatusTone[] = ["critical", "caution"];
  */
 export function StatusPill({ tone, label }: { tone: StatusTone; label: string }) {
   return (
-    <span
-      className={`inline-flex items-center gap-1.5 rounded-full border px-2.5 py-1 text-xs font-semibold uppercase tracking-wide ${TONE_PILL_CLASS[tone]}`}
+    <Badge
+      className={`gap-1.5 px-2.5 py-1 font-semibold uppercase tracking-wide ${TONE_PILL_CLASS[tone]}`}
     >
       {label}
-    </span>
+    </Badge>
   );
 }
 
@@ -72,14 +67,14 @@ export function StatusMessage({
 }) {
   const role = ALERT_TONES.includes(tone) ? "alert" : "status";
   return (
-    <p
+    <Alert
       id={id}
       role={role}
-      className={`rounded-lg border px-3 py-2.5 text-sm leading-relaxed ${TONE_PILL_CLASS[tone]}`}
+      className={TONE_PILL_CLASS[tone]}
     >
       <span className="font-semibold">{label}: </span>
       {children}
-    </p>
+    </Alert>
   );
 }
 

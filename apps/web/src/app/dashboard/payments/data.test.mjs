@@ -4,7 +4,7 @@ import path from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import test, { after, beforeEach } from "node:test";
 import assert from "node:assert/strict";
-import { renderToStaticMarkup } from "react-dom/server";
+import { renderToReadableStream } from "react-dom/server";
 import ts from "typescript";
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
@@ -19,19 +19,25 @@ const pageModules = new Set([
 ]);
 const presentationModules = new Map([
   ["next/link", "export default ({ children }) => children"],
+  ["@/components/pagination", "export const Pagination = () => null"],
+  ["@/components/ui/skeleton", "export const Skeleton = () => null"],
+  ["@/components/ui/badge", "export const Badge = ({ children }) => children"],
+  ["@/components/ui/select", "export const NativeSelect = ({ children }) => children"],
+  ["@/components/ui/table", "export const Table = ({ children }) => children"],
   ["@/components/actions", "export const ActionLink = ({ children }) => children"],
   ["@/components/app-screen", "export const AppScreen = ({ title, lead }) => [title, lead].join(' ')"],
   ["@/components/empty-state", "export const EmptyState = ({ title }) => title"],
   ["@/components/page-header", "export const PageHeader = ({ title, description }) => [title, description].join(' ')"],
   ["@/components/ui/button", "export const Button = ({ children }) => children"],
   ["@/components/ui/card", "export const Card = ({ children }) => children"],
-  ["../deadlines/checkout-dialog", "export const CheckoutWorkspace = ({ children }) => children"],
+  ["../deadlines/checkout-workspace", "export const CheckoutWorkspace = ({ children }) => children"],
+  ["../_components/loading-skeletons", "export const ListRowsSkeleton = ({ label }) => label; export const Skeleton = () => null"],
   ["../_components/live-filter-form", "export const LiveFilterForm = ({ children }) => children"],
   ["../_components/workspace-shell", "export const WorkspaceShell = ({ children }) => children"],
   ["../_components/dashboard-shell", "export const WorkspaceScopeClear = () => null"],
   ["../../_components/dashboard-shell", "export const WorkspaceScopeClear = () => null"],
   ["./collector-combobox", "export const LedgerCollectorCombobox = ({ selectedLabel }) => selectedLabel"],
-  ["./reverse-dialog", "export const ReversePaymentDialog = () => null"],
+  ["./reverse-dialog", "export const ReversePaymentController = ({ children }) => children; export const ReversePaymentTrigger = () => null"],
   ["./_components/create-staff-form", "export const CreateStaffForm = () => null"],
   ["../payments/pin-controls", "export const CashPinToggle = () => null"],
   ["./actions", "export const createStaffAction = () => null"],
@@ -180,9 +186,15 @@ beforeEach(() => {
 
 const dispatched = (fragment) => calls.filter((call) => call.url.includes(fragment) && !call.url.includes("/v1/me/context"));
 
-const renderPage = async (Page, params) => renderToStaticMarkup(
-  await Page({ searchParams: Promise.resolve(params) }),
-);
+const renderPage = async (Page, params) => {
+  let renderError;
+  const stream = await renderToReadableStream(await Page({ searchParams: Promise.resolve(params) }), {
+    onError(error) { renderError = error; },
+  });
+  const html = await new Response(stream).text();
+  if (renderError) throw renderError;
+  return html;
+};
 const requestedPaths = () => calls.map(({ url }) => new URL(url).pathname);
 const selectionParams = () => ({ organization: ORGANIZATION_ID, recordedByAuthUserId: id(121) });
 const contextResponse = (organizations) => Response.json({
@@ -191,52 +203,97 @@ const contextResponse = (organizations) => Response.json({
   platformAdmin: false,
 });
 
-test("filtered Payments resolves context once for selection, ledger and collector", async () => {
+test("filtered Payments resolves context once and starts the collector alongside the ledger", async () => {
   const fallback = respond;
-  respond = (request) => request.url.includes("/staff?")
-    ? Response.json({ items: [staffMember(21)], limit: 1, offset: 0, hasMore: false })
-    : fallback(request);
+  const collectorStarted = Promise.withResolvers();
+  const releaseLedger = Promise.withResolvers();
+  respond = async (request) => {
+    if (request.url.includes("/payments?")) await releaseLedger.promise;
+    if (request.url.includes("/staff?")) {
+      collectorStarted.resolve();
+      return Response.json({ items: [staffMember(21)], limit: 1, offset: 0, hasMore: false });
+    }
+    return fallback(request);
+  };
 
-  assert.match(await renderPage(PaymentsPage, selectionParams()), /Assistant 21/);
+  const stream = await renderToReadableStream(await PaymentsPage({
+    searchParams: Promise.resolve(selectionParams()),
+  }));
+  const reader = stream.pipeThrough(new TextDecoderStream()).getReader();
+  try {
+    const initial = await reader.read();
+    assert.match(initial.value, /Caisse/);
+    assert.match(initial.value, /Chargement des encaissements/);
+    assert.doesNotMatch(initial.value, /Assistant 21/);
+    const deadline = AbortSignal.timeout(3000);
+    await Promise.race([
+      collectorStarted.promise,
+      new Promise((_, reject) => {
+        deadline.addEventListener("abort", () => reject(deadline.reason), { once: true });
+      }),
+    ]);
+  } finally {
+    releaseLedger.resolve();
+  }
+  let resolved = "";
+  for (let chunk = await reader.read(); !chunk.done; chunk = await reader.read()) resolved += chunk.value;
+  assert.match(resolved, /Assistant 21/);
   assert.deepEqual(
     { paths: requestedPaths(), authAdapterCalls: globalThis.__ledgerProbe.authCalls },
     { paths: ["/v1/me/context", "/payments", "/staff"], authAdapterCalls: 2 },
   );
 });
 
-test("filtered Staff resolves context once for the staff list and owner role options", async () => {
+test("filtered Staff renders the directory while owner role options are pending", async () => {
   const fallback = respond;
-  respond = (request) => {
+  const roleOptions = Promise.withResolvers();
+  respond = async (request) => {
     if (request.url.includes("/staff?")) {
       assert.equal(new URL(request.url).searchParams.get("offset"), "25");
       return Response.json({ items: [], limit: 25, offset: 25, hasMore: false });
     }
     if (request.url.includes("/staff-roles?")) {
+      await roleOptions.promise;
       return Response.json({ items: [], limit: 100, offset: 0, hasMore: false, catalog: { catalogVersion: 1, items: [] } });
     }
     return fallback(request);
   };
 
-  const html = await renderPage(StaffPage, { organization: ORGANIZATION_ID, offset: "25" });
-  assert.match(html, /Create a custom role first/);
+  const stream = await renderToReadableStream(await StaffPage({
+    searchParams: Promise.resolve({ organization: ORGANIZATION_ID, offset: "25" }),
+  }));
+  const reader = stream.pipeThrough(new TextDecoderStream()).getReader();
+  try {
+    const initial = await reader.read();
+    assert.match(initial.value, /No staff yet/);
+    assert.match(initial.value, /Loading custom roles/);
+  } finally {
+    roleOptions.resolve();
+  }
+  let resolved = "";
+  for (let chunk = await reader.read(); !chunk.done; chunk = await reader.read()) resolved += chunk.value;
+  assert.match(resolved, /Create a custom role first/);
   assert.deepEqual(requestedPaths().toSorted(), ["/staff", "/staff-roles", "/v1/me/context"]);
   assert.equal(globalThis.__ledgerProbe.authCalls, 2);
 });
 
-test("Payments ledger failures never look up the selected collector", async () => {
+test("Payments ledger failures never render the selected collector", async () => {
   const fallback = respond;
   for (const [status, expected] of [[401, "/login"], [403, "Accès refusé"], [503, "Caisse indisponible"]]) {
     calls.length = 0;
     respond = (request) => request.url.includes("/payments?")
       ? Response.json({ message: "ledger failed" }, { status })
-      : fallback(request);
+      : request.url.includes("/staff?")
+        ? Response.json({ items: [staffMember(21)], limit: 1, offset: 0, hasMore: false })
+        : fallback(request);
     const render = renderPage(PaymentsPage, selectionParams());
     if (status === 401) {
       await assert.rejects(render, { digest: "NEXT_REDIRECT;replace;/login;307;" });
     } else {
-      assert.match(await render, new RegExp(expected));
+      const html = await render;
+      assert.match(html, new RegExp(expected));
+      assert.doesNotMatch(html, /Assistant 21/);
     }
-    assert.deepEqual(requestedPaths().filter((path) => path !== "/v1/me/context"), ["/payments"]);
   }
 });
 

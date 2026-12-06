@@ -1,6 +1,6 @@
 import type { ReactNode } from "react";
 
-import { cn } from "@/lib/utils";
+import { Skeleton } from "@/components/ui/skeleton";
 
 /**
  * Content-only loading placeholders for converted staff screens.
@@ -13,18 +13,6 @@ import { cn } from "@/lib/utils";
  * real sidebar is not duplicated. The root `AdminShell` remains mounted for
  * Admin routes and is handled separately.
  */
-
-export function Skeleton({ className }: { className?: string }) {
-  return (
-    <div
-      aria-hidden="true"
-      className={cn(
-        "animate-pulse rounded-md bg-muted/60 motion-reduce:animate-none",
-        className,
-      )}
-    />
-  );
-}
 
 export function WorkspaceLoading({
   label,
@@ -117,15 +105,7 @@ export function FormPageSkeleton({ label }: { label: string }) {
         <Skeleton className="h-4 w-96 max-w-full" />
       </div>
       <div className="max-w-2xl rounded-2xl border border-border bg-card p-5 sm:p-7">
-        <div className="flex flex-col gap-5">
-          {Array.from({ length: 5 }, (_, index) => (
-            <div className="flex flex-col gap-1.5" key={index}>
-              <Skeleton className="h-3 w-24" />
-              <Skeleton className="h-11 w-full rounded-lg" />
-            </div>
-          ))}
-          <Skeleton className="h-11 w-full rounded-lg bg-primary/20" />
-        </div>
+        <FormFieldsSkeleton />
       </div>
     </WorkspaceLoading>
   );
@@ -262,4 +242,57 @@ export function AdminDetailSkeleton({ label }: { label: string }) {
       </div>
     </section>
   );
+}
+
+export function FormFieldsSkeleton({ fields = 5 }: { fields?: number }) {
+  return <div className="flex flex-col gap-5">
+    {Array.from({ length: fields }, (_, index) => (
+      <div className="flex flex-col gap-1.5" key={index}>
+        <Skeleton className="h-3 w-24" />
+        <Skeleton className="h-11 w-full rounded-lg" />
+      </div>
+    ))}
+    <Skeleton className="h-11 w-full rounded-lg bg-primary/20" />
+  </div>;
+}
+
+export function OperationalListSkeleton({ label, filterCount = 0, action, description }: {
+  label: string;
+  filterCount?: number;
+  action?: boolean;
+  description?: boolean;
+}) {
+  return <WorkspaceLoading label={label}>
+    <div className="flex flex-wrap items-start justify-between gap-4">
+      <div className="min-w-0 space-y-2">
+        <Skeleton className="h-10 w-56 max-w-full" />
+        {description && <Skeleton className="h-5 w-80 max-w-full" />}
+      </div>
+      {action && <Skeleton className="h-11 w-36 rounded-lg" />}
+    </div>
+    {filterCount > 0 && <div className="flex flex-wrap items-end gap-3 rounded-2xl border border-border bg-card p-4 sm:p-5">
+      {Array.from({ length: filterCount }, (_, index) => (
+        <div className="flex min-w-44 flex-1 flex-col gap-1.5 sm:max-w-56" key={index}>
+          <Skeleton className="h-5 w-20" />
+          <Skeleton className="h-11 w-full rounded-lg" />
+        </div>
+      ))}
+    </div>}
+    <ListRowsSkeleton label={label} table={filterCount > 0} />
+  </WorkspaceLoading>;
+}
+
+export function ListRowsSkeleton({ label, table = false }: { label: string; table?: boolean }) {
+  return <div aria-busy="true">
+    <p className="sr-only" role="status">{label}</p>
+    <div className="divide-y divide-border rounded-2xl border border-border bg-card">
+      {table && <div className="bg-muted/50 px-4 py-3"><Skeleton className="h-5 w-32" /></div>}
+      {Array.from({ length: 4 }, (_, index) => (
+        <div className="flex items-center justify-between gap-3 px-4 py-3.5" key={index}>
+          <Skeleton className="h-6 w-36 max-w-full" />
+          <Skeleton className="h-6 w-20" />
+        </div>
+      ))}
+    </div>
+  </div>;
 }

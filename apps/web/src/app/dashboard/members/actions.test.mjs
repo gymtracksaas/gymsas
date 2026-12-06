@@ -241,6 +241,7 @@ test("an update the API could not confirm dispatches one PATCH and never again",
   assert.equal(first.outcomeUnknown, true, "the dispatched write is reported as unresolved");
   assert.match(first.message, /could not confirm/);
   assert.ok(writes("GET").length >= 1, "the record is read back before it is written");
+  assert.equal(calls.filter(({ url }) => url.endsWith("/v1/me/context")).length, 1, "the read and write share verified context");
   assert.deepEqual(second, first, "the unresolved state is returned unchanged");
   assert.deepEqual(probe.redirects, [], "an unresolved write never redirects");
   assert.deepEqual(probe.revalidated, [], "an unresolved write never revalidates");
