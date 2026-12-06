@@ -20,7 +20,7 @@ export function MobileNavSheet(panel: SidebarPanelProps) {
   return (
     <Sheet open={mobileOpen} onOpenChange={setMobileOpen}>
       <MobileHeader />
-      <SheetContent aria-describedby={undefined} className="p-4">
+      <SheetContent aria-describedby={undefined} className="p-4" onBackdropClick={closeDialog}>
         <SheetTitle className="sr-only">Navigation</SheetTitle>
         <SidebarPanel {...panel} collapsed={false} onClose={closeDialog} onNavigate={closeDialog} />
       </SheetContent>

@@ -8,10 +8,17 @@ export const Sheet = Primitive.Root;
 export const SheetTrigger = Primitive.Trigger;
 export const SheetTitle = Primitive.Title;
 
-export function SheetContent({ className, ...props }: ComponentProps<typeof Primitive.Content>) {
+type SheetContentProps = ComponentProps<typeof Primitive.Content> & {
+  onBackdropClick?: () => void;
+};
+
+export function SheetContent({ className, onBackdropClick, ...props }: SheetContentProps) {
   return (
     <Primitive.Portal>
-      <Primitive.Overlay className="fixed inset-0 z-40 bg-black/60 motion-safe:animate-in motion-safe:fade-in-0" />
+      <Primitive.Overlay
+        className="fixed inset-0 z-40 bg-black/60 motion-safe:animate-in motion-safe:fade-in-0"
+        onClick={onBackdropClick}
+      />
       <Primitive.Content
         className={cn(
           "fixed inset-y-0 left-0 z-50 flex h-dvh w-[86%] max-w-xs flex-col overflow-y-auto overscroll-contain border-r border-border bg-card text-foreground shadow-2xl",
