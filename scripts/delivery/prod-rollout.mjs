@@ -226,7 +226,7 @@ export async function runProdSmoke({
   const detailRes = await fetchImpl(`${resolvedApi}/members/${memberId}`, { headers: orgHeaders });
   if (!detailRes.ok) throw new Error(`Synthetic member detail reload failed with HTTP ${detailRes.status}.`);
   const listRes = await fetchImpl(
-    `${resolvedApi}/members?siteId=${encodeURIComponent(site.id)}&search=${encodeURIComponent(lastName)}`,
+    `${resolvedApi}/members?siteId=${encodeURIComponent(site.id)}&q=${encodeURIComponent(lastName)}`,
     { headers: orgHeaders },
   );
   if (!listRes.ok) throw new Error(`Synthetic member list lookup failed with HTTP ${listRes.status}.`);
