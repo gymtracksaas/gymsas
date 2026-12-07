@@ -7,3 +7,10 @@ test('journey rules inspect syntax without mistaking cleanup, strings or comment
   assert.deepEqual(violations(`rmSync(path, {force: true}); const text = 'test.skip('; // page.waitForTimeout(10)
 await expect(button).toBeVisible();`), []);
 });
+
+test('legacy quarantine permits a scoped skip but never a focused run', () => {
+  assert.deepEqual(violations(`// quarantine: #109 requires external fixtures
+test.skip('external account', () => {});
+// quarantine: #109 requires external fixtures
+test.only('focused', () => {});`), ['journey.ts:4: only']);
+});

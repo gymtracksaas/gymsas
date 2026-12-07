@@ -8,12 +8,18 @@ const ts = require('typescript');
 export function violations(source, name = 'journey.ts') {
   const file = ts.createSourceFile(name, source, ts.ScriptTarget.Latest, true);
   const failures = [];
+  const lines = source.split(/\r?\n/);
   function visit(node) {
     if (ts.isCallExpression(node)) {
       const callee = node.expression;
       if (ts.isPropertyAccessExpression(callee)) {
         const method = callee.name.text;
-        if (method === 'waitForTimeout' || (['only', 'skip', 'fixme'].includes(method) && /^test(?:\.|$)/.test(callee.expression.getText(file)))) failures.push(`${name}:${file.getLineAndCharacterOfPosition(node.getStart()).line + 1}: ${method}`);
+        const line = file.getLineAndCharacterOfPosition(node.getStart()).line;
+        const quarantined = /^\/\/\s*quarantine:\s+#[1-9]\d*\s+\S+/.test(lines[line - 1]?.trim() ?? '');
+        const testControl = /^test(?:\.|$)/.test(callee.expression.getText(file));
+        if (method === 'waitForTimeout' || (testControl && (method === 'only' || (['skip', 'fixme'].includes(method) && !quarantined)))) {
+          failures.push(`${name}:${line + 1}: ${method}`);
+        }
         if (['click', 'dblclick', 'check', 'uncheck', 'fill', 'tap', 'selectOption', 'setChecked'].includes(method) && node.arguments.some(arg => ts.isObjectLiteralExpression(arg) && arg.properties.some(prop => ts.isPropertyAssignment(prop) && prop.name.getText(file) === 'force' && prop.initializer.kind === ts.SyntaxKind.TrueKeyword))) failures.push(`${name}:${file.getLineAndCharacterOfPosition(node.getStart()).line + 1}: forced browser action`);
       }
     }
@@ -24,8 +30,13 @@ export function violations(source, name = 'journey.ts') {
 }
 
 if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
-  const directory = 'tests/e2e/member-permissions';
-  const failures = readdirSync(directory).filter(name => name.endsWith('.ts')).flatMap(name => violations(readFileSync(join(directory, name), 'utf8'), join(directory, name)));
+  const directories = ['tests/e2e', 'tests/e2e/member-permissions'];
+  const failures = directories.flatMap(directory => readdirSync(directory, { withFileTypes: true })
+    .filter(entry => entry.isFile() && entry.name.endsWith('.ts'))
+    .flatMap(entry => {
+      const path = join(directory, entry.name);
+      return violations(readFileSync(path, 'utf8'), path);
+    }));
   for (const failure of failures) console.error(failure);
   process.exitCode = failures.length ? 1 : 0;
 }

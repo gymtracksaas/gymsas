@@ -8,14 +8,14 @@ Production releases start **only** when a Maintainer merges a validated `develop
 
 ### Automated CircleCI `main` rollout (default path)
 
-Merging `develop → main` triggers CircleCI (`protected-branch-validation` in [.circleci/config.yml](../../.circleci/config.yml)) via a `main`-only GitLab webhook (`push_events_branch_filter = main`, tags/MRs disabled) and CircleCI trigger filter (`push` + `main` + non-fork):
+Merging `develop → main` triggers CircleCI (`protected-branch-validation` in [.circleci/config.yml](../../.circleci/config.yml)) via a `main`-only GitLab webhook (`push_events_branch_filter = main`, tags/MRs disabled) and CircleCI trigger filter (`push` + `main` + empty tag):
 
 1. **Validation (`validation-gate`):** Runs unskipped `web-validation`, `api-unit-validation`, `api-e2e-validation`, `delivery-validation` (contract, `lint:tests`, `knip`, `test:delivery`, migration history), `database-validation` (isolated PG 17 RLS), and `member-browser-validation` (4 shards) with zero hosted credentials and zero caches.
 2. **Tag & PROD SQL (`prod-tag-and-sql`, context `gymtrack-prod-release`):** Computes/creates the next immutable `prod-vX.Y.Z` tag via [prod-rollout.mjs](../../scripts/delivery/prod-rollout.mjs), runs locked CI SQL apply via [manual-prod.mjs](../../scripts/db/manual-prod.mjs) (`--ci-apply`, which verifies target/creator/TLS/checksums and refuses destructive DDL automatically), and verifies `gymtrack_runtime` via [verify-api-runtime.mjs](../../scripts/db/verify-api-runtime.mjs).
 3. **Stage & Smoke (`prod-stage-and-smoke`):** Confirms `autoAssignCustomDomains === false` and zero deploy hooks on both Vercel projects, records baseline IDs, stages API & Web (`vercel deploy --prod --skip-domain`), and runs staged protection + public + authenticated synthetic Owner smoke before any domain moves.
 4. **Promote & Record (`prod-promote-and-record`):** Re-checks baseline IDs, promotes API then Web sequentially, verifies both custom domain aliases (`api.gymtrack.space`, `www.gymtrack.space`), runs live public + authenticated smoke, and publishes the secret-free release record to the **GitLab Release** on `prod-vX.Y.Z`.
 
-For destructive/locking SQL (which `--ci-apply` blocks automatically) or manual recovery, use the supervised operator commands below.
+Follow the CircleCI jobs and verify the resulting release record for the exact merged SHA. For destructive or locking SQL blocked by `--ci-apply`, or for authorized manual recovery, use the supervised operator commands below after confirming the automated rollout is no longer running.
 
 Once authorized for a manual release, the rollout agent acts as an authorized team operator and executes **end-to-end without repeated confirmation prompts**:
 
@@ -27,7 +27,7 @@ Once authorized for a manual release, the rollout agent acts as an authorized te
 
 | Gate | Rule |
 |---|---|
-| Exact candidate & CI | **Hard gate.** Exact `develop` source SHA must pass unskipped full GitHub Actions + Blacksmith validation (`pnpm ci:run --watch`). Exact merged `main` SHA must pass unskipped full GitHub Actions + Blacksmith validation (`pnpm ci:run --watch`). |
+| Exact candidate & CI | **Hard gate.** Exact `develop` source SHA must pass unskipped full GitHub Actions + Blacksmith validation (`pnpm ci:run --watch`). Exact merged `main` SHA must pass CircleCI `protected-branch-validation` through `validation-gate`. |
 | Immutable `prod-v*` tag | **Hard gate.** Protected tag on the exact merged `main` SHA after `main` CI passes. Never move or reuse a tag. |
 | Vercel auto-assign OFF | **Hard gate before merge.** Verify automatic production domain assignment is OFF on both web and API Vercel projects before merging `develop` → `main`. |
 | Target, creator & checksums | **Hard gate.** Verified PROD Supabase target, creator contract, live baseline match, and registered SQL checksums before any DB write. |
@@ -61,9 +61,9 @@ Before mutating Git, SQL, or Vercel, observe and record the live state:
 
 ## 4. Phase 2 — Post-merge `main` CI and protected tag
 
-1. Run `pnpm ci:run --watch` on the **exact merged `main` SHA** and wait for full unskipped GitHub Actions + Blacksmith validation. Confirm the pinned `workflowSha`, attempt 1, zero skipped jobs (`web-validation`, `api-unit-validation`, `api-e2e-validation`, `delivery-validation`, `database-validation`, `candidate-catalog`, all 4 `member-browser-validation` shards + 63-ID Auth/API smoke, `validation-gate`), and browser receipts.
+1. Verify the completed CircleCI `validation-gate` and its required jobs for the **exact merged `main` SHA** using the [main release gate](main-release-gate.md#3-merged-main-ci). The automated workflow continues into tagging and rollout after this gate. Steps 2 and 3 apply to authorized manual operation.
 2. Confirm the `prod-v*` protected tag rule is active on GitLab and triggers no CI or Vercel deployment.
-3. Create and push the next immutable annotated tag (`prod-vX.Y.Z`) on the exact merged `main` SHA.
+3. Verify any tag already created by CircleCI points to the exact merged `main` SHA. If no tag was created for this release, create and push the next immutable annotated tag (`prod-vX.Y.Z`) on that SHA.
 
 ## 5. Phase 3 — PROD SQL migrations (before promotion)
 

@@ -1,9 +1,9 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { join } from 'node:path';
-import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { CAPABILITIES, STATUS, buildReport, findOnPath, formatJson, formatText, localEnvironmentFilePresence, parseArguments, run, versionSatisfies } from './doctor.mjs';
+import { CAPABILITIES, STATUS, buildReport, findOnPath, formatJson, formatText, invalidWebEnvLinks, localEnvironmentFilePresence, parseArguments, run, versionSatisfies } from './doctor.mjs';
 
 test('Windows command discovery handles Path casing and native executable extensions', () => {
   const directory = mkdtempSync(join(tmpdir(), 'gymtrack-doctor-'));
@@ -45,6 +45,8 @@ function baseDeps(overrides = {}) {
       packageJson: true,
       lockfile: true,
       apiNodeModules: true,
+      webNodeModules: true,
+      chromium: true,
       isolatedTestScript: true,
       supabaseWrapper: true,
       migrationRunner: true,
@@ -62,20 +64,29 @@ function baseDeps(overrides = {}) {
   };
 }
 
-test('doctor reports the API and web env file paths without reading their contents', () => {
-  const checked = [];
-  const files = localEnvironmentFilePresence('/checkout', path => {
-    checked.push(path);
-    return path.endsWith(join('apps', 'api', '.env'));
-  });
-  assert.deepEqual(files, [
-    { name: 'apps/api/.env', present: true },
-    { name: 'apps/web/.env.local', present: false },
+test('doctor identifies local env files and broken or unsafe web dotenv links', t => {
+  const temporary = mkdtempSync(join(tmpdir(), 'gymtrack-doctor-env-'));
+  t.after(() => rmSync(temporary, { recursive: true, force: true }));
+  const root = join(temporary, 'repo');
+  mkdirSync(join(root, 'apps/api'), { recursive: true });
+  mkdirSync(join(root, 'apps/web'), { recursive: true });
+  writeFileSync(join(root, 'fixture.txt'), 'synthetic');
+  writeFileSync(join(temporary, 'outside.txt'), 'synthetic');
+  symlinkSync('../../missing.txt', join(root, 'apps/api/.env'), 'file');
+  symlinkSync('../../fixture.txt', join(root, 'apps/web/.env'), 'file');
+  symlinkSync('../../missing.txt', join(root, 'apps/web/.env.local'), 'file');
+  symlinkSync('../../../outside.txt', join(root, 'apps/web/.env.production'), 'file');
+  symlinkSync(join(root, 'apps/api'), join(root, 'apps/web/.env.test'), 'junction');
+  assert.deepEqual(localEnvironmentFilePresence(root), [
+    { name: 'apps/api/.env', present: false, kind: 'broken-symlink' },
+    { name: 'apps/web/.env.local', present: false, kind: 'broken-symlink' },
   ]);
-  assert.deepEqual(checked, [
-    join('/checkout', 'apps/api/.env'),
-    join('/checkout', 'apps/web/.env.local'),
-  ]);
+  const invalidLinks = invalidWebEnvLinks(root);
+  assert.deepEqual(invalidLinks, ['apps/web/.env.local', 'apps/web/.env.production', 'apps/web/.env.test']);
+  const report = buildReport(baseDeps({ files: { ...baseDeps().files, invalidWebEnvLinks: invalidLinks } }));
+  assert.equal(statusOf(report, 'browserJourneys'), STATUS.MISSING);
+  assert.match(formatText(report), /Must resolve to regular files inside the checkout: apps\/web\/\.env\.local/);
+  assert.equal(report.result.exitCode, 0);
 });
 
 const absent = { present: false, version: null, path: null };
@@ -277,7 +288,7 @@ test('redaction rewrites credentialed URLs and the home directory even when they
   assert.ok(output.includes('~'));
 });
 
-test('JSON output parses and exposes exactly the six capabilities and four statuses', () => {
+test('JSON output parses and exposes the declared capabilities and four statuses', () => {
   const report = buildReport(baseDeps({ credentials: { GITLAB_API_TOKEN: 'glpat-abc', MIGRATION_DATABASE_URL: 'postgres://u:p@h/db' } }));
   const parsed = JSON.parse(formatJson(report));
   assert.deepEqual(Object.keys(parsed.capabilities).sort(), [...CAPABILITIES].sort());
@@ -313,14 +324,14 @@ test('invalid arguments exit 2 without producing a report', () => {
   assert.equal(run(['--bogus'], io), 2);
   assert.equal(run(['--json', 'positional'], io), 2);
   assert.ok(!collected.join('').includes('RESULT'));
-  assert.match(collected.join(''), /Usage: pnpm doctor/);
+  assert.match(collected.join(''), /Usage: pnpm run doctor/);
 });
 
 test('--help exits 0 and prints usage on stdout only', () => {
   const out = [];
   const err = [];
   assert.equal(run(['--help'], { out: text => out.push(text), err: text => err.push(text) }), 0);
-  assert.match(out.join(''), /Usage: pnpm doctor/);
+  assert.match(out.join(''), /Usage: pnpm run doctor/);
   assert.equal(err.join(''), '');
 });
 
@@ -350,5 +361,12 @@ test('the collectDeps path reports this repository without depending on runner s
   assert.match(parsed.requirements.nodeEngine, /^24\.18/);
   assert.match(parsed.requirements.pnpmPin, /^11\./);
   assert.equal(Object.hasOwn(parsed.requirements, 'sonarqubeCliPin'), false);
-  for (const file of parsed.localEnvFiles) assert.deepEqual(Object.keys(file).sort(), ['name', 'present']);
+  for (const file of parsed.localEnvFiles) assert.deepEqual(Object.keys(file).sort(), ['kind', 'name', 'present']);
+});
+
+test('doctor reports missing Chromium without blocking the core toolchain', () => {
+  const report = buildReport(baseDeps({ files: { ...baseDeps().files, chromium: false } }));
+  assert.equal(detailOf(report, 'browserJourneys', 'chromium').status, STATUS.MISSING);
+  assert.equal(statusOf(report, 'browserJourneys'), STATUS.MISSING);
+  assert.equal(report.result.exitCode, 0);
 });

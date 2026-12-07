@@ -1,3 +1,4 @@
+import { isDeepStrictEqual } from 'node:util';
 import { relative, resolve } from 'node:path';
 
 export const PROOF_SCREENSHOT_PREFIX = 'proof:';
@@ -27,7 +28,7 @@ export function summarize(report) {
 }
 
 export function classifyProof(side, target, expectedError) {
-  if (!side || side.summary.selected !== 1 || side.summary.errors.length || side.summary.skipped) return 'setup';
+  if (!side || side.cleanup !== 'passed' || side.discovered !== 1 || side.error || side.cleanupError || side.summary.selected !== 1 || side.summary.errors.length || side.summary.skipped) return 'setup';
   const test = side.summary.tests[0];
   if (test.results.length !== 1 || (test.expectedStatus && test.expectedStatus !== 'passed')) return 'setup';
   const reached = side.steps.some(step => step.title === target && step.category === 'test.step' && !step.error);
@@ -51,6 +52,15 @@ export function classifyProof(side, target, expectedError) {
   if (test.results[0].status === 'failed' && test.status === 'unexpected' && side.exitCode !== 0 && assertions.some(step =>
     step.error?.message && (!expectedError || step.error.message.includes(expectedError)) && errors.length === 1 && primaryError?.message === step.error.message)) return 'assertion';
   return 'scenario';
+}
+
+export function assertProofSources(name, attempts, baseTestSource) {
+  const latest = attempts.at(-1);
+  if (!latest.source || !latest.testSource) throw new Error(`${name} attempt ${latest.attempt} is missing source identity.`);
+  for (const key of ['source', 'testSource']) {
+    if (!isDeepStrictEqual(latest[key], attempts[0][key])) throw new Error(`${name} ${key} changed between attempts.`);
+  }
+  if (name === 'head' && !isDeepStrictEqual(latest.testSource, baseTestSource)) throw new Error('testSource changed between base and head.');
 }
 
 export function proofExit(base, head) {

@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { resolve } from 'node:path';
-import { assertJourneyCleanup, assertJourneySelection, classifyProof, completeJourney, failedJourneyExit, pairProofScreenshots, proofExit, summarize } from '../qa/journey-results.mjs';
+import { assertJourneyCleanup, assertJourneySelection, assertProofSources, classifyProof, completeJourney, failedJourneyExit, pairProofScreenshots, proofExit, summarize } from '../qa/journey-results.mjs';
 
 test('journey acceptance requires one successful cleanup per actual resource, excluding synthetic probes', () => {
   const encode = (...events) => events.map(event => JSON.stringify(event)).join('\n') + '\n';
@@ -30,7 +30,7 @@ test('journey acceptance requires one successful cleanup per actual resource, ex
 
 function side(status = 'failed', overrides = {}) {
   const error = { message: 'expect received inactive' };
-  return { exitCode: status === 'passed' ? 0 : 1,
+  return { cleanup: 'passed', discovered: 1, exitCode: status === 'passed' ? 0 : 1,
     summary: summarize({ suites: [{ specs: [{ title: 'regression', file: 'member-list.spec.ts', tests: [{ status: status === 'passed' ? 'expected' : 'unexpected', results: [{ status, errors: status === 'passed' ? [] : [error] }] }] }] }] }),
     steps: [{ title: 'clear filters', category: 'test.step' }, { category: 'expect', parents: ['clear filters'], error }], ...overrides };
 }
@@ -176,4 +176,23 @@ test('proof screenshot pairing links matching base/head checkpoints, flags missi
       status: 'missing-base',
     },
   ]);
+});
+
+test('either side with cleanup, inventory or runner errors makes the proof a setup failure', () => {
+  for (const failure of [{ cleanup: 'failed' }, { discovered: 0 }, { error: 'runner failed' }, { cleanupError: 'teardown failed' }]) {
+    assert.equal(proofExit(classifyProof(side('failed', failure), 'clear filters'), 'passed'), 2);
+    assert.equal(proofExit('assertion', classifyProof(side('passed', failure), 'clear filters')), 2);
+  }
+});
+
+test('proof requires stable application source per side and stable test source across sides', () => {
+  const source = { sha: 'base', diffHash: 'app', untrackedHash: 'tracked' };
+  const testSource = { sha: 'head', diffHash: 'harness', untrackedHash: 'tracked' };
+  const first = { attempt: 1, source, testSource };
+  const second = { ...first, attempt: 2 };
+  assert.doesNotThrow(() => assertProofSources('base', [first, second]));
+  assert.doesNotThrow(() => assertProofSources('head', [{ ...first, source: { ...source, sha: 'head' } }], testSource));
+  assert.throws(() => assertProofSources('base', [first, { ...second, source: { ...source, diffHash: 'drift' } }]), /base source changed/);
+  assert.throws(() => assertProofSources('head', [first, { ...second, testSource: { ...testSource, untrackedHash: 'drift' } }], testSource), /head testSource changed/);
+  assert.throws(() => assertProofSources('head', [first], { ...testSource, sha: 'different' }), /between base and head/);
 });

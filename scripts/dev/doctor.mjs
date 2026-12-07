@@ -1,7 +1,8 @@
 import { spawnSync } from 'node:child_process';
-import { accessSync, constants, readFileSync, statSync } from 'node:fs';
+import { accessSync, constants, lstatSync, readFileSync, readdirSync, realpathSync, statSync } from 'node:fs';
+import { createRequire } from 'node:module';
 import { homedir, tmpdir } from 'node:os';
-import { delimiter, dirname, join, resolve } from 'node:path';
+import { delimiter, dirname, isAbsolute, join, relative, resolve, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { bashPath } from '../db/bash-path.mjs';
 
@@ -15,6 +16,7 @@ export const STATUS = Object.freeze({
 export const CAPABILITIES = Object.freeze([
   'applicationDevelopment',
   'isolatedDatabaseTests',
+  'browserJourneys',
   'remoteDevMigrations',
   'gitlabReview',
   'sonarDiagnostics',
@@ -22,9 +24,9 @@ export const CAPABILITIES = Object.freeze([
 ]);
 
 export const USAGE = [
-  'Usage: pnpm doctor [--json]',
+  'Usage: pnpm run doctor [--json]',
   '',
-  'Read-only developer environment report for six independent capabilities:',
+  'Read-only developer environment report for independent capabilities:',
   CAPABILITIES.join(', ') + '.',
   '',
   'The doctor never installs, downloads, decrypts or connects to anything,',
@@ -37,6 +39,7 @@ export const USAGE = [
 const GROUPS = Object.freeze([
   { capability: 'applicationDevelopment', title: 'core (application development)' },
   { capability: 'isolatedDatabaseTests', title: 'database (disposable loopback cluster)' },
+  { capability: 'browserJourneys', title: 'browser journeys (isolated Playwright)' },
   { capability: 'remoteDevMigrations', title: 'remote migrations (shared DEV)' },
   { capability: 'gitlabReview', title: 'gitlab review evidence' },
   { capability: 'sonarDiagnostics', title: 'sonar diagnostics' },
@@ -73,6 +76,11 @@ const NOTES = Object.freeze({
     [STATUS.READY]: 'runs scripts/db/test-isolated.sh against a disposable loopback cluster; no hosted credentials',
     [STATUS.MISSING]: 'the disposable PostgreSQL 17 toolchain or its driver script is unavailable',
     [STATUS.UNVERIFIED]: 'a prerequisite exists but its usability was not proven without creating files',
+  },
+  browserJourneys: {
+    [STATUS.READY]: 'local prerequisites present; the runner checks selection and ports and launches Chromium',
+    [STATUS.MISSING]: 'install missing prerequisites before running pnpm qa:journeys',
+    [STATUS.UNVERIFIED]: 'the doctor could not verify a local prerequisite without running the journey',
   },
   remoteDevMigrations: {
     [STATUS.MISSING]: 'migration tooling or MIGRATION_DATABASE_URL is absent; ordinary development remains available and remote migration planning may be limited',
@@ -152,6 +160,7 @@ export function buildReport(deps) {
   const capabilities = {
     applicationDevelopment: applicationDevelopment(deps),
     isolatedDatabaseTests: isolatedDatabaseTests(deps),
+    browserJourneys: browserJourneys(deps),
     remoteDevMigrations: remoteDevMigrations(deps, credentials),
     gitlabReview: gitlabReview(deps, credentials),
     sonarDiagnostics: sonarDiagnostics(deps, credentials),
@@ -164,7 +173,7 @@ export function buildReport(deps) {
     repoRoot: deps.repoRoot,
     requirements: deps.requirements,
     runtime: { node: deps.runtime.node.version, pnpm: deps.runtime.pnpm.version ?? null },
-    localEnvFiles: (deps.localEnvFiles ?? []).map(file => ({ name: file.name, present: Boolean(file.present) })),
+    localEnvFiles: (deps.localEnvFiles ?? []).map(file => ({ name: file.name, present: Boolean(file.present), kind: file.kind ?? (file.present ? 'file' : 'missing') })),
     capabilities,
     result: {
       coreToolchainStatus: coreStatus,
@@ -242,6 +251,20 @@ function isolatedDatabaseTests(deps) {
     fileCheck('api dependencies', 'apps/api/node_modules', deps.files.apiNodeModules, 'run pnpm install --frozen-lockfile before the isolated suite'),
   ];
   return capability(worstStatus(checks), checks, 'isolatedDatabaseTests');
+}
+
+function browserJourneys(deps) {
+  const invalidLinks = deps.files.invalidWebEnvLinks ?? [];
+  const checks = [
+    postgresCheck(deps),
+    tempDirectoryCheck(deps),
+    fileCheck('api dependencies', 'apps/api/node_modules', deps.files.apiNodeModules),
+    fileCheck('web dependencies', 'apps/web/node_modules', deps.files.webNodeModules),
+    fileCheck('chromium', 'Playwright Chromium', deps.files.chromium, 'if missing, run pnpm exec playwright install chromium'),
+    check('web env links', 'web dotenv symlinks', invalidLinks.length ? STATUS.MISSING : STATUS.READY,
+      invalidLinks.length ? `Must resolve to regular files inside the checkout: ${invalidLinks.join(', ')}` : 'No invalid web dotenv symlinks'),
+  ];
+  return capability(worstStatus(checks), checks, 'browserJourneys');
 }
 
 function remoteDevMigrations(deps, credentials) {
@@ -438,7 +461,7 @@ function pad(value, width) {
 
 function describeEnvFiles(files) {
   if (!files || files.length === 0) return 'none tracked by the doctor';
-  return files.map(file => `${file.name} ${file.present ? 'present' : 'absent'} (contents never read)`).join(', ');
+  return files.map(file => `${file.name} ${file.present ? `present (${file.kind})` : file.kind === 'broken-symlink' ? 'absent (broken symlink)' : 'absent'} (contents never read)`).join(', ');
 }
 
 function collectDeps() {
@@ -483,9 +506,20 @@ function collectDeps() {
   };
 }
 
-export function localEnvironmentFilePresence(repoRoot, fileExists = isFile) {
-  return ['apps/api/.env', 'apps/web/.env.local']
-    .map(name => ({ name, present: fileExists(join(repoRoot, name)) }));
+export function localEnvironmentFilePresence(repoRoot) {
+  return ['apps/api/.env', 'apps/web/.env.local'].map(name => {
+    const path = join(repoRoot, name);
+    const entry = lstatSync(path, { throwIfNoEntry: false });
+    if (entry?.isSymbolicLink()) {
+      try {
+        realpathSync(path);
+      } catch {
+        return { name, present: false, kind: 'broken-symlink' };
+      }
+    }
+    const kind = entry?.isSymbolicLink() ? 'symlink' : entry?.isFile() ? 'file' : entry ? 'other' : 'missing';
+    return { name, present: Boolean(entry), kind };
+  });
 }
 
 function pinnedPnpm(manifest) {
@@ -661,11 +695,41 @@ function probeConfig(repoRoot, env) {
   };
 }
 
+function chromiumPresent(repoRoot) {
+  try {
+    const require = createRequire(join(repoRoot, 'package.json'));
+    return isExecutable(require('@playwright/test').chromium.executablePath());
+  } catch {
+    return false;
+  }
+}
+
+export function invalidWebEnvLinks(repoRoot) {
+  const web = join(repoRoot, 'apps/web');
+  if (!isDirectory(web)) return [];
+  const root = realpathSync(repoRoot);
+  return readdirSync(web, { withFileTypes: true })
+    .filter(entry => entry.isSymbolicLink() && /^\.env(?:\..+)?$/.test(entry.name))
+    .map(entry => `apps/web/${entry.name}`)
+    .filter(path => {
+      try {
+        const target = realpathSync(join(repoRoot, path));
+        const destination = relative(root, target);
+        return isAbsolute(destination) || destination === '..' || destination.startsWith(`..${sep}`) || !statSync(target).isFile();
+      } catch {
+        return true;
+      }
+    }).sort();
+}
+
 function probeFiles(repoRoot) {
   return {
     packageJson: isFile(join(repoRoot, 'package.json')),
     lockfile: isFile(join(repoRoot, 'pnpm-lock.yaml')),
     apiNodeModules: isDirectory(join(repoRoot, 'apps/api/node_modules')),
+    webNodeModules: isDirectory(join(repoRoot, 'apps/web/node_modules')),
+    chromium: chromiumPresent(repoRoot),
+    invalidWebEnvLinks: invalidWebEnvLinks(repoRoot),
     isolatedTestScript: isExecutable(join(repoRoot, 'scripts/db/test-isolated.sh')),
     supabaseWrapper: isExecutable(join(repoRoot, 'scripts/db/supabase.sh')),
     migrationRunner: isFile(join(repoRoot, 'scripts/db/run-cli.mjs')),

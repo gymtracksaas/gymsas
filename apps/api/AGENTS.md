@@ -5,7 +5,7 @@ Read [root guidance](../../AGENTS.md), [code standards](../../CODE-STANDARDS.md)
 ## Start from the existing domain
 
 - Controllers validate/map HTTP; injectable services implement operations. Export dependencies explicitly through domain modules. Reuse existing helpers before introducing a repository layer/shared package; do not import the web app.
-- Customer operations start in `src/customer-domain`, `src/members`, `src/membership-plans`, `src/memberships` and [their contract](../../docs/customer-domain-api-contract.yaml). Calendar/financial work uses `src/payments`, [its scope](../../docs/api-notes.md) and [contract](../../docs/payment-periods-api.yaml). Cash recording/reversal commands are not implemented by the existing period/read slice.
+- Customer operations start in `src/customer-domain`, `src/members`, `src/membership-plans`, `src/memberships` and [their contract](../../docs/customer-domain-api-contract.yaml). Calendar/financial work uses `src/payments`, [its scope](../../docs/api-notes.md) and [contract](../../docs/payment-periods-api.yaml). `cash-command.controller.ts` owns cash recording, reversals, cash-code issuance and cash PIN policy commands.
 - Reuse platform-admin guard/provisioning/lifecycle contracts for admin work. The canonical Admin Lite SQL foundation is existing history, not a migration to recreate. New application routes omit `/v1`; moving existing `/v1/me/context` requires coordinated caller/tests. Supabase `/auth/v1` is unrelated.
 
 ## Preserve identity and transaction boundaries

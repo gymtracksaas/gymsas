@@ -11,10 +11,11 @@ skipped pipelines disallowed. Native GitLab jobs are disabled
 
 Run `pnpm ci:run --dry-run` to inspect the dispatch for the clean, pushed
 candidate. Run `pnpm ci:run --mr <iid> --watch` for a ready feature MR and
-`pnpm ci:run --watch` on the pushed `develop` or `main` revision (protected
-branches automatically default `report_status=false` so `GITLAB_STATUS_TOKEN`
-stays least-privilege `Developer` without hitting protected-branch HTTP 403).
-Use `--no-report` on feature branches for standalone evidence.
+`pnpm ci:run --watch` on the pushed `develop` revision. Protected branch
+dispatch defaults to `report_status=false` so `GITLAB_STATUS_TOKEN` stays at
+`Developer`. A standalone GitHub dispatch on `main` is diagnostic. The
+[main release gate](production/main-release-gate.md#3-merged-main-ci) uses the
+CircleCI run. Use `--no-report` on feature branches for standalone evidence.
 Draft pushes do not dispatch validation (0 runner minutes on drafts).
 
 The [full GitHub workflow](https://github.com/EGA-BUILDS/gymtrack-ci-cd/actions/workflows/gymtrack-validation.yml)
@@ -50,8 +51,8 @@ or share its caches. A failed validation cannot publish success.
 GitLab accepts a successful pipeline even if it contains only Vercel checks.
 Keep **Pipelines must succeed** and discussion merge requirements enabled.
 Verify the selected pipeline on the exact SHA and the corresponding GitHub run
-for each merge. If the gate fails after activation, disable status publication
-and restore CircleCI triggers when execution credits are available.
+for each feature merge. Follow the main release gate for release merges. If the gate fails after activation, disable status publication
+and follow the [CircleCI rollback procedure](#circleci-rollback-workflows-for-feature-branches-and-develop).
 
 ## Record review or an owner exception
 
@@ -107,23 +108,23 @@ To restore the prior branch policy, revert the configuration change on both
 projects through a reviewed MR; retain `main` Git suppression and the manual
 paired PROD staging procedure. See [Vercel Git configuration](https://vercel.com/docs/project-configuration/git-configuration).
 
-## CircleCI rollback workflows (paused)
+## CircleCI rollback workflows for feature branches and develop
 
-[.circleci/config.yml](../.circleci/config.yml) is retained as a paused rollback
-net and selects the workflow by push target when CircleCI triggers are restored.
-MR events, tags (`prod-v*`), and reserved branches
-(`ops/delivery-policy`, `ops/delivery-state`) select no workflow.
+The feature and `develop` CircleCI routes were paused when validation moved to
+GitHub Actions + Blacksmith to conserve CircleCI credits. The current
+[CircleCI config](../.circleci/config.yml) defines only the active protected
+`main` workflow. Restoring the historical routes requires restoring their reviewed
+workflow definitions and configuring their triggers alongside the protected route.
 
 | Push target | CircleCI workflow | Required jobs |
 | --- | --- | --- |
 | Feature branch | `pilot-validation` | `web-validation`, `api-unit-validation`, `api-e2e-validation`, `delivery-validation`, `database-validation`, `member-browser-validation`, `candidate-catalog`, `validation-gate` (**8 jobs**) |
 | `develop` | `develop-shared-validation` | `github-shared-validation` (dispatches exact GitLab SHA to [gymtrack-validation.yml](https://github.com/EGA-BUILDS/gymtrack-ci-cd/actions/workflows/gymtrack-validation.yml) on GitHub Actions + Blacksmith), `api-e2e-validation`, `delivery-validation`, `validation-gate` (**4 CircleCI jobs** + verified Actions run & receipts) |
-| `main` | `protected-branch-validation` | Six CircleCI validation jobs + `validation-gate` (**7 jobs**; no `candidate-catalog`) |
 
 ### Verify CircleCI after rollback
 
-Use the rollback helpers (`scripts/ci/circleci-inspect.mjs`) only when CircleCI
-is reactivated:
+Use the inspection helpers for protected `main` or for the historical routes
+if restored:
 
 ```sh
 pnpm ci:status
@@ -144,6 +145,7 @@ When the rollback workflow is active, verify the exact MR source SHA:
    `GitLab current-head pipeline/ref association`, and
    `Independent reviewer and reviewed SHA`).
 3. **Rollback prerequisites:** When restoring CircleCI, enable branch-push
-   delivery (**Build Push and Merge Requests**) and keep **Auto-cancel redundant
+   delivery for the restored targets while preserving protected `main` routing,
+   and keep **Auto-cancel redundant
    workflows** disabled so exact merged `develop` and `main` validation runs are
    never discarded.
