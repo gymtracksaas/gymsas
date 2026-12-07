@@ -1,42 +1,20 @@
 import { RUNTIME_DATABASE_CLIENT_OPTIONS } from './database.service.js';
 
-/**
- * Runtime Postgres.js pool limits.
- *
- * DEV failure this guards against:
- *   PostgresError: (EMAXCONNSESSION) max clients reached in session mode
- *   max clients are limited to pool_size: 15
- *
- * The API runs on Vercel, so each serverless instance builds its own pool, while
- * the database is reached through the Supabase session-mode pooler where the
- * project-wide `pool_size` is shared. If each instance can hold several sessions,
- * instance parallelism multiplies past the pool and every request fails. These
- * tests pin the limits so the regression cannot be reintroduced silently.
- */
 describe('RUNTIME_DATABASE_CLIENT_OPTIONS', () => {
-  it('holds at most one session per instance', () => {
-    // The load-bearing limit. The library default is 10, which let a single warm
-    // instance consume most of the 15-connection pool on its own.
-    expect(RUNTIME_DATABASE_CLIENT_OPTIONS.max).toBe(1);
+  it('allows four concurrent connections per Fluid Compute instance', () => {
+    expect(RUNTIME_DATABASE_CLIENT_OPTIONS.max).toBe(4);
   });
 
   it('keeps prepared statements disabled for the pooler', () => {
     expect(RUNTIME_DATABASE_CLIENT_OPTIONS.prepare).toBe(false);
   });
 
-  it('bounds connect attempts instead of hanging on a saturated pooler', () => {
-    const { connect_timeout: connectTimeout } = RUNTIME_DATABASE_CLIENT_OPTIONS;
-
-    expect(Number.isFinite(connectTimeout)).toBe(true);
-    expect(connectTimeout).toBeGreaterThan(0);
-    expect(connectTimeout).toBeLessThanOrEqual(30);
+  it('caps pooler connection attempts at ten seconds', () => {
+    expect(RUNTIME_DATABASE_CLIENT_OPTIONS.connect_timeout).toBe(10);
   });
 
-  it('reuses a warm session across a normal browsing pause', () => {
-    const { idle_timeout: idleTimeout } = RUNTIME_DATABASE_CLIENT_OPTIONS;
-
-    expect(idleTimeout).toBe(25);
-    expect(idleTimeout).toBeLessThanOrEqual(30);
+  it('keeps idle pooler connections warm for 25 seconds', () => {
+    expect(RUNTIME_DATABASE_CLIENT_OPTIONS.idle_timeout).toBe(25);
   });
 
   it('is frozen so no caller can widen the runtime pool at runtime', () => {

@@ -3,7 +3,11 @@ import { sql } from 'drizzle-orm';
 import postgres from 'postgres';
 import { readFileSync, readdirSync } from 'node:fs';
 import { createHash, randomBytes } from 'node:crypto';
-import { DatabaseService, type DatabaseTransaction } from '../src/database/database.service.js';
+import {
+  DatabaseService,
+  RUNTIME_DATABASE_CLIENT_OPTIONS,
+  type DatabaseTransaction,
+} from '../src/database/database.service.js';
 import { CredentialGateService } from '../src/auth/credential-gate.service.js';
 import { MeService } from '../src/me/me.service.js';
 import { PlatformAdminService } from '../src/platform-admin/platform-admin.service.js';
@@ -1480,7 +1484,11 @@ it('denies a revoked Platform Admin with a still-valid authenticated identity', 
   ).rejects.toThrow('Platform Admin access required');
 });
 
-it('missing identity denies all four tables, including after sequential requests on the same connection', async () => {
+it('missing identity denies all four tables, including after sequential requests on the same connection', async ({ onTestFinished }) => {
+  for (let slot = 1; slot < RUNTIME_DATABASE_CLIENT_OPTIONS.max; slot += 1) {
+    const reserved = await database.db.$client.reserve();
+    onTestFinished(() => reserved.release());
+  }
   const pids: unknown[] = [];
   for (const user of [owner, rifOwner]) {
     await database.withIdentity(user, async (tx) => {

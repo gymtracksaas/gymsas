@@ -11,7 +11,7 @@ Local web and API use shared Supabase DEV Auth and PostgreSQL. No local PostgreS
 - Populate `apps/web/.env.local` from `apps/web/.env.example`: same DEV Supabase URL/publishable key and `NEXT_PUBLIC_API_URL=http://localhost:3001`.
 - Allow `http://localhost:3000` and `http://localhost:3000/auth/callback` in the existing DEV Auth URL configuration; ask the environment owner if the entry is missing.
 - Start `pnpm dev:api` and `pnpm dev:web`; sign in through DEV Auth and make a protected request through web/API. Never call business tables from the browser.
-- Approved DEV env files may be read as data with Node `--env-file`; never source, print or commit them. `DATABASE_URL` stays API-only. `MIGRATION_DATABASE_URL` stays out of `.env`, `.env.local`, web config and persistent shell profiles — migration credentials are separate from runtime.
+- Approved DEV env files may be read as data with Node `--env-file`; never source, print or commit them. The API-only `DATABASE_URL` uses transaction mode (port `6543`). `MIGRATION_DATABASE_URL` uses session mode (port `5432`) for advisory locks and stays out of `.env`, `.env.local`, web config and persistent shell profiles.
 
 ## Author and apply
 
