@@ -559,6 +559,10 @@ test.describe("admin onboarding from public demo request to owner workspace", ()
     const organizationId = JOURNEY_FIXTURES.owner.organizationId;
     await test.step("deny the customer workspace", async () => {
       await signIn(page, JOURNEY_FIXTURES.platformAdmin.email, FIXTURE_PASSWORD);
+      await expect(page, "platform admin sign-in settles in the admin workspace").toHaveURL(
+        ({ pathname }) => /^\/admin(?:\/organizations)?$/.test(pathname),
+        { timeout: 30_000 },
+      );
       await page.goto(`/dashboard/members?organization=${organizationId}`);
       await expect(
         page.getByRole("heading", { name: "Members are unavailable" }),
