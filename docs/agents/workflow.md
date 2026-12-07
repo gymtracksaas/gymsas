@@ -5,7 +5,7 @@
 1. Read root/app `AGENTS.md`, [CODE-STANDARDS.md](../../CODE-STANDARDS.md),
    [CONTEXT.md](../../CONTEXT.md), and the approved GitLab issue, acceptance
    criteria, and blockers. Inspect `git status`, current branch, target branch,
-   and affected code/tests/contracts. Use `pnpm doctor` for offline checks.
+   and affected code/tests/contracts. Use `pnpm run doctor` for offline checks.
 2. Resume an existing authorized branch without discarding unrelated edits;
    start new application work from updated `develop`. Config changes belong in
    `trackgym101/-gymsas-config` (`main`).

@@ -2,7 +2,7 @@ import { execFileSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import { existsSync, lstatSync, readFileSync, readdirSync, mkdirSync, realpathSync, renameSync, rmSync, writeFileSync } from 'node:fs';
 import { createRequire } from 'node:module';
-import { dirname, join, posix } from 'node:path';
+import { dirname, isAbsolute, join, posix, relative, sep } from 'node:path';
 
 function loadTypeScript() {
   for (const base of [new URL('../../apps/api/package.json', import.meta.url), import.meta.url]) {
@@ -34,16 +34,22 @@ function treeDigest(root, excluded = []) {
   return hash.digest('hex');
 }
 
-export function buildOutputs(root) {
-  return {
-    api: treeDigest(join(root, 'apps/api/dist')),
-    web: treeDigest(join(root, 'apps/web/.next'), ['cache', 'dev', 'trace', 'trace-build', 'diagnostics', 'server/route-cache']),
-    dependencies: createHash('sha256').update(JSON.stringify(['pnpm-lock.yaml', 'node_modules/.modules.yaml', 'node_modules/.package-map.json', 'node_modules/.pnpm-workspace-state-v1.json'].map(path => [path, existsSync(join(root, path)) ? readFileSync(join(root, path), 'utf8') : null]))).digest('hex'),
-  };
+const targets = {
+  api: { output: 'apps/api/dist', entry: 'main.js', excluded: [] },
+  web: { output: 'apps/web/.next', entry: 'BUILD_ID', excluded: ['cache', 'dev', 'trace', 'trace-build', 'diagnostics', 'server/route-cache'] },
+};
+const installationInputs = ['node_modules/.modules.yaml', 'node_modules/.package-map.json', 'node_modules/.pnpm-workspace-state-v1.json'];
+const receiptVersion = 4;
+
+export function buildOutputs(root, target) {
+  const { output, excluded } = targets[target];
+  const folder = join(realpathSync(root), output);
+  if (realpathSync(folder) !== folder) throw new Error(`Unexpected symlink in build output: ${output}`);
+  return treeDigest(folder, excluded);
 }
 
-export function assertBuildOutputs(root, stamp) {
-  if (JSON.stringify(stamp) !== JSON.stringify(buildOutputs(root))) throw new Error('Build output or installed dependencies changed; rerun without --reuse-build.');
+function assertBuildOutputs(root, target, stamp) {
+  if (stamp !== buildOutputs(root, target)) throw new Error('Build outputs changed.');
 }
 
 function resolveApiTestImports(root, files, apiTestInput) {
@@ -57,7 +63,7 @@ function resolveApiTestImports(root, files, apiTestInput) {
     const full = join(root, file);
     if (!existsSync(full)) continue;
     const stat = lstatSync(full);
-    if (!stat.isFile() || stat.isSymbolicLink()) continue;
+    if (!stat.isFile() || realpathSync(full) !== full) continue;
     const pre = ts.preProcessFile(readFileSync(full, 'utf8'), true, true);
     for (const ref of [...pre.importedFiles, ...pre.referencedFiles]) {
       if (!ref.fileName.startsWith('.')) continue;
@@ -90,69 +96,106 @@ function resolveApiTestImports(root, files, apiTestInput) {
   return imported;
 }
 
-export function buildInputs(root, environment) {
+export function buildInputs(root, environment, target) {
+  root = realpathSync(root);
   const files = execFileSync('git', ['ls-files', '--cached', '--others', '--exclude-standard', '-z'], { cwd: root, encoding: 'utf8' }).split('\0').filter(Boolean);
   const apiTestInput = path => /^apps\/api\/(?:test\/|src\/(?:.*spec\.ts$|payments\/financial-test-support\.ts$))/.test(path);
-  const importedApiTests = resolveApiTestImports(root, files, apiTestInput);
-  const inputs = new Set(files.filter(path => (!apiTestInput(path) || importedApiTests.has(path)) && (/^(apps\/|packages\/|scripts\/qa\/)/.test(path) || (!path.includes('/') && !path.endsWith('.md')))));
-  for (const directory of ['', 'apps/api', 'apps/web']) {
-    const full = join(root, directory);
-    if (existsSync(full)) for (const name of readdirSync(full)) {
-      if (name === '.env' || name.startsWith('.env.')) inputs.add(directory ? `${directory}/${name}` : name);
-    }
+  const webEnv = path => /^apps\/web\/\.env(?:\.[^/]+)?$/.test(path);
+  const appFiles = files.filter(path => path.startsWith(`apps/${target}/`) && !path.split('/').some(name => name.startsWith('.env')));
+  const importedApiTests = target === 'api' ? resolveApiTestImports(root, appFiles, apiTestInput) : new Set();
+  const inputs = new Set([
+    ...appFiles.filter(path => !path.endsWith('.md') && (target !== 'web' || !path.endsWith('.test.mjs')) && (!apiTestInput(path) || importedApiTests.has(path))),
+    ...files.filter(path => path.startsWith('packages/') || path.startsWith('scripts/qa/') || (!path.includes('/') && !path.endsWith('.md') && !path.startsWith('.env'))),
+    ...installationInputs,
+  ]);
+  for (const path of appFiles) {
+    if (inputs.has(path) || !path.startsWith(`apps/${target}/src/`)) continue;
+    const full = join(root, path);
+    const stat = lstatSync(full, { throwIfNoEntry: false });
+    if (stat && (!stat.isFile() || realpathSync(full) !== full)) throw new Error(`Unexpected build input: ${path}`);
   }
-  const hash = createHash('sha256').update(JSON.stringify({ version: 3, root: realpathSync(root), node: process.version, pnpm: '11.15.0', platform: process.platform, arch: process.arch, environment }));
+  const web = join(root, 'apps/web');
+  if (target === 'web' && existsSync(web)) {
+    if (realpathSync(web) !== web) throw new Error('Unexpected build input: apps/web');
+    for (const name of readdirSync(web)) if (webEnv(`apps/web/${name}`)) inputs.add(`apps/web/${name}`);
+  }
+  const hash = createHash('sha256').update(JSON.stringify({ version: receiptVersion, target, root, node: process.version, pnpm: '11.15.0', platform: process.platform, arch: process.arch, environment }));
   for (const path of [...inputs].sort()) {
     hash.update(JSON.stringify(path));
     const full = join(root, path);
-    if (!existsSync(full)) { hash.update('missing'); continue; }
-    const stat = lstatSync(full);
-    if (!stat.isFile() || stat.isSymbolicLink()) throw new Error(`Unexpected build input: ${path}`);
-    hash.update(String(stat.size)).update(':').update(readFileSync(full));
-  }
-  for (const path of ['node_modules/.modules.yaml', 'node_modules/.package-map.json', 'node_modules/.pnpm-workspace-state-v1.json']) {
-    hash.update(JSON.stringify([path, existsSync(join(root, path)) ? readFileSync(join(root, path), 'utf8') : null]));
+    const stat = lstatSync(full, { throwIfNoEntry: false });
+    if (!stat) { hash.update('missing'); continue; }
+    let resolved;
+    try {
+      resolved = realpathSync(full);
+    } catch (error) {
+      throw new Error(`Unexpected build input: ${path}`, { cause: error });
+    }
+    if (stat.isSymbolicLink() && target === 'web' && webEnv(path)) {
+      const destination = relative(root, resolved);
+      if (isAbsolute(destination) || destination === '..' || destination.startsWith(`..${sep}`) || !lstatSync(resolved).isFile()) throw new Error(`Unexpected build input: ${path}`);
+      hash.update(JSON.stringify(destination));
+    } else if (!stat.isFile() || resolved !== full) throw new Error(`Unexpected build input: ${path}`);
+    const bytes = readFileSync(resolved);
+    hash.update(String(bytes.length)).update(':').update(bytes);
   }
   return hash.digest('hex');
 }
 
-export async function prepareBuild(root, environment, mode, build) {
-  const identity = buildInputs(root, environment);
-  const stampPath = join(root, '.cache/journeys-build.json');
+function buildReason(root, target, identity, stampPath) {
+  if (!existsSync(stampPath)) return 'Build receipt missing.';
   let stamp;
-  let reason = 'Build receipt missing.';
-  if (existsSync(stampPath)) {
-    try { stamp = JSON.parse(readFileSync(stampPath, 'utf8')); }
-    catch (error) { if (!(error instanceof SyntaxError)) throw error; reason = 'Build receipt malformed.'; }
-    if (stamp) {
-      reason = 'Build inputs or toolchain changed.';
-      if (stamp.identity === identity) {
-        try {
-          assertBuildOutputs(root, stamp.outputs);
-          const buildId = readFileSync(join(root, 'apps/web/.next/BUILD_ID'), 'utf8').trim();
-          if (stamp.buildId === buildId && existsSync(join(root, 'apps/api/dist/main.js'))) reason = null;
-          else reason = 'Required build entrypoints changed or missing.';
-        } catch (error) {
-          if (error.code !== 'ENOENT' && !error.message.startsWith('Build output or installed dependencies changed;')) throw error;
-          reason = 'Build outputs or dependency records changed or missing.';
-        }
-      }
-    }
+  try {
+    stamp = JSON.parse(readFileSync(stampPath, 'utf8'));
+  } catch (error) {
+    if (!(error instanceof SyntaxError)) throw error;
+    return 'Build receipt malformed.';
   }
-  if (mode === 'reuse' && reason) throw new Error(`${reason} Strict --reuse-build refused; use automatic mode or --rebuild.`);
-  if (mode !== 'rebuild' && !reason) {
-    if (buildInputs(root, environment) !== identity) throw new Error('Build inputs changed during verification.');
-    return { identity, action: 'reuse', reason: 'Verified build inputs, outputs and dependency records match.' };
+  if (stamp?.version !== receiptVersion || stamp.identity !== identity) return 'Build inputs or toolchain changed.';
+  try {
+    assertBuildOutputs(root, target, stamp.outputs);
+    const { output, entry } = targets[target];
+    if (lstatSync(join(root, output, entry), { throwIfNoEntry: false })?.isFile()) return null;
+    return 'Required build entrypoint missing.';
+  } catch (error) {
+    if (error.code !== 'ENOENT' && error.message !== 'Build outputs changed.') throw error;
+    return 'Build outputs changed or missing.';
   }
-  rmSync(stampPath, { force: true });
-  await build();
-  const outputs = buildOutputs(root);
-  const buildId = readFileSync(join(root, 'apps/web/.next/BUILD_ID'), 'utf8').trim();
-  if (!existsSync(join(root, 'apps/api/dist/main.js'))) throw new Error('API build entrypoint missing.');
-  if (buildInputs(root, environment) !== identity) throw new Error('Build inputs changed during execution; no reusable receipt written.');
-  mkdirSync(dirname(stampPath), { recursive: true });
-  const temporary = `${stampPath}.${process.pid}.tmp`;
-  writeFileSync(temporary, JSON.stringify({ identity, buildId, outputs }), { mode: 0o600 });
-  renameSync(temporary, stampPath);
-  return { identity, action: 'build', reason: mode === 'rebuild' ? 'Explicit --rebuild.' : reason };
+}
+
+export async function prepareBuild(root, environment, mode, build, { parallel = false, planned = () => {} } = {}) {
+  const plan = Object.entries(targets).map(([target, { output, entry }]) => {
+    const identity = buildInputs(root, environment, target);
+    const stampPath = join(root, `.cache/journeys-build-${target}.json`);
+    const reason = mode === 'rebuild' ? 'Explicit --rebuild.' : buildReason(root, target, identity, stampPath);
+    return { target, identity, stampPath, output, entry, reason };
+  });
+  const pending = plan.filter(item => item.reason);
+  if (mode === 'reuse' && pending.length) throw new Error(`${pending.map(({ target, reason }) => `${target}: ${reason}`).join(' ')} Strict --reuse-build refused; use automatic mode or --rebuild.`);
+  const result = Object.fromEntries(plan.map(({ target, identity, reason }) => [target, {
+    identity, action: reason ? 'build' : 'reuse', reason: reason ?? 'Verified build inputs and outputs match.',
+  }]));
+  planned(result);
+  for (const { target, identity, reason } of plan) {
+    if (!reason && buildInputs(root, environment, target) !== identity) throw new Error(`${target} build inputs changed during verification.`);
+  }
+  async function rebuild({ target, identity, stampPath, output, entry }) {
+    rmSync(stampPath, { force: true });
+    await build(target);
+    const outputs = buildOutputs(root, target);
+    if (!lstatSync(join(root, output, entry), { throwIfNoEntry: false })?.isFile()) throw new Error(`${target} build entrypoint missing.`);
+    if (buildInputs(root, environment, target) !== identity) throw new Error(`${target} build inputs changed during execution; no reusable receipt written.`);
+    mkdirSync(dirname(stampPath), { recursive: true });
+    const temporary = `${stampPath}.${process.pid}.tmp`;
+    writeFileSync(temporary, JSON.stringify({ version: receiptVersion, identity, outputs }), { mode: 0o600 });
+    renameSync(temporary, stampPath);
+  }
+  if (parallel && pending.length > 1) {
+    const results = await Promise.allSettled(pending.map(rebuild));
+    const failed = results.find(result => result.status === 'rejected');
+    if (failed) throw failed.reason;
+  } else {
+    for (const item of pending) await rebuild(item);
+  }
+  return result;
 }

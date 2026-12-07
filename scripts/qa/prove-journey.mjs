@@ -2,7 +2,7 @@ import { execFileSync, spawnSync } from 'node:child_process';
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { classifyProof, pairProofScreenshots, proofExit } from './journey-results.mjs';
+import { assertProofSources, classifyProof, pairProofScreenshots, proofExit } from './journey-results.mjs';
 import { pnpmPath } from './pnpm-path.mjs';
 
 const root = resolve(dirname(fileURLToPath(import.meta.url)), '../..');
@@ -38,35 +38,52 @@ function formatScreenshots(pairs) {
 function persist() {
   proof.screenshots = pairProofScreenshots(proof.sides.base?.attempts ?? [], proof.sides.head?.attempts ?? [], output);
   writeFileSync(join(output, 'proof.json'), JSON.stringify(proof, null, 2));
-  writeFileSync(join(output, 'proof.md'), `# Regression proof\n\nExit: ${proof.exitCode} (0 proven, 1 not proven, 2 setup failed, 3 assertion not reached)\n\nTarget step: ${target}\n\n${Object.entries(proof.sides).map(([name, side]) => `- ${name}: ${side.classification}; [attempts](${name}/)`).join('\n')}\n\n## Screenshots\n\n${formatScreenshots(proof.screenshots)}\n\n${proof.note}\n`);
+  writeFileSync(join(output, 'proof.md'), `# Regression proof\n\nExit: ${proof.exitCode} (0 proven, 1 not proven, 2 setup failed, 3 assertion not reached)\n\nTarget step: ${target}\n\n${Object.entries(proof.sides).map(([name, side]) => `- ${name}: ${side.classification}; [attempts](${name}/)`).join('\n')}\n\n${proof.error ? `Setup error: ${proof.error}\n\n` : ''}## Screenshots\n\n${formatScreenshots(proof.screenshots)}\n\n${proof.note}\n`);
 }
+function checkout(name, ref) {
+  if (ref === 'working-tree') return root;
+  const sha = git('rev-parse', '--verify', `${ref}^{commit}`);
+  const appRoot = join(output, `${name}-app`);
+  git('worktree', 'add', '--detach', appRoot, sha);
+  proof.worktrees.push(appRoot);
+  const install = spawnSync(process.execPath, [pnpm, 'install', '--frozen-lockfile'], { cwd: appRoot, stdio: 'inherit' });
+  if (install.status !== 0) throw new Error(`${name} frozen install failed`);
+  return appRoot;
+}
+
+function runJourney(appRoot, sideOutput, options) {
+  return spawnSync(process.execPath, [join(root, 'scripts/qa/run-journeys.mjs'), '--app-root', appRoot, '--output', sideOutput, ...options, ...args], { cwd: root, stdio: 'inherit' });
+}
+
 try {
-  for (const [name, ref] of [['base', baseRef], ['head', headRef]]) {
-    let appRoot = root;
-    if (ref !== 'working-tree') {
-      const sha = git('rev-parse', '--verify', `${ref}^{commit}`);
-      appRoot = join(output, `${name}-app`);
-      git('worktree', 'add', '--detach', appRoot, sha);
-      proof.worktrees.push(appRoot);
-      const install = spawnSync(process.execPath, [pnpm, 'install', '--frozen-lockfile'], { cwd: appRoot, stdio: 'inherit' });
-      if (install.status !== 0) throw new Error(`${name} frozen install failed`);
-    } else if (name === 'base') throw new Error('Base must be an immutable commit.');
+  if (baseRef === 'working-tree') throw new Error('Base must be an immutable commit.');
+  const headRoot = checkout('head', headRef);
+  if (runJourney(headRoot, join(output, 'preflight'), ['--proof-preflight']).status !== 0) throw new Error('Head journey preflight failed; see preflight evidence.');
+  for (const [name, appRoot] of [['base', checkout('base', baseRef)], ['head', headRoot]]) {
     const attempts = [];
     for (let attempt = 1; attempt <= repeats; attempt++) {
       const sideOutput = join(output, name, String(attempt));
-      const run = spawnSync(process.execPath, [join(root, 'scripts/qa/run-journeys.mjs'), '--app-root', appRoot, '--output', sideOutput, ...(attempt > 1 ? ['--reuse-build'] : []), '--record', ...args], { cwd: root, stdio: 'inherit', env: process.env });
+      const run = runJourney(appRoot, sideOutput, [...(attempt > 1 ? ['--reuse-build'] : []), '--record']);
       const manifestPath = join(sideOutput, 'manifest.json');
       const manifest = existsSync(manifestPath) ? JSON.parse(readFileSync(manifestPath, 'utf8')) : undefined;
       const stepsPath = join(sideOutput, 'steps.json');
       const attachmentsPath = join(sideOutput, 'attachments.json');
       const attachments = existsSync(attachmentsPath) ? JSON.parse(readFileSync(attachmentsPath, 'utf8')) : [];
       const side = manifest?.summary ? { ...manifest, steps: existsSync(stepsPath) ? JSON.parse(readFileSync(stepsPath, 'utf8')) : [] } : undefined;
-      attempts.push({ attempt, classification: run.status === manifest?.exitCode ? classifyProof(side, target, expectedError) : 'setup', source: manifest?.source, processExitCode: run.status, output: sideOutput, attachments });
+      attempts.push({ attempt, classification: run.status === manifest?.exitCode ? classifyProof(side, target, expectedError) : 'setup', source: manifest?.source, testSource: manifest?.testSource, processExitCode: run.status, output: sideOutput, attachments });
       proof.sides[name] = { attempts, classification: attempts.some(value => value.classification === 'setup') ? 'setup' : attempts.every(value => value.classification === attempts[0].classification) ? attempts[0].classification : 'scenario' };
+      try {
+        assertProofSources(name, attempts, proof.sides.base?.attempts[0].testSource);
+      } catch (error) {
+        proof.sides[name].classification = 'setup';
+        throw error;
+      }
+      if (proof.sides[name].classification === 'setup') break;
       persist();
     }
+    if (proof.sides[name].classification === 'setup') break;
   }
-  proof.exitCode = proofExit(proof.sides.base.classification, proof.sides.head.classification);
+  proof.exitCode = proofExit(proof.sides.base?.classification ?? 'setup', proof.sides.head?.classification ?? 'setup');
 } catch (error) {
   proof.error = error.message;
   console.error(error.message);

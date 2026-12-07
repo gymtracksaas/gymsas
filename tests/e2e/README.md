@@ -19,7 +19,7 @@ simulated in the two recovery tests; the application routes and API are real.
 
 This suite exercises existing application behavior. For disposable full-stack
 execution and recordings, start with the [native journey quickstart](#native-windows-and-agent-quickstart).
-On `develop` and `main`, the four-shard CI route runs focused anonymous-access smoke on Member shard 1. See [full GitHub validation](../../docs/ci-cd.md#full-github-validation).
+The full GitHub validation profile runs focused anonymous-access smoke on Member shard 1. Protected `main` uses the CircleCI workflow described in [CI/CD](../../docs/ci-cd.md).
 Preparation for
 [GYM-95](https://linear.app/egawilldoit/issue/GYM-95) does not run browser or
 provider acceptance; future acceptance remains GYM-88 / its operational issues.
@@ -268,11 +268,13 @@ the full desktop selection. UI/input changes also require the existing mobile
 selection (Chromium emulation, not native mobile or Safari). Each invocation gets
 a unique `.cache/journeys/<timestamp>` directory; `--output <new-directory>`
 selects another. Compatible explicitly selected files can share one invocation.
-Build preparation automatically reuses verified outputs or rebuilds stale/missing
-ones. Its identity includes application/configuration inputs, ignored environment
-files, build environment, checkout, Node/pnpm version, platform and architecture.
-Unrelated documentation commits do not force a rebuild. `--reuse-build` requires
-valid reuse and fails if anything differs; `--rebuild` forces both app builds.
+Build preparation verifies API and web receipts independently. App source changes
+rebuild the affected target. Shared build inputs can invalidate both, while ordinary
+doc and standalone test edits preserve reuse. Both receipts include build environment,
+checkout, Node/pnpm version, platform and architecture. Only web also includes its
+app-root Next.js dotenv inputs. A dotenv symlink must resolve to a regular file inside
+the checkout. `--reuse-build` requires both receipts to match and `--rebuild` forces
+both app builds.
 These flags are mutually exclusive. Compiled API/web output and pnpm installation
 metadata must match the receipt, and inputs must stay unchanged during preparation.
 Runtime web caches (`cache` and `server/route-cache`), trace and diagnostic files
@@ -283,6 +285,13 @@ the guard fingerprints pnpm's installation records rather than every package fil
 Application/schema additions must be
 tracked so the provenance digest includes them. The Bash CI entrypoint delegates
 to this same Node runner. Keep one suite at a time while fixed ports are used.
+
+Run `pnpm run doctor` and `node scripts/dev/checks-changed.mjs --plan` to check
+readiness and selection. `pnpm qa:preflight` serves the legacy
+`E2E_START_SERVERS=1` flow. When selecting a spec via `pnpm checks:changed
+--test <spec> --project <project>`, add `--ephemeral-ports` or `--parallel-builds`
+to forward either option to the journey runner. See the
+[verify skill](../../.agents/skills/verify/SKILL.md).
 
 The native journey command does not invoke Bash or WSL. The wider `pnpm check`
 also runs legacy delivery/database shell-fixture tests and GNU `timeout` checks.
@@ -333,7 +342,10 @@ pnpm qa:prove --base <buggy-sha> --head working-tree --assertion-step "exact tes
 ```
 
 Base must be an immutable commit; head can be a commit or the current dirty tree.
-Each side installs with the frozen lockfile and builds its own application. Current
+The runner checks the head prerequisites and lists the exact test selection before
+preparing the base checkout. Each side builds its own application using frozen
+dependencies. Application and test fingerprints must stay stable across repeats,
+and both sides must use identical test sources. Current
 fixtures run migrations from the selected application revision. Choose a compatible
 schema/fixture revision; incompatibility is a setup failure. Exactly one test and
 one attempt must execute. Only an expectation error inside the named step that
