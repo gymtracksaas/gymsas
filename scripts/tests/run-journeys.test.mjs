@@ -171,6 +171,7 @@ test('journey runs only the stale target and records both actions', t => {
     assert.match(result.stderr, /Database startup reached/);
     const manifest = JSON.parse(readFileSync(join(output, 'manifest.json'), 'utf8'));
     assert.deepEqual([manifest.build.api.action, manifest.build.web.action], expected);
+    assert.equal(manifest.build.action, expected.every(action => action === 'reuse') ? 'reuse' : 'build');
     const commands = manifest.phases.slice(1).map(phase => phase.command[0]).sort();
     assert.deepEqual(commands, ['api', 'web'].filter((_, index) => expected[index] === 'build').map(target => `build:${target}`));
   }
@@ -209,6 +210,7 @@ test('strict journey reuse accepts both receipts written by the CI build stamper
   assert.equal(result.status, 1, result.error ?? result.stderr);
   assert.match(result.stderr, /Database startup reached/);
   const manifest = JSON.parse(readFileSync(join(output, 'manifest.json'), 'utf8'));
+  assert.equal(manifest.build.action, 'reuse');
   assert.deepEqual([manifest.build.api.action, manifest.build.web.action], ['reuse', 'reuse']);
   assert.deepEqual(manifest.phases.map(phase => phase.command[0]), ['exec']);
 });

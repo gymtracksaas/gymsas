@@ -251,7 +251,10 @@ try {
       }, {
         parallel: parallelBuilds,
         planned: preparation => {
-          manifest.build = preparation;
+          manifest.build = {
+            ...preparation,
+            action: Object.values(preparation).every(item => item.action === 'reuse') ? 'reuse' : 'build',
+          };
           for (const [target, { action, reason }] of Object.entries(preparation)) {
             console.log(`${action === 'reuse' ? 'SKIP' : 'RUN'} ${target} build: ${reason}`);
           }
