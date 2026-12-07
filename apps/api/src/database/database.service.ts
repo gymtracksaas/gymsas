@@ -7,42 +7,9 @@ import * as schema from './schema/index.js';
 
 import { runObservedDatabaseTransaction, runTimedDatabaseTransaction } from '../telemetry/telemetry.database.js';
 
-/**
- * Postgres.js runtime connection options for the API process.
- *
- * The API runs on Vercel, where every serverless instance is a separate process
- * with its own connection pool, while the DEV/hosted database is reached through
- * the Supabase **session-mode** pooler. Session mode multiplexes nothing: one
- * pooled connection is one real backend session, and the pooler enforces
- * `pool_size` across the whole project. Leaving `max` at the library default let
- * a single warm instance hold up to 10 sessions, so a handful of concurrent
- * instances exhausted the shared pool and every request failed with
- * `EMAXCONNSESSION` (`max clients reached in session mode`).
- *
- * The fix is to make each instance hold at most one session, so instance count
- * rather than instance parallelism is the only thing that consumes the pool:
- *
- *   - `max: 1` — one session per instance. Requests queue inside the instance
- *     instead of opening more sessions. This is the load-bearing limit.
- *   - `prepare: false` — unchanged. Required for a pooler, and it keeps
- *     session-level prepared statements off a shared session.
- *   - `connect_timeout: 10` — fail a connect attempt boundedly instead of
- *     hanging a request while the pooler refuses connections.
- *
- * Deliberately NOT set here:
- *   - `ssl` — the verified `DATABASE_URL` already carries the SSL requirement
- *     (`sslmode`). Forcing it here would change tested connection semantics and
- *     could conflict with the URL.
- *   - `DATABASE_URL` itself — the endpoint, pooler mode and credentials are
- *     owned by the config repository and are unchanged by this fix.
- *
- * `connect_timeout` is 10s rather than the 15s used by
- * `scripts/db/verify-api-runtime.mjs` so a saturated pooler surfaces as a
- * bounded failure inside a request instead of a long hang.
- */
 export const RUNTIME_DATABASE_CLIENT_OPTIONS = Object.freeze({
   prepare: false,
-  max: 1,
+  max: 4,
   idle_timeout: 25,
   connect_timeout: 10,
 } as const);
@@ -78,8 +45,6 @@ export class DatabaseService implements OnModuleDestroy {
   constructor(private readonly configService: ConfigService) {
     const databaseUrl = this.configService.getOrThrow<string>('DATABASE_URL');
 
-    // Explicit serverless-safe limits. See RUNTIME_DATABASE_CLIENT_OPTIONS: the
-    // library default `max` is what exhausted the Supabase session pool.
     this.client = postgres(databaseUrl, { ...RUNTIME_DATABASE_CLIENT_OPTIONS });
 
     this.db = drizzle(this.client, { schema });

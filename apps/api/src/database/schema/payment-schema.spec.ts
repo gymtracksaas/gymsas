@@ -88,6 +88,7 @@ describe('payment domain SQL mapping', () => {
     expect(indexNames).toContain('payments_period_idx');
     expect(indexNames).toContain('payments_recorded_by_idx');
     expect(indexNames).toContain('payments_collection_site_idx');
+    expect(indexNames).toContain('payments_org_received_at_idx');
   });
 
   it('maps periodSettlements exactly', () => {
@@ -130,6 +131,7 @@ describe('payment domain SQL mapping', () => {
     const uniqueNames = config.uniqueConstraints?.map((c) => c.name) || [];
     expect(uniqueNames).toContain('payment_reversals_payment_unique');
     expect(indexNames).toContain('payment_reversals_actor_idx');
+    expect(indexNames).toContain('payment_reversals_org_reversed_at_idx');
 
     expect(config.checks.map((c) => c.name)).toContain('payment_reversals_reason_check');
   });

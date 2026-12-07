@@ -18,7 +18,7 @@ import { SupabaseJwtGuard } from '../src/auth/supabase-jwt.guard.js';
 import { SupabaseJwtService } from '../src/auth/supabase-jwt.service.js';
 import { DashboardOverviewController } from '../src/dashboard-overview/dashboard-overview.controller.js';
 import { DashboardOverviewService } from '../src/dashboard-overview/dashboard-overview.service.js';
-import { DatabaseService } from '../src/database/database.service.js';
+import { DatabaseService, RUNTIME_DATABASE_CLIENT_OPTIONS } from '../src/database/database.service.js';
 import {
   MembershipPeriodsController,
   PaymentsController,
@@ -532,6 +532,13 @@ function overviewSections(text: string): Record<string, unknown> {
 }
 
 describe('dashboard overview', () => {
+  beforeEach(async ({ onTestFinished }) => {
+    for (let slot = 1; slot < RUNTIME_DATABASE_CLIENT_OPTIONS.max; slot += 1) {
+      const reserved = await database.db.$client.reserve();
+      onTestFinished(() => reserved.release());
+    }
+  });
+
   function deferred<T>() {
     let resolve!: (value: T) => void;
     const promise = new Promise<T>((done) => {

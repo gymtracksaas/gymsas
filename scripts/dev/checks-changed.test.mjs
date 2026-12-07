@@ -127,6 +127,18 @@ test('all existing runners receive explicit files and optional case filters', t 
   assert.equal(plan.automaticInstall, false);
 });
 
+test('database security and templated database tests get separate jobs', t => {
+  const f = fixture(t);
+  const security = 'apps/api/test/database-security.integration.test.ts';
+  const templated = ['apps/api/test/cash.integration.test.ts', 'apps/api/test/members.integration.test.ts'];
+  for (const file of [security, ...templated]) f.put(file);
+  const plan = makePlan(f.root, options(f.base));
+  assert.deepEqual(plan.jobs.map(job => [job.kind, job.files]), [
+    ['database', templated],
+    ['database', [security]],
+  ]);
+});
+
 test('explicit files replace discovery, preserve spaces/metacharacters and reject escapes', t => {
   const f = fixture(t);
   f.put('scripts/dev/other.test.mjs');

@@ -35,6 +35,10 @@ export const paymentReversals = pgSchema('app').table(
       t.reversedByAuthUserId,
       t.reversedAt,
     ),
+    index('payment_reversals_org_reversed_at_idx').on(
+      t.organizationId,
+      t.reversedAt,
+    ),
     check('payment_reversals_reason_check', sql`btrim(${t.reason}) <> ''`),
   ],
 );

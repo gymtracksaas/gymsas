@@ -46,6 +46,7 @@ export function changedPaths(cwd, base) {
 }
 
 const serverBoundaryTest = 'apps/web/test-support/server-boundary.test.mjs';
+const databaseSecurityTest = 'apps/api/test/database-security.integration.test.ts';
 
 export function testKind(path) {
   if (/^scripts\/.+\.test\.mjs$/.test(path)) return 'node';
@@ -154,11 +155,12 @@ export function makePlan(cwd, options) {
   for (const file of files) {
     const kind = testKind(file);
     if (!kind) throw new Error(`Unsupported test file: ${file}`);
-    if (!groups.has(kind)) groups.set(kind, []);
-    groups.get(kind).push(file);
+    const group = file === databaseSecurityTest ? file : kind;
+    if (!groups.has(group)) groups.set(group, { kind, selected: [] });
+    groups.get(group).selected.push(file);
   }
   const jobs = [];
-  for (const [kind, selected] of groups) {
+  for (const { kind, selected } of groups.values()) {
     let args;
     let directory = '.';
     let program = 'pnpm';

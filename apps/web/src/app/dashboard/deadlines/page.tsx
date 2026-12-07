@@ -17,6 +17,7 @@ import { LiveFilterForm } from "../_components/live-filter-form";
 import { ListRowsSkeleton } from "../_components/loading-skeletons";
 import { WorkspaceShell } from "../_components/workspace-shell";
 import { selectedOrganization } from "@/app/dashboard/_lib/selected-organization";
+import { validUuid } from "../members/contracts";
 import { DeadlineExport } from "./deadline-export";
 import { checkoutCapabilities } from "./checkout-capabilities";
 import { CheckoutWorkspace } from "./checkout-workspace";
@@ -39,17 +40,20 @@ export default async function DeadlinesPage({ searchParams }: { searchParams: Pr
   if ("failure" in selection || typeof selection.organizationId !== "string" || !filters ||
     !Number.isSafeInteger(offset) || offset < 0 || offset > 100000) return <Unavailable />;
 
+  const selectedId = selection.organizationId.toLowerCase();
+  const list = validUuid(selectedId) && (!filters.siteId || validUuid(filters.siteId))
+    ? listDeadlines(selectedId, filters, offset, DEADLINE_PAGE_SIZE, request)
+    : null;
   const context = await request.getContext();
   if (!context.ok) {
     if (context.reason === "unauthenticated") redirect("/login");
     return <Unavailable denied={context.reason === "forbidden"} />;
   }
-  const selectedId = selection.organizationId.toLowerCase();
   const organization = context.context.organizations.find(item => item.id.toLowerCase() === selectedId);
   if (!organization || !canViewDeadlines(organization)) return <Unavailable denied />;
   const organizationId = organization.id;
 
-  const list = listDeadlines(organizationId, filters, offset, DEADLINE_PAGE_SIZE, request);
+  const deadlineList = list ?? listDeadlines(organizationId, filters, offset, DEADLINE_PAGE_SIZE, request);
   const exportHref = deadlineExportHref(organizationId, filters);
   const canOperate = canCollectCash(organization) || canReadCashReceipts(organization) || canRenewWithCollect(organization);
   const reminderKind = filters.view === "expired" ? "expired" : filters.view === "overdue" ? "overdue" : "expiring";
@@ -83,7 +87,7 @@ export default async function DeadlinesPage({ searchParams }: { searchParams: Pr
         </LiveFilterForm>
 
       <Suspense fallback={<ListRowsSkeleton label="Chargement des échéances" table />}>
-        <DeadlineRows list={list} organizationId={organizationId} filters={filters} offset={offset} canOperate={canOperate} reminderKind={reminderKind} />
+        <DeadlineRows list={deadlineList} organizationId={organizationId} filters={filters} offset={offset} canOperate={canOperate} reminderKind={reminderKind} />
       </Suspense>
       </section>
       </CheckoutWorkspace>

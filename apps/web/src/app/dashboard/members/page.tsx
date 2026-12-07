@@ -11,7 +11,8 @@ import { PageHeader } from "@/components/page-header";
 import { Card } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
-import { createCustomerApiRequester, type CustomerApiRequester } from "@/lib/api/customer-api";
+import { createCustomerApiRequester, type CustomerApiResult } from "@/lib/api/customer-api";
+import type { MeContextOrganization } from "@/lib/api/me-context";
 import { createMemberAction } from "./actions";
 import { AddMemberDialog } from "./_components/add-member-dialog";
 import { MemberForm } from "./_components/member-form";
@@ -31,6 +32,12 @@ const MAX_OFFSET = 100_000;
 
 interface SearchParams extends MemberListFilters {
   organization?: string | string[];
+}
+
+function canReadMembers(organization: MeContextOrganization): boolean {
+  return organization.role === "custom"
+    ? customGrantedPermissions(organization).includes("members.read")
+    : true;
 }
 
 export default async function MembersPage({ searchParams }: { searchParams: Promise<SearchParams> }) {
@@ -56,11 +63,17 @@ export default async function MembersPage({ searchParams }: { searchParams: Prom
   if (q) query.set("q", q);
   if (siteId) query.set("siteId", siteId.toLowerCase());
   if (status) query.set("status", status);
+  const selectedId = selection.organizationId.toLowerCase();
+  const list = request<MemberPage>({
+    path: `/members?${query}`,
+    organizationId: selectedId,
+    validateResponse: memberPageResponseValidator(selectedId, LIMIT, offset),
+    authorizeOrganization: canReadMembers,
+  });
   const context = await request.getContext();
   if (!context.ok) return <MemberFailure failure={context.reason} />;
-  const selectedId = selection.organizationId.toLowerCase();
   const organization = context.context.organizations.find(item => item.id.toLowerCase() === selectedId);
-  if (!organization || (organization.role === "custom" && !customGrantedPermissions(organization).includes("members.read"))) return <MemberFailure failure="forbidden" />;
+  if (!organization || !canReadMembers(organization)) return <MemberFailure failure="forbidden" />;
   const organizationId = organization.id;
 
   const readOnly = organization.status !== "active";
@@ -168,19 +181,15 @@ export default async function MembersPage({ searchParams }: { searchParams: Prom
       </Card>
 
       <Suspense fallback={<ListRowsSkeleton label="Loading members" />}>
-        <MemberRows request={request} organizationId={organizationId} query={query} canCreate={canCreate} filters={filters} offset={offset} />
+        <MemberRows list={list} organizationId={organizationId} canCreate={canCreate} filters={filters} offset={offset} />
       </Suspense>
       </CheckoutWorkspace>
     </MembersWorkspace>
   );
 }
 
-async function MemberRows({ request, organizationId, query, canCreate, filters, offset }: { request: CustomerApiRequester; organizationId: string; query: URLSearchParams; canCreate: boolean; filters: MemberListFilters; offset: number }) {
-  const result = await request<MemberPage>({
-    path: `/members?${query.toString()}`,
-    organizationId: organizationId,
-    validateResponse: memberPageResponseValidator(organizationId, LIMIT, offset),
-  });
+async function MemberRows({ list, organizationId, canCreate, filters, offset }: { list: Promise<CustomerApiResult<MemberPage>>; organizationId: string; canCreate: boolean; filters: MemberListFilters; offset: number }) {
+  const result = await list;
   if (!result.ok) return <MemberFailure embedded failure={result.failure} />;
   const next = result.data.hasMore && offset <= MAX_OFFSET - LIMIT ? memberListHref(organizationId, { ...filters, offset: String(offset + LIMIT) }) : null;
   const previous = offset > 0 ? memberListHref(organizationId, { ...filters, offset: String(Math.max(0, offset - LIMIT)) }) : null;

@@ -50,9 +50,10 @@ transports. Avoid sibling-controller calls and `forwardRef` cycles.
   pin `search_path`, validate inputs, restrict `EXECUTE`, and test abuse paths.
 - Business tables are never exposed directly to browser Supabase Data API
   (`anon`/`authenticated`/`service_role`).
-- API connection pooling (`apps/api/src/database/database.service.ts`) uses
-  session pooler with `prepare: false`, `max: 1`, `idle_timeout: 25`,
-  `connect_timeout: 10`.
+- The API uses Supavisor transaction mode (port `6543`) with `prepare: false`,
+  `max: 4` for concurrent Vercel Fluid Compute requests, `idle_timeout: 25`
+  to keep connections warm between requests, and `connect_timeout: 10`.
+  Migrations use session mode (port `5432`) for session advisory locks.
 - Keep JWTs, auth headers, tokens, credentials, and raw PII out of logs.
 
 ## Stack ownership and official docs
