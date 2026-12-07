@@ -142,6 +142,7 @@ export default function StartRouter({ context }: { context: StartRoutingContext 
                 key={choice.id}
                 className="group flex flex-col rounded-2xl border border-border bg-card p-5 transition-colors hover:border-foreground/20 hover:bg-muted/40 focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-background focus-visible:outline-none"
                 href={choice.href}
+                prefetch={false}
               >
                 <span className="flex items-start gap-3">
                   <span className="grid size-10 shrink-0 place-items-center rounded-xl border border-border bg-muted text-primary">

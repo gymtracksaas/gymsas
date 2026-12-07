@@ -93,7 +93,7 @@ export default async function MembersPage({ searchParams }: { searchParams: Prom
           <>
             <CodeButton />
             {registerHref ? (
-              <Link className={outlinedLinkClass} href={registerHref}>
+              <Link className={outlinedLinkClass} href={registerHref} prefetch={false}>
                 {REGISTER_COLLECT_LABEL}
               </Link>
             ) : null}
@@ -173,6 +173,7 @@ export default async function MembersPage({ searchParams }: { searchParams: Prom
             <Link data-clear-filters
               className={workspaceLinkClass}
               href={memberListHref(organizationId)}
+              prefetch={false}
             >
               Clear filters
             </Link>

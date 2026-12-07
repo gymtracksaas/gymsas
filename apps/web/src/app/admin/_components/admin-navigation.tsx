@@ -56,6 +56,7 @@ export function AdminNavigation() {
                 href={destination.href}
                 aria-current={isCurrent ? active.ariaCurrent : undefined}
                 className={itemClass(isCurrent)}
+                prefetch={false}
               >
                 {destination.label}
                 {isCurrent ? <span className="sr-only"> (current page)</span> : null}

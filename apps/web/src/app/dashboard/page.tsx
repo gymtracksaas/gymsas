@@ -187,7 +187,7 @@ export default async function DashboardPage({
                   <div className="flex min-w-0 flex-wrap items-center gap-2">
                     {registerHref ? (
                       <Button asChild className="min-h-11">
-                        <Link href={registerHref}>New member &amp; cash</Link>
+                        <Link href={registerHref} prefetch={false}>New member &amp; cash</Link>
                       </Button>
                     ) : null}
                     <CodeButton />
@@ -367,12 +367,12 @@ export default async function DashboardPage({
                     {view.organizationCount > 1 || view.platformAdmin ? (
                       <div className="flex flex-wrap items-center gap-x-5 gap-y-1">
                         {view.organizationCount > 1 ? (
-                          <Link className={DASHBOARD_LINK_CLASS} href="/select-organization">
+                          <Link className={DASHBOARD_LINK_CLASS} href="/select-organization" prefetch={false}>
                             Choose another organization
                           </Link>
                         ) : null}
                         {view.platformAdmin ? (
-                          <Link className={DASHBOARD_LINK_CLASS} href="/admin">
+                          <Link className={DASHBOARD_LINK_CLASS} href="/admin" prefetch={false}>
                             Platform administration
                           </Link>
                         ) : null}

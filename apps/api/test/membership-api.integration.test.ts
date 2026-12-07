@@ -382,8 +382,8 @@ describe('Membership HTTP API through restricted PostgreSQL role', () => {
       expect(small.body.items).toHaveLength(1);
       expect(large.body.items.length).toBeGreaterThan(1);
       expect(statements).toEqual([
-        { selects: 3, executes: 1 },
-        { selects: 3, executes: 1 },
+        { selects: 1, executes: 2 },
+        { selects: 1, executes: 2 },
       ]);
     } finally { identity.mockRestore(); }
   });

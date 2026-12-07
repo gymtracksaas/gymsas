@@ -477,6 +477,23 @@ export function financialHarness(fixture: FinancialFixture): FinancialHarness {
       const query = dialect.sqlToQuery(statement as never);
       statements.push(query.sql);
       if (/pg_advisory_xact_lock/.test(query.sql)) return [];
+      if (/FROM app\.staff_memberships AS staff_membership/.test(query.sql)) {
+        const membership = fixture.membership;
+        if (
+          membership === null ||
+          !query.params.includes(membership.organizationId) ||
+          !query.params.includes(membership.authUserId)
+        )
+          return [];
+        return [{
+          id: membership.id,
+          role: membership.role,
+          customRoleId: membership.customRoleId,
+          organizationStatus: fixture.organizationStatus,
+          permissionKeys: fixture.grantedPermissionKeys,
+          siteIds: fixture.siteIds,
+        }];
+      }
       if (/FROM app\.organization_cash_settings/.test(query.sql))
         return [{ cashPinRequired: fixture.cashPinRequired === true }];
       if (/FROM private\.staff_cash_pin_verifiers|FROM private\.staff_cash_pins/.test(query.sql)) {

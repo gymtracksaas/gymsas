@@ -59,6 +59,8 @@ import {
 const telemetryServiceName = 'gymtrack-api';
 export const durationHistogramBoundaries = [0.05, 0.1, 0.25, 0.5, 1, 2.5, 5];
 
+const defaultBackgroundFlushIntervalMillis = 15_000;
+
 const meterName = 'gymtrack-api';
 const exportTimeoutMillis = 5000;
 const metricExportIntervalMillis = 60_000;
@@ -104,6 +106,7 @@ export type TelemetryExporters = {
 export type TelemetryOptions = {
   exporters?: TelemetryExporters;
   waitUntil?: (promise: Promise<unknown>) => void;
+  backgroundFlushIntervalMillis?: number;
 };
 
 export type Telemetry = {
@@ -268,6 +271,7 @@ function buildTelemetry(
   const logger = loggerProvider.getLogger(meterName);
 
   let flushFailureReported = false;
+  let lastBackgroundFlushAt: number | undefined;
   const flushQueue: Array<{ resolve: (value: boolean) => void }> = [];
   let flushWorkerRunning = false;
 
@@ -313,7 +317,17 @@ function buildTelemetry(
     }
   };
 
-  const scheduleFlush = (): void => {
+  const scheduleFlush = (immediate = false): void => {
+    const now = Date.now();
+    const interval = options.backgroundFlushIntervalMillis ?? defaultBackgroundFlushIntervalMillis;
+    if (
+      !immediate &&
+      lastBackgroundFlushAt !== undefined &&
+      now - lastBackgroundFlushAt < interval
+    ) {
+      return;
+    }
+    lastBackgroundFlushAt = now;
     const pending = flush();
     try {
       (options.waitUntil ?? vercelWaitUntil)(pending);
@@ -501,7 +515,7 @@ function buildTelemetry(
               db_post_close_settlement_ms: Number(process.hrtime.bigint() - completion.at) / 1_000_000,
             }),
           });
-          scheduleFlush();
+          scheduleFlush(true);
         } catch {}
       });
 
@@ -581,7 +595,7 @@ function buildTelemetry(
           });
         } catch {} finally {
           try {
-            scheduleFlush();
+            scheduleFlush(aborted || (shape.statusCode ?? 0) >= 500);
           } catch {}
         }
       };

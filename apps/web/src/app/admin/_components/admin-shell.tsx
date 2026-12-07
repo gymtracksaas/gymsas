@@ -71,7 +71,7 @@ function AdminWorkspaceHeader() {
         </div>
         <div className="flex flex-wrap items-center gap-2">
           <ThemeSwitch />
-          <Link href={SWITCH_WORKSPACE_PATH} className={secondaryControlClass}>
+          <Link href={SWITCH_WORKSPACE_PATH} className={secondaryControlClass} prefetch={false}>
             Switch workspace
           </Link>
           <AdminLogoutForm />
@@ -148,6 +148,7 @@ export function AdminUnavailableState() {
             <Link
               href={ADMIN_LANDING_PATH}
               className={`rounded-lg bg-primary px-4 py-2 text-sm font-semibold text-primary-foreground transition hover:bg-primary/90 ${FOCUS}`}
+              prefetch={false}
             >
               Retry
             </Link>

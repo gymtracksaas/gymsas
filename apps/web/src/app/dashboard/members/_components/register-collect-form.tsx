@@ -86,6 +86,7 @@ export function RegisterCollectForm({
         <Link
           className="inline-flex min-h-11 items-center text-sm font-semibold text-primary transition-colors hover:text-success-foreground focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-background focus-visible:outline-none"
           href={memberDetailHref(memberId, organizationId)}
+          prefetch={false}
         >
           Open the member record
         </Link>
@@ -162,7 +163,7 @@ export function RegisterCollectForm({
             if (retryDisabled) return;
             startRetry(() => formAction(attempt));
           }} type="button">Retry the same collection</Button>
-          <Link className="inline-flex min-h-11 items-center text-sm font-semibold text-primary underline" href={memberListHref(organizationId)}>
+          <Link className="inline-flex min-h-11 items-center text-sm font-semibold text-primary underline" href={memberListHref(organizationId)} prefetch={false}>
             Check the member list
           </Link>
         </div>

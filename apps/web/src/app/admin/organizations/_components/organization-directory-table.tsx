@@ -134,7 +134,7 @@ function DirectoryFilters({ filters }: { filters: OrganizationDirectoryFilters }
             Apply filters
           </Button>
           {hasActiveDirectoryFilters(filters) && (
-            <Link className={linkClass} href={ORGANIZATION_DETAIL_PATH_PREFIX}>
+            <Link className={linkClass} href={ORGANIZATION_DETAIL_PATH_PREFIX} prefetch={false}>
               {DIRECTORY_CLEAR_FILTERS_LABEL}
             </Link>
           )}
@@ -169,12 +169,12 @@ function DirectoryStatePanel({ view, retryHref }: { view: NonResultView; retryHr
       ) : null}
       <div className="mt-5 flex flex-wrap items-center gap-4">
         {view.kind === "empty" ? (
-          <Link className={primaryLinkClass} href="/admin/organizations/new">
+          <Link className={primaryLinkClass} href="/admin/organizations/new" prefetch={false}>
             Create organization
           </Link>
         ) : null}
         {unavailable ? (
-          <Link className={`text-sm font-semibold ${linkClass}`} href={retryHref}>
+          <Link className={`text-sm font-semibold ${linkClass}`} href={retryHref} prefetch={false}>
             {DIRECTORY_RETRY_LABEL}
           </Link>
         ) : null}

@@ -123,6 +123,7 @@ function DeadlineList({
         <Link
           className={DASHBOARD_LINK_CLASS}
           href={`/dashboard/deadlines?organization=${encodeURIComponent(organizationId)}&view=${kind === "expired" ? "expired" : "upcoming"}`}
+          prefetch={false}
         >
           View all
         </Link>
@@ -213,7 +214,7 @@ function CashOverview({ summary, ledgerHref }: { summary: CashSummary; ledgerHre
           Cash overview
         </h2>
         {ledgerHref ? (
-          <Link className={DASHBOARD_LINK_CLASS} href={ledgerHref}>
+          <Link className={DASHBOARD_LINK_CLASS} href={ledgerHref} prefetch={false}>
             Open the cash ledger
           </Link>
         ) : null}

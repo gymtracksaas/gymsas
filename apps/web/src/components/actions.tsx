@@ -52,7 +52,7 @@ export function ActionLink({
   scroll?: boolean;
 }) {
   return (
-    <Link className={`${actionClass(emphasis)} ${className ?? ""}`} href={href} scroll={scroll}>
+    <Link className={`${actionClass(emphasis)} ${className ?? ""}`} href={href} scroll={scroll} prefetch={false}>
       {children}
     </Link>
   );

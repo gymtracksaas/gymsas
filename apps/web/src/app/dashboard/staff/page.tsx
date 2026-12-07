@@ -152,7 +152,7 @@ async function CreateStaffRoleOptions({ organization, request }: {
     return <p className="text-sm text-warning-foreground" role="status">Custom roles are unavailable right now; retry loading Staff to create an account.</p>;
   }
   if (roles.data.items.length === 0) {
-    return <p className="text-sm text-muted-foreground">Create a custom role first in <Link className={INLINE_LINK_CLASS} href={`/dashboard/roles?organization=${encodeURIComponent(organization.id)}`}>Roles</Link>.</p>;
+    return <p className="text-sm text-muted-foreground">Create a custom role first in <Link className={INLINE_LINK_CLASS} href={`/dashboard/roles?organization=${encodeURIComponent(organization.id)}`} prefetch={false}>Roles</Link>.</p>;
   }
   return <CreateStaffForm action={createStaffAction} organizationId={organization.id} sites={organization.sites} roles={roles.data.items} idempotencyKey={randomUUID()} />;
 }

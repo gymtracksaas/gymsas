@@ -96,6 +96,7 @@ export default async function NewMemberPage({ searchParams }: { searchParams: Pr
           <Link
             className="inline-flex min-h-11 items-center text-sm font-semibold text-primary transition-colors hover:text-success-foreground focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-background focus-visible:outline-none"
             href={listHref}
+            prefetch={false}
           >
             Cancel
           </Link>

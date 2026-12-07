@@ -170,6 +170,7 @@ export function RoleForm({
           <Link
             className="mt-2 inline-block text-sm font-semibold text-primary underline"
             href={roleListHref(organizationId)}
+            prefetch={false}
           >
             Check roles
           </Link>

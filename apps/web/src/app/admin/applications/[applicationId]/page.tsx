@@ -85,6 +85,7 @@ function BackToApplications() {
     <Link
       className={`inline-flex items-center gap-2 rounded-lg text-sm font-medium text-muted-foreground transition-colors hover:text-foreground ${FOCUS}`}
       href="/admin/applications"
+      prefetch={false}
     >
       <ArrowLeft aria-hidden="true" className="size-4 shrink-0" />
       Applications

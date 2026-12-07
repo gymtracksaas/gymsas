@@ -268,6 +268,7 @@ function SidebarLink({
       href={item.href}
       onClick={onNavigate}
       title={collapsed ? item.label : undefined}
+      prefetch={false}
     >
       {active ? (
         <span

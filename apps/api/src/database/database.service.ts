@@ -1,6 +1,6 @@
 import { Injectable, OnModuleDestroy } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
-import { sql } from 'drizzle-orm';
+import { getTableColumns, sql } from 'drizzle-orm';
 import { drizzle } from 'drizzle-orm/postgres-js';
 import postgres from 'postgres';
 import * as schema from './schema/index.js';
@@ -154,54 +154,19 @@ export class DatabaseService implements OnModuleDestroy {
          FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace
          WHERE n.nspname = 'private' AND c.relname = 'staff_assignment_edit_intents'
            AND c.relkind IN ('r', 'p')) AS assignment_edit_rls,
+        (SELECT c.relrowsecurity AND c.relforcerowsecurity
+           AND row_security_active(c.oid)
+           AND NOT pg_has_role(current_user, c.relowner, 'MEMBER')
+         FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace
+         WHERE n.nspname = 'private' AND c.relname = 'staff_provisioning_operations'
+           AND c.relkind IN ('r', 'p')) AS staff_creation_rls,
         EXISTS (SELECT 1 FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace
           WHERE n.nspname = 'app' AND c.relname IN
             ('organizations', 'sites', 'staff_memberships', 'site_assignments',
              'customers', 'membership_plans', 'memberships')
-            AND pg_has_role(current_user, c.relowner, 'MEMBER')) AS owns_business_tables
-      FROM pg_roles r WHERE r.rolname = current_user
-    `;
-    const role = result[0];
-    if (!role) {
-      throw new Error('Database readiness query returned no role');
-    }
-    // Every protected request reads this table. A zero-row projection checks
-    // the mapped columns and runtime SELECT privileges without reading identities.
-    // Missing schema or privileges must stay unready, never unlock the gate.
-    await this.db
-      .select()
-      .from(schema.credentialGates)
-      .where(sql`false`);
-    // GYM-84's Owner permission-edit transaction reads the edit intent and
-    // the role revision. Probe those exact projections without reading rows;
-    // this checks the required schema and runtime SELECT grants without
-    // widening the reviewed column-scoped SELECT contract.
-    await this.client`SELECT edit_revision FROM app.staff_roles WHERE false`;
-    await this.client`SELECT id, organization_id, role_id, actor_auth_user_id,
-      source_revision, proposed_permissions, impact_snapshot, expires_at,
-      consumed_at, created_at FROM private.staff_role_edit_intents WHERE false`;
-    await this.client`SELECT id, organization_id, actor_auth_user_id, reserved_principal_id,
-      auth_user_id, idempotency_key_hash, request_fingerprint, display_name,
-      contact_email, custom_role_id, site_ids, status, attempt, fence,
-      lease_expires_at, failure_code, credential_generation, created_at, updated_at
-      FROM private.staff_provisioning_operations WHERE false`;
-    const [staffCreation] = await this.client`
-      SELECT c.relrowsecurity AND c.relforcerowsecurity AND row_security_active(c.oid)
-        AND NOT pg_has_role(current_user, c.relowner, 'MEMBER') AS allowed
-      FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace
-      WHERE n.nspname = 'private' AND c.relname = 'staff_provisioning_operations'
-        AND c.relkind IN ('r', 'p')
-    `;
-    // GYM-89's reassignment transaction reads the membership revision and the
-    // actor-bound intent. Probe the exact projections without reading rows.
-    await this.client`SELECT assignment_revision FROM app.staff_memberships WHERE false`;
-    await this.client`SELECT id, organization_id, staff_membership_id, actor_auth_user_id,
-      source_revision, custom_role_id, site_ids, role_permission_fingerprint,
-      expires_at, consumed_at, created_at
-      FROM private.staff_assignment_edit_intents WHERE false`;
-    const [firstSite] = await this.client`
-      SELECT has_function_privilege(current_user,
-        'private.owner_first_site(integer,bigint,text,text)', 'EXECUTE')
+            AND pg_has_role(current_user, c.relowner, 'MEMBER')) AS owns_business_tables,
+        has_function_privilege(current_user,
+          'private.owner_first_site(integer,bigint,text,text)', 'EXECUTE')
         AND has_function_privilege(current_user,
           'private.legacy_invitation_account_eligible(text,text)', 'EXECUTE')
         AND has_function_privilege(current_user,
@@ -210,9 +175,48 @@ export class DatabaseService implements OnModuleDestroy {
           'private.staff_invitations', 'INSERT')
         AND EXISTS (SELECT 1 FROM pg_policies WHERE schemaname = 'app'
           AND tablename = 'sites' AND policyname = 'sites_post_onboarding_insert'
-          AND permissive = 'RESTRICTIVE' AND cmd = 'INSERT') AS allowed
+          AND permissive = 'RESTRICTIVE' AND cmd = 'INSERT') AS first_site_allowed
+      FROM pg_roles r WHERE r.rolname = current_user
     `;
-    if (firstSite?.allowed !== true) throw new Error('Onboarding cutover schema is unavailable');
+    const role = result[0];
+    if (!role) {
+      throw new Error('Database readiness query returned no role');
+    }
+    const credentialGateColumns = Object.values(
+      getTableColumns(schema.credentialGates),
+    ).map((column) => sql.identifier(column.name));
+    await this.db.execute(sql`
+      SELECT 'credential_gates' AS probe, to_jsonb(probe) AS row
+      FROM (SELECT ${sql.join(credentialGateColumns, sql`, `)}
+        FROM private.credential_gates WHERE false) AS probe
+      UNION ALL
+      SELECT 'staff_roles', to_jsonb(probe)
+      FROM (SELECT edit_revision FROM app.staff_roles WHERE false) AS probe
+      UNION ALL
+      SELECT 'staff_role_edit_intents', to_jsonb(probe)
+      FROM (SELECT id, organization_id, role_id, actor_auth_user_id,
+        source_revision, proposed_permissions, impact_snapshot, expires_at,
+        consumed_at, created_at
+        FROM private.staff_role_edit_intents WHERE false) AS probe
+      UNION ALL
+      SELECT 'staff_provisioning_operations', to_jsonb(probe)
+      FROM (SELECT id, organization_id, actor_auth_user_id, reserved_principal_id,
+        auth_user_id, idempotency_key_hash, request_fingerprint, display_name,
+        contact_email, custom_role_id, site_ids, status, attempt, fence,
+        lease_expires_at, failure_code, credential_generation, created_at,
+        updated_at
+        FROM private.staff_provisioning_operations WHERE false) AS probe
+      UNION ALL
+      SELECT 'staff_memberships', to_jsonb(probe)
+      FROM (SELECT assignment_revision FROM app.staff_memberships WHERE false) AS probe
+      UNION ALL
+      SELECT 'staff_assignment_edit_intents', to_jsonb(probe)
+      FROM (SELECT id, organization_id, staff_membership_id, actor_auth_user_id,
+        source_revision, custom_role_id, site_ids, role_permission_fingerprint,
+        expires_at, consumed_at, created_at
+        FROM private.staff_assignment_edit_intents WHERE false) AS probe
+    `);
+    if (role.first_site_allowed !== true) throw new Error('Onboarding cutover schema is unavailable');
     return {
       connection: 'available',
       runtimeRoleMatchesSessionUser: role.current_user === role.session_user,
@@ -226,7 +230,7 @@ export class DatabaseService implements OnModuleDestroy {
       businessTablesRlsActive: role.business_rls === true,
       credentialGateSchemaReady: role.credential_gate_rls === true,
       roleEditSchemaReady: role.role_edit_rls === true,
-      staffCreationSchemaReady: staffCreation?.allowed === true,
+      staffCreationSchemaReady: role.staff_creation_rls === true,
       assignmentEditSchemaReady: role.assignment_edit_rls === true,
     };
   }
