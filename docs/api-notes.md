@@ -48,7 +48,7 @@ Full operation shapes are specified in [payment-periods-api.yaml](payment-period
 | --- | --- |
 | `POST /membership-periods` | Create one complete calendar period (`{ membershipId, periodIndex }` 0–10000; optional `exemptReason` for free plans). Requires 16–200 char `Idempotency-Key`. |
 | `GET /membership-periods`, `GET /membership-periods/:id` | List/read authorized periods and derived state (`cancelled`, `exempt`, `paid`, `overdue`, `unpaid`). |
-| `GET /payments`, `GET /payments/:id` | List/read immutable cash receipts (coverage filters `dateFrom`/`dateTo`; collection filters `receivedFrom`/`receivedTo`, `recordedByAuthUserId`). |
+| `GET /payments`, `GET /payments/:id` | List/read immutable cash receipts (coverage filters `dateFrom`/`dateTo`; collection filters `receivedFrom`/`receivedTo`, `recordedByAuthUserId`). Collector identity fields reflect staff rows visible to the caller within the organization. |
 | `GET /staff` | Owner-only staff directory. Supports `limit`, `offset`, optional exact `authUserId` UUID, and optional `q` (up to 100 characters after trimming). `q` searches the first non-empty display name, contact email or UUID, and independently searches the UUID. Matches are case-insensitive literal substrings and include deactivated collectors. Filters apply before pagination and `hasMore` counts matching rows. |
 | `GET /payments/summary` | Net cash summary (Today / This Week / This Month in collected site timezone; excludes reversed payments and reports reversal counts/amounts by `reversed_at`). |
 | `POST /payments/cash-code` | Create/replace the authenticated staff member's personal cash PIN after fresh same-user password verification (stored as salted scrypt verifier). |

@@ -193,7 +193,7 @@ paths:
         it settles, and the state it reports is derived from that period's
         settlement. A caller without periods.read is denied rather than
         served an empty list.
-        recordedByAuthUserId filters by the assistant who collected the cash.
+        recordedByAuthUserId filters by the person who collected the cash.
         receivedFrom/receivedTo bound the collection date of received_at in the
         collected site's timezone; they are distinct from the coverage filters
         dateFrom/dateTo, which select the associated membership coverage.
@@ -505,11 +505,14 @@ components:
         recordedBy:
           type: object
           additionalProperties: false
-          description: The collector's staff email is reported only when the caller can read that staff directory row; otherwise it is null.
-          required: [id, email]
+          description: Staff profile fields are returned only when the caller can read the corresponding organization-scoped staff row.
+          required: [id, email, displayName, role, identified]
           properties:
             id: {type: string, format: uuid}
             email: {type: [string, 'null']}
+            displayName: {type: [string, 'null']}
+            role: {type: [string, 'null'], enum: [owner, manager, null]}
+            identified: {type: boolean}
         reversal:
           type: [object, 'null']
           required: [id, organizationId, paymentId, reversedByAuthUserId, reason, reversedAt]

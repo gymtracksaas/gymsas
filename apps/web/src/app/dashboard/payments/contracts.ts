@@ -6,7 +6,7 @@ export interface LedgerPayment {  id: string;
   siteId: string;
   amountMinor: string;
   receivedAt: string;
-  recordedBy: { id: string; email: string | null };
+  recordedBy: { id: string; email: string | null; displayName: string | null; role: "owner" | "manager" | null; identified: boolean };
   reversal: { reason: string; reversedAt: string } | null;
 }
 
@@ -54,7 +54,10 @@ function payment(value: unknown): LedgerPayment {
       !isText(row.receivedAt) || !TIMESTAMP.test(row.receivedAt) ||
       !recordedBy || Array.isArray(recordedBy) ||
       !isText(recordedBy.id) || !UUID.test(recordedBy.id) ||
-      !((recordedBy.email === null || isText(recordedBy.email)))) {
+      !((recordedBy.email === null || isText(recordedBy.email))) ||
+      !(recordedBy.displayName === undefined || recordedBy.displayName === null || isText(recordedBy.displayName)) ||
+      !(recordedBy.role === undefined || recordedBy.role === null || recordedBy.role === "owner" || recordedBy.role === "manager") ||
+      !(recordedBy.identified === undefined || typeof recordedBy.identified === "boolean")) {
     throw new Error("Invalid ledger payment");
   }
   let reversalView: LedgerPayment["reversal"] = null;
@@ -71,7 +74,8 @@ function payment(value: unknown): LedgerPayment {
     siteId: row.siteId,
     amountMinor: row.amountMinor,
     receivedAt: row.receivedAt,
-    recordedBy: { id: recordedBy.id, email: recordedBy.email },
+    recordedBy: { id: recordedBy.id, email: recordedBy.email,
+      displayName: recordedBy.displayName ?? null, role: recordedBy.role ?? null, identified: recordedBy.identified ?? false },
     reversal: reversalView,
   };
 }

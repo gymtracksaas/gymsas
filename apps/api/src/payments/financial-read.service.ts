@@ -155,6 +155,22 @@ function paymentRows(
   scope: CustomerScope,
   query: PaymentQuery,
 ) {
+  const collector = tx
+    .select({
+      id: staffMemberships.id,
+      displayName: staffMemberships.displayName,
+      contactEmail: staffMemberships.contactEmail,
+      role: staffMemberships.role,
+    })
+    .from(staffMemberships)
+    .where(and(
+      eq(staffMemberships.organizationId, payments.organizationId),
+      eq(staffMemberships.authUserId, payments.recordedByAuthUserId),
+    ))
+    .orderBy(sql`(${staffMemberships.revokedAt} IS NULL) DESC`, desc(staffMemberships.createdAt), desc(staffMemberships.id))
+    .limit(1)
+    .as('payment_collector');
+
   return tx
     .select({
       payment: payments,
@@ -163,7 +179,10 @@ function paymentRows(
       membershipId: membershipPeriods.membershipId,
       state: periodState(),
       reversal: paymentReversals,
-      recordedByEmail: staffMemberships.contactEmail,
+      recordedByEmail: collector.contactEmail,
+      recordedByName: collector.displayName,
+      recordedByRole: collector.role,
+      recordedByMembershipId: collector.id,
     })
     .from(payments)
     .innerJoin(
@@ -201,14 +220,7 @@ function paymentRows(
         eq(paymentReversals.paymentId, payments.id),
       ),
     )
-    .leftJoin(
-      staffMemberships,
-      and(
-        eq(staffMemberships.organizationId, payments.organizationId),
-        eq(staffMemberships.authUserId, payments.recordedByAuthUserId),
-        isNull(staffMemberships.revokedAt),
-      ),
-    )
+    .leftJoinLateral(collector, sql`true`)
     .where(paymentFilters(scope, query));
 }
 
@@ -227,6 +239,9 @@ type PaymentRow = {
   state: PaymentState;
   reversal: typeof paymentReversals.$inferSelect | null;
   recordedByEmail: string | null;
+  recordedByName: string | null;
+  recordedByRole: 'owner' | 'manager' | null;
+  recordedByMembershipId: string | null;
 };
 
 function periodResource(row: PeriodRow) {
@@ -253,6 +268,9 @@ function paymentResource(row: PaymentRow) {
     recordedBy: {
       id: row.payment.recordedByAuthUserId,
       email: row.recordedByEmail ?? null,
+      displayName: row.recordedByName ?? null,
+      role: row.recordedByRole ?? null,
+      identified: row.recordedByMembershipId != null,
     },
     siteId: row.siteId,
     memberId: row.memberId,

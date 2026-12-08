@@ -89,8 +89,8 @@ export type LedgerCollectorResult =
   | { ok: true; collector: LedgerCollector | null }
   | { ok: false; failure: CustomerFailure };
 
-function collectorLabel(member: { displayName: string | null; contactEmail: string | null; authUserId: string }): string {
-  return member.displayName?.trim() || member.contactEmail?.trim() || member.authUserId;
+function collectorLabel(member: { displayName: string | null; role: "owner" | "manager" | null }): string {
+  return member.displayName?.trim() || (member.role === "owner" ? "Owner" : "Assistant");
 }
 
 export async function resolveLedgerCollector(
@@ -131,7 +131,7 @@ export async function searchLedgerCollectors(input: unknown, signal?: AbortSigna
   const items: CollectorSearchOption[] = result.data.items.map((member) => ({
     value: member.authUserId,
     label: collectorLabel(member),
-    detail: member.status === "deactivated" ? "Assistant désactivé" : "Assistant actif",
+    detail: `${member.status === "deactivated" ? "Compte désactivé" : "Compte actif"}${member.displayName?.trim() ? "" : ` · ${member.authUserId}`}`,
   }));
   return { ok: true, items, hasMore: result.data.hasMore };
 }
