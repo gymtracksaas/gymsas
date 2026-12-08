@@ -7,6 +7,15 @@ export const PAGINATION = {
   maxOffset: 100000,
 } as const;
 export type Pagination = { limit: number; offset: number };
+export function displayedMemberNumber(term: string): bigint | undefined {
+  const match = /^GT-([0-9]{6,19})$/i.exec(term);
+  if (!match) return undefined;
+  const number = BigInt(match[1]);
+  if (number < 1n || number > 9223372036854775807n ||
+      number.toString().padStart(6, '0') !== match[1]) return undefined;
+  return number;
+}
+
 export function literalPrefixPattern(term: string): string {
   return `${term.replace(/[!%_]/g, (character) => `!${character}`)}%`;
 }

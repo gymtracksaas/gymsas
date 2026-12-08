@@ -11,7 +11,7 @@ import { CustomerDomainError } from '../customer-domain/errors/customer-domain.e
 import { translateCustomerDatabaseError } from '../customer-domain/errors/database-errors.js';
 import { assertCustomerPermission, customerPredicate, resolveScope, withCustomerRead } from '../customer-domain/scope/customer-scope.js';
 import { requireMemberSite } from './member-site-access.js';
-import { literalPrefixPattern } from '../customer-domain/validation/query.js';
+import { displayedMemberNumber, literalPrefixPattern } from '../customer-domain/validation/query.js';
 
 /**
  * `members.read` is the GYM-81 custom-role canary route binding, completed for
@@ -52,11 +52,14 @@ export class MembersReadService {
         if (query.status !== undefined) predicates.push(eq(customers.status, query.status));
         if (query.q !== undefined) {
           const pattern = literalPrefixPattern(query.q);
-          const search = or(
-            sql`${customers.firstName} ILIKE ${pattern} ESCAPE '!'`,
-            sql`${customers.lastName} ILIKE ${pattern} ESCAPE '!'`,
-            sql`${customers.phone} ILIKE ${pattern} ESCAPE '!'`,
-          );
+          const memberNumber = displayedMemberNumber(query.q);
+          const search = memberNumber === undefined
+            ? or(
+                sql`${customers.firstName} ILIKE ${pattern} ESCAPE '!'`,
+                sql`${customers.lastName} ILIKE ${pattern} ESCAPE '!'`,
+                sql`${customers.phone} ILIKE ${pattern} ESCAPE '!'`,
+              )
+            : eq(customers.memberNumber, memberNumber);
           if (search) predicates.push(search);
         }
 

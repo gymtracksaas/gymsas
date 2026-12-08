@@ -16,7 +16,7 @@ export function QuickMemberSearch({ organizationId }: { organizationId: string }
           id="dashboard-member-search"
           maxLength={100}
           name="q"
-          placeholder="Name or phone"
+          placeholder="Name, phone or member number"
           type="search"
         />
       </div>

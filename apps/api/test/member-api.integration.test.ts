@@ -430,6 +430,25 @@ describe('Member HTTP API through real restricted-role PostgreSQL', () => {
     expect(emailOnly.body.items).toEqual([]);
   });
 
+  it('finds an exact displayed member number within the authorized organization and site', async () => {
+    const rows = await admin`SELECT id, member_number::text AS number FROM app.customers
+      WHERE id IN (${id(50)}, ${id(51)}, ${id(52)}, ${id(54)})`;
+    const memberNumber = (memberId: string) => {
+      const found = rows.find((row) => row.id === memberId);
+      if (!found) throw new Error('Missing synthetic member');
+      return 'GT-' + String(found.number).padStart(6, '0');
+    };
+    const visible = memberNumber(id(50));
+    const response = await api().get('/members').query({ q: '  ' + visible.toLowerCase() + '  ' }).expect(200);
+    expect(response.body.items.map((member: { id: string }) => member.id)).toEqual([id(50)]);
+    expect((await api().get('/members').query({ q: 'GT-9999999999999999999' }).expect(200)).body.items).toEqual([]);
+    expect((await api().get('/members').query({ q: visible, status: 'inactive' }).expect(200)).body.items).toEqual([]);
+    expect((await api('manager').get('/members').query({ q: memberNumber(id(51)) }).expect(200)).body.items).toEqual([]);
+    expect((await api().get('/members').query({ q: memberNumber(id(52)) }).expect(200)).body.items).toEqual([]);
+    const inactive = await api().get('/members').query({ q: memberNumber(id(54)), status: 'inactive' }).expect(200);
+    expect(inactive.body.items.map((member: { id: string }) => member.id)).toEqual([id(54)]);
+  });
+
   it('applies status and site filters under scope and returns limit+1 hasMore without total', async () => {
     const page = await api().get('/members?limit=1&offset=0').expect(200);
     expect(page.body).toMatchObject({ limit: 1, offset: 0, hasMore: true });

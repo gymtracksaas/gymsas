@@ -141,6 +141,7 @@ export default async function MembersPage({ searchParams }: { searchParams: Prom
               id="member-search"
               maxLength={100}
               name="q"
+              placeholder="Name, phone or member number"
             />
           </div>
           {canFilterBySite(organization) ? (

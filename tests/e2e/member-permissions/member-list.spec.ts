@@ -15,6 +15,31 @@ const test = ownerFunctionalTest.extend<{}, { listRequests: string[] }>({
   },
 });
 
+test('finds a member number from the dashboard and members list', async ({ page, acceptance }) => {
+  const owner = JOURNEY_FIXTURES.owner;
+  const memberId = randomUUID();
+  const number = '987654321012345';
+  const displayed = 'GT-' + number;
+  acceptance.harness.adminSql(`
+    INSERT INTO app.customers (id, organization_id, site_id, first_name, last_name, status, member_number)
+    OVERRIDING SYSTEM VALUE
+    VALUES ('${memberId}', '${owner.organizationId}', '${JOURNEY_SITES.primary.id}', 'NumberSearch', 'Fixture', 'active', ${number});
+  `);
+  try {
+    await signIn(page, owner);
+    await page.getByRole('searchbox', { name: 'Find a member' }).fill('  ' + displayed.toLowerCase() + '  ');
+    await page.getByRole('button', { name: 'Search', exact: true }).click();
+    await expect(page.getByText('NumberSearch Fixture')).toBeVisible();
+    await page.getByRole('link', { name: 'View member', exact: true }).click();
+    await expect(page).toHaveURL(new RegExp(memberId));
+    await page.goto(membersUrl(owner.organizationId));
+    await page.getByLabel('Search members', { exact: true }).fill(displayed);
+    await expect(page.getByText('NumberSearch Fixture')).toBeVisible();
+  } finally {
+    acceptance.harness.adminSql(`DELETE FROM app.customers WHERE id = '${memberId}';`);
+  }
+});
+
 // quarantine: #109 existing multi-step journey timeout override
 test.setTimeout(120_000);
 
