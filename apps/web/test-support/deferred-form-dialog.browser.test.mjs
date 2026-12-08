@@ -1,4 +1,4 @@
-﻿import test, { after } from "node:test";
+import test, { after } from "node:test";
 import assert from "node:assert/strict";
 import { expect } from "@playwright/test";
 import { closeSharedBrowser, mountComponent } from "./component-browser.mjs";
