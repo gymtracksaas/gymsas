@@ -4,7 +4,7 @@ import { captureProofScreenshot } from '../proof-screenshot.ts';
 import { ownerFunctionalTest, expect } from './journey-fixtures.ts';
 import { membersUrl, signIn } from './browser-steps.ts';
 import { identityContextOptions } from './evidence.ts';
-import { JOURNEY_FIXTURES, JOURNEY_SITES } from './local-harness.ts';
+import { JOURNEY_FIXTURES, JOURNEY_SITES, LOCAL_WEB_URL } from './local-harness.ts';
 
 const test = ownerFunctionalTest.extend<{}, { listRequests: string[] }>({
   listRequests: [[], { scope: 'worker' }],
@@ -26,7 +26,7 @@ test('finds a member number from the dashboard and members list', async ({ page,
     VALUES ('${memberId}', '${owner.organizationId}', '${JOURNEY_SITES.primary.id}', 'NumberSearch', 'Fixture', 'active', ${number});
   `);
   try {
-    await signIn(page, owner);
+    await page.goto(`${LOCAL_WEB_URL}/dashboard?organization=${encodeURIComponent(owner.organizationId)}`);
     await page.getByRole('searchbox', { name: 'Find a member' }).fill('  ' + displayed.toLowerCase() + '  ');
     await page.getByRole('button', { name: 'Search', exact: true }).click();
     await expect(page.getByText('NumberSearch Fixture')).toBeVisible();
