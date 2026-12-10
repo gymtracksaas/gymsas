@@ -13,6 +13,10 @@ Machine-validated OpenAPI specifications live in:
 - [demo-requests-api.yaml](demo-requests-api.yaml)
 - [admin-organizations-api.yaml](admin-organizations-api.yaml)
 
+## Member search
+
+Member search accepts an exact displayed member number, case-insensitively, alongside the existing name and phone prefix search. The organization and site scope still applies.
+
 ## Admin application review queue
 
 `GET /admin/applications` sets `Cache-Control: private, no-store` on successful responses and errors raised after its authentication guard. The legacy list route did not set this header. The authentication guard runs before the route header is set, so its denials have no route-level cache header. The existing application detail and reject routes do not set this header; their guards and error responses are unchanged.
