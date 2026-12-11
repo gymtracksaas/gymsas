@@ -110,8 +110,8 @@ and follow review rules in
   satisfies the full completion boundary (never rely on auto-closure into
   `develop`). Split large initiatives into bounded, independently verifiable MRs.
 - **Shared DEV migration slot:** Coordinate the single applied-but-unmerged DEV
-  migration slot before applying SQL (retain existing Linear slot coordination
-  until an explicit GitLab handoff issue replaces it).
+  migration slot in the GitLab issue/MR before applying SQL per
+  [database-migrations.md](../database-migrations.md#shared-dev-coordination).
 - **Handoff:** Keep handoff state inside the GitLab issue/MR (never a parallel
   repo ledger) with branch/MR, exact `HEAD` SHA, status, acceptance table,
   exact checks run/omitted, owned processes/fixtures, and next concrete action.

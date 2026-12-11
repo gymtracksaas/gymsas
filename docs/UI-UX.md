@@ -137,7 +137,7 @@ without committing its generated vendor bundles or modifying `package.json`:
 npx impeccable install --providers=codex,claude,gemini,antigravity --scope=project --no-hooks --yes
 ```
 
-Installed skill directories are gitignored. Keep root `PRODUCT.md` and
+Installed Impeccable skill bundles are gitignored (shared repo skills live in `.agents/skills/`). Keep root `PRODUCT.md` and
 `DESIGN.md` as the source of truth rather than overwriting them with generated
 templates, and keep `pnpm lint:standards` green on all UI edits.
 
