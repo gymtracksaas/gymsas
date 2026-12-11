@@ -64,6 +64,7 @@ export default async function SelectOrganizationPage() {
             <Link
               className="group flex h-full flex-col rounded-2xl border border-border bg-card p-5 transition-colors hover:border-success-border hover:bg-muted focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-background"
               href={option.href}
+              prefetch={false}
             >
               <span className="flex items-center gap-3">
                 <span

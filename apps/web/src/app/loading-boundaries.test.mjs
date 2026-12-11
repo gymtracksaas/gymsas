@@ -33,6 +33,7 @@ const HIGH_CARDINALITY_LINKS = [
   ["dashboard/roles/page.tsx", "roleDetailHref"],
   ["dashboard/staff/page.tsx", "dashboard/staff/"],
   ["dashboard/memberships/_components/membership-list.tsx", "workspaceHref"],
+  ["select-organization/page.tsx", "href={option.href}"],
 ];
 
 test("dynamic row and pagination links do not speculatively prefetch server renders", () => {
