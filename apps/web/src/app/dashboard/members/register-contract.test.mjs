@@ -1,7 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 
-import { registerPinRequired, registerCollectBody, registerCollectFailureMessage, registerCollectFields, registerCollectValidator, replayableRegistration, retryBlocked } from "./register-contract.ts";
+import { cashCodeSetupResolved, registerPinRequired, registerCollectBody, registerCollectFailureMessage, registerCollectFields, registerCollectValidator, replayableRegistration, retryBlocked } from "./register-contract.ts";
 
 const id = (n) => `00000000-0000-4000-8000-${String(n).padStart(12, "0")}`;
 const ORGANIZATION_ID = id(1);
@@ -157,6 +157,14 @@ test("the retry snapshot preserves every string field of the submitted body", ()
   const filtered = replayableRegistration(binary);
   assert.equal(filtered.get("organizationId"), ORGANIZATION_ID);
   assert.equal(filtered.get("attachment"), null, "non-string entries never enter a registration replay");
+});
+
+test("a required-code refusal stays active until a code is saved afterwards", () => {
+  assert.equal(cashCodeSetupResolved({ recovery: "required", codeSavedVersion: 0, requiredVersion: 0 }), false);
+  assert.equal(cashCodeSetupResolved({ recovery: "required", codeSavedVersion: 1, requiredVersion: 0 }), true);
+  assert.equal(cashCodeSetupResolved({ recovery: "required", codeSavedVersion: 2, requiredVersion: null }), false);
+  assert.equal(cashCodeSetupResolved({ recovery: "invalid", codeSavedVersion: 2, requiredVersion: 0 }), false);
+  assert.equal(cashCodeSetupResolved({ recovery: undefined, codeSavedVersion: 2, requiredVersion: 0 }), false);
 });
 
 test("a free plan never requires a PIN, even after a cash-code recovery signal", () => {

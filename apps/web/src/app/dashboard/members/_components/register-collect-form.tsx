@@ -3,15 +3,16 @@
 import { operationalFieldClass } from "@/components/ui/field";
 import { Button } from "@/components/ui/button";
 import { NativeSelect } from "@/components/ui/select";
-import { useActionState, useState, useTransition } from "react";
+import { useActionState, useEffect, useRef, useState, useTransition } from "react";
 import Link from "next/link";
 
 import { FORM_SUBMIT_CLASS } from "@/components/actions";
 import { registerAndCollectAction, type RegisterCollectFormState } from "../actions";
 import { memberDetailHref, memberListHref } from "../contracts";
-import { registerPinRequired, replayableRegistration, retryBlocked } from "../register-contract";
+import { cashCodeSetupResolved, registerPinRequired, replayableRegistration, retryBlocked } from "../register-contract";
 import { cashCodeCopy } from "../../deadlines/cash-code-copy";
 import { CodeButton } from "../../deadlines/checkout-triggers";
+import { useCheckoutWorkspace } from "../../deadlines/checkout-workspace";
 import { MOROCCO_TIME_ZONE } from "@/lib/format";
 import { membershipWindow, siteToday } from "../../deadlines/receipt";
 import { ReceiptSummaryCard } from "../../deadlines/receipt-summary";
@@ -59,8 +60,25 @@ export function RegisterCollectForm({
   const plan = plans.find((item) => item.id === draft.planId);
   const free = plan?.price === "0.00";
   const preview = plan && draft.startDate ? membershipWindow(draft.startDate, plan.durationMonths) : null;
-  const pinRequired = registerPinRequired({ cashPinRequired, recoveryCode: state.code, recovery: state.recovery, planPrice: plan?.price ?? null });
-  const setupNeeded = pinRequired && (!hasCashPin || state.recovery === "required");
+  const workspace = useCheckoutWorkspace();
+  const codeSavedVersion = workspace?.codeSavedVersion ?? 0;
+  const effectiveHasCashPin = workspace?.hasCashPin ?? hasCashPin;
+  const [requiredStamp, setRequiredStamp] = useState<{ state: RegisterCollectFormState; version: number } | null>(null);
+  if (state.recovery === "required" && requiredStamp?.state !== state) {
+    setRequiredStamp({ state, version: codeSavedVersion });
+  }
+  const setupResolved = cashCodeSetupResolved({
+    recovery: state.recovery,
+    codeSavedVersion,
+    requiredVersion: requiredStamp?.state === state ? requiredStamp.version : null,
+  });
+  const activeRecovery = setupResolved ? undefined : state.recovery;
+  const pinRequired = registerPinRequired({ cashPinRequired, recoveryCode: state.code, recovery: activeRecovery, planPrice: plan?.price ?? null });
+  const setupNeeded = pinRequired && (!effectiveHasCashPin || activeRecovery === "required");
+  const pinRef = useRef<HTMLInputElement>(null);
+  useEffect(() => {
+    if (activeRecovery === "invalid" || setupResolved) pinRef.current?.focus();
+  }, [activeRecovery, setupResolved]);
   const retryDisabled = retryBlocked({ pending, retryPending, attemptCaptured: attempt !== null });
   const done = Boolean(state.receipt);
   const unresolved = Boolean(state.outcomeUnknown);
@@ -140,15 +158,15 @@ export function RegisterCollectForm({
           <div>
             <label className={LABEL} htmlFor="register-pin">Cash code (4 digits)</label>
             <p className={HINT} id="register-pin-hint">
-              {hasCashPin && state.recovery !== "required"
+              {effectiveHasCashPin && activeRecovery !== "required"
                 ? "Your personal cash code confirms this collection."
                 : `Cash collection on paid plans needs your personal cash code. Choose “${cashCodeCopy.en.title}” before confirming.`}
             </p>
             {setupNeeded ? <CodeButton /> : null}
-            <input aria-describedby="register-pin-hint" autoComplete="off" className={`mt-1.5 ${operationalFieldClass}`} id="register-pin" inputMode="numeric" maxLength={4} minLength={4} name="pin" pattern="[0-9]{4}" required type="password" />
+            <input aria-describedby="register-pin-hint" autoComplete="off" className={`mt-1.5 ${operationalFieldClass}`} id="register-pin" inputMode="numeric" maxLength={4} minLength={4} name="pin" pattern="[0-9]{4}" ref={pinRef} required type="password" />
           </div>
         ) : null}
-        {state.message && !unresolved ? (
+        {state.message && !unresolved && !setupResolved ? (
           <p aria-live="polite" className="rounded-lg border border-danger-border bg-danger/50 px-4 py-3 text-sm text-danger-foreground" role="alert">{state.message}</p>
         ) : null}
         {!done && (

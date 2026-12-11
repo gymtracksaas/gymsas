@@ -1,13 +1,14 @@
 "use client";
 
 import { Dialog, DialogContent, DialogDescription, DialogTitle } from "@/components/ui/dialog";
-import { createContext, useContext, useState, useTransition, type FormEvent, type ReactNode } from "react";
+import { createContext, useContext, useEffect, useRef, useState, useTransition, type FormEvent, type ReactNode } from "react";
 import { useRouter } from "next/navigation";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { CodeButton } from "../deadlines/checkout-triggers";
+import { useCheckoutWorkspace } from "../deadlines/checkout-workspace";
 import { formatMad } from "@/lib/format";
-import { initialReverseDialogState, reverseDialogOpenToggled, reversalPinSetupNeeded, reverseDialogPinShown, submitReversal, type ReverseDialogState } from "./reverse-dialog-flow";
+import { initialReverseDialogState, reverseDialogOpenToggled, reversalDisplayNotice, reversalPinDemandResolved, reversalPinSetupNeeded, reverseDialogPinShown, submitReversal, type ReverseDialogState } from "./reverse-dialog-flow";
 
 type PaymentSelection = { paymentId: string; amountMinor: string };
 type ReversalSelection = PaymentSelection & { trigger: HTMLButtonElement };
@@ -46,12 +47,21 @@ function ReversePaymentDialog({ organizationId, paymentId, amountMinor, cashPinR
   onClose: () => void;
 }) {
   const router = useRouter();
+  const workspace = useCheckoutWorkspace();
+  const codeSavedVersion = workspace?.codeSavedVersion ?? 0;
+  const effectiveHasCashPin = workspace?.hasCashPin ?? hasCashPin;
   const [state, setState] = useState<ReverseDialogState>({ ...initialReverseDialogState, open: true });
   const [pending, startTransition] = useTransition();
   const [key] = useState(() => crypto.randomUUID());
-  const { open, done, notice, attempt } = state;
+  const { open, done, attempt } = state;
   const pinShown = reverseDialogPinShown(state, cashPinRequired);
-  const needsSetup = reversalPinSetupNeeded(state, cashPinRequired, hasCashPin);
+  const needsSetup = reversalPinSetupNeeded(state, cashPinRequired, effectiveHasCashPin, codeSavedVersion);
+  const demandResolved = reversalPinDemandResolved(state, codeSavedVersion);
+  const displayNotice = reversalDisplayNotice(state, codeSavedVersion);
+  const pinRef = useRef<HTMLInputElement>(null);
+  useEffect(() => {
+    if (demandResolved) pinRef.current?.focus();
+  }, [demandResolved]);
 
   function setOpen(next: boolean) {
     if (!reverseDialogOpenToggled(state, next, pending).open) onClose();
@@ -71,6 +81,7 @@ function ReversePaymentDialog({ organizationId, paymentId, amountMinor, cashPinR
         done: outcome.kind === "recorded",
         notice: outcome.notice,
         pinDemanded: current.pinDemanded || (outcome.kind === "refused" && outcome.pinDemanded),
+        pinDemandVersion: outcome.kind === "refused" && outcome.pinDemanded ? codeSavedVersion : current.pinDemandVersion,
       }));
       if (outcome.kind === "recorded") router.refresh();
     });
@@ -102,10 +113,10 @@ function ReversePaymentDialog({ organizationId, paymentId, amountMinor, cashPinR
           {pinShown && (
             <label className="block">
               Code de caisse
-              <Input name="pin" type="password" inputMode="numeric" pattern="[0-9]{4}" minLength={4} maxLength={4} autoComplete="off" required readOnly={pending || done || !!attempt} />
+              <Input name="pin" ref={pinRef} type="password" inputMode="numeric" pattern="[0-9]{4}" minLength={4} maxLength={4} autoComplete="off" required readOnly={pending || done || !!attempt} />
             </label>
           )}
-          <p role="status" aria-live="polite">{pending ? "Enregistrement…" : notice}</p>
+          <p role="status" aria-live="polite">{pending ? "Enregistrement…" : displayNotice}</p>
           <div className="flex flex-wrap gap-2">
             {!done && <Button type="submit" disabled={pending}>{attempt ? "Vérifier la correction" : "Confirmer la correction"}</Button>}
             <Button type="button" variant="outline" disabled={pending || !!attempt} onClick={() => setOpen(false)}>

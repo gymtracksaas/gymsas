@@ -25,11 +25,12 @@ type Receipt = Loaded<typeof collectCash>;
 type RenewalReceipt = Loaded<typeof renew>["receipt"];
 const selectClass = "h-11 w-full rounded-lg border border-border bg-background px-3";
 const homeLinkClass = "inline-flex min-h-11 items-center text-sm font-semibold text-primary underline-offset-4 hover:underline focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-background focus-visible:outline-none";
-export default function CheckoutDialog({ capabilities, task, dismiss, onCloseAutoFocus }: {
+export default function CheckoutDialog({ capabilities, task, dismiss, onCloseAutoFocus, onCodeSaved }: {
   capabilities: CheckoutCapabilities;
   task: CheckoutTask;
   dismiss: () => void;
   onCloseAutoFocus: (event: Event) => void;
+  onCodeSaved?: () => void;
 }) {
   const router = useRouter();
   const { organizationId: org, cashPinRequired, hasCashPin, cashCodeLocale } = capabilities;
@@ -138,6 +139,7 @@ export default function CheckoutDialog({ capabilities, task, dismiss, onCloseAut
           setRecovery(null);
           setPinFallback(true);
           setCodeSaved(true);
+          onCodeSaved?.();
           router.refresh();
           if (task.kind === "code") {
             setDone(true);

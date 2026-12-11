@@ -115,6 +115,10 @@ export function retryBlocked(flight: { pending: boolean; retryPending: boolean; 
   return flight.pending || flight.retryPending || !flight.attemptCaptured;
 }
 
+export function cashCodeSetupResolved(input: { recovery?: ReturnType<typeof cashRecovery>; codeSavedVersion: number; requiredVersion: number | null }): boolean {
+  return input.recovery === "required" && input.requiredVersion !== null && input.codeSavedVersion > input.requiredVersion;
+}
+
 export function registerPinRequired(input: { cashPinRequired: boolean; recoveryCode?: string; recovery?: ReturnType<typeof cashRecovery>; planPrice: string | null }): boolean {
   if (input.recovery === "permission") return false;
   if (input.planPrice === null || input.planPrice === "0.00") return false;
