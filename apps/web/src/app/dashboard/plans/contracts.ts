@@ -23,10 +23,8 @@ export interface MembershipPlanPage {
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
 const PRICE = /^(?:0|[1-9][0-9]{0,9})\.[0-9]{2}$/;
-export const PLAN_PRICE_INPUT_PATTERN = "(0|[1-9][0-9]{0,9})(?:\\.([0-9]{1,2}))?";
 export const MAX_PLAN_FORM_DURATION_MONTHS = 24;
 export const PLAN_FORM_CURRENCY = "MAD";
-const PLAN_PRICE_INPUT = new RegExp(`^${PLAN_PRICE_INPUT_PATTERN}$`);
 const DATE_TIME = /^(\d{4})-(\d{2})-(\d{2})T(\d{2}):(\d{2}):(\d{2})(?:\.\d+)?(?:Z|[+-]\d{2}:\d{2})$/;
 const isString = (value: unknown): value is string => typeof value === "string";
 
@@ -163,27 +161,53 @@ export function planFailureMessage(failure: CustomerFailure): string {
   }
 }
 
+export type PlanPriceError = "empty" | "separator" | "precision" | "format";
+
+export function parsePlanPrice(value: string):
+  | { ok: true; price: string }
+  | { ok: false; reason: PlanPriceError } {
+  const raw = value.trim();
+  if (!raw) return { ok: false, reason: "empty" };
+  if (!/^[0-9.,]+$/.test(raw)) return { ok: false, reason: "format" };
+  const separators = raw.match(/[.,]/g) ?? [];
+  if (separators.length > 1) return { ok: false, reason: "separator" };
+  const separator = separators[0] ?? "";
+  const [whole, fraction = ""] = separator ? raw.split(separator) : [raw, ""];
+  if (!/^(?:0|[1-9][0-9]{0,9})$/.test(whole)) return { ok: false, reason: "format" };
+  if (separator && !/^[0-9]{1,2}$/.test(fraction)) {
+    return { ok: false, reason: /^[0-9]{3,}$/.test(fraction) ? "precision" : "format" };
+  }
+  return { ok: true, price: `${whole}.${fraction.padEnd(2, "0")}` };
+}
+
+export function planPriceMessage(reason: PlanPriceError): string {
+  switch (reason) {
+    case "empty": return "Enter a price.";
+    case "separator": return "Use one decimal separator only: a comma or a dot, not both.";
+    case "precision": return "Use at most 2 decimals; thousands separators are not accepted.";
+    case "format": return "Enter zero or a positive amount in digits, with an optional comma or dot and up to 2 decimals.";
+  }
+}
+
 export function parsePlanForm(data: FormData):
   | { ok: true; payload: { name: string; description: string | null; durationMonths: number; price: string; currency: string; isActive: boolean } }
-  | { ok: false } {
+  | { ok: false; priceError?: string } {
   const name = stringField(data, "name").trim();
   const description = stringField(data, "description").trim();
   const durationRaw = stringField(data, "durationMonths").trim();
-  const priceParts = PLAN_PRICE_INPUT.exec(stringField(data, "price").trim());
+  const price = parsePlanPrice(stringField(data, "price"));
   const activeRaw = stringField(data, "isActive");
   const durationMonths = /^(?:[1-9][0-9]*)$/.test(durationRaw) ? Number(durationRaw) : 0;
 
   if (name.length < 1 || name.length > 150 || description.length > 2000 ||
       durationMonths < 1 || durationMonths > MAX_PLAN_FORM_DURATION_MONTHS ||
-      !priceParts || (activeRaw !== "true" && activeRaw !== "false")) {
-    return { ok: false };
+      !price.ok || (activeRaw !== "true" && activeRaw !== "false")) {
+    return { ok: false, ...(price.ok ? {} : { priceError: planPriceMessage(price.reason) }) };
   }
 
-  const [, whole, cents = ""] = priceParts;
-  const price = `${whole}.${cents.padEnd(2, "0")}`;
   return {
     ok: true,
-    payload: { name, description: description || null, durationMonths, price, currency: PLAN_FORM_CURRENCY, isActive: activeRaw === "true" },
+    payload: { name, description: description || null, durationMonths, price: price.price, currency: PLAN_FORM_CURRENCY, isActive: activeRaw === "true" },
   };
 }
 

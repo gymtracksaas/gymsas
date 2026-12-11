@@ -6,7 +6,9 @@ import {
   canReadPlans,
   customGrantedPermissions,
   parsePlanForm,
+  parsePlanPrice,
   planFailureMessage,
+  planPriceMessage,
   planReadDeniedMessage,
   validateMembershipPlan,
   validateMembershipPlanPage,
@@ -77,16 +79,24 @@ test("builds allowlisted plan fields and keeps price as an exact string", () => 
     ["200", "200.00"],
     ["200.5", "200.50"],
     ["200.05", "200.05"],
+    ["200,5", "200.50"],
+    ["200,05", "200.05"],
     ["0", "0.00"],
+    ["0,00", "0.00"],
+    ["300,00", "300.00"],
+    ["300.00", "300.00"],
+    ["299,90", "299.90"],
     ["9999999999.99", "9999999999.99"],
   ]) {
     data.set("price", input);
     const result = parsePlanForm(data);
     assert.equal(result.ok && result.payload.price, price, input);
   }
-  for (const price of ["", "300.001", "9999999999.999", "10000000000", "-200", "0200", "200.", "200,50", "1e2"]) {
+  for (const price of ["", "300.001", "300,001", "9999999999.999", "10000000000", "-200", "0200", "200.", "200,", "1,2,3", "1.2.3", "1,2.3", "1 000", "1e2", "300,00 MAD", ".5", ",5"]) {
     data.set("price", price);
-    assert.deepEqual(parsePlanForm(data), { ok: false }, price);
+    const result = parsePlanForm(data);
+    assert.equal(result.ok, false, price);
+    assert.equal(typeof result.priceError, "string", price);
   }
   data.set("price", "300.00");
   data.set("durationMonths", "24");
@@ -96,6 +106,22 @@ test("builds allowlisted plan fields and keeps price as an exact string", () => 
     data.set("durationMonths", duration);
     assert.deepEqual(parsePlanForm(data), { ok: false }, duration);
   }
+});
+
+test("parses one decimal separator without treating the other separator or extra digits as a price", () => {
+  assert.deepEqual(parsePlanPrice("300,00"), { ok: true, price: "300.00" });
+  assert.deepEqual(parsePlanPrice("300.00"), { ok: true, price: "300.00" });
+  assert.deepEqual(parsePlanPrice("300"), { ok: true, price: "300.00" });
+  assert.deepEqual(parsePlanPrice(" 299,9 "), { ok: true, price: "299.90" });
+  assert.deepEqual(parsePlanPrice("1,000"), { ok: false, reason: "precision" });
+  assert.deepEqual(parsePlanPrice("1.000"), { ok: false, reason: "precision" });
+  assert.deepEqual(parsePlanPrice("1.234,56"), { ok: false, reason: "separator" });
+  assert.deepEqual(parsePlanPrice("1,2,3"), { ok: false, reason: "separator" });
+  assert.deepEqual(parsePlanPrice("300,00 MAD"), { ok: false, reason: "format" });
+  assert.deepEqual(parsePlanPrice("-300"), { ok: false, reason: "format" });
+  assert.deepEqual(parsePlanPrice("300,"), { ok: false, reason: "format" });
+  assert.deepEqual(parsePlanPrice(""), { ok: false, reason: "empty" });
+  for (const reason of ["empty", "separator", "precision", "format"]) assert.match(planPriceMessage(reason), /\w/);
 });
 
 const ORG = "00000000-0000-4000-8000-000000000001";
