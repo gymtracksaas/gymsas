@@ -7,7 +7,7 @@ import { Card } from "@/components/ui/card";
 import { createCustomerApiRequester } from "@/lib/api/customer-api";
 import { getMeContext } from "@/lib/api/me-context";
 import { validatePlanPage } from "../../memberships/contracts";
-import { canRegisterAndCollect } from "../../deadlines/contracts";
+import { canCollectCash, canRegisterAndCollect } from "../../deadlines/contracts";
 import { checkoutCapabilities } from "../../deadlines/checkout-capabilities";
 import { CheckoutWorkspace } from "../../deadlines/checkout-workspace";
 import { RegisterCollectForm } from "../_components/register-collect-form";
@@ -43,9 +43,11 @@ export default async function RegisterCollectPage({ searchParams }: { searchPara
   if (!canRegisterAndCollect(organization)) {
     const reason = organization.status !== "active"
       ? "This organization is read-only while it is not active."
-      : organization.role === "custom"
-        ? "This role does not include member registration with cash collection."
-        : "No active authorized site is available for registration.";
+      : !canCollectCash(organization)
+        ? "Your role does not include cash collection. Ask the gym owner to check your role permissions."
+        : organization.role === "custom"
+          ? "This role does not include member registration with cash collection. Ask the gym owner to check your role permissions."
+          : "No active authorized site is available for registration. Ask the gym owner to check your site access.";
     return (
       <MembersWorkspace organization={organization} trail={trail}>
         <section aria-labelledby="register-state-heading" className="flex flex-col gap-3">
@@ -55,7 +57,10 @@ export default async function RegisterCollectPage({ searchParams }: { searchPara
           <p className="max-w-3xl text-[15px] leading-relaxed text-muted-foreground">{reason}</p>
         </section>
         <Card className="gap-4 rounded-2xl p-5">
-          <ActionLink emphasis="secondary" href={listHref}>Back to Members</ActionLink>
+          <div className="flex flex-wrap gap-3">
+            <ActionLink emphasis="secondary" href={listHref}>Back to Members</ActionLink>
+            <ActionLink emphasis="secondary" href="/dashboard">Back to dashboard</ActionLink>
+          </div>
         </Card>
       </MembersWorkspace>
     );

@@ -325,6 +325,23 @@ test("a mid-session cash-code requirement is a recovery signal, not a dead end",
   assert.equal(recovered.receipt.amountMinor, "30000");
 });
 
+test("a custom role without the collect grants is told the real cause before dispatch", async () => {
+  contextOrganizations = [{
+    ...owner,
+    role: "custom",
+    customRole: {
+      id: id(9),
+      name: "Front desk",
+      permissions: ["members.create", "members.read", "plans.read", "memberships.create", "memberships.read", "periods.generate", "periods.read"],
+    },
+  }];
+  const state = await registerAndCollectAction({ message: null }, registrationForm());
+  assert.equal(state.recovery, "permission", "the form can hide the code request");
+  assert.match(state.message, /permission to collect cash.*gym owner.*role permissions/);
+  assert.equal(registerCalls().length, 0, "the write never left the server");
+  assert.deepEqual(probe.revalidated, []);
+});
+
 after(() => {
   globalThis.fetch = realFetch;
 });
