@@ -16,6 +16,7 @@ Canonical skills live in `.agents/skills/` (with compatibility wrappers in `.age
 
 | Skill | Use when |
 |---|---|
+| [triage](.agents/skills/triage/SKILL.md) | Triaging GitLab issues, detecting duplicates, setting labels/priorities and grooming ready briefs |
 | [implement](.agents/skills/implement/SKILL.md) | Starting a feature, enhancement or code change without over-engineering |
 | [fix-bug](.agents/skills/fix-bug/SKILL.md) | Diagnosing a defect, proving root cause on the real boundary and fixing it |
 | [verify](.agents/skills/verify/SKILL.md) | Running the right local checks before pushing to protect CI minutes |
