@@ -14,6 +14,10 @@ Use the local Factory skill for project work and the [verify skill](.agents/skil
 
 For tasks that request Grafana or require live Grafana evidence, use GCX and follow the [Grafana Agent Operations Guide](docs/observability/grafana-agent.md). Verify access from your execution environment. If access fails, report the blocker and stop only the Grafana-dependent work. Routine code changes and local tests proceed without checking Grafana. Read-only Grafana investigations may run autonomously once access is verified. Grafana changes require explicit authorization for the targeted resources.
 
+## Notion knowledge and evidence layer
+
+Shared GymTrack product requirements, architecture decisions (ADRs), research, benchmarks, security audits, release evidence, and retrospectives live in the `Gymtrack HQ` Notion teamspace—start from the [GymTrack — Agent Operating Guide](https://app.notion.com/p/432c6ef1cf9881869e80f12520b00f7d) (`teamspace_id`: `432c6ef1-cf98-81f8-b433-0042f5d81196`). **This repository (`AGENTS.md`, `.agents/skills/`, and CI) is authoritative for coding rules, executable procedures, and current behavior**; never duplicate coding rules in Notion, and keep routine implementation tracking and handoffs in GitLab. Routine code changes and local tests proceed without checking Notion unless the task requires or updates shared project documentation.
+
 ## Delegation
 
 Work alone by default. Use subagents only when the human request or task prompt explicitly asks for delegation. Before starting any subagent, ask which model to use and wait for the answer unless the user already specified it; never silently inherit, choose or substitute another model. A review requirement does not authorize spawning agents. See [delegation boundaries](docs/agents/workflow.md#subagents-are-opt-in).
