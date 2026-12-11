@@ -971,9 +971,10 @@ describe('issue 62 cash ledger filters (AC3)', () => {
       .toEqual(expectedYesterday.map((payment) => payment.id).sort());
     expect(response.body.items.map((item: { id: string }) => item.id))
       .toContain(paymentYesterday);
-    expect(response.body.items[0]?.recordedBy).toEqual({
+    expect(response.body.items[0]?.recordedBy).toMatchObject({
       id: uAssistantB,
       email: emailAssistantB,
+      identified: true,
     });
 
     const todayOnly = await api(app, 'owner')
@@ -986,6 +987,27 @@ describe('issue 62 cash ledger filters (AC3)', () => {
     );
     expect(todayOnly.body.items.map((item: { id: string }) => item.id).sort())
       .toEqual(expectedToday.map((payment) => payment.id).sort());
+  });
+
+  it('identifies the owner and preserves the original collector on a reversed payment', async () => {
+    const ownerPayments = await api(app, 'owner')
+      .get(`/payments?recordedByAuthUserId=${atlasOwner}`).expect(200);
+    expect(ownerPayments.body.items).toEqual(expect.arrayContaining([
+      expect.objectContaining({
+        id: paymentExpiredSettle,
+        recordedBy: expect.objectContaining({ id: atlasOwner, role: 'owner', identified: true }),
+      }),
+    ]));
+    const reversed = await api(app, 'owner')
+      .get(`/payments?recordedByAuthUserId=${uAssistantB}`).expect(200);
+    expect(reversed.body.items).toEqual(expect.arrayContaining([
+      expect.objectContaining({
+        id: paymentYesterday,
+        recordedBy: expect.objectContaining({ id: uAssistantB, identified: true }),
+        reversal: expect.objectContaining({ reversedByAuthUserId: atlasOwner }),
+      }),
+    ]));
+    await api(app, 'owner', rif).get(`/payments?recordedByAuthUserId=${atlasOwner}`).expect(403);
   });
 
   it('keeps the coverage dateFrom/dateTo filters working on the same list', async () => {

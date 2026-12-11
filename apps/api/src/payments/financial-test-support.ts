@@ -115,6 +115,9 @@ export type FakePaymentRow = {
   state: PaymentState;
   reversal: FakeReversal | null;
   recordedByEmail?: string | null;
+  recordedByName?: string | null;
+  recordedByRole?: 'owner' | 'manager' | null;
+  recordedByMembershipId?: string | null;
 };
 
 export type FakeAgreement = {
@@ -241,6 +244,7 @@ type SelectBuilder = {
   as: (name: string) => SelectBuilder;
   innerJoin: (table: unknown, condition?: unknown) => SelectBuilder;
   leftJoin: (table: unknown, condition?: unknown) => SelectBuilder;
+  leftJoinLateral: (table: unknown, condition?: unknown) => SelectBuilder;
   where: (condition?: unknown) => SelectBuilder;
   groupBy: (...columns: unknown[]) => SelectBuilder;
   orderBy: (...columns: unknown[]) => SelectBuilder;
@@ -282,6 +286,9 @@ function selectBuilder(
     },
     innerJoin(_next, condition) {
       if (condition !== undefined) conditions.push(condition);
+      return builder;
+    },
+    leftJoinLateral() {
       return builder;
     },
     leftJoin(_next, condition) {

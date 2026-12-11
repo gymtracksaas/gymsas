@@ -116,6 +116,10 @@ libraries out of the app. Compare any further proposed use against the installed
 shadcn/Radix component first, and keep server authorization and any Server Action
 contract in the existing request path.
 
+The cash ledger identifies the original collector by an authorized display name
+or role, including Owners, with an unknown-author fallback. The collector filter
+uses the same labels and includes deactivated accounts.
+
 The cash-ledger collector picker cancels a superseded search through the web
 route to the API fetch. The picker displays results for the current search and
 keeps the existing error and retry state for a failed current request.

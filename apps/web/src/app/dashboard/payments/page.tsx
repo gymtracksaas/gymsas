@@ -60,7 +60,7 @@ export default async function PaymentsPage({ searchParams }: PageParams) {
         <ReversePaymentController organizationId={organizationId} cashPinRequired={organization.cashPinRequired} hasCashPin={organization.hasCashPin}>
           <section id="payments-region" tabIndex={-1} lang="fr-MA" aria-labelledby="payments-heading" className="flex flex-col gap-5">
             <PageHeader
-              description="Tous les encaissements de l’organisation. Filtrez par site, assistant et date d’encaissement."
+              description="Tous les encaissements de l’organisation. Filtrez par site, encaisseur et date d’encaissement."
               headingId="payments-heading"
               title="Caisse"
             />
@@ -78,7 +78,7 @@ export default async function PaymentsPage({ searchParams }: PageParams) {
                 <Suspense fallback={<><input name="recordedByAuthUserId" type="hidden" value={selectedAuthUserId} /><Skeleton className="h-11 min-w-44 flex-1 sm:max-w-56" /></>}>
                   <SelectedCollector ledgerRequest={ledgerRequest} selectedCollectorRequest={selectedCollectorRequest} organizationId={organizationId} selectedAuthUserId={selectedAuthUserId} />
                 </Suspense>
-              ) : <LedgerCollectorCombobox key={organizationId} organizationId={organizationId} selectedLabel="Assistant inconnu" />}
+              ) : <LedgerCollectorCombobox key={organizationId} organizationId={organizationId} selectedLabel="Auteur inconnu" />}
               <label className="flex min-w-44 flex-1 flex-col gap-1.5 text-sm font-medium sm:max-w-56" htmlFor="ledger-received-from">
                 Encaissé du
                 <input type="date" id="ledger-received-from" name="receivedFrom" defaultValue={filters.receivedFrom ?? ""} className="h-11 w-full rounded-lg border border-border bg-background px-3 text-foreground focus-visible:border-primary focus-visible:ring-3 focus-visible:ring-ring/50 focus-visible:outline-none" />
@@ -112,7 +112,7 @@ function LedgerRow({ item, organizationId, siteName, timeZone, canReverse }: {
       <td className="whitespace-nowrap px-4 py-3"><time dateTime={item.receivedAt}>{received}</time></td>
       <td className="whitespace-nowrap px-4 py-3 font-medium">{formatMad(item.amountMinor)}</td>
       <td className="px-4 py-3">{siteName}</td>
-      <td className="px-4 py-3">{item.recordedBy.email ?? "Assistant inconnu"}</td>
+      <td className="px-4 py-3">{item.recordedBy.displayName?.trim() || (item.recordedBy.role === "owner" ? "Owner" : item.recordedBy.identified ? "Assistant" : "Auteur inconnu")}</td>
       {item.reversal ? (
         <td className="px-4 py-3">
           <Badge className="border-warning-border bg-warning/40 px-2 py-0.5 font-medium text-warning-foreground">Inversé</Badge>
@@ -157,7 +157,7 @@ async function SelectedCollector({ ledgerRequest, selectedCollectorRequest, orga
     const [ledger, selectedCollector] = await Promise.all([ledgerRequest, selectedCollectorRequest]);
     if (!ledger.ok) return null;
     const label = selectedCollector?.ok ? selectedCollector.collector?.label : null;
-    return <LedgerCollectorCombobox key={organizationId} organizationId={organizationId} selectedAuthUserId={selectedAuthUserId} selectedLabel={label ?? "Assistant inconnu"} />;
+    return <LedgerCollectorCombobox key={organizationId} organizationId={organizationId} selectedAuthUserId={selectedAuthUserId} selectedLabel={label ?? "Auteur inconnu"} />;
 }
 
 async function LedgerRows({ ledgerRequest, organizationId, organization, filters, offset }: { ledgerRequest: ReturnType<typeof listPayments>; organizationId: string; organization: MeContextOrganization; filters: LedgerFilters; offset: number }) {
