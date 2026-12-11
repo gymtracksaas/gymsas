@@ -1,9 +1,9 @@
 import { randomUUID } from "node:crypto";
 import { captureProofScreenshot } from "../proof-screenshot.ts";
-import { expect, noCustomActionsTest as test } from "./journey-fixtures.ts";
+import { expect, noCustomActionsTest as test, test as defaultActionsTest } from "./journey-fixtures.ts";
 import { signIn, signOut } from "./browser-steps.ts";
 import { FIXTURE_PASSWORD } from "./local-auth-server.ts";
-import { JOURNEY_FIXTURES, LOCAL_API_URL } from "./local-harness.ts";
+import { JOURNEY_FIXTURES, JOURNEY_ORGANIZATIONS, LOCAL_API_URL } from "./local-harness.ts";
 
 const siteToday = () =>
   new Intl.DateTimeFormat("en-CA", { timeZone: "Africa/Casablanca", year: "numeric", month: "2-digit", day: "2-digit" })
@@ -135,7 +135,7 @@ cashCopyTest("Members cash actions use consistent English for Staff and Owner", 
       await page.getByLabel("Last name", { exact: true }).fill("Member");
       const recoveryStart = cashCopyRequests.length;
       await page.getByRole("button", { name: "Confirm Cash Received" }).click();
-      const recovery = page.getByRole("alert").filter({ hasText: "4-digit cash code" });
+      const recovery = page.getByRole("alert").filter({ hasText: "Your cash code isn’t set up." });
       await expect(recovery).toBeVisible();
       const setup = page.getByRole("button", { name: cashCodeName });
       await expect(setup).toBeVisible();
@@ -465,4 +465,115 @@ test("ledger credits the original collector after the owner corrects the assista
   await expect(page).toHaveURL(new RegExp(`recordedByAuthUserId=${owner.userId}`));
   await expect(page.getByRole("row").filter({ hasText: "300,00 MAD" })).toBeVisible();
   await expect(page.getByRole("row").filter({ hasText: "100,00 MAD" })).toHaveCount(0);
+});
+
+test("Staff sets up a required cash code and recovers the same checkout after each refusal", async ({ page, acceptance }, testInfo) => {
+  const { harness } = acceptance;
+  const { manager, owner } = JOURNEY_FIXTURES;
+  const organization = randomUUID();
+  const site = randomUUID();
+  const managerMembership = randomUUID();
+  const member = randomUUID();
+  const plan = randomUUID();
+  const membership = randomUUID();
+  const period = randomUUID();
+  const pin = "5614";
+  const dashboardPath = `/dashboard?organization=${organization}`;
+  const prompt = page.getByRole("heading", { name: "Configurer mon code de caisse" });
+  harness.adminSql(`
+    INSERT INTO app.organizations(id, name, slug, status) VALUES ('${organization}', 'Cash setup test', 'cash-setup-${organization}', 'active');
+    INSERT INTO app.staff_memberships(id, organization_id, auth_user_id, role) VALUES ('${managerMembership}', '${organization}', '${manager.userId}', 'manager');
+    INSERT INTO app.sites(id, organization_id, name, timezone) VALUES ('${site}', '${organization}', 'Cash setup site', 'Africa/Casablanca');
+    INSERT INTO app.site_assignments(organization_id, staff_membership_id, site_id) VALUES ('${organization}', '${managerMembership}', '${site}');
+    INSERT INTO app.organization_cash_settings(organization_id, cash_pin_required, updated_by_auth_user_id) VALUES ('${organization}', true, '${owner.userId}');
+    INSERT INTO app.membership_plans(id, organization_id, name, duration_months, price) VALUES ('${plan}', '${organization}', 'Mensuel', 1, 300);
+    INSERT INTO app.customers(id, organization_id, site_id, first_name, last_name) VALUES ('${member}', '${organization}', '${site}', 'Setup', 'Member');
+    INSERT INTO app.memberships(id, organization_id, site_id, customer_id, membership_plan_id, start_date, end_date)
+      VALUES ('${membership}', '${organization}', '${site}', '${member}', '${plan}', '2020-01-01', '2020-01-31');
+    INSERT INTO app.membership_periods(id, organization_id, site_id, customer_id, membership_id, starts_on, ends_on_exclusive, due_date, price_minor)
+      VALUES ('${period}', '${organization}', '${site}', '${member}', '${membership}', '2020-01-01', '2020-02-01', '2020-01-01', 30000);
+  `);
+  const payments = (): number => harness.queryRows(`SELECT id FROM app.payments WHERE membership_period_id='${period}'`).length;
+  try {
+    await signIn(page, manager);
+    await test.step("invite an eligible collector who has no code for this gym", async () => {
+      await page.goto(dashboardPath);
+      await expect(prompt).toBeVisible();
+      await captureProofScreenshot(page, testInfo, "staff-cash-setup-prompt");
+    });
+
+    await page.goto(`/dashboard/deadlines?organization=${organization}&view=overdue`);
+    const row = page.getByRole("row").filter({ hasText: "01/01/2020" });
+    await expect(row).toBeVisible();
+    await row.getByRole("button", { name: "Encaisser", exact: true }).click();
+    const dialog = page.getByRole("dialog");
+    const status = dialog.getByRole("status");
+
+    await test.step("name the missing code and keep the checkout draft", async () => {
+      await dialog.getByLabel("Code de caisse", { exact: true }).fill("1234");
+      await dialog.getByRole("button", { name: "Confirmer les 300,00 MAD" }).click();
+      await expect(status).toHaveText("Votre code de caisse n’est pas configuré.");
+      await expect(dialog.getByRole("button", { name: "Configurer mon code de caisse" })).toBeVisible();
+      await expect(dialog.getByText(/Espèces ·/)).toBeVisible();
+      expect(payments(), "the refused code writes no payment").toBe(0);
+    });
+
+    await test.step("configure the code in place and return to the same operation", async () => {
+      await dialog.getByRole("button", { name: "Configurer mon code de caisse" }).click();
+      await dialog.getByLabel("Mot de passe Gymtrack").fill(FIXTURE_PASSWORD);
+      await dialog.getByLabel("Nouveau code à 4 chiffres").fill(pin);
+      await dialog.getByLabel("Confirmer le nouveau code").fill(pin);
+      await dialog.getByRole("button", { name: "Enregistrer mon code" }).click();
+      await expect(status).toHaveText("Votre code de caisse a été enregistré. Reprenez votre opération.");
+      await expect(dialog.getByText(/Espèces ·/)).toBeVisible();
+    });
+
+    await test.step("refuse a wrong code without losing the draft or creating a payment", async () => {
+      const pinInput = dialog.getByLabel("Code de caisse", { exact: true });
+      await pinInput.fill("0000");
+      await dialog.getByRole("button", { name: "Confirmer les 300,00 MAD" }).click();
+      await expect(status).toHaveText("Code de caisse incorrect. Réessayez.");
+      await expect(pinInput).toBeFocused();
+      await expect(dialog.getByText(/Espèces ·/)).toBeVisible();
+      expect(payments()).toBe(0);
+    });
+
+    await test.step("confirm once with the new code and produce one receipt", async () => {
+      await dialog.getByLabel("Code de caisse", { exact: true }).fill(pin);
+      await dialog.getByRole("button", { name: "Confirmer les 300,00 MAD" }).click();
+      await expect(dialog.getByText("Paiement enregistré.")).toBeVisible();
+      expect(payments()).toBe(1);
+      await dialog.getByRole("button", { name: "Fermer" }).click();
+    });
+
+    await test.step("drop the invitation once configured and restore it on reset or policy change", async () => {
+      await page.goto(dashboardPath);
+      await expect(prompt).toHaveCount(0);
+      harness.adminSql(`DELETE FROM private.staff_cash_pin_verifiers WHERE organization_id='${organization}';
+        DELETE FROM private.staff_cash_pins WHERE organization_id='${organization}';`);
+      await page.goto(dashboardPath);
+      await expect(prompt).toBeVisible();
+      harness.adminSql(`UPDATE app.organization_cash_settings SET cash_pin_required=false WHERE organization_id='${organization}';`);
+      await page.goto(dashboardPath);
+      await expect(prompt).toHaveCount(0);
+      harness.adminSql(`UPDATE app.organization_cash_settings SET cash_pin_required=true WHERE organization_id='${organization}';`);
+      await page.goto(dashboardPath);
+      await expect(prompt).toBeVisible();
+    });
+  } finally {
+    harness.adminSql(`DELETE FROM private.staff_cash_pins WHERE organization_id='${organization}';
+      DELETE FROM app.organization_cash_settings WHERE organization_id='${organization}';
+      UPDATE app.staff_memberships SET revoked_at=now() WHERE organization_id='${organization}';`);
+  }
+});
+
+defaultActionsTest("a role without cash permission is sent to the Owner instead of a code prompt", async ({ page }) => {
+  const organization = JOURNEY_ORGANIZATIONS.primary.id;
+  await signIn(page, JOURNEY_FIXTURES.scopedStaff);
+  await page.goto(`/dashboard/members/register?organization=${organization}`);
+  await expect(page.getByRole("heading", { name: "Registration is unavailable" })).toBeVisible();
+  await expect(page.getByText("Your role does not include cash collection. Ask the gym owner to check your role permissions.")).toBeVisible();
+  await expect(page.getByLabel(/cash code/i)).toHaveCount(0);
+  await expect(page.getByRole("link", { name: "Back to dashboard" })).toBeVisible();
+  await expect(page.getByRole("link", { name: "Back to Members" })).toBeVisible();
 });
