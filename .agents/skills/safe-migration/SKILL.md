@@ -15,15 +15,17 @@ Follow [docs/database-migrations.md](../../../docs/database-migrations.md).
    - Run `pnpm db:register` and inspect `manifest.json` checksums and the generated catalog. Update `reviewedSelectColumns` in `scripts/db/runtime-contract.mjs` when runtime columns change.
 3. **Run isolated PostgreSQL 17 acceptance first:**
    - Run `pnpm test:database` with both positive and negative tenant/site/role assertions under restricted `gymtrack_runtime`.
-   - For **risky changes** (grants, RLS, destructive DDL, data rewrites, heavy locks), push a Draft MR and obtain green isolated database CI plus SQL review **before** applying to DEV.
+   - For **risky changes** (grants, RLS, destructive DDL, data rewrites, heavy locks), push a Draft MR and obtain SQL review plus green `database-validation` for the exact SQL and catalog revision **before** applying to DEV using standalone `pnpm ci:run --no-report --watch` (auto-discovery skips drafts and the status publisher rejects reporting to drafts). Once the MR is Ready, run `pnpm ci:run --mr <iid> --watch` for the reported merge gate.
 4. **Apply to shared DEV only through the guarded CLI:**
    - Preview with `pnpm db:plan:dev`, then apply interactively with `pnpm db:apply:dev` and type `APPLY DEV` (never bypass with `--yes`, never mix `MIGRATION_DATABASE_URL` port `5432` with runtime `DATABASE_URL` port `6543`, never point DEV commands at PROD).
-   - Stop immediately on any failed, timed-out, or partial result and inspect live history/catalog before retrying or writing a forward correction.
-5. **Verify and record evidence:**
+   - If the plan flags a staged cutover / writer-lock migration, retire and drain legacy writers first, then apply with an explicit `--through <version>` boundary.
+   - Preserve each `migration-dev-receipt.json` before a later apply replaces it. Stop immediately on any failed, timed-out, or partial result and inspect live history/catalog before retrying or writing a forward correction.
+5. **Verify and record evidence (with merge hold):**
    - Verify `/health/database`, affected allow/deny paths under `gymtrack_runtime`, and compatibility with the deployed API.
+   - If live shared-DEV restricted-runtime verification is unavailable or blocked after SQL is applied, keep the MR **Draft or on hold** and record the missing verification as a merge blocker until it passes or the owner explicitly reconciles it.
    - Record versions, checksums, applied SHA, and secret-free `migration-dev-receipt.json` summary in the MR `## Database migration` section. PROD migrations remain strictly owner-controlled ([author and apply](../../../docs/database-migrations.md#author-and-apply)).
 
 ## Done when
 
-- Forward-only SQL is registered with verified checksums and `pnpm test:database` is green.
-- Shared DEV slot, compatibility check, and secret-free receipt summary are mapped to the exact MR SHA (zero secrets printed or committed).
+- Forward-only SQL is registered with verified checksums and `pnpm test:database` is green (plus standalone `pnpm ci:run --no-report --watch` `database-validation` and SQL review before DEV apply for risky changes).
+- Shared DEV slot, compatibility check, restricted-runtime verification (or explicit Draft/hold merge blocker), and preserved secret-free receipt summary are mapped to the exact MR SHA with zero secrets printed or committed.
