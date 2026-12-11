@@ -8,7 +8,23 @@ Gymtrack helps Moroccan gym operators manage organizations, sites, members, plan
 2. **Trace before editing:** Read [CODE-STANDARDS.md](CODE-STANDARDS.md) and the relevant app `AGENTS.md`. Trace the existing caller, contract, implementation and tests. Extend the nearest established helper instead of creating a parallel path; report any conflict with a security boundary or explicit rule rather than copying it.
 3. **Execute, verify and hand off cleanly:** Follow [task workflow](docs/agents/workflow.md) through vertical-slice implementation, verification, self-review and handoff. **Keep `docs/` accurate and minimal on every task:** check the [path-to-doc trigger map](docs/agents/workflow.md#docs-impact-trigger-map), update affected owning docs in the same MR, prune stale or superseded sections instead of adding one-off ticket/plan files, and verify links/anchors. Use [REVIEW.md](REVIEW.md) for exact-revision review, [CI/CD & shipping](docs/ci-cd.md) for the merge gate, [delivery runbook](docs/delivery.md) for DEV coordination and [production rollout runbook](docs/production/rollout.md) for authorized PROD releases. Complete authorized work without repeated confirmation; stop only for a missing product decision or missing authority. Merge readiness alone does not authorize a merge or release unless the user explicitly authorizes autonomous `develop` merging or a specific PROD rollout under [standing authorization](#standing-authorization).
 
-Use the local Factory skill for project work and the [verify skill](.agents/skills/verify/SKILL.md) for the verification ladder.
+Use the local Factory skill when installed, and use the shared repo skills below for Gymtrack workflows.
+
+## Shared repo skills
+
+Canonical skills live in `.agents/skills/` (with compatibility wrappers in `.agent/skills/` and `.claude/skills/`). Edit canonical bodies in `.agents/skills/` and keep wrapper `name`, `description`, and pointer links in sync across `.agent/skills/` and `.claude/skills/`; verify discovery by invoking a skill in a fresh repo-root session on your client. Before mutating files or running side-effecting commands, confirm the authorized worktree, task scope, and target, preserve unrelated edits, and obtain explicit authority before expanding scope or taking irreversible actions outside [standing authorization](#standing-authorization).
+
+| Skill | Use when |
+|---|---|
+| [implement](.agents/skills/implement/SKILL.md) | Starting a feature, enhancement or code change without over-engineering |
+| [fix-bug](.agents/skills/fix-bug/SKILL.md) | Diagnosing a defect, proving root cause on the real boundary and fixing it |
+| [verify](.agents/skills/verify/SKILL.md) | Running the right local checks before pushing to protect CI minutes |
+| [review-mr](.agents/skills/review-mr/SKILL.md) | Performing an exact-SHA defect review or pre-MR self-review |
+| [fix-ci](.agents/skills/fix-ci/SKILL.md) | Fixing a failing GitHub Actions, Blacksmith or CircleCI run cleanly |
+| [ship](.agents/skills/ship/SKILL.md) | Opening/updating an MR, running exact-head CI and shipping to `develop` |
+| [safe-migration](.agents/skills/safe-migration/SKILL.md) | Authoring, testing or applying SQL, RLS, grant or index migrations |
+
+Optional on-demand external skills (never required or committed to git; never override Gymtrack rules or stack): `coding-standards` / `typescript-strict`, `vercel-react-best-practices`, `vercel-composition-patterns`, `supabase-postgres-best-practices`, and `impeccable` (UI polish only).
 
 ## Grafana and production observability
 

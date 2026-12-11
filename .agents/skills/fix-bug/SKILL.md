@@ -1,0 +1,20 @@
+---
+name: fix-bug
+description: Diagnose a Gymtrack bug, prove the root cause on the real boundary, and land a minimal fix. Use when investigating errors, regressions, or broken behavior.
+---
+
+# Fix a Gymtrack bug
+
+1. **Check symptom and intent first:** Consult the [Debugging quick map](../../../docs/agents/testing.md#debugging-quick-map) and run `git log` / `git blame` on the affected path to verify the behavior is a defect and not a load-bearing security or isolation guard.
+2. **Reproduce on the real boundary first:** Capture a failing reproduction through the actual changed boundary (focused unit/HTTP test, `pnpm test:database`, or `pnpm qa:journeys`) before editing application code. Never test a duplicate mock object or print secrets while debugging.
+3. **Fix the root mechanism, not a caller band-aid:** Apply the smallest clean fix at the root cause. Do not bundle unrelated refactors, weaken guards/assertions, or silence errors with empty catches or retries.
+4. **Prove before vs after:**
+   - For browser or user-journey regressions, run [`pnpm qa:prove`](../../../tests/e2e/README.md#prove-an-application-regression) with one test, the expected assertion, and base vs head revisions.
+   - For API, DB, or unit defects, capture failing-before and passing-after output on the focused test.
+5. **Apply the [Testing Keep Bar](../../../docs/TESTING.md):** Proof of a fix is not automatically a permanent CI test. Keep a permanent regression test only when TypeScript, schemas, lint, and existing tests would miss a future recurrence and it guards a hotfix-worthy or [Sacred Keep List](../../../docs/TESTING.md#sacred-keep-list) boundary. Prefer extending the nearest existing test file over creating a new file.
+
+## Done when
+
+- Exact root cause is identified and verified against affected callers.
+- Before/after reproduction evidence is recorded.
+- Local checks pass via the [verify skill](../verify/SKILL.md), with zero temporary debug logs or redundant tests left behind.
