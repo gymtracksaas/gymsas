@@ -383,3 +383,86 @@ test("Owner confirms cash with a personal code, corrects a receipt and renews on
       UPDATE app.staff_memberships SET revoked_at=now() WHERE organization_id='${org}'`);
   }
 });
+
+test("ledger credits the original collector after the owner corrects the assistant's collection", async ({ page, acceptance }) => {
+  const { owner, manager } = JOURNEY_FIXTURES;
+  const { harness } = acceptance;
+  const org = randomUUID(), site = randomUUID(), member = randomUUID(), plan = randomUUID(), ownerPlan = randomUUID();
+  const membership = randomUUID(), period = randomUUID(), managerMembership = randomUUID();
+  harness.adminSql(`
+    INSERT INTO app.organizations(id,name,slug,status) VALUES ('${org}','Collector credit test','collector-credit-${org}','active');
+    INSERT INTO app.staff_memberships(organization_id,auth_user_id,role) VALUES ('${org}','${owner.userId}','owner');
+    INSERT INTO app.staff_memberships(id,organization_id,auth_user_id,role) VALUES ('${managerMembership}','${org}','${manager.userId}','manager');
+    INSERT INTO app.sites(id,organization_id,name,timezone) VALUES ('${site}','${org}','Collector site','Africa/Casablanca');
+    INSERT INTO app.site_assignments(organization_id,staff_membership_id,site_id) VALUES ('${org}','${managerMembership}','${site}');
+    INSERT INTO app.customers(id,organization_id,site_id,first_name,last_name) VALUES ('${member}','${org}','${site}','Assistantpay','Member');
+    INSERT INTO app.membership_plans(id,organization_id,name,duration_months,price) VALUES ('${plan}','${org}','Mensuel',1,100);
+    INSERT INTO app.membership_plans(id,organization_id,name,duration_months,price) VALUES ('${ownerPlan}','${org}','Annuel',12,300);
+    INSERT INTO app.memberships(id,organization_id,site_id,customer_id,membership_plan_id,start_date,end_date)
+      VALUES ('${membership}','${org}','${site}','${member}','${plan}','2020-01-01','2020-01-31');
+    INSERT INTO app.membership_periods(id,organization_id,site_id,customer_id,membership_id,starts_on,ends_on_exclusive,due_date,price_minor)
+      VALUES ('${period}','${org}','${site}','${member}','${membership}','2020-01-01','2020-02-01','2020-01-01',10000);`);
+
+  await signIn(page, manager);
+  await page.goto("/dashboard/deadlines?organization=" + org + "&view=overdue");
+  const dueRow = page.getByRole("row").filter({ hasText: "Assistantpay" });
+  await expect(dueRow).toBeVisible();
+  await dueRow.getByRole("button", { name: "Encaisser", exact: true }).click();
+  const collectDialog = page.getByRole("dialog");
+  await collectDialog.getByRole("button", { name: "Confirmer les 100,00 MAD" }).click();
+  await expect(collectDialog.getByText("Paiement enregistré.")).toBeVisible();
+  await collectDialog.getByRole("button", { name: "Fermer" }).click();
+  await expect(collectDialog).toHaveCount(0);
+  await signOut(page);
+  await expect(page).toHaveURL(/\/$/);
+
+  await signIn(page, owner);
+  await page.goto(`/dashboard/members/register?organization=${org}`);
+  await page.getByLabel("Site", { exact: true }).selectOption(site);
+  await page.getByLabel("Plan", { exact: true }).selectOption(ownerPlan);
+  await page.getByLabel("First name", { exact: true }).fill("Ownerpay");
+  await page.getByLabel("Last name", { exact: true }).fill("Member");
+  await page.getByRole("button", { name: "Confirm Cash Received" }).click();
+  await expect(page.getByRole("link", { name: "Open the member record" })).toBeVisible();
+
+  await page.goto("/dashboard/payments?organization=" + org);
+  const assistantRow = page.getByRole("row").filter({ hasText: "100,00 MAD" });
+  const ownerRow = page.getByRole("row").filter({ hasText: "300,00 MAD" });
+  await expect(assistantRow).toContainText("Assistant");
+  await expect(assistantRow).not.toContainText("Auteur inconnu");
+  await expect(ownerRow).toContainText("Owner");
+  await expect(ownerRow).not.toContainText("Auteur inconnu");
+
+  await assistantRow.getByRole("button", { name: "Corriger", exact: true }).click();
+  const correctionDialog = page.getByRole("dialog");
+  await expect(correctionDialog.getByRole("heading", { name: "Corriger ce règlement" })).toBeVisible();
+  await correctionDialog.getByLabel("Motif de correction").fill("Erreur signalée en test");
+  await correctionDialog.getByRole("button", { name: "Confirmer la correction" }).click();
+  await expect(correctionDialog.getByText("Correction enregistrée. Le reçu d’origine est conservé et marqué comme inversé.")).toBeVisible();
+  await correctionDialog.getByRole("button", { name: "Fermer" }).click();
+  await expect(correctionDialog).toHaveCount(0);
+
+  await expect(page.getByRole("row").filter({ hasText: "100,00 MAD" })).toContainText("Assistant");
+  await expect(page.getByRole("row").filter({ hasText: "100,00 MAD" })).toContainText("Inversé");
+  await expect(page.getByRole("row").filter({ hasText: "100,00 MAD" })).toContainText("Erreur signalée en test");
+  await expect(page.getByRole("row").filter({ hasText: "300,00 MAD" })).toContainText("Owner");
+
+  expect(harness.queryRows(`SELECT p.recorded_by_auth_user_id AS recorder, r.reversed_by_auth_user_id AS corrector, p.amount_minor::text AS amount
+    FROM app.payments p JOIN app.payment_reversals r ON r.payment_id = p.id
+    WHERE p.organization_id = '${org}'`)).toEqual([
+    { recorder: manager.userId, corrector: owner.userId, amount: "10000" },
+  ]);
+  expect(harness.queryRows(`SELECT recorded_by_auth_user_id AS recorder, amount_minor::text AS amount
+    FROM app.payments WHERE organization_id = '${org}' AND amount_minor = 30000`)).toEqual([
+    { recorder: owner.userId, amount: "30000" },
+  ]);
+
+  await page.getByRole("button", { name: "Afficher les encaisseurs", exact: true }).click();
+  await page.getByRole("combobox", { name: "Encaissé par" }).fill("Owner");
+  const ownerOption = page.getByRole("option", { name: /Owner/ });
+  await expect(ownerOption).toBeVisible();
+  await ownerOption.click();
+  await expect(page).toHaveURL(new RegExp(`recordedByAuthUserId=${owner.userId}`));
+  await expect(page.getByRole("row").filter({ hasText: "300,00 MAD" })).toBeVisible();
+  await expect(page.getByRole("row").filter({ hasText: "100,00 MAD" })).toHaveCount(0);
+});
