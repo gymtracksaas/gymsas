@@ -12,7 +12,7 @@ Use the local Factory skill when installed, and use the shared repo skills below
 
 ## Shared repo skills
 
-Canonical skills live in `.agents/skills/` (with compatibility wrappers in `.agent/skills/` and `.claude/skills/`). Edit canonical bodies in `.agents/skills/` and keep wrapper `name`, `description`, and pointer links in sync across `.agent/skills/` and `.claude/skills/`; verify discovery by invoking a skill in a fresh repo-root session on your client. Before mutating files or running side-effecting commands, confirm the authorized worktree, task scope, and target, preserve unrelated edits, and obtain explicit authority before expanding scope or taking irreversible actions outside [standing authorization](#standing-authorization).
+All shared repo skills live in one canonical location: `.agents/skills/` (auto-discovered by Antigravity, Codex, OpenCode, Gemini CLI, and Cursor, and routed via `AGENTS.md` / `CLAUDE.md`). Before mutating files or running side-effecting commands, confirm the authorized worktree, task scope, and target, preserve unrelated edits, and obtain explicit authority before expanding scope or taking irreversible actions outside [standing authorization](#standing-authorization).
 
 | Skill | Use when |
 |---|---|
@@ -55,6 +55,8 @@ Run from the repository root with the Node and pnpm versions declared in `packag
 | Web lint / typecheck | `pnpm lint:web` / `pnpm typecheck:web` |
 | API lint / typecheck | `pnpm lint:api` / `pnpm typecheck:api` |
 | E2E lint / typecheck | `pnpm lint:e2e` / `pnpm typecheck:e2e` |
+| OpenAPI contract validation | `pnpm check:contract` |
+| SQL migration author / register / DEV plan / DEV apply | `pnpm db:new <name>` / `pnpm db:register` / `pnpm db:plan:dev` / `pnpm db:apply:dev` |
 | Disposable PostgreSQL 17 acceptance | `pnpm test:database` |
 | Disposable local browser journeys | `pnpm qa:journeys` |
 | Base-vs-head browser regression proof | `pnpm qa:prove` with the [required arguments](tests/e2e/README.md#prove-an-application-regression) |
@@ -71,11 +73,12 @@ Pick your verification path from the [verification decision table](docs/agents/t
 
 | Area | Owning guide |
 |---|---|
+| Product scope and design system | [PRODUCT.md](PRODUCT.md), [DESIGN.md](DESIGN.md) |
 | Coding rules, contracts and lint opt-outs | [CODE-STANDARDS.md](CODE-STANDARDS.md) |
 | Web journeys, session and API callers | [apps/web/AGENTS.md](apps/web/AGENTS.md) |
 | UI components, styling and accessibility | [docs/UI-UX.md](docs/UI-UX.md) |
 | API operations, auth and transactions | [apps/api/AGENTS.md](apps/api/AGENTS.md) |
-| Domain API notes and OpenAPI contracts | [docs/api-notes.md](docs/api-notes.md), [customer-domain-api-contract.yaml](docs/customer-domain-api-contract.yaml), [payment-periods-api.yaml](docs/payment-periods-api.yaml), [demo-requests-api.yaml](docs/demo-requests-api.yaml) |
+| Domain API notes and OpenAPI contracts | [docs/api-notes.md](docs/api-notes.md), [customer-domain-api-contract.yaml](docs/customer-domain-api-contract.yaml), [payment-periods-api.yaml](docs/payment-periods-api.yaml), [demo-requests-api.yaml](docs/demo-requests-api.yaml), [admin-organizations-api.yaml](docs/admin-organizations-api.yaml) |
 | Architecture, DB security/RLS and stack docs | [docs/agents/architecture.md](docs/agents/architecture.md) |
 | SQL migrations (DEV and PROD) | [docs/database-migrations.md](docs/database-migrations.md) |
 | Verification paths, focused tests and debugging | [docs/agents/testing.md](docs/agents/testing.md) |
@@ -107,4 +110,4 @@ Pick your verification path from the [verification decision table](docs/agents/t
 
 ## Reviewable changes
 
-Do not add explanatory code comments or JSDoc; keep durable rationale in existing owning Markdown docs and task history/evidence in the GitLab issue/MR (never create one-off plan, audit, or ticket-report files under `docs/`). Review and prune stale doc sections whenever touched behavior changes. Branch convention: `<type>/<iid>-<description_with_underscores>` using the real GitLab issue number (never invent one). Every MR implementing an issue must include `Refs #<iid>`, and the agent adds the MR URL to the issue. Use `Closes #<iid>` only when merge satisfies the full completion boundary. Ownership: `README` setup, `CONTEXT` domain, `CODE-STANDARDS` coding rules, `AGENTS` routing, `REVIEW` defects; `CLAUDE.md` files import adjacent `AGENTS.md`. Preserve Next.js-managed markers. Markdown guides behavior; executable checks enforce gates.
+Do not add explanatory code comments or JSDoc; keep durable rationale in existing owning Markdown docs and task history/evidence in the GitLab issue/MR (never create one-off plan, audit, or ticket-report files under `docs/`). Review and prune stale doc sections whenever touched behavior changes. Branch convention: `<type>/<iid>-<description_with_underscores>` using the real GitLab issue number (never invent one). Every MR implementing an issue must include `Refs #<iid>`, and the agent adds the MR URL to the issue. Use `Closes #<iid>` only when merge satisfies the full completion boundary. Ownership: `README` setup, `PRODUCT` product scope, `DESIGN` visual design system, `CONTEXT` domain, `CODE-STANDARDS` coding rules, `AGENTS` routing, `REVIEW` defects; `CLAUDE.md` files import adjacent `AGENTS.md`. Preserve Next.js-managed markers. Markdown guides behavior; executable checks enforce gates.

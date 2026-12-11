@@ -6,7 +6,7 @@ description: Select and run the right local Gymtrack checks before pushing so CI
 # Verify Gymtrack changes
 
 1. **Preview first (free):** Run `pnpm run doctor` for offline readiness and `node scripts/dev/checks-changed.mjs --plan` to inspect selected tests, lint/typecheck commands, browser recommendations, and docs impact.
-2. **Run selected checks + lint before every push:** Run `pnpm checks:changed --with-lint`. Pass `--test <path>` to override selection and `--name "<regex>"` to focus cases. Note that `--with-lint` runs **only selected checks** — on docs-only diffs it selects 0 tests and skips lint/types/builds, so explicitly verify Markdown links, anchors, commands, wrapper parity, and policy consistency.
+2. **Run selected checks + lint before every push:** Run `pnpm checks:changed --with-lint`. Pass `--test <path>` to override selection and `--name "<regex>"` to focus cases. Note that `--with-lint` runs **only selected checks** — on docs-only diffs it selects 0 tests and skips lint/types/builds, so explicitly verify Markdown links, anchors, commands, and policy consistency.
 3. **Check test delta and dead exports:** Run `pnpm test:delta` (advisory check for the [Testing Keep Bar](../../../docs/TESTING.md)) when adding or editing tests, and `pnpm knip` when deleting or refactoring exports.
 4. **Escalate only for touched boundaries:**
    - **SQL, RLS, grants, or business-table API changes:** Run `pnpm test:database` (disposable PostgreSQL 17).
@@ -15,7 +15,7 @@ description: Select and run the right local Gymtrack checks before pushing so CI
 5. **Protect CI runner minutes & know local vs hosted scope:**
    - Keep full suites (`pnpm check`, `pnpm check:api`, `pnpm check:web`) in CI unless diagnosing a wider failure.
    - Keep work-in-progress MRs as **Draft** — draft pushes do not automatically dispatch CI (use `pnpm ci:run --no-report --watch` only when standalone draft evidence is needed).
-   - The hosted CI planner independently classifies the full diff; paths outside its docs allowlist (currently `.agents/skills/`, `.agent/skills/`, and `.claude/skills/`) run full Blacksmith validation even when local `--plan` reports docs-only.
+   - The hosted CI planner independently classifies the full diff; paths outside its docs allowlist (currently `.agents/skills/`) run full Blacksmith validation even when local `--plan` reports docs-only.
 
 ## Boundary evidence checklist
 
