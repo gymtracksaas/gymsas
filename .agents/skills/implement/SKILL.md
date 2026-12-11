@@ -1,0 +1,23 @@
+---
+name: implement
+description: Analyze a Gymtrack issue and implement the smallest vertical slice without over-engineering. Use when starting a feature, enhancement, or code change.
+---
+
+# Implement a Gymtrack slice
+
+1. **Scope before editing:** Inspect `git status`, current branch, and the issue acceptance criteria. Read [CODE-STANDARDS.md](../../../CODE-STANDARDS.md) and the relevant app guide ([API](../../../apps/api/AGENTS.md) / [Web](../../../apps/web/AGENTS.md)). State the user-visible outcome, exact files/boundaries in scope, and what stays out of scope (no unrelated cleanup, no CI/runner churn).
+2. **Trace before writing:** Inspect existing callers, contracts, tests, and `git blame` on any defensive guard before changing or removing it.
+3. **Keep it minimal (KISS, YAGNI, Rule of Three):** Extend the nearest existing helper, validator, mapper, or transaction wrapper instead of creating a parallel path. Do not introduce generic abstractions, config flags, or new packages for a single caller.
+4. **Enforce Gymtrack boundaries:**
+   - **Auth & tenancy:** Authorize first. Never trust submitted org/site/role IDs as entitlement. Keep protected DB work on the `tx` from `withIdentity` / `withIdentityWrite` / `withCustomerRead` / `withCustomerWrite` under `gymtrack_runtime`.
+   - **Contracts & precision:** Treat external inputs as `unknown`, keep explicit input/output allowlists (`toMember` pattern), and update OpenAPI YAML + `pnpm check:contract` + web `ResponseValidator` together. Use exact bigint/decimal money and site-local dates vs UTC timestamps.
+   - **Stack rules:** API uses ESM/NodeNext (`.js` relative imports). Web uses Next.js 16 (`src/proxy.ts`, `import "server-only"`, `cache: "no-store"`, read `node_modules/next/dist/docs/` before assuming Next APIs).
+   - **Performance:** No N+1 loops, no request waterfalls, bound every list, keep DB transactions short, and never run remote HTTP calls inside an open transaction.
+5. **Vertical-slice tests (Red -> Green -> Refactor):** Prove behavior at the real boundary (happy path, invalid input, unauthorized/cross-tenant denial, failure/recovery). Follow the [Testing Keep Bar](../../../docs/TESTING.md): extend existing test files first and delete temporary proof tests that do not guard a non-redundant, real regression or [Sacred Keep List](../../../docs/TESTING.md#sacred-keep-list) boundary.
+6. **Self-review & docs sync:** Run the solo 4-lens pass (Reuse, Quality, Efficiency, Altitude) in [workflow.md](../../../docs/agents/workflow.md#2-implement-one-vertical-slice) and update affected owning docs in the same MR per the [docs impact trigger map](../../../docs/agents/workflow.md#docs-impact-trigger-map).
+
+## Done when
+
+- Changes stay strictly inside the stated slice with zero debug logs, explanatory code comments, or unreasoned `any`/suppressions.
+- All applicable surfaces (callers, identity/roles, state transitions, contracts, UI/a11y) are walked and verified using the [verify skill](../verify/SKILL.md).
+- Affected owning docs are updated (or `None` justified for `## Docs impact`).
