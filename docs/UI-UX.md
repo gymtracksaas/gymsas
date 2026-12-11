@@ -95,7 +95,9 @@ shadcn/ui copies component source into this repository; we own that source.
   collection names the real cause and next action: a wrong code keeps the draft
   and refocuses the code field, a missing code offers setup in place without
   losing the operation, and a role without the collect grant points to the
-  Owner instead of asking for a code.
+  Owner instead of asking for a code. The same applies to an Owner reversal
+  whose code was reset after the ledger page loaded: the refusal, not the
+  loaded page, decides whether setup is offered.
 - Staff details shows organization-wide site access for the protected Owner.
   For other staff accounts, it shows their assigned site names or No site access.
 - Create role displays catalog task names, availability and prerequisites together.
