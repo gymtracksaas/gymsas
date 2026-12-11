@@ -24,6 +24,8 @@ Canonical skills live in `.agents/skills/` (with compatibility wrappers in `.age
 | [ship](.agents/skills/ship/SKILL.md) | Opening/updating an MR, running exact-head CI and shipping to `develop` |
 | [safe-migration](.agents/skills/safe-migration/SKILL.md) | Authoring, testing or applying SQL, RLS, grant or index migrations |
 
+Optional on-demand external skills (never required or committed to git; never override Gymtrack rules or stack): `coding-standards` / `typescript-strict`, `vercel-react-best-practices`, `vercel-composition-patterns`, `supabase-postgres-best-practices`, and `impeccable` (UI polish only).
+
 ## Grafana and production observability
 
 For tasks that request Grafana or require live Grafana evidence, use GCX and follow the [Grafana Agent Operations Guide](docs/observability/grafana-agent.md). Verify access from your execution environment. If access fails, report the blocker and stop only the Grafana-dependent work. Routine code changes and local tests proceed without checking Grafana. Read-only Grafana investigations may run autonomously once access is verified. Grafana changes require explicit authorization for the targeted resources.
