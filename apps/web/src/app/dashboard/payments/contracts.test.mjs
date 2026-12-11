@@ -30,6 +30,17 @@ test("the ledger validator reads only the rendered fields of a receipt", () => {
   assert.equal(("method" in parsed.items[0]), false, "unrendered receipt fields are not echoed");
 });
 
+test("ledger retains collector identity and accepts older API responses", () => {
+  const result = ledgerPage({ items: [
+    payment({ recordedBy: { id: id(3), email: null, displayName: "Nadia", role: "owner", identified: true } }),
+    payment({ recordedBy: { id: id(4), email: null } }),
+  ], hasMore: false });
+  assert.equal(result.items[0].recordedBy.displayName, "Nadia");
+  assert.equal(result.items[0].recordedBy.role, "owner");
+  assert.equal(result.items[0].recordedBy.identified, true);
+  assert.equal(result.items[1].recordedBy.identified, false);
+});
+
 test("a malformed ledger payload is rejected", () => {
   for (const broken of [
     null,
