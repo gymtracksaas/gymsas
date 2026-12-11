@@ -58,7 +58,7 @@ test.describe("form validation layers", () => {
     expect(stored.length, "the blocked submit wrote no member row").toBe(0);
   });
 
-  test("plan creation keeps native price pattern validation in the browser", async ({
+  test("plan creation preserves invalid price input and blocks submission", async ({
     acceptance,
     page,
   }) => {
@@ -79,32 +79,17 @@ test.describe("form validation layers", () => {
     await expect(duration).toHaveJSProperty("validationMessage", "");
     const price = page.getByLabel("Price");
     await price.pressSequentially("a12e.3");
-    await expect(price).toHaveValue("12.3");
+    await expect(price).toHaveValue("a12e.3");
+    await expect(price).toHaveAttribute("aria-invalid", "true");
+    await expect(page.getByRole("button", { name: "Create plan" })).toBeDisabled();
     await price.fill("12.345");
+    await expect(price).toHaveValue("12.345");
+    await expect(price).toHaveAttribute("aria-invalid", "true");
+    await expect(page.getByRole("button", { name: "Create plan" })).toBeDisabled();
     await expect(page.getByLabel("Currency")).toHaveValue("MAD");
     await expect(page.getByLabel("Currency")).not.toBeEditable();
-    await test.step("submit with a price the pattern rejects", async () => {
-      await page.getByRole("button", { name: "Create plan" }).click();
-      await expect(
-        page,
-        "native validation never leaves the creation page",
-      ).toHaveURL(newPlanUrl(JOURNEY_ORGANIZATIONS.primary.id));
-      await expect(
-        page.getByRole("button", { name: "Create plan" }),
-        "the creation control stays available",
-      ).toBeVisible();
-      await expect(
-        page.getByRole("main").getByRole("alert"),
-        "no server message appears when the browser blocks the submit",
-      ).toHaveCount(0);
-      const patternMismatch = await page.getByLabel("Price").evaluate((element) => {
-        if (!(element instanceof HTMLInputElement)) {
-          throw new Error("Expected the price control to be an input");
-        }
-        return element.validity.patternMismatch;
-      });
-      expect(patternMismatch, "the price control reports its pattern mismatch").toBe(true);
-    });
+    await expect(page).toHaveURL(newPlanUrl(JOURNEY_ORGANIZATIONS.primary.id));
+    await expect(page.getByRole("main").getByRole("alert")).toHaveCount(0);
     const stored = acceptance.harness.queryRows(
       `SELECT id FROM app.membership_plans WHERE organization_id = '${JOURNEY_ORGANIZATIONS.primary.id}' AND name = '${planName}'`,
     );
@@ -122,22 +107,29 @@ test.describe("form validation layers", () => {
       `SELECT id FROM app.membership_plans WHERE organization_id = '${primary.id}' AND name = '${planName}'`,
     ), "the server-validation plan does not exist before submission").toHaveLength(0);
     try {
-
       await page.goto(newPlanUrl(primary.id));
       const form = page.locator("form").filter({
         has: page.getByRole("button", { name: "Create plan", exact: true }),
       });
       await expect(form, "the plan submit identifies one target form").toHaveCount(1);
-      await form.evaluate((element) => element.setAttribute("noValidate", ""));
       await page.getByLabel("Plan name").fill(planName);
       await page.getByLabel("Duration (months)").fill("6");
-      await page.getByLabel("Price").fill("12.345");
-      await test.step("submit the invalid price past native validation", async () => {
-        await page.getByRole("button", { name: "Create plan" }).click();
+      const price = page.getByLabel("Price");
+      const submit = page.getByRole("button", { name: "Create plan" });
+      await price.fill("12.34");
+      await expect(submit).toBeEnabled();
+      await test.step("submit an invalid price past client validation", async () => {
+        await price.evaluate((element) => {
+          if (!(element instanceof HTMLInputElement)) {
+            throw new Error("Expected the price control to be an input");
+          }
+          element.value = "12.345";
+        });
+        await submit.click();
         await expect(
           form.getByRole("alert"),
-          "the server parse names the invalid plan details",
-        ).toHaveText("Enter a valid name, duration, price, currency, and status.", {
+          "the server explains the invalid price",
+        ).toHaveText("Use at most 2 decimals; thousands separators are not accepted.", {
           timeout: 30_000,
         });
         await expect(
@@ -154,7 +146,6 @@ test.describe("form validation layers", () => {
       );
       expect(denied.length, "the denied parse wrote no plan row").toBe(0);
       await test.step("create with a whole-number price and a 24-month duration", async () => {
-        await form.evaluate((element) => element.removeAttribute("noValidate"));
         await page.getByLabel("Plan name").fill(planName);
         await page.getByLabel("Duration (months)").fill("24");
         await page.getByLabel("Price").fill("200");

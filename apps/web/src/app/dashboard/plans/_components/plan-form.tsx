@@ -2,25 +2,35 @@
 
 import { Button } from "@/components/ui/button";
 import { NativeSelect } from "@/components/ui/select";
-import { useActionState } from "react";
+import { useActionState, useState } from "react";
 import { useFormStatus } from "react-dom";
 
 import { FORM_SUBMIT_CLASS } from "@/components/actions";
-import { MAX_PLAN_FORM_DURATION_MONTHS, PLAN_FORM_CURRENCY, PLAN_PRICE_INPUT_PATTERN, type MembershipPlan } from "../contracts";
+import { formatMad } from "@/lib/format";
+import { MAX_PLAN_FORM_DURATION_MONTHS, PLAN_FORM_CURRENCY, parsePlanPrice, planPriceMessage, type MembershipPlan } from "../contracts";
 import type { PlanFormAction } from "../actions";
 
 const INPUT_CLASS = "mt-1.5 w-full rounded-lg border border-border bg-background px-3 py-2.5 text-base text-foreground focus:border-primary focus:outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:opacity-60 sm:text-sm";
-const INVALID_PRICE_CHARACTER = /[^0-9.]/;
 
-function SubmitButton({ editing }: { editing: boolean }) {
+function SubmitButton({ editing, disabled }: { editing: boolean; disabled: boolean }) {
   const { pending } = useFormStatus();
-  return <Button variant="unstyled" className={FORM_SUBMIT_CLASS} disabled={pending} type="submit">{pending ? "Saving…" : editing ? "Save plan" : "Create plan"}</Button>;
+  return <Button variant="unstyled" className={FORM_SUBMIT_CLASS} disabled={pending || disabled} type="submit">{pending ? "Saving…" : editing ? "Save plan" : "Create plan"}</Button>;
 }
 
 export function PlanForm({ action, organizationId, plan }: { action: PlanFormAction; organizationId: string; plan?: MembershipPlan }) {
   const [state, formAction] = useActionState(action, { message: null });
+  const [price, setPrice] = useState(plan?.price ?? "");
+  const parsedPrice = parsePlanPrice(price);
+  const priceError = price.trim() && !parsedPrice.ok ? planPriceMessage(parsedPrice.reason) : null;
+  const pricePreview = parsedPrice.ok ? formatMad(parsedPrice.price.replace(".", "")) : null;
   return (
-    <form action={formAction} className="space-y-5">
+    <form
+      action={formAction}
+      className="space-y-5"
+      onSubmit={(event) => {
+        if (!parsedPrice.ok) event.preventDefault();
+      }}
+    >
       <input name="organizationId" type="hidden" value={organizationId} />
       {plan ? <input name="planId" type="hidden" value={plan.id} /> : null}
       <div>
@@ -56,24 +66,25 @@ export function PlanForm({ action, organizationId, plan }: { action: PlanFormAct
         <div>
           <label className="block text-sm font-medium text-foreground" htmlFor="price">Price</label>
           <input
+            aria-describedby="price-help"
+            aria-invalid={priceError ? true : undefined}
             autoComplete="off"
             className={INPUT_CLASS}
-            defaultValue={plan?.price ?? ""}
             id="price"
             inputMode="decimal"
             name="price"
-            onInput={({ currentTarget }) => {
-              if (INVALID_PRICE_CHARACTER.test(currentTarget.value)) {
-                currentTarget.value = currentTarget.value.replace(/[^0-9.]/g, "");
-              }
-            }}
-            onPaste={(event) => {
-              if (INVALID_PRICE_CHARACTER.test(event.clipboardData.getData("text"))) event.preventDefault();
-            }}
-            pattern={PLAN_PRICE_INPUT_PATTERN}
-            placeholder="300"
+            onChange={({ currentTarget }) => setPrice(currentTarget.value)}
+            placeholder="300 or 300,00"
             required
+            value={price}
           />
+          <p aria-live="polite" className="mt-1 text-xs text-muted-foreground" id="price-help">
+            {priceError
+              ? <span className="text-danger-foreground">{priceError}</span>
+              : pricePreview
+                ? <>Amount to confirm: <strong>{pricePreview}</strong></>
+                : "Use a comma or a dot for decimals, for example 300,00."}
+          </p>
         </div>
       </div>
       <div className="grid gap-5 sm:grid-cols-2">
@@ -90,7 +101,7 @@ export function PlanForm({ action, organizationId, plan }: { action: PlanFormAct
         </div>
       </div>
       {state.message ? <p aria-live="polite" className="rounded-lg border border-danger-border bg-danger/50 px-4 py-3 text-sm text-danger-foreground" role="alert">{state.message}</p> : null}
-      <SubmitButton editing={Boolean(plan)} />
+      <SubmitButton disabled={!parsedPrice.ok} editing={Boolean(plan)} />
     </form>
   );
 }
