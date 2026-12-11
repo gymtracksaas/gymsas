@@ -4,6 +4,7 @@ import assert from "node:assert/strict";
 import {
   createPendingInvitationStore,
   parsePendingInvitationRecord,
+  purgeLegacyPendingInvitationRecord,
   PENDING_INVITATION_RECORD_VERSION,
   PENDING_INVITATION_STORAGE_KEY,
   PENDING_INVITATION_TTL_MS,
@@ -203,6 +204,41 @@ test("a second tab sharing the same storage reads and clears the pending invitat
   assert.equal(secondTab.read().invitation.token, TOKEN);
   secondTab.clear();
   assert.equal(firstTab.read().status, "empty");
+});
+
+test("purge removes only the legacy pending-invitation key", () => {
+  const storage = memoryStorage({
+    [PENDING_INVITATION_STORAGE_KEY]: JSON.stringify({
+      version: 1,
+      token: TOKEN,
+      createdAt: 1,
+      expiresAt: 9e15,
+    }),
+    "unrelated-key": "keep-me",
+  });
+  purgeLegacyPendingInvitationRecord(storage);
+  assert.equal(storage.map.has(PENDING_INVITATION_STORAGE_KEY), false);
+  assert.equal(storage.map.get("unrelated-key"), "keep-me");
+  assert.equal(JSON.stringify([...storage.map.values()]).includes(TOKEN), false);
+});
+
+test("purge never reads or writes values and tolerates a refused removal", () => {
+  const calls = [];
+  const storage = {
+    getItem(key) {
+      calls.push(`get:${key}`);
+      return null;
+    },
+    setItem(key) {
+      calls.push(`set:${key}`);
+    },
+    removeItem(key) {
+      calls.push(`remove:${key}`);
+      throw new Error("storage blocked");
+    },
+  };
+  assert.doesNotThrow(() => purgeLegacyPendingInvitationRecord(storage));
+  assert.deepEqual(calls, [`remove:${PENDING_INVITATION_STORAGE_KEY}`]);
 });
 
 test("the store never leaves a token in any other key", () => {

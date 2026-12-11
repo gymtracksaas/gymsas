@@ -1,60 +1,44 @@
 "use client";
 
-/**
- * Browser adapter for `PendingInvitationStore` plus the `/invite` fragment
- * capture entry point.
- *
- * This is the ONLY module that touches `window.localStorage`, `window.location`
- * or `window.history`. It contains no business rules and no invitation token
- * handling beyond delegation.
- *
- * Why `localStorage` and not `sessionStorage`: confirming the signup email
- * opens the app in a NEW TAB, and `sessionStorage` is per-tab, so the pending
- * token would be gone by the time `/start` runs. `localStorage` is scoped to
- * the origin, shared across tabs, and is removed aggressively: an explicit
- * 1-hour TTL, removal on read of stale state, and removal on successful
- * acceptance or terminal rejection. The value is namespaced and versioned so a
- * shape change orphans old data instead of misreading it.
- *
- * If GYM-30 hosted evidence shows a different browser behaviour is required,
- * only this adapter changes.
- */
-
 import {
   createPendingInvitationStore,
+  purgeLegacyPendingInvitationRecord,
   type PendingInvitationState,
+  type PendingInvitationStorage,
   type PendingInvitationStore,
 } from "./pending-invitation-store.ts";
 import {
   captureInvitationFragment,
   type InvitationFragmentOutcome,
 } from "./fragment.ts";
-import { isLexicallyValidInvitationToken } from "./token.ts";
 
-function browserStorage(): PendingInvitationStore | null {
-  if (typeof window === "undefined") return null;
-  try {
-    const storage = window.localStorage;
-    // Touch the API so a blocked-storage environment is detected now rather
-    // than throwing later inside `capture`.
-    const probe = "gymtrack:pending-invitation:probe";
-    storage.setItem(probe, "1");
-    storage.removeItem(probe);
-  } catch {
-    return null;
-  }
-  return createPendingInvitationStore({
-    storage: window.localStorage,
-  });
+function memoryPendingInvitationStorage(): PendingInvitationStorage {
+  const values = new Map<string, string>();
+  return {
+    getItem: (key) => values.get(key) ?? null,
+    setItem: (key, value) => {
+      values.set(key, value);
+    },
+    removeItem: (key) => {
+      values.delete(key);
+    },
+  };
 }
 
-function unavailablePendingInvitationStore(): PendingInvitationStore {
-  return {
-    capture: (token) => ({ captured: false, reason: isLexicallyValidInvitationToken(token) ? "storage-unavailable" : "malformed-token" }),
-    read: () => ({ status: "unreadable" }),
-    clear: () => {},
-    isExpired: () => true,
-  };
+function purgeLegacyBrowserStorage(): void {
+  try {
+    purgeLegacyPendingInvitationRecord(window.localStorage);
+  } catch {
+    return;
+  }
+}
+
+function browserStore(): PendingInvitationStore | null {
+  if (typeof window === "undefined") return null;
+  purgeLegacyBrowserStorage();
+  return createPendingInvitationStore({
+    storage: memoryPendingInvitationStorage(),
+  });
 }
 
 let store: PendingInvitationStore | null = null;
@@ -62,7 +46,7 @@ let resolved = false;
 
 function pendingInvitationStore(): PendingInvitationStore | null {
   if (!resolved) {
-    store = browserStorage();
+    store = browserStore();
     resolved = true;
   }
   return store;
@@ -106,18 +90,11 @@ export function readPendingInvitationSnapshot(): PendingInvitationSnapshot {
   return hasPendingInvitation() ? "present" : "absent";
 }
 
-/**
- * Subscribe to pending-invitation changes: this tab's own writes, plus the
- * `storage` event so a second tab (for example one left open on the
- * confirmation email) is noticed.
- */
 export function subscribePendingInvitation(onStoreChange: () => void): () => void {
   if (typeof window === "undefined") return () => {};
   window.addEventListener(PENDING_INVITATION_CHANGED_EVENT, onStoreChange);
-  window.addEventListener("storage", onStoreChange);
   return () => {
     window.removeEventListener(PENDING_INVITATION_CHANGED_EVENT, onStoreChange);
-    window.removeEventListener("storage", onStoreChange);
   };
 }
 
@@ -129,7 +106,8 @@ export function captureInvitationFromLocation(): InvitationFragmentOutcome {
   if (typeof window === "undefined") {
     return { status: "absent" };
   }
-  const activeStore = pendingInvitationStore() ?? unavailablePendingInvitationStore();
+  const activeStore = pendingInvitationStore();
+  if (!activeStore) return { status: "absent" };
   const outcome = captureInvitationFragment({
     getFragment: () => window.location.hash.replace(/^#/, ""),
     stripFragment: () => {
