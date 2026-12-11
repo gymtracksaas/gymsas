@@ -83,6 +83,8 @@ shadcn/ui copies component source into this repository; we own that source.
   installing shadcn does not require React Hook Form or Zod.
 - Returning from a member profile with the breadcrumb or Back to Members
   restores the search, site, status and page carried from the Members list.
+  Dashboard and Members search accept the displayed member number as well as
+  names and phone numbers.
   A profile opened directly returns to the default Members view.
 - In the Members action row, Set my cash code opens personal code setup.
   Register & collect cash opens registration. The registration form uses the
@@ -135,7 +137,7 @@ without committing its generated vendor bundles or modifying `package.json`:
 npx impeccable install --providers=codex,claude,gemini,antigravity --scope=project --no-hooks --yes
 ```
 
-Installed skill directories are gitignored. Keep root `PRODUCT.md` and
+Installed Impeccable skill bundles are gitignored (shared repo skills live in `.agents/skills/`). Keep root `PRODUCT.md` and
 `DESIGN.md` as the source of truth rather than overwriting them with generated
 templates, and keep `pnpm lint:standards` green on all UI edits.
 

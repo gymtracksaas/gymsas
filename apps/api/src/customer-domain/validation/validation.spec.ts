@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { CustomerDomainError } from '../errors/customer-domain.error.js';
 import * as scalar from './scalars.js';
-import { rawCustomerQuery } from './query.js';
+import { displayedMemberNumber, rawCustomerQuery } from './query.js';
 import {
   createMember,
   createPlan,
@@ -328,6 +328,22 @@ describe('request contracts', () => {
     expect(() => patchMembership({ validity: { status: 'active' } })).toThrow();
     expect(() => patchMembership({ status: 'scheduled' })).toThrow();
   });
+});
+
+describe('displayed member numbers', () => {
+  it.each([
+    ['GT-000010', 10n],
+    ['gt-000010', 10n],
+    ['GT-1000000', 1000000n],
+    ['GT-9223372036854775807', 9223372036854775807n],
+  ])('accepts %s exactly', (input, expected) => {
+    expect(displayedMemberNumber(input)).toBe(expected);
+  });
+  it.each(['GT-000000', 'GT-0000010', 'GT-10', 'GT-9223372036854775808', 'GT-000010%', 'GT-'])(
+    'rejects a noncanonical or invalid number %s', (input) => {
+      expect(displayedMemberNumber(input)).toBeUndefined();
+    },
+  );
 });
 
 describe('bounded q search contract', () => {
