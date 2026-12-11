@@ -15,6 +15,17 @@ export const cashCodeCopy = {
     forbidden: "You don’t have permission to set a cash code.",
     uncertain: "We couldn’t confirm whether your cash code was saved. Try again to verify the result.",
     unavailable: "We couldn’t save your cash code. Check your access and try again.",
+    setupTitle: "Set up my cash code",
+    setupDescription: "This gym requires a 4-digit cash code before you collect cash. Set yours now, or later from Members, Échéances or Caisse.",
+    resume: "Your cash code was saved. Continue your operation.",
+    recovery: {
+      invalid: "Incorrect cash code. Try again.",
+      required: "Your cash code isn’t set up.",
+      locked: "Too many attempts. Try again in 15 minutes.",
+      permission: "You don’t have permission to collect cash. Ask the gym owner to check your role permissions.",
+      configure: "Set my cash code",
+      backHome: "Back to home",
+    },
   },
   fr: {
     title: "Mon code de caisse",
@@ -29,6 +40,17 @@ export const cashCodeCopy = {
     cancel: "Annuler",
     close: "Fermer",
     uncertain: "Réponse indisponible. Vérifiez le résultat en réessayant.",
+    setupTitle: "Configurer mon code de caisse",
+    setupDescription: "Cette salle exige un code de caisse à 4 chiffres avant d’encaisser. Configurez-le maintenant, ou plus tard depuis Members, Échéances ou Caisse.",
+    resume: "Votre code de caisse a été enregistré. Reprenez votre opération.",
+    recovery: {
+      invalid: "Code de caisse incorrect. Réessayez.",
+      required: "Votre code de caisse n’est pas configuré.",
+      locked: "Trop de tentatives. Réessayez dans 15 minutes.",
+      permission: "Vous n’avez pas l’autorisation d’encaisser. Demandez au propriétaire de la salle de vérifier les droits de votre rôle.",
+      configure: "Configurer mon code de caisse",
+      backHome: "Retour à l’accueil",
+    },
   },
 } as const;
 

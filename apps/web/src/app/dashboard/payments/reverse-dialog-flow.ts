@@ -1,4 +1,5 @@
 import { reverseCash } from "../deadlines/checkout-actions";
+import { cashCodeCopy } from "../deadlines/cash-code-copy";
 import { reverseValidationError } from "./contracts";
 
 interface ReversalAttempt {
@@ -43,8 +44,7 @@ export type ReversalOutcome =
   | { kind: "uncertain"; notice: string; attempt: ReversalAttempt }
   | { kind: "recorded"; notice: string };
 
-const CODE_REQUIRED_NOTICE =
-  "Un code de caisse à 4 chiffres est requis. Rouvrez cette fenêtre pour saisir votre code, ou configurez-le d’abord.";
+const CODE_REQUIRED_NOTICE = cashCodeCopy.fr.recovery.required;
 const RECORDED_NOTICE = "Correction enregistrée. Le reçu d’origine est conservé et marqué comme inversé.";
 const CATCH_ALL_NOTICE = "Réponse indisponible. Vérifiez le résultat en réessayant.";
 

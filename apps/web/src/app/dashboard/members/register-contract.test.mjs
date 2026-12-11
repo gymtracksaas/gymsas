@@ -1,7 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 
-import { registerPinRequired, registerCollectBody, registerCollectFields, registerCollectValidator, replayableRegistration, retryBlocked } from "./register-contract.ts";
+import { registerPinRequired, registerCollectBody, registerCollectFailureMessage, registerCollectFields, registerCollectValidator, replayableRegistration, retryBlocked } from "./register-contract.ts";
 
 const id = (n) => `00000000-0000-4000-8000-${String(n).padStart(12, "0")}`;
 const ORGANIZATION_ID = id(1);
@@ -167,6 +167,15 @@ test("a free plan never requires a PIN, even after a cash-code recovery signal",
   assert.equal(registerPinRequired({ cashPinRequired: true, recoveryCode: undefined, planPrice: "300.00" }), true);
   assert.equal(registerPinRequired({ cashPinRequired: false, recoveryCode: "CASH_CODE_REQUIRED", planPrice: "300.00" }), true);
   assert.equal(registerPinRequired({ cashPinRequired: false, recoveryCode: "VALIDATION_FAILED", planPrice: "300.00" }), false);
+  assert.equal(registerPinRequired({ cashPinRequired: true, recovery: "permission", planPrice: "300.00" }), false, "a role denial never asks for a code");
+});
+
+test("registration names the real cash blocker and its next action", () => {
+  assert.match(registerCollectFailureMessage("conflict", "CASH_CODE_INVALID"), /Incorrect cash code\. Try again\./);
+  assert.match(registerCollectFailureMessage("conflict", "CASH_CODE_REQUIRED"), /cash code isn’t set up.*Set my cash code.*retry the same collection/);
+  assert.match(registerCollectFailureMessage("conflict", "CASH_CODE_LOCKED"), /Too many attempts\. Try again in 15 minutes\./);
+  assert.match(registerCollectFailureMessage("forbidden", undefined, "cash"), /permission to collect cash.*gym owner.*role permissions/);
+  assert.match(registerCollectFailureMessage("forbidden", undefined), /do not have access to this organization or site/);
 });
 
 test("a retry is single-flight: an in-flight or missing attempt blocks the dispatch", () => {

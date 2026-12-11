@@ -3,6 +3,7 @@ import type { CustomerFailure, ResponseValidator } from "@/lib/api/customer-api"
 import { validateMember, type Member } from "./contracts.ts";
 import { validateMembership, type Membership } from "../memberships/contracts.ts";
 import { cashCodeCopy } from "../deadlines/cash-code-copy.ts";
+import { cashRecovery } from "../deadlines/checkout-recovery.ts";
 import { parseReceiptSummary, type ReceiptSummary } from "../deadlines/receipt.ts";
 
 export const REGISTER_COLLECT_LABEL = "Register & collect cash";
@@ -114,16 +115,20 @@ export function retryBlocked(flight: { pending: boolean; retryPending: boolean; 
   return flight.pending || flight.retryPending || !flight.attemptCaptured;
 }
 
-export function registerPinRequired(input: { cashPinRequired: boolean; recoveryCode?: string; planPrice: string | null }): boolean {
+export function registerPinRequired(input: { cashPinRequired: boolean; recoveryCode?: string; recovery?: ReturnType<typeof cashRecovery>; planPrice: string | null }): boolean {
+  if (input.recovery === "permission") return false;
   if (input.planPrice === null || input.planPrice === "0.00") return false;
   return input.cashPinRequired || input.recoveryCode === "CASH_CODE_REQUIRED";
 }
 
-export function registerCollectFailureMessage(failure: CustomerFailure, code?: string): string {
+export function registerCollectFailureMessage(failure: CustomerFailure, code?: string, denial: "access" | "cash" = "access"): string {
+  const recovery = cashRecovery({ failure, code });
+  if (recovery === "required") return `${cashCodeCopy.en.recovery.required} Choose “${cashCodeCopy.en.title}”, then retry the same collection.`;
+  if (recovery === "permission") {
+    return denial === "cash" ? cashCodeCopy.en.recovery.permission : "You do not have access to this organization or site.";
+  }
+  if (recovery) return cashCodeCopy.en.recovery[recovery];
   switch (code) {
-    case "CASH_CODE_REQUIRED": return `Enter your 4-digit cash code, or use “${cashCodeCopy.en.title}” to set one up, then retry the same collection.`;
-    case "CASH_CODE_INVALID": return "Incorrect cash code.";
-    case "CASH_CODE_LOCKED": return "Too many attempts. Try again in 15 minutes.";
     case "INVALID_MEMBER_PHONE": return "Enter a 10-digit Moroccan phone starting with 05, 06 or 07, or an international number starting with +. You can also leave Phone blank.";
     case "INVALID_MEMBER_EMAIL": return "Enter a valid email address such as name@example.com, or leave Email blank.";
   }

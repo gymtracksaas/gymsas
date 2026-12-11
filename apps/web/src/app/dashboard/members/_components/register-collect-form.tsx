@@ -59,7 +59,8 @@ export function RegisterCollectForm({
   const plan = plans.find((item) => item.id === draft.planId);
   const free = plan?.price === "0.00";
   const preview = plan && draft.startDate ? membershipWindow(draft.startDate, plan.durationMonths) : null;
-  const pinRequired = registerPinRequired({ cashPinRequired, recoveryCode: state.code, planPrice: plan?.price ?? null });
+  const pinRequired = registerPinRequired({ cashPinRequired, recoveryCode: state.code, recovery: state.recovery, planPrice: plan?.price ?? null });
+  const setupNeeded = pinRequired && (!hasCashPin || state.recovery === "required");
   const retryDisabled = retryBlocked({ pending, retryPending, attemptCaptured: attempt !== null });
   const done = Boolean(state.receipt);
   const unresolved = Boolean(state.outcomeUnknown);
@@ -139,11 +140,11 @@ export function RegisterCollectForm({
           <div>
             <label className={LABEL} htmlFor="register-pin">Cash code (4 digits)</label>
             <p className={HINT} id="register-pin-hint">
-              {hasCashPin
+              {hasCashPin && state.recovery !== "required"
                 ? "Your personal cash code confirms this collection."
                 : `Cash collection on paid plans needs your personal cash code. Choose “${cashCodeCopy.en.title}” before confirming.`}
             </p>
-            {!hasCashPin ? <CodeButton /> : null}
+            {setupNeeded ? <CodeButton /> : null}
             <input aria-describedby="register-pin-hint" autoComplete="off" className={`mt-1.5 ${operationalFieldClass}`} id="register-pin" inputMode="numeric" maxLength={4} minLength={4} name="pin" pattern="[0-9]{4}" required type="password" />
           </div>
         ) : null}

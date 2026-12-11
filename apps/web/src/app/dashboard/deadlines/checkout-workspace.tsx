@@ -35,7 +35,7 @@ export function CheckoutWorkspace({ capabilities, children }: { capabilities: Ch
     <Workspace.Provider value={value}>
       {children}
       {task && (
-        <CheckoutDialog key={taskKey} capabilities={capabilities} task={task} open={setTask}
+        <CheckoutDialog key={taskKey} capabilities={capabilities} task={task}
           dismiss={() => {
             restoreFocus.current = true;
             setTask(null);
