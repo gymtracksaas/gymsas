@@ -58,7 +58,7 @@ beforeAll(async () => {
       { provide: DatabaseService, useValue: harness.database },
       { provide: CredentialGateService, useValue: gate },
       { provide: SupabaseJwtService, useValue: { verify: verifyJwt } },
-      { provide: StaffRolesReadService, useValue: new StaffRolesReadService(harness.database, RbacRolloutState.disabled(), gate) },
+      { provide: StaffRolesReadService, useValue: new StaffRolesReadService(RbacRolloutState.disabled(), gate) },
       { provide: StaffRolesWriteService, useValue: {} },
     ],
   }).compile();

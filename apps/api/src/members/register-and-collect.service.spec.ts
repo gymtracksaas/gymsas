@@ -97,6 +97,7 @@ function setup(fixture: FinancialFixture, rollout = RbacRolloutState.disabled())
     fixture: harness.fixture,
     writes: harness.writes,
     selects: harness.selects,
+    statements: harness.statements,
   };
 }
 
@@ -191,7 +192,7 @@ describe('register-and-collect PIN gate', () => {
   });
 
   it('persists a failed PIN attempt while zero business rows are written', async () => {
-    const { register, writes } = setup(baseFixture({
+    const { register, writes, statements } = setup(baseFixture({
       cashPinRequired: true,
       staffCashPin: { verifier: await newVerifier('1234'), failures: 0, blockedUntil: null },
     }));
@@ -202,10 +203,13 @@ describe('register-and-collect PIN gate', () => {
     expect(writes).toHaveLength(1);
     expect(writes[0]?.sql).toContain('UPDATE private.staff_cash_pins');
     expect(writes.some((write) => write.sql?.includes('INSERT INTO app'))).toBe(false);
+    const pinReads = statements.filter((statement) => statement.includes('staff_cash_pin_verifiers'));
+    expect(pinReads).toHaveLength(1);
+    expect(pinReads[0]).toContain('FOR UPDATE OF v, p');
   });
 
   it('collects with a valid PIN and writes member, membership, period, payment and settlement', async () => {
-    const { register, writes } = setup(baseFixture({
+    const { register, writes, selects } = setup(baseFixture({
       cashPinRequired: true,
       staffCashPin: { verifier: await newVerifier('1234'), failures: 0, blockedUntil: null },
       insertedMembership: createdMembership(25000n),
@@ -234,6 +238,8 @@ describe('register-and-collect PIN gate', () => {
       currency: 'MAD',
       recordedAt: '2026-01-15T10:00:00.000Z',
     });
+    expect(selects.filter((table) => table === 'membership_plans')).toEqual([]);
+    expect(selects.filter((table) => table === 'sites')).toHaveLength(1);
     const sqlWrites = writes.map((write) => write.sql ?? '');
     expect(sqlWrites.some((text) => text.includes('INSERT INTO app.customers'))).toBe(true);
     expect(sqlWrites.some((text) => text.includes('INSERT INTO app.memberships'))).toBe(true);
@@ -301,7 +307,7 @@ describe('register-and-collect PIN gate', () => {
 
 describe('register-and-collect free plans', () => {
   it('exempts a free plan with no payment row and skips the PIN gate', async () => {
-    const { register, writes } = setup(baseFixture({
+    const { register, writes, selects } = setup(baseFixture({
       cashPinRequired: true,
       insertedMembership: createdMembership(0n),
       insertedPeriod: createdPeriod(0n),
@@ -310,6 +316,8 @@ describe('register-and-collect free plans', () => {
 
     const result = await register(body({ planId: freePlanId, pin: '9999' })) as Record<string, unknown>;
     expect(result.receipt).toMatchObject({ paymentId: null, exempt: true, amountMinor: '0' });
+    expect(selects.filter((table) => table === 'membership_plans')).toEqual([]);
+    expect(selects.filter((table) => table === 'sites')).toHaveLength(1);
     const sqlWrites = writes.map((write) => write.sql ?? '');
     expect(sqlWrites.some((text) => text.includes('INSERT INTO app.payments'))).toBe(false);
     expect(sqlWrites.some((text) => text.includes('INSERT INTO app.membership_periods'))).toBe(true);

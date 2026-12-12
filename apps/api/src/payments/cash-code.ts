@@ -64,12 +64,12 @@ async function checkCashCode(tx: DatabaseTransaction, organizationId: string, ac
   return undefined;
 }
 
-export async function cashGateApplies(tx: DatabaseTransaction, organizationId: string, planId: string): Promise<boolean> {
+export async function cashGatePlan(tx: DatabaseTransaction, organizationId: string, planId: string) {
   const [plan] = await tx
-    .select({ isActive: membershipPlans.isActive, price: membershipPlans.price })
+    .select()
     .from(membershipPlans)
     .where(and(eq(membershipPlans.organizationId, organizationId), eq(membershipPlans.id, planId)));
-  return plan?.isActive === true && plan.price !== '0.00';
+  return { applies: plan?.isActive === true && plan.price !== '0.00', value: plan ?? null };
 }
 
 export async function recordCashPayment(tx: DatabaseTransaction, organizationId: string, periodId: string,
@@ -82,16 +82,21 @@ export async function recordCashPayment(tx: DatabaseTransaction, organizationId:
   return payment.id;
 }
 
-export async function withCashGate<T>(database: DatabaseService, user: AuthenticatedUser, organizationId: string,
+export async function withCashGate<T, G>(database: DatabaseService, user: AuthenticatedUser, organizationId: string,
   operation: CustomerOperation, pin: string | null | undefined,
-  gate: (tx: DatabaseTransaction) => Promise<boolean>,
-  work: (tx: DatabaseTransaction, scope: CustomerScope) => Promise<T>): Promise<T> {
+  gate: (tx: DatabaseTransaction) => Promise<{ applies: boolean; value?: G }>,
+  work: (tx: DatabaseTransaction, scope: CustomerScope, gateValue: G | undefined) => Promise<T>): Promise<T> {
   const result = await withCustomerWrite(database, user, operation, async (tx, scope) => {
-    if (pin !== undefined && await cashPinRequired(tx, organizationId) && await gate(tx)) {
-      const error = await checkCashCode(tx, organizationId, user.id, pin);
-      if (error) return { ok: false as const, error };
+    let gateValue: G | undefined;
+    if (pin !== undefined && await cashPinRequired(tx, organizationId)) {
+      const evaluated = await gate(tx);
+      gateValue = evaluated.value;
+      if (evaluated.applies) {
+        const error = await checkCashCode(tx, organizationId, user.id, pin);
+        if (error) return { ok: false as const, error };
+      }
     }
-    return { ok: true as const, data: await work(tx, scope) };
+    return { ok: true as const, data: await work(tx, scope, gateValue) };
   });
   if (!result.ok) throw new CustomerDomainError(result.error);
   return result.data;

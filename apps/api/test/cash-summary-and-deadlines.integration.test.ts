@@ -1092,7 +1092,7 @@ describe('issue 62 cash ledger filters (AC3)', () => {
 });
 
 describe('deadline list credential transaction', () => {
-  it.each(['change_required', 'stale', 'revoked'])('matches the guarded export for %s credentials before input parsing', async (state) => {
+  it.each(['change_required', 'stale', 'revoked'])('matches the export for %s credentials before input parsing', async (state) => {
     const issued = new Date(Date.now() - 60_000);
     const jwt = vi.spyOn(app.get(SupabaseJwtService), 'verify').mockResolvedValue({
       id: atlasOwner, issuedAt: Math.floor(issued.getTime() / 1000), credentialGeneration: 1,
@@ -1387,7 +1387,7 @@ describe('issue 62 expired deadlines (AC4)', () => {
   });
 
   it('returns the typed size error before sending a CSV attachment', async () => {
-    const exportSpy = vi.spyOn(app.get(MembershipDeadlinesService), 'export')
+    const exportSpy = vi.spyOn(app.get(MembershipDeadlinesService), 'exportForRequest')
       .mockRejectedValueOnce(new CustomerDomainError('DEADLINE_EXPORT_TOO_LARGE'));
     try {
       const response = await api(app, 'owner').get('/membership-deadlines/export?view=expired').expect(413);

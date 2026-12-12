@@ -177,6 +177,16 @@ describe('Member HTTP API through real restricted-role PostgreSQL', () => {
     }
   });
 
+  it('checks credentials and looks up a missing detail in one identity transaction', async () => {
+    const identity = vi.spyOn(database, 'withIdentity');
+    try {
+      await api().get('/members/ffffffff-ffff-4fff-8fff-ffffffffffff').expect(404);
+      expect(identity).toHaveBeenCalledTimes(1);
+    } finally {
+      identity.mockRestore();
+    }
+  });
+
   it('admits a fresh credential through the real gate', async () => {
     const issued = new Date(Date.now() - 60_000);
     const cutoff = new Date(Date.now() - 30_000);
@@ -456,6 +466,14 @@ describe('Member HTTP API through real restricted-role PostgreSQL', () => {
     expect(exhausted.body).toMatchObject({ items: [], limit: 1, offset: 100000, hasMore: false });
     expect(Object.hasOwn(page.body, 'total')).toBe(false);
     const ordered = await api().get('/members?limit=100').expect(200);
+    const next = await api().get('/members').query({
+      limit: 1, offset: 90000, afterId: page.body.items[0].id,
+    }).expect(200);
+    expect(next.body.items).toEqual(ordered.body.items.slice(1, 2));
+    expect(next.body.offset).toBe(90000);
+    const hidden = await api('manager').get('/members').query({ afterId: id(51) }).expect(200);
+    expect(hidden.body.items).toEqual([]);
+    await api().get('/members?afterId=invalid').expect(400);
     const seeded = ordered.body.items.map((item: { id: string }) => item.id)
       .filter((memberId: string) => [id(50), id(51), id(54), id(55), id(56), id(57)].includes(memberId));
     expect(seeded).toEqual([...seeded].sort().reverse());

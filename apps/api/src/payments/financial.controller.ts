@@ -33,25 +33,42 @@ export class MembershipPeriodsController {
   ) {}
 
   @Get()
+  @CredentialGateExempt()
   list(
     @CurrentUser() user: AuthenticatedUser,
     @Headers('x-organization-id') org: unknown,
     @Req() request: Request,
   ) {
-    return this.reads.periods(
-      user,
-      organizationHeader(org),
-      financialQuery(rawCustomerQuery(request.originalUrl)),
-    );
+    return this.reads.periodsForRequest(user, () => ({
+      organizationId: organizationHeader(org),
+      query: financialQuery(rawCustomerQuery(request.originalUrl)),
+    }));
   }
 
   @Get(':id')
+  @CredentialGateExempt()
   get(
     @CurrentUser() user: AuthenticatedUser,
     @Headers('x-organization-id') org: unknown,
     @Param('id') id: unknown,
   ) {
-    return this.reads.period(user, organizationHeader(org), uuid(id));
+    return this.reads.periodForRequest(user, () => ({
+      organizationId: organizationHeader(org),
+      id: uuid(id),
+    }));
+  }
+
+  @Get(':id/checkout')
+  @CredentialGateExempt()
+  checkout(
+    @CurrentUser() user: AuthenticatedUser,
+    @Headers('x-organization-id') org: unknown,
+    @Param('id') id: unknown,
+  ) {
+    return this.reads.periodForRequest(user, () => ({
+      organizationId: organizationHeader(org),
+      id: uuid(id),
+    }), true);
   }
 
   @Post()
@@ -89,21 +106,28 @@ export class PaymentsController {
   }
 
   @Get('summary')
+  @CredentialGateExempt()
   summary(
     @CurrentUser() user: AuthenticatedUser,
     @Headers('x-organization-id') org: unknown,
     @Req() request: Request,
   ) {
-    queryRecord(rawCustomerQuery(request.originalUrl), []);
-    return this.reads.summary(user, organizationHeader(org));
+    return this.reads.summaryForRequest(user, () => {
+      queryRecord(rawCustomerQuery(request.originalUrl), []);
+      return organizationHeader(org);
+    });
   }
 
   @Get(':id')
+  @CredentialGateExempt()
   get(
     @CurrentUser() user: AuthenticatedUser,
     @Headers('x-organization-id') org: unknown,
     @Param('id') id: unknown,
   ) {
-    return this.reads.payment(user, organizationHeader(org), uuid(id));
+    return this.reads.paymentForRequest(user, () => ({
+      organizationId: organizationHeader(org),
+      id: uuid(id),
+    }));
   }
 }

@@ -4,7 +4,7 @@ import { describe, expect, it, vi } from 'vitest';
 
 import { SupabaseJwtGuard } from '../src/auth/supabase-jwt.guard.js';
 import { CredentialGateService } from '../src/auth/credential-gate.service.js';
-import { allowAllCredentialGate } from './support/credential-gate-test-double.js';
+import { allowAllCredentialGate, allowAllCredentialGateFor } from './support/credential-gate-test-double.js';
 import { SupabaseJwtService } from '../src/auth/supabase-jwt.service.js';
 import { RbacRolloutState } from '../src/authorization/rbac-rollout.js';
 import { ConfigModule } from '@nestjs/config';
@@ -71,7 +71,7 @@ async function contractApp(fixture: FinancialFixture) {
     controllers: [MembersController, MembershipDeadlinesController],
     providers: [
       SupabaseJwtGuard,
-      { provide: CredentialGateService, useValue: allowAllCredentialGate },
+      { provide: CredentialGateService, useValue: allowAllCredentialGateFor(harness.database) },
       { provide: SupabaseJwtService, useValue: { verify } },
       { provide: DatabaseService, useValue: harness.database },
       { provide: RbacRolloutState, useValue: RbacRolloutState.disabled() },

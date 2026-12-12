@@ -137,6 +137,6 @@ export class CashCommandService {
 
   private authorize<T>(user: AuthenticatedUser, org: string, operation: CustomerOperation,
     work: (tx: DatabaseTransaction, scope: CustomerScope) => Promise<T>, pin?: string | null) {
-    return withCashGate(this.database, user, org, operation, pin, async () => true, work);
+    return withCashGate(this.database, user, org, operation, pin, async () => ({ applies: true }), work);
   }
 }

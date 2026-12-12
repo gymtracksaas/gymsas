@@ -1,9 +1,10 @@
-import { Injectable } from '@nestjs/common';
+import { CredentialGateReadException, CredentialGateService } from '../auth/credential-gate.service.js';
+import { readCustomerScope } from '../customer-domain/scope/customer-scope.js';
+import { HttpException, Injectable } from '@nestjs/common';
 import { and, asc, eq, gte, lte, ne } from 'drizzle-orm';
 import type { AuthenticatedUser } from '../auth/auth-user.js';
 import { RbacRolloutState } from '../authorization/rbac-rollout.js';
 import {
-  withCustomerRead,
   customerPredicate,
   CustomerDomainError,
   uuid,
@@ -16,7 +17,7 @@ import * as scalar from '../customer-domain/validation/scalars.js';
 import { DatabaseService, type DatabaseTransaction } from '../database/database.service.js';
 import { membershipPeriods, membershipPlans, memberships, sites } from '../database/schema/index.js';
 import { activeMembershipMember, insertScopedMembership } from '../memberships/memberships-write.service.js';
-import { cashGateApplies, cashPin, recordCashPayment, withCashGate } from '../payments/cash-code.js';
+import { cashGatePlan, cashPin, recordCashPayment, withCashGate } from '../payments/cash-code.js';
 import { addCalendarDays, calendarAnniversary, conflict, siteDate } from '../payments/calendar.js';
 import { replay, recordCommand } from '../payments/idempotency.js';
 import { createInitialPeriod } from '../payments/period-command.js';
@@ -28,6 +29,10 @@ async function original(tx: DatabaseTransaction, scope: CustomerScope, id: strin
   const [row] = await tx.select().from(memberships).where(and(
     customerPredicate(scope, memberships), eq(memberships.id, id),
   ));
+  return requireRenewable(row);
+}
+
+function requireRenewable<T extends { status: string }>(row: T | undefined): T {
   if (!row) throw new CustomerDomainError('NOT_FOUND');
   if (row.status === 'cancelled' || row.status === 'suspended') conflict();
   return row;
@@ -71,42 +76,55 @@ export class RenewalService {
   constructor(
     private readonly db: DatabaseService,
     private readonly rbacRollout: RbacRolloutState = RbacRolloutState.disabled(),
+    private readonly credentialGate: CredentialGateService = new CredentialGateService(db),
   ) {}
 
-  options(user: AuthenticatedUser, org: string, id: string) {
-    return withCustomerRead(this.db, user, {
-      organizationHeader: org,
-      resource: 'memberships',
-      permission: 'memberships.create',
-      alsoRequireAcross: [
-        { resource: 'memberships', permission: 'periods.generate' },
-        { resource: 'memberships', permission: 'memberships.read' },
-        { resource: 'membership-plans', permission: 'plans.read' },
-      ],
-      rbacRollout: this.rbacRollout,
-    }, async (tx, scope) => {
-      const row = await original(tx, scope, id);
-      const plans = await tx.select({ id: membershipPlans.id, name: membershipPlans.name, price: membershipPlans.price,
-        months: membershipPlans.durationMonths }).from(membershipPlans)
-        .where(and(eq(membershipPlans.organizationId, org), eq(membershipPlans.isActive, true))).orderBy(asc(membershipPlans.name), asc(membershipPlans.id));
-      const [site] = await tx.select({ timezone: sites.timezone }).from(sites)
-        .where(and(eq(sites.organizationId, org), eq(sites.id, row.siteId)));
-      if (!site) throw new CustomerDomainError('NOT_FOUND');
-      const todayStart = siteDate(new Date(), site.timezone);
-      const contiguousStart = addCalendarDays(row.endDate, 1);
-      const isLate = row.endDate < todayStart;
-      const defaultStart = isLate ? todayStart : contiguousStart;
-      return {
-        start: defaultStart,
-        isLate,
-        expiredOn: isLate ? row.endDate : null,
-        defaultStart,
-        contiguousStart,
-        todayStart,
-        planId: row.membershipPlanId,
-        plans,
-      };
-    });
+  async optionsForRequest(user: AuthenticatedUser, input: () => { organizationId: string; id: string }) {
+    try {
+      return await this.credentialGate.withAllowedIdentityRead(user, async (tx) => {
+        const { organizationId: org, id } = input();
+        return readCustomerScope(tx, user, {
+          organizationHeader: org,
+          resource: 'memberships',
+          permission: 'memberships.create',
+          alsoRequireAcross: [
+            { resource: 'memberships', permission: 'periods.generate' },
+            { resource: 'memberships', permission: 'memberships.read' },
+            { resource: 'membership-plans', permission: 'plans.read' },
+          ],
+          rbacRollout: this.rbacRollout,
+        }, async (tx, scope) => {
+          const [agreement] = await tx.select({
+            status: memberships.status, endDate: memberships.endDate,
+            membershipPlanId: memberships.membershipPlanId, timezone: sites.timezone,
+          }).from(memberships).innerJoin(sites, and(
+            eq(sites.organizationId, memberships.organizationId), eq(sites.id, memberships.siteId),
+          )).where(and(customerPredicate(scope, memberships), eq(memberships.id, id)));
+          const row = requireRenewable(agreement);
+          if (!row.timezone) throw new CustomerDomainError('NOT_FOUND');
+          const plans = await tx.select({ id: membershipPlans.id, name: membershipPlans.name, price: membershipPlans.price,
+            months: membershipPlans.durationMonths }).from(membershipPlans)
+            .where(and(eq(membershipPlans.organizationId, org), eq(membershipPlans.isActive, true))).orderBy(asc(membershipPlans.name), asc(membershipPlans.id));
+          const todayStart = siteDate(new Date(), row.timezone);
+          const contiguousStart = addCalendarDays(row.endDate, 1);
+          const isLate = row.endDate < todayStart;
+          const defaultStart = isLate ? todayStart : contiguousStart;
+          return {
+            start: defaultStart,
+            isLate,
+            expiredOn: isLate ? row.endDate : null,
+            defaultStart,
+            contiguousStart,
+            todayStart,
+            planId: row.membershipPlanId,
+            plans,
+          };
+        });
+      });
+    } catch (error) {
+      if (error instanceof CredentialGateReadException) throw new HttpException(error.getResponse(), error.getStatus());
+      throw translateCustomerDatabaseError(error);
+    }
   }
 
   async renew(user: AuthenticatedUser, org: string, id: string, body: unknown, rawKey: unknown) {
@@ -121,7 +139,7 @@ export class RenewalService {
     const payload = { planId, startDate, endDate, price: input.price, ...(collectCash ? { collectCash: true } : {}) };
     try {
       return await withCashGate(this.db, user, org, renewOperation(org, collectCash, this.rbacRollout),
-        pin, (tx) => cashGateApplies(tx, org, planId), async (tx, scope) => {
+        pin, (tx) => cashGatePlan(tx, org, planId), async (tx, scope, gatePlan) => {
           const cmd = { organizationId: org, actorAuthUserId: user.id, key: id, operation: 'membership.renew' };
           const requestCmd = { ...cmd, key, operation: 'membership-renew.request' };
           const requestPayload = { membershipId: id, ...payload };
@@ -136,7 +154,9 @@ export class RenewalService {
             return settled(tx, scope, previous.resourceId, collectCash);
           }
           const old = await original(tx, scope, id);
-          const [plan] = await tx.select().from(membershipPlans).where(and(customerPredicate(scope, membershipPlans), eq(membershipPlans.id, planId)));
+          const plan = gatePlan === undefined
+            ? (await tx.select().from(membershipPlans).where(and(customerPredicate(scope, membershipPlans), eq(membershipPlans.id, planId))))[0]
+            : gatePlan;
           if (!plan || !plan.isActive || plan.price !== payload.price || startDate <= old.endDate ||
             endDate !== addCalendarDays(calendarAnniversary(startDate, plan.durationMonths), -1)) conflict();
           const [overlap] = await tx.select({ id: memberships.id }).from(memberships).where(and(eq(memberships.organizationId, org),

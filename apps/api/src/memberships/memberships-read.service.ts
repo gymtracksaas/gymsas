@@ -17,11 +17,13 @@ import { CustomerDomainError } from '../customer-domain/errors/customer-domain.e
 import {
   assertCustomerCoGrant,
   assertCustomerPermission,
+  type CustomerScope,
+  readCustomerScope,
   resolveScope,
   customerPredicate,
   isCustomerPermissionEffective,
-  withCustomerRead,
 } from '../customer-domain/scope/customer-scope.js';
+import { organizationHeader, uuid } from '../customer-domain/validation/scalars.js';
 import { DatabaseService, type DatabaseTransaction } from '../database/database.service.js';
 import {
   customers,
@@ -58,7 +60,7 @@ import { membershipValiditySelection, toMembershipRead } from './membership-vali
 @Injectable()
 export class MembershipsReadService {
   constructor(
-    private readonly database: DatabaseService,
+    database: DatabaseService,
     private readonly rbacRollout: RbacRolloutState = RbacRolloutState.disabled(),
     private readonly credentialGate: CredentialGateService = new CredentialGateService(database),
   ) {}
@@ -156,13 +158,7 @@ export class MembershipsReadService {
     }
   }
 
-  private async listWithRelations(
-    tx: DatabaseTransaction,
-    scope: Parameters<typeof customerPredicate>[0],
-    predicates: SQL[],
-    query: MembershipQuery,
-    evaluatedAt: Date,
-  ): Promise<Page<MembershipRead & MembershipWithRelations>> {
+  private relationJoins(scope: CustomerScope) {
     // The Member and Plan projections are OPTIONAL: a role that may not read
     // one of them still receives the Membership, with that relation nulled.
     // Each relation is gated on its OWN action being effective right now -
@@ -181,6 +177,35 @@ export class MembershipsReadService {
       { resource: 'membership-plans', permission: 'plans.read' },
       this.rbacRollout,
     );
+    return {
+      memberEffective,
+      planEffective,
+      memberOn: memberEffective
+        ? and(
+          eq(customers.id, memberships.customerId),
+          eq(customers.organizationId, memberships.organizationId),
+          eq(customers.siteId, memberships.siteId),
+          customerPredicate(scope, customers),
+        )
+        : sql`false`,
+      planOn: planEffective
+        ? and(
+          eq(membershipPlans.id, memberships.membershipPlanId),
+          eq(membershipPlans.organizationId, memberships.organizationId),
+          customerPredicate(scope, membershipPlans),
+        )
+        : sql`false`,
+    };
+  }
+
+  private async listWithRelations(
+    tx: DatabaseTransaction,
+    scope: CustomerScope,
+    predicates: SQL[],
+    query: MembershipQuery,
+    evaluatedAt: Date,
+  ): Promise<Page<MembershipRead & MembershipWithRelations>> {
+    const { memberOn, planOn } = this.relationJoins(scope);
     const rows = await tx.select({
       membership: memberships,
       validity: membershipValiditySelection(evaluatedAt),
@@ -189,21 +214,8 @@ export class MembershipsReadService {
     })
       .from(memberships)
       .innerJoin(sites, and(eq(sites.id, memberships.siteId), eq(sites.organizationId, memberships.organizationId)))
-      .leftJoin(customers, memberEffective
-        ? and(
-          eq(customers.id, memberships.customerId),
-          eq(customers.organizationId, memberships.organizationId),
-          eq(customers.siteId, memberships.siteId),
-          customerPredicate(scope, customers),
-        )
-        : sql`false`)
-      .leftJoin(membershipPlans, planEffective
-        ? and(
-          eq(membershipPlans.id, memberships.membershipPlanId),
-          eq(membershipPlans.organizationId, memberships.organizationId),
-          customerPredicate(scope, membershipPlans),
-        )
-        : sql`false`)
+      .leftJoin(customers, memberOn)
+      .leftJoin(membershipPlans, planOn)
       .where(and(...predicates))
       .orderBy(desc(memberships.createdAt), desc(memberships.id))
       .limit(query.limit + 1)
@@ -225,101 +237,89 @@ export class MembershipsReadService {
     membershipId: string,
     query: MembershipDetailQuery = {},
   ): Promise<MembershipRead | MembershipDetailRead> {
-    const evaluatedAt = new Date();
-    return withCustomerRead(
-      this.database,
-      user,
-      {
-        organizationHeader: organizationId,
-        resource: 'memberships',
-        permission: 'memberships.read',
-        rbacRollout: this.rbacRollout,
-      },
-      async (tx, scope) => {
-        const [row] = await tx
-          .select({ membership: memberships, validity: membershipValiditySelection(evaluatedAt) })
-          .from(memberships)
-          .innerJoin(sites, and(eq(sites.id, memberships.siteId), eq(sites.organizationId, memberships.organizationId)))
-          .where(
-            and(
-              customerPredicate(scope, memberships),
-              eq(memberships.id, membershipId),
-            ),
-          );
-
-        if (!row) {
-          throw new CustomerDomainError('NOT_FOUND');
-        }
-
-        const membership = toMembershipRead(row.membership, row.validity, evaluatedAt);
-        if (query.include !== 'relations') return membership;
-
-        const relations = await this.loadRelations(tx, scope, row.membership);
-        return { ...membership, relations };
-      },
-    );
+    return this.getForRequest(user, () => ({
+      organizationId: organizationHeader(organizationId),
+      membershipId: uuid(membershipId),
+      query,
+    }));
   }
 
-  private async loadRelations(
-    tx: DatabaseTransaction,
-    scope: Parameters<typeof customerPredicate>[0],
-    membership: typeof memberships.$inferSelect,
-  ): Promise<MembershipRelationsRead> {
-    const memberEffective = isCustomerPermissionEffective(
-      scope,
-      { resource: 'members', permission: 'members.read' },
-      this.rbacRollout,
-    );
-    const planEffective = isCustomerPermissionEffective(
-      scope,
-      { resource: 'membership-plans', permission: 'plans.read' },
-      this.rbacRollout,
-    );
+  async getForRequest(
+    user: AuthenticatedUser,
+    input: () => { organizationId: string; membershipId: string; query: MembershipDetailQuery },
+  ): Promise<MembershipRead | MembershipDetailRead> {
+    try {
+      return await this.credentialGate.withAllowedIdentityRead(user, async (tx) => {
+        const { organizationId, membershipId, query } = input();
+        const evaluatedAt = new Date();
+        return readCustomerScope(tx, user, {
+          organizationHeader: organizationId,
+          resource: 'memberships',
+          permission: 'memberships.read',
+          rbacRollout: this.rbacRollout,
+        }, async (tx, scope) => {
+          const predicate = and(customerPredicate(scope, memberships), eq(memberships.id, membershipId));
+          const site = and(eq(sites.id, memberships.siteId), eq(sites.organizationId, memberships.organizationId));
+          if (query.include !== 'relations') {
+            const [row] = await tx
+              .select({ membership: memberships, validity: membershipValiditySelection(evaluatedAt) })
+              .from(memberships)
+              .innerJoin(sites, site)
+              .where(predicate);
+            if (!row) throw new CustomerDomainError('NOT_FOUND');
+            return toMembershipRead(row.membership, row.validity, evaluatedAt);
+          }
+          const { memberOn, planOn, memberEffective, planEffective } = this.relationJoins(scope);
+          const [row] = await tx
+            .select({
+              membership: memberships,
+              validity: membershipValiditySelection(evaluatedAt),
+              member: {
+                id: customers.id,
+                organizationId: customers.organizationId,
+                siteId: customers.siteId,
+                firstName: customers.firstName,
+                lastName: customers.lastName,
+              },
+              plan: {
+                id: membershipPlans.id,
+                organizationId: membershipPlans.organizationId,
+                name: membershipPlans.name,
+                price: membershipPlans.price,
+                currency: membershipPlans.currency,
+                durationMonths: membershipPlans.durationMonths,
+              },
+            })
+            .from(memberships)
+            .innerJoin(sites, site)
+            .leftJoin(customers, memberOn)
+            .leftJoin(membershipPlans, planOn)
+            .where(predicate);
 
-    let member: MembershipRelationsRead['member'] = { access: 'denied' };
-    if (memberEffective) {
-      const [row] = await tx
-        .select({
-          id: customers.id,
-          organizationId: customers.organizationId,
-          siteId: customers.siteId,
-          firstName: customers.firstName,
-          lastName: customers.lastName,
-        })
-        .from(customers)
-        .where(
-          and(
-            customerPredicate(scope, customers),
-            eq(customers.id, membership.customerId),
-            eq(customers.organizationId, membership.organizationId),
-            eq(customers.siteId, membership.siteId),
-          ),
-        );
-      member = row ? { access: 'granted', ...row } : { access: 'missing' };
+          if (!row) {
+            throw new CustomerDomainError('NOT_FOUND');
+          }
+
+          const membership = toMembershipRead(row.membership, row.validity, evaluatedAt);
+
+          const member: MembershipRelationsRead['member'] = !memberEffective
+            ? { access: 'denied' }
+            : row.member?.id
+              ? { access: 'granted', ...row.member }
+              : { access: 'missing' };
+          const plan: MembershipRelationsRead['plan'] = !planEffective
+            ? { access: 'denied' }
+            : row.plan?.id
+              ? { access: 'granted', ...row.plan }
+              : { access: 'missing' };
+          return { ...membership, relations: { member, plan } };
+        });
+      });
+    } catch (error) {
+      if (error instanceof CredentialGateReadException) {
+        throw new HttpException(error.getResponse(), error.getStatus());
+      }
+      throw translateCustomerDatabaseError(error);
     }
-
-    let plan: MembershipRelationsRead['plan'] = { access: 'denied' };
-    if (planEffective) {
-      const [row] = await tx
-        .select({
-          id: membershipPlans.id,
-          organizationId: membershipPlans.organizationId,
-          name: membershipPlans.name,
-          price: membershipPlans.price,
-          currency: membershipPlans.currency,
-          durationMonths: membershipPlans.durationMonths,
-        })
-        .from(membershipPlans)
-        .where(
-          and(
-            customerPredicate(scope, membershipPlans),
-            eq(membershipPlans.id, membership.membershipPlanId),
-            eq(membershipPlans.organizationId, membership.organizationId),
-          ),
-        );
-      plan = row ? { access: 'granted', ...row } : { access: 'missing' };
-    }
-
-    return { member, plan };
   }
 }

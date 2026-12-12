@@ -98,6 +98,33 @@ paths:
           headers: *cacheHeaders
           content: {application/json: {schema: {$ref: '#/components/schemas/Period'}}}
         default: {$ref: '#/components/responses/Error'}
+  /membership-periods/{id}/checkout:
+    parameters: *detailParameters
+    get:
+      operationId: getPeriodCheckout
+      description: Period access requires periods.read. The receipt is null without payments.read or a visible current payment, or if the receipt query times out.
+      responses:
+        '200':
+          description: Scoped period and optional checkout receipt.
+          headers: *cacheHeaders
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: false
+                required: [period, receipt]
+                properties:
+                  period: {$ref: '#/components/schemas/Period'}
+                  receipt:
+                    type: [object, 'null']
+                    additionalProperties: false
+                    required: [id, amountMinor, receivedAt, reversed]
+                    properties:
+                      id: {type: string, format: uuid}
+                      amountMinor: {$ref: '#/components/schemas/MinorUnits'}
+                      receivedAt: {type: string, format: date-time}
+                      reversed: {type: boolean}
+        default: {$ref: '#/components/responses/Error'}
   /membership-deadlines/{id}/renewal:
     parameters:
       - {$ref: '#/components/parameters/Organization'}
