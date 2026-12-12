@@ -39,8 +39,36 @@ export async function generatePeriod(
         eq(customers.id, membership.customerId),
       ),
     );
+  const period = await insertPeriod(tx, scope, command, input, previous.hash, membership, member?.status);
+  return readPeriod(tx, scope, period.id);
+}
+
+export async function createInitialPeriod(
+  tx: DatabaseTransaction,
+  scope: CustomerScope,
+  command: CommandIdentity,
+  membership: typeof memberships.$inferSelect,
+  memberStatus: string,
+  exemptReason: string | null,
+) {
+  const periodCommand = { ...command, key: membership.id, operation: 'membership-period.create' };
+  const input = { membershipId: membership.id, periodIndex: 0, exemptReason };
+  const previous = await replay(tx, periodCommand, input);
+  if (previous.resourceId !== undefined) conflict();
+  return insertPeriod(tx, scope, periodCommand, input, previous.hash, membership, memberStatus);
+}
+
+async function insertPeriod(
+  tx: DatabaseTransaction,
+  scope: CustomerScope,
+  command: CommandIdentity,
+  input: CreatePeriod,
+  hash: string,
+  membership: typeof memberships.$inferSelect,
+  memberStatus: string | undefined,
+) {
   if (
-    member?.status !== 'active' ||
+    memberStatus !== 'active' ||
     membership.status === 'cancelled' ||
     membership.status === 'suspended'
   )
@@ -71,6 +99,6 @@ export async function generatePeriod(
       ${startsOn},${endsOnExclusive},${startsOn},${membership.priceMinor.toString()},
       ${zeroPrice ? 'exempt' : 'expected'},${input.exemptReason}) RETURNING id
   `);
-  await recordCommand(tx, command, previous.hash, 'membership_period', row.id);
-  return readPeriod(tx, scope, row.id);
+  await recordCommand(tx, command, hash, 'membership_period', row.id);
+  return { id: row.id, priceMinor: membership.priceMinor.toString() };
 }

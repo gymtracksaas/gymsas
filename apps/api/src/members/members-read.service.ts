@@ -9,9 +9,10 @@ import type { MemberQuery } from '../customer-domain/contracts/requests.js';
 import { type Member, type Page, toMember } from '../customer-domain/contracts/resources.js';
 import { CustomerDomainError } from '../customer-domain/errors/customer-domain.error.js';
 import { translateCustomerDatabaseError } from '../customer-domain/errors/database-errors.js';
-import { assertCustomerPermission, customerPredicate, resolveScope, withCustomerRead } from '../customer-domain/scope/customer-scope.js';
+import { assertCustomerPermission, customerPredicate, readCustomerScope, resolveScope } from '../customer-domain/scope/customer-scope.js';
+import { organizationHeader, uuid } from '../customer-domain/validation/scalars.js';
 import { requireMemberSite } from './member-site-access.js';
-import { literalPrefixPattern } from '../customer-domain/validation/query.js';
+import { displayedMemberNumber, literalPrefixPattern } from '../customer-domain/validation/query.js';
 
 /**
  * `members.read` is the GYM-81 custom-role canary route binding, completed for
@@ -27,7 +28,7 @@ import { literalPrefixPattern } from '../customer-domain/validation/query.js';
 @Injectable()
 export class MembersReadService {
   constructor(
-    private readonly database: DatabaseService,
+    database: DatabaseService,
     private readonly rbacRollout: RbacRolloutState = RbacRolloutState.disabled(),
     private readonly credentialGate: CredentialGateService = new CredentialGateService(database),
   ) {}
@@ -52,17 +53,25 @@ export class MembersReadService {
         if (query.status !== undefined) predicates.push(eq(customers.status, query.status));
         if (query.q !== undefined) {
           const pattern = literalPrefixPattern(query.q);
-          const search = or(
-            sql`${customers.firstName} ILIKE ${pattern} ESCAPE '!'`,
-            sql`${customers.lastName} ILIKE ${pattern} ESCAPE '!'`,
-            sql`${customers.phone} ILIKE ${pattern} ESCAPE '!'`,
-          );
+          const memberNumber = displayedMemberNumber(query.q);
+          const search = memberNumber === undefined
+            ? or(
+                sql`${customers.firstName} ILIKE ${pattern} ESCAPE '!'`,
+                sql`${customers.lastName} ILIKE ${pattern} ESCAPE '!'`,
+                sql`${customers.phone} ILIKE ${pattern} ESCAPE '!'`,
+              )
+            : eq(customers.memberNumber, memberNumber);
           if (search) predicates.push(search);
         }
 
+        if (query.afterId !== undefined) {
+          const anchor = tx.select({ createdAt: customers.createdAt }).from(customers)
+            .where(and(...predicates, eq(customers.id, query.afterId)));
+          predicates.push(sql`(${customers.createdAt}, ${customers.id}) < ((${anchor}), ${query.afterId}::uuid)`);
+        }
         const rows = await tx.select().from(customers).where(and(...predicates))
           .orderBy(desc(customers.createdAt), desc(customers.id))
-          .limit(query.limit + 1).offset(query.offset);
+          .limit(query.limit + 1).offset(query.afterId === undefined ? query.offset : 0);
         const hasMore = rows.length > query.limit;
         return { items: rows.slice(0, query.limit).map(toMember), limit: query.limit, offset: query.offset, hasMore };
       });
@@ -75,16 +84,36 @@ export class MembersReadService {
   }
 
   async get(user: AuthenticatedUser, organizationId: string, memberId: string): Promise<Member> {
-    return withCustomerRead(this.database, user, {
-      organizationHeader: organizationId, resource: 'members',
-      permission: 'members.read',
-      rbacRollout: this.rbacRollout,
-    }, async (tx, scope) => {
-      const [row] = await tx.select().from(customers).where(and(
-        customerPredicate(scope, customers), eq(customers.id, memberId),
-      ));
-      if (!row) throw new CustomerDomainError('NOT_FOUND');
-      return toMember(row);
-    });
+    return this.getForRequest(user, () => ({
+      organizationId: organizationHeader(organizationId),
+      memberId: uuid(memberId),
+    }));
+  }
+
+  async getForRequest(
+    user: AuthenticatedUser,
+    input: () => { organizationId: string; memberId: string },
+  ): Promise<Member> {
+    try {
+      return await this.credentialGate.withAllowedIdentityRead(user, async (tx) => {
+        const { organizationId, memberId } = input();
+        return readCustomerScope(tx, user, {
+          organizationHeader: organizationId, resource: 'members',
+          permission: 'members.read',
+          rbacRollout: this.rbacRollout,
+        }, async (tx, scope) => {
+          const [row] = await tx.select().from(customers).where(and(
+            customerPredicate(scope, customers), eq(customers.id, memberId),
+          ));
+          if (!row) throw new CustomerDomainError('NOT_FOUND');
+          return toMember(row);
+        });
+      });
+    } catch (error) {
+      if (error instanceof CredentialGateReadException) {
+        throw new HttpException(error.getResponse(), error.getStatus());
+      }
+      throw translateCustomerDatabaseError(error);
+    }
   }
 }

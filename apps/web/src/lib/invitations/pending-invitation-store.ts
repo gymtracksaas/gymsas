@@ -1,43 +1,21 @@
-/**
- * PendingInvitationStore — the single, browser-only home for a raw staff
- * invitation token between "the invitee opened the link" and "the invitation
- * was accepted (or terminally rejected)".
- *
- * Storage-mechanism independent on purpose. The production adapter is
- * short-lived namespaced `localStorage`, because email confirmation opens the
- * app in a NEW TAB and `sessionStorage` would not survive that hop; but every
- * caller depends only on the interface below, so the adapter can be swapped
- * (cookie, IndexedDB, none) without touching the invite / signup / start flow.
- * GYM-30 hosted evidence is what decides whether the adapter should change.
- *
- * Invariants:
- * - The token never leaves browser storage: it is never rendered into server
- *   HTML, never placed in a URL query string, never synchronized remotely, and
- *   never logged.
- * - The token's lexical shape is checked for UX only; the NestJS API stays
- *   authoritative.
- * - Stale state (expired or unreadable) is removed on read, so a token cannot
- *   linger past its TTL.
- * - Clearing is a decision of the caller, driven by the API outcome. The store
- *   itself has no knowledge of invitation business rules.
- */
-
 import { isLexicallyValidInvitationToken } from "./token.ts";
 
 /** Versioned key: a future shape change bumps the suffix and orphans old data. */
 export const PENDING_INVITATION_STORAGE_KEY = "gymtrack:pending-invitation:v1";
 
+export function purgeLegacyPendingInvitationRecord(storage: {
+  removeItem(key: string): void;
+}): void {
+  try {
+    storage.removeItem(PENDING_INVITATION_STORAGE_KEY);
+  } catch {
+    return;
+  }
+}
+
 /** Schema version of the stored record. */
 export const PENDING_INVITATION_RECORD_VERSION = 1;
 
-/**
- * Pending state lifetime.
- *
- * This is NOT the invitation's own expiry (the API decides that, 72h at
- * issue). This only has to outlive a signup → "check your email" → open the
- * confirmation link in a new tab → land back on `/start` round trip, while
- * keeping the exposure window short. One hour is deliberately conservative.
- */
 export const PENDING_INVITATION_TTL_MS = 60 * 60 * 1000;
 
 /** Minimal synchronous Web Storage surface, so the adapter stays swappable. */

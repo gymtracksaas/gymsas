@@ -1,3 +1,4 @@
+import { CredentialGateExempt } from '../auth/auth.module.js';
 import { BadRequestException, Body, Controller, Get, Headers, Param, Patch, Post, Req } from '@nestjs/common';
 import type { Request } from 'express';
 import type { AuthenticatedUser } from '../auth/auth-user.js';
@@ -22,10 +23,10 @@ function siteInput(body: unknown) {
 export class SitesController {
   constructor(private readonly sites: SitesService) {}
 
+  @CredentialGateExempt()
   @Get()
   list(@CurrentUser() user: AuthenticatedUser, @Headers('x-organization-id') organization: unknown, @Req() request: Request) {
-    queryRecord(rawCustomerQuery(request.originalUrl), []);
-    return this.sites.list(user, organization);
+    return this.sites.list(user, organization, () => queryRecord(rawCustomerQuery(request.originalUrl), []));
   }
 
   @Post()

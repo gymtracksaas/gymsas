@@ -98,6 +98,33 @@ paths:
           headers: *cacheHeaders
           content: {application/json: {schema: {$ref: '#/components/schemas/Period'}}}
         default: {$ref: '#/components/responses/Error'}
+  /membership-periods/{id}/checkout:
+    parameters: *detailParameters
+    get:
+      operationId: getPeriodCheckout
+      description: Period access requires periods.read. The receipt is null without payments.read or a visible current payment, or if the receipt query times out.
+      responses:
+        '200':
+          description: Scoped period and optional checkout receipt.
+          headers: *cacheHeaders
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: false
+                required: [period, receipt]
+                properties:
+                  period: {$ref: '#/components/schemas/Period'}
+                  receipt:
+                    type: [object, 'null']
+                    additionalProperties: false
+                    required: [id, amountMinor, receivedAt, reversed]
+                    properties:
+                      id: {type: string, format: uuid}
+                      amountMinor: {$ref: '#/components/schemas/MinorUnits'}
+                      receivedAt: {type: string, format: date-time}
+                      reversed: {type: boolean}
+        default: {$ref: '#/components/responses/Error'}
   /membership-deadlines/{id}/renewal:
     parameters:
       - {$ref: '#/components/parameters/Organization'}
@@ -193,7 +220,7 @@ paths:
         it settles, and the state it reports is derived from that period's
         settlement. A caller without periods.read is denied rather than
         served an empty list.
-        recordedByAuthUserId filters by the assistant who collected the cash.
+        recordedByAuthUserId filters by the person who collected the cash.
         receivedFrom/receivedTo bound the collection date of received_at in the
         collected site's timezone; they are distinct from the coverage filters
         dateFrom/dateTo, which select the associated membership coverage.
@@ -505,11 +532,14 @@ components:
         recordedBy:
           type: object
           additionalProperties: false
-          description: The collector's staff email is reported only when the caller can read that staff directory row; otherwise it is null.
-          required: [id, email]
+          description: Staff profile fields are returned only when the caller can read the corresponding organization-scoped staff row.
+          required: [id, email, displayName, role, identified]
           properties:
             id: {type: string, format: uuid}
             email: {type: [string, 'null']}
+            displayName: {type: [string, 'null']}
+            role: {type: [string, 'null'], enum: [owner, manager, null]}
+            identified: {type: boolean}
         reversal:
           type: [object, 'null']
           required: [id, organizationId, paymentId, reversedByAuthUserId, reason, reversedAt]

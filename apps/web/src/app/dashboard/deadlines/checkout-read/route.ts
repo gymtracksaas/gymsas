@@ -1,5 +1,5 @@
 import { createCustomerApiRequester } from "@/lib/api/customer-api";
-import { checkoutPeriod, invalid, message, receipt, record, safeId } from "../checkout-response";
+import { checkoutPeriod, invalid, message, linkedReceipt, record, safeId } from "../checkout-response";
 import { canCollectCash, canReadCashReceipts, canRenewWithCollect } from "../contracts";
 import { parseRenewalOptions } from "../renewal-contract";
 
@@ -17,26 +17,33 @@ async function readCheckout(input: unknown, signal: AbortSignal) {
   if (kind !== "cash") return invalid;
 
   const period = await request({ organizationId, signal, authorizeOrganization: organization => canCollectCash(organization) || canReadCashReceipts(organization),
-    path: "/membership-periods/" + id,
+    path: "/membership-periods/" + id + "/checkout",
     validateResponse(value) {
-      const row = record(value);
+      const payload = record(value);
+      const row = record(payload.period);
       if (row.id !== id) throw Error("Wrong period");
-      return checkoutPeriod({ timeZone: row.timezone, amount: row.priceMinor, from: row.startsOn, until: row.endsOnExclusive,
-        paymentId: row.paymentId, state: row.state });
+      return { period: checkoutPeriod({ timeZone: row.timezone, amount: row.priceMinor, from: row.startsOn, until: row.endsOnExclusive,
+        paymentId: row.paymentId, state: row.state }), receipt: payload.receipt };
     },
   });
   if (!period.ok) return message(period);
 
-  const paymentId = period.data.paymentId;
-  const saved = paymentId ? message(await request({ organizationId, signal, authorizeOrganization: canReadCashReceipts,
-    path: "/payments/" + paymentId, validateResponse(value) {
-      const parsed = receipt(value);
-      if (parsed.id !== paymentId) throw Error("Wrong receipt");
-      return parsed;
-    },
-  })) : null;
-
-  return { ok: true as const, kind, period: period.data, receipt: saved };
+  const { paymentId } = period.data.period;
+  let saved = null;
+  if (paymentId) {
+    if (!canReadCashReceipts(period.organization)) {
+      saved = message({ ok: false, failure: "forbidden" });
+    } else if (period.data.receipt === null) {
+      saved = { ok: false as const, message: "Reçu indisponible. Rouvrez la fiche pour réessayer." };
+    } else {
+      try {
+        saved = { ok: true as const, data: linkedReceipt(period.data.receipt, paymentId) };
+      } catch {
+        saved = message({ ok: false, failure: "contract-error" });
+      }
+    }
+  }
+  return { ok: true as const, kind, period: period.data.period, receipt: saved };
 }
 
 export async function POST(request: Request) {

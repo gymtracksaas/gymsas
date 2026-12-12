@@ -248,7 +248,7 @@ def validate_customer():
     def params(path, method):
         return sorted(resolve(p)["name"] for p in doc["paths"][path][method].get("parameters", []))
 
-    check(params("/members", "get") == ["limit", "offset", "q", "siteId", "status"],
+    check(params("/members", "get") == ["afterId", "limit", "offset", "q", "siteId", "status"],
           f"member list query keys: {params('/members', 'get')}")
     check(params("/membership-plans", "get") == ["isActive", "limit", "offset", "q"],
           f"plan list query keys: {params('/membership-plans', 'get')}")

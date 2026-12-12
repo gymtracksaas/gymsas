@@ -29,19 +29,19 @@ export function LedgerCollectorCombobox({
         body: JSON.stringify({ organizationId, query, offset: page * COLLECTOR_SEARCH_LIMIT }),
         signal,
       });
-      if (!response.ok) throw new Error("La recherche d’assistants est indisponible.");
+      if (!response.ok) throw new Error("La recherche d’encaisseurs est indisponible.");
       const payload: unknown = await response.json();
       const outcome = parseCollectorSearchOutcome(payload);
-      if (!outcome) throw new Error("La recherche d’assistants est indisponible.");
+      if (!outcome) throw new Error("La recherche d’encaisseurs est indisponible.");
       if (!outcome.ok) throw new Error(outcome.message);
       return { items: outcome.items, hasMore: outcome.hasMore };
     },
     [organizationId],
   );
 
-  const pinnedOptions = [{ value: "", label: "Tous les assistants", detail: "Sans filtre par assistant" }];
+  const pinnedOptions = [{ value: "", label: "Tous les encaisseurs", detail: "Sans filtre par encaisseur" }];
   if (selectedAuthUserId) {
-    pinnedOptions.push({ value: selectedAuthUserId, label: selectedLabel, detail: "Assistant sélectionné" });
+    pinnedOptions.push({ value: selectedAuthUserId, label: selectedLabel, detail: "Encaisseur sélectionné" });
   }
 
   return (
@@ -50,14 +50,14 @@ export function LedgerCollectorCombobox({
       <AsyncCombobox
         value={selectedAuthUserId ?? ""}
         label="Encaissé par"
-        placeholder="Rechercher un assistant"
-        triggerLabel="Afficher les assistants"
-        unavailable="La recherche d’assistants est indisponible."
+        placeholder="Rechercher un encaisseur"
+        triggerLabel="Afficher les encaisseurs"
+        unavailable="La recherche d’encaisseurs est indisponible."
         retryLabel="Réessayer"
-        moreLabel="Afficher plus d’assistants"
-        loadingLabel="Chargement des assistants…"
-        countLabel={(count) => count === 1 ? "1 assistant" : `${count} assistants`}
-        emptyLabel={(query) => query ? `Aucun assistant ne correspond à « ${query} ».` : "Aucun assistant disponible."}
+        moreLabel="Afficher plus d’encaisseurs"
+        loadingLabel="Chargement des encaisseurs…"
+        countLabel={(count) => count === 1 ? "1 encaisseur" : `${count} encaisseurs`}
+        emptyLabel={(query) => query ? `Aucun encaisseur ne correspond à « ${query} ».` : "Aucun encaisseur disponible."}
         load={load}
         pinnedOptions={pinnedOptions}
         onValueChange={(value) => liveFilterForm?.commitField("recordedByAuthUserId", value ?? "")}

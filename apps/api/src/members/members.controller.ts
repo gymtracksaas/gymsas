@@ -28,10 +28,12 @@ export class MembersController {
   }
 
   @Get(':memberId')
+  @CredentialGateExempt()
   get(@CurrentUser() user: AuthenticatedUser, @Headers('x-organization-id') rawOrganizationId: unknown, @Param('memberId') rawMemberId: unknown) {
-    const organizationId = organizationHeader(rawOrganizationId);
-    const memberId = uuid(rawMemberId);
-    return this.reads.get(user, organizationId, memberId);
+    return this.reads.getForRequest(user, () => ({
+      organizationId: organizationHeader(rawOrganizationId),
+      memberId: uuid(rawMemberId),
+    }));
   }
 
   @Post()

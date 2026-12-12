@@ -177,6 +177,16 @@ describe('Member HTTP API through real restricted-role PostgreSQL', () => {
     }
   });
 
+  it('checks credentials and looks up a missing detail in one identity transaction', async () => {
+    const identity = vi.spyOn(database, 'withIdentity');
+    try {
+      await api().get('/members/ffffffff-ffff-4fff-8fff-ffffffffffff').expect(404);
+      expect(identity).toHaveBeenCalledTimes(1);
+    } finally {
+      identity.mockRestore();
+    }
+  });
+
   it('admits a fresh credential through the real gate', async () => {
     const issued = new Date(Date.now() - 60_000);
     const cutoff = new Date(Date.now() - 30_000);
@@ -430,6 +440,25 @@ describe('Member HTTP API through real restricted-role PostgreSQL', () => {
     expect(emailOnly.body.items).toEqual([]);
   });
 
+  it('finds an exact displayed member number within the authorized organization and site', async () => {
+    const rows = await admin`SELECT id, member_number::text AS number FROM app.customers
+      WHERE id IN (${id(50)}, ${id(51)}, ${id(52)}, ${id(54)})`;
+    const memberNumber = (memberId: string) => {
+      const found = rows.find((row) => row.id === memberId);
+      if (!found) throw new Error('Missing synthetic member');
+      return 'GT-' + String(found.number).padStart(6, '0');
+    };
+    const visible = memberNumber(id(50));
+    const response = await api().get('/members').query({ q: '  ' + visible.toLowerCase() + '  ' }).expect(200);
+    expect(response.body.items.map((member: { id: string }) => member.id)).toEqual([id(50)]);
+    expect((await api().get('/members').query({ q: 'GT-9999999999999999999' }).expect(200)).body.items).toEqual([]);
+    expect((await api().get('/members').query({ q: visible, status: 'inactive' }).expect(200)).body.items).toEqual([]);
+    expect((await api('manager').get('/members').query({ q: memberNumber(id(51)) }).expect(200)).body.items).toEqual([]);
+    expect((await api().get('/members').query({ q: memberNumber(id(52)) }).expect(200)).body.items).toEqual([]);
+    const inactive = await api().get('/members').query({ q: memberNumber(id(54)), status: 'inactive' }).expect(200);
+    expect(inactive.body.items.map((member: { id: string }) => member.id)).toEqual([id(54)]);
+  });
+
   it('applies status and site filters under scope and returns limit+1 hasMore without total', async () => {
     const page = await api().get('/members?limit=1&offset=0').expect(200);
     expect(page.body).toMatchObject({ limit: 1, offset: 0, hasMore: true });
@@ -437,6 +466,14 @@ describe('Member HTTP API through real restricted-role PostgreSQL', () => {
     expect(exhausted.body).toMatchObject({ items: [], limit: 1, offset: 100000, hasMore: false });
     expect(Object.hasOwn(page.body, 'total')).toBe(false);
     const ordered = await api().get('/members?limit=100').expect(200);
+    const next = await api().get('/members').query({
+      limit: 1, offset: 90000, afterId: page.body.items[0].id,
+    }).expect(200);
+    expect(next.body.items).toEqual(ordered.body.items.slice(1, 2));
+    expect(next.body.offset).toBe(90000);
+    const hidden = await api('manager').get('/members').query({ afterId: id(51) }).expect(200);
+    expect(hidden.body.items).toEqual([]);
+    await api().get('/members?afterId=invalid').expect(400);
     const seeded = ordered.body.items.map((item: { id: string }) => item.id)
       .filter((memberId: string) => [id(50), id(51), id(54), id(55), id(56), id(57)].includes(memberId));
     expect(seeded).toEqual([...seeded].sort().reverse());

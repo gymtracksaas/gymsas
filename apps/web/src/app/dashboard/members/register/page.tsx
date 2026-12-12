@@ -5,9 +5,8 @@ import { ActionLink, actionClass } from "@/components/actions";
 import { EmptyState } from "@/components/empty-state";
 import { Card } from "@/components/ui/card";
 import { createCustomerApiRequester } from "@/lib/api/customer-api";
-import { getMeContext } from "@/lib/api/me-context";
 import { validatePlanPage } from "../../memberships/contracts";
-import { canRegisterAndCollect } from "../../deadlines/contracts";
+import { canCollectCash, canRegisterAndCollect } from "../../deadlines/contracts";
 import { checkoutCapabilities } from "../../deadlines/checkout-capabilities";
 import { CheckoutWorkspace } from "../../deadlines/checkout-workspace";
 import { RegisterCollectForm } from "../_components/register-collect-form";
@@ -23,12 +22,19 @@ const PATH = "/dashboard/members/register";
 
 export default async function RegisterCollectPage({ searchParams }: { searchParams: Promise<{ organization?: string | string[] }> }) {
   const params = await searchParams;
-  const selection = await selectedOrganization(params.organization, PATH);
+  const requester = createCustomerApiRequester();
+  const selection = await selectedOrganization(params.organization, PATH, requester);
   if ("failure" in selection) return <MemberFailure failure={selection.failure} />;
   if (typeof selection.organizationId !== "string") return <MemberFailure failure="validation" />;
   const organizationId = selection.organizationId;
 
-  const result = await getMeContext();
+  const plans = requester({
+    path: `/membership-plans?limit=${PLAN_LIMIT}&offset=0&isActive=true`,
+    organizationId,
+    authorizeOrganization: canRegisterAndCollect,
+    validateResponse: (value) => validatePlanPage(value, { limit: PLAN_LIMIT, offset: 0 }),
+  });
+  const result = await requester.getContext();
   if (!result.ok) {
     if (result.reason === "unauthenticated") redirect("/login");
     if (result.reason === "forbidden") redirect("/no-access");
@@ -43,9 +49,11 @@ export default async function RegisterCollectPage({ searchParams }: { searchPara
   if (!canRegisterAndCollect(organization)) {
     const reason = organization.status !== "active"
       ? "This organization is read-only while it is not active."
-      : organization.role === "custom"
-        ? "This role does not include member registration with cash collection."
-        : "No active authorized site is available for registration.";
+      : !canCollectCash(organization)
+        ? "Your role does not include cash collection. Ask the gym owner to check your role permissions."
+        : organization.role === "custom"
+          ? "This role does not include member registration with cash collection. Ask the gym owner to check your role permissions."
+          : "No active authorized site is available for registration. Ask the gym owner to check your site access.";
     return (
       <MembersWorkspace organization={organization} trail={trail}>
         <section aria-labelledby="register-state-heading" className="flex flex-col gap-3">
@@ -55,18 +63,16 @@ export default async function RegisterCollectPage({ searchParams }: { searchPara
           <p className="max-w-3xl text-[15px] leading-relaxed text-muted-foreground">{reason}</p>
         </section>
         <Card className="gap-4 rounded-2xl p-5">
-          <ActionLink emphasis="secondary" href={listHref}>Back to Members</ActionLink>
+          <div className="flex flex-wrap gap-3">
+            <ActionLink emphasis="secondary" href={listHref}>Back to Members</ActionLink>
+            <ActionLink emphasis="secondary" href="/dashboard">Back to dashboard</ActionLink>
+          </div>
         </Card>
       </MembersWorkspace>
     );
   }
 
-  const requester = createCustomerApiRequester();
-  const plansResult = await requester({
-    path: `/membership-plans?limit=${PLAN_LIMIT}&offset=0&isActive=true`,
-    organizationId,
-    validateResponse: (value) => validatePlanPage(value, { limit: PLAN_LIMIT, offset: 0 }),
-  });
+  const plansResult = await plans;
   if (!plansResult.ok) {
     if (plansResult.failure === "unauthenticated") redirect("/login");
     return <MemberFailure failure={plansResult.failure} />;

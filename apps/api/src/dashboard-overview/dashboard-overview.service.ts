@@ -27,7 +27,7 @@ export class DashboardOverviewService {
     private readonly financial: FinancialReadService,
   ) {}
 
-  read(
+  async read(
     user: AuthenticatedUser,
     organization: unknown,
     requestUrl: string,
@@ -35,7 +35,7 @@ export class DashboardOverviewService {
     start: () => void,
     write: (section: object) => Promise<void>,
   ) {
-    return this.credentialGate.withAllowedIdentityRead(user, async (tx) => {
+    const finalSection = await this.credentialGate.withAllowedIdentityRead(user, async (tx) => {
       const organizationId = organizationHeader(organization);
       queryRecord(rawCustomerQuery(requestUrl), []);
       signal.throwIfAborted();
@@ -50,11 +50,12 @@ export class DashboardOverviewService {
         const upcoming = await readSection(tx, signal, 'dashboard_upcoming', (section) => this.deadlines.readPage(section, scope, { view: 'upcoming' }, deadlinePage));
         await write({ upcoming: upcoming ?? null });
         const expired = await readSection(tx, signal, 'dashboard_expired', (section) => this.deadlines.readPage(section, scope, { view: 'expired' }, deadlinePage));
+        if (!canReadCash) return { expired: expired ?? null };
         await write({ expired: expired ?? null });
       }
       if (canReadCash) {
         const summary = await readSection(tx, signal, 'dashboard_cash_summary', (section) => this.financial.readSummary(section, scope));
-        await write({ summary: summary ?? null });
+        return { summary: summary ?? null };
       }
     }, {
       acquisitionTimeoutMs: 2_000,
@@ -62,6 +63,8 @@ export class DashboardOverviewService {
       lockTimeoutMs: 2_000,
       signal,
     });
+    signal.throwIfAborted();
+    if (finalSection) await write(finalSection);
   }
 }
 

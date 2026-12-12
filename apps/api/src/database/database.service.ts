@@ -38,8 +38,11 @@ export type IdentityReadBudget = {
 
 @Injectable()
 export class DatabaseService implements OnModuleDestroy {
+  private admission?: ReadAdmission;
   private readonly client: ReturnType<typeof postgres>;
 
+  private readonly readDb: ReturnType<typeof drizzle>;
+  private readonly snapshotDb: ReturnType<typeof drizzle>;
   readonly db: ReturnType<typeof drizzle>;
 
   constructor(private readonly configService: ConfigService) {
@@ -48,6 +51,18 @@ export class DatabaseService implements OnModuleDestroy {
     this.client = postgres(databaseUrl, { ...RUNTIME_DATABASE_CLIENT_OPTIONS });
 
     this.db = drizzle(this.client, { schema });
+    this.readDb = this.readOnlyDatabase('read only');
+    this.snapshotDb = this.readOnlyDatabase('isolation level repeatable read read only');
+  }
+
+  private readOnlyDatabase(mode: 'read only' | 'isolation level repeatable read read only') {
+    const client = new Proxy(this.client, {
+      get(target, key: keyof postgres.Sql) {
+        if (key !== 'begin') return target[key];
+        return <T>(work: (connection: postgres.TransactionSql) => Promise<T>) => target.begin(mode, work);
+      },
+    });
+    return drizzle(client, { schema });
   }
 
   // Only call with identity returned by the server JWT verifier. Every query
@@ -61,20 +76,21 @@ export class DatabaseService implements OnModuleDestroy {
     return runTimedDatabaseTransaction<T, DatabaseTransaction>(
       'identity_read',
       (callback) => {
-        const transaction = (work: typeof callback) =>
-          this.db.transaction(work, { accessMode: 'read only', isolationLevel });
-        return budget ? withReadAcquisitionBudget(transaction, callback, budget) : transaction(callback);
+        const database = isolationLevel ? this.snapshotDb : this.readDb;
+        const transaction = (work: typeof callback) => database.transaction(work);
+        return (this.admission ??= new ReadAdmission()).run(transaction, callback, budget);
       },
       async (tx) => {
         await runObservedDatabaseTransaction('identity_bind', async () => {
           if (budget) {
             await tx.execute(sql`
               SELECT set_config('gymtrack.auth_user_id', ${authUserId}, true),
+                set_config('jit', 'off', true),
                 set_config('statement_timeout', ${String(budget.statementTimeoutMs)}, true),
                 set_config('lock_timeout', ${String(budget.lockTimeoutMs)}, true)
             `);
           } else {
-            await tx.execute(sql`SELECT set_config('gymtrack.auth_user_id', ${authUserId}, true)`);
+            await tx.execute(sql`SELECT set_config('gymtrack.auth_user_id', ${authUserId}, true), set_config('jit', 'off', true)`);
           }
         });
         budget?.signal.throwIfAborted();
@@ -127,6 +143,37 @@ export class DatabaseService implements OnModuleDestroy {
 
   async checkReadiness(): Promise<DatabaseReadiness> {
     const result = await this.client`
+      WITH credential_gate_probe AS MATERIALIZED (
+        SELECT auth_user_id, generation, state, organization_id, operation_id,
+          staff_operation_id, issued_at, expires_at, invalid_before, completed_at,
+          revoked_at, mutation_id, mutation_kind, mutation_status,
+          mutation_generation, created_at, updated_at
+        FROM private.credential_gates WHERE false
+      ),
+      role_revision_probe AS MATERIALIZED (
+        SELECT edit_revision FROM app.staff_roles WHERE false
+      ),
+      role_edit_intent_probe AS MATERIALIZED (
+        SELECT id, organization_id, role_id, actor_auth_user_id,
+          source_revision, proposed_permissions, impact_snapshot, expires_at,
+          consumed_at, created_at FROM private.staff_role_edit_intents WHERE false
+      ),
+      staff_creation_probe AS MATERIALIZED (
+        SELECT id, organization_id, actor_auth_user_id, reserved_principal_id,
+          auth_user_id, idempotency_key_hash, request_fingerprint, display_name,
+          contact_email, custom_role_id, site_ids, status, attempt, fence,
+          lease_expires_at, failure_code, credential_generation, created_at, updated_at
+        FROM private.staff_provisioning_operations WHERE false
+      ),
+      assignment_revision_probe AS MATERIALIZED (
+        SELECT assignment_revision FROM app.staff_memberships WHERE false
+      ),
+      assignment_intent_probe AS MATERIALIZED (
+        SELECT id, organization_id, staff_membership_id, actor_auth_user_id,
+          source_revision, custom_role_id, site_ids, role_permission_fingerprint,
+          expires_at, consumed_at, created_at
+        FROM private.staff_assignment_edit_intents WHERE false
+      )
       SELECT current_user, session_user, r.rolsuper, r.rolbypassrls,
         row_security_active('app.organizations'::regclass) AS organizations_rls,
         (SELECT count(*) = 7 AND bool_and(
@@ -154,65 +201,40 @@ export class DatabaseService implements OnModuleDestroy {
          FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace
          WHERE n.nspname = 'private' AND c.relname = 'staff_assignment_edit_intents'
            AND c.relkind IN ('r', 'p')) AS assignment_edit_rls,
+        (SELECT c.relrowsecurity AND c.relforcerowsecurity AND row_security_active(c.oid)
+           AND NOT pg_has_role(current_user, c.relowner, 'MEMBER')
+         FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace
+         WHERE n.nspname = 'private' AND c.relname = 'staff_provisioning_operations'
+           AND c.relkind IN ('r', 'p')) AS staff_creation_rls,
+        has_function_privilege(current_user,
+          'private.owner_first_site(integer,bigint,text,text)', 'EXECUTE')
+          AND has_function_privilege(current_user,
+            'private.legacy_invitation_account_eligible(text,text)', 'EXECUTE')
+          AND has_function_privilege(current_user,
+            'private.credential_onboarding_organization_status()', 'EXECUTE')
+          AND NOT has_any_column_privilege(current_user,
+            'private.staff_invitations', 'INSERT')
+          AND EXISTS (SELECT 1 FROM pg_policies WHERE schemaname = 'app'
+            AND tablename = 'sites' AND policyname = 'sites_post_onboarding_insert'
+            AND permissive = 'RESTRICTIVE' AND cmd = 'INSERT') AS onboarding_cutover_allowed,
         EXISTS (SELECT 1 FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace
           WHERE n.nspname = 'app' AND c.relname IN
             ('organizations', 'sites', 'staff_memberships', 'site_assignments',
              'customers', 'membership_plans', 'memberships')
-            AND pg_has_role(current_user, c.relowner, 'MEMBER')) AS owns_business_tables
+            AND pg_has_role(current_user, c.relowner, 'MEMBER')) AS owns_business_tables,
+        (SELECT count(*) FROM credential_gate_probe) AS credential_gate_probe_rows,
+        (SELECT count(*) FROM role_revision_probe) AS role_revision_probe_rows,
+        (SELECT count(*) FROM role_edit_intent_probe) AS role_edit_intent_probe_rows,
+        (SELECT count(*) FROM staff_creation_probe) AS staff_creation_probe_rows,
+        (SELECT count(*) FROM assignment_revision_probe) AS assignment_revision_probe_rows,
+        (SELECT count(*) FROM assignment_intent_probe) AS assignment_intent_probe_rows
       FROM pg_roles r WHERE r.rolname = current_user
     `;
     const role = result[0];
     if (!role) {
       throw new Error('Database readiness query returned no role');
     }
-    // Every protected request reads this table. A zero-row projection checks
-    // the mapped columns and runtime SELECT privileges without reading identities.
-    // Missing schema or privileges must stay unready, never unlock the gate.
-    await this.db
-      .select()
-      .from(schema.credentialGates)
-      .where(sql`false`);
-    // GYM-84's Owner permission-edit transaction reads the edit intent and
-    // the role revision. Probe those exact projections without reading rows;
-    // this checks the required schema and runtime SELECT grants without
-    // widening the reviewed column-scoped SELECT contract.
-    await this.client`SELECT edit_revision FROM app.staff_roles WHERE false`;
-    await this.client`SELECT id, organization_id, role_id, actor_auth_user_id,
-      source_revision, proposed_permissions, impact_snapshot, expires_at,
-      consumed_at, created_at FROM private.staff_role_edit_intents WHERE false`;
-    await this.client`SELECT id, organization_id, actor_auth_user_id, reserved_principal_id,
-      auth_user_id, idempotency_key_hash, request_fingerprint, display_name,
-      contact_email, custom_role_id, site_ids, status, attempt, fence,
-      lease_expires_at, failure_code, credential_generation, created_at, updated_at
-      FROM private.staff_provisioning_operations WHERE false`;
-    const [staffCreation] = await this.client`
-      SELECT c.relrowsecurity AND c.relforcerowsecurity AND row_security_active(c.oid)
-        AND NOT pg_has_role(current_user, c.relowner, 'MEMBER') AS allowed
-      FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace
-      WHERE n.nspname = 'private' AND c.relname = 'staff_provisioning_operations'
-        AND c.relkind IN ('r', 'p')
-    `;
-    // GYM-89's reassignment transaction reads the membership revision and the
-    // actor-bound intent. Probe the exact projections without reading rows.
-    await this.client`SELECT assignment_revision FROM app.staff_memberships WHERE false`;
-    await this.client`SELECT id, organization_id, staff_membership_id, actor_auth_user_id,
-      source_revision, custom_role_id, site_ids, role_permission_fingerprint,
-      expires_at, consumed_at, created_at
-      FROM private.staff_assignment_edit_intents WHERE false`;
-    const [firstSite] = await this.client`
-      SELECT has_function_privilege(current_user,
-        'private.owner_first_site(integer,bigint,text,text)', 'EXECUTE')
-        AND has_function_privilege(current_user,
-          'private.legacy_invitation_account_eligible(text,text)', 'EXECUTE')
-        AND has_function_privilege(current_user,
-          'private.credential_onboarding_organization_status()', 'EXECUTE')
-        AND NOT has_any_column_privilege(current_user,
-          'private.staff_invitations', 'INSERT')
-        AND EXISTS (SELECT 1 FROM pg_policies WHERE schemaname = 'app'
-          AND tablename = 'sites' AND policyname = 'sites_post_onboarding_insert'
-          AND permissive = 'RESTRICTIVE' AND cmd = 'INSERT') AS allowed
-    `;
-    if (firstSite?.allowed !== true) throw new Error('Onboarding cutover schema is unavailable');
+    if (role.onboarding_cutover_allowed !== true) throw new Error('Onboarding cutover schema is unavailable');
     return {
       connection: 'available',
       runtimeRoleMatchesSessionUser: role.current_user === role.session_user,
@@ -226,7 +248,7 @@ export class DatabaseService implements OnModuleDestroy {
       businessTablesRlsActive: role.business_rls === true,
       credentialGateSchemaReady: role.credential_gate_rls === true,
       roleEditSchemaReady: role.role_edit_rls === true,
-      staffCreationSchemaReady: staffCreation?.allowed === true,
+      staffCreationSchemaReady: role.staff_creation_rls === true,
       assignmentEditSchemaReady: role.assignment_edit_rls === true,
     };
   }
@@ -240,32 +262,67 @@ export type DatabaseTransaction = Parameters<
   Parameters<DatabaseService['db']['transaction']>[0]
 >[0];
 
-async function withReadAcquisitionBudget<T>(
-  transaction: (work: (tx: DatabaseTransaction) => Promise<T>) => Promise<T>,
-  work: (tx: DatabaseTransaction) => Promise<T>,
-  budget: IdentityReadBudget,
-): Promise<T> {
-  const deadline = performance.now() + budget.acquisitionTimeoutMs;
-  const signal = AbortSignal.any([budget.signal, AbortSignal.timeout(budget.acquisitionTimeoutMs)]);
-  signal.throwIfAborted();
+class ReadAdmission {
+  private active = 0;
+  private readonly waiting = new Set<() => void>();
 
-  let rejectAcquisition!: (reason: unknown) => void;
-  const acquisition = new Promise<never>((_, reject) => {
-    rejectAcquisition = reject;
-  });
-  const onAbort = () => rejectAcquisition(signal.reason);
-  signal.addEventListener('abort', onAbort, { once: true });
-  try {
-    return await Promise.race([
-      acquisition,
-      transaction((tx) => {
-        signal.removeEventListener('abort', onAbort);
-        signal.throwIfAborted();
-        if (performance.now() >= deadline) throw new Error('Read acquisition deadline exceeded');
-        return work(tx);
-      }),
-    ]);
-  } finally {
-    signal.removeEventListener('abort', onAbort);
+  async run<T>(
+    transaction: (work: (tx: DatabaseTransaction) => Promise<T>) => Promise<T>,
+    work: (tx: DatabaseTransaction) => Promise<T>,
+    budget?: IdentityReadBudget,
+  ): Promise<T> {
+    const timeoutMs = budget?.acquisitionTimeoutMs ?? 5_000;
+    const deadline = performance.now() + timeoutMs;
+    const signal = budget?.signal;
+    signal?.throwIfAborted();
+    const timedOut = () => Object.assign(new Error('Read acquisition deadline exceeded'), { code: 'ETIMEDOUT' });
+    if (this.waiting.size >= 32) throw timedOut();
+    return new Promise<T>((resolve, reject) => {
+      const cleanup = () => {
+        clearTimeout(timer);
+        signal?.removeEventListener('abort', cancel);
+        this.waiting.delete(start);
+      };
+      let expired = false;
+      const cancel = () => {
+        expired = true;
+        cleanup();
+        reject(signal?.reason ?? timedOut());
+      };
+      const start = () => {
+        this.waiting.delete(start);
+        if (expired || performance.now() >= deadline) {
+          cancel();
+          this.resume();
+          return;
+        }
+        this.active++;
+        const run = async () => {
+          try {
+            resolve(await transaction((tx) => {
+              cleanup();
+              signal?.throwIfAborted();
+              if (expired || performance.now() >= deadline) throw timedOut();
+              return work(tx);
+            }));
+          } catch (error) {
+            reject(error);
+          } finally {
+            cleanup();
+            this.active--;
+            this.resume();
+          }
+        };
+        void run();
+      };
+      const timer = setTimeout(cancel, timeoutMs);
+      signal?.addEventListener('abort', cancel, { once: true });
+      if (this.active < RUNTIME_DATABASE_CLIENT_OPTIONS.max) start();
+      else this.waiting.add(start);
+    });
+  }
+
+  private resume() {
+    this.waiting.values().next().value?.();
   }
 }

@@ -425,6 +425,9 @@ describe('financial route contract over HTTP (GYM-93)', () => {
           recordedBy: {
             id: authUserId,
             email: 'collector@example.test',
+            displayName: null,
+            role: null,
+            identified: false,
           },
           reversal: {
             id: reversalId,

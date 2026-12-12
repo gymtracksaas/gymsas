@@ -7,6 +7,7 @@ import { createCustomerApiRequester, requestCustomerApi } from "@/lib/api/custom
 import type { MeContextOrganization } from "@/lib/api/me-context";
 import { canCreateMemberAtSite, canEditMemberSite, memberDetailHref, memberFailureMessage, memberResponseValidator, type Member } from "./contracts";
 import { registerCollectBody, registerCollectFields, registerCollectFailureMessage, registerCollectValidator, type RegisterCollectResult } from "./register-contract";
+import { cashRecovery, type CashRecovery } from "../deadlines/checkout-recovery.ts";
 
 export interface MemberFormState {
   message: string | null;
@@ -19,6 +20,7 @@ export interface RegisterCollectFormState {
   message: string | null;
   outcomeUnknown?: boolean;
   code?: string;
+  recovery?: CashRecovery;
   memberId?: string;
   receipt?: RegisterCollectResult["receipt"];
 }
@@ -79,6 +81,7 @@ export async function registerAndCollectAction(state: RegisterCollectFormState, 
   const fields = registerCollectFields(data);
   if (!fields) return { message: "Enter the member details, choose a site and a plan, and retry." };
 
+  const denial: { reason: "access" | "cash" } = { reason: "access" };
   const result = await requestCustomerApi<RegisterCollectResult>({
     path: "/members/register-and-collect",
     organizationId: fields.organizationId,
@@ -86,15 +89,22 @@ export async function registerAndCollectAction(state: RegisterCollectFormState, 
     idempotencyKey: fields.idempotencyKey,
     body: registerCollectBody(fields),
     validateResponse: registerCollectValidator(fields.organizationId, fields.siteId),
-    authorizeOrganization: (organization) =>
-      canCreateMemberAtSite(organization, fields.siteId) &&
-      (organization.role !== "custom" || registerRoleAllows(organization)),
+    authorizeOrganization: (organization) => {
+      if (!canCreateMemberAtSite(organization, fields.siteId)) return false;
+      if (organization.role === "custom" && !registerRoleAllows(organization)) {
+        denial.reason = "cash";
+        return false;
+      }
+      return true;
+    },
   });
   if (!result.ok) {
     if (result.failure === "uncertain-mutation") {
       return { message: REGISTER_UNCERTAIN_MESSAGE, outcomeUnknown: true };
     }
-    return { message: registerCollectFailureMessage(result.failure, result.code), ...(result.code ? { code: result.code } : {}) };
+    const recovery = cashRecovery(result);
+    return { message: registerCollectFailureMessage(result.failure, result.code, denial.reason),
+      ...(result.code ? { code: result.code } : {}), ...(recovery ? { recovery } : {}) };
   }
 
   revalidatePath("/dashboard");

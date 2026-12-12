@@ -48,6 +48,10 @@ paths:
       parameters:
         - $ref: "#/components/parameters/Limit"
         - $ref: "#/components/parameters/Offset"
+        - name: afterId
+          in: query
+          description: Resume after a matching visible member in descending creation time and ID order. Offset is echoed for display only. A missing or out-of-scope anchor returns an empty page.
+          schema: { type: string, format: uuid }
         - $ref: "#/components/parameters/MemberSearch"
         - $ref: "#/components/parameters/SiteFilter"
         - name: status
@@ -584,8 +588,10 @@ components:
         Optional search term owned by GYM-40. Trimmed before validation, maximum
         100 characters after trim; blank or omitted means no search and omits the
         filter. Search is a case-insensitive literal prefix over firstName,
-        lastName and the stored normalized phone, combined with OR inside the
-        authorized organization/site predicate. Email and notes are never
+        lastName and the stored normalized phone, or an exact displayed member
+        number (GT- followed by at least six digits). An exact member number uses
+        number matching only. Both searches apply the authorized
+        organization/site predicate. Email and notes are never
         searched, and the term is not phone-normalized. The SQL implementation
         must treat % and _ as literal user characters by escaping LIKE wildcards
         and must use parameterized statements only. Repeated q is 400.

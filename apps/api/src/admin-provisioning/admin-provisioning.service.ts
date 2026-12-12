@@ -1,3 +1,5 @@
+import type { AuthenticatedUser } from '../auth/auth-user.js';
+import { CredentialGateService } from '../auth/credential-gate.service.js';
 import {
   BadRequestException,
   ConflictException,
@@ -6,14 +8,13 @@ import {
   NotFoundException,
   ServiceUnavailableException,
 } from '@nestjs/common';
-import { and, eq, gt, isNull, sql } from 'drizzle-orm';
+import { and, eq, sql } from 'drizzle-orm';
 import {
   DatabaseService,
   type DatabaseTransaction,
 } from '../database/database.service.js';
 import { organizations } from '../database/schema/organizations.schema.js';
 import { sites } from '../database/schema/sites.schema.js';
-import { staffInvitations } from '../owner-invitations/owner-invitations.schema.js';
 import { PlatformAdminService } from '../platform-admin/platform-admin.service.js';
 import { AdminAuditService } from './admin-audit.service.js';
 import { lockOrganizationForAdminWrite } from './organization-write-lock.js';
@@ -141,6 +142,7 @@ export class AdminProvisioningService {
     private readonly database: DatabaseService,
     private readonly audit: AdminAuditService,
     private readonly platformAdmins: PlatformAdminService,
+    private readonly credentialGate: CredentialGateService = new CredentialGateService(database),
   ) {}
 
   listOrganizations(authUserId: string) {
@@ -150,17 +152,17 @@ export class AdminProvisioningService {
   }
 
   async listOrganizationSummaries(
-    authUserId: string,
+    user: AuthenticatedUser,
     {
       page: pageInput,
       query,
       status,
     }: { page?: unknown; query?: unknown; status?: unknown },
   ) {
-    return this.database.withIdentity(
-      authUserId,
+    return this.credentialGate.withAllowedIdentityRead(
+      user,
       async (tx) => {
-        if (!(await this.platformAdmins.isEligible(tx, authUserId))) {
+        if (!(await this.platformAdmins.isEligible(tx, user.id))) {
           throw new ForbiddenException('Platform Admin access required');
         }
         const page =
@@ -287,6 +289,7 @@ export class AdminProvisioningService {
           }),
         };
       },
+      undefined,
       'repeatable read',
     );
   }
@@ -318,13 +321,13 @@ export class AdminProvisioningService {
   }
 
   async getOrganizationWorkspace(
-    authUserId: string,
+    user: AuthenticatedUser,
     organizationId: string,
   ) {
-    return this.database.withIdentity(
-      authUserId,
+    return this.credentialGate.withAllowedIdentityRead(
+      user,
       async (tx) => {
-        if (!(await this.platformAdmins.isEligible(tx, authUserId))) {
+        if (!(await this.platformAdmins.isEligible(tx, user.id))) {
           throw new ForbiddenException('Platform Admin access required');
         }
         validateUuid(organizationId);
@@ -343,44 +346,54 @@ export class AdminProvisioningService {
           sql`SELECT set_config('gymtrack.admin_readiness_organization_id', ${organizationId}, true)`,
         );
         const [readiness] = await tx.execute<{
-          siteCount: number;
           activeOwnerCount: number;
+          invitationId: string | null;
+          targetEmail: string | null;
+          targetRole: string | null;
+          expiresAt: string | Date | null;
+          createdAt: string | Date | null;
         }>(sql`
           SELECT
-            (SELECT count(*)::int FROM app.sites WHERE organization_id = ${organizationId}) AS "siteCount",
             (SELECT count(*)::int FROM app.staff_memberships
               WHERE organization_id = ${organizationId}
-                AND role = 'owner' AND revoked_at IS NULL) AS "activeOwnerCount"
+                AND role = 'owner' AND revoked_at IS NULL) AS "activeOwnerCount",
+            i.id AS "invitationId",
+            i.target_email AS "targetEmail",
+            i.target_role AS "targetRole",
+            i.expires_at AS "expiresAt",
+            i.created_at AS "createdAt"
+          FROM (SELECT 1) AS anchor
+          LEFT JOIN LATERAL (
+            SELECT id, target_email, target_role, expires_at, created_at
+            FROM private.staff_invitations
+            WHERE organization_id = ${organizationId}
+              AND target_role = 'owner'
+              AND consumed_at IS NULL
+              AND revoked_at IS NULL
+              AND expires_at > now()
+            LIMIT 1
+          ) i ON true
         `);
-        const invitations = await tx
-          .select({
-            id: staffInvitations.id,
-            targetEmail: staffInvitations.targetEmail,
-            targetRole: staffInvitations.targetRole,
-            expiresAt: staffInvitations.expiresAt,
-            createdAt: staffInvitations.createdAt,
-          })
-          .from(staffInvitations)
-          .where(
-            and(
-              eq(staffInvitations.organizationId, organizationId),
-              eq(staffInvitations.targetRole, 'owner'),
-              isNull(staffInvitations.consumedAt),
-              isNull(staffInvitations.revokedAt),
-              gt(staffInvitations.expiresAt, sql`now()`),
-            ),
-          )
-          .limit(1);
+        const invitations = readiness?.invitationId
+          ? [{
+              id: readiness.invitationId,
+              targetEmail: readiness.targetEmail as string,
+              targetRole: readiness.targetRole as string,
+              expiresAt: new Date(readiness.expiresAt as string | Date),
+              createdAt: new Date(readiness.createdAt as string | Date),
+            }]
+          : [];
         return {
           organization,
           sites: organizationSites,
           readiness: organizationReadiness(
-            Number(readiness?.siteCount ?? 0),
+            organizationSites.length,
             Number(readiness?.activeOwnerCount ?? 0),
           ),
           invitations,
         };
       },
+      undefined,
       'repeatable read',
     );
   }

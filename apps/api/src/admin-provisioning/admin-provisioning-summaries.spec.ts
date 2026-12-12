@@ -62,6 +62,7 @@ function createService({
 
   const execute = vi.fn(async (statement: unknown) => {
     const text = statementText(statement);
+    if (text.includes('credential_gate_allows_business_access')) return [{ allowed: true, organizationStatus: null }];
     if (text.includes('pg_catalog.pg_policies'))
       return readinessPolicy ? [{ policy: 1 }] : [];
     if (text.includes('latest_invitation')) return directoryRows;
@@ -94,7 +95,7 @@ describe('AdminProvisioningService organization summary pagination', () => {
   it('serves the first bounded summary page when a caller omits page', async () => {
     const { service, chain } = createService();
 
-    const result = await service.listOrganizationSummaries('platform-admin', {});
+    const result = await service.listOrganizationSummaries({ id: 'platform-admin' }, {});
 
     expect(result).toMatchObject({ page: 1, hasMore: true });
     expect(result.items.map(({ organization }) => organization.id)).toEqual(
@@ -107,7 +108,7 @@ describe('AdminProvisioningService organization summary pagination', () => {
   it('reports no further pages on the final allowed page even with a lookahead row', async () => {
     const { service, chain } = createService();
 
-    const result = await service.listOrganizationSummaries('platform-admin', {
+    const result = await service.listOrganizationSummaries({ id: 'platform-admin' }, {
       page: '5001',
     });
 
@@ -121,7 +122,7 @@ describe('AdminProvisioningService organization summary pagination', () => {
   it('reports another page on page 5000 when a lookahead row exists', async () => {
     const { service, chain } = createService();
 
-    const result = await service.listOrganizationSummaries('platform-admin', {
+    const result = await service.listOrganizationSummaries({ id: 'platform-admin' }, {
       page: '5000',
     });
 
@@ -135,7 +136,7 @@ describe('AdminProvisioningService organization summary pagination', () => {
     const { service, chain, isEligible, withIdentity } = createService();
 
     await expect(
-      service.listOrganizationSummaries('platform-admin', { page: '5002' }),
+      service.listOrganizationSummaries({ id: 'platform-admin' }, { page: '5002' }),
     ).rejects.toBeInstanceOf(BadRequestException);
     expect(withIdentity).toHaveBeenCalledTimes(1);
     expect(isEligible).toHaveBeenCalledTimes(1);
@@ -147,13 +148,13 @@ describe('AdminProvisioningService organization summary round trips', () => {
   it('reads eligibility, the page, readiness config and consolidated counts once each', async () => {
     const { service, execute, isEligible } = createService();
 
-    const result = await service.listOrganizationSummaries('platform-admin', {
+    const result = await service.listOrganizationSummaries({ id: 'platform-admin' }, {
       page: '1',
     });
 
     expect(isEligible).toHaveBeenCalledTimes(1);
-    expect(execute).toHaveBeenCalledTimes(3);
-    const statements = execute.mock.calls.map(([statement]) => statementText(statement));
+    expect(execute).toHaveBeenCalledTimes(4);
+    const [, ...statements] = execute.mock.calls.map(([statement]) => statementText(statement));
     expect(statements[0]).toContain('pg_catalog.pg_policies');
     expect(statements[1]).toContain('set_config');
     expect(statements[2]).toContain('latest_invitation');
@@ -169,8 +170,8 @@ describe('AdminProvisioningService organization summary round trips', () => {
   it('verifies the directory policy once per process, not on every request', async () => {
     const { service, execute } = createService();
 
-    await service.listOrganizationSummaries('platform-admin', { page: '1' });
-    await service.listOrganizationSummaries('platform-admin', { page: '1' });
+    await service.listOrganizationSummaries({ id: 'platform-admin' }, { page: '1' });
+    await service.listOrganizationSummaries({ id: 'platform-admin' }, { page: '1' });
 
     const statements = execute.mock.calls.map(([statement]) => statementText(statement));
     expect(
@@ -184,17 +185,17 @@ describe('AdminProvisioningService organization summary round trips', () => {
     });
 
     await expect(
-      service.listOrganizationSummaries('platform-admin', { page: '1' }),
+      service.listOrganizationSummaries({ id: 'platform-admin' }, { page: '1' }),
     ).rejects.toBeInstanceOf(ServiceUnavailableException);
     expect(chain.offset).toHaveBeenCalledTimes(1);
-    expect(execute).toHaveBeenCalledTimes(1);
+    expect(execute).toHaveBeenCalledTimes(2);
   });
 
   it('fails closed without reading summaries when the identity is not an active Platform Admin', async () => {
     const { service, chain } = createService({ eligible: false });
 
     await expect(
-      service.listOrganizationSummaries('owner-only', { page: '1' }),
+      service.listOrganizationSummaries({ id: 'owner-only' }, { page: '1' }),
     ).rejects.toBeInstanceOf(ForbiddenException);
     expect(chain.offset).not.toHaveBeenCalled();
   });
