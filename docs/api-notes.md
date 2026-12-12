@@ -48,6 +48,7 @@ Full operation shapes are specified in [payment-periods-api.yaml](payment-period
 | --- | --- |
 | `POST /membership-periods` | Create one complete calendar period (`{ membershipId, periodIndex }` 0–10000; optional `exemptReason` for free plans). Requires 16–200 char `Idempotency-Key`. |
 | `GET /membership-periods`, `GET /membership-periods/:id` | List/read authorized periods and derived state (`cancelled`, `exempt`, `paid`, `overdue`, `unpaid`). |
+| `GET /membership-periods/:id/checkout` | Read one scoped period and its linked receipt (ID, amount, received time and reversal flag). The receipt is null without a payment or permission to read it. |
 | `GET /payments`, `GET /payments/:id` | List/read immutable cash receipts (coverage filters `dateFrom`/`dateTo`; collection filters `receivedFrom`/`receivedTo`, `recordedByAuthUserId`). Collector identity fields reflect staff rows visible to the caller within the organization. |
 | `GET /staff` | Owner-only staff directory. Supports `limit`, `offset`, optional exact `authUserId` UUID, and optional `q` (up to 100 characters after trimming). `q` searches the first non-empty display name, contact email or UUID, and independently searches the UUID and the collector role label (`Owner` or `Assistant`). Matches are case-insensitive literal substrings and include deactivated collectors. Filters apply before pagination and `hasMore` counts matching rows. |
 | `GET /payments/summary` | Net cash summary (Today / This Week / This Month in collected site timezone; excludes reversed payments and reports reversal counts/amounts by `reversed_at`). |
@@ -61,6 +62,7 @@ Full operation shapes are specified in [payment-periods-api.yaml](payment-period
 | Operation | Action | Required co-grants |
 | --- | --- | --- |
 | `GET /membership-periods`, `GET /membership-periods/:id` | `periods.read` | none |
+| `GET /membership-periods/:id/checkout` | `periods.read` | `payments.read` for the receipt only |
 | `GET /payments`, `GET /payments/:id` | `payments.read` | `periods.read` |
 | `GET /payments/summary` | `payments.summary.read` | none |
 | `POST /membership-periods` | `periods.generate` | `periods.read`, `memberships.read`, `members.read` |
@@ -185,7 +187,15 @@ Owner-only routes (`Cache-Control: private, no-store`):
 - Member and membership details, period reads, receipts, payment summaries,
   renewal options, deadline exports and staff directory detail reads evaluate
   credentials before input validation and reuse the same identity transaction
-  for authorization and data access.
+  for authorization and data access. The admin workspace also shares one
+  repeatable-read transaction for the gate, eligibility and workspace data.
+- Customer scope reads membership, live site assignments and role grants in
+  one statement. Ordinary identity reads allow five seconds for acquisition.
+  A late connection cannot start identity binding or application work. This
+  limit does not cancel running statements or change write transactions.
+- Cash summaries group by site, collector and local event day before rolling
+  up totals. Reversals use the reversal date even for older payments.
+  Historical groups outside all windows still appear with zero totals.
 - Registration and renewal return the receipt from a single scoped read in
   the write transaction. The browser records `gymtrack.registration.receipt`
   from registration submission (or retry) through rendering the receipt.

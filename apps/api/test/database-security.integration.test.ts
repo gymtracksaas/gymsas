@@ -626,7 +626,7 @@ it('paginates Admin summaries and limits the readiness policy to an active Admin
 });
 
 it('returns the organization workspace with exact detail-read parity in one snapshot', async () => {
-  const workspace = await adminProvisioning.getOrganizationWorkspace(platformAdmin, atlas);
+  const workspace = await adminProvisioning.getOrganizationWorkspace({ id: platformAdmin }, atlas);
   const [organization, sites, readiness, invitations] = await Promise.all([
     adminProvisioning.getOrganization(platformAdmin, atlas),
     adminProvisioning.listSites(platformAdmin, atlas),
@@ -638,17 +638,17 @@ it('returns the organization workspace with exact detail-read parity in one snap
 
 it('rejects malformed and unknown workspace identifiers without leaking organization presence', async () => {
   await expect(
-    adminProvisioning.getOrganizationWorkspace(platformAdmin, 'not-a-uuid'),
+    adminProvisioning.getOrganizationWorkspace({ id: platformAdmin }, 'not-a-uuid'),
   ).rejects.toThrow('Invalid identifier');
   await expect(
-    adminProvisioning.getOrganizationWorkspace(platformAdmin, id(9999)),
+    adminProvisioning.getOrganizationWorkspace({ id: platformAdmin }, id(9999)),
   ).rejects.toThrow('Organization not found');
 });
 
 it('denies the workspace and summary to non-admins and revoked Platform Admins', async () => {
   for (const identity of [owner, manager, revokedPlatformAdmin]) {
     await expect(
-      adminProvisioning.getOrganizationWorkspace(identity, atlas),
+      adminProvisioning.getOrganizationWorkspace({ id: identity }, atlas),
     ).rejects.toThrow('Platform Admin access required');
     await expect(
       adminProvisioning.listOrganizationSummaries({ id: identity }, { page: '1' }),
@@ -662,7 +662,7 @@ it('rejects the next workspace and summary request after a Platform Admin is rev
   await admin`INSERT INTO private.platform_admins (auth_user_id) VALUES (${temporaryAdmin})`;
   try {
     await expect(
-      adminProvisioning.getOrganizationWorkspace(temporaryAdmin, atlas),
+      adminProvisioning.getOrganizationWorkspace({ id: temporaryAdmin }, atlas),
     ).resolves.toBeDefined();
     await expect(
       adminProvisioning.listOrganizationSummaries({ id: temporaryAdmin }, { page: '1' }),
@@ -670,7 +670,7 @@ it('rejects the next workspace and summary request after a Platform Admin is rev
     await admin`UPDATE private.platform_admins SET revoked_at = now()
       WHERE auth_user_id = ${temporaryAdmin}`;
     await expect(
-      adminProvisioning.getOrganizationWorkspace(temporaryAdmin, atlas),
+      adminProvisioning.getOrganizationWorkspace({ id: temporaryAdmin }, atlas),
     ).rejects.toThrow('Platform Admin access required');
     await expect(
       adminProvisioning.listOrganizationSummaries({ id: temporaryAdmin }, { page: '1' }),
@@ -723,7 +723,7 @@ it('keeps an in-flight summary snapshot consistent across a mid-read Platform Ad
       pausingService.listOrganizationSummaries({ id: temporaryAdmin }, { page: '1' }),
     ).rejects.toThrow('Platform Admin access required');
     await expect(
-      adminProvisioning.getOrganizationWorkspace(temporaryAdmin, atlas),
+      adminProvisioning.getOrganizationWorkspace({ id: temporaryAdmin }, atlas),
     ).rejects.toThrow('Platform Admin access required');
   } finally {
     release();
@@ -763,14 +763,14 @@ it('fails the workspace closed when the lifecycle readiness policy is unavailabl
       new PlatformAdminService(),
     );
     await expect(
-      uncached.getOrganizationWorkspace(platformAdmin, atlas),
+      uncached.getOrganizationWorkspace({ id: platformAdmin }, atlas),
     ).rejects.toThrow('Organization workspace unavailable');
   } finally {
     await admin`ALTER POLICY admin_active_owner_readiness_select_unavailable
       ON app.staff_memberships RENAME TO admin_active_owner_readiness_select`;
   }
   await expect(
-    adminProvisioning.getOrganizationWorkspace(platformAdmin, atlas),
+    adminProvisioning.getOrganizationWorkspace({ id: platformAdmin }, atlas),
   ).resolves.toMatchObject({ organization: { id: atlas } });
 });
 

@@ -366,6 +366,8 @@ function rowsFor(
           id: membership.id,
           role: membership.role,
           customRoleId: membership.customRoleId,
+          permissionKeys: fixture.grantedPermissionKeys,
+          siteIds: fixture.siteIds,
           organizationStatus: fixture.organizationStatus,
         },
       ];
@@ -390,7 +392,8 @@ function rowsFor(
     }
     case 'memberships': {
       const rows = [fixture.agreement, ...(fixture.insertedMembership ? [fixture.insertedMembership] : [])];
-      return rows.filter((row) => row !== null && params.includes(row.id) && siteVisible(fixture, row.siteId));
+      return rows.filter((row) => row !== null && params.includes(row.id) && siteVisible(fixture, row.siteId))
+        .map((row) => ({ ...row, timezone: fixture.siteRows?.find((site) => site.id === row?.siteId)?.timezone }));
     }
     case 'customers': {
       const rows = fixture.customerRows ?? [];

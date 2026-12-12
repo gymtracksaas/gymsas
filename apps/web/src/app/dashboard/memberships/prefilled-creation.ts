@@ -21,20 +21,20 @@ export async function loadPrefilledCreation(
 ): Promise<CreationResult> {
   const query = new URLSearchParams({ limit: "100", offset: "0", isActive: "true" });
   if (input.planQ) query.set("q", input.planQ);
-  const [member, plans] = await Promise.all([
-    request({
-      path: `/members/${input.memberId}`, organizationId: input.organizationId,
-      validateResponse: memberResponseValidator(input.organizationId, input.memberId),
-    }),
-    request({
-      path: `/membership-plans?${query}`, organizationId: input.organizationId,
-      validateResponse: (value) => validatePlanPage(value, { limit: 100, offset: 0 }),
-      authorizeOrganization: canCreateMembership,
-    }),
-  ]);
+  const memberRead = request({
+    path: `/members/${input.memberId}`, organizationId: input.organizationId,
+    validateResponse: memberResponseValidator(input.organizationId, input.memberId),
+  });
+  const planRead = request({
+    path: `/membership-plans?${query}`, organizationId: input.organizationId,
+    validateResponse: (value) => validatePlanPage(value, { limit: 100, offset: 0 }),
+    authorizeOrganization: canCreateMembership,
+  }).catch(() => ({ ok: false as const, failure: "unavailable" as const }));
+  const member = await memberRead;
   const failure = creationAccess(member, input.siteId);
   if (failure) return { ok: false, failure };
   if (!member.ok) return member;
+  const plans = await planRead;
   if (!plans.ok) return plans;
   if (plans.data.items.some((plan) => plan.organizationId.toLowerCase() !== input.organizationId.toLowerCase() || !plan.isActive)) {
     return { ok: false, failure: "contract-error" };

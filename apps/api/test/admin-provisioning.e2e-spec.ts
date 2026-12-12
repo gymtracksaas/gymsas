@@ -7,7 +7,7 @@ import { AdminAuditService } from '../src/admin-provisioning/admin-audit.service
 import { AdminLifecycleService } from '../src/admin-lifecycle/admin-lifecycle.service.js';
 import { DatabaseService } from '../src/database/database.service.js';
 import { CredentialGateReadException, CredentialGateService } from '../src/auth/credential-gate.service.js';
-import { allowAllCredentialGate } from './support/credential-gate-test-double.js';
+import { allowAllCredentialGate, allowAllCredentialGateFor } from './support/credential-gate-test-double.js';
 import { PlatformAdminService } from '../src/platform-admin/platform-admin.service.js';
 import { SupabaseJwtService } from '../src/auth/supabase-jwt.service.js';
 
@@ -27,7 +27,7 @@ describe('Admin provisioning routes (e2e)', () => {
         ? Promise.resolve({ page: Number(page ?? 1), hasMore: false, items: [] })
         : Promise.reject(new ForbiddenException('Platform Admin access required')),
     ),
-    getOrganizationWorkspace: vi.fn((userId: string) =>
+    getOrganizationWorkspace: vi.fn(({ id: userId }: { id: string }) =>
       userId === 'platform-admin'
         ? Promise.resolve({
             organization: { id: 'org' },
@@ -187,7 +187,7 @@ describe('Admin provisioning routes (e2e)', () => {
       invitations: [],
     });
     expect(service.getOrganizationWorkspace).toHaveBeenLastCalledWith(
-      'platform-admin',
+      expect.objectContaining({ id: 'platform-admin' }),
       'org',
     );
   });
@@ -203,6 +203,7 @@ describe('Admin provisioning routes (e2e)', () => {
         {
           isEligible: vi.fn(async () => eligible),
         } as unknown as PlatformAdminService,
+        allowAllCredentialGateFor({ withIdentity } as unknown as DatabaseService) as unknown as CredentialGateService,
       );
     const unauthorized = await buildApp(
       allowAllCredentialGate,
@@ -298,7 +299,7 @@ describe('Admin provisioning routes (e2e)', () => {
           code: 'PASSWORD_CHANGE_REQUIRED',
         });
       }
-      expect(gate.withAllowedIdentityRead).toHaveBeenCalledOnce();
+      expect(gate.withAllowedIdentityRead).toHaveBeenCalledTimes(2);
       expect(isEligible).not.toHaveBeenCalled();
     } finally {
       await gated.close();

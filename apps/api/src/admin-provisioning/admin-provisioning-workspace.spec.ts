@@ -1,3 +1,5 @@
+import { allowAllCredentialGateFor } from '../../test/support/credential-gate-test-double.js';
+import type { CredentialGateService } from '../auth/credential-gate.service.js';
 import {
   ForbiddenException,
   NotFoundException,
@@ -93,6 +95,7 @@ function createService({
       database,
       {} as AdminAuditService,
       platformAdmins,
+      allowAllCredentialGateFor(database) as unknown as CredentialGateService,
     ),
     select,
     execute,
@@ -105,7 +108,7 @@ describe('AdminProvisioningService organization workspace round trips', () => {
   it('reuses the sites page for siteCount and reads readiness plus invitation once', async () => {
     const { service, execute } = createService();
 
-    const result = await service.getOrganizationWorkspace('platform-admin', '11111111-1111-4111-8111-111111111111');
+    const result = await service.getOrganizationWorkspace({ id: 'platform-admin' }, '11111111-1111-4111-8111-111111111111');
 
     expect(result).toEqual({
       organization: organizationRow,
@@ -136,8 +139,8 @@ describe('AdminProvisioningService organization workspace round trips', () => {
   it('verifies the workspace policy on every request', async () => {
     const { service, execute } = createService();
 
-    await service.getOrganizationWorkspace('platform-admin', '11111111-1111-4111-8111-111111111111');
-    await service.getOrganizationWorkspace('platform-admin', '11111111-1111-4111-8111-111111111111');
+    await service.getOrganizationWorkspace({ id: 'platform-admin' }, '11111111-1111-4111-8111-111111111111');
+    await service.getOrganizationWorkspace({ id: 'platform-admin' }, '11111111-1111-4111-8111-111111111111');
 
     const statements = execute.mock.calls.map(([statement]) => statementText(statement));
     expect(
@@ -158,7 +161,7 @@ describe('AdminProvisioningService organization workspace round trips', () => {
       },
     });
 
-    const result = await service.getOrganizationWorkspace('platform-admin', '11111111-1111-4111-8111-111111111111');
+    const result = await service.getOrganizationWorkspace({ id: 'platform-admin' }, '11111111-1111-4111-8111-111111111111');
 
     expect(result.invitations).toEqual([]);
     expect(result.readiness).toEqual({
@@ -173,7 +176,7 @@ describe('AdminProvisioningService organization workspace round trips', () => {
     const { service, execute } = createService({ readinessPolicy: false });
 
     await expect(
-      service.getOrganizationWorkspace('platform-admin', '11111111-1111-4111-8111-111111111111'),
+      service.getOrganizationWorkspace({ id: 'platform-admin' }, '11111111-1111-4111-8111-111111111111'),
     ).rejects.toBeInstanceOf(ServiceUnavailableException);
     expect(execute).toHaveBeenCalledTimes(1);
   });
@@ -182,7 +185,7 @@ describe('AdminProvisioningService organization workspace round trips', () => {
     const { service, select, execute } = createService({ eligible: false });
 
     await expect(
-      service.getOrganizationWorkspace('owner-only', '11111111-1111-4111-8111-111111111111'),
+      service.getOrganizationWorkspace({ id: 'owner-only' }, '11111111-1111-4111-8111-111111111111'),
     ).rejects.toBeInstanceOf(ForbiddenException);
     expect(select).not.toHaveBeenCalled();
     expect(execute).not.toHaveBeenCalled();
@@ -192,7 +195,7 @@ describe('AdminProvisioningService organization workspace round trips', () => {
     const { service, execute } = createService({ organization: null });
 
     await expect(
-      service.getOrganizationWorkspace('platform-admin', '11111111-1111-4111-8111-111111111111'),
+      service.getOrganizationWorkspace({ id: 'platform-admin' }, '11111111-1111-4111-8111-111111111111'),
     ).rejects.toBeInstanceOf(NotFoundException);
     expect(execute).not.toHaveBeenCalled();
   });

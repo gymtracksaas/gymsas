@@ -107,8 +107,7 @@ describe('live customer scope', () => {
   });
   it('locks before rereading authorization and status, then invokes write work', async () => {
     const h = harness([
-      [{ id: org, role: 'manager', customRoleId: null, organizationStatus: 'active' }],
-      [{ siteId: org }],
+      [{ id: org, role: 'manager', customRoleId: null, organizationStatus: 'active', siteIds: [org] }],
     ]);
     await withCustomerWrite(
       h.database,
@@ -120,7 +119,7 @@ describe('live customer scope', () => {
         h.order.push('mutation');
       },
     );
-    expect(h.order).toEqual(['mutex', 'read', 'read', 'mutation']);
+    expect(h.order).toEqual(['mutex', 'read', 'mutation']);
   });
   it.each(['suspended', 'provisioning'])(
     'rejects writes in %s organization',
@@ -205,9 +204,7 @@ describe('live customer scope', () => {
 
   it('resolves a custom role through its granted catalogue keys, never a role name', async () => {
     const h = harness([
-      [{ id: 'm-custom', role: null, customRoleId: 'role-1', organizationStatus: 'active' }],
-      [{ key: 'members.read' }, { key: 'plans.update' }],
-      [{ siteId: org }],
+      [{ id: 'm-custom', role: null, customRoleId: 'role-1', organizationStatus: 'active', permissionKeys: ['members.read', 'plans.update'], siteIds: [org] }],
     ]);
     await withCustomerRead(
       h.database,
@@ -474,14 +471,13 @@ describe('custom-role action authorization (the GYM-81 decision surface)', () =>
       rbacRollout: writesEnabled,
     };
     const grantRows = (keys: string[]) => [
-      [{ id: 'm-custom', role: null, customRoleId: 'role-1', organizationStatus: 'active' }],
-      keys.map((key) => ({ key })),
-      [{ siteId: org }],
+      [{ id: 'm-custom', role: null, customRoleId: 'role-1', organizationStatus: 'active', permissionKeys: keys, siteIds: [org] }],
     ];
     // Write + read grants: the write proceeds.
     const granted = harness(grantRows(['members.create', 'members.read']));
     const work = vi.fn();
     await withCustomerWrite(granted.database, user, operation, work);
+    expect(granted.order).toEqual(['mutex', 'read']);
     expect(work).toHaveBeenCalledTimes(1);
     // Write grant without the read co-grant: denied before any write work.
     const writeOnly = harness(grantRows(['members.create']));
@@ -494,8 +490,7 @@ describe('custom-role action authorization (the GYM-81 decision surface)', () =>
     // legacy branch ignores catalogue keys.
     for (const role of ['owner', 'manager'] as const) {
       const legacy = harness([
-        [{ id: 'm-legacy', role, customRoleId: null, organizationStatus: 'active' }],
-        ...(role === 'owner' ? [] : [[{ siteId: org }]]),
+        [{ id: 'm-legacy', role, customRoleId: null, organizationStatus: 'active', siteIds: role === 'owner' ? [] : [org] }],
       ]);
       const legacyWork = vi.fn();
       await withCustomerWrite(legacy.database, user, operation, legacyWork);
@@ -526,9 +521,7 @@ describe('custom-role action authorization (the GYM-81 decision surface)', () =>
       rbacRollout: membershipActions,
     };
     const grantRows = (keys: string[]) => [
-      [{ id: 'm-custom', role: null, customRoleId: 'role-1', organizationStatus: 'active' }],
-      keys.map((key) => ({ key })),
-      [{ siteId: org }],
+      [{ id: 'm-custom', role: null, customRoleId: 'role-1', organizationStatus: 'active', permissionKeys: keys, siteIds: [org] }],
     ];
     // Every grant present: the write proceeds.
     const granted = harness(
@@ -584,8 +577,7 @@ describe('custom-role action authorization (the GYM-81 decision surface)', () =>
     // co-grants: the legacy branch ignores catalogue keys.
     for (const role of ['owner', 'manager'] as const) {
       const legacy = harness([
-        [{ id: 'm-legacy', role, customRoleId: null, organizationStatus: 'active' }],
-        ...(role === 'owner' ? [] : [[{ siteId: org }]]),
+        [{ id: 'm-legacy', role, customRoleId: null, organizationStatus: 'active', siteIds: role === 'owner' ? [] : [org] }],
       ]);
       const legacyWork = vi.fn();
       await withCustomerWrite(legacy.database, user, operation, legacyWork);

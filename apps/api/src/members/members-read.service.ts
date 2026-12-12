@@ -56,9 +56,9 @@ export class MembersReadService {
           const memberNumber = displayedMemberNumber(query.q);
           const search = memberNumber === undefined
             ? or(
-                sql`${customers.firstName} ILIKE ${pattern} ESCAPE '!'`,
-                sql`${customers.lastName} ILIKE ${pattern} ESCAPE '!'`,
-                sql`${customers.phone} ILIKE ${pattern} ESCAPE '!'`,
+                sql`lower(${customers.firstName}) LIKE lower(${pattern}) ESCAPE '!'`,
+                sql`lower(${customers.lastName}) LIKE lower(${pattern}) ESCAPE '!'`,
+                sql`lower(${customers.phone}) LIKE lower(${pattern}) ESCAPE '!'`,
               )
             : eq(customers.memberNumber, memberNumber);
           if (search) predicates.push(search);

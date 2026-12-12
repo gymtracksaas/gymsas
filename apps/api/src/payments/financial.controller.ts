@@ -58,6 +58,19 @@ export class MembershipPeriodsController {
     }));
   }
 
+  @Get(':id/checkout')
+  @CredentialGateExempt()
+  checkout(
+    @CurrentUser() user: AuthenticatedUser,
+    @Headers('x-organization-id') org: unknown,
+    @Param('id') id: unknown,
+  ) {
+    return this.reads.periodForRequest(user, () => ({
+      organizationId: organizationHeader(org),
+      id: uuid(id),
+    }), true);
+  }
+
   @Post()
   create(
     @CurrentUser() user: AuthenticatedUser,

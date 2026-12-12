@@ -549,6 +549,18 @@ async function visibleColumn(
     expect(await visibleColumn(jwtUsers[principal], 'app.payments', 'id')).toEqual(expected);
   });
 
+  it('returns a checkout receipt only with both read grants and a visible period', async () => {
+    const path = `/membership-periods/${periodAtlasOne}/checkout`;
+    const paid = await api(app, 'paymentsRead').get(path).expect(200);
+    expect(paid.body).toMatchObject({
+      period: { id: periodAtlasOne, paymentId: paymentAtlasOne },
+      receipt: { id: paymentAtlasOne, reversed: false },
+    });
+    const limited = await api(app, 'periodsRead').get(path).expect(200);
+    expect(limited.body).toMatchObject({ period: { id: periodAtlasOne }, receipt: null });
+    await api(app, 'manager').get(`/membership-periods/${periodAtlasTwo}/checkout`).expect(404);
+  });
+
   it('never exposes receipt rows to a role that holds periods.read only', async () => {
     // The receipt reads declare payments.read; the co-grant periods.read is
     // present, but the action itself is missing.

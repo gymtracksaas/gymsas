@@ -38,7 +38,17 @@ export function message<T>(result: CustomerApiResult<T>): CheckoutOutcome<T> {
 
 export function receipt(value: unknown) {
   const row = record(value);
-  return { id: string(row.id), amount: string(row.amountMinor), receivedAt: string(row.receivedAt), reversed: row.reversal !== null };
+  return receiptFields(row, row.reversal !== null);
+}
+
+function receiptFields(row: Record<string, unknown>, reversed: boolean) {
+  return { id: string(row.id), amount: string(row.amountMinor), receivedAt: string(row.receivedAt), reversed };
+}
+
+export function linkedReceipt(value: unknown, paymentId: string) {
+  const row = record(value);
+  if (row.id !== paymentId || typeof row.reversed !== "boolean") throw Error("Wrong receipt");
+  return receiptFields(row, row.reversed);
 }
 
 

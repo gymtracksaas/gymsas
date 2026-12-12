@@ -321,13 +321,13 @@ export class AdminProvisioningService {
   }
 
   async getOrganizationWorkspace(
-    authUserId: string,
+    user: AuthenticatedUser,
     organizationId: string,
   ) {
-    return this.database.withIdentity(
-      authUserId,
+    return this.credentialGate.withAllowedIdentityRead(
+      user,
       async (tx) => {
-        if (!(await this.platformAdmins.isEligible(tx, authUserId))) {
+        if (!(await this.platformAdmins.isEligible(tx, user.id))) {
           throw new ForbiddenException('Platform Admin access required');
         }
         validateUuid(organizationId);
@@ -393,6 +393,7 @@ export class AdminProvisioningService {
           invitations,
         };
       },
+      undefined,
       'repeatable read',
     );
   }

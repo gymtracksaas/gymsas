@@ -29,6 +29,10 @@ async function original(tx: DatabaseTransaction, scope: CustomerScope, id: strin
   const [row] = await tx.select().from(memberships).where(and(
     customerPredicate(scope, memberships), eq(memberships.id, id),
   ));
+  return requireRenewable(row);
+}
+
+function requireRenewable<T extends { status: string }>(row: T | undefined): T {
   if (!row) throw new CustomerDomainError('NOT_FOUND');
   if (row.status === 'cancelled' || row.status === 'suspended') conflict();
   return row;
@@ -90,14 +94,18 @@ export class RenewalService {
           ],
           rbacRollout: this.rbacRollout,
         }, async (tx, scope) => {
-          const row = await original(tx, scope, id);
+          const [agreement] = await tx.select({
+            status: memberships.status, endDate: memberships.endDate,
+            membershipPlanId: memberships.membershipPlanId, timezone: sites.timezone,
+          }).from(memberships).innerJoin(sites, and(
+            eq(sites.organizationId, memberships.organizationId), eq(sites.id, memberships.siteId),
+          )).where(and(customerPredicate(scope, memberships), eq(memberships.id, id)));
+          const row = requireRenewable(agreement);
+          if (!row.timezone) throw new CustomerDomainError('NOT_FOUND');
           const plans = await tx.select({ id: membershipPlans.id, name: membershipPlans.name, price: membershipPlans.price,
             months: membershipPlans.durationMonths }).from(membershipPlans)
             .where(and(eq(membershipPlans.organizationId, org), eq(membershipPlans.isActive, true))).orderBy(asc(membershipPlans.name), asc(membershipPlans.id));
-          const [site] = await tx.select({ timezone: sites.timezone }).from(sites)
-            .where(and(eq(sites.organizationId, org), eq(sites.id, row.siteId)));
-          if (!site) throw new CustomerDomainError('NOT_FOUND');
-          const todayStart = siteDate(new Date(), site.timezone);
+          const todayStart = siteDate(new Date(), row.timezone);
           const contiguousStart = addCalendarDays(row.endDate, 1);
           const isLate = row.endDate < todayStart;
           const defaultStart = isLate ? todayStart : contiguousStart;

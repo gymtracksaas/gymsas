@@ -142,3 +142,28 @@ describe('DatabaseService.checkReadiness', () => {
     expect(client).toHaveBeenCalledTimes(1);
   });
 });
+it('abandons a queued identity read before binding and skips late work', async () => {
+  vi.useFakeTimers();
+  try {
+    const service = Object.create(DatabaseService.prototype) as DatabaseService;
+    let release!: () => void;
+    const queued = new Promise<void>((resolve) => { release = resolve; });
+    const execute = vi.fn();
+    const work = vi.fn();
+    Object.assign(service, { readDb: {
+      transaction: async (callback: (tx: object) => Promise<void>) => {
+        await queued;
+        return callback({ execute });
+      },
+    } });
+    const failed = expect(service.withIdentity('user', work)).rejects.toMatchObject({ code: 'ETIMEDOUT' });
+    await vi.advanceTimersByTimeAsync(5_000);
+    await failed;
+    release();
+    await vi.advanceTimersByTimeAsync(0);
+    expect(execute).not.toHaveBeenCalled();
+    expect(work).not.toHaveBeenCalled();
+  } finally {
+    vi.useRealTimers();
+  }
+});

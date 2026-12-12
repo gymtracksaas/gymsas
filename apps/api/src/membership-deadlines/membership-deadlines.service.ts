@@ -32,6 +32,7 @@ export type DeadlineRow = {
 function expiredWithoutSuccessor() {
   const today = sql`(now() AT TIME ZONE ${sites.timezone})::date`;
   return and(
+    sql`${memberships.status} IN ('active', 'expired')`,
     sql`(${memberships.status} = 'expired' OR (${memberships.status} = 'active' AND ${memberships.endDate} < ${today}))`,
     sql`NOT EXISTS (
       SELECT 1 FROM app.memberships successor
@@ -50,9 +51,13 @@ function deadlineRows(tx: DatabaseTransaction, scope: CustomerScope, filters: De
   const overdue = filters.view === 'overdue';
   const expired = filters.view === 'expired';
   const date = overdue ? membershipPeriods.dueDate : memberships.endDate;
+  const utcDay = sql`(now() AT TIME ZONE 'UTC')::date`;
   const expiry = filters.view === 'today'
     ? eq(memberships.endDate, today)
-    : and(gt(memberships.endDate, today), lte(memberships.endDate, sql`${today} + 7`));
+    : and(
+      sql`${memberships.endDate} BETWEEN ${utcDay} AND ${utcDay} + 8`,
+      gt(memberships.endDate, today), lte(memberships.endDate, sql`${today} + 7`),
+    );
   const planEffective = isCustomerPermissionEffective(
     scope,
     { resource: 'membership-plans', permission: 'plans.read' },

@@ -21,6 +21,7 @@ import {
 } from '../database/schema/index.js';
 import {
   assertCustomerPermission,
+  isCustomerPermissionEffective,
   customerPredicate,
   resolveScope,
   type CustomerScope,
@@ -425,22 +426,20 @@ function summaryGrain(tx: DatabaseTransaction, scope: CustomerScope) {
       : scope.siteIds.length === 0
         ? sql`false`
         : inArray(payments.collectedSiteId, [...scope.siteIds]);
-  const reversedLocal = sql<string>`${paymentReversals.reversedAt} AT TIME ZONE ${sites.timezone}`;
-  const receivedLocal = sql<string>`${payments.receivedAt} AT TIME ZONE ${sites.timezone}`;
-  const localNow = sql<string>`now() AT TIME ZONE ${sites.timezone}`;
+  const eventTime = sql`coalesce(${paymentReversals.reversedAt}, ${payments.receivedAt})`;
+  const eventDay = sql<string>`CASE WHEN ${eventTime} >= now() - interval '32 days'
+    THEN (${eventTime} AT TIME ZONE ${sites.timezone})::date END`;
+  const reversed = sql<boolean>`${paymentReversals.id} IS NOT NULL`;
   return tx
     .select({
-      amountMinor: payments.amountMinor,
+      amountMinor: sql<string>`sum(${payments.amountMinor})`.as('total_minor'),
+      eventCount: sql<string>`count(*)`.as('event_count'),
       collectedSiteId: payments.collectedSiteId,
       siteName: sites.name,
       recordedByAuthUserId: payments.recordedByAuthUserId,
-      contactEmail: staffMemberships.contactEmail,
-      receivedAt: payments.receivedAt,
-      reversedAt: paymentReversals.reversedAt,
-      receivedLocal: receivedLocal.as('receivedLocal'),
-      reversedLocal: reversedLocal.as('reversedLocal'),
-      reversed: sql<boolean>`${paymentReversals.id} IS NOT NULL`.as('reversed'),
-      localNow: localNow.as('localNow'),
+      eventDay: eventDay.as('event_day'),
+      reversed: reversed.as('reversed'),
+      localNow: sql<string>`now() AT TIME ZONE ${sites.timezone}`.as('local_now'),
     })
     .from(payments)
     .innerJoin(
@@ -457,15 +456,8 @@ function summaryGrain(tx: DatabaseTransaction, scope: CustomerScope) {
         eq(paymentReversals.paymentId, payments.id),
       ),
     )
-    .leftJoin(
-      staffMemberships,
-      and(
-        eq(staffMemberships.organizationId, payments.organizationId),
-        eq(staffMemberships.authUserId, payments.recordedByAuthUserId),
-        isNull(staffMemberships.revokedAt),
-      ),
-    )
     .where(and(eq(payments.organizationId, scope.organizationId), siteFilter))
+    .groupBy(payments.collectedSiteId, sites.name, sites.timezone, payments.recordedByAuthUserId, eventDay, reversed)
     .as('grain');
 }
 
@@ -473,18 +465,14 @@ function netFilter(
   grain: ReturnType<typeof summaryGrain>,
   period: 'day' | 'week' | 'month',
 ) {
-  return sql`NOT ${grain.reversed} AND CASE
-    WHEN ${grain.receivedAt} >= now() - interval '32 days' THEN ${grain.receivedLocal} >= date_trunc(${period}, ${grain.localNow})
-    ELSE false END`;
+  return sql`NOT ${grain.reversed} AND ${grain.eventDay} >= date_trunc(${period}, ${grain.localNow})`;
 }
 
 function reversedFilter(
   grain: ReturnType<typeof summaryGrain>,
   period: 'day' | 'week' | 'month',
 ) {
-  return sql`${grain.reversed} AND CASE
-    WHEN ${grain.reversedAt} >= now() - interval '32 days' THEN ${grain.reversedLocal} >= date_trunc(${period}, ${grain.localNow})
-    ELSE false END`;
+  return sql`${grain.reversed} AND ${grain.eventDay} >= date_trunc(${period}, ${grain.localNow})`;
 }
 
 async function summaryRows(
@@ -497,26 +485,31 @@ async function summaryRows(
       siteId: grain.collectedSiteId,
       siteName: grain.siteName,
       authUserId: grain.recordedByAuthUserId,
-      email: grain.contactEmail,
-      todayCount: sql<string>`count(*) FILTER (WHERE ${netFilter(grain, 'day')})`,
+      email: staffMemberships.contactEmail,
+      todayCount: sql<string>`COALESCE(sum(${grain.eventCount}) FILTER (WHERE ${netFilter(grain, 'day')}), 0)`,
       todayNet: sql<string>`COALESCE(sum(${grain.amountMinor}) FILTER (WHERE ${netFilter(grain, 'day')}), 0)`,
-      todayReversedCount: sql<string>`count(*) FILTER (WHERE ${reversedFilter(grain, 'day')})`,
+      todayReversedCount: sql<string>`COALESCE(sum(${grain.eventCount}) FILTER (WHERE ${reversedFilter(grain, 'day')}), 0)`,
       todayReversedAmount: sql<string>`COALESCE(sum(${grain.amountMinor}) FILTER (WHERE ${reversedFilter(grain, 'day')}), 0)`,
-      weekCount: sql<string>`count(*) FILTER (WHERE ${netFilter(grain, 'week')})`,
+      weekCount: sql<string>`COALESCE(sum(${grain.eventCount}) FILTER (WHERE ${netFilter(grain, 'week')}), 0)`,
       weekNet: sql<string>`COALESCE(sum(${grain.amountMinor}) FILTER (WHERE ${netFilter(grain, 'week')}), 0)`,
-      weekReversedCount: sql<string>`count(*) FILTER (WHERE ${reversedFilter(grain, 'week')})`,
+      weekReversedCount: sql<string>`COALESCE(sum(${grain.eventCount}) FILTER (WHERE ${reversedFilter(grain, 'week')}), 0)`,
       weekReversedAmount: sql<string>`COALESCE(sum(${grain.amountMinor}) FILTER (WHERE ${reversedFilter(grain, 'week')}), 0)`,
-      monthCount: sql<string>`count(*) FILTER (WHERE ${netFilter(grain, 'month')})`,
+      monthCount: sql<string>`COALESCE(sum(${grain.eventCount}) FILTER (WHERE ${netFilter(grain, 'month')}), 0)`,
       monthNet: sql<string>`COALESCE(sum(${grain.amountMinor}) FILTER (WHERE ${netFilter(grain, 'month')}), 0)`,
-      monthReversedCount: sql<string>`count(*) FILTER (WHERE ${reversedFilter(grain, 'month')})`,
+      monthReversedCount: sql<string>`COALESCE(sum(${grain.eventCount}) FILTER (WHERE ${reversedFilter(grain, 'month')}), 0)`,
       monthReversedAmount: sql<string>`COALESCE(sum(${grain.amountMinor}) FILTER (WHERE ${reversedFilter(grain, 'month')}), 0)`,
     })
     .from(grain)
+    .leftJoin(staffMemberships, and(
+      eq(staffMemberships.organizationId, scope.organizationId),
+      eq(staffMemberships.authUserId, grain.recordedByAuthUserId),
+      isNull(staffMemberships.revokedAt),
+    ))
     .groupBy(
       grain.collectedSiteId,
       grain.siteName,
       grain.recordedByAuthUserId,
-      grain.contactEmail,
+      staffMemberships.contactEmail,
     );
 }
 
@@ -689,6 +682,7 @@ export class FinancialReadService {
   async periodForRequest(
     user: AuthenticatedUser,
     input: () => { organizationId: string; id: string },
+    checkout = false,
   ) {
     try {
       return await this.credentialGate.withAllowedIdentityRead(user, async (tx) => {
@@ -700,7 +694,25 @@ export class FinancialReadService {
           false,
           this.rbacRollout,
         );
-        return readPeriod(tx, scope, id);
+        const period = await readPeriod(tx, scope, id);
+        if (!checkout) return period;
+        if (!period.paymentId || !isCustomerPermissionEffective(scope,
+          { resource: 'memberships', permission: 'payments.read' }, this.rbacRollout)) {
+          return { period, receipt: null };
+        }
+        const [payment] = await tx.select({
+          id: payments.id, amount: payments.amountMinor, receivedAt: payments.receivedAt,
+          reversalId: paymentReversals.id,
+        }).from(payments)
+          .innerJoin(sites, and(eq(sites.organizationId, payments.organizationId), eq(sites.id, payments.collectedSiteId)))
+          .leftJoin(paymentReversals, and(eq(paymentReversals.organizationId, payments.organizationId),
+            eq(paymentReversals.paymentId, payments.id)))
+          .where(and(eq(payments.organizationId, organizationId), eq(payments.membershipPeriodId, id),
+            eq(payments.id, period.paymentId)));
+        return { period, receipt: payment ? {
+          id: payment.id, amountMinor: payment.amount.toString(),
+          receivedAt: payment.receivedAt.toISOString(), reversed: payment.reversalId !== null,
+        } : null };
       });
     } catch (error) {
       if (error instanceof CredentialGateReadException) {

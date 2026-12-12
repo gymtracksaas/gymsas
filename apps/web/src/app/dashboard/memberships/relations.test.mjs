@@ -83,9 +83,9 @@ test("prefill starts the member and plan reads together and keeps member failure
   };
   const pending = loadPrefilledCreation(request, input);
   assert.equal(started.length, 2);
-  resolvers.get("plans")();
   resolvers.get("member")();
   assert.deepEqual(await pending, { ok: false, failure: "forbidden" });
+  resolvers.get("plans")();
 });
 
 test("prefill denies inactive members, revoked access, foreign IDs, site tampering and suspension", async () => {

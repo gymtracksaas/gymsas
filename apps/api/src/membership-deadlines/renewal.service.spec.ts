@@ -157,7 +157,7 @@ describe('renewal options', () => {
       { ...plan(freePlanId, '0.00') },
     ]);
     expect(selects.filter((table) => table === 'membership_plans')).toHaveLength(1);
-    expect(selects.filter((table) => table === 'sites')).toHaveLength(1);
+    expect(selects.filter((table) => table === 'sites')).toHaveLength(0);
   });
 
   it('reports an early renewal from the day after coverage with no expiry', async () => {

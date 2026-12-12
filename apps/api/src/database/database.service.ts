@@ -77,7 +77,7 @@ export class DatabaseService implements OnModuleDestroy {
       (callback) => {
         const database = isolationLevel ? this.snapshotDb : this.readDb;
         const transaction = (work: typeof callback) => database.transaction(work);
-        return budget ? withReadAcquisitionBudget(transaction, callback, budget) : transaction(callback);
+        return withReadAcquisitionBudget(transaction, callback, budget);
       },
       async (tx) => {
         await runObservedDatabaseTransaction('identity_bind', async () => {
@@ -263,29 +263,39 @@ export type DatabaseTransaction = Parameters<
 async function withReadAcquisitionBudget<T>(
   transaction: (work: (tx: DatabaseTransaction) => Promise<T>) => Promise<T>,
   work: (tx: DatabaseTransaction) => Promise<T>,
-  budget: IdentityReadBudget,
+  budget?: IdentityReadBudget,
 ): Promise<T> {
-  const deadline = performance.now() + budget.acquisitionTimeoutMs;
-  const signal = AbortSignal.any([budget.signal, AbortSignal.timeout(budget.acquisitionTimeoutMs)]);
-  signal.throwIfAborted();
-
+  const timeoutMs = budget?.acquisitionTimeoutMs ?? 5_000;
+  const deadline = performance.now() + timeoutMs;
+  const signal = budget?.signal;
+  signal?.throwIfAborted();
+  const timedOut = () => Object.assign(new Error('Read acquisition deadline exceeded'), { code: 'ETIMEDOUT' });
   let rejectAcquisition!: (reason: unknown) => void;
   const acquisition = new Promise<never>((_, reject) => {
     rejectAcquisition = reject;
   });
-  const onAbort = () => rejectAcquisition(signal.reason);
-  signal.addEventListener('abort', onAbort, { once: true });
+  const onAbort = () => rejectAcquisition(signal?.reason);
+  signal?.addEventListener('abort', onAbort, { once: true });
+  let expired = false;
+  const timer = setTimeout(() => {
+    expired = true;
+    rejectAcquisition(timedOut());
+  }, timeoutMs);
+  const cleanup = () => {
+    clearTimeout(timer);
+    signal?.removeEventListener('abort', onAbort);
+  };
   try {
     return await Promise.race([
       acquisition,
       transaction((tx) => {
-        signal.removeEventListener('abort', onAbort);
-        signal.throwIfAborted();
-        if (performance.now() >= deadline) throw new Error('Read acquisition deadline exceeded');
+        cleanup();
+        signal?.throwIfAborted();
+        if (expired || performance.now() >= deadline) throw timedOut();
         return work(tx);
       }),
     ]);
   } finally {
-    signal.removeEventListener('abort', onAbort);
+    cleanup();
   }
 }

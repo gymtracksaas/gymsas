@@ -70,7 +70,16 @@ export async function resolveScope(
 ): Promise<CustomerScope> {
   const [membership] = await runObservedDatabaseTransaction('customer_scope', async () => tx
     .select({
-      id: staffMemberships.id,
+      siteIds: sql<string[]>`CASE WHEN ${staffMemberships.role} = 'owner' THEN ARRAY[]::uuid[]
+        ELSE ARRAY(SELECT ${siteAssignments.siteId} FROM ${siteAssignments}
+          WHERE ${siteAssignments.organizationId} = ${staffMemberships.organizationId}
+            AND ${siteAssignments.staffMembershipId} = ${staffMemberships.id}
+            AND ${siteAssignments.revokedAt} IS NULL) END`,
+      permissionKeys: sql<string[]>`CASE WHEN ${staffMemberships.customRoleId} IS NULL THEN ARRAY[]::text[]
+        ELSE ARRAY(SELECT ${staffRolePermissions.permissionKey}::text FROM ${staffRolePermissions}
+          JOIN ${staffRoles} ON ${staffRoles.id} = ${staffRolePermissions.staffRoleId}
+          WHERE ${staffRoles.organizationId} = ${staffMemberships.organizationId}
+            AND ${staffRoles.id} = ${staffMemberships.customRoleId}) END`,
       role: staffMemberships.role,
       customRoleId: staffMemberships.customRoleId,
       organizationStatus: organizations.status,
@@ -95,11 +104,7 @@ export async function resolveScope(
     // guess which representation is real.
     if (membership.role !== null) throw new CustomerDomainError('FORBIDDEN');
     role = 'custom';
-    permissions = await loadCustomRolePermissions(
-      tx,
-      organizationId,
-      membership.customRoleId,
-    );
+    permissions = grantablePermissions(membership.permissionKeys);
   } else if (membership.role === 'owner' || membership.role === 'manager') {
     role = membership.role;
   } else {
@@ -107,26 +112,12 @@ export async function resolveScope(
     throw new CustomerDomainError('FORBIDDEN');
   }
 
-  const assignments =
-    role === 'owner'
-      ? []
-      : await tx
-          .select({ siteId: siteAssignments.siteId })
-          .from(siteAssignments)
-          .where(
-            and(
-              eq(siteAssignments.organizationId, organizationId),
-              eq(siteAssignments.staffMembershipId, membership.id),
-              isNull(siteAssignments.revokedAt),
-            ),
-          );
-
   return {
     organizationId,
     role,
     permissions,
     organizationStatus: membership.organizationStatus,
-    siteIds: assignments.map((entry) => entry.siteId),
+    siteIds: role === 'owner' ? [] : membership.siteIds,
   };
 }
 
@@ -135,26 +126,10 @@ export async function resolveScope(
  * through the catalogue. Stored keys the catalogue does not recognise as
  * grantable (a future/hand-written row) are dropped, never honoured.
  */
-async function loadCustomRolePermissions(
-  tx: DatabaseTransaction,
-  organizationId: string,
-  customRoleId: string,
-): Promise<ReadonlySet<PermissionKey>> {
-  const rows = await tx
-    .select({ key: staffRolePermissions.permissionKey })
-    .from(staffRolePermissions)
-    .innerJoin(staffRoles, eq(staffRoles.id, staffRolePermissions.staffRoleId))
-    .where(
-      and(
-        eq(staffRolePermissions.staffRoleId, customRoleId),
-        eq(staffRoles.organizationId, organizationId),
-      ),
-    );
+function grantablePermissions(keys: string[]): ReadonlySet<PermissionKey> {
   const granted = new Set<PermissionKey>();
-  for (const row of rows) {
-    if (isPermissionKey(row.key) && permissionCatalog[row.key].grantable) {
-      granted.add(row.key);
-    }
+  for (const key of keys) {
+    if (isPermissionKey(key) && permissionCatalog[key].grantable) granted.add(key);
   }
   return granted;
 }

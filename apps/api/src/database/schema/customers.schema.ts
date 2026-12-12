@@ -58,6 +58,9 @@ export const customers = pgSchema('app').table(
       t.siteId,
       t.status,
     ),
+    index('customers_org_first_name_prefix_idx').on(t.organizationId, sql`lower(${t.firstName}) text_pattern_ops`),
+    index('customers_org_last_name_prefix_idx').on(t.organizationId, sql`lower(${t.lastName}) text_pattern_ops`),
+    index('customers_org_phone_prefix_idx').on(t.organizationId, sql`lower(${t.phone}) text_pattern_ops`),
     index('customers_org_created_at_idx').on(
       t.organizationId,
       t.createdAt.desc(),

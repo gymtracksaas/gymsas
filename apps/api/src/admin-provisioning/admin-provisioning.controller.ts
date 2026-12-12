@@ -67,12 +67,13 @@ export class AdminProvisioningController {
   }
 
   @Get(':organizationId/workspace')
+  @CredentialGateExempt()
   @Header('Cache-Control', 'private, no-store')
   workspace(
     @CurrentUser() user: AuthenticatedUser,
     @Param('organizationId') organizationId: string,
   ) {
-    return this.service.getOrganizationWorkspace(user.id, organizationId);
+    return this.service.getOrganizationWorkspace(user, organizationId);
   }
 
   @Patch(':organizationId')
