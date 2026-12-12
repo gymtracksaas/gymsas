@@ -321,12 +321,15 @@ test("filtered Payments resolves context once and starts the collector alongside
 test("filtered Staff renders the directory while owner role options are pending", async () => {
   const fallback = respond;
   const roleOptions = Promise.withResolvers();
+  const started = Promise.withResolvers();
   respond = async (request) => {
     if (request.url.includes("/staff?")) {
+      await started.promise;
       assert.equal(new URL(request.url).searchParams.get("offset"), "25");
       return Response.json({ items: [], limit: 25, offset: 25, hasMore: false });
     }
     if (request.url.includes("/staff-roles?")) {
+      started.resolve();
       await roleOptions.promise;
       return Response.json({ items: [], limit: 100, offset: 0, hasMore: false, catalog: { catalogVersion: 1, items: [] } });
     }

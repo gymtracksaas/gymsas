@@ -209,6 +209,7 @@ export class CredentialGateService {
     user: AuthenticatedUser,
     work: (tx: DatabaseTransaction) => Promise<T>,
     budget?: IdentityReadBudget,
+    isolation?: 'repeatable read',
   ): Promise<T> {
     let gateEvaluated = false;
     try {
@@ -222,8 +223,8 @@ export class CredentialGateService {
         return work(tx);
       };
       return await (budget
-        ? this.database.withIdentity(user.id, read, undefined, budget)
-        : this.database.withIdentity(user.id, read));
+        ? this.database.withIdentity(user.id, read, isolation, budget)
+        : isolation ? this.database.withIdentity(user.id, read, isolation) : this.database.withIdentity(user.id, read));
     } catch (error) {
       if (gateEvaluated) throw error;
       throw new CredentialGateReadException({

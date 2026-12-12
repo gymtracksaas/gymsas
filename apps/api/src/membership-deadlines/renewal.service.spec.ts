@@ -283,7 +283,7 @@ describe('atomic renewal (collectCash true)', () => {
       agreement: agreement({ membershipPlanId: freePlanId, priceMinor: 0n }),
       cashPinRequired: true,
       plans: [plan(freePlanId, '0.00')],
-      insertedMembership: renewedAgreement({ priceMinor: 0n }),
+      insertedMembership: renewedAgreement({ membershipPlanId: freePlanId, priceMinor: 0n }),
       insertedPeriod: createdPeriod({ priceMinor: 0n, status: 'exempt', exemptReason: 'Free plan' }),
     }));
 

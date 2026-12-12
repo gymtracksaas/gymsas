@@ -1,5 +1,5 @@
 import { createHash } from 'node:crypto';
-import { and, eq } from 'drizzle-orm';
+import { and, eq, sql } from 'drizzle-orm';
 import type { DatabaseTransaction } from '../database/database.service.js';
 import { auditEvents, idempotencyRequests } from '../database/schema/index.js';
 import { conflict } from './calendar.js';
@@ -42,7 +42,7 @@ export async function recordCommand(
   resourceType: string,
   resourceId: string,
 ): Promise<void> {
-  await tx.insert(idempotencyRequests).values({
+  const request = tx.insert(idempotencyRequests).values({
     organizationId: command.organizationId,
     actorAuthUserId: command.actorAuthUserId,
     operation: command.operation,
@@ -51,7 +51,7 @@ export async function recordCommand(
     resourceType,
     resourceId,
   });
-  await tx.insert(auditEvents).values({
+  const audit = tx.insert(auditEvents).values({
     organizationId: command.organizationId,
     actorAuthUserId: command.actorAuthUserId,
     eventType: command.operation,
@@ -59,4 +59,5 @@ export async function recordCommand(
     resourceId,
     metadata: {},
   });
+  await tx.execute(sql`WITH recorded AS (${request.getSQL()}) ${audit.getSQL()}`);
 }

@@ -44,7 +44,7 @@
  * PostgreSQL suite (`apps/api/test/financial-rbac.integration.test.ts`),
  * which has not been executed.
  */
-import { getTableName } from 'drizzle-orm';
+import { getTableName, sql } from 'drizzle-orm';
 import { PgDialect } from 'drizzle-orm/pg-core';
 
 import type {
@@ -436,13 +436,28 @@ export function financialHarness(fixture: FinancialFixture): FinancialHarness {
   const selects: string[] = [];
 
   const tx = {
-    select: () =>
+    select: (projection?: Record<string, unknown>) =>
       selectBuilder((table, params) => {
         if (table !== null) selects.push(table);
-        return rowsFor(fixture, table, params);
+        const rows = rowsFor(fixture, table, params);
+        if (table === 'sites' && projection?.plan) {
+          const plan = fixture.plans?.find(item => params.includes(item.id));
+          return rows.map(site => ({ timezone: (site as FakeSite).timezone, plan }));
+        }
+        if (table === 'memberships' && projection?.payment) {
+          return (rows as FakeAgreement[]).map(membership => {
+            const member = fixture.customerRows?.find(item => item.id === membership.customerId);
+            const site = fixture.siteRows?.find(item => item.id === membership.siteId);
+            const plan = fixture.plans?.find(item => item.id === membership.membershipPlanId);
+            const period = fixture.periods.find(item => item.period.membershipId === membership.id)?.period;
+            const payment = fixture.payments.find(item => item.payment.membershipPeriodId === period?.id)?.payment;
+            return { membership, member, site, plan, period, payment };
+          });
+        }
+        return rows;
       }),
     insert: (table: unknown) => ({
-      values: async (values: unknown) => {
+      values: (values: unknown) => {
         const name = getTableName(table as never);
         writes.push({
           kind: 'insert',
@@ -477,7 +492,7 @@ export function financialHarness(fixture: FinancialFixture): FinancialHarness {
             requestHash: receipt.requestHash ?? '',
           }];
         }
-        return [];
+        return { getSQL: () => sql`insert into ${sql.identifier(name)}` };
       },
     }),
     execute: async (statement: unknown) => {
@@ -490,7 +505,7 @@ export function financialHarness(fixture: FinancialFixture): FinancialHarness {
         const pin = fixture.staffCashPin;
         return pin === null || pin === undefined
           ? []
-          : [{ verifier: pin.verifier, blocked: pin.blockedUntil !== null }];
+          : [{ verifier: pin.verifier, blocked: pin.blockedUntil !== null, dirty: pin.failures > 0 || pin.blockedUntil !== null }];
       }
       if (/UPDATE private\.staff_cash_pins/.test(query.sql)) {
         const pin = fixture.staffCashPin;

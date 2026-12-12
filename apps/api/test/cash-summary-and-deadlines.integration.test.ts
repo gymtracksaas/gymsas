@@ -645,18 +645,19 @@ describe('dashboard overview', () => {
         entered.resolve();
         await release.promise;
       });
-      const transaction = database.db.transaction.bind(database.db);
+      const client = database.db.$client;
+      const begin = client.begin.bind(client);
       const queued = deferred<void>();
       const callbacks = vi.fn();
-      const transactions = vi.spyOn(database.db, 'transaction').mockImplementationOnce((work, config) => {
-        const pending = transaction((tx) => {
-          const execute = tx.execute.bind(tx);
-          vi.spyOn(tx, 'execute').mockImplementation((query) => {
+      const transactions = vi.spyOn(client, 'begin').mockImplementationOnce((mode, work) => {
+        const pending = begin(mode, (connection) => {
+          const unsafe = connection.unsafe.bind(connection);
+          vi.spyOn(connection, 'unsafe').mockImplementation((query, params, options) => {
             callbacks(query);
-            return execute(query);
+            return unsafe(query, params, options);
           });
-          return work(tx);
-        }, config);
+          return work(connection);
+        });
         queued.resolve();
         return pending;
       });

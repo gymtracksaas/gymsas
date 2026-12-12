@@ -471,6 +471,8 @@ function summaryGrain(tx: DatabaseTransaction, scope: CustomerScope) {
       siteName: sites.name,
       recordedByAuthUserId: payments.recordedByAuthUserId,
       contactEmail: staffMemberships.contactEmail,
+      receivedAt: payments.receivedAt,
+      reversedAt: paymentReversals.reversedAt,
       receivedLocal: receivedLocal.as('receivedLocal'),
       reversedLocal: reversedLocal.as('reversedLocal'),
       reversed: sql<boolean>`${paymentReversals.id} IS NOT NULL`.as('reversed'),
@@ -507,14 +509,18 @@ function netFilter(
   grain: ReturnType<typeof summaryGrain>,
   period: 'day' | 'week' | 'month',
 ) {
-  return sql`NOT ${grain.reversed} AND ${grain.receivedLocal} >= date_trunc(${period}, ${grain.localNow})`;
+  return sql`NOT ${grain.reversed} AND CASE
+    WHEN ${grain.receivedAt} >= now() - interval '32 days' THEN ${grain.receivedLocal} >= date_trunc(${period}, ${grain.localNow})
+    ELSE false END`;
 }
 
 function reversedFilter(
   grain: ReturnType<typeof summaryGrain>,
   period: 'day' | 'week' | 'month',
 ) {
-  return sql`${grain.reversed} AND ${grain.reversedLocal} >= date_trunc(${period}, ${grain.localNow})`;
+  return sql`${grain.reversed} AND CASE
+    WHEN ${grain.reversedAt} >= now() - interval '32 days' THEN ${grain.reversedLocal} >= date_trunc(${period}, ${grain.localNow})
+    ELSE false END`;
 }
 
 async function summaryRows(

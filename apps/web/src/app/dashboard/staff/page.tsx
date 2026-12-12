@@ -44,11 +44,13 @@ export default async function StaffPage({ searchParams }: { searchParams: Promis
     return <StaffFailure failure="validation" />;
   }
 
-  const result = await request<StaffPage>({
+  const staff = request<StaffPage>({
     path: `/staff?limit=${LIMIT}&offset=${offset}`,
     organizationId: selection.organizationId,
     validateResponse: staffPageResponseValidator(selection.organizationId, LIMIT, offset),
   });
+  const roles = loadRoleOptions(request, selection.organizationId);
+  const result = await staff;
   if (!result.ok) return <StaffFailure failure={result.failure} />;
 
   const readOnly = result.organization.status !== "active";
@@ -78,7 +80,7 @@ export default async function StaffPage({ searchParams }: { searchParams: Promis
             <h2 className="text-lg font-semibold" id="create-staff-title">Create staff account</h2>
             <p className="text-sm leading-relaxed text-muted-foreground">Assign exactly one custom role. A staff member must change their temporary password within 72 hours. Owners cannot resend credentials themselves.</p>
             <Suspense fallback={<p className="text-sm text-muted-foreground" role="status">Loading custom roles…</p>}>
-              <CreateStaffRoleOptions organization={result.organization} request={request} />
+              <CreateStaffRoleOptions organization={result.organization} options={roles} />
             </Suspense>
           </section>
         </Card>
@@ -138,17 +140,25 @@ export default async function StaffPage({ searchParams }: { searchParams: Promis
 }
 
 
-async function CreateStaffRoleOptions({ organization, request }: {
-  organization: MeContextOrganization;
-  request: CustomerApiRequester;
-}) {
-  const roles = await request<StaffRolePage>({
+async function loadRoleOptions(request: CustomerApiRequester, organizationId: string) {
+  const context = await request.getContext();
+  if (!context.ok) return null;
+  const organization = context.context.organizations.find(item => item.id.toLowerCase() === organizationId.toLowerCase());
+  if (organization?.role !== "owner" || organization.status !== "active") return null;
+  return request<StaffRolePage>({
     path: "/staff-roles?limit=100&offset=0",
     organizationId: organization.id,
     validateResponse: staffRolePageResponseValidator(organization.id, 100, 0),
     authorizeOrganization: (selected) => selected.role === "owner",
   });
-  if (!roles.ok) {
+}
+
+async function CreateStaffRoleOptions({ organization, options }: {
+  organization: MeContextOrganization;
+  options: ReturnType<typeof loadRoleOptions>;
+}) {
+  const roles = await options;
+  if (!roles?.ok) {
     return <p className="text-sm text-warning-foreground" role="status">Custom roles are unavailable right now; retry loading Staff to create an account.</p>;
   }
   if (roles.data.items.length === 0) {

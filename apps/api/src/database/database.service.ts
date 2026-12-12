@@ -40,6 +40,8 @@ export type IdentityReadBudget = {
 export class DatabaseService implements OnModuleDestroy {
   private readonly client: ReturnType<typeof postgres>;
 
+  private readonly readDb: ReturnType<typeof drizzle>;
+  private readonly snapshotDb: ReturnType<typeof drizzle>;
   readonly db: ReturnType<typeof drizzle>;
 
   constructor(private readonly configService: ConfigService) {
@@ -48,6 +50,18 @@ export class DatabaseService implements OnModuleDestroy {
     this.client = postgres(databaseUrl, { ...RUNTIME_DATABASE_CLIENT_OPTIONS });
 
     this.db = drizzle(this.client, { schema });
+    this.readDb = this.readOnlyDatabase('read only');
+    this.snapshotDb = this.readOnlyDatabase('isolation level repeatable read read only');
+  }
+
+  private readOnlyDatabase(mode: 'read only' | 'isolation level repeatable read read only') {
+    const client = new Proxy(this.client, {
+      get(target, key: keyof postgres.Sql) {
+        if (key !== 'begin') return target[key];
+        return <T>(work: (connection: postgres.TransactionSql) => Promise<T>) => target.begin(mode, work);
+      },
+    });
+    return drizzle(client, { schema });
   }
 
   // Only call with identity returned by the server JWT verifier. Every query
@@ -61,8 +75,8 @@ export class DatabaseService implements OnModuleDestroy {
     return runTimedDatabaseTransaction<T, DatabaseTransaction>(
       'identity_read',
       (callback) => {
-        const transaction = (work: typeof callback) =>
-          this.db.transaction(work, { accessMode: 'read only', isolationLevel });
+        const database = isolationLevel ? this.snapshotDb : this.readDb;
+        const transaction = (work: typeof callback) => database.transaction(work);
         return budget ? withReadAcquisitionBudget(transaction, callback, budget) : transaction(callback);
       },
       async (tx) => {

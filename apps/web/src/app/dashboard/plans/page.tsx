@@ -12,7 +12,7 @@ import { PageHeader } from "@/components/page-header";
 import { Card } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
-import { createCustomerApiRequester, type CustomerApiRequester } from "@/lib/api/customer-api";
+import { createCustomerApiRequester, type CustomerApiResult } from "@/lib/api/customer-api";
 import { canReadPlans, planReadDeniedMessage, validateMembershipPlanPage, validPlanUuid, type MembershipPlanPage } from "./contracts";
 import { PlanFailure } from "./_components/plan-state";
 import { selectedOrganization } from "@/app/dashboard/_lib/selected-organization";
@@ -56,6 +56,12 @@ export default async function PlansPage({ searchParams }: { searchParams: Promis
   const query = new URLSearchParams({ limit: String(LIMIT), offset: String(offset) });
   if (q) query.set("q", q);
   if (status) query.set("isActive", status === "active" ? "true" : "false");
+  const plans = request<MembershipPlanPage>({
+    path: `/membership-plans?${query.toString()}`,
+    organizationId,
+    authorizeOrganization: canReadPlans,
+    validateResponse: (value) => validateMembershipPlanPage(value, { limit: LIMIT, offset }),
+  });
   const workspace = await planWorkspace(organizationId, request);
   if ("failure" in workspace) return <PlanFailure failure={workspace.failure} />;
   const { organization } = workspace;
@@ -120,7 +126,7 @@ export default async function PlansPage({ searchParams }: { searchParams: Promis
       </Card>
 
       <Suspense fallback={<ListRowsSkeleton label="Loading plans" />}>
-        <PlanRows request={request} organizationId={organizationId} organization={organization} query={query} offset={offset} q={q} status={status} canWrite={canWrite} />
+        <PlanRows plans={plans} organization={organization} offset={offset} q={q} status={status} canWrite={canWrite} />
       </Suspense>
     </WorkspaceShell>
   );
@@ -133,12 +139,8 @@ function planPageHref(organizationId: string, offset: number, q: string, status:
   return `/dashboard/plans?${params.toString()}`;
 }
 
-async function PlanRows({ request, organizationId, organization, query, offset, q, status, canWrite }: { request: CustomerApiRequester; organizationId: string; organization: MeContextOrganization; query: URLSearchParams; offset: number; q: string; status: string; canWrite: boolean }) {
-  const result = await request<MembershipPlanPage>({
-    path: `/membership-plans?${query.toString()}`,
-    organizationId,
-    validateResponse: (value) => validateMembershipPlanPage(value, { limit: LIMIT, offset }),
-  });
+async function PlanRows({ plans, organization, offset, q, status, canWrite }: { plans: Promise<CustomerApiResult<MembershipPlanPage>>; organization: MeContextOrganization; offset: number; q: string; status: string; canWrite: boolean }) {
+  const result = await plans;
   if (!result.ok) {
     if (result.failure === "forbidden") {
       return <PlanFailure embedded failure="forbidden" message={planReadDeniedMessage(organization)} />;

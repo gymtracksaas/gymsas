@@ -103,6 +103,10 @@ export async function createScopedMembership(tx: DatabaseTransaction, scope: Cus
     throw new CustomerDomainError('BUSINESS_CONFLICT');
   }
 
+  return toMembership(await insertScopedMembership(tx, scope, input));
+}
+
+export async function insertScopedMembership(tx: DatabaseTransaction, scope: CustomerScope, input: CreateMembership) {
   const values = membershipInsert(scope.organizationId, input);
 
   const [inserted] = await tx.execute(sql`
@@ -147,7 +151,7 @@ export async function createScopedMembership(tx: DatabaseTransaction, scope: Cus
     throw new CustomerDomainError('INTERNAL_ERROR');
   }
 
-  return toMembership(row);
+  return row;
 }
 
 async function assertAgreementCorrection(

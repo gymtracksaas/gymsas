@@ -46,7 +46,6 @@ export function ResetCashPinButton({ organizationId, staffMembershipId }: {
   organizationId: string;
   staffMembershipId: string;
 }) {
-  const router = useRouter();
   const [armed, setArmed] = useState(false);
   const [pending, startTransition] = useTransition();
   const [notice, setNotice] = useState("");
@@ -58,7 +57,6 @@ export function ResetCashPinButton({ organizationId, staffMembershipId }: {
         if (!result.ok) return setNotice(result.message);
         setArmed(false);
         setNotice("The cash PIN was reset. The staff member can configure a new one with their password.");
-        router.refresh();
       } catch {
         setNotice(CATCH_ALL_MESSAGE);
       }

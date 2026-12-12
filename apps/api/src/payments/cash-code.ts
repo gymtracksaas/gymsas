@@ -34,8 +34,9 @@ async function cashPinRequired(tx: DatabaseTransaction, organizationId: string):
 async function checkCashCode(tx: DatabaseTransaction, organizationId: string, actorId: string,
   pin: string | null):
   Promise<'CASH_CODE_REQUIRED' | 'CASH_CODE_LOCKED' | 'CASH_CODE_INVALID' | undefined> {
-  const [row] = await tx.execute<{ verifier: string; blocked: boolean }>(sql`
-    SELECT v.verifier, coalesce(p.blocked_until > clock_timestamp(), false) AS blocked
+  const [row] = await tx.execute<{ verifier: string; blocked: boolean; dirty: boolean }>(sql`
+    SELECT v.verifier, coalesce(p.blocked_until > clock_timestamp(), false) AS blocked,
+      (p.failures <> 0 OR p.blocked_until IS NOT NULL) AS dirty
     FROM private.staff_cash_pin_verifiers v
     JOIN private.staff_cash_pins p
       ON p.organization_id = v.organization_id AND p.auth_user_id = v.auth_user_id
@@ -56,6 +57,7 @@ async function checkCashCode(tx: DatabaseTransaction, organizationId: string, ac
       RETURNING blocked_until IS NOT NULL AS locked`);
     return updated.locked ? 'CASH_CODE_LOCKED' : 'CASH_CODE_INVALID';
   }
+  if (!row.dirty) return undefined;
   await tx.execute(sql`UPDATE private.staff_cash_pins SET failures=0, blocked_until=NULL
     WHERE organization_id=${organizationId} AND auth_user_id=${actorId}
       AND (failures <> 0 OR blocked_until IS NOT NULL)`);

@@ -1,8 +1,9 @@
+import { CredentialGateService } from '../auth/credential-gate.service.js';
 import { Injectable } from '@nestjs/common';
 import { asc, eq, sql } from 'drizzle-orm';
 import type { AuthenticatedUser } from '../auth/auth-user.js';
 import { CustomerDomainError, type CustomerErrorCode } from '../customer-domain/errors/customer-domain.error.js';
-import { withCustomerRead, withCustomerWrite } from '../customer-domain/scope/customer-scope.js';
+import { readCustomerScope, withCustomerWrite } from '../customer-domain/scope/customer-scope.js';
 import { DatabaseService } from '../database/database.service.js';
 import { sites } from '../database/schema/sites.schema.js';
 
@@ -27,16 +28,20 @@ type SaveResult = { state: 'saved'; site: Site } | { state: keyof typeof saveErr
 
 @Injectable()
 export class SitesService {
-  constructor(private readonly database: DatabaseService) {}
+  constructor(private readonly database: DatabaseService,
+    private readonly gate: CredentialGateService = new CredentialGateService(database)) {}
 
-  list(user: AuthenticatedUser, organizationHeader: unknown) {
-    return withCustomerRead(this.database, user, { organizationHeader, resource: 'sites' },
-      async (tx, scope) => {
-        const items = await tx.select(siteFields).from(sites)
-          .where(eq(sites.organizationId, scope.organizationId))
-          .orderBy(asc(sites.name), asc(sites.id));
-        return { items, siteLimit: 2 };
-      });
+  list(user: AuthenticatedUser, organizationHeader: unknown, validate?: () => void) {
+    return this.gate.withAllowedIdentityRead(user, (tx) => {
+      validate?.();
+      return readCustomerScope(tx, user, { organizationHeader, resource: 'sites' },
+        async (tx, scope) => {
+          const items = await tx.select(siteFields).from(sites)
+            .where(eq(sites.organizationId, scope.organizationId))
+            .orderBy(asc(sites.name), asc(sites.id));
+          return { items, siteLimit: 2 };
+        });
+    });
   }
 
   save(user: AuthenticatedUser, organizationHeader: unknown, siteId: string | null, input: { name: string; timezone?: string }) {

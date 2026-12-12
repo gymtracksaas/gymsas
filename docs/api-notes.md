@@ -181,6 +181,11 @@ Owner-only routes (`Cache-Control: private, no-store`):
   Manager with zero operational sites. Recognizes Owners, Managers, and
   rollout-recognized custom roles. The live credential decision and the context
   projection run on the same read-only identity transaction.
+- Registration and renewal return the receipt from a single scoped read in
+  the write transaction. The browser records `gymtrack.registration.receipt`
+  from registration submission (or retry) through rendering the receipt.
+  The API span `organization_mutex` includes the advisory lock round trip
+  and any contention. Compare it with the full write before changing lock scope.
 - **`GET /dashboard-overview`** requires `X-Organization-Id` and accepts no query
   parameters. It evaluates the live credential gate before resolving customer
   scope in the same read-only transaction. It returns up to six upcoming and six

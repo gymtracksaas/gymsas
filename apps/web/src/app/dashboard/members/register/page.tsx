@@ -5,7 +5,6 @@ import { ActionLink, actionClass } from "@/components/actions";
 import { EmptyState } from "@/components/empty-state";
 import { Card } from "@/components/ui/card";
 import { createCustomerApiRequester } from "@/lib/api/customer-api";
-import { getMeContext } from "@/lib/api/me-context";
 import { validatePlanPage } from "../../memberships/contracts";
 import { canCollectCash, canRegisterAndCollect } from "../../deadlines/contracts";
 import { checkoutCapabilities } from "../../deadlines/checkout-capabilities";
@@ -23,12 +22,19 @@ const PATH = "/dashboard/members/register";
 
 export default async function RegisterCollectPage({ searchParams }: { searchParams: Promise<{ organization?: string | string[] }> }) {
   const params = await searchParams;
-  const selection = await selectedOrganization(params.organization, PATH);
+  const requester = createCustomerApiRequester();
+  const selection = await selectedOrganization(params.organization, PATH, requester);
   if ("failure" in selection) return <MemberFailure failure={selection.failure} />;
   if (typeof selection.organizationId !== "string") return <MemberFailure failure="validation" />;
   const organizationId = selection.organizationId;
 
-  const result = await getMeContext();
+  const plans = requester({
+    path: `/membership-plans?limit=${PLAN_LIMIT}&offset=0&isActive=true`,
+    organizationId,
+    authorizeOrganization: canRegisterAndCollect,
+    validateResponse: (value) => validatePlanPage(value, { limit: PLAN_LIMIT, offset: 0 }),
+  });
+  const result = await requester.getContext();
   if (!result.ok) {
     if (result.reason === "unauthenticated") redirect("/login");
     if (result.reason === "forbidden") redirect("/no-access");
@@ -66,12 +72,7 @@ export default async function RegisterCollectPage({ searchParams }: { searchPara
     );
   }
 
-  const requester = createCustomerApiRequester();
-  const plansResult = await requester({
-    path: `/membership-plans?limit=${PLAN_LIMIT}&offset=0&isActive=true`,
-    organizationId,
-    validateResponse: (value) => validatePlanPage(value, { limit: PLAN_LIMIT, offset: 0 }),
-  });
+  const plansResult = await plans;
   if (!plansResult.ok) {
     if (plansResult.failure === "unauthenticated") redirect("/login");
     return <MemberFailure failure={plansResult.failure} />;
