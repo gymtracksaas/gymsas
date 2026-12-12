@@ -19,12 +19,10 @@ const HIGH_CARDINALITY_LINKS = [
   ["admin/organizations/_components/organization-directory-table.tsx", "organizationDetailHref"],
   ["admin/organizations/page.tsx", "organizationDirectoryHref"],
   ["admin/applications/page.tsx", "applicationQueueHref"],
-  ["admin/_components/admin-navigation.tsx", "href={destination.href}"],
   ["admin/_components/admin-breadcrumbs.tsx", "href={item.href}"],
   ["admin/_components/admin-shell.tsx", "href={SWITCH_WORKSPACE_PATH}"],
   ["admin/_components/admin-shell.tsx", "href={ADMIN_LANDING_PATH}"],
   ["dashboard/_components/workspace-shell.tsx", "href={item.href}"],
-  ["dashboard/_components/overview/quick-access-tile.tsx", "href={href}"],
   ["dashboard/members/page.tsx", "memberDetailHref"],
   ["dashboard/payments/page.tsx", "/dashboard/memberships/"],
   ["dashboard/deadlines/page.tsx", "/dashboard/memberships/"],
@@ -44,6 +42,18 @@ test("dynamic row and pagination links do not speculatively prefetch server rend
     for (const anchor of dynamic) {
       assert.match(anchor, /prefetch=\{false\}/, `${path} must disable prefetch on ${marker}`);
     }
+  }
+});
+
+test("primary navigation prefetches only after hover or focus intent", () => {
+  for (const path of [
+    "dashboard/_components/sidebar-panel.tsx",
+    "dashboard/_components/overview/quick-access-tile.tsx",
+    "admin/_components/admin-navigation.tsx",
+  ]) {
+    const source = read(path);
+    assert.match(source, /<IntentPrefetchLink\b/, `${path} uses intent prefetch`);
+    assert.doesNotMatch(source, /<Link\b/, `${path} has no viewport-prefetching links`);
   }
 });
 

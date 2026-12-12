@@ -9,9 +9,8 @@ const settings = readObserveSettings(process.env);
 // Construct the SDK only when opted in. createObserveModule() patches global
 // fetch, so even invoking it without registering forRoot() changes the API
 // when Observe is supposedly off.
-const observe = settings.enabled ? await import('@nestjs/observe') : undefined;
-const sdk = observe && settings.enabled
-  ? observe.createObserveModule({
+const sdk = settings.enabled
+  ? (await import('@nestjs/observe')).createObserveModule({
       sourceContext: false,
       attachTraceIdToLogs: false,
     })
