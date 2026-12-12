@@ -12,15 +12,6 @@ import { FinancialReadService } from '../../src/payments/financial-read.service.
 import { setActiveTelemetryRuntime, type TelemetryRuntime } from '../../src/telemetry/telemetry.runtime.js';
 import { customerFixture, id, startCustomerPostgres, type CustomerPostgresHarness } from '../support/customer-postgres-harness.js';
 
-/**
- * Deterministic measurement harness for the shared API/database baseline (#123).
- *
- * The dataset is a pure function of the requested scale and one fixed anchor
- * instant: no `random()`, no `now()` and no wall-clock default. Two revisions
- * therefore measure the same rows, the same date distribution and the same
- * collector/site split. Set `GYMTRACK_PERF_ANCHOR` only to reproduce an older
- * capture, and always report it with the results.
- */
 const anchor = new Date(process.env.GYMTRACK_PERF_ANCHOR ?? '2026-12-12T12:00:00.000Z');
 if (Number.isNaN(anchor.getTime())) throw new Error('GYMTRACK_PERF_ANCHOR must be an ISO instant');
 
@@ -44,10 +35,6 @@ const { atlas, atlasOwner, atlasManager, dualUser, atlasOne, atlasTwo } = custom
 const owner: AuthenticatedUser = { id: atlasOwner };
 const manager: AuthenticatedUser = { id: atlasManager };
 
-/**
- * Mirrors `pg_temp.perf_uuid` below: a deterministic RFC 4122-shaped UUID so
- * the value also passes the API's strict UUID input validation.
- */
 function deterministicId(seed: string): string {
   const hex = createHash('md5').update(seed).digest('hex');
   return `${hex.slice(0, 8)}-${hex.slice(8, 12)}-4${hex.slice(13, 16)}-a${hex.slice(17, 20)}-${hex.slice(20)}`;
@@ -327,6 +314,7 @@ async function explainPlans(harness: CustomerPostgresHarness) {
   const { admin } = harness;
   const [{ data_directory: dataDirectory }] = await admin<{ data_directory: string }[]>`SHOW data_directory`;
   const log = join(dirname(dataDirectory), 'server.log');
+  await admin`CREATE EXTENSION IF NOT EXISTS pg_stat_statements`;
   await admin.unsafe(`ALTER ROLE gymtrack_runtime SET session_preload_libraries = 'auto_explain'`);
   for (const [setting, value] of [
     ['auto_explain.log_min_duration', '0'], ['auto_explain.log_analyze', 'on'], ['auto_explain.log_buffers', 'on'],
@@ -348,6 +336,7 @@ async function explainPlans(harness: CustomerPostgresHarness) {
     const service = new FinancialReadService(database, RbacRolloutState.disabled());
     for (const scenario of scenarios) {
       await scenario.run(service);
+      await admin`SELECT pg_stat_statements_reset()`;
       const before = readFileSync(log, 'utf8').length;
       const started = performance.now();
       await scenario.run(service);
@@ -356,32 +345,21 @@ async function explainPlans(harness: CustomerPostgresHarness) {
         .map((entry) => ({ entry, duration: Number(/duration: ([\d.]+) ms/.exec(entry)?.[1] ?? 0) }))
         .filter(({ duration }) => duration > 0);
       const slowest = [...entries].sort((left, right) => right.duration - left.duration)[0];
-      // auto_explain with log_analyze prints per-node `actual time` but no
-      // summary timing lines. The first node is the plan root, so its end time
-      // is the executor time; planning is the logged statement duration minus
-      // that. Buffers appear per node plus a final plan-wide line, so only the
-      // last line is the statement total and the node lines are not added again.
-      let planning = 0;
-      let execution = 0;
-      const buffers: Record<string, number> = {};
-      for (const { entry, duration } of entries) {
-        const executor = Number(/actual time=[\d.]+\.\.([\d.]+)/.exec(entry)?.[1] ?? 0);
-        execution += executor;
-        planning += Math.max(0, duration - executor);
-        const totals = [...entry.matchAll(/Buffers: shared ([^\n]*)/g)].at(-1);
-        if (!totals) continue;
-        for (const part of totals[1].split(/\s+/)) {
-          const [key, raw] = part.split('=');
-          if (!raw || !/^(?:hit|read|dirtied|written)$/.test(key)) continue;
-          buffers[key] = (buffers[key] ?? 0) + Number(raw);
-        }
+      const [totals] = await admin`
+        SELECT sum(total_plan_time) AS planning, sum(total_exec_time) AS execution,
+          sum(shared_blks_hit)::int AS hit, sum(shared_blks_read)::int AS read,
+          sum(shared_blks_dirtied)::int AS dirtied, sum(shared_blks_written)::int AS written
+        FROM pg_stat_statements WHERE userid = 'gymtrack_runtime'::regrole AND toplevel`;
+      if (!totals || !totals.planning || !slowest) throw new Error('Missing restricted-role query statistics');
+      if (scenario.name.startsWith('ledger.')) {
+        expect(entries.some(({ entry }) => entry.includes('payments_summary_collector_groups_idx'))).toBe(false);
       }
       plans[scenario.name] = {
         wall_ms: roundMs(wall),
         statements: entries.length,
-        planning_ms: roundMs(planning),
-        execution_ms: roundMs(execution),
-        buffers,
+        planning_ms: roundMs(Number(totals.planning)),
+        execution_ms: roundMs(Number(totals.execution)),
+        buffers: { hit: totals.hit, read: totals.read, dirtied: totals.dirtied, written: totals.written },
         slowest_plan: (slowest?.entry ?? '').slice(0, 4_000),
       };
     }
@@ -394,7 +372,7 @@ async function explainPlans(harness: CustomerPostgresHarness) {
 
 describe('database performance baseline', () => {
   it('measures representative financial reads on a deterministic seeded dataset', async () => {
-    const harness = await startCustomerPostgres({ isolation: 'cluster' });
+    const harness = await startCustomerPostgres({ isolation: 'cluster', runtimeConnections: 4, trackPlanning: process.env.GYMTRACK_PERF_PLANS !== '0' });
     try {
       const seedStarted = performance.now();
       await seed(harness.admin);
@@ -412,7 +390,7 @@ describe('database performance baseline', () => {
         revision: process.env.GYMTRACK_PERF_REVISION ?? 'working-tree',
         anchor: anchor.toISOString(),
         definitions: {
-          cold: 'first call per scenario on a freshly constructed DatabaseService maximum of 1 connection, including connection establishment and first plan',
+          cold: 'first call per scenario on a freshly constructed DatabaseService with one sequential request, including connection establishment and first plan',
           warm: `${scale.warmupRuns} discarded warmup runs then ${scale.warmRuns} measured runs on one warm pool (maximum 4 connections)`,
           contention: `${scale.concurrency} concurrent identical reads per round across ${scale.warmRuns} rounds on the maximum-4 pool`,
           dataset: 'pure function of scale and anchor; no random() and no now() in fixture values',

@@ -179,10 +179,24 @@ const performancePanels = [
   },
   {
     id: 20,
-    title: 'DB admission and acquisition p95 by route',
-    description: 'p95 milliseconds per request spent waiting for bounded read admission and for transaction acquisition, which includes admission, pool checkout and BEGIN.',
+    title: 'DB read admission p95 by route',
+    description: 'p95 milliseconds per completed request spent waiting for a bounded read-admission permit only: the queue wait before the transaction starts. This excludes pool checkout, BEGIN and SQL. An expired or rejected queue entry contributes its real wait and increments the rejection counter, so failures no longer look free.',
+    expr: `topk(10, quantile_over_time(0.95, ${routeField('db_admission_ms')}[$__range]) by (route))`,
+    unit: 'ms',
+  },
+  {
+    id: 21,
+    title: 'DB acquisition p95 by route',
+    description: 'p95 milliseconds per completed request from call start to the transaction callback: admission queue wait plus pool checkout plus BEGIN. It already contains the admission panel, so never add the two. On a failed attempt it is the elapsed time to that failure.',
     expr: `topk(10, quantile_over_time(0.95, ${routeField('db_acquire_ms')}[$__range]) by (route))`,
     unit: 'ms',
+  },
+  {
+    id: 22,
+    title: 'Requests with a rejected read admission',
+    description: 'Completed requests whose read admission never produced a transaction, for example a full queue, an acquisition deadline or an abort. Distinct from a transaction that acquired a connection and then failed.',
+    expr: `topk(10, sum by (route) (count_over_time(${completed} | json route="route", db_admission_rejections="db_admission_rejections" | route!="" | db_admission_rejections > 0 | __error__="" [$__range])))`,
+    unit: 'short',
   },
 ];
 for (const [index, { id, title, description, expr, unit, type = 'bargauge' }] of performancePanels.entries()) {

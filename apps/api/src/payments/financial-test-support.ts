@@ -529,7 +529,7 @@ export function financialHarness(fixture: FinancialFixture): FinancialHarness {
         if (/INSERT INTO app\.organization_cash_settings/.test(query.sql))
           return [{ cashPinRequired: query.params[1] === true }];
         if (/INSERT INTO app\.memberships/.test(query.sql))
-          return fixture.insertedMembership ? [{ id: fixture.insertedMembership.id }] : [];
+          return fixture.insertedMembership ? [fixture.insertedMembership] : [];
         if (/INSERT INTO app\.customers/.test(query.sql)) {
           if (fixture.insertedCustomerId === undefined) return [];
           const [organizationId, siteId, firstName, lastName, phone, email, status] = query.params as [
@@ -549,7 +549,7 @@ export function financialHarness(fixture: FinancialFixture): FinancialHarness {
             createdAt: instant,
             updatedAt: instant,
           }];
-          return [{ id: fixture.insertedCustomerId }];
+          return [{ id: fixture.insertedCustomerId, siteId, status }];
         }
         if (/INSERT INTO app\.payments/.test(query.sql)) {
           if (fixture.insertedPaymentId === undefined) return [];

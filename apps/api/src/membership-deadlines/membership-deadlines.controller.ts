@@ -33,7 +33,7 @@ export class MembershipDeadlinesController {
   @Post(':id/renewal')
   renew(@CurrentUser() user: AuthenticatedUser, @Headers('x-organization-id') org: unknown, @Param('id') id: unknown,
     @Headers('idempotency-key') key: unknown, @Body() body: unknown) {
-    return this.renewals.renew(user, organizationHeader(org), uuid(id), body, key);
+    return this.renewals.renew(user, org, id, body, key);
   }
 
   @Get()

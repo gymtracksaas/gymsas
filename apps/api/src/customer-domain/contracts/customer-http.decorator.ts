@@ -4,7 +4,6 @@ import {
   UseGuards,
   UseInterceptors,
 } from '@nestjs/common';
-import { CredentialGatePrecedenceInterceptor } from '../../auth/credential-gate-precedence.interceptor.js';
 import { SupabaseJwtGuard } from '../../auth/supabase-jwt.guard.js';
 import { CustomerDomainExceptionFilter } from '../errors/customer-domain.filter.js';
 import { CustomerCacheInterceptor } from './customer-cache.interceptor.js';
@@ -14,6 +13,6 @@ export function CustomerDomainHttp() {
   return applyDecorators(
     UseGuards(SupabaseJwtGuard),
     UseFilters(CustomerDomainExceptionFilter),
-    UseInterceptors(CustomerCacheInterceptor, CredentialGatePrecedenceInterceptor),
+    UseInterceptors(CustomerCacheInterceptor),
   );
 }

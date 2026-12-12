@@ -82,22 +82,25 @@ export async function recordCashPayment(tx: DatabaseTransaction, organizationId:
   return payment.id;
 }
 
-export async function withCashGate<T, G>(database: DatabaseService, user: AuthenticatedUser, organizationId: string,
-  operation: CustomerOperation, pin: string | null | undefined,
+export async function withCashGate<T, G>(database: DatabaseService, user: AuthenticatedUser,
+  operation: CustomerOperation,
+  pin: () => string | null | undefined,
   gate: (tx: DatabaseTransaction) => Promise<{ applies: boolean; value?: G }>,
-  work: (tx: DatabaseTransaction, scope: CustomerScope, gateValue: G | undefined) => Promise<T>): Promise<T> {
+  work: (tx: DatabaseTransaction, scope: CustomerScope, gateValue: G | undefined) => Promise<T>,
+  validate?: () => void): Promise<T> {
   const result = await withCustomerWrite(database, user, operation, async (tx, scope) => {
+    const code = pin();
     let gateValue: G | undefined;
-    if (pin !== undefined && await cashPinRequired(tx, organizationId)) {
+    if (code !== undefined && await cashPinRequired(tx, scope.organizationId)) {
       const evaluated = await gate(tx);
       gateValue = evaluated.value;
       if (evaluated.applies) {
-        const error = await checkCashCode(tx, organizationId, user.id, pin);
+        const error = await checkCashCode(tx, scope.organizationId, user.id, code);
         if (error) return { ok: false as const, error };
       }
     }
     return { ok: true as const, data: await work(tx, scope, gateValue) };
-  });
+  }, validate);
   if (!result.ok) throw new CustomerDomainError(result.error);
   return result.data;
 }

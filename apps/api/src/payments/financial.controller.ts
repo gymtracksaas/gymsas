@@ -22,7 +22,7 @@ import {
 } from '../customer-domain/validation/query.js';
 import { FinancialReadService } from './financial-read.service.js';
 import { FinancialWriteService } from './financial-write.service.js';
-import { createPeriod, financialQuery, paymentsQuery, idempotencyKey } from './validation.js';
+import { financialQuery, paymentsQuery } from './validation.js';
 
 @CustomerDomainHttp()
 @Controller('membership-periods')
@@ -79,12 +79,7 @@ export class MembershipPeriodsController {
     @Headers('idempotency-key') key: unknown,
     @Body() body: unknown,
   ) {
-    return this.writes.period(
-      user,
-      organizationHeader(org),
-      idempotencyKey(key),
-      createPeriod(body),
-    );
+    return this.writes.period(user, org, key, body);
   }
 }
 

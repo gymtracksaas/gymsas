@@ -6,6 +6,7 @@ import {
 import { InMemoryLogRecordExporter } from '@opentelemetry/sdk-logs';
 import { InMemorySpanExporter } from '@opentelemetry/sdk-trace-node';
 
+import { ReadAdmission } from '../database/database.service.js';
 import { readTelemetrySettings } from './telemetry.config.js';
 import { countDatabaseStatement, recordRequestMetric, runTimedDatabaseTransaction } from './telemetry.database.js';
 import { setActiveTelemetryRuntime } from './telemetry.runtime.js';
@@ -236,11 +237,15 @@ describe('telemetry request observations', () => {
       db_transactions: 0,
       db_repeated_transactions: 0,
       db_transactions_completed: 0,
+      db_transaction_failures: 0,
       db_statements: expect.any(Number),
       db_admission_ms: expect.any(Number),
       db_acquire_ms: expect.any(Number),
       auth_jwt_ms: 0,
       auth_jwks_refreshes: 0,
+      auth_jwks_fetch_errors: 0,
+      auth_jwks_fetch_ms: 0,
+      db_admission_rejections: 0,
       trace_id: spans[0]?.spanContext().traceId,
     });
 
@@ -367,11 +372,15 @@ describe('telemetry request observations', () => {
       outcome: 'aborted',
       db_transactions: 0,
       db_transactions_completed: 0,
+      db_transaction_failures: 0,
       db_statements: expect.any(Number),
       db_admission_ms: expect.any(Number),
       db_acquire_ms: expect.any(Number),
       auth_jwt_ms: 0,
       auth_jwks_refreshes: 0,
+      auth_jwks_fetch_errors: 0,
+      auth_jwks_fetch_ms: 0,
+      db_admission_rejections: 0,
     });
     const histogram = item.metrics
       .getMetrics()
@@ -423,6 +432,43 @@ describe('telemetry request observations', () => {
     expect(transaction?.attributes['gymtrack.db.statements']).toBe(2);
     expect(transaction?.attributes['gymtrack.db.admission_ms']).toEqual(expect.any(Number));
     expect(exportedPayload(item)).not.toContain('private-token');
+  });
+
+  it('attributes resumed SQL and transaction spans to each queued HTTP request', async () => {
+    const item = harness(1);
+    setActiveTelemetryRuntime(item.telemetry);
+    const queue = new ReadAdmission();
+    const hold = deferred();
+    const requests = Array.from({ length: 6 }, (_, index) => {
+      const response = fakeResponse();
+      let pending: Promise<unknown> | undefined;
+      item.telemetry.middleware?.(fakeRequest() as never, response as never, () => {
+        recordRequestMetric('auth_jwt_ms', index + 1);
+        pending = runTimedDatabaseTransaction('identity_read', (callback, admitted) =>
+          queue.run(async (work) => {
+            await hold.promise;
+            return work({} as never);
+          }, callback, undefined, admitted), async () => {
+          for (let n = 0; n <= index; n++) countDatabaseStatement();
+        });
+      });
+      if (!pending) throw new Error("Middleware did not start request");
+      return pending.then(() => response.finish());
+    });
+    hold.resolve();
+    await Promise.all(requests);
+    await item.telemetry.flush();
+    const logs = item.logs.getFinishedLogRecords().map(({ body }) => JSON.parse(body as string));
+    expect(logs).toHaveLength(6);
+    const spans = item.spans.getFinishedSpans();
+    for (const log of logs) {
+      const sameTrace = spans.filter((span) => span.spanContext().traceId === log.trace_id);
+      const transaction = sameTrace.find((span) => span.name === 'db.transaction.identity_read');
+      const root = sameTrace.find((span) => !span.parentSpanContext);
+      expect(transaction?.parentSpanContext?.spanId).toBe(root?.spanContext().spanId);
+      expect(transaction?.attributes['gymtrack.db.statements']).toBe(log.auth_jwt_ms);
+      expect(log.db_statements).toBe(log.auth_jwt_ms);
+    }
   });
 
   it('keeps phase helpers inert while telemetry is disabled', () => {
@@ -504,11 +550,15 @@ describe('telemetry request observations', () => {
       db_transactions: 2,
       db_repeated_transactions: 1,
       db_transactions_completed: 1,
+      db_transaction_failures: status === 503 || status === 500 ? 1 : 0,
       db_statements: expect.any(Number),
       db_admission_ms: expect.any(Number),
       db_acquire_ms: expect.any(Number),
       auth_jwt_ms: 0,
       auth_jwks_refreshes: 0,
+      auth_jwks_fetch_errors: 0,
+      auth_jwks_fetch_ms: 0,
+      db_admission_rejections: 0,
     }]);
 
     expect(events().filter(({ event }) => event === 'http.server.request.db_transaction.settled_after_close')).toEqual([

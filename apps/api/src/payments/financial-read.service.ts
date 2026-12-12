@@ -1,6 +1,6 @@
 import { HttpException, Injectable } from '@nestjs/common';
-import { and, desc, eq, inArray, lte, sql } from 'drizzle-orm';
-import { alias } from 'drizzle-orm/pg-core';
+import { and, desc, eq, getTableColumns, inArray, lte, sql } from 'drizzle-orm';
+import { alias, type AnyPgColumn } from 'drizzle-orm/pg-core';
 import type { AuthenticatedUser } from '../auth/auth-user.js';
 import {
   CredentialGateReadException,
@@ -115,12 +115,71 @@ function periodRows(
     .where(filters(scope, query));
 }
 
-function paymentRows(
-  tx: DatabaseTransaction,
-  scope: CustomerScope,
-  query: PaymentQuery,
-) {
-  const collector = tx
+function ledgerPage(tx: DatabaseTransaction, scope: CustomerScope, query: PaymentQuery) {
+  const rows = tx.select({
+    payment: getTableColumns(payments),
+    siteId: membershipPeriods.siteId,
+    memberId: membershipPeriods.customerId,
+    membershipId: membershipPeriods.membershipId,
+    state: periodState().as('period_state'),
+  })
+    .from(payments)
+    .innerJoin(
+      membershipPeriods,
+      and(
+        eq(membershipPeriods.organizationId, payments.organizationId),
+        eq(membershipPeriods.id, payments.membershipPeriodId),
+      ),
+    )
+    .innerJoin(
+      sites,
+      and(
+        eq(sites.organizationId, membershipPeriods.organizationId),
+        eq(sites.id, membershipPeriods.siteId),
+      ),
+    )
+    .innerJoin(
+      collectionSites,
+      and(
+        eq(collectionSites.organizationId, payments.organizationId),
+        eq(collectionSites.id, payments.collectedSiteId),
+      ),
+    )
+    .leftJoin(
+      periodSettlements,
+      and(
+        eq(periodSettlements.organizationId, membershipPeriods.organizationId),
+        eq(periodSettlements.membershipPeriodId, membershipPeriods.id),
+      ),
+    )
+    .where(paymentFilters(scope, query))
+    .orderBy(desc(payments.recordedAt), desc(payments.id))
+    .limit(query.limit + 1)
+    .offset(query.offset)
+    .as('ledger_page');
+  const collector = paymentCollector(tx, rows.payment);
+  return tx.select({
+    payment: { ...rows.payment },
+    siteId: rows.siteId,
+    memberId: rows.memberId,
+    membershipId: rows.membershipId,
+    state: rows.state,
+    reversal: paymentReversals,
+    recordedByEmail: collector.contactEmail,
+    recordedByName: collector.displayName,
+    recordedByRole: collector.role,
+    recordedByMembershipId: collector.id,
+  }).from(rows)
+    .leftJoin(paymentReversals, and(
+      eq(paymentReversals.organizationId, rows.payment.organizationId),
+      eq(paymentReversals.paymentId, rows.payment.id),
+    ))
+    .leftJoinLateral(collector, sql`true`)
+    .orderBy(desc(rows.payment.recordedAt), desc(rows.payment.id));
+}
+
+function paymentCollector(tx: DatabaseTransaction, source: { organizationId: AnyPgColumn; recordedByAuthUserId: AnyPgColumn }) {
+  return tx
     .select({
       id: staffMemberships.id,
       displayName: staffMemberships.displayName,
@@ -129,13 +188,20 @@ function paymentRows(
     })
     .from(staffMemberships)
     .where(and(
-      eq(staffMemberships.organizationId, payments.organizationId),
-      eq(staffMemberships.authUserId, payments.recordedByAuthUserId),
+      eq(staffMemberships.organizationId, source.organizationId),
+      eq(staffMemberships.authUserId, source.recordedByAuthUserId),
     ))
     .orderBy(sql`(${staffMemberships.revokedAt} IS NULL) DESC`, desc(staffMemberships.createdAt), desc(staffMemberships.id))
     .limit(1)
     .as('payment_collector');
+}
 
+function paymentRows(
+  tx: DatabaseTransaction,
+  scope: CustomerScope,
+  query: PaymentQuery,
+) {
+  const collector = paymentCollector(tx, payments);
   return tx
     .select({
       payment: payments,
@@ -627,7 +693,7 @@ export class FinancialReadService {
         return page(
           (
             await runObservedDatabaseTransaction('payments_ledger', async () =>
-              paymentRows(tx, scope, query)
+              query.offset > 0 ? ledgerPage(tx, scope, query) : paymentRows(tx, scope, query)
                 .orderBy(desc(payments.recordedAt), desc(payments.id))
                 .limit(query.limit + 1)
                 .offset(query.offset),

@@ -955,6 +955,16 @@ describe('issue 62 cash summary (AC1, AC2)', () => {
 });
 
 describe('issue 62 cash ledger filters (AC3)', () => {
+  it('enriches the same ledger rows after stable pagination with and without filters', async () => {
+    for (const filter of ['', `&recordedByAuthUserId=${uAssistantB}`]) {
+      const all = await api(app, 'owner').get(`/payments?limit=50${filter}`).expect(200);
+      expect(all.body.items.length).toBeGreaterThan(1);
+      const page = await api(app, 'owner').get(`/payments?limit=1&offset=1${filter}`).expect(200);
+      expect(page.body.items).toEqual(all.body.items.slice(1, 2));
+      expect(page.body.hasMore).toBe(all.body.items.length > 2);
+    }
+  });
+
   it('filters receipts by collector and collection date without touching the coverage filters', async () => {
     const dates = await collectionDates();
     const yesterdayDate = dates.get(paymentYesterday);

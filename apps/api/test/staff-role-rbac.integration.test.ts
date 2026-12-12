@@ -424,7 +424,7 @@ describe('Owner role management through real restricted-role PostgreSQL (GYM-82/
     const release = await holdOrganizationMutex(atlas);
     let pending = 2;
     const confirmation = (db: DatabaseService) => new StaffRolesWriteService(db, new AdminAuditService())
-      .confirmEdit({ id: id(11) }, atlas, created.body.id, preview.body.intent)
+      .confirmEdit({ id: id(11) }, atlas, created.body.id, { intent: preview.body.intent })
       .finally(() => { pending -= 1; });
     const results = [confirmation(runtimeDatabases[1]!), confirmation(runtimeDatabases[2]!)];
     let bothBlocked: boolean;
@@ -453,7 +453,7 @@ describe('Owner role management through real restricted-role PostgreSQL (GYM-82/
     const release = await holdOrganizationMutex(atlas);
     let pending = 2;
     const edit = new StaffRolesWriteService(runtimeDatabases[1]!, new AdminAuditService())
-      .confirmEdit({ id: id(11) }, atlas, created.body.id, preview.body.intent).finally(() => { pending -= 1; });
+      .confirmEdit({ id: id(11) }, atlas, created.body.id, { intent: preview.body.intent }).finally(() => { pending -= 1; });
     const deactivate = new StaffWriteService(runtimeDatabases[2]!).deactivate({ id: id(11) }, atlas, membership)
       .finally(() => { pending -= 1; });
     let bothBlocked: boolean;
@@ -482,7 +482,7 @@ describe('Owner role management through real restricted-role PostgreSQL (GYM-82/
     const release = await holdOrganizationMutex(atlas);
     let pending = true;
     const edit = new StaffRolesWriteService(runtimeDatabases[1]!, new AdminAuditService())
-      .confirmEdit({ id: id(11) }, atlas, created.body.id, preview.body.intent)
+      .confirmEdit({ id: id(11) }, atlas, created.body.id, { intent: preview.body.intent })
       .finally(() => { pending = false; });
     let blocked: boolean;
     try {
@@ -500,7 +500,7 @@ describe('Owner role management through real restricted-role PostgreSQL (GYM-82/
     const release = await holdOrganizationMutex(atlas);
     let pending = true;
     const preview = new StaffRolesWriteService(runtimeDatabases[1]!, new AdminAuditService())
-      .previewEdit({ id: rifOwnerUser }, rif, role.body.id, ['members.read'])
+      .previewEdit({ id: rifOwnerUser }, rif, role.body.id, { permissions: ['members.read'] })
       .finally(() => { pending = false; });
     let atlasBlockedRif: boolean;
     try {

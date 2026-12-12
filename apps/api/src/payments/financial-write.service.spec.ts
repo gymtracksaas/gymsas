@@ -11,7 +11,6 @@ import {
   type FakePeriod,
   type FinancialFixture,
 } from './financial-test-support.js';
-import type { CreatePeriod } from './validation.js';
 
 const organizationId = 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa';
 const otherOrganizationId = 'bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb';
@@ -23,10 +22,9 @@ const createdPeriodId = '33333333-3333-4333-8333-333333333333';
 
 const user: AuthenticatedUser = { id: authUserId };
 const idempotencyKey = 'financial-period-key-0001';
-const input: CreatePeriod = {
+const input = {
   membershipId,
   periodIndex: 0,
-  exemptReason: null,
 };
 
 function agreement(overrides: Partial<FakeAgreement> = {}): FakeAgreement {
@@ -283,7 +281,7 @@ describe('financial write authorization (GYM-93)', () => {
     ];
     fixture.previousCommand = {
       resourceId: createdPeriodId,
-      requestHash: payloadHash(input),
+      requestHash: payloadHash({ ...input, exemptReason: null }),
     };
     const { harness, service } = writeService(fixture);
 
@@ -301,7 +299,7 @@ describe('financial write authorization (GYM-93)', () => {
     const fixture = legacyFixture('owner');
     fixture.previousCommand = {
       resourceId: createdPeriodId,
-      requestHash: payloadHash({ ...input, periodIndex: 7 }),
+      requestHash: payloadHash({ ...input, periodIndex: 7, exemptReason: null }),
     };
     const { harness, service } = writeService(fixture);
 

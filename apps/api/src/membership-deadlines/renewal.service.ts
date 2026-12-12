@@ -1,5 +1,5 @@
 import { CredentialGateReadException, CredentialGateService } from '../auth/credential-gate.service.js';
-import { readCustomerScope } from '../customer-domain/scope/customer-scope.js';
+import { deferredInput, readCustomerScope } from '../customer-domain/scope/customer-scope.js';
 import { HttpException, Injectable } from '@nestjs/common';
 import { and, asc, eq, gte, lte, ne } from 'drizzle-orm';
 import type { AuthenticatedUser } from '../auth/auth-user.js';
@@ -58,13 +58,13 @@ async function settled(tx: DatabaseTransaction, scope: CustomerScope, membership
   return { id: membershipId, periodId: period.id };
 }
 
-function renewOperation(org: string, collectCash: boolean, rbacRollout: RbacRolloutState): CustomerOperation {
+function renewOperation(org: unknown, collectCash: () => boolean, rbacRollout: RbacRolloutState): CustomerOperation {
   return {
     organizationHeader: org,
     resource: 'memberships',
     permission: 'memberships.create',
     alsoRequire: 'periods.generate',
-    alsoRequireAcross: collectCash
+    alsoRequireAcross: () => collectCash()
       ? [...renewCoGrants, { resource: 'memberships', permission: 'payments.collect' }]
       : [...renewCoGrants],
     rbacRollout,
@@ -127,20 +127,26 @@ export class RenewalService {
     }
   }
 
-  async renew(user: AuthenticatedUser, org: string, id: string, body: unknown, rawKey: unknown) {
-    const input = bodyRecord(body, ['planId', 'startDate', 'endDate', 'price', 'collectCash', 'pin']);
-    const planId = uuid(input.planId);
-    const startDate = scalar.date(input.startDate);
-    const endDate = scalar.date(input.endDate);
-    if (typeof input.price !== 'string' || !/^\d{1,10}\.\d{2}$/.test(input.price)) throw new CustomerDomainError('VALIDATION_ERROR');
-    const collectCash = input.collectCash === undefined ? false : scalar.boolean(input.collectCash);
-    const pin = collectCash ? (input.pin === undefined ? null : cashPin(input.pin)) : undefined;
-    const key = collectCash ? idempotencyKey(rawKey) : '';
-    const payload = { planId, startDate, endDate, price: input.price, ...(collectCash ? { collectCash: true } : {}) };
+  async renew(user: AuthenticatedUser, organizationHeader: unknown, rawId: unknown, body: unknown, rawKey: unknown) {
+    const deferred = deferredInput(() => {
+      const org = scalar.uuid(organizationHeader);
+      const id = uuid(rawId);
+      const input = bodyRecord(body, ['planId', 'startDate', 'endDate', 'price', 'collectCash', 'pin']);
+      const planId = uuid(input.planId);
+      const startDate = scalar.date(input.startDate);
+      const endDate = scalar.date(input.endDate);
+      if (typeof input.price !== 'string' || !/^\d{1,10}\.\d{2}$/.test(input.price)) throw new CustomerDomainError('VALIDATION_ERROR');
+      const collectCash = input.collectCash === undefined ? false : scalar.boolean(input.collectCash);
+      const pin = collectCash ? (input.pin === undefined ? null : cashPin(input.pin)) : undefined;
+      const key = collectCash ? idempotencyKey(rawKey) : '';
+      const payload = { planId, startDate, endDate, price: input.price, ...(collectCash ? { collectCash: true } : {}) };
+      return { org, id, planId, startDate, endDate, collectCash, pin, key, payload };
+    });
     try {
-      return await withCashGate(this.db, user, org, renewOperation(org, collectCash, this.rbacRollout),
-        pin, (tx) => cashGatePlan(tx, org, planId), async (tx, scope, gatePlan) => {
-          const cmd = { organizationId: org, actorAuthUserId: user.id, key: id, operation: 'membership.renew' };
+      return await withCashGate(this.db, user, renewOperation(organizationHeader, () => deferred.value().collectCash, this.rbacRollout),
+        () => deferred.value().pin, (tx) => cashGatePlan(tx, deferred.value().org, deferred.value().planId), async (tx, scope, gatePlan) => {
+          const { id, key, payload, collectCash, planId, startDate, endDate } = deferred.value();
+          const cmd = { organizationId: scope.organizationId, actorAuthUserId: user.id, key: id, operation: 'membership.renew' };
           const requestCmd = { ...cmd, key, operation: 'membership-renew.request' };
           const requestPayload = { membershipId: id, ...payload };
           let request: { resourceId?: string; hash: string } | undefined;
@@ -159,7 +165,7 @@ export class RenewalService {
             : gatePlan;
           if (!plan || !plan.isActive || plan.price !== payload.price || startDate <= old.endDate ||
             endDate !== addCalendarDays(calendarAnniversary(startDate, plan.durationMonths), -1)) conflict();
-          const [overlap] = await tx.select({ id: memberships.id }).from(memberships).where(and(eq(memberships.organizationId, org),
+          const [overlap] = await tx.select({ id: memberships.id }).from(memberships).where(and(eq(memberships.organizationId, scope.organizationId),
             eq(memberships.customerId, old.customerId), eq(memberships.membershipPlanId, planId), ne(memberships.status, 'cancelled'),
             lte(memberships.startDate, endDate), gte(memberships.endDate, startDate))).limit(1);
           if (overlap) conflict();
@@ -169,12 +175,12 @@ export class RenewalService {
           const free = plan.price === '0.00';
           const period = await createInitialPeriod(tx, scope, cmd, next, member.status,
             free ? (collectCash ? 'Free plan' : 'Formule gratuite') : null);
-          if (collectCash && !free) await recordCashPayment(tx, org, period.id, period.priceMinor, user.id, next.siteId);
+          if (collectCash && !free) await recordCashPayment(tx, scope.organizationId, period.id, period.priceMinor, user.id, next.siteId);
           await recordCommand(tx, cmd, previous.hash, 'membership', next.id);
           if (request) await recordCommand(tx, requestCmd, request.hash, 'membership', next.id);
           if (!collectCash) return { id: next.id, periodId: period.id };
           return settled(tx, scope, next.id, true);
-        });
+        }, deferred.validate);
     } catch (error) { throw translateCustomerDatabaseError(error); }
   }
 }

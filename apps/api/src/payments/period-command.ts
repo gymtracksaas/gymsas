@@ -7,7 +7,7 @@ import {
 } from '../customer-domain/scope/customer-scope.js';
 import { CustomerDomainError } from '../customer-domain/errors/customer-domain.error.js';
 import { addCalendarDays, calendarAnniversary, conflict } from './calendar.js';
-import { recordCommand, replay, type CommandIdentity } from './idempotency.js';
+import { payloadHash, recordCommand, replay, type CommandIdentity } from './idempotency.js';
 import { readPeriod } from './financial-read.service.js';
 import type { CreatePeriod } from './validation.js';
 
@@ -53,9 +53,7 @@ export async function createInitialPeriod(
 ) {
   const periodCommand = { ...command, key: membership.id, operation: 'membership-period.create' };
   const input = { membershipId: membership.id, periodIndex: 0, exemptReason };
-  const previous = await replay(tx, periodCommand, input);
-  if (previous.resourceId !== undefined) conflict();
-  return insertPeriod(tx, scope, periodCommand, input, previous.hash, membership, memberStatus);
+  return insertPeriod(tx, scope, periodCommand, input, payloadHash(input), membership, memberStatus);
 }
 
 async function insertPeriod(

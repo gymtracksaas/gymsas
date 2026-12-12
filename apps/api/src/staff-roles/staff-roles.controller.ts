@@ -18,12 +18,7 @@ import {
 } from '../customer-domain/index.js';
 import { StaffRolesReadService } from './staff-roles-read.service.js';
 import { StaffRolesWriteService } from './staff-roles-write.service.js';
-import {
-  createStaffRole,
-  confirmStaffRoleEdit,
-  editStaffRolePermissions,
-  staffRoleQuery,
-} from './staff-roles.validation.js';
+import { staffRoleQuery } from './staff-roles.validation.js';
 
 /**
  * Owner role directory (GYM-82).
@@ -86,8 +81,7 @@ export class StaffRolesController {
     @Headers('x-organization-id') rawOrganizationId: unknown,
     @Body() body: unknown,
   ) {
-    const organizationId = organizationHeader(rawOrganizationId);
-    return this.writes.create(user, organizationId, createStaffRole(body));
+    return this.writes.create(user, rawOrganizationId, body);
   }
 
   @CredentialGateInTransaction()
@@ -98,7 +92,7 @@ export class StaffRolesController {
     @Param('roleId') rawRoleId: unknown,
     @Body() body: unknown,
   ) {
-    return this.writes.previewEdit(user, organizationHeader(rawOrganizationId), uuid(rawRoleId), editStaffRolePermissions(body));
+    return this.writes.previewEdit(user, rawOrganizationId, rawRoleId, body);
   }
 
   @CredentialGateInTransaction()
@@ -109,6 +103,6 @@ export class StaffRolesController {
     @Param('roleId') rawRoleId: unknown,
     @Body() body: unknown,
   ) {
-    return this.writes.confirmEdit(user, organizationHeader(rawOrganizationId), uuid(rawRoleId), confirmStaffRoleEdit(body));
+    return this.writes.confirmEdit(user, rawOrganizationId, rawRoleId, body);
   }
 }

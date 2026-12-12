@@ -11,15 +11,16 @@ export type CommandIdentity = {
   key: string;
 };
 
+export function payloadHash(payload: unknown): string {
+  return createHash('sha256').update(JSON.stringify(payload)).digest('hex');
+}
+
 export async function replay(
   tx: DatabaseTransaction,
   command: CommandIdentity,
   payload: unknown,
 ): Promise<{ resourceId?: string; hash: string }> {
-  // Payloads are normalized fixed-key objects produced by the HTTP validators.
-  const hash = createHash('sha256')
-    .update(JSON.stringify(payload))
-    .digest('hex');
+  const hash = payloadHash(payload);
   const [previous] = await tx
     .select()
     .from(idempotencyRequests)

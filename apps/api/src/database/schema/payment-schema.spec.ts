@@ -89,6 +89,10 @@ describe('payment domain SQL mapping', () => {
     expect(indexNames).toContain('payments_recorded_by_idx');
     expect(indexNames).toContain('payments_collection_site_idx');
     expect(indexNames).toContain('payments_org_received_at_idx');
+    const summary = config.indexes.find((i) => i.config.name === 'payments_summary_collector_groups_idx');
+    expect(summary?.config.columns.map((column) => 'name' in column ? column.name : null))
+      .toEqual(['organization_id', 'collected_site_id', 'recorded_by_auth_user_id']);
+    expect(summary?.config.where).toBeDefined();
   });
 
   it('maps periodSettlements exactly', () => {

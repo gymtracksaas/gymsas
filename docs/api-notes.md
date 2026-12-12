@@ -213,7 +213,7 @@ Owner-only routes (`Cache-Control: private, no-store`):
   matching row instead of reading `payments_recorded_by_idx` in order. Ledger
   queries must not add that predicate. Measure with `pnpm perf:database`.
 - Customer-domain writes check the live credential gate inside their single
-  write transaction, so a standard write uses one transaction. Cash PIN setup
+  write transaction before input validation, organization locking and permission checks. Cash PIN setup
   uses two: an authorized pre-read, then external password verification and
   hashing outside any transaction, then a freshly authorized write.
 - Registration and renewal return the receipt from a single scoped read in

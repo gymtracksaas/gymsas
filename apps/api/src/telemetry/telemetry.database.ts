@@ -27,7 +27,12 @@ function isDatabaseTimeout(error: unknown): boolean {
   return false;
 }
 
-type RequestTotal = 'db_statements' | 'db_admission_ms' | 'db_acquire_ms' | RequestMetricName;
+type RequestTotal =
+  | 'db_statements'
+  | 'db_admission_ms'
+  | 'db_acquire_ms'
+  | 'db_admission_rejections'
+  | RequestMetricName;
 
 export class RequestDatabaseWork {
   private readonly operations = new Set<TransactionOperation>();
@@ -35,11 +40,15 @@ export class RequestDatabaseWork {
     db_statements: 0,
     db_admission_ms: 0,
     db_acquire_ms: 0,
+    db_admission_rejections: 0,
     auth_jwt_ms: 0,
     auth_jwks_refreshes: 0,
+    auth_jwks_fetch_errors: 0,
+    auth_jwks_fetch_ms: 0,
   };
   private attempts = 0;
   private completed = 0;
+  private failures = 0;
   timedOut = false;
 
   add(name: RequestTotal, value: number): void {
@@ -55,6 +64,7 @@ export class RequestDatabaseWork {
     try {
       return await work();
     } catch (error) {
+      this.failures += 1;
       try {
         this.timedOut ||= isDatabaseTimeout(error);
       } catch {}
@@ -70,11 +80,15 @@ export class RequestDatabaseWork {
       db_transactions: this.attempts,
       db_repeated_transactions: this.attempts - this.operations.size,
       db_transactions_completed: this.completed,
+      db_transaction_failures: this.failures,
       db_statements: this.totals.db_statements,
       db_admission_ms: roundMs(this.totals.db_admission_ms),
       db_acquire_ms: roundMs(this.totals.db_acquire_ms),
+      db_admission_rejections: this.totals.db_admission_rejections,
       auth_jwt_ms: roundMs(this.totals.auth_jwt_ms),
       auth_jwks_refreshes: this.totals.auth_jwks_refreshes,
+      auth_jwks_fetch_errors: this.totals.auth_jwks_fetch_errors,
+      auth_jwks_fetch_ms: roundMs(this.totals.auth_jwks_fetch_ms),
     };
   }
 }
@@ -127,16 +141,32 @@ export async function runTimedDatabaseTransaction<T, Tx>(
   return runObservedDatabaseTransaction(operation, async (recordTiming) => {
     const startedAt = performance.now();
     let callbackExitedAt: number | undefined;
-    const admitted = () => recordTiming('admission', performance.now() - startedAt);
+    let admitted = false;
+    let acquired = false;
+    const markAdmitted = () => {
+      admitted = true;
+      recordTiming('admission', performance.now() - startedAt);
+    };
     try {
       return await transaction(async (tx) => {
+        acquired = true;
         recordTiming('acquire', performance.now() - startedAt);
         try {
           return await work(tx);
         } finally {
           callbackExitedAt = performance.now();
         }
-      }, admitted);
+      }, markAdmitted);
+    } catch (error) {
+      if (!acquired) {
+        const elapsed = performance.now() - startedAt;
+        if (!admitted && operation === 'identity_read') {
+          recordTiming('admission', elapsed);
+          recordRequestMetric('db_admission_rejections', 1);
+        }
+        recordTiming('acquire', elapsed);
+      }
+      throw error;
     } finally {
       if (callbackExitedAt !== undefined) {
         recordTiming('finish', performance.now() - callbackExitedAt);

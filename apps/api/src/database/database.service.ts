@@ -1,3 +1,4 @@
+import { AsyncLocalStorage } from 'node:async_hooks';
 import { Injectable, OnModuleDestroy } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { sql } from 'drizzle-orm';
@@ -268,7 +269,7 @@ export type DatabaseTransaction = Parameters<
   Parameters<DatabaseService['db']['transaction']>[0]
 >[0];
 
-class ReadAdmission {
+export class ReadAdmission {
   private active = 0;
   private readonly waiting = new Set<() => void>();
 
@@ -296,7 +297,7 @@ class ReadAdmission {
         cleanup();
         reject(signal?.reason ?? timedOut());
       };
-      const start = () => {
+      const start = AsyncLocalStorage.bind(() => {
         this.waiting.delete(start);
         if (expired || performance.now() >= deadline) {
           cancel();
@@ -322,7 +323,7 @@ class ReadAdmission {
           }
         };
         void run();
-      };
+      });
       const timer = setTimeout(cancel, timeoutMs);
       signal?.addEventListener('abort', cancel, { once: true });
       if (this.active < RUNTIME_DATABASE_CLIENT_OPTIONS.max) start();

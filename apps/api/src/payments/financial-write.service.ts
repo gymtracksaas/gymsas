@@ -7,13 +7,14 @@ import {
   type DatabaseTransaction,
 } from '../database/database.service.js';
 import {
+  deferredInput,
   withCustomerWrite,
   type CustomerScope,
 } from '../customer-domain/scope/customer-scope.js';
 import { CustomerDomainError } from '../customer-domain/errors/customer-domain.error.js';
 import { translateCustomerDatabaseError } from '../customer-domain/errors/database-errors.js';
 import { generatePeriod } from './period-command.js';
-import type { CreatePeriod } from './validation.js';
+import { createPeriod, idempotencyKey as parseIdempotencyKey } from './validation.js';
 import type { CommandIdentity } from './idempotency.js';
 
 /**
@@ -52,36 +53,42 @@ export class FinancialWriteService {
 
   async period(
     user: AuthenticatedUser,
-    organizationId: string,
-    key: string,
-    input: CreatePeriod,
+    organizationHeader: unknown,
+    rawKey: unknown,
+    body: unknown,
   ) {
+    const deferred = deferredInput(() => ({
+      key: parseIdempotencyKey(rawKey),
+      input: createPeriod(body),
+    }));
     return this.write(
       user,
-      organizationId,
-      key,
+      organizationHeader,
+      () => deferred.value().key,
       'membership-period.create',
-      (tx, scope, command) => generatePeriod(tx, scope, command, input),
+      (tx, scope, command) => generatePeriod(tx, scope, command, deferred.value().input),
+      deferred.validate,
     );
   }
 
   private async write<T>(
     user: AuthenticatedUser,
-    organizationId: string,
-    key: string,
+    organizationHeader: unknown,
+    key: () => string,
     operation: string,
     work: (
       tx: DatabaseTransaction,
       scope: CustomerScope,
       command: CommandIdentity,
     ) => Promise<T>,
+    validate?: () => void,
   ): Promise<T> {
     try {
       return await withCustomerWrite(
         this.database,
         user,
         {
-          organizationHeader: organizationId,
+          organizationHeader,
           // Financial routes share the `memberships` customer resource, which
           // owns `periods.*` and `payments.read` in the catalogue.
           resource: 'memberships',
@@ -107,11 +114,12 @@ export class FinancialWriteService {
           const command = {
             organizationId: scope.organizationId,
             actorAuthUserId: user.id,
-            key,
+            key: key(),
             operation,
           };
           return work(tx, scope, command);
         },
+        validate,
       );
     } catch (error) {
       let current: unknown = error;

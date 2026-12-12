@@ -29,7 +29,12 @@ export type DatabaseOperationName =
 
 export type DatabaseTimingRecorder = (phase: 'admission' | 'acquire' | 'finish', elapsedMs: number) => void;
 
-export type RequestMetricName = 'auth_jwt_ms' | 'auth_jwks_refreshes';
+export type RequestMetricName =
+  | 'auth_jwt_ms'
+  | 'auth_jwks_refreshes'
+  | 'auth_jwks_fetch_errors'
+  | 'auth_jwks_fetch_ms'
+  | 'db_admission_rejections';
 
 export const skipDatabaseTiming: DatabaseTimingRecorder = () => undefined;
 

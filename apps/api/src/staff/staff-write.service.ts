@@ -25,8 +25,9 @@ import { AuthAdminService } from '../auth-admin/auth-admin.service.js';
 import { AdminAuditService } from '../admin-provisioning/admin-audit.service.js';
 import { ResendCredentialMailService } from '../mail/resend-credential-mail.service.js';
 import { generateTemporaryPassword } from '../credentials/temporary-password.js';
-import { CustomerDomainError } from '../customer-domain/errors/customer-domain.error.js';
-import { withCustomerWrite } from '../customer-domain/scope/customer-scope.js';
+import { CustomerDomainError, invalidRequest } from '../customer-domain/errors/customer-domain.error.js';
+import { deferredInput, withCustomerWrite } from '../customer-domain/scope/customer-scope.js';
+import { uuid } from '../customer-domain/validation/scalars.js';
 import {
   isPermissionKey,
   permissionCatalog,
@@ -37,12 +38,12 @@ import type {
   StaffAssignmentPreview,
   StaffAssignmentRole,
   StaffMember,
-  UpdateStaffAssignment,
   UpdateStaffAssignmentOutcome,
 } from './staff.contracts.js';
 import { loadActiveSiteIds, toStaffMember } from './staff-membership.js';
 import { bindStaffAdminScope } from './staff-scope.js';
-import { staffAssignmentRolePairFingerprint } from './staff-assignment.validation.js';
+import { confirmStaffAssignment, staffAssignmentRolePairFingerprint, updateStaffAssignment } from './staff-assignment.validation.js';
+import { createStaffMember } from './staff-create.validation.js';
 
 type StaffMembershipRow = typeof staffMemberships.$inferSelect;
 
@@ -60,31 +61,46 @@ export class StaffWriteService {
    * Platform Admin approval ledger. Provider and mail calls stay outside tx. */
   async create(
     user: AuthenticatedUser,
-    organizationId: string,
-    input: import('./staff.contracts.js').CreateStaffMember,
-    idempotencyKey: string,
+    organizationHeader: unknown,
+    body: unknown,
+    rawIdempotencyKey: unknown,
   ) {
-    if (
-      !this.authAdmin ||
-      !this.audit ||
-      !this.mail ||
-      !this.authAdmin.isConfigured()
-    )
-      throw new ServiceUnavailableException();
-    const audit = this.audit;
-    const idempotencyKeyHash = createHash('sha256')
-      .update(idempotencyKey)
-      .digest('hex');
-    const requestFingerprint = createHash('sha256')
-      .update(JSON.stringify(input))
-      .digest('hex');
+    const deferred = deferredInput(() => {
+      if (
+        typeof rawIdempotencyKey !== 'string' ||
+        rawIdempotencyKey.length < 16 ||
+        rawIdempotencyKey.length > 200
+      )
+        invalidRequest();
+      const input = createStaffMember(body);
+      const audit = this.audit;
+      if (
+        !this.authAdmin ||
+        !audit ||
+        !this.mail ||
+        !this.authAdmin.isConfigured()
+      )
+        throw new ServiceUnavailableException();
+      return {
+        audit,
+        input,
+        idempotencyKey: rawIdempotencyKey,
+      };
+    });
     const reserved = randomUUID();
     const operationId = randomUUID();
     const operation = await withCustomerWrite(
       this.database,
       user,
-      { organizationHeader: organizationId, resource: 'staff' },
+      { organizationHeader, resource: 'staff' },
       async (tx, scope) => {
+        const { audit, input, idempotencyKey } = deferred.value();
+        const idempotencyKeyHash = createHash('sha256')
+          .update(idempotencyKey)
+          .digest('hex');
+        const requestFingerprint = createHash('sha256')
+          .update(JSON.stringify(input))
+          .digest('hex');
         await bindStaffAdminScope(tx, scope);
         const [prior] = await tx
           .select()
@@ -165,6 +181,7 @@ export class StaffWriteService {
             status: 'reserved',
           })
           .returning();
+        if (!row) throw new CustomerDomainError('INTERNAL_ERROR');
         await audit.record(tx, {
           actorAuthUserId: user.id,
           eventType: 'staff.provisioning_started',
@@ -183,6 +200,7 @@ export class StaffWriteService {
           credentialsDelivered: false,
         };
       },
+      deferred.validate,
     );
     /**
      * Move a non-terminal operation to a late-outcome state. The predicate is
@@ -196,7 +214,7 @@ export class StaffWriteService {
       withCustomerWrite(
         this.database,
         user,
-        { organizationHeader: operation.row.organizationId, resource: 'staff' },
+        { organizationHeader: record.organizationId, resource: 'staff' },
         async (tx, scope) => {
           await bindStaffAdminScope(tx, scope);
           const [updated] = await tx
@@ -204,7 +222,7 @@ export class StaffWriteService {
             .set({ status, failureCode, updatedAt: new Date() })
             .where(
               and(
-                eq(staffProvisioningOperations.id, operation.row.id),
+                eq(staffProvisioningOperations.id, record.id),
                 eq(
                   staffProvisioningOperations.organizationId,
                   scope.organizationId,
@@ -235,7 +253,7 @@ export class StaffWriteService {
       withCustomerWrite(
         this.database,
         user,
-        { organizationHeader: operation.row.organizationId, resource: 'staff' },
+        { organizationHeader: record.organizationId, resource: 'staff' },
         async (tx, scope) => {
           await bindStaffAdminScope(tx, scope);
           const [current] = await tx
@@ -243,7 +261,7 @@ export class StaffWriteService {
             .from(staffProvisioningOperations)
             .where(
               and(
-                eq(staffProvisioningOperations.id, operation.row.id),
+                eq(staffProvisioningOperations.id, record.id),
                 eq(
                   staffProvisioningOperations.organizationId,
                   scope.organizationId,
@@ -279,52 +297,60 @@ export class StaffWriteService {
         },
       );
 
+    const { audit, input } = deferred.value();
+    const authAdmin = this.authAdmin;
+    const mail = this.mail;
+    if (!authAdmin || !mail) throw new ServiceUnavailableException();
+    const record = operation.row;
+    if (!record) throw new CustomerDomainError('INTERNAL_ERROR');
+    const organizationId = record.organizationId;
+
     if (!operation.created) {
-      if (operation.row.status === 'finalized')
+      if (record.status === 'finalized')
         return {
-          operationId: operation.row.id,
+          operationId: record.id,
           status: operation.credentialsDelivered
             ? ('provisioned' as const)
             : ('reconciliation_required' as const),
         };
-      const lookup = await this.authAdmin.findPrincipalById(
-        operation.row.reservedPrincipalId,
+      const lookup = await authAdmin.findPrincipalById(
+        record.reservedPrincipalId,
       );
       if (lookup.kind === 'found') {
         if (
-          lookup.operationId !== operation.row.id ||
-          lookup.principal.email.toLowerCase() !== operation.row.contactEmail
+          lookup.operationId !== record.id ||
+          lookup.principal.email.toLowerCase() !== record.contactEmail
         ) {
           return {
-            operationId: operation.row.id,
+            operationId: record.id,
             status: 'reconciliation_required' as const,
           };
         }
       } else if (
         lookup.kind === 'absent' &&
-        operation.row.status !== 'failed'
+        record.status !== 'failed'
       ) {
         // A retry uses the exact reserved identity and operation marker. The
         // provider's unique identity/email constraints make concurrent POSTs
         // converge; an email collision is adopted only after a correlated GET.
-        const retried = await this.authAdmin.createPrincipal({
-          principalId: operation.row.reservedPrincipalId,
-          email: operation.row.contactEmail,
-          operationId: operation.row.id,
+        const retried = await authAdmin.createPrincipal({
+          principalId: record.reservedPrincipalId,
+          email: record.contactEmail,
+          operationId: record.id,
         });
         let confirmed =
           retried.kind === 'created' &&
-          retried.principal.id === operation.row.reservedPrincipalId &&
-          retried.principal.email.toLowerCase() === operation.row.contactEmail;
+          retried.principal.id === record.reservedPrincipalId &&
+          retried.principal.email.toLowerCase() === record.contactEmail;
         if (retried.kind === 'email_exists') {
-          const concurrent = await this.authAdmin.findPrincipalById(
-            operation.row.reservedPrincipalId,
+          const concurrent = await authAdmin.findPrincipalById(
+            record.reservedPrincipalId,
           );
           confirmed =
             concurrent.kind === 'found' &&
-            concurrent.operationId === operation.row.id &&
+            concurrent.operationId === record.id &&
             concurrent.principal.email.toLowerCase() ===
-              operation.row.contactEmail;
+              record.contactEmail;
         }
         if (!confirmed) {
           if (retried.kind === 'unknown' || retried.kind === 'rejected') {
@@ -340,12 +366,12 @@ export class StaffWriteService {
         }
       } else {
         return {
-          operationId: operation.row.id,
+          operationId: record.id,
           status: 'reconciliation_required' as const,
         };
       }
     } else {
-      const created = await this.authAdmin.createPrincipal({
+      const created = await authAdmin.createPrincipal({
         principalId: reserved,
         email: input.email,
         operationId,
@@ -354,7 +380,7 @@ export class StaffWriteService {
         // A concurrent request may have created the exact reserved identity.
         // Only that correlated principal may be adopted; an unrelated email
         // collision stays fail-closed.
-        const correlated = await this.authAdmin.findPrincipalById(reserved);
+        const correlated = await authAdmin.findPrincipalById(reserved);
         const ours =
           correlated.kind === 'found' &&
           correlated.operationId === operationId &&
@@ -392,7 +418,7 @@ export class StaffWriteService {
         const [current] = await tx
           .select()
           .from(staffProvisioningOperations)
-          .where(eq(staffProvisioningOperations.id, operation.row.id))
+          .where(eq(staffProvisioningOperations.id, record.id))
           .for('update');
         if (
           !current ||
@@ -503,27 +529,27 @@ export class StaffWriteService {
     );
     if (finalized.membershipId === null)
       return {
-        operationId: operation.row.id,
+        operationId: record.id,
         status: finalized.credentialsDelivered
           ? ('provisioned' as const)
           : ('reconciliation_required' as const),
       };
 
     const password = generateTemporaryPassword();
-    const authOutcome = await this.authAdmin.setInitialCredential(
-      operation.row.reservedPrincipalId,
+    const authOutcome = await authAdmin.setInitialCredential(
+      record.reservedPrincipalId,
       password,
       1,
-      operation.row.id,
+      record.id,
       mutationId,
     );
     const outcome =
       authOutcome.kind === 'updated'
-        ? await this.mail.sendCredential({
+        ? await mail.sendCredential({
             to: input.email,
             gymName: finalized.organizationName,
             temporaryPassword: password,
-            authUserId: operation.row.reservedPrincipalId,
+            authUserId: record.reservedPrincipalId,
             generation: 1,
           })
         : null;
@@ -557,7 +583,7 @@ export class StaffWriteService {
               and(
                 eq(
                   credentialGates.authUserId,
-                  operation.row.reservedPrincipalId,
+                  record.reservedPrincipalId,
                 ),
                 eq(credentialGates.mutationId, mutationId),
               ),
@@ -575,7 +601,7 @@ export class StaffWriteService {
               and(
                 eq(
                   credentialGates.authUserId,
-                  operation.row.reservedPrincipalId,
+                  record.reservedPrincipalId,
                 ),
                 eq(credentialGates.mutationId, mutationId),
               ),
@@ -592,7 +618,7 @@ export class StaffWriteService {
               and(
                 eq(
                   credentialGates.authUserId,
-                  operation.row.reservedPrincipalId,
+                  record.reservedPrincipalId,
                 ),
                 eq(credentialGates.mutationId, mutationId),
               ),
@@ -630,14 +656,16 @@ export class StaffWriteService {
 
   async resetCashPin(
     user: AuthenticatedUser,
-    organizationId: string,
-    staffMembershipId: string,
+    organizationHeader: unknown,
+    rawStaffMembershipId: unknown,
   ): Promise<{ reset: boolean }> {
+    const deferred = deferredInput(() => ({ staffMembershipId: uuid(rawStaffMembershipId) }));
     return withCustomerWrite(
       this.database,
       user,
-      { organizationHeader: organizationId, resource: 'staff' },
+      { organizationHeader, resource: 'staff' },
       async (tx, scope) => {
+        const { staffMembershipId } = deferred.value();
         await bindStaffAdminScope(tx, scope);
         const [member] = await tx
           .select({ authUserId: staffMemberships.authUserId })
@@ -657,6 +685,7 @@ export class StaffWriteService {
         );
         return { reset: true };
       },
+      deferred.validate,
     );
   }
 
@@ -670,14 +699,16 @@ export class StaffWriteService {
    */
   async deactivate(
     user: AuthenticatedUser,
-    organizationId: string,
-    staffMembershipId: string,
+    organizationHeader: unknown,
+    rawStaffMembershipId: unknown,
   ): Promise<DeactivateStaffOutcome> {
+    const deferred = deferredInput(() => ({ staffMembershipId: uuid(rawStaffMembershipId) }));
     return withCustomerWrite(
       this.database,
       user,
-      { organizationHeader: organizationId, resource: 'staff' },
+      { organizationHeader, resource: 'staff' },
       async (tx, scope) => {
+        const { staffMembershipId } = deferred.value();
         await bindStaffAdminScope(tx, scope);
         const [existing] = await tx
           .select()
@@ -758,6 +789,7 @@ export class StaffWriteService {
           changed: true,
         };
       },
+      deferred.validate,
     );
   }
 
@@ -769,15 +801,20 @@ export class StaffWriteService {
    */
   async previewAssignment(
     user: AuthenticatedUser,
-    organizationId: string,
-    staffMembershipId: string,
-    input: UpdateStaffAssignment,
+    organizationHeader: unknown,
+    rawStaffMembershipId: unknown,
+    body: unknown,
   ): Promise<StaffAssignmentPreview> {
+    const deferred = deferredInput(() => ({
+      staffMembershipId: uuid(rawStaffMembershipId),
+      input: updateStaffAssignment(body),
+    }));
     return withCustomerWrite(
       this.database,
       user,
-      { organizationHeader: organizationId, resource: 'staff' },
+      { organizationHeader, resource: 'staff' },
       async (tx, scope) => {
+        const { staffMembershipId, input } = deferred.value();
         await bindStaffAdminScope(tx, scope);
         const [membership] = await tx
           .select()
@@ -852,6 +889,7 @@ export class StaffWriteService {
           expiresAt: saved.expires_at,
         };
       },
+      deferred.validate,
     );
   }
 
@@ -862,15 +900,20 @@ export class StaffWriteService {
    */
   async confirmAssignment(
     user: AuthenticatedUser,
-    organizationId: string,
-    staffMembershipId: string,
-    intent: string,
+    organizationHeader: unknown,
+    rawStaffMembershipId: unknown,
+    body: unknown,
   ): Promise<UpdateStaffAssignmentOutcome> {
+    const deferred = deferredInput(() => ({
+      staffMembershipId: uuid(rawStaffMembershipId),
+      intent: confirmStaffAssignment(body).intent,
+    }));
     return withCustomerWrite(
       this.database,
       user,
-      { organizationHeader: organizationId, resource: 'staff' },
+      { organizationHeader, resource: 'staff' },
       async (tx, scope) => {
+        const { staffMembershipId, intent } = deferred.value();
         await bindStaffAdminScope(tx, scope);
         const [reviewed] = (await tx.execute(sql`
           SELECT id, source_revision, custom_role_id, site_ids, role_permission_fingerprint
@@ -1009,6 +1052,7 @@ export class StaffWriteService {
           changed: true,
         };
       },
+      deferred.validate,
     );
   }
 

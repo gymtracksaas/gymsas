@@ -7,7 +7,7 @@ import { CustomerDomainError } from '../customer-domain/errors/customer-domain.e
 import { translateCustomerDatabaseError } from '../customer-domain/errors/database-errors.js';
 import { memberInsert } from '../customer-domain/persistence/customer-write.js';
 import {
-  customerPredicate,
+  deferredInput,
   type CustomerOperation,
   type CustomerPermissionCoGrant,
   type CustomerScope,
@@ -15,7 +15,7 @@ import {
 import { bodyRecord, required } from '../customer-domain/validation/body.js';
 import * as scalar from '../customer-domain/validation/scalars.js';
 import { DatabaseService, type DatabaseTransaction } from '../database/database.service.js';
-import { customers, membershipPlans, sites } from '../database/schema/index.js';
+import { membershipPlans, sites } from '../database/schema/index.js';
 import { cashPin, recordCashPayment, withCashGate } from '../payments/cash-code.js';
 import { addCalendarDays, calendarAnniversary, conflict, siteDate } from '../payments/calendar.js';
 import { recordCommand, replay } from '../payments/idempotency.js';
@@ -73,28 +73,33 @@ export class RegisterAndCollectService {
     private readonly rbacRollout: RbacRolloutState = RbacRolloutState.disabled(),
   ) {}
 
-  async registerAndCollect(user: AuthenticatedUser, organizationId: string, rawKey: unknown, input: unknown):
+  async registerAndCollect(user: AuthenticatedUser, organizationHeader: unknown, rawKey: unknown, input: unknown):
     Promise<RegisterAndCollectResult> {
-    const body = registerAndCollectBody(input);
-    const key = idempotencyKey(rawKey);
+    const deferred = deferredInput(() => ({
+      organizationId: scalar.uuid(organizationHeader),
+      body: registerAndCollectBody(input),
+      key: idempotencyKey(rawKey),
+    }));
     const operation: CustomerOperation = {
-      organizationHeader: organizationId,
+      organizationHeader,
       resource: 'members',
       permission: 'members.create',
       alsoRequire: 'members.read',
       alsoRequireAcross: registerCoGrants,
       rbacRollout: this.rbacRollout,
-      siteId: body.siteId,
+      resolveSiteId: () => deferred.value().body.siteId,
     };
     try {
-      return await withCashGate(this.database, user, organizationId, operation, body.pin,
+      return await withCashGate(this.database, user, operation, () => deferred.value().body.pin,
         async (tx) => {
+          const { organizationId, body } = deferred.value();
           const selection = await registerSelection(tx, organizationId, body.siteId, body.planId);
           return { applies: selection?.plan?.isActive === true && selection.plan.price !== '0.00', value: selection ?? null };
         },
         async (tx, scope, gateSelection) => {
+          const { organizationId, body, key } = deferred.value();
           const cmd = {
-            organizationId: organizationId,
+            organizationId: scope.organizationId,
             actorAuthUserId: user.id,
             key,
             operation: 'member.register',
@@ -133,14 +138,11 @@ export class RegisterAndCollectService {
               ${values.organizationId}, ${values.siteId}, ${values.firstName},
               ${values.lastName}, ${values.phone}, ${values.email}, ${values.status}
             )
-            RETURNING id
+            RETURNING id, site_id AS "siteId", status
           `);
           const memberId = inserted?.['id'];
           if (typeof memberId !== 'string') throw new CustomerDomainError('INTERNAL_ERROR');
-          const [memberRow] = await tx.select().from(customers)
-            .where(and(customerPredicate(scope, customers), eq(customers.id, memberId)));
-          if (!memberRow) throw new CustomerDomainError('INTERNAL_ERROR');
-          if (memberRow.siteId !== body.siteId || memberRow.status !== 'active') conflict();
+          if (inserted?.['siteId'] !== body.siteId || inserted['status'] !== 'active') conflict();
           const membership = await insertScopedMembership(tx, scope, {
             memberId,
             siteId: body.siteId,
@@ -150,11 +152,11 @@ export class RegisterAndCollectService {
             status: 'active',
           });
           const free = plan.price === '0.00';
-          const period = await createInitialPeriod(tx, scope, cmd, membership, memberRow.status, free ? 'Free plan' : null);
+          const period = await createInitialPeriod(tx, scope, cmd, membership, inserted['status'], free ? 'Free plan' : null);
           if (!free) await recordCashPayment(tx, organizationId, period.id, period.priceMinor, user.id, body.siteId);
           await recordCommand(tx, cmd, previous.hash, 'membership', membership.id);
           return this.assemble(tx, scope, membership.id);
-        });
+        }, deferred.validate);
     } catch (error) {
       throw translateCustomerDatabaseError(error);
     }
