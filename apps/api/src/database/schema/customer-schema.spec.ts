@@ -26,7 +26,7 @@ describe('canonical customer SQL mapping', () => {
         'member_number',
       ],
       2,
-      2,
+      5,
       3,
     ],
     [
@@ -69,7 +69,7 @@ describe('canonical customer SQL mapping', () => {
         'updated_at',
       ],
       4,
-      4,
+      5,
       6,
     ],
   ] as const)(
