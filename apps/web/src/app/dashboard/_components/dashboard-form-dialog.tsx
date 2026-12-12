@@ -32,13 +32,14 @@ export function DashboardFormDialog({ title, wide, children }: {
   const dismissRequested = useRef(false);
 
   function dismiss() {
+    if (dismissRequested.current) return;
     dismissRequested.current = true;
     router.back();
   }
 
   return (
     <DismissContext.Provider value={dismiss}>
-      <DeferredFormDialog renderDialog={(open, content) => (
+      <DeferredFormDialog onDismiss={dismiss} renderDialog={(open, content) => (
         <Dialog open={open} onOpenChange={(open) => { if (!open) dismiss(); }}>
           <DialogContent
             aria-describedby={undefined}

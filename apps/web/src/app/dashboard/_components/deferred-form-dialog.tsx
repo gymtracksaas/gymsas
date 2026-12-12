@@ -1,6 +1,6 @@
 "use client";
 
-import { Suspense, useCallback, useEffect, useLayoutEffect, useState, type ReactNode } from "react";
+import { Suspense, useCallback, useEffect, useEffectEvent, useLayoutEffect, useState, type ReactNode } from "react";
 import { createPortal } from "react-dom";
 import { Skeleton } from "@/components/ui/skeleton";
 import { FormFieldsSkeleton } from "./loading-skeletons";
@@ -25,8 +25,9 @@ function ReadyForm({ reveal, children }: { reveal: () => void; children: ReactNo
   return children;
 }
 
-export function DeferredFormDialog({ children, renderDialog }: {
+export function DeferredFormDialog({ children, onDismiss, renderDialog }: {
   children: ReactNode;
+  onDismiss: () => void;
   renderDialog: (open: boolean, content: ReactNode) => ReactNode;
 }) {
   const [host, setHost] = useState<HTMLDivElement | null>(null);
@@ -38,6 +39,16 @@ export function DeferredFormDialog({ children, renderDialog }: {
   const attachHost = useCallback((container: HTMLDivElement | null) => {
     if (host && container) container.append(host);
   }, [host]);
+  const dismissPending = useEffectEvent(onDismiss);
+
+  useEffect(() => {
+    if (open) return;
+    const cancel = (event: KeyboardEvent) => {
+      if (event.key === "Escape" && !event.defaultPrevented) dismissPending();
+    };
+    document.addEventListener("keydown", cancel);
+    return () => document.removeEventListener("keydown", cancel);
+  }, [open]);
 
   return <>
     <span hidden ref={createHost} />

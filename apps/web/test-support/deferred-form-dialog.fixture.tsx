@@ -14,10 +14,10 @@ function Form({ result }: { result: Promise<string> }) {
 
 function Fixture() {
   const [result, setResult] = useState<Promise<string> | null>(null);
-  return <main>
+  return <main data-form-requested={result ? "true" : undefined}>
     <button onClick={() => setResult(fast)}>Open fast form</button>
     <button onClick={() => setResult(pending.promise)}>Open slow form</button>
-    {result && <DeferredFormDialog renderDialog={(open, content) => (
+    {result && <DeferredFormDialog onDismiss={() => setResult(null)} renderDialog={(open, content) => (
       <Dialog open={open} onOpenChange={(next) => { if (!next) setResult(null); }}>
         <DialogContent aria-describedby={undefined} onPointerDownOutside={(event) => event.preventDefault()}>
           <DialogTitle>Membership</DialogTitle>

@@ -18,7 +18,8 @@ shadcn/ui copies component source into this repository; we own that source.
   Escape and focus restoration to the initiating control.
   Intercepted forms show a dialog skeleton only after 300 ms of pending
   content. The same dialog stays mounted as pending content is replaced by the
-  form, preserving its backdrop and focus. Ordinary navigation uses page loading.
+  form, preserving its backdrop and focus. Escape cancels the form even before
+  the dialog appears. Ordinary navigation uses page loading.
 - Use AsyncCombobox for searchable options. Keep permissions, endpoint queries,
   result validation and option labels in the feature that owns the data.
 - Use 32px controls in dense rows, 40px controls for standard forms and 44px

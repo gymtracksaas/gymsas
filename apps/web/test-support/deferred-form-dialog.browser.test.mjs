@@ -60,3 +60,16 @@ test("dismissing a pending dialog discards its unfinished form", async () => {
   await expect(page.getByRole("dialog")).toHaveCount(0);
   assert.deepEqual(screen.pageErrors, []);
 });
+
+test("Escape before a pending dialog appears cancels the form", async () => {
+  await using screen = await mountComponent(fixture);
+  const { page } = screen;
+  await page.getByRole("button", { name: "Open slow form" }).click();
+  await expect(page.locator("main")).toHaveAttribute("data-form-requested", "true");
+  await expect(page.getByRole("dialog")).toHaveCount(0);
+  await page.keyboard.press("Escape");
+  await expect(page.locator("main")).not.toHaveAttribute("data-form-requested", "true");
+  await page.evaluate(() => document.dispatchEvent(new Event("resolve-form")));
+  await expect(page.getByRole("dialog")).toHaveCount(0);
+  assert.deepEqual(screen.pageErrors, []);
+});
