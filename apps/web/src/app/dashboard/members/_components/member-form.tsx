@@ -102,7 +102,7 @@ export function MemberForm({
       <SubmitButton blocked={unresolved} label={member ? "Save member" : "Create member"} pending={pending} />
       </fieldset>
       {unresolved ? (
-        <Link className="inline-block text-sm font-semibold text-primary underline" href={recoveryHref}>{recoveryLabel}</Link>
+        <Link className="inline-block text-sm font-semibold text-primary underline" href={recoveryHref} prefetch={false}>{recoveryLabel}</Link>
       ) : null}
     </form>
   );

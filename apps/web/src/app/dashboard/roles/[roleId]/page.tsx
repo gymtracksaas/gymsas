@@ -137,7 +137,7 @@ export default async function RoleDetailPage({
         </p>
 
         <div>
-          <Link className={BACK_LINK_CLASS} href={rolesHref}>
+          <Link className={BACK_LINK_CLASS} href={rolesHref} prefetch={false}>
             Back to Roles
           </Link>
         </div>

@@ -54,6 +54,6 @@ export function MembershipForm({ action, organizationId, siteId, sites, memberPi
     {state.message && !state.outcomeUnknown ? <p aria-live="polite" className="rounded-lg border border-danger-border bg-danger/50 px-4 py-3 text-sm text-danger-foreground" role="alert">{state.message}</p> : null}
     <Submit editing={Boolean(membership)} />
     </fieldset>
-    {state.outcomeUnknown ? <Link className="inline-block text-sm font-semibold text-primary underline" href={`/dashboard/memberships?organization=${encodeURIComponent(organizationId)}`}>Check memberships</Link> : null}
+    {state.outcomeUnknown ? <Link className="inline-block text-sm font-semibold text-primary underline" href={`/dashboard/memberships?organization=${encodeURIComponent(organizationId)}`} prefetch={false}>Check memberships</Link> : null}
   </form>;
 }

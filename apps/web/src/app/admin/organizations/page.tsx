@@ -64,7 +64,7 @@ export default async function OrganizationsPage({
             Review setup progress and continue onboarding from each organization.
           </p>
         </div>
-        <Link className={CREATE_ORGANIZATION_CLASS} href="/admin/organizations/new">
+        <Link className={CREATE_ORGANIZATION_CLASS} href="/admin/organizations/new" prefetch={false}>
           Create organization
         </Link>
       </div>

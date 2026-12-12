@@ -102,6 +102,6 @@ function ListFilters({ organization, filters }: { organization: MeContextOrganiz
         {EFFECTIVE_MEMBERSHIP_STATUSES.map((value) => <option key={value} value={value}>{membershipStatusLabel(value)}</option>)}
       </NativeSelect>
     </label>
-    <Link data-clear-filters className={workspaceLinkClass} href={workspaceHref(PATH, organization.id)}>Clear filters</Link>
+    <Link data-clear-filters className={workspaceLinkClass} href={workspaceHref(PATH, organization.id)} prefetch={false}>Clear filters</Link>
   </div>;
 }

@@ -24,6 +24,8 @@ Manage hosted settings through the reviewed config repository and CLI workflow i
 
 For the API, set `GYMTRACK_TELEMETRY_MODE=grafana` and `GRAFANA_OTLP_ENDPOINT` and `GRAFANA_OTLP_HEADERS` on the Vercel DEV branch preview. Use `GRAFANA_PROD_OTLP_ENDPOINT` and `GRAFANA_PROD_OTLP_HEADERS` for Production. Provide the exact build SHA through the Vercel system variable `VERCEL_GIT_COMMIT_SHA` or the per-deployment `GYMTRACK_TELEMETRY_RELEASE`. Keep tokens in separate project environment settings or private env files. See the [API env template](../../apps/api/.env.example).
 
+Normal API requests trigger a background telemetry flush at most once every 15 seconds per instance. Server errors, aborted requests and database work settling after a response trigger an immediate flush. A short-lived instance may lose buffered telemetry.
+
 For the web project, set `GYMTRACK_WEB_TELEMETRY_PRODUCTION=true` only in Vercel Production and use the production-specific PostHog and Sentry values in the [web env template](../../apps/web/.env.example). Use a per-deployment full SHA for a CLI build that does not receive the Vercel Git SHA. Start with both telemetry feature flags disabled and follow the [browser telemetry acceptance checklist](monitoring-preproduction.md#owner-pre-production-acceptance) when enabling one provider.
 
 Release through the [production rollout](../production/rollout.md) and generate one safe request to each API. In Grafana, check that recent series appear under the correct environment and that a completion log carries the approved release SHA. For app usage, verify that an opted-in browser sends an allowlisted event to the expected PostHog project, and verify that declining consent sends no analytics event.

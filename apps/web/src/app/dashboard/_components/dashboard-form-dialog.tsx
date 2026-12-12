@@ -11,7 +11,7 @@ const DismissContext = createContext<(() => void) | null>(null);
 
 export function FormCancelLink(props: ComponentProps<typeof Link>) {
   const dismiss = useContext(DismissContext);
-  return <Link {...props} onNavigate={dismiss ? (event) => {
+  return <Link prefetch={false} {...props} onNavigate={dismiss ? (event) => {
     event.preventDefault();
     dismiss();
   } : undefined} />;

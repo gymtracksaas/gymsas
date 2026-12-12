@@ -44,6 +44,7 @@ export default function NewOrganizationPage() {
       <Link
         className={`inline-flex rounded text-sm text-muted-foreground transition hover:text-foreground ${FOCUS}`}
         href="/admin/organizations"
+        prefetch={false}
       >
         ← Organizations
       </Link>

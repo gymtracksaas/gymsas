@@ -73,7 +73,7 @@ export default async function PlansPage({ searchParams }: { searchParams: Promis
       <PageHeader
         actions={
           canWrite ? (
-            <Link className={PRIMARY_LINK_CLASS} href={`/dashboard/plans/new?organization=${encodeURIComponent(organizationId)}`} scroll={false}>Add plan</Link>
+            <Link className={PRIMARY_LINK_CLASS} href={`/dashboard/plans/new?organization=${encodeURIComponent(organizationId)}`} scroll={false} prefetch={false}>Add plan</Link>
           ) : null
         }
         description={
@@ -118,6 +118,7 @@ export default async function PlansPage({ searchParams }: { searchParams: Promis
             <Link data-clear-filters
               className={workspaceLinkClass}
               href={`/dashboard/plans?organization=${encodeURIComponent(organizationId)}`}
+              prefetch={false}
             >
               Clear filters
             </Link>

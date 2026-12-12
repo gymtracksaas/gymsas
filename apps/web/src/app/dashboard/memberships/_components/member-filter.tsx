@@ -35,7 +35,7 @@ async function SelectedMember({ organizationId, filters, request }: MemberFilter
   return <div className="flex flex-wrap items-center gap-3">
     {result.ok ? <p className="text-sm text-foreground">Selected: {memberChoiceLabel(result.data, result.organization.sites)}</p> :
       <p className="text-sm text-danger-foreground" role="alert">{membershipFailureMessage(result.failure)}</p>}
-    <Link className={MEMBERSHIP_LINK} href={workspaceHref(PATH, organizationId, { siteId: filters.siteId, status: filters.status })}>Clear member filter</Link>
+    <Link className={MEMBERSHIP_LINK} href={workspaceHref(PATH, organizationId, { siteId: filters.siteId, status: filters.status })} prefetch={false}>Clear member filter</Link>
   </div>;
 }
 
@@ -52,7 +52,7 @@ async function MemberChoices({ organizationId, filters, request }: MemberFilterP
   return <div className="space-y-4">
     <p className="text-sm text-muted-foreground">{items.length ? "Choose a member to filter memberships." : "No matching members. Try another name or phone."}</p>
     <ul className="space-y-3">{items.map((member) => <li key={member.id}>
-      <Link className={MEMBERSHIP_LINK} href={workspaceHref(PATH, organizationId, { ...base, memberId: member.id })}>
+      <Link className={MEMBERSHIP_LINK} href={workspaceHref(PATH, organizationId, { ...base, memberId: member.id })} prefetch={false}>
         {memberChoiceLabel(member, result.organization.sites)}{member.status === "inactive" ? " · inactive" : ""}
       </Link>
     </li>)}</ul>

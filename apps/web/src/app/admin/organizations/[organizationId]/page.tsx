@@ -100,6 +100,7 @@ function UnavailableState({ message }: { message: string }) {
       <Link
         className="mt-6 inline-flex items-center gap-2 rounded-lg border border-border px-4 py-2 text-sm font-semibold text-foreground transition-colors hover:border-border hover:text-foreground focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring"
         href="/admin/organizations"
+        prefetch={false}
       >
         <span aria-hidden="true">←</span>
         Return to organizations
@@ -134,6 +135,7 @@ export default async function OrganizationDetailPage({
       <Link
         className="inline-flex items-center gap-2 rounded-lg text-sm font-medium text-muted-foreground transition-colors hover:text-foreground focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring"
         href="/admin/organizations"
+        prefetch={false}
       >
         ← Organizations
       </Link>

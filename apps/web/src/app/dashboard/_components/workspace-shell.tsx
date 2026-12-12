@@ -59,7 +59,7 @@ export async function WorkspaceShell({
                         }
                       >
                         {item.href && !current ? (
-                          <Link className="hover:text-foreground" href={item.href}>
+                          <Link className="hover:text-foreground" href={item.href} prefetch={false}>
                             {item.label}
                           </Link>
                         ) : (

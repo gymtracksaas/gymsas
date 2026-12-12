@@ -41,7 +41,7 @@ type Harness = {
 
 const harnesses: Harness[] = [];
 
-function harness(traceSampleRatio = 1): Harness {
+function harness(traceSampleRatio = 1, backgroundFlushIntervalMillis = 0): Harness {
   const spans = new InMemorySpanExporter();
   const metrics = new InMemoryMetricExporter(AggregationTemporality.CUMULATIVE);
   const logs = new InMemoryLogRecordExporter();
@@ -49,6 +49,7 @@ function harness(traceSampleRatio = 1): Harness {
   const telemetry = createTelemetry(settings(traceSampleRatio), {
     exporters: { trace: spans, metric: metrics, log: logs },
     waitUntil: (promise) => scheduled.push(promise),
+    backgroundFlushIntervalMillis,
   });
   const created = { telemetry, spans, metrics, logs, scheduled };
   harnesses.push(created);
@@ -628,6 +629,35 @@ describe('telemetry flushing', () => {
     expect(results).toEqual([true, true, true]);
   });
 
+  it('throttles normal request flushes on a warm instance while errors and explicit flushes run immediately', async () => {
+    const item = harness(1, 15_000);
+    let now = 1_000_000;
+    const clock = vi.spyOn(Date, 'now').mockImplementation(() => now);
+    const request = (status: number) => {
+      const response = fakeResponse(status);
+      invoke(item.telemetry, fakeRequest({ route: { path: '/health' } }), response);
+      response.finish();
+    };
+    try {
+      request(200);
+      expect(item.scheduled).toHaveLength(1);
+      request(204);
+      expect(item.scheduled).toHaveLength(1);
+      now += 14_999;
+      request(404);
+      expect(item.scheduled).toHaveLength(1);
+      now += 1;
+      request(200);
+      expect(item.scheduled).toHaveLength(2);
+      request(503);
+      expect(item.scheduled).toHaveLength(3);
+      expect(await item.telemetry.flush()).toBe(true);
+      expect(item.scheduled).toHaveLength(3);
+    } finally {
+      clock.mockRestore();
+    }
+  });
+
   it('bounds a hanging provider flush', async () => {
     vi.useFakeTimers();
     const hanging = flushTelemetryProviders(
@@ -749,6 +779,7 @@ describe('telemetry concurrent flush coverage', () => {
         log: logExporter as never,
       },
       waitUntil: (promise) => scheduled.push(promise),
+      backgroundFlushIntervalMillis: 0,
     });
     harnesses.push({ telemetry: second, spans: undefined as never, metrics: undefined as never, logs: undefined as never, scheduled });
 

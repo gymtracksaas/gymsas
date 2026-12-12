@@ -62,6 +62,7 @@ export function AdminBreadcrumbs({
                 <Link
                   href={item.href}
                   className="rounded text-muted-foreground underline-offset-4 hover:text-foreground hover:underline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring"
+                  prefetch={false}
                 >
                   {item.label}
                 </Link>
