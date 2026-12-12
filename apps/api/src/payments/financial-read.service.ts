@@ -44,6 +44,32 @@ export function periodState() {
 
 const collectionSites = alias(sites, 'collection_site');
 
+function stateFilter(state: PaymentState) {
+  switch (state) {
+    case 'cancelled':
+      return eq(membershipPeriods.status, 'cancelled');
+    case 'exempt':
+      return eq(membershipPeriods.status, 'exempt');
+    case 'paid':
+      return and(
+        eq(membershipPeriods.status, 'expected'),
+        sql`EXISTS (SELECT 1 FROM app.period_settlements ps WHERE ps.organization_id = ${membershipPeriods.organizationId} AND ps.membership_period_id = ${membershipPeriods.id})`,
+      );
+    case 'overdue':
+      return and(
+        eq(membershipPeriods.status, 'expected'),
+        sql`NOT EXISTS (SELECT 1 FROM app.period_settlements ps WHERE ps.organization_id = ${membershipPeriods.organizationId} AND ps.membership_period_id = ${membershipPeriods.id})`,
+        sql`${membershipPeriods.dueDate} < (now() AT TIME ZONE ${sites.timezone})::date`,
+      );
+    case 'unpaid':
+      return and(
+        eq(membershipPeriods.status, 'expected'),
+        sql`NOT EXISTS (SELECT 1 FROM app.period_settlements ps WHERE ps.organization_id = ${membershipPeriods.organizationId} AND ps.membership_period_id = ${membershipPeriods.id})`,
+        sql`${membershipPeriods.dueDate} >= (now() AT TIME ZONE ${sites.timezone})::date`,
+      );
+  }
+}
+
 function filters(scope: CustomerScope, query: FinancialQuery) {
   return and(
     customerPredicate(scope, membershipPeriods),
@@ -59,7 +85,7 @@ function filters(scope: CustomerScope, query: FinancialQuery) {
     query.periodId === undefined
       ? undefined
       : eq(membershipPeriods.id, query.periodId),
-    query.state === undefined ? undefined : eq(periodState(), query.state),
+    query.state === undefined ? undefined : stateFilter(query.state),
     query.dateFrom === undefined
       ? undefined
       : sql`${membershipPeriods.endsOnExclusive} > ${query.dateFrom}::date`,
@@ -116,19 +142,97 @@ function periodRows(
 }
 
 function ledgerPage(tx: DatabaseTransaction, scope: CustomerScope, query: PaymentQuery) {
-  const rows = tx.select({
-    payment: getTableColumns(payments),
-    siteId: membershipPeriods.siteId,
-    memberId: membershipPeriods.customerId,
-    membershipId: membershipPeriods.membershipId,
-    state: periodState().as('period_state'),
-  })
+  const needsPeriodJoin =
+    scope.role !== 'owner' ||
+    query.siteId !== undefined ||
+    query.memberId !== undefined ||
+    query.membershipId !== undefined ||
+    query.dateFrom !== undefined ||
+    query.dateTo !== undefined ||
+    query.state !== undefined;
+  const needsPeriodSiteJoin = query.state === 'overdue' || query.state === 'unpaid';
+  const needsCollectionSiteJoin =
+    scope.role !== 'owner' ||
+    query.receivedFrom !== undefined ||
+    query.receivedTo !== undefined;
+
+  const base = tx
+    .select({ payment: getTableColumns(payments) })
     .from(payments)
-    .innerJoin(
+    .$dynamic();
+
+  if (needsPeriodJoin) {
+    base.innerJoin(
       membershipPeriods,
       and(
         eq(membershipPeriods.organizationId, payments.organizationId),
         eq(membershipPeriods.id, payments.membershipPeriodId),
+      ),
+    );
+  }
+  if (needsPeriodSiteJoin) {
+    base.innerJoin(
+      sites,
+      and(
+        eq(sites.organizationId, membershipPeriods.organizationId),
+        eq(sites.id, membershipPeriods.siteId),
+      ),
+    );
+  }
+  if (needsCollectionSiteJoin) {
+    base.innerJoin(
+      collectionSites,
+      and(
+        eq(collectionSites.organizationId, payments.organizationId),
+        eq(collectionSites.id, payments.collectedSiteId),
+      ),
+    );
+  }
+
+  const pageFilters = needsPeriodJoin
+    ? paymentFilters(scope, query)
+    : and(
+        eq(payments.organizationId, scope.organizationId),
+        query.periodId === undefined
+          ? undefined
+          : eq(payments.membershipPeriodId, query.periodId),
+        query.recordedByAuthUserId === undefined
+          ? undefined
+          : eq(payments.recordedByAuthUserId, query.recordedByAuthUserId),
+        query.receivedFrom === undefined
+          ? undefined
+          : sql`(${payments.receivedAt} AT TIME ZONE ${collectionSites.timezone})::date >= ${query.receivedFrom}::date`,
+        query.receivedTo === undefined
+          ? undefined
+          : sql`(${payments.receivedAt} AT TIME ZONE ${collectionSites.timezone})::date <= ${query.receivedTo}::date`,
+      );
+
+  const rows = base
+    .where(pageFilters)
+    .orderBy(desc(payments.recordedAt), desc(payments.id))
+    .limit(query.limit + 1)
+    .offset(query.offset)
+    .as('ledger_page');
+  const collector = paymentCollector(tx, rows.payment);
+  return tx
+    .select({
+      payment: { ...rows.payment },
+      siteId: membershipPeriods.siteId,
+      memberId: membershipPeriods.customerId,
+      membershipId: membershipPeriods.membershipId,
+      state: periodState(),
+      reversal: paymentReversals,
+      recordedByEmail: collector.contactEmail,
+      recordedByName: collector.displayName,
+      recordedByRole: collector.role,
+      recordedByMembershipId: collector.id,
+    })
+    .from(rows)
+    .innerJoin(
+      membershipPeriods,
+      and(
+        eq(membershipPeriods.organizationId, rows.payment.organizationId),
+        eq(membershipPeriods.id, rows.payment.membershipPeriodId),
       ),
     )
     .innerJoin(
@@ -141,8 +245,8 @@ function ledgerPage(tx: DatabaseTransaction, scope: CustomerScope, query: Paymen
     .innerJoin(
       collectionSites,
       and(
-        eq(collectionSites.organizationId, payments.organizationId),
-        eq(collectionSites.id, payments.collectedSiteId),
+        eq(collectionSites.organizationId, rows.payment.organizationId),
+        eq(collectionSites.id, rows.payment.collectedSiteId),
       ),
     )
     .leftJoin(
@@ -152,28 +256,13 @@ function ledgerPage(tx: DatabaseTransaction, scope: CustomerScope, query: Paymen
         eq(periodSettlements.membershipPeriodId, membershipPeriods.id),
       ),
     )
-    .where(paymentFilters(scope, query))
-    .orderBy(desc(payments.recordedAt), desc(payments.id))
-    .limit(query.limit + 1)
-    .offset(query.offset)
-    .as('ledger_page');
-  const collector = paymentCollector(tx, rows.payment);
-  return tx.select({
-    payment: { ...rows.payment },
-    siteId: rows.siteId,
-    memberId: rows.memberId,
-    membershipId: rows.membershipId,
-    state: rows.state,
-    reversal: paymentReversals,
-    recordedByEmail: collector.contactEmail,
-    recordedByName: collector.displayName,
-    recordedByRole: collector.role,
-    recordedByMembershipId: collector.id,
-  }).from(rows)
-    .leftJoin(paymentReversals, and(
-      eq(paymentReversals.organizationId, rows.payment.organizationId),
-      eq(paymentReversals.paymentId, rows.payment.id),
-    ))
+    .leftJoin(
+      paymentReversals,
+      and(
+        eq(paymentReversals.organizationId, rows.payment.organizationId),
+        eq(paymentReversals.paymentId, rows.payment.id),
+      ),
+    )
     .leftJoinLateral(collector, sql`true`)
     .orderBy(desc(rows.payment.recordedAt), desc(rows.payment.id));
 }
@@ -693,10 +782,7 @@ export class FinancialReadService {
         return page(
           (
             await runObservedDatabaseTransaction('payments_ledger', async () =>
-              query.offset > 0 ? ledgerPage(tx, scope, query) : paymentRows(tx, scope, query)
-                .orderBy(desc(payments.recordedAt), desc(payments.id))
-                .limit(query.limit + 1)
-                .offset(query.offset),
+              ledgerPage(tx, scope, query),
             )
           ).map(paymentResource),
           query,

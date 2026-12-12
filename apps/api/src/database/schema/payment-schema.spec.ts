@@ -48,6 +48,7 @@ describe('payment domain SQL mapping', () => {
     expect(uniqueNames.concat(indexNames)).toContain('membership_periods_org_id_key');
     expect(indexNames).toContain('membership_periods_membership_idx');
     expect(indexNames).toContain('membership_periods_due_idx');
+    expect(indexNames).toContain('membership_periods_org_starts_on_idx');
 
     // Documenting that membership_periods_no_overlap remains SQL-only
     // as EXCLUDE constraints are not cleanly supported natively by Drizzle.
