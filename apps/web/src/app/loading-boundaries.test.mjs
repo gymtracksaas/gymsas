@@ -23,7 +23,6 @@ const HIGH_CARDINALITY_LINKS = [
   ["admin/_components/admin-breadcrumbs.tsx", "href={item.href}"],
   ["admin/_components/admin-shell.tsx", "href={SWITCH_WORKSPACE_PATH}"],
   ["admin/_components/admin-shell.tsx", "href={ADMIN_LANDING_PATH}"],
-  ["dashboard/_components/sidebar-panel.tsx", "href={item.href}"],
   ["dashboard/_components/workspace-shell.tsx", "href={item.href}"],
   ["dashboard/_components/overview/quick-access-tile.tsx", "href={href}"],
   ["dashboard/members/page.tsx", "memberDetailHref"],
