@@ -72,18 +72,18 @@ export class MembershipsController {
   }
 
   @Get(':membershipId')
+  @CredentialGateExempt()
   get(
     @CurrentUser() user: AuthenticatedUser,
     @Headers('x-organization-id') rawOrganizationId: unknown,
     @Param('membershipId') rawMembershipId: unknown,
     @Req() request: Request,
   ) {
-    return this.reads.get(
-      user,
-      this.organizationId(rawOrganizationId),
-      this.membershipId(rawMembershipId),
-      this.detailQuery(request),
-    );
+    return this.reads.getForRequest(user, () => ({
+      organizationId: this.organizationId(rawOrganizationId),
+      membershipId: this.membershipId(rawMembershipId),
+      query: this.detailQuery(request),
+    }));
   }
 
   @Post()

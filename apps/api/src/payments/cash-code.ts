@@ -34,8 +34,9 @@ async function cashPinRequired(tx: DatabaseTransaction, organizationId: string):
 async function checkCashCode(tx: DatabaseTransaction, organizationId: string, actorId: string,
   pin: string | null):
   Promise<'CASH_CODE_REQUIRED' | 'CASH_CODE_LOCKED' | 'CASH_CODE_INVALID' | undefined> {
-  const [row] = await tx.execute<{ verifier: string; blocked: boolean }>(sql`
-    SELECT v.verifier, coalesce(p.blocked_until > clock_timestamp(), false) AS blocked
+  const [row] = await tx.execute<{ verifier: string; blocked: boolean; dirty: boolean }>(sql`
+    SELECT v.verifier, coalesce(p.blocked_until > clock_timestamp(), false) AS blocked,
+      (p.failures <> 0 OR p.blocked_until IS NOT NULL) AS dirty
     FROM private.staff_cash_pin_verifiers v
     JOIN private.staff_cash_pins p
       ON p.organization_id = v.organization_id AND p.auth_user_id = v.auth_user_id
@@ -56,18 +57,19 @@ async function checkCashCode(tx: DatabaseTransaction, organizationId: string, ac
       RETURNING blocked_until IS NOT NULL AS locked`);
     return updated.locked ? 'CASH_CODE_LOCKED' : 'CASH_CODE_INVALID';
   }
+  if (!row.dirty) return undefined;
   await tx.execute(sql`UPDATE private.staff_cash_pins SET failures=0, blocked_until=NULL
     WHERE organization_id=${organizationId} AND auth_user_id=${actorId}
       AND (failures <> 0 OR blocked_until IS NOT NULL)`);
   return undefined;
 }
 
-export async function cashGateApplies(tx: DatabaseTransaction, organizationId: string, planId: string): Promise<boolean> {
+export async function cashGatePlan(tx: DatabaseTransaction, organizationId: string, planId: string) {
   const [plan] = await tx
-    .select({ isActive: membershipPlans.isActive, price: membershipPlans.price })
+    .select()
     .from(membershipPlans)
     .where(and(eq(membershipPlans.organizationId, organizationId), eq(membershipPlans.id, planId)));
-  return plan?.isActive === true && plan.price !== '0.00';
+  return { applies: plan?.isActive === true && plan.price !== '0.00', value: plan ?? null };
 }
 
 export async function recordCashPayment(tx: DatabaseTransaction, organizationId: string, periodId: string,
@@ -80,16 +82,21 @@ export async function recordCashPayment(tx: DatabaseTransaction, organizationId:
   return payment.id;
 }
 
-export async function withCashGate<T>(database: DatabaseService, user: AuthenticatedUser, organizationId: string,
+export async function withCashGate<T, G>(database: DatabaseService, user: AuthenticatedUser, organizationId: string,
   operation: CustomerOperation, pin: string | null | undefined,
-  gate: (tx: DatabaseTransaction) => Promise<boolean>,
-  work: (tx: DatabaseTransaction, scope: CustomerScope) => Promise<T>): Promise<T> {
+  gate: (tx: DatabaseTransaction) => Promise<{ applies: boolean; value?: G }>,
+  work: (tx: DatabaseTransaction, scope: CustomerScope, gateValue: G | undefined) => Promise<T>): Promise<T> {
   const result = await withCustomerWrite(database, user, operation, async (tx, scope) => {
-    if (pin !== undefined && await cashPinRequired(tx, organizationId) && await gate(tx)) {
-      const error = await checkCashCode(tx, organizationId, user.id, pin);
-      if (error) return { ok: false as const, error };
+    let gateValue: G | undefined;
+    if (pin !== undefined && await cashPinRequired(tx, organizationId)) {
+      const evaluated = await gate(tx);
+      gateValue = evaluated.value;
+      if (evaluated.applies) {
+        const error = await checkCashCode(tx, organizationId, user.id, pin);
+        if (error) return { ok: false as const, error };
+      }
     }
-    return { ok: true as const, data: await work(tx, scope) };
+    return { ok: true as const, data: await work(tx, scope, gateValue) };
   });
   if (!result.ok) throw new CustomerDomainError(result.error);
   return result.data;

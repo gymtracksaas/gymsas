@@ -32,6 +32,7 @@ export default async function SitesPage({ searchParams }: {
 
   const organizationId = selected.id;
   const readOnly = selected.status !== "active";
+  const count = selected.sites.length;
   const sites = request({
     path: "/sites",
     organizationId,
@@ -45,7 +46,9 @@ export default async function SitesPage({ searchParams }: {
         <section id="sites-region" tabIndex={-1} aria-labelledby="sites-heading" className="flex flex-col gap-5">
           <PageHeader
             actions={readOnly ? null : <Suspense fallback={<Skeleton className="h-11 w-28" />}><AddSite sites={sites} /></Suspense>}
-            description={readOnly ? "This organization is read-only." : <Suspense fallback={<span aria-hidden="true" className="block h-5 w-48 max-w-full animate-pulse rounded-md bg-muted/60 motion-reduce:animate-none" />}><SiteCount sites={sites} /></Suspense>}
+            description={readOnly ? "This organization is read-only." : (
+              <Suspense fallback={siteCount(count)}><SiteCount sites={sites} /></Suspense>
+            )}
             headingId="sites-heading"
             title="Sites"
           />
@@ -77,11 +80,13 @@ function SitesUnavailable({ embedded = false, denied = false }: { embedded?: boo
 
 type SitesData = Promise<CustomerApiResult<ReturnType<ReturnType<typeof sitesResponse>>>>;
 
+function siteCount(count: number) {
+  return `${count} ${count === 1 ? "site" : "sites"} in this organization`;
+}
+
 async function SiteCount({ sites }: { sites: SitesData }) {
-    const result = await sites;
-    if (!result.ok) return null;
-    const count = result.data.items.length;
-    return `${count} ${count === 1 ? "site" : "sites"} in this organization`;
+  const result = await sites;
+  return result.ok ? siteCount(result.data.items.length) : null;
 }
 
 async function AddSite({ sites }: { sites: SitesData }) {

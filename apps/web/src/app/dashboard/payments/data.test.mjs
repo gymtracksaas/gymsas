@@ -321,12 +321,15 @@ test("filtered Payments resolves context once and starts the collector alongside
 test("filtered Staff renders the directory while owner role options are pending", async () => {
   const fallback = respond;
   const roleOptions = Promise.withResolvers();
+  const started = Promise.withResolvers();
   respond = async (request) => {
     if (request.url.includes("/staff?")) {
+      await started.promise;
       assert.equal(new URL(request.url).searchParams.get("offset"), "25");
       return Response.json({ items: [], limit: 25, offset: 25, hasMore: false });
     }
     if (request.url.includes("/staff-roles?")) {
+      started.resolve();
       await roleOptions.promise;
       return Response.json({ items: [], limit: 100, offset: 0, hasMore: false, catalog: { catalogVersion: 1, items: [] } });
     }
@@ -493,6 +496,24 @@ test("resolveLedgerCollector normalizes UUID casing and returns the matching col
   assert.equal(result.ok, true);
   if (!result.ok) return;
   assert.deepEqual(result.collector, { authUserId: mixedId, label: "Assistant 3" });
+});
+
+test("collector filter identifies an owner without displaying an email address", async () => {
+  respond = ({ url }) => {
+    if (url.endsWith("/v1/me/context")) {
+      return Response.json({ user: { id: id(10), email: "staff@example.test" }, organizations: [currentOrganization], platformAdmin: false });
+    }
+    if (url.includes("/staff?")) {
+      return staffPage([staffMember(7, { role: "owner", displayName: null, contactEmail: "private@example.test" })], 0, false);
+    }
+    throw new Error("unexpected dispatch to " + url);
+  };
+  const result = await searchLedgerCollectors({ organizationId: ORGANIZATION_ID, query: "Owner", offset: 0 });
+  assert.equal(result.ok, true);
+  if (!result.ok) return;
+  assert.equal(result.items[0].label, "Owner");
+  assert.ok(result.items[0].detail.includes(id(107)));
+  assert.equal(JSON.stringify(result).includes("private@example.test"), false);
 });
 
 test("resolveLedgerCollector resolves a historical deactivated collector", async () => {

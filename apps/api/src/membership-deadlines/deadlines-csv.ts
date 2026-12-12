@@ -13,9 +13,11 @@ function cell(value: string) {
   return '"' + safe.replaceAll('"', '""') + '"';
 }
 
-export function* deadlinesCsvChunks(rows: Iterable<DeadlineRow>) {
+export type CsvRow = Pick<DeadlineRow, 'name' | 'memberNumber' | 'site' | 'plan' | 'date' | 'paymentState'>;
+
+export function* deadlinesCsvChunks(rows: Iterable<CsvRow>, header = true) {
   const columns = ['Nom complet', 'Matricule', 'Site', 'Formule', '\u00c9ch\u00e9ance', 'R\u00e8glement'];
-  yield '\uFEFF' + columns.map(cell).join(';') + '\r\n';
+  if (header) yield '\uFEFF' + columns.map(cell).join(';') + '\r\n';
   let chunk = '';
   let bytes = 0;
   for (const row of rows) {

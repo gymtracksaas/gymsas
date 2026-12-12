@@ -9,7 +9,7 @@ const CheckoutDialog = dynamic(() => import("./checkout-dialog"), {
   loading: () => <p className="fixed right-4 bottom-4 z-50 rounded-lg border border-border bg-card px-4 py-2 shadow-lg" role="status" lang="fr-MA">Chargement…</p>,
 });
 
-const Workspace = createContext<(CheckoutCapabilities & { open: (task: CheckoutTask) => void }) | null>(null);
+const Workspace = createContext<(CheckoutCapabilities & { open: (task: CheckoutTask) => void; codeSavedVersion: number }) | null>(null);
 
 export function useCheckoutWorkspace() {
   return useContext(Workspace);
@@ -17,16 +17,23 @@ export function useCheckoutWorkspace() {
 
 export function CheckoutWorkspace({ capabilities, children }: { capabilities: CheckoutCapabilities; children: ReactNode }) {
   const [task, setTask] = useState<CheckoutTask | null>(null);
+  const [codeSavedVersion, setCodeSavedVersion] = useState(0);
+  const pendingCodeSaved = useRef(false);
   const opener = useRef<HTMLElement | null>(null);
   const restoreFocus = useRef(false);
+  const effectiveCapabilities = useMemo(
+    () => codeSavedVersion > 0 ? { ...capabilities, hasCashPin: true } : capabilities,
+    [capabilities, codeSavedVersion],
+  );
   const value = useMemo(() => ({
-    ...capabilities,
+    ...effectiveCapabilities,
+    codeSavedVersion,
     open: (next: CheckoutTask) => {
       const focused = document.activeElement;
       opener.current = focused instanceof HTMLElement ? focused : null;
       setTask(next);
     },
-  }), [capabilities]);
+  }), [effectiveCapabilities, codeSavedVersion]);
   const taskKey = !task || task.kind === "code"
     ? "code"
     : task.kind + task.row.membershipId + (task.kind === "cash" ? task.row.periodId ?? "" : "");
@@ -35,9 +42,14 @@ export function CheckoutWorkspace({ capabilities, children }: { capabilities: Ch
     <Workspace.Provider value={value}>
       {children}
       {task && (
-        <CheckoutDialog key={taskKey} capabilities={capabilities} task={task} open={setTask}
+        <CheckoutDialog key={taskKey} capabilities={effectiveCapabilities} task={task}
+          onCodeSaved={() => { pendingCodeSaved.current = true; }}
           dismiss={() => {
             restoreFocus.current = true;
+            if (pendingCodeSaved.current) {
+              pendingCodeSaved.current = false;
+              setCodeSavedVersion(version => version + 1);
+            }
             setTask(null);
           }}
           onCloseAutoFocus={event => {

@@ -1,5 +1,5 @@
-import { eq } from 'drizzle-orm';
-import { sql } from 'drizzle-orm';
+import { runObservedDatabaseTransaction } from '../telemetry/telemetry.database.js';
+import { eq, sql } from 'drizzle-orm';
 import type { DatabaseTransaction } from '../database/database.service.js';
 import { organizations } from '../database/schema/organizations.schema.js';
 
@@ -8,9 +8,9 @@ export async function acquireOrganizationMutex(
   tx: DatabaseTransaction,
   organizationId: string,
 ): Promise<void> {
-  await tx.execute(
+  await runObservedDatabaseTransaction('organization_mutex', async () => tx.execute(
     sql`SELECT pg_advisory_xact_lock(hashtextextended(${organizationId}::uuid::text, 230026))`,
-  );
+  ));
 }
 
 export async function lockOrganizationForAdminWrite(

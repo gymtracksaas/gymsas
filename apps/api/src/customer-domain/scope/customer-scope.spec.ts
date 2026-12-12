@@ -1,6 +1,5 @@
 import { describe, expect, it, vi } from 'vitest';
 import { PgDialect } from 'drizzle-orm/pg-core';
-import type { SQL } from 'drizzle-orm';
 import type {
   DatabaseService,
   DatabaseTransaction,
@@ -46,19 +45,18 @@ const membersReadPermissions: PermissionKey[] = ['members.read'];
 function harness(rows: unknown[][]) {
   const order: string[] = [];
   const queries: unknown[] = [];
-  const execute = vi.fn(async (query: unknown) => {
-    const statement = new PgDialect().sqlToQuery(query as SQL).sql;
-    if (statement.includes('pg_advisory_xact_lock')) {
-      order.push('mutex');
-      return [];
-    }
+  const where = vi.fn((query: unknown) => {
     order.push('read');
     queries.push(query);
-    return rows.shift() ?? [];
+    return Promise.resolve(rows.shift() ?? []);
   });
   const tx = {
-    select: vi.fn(),
-    execute,
+    select: vi.fn(() => ({
+      from: vi.fn(() => ({ where, innerJoin: vi.fn(() => ({ where })) })),
+    })),
+    execute: vi.fn(async () => {
+      order.push('mutex');
+    }),
   };
   const identity = vi.fn(
     async (
@@ -74,7 +72,7 @@ function harness(rows: unknown[][]) {
 }
 describe('live customer scope', () => {
   it('owners use only the explicitly selected organization in a dual-org identity', async () => {
-    const h = harness([[{ id: org, role: 'owner', customRoleId: null, organizationStatus: 'active', permissionKeys: [], siteIds: [] }]]);
+    const h = harness([[{ id: org, role: 'owner', customRoleId: null, organizationStatus: 'active' }]]);
     await withCustomerRead(
       h.database,
       user,
@@ -109,7 +107,7 @@ describe('live customer scope', () => {
   });
   it('locks before rereading authorization and status, then invokes write work', async () => {
     const h = harness([
-      [{ id: org, role: 'manager', customRoleId: null, organizationStatus: 'active', permissionKeys: [], siteIds: [org] }],
+      [{ id: org, role: 'manager', customRoleId: null, organizationStatus: 'active', siteIds: [org] }],
     ]);
     await withCustomerWrite(
       h.database,
@@ -126,7 +124,7 @@ describe('live customer scope', () => {
   it.each(['suspended', 'provisioning'])(
     'rejects writes in %s organization',
     async (status) => {
-      const h = harness([[{ id: org, role: 'owner', customRoleId: null, organizationStatus: status, permissionKeys: [], siteIds: [] }]]);
+      const h = harness([[{ id: org, role: 'owner', customRoleId: null, organizationStatus: status }]]);
       await expect(
         withCustomerWrite(
           h.database,
@@ -228,7 +226,7 @@ describe('live customer scope', () => {
 
   it('denies a contradictory membership that carries both role representations', async () => {
     const h = harness([
-      [{ id: 'm-corrupt', role: 'manager', customRoleId: 'role-1', organizationStatus: 'active', permissionKeys: [], siteIds: [] }],
+      [{ id: 'm-corrupt', role: 'manager', customRoleId: 'role-1', organizationStatus: 'active' }],
     ]);
     await expect(
       withCustomerRead(
@@ -242,7 +240,7 @@ describe('live customer scope', () => {
 
   it('denies an unknown legacy role and a null role with no custom role', async () => {
     for (const role of ['superadmin', null]) {
-      const h = harness([[{ id: 'm-x', role, customRoleId: null, organizationStatus: 'active', permissionKeys: [], siteIds: [] }]]);
+      const h = harness([[{ id: 'm-x', role, customRoleId: null, organizationStatus: 'active' }]]);
       await expect(
         withCustomerRead(
           h.database,
@@ -479,6 +477,7 @@ describe('custom-role action authorization (the GYM-81 decision surface)', () =>
     const granted = harness(grantRows(['members.create', 'members.read']));
     const work = vi.fn();
     await withCustomerWrite(granted.database, user, operation, work);
+    expect(granted.order).toEqual(['mutex', 'read']);
     expect(work).toHaveBeenCalledTimes(1);
     // Write grant without the read co-grant: denied before any write work.
     const writeOnly = harness(grantRows(['members.create']));
@@ -491,7 +490,7 @@ describe('custom-role action authorization (the GYM-81 decision surface)', () =>
     // legacy branch ignores catalogue keys.
     for (const role of ['owner', 'manager'] as const) {
       const legacy = harness([
-        [{ id: 'm-legacy', role, customRoleId: null, organizationStatus: 'active', permissionKeys: [], siteIds: role === 'owner' ? [] : [org] }],
+        [{ id: 'm-legacy', role, customRoleId: null, organizationStatus: 'active', siteIds: role === 'owner' ? [] : [org] }],
       ]);
       const legacyWork = vi.fn();
       await withCustomerWrite(legacy.database, user, operation, legacyWork);
@@ -578,7 +577,7 @@ describe('custom-role action authorization (the GYM-81 decision surface)', () =>
     // co-grants: the legacy branch ignores catalogue keys.
     for (const role of ['owner', 'manager'] as const) {
       const legacy = harness([
-        [{ id: 'm-legacy', role, customRoleId: null, organizationStatus: 'active', permissionKeys: [], siteIds: role === 'owner' ? [] : [org] }],
+        [{ id: 'm-legacy', role, customRoleId: null, organizationStatus: 'active', siteIds: role === 'owner' ? [] : [org] }],
       ]);
       const legacyWork = vi.fn();
       await withCustomerWrite(legacy.database, user, operation, legacyWork);

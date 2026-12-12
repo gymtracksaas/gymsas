@@ -71,6 +71,7 @@ export const payments = pgSchema('app').table(
       t.collectedSiteId,
       t.recordedAt,
     ),
+    index('payments_org_recorded_at_idx').on(t.organizationId, t.recordedAt.desc(), t.id.desc()),
     index('payments_org_received_at_idx').on(
       t.organizationId,
       t.receivedAt.desc(),

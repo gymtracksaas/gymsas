@@ -92,6 +92,11 @@ function databaseCodes(error: unknown): string[] {
   return codes;
 }
 
+export function isRecoverableReceiptTimeout(error: unknown): boolean {
+  const codes = databaseCodes(error);
+  return codes.length > 0 && codes.every(code => code === '55P03' || code === '57014');
+}
+
 export function classifyCustomerDatabaseError(
   error: unknown,
 ): CustomerDatabaseFailure {

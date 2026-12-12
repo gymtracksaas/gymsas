@@ -6,7 +6,6 @@ import {
   CredentialGateReadException,
   CredentialGateService,
 } from '../auth/credential-gate.service.js';
-import type { PermissionKey } from '../authorization/permission-catalog.js';
 import { RbacRolloutState } from '../authorization/rbac-rollout.js';
 import {
   DatabaseService,
@@ -22,51 +21,17 @@ import {
 } from '../database/schema/index.js';
 import {
   assertCustomerPermission,
+  isCustomerPermissionEffective,
   customerPredicate,
   resolveScope,
-  withCustomerRead,
-  type CustomerResource,
   type CustomerScope,
 } from '../customer-domain/scope/customer-scope.js';
+import { organizationHeader, uuid } from '../customer-domain/validation/scalars.js';
 import { CustomerDomainError } from '../customer-domain/errors/customer-domain.error.js';
-import { translateCustomerDatabaseError } from '../customer-domain/errors/database-errors.js';
+import { isRecoverableReceiptTimeout, translateCustomerDatabaseError } from '../customer-domain/errors/database-errors.js';
 import { bindStaffAdminScope } from '../staff/staff-scope.js';
 import { runObservedDatabaseTransaction } from '../telemetry/telemetry.database.js';
 import type { FinancialQuery, PaymentQuery, PaymentState } from './validation.js';
-
-/**
- * The catalogue binding of one financial read (GYM-93).
- *
- * `permission` is the exact action the route exists for. `alsoRequire` is the
- * same-resource co-grant: an action this read needs on its own resource in
- * order to be able to answer at all.
- *
- * The bindings are source-backed:
- *
- * - The two period reads report on `app.membership_periods` only, so they need
- *   `periods.read` and nothing else.
- * - The two payment reads inner-join `app.membership_periods`, whose SELECT
- *   policy is separately enforced on `periods.read`. Without that co-grant the
- *   payment list would silently become an empty success. The state a payment
- *   read reports is derived from `app.period_settlements`, whose visibility
- *   follows `periods.read` as well, so a role that cannot see the periods
- *   must not be told a period is unpaid or that a reversal is absent.
- *
- * A missing grant is a FORBIDDEN denial. It must never degrade into an empty
- * list, a false `unpaid` state, a false absent reversal or a false
- * NOT_FOUND.
- *
- * `payments.read` is therefore the primary action of a payment read and
- * `periods.read` is only its co-grant; the period reads keep `periods.read`
- * as their primary action. Neither read declares `periods.read` as a
- * substitute primary action for the other.
- */
-type FinancialReadBinding = {
-  resource: CustomerResource;
-  permission: PermissionKey;
-  alsoRequire?: PermissionKey;
-  siteId?: string;
-};
 
 export function periodState() {
   return sql<PaymentState>`CASE
@@ -155,6 +120,22 @@ function paymentRows(
   scope: CustomerScope,
   query: PaymentQuery,
 ) {
+  const collector = tx
+    .select({
+      id: staffMemberships.id,
+      displayName: staffMemberships.displayName,
+      contactEmail: staffMemberships.contactEmail,
+      role: staffMemberships.role,
+    })
+    .from(staffMemberships)
+    .where(and(
+      eq(staffMemberships.organizationId, payments.organizationId),
+      eq(staffMemberships.authUserId, payments.recordedByAuthUserId),
+    ))
+    .orderBy(sql`(${staffMemberships.revokedAt} IS NULL) DESC`, desc(staffMemberships.createdAt), desc(staffMemberships.id))
+    .limit(1)
+    .as('payment_collector');
+
   return tx
     .select({
       payment: payments,
@@ -163,7 +144,10 @@ function paymentRows(
       membershipId: membershipPeriods.membershipId,
       state: periodState(),
       reversal: paymentReversals,
-      recordedByEmail: staffMemberships.contactEmail,
+      recordedByEmail: collector.contactEmail,
+      recordedByName: collector.displayName,
+      recordedByRole: collector.role,
+      recordedByMembershipId: collector.id,
     })
     .from(payments)
     .innerJoin(
@@ -201,14 +185,7 @@ function paymentRows(
         eq(paymentReversals.paymentId, payments.id),
       ),
     )
-    .leftJoin(
-      staffMemberships,
-      and(
-        eq(staffMemberships.organizationId, payments.organizationId),
-        eq(staffMemberships.authUserId, payments.recordedByAuthUserId),
-        isNull(staffMemberships.revokedAt),
-      ),
-    )
+    .leftJoinLateral(collector, sql`true`)
     .where(paymentFilters(scope, query));
 }
 
@@ -227,6 +204,9 @@ type PaymentRow = {
   state: PaymentState;
   reversal: typeof paymentReversals.$inferSelect | null;
   recordedByEmail: string | null;
+  recordedByName: string | null;
+  recordedByRole: 'owner' | 'manager' | null;
+  recordedByMembershipId: string | null;
 };
 
 function periodResource(row: PeriodRow) {
@@ -253,6 +233,9 @@ function paymentResource(row: PaymentRow) {
     recordedBy: {
       id: row.payment.recordedByAuthUserId,
       email: row.recordedByEmail ?? null,
+      displayName: row.recordedByName ?? null,
+      role: row.recordedByRole ?? null,
+      identified: row.recordedByMembershipId != null,
     },
     siteId: row.siteId,
     memberId: row.memberId,
@@ -443,45 +426,45 @@ function summaryGrain(tx: DatabaseTransaction, scope: CustomerScope) {
       : scope.siteIds.length === 0
         ? sql`false`
         : inArray(payments.collectedSiteId, [...scope.siteIds]);
-  const reversedLocal = sql<string>`${paymentReversals.reversedAt} AT TIME ZONE ${sites.timezone}`;
-  const receivedLocal = sql<string>`${payments.receivedAt} AT TIME ZONE ${sites.timezone}`;
-  const localNow = sql<string>`now() AT TIME ZONE ${sites.timezone}`;
+  const visible = and(eq(payments.organizationId, scope.organizationId), siteFilter);
+  const cutoff = sql`now() - interval '32 days'`;
+  const eventTime = sql`coalesce(${paymentReversals.reversedAt}, ${payments.receivedAt})`;
+  const recent = sql`${eventTime} >= ${cutoff}`;
+  const timestamp = sql<Date>`CASE WHEN ${recent} THEN ${eventTime} END`;
+  const reversed = sql<boolean>`${paymentReversals.id} IS NOT NULL`;
+  const events = tx.select({
+    collectedSiteId: payments.collectedSiteId,
+    recordedByAuthUserId: payments.recordedByAuthUserId,
+    eventTime: timestamp.as('event_time'),
+    reversed: reversed.as('reversed'),
+    amount: sql<string>`sum(${payments.amountMinor}) FILTER (WHERE ${recent})`.as('amount'),
+    quantity: sql<string>`count(*) FILTER (WHERE ${recent})`.as('quantity'),
+  }).from(payments)
+    .leftJoin(paymentReversals, and(
+      eq(paymentReversals.organizationId, payments.organizationId),
+      eq(paymentReversals.paymentId, payments.id),
+    ))
+    .where(visible)
+    .groupBy(payments.collectedSiteId, payments.recordedByAuthUserId, timestamp, reversed)
+    .as('events');
+  const eventDay = sql<string>`(${events.eventTime} AT TIME ZONE ${sites.timezone})::date`;
   return tx
     .select({
-      amountMinor: payments.amountMinor,
-      collectedSiteId: payments.collectedSiteId,
+      amountMinor: sql<string>`sum(${events.amount})`.as('total_minor'),
+      eventCount: sql<string>`sum(${events.quantity})`.as('event_count'),
+      collectedSiteId: events.collectedSiteId,
       siteName: sites.name,
-      recordedByAuthUserId: payments.recordedByAuthUserId,
-      contactEmail: staffMemberships.contactEmail,
-      receivedLocal: receivedLocal.as('receivedLocal'),
-      reversedLocal: reversedLocal.as('reversedLocal'),
-      reversed: sql<boolean>`${paymentReversals.id} IS NOT NULL`.as('reversed'),
-      localNow: localNow.as('localNow'),
+      recordedByAuthUserId: events.recordedByAuthUserId,
+      eventDay: eventDay.as('event_day'),
+      reversed: events.reversed,
+      localNow: sql<string>`now() AT TIME ZONE ${sites.timezone}`.as('local_now'),
     })
-    .from(payments)
-    .innerJoin(
-      sites,
-      and(
-        eq(sites.organizationId, payments.organizationId),
-        eq(sites.id, payments.collectedSiteId),
-      ),
-    )
-    .leftJoin(
-      paymentReversals,
-      and(
-        eq(paymentReversals.organizationId, payments.organizationId),
-        eq(paymentReversals.paymentId, payments.id),
-      ),
-    )
-    .leftJoin(
-      staffMemberships,
-      and(
-        eq(staffMemberships.organizationId, payments.organizationId),
-        eq(staffMemberships.authUserId, payments.recordedByAuthUserId),
-        isNull(staffMemberships.revokedAt),
-      ),
-    )
-    .where(and(eq(payments.organizationId, scope.organizationId), siteFilter))
+    .from(events)
+    .innerJoin(sites, and(
+      eq(sites.organizationId, scope.organizationId),
+      eq(sites.id, events.collectedSiteId),
+    ))
+    .groupBy(events.collectedSiteId, sites.name, sites.timezone, events.recordedByAuthUserId, eventDay, events.reversed)
     .as('grain');
 }
 
@@ -489,14 +472,14 @@ function netFilter(
   grain: ReturnType<typeof summaryGrain>,
   period: 'day' | 'week' | 'month',
 ) {
-  return sql`NOT ${grain.reversed} AND ${grain.receivedLocal} >= date_trunc(${period}, ${grain.localNow})`;
+  return sql`NOT ${grain.reversed} AND ${grain.eventDay} >= date_trunc(${period}, ${grain.localNow})`;
 }
 
 function reversedFilter(
   grain: ReturnType<typeof summaryGrain>,
   period: 'day' | 'week' | 'month',
 ) {
-  return sql`${grain.reversed} AND ${grain.reversedLocal} >= date_trunc(${period}, ${grain.localNow})`;
+  return sql`${grain.reversed} AND ${grain.eventDay} >= date_trunc(${period}, ${grain.localNow})`;
 }
 
 async function summaryRows(
@@ -509,26 +492,31 @@ async function summaryRows(
       siteId: grain.collectedSiteId,
       siteName: grain.siteName,
       authUserId: grain.recordedByAuthUserId,
-      email: grain.contactEmail,
-      todayCount: sql<string>`count(*) FILTER (WHERE ${netFilter(grain, 'day')})`,
+      email: staffMemberships.contactEmail,
+      todayCount: sql<string>`COALESCE(sum(${grain.eventCount}) FILTER (WHERE ${netFilter(grain, 'day')}), 0)`,
       todayNet: sql<string>`COALESCE(sum(${grain.amountMinor}) FILTER (WHERE ${netFilter(grain, 'day')}), 0)`,
-      todayReversedCount: sql<string>`count(*) FILTER (WHERE ${reversedFilter(grain, 'day')})`,
+      todayReversedCount: sql<string>`COALESCE(sum(${grain.eventCount}) FILTER (WHERE ${reversedFilter(grain, 'day')}), 0)`,
       todayReversedAmount: sql<string>`COALESCE(sum(${grain.amountMinor}) FILTER (WHERE ${reversedFilter(grain, 'day')}), 0)`,
-      weekCount: sql<string>`count(*) FILTER (WHERE ${netFilter(grain, 'week')})`,
+      weekCount: sql<string>`COALESCE(sum(${grain.eventCount}) FILTER (WHERE ${netFilter(grain, 'week')}), 0)`,
       weekNet: sql<string>`COALESCE(sum(${grain.amountMinor}) FILTER (WHERE ${netFilter(grain, 'week')}), 0)`,
-      weekReversedCount: sql<string>`count(*) FILTER (WHERE ${reversedFilter(grain, 'week')})`,
+      weekReversedCount: sql<string>`COALESCE(sum(${grain.eventCount}) FILTER (WHERE ${reversedFilter(grain, 'week')}), 0)`,
       weekReversedAmount: sql<string>`COALESCE(sum(${grain.amountMinor}) FILTER (WHERE ${reversedFilter(grain, 'week')}), 0)`,
-      monthCount: sql<string>`count(*) FILTER (WHERE ${netFilter(grain, 'month')})`,
+      monthCount: sql<string>`COALESCE(sum(${grain.eventCount}) FILTER (WHERE ${netFilter(grain, 'month')}), 0)`,
       monthNet: sql<string>`COALESCE(sum(${grain.amountMinor}) FILTER (WHERE ${netFilter(grain, 'month')}), 0)`,
-      monthReversedCount: sql<string>`count(*) FILTER (WHERE ${reversedFilter(grain, 'month')})`,
+      monthReversedCount: sql<string>`COALESCE(sum(${grain.eventCount}) FILTER (WHERE ${reversedFilter(grain, 'month')}), 0)`,
       monthReversedAmount: sql<string>`COALESCE(sum(${grain.amountMinor}) FILTER (WHERE ${reversedFilter(grain, 'month')}), 0)`,
     })
     .from(grain)
+    .leftJoin(staffMemberships, and(
+      eq(staffMemberships.organizationId, scope.organizationId),
+      eq(staffMemberships.authUserId, grain.recordedByAuthUserId),
+      isNull(staffMemberships.revokedAt),
+    ))
     .groupBy(
       grain.collectedSiteId,
       grain.siteName,
       grain.recordedByAuthUserId,
-      grain.contactEmail,
+      staffMemberships.contactEmail,
     );
 }
 
@@ -549,7 +537,7 @@ async function summaryRows(
 @Injectable()
 export class FinancialReadService {
   constructor(
-    private readonly database: DatabaseService,
+    database: DatabaseService,
     private readonly rbacRollout: RbacRolloutState = RbacRolloutState.disabled(),
     private readonly credentialGate: CredentialGateService = new CredentialGateService(
       database,
@@ -561,12 +549,27 @@ export class FinancialReadService {
     organizationId: string,
     query: FinancialQuery,
   ) {
-    return this.read(
-      user,
-      organizationId,
-      { resource: 'memberships', permission: 'periods.read' },
-      async (tx, scope) =>
-        page(
+    return this.periodsForRequest(user, () => ({
+      organizationId: organizationHeader(organizationId),
+      query,
+    }));
+  }
+
+  async periodsForRequest(
+    user: AuthenticatedUser,
+    input: () => { organizationId: string; query: FinancialQuery },
+  ) {
+    try {
+      return await this.credentialGate.withAllowedIdentityRead(user, async (tx) => {
+        const { organizationId, query } = input();
+        const scope = await resolveScope(tx, user.id, organizationId);
+        assertCustomerPermission(
+          scope,
+          { resource: 'memberships', permission: 'periods.read' },
+          false,
+          this.rbacRollout,
+        );
+        return page(
           (
             await periodRows(tx, scope, query)
               .orderBy(
@@ -577,8 +580,14 @@ export class FinancialReadService {
               .offset(query.offset)
           ).map(periodResource),
           query,
-        ),
-    );
+        );
+      });
+    } catch (error) {
+      if (error instanceof CredentialGateReadException) {
+        throw new HttpException(error.getResponse(), error.getStatus());
+      }
+      throw translateCustomerDatabaseError(error);
+    }
   }
 
   async payments(
@@ -643,12 +652,26 @@ export class FinancialReadService {
   }
 
   async summary(user: AuthenticatedUser, organizationId: string) {
-    return this.read(
-      user,
-      organizationId,
-      cashSummaryPermission,
-      (tx, scope) => this.readSummary(tx, scope),
-    );
+    return this.summaryForRequest(user, () => organizationHeader(organizationId));
+  }
+
+  async summaryForRequest(
+    user: AuthenticatedUser,
+    input: () => string,
+  ) {
+    try {
+      return await this.credentialGate.withAllowedIdentityRead(user, async (tx) => {
+        const organizationId = input();
+        const scope = await resolveScope(tx, user.id, organizationId);
+        assertCustomerPermission(scope, cashSummaryPermission, false, this.rbacRollout);
+        return this.readSummary(tx, scope);
+      });
+    } catch (error) {
+      if (error instanceof CredentialGateReadException) {
+        throw new HttpException(error.getResponse(), error.getStatus());
+      }
+      throw translateCustomerDatabaseError(error);
+    }
   }
 
   async readSummary(tx: DatabaseTransaction, scope: CustomerScope) {
@@ -657,54 +680,93 @@ export class FinancialReadService {
   }
 
   async period(user: AuthenticatedUser, organizationId: string, id: string) {
-    return this.read(
-      user,
-      organizationId,
-      { resource: 'memberships', permission: 'periods.read' },
-      (tx, scope) => readPeriod(tx, scope, id),
-    );
+    return this.periodForRequest(user, () => ({
+      organizationId: organizationHeader(organizationId),
+      id: uuid(id),
+    }));
+  }
+
+  async periodForRequest(
+    user: AuthenticatedUser,
+    input: () => { organizationId: string; id: string },
+    checkout = false,
+  ) {
+    try {
+      return await this.credentialGate.withAllowedIdentityRead(user, async (tx) => {
+        const { organizationId, id } = input();
+        const scope = await resolveScope(tx, user.id, organizationId);
+        assertCustomerPermission(
+          scope,
+          { resource: 'memberships', permission: 'periods.read' },
+          false,
+          this.rbacRollout,
+        );
+        const period = await readPeriod(tx, scope, id);
+        if (!checkout) return period;
+        if (!period.paymentId || !isCustomerPermissionEffective(scope,
+          { resource: 'memberships', permission: 'payments.read' }, this.rbacRollout)) {
+          return { period, receipt: null };
+        }
+        const paymentId = period.paymentId;
+        const [payment] = await tx.transaction(async (section) => {
+          await section.execute(sql`SET LOCAL statement_timeout = '2s'`);
+          return section.select({
+            id: payments.id, amount: payments.amountMinor, receivedAt: payments.receivedAt,
+            reversalId: paymentReversals.id,
+          }).from(payments)
+            .innerJoin(sites, and(eq(sites.organizationId, payments.organizationId), eq(sites.id, payments.collectedSiteId)))
+            .leftJoin(paymentReversals, and(eq(paymentReversals.organizationId, payments.organizationId),
+              eq(paymentReversals.paymentId, payments.id)))
+            .where(and(eq(payments.organizationId, organizationId), eq(payments.membershipPeriodId, id),
+              eq(payments.id, paymentId)));
+        }).catch((error: unknown) => {
+          if (!isRecoverableReceiptTimeout(error)) throw error;
+          return [];
+        });
+        return { period, receipt: payment ? {
+          id: payment.id, amountMinor: payment.amount.toString(),
+          receivedAt: payment.receivedAt.toISOString(), reversed: payment.reversalId !== null,
+        } : null };
+      });
+    } catch (error) {
+      if (error instanceof CredentialGateReadException) {
+        throw new HttpException(error.getResponse(), error.getStatus());
+      }
+      throw translateCustomerDatabaseError(error);
+    }
   }
 
   async payment(user: AuthenticatedUser, organizationId: string, id: string) {
-    return this.read(
-      user,
-      organizationId,
-      { resource: 'memberships', permission: 'payments.read', alsoRequire: 'periods.read' },
-      async (tx, scope) => {
-        if (scope.role === 'owner') await bindStaffAdminScope(tx, scope);
-        return readPayment(tx, scope, id);
-      },
-    );
+    return this.paymentForRequest(user, () => ({ organizationId: organizationHeader(organizationId), id: uuid(id) }));
   }
 
-  private async read<T>(
+  async paymentForRequest(
     user: AuthenticatedUser,
-    organizationId: string,
-    binding: FinancialReadBinding,
-    work: (tx: DatabaseTransaction, scope: CustomerScope) => Promise<T>,
-  ): Promise<T> {
+    input: () => { organizationId: string; id: string },
+  ) {
     try {
-      return await withCustomerRead(
-        this.database,
-        user,
-        {
-          organizationHeader: organizationId,
-          // Financial routes share the `memberships` customer resource, which
-          // owns `periods.*` and `payments.read` in the catalogue.
-          resource: binding.resource,
-          permission: binding.permission,
-          ...(binding.siteId === undefined ? {} : { siteId: binding.siteId }),
-          ...(binding.alsoRequire === undefined
-            ? {}
-            : { alsoRequire: binding.alsoRequire }),
-          rbacRollout: this.rbacRollout,
-          // No site is declared: the financial reads are filtered through the
-          // query predicate, and a legacy Manager assigned to no site keeps
-          // receiving an empty list instead of a FORBIDDEN denial.
-        },
-        work,
-      );
+      return await this.credentialGate.withAllowedIdentityRead(user, async (tx) => {
+        const { organizationId, id } = input();
+        const scope = await resolveScope(tx, user.id, organizationId);
+        assertCustomerPermission(
+          scope,
+          { resource: 'memberships', permission: 'payments.read' },
+          false,
+          this.rbacRollout,
+        );
+        assertCustomerPermission(
+          scope,
+          { resource: 'memberships', permission: 'periods.read' },
+          false,
+          this.rbacRollout,
+        );
+        if (scope.role === 'owner') await bindStaffAdminScope(tx, scope);
+        return readPayment(tx, scope, id);
+      });
     } catch (error) {
+      if (error instanceof CredentialGateReadException) {
+        throw new HttpException(error.getResponse(), error.getStatus());
+      }
       throw translateCustomerDatabaseError(error);
     }
   }

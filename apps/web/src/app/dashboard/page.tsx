@@ -26,7 +26,8 @@ import { QuickMemberSearch } from "./_components/quick-member-search";
 import { checkoutCapabilities } from "./deadlines/checkout-capabilities";
 import { CheckoutWorkspace } from "./deadlines/checkout-workspace";
 import { CodeButton } from "./deadlines/checkout-triggers";
-import { canCollectCash, canReadCashSummary, canRegisterAndCollect, canViewDeadlines } from "./deadlines/contracts";
+import { CashSetupPrompt } from "./deadlines/cash-setup-prompt";
+import { canCollectCash, canReadCashSummary, canRegisterAndCollect, canViewDeadlines, cashSetupNeeded } from "./deadlines/contracts";
 
 /** Certified outage headline. A service problem is never phrased as no access. */
 const DASHBOARD_SERVICE_PROBLEM_TITLE = "Dashboard is temporarily unavailable";
@@ -194,6 +195,8 @@ export default async function DashboardPage({
                   </div>
                 ) : null}
               </section>
+
+              {cashSetupNeeded(organization) ? <CashSetupPrompt /> : null}
 
               <nav
                 aria-label="Quick access"

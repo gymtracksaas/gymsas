@@ -137,7 +137,8 @@ describe('StaffRolesModule wiring (GYM-82)', () => {
           calls.push('list');
           return { items: [], limit: 25, offset: 0, hasMore: false };
         },
-        get: async (_user: unknown, _organization: string, roleId: string) => {
+        get: async (_user: unknown, input: () => { organizationId: string; roleId: string }) => {
+          const { roleId } = input();
           calls.push(`get:${roleId}`);
           return {
             id: roleId,

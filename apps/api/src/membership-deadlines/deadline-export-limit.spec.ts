@@ -9,13 +9,20 @@ const row: DeadlineRow = {
 
 describe('deadline export row limit', () => {
   it.each([0, 59_999, 60_000, 60_001])('bounds the SQL query and handles %i rows', async (count) => {
-    const limit = vi.fn().mockResolvedValue(Array<DeadlineRow>(count).fill(row));
-    const result = boundedDeadlineExport({ limit });
+    let remaining = count;
+    const fetchBatch = vi.fn(async () => {
+      const size = Math.min(remaining, 2000);
+      remaining -= size;
+      return Array<DeadlineRow>(size).fill(row);
+    });
+    const result = boundedDeadlineExport(fetchBatch);
     if (count <= DEADLINE_EXPORT_MAX_ROWS) {
-      await expect(result).resolves.toHaveLength(count);
+      const csv = Buffer.concat(await result).toString();
+      expect(csv.split('\r\n')).toHaveLength(count + 2);
+      expect(csv.split('Nom complet')).toHaveLength(2);
     } else {
       await expect(result).rejects.toMatchObject(new CustomerDomainError('DEADLINE_EXPORT_TOO_LARGE'));
     }
-    expect(limit).toHaveBeenCalledWith(60_001);
+    expect(fetchBatch).toHaveBeenCalledTimes(Math.floor(count / 2000) + 1);
   });
 });

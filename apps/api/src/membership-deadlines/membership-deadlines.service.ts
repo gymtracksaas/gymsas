@@ -3,12 +3,13 @@ import { and, asc, desc, eq, gt, isNull, lt, lte, ne, sql } from 'drizzle-orm';
 import type { AuthenticatedUser } from '../auth/auth-user.js';
 import { CredentialGateReadException, CredentialGateService } from '../auth/credential-gate.service.js';
 import { RbacRolloutState } from '../authorization/rbac-rollout.js';
-import { CustomerDomainError, withCustomerRead, type Pagination } from '../customer-domain/index.js';
-import { assertCustomerCoGrant, assertCustomerPermission, customerPredicate, isCustomerPermissionEffective, resolveScope, type CustomerScope } from '../customer-domain/scope/customer-scope.js';
+import { CustomerDomainError, type Pagination } from '../customer-domain/index.js';
+import { assertCustomerCoGrant, assertCustomerPermission, customerPredicate, isCustomerPermissionEffective, readCustomerScope, resolveScope, type CustomerScope } from '../customer-domain/scope/customer-scope.js';
 import { translateCustomerDatabaseError } from '../customer-domain/errors/database-errors.js';
 import { DatabaseService, type DatabaseTransaction } from '../database/database.service.js';
 import { customers, membershipPeriods, membershipPlans, memberships, periodSettlements, sites } from '../database/schema/index.js';
 import { periodState } from '../payments/financial-read.service.js';
+import { deadlinesCsvChunks, type CsvRow } from './deadlines-csv.js';
 import type { PaymentState } from '../payments/validation.js';
 
 export type DeadlineFilters = {
@@ -32,6 +33,7 @@ export type DeadlineRow = {
 function expiredWithoutSuccessor() {
   const today = sql`(now() AT TIME ZONE ${sites.timezone})::date`;
   return and(
+    sql`${memberships.status} IN ('active', 'expired')`,
     sql`(${memberships.status} = 'expired' OR (${memberships.status} = 'active' AND ${memberships.endDate} < ${today}))`,
     sql`NOT EXISTS (
       SELECT 1 FROM app.memberships successor
@@ -50,9 +52,13 @@ function deadlineRows(tx: DatabaseTransaction, scope: CustomerScope, filters: De
   const overdue = filters.view === 'overdue';
   const expired = filters.view === 'expired';
   const date = overdue ? membershipPeriods.dueDate : memberships.endDate;
+  const utcDay = sql`(now() AT TIME ZONE 'UTC')::date`;
   const expiry = filters.view === 'today'
     ? eq(memberships.endDate, today)
-    : and(gt(memberships.endDate, today), lte(memberships.endDate, sql`${today} + 7`));
+    : and(
+      sql`${memberships.endDate} BETWEEN ${utcDay} AND ${utcDay} + 8`,
+      gt(memberships.endDate, today), lte(memberships.endDate, sql`${today} + 7`),
+    );
   const planEffective = isCustomerPermissionEffective(
     scope,
     { resource: 'membership-plans', permission: 'plans.read' },
@@ -118,10 +124,16 @@ function deadlineRows(tx: DatabaseTransaction, scope: CustomerScope, filters: De
 
 export const DEADLINE_EXPORT_MAX_ROWS = 60_000;
 
-export async function boundedDeadlineExport(query: { limit: (count: number) => PromiseLike<DeadlineRow[]> }) {
-  const rows = await query.limit(DEADLINE_EXPORT_MAX_ROWS + 1);
-  if (rows.length > DEADLINE_EXPORT_MAX_ROWS) throw new CustomerDomainError('DEADLINE_EXPORT_TOO_LARGE');
-  return rows;
+export async function boundedDeadlineExport(fetchBatch: () => Promise<CsvRow[]>) {
+  const chunks: Buffer[] = [];
+  let count = 0;
+  for (;;) {
+    const rows = await fetchBatch();
+    if (count + rows.length > DEADLINE_EXPORT_MAX_ROWS) throw new CustomerDomainError('DEADLINE_EXPORT_TOO_LARGE');
+    for (const chunk of deadlinesCsvChunks(rows, count === 0)) chunks.push(Buffer.from(chunk));
+    count += rows.length;
+    if (rows.length < 2_000) return chunks;
+  }
 }
 
 export const deadlinePermission = { resource: 'memberships', permission: 'memberships.read' } as const;
@@ -130,7 +142,7 @@ export const deadlineMemberPermission = { resource: 'members', permission: 'memb
 @Injectable()
 export class MembershipDeadlinesService {
   constructor(
-    private readonly database: DatabaseService,
+    database: DatabaseService,
     private readonly rbacRollout: RbacRolloutState = RbacRolloutState.disabled(),
     private readonly credentialGate: CredentialGateService = new CredentialGateService(database),
   ) {}
@@ -167,16 +179,25 @@ export class MembershipDeadlinesService {
     return { items: items.slice(0, page.limit), hasMore: items.length > page.limit };
   }
 
-  export(user: AuthenticatedUser, organizationHeader: unknown, filters: DeadlineFilters) {
-    return withCustomerRead(
-      this.database,
-      user,
-      { organizationHeader, resource: 'membership-deadlines' },
-      async (tx, scope) => {
-        await this.assertSite(tx, scope, filters);
-        return boundedDeadlineExport(deadlineRows(tx, scope, filters, this.rbacRollout));
-      },
-    );
+  async exportForRequest(user: AuthenticatedUser, input: () => { organizationId: string; filters: DeadlineFilters }) {
+    try {
+      return await this.credentialGate.withAllowedIdentityRead(user, async (tx) => {
+        const { organizationId, filters } = input();
+        return readCustomerScope(tx, user, { organizationHeader: organizationId, resource: 'membership-deadlines' }, async (tx, scope) => {
+          await this.assertSite(tx, scope, filters);
+          const query = deadlineRows(tx, scope, filters, this.rbacRollout).limit(DEADLINE_EXPORT_MAX_ROWS + 1);
+          await tx.execute(sql`DECLARE deadline_export NO SCROLL CURSOR FOR
+            SELECT name, "memberNumber", site, plan, date, "paymentState"
+            FROM (${query.getSQL()}) AS deadlines(
+              membership_id, period_id, name, "memberNumber", phone, site, plan, plan_id, date, "paymentState"
+            )`);
+          return boundedDeadlineExport(async () => tx.execute<CsvRow>(sql`FETCH FORWARD 2000 FROM deadline_export`));
+        });
+      });
+    } catch (error) {
+      if (error instanceof CredentialGateReadException) throw new HttpException(error.getResponse(), error.getStatus());
+      throw translateCustomerDatabaseError(error);
+    }
   }
 
   private async assertSite(tx: DatabaseTransaction, scope: CustomerScope, filters: DeadlineFilters) {

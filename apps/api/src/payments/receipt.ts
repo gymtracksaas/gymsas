@@ -1,4 +1,5 @@
 import { and, asc, eq, sql } from 'drizzle-orm';
+import { conflict } from './calendar.js';
 import type { DatabaseTransaction } from '../database/database.service.js';
 import {
   customers,
@@ -33,60 +34,38 @@ export type CashReceipt = {
 
 const memberNumber = sql<string>`'GT-' || lpad(${customers.memberNumber}::text, greatest(6, length(${customers.memberNumber}::text)), '0')`;
 
-export async function readCashReceipt(tx: DatabaseTransaction, scope: CustomerScope,
-  membershipId: string): Promise<CashReceipt> {
-  const [membership] = await tx.select().from(memberships)
-    .where(and(customerPredicate(scope, memberships), eq(memberships.id, membershipId)));
-  if (!membership) throw new CustomerDomainError('NOT_FOUND');
-  const [member] = await tx.select({
-    id: customers.id,
-    firstName: customers.firstName,
-    lastName: customers.lastName,
-    phone: customers.phone,
+export async function readCashResult(tx: DatabaseTransaction, scope: CustomerScope,
+  membershipId: string) {
+  const [row] = await tx.select({
+    membership: memberships,
+    member: customers,
     memberNumber,
-  }).from(customers)
-    .where(and(customerPredicate(scope, customers), eq(customers.id, membership.customerId)));
-  if (!member) throw new CustomerDomainError('NOT_FOUND');
-  const [site] = await tx.select({ id: sites.id, name: sites.name }).from(sites)
-    .where(and(eq(sites.organizationId, membership.organizationId), eq(sites.id, membership.siteId)));
-  const [plan] = await tx.select({
-    id: membershipPlans.id,
-    name: membershipPlans.name,
-    durationMonths: membershipPlans.durationMonths,
-  }).from(membershipPlans)
-    .where(and(eq(membershipPlans.organizationId, membership.organizationId), eq(membershipPlans.id, membership.membershipPlanId)));
-  const [period] = await tx.select({
-    id: membershipPeriods.id,
-    priceMinor: membershipPeriods.priceMinor,
-    status: membershipPeriods.status,
-    createdAt: membershipPeriods.createdAt,
-  })
-    .from(membershipPeriods)
-    .where(and(customerPredicate(scope, membershipPeriods), eq(membershipPeriods.membershipId, membershipId)))
-    .orderBy(asc(membershipPeriods.startsOn))
+    site: { id: sites.id, name: sites.name },
+    plan: { id: membershipPlans.id, name: membershipPlans.name, durationMonths: membershipPlans.durationMonths },
+    period: { id: membershipPeriods.id, status: membershipPeriods.status, createdAt: membershipPeriods.createdAt },
+    payment: { id: payments.id, amountMinor: payments.amountMinor, recordedAt: payments.recordedAt },
+  }).from(memberships)
+    .innerJoin(customers, and(customerPredicate(scope, customers), eq(customers.id, memberships.customerId)))
+    .innerJoin(sites, and(eq(sites.organizationId, memberships.organizationId), eq(sites.id, memberships.siteId)))
+    .innerJoin(membershipPlans, and(eq(membershipPlans.organizationId, memberships.organizationId),
+      eq(membershipPlans.id, memberships.membershipPlanId)))
+    .leftJoin(membershipPeriods, and(customerPredicate(scope, membershipPeriods),
+      eq(membershipPeriods.membershipId, memberships.id)))
+    .leftJoin(payments, and(eq(payments.organizationId, memberships.organizationId),
+      eq(payments.membershipPeriodId, membershipPeriods.id)))
+    .where(and(customerPredicate(scope, memberships), eq(memberships.id, membershipId)))
+    .orderBy(asc(membershipPeriods.startsOn), asc(payments.recordedAt), asc(payments.id))
     .limit(1);
-  if (!site || !plan || !period) throw new CustomerDomainError('NOT_FOUND');
-  const [payment] = await tx.select({
-    id: payments.id,
-    amountMinor: payments.amountMinor,
-    recordedAt: payments.recordedAt,
-  }).from(payments)
-    .where(and(
-      eq(payments.organizationId, membership.organizationId),
-      eq(payments.membershipPeriodId, period.id),
-    ))
-    .orderBy(asc(payments.recordedAt), asc(payments.id))
-    .limit(1);
+  if (!row) throw new CustomerDomainError('NOT_FOUND');
+  const { membership, member, site, plan, period, payment } = row;
+  if (!period) conflict();
   const exempt = period.status === 'exempt';
-  return {
+  const receipt: CashReceipt = {
     paymentId: exempt ? null : payment?.id ?? null,
     exempt,
     member: {
-      id: member.id,
-      firstName: member.firstName,
-      lastName: member.lastName,
-      phone: member.phone,
-      memberNumber: member.memberNumber,
+      id: member.id, firstName: member.firstName, lastName: member.lastName,
+      phone: member.phone, memberNumber: row.memberNumber,
     },
     site: { id: site.id, name: site.name },
     plan: { id: plan.id, name: plan.name, durationMonths: plan.durationMonths },
@@ -97,4 +76,5 @@ export async function readCashReceipt(tx: DatabaseTransaction, scope: CustomerSc
     currency: 'MAD',
     recordedAt: (exempt || !payment ? period.createdAt : payment.recordedAt).toISOString(),
   };
+  return { membership, member, periodId: period.id, receipt };
 }

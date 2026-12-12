@@ -1,4 +1,4 @@
-import { eq, inArray, sql, type SQL } from 'drizzle-orm';
+import { and, eq, inArray, isNull, sql, type SQL } from 'drizzle-orm';
 import type { PgColumn } from 'drizzle-orm/pg-core';
 import type { AuthenticatedUser } from '../../auth/auth-user.js';
 import {
@@ -12,6 +12,13 @@ import type {
   DatabaseService,
   DatabaseTransaction,
 } from '../../database/database.service.js';
+import {
+  organizations,
+  siteAssignments,
+  staffMemberships,
+  staffRolePermissions,
+  staffRoles,
+} from '../../database/schema/index.js';
 import { runObservedDatabaseTransaction } from '../../telemetry/telemetry.database.js';
 import { acquireOrganizationMutex } from '../../admin-provisioning/organization-write-lock.js';
 import { CustomerDomainError } from '../errors/customer-domain.error.js';
@@ -61,90 +68,70 @@ export async function resolveScope(
   authUserId: string,
   organizationId: string,
 ): Promise<CustomerScope> {
-  const [membership] = await runObservedDatabaseTransaction('customer_scope', () =>
-    tx.execute<ScopeRow>(sql`
-      WITH membership AS (
-        SELECT staff_membership.id, staff_membership.role,
-          staff_membership.custom_role_id, staff_membership.organization_id,
-          organization.status AS organization_status
-        FROM app.staff_memberships AS staff_membership
-        JOIN app.organizations AS organization
-          ON organization.id = staff_membership.organization_id
-        WHERE staff_membership.organization_id = ${organizationId}
-          AND staff_membership.auth_user_id = ${authUserId}
-          AND staff_membership.revoked_at IS NULL
-      )
-      SELECT membership.id, membership.role,
-        membership.custom_role_id AS "customRoleId",
-        membership.organization_status AS "organizationStatus",
-        COALESCE((
-          SELECT array_agg(granted.permission_key ORDER BY granted.permission_key)
-          FROM app.staff_role_permissions AS granted
-          JOIN app.staff_roles AS role ON role.id = granted.staff_role_id
-          WHERE granted.staff_role_id = membership.custom_role_id
-            AND role.organization_id = membership.organization_id
-        ), '{}'::text[]) AS "permissionKeys",
-        COALESCE((
-          SELECT array_agg(assignment.site_id::text ORDER BY assignment.site_id)
-          FROM app.site_assignments AS assignment
-          WHERE assignment.staff_membership_id = membership.id
-            AND assignment.organization_id = membership.organization_id
-            AND assignment.revoked_at IS NULL
-        ), '{}'::text[]) AS "siteIds"
-      FROM membership
-    `),
-  );
+  const [membership] = await runObservedDatabaseTransaction('customer_scope', async () => tx
+    .select({
+      siteIds: sql<string[]>`CASE WHEN ${staffMemberships.role} = 'owner' THEN ARRAY[]::uuid[]
+        ELSE ARRAY(SELECT ${siteAssignments.siteId} FROM ${siteAssignments}
+          WHERE ${siteAssignments.organizationId} = ${staffMemberships.organizationId}
+            AND ${siteAssignments.staffMembershipId} = ${staffMemberships.id}
+            AND ${siteAssignments.revokedAt} IS NULL) END`,
+      permissionKeys: sql<string[]>`CASE WHEN ${staffMemberships.customRoleId} IS NULL THEN ARRAY[]::text[]
+        ELSE ARRAY(SELECT ${staffRolePermissions.permissionKey}::text FROM ${staffRolePermissions}
+          JOIN ${staffRoles} ON ${staffRoles.id} = ${staffRolePermissions.staffRoleId}
+          WHERE ${staffRoles.organizationId} = ${staffMemberships.organizationId}
+            AND ${staffRoles.id} = ${staffMemberships.customRoleId}) END`,
+      role: staffMemberships.role,
+      customRoleId: staffMemberships.customRoleId,
+      organizationStatus: organizations.status,
+    })
+    .from(staffMemberships)
+    .innerJoin(organizations, eq(organizations.id, staffMemberships.organizationId))
+    .where(
+      and(
+        eq(staffMemberships.organizationId, organizationId),
+        eq(staffMemberships.authUserId, authUserId),
+        isNull(staffMemberships.revokedAt),
+      ),
+    ));
   if (!membership) throw new CustomerDomainError('FORBIDDEN');
 
-  const organizationStatus = customerOrganizationStatus(
-    membership.organizationStatus,
-  );
+  let role: CustomerScope['role'];
+  let permissions: ReadonlySet<PermissionKey> = NO_PERMISSIONS;
 
   if (membership.customRoleId !== null) {
+    // A custom role governs this membership. Carrying a legacy role as well is
+    // contradictory (database CHECK); treat it as corrupt and deny rather than
+    // guess which representation is real.
     if (membership.role !== null) throw new CustomerDomainError('FORBIDDEN');
-    const permissions = new Set<PermissionKey>();
-    for (const key of membership.permissionKeys) {
-      if (isPermissionKey(key) && permissionCatalog[key].grantable) {
-        permissions.add(key);
-      }
-    }
-    return {
-      organizationId,
-      role: 'custom',
-      permissions,
-      organizationStatus,
-      siteIds: membership.siteIds,
-    };
-  }
-
-  if (membership.role !== 'owner' && membership.role !== 'manager') {
+    role = 'custom';
+    permissions = grantablePermissions(membership.permissionKeys);
+  } else if (membership.role === 'owner' || membership.role === 'manager') {
+    role = membership.role;
+  } else {
+    // Absent or unrecognised legacy role with no custom role: default deny.
     throw new CustomerDomainError('FORBIDDEN');
   }
+
   return {
     organizationId,
-    role: membership.role,
-    permissions: NO_PERMISSIONS,
-    organizationStatus,
-    siteIds: membership.role === 'owner' ? [] : membership.siteIds,
+    role,
+    permissions,
+    organizationStatus: membership.organizationStatus,
+    siteIds: role === 'owner' ? [] : membership.siteIds,
   };
 }
 
-type ScopeRow = {
-  id: string;
-  role: string | null;
-  customRoleId: string | null;
-  organizationStatus: string;
-  permissionKeys: string[];
-  siteIds: string[];
-};
-
-function customerOrganizationStatus(
-  value: string,
-): CustomerScope['organizationStatus'] {
-  if (value === 'active' || value === 'suspended' || value === 'provisioning') {
-    return value;
+/**
+ * Granted keys for one custom role, bounded to the organization and filtered
+ * through the catalogue. Stored keys the catalogue does not recognise as
+ * grantable (a future/hand-written row) are dropped, never honoured.
+ */
+function grantablePermissions(keys: string[]): ReadonlySet<PermissionKey> {
+  const granted = new Set<PermissionKey>();
+  for (const key of keys) {
+    if (isPermissionKey(key) && permissionCatalog[key].grantable) granted.add(key);
   }
-  throw new CustomerDomainError('FORBIDDEN');
+  return granted;
 }
 
 /** The explicit action being attempted, as declared by its route. */
@@ -423,41 +410,50 @@ export async function withCustomerRead<T>(
   work: (tx: DatabaseTransaction, scope: CustomerScope) => Promise<T>,
 ): Promise<T> {
   const identity = operationIdentity(user, operation);
+  return database.withIdentity(identity.authUserId, (tx) => readAuthorizedScope(tx, identity, operation, work));
+}
+
+export async function readCustomerScope<T>(
+  tx: DatabaseTransaction,
+  user: AuthenticatedUser | undefined,
+  operation: CustomerOperation,
+  work: (tx: DatabaseTransaction, scope: CustomerScope) => Promise<T>,
+): Promise<T> {
+  return readAuthorizedScope(tx, operationIdentity(user, operation), operation, work);
+}
+
+async function readAuthorizedScope<T>(
+  tx: DatabaseTransaction,
+  identity: ReturnType<typeof operationIdentity>,
+  operation: CustomerOperation,
+  work: (tx: DatabaseTransaction, scope: CustomerScope) => Promise<T>,
+): Promise<T> {
   const rollout = operation.rbacRollout ?? RbacRolloutState.disabled();
-  return database.withIdentity(identity.authUserId, async (tx) => {
-    const scope = await resolveScope(
-      tx,
-      identity.authUserId,
-      identity.organizationId,
-    );
+  const scope = await resolveScope(
+    tx,
+    identity.authUserId,
+    identity.organizationId,
+  );
+  assertCustomerPermission(
+    scope,
+    permissionRequest(operation, identity.siteId),
+    false,
+    rollout,
+  );
+  if (operation.alsoRequire !== undefined) {
     assertCustomerPermission(
       scope,
-      permissionRequest(operation, identity.siteId),
+      {
+        resource: operation.resource,
+        permission: operation.alsoRequire,
+        ...(identity.siteId === undefined ? {} : { siteId: identity.siteId }),
+      },
       false,
       rollout,
     );
-    // Same-resource co-grant (GYM-93): a read whose result depends on
-    // another action of the same resource — the payment reads report on the
-    // membership periods they join — declares that action here. Missing
-    // either grant denies with FORBIDDEN, so a missing grant can never turn
-    // into an empty or misleading successful read.
-    if (operation.alsoRequire !== undefined) {
-      assertCustomerPermission(
-        scope,
-        {
-          resource: operation.resource,
-          permission: operation.alsoRequire,
-          ...(identity.siteId === undefined ? {} : { siteId: identity.siteId }),
-        },
-        false,
-        rollout,
-      );
-    }
-    // Cross-resource co-grants (GYM-92): this route reads another resource's
-    // rows, so the caller must hold that resource's own read action.
-    assertCrossResourceCoGrants(scope, operation, rollout);
-    return work(tx, scope);
-  });
+  }
+  assertCrossResourceCoGrants(scope, operation, rollout);
+  return work(tx, scope);
 }
 
 export async function withCustomerWrite<T>(

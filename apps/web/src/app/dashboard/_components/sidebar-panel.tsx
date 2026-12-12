@@ -1,3 +1,4 @@
+import { useState } from "react";
 import Link, { useLinkStatus } from "next/link";
 import { LogOut, PanelLeft, PanelLeftClose, X } from "lucide-react";
 
@@ -254,8 +255,12 @@ function SidebarLink({
   item: DashboardNavItem;
   onNavigate?: () => void;
 }) {
+  const [intent, setIntent] = useState<string>();
   return (
     <Link
+      prefetch={!active && intent === item.href ? null : false}
+      onMouseEnter={() => setIntent(item.href)}
+      onFocus={() => setIntent(item.href)}
       aria-current={active ? "page" : undefined}
       className={cn(
         "relative flex min-h-11 items-center gap-3 rounded-[10px] px-3 text-sm font-medium no-underline transition-colors lg:min-h-10",

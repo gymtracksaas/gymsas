@@ -1,7 +1,11 @@
-import { describe, expect, it } from 'vitest';
+import { HttpException } from '@nestjs/common';
+import { describe, expect, it, vi } from 'vitest';
 
 import type { AuthenticatedUser } from '../auth/auth-user.js';
-import { CredentialGateService } from '../auth/credential-gate.service.js';
+import {
+  CredentialGateReadException,
+  CredentialGateService,
+} from '../auth/credential-gate.service.js';
 import type { PermissionKey } from '../authorization/permission-catalog.js';
 import { RbacRolloutState } from '../authorization/rbac-rollout.js';
 import { FinancialReadService } from './financial-read.service.js';
@@ -132,6 +136,20 @@ function customFixture(
     insertedPeriod: null,
     failInsertTable: null,
   };
+}
+
+function denyingGateService(fixture: FinancialFixture) {
+  const harness = financialHarness(fixture);
+  const gate = {
+    withAllowedIdentityRead: async (): Promise<never> => {
+      throw new CredentialGateReadException({
+        statusCode: 403,
+        code: 'PASSWORD_CHANGE_REQUIRED',
+        message: 'A password change is required',
+      }, 403);
+    },
+  } as unknown as CredentialGateService;
+  return new FinancialReadService(harness.database, RbacRolloutState.disabled(), gate);
 }
 
 function readService(
@@ -365,6 +383,59 @@ describe('financial read authorization (GYM-93)', () => {
     ).rejects.toMatchObject({ status: 403 });
   });
 
+  it('evaluates the credential gate before parsing the receipt request', async () => {
+    const service = denyingGateService(legacyFixture('owner'));
+    const parse = vi.fn(() => ({ organizationId, id: paymentId }));
+
+    const error: unknown = await service.paymentForRequest(user, parse).catch((caught: unknown) => caught);
+
+    expect(parse).not.toHaveBeenCalled();
+    expect(error).toBeInstanceOf(HttpException);
+    expect((error as HttpException).getStatus()).toBe(403);
+    expect((error as HttpException).getResponse()).toMatchObject({
+      code: 'PASSWORD_CHANGE_REQUIRED',
+    });
+  });
+
+  it('evaluates the credential gate before parsing the summary request', async () => {
+    const service = denyingGateService(legacyFixture('owner'));
+    const parse = vi.fn(() => organizationId);
+
+    const error: unknown = await service.summaryForRequest(user, parse).catch((caught: unknown) => caught);
+
+    expect(parse).not.toHaveBeenCalled();
+    expect(error).toBeInstanceOf(HttpException);
+    expect((error as HttpException).getStatus()).toBe(403);
+  });
+
+  it('evaluates the credential gate before parsing the period list request', async () => {
+    const service = denyingGateService(legacyFixture('owner'));
+    const parse = vi.fn(() => ({ organizationId, query }));
+
+    const error: unknown = await service.periodsForRequest(user, parse).catch((caught: unknown) => caught);
+
+    expect(parse).not.toHaveBeenCalled();
+    expect(error).toBeInstanceOf(HttpException);
+    expect((error as HttpException).getStatus()).toBe(403);
+    expect((error as HttpException).getResponse()).toMatchObject({
+      code: 'PASSWORD_CHANGE_REQUIRED',
+    });
+  });
+
+  it('evaluates the credential gate before parsing the period detail request', async () => {
+    const service = denyingGateService(legacyFixture('owner'));
+    const parse = vi.fn(() => ({ organizationId, id: periodId }));
+
+    const error: unknown = await service.periodForRequest(user, parse).catch((caught: unknown) => caught);
+
+    expect(parse).not.toHaveBeenCalled();
+    expect(error).toBeInstanceOf(HttpException);
+    expect((error as HttpException).getStatus()).toBe(403);
+    expect((error as HttpException).getResponse()).toMatchObject({
+      code: 'PASSWORD_CHANGE_REQUIRED',
+    });
+  });
+
   it('rejects a malformed organization header before any database access', async () => {
     const fixture = legacyFixture('owner');
     const { harness, service } = readService(fixture);
@@ -440,4 +511,14 @@ describe('cash summary authorization (issue 62)', () => {
       service.summary(user, otherOrganizationId),
     ).rejects.toMatchObject({ status: 403 });
   });
+});
+
+it.each(['55P03', '57014', '42501'])('isolates only recoverable receipt failures (%s)', async (code) => {
+  const fixture = legacyFixture('owner');
+  fixture.periods = [{ ...periodRow(), state: 'paid', paymentId }];
+  Object.defineProperty(fixture, 'payments', { get() { throw new Error('query', { cause: { code } }); } });
+  const { service } = readService(fixture);
+  const result = service.periodForRequest(user, () => ({ organizationId, id: periodId }), true);
+  if (code === '42501') await expect(result).rejects.toMatchObject({ status: 403 });
+  else await expect(result).resolves.toMatchObject({ period: { paymentId, state: 'paid' }, receipt: null });
 });

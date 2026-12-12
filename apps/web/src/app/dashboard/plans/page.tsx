@@ -59,8 +59,8 @@ export default async function PlansPage({ searchParams }: { searchParams: Promis
   const plans = request<MembershipPlanPage>({
     path: `/membership-plans?${query.toString()}`,
     organizationId,
-    validateResponse: (value) => validateMembershipPlanPage(value, { limit: LIMIT, offset }),
     authorizeOrganization: canReadPlans,
+    validateResponse: (value) => validateMembershipPlanPage(value, { limit: LIMIT, offset }),
   });
   const workspace = await planWorkspace(organizationId, request);
   if ("failure" in workspace) return <PlanFailure failure={workspace.failure} />;

@@ -6,8 +6,8 @@ import { AdminProvisioningService } from '../src/admin-provisioning/admin-provis
 import { AdminAuditService } from '../src/admin-provisioning/admin-audit.service.js';
 import { AdminLifecycleService } from '../src/admin-lifecycle/admin-lifecycle.service.js';
 import { DatabaseService } from '../src/database/database.service.js';
-import { CredentialGateService } from '../src/auth/credential-gate.service.js';
-import { allowAllCredentialGate } from './support/credential-gate-test-double.js';
+import { CredentialGateReadException, CredentialGateService } from '../src/auth/credential-gate.service.js';
+import { allowAllCredentialGate, allowAllCredentialGateFor } from './support/credential-gate-test-double.js';
 import { PlatformAdminService } from '../src/platform-admin/platform-admin.service.js';
 import { SupabaseJwtService } from '../src/auth/supabase-jwt.service.js';
 
@@ -22,12 +22,12 @@ describe('Admin provisioning routes (e2e)', () => {
   };
   const service = {
     listOrganizations: vi.fn().mockResolvedValue([]),
-    listOrganizationSummaries: vi.fn((userId: string, { page }: { page?: string }) =>
+    listOrganizationSummaries: vi.fn(({ id: userId }: { id: string }, { page }: { page?: string }) =>
       userId === 'platform-admin'
         ? Promise.resolve({ page: Number(page ?? 1), hasMore: false, items: [] })
         : Promise.reject(new ForbiddenException('Platform Admin access required')),
     ),
-    getOrganizationWorkspace: vi.fn((userId: string) =>
+    getOrganizationWorkspace: vi.fn(({ id: userId }: { id: string }) =>
       userId === 'platform-admin'
         ? Promise.resolve({
             organization: { id: 'org' },
@@ -160,7 +160,7 @@ describe('Admin provisioning routes (e2e)', () => {
       .expect('Cache-Control', 'private, no-store');
     expect(response.headers).not.toHaveProperty('deprecation');
     expect(service.listOrganizationSummaries).toHaveBeenLastCalledWith(
-      'platform-admin',
+      { id: 'platform-admin' },
       {
         page: '2',
         query: 'Rabat & Co',
@@ -187,7 +187,7 @@ describe('Admin provisioning routes (e2e)', () => {
       invitations: [],
     });
     expect(service.getOrganizationWorkspace).toHaveBeenLastCalledWith(
-      'platform-admin',
+      expect.objectContaining({ id: 'platform-admin' }),
       'org',
     );
   });
@@ -203,6 +203,7 @@ describe('Admin provisioning routes (e2e)', () => {
         {
           isEligible: vi.fn(async () => eligible),
         } as unknown as PlatformAdminService,
+        allowAllCredentialGateFor({ withIdentity } as unknown as DatabaseService) as unknown as CredentialGateService,
       );
     const unauthorized = await buildApp(
       allowAllCredentialGate,
@@ -230,7 +231,7 @@ describe('Admin provisioning routes (e2e)', () => {
 
   it('authorizes the summary before validating the page query', async () => {
     const withIdentity = vi.fn(
-      (_id: string, work: (tx: object) => unknown) => work({}),
+      (_id: string, work: (tx: object) => unknown) => work({ execute: async () => [{ allowed: true, organizationStatus: null }] }),
     );
     const realService = (eligible: boolean) =>
       new AdminProvisioningService(
@@ -268,13 +269,21 @@ describe('Admin provisioning routes (e2e)', () => {
   });
 
   it('denies Admin organization reads at the credential gate before Admin authorization', async () => {
-    const gated = await buildApp({
+    const isEligible = vi.fn();
+    const gate = {
+      withAllowedIdentityRead: vi.fn(async () => {
+        throw new CredentialGateReadException({ statusCode: 403, code: 'PASSWORD_CHANGE_REQUIRED' }, 403);
+      }),
       evaluate: vi.fn(async () => ({
         kind: 'deny',
         status: 403,
         code: 'PASSWORD_CHANGE_REQUIRED',
       })),
-    });
+    };
+    const gated = await buildApp(gate, new AdminProvisioningService(
+      {} as DatabaseService, {} as AdminAuditService,
+      { isEligible } as unknown as PlatformAdminService, gate as unknown as CredentialGateService,
+    ));
     try {
       for (const path of [
         '/v1/admin/organizations',
@@ -290,9 +299,8 @@ describe('Admin provisioning routes (e2e)', () => {
           code: 'PASSWORD_CHANGE_REQUIRED',
         });
       }
-      expect(service.listOrganizations).not.toHaveBeenCalled();
-      expect(service.listOrganizationSummaries).not.toHaveBeenCalled();
-      expect(service.getOrganizationWorkspace).not.toHaveBeenCalled();
+      expect(gate.withAllowedIdentityRead).toHaveBeenCalledTimes(2);
+      expect(isEligible).not.toHaveBeenCalled();
     } finally {
       await gated.close();
     }

@@ -31,7 +31,7 @@ function value(data: FormData, key: string): string {
 export async function createPlanAction(_state: PlanFormState, data: FormData): Promise<PlanFormState> {
   const organizationId = value(data, "organizationId");
   const form = parsePlanForm(data);
-  if (!form.ok) return { message: "Enter a valid name, duration, price, currency, and status." };
+  if (!form.ok) return { message: form.priceError ?? "Enter a valid name, duration, price, currency, and status." };
 
   const result = await requestCustomerApi<MembershipPlan>({
     path: "/membership-plans",
@@ -54,7 +54,8 @@ export async function updatePlanAction(_state: PlanFormState, data: FormData): P
   const organizationId = value(data, "organizationId");
   const planId = value(data, "planId");
   const form = parsePlanForm(data);
-  if (!form.ok || !planId) return { message: "Enter valid plan details." };
+  if (!form.ok) return { message: form.priceError ?? "Enter valid plan details." };
+  if (!planId) return { message: "Enter valid plan details." };
 
   const result = await requestCustomerApi<MembershipPlan>({
     path: `/membership-plans/${planId}`,

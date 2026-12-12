@@ -44,7 +44,7 @@
  * PostgreSQL suite (`apps/api/test/financial-rbac.integration.test.ts`),
  * which has not been executed.
  */
-import { getTableName } from 'drizzle-orm';
+import { getTableName, sql } from 'drizzle-orm';
 import { PgDialect } from 'drizzle-orm/pg-core';
 
 import type {
@@ -115,6 +115,9 @@ export type FakePaymentRow = {
   state: PaymentState;
   reversal: FakeReversal | null;
   recordedByEmail?: string | null;
+  recordedByName?: string | null;
+  recordedByRole?: 'owner' | 'manager' | null;
+  recordedByMembershipId?: string | null;
 };
 
 export type FakeAgreement = {
@@ -237,10 +240,12 @@ function conditionParams(conditions: readonly unknown[]): unknown[] {
 }
 
 type SelectBuilder = {
+  getSQL: () => ReturnType<typeof sql>;
   from: (table: unknown) => SelectBuilder;
   as: (name: string) => SelectBuilder;
   innerJoin: (table: unknown, condition?: unknown) => SelectBuilder;
   leftJoin: (table: unknown, condition?: unknown) => SelectBuilder;
+  leftJoinLateral: (table: unknown, condition?: unknown) => SelectBuilder;
   where: (condition?: unknown) => SelectBuilder;
   groupBy: (...columns: unknown[]) => SelectBuilder;
   orderBy: (...columns: unknown[]) => SelectBuilder;
@@ -269,6 +274,7 @@ function selectBuilder(
   let offset = 0;
 
   const builder: SelectBuilder = {
+    getSQL: () => sql`SELECT 1`,
     from(next) {
       try {
         table = getTableName(next as never);
@@ -282,6 +288,9 @@ function selectBuilder(
     },
     innerJoin(_next, condition) {
       if (condition !== undefined) conditions.push(condition);
+      return builder;
+    },
+    leftJoinLateral() {
       return builder;
     },
     leftJoin(_next, condition) {
@@ -359,6 +368,8 @@ function rowsFor(
           id: membership.id,
           role: membership.role,
           customRoleId: membership.customRoleId,
+          permissionKeys: fixture.grantedPermissionKeys,
+          siteIds: fixture.siteIds,
           organizationStatus: fixture.organizationStatus,
         },
       ];
@@ -383,7 +394,8 @@ function rowsFor(
     }
     case 'memberships': {
       const rows = [fixture.agreement, ...(fixture.insertedMembership ? [fixture.insertedMembership] : [])];
-      return rows.filter((row) => row !== null && params.includes(row.id) && siteVisible(fixture, row.siteId));
+      return rows.filter((row) => row !== null && params.includes(row.id) && siteVisible(fixture, row.siteId))
+        .map((row) => ({ ...row, timezone: fixture.siteRows?.find((site) => site.id === row?.siteId)?.timezone }));
     }
     case 'customers': {
       const rows = fixture.customerRows ?? [];
@@ -429,13 +441,29 @@ export function financialHarness(fixture: FinancialFixture): FinancialHarness {
   const selects: string[] = [];
 
   const tx = {
-    select: () =>
+    transaction: async <T>(work: (nested: DatabaseTransaction) => Promise<T>): Promise<T> => work(tx as unknown as DatabaseTransaction),
+    select: (projection?: Record<string, unknown>) =>
       selectBuilder((table, params) => {
         if (table !== null) selects.push(table);
-        return rowsFor(fixture, table, params);
+        const rows = rowsFor(fixture, table, params);
+        if (table === 'sites' && projection?.plan) {
+          const plan = fixture.plans?.find(item => params.includes(item.id));
+          return rows.map(site => ({ timezone: (site as FakeSite).timezone, plan }));
+        }
+        if (table === 'memberships' && projection?.payment) {
+          return (rows as FakeAgreement[]).map(membership => {
+            const member = fixture.customerRows?.find(item => item.id === membership.customerId);
+            const site = fixture.siteRows?.find(item => item.id === membership.siteId);
+            const plan = fixture.plans?.find(item => item.id === membership.membershipPlanId);
+            const period = fixture.periods.find(item => item.period.membershipId === membership.id)?.period;
+            const payment = fixture.payments.find(item => item.payment.membershipPeriodId === period?.id)?.payment;
+            return { membership, member, memberNumber: member?.memberNumber, site, plan, period, payment };
+          });
+        }
+        return rows;
       }),
     insert: (table: unknown) => ({
-      values: async (values: unknown) => {
+      values: (values: unknown) => {
         const name = getTableName(table as never);
         writes.push({
           kind: 'insert',
@@ -470,37 +498,20 @@ export function financialHarness(fixture: FinancialFixture): FinancialHarness {
             requestHash: receipt.requestHash ?? '',
           }];
         }
-        return [];
+        return { getSQL: () => sql`insert into ${sql.identifier(name)}` };
       },
     }),
     execute: async (statement: unknown) => {
       const query = dialect.sqlToQuery(statement as never);
       statements.push(query.sql);
       if (/pg_advisory_xact_lock/.test(query.sql)) return [];
-      if (/FROM app\.staff_memberships AS staff_membership/.test(query.sql)) {
-        const membership = fixture.membership;
-        if (
-          membership === null ||
-          !query.params.includes(membership.organizationId) ||
-          !query.params.includes(membership.authUserId)
-        )
-          return [];
-        return [{
-          id: membership.id,
-          role: membership.role,
-          customRoleId: membership.customRoleId,
-          organizationStatus: fixture.organizationStatus,
-          permissionKeys: fixture.grantedPermissionKeys,
-          siteIds: fixture.siteIds,
-        }];
-      }
       if (/FROM app\.organization_cash_settings/.test(query.sql))
         return [{ cashPinRequired: fixture.cashPinRequired === true }];
       if (/FROM private\.staff_cash_pin_verifiers|FROM private\.staff_cash_pins/.test(query.sql)) {
         const pin = fixture.staffCashPin;
         return pin === null || pin === undefined
           ? []
-          : [{ verifier: pin.verifier, blocked: pin.blockedUntil !== null }];
+          : [{ verifier: pin.verifier, blocked: pin.blockedUntil !== null, dirty: pin.failures > 0 || pin.blockedUntil !== null }];
       }
       if (/UPDATE private\.staff_cash_pins/.test(query.sql)) {
         const pin = fixture.staffCashPin;

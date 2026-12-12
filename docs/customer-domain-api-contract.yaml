@@ -48,6 +48,10 @@ paths:
       parameters:
         - $ref: "#/components/parameters/Limit"
         - $ref: "#/components/parameters/Offset"
+        - name: afterId
+          in: query
+          description: Resume after a matching visible member in descending creation time and ID order. Offset is echoed for display only. A missing or out-of-scope anchor returns an empty page.
+          schema: { type: string, format: uuid }
         - $ref: "#/components/parameters/MemberSearch"
         - $ref: "#/components/parameters/SiteFilter"
         - name: status

@@ -48,8 +48,9 @@ Full operation shapes are specified in [payment-periods-api.yaml](payment-period
 | --- | --- |
 | `POST /membership-periods` | Create one complete calendar period (`{ membershipId, periodIndex }` 0–10000; optional `exemptReason` for free plans). Requires 16–200 char `Idempotency-Key`. |
 | `GET /membership-periods`, `GET /membership-periods/:id` | List/read authorized periods and derived state (`cancelled`, `exempt`, `paid`, `overdue`, `unpaid`). |
-| `GET /payments`, `GET /payments/:id` | List/read immutable cash receipts (coverage filters `dateFrom`/`dateTo`; collection filters `receivedFrom`/`receivedTo`, `recordedByAuthUserId`). |
-| `GET /staff` | Owner-only staff directory. Supports `limit`, `offset`, optional exact `authUserId` UUID, and optional `q` (up to 100 characters after trimming). `q` searches the first non-empty display name, contact email or UUID, and independently searches the UUID. Matches are case-insensitive literal substrings and include deactivated collectors. Filters apply before pagination and `hasMore` counts matching rows. |
+| `GET /membership-periods/:id/checkout` | Read one scoped period and its linked receipt (ID, amount, received time and reversal flag). The receipt is null without a payment or permission to read it, or when the receipt query times out. Other errors propagate. |
+| `GET /payments`, `GET /payments/:id` | List/read immutable cash receipts (coverage filters `dateFrom`/`dateTo`; collection filters `receivedFrom`/`receivedTo`, `recordedByAuthUserId`). Collector identity fields reflect staff rows visible to the caller within the organization. |
+| `GET /staff` | Owner-only staff directory. Supports `limit`, `offset`, optional exact `authUserId` UUID, and optional `q` (up to 100 characters after trimming). `q` searches the first non-empty display name, contact email or UUID, and independently searches the UUID and the collector role label (`Owner` or `Assistant`). Matches are case-insensitive literal substrings and include deactivated collectors. Filters apply before pagination and `hasMore` counts matching rows. |
 | `GET /payments/summary` | Net cash summary (Today / This Week / This Month in collected site timezone; excludes reversed payments and reports reversal counts/amounts by `reversed_at`). |
 | `POST /payments/cash-code` | Create/replace the authenticated staff member's personal cash PIN after fresh same-user password verification (stored as salted scrypt verifier). |
 | `PATCH /payments/cash-pin-policy` | Toggle whether the organization requires a personal cash PIN on collection (Owner-only). |
@@ -61,6 +62,7 @@ Full operation shapes are specified in [payment-periods-api.yaml](payment-period
 | Operation | Action | Required co-grants |
 | --- | --- | --- |
 | `GET /membership-periods`, `GET /membership-periods/:id` | `periods.read` | none |
+| `GET /membership-periods/:id/checkout` | `periods.read` | `payments.read` for the receipt only |
 | `GET /payments`, `GET /payments/:id` | `payments.read` | `periods.read` |
 | `GET /payments/summary` | `payments.summary.read` | none |
 | `POST /membership-periods` | `periods.generate` | `periods.read`, `memberships.read`, `members.read` |
@@ -111,7 +113,8 @@ Returns `200 { items, hasMore }`.
 Owner-only. Accepts `view` and optional `siteId`. Streams `text/csv; charset=utf-8`
 with attachment filename, six French display columns, UTF-8 BOM, semicolon
 delimiters, and formula neutralization (omits `phone`, internal IDs, and
-amounts).
+amounts). The API fetches up to 2,000 rows at a time and buffers the encoded
+CSV until it verifies the 60,000-row limit. Overflow fails before download starts.
 
 The dashboard cancels an in-progress CSV download when the user leaves the
 deadlines page or changes the export filters.
@@ -181,12 +184,36 @@ Owner-only routes (`Cache-Control: private, no-store`):
   Manager with zero operational sites. Recognizes Owners, Managers, and
   rollout-recognized custom roles. The live credential decision and the context
   projection run on the same read-only identity transaction.
+- Member and membership details, period reads, receipts, payment summaries,
+  renewal options, deadline exports and staff directory detail reads evaluate
+  credentials before input validation and reuse the same identity transaction
+  for authorization and data access. The admin workspace also shares one
+  repeatable-read transaction for the gate, eligibility and workspace data.
+- Customer scope reads membership, live site assignments and role grants in
+  one statement. Ordinary identity reads allow five seconds for acquisition.
+  Each API instance admits four identity reads and queues up to 32 more.
+  Expired waiters are removed before submission. Late connections cannot start
+  identity binding or application work. Read transactions disable PostgreSQL
+  JIT locally to avoid compilation costs on complex row security plans.
+  Write transactions are unchanged.
+- `GET /members` supports a UUID `afterId` for forward paging by creation time
+  and ID. The anchor must still match the visible filtered list or the page is
+  empty. With an anchor, `offset` is returned for display only.
+- Cash summaries group by site, collector and local event day before rolling
+  up totals. Reversals use the reversal date even for older payments.
+  Historical groups outside all windows still appear with zero totals.
+- Registration and renewal return the receipt from a single scoped read in
+  the write transaction. The browser records `gymtrack.registration.receipt`
+  from registration submission (or retry) through rendering the receipt.
+  The API span `organization_mutex` includes the advisory lock round trip
+  and any contention. Compare it with the full write before changing lock scope.
 - **`GET /dashboard-overview`** requires `X-Organization-Id` and accepts no query
   parameters. It evaluates the live credential gate before resolving customer
   scope in the same read-only transaction. It returns up to six upcoming and six
   expired deadlines and the existing cash summary. The API flushes each section
   as one NDJSON line, with upcoming and expired deadlines before the cash
-  summary. Each section requires the permissions of its standalone route.
+  summary. The final write runs after the transaction releases its connection.
+  Each section requires the permissions of its standalone route.
   Unauthorized sections are omitted. A failed query produces a null section
   if the stream can continue. The API allows up to 2 seconds to acquire the
   transaction and applies transaction-local statement and lock timeouts of 5

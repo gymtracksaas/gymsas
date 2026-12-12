@@ -1,7 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 
-import { canCollectCash, canReadCashReceipts, canReadCashSummary, canRegisterAndCollect, canRenewWithCollect, canReverseCash, canViewDeadlines, deadlinePage, PLAN_UNKNOWN_LABEL } from "./contracts.ts";
+import { canCollectCash, canReadCashReceipts, canReadCashSummary, canRegisterAndCollect, canRenewWithCollect, canReverseCash, canViewDeadlines, cashSetupNeeded, deadlinePage, PLAN_UNKNOWN_LABEL } from "./contracts.ts";
 
 const id = (n) => `00000000-0000-4000-8000-${String(n).padStart(12, "0")}`;
 
@@ -60,6 +60,16 @@ test("a suspended organization is read-only for every cash action", () => {
     assert.equal(canRegisterAndCollect(org), false);
     assert.equal(canCollectCash(custom(["payments.collect"], { status })), false);
   }
+});
+
+test("the cash setup invitation follows the policy, the missing code and the collect grant", () => {
+  assert.equal(cashSetupNeeded(organization({ cashPinRequired: true, hasCashPin: false })), true);
+  assert.equal(cashSetupNeeded(organization({ cashPinRequired: false, hasCashPin: false })), false, "a disabled rule never prompts");
+  assert.equal(cashSetupNeeded(organization({ cashPinRequired: true, hasCashPin: true })), false, "an existing code never prompts");
+  assert.equal(cashSetupNeeded(organization({ cashPinRequired: true, hasCashPin: false, status: "suspended" })), false, "an inactive organization never prompts");
+  const collector = ["payments.collect", "periods.read", "memberships.read", "members.read"];
+  assert.equal(cashSetupNeeded(custom(collector, { cashPinRequired: true, hasCashPin: false })), true);
+  assert.equal(cashSetupNeeded(custom(["payments.collect"], { cashPinRequired: true, hasCashPin: false })), false, "a role without the full collect grant never prompts");
 });
 
 test("receipt reversal stays owner-only, never manager or custom", () => {

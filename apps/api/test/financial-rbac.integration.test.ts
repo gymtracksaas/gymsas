@@ -535,22 +535,44 @@ async function visibleColumn(
     expect(await visibleColumn(jwtUsers[principal], 'app.payment_reversals', 'payment_id')).toEqual(expected);
   });
 
-  it('keeps a receipt visible only with its period and payments.read', async () => {
-    const receipts = [paymentAtlasOne, paymentAtlasTwo].sort();
-    for (const [identity, expected] of [
-      [atlasOwner, receipts],
-      [atlasManager, [paymentAtlasOne]],
-      // periods.read alone never reaches the receipt row.
-      [uPeriodsRead, []],
-      [uPaymentsRead, receipts],
-      // payments.read without the periods.read co-grant never reaches it either.
-      [uPaymentsOnly, []],
-      [uNoGrant, []],
-      [uForeign, []],
-      [uZeroSite, []],
-    ] as const) {
-      expect(await visibleColumn(identity, 'app.payments', 'id')).toEqual([...expected]);
-    }
+  const receipts = [paymentAtlasOne, paymentAtlasTwo].sort();
+  it.each([
+    ['owner', receipts],
+    ['manager', [paymentAtlasOne]],
+    ['periodsRead', []],
+    ['paymentsRead', receipts],
+    ['paymentsOnly', []],
+    ['noGrant', []],
+    ['foreign', []],
+    ['zeroSite', []],
+  ] as const)('keeps a receipt visible only with its period and payments.read for %s', async (principal, expected) => {
+    expect(await visibleColumn(jwtUsers[principal], 'app.payments', 'id')).toEqual(expected);
+  });
+
+  it('returns a checkout receipt only with both read grants and a visible period', async () => {
+    const path = `/membership-periods/${periodAtlasOne}/checkout`;
+    const paid = await api(app, 'paymentsRead').get(path).expect(200);
+    expect(paid.body).toMatchObject({
+      period: { id: periodAtlasOne, paymentId: paymentAtlasOne },
+      receipt: { id: paymentAtlasOne, reversed: false },
+    });
+    const limited = await api(app, 'periodsRead').get(path).expect(200);
+    expect(limited.body).toMatchObject({ period: { id: periodAtlasOne }, receipt: null });
+    await api(app, 'manager').get(`/membership-periods/${periodAtlasTwo}/checkout`).expect(404);
+  });
+
+  it('keeps the paid period when the receipt times out and recovers on retry', async () => {
+    const path = `/membership-periods/${periodAtlasOne}/checkout`;
+    await admin.begin(async (lock) => {
+      await lock`LOCK TABLE app.payment_reversals IN ACCESS EXCLUSIVE MODE`;
+      const limited = await api(app, 'paymentsRead').get(path).expect(200);
+      expect(limited.body).toMatchObject({
+        period: { id: periodAtlasOne, paymentId: paymentAtlasOne, state: 'paid' },
+        receipt: null,
+      });
+    });
+    const retry = await api(app, 'paymentsRead').get(path).expect(200);
+    expect(retry.body.receipt.id).toBe(paymentAtlasOne);
   });
 
   it('never exposes receipt rows to a role that holds periods.read only', async () => {

@@ -121,12 +121,14 @@ export function memberQuery(value: unknown) {
   const query = queryRecord(value, [
     'limit',
     'offset',
+    'afterId',
     'q',
     'siteId',
     'status',
   ]);
   return {
     ...pagination(query),
+    ...(query.afterId === undefined ? {} : { afterId: scalar.uuid(query.afterId) }),
     ...searchField(query),
     ...(query.siteId === undefined
       ? {}
