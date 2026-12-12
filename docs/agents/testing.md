@@ -41,18 +41,28 @@ pnpm checks:changed --test tests/e2e/member-permissions/owner-journey.spec.ts --
   cases by regex. Missing files or zero executed tests fail validation.
 - The runner automatically selects coupled guard tests (`.circleci/config.yml`,
   `globals.css`, `package.json`/`pnpm-lock.yaml`, `docs/*-api*.yaml`, and
-  colocated `scripts/**/*.test.mjs`).
-- `--with-lint` runs recommended lint/typecheck; otherwise run them separately.
+  colocated script tests). It also selects existing API `<name>.spec.ts` and
+  web `<name>.test.mjs` siblings of changed source files.
+- `--with-lint` runs recommended lint/typecheck, standards for code, hygiene for
+  test changes, and contract checks for changed API YAML. Otherwise those
+  commands are listed separately.
   `pnpm lint:standards` enforces diff comment/TODO and web CSS/overflow guards.
 - Web unit tests use Node `--test` with `--import ./apps/web/test-support/server-only-hook.mjs`;
   opt-in isolated React client-component browser tests run via
   `pnpm test:web:browser` (`apps/web/test-support/*.browser.test.mjs`, not part
   of required CI); API unit/HTTP/DB tests use Vitest; browser journeys use
   Playwright via `pnpm qa:journeys` (`--reuse-build` / `--rebuild` control build
-  reuse).
+  reuse independently for API and web). For browser selections, pass
+  `--ephemeral-ports` for dynamic ports and `--parallel-builds` to build both
+  targets concurrently when both are stale. Feature changes can recommend
+  browser selectors for review without scheduling Playwright.
 - Base-vs-head regression proof uses `pnpm qa:prove` with the
   [required arguments](../../tests/e2e/README.md#prove-an-application-regression).
 - Complete logs are written under `.cache/focused-checks/run-*`.
+
+Run `pnpm run doctor` and `node scripts/dev/checks-changed.mjs --plan` before
+isolated journeys. `pnpm qa:preflight` checks the legacy `E2E_START_SERVERS=1`
+flow. The [verify skill](../../.agents/skills/verify/SKILL.md) lists the full ladder.
 
 ### Focused authentication and authorization smoke
 
@@ -62,7 +72,7 @@ pnpm qa:journeys --project=chromium-desktop --project=chromium-mobile --project=
 
 Expect 63 cases across the three projects (anonymous navigation, sign-in
 redirects, recoverable provider errors, and API authz denials). For hosted CI
-evidence, see [docs/ci-cd.md](../ci-cd.md#shared-workflow-pin-and-smoke).
+evidence, see [docs/ci-cd.md](../ci-cd.md#full-github-validation).
 
 ## Writing behavior tests and isolated DB acceptance
 

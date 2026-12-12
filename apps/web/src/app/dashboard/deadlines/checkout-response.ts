@@ -1,7 +1,9 @@
-import type { CustomerApiResult } from "@/lib/api/customer-api";
+import type { CustomerApiResult, CustomerFailure } from "@/lib/api/customer-api";
+import { cashCodeCopy } from "./cash-code-copy.ts";
+import { cashRecovery } from "./checkout-recovery.ts";
 import { parseRenewalOptions } from "./renewal-contract";
 
-export type CheckoutOutcome<T> = { ok: true; data: T } | { ok: false; message: string; code?: string; uncertain?: true };
+export type CheckoutOutcome<T> = { ok: true; data: T } | { ok: false; message: string; code?: string; failure?: CustomerFailure; uncertain?: true };
 
 export const invalid = { ok: false as const, message: "Données invalides. Rouvrez la fiche." };
 export const safeId = (id: string) => /^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i.test(id);
@@ -18,23 +20,35 @@ export function message(result: Extract<CustomerApiResult<never>, { ok: false }>
 export function message<T>(result: CustomerApiResult<T>): CheckoutOutcome<T>;
 export function message<T>(result: CustomerApiResult<T>): CheckoutOutcome<T> {
   if (result.ok) return { ok: true as const, data: result.data };
+  const recovery = cashRecovery(result);
   const messages: Record<string, string> = {
-    CASH_CODE_REQUIRED: "Un code de caisse à 4 chiffres est requis. Rouvrez cette fenêtre pour saisir votre code, ou configurez-le d’abord.",
-    CASH_CODE_INVALID: "Code de caisse incorrect.",
-    CASH_CODE_LOCKED: "Trop de tentatives. Réessayez dans 15 minutes.",
     REAUTH_REQUIRED: "Votre mot de passe n’a pas été confirmé.",
     BUSINESS_CONFLICT: "La situation a changé. Vérifiez la période ou le reçu avant de recommencer.",
-    FORBIDDEN: "Vous ne pouvez pas effectuer cette opération.",
   };
-  return { ok: false as const, message: messages[result.code ?? ""] ??
-    (result.failure === "uncertain-mutation" ? "Confirmation indisponible. Réessayez la même opération pour vérifier son résultat." : "Opération indisponible. Vérifiez votre accès et réessayez."),
+  const fallback = recovery
+    ? cashCodeCopy.fr.recovery[recovery]
+    : result.failure === "uncertain-mutation"
+      ? "Confirmation indisponible. Réessayez la même opération pour vérifier son résultat."
+      : "Opération indisponible. Vérifiez votre accès et réessayez.";
+  return { ok: false as const, message: messages[result.code ?? ""] ?? fallback,
+    failure: result.failure,
     ...(result.failure === "uncertain-mutation" ? { uncertain: true as const } : {}),
     ...(result.code ? { code: result.code } : {}) };
 }
 
 export function receipt(value: unknown) {
   const row = record(value);
-  return { id: string(row.id), amount: string(row.amountMinor), receivedAt: string(row.receivedAt), reversed: row.reversal !== null };
+  return receiptFields(row, row.reversal !== null);
+}
+
+function receiptFields(row: Record<string, unknown>, reversed: boolean) {
+  return { id: string(row.id), amount: string(row.amountMinor), receivedAt: string(row.receivedAt), reversed };
+}
+
+export function linkedReceipt(value: unknown, paymentId: string) {
+  const row = record(value);
+  if (row.id !== paymentId || typeof row.reversed !== "boolean") throw Error("Wrong receipt");
+  return receiptFields(row, row.reversed);
 }
 
 

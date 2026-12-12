@@ -108,5 +108,11 @@ export const memberships = pgSchema('app').table(
       t.customerId,
     ),
     index('memberships_plan_idx').on(t.organizationId, t.membershipPlanId),
+    index('memberships_org_deadline_idx')
+      .on(t.organizationId, t.endDate.desc(), t.id.desc())
+      .where(sql`${t.status} IN ('active', 'expired')`),
+    index('memberships_org_active_end_date_idx')
+      .on(t.organizationId, t.endDate, t.id)
+      .where(sql`${t.status} = 'active'`),
   ],
 );

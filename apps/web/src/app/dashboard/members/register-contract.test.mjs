@@ -1,7 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 
-import { registerPinRequired, registerCollectBody, registerCollectFields, registerCollectValidator, replayableRegistration, retryBlocked } from "./register-contract.ts";
+import { cashCodeSetupResolved, registerPinRequired, registerCollectBody, registerCollectFailureMessage, registerCollectFields, registerCollectValidator, replayableRegistration, retryBlocked } from "./register-contract.ts";
 
 const id = (n) => `00000000-0000-4000-8000-${String(n).padStart(12, "0")}`;
 const ORGANIZATION_ID = id(1);
@@ -159,6 +159,14 @@ test("the retry snapshot preserves every string field of the submitted body", ()
   assert.equal(filtered.get("attachment"), null, "non-string entries never enter a registration replay");
 });
 
+test("a required-code refusal stays active until a code is saved afterwards", () => {
+  assert.equal(cashCodeSetupResolved({ recovery: "required", codeSavedVersion: 0, requiredVersion: 0 }), false);
+  assert.equal(cashCodeSetupResolved({ recovery: "required", codeSavedVersion: 1, requiredVersion: 0 }), true);
+  assert.equal(cashCodeSetupResolved({ recovery: "required", codeSavedVersion: 2, requiredVersion: null }), false);
+  assert.equal(cashCodeSetupResolved({ recovery: "invalid", codeSavedVersion: 2, requiredVersion: 0 }), false);
+  assert.equal(cashCodeSetupResolved({ recovery: undefined, codeSavedVersion: 2, requiredVersion: 0 }), false);
+});
+
 test("a free plan never requires a PIN, even after a cash-code recovery signal", () => {
   assert.equal(registerPinRequired({ cashPinRequired: true, recoveryCode: "CASH_CODE_REQUIRED", planPrice: "0.00" }), false);
   assert.equal(registerPinRequired({ cashPinRequired: false, recoveryCode: "CASH_CODE_REQUIRED", planPrice: "0.00" }), false);
@@ -167,6 +175,15 @@ test("a free plan never requires a PIN, even after a cash-code recovery signal",
   assert.equal(registerPinRequired({ cashPinRequired: true, recoveryCode: undefined, planPrice: "300.00" }), true);
   assert.equal(registerPinRequired({ cashPinRequired: false, recoveryCode: "CASH_CODE_REQUIRED", planPrice: "300.00" }), true);
   assert.equal(registerPinRequired({ cashPinRequired: false, recoveryCode: "VALIDATION_FAILED", planPrice: "300.00" }), false);
+  assert.equal(registerPinRequired({ cashPinRequired: true, recovery: "permission", planPrice: "300.00" }), false, "a role denial never asks for a code");
+});
+
+test("registration names the real cash blocker and its next action", () => {
+  assert.match(registerCollectFailureMessage("conflict", "CASH_CODE_INVALID"), /Incorrect cash code\. Try again\./);
+  assert.match(registerCollectFailureMessage("conflict", "CASH_CODE_REQUIRED"), /cash code isn’t set up.*Set my cash code.*retry the same collection/);
+  assert.match(registerCollectFailureMessage("conflict", "CASH_CODE_LOCKED"), /Too many attempts\. Try again in 15 minutes\./);
+  assert.match(registerCollectFailureMessage("forbidden", undefined, "cash"), /permission to collect cash.*gym owner.*role permissions/);
+  assert.match(registerCollectFailureMessage("forbidden", undefined), /do not have access to this organization or site/);
 });
 
 test("a retry is single-flight: an in-flight or missing attempt blocks the dispatch", () => {

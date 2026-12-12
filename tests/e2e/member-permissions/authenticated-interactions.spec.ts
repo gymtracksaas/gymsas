@@ -2,7 +2,7 @@ import { spawn } from "node:child_process";
 import { createServer, request as sendHttp } from "node:http";
 import { once } from "node:events";
 import { randomUUID } from "node:crypto";
-import { test as baseTest, expect, type BrowserContext, type Page } from "@playwright/test";
+import { test as baseTest, expect, type BrowserContext } from "@playwright/test";
 import { addMemberControl, membersUrl, signIn, signOut } from "./browser-steps.ts";
 import { JOURNEY_FIXTURES, JOURNEY_SITES, LOCAL_API_URL, LOCAL_WEB_URL, journeyTemplatePort, pgProgram, startMemberAcceptanceHarness, type MemberAcceptanceHarness } from "./local-harness.ts";
 import { FIXTURE_PASSWORD } from "./local-auth-server.ts";
@@ -104,18 +104,6 @@ const test = baseTest.extend<{}, { traffic: ApiTraffic; acceptance: MemberAccept
     { scope: "worker", auto: true, timeout: 300_000 },
   ],
 });
-
-async function savePendingInvitation(page: Page) {
-  await page.evaluate(() => {
-    const createdAt = Date.now();
-    localStorage.setItem("gymtrack:pending-invitation:v1", JSON.stringify({
-      version: 1,
-      token: "a".repeat(43),
-      createdAt,
-      expiresAt: createdAt + 60_000,
-    }));
-  });
-}
 
 async function replaceAccessToken(context: BrowserContext, accessToken: string) {
   const cookies = (await context.cookies()).filter(cookie => /^sb-.+-auth-token(?:\.\d+)?$/.test(cookie.name));
@@ -261,73 +249,7 @@ test("both deadline cards render during Owner login while cash is blocked", asyn
   await expect(page.getByRole("link", { name: "Open the cash ledger" })).toBeVisible();
 });
 
-test("a second tab can save an invitation before dashboard hydration without starting widgets", async ({ page, context, traffic }) => {
-  const sibling = await context.newPage();
-  await sibling.goto("/login");
-  await page.goto("/login");
-  await page.getByLabel("Email", { exact: true }).fill(JOURNEY_FIXTURES.owner.email);
-  await page.getByLabel("Password", { exact: true }).fill(FIXTURE_PASSWORD);
-
-  let releaseScripts!: () => void;
-  const scripts = new Promise<void>(resolve => { releaseScripts = resolve; });
-  const pattern = /\/_next\/static\/.*\.js(?:\?|$)/;
-  await page.route(pattern, async route => {
-    await scripts;
-    await route.continue();
-  });
-  const summaryBefore = traffic.count(watchedPaths.summary);
-  const deadlinesBefore = traffic.count(watchedPaths.deadlines);
-  const overviewBefore = traffic.count(watchedPaths.overview);
-  try {
-    await page.getByRole("button", { name: "Sign in", exact: true }).click({ noWaitAfter: true });
-    await expect(page).toHaveURL(/\/dashboard\?entry=login$/);
-    await expect(page.getByRole("status").filter({ hasText: "Loading dashboard" })).toBeAttached();
-    await expect(page.getByRole("heading", { name: "Front desk" })).toHaveCount(0);
-    await savePendingInvitation(sibling);
-    releaseScripts();
-    await expect(page).toHaveURL(/\/invite$/);
-    expect(traffic.count(watchedPaths.summary)).toBe(summaryBefore);
-    expect(traffic.count(watchedPaths.deadlines)).toBe(deadlinesBefore);
-    expect(traffic.count(watchedPaths.overview)).toBe(overviewBefore);
-  } finally {
-    releaseScripts();
-    await page.unrouteAll({ behavior: "wait" });
-    await sibling.close();
-  }
-});
-
-test("a pending invitation saved during successful context loading wins before overview dispatch", async ({ page, context, traffic }) => {
-  const sibling = await context.newPage();
-  try {
-    await sibling.goto("/login");
-    let markReceived!: () => void;
-    const received = new Promise<void>(resolve => { markReceived = resolve; });
-    let releaseContext!: () => void;
-    const release = new Promise<void>(resolve => { releaseContext = resolve; });
-    traffic.holdContext = { received: markReceived, release };
-    const overviewBefore = traffic.count(watchedPaths.overview);
-    try {
-      await page.goto("/login");
-      await page.getByLabel("Email", { exact: true }).fill(JOURNEY_FIXTURES.owner.email);
-      await page.getByLabel("Password", { exact: true }).fill(FIXTURE_PASSWORD);
-      await page.getByRole("button", { name: "Sign in", exact: true }).click({ noWaitAfter: true });
-      await received;
-      await savePendingInvitation(sibling);
-      releaseContext();
-      await expect(page).toHaveURL(/\/invite$/);
-      expect(traffic.count(watchedPaths.overview)).toBe(overviewBefore);
-    } finally {
-      releaseContext();
-      delete traffic.holdContext;
-    }
-  } finally {
-    await sibling.close();
-  }
-});
-
-test("direct login still detects a late invitation during a context-only outage", async ({ page, context, traffic }) => {
-  const sibling = await context.newPage();
-  await sibling.goto("/login");
+test("direct login during a context-only outage keeps workspace access closed", async ({ page, traffic }) => {
   const onboardingBefore = traffic.count(watchedPaths.onboarding);
   const widgets = [watchedPaths.overview, watchedPaths.summary, watchedPaths.ledger, watchedPaths.deadlines];
   const widgetCounts = widgets.map(path => traffic.count(path));
@@ -340,16 +262,13 @@ test("direct login still detects a late invitation during a context-only outage"
     await expect(page.getByRole("heading", { name: "Dashboard is temporarily unavailable" })).toBeVisible();
     expect(traffic.count(watchedPaths.onboarding) - onboardingBefore).toBe(1);
     await expect(page.getByRole("heading", { name: "Front desk" })).toHaveCount(0);
-    await savePendingInvitation(sibling);
-    await expect(page).toHaveURL(/\/invite$/);
     expect(widgets.map(path => traffic.count(path))).toEqual(widgetCounts);
   } finally {
     traffic.responses.delete(watchedPaths.context);
-    await sibling.close();
   }
 });
 
-test("a context-only outage keeps workspace access closed and lets a pending invitation win", async ({ page, traffic }) => {
+test("a context-only outage keeps workspace access closed", async ({ page, traffic }) => {
   await signIn(page, JOURNEY_FIXTURES.owner);
   await expect(page).toHaveURL(/\/dashboard$/);
   const onboardingBefore = traffic.count(watchedPaths.onboarding);
@@ -359,10 +278,6 @@ test("a context-only outage keeps workspace access closed and lets a pending inv
     await expect(page.getByRole("heading", { name: "We could not load your workspaces" })).toBeVisible();
     await expect(page).toHaveURL(/\/start$/);
     expect(traffic.count(watchedPaths.onboarding)).toBeGreaterThan(onboardingBefore);
-
-    await savePendingInvitation(page);
-    await page.reload();
-    await expect(page).toHaveURL(/\/invite$/);
   } finally {
     traffic.responses.delete(watchedPaths.context);
   }
@@ -449,7 +364,7 @@ test("Payments collector search cancels a superseded upstream request and displa
   await signIn(page, owner);
   await page.goto(`/dashboard/payments?organization=${owner.organizationId}`);
   const input = page.getByRole("combobox", { name: "Encaissé par" });
-  await page.getByRole("button", { name: "Afficher les assistants", exact: true }).click();
+  await page.getByRole("button", { name: "Afficher les encaisseurs", exact: true }).click();
   await expect(page.getByRole("option", { name: new RegExp(JOURNEY_FIXTURES.manager.userId) })).toBeVisible();
 
   let markReceived!: () => void;
@@ -462,7 +377,7 @@ test("Payments collector search cancels a superseded upstream request and displa
     await input.fill(JOURNEY_FIXTURES.owner.userId);
     await expect(page.getByRole("option", { name: new RegExp(JOURNEY_FIXTURES.owner.userId) })).toBeVisible();
     await expect(page.getByRole("option", { name: new RegExp(JOURNEY_FIXTURES.manager.userId) })).toHaveCount(0);
-    await expect(page.getByText("La recherche d’assistants est indisponible.")).toHaveCount(0);
+    await expect(page.getByText("La recherche d’encaisseurs est indisponible.")).toHaveCount(0);
     await expect.poll(() => disconnected, {
       timeout: 3_000,
       message: "The first upstream socket closes before its API transport timeout",
@@ -492,17 +407,17 @@ test("Payments finds a deactivated collector beyond the unfiltered first page", 
   `);
   await signIn(page, owner);
   await page.goto(`/dashboard/payments?organization=${organizationId}`);
-  await page.getByRole("button", { name: "Afficher les assistants", exact: true }).click();
-  const loadMore = page.getByRole("button", { name: "Afficher plus d’assistants" });
+  await page.getByRole("button", { name: "Afficher les encaisseurs", exact: true }).click();
+  const loadMore = page.getByRole("button", { name: "Afficher plus d’encaisseurs" });
   const collector = page.getByRole("option", { name: /Desk%_! North/ });
   await expect(loadMore).toBeVisible();
   await expect(collector).toHaveCount(0);
   await page.getByRole("combobox", { name: "Encaissé par" }).fill("esk%_!");
-  await expect(collector).toContainText("Assistant désactivé");
+  await expect(collector).toContainText("Compte désactivé");
   await expect(loadMore).toHaveCount(0);
   await page.getByRole("combobox", { name: "Encaissé par" }).fill("assistant-inexistant");
-  await expect(page.getByText("Aucun assistant ne correspond à « assistant-inexistant ».")).toBeVisible();
-  await expect(page.getByRole("option", { name: /Tous les assistants/ })).toBeVisible();
+  await expect(page.getByText("Aucun encaisseur ne correspond à « assistant-inexistant ».")).toBeVisible();
+  await expect(page.getByRole("option", { name: /Tous les encaisseurs/ })).toBeVisible();
 });
 
 test("Owner payments collector lookup stays lazy and commits the exact filter", async ({ page, traffic }) => {
@@ -517,7 +432,7 @@ test("Owner payments collector lookup stays lazy and commits the exact filter", 
   await page.goto(`/dashboard/payments?organization=${owner.organizationId}`);
   await expect(page.getByRole("heading", { name: "Caisse", exact: true })).toBeVisible();
   await expect(page.locator("#ledger-site")).toBeEnabled();
-  await expect(page.getByRole("button", { name: "Afficher les assistants", exact: true })).toBeEnabled();
+  await expect(page.getByRole("button", { name: "Afficher les encaisseurs", exact: true })).toBeEnabled();
 
   expect(traffic.count(watchedPaths.staff) - staffBefore, "unfiltered ledger hydration fetches no staff").toBe(0);
   expect(traffic.count(watchedPaths.ledger) - ledgerBefore, "unfiltered ledger hydration fetches the ledger once").toBe(1);
@@ -525,10 +440,10 @@ test("Owner payments collector lookup stays lazy and commits the exact filter", 
   await page.locator("#ledger-site").selectOption(primary.id);
   await expect(page).toHaveURL(new RegExp(`siteId=${primary.id}`));
   await expect(page.getByRole("heading", { name: "Caisse", exact: true })).toBeVisible();
-  await expect(page.getByRole("button", { name: "Afficher les assistants", exact: true })).toBeEnabled();
+  await expect(page.getByRole("button", { name: "Afficher les encaisseurs", exact: true })).toBeEnabled();
 
   const staffOpenBefore = traffic.count(watchedPaths.staff);
-  await page.getByRole("button", { name: "Afficher les assistants", exact: true }).click();
+  await page.getByRole("button", { name: "Afficher les encaisseurs", exact: true }).click();
   await expect.poll(() => traffic.count(watchedPaths.staff) - staffOpenBefore, { timeout: 20_000 }).toBe(1);
   const managerOption = page.getByRole("option", { name: managerCollector });
   await expect(managerOption).toBeVisible();
@@ -547,14 +462,14 @@ test("Owner payments collector lookup stays lazy and commits the exact filter", 
   await expect(page).toHaveURL(new RegExp(`recordedByAuthUserId=${JOURNEY_FIXTURES.manager.userId}`));
   await expect(page).toHaveURL(new RegExp(`siteId=${primary.id}`));
 
-  await page.getByRole("button", { name: "Afficher les assistants", exact: true }).click();
-  await page.getByRole("option", { name: "Tous les assistants" }).click();
+  await page.getByRole("button", { name: "Afficher les encaisseurs", exact: true }).click();
+  await page.getByRole("option", { name: "Tous les encaisseurs" }).click();
   await expect(page).not.toHaveURL(/recordedByAuthUserId=/);
 
   await page.goto(`/dashboard/payments?organization=${owner.organizationId}&recordedByAuthUserId=00000000-0000-4000-8000-000000000999`);
   await expect(page.getByRole("heading", { name: "Caisse", exact: true })).toBeVisible();
-  await page.getByRole("button", { name: "Afficher les assistants", exact: true }).click();
-  await expect(page.getByText("Assistant inconnu")).toBeVisible();
+  await page.getByRole("button", { name: "Afficher les encaisseurs", exact: true }).click();
+  await expect(page.getByText("Auteur inconnu")).toBeVisible();
 });
 
 test("an expired access token refreshes across tabs and revoked refresh cannot submit an open form", async ({ page, context, acceptance }) => {

@@ -228,6 +228,15 @@ describe('staff directory authUserId filter', () => {
 
 
 
+  it('finds the organization owner by role within the authorized directory', async () => {
+    const response = await api().get('/staff?q=Owner').expect(200);
+    expect(response.body.items).toEqual(expect.arrayContaining([
+      expect.objectContaining({ authUserId: atlasOwner, role: 'owner' }),
+    ]));
+    await api('manager').get('/staff?q=Owner').expect(403);
+    await api('owner', rif).get('/staff?q=Owner').expect(403);
+  });
+
   it('returns only the matching staff member for an owner', async () => {
     const response = await request(app.getHttpServer())
       .get(`/staff?limit=10&offset=0&authUserId=${id(12)}`)

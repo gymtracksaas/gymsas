@@ -1,3 +1,4 @@
+import { CredentialGateExempt } from '../auth/auth.module.js';
 import {
   Body,
   Controller,
@@ -33,6 +34,7 @@ export class AdminProvisioningController {
   }
 
   @Get('summary')
+  @CredentialGateExempt()
   @Header('Cache-Control', 'private, no-store')
   summary(
     @CurrentUser() user: AuthenticatedUser,
@@ -40,7 +42,7 @@ export class AdminProvisioningController {
     @Query('query') query: unknown,
     @Query('status') status: unknown,
   ) {
-    return this.service.listOrganizationSummaries(user.id, {
+    return this.service.listOrganizationSummaries(user, {
       page,
       query,
       status,
@@ -65,12 +67,13 @@ export class AdminProvisioningController {
   }
 
   @Get(':organizationId/workspace')
+  @CredentialGateExempt()
   @Header('Cache-Control', 'private, no-store')
   workspace(
     @CurrentUser() user: AuthenticatedUser,
     @Param('organizationId') organizationId: string,
   ) {
-    return this.service.getOrganizationWorkspace(user.id, organizationId);
+    return this.service.getOrganizationWorkspace(user, organizationId);
   }
 
   @Patch(':organizationId')

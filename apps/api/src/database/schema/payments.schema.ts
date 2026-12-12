@@ -71,6 +71,12 @@ export const payments = pgSchema('app').table(
       t.collectedSiteId,
       t.recordedAt,
     ),
+    index('payments_org_recorded_at_idx').on(t.organizationId, t.recordedAt.desc(), t.id.desc()),
+    index('payments_org_received_at_idx').on(
+      t.organizationId,
+      t.receivedAt.desc(),
+      t.id.desc(),
+    ),
     check('payments_amount_check', sql`${t.amountMinor} > 0`),
     check('payments_currency_check', sql`${t.currency} = 'MAD'`),
     check('payments_method_check', sql`${t.method} = 'cash'`),

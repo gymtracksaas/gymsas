@@ -50,9 +50,10 @@ transports. Avoid sibling-controller calls and `forwardRef` cycles.
   pin `search_path`, validate inputs, restrict `EXECUTE`, and test abuse paths.
 - Business tables are never exposed directly to browser Supabase Data API
   (`anon`/`authenticated`/`service_role`).
-- API connection pooling (`apps/api/src/database/database.service.ts`) uses
-  session pooler with `prepare: false`, `max: 1`, `idle_timeout: 25`,
-  `connect_timeout: 10`.
+- The API uses Supavisor transaction mode (port `6543`) with `prepare: false`,
+  `max: 4` for concurrent Vercel Fluid Compute requests, `idle_timeout: 25`
+  to keep connections warm between requests, and `connect_timeout: 10`.
+  Migrations use session mode (port `5432`) for session advisory locks.
 - Keep JWTs, auth headers, tokens, credentials, and raw PII out of logs.
 
 ## Stack ownership and official docs
@@ -62,18 +63,22 @@ versions (never copy a static version table into docs or upgrade packages just
 to make an example compile). There is no shared Zod/runtime-schema package in
 the workspace today.
 
-- **Next.js:** Check bundled version-matched docs in
+- **Next.js & React:** Check bundled version-matched docs in
   `apps/web/node_modules/next/dist/docs/` first, then
   [App Router](https://nextjs.org/docs/app),
   [Server/Client Components](https://nextjs.org/docs/app/getting-started/server-and-client-components),
   [Data Security](https://nextjs.org/docs/app/guides/data-security),
-  [Authentication](https://nextjs.org/docs/app/guides/authentication).
-- **NestJS:** [Modules](https://docs.nestjs.com/modules),
+  [Authentication](https://nextjs.org/docs/app/guides/authentication),
+  [Rules of React](https://react.dev/reference/rules), and
+  [You Might Not Need an Effect](https://react.dev/learn/you-might-not-need-an-effect).
+- **TypeScript:** [Type Narrowing](https://www.typescriptlang.org/docs/handbook/2/narrowing.html).
+- **NestJS & Drizzle:** [Modules](https://docs.nestjs.com/modules),
   [Providers](https://docs.nestjs.com/providers),
   [Validation](https://docs.nestjs.com/techniques/validation),
   [Authentication](https://docs.nestjs.com/security/authentication),
   [Authorization](https://docs.nestjs.com/security/authorization),
-  [Testing](https://docs.nestjs.com/fundamentals/testing).
+  [Testing](https://docs.nestjs.com/fundamentals/testing),
+  [Drizzle ORM](https://orm.drizzle.team/docs/overview).
 - **PostgreSQL 17:** [EXPLAIN](https://www.postgresql.org/docs/17/using-explain.html).
 - **GitHub Actions / Blacksmith / GitLab:**
   [GitHub Actions workflow dispatch](https://docs.github.com/en/actions/using-workflows/events-that-trigger-workflows#workflow_dispatch),

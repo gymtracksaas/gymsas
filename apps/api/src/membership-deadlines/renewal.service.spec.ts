@@ -1,3 +1,5 @@
+import type { CredentialGateService } from '../auth/credential-gate.service.js';
+import { allowAllCredentialGateFor } from '../../test/support/credential-gate-test-double.js';
 import { createHash } from 'node:crypto';
 import { describe, expect, it } from 'vitest';
 
@@ -112,14 +114,16 @@ function baseFixture(overrides: Partial<FinancialFixture> = {}): FinancialFixtur
 
 function setup(fixture: FinancialFixture, rollout = RbacRolloutState.disabled()) {
   const harness = financialHarness(fixture);
-  const service = new RenewalService(harness.database, rollout);
+  const service = new RenewalService(harness.database, rollout, allowAllCredentialGateFor(harness.database) as unknown as CredentialGateService);
   return {
-    options: () => service.options(user, organizationId, originalId),
+    options: () => service.optionsForRequest(user, () => ({ organizationId, id: originalId })),
     renew: (body: unknown, key?: string) => service.renew(user, organizationId, originalId, body, key),
     renewMembership: (membershipId: string, body: unknown, key?: string) =>
       service.renew(user, organizationId, membershipId, body, key),
     fixture: harness.fixture,
     writes: harness.writes,
+    selects: harness.selects,
+    statements: harness.statements,
   };
 }
 
@@ -139,7 +143,7 @@ function hash(payload: unknown) {
 
 describe('renewal options', () => {
   it('reports a late renewal from the site-local day with a contiguous fallback', async () => {
-    const { options } = setup(baseFixture({ agreement: agreement() }));
+    const { options, selects } = setup(baseFixture({ agreement: agreement() }));
 
     const result = await options() as Record<string, unknown>;
     expect(result.isLate).toBe(true);
@@ -152,6 +156,8 @@ describe('renewal options', () => {
       { ...plan(planId, '250.00') },
       { ...plan(freePlanId, '0.00') },
     ]);
+    expect(selects.filter((table) => table === 'membership_plans')).toHaveLength(1);
+    expect(selects.filter((table) => table === 'sites')).toHaveLength(0);
   });
 
   it('reports an early renewal from the day after coverage with no expiry', async () => {
@@ -169,13 +175,16 @@ describe('renewal options', () => {
 
 describe('legacy renewal (collectCash omitted)', () => {
   it('renews without an Idempotency-Key and keeps the legacy response', async () => {
-    const { renew, writes } = setup(baseFixture({
+    const { renew, writes, selects } = setup(baseFixture({
       agreement: agreement(),
       insertedMembership: renewedAgreement(),
       insertedPeriod: createdPeriod(),
     }));
 
     await expect(renew(legacyBody)).resolves.toEqual({ id: renewedId, periodId });
+    expect(selects.filter(table => table === 'customers')).toHaveLength(1);
+    expect(selects.filter(table => table === 'membership_plans')).toHaveLength(1);
+    expect(selects).not.toContain('membership_periods');
     expect(writes.some((write) => write.sql?.includes('INSERT INTO app.memberships'))).toBe(true);
     expect(writes.some((write) => write.sql?.includes('INSERT INTO app.membership_periods'))).toBe(true);
     expect(writes.some((write) => write.sql?.includes('INSERT INTO app.payments'))).toBe(false);
@@ -265,7 +274,7 @@ describe('atomic renewal (collectCash true)', () => {
   });
 
   it('persists a failed PIN attempt while zero business rows are written', async () => {
-    const { renew, writes } = setup(baseFixture({
+    const { renew, writes, statements } = setup(baseFixture({
       agreement: agreement(),
       cashPinRequired: true,
       staffCashPin: { verifier: await newVerifier('1234'), failures: 0, blockedUntil: null },
@@ -276,14 +285,34 @@ describe('atomic renewal (collectCash true)', () => {
     expect(writes).toHaveLength(1);
     expect(writes[0]?.sql).toContain('UPDATE private.staff_cash_pins');
     expect(writes.some((write) => write.sql?.includes('INSERT INTO app'))).toBe(false);
+    const pinReads = statements.filter((statement) => statement.includes('staff_cash_pin_verifiers'));
+    expect(pinReads).toHaveLength(1);
+    expect(pinReads[0]).toContain('FOR UPDATE OF v, p');
+  });
+
+  it('collects with a valid PIN and fetches the paid plan once', async () => {
+    const { renew, writes, selects } = setup(baseFixture({
+      agreement: agreement(),
+      cashPinRequired: true,
+      staffCashPin: { verifier: await newVerifier('1234'), failures: 0, blockedUntil: null },
+      insertedMembership: renewedAgreement(),
+      insertedPeriod: createdPeriod(),
+      insertedPaymentId: paymentId,
+    }));
+
+    const result = await renew({ ...atomicBody, pin: '1234' }, 'renewal-atomic-key-000007') as Record<string, unknown>;
+    expect(result.id).toBe(renewedId);
+    expect(result.receipt).toMatchObject({ paymentId, exempt: false, amountMinor: '25000' });
+    expect(selects.filter((table) => table === 'membership_plans')).toHaveLength(1);
+    expect(writes.some((write) => write.sql?.includes('INSERT INTO app.payments'))).toBe(true);
   });
 
   it('skips the PIN gate and the payment for a free plan', async () => {
-    const { renew, writes } = setup(baseFixture({
+    const { renew, writes, selects } = setup(baseFixture({
       agreement: agreement({ membershipPlanId: freePlanId, priceMinor: 0n }),
       cashPinRequired: true,
       plans: [plan(freePlanId, '0.00')],
-      insertedMembership: renewedAgreement({ priceMinor: 0n }),
+      insertedMembership: renewedAgreement({ membershipPlanId: freePlanId, priceMinor: 0n }),
       insertedPeriod: createdPeriod({ priceMinor: 0n, status: 'exempt', exemptReason: 'Free plan' }),
     }));
 
@@ -292,6 +321,7 @@ describe('atomic renewal (collectCash true)', () => {
     }, 'renewal-atomic-key-000004') as Record<string, unknown>;
     expect(result.id).toBe(renewedId);
     expect(result.receipt).toMatchObject({ paymentId: null, exempt: true, amountMinor: '0' });
+    expect(selects.filter((table) => table === 'membership_plans')).toHaveLength(1);
     expect(writes.some((write) => write.sql?.includes('INSERT INTO app.payments'))).toBe(false);
     expect(writes.some((write) => write.sql?.includes('INSERT INTO app.membership_periods'))).toBe(true);
   });
@@ -316,7 +346,7 @@ describe('atomic renewal (collectCash true)', () => {
   });
 
   it('replays the request record for the same key, membership and body', async () => {
-    const { renew, writes } = setup(baseFixture({
+    const { renew, writes, selects } = setup(baseFixture({
       agreement: agreement(),
       insertedMembership: renewedAgreement(),
       periods: [renewedPeriodRow()],
@@ -335,6 +365,8 @@ describe('atomic renewal (collectCash true)', () => {
     const result = await renew(atomicBody, requestKey) as Record<string, unknown>;
     expect(result.id).toBe(renewedId);
     expect(result.receipt).toMatchObject({ paymentId, exempt: false, amountMinor: '25000' });
+    expect(selects.filter(table => ['customers', 'memberships', 'membership_periods'].includes(table)))
+      .toEqual(['memberships']);
     expect(writes).toEqual([]);
   });
 

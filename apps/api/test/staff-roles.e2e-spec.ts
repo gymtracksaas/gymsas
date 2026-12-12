@@ -84,9 +84,12 @@ describe('staff role directory HTTP contract (GYM-82)', () => {
               const { organizationId, query } = input();
               return list(user, organizationId, query);
             },
-            get: (...args: unknown[]) => get(...args),
-            permissionCatalogMetadata: (...args: unknown[]) =>
-              permissionCatalogMetadata(...args),
+            get: (user: unknown, input: () => { organizationId: string; roleId: string }) => {
+              const { organizationId, roleId } = input();
+              return get(user, organizationId, roleId);
+            },
+            permissionCatalogMetadata: (user: unknown, input: () => string) =>
+              permissionCatalogMetadata(user, input()),
           },
         },
         {

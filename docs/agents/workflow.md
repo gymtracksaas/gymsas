@@ -5,7 +5,7 @@
 1. Read root/app `AGENTS.md`, [CODE-STANDARDS.md](../../CODE-STANDARDS.md),
    [CONTEXT.md](../../CONTEXT.md), and the approved GitLab issue, acceptance
    criteria, and blockers. Inspect `git status`, current branch, target branch,
-   and affected code/tests/contracts. Use `pnpm doctor` for offline checks.
+   and affected code/tests/contracts. Use `pnpm run doctor` for offline checks.
 2. Resume an existing authorized branch without discarding unrelated edits;
    start new application work from updated `develop`. Config changes belong in
    `trackgym101/-gymsas-config` (`main`).
@@ -110,8 +110,8 @@ and follow review rules in
   satisfies the full completion boundary (never rely on auto-closure into
   `develop`). Split large initiatives into bounded, independently verifiable MRs.
 - **Shared DEV migration slot:** Coordinate the single applied-but-unmerged DEV
-  migration slot before applying SQL (retain existing Linear slot coordination
-  until an explicit GitLab handoff issue replaces it).
+  migration slot in the GitLab issue/MR before applying SQL per
+  [database-migrations.md](../database-migrations.md#shared-dev-coordination).
 - **Handoff:** Keep handoff state inside the GitLab issue/MR (never a parallel
   repo ledger) with branch/MR, exact `HEAD` SHA, status, acceptance table,
   exact checks run/omitted, owned processes/fixtures, and next concrete action.

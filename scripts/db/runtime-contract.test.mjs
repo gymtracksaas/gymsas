@@ -147,6 +147,8 @@ selectedColumns['20261123201503'] = selectedColumns['20261122230156'];
 selectedColumns['20261128221426'] = selectedColumns['20261123201503'];
 selectedColumns['20261129023853'] = selectedColumns['20261128221426'];
 selectedColumns['20261205011137'] = selectedColumns['20261129023853'];
+selectedColumns['20261207144412'] = selectedColumns['20261205011137'];
+selectedColumns['20261212095226'] = selectedColumns['20261207144412'];
 
 // The reviewed column-scoped SELECT grants of the financial boundary, written
 // out here INDEPENDENTLY of the implementation's pin map.

@@ -4,7 +4,7 @@ import { captureProofScreenshot } from '../proof-screenshot.ts';
 import { ownerFunctionalTest, expect } from './journey-fixtures.ts';
 import { membersUrl, signIn } from './browser-steps.ts';
 import { identityContextOptions } from './evidence.ts';
-import { JOURNEY_FIXTURES, JOURNEY_SITES } from './local-harness.ts';
+import { JOURNEY_FIXTURES, JOURNEY_SITES, LOCAL_WEB_URL } from './local-harness.ts';
 
 const test = ownerFunctionalTest.extend<{}, { listRequests: string[] }>({
   listRequests: [[], { scope: 'worker' }],
@@ -13,6 +13,37 @@ const test = ownerFunctionalTest.extend<{}, { listRequests: string[] }>({
       if (method === 'GET' && path.startsWith('/members?')) listRequests.push(path);
     });
   },
+});
+
+test('finds a member number from the dashboard and members list', async ({ page, acceptance }) => {
+  const owner = JOURNEY_FIXTURES.owner;
+  const memberId = randomUUID();
+  const number = '987654321012345';
+  const displayed = 'GT-' + number;
+  acceptance.harness.adminSql(`
+    INSERT INTO app.customers (id, organization_id, site_id, first_name, last_name, status, member_number)
+    OVERRIDING SYSTEM VALUE
+    VALUES ('${memberId}', '${owner.organizationId}', '${JOURNEY_SITES.primary.id}', 'NumberSearch', 'Fixture', 'active', ${number});
+  `);
+  try {
+    await page.goto(`${LOCAL_WEB_URL}/dashboard?organization=${encodeURIComponent(owner.organizationId)}`);
+    await page.getByRole('searchbox', { name: 'Find a member' }).fill('  ' + displayed.toLowerCase() + '  ');
+    await page.getByRole('button', { name: 'Search', exact: true }).click();
+    await expect(page.getByRole('link', { name: 'View member', exact: true })).toHaveCount(1);
+    await expect(page.getByText('NumberSearch Fixture')).toBeVisible();
+    await page.getByRole('link', { name: 'View member', exact: true }).click();
+    await expect(page).toHaveURL(new RegExp(memberId));
+    await page.goto(membersUrl(owner.organizationId));
+    await page.getByLabel('Search members', { exact: true }).fill(displayed);
+    await expect(page).toHaveURL((url) => url.searchParams.get('q') === displayed);
+    await expect(page.getByRole('status').filter({ hasText: 'Updating results...' })).toHaveCount(0);
+    await expect(page.getByRole('link', { name: 'View member', exact: true })).toHaveCount(1);
+    await expect(page.getByText('NumberSearch Fixture')).toBeVisible();
+    await page.getByRole('link', { name: 'View member', exact: true }).click();
+    await expect(page).toHaveURL(new RegExp(memberId));
+  } finally {
+    acceptance.harness.adminSql(`DELETE FROM app.customers WHERE id = '${memberId}';`);
+  }
 });
 
 // quarantine: #109 existing multi-step journey timeout override

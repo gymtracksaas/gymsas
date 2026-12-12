@@ -117,6 +117,20 @@ describe('cash code reauthentication', () => {
     expect(writes[1]?.sql).toContain('INSERT INTO private.staff_cash_pin_verifiers');
   });
 
+  it('denies a custom role without payments.collect without writing a verifier', async () => {
+    const actions = ['payments.collect', 'periods.read', 'memberships.read', 'members.read'] as const;
+    const { configure, provider, writes } = setup({
+      membership: { id: 'm1', authUserId: user.id, organizationId, role: null, customRoleId: 'role-1' },
+      grantedPermissionKeys: [],
+      siteIds: [siteId],
+    }, new RbacRolloutState([...actions]));
+    provider.mockResolvedValue(Response.json({ user: { id: user.id } }));
+
+    await expect(configure()).rejects.toMatchObject({ response: { code: 'FORBIDDEN' } });
+    expect(provider).not.toHaveBeenCalled();
+    expect(writes).toEqual([]);
+  });
+
   it.each([
     ['null response', null],
     ['primitive response', 'unexpected'],

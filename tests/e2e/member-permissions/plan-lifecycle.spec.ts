@@ -125,3 +125,54 @@ test('Owner plan edits persist and deactivation preserves history while removing
     `);
   }
 });
+
+test('Owner plan price keeps a typed or pasted decimal comma as the exact saved amount', async ({ page, acceptance }) => {
+  const owner = JOURNEY_FIXTURES.owner;
+  const site = JOURNEY_SITES.primary;
+  const stamp = randomUUID();
+  const planName = `${stamp} Decimal comma`;
+
+  try {
+    await signIn(page, owner);
+    await page.goto(`${LOCAL_WEB_URL}/dashboard/plans/new?organization=${owner.organizationId}`);
+    await page.getByLabel('Plan name', { exact: true }).fill(planName);
+    const price = page.getByLabel('Price', { exact: true });
+    await price.pressSequentially('300,00');
+    await expect(price, 'the comma is kept in the field').toHaveValue('300,00');
+    await expect(page.getByText('Amount to confirm: 300,00 MAD', { exact: true })).toBeVisible();
+    await page.getByRole('button', { name: 'Create plan', exact: true }).click();
+    await expect(page).toHaveURL(({ pathname, searchParams }) =>
+      /^\/dashboard\/plans\/[0-9a-f-]{36}$/.test(pathname) && searchParams.get('organization') === owner.organizationId);
+    await expect(page.getByText('300.00 MAD', { exact: true })).toBeVisible();
+    const [created] = acceptance.harness.queryRows(
+      `SELECT id::text, price::text FROM app.membership_plans WHERE organization_id = '${owner.organizationId}' AND name = '${planName}'`);
+    if (!created) throw new Error('the created plan was not found');
+    const planId = String(created.id);
+    expect(created.price, 'the typed comma amount is stored as 300.00').toBe('300.00');
+
+    await page.goto(`${LOCAL_WEB_URL}/dashboard/plans/${planId}?organization=${owner.organizationId}`);
+    await page.getByRole('link', { name: 'Edit plan', exact: true }).click();
+    const editPrice = page.getByLabel('Price', { exact: true });
+    await editPrice.fill('');
+    await page.context().grantPermissions(['clipboard-read', 'clipboard-write']);
+    await page.evaluate(() => navigator.clipboard.writeText('299,90'));
+    await editPrice.focus();
+    await page.keyboard.press('ControlOrMeta+V');
+    await expect(editPrice, 'the pasted comma is kept in the field').toHaveValue('299,90');
+    await expect(page.getByText('Amount to confirm: 299,90 MAD', { exact: true })).toBeVisible();
+    await page.getByRole('button', { name: 'Save plan', exact: true }).click();
+    await expect(page).toHaveURL(`${LOCAL_WEB_URL}/dashboard/plans/${planId}?organization=${owner.organizationId}`);
+    await page.reload();
+    await expect(page.getByText('299.90 MAD', { exact: true }), 'the exact amount survives a reload').toBeVisible();
+    expect(acceptance.harness.queryRows(`SELECT price::text FROM app.membership_plans WHERE id = '${planId}'`),
+      'the pasted comma amount is stored as 299.90').toEqual([{ price: '299.90' }]);
+
+    await page.goto(`${LOCAL_WEB_URL}/dashboard/memberships/new?organization=${owner.organizationId}`);
+    await page.getByRole('combobox', { name: 'Site', exact: true }).selectOption(site.id);
+    await page.getByLabel('Find plan', { exact: true }).fill(stamp);
+    await expect(page.getByLabel('Plan', { exact: true }).locator(`option[value="${planId}"]`),
+      'the signup flow offers the exact saved amount').toHaveText(`${planName} · 299.90 MAD`);
+  } finally {
+    acceptance.harness.adminSql(`DELETE FROM app.membership_plans WHERE organization_id = '${owner.organizationId}' AND name = '${planName}'`);
+  }
+});

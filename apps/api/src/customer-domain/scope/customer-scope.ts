@@ -70,7 +70,16 @@ export async function resolveScope(
 ): Promise<CustomerScope> {
   const [membership] = await runObservedDatabaseTransaction('customer_scope', async () => tx
     .select({
-      id: staffMemberships.id,
+      siteIds: sql<string[]>`CASE WHEN ${staffMemberships.role} = 'owner' THEN ARRAY[]::uuid[]
+        ELSE ARRAY(SELECT ${siteAssignments.siteId} FROM ${siteAssignments}
+          WHERE ${siteAssignments.organizationId} = ${staffMemberships.organizationId}
+            AND ${siteAssignments.staffMembershipId} = ${staffMemberships.id}
+            AND ${siteAssignments.revokedAt} IS NULL) END`,
+      permissionKeys: sql<string[]>`CASE WHEN ${staffMemberships.customRoleId} IS NULL THEN ARRAY[]::text[]
+        ELSE ARRAY(SELECT ${staffRolePermissions.permissionKey}::text FROM ${staffRolePermissions}
+          JOIN ${staffRoles} ON ${staffRoles.id} = ${staffRolePermissions.staffRoleId}
+          WHERE ${staffRoles.organizationId} = ${staffMemberships.organizationId}
+            AND ${staffRoles.id} = ${staffMemberships.customRoleId}) END`,
       role: staffMemberships.role,
       customRoleId: staffMemberships.customRoleId,
       organizationStatus: organizations.status,
@@ -95,11 +104,7 @@ export async function resolveScope(
     // guess which representation is real.
     if (membership.role !== null) throw new CustomerDomainError('FORBIDDEN');
     role = 'custom';
-    permissions = await loadCustomRolePermissions(
-      tx,
-      organizationId,
-      membership.customRoleId,
-    );
+    permissions = grantablePermissions(membership.permissionKeys);
   } else if (membership.role === 'owner' || membership.role === 'manager') {
     role = membership.role;
   } else {
@@ -107,26 +112,12 @@ export async function resolveScope(
     throw new CustomerDomainError('FORBIDDEN');
   }
 
-  const assignments =
-    role === 'owner'
-      ? []
-      : await tx
-          .select({ siteId: siteAssignments.siteId })
-          .from(siteAssignments)
-          .where(
-            and(
-              eq(siteAssignments.organizationId, organizationId),
-              eq(siteAssignments.staffMembershipId, membership.id),
-              isNull(siteAssignments.revokedAt),
-            ),
-          );
-
   return {
     organizationId,
     role,
     permissions,
     organizationStatus: membership.organizationStatus,
-    siteIds: assignments.map((entry) => entry.siteId),
+    siteIds: role === 'owner' ? [] : membership.siteIds,
   };
 }
 
@@ -135,26 +126,10 @@ export async function resolveScope(
  * through the catalogue. Stored keys the catalogue does not recognise as
  * grantable (a future/hand-written row) are dropped, never honoured.
  */
-async function loadCustomRolePermissions(
-  tx: DatabaseTransaction,
-  organizationId: string,
-  customRoleId: string,
-): Promise<ReadonlySet<PermissionKey>> {
-  const rows = await tx
-    .select({ key: staffRolePermissions.permissionKey })
-    .from(staffRolePermissions)
-    .innerJoin(staffRoles, eq(staffRoles.id, staffRolePermissions.staffRoleId))
-    .where(
-      and(
-        eq(staffRolePermissions.staffRoleId, customRoleId),
-        eq(staffRoles.organizationId, organizationId),
-      ),
-    );
+function grantablePermissions(keys: string[]): ReadonlySet<PermissionKey> {
   const granted = new Set<PermissionKey>();
-  for (const row of rows) {
-    if (isPermissionKey(row.key) && permissionCatalog[row.key].grantable) {
-      granted.add(row.key);
-    }
+  for (const key of keys) {
+    if (isPermissionKey(key) && permissionCatalog[key].grantable) granted.add(key);
   }
   return granted;
 }
@@ -435,41 +410,50 @@ export async function withCustomerRead<T>(
   work: (tx: DatabaseTransaction, scope: CustomerScope) => Promise<T>,
 ): Promise<T> {
   const identity = operationIdentity(user, operation);
+  return database.withIdentity(identity.authUserId, (tx) => readAuthorizedScope(tx, identity, operation, work));
+}
+
+export async function readCustomerScope<T>(
+  tx: DatabaseTransaction,
+  user: AuthenticatedUser | undefined,
+  operation: CustomerOperation,
+  work: (tx: DatabaseTransaction, scope: CustomerScope) => Promise<T>,
+): Promise<T> {
+  return readAuthorizedScope(tx, operationIdentity(user, operation), operation, work);
+}
+
+async function readAuthorizedScope<T>(
+  tx: DatabaseTransaction,
+  identity: ReturnType<typeof operationIdentity>,
+  operation: CustomerOperation,
+  work: (tx: DatabaseTransaction, scope: CustomerScope) => Promise<T>,
+): Promise<T> {
   const rollout = operation.rbacRollout ?? RbacRolloutState.disabled();
-  return database.withIdentity(identity.authUserId, async (tx) => {
-    const scope = await resolveScope(
-      tx,
-      identity.authUserId,
-      identity.organizationId,
-    );
+  const scope = await resolveScope(
+    tx,
+    identity.authUserId,
+    identity.organizationId,
+  );
+  assertCustomerPermission(
+    scope,
+    permissionRequest(operation, identity.siteId),
+    false,
+    rollout,
+  );
+  if (operation.alsoRequire !== undefined) {
     assertCustomerPermission(
       scope,
-      permissionRequest(operation, identity.siteId),
+      {
+        resource: operation.resource,
+        permission: operation.alsoRequire,
+        ...(identity.siteId === undefined ? {} : { siteId: identity.siteId }),
+      },
       false,
       rollout,
     );
-    // Same-resource co-grant (GYM-93): a read whose result depends on
-    // another action of the same resource — the payment reads report on the
-    // membership periods they join — declares that action here. Missing
-    // either grant denies with FORBIDDEN, so a missing grant can never turn
-    // into an empty or misleading successful read.
-    if (operation.alsoRequire !== undefined) {
-      assertCustomerPermission(
-        scope,
-        {
-          resource: operation.resource,
-          permission: operation.alsoRequire,
-          ...(identity.siteId === undefined ? {} : { siteId: identity.siteId }),
-        },
-        false,
-        rollout,
-      );
-    }
-    // Cross-resource co-grants (GYM-92): this route reads another resource's
-    // rows, so the caller must hold that resource's own read action.
-    assertCrossResourceCoGrants(scope, operation, rollout);
-    return work(tx, scope);
-  });
+  }
+  assertCrossResourceCoGrants(scope, operation, rollout);
+  return work(tx, scope);
 }
 
 export async function withCustomerWrite<T>(

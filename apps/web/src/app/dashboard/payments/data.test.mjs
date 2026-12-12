@@ -4,6 +4,7 @@ import path from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import test, { after, beforeEach } from "node:test";
 import assert from "node:assert/strict";
+import { setTimeout as deadline } from "node:timers/promises";
 import { renderToReadableStream } from "react-dom/server";
 import ts from "typescript";
 
@@ -14,6 +15,9 @@ const API_LIBRARY_PATH = pathToFileURL(path.join(HERE, "../../../lib/api/")).hre
 const WEB_SRC = new URL("../../../", import.meta.url);
 const pageModules = new Set([
   new URL("./page.tsx", import.meta.url).href,
+  new URL("../deadlines/page.tsx", import.meta.url).href,
+  new URL("../members/page.tsx", import.meta.url).href,
+  new URL("../members/_components/member-state.tsx", import.meta.url).href,
   new URL("../staff/page.tsx", import.meta.url).href,
   new URL("../staff/_components/staff-state.tsx", import.meta.url).href,
 ]);
@@ -28,11 +32,23 @@ const presentationModules = new Map([
   ["@/components/app-screen", "export const AppScreen = ({ title, lead }) => [title, lead].join(' ')"],
   ["@/components/empty-state", "export const EmptyState = ({ title }) => title"],
   ["@/components/page-header", "export const PageHeader = ({ title, description }) => [title, description].join(' ')"],
+  ["@/components/ui/input", "export const Input = () => null"],
+  ["@/components/ui/label", "export const Label = ({ children }) => children"],
   ["@/components/ui/button", "export const Button = ({ children }) => children"],
   ["@/components/ui/card", "export const Card = ({ children }) => children"],
   ["../deadlines/checkout-workspace", "export const CheckoutWorkspace = ({ children }) => children"],
+  ["../deadlines/checkout-triggers", "export const CodeButton = () => null"],
+  ["./checkout-workspace", "export const CheckoutWorkspace = ({ children }) => children"],
+  ["./checkout-triggers", "export const CodeButton = () => null; export const RowActions = () => null"],
+  ["./deadline-export", "export const DeadlineExport = () => null"],
+  ["./reminder-buttons", "export const ReminderButtons = () => null"],
+  ["./_components/add-member-dialog", "export const AddMemberDialog = () => null"],
+  ["./_components/member-form", "export const MemberForm = () => null"],
+  ["./_components/members-workspace", "export const MembersWorkspace = ({ children }) => children"],
+  ["./actions", "export const createStaffAction = () => null; export const createMemberAction = () => null"],
   ["../_components/loading-skeletons", "export const ListRowsSkeleton = ({ label }) => label; export const Skeleton = () => null"],
   ["../_components/live-filter-form", "export const LiveFilterForm = ({ children }) => children"],
+  ["@/app/dashboard/_components/live-filter-form", "export const LiveFilterForm = ({ children }) => children"],
   ["../_components/workspace-shell", "export const WorkspaceShell = ({ children }) => children"],
   ["../_components/dashboard-shell", "export const WorkspaceScopeClear = () => null"],
   ["../../_components/dashboard-shell", "export const WorkspaceScopeClear = () => null"],
@@ -40,7 +56,6 @@ const presentationModules = new Map([
   ["./reverse-dialog", "export const ReversePaymentController = ({ children }) => children; export const ReversePaymentTrigger = () => null"],
   ["./_components/create-staff-form", "export const CreateStaffForm = () => null"],
   ["../payments/pin-controls", "export const CashPinToggle = () => null"],
-  ["./actions", "export const createStaffAction = () => null"],
 ]);
 
 const API_AUTH_STUB = `
@@ -63,6 +78,7 @@ module.registerHooks({
     }
     if (specifier === "next/navigation") return nextResolve("next/dist/client/components/redirect.js", context);
     if (specifier === "./_components/staff-state") return nextResolve("./_components/staff-state.tsx", context);
+    if (specifier === "./_components/member-state") return nextResolve("./_components/member-state.tsx", context);
     if (specifier === "@/lib/api/server-api") return nextResolve(new URL("server-api.ts", API_LIBRARY_PATH).href, context);
     if (specifier === "@/lib/api/customer-api") return { url: CUSTOMER_API_PATH, shortCircuit: true };
     if (specifier === "./auth.ts" && context.parentURL?.startsWith(API_LIBRARY_PATH)) {
@@ -91,6 +107,8 @@ const { POST: postCollectorSearch } = await import("./collector-search/route.ts"
 const { listPayments, loadDashboardOverview, resolveLedgerCollector, searchLedgerCollectors } = await import("./data.ts");
 
 const { default: PaymentsPage } = await import("./page.tsx");
+const { default: DeadlinesPage } = await import("../deadlines/page.tsx");
+const { default: MembersPage } = await import("../members/page.tsx");
 const { default: StaffPage } = await import("../staff/page.tsx");
 
 const API_URL = "https://api.example.test";
@@ -179,6 +197,7 @@ beforeEach(() => {
     );
     if (url.includes("/payments?")) return Response.json({ items: [], limit: 25, offset: 0, hasMore: false });
     if (url.includes("/membership-deadlines?")) return Response.json({ items: [], hasMore: false });
+    if (url.includes("/members?")) return Response.json({ items: [], limit: 25, offset: 0, hasMore: false });
     if (url.includes("/staff?")) return staffPage([], 0, false);
     throw new Error("unexpected dispatch to " + url);
   };
@@ -202,6 +221,61 @@ const contextResponse = (organizations) => Response.json({
   organizations,
   platformAdmin: false,
 });
+
+for (const [Page, route, listPath, denied, empty] of [
+  [MembersPage, "/dashboard/members", "/members", "You do not have access", "No members yet"],
+  [DeadlinesPage, "/dashboard/deadlines", "/membership-deadlines", "Accès refusé", "Aucune échéance"],
+]) {
+  test(`${route} dispatches its list while verified context is pending`, async () => {
+    const fallback = respond;
+    const releaseContext = Promise.withResolvers();
+    const contextStarted = Promise.withResolvers();
+    const listStarted = Promise.withResolvers();
+    respond = async (request) => {
+      if (new URL(request.url).pathname === listPath) listStarted.resolve();
+      if (request.url.endsWith("/v1/me/context")) {
+        contextStarted.resolve();
+        await releaseContext.promise;
+      }
+      return fallback(request);
+    };
+
+    const page = renderPage(Page, { organization: ORGANIZATION_ID });
+    const timeout = new AbortController();
+    try {
+      await Promise.race([
+        Promise.all([contextStarted.promise, listStarted.promise]),
+        deadline(1500, undefined, { signal: timeout.signal }).then(() => assert.fail("List did not start before context resolved")),
+      ]);
+      assert.deepEqual(requestedPaths().toSorted(), [listPath, "/v1/me/context"].toSorted());
+    } finally {
+      timeout.abort();
+      releaseContext.resolve();
+      await page;
+    }
+    assert.match(await page, new RegExp(empty));
+  });
+
+  test(`${route} denies a custom role without read grants and preserves organization redirects`, async () => {
+    currentOrganization = custom([]);
+    const html = await renderPage(Page, { organization: ORGANIZATION_ID });
+    assert.match(html, new RegExp(denied));
+    assert.doesNotMatch(html, new RegExp(empty));
+
+    const fallback = respond;
+    for (const [context, destination] of [
+      [contextResponse([organization()]), `${route}?organization=${ORGANIZATION_ID}`],
+      [contextResponse([organization(), organization({ id: id(99) })]), "/select-organization"],
+      [Response.json({}, { status: 401 }), "/login"],
+      [Response.json({}, { status: 403 }), "/no-access"],
+    ]) {
+      calls.length = 0;
+      respond = (request) => request.url.endsWith("/v1/me/context") ? context : fallback(request);
+      await assert.rejects(renderPage(Page, {}), { digest: `NEXT_REDIRECT;replace;${destination};307;` });
+      assert.deepEqual(requestedPaths(), ["/v1/me/context"]);
+    }
+  });
+}
 
 test("filtered Payments resolves context once and starts the collector alongside the ledger", async () => {
   const fallback = respond;
@@ -247,12 +321,15 @@ test("filtered Payments resolves context once and starts the collector alongside
 test("filtered Staff renders the directory while owner role options are pending", async () => {
   const fallback = respond;
   const roleOptions = Promise.withResolvers();
+  const started = Promise.withResolvers();
   respond = async (request) => {
     if (request.url.includes("/staff?")) {
+      await started.promise;
       assert.equal(new URL(request.url).searchParams.get("offset"), "25");
       return Response.json({ items: [], limit: 25, offset: 25, hasMore: false });
     }
     if (request.url.includes("/staff-roles?")) {
+      started.resolve();
       await roleOptions.promise;
       return Response.json({ items: [], limit: 100, offset: 0, hasMore: false, catalog: { catalogVersion: 1, items: [] } });
     }
@@ -419,6 +496,24 @@ test("resolveLedgerCollector normalizes UUID casing and returns the matching col
   assert.equal(result.ok, true);
   if (!result.ok) return;
   assert.deepEqual(result.collector, { authUserId: mixedId, label: "Assistant 3" });
+});
+
+test("collector filter identifies an owner without displaying an email address", async () => {
+  respond = ({ url }) => {
+    if (url.endsWith("/v1/me/context")) {
+      return Response.json({ user: { id: id(10), email: "staff@example.test" }, organizations: [currentOrganization], platformAdmin: false });
+    }
+    if (url.includes("/staff?")) {
+      return staffPage([staffMember(7, { role: "owner", displayName: null, contactEmail: "private@example.test" })], 0, false);
+    }
+    throw new Error("unexpected dispatch to " + url);
+  };
+  const result = await searchLedgerCollectors({ organizationId: ORGANIZATION_ID, query: "Owner", offset: 0 });
+  assert.equal(result.ok, true);
+  if (!result.ok) return;
+  assert.equal(result.items[0].label, "Owner");
+  assert.ok(result.items[0].detail.includes(id(107)));
+  assert.equal(JSON.stringify(result).includes("private@example.test"), false);
 });
 
 test("resolveLedgerCollector resolves a historical deactivated collector", async () => {

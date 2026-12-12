@@ -18,7 +18,7 @@ import { SupabaseJwtGuard } from '../src/auth/supabase-jwt.guard.js';
 import { SupabaseJwtService } from '../src/auth/supabase-jwt.service.js';
 import { DashboardOverviewController } from '../src/dashboard-overview/dashboard-overview.controller.js';
 import { DashboardOverviewService } from '../src/dashboard-overview/dashboard-overview.service.js';
-import { DatabaseService } from '../src/database/database.service.js';
+import { DatabaseService, RUNTIME_DATABASE_CLIENT_OPTIONS } from '../src/database/database.service.js';
 import {
   MembershipPeriodsController,
   PaymentsController,
@@ -532,6 +532,13 @@ function overviewSections(text: string): Record<string, unknown> {
 }
 
 describe('dashboard overview', () => {
+  beforeEach(async ({ onTestFinished }) => {
+    for (let slot = 1; slot < RUNTIME_DATABASE_CLIENT_OPTIONS.max; slot += 1) {
+      const reserved = await database.db.$client.reserve();
+      onTestFinished(() => reserved.release());
+    }
+  });
+
   function deferred<T>() {
     let resolve!: (value: T) => void;
     const promise = new Promise<T>((done) => {
@@ -638,18 +645,19 @@ describe('dashboard overview', () => {
         entered.resolve();
         await release.promise;
       });
-      const transaction = database.db.transaction.bind(database.db);
+      const client = database.db.$client;
+      const begin = client.begin.bind(client);
       const queued = deferred<void>();
       const callbacks = vi.fn();
-      const transactions = vi.spyOn(database.db, 'transaction').mockImplementationOnce((work, config) => {
-        const pending = transaction((tx) => {
-          const execute = tx.execute.bind(tx);
-          vi.spyOn(tx, 'execute').mockImplementation((query) => {
+      const transactions = vi.spyOn(client, 'begin').mockImplementationOnce((mode, work) => {
+        const pending = begin(mode, (connection) => {
+          const unsafe = connection.unsafe.bind(connection);
+          vi.spyOn(connection, 'unsafe').mockImplementation((query, params, options) => {
             callbacks(query);
-            return execute(query);
+            return unsafe(query, params, options);
           });
-          return work(tx);
-        }, config);
+          return work(connection);
+        });
         queued.resolve();
         return pending;
       });
@@ -964,9 +972,10 @@ describe('issue 62 cash ledger filters (AC3)', () => {
       .toEqual(expectedYesterday.map((payment) => payment.id).sort());
     expect(response.body.items.map((item: { id: string }) => item.id))
       .toContain(paymentYesterday);
-    expect(response.body.items[0]?.recordedBy).toEqual({
+    expect(response.body.items[0]?.recordedBy).toMatchObject({
       id: uAssistantB,
       email: emailAssistantB,
+      identified: true,
     });
 
     const todayOnly = await api(app, 'owner')
@@ -979,6 +988,27 @@ describe('issue 62 cash ledger filters (AC3)', () => {
     );
     expect(todayOnly.body.items.map((item: { id: string }) => item.id).sort())
       .toEqual(expectedToday.map((payment) => payment.id).sort());
+  });
+
+  it('identifies the owner and preserves the original collector on a reversed payment', async () => {
+    const ownerPayments = await api(app, 'owner')
+      .get(`/payments?recordedByAuthUserId=${atlasOwner}`).expect(200);
+    expect(ownerPayments.body.items).toEqual(expect.arrayContaining([
+      expect.objectContaining({
+        id: paymentExpiredSettle,
+        recordedBy: expect.objectContaining({ id: atlasOwner, role: 'owner', identified: true }),
+      }),
+    ]));
+    const reversed = await api(app, 'owner')
+      .get(`/payments?recordedByAuthUserId=${uAssistantB}`).expect(200);
+    expect(reversed.body.items).toEqual(expect.arrayContaining([
+      expect.objectContaining({
+        id: paymentYesterday,
+        recordedBy: expect.objectContaining({ id: uAssistantB, identified: true }),
+        reversal: expect.objectContaining({ reversedByAuthUserId: atlasOwner }),
+      }),
+    ]));
+    await api(app, 'owner', rif).get(`/payments?recordedByAuthUserId=${atlasOwner}`).expect(403);
   });
 
   it('keeps the coverage dateFrom/dateTo filters working on the same list', async () => {
@@ -1062,7 +1092,7 @@ describe('issue 62 cash ledger filters (AC3)', () => {
 });
 
 describe('deadline list credential transaction', () => {
-  it.each(['change_required', 'stale', 'revoked'])('matches the guarded export for %s credentials before input parsing', async (state) => {
+  it.each(['change_required', 'stale', 'revoked'])('matches the export for %s credentials before input parsing', async (state) => {
     const issued = new Date(Date.now() - 60_000);
     const jwt = vi.spyOn(app.get(SupabaseJwtService), 'verify').mockResolvedValue({
       id: atlasOwner, issuedAt: Math.floor(issued.getTime() / 1000), credentialGeneration: 1,
@@ -1357,7 +1387,7 @@ describe('issue 62 expired deadlines (AC4)', () => {
   });
 
   it('returns the typed size error before sending a CSV attachment', async () => {
-    const exportSpy = vi.spyOn(app.get(MembershipDeadlinesService), 'export')
+    const exportSpy = vi.spyOn(app.get(MembershipDeadlinesService), 'exportForRequest')
       .mockRejectedValueOnce(new CustomerDomainError('DEADLINE_EXPORT_TOO_LARGE'));
     try {
       const response = await api(app, 'owner').get('/membership-deadlines/export?view=expired').expect(413);

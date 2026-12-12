@@ -1,42 +1,23 @@
-import { RUNTIME_DATABASE_CLIENT_OPTIONS } from './database.service.js';
+import {
+  DatabaseService,
+  RUNTIME_DATABASE_CLIENT_OPTIONS,
+} from './database.service.js';
 
-/**
- * Runtime Postgres.js pool limits.
- *
- * DEV failure this guards against:
- *   PostgresError: (EMAXCONNSESSION) max clients reached in session mode
- *   max clients are limited to pool_size: 15
- *
- * The API runs on Vercel, so each serverless instance builds its own pool, while
- * the database is reached through the Supabase session-mode pooler where the
- * project-wide `pool_size` is shared. If each instance can hold several sessions,
- * instance parallelism multiplies past the pool and every request fails. These
- * tests pin the limits so the regression cannot be reintroduced silently.
- */
 describe('RUNTIME_DATABASE_CLIENT_OPTIONS', () => {
-  it('holds at most one session per instance', () => {
-    // The load-bearing limit. The library default is 10, which let a single warm
-    // instance consume most of the 15-connection pool on its own.
-    expect(RUNTIME_DATABASE_CLIENT_OPTIONS.max).toBe(1);
+  it('allows four concurrent connections per Fluid Compute instance', () => {
+    expect(RUNTIME_DATABASE_CLIENT_OPTIONS.max).toBe(4);
   });
 
   it('keeps prepared statements disabled for the pooler', () => {
     expect(RUNTIME_DATABASE_CLIENT_OPTIONS.prepare).toBe(false);
   });
 
-  it('bounds connect attempts instead of hanging on a saturated pooler', () => {
-    const { connect_timeout: connectTimeout } = RUNTIME_DATABASE_CLIENT_OPTIONS;
-
-    expect(Number.isFinite(connectTimeout)).toBe(true);
-    expect(connectTimeout).toBeGreaterThan(0);
-    expect(connectTimeout).toBeLessThanOrEqual(30);
+  it('caps pooler connection attempts at ten seconds', () => {
+    expect(RUNTIME_DATABASE_CLIENT_OPTIONS.connect_timeout).toBe(10);
   });
 
-  it('reuses a warm session across a normal browsing pause', () => {
-    const { idle_timeout: idleTimeout } = RUNTIME_DATABASE_CLIENT_OPTIONS;
-
-    expect(idleTimeout).toBe(25);
-    expect(idleTimeout).toBeLessThanOrEqual(30);
+  it('keeps idle pooler connections warm for 25 seconds', () => {
+    expect(RUNTIME_DATABASE_CLIENT_OPTIONS.idle_timeout).toBe(25);
   });
 
   it('is frozen so no caller can widen the runtime pool at runtime', () => {
@@ -54,4 +35,163 @@ describe('RUNTIME_DATABASE_CLIENT_OPTIONS', () => {
     ]);
     expect('ssl' in RUNTIME_DATABASE_CLIENT_OPTIONS).toBe(false);
   });
+});
+
+describe('DatabaseService.checkReadiness', () => {
+  const readyRow = {
+    current_user: 'gymtrack_runtime',
+    session_user: 'gymtrack_runtime',
+    rolsuper: false,
+    rolbypassrls: false,
+    organizations_rls: true,
+    business_rls: true,
+    credential_gate_rls: true,
+    role_edit_rls: true,
+    assignment_edit_rls: true,
+    staff_creation_rls: true,
+    onboarding_cutover_allowed: true,
+    owns_business_tables: false,
+    credential_gate_probe_rows: 0,
+    role_revision_probe_rows: 0,
+    role_edit_intent_probe_rows: 0,
+    staff_creation_probe_rows: 0,
+    assignment_revision_probe_rows: 0,
+    assignment_intent_probe_rows: 0,
+  };
+
+  function createService(client: ReturnType<typeof vi.fn>) {
+    const service = Object.create(DatabaseService.prototype) as DatabaseService;
+    (service as unknown as { client: unknown }).client = client;
+    return service;
+  }
+
+  it('runs every schema probe in one batched statement on one client call', async () => {
+    const client = vi.fn(async (..._args: TemplateStringsArray[]) => [readyRow]);
+    const service = createService(client);
+
+    await expect(service.checkReadiness()).resolves.toEqual({
+      connection: 'available',
+      runtimeRoleMatchesSessionUser: true,
+      runtimeRoleBypassesRls: false,
+      organizationsRlsActive: true,
+      runtimeRoleIsExpected: true,
+      runtimeRoleIsSuperuser: false,
+      runtimeRoleOwnsBusinessTables: false,
+      businessTablesRlsActive: true,
+      credentialGateSchemaReady: true,
+      roleEditSchemaReady: true,
+      staffCreationSchemaReady: true,
+      assignmentEditSchemaReady: true,
+    });
+    expect(client).toHaveBeenCalledTimes(1);
+    const statement = String(client.mock.calls[0]?.[0]?.join(' '));
+    expect(statement).toContain('MATERIALIZED');
+    expect(statement).toContain('private.credential_gates');
+    expect(statement).toContain('mutation_generation');
+    expect(statement).toContain('app.staff_roles');
+    expect(statement).toContain('edit_revision');
+    expect(statement).toContain('private.staff_role_edit_intents');
+    expect(statement).toContain('impact_snapshot');
+    expect(statement).toContain('private.staff_provisioning_operations');
+    expect(statement).toContain('app.staff_memberships');
+    expect(statement).toContain('assignment_revision');
+    expect(statement).toContain('private.staff_assignment_edit_intents');
+  });
+
+  it('keeps the onboarding cutover failure when its folded check is false', async () => {
+    const client = vi.fn(async () => [
+      { ...readyRow, onboarding_cutover_allowed: false },
+    ]);
+    const service = createService(client);
+
+    await expect(service.checkReadiness()).rejects.toThrow(
+      'Onboarding cutover schema is unavailable',
+    );
+    expect(client).toHaveBeenCalledTimes(1);
+  });
+
+  it('reports a false staff-creation check instead of throwing', async () => {
+    const client = vi.fn(async () => [
+      { ...readyRow, staff_creation_rls: false },
+    ]);
+    const service = createService(client);
+
+    await expect(service.checkReadiness()).resolves.toMatchObject({
+      staffCreationSchemaReady: false,
+    });
+  });
+
+  it('fails closed when the batched statement returns no role row', async () => {
+    const client = vi.fn(async () => []);
+    const service = createService(client);
+
+    await expect(service.checkReadiness()).rejects.toThrow(
+      'Database readiness query returned no role',
+    );
+  });
+
+  it('propagates a missing-column or revoked-grant failure from the probes', async () => {
+    const client = vi.fn(async () => {
+      throw new Error('permission denied for column mutation_generation');
+    });
+    const service = createService(client);
+
+    await expect(service.checkReadiness()).rejects.toThrow(
+      'permission denied for column mutation_generation',
+    );
+    expect(client).toHaveBeenCalledTimes(1);
+  });
+});
+it('abandons a queued identity read before binding and skips late work', async () => {
+  vi.useFakeTimers();
+  try {
+    const service = Object.create(DatabaseService.prototype) as DatabaseService;
+    let release!: () => void;
+    const queued = new Promise<void>((resolve) => { release = resolve; });
+    const execute = vi.fn();
+    const work = vi.fn();
+    Object.assign(service, { readDb: {
+      transaction: async (callback: (tx: object) => Promise<void>) => {
+        await queued;
+        return callback({ execute });
+      },
+    } });
+    const failed = expect(service.withIdentity('user', work)).rejects.toMatchObject({ code: 'ETIMEDOUT' });
+    await vi.advanceTimersByTimeAsync(5_000);
+    await failed;
+    release();
+    await vi.advanceTimersByTimeAsync(0);
+    expect(execute).not.toHaveBeenCalled();
+    expect(work).not.toHaveBeenCalled();
+  } finally {
+    vi.useRealTimers();
+  }
+});
+
+it('expires excess multi-gym reads outside the driver and admits fresh work after recovery', async () => {
+  vi.useFakeTimers();
+  try {
+    const service = Object.create(DatabaseService.prototype) as DatabaseService;
+    let release!: () => void;
+    const busy = new Promise<void>((resolve) => { release = resolve; });
+    const execute = vi.fn();
+    const transaction = vi.fn(async (callback: (tx: object) => Promise<void>) => {
+      await busy;
+      return callback({ execute });
+    });
+    Object.assign(service, { readDb: { transaction } });
+    const read = vi.fn(async () => 'fresh');
+    const requests = Array.from({ length: 24 }, (_, i) => service.withIdentity(`gym-${i}`, read));
+    const results = Promise.allSettled(requests);
+    await vi.advanceTimersByTimeAsync(5_000);
+    expect((await results).every(result => result.status === 'rejected')).toBe(true);
+    release();
+    await vi.advanceTimersByTimeAsync(0);
+    expect(transaction).toHaveBeenCalledTimes(4);
+    expect(execute).not.toHaveBeenCalled();
+    await expect(service.withIdentity('next', read)).resolves.toBe('fresh');
+    expect(read).toHaveBeenCalledTimes(1);
+  } finally {
+    vi.useRealTimers();
+  }
 });

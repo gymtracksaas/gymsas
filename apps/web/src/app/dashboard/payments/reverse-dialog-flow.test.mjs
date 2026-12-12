@@ -37,6 +37,8 @@ module.registerHooks({
 
 const {
   initialReverseDialogState,
+  reversalDisplayNotice,
+  reversalPinDemandResolved,
   reversalPinSetupNeeded,
   reverseDialogOpenToggled,
   reverseDialogPinShown,
@@ -156,7 +158,15 @@ test("a server-demanded PIN reveals the field even when the policy was off", asy
   assert.equal(reverseDialogPinShown(reopened, false), true, "the field survives reopening");
 
   assert.equal(reversalPinSetupNeeded(state, false, false), true, "no configured code offers the setup flow");
-  assert.equal(reversalPinSetupNeeded(state, false, true), false, "a configured code only needs the field");
+  assert.equal(reversalPinSetupNeeded(state, false, true), true, "a server-demanded code overrides a stale configured flag after a reset");
+  assert.equal(reversalPinDemandResolved(state, 0), false, "the demand is active until a code is saved afterwards");
+  assert.equal(reversalPinDemandResolved(state, 1), true, "a code saved after the demand resolves it");
+  assert.equal(reversalPinSetupNeeded(state, false, true, 1), false, "once saved, a configured code only needs the field");
+  const demanded = { ...state, notice: "Votre code de caisse n’est pas configuré." };
+  assert.equal(reversalDisplayNotice(demanded, 0), "Votre code de caisse n’est pas configuré.", "the required-code notice shows until a code is saved");
+  assert.equal(reversalDisplayNotice(demanded, 1), "Votre code de caisse a été enregistré. Reprenez votre opération.", "saving the code replaces the stale required notice with the resume action");
+  assert.equal(reversalDisplayNotice({ ...demanded, notice: "Code de caisse incorrect." }, 1), "Code de caisse incorrect.", "a later outcome replaces the resume notice");
+  assert.equal(reversalDisplayNotice({ ...demanded, notice: "Correction enregistrée." }, 1), "Correction enregistrée.", "a recorded correction replaces the resume notice");
   assert.equal(reversalPinSetupNeeded(initialReverseDialogState, false, false), false, "no PIN demand offers no setup");
 });
 

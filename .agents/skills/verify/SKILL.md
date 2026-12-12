@@ -1,0 +1,33 @@
+---
+name: verify
+description: Select and run the right local Gymtrack checks before pushing so CI stays fast and green. Use before pushing, opening an MR, or claiming a change works.
+---
+
+# Verify Gymtrack changes
+
+1. **Preview first (free):** Run `pnpm run doctor` for offline readiness and `node scripts/dev/checks-changed.mjs --plan` to inspect selected tests, lint/typecheck commands, browser recommendations, and docs impact.
+2. **Run selected checks + lint before every push:** Run `pnpm checks:changed --with-lint`. Pass `--test <path>` to override selection and `--name "<regex>"` to focus cases. Note that `--with-lint` runs **only selected checks** — on docs-only diffs it selects 0 tests and skips lint/types/builds, so explicitly verify Markdown links, anchors, commands, and policy consistency.
+3. **Check test delta and dead exports:** Run `pnpm test:delta` (advisory check for the [Testing Keep Bar](../../../docs/TESTING.md)) when adding or editing tests, and `pnpm knip` when deleting or refactoring exports.
+4. **Escalate only for touched boundaries:**
+   - **SQL, RLS, grants, or business-table API changes:** Run `pnpm test:database` (disposable PostgreSQL 17).
+   - **UI, session, or user-journey changes:** Run the relevant browser journey with `pnpm qa:journeys --ephemeral-ports --project=<project> <spec>`. Pass `--parallel-builds` when both API and web builds are stale. `REVIEW` entries in `--plan` recommend selectors without running them.
+   - **Regressions:** Run [`pnpm qa:prove`](../../../tests/e2e/README.md#prove-an-application-regression) with one test, the expected assertion, and base vs head revisions.
+5. **Protect CI runner minutes & know local vs hosted scope:**
+   - Keep full suites (`pnpm check`, `pnpm check:api`, `pnpm check:web`) in CI unless diagnosing a wider failure.
+   - Keep work-in-progress MRs as **Draft** — draft pushes do not automatically dispatch CI (use `pnpm ci:run --no-report --watch` only when standalone draft evidence is needed).
+   - The hosted CI planner independently classifies the full diff; paths outside its docs allowlist (currently `.agents/skills/`) run full Blacksmith validation even when local `--plan` reports docs-only.
+
+## Boundary evidence checklist
+
+- **Changed UI journeys:** Exercise the integrated flow on desktop and narrow mobile, checking direct entry/refresh, keyboard focus, and changed loading/empty/error/denied states ([UI-UX.md](../../../docs/UI-UX.md#verify-and-hand-off)).
+- **Changed business data access (including API-only):** Prove allow and deny under the actual role and site (`gymtrack_runtime`), including persisted state after denied mutations where relevant.
+- **Changed HTTP contracts:** Run `pnpm check:contract` explicitly and verify the changed response shape against OpenAPI and the web consumer's `ResponseValidator`.
+
+`chromium-journey-mobile` covers `owner-journey.spec.ts`, `authenticated-interactions.spec.ts`, `admin-directory.spec.ts` and `frontend-screens.spec.ts` through Chromium emulation. Cash checkout runs in desktop `chromium-member-permissions`.
+
+On the shared Linux VM, follow the host instructions and wrap heavy commands with `/home/ubuntu/.local/bin/heavy`. See the [verification decision table](../../../docs/agents/testing.md#choose-your-verification-path) for escalation rules.
+
+## Done when
+
+- Every touched surface passed its minimum required local path and applicable boundary checklist items (or has a named blocker).
+- Exact commands, outcomes, evidence paths, skipped checks with reason, and final `HEAD` SHA are recorded for [MR evidence](../../../REVIEW.md).

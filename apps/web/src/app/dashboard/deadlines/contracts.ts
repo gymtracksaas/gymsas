@@ -85,6 +85,10 @@ export function canCollectCash(organization: MeContextOrganization): boolean {
     customRoleHolds(organization, ["payments.collect", "periods.read", "memberships.read", "members.read"]));
 }
 
+export function cashSetupNeeded(organization: MeContextOrganization): boolean {
+  return organization.cashPinRequired && !organization.hasCashPin && canCollectCash(organization);
+}
+
 export function canReadCashReceipts(organization: MeContextOrganization): boolean {
   return activeStaff(organization) || (organization.status === "active" &&
     customRoleHolds(organization, ["payments.read", "periods.read"]));

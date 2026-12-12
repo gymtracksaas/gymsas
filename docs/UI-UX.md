@@ -83,10 +83,21 @@ shadcn/ui copies component source into this repository; we own that source.
   installing shadcn does not require React Hook Form or Zod.
 - Returning from a member profile with the breadcrumb or Back to Members
   restores the search, site, status and page carried from the Members list.
+  Dashboard and Members search accept the displayed member number as well as
+  names and phone numbers.
   A profile opened directly returns to the default Members view.
 - In the Members action row, Set my cash code opens personal code setup.
   Register & collect cash opens registration. The registration form uses the
   same English setup label when it asks for a cash code.
+- The dashboard invites an eligible staff member to set up a cash code when the
+  gym requires one and they have none for it; the invitation disappears after
+  setup and returns after an Owner reset or a policy change. A refused
+  collection names the real cause and next action: a wrong code keeps the draft
+  and refocuses the code field, a missing code offers setup in place without
+  losing the operation, and a role without the collect grant points to the
+  Owner instead of asking for a code. The same applies to an Owner reversal
+  whose code was reset after the ledger page loaded: the refusal, not the
+  loaded page, decides whether setup is offered.
 - Staff details shows organization-wide site access for the protected Owner.
   For other staff accounts, it shows their assigned site names or No site access.
 - Create role displays catalog task names, availability and prerequisites together.
@@ -114,6 +125,10 @@ libraries out of the app. Compare any further proposed use against the installed
 shadcn/Radix component first, and keep server authorization and any Server Action
 contract in the existing request path.
 
+The cash ledger identifies the original collector by an authorized display name
+or role, including Owners, with an unknown-author fallback. The collector filter
+uses the same labels and includes deactivated accounts.
+
 The cash-ledger collector picker cancels a superseded search through the web
 route to the API fetch. The picker displays results for the current search and
 keeps the existing error and retry state for a failed current request.
@@ -135,7 +150,7 @@ without committing its generated vendor bundles or modifying `package.json`:
 npx impeccable install --providers=codex,claude,gemini,antigravity --scope=project --no-hooks --yes
 ```
 
-Installed skill directories are gitignored. Keep root `PRODUCT.md` and
+Installed Impeccable skill bundles are gitignored (shared repo skills live in `.agents/skills/`). Keep root `PRODUCT.md` and
 `DESIGN.md` as the source of truth rather than overwriting them with generated
 templates, and keep `pnpm lint:standards` green on all UI edits.
 

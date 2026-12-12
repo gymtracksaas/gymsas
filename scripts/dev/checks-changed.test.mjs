@@ -5,7 +5,7 @@ import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync
 import { tmpdir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
 import { createRequire } from 'node:module';
-import { assertVitestSelection, changedPaths, explicitPath, makePlan, runCommand, testKind } from './checks-changed.mjs';
+import { assertVitestSelection, browserJourneys, changedPaths, commandDecisions, explicitPath, makePlan, runCommand, testKind } from './checks-changed.mjs';
 import { pnpmPath } from '../qa/pnpm-path.mjs';
 
 function fixture(t) {
@@ -112,19 +112,31 @@ test('all existing runners receive explicit files and optional case filters', t 
   const f = fixture(t);
   const files = ['scripts/dev/new.test.mjs', 'apps/web/src/lib/new.test.mjs', 'apps/api/src/auth/new.spec.ts', 'apps/api/test/new.e2e-spec.ts', 'apps/api/test/new.integration.test.ts', 'tests/e2e/member-permissions/owner-journey.spec.ts'];
   for (const file of files) f.put(file);
-  const plan = makePlan(f.root, { ...options(f.base), name: '^new case$', project: 'chromium-member-permissions', 'reuse-build': true });
+  const plan = makePlan(f.root, { ...options(f.base), name: '^new case$', project: 'chromium-member-permissions', 'reuse-build': true, 'ephemeral-ports': true, 'parallel-builds': true });
   assert.equal(plan.jobs.length, files.length);
   assert.deepEqual(new Set(plan.jobs.map(job => job.kind)), new Set(['node', 'web', 'api', 'http', 'database', 'playwright']));
   for (const job of plan.jobs) assert.ok(job.args.includes('^new case$'));
   assert.ok(plan.jobs.find(job => job.kind === 'web').args.includes('./apps/web/test-support/server-only-hook.mjs'));
   assert.ok(plan.jobs.find(job => job.kind === 'http').args.includes('vitest.config.e2e.ts'));
   const browserArgs = plan.jobs.find(job => job.kind === 'playwright').args;
-  assert.ok(browserArgs.includes('--reuse-build'));
+  for (const flag of ['--reuse-build', '--ephemeral-ports', '--parallel-builds']) assert.ok(browserArgs.includes(flag));
   const browserFilter = new RegExp(browserArgs.find(arg => arg.endsWith('$') && arg.includes('owner-journey')));
   assert.ok(browserFilter.test('C:\\repo\\tests\\e2e\\member-permissions\\owner-journey.spec.ts'));
   assert.ok(browserFilter.test('/repo/tests/e2e/member-permissions/owner-journey.spec.ts'));
   assert.equal(browserFilter.test('/repo/tests/e2e/member-permissions/owner-journeyXspec.ts'), false);
   assert.equal(plan.automaticInstall, false);
+});
+
+test('database security and templated database tests get separate jobs', t => {
+  const f = fixture(t);
+  const security = 'apps/api/test/database-security.integration.test.ts';
+  const templated = ['apps/api/test/cash.integration.test.ts', 'apps/api/test/members.integration.test.ts'];
+  for (const file of [security, ...templated]) f.put(file);
+  const plan = makePlan(f.root, options(f.base));
+  assert.deepEqual(plan.jobs.map(job => [job.kind, job.files]), [
+    ['database', templated],
+    ['database', [security]],
+  ]);
 });
 
 test('explicit files replace discovery, preserve spaces/metacharacters and reject escapes', t => {
@@ -559,7 +571,7 @@ test('explicit --test runs after synchronized manifest preflight', async t => {
 
 test('high-drift paths without doc edits emit a docs impact REVIEW decision', t => {
   const f = fixture(t);
-  f.put('.circleci/config.yml', 'version: 2.1\n');
+  f.put('apps/api/src/members/members.controller.ts');
   const withoutDocs = makePlan(f.root, options(f.base));
   const review = withoutDocs.decisions.find(item => item.scope === 'docs impact');
   assert.equal(review?.status, 'REVIEW');
@@ -600,5 +612,70 @@ test('source-only execution and plan explicitly disclose that no checks ran', t 
     assert.match(output, /No checks executed/);
     assert.match(output, /SEPARATE api lint\/types/);
     assert.doesNotMatch(output, /RUN api lint\/types/);
+  }
+});
+
+test('business source edits select colocated tests and recommend targeted browser and database acceptance', t => {
+  const f = fixture(t);
+  const api = 'apps/api/src/payments/commands.spec.ts';
+  const web = 'apps/web/src/app/admin/directory.test.mjs';
+  const checkout = 'tests/e2e/member-permissions/cash-checkout.spec.ts';
+  for (const file of [api, web, checkout]) f.put(file);
+  f.git('add', '.');
+  f.git('-c', 'user.name=Fixture', '-c', 'user.email=fixture@example.invalid', 'commit', '--quiet', '-m', 'existing tests');
+  const base = f.git('rev-parse', 'HEAD');
+  f.put('apps/api/src/payments/commands.ts');
+  f.put('apps/web/src/app/admin/directory.tsx');
+  const plan = makePlan(f.root, options(base));
+  assert.deepEqual(plan.files, [api, web]);
+  assert.equal(plan.decisions.find(decision => decision.scope === 'security/database acceptance').status, 'REVIEW');
+  const recommendations = plan.decisions.filter(decision => decision.scope === 'browser journey recommendation');
+  assert.ok(recommendations.every(decision => decision.status === 'REVIEW'));
+  assert.deepEqual(recommendations[0].commands, [`pnpm checks:changed --test ${checkout} --project chromium-member-permissions`]);
+  assert.match(recommendations[0].reason, /does not run in chromium-journey-mobile/);
+  assert.match(recommendations[1].commands.at(-1), /admin-directory\.spec\.ts --project chromium-journey-mobile$/);
+  const explicit = makePlan(f.root, { ...options(base), test: [checkout] });
+  assert.deepEqual(explicit.files, [checkout]);
+  assert.equal(explicit.decisions.some(decision => decision.commands.some(command => command.includes(checkout))), false);
+});
+
+test('browser recommendations match Playwright spec availability and mobile coverage', () => {
+  const config = readFileSync(new URL('../../playwright.config.ts', import.meta.url), 'utf8');
+  const [, pattern] = config.match(/name: "chromium-journey-mobile",\s*testMatch: \/(.+)\//);
+  const mobile = new RegExp(pattern);
+  for (const [, spec, covered] of browserJourneys) {
+    const file = `tests/e2e/member-permissions/${spec}.spec.ts`;
+    assert.ok(existsSync(new URL(`../../${file}`, import.meta.url)), file);
+    assert.equal(covered, mobile.test(file), file);
+  }
+  const paths = ['repayments', 'websites', 'unauthenticated'].map(name => `apps/web/src/${name}.ts`);
+  assert.ok(!commandDecisions(paths, []).some(decision => decision.scope === 'browser journey recommendation'));
+});
+
+test('working-tree test additions enter the Keep Bar advisory and focused lint plan', t => {
+  const f = fixture(t);
+  for (const file of ['dev/checks-changed.mjs', 'qa/pnpm-path.mjs', 'db/bash-path.mjs', 'test-delta.cjs']) {
+    f.put(`scripts/${file}`, readFileSync(new URL(`../${file}`, import.meta.url), 'utf8'));
+  }
+  const testFile = 'scripts/dev/example.test.mjs';
+  f.put(testFile, "test('original', () => {});\n");
+  f.git('add', '.');
+  f.git('-c', 'user.name=Fixture', '-c', 'user.email=fixture@example.invalid', 'commit', '--quiet', '-m', 'existing tests');
+  const base = f.git('rev-parse', 'HEAD');
+  const cases = Array.from({ length: 9 }, (_, index) => `test('case ${index}', () => {});\n`);
+  f.put(testFile, cases.slice(0, 5).join(''));
+  f.git('add', testFile);
+  f.put(testFile, cases.join(''));
+  f.put('docs/customer-domain-api-contract.yaml');
+  const cli = ['scripts/dev/checks-changed.mjs', '--base', base, '--plan'];
+  const run = (...flags) => execFileSync(process.execPath, [...cli, ...flags], { cwd: f.root, encoding: 'utf8' });
+  assert.match(run(), /net \+8 test\(s\)/);
+  f.put('scripts/dev/new test.test.mjs', "import test from 'node:test';\n\ntest('untracked', () => {});");
+  assert.match(run(), /net \+9 test\(s\), net \+10 line\(s\)/);
+  for (const flags of [[], ['--with-lint']]) {
+    const plan = JSON.parse(run('--json', ...flags));
+    for (const command of ['lint:standards', 'lint:tests', 'check:contract']) {
+      assert.equal(plan.decisions.find(decision => decision.commands.includes(`pnpm ${command}`)).status, flags.length ? 'RUN' : 'SEPARATE');
+    }
   }
 });

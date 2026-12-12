@@ -1,9 +1,10 @@
+import { CredentialGateExempt } from '../auth/auth.module.js';
 import { Body, Controller, Get, Headers, HttpCode, HttpStatus, Param, Patch, Post, Req } from '@nestjs/common';
 import type { Request } from 'express';
 import { CurrentUser } from '../auth/current-user.decorator.js';
 import type { AuthenticatedUser } from '../auth/auth-user.js';
 import { CustomerDomainHttp, createPlan, organizationHeader, patchPlan, planQuery, rawCustomerQuery, uuid } from '../customer-domain/index.js';
-import type { CreateMembershipPlan, MembershipPlanQuery, PatchMembershipPlan } from '../customer-domain/index.js';
+import type { CreateMembershipPlan, PatchMembershipPlan } from '../customer-domain/index.js';
 import { MembershipPlansReadService } from './membership-plans-read.service.js';
 import { MembershipPlansWriteService } from './membership-plans-write.service.js';
 
@@ -12,18 +13,16 @@ import { MembershipPlansWriteService } from './membership-plans-write.service.js
 export class MembershipPlansController {
   constructor(private readonly reads: MembershipPlansReadService, private readonly writes: MembershipPlansWriteService) {}
 
+  @CredentialGateExempt()
   @Get()
   list(@CurrentUser() user: AuthenticatedUser, @Headers('x-organization-id') rawOrganizationId: unknown, @Req() request: Request) {
-    const organizationId = organizationHeader(rawOrganizationId);
-    const query: MembershipPlanQuery = planQuery(rawCustomerQuery(request.originalUrl));
-    return this.reads.list(user, organizationId, query);
+    return this.reads.list(user, rawOrganizationId, () => planQuery(rawCustomerQuery(request.originalUrl)));
   }
 
+  @CredentialGateExempt()
   @Get(':planId')
   get(@CurrentUser() user: AuthenticatedUser, @Headers('x-organization-id') rawOrganizationId: unknown, @Param('planId') rawPlanId: unknown) {
-    const organizationId = organizationHeader(rawOrganizationId);
-    const planId = uuid(rawPlanId);
-    return this.reads.get(user, organizationId, planId);
+    return this.reads.get(user, rawOrganizationId, () => uuid(rawPlanId));
   }
 
   @Post()

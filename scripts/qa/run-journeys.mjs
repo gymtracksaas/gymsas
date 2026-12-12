@@ -1,6 +1,6 @@
 import { spawn, execFileSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
-import { existsSync, mkdirSync, readFileSync, readdirSync, writeFileSync } from 'node:fs';
+import { existsSync, lstatSync, mkdirSync, readFileSync, readlinkSync, readdirSync, writeFileSync } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
 import { createServer } from 'node:net';
 import { fileURLToPath } from 'node:url';
@@ -8,7 +8,7 @@ import { chromium } from '@playwright/test';
 import { assertJourneyCleanup, assertJourneySelection, completeJourney, failedJourneyExit, summarize } from './journey-results.mjs';
 import { pnpmPath } from './pnpm-path.mjs';
 import { journeyEnvironment } from './journey-environment.mjs';
-import { prepareBuild } from './build-provenance.mjs';
+import { buildInputs, prepareBuild } from './build-provenance.mjs';
 import { startJourneyTemplate } from '../../tests/e2e/member-permissions/local-harness.ts';
 
 const root = resolve(dirname(fileURLToPath(import.meta.url)), '../..');
@@ -30,6 +30,7 @@ if (args.some(arg => /^--(?:list|reporter)(?:=|$)/.test(arg))) throw new Error('
 const appRoot = resolve(option('--app-root', root));
 const output = resolve(option('--output', process.env.E2E_ARTIFACT_ROOT || join(root, '.cache/journeys', new Date().toISOString().replaceAll(':', '-'))));
 const record = flag('--record');
+const proofPreflight = flag('--proof-preflight');
 const ephemeralPorts = flag('--ephemeral-ports') || process.env.GYMTRACK_E2E_EPHEMERAL_PORTS === '1';
 const reuse = flag('--reuse-build');
 const parallelBuilds = flag('--parallel-builds');
@@ -38,23 +39,48 @@ if (reuse && rebuild) throw new Error('--reuse-build and --rebuild are mutually 
 const selectedFiles = [];
 while (args.includes('--selected-file')) selectedFiles.push(resolve(root, option('--selected-file')));
 const pnpm = pnpmPath();
-if (process.version !== 'v24.18.0') throw new Error('Use Node 24.18.0.');
-const git = (...values) => execFileSync('git', ['-C', appRoot, ...values], { encoding: 'utf8', maxBuffer: 32 * 1024 * 1024 });
-const source = { sha: git('rev-parse', 'HEAD').trim(), diffHash: createHash('sha256').update(git('diff', 'HEAD', '--binary')).digest('hex'), untracked: git('ls-files', '--others', '--exclude-standard').trim().split('\n').filter(Boolean) };
-source.untrackedHash = createHash('sha256').update(Buffer.concat(source.untracked.flatMap(path => [Buffer.from(path), readFileSync(join(appRoot, path))]))).digest('hex');
+if (!/^v24\.18\./.test(process.version)) throw new Error('Use Node 24.18.x.');
+function sourceIdentity(directory) {
+  const git = (...values) => execFileSync('git', ['-C', directory, ...values], { maxBuffer: 32 * 1024 * 1024 });
+  const paths = ['--', '.', ':(exclude,glob)**/.env*'];
+  const untracked = git('ls-files', '--others', '--exclude-standard', '-z', ...paths).toString().split('\0').filter(Boolean);
+  return {
+    sha: git('rev-parse', 'HEAD').toString().trim(),
+    diffHash: createHash('sha256').update(git('diff', 'HEAD', '--binary', ...paths)).digest('hex'),
+    untracked,
+    untrackedHash: createHash('sha256').update(Buffer.concat(untracked.flatMap(path => {
+      const full = join(directory, path);
+      const bytes = lstatSync(full).isSymbolicLink() ? readlinkSync(full, { encoding: 'buffer' }) : readFileSync(full);
+      return [Buffer.from(JSON.stringify([path, bytes.length])), bytes];
+    }))).digest('hex'),
+  };
+}
+const source = sourceIdentity(appRoot);
 if (source.untracked.some(path => /^(apps\/|supabase\/|packages\/)/.test(path))) throw new Error('Track application/schema additions before building so source identity includes them.');
 const publicConfig = { NEXT_PUBLIC_SUPABASE_URL: 'http://127.0.0.1:5599', NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY: 'local-fixture-publishable-key', NEXT_PUBLIC_API_URL: 'http://127.0.0.1:5601' };
-const buildEnv = { ...journeyEnvironment(process.env), ...publicConfig };
-for (const name of Object.keys(buildEnv)) if (name.toLowerCase() === 'circle_sha1') delete buildEnv[name];
+const provenanceEnv = { ...journeyEnvironment(process.env), ...publicConfig };
+for (const name of Object.keys(provenanceEnv)) if (name.toLowerCase() === 'circle_sha1') delete provenanceEnv[name];
+const buildSpawnEnv = {
+  ...provenanceEnv,
+  NEXT_PUBLIC_SENTRY_ENABLED: 'false',
+  NEXT_PUBLIC_SENTRY_DSN: '',
+  NEXT_PUBLIC_TELEMETRY_ALLOWED: 'false',
+  NEXT_PUBLIC_TELEMETRY_ENVIRONMENT: 'disabled',
+  NEXT_PUBLIC_TELEMETRY_RELEASE: '',
+  VERCEL: '',
+  VERCEL_ENV: '',
+  VERCEL_GIT_COMMIT_REF: '',
+  VERCEL_GIT_COMMIT_SHA: '',
+  GYMTRACK_WEB_TELEMETRY_PRODUCTION: 'false',
+  SENTRY_AUTH_TOKEN: '',
+  SENTRY_ORG: '',
+  SENTRY_PROJECT: '',
+};
 const env = { ...journeyEnvironment(process.env), ...publicConfig, E2E_ENVIRONMENT: 'isolated', E2E_START_SERVERS: '0', E2E_WEB_BASE_URL: 'http://127.0.0.1:5600', E2E_API_BASE_URL: 'http://127.0.0.1:5601', E2E_ARTIFACT_ROOT: output, GYMTRACK_E2E_APP_ROOT: appRoot, GYMTRACK_E2E_EVIDENCE: record ? 'record' : 'off' };
 mkdirSync(output, { recursive: true });
 if (existsSync(join(output, 'manifest.json'))) throw new Error('Use a new output directory for each run.');
 const manifest = { startedAt: new Date().toISOString(), source, appRoot, testRoot: root, node: process.version, pnpm: '11.15.0', platform: process.platform, args, record, ephemeralPorts, exitCode: null, summary: null, phases: [], cleanup: 'pending', failureCause: 'unclassified; inspect report and server logs' };
-manifest.testSource = {
-  sha: execFileSync('git', ['-C', root, 'rev-parse', 'HEAD'], { encoding: 'utf8' }).trim(),
-  diffHash: createHash('sha256').update(execFileSync('git', ['-C', root, 'diff', 'HEAD', '--binary'], { maxBuffer: 32 * 1024 * 1024 })).digest('hex'),
-  untrackedHash: createHash('sha256').update(Buffer.concat(execFileSync('git', ['-C', root, 'ls-files', '--others', '--exclude-standard'], { encoding: 'utf8' }).trim().split('\n').filter(Boolean).flatMap(path => [Buffer.from(path), readFileSync(join(root, path))]))).digest('hex'),
-};
+manifest.testSource = appRoot === root ? source : sourceIdentity(root);
 const save = () => writeFileSync(join(output, 'manifest.json'), JSON.stringify(manifest, null, 2));
 save();
 const activeChildren = new Set();
@@ -166,6 +192,7 @@ try {
   const listed = summarize(selection);
   const runnable = listed.tests.filter(test => (test.expectedStatus ?? 'passed') === 'passed');
   if (listed.errors.length || !runnable.length) throw new Error('Playwright selection did not discover runnable cases.');
+  if (proofPreflight && (runnable.length !== 1 || listed.tests.length !== 1)) throw new Error('Regression proof requires exactly one runnable Playwright case.');
   const selected = new Set(runnable.map(test => resolve(selection.config.rootDir, test.file)));
   const missing = selectedFiles.filter(file => !selected.has(file));
   if (missing.length) throw new Error(`No runnable Playwright cases discovered in selected file(s): ${missing.join(', ')}`);
@@ -207,58 +234,64 @@ try {
     }
   }
   manifest.ports = ports;
-  const preparation = await prepareBuild(appRoot, buildEnv, reuse ? 'reuse' : rebuild ? 'rebuild' : 'auto', async () => {
+  if (proofPreflight) {
+    for (const target of ['api', 'web']) buildInputs(appRoot, provenanceEnv, target);
+    const dependencies = await run(['--config.verifyDepsBeforeRun=error', 'exec', 'node', '-e', ''], appRoot, 'dependencies.log', { ...provenanceEnv, pnpm_config_verify_deps_before_run: 'error' });
+    if (dependencies !== 0) throw new Error('Head dependency preflight failed; see dependencies.log.');
+    manifest.exitCode = 0;
+  } else {
     const started = performance.now();
     try {
-      const build = async target => {
-        const code = await run([`build:${target}`], appRoot, `build-${target}.log`, buildEnv);
+      await prepareBuild(appRoot, provenanceEnv, reuse ? 'reuse' : rebuild ? 'rebuild' : 'auto', async target => {
+        const code = await run([`build:${target}`], appRoot, `build-${target}.log`, buildSpawnEnv);
         if (code !== 0) {
           manifest.exitCode = code;
           throw new Error(`${target} build failed (${code})`);
         }
-      };
-      if (parallelBuilds) {
-        const results = await Promise.allSettled(['api', 'web'].map(build));
-        const failed = results.find(result => result.status === 'rejected');
-        if (failed) throw failed.reason;
-      } else {
-        await build('api');
-        await build('web');
-      }
+      }, {
+        parallel: parallelBuilds,
+        planned: preparation => {
+          manifest.build = {
+            ...preparation,
+            action: Object.values(preparation).every(item => item.action === 'reuse') ? 'reuse' : 'build',
+          };
+          for (const [target, { action, reason }] of Object.entries(preparation)) {
+            console.log(`${action === 'reuse' ? 'SKIP' : 'RUN'} ${target} build: ${reason}`);
+          }
+          save();
+        },
+      });
     } finally {
       manifest.buildDurationMs = performance.now() - started;
     }
-  });
-  manifest.identity = preparation.identity;
-  manifest.build = preparation;
-  console.log(`${preparation.action === 'reuse' ? 'SKIP builds' : 'RUN builds'}: ${preparation.reason}`);
-  manifest.buildId = readFileSync(join(appRoot, 'apps/web/.next/BUILD_ID'), 'utf8').trim();
-  templateStarted = true;
-  const templateStart = performance.now();
-  templatePromise = startJourneyTemplate(appRoot, output);
-  template = await templatePromise;
-  if (interruptedSignal) throw new Error(`Journey runner interrupted by ${interruptedSignal}.`);
-  manifest.phases.push({ command: ['prepare browser database template'], durationMs: performance.now() - templateStart, exitCode: 0 });
-  const runtimeOriginEnv = {
-    GYMTRACK_E2E_AUTH_PORT: String(ports.auth),
-    GYMTRACK_E2E_WEB_PORT: String(ports.web),
-    GYMTRACK_E2E_API_PORT: String(ports.api),
-    GYMTRACK_API_URL: `http://127.0.0.1:${ports.api}`,
-    GYMTRACK_SUPABASE_URL: `http://127.0.0.1:${ports.auth}`,
-    E2E_WEB_BASE_URL: `http://127.0.0.1:${ports.web}`,
-    E2E_API_BASE_URL: `http://127.0.0.1:${ports.api}`,
-  };
-  const workerEnv = { ...env, ...runtimeOriginEnv, ...journeyEnvironment({}, template.port) };
-  manifest.exitCode = await run(playwright, root, 'runner.log', workerEnv);
-  const reportPath = join(output, 'test-results/results.json');
-  if (existsSync(reportPath)) {
-    const report = JSON.parse(readFileSync(reportPath, 'utf8'));
-    manifest.summary = summarize(report);
-    assertJourneySelection(report, selectedFiles);
+    manifest.buildId = readFileSync(join(appRoot, 'apps/web/.next/BUILD_ID'), 'utf8').trim();
+    templateStarted = true;
+    const templateStart = performance.now();
+    templatePromise = startJourneyTemplate(appRoot, output);
+    template = await templatePromise;
+    if (interruptedSignal) throw new Error(`Journey runner interrupted by ${interruptedSignal}.`);
+    manifest.phases.push({ command: ['prepare browser database template'], durationMs: performance.now() - templateStart, exitCode: 0 });
+    const runtimeOriginEnv = {
+      GYMTRACK_E2E_AUTH_PORT: String(ports.auth),
+      GYMTRACK_E2E_WEB_PORT: String(ports.web),
+      GYMTRACK_E2E_API_PORT: String(ports.api),
+      GYMTRACK_API_URL: `http://127.0.0.1:${ports.api}`,
+      GYMTRACK_SUPABASE_URL: `http://127.0.0.1:${ports.auth}`,
+      E2E_WEB_BASE_URL: `http://127.0.0.1:${ports.web}`,
+      E2E_API_BASE_URL: `http://127.0.0.1:${ports.api}`,
+    };
+    const workerEnv = { ...env, ...runtimeOriginEnv, ...journeyEnvironment({}, template.port) };
+    manifest.exitCode = await run(playwright, root, 'runner.log', workerEnv);
+    const reportPath = join(output, 'test-results/results.json');
+    if (existsSync(reportPath)) {
+      const report = JSON.parse(readFileSync(reportPath, 'utf8'));
+      manifest.summary = summarize(report);
+      assertJourneySelection(report, selectedFiles);
+    }
+    const inventoryPath = join(output, 'inventory.json');
+    manifest.discovered = existsSync(inventoryPath) ? JSON.parse(readFileSync(inventoryPath, 'utf8')).length : 0;
+    if (!completeJourney(manifest.summary, manifest.discovered) && manifest.exitCode === 0) manifest.exitCode = 1;
   }
-  const inventoryPath = join(output, 'inventory.json');
-  manifest.discovered = existsSync(inventoryPath) ? JSON.parse(readFileSync(inventoryPath, 'utf8')).length : 0;
-  if (!completeJourney(manifest.summary, manifest.discovered) && manifest.exitCode === 0) manifest.exitCode = 1;
 } catch (error) {
   manifest.exitCode = failedJourneyExit(manifest.exitCode);
   manifest.error = error.message;

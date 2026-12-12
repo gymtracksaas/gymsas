@@ -134,14 +134,16 @@ export class StaffController {
   }
 
   @Get(':staffMembershipId')
+  @CredentialGateExempt()
   get(
     @CurrentUser() user: AuthenticatedUser,
     @Headers('x-organization-id') rawOrganizationId: unknown,
     @Param('staffMembershipId') rawStaffMembershipId: unknown,
   ) {
-    const organizationId = organizationHeader(rawOrganizationId);
-    const staffMembershipId = uuid(rawStaffMembershipId);
-    return this.reads.get(user, organizationId, staffMembershipId);
+    return this.reads.get(user, () => ({
+      organizationId: organizationHeader(rawOrganizationId),
+      staffMembershipId: uuid(rawStaffMembershipId),
+    }));
   }
 
   @Post(':staffMembershipId/deactivate')
