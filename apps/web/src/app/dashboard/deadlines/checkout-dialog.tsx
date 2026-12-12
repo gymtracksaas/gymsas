@@ -229,7 +229,7 @@ export default function CheckoutDialog({ capabilities, task, dismiss, onCloseAut
         (recovery === "required" || (pinShown && !hasCashPin && !codeSaved)) &&
         <Button type="button" size="operational" variant="outline" disabled={pending} onClick={openCode}>{cashCodeCopy.fr.recovery.configure}</Button>}
       {!showCode && permissionDenied && <div className="my-3 flex flex-col items-start gap-2">
-        <Link className={homeLinkClass} href="/dashboard">{cashCodeCopy.fr.recovery.backHome}</Link>
+        <Link prefetch={false} className={homeLinkClass} href="/dashboard">{cashCodeCopy.fr.recovery.backHome}</Link>
       </div>}
       <form onSubmit={submit} className="mt-4 space-y-4">
         {showCode && !done && <>
