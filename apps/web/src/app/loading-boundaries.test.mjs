@@ -1,6 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import {
+  existsSync,
   readFileSync,
 } from "node:fs";
 import { dirname, join } from "node:path";
@@ -44,10 +45,27 @@ test("payment, deadline, site and form routes have local loading states", () => 
     ["dashboard/deadlines", "OperationalListSkeleton"],
     ["dashboard/payments", "OperationalListSkeleton"],
     ["dashboard/sites", "OperationalListSkeleton"],
-    ["dashboard/@formDialog", "DashboardFormDialog"],
     ["admin/organizations/new", "FormFieldsSkeleton"],
   ]) {
     assert.ok(read(`${segment}/loading.tsx`).includes(skeleton), `${segment} uses its route geometry`);
+  }
+});
+
+test("intercepted form routes keep loading inside the form dialog", () => {
+  const slot = "dashboard/@formDialog";
+  assert.equal(existsSync(join(APP_DIR, slot, "loading.tsx")), false);
+  assert.equal(existsSync(join(APP_DIR, slot, "[...dismiss]/loading.tsx")), false);
+
+  for (const segment of [
+    "(.)members/[memberId]/edit",
+    "(.)memberships/[membershipId]/edit",
+    "(.)memberships/new",
+    "(.)plans/[planId]/edit",
+    "(.)plans/new",
+    "(.)roles/new",
+  ]) {
+    assert.equal(existsSync(join(APP_DIR, slot, segment, "loading.tsx")), false);
+    assert.match(read(`${slot}/${segment}/page.tsx`), /<DashboardFormDialog\b/);
   }
 });
 
