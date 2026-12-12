@@ -49,9 +49,11 @@ export type DeactivateStaffOutcome = {
 export type CreateStaffMember = {
   displayName: string;
   email: string;
-  customRoleId: string;
   siteIds: string[];
-};
+} & ({ customRoleId: string; rolePreset?: never } | {
+  rolePreset: 'cashier';
+  customRoleId?: never;
+});
 
 export type CreateStaffMemberOutcome = {
   operationId: string;

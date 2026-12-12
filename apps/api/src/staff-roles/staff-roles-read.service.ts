@@ -30,6 +30,7 @@ import {
   permissionRequirementFor,
 } from './permission-metadata.js';
 import type { StaffRoleQuery } from './staff-roles.validation.js';
+import { cashierRolePreset } from './cashier-role-preset.js';
 
 type StaffRoleRow = typeof staffRoles.$inferSelect;
 
@@ -205,7 +206,7 @@ export class StaffRolesReadService {
         limitation: requirement.limitation,
       };
     });
-    return { catalogVersion: PERMISSION_CATALOG_VERSION, items };
+    return { catalogVersion: PERMISSION_CATALOG_VERSION, items, cashierPreset: cashierRolePreset };
   }
 
   private async loadPermissions(

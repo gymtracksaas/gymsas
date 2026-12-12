@@ -13,6 +13,10 @@ Machine-validated OpenAPI specifications live in:
 - [demo-requests-api.yaml](demo-requests-api.yaml)
 - [admin-organizations-api.yaml](admin-organizations-api.yaml)
 
+## Staff creation
+
+An Owner can submit `rolePreset: "cashier"` in place of `customRoleId` to `POST /staff`, with at least one site from the active organization. The staff role catalog exposes the preset name and permission keys for review before submission. Staff creation reuses a matching Caissier role. A same-name role with different grants or an unavailable required action causes a conflict. The preset grants member and membership reads and creation, plan reads, period reads and generation, and cash collection.
+
 ## Member search
 
 Member search accepts an exact displayed member number, case-insensitively, alongside the existing name and phone prefix search. The organization and site scope still applies.

@@ -43,6 +43,9 @@ import type {
 import { loadActiveSiteIds, toStaffMember } from './staff-membership.js';
 import { bindStaffAdminScope } from './staff-scope.js';
 import { staffAssignmentRolePairFingerprint } from './staff-assignment.validation.js';
+import { isImplementedAction } from '../authorization/implemented-actions.js';
+import { cashierRolePreset, matchesCashierRole } from '../staff-roles/cashier-role-preset.js';
+import { insertStaffRole } from '../staff-roles/staff-roles-write.service.js';
 
 type StaffMembershipRow = typeof staffMemberships.$inferSelect;
 
@@ -124,31 +127,17 @@ export class StaffWriteService {
         const [org] = (await tx.execute(
           sql`SELECT name FROM app.organizations WHERE id = ${scope.organizationId}`,
         )) as unknown as Array<{ name: string }>;
-        const [role] = await tx
-          .select({ id: staffRoles.id })
-          .from(staffRoles)
-          .where(
-            and(
-              eq(staffRoles.id, input.customRoleId),
-              eq(staffRoles.organizationId, scope.organizationId),
-            ),
-          )
-          .limit(1);
-        if (!role) throw new CustomerDomainError('NOT_FOUND');
-        if (input.siteIds.length) {
-          const activeSites = await tx
-            .select({ id: sites.id })
-            .from(sites)
-            .where(and(eq(sites.organizationId, scope.organizationId)));
-          const available = new Set(activeSites.map((site) => site.id));
-          if (input.siteIds.some((id) => !available.has(id)))
-            throw new CustomerDomainError('VALIDATION_ERROR');
-        }
+        await this.assertAssignmentSites(tx, scope.organizationId, input.siteIds);
+        const roleId = input.customRoleId;
+        if (roleId) await this.assertStaffRoleExists(tx, scope.organizationId, roleId);
         const [priorEmail] = (await tx.execute(
           sql`SELECT private.staff_email_has_membership(${input.email}) AS present`,
         )) as unknown as Array<{ present: boolean }>;
         if (priorEmail?.present)
           throw new CustomerDomainError('BUSINESS_CONFLICT');
+        const customRoleId = roleId ?? await this.resolveCashierRole(
+          tx, audit, user.id, scope.organizationId, input.siteIds,
+        );
         const [row] = await tx
           .insert(staffProvisioningOperations)
           .values({
@@ -160,7 +149,7 @@ export class StaffWriteService {
             requestFingerprint,
             displayName: input.displayName,
             contactEmail: input.email,
-            customRoleId: input.customRoleId,
+            customRoleId,
             siteIds: input.siteIds,
             status: 'reserved',
           })
@@ -173,7 +162,7 @@ export class StaffWriteService {
           resourceId: operationId,
           metadata: {
             siteCount: input.siteIds.length,
-            customRoleId: input.customRoleId,
+            customRoleId,
           },
         });
         return {
@@ -414,30 +403,19 @@ export class StaffWriteService {
             deliveryIntentId: null,
           };
         }
-        const [role] = await tx
-          .select({ id: staffRoles.id })
-          .from(staffRoles)
-          .where(
-            and(
-              eq(staffRoles.id, current.customRoleId),
-              eq(staffRoles.organizationId, scope.organizationId),
-            ),
-          )
-          .limit(1);
-        if (!role) throw new CustomerDomainError('NOT_FOUND');
+        if (input.rolePreset === 'cashier') {
+          const role = await this.loadAssignmentRole(tx, scope.organizationId, current.customRoleId);
+          if (!role || !matchesCashierRole(role.storedKeys) ||
+            !matchesCashierRole(role.effectivePermissions))
+            throw new CustomerDomainError('BUSINESS_CONFLICT');
+        } else {
+          await this.assertStaffRoleExists(tx, scope.organizationId, current.customRoleId);
+        }
         const [org] = (await tx.execute(
           sql`SELECT name FROM app.organizations WHERE id = ${scope.organizationId} AND status = 'active'`,
         )) as unknown as Array<{ name: string }>;
         if (!org) throw new CustomerDomainError('ORGANIZATION_NOT_ACTIVE');
-        if (current.siteIds.length) {
-          const active = await tx
-            .select({ id: sites.id })
-            .from(sites)
-            .where(eq(sites.organizationId, scope.organizationId));
-          const set = new Set(active.map((s) => s.id));
-          if (current.siteIds.some((id) => !set.has(id)))
-            throw new CustomerDomainError('VALIDATION_ERROR');
-        }
+        await this.assertAssignmentSites(tx, scope.organizationId, current.siteIds);
         await tx.execute(
           sql`UPDATE private.staff_provisioning_operations SET status = 'principal_created', auth_user_id = ${current.reservedPrincipalId} WHERE id = ${current.id}`,
         );
@@ -1039,6 +1017,48 @@ export class StaffWriteService {
     `);
   }
 
+  private async assertStaffRoleExists(
+    tx: DatabaseTransaction,
+    organizationId: string,
+    roleId: string,
+  ): Promise<void> {
+    const [role] = await tx.select({ id: staffRoles.id }).from(staffRoles)
+      .where(and(eq(staffRoles.organizationId, organizationId), eq(staffRoles.id, roleId)))
+      .limit(1);
+    if (!role) throw new CustomerDomainError('NOT_FOUND');
+  }
+
+  private async resolveCashierRole(
+    tx: DatabaseTransaction,
+    audit: AdminAuditService,
+    actorAuthUserId: string,
+    organizationId: string,
+    siteIds: readonly string[],
+  ): Promise<string> {
+    if (siteIds.length === 0) throw new CustomerDomainError('VALIDATION_ERROR');
+    if (cashierRolePreset.permissionKeys.some((key) =>
+      !permissionCatalog[key].grantable || !isImplementedAction(key) || !this.rollout.isActionEnabled(key),
+    )) throw new CustomerDomainError('BUSINESS_CONFLICT');
+
+    const [existing] = await tx.select({ id: staffRoles.id }).from(staffRoles)
+      .where(and(
+        eq(staffRoles.organizationId, organizationId),
+        sql`lower(btrim(${staffRoles.name})) = lower(${cashierRolePreset.name})`,
+      ))
+      .limit(1);
+    if (existing) {
+      const role = await this.loadAssignmentRole(tx, organizationId, existing.id);
+      if (!role || !matchesCashierRole(role.storedKeys))
+        throw new CustomerDomainError('BUSINESS_CONFLICT');
+      return existing.id;
+    }
+    const role = await insertStaffRole(tx, audit, actorAuthUserId, organizationId, {
+      name: cashierRolePreset.name,
+      permissions: [...cashierRolePreset.permissionKeys],
+    });
+    return role.id;
+  }
+
   private async assertAssignmentSites(
     tx: DatabaseTransaction,
     organizationId: string,
@@ -1048,7 +1068,7 @@ export class StaffWriteService {
     const rows = await tx
       .select({ id: sites.id })
       .from(sites)
-      .where(eq(sites.organizationId, organizationId));
+      .where(and(eq(sites.organizationId, organizationId), inArray(sites.id, siteIds)));
     const available = new Set(rows.map((row) => row.id));
     if (siteIds.some((siteId) => !available.has(siteId)))
       throw new CustomerDomainError('VALIDATION_ERROR');

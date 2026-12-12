@@ -709,3 +709,71 @@ defaultActionsTest("a role without cash permission is sent to the Owner instead 
   await expect(page.getByRole("link", { name: "Back to dashboard" })).toBeVisible();
   await expect(page.getByRole("link", { name: "Back to Members" })).toBeVisible();
 });
+
+defaultActionsTest("cashier preset provisions two staff with one restricted role", async ({ page, request, acceptance }) => {
+  const organization = randomUUID();
+  const siteA = randomUUID();
+  const siteB = randomUUID();
+  const planId = randomUUID();
+  const { owner } = JOURNEY_FIXTURES;
+  const { harness, auth, mail } = acceptance;
+  harness.adminSql(`
+    INSERT INTO app.organizations(id,name,slug,status) VALUES ('${organization}','Cashier gym','cashier-${organization}','active');
+    INSERT INTO app.staff_memberships(organization_id,auth_user_id,role) VALUES ('${organization}','${owner.userId}','owner');
+    INSERT INTO app.sites(id,organization_id,name) VALUES ('${siteA}','${organization}','Site A'), ('${siteB}','${organization}','Site B');
+    INSERT INTO app.membership_plans(id,organization_id,name,duration_months,price) VALUES ('${planId}','${organization}','Monthly',1,300);
+  `);
+  const roles = () => harness.queryRows(`SELECT id FROM app.staff_roles WHERE organization_id='${organization}'`);
+  await signIn(page, owner);
+  await page.goto(`/dashboard/staff?organization=${organization}`);
+  await page.getByLabel("Custom role").selectOption("cashier");
+  await expect(page.getByText(/Permet de créer la période/)).toBeVisible();
+  await expect(page.getByRole("button", { name: "Create staff account" })).toBeDisabled();
+  await page.getByLabel("Site A", {exact:true}).check();
+  await page.getByRole("button", {name:"Cancel",exact:true}).click();
+  expect(roles()).toEqual([]);
+  const own = { authorization: `Bearer ${auth.tokenFor(owner)}`, "x-organization-id": organization };
+  const create = (email: string) => request.post(`${LOCAL_API_URL}/staff`, {
+    headers: {...own, "idempotency-key": randomUUID()},
+    data: {email, displayName:"Cashier", rolePreset:"cashier", siteIds:[siteA]},
+  });
+  const email = `cashier-${randomUUID()}@example.test`;
+  const results = await Promise.all([create(email), create(`second-${randomUUID()}@example.test`)]);
+  for (const response of results) expect(await response.json()).toMatchObject({status:"provisioned"});
+  expect(roles()).toHaveLength(1);
+  const [row] = harness.queryRows(`SELECT auth_user_id FROM private.staff_provisioning_operations WHERE organization_id='${organization}' AND contact_email='${email}'`);
+  const identity = {email, userId:String(row?.auth_user_id)};
+  await signOut(page);
+  const temporary = mail.credentialFor(email);
+  await signIn(page, identity, temporary);
+  await page.getByLabel("Current temporary password").fill(temporary);
+  const replacement = `Changed-${randomUUID()}!`;
+  await page.getByLabel("New password",{exact:true}).fill(replacement);
+  await page.getByLabel("Confirm new password").fill(replacement);
+  await page.getByRole("button",{name:"Change password"}).click();
+  await expect(page.getByText("Password changed. Sign in again with your new password.")).toBeVisible();
+  const [gate] = harness.queryRows(`SELECT floor(extract(epoch FROM invalid_before)) AS cutoff FROM private.credential_gates WHERE auth_user_id='${identity.userId}'`);
+  await expect.poll(() => Math.floor(Date.now()/1000)).toBeGreaterThan(Number(gate?.cutoff));
+  const headers = {authorization:`Bearer ${auth.tokenFor(identity)}`, "x-organization-id": organization};
+  const post = (path:string, data:Record<string,unknown>) => request.post(LOCAL_API_URL+path,{headers:{...headers,"idempotency-key":randomUUID()},data});
+  const sale = {siteId:siteA,firstName:"Test",lastName:"Cashier",planId};
+  const registered = await post("/members/register-and-collect",sale);
+  expect(registered.ok()).toBe(true);
+  const registration = await registered.json();
+  expect(registration.receipt.paymentId).toBeTruthy();
+  const renewal = `/membership-deadlines/${registration.membership.id}/renewal`;
+  const options = await request.get(LOCAL_API_URL+renewal,{headers});
+  const {defaultStart} = await options.json();
+  const renewed = await post(renewal,{planId,startDate:defaultStart,endDate:renewalEnd(defaultStart),price:"300.00",collectCash:true});
+  expect((await renewed.json()).receipt.paymentId).toBeTruthy();
+  expect([403,404]).toContain((await post("/members/register-and-collect",{...sale,siteId:siteB})).status());
+  for (const path of ["/payments","/payments/summary","/staff","/staff-roles"]) {
+    expect((await request.get(LOCAL_API_URL+path,{headers})).status()).toBe(403);
+  }
+  expect((await post(`/payments/${registration.receipt.paymentId}/reversals`,{reason:"Fixture"})).status()).toBe(403);
+  const role = roles()[0];
+  harness.adminSql(`DELETE FROM app.staff_role_permissions WHERE staff_role_id='${role.id}' AND permission_key='payments.collect'`);
+  expect((await create(`conflict-${randomUUID()}@example.test`)).status()).toBe(409);
+  expect(roles()).toEqual([role]);
+  expect(harness.queryRows(`SELECT 1 FROM app.staff_role_permissions WHERE staff_role_id='${role.id}' AND permission_key='payments.collect'`)).toEqual([]);
+});

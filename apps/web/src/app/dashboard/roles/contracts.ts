@@ -101,6 +101,7 @@ export interface StaffRolePermission {
 export interface StaffRolePermissionCatalog {
   catalogVersion: number;
   items: StaffRolePermission[];
+  cashierPreset?: { name: string; permissionKeys: string[] };
 }
 
 /**
@@ -251,7 +252,19 @@ export const validateStaffRolePermissionCatalog: ResponseValidator<StaffRolePerm
       limitation: item.limitation as string | null,
     });
   }
-  return { catalogVersion: record.catalogVersion, items };
+  if (record.cashierPreset === undefined) return { catalogVersion: record.catalogVersion, items };
+  const preset: unknown = record.cashierPreset;
+  if (!preset || typeof preset !== "object" || !("name" in preset) ||
+      !text(preset.name) || !preset.name.trim() || !("permissionKeys" in preset) ||
+      !Array.isArray(preset.permissionKeys) || !preset.permissionKeys.every(text) ||
+      preset.permissionKeys.length === 0 ||
+      new Set(preset.permissionKeys).size !== preset.permissionKeys.length) {
+    throw new Error("Invalid cashier role preset");
+  }
+  return { catalogVersion: record.catalogVersion, items, cashierPreset: {
+    name: preset.name,
+    permissionKeys: [...preset.permissionKeys],
+  } };
 };
 
 export function staffRoleResponseValidator(

@@ -48,13 +48,16 @@ export async function createStaffAction(_state: CreateStaffState, data: FormData
     organizationId,
     method: "POST",
     idempotencyKey,
-    body: { displayName, email, customRoleId, siteIds },
+    body: { displayName, email, ...(customRoleId === "cashier" ? { rolePreset: "cashier" } : { customRoleId }), siteIds },
     validateResponse: validateCreateStaffOutcome,
     authorizeOrganization: (organization) => organization.role === "owner" && organization.status === "active",
   });
   if (!result.ok) {
     if (result.failure === "uncertain-mutation") {
       return { ...preserved, outcomeUnknown: true, message: "The result is unknown. Retry reconciliation with the same details to safely resolve this request." };
+    }
+    if (customRoleId === "cashier" && result.failure === "conflict") {
+      return { ...preserved, message: "Creation conflict. Check for an existing account, a Caissier role with different rights, or a disabled permission." };
     }
     return { ...preserved, message: staffFailureMessage(result.failure) };
   }

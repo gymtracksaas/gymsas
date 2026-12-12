@@ -205,7 +205,7 @@ def validate_customer():
     # --- exact path set, no /v1 -------------------------------------------------
     paths = sorted(doc["paths"])
     expected = sorted([
-        "/members", "/members/{memberId}", "/members/register-and-collect",
+        "/staff", "/members", "/members/{memberId}", "/members/register-and-collect",
         "/membership-plans", "/membership-plans/{planId}",
         "/memberships", "/memberships/{membershipId}",
         "/dashboard-overview", "/membership-deadlines", "/membership-deadlines/export",
@@ -235,14 +235,15 @@ def validate_customer():
             for required in ("400", "401", "403", "500", "503"):
                 check(required in responses, f"{label}: missing {required}")
             if method == "post":
-                check("201" in responses, f"{label}: missing 201")
+                success_code = "200" if path == "/staff" else "201"
+                check(success_code in responses, f"{label}: missing {success_code}")
             if method == "patch" or (method == "get" and "{" in path):
                 check("404" in responses, f"{label}: missing 404")
             if method in ("post", "patch"):
                 check("409" in responses, f"{label}: missing 409")
                 check(op["requestBody"]["required"] is True,
                       f"{label}: requestBody not required")
-    check(ops == 16, f"expected 16 operations, found {ops}")
+    check(ops == 17, f"expected 17 operations, found {ops}")
 
     # --- query allowlists --------------------------------------------------------
     def params(path, method):

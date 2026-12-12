@@ -193,6 +193,51 @@ paths:
         "409": *conflict
         "500": *internal
         "503": *unavailable
+  /staff:
+    parameters:
+      - $ref: "#/components/parameters/Organization"
+      - $ref: "#/components/parameters/IdempotencyKey"
+    post:
+      operationId: createStaff
+      description: Owner creates a staff account with one custom role or the Caissier preset. Preset creation requires all eight actions to be active, and verifies the selected sites within the organization.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [displayName, email, siteIds]
+              properties:
+                displayName: { type: string, minLength: 1, maxLength: 120 }
+                email: { type: string, format: email, maxLength: 254 }
+                rolePreset: { const: cashier }
+                customRoleId: { type: string, format: uuid }
+                siteIds: { type: array, uniqueItems: true, items: { type: string, format: uuid } }
+              oneOf:
+                - required: [customRoleId]
+                - required: [rolePreset]
+                  properties: { siteIds: { minItems: 1 } }
+              not: { required: [rolePreset, customRoleId] }
+      responses:
+        "200":
+          description: Staff provisioning outcome. Reuse the same key and input for reconciliation.
+          headers: *cache
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [operationId, status]
+                properties:
+                  operationId: { type: string, format: uuid }
+                  status: { enum: [provisioned, reconciliation_required] }
+        "400": *bad
+        "401": *unauth
+        "403": *forbidden
+        "404": { $ref: "#/components/responses/NotFound" }
+        "409": *conflict
+        "500": *internal
+        "503": *unavailable
   /membership-plans:
     parameters:
       - $ref: "#/components/parameters/Organization"

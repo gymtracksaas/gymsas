@@ -1,4 +1,3 @@
-import { createHash } from 'node:crypto';
 import { bodyRecord, required } from '../customer-domain/validation/body.js';
 import { invalidRequest } from '../customer-domain/errors/customer-domain.error.js';
 import { uuid } from '../customer-domain/validation/scalars.js';
@@ -9,9 +8,10 @@ export function createStaffMember(value: unknown): CreateStaffMember {
     'displayName',
     'email',
     'customRoleId',
+    'rolePreset',
     'siteIds',
   ]);
-  required(body, ['displayName', 'email', 'customRoleId', 'siteIds']);
+  required(body, ['displayName', 'email', 'siteIds']);
   if (
     typeof body.displayName !== 'string' ||
     body.displayName.trim().length < 1 ||
@@ -27,14 +27,13 @@ export function createStaffMember(value: unknown): CreateStaffMember {
   if (!Array.isArray(body.siteIds)) invalidRequest();
   const sites = body.siteIds.map(uuid);
   if (new Set(sites).size !== sites.length) invalidRequest();
-  return {
-    displayName: body.displayName.trim(),
-    email: body.email.trim().toLowerCase(),
-    customRoleId: uuid(body.customRoleId),
-    siteIds: sites.sort(),
-  };
-}
-
-function staffRequestFingerprint(input: CreateStaffMember): string {
-  return createHash('sha256').update(JSON.stringify(input)).digest('hex');
+  const displayName = body.displayName.trim();
+  const email = body.email.trim().toLowerCase();
+  const siteIds = sites.sort();
+  if ('rolePreset' in body) {
+    if (body.rolePreset !== 'cashier' || 'customRoleId' in body || siteIds.length === 0)
+      invalidRequest();
+    return { displayName, email, rolePreset: 'cashier', siteIds };
+  }
+  return { displayName, email, customRoleId: uuid(body.customRoleId), siteIds };
 }

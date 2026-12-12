@@ -78,7 +78,7 @@ export default async function StaffPage({ searchParams }: { searchParams: Promis
         <Card className="gap-3 rounded-2xl p-5">
           <section aria-labelledby="create-staff-title" className="flex flex-col gap-3">
             <h2 className="text-lg font-semibold" id="create-staff-title">Create staff account</h2>
-            <p className="text-sm leading-relaxed text-muted-foreground">Assign exactly one custom role. A staff member must change their temporary password within 72 hours. Owners cannot resend credentials themselves.</p>
+            <p className="text-sm leading-relaxed text-muted-foreground">Choose Caissier or an existing custom role. A staff member must change their temporary password within 72 hours. Owners cannot resend credentials themselves.</p>
             <Suspense fallback={<p className="text-sm text-muted-foreground" role="status">Loading custom roles…</p>}>
               <CreateStaffRoleOptions organization={result.organization} options={roles} />
             </Suspense>
@@ -161,8 +161,9 @@ async function CreateStaffRoleOptions({ organization, options }: {
   if (!roles?.ok) {
     return <p className="text-sm text-warning-foreground" role="status">Custom roles are unavailable right now; retry loading Staff to create an account.</p>;
   }
-  if (roles.data.items.length === 0) {
+  const { cashierPreset } = roles.data.catalog;
+  if (roles.data.items.length === 0 && !cashierPreset) {
     return <p className="text-sm text-muted-foreground">Create a custom role first in <Link className={INLINE_LINK_CLASS} href={`/dashboard/roles?organization=${encodeURIComponent(organization.id)}`} prefetch={false}>Roles</Link>.</p>;
   }
-  return <CreateStaffForm action={createStaffAction} organizationId={organization.id} sites={organization.sites} roles={roles.data.items} idempotencyKey={randomUUID()} />;
+  return <CreateStaffForm action={createStaffAction} organizationId={organization.id} sites={organization.sites} catalog={roles.data.catalog} roles={roles.data.items} idempotencyKey={randomUUID()} />;
 }

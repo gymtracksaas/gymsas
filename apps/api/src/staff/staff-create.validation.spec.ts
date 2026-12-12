@@ -20,6 +20,14 @@ describe('createStaffMember', () => {
     });
   });
 
+  it('accepts the cashier preset only with sites and without a custom role', () => {
+    const preset = { displayName: body.displayName, email: body.email, siteIds: body.siteIds, rolePreset: 'cashier' };
+    expect(createStaffMember(preset)).toMatchObject({ rolePreset: 'cashier', siteIds: [...body.siteIds].sort() });
+    expect(() => createStaffMember({ ...preset, siteIds: [] })).toThrow();
+    expect(() => createStaffMember({ ...preset, customRoleId: body.customRoleId })).toThrow();
+    expect(() => createStaffMember({ ...preset, rolePreset: 'owner' })).toThrow();
+  });
+
   it('sorts sites and rejects duplicate or extra authority fields', () => {
     expect(createStaffMember(body).siteIds).toEqual([...body.siteIds].sort());
     expect(() =>

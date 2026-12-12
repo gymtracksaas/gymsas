@@ -132,4 +132,5 @@ export type StaffRolePermission = {
 export type StaffRolePermissionCatalog = {
   catalogVersion: number;
   items: StaffRolePermission[];
+  cashierPreset: { name: string; permissionKeys: readonly PermissionKey[] };
 };

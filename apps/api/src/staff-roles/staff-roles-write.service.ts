@@ -4,7 +4,7 @@ import { and, eq, sql, type SQL } from 'drizzle-orm';
 import type { AuthenticatedUser } from '../auth/auth-user.js';
 import { PERMISSION_CATALOG_VERSION } from '../authorization/permission-catalog.js';
 import { AdminAuditService } from '../admin-provisioning/admin-audit.service.js';
-import { DatabaseService } from '../database/database.service.js';
+import { DatabaseService, type DatabaseTransaction } from '../database/database.service.js';
 import { CustomerDomainError } from '../customer-domain/errors/customer-domain.error.js';
 import { translateCustomerDatabaseError } from '../customer-domain/errors/database-errors.js';
 import { withCustomerWrite } from '../customer-domain/scope/customer-scope.js';
@@ -84,6 +84,60 @@ function canonicalStaffImpact(value: unknown): string | null {
   return JSON.stringify(rows);
 }
 
+export async function insertStaffRole(
+  tx: DatabaseTransaction,
+  audit: AdminAuditService,
+  actorAuthUserId: string,
+  organizationId: string,
+  input: CreateStaffRole,
+): Promise<StaffRoleDefinition> {
+  const [inserted] = await tx.execute(
+    staffRoleInsert(
+      organizationId,
+      input.name,
+      PERMISSION_CATALOG_VERSION,
+    ),
+  );
+  const roleId = inserted?.['id'];
+  const storedName = inserted?.['name'];
+  const storedVersion = inserted?.['catalog_version'];
+  const createdAt = inserted?.['created_at'];
+  if (
+    typeof roleId !== 'string' ||
+    typeof storedName !== 'string' ||
+    typeof storedVersion !== 'number' ||
+    typeof createdAt !== 'string' ||
+    !Number.isFinite(Date.parse(createdAt))
+  ) {
+    throw new CustomerDomainError('INTERNAL_ERROR');
+  }
+
+  const grants = staffRolePermissionInsert(roleId, input.permissions);
+  if (grants !== null) await tx.execute(grants);
+
+  await audit.record(tx, {
+    actorAuthUserId: actorAuthUserId,
+    eventType: 'staff_role.created',
+    organizationId: organizationId,
+    resourceType: 'staff_role',
+    resourceId: roleId,
+    metadata: {
+      name: storedName,
+      catalogVersion: storedVersion,
+      permissions: input.permissions,
+    },
+  });
+
+  return {
+    id: roleId,
+    organizationId: organizationId,
+    name: storedName,
+    catalogVersion: storedVersion,
+    permissions: input.permissions,
+    createdAt,
+  };
+}
+
 /**
  * Owner role creation (GYM-82).
  *
@@ -121,51 +175,7 @@ export class StaffRolesWriteService {
         user,
         { organizationHeader: organizationId, resource: 'staff' },
         async (tx, scope) => {
-          const [inserted] = await tx.execute(
-            staffRoleInsert(
-              scope.organizationId,
-              input.name,
-              PERMISSION_CATALOG_VERSION,
-            ),
-          );
-          const roleId = inserted?.['id'];
-          const storedName = inserted?.['name'];
-          const storedVersion = inserted?.['catalog_version'];
-          const createdAt = inserted?.['created_at'];
-          if (
-            typeof roleId !== 'string' ||
-            typeof storedName !== 'string' ||
-            typeof storedVersion !== 'number' ||
-            typeof createdAt !== 'string' ||
-            !Number.isFinite(Date.parse(createdAt))
-          ) {
-            throw new CustomerDomainError('INTERNAL_ERROR');
-          }
-
-          const grants = staffRolePermissionInsert(roleId, input.permissions);
-          if (grants !== null) await tx.execute(grants);
-
-          await this.audit.record(tx, {
-            actorAuthUserId: user.id,
-            eventType: 'staff_role.created',
-            organizationId: scope.organizationId,
-            resourceType: 'staff_role',
-            resourceId: roleId,
-            metadata: {
-              name: storedName,
-              catalogVersion: storedVersion,
-              permissions: input.permissions,
-            },
-          });
-
-          return {
-            id: roleId,
-            organizationId: scope.organizationId,
-            name: storedName,
-            catalogVersion: storedVersion,
-            permissions: input.permissions,
-            createdAt,
-          };
+          return insertStaffRole(tx, this.audit, user.id, scope.organizationId, input);
         },
       );
     } catch (error) {
