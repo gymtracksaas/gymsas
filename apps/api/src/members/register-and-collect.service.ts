@@ -1,5 +1,5 @@
 import { Injectable } from '@nestjs/common';
-import { and, asc, eq, sql } from 'drizzle-orm';
+import { and, eq, sql } from 'drizzle-orm';
 import type { AuthenticatedUser } from '../auth/auth-user.js';
 import { RbacRolloutState } from '../authorization/rbac-rollout.js';
 import { toMember, toMembership } from '../customer-domain/index.js';
@@ -15,12 +15,12 @@ import {
 import { bodyRecord, required } from '../customer-domain/validation/body.js';
 import * as scalar from '../customer-domain/validation/scalars.js';
 import { DatabaseService, type DatabaseTransaction } from '../database/database.service.js';
-import { customers, membershipPeriods, membershipPlans, memberships, sites } from '../database/schema/index.js';
+import { customers, membershipPlans, sites } from '../database/schema/index.js';
 import { cashPin, cashGateApplies, recordCashPayment, withCashGate } from '../payments/cash-code.js';
 import { addCalendarDays, calendarAnniversary, conflict, siteDate } from '../payments/calendar.js';
 import { recordCommand, replay } from '../payments/idempotency.js';
-import { insertPeriod } from '../payments/period-command.js';
-import { readCashReceipt, type CashReceipt } from '../payments/receipt.js';
+import { createInitialPeriod } from '../payments/period-command.js';
+import { readCashResult, type CashReceipt } from '../payments/receipt.js';
 import { idempotencyKey } from '../payments/validation.js';
 import { insertScopedMembership } from '../memberships/memberships-write.service.js';
 
@@ -57,15 +57,6 @@ const registerCoGrants: readonly CustomerPermissionCoGrant[] = [
   { resource: 'memberships', permission: 'periods.read' },
   { resource: 'memberships', permission: 'payments.collect' },
 ];
-
-async function firstPeriodId(tx: DatabaseTransaction, scope: CustomerScope, membershipId: string) {
-  const [period] = await tx.select({ id: membershipPeriods.id }).from(membershipPeriods)
-    .where(and(customerPredicate(scope, membershipPeriods), eq(membershipPeriods.membershipId, membershipId)))
-    .orderBy(asc(membershipPeriods.startsOn))
-    .limit(1);
-  if (!period) conflict();
-  return period.id;
-}
 
 @Injectable()
 export class RegisterAndCollectService {
@@ -149,20 +140,10 @@ export class RegisterAndCollectService {
             status: 'active',
           });
           const free = plan.price === '0.00';
-          const periodCommand = { ...cmd, key: membership.id, operation: 'membership-period.create' };
-          const periodInput = { membershipId: membership.id, periodIndex: 0, exemptReason: free ? 'Free plan' : null };
-          const periodRequest = await replay(tx, periodCommand, periodInput);
-          if (periodRequest.resourceId) conflict();
-          const period = await insertPeriod(tx, scope, periodCommand, periodInput, periodRequest.hash,
-            membership, memberRow.status);
+          const period = await createInitialPeriod(tx, scope, cmd, membership, memberRow.status, free ? 'Free plan' : null);
           if (!free) await recordCashPayment(tx, organizationId, period.id, period.priceMinor, user.id, body.siteId);
           await recordCommand(tx, cmd, previous.hash, 'membership', membership.id);
-          return {
-            member: toMember(memberRow),
-            membership: toMembership(membership),
-            periodId: period.id,
-            receipt: await readCashReceipt(tx, scope, membership.id),
-          };
+          return this.assemble(tx, scope, membership.id);
         });
     } catch (error) {
       throw translateCustomerDatabaseError(error);
@@ -171,17 +152,7 @@ export class RegisterAndCollectService {
 
   private async assemble(tx: DatabaseTransaction, scope: CustomerScope, membershipId: string):
     Promise<RegisterAndCollectResult> {
-    const [membershipRow] = await tx.select().from(memberships)
-      .where(and(customerPredicate(scope, memberships), eq(memberships.id, membershipId)));
-    if (!membershipRow) throw new CustomerDomainError('NOT_FOUND');
-    const [memberRow] = await tx.select().from(customers)
-      .where(and(customerPredicate(scope, customers), eq(customers.id, membershipRow.customerId)));
-    if (!memberRow) throw new CustomerDomainError('NOT_FOUND');
-    return {
-      member: toMember(memberRow),
-      membership: toMembership(membershipRow),
-      periodId: await firstPeriodId(tx, scope, membershipId),
-      receipt: await readCashReceipt(tx, scope, membershipId),
-    };
+    const { member, membership, periodId, receipt } = await readCashResult(tx, scope, membershipId);
+    return { member: toMember(member), membership: toMembership(membership), periodId, receipt };
   }
 }

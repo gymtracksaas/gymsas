@@ -43,7 +43,22 @@ export async function generatePeriod(
   return readPeriod(tx, scope, period.id);
 }
 
-export async function insertPeriod(
+export async function createInitialPeriod(
+  tx: DatabaseTransaction,
+  scope: CustomerScope,
+  command: CommandIdentity,
+  membership: typeof memberships.$inferSelect,
+  memberStatus: string,
+  exemptReason: string | null,
+) {
+  const periodCommand = { ...command, key: membership.id, operation: 'membership-period.create' };
+  const input = { membershipId: membership.id, periodIndex: 0, exemptReason };
+  const previous = await replay(tx, periodCommand, input);
+  if (previous.resourceId !== undefined) conflict();
+  return insertPeriod(tx, scope, periodCommand, input, previous.hash, membership, memberStatus);
+}
+
+async function insertPeriod(
   tx: DatabaseTransaction,
   scope: CustomerScope,
   command: CommandIdentity,

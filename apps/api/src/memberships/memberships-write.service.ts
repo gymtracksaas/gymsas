@@ -55,7 +55,7 @@ function canObserveMembershipCoverage(scope: CustomerScope): boolean {
   return scope.role !== 'custom';
 }
 
-export async function createScopedMembership(tx: DatabaseTransaction, scope: CustomerScope, input: CreateMembership) {
+export async function activeMembershipMember(tx: DatabaseTransaction, scope: CustomerScope, input: CreateMembership) {
   const [member] = await tx
     .select({
       id: customers.id,
@@ -82,6 +82,11 @@ export async function createScopedMembership(tx: DatabaseTransaction, scope: Cus
     throw new CustomerDomainError('BUSINESS_CONFLICT');
   }
 
+  return member;
+}
+
+async function createScopedMembership(tx: DatabaseTransaction, scope: CustomerScope, input: CreateMembership) {
+  await activeMembershipMember(tx, scope, input);
   const [plan] = await tx
     .select({
       id: membershipPlans.id,

@@ -15,12 +15,12 @@ import { bodyRecord } from '../customer-domain/validation/body.js';
 import * as scalar from '../customer-domain/validation/scalars.js';
 import { DatabaseService, type DatabaseTransaction } from '../database/database.service.js';
 import { membershipPeriods, membershipPlans, memberships, sites } from '../database/schema/index.js';
-import { createScopedMembership } from '../memberships/memberships-write.service.js';
+import { activeMembershipMember, insertScopedMembership } from '../memberships/memberships-write.service.js';
 import { cashGateApplies, cashPin, recordCashPayment, withCashGate } from '../payments/cash-code.js';
 import { addCalendarDays, calendarAnniversary, conflict, siteDate } from '../payments/calendar.js';
 import { replay, recordCommand } from '../payments/idempotency.js';
-import { generatePeriod } from '../payments/period-command.js';
-import { readCashReceipt } from '../payments/receipt.js';
+import { createInitialPeriod } from '../payments/period-command.js';
+import { readCashResult } from '../payments/receipt.js';
 import { idempotencyKey } from '../payments/validation.js';
 import { translateCustomerDatabaseError } from '../customer-domain/errors/database-errors.js';
 
@@ -40,14 +40,17 @@ const renewCoGrants: readonly CustomerPermissionCoGrant[] = [
   { resource: 'membership-plans', permission: 'plans.read' },
 ];
 
-async function settled(tx: DatabaseTransaction, scope: CustomerScope, org: string, membershipId: string,
+async function settled(tx: DatabaseTransaction, scope: CustomerScope, membershipId: string,
   collectCash: boolean) {
+  if (collectCash) {
+    const { periodId, receipt } = await readCashResult(tx, scope, membershipId);
+    return { id: membershipId, periodId, receipt };
+  }
   const [period] = await tx.select({ id: membershipPeriods.id }).from(membershipPeriods)
-    .where(and(eq(membershipPeriods.organizationId, org), eq(membershipPeriods.membershipId, membershipId)))
+    .where(and(customerPredicate(scope, membershipPeriods), eq(membershipPeriods.membershipId, membershipId)))
     .orderBy(asc(membershipPeriods.startsOn)).limit(1);
   if (!period) conflict();
-  if (!collectCash) return { id: membershipId, periodId: period.id };
-  return { id: membershipId, periodId: period.id, receipt: await readCashReceipt(tx, scope, membershipId) };
+  return { id: membershipId, periodId: period.id };
 }
 
 function renewOperation(org: string, collectCash: boolean, rbacRollout: RbacRolloutState): CustomerOperation {
@@ -125,30 +128,32 @@ export class RenewalService {
           let request: { resourceId?: string; hash: string } | undefined;
           if (collectCash) {
             request = await replay(tx, requestCmd, requestPayload);
-            if (request.resourceId) return settled(tx, scope, org, request.resourceId, true);
+            if (request.resourceId) return settled(tx, scope, request.resourceId, true);
           }
           const previous = await replay(tx, cmd, payload);
           if (previous.resourceId) {
             if (request) await recordCommand(tx, requestCmd, request.hash, 'membership', previous.resourceId);
-            return settled(tx, scope, org, previous.resourceId, collectCash);
+            return settled(tx, scope, previous.resourceId, collectCash);
           }
           const old = await original(tx, scope, id);
-          const [plan] = await tx.select().from(membershipPlans).where(and(eq(membershipPlans.organizationId, org), eq(membershipPlans.id, planId)));
+          const [plan] = await tx.select().from(membershipPlans).where(and(customerPredicate(scope, membershipPlans), eq(membershipPlans.id, planId)));
           if (!plan || !plan.isActive || plan.price !== payload.price || startDate <= old.endDate ||
             endDate !== addCalendarDays(calendarAnniversary(startDate, plan.durationMonths), -1)) conflict();
           const [overlap] = await tx.select({ id: memberships.id }).from(memberships).where(and(eq(memberships.organizationId, org),
             eq(memberships.customerId, old.customerId), eq(memberships.membershipPlanId, planId), ne(memberships.status, 'cancelled'),
             lte(memberships.startDate, endDate), gte(memberships.endDate, startDate))).limit(1);
           if (overlap) conflict();
-          const next = await createScopedMembership(tx, scope, { memberId: old.customerId, siteId: old.siteId, planId, startDate, endDate, status: 'active' });
+          const renewal = { memberId: old.customerId, siteId: old.siteId, planId, startDate, endDate, status: 'active' } as const;
+          const member = await activeMembershipMember(tx, scope, renewal);
+          const next = await insertScopedMembership(tx, scope, renewal);
           const free = plan.price === '0.00';
-          const period = await generatePeriod(tx, scope, { ...cmd, key: next.id, operation: 'membership-period.create' },
-            { membershipId: next.id, periodIndex: 0, exemptReason: free ? (collectCash ? 'Free plan' : 'Formule gratuite') : null });
-          if (collectCash && !free) await recordCashPayment(tx, org, period.id, period.priceMinor, user.id, period.siteId);
+          const period = await createInitialPeriod(tx, scope, cmd, next, member.status,
+            free ? (collectCash ? 'Free plan' : 'Formule gratuite') : null);
+          if (collectCash && !free) await recordCashPayment(tx, org, period.id, period.priceMinor, user.id, next.siteId);
           await recordCommand(tx, cmd, previous.hash, 'membership', next.id);
           if (request) await recordCommand(tx, requestCmd, request.hash, 'membership', next.id);
           if (!collectCash) return { id: next.id, periodId: period.id };
-          return { id: next.id, periodId: period.id, receipt: await readCashReceipt(tx, scope, next.id) };
+          return settled(tx, scope, next.id, true);
         });
     } catch (error) { throw translateCustomerDatabaseError(error); }
   }

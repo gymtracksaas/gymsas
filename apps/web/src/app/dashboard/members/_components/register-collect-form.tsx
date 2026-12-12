@@ -78,8 +78,15 @@ export function RegisterCollectForm({
   const submittedAt = useRef<number | null>(null);
   useEffect(() => {
     if (state.receipt && submittedAt.current !== null) {
-      performance.measure("gymtrack.registration.receipt", { start: submittedAt.current });
+      const start = submittedAt.current;
       submittedAt.current = null;
+      const name = "gymtrack.registration.receipt";
+      try {
+        performance.clearMeasures(name);
+        performance.measure(name, { start });
+      } catch {
+        return;
+      }
     }
   }, [state.receipt]);
   const pinRef = useRef<HTMLInputElement>(null);
