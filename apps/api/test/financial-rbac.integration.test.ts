@@ -535,22 +535,18 @@ async function visibleColumn(
     expect(await visibleColumn(jwtUsers[principal], 'app.payment_reversals', 'payment_id')).toEqual(expected);
   });
 
-  it('keeps a receipt visible only with its period and payments.read', async () => {
-    const receipts = [paymentAtlasOne, paymentAtlasTwo].sort();
-    for (const [identity, expected] of [
-      [atlasOwner, receipts],
-      [atlasManager, [paymentAtlasOne]],
-      // periods.read alone never reaches the receipt row.
-      [uPeriodsRead, []],
-      [uPaymentsRead, receipts],
-      // payments.read without the periods.read co-grant never reaches it either.
-      [uPaymentsOnly, []],
-      [uNoGrant, []],
-      [uForeign, []],
-      [uZeroSite, []],
-    ] as const) {
-      expect(await visibleColumn(identity, 'app.payments', 'id')).toEqual([...expected]);
-    }
+  const receipts = [paymentAtlasOne, paymentAtlasTwo].sort();
+  it.each([
+    ['owner', receipts],
+    ['manager', [paymentAtlasOne]],
+    ['periodsRead', []],
+    ['paymentsRead', receipts],
+    ['paymentsOnly', []],
+    ['noGrant', []],
+    ['foreign', []],
+    ['zeroSite', []],
+  ] as const)('keeps a receipt visible only with its period and payments.read for %s', async (principal, expected) => {
+    expect(await visibleColumn(jwtUsers[principal], 'app.payments', 'id')).toEqual(expected);
   });
 
   it('never exposes receipt rows to a role that holds periods.read only', async () => {

@@ -1,7 +1,7 @@
 import type { CustomerApiRequester, CustomerApiResult, CustomerFailure } from "@/lib/api/customer-api";
 import type { MeContextOrganization } from "@/lib/api/me-context";
 import { memberResponseValidator, type Member } from "../members/contracts.ts";
-import { canCreateMembershipAtSite, validatePlanPage, type Plan } from "./contracts.ts";
+import { canCreateMembership, canCreateMembershipAtSite, validatePlanPage, type Plan } from "./contracts.ts";
 
 type CreationResult = { ok: true; member: Member; plans: Plan[]; hasMore: boolean; organization: MeContextOrganization } |
   { ok: false; failure: CustomerFailure };
@@ -19,19 +19,22 @@ export async function loadPrefilledCreation(
   request: CustomerApiRequester,
   input: { organizationId: string; memberId: string; siteId: string; planQ: string },
 ): Promise<CreationResult> {
-  const member = await request({
-    path: `/members/${input.memberId}`, organizationId: input.organizationId,
-    validateResponse: memberResponseValidator(input.organizationId, input.memberId),
-  });
+  const query = new URLSearchParams({ limit: "100", offset: "0", isActive: "true" });
+  if (input.planQ) query.set("q", input.planQ);
+  const [member, plans] = await Promise.all([
+    request({
+      path: `/members/${input.memberId}`, organizationId: input.organizationId,
+      validateResponse: memberResponseValidator(input.organizationId, input.memberId),
+    }),
+    request({
+      path: `/membership-plans?${query}`, organizationId: input.organizationId,
+      validateResponse: (value) => validatePlanPage(value, { limit: 100, offset: 0 }),
+      authorizeOrganization: canCreateMembership,
+    }),
+  ]);
   const failure = creationAccess(member, input.siteId);
   if (failure) return { ok: false, failure };
   if (!member.ok) return member;
-  const query = new URLSearchParams({ limit: "100", offset: "0", isActive: "true" });
-  if (input.planQ) query.set("q", input.planQ);
-  const plans = await request({
-    path: `/membership-plans?${query}`, organizationId: input.organizationId,
-    validateResponse: (value) => validatePlanPage(value, { limit: 100, offset: 0 }),
-  });
   if (!plans.ok) return plans;
   if (plans.data.items.some((plan) => plan.organizationId.toLowerCase() !== input.organizationId.toLowerCase() || !plan.isActive)) {
     return { ok: false, failure: "contract-error" };

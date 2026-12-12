@@ -245,6 +245,16 @@ describe('Membership HTTP API through restricted PostgreSQL role', () => {
     }
   });
 
+  it('checks credentials and looks up a missing detail in one identity transaction', async () => {
+    const identity = vi.spyOn(database, 'withIdentity');
+    try {
+      await api().get('/memberships/ffffffff-ffff-4fff-8fff-ffffffffffff').expect(404);
+      expect(identity).toHaveBeenCalledTimes(1);
+    } finally {
+      identity.mockRestore();
+    }
+  });
+
   it('admits a fresh credential through the real gate', async () => {
     const issued = new Date(Date.now() - 60_000);
     const cutoff = new Date(Date.now() - 30_000);

@@ -262,7 +262,7 @@ beforeAll(async () => {
       { provide: RbacRolloutState, useValue: rollout },
       {
         provide: StaffRolesReadService,
-        useValue: new StaffRolesReadService(database, rollout, new CredentialGateService(database)),
+        useValue: new StaffRolesReadService(rollout, new CredentialGateService(database)),
       },
       {
         provide: StaffRolesWriteService,

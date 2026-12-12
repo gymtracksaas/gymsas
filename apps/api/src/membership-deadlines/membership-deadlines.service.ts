@@ -3,8 +3,8 @@ import { and, asc, desc, eq, gt, isNull, lt, lte, ne, sql } from 'drizzle-orm';
 import type { AuthenticatedUser } from '../auth/auth-user.js';
 import { CredentialGateReadException, CredentialGateService } from '../auth/credential-gate.service.js';
 import { RbacRolloutState } from '../authorization/rbac-rollout.js';
-import { CustomerDomainError, withCustomerRead, type Pagination } from '../customer-domain/index.js';
-import { assertCustomerCoGrant, assertCustomerPermission, customerPredicate, isCustomerPermissionEffective, resolveScope, type CustomerScope } from '../customer-domain/scope/customer-scope.js';
+import { CustomerDomainError, type Pagination } from '../customer-domain/index.js';
+import { assertCustomerCoGrant, assertCustomerPermission, customerPredicate, isCustomerPermissionEffective, readCustomerScope, resolveScope, type CustomerScope } from '../customer-domain/scope/customer-scope.js';
 import { translateCustomerDatabaseError } from '../customer-domain/errors/database-errors.js';
 import { DatabaseService, type DatabaseTransaction } from '../database/database.service.js';
 import { customers, membershipPeriods, membershipPlans, memberships, periodSettlements, sites } from '../database/schema/index.js';
@@ -130,7 +130,7 @@ export const deadlineMemberPermission = { resource: 'members', permission: 'memb
 @Injectable()
 export class MembershipDeadlinesService {
   constructor(
-    private readonly database: DatabaseService,
+    database: DatabaseService,
     private readonly rbacRollout: RbacRolloutState = RbacRolloutState.disabled(),
     private readonly credentialGate: CredentialGateService = new CredentialGateService(database),
   ) {}
@@ -167,16 +167,20 @@ export class MembershipDeadlinesService {
     return { items: items.slice(0, page.limit), hasMore: items.length > page.limit };
   }
 
-  export(user: AuthenticatedUser, organizationHeader: unknown, filters: DeadlineFilters) {
-    return withCustomerRead(
-      this.database,
-      user,
-      { organizationHeader, resource: 'membership-deadlines' },
-      async (tx, scope) => {
-        await this.assertSite(tx, scope, filters);
-        return boundedDeadlineExport(deadlineRows(tx, scope, filters, this.rbacRollout));
-      },
-    );
+  async exportForRequest(user: AuthenticatedUser, input: () => { organizationId: string; filters: DeadlineFilters }) {
+    try {
+      return await this.credentialGate.withAllowedIdentityRead(user, async (tx) => {
+        const { organizationId, filters } = input();
+        return readCustomerScope(tx, user, { organizationHeader: organizationId, resource: 'membership-deadlines' }, async (tx, scope) => {
+          await this.assertSite(tx, scope, filters);
+          await tx.execute(sql`SET LOCAL jit = off`);
+          return boundedDeadlineExport(deadlineRows(tx, scope, filters, this.rbacRollout));
+        });
+      });
+    } catch (error) {
+      if (error instanceof CredentialGateReadException) throw new HttpException(error.getResponse(), error.getStatus());
+      throw translateCustomerDatabaseError(error);
+    }
   }
 
   private async assertSite(tx: DatabaseTransaction, scope: CustomerScope, filters: DeadlineFilters) {

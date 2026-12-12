@@ -7,7 +7,7 @@ import { staffMemberships } from '../database/schema/staff-memberships.schema.js
 import { staffRoles } from '../database/schema/staff-roles.schema.js';
 import { CustomerDomainError } from '../customer-domain/errors/customer-domain.error.js';
 import { translateCustomerDatabaseError } from '../customer-domain/errors/database-errors.js';
-import { assertCustomerPermission, resolveScope, withCustomerRead } from '../customer-domain/scope/customer-scope.js';
+import { assertCustomerPermission, readCustomerScope, resolveScope } from '../customer-domain/scope/customer-scope.js';
 import type { StaffMember, StaffPage } from './staff.contracts.js';
 import { loadActiveSiteIds, toStaffMember } from './staff-membership.js';
 import { bindStaffAdminScope, type StaffQuery } from './staff-scope.js';
@@ -29,7 +29,7 @@ function staffSearchPredicate(search: string) {
 @Injectable()
 export class StaffReadService {
   constructor(
-    private readonly database: DatabaseService,
+    database: DatabaseService,
     private readonly credentialGate: CredentialGateService = new CredentialGateService(database),
   ) {}
 
@@ -81,35 +81,43 @@ export class StaffReadService {
 
   async get(
     user: AuthenticatedUser,
-    organizationId: string,
-    staffMembershipId: string,
+    input: () => { organizationId: string; staffMembershipId: string },
   ): Promise<StaffMember> {
-    return withCustomerRead(
-      this.database,
-      user,
-      { organizationHeader: organizationId, resource: 'staff' },
-      async (tx, scope) => {
-        await bindStaffAdminScope(tx, scope);
-        const [row] = await tx
-          .select({ membership: staffMemberships, customRoleName: staffRoles.name })
-          .from(staffMemberships)
-          .leftJoin(staffRoles, eq(staffMemberships.customRoleId, staffRoles.id))
-          .where(
-            and(
-              eq(staffMemberships.organizationId, scope.organizationId),
-              eq(staffMemberships.id, staffMembershipId),
-            ),
-          );
-        // A guessed id from another organization is indistinguishable from an
-        // unknown id: the directory policy only exposes this organization.
-        if (!row) throw new CustomerDomainError('NOT_FOUND');
-        const siteIds = await loadActiveSiteIds(
+    try {
+      return await this.credentialGate.withAllowedIdentityRead(user, async (tx) => {
+        const { organizationId, staffMembershipId } = input();
+        return readCustomerScope(
           tx,
-          scope.organizationId,
-          [row.membership.id],
+          user,
+          {
+            organizationHeader: organizationId,
+            resource: 'staff',
+          },
+          async (tx, scope) => {
+            await bindStaffAdminScope(tx, scope);
+            const [row] = await tx
+              .select({ membership: staffMemberships, customRoleName: staffRoles.name })
+              .from(staffMemberships)
+              .leftJoin(staffRoles, eq(staffMemberships.customRoleId, staffRoles.id))
+              .where(
+                and(
+                  eq(staffMemberships.organizationId, scope.organizationId),
+                  eq(staffMemberships.id, staffMembershipId),
+                ),
+              );
+            if (!row) throw new CustomerDomainError('NOT_FOUND');
+            const siteIds = await loadActiveSiteIds(
+              tx,
+              scope.organizationId,
+              [row.membership.id],
+            );
+            return toStaffMember(row.membership, siteIds.get(row.membership.id) ?? [], row.customRoleName);
+          },
         );
-        return toStaffMember(row.membership, siteIds.get(row.membership.id) ?? [], row.customRoleName);
-      },
-    );
+      });
+    } catch (error) {
+      if (error instanceof CredentialGateReadException) throw new HttpException(error.getResponse(), error.getStatus());
+      throw translateCustomerDatabaseError(error);
+    }
   }
 }

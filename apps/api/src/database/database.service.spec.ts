@@ -1,4 +1,7 @@
-import { RUNTIME_DATABASE_CLIENT_OPTIONS } from './database.service.js';
+import {
+  DatabaseService,
+  RUNTIME_DATABASE_CLIENT_OPTIONS,
+} from './database.service.js';
 
 describe('RUNTIME_DATABASE_CLIENT_OPTIONS', () => {
   it('allows four concurrent connections per Fluid Compute instance', () => {
@@ -31,5 +34,111 @@ describe('RUNTIME_DATABASE_CLIENT_OPTIONS', () => {
       'prepare',
     ]);
     expect('ssl' in RUNTIME_DATABASE_CLIENT_OPTIONS).toBe(false);
+  });
+});
+
+describe('DatabaseService.checkReadiness', () => {
+  const readyRow = {
+    current_user: 'gymtrack_runtime',
+    session_user: 'gymtrack_runtime',
+    rolsuper: false,
+    rolbypassrls: false,
+    organizations_rls: true,
+    business_rls: true,
+    credential_gate_rls: true,
+    role_edit_rls: true,
+    assignment_edit_rls: true,
+    staff_creation_rls: true,
+    onboarding_cutover_allowed: true,
+    owns_business_tables: false,
+    credential_gate_probe_rows: 0,
+    role_revision_probe_rows: 0,
+    role_edit_intent_probe_rows: 0,
+    staff_creation_probe_rows: 0,
+    assignment_revision_probe_rows: 0,
+    assignment_intent_probe_rows: 0,
+  };
+
+  function createService(client: ReturnType<typeof vi.fn>) {
+    const service = Object.create(DatabaseService.prototype) as DatabaseService;
+    (service as unknown as { client: unknown }).client = client;
+    return service;
+  }
+
+  it('runs every schema probe in one batched statement on one client call', async () => {
+    const client = vi.fn(async (..._args: TemplateStringsArray[]) => [readyRow]);
+    const service = createService(client);
+
+    await expect(service.checkReadiness()).resolves.toEqual({
+      connection: 'available',
+      runtimeRoleMatchesSessionUser: true,
+      runtimeRoleBypassesRls: false,
+      organizationsRlsActive: true,
+      runtimeRoleIsExpected: true,
+      runtimeRoleIsSuperuser: false,
+      runtimeRoleOwnsBusinessTables: false,
+      businessTablesRlsActive: true,
+      credentialGateSchemaReady: true,
+      roleEditSchemaReady: true,
+      staffCreationSchemaReady: true,
+      assignmentEditSchemaReady: true,
+    });
+    expect(client).toHaveBeenCalledTimes(1);
+    const statement = String(client.mock.calls[0]?.[0]?.join(' '));
+    expect(statement).toContain('MATERIALIZED');
+    expect(statement).toContain('private.credential_gates');
+    expect(statement).toContain('mutation_generation');
+    expect(statement).toContain('app.staff_roles');
+    expect(statement).toContain('edit_revision');
+    expect(statement).toContain('private.staff_role_edit_intents');
+    expect(statement).toContain('impact_snapshot');
+    expect(statement).toContain('private.staff_provisioning_operations');
+    expect(statement).toContain('app.staff_memberships');
+    expect(statement).toContain('assignment_revision');
+    expect(statement).toContain('private.staff_assignment_edit_intents');
+  });
+
+  it('keeps the onboarding cutover failure when its folded check is false', async () => {
+    const client = vi.fn(async () => [
+      { ...readyRow, onboarding_cutover_allowed: false },
+    ]);
+    const service = createService(client);
+
+    await expect(service.checkReadiness()).rejects.toThrow(
+      'Onboarding cutover schema is unavailable',
+    );
+    expect(client).toHaveBeenCalledTimes(1);
+  });
+
+  it('reports a false staff-creation check instead of throwing', async () => {
+    const client = vi.fn(async () => [
+      { ...readyRow, staff_creation_rls: false },
+    ]);
+    const service = createService(client);
+
+    await expect(service.checkReadiness()).resolves.toMatchObject({
+      staffCreationSchemaReady: false,
+    });
+  });
+
+  it('fails closed when the batched statement returns no role row', async () => {
+    const client = vi.fn(async () => []);
+    const service = createService(client);
+
+    await expect(service.checkReadiness()).rejects.toThrow(
+      'Database readiness query returned no role',
+    );
+  });
+
+  it('propagates a missing-column or revoked-grant failure from the probes', async () => {
+    const client = vi.fn(async () => {
+      throw new Error('permission denied for column mutation_generation');
+    });
+    const service = createService(client);
+
+    await expect(service.checkReadiness()).rejects.toThrow(
+      'permission denied for column mutation_generation',
+    );
+    expect(client).toHaveBeenCalledTimes(1);
   });
 });

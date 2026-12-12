@@ -6,7 +6,6 @@ import {
   CredentialGateReadException,
   CredentialGateService,
 } from '../auth/credential-gate.service.js';
-import type { PermissionKey } from '../authorization/permission-catalog.js';
 import { RbacRolloutState } from '../authorization/rbac-rollout.js';
 import {
   DatabaseService,
@@ -24,49 +23,14 @@ import {
   assertCustomerPermission,
   customerPredicate,
   resolveScope,
-  withCustomerRead,
-  type CustomerResource,
   type CustomerScope,
 } from '../customer-domain/scope/customer-scope.js';
+import { organizationHeader, uuid } from '../customer-domain/validation/scalars.js';
 import { CustomerDomainError } from '../customer-domain/errors/customer-domain.error.js';
 import { translateCustomerDatabaseError } from '../customer-domain/errors/database-errors.js';
 import { bindStaffAdminScope } from '../staff/staff-scope.js';
 import { runObservedDatabaseTransaction } from '../telemetry/telemetry.database.js';
 import type { FinancialQuery, PaymentQuery, PaymentState } from './validation.js';
-
-/**
- * The catalogue binding of one financial read (GYM-93).
- *
- * `permission` is the exact action the route exists for. `alsoRequire` is the
- * same-resource co-grant: an action this read needs on its own resource in
- * order to be able to answer at all.
- *
- * The bindings are source-backed:
- *
- * - The two period reads report on `app.membership_periods` only, so they need
- *   `periods.read` and nothing else.
- * - The two payment reads inner-join `app.membership_periods`, whose SELECT
- *   policy is separately enforced on `periods.read`. Without that co-grant the
- *   payment list would silently become an empty success. The state a payment
- *   read reports is derived from `app.period_settlements`, whose visibility
- *   follows `periods.read` as well, so a role that cannot see the periods
- *   must not be told a period is unpaid or that a reversal is absent.
- *
- * A missing grant is a FORBIDDEN denial. It must never degrade into an empty
- * list, a false `unpaid` state, a false absent reversal or a false
- * NOT_FOUND.
- *
- * `payments.read` is therefore the primary action of a payment read and
- * `periods.read` is only its co-grant; the period reads keep `periods.read`
- * as their primary action. Neither read declares `periods.read` as a
- * substitute primary action for the other.
- */
-type FinancialReadBinding = {
-  resource: CustomerResource;
-  permission: PermissionKey;
-  alsoRequire?: PermissionKey;
-  siteId?: string;
-};
 
 export function periodState() {
   return sql<PaymentState>`CASE
@@ -573,7 +537,7 @@ async function summaryRows(
 @Injectable()
 export class FinancialReadService {
   constructor(
-    private readonly database: DatabaseService,
+    database: DatabaseService,
     private readonly rbacRollout: RbacRolloutState = RbacRolloutState.disabled(),
     private readonly credentialGate: CredentialGateService = new CredentialGateService(
       database,
@@ -585,12 +549,27 @@ export class FinancialReadService {
     organizationId: string,
     query: FinancialQuery,
   ) {
-    return this.read(
-      user,
-      organizationId,
-      { resource: 'memberships', permission: 'periods.read' },
-      async (tx, scope) =>
-        page(
+    return this.periodsForRequest(user, () => ({
+      organizationId: organizationHeader(organizationId),
+      query,
+    }));
+  }
+
+  async periodsForRequest(
+    user: AuthenticatedUser,
+    input: () => { organizationId: string; query: FinancialQuery },
+  ) {
+    try {
+      return await this.credentialGate.withAllowedIdentityRead(user, async (tx) => {
+        const { organizationId, query } = input();
+        const scope = await resolveScope(tx, user.id, organizationId);
+        assertCustomerPermission(
+          scope,
+          { resource: 'memberships', permission: 'periods.read' },
+          false,
+          this.rbacRollout,
+        );
+        return page(
           (
             await periodRows(tx, scope, query)
               .orderBy(
@@ -601,8 +580,14 @@ export class FinancialReadService {
               .offset(query.offset)
           ).map(periodResource),
           query,
-        ),
-    );
+        );
+      });
+    } catch (error) {
+      if (error instanceof CredentialGateReadException) {
+        throw new HttpException(error.getResponse(), error.getStatus());
+      }
+      throw translateCustomerDatabaseError(error);
+    }
   }
 
   async payments(
@@ -667,12 +652,26 @@ export class FinancialReadService {
   }
 
   async summary(user: AuthenticatedUser, organizationId: string) {
-    return this.read(
-      user,
-      organizationId,
-      cashSummaryPermission,
-      (tx, scope) => this.readSummary(tx, scope),
-    );
+    return this.summaryForRequest(user, () => organizationHeader(organizationId));
+  }
+
+  async summaryForRequest(
+    user: AuthenticatedUser,
+    input: () => string,
+  ) {
+    try {
+      return await this.credentialGate.withAllowedIdentityRead(user, async (tx) => {
+        const organizationId = input();
+        const scope = await resolveScope(tx, user.id, organizationId);
+        assertCustomerPermission(scope, cashSummaryPermission, false, this.rbacRollout);
+        return this.readSummary(tx, scope);
+      });
+    } catch (error) {
+      if (error instanceof CredentialGateReadException) {
+        throw new HttpException(error.getResponse(), error.getStatus());
+      }
+      throw translateCustomerDatabaseError(error);
+    }
   }
 
   async readSummary(tx: DatabaseTransaction, scope: CustomerScope) {
@@ -681,54 +680,67 @@ export class FinancialReadService {
   }
 
   async period(user: AuthenticatedUser, organizationId: string, id: string) {
-    return this.read(
-      user,
-      organizationId,
-      { resource: 'memberships', permission: 'periods.read' },
-      (tx, scope) => readPeriod(tx, scope, id),
-    );
+    return this.periodForRequest(user, () => ({
+      organizationId: organizationHeader(organizationId),
+      id: uuid(id),
+    }));
+  }
+
+  async periodForRequest(
+    user: AuthenticatedUser,
+    input: () => { organizationId: string; id: string },
+  ) {
+    try {
+      return await this.credentialGate.withAllowedIdentityRead(user, async (tx) => {
+        const { organizationId, id } = input();
+        const scope = await resolveScope(tx, user.id, organizationId);
+        assertCustomerPermission(
+          scope,
+          { resource: 'memberships', permission: 'periods.read' },
+          false,
+          this.rbacRollout,
+        );
+        return readPeriod(tx, scope, id);
+      });
+    } catch (error) {
+      if (error instanceof CredentialGateReadException) {
+        throw new HttpException(error.getResponse(), error.getStatus());
+      }
+      throw translateCustomerDatabaseError(error);
+    }
   }
 
   async payment(user: AuthenticatedUser, organizationId: string, id: string) {
-    return this.read(
-      user,
-      organizationId,
-      { resource: 'memberships', permission: 'payments.read', alsoRequire: 'periods.read' },
-      async (tx, scope) => {
-        if (scope.role === 'owner') await bindStaffAdminScope(tx, scope);
-        return readPayment(tx, scope, id);
-      },
-    );
+    return this.paymentForRequest(user, () => ({ organizationId: organizationHeader(organizationId), id: uuid(id) }));
   }
 
-  private async read<T>(
+  async paymentForRequest(
     user: AuthenticatedUser,
-    organizationId: string,
-    binding: FinancialReadBinding,
-    work: (tx: DatabaseTransaction, scope: CustomerScope) => Promise<T>,
-  ): Promise<T> {
+    input: () => { organizationId: string; id: string },
+  ) {
     try {
-      return await withCustomerRead(
-        this.database,
-        user,
-        {
-          organizationHeader: organizationId,
-          // Financial routes share the `memberships` customer resource, which
-          // owns `periods.*` and `payments.read` in the catalogue.
-          resource: binding.resource,
-          permission: binding.permission,
-          ...(binding.siteId === undefined ? {} : { siteId: binding.siteId }),
-          ...(binding.alsoRequire === undefined
-            ? {}
-            : { alsoRequire: binding.alsoRequire }),
-          rbacRollout: this.rbacRollout,
-          // No site is declared: the financial reads are filtered through the
-          // query predicate, and a legacy Manager assigned to no site keeps
-          // receiving an empty list instead of a FORBIDDEN denial.
-        },
-        work,
-      );
+      return await this.credentialGate.withAllowedIdentityRead(user, async (tx) => {
+        const { organizationId, id } = input();
+        const scope = await resolveScope(tx, user.id, organizationId);
+        assertCustomerPermission(
+          scope,
+          { resource: 'memberships', permission: 'payments.read' },
+          false,
+          this.rbacRollout,
+        );
+        assertCustomerPermission(
+          scope,
+          { resource: 'memberships', permission: 'periods.read' },
+          false,
+          this.rbacRollout,
+        );
+        if (scope.role === 'owner') await bindStaffAdminScope(tx, scope);
+        return readPayment(tx, scope, id);
+      });
     } catch (error) {
+      if (error instanceof CredentialGateReadException) {
+        throw new HttpException(error.getResponse(), error.getStatus());
+      }
       throw translateCustomerDatabaseError(error);
     }
   }

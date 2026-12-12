@@ -58,23 +58,25 @@ export class StaffRolesController {
   }
 
   @Get('permissions')
+  @CredentialGateExempt()
   permissions(
     @CurrentUser() user: AuthenticatedUser,
     @Headers('x-organization-id') rawOrganizationId: unknown,
   ) {
-    const organizationId = organizationHeader(rawOrganizationId);
-    return this.reads.permissionCatalogMetadata(user, organizationId);
+    return this.reads.permissionCatalogMetadata(user, () => organizationHeader(rawOrganizationId));
   }
 
   @Get(':roleId')
+  @CredentialGateExempt()
   get(
     @CurrentUser() user: AuthenticatedUser,
     @Headers('x-organization-id') rawOrganizationId: unknown,
     @Param('roleId') rawRoleId: unknown,
   ) {
-    const organizationId = organizationHeader(rawOrganizationId);
-    const roleId = uuid(rawRoleId);
-    return this.reads.get(user, organizationId, roleId);
+    return this.reads.get(user, () => ({
+      organizationId: organizationHeader(rawOrganizationId),
+      roleId: uuid(rawRoleId),
+    }));
   }
 
   @Post()

@@ -8,17 +8,14 @@ import {
   permissionCatalog,
 } from '../authorization/permission-catalog.js';
 import { RbacRolloutState } from '../authorization/rbac-rollout.js';
-import {
-  DatabaseService,
-  type DatabaseTransaction,
-} from '../database/database.service.js';
+import type { DatabaseTransaction } from '../database/database.service.js';
 import {
   staffRolePermissions,
   staffRoles,
 } from '../database/schema/staff-roles.schema.js';
 import { CustomerDomainError } from '../customer-domain/errors/customer-domain.error.js';
 import { translateCustomerDatabaseError } from '../customer-domain/errors/database-errors.js';
-import { assertCustomerPermission, resolveScope, withCustomerRead } from '../customer-domain/scope/customer-scope.js';
+import { assertCustomerPermission, readCustomerScope, resolveScope } from '../customer-domain/scope/customer-scope.js';
 import type {
   StaffRoleDefinition,
   StaffRoleDetail,
@@ -67,7 +64,6 @@ function toStaffRole(
 @Injectable()
 export class StaffRolesReadService {
   constructor(
-    private readonly database: DatabaseService,
     private readonly rbacRollout: RbacRolloutState,
     private readonly credentialGate: CredentialGateService,
   ) {}
@@ -114,33 +110,41 @@ export class StaffRolesReadService {
 
   async get(
     user: AuthenticatedUser,
-    organizationId: string,
-    roleId: string,
+    input: () => { organizationId: string; roleId: string },
   ): Promise<StaffRoleDetail> {
-    return withCustomerRead(
-      this.database,
-      user,
-      { organizationHeader: organizationId, resource: 'staff' },
-      async (tx, scope) => {
-        const [row] = await tx
-          .select()
-          .from(staffRoles)
-          .where(
-            and(
-              eq(staffRoles.organizationId, scope.organizationId),
-              eq(staffRoles.id, roleId),
-            ),
-          );
-        // A role id from another organization is indistinguishable from an
-        // unknown id: the query is scoped to the resolved organization.
-        if (!row) throw new CustomerDomainError('NOT_FOUND');
-        const stored = await this.loadPermissions(tx, [row.id]);
-        return {
-          ...toStaffRole(row, stored.get(row.id) ?? []),
-          catalog: this.permissionCatalog(),
-        };
-      },
-    );
+    try {
+      return await this.credentialGate.withAllowedIdentityRead(user, async (tx) => {
+        const { organizationId, roleId } = input();
+        return readCustomerScope(
+          tx,
+          user,
+          {
+            organizationHeader: organizationId,
+            resource: 'staff',
+          },
+          async (tx, scope) => {
+            const [row] = await tx
+              .select()
+              .from(staffRoles)
+              .where(
+                and(
+                  eq(staffRoles.organizationId, scope.organizationId),
+                  eq(staffRoles.id, roleId),
+                ),
+              );
+            if (!row) throw new CustomerDomainError('NOT_FOUND');
+            const stored = await this.loadPermissions(tx, [row.id]);
+            return {
+              ...toStaffRole(row, stored.get(row.id) ?? []),
+              catalog: this.permissionCatalog(),
+            };
+          },
+        );
+      });
+    } catch (error) {
+      if (error instanceof CredentialGateReadException) throw new HttpException(error.getResponse(), error.getStatus());
+      throw translateCustomerDatabaseError(error);
+    }
   }
 
   /**
@@ -160,14 +164,24 @@ export class StaffRolesReadService {
    */
   async permissionCatalogMetadata(
     user: AuthenticatedUser,
-    organizationId: string,
+    input: () => string,
   ): Promise<StaffRolePermissionCatalog> {
-    return withCustomerRead(
-      this.database,
-      user,
-      { organizationHeader: organizationId, resource: 'staff' },
-      async () => this.permissionCatalog(),
-    );
+    try {
+      return await this.credentialGate.withAllowedIdentityRead(user, async (tx) =>
+        readCustomerScope(
+          tx,
+          user,
+          {
+            organizationHeader: input(),
+            resource: 'staff',
+          },
+          async () => this.permissionCatalog(),
+        ),
+      );
+    } catch (error) {
+      if (error instanceof CredentialGateReadException) throw new HttpException(error.getResponse(), error.getStatus());
+      throw translateCustomerDatabaseError(error);
+    }
   }
 
   private permissionCatalog(): StaffRolePermissionCatalog {

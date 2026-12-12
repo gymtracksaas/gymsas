@@ -71,6 +71,23 @@ test("prefill derives the site from the authorized member and loads only active 
   assert.match(calls[1], /isActive=true/);
 });
 
+test("prefill starts the member and plan reads together and keeps member failure precedence", async () => {
+  const started = [];
+  const resolvers = new Map();
+  const request = (input) => {
+    started.push(input.path);
+    const kind = input.path.startsWith("/members/") ? "member" : "plans";
+    return new Promise((resolve) => resolvers.set(kind, () => resolve(
+      kind === "member" ? { ok: false, failure: "forbidden" } : { ok: false, failure: "unavailable" },
+    )));
+  };
+  const pending = loadPrefilledCreation(request, input);
+  assert.equal(started.length, 2);
+  resolvers.get("plans")();
+  resolvers.get("member")();
+  assert.deepEqual(await pending, { ok: false, failure: "forbidden" });
+});
+
 test("prefill denies inactive members, revoked access, foreign IDs, site tampering and suspension", async () => {
   const cases = [
     [{ memberValue: { ...member, status: "inactive" } }, input, "conflict"],
@@ -84,7 +101,7 @@ test("prefill denies inactive members, revoked access, foreign IDs, site tamperi
   for (const [options, selection, failure] of cases) {
     const { request, calls } = requester(options);
     assert.deepEqual(await loadPrefilledCreation(request, selection), { ok: false, failure });
-    assert.equal(calls.length, 1);
+    assert.equal(calls.length, 2);
   }
 });
 

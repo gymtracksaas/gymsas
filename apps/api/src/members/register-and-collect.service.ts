@@ -16,7 +16,7 @@ import { bodyRecord, required } from '../customer-domain/validation/body.js';
 import * as scalar from '../customer-domain/validation/scalars.js';
 import { DatabaseService, type DatabaseTransaction } from '../database/database.service.js';
 import { customers, membershipPlans, sites } from '../database/schema/index.js';
-import { cashPin, cashGateApplies, recordCashPayment, withCashGate } from '../payments/cash-code.js';
+import { cashPin, recordCashPayment, withCashGate } from '../payments/cash-code.js';
 import { addCalendarDays, calendarAnniversary, conflict, siteDate } from '../payments/calendar.js';
 import { recordCommand, replay } from '../payments/idempotency.js';
 import { createInitialPeriod } from '../payments/period-command.js';
@@ -58,6 +58,14 @@ const registerCoGrants: readonly CustomerPermissionCoGrant[] = [
   { resource: 'memberships', permission: 'payments.collect' },
 ];
 
+async function registerSelection(tx: DatabaseTransaction, organizationId: string, siteId: string, planId: string) {
+  const [selection] = await tx.select({ timezone: sites.timezone, plan: membershipPlans }).from(sites)
+    .leftJoin(membershipPlans, and(eq(membershipPlans.organizationId, sites.organizationId),
+      eq(membershipPlans.id, planId)))
+    .where(and(eq(sites.organizationId, organizationId), eq(sites.id, siteId)));
+  return selection;
+}
+
 @Injectable()
 export class RegisterAndCollectService {
   constructor(
@@ -80,8 +88,11 @@ export class RegisterAndCollectService {
     };
     try {
       return await withCashGate(this.database, user, organizationId, operation, body.pin,
-        (tx) => cashGateApplies(tx, organizationId, body.planId),
-        async (tx, scope) => {
+        async (tx) => {
+          const selection = await registerSelection(tx, organizationId, body.siteId, body.planId);
+          return { applies: selection?.plan?.isActive === true && selection.plan.price !== '0.00', value: selection ?? null };
+        },
+        async (tx, scope, gateSelection) => {
           const cmd = {
             organizationId: organizationId,
             actorAuthUserId: user.id,
@@ -99,10 +110,9 @@ export class RegisterAndCollectService {
           };
           const previous = await replay(tx, cmd, payload);
           if (previous.resourceId) return this.assemble(tx, scope, previous.resourceId);
-          const [selection] = await tx.select({ timezone: sites.timezone, plan: membershipPlans }).from(sites)
-            .leftJoin(membershipPlans, and(eq(membershipPlans.organizationId, sites.organizationId),
-              eq(membershipPlans.id, body.planId)))
-            .where(and(eq(sites.organizationId, organizationId), eq(sites.id, body.siteId)));
+          const selection = gateSelection === undefined
+            ? await registerSelection(tx, organizationId, body.siteId, body.planId)
+            : gateSelection;
           if (!selection) throw new CustomerDomainError('FORBIDDEN');
           const startDate = body.startDate ?? siteDate(new Date(), selection.timezone);
           const { plan } = selection;

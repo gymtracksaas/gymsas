@@ -111,7 +111,8 @@ Returns `200 { items, hasMore }`.
 Owner-only. Accepts `view` and optional `siteId`. Streams `text/csv; charset=utf-8`
 with attachment filename, six French display columns, UTF-8 BOM, semicolon
 delimiters, and formula neutralization (omits `phone`, internal IDs, and
-amounts).
+amounts). The export disables PostgreSQL JIT only within its read transaction
+to avoid compilation delays on large reports. The 60,000-row limit still applies.
 
 The dashboard cancels an in-progress CSV download when the user leaves the
 deadlines page or changes the export filters.
@@ -181,6 +182,10 @@ Owner-only routes (`Cache-Control: private, no-store`):
   Manager with zero operational sites. Recognizes Owners, Managers, and
   rollout-recognized custom roles. The live credential decision and the context
   projection run on the same read-only identity transaction.
+- Member and membership details, period reads, receipts, payment summaries,
+  renewal options, deadline exports and staff directory detail reads evaluate
+  credentials before input validation and reuse the same identity transaction
+  for authorization and data access.
 - Registration and renewal return the receipt from a single scoped read in
   the write transaction. The browser records `gymtrack.registration.receipt`
   from registration submission (or retry) through rendering the receipt.
