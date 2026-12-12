@@ -102,7 +102,7 @@ paths:
     parameters: *detailParameters
     get:
       operationId: getPeriodCheckout
-      description: Period access requires periods.read. The receipt is null without payments.read or a visible current payment.
+      description: Period access requires periods.read. The receipt is null without payments.read or a visible current payment, or if the receipt query times out.
       responses:
         '200':
           description: Scoped period and optional checkout receipt.

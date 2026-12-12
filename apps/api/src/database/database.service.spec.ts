@@ -167,3 +167,31 @@ it('abandons a queued identity read before binding and skips late work', async (
     vi.useRealTimers();
   }
 });
+
+it('expires excess multi-gym reads outside the driver and admits fresh work after recovery', async () => {
+  vi.useFakeTimers();
+  try {
+    const service = Object.create(DatabaseService.prototype) as DatabaseService;
+    let release!: () => void;
+    const busy = new Promise<void>((resolve) => { release = resolve; });
+    const execute = vi.fn();
+    const transaction = vi.fn(async (callback: (tx: object) => Promise<void>) => {
+      await busy;
+      return callback({ execute });
+    });
+    Object.assign(service, { readDb: { transaction } });
+    const read = vi.fn(async () => 'fresh');
+    const requests = Array.from({ length: 24 }, (_, i) => service.withIdentity(`gym-${i}`, read));
+    const results = Promise.allSettled(requests);
+    await vi.advanceTimersByTimeAsync(5_000);
+    expect((await results).every(result => result.status === 'rejected')).toBe(true);
+    release();
+    await vi.advanceTimersByTimeAsync(0);
+    expect(transaction).toHaveBeenCalledTimes(4);
+    expect(execute).not.toHaveBeenCalled();
+    await expect(service.withIdentity('next', read)).resolves.toBe('fresh');
+    expect(read).toHaveBeenCalledTimes(1);
+  } finally {
+    vi.useRealTimers();
+  }
+});

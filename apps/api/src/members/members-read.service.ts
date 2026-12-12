@@ -64,9 +64,14 @@ export class MembersReadService {
           if (search) predicates.push(search);
         }
 
+        if (query.afterId !== undefined) {
+          const anchor = tx.select({ createdAt: customers.createdAt }).from(customers)
+            .where(and(...predicates, eq(customers.id, query.afterId)));
+          predicates.push(sql`(${customers.createdAt}, ${customers.id}) < ((${anchor}), ${query.afterId}::uuid)`);
+        }
         const rows = await tx.select().from(customers).where(and(...predicates))
           .orderBy(desc(customers.createdAt), desc(customers.id))
-          .limit(query.limit + 1).offset(query.offset);
+          .limit(query.limit + 1).offset(query.afterId === undefined ? query.offset : 0);
         const hasMore = rows.length > query.limit;
         return { items: rows.slice(0, query.limit).map(toMember), limit: query.limit, offset: query.offset, hasMore };
       });

@@ -83,20 +83,23 @@ describe('deadline export credential transaction', () => {
     expect(harness.statements).toEqual([]);
   });
 
-  it('disables JIT on the gate transaction before the bounded export query', async () => {
+  it('fetches bounded cursor batches on the gate transaction', async () => {
     const { harness, service } = exportService('owner');
     const withIdentity = vi.spyOn(harness.database, 'withIdentity');
     const parse = vi.fn(() => ({ organizationId, filters }));
 
-    await expect(service.exportForRequest(user, parse)).resolves.toEqual([]);
+    const chunks = await service.exportForRequest(user, parse);
+    expect(Buffer.concat(chunks).toString()).toContain('Nom complet');
 
     expect(parse).toHaveBeenCalledTimes(1);
     expect(withIdentity).toHaveBeenCalledTimes(1);
-    expect(harness.statements).toEqual(['SET LOCAL jit = off']);
-    expect(harness.selects).toContain('memberships');
+    expect(harness.statements).toEqual([
+      expect.stringContaining('DECLARE deadline_export NO SCROLL CURSOR'),
+      'FETCH FORWARD 2000 FROM deadline_export',
+    ]);
   });
 
-  it('denies a Manager before disabling JIT or querying deadlines', async () => {
+  it('denies a Manager before opening the export cursor', async () => {
     const { harness, service } = exportService('manager');
 
     await expect(

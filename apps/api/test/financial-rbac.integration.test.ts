@@ -561,6 +561,20 @@ async function visibleColumn(
     await api(app, 'manager').get(`/membership-periods/${periodAtlasTwo}/checkout`).expect(404);
   });
 
+  it('keeps the paid period when the receipt times out and recovers on retry', async () => {
+    const path = `/membership-periods/${periodAtlasOne}/checkout`;
+    await admin.begin(async (lock) => {
+      await lock`LOCK TABLE app.payment_reversals IN ACCESS EXCLUSIVE MODE`;
+      const limited = await api(app, 'paymentsRead').get(path).expect(200);
+      expect(limited.body).toMatchObject({
+        period: { id: periodAtlasOne, paymentId: paymentAtlasOne, state: 'paid' },
+        receipt: null,
+      });
+    });
+    const retry = await api(app, 'paymentsRead').get(path).expect(200);
+    expect(retry.body.receipt.id).toBe(paymentAtlasOne);
+  });
+
   it('never exposes receipt rows to a role that holds periods.read only', async () => {
     // The receipt reads declare payments.read; the co-grant periods.read is
     // present, but the action itself is missing.

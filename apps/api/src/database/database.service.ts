@@ -38,6 +38,7 @@ export type IdentityReadBudget = {
 
 @Injectable()
 export class DatabaseService implements OnModuleDestroy {
+  private admission?: ReadAdmission;
   private readonly client: ReturnType<typeof postgres>;
 
   private readonly readDb: ReturnType<typeof drizzle>;
@@ -77,18 +78,19 @@ export class DatabaseService implements OnModuleDestroy {
       (callback) => {
         const database = isolationLevel ? this.snapshotDb : this.readDb;
         const transaction = (work: typeof callback) => database.transaction(work);
-        return withReadAcquisitionBudget(transaction, callback, budget);
+        return (this.admission ??= new ReadAdmission()).run(transaction, callback, budget);
       },
       async (tx) => {
         await runObservedDatabaseTransaction('identity_bind', async () => {
           if (budget) {
             await tx.execute(sql`
               SELECT set_config('gymtrack.auth_user_id', ${authUserId}, true),
+                set_config('jit', 'off', true),
                 set_config('statement_timeout', ${String(budget.statementTimeoutMs)}, true),
                 set_config('lock_timeout', ${String(budget.lockTimeoutMs)}, true)
             `);
           } else {
-            await tx.execute(sql`SELECT set_config('gymtrack.auth_user_id', ${authUserId}, true)`);
+            await tx.execute(sql`SELECT set_config('gymtrack.auth_user_id', ${authUserId}, true), set_config('jit', 'off', true)`);
           }
         });
         budget?.signal.throwIfAborted();
@@ -260,42 +262,67 @@ export type DatabaseTransaction = Parameters<
   Parameters<DatabaseService['db']['transaction']>[0]
 >[0];
 
-async function withReadAcquisitionBudget<T>(
-  transaction: (work: (tx: DatabaseTransaction) => Promise<T>) => Promise<T>,
-  work: (tx: DatabaseTransaction) => Promise<T>,
-  budget?: IdentityReadBudget,
-): Promise<T> {
-  const timeoutMs = budget?.acquisitionTimeoutMs ?? 5_000;
-  const deadline = performance.now() + timeoutMs;
-  const signal = budget?.signal;
-  signal?.throwIfAborted();
-  const timedOut = () => Object.assign(new Error('Read acquisition deadline exceeded'), { code: 'ETIMEDOUT' });
-  let rejectAcquisition!: (reason: unknown) => void;
-  const acquisition = new Promise<never>((_, reject) => {
-    rejectAcquisition = reject;
-  });
-  const onAbort = () => rejectAcquisition(signal?.reason);
-  signal?.addEventListener('abort', onAbort, { once: true });
-  let expired = false;
-  const timer = setTimeout(() => {
-    expired = true;
-    rejectAcquisition(timedOut());
-  }, timeoutMs);
-  const cleanup = () => {
-    clearTimeout(timer);
-    signal?.removeEventListener('abort', onAbort);
-  };
-  try {
-    return await Promise.race([
-      acquisition,
-      transaction((tx) => {
+class ReadAdmission {
+  private active = 0;
+  private readonly waiting = new Set<() => void>();
+
+  async run<T>(
+    transaction: (work: (tx: DatabaseTransaction) => Promise<T>) => Promise<T>,
+    work: (tx: DatabaseTransaction) => Promise<T>,
+    budget?: IdentityReadBudget,
+  ): Promise<T> {
+    const timeoutMs = budget?.acquisitionTimeoutMs ?? 5_000;
+    const deadline = performance.now() + timeoutMs;
+    const signal = budget?.signal;
+    signal?.throwIfAborted();
+    const timedOut = () => Object.assign(new Error('Read acquisition deadline exceeded'), { code: 'ETIMEDOUT' });
+    if (this.waiting.size >= 32) throw timedOut();
+    return new Promise<T>((resolve, reject) => {
+      const cleanup = () => {
+        clearTimeout(timer);
+        signal?.removeEventListener('abort', cancel);
+        this.waiting.delete(start);
+      };
+      let expired = false;
+      const cancel = () => {
+        expired = true;
         cleanup();
-        signal?.throwIfAborted();
-        if (expired || performance.now() >= deadline) throw timedOut();
-        return work(tx);
-      }),
-    ]);
-  } finally {
-    cleanup();
+        reject(signal?.reason ?? timedOut());
+      };
+      const start = () => {
+        this.waiting.delete(start);
+        if (expired || performance.now() >= deadline) {
+          cancel();
+          this.resume();
+          return;
+        }
+        this.active++;
+        const run = async () => {
+          try {
+            resolve(await transaction((tx) => {
+              cleanup();
+              signal?.throwIfAborted();
+              if (expired || performance.now() >= deadline) throw timedOut();
+              return work(tx);
+            }));
+          } catch (error) {
+            reject(error);
+          } finally {
+            cleanup();
+            this.active--;
+            this.resume();
+          }
+        };
+        void run();
+      };
+      const timer = setTimeout(cancel, timeoutMs);
+      signal?.addEventListener('abort', cancel, { once: true });
+      if (this.active < RUNTIME_DATABASE_CLIENT_OPTIONS.max) start();
+      else this.waiting.add(start);
+    });
+  }
+
+  private resume() {
+    this.waiting.values().next().value?.();
   }
 }

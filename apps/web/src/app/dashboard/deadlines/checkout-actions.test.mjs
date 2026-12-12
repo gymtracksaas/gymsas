@@ -213,7 +213,7 @@ test("a checkout read returns period and receipt privately from one verified con
     if (url.endsWith("/membership-periods/" + periodId + "/checkout")) return Response.json({ period: {
       id: periodId, timezone: "America/New_York", priceMinor: "10000", startsOn: "2026-12-01", endsOnExclusive: "2027-01-01",
       paymentId, state: "paid",
-    }, receipt: {
+    }, receipt: receiptId === null ? null : {
       id: receiptId, amountMinor: "10000", receivedAt: "2026-12-01T11:00:00Z", reversed: false,
     } });
     throw Error("Unexpected API request");
@@ -234,6 +234,12 @@ test("a checkout read returns period and receipt privately from one verified con
   receiptId = id(73);
   const mismatched = await (await readCheckout(checkoutRequest())).json();
   assert.equal(mismatched.receipt.ok, false);
+
+  receiptId = null;
+  const unavailable = await (await readCheckout(checkoutRequest())).json();
+  assert.deepEqual(unavailable.period, read.period);
+  assert.equal(unavailable.receipt.ok, false);
+  assert.match(unavailable.receipt.message, /Reçu indisponible/);
 });
 
 

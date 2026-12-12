@@ -9,6 +9,7 @@ import { translateCustomerDatabaseError } from '../customer-domain/errors/databa
 import { DatabaseService, type DatabaseTransaction } from '../database/database.service.js';
 import { customers, membershipPeriods, membershipPlans, memberships, periodSettlements, sites } from '../database/schema/index.js';
 import { periodState } from '../payments/financial-read.service.js';
+import { deadlinesCsvChunks, type CsvRow } from './deadlines-csv.js';
 import type { PaymentState } from '../payments/validation.js';
 
 export type DeadlineFilters = {
@@ -123,10 +124,16 @@ function deadlineRows(tx: DatabaseTransaction, scope: CustomerScope, filters: De
 
 export const DEADLINE_EXPORT_MAX_ROWS = 60_000;
 
-export async function boundedDeadlineExport(query: { limit: (count: number) => PromiseLike<DeadlineRow[]> }) {
-  const rows = await query.limit(DEADLINE_EXPORT_MAX_ROWS + 1);
-  if (rows.length > DEADLINE_EXPORT_MAX_ROWS) throw new CustomerDomainError('DEADLINE_EXPORT_TOO_LARGE');
-  return rows;
+export async function boundedDeadlineExport(fetchBatch: () => Promise<CsvRow[]>) {
+  const chunks: Buffer[] = [];
+  let count = 0;
+  for (;;) {
+    const rows = await fetchBatch();
+    if (count + rows.length > DEADLINE_EXPORT_MAX_ROWS) throw new CustomerDomainError('DEADLINE_EXPORT_TOO_LARGE');
+    for (const chunk of deadlinesCsvChunks(rows, count === 0)) chunks.push(Buffer.from(chunk));
+    count += rows.length;
+    if (rows.length < 2_000) return chunks;
+  }
 }
 
 export const deadlinePermission = { resource: 'memberships', permission: 'memberships.read' } as const;
@@ -178,8 +185,13 @@ export class MembershipDeadlinesService {
         const { organizationId, filters } = input();
         return readCustomerScope(tx, user, { organizationHeader: organizationId, resource: 'membership-deadlines' }, async (tx, scope) => {
           await this.assertSite(tx, scope, filters);
-          await tx.execute(sql`SET LOCAL jit = off`);
-          return boundedDeadlineExport(deadlineRows(tx, scope, filters, this.rbacRollout));
+          const query = deadlineRows(tx, scope, filters, this.rbacRollout).limit(DEADLINE_EXPORT_MAX_ROWS + 1);
+          await tx.execute(sql`DECLARE deadline_export NO SCROLL CURSOR FOR
+            SELECT name, "memberNumber", site, plan, date, "paymentState"
+            FROM (${query.getSQL()}) AS deadlines(
+              membership_id, period_id, name, "memberNumber", phone, site, plan, plan_id, date, "paymentState"
+            )`);
+          return boundedDeadlineExport(async () => tx.execute<CsvRow>(sql`FETCH FORWARD 2000 FROM deadline_export`));
         });
       });
     } catch (error) {

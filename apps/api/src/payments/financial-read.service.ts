@@ -28,7 +28,7 @@ import {
 } from '../customer-domain/scope/customer-scope.js';
 import { organizationHeader, uuid } from '../customer-domain/validation/scalars.js';
 import { CustomerDomainError } from '../customer-domain/errors/customer-domain.error.js';
-import { translateCustomerDatabaseError } from '../customer-domain/errors/database-errors.js';
+import { isRecoverableReceiptTimeout, translateCustomerDatabaseError } from '../customer-domain/errors/database-errors.js';
 import { bindStaffAdminScope } from '../staff/staff-scope.js';
 import { runObservedDatabaseTransaction } from '../telemetry/telemetry.database.js';
 import type { FinancialQuery, PaymentQuery, PaymentState } from './validation.js';
@@ -426,38 +426,45 @@ function summaryGrain(tx: DatabaseTransaction, scope: CustomerScope) {
       : scope.siteIds.length === 0
         ? sql`false`
         : inArray(payments.collectedSiteId, [...scope.siteIds]);
+  const visible = and(eq(payments.organizationId, scope.organizationId), siteFilter);
+  const cutoff = sql`now() - interval '32 days'`;
   const eventTime = sql`coalesce(${paymentReversals.reversedAt}, ${payments.receivedAt})`;
-  const eventDay = sql<string>`CASE WHEN ${eventTime} >= now() - interval '32 days'
-    THEN (${eventTime} AT TIME ZONE ${sites.timezone})::date END`;
+  const recent = sql`${eventTime} >= ${cutoff}`;
+  const timestamp = sql<Date>`CASE WHEN ${recent} THEN ${eventTime} END`;
   const reversed = sql<boolean>`${paymentReversals.id} IS NOT NULL`;
+  const events = tx.select({
+    collectedSiteId: payments.collectedSiteId,
+    recordedByAuthUserId: payments.recordedByAuthUserId,
+    eventTime: timestamp.as('event_time'),
+    reversed: reversed.as('reversed'),
+    amount: sql<string>`sum(${payments.amountMinor}) FILTER (WHERE ${recent})`.as('amount'),
+    quantity: sql<string>`count(*) FILTER (WHERE ${recent})`.as('quantity'),
+  }).from(payments)
+    .leftJoin(paymentReversals, and(
+      eq(paymentReversals.organizationId, payments.organizationId),
+      eq(paymentReversals.paymentId, payments.id),
+    ))
+    .where(visible)
+    .groupBy(payments.collectedSiteId, payments.recordedByAuthUserId, timestamp, reversed)
+    .as('events');
+  const eventDay = sql<string>`(${events.eventTime} AT TIME ZONE ${sites.timezone})::date`;
   return tx
     .select({
-      amountMinor: sql<string>`sum(${payments.amountMinor})`.as('total_minor'),
-      eventCount: sql<string>`count(*)`.as('event_count'),
-      collectedSiteId: payments.collectedSiteId,
+      amountMinor: sql<string>`sum(${events.amount})`.as('total_minor'),
+      eventCount: sql<string>`sum(${events.quantity})`.as('event_count'),
+      collectedSiteId: events.collectedSiteId,
       siteName: sites.name,
-      recordedByAuthUserId: payments.recordedByAuthUserId,
+      recordedByAuthUserId: events.recordedByAuthUserId,
       eventDay: eventDay.as('event_day'),
-      reversed: reversed.as('reversed'),
+      reversed: events.reversed,
       localNow: sql<string>`now() AT TIME ZONE ${sites.timezone}`.as('local_now'),
     })
-    .from(payments)
-    .innerJoin(
-      sites,
-      and(
-        eq(sites.organizationId, payments.organizationId),
-        eq(sites.id, payments.collectedSiteId),
-      ),
-    )
-    .leftJoin(
-      paymentReversals,
-      and(
-        eq(paymentReversals.organizationId, payments.organizationId),
-        eq(paymentReversals.paymentId, payments.id),
-      ),
-    )
-    .where(and(eq(payments.organizationId, scope.organizationId), siteFilter))
-    .groupBy(payments.collectedSiteId, sites.name, sites.timezone, payments.recordedByAuthUserId, eventDay, reversed)
+    .from(events)
+    .innerJoin(sites, and(
+      eq(sites.organizationId, scope.organizationId),
+      eq(sites.id, events.collectedSiteId),
+    ))
+    .groupBy(events.collectedSiteId, sites.name, sites.timezone, events.recordedByAuthUserId, eventDay, events.reversed)
     .as('grain');
 }
 
@@ -700,15 +707,22 @@ export class FinancialReadService {
           { resource: 'memberships', permission: 'payments.read' }, this.rbacRollout)) {
           return { period, receipt: null };
         }
-        const [payment] = await tx.select({
-          id: payments.id, amount: payments.amountMinor, receivedAt: payments.receivedAt,
-          reversalId: paymentReversals.id,
-        }).from(payments)
-          .innerJoin(sites, and(eq(sites.organizationId, payments.organizationId), eq(sites.id, payments.collectedSiteId)))
-          .leftJoin(paymentReversals, and(eq(paymentReversals.organizationId, payments.organizationId),
-            eq(paymentReversals.paymentId, payments.id)))
-          .where(and(eq(payments.organizationId, organizationId), eq(payments.membershipPeriodId, id),
-            eq(payments.id, period.paymentId)));
+        const paymentId = period.paymentId;
+        const [payment] = await tx.transaction(async (section) => {
+          await section.execute(sql`SET LOCAL statement_timeout = '2s'`);
+          return section.select({
+            id: payments.id, amount: payments.amountMinor, receivedAt: payments.receivedAt,
+            reversalId: paymentReversals.id,
+          }).from(payments)
+            .innerJoin(sites, and(eq(sites.organizationId, payments.organizationId), eq(sites.id, payments.collectedSiteId)))
+            .leftJoin(paymentReversals, and(eq(paymentReversals.organizationId, payments.organizationId),
+              eq(paymentReversals.paymentId, payments.id)))
+            .where(and(eq(payments.organizationId, organizationId), eq(payments.membershipPeriodId, id),
+              eq(payments.id, paymentId)));
+        }).catch((error: unknown) => {
+          if (!isRecoverableReceiptTimeout(error)) throw error;
+          return [];
+        });
         return { period, receipt: payment ? {
           id: payment.id, amountMinor: payment.amount.toString(),
           receivedAt: payment.receivedAt.toISOString(), reversed: payment.reversalId !== null,

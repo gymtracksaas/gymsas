@@ -240,6 +240,7 @@ function conditionParams(conditions: readonly unknown[]): unknown[] {
 }
 
 type SelectBuilder = {
+  getSQL: () => ReturnType<typeof sql>;
   from: (table: unknown) => SelectBuilder;
   as: (name: string) => SelectBuilder;
   innerJoin: (table: unknown, condition?: unknown) => SelectBuilder;
@@ -273,6 +274,7 @@ function selectBuilder(
   let offset = 0;
 
   const builder: SelectBuilder = {
+    getSQL: () => sql`SELECT 1`,
     from(next) {
       try {
         table = getTableName(next as never);
@@ -439,6 +441,7 @@ export function financialHarness(fixture: FinancialFixture): FinancialHarness {
   const selects: string[] = [];
 
   const tx = {
+    transaction: async <T>(work: (nested: DatabaseTransaction) => Promise<T>): Promise<T> => work(tx as unknown as DatabaseTransaction),
     select: (projection?: Record<string, unknown>) =>
       selectBuilder((table, params) => {
         if (table !== null) selects.push(table);

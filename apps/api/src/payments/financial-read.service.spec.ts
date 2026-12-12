@@ -512,3 +512,13 @@ describe('cash summary authorization (issue 62)', () => {
     ).rejects.toMatchObject({ status: 403 });
   });
 });
+
+it.each(['55P03', '57014', '42501'])('isolates only recoverable receipt failures (%s)', async (code) => {
+  const fixture = legacyFixture('owner');
+  fixture.periods = [{ ...periodRow(), state: 'paid', paymentId }];
+  Object.defineProperty(fixture, 'payments', { get() { throw new Error('query', { cause: { code } }); } });
+  const { service } = readService(fixture);
+  const result = service.periodForRequest(user, () => ({ organizationId, id: periodId }), true);
+  if (code === '42501') await expect(result).rejects.toMatchObject({ status: 403 });
+  else await expect(result).resolves.toMatchObject({ period: { paymentId, state: 'paid' }, receipt: null });
+});

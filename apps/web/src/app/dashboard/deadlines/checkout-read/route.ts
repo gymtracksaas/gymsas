@@ -33,6 +33,8 @@ async function readCheckout(input: unknown, signal: AbortSignal) {
   if (paymentId) {
     if (!canReadCashReceipts(period.organization)) {
       saved = message({ ok: false, failure: "forbidden" });
+    } else if (period.data.receipt === null) {
+      saved = { ok: false as const, message: "Reçu indisponible. Rouvrez la fiche pour réessayer." };
     } else {
       try {
         saved = { ok: true as const, data: linkedReceipt(period.data.receipt, paymentId) };

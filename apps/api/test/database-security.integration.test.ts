@@ -288,11 +288,11 @@ it('keeps identity, isolation and read-only mode through nested savepoints', asy
     await database.withIdentity(owner, async (tx) => {
       await tx.transaction(async (nested) => {
         const [settings] = await nested.execute(sql`
-          SELECT current_setting('transaction_read_only') AS mode,
+          SELECT current_setting('transaction_read_only') AS mode, current_setting('jit') AS jit,
             current_setting('transaction_isolation') AS isolation,
             current_setting('gymtrack.auth_user_id') AS identity
         `);
-        expect(settings).toMatchObject({ mode: 'on', isolation: isolation ?? 'read committed', identity: owner });
+        expect(settings).toMatchObject({ mode: 'on', jit: 'off', isolation: isolation ?? 'read committed', identity: owner });
       });
     }, isolation);
   }
