@@ -196,6 +196,25 @@ Owner-only routes (`Cache-Control: private, no-store`):
   identity binding or application work. Read transactions disable PostgreSQL
   JIT locally to avoid compilation costs on complex row security plans.
   Write transactions are unchanged.
+- **Selected-workspace projection.** A customer `GET` may send
+  `X-Gymtrack-Workspace: selected`. The interceptor on customer controllers
+  records the organization that the route's own `resolveScope` call verified
+  inside its authorized transaction, then runs one extra single-organization
+  `me_context`-shaped statement (`selected_workspace`) in that transaction. The
+  200 body becomes `{ data, workspace }` with response header
+  `X-Gymtrack-Workspace: selected` and `Vary: X-Gymtrack-Workspace`. `workspace`
+  is `{ user, organization, organizationCount, platformAdmin }`, and
+  `organization` matches the corresponding `/v1/me/context` entry. Routes that
+  resolve no scope, or resolve two organizations, return the plain body without
+  the header, and callers then fall back to `/v1/me/context`. Writes, exports,
+  the NDJSON overview and errors are never wrapped. Nothing is cached across
+  requests. `/v1/me/context` stays the source for login, discovery, missing or
+  ambiguous selection and switching.
+- **Dashboard overview delivery.** Sections are queued in order (at most three)
+  and written without the transaction waiting on socket backpressure. The
+  connection is released once the last section query finishes. A disconnect or
+  the eight-second deadline aborts remaining section work and destroys the
+  response. Each section keeps its own savepoint and `null` failure state.
 - `GET /members` supports a UUID `afterId` for forward paging by creation time
   and ID. The anchor must still match the visible filtered list or the page is
   empty. With an anchor, `offset` is returned for display only.

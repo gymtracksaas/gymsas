@@ -15,6 +15,8 @@ import {
   type MeContextOrganization,
   type MeContextRequestAuth,
   type MeContextResult,
+  normalizeSelectedWorkspace,
+  type SelectedWorkspace,
 } from "./me-context.ts";
 
 const UUID_PATTERN = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
@@ -42,6 +44,7 @@ export type CustomerApiResult<T> =
       organizationId: string;
       /** Fresh, verified context for the selected organization; presentation only. */
       organization: MeContextOrganization;
+      workspace?: SelectedWorkspace;
       correlationKey: string;
       requestGeneration?: string | number;
     }
@@ -68,6 +71,7 @@ export interface CustomerApiRequest<T = unknown> {
   /** Feature rule on fresh context: a mutation awaits it before dispatch; a read races it and discards a refused payload. */
   authorizeOrganization?: (organization: MeContextOrganization) => boolean;
   requestGeneration?: string | number;
+  workspace?: boolean;
 }
 export interface CustomerApiDependencies {
   /** Test seam; production resolves the request-scoped verified session. */
@@ -75,9 +79,18 @@ export interface CustomerApiDependencies {
   fetcher?: GymtrackApiFetcher;
 }
 
+export type CustomerApiMutationResult<T> =
+  | Omit<Extract<CustomerApiResult<T>, { ok: true }>, "organization" | "workspace">
+  | Extract<CustomerApiResult<T>, { ok: false }>;
+
+export type CustomerApiMutationRequest<T> =
+  Omit<CustomerApiRequest<T>, "authorizeOrganization" | "deadlineCsvSignal" | "workspace" | "method"> &
+  { method: "POST" | "PATCH" };
+
 export type CustomerApiRequester = {
   <T>(request: CustomerApiRequest<T>): Promise<CustomerApiResult<T>>;
   getContext(): Promise<MeContextResult>;
+  mutate<T>(request: CustomerApiMutationRequest<T>): Promise<CustomerApiMutationResult<T>>;
 };
 
 export interface CurrentCustomerRequest {
@@ -205,6 +218,7 @@ export function createCustomerApiRequester(
 
   async function requestCustomerApiWithVerifiedContext<T>(
     request: CustomerApiRequest<T>,
+    authoritative = false,
   ): Promise<CustomerApiResult<T>> {
     const method = request.method ?? "GET";
     const mutation = method === "POST" || method === "PATCH";
@@ -260,8 +274,9 @@ export function createCustomerApiRequester(
     };
 
     const complete = (
-      organization: MeContextOrganization,
+      organization: MeContextOrganization | undefined,
       result: Awaited<ReturnType<typeof tryRequestGymtrackApi<unknown>>>,
+      workspace?: SelectedWorkspace,
     ): CustomerApiResult<T> => {
       if (!result.ok) {
         const { error } = result;
@@ -297,10 +312,11 @@ export function createCustomerApiRequester(
           status: result.status,
           identityId,
           organizationId,
-          organization,
+          ...(organization ? { organization } : {}),
+          ...(workspace ? { workspace } : {}),
           correlationKey,
           requestGeneration: request.requestGeneration,
-        };
+        } as CustomerApiResult<T>;
       } catch {
         return failure(mutation ? "uncertain-mutation" : "contract-error", {
           status: result.status,
@@ -319,15 +335,23 @@ export function createCustomerApiRequester(
       resolveAuth: async () => auth,
       ...(deps.fetcher ? { fetcher: deps.fetcher } : {}),
     };
+    const projectWorkspace = !mutation && !request.deadlineCsvSignal && request.workspace !== false;
     const dispatch = () => {
       if (callerSignal?.aborted) {
         return Promise.resolve({ ok: false as const, error: new GymtrackApiError("unavailable", "cancelled", { status: 0, code: REQUEST_CANCELLED_CODE }) });
       }
       return request.deadlineCsvSignal
         ? tryRequestGymtrackDeadlineCsv(request.path, transport, request.deadlineCsvSignal)
-        : tryRequestGymtrackApi<unknown>(request.path, { ...transport, signal: callerSignal });
+        : tryRequestGymtrackApi<unknown>(request.path, {
+          ...transport,
+          signal: callerSignal,
+          ...(projectWorkspace ? { workspaceProjection: true } : {}),
+        });
     };
 
+    if (authoritative && mutation && !request.deadlineCsvSignal && !request.authorizeOrganization) {
+      return complete(undefined, await dispatch());
+    }
     if (mutation || request.deadlineCsvSignal) {
       const verified = await getVerifiedContext();
       if (callerSignal?.aborted) return preDispatchFailure("unavailable", REQUEST_CANCELLED_CODE);
@@ -336,12 +360,41 @@ export function createCustomerApiRequester(
       return complete(access.organization, await dispatch());
     }
 
-    const [verified, result] = await Promise.all([getVerifiedContext(), dispatch()]);
-    const access = resolveOrganization(verified);
+    if (!projectWorkspace) {
+      const [verified, result] = await Promise.all([getVerifiedContext(), dispatch()]);
+      const access = resolveOrganization(verified);
+      if (!access.ok) return access.result;
+      return complete(access.organization, result);
+    }
+
+    const result = await dispatch();
+    if (result.ok && result.workspaceProjection) {
+      const envelope = result.data !== null && typeof result.data === "object" && !Array.isArray(result.data)
+        ? result.data as { data?: unknown; workspace?: unknown }
+        : null;
+      const workspace = envelope && "data" in envelope
+        ? normalizeSelectedWorkspace(envelope.workspace, { id: identityId, email: auth.user.email }, organizationId)
+        : null;
+      if (!envelope || !workspace) {
+        return failure("contract-error", { status: result.status, correlationKey, requestGeneration: request.requestGeneration });
+      }
+      const access = resolveOrganization({ ok: true, auth, context: {
+        user: workspace.user, organizations: [workspace.organization], platformAdmin: workspace.platformAdmin,
+      } });
+      if (!access.ok) return access.result;
+      return complete(access.organization, { ...result, data: envelope.data }, workspace);
+    }
+    if (!result.ok && result.error.kind !== "unconfigured" && result.error.status >= 400 && result.error.status < 500) {
+      return complete(undefined, result);
+    }
+    const access = resolveOrganization(await getVerifiedContext());
     if (!access.ok) return access.result;
     return complete(access.organization, result);
   }
-  return Object.assign(requestCustomerApiWithVerifiedContext, {
+  return Object.assign(<T>(request: CustomerApiRequest<T>) => requestCustomerApiWithVerifiedContext(request), {
+    mutate<T>(request: CustomerApiMutationRequest<T>): Promise<CustomerApiMutationResult<T>> {
+      return requestCustomerApiWithVerifiedContext(request, true);
+    },
     async getContext(): Promise<MeContextResult> {
       const verified = await getVerifiedContext();
       return verified.ok ? { ok: true, context: verified.context } : verified;

@@ -24,21 +24,18 @@ export default async function SitesPage({ searchParams }: {
   const selection = await selectedOrganization(organization, "/dashboard/sites", request);
   if ("failure" in selection || typeof selection.organizationId !== "string") return <SitesUnavailable />;
 
-  const context = await request.getContext();
-  if (!context.ok) return <SitesUnavailable denied={context.reason === "forbidden"} />;
   const requestedId = selection.organizationId.toLowerCase();
-  const selected = context.context.organizations.find(item => item.id.toLowerCase() === requestedId);
-  if (!selected || selected.role !== "owner") return <SitesUnavailable denied />;
-
-  const organizationId = selected.id;
-  const readOnly = selected.status !== "active";
-  const count = selected.sites.length;
-  const sites = request({
+  const result = await request({
     path: "/sites",
-    organizationId,
-    validateResponse: sitesResponse(organizationId),
+    organizationId: requestedId,
+    validateResponse: sitesResponse(requestedId),
     authorizeOrganization: organization => organization.role === "owner",
   });
+  if (!result.ok) return <SitesUnavailable denied={result.failure === "forbidden"} />;
+  const selected = result.organization;
+  const organizationId = selected.id;
+  const readOnly = selected.status !== "active";
+  const sites = Promise.resolve(result);
 
   return (
     <WorkspaceShell organization={selected} trail={[{ label: "Sites" }]}>
@@ -47,7 +44,7 @@ export default async function SitesPage({ searchParams }: {
           <PageHeader
             actions={readOnly ? null : <Suspense fallback={<Skeleton className="h-11 w-28" />}><AddSite sites={sites} /></Suspense>}
             description={readOnly ? "This organization is read-only." : (
-              <Suspense fallback={siteCount(count)}><SiteCount sites={sites} /></Suspense>
+              <Suspense fallback={siteCount(result.data.items.length)}><SiteCount sites={sites} /></Suspense>
             )}
             headingId="sites-heading"
             title="Sites"

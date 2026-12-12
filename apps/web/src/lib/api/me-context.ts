@@ -322,6 +322,36 @@ export function normalizeContext(
   };
 }
 
+export interface SelectedWorkspace {
+  user: MeContextUser;
+  organization: MeContextOrganization;
+  organizationCount: number;
+  platformAdmin: boolean;
+}
+
+export function normalizeSelectedWorkspace(
+  payload: unknown,
+  fallbackUser: MeContextUser,
+  organizationId: string,
+): SelectedWorkspace | null {
+  const record = asRecord(payload);
+  if (!record) return null;
+  const rawUser = asRecord(record.user);
+  if (rawUser?.id !== fallbackUser.id) return null;
+  const organization = normalizeOrganization(record.organization);
+  if (!organization || organization.id.toLowerCase() !== organizationId.toLowerCase()) return null;
+  const platformAdmin = normalizePlatformAdmin(record.platformAdmin);
+  const organizationCount = record.organizationCount;
+  if (platformAdmin === null || typeof organizationCount !== "number" ||
+    !Number.isSafeInteger(organizationCount) || organizationCount < 1) return null;
+  return {
+    user: { id: fallbackUser.id, email: firstString(rawUser.email) ?? fallbackUser.email },
+    organization,
+    organizationCount,
+    platformAdmin,
+  };
+}
+
 /** Map a transport failure onto the MeContext reason vocabulary. */
 function meContextReasonForFailure(failure: GymtrackApiFailure): MeContextFailureReason {
   const { error } = failure;

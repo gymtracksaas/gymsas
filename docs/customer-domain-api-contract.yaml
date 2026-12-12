@@ -37,6 +37,18 @@ info:
     No response ever contains SQL, a table or constraint name, a token, a
     credential or an internal exception message.
     All responses, including errors, use Cache-Control private, no-store.
+    Selected-workspace projection: a customer GET (Members, Membership Plans,
+    Memberships, membership deadlines, staff, custom roles and sites) may send
+    the optional X-Gymtrack-Workspace: selected header. When the route resolved
+    the requested organization's live scope in its own authorized transaction,
+    the 200 body becomes {data, workspace}, where data is the documented
+    response and workspace is a SelectedWorkspace, and the response carries
+    X-Gymtrack-Workspace: selected and Vary: X-Gymtrack-Workspace. Without that
+    response header the body is the documented response unchanged. Writes,
+    exports, the NDJSON dashboard overview and errors are never wrapped. The
+    projection is a presentation snapshot, never an authorization token, and
+    GET /v1/me/context remains the source for login, organization discovery
+    and switching.
 security:
   - SupabaseBearer: []
 paths:
@@ -557,6 +569,12 @@ components:
   securitySchemes:
     SupabaseBearer: { type: http, scheme: bearer, bearerFormat: JWT }
   parameters:
+    WorkspaceProjection:
+      name: X-Gymtrack-Workspace
+      in: header
+      required: false
+      description: Opt in to the selected-workspace envelope on an eligible customer GET.
+      schema: { type: string, enum: [selected] }
     Organization:
       name: X-Organization-Id
       in: header
@@ -654,6 +672,52 @@ components:
       headers: *cache
       content: *errorContent
   schemas:
+    SelectedWorkspace:
+      type: object
+      additionalProperties: false
+      required: [user, organization, organizationCount, platformAdmin]
+      description: Fresh selected-organization projection resolved in the read's own transaction.
+      properties:
+        user:
+          type: object
+          additionalProperties: false
+          required: [id]
+          properties:
+            id: { $ref: "#/components/schemas/Uuid" }
+            email: { type: string }
+        organization: { $ref: "#/components/schemas/WorkspaceOrganization" }
+        organizationCount: { type: integer, minimum: 1 }
+        platformAdmin: { type: boolean }
+    WorkspaceOrganization:
+      type: object
+      additionalProperties: false
+      required: [id, name, role, status, sites, cashPinRequired, hasCashPin]
+      description: Same shape as one GET /v1/me/context organization.
+      properties:
+        id: { $ref: "#/components/schemas/Uuid" }
+        name: { type: string }
+        role: { type: string, enum: [owner, manager, custom] }
+        status: { type: string, enum: [provisioning, active, suspended] }
+        sites:
+          type: array
+          items:
+            type: object
+            additionalProperties: false
+            required: [id, name, timezone]
+            properties:
+              id: { $ref: "#/components/schemas/Uuid" }
+              name: { type: string }
+              timezone: { type: string }
+        cashPinRequired: { type: boolean }
+        hasCashPin: { type: boolean }
+        customRole:
+          type: object
+          additionalProperties: false
+          required: [id, name, permissions]
+          properties:
+            id: { $ref: "#/components/schemas/Uuid" }
+            name: { type: string }
+            permissions: { type: array, items: { type: string } }
     DashboardOverviewLine:
       type: object
       additionalProperties: false

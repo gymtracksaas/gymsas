@@ -59,6 +59,7 @@ test("the staff workspace path reaches the API through the reviewed transport", 
     assert.deepEqual(listCall.init.headers, {
       Authorization: "Bearer verified-token",
       "x-organization-id": ORG_A,
+      "x-gymtrack-workspace": "selected",
     });
 
     const deactivate = await requestCustomerApi({

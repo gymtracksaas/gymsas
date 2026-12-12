@@ -166,6 +166,7 @@ const staffPage = (items, offset = 0, hasMore = false) =>
   Response.json({ items, limit: 100, offset, hasMore });
 
 let currentOrganization = organization();
+let extraOrganizations = [];
 const calls = [];
 let respond = () => {
   throw new Error("no API answer configured");
@@ -175,13 +176,26 @@ const realFetch = globalThis.fetch;
 globalThis.fetch = async (url, init = {}) => {
   const request = { method: (init.method ?? "GET").toUpperCase(), url: String(url), headers: init.headers };
   calls.push(request);
-  return respond({ ...request, signal: init.signal });
+  const response = await respond({ ...request, signal: init.signal });
+  return projectWorkspace(request, response);
 };
+
+async function projectWorkspace(request, response) {
+  if (request.headers?.["x-gymtrack-workspace"] !== "selected" || !response.ok) return response;
+  const selected = [currentOrganization, ...extraOrganizations]
+    .find((candidate) => candidate.id.toLowerCase() === request.headers["x-organization-id"]);
+  if (!selected) return Response.json({ code: "FORBIDDEN" }, { status: 403 });
+  return Response.json({
+    data: await response.json(),
+    workspace: { user: { id: id(10), email: "staff@example.test" }, organization: selected, organizationCount: 1 + extraOrganizations.length, platformAdmin: false },
+  }, { status: response.status, headers: { "x-gymtrack-workspace": "selected" } });
+}
 
 beforeEach(() => {
   calls.length = 0;
   globalThis.__ledgerProbe.authCalls = 0;
   currentOrganization = organization();
+  extraOrganizations = [];
   respond = ({ url }) => {
     if (url.endsWith("/v1/me/context")) {
       return Response.json({
@@ -226,34 +240,10 @@ for (const [Page, route, listPath, denied, empty] of [
   [MembersPage, "/dashboard/members", "/members", "You do not have access", "No members yet"],
   [DeadlinesPage, "/dashboard/deadlines", "/membership-deadlines", "Accès refusé", "Aucune échéance"],
 ]) {
-  test(`${route} dispatches its list while verified context is pending`, async () => {
-    const fallback = respond;
-    const releaseContext = Promise.withResolvers();
-    const contextStarted = Promise.withResolvers();
-    const listStarted = Promise.withResolvers();
-    respond = async (request) => {
-      if (new URL(request.url).pathname === listPath) listStarted.resolve();
-      if (request.url.endsWith("/v1/me/context")) {
-        contextStarted.resolve();
-        await releaseContext.promise;
-      }
-      return fallback(request);
-    };
-
-    const page = renderPage(Page, { organization: ORGANIZATION_ID });
-    const timeout = new AbortController();
-    try {
-      await Promise.race([
-        Promise.all([contextStarted.promise, listStarted.promise]),
-        deadline(1500, undefined, { signal: timeout.signal }).then(() => assert.fail("List did not start before context resolved")),
-      ]);
-      assert.deepEqual(requestedPaths().toSorted(), [listPath, "/v1/me/context"].toSorted());
-    } finally {
-      timeout.abort();
-      releaseContext.resolve();
-      await page;
-    }
-    assert.match(await page, new RegExp(empty));
+  test(`${route} renders from one projected list read with no context call`, async () => {
+    const html = await renderPage(Page, { organization: ORGANIZATION_ID });
+    assert.deepEqual(requestedPaths(), [listPath]);
+    assert.match(html, new RegExp(empty));
   });
 
   test(`${route} denies a custom role without read grants and preserves organization redirects`, async () => {
@@ -321,15 +311,12 @@ test("filtered Payments resolves context once and starts the collector alongside
 test("filtered Staff renders the directory while owner role options are pending", async () => {
   const fallback = respond;
   const roleOptions = Promise.withResolvers();
-  const started = Promise.withResolvers();
   respond = async (request) => {
     if (request.url.includes("/staff?")) {
-      await started.promise;
       assert.equal(new URL(request.url).searchParams.get("offset"), "25");
       return Response.json({ items: [], limit: 25, offset: 25, hasMore: false });
     }
     if (request.url.includes("/staff-roles?")) {
-      started.resolve();
       await roleOptions.promise;
       return Response.json({ items: [], limit: 100, offset: 0, hasMore: false, catalog: { catalogVersion: 1, items: [] } });
     }
@@ -350,8 +337,7 @@ test("filtered Staff renders the directory while owner role options are pending"
   let resolved = "";
   for (let chunk = await reader.read(); !chunk.done; chunk = await reader.read()) resolved += chunk.value;
   assert.match(resolved, /Create a custom role first/);
-  assert.deepEqual(requestedPaths().toSorted(), ["/staff", "/staff-roles", "/v1/me/context"]);
-  assert.equal(globalThis.__ledgerProbe.authCalls, 2);
+  assert.deepEqual(requestedPaths(), ["/staff", "/staff-roles"]);
 });
 
 test("Payments ledger failures never render the selected collector", async () => {
@@ -412,7 +398,7 @@ test("suspended staff organizations stay read-only without a role lookup", async
 
   const html = await renderPage(StaffPage, { organization: ORGANIZATION_ID });
   assert.match(html, /This organization is read-only/);
-  assert.deepEqual(requestedPaths().toSorted(), ["/staff", "/v1/me/context"]);
+  assert.deepEqual(requestedPaths(), ["/staff"]);
 });
 
 test("an owner fetches all three sections with one overview request", async () => {
@@ -684,6 +670,7 @@ test("searchLedgerCollectors is refused for a non-owner", async () => {
 test("resolveLedgerCollector keeps a held old-organization lookup from shadowing a newer one", async () => {
   const otherOrganizationId = id(5);
   const otherOrganization = organization({ id: otherOrganizationId });
+  extraOrganizations = [otherOrganization];
 
   let releaseFirst = () => {};
   const heldFirst = new Promise(resolve => { releaseFirst = resolve; });
@@ -718,7 +705,7 @@ test("resolveLedgerCollector keeps a held old-organization lookup from shadowing
   try {
     await firstStarted;
     const second = await resolveLedgerCollector(otherOrganizationId, id(200));
-    assert.equal(second.ok, true);
+    assert.equal(second.ok, true, JSON.stringify(second));
     if (second.ok) assert.equal(second.collector?.authUserId, id(200));
     releaseFirst();
     const first = await firstPromise;

@@ -21,6 +21,7 @@ export type DatabaseOperationName =
   | 'credential_onboarding'
   | 'credential_gate'
   | 'customer_scope'
+  | 'selected_workspace'
   | 'dashboard_upcoming'
   | 'dashboard_expired'
   | 'dashboard_cash_summary'

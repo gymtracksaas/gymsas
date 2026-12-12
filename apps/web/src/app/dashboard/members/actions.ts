@@ -5,7 +5,7 @@ import { redirect } from "next/navigation";
 
 import { createCustomerApiRequester, requestCustomerApi } from "@/lib/api/customer-api";
 import type { MeContextOrganization } from "@/lib/api/me-context";
-import { canCreateMemberAtSite, canEditMemberSite, memberDetailHref, memberFailureMessage, memberResponseValidator, type Member } from "./contracts";
+import { canCreateMemberAtSite, memberDetailHref, memberFailureMessage, memberResponseValidator, type Member } from "./contracts";
 import { registerCollectBody, registerCollectFields, registerCollectFailureMessage, registerCollectValidator, type RegisterCollectResult } from "./register-contract";
 import { cashRecovery, type CashRecovery } from "../deadlines/checkout-recovery.ts";
 
@@ -107,9 +107,6 @@ export async function registerAndCollectAction(state: RegisterCollectFormState, 
       ...(result.code ? { code: result.code } : {}), ...(recovery ? { recovery } : {}) };
   }
 
-  revalidatePath("/dashboard");
-  revalidatePath("/dashboard/members");
-  revalidatePath("/dashboard/memberships");
   return {
     message: null,
     memberId: result.data.member.id,
@@ -132,26 +129,12 @@ export async function updateMemberAction(state: MemberFormState, data: FormData)
   const payload = fields(data);
   if (!payload || !memberId) return { message: "Enter valid member details." };
 
-  const request = createCustomerApiRequester();
-  const current = await request<Member>({
+  const updated = await createCustomerApiRequester().mutate<Member>({
     path: `/members/${memberId}`,
     organizationId,
-    validateResponse: memberResponseValidator(organizationId, memberId),
-  });
-
-  if (!current.ok) return { ...EMPTY_STATE, message: memberFailureMessage(current.failure) };
-
-  if (!canEditMemberSite(current.organization, current.data.siteId)) {
-    return { ...EMPTY_STATE, message: "You cannot edit members at this site." };
-  }
-
-  const updated = await request<Member>({
-    path: `/members/${memberId}`,
-    organizationId: current.organizationId,
     method: "PATCH",
     body: payload,
-    validateResponse: memberResponseValidator(current.organizationId, memberId),
-    authorizeOrganization: (organization) => canEditMemberSite(organization, current.data.siteId),
+    validateResponse: memberResponseValidator(organizationId, memberId),
   });
   if (!updated.ok) {
 

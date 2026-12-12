@@ -1,0 +1,202 @@
+import { randomUUID } from "node:crypto";
+import type { Page, TestInfo } from "@playwright/test";
+
+import { test as journeyTest, expect } from "./journey-fixtures.ts";
+import { signIn } from "./browser-steps.ts";
+import { FIXTURE_PASSWORD } from "./local-auth-server.ts";
+import { JOURNEY_FIXTURES, JOURNEY_SITES, LOCAL_WEB_URL } from "./local-harness.ts";
+
+type Completion = { method: string; path: string; status: number };
+
+const test = journeyTest.extend<{}, { completions: Completion[] }>({
+  completions: [[], { scope: "worker" }],
+  webApiResponseCompletion: [async ({ completions }, use) => {
+    await use((completion) => { completions.push(completion); });
+  }, { scope: "worker" }],
+});
+
+// quarantine: #109 existing multi-step journey timeout override
+test.setTimeout(240_000);
+
+const owner = JOURNEY_FIXTURES.owner;
+const site = JOURNEY_SITES.primary;
+const CONTEXT = "/v1/me/context";
+
+function scoped(path: string): string {
+  return `${LOCAL_WEB_URL}${path}${path.includes("?") ? "&" : "?"}organization=${encodeURIComponent(owner.organizationId)}`;
+}
+
+function pathOnly(path: string): string {
+  return path.split("?", 1)[0]!.replace(/[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}/gi, ":id");
+}
+
+async function settled(completions: Completion[]): Promise<void> {
+  let previous = -1;
+  await expect.poll(() => {
+    const stable = previous === completions.length;
+    previous = completions.length;
+    return stable;
+  }, { intervals: [400], timeout: 30_000 }).toBe(true);
+}
+
+async function record(completions: Completion[], run: () => Promise<void>): Promise<Completion[]> {
+  await settled(completions);
+  const start = completions.length;
+  await run();
+  await settled(completions);
+  return completions.slice(start);
+}
+
+type Measurement = { screen: string; calls: string[]; contextCalls: number; elapsedMs: number };
+
+async function attachMeasurements(testInfo: TestInfo, measurements: Measurement[]): Promise<void> {
+  await testInfo.attach("screen-request-budget.json", {
+    body: JSON.stringify({ project: testInfo.project.name, measurements }, null, 2),
+    contentType: "application/json",
+  });
+}
+
+function seed(acceptance: { harness: { adminSql: (statement: string) => void } }) {
+  const stamp = randomUUID().slice(0, 8);
+  const ids = { memberId: randomUUID(), planId: randomUUID(), membershipId: randomUUID(), stamp };
+  acceptance.harness.adminSql(`
+    INSERT INTO app.customers (id, organization_id, site_id, first_name, last_name, status)
+    VALUES ('${ids.memberId}', '${owner.organizationId}', '${site.id}', 'Budget${stamp}', 'Member', 'active');
+    INSERT INTO app.membership_plans (id, organization_id, name, duration_months, price, currency, is_active)
+    VALUES ('${ids.planId}', '${owner.organizationId}', 'Budget ${stamp}', 1, 100, 'MAD', true);
+    INSERT INTO app.memberships (id, organization_id, site_id, customer_id, membership_plan_id, start_date, end_date, status)
+    VALUES ('${ids.membershipId}', '${owner.organizationId}', '${site.id}', '${ids.memberId}', '${ids.planId}', CURRENT_DATE - 1, CURRENT_DATE + 30, 'active');
+  `);
+  return ids;
+}
+
+async function open(page: Page, path: string, heading: string | RegExp): Promise<void> {
+  const response = await page.goto(scoped(path));
+  expect(response?.status(), `${path} responds successfully`).toBeLessThan(400);
+  await expect(page.getByRole("heading", { level: 1, name: heading }).first()).toBeVisible();
+}
+
+test("each staff screen stays inside its request budget", async ({ page, acceptance, completions }, testInfo) => {
+  const { memberId, planId, membershipId, stamp } = seed(acceptance);
+  await signIn(page, owner);
+  await expect.poll(() => completions.some(({ path }) => pathOnly(path) === "/dashboard-overview"), { timeout: 30_000 }).toBe(true);
+
+  const screens: { path: string; heading: string | RegExp; budget: string[] }[] = [
+    { path: "/dashboard/members", heading: "Members", budget: ["GET /members"] },
+    { path: `/dashboard/members/${memberId}`, heading: `Budget${stamp} Member`, budget: ["GET /members/:id", "GET /memberships"] },
+    { path: `/dashboard/members/${memberId}/edit`, heading: "Edit member", budget: ["GET /members/:id"] },
+    { path: "/dashboard/plans", heading: "Membership plans", budget: ["GET /membership-plans"] },
+    { path: `/dashboard/plans/${planId}`, heading: `Budget ${stamp}`, budget: ["GET /membership-plans/:id"] },
+    { path: `/dashboard/plans/${planId}/edit`, heading: "Edit membership plan", budget: ["GET /membership-plans/:id"] },
+    { path: "/dashboard/memberships", heading: "Memberships", budget: ["GET /memberships"] },
+    { path: `/dashboard/memberships/${membershipId}`, heading: "Membership details", budget: ["GET /memberships/:id"] },
+    { path: "/dashboard/payments", heading: "Caisse", budget: ["GET /v1/me/context", "GET /payments"] },
+    { path: "/dashboard/deadlines", heading: "Échéances", budget: ["GET /membership-deadlines"] },
+    { path: "/dashboard/staff", heading: "Staff", budget: ["GET /staff", "GET /staff-roles"] },
+    { path: "/dashboard/roles", heading: "Roles", budget: ["GET /staff-roles"] },
+    { path: "/dashboard/roles/new", heading: "Create a role", budget: ["GET /staff-roles/permissions"] },
+    { path: "/dashboard/sites", heading: "Sites", budget: ["GET /sites"] },
+  ];
+
+  const measurements: Measurement[] = [];
+  for (const screen of screens) {
+    const started = Date.now();
+    const calls = await record(completions, () => open(page, screen.path, screen.heading));
+    const elapsedMs = Date.now() - started;
+    const labels = calls.map(({ method, path }) => `${method} ${pathOnly(path)}`);
+    const contextCalls = calls.filter(({ path }) => path.startsWith(CONTEXT)).length;
+    measurements.push({ screen: pathOnly(screen.path), calls: labels, contextCalls, elapsedMs });
+    expect(contextCalls, `${screen.path} context reads`).toBe(screen.budget.includes(`GET ${CONTEXT}`) ? 1 : 0);
+    expect(calls.every(({ status }) => status < 400), `${screen.path} has no failed API call`).toBe(true);
+    for (const expected of screen.budget) {
+      expect(labels.filter((label) => label === expected), `${screen.path} reads ${expected} once`).toHaveLength(1);
+    }
+    expect(labels.length, `${screen.path} stays inside its request budget: ${labels.join(", ")}`).toBeLessThanOrEqual(screen.budget.length);
+  }
+
+  const started = Date.now();
+  const dashboardCalls = await record(completions, () => open(page, "/dashboard", owner.organizationName!));
+  measurements.push({
+    screen: "/dashboard",
+    calls: dashboardCalls.map(({ method, path }) => `${method} ${pathOnly(path)}`),
+    contextCalls: dashboardCalls.filter(({ path }) => path.startsWith(CONTEXT)).length,
+    elapsedMs: Date.now() - started,
+  });
+  expect(dashboardCalls.filter(({ path }) => path.startsWith(CONTEXT)), "the dashboard entry reads context once").toHaveLength(1);
+  expect(dashboardCalls.filter(({ path }) => pathOnly(path) === "/dashboard-overview"), "the dashboard streams one overview").toHaveLength(1);
+
+  await attachMeasurements(testInfo, measurements);
+});
+
+test("six member filter and paging actions take six business reads and no context read", async ({ page, acceptance, completions }) => {
+  for (let index = 0; index < 30; index += 1) {
+    acceptance.harness.adminSql(`
+      INSERT INTO app.customers (id, organization_id, site_id, first_name, last_name, status)
+      VALUES ('${randomUUID()}', '${owner.organizationId}', '${site.id}', 'Filter${index}', 'Paging', 'active');
+    `);
+  }
+  await signIn(page, owner);
+  await open(page, "/dashboard/members", "Members");
+
+  const search = page.getByLabel("Search members", { exact: true });
+  const status = page.getByLabel("Status", { exact: true });
+  const calls = await record(completions, async () => {
+    for (const [action, query] of [
+      [() => search.fill("Filter1"), "q=Filter1"],
+      [() => search.fill("Filter2"), "q=Filter2"],
+      [() => status.selectOption("inactive"), "status=inactive"],
+      [() => status.selectOption("active"), "status=active"],
+      [() => search.fill(""), null],
+    ] as const) {
+      await action();
+      if (query) await expect(page).toHaveURL(new RegExp(query));
+      else await expect(page).not.toHaveURL(/q=/);
+      await settled(completions);
+    }
+    await page.getByRole("link", { name: /next/i }).first().click();
+    await expect(page).toHaveURL(/offset=25/);
+  });
+
+  expect(calls.filter(({ path }) => path.startsWith(CONTEXT)), "filters never re-read full context").toHaveLength(0);
+  expect(calls.filter(({ method, path }) => method === "GET" && pathOnly(path) === "/members"), "one business read per action").toHaveLength(6);
+});
+
+test("a member edit is one scoped PATCH with no pre-write read", async ({ page, acceptance, completions }) => {
+  const { memberId } = seed(acceptance);
+  await signIn(page, owner);
+  await open(page, `/dashboard/members/${memberId}/edit`, "Edit member");
+  await page.getByLabel("Last name", { exact: true }).fill("Edited");
+
+  const calls = await record(completions, async () => {
+    await page.getByRole("button", { name: "Save member", exact: true }).click();
+    await expect(page).toHaveURL((url) => url.pathname === `/dashboard/members/${memberId}`);
+    await expect(page.getByRole("heading", { level: 1, name: /Edited/ })).toBeVisible();
+  });
+
+  const submission = calls.slice(0, calls.findIndex(({ method }) => method === "PATCH") + 1);
+  expect(submission.map(({ method, path }) => `${method} ${pathOnly(path)}`)).toEqual(["PATCH /members/:id"]);
+  expect(calls.filter(({ method }) => method === "PATCH")).toHaveLength(1);
+});
+
+test("direct login lands on its workspace without a dashboard → start bounce", async ({ page, completions }) => {
+  for (const [fixture, destination] of [
+    [JOURNEY_FIXTURES.multiOrganization, "/select-organization"],
+    [owner, "/dashboard"],
+  ] as const) {
+    await page.context().clearCookies();
+    const visited: string[] = [];
+    page.on("framenavigated", (frame) => {
+      if (frame === page.mainFrame()) visited.push(new URL(frame.url()).pathname);
+    });
+    const calls = await record(completions, async () => {
+      await page.goto(`${LOCAL_WEB_URL}/login`);
+      await page.getByLabel("Email", { exact: true }).fill(fixture.email);
+      await page.getByLabel("Password", { exact: true }).fill(FIXTURE_PASSWORD);
+      await page.getByRole("button", { name: "Sign in", exact: true }).click();
+      await expect(page).toHaveURL((url) => url.pathname === destination && url.searchParams.get("entry") !== "login");
+    });
+    page.removeAllListeners("framenavigated");
+    expect(visited, `${fixture.email} never passes through /start`).not.toContain("/start");
+    expect(calls.filter(({ path }) => path.startsWith(CONTEXT)).length, `${fixture.email} context reads`).toBeLessThanOrEqual(2);
+  }
+});

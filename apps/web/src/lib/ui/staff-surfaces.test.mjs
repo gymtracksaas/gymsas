@@ -162,9 +162,10 @@ test("the workspace chooser renders both workspaces explicitly", () => {
   assert.match(router, /chooserIntro\(context\)/);
   // The routing decision itself is untouched.
   assert.match(router, /decideStartRoute\(/);
-  for (const destination of ['"/invite"', '"/admin"', '"/dashboard"', '"/no-access"', '"/login"']) {
+  for (const destination of ['"/invite"', '"/admin"', '"/no-access"', '"/login"']) {
     assert.ok(router.includes(`router.replace(${destination})`), `missing redirect to ${destination}`);
   }
+  assert.ok(router.includes("router.replace(staffWorkspacePath(context))"), "missing staff workspace redirect");
   // An outage and a refusal stay separate states.
   assert.match(router, /serviceProblemState\(\s*"workspaces"/);
   assert.match(router, /status: "Access denied"/);

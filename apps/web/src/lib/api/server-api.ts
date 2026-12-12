@@ -138,12 +138,17 @@ export interface GymtrackApiRequestInit {
   signal?: AbortSignal;
   /** Defaults to `getRequestAuth()` (request-scoped verified Supabase session). */
   resolveAuth?: GymtrackApiAuthResolver;
+  workspaceProjection?: boolean;
 }
+
+const WORKSPACE_PROJECTION_HEADER = "x-gymtrack-workspace";
+const WORKSPACE_PROJECTION_SELECTED = "selected";
 
 export interface GymtrackApiSuccess<T> {
   ok: true;
   data: T;
   status: number;
+  workspaceProjection?: boolean;
 }
 
 export interface GymtrackApiFailure {
@@ -397,6 +402,9 @@ async function fetchGymtrackApi(
     }
     headers["x-organization-id"] = init.organizationId.toLowerCase();
   }
+  if (init.workspaceProjection && (init.method ?? "GET") === "GET") {
+    headers[WORKSPACE_PROJECTION_HEADER] = WORKSPACE_PROJECTION_SELECTED;
+  }
   const callerSignal = init.signal;
   const streaming = Boolean(streamSignal);
   const timeoutSignal = streaming ? null : AbortSignal.timeout(10_000);
@@ -467,8 +475,10 @@ async function fetchGymtrackApi(
 async function performGymtrackApiRequest<T>(
   path: string,
   init: GymtrackApiRequestInit,
-): Promise<{ status: number; data: T }> {
+): Promise<{ status: number; data: T; workspaceProjection: boolean }> {
   const { response, callerSignal, composedSignal, trace } = await fetchGymtrackApi(path, init);
+  const workspaceProjection = init.workspaceProjection === true &&
+    response.headers.get(WORKSPACE_PROJECTION_HEADER) === WORKSPACE_PROJECTION_SELECTED;
   let data: unknown;
   try {
     data = await response.json();
@@ -484,7 +494,7 @@ async function performGymtrackApiRequest<T>(
     );
   }
   trace?.("body", response.status, "ok");
-  return { status: response.status, data: data as T };
+  return { status: response.status, data: data as T, workspaceProjection };
 }
 
 /**
@@ -613,8 +623,8 @@ export async function tryRequestGymtrackApi<T = unknown>(
   init: GymtrackApiRequestInit = {},
 ): Promise<GymtrackApiResult<T>> {
   try {
-    const { status, data } = await performGymtrackApiRequest<T>(path, init);
-    return { ok: true, status, data };
+    const { status, data, workspaceProjection } = await performGymtrackApiRequest<T>(path, init);
+    return workspaceProjection ? { ok: true, status, data, workspaceProjection } : { ok: true, status, data };
   } catch (error) {
     return { ok: false, error: toGymtrackApiError(error) };
   }

@@ -66,23 +66,25 @@ function CreationWorkspace({ organization, organizationId, children, inDialog }:
 async function StandardCreation({ organizationId, filters, inDialog, request }: { organizationId: string; filters: CreationFilters; inDialog: boolean; request: CustomerApiRequester }) {
   const plansQuery = new URLSearchParams({ limit: String(LIMIT), offset: "0", isActive: "true" });
   if (filters.planQ) plansQuery.set("q", filters.planQ);
-  const plans = request({
+  const plansResult = await request({
     path: `/membership-plans?${plansQuery}`, organizationId,
-    authorizeOrganization: canCreateMembership,
     validateResponse: (value) => validatePlanPage(value, { limit: LIMIT, offset: 0 }),
   });
-  void plans.catch(() => undefined);
-  const context = await request.getContext();
-  if (!context.ok) {
-    return <MembershipFailure failure={context.reason === "unauthenticated" ? "unauthenticated" : context.reason === "forbidden" ? "forbidden" : "unavailable"} />;
+  let contextOrganization: MeContextOrganization;
+  if (plansResult.ok) contextOrganization = plansResult.organization;
+  else if (plansResult.failure !== "forbidden") return <MembershipFailure failure={plansResult.failure} />;
+  else {
+    const context = await request.getContext();
+    if (!context.ok) {
+      return <MembershipFailure failure={context.reason === "unauthenticated" ? "unauthenticated" : context.reason === "forbidden" ? "forbidden" : "unavailable"} />;
+    }
+    const found = context.context.organizations.find((item) => item.id.toLowerCase() === organizationId);
+    if (!found) return <MembershipFailure failure="forbidden" />;
+    contextOrganization = found;
   }
-  const contextOrganization = context.context.organizations.find((item) => item.id.toLowerCase() === organizationId);
-  if (!contextOrganization) return <MembershipFailure failure="forbidden" />;
   if (!canCreateMembership(contextOrganization)) {
     return <CreationWorkspace inDialog={inDialog} organization={contextOrganization} organizationId={organizationId}><p className="rounded-lg border border-warning-border bg-warning/40 p-4 text-sm text-warning-foreground">{contextOrganization.status !== "active" ? `This organization is read-only while it is in the ${contextOrganization.status} state.` : contextOrganization.role === "custom" ? "This role does not include membership creation." : "No active authorized site is available for membership creation."}</p></CreationWorkspace>;
   }
-
-  const plansResult = await plans;
   if (!plansResult.ok) return <MembershipFailure failure={plansResult.failure} />;
   const wrongPlans = plansResult.data.items.some((item) => item.organizationId.toLowerCase() !== organizationId || !item.isActive);
   if (wrongPlans) return <MembershipFailure failure="contract-error" />;

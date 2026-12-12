@@ -9,7 +9,7 @@ import {
   readPendingInvitationSnapshot,
   subscribePendingInvitation,
 } from "@/lib/invitations/pending-invitation-browser";
-import { decideStartRoute, type StartRoutingContext } from "@/lib/auth/start-routing";
+import { decideStartRoute, staffWorkspacePath, type StartRoutingContext } from "@/lib/auth/start-routing";
 import { StateCardView } from "@/components/state-card";
 import { linkAction, serviceProblemState, type StateCard } from "@/lib/ui/presentation";
 import { chooserIntro, workspaceChoices } from "@/lib/ui/workspace";
@@ -66,7 +66,7 @@ export default function StartRouter({ context }: { context: StartRoutingContext 
         router.replace("/admin");
         break;
       case "dashboard":
-        router.replace("/dashboard");
+        router.replace(staffWorkspacePath(context));
         break;
       case "no-access":
         router.replace("/no-access");
@@ -79,7 +79,7 @@ export default function StartRouter({ context }: { context: StartRoutingContext 
         // render in place.
         break;
     }
-  }, [decision, router]);
+  }, [decision, router, context]);
 
   if (decision === null) {
     return <WaitingCard />;

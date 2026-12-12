@@ -19,7 +19,7 @@ import {
   staffRolePageResponseValidator,
   type StaffRolePage,
 } from "./contracts";
-import { selectedOwnerOrganization } from "@/app/dashboard/_lib/selected-organization";
+import { selectedOwnerRead } from "@/app/dashboard/_lib/selected-organization";
 import { ListRowsSkeleton } from "../_components/loading-skeletons";
 import { WorkspaceShell } from "../_components/workspace-shell";
 
@@ -39,23 +39,25 @@ export default async function RolesPage({
 }) {
   const params = await searchParams;
   const request = createCustomerApiRequester();
-  const selection = await selectedOwnerOrganization(
-    params.organization,
-    "/dashboard/roles",
-    request,
-  );
-  if ("failure" in selection) return <RolesFailure failure={selection.failure} />;
-
   const offsetRaw = typeof params.offset === "string" ? params.offset : "0";
   const offset = /^\d+$/.test(offsetRaw) ? Number(offsetRaw) : -1;
-  if (
+  const validOffset = !(
     (params.offset !== undefined && typeof params.offset !== "string") ||
     !Number.isSafeInteger(offset) ||
     offset < 0 ||
     offset > MAX_OFFSET
-  ) {
-    return <RolesFailure failure="validation" />;
-  }
+  );
+  const selection = await selectedOwnerRead(
+    params.organization,
+    "/dashboard/roles",
+    request,
+    (organizationId) => validOffset ? request<StaffRolePage>({
+      path: `/staff-roles?limit=${LIMIT}&offset=${offset}`,
+      organizationId,
+      validateResponse: staffRolePageResponseValidator(organizationId, LIMIT, offset),
+    }) : Promise.resolve({ ok: false as const, failure: "validation" as const }),
+  );
+  if ("failure" in selection) return <RolesFailure failure={selection.failure} />;
 
   const readOnly = !canCreateRole(selection.organization);
 
@@ -82,24 +84,13 @@ export default async function RolesPage({
       />
 
       <Suspense fallback={<ListRowsSkeleton label="Loading roles" />}>
-        <RoleRows request={request} organizationId={selection.organizationId} offset={offset} />
+        <RoleRows roles={selection.result} organizationId={selection.organizationId} offset={offset} />
       </Suspense>
     </WorkspaceShell>
   );
 }
 
-async function RoleRows({ request, organizationId, offset }: { request: CustomerApiRequester; organizationId: string; offset: number }) {
-  const roles = await request<StaffRolePage>({
-    path: `/staff-roles?limit=${LIMIT}&offset=${offset}`,
-    organizationId: organizationId,
-    validateResponse: staffRolePageResponseValidator(
-      organizationId,
-      LIMIT,
-      offset,
-    ),
-  });
-  if (!roles.ok) return <RolesFailure embedded failure={roles.failure} />;
-
+function RoleRows({ roles, organizationId, offset }: { roles: { data: StaffRolePage }; organizationId: string; offset: number }) {
   const byKey = new Map(roles.data.catalog.items.map((entry) => [entry.key, entry]));
   const next = roles.data.hasMore && offset <= MAX_OFFSET - LIMIT
     ? `${roleListHref(organizationId)}&offset=${offset + LIMIT}`

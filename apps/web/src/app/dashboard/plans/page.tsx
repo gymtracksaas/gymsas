@@ -56,16 +56,20 @@ export default async function PlansPage({ searchParams }: { searchParams: Promis
   const query = new URLSearchParams({ limit: String(LIMIT), offset: String(offset) });
   if (q) query.set("q", q);
   if (status) query.set("isActive", status === "active" ? "true" : "false");
-  const plans = request<MembershipPlanPage>({
+  const result = await request<MembershipPlanPage>({
     path: `/membership-plans?${query.toString()}`,
     organizationId,
     authorizeOrganization: canReadPlans,
     validateResponse: (value) => validateMembershipPlanPage(value, { limit: LIMIT, offset }),
   });
-  const workspace = await planWorkspace(organizationId, request);
-  if ("failure" in workspace) return <PlanFailure failure={workspace.failure} />;
-  const { organization } = workspace;
-  if (!canReadPlans(organization)) return <PlanFailure failure="forbidden" message={planReadDeniedMessage(organization)} />;
+  if (!result.ok) {
+    if (result.failure !== "forbidden") return <PlanFailure failure={result.failure} />;
+    const workspace = await planWorkspace(organizationId, request);
+    if ("failure" in workspace) return <PlanFailure failure={workspace.failure} />;
+    return <PlanFailure failure="forbidden" message={canReadPlans(workspace.organization) ? undefined : planReadDeniedMessage(workspace.organization)} />;
+  }
+  const { organization } = result;
+  const plans = Promise.resolve(result);
   const canWrite = organization.role === "owner" && organization.status === "active";
 
   return (

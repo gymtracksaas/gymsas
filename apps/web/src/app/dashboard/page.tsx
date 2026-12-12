@@ -18,6 +18,7 @@ import {
 import { APP_EYEBROW, serviceProblemState } from "@/lib/ui/presentation";
 import { dashboardViewFor } from "@/lib/ui/staff-shell";
 import { resolveStaffOrganization } from "@/lib/ui/staff-workspace-routing";
+import { directLoginRedirect, toStartRoutingContext } from "@/lib/auth/start-routing";
 import { WorkspaceScope, WorkspaceScopeClear } from "./_components/dashboard-shell";
 import { DirectLoginInvitation, DirectLoginOverview } from "./_components/direct-login-invitation";
 import DashboardLoading from "./loading";
@@ -80,8 +81,9 @@ async function renderDashboard({
     ) : unavailable;
   }
 
-  if (directLogin && (result.context.platformAdmin || result.context.organizations.length !== 1)) {
-    redirect("/start");
+  if (directLogin) {
+    const destination = directLoginRedirect(toStartRoutingContext({ ok: true, context: result.context }));
+    if (destination) redirect(destination);
   }
 
   const selection = resolveStaffOrganization(

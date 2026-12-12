@@ -14,7 +14,7 @@ import {
   validUuid,
   type StaffRoleDetail,
 } from "../contracts";
-import { selectedOwnerOrganization } from "@/app/dashboard/_lib/selected-organization";
+import { selectedOwnerRead } from "@/app/dashboard/_lib/selected-organization";
 
 export const dynamic = "force-dynamic";
 
@@ -30,20 +30,18 @@ export default async function RoleDetailPage({
 }) {
   const [{ roleId }, query] = await Promise.all([params, searchParams]);
   const request = createCustomerApiRequester();
-  const selection = await selectedOwnerOrganization(
+  const selection = await selectedOwnerRead(
     query.organization,
     `/dashboard/roles/${encodeURIComponent(roleId)}`,
     request,
+    (organizationId) => validUuid(roleId) ? request<StaffRoleDetail>({
+      path: `/staff-roles/${roleId.toLowerCase()}`,
+      organizationId,
+      validateResponse: staffRoleDetailResponseValidator(organizationId, roleId),
+    }) : Promise.resolve({ ok: false as const, failure: "not-found" as const }),
   );
   if ("failure" in selection) return <RolesFailure failure={selection.failure} />;
-  if (!validUuid(roleId)) return <RolesFailure failure="not-found" />;
-
-  const role = await request<StaffRoleDetail>({
-    path: `/staff-roles/${roleId.toLowerCase()}`,
-    organizationId: selection.organizationId,
-    validateResponse: staffRoleDetailResponseValidator(selection.organizationId, roleId),
-  });
-  if (!role.ok) return <RolesFailure failure={role.failure} />;
+  const role = selection.result;
 
   const byKey = new Map(role.data.catalog.items.map((entry) => [entry.key, entry]));
   const rolesHref = roleListHref(role.data.organizationId);

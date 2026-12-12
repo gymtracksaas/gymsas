@@ -1,9 +1,7 @@
 import { Pagination } from "@/components/pagination";
 import { outlinedLinkClass, workspaceLinkClass } from "@/components/ui/link-styles";
 import { NativeSelect } from "@/components/ui/select";
-import { Suspense } from "react";
 import { LiveFilterForm } from "@/app/dashboard/_components/live-filter-form";
-import { ListRowsSkeleton } from "../_components/loading-skeletons";
 import Link from "next/link";
 
 import { EmptyState } from "@/components/empty-state";
@@ -11,7 +9,7 @@ import { PageHeader } from "@/components/page-header";
 import { Card } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
-import { createCustomerApiRequester, type CustomerApiResult } from "@/lib/api/customer-api";
+import { createCustomerApiRequester } from "@/lib/api/customer-api";
 import type { MeContextOrganization } from "@/lib/api/me-context";
 import { createMemberAction } from "./actions";
 import { AddMemberDialog } from "./_components/add-member-dialog";
@@ -67,16 +65,14 @@ export default async function MembersPage({ searchParams }: { searchParams: Prom
   if (siteId) query.set("siteId", siteId.toLowerCase());
   if (status) query.set("status", status);
   const selectedId = selection.organizationId.toLowerCase();
-  const list = request<MemberPage>({
+  const result = await request<MemberPage>({
     path: `/members?${query}`,
     organizationId: selectedId,
     validateResponse: memberPageResponseValidator(selectedId, LIMIT, offset),
     authorizeOrganization: canReadMembers,
   });
-  const context = await request.getContext();
-  if (!context.ok) return <MemberFailure failure={context.reason} />;
-  const organization = context.context.organizations.find(item => item.id.toLowerCase() === selectedId);
-  if (!organization || !canReadMembers(organization)) return <MemberFailure failure="forbidden" />;
+  if (!result.ok) return <MemberFailure failure={result.failure} />;
+  const organization = result.organization;
   const organizationId = organization.id;
 
   const readOnly = organization.status !== "active";
@@ -185,26 +181,22 @@ export default async function MembersPage({ searchParams }: { searchParams: Prom
         </LiveFilterForm>
       </Card>
 
-      <Suspense fallback={<ListRowsSkeleton label="Loading members" />}>
-        <MemberRows list={list} organizationId={organizationId} canCreate={canCreate} filters={filters} offset={offset} />
-      </Suspense>
+      <MemberRows page={result.data} organizationId={organizationId} canCreate={canCreate} filters={filters} offset={offset} />
       </CheckoutWorkspace>
     </MembersWorkspace>
   );
 }
 
-async function MemberRows({ list, organizationId, canCreate, filters, offset }: { list: Promise<CustomerApiResult<MemberPage>>; organizationId: string; canCreate: boolean; filters: MemberListFilters; offset: number }) {
-  const result = await list;
-  if (!result.ok) return <MemberFailure embedded failure={result.failure} />;
-  const last = result.data.items.at(-1);
-  const next = last && result.data.hasMore && offset <= MAX_OFFSET - LIMIT
+function MemberRows({ page, organizationId, canCreate, filters, offset }: { page: MemberPage; organizationId: string; canCreate: boolean; filters: MemberListFilters; offset: number }) {
+  const last = page.items.at(-1);
+  const next = last && page.hasMore && offset <= MAX_OFFSET - LIMIT
     ? `${memberListHref(organizationId, { ...filters, offset: String(offset + LIMIT) })}&afterId=${encodeURIComponent(last.id)}`
     : null;
   const previous = offset > 0 ? memberListHref(organizationId, { ...filters, offset: String(Math.max(0, offset - LIMIT)) }) : null;
   const profileFilters = { ...filters, offset: offset > 0 ? String(offset) : undefined };
 
   return <>
-    {result.data.items.length === 0 ? (
+    {page.items.length === 0 ? (
       <EmptyState
         description={
           filters.q || filters.siteId || filters.status
@@ -218,7 +210,7 @@ async function MemberRows({ list, organizationId, canCreate, filters, offset }: 
     ) : (
       <Card className="gap-0 overflow-hidden rounded-2xl p-0">
         <ul className="divide-y divide-border">
-          {result.data.items.map((member) => (
+          {page.items.map((member) => (
             <li
               className="flex flex-wrap items-center justify-between gap-3 px-5 py-4"
               key={member.id}
@@ -245,7 +237,7 @@ async function MemberRows({ list, organizationId, canCreate, filters, offset }: 
     )}
 
     <Pagination label="Member pages" previous={previous} next={next}>
-      Showing {offset + (result.data.items.length ? 1 : 0)}–{offset + result.data.items.length}
+      Showing {offset + (page.items.length ? 1 : 0)}–{offset + page.items.length}
     </Pagination>
   </>;
 }

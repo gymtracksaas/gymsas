@@ -240,8 +240,8 @@ test("an update the API could not confirm dispatches one PATCH and never again",
   assert.equal(writes("PATCH").length, 1, "the unresolved update is dispatched once, not twice");
   assert.equal(first.outcomeUnknown, true, "the dispatched write is reported as unresolved");
   assert.match(first.message, /could not confirm/);
-  assert.ok(writes("GET").length >= 1, "the record is read back before it is written");
-  assert.equal(calls.filter(({ url }) => url.endsWith("/v1/me/context")).length, 1, "the read and write share verified context");
+  assert.equal(writes("GET").length, 0, "the API-authoritative update makes no pre-write read or context call");
+  assert.equal(calls.length, 1, "exactly one scoped PATCH leaves the server");
   assert.deepEqual(second, first, "the unresolved state is returned unchanged");
   assert.deepEqual(probe.redirects, [], "an unresolved write never redirects");
   assert.deepEqual(probe.revalidated, [], "an unresolved write never revalidates");
@@ -292,19 +292,30 @@ test("a rejected update can be corrected and submitted again", async () => {
   assert.equal(writes("PATCH").length, 2, "a definite rejection may be corrected and submitted again");
 });
 
-test("a failed read-back dispatches no PATCH and is not an unresolved write", async () => {
-  respond = ({ method, url }) => {
-    if (url.endsWith("/v1/me/context")) return contextResponse();
-    if (method === "GET") return serverError();
-    return Response.json(member);
-  };
+test("an update is one scoped PATCH whose refusals stay definite and correctable", async () => {
+  for (const [status, code, message] of [
+    [403, "FORBIDDEN", "You do not have access to this organization or site."],
+    [404, "NOT_FOUND", "This member is unavailable in the selected organization."],
+    [409, "ORGANIZATION_NOT_ACTIVE", "This organization is read-only while it is inactive."],
+    [401, "UNAUTHENTICATED", "Your session has ended. Sign in again."],
+  ]) {
+    calls.length = 0;
+    respond = ({ method }) => method === "PATCH" ? clientError(status, code) : serverError();
+    const state = await updateMemberAction({ message: null }, updateForm());
+    assert.equal(state.outcomeUnknown, undefined, `${code} is not an unresolved write`);
+    assert.equal(state.message, message);
+    assert.deepEqual(calls.map(({ method }) => method), ["PATCH"], `${code}: one PATCH, no read or context`);
+    assert.deepEqual(probe.redirects, []);
+    assert.deepEqual(probe.revalidated, []);
+  }
+});
 
-  const state = await updateMemberAction({ message: null }, updateForm());
-  assert.equal(state.outcomeUnknown, undefined, "a failed read is not an unresolved write");
-  assert.equal(state.message, "Members are temporarily unavailable. Try again shortly.");
-  assert.equal(writes("PATCH").length, 0, "no PATCH is dispatched");
-  assert.deepEqual(probe.redirects, [], "a failed read never redirects");
-  assert.deepEqual(probe.revalidated, [], "a failed read never revalidates");
+test("a forged member or organization id is refused before dispatch", async () => {
+  const forgedMember = await updateMemberAction({ message: null }, updateForm({ memberId: "../staff" }));
+  const forgedOrganization = await updateMemberAction({ message: null }, updateForm({ organizationId: "not-a-uuid" }));
+  assert.equal(writes("PATCH").length, 0);
+  assert.notEqual(forgedMember.message, null);
+  assert.notEqual(forgedOrganization.message, null);
 });
 
 test("an incomplete form dispatches no write at all", async () => {

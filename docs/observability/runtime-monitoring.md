@@ -18,6 +18,31 @@ Open [DEV operations](https://mintkitchen2093.grafana.net/d/gymtrack-operations?
 
 The Members journey measures a scheduled test account. Real-user page latency and duplicate calls within a real browser session require browser timing instrumentation. PostHog screen events and Sentry errors cover usage and failures today.
 
+## Screen request budgets and hosting comparisons
+
+`tests/e2e/member-permissions/screen-requests.spec.ts` runs on the disposable
+local stack in `chromium-member-permissions` (desktop) and
+`chromium-journey-mobile` (Pixel 7 emulation). It counts every web-to-API call
+per staff screen and fails when a screen exceeds its budget. Only the revenue
+ledger, which checks Owner on live context before sending any `/payments`
+request, and the dashboard entry may read `/v1/me/context`. It also checks that six member filter and paging actions
+make six `/members` reads, that a member edit sends one `PATCH`, and that direct
+login skips `/start`. Each run attaches `screen-request-budget.json`. Summarize
+repeated runs with `node scripts/qa/screen-budget-report.mjs <test-results-dir>`.
+The first sample per screen is reported as cold and later samples as warm, and
+the context share is checked against the 15% target. Local timings include
+Playwright settling and are not hosted measurements.
+
+Hosted comparisons need DEV or isolated preview access and are owner-run. Use
+these runs for cold/warm instances, invocation counts, CPU and memory, transfer,
+Morocco-to-region latency, and database acquisition. Vary one factor at a time,
+keep Vercel as the control, and record UTC windows, revision and sample counts.
+`node scripts/observability/hosting-cost-model.mjs <inputs.json>` compares
+monthly cost from measured `workload` values (`monthlyInvocations`,
+`cpuMsPerInvocation`, `memoryGb`, `wallMsPerInvocation`, `transferGbPerMonth`)
+and per-provider published `prices`. A missing measurement or price is rejected,
+never estimated.
+
 ## App configuration
 
 Manage hosted settings through the reviewed config repository and CLI workflow in [Vercel production controls](../production/vercel-controls.md#identify-the-targets-before-any-action). Use the private env file for an authorized local smoke or GCX operation.

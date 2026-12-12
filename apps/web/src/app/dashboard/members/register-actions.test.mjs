@@ -209,7 +209,7 @@ test("a paid registration dispatches one idempotent POST and shows the receipt s
   assert.equal(state.receipt.amountMinor, "30000");
   assert.equal(state.receipt.member.memberNumber, "GT-000123");
   assert.deepEqual(probe.redirects, []);
-  assert.deepEqual(probe.revalidated.map((entry) => entry.path), ["/dashboard", "/dashboard/members", "/dashboard/memberships"]);
+  assert.deepEqual(probe.revalidated, [], "the returned member, membership and receipt render without reloading the register page");
 });
 
 test("a free-plan registration never sends a pin and reports the exempt receipt", async () => {
@@ -251,7 +251,7 @@ test("a retry after an unknown outcome reuses the same idempotency key and verif
   assert.deepEqual(JSON.parse(registerCalls()[1].body), JSON.parse(registerCalls()[0].body), "the retry keeps the same body");
   assert.equal(verified.outcomeUnknown, undefined, "the replay resolves the outcome");
   assert.equal(verified.memberId, MEMBER_ID);
-  assert.deepEqual(probe.revalidated.map((entry) => entry.path), ["/dashboard", "/dashboard/members", "/dashboard/memberships"]);
+  assert.deepEqual(probe.revalidated, [], "the returned member, membership and receipt render without reloading the register page");
 });
 
 test("a definite refusal keeps its guidance and never revalidates", async () => {

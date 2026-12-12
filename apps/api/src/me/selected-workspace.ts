@@ -1,0 +1,110 @@
+import { AsyncLocalStorage } from 'node:async_hooks';
+import {
+  Injectable,
+  Optional,
+  type CallHandler,
+  type ExecutionContext,
+  type NestInterceptor,
+} from '@nestjs/common';
+import { sql } from 'drizzle-orm';
+import type { Request, Response } from 'express';
+import { Observable, map } from 'rxjs';
+
+import type { AuthenticatedUser } from '../auth/auth-user.js';
+import { RbacRolloutState } from '../authorization/rbac-rollout.js';
+import type { DatabaseTransaction } from '../database/database.service.js';
+import { platformAdminEligibility } from '../platform-admin/platform-admin.service.js';
+import { runObservedDatabaseTransaction } from '../telemetry/telemetry.database.js';
+import type { ContextOrganization, MeContextResponse } from './me-context.types.js';
+import {
+  contextOrganizations,
+  contextUser,
+  membershipProjection,
+  visibleMembershipCount,
+  type ContextRow,
+} from './me.service.js';
+
+const WORKSPACE_PROJECTION_HEADER = 'x-gymtrack-workspace';
+const WORKSPACE_PROJECTION_SELECTED = 'selected';
+
+export type SelectedWorkspace = {
+  user: MeContextResponse['user'];
+  organization: ContextOrganization;
+  organizationCount: number;
+  platformAdmin: boolean;
+};
+
+type WorkspaceCapture = {
+  user: AuthenticatedUser;
+  rollout: RbacRolloutState;
+  organizationId?: string;
+  workspace?: SelectedWorkspace;
+  rejected?: boolean;
+};
+
+const captures = new AsyncLocalStorage<WorkspaceCapture>();
+
+export async function captureSelectedWorkspace(
+  tx: DatabaseTransaction,
+  authUserId: string,
+  organizationId: string,
+): Promise<void> {
+  const capture = captures.getStore();
+  if (!capture || capture.rejected || capture.user.id !== authUserId) return;
+  if (capture.organizationId !== undefined) {
+    if (capture.organizationId !== organizationId) capture.rejected = true;
+    return;
+  }
+  capture.organizationId = organizationId;
+  const workspace = await loadSelectedWorkspace(tx, capture.user, organizationId, capture.rollout);
+  if (workspace) capture.workspace = workspace;
+  else capture.rejected = true;
+}
+
+async function loadSelectedWorkspace(
+  tx: DatabaseTransaction,
+  user: AuthenticatedUser,
+  organizationId: string,
+  rollout: RbacRolloutState,
+): Promise<SelectedWorkspace | null> {
+  const [row] = await runObservedDatabaseTransaction('selected_workspace', () =>
+    tx.execute<Pick<ContextRow, 'platformAdmin' | 'memberships'> & { organizationCount: number }>(sql`
+      SELECT ${platformAdminEligibility(user.id)} AS "platformAdmin",
+        ${visibleMembershipCount(user.id, rollout)} AS "organizationCount",
+        ${membershipProjection(user.id, rollout, organizationId)} AS memberships
+    `),
+  );
+  const [organization] = row ? contextOrganizations(row.memberships, rollout) : [];
+  if (!row || !organization || organization.id !== organizationId) return null;
+  return {
+    user: contextUser(user),
+    organization,
+    organizationCount: Math.max(1, Number(row.organizationCount) || 1),
+    platformAdmin: row.platformAdmin === true,
+  };
+}
+
+@Injectable()
+export class SelectedWorkspaceInterceptor implements NestInterceptor {
+  constructor(@Optional() private readonly rollout?: RbacRolloutState) {}
+
+  intercept(context: ExecutionContext, next: CallHandler): Observable<unknown> {
+    const http = context.switchToHttp();
+    const request = http.getRequest<Request & { user?: AuthenticatedUser }>();
+    if (
+      request.method !== 'GET' ||
+      request.headers[WORKSPACE_PROJECTION_HEADER] !== WORKSPACE_PROJECTION_SELECTED ||
+      !request.user ||
+      !this.rollout
+    ) return next.handle();
+
+    const response = http.getResponse<Response>();
+    response.vary(WORKSPACE_PROJECTION_HEADER);
+    const capture: WorkspaceCapture = { user: request.user, rollout: this.rollout };
+    return new Observable((subscriber) => captures.run(capture, () => next.handle().pipe(map((data: unknown) => {
+      if (data === undefined || capture.rejected || !capture.workspace || response.headersSent) return data;
+      response.setHeader(WORKSPACE_PROJECTION_HEADER, WORKSPACE_PROJECTION_SELECTED);
+      return { data, workspace: capture.workspace };
+    })).subscribe(subscriber)));
+  }
+}

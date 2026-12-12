@@ -1,3 +1,4 @@
+import type { MeContextOrganization } from "@/lib/api/me-context";
 import Link from "next/link";
 import { redirect } from "next/navigation";
 
@@ -28,20 +29,26 @@ export default async function RegisterCollectPage({ searchParams }: { searchPara
   if (typeof selection.organizationId !== "string") return <MemberFailure failure="validation" />;
   const organizationId = selection.organizationId;
 
-  const plans = requester({
+  const plansResult = await requester({
     path: `/membership-plans?limit=${PLAN_LIMIT}&offset=0&isActive=true`,
     organizationId,
-    authorizeOrganization: canRegisterAndCollect,
     validateResponse: (value) => validatePlanPage(value, { limit: PLAN_LIMIT, offset: 0 }),
   });
-  const result = await requester.getContext();
-  if (!result.ok) {
-    if (result.reason === "unauthenticated") redirect("/login");
-    if (result.reason === "forbidden") redirect("/no-access");
-    return <MemberFailure failure="unavailable" />;
+  let organization: MeContextOrganization;
+  if (plansResult.ok) organization = plansResult.organization;
+  else if (plansResult.failure === "unauthenticated") redirect("/login");
+  else if (plansResult.failure !== "forbidden") return <MemberFailure failure={plansResult.failure} />;
+  else {
+    const result = await requester.getContext();
+    if (!result.ok) {
+      if (result.reason === "unauthenticated") redirect("/login");
+      if (result.reason === "forbidden") redirect("/no-access");
+      return <MemberFailure failure="unavailable" />;
+    }
+    const contextOrganization = result.context.organizations.find((item) => item.id.toLowerCase() === organizationId.toLowerCase());
+    if (!contextOrganization) return <MemberFailure failure="forbidden" />;
+    organization = contextOrganization;
   }
-  const organization = result.context.organizations.find((item) => item.id.toLowerCase() === organizationId.toLowerCase());
-  if (!organization) return <MemberFailure failure="forbidden" />;
 
   const listHref = `/dashboard/members?organization=${encodeURIComponent(organization.id)}`;
   const trail = [{ label: "Members", href: listHref }, { label: REGISTER_COLLECT_LABEL }];
@@ -72,11 +79,7 @@ export default async function RegisterCollectPage({ searchParams }: { searchPara
     );
   }
 
-  const plansResult = await plans;
-  if (!plansResult.ok) {
-    if (plansResult.failure === "unauthenticated") redirect("/login");
-    return <MemberFailure failure={plansResult.failure} />;
-  }
+  if (!plansResult.ok) return <MemberFailure failure={plansResult.failure} />;
   if (plansResult.data.items.some((item) => item.organizationId.toLowerCase() !== organizationId.toLowerCase() || !item.isActive)) {
     return <MemberFailure failure="contract-error" />;
   }

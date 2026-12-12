@@ -80,6 +80,7 @@ test("uses one verified auth snapshot for fresh context proof and exact customer
     assert.deepEqual(resourceRequest.init.headers, {
       Authorization: `Bearer ${TOKEN_A}`,
       "x-organization-id": ORG_B,
+      "x-gymtrack-workspace": "selected",
     });
     assert.equal(resourceRequest.init.cache, "no-store");
     assert.equal(resourceRequest.init.signal instanceof AbortSignal, true);
@@ -470,6 +471,7 @@ test("adds only the server protection bypass when configured", async () => {
           Authorization: `Bearer ${TOKEN_A}`,
           "x-vercel-protection-bypass": "server-only-bypass",
           "x-organization-id": ORG_A,
+          "x-gymtrack-workspace": "selected",
         });
         return customerResponse({ price: "300.00", currency: "MAD", endDate: "2026-12-31" });
       },
@@ -542,6 +544,7 @@ test("the role directory paths reach the API through the reviewed transport", as
       assert.deepEqual(resourceRequest.init.headers, {
         Authorization: "Bearer verified-token-a",
         "x-organization-id": ORG_A,
+        "x-gymtrack-workspace": "selected",
       });
     }
   });
@@ -1025,5 +1028,140 @@ test("auth-time abort returns a cancelled result without dispatch", async () => 
     assert.equal(called, false);
     assert.equal(result.ok, false);
     if (!result.ok) assert.equal(result.code, "REQUEST_CANCELLED");
+  });
+});
+
+const WORKSPACE_ORG = {
+  id: ORG_A, name: "A", role: "owner", status: "active", sites: [],
+  cashPinRequired: true, hasCashPin: false,
+};
+
+function workspaceResponse(data, workspace = {
+  user: { id: USER_ID, email: "owner@example.test" },
+  organization: WORKSPACE_ORG,
+  organizationCount: 2,
+  platformAdmin: false,
+}, status = 200) {
+  return Response.json({ data, workspace }, { status, headers: { "x-gymtrack-workspace": "selected" } });
+}
+
+test("an eligible read uses the selected-workspace projection and makes no context call", async () => {
+  await withApiEnv(async () => {
+    const urls = [];
+    const result = await requestCustomerApi({
+      path: "/members",
+      organizationId: ORG_A,
+      validateResponse: (value) => {
+        if (!Array.isArray(value?.items)) throw new Error("shape");
+        return value;
+      },
+    }, {
+      resolveAuth: async () => auth,
+      fetcher: async (url) => {
+        urls.push(url);
+        return workspaceResponse({ items: [] });
+      },
+    });
+    assert.deepEqual(urls, [`${API_URL}/members`]);
+    assert.equal(result.ok, true);
+    if (result.ok) {
+      assert.deepEqual(result.data, { items: [] });
+      assert.deepEqual(result.organization, WORKSPACE_ORG);
+      assert.equal(result.workspace.organizationCount, 2);
+      assert.equal(result.workspace.platformAdmin, false);
+    }
+  });
+});
+
+test("six list reads through separate requesters take six business calls and zero context calls", async () => {
+  await withApiEnv(async () => {
+    const urls = [];
+    const fetcher = async (url) => {
+      urls.push(url);
+      return workspaceResponse({ items: [] });
+    };
+    for (let page = 0; page < 6; page += 1) {
+      const request = createCustomerApiRequester({ resolveAuth: async () => auth, fetcher });
+      const result = await request({ path: `/members?offset=${page * 25}`, organizationId: ORG_A, validateResponse: (value) => value });
+      assert.equal(result.ok, true);
+    }
+    assert.equal(urls.length, 6);
+    assert.equal(urls.filter((url) => url.endsWith("/v1/me/context")).length, 0);
+  });
+});
+
+test("a malformed, mismatched or foreign-identity workspace never returns customer data", async () => {
+  await withApiEnv(async () => {
+    const cases = [
+      workspaceResponse({ items: [] }, { user: { id: USER_ID }, organization: { ...WORKSPACE_ORG, id: ORG_B }, organizationCount: 1, platformAdmin: false }),
+      workspaceResponse({ items: [] }, { user: { id: "00000000-0000-4000-8000-000000000099" }, organization: WORKSPACE_ORG, organizationCount: 1, platformAdmin: false }),
+      workspaceResponse({ items: [] }, { user: { id: USER_ID }, organization: WORKSPACE_ORG, organizationCount: 0, platformAdmin: false }),
+      workspaceResponse({ items: [] }, { user: { id: USER_ID }, organization: { ...WORKSPACE_ORG, hasCashPin: "no" }, organizationCount: 1, platformAdmin: false }),
+      Response.json({ items: [] }, { headers: { "x-gymtrack-workspace": "selected" } }),
+    ];
+    for (const response of cases) {
+      const urls = [];
+      const result = await requestCustomerApi({ path: "/members", organizationId: ORG_A, validateResponse: (value) => value }, {
+        resolveAuth: async () => auth,
+        fetcher: async (url) => { urls.push(url); return response.clone(); },
+      });
+      assert.equal(result.ok, false);
+      assert.equal(result.failure, "contract-error");
+      assert.equal("data" in result, false);
+      assert.deepEqual(urls, [`${API_URL}/members`]);
+    }
+  });
+});
+
+test("feature authorization refuses a projected workspace and discards the payload", async () => {
+  await withApiEnv(async () => {
+    const result = await requestCustomerApi({
+      path: "/members", organizationId: ORG_A, validateResponse: (value) => value,
+      authorizeOrganization: (organization) => organization.role !== "owner",
+    }, { resolveAuth: async () => auth, fetcher: async () => workspaceResponse({ items: ["secret"] }) });
+    assert.deepEqual(result.ok ? result.data : result.failure, "forbidden");
+  });
+});
+
+test("an API refusal on a projected read maps directly without a context call", async () => {
+  await withApiEnv(async () => {
+    for (const [status, expected] of [[401, "unauthenticated"], [403, "forbidden"], [404, "not-found"]]) {
+      const urls = [];
+      const result = await requestCustomerApi({ path: "/members", organizationId: ORG_A, validateResponse: (value) => value }, {
+        resolveAuth: async () => auth,
+        fetcher: async (url) => { urls.push(url); return Response.json({ code: "X" }, { status }); },
+      });
+      assert.equal(result.ok, false);
+      assert.equal(result.failure, expected);
+      assert.deepEqual(urls, [`${API_URL}/members`]);
+    }
+  });
+});
+
+test("an older API without the projection falls back to the fresh context proof", async () => {
+  await withApiEnv(async () => {
+    const urls = [];
+    const result = await requestCustomerApi({ path: "/members", organizationId: ORG_B, validateResponse: (value) => value }, {
+      resolveAuth: async () => auth,
+      fetcher: async (url) => { urls.push(url); return url.endsWith("/v1/me/context") ? context([]) : customerResponse({ items: ["x"] }); },
+    });
+    assert.equal(result.ok, false);
+    assert.equal(result.failure, "forbidden");
+    assert.equal(urls.length, 2);
+  });
+});
+
+test("mutations and explicit opt-outs never request the workspace projection", async () => {
+  await withApiEnv(async () => {
+    const headers = [];
+    const fetcher = async (url, init) => {
+      if (url.endsWith("/v1/me/context")) return context([{ ...WORKSPACE_ORG }]);
+      headers.push(init.headers);
+      return customerResponse({ id: "x" });
+    };
+    await requestCustomerApi({ path: "/members", method: "POST", body: {}, organizationId: ORG_A, validateResponse: (value) => value }, { resolveAuth: async () => auth, fetcher });
+    await requestCustomerApi({ path: "/members", workspace: false, organizationId: ORG_A, validateResponse: (value) => value }, { resolveAuth: async () => auth, fetcher });
+    assert.equal(headers.length, 2);
+    for (const header of headers) assert.equal("x-gymtrack-workspace" in header, false);
   });
 });

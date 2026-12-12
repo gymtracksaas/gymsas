@@ -9,7 +9,7 @@ import { createRoleAction } from "../actions";
 import { RoleForm } from "../_components/role-form";
 import { RolesFailure } from "../_components/role-state";
 import { canCreateRole, roleListHref } from "../contracts";
-import { selectedOwnerOrganization } from "@/app/dashboard/_lib/selected-organization";
+import { selectedOwnerRead } from "@/app/dashboard/_lib/selected-organization";
 import { loadRoleCatalog } from "../role-catalog";
 
 
@@ -23,10 +23,11 @@ export async function NewRoleScreen({
   const FormWorkspace = inDialog ? FormDialogBody : WorkspaceShell;
   const params = await searchParams;
   const request = createCustomerApiRequester();
-  const selection = await selectedOwnerOrganization(
+  const selection = await selectedOwnerRead(
     params.organization,
     "/dashboard/roles/new",
     request,
+    (organizationId) => loadRoleCatalog(organizationId, request),
   );
   if ("failure" in selection) return <RolesFailure failure={selection.failure} />;
 
@@ -72,8 +73,7 @@ export async function NewRoleScreen({
     );
   }
 
-  const catalog = await loadRoleCatalog(selection.organizationId, request);
-  if (!catalog.ok) return <RolesFailure failure={catalog.failure} />;
+  const catalog = selection.result;
 
   return (
     <FormWorkspace

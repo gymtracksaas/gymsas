@@ -1,6 +1,6 @@
 import { redirect } from "next/navigation";
 
-import type { CustomerApiRequester, CustomerFailure } from "@/lib/api/customer-api";
+import type { CustomerApiRequester, CustomerApiResult, CustomerFailure } from "@/lib/api/customer-api";
 import { getMeContext, type MeContextOrganization } from "@/lib/api/me-context";
 
 type ContextReader = Pick<CustomerApiRequester, "getContext">;
@@ -58,4 +58,31 @@ export async function selectedOwnerOrganization(
   const selected = findOrganization(organizations, organization);
   if (selected?.role !== "owner") return { failure: "forbidden" };
   return { organizationId: selected.id, organization: selected };
+}
+
+const UUID_PATTERN = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
+
+export async function selectedOwnerRead<T>(
+  organization: string | string[] | undefined,
+  path: string,
+  request: ContextReader,
+  read: (organizationId: string) => Promise<CustomerApiResult<T>>,
+): Promise<{
+  organizationId: string;
+  organization: MeContextOrganization;
+  result: Extract<CustomerApiResult<T>, { ok: true }>;
+} | SelectionFailure> {
+  if (typeof organization !== "string") {
+    const organizations = await readOrganizations(request);
+    if (!organizations) return { failure: "unavailable" };
+    redirectToSelection(path, organizations);
+  }
+  if (!UUID_PATTERN.test(organization)) return { failure: "forbidden" };
+  const result = await read(organization.toLowerCase());
+  if (!result.ok) {
+    if (result.failure === "unauthenticated") redirect("/login");
+    return { failure: result.failure };
+  }
+  if (result.organization.role !== "owner") return { failure: "forbidden" };
+  return { organizationId: result.organization.id, organization: result.organization, result };
 }
