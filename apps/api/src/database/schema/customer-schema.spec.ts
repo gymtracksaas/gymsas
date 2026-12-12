@@ -26,7 +26,7 @@ describe('canonical customer SQL mapping', () => {
         'member_number',
       ],
       2,
-      5,
+      2,
       3,
     ],
     [
