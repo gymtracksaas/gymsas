@@ -14,7 +14,7 @@ const nextConfig: NextConfig = {
   },
   experimental: {
     cpus: 2,
-    optimizePackageImports: ["radix-ui", "@ui-sdk/react", "lucide-react"],
+    optimizePackageImports: ["radix-ui", "@ui-sdk/react"],
   },
   async headers() {
     return [{ source: "/:path*", headers: [{ key: "Referrer-Policy", value: "no-referrer" }] }];
