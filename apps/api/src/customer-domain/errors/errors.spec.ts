@@ -12,8 +12,15 @@ import {
   classifyCustomerDatabaseError,
   translateCustomerDatabaseError,
 } from './database-errors.js';
+import { credentialGateReadDenial, credentialStatusUnavailable } from '../../auth/credential-gate.service.js';
 
 describe('safe domain errors and cache', () => {
+  it('masks a credential gate denial with the generic code for its status', () => {
+    const denial = credentialGateReadDenial({ kind: 'deny', status: 403, code: 'PASSWORD_CHANGE_REQUIRED' });
+    expect(translateCustomerDatabaseError(denial).getResponse()).toMatchObject({ code: 'FORBIDDEN' });
+    expect(translateCustomerDatabaseError(credentialStatusUnavailable()).getStatus()).toBe(503);
+  });
+
   it.each(Object.keys(customerErrorDefinitions))(
     'has standard shape for %s',
     (code) => {

@@ -503,6 +503,8 @@ export function financialHarness(fixture: FinancialFixture): FinancialHarness {
     }),
     execute: async (statement: unknown) => {
       const query = dialect.sqlToQuery(statement as never);
+      if (/credential_gate_allows_business_access/.test(query.sql))
+        return [{ authUserId: null, allowed: true, organizationStatus: null }];
       statements.push(query.sql);
       if (/pg_advisory_xact_lock/.test(query.sql)) return [];
       if (/FROM app\.organization_cash_settings/.test(query.sql))

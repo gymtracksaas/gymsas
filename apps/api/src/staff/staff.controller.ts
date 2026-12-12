@@ -13,7 +13,7 @@ import {
   UseGuards,
 } from '@nestjs/common';
 import type { Request } from 'express';
-import { CredentialGateExempt } from '../auth/auth.module.js';
+import { CredentialGateExempt, CredentialGateInTransaction } from '../auth/auth.module.js';
 import { CurrentUser } from '../auth/current-user.decorator.js';
 import type { AuthenticatedUser } from '../auth/auth-user.js';
 import {
@@ -62,6 +62,7 @@ export class StaffController {
     return this.credentialReissue.reissue(user, uuid(rawOperationId));
   }
 
+  @CredentialGateInTransaction()
   @Post()
   @HttpCode(HttpStatus.OK)
   create(
@@ -86,6 +87,7 @@ export class StaffController {
     );
   }
 
+  @CredentialGateInTransaction()
   @Post(':staffMembershipId/assignment-edits')
   @HttpCode(HttpStatus.OK)
   previewAssignment(
@@ -103,6 +105,7 @@ export class StaffController {
     );
   }
 
+  @CredentialGateInTransaction()
   @Post(':staffMembershipId/assignment-edits/confirm')
   @HttpCode(HttpStatus.OK)
   confirmAssignment(
@@ -146,6 +149,7 @@ export class StaffController {
     }));
   }
 
+  @CredentialGateInTransaction()
   @Post(':staffMembershipId/deactivate')
   @HttpCode(HttpStatus.OK)
   deactivate(
@@ -158,6 +162,7 @@ export class StaffController {
     return this.writes.deactivate(user, organizationId, staffMembershipId);
   }
 
+  @CredentialGateInTransaction()
   @Post(':staffMembershipId/cash-pin/reset')
   @HttpCode(HttpStatus.OK)
   resetCashPin(

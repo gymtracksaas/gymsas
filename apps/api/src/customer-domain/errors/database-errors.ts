@@ -1,4 +1,5 @@
 import { CustomerDomainError } from './customer-domain.error.js';
+import { CredentialGateReadException } from '../../auth/credential-gate.service.js';
 import { attachSanitizedErrorMetadata } from '../../telemetry/telemetry.errors.js';
 
 export type CustomerDatabaseFailure =
@@ -114,6 +115,12 @@ export function translateCustomerDatabaseError(
   error: unknown,
 ): CustomerDomainError {
   if (error instanceof CustomerDomainError) return error;
+  if (error instanceof CredentialGateReadException) {
+    const status = error.getStatus();
+    return new CustomerDomainError(
+      status === 401 ? 'UNAUTHENTICATED' : status === 503 ? 'SERVICE_UNAVAILABLE' : 'FORBIDDEN',
+    );
+  }
   switch (classifyCustomerDatabaseError(error)) {
     case 'business-conflict':
       return new CustomerDomainError('BUSINESS_CONFLICT');

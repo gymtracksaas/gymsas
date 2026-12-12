@@ -5,7 +5,7 @@ import { RenewalService } from './renewal.service.js';
 import type { Request } from 'express';
 import type { AuthenticatedUser } from '../auth/auth-user.js';
 import { CurrentUser } from '../auth/current-user.decorator.js';
-import { CredentialGateExempt } from '../auth/auth.module.js';
+import { CredentialGateExempt, CredentialGateInTransaction } from '../auth/auth.module.js';
 import { CustomerDomainHttp, invalidRequest, pagination, queryRecord, rawCustomerQuery, uuid } from '../customer-domain/index.js';
 import { MembershipDeadlinesService, type DeadlineFilters } from './membership-deadlines.service.js';
 
@@ -29,6 +29,7 @@ export class MembershipDeadlinesController {
     }));
   }
 
+  @CredentialGateInTransaction()
   @Post(':id/renewal')
   renew(@CurrentUser() user: AuthenticatedUser, @Headers('x-organization-id') org: unknown, @Param('id') id: unknown,
     @Headers('idempotency-key') key: unknown, @Body() body: unknown) {

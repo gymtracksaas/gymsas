@@ -19,6 +19,7 @@ export type DatabaseOperationName =
   | 'identity_bind'
   | 'organization_mutex'
   | 'credential_onboarding'
+  | 'credential_gate'
   | 'customer_scope'
   | 'dashboard_upcoming'
   | 'dashboard_expired'
@@ -26,7 +27,9 @@ export type DatabaseOperationName =
   | 'staff_admin_scope_bind'
   | 'payments_ledger';
 
-export type DatabaseTimingRecorder = (phase: 'acquire' | 'finish', elapsedMs: number) => void;
+export type DatabaseTimingRecorder = (phase: 'admission' | 'acquire' | 'finish', elapsedMs: number) => void;
+
+export type RequestMetricName = 'auth_jwt_ms' | 'auth_jwks_refreshes';
 
 export const skipDatabaseTiming: DatabaseTimingRecorder = () => undefined;
 
@@ -36,6 +39,8 @@ export type TelemetryRuntime = {
     operation: DatabaseOperationName,
     work: (recordTiming: DatabaseTimingRecorder) => Promise<T>,
   ): Promise<T>;
+  recordRequestMetric?(name: RequestMetricName, value: number): void;
+  countDatabaseStatement?(): void;
 };
 
 const reportedRequests = new WeakSet<object>();

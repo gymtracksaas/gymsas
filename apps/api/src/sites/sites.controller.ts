@@ -1,4 +1,4 @@
-import { CredentialGateExempt } from '../auth/auth.module.js';
+import { CredentialGateExempt, CredentialGateInTransaction } from '../auth/auth.module.js';
 import { BadRequestException, Body, Controller, Get, Headers, Param, Patch, Post, Req } from '@nestjs/common';
 import type { Request } from 'express';
 import type { AuthenticatedUser } from '../auth/auth-user.js';
@@ -29,11 +29,13 @@ export class SitesController {
     return this.sites.list(user, organization, () => queryRecord(rawCustomerQuery(request.originalUrl), []));
   }
 
+  @CredentialGateInTransaction()
   @Post()
   create(@CurrentUser() user: AuthenticatedUser, @Headers('x-organization-id') organization: unknown, @Body() body: unknown) {
     return this.sites.save(user, organization, null, siteInput(body));
   }
 
+  @CredentialGateInTransaction()
   @Patch(':siteId')
   edit(@CurrentUser() user: AuthenticatedUser, @Headers('x-organization-id') organization: unknown, @Param('siteId') siteId: unknown, @Body() body: unknown) {
     return this.sites.save(user, organization, uuid(siteId), siteInput(body));

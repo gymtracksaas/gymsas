@@ -202,6 +202,20 @@ Owner-only routes (`Cache-Control: private, no-store`):
 - Cash summaries group by site, collector and local event day before rolling
   up totals. Reversals use the reversal date even for older payments.
   Historical groups outside all windows still appear with zero totals.
+  Only receipts received in the last 32 days without a reversal and
+  reversals made in the last 32 days are aggregated, through the received
+  and reversed date indexes. Historical site and collector groups come from a
+  skip scan over `payments_summary_collector_groups_idx`, so summary cost follows
+  recent activity and the number of groups instead of all payment history.
+  The index is partial on `amount_minor > 0`, which the table check makes true
+  for every row, and only the skip scan repeats that predicate. Without it the
+  planner chose the index for collector-filtered ledger pages and sorted every
+  matching row instead of reading `payments_recorded_by_idx` in order. Ledger
+  queries must not add that predicate. Measure with `pnpm perf:database`.
+- Customer-domain writes check the live credential gate inside their single
+  write transaction, so a standard write uses one transaction. Cash PIN setup
+  uses two: an authorized pre-read, then external password verification and
+  hashing outside any transaction, then a freshly authorized write.
 - Registration and renewal return the receipt from a single scoped read in
   the write transaction. The browser records `gymtrack.registration.receipt`
   from registration submission (or retry) through rendering the receipt.

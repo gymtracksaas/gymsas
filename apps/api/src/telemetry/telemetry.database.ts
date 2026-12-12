@@ -3,6 +3,7 @@ import {
   skipDatabaseTiming,
   type DatabaseTimingRecorder,
   type DatabaseOperationName,
+  type RequestMetricName,
   type TelemetryRuntime,
 } from './telemetry.runtime.js';
 
@@ -26,11 +27,24 @@ function isDatabaseTimeout(error: unknown): boolean {
   return false;
 }
 
+type RequestTotal = 'db_statements' | 'db_admission_ms' | 'db_acquire_ms' | RequestMetricName;
+
 export class RequestDatabaseWork {
   private readonly operations = new Set<TransactionOperation>();
+  private readonly totals: Record<RequestTotal, number> = {
+    db_statements: 0,
+    db_admission_ms: 0,
+    db_acquire_ms: 0,
+    auth_jwt_ms: 0,
+    auth_jwks_refreshes: 0,
+  };
   private attempts = 0;
   private completed = 0;
   timedOut = false;
+
+  add(name: RequestTotal, value: number): void {
+    if (Number.isFinite(value) && value >= 0) this.totals[name] += value;
+  }
 
   constructor(private readonly onSettlement: (operation: TransactionOperation, attempt: number) => void) {}
 
@@ -56,8 +70,37 @@ export class RequestDatabaseWork {
       db_transactions: this.attempts,
       db_repeated_transactions: this.attempts - this.operations.size,
       db_transactions_completed: this.completed,
+      db_statements: this.totals.db_statements,
+      db_admission_ms: roundMs(this.totals.db_admission_ms),
+      db_acquire_ms: roundMs(this.totals.db_acquire_ms),
+      auth_jwt_ms: roundMs(this.totals.auth_jwt_ms),
+      auth_jwks_refreshes: this.totals.auth_jwks_refreshes,
     };
   }
+}
+
+function roundMs(value: number): number {
+  return Math.round(value * 10) / 10;
+}
+
+function activeRuntime(): TelemetryRuntime | undefined {
+  try {
+    return getActiveTelemetryRuntime();
+  } catch {
+    return undefined;
+  }
+}
+
+export function recordRequestMetric(name: RequestMetricName, value: number): void {
+  try {
+    activeRuntime()?.recordRequestMetric?.(name, value);
+  } catch {}
+}
+
+export function countDatabaseStatement(): void {
+  try {
+    activeRuntime()?.countDatabaseStatement?.();
+  } catch {}
 }
 
 export async function runObservedDatabaseTransaction<T>(
@@ -78,12 +121,13 @@ export async function runObservedDatabaseTransaction<T>(
 
 export async function runTimedDatabaseTransaction<T, Tx>(
   operation: TransactionOperation,
-  transaction: (callback: (tx: Tx) => Promise<T>) => Promise<T>,
+  transaction: (callback: (tx: Tx) => Promise<T>, admitted: () => void) => Promise<T>,
   work: (tx: Tx) => Promise<T>,
 ): Promise<T> {
   return runObservedDatabaseTransaction(operation, async (recordTiming) => {
     const startedAt = performance.now();
     let callbackExitedAt: number | undefined;
+    const admitted = () => recordTiming('admission', performance.now() - startedAt);
     try {
       return await transaction(async (tx) => {
         recordTiming('acquire', performance.now() - startedAt);
@@ -92,7 +136,7 @@ export async function runTimedDatabaseTransaction<T, Tx>(
         } finally {
           callbackExitedAt = performance.now();
         }
-      });
+      }, admitted);
     } finally {
       if (callbackExitedAt !== undefined) {
         recordTiming('finish', performance.now() - callbackExitedAt);

@@ -1,5 +1,6 @@
 import { describe, expect, it, vi } from 'vitest';
 import { PgDialect } from 'drizzle-orm/pg-core';
+import type { SQL } from 'drizzle-orm';
 import type {
   DatabaseService,
   DatabaseTransaction,
@@ -54,8 +55,13 @@ function harness(rows: unknown[][]) {
     select: vi.fn(() => ({
       from: vi.fn(() => ({ where, innerJoin: vi.fn(() => ({ where })) })),
     })),
-    execute: vi.fn(async () => {
+    execute: vi.fn(async (query: SQL) => {
+      if (new PgDialect().sqlToQuery(query).sql.includes('credential_gate_allows_business_access')) {
+        order.push('gate');
+        return [{ authUserId: null, allowed: true, organizationStatus: null }];
+      }
       order.push('mutex');
+      return [];
     }),
   };
   const identity = vi.fn(
@@ -119,7 +125,7 @@ describe('live customer scope', () => {
         h.order.push('mutation');
       },
     );
-    expect(h.order).toEqual(['mutex', 'read', 'mutation']);
+    expect(h.order).toEqual(['gate', 'mutex', 'read', 'mutation']);
   });
   it.each(['suspended', 'provisioning'])(
     'rejects writes in %s organization',
@@ -477,7 +483,7 @@ describe('custom-role action authorization (the GYM-81 decision surface)', () =>
     const granted = harness(grantRows(['members.create', 'members.read']));
     const work = vi.fn();
     await withCustomerWrite(granted.database, user, operation, work);
-    expect(granted.order).toEqual(['mutex', 'read']);
+    expect(granted.order).toEqual(['gate', 'mutex', 'read']);
     expect(work).toHaveBeenCalledTimes(1);
     // Write grant without the read co-grant: denied before any write work.
     const writeOnly = harness(grantRows(['members.create']));

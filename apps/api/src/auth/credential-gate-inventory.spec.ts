@@ -1,0 +1,64 @@
+import { GUARDS_METADATA, METHOD_METADATA, PATH_METADATA } from '@nestjs/common/constants';
+import { RequestMethod } from '@nestjs/common';
+
+import { DashboardOverviewController } from '../dashboard-overview/dashboard-overview.controller.js';
+import { MembersController } from '../members/members.controller.js';
+import { MembershipDeadlinesController } from '../membership-deadlines/membership-deadlines.controller.js';
+import { MembershipPlansController } from '../membership-plans/membership-plans.controller.js';
+import { MembershipsController } from '../memberships/memberships.controller.js';
+import { CashCommandController } from '../payments/cash-command.controller.js';
+import { MembershipPeriodsController, PaymentsController } from '../payments/financial.controller.js';
+import { SitesController } from '../sites/sites.controller.js';
+import { StaffRolesController } from '../staff-roles/staff-roles.controller.js';
+import { StaffController } from '../staff/staff.controller.js';
+import { CREDENTIAL_GATE_EXEMPT, CREDENTIAL_GATE_IN_TRANSACTION } from './credential-gate.decorator.js';
+import { SupabaseJwtGuard } from './supabase-jwt.guard.js';
+
+const controllers = [
+  DashboardOverviewController, MembersController, MembershipDeadlinesController, MembershipPlansController,
+  MembershipsController, CashCommandController, MembershipPeriodsController, PaymentsController,
+  SitesController, StaffRolesController, StaffController,
+];
+
+const writesGatedInTransaction = [
+  'CashCommandController.collect', 'CashCommandController.configure', 'CashCommandController.correct',
+  'CashCommandController.policy', 'MembersController.create', 'MembersController.patch',
+  'MembersController.register', 'MembershipDeadlinesController.renew', 'MembershipPeriodsController.create',
+  'MembershipPlansController.create', 'MembershipPlansController.patch', 'MembershipsController.create',
+  'MembershipsController.patch', 'SitesController.create', 'SitesController.edit',
+  'StaffController.confirmAssignment', 'StaffController.create', 'StaffController.deactivate',
+  'StaffController.previewAssignment', 'StaffController.resetCashPin', 'StaffRolesController.confirmEdit',
+  'StaffRolesController.create', 'StaffRolesController.previewEdit',
+];
+
+const guardGated = ['StaffController.reissueCredential'];
+
+function routes() {
+  return controllers.flatMap((controller) => {
+    const guards = Reflect.getMetadata(GUARDS_METADATA, controller) as unknown[] | undefined;
+    expect(guards, controller.name).toContain(SupabaseJwtGuard);
+    const prototype = controller.prototype as unknown as Record<string, unknown>;
+    return Object.getOwnPropertyNames(prototype)
+      .filter((name) => name !== 'constructor' && typeof prototype[name] === 'function' && Reflect.hasMetadata(PATH_METADATA, prototype[name] as object))
+      .map((name) => {
+        const handler = prototype[name] as object;
+        return {
+          name: `${controller.name}.${name}`,
+          method: Reflect.getMetadata(METHOD_METADATA, handler) as RequestMethod,
+          exempt: Reflect.getMetadata(CREDENTIAL_GATE_EXEMPT, handler) === true,
+          inTransaction: Reflect.getMetadata(CREDENTIAL_GATE_IN_TRANSACTION, handler) === true,
+        };
+      });
+  });
+}
+
+describe('customer route credential gate inventory', () => {
+  it('checks the live gate exactly once per customer request', () => {
+    const all = routes();
+    expect(all.filter((route) => route.inTransaction).map((route) => route.name).sort()).toEqual([...writesGatedInTransaction].sort());
+    expect(all.filter((route) => !route.exempt).map((route) => route.name).sort()).toEqual(guardGated);
+    for (const route of all.filter((route) => route.exempt && !route.inTransaction)) {
+      expect(route.method, `${route.name} reads gate inside its read transaction`).toBe(RequestMethod.GET);
+    }
+  });
+});

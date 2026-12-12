@@ -2,6 +2,7 @@ import { Injectable, UnauthorizedException } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { createRemoteJWKSet, jwtVerify } from 'jose';
 import type { JWTPayload } from 'jose';
+import { recordRequestMetric } from '../telemetry/telemetry.database.js';
 import type { AuthenticatedUser } from './auth-user.js';
 
 const EXPECTED_JWKS_PATH = '/auth/v1/.well-known/jwks.json';
@@ -58,6 +59,8 @@ export class SupabaseJwtService {
     }
 
     const issuer = expectedIssuer(supabaseUrl);
+    const jwksRefresh = !this.jwks.fresh;
+    const startedAt = performance.now();
     let payload: JWTPayload;
     try {
       const verified = await jwtVerify(token, this.jwks, {
@@ -67,6 +70,9 @@ export class SupabaseJwtService {
       payload = verified.payload;
     } catch {
       throw new UnauthorizedException('Not authenticated');
+    } finally {
+      recordRequestMetric('auth_jwt_ms', performance.now() - startedAt);
+      if (jwksRefresh) recordRequestMetric('auth_jwks_refreshes', 1);
     }
 
     if (typeof payload.sub !== 'string' || payload.sub.length === 0) {

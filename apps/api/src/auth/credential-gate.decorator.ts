@@ -1,4 +1,4 @@
-import { SetMetadata } from '@nestjs/common';
+import { applyDecorators, SetMetadata } from '@nestjs/common';
 
 /**
  * Marks the only routes that stay reachable while an identity's credential
@@ -14,3 +14,11 @@ export const CREDENTIAL_GATE_EXEMPT = 'credential_gate_exempt';
 
 export const CredentialGateExempt = () =>
   SetMetadata(CREDENTIAL_GATE_EXEMPT, true);
+
+export const CREDENTIAL_GATE_IN_TRANSACTION = 'credential_gate_in_transaction';
+
+export const CredentialGateInTransaction = () =>
+  applyDecorators(
+    SetMetadata(CREDENTIAL_GATE_EXEMPT, true),
+    SetMetadata(CREDENTIAL_GATE_IN_TRANSACTION, true),
+  );

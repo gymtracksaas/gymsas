@@ -38,6 +38,7 @@ const routeEvents = `${completed} | json route="route" | __error__="" | route!="
 const routeResponses = `${responses} | json route="route" | __error__="" | route!=""`;
 const routeDurations = `${responses} | json route="route", duration_seconds="duration_seconds" | route!="" | unwrap duration_seconds | __error__=""`;
 const repeatedDatabaseWork = `${completed} | json route="route", method="method", db_repeated_transactions="db_repeated_transactions" | route!="" | db_repeated_transactions > 0 | __error__=""`;
+const routeField = (field) => `${completed} | json route="route", ${field}="${field}" | route!="" | unwrap ${field} | __error__=""`;
 const browserJob = '{job="gymtrack-${environment}-members"}';
 const percentiles = [0.5, 0.95];
 const lokiTarget = (expr, queryType, refId = 'A', legendFormat) => ({
@@ -168,6 +169,20 @@ const performancePanels = [
     description: 'Individual requests taking at least one second, including successful ones. Expand an event for transaction counts and copy a sampled trace ID to Tempo Explore.',
     expr: `${completed} | json duration_seconds="duration_seconds" | duration_seconds >= 1 | __error__=""`,
     type: 'logs',
+  },
+  {
+    id: 19,
+    title: 'SQL statements per request p95 by route',
+    description: 'p95 of application SQL statements per completed request over the selected range, excluding BEGIN and COMMIT. Compare with transaction counts to find redundant exchanges.',
+    expr: `topk(10, quantile_over_time(0.95, ${routeField('db_statements')}[$__range]) by (route))`,
+    unit: 'short',
+  },
+  {
+    id: 20,
+    title: 'DB admission and acquisition p95 by route',
+    description: 'p95 milliseconds per request spent waiting for bounded read admission and for transaction acquisition, which includes admission, pool checkout and BEGIN.',
+    expr: `topk(10, quantile_over_time(0.95, ${routeField('db_acquire_ms')}[$__range]) by (route))`,
+    unit: 'ms',
   },
 ];
 for (const [index, { id, title, description, expr, unit, type = 'bargauge' }] of performancePanels.entries()) {

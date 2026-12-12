@@ -7,7 +7,7 @@ import { InMemoryLogRecordExporter } from '@opentelemetry/sdk-logs';
 import { InMemorySpanExporter } from '@opentelemetry/sdk-trace-node';
 
 import { readTelemetrySettings } from './telemetry.config.js';
-import { runTimedDatabaseTransaction } from './telemetry.database.js';
+import { countDatabaseStatement, recordRequestMetric, runTimedDatabaseTransaction } from './telemetry.database.js';
 import { setActiveTelemetryRuntime } from './telemetry.runtime.js';
 import { createAppTelemetry } from './telemetry.bootstrap.js';
 import {
@@ -236,6 +236,11 @@ describe('telemetry request observations', () => {
       db_transactions: 0,
       db_repeated_transactions: 0,
       db_transactions_completed: 0,
+      db_statements: expect.any(Number),
+      db_admission_ms: expect.any(Number),
+      db_acquire_ms: expect.any(Number),
+      auth_jwt_ms: 0,
+      auth_jwks_refreshes: 0,
       trace_id: spans[0]?.spanContext().traceId,
     });
 
@@ -362,6 +367,11 @@ describe('telemetry request observations', () => {
       outcome: 'aborted',
       db_transactions: 0,
       db_transactions_completed: 0,
+      db_statements: expect.any(Number),
+      db_admission_ms: expect.any(Number),
+      db_acquire_ms: expect.any(Number),
+      auth_jwt_ms: 0,
+      auth_jwks_refreshes: 0,
     });
     const histogram = item.metrics
       .getMetrics()
@@ -372,6 +382,55 @@ describe('telemetry request observations', () => {
       | { attributes: Record<string, unknown> }
       | undefined;
     expect(point?.attributes['http.response.status_class']).toBe('aborted');
+  });
+
+  it('summarizes statements, admission, acquisition and JWT phases without values', async () => {
+    const item = harness(1);
+    setActiveTelemetryRuntime(item.telemetry);
+    const response = fakeResponse(200);
+    let handler: Promise<void> | undefined;
+    item.telemetry.middleware?.(fakeRequest({ headers: { authorization: 'Bearer private-token' } }) as never, response as never, () => {
+      handler = (async () => {
+        recordRequestMetric('auth_jwt_ms', 12.34);
+        recordRequestMetric('auth_jwks_refreshes', 1);
+        await runTimedDatabaseTransaction('identity_read', (callback, admitted) => {
+          admitted();
+          return callback(null);
+        }, async () => {
+          countDatabaseStatement();
+          countDatabaseStatement();
+        });
+        countDatabaseStatement();
+      })();
+    });
+    await handler;
+    response.finish();
+    await item.telemetry.flush();
+    setActiveTelemetryRuntime(undefined);
+
+    const completion = item.logs.getFinishedLogRecords()
+      .map(({ body }) => JSON.parse(body as string))
+      .find(({ event }) => event === 'http.server.request.completed');
+    expect(completion).toMatchObject({
+      db_transactions: 1,
+      db_statements: 3,
+      auth_jwt_ms: 12.3,
+      auth_jwks_refreshes: 1,
+    });
+    expect(completion.db_admission_ms).toBeGreaterThanOrEqual(0);
+    expect(completion.db_acquire_ms).toBeGreaterThanOrEqual(completion.db_admission_ms);
+    const transaction = item.spans.getFinishedSpans().find((span) => span.name === 'db.transaction.identity_read');
+    expect(transaction?.attributes['gymtrack.db.statements']).toBe(2);
+    expect(transaction?.attributes['gymtrack.db.admission_ms']).toEqual(expect.any(Number));
+    expect(exportedPayload(item)).not.toContain('private-token');
+  });
+
+  it('keeps phase helpers inert while telemetry is disabled', () => {
+    setActiveTelemetryRuntime(undefined);
+    expect(() => {
+      countDatabaseStatement();
+      recordRequestMetric('auth_jwt_ms', 5);
+    }).not.toThrow();
   });
 
   it.each([
@@ -445,6 +504,11 @@ describe('telemetry request observations', () => {
       db_transactions: 2,
       db_repeated_transactions: 1,
       db_transactions_completed: 1,
+      db_statements: expect.any(Number),
+      db_admission_ms: expect.any(Number),
+      db_acquire_ms: expect.any(Number),
+      auth_jwt_ms: 0,
+      auth_jwks_refreshes: 0,
     }]);
 
     expect(events().filter(({ event }) => event === 'http.server.request.db_transaction.settled_after_close')).toEqual([

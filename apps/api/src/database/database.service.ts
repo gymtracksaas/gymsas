@@ -5,7 +5,13 @@ import { drizzle } from 'drizzle-orm/postgres-js';
 import postgres from 'postgres';
 import * as schema from './schema/index.js';
 
-import { runObservedDatabaseTransaction, runTimedDatabaseTransaction } from '../telemetry/telemetry.database.js';
+import {
+  countDatabaseStatement,
+  runObservedDatabaseTransaction,
+  runTimedDatabaseTransaction,
+} from '../telemetry/telemetry.database.js';
+
+const statementCounter = { logQuery: () => countDatabaseStatement() };
 
 export const RUNTIME_DATABASE_CLIENT_OPTIONS = Object.freeze({
   prepare: false,
@@ -50,7 +56,7 @@ export class DatabaseService implements OnModuleDestroy {
 
     this.client = postgres(databaseUrl, { ...RUNTIME_DATABASE_CLIENT_OPTIONS });
 
-    this.db = drizzle(this.client, { schema });
+    this.db = drizzle(this.client, { schema, logger: statementCounter });
     this.readDb = this.readOnlyDatabase('read only');
     this.snapshotDb = this.readOnlyDatabase('isolation level repeatable read read only');
   }
@@ -62,7 +68,7 @@ export class DatabaseService implements OnModuleDestroy {
         return <T>(work: (connection: postgres.TransactionSql) => Promise<T>) => target.begin(mode, work);
       },
     });
-    return drizzle(client, { schema });
+    return drizzle(client, { schema, logger: statementCounter });
   }
 
   // Only call with identity returned by the server JWT verifier. Every query
@@ -75,10 +81,10 @@ export class DatabaseService implements OnModuleDestroy {
   ): Promise<T> {
     return runTimedDatabaseTransaction<T, DatabaseTransaction>(
       'identity_read',
-      (callback) => {
+      (callback, admitted) => {
         const database = isolationLevel ? this.snapshotDb : this.readDb;
         const transaction = (work: typeof callback) => database.transaction(work);
-        return (this.admission ??= new ReadAdmission()).run(transaction, callback, budget);
+        return (this.admission ??= new ReadAdmission()).run(transaction, callback, budget, admitted);
       },
       async (tx) => {
         await runObservedDatabaseTransaction('identity_bind', async () => {
@@ -270,6 +276,7 @@ class ReadAdmission {
     transaction: (work: (tx: DatabaseTransaction) => Promise<T>) => Promise<T>,
     work: (tx: DatabaseTransaction) => Promise<T>,
     budget?: IdentityReadBudget,
+    admitted?: () => void,
   ): Promise<T> {
     const timeoutMs = budget?.acquisitionTimeoutMs ?? 5_000;
     const deadline = performance.now() + timeoutMs;
@@ -297,6 +304,7 @@ class ReadAdmission {
           return;
         }
         this.active++;
+        admitted?.();
         const run = async () => {
           try {
             resolve(await transaction((tx) => {

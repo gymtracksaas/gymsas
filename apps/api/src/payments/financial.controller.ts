@@ -9,7 +9,7 @@ import {
 } from '@nestjs/common';
 import type { Request } from 'express';
 import type { AuthenticatedUser } from '../auth/auth-user.js';
-import { CredentialGateExempt } from '../auth/auth.module.js';
+import { CredentialGateExempt, CredentialGateInTransaction } from '../auth/auth.module.js';
 import { CurrentUser } from '../auth/current-user.decorator.js';
 import { CustomerDomainHttp } from '../customer-domain/contracts/customer-http.decorator.js';
 import {
@@ -71,6 +71,7 @@ export class MembershipPeriodsController {
     }), true);
   }
 
+  @CredentialGateInTransaction()
   @Post()
   create(
     @CurrentUser() user: AuthenticatedUser,

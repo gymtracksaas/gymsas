@@ -8,7 +8,7 @@ import {
   Req,
 } from '@nestjs/common';
 import type { Request } from 'express';
-import { CredentialGateExempt } from '../auth/auth.module.js';
+import { CredentialGateExempt, CredentialGateInTransaction } from '../auth/auth.module.js';
 import { CurrentUser } from '../auth/current-user.decorator.js';
 import type { AuthenticatedUser } from '../auth/auth-user.js';
 import {
@@ -79,6 +79,7 @@ export class StaffRolesController {
     }));
   }
 
+  @CredentialGateInTransaction()
   @Post()
   create(
     @CurrentUser() user: AuthenticatedUser,
@@ -89,6 +90,7 @@ export class StaffRolesController {
     return this.writes.create(user, organizationId, createStaffRole(body));
   }
 
+  @CredentialGateInTransaction()
   @Post(':roleId/permission-edits')
   previewEdit(
     @CurrentUser() user: AuthenticatedUser,
@@ -99,6 +101,7 @@ export class StaffRolesController {
     return this.writes.previewEdit(user, organizationHeader(rawOrganizationId), uuid(rawRoleId), editStaffRolePermissions(body));
   }
 
+  @CredentialGateInTransaction()
   @Post(':roleId/permission-edits/confirm')
   confirmEdit(
     @CurrentUser() user: AuthenticatedUser,

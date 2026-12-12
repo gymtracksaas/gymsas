@@ -13,7 +13,7 @@ import { SupabaseJwtService } from './supabase-jwt.service.js';
 export class AuthModule {}
 
 export { CurrentUser };
-export { CredentialGateExempt } from './credential-gate.decorator.js';
+export { CredentialGateExempt, CredentialGateInTransaction } from './credential-gate.decorator.js';
 export type {
   CredentialGateDecision,
   CredentialGateRow,

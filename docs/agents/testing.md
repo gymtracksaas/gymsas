@@ -89,6 +89,12 @@ evidence, see [docs/ci-cd.md](../ci-cd.md#full-github-validation).
 - For new authenticated browser journeys, use the worker fixture in
   `tests/e2e/member-permissions/journey-fixtures.ts`.
 
+## Database performance baseline
+
+`pnpm perf:database` starts a disposable PostgreSQL 17 cluster with every migration, seeds a synthetic organization through superuser SQL and times the real financial read services as restricted `gymtrack_runtime`. It reports cold and warm p50/p95, transactions and application statements per call, then a second pass with `auto_explain` (`ANALYZE`, `BUFFERS`, parameters omitted) that separates wall time from executor time and keeps the slowest restricted-role plan. Wall time minus executor time is mostly planning for these RLS-expanded queries. It never connects to hosted DEV or PROD and is not part of CI or `pnpm test:database`.
+
+Set `GYMTRACK_PERF_MEMBERS` (default 10000), `GYMTRACK_PERF_PAYMENTS` (default 100000), `GYMTRACK_PERF_WARM_RUNS` (default 15), `GYMTRACK_PERF_OUTPUT` for the JSON report, `GYMTRACK_PERF_REVISION` to label it, `GYMTRACK_PERF_PLANS=0` to skip plans and `GYMTRACK_PERF_EXTRA_SQL` to apply an experimental SQL file before `ANALYZE`. For a before/after comparison, copy `apps/api/test/performance/` and `apps/api/vitest.config.performance.ts` into a disposable worktree at the base revision and run both with identical settings. Run it alone on a shared machine; the timings are noisy under concurrent load.
+
 ## Web bundle comparisons
 
 Run `pnpm --filter web analyze --snapshot <name>` to save a Turbopack bundle

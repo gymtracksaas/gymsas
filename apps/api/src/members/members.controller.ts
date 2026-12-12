@@ -1,7 +1,7 @@
 import { Body, Controller, Get, Headers, HttpCode, HttpStatus, Param, Patch, Post, Req } from '@nestjs/common';
 import type { Request } from 'express';
 import { CurrentUser } from '../auth/current-user.decorator.js';
-import { CredentialGateExempt } from '../auth/auth.module.js';
+import { CredentialGateExempt, CredentialGateInTransaction } from '../auth/auth.module.js';
 import type { AuthenticatedUser } from '../auth/auth-user.js';
 import { CustomerDomainHttp, createMember, memberQuery, organizationHeader, patchMember, rawCustomerQuery, uuid } from '../customer-domain/index.js';
 import type { CreateMember, PatchMember } from '../customer-domain/index.js';
@@ -36,6 +36,7 @@ export class MembersController {
     }));
   }
 
+  @CredentialGateInTransaction()
   @Post()
   @HttpCode(HttpStatus.CREATED)
   create(@CurrentUser() user: AuthenticatedUser, @Headers('x-organization-id') rawOrganizationId: unknown, @Body() body: unknown) {
@@ -44,6 +45,7 @@ export class MembersController {
     return this.writes.create(user, organizationId, input);
   }
 
+  @CredentialGateInTransaction()
   @Post('register-and-collect')
   @HttpCode(HttpStatus.CREATED)
   register(@CurrentUser() user: AuthenticatedUser, @Headers('x-organization-id') rawOrganizationId: unknown,
@@ -52,6 +54,7 @@ export class MembersController {
     return this.registerAndCollect.registerAndCollect(user, organizationId, key, body);
   }
 
+  @CredentialGateInTransaction()
   @Patch(':memberId')
   @HttpCode(HttpStatus.OK)
   patch(@CurrentUser() user: AuthenticatedUser, @Headers('x-organization-id') rawOrganizationId: unknown, @Param('memberId') rawMemberId: unknown, @Body() body: unknown) {

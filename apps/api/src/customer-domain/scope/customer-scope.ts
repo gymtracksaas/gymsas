@@ -8,6 +8,7 @@ import {
   type PermissionKey,
 } from '../../authorization/permission-catalog.js';
 import { RbacRolloutState } from '../../authorization/rbac-rollout.js';
+import { CredentialGateReadException, CredentialGateService } from '../../auth/credential-gate.service.js';
 import type {
   DatabaseService,
   DatabaseTransaction,
@@ -22,6 +23,7 @@ import {
 import { runObservedDatabaseTransaction } from '../../telemetry/telemetry.database.js';
 import { acquireOrganizationMutex } from '../../admin-provisioning/organization-write-lock.js';
 import { CustomerDomainError } from '../errors/customer-domain.error.js';
+import { translateCustomerDatabaseError } from '../errors/database-errors.js';
 import { organizationHeader, uuid } from '../validation/scalars.js';
 
 export type CustomerResource =
@@ -383,6 +385,7 @@ function operationIdentity(
 ) {
   if (!user) throw new CustomerDomainError('UNAUTHENTICATED');
   return {
+    user,
     authUserId: uuid(user.id),
     organizationId: organizationHeader(operation.organizationHeader),
     siteId: operation.siteId === undefined ? undefined : uuid(operation.siteId),
@@ -410,7 +413,14 @@ export async function withCustomerRead<T>(
   work: (tx: DatabaseTransaction, scope: CustomerScope) => Promise<T>,
 ): Promise<T> {
   const identity = operationIdentity(user, operation);
-  return database.withIdentity(identity.authUserId, (tx) => readAuthorizedScope(tx, identity, operation, work));
+  return new CredentialGateService(database).withAllowedIdentityRead(
+    identity.user,
+    (tx) => readAuthorizedScope(tx, identity, operation, work),
+  ).catch(maskGateDenial);
+}
+
+function maskGateDenial(error: unknown): never {
+  throw error instanceof CredentialGateReadException ? translateCustomerDatabaseError(error) : error;
 }
 
 export async function readCustomerScope<T>(
@@ -464,7 +474,7 @@ export async function withCustomerWrite<T>(
 ): Promise<T> {
   const identity = operationIdentity(user, operation);
   const rollout = operation.rbacRollout ?? RbacRolloutState.disabled();
-  return database.withIdentityWrite(identity.authUserId, async (tx) => {
+  return new CredentialGateService(database).withAllowedIdentityWrite(identity.user, async (tx) => {
     await acquireOrganizationMutex(tx, identity.organizationId);
     const scope = await resolveScope(
       tx,
@@ -497,5 +507,5 @@ export async function withCustomerWrite<T>(
     // their own resources. Denied before any write work runs.
     assertCrossResourceCoGrants(scope, operation, rollout);
     return work(tx, scope);
-  });
+  }).catch(maskGateDenial);
 }
