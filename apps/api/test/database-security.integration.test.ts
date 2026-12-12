@@ -283,6 +283,21 @@ afterAll(async () => {
   await admin.end();
 });
 
+it('keeps identity, isolation and read-only mode through nested savepoints', async () => {
+  for (const isolation of [undefined, 'repeatable read'] as const) {
+    await database.withIdentity(owner, async (tx) => {
+      await tx.transaction(async (nested) => {
+        const [settings] = await nested.execute(sql`
+          SELECT current_setting('transaction_read_only') AS mode,
+            current_setting('transaction_isolation') AS isolation,
+            current_setting('gymtrack.auth_user_id') AS identity
+        `);
+        expect(settings).toMatchObject({ mode: 'on', isolation: isolation ?? 'read committed', identity: owner });
+      });
+    }, isolation);
+  }
+});
+
 it('uses the actual restricted login role and has effective RLS on every business table', async () => {
   const roles = await database.db.execute(
     sql`SELECT current_user, session_user`,
@@ -603,11 +618,11 @@ it('paginates Admin summaries and limits the readiness policy to an active Admin
       expect(await tx.execute(sql`SELECT id FROM app.staff_memberships WHERE organization_id = ${rif} AND role = 'owner'`)).toHaveLength(0);
     });
   }
-  const first = await adminProvisioning.listOrganizationSummaries(platformAdmin, { page: '1' });
+  const first = await adminProvisioning.listOrganizationSummaries({ id: platformAdmin }, { page: '1' });
   const atlasSummary = first.items.find((item) => item.organization.id === atlas);
   expect(atlasSummary?.readiness).toEqual(await adminLifecycle.getReadiness(platformAdmin, atlas));
-  await expect(adminProvisioning.listOrganizationSummaries(platformAdmin, { page: '0' })).rejects.toThrow('Invalid page');
-  await expect(adminProvisioning.listOrganizationSummaries(platformAdmin, { page: '1.5' })).rejects.toThrow('Invalid page');
+  await expect(adminProvisioning.listOrganizationSummaries({ id: platformAdmin }, { page: '0' })).rejects.toThrow('Invalid page');
+  await expect(adminProvisioning.listOrganizationSummaries({ id: platformAdmin }, { page: '1.5' })).rejects.toThrow('Invalid page');
 });
 
 it('returns the organization workspace with exact detail-read parity in one snapshot', async () => {
@@ -636,7 +651,7 @@ it('denies the workspace and summary to non-admins and revoked Platform Admins',
       adminProvisioning.getOrganizationWorkspace(identity, atlas),
     ).rejects.toThrow('Platform Admin access required');
     await expect(
-      adminProvisioning.listOrganizationSummaries(identity, { page: '1' }),
+      adminProvisioning.listOrganizationSummaries({ id: identity }, { page: '1' }),
     ).rejects.toThrow('Platform Admin access required');
   }
 });
@@ -650,7 +665,7 @@ it('rejects the next workspace and summary request after a Platform Admin is rev
       adminProvisioning.getOrganizationWorkspace(temporaryAdmin, atlas),
     ).resolves.toBeDefined();
     await expect(
-      adminProvisioning.listOrganizationSummaries(temporaryAdmin, { page: '1' }),
+      adminProvisioning.listOrganizationSummaries({ id: temporaryAdmin }, { page: '1' }),
     ).resolves.toBeDefined();
     await admin`UPDATE private.platform_admins SET revoked_at = now()
       WHERE auth_user_id = ${temporaryAdmin}`;
@@ -658,7 +673,7 @@ it('rejects the next workspace and summary request after a Platform Admin is rev
       adminProvisioning.getOrganizationWorkspace(temporaryAdmin, atlas),
     ).rejects.toThrow('Platform Admin access required');
     await expect(
-      adminProvisioning.listOrganizationSummaries(temporaryAdmin, { page: '1' }),
+      adminProvisioning.listOrganizationSummaries({ id: temporaryAdmin }, { page: '1' }),
     ).rejects.toThrow('Platform Admin access required');
   } finally {
     await admin`DELETE FROM private.platform_admins WHERE auth_user_id = ${temporaryAdmin}`;
@@ -693,7 +708,7 @@ it('keeps an in-flight summary snapshot consistent across a mid-read Platform Ad
     pausingAdmins,
   );
   try {
-    const inFlight = pausingService.listOrganizationSummaries(temporaryAdmin, {
+    const inFlight = pausingService.listOrganizationSummaries({ id: temporaryAdmin }, {
       page: '1',
     });
     await reached;
@@ -705,7 +720,7 @@ it('keeps an in-flight summary snapshot consistent across a mid-read Platform Ad
       duringRevocation.items.some((item) => item.organization.id === atlas),
     ).toBe(true);
     await expect(
-      pausingService.listOrganizationSummaries(temporaryAdmin, { page: '1' }),
+      pausingService.listOrganizationSummaries({ id: temporaryAdmin }, { page: '1' }),
     ).rejects.toThrow('Platform Admin access required');
     await expect(
       adminProvisioning.getOrganizationWorkspace(temporaryAdmin, atlas),
@@ -727,14 +742,14 @@ it('fails the summary closed when the Admin directory readiness policy is unavai
       new PlatformAdminService(),
     );
     await expect(
-      uncached.listOrganizationSummaries(platformAdmin, { page: '1' }),
+      uncached.listOrganizationSummaries({ id: platformAdmin }, { page: '1' }),
     ).rejects.toThrow('Organization summary unavailable');
   } finally {
     await admin`ALTER POLICY admin_directory_owner_readiness_select_unavailable
       ON app.staff_memberships RENAME TO admin_directory_owner_readiness_select`;
   }
   await expect(
-    adminProvisioning.listOrganizationSummaries(platformAdmin, { page: '1' }),
+    adminProvisioning.listOrganizationSummaries({ id: platformAdmin }, { page: '1' }),
   ).resolves.toMatchObject({ page: 1 });
 });
 
@@ -767,7 +782,7 @@ it('returns the same pending Owner invitations as the detail read, scoped to eac
     const rifInvite = await seedLegacyInvitation(platformAdmin, rif, { email: rifEmail });
 
     const readSummaries = async () => {
-      const { items } = await adminProvisioning.listOrganizationSummaries(platformAdmin, { page: '1' });
+      const { items } = await adminProvisioning.listOrganizationSummaries({ id: platformAdmin }, { page: '1' });
       return {
         atlas: items.find((item) => item.organization.id === atlas)?.invitations,
         rif: items.find((item) => item.organization.id === rif)?.invitations,
@@ -803,7 +818,7 @@ it('returns every organization once across stable summary pages', async () => {
     const expected = await admin`SELECT id FROM app.organizations ORDER BY name, id`;
     const actual: string[] = [];
     for (let page = 1; ; page++) {
-      const result = await adminProvisioning.listOrganizationSummaries(platformAdmin, { page: String(page) });
+      const result = await adminProvisioning.listOrganizationSummaries({ id: platformAdmin }, { page: String(page) });
       expect(result.items.length).toBeLessThanOrEqual(20);
       actual.push(...result.items.map((item) => item.organization.id));
       if (!result.hasMore) break;
@@ -823,7 +838,7 @@ it('filters Admin summaries before pagination by literal prefix and lifecycle', 
     FROM generate_series(1, 22) n`;
   try {
     const all = await adminProvisioning.listOrganizationSummaries(
-      platformAdmin,
+      { id: platformAdmin },
       {
         query: '  ZZ DIRECTORY SEARCH  ',
       },
@@ -835,7 +850,7 @@ it('filters Admin summaries before pagination by literal prefix and lifecycle', 
     ).toBe(false);
 
     const byName = await adminProvisioning.listOrganizationSummaries(
-      platformAdmin,
+      { id: platformAdmin },
       {
         query: 'zz directory search 022',
       },
@@ -845,7 +860,7 @@ it('filters Admin summaries before pagination by literal prefix and lifecycle', 
     ]);
 
     const byStatusAndSlug = await adminProvisioning.listOrganizationSummaries(
-      platformAdmin,
+      { id: platformAdmin },
       {
         query: 'FILTERED-DIRECTORY-',
         status: 'suspended',
@@ -857,7 +872,7 @@ it('filters Admin summaries before pagination by literal prefix and lifecycle', 
     expect(byStatusAndSlug.hasMore).toBe(false);
 
     const secondActivePage = await adminProvisioning.listOrganizationSummaries(
-      platformAdmin,
+      { id: platformAdmin },
       {
         page: '2',
         query: 'filtered-directory-',
@@ -871,18 +886,18 @@ it('filters Admin summaries before pagination by literal prefix and lifecycle', 
 
     for (const query of ['directory search 022', 'directory-22', 'filtered-directory-%', 'filtered-directory-_']) {
       const literal = await adminProvisioning.listOrganizationSummaries(
-        platformAdmin,
+        { id: platformAdmin },
         { query },
       );
       expect(literal.items).toEqual([]);
     }
     await expect(
-      adminProvisioning.listOrganizationSummaries(platformAdmin, {
+      adminProvisioning.listOrganizationSummaries({ id: platformAdmin }, {
         query: ['duplicate', 'query'],
       }),
     ).rejects.toThrow('Invalid organization search');
     await expect(
-      adminProvisioning.listOrganizationSummaries(platformAdmin, {
+      adminProvisioning.listOrganizationSummaries({ id: platformAdmin }, {
         status: 'unknown',
       }),
     ).rejects.toThrow('Invalid lifecycle status');
@@ -899,7 +914,7 @@ it('uses one snapshot for Admin summary authorization and readiness reads', asyn
     platformAdmins,
   );
   const baseline = await summaryService.listOrganizationSummaries(
-    platformAdmin,
+    { id: platformAdmin },
     {},
   );
   expect(
@@ -922,11 +937,11 @@ it('uses one snapshot for Admin summary authorization and readiness reads', asyn
     });
   try {
     await expect(
-      summaryService.listOrganizationSummaries(platformAdmin, {}),
+      summaryService.listOrganizationSummaries({ id: platformAdmin }, {}),
     ).resolves.toEqual(baseline);
     expect(revokeDuringRead).toHaveBeenCalledOnce();
     await expect(
-      summaryService.listOrganizationSummaries(platformAdmin, {}),
+      summaryService.listOrganizationSummaries({ id: platformAdmin }, {}),
     ).rejects.toMatchObject({ status: 403 });
   } finally {
     revokeDuringRead.mockRestore();

@@ -17,6 +17,7 @@ export type DatabaseOperationName =
   | 'anonymous_write'
   | 'me_context'
   | 'identity_bind'
+  | 'organization_mutex'
   | 'credential_onboarding'
   | 'customer_scope'
   | 'dashboard_upcoming'

@@ -113,20 +113,21 @@ export class AdminApplicationsService {
       const conditions =
         status === 'all' ? undefined : eq(demoRequests.status, status);
       const rows = await tx
-        .select(applicationProjection)
+        .select({ application: applicationProjection, total: sql<number>`count(*) over ()::int` })
         .from(demoRequests)
         .where(conditions)
         .orderBy(desc(demoRequests.submittedAt), desc(demoRequests.id))
         .limit(limit)
         .offset(offset);
-      const [total] = await tx
-        .select({ count: sql<number>`count(*)::int` })
-        .from(demoRequests)
-        .where(conditions);
+      let total = rows[0]?.total ?? 0;
+      if (!rows.length && offset > 0) {
+        const [count] = await tx.select({ count: sql<number>`count(*)::int` }).from(demoRequests).where(conditions);
+        total = count.count;
+      }
       await this.credentialGate.assertAllowedInTransaction(tx, user);
       return {
-        applications: rows.map(toApplication),
-        total: Number(total?.count ?? 0),
+        applications: rows.map(({ application }) => toApplication(application)),
+        total: Number(total),
       };
     });
   }

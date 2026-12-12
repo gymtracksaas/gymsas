@@ -120,6 +120,7 @@ function setup(fixture: FinancialFixture, rollout = RbacRolloutState.disabled())
       service.renew(user, organizationId, membershipId, body, key),
     fixture: harness.fixture,
     writes: harness.writes,
+    selects: harness.selects,
   };
 }
 
@@ -169,13 +170,16 @@ describe('renewal options', () => {
 
 describe('legacy renewal (collectCash omitted)', () => {
   it('renews without an Idempotency-Key and keeps the legacy response', async () => {
-    const { renew, writes } = setup(baseFixture({
+    const { renew, writes, selects } = setup(baseFixture({
       agreement: agreement(),
       insertedMembership: renewedAgreement(),
       insertedPeriod: createdPeriod(),
     }));
 
     await expect(renew(legacyBody)).resolves.toEqual({ id: renewedId, periodId });
+    expect(selects.filter(table => table === 'customers')).toHaveLength(1);
+    expect(selects.filter(table => table === 'membership_plans')).toHaveLength(1);
+    expect(selects).not.toContain('membership_periods');
     expect(writes.some((write) => write.sql?.includes('INSERT INTO app.memberships'))).toBe(true);
     expect(writes.some((write) => write.sql?.includes('INSERT INTO app.membership_periods'))).toBe(true);
     expect(writes.some((write) => write.sql?.includes('INSERT INTO app.payments'))).toBe(false);
@@ -283,7 +287,7 @@ describe('atomic renewal (collectCash true)', () => {
       agreement: agreement({ membershipPlanId: freePlanId, priceMinor: 0n }),
       cashPinRequired: true,
       plans: [plan(freePlanId, '0.00')],
-      insertedMembership: renewedAgreement({ priceMinor: 0n }),
+      insertedMembership: renewedAgreement({ membershipPlanId: freePlanId, priceMinor: 0n }),
       insertedPeriod: createdPeriod({ priceMinor: 0n, status: 'exempt', exemptReason: 'Free plan' }),
     }));
 
@@ -316,7 +320,7 @@ describe('atomic renewal (collectCash true)', () => {
   });
 
   it('replays the request record for the same key, membership and body', async () => {
-    const { renew, writes } = setup(baseFixture({
+    const { renew, writes, selects } = setup(baseFixture({
       agreement: agreement(),
       insertedMembership: renewedAgreement(),
       periods: [renewedPeriodRow()],
@@ -335,6 +339,8 @@ describe('atomic renewal (collectCash true)', () => {
     const result = await renew(atomicBody, requestKey) as Record<string, unknown>;
     expect(result.id).toBe(renewedId);
     expect(result.receipt).toMatchObject({ paymentId, exempt: false, amountMinor: '25000' });
+    expect(selects.filter(table => ['customers', 'memberships', 'membership_periods'].includes(table)))
+      .toEqual(['memberships']);
     expect(writes).toEqual([]);
   });
 

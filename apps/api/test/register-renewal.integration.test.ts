@@ -250,18 +250,19 @@ describe('AC1 atomic register-and-collect for a paid plan', () => {
     });
   });
 
-  it('keeps the route open to an assigned manager and an activated custom role', async () => {
-    await api('manager')
+  it('isolates concurrent registrations by assigned staff using the same request key', async () => {
+    const register = (token: string, firstName: string, lastName: string) => api(token)
       .post('/members/register-and-collect')
       .set('Idempotency-Key', 'ac1-register-collect-0000003')
-      .send({ siteId: siteOne, firstName: 'Yasmine', lastName: 'Idrissi', planId: paidPlan })
+      .send({ siteId: siteOne, firstName, lastName, planId: paidPlan })
       .expect(201);
-    const result = await api('collector')
-      .post('/members/register-and-collect')
-      .set('Idempotency-Key', 'ac1-register-collect-0000004')
-      .send({ siteId: siteOne, firstName: 'Karim', lastName: 'Haddad', planId: paidPlan })
-      .expect(201);
-    expect(result.body.receipt).toMatchObject({ amountMinor: '25000', exempt: false });
+    const [manager, collector] = await Promise.all([
+      register('manager', 'Yasmine', 'Idrissi'),
+      register('collector', 'Karim', 'Haddad'),
+    ]);
+    expect(manager.body.receipt).toMatchObject({ member: { firstName: 'Yasmine' }, amountMinor: '25000', exempt: false });
+    expect(collector.body.receipt).toMatchObject({ member: { firstName: 'Karim' }, amountMinor: '25000', exempt: false });
+    expect(manager.body.receipt.paymentId).not.toBe(collector.body.receipt.paymentId);
   });
 });
 

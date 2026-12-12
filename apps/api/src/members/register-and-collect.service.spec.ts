@@ -247,7 +247,7 @@ describe('register-and-collect PIN gate', () => {
       siteId, firstName: 'Nouvelle', lastName: 'Personne', phone: '+212600000009',
       email: null, planId, startDate: '2026-01-15',
     };
-    const { register, writes } = setup(baseFixture({
+    const { register, writes, selects } = setup(baseFixture({
       customerRows: [newMemberRow()],
       insertedMembership: createdMembership(25000n),
       periods: [{
@@ -270,6 +270,8 @@ describe('register-and-collect PIN gate', () => {
     const second = await register(body()) as Record<string, unknown>;
     expect(first).toEqual(second);
     expect(first.receipt).toMatchObject({ paymentId, exempt: false, amountMinor: '25000' });
+    expect(selects.filter(table => ['customers', 'memberships', 'membership_periods'].includes(table)))
+      .toEqual(['memberships', 'memberships']);
     expect(writes).toEqual([]);
   });
 

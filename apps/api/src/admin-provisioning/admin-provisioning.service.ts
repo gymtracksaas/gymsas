@@ -1,3 +1,5 @@
+import type { AuthenticatedUser } from '../auth/auth-user.js';
+import { CredentialGateService } from '../auth/credential-gate.service.js';
 import {
   BadRequestException,
   ConflictException,
@@ -141,6 +143,7 @@ export class AdminProvisioningService {
     private readonly database: DatabaseService,
     private readonly audit: AdminAuditService,
     private readonly platformAdmins: PlatformAdminService,
+    private readonly credentialGate: CredentialGateService = new CredentialGateService(database),
   ) {}
 
   listOrganizations(authUserId: string) {
@@ -150,17 +153,17 @@ export class AdminProvisioningService {
   }
 
   async listOrganizationSummaries(
-    authUserId: string,
+    user: AuthenticatedUser,
     {
       page: pageInput,
       query,
       status,
     }: { page?: unknown; query?: unknown; status?: unknown },
   ) {
-    return this.database.withIdentity(
-      authUserId,
+    return this.credentialGate.withAllowedIdentityRead(
+      user,
       async (tx) => {
-        if (!(await this.platformAdmins.isEligible(tx, authUserId))) {
+        if (!(await this.platformAdmins.isEligible(tx, user.id))) {
           throw new ForbiddenException('Platform Admin access required');
         }
         const page =
@@ -287,6 +290,7 @@ export class AdminProvisioningService {
           }),
         };
       },
+      undefined,
       'repeatable read',
     );
   }

@@ -435,41 +435,50 @@ export async function withCustomerRead<T>(
   work: (tx: DatabaseTransaction, scope: CustomerScope) => Promise<T>,
 ): Promise<T> {
   const identity = operationIdentity(user, operation);
+  return database.withIdentity(identity.authUserId, (tx) => readAuthorizedScope(tx, identity, operation, work));
+}
+
+export async function readCustomerScope<T>(
+  tx: DatabaseTransaction,
+  user: AuthenticatedUser | undefined,
+  operation: CustomerOperation,
+  work: (tx: DatabaseTransaction, scope: CustomerScope) => Promise<T>,
+): Promise<T> {
+  return readAuthorizedScope(tx, operationIdentity(user, operation), operation, work);
+}
+
+async function readAuthorizedScope<T>(
+  tx: DatabaseTransaction,
+  identity: ReturnType<typeof operationIdentity>,
+  operation: CustomerOperation,
+  work: (tx: DatabaseTransaction, scope: CustomerScope) => Promise<T>,
+): Promise<T> {
   const rollout = operation.rbacRollout ?? RbacRolloutState.disabled();
-  return database.withIdentity(identity.authUserId, async (tx) => {
-    const scope = await resolveScope(
-      tx,
-      identity.authUserId,
-      identity.organizationId,
-    );
+  const scope = await resolveScope(
+    tx,
+    identity.authUserId,
+    identity.organizationId,
+  );
+  assertCustomerPermission(
+    scope,
+    permissionRequest(operation, identity.siteId),
+    false,
+    rollout,
+  );
+  if (operation.alsoRequire !== undefined) {
     assertCustomerPermission(
       scope,
-      permissionRequest(operation, identity.siteId),
+      {
+        resource: operation.resource,
+        permission: operation.alsoRequire,
+        ...(identity.siteId === undefined ? {} : { siteId: identity.siteId }),
+      },
       false,
       rollout,
     );
-    // Same-resource co-grant (GYM-93): a read whose result depends on
-    // another action of the same resource — the payment reads report on the
-    // membership periods they join — declares that action here. Missing
-    // either grant denies with FORBIDDEN, so a missing grant can never turn
-    // into an empty or misleading successful read.
-    if (operation.alsoRequire !== undefined) {
-      assertCustomerPermission(
-        scope,
-        {
-          resource: operation.resource,
-          permission: operation.alsoRequire,
-          ...(identity.siteId === undefined ? {} : { siteId: identity.siteId }),
-        },
-        false,
-        rollout,
-      );
-    }
-    // Cross-resource co-grants (GYM-92): this route reads another resource's
-    // rows, so the caller must hold that resource's own read action.
-    assertCrossResourceCoGrants(scope, operation, rollout);
-    return work(tx, scope);
-  });
+  }
+  assertCrossResourceCoGrants(scope, operation, rollout);
+  return work(tx, scope);
 }
 
 export async function withCustomerWrite<T>(

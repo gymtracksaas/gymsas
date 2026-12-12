@@ -75,6 +75,20 @@ export function RegisterCollectForm({
   const activeRecovery = setupResolved ? undefined : state.recovery;
   const pinRequired = registerPinRequired({ cashPinRequired, recoveryCode: state.code, recovery: activeRecovery, planPrice: plan?.price ?? null });
   const setupNeeded = pinRequired && (!effectiveHasCashPin || activeRecovery === "required");
+  const submittedAt = useRef<number | null>(null);
+  useEffect(() => {
+    if (state.receipt && submittedAt.current !== null) {
+      const start = submittedAt.current;
+      submittedAt.current = null;
+      const name = "gymtrack.registration.receipt";
+      try {
+        performance.clearMeasures(name);
+        performance.measure(name, { start });
+      } catch {
+        return;
+      }
+    }
+  }, [state.receipt]);
   const pinRef = useRef<HTMLInputElement>(null);
   useEffect(() => {
     if (activeRecovery === "invalid" || setupResolved) pinRef.current?.focus();
@@ -87,6 +101,7 @@ export function RegisterCollectForm({
   return (
     <form
       action={(data: FormData) => {
+        submittedAt.current = performance.now();
         setAttempt(replayableRegistration(data));
         formAction(data);
       }}
@@ -179,6 +194,7 @@ export function RegisterCollectForm({
         <div className="flex flex-wrap gap-3">
           <Button variant="unstyled" className={FORM_SUBMIT_CLASS} disabled={retryDisabled} onClick={() => {
             if (retryDisabled) return;
+            submittedAt.current = performance.now();
             startRetry(() => formAction(attempt));
           }} type="button">Retry the same collection</Button>
           <Link className="inline-flex min-h-11 items-center text-sm font-semibold text-primary underline" href={memberListHref(organizationId)}>
