@@ -374,9 +374,9 @@ jobs:
             set -eu
             tag="$(node -e "console.log(JSON.parse(require('node:fs').readFileSync('/tmp/release-state/release.json','utf8')).tag)")"
             baseline_json="$(node scripts/delivery/prod-rollout.mjs vercel-baseline)"
-            api_url="$(VERCEL_ORG_ID="$VERCEL_ORG_ID" VERCEL_PROJECT_ID="$VERCEL_API_PROJECT_ID" vercel deploy --prod --skip-domain --yes --token="$VERCEL_TOKEN" | tail -n 1)"
+            api_url="$(NO_UPDATE_NOTIFIER=1 VERCEL_ORG_ID="$VERCEL_ORG_ID" VERCEL_PROJECT_ID="$VERCEL_API_PROJECT_ID" vercel deploy --prod --skip-domain --yes --token="$VERCEL_TOKEN" </dev/null | tail -n 1)"
             api_dep_json="$(node scripts/delivery/prod-rollout.mjs vercel-deployment --url "$api_url")"
-            web_url="$(VERCEL_ORG_ID="$VERCEL_ORG_ID" VERCEL_PROJECT_ID="$VERCEL_WEB_PROJECT_ID" vercel deploy --prod --skip-domain --yes --token="$VERCEL_TOKEN" | tail -n 1)"
+            web_url="$(NO_UPDATE_NOTIFIER=1 VERCEL_ORG_ID="$VERCEL_ORG_ID" VERCEL_PROJECT_ID="$VERCEL_WEB_PROJECT_ID" vercel deploy --prod --skip-domain --yes --token="$VERCEL_TOKEN" </dev/null | tail -n 1)"
             web_dep_json="$(node scripts/delivery/prod-rollout.mjs vercel-deployment --url "$web_url")"
             staged_api_url="$(node -e "console.log(JSON.parse(process.argv[1]).url)" "$api_dep_json")"
             staged_web_url="$(node -e "console.log(JSON.parse(process.argv[1]).url)" "$web_dep_json")"
@@ -438,9 +438,9 @@ jobs:
             tag="$(node -e "console.log(JSON.parse(require('node:fs').readFileSync('/tmp/release-state/release.json','utf8')).tag)")"
             staged_api_id="$(node -e "console.log(JSON.parse(require('node:fs').readFileSync('/tmp/release-state/release.json','utf8')).vercel.stagedApiId)")"
             staged_web_id="$(node -e "console.log(JSON.parse(require('node:fs').readFileSync('/tmp/release-state/release.json','utf8')).vercel.stagedWebId)")"
-            VERCEL_ORG_ID="$VERCEL_ORG_ID" VERCEL_PROJECT_ID="$VERCEL_API_PROJECT_ID" vercel promote "$staged_api_id" --yes --token="$VERCEL_TOKEN"
+            NO_UPDATE_NOTIFIER=1 VERCEL_ORG_ID="$VERCEL_ORG_ID" VERCEL_PROJECT_ID="$VERCEL_API_PROJECT_ID" vercel promote "$staged_api_id" --yes --token="$VERCEL_TOKEN" </dev/null
             node scripts/delivery/prod-rollout.mjs vercel-verify-alias --domain api.gymtrack.space --expected-id "$staged_api_id"
-            VERCEL_ORG_ID="$VERCEL_ORG_ID" VERCEL_PROJECT_ID="$VERCEL_WEB_PROJECT_ID" vercel promote "$staged_web_id" --yes --token="$VERCEL_TOKEN"
+            NO_UPDATE_NOTIFIER=1 VERCEL_ORG_ID="$VERCEL_ORG_ID" VERCEL_PROJECT_ID="$VERCEL_WEB_PROJECT_ID" vercel promote "$staged_web_id" --yes --token="$VERCEL_TOKEN" </dev/null
             node scripts/delivery/prod-rollout.mjs vercel-verify-alias --domain www.gymtrack.space --expected-id "$staged_web_id"
             live_smoke_json="$(node scripts/delivery/prod-rollout.mjs smoke --mode live --tag "$tag")"
             node -e "
