@@ -89,7 +89,7 @@ export default async function StaffPage({ searchParams }: { searchParams: Promis
         <Card className="gap-3 rounded-2xl p-5">
           <section aria-labelledby="cash-pin-heading" className="flex flex-col gap-3">
             <h2 className="text-lg font-semibold" id="cash-pin-heading">Payment PIN</h2>
-            <CashPinToggle cashPinRequired={result.organization.cashPinRequired} organizationId={result.organizationId} />
+            <CashPinToggle key={String(result.organization.cashPinRequired)} cashPinRequired={result.organization.cashPinRequired} organizationId={result.organizationId} />
           </section>
         </Card>
       ) : null}

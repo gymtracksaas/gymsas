@@ -31,7 +31,7 @@ login skips `/start`.
 The revenue ledger is one `/payments` read: the Owner check uses that read's
 own workspace, and a non-Owner gets the refusal without any ledger rows.
 
-Two retained follow-up reads are deliberate:
+Three retained follow-up reads are deliberate:
 
 - **Dashboard:** reads context for the organization count, platform-admin,
   onboarding and credential state. With an explicit `organization`, the
@@ -43,6 +43,12 @@ Two retained follow-up reads are deliberate:
   starts before the context read finishes.
 - **Staff:** reads role options only after the staff read confirms an active
   Owner.
+- **Registration:** register-and-collect writes without a pre-write context
+  read, then revalidates the dashboard, members and memberships pages. Next.js
+  16.4 re-renders the current page for any Server Action revalidation, so the
+  register screen makes one plans read after a successful collection. It is
+  kept because browser Back and Forward otherwise restore stale totals, and
+  Next.js offers no client-cache purge that skips that render.
 
 Each run attaches `screen-request-budget.json`. Summarize repeated runs with
 `node scripts/qa/screen-budget-report.mjs <journey-or-test-results-dir>`. The
