@@ -72,6 +72,14 @@ async function signIn(page: Page, email: string, password: string): Promise<void
   );
 }
 
+async function signInAsPlatformAdmin(page: Page): Promise<void> {
+  await signIn(page, JOURNEY_FIXTURES.platformAdmin.email, FIXTURE_PASSWORD);
+  await expect(page, "platform admin sign-in settles on the organization directory").toHaveURL(
+    ({ pathname }) => pathname === "/admin/organizations",
+    { timeout: 30_000 },
+  );
+}
+
 async function submitDemoRequest(page: Page, applicant: Applicant, acceptance: MemberAcceptanceHarness): Promise<void> {
   await test.step("reset the disposable relay quota for this independent submission", async () => {
     acceptance.harness.adminSql("DELETE FROM private.demo_request_rate_limits");
@@ -162,7 +170,7 @@ test.describe("admin onboarding from public demo request to owner workspace", ()
     });
 
     await test.step("review the pending request as platform admin", async () => {
-      await signIn(page, JOURNEY_FIXTURES.platformAdmin.email, FIXTURE_PASSWORD);
+      await signInAsPlatformAdmin(page);
       await openApplication(page, applicant.email);
       await expect(detailsSection(page).getByText(applicant.fullName, { exact: true }), "the detail identifies the applicant").toBeVisible();
       await expect(detailsSection(page).getByText(applicant.gymName, { exact: true }), "the detail identifies the gym").toBeVisible();
@@ -189,7 +197,7 @@ test.describe("admin onboarding from public demo request to owner workspace", ()
 
     await test.step("submit and open the pending application", async () => {
       await submitDemoRequest(page, applicant, acceptance);
-      await signIn(page, JOURNEY_FIXTURES.platformAdmin.email, FIXTURE_PASSWORD);
+      await signInAsPlatformAdmin(page);
       await openApplication(page, applicant.email);
     });
 
@@ -413,7 +421,7 @@ test.describe("admin onboarding from public demo request to owner workspace", ()
 
     await test.step("submit and open the pending application", async () => {
       await submitDemoRequest(page, applicant, acceptance);
-      await signIn(page, JOURNEY_FIXTURES.platformAdmin.email, FIXTURE_PASSWORD);
+      await signInAsPlatformAdmin(page);
       await openApplication(page, applicant.email);
     });
 
@@ -454,12 +462,12 @@ test.describe("admin onboarding from public demo request to owner workspace", ()
     try {
       await test.step("hold the pending decision open in the first session", async () => {
         await submitDemoRequest(firstPage, applicant, acceptance);
-        await signIn(firstPage, JOURNEY_FIXTURES.platformAdmin.email, FIXTURE_PASSWORD);
+        await signInAsPlatformAdmin(firstPage);
         await openApplication(firstPage, applicant.email);
       });
 
       await test.step("decide the same application in the second session", async () => {
-        await signIn(secondPage, JOURNEY_FIXTURES.platformAdmin.email, FIXTURE_PASSWORD);
+        await signInAsPlatformAdmin(secondPage);
         await openApplication(secondPage, applicant.email);
         await secondPage.getByRole("button", { name: "Reject application" }).click();
         await secondPage.getByRole("button", { name: "Confirm rejection" }).click();
@@ -503,7 +511,7 @@ test.describe("admin onboarding from public demo request to owner workspace", ()
     try {
       const firstPassword = await test.step("approve the application", async () => {
         await submitDemoRequest(adminPage, applicant, acceptance);
-        await signIn(adminPage, JOURNEY_FIXTURES.platformAdmin.email, FIXTURE_PASSWORD);
+        await signInAsPlatformAdmin(adminPage);
         await openApplication(adminPage, applicant.email);
         await adminPage.getByRole("button", { name: "Approve application" }).click();
         await adminPage.getByRole("button", { name: "Confirm approval" }).click();
@@ -558,11 +566,7 @@ test.describe("admin onboarding from public demo request to owner workspace", ()
   test("a platform admin without membership cannot open customer data", async ({ page }) => {
     const organizationId = JOURNEY_FIXTURES.owner.organizationId;
     await test.step("deny the customer workspace", async () => {
-      await signIn(page, JOURNEY_FIXTURES.platformAdmin.email, FIXTURE_PASSWORD);
-      await expect(page, "platform admin sign-in settles in the admin workspace").toHaveURL(
-        ({ pathname }) => /^\/admin(?:\/organizations)?$/.test(pathname),
-        { timeout: 30_000 },
-      );
+      await signInAsPlatformAdmin(page);
       await page.goto(`/dashboard/members?organization=${organizationId}`);
       await expect(
         page.getByRole("heading", { name: "Members are unavailable" }),
