@@ -643,7 +643,7 @@ function buildTelemetry(
           const closedAt = process.hrtime.bigint();
           const durationSeconds = Number(closedAt - startedAt) / 1_000_000_000;
           const category = authenticationFailures.get(request);
-          const auth = category && (status === 401 || status === 503)
+          const auth = category && (status === 401 || status === 403 || status === 503)
             ? { auth_failure: category, status }
             : undefined;
           const snapshot = databaseWork.snapshot();

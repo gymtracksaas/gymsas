@@ -144,7 +144,18 @@ export function credentialGateException(denial: CredentialGateDenial): HttpExcep
   });
 }
 
-export class CredentialGateReadException extends HttpException {}
+const credentialGateResponses = new WeakSet<object>();
+
+export function isCredentialGateResponse(body: string | object): boolean {
+  return typeof body === 'object' && credentialGateResponses.has(body);
+}
+
+export class CredentialGateReadException extends HttpException {
+  constructor(response: string | object, status: number) {
+    super(response, status);
+    if (typeof response === 'object') credentialGateResponses.add(response);
+  }
+}
 
 export function credentialGateReadDenial(denial: CredentialGateDenial): CredentialGateReadException {
   const exception = credentialGateException(denial);

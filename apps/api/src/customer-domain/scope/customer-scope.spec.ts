@@ -108,6 +108,15 @@ describe('live customer scope', () => {
       ).params,
     ).toEqual([otherOrg, user.id]);
   });
+  it.each([
+    [{ resource: 'staff' }, 'permission_denied'],
+    [{ resource: 'members', siteId: otherOrg }, 'site_denied'],
+  ] as const)('classifies mandatory manager denials for %o', (operation, authFailure) => {
+    expect(() => assertCustomerPermission(manager, operation, false)).toThrowError(
+      expect.objectContaining({ authFailure, status: 403 }),
+    );
+  });
+
   it('denies platform admin without live staff membership', async () => {
     const h = harness([[]]);
     const work = vi.fn();
@@ -118,7 +127,7 @@ describe('live customer scope', () => {
         { organizationHeader: org, resource: 'membership-plans' },
         work,
       ),
-    ).rejects.toMatchObject({ status: 403 });
+    ).rejects.toMatchObject({ status: 403, authFailure: 'organization_denied' });
     expect(work).not.toHaveBeenCalled();
   });
   it('locks before rereading authorization and status, then invokes write work', async () => {

@@ -1,6 +1,14 @@
 import { createHmac, timingSafeEqual } from 'node:crypto';
 
+export type AuthorizationDenial =
+  | 'credential_gate_denied'
+  | 'organization_denied'
+  | 'permission_denied'
+  | 'site_denied'
+  | 'platform_admin_denied';
+
 export type AuthenticationFailure =
+  | AuthorizationDenial
   | 'missing_bearer'
   | 'malformed_bearer'
   | 'invalid_token'

@@ -1,5 +1,7 @@
+import { authenticationFailures } from '../../telemetry/telemetry.request.js';
+import { credentialStatusUnavailable } from '../../auth/credential-gate.service.js';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { UnauthorizedException, type ArgumentsHost } from '@nestjs/common';
+import { HttpException, UnauthorizedException, type ArgumentsHost } from '@nestjs/common';
 
 import { CustomerDomainError } from './customer-domain.error.js';
 import { translateCustomerDatabaseError } from './database-errors.js';
@@ -59,6 +61,27 @@ describe('CustomerDomainExceptionFilter telemetry', () => {
       errorCode: 'INTERNAL_ERROR',
       errorName: 'CustomerDomainError',
     });
+  });
+
+  it('keeps the reason out of the public response', () => {
+    const { request, response, host } = harness();
+    new CustomerDomainExceptionFilter().catch(new CustomerDomainError('FORBIDDEN', 'site_denied'), host);
+    expect(authenticationFailures.get(request)).toBe('site_denied');
+    expect(response.json).toHaveBeenCalledWith(new CustomerDomainError('FORBIDDEN').getResponse());
+  });
+
+  it('recognizes wrapped gate failures without inferring a cause from any 503', () => {
+    const gate = credentialStatusUnavailable();
+    const wrapped = new HttpException(gate.getResponse(), gate.getStatus());
+    const filter = new CustomerDomainExceptionFilter();
+    for (const error of [gate, wrapped, translateCustomerDatabaseError(gate)]) {
+      const { request, host } = harness();
+      filter.catch(error, host);
+      expect(authenticationFailures.get(request)).toBe('credential_gate_unavailable');
+    }
+    const { request, host } = harness();
+    filter.catch(new CustomerDomainError('SERVICE_UNAVAILABLE'), host);
+    expect(authenticationFailures.has(request)).toBe(false);
   });
 
   it('preserves recognized SQLSTATE across pre-translated database errors', () => {

@@ -1,3 +1,4 @@
+import { authenticationFailures } from '../telemetry/telemetry.request.js';
 import {
   CanActivate,
   ExecutionContext,
@@ -32,6 +33,7 @@ export class PlatformAdminGuard implements CanActivate {
       (tx) => this.platformAdminService.isEligible(tx, user.id),
     );
     if (!eligible) {
+      authenticationFailures.set(request, 'platform_admin_denied');
       throw new ForbiddenException('Platform Admin access required');
     }
 

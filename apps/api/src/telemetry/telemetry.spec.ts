@@ -196,14 +196,15 @@ describe('telemetry request observations', () => {
   it.each([
     'missing_bearer', 'malformed_bearer', 'invalid_token', 'expired_token',
     'jwks_unavailable', 'verification_unavailable', 'credential_gate_unavailable',
+    'credential_gate_denied', 'permission_denied', 'organization_denied', 'site_denied', 'platform_admin_denied',
   ] as const)('exports one sanitized %s observation', async (category) => {
     const item = harness();
-    const status = category === 'credential_gate_unavailable' ? 503 : 401;
+    const status = category === 'credential_gate_unavailable' ? 503 : category.endsWith('_denied') ? 403 : 401;
     const response = fakeResponse(status);
     const request = fakeRequest({
       route: { path: '/members/:id' }, path: '/members/private-id?key=private-query',
       headers: { authorization: 'Bearer private-token' },
-      body: { email: 'private@example.com', error: 'private-provider-error' },
+      body: { email: 'private@example.com', error: 'private-provider-error', organizationId: 'private-org', siteId: 'private-site' },
     });
     invoke(item.telemetry, request, response);
     authenticationFailures.set(request, category);

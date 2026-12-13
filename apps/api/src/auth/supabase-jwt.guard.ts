@@ -101,6 +101,7 @@ export class SupabaseJwtGuard implements CanActivate {
       });
     }
     if (decision.kind === 'deny') {
+      authenticationFailures.set(request, 'credential_gate_denied');
       throw credentialGateException(decision);
     }
     return true;

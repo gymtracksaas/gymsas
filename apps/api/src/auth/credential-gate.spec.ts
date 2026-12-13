@@ -424,9 +424,11 @@ describe('the JWT guard credential choke point', () => {
         code: PASSWORD_CHANGE_REQUIRED_CODE,
       }),
     });
+    const req = request('Bearer token');
     const error = await guard
-      .canActivate(asContext(request('Bearer token')))
+      .canActivate(asContext(req))
       .catch((value: unknown) => value);
+    expect(authenticationFailures.get(req)).toBe('credential_gate_denied');
     expect(error).toBeInstanceOf(ForbiddenException);
     expect((error as ForbiddenException).getResponse()).toMatchObject({
       statusCode: 403,

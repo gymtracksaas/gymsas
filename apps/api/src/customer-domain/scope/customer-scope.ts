@@ -96,7 +96,7 @@ export async function resolveScope(
         isNull(staffMemberships.revokedAt),
       ),
     ));
-  if (!membership) throw new CustomerDomainError('FORBIDDEN');
+  if (!membership) throw new CustomerDomainError('FORBIDDEN', 'organization_denied');
 
   let role: CustomerScope['role'];
   let permissions: ReadonlySet<PermissionKey> = NO_PERMISSIONS;
@@ -105,14 +105,14 @@ export async function resolveScope(
     // A custom role governs this membership. Carrying a legacy role as well is
     // contradictory (database CHECK); treat it as corrupt and deny rather than
     // guess which representation is real.
-    if (membership.role !== null) throw new CustomerDomainError('FORBIDDEN');
+    if (membership.role !== null) throw new CustomerDomainError('FORBIDDEN', 'permission_denied');
     role = 'custom';
     permissions = grantablePermissions(membership.permissionKeys);
   } else if (membership.role === 'owner' || membership.role === 'manager') {
     role = membership.role;
   } else {
     // Absent or unrecognised legacy role with no custom role: default deny.
-    throw new CustomerDomainError('FORBIDDEN');
+    throw new CustomerDomainError('FORBIDDEN', 'permission_denied');
   }
 
   noteSelectedWorkspace(tx, authUserId, organizationId);
@@ -166,9 +166,9 @@ export function assertCustomerPermission(
     (request.resource === 'staff' || request.resource === 'sites' || request.resource === 'membership-deadlines' || request.resource === 'payments-summary') &&
     scope.role !== 'owner'
   )
-    throw new CustomerDomainError('FORBIDDEN');
+    throw new CustomerDomainError('FORBIDDEN', 'permission_denied');
   if (write && request.resource === 'membership-plans' && scope.role !== 'owner')
-    throw new CustomerDomainError('FORBIDDEN');
+    throw new CustomerDomainError('FORBIDDEN', 'permission_denied');
   if (write && scope.organizationStatus !== 'active')
     throw new CustomerDomainError('ORGANIZATION_NOT_ACTIVE');
   if (
@@ -177,7 +177,7 @@ export function assertCustomerPermission(
     scope.role === 'manager' &&
     !scope.siteIds.includes(request.siteId)
   )
-    throw new CustomerDomainError('FORBIDDEN');
+    throw new CustomerDomainError('FORBIDDEN', 'site_denied');
 }
 
 /**
@@ -224,21 +224,21 @@ function assertCustomRolePermission(
   // Unknown or undeclared action: the route has not been migrated, so a custom
   // role can never reach it.
   if (permission === undefined || !isPermissionKey(permission))
-    throw new CustomerDomainError('FORBIDDEN');
+    throw new CustomerDomainError('FORBIDDEN', 'permission_denied');
   // The declared action must belong to this resource. This is what makes staff
   // administration structurally ungrantable.
   if (!isPermissionAllowedForResource(request.resource, permission))
-    throw new CustomerDomainError('FORBIDDEN');
+    throw new CustomerDomainError('FORBIDDEN', 'permission_denied');
   const definition = permissionCatalog[permission];
   // Protected Owner/system action: never grantable, never storable.
-  if (!definition.grantable) throw new CustomerDomainError('FORBIDDEN');
+  if (!definition.grantable) throw new CustomerDomainError('FORBIDDEN', 'permission_denied');
   // Disabled rollout state: custom-role enforcement is not active for this
   // action in this deployment.
   if (!rollout.isActionEnabled(permission))
-    throw new CustomerDomainError('FORBIDDEN');
+    throw new CustomerDomainError('FORBIDDEN', 'permission_denied');
   // Missing grant on the role.
   if (!scope.permissions.has(permission))
-    throw new CustomerDomainError('FORBIDDEN');
+    throw new CustomerDomainError('FORBIDDEN', 'permission_denied');
   // Organization lifecycle, same rule as legacy writes.
   if (write && scope.organizationStatus !== 'active')
     throw new CustomerDomainError('ORGANIZATION_NOT_ACTIVE');
@@ -250,7 +250,7 @@ function assertCustomRolePermission(
     request.siteId !== undefined &&
     !scope.siteIds.includes(request.siteId)
   )
-    throw new CustomerDomainError('FORBIDDEN');
+    throw new CustomerDomainError('FORBIDDEN', 'site_denied');
 }
 
 /**
