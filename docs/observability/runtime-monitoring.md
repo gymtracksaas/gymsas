@@ -177,3 +177,12 @@ Use the same query and counter above. Filter by `auth_failure` before calculatin
 Keep `credential_gate_unavailable` (503) separate from these refusals. Compare by route and release. A denial alone does not identify a regression. Optional field suppression, filtered rows, unrelated 403/503 responses and lifecycle conflicts are outside this breakdown. No identity or scope IDs are exported.
 
 For hosted DEV acceptance, record the deployed SHA and UTC interval. With approved fixtures compare an allowed request, an unassigned site and a denied action. Verify the category and status once per rejected response. Check a controlled gate failure in an isolated environment or use existing DEV failure evidence without interrupting the shared database.
+
+### Dashboard panels and alerts
+
+`scripts/observability/grafana-operations.mjs` adds four Loki-backed panels (`25`–`28`) to the Operations dashboard using only bounded labels (`auth_failure`, `route`, `release`, `deployment_environment_name`) and two alert rules per environment:
+
+- **Panels**: `25` tracks `auth_failure` categories over rolling 5m windows; `26` separates operational dependency outages (`jwks_unavailable`, `verification_unavailable`, `credential_gate_unavailable`) from authentication failures and expected authorization denials; `27` ranks the top 10 `(auth_failure, route, release)` combinations over `$__range`; `28` lists recent sanitized completion events with `status`, `route`, `release`, and sampled `trace_id`.
+- **`gymtrack-<env>-auth-dependency-outage`**: Fires when operational dependency failures exceed `2` in a 10m window for `5m` (`noDataState: Ok`). Ordinary 401/403 client denials are excluded so provider or database gate outages stand out immediately.
+- **`gymtrack-<env>-auth-rejection-spike`**: Fires when token or authorization rejections (`invalid_token`, `expired_token`, `*_denied`) exceed `25%` of completed responses over a 10m window for `5m`, guarded by at least `20` completed requests (`noDataState: Ok`). `missing_bearer` and `malformed_bearer` are excluded so scheduled unauthenticated probes do not cause false positives during low traffic.
+- **Triage**: When an alert fires, inspect panel `26` first to distinguish an auth-provider/DB outage from client rejections, then use panel `27` and the LogQL query above to isolate the affected `route` and `release`. Missing telemetry is covered separately by the synthetic probes and API 5xx/no-data checks.

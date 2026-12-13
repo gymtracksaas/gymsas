@@ -230,6 +230,92 @@ for (const [index, { id, title, description, expr, unit, type = 'bargauge' }] of
   else panels[priorIndex] = panel;
 }
 
+const authFailureEvents = `${responses} | json auth_failure="auth_failure" | auth_failure!="" | __error__=""`;
+const authPanels = [
+  {
+    id: 25,
+    title: 'Auth failures & authorization denials by category',
+    description: 'Completed API responses classified by auth_failure category over a rolling five-minute window, split by environment.',
+    targets: [
+      lokiTarget(`sum by (auth_failure) (count_over_time(${authFailureEvents}[5m]))`, 'range', 'A', '{{auth_failure}}'),
+    ],
+    unit: 'short',
+    type: 'timeseries',
+  },
+  {
+    id: 26,
+    title: 'Auth dependency outages vs client denials',
+    description: 'Separates operational auth/credential dependency failures (jwks_unavailable, verification_unavailable, credential_gate_unavailable) from authentication failures and expected authorization denials.',
+    targets: [
+      lokiTarget(
+        `sum(count_over_time(${responses} | json auth_failure="auth_failure" | auth_failure=~"jwks_unavailable|verification_unavailable|credential_gate_unavailable" | __error__="" [5m]))`,
+        'range',
+        'A',
+        'auth_dependency_outage',
+      ),
+      lokiTarget(
+        `sum(count_over_time(${responses} | json auth_failure="auth_failure" | auth_failure=~"missing_bearer|malformed_bearer|invalid_token|expired_token" | __error__="" [5m]))`,
+        'range',
+        'B',
+        'authentication_failure',
+      ),
+      lokiTarget(
+        `sum(count_over_time(${responses} | json auth_failure="auth_failure" | auth_failure=~"credential_gate_denied|organization_denied|permission_denied|site_denied|platform_admin_denied" | __error__="" [5m]))`,
+        'range',
+        'C',
+        'authorization_denial',
+      ),
+    ],
+    unit: 'short',
+    type: 'timeseries',
+  },
+  {
+    id: 27,
+    title: 'Top routes with auth rejections by release',
+    description: 'Completed requests with an auth_failure category over the selected range, grouped by category, bounded route template, and release SHA.',
+    targets: [
+      lokiTarget(
+        `topk(10, sum by (auth_failure, route, release) (count_over_time(${responses} | json auth_failure="auth_failure", route="route", release="release" | auth_failure!="" | route!="" | __error__="" [$__range])))`,
+        'instant',
+      ),
+    ],
+    unit: 'short',
+    type: 'bargauge',
+  },
+  {
+    id: 28,
+    title: 'Recent auth & authorization failure events',
+    description: 'Sanitized completion events with an auth_failure category, HTTP status, bounded route template, release SHA, and sampled trace ID.',
+    targets: [
+      lokiTarget(
+        `${responses} | json auth_failure="auth_failure", status="status", route="route", release="release" | auth_failure!="" | __error__=""`,
+        'range',
+      ),
+    ],
+    type: 'logs',
+  },
+];
+for (const [index, { id, title, description, targets: panelTargets, unit, type }] of authPanels.entries()) {
+  const template = type === 'logs'
+    ? panels.find((panel) => panel.id === 10)
+    : type === 'timeseries'
+      ? throughput
+      : slowestRoutes;
+  const panel = {
+    ...template,
+    id,
+    title,
+    description,
+    datasource: loki,
+    gridPos: { x: (index % 2) * 12, y: 85 + Math.floor(index / 2) * 8, h: 8, w: 12 },
+    ...(unit ? { fieldConfig: { defaults: { noValue: 'No data', unit }, overrides: [] } } : {}),
+    targets: panelTargets,
+  };
+  const priorIndex = panels.findIndex((existing) => existing.id === id);
+  if (priorIndex === -1) panels.push(panel);
+  else panels[priorIndex] = panel;
+}
+
 function alertRule({ name, value, receiver }, { key, title, expression, threshold, summary, panelId, datasource = prometheus }) {
   const env = name.toLowerCase();
   return {
@@ -288,6 +374,8 @@ function apiRules(environment) {
   const total = `sum(count_over_time(${completed}[10m]))`;
   const errors = `sum(count_over_time(${completed} |= \`"status_class":"5xx"\`[10m]))`;
   const latency = `quantile_over_time(0.95, ${completed} | json duration_seconds="duration_seconds" | unwrap duration_seconds | __error__="" [10m]) by ()`;
+  const authOutages = `sum(count_over_time(${completed} | json auth_failure="auth_failure" | auth_failure=~"jwks_unavailable|verification_unavailable|credential_gate_unavailable" | __error__="" [10m]))`;
+  const authDenials = `sum(count_over_time(${completed} | json auth_failure="auth_failure" | auth_failure=~"invalid_token|expired_token|credential_gate_denied|organization_denied|permission_denied|site_denied|platform_admin_denied" | __error__="" [10m]))`;
   return [
     alertRule(environment, {
       key: 'api-5xx',
@@ -306,6 +394,24 @@ function apiRules(environment) {
       threshold: 1,
       panelId: 7,
       summary: 'API p95 exceeded 1 second for 5 minutes, with at least 20 completed requests per 10-minute window.',
+    }),
+    alertRule(environment, {
+      key: 'auth-dependency-outage',
+      title: 'Auth provider or credential gate outage',
+      expression: authOutages,
+      datasource: loki,
+      threshold: 2,
+      panelId: 26,
+      summary: 'At least 3 operational auth/credential dependency failures (jwks_unavailable, verification_unavailable, credential_gate_unavailable) in 10 minutes for 5 minutes. Excludes ordinary 401/403 denials. Runbook: docs/observability/runtime-monitoring.md#diagnose-api-authentication-failures',
+    }),
+    alertRule(environment, {
+      key: 'auth-rejection-spike',
+      title: 'Elevated API auth or authorization rejection rate',
+      expression: `(100 * (${authDenials} or vector(0))) / (${total} >= 20)`,
+      datasource: loki,
+      threshold: 25,
+      panelId: 25,
+      summary: 'More than 25% of completed API requests were rejected for token or authorization failures (excluding missing/malformed bearer probes) for 5 minutes, with at least 20 completed requests per 10-minute window. Runbook: docs/observability/runtime-monitoring.md#diagnose-api-authentication-failures',
     }),
     alertRule(environment, {
       key: 'db-swap-pressure',
