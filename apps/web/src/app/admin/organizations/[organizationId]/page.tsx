@@ -1,4 +1,4 @@
-import { cache } from "react";
+import { cache, Suspense } from "react";
 
 import Link from "next/link";
 import { notFound } from "next/navigation";
@@ -17,6 +17,8 @@ import { RevokeOwnerInvitationForm } from "./_components/revoke-owner-invitation
 import { CreateSiteForm, UpdateSiteForm } from "./_components/site-forms";
 import { LifecycleStatusBadge, ReadinessBadge } from "../../_components/admin-badge";
 import { SectionNav } from "./_components/section-nav";
+import { FirstOwnerForm } from "./_components/first-owner-form";
+import { getFirstOwner } from "./_components/first-owner-data";
 import { WORKSPACE_SECTIONS } from "./_components/workspace-sections";
 
 /**
@@ -107,6 +109,16 @@ function UnavailableState({ message }: { message: string }) {
       </Link>
     </section>
   );
+}
+
+async function FirstOwner({ organizationId, eligible }: { organizationId: string; eligible: boolean }) {
+  try {
+    const initial = await getFirstOwner(organizationId);
+    if (initial.status === "not_started" && !eligible) return null;
+    return <FirstOwnerForm organizationId={organizationId} eligible={eligible} initial={initial} />;
+  } catch {
+    return <p role="alert">Le statut de création du propriétaire est indisponible.</p>;
+  }
 }
 
 export default async function OrganizationDetailPage({
@@ -313,6 +325,9 @@ export default async function OrganizationDetailPage({
                   ? `${readiness.activeOwnerCount} active Owner memberships are present. Gymtrack requires exactly one before activation.`
                   : "No active Owner membership is set up yet."}
             </p>
+            <Suspense fallback={<p role="status">Chargement du statut du propriétaire…</p>}>
+              <FirstOwner organizationId={organization.id} eligible={status === "provisioning" && readiness.activeOwnerCount === 0} />
+            </Suspense>
             {invitations.length > 0 ? (
               <div className="mt-5 space-y-3">
                 <h3 className={subheadingClass}>Pending invitations</h3>
@@ -363,7 +378,7 @@ export default async function OrganizationDetailPage({
             ) : null}
             <div className="mt-5 rounded-xl border border-border bg-background/40 p-4">
               <p className="text-sm leading-relaxed text-muted-foreground">
-                New Owner invitations are retired. Use approved application provisioning.
+                New Owner invitations are retired.
                 Outstanding legacy invitations remain valid until their existing expiry.
               </p>
             </div>

@@ -15,7 +15,9 @@ const privateSchema = pgSchema('private');
 
 export const provisioningOperations = privateSchema.table('provisioning_operations', {
   id: uuid('id').primaryKey(),
-  applicationId: uuid('application_id').notNull(),
+  applicationId: uuid('application_id'),
+  manualOwnerName: text('manual_owner_name'),
+  manualOwnerEmail: text('manual_owner_email'),
   claimedDecisionVersion: integer('claimed_decision_version').notNull(),
   organizationId: uuid('organization_id').notNull(),
   /**

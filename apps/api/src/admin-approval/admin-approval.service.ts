@@ -1,4 +1,6 @@
 import {
+  BadRequestException,
+  ConflictException,
   ForbiddenException,
   Injectable,
   NotFoundException,
@@ -72,6 +74,22 @@ const applicationProjection = {
   decidedAt: demoRequests.decidedAt,
   decidedByAuthUserId: demoRequests.decidedByAuthUserId,
 };
+
+type ManualOwnerInput = { name: string; email: string };
+
+function manualOwnerInput(body: unknown): ManualOwnerInput {
+  if (!body || typeof body !== 'object' || Array.isArray(body) ||
+      Object.keys(body).length !== 2 || !('name' in body) || !('email' in body) ||
+      typeof body.name !== 'string' || typeof body.email !== 'string') {
+    throw new BadRequestException('Enter a name and an email address');
+  }
+  const name = body.name.trim();
+  const email = body.email.trim().toLowerCase();
+  if (!name || name.length > 120 || email.length > 254 || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) {
+    throw new BadRequestException('Enter a name and a valid email address');
+  }
+  return { name, email };
+}
 
 const operationProjection = {
   id: provisioningOperations.id,
@@ -293,6 +311,144 @@ export class AdminApprovalService {
     private readonly authAdmin: AuthAdminService,
     private readonly credentials: CredentialIssuanceService,
   ) {}
+
+  async getFirstOwner(authUserId: string, organizationId: string) {
+    return this.database.withIdentity(authUserId, async (tx) => {
+      const operation = await this.manualOperation(tx, organizationId);
+      if (!operation) return { status: 'not_started', failureCode: null, deliveryStatus: null };
+      const [delivery] = operation.authUserId && operation.status === 'finalized'
+        ? await tx.select({ status: credentialDeliveryIntents.status })
+          .from(credentialDeliveryIntents)
+          .where(eq(credentialDeliveryIntents.operationId, operation.id))
+          .orderBy(desc(credentialDeliveryIntents.generation)).limit(1)
+        : [];
+      return { status: operation.status, failureCode: operation.failureCode, deliveryStatus: delivery?.status ?? null };
+    });
+  }
+
+  async createFirstOwner(authUserId: string, organizationId: string, body: unknown) {
+    const input = manualOwnerInput(body);
+    if (!this.authAdmin.isConfigured()) throw authUnavailable();
+
+    const id = await this.database.withIdentityWrite(authUserId, async (tx) => {
+      if (!(await this.platformAdmins.isEligible(tx, authUserId))) throw new ForbiddenException();
+      await acquireOrganizationMutex(tx, organizationId);
+      const prior = await this.manualOperation(tx, organizationId);
+      if (prior && prior.failureCode !== 'AUTH_EMAIL_EXISTS') {
+        if (prior.manualOwnerEmail !== input.email || prior.manualOwnerName !== input.name) {
+          throw new ConflictException('Use the original name and email to resume provisioning');
+        }
+        if (prior.status !== 'finalized' && !(await this.canCreateFirstOwner(tx, organizationId))) {
+          throw new ConflictException('The organization must be in setup without an active Owner');
+        }
+        return prior.id;
+      }
+      if (prior?.manualOwnerEmail === input.email) return prior.id;
+      if (!(await this.canCreateFirstOwner(tx, organizationId))) {
+        throw new ConflictException('The organization must be in setup without an active Owner');
+      }
+      const operationId = randomUUID();
+      await tx.execute(sql`
+        INSERT INTO private.provisioning_operations
+          (id, claimed_decision_version, organization_id, reserved_principal_id,
+           status, stage, manual_owner_name, manual_owner_email)
+        VALUES (${operationId}, 0, ${organizationId}, ${randomUUID()}, 'claimed', 'claimed',
+          ${input.name}, ${input.email})
+      `);
+      await this.audit.record(tx, {
+        actorAuthUserId: authUserId,
+        eventType: 'provisioning_operation.manual_owner_claimed',
+        organizationId,
+        resourceType: 'provisioning_operation',
+        resourceId: operationId,
+      });
+      return operationId;
+    });
+
+    const plan = await this.database.withIdentityWrite(authUserId, (tx) =>
+      this.plan(tx, authUserId, id, 'approve', true),
+    );
+    if (plan.kind === 'report') {
+      if (plan.operation.status === 'finalized') await this.credentials.issueInitialCredential(authUserId, id);
+      return this.getFirstOwner(authUserId, organizationId);
+    }
+
+    let operation: OperationRow | null = plan.operation;
+    if (plan.action !== 'finalize') {
+      if (plan.action === 'create_principal') {
+        const result = await this.authAdmin.createPrincipal({
+          principalId: operation.reservedPrincipalId, email: input.email, operationId: id,
+        });
+        if (result.kind === 'email_exists' || result.kind === 'rejected') {
+          await this.markFailed(authUserId, id, operation.fence,
+            result.kind === 'email_exists' ? 'AUTH_EMAIL_EXISTS' : 'AUTH_REQUEST_REJECTED');
+          return this.getFirstOwner(authUserId, organizationId);
+        }
+        if (result.kind === 'created') {
+          operation = await this.bindPrincipal(authUserId, id, operation.fence, result.principal.id);
+        }
+      }
+      if (operation && !operation.authUserId) {
+        const recovered = await this.authAdmin.findPrincipalById(operation.reservedPrincipalId);
+        if (recovered.kind === 'found' && recovered.operationId === id) {
+          operation = await this.bindPrincipal(authUserId, id, operation.fence, recovered.principal.id);
+        } else {
+          await this.markReconciliationRequired(authUserId, id, operation.fence);
+          return this.getFirstOwner(authUserId, organizationId);
+        }
+      }
+    }
+    if (operation) {
+      const bound = operation;
+      const result = await this.database.withIdentityWrite(authUserId, (tx) =>
+        this.finalizeTransaction(tx, authUserId, null, bound, input),
+      );
+      if (result.kind === 'finalized') await this.credentials.issueInitialCredential(authUserId, id);
+      if (result.kind === 'owner_exists' || result.kind === 'not_approved') {
+        await this.markFailed(authUserId, id, bound.fence, 'OWNER_ALREADY_EXISTS');
+      }
+    }
+    return this.getFirstOwner(authUserId, organizationId);
+  }
+
+  async retryFirstOwner(authUserId: string, organizationId: string) {
+    const operation = await this.database.withIdentity(authUserId, (tx) => this.manualOperation(tx, organizationId));
+    if (!operation?.manualOwnerName || !operation.manualOwnerEmail ||
+        operation.failureCode === 'AUTH_EMAIL_EXISTS') throw new NotFoundException();
+    return this.createFirstOwner(authUserId, organizationId, {
+      name: operation.manualOwnerName, email: operation.manualOwnerEmail,
+    });
+  }
+
+  async reissueFirstOwner(authUserId: string, organizationId: string) {
+    const operation = await this.database.withIdentity(authUserId, (tx) => this.manualOperation(tx, organizationId));
+    if (!operation || operation.status !== 'finalized') throw new NotFoundException();
+    await this.credentials.reissueCredential(authUserId, operation.id);
+    return this.getFirstOwner(authUserId, organizationId);
+  }
+
+  private async manualOperation(tx: DatabaseTransaction, organizationId: string) {
+    const [operation] = await tx.select({
+      ...operationProjection,
+      manualOwnerName: provisioningOperations.manualOwnerName,
+      manualOwnerEmail: provisioningOperations.manualOwnerEmail,
+    }).from(provisioningOperations)
+      .where(and(eq(provisioningOperations.organizationId, organizationId), isNull(provisioningOperations.applicationId)))
+      .orderBy(sql`(${provisioningOperations.failureCode} IS DISTINCT FROM 'AUTH_EMAIL_EXISTS') DESC`, desc(provisioningOperations.createdAt))
+      .limit(1);
+    return operation;
+  }
+
+  private async canCreateFirstOwner(tx: DatabaseTransaction, organizationId: string) {
+    const [organization] = await tx.select({ status: organizations.status }).from(organizations)
+      .where(eq(organizations.id, organizationId)).limit(1);
+    if (organization?.status !== 'provisioning') return false;
+    await tx.execute(sql`SELECT set_config('gymtrack.admin_readiness_organization_id', ${organizationId}, true)`);
+    const [owner] = await tx.select({ id: staffMemberships.id }).from(staffMemberships)
+      .where(and(eq(staffMemberships.organizationId, organizationId), eq(staffMemberships.role, 'owner'),
+        isNull(staffMemberships.revokedAt))).limit(1);
+    return !owner;
+  }
 
   /**
    * Approve one pending application and provision its gym.
@@ -587,6 +743,7 @@ export class AdminApprovalService {
     authUserId: string,
     operationId: string,
     mode: 'approve' | 'retry',
+    recoverManual = false,
   ): Promise<PlanOutcome> {
     if (!(await this.platformAdmins.isEligible(tx, authUserId))) {
       throw new ForbiddenException('Platform Admin access required');
@@ -598,7 +755,10 @@ export class AdminApprovalService {
       .for('update');
     if (!current) throw new NotFoundException('Provisioning operation not found');
 
-    const decision = decideProvisioningAction(
+    const decision = recoverManual && current.applicationId === null &&
+      current.status === 'reconciliation_required' && current.leaseExpiresAt === null
+      ? { kind: 'proceed', action: 'reconcile_principal' } as const
+      : decideProvisioningAction(
       {
         status: toProvisioningStatus(current.status),
         stage: toProvisioningStage(current.stage),
@@ -944,8 +1104,9 @@ export class AdminApprovalService {
   private async finalizeTransaction(
     tx: DatabaseTransaction,
     authUserId: string,
-    application: AdminApplicationView,
+    application: AdminApplicationView | null,
     operation: OperationRow,
+    manual?: ManualOwnerInput,
   ): Promise<FinalizeOutcome> {
     if (!(await this.platformAdmins.isEligible(tx, authUserId))) {
       throw new ForbiddenException('Platform Admin access required');
@@ -966,12 +1127,11 @@ export class AdminApprovalService {
       return { kind: 'stale' };
     }
 
-    const [approved] = await tx
-      .select({ status: demoRequests.status })
-      .from(demoRequests)
-      .where(eq(demoRequests.id, current.applicationId))
-      .limit(1);
-    if (!approved || approved.status !== 'approved') {
+    if (current.applicationId !== null) {
+      const [approved] = await tx.select({ status: demoRequests.status }).from(demoRequests)
+        .where(eq(demoRequests.id, current.applicationId)).limit(1);
+      if (!application || !approved || approved.status !== 'approved') return { kind: 'not_approved' };
+    } else if (!manual) {
       return { kind: 'not_approved' };
     }
 
@@ -1000,26 +1160,32 @@ export class AdminApprovalService {
       return { kind: 'owner_exists' };
     }
 
-    const slug = provisioningOrganizationSlug(application.gymName, current.id);
-    const [organization] = await tx
-      .insert(organizations)
-      .values({
-        id: current.organizationId,
+    const organizationId = current.organizationId;
+    if (application) {
+      await tx.insert(organizations).values({
+        id: organizationId,
         name: application.gymName,
-        slug,
+        slug: provisioningOrganizationSlug(application.gymName, current.id),
         status: 'provisioning',
-      })
-      .returning({ id: organizations.id });
+      });
+    } else if (!(await this.canCreateFirstOwner(tx, organizationId))) {
+      return { kind: 'owner_exists' };
+    }
 
-    // The runtime may insert only three columns of a membership, so the
-    // insert is written out: the query builder would name every column of
-    // the table, and a column that is not granted would make the statement
-    // fail.
-    const [membership] = await tx.execute(sql`
-      INSERT INTO app.staff_memberships (organization_id, auth_user_id, role)
-      VALUES (${organization.id}, ${current.authUserId}, 'owner')
-      RETURNING id
-    `) as unknown as Array<{ id: string }>;
+    const membershipRows = manual
+      ? await tx.execute(sql`
+          INSERT INTO app.staff_memberships
+            (organization_id, auth_user_id, role, display_name, contact_email)
+          VALUES (${organizationId}, ${current.authUserId}, 'owner', ${manual.name}, ${manual.email})
+          RETURNING id
+        `)
+      : await tx.execute(sql`
+          INSERT INTO app.staff_memberships (organization_id, auth_user_id, role)
+          VALUES (${organizationId}, ${current.authUserId}, 'owner')
+          RETURNING id
+        `);
+    const membershipId = membershipRows[0]?.id;
+    if (typeof membershipId !== 'string') throw new Error('Missing Owner membership');
 
     const now = new Date();
 
@@ -1035,7 +1201,7 @@ export class AdminApprovalService {
       INSERT INTO private.credential_gates
         (auth_user_id, generation, state, organization_id, operation_id,
          issued_at, expires_at, invalid_before)
-      VALUES (${current.authUserId}, 1, 'change_required', ${organization.id},
+      VALUES (${current.authUserId}, 1, 'change_required', ${organizationId},
         ${current.id}, ${now.toISOString()}::timestamptz,
         ${expiresAt.toISOString()}::timestamptz, ${now.toISOString()}::timestamptz)
     `);
@@ -1043,7 +1209,7 @@ export class AdminApprovalService {
       INSERT INTO private.credential_delivery_intents
         (id, auth_user_id, generation, organization_id, operation_id,
          status, attempt, fence, lease_expires_at)
-      VALUES (${randomUUID()}, ${current.authUserId}, 1, ${organization.id},
+      VALUES (${randomUUID()}, ${current.authUserId}, 1, ${organizationId},
         ${current.id}, 'pending', 0, 0, NULL)
     `);
 
@@ -1052,7 +1218,7 @@ export class AdminApprovalService {
       .set({
         status: 'finalized',
         stage: 'finalized',
-        membershipId: membership.id,
+        membershipId,
         failureCode: null,
         credentialIntentStatus: 'pending',
         credentialIntentAt: now,
@@ -1073,13 +1239,13 @@ export class AdminApprovalService {
     await this.audit.record(tx, {
       actorAuthUserId: authUserId,
       eventType: 'provisioning_operation.finalized',
-      organizationId: organization.id,
+      organizationId,
       resourceType: 'provisioning_operation',
       resourceId: current.id,
       metadata: {
         applicationId: current.applicationId,
-        organizationId: organization.id,
-        membershipId: membership.id,
+        organizationId,
+        membershipId,
         stage: 'finalized',
       },
     });

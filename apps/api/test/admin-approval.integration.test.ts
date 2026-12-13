@@ -258,6 +258,44 @@ describe('the approval provisioning flow against real PostgreSQL', () => {
     return row;
   }
 
+  it('serializes manual provisioning and resumes only the principal reserved by the same operation', async () => {
+    const organizationId = randomUUID();
+    const input = { name: 'Manual Owner', email: 'manual-owner@example.invalid' };
+    const actor = customerFixture.platformOnly;
+    await harness.admin`INSERT INTO app.organizations (id, name, slug, status)
+      VALUES (${organizationId}, 'Manual gym', ${'manual-' + organizationId}, 'provisioning')`;
+    await expect(service.createFirstOwner(customerFixture.atlasOwner, organizationId, input)).rejects.toMatchObject({ status: 403 });
+
+    const entered = Promise.withResolvers<void>();
+    const release = Promise.withResolvers<void>();
+    provider.createOutcome = async ({ principalId, operationId }) => {
+      entered.resolve();
+      await release.promise;
+      await harness.admin`INSERT INTO auth.users VALUES (${principalId})`;
+      provider.correlation.set(principalId, operationId);
+      return { kind: 'unknown' };
+    };
+    provider.lookupOutcome = () => ({ kind: 'absent' });
+    const first = service.createFirstOwner(actor, organizationId, input);
+    try {
+      await Promise.race([entered.promise, first]);
+      const concurrent = await service.createFirstOwner(actor, organizationId, input);
+      expect(concurrent.status).toBe('claimed');
+      expect(provider.created).toHaveLength(1);
+    } finally {
+      release.resolve();
+    }
+    await expect(first).resolves.toMatchObject({ status: 'reconciliation_required' });
+    expect(await harness.admin`SELECT id FROM app.staff_memberships WHERE organization_id = ${organizationId}`).toEqual([]);
+    provider.lookupOutcome = undefined;
+    await expect(service.retryFirstOwner(actor, organizationId)).resolves.toMatchObject({ status: 'finalized', deliveryStatus: 'sent' });
+    expect(provider.created).toHaveLength(1);
+    expect(mail.sent).toHaveLength(1);
+    expect(await harness.admin`SELECT auth_user_id, role FROM app.staff_memberships WHERE organization_id = ${organizationId}`)
+      .toEqual([{ auth_user_id: provider.created[0], role: 'owner' }]);
+    await expect(service.createFirstOwner(actor, organizationId, { ...input, email: INPUT.email })).rejects.toMatchObject({ status: 409 });
+  });
+
   it('provisions exactly one organization, one protected Owner and zero sites', async () => {
     const applicationId = await createApplication();
 
@@ -362,7 +400,7 @@ describe('the approval provisioning flow against real PostgreSQL', () => {
     expect(auditText.text).not.toContain(INPUT.email);
   });
 
-  it('validates the reservation RETURNING contract on real PostgreSQL and keeps runtime grants unchanged', async () => {
+  it('validates the reservation RETURNING contract on real PostgreSQL and limits runtime inserts to the provisioning columns', async () => {
     const applicationId = await createApplication();
     const operationId = provisioningOperationId(applicationId);
 
@@ -436,6 +474,8 @@ describe('the approval provisioning flow against real PostgreSQL', () => {
       'fence',
       'id',
       'lease_expires_at',
+      'manual_owner_email',
+      'manual_owner_name',
       'organization_id',
       'reserved_principal_id',
       'stage',

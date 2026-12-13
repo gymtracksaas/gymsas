@@ -1,6 +1,6 @@
 openapi: 3.1.0
 info:
-  title: Gymtrack Legacy Admin Organization List
+  title: Gymtrack Admin Organizations
   version: 1.0.0
 servers:
   - url: /v1
@@ -38,6 +38,63 @@ paths:
           description: Credential gate or live Platform Admin eligibility denied access
         '503':
           description: Credential status unavailable
+  /admin/organizations/{organizationId}/first-owner:
+    servers: [{url: /}]
+    parameters: &firstOwnerParameters
+      - name: organizationId
+        in: path
+        required: true
+        schema: {type: string, format: uuid}
+    get:
+      operationId: getAdminFirstOwner
+      responses:
+        '200': &firstOwnerResponse
+          description: Provisioning and credential delivery status
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/FirstOwnerStatus'}
+        '401': &firstOwnerUnauthorized {description: Authentication required}
+        '403': &firstOwnerForbidden {description: Platform Admin access required}
+    post:
+      operationId: createAdminFirstOwner
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [name, email]
+              properties:
+                name: {type: string, minLength: 1, maxLength: 120}
+                email: {type: string, format: email, maxLength: 254}
+      responses:
+        '201': *firstOwnerResponse
+        '400': {description: Invalid organization or request}
+        '401': *firstOwnerUnauthorized
+        '403': *firstOwnerForbidden
+        '409': {description: Organization is ineligible or another operation owns the reservation}
+  /admin/organizations/{organizationId}/first-owner/retry:
+    servers: [{url: /}]
+    parameters: *firstOwnerParameters
+    post:
+      operationId: retryAdminFirstOwner
+      responses:
+        '201': *firstOwnerResponse
+        '401': *firstOwnerUnauthorized
+        '403': *firstOwnerForbidden
+        '404': {description: No recoverable operation}
+  /admin/organizations/{organizationId}/first-owner/reissue:
+    servers: [{url: /}]
+    parameters: *firstOwnerParameters
+    post:
+      operationId: reissueAdminFirstOwner
+      responses:
+        '201': *firstOwnerResponse
+        '401': *firstOwnerUnauthorized
+        '403': *firstOwnerForbidden
+        '404': {description: No finalized first Owner operation}
+        '409': {description: Credential issuance is unavailable or already complete}
 components:
   securitySchemes:
     bearerAuth:
@@ -45,6 +102,13 @@ components:
       scheme: bearer
       bearerFormat: JWT
   schemas:
+    FirstOwnerStatus:
+      type: object
+      required: [status, failureCode, deliveryStatus]
+      properties:
+        status: {enum: [not_started, claimed, auth_pending, finalized, failed, reconciliation_required, held]}
+        failureCode: {type: [string, 'null']}
+        deliveryStatus: {type: [string, 'null']}
     Organization:
       type: object
       required: [id, name, slug, phone, email, currency, timezone, status, createdAt, updatedAt]

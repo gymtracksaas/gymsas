@@ -563,6 +563,78 @@ test.describe("admin onboarding from public demo request to owner workspace", ()
     }
   });
 
+  test("a platform admin provisions the first Owner of a manually created organization", async ({ page, browser, request, acceptance }) => {
+    const organizationId = randomUUID();
+    const gymName = `Atlas manual ${organizationId}`;
+    const applicant = uniqueApplicant("manual");
+    acceptance.harness.adminSql(`
+      INSERT INTO app.organizations (id, name, slug, status)
+      VALUES ('${organizationId}', '${gymName}', 'manual-${organizationId}', 'provisioning')
+    `);
+    const path = `${LOCAL_API_URL}/admin/organizations/${organizationId}/first-owner`;
+    const memberToken = acceptance.auth.tokenFor(JOURNEY_FIXTURES.owner);
+    const denied = await request.post(path, {
+      headers: { Authorization: `Bearer ${memberToken}` },
+      data: { name: applicant.fullName, email: applicant.email },
+    });
+    expect(denied.status()).toBe(403);
+
+    await signInAsPlatformAdmin(page);
+    await page.goto(`/admin/organizations/${organizationId}`);
+    await page.getByLabel("Nom", { exact: true }).fill(applicant.fullName);
+    await page.getByLabel("Adresse e-mail", { exact: true }).fill(JOURNEY_FIXTURES.owner.email);
+    const createOwner = page.getByRole("button", { name: "Créer un compte propriétaire" });
+    await createOwner.click();
+    await expect(page.getByRole("alert").filter({ hasText: "Cette adresse e-mail" })).toContainText("Cette adresse e-mail est déjà utilisée.");
+    expect(acceptance.harness.queryRows(`SELECT id FROM app.staff_memberships WHERE organization_id = '${organizationId}'`)).toEqual([]);
+
+    await page.getByLabel("Nom", { exact: true }).fill(applicant.fullName);
+    await page.getByLabel("Adresse e-mail", { exact: true }).fill(applicant.email);
+    await createOwner.click();
+    await expect(page.getByText("Compte propriétaire créé. Les identifiants temporaires ont été envoyés.")).toBeVisible();
+
+    const adminToken = acceptance.auth.tokenFor(JOURNEY_FIXTURES.platformAdmin);
+    const replay = () => request.post(path, {
+      headers: { Authorization: `Bearer ${adminToken}` },
+      data: { name: applicant.fullName, email: applicant.email },
+    });
+    const results = await Promise.all([replay(), replay()]);
+    for (const response of results) expect(await response.json()).toMatchObject({ status: "finalized" });
+    expect(acceptance.harness.queryRows(`
+      SELECT display_name, contact_email FROM app.staff_memberships
+      WHERE organization_id = '${organizationId}' AND role = 'owner' AND revoked_at IS NULL
+    `)).toEqual([{ display_name: applicant.fullName, contact_email: applicant.email }]);
+    expect(acceptance.mail.messages().filter(message => message.to.includes(applicant.email))).toHaveLength(1);
+
+    const ownerContext = await browser.newContext(identityContextOptions());
+    try {
+      const ownerPage = await ownerContext.newPage();
+      const temporary = acceptance.mail.credentialFor(applicant.email);
+      const replacement = `Owner-manual-${randomUUID()}!`;
+      await signIn(ownerPage, applicant.email, temporary);
+      await expect(ownerPage.getByRole("heading", { name: "Credential onboarding" })).toBeVisible();
+      await ownerPage.getByLabel("Current temporary password").fill(temporary);
+      await ownerPage.getByLabel("New password", { exact: true }).fill(replacement);
+      await ownerPage.getByLabel("Confirm new password").fill(replacement);
+      await ownerPage.getByRole("button", { name: "Change password" }).click();
+      await expect(ownerPage.getByText("Password changed. Sign in again with your new password.")).toBeVisible();
+      const [gate] = acceptance.harness.queryRows(`
+        SELECT floor(extract(epoch FROM invalid_before)) AS cutoff
+        FROM private.credential_gates WHERE organization_id = '${organizationId}'
+      `);
+      await expect.poll(() => Math.floor(Date.now() / 1000)).toBeGreaterThan(asInt(rowField(gate, "cutoff"), "cutoff"));
+      await ownerPage.getByRole("link", { name: "Go to sign in" }).click();
+      await signIn(ownerPage, applicant.email, replacement);
+      await expect(ownerPage.getByRole("heading", { name: "Create your first site" })).toBeVisible();
+      await ownerPage.getByLabel("Site name").fill("Atlas First Site");
+      await ownerPage.getByRole("button", { name: "Create first site" }).click();
+      await expect(ownerPage.locator("#dashboard-heading")).toContainText(gymName);
+      expect(await siteCountFor(acceptance, organizationId)).toBe(1);
+    } finally {
+      await ownerContext.close();
+    }
+  });
+
   test("a platform admin without membership cannot open customer data", async ({ page }) => {
     const organizationId = JOURNEY_FIXTURES.owner.organizationId;
     await test.step("deny the customer workspace", async () => {

@@ -145,6 +145,13 @@ reviewedSelectColumns['20261212095226'] = reviewedSelectColumns['20261207144412'
 reviewedSelectColumns['20261212174312'] = reviewedSelectColumns['20261212095226'];
 reviewedSelectColumns['20261212203752'] = reviewedSelectColumns['20261212174312'];
 reviewedSelectColumns['20261212203753'] = reviewedSelectColumns['20261212203752'];
+reviewedSelectColumns['20261213133832'] = {
+  ...reviewedSelectColumns['20261212203753'],
+  'private.provisioning_operations': [
+    ...reviewedSelectColumns['20261212203753']['private.provisioning_operations'],
+    'manual_owner_name', 'manual_owner_email',
+  ],
+};
 
 /**
  * The reviewed column-scoped SELECT pins of one catalog version.

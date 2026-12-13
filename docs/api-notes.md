@@ -13,6 +13,10 @@ Machine-validated OpenAPI specifications live in:
 - [demo-requests-api.yaml](demo-requests-api.yaml)
 - [admin-organizations-api.yaml](admin-organizations-api.yaml)
 
+## First Owner provisioning
+
+Platform Admins use `/admin/organizations/{organizationId}/first-owner` to read or start the first Owner operation for an existing organization in setup. Creation accepts a name and email and reserves the operation before calling Auth. Retry reuses its reserved principal and verifies provenance on recovery. Reissue uses the credential delivery gate after the Owner has been created. An email collision never attaches an existing principal.
+
 ## Staff creation
 
 An Owner can submit `rolePreset: "cashier"` in place of `customRoleId` to `POST /staff`, with at least one site from the active organization. The staff role catalog exposes the preset name and permission keys for review before submission. Staff creation reuses a matching Caissier role. A same-name role with different grants or an unavailable required action causes a conflict. The preset grants member and membership reads and creation, plan reads, period reads and generation, and cash collection.

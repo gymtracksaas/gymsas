@@ -5,6 +5,10 @@ Use the [official shadcn/ui docs](https://ui.shadcn.com/docs) and
 [component catalog](https://ui.shadcn.com/docs/components) for current APIs.
 shadcn/ui copies component source into this repository; we own that source.
 
+## First Owner for a manually created organization
+
+The Platform Admin organization detail offers **Créer un compte propriétaire** while the organization is in setup and has no active Owner. The panel shows provisioning and credential delivery status and offers recovery for a pending operation. An existing email returns a conflict. The new Owner completes the temporary-password flow before setting up the first site.
+
 ## Where things belong
 
 - `apps/web/components.json` owns CLI paths and style configuration.

@@ -6,6 +6,7 @@ import { CredentialsModule } from '../credentials/credentials.module.js';
 import { PlatformAdminModule } from '../platform-admin/platform-admin.module.js';
 import { AdminProvisioningModule } from '../admin-provisioning/admin-provisioning.module.js';
 import { AdminApprovalController } from './admin-approval.controller.js';
+import { FirstOwnerController } from './first-owner.controller.js';
 import { AdminApprovalService } from './admin-approval.service.js';
 
 @Module({
@@ -16,7 +17,7 @@ import { AdminApprovalService } from './admin-approval.service.js';
     PlatformAdminModule,
     AdminProvisioningModule,
   ],
-  controllers: [AdminApprovalController],
+  controllers: [AdminApprovalController, FirstOwnerController],
   providers: [AdminApprovalService],
 })
 export class AdminApprovalModule {}

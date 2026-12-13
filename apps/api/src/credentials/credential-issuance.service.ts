@@ -459,6 +459,7 @@ export class CredentialIssuanceService {
       .select({
         id: provisioningOperations.id,
         applicationId: provisioningOperations.applicationId,
+        manualOwnerEmail: provisioningOperations.manualOwnerEmail,
         authUserId: provisioningOperations.authUserId,
         organizationId: provisioningOperations.organizationId,
         membershipId: provisioningOperations.membershipId,
@@ -508,12 +509,13 @@ export class CredentialIssuanceService {
       .limit(1);
     if (!owner) return null;
 
-    const [application] = await tx
+    const [application] = operation.applicationId === null ? [] : await tx
       .select({ email: demoRequests.email })
       .from(demoRequests)
       .where(eq(demoRequests.id, operation.applicationId))
       .limit(1);
-    if (!application) return null;
+    const email = operation.manualOwnerEmail ?? application?.email;
+    if (!email) return null;
 
     return {
       operationId: operation.id,
@@ -521,7 +523,7 @@ export class CredentialIssuanceService {
       organizationId: operation.organizationId,
       organizationStatus: organization.status,
       organizationName: organization.name,
-      email: application.email,
+      email,
     };
   }
 

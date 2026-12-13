@@ -1,6 +1,6 @@
 import { provisioningOperations } from '../database/schema/provisioning-operations.schema.js';
 
-export type ProvisioningOperationRow = typeof provisioningOperations.$inferSelect;
+export type ProvisioningOperationRow = Omit<typeof provisioningOperations.$inferSelect, 'manualOwnerName' | 'manualOwnerEmail'>;
 
 const returningColumns = [
   'id',
