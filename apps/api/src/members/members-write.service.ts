@@ -50,25 +50,39 @@ export class MembersWriteService {
         const input = deferred.value();
         await requireMemberSite(tx, scope.organizationId, input.siteId);
         const values = memberInsert(scope.organizationId, input);
-        // Keep the SQL insert list aligned exactly with the runtime column grant.
-        // PostgreSQL supplies id and both timestamps using their defaults.
-        const [inserted] = await tx.execute(sql`
+        const [inserted] = await tx.execute<{
+          id: string;
+          organizationId: string;
+          siteId: string;
+          memberNumber: bigint | string;
+          firstName: string;
+          lastName: string;
+          phone: string | null;
+          email: string | null;
+          status: 'active' | 'inactive';
+          createdAt: Date | string;
+          updatedAt: Date | string;
+        }>(sql`
           INSERT INTO app.customers (
             organization_id, site_id, first_name, last_name, phone, email, status
           ) VALUES (
             ${values.organizationId}, ${values.siteId}, ${values.firstName},
             ${values.lastName}, ${values.phone}, ${values.email}, ${values.status}
           )
-          RETURNING id
+          RETURNING id, organization_id AS "organizationId", site_id AS "siteId",
+            member_number AS "memberNumber", first_name AS "firstName",
+            last_name AS "lastName", phone, email, status,
+            created_at AS "createdAt", updated_at AS "updatedAt"
         `);
-        const memberId = inserted?.['id'];
-        if (typeof memberId !== 'string') throw new CustomerDomainError('INTERNAL_ERROR');
-
-        const [row] = await tx.select().from(customers).where(and(
-          customerPredicate(scope, customers), eq(customers.id, memberId),
-        ));
-        if (!row) throw new CustomerDomainError('INTERNAL_ERROR');
-        return toMember(row);
+        if (!inserted || inserted.organizationId !== scope.organizationId || inserted.siteId !== input.siteId) {
+          throw new CustomerDomainError('INTERNAL_ERROR');
+        }
+        return toMember({
+          ...inserted,
+          memberNumber: BigInt(inserted.memberNumber),
+          createdAt: inserted.createdAt instanceof Date ? inserted.createdAt : new Date(inserted.createdAt),
+          updatedAt: inserted.updatedAt instanceof Date ? inserted.updatedAt : new Date(inserted.updatedAt),
+        });
       }, deferred.validate);
     } catch (error) {
       throw translateCustomerDatabaseError(error);

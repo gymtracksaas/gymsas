@@ -90,13 +90,19 @@ async function insertPeriod(
     conflict();
   const zeroPrice = membership.priceMinor === 0n;
   if (zeroPrice !== (input.exemptReason !== null)) conflict();
-  const [row] = await tx.execute<{ id: string }>(sql`
+  const [row] = await tx.execute<{ id: string; status: string; createdAt: Date | string }>(sql`
     INSERT INTO app.membership_periods (organization_id,site_id,customer_id,membership_id,
       starts_on,ends_on_exclusive,due_date,price_minor,status,exempt_reason)
     VALUES (${scope.organizationId},${membership.siteId},${membership.customerId},${membership.id},
       ${startsOn},${endsOnExclusive},${startsOn},${membership.priceMinor.toString()},
-      ${zeroPrice ? 'exempt' : 'expected'},${input.exemptReason}) RETURNING id
+      ${zeroPrice ? 'exempt' : 'expected'},${input.exemptReason})
+    RETURNING id, status, created_at AS "createdAt"
   `);
   await recordCommand(tx, command, hash, 'membership_period', row.id);
-  return { id: row.id, priceMinor: membership.priceMinor.toString() };
+  return {
+    id: row.id,
+    status: row.status,
+    priceMinor: membership.priceMinor.toString(),
+    createdAt: row.createdAt instanceof Date ? row.createdAt : new Date(row.createdAt),
+  };
 }

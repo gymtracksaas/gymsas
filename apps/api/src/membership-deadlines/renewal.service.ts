@@ -21,12 +21,24 @@ import { cashGatePlan, cashPin, recordCashPayment, withCashGate } from '../payme
 import { addCalendarDays, calendarAnniversary, conflict, siteDate } from '../payments/calendar.js';
 import { replay, recordCommand } from '../payments/idempotency.js';
 import { createInitialPeriod } from '../payments/period-command.js';
-import { readCashResult } from '../payments/receipt.js';
+import { buildImmediateCashReceipt, readCashResult } from '../payments/receipt.js';
 import { idempotencyKey } from '../payments/validation.js';
 import { translateCustomerDatabaseError } from '../customer-domain/errors/database-errors.js';
 
 async function original(tx: DatabaseTransaction, scope: CustomerScope, id: string) {
-  const [row] = await tx.select().from(memberships).where(and(
+  const [row] = await tx.select({
+    id: memberships.id,
+    organizationId: memberships.organizationId,
+    siteId: memberships.siteId,
+    customerId: memberships.customerId,
+    membershipPlanId: memberships.membershipPlanId,
+    startDate: memberships.startDate,
+    endDate: memberships.endDate,
+    status: memberships.status,
+    siteName: sites.name,
+  }).from(memberships).innerJoin(sites, and(
+    eq(sites.organizationId, memberships.organizationId), eq(sites.id, memberships.siteId),
+  )).where(and(
     customerPredicate(scope, memberships), eq(memberships.id, id),
   ));
   return requireRenewable(row);
@@ -175,11 +187,24 @@ export class RenewalService {
           const free = plan.price === '0.00';
           const period = await createInitialPeriod(tx, scope, cmd, next, member.status,
             free ? (collectCash ? 'Free plan' : 'Formule gratuite') : null);
-          if (collectCash && !free) await recordCashPayment(tx, scope.organizationId, period.id, period.priceMinor, user.id, next.siteId);
+          const payment = collectCash && !free
+            ? await recordCashPayment(tx, scope.organizationId, period.id, period.priceMinor, user.id, next.siteId)
+            : null;
           await recordCommand(tx, cmd, previous.hash, 'membership', next.id);
           if (request) await recordCommand(tx, requestCmd, request.hash, 'membership', next.id);
           if (!collectCash) return { id: next.id, periodId: period.id };
-          return settled(tx, scope, next.id, true);
+          return {
+            id: next.id,
+            periodId: period.id,
+            receipt: buildImmediateCashReceipt({
+              member,
+              site: { id: next.siteId, name: old.siteName },
+              plan,
+              membership: next,
+              period,
+              payment,
+            }),
+          };
         }, deferred.validate);
     } catch (error) { throw translateCustomerDatabaseError(error); }
   }

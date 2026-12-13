@@ -42,6 +42,7 @@
   "20261205011137_deadline_export_credential_predicate.sql": "ad29e7cbda53d2345755242be33c5e0c5e1e014d98057c6a02f09504b8021cd0",
   "20261207144412_dashboard_read_indexes.sql": "1e515d308724a3825ee06893c0d24fa4bc892aca8ac5bc8c1ea6e21a52a3a170",
   "20261212095226_ledger_dashboard_indexes.sql": "613fcfc53297821ed8fc322e0fefa4ab345a001a0070377d6ce082e035b83b48",
-  "20261212174312_financial_summary_collector_index.sql": "74de113540172c13a250f0a139bb3f07f16d98a4daec2a839b5ffc9ebec5b98f",
-  "20261212203753_financial_rls_initplan_and_period_order_index.sql": "77c553203de863f6a33ee756a388f8b33e0f86ab524bc9ba2d142419a9dec925"
+  "20261212174312_financial_summary_collector_index.sql": "a02dedcf8ff6f91c6ad10d4b3134a1f4570040772641436b924a69fe815cae22",
+  "20261212203752_period_order_index.sql": "f364727c4e4760b42951d53791c050bd87ecdcdae378184ec7e219de4e988df1",
+  "20261212203753_financial_rls_initplan_and_period_order_index.sql": "df30cfa8b9e725609872417b69d601095cf5b7c4808d3962ce40cf71a05130a5"
 }

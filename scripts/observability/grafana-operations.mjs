@@ -173,7 +173,7 @@ const performancePanels = [
   {
     id: 19,
     title: 'SQL statements per request p95 by route',
-    description: 'p95 of application SQL statements per completed request over the selected range, excluding BEGIN and COMMIT. Compare with transaction counts to find redundant exchanges.',
+    description: 'p95 of application SQL statements per completed request over the selected range, excluding transaction control and savepoints. Compare with transaction counts to find redundant exchanges.',
     expr: `topk(10, quantile_over_time(0.95, ${routeField('db_statements')}[$__range]) by (route))`,
     unit: 'short',
   },
@@ -196,6 +196,20 @@ const performancePanels = [
     title: 'Requests with a rejected read admission',
     description: 'Completed requests whose read admission never produced a transaction, for example a full queue, an acquisition deadline or an abort. Distinct from a transaction that acquired a connection and then failed.',
     expr: `topk(10, sum by (route) (count_over_time(${completed} | json route="route", db_admission_rejections="db_admission_rejections" | route!="" | db_admission_rejections > 0 | __error__="" [$__range])))`,
+    unit: 'short',
+  },
+  {
+    id: 23,
+    title: 'DB TCP connect p95 by route',
+    description: 'p95 milliseconds per completed request spent opening TCP sockets during database checkout. Excludes TLS and PostgreSQL authentication.',
+    expr: `topk(10, quantile_over_time(0.95, ${routeField('db_connect_ms')}[$__range]) by (route))`,
+    unit: 'ms',
+  },
+  {
+    id: 24,
+    title: 'DB newly opened connections by route',
+    description: 'TCP connections observed during transaction checkout, before TLS and database authentication.',
+    expr: `topk(10, sum by (route) (sum_over_time(${routeField('db_connections_opened')}[$__range])))`,
     unit: 'short',
   },
 ];
@@ -292,6 +306,15 @@ function apiRules(environment) {
       threshold: 1,
       panelId: 7,
       summary: 'API p95 exceeded 1 second for 5 minutes, with at least 20 completed requests per 10-minute window.',
+    }),
+    alertRule(environment, {
+      key: 'db-swap-pressure',
+      title: 'Database host swap-in or major fault pressure',
+      expression: `max(label_replace(rate(node_vmstat_pswpin{deployment_environment_name="${environment.value}"}[5m]), "signal", "swap", "__name__", ".*") or label_replace(rate(node_vmstat_pgmajfault{deployment_environment_name="${environment.value}"}[5m]), "signal", "fault", "__name__", ".*"))`,
+      datasource: prometheus,
+      threshold: 50,
+      panelId: 23,
+      summary: 'Database host swap-in or major page-fault rate exceeded 50/s for 5 minutes. Correlate with memory available, I/O wait, active backends and API p95 tails.',
     }),
   ];
 }

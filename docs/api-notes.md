@@ -216,8 +216,9 @@ Owner-only routes (`Cache-Control: private, no-store`):
   write transaction before input validation, organization locking and permission checks. Cash PIN setup
   uses two: an authorized pre-read, then external password verification and
   hashing outside any transaction, then a freshly authorized write.
-- Registration and renewal return the receipt from a single scoped read in
-  the write transaction. The browser records `gymtrack.registration.receipt`
+- Registration and renewal build a new receipt from rows returned by the
+  write transaction. Idempotent retries read the existing scoped result
+  without collecting cash again. The browser records `gymtrack.registration.receipt`
   from registration submission (or retry) through rendering the receipt.
   The API span `organization_mutex` includes the advisory lock round trip
   and any contention. Compare it with the full write before changing lock scope.

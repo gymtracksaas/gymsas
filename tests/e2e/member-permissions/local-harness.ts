@@ -1,5 +1,5 @@
 import { execFileSync, spawn, type ChildProcess } from 'node:child_process';
-import { randomUUID } from 'node:crypto';
+import { randomBytes, randomUUID } from 'node:crypto';
 import { appendFileSync, existsSync, mkdirSync, mkdtempSync, readdirSync, renameSync, rmSync, statfsSync, writeFileSync } from 'node:fs';
 import { createServer as createHttpServer, request as httpRequest } from 'node:http';
 import { createServer } from 'node:net';
@@ -16,6 +16,9 @@ export const LOCAL_API_PORT = Number(process.env.GYMTRACK_E2E_API_PORT || 5601);
 export const LOCAL_API_URL = `http://127.0.0.1:${LOCAL_API_PORT}`;
 export const LOCAL_WEB_PORT = Number(process.env.GYMTRACK_E2E_WEB_PORT || 5600);
 export const LOCAL_WEB_URL = `http://127.0.0.1:${LOCAL_WEB_PORT}`;
+const traceEnvironment: Record<string, string> = process.env.GYMTRACK_PERF_JOURNEY === '1'
+  ? { GYMTRACK_TRACE_SIGNING_KEY: randomBytes(32).toString('hex'), E2E_ENVIRONMENT: 'isolated' }
+  : {};
 const APP_ROOT = process.env.GYMTRACK_E2E_APP_ROOT || process.cwd();
 
 function lifecycle(event: Record<string, unknown>, artifactRoot = process.env.E2E_ARTIFACT_ROOT): void {
@@ -1064,6 +1067,21 @@ function startLocalServer(
   });
   lifecycle({ event: 'process-start', resource: label, pid: child.pid });
   let output = '';
+  let partial = '';
+  if (traceEnvironment.GYMTRACK_TRACE_SIGNING_KEY && process.env.E2E_ARTIFACT_ROOT) {
+    const directory = resolve(process.env.E2E_ARTIFACT_ROOT, 'server-logs');
+    mkdirSync(directory, { recursive: true });
+    const profile = join(directory, `${process.pid}-${child.pid}-timings.jsonl`);
+    child.stdout?.on('data', (data: Buffer) => {
+      const lines = (partial + data.toString()).split('\n');
+      partial = (lines.pop() ?? '').slice(-16384);
+      for (const line of lines) {
+        if (/^\{"event":"(?:gymtrack\.web\.(?:render|response|api\.(?:headers|body|stream))|gymtrack\.journey\.(?:database|http)|http\.server\.request\.(?:completed|db_transaction\.settled_after_close))"/.test(line)) {
+          appendFileSync(profile, line + '\n');
+        }
+      }
+    });
+  }
   const collect = (data: Buffer): void => {
     output = (output + data.toString()).slice(-256 * 1024);
     if (!process.env.E2E_ARTIFACT_ROOT) return;
@@ -1129,6 +1147,7 @@ function startApiProcess(
     entry,
     [],
     {
+      ...traceEnvironment,
       PORT: String(LOCAL_API_PORT),
       DATABASE_URL: `postgresql://gymtrack_runtime@127.0.0.1:${databasePort}/${databaseName}?max=1`,
       SUPABASE_URL: LOCAL_AUTH_URL,
@@ -1282,6 +1301,7 @@ function startWebProcess(serverApiUrl = LOCAL_API_URL): OwnedChild {
     entry,
     ['start', 'apps/web', '--hostname', '127.0.0.1', '--port', String(LOCAL_WEB_PORT)],
     {
+      ...traceEnvironment,
       GYMTRACK_API_URL: serverApiUrl,
       GYMTRACK_SUPABASE_URL: LOCAL_AUTH_URL,
       NEXT_PUBLIC_API_URL: LOCAL_API_URL,

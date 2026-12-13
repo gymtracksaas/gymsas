@@ -84,6 +84,12 @@ function databaseCodes(error: unknown): string[] {
     if (!current || typeof current !== 'object' || seen.has(current)) continue;
     seen.add(current);
     if ('code' in current && typeof current.code === 'string') codes.push(current.code);
+    else if (
+      current instanceof Error &&
+      current.message === 'timeout exceeded when trying to connect'
+    ) {
+      codes.push('ETIMEDOUT');
+    }
     if ('cause' in current && current.cause !== undefined) queue.push(current.cause);
     if ('errors' in current && Array.isArray(current.errors)) {
       const errors: readonly unknown[] = current.errors;

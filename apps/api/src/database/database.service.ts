@@ -1,4 +1,6 @@
 import { AsyncLocalStorage } from 'node:async_hooks';
+import { channel } from 'node:diagnostics_channel';
+import { Socket } from 'node:net';
 import { Injectable, OnModuleDestroy } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { sql } from 'drizzle-orm';
@@ -6,13 +8,36 @@ import { drizzle } from 'drizzle-orm/postgres-js';
 import postgres from 'postgres';
 import * as schema from './schema/index.js';
 
-import {
-  countDatabaseStatement,
-  runObservedDatabaseTransaction,
-  runTimedDatabaseTransaction,
-} from '../telemetry/telemetry.database.js';
+import { countDatabaseStatement, markAcquisitionTimeout, recordRequestMetric, runObservedDatabaseTransaction, runTimedDatabaseTransaction } from '../telemetry/telemetry.database.js';
 
-const statementCounter = { logQuery: () => countDatabaseStatement() };
+const statementCounter = {
+  logQuery(query: string) {
+    if (!/^\s*(?:begin|commit|rollback|savepoint|release savepoint)\b/i.test(query)) {
+      countDatabaseStatement();
+    }
+  },
+};
+
+export function poolConnectionString(rawUrl: string): string {
+  if (!/^postgres(?:ql)?:\/\//i.test(rawUrl)) return rawUrl;
+  const parsed = new URL(rawUrl);
+  if (parsed.searchParams.get('sslmode') !== 'require') return rawUrl;
+  parsed.searchParams.set('sslmode', 'verify-full');
+  return parsed.toString();
+}
+
+const checkingOut = new AsyncLocalStorage<{ active: boolean }>();
+channel('net.client.socket').subscribe((message) => {
+  const checkout = checkingOut.getStore();
+  if (!checkout?.active || !message || typeof message !== 'object' || !('socket' in message)) return;
+  if (!(message.socket instanceof Socket)) return;
+  const started = performance.now();
+  message.socket.once('connect', () => {
+    if (!checkout.active) return;
+    recordRequestMetric('db_connect_ms', performance.now() - started);
+    recordRequestMetric('db_connections_opened', 1);
+  });
+});
 
 export const RUNTIME_DATABASE_CLIENT_OPTIONS = Object.freeze({
   prepare: false,
@@ -52,10 +77,37 @@ export class DatabaseService implements OnModuleDestroy {
   private readonly snapshotDb: ReturnType<typeof drizzle>;
   readonly db: ReturnType<typeof drizzle>;
 
+  private pending = 0;
+  private active = 0;
+
+  private async checkout<T>(
+    database: DatabaseService['db'],
+    work: (tx: DatabaseTransaction) => Promise<T>,
+  ): Promise<T> {
+    let acquired = false;
+    const checkout = { active: true };
+    this.pending++;
+    recordRequestMetric('db_pool_waiting_max', Math.max(0, this.pending + this.active - RUNTIME_DATABASE_CLIENT_OPTIONS.max));
+    try {
+      return await checkingOut.run(checkout, () => database.transaction(async (tx) => {
+        checkout.active = false;
+        acquired = true;
+        this.pending--;
+        this.active++;
+        recordRequestMetric('db_pool_in_use_max', this.active);
+        return work(tx);
+      }));
+    } finally {
+      checkout.active = false;
+      if (acquired) this.active--;
+      else this.pending--;
+    }
+  }
+
   constructor(private readonly configService: ConfigService) {
     const databaseUrl = this.configService.getOrThrow<string>('DATABASE_URL');
 
-    this.client = postgres(databaseUrl, { ...RUNTIME_DATABASE_CLIENT_OPTIONS });
+    this.client = postgres(poolConnectionString(databaseUrl), { ...RUNTIME_DATABASE_CLIENT_OPTIONS });
 
     this.db = drizzle(this.client, { schema, logger: statementCounter });
     this.readDb = this.readOnlyDatabase('read only');
@@ -80,12 +132,17 @@ export class DatabaseService implements OnModuleDestroy {
     isolationLevel?: 'repeatable read',
     budget?: IdentityReadBudget,
   ): Promise<T> {
-    return runTimedDatabaseTransaction<T, DatabaseTransaction>(
+    let rejectCaller!: (reason: unknown) => void;
+    const timeout = new Promise<never>((_, reject) => { rejectCaller = reject; });
+    const tracked = runTimedDatabaseTransaction<T, DatabaseTransaction>(
       'identity_read',
-      (callback, admitted) => {
+      (callback, admitted, stopWaiting) => {
         const database = isolationLevel ? this.snapshotDb : this.readDb;
-        const transaction = (work: typeof callback) => database.transaction(work);
-        return (this.admission ??= new ReadAdmission()).run(transaction, callback, budget, admitted);
+        const transaction = (work: typeof callback) => this.checkout(database, work);
+        return (this.admission ??= new ReadAdmission()).run(transaction, callback, budget, admitted, (reason) => {
+          stopWaiting();
+          rejectCaller(reason);
+        });
       },
       async (tx) => {
         await runObservedDatabaseTransaction('identity_bind', async () => {
@@ -104,6 +161,7 @@ export class DatabaseService implements OnModuleDestroy {
         return work(tx);
       },
     );
+    return Promise.race([tracked, timeout]);
   }
 
   // Writable counterpart for narrowly granted, RLS-controlled business writes.
@@ -114,7 +172,7 @@ export class DatabaseService implements OnModuleDestroy {
   ): Promise<T> {
     return runTimedDatabaseTransaction<T, DatabaseTransaction>(
       'identity_write',
-      (callback) => this.db.transaction(callback),
+      (callback) => this.checkout(this.db, callback),
       async (tx) => {
         await runObservedDatabaseTransaction('identity_bind', async () => {
           await tx.execute(
@@ -139,7 +197,7 @@ export class DatabaseService implements OnModuleDestroy {
   ): Promise<T> {
     return runTimedDatabaseTransaction<T, DatabaseTransaction>(
       'anonymous_write',
-      (callback) => this.db.transaction(callback),
+      (callback) => this.checkout(this.db, callback),
       async (tx) => {
         await tx.execute(sql`SET LOCAL statement_timeout = '5s'`);
         await tx.execute(sql`SET LOCAL lock_timeout = '2s'`);
@@ -278,6 +336,7 @@ export class ReadAdmission {
     work: (tx: DatabaseTransaction) => Promise<T>,
     budget?: IdentityReadBudget,
     admitted?: () => void,
+    rejectCaller?: (reason: unknown) => void,
   ): Promise<T> {
     const timeoutMs = budget?.acquisitionTimeoutMs ?? 5_000;
     const deadline = performance.now() + timeoutMs;
@@ -292,10 +351,15 @@ export class ReadAdmission {
         this.waiting.delete(start);
       };
       let expired = false;
+      let checkingOut = false;
       const cancel = () => {
         expired = true;
         cleanup();
-        reject(signal?.reason ?? timedOut());
+        const reason: unknown = signal?.reason ?? timedOut();
+        if (checkingOut && rejectCaller) {
+          markAcquisitionTimeout(reason);
+          rejectCaller(reason);
+        } else reject(reason);
       };
       const start = AsyncLocalStorage.bind(() => {
         this.waiting.delete(start);
@@ -305,6 +369,7 @@ export class ReadAdmission {
           return;
         }
         this.active++;
+        checkingOut = true;
         admitted?.();
         const run = async () => {
           try {

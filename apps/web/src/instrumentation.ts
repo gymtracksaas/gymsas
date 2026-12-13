@@ -2,6 +2,10 @@ import type { Instrumentation } from "next";
 import { telemetryConfig } from "./lib/telemetry/config";
 
 export async function register() {
+  if (process.env.NEXT_RUNTIME === "nodejs" && (process.env.GYMTRACK_TRACE_SIGNING_KEY?.trim().length ?? 0) >= 32) {
+    const { subscribeWebTimings } = await import("./lib/telemetry/web-timings");
+    subscribeWebTimings();
+  }
   if (!telemetryConfig().sentry) return;
   if (process.env.NEXT_RUNTIME === "nodejs" || process.env.NEXT_RUNTIME === "edge") {
     try {

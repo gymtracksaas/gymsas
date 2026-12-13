@@ -83,6 +83,12 @@ test('the operations generator keeps admission and acquisition separate and uniq
       dashboardFile, join(directory, 'out'),
     ]);
     const dashboard = JSON.parse(readFileSync(join(directory, 'out', 'dashboard.json'), 'utf8'));
+    for (const env of ['dev', 'prod']) {
+      const rule = JSON.parse(readFileSync(join(directory, 'out', 'rules', `gymtrack-${env}-db-swap-pressure.json`), 'utf8'));
+      const expression = rule.spec.expressions.A.model.expr;
+      assert.match(expression, /node_vmstat_pswpin.*"signal", "swap"/);
+      assert.match(expression, /node_vmstat_pgmajfault.*"signal", "fault"/);
+    }
     const panels = dashboard.spec.panels;
     const ids = panels.map(({ id }) => id);
     assert.equal(new Set(ids).size, ids.length, 'panel ids stay unique');

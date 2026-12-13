@@ -2,6 +2,7 @@ import Link from "next/link";
 import { cookies } from "next/headers";
 import { SESSION_REVISION_COOKIE } from "@/lib/auth/session-revision";
 import { redirect } from "next/navigation";
+import { timeDashboardRender } from "@/lib/api/server-api";
 import { MapPin } from "lucide-react";
 
 import { AppScreen } from "@/components/app-screen";
@@ -46,7 +47,11 @@ interface DashboardSearchParams {
 }
 
 
-export default async function DashboardPage({
+export default async function DashboardPage(props: { searchParams: Promise<DashboardSearchParams> }) {
+  return timeDashboardRender(() => renderDashboard(props));
+}
+
+async function renderDashboard({
   searchParams,
 }: {
   searchParams: Promise<DashboardSearchParams>;

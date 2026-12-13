@@ -19,6 +19,7 @@ function isDatabaseTimeout(error: unknown): boolean {
     if (
       code === 'CONNECT_TIMEOUT' ||
       code === 'ETIMEDOUT' ||
+      error.message === 'timeout exceeded when trying to connect' ||
       (code === '57014' && error.message === 'canceling statement due to statement timeout') ||
       (code === '55P03' && error.message === 'canceling statement due to lock timeout')
     ) return true;
@@ -34,6 +35,11 @@ type RequestTotal =
   | 'db_admission_rejections'
   | RequestMetricName;
 
+const maxRequestMetrics = new Set<RequestTotal>([
+  'db_pool_in_use_max',
+  'db_pool_waiting_max',
+]);
+
 export class RequestDatabaseWork {
   private readonly operations = new Set<TransactionOperation>();
   private readonly totals: Record<RequestTotal, number> = {
@@ -41,6 +47,10 @@ export class RequestDatabaseWork {
     db_admission_ms: 0,
     db_acquire_ms: 0,
     db_admission_rejections: 0,
+    db_connect_ms: 0,
+    db_connections_opened: 0,
+    db_pool_in_use_max: 0,
+    db_pool_waiting_max: 0,
     auth_jwt_ms: 0,
     auth_jwks_refreshes: 0,
     auth_jwks_fetch_errors: 0,
@@ -52,7 +62,12 @@ export class RequestDatabaseWork {
   timedOut = false;
 
   add(name: RequestTotal, value: number): void {
-    if (Number.isFinite(value) && value >= 0) this.totals[name] += value;
+    if (!Number.isFinite(value) || value < 0) return;
+    if (maxRequestMetrics.has(name)) {
+      if (value > this.totals[name]) this.totals[name] = value;
+      return;
+    }
+    this.totals[name] += value;
   }
 
   constructor(private readonly onSettlement: (operation: TransactionOperation, attempt: number) => void) {}
@@ -85,6 +100,10 @@ export class RequestDatabaseWork {
       db_admission_ms: roundMs(this.totals.db_admission_ms),
       db_acquire_ms: roundMs(this.totals.db_acquire_ms),
       db_admission_rejections: this.totals.db_admission_rejections,
+      db_connect_ms: roundMs(this.totals.db_connect_ms),
+      db_connections_opened: this.totals.db_connections_opened,
+      db_pool_in_use_max: this.totals.db_pool_in_use_max,
+      db_pool_waiting_max: this.totals.db_pool_waiting_max,
       auth_jwt_ms: roundMs(this.totals.auth_jwt_ms),
       auth_jwks_refreshes: this.totals.auth_jwks_refreshes,
       auth_jwks_fetch_errors: this.totals.auth_jwks_fetch_errors,
@@ -117,6 +136,12 @@ export function countDatabaseStatement(): void {
   } catch {}
 }
 
+export function markAcquisitionTimeout(error: unknown): void {
+  try {
+    if (isDatabaseTimeout(error)) activeRuntime()?.markDatabaseTimeout?.();
+  } catch {}
+}
+
 export async function runObservedDatabaseTransaction<T>(
   operation: DatabaseOperationName,
   work: (recordTiming: DatabaseTimingRecorder) => Promise<T>,
@@ -135,7 +160,7 @@ export async function runObservedDatabaseTransaction<T>(
 
 export async function runTimedDatabaseTransaction<T, Tx>(
   operation: TransactionOperation,
-  transaction: (callback: (tx: Tx) => Promise<T>, admitted: () => void) => Promise<T>,
+  transaction: (callback: (tx: Tx) => Promise<T>, admitted: () => void, stopWaiting: () => void) => Promise<T>,
   work: (tx: Tx) => Promise<T>,
 ): Promise<T> {
   return runObservedDatabaseTransaction(operation, async (recordTiming) => {
@@ -143,6 +168,12 @@ export async function runTimedDatabaseTransaction<T, Tx>(
     let callbackExitedAt: number | undefined;
     let admitted = false;
     let acquired = false;
+    let waitRecorded = false;
+    const stopWaiting = (elapsedMs = performance.now() - startedAt) => {
+      if (waitRecorded) return;
+      waitRecorded = true;
+      recordTiming('acquire', elapsedMs);
+    };
     const markAdmitted = () => {
       admitted = true;
       recordTiming('admission', performance.now() - startedAt);
@@ -150,13 +181,13 @@ export async function runTimedDatabaseTransaction<T, Tx>(
     try {
       return await transaction(async (tx) => {
         acquired = true;
-        recordTiming('acquire', performance.now() - startedAt);
+        stopWaiting();
         try {
           return await work(tx);
         } finally {
           callbackExitedAt = performance.now();
         }
-      }, markAdmitted);
+      }, markAdmitted, stopWaiting);
     } catch (error) {
       if (!acquired) {
         const elapsed = performance.now() - startedAt;
@@ -164,7 +195,7 @@ export async function runTimedDatabaseTransaction<T, Tx>(
           recordTiming('admission', elapsed);
           recordRequestMetric('db_admission_rejections', 1);
         }
-        recordTiming('acquire', elapsed);
+        stopWaiting(elapsed);
       }
       throw error;
     } finally {

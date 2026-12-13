@@ -20,6 +20,11 @@ export type JourneyWorkerFixtures = {
 
 export const test = baseTest.extend<{}, JourneyWorkerFixtures>({
   baseURL: LOCAL_WEB_URL,
+  page: async ({ page }, use, testInfo) => {
+    if (process.env.GYMTRACK_PERF_JOURNEY !== "1") return use(page);
+    const { profilePage } = await import("./performance.ts");
+    await profilePage(page, use, testInfo, "primary");
+  },
   activatedActions: [DEFAULT_ACTIVATED_ACTIONS, { option: true, scope: "worker" }],
   webApiResponseStatus: [undefined, { option: true, scope: "worker" }],
   webApiResponseCompletion: [undefined, { option: true, scope: "worker" }],

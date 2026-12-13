@@ -20,7 +20,7 @@ import { cashPin, recordCashPayment, withCashGate } from '../payments/cash-code.
 import { addCalendarDays, calendarAnniversary, conflict, siteDate } from '../payments/calendar.js';
 import { recordCommand, replay } from '../payments/idempotency.js';
 import { createInitialPeriod } from '../payments/period-command.js';
-import { readCashResult, type CashReceipt } from '../payments/receipt.js';
+import { buildImmediateCashReceipt, readCashResult, type CashReceipt } from '../payments/receipt.js';
 import { idempotencyKey } from '../payments/validation.js';
 import { insertScopedMembership } from '../memberships/memberships-write.service.js';
 
@@ -59,7 +59,7 @@ const registerCoGrants: readonly CustomerPermissionCoGrant[] = [
 ];
 
 async function registerSelection(tx: DatabaseTransaction, organizationId: string, siteId: string, planId: string) {
-  const [selection] = await tx.select({ timezone: sites.timezone, plan: membershipPlans }).from(sites)
+  const [selection] = await tx.select({ siteName: sites.name, timezone: sites.timezone, plan: membershipPlans }).from(sites)
     .leftJoin(membershipPlans, and(eq(membershipPlans.organizationId, sites.organizationId),
       eq(membershipPlans.id, planId)))
     .where(and(eq(sites.organizationId, organizationId), eq(sites.id, siteId)));
@@ -131,18 +131,39 @@ export class RegisterAndCollectService {
             email: body.email,
             status: 'active',
           });
-          const [inserted] = await tx.execute(sql`
+          const [inserted] = await tx.execute<{
+            id: string;
+            organizationId: string;
+            siteId: string;
+            memberNumber: bigint | string;
+            firstName: string;
+            lastName: string;
+            phone: string | null;
+            email: string | null;
+            status: 'active' | 'inactive';
+            createdAt: Date | string;
+            updatedAt: Date | string;
+          }>(sql`
             INSERT INTO app.customers (
               organization_id, site_id, first_name, last_name, phone, email, status
             ) VALUES (
               ${values.organizationId}, ${values.siteId}, ${values.firstName},
               ${values.lastName}, ${values.phone}, ${values.email}, ${values.status}
             )
-            RETURNING id, site_id AS "siteId", status
+            RETURNING id, organization_id AS "organizationId", site_id AS "siteId",
+              member_number AS "memberNumber", first_name AS "firstName",
+              last_name AS "lastName", phone, email, status,
+              created_at AS "createdAt", updated_at AS "updatedAt"
           `);
-          const memberId = inserted?.['id'];
+          const memberId = inserted?.id;
           if (typeof memberId !== 'string') throw new CustomerDomainError('INTERNAL_ERROR');
-          if (inserted?.['siteId'] !== body.siteId || inserted['status'] !== 'active') conflict();
+          if (inserted.siteId !== body.siteId || inserted.status !== 'active') conflict();
+          const member = {
+            ...inserted,
+            memberNumber: BigInt(inserted.memberNumber),
+            createdAt: inserted.createdAt instanceof Date ? inserted.createdAt : new Date(inserted.createdAt),
+            updatedAt: inserted.updatedAt instanceof Date ? inserted.updatedAt : new Date(inserted.updatedAt),
+          };
           const membership = await insertScopedMembership(tx, scope, {
             memberId,
             siteId: body.siteId,
@@ -152,10 +173,24 @@ export class RegisterAndCollectService {
             status: 'active',
           });
           const free = plan.price === '0.00';
-          const period = await createInitialPeriod(tx, scope, cmd, membership, inserted['status'], free ? 'Free plan' : null);
-          if (!free) await recordCashPayment(tx, organizationId, period.id, period.priceMinor, user.id, body.siteId);
+          const period = await createInitialPeriod(tx, scope, cmd, membership, member.status, free ? 'Free plan' : null);
+          const payment = free
+            ? null
+            : await recordCashPayment(tx, organizationId, period.id, period.priceMinor, user.id, body.siteId);
           await recordCommand(tx, cmd, previous.hash, 'membership', membership.id);
-          return this.assemble(tx, scope, membership.id);
+          return {
+            member: toMember(member),
+            membership: toMembership(membership),
+            periodId: period.id,
+            receipt: buildImmediateCashReceipt({
+              member,
+              site: { id: body.siteId, name: selection.siteName },
+              plan,
+              membership,
+              period,
+              payment,
+            }),
+          };
         }, deferred.validate);
     } catch (error) {
       throw translateCustomerDatabaseError(error);

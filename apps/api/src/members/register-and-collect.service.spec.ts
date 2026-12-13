@@ -227,7 +227,7 @@ describe('register-and-collect PIN gate', () => {
       exempt: false,
       member: {
         id: newMemberId, firstName: 'Nouvelle', lastName: 'Personne',
-        phone: '+212600000009', memberNumber: '1',
+        phone: '+212600000009', memberNumber: 'GT-000001',
       },
       site: { id: siteId, name: 'Atlas One' },
       plan: { id: planId, name: 'Mensuel', durationMonths: 1 },

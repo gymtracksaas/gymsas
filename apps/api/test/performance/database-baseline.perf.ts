@@ -3,6 +3,7 @@ import { readFileSync, writeFileSync } from 'node:fs';
 import { cpus, loadavg, totalmem } from 'node:os';
 import { dirname, join } from 'node:path';
 
+import { compareDrivers } from './compare-drivers.js';
 import { ConfigService } from '@nestjs/config';
 
 import type { AuthenticatedUser } from '../../src/auth/auth-user.js';
@@ -12,7 +13,7 @@ import { FinancialReadService } from '../../src/payments/financial-read.service.
 import { setActiveTelemetryRuntime, type TelemetryRuntime } from '../../src/telemetry/telemetry.runtime.js';
 import { customerFixture, id, startCustomerPostgres, type CustomerPostgresHarness } from '../support/customer-postgres-harness.js';
 
-const anchor = new Date(process.env.GYMTRACK_PERF_ANCHOR ?? '2026-12-12T12:00:00.000Z');
+const anchor = new Date(process.env.GYMTRACK_PERF_ANCHOR ?? new Date().toISOString());
 if (Number.isNaN(anchor.getTime())) throw new Error('GYMTRACK_PERF_ANCHOR must be an ISO instant');
 
 const scale = {
@@ -53,10 +54,21 @@ const scenarios: Scenario[] = [
     run: (service) => service.payments(owner, atlas, { limit: 25, offset: 5_000 }) },
   { name: 'ledger.owner.collector_and_dates', note: 'collector plus local received-date range',
     run: (service) => service.payments(owner, atlas, {
-      limit: 25, offset: 0, recordedByAuthUserId: atlasManager, receivedFrom: '2026-01-01', receivedTo: '2026-12-31',
+      limit: 25, offset: 0, recordedByAuthUserId: atlasManager,
+      receivedFrom: new Date(anchor.getTime() - 365 * 86400000).toISOString().slice(0, 10),
+      receivedTo: anchor.toISOString().slice(0, 10),
     }) },
-  { name: 'ledger.owner.state', note: 'period state filter before pagination',
-    run: (service) => service.payments(owner, atlas, { limit: 25, offset: 0, state: 'unpaid' }) },
+  ...(['unpaid', 'overdue'] as const).map((state): Scenario => ({
+    name: state === 'unpaid' ? 'ledger.owner.state' : 'ledger.owner.overdue',
+    note: `reversed receipts on ${state} periods before pagination`,
+    run: async (service) => {
+      const page = await service.payments(owner, atlas, { limit: 25, offset: 0, state });
+      if (!page.items.length || page.items.some((item) => item.periodState !== state)) {
+        throw new Error(`No representative ${state} page. Check fixture scale and anchor against the database date.`);
+      }
+      return page;
+    },
+  })),
   { name: 'ledger.owner.member', note: 'single member ledger',
     run: (service) => service.payments(owner, atlas, { limit: 25, offset: 0, memberId: deterministicId('perf-customer:7') }) },
   { name: 'ledger.manager_site.first_page', note: 'manager scoped to one assigned site',
@@ -151,27 +163,28 @@ async function seed(admin: CustomerPostgresHarness['admin']) {
       SELECT pg_temp.perf_uuid('perf-period:' || g) AS period_id, pg_temp.perf_uuid('perf-payment:' || g) AS payment_id,
         m.id AS membership_id, m.site_id, m.customer_id,
         ${anchorIso}::timestamptz
-          - ((g % 730) || ' days')::interval
-          + ((g % 24) || ' hours')::interval
-          - ((g % 60) || ' minutes')::interval AS received_at,
+          - (row_number() OVER (PARTITION BY m.id ORDER BY g DESC) - 1) * interval '31 days'
+          - (g % 14) * interval '1 day' - (g % 60) * interval '1 minute' AS received_at,
         (ARRAY[${atlasOwner}::uuid, ${atlasManager}::uuid, ${dualUser}::uuid])[1 + (g % 3)] AS collector,
-        g, g / (SELECT count(*) FROM perf_memberships) AS slot
+        g, (${anchorIso}::timestamptz AT TIME ZONE 'UTC')::date
+          + CASE WHEN m.n % 2 = 0 THEN 7 ELSE -7 END
+          - 31 * (row_number() OVER (PARTITION BY m.id ORDER BY g DESC) - 1)::int AS due_date
       FROM generate_series(1, ${scale.payments}) g
       JOIN perf_memberships m ON m.n = 1 + (g % (SELECT count(*) FROM perf_memberships))`;
     await sql`INSERT INTO app.membership_periods(id, organization_id, site_id, customer_id, membership_id,
         starts_on, ends_on_exclusive, due_date, price_minor, status)
-      SELECT period_id, ${atlas}, site_id, customer_id, membership_id, date '2020-01-01' + 31 * slot::int,
-        date '2020-01-01' + 31 * slot::int + 31, date '2020-01-01' + 31 * slot::int, 25000, 'expected'
+      SELECT period_id, ${atlas}, site_id, customer_id, membership_id, due_date,
+        due_date + 31, due_date, 25000, 'expected'
       FROM perf_payments`;
     await sql`INSERT INTO app.payments(id, organization_id, membership_period_id, amount_minor, received_at,
         recorded_at, recorded_by_auth_user_id, collected_site_id)
       SELECT payment_id, ${atlas}, period_id, 25000, received_at, received_at, collector, site_id FROM perf_payments`;
     await sql`INSERT INTO app.period_settlements(organization_id, membership_period_id, payment_id)
-      SELECT ${atlas}, period_id, payment_id FROM perf_payments`;
+      SELECT ${atlas}, period_id, payment_id FROM perf_payments WHERE g % 33 <> 0`;
     await sql`INSERT INTO app.payment_reversals(organization_id, payment_id, reversed_by_auth_user_id, reason, reversed_at)
       SELECT ${atlas}, payment_id, ${atlasOwner}, 'perf reversal',
         CASE WHEN g % 300 = 0
-          THEN ${anchorIso}::timestamptz - ((g % 6) || ' days')::interval
+          THEN greatest(received_at, ${anchorIso}::timestamptz - ((g / 300) % 6) * interval '1 day')
           ELSE least(${anchorIso}::timestamptz, received_at + ((g % 20) || ' days')::interval) END
       FROM perf_payments WHERE g % 33 = 0`;
   });
@@ -256,13 +269,19 @@ async function measureContention(harness: CustomerPostgresHarness) {
   const counter = timedTelemetry();
   const service = new FinancialReadService(harness.database, RbacRolloutState.disabled());
   setActiveTelemetryRuntime(counter.runtime);
-  const scenariosUnderLoad = ['summary.owner', 'ledger.owner.first_page'];
+  const scenariosUnderLoad = ['summary.owner', 'ledger.owner.first_page', 'ledger.two_gyms'];
   const results: Record<string, unknown> = {};
   try {
     for (const name of scenariosUnderLoad) {
       const scenario = scenarios.find((candidate) => candidate.name === name);
-      if (!scenario) throw new Error(`Unknown contention scenario ${name}`);
-      for (let run = 0; run < scale.warmupRuns; run += 1) await scenario.run(service);
+      const read = (index: number) => {
+        if (name === 'ledger.two_gyms') {
+          return service.payments({ id: dualUser }, index % 2 ? customerFixture.rif : atlas, { limit: 25, offset: 0 });
+        }
+        if (!scenario) throw new Error(`Unknown contention scenario ${name}`);
+        return scenario.run(service);
+      };
+      for (let run = 0; run < scale.warmupRuns; run += 1) await read(run);
       counter.take();
       const wall: number[] = [];
       const phases: Record<Phase, number[]> = { admission: [], acquire: [], finish: [] };
@@ -272,7 +291,7 @@ async function measureContention(harness: CustomerPostgresHarness) {
       for (let round = 0; round < scale.warmRuns; round += 1) {
         const started = performance.now();
         const settled = await Promise.allSettled(
-          Array.from({ length: scale.concurrency }, () => scenario.run(service)),
+          Array.from({ length: scale.concurrency }, (_, index) => read(index)),
         );
         wall.push(performance.now() - started);
         errors += settled.filter((result) => result.status === 'rejected').length;
@@ -282,15 +301,19 @@ async function measureContention(harness: CustomerPostgresHarness) {
         for (const phase of ['admission', 'acquire', 'finish'] as const) phases[phase].push(...counted.phases[phase]);
       }
       const totalSeconds = wall.reduce((sum, value) => sum + value, 0) / 1000;
-      const completed = scale.concurrency * scale.warmRuns;
+      const attempts = scale.concurrency * scale.warmRuns;
+      const completed = attempts - errors;
       results[name] = {
         concurrency: scale.concurrency,
-        samples: completed,
+        samples: attempts,
+        successful: completed,
+        failure_rate: errors / attempts,
+        attempted_per_s: totalSeconds > 0 ? Math.round((attempts / totalSeconds) * 100) / 100 : null,
         errors,
         round: summary(wall),
         throughput_per_s: totalSeconds > 0 ? Math.round((completed / totalSeconds) * 100) / 100 : null,
-        statements_per_read: Math.round((statements / completed) * 100) / 100,
-        transactions_per_read: Math.round((transactions / completed) * 100) / 100,
+        statements_per_attempt: Math.round((statements / attempts) * 100) / 100,
+        transactions_per_attempt: Math.round((transactions / attempts) * 100) / 100,
         admission: summary(phases.admission),
         acquire: summary(phases.acquire),
         finish: summary(phases.finish),
@@ -407,6 +430,7 @@ describe('database performance baseline', () => {
         measurements: await measureWarm(harness),
         cold: await measureCold(harness),
         contention: await measureContention(harness),
+        drivers: await compareDrivers(harness, scale),
         plans: process.env.GYMTRACK_PERF_PLANS === '0' ? {} : await explainPlans(harness),
       };
       const output = process.env.GYMTRACK_PERF_OUTPUT;

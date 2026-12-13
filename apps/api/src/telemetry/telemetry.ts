@@ -42,6 +42,7 @@ import {
 import { isTransactionOperation, RequestDatabaseWork } from './telemetry.database.js';
 import {
   httpMethodFor,
+  trustedWebTrace,
   routeTemplateFor,
   statusClassFor,
 } from './telemetry.request.js';
@@ -95,6 +96,7 @@ type RequestCompletion = {
   method: string;
   status_class: string;
   outcome: RequestOutcome;
+  caller?: string;
   trace_id?: string;
 };
 
@@ -136,6 +138,7 @@ export type Telemetry = {
   ): Promise<T>;
   recordRequestMetric?(name: RequestMetricName, value: number): void;
   countDatabaseStatement?(): void;
+  markDatabaseTimeout?(): void;
   flush(): Promise<boolean>;
   shutdown(): Promise<void>;
 };
@@ -155,6 +158,7 @@ type ActiveTelemetry = {
   ) => Promise<T>;
   recordRequestMetric: (name: RequestMetricName, value: number) => void;
   countDatabaseStatement: () => void;
+  markDatabaseTimeout: () => void;
   flush: () => Promise<boolean>;
   shutdown: () => Promise<void>;
 };
@@ -171,6 +175,7 @@ export function createTelemetry(
     traceDatabaseOperation: active.traceDatabaseOperation,
     recordRequestMetric: active.recordRequestMetric,
     countDatabaseStatement: active.countDatabaseStatement,
+    markDatabaseTimeout: active.markDatabaseTimeout,
     flush: active.flush,
     shutdown: active.shutdown,
   };
@@ -215,10 +220,13 @@ function buildTelemetry(
       timeoutMillis: exportTimeoutMillis,
     });
 
+  const sampler = new TraceIdRatioBasedSampler(settings.traceSampleRatio);
   const tracerProvider = new NodeTracerProvider({
     resource: signalResource,
     sampler: new ParentBasedSampler({
-      root: new TraceIdRatioBasedSampler(settings.traceSampleRatio),
+      root: sampler,
+      remoteParentSampled: sampler,
+      remoteParentNotSampled: sampler,
     }),
     spanProcessors: [
       new BatchSpanProcessor(traceExporter, {
@@ -532,11 +540,22 @@ function buildTelemetry(
     try {
       const startedAt = process.hrtime.bigint();
       const method = httpMethodFor(request.method);
-      const span = tracer.startSpan('http.server.request', {
-        kind: SpanKind.SERVER,
-        root: true,
-        attributes: { 'http.request.method': method },
-      });
+      const { caller, remoteParent } = trustedWebTrace(request.headers, settings.traceSigningKey) ?? {};
+      const parentContext = remoteParent
+        ? trace.setSpanContext(context.active(), remoteParent)
+        : undefined;
+      const span = tracer.startSpan(
+        'http.server.request',
+        {
+          kind: SpanKind.SERVER,
+          ...(parentContext ? {} : { root: true }),
+          attributes: {
+            'http.request.method': method,
+            ...(caller ? { 'gymtrack.caller': caller } : {}),
+          },
+        },
+        parentContext,
+      );
       let finalized = false;
       let completion: { at: bigint; attempts: number; fields: RequestCompletion } | undefined;
       const databaseWork = new RequestDatabaseWork((operation, attempt) => {
@@ -574,6 +593,7 @@ function buildTelemetry(
             method,
             status_class: statusClass,
             outcome: requestOutcome(status, statusClass, databaseWork.timedOut),
+            ...(caller ? { caller } : {}),
             ...(traceFlags & TraceFlags.SAMPLED ? { trace_id: traceId } : {}),
           };
           completion = { at: closedAt, attempts: snapshot.db_transactions, fields };
@@ -671,6 +691,10 @@ function buildTelemetry(
     traceDatabaseOperation,
     recordRequestMetric,
     countDatabaseStatement,
+    markDatabaseTimeout() {
+      const request = activeRequestDatabaseWork();
+      if (request) request.timedOut = true;
+    },
     flush,
     shutdown,
   };

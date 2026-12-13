@@ -1,6 +1,7 @@
 import { AsyncLocalStorage } from 'node:async_hooks';
 import {
   DatabaseService,
+  poolConnectionString,
   ReadAdmission,
   RUNTIME_DATABASE_CLIENT_OPTIONS,
 } from './database.service.js';
@@ -37,6 +38,11 @@ describe('RUNTIME_DATABASE_CLIENT_OPTIONS', () => {
     ]);
     expect('ssl' in RUNTIME_DATABASE_CLIENT_OPTIONS).toBe(false);
   });
+});
+
+it('verifies the pooler certificate for required TLS', () => {
+  expect(poolConnectionString('postgresql://runtime@pool.example:6543/db?sslmode=require'))
+    .toBe('postgresql://runtime@pool.example:6543/db?sslmode=verify-full');
 });
 
 describe('DatabaseService.checkReadiness', () => {

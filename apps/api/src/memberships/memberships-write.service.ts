@@ -63,6 +63,10 @@ export async function activeMembershipMember(tx: DatabaseTransaction, scope: Cus
       id: customers.id,
       siteId: customers.siteId,
       status: customers.status,
+      firstName: customers.firstName,
+      lastName: customers.lastName,
+      phone: customers.phone,
+      memberNumber: customers.memberNumber,
     })
     .from(customers)
     .where(

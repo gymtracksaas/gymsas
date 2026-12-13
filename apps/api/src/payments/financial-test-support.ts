@@ -267,6 +267,7 @@ type SelectBuilder = {
  */
 function selectBuilder(
   resolve: (table: string | null, params: unknown[]) => unknown[],
+  projection?: Record<string, unknown>,
 ): SelectBuilder {
   let table: string | null = null;
   const conditions: unknown[] = [];
@@ -276,6 +277,12 @@ function selectBuilder(
   const builder: SelectBuilder = {
     getSQL: () => sql`SELECT 1`,
     from(next) {
+      if (next && typeof next === 'object' && '__sourceTable' in next) {
+        const sub = next as { __sourceTable: string | null; __sourceConditions?: unknown[] };
+        table = sub.__sourceTable;
+        if (sub.__sourceConditions) conditions.push(...sub.__sourceConditions);
+        return builder;
+      }
       try {
         table = getTableName(next as never);
       } catch {
@@ -284,7 +291,10 @@ function selectBuilder(
       return builder;
     },
     as() {
-      return builder;
+      return Object.assign({}, projection ?? {}, {
+        __sourceTable: table,
+        __sourceConditions: [...conditions],
+      }) as unknown as SelectBuilder;
     },
     innerJoin(_next, condition) {
       if (condition !== undefined) conditions.push(condition);
@@ -395,7 +405,10 @@ function rowsFor(
     case 'memberships': {
       const rows = [fixture.agreement, ...(fixture.insertedMembership ? [fixture.insertedMembership] : [])];
       return rows.filter((row) => row !== null && params.includes(row.id) && siteVisible(fixture, row.siteId))
-        .map((row) => ({ ...row, timezone: fixture.siteRows?.find((site) => site.id === row?.siteId)?.timezone }));
+        .map((row) => {
+          const site = fixture.siteRows?.find((candidate) => candidate.id === row?.siteId);
+          return { ...row, timezone: site?.timezone, siteName: site?.name ?? '' };
+        });
     }
     case 'customers': {
       const rows = fixture.customerRows ?? [];
@@ -448,7 +461,7 @@ export function financialHarness(fixture: FinancialFixture): FinancialHarness {
         const rows = rowsFor(fixture, table, params);
         if (table === 'sites' && projection?.plan) {
           const plan = fixture.plans?.find(item => params.includes(item.id));
-          return rows.map(site => ({ timezone: (site as FakeSite).timezone, plan }));
+          return rows.map(site => ({ siteName: (site as FakeSite).name, timezone: (site as FakeSite).timezone, plan }));
         }
         if (table === 'memberships' && projection?.payment) {
           return (rows as FakeAgreement[]).map(membership => {
@@ -461,7 +474,7 @@ export function financialHarness(fixture: FinancialFixture): FinancialHarness {
           });
         }
         return rows;
-      }),
+      }, projection),
     insert: (table: unknown) => ({
       values: (values: unknown) => {
         const name = getTableName(table as never);
@@ -536,7 +549,7 @@ export function financialHarness(fixture: FinancialFixture): FinancialHarness {
             string, string, string, string, string | null, string | null, string,
           ];
           const instant = new Date('2026-01-15T10:00:00.000Z');
-          fixture.customerRows = [...(fixture.customerRows ?? []), {
+          const insertedCustomer = {
             id: fixture.insertedCustomerId,
             organizationId,
             siteId,
@@ -548,8 +561,9 @@ export function financialHarness(fixture: FinancialFixture): FinancialHarness {
             memberNumber: (fixture.nextMemberNumber ?? 1n).toString(),
             createdAt: instant,
             updatedAt: instant,
-          }];
-          return [{ id: fixture.insertedCustomerId, siteId, status }];
+          };
+          fixture.customerRows = [...(fixture.customerRows ?? []), insertedCustomer];
+          return [insertedCustomer];
         }
         if (/INSERT INTO app\.payments/.test(query.sql)) {
           if (fixture.insertedPaymentId === undefined) return [];
@@ -575,7 +589,12 @@ export function financialHarness(fixture: FinancialFixture): FinancialHarness {
             state: 'unpaid',
             reversal: null,
           });
-          return [{ id: fixture.insertedPaymentId }];
+          return [{
+            id: fixture.insertedPaymentId,
+            amountMinor,
+            receivedAt: instant,
+            recordedAt: instant,
+          }];
         }
         const created = fixture.insertedPeriod;
         if (/INSERT INTO app\.membership_periods/.test(query.sql) && created !== null) {
@@ -586,7 +605,7 @@ export function financialHarness(fixture: FinancialFixture): FinancialHarness {
             timezone: 'Africa/Casablanca',
             localDate: '2026-01-15',
           });
-          return [{ id: created.id }];
+          return [{ id: created.id, status: created.status, createdAt: created.createdAt }];
         }
         return [];
       }

@@ -1,4 +1,6 @@
 import test from "node:test";
+import { createHmac } from "node:crypto";
+import { channel } from "node:diagnostics_channel";
 import assert from "node:assert/strict";
 
 import {
@@ -22,16 +24,19 @@ const ACCESS_TOKEN = "supabase-jwt-sentinel";
 
 async function withApiEnv(env, fn) {
   const previousApiUrl = process.env.NEXT_PUBLIC_API_URL;
+  const previousKey = process.env.GYMTRACK_TRACE_SIGNING_KEY;
   const previousBypass = process.env.GYMTRACK_API_PROTECTION_BYPASS_SECRET;
   const set = (key, value) => {
     if (value === undefined) delete process.env[key];
     else process.env[key] = value;
   };
+  set("GYMTRACK_TRACE_SIGNING_KEY", env.GYMTRACK_TRACE_SIGNING_KEY);
   set("NEXT_PUBLIC_API_URL", env.NEXT_PUBLIC_API_URL);
   set("GYMTRACK_API_PROTECTION_BYPASS_SECRET", env.GYMTRACK_API_PROTECTION_BYPASS_SECRET);
   try {
     return await fn();
   } finally {
+    set("GYMTRACK_TRACE_SIGNING_KEY", previousKey);
     set("NEXT_PUBLIC_API_URL", previousApiUrl);
     set("GYMTRACK_API_PROTECTION_BYPASS_SECRET", previousBypass);
   }
@@ -91,6 +96,34 @@ test("bearer token and server-only bypass are added; nothing else leaks into the
       assert.equal(seen.init.body, undefined, "GET must not carry a body");
     },
   );
+});
+
+test("signed context tracing uses only server-generated identifiers", async (t) => {
+  const timings = [];
+  const collect = (message) => timings.push(message);
+  const diagnostics = channel("gymtrack.web.api");
+  diagnostics.subscribe(collect);
+  t.after(() => diagnostics.unsubscribe(collect));
+  const key = "test-only-signing-key".repeat(2);
+  await withApiEnv({ NEXT_PUBLIC_API_URL: "https://api.example.test", GYMTRACK_TRACE_SIGNING_KEY: key }, async () => {
+    let headers;
+    const result = await tryRequestGymtrackApi("/v1/me/context", {
+      resolveAuth: authenticated,
+      fetcher: async (_, init) => {
+        headers = init.headers;
+        return Response.json({});
+      },
+    });
+    assert.equal(result.ok, true);
+    assert.equal(headers["x-gymtrack-caller"], "web.context");
+    assert.match(headers.traceparent, /^00-[a-f0-9]{32}-[a-f0-9]{16}-00$/);
+    const [time, signature] = headers["x-gymtrack-trace-signature"].split(".");
+    assert.equal(signature, createHmac("sha256", key).update(`${time}.web.context.${headers.traceparent}`).digest("hex"));
+    assert.ok(!JSON.stringify(headers).includes(key));
+    assert.deepEqual(timings.map(({ phase }) => phase), ["headers", "body"]);
+    assert.equal(timings[0].spanId, timings[1].spanId);
+    assert.ok(timings[1].durationMs >= timings[0].durationMs);
+  });
 });
 
 test("trailing slashes in the configured base URL never leak into the request path", async () => {

@@ -132,9 +132,9 @@ export class CashCommandService {
       if (previous.resourceId) return readPayment(tx, scope, previous.resourceId);
       const period = await readPeriod(tx, scope, payload.periodId);
       if (!['overdue', 'unpaid'].includes(period.state) || period.priceMinor !== payload.amountMinor) conflict();
-      const paymentId = await recordCashPayment(tx, scope.organizationId, period.id, period.priceMinor, user.id, period.siteId);
-      await recordCommand(tx, cmd, previous.hash, 'payment', paymentId);
-      return readPayment(tx, scope, paymentId);
+      const payment = await recordCashPayment(tx, scope.organizationId, period.id, period.priceMinor, user.id, period.siteId);
+      await recordCommand(tx, cmd, previous.hash, 'payment', payment.id);
+      return readPayment(tx, scope, payment.id);
     }, () => deferred.value().pin, deferred.validate);
   }
 

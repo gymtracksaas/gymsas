@@ -16,6 +16,10 @@ const journeyEvidence = {
 if (record && (environment.name !== "isolated" || startServers)) {
   throw new Error("Recording requires the disposable isolated harness");
 }
+const profile = process.env.GYMTRACK_PERF_JOURNEY === "1";
+if (profile && (environment.name !== "isolated" || startServers || process.env.CI)) {
+  throw new Error("Performance measurement requires the disposable isolated harness");
+}
 if (startServers) assertManagedOrigins();
 
 export default defineConfig({
@@ -46,7 +50,20 @@ export default defineConfig({
     video: "off",
     serviceWorkers: "block",
   },
-  projects: [
+  projects: profile ? [
+    {
+      name: "chromium-member-permissions",
+      timeout: 180_000,
+      testMatch: /(?:perf-baseline|owner-journey|authenticated-interactions|admin-directory|member-list|cash-checkout|session-scope)\.spec\.ts/,
+      use: { ...devices["Desktop Chrome"] },
+    },
+    {
+      name: "chromium-journey-mobile",
+      timeout: 180_000,
+      testMatch: /(?:perf-baseline|owner-journey|authenticated-interactions|admin-directory|member-list|cash-checkout)\.spec\.ts/,
+      use: { ...devices["Pixel 7"], defaultBrowserType: "chromium" },
+    },
+  ] : [
     {
       name: "chromium-desktop",
       testMatch: /(?:authentication|legacy-regression|book-demo|admin-applications)\.spec\.ts/,

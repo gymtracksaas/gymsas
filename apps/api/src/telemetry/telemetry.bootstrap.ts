@@ -11,6 +11,15 @@ import {
 export async function createAppTelemetry(
   env: TelemetryEnvironment,
 ): Promise<Telemetry | undefined> {
+  const journeyKey = env.GYMTRACK_TRACE_SIGNING_KEY;
+  if (env.GYMTRACK_PERF_JOURNEY === '1' && env.E2E_ENVIRONMENT === 'isolated' &&
+      !env.VERCEL && env.DATABASE_URL?.startsWith('postgresql://gymtrack_runtime@127.0.0.1:') &&
+      journeyKey && /^[a-f0-9]{64}$/.test(journeyKey)) {
+    const { createJourneyTelemetry } = await import('./telemetry.journey.js');
+    const telemetry = createJourneyTelemetry(journeyKey);
+    setActiveTelemetryRuntime(telemetry);
+    return telemetry;
+  }
   const settings = readTelemetrySettings(env);
   const diagnostic = telemetryDisabledDiagnostic(settings);
   if (diagnostic) console.warn(diagnostic);

@@ -149,6 +149,18 @@ selectedColumns['20261129023853'] = selectedColumns['20261128221426'];
 selectedColumns['20261205011137'] = selectedColumns['20261129023853'];
 selectedColumns['20261207144412'] = selectedColumns['20261205011137'];
 selectedColumns['20261212095226'] = selectedColumns['20261207144412'];
+selectedColumns['20261212174312'] = selectedColumns['20261212095226'];
+selectedColumns['20261212203752'] = selectedColumns['20261212174312'];
+selectedColumns['20261212203753'] = selectedColumns['20261212203752'];
+
+test('financial indexes and policy changes retain all reviewed column grants', () => {
+  const before = reviewedSelectColumnsFor('20261212095226');
+  assert.ok(before['private.credential_gates'].length > 0);
+  for (const version of ['20261212174312', '20261212203752', '20261212203753']) {
+    assert.deepEqual(reviewedSelectColumnsFor(version), before);
+  }
+  assert.ok(reviewedSelectColumnsFor(latestRuntimeCatalogVersion));
+});
 
 // The reviewed column-scoped SELECT grants of the financial boundary, written
 // out here INDEPENDENTLY of the implementation's pin map.

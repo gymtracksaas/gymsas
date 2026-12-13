@@ -34,7 +34,11 @@ export type RequestMetricName =
   | 'auth_jwks_refreshes'
   | 'auth_jwks_fetch_errors'
   | 'auth_jwks_fetch_ms'
-  | 'db_admission_rejections';
+  | 'db_admission_rejections'
+  | 'db_connect_ms'
+  | 'db_connections_opened'
+  | 'db_pool_in_use_max'
+  | 'db_pool_waiting_max';
 
 export const skipDatabaseTiming: DatabaseTimingRecorder = () => undefined;
 
@@ -46,6 +50,7 @@ export type TelemetryRuntime = {
   ): Promise<T>;
   recordRequestMetric?(name: RequestMetricName, value: number): void;
   countDatabaseStatement?(): void;
+  markDatabaseTimeout?(): void;
 };
 
 const reportedRequests = new WeakSet<object>();
