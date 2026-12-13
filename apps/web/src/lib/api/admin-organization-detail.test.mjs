@@ -465,7 +465,7 @@ test("the retired invitation page preserves pending details and revoke without o
   const require = createRequire(new URL("../../../package.json", import.meta.url));
   const ts = require("typescript");
   const React = require("react");
-  const { renderToStaticMarkup } = require("react-dom/server");
+  const { renderToReadableStream } = require("react-dom/server");
   const invitation = {
     id: "legacy-invitation", targetEmail: "legacy@example.test", targetRole: "owner",
     createdAt: "2026-10-20T10:00:00Z", expiresAt: "2026-10-27T10:00:00Z",
@@ -492,13 +492,21 @@ test("the retired invitation page preserves pending details and revoke without o
     if (name === "next/link") return { default: ({ children, ...props }) => React.createElement("a", props, children) };
     if (name === "next/navigation") return { notFound: () => { throw new Error("Unexpected not found"); } };
     if (name === "@/lib/api/admin") return { ...admin, loadAdminOrganizationWorkspace: async () => ({ kind: "loaded", workspace }) };
+    if (name === "./_components/first-owner-data") {
+      return { getFirstOwner: async () => ({ status: "not_started", failureCode: null, deliveryStatus: null }) };
+    }
     if (/^\.\/_components\/.*-forms?$/.test(name)) return forms;
     if (name.endsWith("workspace-sections")) return { WORKSPACE_SECTIONS };
     if (name.endsWith("admin-badge")) return { LifecycleStatusBadge: () => null, ReadinessBadge: () => null };
     if (name.endsWith("section-nav")) return { SectionNav: () => null };
     throw new Error(`Unexpected page dependency: ${name}`);
   }, exports);
-  const render = async () => renderToStaticMarkup(await exports.default({ params: Promise.resolve({ organizationId: "organization" }) }));
+  const render = async () => {
+    const page = await exports.default({ params: Promise.resolve({ organizationId: "organization" }) });
+    const stream = await renderToReadableStream(page);
+    await stream.allReady;
+    return new Response(stream).text();
+  };
   const html = await render();
   assert.match(html, /New Owner invitations are retired/);
   assert.match(html, /Outstanding legacy invitations remain valid until their existing expiry/);
