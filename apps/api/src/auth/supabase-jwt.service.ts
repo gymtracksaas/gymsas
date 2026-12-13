@@ -37,8 +37,10 @@ const observedJwksFetch: FetchImplementation = async (url, options) => {
   try {
     const response = await fetch(url, options);
     if (response.status !== 200) throw new JwksUnavailable();
+    const keys: unknown = await response.json();
+    const parsedResponse = Response.json(keys);
     recordRequestMetric('auth_jwks_refreshes', 1);
-    return response;
+    return parsedResponse;
   } catch {
     recordRequestMetric('auth_jwks_fetch_errors', 1);
     throw new JwksUnavailable();

@@ -324,15 +324,22 @@ describe('JWKS fetch instrumentation', () => {
     expect(totals['auth_jwks_fetch_errors'] ?? 0).toBe(0);
   });
 
-  it('counts a failed fetch and fails closed', async () => {
+  it.each([
+    [503, 'Unavailable'],
+    [200, '<html>Unavailable</html>'],
+  ] as const)('rejects an unusable JWKS response (HTTP %i) as a dependency failure', async (status, body) => {
     const totals = metrics();
-    const failingServer = createServer((_req, res) => { res.writeHead(503); res.end(); });
+    const failingServer = createServer((_req, res) => {
+      res.writeHead(status, { 'content-type': 'text/html' });
+      res.end(body);
+    });
     await new Promise<void>((resolve) => failingServer.listen(0, '127.0.0.1', resolve));
     const { port } = failingServer.address() as AddressInfo;
     try {
       const failing = new SupabaseJwtService(stubConfigService(`http://127.0.0.1:${port}`));
       await expect(failing.verify(await signToken('user-1'))).rejects.toMatchObject({ category: 'jwks_unavailable', status: 401 });
-      expect(totals['auth_jwks_fetch_errors']).toBeGreaterThanOrEqual(1);
+      expect(totals['auth_jwks_fetch_errors']).toBe(1);
+      expect(totals['auth_jwks_refreshes'] ?? 0).toBe(0);
     } finally {
       await new Promise<void>((resolve) => failingServer.close(() => resolve()));
     }
