@@ -114,6 +114,14 @@ The contention report separates attempted and successful requests per second and
 
 A separate untimed loopback pass counts PostgreSQL frontend frames on a fresh connection and its next transaction. Flights count groups of outbound query messages separated by server data. They approximate request/response exchanges and exclude authentication. The counter retains only frame headers. By default both clients connect directly to the disposable cluster. An optional `GYMTRACK_PERF_ISOLATED_POOLER_URL` must use the restricted role on 127.0.0.1 port 6543 and route to that same disposable cluster. Direct measurements alone cannot justify switching the production driver.
 
+## API load testing
+
+`pnpm perf:load` boots a disposable PostgreSQL 17 cluster with every migration, seeds synthetic primary and secondary organizations, starts the synthetic local JWKS auth server, launches the compiled `apps/api/dist/main.js` bundle as `gymtrack_runtime`, and runs a k6 scenario (`tests/performance/{smoke,load,stress}.ts`) with a continuous cross-tenant denial canary. Build the API first with `pnpm build:api`, and ensure `k6` is installed on `PATH`.
+
+Options: `--profile=smoke|load|stress` (default `smoke`), `--members=<count>` (default `250`, clamped `10..100000`), `--env-file=<path>` (default `.env.loadtest`), and `--target=<url>` (optional isolated VM target). Target URLs are restricted to loopback and private IPv4 ranges unless explicitly matched by `GYMTRACK_LOAD_ALLOW_HOST`; hosted `.vercel.app` and `.supabase.co` hosts are always rejected.
+
+Each run exports a self-contained HTML dashboard to `.cache/perf/<timestamp>-<profile>/report.html`. To stream both API OTLP traces/metrics and k6 Prometheus Remote Write metrics to Grafana Cloud, copy `.env.loadtest.example` to gitignored `.env.loadtest` and supply dedicated local `GRAFANA_LOCAL_OTLP_*` credentials plus `K6_PROMETHEUS_RW_*` credentials. Never reuse hosted DEV or PROD Grafana tokens or run load tests against hosted deployments.
+
 ## Browser performance captures
 
 Use `GYMTRACK_PERF_JOURNEY=1 pnpm qa:journeys --project=chromium-member-permissions --project=chromium-journey-mobile` for the selected desktop and mobile journeys including filtering, pagination, registration and cash checkout. Add `perf-baseline.spec.ts` to limit the capture to login, repeated dashboard navigation, concurrent member lists in two gyms and intercepted member editing. This opt-in Chromium profile applies synthetic 80 ms latency, 10 Mbps down and 2 Mbps up to instrumented tabs. It does not simulate server cold starts or establish real latency from Morocco.

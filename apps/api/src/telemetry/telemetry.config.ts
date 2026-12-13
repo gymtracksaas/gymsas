@@ -90,7 +90,9 @@ export function readTelemetrySettings(
   const revision = env.VERCEL_GIT_COMMIT_SHA?.trim();
   const release = production
     ? revision || env.GYMTRACK_TELEMETRY_RELEASE?.trim() || ''
-    : preview ? revision || 'unknown-revision' : 'local-dev';
+    : preview
+      ? revision || 'unknown-revision'
+      : env.GYMTRACK_TELEMETRY_RELEASE?.trim() || 'local-dev';
   if (production && !/^[a-f0-9]{40}$/.test(release)) {
     return disabled(requested, 'invalid-release');
   }

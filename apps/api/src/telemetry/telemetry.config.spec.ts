@@ -190,6 +190,19 @@ describe('telemetry settings', () => {
     });
   });
 
+  it('uses an explicit release tag for local runs when provided', () => {
+    expect(
+      readTelemetrySettings({
+        ...localCredentials,
+        GYMTRACK_TELEMETRY_RELEASE: '2eab1fb2a547573c13adf40c4f592751ffce57a5',
+      }),
+    ).toMatchObject({
+      enabled: true,
+      environment: 'development',
+      release: '2eab1fb2a547573c13adf40c4f592751ffce57a5',
+    });
+  });
+
   it('enables hosted develop with hosted credentials and the deployment revision', () => {
     expect(
       readTelemetrySettings({

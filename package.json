@@ -44,6 +44,7 @@
     "db:plan:prod": "node scripts/db/manual-prod.mjs --plan",
     "test:database": "./scripts/db/test-isolated.sh",
     "perf:database": "pnpm --filter api exec vitest run --config vitest.config.performance.ts",
+    "perf:load": "node scripts/perf/run-load-test.mjs",
     "test:e2e": "playwright test",
     "qa:journeys": "node scripts/qa/run-journeys.mjs",
     "qa:prove": "node scripts/qa/prove-journey.mjs",
