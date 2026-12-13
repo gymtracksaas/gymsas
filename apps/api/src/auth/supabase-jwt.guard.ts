@@ -7,7 +7,8 @@ import {
 } from '@nestjs/common';
 import { Reflector } from '@nestjs/core';
 
-import { SupabaseJwtService } from './supabase-jwt.service.js';
+import { authenticationFailures } from '../telemetry/telemetry.request.js';
+import { SupabaseJwtService, VerificationFailure } from './supabase-jwt.service.js';
 import {
   CredentialGateService,
   credentialGateException,
@@ -67,12 +68,14 @@ export class SupabaseJwtGuard implements CanActivate {
 
     const token = extractBearerToken(request.headers?.['authorization']);
     if (!token) {
+      authenticationFailures.set(request, request.headers?.['authorization'] === undefined ? 'missing_bearer' : 'malformed_bearer');
       throw new UnauthorizedException('Not authenticated');
     }
 
     try {
       request.user = await this.supabaseJwt.verify(token);
     } catch (error) {
+      authenticationFailures.set(request, error instanceof VerificationFailure ? error.category : 'verification_unavailable');
       if (error instanceof UnauthorizedException) {
         throw error;
       }
@@ -89,6 +92,7 @@ export class SupabaseJwtGuard implements CanActivate {
     try {
       decision = await this.credentialGate.evaluate(request.user);
     } catch {
+      authenticationFailures.set(request, 'credential_gate_unavailable');
       // Fail closed. An unreachable gate is not an unlocked gate.
       throw new ServiceUnavailableException({
         statusCode: 503,

@@ -1,3 +1,4 @@
+import { authenticationFailures } from '../telemetry/telemetry.request.js';
 import {
   ForbiddenException,
   ServiceUnavailableException,
@@ -471,8 +472,8 @@ describe('the JWT guard credential choke point', () => {
         throw new Error('database down');
       },
     });
-    await expect(
-      guard.canActivate(asContext(request('Bearer token'))),
-    ).rejects.toBeInstanceOf(ServiceUnavailableException);
+    const req = request('Bearer token');
+    await expect(guard.canActivate(asContext(req))).rejects.toBeInstanceOf(ServiceUnavailableException);
+    expect(authenticationFailures.get(req)).toBe('credential_gate_unavailable');
   });
 });

@@ -1,6 +1,6 @@
 import { Injectable, UnauthorizedException } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
-import { createRemoteJWKSet, customFetch, jwtVerify, type FetchImplementation } from 'jose';
+import { createRemoteJWKSet, customFetch, errors, jwtVerify, type FetchImplementation } from 'jose';
 import type { JWTPayload } from 'jose';
 import { recordRequestMetric } from '../telemetry/telemetry.database.js';
 import type { AuthenticatedUser } from './auth-user.js';
@@ -24,16 +24,26 @@ function expectedIssuer(supabaseUrl: string): string {
   return `${normalizeSupabaseUrl(supabaseUrl)}/auth/v1`;
 }
 
+class JwksUnavailable extends Error {}
+
+export class VerificationFailure extends UnauthorizedException {
+  constructor(readonly category: 'expired_token' | 'invalid_token' | 'jwks_unavailable' | 'verification_unavailable') {
+    super('Not authenticated');
+  }
+}
+
 const observedJwksFetch: FetchImplementation = async (url, options) => {
   const startedAt = performance.now();
   try {
     const response = await fetch(url, options);
-    if (response.status === 200) recordRequestMetric('auth_jwks_refreshes', 1);
-    else recordRequestMetric('auth_jwks_fetch_errors', 1);
-    return response;
-  } catch (error) {
+    if (response.status !== 200) throw new JwksUnavailable();
+    const keys: unknown = await response.json();
+    const parsedResponse = Response.json(keys);
+    recordRequestMetric('auth_jwks_refreshes', 1);
+    return parsedResponse;
+  } catch {
     recordRequestMetric('auth_jwks_fetch_errors', 1);
-    throw error;
+    throw new JwksUnavailable();
   } finally {
     recordRequestMetric('auth_jwks_fetch_ms', performance.now() - startedAt);
   }
@@ -59,14 +69,14 @@ export class SupabaseJwtService {
   async verify(token: string): Promise<AuthenticatedUser> {
     const supabaseUrl = this.configService.get<string>('SUPABASE_URL');
     if (!supabaseUrl) {
-      throw new UnauthorizedException('Not authenticated');
+      throw new VerificationFailure('verification_unavailable');
     }
 
     let jwksUrl: URL;
     try {
       jwksUrl = buildJwksUrl(supabaseUrl);
     } catch {
-      throw new UnauthorizedException('Not authenticated');
+      throw new VerificationFailure('verification_unavailable');
     }
 
     if (!this.jwks) {
@@ -82,18 +92,22 @@ export class SupabaseJwtService {
         audience: EXPECTED_AUDIENCE,
       });
       payload = verified.payload;
-    } catch {
-      throw new UnauthorizedException('Not authenticated');
+    } catch (error) {
+      if (error instanceof errors.JWTExpired) throw new VerificationFailure('expired_token');
+      if (error instanceof JwksUnavailable || error instanceof errors.JWKSTimeout || error instanceof errors.JWKSInvalid) {
+        throw new VerificationFailure('jwks_unavailable');
+      }
+      throw new VerificationFailure(error instanceof errors.JOSEError ? 'invalid_token' : 'verification_unavailable');
     } finally {
       recordRequestMetric('auth_jwt_ms', performance.now() - startedAt);
     }
 
     if (typeof payload.sub !== 'string' || payload.sub.length === 0) {
-      throw new UnauthorizedException('Not authenticated');
+      throw new VerificationFailure('invalid_token');
     }
 
     if (payload.role !== EXPECTED_ROLE) {
-      throw new UnauthorizedException('Not authenticated');
+      throw new VerificationFailure('invalid_token');
     }
 
     const user: AuthenticatedUser = { id: payload.sub };

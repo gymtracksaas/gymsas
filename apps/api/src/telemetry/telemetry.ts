@@ -43,6 +43,7 @@ import { isTransactionOperation, RequestDatabaseWork } from './telemetry.databas
 import {
   httpMethodFor,
   trustedWebTrace,
+  authenticationFailures,
   routeTemplateFor,
   statusClassFor,
 } from './telemetry.request.js';
@@ -297,6 +298,7 @@ function buildTelemetry(
     unit: 's',
     description: 'Completed HTTP server request duration',
   });
+  const authFailures = meter.createCounter('gymtrack.auth.failure.count');
   const count = meter.createCounter(countInstrument, {
     unit: '{request}',
     description: 'Completed HTTP server requests',
@@ -640,6 +642,10 @@ function buildTelemetry(
           const statusClass = aborted ? 'aborted' : statusClassFor(status);
           const closedAt = process.hrtime.bigint();
           const durationSeconds = Number(closedAt - startedAt) / 1_000_000_000;
+          const category = authenticationFailures.get(request);
+          const auth = category && (status === 401 || status === 503)
+            ? { auth_failure: category, status }
+            : undefined;
           const snapshot = databaseWork.snapshot();
           const { traceId, traceFlags } = span.spanContext();
           const fields: RequestCompletion = {
@@ -702,10 +708,12 @@ function buildTelemetry(
               event: 'http.server.request.completed',
               release: settings.release,
               ...fields,
+              ...auth,
               duration_seconds: durationSeconds,
               ...snapshot,
             }),
           });
+          if (auth) authFailures.add(1, { ...metricAttributes, ...auth });
         } catch {} finally {
           try {
             scheduleFlush(aborted || (shape.statusCode ?? 0) >= 500);
