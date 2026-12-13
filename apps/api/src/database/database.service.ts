@@ -6,6 +6,7 @@ import { ConfigService } from '@nestjs/config';
 import { sql } from 'drizzle-orm';
 import { drizzle } from 'drizzle-orm/postgres-js';
 import postgres from 'postgres';
+import { supabaseRoot } from './supabase-root.js';
 import * as schema from './schema/index.js';
 
 import { countDatabaseStatement, markAcquisitionTimeout, recordRequestMetric, runObservedDatabaseTransaction, runTimedDatabaseTransaction } from '../telemetry/telemetry.database.js';
@@ -17,6 +18,17 @@ const statementCounter = {
     }
   },
 };
+
+export function poolOptions(rawUrl: string) {
+  if (/^postgres(?:ql)?:\/\//i.test(rawUrl)) {
+    const url = new URL(rawUrl);
+    const mode = url.searchParams.get('sslmode');
+    if (url.hostname.endsWith('.pooler.supabase.com') && (mode === 'require' || mode === 'verify-full')) {
+      return { ...RUNTIME_DATABASE_CLIENT_OPTIONS, ssl: { ca: supabaseRoot, rejectUnauthorized: true } };
+    }
+  }
+  return { ...RUNTIME_DATABASE_CLIENT_OPTIONS };
+}
 
 export function poolConnectionString(rawUrl: string): string {
   if (!/^postgres(?:ql)?:\/\//i.test(rawUrl)) return rawUrl;
@@ -107,7 +119,7 @@ export class DatabaseService implements OnModuleDestroy {
   constructor(private readonly configService: ConfigService) {
     const databaseUrl = this.configService.getOrThrow<string>('DATABASE_URL');
 
-    this.client = postgres(poolConnectionString(databaseUrl), { ...RUNTIME_DATABASE_CLIENT_OPTIONS });
+    this.client = postgres(poolConnectionString(databaseUrl), poolOptions(databaseUrl));
 
     this.db = drizzle(this.client, { schema, logger: statementCounter });
     this.readDb = this.readOnlyDatabase('read only');

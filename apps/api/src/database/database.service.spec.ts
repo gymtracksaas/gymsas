@@ -2,6 +2,7 @@ import { AsyncLocalStorage } from 'node:async_hooks';
 import {
   DatabaseService,
   poolConnectionString,
+  poolOptions,
   ReadAdmission,
   RUNTIME_DATABASE_CLIENT_OPTIONS,
 } from './database.service.js';
@@ -41,6 +42,9 @@ describe('RUNTIME_DATABASE_CLIENT_OPTIONS', () => {
 });
 
 it('verifies the pooler certificate for required TLS', () => {
+  const url = 'postgresql://runtime@aws-0-eu-west-1.pooler.supabase.com:6543/db?sslmode=require';
+  expect(poolOptions(url)).toMatchObject({ ssl: { ca: expect.stringContaining('BEGIN CERTIFICATE'), rejectUnauthorized: true } });
+  expect(poolOptions(url.replace('.com:', '.com.example:'))).not.toHaveProperty('ssl');
   expect(poolConnectionString('postgresql://runtime@pool.example:6543/db?sslmode=require'))
     .toBe('postgresql://runtime@pool.example:6543/db?sslmode=verify-full');
 });
