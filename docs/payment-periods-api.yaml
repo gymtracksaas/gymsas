@@ -23,6 +23,13 @@ info:
     returns, and the read grants memberships.read and members.read for the
     agreement and the active member it validates. A missing grant is a 403 and
     never an empty list, an unpaid state, an absent reversal or a 404.
+
+    Selected-workspace projection: every GET here, including renewal options,
+    accepts the optional X-Gymtrack-Workspace: selected request header. When
+    the response carries the same header, the 200 body is the WorkspaceEnvelope
+    defined in customer-domain-api-contract.yaml, whose data is the documented
+    response below. Without that response header the body is unchanged. Writes
+    and errors are never wrapped.
 security: [{bearerAuth: []}]
 paths:
   /membership-periods:

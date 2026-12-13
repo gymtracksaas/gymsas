@@ -1,5 +1,5 @@
 import { randomUUID } from "node:crypto";
-import type { Page, TestInfo } from "@playwright/test";
+import type { Frame, Page, TestInfo } from "@playwright/test";
 
 import { test as journeyTest, expect } from "./journey-fixtures.ts";
 import { signIn } from "./browser-steps.ts";
@@ -201,9 +201,10 @@ test("direct login lands on its workspace without a dashboard → start bounce",
   ] as const) {
     await page.context().clearCookies();
     const visited: string[] = [];
-    page.on("framenavigated", (frame) => {
+    const onNavigated = (frame: Frame) => {
       if (frame === page.mainFrame()) visited.push(new URL(frame.url()).pathname);
-    });
+    };
+    page.on("framenavigated", onNavigated);
     const calls = await record(completions, async () => {
       await page.goto(`${LOCAL_WEB_URL}/login`);
       await page.getByLabel("Email", { exact: true }).fill(fixture.email);
@@ -211,7 +212,7 @@ test("direct login lands on its workspace without a dashboard → start bounce",
       await page.getByRole("button", { name: "Sign in", exact: true }).click();
       await expect(page).toHaveURL((url) => url.pathname === destination && url.searchParams.get("entry") !== "login");
     });
-    page.removeAllListeners("framenavigated");
+    page.off("framenavigated", onNavigated);
     expect(visited, `${fixture.email} never passes through /start`).not.toContain("/start");
     expect(calls.filter(({ path }) => path.startsWith(CONTEXT)).length, `${fixture.email} context reads`).toBeLessThanOrEqual(2);
   }
