@@ -1,3 +1,4 @@
+import { CredentialGateReadFilter } from '../auth/credential-gate-read.filter.js';
 import {
   Body,
   Controller,
@@ -6,6 +7,7 @@ import {
   Param,
   Post,
   Query,
+  UseFilters,
   UseGuards,
 } from '@nestjs/common';
 import { CurrentUser } from '../auth/current-user.decorator.js';
@@ -27,6 +29,7 @@ export class AdminApplicationsController {
   @Get()
   @Header('Cache-Control', 'private, no-store')
   @CredentialGateExempt()
+  @UseFilters(CredentialGateReadFilter)
   list(
     @CurrentUser() user: AuthenticatedUser,
     @Query() query: { status?: unknown; limit?: unknown; offset?: unknown },

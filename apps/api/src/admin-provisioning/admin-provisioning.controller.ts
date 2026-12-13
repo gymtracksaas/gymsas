@@ -1,3 +1,4 @@
+import { CredentialGateReadFilter } from '../auth/credential-gate-read.filter.js';
 import { CredentialGateExempt } from '../auth/auth.module.js';
 import {
   Body,
@@ -8,6 +9,7 @@ import {
   Patch,
   Post,
   Query,
+  UseFilters,
   UseGuards,
 } from '@nestjs/common';
 import { CurrentUser } from '../auth/current-user.decorator.js';
@@ -35,6 +37,7 @@ export class AdminProvisioningController {
 
   @Get('summary')
   @CredentialGateExempt()
+  @UseFilters(CredentialGateReadFilter)
   @Header('Cache-Control', 'private, no-store')
   summary(
     @CurrentUser() user: AuthenticatedUser,
@@ -68,6 +71,7 @@ export class AdminProvisioningController {
 
   @Get(':organizationId/workspace')
   @CredentialGateExempt()
+  @UseFilters(CredentialGateReadFilter)
   @Header('Cache-Control', 'private, no-store')
   workspace(
     @CurrentUser() user: AuthenticatedUser,

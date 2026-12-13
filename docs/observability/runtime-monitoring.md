@@ -168,7 +168,7 @@ Use the same query and counter above. Filter by `auth_failure` before calculatin
 
 | Category | Status | Decision |
 | --- | --- | --- |
-| `credential_gate_denied` | 401 or 403 | Session invalidation or a credential restriction at the JWT guard or customer exception filter |
+| `credential_gate_denied` | 401 or 403 | Session invalidation or a credential restriction at the JWT guard, customer exception filter or transaction checks on context, admin application list, organization summary and workspace reads |
 | `organization_denied` | 403 | No matching live staff membership in customer scope |
 | `permission_denied` | 403 | Role or action rejected by the shared customer permission checks |
 | `site_denied` | 403 | Explicit site outside the assigned scope |

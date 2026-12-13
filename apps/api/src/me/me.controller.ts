@@ -1,4 +1,5 @@
-import { Controller, Get, Header, UseGuards } from '@nestjs/common';
+import { CredentialGateReadFilter } from '../auth/credential-gate-read.filter.js';
+import { Controller, Get, Header, UseFilters, UseGuards } from '@nestjs/common';
 
 import { SupabaseJwtGuard } from '../auth/supabase-jwt.guard.js';
 import type { AuthenticatedUser } from '../auth/auth-user.js';
@@ -17,6 +18,7 @@ export class MeController {
 
   @Get('context')
   @CredentialGateExempt()
+  @UseFilters(CredentialGateReadFilter)
   @Header('Cache-Control', 'private, no-store')
   getContext(
     @CurrentUser() user: AuthenticatedUser,
