@@ -266,11 +266,13 @@ describe('the approval provisioning flow against real PostgreSQL', () => {
       VALUES (${organizationId}, 'Manual gym', ${'manual-' + organizationId}, 'provisioning')`;
     await expect(service.createFirstOwner(customerFixture.atlasOwner, organizationId, input)).rejects.toMatchObject({ status: 403 });
 
-    const entered = Promise.withResolvers<void>();
-    const release = Promise.withResolvers<void>();
+    let entered!: () => void;
+    let release!: () => void;
+    const started = new Promise<void>((resolve) => { entered = resolve; });
+    const held = new Promise<void>((resolve) => { release = resolve; });
     provider.createOutcome = async ({ principalId, operationId }) => {
-      entered.resolve();
-      await release.promise;
+      entered();
+      await held;
       await harness.admin`INSERT INTO auth.users VALUES (${principalId})`;
       provider.correlation.set(principalId, operationId);
       return { kind: 'unknown' };
@@ -278,12 +280,12 @@ describe('the approval provisioning flow against real PostgreSQL', () => {
     provider.lookupOutcome = () => ({ kind: 'absent' });
     const first = service.createFirstOwner(actor, organizationId, input);
     try {
-      await Promise.race([entered.promise, first]);
+      await Promise.race([started, first]);
       const concurrent = await service.createFirstOwner(actor, organizationId, input);
       expect(concurrent.status).toBe('claimed');
       expect(provider.created).toHaveLength(1);
     } finally {
-      release.resolve();
+      release();
     }
     await expect(first).resolves.toMatchObject({ status: 'reconciliation_required' });
     expect(await harness.admin`SELECT id FROM app.staff_memberships WHERE organization_id = ${organizationId}`).toEqual([]);

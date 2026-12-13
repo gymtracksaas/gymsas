@@ -112,13 +112,12 @@ function UnavailableState({ message }: { message: string }) {
 }
 
 async function FirstOwner({ organizationId, eligible }: { organizationId: string; eligible: boolean }) {
-  try {
-    const initial = await getFirstOwner(organizationId);
-    if (initial.status === "not_started" && !eligible) return null;
-    return <FirstOwnerForm organizationId={organizationId} eligible={eligible} initial={initial} />;
-  } catch {
+  const initial = await getFirstOwner(organizationId).catch(() => null);
+  if (!initial) {
     return <p role="alert">Le statut de création du propriétaire est indisponible.</p>;
   }
+  if (initial.status === "not_started" && !eligible) return null;
+  return <FirstOwnerForm organizationId={organizationId} eligible={eligible} initial={initial} />;
 }
 
 export default async function OrganizationDetailPage({
