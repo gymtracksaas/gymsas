@@ -3,7 +3,7 @@ import { captureProofScreenshot } from "../proof-screenshot.ts";
 import { expect, noCustomActionsTest as test, test as defaultActionsTest } from "./journey-fixtures.ts";
 import { signIn, signOut } from "./browser-steps.ts";
 import { FIXTURE_PASSWORD } from "./local-auth-server.ts";
-import { JOURNEY_FIXTURES, JOURNEY_ORGANIZATIONS, LOCAL_API_URL } from "./local-harness.ts";
+import { JOURNEY_FIXTURES, JOURNEY_ORGANIZATIONS, JOURNEY_SITES, LOCAL_API_URL } from "./local-harness.ts";
 
 const siteToday = () =>
   new Intl.DateTimeFormat("en-CA", { timeZone: "Africa/Casablanca", year: "numeric", month: "2-digit", day: "2-digit" })
@@ -733,17 +733,27 @@ defaultActionsTest("cashier preset provisions two staff with one restricted role
   await page.getByRole("button", {name:"Cancel",exact:true}).click();
   expect(roles()).toEqual([]);
   const own = { authorization: `Bearer ${auth.tokenFor(owner)}`, "x-organization-id": organization };
-  const create = (email: string) => request.post(`${LOCAL_API_URL}/staff`, {
+  const create = (email: string, siteIds = [siteA]) => request.post(`${LOCAL_API_URL}/staff`, {
     headers: {...own, "idempotency-key": randomUUID()},
-    data: {email, displayName:"Cashier", rolePreset:"cashier", siteIds:[siteA]},
+    data: {email, displayName:"Cashier", rolePreset:"cashier", siteIds},
   });
   const email = `cashier-${randomUUID()}@example.test`;
+  const foreignSite = JOURNEY_SITES.primary.id;
+  expect((await create(email, [foreignSite])).status()).toBe(400);
+  expect(roles()).toEqual([]);
   const results = await Promise.all([create(email), create(`second-${randomUUID()}@example.test`)]);
   for (const response of results) expect(await response.json()).toMatchObject({status:"provisioned"});
   expect(roles()).toHaveLength(1);
+  await page.getByLabel("Name", {exact:true}).fill("Third cashier");
+  await page.getByLabel("Email", {exact:true}).fill(`third-${randomUUID()}@example.test`);
+  await page.getByLabel("Custom role").selectOption("cashier");
+  await page.getByLabel("Site A", {exact:true}).check();
+  await page.getByRole("button", {name:"Create staff account"}).click();
+  await expect(page.getByText(/Staff account created/)).toBeVisible();
+  expect(roles()).toHaveLength(1);
   const [row] = harness.queryRows(`SELECT auth_user_id FROM private.staff_provisioning_operations WHERE organization_id='${organization}' AND contact_email='${email}'`);
   const identity = {email, userId:String(row?.auth_user_id)};
-  await signOut(page);
+  await page.goto("/logout");
   const temporary = mail.credentialFor(email);
   await signIn(page, identity, temporary);
   await page.getByLabel("Current temporary password").fill(temporary);
@@ -756,6 +766,7 @@ defaultActionsTest("cashier preset provisions two staff with one restricted role
   await expect.poll(() => Math.floor(Date.now()/1000)).toBeGreaterThan(Number(gate?.cutoff));
   const headers = {authorization:`Bearer ${auth.tokenFor(identity)}`, "x-organization-id": organization};
   const post = (path:string, data:Record<string,unknown>) => request.post(LOCAL_API_URL+path,{headers:{...headers,"idempotency-key":randomUUID()},data});
+  expect((await post("/staff",{email,displayName:"Denied",rolePreset:"cashier",siteIds:[siteB]})).status()).toBe(403);
   const sale = {siteId:siteA,firstName:"Test",lastName:"Cashier",planId};
   const registered = await post("/members/register-and-collect",sale);
   expect(registered.ok()).toBe(true);
@@ -766,7 +777,8 @@ defaultActionsTest("cashier preset provisions two staff with one restricted role
   const {defaultStart} = await options.json();
   const renewed = await post(renewal,{planId,startDate:defaultStart,endDate:renewalEnd(defaultStart),price:"300.00",collectCash:true});
   expect((await renewed.json()).receipt.paymentId).toBeTruthy();
-  expect([403,404]).toContain((await post("/members/register-and-collect",{...sale,siteId:siteB})).status());
+  expect((await post("/members/register-and-collect",{...sale,siteId:siteB})).status()).toBe(403);
+  expect(harness.queryRows(`SELECT id FROM app.customers WHERE site_id='${siteB}'`)).toEqual([]);
   for (const path of ["/payments","/payments/summary","/staff","/staff-roles"]) {
     expect((await request.get(LOCAL_API_URL+path,{headers})).status()).toBe(403);
   }
@@ -776,4 +788,19 @@ defaultActionsTest("cashier preset provisions two staff with one restricted role
   expect((await create(`conflict-${randomUUID()}@example.test`)).status()).toBe(409);
   expect(roles()).toEqual([role]);
   expect(harness.queryRows(`SELECT 1 FROM app.staff_role_permissions WHERE staff_role_id='${role.id}' AND permission_key='payments.collect'`)).toEqual([]);
+});
+
+test("cashier preset explains unavailable permissions and missing sites before confirmation", async ({ page, acceptance }) => {
+  const organization = randomUUID();
+  const owner = JOURNEY_FIXTURES.owner;
+  acceptance.harness.adminSql(`
+    INSERT INTO app.organizations(id,name,slug,status) VALUES ('${organization}','Empty gym','empty-${organization}','active');
+    INSERT INTO app.staff_memberships(organization_id,auth_user_id,role) VALUES ('${organization}','${owner.userId}','owner');
+  `);
+  await signIn(page, owner);
+  await page.goto(`/dashboard/staff?organization=${organization}`);
+  await page.getByLabel("Custom role").selectOption("cashier");
+  await expect(page.getByText("There are no active sites.")).toBeVisible();
+  await expect(page.getByRole("listitem").filter({hasText:"Generate billing periods"})).toContainText("(unavailable)");
+  await expect(page.getByRole("button",{name:"Create staff account"})).toBeDisabled();
 });

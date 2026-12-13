@@ -102,6 +102,7 @@ shadcn/ui copies component source into this repository; we own that source.
   Owner instead of asking for a code. The same applies to an Owner reversal
   whose code was reset after the ledger page loaded: the refusal, not the
   loaded page, decides whether setup is offered.
+- The Staff creation form lists the Caissier preset even when there are no custom roles. Review its cashier permissions and choose at least one site before creating the account. The form identifies unavailable permissions and same-name role conflicts.
 - Staff details shows organization-wide site access for the protected Owner.
   For other staff accounts, it shows their assigned site names or No site access.
 - Create role displays catalog task names, availability and prerequisites together.
