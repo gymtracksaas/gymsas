@@ -1,5 +1,6 @@
 import { describe, expect, it, vi } from 'vitest';
 import { PgDialect } from 'drizzle-orm/pg-core';
+import type { SQL } from 'drizzle-orm';
 import type {
   DatabaseService,
   DatabaseTransaction,
@@ -42,7 +43,17 @@ const customMember = (permissions: PermissionKey[]): CustomerScope => ({
 const membersReadEnabled = new RbacRolloutState(['members.read']);
 const membersReadPermissions: PermissionKey[] = ['members.read'];
 
-function harness(rows: unknown[][]) {
+const allowedGate = { authUserId: null, allowed: true, organizationStatus: null };
+const revokedGate = {
+  authUserId: user.id, generation: 1, state: 'revoked', organizationId: org,
+  operationId: null, staffOperationId: null,
+  issuedAt: new Date('2026-01-01T00:00:00Z'), expiresAt: new Date('2026-01-04T00:00:00Z'),
+  invalidBefore: new Date('2026-01-01T00:00:00Z'), completedAt: null, revokedAt: new Date('2026-01-02T00:00:00Z'),
+  mutationId: null, mutationKind: null, mutationStatus: null, mutationGeneration: null,
+  allowed: false, organizationStatus: null,
+};
+
+function harness(rows: unknown[][], gateRow: Record<string, unknown> = allowedGate) {
   const order: string[] = [];
   const queries: unknown[] = [];
   const where = vi.fn((query: unknown) => {
@@ -54,8 +65,13 @@ function harness(rows: unknown[][]) {
     select: vi.fn(() => ({
       from: vi.fn(() => ({ where, innerJoin: vi.fn(() => ({ where })) })),
     })),
-    execute: vi.fn(async () => {
+    execute: vi.fn(async (query: SQL) => {
+      if (new PgDialect().sqlToQuery(query).sql.includes('credential_gate_allows_business_access')) {
+        order.push('gate');
+        return [gateRow];
+      }
       order.push('mutex');
+      return [];
     }),
   };
   const identity = vi.fn(
@@ -119,7 +135,7 @@ describe('live customer scope', () => {
         h.order.push('mutation');
       },
     );
-    expect(h.order).toEqual(['mutex', 'read', 'mutation']);
+    expect(h.order).toEqual(['gate', 'mutex', 'read', 'mutation']);
   });
   it.each(['suspended', 'provisioning'])(
     'rejects writes in %s organization',
@@ -135,7 +151,7 @@ describe('live customer scope', () => {
       ).rejects.toMatchObject({ status: 409 });
     },
   );
-  it('denies missing identity and malformed headers before DB access', async () => {
+  it('denies a missing identity before any DB access', async () => {
     const h = harness([]);
     await expect(
       withCustomerRead(
@@ -153,7 +169,70 @@ describe('live customer scope', () => {
         vi.fn(),
       ),
     ).rejects.toMatchObject({ status: 400 });
-    expect(h.identity).not.toHaveBeenCalled();
+    expect(h.identity).toHaveBeenCalledOnce();
+  });
+  it('validates input after the gate and before the organization lock', async () => {
+    const h = harness([
+      [{ id: org, role: 'owner', customRoleId: null, organizationStatus: 'active' }],
+    ]);
+    const validate = vi.fn(() => {
+      h.order.push('validate');
+    });
+    await withCustomerWrite(
+      h.database,
+      user,
+      { organizationHeader: org, resource: 'members' },
+      async () => {
+        h.order.push('mutation');
+      },
+      validate,
+    );
+    expect(h.order).toEqual(['gate', 'validate', 'mutex', 'read', 'mutation']);
+  });
+  it('skips validation and business work when the gate denies', async () => {
+    const h = harness([], revokedGate);
+    const validate = vi.fn();
+    const work = vi.fn();
+    await expect(
+      withCustomerWrite(
+        h.database,
+        user,
+        { organizationHeader: org, resource: 'members' },
+        work,
+        validate,
+      ),
+    ).rejects.toMatchObject({ status: 403 });
+    expect(validate).not.toHaveBeenCalled();
+    expect(work).not.toHaveBeenCalled();
+    expect(h.order).toEqual(['gate']);
+  });
+  it('answers an unreadable gate with 503 before validation', async () => {
+    const identity = vi.fn(async () => {
+      throw new Error('pool exhausted');
+    });
+    const database = { withIdentity: identity, withIdentityWrite: identity } as unknown as DatabaseService;
+    const validate = vi.fn();
+    await expect(
+      withCustomerWrite(database, user, { organizationHeader: org, resource: 'members' }, vi.fn(), validate),
+    ).rejects.toMatchObject({ status: 503 });
+    expect(validate).not.toHaveBeenCalled();
+  });
+  it('resolves an input-derived site id only after validation', async () => {
+    const h = harness([
+      [{ id: org, role: 'owner', customRoleId: null, organizationStatus: 'active' }],
+    ]);
+    let parsed = false;
+    await withCustomerWrite(
+      h.database,
+      user,
+      { organizationHeader: org, resource: 'members', resolveSiteId: () => (parsed ? org : otherOrg) },
+      async () => undefined,
+      () => {
+        parsed = true;
+      },
+    );
+    expect(parsed).toBe(true);
+    expect(h.order).toEqual(['gate', 'mutex', 'read']);
   });
   it('implements owner, manager, site and suspended read permissions', () => {
     expect(() =>
@@ -477,7 +556,7 @@ describe('custom-role action authorization (the GYM-81 decision surface)', () =>
     const granted = harness(grantRows(['members.create', 'members.read']));
     const work = vi.fn();
     await withCustomerWrite(granted.database, user, operation, work);
-    expect(granted.order).toEqual(['mutex', 'read']);
+    expect(granted.order).toEqual(['gate', 'mutex', 'read']);
     expect(work).toHaveBeenCalledTimes(1);
     // Write grant without the read co-grant: denied before any write work.
     const writeOnly = harness(grantRows(['members.create']));

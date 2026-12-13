@@ -104,6 +104,58 @@ describe('withAllowedIdentityRead', () => {
   });
 });
 
+describe('withAllowedIdentityWrite', () => {
+  const user = { id: 'user-1', credentialGeneration: 1, issuedAt: Math.floor(NOW.getTime() / 1000) + 1 };
+
+  function writeServiceWithRows(rows: unknown[]) {
+    const execute = vi.fn(async () => rows);
+    const tx = { execute };
+    const withIdentityWrite = vi.fn(async (_id: string, work: (tx: unknown) => unknown) => work(tx));
+    const withIdentity = vi.fn();
+    const database = { withIdentity, withIdentityWrite } as unknown as DatabaseService;
+    return { service: new CredentialGateService(database), execute, tx, withIdentity, withIdentityWrite };
+  }
+
+  it('evaluates the gate inside the single write transaction before business work', async () => {
+    const { service, tx, execute, withIdentity, withIdentityWrite } = writeServiceWithRows([queryRow({ authUserId: null })]);
+    const work = vi.fn(async (writeTx) => {
+      expect(writeTx).toBe(tx);
+      expect(execute).toHaveBeenCalledOnce();
+      return 'written';
+    });
+    await expect(service.withAllowedIdentityWrite(user, work)).resolves.toBe('written');
+    expect(withIdentityWrite).toHaveBeenCalledExactlyOnceWith(user.id, expect.any(Function));
+    expect(withIdentity).not.toHaveBeenCalled();
+  });
+
+  it('denies before business work and keeps the safe code', async () => {
+    const { service } = writeServiceWithRows([queryRow({ state: 'revoked' })]);
+    const work = vi.fn();
+    await expect(service.withAllowedIdentityWrite(user, work)).rejects.toMatchObject({
+      status: 403,
+      response: { code: CREDENTIAL_REVOKED_CODE },
+    });
+    expect(work).not.toHaveBeenCalled();
+  });
+
+  it.each(['withIdentityWrite', 'execute'] as const)('maps %s failure before the gate to 503', async (stage) => {
+    const gate = writeServiceWithRows([]);
+    gate[stage].mockRejectedValueOnce(new Error('pool exhausted'));
+    const work = vi.fn();
+    await expect(gate.service.withAllowedIdentityWrite(user, work)).rejects.toMatchObject({
+      status: 503,
+      response: { code: 'CREDENTIAL_STATUS_UNAVAILABLE' },
+    });
+    expect(work).not.toHaveBeenCalled();
+  });
+
+  it('preserves business errors raised after an allowed gate', async () => {
+    const { service } = writeServiceWithRows([queryRow({ authUserId: null })]);
+    const error = new Error('conflict');
+    await expect(service.withAllowedIdentityWrite(user, async () => { throw error; })).rejects.toBe(error);
+  });
+});
+
 describe('live provisioning business access', () => {
   it.each([false, true])(
     'uses the live database business gate after credential completion: %s',

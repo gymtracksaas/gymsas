@@ -1,4 +1,5 @@
 import { CustomerDomainError } from './customer-domain.error.js';
+import { CredentialGateReadException } from '../../auth/credential-gate.service.js';
 import { attachSanitizedErrorMetadata } from '../../telemetry/telemetry.errors.js';
 
 export type CustomerDatabaseFailure =
@@ -83,6 +84,12 @@ function databaseCodes(error: unknown): string[] {
     if (!current || typeof current !== 'object' || seen.has(current)) continue;
     seen.add(current);
     if ('code' in current && typeof current.code === 'string') codes.push(current.code);
+    else if (
+      current instanceof Error &&
+      current.message === 'timeout exceeded when trying to connect'
+    ) {
+      codes.push('ETIMEDOUT');
+    }
     if ('cause' in current && current.cause !== undefined) queue.push(current.cause);
     if ('errors' in current && Array.isArray(current.errors)) {
       const errors: readonly unknown[] = current.errors;
@@ -114,6 +121,12 @@ export function translateCustomerDatabaseError(
   error: unknown,
 ): CustomerDomainError {
   if (error instanceof CustomerDomainError) return error;
+  if (error instanceof CredentialGateReadException) {
+    const status = error.getStatus();
+    return new CustomerDomainError(
+      status === 401 ? 'UNAUTHENTICATED' : status === 503 ? 'SERVICE_UNAVAILABLE' : 'FORBIDDEN',
+    );
+  }
   switch (classifyCustomerDatabaseError(error)) {
     case 'business-conflict':
       return new CustomerDomainError('BUSINESS_CONFLICT');

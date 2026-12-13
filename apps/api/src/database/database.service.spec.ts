@@ -1,5 +1,8 @@
+import { AsyncLocalStorage } from 'node:async_hooks';
 import {
   DatabaseService,
+  poolConnectionString,
+  ReadAdmission,
   RUNTIME_DATABASE_CLIENT_OPTIONS,
 } from './database.service.js';
 
@@ -35,6 +38,11 @@ describe('RUNTIME_DATABASE_CLIENT_OPTIONS', () => {
     ]);
     expect('ssl' in RUNTIME_DATABASE_CLIENT_OPTIONS).toBe(false);
   });
+});
+
+it('verifies the pooler certificate for required TLS', () => {
+  expect(poolConnectionString('postgresql://runtime@pool.example:6543/db?sslmode=require'))
+    .toBe('postgresql://runtime@pool.example:6543/db?sslmode=verify-full');
 });
 
 describe('DatabaseService.checkReadiness', () => {
@@ -194,4 +202,60 @@ it('expires excess multi-gym reads outside the driver and admits fresh work afte
   } finally {
     vi.useRealTimers();
   }
+});
+
+it('resumes a queued read in the tracing context that queued it', async () => {
+  const storage = new AsyncLocalStorage<number>();
+  const admission = new ReadAdmission();
+  const releases: Array<() => void> = [];
+  const gates = [0, 1, 2, 3].map(() => new Promise<void>((resolve) => releases.push(resolve)));
+  const observed: number[] = [];
+  const run = (index: number) => storage.run(
+    index,
+    () => admission.run(
+      async (callback) => {
+        if (index < 4) await gates[index];
+        return callback({} as never);
+      },
+      async () => {
+        observed.push(storage.getStore() ?? -1);
+      },
+      {
+        acquisitionTimeoutMs: 5_000,
+        statementTimeoutMs: 5_000,
+        lockTimeoutMs: 5_000,
+        signal: new AbortController().signal,
+      },
+    ),
+  );
+  const requests = [0, 1, 2, 3, 4].map(run);
+  releases[0]();
+  await requests[4];
+  for (const release of releases.slice(1)) release();
+  await Promise.all(requests);
+  expect([...observed].sort((left, right) => left - right)).toEqual([0, 1, 2, 3, 4]);
+});
+
+it('recovers a queue slot immediately after disconnect and rejects overflow', async () => {
+  const admission = new ReadAdmission();
+  let release!: () => void;
+  const busy = new Promise<void>((resolve) => { release = resolve; });
+  const controller = new AbortController();
+  const work = vi.fn(async () => true);
+  const run = (signal?: AbortSignal) => admission.run(async (callback) => {
+    await busy;
+    return callback({} as never);
+  }, work, signal && {
+    acquisitionTimeoutMs: 5_000, statementTimeoutMs: 5_000, lockTimeoutMs: 5_000, signal,
+  });
+  const pending = Array.from({ length: 35 }, () => run());
+  const cancelled = run(controller.signal);
+  await expect(run()).rejects.toMatchObject({ code: 'ETIMEDOUT' });
+  controller.abort();
+  await expect(cancelled).rejects.toMatchObject({ name: 'AbortError' });
+  pending.push(run());
+  release();
+  await Promise.all(pending);
+  expect(work).toHaveBeenCalledTimes(36);
+  await expect(run()).resolves.toBe(true);
 });

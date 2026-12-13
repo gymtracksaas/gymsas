@@ -6,6 +6,7 @@ import type { PermissionKey } from '../authorization/permission-catalog.js';
 import { RbacRolloutState } from '../authorization/rbac-rollout.js';
 import { CustomerDomainError, invalidRequest } from '../customer-domain/errors/customer-domain.error.js';
 import {
+  deferredInput,
   withCustomerRead,
   withCustomerWrite,
   type CustomerOperation,
@@ -18,11 +19,11 @@ import { DatabaseService, type DatabaseTransaction } from '../database/database.
 import { cashPin, newVerifier, recordCashPayment, withCashGate } from './cash-code.js';
 import { readPayment, readPeriod } from './financial-read.service.js';
 import { recordCommand, replay, type CommandIdentity } from './idempotency.js';
-import { moneyMinor } from './validation.js';
+import { idempotencyKey, moneyMinor } from './validation.js';
 import { conflict } from './calendar.js';
 
-function ownerScope(organizationId: string) {
-  return { organizationHeader: organizationId, resource: 'membership-deadlines' as const };
+function ownerScope(organizationHeader: unknown) {
+  return { organizationHeader, resource: 'membership-deadlines' as const };
 }
 
 const collectCoGrants: readonly CustomerPermissionCoGrant[] = [
@@ -31,9 +32,9 @@ const collectCoGrants: readonly CustomerPermissionCoGrant[] = [
   { resource: 'members', permission: 'members.read' },
 ];
 
-function collectScope(organizationId: string): CustomerOperation & { permission: PermissionKey } {
+function collectScope(organizationHeader: unknown): CustomerOperation & { permission: PermissionKey } {
   return {
-    organizationHeader: organizationId,
+    organizationHeader,
     resource: 'memberships',
     permission: 'payments.collect',
     alsoRequireAcross: collectCoGrants,
@@ -48,18 +49,28 @@ export class CashCommandService {
     private readonly rbacRollout: RbacRolloutState = RbacRolloutState.disabled(),
   ) {}
 
-  async configure(user: AuthenticatedUser, org: string, input: unknown) {
-    const body = bodyRecord(input, ['pin', 'password']);
-    const pin = cashPin(body.pin);
-    if (typeof body.password !== 'string' || !body.password.length || body.password.length > 1024) invalidRequest();
-    await withCustomerRead(this.database, user, { ...collectScope(org), rbacRollout: this.rbacRollout }, async () => undefined);
+  async configure(user: AuthenticatedUser, organizationHeader: unknown, input: unknown) {
+    const deferred = deferredInput(() => {
+      const body = bodyRecord(input, ['pin', 'password']);
+      const pin = cashPin(body.pin);
+      if (typeof body.password !== 'string' || !body.password.length || body.password.length > 1024) invalidRequest();
+      return { pin, password: body.password };
+    });
+    await withCustomerRead(
+      this.database,
+      user,
+      { ...collectScope(organizationHeader), rbacRollout: this.rbacRollout },
+      async () => undefined,
+      deferred.validate,
+    );
+    const { pin, password } = deferred.value();
     if (!user.email) throw new CustomerDomainError('REAUTH_REQUIRED');
     const provider = this.config.getOrThrow<string>('SUPABASE_URL');
     const endpoint = new URL('/auth/v1/token?grant_type=password', provider);
     const response = await fetch(endpoint, {
       method: 'POST', redirect: 'error', cache: 'no-store', signal: AbortSignal.timeout(8000),
       headers: { apikey: this.config.getOrThrow<string>('SUPABASE_PUBLISHABLE_KEY'), 'Content-Type': 'application/json' },
-      body: JSON.stringify({ email: user.email, password: body.password }),
+      body: JSON.stringify({ email: user.email, password }),
     }).catch(() => { throw new CustomerDomainError('SERVICE_UNAVAILABLE'); });
     if (response.status === 400 || response.status === 401 || response.status === 403) throw new CustomerDomainError('REAUTH_REQUIRED');
     if (!response.ok) throw new CustomerDomainError('SERVICE_UNAVAILABLE');
@@ -74,69 +85,88 @@ export class CashCommandService {
       throw new CustomerDomainError('REAUTH_REQUIRED');
     }
     const verifier = await newVerifier(pin);
-    return withCustomerWrite(this.database, user, { ...collectScope(org), rbacRollout: this.rbacRollout }, async tx => {
+    return withCustomerWrite(this.database, user, { ...collectScope(organizationHeader), rbacRollout: this.rbacRollout }, async (tx, scope) => {
       await tx.execute(sql`INSERT INTO private.staff_cash_pins (organization_id, auth_user_id)
-        VALUES (${org}, ${user.id})
+        VALUES (${scope.organizationId}, ${user.id})
         ON CONFLICT (organization_id, auth_user_id) DO UPDATE SET failures=0, blocked_until=NULL`);
       await tx.execute(sql`INSERT INTO private.staff_cash_pin_verifiers (organization_id, auth_user_id, verifier)
-        VALUES (${org}, ${user.id}, ${verifier})
+        VALUES (${scope.organizationId}, ${user.id}, ${verifier})
         ON CONFLICT (organization_id, auth_user_id) DO UPDATE SET verifier=excluded.verifier`);
       return { configured: true };
-    });
+    }, deferred.validate);
   }
 
-  async setPolicy(user: AuthenticatedUser, org: string, input: unknown) {
-    const body = bodyRecord(input, ['cashPinRequired']);
-    if (typeof body.cashPinRequired !== 'boolean') invalidRequest();
-    const cashPinRequired = body.cashPinRequired;
-    return this.authorize(user, org, ownerScope(org), async tx => {
+  async setPolicy(user: AuthenticatedUser, organizationHeader: unknown, input: unknown) {
+    const deferred = deferredInput(() => {
+      const body = bodyRecord(input, ['cashPinRequired']);
+      if (typeof body.cashPinRequired !== 'boolean') invalidRequest();
+      return { cashPinRequired: body.cashPinRequired };
+    });
+    return this.authorize(user, ownerScope(organizationHeader), async (tx, scope) => {
+      const { cashPinRequired } = deferred.value();
       const [row] = await tx.execute<{ cashPinRequired: boolean }>(sql`
         INSERT INTO app.organization_cash_settings (organization_id, cash_pin_required, updated_by_auth_user_id)
-        VALUES (${org}, ${cashPinRequired}, ${user.id})
+        VALUES (${scope.organizationId}, ${cashPinRequired}, ${user.id})
         ON CONFLICT (organization_id) DO UPDATE SET
           cash_pin_required = excluded.cash_pin_required,
           updated_at = now(),
           updated_by_auth_user_id = excluded.updated_by_auth_user_id
         RETURNING cash_pin_required AS "cashPinRequired"`);
       return { cashPinRequired: row?.cashPinRequired === true };
-    });
+    }, undefined, deferred.validate);
   }
 
-  collect(user: AuthenticatedUser, org: string, key: string, input: unknown) {
-    const body = bodyRecord(input, ['pin', 'periodId', 'amountMinor']);
-    const payload = { periodId: uuid(body.periodId), amountMinor: moneyMinor(body.amountMinor) };
-    const pin = body.pin === undefined ? null : cashPin(body.pin);
-    return this.authorize(user, org, { ...collectScope(org), rbacRollout: this.rbacRollout }, async (tx, scope) => {
-      const cmd: CommandIdentity = { organizationId: org, actorAuthUserId: user.id, key, operation: 'payment.record' };
+  collect(user: AuthenticatedUser, organizationHeader: unknown, rawKey: unknown, input: unknown) {
+    const deferred = deferredInput(() => {
+      const body = bodyRecord(input, ['pin', 'periodId', 'amountMinor']);
+      return {
+        key: idempotencyKey(rawKey),
+        payload: { periodId: uuid(body.periodId), amountMinor: moneyMinor(body.amountMinor) },
+        pin: body.pin === undefined ? null : cashPin(body.pin),
+      };
+    });
+    return this.authorize(user, { ...collectScope(organizationHeader), rbacRollout: this.rbacRollout }, async (tx, scope) => {
+      const { key, payload } = deferred.value();
+      const cmd: CommandIdentity = { organizationId: scope.organizationId, actorAuthUserId: user.id, key, operation: 'payment.record' };
       const previous = await replay(tx, cmd, payload);
       if (previous.resourceId) return readPayment(tx, scope, previous.resourceId);
       const period = await readPeriod(tx, scope, payload.periodId);
       if (!['overdue', 'unpaid'].includes(period.state) || period.priceMinor !== payload.amountMinor) conflict();
-      const paymentId = await recordCashPayment(tx, org, period.id, period.priceMinor, user.id, period.siteId);
-      await recordCommand(tx, cmd, previous.hash, 'payment', paymentId);
-      return readPayment(tx, scope, paymentId);
-    }, pin);
+      const payment = await recordCashPayment(tx, scope.organizationId, period.id, period.priceMinor, user.id, period.siteId);
+      await recordCommand(tx, cmd, previous.hash, 'payment', payment.id);
+      return readPayment(tx, scope, payment.id);
+    }, () => deferred.value().pin, deferred.validate);
   }
 
-  correct(user: AuthenticatedUser, org: string, key: string, id: string, input: unknown) {
-    const body = bodyRecord(input, ['pin', 'reason']);
-    const payload = { paymentId: id, reason: trimmedText(body.reason, 500) };
-    const pin = body.pin === undefined ? null : cashPin(body.pin);
-    return this.authorize(user, org, ownerScope(org), async (tx, scope) => {
-      const cmd = { organizationId: org, actorAuthUserId: user.id, key, operation: 'payment.reverse' };
+  correct(user: AuthenticatedUser, organizationHeader: unknown, rawKey: unknown, rawId: unknown, input: unknown) {
+    const deferred = deferredInput(() => {
+      const id = uuid(rawId);
+      const body = bodyRecord(input, ['pin', 'reason']);
+      return {
+        id,
+        key: idempotencyKey(rawKey),
+        payload: { paymentId: id, reason: trimmedText(body.reason, 500) },
+        pin: body.pin === undefined ? null : cashPin(body.pin),
+      };
+    });
+    return this.authorize(user, ownerScope(organizationHeader), async (tx, scope) => {
+      const { id, key, payload } = deferred.value();
+      const cmd = { organizationId: scope.organizationId, actorAuthUserId: user.id, key, operation: 'payment.reverse' };
       const previous = await replay(tx, cmd, payload);
       const receipt = await readPayment(tx, scope, id);
       if (previous.resourceId) return receipt;
       if (receipt.reversal) conflict();
       await tx.execute(sql`INSERT INTO app.payment_reversals (organization_id,payment_id,reversed_by_auth_user_id,reason)
-        VALUES (${org},${id},${user.id},${payload.reason})`);
+        VALUES (${scope.organizationId},${id},${user.id},${payload.reason})`);
       await recordCommand(tx, cmd, previous.hash, 'payment', id);
       return readPayment(tx, scope, id);
-    }, pin);
+    }, () => deferred.value().pin, deferred.validate);
   }
 
-  private authorize<T>(user: AuthenticatedUser, org: string, operation: CustomerOperation,
-    work: (tx: DatabaseTransaction, scope: CustomerScope) => Promise<T>, pin?: string | null) {
-    return withCashGate(this.database, user, org, operation, pin, async () => ({ applies: true }), work);
+  private authorize<T>(user: AuthenticatedUser, operation: CustomerOperation,
+    work: (tx: DatabaseTransaction, scope: CustomerScope) => Promise<T>,
+    pin?: () => string | null | undefined, validate?: () => void) {
+    return withCashGate(this.database, user, operation, pin ?? (() => undefined),
+      async () => ({ applies: true }), work, validate);
   }
 }

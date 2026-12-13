@@ -1,4 +1,4 @@
-import { sql } from 'drizzle-orm';
+import { desc, sql } from 'drizzle-orm';
 import {
   bigint,
   check,
@@ -60,6 +60,11 @@ export const membershipPeriods = pgSchema('app').table(
     index('membership_periods_due_idx')
       .on(t.organizationId, t.dueDate)
       .where(sql`status = 'expected'`),
+    index('membership_periods_org_starts_on_idx').on(
+      t.organizationId,
+      desc(t.startsOn),
+      desc(t.id),
+    ),
     check(
       'membership_periods_dates_check',
       sql`${t.endsOnExclusive} > ${t.startsOn}`,

@@ -5,11 +5,12 @@ import { RbacRolloutState } from '../authorization/rbac-rollout.js';
 import { DatabaseService } from '../database/database.service.js';
 import { customers } from '../database/schema/customers.schema.js';
 import { memberInsert, memberUpdate, toMember } from '../customer-domain/index.js';
-import type { CreateMember, PatchMember } from '../customer-domain/index.js';
 import type { Member } from '../customer-domain/contracts/resources.js';
 import { CustomerDomainError } from '../customer-domain/errors/customer-domain.error.js';
 import { translateCustomerDatabaseError } from '../customer-domain/errors/database-errors.js';
-import { customerPredicate, withCustomerWrite } from '../customer-domain/scope/customer-scope.js';
+import { uuid } from '../customer-domain/validation/scalars.js';
+import { createMember, patchMember } from '../customer-domain/validation/resources.js';
+import { customerPredicate, deferredInput, withCustomerWrite } from '../customer-domain/scope/customer-scope.js';
 import { requireMemberSite } from './member-site-access.js';
 
 /**
@@ -36,56 +37,82 @@ export class MembersWriteService {
     private readonly rbacRollout: RbacRolloutState = RbacRolloutState.disabled(),
   ) {}
 
-  async create(user: AuthenticatedUser, organizationId: string, input: CreateMember): Promise<Member> {
+  async create(user: AuthenticatedUser, organizationHeader: unknown, body: unknown): Promise<Member> {
+    const deferred = deferredInput(() => createMember(body));
     try {
       return await withCustomerWrite(this.database, user, {
-        organizationHeader: organizationId, resource: 'members',
+        organizationHeader, resource: 'members',
         permission: 'members.create',
         alsoRequire: 'members.read',
         rbacRollout: this.rbacRollout,
-        siteId: input.siteId,
+        resolveSiteId: () => deferred.value().siteId,
       }, async (tx, scope) => {
+        const input = deferred.value();
         await requireMemberSite(tx, scope.organizationId, input.siteId);
         const values = memberInsert(scope.organizationId, input);
-        // Keep the SQL insert list aligned exactly with the runtime column grant.
-        // PostgreSQL supplies id and both timestamps using their defaults.
-        const [inserted] = await tx.execute(sql`
+        const [inserted] = await tx.execute<{
+          id: string;
+          organizationId: string;
+          siteId: string;
+          memberNumber: bigint | string;
+          firstName: string;
+          lastName: string;
+          phone: string | null;
+          email: string | null;
+          status: 'active' | 'inactive';
+          createdAt: Date | string;
+          updatedAt: Date | string;
+        }>(sql`
           INSERT INTO app.customers (
             organization_id, site_id, first_name, last_name, phone, email, status
           ) VALUES (
             ${values.organizationId}, ${values.siteId}, ${values.firstName},
             ${values.lastName}, ${values.phone}, ${values.email}, ${values.status}
           )
-          RETURNING id
+          RETURNING id, organization_id AS "organizationId", site_id AS "siteId",
+            member_number AS "memberNumber", first_name AS "firstName",
+            last_name AS "lastName", phone, email, status,
+            created_at AS "createdAt", updated_at AS "updatedAt"
         `);
-        const memberId = inserted?.['id'];
-        if (typeof memberId !== 'string') throw new CustomerDomainError('INTERNAL_ERROR');
-
-        const [row] = await tx.select().from(customers).where(and(
-          customerPredicate(scope, customers), eq(customers.id, memberId),
-        ));
-        if (!row) throw new CustomerDomainError('INTERNAL_ERROR');
-        return toMember(row);
-      });
+        if (!inserted || inserted.organizationId !== scope.organizationId || inserted.siteId !== input.siteId) {
+          throw new CustomerDomainError('INTERNAL_ERROR');
+        }
+        return toMember({
+          ...inserted,
+          memberNumber: BigInt(inserted.memberNumber),
+          createdAt: inserted.createdAt instanceof Date ? inserted.createdAt : new Date(inserted.createdAt),
+          updatedAt: inserted.updatedAt instanceof Date ? inserted.updatedAt : new Date(inserted.updatedAt),
+        });
+      }, deferred.validate);
     } catch (error) {
       throw translateCustomerDatabaseError(error);
     }
   }
 
-  async patch(user: AuthenticatedUser, organizationId: string, memberId: string, patch: PatchMember): Promise<Member> {
+  async patch(
+    user: AuthenticatedUser,
+    organizationHeader: unknown,
+    rawMemberId: unknown,
+    body: unknown,
+  ): Promise<Member> {
+    const deferred = deferredInput(() => ({
+      memberId: uuid(rawMemberId),
+      patch: patchMember(body),
+    }));
     try {
       return await withCustomerWrite(this.database, user, {
-        organizationHeader: organizationId, resource: 'members',
+        organizationHeader, resource: 'members',
         permission: 'members.update',
         alsoRequire: 'members.read',
         rbacRollout: this.rbacRollout,
       }, async (tx, scope) => {
+        const { memberId, patch } = deferred.value();
         const [row] = await tx.update(customers).set(memberUpdate(patch, new Date()))
           .where(and(eq(customers.id, memberId), customerPredicate(scope, customers)))
           .returning();
         if (!row) throw new CustomerDomainError('NOT_FOUND');
         return toMember(row);
-      });
+      }, deferred.validate);
     } catch (error) {
       throw translateCustomerDatabaseError(error);
     }

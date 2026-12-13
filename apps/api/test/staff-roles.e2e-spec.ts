@@ -6,6 +6,8 @@ import { SupabaseJwtGuard } from '../src/auth/supabase-jwt.guard.js';
 import { CredentialGateService } from '../src/auth/credential-gate.service.js';
 import { allowAllCredentialGate } from './support/credential-gate-test-double.js';
 import { SupabaseJwtService } from '../src/auth/supabase-jwt.service.js';
+import { organizationHeader, uuid } from '../src/customer-domain/index.js';
+import { createStaffRole, editStaffRolePermissions, confirmStaffRoleEdit } from '../src/staff-roles/staff-roles.validation.js';
 import { StaffRolesController } from '../src/staff-roles/staff-roles.controller.js';
 import { StaffRolesReadService } from '../src/staff-roles/staff-roles-read.service.js';
 import { StaffRolesWriteService } from '../src/staff-roles/staff-roles-write.service.js';
@@ -95,9 +97,12 @@ describe('staff role directory HTTP contract (GYM-82)', () => {
         {
           provide: StaffRolesWriteService,
           useValue: {
-            create: (...args: unknown[]) => create(...args),
-            previewEdit: (...args: unknown[]) => previewEdit(...args),
-            confirmEdit: (...args: unknown[]) => confirmEdit(...args),
+            create: (user: unknown, org: unknown, body: unknown) =>
+              create(user, organizationHeader(org), createStaffRole(body)),
+            previewEdit: (user: unknown, org: unknown, role: unknown, body: unknown) =>
+              previewEdit(user, organizationHeader(org), uuid(role), editStaffRolePermissions(body)),
+            confirmEdit: (user: unknown, org: unknown, role: unknown, body: unknown) =>
+              confirmEdit(user, organizationHeader(org), uuid(role), confirmStaffRoleEdit(body)),
           },
         },
       ],

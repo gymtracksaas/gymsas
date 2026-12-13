@@ -3,7 +3,8 @@ import { Injectable } from '@nestjs/common';
 import { asc, eq, sql } from 'drizzle-orm';
 import type { AuthenticatedUser } from '../auth/auth-user.js';
 import { CustomerDomainError, type CustomerErrorCode } from '../customer-domain/errors/customer-domain.error.js';
-import { readCustomerScope, withCustomerWrite } from '../customer-domain/scope/customer-scope.js';
+import { deferredInput, readCustomerScope, withCustomerWrite } from '../customer-domain/scope/customer-scope.js';
+import { uuid } from '../customer-domain/validation/scalars.js';
 import { DatabaseService } from '../database/database.service.js';
 import { sites } from '../database/schema/sites.schema.js';
 
@@ -44,16 +45,21 @@ export class SitesService {
     });
   }
 
-  save(user: AuthenticatedUser, organizationHeader: unknown, siteId: string | null, input: { name: string; timezone?: string }) {
+  save(user: AuthenticatedUser, organizationHeader: unknown, rawSiteId: unknown, input: () => { name: string; timezone?: string }) {
+    const deferred = deferredInput(() => ({
+      siteId: rawSiteId === undefined || rawSiteId === null ? null : uuid(rawSiteId),
+      input: input(),
+    }));
     return withCustomerWrite(this.database, user, { organizationHeader, resource: 'sites' },
       async (tx, scope) => {
+        const { siteId, input: parsed } = deferred.value();
         const [row] = await tx.execute<{ result: SaveResult }>(sql`
           SELECT private.owner_save_site(${scope.organizationId}::uuid, ${siteId}::uuid,
-            ${input.name}::text, ${input.timezone ?? null}::text) AS result
+            ${parsed.name}::text, ${parsed.timezone ?? null}::text) AS result
         `);
         if (!row?.result) throw new CustomerDomainError('INTERNAL_ERROR');
         if (row.result.state === 'saved') return row.result.site;
         throw new CustomerDomainError(saveErrors[row.result.state]);
-      });
+      }, deferred.validate);
   }
 }

@@ -8,6 +8,7 @@ import {
   type PermissionKey,
 } from '../../authorization/permission-catalog.js';
 import { RbacRolloutState } from '../../authorization/rbac-rollout.js';
+import { CredentialGateReadException, CredentialGateService } from '../../auth/credential-gate.service.js';
 import type {
   DatabaseService,
   DatabaseTransaction,
@@ -22,6 +23,7 @@ import {
 import { runObservedDatabaseTransaction } from '../../telemetry/telemetry.database.js';
 import { acquireOrganizationMutex } from '../../admin-provisioning/organization-write-lock.js';
 import { CustomerDomainError } from '../errors/customer-domain.error.js';
+import { translateCustomerDatabaseError } from '../errors/database-errors.js';
 import { organizationHeader, uuid } from '../validation/scalars.js';
 
 export type CustomerResource =
@@ -304,7 +306,10 @@ function assertCrossResourceCoGrants(
   operation: CustomerOperation,
   rollout: RbacRolloutState,
 ): void {
-  for (const coGrant of operation.alsoRequireAcross ?? []) {
+  const coGrants = typeof operation.alsoRequireAcross === 'function'
+    ? operation.alsoRequireAcross()
+    : operation.alsoRequireAcross;
+  for (const coGrant of coGrants ?? []) {
     assertCustomerCoGrant(scope, coGrant, rollout);
   }
 }
@@ -332,10 +337,30 @@ export function customerPredicate(
  * route claim a permission it does not own. A co-grant therefore names the
  * resource that owns its permission.
  */
+export function deferredInput<T>(parse: () => T): {
+  validate: () => void;
+  value: () => T;
+} {
+  let parsed = false;
+  let result: T;
+  return {
+    validate() {
+      if (parsed) return;
+      result = parse();
+      parsed = true;
+    },
+    value() {
+      if (!parsed) throw new Error('Input accessed before credential validation');
+      return result;
+    },
+  };
+}
+
 export type CustomerOperation = {
   organizationHeader: unknown;
   resource: CustomerResource;
   siteId?: unknown;
+  resolveSiteId?: () => unknown;
   /**
    * The exact catalogue action this route enforces. Only a route that declares
    * one can ever be reached by a custom role; omitting it denies custom roles.
@@ -370,7 +395,9 @@ export type CustomerOperation = {
    * reads and writes alike: it always authorizes reading the other resource's
    * rows for this operation.
    */
-  alsoRequireAcross?: readonly CustomerPermissionCoGrant[];
+  alsoRequireAcross?:
+    | readonly CustomerPermissionCoGrant[]
+    | (() => readonly CustomerPermissionCoGrant[]);
   /**
    * Custom-role rollout gate. Omitting it is the disabled state, so a route
    * that does not opt in denies every custom principal.
@@ -382,10 +409,12 @@ function operationIdentity(
   operation: CustomerOperation,
 ) {
   if (!user) throw new CustomerDomainError('UNAUTHENTICATED');
+  const rawSiteId = operation.resolveSiteId ? operation.resolveSiteId() : operation.siteId;
   return {
+    user,
     authUserId: uuid(user.id),
     organizationId: organizationHeader(operation.organizationHeader),
-    siteId: operation.siteId === undefined ? undefined : uuid(operation.siteId),
+    siteId: rawSiteId === undefined ? undefined : uuid(rawSiteId),
   };
 }
 
@@ -408,9 +437,20 @@ export async function withCustomerRead<T>(
   user: AuthenticatedUser | undefined,
   operation: CustomerOperation,
   work: (tx: DatabaseTransaction, scope: CustomerScope) => Promise<T>,
+  validate?: () => void,
 ): Promise<T> {
-  const identity = operationIdentity(user, operation);
-  return database.withIdentity(identity.authUserId, (tx) => readAuthorizedScope(tx, identity, operation, work));
+  if (!user) throw new CustomerDomainError('UNAUTHENTICATED');
+  return new CredentialGateService(database).withAllowedIdentityRead(
+    user,
+    async (tx) => {
+      validate?.();
+      return readAuthorizedScope(tx, operationIdentity(user, operation), operation, work);
+    },
+  ).catch(maskGateDenial);
+}
+
+function maskGateDenial(error: unknown): never {
+  throw error instanceof CredentialGateReadException ? translateCustomerDatabaseError(error) : error;
 }
 
 export async function readCustomerScope<T>(
@@ -461,10 +501,13 @@ export async function withCustomerWrite<T>(
   user: AuthenticatedUser | undefined,
   operation: CustomerOperation,
   work: (tx: DatabaseTransaction, scope: CustomerScope) => Promise<T>,
+  validate?: () => void,
 ): Promise<T> {
-  const identity = operationIdentity(user, operation);
+  if (!user) throw new CustomerDomainError('UNAUTHENTICATED');
   const rollout = operation.rbacRollout ?? RbacRolloutState.disabled();
-  return database.withIdentityWrite(identity.authUserId, async (tx) => {
+  return new CredentialGateService(database).withAllowedIdentityWrite(user, async (tx) => {
+    validate?.();
+    const identity = operationIdentity(user, operation);
     await acquireOrganizationMutex(tx, identity.organizationId);
     const scope = await resolveScope(
       tx,
@@ -497,5 +540,5 @@ export async function withCustomerWrite<T>(
     // their own resources. Denied before any write work runs.
     assertCrossResourceCoGrants(scope, operation, rollout);
     return work(tx, scope);
-  });
+  }).catch(maskGateDenial);
 }

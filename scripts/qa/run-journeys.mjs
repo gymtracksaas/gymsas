@@ -76,7 +76,7 @@ const buildSpawnEnv = {
   SENTRY_ORG: '',
   SENTRY_PROJECT: '',
 };
-const env = { ...journeyEnvironment(process.env), ...publicConfig, E2E_ENVIRONMENT: 'isolated', E2E_START_SERVERS: '0', E2E_WEB_BASE_URL: 'http://127.0.0.1:5600', E2E_API_BASE_URL: 'http://127.0.0.1:5601', E2E_ARTIFACT_ROOT: output, GYMTRACK_E2E_APP_ROOT: appRoot, GYMTRACK_E2E_EVIDENCE: record ? 'record' : 'off' };
+const env = { ...journeyEnvironment(process.env), ...(process.env.GYMTRACK_PERF_JOURNEY === "1" ? { GYMTRACK_PERF_JOURNEY: "1" } : {}), ...publicConfig, E2E_ENVIRONMENT: 'isolated', E2E_START_SERVERS: '0', E2E_WEB_BASE_URL: 'http://127.0.0.1:5600', E2E_API_BASE_URL: 'http://127.0.0.1:5601', E2E_ARTIFACT_ROOT: output, GYMTRACK_E2E_APP_ROOT: appRoot, GYMTRACK_E2E_EVIDENCE: record ? 'record' : 'off' };
 mkdirSync(output, { recursive: true });
 if (existsSync(join(output, 'manifest.json'))) throw new Error('Use a new output directory for each run.');
 const manifest = { startedAt: new Date().toISOString(), source, appRoot, testRoot: root, node: process.version, pnpm: '11.15.0', platform: process.platform, args, record, ephemeralPorts, exitCode: null, summary: null, phases: [], cleanup: 'pending', failureCause: 'unclassified; inspect report and server logs' };

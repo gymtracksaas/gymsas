@@ -7,12 +7,19 @@ import { AdminAuditService } from '../admin-provisioning/admin-audit.service.js'
 import { DatabaseService } from '../database/database.service.js';
 import { CustomerDomainError } from '../customer-domain/errors/customer-domain.error.js';
 import { translateCustomerDatabaseError } from '../customer-domain/errors/database-errors.js';
-import { withCustomerWrite } from '../customer-domain/scope/customer-scope.js';
+import { deferredInput, withCustomerWrite } from '../customer-domain/scope/customer-scope.js';
+import { uuid } from '../customer-domain/validation/scalars.js';
 import { bindStaffAdminScope } from '../staff/staff-scope.js';
 import type { StaffRoleDefinition } from './staff-roles.contracts.js';
 import type { StaffRoleEditPreview } from './staff-roles.contracts.js';
 import { staffRolePermissions, staffRoles } from '../database/schema/staff-roles.schema.js';
-import { staffRolePermissionKeys, type CreateStaffRole } from './staff-roles.validation.js';
+import {
+  confirmStaffRoleEdit,
+  createStaffRole,
+  editStaffRolePermissions,
+  staffRolePermissionKeys,
+  type CreateStaffRole,
+} from './staff-roles.validation.js';
 
 /**
  * The role insert.
@@ -112,15 +119,17 @@ export class StaffRolesWriteService {
 
   async create(
     user: AuthenticatedUser,
-    organizationId: string,
-    input: CreateStaffRole,
+    organizationHeader: unknown,
+    body: unknown,
   ): Promise<StaffRoleDefinition> {
+    const deferred = deferredInput(() => createStaffRole(body));
     try {
       return await withCustomerWrite(
         this.database,
         user,
-        { organizationHeader: organizationId, resource: 'staff' },
+        { organizationHeader, resource: 'staff' },
         async (tx, scope) => {
+          const input: CreateStaffRole = deferred.value();
           const [inserted] = await tx.execute(
             staffRoleInsert(
               scope.organizationId,
@@ -167,6 +176,7 @@ export class StaffRolesWriteService {
             createdAt,
           };
         },
+        deferred.validate,
       );
     } catch (error) {
       // A concurrent create of the same normalized name in the same
@@ -176,9 +186,14 @@ export class StaffRolesWriteService {
     }
   }
 
-  async previewEdit(user: AuthenticatedUser, organizationId: string, roleId: string, permissions: string[]): Promise<StaffRoleEditPreview> {
+  async previewEdit(user: AuthenticatedUser, organizationHeader: unknown, rawRoleId: unknown, body: unknown): Promise<StaffRoleEditPreview> {
+    const deferred = deferredInput(() => ({
+      roleId: uuid(rawRoleId),
+      permissions: editStaffRolePermissions(body),
+    }));
     try {
-      return await withCustomerWrite(this.database, user, { organizationHeader: organizationId, resource: 'staff' }, async (tx, scope) => {
+      return await withCustomerWrite(this.database, user, { organizationHeader, resource: 'staff' }, async (tx, scope) => {
+      const { roleId, permissions } = deferred.value();
       // The impact query reads every membership governed by the role. The
       // staff directory policy only exposes rows for the transaction-scoped
       // organization the API has already verified, so bind it before reading.
@@ -212,15 +227,20 @@ export class StaffRolesWriteService {
         affectedStaff: snapshot.map((row) => ({ membershipId: row['membershipId'] as string, siteIds: row['siteIds'] as string[] })),
         intent,
         expiresAt: saved['expires_at'] };
-      });
+      }, deferred.validate);
     } catch (error) {
       throw translateCustomerDatabaseError(error);
     }
   }
 
-  async confirmEdit(user: AuthenticatedUser, organizationId: string, roleId: string, intent: string): Promise<StaffRoleDefinition> {
+  async confirmEdit(user: AuthenticatedUser, organizationHeader: unknown, rawRoleId: unknown, body: unknown): Promise<StaffRoleDefinition> {
+    const deferred = deferredInput(() => ({
+      roleId: uuid(rawRoleId),
+      intent: confirmStaffRoleEdit(body),
+    }));
     try {
-      return await withCustomerWrite(this.database, user, { organizationHeader: organizationId, resource: 'staff' }, async (tx, scope) => {
+      return await withCustomerWrite(this.database, user, { organizationHeader, resource: 'staff' }, async (tx, scope) => {
+      const { roleId, intent } = deferred.value();
       // Re-read the impact under the same verified staff scope used by preview;
       // otherwise RLS hides every row and the snapshot check would pass vacuously.
       await bindStaffAdminScope(tx, scope);
@@ -255,7 +275,7 @@ export class StaffRolesWriteService {
         resourceType: 'staff_role', resourceId: roleId, metadata: { revision: updated.editRevision, permissions: proposed } });
       return { id: updated.id, organizationId: updated.organizationId, name: updated.name, catalogVersion: updated.catalogVersion,
         permissions: proposed, createdAt: updated.createdAt.toISOString() };
-      });
+      }, deferred.validate);
     } catch (error) {
       throw translateCustomerDatabaseError(error);
     }

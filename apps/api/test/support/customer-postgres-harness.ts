@@ -59,6 +59,7 @@ export type CustomerPostgresHarness = {
 
 type CustomerPostgresOptions = {
   observer?: boolean;
+  trackPlanning?: boolean;
   throughVersion?: string;
   runtimeConnections?: number;
   isolation?: 'template' | 'cluster';
@@ -169,7 +170,7 @@ export async function startCustomerPostgres(
       initialized = true;
       pgRun('pg_ctl', [
         '-D', join(directory, 'data'), '-l', join(directory, 'server.log'),
-        '-o', `-h 127.0.0.1 -p ${port} -c fsync=off -c synchronous_commit=off -c full_page_writes=off -c shared_buffers=256MB -k "${directory}"`,
+        '-o', `-h 127.0.0.1 -p ${port} -c fsync=off -c synchronous_commit=off -c full_page_writes=off -c shared_buffers=256MB${options.trackPlanning ? ' -c shared_preload_libraries=pg_stat_statements -c pg_stat_statements.track_planning=on' : ''} -k "${directory}"`,
         '-w', 'start',
       ]);
     }

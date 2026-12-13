@@ -20,10 +20,12 @@ import {
 import {
   assertCustomerCoGrant,
   customerPredicate,
+  deferredInput,
   withCustomerWrite,
   type CustomerScope,
 } from '../customer-domain/scope/customer-scope.js';
-import { mergedMembershipDates } from '../customer-domain/validation/resources.js';
+import { createMembership, mergedMembershipDates, patchMembership } from '../customer-domain/validation/resources.js';
+import { uuid } from '../customer-domain/validation/scalars.js';
 import {
   DatabaseService,
   type DatabaseTransaction,
@@ -61,6 +63,10 @@ export async function activeMembershipMember(tx: DatabaseTransaction, scope: Cus
       id: customers.id,
       siteId: customers.siteId,
       status: customers.status,
+      firstName: customers.firstName,
+      lastName: customers.lastName,
+      phone: customers.phone,
+      memberNumber: customers.memberNumber,
     })
     .from(customers)
     .where(
@@ -114,7 +120,7 @@ async function createScopedMembership(tx: DatabaseTransaction, scope: CustomerSc
 export async function insertScopedMembership(tx: DatabaseTransaction, scope: CustomerScope, input: CreateMembership) {
   const values = membershipInsert(scope.organizationId, input);
 
-  const [inserted] = await tx.execute(sql`
+  const [inserted] = await tx.execute<typeof memberships.$inferSelect>(sql`
     INSERT INTO app.memberships (
       organization_id,
       site_id,
@@ -133,30 +139,22 @@ export async function insertScopedMembership(tx: DatabaseTransaction, scope: Cus
       ${values.endDate},
       ${values.status}
     )
-    RETURNING id
+    RETURNING id, organization_id AS "organizationId", site_id AS "siteId",
+      customer_id AS "customerId", membership_plan_id AS "membershipPlanId",
+      start_date AS "startDate", end_date AS "endDate", price_minor AS "priceMinor",
+      interval_months AS "intervalMonths", calendar_rule_id AS "calendarRuleId",
+      currency, status, created_at AS "createdAt", updated_at AS "updatedAt"
   `);
 
-  const membershipId = inserted?.['id'];
-
-  if (typeof membershipId !== 'string') {
+  if (!inserted || inserted.organizationId !== scope.organizationId || inserted.siteId !== input.siteId) {
     throw new CustomerDomainError('INTERNAL_ERROR');
   }
-
-  const [row] = await tx
-    .select()
-    .from(memberships)
-    .where(
-      and(
-        customerPredicate(scope, memberships),
-        eq(memberships.id, membershipId),
-      ),
-    );
-
-  if (!row) {
-    throw new CustomerDomainError('INTERNAL_ERROR');
-  }
-
-  return row;
+  return {
+    ...inserted,
+    priceMinor: BigInt(inserted.priceMinor),
+    createdAt: new Date(inserted.createdAt),
+    updatedAt: new Date(inserted.updatedAt),
+  };
 }
 
 async function assertAgreementCorrection(
@@ -224,15 +222,16 @@ export class MembershipsWriteService {
 
   async create(
     user: AuthenticatedUser,
-    organizationId: string,
-    input: CreateMembership,
+    organizationHeader: unknown,
+    body: unknown,
   ): Promise<Membership> {
+    const deferred = deferredInput(() => createMembership(body));
     try {
       return await withCustomerWrite(
         this.database,
         user,
         {
-          organizationHeader: organizationId,
+          organizationHeader,
           resource: 'memberships',
           permission: 'memberships.create',
           alsoRequire: 'memberships.read',
@@ -241,9 +240,10 @@ export class MembershipsWriteService {
             { resource: 'membership-plans', permission: 'plans.read' },
           ],
           rbacRollout: this.rbacRollout,
-          siteId: input.siteId,
+          resolveSiteId: () => deferred.value().siteId,
         },
-        (tx, scope) => createScopedMembership(tx, scope, input),
+        (tx, scope) => createScopedMembership(tx, scope, deferred.value()),
+        deferred.validate,
       );
     } catch (error) {
       throw translateCustomerDatabaseError(error);
@@ -252,22 +252,27 @@ export class MembershipsWriteService {
 
   async patch(
     user: AuthenticatedUser,
-    organizationId: string,
-    membershipId: string,
-    patch: PatchMembership,
+    organizationHeader: unknown,
+    rawMembershipId: unknown,
+    body: unknown,
   ): Promise<Membership> {
+    const deferred = deferredInput(() => ({
+      membershipId: uuid(rawMembershipId),
+      patch: patchMembership(body),
+    }));
     try {
       return await withCustomerWrite(
         this.database,
         user,
         {
-          organizationHeader: organizationId,
+          organizationHeader,
           resource: 'memberships',
           permission: 'memberships.update',
           alsoRequire: 'memberships.read',
           rbacRollout: this.rbacRollout,
         },
         async (tx, scope) => {
+          const { membershipId, patch } = deferred.value();
           // The locked read carries the same site scope as the update itself:
           // an Owner reaches every site of the organization, every other role
           // only its assigned sites. A membership outside that scope is not
@@ -369,6 +374,7 @@ export class MembershipsWriteService {
 
           return toMembership(updated);
         },
+        deferred.validate,
       );
     } catch (error) {
       throw translateCustomerDatabaseError(error);

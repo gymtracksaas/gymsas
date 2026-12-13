@@ -17,6 +17,10 @@ const LOOPBACK_ORIGIN = /^http:\/\/127\.0\.0\.1:\d+$/;
 const RUNTIME_SUPABASE_COOKIE = "gymtrack_runtime_supabase_url";
 
 export default async function proxy(request: NextRequest) {
+  const requestId = (process.env.GYMTRACK_TRACE_SIGNING_KEY?.trim().length ?? 0) >= 32
+    ? crypto.randomUUID()
+    : undefined;
+  if (requestId) request.headers.set("x-gymtrack-web-id", requestId);
   let supabaseResponse = NextResponse.next({ request });
 
   const runtimeSupabaseUrl = process.env.GYMTRACK_SUPABASE_URL?.trim();
@@ -30,6 +34,7 @@ export default async function proxy(request: NextRequest) {
     ) {
       response.cookies.set(RUNTIME_SUPABASE_COOKIE, loopbackOverride, { path: "/", sameSite: "lax", httpOnly: false });
     }
+    if (requestId) response.headers.set("x-gymtrack-web-id", requestId);
     return response;
   };
 

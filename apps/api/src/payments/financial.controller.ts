@@ -9,7 +9,7 @@ import {
 } from '@nestjs/common';
 import type { Request } from 'express';
 import type { AuthenticatedUser } from '../auth/auth-user.js';
-import { CredentialGateExempt } from '../auth/auth.module.js';
+import { CredentialGateExempt, CredentialGateInTransaction } from '../auth/auth.module.js';
 import { CurrentUser } from '../auth/current-user.decorator.js';
 import { CustomerDomainHttp } from '../customer-domain/contracts/customer-http.decorator.js';
 import {
@@ -22,7 +22,7 @@ import {
 } from '../customer-domain/validation/query.js';
 import { FinancialReadService } from './financial-read.service.js';
 import { FinancialWriteService } from './financial-write.service.js';
-import { createPeriod, financialQuery, paymentsQuery, idempotencyKey } from './validation.js';
+import { financialQuery, paymentsQuery } from './validation.js';
 
 @CustomerDomainHttp()
 @Controller('membership-periods')
@@ -71,6 +71,7 @@ export class MembershipPeriodsController {
     }), true);
   }
 
+  @CredentialGateInTransaction()
   @Post()
   create(
     @CurrentUser() user: AuthenticatedUser,
@@ -78,12 +79,7 @@ export class MembershipPeriodsController {
     @Headers('idempotency-key') key: unknown,
     @Body() body: unknown,
   ) {
-    return this.writes.period(
-      user,
-      organizationHeader(org),
-      idempotencyKey(key),
-      createPeriod(body),
-    );
+    return this.writes.period(user, org, key, body);
   }
 }
 

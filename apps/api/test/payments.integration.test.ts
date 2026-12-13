@@ -430,7 +430,7 @@ describe('period generation through HTTP and restricted PostgreSQL', () => {
               { id: f.atlasOwner },
               f.atlas,
               sameKey || index === 0 ? commandKey : key(),
-              { membershipId, periodIndex: 0, exemptReason: null },
+              { membershipId, periodIndex: 0 },
             ),
           ),
         );
