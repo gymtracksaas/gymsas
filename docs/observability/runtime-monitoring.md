@@ -28,8 +28,9 @@ exceeds its budget. It also checks that six member filter and paging actions
 make six `/members` reads, that a member edit sends one `PATCH`, and that direct
 login skips `/start`.
 
-The revenue ledger is one `/payments` read: the Owner check uses that read's
-own workspace, and a non-Owner gets the refusal without any ledger rows.
+The revenue ledger is one `/payments?view=ledger` read. The API refuses that
+view to every non-Owner before reading a payment row, so the single request
+never retrieves revenue for a role the screen would refuse.
 
 Three retained follow-up reads are deliberate:
 

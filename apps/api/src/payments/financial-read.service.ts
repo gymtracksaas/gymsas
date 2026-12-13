@@ -754,6 +754,8 @@ export class FinancialReadService {
       return await this.credentialGate.withAllowedIdentityRead(user, async (tx) => {
         const { organizationId, query } = input();
         const scope = await resolveScope(tx, user.id, organizationId);
+        if (query.view === 'ledger' && scope.role !== 'owner')
+          throw new CustomerDomainError('FORBIDDEN');
         assertCustomerPermission(
           scope,
           {
