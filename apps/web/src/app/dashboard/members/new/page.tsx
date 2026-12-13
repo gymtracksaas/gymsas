@@ -28,6 +28,12 @@ export default async function NewMemberPage({ searchParams }: { searchParams: Pr
   }
   const organization = result.context.organizations.find((item) => item.id.toLowerCase() === organizationId.toLowerCase());
   if (!organization) return <MemberFailure failure="forbidden" />;
+  const workspace = {
+    user: result.context.user,
+    organization,
+    organizationCount: result.context.organizations.length,
+    platformAdmin: result.context.platformAdmin,
+  };
   const sites = organization.sites;
   // Direct-URL guard with the same capability the list link and the API
   // enforce: only an active context whose role carries members.create renders
@@ -51,7 +57,7 @@ export default async function NewMemberPage({ searchParams }: { searchParams: Pr
 
   if (unavailableReason !== null) {
     return (
-      <MembersWorkspace organization={organization} trail={trail}>
+      <MembersWorkspace organization={organization} workspace={workspace} trail={trail}>
         <section aria-labelledby="new-member-state-heading" className="flex flex-col gap-3">
           <h1
             className="text-3xl font-semibold tracking-tight break-words sm:text-4xl"
@@ -73,7 +79,7 @@ export default async function NewMemberPage({ searchParams }: { searchParams: Pr
   }
 
   return (
-    <MembersWorkspace organization={organization} trail={trail}>
+    <MembersWorkspace organization={organization} workspace={workspace} trail={trail}>
       <section aria-labelledby="new-member-heading" className="flex flex-col gap-3">
         <h1
           className="text-3xl font-semibold tracking-tight break-words sm:text-4xl"

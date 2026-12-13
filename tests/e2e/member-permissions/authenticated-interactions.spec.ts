@@ -289,7 +289,7 @@ for (const [role, fixture] of [
   ["denied", JOURNEY_FIXTURES.owner],
   ["credential-gated", JOURNEY_FIXTURES.owner],
 ] as const) {
-  test(`${role} dashboard and ledger dispatch no revenue requests`, async ({ page, traffic }) => {
+  test(`${role} dashboard dispatches no revenue requests and the ledger never renders revenue`, async ({ page, traffic }) => {
     const summaryBefore = traffic.count(watchedPaths.summary);
     const overviewBefore = traffic.count(watchedPaths.overview);
     const ledgerBefore = traffic.count(watchedPaths.ledger);
@@ -317,13 +317,18 @@ for (const [role, fixture] of [
         }
       }
       expect(traffic.count(watchedPaths.overview) - overviewBefore).toBe(role === "Manager" ? 1 : 0);
+      if (role === "denied") traffic.responses.set(watchedPaths.ledger, { status: 403, body: { code: "FORBIDDEN" } });
+      if (role === "credential-gated") traffic.responses.set(watchedPaths.ledger, { status: 403, body: { code: "CREDENTIAL_REVOKED" } });
       await page.goto(`/dashboard/payments?organization=${fixture.organizationId}`);
+      if (role !== "credential-gated") await expect(page.getByRole("heading", { name: "Accès refusé" })).toBeVisible();
       await expect(page.getByRole("heading", { name: "Caisse", exact: true })).toBeHidden();
+      await expect(page.getByRole("table")).toHaveCount(0);
       expect(traffic.count(watchedPaths.summary)).toBe(summaryBefore);
-      expect(traffic.count(watchedPaths.ledger)).toBe(ledgerBefore);
+      expect(traffic.count(watchedPaths.ledger) - ledgerBefore, "the ledger read carries its own Owner check").toBeLessThanOrEqual(1);
     } finally {
       traffic.responses.delete(watchedPaths.context);
       traffic.responses.delete(watchedPaths.onboarding);
+      traffic.responses.delete(watchedPaths.ledger);
     }
   });
 }

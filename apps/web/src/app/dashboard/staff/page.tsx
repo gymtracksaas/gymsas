@@ -62,7 +62,7 @@ export default async function StaffPage({ searchParams }: { searchParams: Promis
     : null;
 
   return (
-    <WorkspaceShell organization={result.organization} trail={[{ label: "Staff" }]}>
+    <WorkspaceShell organization={result.organization} workspace={result.workspace} trail={[{ label: "Staff" }]}>
       <PageHeader
         description={
           readOnly
@@ -89,11 +89,6 @@ export default async function StaffPage({ searchParams }: { searchParams: Promis
         <Card className="gap-3 rounded-2xl p-5">
           <section aria-labelledby="cash-pin-heading" className="flex flex-col gap-3">
             <h2 className="text-lg font-semibold" id="cash-pin-heading">Payment PIN</h2>
-            <p className="text-sm leading-relaxed text-muted-foreground">
-              {result.organization.cashPinRequired
-                ? "Cash collections and corrections currently require the collector's personal 4-digit PIN. Staff without a configured PIN are asked to set one first."
-                : "Cash collections do not require a PIN. Turn the PIN on so every collector must confirm their personal 4-digit code."}
-            </p>
             <CashPinToggle cashPinRequired={result.organization.cashPinRequired} organizationId={result.organizationId} />
           </section>
         </Card>

@@ -57,7 +57,7 @@ export default async function DeadlinesPage({ searchParams }: { searchParams: Pr
   const reminderKind = filters.view === "expired" ? "expired" : filters.view === "overdue" ? "overdue" : "expiring";
 
   return (
-    <WorkspaceShell organization={organization} trail={[{ label: "Échéances" }]}>
+    <WorkspaceShell organization={organization} workspace={result.workspace} trail={[{ label: "Échéances" }]}>
       <CheckoutWorkspace capabilities={checkoutCapabilities(organization)} key={organizationId}>
       <section lang="fr-MA" aria-labelledby="deadlines-heading" className="flex flex-col gap-5">
         <PageHeader

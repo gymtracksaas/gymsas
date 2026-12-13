@@ -14,7 +14,7 @@ const hooks = registerHooks({
       : nextResolve(specifier, context);
   },
 });
-const { resolveSelectedOrganization, selectedOrganization, selectedOwnerOrganization, selectedOwnerRead } =
+const { resolveSelectedOrganization, selectedOrganization, selectedOwnerRead } =
   await import("./selected-organization.ts");
 hooks.deregister();
 
@@ -81,16 +81,4 @@ test("Owner reads without a selection route through live context before any read
   await assert.rejects(selectedOwnerRead(undefined, path, context(owner, staff), neverRead), { message: "/select-organization" });
   await assert.rejects(selectedOwnerRead([ORG, ORG], path, context(owner), neverRead), { message: `${path}?organization=${owner.id}` });
   await assert.rejects(selectedOwnerRead(undefined, path, context(), neverRead), { message: "/no-access" });
-});
-
-test("revenue Owner pages gate on live context before any read", async () => {
-  const request = context(owner, staff);
-  assert.deepEqual(await selectedOwnerOrganization(owner.id.toUpperCase(), path, request), {
-    organizationId: owner.id,
-    organization: owner,
-  });
-  assert.deepEqual(await selectedOwnerOrganization(staff.id, path, request), { failure: "forbidden" });
-  await assert.rejects(selectedOwnerOrganization([owner.id, staff.id], path, request), {
-    message: "/select-organization",
-  });
 });

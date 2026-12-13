@@ -85,7 +85,7 @@ export default async function MembersPage({ searchParams }: { searchParams: Prom
     : null;
   const filters = { q: q || undefined, siteId: siteId || undefined, status: status || undefined };
   return (
-    <MembersWorkspace organization={organization}>
+    <MembersWorkspace organization={organization} workspace={result.workspace}>
       <CheckoutWorkspace capabilities={checkoutCapabilities(organization, "en")}>
       <PageHeader
         actions={

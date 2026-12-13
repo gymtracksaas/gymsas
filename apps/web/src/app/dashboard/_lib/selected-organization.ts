@@ -46,20 +46,6 @@ export async function resolveSelectedOrganization(
   return organization ? { organization } : { failure: "forbidden" };
 }
 
-export async function selectedOwnerOrganization(
-  organization: string | string[] | undefined,
-  path: string,
-  request: ContextReader,
-): Promise<{ organizationId: string; organization: MeContextOrganization } | SelectionFailure> {
-  const organizations = await readOrganizations(request);
-  if (!organizations) return { failure: "unavailable" };
-  if (!organizations.length) redirect("/no-access");
-  if (typeof organization !== "string") redirectToSelection(path, organizations);
-  const selected = findOrganization(organizations, organization);
-  if (selected?.role !== "owner") return { failure: "forbidden" };
-  return { organizationId: selected.id, organization: selected };
-}
-
 const UUID_PATTERN = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
 
 export async function selectedOwnerRead<T>(

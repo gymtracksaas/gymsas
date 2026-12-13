@@ -7,11 +7,22 @@ import { FIXTURE_PASSWORD } from "./local-auth-server.ts";
 import { JOURNEY_FIXTURES, JOURNEY_SITES, LOCAL_WEB_URL } from "./local-harness.ts";
 
 type Completion = { method: string; path: string; status: number };
+type ApiEvent = { phase: "start" | "end"; path: string };
 
-const test = journeyTest.extend<{}, { completions: Completion[] }>({
+const test = journeyTest.extend<{}, { completions: Completion[]; events: ApiEvent[] }>({
   completions: [[], { scope: "worker" }],
-  webApiResponseCompletion: [async ({ completions }, use) => {
-    await use((completion) => { completions.push(completion); });
+  events: [[], { scope: "worker" }],
+  webApiResponseStatus: [async ({ events }, use) => {
+    await use(({ path }) => {
+      events.push({ phase: "start", path });
+      return undefined;
+    });
+  }, { scope: "worker" }],
+  webApiResponseCompletion: [async ({ completions, events }, use) => {
+    await use((completion) => {
+      completions.push(completion);
+      events.push({ phase: "end", path: completion.path });
+    });
   }, { scope: "worker" }],
 });
 
@@ -91,7 +102,7 @@ async function open(page: Page, path: string, heading: string | RegExp): Promise
   await expect(page.getByRole("heading", { level: 1, name: heading }).first()).toBeVisible();
 }
 
-test("each staff screen stays inside its request budget", async ({ page, acceptance, completions }, testInfo) => {
+test("each staff screen stays inside its request budget", async ({ page, acceptance, completions, events }, testInfo) => {
   const { memberId, planId, membershipId, stamp } = seed(acceptance);
   await signIn(page, owner);
   await expect.poll(() => completions.some(({ path }) => pathOnly(path) === "/dashboard-overview"), { timeout: 30_000 }).toBe(true);
@@ -105,7 +116,7 @@ test("each staff screen stays inside its request budget", async ({ page, accepta
     { path: `/dashboard/plans/${planId}/edit`, heading: "Edit membership plan", budget: ["GET /membership-plans/:id"] },
     { path: "/dashboard/memberships", heading: "Memberships", budget: ["GET /memberships"] },
     { path: `/dashboard/memberships/${membershipId}`, heading: "Membership details", budget: ["GET /memberships/:id"] },
-    { path: "/dashboard/payments", heading: "Caisse", budget: ["GET /v1/me/context", "GET /payments"] },
+    { path: "/dashboard/payments", heading: "Caisse", budget: ["GET /payments"] },
     { path: "/dashboard/deadlines", heading: "Échéances", budget: ["GET /membership-deadlines"] },
     { path: "/dashboard/staff", heading: "Staff", budget: ["GET /staff", "GET /staff-roles"] },
     { path: "/dashboard/roles", heading: "Roles", budget: ["GET /staff-roles"] },
@@ -128,7 +139,13 @@ test("each staff screen stays inside its request budget", async ({ page, accepta
       expect(labels.length, `${screen.path} stays inside its request budget: ${labels.join(", ")}`).toBeLessThanOrEqual(screen.budget.length);
     }
 
+    const eventStart = events.length;
     const { calls: dashboardCalls, visibleMs } = await measure(completions, page, "/dashboard", owner.organizationName!, "/dashboard-overview");
+    const dashboardEvents = events.slice(eventStart);
+    const overviewStarted = dashboardEvents.findIndex(({ phase, path }) => phase === "start" && pathOnly(path) === "/dashboard-overview");
+    const contextEnded = dashboardEvents.findIndex(({ phase, path }) => phase === "end" && path.startsWith(CONTEXT));
+    expect(overviewStarted, "the dashboard overview starts").toBeGreaterThanOrEqual(0);
+    expect(overviewStarted, "the dashboard overview starts before the context read finishes").toBeLessThan(contextEnded);
     measurements.push({
       screen: "/dashboard",
       pass,

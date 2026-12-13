@@ -28,13 +28,19 @@ exceeds its budget. It also checks that six member filter and paging actions
 make six `/members` reads, that a member edit sends one `PATCH`, and that direct
 login skips `/start`.
 
-Three retained context reads are deliberate:
+The revenue ledger is one `/payments` read: the Owner check uses that read's
+own workspace, and a non-Owner gets the refusal without any ledger rows.
 
-- **Revenue ledger:** checks Owner on live context before sending any
-  `/payments` request.
-- **Dashboard:** needs the organization count, platform-admin and onboarding
-  state. Its overview carries revenue sections and is never dispatched before
-  the role is verified.
+Two retained follow-up reads are deliberate:
+
+- **Dashboard:** reads context for the organization count, platform-admin,
+  onboarding and credential state. With an explicit `organization`, the
+  overview starts alongside that read. The API authorizes each overview
+  section, and the page renders only the sections the verified context grants;
+  if the context refuses, or grants no widget, the overview is aborted. Login
+  without a selection keeps the sequential path, so staff without dashboard
+  grants dispatch no overview there. The budget test asserts that the overview
+  starts before the context read finishes.
 - **Staff:** reads role options only after the staff read confirms an active
   Owner.
 

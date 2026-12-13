@@ -49,6 +49,7 @@ export default async function RoleDetailPage({
   return (
     <WorkspaceShell
       organization={selection.organization}
+      workspace={selection.result.workspace}
       trail={[{ label: "Roles", href: rolesHref }, { label: "Role details" }]}
     >
       <section aria-labelledby="role-detail-heading" className="flex flex-col gap-3">

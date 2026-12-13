@@ -49,6 +49,7 @@ export default async function PlanDetailPage({ params, searchParams }: {
 
   return <WorkspaceShell
     organization={result.organization}
+    workspace={result.workspace}
     trail={[{ label: "Plans", href: plansHref }, { label: "Plan details" }]}
   >
     <section aria-labelledby="plan-heading" className="flex flex-col gap-3">

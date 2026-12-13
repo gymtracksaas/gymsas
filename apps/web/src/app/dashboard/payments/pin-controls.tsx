@@ -1,17 +1,16 @@
 "use client";
 
 import { useState, useTransition } from "react";
-import { useRouter } from "next/navigation";
 import { Button } from "@/components/ui/button";
 import { resetStaffCashPin, setCashPinPolicy } from "./pin-actions";
 
 const CATCH_ALL_MESSAGE = "The operation is unavailable. Check your access and try again.";
 
-export function CashPinToggle({ organizationId, cashPinRequired }: {
+export function CashPinToggle({ organizationId, cashPinRequired: initialRequired }: {
   organizationId: string;
   cashPinRequired: boolean;
 }) {
-  const router = useRouter();
+  const [cashPinRequired, setCashPinRequired] = useState(initialRequired);
   const [pending, startTransition] = useTransition();
   const [notice, setNotice] = useState("");
   function toggle() {
@@ -21,17 +20,22 @@ export function CashPinToggle({ organizationId, cashPinRequired }: {
       try {
         const result = await setCashPinPolicy(organizationId, next);
         if (!result.ok) return setNotice(result.message);
+        setCashPinRequired(result.data.cashPinRequired);
         setNotice(result.data.cashPinRequired === next
           ? next ? "Cash collections now require the 4-digit PIN." : "Cash collections no longer require a PIN."
-          : "The setting changed elsewhere. Reload Staff to see the current state.");
-        router.refresh();
+          : "The setting changed elsewhere. This page now shows the current state.");
       } catch {
         setNotice(CATCH_ALL_MESSAGE);
       }
     });
   }
   return (
-    <div className="flex min-w-0 flex-col items-start gap-2">
+    <div className="flex min-w-0 flex-col items-start gap-3">
+      <p className="text-sm leading-relaxed text-muted-foreground">
+        {cashPinRequired
+          ? "Cash collections and corrections currently require the collector's personal 4-digit PIN. Staff without a configured PIN are asked to set one first."
+          : "Cash collections do not require a PIN. Turn the PIN on so every collector must confirm their personal 4-digit code."}
+      </p>
       <Button className="min-h-11" disabled={pending} type="button" variant="outline" onClick={toggle}>
         {cashPinRequired ? "Turn payment PIN off" : "Turn payment PIN on"}
       </Button>

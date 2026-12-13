@@ -3,7 +3,7 @@
 import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
 
-import { createCustomerApiRequester, requestCustomerApi } from "@/lib/api/customer-api";
+import { createCustomerApiRequester, requestCustomerApi, type CustomerApiRequester } from "@/lib/api/customer-api";
 import type { MeContextOrganization } from "@/lib/api/me-context";
 import { canCreateMemberAtSite, memberDetailHref, memberFailureMessage, memberResponseValidator, type Member } from "./contracts";
 import { registerCollectBody, registerCollectFields, registerCollectFailureMessage, registerCollectValidator, type RegisterCollectResult } from "./register-contract";
@@ -81,29 +81,22 @@ export async function registerAndCollectAction(state: RegisterCollectFormState, 
   const fields = registerCollectFields(data);
   if (!fields) return { message: "Enter the member details, choose a site and a plan, and retry." };
 
-  const denial: { reason: "access" | "cash" } = { reason: "access" };
-  const result = await requestCustomerApi<RegisterCollectResult>({
+  const request = createCustomerApiRequester();
+  const result = await request.mutate<RegisterCollectResult>({
     path: "/members/register-and-collect",
     organizationId: fields.organizationId,
     method: "POST",
     idempotencyKey: fields.idempotencyKey,
     body: registerCollectBody(fields),
     validateResponse: registerCollectValidator(fields.organizationId, fields.siteId),
-    authorizeOrganization: (organization) => {
-      if (!canCreateMemberAtSite(organization, fields.siteId)) return false;
-      if (organization.role === "custom" && !registerRoleAllows(organization)) {
-        denial.reason = "cash";
-        return false;
-      }
-      return true;
-    },
   });
   if (!result.ok) {
     if (result.failure === "uncertain-mutation") {
       return { message: REGISTER_UNCERTAIN_MESSAGE, outcomeUnknown: true };
     }
+    const denial = result.failure === "forbidden" ? await registerDenial(request, fields.organizationId, fields.siteId) : "access";
     const recovery = cashRecovery(result);
-    return { message: registerCollectFailureMessage(result.failure, result.code, denial.reason),
+    return { message: registerCollectFailureMessage(result.failure, result.code, denial),
       ...(result.code ? { code: result.code } : {}), ...(recovery ? { recovery } : {}) };
   }
 
@@ -115,6 +108,14 @@ export async function registerAndCollectAction(state: RegisterCollectFormState, 
     memberId: result.data.member.id,
     receipt: result.data.receipt,
   };
+}
+
+async function registerDenial(request: CustomerApiRequester, organizationId: string, siteId: string): Promise<"access" | "cash"> {
+  const context = await request.getContext();
+  if (!context.ok) return "access";
+  const organization = context.context.organizations.find((item) => item.id.toLowerCase() === organizationId.toLowerCase());
+  if (!organization || !canCreateMemberAtSite(organization, siteId)) return "access";
+  return organization.role === "custom" && !registerRoleAllows(organization) ? "cash" : "access";
 }
 
 function registerRoleAllows(organization: MeContextOrganization): boolean {

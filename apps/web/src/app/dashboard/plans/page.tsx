@@ -73,7 +73,7 @@ export default async function PlansPage({ searchParams }: { searchParams: Promis
   const canWrite = organization.role === "owner" && organization.status === "active";
 
   return (
-    <WorkspaceShell organization={organization} trail={[{ label: "Plans" }]}>
+    <WorkspaceShell organization={organization} workspace={result.workspace} trail={[{ label: "Plans" }]}>
       <PageHeader
         actions={
           canWrite ? (

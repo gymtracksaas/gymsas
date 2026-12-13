@@ -140,7 +140,6 @@ export default function CheckoutDialog({ capabilities, task, dismiss, onCloseAut
           setPinFallback(true);
           setCodeSaved(true);
           onCodeSaved?.();
-          router.refresh();
           if (task.kind === "code") {
             setDone(true);
             setNotice(dialogCopy.saved);

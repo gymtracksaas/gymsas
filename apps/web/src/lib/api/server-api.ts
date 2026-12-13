@@ -682,15 +682,26 @@ export async function tryRequestGymtrackDeadlineCsv(
   }
 }
 
-export async function requestGymtrackDashboardOverview(organizationId: string, identityId: string) {
+export async function requestGymtrackDashboardOverview(
+  organizationId: string,
+  identity: string | Promise<string | null>,
+  signal?: AbortSignal,
+) {
   const auth = await defaultResolveAuth();
-  if (auth.user?.id !== identityId) return null;
+  const userId = auth.user?.id;
+  if (!userId || (typeof identity === "string" && userId !== identity)) return null;
 
+  const timeout = AbortSignal.timeout(10_000);
   const result = await fetchGymtrackApi("/dashboard-overview", {
     organizationId,
     resolveAuth: async () => auth,
-  }, AbortSignal.timeout(10_000));
+  }, signal ? AbortSignal.any([signal, timeout]) : timeout);
   const { response } = result;
+  if (typeof identity !== "string" && await identity !== userId) {
+    result.trace?.("stream", response.status, "cancelled");
+    await response.body?.cancel();
+    return null;
+  }
   if (!response.body || response.headers.get("content-type")?.split(";", 1)[0] !== "application/x-ndjson") {
     result.trace?.("stream", response.status, "failed");
     await response.body?.cancel();

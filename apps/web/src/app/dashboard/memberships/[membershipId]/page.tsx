@@ -51,6 +51,7 @@ export default async function MembershipDetailPage({ params, searchParams }: { p
 
   return <WorkspaceShell
     organization={membershipResult.organization}
+    workspace={membershipResult.workspace}
     trail={[{ label: "Memberships", href: listHref }, { label: "Membership details" }]}
   >
     <section aria-labelledby="membership-heading" className="flex flex-col gap-3">

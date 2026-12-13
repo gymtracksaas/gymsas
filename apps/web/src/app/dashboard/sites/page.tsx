@@ -38,7 +38,7 @@ export default async function SitesPage({ searchParams }: {
   const sites = Promise.resolve(result);
 
   return (
-    <WorkspaceShell organization={selected} trail={[{ label: "Sites" }]}>
+    <WorkspaceShell organization={selected} workspace={result.workspace} trail={[{ label: "Sites" }]}>
       <SiteFormController key={organizationId} organizationId={organizationId}>
         <section id="sites-region" tabIndex={-1} aria-labelledby="sites-heading" className="flex flex-col gap-5">
           <PageHeader

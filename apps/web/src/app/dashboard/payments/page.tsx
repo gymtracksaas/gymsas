@@ -22,7 +22,7 @@ import { LiveFilterForm } from "../_components/live-filter-form";
 import { ListRowsSkeleton } from "../_components/loading-skeletons";
 import { Skeleton } from "@/components/ui/skeleton";
 import { WorkspaceShell } from "../_components/workspace-shell";
-import { selectedOwnerOrganization } from "@/app/dashboard/_lib/selected-organization";
+import { selectedOwnerRead } from "@/app/dashboard/_lib/selected-organization";
 import { ledgerFilters, ledgerHref, type LedgerFilters, type LedgerPayment, type LedgerSearchParams } from "./contracts";
 import { LEDGER_PAGE_SIZE, listPayments, PAYMENTS_PATH, resolveLedgerCollector } from "./data";
 import { LedgerCollectorCombobox } from "./collector-combobox";
@@ -39,23 +39,26 @@ interface PageParams {
 export default async function PaymentsPage({ searchParams }: PageParams) {
   const params = await searchParams;
   const request = createCustomerApiRequester();
-  const selection = await selectedOwnerOrganization(params.organization, PAYMENTS_PATH, request);
-  if ("failure" in selection) return <Unavailable denied={selection.failure === "forbidden"} />;
-  const { organization, organizationId } = selection;
-
   const filters = ledgerFilters(params);
   const rawOffset = params.offset ?? "0";
   const offset = typeof rawOffset === "string" && /^\d+$/.test(rawOffset) ? Number(rawOffset) : -1;
-  if (!filters || !Number.isSafeInteger(offset) || offset < 0 || offset > 100000) return <Unavailable />;
-
-  const ledgerRequest = listPayments(organizationId, filters, offset, request);
-  const selectedCollectorRequest = filters.recordedByAuthUserId
-    ? resolveLedgerCollector(organizationId, filters.recordedByAuthUserId, request)
-    : null;
+  const validQuery = Boolean(filters) && Number.isSafeInteger(offset) && offset >= 0 && offset <= 100000;
+  const collector: { request: ReturnType<typeof resolveLedgerCollector> | null } = { request: null };
+  const selection = await selectedOwnerRead(params.organization, PAYMENTS_PATH, request, (selectedId) => {
+    if (!validQuery || !filters) return Promise.resolve({ ok: false as const, failure: "validation" as const });
+    const ledger = listPayments(selectedId, filters, offset, request);
+    if (filters.recordedByAuthUserId) collector.request = resolveLedgerCollector(selectedId, filters.recordedByAuthUserId, request);
+    return ledger;
+  });
+  if ("failure" in selection) return <Unavailable denied={selection.failure === "forbidden"} />;
+  if (!filters) return <Unavailable />;
+  const { organization, organizationId } = selection;
+  const ledgerRequest = Promise.resolve(selection.result);
+  const selectedCollectorRequest = collector.request;
   const selectedAuthUserId = filters.recordedByAuthUserId;
 
   return (
-    <WorkspaceShell organization={organization} trail={[{ label: "Caisse" }]}>
+    <WorkspaceShell organization={organization} workspace={selection.result.workspace} trail={[{ label: "Caisse" }]}>
       <CheckoutWorkspace capabilities={checkoutCapabilities(organization)} key={organizationId}>
         <ReversePaymentController organizationId={organizationId} cashPinRequired={organization.cashPinRequired} hasCashPin={organization.hasCashPin}>
           <section id="payments-region" tabIndex={-1} lang="fr-MA" aria-labelledby="payments-heading" className="flex flex-col gap-5">

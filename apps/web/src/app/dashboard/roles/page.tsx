@@ -7,7 +7,7 @@ import { ActionLink } from "@/components/actions";
 import { EmptyState } from "@/components/empty-state";
 import { PageHeader } from "@/components/page-header";
 import { Card } from "@/components/ui/card";
-import { createCustomerApiRequester, type CustomerApiRequester } from "@/lib/api/customer-api";
+import { createCustomerApiRequester } from "@/lib/api/customer-api";
 import { RolesFailure } from "./_components/role-state";
 import {
   canCreateRole,
@@ -64,6 +64,7 @@ export default async function RolesPage({
   return (
     <WorkspaceShell
       organization={selection.organization}
+      workspace={selection.result.workspace}
       trail={[{ label: "Roles" }]}
     >
       <PageHeader

@@ -37,18 +37,29 @@ function parseSection<T>(value: unknown, parse: (value: unknown) => T): T | null
   }
 }
 
+export type DashboardOverviewSections = { showDeadlines: boolean; showCash: boolean };
+
 export function loadDashboardOverview(
   organizationId: string,
-  identityId: string,
-  { showDeadlines, showCash }: { showDeadlines: boolean; showCash: boolean },
+  identityId: string | Promise<string | null>,
+  sections: DashboardOverviewSections | Promise<DashboardOverviewSections | null>,
 ) {
   const upcoming = Promise.withResolvers<ReturnType<typeof deadlinePage> | null>();
   const expired = Promise.withResolvers<ReturnType<typeof deadlinePage> | null>();
   const summary = Promise.withResolvers<ReturnType<typeof cashSummary> | null>();
+  const controller = new AbortController();
 
   async function read() {
+    const opening = requestGymtrackDashboardOverview(organizationId, identityId, controller.signal).catch(() => null);
     try {
-      const body = await requestGymtrackDashboardOverview(organizationId, identityId);
+      const wanted = await sections;
+      if (!wanted || (!wanted.showDeadlines && !wanted.showCash)) {
+        controller.abort();
+        await (await opening)?.cancel();
+        return;
+      }
+      const { showDeadlines, showCash } = wanted;
+      const body = await opening;
       if (!body) return;
       const reader = body.pipeThrough(new TextDecoderStream()).getReader();
       try {

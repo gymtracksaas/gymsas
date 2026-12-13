@@ -4,7 +4,6 @@ import path from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import test, { after, beforeEach } from "node:test";
 import assert from "node:assert/strict";
-import { setTimeout as deadline } from "node:timers/promises";
 import { renderToReadableStream } from "react-dom/server";
 import ts from "typescript";
 
@@ -267,12 +266,14 @@ for (const [Page, route, listPath, denied, empty] of [
   });
 }
 
-test("filtered Payments resolves context once and starts the collector alongside the ledger", async () => {
+test("filtered Payments starts the collector alongside its single Owner-checked ledger read", async () => {
   const fallback = respond;
   const collectorStarted = Promise.withResolvers();
-  const releaseLedger = Promise.withResolvers();
   respond = async (request) => {
-    if (request.url.includes("/payments?")) await releaseLedger.promise;
+    if (request.url.includes("/payments?")) {
+      await collectorStarted.promise;
+      return fallback(request);
+    }
     if (request.url.includes("/staff?")) {
       collectorStarted.resolve();
       return Response.json({ items: [staffMember(21)], limit: 1, offset: 0, hasMore: false });
@@ -280,32 +281,10 @@ test("filtered Payments resolves context once and starts the collector alongside
     return fallback(request);
   };
 
-  const stream = await renderToReadableStream(await PaymentsPage({
-    searchParams: Promise.resolve(selectionParams()),
-  }));
-  const reader = stream.pipeThrough(new TextDecoderStream()).getReader();
-  try {
-    const initial = await reader.read();
-    assert.match(initial.value, /Caisse/);
-    assert.match(initial.value, /Chargement des encaissements/);
-    assert.doesNotMatch(initial.value, /Assistant 21/);
-    const deadline = AbortSignal.timeout(3000);
-    await Promise.race([
-      collectorStarted.promise,
-      new Promise((_, reject) => {
-        deadline.addEventListener("abort", () => reject(deadline.reason), { once: true });
-      }),
-    ]);
-  } finally {
-    releaseLedger.resolve();
-  }
-  let resolved = "";
-  for (let chunk = await reader.read(); !chunk.done; chunk = await reader.read()) resolved += chunk.value;
-  assert.match(resolved, /Assistant 21/);
-  assert.deepEqual(
-    { paths: requestedPaths(), authAdapterCalls: globalThis.__ledgerProbe.authCalls },
-    { paths: ["/v1/me/context", "/payments", "/staff"], authAdapterCalls: 2 },
-  );
+  const html = await renderPage(PaymentsPage, selectionParams());
+  assert.match(html, /Caisse/);
+  assert.match(html, /Assistant 21/);
+  assert.deepEqual(requestedPaths(), ["/payments", "/staff"], "the ledger read carries its own workspace");
 });
 
 test("filtered Staff renders the directory while owner role options are pending", async () => {
@@ -377,8 +356,9 @@ test("both pages redirect revoked or denied unscoped sessions to no access", asy
 
 test("invalid filters and foreign organizations retain the existing page errors", async () => {
   assert.match(await renderPage(PaymentsPage, { organization: ORGANIZATION_ID, offset: "invalid" }), /Caisse indisponible/);
+  assert.deepEqual(requestedPaths(), [], "an invalid query dispatches nothing");
   assert.match(await renderPage(PaymentsPage, { organization: id(99) }), /Accès refusé/);
-  assert.deepEqual(requestedPaths(), ["/v1/me/context", "/v1/me/context"]);
+  assert.deepEqual(requestedPaths(), ["/payments"]);
 
   calls.length = 0;
   assert.match(await renderPage(StaffPage, { organization: ["invalid"] }), /Check the staff details/);
@@ -442,6 +422,46 @@ test("an overview denied after context resolution carries no data", async () => 
     : fallback({ url });
   const result = loadDashboardOverview(ORGANIZATION_ID, id(10), { showDeadlines: true, showCash: true });
   assert.deepEqual(await Promise.all(Object.values(result)), [null, null, null]);
+});
+
+test("a deferred overview starts before its decision and keeps only the granted sections", async () => {
+  const decision = Promise.withResolvers();
+  const started = Promise.withResolvers();
+  const fallback = respond;
+  respond = (request) => {
+    if (request.url.endsWith("/dashboard-overview")) started.resolve();
+    return fallback(request);
+  };
+  const result = loadDashboardOverview(
+    ORGANIZATION_ID,
+    decision.promise.then((value) => value?.identityId ?? null),
+    decision.promise.then((value) => value?.sections ?? null),
+  );
+  await started.promise;
+  assert.equal(dispatched("/dashboard-overview").length, 1, "the overview is in flight before its decision");
+  decision.resolve({ identityId: id(10), sections: { showDeadlines: true, showCash: false } });
+  assert.deepEqual((await result.upcoming).items, []);
+  assert.equal(await result.summary, null, "an ungranted section is discarded");
+});
+
+test("a refused or foreign deferred decision aborts the overview without data", async () => {
+  let signal;
+  const fallback = respond;
+  respond = (request) => {
+    if (request.url.endsWith("/dashboard-overview")) signal = request.signal;
+    return fallback(request);
+  };
+  for (const value of [null, { identityId: id(11), sections: { showDeadlines: true, showCash: true } }]) {
+    const decision = Promise.withResolvers();
+    const result = loadDashboardOverview(
+      ORGANIZATION_ID,
+      decision.promise.then((next) => next?.identityId ?? null),
+      decision.promise.then((next) => next?.sections ?? null),
+    );
+    decision.resolve(value);
+    assert.deepEqual(await Promise.all(Object.values(result)), [null, null, null]);
+  }
+  assert.ok(signal, "the overview was dispatched before the decision");
 });
 
 test("the ledger list carries the site and assistant filters", async () => {

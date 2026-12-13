@@ -54,6 +54,7 @@ export default async function StaffDetailPage({ params, searchParams }: {
   return (
     <WorkspaceShell
       organization={organization}
+      workspace={result.workspace}
       trail={[{ label: "Staff", href: listHref }, { label: "Staff member" }]}
     >
       <section aria-labelledby="staff-detail-heading" className="flex flex-col gap-3">
