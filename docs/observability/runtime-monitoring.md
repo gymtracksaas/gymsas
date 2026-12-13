@@ -30,7 +30,7 @@ The `gymtrack.web.api.body` and `gymtrack.web.api.stream` events report elapsed 
 
 An expired checkout records acquisition time once when the caller stops waiting. The transaction can remain pending through rollback. Use the late settlement event to measure work after the response closes.
 
-Database URLs with `sslmode=require` use `verify-full`. Ensure the runtime trusts the pooler's certificate chain and connects by its certificate hostname.
+Database URLs with `sslmode=require` use `verify-full`. For `*.pooler.supabase.com` with required or fully verified TLS, the API uses the [Supabase Root 2021 CA](https://supabase-downloads.s3-ap-southeast-1.amazonaws.com/prod/ssl/prod-ca-2021.crt) bundled in `supabase-root.ts` and verifies the hostname. Refresh the bundled root before provider CA rotation. Other hosts use the runtime trust store.
 
 Normal API requests trigger a background telemetry flush at most once every 15 seconds per instance. Server errors, aborted requests and database work settling after a response trigger an immediate flush. A short-lived instance may lose buffered telemetry.
 
