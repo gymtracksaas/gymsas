@@ -1,3 +1,4 @@
+import { authenticationFailures } from './telemetry.request.js';
 import { createHmac } from 'node:crypto';
 import type { RequestHandler } from 'express';
 import {
@@ -192,6 +193,34 @@ describe('telemetry disabled mode', () => {
 });
 
 describe('telemetry request observations', () => {
+  it.each([
+    'missing_bearer', 'malformed_bearer', 'invalid_token', 'expired_token',
+    'jwks_unavailable', 'verification_unavailable', 'credential_gate_unavailable',
+  ] as const)('exports one sanitized %s observation', async (category) => {
+    const item = harness();
+    const status = category === 'credential_gate_unavailable' ? 503 : 401;
+    const response = fakeResponse(status);
+    const request = fakeRequest({
+      route: { path: '/members/:id' }, path: '/members/private-id?key=private-query',
+      headers: { authorization: 'Bearer private-token' },
+      body: { email: 'private@example.com', error: 'private-provider-error' },
+    });
+    invoke(item.telemetry, request, response);
+    authenticationFailures.set(request, category);
+    response.finish();
+    await item.telemetry.flush();
+    const logs = item.logs.getFinishedLogRecords().map((record) => JSON.parse(String(record.body)));
+    const metrics = item.metrics.getMetrics().flatMap((resource) => resource.scopeMetrics)
+      .flatMap((scope) => scope.metrics);
+    const points = metrics.find((metric) => metric.descriptor.name === 'gymtrack.auth.failure.count')?.dataPoints;
+    expect(points).toHaveLength(1);
+    expect(points?.[0]).toMatchObject({ value: 1, attributes: { auth_failure: category, status } });
+    expect(logs.filter((entry) => entry.auth_failure)).toEqual([
+      expect.objectContaining({ event: 'http.server.request.completed', auth_failure: category, status, route: '/members/:id' }),
+    ]);
+    expect(JSON.stringify([logs, metrics, item.spans.getFinishedSpans().map((span) => span.attributes)])).not.toContain('private');
+  });
+
   it('records one request duration, count, root span and completion log', async () => {
     const item = harness();
     const response = fakeResponse(200);

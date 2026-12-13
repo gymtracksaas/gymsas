@@ -151,3 +151,13 @@ Set `HTTP_PROBES` to two distinct probe names separated by commas. Omit the opti
 Before scheduling, test a passing scripted check and a temporary copy with an intentionally wrong response expectation. Verify failure in the test result. After scheduling, read back `probe_success` and confirm each job reports healthy from its configured probes. Verify the provider records `probe_success=0` for a failing scripted run before relying on its alerts. Apply only the matching alert manifests from `"$output/synthetic-rules"` after every job referenced by that rule is emitting data. The alert rules detect a check whose reporting probes all fail, including when only one probe is still reporting, and a check with no reporting probes.
 
 For a one-time CLI smoke, run `node scripts/observability/grafana-probes.mjs smoke production`. For DEV, run `node --env-file=.env.grafana-dev scripts/observability/grafana-probes.mjs smoke development` with `GYMTRACK_DEV_WEB_BYPASS` and `GYMTRACK_DEV_API_BYPASS` in that private file.
+
+## Diagnose API authentication failures
+
+Filter Loki by service and environment, then use the completion event for release and sampled trace correlation. Example for DEV (counts over ten minutes)
+
+```logql
+sum by (auth_failure, status, route, release) (count_over_time({service_name="gymtrack-api",deployment_environment_name="development"} |= "http.server.request.completed" | json | event="http.server.request.completed" | auth_failure!="" | __error__="" [10m]))
+```
+
+The OTLP counter `gymtrack.auth.failure.count` counts the same finished responses. Do not add the two totals. The environment and revision are resource attributes. Missing or malformed authorization headers (`missing_bearer`, `malformed_bearer`), rejected JWTs (`invalid_token`, including unknown keys), and verified expiration (`expired_token`) return 401. Scheduled rejection probes contribute missing headers. Check `jwks_unavailable` for key fetch failures and `verification_unavailable` for configuration or unclassified verifier failures, also 401. A failed credential gate lookup returns 503 (`credential_gate_unavailable`). These signals exclude aborted requests, ordinary permission decisions and direct Supabase sign-in attempts. Missing data does not establish healthy authentication.

@@ -1,3 +1,4 @@
+import { authenticationFailures } from '../telemetry/telemetry.request.js';
 import { createServer } from 'node:http';
 import type { AddressInfo } from 'node:net';
 import { UnauthorizedException } from '@nestjs/common';
@@ -89,6 +90,27 @@ describe('Supabase JWT authorization boundary', () => {
 
   afterAll(async () => {
     await closeServer();
+  });
+
+  it.each([
+    [undefined, 'missing_bearer'],
+    ['Basic private', 'malformed_bearer'],
+    ['Bearer private', 'invalid_token'],
+  ])('classifies %s without changing the rejection', async (header, category) => {
+    const request = requestWithAuthorization(header);
+    await expect(guard.canActivate(executionContextFor(request))).rejects.toMatchObject({
+      response: new UnauthorizedException('Not authenticated').getResponse(),
+    });
+    expect(authenticationFailures.get(request)).toBe(category);
+  });
+
+  it('recognizes a signed expired token', async () => {
+    const token = await new SignJWT({ sub: 'private', role: 'authenticated' })
+      .setProtectedHeader({ alg: 'ES256', kid: KEY_ID })
+      .setIssuer(issuer).setAudience('authenticated').setExpirationTime(1).sign(privateKey);
+    const request = requestWithAuthorization('Bearer ' + token);
+    await expect(guard.canActivate(executionContextFor(request))).rejects.toBeInstanceOf(UnauthorizedException);
+    expect(authenticationFailures.get(request)).toBe('expired_token');
   });
 
   it('A: rejects a request with no Authorization header (401)', async () => {
@@ -296,7 +318,7 @@ describe('JWKS fetch instrumentation', () => {
   it('counts a fetch for an unknown key id and still rejects', async () => {
     const totals = metrics();
     const fresh = new SupabaseJwtService(stubConfigService(baseUrl));
-    await expect(fresh.verify(await signToken('user-1', 'unknown-key'))).rejects.toBeInstanceOf(UnauthorizedException);
+    await expect(fresh.verify(await signToken('user-1', 'unknown-key'))).rejects.toMatchObject({ category: 'invalid_token', status: 401 });
     expect(requests.count).toBeGreaterThanOrEqual(1);
     expect(totals['auth_jwks_refreshes']).toBeGreaterThanOrEqual(1);
     expect(totals['auth_jwks_fetch_errors'] ?? 0).toBe(0);
@@ -309,7 +331,7 @@ describe('JWKS fetch instrumentation', () => {
     const { port } = failingServer.address() as AddressInfo;
     try {
       const failing = new SupabaseJwtService(stubConfigService(`http://127.0.0.1:${port}`));
-      await expect(failing.verify(await signToken('user-1'))).rejects.toBeInstanceOf(UnauthorizedException);
+      await expect(failing.verify(await signToken('user-1'))).rejects.toMatchObject({ category: 'jwks_unavailable', status: 401 });
       expect(totals['auth_jwks_fetch_errors']).toBeGreaterThanOrEqual(1);
     } finally {
       await new Promise<void>((resolve) => failingServer.close(() => resolve()));

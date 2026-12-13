@@ -1,5 +1,16 @@
 import { createHmac, timingSafeEqual } from 'node:crypto';
 
+export type AuthenticationFailure =
+  | 'missing_bearer'
+  | 'malformed_bearer'
+  | 'invalid_token'
+  | 'expired_token'
+  | 'jwks_unavailable'
+  | 'verification_unavailable'
+  | 'credential_gate_unavailable';
+
+export const authenticationFailures = new WeakMap<object, AuthenticationFailure>();
+
 export type RequestRouteShape = {
   baseUrl?: string;
   route?: { path?: unknown };
