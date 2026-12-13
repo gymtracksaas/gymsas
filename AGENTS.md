@@ -59,6 +59,7 @@ Run from the repository root with the Node and pnpm versions declared in `packag
 | SQL migration author / register / DEV plan / DEV apply | `pnpm db:new <name>` / `pnpm db:register` / `pnpm db:plan:dev` / `pnpm db:apply:dev` |
 | Disposable PostgreSQL 17 acceptance | `pnpm test:database` |
 | Disposable PostgreSQL 17 performance baseline | `pnpm perf:database` ([options](docs/agents/testing.md#database-performance-baseline)) |
+| Disposable local k6 API load testing | `pnpm perf:load` ([options](docs/agents/testing.md#api-load-testing)) |
 | Disposable local browser journeys | `pnpm qa:journeys` |
 | Base-vs-head browser regression proof | `pnpm qa:prove` with the [required arguments](tests/e2e/README.md#prove-an-application-regression) |
 | Local API / web dev servers | `pnpm dev:api` / `pnpm dev:web` |
