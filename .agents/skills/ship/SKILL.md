@@ -1,6 +1,6 @@
 ---
 name: ship
-description: Prepare, validate, and ship a Gymtrack MR to develop safely through GitLab and Blacksmith CI. Use when opening an MR, running CI gates, or merging.
+description: Prepare, validate, and ship a Gymtrack MR to develop safely through GitLab and GitHub Actions CI. Use when opening an MR, running CI gates, or merging.
 ---
 
 # Ship a Gymtrack MR
@@ -14,15 +14,15 @@ Follow [docs/ci-cd.md](../../../docs/ci-cd.md) and [workflow.md](../../../docs/a
    - Complete [Default.md](../../../.gitlab/merge_request_templates/Default.md): `Refs #<iid>` (use `Closes #<iid>` only when merge satisfies the full completion boundary), `## Outcome` evidence table, `## Docs impact`, exact `HEAD` SHA, and local checks. Add the MR URL to the linked issue.
    - Keep the MR as **Draft** while still iterating — draft pushes do not automatically dispatch CI (use `pnpm ci:run --no-report --watch` only when standalone draft evidence is needed).
 3. **Run exact-head CI once when Ready:**
-   - Push the branch, inspect with `pnpm ci:run --mr <iid> --dry-run`, then run `pnpm ci:run --mr <iid> --watch`. Note that the hosted CI planner classifies the full diff independently (paths outside its docs allowlist, including skill directories, run full Blacksmith validation).
-   - Confirm **both** the reported GitHub Actions/Blacksmith run (recording its actual observed workflow SHA) **and** the selected GitLab pipeline + `Blacksmith / Gymtrack validation` status match the exact current MR `HEAD` SHA. Re-verify after every new push; a Vercel preview check alone is never sufficient.
+   - Push the branch, inspect with `pnpm ci:run --mr <iid> --dry-run`, then run `pnpm ci:run --mr <iid> --watch` (default `--provider avrea`; pass `--provider blacksmith` when rotating monthly capacity). Note that the hosted CI planner classifies the full diff independently (`.agents/**/*.md` docs skip managed stages; non-Markdown files fail closed).
+   - Confirm **both** the reported GitHub Actions run (recording its actual observed workflow SHA) **and** the selected GitLab pipeline + `Blacksmith / Gymtrack validation` status match the exact current MR `HEAD` SHA. Re-verify after every new push; a Vercel preview check alone is never sufficient.
 4. **Respect merge and release authority:**
    - Merge readiness alone never authorizes a merge. Require independent human review at the exact SHA — or explicit owner-authorized autonomous `develop` merge recorded per [ci-cd.md](../../../docs/ci-cd.md#record-review-or-an-owner-exception).
    - Never merge into `main` or execute PROD deployment/SQL without explicit per-release owner authorization under [standing authorization](../../../AGENTS.md#standing-authorization) and [rollout.md](../../../docs/production/rollout.md).
 5. **Post-merge verification (after authorized `develop` merge):**
-   - Run `pnpm ci:run --watch` on the merged `develop` SHA for app, SQL, or tooling merges. Skip redundant post-merge dispatch after pure docs-only or CI-script/pin-only merges (note it as a planned skip while the MR is still open).
+   - Verify `glab api projects/86933795` shows `merge_method: "ff"` and squash was not used — when both hold, the merged `develop` tip is the exact SHA already validated on the MR, so skip redundant post-merge `develop` dispatch for FF-merged feature MRs. Run full unskipped `pnpm ci:run --watch` on `develop` before `develop` → `main` release candidates and after any non-FF or squashed merge.
 
 ## Done when
 
-- MR URL, exact final `HEAD` SHA, green GitHub Actions/Blacksmith run URL + actual workflow SHA, matching selected GitLab pipeline/status, and review/merge authority are recorded in the MR.
-- Post-merge `develop` validation is completed (or skipped with pure-docs/CI-pin reason) after merge.
+- MR URL, exact final `HEAD` SHA, green GitHub Actions run URL + actual workflow SHA, matching selected GitLab pipeline/status, and review/merge authority are recorded in the MR.
+- Fast-forward exact-SHA merge verified (or post-merge `develop` validation completed after a non-FF merge).

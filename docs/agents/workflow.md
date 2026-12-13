@@ -92,10 +92,11 @@ Update affected owning docs in the **same MR** (also surfaced by
 - [ ] Affected owning docs updated in this MR (or verified `None` with reason in `## Docs impact`).
 - [ ] Every acceptance criterion has observed evidence (or a named blocker) in `## Outcome`.
 
-Run exact-head GitHub Actions + Blacksmith validation (`pnpm ci:run --mr <iid> --watch`,
-after local `pnpm checks:changed` passes and the MR is ready) plus post-merge
-`pnpm ci:run --watch` on `develop` for app/SQL/tooling merges (skip redundant
-post-merge `develop` dispatch after pure docs-only or CI-script/pin-only merges),
+Run exact-head GitHub Actions validation (`pnpm ci:run --mr <iid> --watch`,
+after local `pnpm checks:changed` passes and the MR is ready). With
+fast-forward-only (`ff`) merges into `develop`, skip redundant post-merge
+`develop` CI for FF-merged feature MRs (keep full unskipped `pnpm ci:run --watch`
+on `develop` for `develop` → `main` release candidates and any non-FF commit),
 and follow review rules in
 [docs/ci-cd.md](../ci-cd.md#record-review-or-an-owner-exception).
 

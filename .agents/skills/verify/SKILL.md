@@ -15,7 +15,7 @@ description: Select and run the right local Gymtrack checks before pushing so CI
 5. **Protect CI runner minutes & know local vs hosted scope:**
    - Keep full suites (`pnpm check`, `pnpm check:api`, `pnpm check:web`) in CI unless diagnosing a wider failure.
    - Keep work-in-progress MRs as **Draft** — draft pushes do not automatically dispatch CI (use `pnpm ci:run --no-report --watch` only when standalone draft evidence is needed).
-   - The hosted CI planner independently classifies the full diff; paths outside its docs allowlist (currently `.agents/skills/`) run full Blacksmith validation even when local `--plan` reports docs-only.
+   - The hosted CI planner independently classifies the full diff: Markdown under `docs/`, `.agents/`, `.agent/`, `.claude/`, and `.cursor/` skips managed runners; recognised app/test paths run their selected stages; unknown paths fail closed to the full profile.
 
 ## Boundary evidence checklist
 

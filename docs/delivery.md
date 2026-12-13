@@ -12,7 +12,7 @@ For PROD releases, use [production/rollout.md](production/rollout.md).
   (`main`), owning SOPS-encrypted values, `variables.json`, and target
   definitions ([workflow guide](https://github.com/trackgym101/-gymsas-config/blob/main/docs/WORKFLOW.md),
   [environment guide](https://github.com/trackgym101/-gymsas-config/blob/main/docs/ENVIRONMENTS.md)).
-- **CI vs. deployment:** GitHub Actions + Blacksmith (`pnpm ci:run`,
+- **CI vs. deployment:** GitHub Actions + managed runners (`pnpm ci:run`,
   `EGA-BUILDS/gymtrack-ci-cd`) runs validation only — no CI job applies hosted
   SQL or deploys the app. Native GitLab runner jobs are disabled and CircleCI
   triggers are paused. Vercel Git integration builds DEV previews from `develop`
@@ -26,7 +26,7 @@ For PROD releases, use [production/rollout.md](production/rollout.md).
 
 | Change | Repository & target | Delivery consequence |
 | --- | --- | --- |
-| Web/API or SQL | App MR into `develop` | GitHub Actions + Blacksmith (`pnpm ci:run`) + exact-SHA review; local acceptance by agent, hosted verification by owner |
+| Web/API or SQL | App MR into `develop` | GitHub Actions + managed runners (`pnpm ci:run`) + exact-SHA review; local acceptance by agent, hosted verification by owner |
 | DEV config/vars | `pnpm config:edit dev web\|api` → config `main` | Config-only DEV sync when enabled; does not migrate SQL or prove app deployment |
 | PROD config/vars | `pnpm config:edit prod web\|api` → config `main` | Config change only; PROD app deployment stays owner-controlled |
 | PROD release | Reviewed `develop` → `main` | Follow [production/rollout.md](production/rollout.md) and [standing authorization](../AGENTS.md#standing-authorization) |
