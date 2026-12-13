@@ -50,8 +50,11 @@ in one read-only identity transaction.
 
 Public gym acquisition is the Book a Demo request flow (`POST /demo-requests`,
 unversioned and anonymous): it stores one pending request and creates no Auth
-user, organization or staff membership. New gyms use application approval,
-credential delivery, mandatory password change and Owner first-site setup.
+user, organization or staff membership. A Platform Admin can provision the
+first Owner by approving a demo request or from the workspace of an existing
+organization in setup with no active Owner. Both paths use temporary credential
+delivery, mandatory password change and Owner first-site setup. See
+[first Owner provisioning](docs/api-notes.md#first-owner-provisioning).
 `/signup` redirects to `/invite/account`, which requires a pending legacy token
 and server verification of that token with the submitted recipient email before
 calling publishable-key Auth signup. This creates identity only; confirmed-account
