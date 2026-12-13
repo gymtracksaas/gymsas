@@ -23,6 +23,7 @@ import { createInitialPeriod } from '../payments/period-command.js';
 import { buildImmediateCashReceipt, readCashResult, type CashReceipt } from '../payments/receipt.js';
 import { idempotencyKey } from '../payments/validation.js';
 import { insertScopedMembership } from '../memberships/memberships-write.service.js';
+import { runObservedDatabaseTransaction } from '../telemetry/telemetry.database.js';
 
 function registerAndCollectBody(value: unknown) {
   const body = bodyRecord(value, [
@@ -113,7 +114,7 @@ export class RegisterAndCollectService {
             planId: body.planId,
             startDate: body.startDate ?? null,
           };
-          const previous = await replay(tx, cmd, payload);
+          const previous = await runObservedDatabaseTransaction('idempotency_replay', () => replay(tx, cmd, payload));
           if (previous.resourceId) return this.assemble(tx, scope, previous.resourceId);
           const selection = gateSelection === undefined
             ? await registerSelection(tx, organizationId, body.siteId, body.planId)
@@ -131,7 +132,7 @@ export class RegisterAndCollectService {
             email: body.email,
             status: 'active',
           });
-          const [inserted] = await tx.execute<{
+          const [inserted] = await runObservedDatabaseTransaction('member_insert', () => tx.execute<{
             id: string;
             organizationId: string;
             siteId: string;
@@ -154,7 +155,7 @@ export class RegisterAndCollectService {
               member_number AS "memberNumber", first_name AS "firstName",
               last_name AS "lastName", phone, email, status,
               created_at AS "createdAt", updated_at AS "updatedAt"
-          `);
+          `));
           const memberId = inserted?.id;
           if (typeof memberId !== 'string') throw new CustomerDomainError('INTERNAL_ERROR');
           if (inserted.siteId !== body.siteId || inserted.status !== 'active') conflict();
@@ -164,20 +165,22 @@ export class RegisterAndCollectService {
             createdAt: inserted.createdAt instanceof Date ? inserted.createdAt : new Date(inserted.createdAt),
             updatedAt: inserted.updatedAt instanceof Date ? inserted.updatedAt : new Date(inserted.updatedAt),
           };
-          const membership = await insertScopedMembership(tx, scope, {
+          const membership = await runObservedDatabaseTransaction('membership_insert', () => insertScopedMembership(tx, scope, {
             memberId,
             siteId: body.siteId,
             planId: body.planId,
             startDate,
             endDate,
             status: 'active',
-          });
+          }));
           const free = plan.price === '0.00';
-          const period = await createInitialPeriod(tx, scope, cmd, membership, member.status, free ? 'Free plan' : null);
+          const period = await runObservedDatabaseTransaction('period_insert',
+            () => createInitialPeriod(tx, scope, cmd, membership, member.status, free ? 'Free plan' : null));
           const payment = free
             ? null
             : await recordCashPayment(tx, organizationId, period.id, period.priceMinor, user.id, body.siteId);
-          await recordCommand(tx, cmd, previous.hash, 'membership', membership.id);
+          await runObservedDatabaseTransaction('idempotency_record',
+            () => recordCommand(tx, cmd, previous.hash, 'membership', membership.id));
           return {
             member: toMember(member),
             membership: toMembership(membership),

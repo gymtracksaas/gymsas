@@ -3,6 +3,7 @@ import {
   skipDatabaseTiming,
   type DatabaseTimingRecorder,
   type DatabaseOperationName,
+  type InternalOperationName,
   type RequestMetricName,
   type TelemetryRuntime,
 } from './telemetry.runtime.js';
@@ -156,6 +157,15 @@ export async function runObservedDatabaseTransaction<T>(
     return work(skipDatabaseTiming);
   }
   return runtime.traceDatabaseOperation(operation, work);
+}
+
+export async function runObservedInternalOperation<T>(
+  operation: InternalOperationName,
+  work: () => Promise<T>,
+): Promise<T> {
+  const runtime = activeRuntime();
+  if (!runtime?.traceInternalOperation) return work();
+  return runtime.traceInternalOperation(operation, work);
 }
 
 export async function runTimedDatabaseTransaction<T, Tx>(

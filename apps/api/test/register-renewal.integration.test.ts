@@ -330,6 +330,28 @@ describe('AC2 the PIN gate precedes every business write', () => {
     expect(Number(pins[0].failures)).toBe(1);
     expect(await businessRowCounts(orgA)).toEqual(before);
   });
+
+  it('counts concurrent wrong PINs exactly and locks on the fifth', async () => {
+    await harness.admin`
+      UPDATE private.staff_cash_pins SET failures = 0, blocked_until = NULL
+      WHERE organization_id = ${orgA} AND auth_user_id = ${id(11)}`;
+    const before = await businessRowCounts(orgA);
+    const results = await Promise.all(Array.from({ length: 6 }, (_, index) => api('owner')
+      .post('/members/register-and-collect')
+      .set('Idempotency-Key', `ac2-concurrent-wrong-pin-0000${index}`)
+      .send({ siteId: siteOne, firstName: 'Nadia', lastName: 'Cherkaoui', planId: paidPlan, pin: '9999' })));
+    const codes = results.map((result) => String(result.body.code)).sort((left, right) => left.localeCompare(right));
+    expect(codes).toEqual(['CASH_CODE_INVALID', 'CASH_CODE_INVALID', 'CASH_CODE_INVALID', 'CASH_CODE_INVALID',
+      'CASH_CODE_LOCKED', 'CASH_CODE_LOCKED']);
+    const pins = await harness.admin`
+      SELECT failures, blocked_until FROM private.staff_cash_pins
+      WHERE organization_id = ${orgA} AND auth_user_id = ${id(11)}`;
+    expect(pins[0].blocked_until).not.toBeNull();
+    expect(await businessRowCounts(orgA)).toEqual(before);
+    await harness.admin`
+      UPDATE private.staff_cash_pins SET failures = 0, blocked_until = NULL
+      WHERE organization_id = ${orgA} AND auth_user_id = ${id(11)}`;
+  });
 });
 
 describe('AC3 free plans never write a payment', () => {

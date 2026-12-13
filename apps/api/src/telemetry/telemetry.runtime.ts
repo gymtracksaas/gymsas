@@ -26,7 +26,19 @@ export type DatabaseOperationName =
   | 'dashboard_expired'
   | 'dashboard_cash_summary'
   | 'staff_admin_scope_bind'
-  | 'payments_ledger';
+  | 'payments_ledger'
+  | 'cash_pin_policy'
+  | 'cash_gate_selection'
+  | 'cash_pin_lock'
+  | 'idempotency_replay'
+  | 'idempotency_record'
+  | 'member_insert'
+  | 'membership_insert'
+  | 'period_insert'
+  | 'payment_insert'
+  | 'settlement_insert';
+
+export type InternalOperationName = 'cash_pin_verify';
 
 export type DatabaseTimingRecorder = (phase: 'admission' | 'acquire' | 'finish', elapsedMs: number) => void;
 
@@ -48,6 +60,10 @@ export type TelemetryRuntime = {
   traceDatabaseOperation<T>(
     operation: DatabaseOperationName,
     work: (recordTiming: DatabaseTimingRecorder) => Promise<T>,
+  ): Promise<T>;
+  traceInternalOperation?<T>(
+    operation: InternalOperationName,
+    work: () => Promise<T>,
   ): Promise<T>;
   recordRequestMetric?(name: RequestMetricName, value: number): void;
   countDatabaseStatement?(): void;

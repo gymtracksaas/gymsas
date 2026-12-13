@@ -54,6 +54,7 @@ import {
   skipDatabaseTiming,
   type DatabaseTimingRecorder,
   type DatabaseOperationName,
+  type InternalOperationName,
   type RequestMetricName,
   type UnexpectedErrorInput,
 } from './telemetry.runtime.js';
@@ -136,6 +137,10 @@ export type Telemetry = {
     operation: DatabaseOperationName,
     work: (recordTiming: DatabaseTimingRecorder) => Promise<T>,
   ): Promise<T>;
+  traceInternalOperation?<T>(
+    operation: InternalOperationName,
+    work: () => Promise<T>,
+  ): Promise<T>;
   recordRequestMetric?(name: RequestMetricName, value: number): void;
   countDatabaseStatement?(): void;
   markDatabaseTimeout?(): void;
@@ -156,6 +161,10 @@ type ActiveTelemetry = {
     operation: DatabaseOperationName,
     work: (recordTiming: DatabaseTimingRecorder) => Promise<T>,
   ) => Promise<T>;
+  traceInternalOperation: <T>(
+    operation: InternalOperationName,
+    work: () => Promise<T>,
+  ) => Promise<T>;
   recordRequestMetric: (name: RequestMetricName, value: number) => void;
   countDatabaseStatement: () => void;
   markDatabaseTimeout: () => void;
@@ -173,6 +182,7 @@ export function createTelemetry(
     middleware: active.middleware,
     reportUnexpectedError: active.reportUnexpectedError,
     traceDatabaseOperation: active.traceDatabaseOperation,
+    traceInternalOperation: active.traceInternalOperation,
     recordRequestMetric: active.recordRequestMetric,
     countDatabaseStatement: active.countDatabaseStatement,
     markDatabaseTimeout: active.markDatabaseTimeout,
@@ -522,6 +532,50 @@ function buildTelemetry(
     return databaseWork.track(operation, () => traceDatabaseWork(operation, work));
   };
 
+  const traceInternalOperation = async <T>(
+    operation: InternalOperationName,
+    work: () => Promise<T>,
+  ): Promise<T> => {
+    let opSpan: ReturnType<typeof tracer.startSpan> | undefined;
+    let spanContext: ReturnType<typeof trace.setSpan> | undefined;
+    let startedAt = 0n;
+    try {
+      opSpan = tracer.startSpan(
+        `app.operation.${operation}`,
+        { kind: SpanKind.INTERNAL, attributes: { 'gymtrack.operation.name': operation } },
+        context.active(),
+      );
+      spanContext = trace.setSpan(context.active(), opSpan);
+      startedAt = process.hrtime.bigint();
+    } catch {
+      try {
+        opSpan?.end();
+      } catch {}
+      return work();
+    }
+    const span = opSpan;
+    let failed = false;
+    let workError: unknown;
+    let result!: T;
+    try {
+      result = await context.with(spanContext, work);
+    } catch (error) {
+      failed = true;
+      workError = error;
+    }
+    try {
+      span.setAttribute('gymtrack.operation.duration_ms', Number(process.hrtime.bigint() - startedAt) / 1_000_000);
+      span.setAttribute('gymtrack.operation.outcome', failed ? 'error' : 'ok');
+      if (failed) span.setStatus({ code: SpanStatusCode.ERROR });
+    } catch {} finally {
+      try {
+        span.end();
+      } catch {}
+    }
+    if (failed) throw workError;
+    return result;
+  };
+
   const recordRequestMetric = (name: RequestMetricName, value: number): void => {
     activeRequestDatabaseWork()?.add(name, value);
   };
@@ -689,6 +743,7 @@ function buildTelemetry(
     middleware,
     reportUnexpectedError,
     traceDatabaseOperation,
+    traceInternalOperation,
     recordRequestMetric,
     countDatabaseStatement,
     markDatabaseTimeout() {
