@@ -23,7 +23,7 @@ description: Select and run the right local Gymtrack checks before pushing so CI
 - **Changed business data access (including API-only):** Prove allow and deny under the actual role and site (`gymtrack_runtime`), including persisted state after denied mutations where relevant.
 - **Changed HTTP contracts:** Run `pnpm check:contract` explicitly and verify the changed response shape against OpenAPI and the web consumer's `ResponseValidator`.
 
-`chromium-journey-mobile` covers `owner-journey.spec.ts`, `authenticated-interactions.spec.ts`, `admin-directory.spec.ts` and `frontend-screens.spec.ts` through Chromium emulation. Cash checkout runs in desktop `chromium-member-permissions`.
+`chromium-journey-mobile` covers `owner-journey.spec.ts`, `authenticated-interactions.spec.ts`, `admin-directory.spec.ts`, `frontend-screens.spec.ts`, `screen-requests.spec.ts`, `cash-checkout.spec.ts`, `roles-staff.spec.ts` and `member-list.spec.ts` through Chromium emulation; every member-permissions journey also runs in desktop `chromium-member-permissions`.
 
 On the shared Linux VM, follow the host instructions and wrap heavy commands with `/home/ubuntu/.local/bin/heavy`. See the [verification decision table](../../../docs/agents/testing.md#choose-your-verification-path) for escalation rules.
 

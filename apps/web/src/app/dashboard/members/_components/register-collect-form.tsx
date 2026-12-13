@@ -73,7 +73,11 @@ export function RegisterCollectForm({
     requiredVersion: requiredStamp?.state === state ? requiredStamp.version : null,
   });
   const activeRecovery = setupResolved ? undefined : state.recovery;
-  const pinRequired = registerPinRequired({ cashPinRequired, recoveryCode: state.code, recovery: activeRecovery, planPrice: plan?.price ?? null });
+  const [pinDemanded, setPinDemanded] = useState(false);
+  if (!pinDemanded && (state.code === "CASH_CODE_REQUIRED" || state.code === "CASH_CODE_INVALID" || state.code === "CASH_CODE_LOCKED")) {
+    setPinDemanded(true);
+  }
+  const pinRequired = registerPinRequired({ cashPinRequired: cashPinRequired || pinDemanded, recoveryCode: state.code, recovery: activeRecovery, planPrice: plan?.price ?? null });
   const setupNeeded = pinRequired && (!effectiveHasCashPin || activeRecovery === "required");
   const submittedAt = useRef<number | null>(null);
   useEffect(() => {

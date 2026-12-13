@@ -32,6 +32,51 @@ export type CashReceipt = {
   recordedAt: string;
 };
 
+function formatMemberNumber(value: bigint | number | string): string {
+  const digits = String(value);
+  return digits.startsWith('GT-') ? digits : `GT-${digits.padStart(6, '0')}`;
+}
+
+export function buildImmediateCashReceipt(input: {
+  member: {
+    id: string;
+    firstName: string;
+    lastName: string;
+    phone: string | null;
+    memberNumber: bigint | number | string;
+  };
+  site: { id: string; name: string };
+  plan: { id: string; name: string; durationMonths: number };
+  membership: { startDate: string; endDate: string };
+  period: { status: string; createdAt: Date };
+  payment: { id: string; amountMinor: string | bigint; recordedAt: Date } | null;
+}): CashReceipt {
+  const exempt = input.period.status === 'exempt';
+  return {
+    paymentId: exempt ? null : input.payment?.id ?? null,
+    exempt,
+    member: {
+      id: input.member.id,
+      firstName: input.member.firstName,
+      lastName: input.member.lastName,
+      phone: input.member.phone,
+      memberNumber: formatMemberNumber(input.member.memberNumber),
+    },
+    site: { id: input.site.id, name: input.site.name },
+    plan: {
+      id: input.plan.id,
+      name: input.plan.name,
+      durationMonths: input.plan.durationMonths,
+    },
+    startDate: input.membership.startDate,
+    endDate: input.membership.endDate,
+    nextPaymentDate: input.membership.endDate,
+    amountMinor: exempt || !input.payment ? '0' : String(input.payment.amountMinor),
+    currency: 'MAD',
+    recordedAt: (exempt || !input.payment ? input.period.createdAt : input.payment.recordedAt).toISOString(),
+  };
+}
+
 const memberNumber = sql<string>`'GT-' || lpad(${customers.memberNumber}::text, greatest(6, length(${customers.memberNumber}::text)), '0')`;
 
 export async function readCashResult(tx: DatabaseTransaction, scope: CustomerScope,

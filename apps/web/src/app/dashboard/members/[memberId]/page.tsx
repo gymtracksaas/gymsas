@@ -50,7 +50,7 @@ export default async function MemberDetailPage({ params, searchParams }: {
   const listHref = memberListHref(result.organizationId, query);
   const memberName = `${member.firstName} ${member.lastName}`;
 
-  return <MembersWorkspace organization={organization} trail={[{ label: "Members", href: listHref }, { label: memberName }]}>
+  return <MembersWorkspace organization={organization} workspace={result.workspace} trail={[{ label: "Members", href: listHref }, { label: memberName }]}>
     <CheckoutWorkspace capabilities={checkoutCapabilities(organization)}>
     <section aria-labelledby="member-heading" className="flex flex-col gap-3">
       <div className="flex flex-wrap items-center gap-x-3.5 gap-y-2">

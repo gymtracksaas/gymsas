@@ -42,6 +42,7 @@ import {
 import { isTransactionOperation, RequestDatabaseWork } from './telemetry.database.js';
 import {
   httpMethodFor,
+  trustedWebTrace,
   routeTemplateFor,
   statusClassFor,
 } from './telemetry.request.js';
@@ -53,11 +54,14 @@ import {
   skipDatabaseTiming,
   type DatabaseTimingRecorder,
   type DatabaseOperationName,
+  type RequestMetricName,
   type UnexpectedErrorInput,
 } from './telemetry.runtime.js';
 
 const telemetryServiceName = 'gymtrack-api';
-export const durationHistogramBoundaries = [0.05, 0.1, 0.25, 0.5, 1, 2.5, 5];
+export const durationHistogramBoundaries = [
+  0.025, 0.05, 0.1, 0.15, 0.25, 0.35, 0.5, 0.75, 1, 1.5, 2, 2.5, 5, 10,
+];
 
 const defaultBackgroundFlushIntervalMillis = 15_000;
 
@@ -92,10 +96,25 @@ type RequestCompletion = {
   method: string;
   status_class: string;
   outcome: RequestOutcome;
+  caller?: string;
   trace_id?: string;
 };
 
 const requestDatabaseWorkKey = createContextKey('gymtrack.request.database-work');
+const transactionStatementsKey = createContextKey('gymtrack.db.transaction-statements');
+
+class StatementCounter {
+  count = 0;
+}
+
+function statementCounter(value: unknown): StatementCounter | undefined {
+  return value instanceof StatementCounter ? value : undefined;
+}
+
+function activeRequestDatabaseWork(): RequestDatabaseWork | undefined {
+  const work = context.active().getValue(requestDatabaseWorkKey);
+  return work instanceof RequestDatabaseWork ? work : undefined;
+}
 
 export type TelemetryExporters = {
   trace?: SpanExporter;
@@ -117,6 +136,9 @@ export type Telemetry = {
     operation: DatabaseOperationName,
     work: (recordTiming: DatabaseTimingRecorder) => Promise<T>,
   ): Promise<T>;
+  recordRequestMetric?(name: RequestMetricName, value: number): void;
+  countDatabaseStatement?(): void;
+  markDatabaseTimeout?(): void;
   flush(): Promise<boolean>;
   shutdown(): Promise<void>;
 };
@@ -134,6 +156,9 @@ type ActiveTelemetry = {
     operation: DatabaseOperationName,
     work: (recordTiming: DatabaseTimingRecorder) => Promise<T>,
   ) => Promise<T>;
+  recordRequestMetric: (name: RequestMetricName, value: number) => void;
+  countDatabaseStatement: () => void;
+  markDatabaseTimeout: () => void;
   flush: () => Promise<boolean>;
   shutdown: () => Promise<void>;
 };
@@ -148,6 +173,9 @@ export function createTelemetry(
     middleware: active.middleware,
     reportUnexpectedError: active.reportUnexpectedError,
     traceDatabaseOperation: active.traceDatabaseOperation,
+    recordRequestMetric: active.recordRequestMetric,
+    countDatabaseStatement: active.countDatabaseStatement,
+    markDatabaseTimeout: active.markDatabaseTimeout,
     flush: active.flush,
     shutdown: active.shutdown,
   };
@@ -192,10 +220,13 @@ function buildTelemetry(
       timeoutMillis: exportTimeoutMillis,
     });
 
+  const sampler = new TraceIdRatioBasedSampler(settings.traceSampleRatio);
   const tracerProvider = new NodeTracerProvider({
     resource: signalResource,
     sampler: new ParentBasedSampler({
-      root: new TraceIdRatioBasedSampler(settings.traceSampleRatio),
+      root: sampler,
+      remoteParentSampled: sampler,
+      remoteParentNotSampled: sampler,
     }),
     spanProcessors: [
       new BatchSpanProcessor(traceExporter, {
@@ -406,6 +437,7 @@ function buildTelemetry(
         context.active(),
       );
       spanContext = trace.setSpan(context.active(), dbSpan);
+      if (isTransaction) spanContext = spanContext.setValue(transactionStatementsKey, new StatementCounter());
       startedAt = process.hrtime.bigint();
     } catch {
       try {
@@ -415,10 +447,13 @@ function buildTelemetry(
     }
 
     const transactionSpan = dbSpan;
+    const requestWork = activeRequestDatabaseWork();
     const recordTiming: DatabaseTimingRecorder = isTransaction
       ? (phase, elapsedMs) => {
           try {
             transactionSpan.setAttribute(`gymtrack.db.${phase}_ms`, elapsedMs);
+            if (phase === 'admission') requestWork?.add('db_admission_ms', elapsedMs);
+            if (phase === 'acquire') requestWork?.add('db_acquire_ms', elapsedMs);
           } catch {
             return;
           }
@@ -453,6 +488,8 @@ function buildTelemetry(
         dbSpan.setStatus({ code: SpanStatusCode.ERROR });
       }
       dbSpan.setAttribute('gymtrack.db.duration_ms', durationSeconds * 1000);
+      const statements = statementCounter(spanContext.getValue(transactionStatementsKey));
+      if (isTransaction && statements) dbSpan.setAttribute('gymtrack.db.statements', statements.count);
       if (isTransaction) {
         dbDuration.record(durationSeconds, {
           'db.operation.name': operation,
@@ -485,6 +522,16 @@ function buildTelemetry(
     return databaseWork.track(operation, () => traceDatabaseWork(operation, work));
   };
 
+  const recordRequestMetric = (name: RequestMetricName, value: number): void => {
+    activeRequestDatabaseWork()?.add(name, value);
+  };
+
+  const countDatabaseStatement = (): void => {
+    const statements = statementCounter(context.active().getValue(transactionStatementsKey));
+    if (statements) statements.count += 1;
+    activeRequestDatabaseWork()?.add('db_statements', 1);
+  };
+
   const middleware: RequestHandler = (request, response, next) => {
     const shape: TelemetryResponseShape = response;
     let spanContext: ReturnType<typeof trace.setSpan> | undefined;
@@ -493,11 +540,22 @@ function buildTelemetry(
     try {
       const startedAt = process.hrtime.bigint();
       const method = httpMethodFor(request.method);
-      const span = tracer.startSpan('http.server.request', {
-        kind: SpanKind.SERVER,
-        root: true,
-        attributes: { 'http.request.method': method },
-      });
+      const { caller, remoteParent } = trustedWebTrace(request.headers, settings.traceSigningKey) ?? {};
+      const parentContext = remoteParent
+        ? trace.setSpanContext(context.active(), remoteParent)
+        : undefined;
+      const span = tracer.startSpan(
+        'http.server.request',
+        {
+          kind: SpanKind.SERVER,
+          ...(parentContext ? {} : { root: true }),
+          attributes: {
+            'http.request.method': method,
+            ...(caller ? { 'gymtrack.caller': caller } : {}),
+          },
+        },
+        parentContext,
+      );
       let finalized = false;
       let completion: { at: bigint; attempts: number; fields: RequestCompletion } | undefined;
       const databaseWork = new RequestDatabaseWork((operation, attempt) => {
@@ -535,6 +593,7 @@ function buildTelemetry(
             method,
             status_class: statusClass,
             outcome: requestOutcome(status, statusClass, databaseWork.timedOut),
+            ...(caller ? { caller } : {}),
             ...(traceFlags & TraceFlags.SAMPLED ? { trace_id: traceId } : {}),
           };
           completion = { at: closedAt, attempts: snapshot.db_transactions, fields };
@@ -630,6 +689,12 @@ function buildTelemetry(
     middleware,
     reportUnexpectedError,
     traceDatabaseOperation,
+    recordRequestMetric,
+    countDatabaseStatement,
+    markDatabaseTimeout() {
+      const request = activeRequestDatabaseWork();
+      if (request) request.timedOut = true;
+    },
     flush,
     shutdown,
   };

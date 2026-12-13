@@ -1,3 +1,4 @@
+import type { MeContextOrganization, SelectedWorkspace } from "@/lib/api/me-context";
 import Link from "next/link";
 import { redirect } from "next/navigation";
 
@@ -28,20 +29,36 @@ export default async function RegisterCollectPage({ searchParams }: { searchPara
   if (typeof selection.organizationId !== "string") return <MemberFailure failure="validation" />;
   const organizationId = selection.organizationId;
 
-  const plans = requester({
+  const plansResult = await requester({
     path: `/membership-plans?limit=${PLAN_LIMIT}&offset=0&isActive=true`,
     organizationId,
-    authorizeOrganization: canRegisterAndCollect,
     validateResponse: (value) => validatePlanPage(value, { limit: PLAN_LIMIT, offset: 0 }),
   });
-  const result = await requester.getContext();
-  if (!result.ok) {
-    if (result.reason === "unauthenticated") redirect("/login");
-    if (result.reason === "forbidden") redirect("/no-access");
-    return <MemberFailure failure="unavailable" />;
+  let organization: MeContextOrganization;
+  let workspace: SelectedWorkspace | undefined;
+  if (plansResult.ok) {
+    organization = plansResult.organization;
+    workspace = plansResult.workspace;
   }
-  const organization = result.context.organizations.find((item) => item.id.toLowerCase() === organizationId.toLowerCase());
-  if (!organization) return <MemberFailure failure="forbidden" />;
+  else if (plansResult.failure === "unauthenticated") redirect("/login");
+  else if (plansResult.failure !== "forbidden") return <MemberFailure failure={plansResult.failure} />;
+  else {
+    const result = await requester.getContext();
+    if (!result.ok) {
+      if (result.reason === "unauthenticated") redirect("/login");
+      if (result.reason === "forbidden") redirect("/no-access");
+      return <MemberFailure failure="unavailable" />;
+    }
+    const contextOrganization = result.context.organizations.find((item) => item.id.toLowerCase() === organizationId.toLowerCase());
+    if (!contextOrganization) return <MemberFailure failure="forbidden" />;
+    organization = contextOrganization;
+    workspace = {
+      user: result.context.user,
+      organization: contextOrganization,
+      organizationCount: result.context.organizations.length,
+      platformAdmin: result.context.platformAdmin,
+    };
+  }
 
   const listHref = `/dashboard/members?organization=${encodeURIComponent(organization.id)}`;
   const trail = [{ label: "Members", href: listHref }, { label: REGISTER_COLLECT_LABEL }];
@@ -55,7 +72,7 @@ export default async function RegisterCollectPage({ searchParams }: { searchPara
           ? "This role does not include member registration with cash collection. Ask the gym owner to check your role permissions."
           : "No active authorized site is available for registration. Ask the gym owner to check your site access.";
     return (
-      <MembersWorkspace organization={organization} trail={trail}>
+      <MembersWorkspace organization={organization} workspace={workspace} trail={trail}>
         <section aria-labelledby="register-state-heading" className="flex flex-col gap-3">
           <h1 className="text-3xl font-semibold tracking-tight break-words sm:text-4xl" id="register-state-heading">
             Registration is unavailable
@@ -72,11 +89,7 @@ export default async function RegisterCollectPage({ searchParams }: { searchPara
     );
   }
 
-  const plansResult = await plans;
-  if (!plansResult.ok) {
-    if (plansResult.failure === "unauthenticated") redirect("/login");
-    return <MemberFailure failure={plansResult.failure} />;
-  }
+  if (!plansResult.ok) return <MemberFailure failure={plansResult.failure} />;
   if (plansResult.data.items.some((item) => item.organizationId.toLowerCase() !== organizationId.toLowerCase() || !item.isActive)) {
     return <MemberFailure failure="contract-error" />;
   }
@@ -84,7 +97,7 @@ export default async function RegisterCollectPage({ searchParams }: { searchPara
   if (plansResult.data.items.length === 0) {
     const isOwner = organization.role === "owner";
     return (
-      <MembersWorkspace organization={organization} trail={trail}>
+      <MembersWorkspace organization={organization} workspace={workspace} trail={trail}>
         <h1 className="text-3xl font-semibold tracking-tight break-words sm:text-4xl">
           Register a member &amp; collect cash
         </h1>
@@ -113,7 +126,7 @@ export default async function RegisterCollectPage({ searchParams }: { searchPara
   }
 
   return (
-    <MembersWorkspace organization={organization} trail={trail}>
+    <MembersWorkspace organization={organization} workspace={workspace} trail={trail}>
       <CheckoutWorkspace capabilities={checkoutCapabilities(organization, "en")}>
       <section aria-labelledby="register-heading" className="flex flex-col gap-3">
         <h1 className="text-3xl font-semibold tracking-tight break-words sm:text-4xl" id="register-heading">

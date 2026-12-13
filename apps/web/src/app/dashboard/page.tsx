@@ -2,6 +2,7 @@ import Link from "next/link";
 import { cookies } from "next/headers";
 import { SESSION_REVISION_COOKIE } from "@/lib/auth/session-revision";
 import { redirect } from "next/navigation";
+import { timeDashboardRender } from "@/lib/api/server-api";
 import { MapPin } from "lucide-react";
 
 import { AppScreen } from "@/components/app-screen";
@@ -17,6 +18,7 @@ import {
 import { APP_EYEBROW, serviceProblemState } from "@/lib/ui/presentation";
 import { dashboardViewFor } from "@/lib/ui/staff-shell";
 import { resolveStaffOrganization } from "@/lib/ui/staff-workspace-routing";
+import { directLoginRedirect, toStartRoutingContext } from "@/lib/auth/start-routing";
 import { WorkspaceScope, WorkspaceScopeClear } from "./_components/dashboard-shell";
 import { DirectLoginInvitation, DirectLoginOverview } from "./_components/direct-login-invitation";
 import DashboardLoading from "./loading";
@@ -28,6 +30,8 @@ import { CheckoutWorkspace } from "./deadlines/checkout-workspace";
 import { CodeButton } from "./deadlines/checkout-triggers";
 import { CashSetupPrompt } from "./deadlines/cash-setup-prompt";
 import { canCollectCash, canReadCashSummary, canRegisterAndCollect, canViewDeadlines, cashSetupNeeded } from "./deadlines/contracts";
+import { validUuid } from "./members/contracts";
+import { loadDashboardOverview, type DashboardOverviewSections } from "./payments/data";
 
 /** Certified outage headline. A service problem is never phrased as no access. */
 const DASHBOARD_SERVICE_PROBLEM_TITLE = "Dashboard is temporarily unavailable";
@@ -46,13 +50,43 @@ interface DashboardSearchParams {
 }
 
 
-export default async function DashboardPage({
+export default async function DashboardPage(props: { searchParams: Promise<DashboardSearchParams> }) {
+  return timeDashboardRender(() => renderDashboard(props));
+}
+
+async function renderDashboard({
   searchParams,
 }: {
   searchParams: Promise<DashboardSearchParams>;
 }) {
   const params = await searchParams;
   const directLogin = params.entry === "login";
+  const requested = typeof params.organization === "string" ? params.organization : undefined;
+  const earlyOrganization = !directLogin && validUuid(requested) ? requested.toLowerCase() : null;
+  const decision = Promise.withResolvers<{ identityId: string; sections: DashboardOverviewSections } | null>();
+  const early = earlyOrganization
+    ? loadDashboardOverview(
+      earlyOrganization,
+      decision.promise.then((value) => value?.identityId ?? null),
+      decision.promise.then((value) => value?.sections ?? null),
+    )
+    : null;
+  try {
+    return await renderWorkspace(params, directLogin, early && earlyOrganization ? { organizationId: earlyOrganization, overview: early, decide: decision.resolve } : null);
+  } finally {
+    decision.resolve(null);
+  }
+}
+
+async function renderWorkspace(
+  params: DashboardSearchParams,
+  directLogin: boolean,
+  early: {
+    organizationId: string;
+    overview: ReturnType<typeof loadDashboardOverview>;
+    decide: (value: { identityId: string; sections: DashboardOverviewSections }) => void;
+  } | null,
+) {
   const result = await getWorkspaceBootstrap(directLogin);
   if (result.kind !== "ready") {
     if (isSessionInvalidated(result)) redirect(SESSION_INVALIDATED_REAUTH_PATH);
@@ -75,8 +109,9 @@ export default async function DashboardPage({
     ) : unavailable;
   }
 
-  if (directLogin && (result.context.platformAdmin || result.context.organizations.length !== 1)) {
-    redirect("/start");
+  if (directLogin) {
+    const destination = directLoginRedirect(toStartRoutingContext({ ok: true, context: result.context }));
+    if (destination) redirect(destination);
   }
 
   const selection = resolveStaffOrganization(
@@ -117,6 +152,8 @@ export default async function DashboardPage({
   const organizationId = organization.id;
   const identityId = result.context.user.id;
   const widgetOptions = { organizationId, identityId, showCash, showDeadlines, ledgerHref };
+  const startedOverview = early?.organizationId === organizationId.toLowerCase() ? early.overview : undefined;
+  if (startedOverview && early) early.decide({ identityId, sections: { showCash, showDeadlines } });
   async function openOverview() {
     "use server";
     return dashboardWidgets(widgetOptions);
@@ -264,7 +301,7 @@ export default async function DashboardPage({
                   showDeadlines ? <WidgetSkeleton title="Expiring soon" /> : null,
                   showDeadlines ? <WidgetSkeleton title="Expired" /> : null,
                 )} />
-              ) : dashboardWidgets(widgetOptions)}
+              ) : dashboardWidgets({ ...widgetOptions, overview: startedOverview })}
 
               <div className="grid gap-4 lg:grid-cols-[minmax(0,7fr)_minmax(0,5fr)] lg:items-start">
                 <Card aria-labelledby="sites-heading" className="gap-4 rounded-2xl p-5">

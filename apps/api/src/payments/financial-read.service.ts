@@ -1,6 +1,6 @@
 import { HttpException, Injectable } from '@nestjs/common';
-import { and, desc, eq, inArray, isNull, lte, sql } from 'drizzle-orm';
-import { alias } from 'drizzle-orm/pg-core';
+import { and, desc, eq, getTableColumns, inArray, lte, sql } from 'drizzle-orm';
+import { alias, type AnyPgColumn } from 'drizzle-orm/pg-core';
 import type { AuthenticatedUser } from '../auth/auth-user.js';
 import {
   CredentialGateReadException,
@@ -44,6 +44,32 @@ export function periodState() {
 
 const collectionSites = alias(sites, 'collection_site');
 
+function stateFilter(state: PaymentState) {
+  switch (state) {
+    case 'cancelled':
+      return eq(membershipPeriods.status, 'cancelled');
+    case 'exempt':
+      return eq(membershipPeriods.status, 'exempt');
+    case 'paid':
+      return and(
+        eq(membershipPeriods.status, 'expected'),
+        sql`EXISTS (SELECT 1 FROM app.period_settlements ps WHERE ps.organization_id = ${membershipPeriods.organizationId} AND ps.membership_period_id = ${membershipPeriods.id})`,
+      );
+    case 'overdue':
+      return and(
+        eq(membershipPeriods.status, 'expected'),
+        sql`NOT EXISTS (SELECT 1 FROM app.period_settlements ps WHERE ps.organization_id = ${membershipPeriods.organizationId} AND ps.membership_period_id = ${membershipPeriods.id})`,
+        sql`${membershipPeriods.dueDate} < (now() AT TIME ZONE ${sites.timezone})::date`,
+      );
+    case 'unpaid':
+      return and(
+        eq(membershipPeriods.status, 'expected'),
+        sql`NOT EXISTS (SELECT 1 FROM app.period_settlements ps WHERE ps.organization_id = ${membershipPeriods.organizationId} AND ps.membership_period_id = ${membershipPeriods.id})`,
+        sql`${membershipPeriods.dueDate} >= (now() AT TIME ZONE ${sites.timezone})::date`,
+      );
+  }
+}
+
 function filters(scope: CustomerScope, query: FinancialQuery) {
   return and(
     customerPredicate(scope, membershipPeriods),
@@ -59,7 +85,7 @@ function filters(scope: CustomerScope, query: FinancialQuery) {
     query.periodId === undefined
       ? undefined
       : eq(membershipPeriods.id, query.periodId),
-    query.state === undefined ? undefined : eq(periodState(), query.state),
+    query.state === undefined ? undefined : stateFilter(query.state),
     query.dateFrom === undefined
       ? undefined
       : sql`${membershipPeriods.endsOnExclusive} > ${query.dateFrom}::date`,
@@ -115,12 +141,134 @@ function periodRows(
     .where(filters(scope, query));
 }
 
-function paymentRows(
-  tx: DatabaseTransaction,
-  scope: CustomerScope,
-  query: PaymentQuery,
-) {
-  const collector = tx
+function ledgerPage(tx: DatabaseTransaction, scope: CustomerScope, query: PaymentQuery) {
+  const needsPeriodJoin =
+    scope.role !== 'owner' ||
+    query.siteId !== undefined ||
+    query.memberId !== undefined ||
+    query.membershipId !== undefined ||
+    query.dateFrom !== undefined ||
+    query.dateTo !== undefined ||
+    query.state !== undefined;
+  const needsPeriodSiteJoin = query.state === 'overdue' || query.state === 'unpaid';
+  const needsCollectionSiteJoin =
+    scope.role !== 'owner' ||
+    query.receivedFrom !== undefined ||
+    query.receivedTo !== undefined;
+
+  const base = tx
+    .select({ payment: getTableColumns(payments) })
+    .from(payments)
+    .$dynamic();
+
+  if (needsPeriodJoin) {
+    base.innerJoin(
+      membershipPeriods,
+      and(
+        eq(membershipPeriods.organizationId, payments.organizationId),
+        eq(membershipPeriods.id, payments.membershipPeriodId),
+      ),
+    );
+  }
+  if (needsPeriodSiteJoin) {
+    base.innerJoin(
+      sites,
+      and(
+        eq(sites.organizationId, membershipPeriods.organizationId),
+        eq(sites.id, membershipPeriods.siteId),
+      ),
+    );
+  }
+  if (needsCollectionSiteJoin) {
+    base.innerJoin(
+      collectionSites,
+      and(
+        eq(collectionSites.organizationId, payments.organizationId),
+        eq(collectionSites.id, payments.collectedSiteId),
+      ),
+    );
+  }
+
+  const pageFilters = needsPeriodJoin
+    ? paymentFilters(scope, query)
+    : and(
+        eq(payments.organizationId, scope.organizationId),
+        query.periodId === undefined
+          ? undefined
+          : eq(payments.membershipPeriodId, query.periodId),
+        query.recordedByAuthUserId === undefined
+          ? undefined
+          : eq(payments.recordedByAuthUserId, query.recordedByAuthUserId),
+        query.receivedFrom === undefined
+          ? undefined
+          : sql`(${payments.receivedAt} AT TIME ZONE ${collectionSites.timezone})::date >= ${query.receivedFrom}::date`,
+        query.receivedTo === undefined
+          ? undefined
+          : sql`(${payments.receivedAt} AT TIME ZONE ${collectionSites.timezone})::date <= ${query.receivedTo}::date`,
+      );
+
+  const rows = base
+    .where(pageFilters)
+    .orderBy(desc(payments.recordedAt), desc(payments.id))
+    .limit(query.limit + 1)
+    .offset(query.offset)
+    .as('ledger_page');
+  const collector = paymentCollector(tx, rows.payment);
+  return tx
+    .select({
+      payment: { ...rows.payment },
+      siteId: membershipPeriods.siteId,
+      memberId: membershipPeriods.customerId,
+      membershipId: membershipPeriods.membershipId,
+      state: periodState(),
+      reversal: paymentReversals,
+      recordedByEmail: collector.contactEmail,
+      recordedByName: collector.displayName,
+      recordedByRole: collector.role,
+      recordedByMembershipId: collector.id,
+    })
+    .from(rows)
+    .innerJoin(
+      membershipPeriods,
+      and(
+        eq(membershipPeriods.organizationId, rows.payment.organizationId),
+        eq(membershipPeriods.id, rows.payment.membershipPeriodId),
+      ),
+    )
+    .innerJoin(
+      sites,
+      and(
+        eq(sites.organizationId, membershipPeriods.organizationId),
+        eq(sites.id, membershipPeriods.siteId),
+      ),
+    )
+    .innerJoin(
+      collectionSites,
+      and(
+        eq(collectionSites.organizationId, rows.payment.organizationId),
+        eq(collectionSites.id, rows.payment.collectedSiteId),
+      ),
+    )
+    .leftJoin(
+      periodSettlements,
+      and(
+        eq(periodSettlements.organizationId, membershipPeriods.organizationId),
+        eq(periodSettlements.membershipPeriodId, membershipPeriods.id),
+      ),
+    )
+    .leftJoin(
+      paymentReversals,
+      and(
+        eq(paymentReversals.organizationId, rows.payment.organizationId),
+        eq(paymentReversals.paymentId, rows.payment.id),
+      ),
+    )
+    .leftJoinLateral(collector, sql`true`)
+    .orderBy(desc(rows.payment.recordedAt), desc(rows.payment.id));
+}
+
+function paymentCollector(tx: DatabaseTransaction, source: { organizationId: AnyPgColumn; recordedByAuthUserId: AnyPgColumn }) {
+  return tx
     .select({
       id: staffMemberships.id,
       displayName: staffMemberships.displayName,
@@ -129,13 +277,20 @@ function paymentRows(
     })
     .from(staffMemberships)
     .where(and(
-      eq(staffMemberships.organizationId, payments.organizationId),
-      eq(staffMemberships.authUserId, payments.recordedByAuthUserId),
+      eq(staffMemberships.organizationId, source.organizationId),
+      eq(staffMemberships.authUserId, source.recordedByAuthUserId),
     ))
     .orderBy(sql`(${staffMemberships.revokedAt} IS NULL) DESC`, desc(staffMemberships.createdAt), desc(staffMemberships.id))
     .limit(1)
     .as('payment_collector');
+}
 
+function paymentRows(
+  tx: DatabaseTransaction,
+  scope: CustomerScope,
+  query: PaymentQuery,
+) {
+  const collector = paymentCollector(tx, payments);
   return tx
     .select({
       payment: payments,
@@ -419,105 +574,98 @@ function compareStrings(left: string, right: string): number {
   return left < right ? -1 : left > right ? 1 : 0;
 }
 
-function summaryGrain(tx: DatabaseTransaction, scope: CustomerScope) {
+function visiblePayments(scope: CustomerScope) {
   const siteFilter =
     scope.role === 'owner'
       ? undefined
       : scope.siteIds.length === 0
         ? sql`false`
         : inArray(payments.collectedSiteId, [...scope.siteIds]);
-  const visible = and(eq(payments.organizationId, scope.organizationId), siteFilter);
-  const cutoff = sql`now() - interval '32 days'`;
-  const eventTime = sql`coalesce(${paymentReversals.reversedAt}, ${payments.receivedAt})`;
-  const recent = sql`${eventTime} >= ${cutoff}`;
-  const timestamp = sql<Date>`CASE WHEN ${recent} THEN ${eventTime} END`;
-  const reversed = sql<boolean>`${paymentReversals.id} IS NOT NULL`;
-  const events = tx.select({
-    collectedSiteId: payments.collectedSiteId,
-    recordedByAuthUserId: payments.recordedByAuthUserId,
-    eventTime: timestamp.as('event_time'),
-    reversed: reversed.as('reversed'),
-    amount: sql<string>`sum(${payments.amountMinor}) FILTER (WHERE ${recent})`.as('amount'),
-    quantity: sql<string>`count(*) FILTER (WHERE ${recent})`.as('quantity'),
-  }).from(payments)
-    .leftJoin(paymentReversals, and(
-      eq(paymentReversals.organizationId, payments.organizationId),
-      eq(paymentReversals.paymentId, payments.id),
-    ))
-    .where(visible)
-    .groupBy(payments.collectedSiteId, payments.recordedByAuthUserId, timestamp, reversed)
-    .as('events');
-  const eventDay = sql<string>`(${events.eventTime} AT TIME ZONE ${sites.timezone})::date`;
-  return tx
-    .select({
-      amountMinor: sql<string>`sum(${events.amount})`.as('total_minor'),
-      eventCount: sql<string>`sum(${events.quantity})`.as('event_count'),
-      collectedSiteId: events.collectedSiteId,
-      siteName: sites.name,
-      recordedByAuthUserId: events.recordedByAuthUserId,
-      eventDay: eventDay.as('event_day'),
-      reversed: events.reversed,
-      localNow: sql<string>`now() AT TIME ZONE ${sites.timezone}`.as('local_now'),
-    })
-    .from(events)
-    .innerJoin(sites, and(
-      eq(sites.organizationId, scope.organizationId),
-      eq(sites.id, events.collectedSiteId),
-    ))
-    .groupBy(events.collectedSiteId, sites.name, sites.timezone, events.recordedByAuthUserId, eventDay, events.reversed)
-    .as('grain');
+  return and(eq(payments.organizationId, scope.organizationId), siteFilter);
 }
 
-function netFilter(
-  grain: ReturnType<typeof summaryGrain>,
-  period: 'day' | 'week' | 'month',
-) {
-  return sql`NOT ${grain.reversed} AND ${grain.eventDay} >= date_trunc(${period}, ${grain.localNow})`;
+function periodTotals(period: 'day' | 'week' | 'month', column: 'today' | 'week' | 'month') {
+  const since = sql`events.event_day >= date_trunc(${sql.raw(`'${period}'`)}, events.local_now)`;
+  return sql`
+    count(*) FILTER (WHERE NOT events.reversed AND ${since}) AS ${sql.identifier(`${column}Count`)},
+    COALESCE(sum(events.amount) FILTER (WHERE NOT events.reversed AND ${since}), 0) AS ${sql.identifier(`${column}Net`)},
+    count(*) FILTER (WHERE events.reversed AND ${since}) AS ${sql.identifier(`${column}ReversedCount`)},
+    COALESCE(sum(events.amount) FILTER (WHERE events.reversed AND ${since}), 0) AS ${sql.identifier(`${column}ReversedAmount`)}`;
 }
 
-function reversedFilter(
-  grain: ReturnType<typeof summaryGrain>,
-  period: 'day' | 'week' | 'month',
-) {
-  return sql`${grain.reversed} AND ${grain.eventDay} >= date_trunc(${period}, ${grain.localNow})`;
+function periodSums(column: 'today' | 'week' | 'month') {
+  return sql.join(['Count', 'Net', 'ReversedCount', 'ReversedAmount'].map((suffix) => {
+    const name = sql.identifier(`${column}${suffix}`);
+    return sql`COALESCE(sum(totals.${name}), 0)::text AS ${name}`;
+  }), sql`, `);
 }
 
 async function summaryRows(
   tx: DatabaseTransaction,
   scope: CustomerScope,
 ): Promise<SummaryGrain[]> {
-  const grain = summaryGrain(tx, scope);
-  return tx
-    .select({
-      siteId: grain.collectedSiteId,
-      siteName: grain.siteName,
-      authUserId: grain.recordedByAuthUserId,
-      email: staffMemberships.contactEmail,
-      todayCount: sql<string>`COALESCE(sum(${grain.eventCount}) FILTER (WHERE ${netFilter(grain, 'day')}), 0)`,
-      todayNet: sql<string>`COALESCE(sum(${grain.amountMinor}) FILTER (WHERE ${netFilter(grain, 'day')}), 0)`,
-      todayReversedCount: sql<string>`COALESCE(sum(${grain.eventCount}) FILTER (WHERE ${reversedFilter(grain, 'day')}), 0)`,
-      todayReversedAmount: sql<string>`COALESCE(sum(${grain.amountMinor}) FILTER (WHERE ${reversedFilter(grain, 'day')}), 0)`,
-      weekCount: sql<string>`COALESCE(sum(${grain.eventCount}) FILTER (WHERE ${netFilter(grain, 'week')}), 0)`,
-      weekNet: sql<string>`COALESCE(sum(${grain.amountMinor}) FILTER (WHERE ${netFilter(grain, 'week')}), 0)`,
-      weekReversedCount: sql<string>`COALESCE(sum(${grain.eventCount}) FILTER (WHERE ${reversedFilter(grain, 'week')}), 0)`,
-      weekReversedAmount: sql<string>`COALESCE(sum(${grain.amountMinor}) FILTER (WHERE ${reversedFilter(grain, 'week')}), 0)`,
-      monthCount: sql<string>`COALESCE(sum(${grain.eventCount}) FILTER (WHERE ${netFilter(grain, 'month')}), 0)`,
-      monthNet: sql<string>`COALESCE(sum(${grain.amountMinor}) FILTER (WHERE ${netFilter(grain, 'month')}), 0)`,
-      monthReversedCount: sql<string>`COALESCE(sum(${grain.eventCount}) FILTER (WHERE ${reversedFilter(grain, 'month')}), 0)`,
-      monthReversedAmount: sql<string>`COALESCE(sum(${grain.amountMinor}) FILTER (WHERE ${reversedFilter(grain, 'month')}), 0)`,
-    })
-    .from(grain)
-    .leftJoin(staffMemberships, and(
-      eq(staffMemberships.organizationId, scope.organizationId),
-      eq(staffMemberships.authUserId, grain.recordedByAuthUserId),
-      isNull(staffMemberships.revokedAt),
-    ))
-    .groupBy(
-      grain.collectedSiteId,
-      grain.siteName,
-      grain.recordedByAuthUserId,
-      staffMemberships.contactEmail,
-    );
+  const visible = visiblePayments(scope);
+  const cutoff = sql`now() - interval '32 days'`;
+  return tx.execute<SummaryGrain>(sql`
+    WITH RECURSIVE collector_groups AS (
+      (SELECT ${payments.collectedSiteId} AS site_id, ${payments.recordedByAuthUserId} AS collector
+        FROM ${payments} WHERE ${visible} AND ${payments.amountMinor} > 0
+        ORDER BY ${payments.collectedSiteId}, ${payments.recordedByAuthUserId} LIMIT 1)
+      UNION ALL
+      SELECT next_group.site_id, next_group.collector
+      FROM collector_groups previous
+      CROSS JOIN LATERAL (
+        SELECT ${payments.collectedSiteId} AS site_id, ${payments.recordedByAuthUserId} AS collector
+        FROM ${payments}
+        WHERE ${visible} AND ${payments.amountMinor} > 0
+          AND (${payments.collectedSiteId}, ${payments.recordedByAuthUserId}) > (previous.site_id, previous.collector)
+        ORDER BY ${payments.collectedSiteId}, ${payments.recordedByAuthUserId} LIMIT 1
+      ) next_group
+    ), recent AS MATERIALIZED (
+      SELECT ${payments.collectedSiteId} AS site_id, ${payments.recordedByAuthUserId} AS collector,
+        ${payments.receivedAt} AS event_time, false AS reversed, ${payments.amountMinor} AS amount
+      FROM ${payments}
+      WHERE ${visible} AND ${payments.receivedAt} >= ${cutoff}
+        AND NOT EXISTS (
+          SELECT 1 FROM ${paymentReversals}
+          WHERE ${paymentReversals.organizationId} = ${payments.organizationId}
+            AND ${paymentReversals.paymentId} = ${payments.id}
+        )
+      UNION ALL
+      SELECT ${payments.collectedSiteId}, ${payments.recordedByAuthUserId},
+        ${paymentReversals.reversedAt}, true, ${payments.amountMinor}
+      FROM ${paymentReversals}
+      JOIN ${payments} ON ${payments.organizationId} = ${paymentReversals.organizationId}
+        AND ${payments.id} = ${paymentReversals.paymentId}
+      WHERE ${paymentReversals.organizationId} = ${scope.organizationId}
+        AND ${paymentReversals.reversedAt} >= ${cutoff} AND ${visible}
+    ), events AS (
+      SELECT recent.site_id, recent.collector, recent.reversed, recent.amount,
+        (recent.event_time AT TIME ZONE ${sites.timezone})::date AS event_day,
+        now() AT TIME ZONE ${sites.timezone} AS local_now
+      FROM recent
+      JOIN ${sites} ON ${sites.organizationId} = ${scope.organizationId} AND ${sites.id} = recent.site_id
+    ), recent_totals AS (
+      SELECT events.site_id AS recent_site, events.collector AS recent_collector,
+        ${periodTotals('day', 'today')},
+        ${periodTotals('week', 'week')},
+        ${periodTotals('month', 'month')}
+      FROM events GROUP BY events.site_id, events.collector
+    ), totals AS (
+      SELECT collector_groups.site_id, collector_groups.collector, recent_totals.*
+      FROM collector_groups
+      LEFT JOIN recent_totals ON recent_totals.recent_site = collector_groups.site_id
+        AND recent_totals.recent_collector = collector_groups.collector
+    )
+    SELECT totals.site_id AS "siteId", ${sites.name} AS "siteName", totals.collector AS "authUserId",
+      ${staffMemberships.contactEmail} AS email,
+      ${periodSums('today')}, ${periodSums('week')}, ${periodSums('month')}
+    FROM totals
+    JOIN ${sites} ON ${sites.organizationId} = ${scope.organizationId} AND ${sites.id} = totals.site_id
+    LEFT JOIN ${staffMemberships} ON ${staffMemberships.organizationId} = ${scope.organizationId}
+      AND ${staffMemberships.authUserId} = totals.collector AND ${staffMemberships.revokedAt} IS NULL
+    GROUP BY totals.site_id, ${sites.name}, totals.collector, ${staffMemberships.contactEmail}
+  `);
 }
 
 /**
@@ -606,6 +754,8 @@ export class FinancialReadService {
       return await this.credentialGate.withAllowedIdentityRead(user, async (tx) => {
         const { organizationId, query } = input();
         const scope = await resolveScope(tx, user.id, organizationId);
+        if (query.view === 'ledger' && scope.role !== 'owner')
+          throw new CustomerDomainError('FORBIDDEN');
         assertCustomerPermission(
           scope,
           {
@@ -634,10 +784,7 @@ export class FinancialReadService {
         return page(
           (
             await runObservedDatabaseTransaction('payments_ledger', async () =>
-              paymentRows(tx, scope, query)
-                .orderBy(desc(payments.recordedAt), desc(payments.id))
-                .limit(query.limit + 1)
-                .offset(query.offset),
+              ledgerPage(tx, scope, query),
             )
           ).map(paymentResource),
           query,

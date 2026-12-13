@@ -72,32 +72,53 @@ export async function cashGatePlan(tx: DatabaseTransaction, organizationId: stri
   return { applies: plan?.isActive === true && plan.price !== '0.00', value: plan ?? null };
 }
 
+export type RecordedCashPayment = {
+  id: string;
+  amountMinor: string;
+  receivedAt: Date;
+  recordedAt: Date;
+};
+
 export async function recordCashPayment(tx: DatabaseTransaction, organizationId: string, periodId: string,
-  amountMinor: string, actorId: string, siteId: string): Promise<string> {
-  const [payment] = await tx.execute<{ id: string }>(sql`INSERT INTO app.payments
+  amountMinor: string, actorId: string, siteId: string): Promise<RecordedCashPayment> {
+  const [payment] = await tx.execute<{
+    id: string;
+    amountMinor: string | bigint;
+    receivedAt: Date | string;
+    recordedAt: Date | string;
+  }>(sql`INSERT INTO app.payments
     (organization_id,membership_period_id,amount_minor,received_at,recorded_by_auth_user_id,collected_site_id)
-    VALUES (${organizationId},${periodId},${amountMinor},now(),${actorId},${siteId}) RETURNING id`);
+    VALUES (${organizationId},${periodId},${amountMinor},now(),${actorId},${siteId})
+    RETURNING id, amount_minor AS "amountMinor", received_at AS "receivedAt", recorded_at AS "recordedAt"`);
   await tx.execute(sql`INSERT INTO app.period_settlements (organization_id,membership_period_id,payment_id)
     VALUES (${organizationId},${periodId},${payment.id})`);
-  return payment.id;
+  return {
+    id: payment.id,
+    amountMinor: String(payment.amountMinor),
+    receivedAt: payment.receivedAt instanceof Date ? payment.receivedAt : new Date(payment.receivedAt),
+    recordedAt: payment.recordedAt instanceof Date ? payment.recordedAt : new Date(payment.recordedAt),
+  };
 }
 
-export async function withCashGate<T, G>(database: DatabaseService, user: AuthenticatedUser, organizationId: string,
-  operation: CustomerOperation, pin: string | null | undefined,
+export async function withCashGate<T, G>(database: DatabaseService, user: AuthenticatedUser,
+  operation: CustomerOperation,
+  pin: () => string | null | undefined,
   gate: (tx: DatabaseTransaction) => Promise<{ applies: boolean; value?: G }>,
-  work: (tx: DatabaseTransaction, scope: CustomerScope, gateValue: G | undefined) => Promise<T>): Promise<T> {
+  work: (tx: DatabaseTransaction, scope: CustomerScope, gateValue: G | undefined) => Promise<T>,
+  validate?: () => void): Promise<T> {
   const result = await withCustomerWrite(database, user, operation, async (tx, scope) => {
+    const code = pin();
     let gateValue: G | undefined;
-    if (pin !== undefined && await cashPinRequired(tx, organizationId)) {
+    if (code !== undefined && await cashPinRequired(tx, scope.organizationId)) {
       const evaluated = await gate(tx);
       gateValue = evaluated.value;
       if (evaluated.applies) {
-        const error = await checkCashCode(tx, organizationId, user.id, pin);
+        const error = await checkCashCode(tx, scope.organizationId, user.id, code);
         if (error) return { ok: false as const, error };
       }
     }
     return { ok: true as const, data: await work(tx, scope, gateValue) };
-  });
+  }, validate);
   if (!result.ok) throw new CustomerDomainError(result.error);
   return result.data;
 }

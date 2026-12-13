@@ -12,6 +12,7 @@ import {
   type IdentityReadBudget,
 } from '../database/database.service.js';
 import { credentialGates } from '../database/schema/credential-gates.schema.js';
+import { runObservedDatabaseTransaction } from '../telemetry/telemetry.database.js';
 import type { AuthenticatedUser } from './auth-user.js';
 
 /**
@@ -145,6 +146,19 @@ export function credentialGateException(denial: CredentialGateDenial): HttpExcep
 
 export class CredentialGateReadException extends HttpException {}
 
+export function credentialGateReadDenial(denial: CredentialGateDenial): CredentialGateReadException {
+  const exception = credentialGateException(denial);
+  return new CredentialGateReadException(exception.getResponse(), exception.getStatus());
+}
+
+export function credentialStatusUnavailable(): CredentialGateReadException {
+  return new CredentialGateReadException({
+    statusCode: 503,
+    code: 'CREDENTIAL_STATUS_UNAVAILABLE',
+    message: 'Credential status is unavailable',
+  }, 503);
+}
+
 export const credentialGateProjection = {
   authUserId: credentialGates.authUserId,
   generation: credentialGates.generation,
@@ -211,28 +225,16 @@ export class CredentialGateService {
     budget?: IdentityReadBudget,
     isolation?: 'repeatable read',
   ): Promise<T> {
-    let gateEvaluated = false;
-    try {
-      const read = async (tx: DatabaseTransaction) => {
-        const decision = await this.evaluateInTransaction(tx, user);
-        gateEvaluated = true;
-        if (decision.kind === 'deny') {
-          const denial = credentialGateException(decision);
-          throw new CredentialGateReadException(denial.getResponse(), denial.getStatus());
-        }
-        return work(tx);
-      };
-      return await (budget
-        ? this.database.withIdentity(user.id, read, isolation, budget)
-        : isolation ? this.database.withIdentity(user.id, read, isolation) : this.database.withIdentity(user.id, read));
-    } catch (error) {
-      if (gateEvaluated) throw error;
-      throw new CredentialGateReadException({
-        statusCode: 503,
-        code: 'CREDENTIAL_STATUS_UNAVAILABLE',
-        message: 'Credential status is unavailable',
-      }, 503);
-    }
+    return this.gated(user, work, (read) => budget
+      ? this.database.withIdentity(user.id, read, isolation, budget)
+      : isolation ? this.database.withIdentity(user.id, read, isolation) : this.database.withIdentity(user.id, read));
+  }
+
+  async withAllowedIdentityWrite<T>(
+    user: AuthenticatedUser,
+    work: (tx: DatabaseTransaction) => Promise<T>,
+  ): Promise<T> {
+    return this.gated(user, work, (write) => this.database.withIdentityWrite(user.id, write));
   }
 
   async assertAllowedInTransaction(tx: DatabaseTransaction, user: AuthenticatedUser): Promise<void> {
@@ -240,15 +242,27 @@ export class CredentialGateService {
     try {
       decision = await this.evaluateInTransaction(tx, user);
     } catch {
-      throw new CredentialGateReadException({
-        statusCode: 503,
-        code: 'CREDENTIAL_STATUS_UNAVAILABLE',
-        message: 'Credential status is unavailable',
-      }, 503);
+      throw credentialStatusUnavailable();
     }
-    if (decision.kind === 'deny') {
-      const denial = credentialGateException(decision);
-      throw new CredentialGateReadException(denial.getResponse(), denial.getStatus());
+    if (decision.kind === 'deny') throw credentialGateReadDenial(decision);
+  }
+
+  private async gated<T>(
+    user: AuthenticatedUser,
+    work: (tx: DatabaseTransaction) => Promise<T>,
+    transaction: (work: (tx: DatabaseTransaction) => Promise<T>) => Promise<T>,
+  ): Promise<T> {
+    let gateEvaluated = false;
+    try {
+      return await transaction(async (tx) => {
+        const decision = await this.evaluateInTransaction(tx, user);
+        gateEvaluated = true;
+        if (decision.kind === 'deny') throw credentialGateReadDenial(decision);
+        return work(tx);
+      });
+    } catch (error) {
+      if (gateEvaluated) throw error;
+      throw credentialStatusUnavailable();
     }
   }
 
@@ -256,7 +270,7 @@ export class CredentialGateService {
     tx: DatabaseTransaction,
     user: AuthenticatedUser,
   ): Promise<CredentialGateDecision> {
-    const [row] = await tx.execute<{
+    const [row] = await runObservedDatabaseTransaction('credential_gate', () => tx.execute<{
       authUserId: string | null;
       generation: number | null;
       state: string | null;
@@ -296,7 +310,7 @@ export class CredentialGateService {
       FROM (SELECT 1) AS anchor
       LEFT JOIN private.credential_gates g ON g.auth_user_id = ${user.id}
       LIMIT 1
-    `);
+    `));
     const decision = decideGateAccess(
       gateFromQuery(row),
       user.issuedAt,

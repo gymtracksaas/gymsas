@@ -430,7 +430,7 @@ describe('period generation through HTTP and restricted PostgreSQL', () => {
               { id: f.atlasOwner },
               f.atlas,
               sameKey || index === 0 ? commandKey : key(),
-              { membershipId, periodIndex: 0, exemptReason: null },
+              { membershipId, periodIndex: 0 },
             ),
           ),
         );
@@ -502,6 +502,10 @@ describe('period generation through HTTP and restricted PostgreSQL', () => {
     const created = await period(membershipId).expect(201);
     await api('manager').get(`/payments?siteId=${f.atlasOne}`).expect(200);
     await api('manager').get(`/payments?siteId=${f.atlasTwo}`).expect(403);
+    await api('manager').get(`/payments?siteId=${f.atlasOne}&view=ledger`).expect(403);
+    await api('manager').get('/payments?view=ledger').expect(403);
+    await api().get('/payments?view=ledger').expect(200);
+    await api().get('/payments?view=journal').expect(400);
     await api('owner', f.rif).get('/payments').expect(403);
     await api('revokedManager').get('/payments').expect(403);
     await api('manager')

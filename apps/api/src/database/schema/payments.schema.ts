@@ -56,6 +56,9 @@ export const payments = pgSchema('app').table(
       t.membershipPeriodId,
       t.id,
     ),
+    index('payments_summary_collector_groups_idx')
+      .on(t.organizationId, t.collectedSiteId, t.recordedByAuthUserId)
+      .where(sql`${t.amountMinor} > 0`),
     index('payments_period_idx').on(
       t.organizationId,
       t.membershipPeriodId,

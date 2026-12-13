@@ -18,11 +18,71 @@ Open [DEV operations](https://mintkitchen2093.grafana.net/d/gymtrack-operations?
 
 The Members journey measures a scheduled test account. Real-user page latency and duplicate calls within a real browser session require browser timing instrumentation. PostHog screen events and Sentry errors cover usage and failures today.
 
+## Screen request budgets and hosting comparisons
+
+`tests/e2e/member-permissions/screen-requests.spec.ts` runs on the disposable
+local stack in `chromium-member-permissions` (desktop) and
+`chromium-journey-mobile` (Pixel 7 emulation). It walks the staff screens in
+three passes, counts every web-to-API call per screen, and fails when a screen
+exceeds its budget. It also checks that six member filter and paging actions
+make six `/members` reads, that a member edit sends one `PATCH`, and that direct
+login skips `/start`.
+
+The revenue ledger is one `/payments?view=ledger` read. The API refuses that
+view to every non-Owner before reading a payment row, so the single request
+never retrieves revenue for a role the screen would refuse.
+
+Three retained follow-up reads are deliberate:
+
+- **Dashboard:** reads context for the organization count, platform-admin,
+  onboarding and credential state. With an explicit `organization`, the
+  overview starts alongside that read. The API authorizes each overview
+  section, and the page renders only the sections the verified context grants;
+  if the context refuses, or grants no widget, the overview is aborted. Login
+  without a selection keeps the sequential path, so staff without dashboard
+  grants dispatch no overview there. The budget test asserts that the overview
+  starts before the context read finishes.
+- **Staff:** reads role options only after the staff read confirms an active
+  Owner.
+- **Registration:** register-and-collect writes without a pre-write context
+  read, then revalidates the dashboard, members and memberships pages. Next.js
+  16.4 re-renders the current page for any Server Action revalidation, so the
+  register screen makes one plans read after a successful collection. It is
+  kept because browser Back and Forward otherwise restore stale totals, and
+  Next.js offers no client-cache purge that skips that render.
+
+Each run attaches `screen-request-budget.json`. Summarize repeated runs with
+`node scripts/qa/screen-budget-report.mjs <journey-or-test-results-dir>`. The
+report reads attachment files and inline Playwright results. Timings run from
+document navigation to the visible heading and exclude request settling. Pass
+0 is the first visit in the browser session, and later passes are repeat
+visits; neither describes server instance state. The repeat target needs at
+least two repeat samples per screen. The context share covers only the
+measured walkthrough. Local timings are not hosted measurements.
+
+Hosted comparisons need DEV or isolated preview access and are owner-run. Use
+these runs for cold/warm instances, invocation counts, CPU and memory, transfer,
+Morocco-to-region latency, and database acquisition. Vary one factor at a time,
+keep Vercel as the control, and record UTC windows, revision and sample counts.
+`node scripts/observability/hosting-cost-model.mjs <inputs.json>` compares
+monthly cost from measured `workload` values (`monthlyInvocations`,
+`cpuMsPerInvocation`, `memoryGb`, `wallMsPerInvocation`, `transferGbPerMonth`)
+and per-provider published `prices`. A missing measurement or price is rejected,
+never estimated.
+
 ## App configuration
 
 Manage hosted settings through the reviewed config repository and CLI workflow in [Vercel production controls](../production/vercel-controls.md#identify-the-targets-before-any-action). Use the private env file for an authorized local smoke or GCX operation.
 
 For the API, set `GYMTRACK_TELEMETRY_MODE=grafana` and `GRAFANA_OTLP_ENDPOINT` and `GRAFANA_OTLP_HEADERS` on the Vercel DEV branch preview. Use `GRAFANA_PROD_OTLP_ENDPOINT` and `GRAFANA_PROD_OTLP_HEADERS` for Production. Provide the exact build SHA through the Vercel system variable `VERCEL_GIT_COMMIT_SHA` or the per-deployment `GYMTRACK_TELEMETRY_RELEASE`. Keep tokens in separate project environment settings or private env files. See the [API env template](../../apps/api/.env.example).
+
+For optional server-to-server correlation, configure the same random `GYMTRACK_TRACE_SIGNING_KEY` on the web and API servers in one environment. Use at least 32 random bytes encoded as hex and separate keys for DEV and PROD. Never expose this key to the browser. The web transport creates a trace ID per React render and signs each outbound parent, timestamp and allowlisted caller with HMAC-SHA256. The API accepts signatures within 60 seconds and makes its own sampling decision. Missing, invalid or expired signatures produce an independent API trace without a caller label. Both the trace and caller are diagnostic only. The web process publishes time to response headers on the Node diagnostics channel `gymtrack.web.api`. The Node instrumentation subscriber writes `gymtrack.web.api.headers` events with the caller, trace and span IDs, status, timestamp and elapsed milliseconds. Match the opaque `x-gymtrack-web-id` response header to `requestId` where the proxy handled the request. This does not measure browser rendering.
+
+The `gymtrack.web.api.body` and `gymtrack.web.api.stream` events report elapsed time from dispatch to JSON consumption or dashboard stream termination. Subtract the matching headers duration to isolate consumption time. Check the outcome for cancellation or failure. `gymtrack.web.render` measures dashboard page component execution including awaited data. Child widgets may continue streaming after the component returns. `gymtrack.web.response` measures Node request start through response finish for requests carrying the proxy ID. These intervals overlap.
+
+An expired checkout records acquisition time once when the caller stops waiting. The transaction can remain pending through rollback. Use the late settlement event to measure work after the response closes.
+
+Database URLs with `sslmode=require` use `verify-full`. For `*.pooler.supabase.com` with required or fully verified TLS, the API uses the [Supabase Root 2021 CA](https://supabase-downloads.s3-ap-southeast-1.amazonaws.com/prod/ssl/prod-ca-2021.crt) bundled in `supabase-root.ts` and verifies the hostname. Refresh the bundled root before provider CA rotation. Other hosts use the runtime trust store.
 
 Normal API requests trigger a background telemetry flush at most once every 15 seconds per instance. Server errors, aborted requests and database work settling after a response trigger an immediate flush. A short-lived instance may lose buffered telemetry.
 
@@ -46,7 +106,7 @@ gcx --context gymtrack dashboards update gymtrack-operations --api-version dashb
 
 Deploy the API completion event before switching its alert rules. After a safe `/health` request to the candidate deployment, set `RELEASE_SHA` to the approved full SHA and confirm the event arrived in the matching environment. The event contains the route template, method, response class, release, duration, database transaction counts, and a trace ID when sampled. Older events still populate API latency and route volume. The repeated database work panel needs the newer transaction fields. Event ingestion volume grows with API traffic.
 
-Each completed response or observed connection close emits one `http.server.request.completed` record. Its `outcome` is `success` for 2xx/3xx, `timeout` for 408/504 or a 5xx after an observed database timeout, `denied` for other 4xx, `aborted` for a connection closed before the response finished, or `error` otherwise. The existing `db_transactions` and `db_repeated_transactions` count attempts by response close. `db_transactions_completed` counts settlements by close, including failed or rolled-back attempts.
+Each completed response or observed connection close emits one `http.server.request.completed` record. Its `outcome` is `success` for 2xx/3xx, `timeout` for 408/504 or a 5xx after an observed database timeout, `denied` for other 4xx, `aborted` for a connection closed before the response finished, or `error` otherwise. The existing `db_transactions` and `db_repeated_transactions` count attempts by response close. `db_transactions_completed` counts settlements by close, including failed or rolled-back attempts. `db_statements` counts application SQL statements issued through Drizzle by close, excluding transaction control and savepoint statements; each transaction span carries its own `gymtrack.db.statements`. `db_admission_ms` sums time waiting for bounded read admission, and `db_acquire_ms` sums time until each transaction callback starts, which includes admission, pool checkout and `BEGIN`. `db_connect_ms` and `db_connections_opened` track observed TCP connects during transaction checkout. They exclude TLS and database authentication and may miss sockets created outside the checkout context. `db_pool_in_use_max` and `db_pool_waiting_max` estimate active transactions and demand above the four configured slots. They are application counters, not driver queue statistics. `auth_jwt_ms` is JWT verification time and `auth_jwks_refreshes` counts actual HTTP 200 key fetches. `auth_jwks_fetch_errors` counts transport and non-200 failures. `auth_jwks_fetch_ms` measures time to response headers or failure. `db_transaction_failures` counts failed transactions by close. `db_admission_rejections` counts reads rejected before admission, including expiration and abort. Failed acquisition contributes elapsed time to acquisition totals. Never add admission and acquisition together. Generated alert manifests also include `gymtrack-<env>-db-swap-pressure` for correlating host swap-in and major page-fault spikes (verify project-scoped Supabase Prometheus metrics labels for DEV and PROD before applying). Sampled transaction spans also carry `gymtrack.db.admission_ms`, and the `credential_gate` operation span times the live credential check. None of these fields carry SQL text, parameters, identities or tokens.
 
 `http.server.request.db_transaction.settled_after_close` records each transaction that settles after close while the process is still running. `db_post_close_settlement_ms` measures elapsed time from response close to settlement. If `db_started_after_close` is true, the attempt began after the completion snapshot. Keep settlement events out of request counts. A missing settlement event leaves the transaction's final state unknown. A platform timeout that terminates the runtime may prevent it from exporting telemetry at all.
 

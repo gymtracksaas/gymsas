@@ -318,9 +318,9 @@ describe('Owner reassigns staff through real restricted-role PostgreSQL (GYM-89)
       { id: id(11) },
       atlas,
       roleA,
-      ['plans.read'],
+      { permissions: ['plans.read'] },
     );
-    await roles.confirmEdit({ id: id(11) }, atlas, roleA, edit.intent);
+    await roles.confirmEdit({ id: id(11) }, atlas, roleA, { intent: edit.intent });
 
     await api().post(`/staff/${employeeMembership}/assignment-edits/confirm`, {
       intent: preview.body.intent,

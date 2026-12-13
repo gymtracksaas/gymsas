@@ -1,3 +1,4 @@
+import { createHmac } from 'node:crypto';
 import type { RequestHandler } from 'express';
 import {
   AggregationTemporality,
@@ -6,8 +7,9 @@ import {
 import { InMemoryLogRecordExporter } from '@opentelemetry/sdk-logs';
 import { InMemorySpanExporter } from '@opentelemetry/sdk-trace-node';
 
+import { DatabaseService, ReadAdmission } from '../database/database.service.js';
 import { readTelemetrySettings } from './telemetry.config.js';
-import { runTimedDatabaseTransaction } from './telemetry.database.js';
+import { countDatabaseStatement, recordRequestMetric, runTimedDatabaseTransaction } from './telemetry.database.js';
 import { setActiveTelemetryRuntime } from './telemetry.runtime.js';
 import { createAppTelemetry } from './telemetry.bootstrap.js';
 import {
@@ -41,12 +43,12 @@ type Harness = {
 
 const harnesses: Harness[] = [];
 
-function harness(traceSampleRatio = 1, backgroundFlushIntervalMillis = 0): Harness {
+function harness(traceSampleRatio = 1, backgroundFlushIntervalMillis = 0, traceSigningKey?: string): Harness {
   const spans = new InMemorySpanExporter();
   const metrics = new InMemoryMetricExporter(AggregationTemporality.CUMULATIVE);
   const logs = new InMemoryLogRecordExporter();
   const scheduled: Promise<unknown>[] = [];
-  const telemetry = createTelemetry(settings(traceSampleRatio), {
+  const telemetry = createTelemetry({ ...settings(traceSampleRatio), ...(traceSigningKey ? { traceSigningKey } : {}) }, {
     exporters: { trace: spans, metric: metrics, log: logs },
     waitUntil: (promise) => scheduled.push(promise),
     backgroundFlushIntervalMillis,
@@ -236,6 +238,19 @@ describe('telemetry request observations', () => {
       db_transactions: 0,
       db_repeated_transactions: 0,
       db_transactions_completed: 0,
+      db_transaction_failures: 0,
+      db_statements: expect.any(Number),
+      db_admission_ms: expect.any(Number),
+      db_acquire_ms: expect.any(Number),
+      auth_jwt_ms: 0,
+      auth_jwks_refreshes: 0,
+      auth_jwks_fetch_errors: 0,
+      auth_jwks_fetch_ms: 0,
+      db_admission_rejections: 0,
+      db_connect_ms: 0,
+      db_connections_opened: 0,
+      db_pool_in_use_max: 0,
+      db_pool_waiting_max: 0,
       trace_id: spans[0]?.spanContext().traceId,
     });
 
@@ -362,6 +377,15 @@ describe('telemetry request observations', () => {
       outcome: 'aborted',
       db_transactions: 0,
       db_transactions_completed: 0,
+      db_transaction_failures: 0,
+      db_statements: expect.any(Number),
+      db_admission_ms: expect.any(Number),
+      db_acquire_ms: expect.any(Number),
+      auth_jwt_ms: 0,
+      auth_jwks_refreshes: 0,
+      auth_jwks_fetch_errors: 0,
+      auth_jwks_fetch_ms: 0,
+      db_admission_rejections: 0,
     });
     const histogram = item.metrics
       .getMetrics()
@@ -372,6 +396,129 @@ describe('telemetry request observations', () => {
       | { attributes: Record<string, unknown> }
       | undefined;
     expect(point?.attributes['http.response.status_class']).toBe('aborted');
+  });
+
+  it('summarizes statements, admission, acquisition and JWT phases without values', async () => {
+    const item = harness(1);
+    setActiveTelemetryRuntime(item.telemetry);
+    const response = fakeResponse(200);
+    let handler: Promise<void> | undefined;
+    item.telemetry.middleware?.(fakeRequest({ headers: { authorization: 'Bearer private-token' } }) as never, response as never, () => {
+      handler = (async () => {
+        recordRequestMetric('auth_jwt_ms', 12.34);
+        recordRequestMetric('auth_jwks_refreshes', 1);
+        await runTimedDatabaseTransaction('identity_read', (callback, admitted) => {
+          admitted();
+          return callback(null);
+        }, async () => {
+          countDatabaseStatement();
+          countDatabaseStatement();
+        });
+        countDatabaseStatement();
+      })();
+    });
+    await handler;
+    response.finish();
+    await item.telemetry.flush();
+    setActiveTelemetryRuntime(undefined);
+
+    const completion = item.logs.getFinishedLogRecords()
+      .map(({ body }) => JSON.parse(body as string))
+      .find(({ event }) => event === 'http.server.request.completed');
+    expect(completion).toMatchObject({
+      db_transactions: 1,
+      db_statements: 3,
+      auth_jwt_ms: 12.3,
+      auth_jwks_refreshes: 1,
+    });
+    expect(completion.db_admission_ms).toBeGreaterThanOrEqual(0);
+    expect(completion.db_acquire_ms).toBeGreaterThanOrEqual(completion.db_admission_ms);
+    const transaction = item.spans.getFinishedSpans().find((span) => span.name === 'db.transaction.identity_read');
+    expect(transaction?.attributes['gymtrack.db.statements']).toBe(2);
+    expect(transaction?.attributes['gymtrack.db.admission_ms']).toEqual(expect.any(Number));
+    expect(exportedPayload(item)).not.toContain('private-token');
+  });
+
+  it('attributes resumed SQL and transaction spans to each queued HTTP request', async () => {
+    const item = harness(1);
+    setActiveTelemetryRuntime(item.telemetry);
+    const queue = new ReadAdmission();
+    const hold = deferred();
+    const requests = Array.from({ length: 6 }, (_, index) => {
+      const response = fakeResponse();
+      let pending: Promise<unknown> | undefined;
+      item.telemetry.middleware?.(fakeRequest() as never, response as never, () => {
+        recordRequestMetric('auth_jwt_ms', index + 1);
+        pending = runTimedDatabaseTransaction('identity_read', (callback, admitted) =>
+          queue.run(async (work) => {
+            await hold.promise;
+            return work({} as never);
+          }, callback, undefined, admitted), async () => {
+          for (let n = 0; n <= index; n++) countDatabaseStatement();
+        });
+      });
+      if (!pending) throw new Error("Middleware did not start request");
+      return pending.then(() => response.finish());
+    });
+    hold.resolve();
+    await Promise.all(requests);
+    await item.telemetry.flush();
+    const logs = item.logs.getFinishedLogRecords().map(({ body }) => JSON.parse(body as string));
+    expect(logs).toHaveLength(6);
+    const spans = item.spans.getFinishedSpans();
+    for (const log of logs) {
+      const sameTrace = spans.filter((span) => span.spanContext().traceId === log.trace_id);
+      const transaction = sameTrace.find((span) => span.name === 'db.transaction.identity_read');
+      const root = sameTrace.find((span) => !span.parentSpanContext);
+      expect(transaction?.parentSpanContext?.spanId).toBe(root?.spanContext().spanId);
+      expect(transaction?.attributes['gymtrack.db.statements']).toBe(log.auth_jwt_ms);
+      expect(log.db_statements).toBe(log.auth_jwt_ms);
+    }
+  });
+
+  it('reports an expired checkout as pending until its driver rollback settles', async () => {
+    const item = harness(0);
+    setActiveTelemetryRuntime(item.telemetry);
+    const response = fakeResponse(503);
+    const service = Object.create(DatabaseService.prototype) as DatabaseService;
+    const release = deferred();
+    const work = vi.fn();
+    Object.assign(service, { readDb: {
+      transaction: async (callback: (tx: object) => Promise<void>) => {
+        await release.promise;
+        return callback({});
+      },
+    } });
+    let read: Promise<unknown> | undefined;
+    item.telemetry.middleware?.(fakeRequest({}) as never, response as never, () => {
+      read = service.withIdentity('user', work, undefined, {
+        acquisitionTimeoutMs: 15, statementTimeoutMs: 5000, lockTimeoutMs: 1000,
+        signal: new AbortController().signal,
+      });
+    });
+    await expect(read).rejects.toMatchObject({ code: 'ETIMEDOUT' });
+    response.finish();
+    release.resolve();
+    await new Promise<void>((resolve) => setImmediate(resolve));
+    await item.telemetry.flush();
+    const events = item.logs.getFinishedLogRecords().map(({ body }) => JSON.parse(body as string));
+    expect(events).toContainEqual(expect.objectContaining({
+      event: 'http.server.request.completed', outcome: 'timeout', db_transactions_completed: 0,
+      db_acquire_ms: expect.any(Number),
+    }));
+    expect(events.find((event) => event.event === 'http.server.request.completed')?.db_acquire_ms).toBeGreaterThan(0);
+    expect(events).toContainEqual(expect.objectContaining({
+      event: 'http.server.request.db_transaction.settled_after_close',
+    }));
+    expect(work).not.toHaveBeenCalled();
+  });
+
+  it('keeps phase helpers inert while telemetry is disabled', () => {
+    setActiveTelemetryRuntime(undefined);
+    expect(() => {
+      countDatabaseStatement();
+      recordRequestMetric('auth_jwt_ms', 5);
+    }).not.toThrow();
   });
 
   it.each([
@@ -445,6 +592,19 @@ describe('telemetry request observations', () => {
       db_transactions: 2,
       db_repeated_transactions: 1,
       db_transactions_completed: 1,
+      db_transaction_failures: status === 503 || status === 500 ? 1 : 0,
+      db_statements: expect.any(Number),
+      db_admission_ms: expect.any(Number),
+      db_acquire_ms: expect.any(Number),
+      auth_jwt_ms: 0,
+      auth_jwks_refreshes: 0,
+      auth_jwks_fetch_errors: 0,
+      auth_jwks_fetch_ms: 0,
+      db_admission_rejections: 0,
+      db_connect_ms: 0,
+      db_connections_opened: 0,
+      db_pool_in_use_max: 0,
+      db_pool_waiting_max: 0,
     }]);
 
     expect(events().filter(({ event }) => event === 'http.server.request.db_transaction.settled_after_close')).toEqual([
@@ -554,6 +714,36 @@ describe('telemetry request observations', () => {
 });
 
 describe('telemetry trace trust boundary', () => {
+  it('continues only fresh signed web parents and keeps sampling local', async () => {
+    const key = 'test-only-signing-key'.repeat(2);
+    const traceId = '1'.repeat(32);
+    const spanId = '2'.repeat(16);
+    const traceparent = `00-${traceId}-${spanId}-00`;
+    const caller = 'web.context';
+    const sign = (time: number) => {
+      const mac = createHmac('sha256', key).update(`${time}.${caller}.${traceparent}`).digest('hex');
+      return { traceparent, 'x-gymtrack-caller': caller, 'x-gymtrack-trace-signature': `${time}.${mac}` };
+    };
+    const item = harness(1, 0, key);
+    const valid = sign(Date.now());
+    for (const headers of [valid, { ...valid, 'x-gymtrack-caller': 'web.admin' }, sign(Date.now() - 120_000)]) {
+      const response = fakeResponse();
+      invoke(item.telemetry, fakeRequest({ headers }), response);
+      response.finish();
+    }
+    await item.telemetry.flush();
+    const spans = item.spans.getFinishedSpans();
+    expect(spans).toHaveLength(3);
+    expect(spans[0]?.spanContext().traceId).toBe(traceId);
+    expect(spans[0]?.parentSpanContext?.spanId).toBe(spanId);
+    expect(spans[0]?.attributes['gymtrack.caller']).toBe(caller);
+    for (const span of spans.slice(1)) {
+      expect(span.parentSpanContext).toBeUndefined();
+      expect(span.attributes['gymtrack.caller']).toBeUndefined();
+    }
+    expect(exportedPayload(item)).not.toContain(key);
+  });
+
   it('ignores inbound trace and baggage context and generates a local root trace', async () => {
     const item = harness(1);
     const attackerTraceId = '11111111111111111111111111111111';

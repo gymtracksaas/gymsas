@@ -14,22 +14,18 @@ import type { Request } from 'express';
 
 import type { AuthenticatedUser } from '../auth/auth-user.js';
 import { CurrentUser } from '../auth/current-user.decorator.js';
-import { CredentialGateExempt } from '../auth/auth.module.js';
+import { CredentialGateExempt, CredentialGateInTransaction } from '../auth/auth.module.js';
 import {
-  createMembership,
   CustomerDomainHttp,
   membershipDetailQuery,
   membershipQuery,
   organizationHeader,
-  patchMembership,
   rawCustomerQuery,
   uuid,
 } from '../customer-domain/index.js';
 import type {
-  CreateMembership,
   MembershipDetailQuery,
   MembershipQuery,
-  PatchMembership,
 } from '../customer-domain/index.js';
 import { MembershipsReadService } from './memberships-read.service.js';
 import { MembershipsWriteService } from './memberships-write.service.js';
@@ -86,6 +82,7 @@ export class MembershipsController {
     }));
   }
 
+  @CredentialGateInTransaction()
   @Post()
   @HttpCode(HttpStatus.CREATED)
   create(
@@ -93,14 +90,10 @@ export class MembershipsController {
     @Headers('x-organization-id') rawOrganizationId: unknown,
     @Body() body: unknown,
   ) {
-    const input: CreateMembership = createMembership(body);
-    return this.writes.create(
-      user,
-      this.organizationId(rawOrganizationId),
-      input,
-    );
+    return this.writes.create(user, rawOrganizationId, body);
   }
 
+  @CredentialGateInTransaction()
   @Patch(':membershipId')
   @HttpCode(HttpStatus.OK)
   patch(
@@ -109,12 +102,6 @@ export class MembershipsController {
     @Param('membershipId') rawMembershipId: unknown,
     @Body() body: unknown,
   ) {
-    const input: PatchMembership = patchMembership(body);
-    return this.writes.patch(
-      user,
-      this.organizationId(rawOrganizationId),
-      this.membershipId(rawMembershipId),
-      input,
-    );
+    return this.writes.patch(user, rawOrganizationId, rawMembershipId, body);
   }
 }

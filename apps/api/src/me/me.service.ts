@@ -32,7 +32,32 @@ export class MeService {
       const [row] = await runObservedDatabaseTransaction('me_context', () =>
         tx.execute<ContextRow>(sql`
           SELECT ${platformAdminEligibility(user.id)} AS "platformAdmin",
-            COALESCE((
+            ${membershipProjection(user.id, this.rbacRollout)} AS memberships
+        `),
+      );
+      if (!row) throw new Error('Missing staff context projection');
+
+      return {
+        user: contextUser(user),
+        organizations: contextOrganizations(row.memberships, this.rbacRollout),
+        platformAdmin: row.platformAdmin === true,
+      };
+    });
+  }
+}
+
+export function contextUser(user: Pick<AuthenticatedUser, 'id' | 'email'>): MeContextResponse['user'] {
+  return user.email != null && user.email !== ''
+    ? { id: user.id, email: user.email }
+    : { id: user.id };
+}
+
+export function membershipProjection(
+  authUserId: string,
+  rollout: RbacRolloutState,
+  organizationId?: string,
+) {
+  return sql`COALESCE((
               SELECT jsonb_agg(jsonb_build_object(
                 'id', o.id, 'name', o.name, 'status', o.status, 'role', m.role,
                 'customRoleId', m.custom_role_id, 'customRoleName', r.name,
@@ -50,7 +75,7 @@ export class MeService {
                     OR (o.status = 'active' AND (
                       m.role = 'manager' OR (
                         (m.role IS NULL OR m.role NOT IN ('owner', 'manager'))
-                        AND r.name IS NOT NULL AND ${this.rbacRollout.customRolesEnabled}
+                        AND r.name IS NOT NULL AND ${rollout.customRolesEnabled}
                       )
                     ) AND EXISTS (
                       SELECT 1 FROM app.site_assignments AS a
@@ -62,66 +87,72 @@ export class MeService {
                 'cashPinRequired', COALESCE(cs.cash_pin_required, false),
                 'hasCashPin', EXISTS (
                   SELECT 1 FROM private.staff_cash_pins AS pin
-                  WHERE pin.organization_id = o.id AND pin.auth_user_id = ${user.id}
+                  WHERE pin.organization_id = o.id AND pin.auth_user_id = ${authUserId}
                 )
               ))
               FROM app.staff_memberships AS m
               JOIN app.organizations AS o ON o.id = m.organization_id
               LEFT JOIN app.staff_roles AS r ON r.id = m.custom_role_id
               LEFT JOIN app.organization_cash_settings AS cs ON cs.organization_id = o.id
-              WHERE m.auth_user_id = ${user.id} AND m.revoked_at IS NULL
-            ), '[]'::jsonb) AS memberships
-        `),
-      );
-      if (!row) throw new Error('Missing staff context projection');
-
-      const organizations: ContextOrganization[] = [];
-      for (const membership of row.memberships) {
-        if (!isOrganizationStatus(membership.status)) continue;
-
-        const { id, name, status, sites, cashPinRequired, hasCashPin } = membership;
-        const organization = {
-          id, name, status, sites, cashPinRequired: cashPinRequired === true,
-          hasCashPin: hasCashPin === true,
-        };
-        const legacyRole = legacyRoleOf(membership.role);
-        if (legacyRole !== null) {
-          organizations.push({ ...organization, role: legacyRole });
-        } else if (
-          this.rbacRollout.customRolesEnabled &&
-          typeof membership.customRoleId === 'string' &&
-          typeof membership.customRoleName === 'string'
-        ) {
-          organizations.push({
-            ...organization,
-            role: 'custom',
-            customRole: {
-              id: membership.customRoleId,
-              name: membership.customRoleName,
-              permissions: membership.permissions
-                .filter(isGrantablePermissionKey)
-                .filter((key) => this.rbacRollout.isActionEnabled(key))
-                .sort((a, b) => a.localeCompare(b)),
-            },
-          });
-        }
-      }
-
-      organizations.sort((a, b) => a.name.localeCompare(b.name));
-
-      return {
-        user:
-          user.email != null && user.email !== ''
-            ? { id: user.id, email: user.email }
-            : { id: user.id },
-        organizations,
-        platformAdmin: row.platformAdmin === true,
-      };
-    });
-  }
+              WHERE m.auth_user_id = ${authUserId} AND m.revoked_at IS NULL
+                ${organizationId === undefined ? sql`` : sql`AND m.organization_id = ${organizationId}`}
+            ), '[]'::jsonb)`;
 }
 
-type ContextRow = {
+export function visibleMembershipCount(authUserId: string, rollout: RbacRolloutState) {
+  return sql`(
+              SELECT count(*)::int
+              FROM app.staff_memberships AS m
+              JOIN app.organizations AS o ON o.id = m.organization_id
+              LEFT JOIN app.staff_roles AS r ON r.id = m.custom_role_id
+              WHERE m.auth_user_id = ${authUserId} AND m.revoked_at IS NULL
+                AND o.status IN ('provisioning', 'active', 'suspended')
+                AND (m.role IN ('owner', 'manager') OR (
+                  m.custom_role_id IS NOT NULL AND r.name IS NOT NULL
+                  AND ${rollout.customRolesEnabled}
+                ))
+            )`;
+}
+
+export function contextOrganizations(
+  memberships: ContextRow['memberships'],
+  rollout: RbacRolloutState,
+): ContextOrganization[] {
+  const organizations: ContextOrganization[] = [];
+  for (const membership of memberships) {
+    if (!isOrganizationStatus(membership.status)) continue;
+
+    const { id, name, status, sites, cashPinRequired, hasCashPin } = membership;
+    const organization = {
+      id, name, status, sites, cashPinRequired: cashPinRequired === true,
+      hasCashPin: hasCashPin === true,
+    };
+    const legacyRole = legacyRoleOf(membership.role);
+    if (legacyRole !== null) {
+      organizations.push({ ...organization, role: legacyRole });
+    } else if (
+      rollout.customRolesEnabled &&
+      typeof membership.customRoleId === 'string' &&
+      typeof membership.customRoleName === 'string'
+    ) {
+      organizations.push({
+        ...organization,
+        role: 'custom',
+        customRole: {
+          id: membership.customRoleId,
+          name: membership.customRoleName,
+          permissions: membership.permissions
+            .filter(isGrantablePermissionKey)
+            .filter((key) => rollout.isActionEnabled(key))
+            .sort((a, b) => a.localeCompare(b)),
+        },
+      });
+    }
+  }
+  return organizations.sort((a, b) => a.name.localeCompare(b.name));
+}
+
+export type ContextRow = {
   platformAdmin: boolean;
   memberships: {
     id: string;

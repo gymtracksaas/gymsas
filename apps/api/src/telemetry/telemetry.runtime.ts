@@ -19,14 +19,27 @@ export type DatabaseOperationName =
   | 'identity_bind'
   | 'organization_mutex'
   | 'credential_onboarding'
+  | 'credential_gate'
   | 'customer_scope'
+  | 'selected_workspace'
   | 'dashboard_upcoming'
   | 'dashboard_expired'
   | 'dashboard_cash_summary'
   | 'staff_admin_scope_bind'
   | 'payments_ledger';
 
-export type DatabaseTimingRecorder = (phase: 'acquire' | 'finish', elapsedMs: number) => void;
+export type DatabaseTimingRecorder = (phase: 'admission' | 'acquire' | 'finish', elapsedMs: number) => void;
+
+export type RequestMetricName =
+  | 'auth_jwt_ms'
+  | 'auth_jwks_refreshes'
+  | 'auth_jwks_fetch_errors'
+  | 'auth_jwks_fetch_ms'
+  | 'db_admission_rejections'
+  | 'db_connect_ms'
+  | 'db_connections_opened'
+  | 'db_pool_in_use_max'
+  | 'db_pool_waiting_max';
 
 export const skipDatabaseTiming: DatabaseTimingRecorder = () => undefined;
 
@@ -36,6 +49,9 @@ export type TelemetryRuntime = {
     operation: DatabaseOperationName,
     work: (recordTiming: DatabaseTimingRecorder) => Promise<T>,
   ): Promise<T>;
+  recordRequestMetric?(name: RequestMetricName, value: number): void;
+  countDatabaseStatement?(): void;
+  markDatabaseTimeout?(): void;
 };
 
 const reportedRequests = new WeakSet<object>();

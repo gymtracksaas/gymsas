@@ -183,7 +183,6 @@ apiTrackingTest("Staff details shows the viewed account's effective site access"
     await expect(siteAccess).toBeInViewport();
     expect([...webApiRequests].sort()).toEqual([
       `GET /staff/${owner.staffMembershipId}`,
-      "GET /v1/me/context",
     ]);
     await testInfo.attach("staff-detail-api-requests", {
       body: JSON.stringify(webApiRequests),

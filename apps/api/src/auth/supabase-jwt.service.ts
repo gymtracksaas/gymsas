@@ -1,7 +1,8 @@
 import { Injectable, UnauthorizedException } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
-import { createRemoteJWKSet, jwtVerify } from 'jose';
+import { createRemoteJWKSet, customFetch, jwtVerify, type FetchImplementation } from 'jose';
 import type { JWTPayload } from 'jose';
+import { recordRequestMetric } from '../telemetry/telemetry.database.js';
 import type { AuthenticatedUser } from './auth-user.js';
 
 const EXPECTED_JWKS_PATH = '/auth/v1/.well-known/jwks.json';
@@ -22,6 +23,21 @@ function buildJwksUrl(supabaseUrl: string): URL {
 function expectedIssuer(supabaseUrl: string): string {
   return `${normalizeSupabaseUrl(supabaseUrl)}/auth/v1`;
 }
+
+const observedJwksFetch: FetchImplementation = async (url, options) => {
+  const startedAt = performance.now();
+  try {
+    const response = await fetch(url, options);
+    if (response.status === 200) recordRequestMetric('auth_jwks_refreshes', 1);
+    else recordRequestMetric('auth_jwks_fetch_errors', 1);
+    return response;
+  } catch (error) {
+    recordRequestMetric('auth_jwks_fetch_errors', 1);
+    throw error;
+  } finally {
+    recordRequestMetric('auth_jwks_fetch_ms', performance.now() - startedAt);
+  }
+};
 
 /**
  * Verifies Supabase Auth access JWTs against the Supabase project's JWKS.
@@ -54,10 +70,11 @@ export class SupabaseJwtService {
     }
 
     if (!this.jwks) {
-      this.jwks = createRemoteJWKSet(jwksUrl);
+      this.jwks = createRemoteJWKSet(jwksUrl, { [customFetch]: observedJwksFetch });
     }
 
     const issuer = expectedIssuer(supabaseUrl);
+    const startedAt = performance.now();
     let payload: JWTPayload;
     try {
       const verified = await jwtVerify(token, this.jwks, {
@@ -67,6 +84,8 @@ export class SupabaseJwtService {
       payload = verified.payload;
     } catch {
       throw new UnauthorizedException('Not authenticated');
+    } finally {
+      recordRequestMetric('auth_jwt_ms', performance.now() - startedAt);
     }
 
     if (typeof payload.sub !== 'string' || payload.sub.length === 0) {

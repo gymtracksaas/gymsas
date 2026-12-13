@@ -631,8 +631,11 @@ test('business source edits select colocated tests and recommend targeted browse
   assert.equal(plan.decisions.find(decision => decision.scope === 'security/database acceptance').status, 'REVIEW');
   const recommendations = plan.decisions.filter(decision => decision.scope === 'browser journey recommendation');
   assert.ok(recommendations.every(decision => decision.status === 'REVIEW'));
-  assert.deepEqual(recommendations[0].commands, [`pnpm checks:changed --test ${checkout} --project chromium-member-permissions`]);
-  assert.match(recommendations[0].reason, /does not run in chromium-journey-mobile/);
+  assert.deepEqual(recommendations[0].commands, [
+    `pnpm checks:changed --test ${checkout} --project chromium-member-permissions`,
+    `pnpm checks:changed --test ${checkout} --project chromium-journey-mobile`,
+  ]);
+  assert.match(recommendations[0].reason, /also runs in chromium-journey-mobile/);
   assert.match(recommendations[1].commands.at(-1), /admin-directory\.spec\.ts --project chromium-journey-mobile$/);
   const explicit = makePlan(f.root, { ...options(base), test: [checkout] });
   assert.deepEqual(explicit.files, [checkout]);

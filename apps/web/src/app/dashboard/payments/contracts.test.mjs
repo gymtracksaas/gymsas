@@ -86,9 +86,10 @@ test("the ledger query sends the #62 payment filters verbatim", () => {
   assert.equal(query.get("receivedTo"), "2026-11-30");
   assert.equal(query.get("offset"), "25");
   assert.equal(query.get("limit"), "25");
+  assert.equal(query.get("view"), "ledger");
 
   const bare = ledgerQuery({}, 0, 25);
-  assert.deepEqual([...bare.keys()].sort(), ["limit", "offset"]);
+  assert.deepEqual([...bare.keys()].sort(), ["limit", "offset", "view"]);
 });
 
 test("pagination links keep the filters and the organization", () => {

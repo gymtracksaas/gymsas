@@ -44,17 +44,16 @@ export default async function StaffPage({ searchParams }: { searchParams: Promis
     return <StaffFailure failure="validation" />;
   }
 
-  const staff = request<StaffPage>({
+  const result = await request<StaffPage>({
     path: `/staff?limit=${LIMIT}&offset=${offset}`,
     organizationId: selection.organizationId,
     validateResponse: staffPageResponseValidator(selection.organizationId, LIMIT, offset),
   });
-  const roles = loadRoleOptions(request, selection.organizationId);
-  const result = await staff;
   if (!result.ok) return <StaffFailure failure={result.failure} />;
 
   const readOnly = result.organization.status !== "active";
   const isOwner = result.organization.role === "owner";
+  const roles = isOwner && !readOnly ? loadRoleOptions(request, result.organizationId) : null;
   const next = result.data.hasMore && offset <= MAX_OFFSET - LIMIT
     ? `/dashboard/staff?organization=${encodeURIComponent(result.organizationId)}&offset=${offset + LIMIT}`
     : null;
@@ -63,7 +62,7 @@ export default async function StaffPage({ searchParams }: { searchParams: Promis
     : null;
 
   return (
-    <WorkspaceShell organization={result.organization} trail={[{ label: "Staff" }]}>
+    <WorkspaceShell organization={result.organization} workspace={result.workspace} trail={[{ label: "Staff" }]}>
       <PageHeader
         description={
           readOnly
@@ -80,7 +79,7 @@ export default async function StaffPage({ searchParams }: { searchParams: Promis
             <h2 className="text-lg font-semibold" id="create-staff-title">Create staff account</h2>
             <p className="text-sm leading-relaxed text-muted-foreground">Choose Caissier or an existing custom role. A staff member must change their temporary password within 72 hours. Owners cannot resend credentials themselves.</p>
             <Suspense fallback={<p className="text-sm text-muted-foreground" role="status">Loading custom roles…</p>}>
-              <CreateStaffRoleOptions organization={result.organization} options={roles} />
+              {roles ? <CreateStaffRoleOptions organization={result.organization} options={roles} /> : null}
             </Suspense>
           </section>
         </Card>
@@ -90,12 +89,7 @@ export default async function StaffPage({ searchParams }: { searchParams: Promis
         <Card className="gap-3 rounded-2xl p-5">
           <section aria-labelledby="cash-pin-heading" className="flex flex-col gap-3">
             <h2 className="text-lg font-semibold" id="cash-pin-heading">Payment PIN</h2>
-            <p className="text-sm leading-relaxed text-muted-foreground">
-              {result.organization.cashPinRequired
-                ? "Cash collections and corrections currently require the collector's personal 4-digit PIN. Staff without a configured PIN are asked to set one first."
-                : "Cash collections do not require a PIN. Turn the PIN on so every collector must confirm their personal 4-digit code."}
-            </p>
-            <CashPinToggle cashPinRequired={result.organization.cashPinRequired} organizationId={result.organizationId} />
+            <CashPinToggle key={`${result.organizationId}:${randomUUID()}`} cashPinRequired={result.organization.cashPinRequired} organizationId={result.organizationId} />
           </section>
         </Card>
       ) : null}
@@ -140,16 +134,12 @@ export default async function StaffPage({ searchParams }: { searchParams: Promis
 }
 
 
-async function loadRoleOptions(request: CustomerApiRequester, organizationId: string) {
-  const context = await request.getContext();
-  if (!context.ok) return null;
-  const organization = context.context.organizations.find(item => item.id.toLowerCase() === organizationId.toLowerCase());
-  if (organization?.role !== "owner" || organization.status !== "active") return null;
+function loadRoleOptions(request: CustomerApiRequester, organizationId: string) {
   return request<StaffRolePage>({
     path: "/staff-roles?limit=100&offset=0",
-    organizationId: organization.id,
-    validateResponse: staffRolePageResponseValidator(organization.id, 100, 0),
-    authorizeOrganization: (selected) => selected.role === "owner",
+    organizationId,
+    validateResponse: staffRolePageResponseValidator(organizationId.toLowerCase(), 100, 0),
+    authorizeOrganization: (selected) => selected.role === "owner" && selected.status === "active",
   });
 }
 

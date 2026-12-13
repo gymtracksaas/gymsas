@@ -4,7 +4,7 @@ import Link from "next/link";
 import { cookies } from "next/headers";
 import { SESSION_REVISION_COOKIE } from "@/lib/auth/session-revision";
 
-import type { MeContextOrganization } from "@/lib/api/me-context";
+import type { MeContextOrganization, SelectedWorkspace } from "@/lib/api/me-context";
 import { WorkspaceScope } from "./dashboard-shell";
 
 /**
@@ -17,10 +17,12 @@ import { WorkspaceScope } from "./dashboard-shell";
  */
 export async function WorkspaceShell({
   organization,
+  workspace,
   trail,
   children,
 }: {
   organization: MeContextOrganization;
+  workspace?: Pick<SelectedWorkspace, "organizationCount" | "user">;
   trail: readonly { label: string; href?: string }[];
   children: ReactNode;
 }) {
@@ -31,9 +33,9 @@ export async function WorkspaceShell({
       organizationName={organization.name}
       role={organization.role}
       customRoleName={organization.customRole?.name}
-      signedInEmail={null}
-      organizationCount={1}
-      showSwitchOrganization
+      signedInEmail={workspace?.user.email ?? null}
+      organizationCount={workspace?.organizationCount ?? 1}
+      showSwitchOrganization={workspace ? workspace.organizationCount > 1 : true}
     >
       <main className="min-w-0">
         <div className="max-w-[90rem]">

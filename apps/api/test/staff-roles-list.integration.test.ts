@@ -1,3 +1,4 @@
+import { AdminAuditService } from '../src/admin-provisioning/admin-audit.service.js';
 import type { INestApplication } from '@nestjs/common';
 import { vi } from 'vitest';
 import { ConfigService } from '@nestjs/config';
@@ -59,7 +60,7 @@ beforeAll(async () => {
       { provide: CredentialGateService, useValue: gate },
       { provide: SupabaseJwtService, useValue: { verify: verifyJwt } },
       { provide: StaffRolesReadService, useValue: new StaffRolesReadService(RbacRolloutState.disabled(), gate) },
-      { provide: StaffRolesWriteService, useValue: {} },
+      { provide: StaffRolesWriteService, useValue: new StaffRolesWriteService(harness.database, new AdminAuditService()) },
     ],
   }).compile();
   app = module.createNestApplication();

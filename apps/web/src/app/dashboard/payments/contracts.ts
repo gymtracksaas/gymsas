@@ -115,6 +115,7 @@ export function ledgerQuery(filters: LedgerFilters, offset: number, limit: numbe
   if (filters.recordedByAuthUserId) query.set("recordedByAuthUserId", filters.recordedByAuthUserId);
   if (filters.receivedFrom) query.set("receivedFrom", filters.receivedFrom);
   if (filters.receivedTo) query.set("receivedTo", filters.receivedTo);
+  query.set("view", "ledger");
   return query;
 }
 

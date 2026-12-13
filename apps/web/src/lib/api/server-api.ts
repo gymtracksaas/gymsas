@@ -27,6 +27,10 @@
 
 import "server-only";
 
+import { createHmac, randomBytes } from "node:crypto";
+import { channel } from "node:diagnostics_channel";
+import { cache } from "react";
+
 import type { VerifiedAuth } from "./auth.ts";
 
 /** `fetch` seam. Tests inject a stub so no test ever touches the network. */
@@ -134,12 +138,17 @@ export interface GymtrackApiRequestInit {
   signal?: AbortSignal;
   /** Defaults to `getRequestAuth()` (request-scoped verified Supabase session). */
   resolveAuth?: GymtrackApiAuthResolver;
+  workspaceProjection?: boolean;
 }
+
+const WORKSPACE_PROJECTION_HEADER = "x-gymtrack-workspace";
+const WORKSPACE_PROJECTION_SELECTED = "selected";
 
 export interface GymtrackApiSuccess<T> {
   ok: true;
   data: T;
   status: number;
+  workspaceProjection?: boolean;
 }
 
 export interface GymtrackApiFailure {
@@ -173,6 +182,71 @@ export function buildApiHeaders(
 /** Backend codes are SCREAMING_SNAKE_CASE; anything else is dropped. */
 const SAFE_CODE_PATTERN = /^[A-Z][A-Z0-9_]{0,63}$/;
 const UUID_PATTERN = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
+const renderTraceId = cache(() => randomBytes(16).toString("hex"));
+const webSpans = channel("gymtrack.web.api");
+const readCallers = new Map([
+  ["me", "web.context"],
+  ["dashboard-overview", "web.dashboard"],
+  ["members", "web.members"],
+  ["memberships", "web.memberships"],
+  ["membership-plans", "web.plans"],
+  ["membership-deadlines", "web.deadlines"],
+  ["payments", "web.payments"],
+  ["membership-periods", "web.payments"],
+  ["staff", "web.staff"],
+  ["staff-roles", "web.roles"],
+  ["sites", "web.sites"],
+  ["admin", "web.admin"],
+]);
+
+const webRequestId = cache(async () => {
+  try {
+    const { headers } = await import("next/headers");
+    const value = (await headers()).get("x-gymtrack-web-id");
+    return value && UUID_PATTERN.test(value) ? value : undefined;
+  } catch {
+    return undefined;
+  }
+});
+
+async function startWebTrace(path: string, method: string, headers: Record<string, string>) {
+  const key = process.env.GYMTRACK_TRACE_SIGNING_KEY?.trim();
+  if (!key || key.length < 32) return;
+  const resource = /^\/?(?:v1\/)?([^/?#]+)/.exec(path)?.[1];
+  const caller = method === "GET" ? readCallers.get(resource ?? "") : "web.action";
+  if (!caller) return;
+  const requestId = await webRequestId();
+  const traceId = renderTraceId();
+  const spanId = randomBytes(8).toString("hex");
+  const parent = `00-${traceId}-${spanId}-00`;
+  const timestamp = Date.now();
+  const signature = createHmac("sha256", key).update(`${timestamp}.${caller}.${parent}`).digest("hex");
+  headers["traceparent"] = parent;
+  headers["x-gymtrack-caller"] = caller;
+  headers["x-gymtrack-trace-signature"] = `${timestamp}.${signature}`;
+  const start = performance.now();
+  return (phase: "headers" | "body" | "stream", status: number | undefined, outcome: "ok" | "failed" | "cancelled") => {
+    if (webSpans.hasSubscribers) {
+      webSpans.publish({ requestId, traceId, spanId, caller, timestamp, status, phase, outcome, durationMs: performance.now() - start });
+    }
+  };
+}
+
+export async function timeDashboardRender<T>(render: () => Promise<T>): Promise<T> {
+  if (!webSpans.hasSubscribers) return render();
+  const timestamp = Date.now();
+  const start = performance.now();
+  const requestId = webRequestId();
+  const traceId = renderTraceId();
+  try {
+    return await render();
+  } finally {
+    webSpans.publish({
+      phase: "render", requestId: await requestId, traceId, caller: "web.dashboard",
+      timestamp, durationMs: performance.now() - start,
+    });
+  }
+}
 
 function requiresOrganization(path: string): boolean {
   const pathname = path.split(/[?#]/, 1)[0] ?? path;
@@ -271,6 +345,7 @@ function throwCallerCancelled(): never {
 
 interface GymtrackApiFetchResult {
   response: Response;
+  trace: Awaited<ReturnType<typeof startWebTrace>>;
   callerSignal: AbortSignal | undefined;
   composedSignal: AbortSignal;
 }
@@ -327,6 +402,9 @@ async function fetchGymtrackApi(
     }
     headers["x-organization-id"] = init.organizationId.toLowerCase();
   }
+  if (init.workspaceProjection && (init.method ?? "GET") === "GET") {
+    headers[WORKSPACE_PROJECTION_HEADER] = WORKSPACE_PROJECTION_SELECTED;
+  }
   const callerSignal = init.signal;
   const streaming = Boolean(streamSignal);
   const timeoutSignal = streaming ? null : AbortSignal.timeout(10_000);
@@ -359,9 +437,14 @@ async function fetchGymtrackApi(
   }
 
   const fetcher: GymtrackApiFetcher = init.fetcher ?? fetch;
+  const finishTrace = process.env.GYMTRACK_TRACE_SIGNING_KEY
+    ? await startWebTrace(path, init.method ?? "GET", headers)
+    : undefined;
   let response: Response;
+  let status: number | undefined;
   try {
     response = await fetcher(url, requestInit);
+    status = response.status;
   } catch {
     // The rejection may embed the request (and therefore the bearer token or
     // the request body). It is discarded rather than re-thrown.
@@ -372,10 +455,13 @@ async function fetchGymtrackApi(
       status: NO_RESPONSE_STATUS,
       code: NETWORK_FAILURE_CODE,
     });
+  } finally {
+    finishTrace?.("headers", status, status === undefined ? "failed" : "ok");
   }
 
   if (!response.ok) {
-    const code = await readErrorCode(response, callerSignal, composedCallerSignal, streaming);
+    const code = await readErrorCode(response, callerSignal, composedCallerSignal, streaming)
+      .finally(() => finishTrace?.("body", response.status, "failed"));
     throw new GymtrackApiError(
       response.status === UNAUTHENTICATED_STATUS ? "unauthenticated" : "unavailable",
       "Gymtrack API request was rejected.",
@@ -383,18 +469,21 @@ async function fetchGymtrackApi(
     );
   }
 
-  return { response, callerSignal, composedSignal: upstreamSignal };
+  return { response, callerSignal, composedSignal: upstreamSignal, trace: finishTrace };
 }
 
 async function performGymtrackApiRequest<T>(
   path: string,
   init: GymtrackApiRequestInit,
-): Promise<{ status: number; data: T }> {
-  const { response, callerSignal, composedSignal } = await fetchGymtrackApi(path, init);
+): Promise<{ status: number; data: T; workspaceProjection: boolean }> {
+  const { response, callerSignal, composedSignal, trace } = await fetchGymtrackApi(path, init);
+  const workspaceProjection = init.workspaceProjection === true &&
+    response.headers.get(WORKSPACE_PROJECTION_HEADER) === WORKSPACE_PROJECTION_SELECTED;
   let data: unknown;
   try {
     data = await response.json();
   } catch {
+    trace?.("body", response.status, callerSignal?.aborted ? "cancelled" : "failed");
     if (signalCancelled(callerSignal, composedSignal)) {
       throwCallerCancelled();
     }
@@ -404,7 +493,8 @@ async function performGymtrackApiRequest<T>(
       { status: MALFORMED_RESPONSE_STATUS, code: MALFORMED_RESPONSE_CODE },
     );
   }
-  return { status: response.status, data: data as T };
+  trace?.("body", response.status, "ok");
+  return { status: response.status, data: data as T, workspaceProjection };
 }
 
 /**
@@ -533,13 +623,43 @@ export async function tryRequestGymtrackApi<T = unknown>(
   init: GymtrackApiRequestInit = {},
 ): Promise<GymtrackApiResult<T>> {
   try {
-    const { status, data } = await performGymtrackApiRequest<T>(path, init);
-    return { ok: true, status, data };
+    const { status, data, workspaceProjection } = await performGymtrackApiRequest<T>(path, init);
+    return workspaceProjection ? { ok: true, status, data, workspaceProjection } : { ok: true, status, data };
   } catch (error) {
     return { ok: false, error: toGymtrackApiError(error) };
   }
 }
 
+
+function timedStream({ response, trace }: GymtrackApiFetchResult) {
+  if (!trace || !response.body) return response.body;
+  const reader = response.body.getReader();
+  let settled = false;
+  const finish = (outcome: "ok" | "failed" | "cancelled") => {
+    if (settled) return;
+    settled = true;
+    trace("stream", response.status, outcome);
+  };
+  return new ReadableStream<Uint8Array<ArrayBuffer>>({
+    async pull(controller) {
+      try {
+        const part = await reader.read();
+        if (settled) return;
+        if (part.done) {
+          controller.close();
+          finish("ok");
+        } else controller.enqueue(part.value);
+      } catch (error) {
+        finish("failed");
+        throw error;
+      }
+    },
+    cancel(reason) {
+      finish("cancelled");
+      return reader.cancel(reason);
+    },
+  }, { highWaterMark: 0 });
+}
 
 export async function tryRequestGymtrackDeadlineCsv(
   path: string,
@@ -562,17 +682,30 @@ export async function tryRequestGymtrackDeadlineCsv(
   }
 }
 
-export async function requestGymtrackDashboardOverview(organizationId: string, identityId: string) {
+export async function requestGymtrackDashboardOverview(
+  organizationId: string,
+  identity: string | Promise<string | null>,
+  signal?: AbortSignal,
+) {
   const auth = await defaultResolveAuth();
-  if (auth.user?.id !== identityId) return null;
+  const userId = auth.user?.id;
+  if (!userId || (typeof identity === "string" && userId !== identity)) return null;
 
-  const { response } = await fetchGymtrackApi("/dashboard-overview", {
+  const timeout = AbortSignal.timeout(10_000);
+  const result = await fetchGymtrackApi("/dashboard-overview", {
     organizationId,
     resolveAuth: async () => auth,
-  }, AbortSignal.timeout(10_000));
-  if (response.headers.get("content-type")?.split(";", 1)[0] !== "application/x-ndjson") {
+  }, signal ? AbortSignal.any([signal, timeout]) : timeout);
+  const { response } = result;
+  if (typeof identity !== "string" && await identity !== userId) {
+    result.trace?.("stream", response.status, "cancelled");
     await response.body?.cancel();
     return null;
   }
-  return response.body;
+  if (!response.body || response.headers.get("content-type")?.split(";", 1)[0] !== "application/x-ndjson") {
+    result.trace?.("stream", response.status, "failed");
+    await response.body?.cancel();
+    return null;
+  }
+  return timedStream(result);
 }

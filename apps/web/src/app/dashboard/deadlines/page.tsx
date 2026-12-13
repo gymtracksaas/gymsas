@@ -23,7 +23,7 @@ import { checkoutCapabilities } from "./checkout-capabilities";
 import { CheckoutWorkspace } from "./checkout-workspace";
 import { CodeButton, RowActions } from "./checkout-triggers";
 import { ReminderButtons } from "./reminder-buttons";
-import { canCollectCash, canReadCashReceipts, canRenewWithCollect, canViewDeadlines, paymentLabels, PLAN_UNKNOWN_LABEL, views } from "./contracts";
+import { canCollectCash, canReadCashReceipts, canRenewWithCollect, paymentLabels, PLAN_UNKNOWN_LABEL, views } from "./contracts";
 import { DEADLINE_PAGE_SIZE, DEADLINES_PATH, deadlineExportHref, deadlineFilters, deadlinesHref, listDeadlines, type DeadlineSearch } from "./data";
 
 export const dynamic = "force-dynamic";
@@ -41,25 +41,23 @@ export default async function DeadlinesPage({ searchParams }: { searchParams: Pr
     !Number.isSafeInteger(offset) || offset < 0 || offset > 100000) return <Unavailable />;
 
   const selectedId = selection.organizationId.toLowerCase();
-  const list = validUuid(selectedId) && (!filters.siteId || validUuid(filters.siteId))
-    ? listDeadlines(selectedId, filters, offset, DEADLINE_PAGE_SIZE, request)
-    : null;
-  const context = await request.getContext();
-  if (!context.ok) {
-    if (context.reason === "unauthenticated") redirect("/login");
-    return <Unavailable denied={context.reason === "forbidden"} />;
+  if (!validUuid(selectedId)) return <Unavailable denied />;
+  if (filters.siteId && !validUuid(filters.siteId)) return <Unavailable />;
+  const result = await listDeadlines(selectedId, filters, offset, DEADLINE_PAGE_SIZE, request);
+  if (!result.ok) {
+    if (result.failure === "unauthenticated") redirect("/login");
+    return <Unavailable denied={result.failure === "forbidden"} />;
   }
-  const organization = context.context.organizations.find(item => item.id.toLowerCase() === selectedId);
-  if (!organization || !canViewDeadlines(organization)) return <Unavailable denied />;
+  const organization = result.organization;
   const organizationId = organization.id;
+  const deadlineList = Promise.resolve(result);
 
-  const deadlineList = list ?? listDeadlines(organizationId, filters, offset, DEADLINE_PAGE_SIZE, request);
   const exportHref = deadlineExportHref(organizationId, filters);
   const canOperate = canCollectCash(organization) || canReadCashReceipts(organization) || canRenewWithCollect(organization);
   const reminderKind = filters.view === "expired" ? "expired" : filters.view === "overdue" ? "overdue" : "expiring";
 
   return (
-    <WorkspaceShell organization={organization} trail={[{ label: "Échéances" }]}>
+    <WorkspaceShell organization={organization} workspace={result.workspace} trail={[{ label: "Échéances" }]}>
       <CheckoutWorkspace capabilities={checkoutCapabilities(organization)} key={organizationId}>
       <section lang="fr-MA" aria-labelledby="deadlines-heading" className="flex flex-col gap-5">
         <PageHeader

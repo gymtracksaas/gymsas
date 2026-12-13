@@ -23,6 +23,7 @@ export type TelemetrySettings =
       endpoint: string;
       headers: Record<string, string>;
       traceSampleRatio: number;
+      traceSigningKey?: string;
       environment: 'development' | 'production';
       release: string;
     };
@@ -101,8 +102,10 @@ export function readTelemetrySettings(
     return disabled(requested, 'invalid-trace-sample-ratio');
   }
 
+  const traceSigningKey = env.GYMTRACK_TRACE_SIGNING_KEY?.trim();
   return {
     enabled: true,
+    ...(traceSigningKey && traceSigningKey.length >= 32 ? { traceSigningKey } : {}),
     endpoint,
     headers,
     traceSampleRatio,

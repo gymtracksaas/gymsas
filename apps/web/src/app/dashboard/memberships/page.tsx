@@ -61,7 +61,7 @@ export default async function MembershipsPage({ searchParams }: { searchParams: 
   // control is offered only with the live create capability.
   const canWrite = canCreateMembership(organization);
   const canFilterByMember = canFilterMembershipsByMember(organization);
-  return <WorkspaceShell organization={organization} trail={[{ label: "Memberships" }]}>
+  return <WorkspaceShell organization={organization} workspace={result.workspace} trail={[{ label: "Memberships" }]}>
     <PageHeader
       actions={canWrite ? <ActionLink emphasis="primary" href={workspaceHref(`${PATH}/new`, organizationId)} scroll={false}>Add membership</ActionLink> : null}
       description="Find a member and review their memberships, plans and dates."

@@ -13,23 +13,13 @@ import {
   UseGuards,
 } from '@nestjs/common';
 import type { Request } from 'express';
-import { CredentialGateExempt } from '../auth/auth.module.js';
+import { CredentialGateExempt, CredentialGateInTransaction } from '../auth/auth.module.js';
 import { CurrentUser } from '../auth/current-user.decorator.js';
 import type { AuthenticatedUser } from '../auth/auth-user.js';
-import {
-  CustomerDomainHttp,
-  organizationHeader,
-  uuid,
-} from '../customer-domain/index.js';
+import { CustomerDomainHttp, organizationHeader, uuid } from '../customer-domain/index.js';
 import { StaffReadService } from './staff-read.service.js';
 import { StaffWriteService } from './staff-write.service.js';
 import { staffQuery } from './staff-scope.js';
-import { createStaffMember } from './staff-create.validation.js';
-import {
-  confirmStaffAssignment,
-  updateStaffAssignment,
-} from './staff-assignment.validation.js';
-import { invalidRequest } from '../customer-domain/errors/customer-domain.error.js';
 import { PlatformAdminGuard } from '../platform-admin/platform-admin.guard.js';
 import { StaffCredentialReissueService } from '../credentials/staff-credential-reissue.service.js';
 
@@ -62,6 +52,7 @@ export class StaffController {
     return this.credentialReissue.reissue(user, uuid(rawOperationId));
   }
 
+  @CredentialGateInTransaction()
   @Post()
   @HttpCode(HttpStatus.OK)
   create(
@@ -70,22 +61,10 @@ export class StaffController {
     @Headers('idempotency-key') rawIdempotencyKey: unknown,
     @Body() body: unknown,
   ) {
-    const organizationId = organizationHeader(rawOrganizationId);
-    if (
-      typeof rawIdempotencyKey !== 'string' ||
-      rawIdempotencyKey.length < 16 ||
-      rawIdempotencyKey.length > 200
-    ) {
-      invalidRequest();
-    }
-    return this.writes.create(
-      user,
-      organizationId,
-      createStaffMember(body),
-      rawIdempotencyKey,
-    );
+    return this.writes.create(user, rawOrganizationId, body, rawIdempotencyKey);
   }
 
+  @CredentialGateInTransaction()
   @Post(':staffMembershipId/assignment-edits')
   @HttpCode(HttpStatus.OK)
   previewAssignment(
@@ -94,15 +73,10 @@ export class StaffController {
     @Param('staffMembershipId') rawStaffMembershipId: unknown,
     @Body() body: unknown,
   ) {
-    const organizationId = organizationHeader(rawOrganizationId);
-    return this.writes.previewAssignment(
-      user,
-      organizationId,
-      uuid(rawStaffMembershipId),
-      updateStaffAssignment(body),
-    );
+    return this.writes.previewAssignment(user, rawOrganizationId, rawStaffMembershipId, body);
   }
 
+  @CredentialGateInTransaction()
   @Post(':staffMembershipId/assignment-edits/confirm')
   @HttpCode(HttpStatus.OK)
   confirmAssignment(
@@ -111,13 +85,7 @@ export class StaffController {
     @Param('staffMembershipId') rawStaffMembershipId: unknown,
     @Body() body: unknown,
   ) {
-    const organizationId = organizationHeader(rawOrganizationId);
-    return this.writes.confirmAssignment(
-      user,
-      organizationId,
-      uuid(rawStaffMembershipId),
-      confirmStaffAssignment(body).intent,
-    );
+    return this.writes.confirmAssignment(user, rawOrganizationId, rawStaffMembershipId, body);
   }
 
   @Get()
@@ -146,6 +114,7 @@ export class StaffController {
     }));
   }
 
+  @CredentialGateInTransaction()
   @Post(':staffMembershipId/deactivate')
   @HttpCode(HttpStatus.OK)
   deactivate(
@@ -153,11 +122,10 @@ export class StaffController {
     @Headers('x-organization-id') rawOrganizationId: unknown,
     @Param('staffMembershipId') rawStaffMembershipId: unknown,
   ) {
-    const organizationId = organizationHeader(rawOrganizationId);
-    const staffMembershipId = uuid(rawStaffMembershipId);
-    return this.writes.deactivate(user, organizationId, staffMembershipId);
+    return this.writes.deactivate(user, rawOrganizationId, rawStaffMembershipId);
   }
 
+  @CredentialGateInTransaction()
   @Post(':staffMembershipId/cash-pin/reset')
   @HttpCode(HttpStatus.OK)
   resetCashPin(
@@ -165,8 +133,6 @@ export class StaffController {
     @Headers('x-organization-id') rawOrganizationId: unknown,
     @Param('staffMembershipId') rawStaffMembershipId: unknown,
   ) {
-    const organizationId = organizationHeader(rawOrganizationId);
-    const staffMembershipId = uuid(rawStaffMembershipId);
-    return this.writes.resetCashPin(user, organizationId, staffMembershipId);
+    return this.writes.resetCashPin(user, rawOrganizationId, rawStaffMembershipId);
   }
 }

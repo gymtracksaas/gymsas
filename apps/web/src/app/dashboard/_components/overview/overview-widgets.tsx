@@ -30,15 +30,16 @@ export function dashboardWidgetLayout(cash: ReactNode, upcoming: ReactNode, expi
   );
 }
 
-export function dashboardWidgets({ organizationId, identityId, showCash, showDeadlines, ledgerHref }: {
+export function dashboardWidgets({ organizationId, identityId, showCash, showDeadlines, ledgerHref, overview: started }: {
   organizationId: string;
   identityId: string;
   showCash: boolean;
   showDeadlines: boolean;
   ledgerHref: string | null;
+  overview?: OverviewRequest;
 }) {
   if (!showCash && !showDeadlines) return null;
-  const overview = loadDashboardOverview(organizationId, identityId, { showCash, showDeadlines });
+  const overview = started ?? loadDashboardOverview(organizationId, identityId, { showCash, showDeadlines });
   return dashboardWidgetLayout(
     showCash ? (
       <Suspense fallback={<WidgetSkeleton title="Cash overview" />}>

@@ -5,6 +5,7 @@ import { ConfigService } from '@nestjs/config';
 import type { Reflector } from '@nestjs/core';
 import { SignJWT, exportJWK, generateKeyPair } from 'jose';
 import type { JWTPayload } from 'jose';
+import { setActiveTelemetryRuntime, type TelemetryRuntime } from '../telemetry/telemetry.runtime.js';
 import { SupabaseJwtService } from './supabase-jwt.service.js';
 import { SupabaseJwtGuard } from './supabase-jwt.guard.js';
 import type { CredentialGateService } from './credential-gate.service.js';
@@ -45,7 +46,6 @@ describe('Supabase JWT authorization boundary', () => {
   let service: SupabaseJwtService;
   let guard: SupabaseJwtGuard;
   let closeServer: () => Promise<void>;
-
   beforeAll(async () => {
     const keyPair = await generateKeyPair('ES256');
     privateKey = keyPair.privateKey;
@@ -201,5 +201,118 @@ describe('Supabase JWT authorization boundary', () => {
     await expect(service.verify(token)).rejects.toBeInstanceOf(
       UnauthorizedException,
     );
+  });
+});
+
+describe('JWKS fetch instrumentation', () => {
+  let baseUrl: string;
+  let privateKey: CryptoKey;
+  let issuer: string;
+  let requests: { count: number };
+  let close: () => Promise<void>;
+  let publicJwk: Record<string, unknown>;
+
+  beforeAll(async () => {
+    const keyPair = await generateKeyPair('ES256');
+    privateKey = keyPair.privateKey;
+    publicJwk = { ...(await exportJWK(keyPair.publicKey)), kid: KEY_ID };
+    const server = createServer((req, res) => {
+      if (req.url !== '/auth/v1/.well-known/jwks.json') {
+        res.writeHead(404);
+        res.end();
+        return;
+      }
+      requests.count += 1;
+      res.writeHead(200, { 'content-type': 'application/json' });
+      res.end(JSON.stringify({ keys: [publicJwk] }));
+    });
+    await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve));
+    const { port } = server.address() as AddressInfo;
+    baseUrl = `http://127.0.0.1:${port}`;
+    issuer = `${baseUrl}/auth/v1`;
+    close = () => new Promise<void>((resolve, reject) => server.close((error) => (error ? reject(error) : resolve())));
+    requests = { count: 0 };
+  });
+
+  afterAll(async () => {
+    await close();
+    setActiveTelemetryRuntime(undefined);
+  });
+
+  beforeEach(() => {
+    requests.count = 0;
+  });
+
+  function metrics() {
+    const totals: Record<string, number> = {};
+    const runtime: TelemetryRuntime = {
+      reportUnexpectedError: () => undefined,
+      traceDatabaseOperation: async (_operation, work) => work(() => undefined),
+      recordRequestMetric: (name, value) => {
+        totals[name] = (totals[name] ?? 0) + value;
+      },
+    };
+    setActiveTelemetryRuntime(runtime);
+    return totals;
+  }
+
+  function signToken(sub: string, kid = KEY_ID) {
+    return new SignJWT({ aud: 'authenticated', role: 'authenticated', sub })
+      .setProtectedHeader({ alg: 'ES256', kid })
+      .setIssuer(issuer)
+      .setIssuedAt()
+      .setExpirationTime('1h')
+      .sign(privateKey);
+  }
+
+  it('counts zero network fetches for a malformed token on a cold cache', async () => {
+    const totals = metrics();
+    const fresh = new SupabaseJwtService(stubConfigService(baseUrl));
+    await expect(fresh.verify('not-a-jwt')).rejects.toBeInstanceOf(UnauthorizedException);
+    expect(requests.count).toBe(0);
+    expect(totals['auth_jwks_refreshes'] ?? 0).toBe(0);
+    expect(totals['auth_jwks_fetch_ms'] ?? 0).toBe(0);
+  });
+
+  it('counts one real fetch and its duration for the first valid token', async () => {
+    const totals = metrics();
+    const fresh = new SupabaseJwtService(stubConfigService(baseUrl));
+    await expect(fresh.verify(await signToken('user-1'))).resolves.toMatchObject({ id: 'user-1' });
+    expect(requests.count).toBe(1);
+    expect(totals['auth_jwks_refreshes']).toBe(1);
+    expect(totals['auth_jwks_fetch_ms']).toBeGreaterThan(0);
+    expect(totals['auth_jwks_fetch_errors'] ?? 0).toBe(0);
+  });
+
+  it('deduplicates concurrent cold-cache verifications into one fetch', async () => {
+    const totals = metrics();
+    const fresh = new SupabaseJwtService(stubConfigService(baseUrl));
+    const tokens = await Promise.all(['a', 'b', 'c', 'd'].map((sub) => signToken(`user-${sub}`)));
+    await Promise.all(tokens.map((token) => fresh.verify(token)));
+    expect(requests.count).toBe(1);
+    expect(totals['auth_jwks_refreshes']).toBe(1);
+  });
+
+  it('counts a fetch for an unknown key id and still rejects', async () => {
+    const totals = metrics();
+    const fresh = new SupabaseJwtService(stubConfigService(baseUrl));
+    await expect(fresh.verify(await signToken('user-1', 'unknown-key'))).rejects.toBeInstanceOf(UnauthorizedException);
+    expect(requests.count).toBeGreaterThanOrEqual(1);
+    expect(totals['auth_jwks_refreshes']).toBeGreaterThanOrEqual(1);
+    expect(totals['auth_jwks_fetch_errors'] ?? 0).toBe(0);
+  });
+
+  it('counts a failed fetch and fails closed', async () => {
+    const totals = metrics();
+    const failingServer = createServer((_req, res) => { res.writeHead(503); res.end(); });
+    await new Promise<void>((resolve) => failingServer.listen(0, '127.0.0.1', resolve));
+    const { port } = failingServer.address() as AddressInfo;
+    try {
+      const failing = new SupabaseJwtService(stubConfigService(`http://127.0.0.1:${port}`));
+      await expect(failing.verify(await signToken('user-1'))).rejects.toBeInstanceOf(UnauthorizedException);
+      expect(totals['auth_jwks_fetch_errors']).toBeGreaterThanOrEqual(1);
+    } finally {
+      await new Promise<void>((resolve) => failingServer.close(() => resolve()));
+    }
   });
 });
