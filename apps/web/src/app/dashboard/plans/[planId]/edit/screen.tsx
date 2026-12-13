@@ -1,3 +1,4 @@
+import type { MeContextOrganization } from "@/lib/api/me-context";
 import { workspaceLinkClass } from "@/components/ui/link-styles";
 import { FormCancelLink, FormDialogBody } from "@/app/dashboard/_components/dashboard-form-dialog";
 import { redirect } from "next/navigation";
@@ -34,13 +35,20 @@ export async function EditPlanScreen({ params, searchParams, inDialog = false }:
   if ("failure" in selection) return <PlanFailure failure={selection.failure} />;
   if (typeof query.organization !== "string" || !validPlanUuid(query.organization) || !validPlanUuid(planId)) return <PlanFailure failure="validation" />;
 
-  // Plan editing is an Owner-only write surface. Resolve the organization from
-  // fresh context BEFORE the Plan read, so a non-Owner is told the truth
-  // ("only an Owner can manage plans") instead of a Plan-read denial, and is
-  // never handed the edit form. The API enforces the same rule again.
-  const workspace = await planWorkspace(query.organization, request);
-  if ("failure" in workspace) return <PlanFailure failure={workspace.failure} />;
-  const organization = workspace.organization;
+  const result = await request({
+    path: `/membership-plans/${planId}`,
+    organizationId: query.organization,
+    validateResponse: validateMembershipPlan,
+  });
+  let organization: MeContextOrganization;
+  if (result.ok) organization = result.organization;
+  else {
+    if (result.failure !== "forbidden") return <PlanFailure failure={result.failure} />;
+    const workspace = await planWorkspace(query.organization, request);
+    if ("failure" in workspace) return <PlanFailure failure={workspace.failure} />;
+    organization = workspace.organization;
+    if (organization.role === "owner") return <PlanFailure failure="forbidden" />;
+  }
   if (organization.role !== "owner") return <FormWorkspace organization={organization} trail={planTrail(organization.id, planId)}>
     <section aria-labelledby="edit-plan-state-heading" className="flex flex-col gap-3">
       <h1 className="text-3xl font-semibold tracking-tight break-words sm:text-4xl" id="edit-plan-state-heading">Plan editing is unavailable</h1>
@@ -51,12 +59,6 @@ export async function EditPlanScreen({ params, searchParams, inDialog = false }:
     </Card>
   </FormWorkspace>;
   if (organization.status !== "active") redirect(`/dashboard/plans/${encodeURIComponent(planId)}?organization=${encodeURIComponent(organization.id)}`);
-
-  const result = await request({
-    path: `/membership-plans/${planId}`,
-    organizationId: query.organization,
-    validateResponse: validateMembershipPlan,
-  });
   if (!result.ok) return <PlanFailure failure={result.failure} />;
   if (result.data.organizationId.toLowerCase() !== result.organizationId || result.data.id.toLowerCase() !== planId.toLowerCase()) {
     return <PlanFailure failure="contract-error" />;

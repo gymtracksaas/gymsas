@@ -35,6 +35,7 @@ export class DashboardOverviewService {
     start: () => void,
     write: (section: object) => Promise<void>,
   ) {
+    const delivery = orderedDelivery(write);
     const finalSection = await this.credentialGate.withAllowedIdentityRead(user, async (tx) => {
       const organizationId = organizationHeader(organization);
       queryRecord(rawCustomerQuery(requestUrl), []);
@@ -48,10 +49,10 @@ export class DashboardOverviewService {
       start();
       if (canReadDeadlines) {
         const upcoming = await readSection(tx, signal, 'dashboard_upcoming', (section) => this.deadlines.readPage(section, scope, { view: 'upcoming' }, deadlinePage));
-        await write({ upcoming: upcoming ?? null });
+        delivery.push({ upcoming: upcoming ?? null });
         const expired = await readSection(tx, signal, 'dashboard_expired', (section) => this.deadlines.readPage(section, scope, { view: 'expired' }, deadlinePage));
         if (!canReadCash) return { expired: expired ?? null };
-        await write({ expired: expired ?? null });
+        delivery.push({ expired: expired ?? null });
       }
       if (canReadCash) {
         const summary = await readSection(tx, signal, 'dashboard_cash_summary', (section) => this.financial.readSummary(section, scope));
@@ -62,10 +63,38 @@ export class DashboardOverviewService {
       statementTimeoutMs: 5_000,
       lockTimeoutMs: 2_000,
       signal,
+    }).catch(async (error: unknown) => {
+      await delivery.settle();
+      throw error;
     });
     signal.throwIfAborted();
-    if (finalSection) await write(finalSection);
+    if (finalSection) delivery.push(finalSection);
+    await delivery.done();
   }
+}
+
+export function orderedDelivery(write: (section: object) => Promise<void>) {
+  let tail: Promise<void> = Promise.resolve();
+  let failure: { error: unknown } | undefined;
+  return {
+    push(section: object) {
+      tail = tail.then(async () => {
+        if (failure) return;
+        try {
+          await write(section);
+        } catch (error) {
+          failure = { error };
+        }
+      });
+    },
+    async settle() {
+      await tail;
+    },
+    async done() {
+      await tail;
+      if (failure) throw failure.error;
+    },
+  };
 }
 
 async function readSection<T>(

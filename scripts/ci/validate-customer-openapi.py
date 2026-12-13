@@ -245,8 +245,16 @@ def validate_customer():
     check(ops == 16, f"expected 16 operations, found {ops}")
 
     # --- query allowlists --------------------------------------------------------
-    def params(path, method):
-        return sorted(resolve(p)["name"] for p in doc["paths"][path][method].get("parameters", []))
+    def params(path, method, location="query"):
+        return sorted(
+            resolve(p)["name"]
+            for p in doc["paths"][path][method].get("parameters", [])
+            if resolve(p)["in"] == location
+        )
+
+    for projected in ("/members", "/membership-plans", "/memberships", "/membership-deadlines"):
+        check("X-Gymtrack-Workspace" in params(projected, "get", "header"),
+              f"{projected} list must accept the workspace projection header")
 
     check(params("/members", "get") == ["afterId", "limit", "offset", "q", "siteId", "status"],
           f"member list query keys: {params('/members', 'get')}")

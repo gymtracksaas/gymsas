@@ -194,6 +194,7 @@ test("a paid registration dispatches one idempotent POST and shows the receipt s
 
   const dispatched = registerCalls();
   assert.equal(dispatched.length, 1);
+  assert.deepEqual(calls.map((call) => call.method), ["POST"], "the API authorizes the write without a context read");
   assert.equal(dispatched[0].headers["idempotency-key"], ATTEMPT_KEY);
   assert.deepEqual(JSON.parse(dispatched[0].body), {
     siteId: SITE_ID,
@@ -283,20 +284,22 @@ test("an incomplete form dispatches nothing at all", async () => {
   assert.deepEqual(probe.revalidated, []);
 });
 
-test("the fresh authorization check still refuses a registration before dispatch", async () => {
+test("an API refusal for an unassigned site is phrased from live context and never revalidates", async () => {
   contextOrganizations = [{
     ...owner,
     sites: [{ id: id(4), name: "Elsewhere", timezone: "Africa/Casablanca" }],
   }];
   respond = ({ url }) => {
     if (url.endsWith("/v1/me/context")) return contextResponse();
-    return Response.json({ member, membership, periodId: id(31), receipt });
+    return clientError(403, "FORBIDDEN");
   };
 
   const state = await registerAndCollectAction({ message: null }, registrationForm());
   assert.equal(state.message, "You do not have access to this organization or site.");
   assert.equal(state.outcomeUnknown, undefined);
-  assert.equal(registerCalls().length, 0, "the write never left the server");
+  assert.equal(state.memberId, undefined);
+  assert.equal(registerCalls().length, 1);
+  assert.deepEqual(probe.revalidated, []);
 });
 
 test("a mid-session cash-code requirement is a recovery signal, not a dead end", async () => {
@@ -325,7 +328,11 @@ test("a mid-session cash-code requirement is a recovery signal, not a dead end",
   assert.equal(recovered.receipt.amountMinor, "30000");
 });
 
-test("a custom role without the collect grants is told the real cause before dispatch", async () => {
+test("a custom role without the collect grants is told the real cause of the API refusal", async () => {
+  respond = ({ url }) => {
+    if (url.endsWith("/v1/me/context")) return contextResponse();
+    return clientError(403, "FORBIDDEN");
+  };
   contextOrganizations = [{
     ...owner,
     role: "custom",
@@ -338,7 +345,8 @@ test("a custom role without the collect grants is told the real cause before dis
   const state = await registerAndCollectAction({ message: null }, registrationForm());
   assert.equal(state.recovery, "permission", "the form can hide the code request");
   assert.match(state.message, /permission to collect cash.*gym owner.*role permissions/);
-  assert.equal(registerCalls().length, 0, "the write never left the server");
+  assert.equal(state.memberId, undefined);
+  assert.equal(registerCalls().length, 1);
   assert.deepEqual(probe.revalidated, []);
 });
 

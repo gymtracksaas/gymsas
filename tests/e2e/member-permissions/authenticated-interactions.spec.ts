@@ -23,6 +23,7 @@ type ApiTraffic = {
   holdContext?: { received: () => void; release: Promise<void> };
   holdNextStaff?: { received: () => void; disconnected: () => void };
   requests: Map<string, number>;
+  upstreamStatuses: Map<string, number[]>;
 };
 
 const test = baseTest.extend<{}, { traffic: ApiTraffic; acceptance: MemberAcceptanceHarness }>({
@@ -31,6 +32,7 @@ const test = baseTest.extend<{}, { traffic: ApiTraffic; acceptance: MemberAccept
     {
       requests: new Map(),
       responses: new Map(),
+      upstreamStatuses: new Map(),
       count(this: ApiTraffic, path) {
         return this.requests.get(path) ?? 0;
       },
@@ -61,6 +63,7 @@ const test = baseTest.extend<{}, { traffic: ApiTraffic; acceptance: MemberAccept
           return;
         }
         const upstream = sendHttp(target, { method: incoming.method, headers: incoming.headers }, (response) => {
+          traffic.upstreamStatuses.set(path, [...(traffic.upstreamStatuses.get(path) ?? []), response.statusCode ?? 502]);
           const forward = () => {
             outgoing.writeHead(response.statusCode ?? 502, response.headers);
             outgoing.flushHeaders();
@@ -289,10 +292,11 @@ for (const [role, fixture] of [
   ["denied", JOURNEY_FIXTURES.owner],
   ["credential-gated", JOURNEY_FIXTURES.owner],
 ] as const) {
-  test(`${role} dashboard and ledger dispatch no revenue requests`, async ({ page, traffic }) => {
+  test(`${role} dashboard dispatches no revenue requests and the ledger never renders revenue`, async ({ page, traffic }) => {
     const summaryBefore = traffic.count(watchedPaths.summary);
     const overviewBefore = traffic.count(watchedPaths.overview);
     const ledgerBefore = traffic.count(watchedPaths.ledger);
+    const ledgerStatusesBefore = traffic.upstreamStatuses.get(watchedPaths.ledger)?.length ?? 0;
     if (role === "denied") traffic.responses.set(watchedPaths.context, { status: 403, body: { code: "FORBIDDEN" } });
     if (role === "credential-gated") {
       traffic.responses.set(watchedPaths.context, { status: 403, body: { code: "CREDENTIAL_REVOKED" } });
@@ -317,13 +321,22 @@ for (const [role, fixture] of [
         }
       }
       expect(traffic.count(watchedPaths.overview) - overviewBefore).toBe(role === "Manager" ? 1 : 0);
+      if (role === "denied") traffic.responses.set(watchedPaths.ledger, { status: 403, body: { code: "FORBIDDEN" } });
+      if (role === "credential-gated") traffic.responses.set(watchedPaths.ledger, { status: 403, body: { code: "CREDENTIAL_REVOKED" } });
       await page.goto(`/dashboard/payments?organization=${fixture.organizationId}`);
+      if (role !== "credential-gated") await expect(page.getByRole("heading", { name: "Accès refusé" })).toBeVisible();
       await expect(page.getByRole("heading", { name: "Caisse", exact: true })).toBeHidden();
+      await expect(page.getByRole("table")).toHaveCount(0);
       expect(traffic.count(watchedPaths.summary)).toBe(summaryBefore);
-      expect(traffic.count(watchedPaths.ledger)).toBe(ledgerBefore);
+      expect(traffic.count(watchedPaths.ledger) - ledgerBefore, "the ledger read carries its own Owner check").toBeLessThanOrEqual(1);
+      expect(
+        (traffic.upstreamStatuses.get(watchedPaths.ledger) ?? []).slice(ledgerStatusesBefore).filter(status => status !== 403),
+        "the API refuses the Owner-only ledger view before reading a payment",
+      ).toEqual([]);
     } finally {
       traffic.responses.delete(watchedPaths.context);
       traffic.responses.delete(watchedPaths.onboarding);
+      traffic.responses.delete(watchedPaths.ledger);
     }
   });
 }

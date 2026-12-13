@@ -49,7 +49,7 @@ Full operation shapes are specified in [payment-periods-api.yaml](payment-period
 | `POST /membership-periods` | Create one complete calendar period (`{ membershipId, periodIndex }` 0–10000; optional `exemptReason` for free plans). Requires 16–200 char `Idempotency-Key`. |
 | `GET /membership-periods`, `GET /membership-periods/:id` | List/read authorized periods and derived state (`cancelled`, `exempt`, `paid`, `overdue`, `unpaid`). |
 | `GET /membership-periods/:id/checkout` | Read one scoped period and its linked receipt (ID, amount, received time and reversal flag). The receipt is null without a payment or permission to read it, or when the receipt query times out. Other errors propagate. |
-| `GET /payments`, `GET /payments/:id` | List/read immutable cash receipts (coverage filters `dateFrom`/`dateTo`; collection filters `receivedFrom`/`receivedTo`, `recordedByAuthUserId`). Collector identity fields reflect staff rows visible to the caller within the organization. |
+| `GET /payments`, `GET /payments/:id` | List/read immutable cash receipts (coverage filters `dateFrom`/`dateTo`; collection filters `receivedFrom`/`receivedTo`, `recordedByAuthUserId`). Collector identity fields reflect staff rows visible to the caller within the organization. `view=ledger` requests the organization ledger and is Owner-only: other roles get `403 FORBIDDEN` before any payment row is read. |
 | `GET /staff` | Owner-only staff directory. Supports `limit`, `offset`, optional exact `authUserId` UUID, and optional `q` (up to 100 characters after trimming). `q` searches the first non-empty display name, contact email or UUID, and independently searches the UUID and the collector role label (`Owner` or `Assistant`). Matches are case-insensitive literal substrings and include deactivated collectors. Filters apply before pagination and `hasMore` counts matching rows. |
 | `GET /payments/summary` | Net cash summary (Today / This Week / This Month in collected site timezone; excludes reversed payments and reports reversal counts/amounts by `reversed_at`). |
 | `POST /payments/cash-code` | Create/replace the authenticated staff member's personal cash PIN after fresh same-user password verification (stored as salted scrypt verifier). |
@@ -196,6 +196,28 @@ Owner-only routes (`Cache-Control: private, no-store`):
   identity binding or application work. Read transactions disable PostgreSQL
   JIT locally to avoid compilation costs on complex row security plans.
   Write transactions are unchanged.
+- **Selected-workspace projection.** A customer `GET` may send
+  `X-Gymtrack-Workspace: selected`. `resolveScope` notes the organization it
+  verified and the transaction that verified it. The workspace query runs only
+  after that identity transaction's work has succeeded, so every permission,
+  site and co-grant check has already passed. It is one extra
+  single-organization statement, `selected_workspace`, in the same
+  transaction, and a denied read never runs it. The 200 body becomes
+  `{ data, workspace }` with response header `X-Gymtrack-Workspace: selected`
+  and `Vary: X-Gymtrack-Workspace`. `workspace` is
+  `{ user, organization, organizationCount, platformAdmin }`, and
+  `organization` matches the corresponding `/v1/me/context` entry, including
+  the required cash flags. Routes that resolve no scope, or resolve two
+  organizations, return the plain body without the header, and callers then
+  fall back to `/v1/me/context`. A cancelled read returns its cancellation and
+  never falls back. Writes, exports, the NDJSON overview and errors are never
+  wrapped. Nothing is cached across requests. `/v1/me/context` stays the
+  source for login, discovery, missing or ambiguous selection and switching.
+- **Dashboard overview delivery.** Sections are queued in order (at most three)
+  and written without the transaction waiting on socket backpressure. The
+  connection is released once the last section query finishes. A disconnect or
+  the eight-second deadline aborts remaining section work and destroys the
+  response. Each section keeps its own savepoint and `null` failure state.
 - `GET /members` supports a UUID `afterId` for forward paging by creation time
   and ID. The anchor must still match the visible filtered list or the page is
   empty. With an anchor, `offset` is returned for display only.

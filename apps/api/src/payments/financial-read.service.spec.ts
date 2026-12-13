@@ -370,6 +370,29 @@ describe('financial read authorization (GYM-93)', () => {
     ).resolves.toMatchObject({ id: paymentId });
   });
 
+  it('serves the ledger view to an Owner only, even to roles holding both payment reads', async () => {
+    const rollout = new RbacRolloutState(['periods.read', 'payments.read']);
+    const ledger = { ...query, view: 'ledger' as const };
+    const custom = customFixture(['payments.read', 'periods.read']);
+    custom.payments = [paymentRow()];
+    await expect(
+      readService(custom, rollout).service.payments(user, organizationId, ledger),
+    ).rejects.toMatchObject({ status: 403 });
+    const manager = legacyFixture('manager', [siteId]);
+    manager.payments = [paymentRow()];
+    await expect(
+      readService(manager).service.payments(user, organizationId, ledger),
+    ).rejects.toMatchObject({ status: 403 });
+    await expect(
+      readService(manager).service.payments(user, organizationId, query),
+    ).resolves.toMatchObject({ items: [{ id: paymentId }] });
+    const owner = legacyFixture('owner');
+    owner.payments = [paymentRow()];
+    await expect(
+      readService(owner).service.payments(user, organizationId, ledger),
+    ).resolves.toMatchObject({ items: [{ id: paymentId }] });
+  });
+
   it('denies a forged organization header instead of treating it as entitlement', async () => {
     const fixture = legacyFixture('owner');
     fixture.periods = [periodRow()];

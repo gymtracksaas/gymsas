@@ -21,6 +21,7 @@ import {
   staffRoles,
 } from '../../database/schema/index.js';
 import { runObservedDatabaseTransaction } from '../../telemetry/telemetry.database.js';
+import { noteSelectedWorkspace } from '../../me/selected-workspace.js';
 import { acquireOrganizationMutex } from '../../admin-provisioning/organization-write-lock.js';
 import { CustomerDomainError } from '../errors/customer-domain.error.js';
 import { translateCustomerDatabaseError } from '../errors/database-errors.js';
@@ -114,6 +115,7 @@ export async function resolveScope(
     throw new CustomerDomainError('FORBIDDEN');
   }
 
+  noteSelectedWorkspace(tx, authUserId, organizationId);
   return {
     organizationId,
     role,

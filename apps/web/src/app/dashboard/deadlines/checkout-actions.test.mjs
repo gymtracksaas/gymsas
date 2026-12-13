@@ -261,5 +261,5 @@ test("closing a checkout read cancels the upstream request before it can load a 
   await entered.promise;
   controller.abort();
   assert.equal((await (await response).json()).ok, false);
-  assert.equal(calls.length, 2);
+  assert.equal(calls.filter((call) => !call.url.endsWith("/v1/me/context")).length, 1, "the receipt read never starts");
 });

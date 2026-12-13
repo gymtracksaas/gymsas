@@ -1,7 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 
-import { decideStartRoute, toStartRoutingContext } from "./start-routing.ts";
+import { decideStartRoute, directLoginRedirect, staffWorkspacePath, toStartRoutingContext } from "./start-routing.ts";
 
 const ready = (platformAdmin, organizationCount) => ({
   status: "ready",
@@ -131,4 +131,21 @@ test("a zero-organization valid context is the only thing that produces no-acces
     }),
     "no-access",
   );
+});
+
+test("direct login goes straight to its workspace without a dashboard bounce", () => {
+  assert.equal(directLoginRedirect(ready(false, 1)), null, "one organization renders the dashboard in place");
+  assert.equal(directLoginRedirect(ready(false, 3)), "/select-organization", "several organizations open the chooser directly");
+  assert.equal(directLoginRedirect(ready(false, 0)), "/no-access");
+  assert.equal(directLoginRedirect(ready(true, 0)), "/admin");
+  assert.equal(directLoginRedirect(ready(true, 2)), "/start", "an admin with staff access still chooses a workspace");
+  for (const status of ["unauthenticated", "forbidden", "unavailable"]) {
+    assert.equal(directLoginRedirect({ status }), "/start", `${status} keeps the canonical decision route`);
+  }
+});
+
+test("the start router skips the dashboard when a staff choice is already required", () => {
+  assert.equal(staffWorkspacePath(ready(false, 1)), "/dashboard");
+  assert.equal(staffWorkspacePath(ready(false, 2)), "/select-organization");
+  assert.equal(staffWorkspacePath({ status: "unavailable" }), "/dashboard");
 });

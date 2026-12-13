@@ -6,6 +6,7 @@ import { ConfigService } from '@nestjs/config';
 import { sql } from 'drizzle-orm';
 import { drizzle } from 'drizzle-orm/postgres-js';
 import postgres from 'postgres';
+import { completeIdentityRead } from './read-completion.js';
 import { supabaseRoot } from './supabase-root.js';
 import * as schema from './schema/index.js';
 
@@ -170,7 +171,9 @@ export class DatabaseService implements OnModuleDestroy {
           }
         });
         budget?.signal.throwIfAborted();
-        return work(tx);
+        const result = await work(tx);
+        await completeIdentityRead(tx);
+        return result;
       },
     );
     return Promise.race([tracked, timeout]);

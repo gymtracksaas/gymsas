@@ -219,6 +219,14 @@ replace the journey specs that prove mutations, permissions or recovery. The
 project match in `playwright.config.ts` includes it in both
 `chromium-member-permissions` and `chromium-journey-mobile`.
 
+`screen-requests.spec.ts` enforces per-screen API request budgets, covering
+selected-workspace reads, filter paging, a single-`PATCH` member edit and
+direct login without `/start`. See
+[runtime monitoring](../../docs/observability/runtime-monitoring.md#screen-request-budgets-and-hosting-comparisons).
+`chromium-journey-mobile` also runs `screen-requests`, `cash-checkout`,
+`roles-staff` and `member-list` at the Pixel 7 viewport. Specs that click the
+desktop sidebar stay desktop-only.
+
 ```sh
 bash tests/e2e/member-permissions/run.sh
 ```

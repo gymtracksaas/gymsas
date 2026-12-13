@@ -188,12 +188,12 @@ export function makePlan(cwd, options) {
 }
 
 export const browserJourneys = [
-  [/(?:^|[/.-])(?:members|member-list)(?:[/.-]|$)/, 'member-list', false],
-  [/(?:^|[/.-])(?:payments|cash)(?:[/.-]|$)/, 'cash-checkout', false],
+  [/(?:^|[/.-])(?:members|member-list)(?:[/.-]|$)/, 'member-list', true],
+  [/(?:^|[/.-])(?:payments|cash)(?:[/.-]|$)/, 'cash-checkout', true],
   [/(?:^|[/.-])(?:memberships|membership-deadlines|deadlines)(?:[/.-]|$)/, 'membership-deadlines', false],
   [/(?:^|[/.-])(?:membership-plans|plans)(?:[/.-]|$)/, 'plan-lifecycle', false],
   [/(?:^|[/.-])(?:auth|session|login|logout|sign-in|proxy)(?:[/.-]|$)/, 'authenticated-interactions', true],
-  [/(?:^|[/.-])(?:staff|staff-roles|roles)(?:[/.-]|$)/, 'roles-staff', false],
+  [/(?:^|[/.-])(?:staff|staff-roles|roles)(?:[/.-]|$)/, 'roles-staff', true],
   [/(?:^|[/.-])(?:sites|first-site)(?:[/.-]|$)/, 'site-management', false],
   [/(?:^|[/.-])(?:admin|platform-admin)(?:[/.-]|$)/, 'admin-directory', true],
 ];

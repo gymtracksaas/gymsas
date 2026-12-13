@@ -119,6 +119,7 @@ const paymentQueryKeys = [
   'recordedByAuthUserId',
   'receivedFrom',
   'receivedTo',
+  'view',
 ] as const;
 
 export type FinancialQuery = {
@@ -137,6 +138,7 @@ export type PaymentQuery = FinancialQuery & {
   recordedByAuthUserId?: string;
   receivedFrom?: string;
   receivedTo?: string;
+  view?: 'ledger';
 };
 
 function parseFinancialQuery(query: Record<string, string>): FinancialQuery {
@@ -185,5 +187,9 @@ export function paymentsQuery(value: unknown): PaymentQuery {
         : uuid(query.recordedByAuthUserId),
     receivedFrom,
     receivedTo,
+    view:
+      query.view === undefined
+        ? undefined
+        : enumValue(['ledger'] as const)(query.view),
   };
 }

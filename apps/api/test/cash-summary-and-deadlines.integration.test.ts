@@ -699,14 +699,14 @@ describe('dashboard overview', () => {
   );
 
   it.each(['drain', 'disconnect', 'deadline'])(
-    'waits for %s when the first section hits response backpressure',
+    'releases the transaction before a reader that hits backpressure, then waits for %s',
     async (outcome) => {
       const initial = await runtimeState();
       const deadlines = vi.spyOn(app.get(MembershipDeadlinesService), 'readPage');
       const summary = vi.spyOn(app.get(FinancialReadService), 'readSummary');
       const timeout = AbortSignal.timeout.bind(AbortSignal);
       const timeouts = vi.spyOn(AbortSignal, 'timeout').mockImplementation((ms) =>
-        timeout(outcome === 'deadline' && ms === 8_000 ? 1_000 : ms),
+        timeout(outcome === 'deadline' && ms === 8_000 ? 2_000 : ms),
       );
       const firstWrite = deferred<void>();
       const response = observeResponse((serverResponse) => {
@@ -725,19 +725,21 @@ describe('dashboard overview', () => {
         const serverResponse = await response;
         await firstWrite.promise;
         expect(serverResponse.listenerCount('drain')).toBe(1);
-        expect(deadlines).toHaveBeenCalledOnce();
-        expect(summary).not.toHaveBeenCalled();
-        if (outcome === 'drain') {
-          serverResponse.emit('drain');
-          expect(await request).toMatchObject({ status: 200 });
+        await vi.waitFor(() => {
           expect(deadlines).toHaveBeenCalledTimes(2);
           expect(summary).toHaveBeenCalledOnce();
+        });
+        summary.mockRestore();
+        await expectHealthyNextRequest(initial);
+        expect(serverResponse.listenerCount('drain')).toBe(1);
+        if (outcome === 'drain') {
+          serverResponse.emit('drain');
+          const result = await request as { status: number; text: string };
+          expect(result).toMatchObject({ status: 200 });
+          expect(Object.keys(overviewSections(result.text))).toEqual(['upcoming', 'expired', 'summary']);
         } else {
           if (outcome === 'disconnect') serverResponse.destroy();
           expect(await request).toMatchObject({ code: 'ECONNRESET' });
-          expect(deadlines).toHaveBeenCalledOnce();
-          expect(summary).not.toHaveBeenCalled();
-          summary.mockRestore();
           await expectHealthyNextRequest(initial);
         }
         expectStreamListenersRemoved(serverResponse);

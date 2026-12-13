@@ -18,6 +18,58 @@ Open [DEV operations](https://mintkitchen2093.grafana.net/d/gymtrack-operations?
 
 The Members journey measures a scheduled test account. Real-user page latency and duplicate calls within a real browser session require browser timing instrumentation. PostHog screen events and Sentry errors cover usage and failures today.
 
+## Screen request budgets and hosting comparisons
+
+`tests/e2e/member-permissions/screen-requests.spec.ts` runs on the disposable
+local stack in `chromium-member-permissions` (desktop) and
+`chromium-journey-mobile` (Pixel 7 emulation). It walks the staff screens in
+three passes, counts every web-to-API call per screen, and fails when a screen
+exceeds its budget. It also checks that six member filter and paging actions
+make six `/members` reads, that a member edit sends one `PATCH`, and that direct
+login skips `/start`.
+
+The revenue ledger is one `/payments?view=ledger` read. The API refuses that
+view to every non-Owner before reading a payment row, so the single request
+never retrieves revenue for a role the screen would refuse.
+
+Three retained follow-up reads are deliberate:
+
+- **Dashboard:** reads context for the organization count, platform-admin,
+  onboarding and credential state. With an explicit `organization`, the
+  overview starts alongside that read. The API authorizes each overview
+  section, and the page renders only the sections the verified context grants;
+  if the context refuses, or grants no widget, the overview is aborted. Login
+  without a selection keeps the sequential path, so staff without dashboard
+  grants dispatch no overview there. The budget test asserts that the overview
+  starts before the context read finishes.
+- **Staff:** reads role options only after the staff read confirms an active
+  Owner.
+- **Registration:** register-and-collect writes without a pre-write context
+  read, then revalidates the dashboard, members and memberships pages. Next.js
+  16.4 re-renders the current page for any Server Action revalidation, so the
+  register screen makes one plans read after a successful collection. It is
+  kept because browser Back and Forward otherwise restore stale totals, and
+  Next.js offers no client-cache purge that skips that render.
+
+Each run attaches `screen-request-budget.json`. Summarize repeated runs with
+`node scripts/qa/screen-budget-report.mjs <journey-or-test-results-dir>`. The
+report reads attachment files and inline Playwright results. Timings run from
+document navigation to the visible heading and exclude request settling. Pass
+0 is the first visit in the browser session, and later passes are repeat
+visits; neither describes server instance state. The repeat target needs at
+least two repeat samples per screen. The context share covers only the
+measured walkthrough. Local timings are not hosted measurements.
+
+Hosted comparisons need DEV or isolated preview access and are owner-run. Use
+these runs for cold/warm instances, invocation counts, CPU and memory, transfer,
+Morocco-to-region latency, and database acquisition. Vary one factor at a time,
+keep Vercel as the control, and record UTC windows, revision and sample counts.
+`node scripts/observability/hosting-cost-model.mjs <inputs.json>` compares
+monthly cost from measured `workload` values (`monthlyInvocations`,
+`cpuMsPerInvocation`, `memoryGb`, `wallMsPerInvocation`, `transferGbPerMonth`)
+and per-provider published `prices`. A missing measurement or price is rejected,
+never estimated.
+
 ## App configuration
 
 Manage hosted settings through the reviewed config repository and CLI workflow in [Vercel production controls](../production/vercel-controls.md#identify-the-targets-before-any-action). Use the private env file for an authorized local smoke or GCX operation.

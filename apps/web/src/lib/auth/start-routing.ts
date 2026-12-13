@@ -84,3 +84,19 @@ export function decideStartRoute(input: {
   }
   return hasOrganizations ? "dashboard" : "no-access";
 }
+
+export function staffWorkspacePath(context: StartRoutingContext): "/dashboard" | "/select-organization" {
+  return context.status === "ready" && context.organizationCount > 1 ? "/select-organization" : "/dashboard";
+}
+
+export function directLoginRedirect(context: StartRoutingContext): string | null {
+  const destination = decideStartRoute({ context, hasPendingInvitation: false });
+  if (destination === "chooser") return "/start";
+  if (destination === "admin") return "/admin";
+  if (destination === "no-access") return "/no-access";
+  if (destination === "dashboard") {
+    const path = staffWorkspacePath(context);
+    return path === "/dashboard" ? null : path;
+  }
+  return "/start";
+}

@@ -14,7 +14,7 @@ const hooks = registerHooks({
       : nextResolve(specifier, context);
   },
 });
-const { resolveSelectedOrganization, selectedOrganization, selectedOwnerOrganization } =
+const { resolveSelectedOrganization, selectedOrganization, selectedOwnerRead } =
   await import("./selected-organization.ts");
 hooks.deregister();
 
@@ -45,16 +45,40 @@ test("access failures redirect and outages remain renderable", async () => {
   assert.deepEqual(await selectedOrganization(undefined, path, result("unavailable")), { failure: "unavailable" });
 });
 
-test("Owner pages match an authorized organization case-insensitively", async () => {
+test("organization resolution matches an authorized organization case-insensitively", async () => {
   const request = context(owner, staff);
-  assert.deepEqual(await selectedOwnerOrganization(owner.id.toUpperCase(), path, request), {
-    organizationId: owner.id,
-    organization: owner,
-  });
-  assert.deepEqual(await selectedOwnerOrganization(staff.id, path, request), { failure: "forbidden" });
   assert.deepEqual(await resolveSelectedOrganization(staff.id, request), { organization: staff });
   assert.deepEqual(await resolveSelectedOrganization("other", request), { failure: "forbidden" });
-  await assert.rejects(selectedOwnerOrganization([owner.id, staff.id], path, request), {
-    message: "/select-organization",
+});
+
+const ORG = "00000000-0000-4000-8000-000000000001";
+const noContext = { getContext: async () => { throw new Error("Unexpected context call"); } };
+const ownerOrg = { id: ORG, role: "owner" };
+
+test("Owner reads take their organization from the single projected read", async () => {
+  const seen = [];
+  const outcome = await selectedOwnerRead(ORG.toUpperCase(), path, noContext, async (id) => {
+    seen.push(id);
+    return { ok: true, data: { items: [] }, organization: ownerOrg };
   });
+  assert.deepEqual(seen, [ORG]);
+  assert.equal(outcome.organizationId, ORG);
+  assert.deepEqual(outcome.organization, ownerOrg);
+  assert.deepEqual(outcome.result.data, { items: [] });
+});
+
+test("Owner reads refuse non-owners, malformed selections and failed reads without data", async () => {
+  const read = (result) => async () => result;
+  assert.deepEqual(await selectedOwnerRead(ORG, path, noContext, read({ ok: true, data: 1, organization: { id: ORG, role: "manager" } })), { failure: "forbidden" });
+  assert.deepEqual(await selectedOwnerRead(ORG, path, noContext, read({ ok: false, failure: "forbidden" })), { failure: "forbidden" });
+  assert.deepEqual(await selectedOwnerRead(ORG, path, noContext, read({ ok: false, failure: "unavailable" })), { failure: "unavailable" });
+  assert.deepEqual(await selectedOwnerRead("not-a-uuid", path, noContext, () => { throw new Error("dispatched"); }), { failure: "forbidden" });
+  await assert.rejects(selectedOwnerRead(ORG, path, noContext, read({ ok: false, failure: "unauthenticated" })), { message: "/login" });
+});
+
+test("Owner reads without a selection route through live context before any read", async () => {
+  const neverRead = () => { throw new Error("dispatched"); };
+  await assert.rejects(selectedOwnerRead(undefined, path, context(owner, staff), neverRead), { message: "/select-organization" });
+  await assert.rejects(selectedOwnerRead([ORG, ORG], path, context(owner), neverRead), { message: `${path}?organization=${owner.id}` });
+  await assert.rejects(selectedOwnerRead(undefined, path, context(), neverRead), { message: "/no-access" });
 });

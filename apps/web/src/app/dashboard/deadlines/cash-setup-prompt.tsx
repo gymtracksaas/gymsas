@@ -7,7 +7,7 @@ import { useCheckoutWorkspace } from "./checkout-workspace";
 
 export function CashSetupPrompt() {
   const workspace = useCheckoutWorkspace();
-  if (!workspace?.canCollect) return null;
+  if (!workspace?.canCollect || workspace.hasCashPin) return null;
   const copy = cashCodeCopy[workspace.cashCodeLocale];
   return (
     <Card className="gap-3 rounded-2xl border-warning-border bg-warning/30 p-5">
