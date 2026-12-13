@@ -4,13 +4,19 @@ import { dispatchValidation, waitForRunReady } from './github-run.mjs';
 
 const sha = 'a'.repeat(40);
 
-function checkout({ branch = 'ci/example', remote = sha, dirty = '', mergeRequests = [] } = {}) {
+function checkout({ branch = 'ci/example', remote = sha, dirty = '', mergeRequests = [], recentRuns = [], runsInventory } = {}) {
   const calls = [];
+  const reads = [];
   return {
     calls,
+    reads,
     run(tool, args, input) {
       if (tool === 'glab') return JSON.stringify(mergeRequests);
       if (tool === 'gh') {
+        if (args[0] === 'api' && args[1]?.includes('/runs?per_page=100')) {
+          reads.push(args[1]);
+          return runsInventory ?? JSON.stringify({ workflow_runs: recentRuns });
+        }
         calls.push({ args, body: JSON.parse(input) });
         return JSON.stringify({ workflow_run_id: 123 });
       }
@@ -24,6 +30,9 @@ function checkout({ branch = 'ci/example', remote = sha, dirty = '', mergeReques
   };
 }
 
+const title = (sourceRef = 'refs/heads/ci/example', sourceSha = sha, profile = 'full') =>
+  'Gymtrack · ' + sourceRef + ' · ' + sourceSha + ' · ' + profile + ' · browser ×4';
+
 test('refuses dirty and unpushed candidates before dispatch', () => {
   for (const options of [{ dirty: ' M package.json' }, { remote: 'b'.repeat(40) }]) {
     const { calls, run } = checkout(options);
@@ -32,7 +41,7 @@ test('refuses dirty and unpushed candidates before dispatch', () => {
   }
 });
 
-test('dispatches standalone validation with an exact SHA and no status write', () => {
+test('dispatches standalone validation with an exact SHA, default Avrea provider, and no status write', () => {
   const { calls, run } = checkout();
   assert.deepEqual(dispatchValidation(['--no-report', '--watch'], run), { runId: 123, watch: true });
   assert.equal(calls[0].args[3], 'repos/EGA-BUILDS/gymtrack-ci-cd/actions/workflows/435677871/dispatches');
@@ -40,9 +49,86 @@ test('dispatches standalone validation with an exact SHA and no status write', (
     ref: 'main', return_run_details: true,
     inputs: {
       source_ref: 'refs/heads/ci/example', source_sha: sha,
-      validation_profile: 'full', browser_shards: '4', report_status: 'false',
+      validation_profile: 'full', browser_shards: '4', runner_provider: 'avrea', report_status: 'false',
     },
   });
+});
+
+test('supports explicit provider and shard allowlists and rejects unknown values', () => {
+  const inline = checkout();
+  dispatchValidation(['--no-report', '--provider=blacksmith', '--shards=2'], inline.run);
+  assert.equal(inline.calls[0].body.inputs.runner_provider, 'blacksmith');
+  assert.equal(inline.calls[0].body.inputs.browser_shards, '2');
+
+  for (const [argv, pattern] of [
+    [['--dry-run', '--provider', 'ubicloud'], /--provider must be/],
+    [['--dry-run', '--provider', ''], /--provider must be/],
+    [['--dry-run', '--provider', 'Avrea'], /--provider must be/],
+    [['--dry-run', '--shards', '8'], /--shards must be/],
+    [['--dry-run', '--shards', ''], /--shards must be/],
+    [['--dry-run', '--shards', '3'], /--shards must be/],
+  ]) {
+    const { calls, reads, run } = checkout();
+    assert.throws(() => dispatchValidation(argv, run), pattern, argv.join(' '));
+    assert.deepEqual(calls, []);
+    assert.deepEqual(reads, []);
+  }
+});
+
+test('blocks dispatch while any run for this exact SHA is active on the full profile', () => {
+  for (const status of ['queued', 'in_progress', 'waiting', 'pending', 'requested']) {
+    const { calls, reads, run } = checkout({ recentRuns: [{ id: 999, status, display_title: title() }] });
+    assert.throws(() => dispatchValidation(['--no-report'], run), /already active.*runs\/999/, status);
+    assert.deepEqual(calls, [], status);
+    assert.deepEqual(reads, ['repos/EGA-BUILDS/gymtrack-ci-cd/actions/workflows/435677871/runs?per_page=100']);
+  }
+  const { calls, run } = checkout({ recentRuns: [{ id: 999, display_title: title() }] });
+  assert.throws(() => dispatchValidation(['--no-report'], run), /already active.*runs\/999/);
+  assert.deepEqual(calls, []);
+});
+
+test('ignores completed runs and runs for another SHA, ref, or profile', () => {
+  const unrelated = [
+    { id: 1, status: 'completed', conclusion: 'success', display_title: title() },
+    { id: 2, status: 'completed', conclusion: 'failure', display_title: title() },
+    { id: 3, status: 'in_progress', display_title: title('refs/heads/ci/example', 'b'.repeat(40)) },
+    { id: 4, status: 'in_progress', display_title: title('refs/heads/other') },
+    { id: 5, status: 'in_progress', display_title: title('refs/heads/ci/example', sha, 'shared') },
+    { id: 6, status: 'in_progress', display_title: 'Gymtrack · refs/heads/ci/example' },
+    null,
+    { id: 7, status: 'in_progress' },
+    { id: 8, status: 'in_progress', display_title: 42 },
+  ];
+  const { calls, run } = checkout({ recentRuns: unrelated });
+  assert.deepEqual(dispatchValidation(['--no-report'], run), { runId: 123, watch: false });
+  assert.equal(calls.length, 1);
+});
+
+test('refuses to dispatch on an unreadable or unexpected run inventory', () => {
+  for (const runsInventory of ['not json', 'null', '"workflow_runs"', '{}', '[]', '{"workflow_runs":{}}']) {
+    const { calls, run } = checkout({ runsInventory });
+    assert.throws(() => dispatchValidation(['--no-report'], run), /run inventory|refusing to dispatch/, runsInventory);
+    assert.deepEqual(calls, [], runsInventory);
+  }
+  const { calls, run } = checkout({ recentRuns: [{ status: 'in_progress', display_title: title() }] });
+  assert.throws(() => dispatchValidation(['--no-report'], run), /without a usable ID/);
+  assert.deepEqual(calls, []);
+});
+
+test('a dry run never reads the run inventory', () => {
+  const { calls, reads, run } = checkout();
+  assert.deepEqual(dispatchValidation(['--dry-run', '--no-report'], run).inputs.validation_profile, 'full');
+  assert.deepEqual(calls, []);
+  assert.deepEqual(reads, []);
+});
+
+test('rejects malformed --mr values before reading GitLab or the run inventory', () => {
+  for (const argv of [['--mr', ''], ['--mr', '0'], ['--mr', '007'], ['--mr', '243abc'], ['--mr', ' 243']]) {
+    const { calls, reads, run } = checkout();
+    assert.throws(() => dispatchValidation(argv, run), /positive feature merge request IID/, argv.join(' '));
+    assert.deepEqual(calls, [], argv.join(' '));
+    assert.deepEqual(reads, [], argv.join(' '));
+  }
 });
 
 test('dispatches protected branches with report_status=false and no merge request IID', () => {

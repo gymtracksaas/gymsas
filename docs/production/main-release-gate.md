@@ -15,9 +15,9 @@ skipped pipelines disallowed.
 
 ## 2. Exact MR CI
 
-Run the [full GitHub Actions + Blacksmith profile](../ci-cd.md#full-github-validation)
-from the clean, pushed `develop` candidate. Verify the pinned workflow revision,
-first attempt, exact source SHA, unskipped jobs and browser receipts. Protected
+Run the [full GitHub Actions validation profile](../ci-cd.md#full-github-validation)
+from the clean, pushed `develop` candidate. Verify the first attempt, exact
+source SHA, unskipped jobs and browser receipts. Protected
 `develop` dispatch defaults to `report_status=false`, so record the GitHub run
 directly. A preview or earlier revision cannot certify the candidate.
 

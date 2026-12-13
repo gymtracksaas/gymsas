@@ -26,7 +26,7 @@ function receipt(ids) {
 
 function scenario() {
   const jobs = [
-    'plan', 'web-validation', 'api-unit-validation', 'api-e2e-validation', 'delivery-validation',
+    'plan', 'web-validation', 'api-unit-validation', 'delivery-validation',
     'database-validation', 'candidate-catalog', 'validation-gate',
     ...[1, 2, 3, 4].map(shard => 'member-browser-validation (' + shard + '/4)'),
     'report-start', 'report-finish',
@@ -238,13 +238,13 @@ test('direct validation recognizes the skipped GitHub browser matrix placeholder
   assert.throws(() => directFullValidationStatus(direct), /exact full validation job set/);
 });
 
-test('direct validation accepts skipped api-e2e-validation on web-only plans when runApiE2e is false', () => {
+test('direct validation accepts web-only plans where api-e2e runs conditionally inside delivery-validation', () => {
   const { input, mergeRequest } = scenario();
   const plan = {
     runWeb: true, runApi: true, runApiE2e: false, runDb: false, runCatalog: false, runBrowser: true, browserShards: 4,
   };
   const jobs = input.jobs.jobs.filter(job => !job.name.startsWith('report-'));
-  for (const name of ['api-e2e-validation', 'database-validation', 'candidate-catalog']) {
+  for (const name of ['database-validation', 'candidate-catalog']) {
     jobs.find(job => job.name === name).conclusion = 'skipped';
   }
   jobs.push({ ...jobs[0], name: 'publish-gitlab-status', status: 'in_progress', conclusion: null });
@@ -257,6 +257,6 @@ test('direct validation accepts skipped api-e2e-validation on web-only plans whe
   };
   assert.equal(directFullValidationStatus(direct).state, 'success');
   assert.throws(() => directFullValidationStatus({
-    ...direct, plan: { ...plan, runApiE2e: true },
-  }), /exact full validation job set/);
+    ...direct, plan: { ...plan, runApiE2e: 'yes' },
+  }), /Invalid trusted full validation plan/);
 });

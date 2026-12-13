@@ -17,12 +17,12 @@ This is a procedure, not hosted evidence. Nothing here proves a live provider se
 - Inspect **both** projects for competing triggers: Git branch tracking, deploy hooks, CLI/CI scripts and the config repository delivery workflow. Do not add a deploy hook that builds an unspecified branch head — the released SHA must match the validated candidate and stale runs must not replace a newer release. If a competing trigger remains or a status association is ambiguous, stop the release handoff.
 - Protect `prod-v*` tag creation to release operators. A tag names the candidate and carries no publish trigger. Tags must never be used to fire a deployment.
 - Keep staged candidate URLs protected. Until promotion both production domains (`www.gymtrack.space` and `api.gymtrack.space`) stay on their prior deployment, and unauthenticated requests must be denied on staged candidate URLs. Official production custom domains are intentionally public and enforce application authentication (`401` on protected API routes, `307` redirect to `/login` on `/dashboard/*`).
-- Vercel's documented GitHub Deployment Checks integration is not a GitHub Actions + Blacksmith validation gate. Do not substitute a green Vercel status for the application evidence below.
+- Vercel's documented GitHub Deployment Checks integration is not the GitHub Actions validation gate. Do not substitute a green Vercel status for the application evidence below.
 - Independent review of the exact SHA is by a non-author reviewer, and the MR/CI evidence contract is defined in [Git/CI shipping](../ci-cd.md). Project-wide approval rules are an owner settings action; documentation does not enable them.
 
 ## Exact candidate and release gate
 
-1. Merge to protected `main` only after the MR gate: current source SHA, non-author review of that SHA, and the complete unskipped GitHub Actions + Blacksmith full validation gate for it with the pinned `workflowSha` and attempt 1. Keep **Pipelines must succeed** enabled and skipped pipelines disallowed. Missing, failed, skipped, canceled, stale or wrongly associated CI blocks the handoff; a Vercel-only green does not satisfy it.
+1. Merge to protected `main` only after the MR gate: current source SHA, non-author review of that SHA, and the complete unskipped GitHub Actions full validation gate for it on attempt 1. Keep **Pipelines must succeed** enabled and skipped pipelines disallowed. Missing, failed, skipped, canceled, stale or wrongly associated CI blocks the handoff; a Vercel-only green does not satisfy it.
 2. After the merge, require successful protected-branch validation of the **resulting** `main` SHA. MR evidence covers the source revision, not the merge result. A failed or missing protected run stops the release handoff.
 3. Tag that exact merged `main` SHA `prod-v*` and record the tag, SHA and operator. Do not tag a source SHA or an assumed merge result, and do not promote an unverified deployment.
 

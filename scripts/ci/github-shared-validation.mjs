@@ -4,7 +4,7 @@ import { pathToFileURL } from 'node:url';
 const repository = 'EGA-BUILDS/gymtrack-ci-cd';
 const workflowId = 435677871;
 const workflowBranch = 'main';
-const workflowSha = 'b37e639504397dab55aa5665470c4404078f61ac';
+const workflowSha = '56802bbda6b820102f128c997e999508afefdcf1';
 const historicalSharedJobs = new Map([
   ['plan', 'success'],
   ['web-validation', 'success'],
@@ -17,14 +17,13 @@ const historicalSharedJobs = new Map([
 ]);
 const fullJobs = new Map([
   ...historicalSharedJobs,
-  ['api-e2e-validation', 'success'],
   ['delivery-validation', 'success'],
   ['candidate-catalog', 'success'],
 ]);
 const sharedJobs = new Map(historicalSharedJobs);
 sharedJobs.delete('report-start');
 sharedJobs.delete('report-finish');
-for (const name of ['api-e2e-validation', 'delivery-validation', 'candidate-catalog', 'publish-gitlab-status']) {
+for (const name of ['delivery-validation', 'candidate-catalog', 'publish-gitlab-status']) {
   sharedJobs.set(name, 'skipped');
 }
 const pendingStatuses = new Set(['pending', 'queued', 'in_progress']);
@@ -69,7 +68,6 @@ export function assertFullJobs(response, plan) {
     ['validation-gate', 'success'],
     ['web-validation', expected(runWeb)],
     ['api-unit-validation', expected(runApi)],
-    ['api-e2e-validation', expected(runApiE2e)],
     ['database-validation', expected(runDb)],
     ['candidate-catalog', expected(runCatalog)],
     ...(runBrowser

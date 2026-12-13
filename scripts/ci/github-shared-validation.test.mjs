@@ -6,8 +6,8 @@ const jobs = [
   'plan', 'web-validation', 'api-unit-validation', 'database-validation',
   'member-browser-validation (1/4)', 'member-browser-validation (2/4)',
   'member-browser-validation (3/4)', 'member-browser-validation (4/4)',
-  'validation-gate', 'api-e2e-validation', 'delivery-validation', 'candidate-catalog', 'publish-gitlab-status',
-].map(name => ({ name, status: 'completed', conclusion: ['api-e2e-validation', 'delivery-validation', 'candidate-catalog', 'publish-gitlab-status'].includes(name) ? 'skipped' : 'success' }));
+  'validation-gate', 'delivery-validation', 'candidate-catalog', 'publish-gitlab-status',
+].map(name => ({ name, status: 'completed', conclusion: ['delivery-validation', 'candidate-catalog', 'publish-gitlab-status'].includes(name) ? 'skipped' : 'success' }));
 
 test('shared validation accepts the complete hosted job set', () => {
   assert.doesNotThrow(() => assertSharedJobs({ total_count: jobs.length, jobs }));
@@ -80,6 +80,6 @@ test('shared validation fails after five retries with the last observed job stat
       ? jobs.slice(0, -1)
       : [...jobs.slice(0, -1), { name: 'publish-gitlab-status', status: 'in_progress', conclusion: null }];
     return { total_count: snapshot.length, jobs: snapshot };
-  }, 0), /total_count=13.*publish-gitlab-status.*in_progress.*null/);
+  }, 0), /total_count=12.*publish-gitlab-status.*in_progress.*null/);
   assert.equal(requests, 6);
 });
