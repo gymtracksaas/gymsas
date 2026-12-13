@@ -14,7 +14,7 @@ const shardTitleSuffix = /^[24]$/;
 
 function run(command, args, input) {
   return execFileSync(command, args, {
-    encoding: 'utf8', input, stdio: ['pipe', 'pipe', 'pipe'],
+    encoding: 'utf8', input, maxBuffer: 16 * 1024 * 1024, stdio: ['pipe', 'pipe', 'pipe'],
   }).trim();
 }
 
