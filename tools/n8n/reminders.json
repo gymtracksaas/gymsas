@@ -1,0 +1,105 @@
+{
+  "id": "GymtrackDemoJ003",
+  "name": "Gymtrack • Simulation J-3",
+  "active": false,
+  "nodes": [
+    {
+      "id": "00000000-0000-4000-8000-000000000001",
+      "name": "Démo manuelle",
+      "type": "n8n-nodes-base.manualTrigger",
+      "typeVersion": 1,
+      "parameters": {},
+      "position": [
+        0,
+        0
+      ]
+    },
+    {
+      "id": "00000000-0000-4000-8000-000000000002",
+      "name": "Chaque jour à 10 h",
+      "type": "n8n-nodes-base.scheduleTrigger",
+      "typeVersion": 1.2,
+      "parameters": {
+        "rule": {
+          "interval": [
+            {
+              "field": "days",
+              "daysInterval": 1,
+              "triggerAtHour": 10,
+              "triggerAtMinute": 0
+            }
+          ]
+        }
+      },
+      "position": [
+        0,
+        200
+      ]
+    },
+    {
+      "id": "00000000-0000-4000-8000-000000000003",
+      "name": "Échéances fictives",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "parameters": {
+        "jsCode": "const target = $now.plus({ days: 3 }).toISODate();\nconst eligible = { id: 'demo-1', name: 'Youssef', expires: target, consent: true, renewed: false };\nreturn [\n  eligible,\n  eligible,\n  { ...eligible, id: 'demo-2', renewed: true },\n  { ...eligible, id: 'demo-3', consent: false },\n  { ...eligible, id: 'demo-4', expires: $now.plus({ days: 2 }).toISODate() }\n].map(json => ({ json }));"
+      },
+      "position": [
+        280,
+        100
+      ]
+    },
+    {
+      "id": "00000000-0000-4000-8000-000000000004",
+      "name": "Aperçu J-3 sans envoi",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "parameters": {
+        "jsCode": "const target = $now.plus({ days: 3 }).toISODate();\nconst seen = new Set();\nconst previews = [];\nfor (const { json } of $input.all()) {\n  if (json.expires !== target || json.renewed !== false || json.consent !== true || seen.has(json.id)) continue;\n  seen.add(json.id);\n  previews.push({ json: {\n    mode: 'simulation',\n    id: json.id,\n    expires: target,\n    message: `Bonjour ${json.name}, votre abonnement de démonstration se termine le ${target.split('-').reverse().join('/')}. Pensez à le renouveler à l’accueil.`\n  } });\n}\nreturn previews;"
+      },
+      "position": [
+        570,
+        100
+      ]
+    }
+  ],
+  "connections": {
+    "Démo manuelle": {
+      "main": [
+        [
+          {
+            "node": "Échéances fictives",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Chaque jour à 10 h": {
+      "main": [
+        [
+          {
+            "node": "Échéances fictives",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Échéances fictives": {
+      "main": [
+        [
+          {
+            "node": "Aperçu J-3 sans envoi",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "settings": {
+    "executionOrder": "v1",
+    "timezone": "Africa/Casablanca"
+  }
+}

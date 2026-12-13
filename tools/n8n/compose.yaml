@@ -1,0 +1,15 @@
+name: gymtrack-reminder-demo
+services:
+  n8n:
+    image: docker.n8n.io/n8nio/n8n:2.50.9
+    ports:
+      - "127.0.0.1:5678:5678"
+    environment:
+      GENERIC_TIMEZONE: Africa/Casablanca
+      N8N_DIAGNOSTICS_ENABLED: "false"
+      N8N_VERSION_NOTIFICATIONS_ENABLED: "false"
+    volumes:
+      - data:/home/node/.n8n
+      - ./reminders.json:/demo/reminders.json:ro
+volumes:
+  data:

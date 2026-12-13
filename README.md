@@ -16,6 +16,19 @@ Start `pnpm dev:api` and `pnpm dev:web` in separate terminals. API is `http://lo
 
 DEV is shared by local development, previews and acceptance; PROD has separate targets. Find target mappings in the [app environment registry](docs/environments.json) and the [config environment guide](https://github.com/trackgym101/-gymsas-config/blob/main/docs/ENVIRONMENTS.md).
 
+### Optional local n8n reminder demo
+
+From the repository root, run the [simulation workflow](tools/n8n/reminders.json) once in an isolated Docker Compose service with a persistent local volume. No Gymtrack credentials, phone number, Cloud account or Meta connection are needed.
+
+```sh
+docker compose -f tools/n8n/compose.yaml run --rm n8n import:workflow --input=/demo/reminders.json
+docker compose -f tools/n8n/compose.yaml run --rm n8n execute --id=GymtrackDemoJ003 --rawOutput
+```
+
+Expect one `simulation` preview for Youssef three local calendar days ahead. The other fixtures cover a duplicate, a renewal, missing consent and a different date. Each run starts fresh. Nothing is sent or written to Gymtrack.
+
+For the editor, run `docker compose -f tools/n8n/compose.yaml up -d`, open [local n8n](http://127.0.0.1:5678), and set up the local owner on first use. The workflow starts unpublished. Publish it to simulate daily at 10:00 Africa/Casablanca while running. Stop the editor with `docker compose -f tools/n8n/compose.yaml down` before running CLI commands again. This retains the volume.
+
 ## Validate and ship
 
 Use [focused local checks](docs/agents/testing.md#changed-test-runner-and-focused-checks) during editing and before handoff. Full app/repository suites are not local defaults; required final-SHA CI runs the complete application/database gates before merge via GitHub Actions + Blacksmith (`pnpm ci:run`). Active CI runs four Member Playwright shards (`member-browser-validation`) plus the 63-ID Auth/API smoke; keep other local browser/DEV acceptance for changed journeys, and do not read a green workflow as proof of the journeys it does not run.
