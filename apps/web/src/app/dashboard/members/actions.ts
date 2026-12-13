@@ -107,6 +107,9 @@ export async function registerAndCollectAction(state: RegisterCollectFormState, 
       ...(result.code ? { code: result.code } : {}), ...(recovery ? { recovery } : {}) };
   }
 
+  revalidatePath("/dashboard");
+  revalidatePath("/dashboard/members");
+  revalidatePath("/dashboard/memberships");
   return {
     message: null,
     memberId: result.data.member.id,

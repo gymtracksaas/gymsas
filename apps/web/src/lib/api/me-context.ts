@@ -338,7 +338,11 @@ export function normalizeSelectedWorkspace(
   if (!record) return null;
   const rawUser = asRecord(record.user);
   if (rawUser?.id !== fallbackUser.id) return null;
-  const organization = normalizeOrganization(record.organization);
+  const rawOrganization = asRecord(record.organization);
+  if (!rawOrganization || typeof rawOrganization.cashPinRequired !== "boolean" ||
+    typeof rawOrganization.hasCashPin !== "boolean" || !Array.isArray(rawOrganization.sites) ||
+    !rawOrganization.sites.every((site) => UUID_PATTERN.test(asString(asRecord(site)?.id) ?? ""))) return null;
+  const organization = normalizeOrganization(rawOrganization);
   if (!organization || organization.id.toLowerCase() !== organizationId.toLowerCase()) return null;
   const platformAdmin = normalizePlatformAdmin(record.platformAdmin);
   const organizationCount = record.organizationCount;

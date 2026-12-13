@@ -34,6 +34,18 @@ test('a single run reports insufficient warm samples instead of a pass', () => {
   assert.match(formatSummary([summary]), /not hosted DEV or production measurements/);
 });
 
+test('recorded passes classify samples and one repeat sample is not enough for a verdict', () => {
+  const sample = (pass, elapsedMs) => ({ screen: '/s', pass, navigation: 'document', calls: ['GET /s'], contextCalls: 0, elapsedMs });
+  const [single] = summarize([{ project: 'p', measurements: [sample(0, 900), sample(1, 100)] }]);
+  assert.equal(single.screens[0].coldMs, 900);
+  assert.equal(single.screens[0].warmSamples, 1);
+  assert.equal(single.screens[0].warmTarget, 'insufficient-samples');
+  const [enough] = summarize([{ project: 'p', measurements: [sample(1, 300), sample(0, 900), sample(2, 500)] }]);
+  assert.equal(enough.screens[0].coldMs, 900);
+  assert.equal(enough.screens[0].warmMedianMs, 300);
+  assert.equal(enough.screens[0].warmTarget, 'pass');
+});
+
 test('budget attachments are discovered recursively and malformed ones are rejected', () => {
   const root = mkdtempSync(join(tmpdir(), 'screen-budget-'));
   try {

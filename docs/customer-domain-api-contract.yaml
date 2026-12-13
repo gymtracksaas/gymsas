@@ -58,6 +58,7 @@ paths:
     get:
       operationId: listMembers
       parameters:
+        - $ref: "#/components/parameters/WorkspaceProjection"
         - $ref: "#/components/parameters/Limit"
         - $ref: "#/components/parameters/Offset"
         - name: afterId
@@ -77,7 +78,10 @@ paths:
               schema: { type: string, const: "private, no-store" }
           content:
             application/json:
-              schema: { $ref: "#/components/schemas/MemberPage" }
+              schema:
+                oneOf:
+                  - $ref: "#/components/schemas/MemberPage"
+                  - $ref: "#/components/schemas/WorkspaceEnvelope"
         "400": &bad { $ref: "#/components/responses/Validation" }
         "401": &unauth { $ref: "#/components/responses/Unauthenticated" }
         "403": &forbidden { $ref: "#/components/responses/Forbidden" }
@@ -120,13 +124,18 @@ paths:
         schema: { $ref: "#/components/schemas/Uuid" }
     get:
       operationId: getMember
+      parameters:
+        - $ref: "#/components/parameters/WorkspaceProjection"
       responses:
         "200":
           description: Scoped member
           headers: *cache
           content:
             application/json:
-              schema: { $ref: "#/components/schemas/Member" }
+              schema:
+                oneOf:
+                  - $ref: "#/components/schemas/Member"
+                  - $ref: "#/components/schemas/WorkspaceEnvelope"
         "400": *bad
         "401": *unauth
         "403": *forbidden
@@ -211,6 +220,7 @@ paths:
     get:
       operationId: listMembershipPlans
       parameters:
+        - $ref: "#/components/parameters/WorkspaceProjection"
         - $ref: "#/components/parameters/Limit"
         - $ref: "#/components/parameters/Offset"
         - $ref: "#/components/parameters/PlanSearch"
@@ -223,7 +233,10 @@ paths:
           headers: *cache
           content:
             application/json:
-              schema: { $ref: "#/components/schemas/PlanPage" }
+              schema:
+                oneOf:
+                  - $ref: "#/components/schemas/PlanPage"
+                  - $ref: "#/components/schemas/WorkspaceEnvelope"
         "400": *bad
         "401": *unauth
         "403": *forbidden
@@ -265,13 +278,18 @@ paths:
         schema: { $ref: "#/components/schemas/Uuid" }
     get:
       operationId: getMembershipPlan
+      parameters:
+        - $ref: "#/components/parameters/WorkspaceProjection"
       responses:
         "200":
           description: Scoped plan
           headers: *cache
           content:
             application/json:
-              schema: { $ref: "#/components/schemas/MembershipPlan" }
+              schema:
+                oneOf:
+                  - $ref: "#/components/schemas/MembershipPlan"
+                  - $ref: "#/components/schemas/WorkspaceEnvelope"
         "400": *bad
         "401": *unauth
         "403": *forbidden
@@ -317,6 +335,7 @@ paths:
         remains the recorded value. effectiveStatus filters validity before
         pagination, independently of the recorded-status filter.
       parameters:
+        - $ref: "#/components/parameters/WorkspaceProjection"
         - $ref: "#/components/parameters/Limit"
         - $ref: "#/components/parameters/Offset"
         - $ref: "#/components/parameters/SiteFilter"
@@ -343,6 +362,7 @@ paths:
                 anyOf:
                   - $ref: "#/components/schemas/MembershipPage"
                   - $ref: "#/components/schemas/MembershipRelationsPage"
+                  - $ref: "#/components/schemas/WorkspaceEnvelope"
         "400": *bad
         "401": *unauth
         "403": *forbidden
@@ -396,6 +416,7 @@ paths:
         visible in the caller's scope). A denied relation carries no summary
         fields.
       parameters:
+        - $ref: "#/components/parameters/WorkspaceProjection"
         - name: include
           in: query
           schema: { type: string, enum: [relations] }
@@ -409,6 +430,7 @@ paths:
                 anyOf:
                   - $ref: "#/components/schemas/MembershipRead"
                   - $ref: "#/components/schemas/MembershipDetailRead"
+                  - $ref: "#/components/schemas/WorkspaceEnvelope"
         "400": *bad
         "401": *unauth
         "403": *forbidden
@@ -507,6 +529,7 @@ paths:
         periodId: null with paymentState review, instead of rows or fields
         row-level security would hide.
       parameters:
+        - $ref: "#/components/parameters/WorkspaceProjection"
         - &deadlineView
           name: view
           in: query
@@ -520,7 +543,10 @@ paths:
           headers: *cache
           content:
             application/json:
-              schema: { $ref: "#/components/schemas/MembershipDeadlinePage" }
+              schema:
+                oneOf:
+                  - $ref: "#/components/schemas/MembershipDeadlinePage"
+                  - $ref: "#/components/schemas/WorkspaceEnvelope"
         "400": *bad
         "401": *unauth
         "403": *forbidden
@@ -672,6 +698,17 @@ components:
       headers: *cache
       content: *errorContent
   schemas:
+    WorkspaceEnvelope:
+      type: object
+      additionalProperties: false
+      required: [data, workspace]
+      description: >-
+        Returned only when the request sent X-Gymtrack-Workspace: selected and
+        the response carries the same header. data is exactly the plain 200
+        body of the operation.
+      properties:
+        data: {}
+        workspace: { $ref: "#/components/schemas/SelectedWorkspace" }
     SelectedWorkspace:
       type: object
       additionalProperties: false

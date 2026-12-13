@@ -1031,6 +1031,34 @@ test("auth-time abort returns a cancelled result without dispatch", async () => 
   });
 });
 
+test("a cancelled projected read keeps its cancellation and never falls back to context", async () => {
+  await withApiEnv(async () => {
+    const controller = new AbortController();
+    const paths = [];
+    const result = await requestCustomerApi({
+      path: "/members",
+      organizationId: ORG_A,
+      validateResponse: (value) => value,
+      signal: controller.signal,
+      requestGeneration: 7,
+    }, {
+      resolveAuth: async () => auth,
+      fetcher: async (url) => {
+        paths.push(new URL(url).pathname);
+        controller.abort();
+        throw controller.signal.reason;
+      },
+    });
+    assert.deepEqual(paths, ["/members"]);
+    assert.equal(result.ok, false);
+    if (!result.ok) {
+      assert.equal(result.code, "REQUEST_CANCELLED");
+      assert.equal(result.failure, "unavailable");
+      assert.equal(result.requestGeneration, 7);
+    }
+  });
+});
+
 const WORKSPACE_ORG = {
   id: ORG_A, name: "A", role: "owner", status: "active", sites: [],
   cashPinRequired: true, hasCashPin: false,
@@ -1097,6 +1125,10 @@ test("a malformed, mismatched or foreign-identity workspace never returns custom
       workspaceResponse({ items: [] }, { user: { id: "00000000-0000-4000-8000-000000000099" }, organization: WORKSPACE_ORG, organizationCount: 1, platformAdmin: false }),
       workspaceResponse({ items: [] }, { user: { id: USER_ID }, organization: WORKSPACE_ORG, organizationCount: 0, platformAdmin: false }),
       workspaceResponse({ items: [] }, { user: { id: USER_ID }, organization: { ...WORKSPACE_ORG, hasCashPin: "no" }, organizationCount: 1, platformAdmin: false }),
+      workspaceResponse({ items: [] }, { user: { id: USER_ID }, organization: { ...WORKSPACE_ORG, hasCashPin: undefined }, organizationCount: 1, platformAdmin: false }),
+      workspaceResponse({ items: [] }, { user: { id: USER_ID }, organization: { ...WORKSPACE_ORG, cashPinRequired: undefined }, organizationCount: 1, platformAdmin: false }),
+      workspaceResponse({ items: [] }, { user: { id: USER_ID }, organization: { ...WORKSPACE_ORG, sites: [{ id: "bad", name: "S", timezone: "UTC" }] }, organizationCount: 1, platformAdmin: false }),
+      workspaceResponse({ items: [] }, { user: { id: USER_ID }, organization: WORKSPACE_ORG, organizationCount: 1 }),
       Response.json({ items: [] }, { headers: { "x-gymtrack-workspace": "selected" } }),
     ];
     for (const response of cases) {

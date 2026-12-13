@@ -22,16 +22,30 @@ The Members journey measures a scheduled test account. Real-user page latency an
 
 `tests/e2e/member-permissions/screen-requests.spec.ts` runs on the disposable
 local stack in `chromium-member-permissions` (desktop) and
-`chromium-journey-mobile` (Pixel 7 emulation). It counts every web-to-API call
-per staff screen and fails when a screen exceeds its budget. Only the revenue
-ledger, which checks Owner on live context before sending any `/payments`
-request, and the dashboard entry may read `/v1/me/context`. It also checks that six member filter and paging actions
+`chromium-journey-mobile` (Pixel 7 emulation). It walks the staff screens in
+three passes, counts every web-to-API call per screen, and fails when a screen
+exceeds its budget. It also checks that six member filter and paging actions
 make six `/members` reads, that a member edit sends one `PATCH`, and that direct
-login skips `/start`. Each run attaches `screen-request-budget.json`. Summarize
-repeated runs with `node scripts/qa/screen-budget-report.mjs <test-results-dir>`.
-The first sample per screen is reported as cold and later samples as warm, and
-the context share is checked against the 15% target. Local timings include
-Playwright settling and are not hosted measurements.
+login skips `/start`.
+
+Three retained context reads are deliberate:
+
+- **Revenue ledger:** checks Owner on live context before sending any
+  `/payments` request.
+- **Dashboard:** needs the organization count, platform-admin and onboarding
+  state. Its overview carries revenue sections and is never dispatched before
+  the role is verified.
+- **Staff:** reads role options only after the staff read confirms an active
+  Owner.
+
+Each run attaches `screen-request-budget.json`. Summarize repeated runs with
+`node scripts/qa/screen-budget-report.mjs <journey-or-test-results-dir>`. The
+report reads attachment files and inline Playwright results. Timings run from
+document navigation to the visible heading and exclude request settling. Pass
+0 is the first visit in the browser session, and later passes are repeat
+visits; neither describes server instance state. The repeat target needs at
+least two repeat samples per screen. The context share covers only the
+measured walkthrough. Local timings are not hosted measurements.
 
 Hosted comparisons need DEV or isolated preview access and are owner-run. Use
 these runs for cold/warm instances, invocation counts, CPU and memory, transfer,

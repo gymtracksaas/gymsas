@@ -368,6 +368,14 @@ export function createCustomerApiRequester(
     }
 
     const result = await dispatch();
+    if (!result.ok && (result.error.code === REQUEST_CANCELLED_CODE || callerSignal?.aborted)) {
+      return failure("unavailable", {
+        status: result.error.status,
+        code: REQUEST_CANCELLED_CODE,
+        correlationKey,
+        requestGeneration: request.requestGeneration,
+      });
+    }
     if (result.ok && result.workspaceProjection) {
       const envelope = result.data !== null && typeof result.data === "object" && !Array.isArray(result.data)
         ? result.data as { data?: unknown; workspace?: unknown }

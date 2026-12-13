@@ -197,19 +197,22 @@ Owner-only routes (`Cache-Control: private, no-store`):
   JIT locally to avoid compilation costs on complex row security plans.
   Write transactions are unchanged.
 - **Selected-workspace projection.** A customer `GET` may send
-  `X-Gymtrack-Workspace: selected`. The interceptor on customer controllers
-  records the organization that the route's own `resolveScope` call verified
-  inside its authorized transaction, then runs one extra single-organization
-  `me_context`-shaped statement (`selected_workspace`) in that transaction. The
-  200 body becomes `{ data, workspace }` with response header
-  `X-Gymtrack-Workspace: selected` and `Vary: X-Gymtrack-Workspace`. `workspace`
-  is `{ user, organization, organizationCount, platformAdmin }`, and
-  `organization` matches the corresponding `/v1/me/context` entry. Routes that
-  resolve no scope, or resolve two organizations, return the plain body without
-  the header, and callers then fall back to `/v1/me/context`. Writes, exports,
-  the NDJSON overview and errors are never wrapped. Nothing is cached across
-  requests. `/v1/me/context` stays the source for login, discovery, missing or
-  ambiguous selection and switching.
+  `X-Gymtrack-Workspace: selected`. `resolveScope` notes the organization it
+  verified and the transaction that verified it. The workspace query runs only
+  after that identity transaction's work has succeeded, so every permission,
+  site and co-grant check has already passed. It is one extra
+  single-organization statement, `selected_workspace`, in the same
+  transaction, and a denied read never runs it. The 200 body becomes
+  `{ data, workspace }` with response header `X-Gymtrack-Workspace: selected`
+  and `Vary: X-Gymtrack-Workspace`. `workspace` is
+  `{ user, organization, organizationCount, platformAdmin }`, and
+  `organization` matches the corresponding `/v1/me/context` entry, including
+  the required cash flags. Routes that resolve no scope, or resolve two
+  organizations, return the plain body without the header, and callers then
+  fall back to `/v1/me/context`. A cancelled read returns its cancellation and
+  never falls back. Writes, exports, the NDJSON overview and errors are never
+  wrapped. Nothing is cached across requests. `/v1/me/context` stays the
+  source for login, discovery, missing or ambiguous selection and switching.
 - **Dashboard overview delivery.** Sections are queued in order (at most three)
   and written without the transaction waiting on socket backpressure. The
   connection is released once the last section query finishes. A disconnect or

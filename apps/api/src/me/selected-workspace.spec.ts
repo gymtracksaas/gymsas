@@ -4,7 +4,8 @@ import { describe, expect, it } from 'vitest';
 
 import { RbacRolloutState } from '../authorization/rbac-rollout.js';
 import type { DatabaseTransaction } from '../database/database.service.js';
-import { captureSelectedWorkspace, SelectedWorkspaceInterceptor } from './selected-workspace.js';
+import { completeIdentityRead } from '../database/read-completion.js';
+import { noteSelectedWorkspace, SelectedWorkspaceInterceptor } from './selected-workspace.js';
 
 const USER = '00000000-0000-4000-8000-000000000011';
 const ORG_A = '00000000-0000-4000-8000-000000000001';
@@ -22,16 +23,22 @@ function http(method: string, headers: Record<string, string>) {
   return { context, set };
 }
 
-function txReturning(organizationId: string) {
+async function authorizedRead(tx: DatabaseTransaction, organizationId: string, authorized = true): Promise<void> {
+  noteSelectedWorkspace(tx, USER, organizationId);
+  if (!authorized) throw new Error('FORBIDDEN');
+  await completeIdentityRead(tx);
+}
+
+function txReturning(organizationId: string, statements: string[] = []) {
   return {
-    execute: async () => [{
+    execute: async () => { statements.push(organizationId); return [{
       platformAdmin: false,
       organizationCount: 2,
       memberships: [{
         id: organizationId, name: 'Atlas', status: 'active', role: 'owner', customRoleId: null, customRoleName: null,
         permissions: [], sites: [], cashPinRequired: false, hasCashPin: true,
       }],
-    }],
+    }]; },
   } as unknown as DatabaseTransaction;
 }
 
@@ -42,7 +49,7 @@ describe('SelectedWorkspaceInterceptor', () => {
   it('wraps a read whose scope resolved the selected organization', async () => {
     const { context, set } = http('GET', requested);
     const handler: CallHandler = { handle: () => defer(async () => {
-      await captureSelectedWorkspace(txReturning(ORG_A), USER, ORG_A);
+      await authorizedRead(txReturning(ORG_A), ORG_A);
       return { items: [] };
     }) };
     const body = await firstValueFrom(interceptor.intercept(context, handler));
@@ -60,8 +67,8 @@ describe('SelectedWorkspaceInterceptor', () => {
   it('refuses to project when one request resolves two organizations', async () => {
     const { context, set } = http('GET', requested);
     const handler: CallHandler = { handle: () => defer(async () => {
-      await captureSelectedWorkspace(txReturning(ORG_A), USER, ORG_A);
-      await captureSelectedWorkspace(txReturning(ORG_B), USER, ORG_B);
+      await authorizedRead(txReturning(ORG_A), ORG_A);
+      await authorizedRead(txReturning(ORG_B), ORG_B);
       return { items: [] };
     }) };
     expect(await firstValueFrom(interceptor.intercept(context, handler))).toEqual({ items: [] });
@@ -72,11 +79,39 @@ describe('SelectedWorkspaceInterceptor', () => {
     for (const [method, headers] of [['POST', requested], ['GET', {}]] as const) {
       const { context, set } = http(method, headers);
       const handler: CallHandler = { handle: () => defer(async () => {
-        await captureSelectedWorkspace(txReturning(ORG_A), USER, ORG_A);
+        await authorizedRead(txReturning(ORG_A), ORG_A);
         return { id: 'x' };
       }) };
       expect(await firstValueFrom(interceptor.intercept(context, handler))).toEqual({ id: 'x' });
       expect(set).toEqual({});
     }
+  });
+
+  it('runs no workspace query when the read is denied after scope resolution', async () => {
+    const { context, set } = http('GET', requested);
+    const statements: string[] = [];
+    const handler: CallHandler = { handle: () => defer(async () => {
+      await authorizedRead(txReturning(ORG_A, statements), ORG_A, false);
+      return { items: [] };
+    }) };
+    await expect(firstValueFrom(interceptor.intercept(context, handler))).rejects.toThrow('FORBIDDEN');
+    expect(statements).toEqual([]);
+    expect(set).toEqual({});
+  });
+
+  it('loads the workspace only in the transaction that verified the organization', async () => {
+    const { context } = http('GET', requested);
+    const statements: string[] = [];
+    const verifying = txReturning(ORG_A, statements);
+    const handler: CallHandler = { handle: () => defer(async () => {
+      noteSelectedWorkspace(verifying, USER, ORG_A);
+      await completeIdentityRead(txReturning(ORG_B, statements));
+      await completeIdentityRead(verifying);
+      await completeIdentityRead(verifying);
+      return { items: [] };
+    }) };
+    const body = await firstValueFrom(interceptor.intercept(context, handler));
+    expect(statements).toEqual([ORG_A]);
+    expect(body).toMatchObject({ workspace: { organization: { id: ORG_A } } });
   });
 });

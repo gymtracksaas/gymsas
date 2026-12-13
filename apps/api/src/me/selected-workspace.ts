@@ -13,6 +13,7 @@ import { Observable, map } from 'rxjs';
 import type { AuthenticatedUser } from '../auth/auth-user.js';
 import { RbacRolloutState } from '../authorization/rbac-rollout.js';
 import type { DatabaseTransaction } from '../database/database.service.js';
+import { runWithReadCompletion } from '../database/read-completion.js';
 import { platformAdminEligibility } from '../platform-admin/platform-admin.service.js';
 import { runObservedDatabaseTransaction } from '../telemetry/telemetry.database.js';
 import type { ContextOrganization, MeContextResponse } from './me-context.types.js';
@@ -38,17 +39,19 @@ type WorkspaceCapture = {
   user: AuthenticatedUser;
   rollout: RbacRolloutState;
   organizationId?: string;
+  verifiedIn?: DatabaseTransaction;
+  loading?: boolean;
   workspace?: SelectedWorkspace;
   rejected?: boolean;
 };
 
 const captures = new AsyncLocalStorage<WorkspaceCapture>();
 
-export async function captureSelectedWorkspace(
+export function noteSelectedWorkspace(
   tx: DatabaseTransaction,
   authUserId: string,
   organizationId: string,
-): Promise<void> {
+): void {
   const capture = captures.getStore();
   if (!capture || capture.rejected || capture.user.id !== authUserId) return;
   if (capture.organizationId !== undefined) {
@@ -56,7 +59,13 @@ export async function captureSelectedWorkspace(
     return;
   }
   capture.organizationId = organizationId;
-  const workspace = await loadSelectedWorkspace(tx, capture.user, organizationId, capture.rollout);
+  capture.verifiedIn = tx;
+}
+
+async function completeSelectedWorkspace(capture: WorkspaceCapture, tx: DatabaseTransaction): Promise<void> {
+  if (capture.rejected || capture.loading || capture.verifiedIn !== tx || capture.organizationId === undefined) return;
+  capture.loading = true;
+  const workspace = await loadSelectedWorkspace(tx, capture.user, capture.organizationId, capture.rollout);
   if (workspace) capture.workspace = workspace;
   else capture.rejected = true;
 }
@@ -101,10 +110,13 @@ export class SelectedWorkspaceInterceptor implements NestInterceptor {
     const response = http.getResponse<Response>();
     response.vary(WORKSPACE_PROJECTION_HEADER);
     const capture: WorkspaceCapture = { user: request.user, rollout: this.rollout };
-    return new Observable((subscriber) => captures.run(capture, () => next.handle().pipe(map((data: unknown) => {
-      if (data === undefined || capture.rejected || !capture.workspace || response.headersSent) return data;
-      response.setHeader(WORKSPACE_PROJECTION_HEADER, WORKSPACE_PROJECTION_SELECTED);
-      return { data, workspace: capture.workspace };
-    })).subscribe(subscriber)));
+    return new Observable((subscriber) => captures.run(capture, () => runWithReadCompletion(
+      (tx) => completeSelectedWorkspace(capture, tx),
+      () => next.handle().pipe(map((data: unknown) => {
+        if (data === undefined || capture.rejected || !capture.workspace || response.headersSent) return data;
+        response.setHeader(WORKSPACE_PROJECTION_HEADER, WORKSPACE_PROJECTION_SELECTED);
+        return { data, workspace: capture.workspace };
+      })).subscribe(subscriber),
+    )));
   }
 }

@@ -6,6 +6,7 @@ import { pathToFileURL } from 'node:url';
 export const TARGETS = Object.freeze({
   contextShareMax: 0.15,
   warmNavigationMs: 800,
+  minWarmSamples: 2,
 });
 
 function percentile(values, fraction) {
@@ -68,7 +69,7 @@ export function summarize(runs) {
     project.runs += 1;
     for (const measurement of run.measurements) {
       const screen = project.screens.get(measurement.screen) ?? { samples: [], calls: 0, contextCalls: 0 };
-      screen.samples.push(measurement.elapsedMs);
+      screen.samples.push({ elapsedMs: measurement.elapsedMs, pass: Number.isInteger(measurement.pass) ? measurement.pass : null });
       screen.calls += measurement.calls.length;
       screen.contextCalls += measurement.contextCalls;
       project.screens.set(measurement.screen, screen);
@@ -82,14 +83,21 @@ export function summarize(runs) {
     const rows = [...screens].map(([screen, value]) => {
       calls += value.calls;
       contextCalls += value.contextCalls;
-      const [cold, ...warm] = value.samples;
-      const warmMedian = percentile(warm, 0.5);
+      const passes = value.samples.every((sample) => sample.pass !== null);
+      const cold = passes
+        ? value.samples.filter((sample) => sample.pass === 0).map((sample) => sample.elapsedMs)
+        : value.samples.slice(0, 1).map((sample) => sample.elapsedMs);
+      const warm = passes
+        ? value.samples.filter((sample) => sample.pass > 0).map((sample) => sample.elapsedMs)
+        : value.samples.slice(1).map((sample) => sample.elapsedMs);
+      const warmMedian = warm.length >= TARGETS.minWarmSamples ? percentile(warm, 0.5) : null;
       return {
         screen,
         samples: value.samples.length,
-        coldMs: cold ?? null,
+        coldMs: percentile(cold, 0.5),
+        warmSamples: warm.length,
         warmMedianMs: warmMedian,
-        warmP95Ms: percentile(warm, 0.95),
+        warmP95Ms: warmMedian === null ? null : percentile(warm, 0.95),
         warmTarget: warmMedian === null ? 'insufficient-samples' : warmMedian <= TARGETS.warmNavigationMs ? 'pass' : 'miss',
         callsPerLoad: value.calls / value.samples.length,
         contextCallsPerLoad: value.contextCalls / value.samples.length,
@@ -112,15 +120,15 @@ export function formatSummary(summary) {
   const lines = [];
   for (const project of summary) {
     lines.push(`## ${project.project} (${project.runs} run${project.runs === 1 ? '' : 's'})`);
-    lines.push(`context share ${(project.contextShare * 100).toFixed(1)}% of ${project.calls} API calls (target ≤${TARGETS.contextShareMax * 100}%: ${project.contextTarget})`);
-    lines.push('| screen | samples | cold ms | warm p50 ms | warm p95 ms | warm target | calls/load | context/load |');
-    lines.push('|---|---|---|---|---|---|---|---|');
+    lines.push(`context share ${(project.contextShare * 100).toFixed(1)}% of ${project.calls} API calls in the measured screen walkthrough (target ≤${TARGETS.contextShareMax * 100}%: ${project.contextTarget})`);
+    lines.push('| screen | samples | first visit ms | repeat samples | repeat p50 ms | repeat p95 ms | repeat target | calls/load | context/load |');
+    lines.push('|---|---|---|---|---|---|---|---|---|');
     for (const row of project.screens) {
-      lines.push(`| ${row.screen} | ${row.samples} | ${row.coldMs ?? '-'} | ${row.warmMedianMs ?? '-'} | ${row.warmP95Ms ?? '-'} | ${row.warmTarget} | ${row.callsPerLoad.toFixed(2)} | ${row.contextCallsPerLoad.toFixed(2)} |`);
+      lines.push(`| ${row.screen} | ${row.samples} | ${row.coldMs ?? '-'} | ${row.warmSamples} | ${row.warmMedianMs ?? '-'} | ${row.warmP95Ms ?? '-'} | ${row.warmTarget} | ${row.callsPerLoad.toFixed(2)} | ${row.contextCallsPerLoad.toFixed(2)} |`);
     }
     lines.push('');
   }
-  lines.push('Local disposable-stack timings include Playwright settling; they are not hosted DEV or production measurements.');
+  lines.push('Timings run from document navigation to the visible heading and exclude request settling. First visit and repeat visit describe this browser session only, not server instance state. They are local disposable-stack figures, not hosted DEV or production measurements.');
   return lines.join('\n');
 }
 

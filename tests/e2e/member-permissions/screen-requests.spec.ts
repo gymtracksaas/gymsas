@@ -47,7 +47,19 @@ async function record(completions: Completion[], run: () => Promise<void>): Prom
   return completions.slice(start);
 }
 
-type Measurement = { screen: string; calls: string[]; contextCalls: number; elapsedMs: number };
+type Measurement = { screen: string; pass: number; navigation: "document"; calls: string[]; contextCalls: number; elapsedMs: number };
+
+const PASSES = 3;
+
+async function measure(completions: Completion[], page: Page, path: string, heading: string | RegExp) {
+  await settled(completions);
+  const start = completions.length;
+  const started = performance.now();
+  await open(page, path, heading);
+  const visibleMs = Math.round(performance.now() - started);
+  await settled(completions);
+  return { calls: completions.slice(start), visibleMs };
+}
 
 async function attachMeasurements(testInfo: TestInfo, measurements: Measurement[]): Promise<void> {
   await testInfo.attach("screen-request-budget.json", {
@@ -99,31 +111,32 @@ test("each staff screen stays inside its request budget", async ({ page, accepta
   ];
 
   const measurements: Measurement[] = [];
-  for (const screen of screens) {
-    const started = Date.now();
-    const calls = await record(completions, () => open(page, screen.path, screen.heading));
-    const elapsedMs = Date.now() - started;
-    const labels = calls.map(({ method, path }) => `${method} ${pathOnly(path)}`);
-    const contextCalls = calls.filter(({ path }) => path.startsWith(CONTEXT)).length;
-    measurements.push({ screen: pathOnly(screen.path), calls: labels, contextCalls, elapsedMs });
-    expect(contextCalls, `${screen.path} context reads`).toBe(screen.budget.includes(`GET ${CONTEXT}`) ? 1 : 0);
-    expect(calls.every(({ status }) => status < 400), `${screen.path} has no failed API call`).toBe(true);
-    for (const expected of screen.budget) {
-      expect(labels.filter((label) => label === expected), `${screen.path} reads ${expected} once`).toHaveLength(1);
+  for (let pass = 0; pass < PASSES; pass += 1) {
+    for (const screen of screens) {
+      const { calls, visibleMs } = await measure(completions, page, screen.path, screen.heading);
+      const labels = calls.map(({ method, path }) => `${method} ${pathOnly(path)}`);
+      const contextCalls = calls.filter(({ path }) => path.startsWith(CONTEXT)).length;
+      measurements.push({ screen: pathOnly(screen.path), pass, navigation: "document", calls: labels, contextCalls, elapsedMs: visibleMs });
+      expect(contextCalls, `${screen.path} context reads`).toBe(screen.budget.includes(`GET ${CONTEXT}`) ? 1 : 0);
+      expect(calls.every(({ status }) => status < 400), `${screen.path} has no failed API call`).toBe(true);
+      for (const expected of screen.budget) {
+        expect(labels.filter((label) => label === expected), `${screen.path} reads ${expected} once`).toHaveLength(1);
+      }
+      expect(labels.length, `${screen.path} stays inside its request budget: ${labels.join(", ")}`).toBeLessThanOrEqual(screen.budget.length);
     }
-    expect(labels.length, `${screen.path} stays inside its request budget: ${labels.join(", ")}`).toBeLessThanOrEqual(screen.budget.length);
-  }
 
-  const started = Date.now();
-  const dashboardCalls = await record(completions, () => open(page, "/dashboard", owner.organizationName!));
-  measurements.push({
-    screen: "/dashboard",
-    calls: dashboardCalls.map(({ method, path }) => `${method} ${pathOnly(path)}`),
-    contextCalls: dashboardCalls.filter(({ path }) => path.startsWith(CONTEXT)).length,
-    elapsedMs: Date.now() - started,
-  });
-  expect(dashboardCalls.filter(({ path }) => path.startsWith(CONTEXT)), "the dashboard entry reads context once").toHaveLength(1);
-  expect(dashboardCalls.filter(({ path }) => pathOnly(path) === "/dashboard-overview"), "the dashboard streams one overview").toHaveLength(1);
+    const { calls: dashboardCalls, visibleMs } = await measure(completions, page, "/dashboard", owner.organizationName!);
+    measurements.push({
+      screen: "/dashboard",
+      pass,
+      navigation: "document",
+      calls: dashboardCalls.map(({ method, path }) => `${method} ${pathOnly(path)}`),
+      contextCalls: dashboardCalls.filter(({ path }) => path.startsWith(CONTEXT)).length,
+      elapsedMs: visibleMs,
+    });
+    expect(dashboardCalls.filter(({ path }) => path.startsWith(CONTEXT)), "the dashboard entry reads context once").toHaveLength(1);
+    expect(dashboardCalls.filter(({ path }) => pathOnly(path) === "/dashboard-overview"), "the dashboard streams one overview").toHaveLength(1);
+  }
 
   await attachMeasurements(testInfo, measurements);
 });
