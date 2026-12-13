@@ -51,12 +51,15 @@ type Measurement = { screen: string; pass: number; navigation: "document"; calls
 
 const PASSES = 3;
 
-async function measure(completions: Completion[], page: Page, path: string, heading: string | RegExp) {
+async function measure(completions: Completion[], page: Page, path: string, heading: string | RegExp, awaitPath?: string) {
   await settled(completions);
   const start = completions.length;
   const started = performance.now();
   await open(page, path, heading);
   const visibleMs = Math.round(performance.now() - started);
+  if (awaitPath) {
+    await expect.poll(() => completions.slice(start).some((completion) => pathOnly(completion.path) === awaitPath), { timeout: 30_000 }).toBe(true);
+  }
   await settled(completions);
   return { calls: completions.slice(start), visibleMs };
 }
@@ -125,7 +128,7 @@ test("each staff screen stays inside its request budget", async ({ page, accepta
       expect(labels.length, `${screen.path} stays inside its request budget: ${labels.join(", ")}`).toBeLessThanOrEqual(screen.budget.length);
     }
 
-    const { calls: dashboardCalls, visibleMs } = await measure(completions, page, "/dashboard", owner.organizationName!);
+    const { calls: dashboardCalls, visibleMs } = await measure(completions, page, "/dashboard", owner.organizationName!, "/dashboard-overview");
     measurements.push({
       screen: "/dashboard",
       pass,
