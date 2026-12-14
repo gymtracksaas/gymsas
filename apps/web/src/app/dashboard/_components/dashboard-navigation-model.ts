@@ -9,6 +9,7 @@ export type DashboardNavKey =
   | "payments"
   | "sites"
   | "staff"
+  | "announcements"
   | "roles"
   | "switch-organization";
 
@@ -97,6 +98,7 @@ export function dashboardNavigation({
           { key: "payments", label: "Caisse", href: href("/dashboard/payments") },
           { key: "sites", label: "Sites", href: href("/dashboard/sites") },
           { key: "staff", label: "Staff", href: href("/dashboard/staff") },
+          { key: "announcements", label: "Annonces", href: href("/dashboard/announcements") },
           { key: "roles", label: "Roles", href: href("/dashboard/roles") },
         ]
       : [];

@@ -15,7 +15,9 @@ Machine-validated OpenAPI specifications live in:
 
 ## Internal announcements
 
-`GET /announcements` requires the selected organization header and an active Owner or Manager membership. Custom roles have no announcement grant. The private response contains the active total and the latest 20 titles, plain-text bodies, IDs and publication timestamps, newest first. Future and withdrawn rows are excluded. The shared dashboard requests this feed after workspace verification. A changed browser session invalidates visible messages and pending responses, including when a tab resumes. Opening an item leaves the count unchanged. Publication is not exposed.
+`GET /announcements` requires the selected organization header and an active Owner or Manager membership. Custom roles have no announcement grant. The private response contains the active total and the latest 20 titles, plain-text bodies, IDs and publication timestamps, newest first. Future and withdrawn rows are excluded. The shared dashboard requests this feed after workspace verification. A changed browser session invalidates visible messages and pending responses, including when a tab resumes. Opening an item leaves the count unchanged.
+
+Active Owners use `POST /announcements` with a UUID Idempotency-Key and trimmed title (1–150) and body (1–4000). Replaying the same key, author and content returns the original ID even after withdrawal. A conflicting reuse returns 409. `GET /announcements/history` accepts limit and offset and includes withdrawn messages. `POST /announcements/{id}/withdraw` requires `{"confirm":true}`. Repeated withdrawals preserve the initial timestamp. Each transition writes one audit event without message text in the same transaction. Staff see the change when their workspace next loads.
 
 ## First Owner provisioning
 

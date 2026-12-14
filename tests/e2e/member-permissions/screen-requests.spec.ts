@@ -336,3 +336,57 @@ test("notification bell rejects a delayed response after another tab changes acc
     acceptance.harness.adminSql(`DELETE FROM app.announcements WHERE organization_id = '${org}' AND title = '${stamp}'`);
   }
 });
+
+const publicationTest = journeyTest.extend<{}, { publication: { pending: boolean } }>({
+  publication: [{ pending: true }, { scope: "worker" }],
+  webApiResponseStatus: [async ({ publication }, use) => {
+    await use(({ method, path }) => {
+      if (!publication.pending || method !== "POST" || path !== "/announcements") return undefined;
+      publication.pending = false;
+      return 503;
+    });
+  }, { scope: "worker" }],
+});
+
+publicationTest("owner publishes an announcement for staff and preserves withdrawn history", async ({ page, browser, acceptance }) => {
+  const title = "Horaires " + randomUUID();
+  const message = "Ouverture à 9 h demain.";
+  const staff = await browser.newPage({ baseURL: LOCAL_WEB_URL });
+  const path = scoped("/dashboard/announcements");
+  try {
+    await signIn(page, owner);
+    await page.goto(path);
+    await page.getByLabel("Titre", { exact: true }).fill(title);
+    const preview = page.getByRole("button", { name: "Aperçu" });
+    await expect(preview).toBeDisabled();
+    await page.getByRole("textbox", { name: "Message", exact: true }).fill(message);
+    await preview.click();
+    const dialog = page.getByRole("dialog");
+    await expect(dialog).toContainText("toutes salles confondues");
+    await dialog.getByRole("button", { name: "Publier" }).click();
+    await expect(dialog.getByRole("alert")).toContainText("Opération non confirmée");
+    await dialog.getByRole("button", { name: "Annuler" }).click();
+    await expect(page.getByLabel("Titre", { exact: true })).toHaveValue(title);
+    await expect(page.getByRole("textbox", { name: "Message", exact: true })).toHaveValue(message);
+    await preview.click();
+    await dialog.getByRole("button", { name: "Publier" }).click();
+    const history = page.getByRole("region", { name: "Historique des annonces" });
+    await expect(history.getByText(title)).toBeVisible();
+    await signIn(staff, JOURNEY_FIXTURES.manager);
+    await staff.getByRole("button", { name: "Notifications (1)", exact: true }).click();
+    await staff.getByText(title).click();
+    await expect(staff.getByText(message)).toBeVisible();
+    await staff.goto(path);
+    await expect(staff.getByText("Cette page est réservée au propriétaire.")).toBeVisible();
+    await history.getByRole("button", { name: "Retirer", exact: true }).click();
+    await dialog.getByRole("button", { name: "Confirmer le retrait" }).click();
+    await expect(history.getByText(/Retirée le/)).toBeVisible();
+    await expect(history.getByText(title)).toBeVisible();
+    await staff.goto(scoped("/dashboard"));
+    await staff.getByRole("button", { name: "Notifications", exact: true }).click();
+    await expect(staff.getByText("Aucune annonce active.")).toBeVisible();
+  } finally {
+    await staff.close();
+    acceptance.harness.adminSql(`DELETE FROM app.announcements WHERE organization_id = '${owner.organizationId}' AND title = '${title}'`);
+  }
+});

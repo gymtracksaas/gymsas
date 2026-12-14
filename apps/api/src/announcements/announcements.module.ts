@@ -1,3 +1,5 @@
+import { AdminProvisioningModule } from '../admin-provisioning/admin-provisioning.module.js';
+import { AnnouncementManagementController } from './announcement-management.controller.js';
 import { Controller, Get, Headers, Module } from '@nestjs/common';
 import { and, desc, eq, isNull, lte, sql } from 'drizzle-orm';
 import { AuthorizationModule } from '../authorization/authorization.module.js';
@@ -36,5 +38,5 @@ export class AnnouncementsController {
   }
 }
 
-@Module({ imports: [AuthModule, AuthorizationModule], controllers: [AnnouncementsController] })
+@Module({ imports: [AuthModule, AuthorizationModule, AdminProvisioningModule], controllers: [AnnouncementsController, AnnouncementManagementController] })
 export class AnnouncementsModule {}
