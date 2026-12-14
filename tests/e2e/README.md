@@ -20,14 +20,11 @@ simulated in the two recovery tests; the application routes and API are real.
 This suite exercises existing application behavior. For disposable full-stack
 execution and recordings, start with the [native journey quickstart](#native-windows-and-agent-quickstart).
 The full GitHub validation profile runs focused anonymous-access smoke on Member shard 3 (shard 2 in two-shard mode). Protected `main` uses the CircleCI workflow described in [CI/CD](../../docs/ci-cd.md).
-Preparation for
-[GYM-95](https://linear.app/egawilldoit/issue/GYM-95) does not run browser or
-provider acceptance; future acceptance remains GYM-88 / its operational issues.
 
 ## Service-free preparation
 
-Run from the repository root with Node **24.18.x** and pnpm **11.15.0**
-(`package.json` is authoritative), in this order:
+Run from the repository root with the Node and pnpm versions declared in
+`package.json`, in this order:
 
 1. Inspect the candidate SHA and clean/owned checkout; preserve unrelated edits.
 2. Run `pnpm install --frozen-lockfile` only when dependencies are missing/stale.
@@ -47,7 +44,7 @@ Run from the repository root with Node **24.18.x** and pnpm **11.15.0**
    `PATH` entries only, so a relative entry cannot substitute a
    working-directory executable. Exit 1 means missing/invalid
    prerequisites; exit 2 means invalid arguments. Exit 0 means preparation only.
-6. Run `pnpm typecheck:e2e` and `pnpm lint:e2e`. Stop here for GYM-95.
+6. Run `pnpm typecheck:e2e` and `pnpm lint:e2e`.
 
 On the Linux `openclaw` VM use `/home/ubuntu/.local/bin/heavy` for each finite
 install/build/type/lint check, serialized; never put servers in that slot.

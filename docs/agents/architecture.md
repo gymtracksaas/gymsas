@@ -34,7 +34,9 @@ transports. Avoid sibling-controller calls and `forwardRef` cycles.
   in issues/MRs; preserve only machine-required directives and applied SQL).
 - **Optimize from evidence:** Measure before/after with representative data;
   keep transactions short and remote I/O outside them; never weaken locks,
-  grants, or authorization for speed.
+  grants, or authorization for speed. PostgreSQL 17 expands RLS policies per
+  table reference, so planning cost grows with each repeated reference to an
+  RLS table in one query; read it once (for example in a `MATERIALIZED` CTE).
 
 ## Database and authorization boundary
 
@@ -54,6 +56,8 @@ transports. Avoid sibling-controller calls and `forwardRef` cycles.
   `max: 4` for concurrent Vercel Fluid Compute requests, `idle_timeout: 25`
   to keep connections warm between requests, and `connect_timeout: 10`.
   Migrations use session mode (port `5432`) for session advisory locks.
+  With only four slots, long transactions make read-pool admission waits, not
+  query time, dominate route p95 under load.
 - Keep JWTs, auth headers, tokens, credentials, and raw PII out of logs.
 
 ## Stack ownership and official docs

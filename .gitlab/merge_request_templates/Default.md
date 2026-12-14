@@ -29,6 +29,7 @@ Refs #<iid>
 - GitLab current-head pipeline/ref association:
 - Independent reviewer and reviewed SHA, or explicit owner exception for this MR and SHA:
 - Local checks and checks not run:
+- Performance / EXPLAIN evidence (if touching hot-path SQL, RLS, or high-traffic screens):
 - Local test selection/rationale, deliberately omitted full local suites, and remaining required browser/DEV/security acceptance:
 - Local OS/shell, source/dirty state, command results (including timeout/cancellation), durations and private log locations (no secrets):
 - Subagents: none by default / explicit human request or task-prompt authorization, count/roles, integration/final-validation owner and unresolved findings:
@@ -38,7 +39,7 @@ Refs #<iid>
 
 <!-- Write "No schema change" for API/web-only work. Otherwise complete these fields. Never paste credentials. -->
 
-- Migration owner and coordinating GitLab issue (conditional on verified transfer; preserve legacy GYM IDs/source links until transfer is recorded):
+- Migration owner and coordinating GitLab issue:
 - Risk: routine compatible / risky (grants, RLS, destructive changes, data rewrite or potentially blocking DDL):
 - SQL reviewer and reviewed commit:
 - Ordered versions and registered checksums:

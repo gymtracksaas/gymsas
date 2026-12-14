@@ -6,7 +6,7 @@ Find defects that could break the change's intended behavior. Read the linked is
 
 - Record the reviewed SHA and base. Confirm the SHA matches the MR head.
 - Scale depth to impact. Read authorization, tenancy, payments, SQL, credentials, CI and release changes closely. For docs, check that instructions are true, usable and consistent with their owning source.
-- Look for submitted IDs treated as entitlement, work escaping identity-bound `tx`, weakened RLS/grants/tests, expanded migration authority or a disabled delivery path described as active.
+- Look for submitted IDs treated as entitlement, work escaping identity-bound `tx`, weakened RLS/grants/tests, expanded migration authority or a disabled delivery path described as active. Check SQL/RLS changes for repeated RLS-table references in one query, unnecessary `RETURNING` on RLS inserts, `SECURITY DEFINER` helpers on `SELECT` policies or missing credential-gate checks in definer helpers, lock-order inversion (`organization_mutex` must come first) and assumed ordering between transaction timestamps such as `reversed_at >= received_at`.
 - Check the affected existing entry points, callers and failure/recovery paths. A passing mock or skipped database test is not live proof.
 - Apply the [Testing Keep Bar](docs/TESTING.md): any reviewer requesting a new permanent test must name the exact future regression and why existing checks (types, schemas, lint, current tests) would miss it; authors may decline cosmetic or exotic-edge coverage nits.
 - Verify the issue acceptance boundary, [MR template](.gitlab/merge_request_templates/Default.md), exact-revision evidence and recovery method. Separate code readiness, merge readiness and operational readiness. Use `Closes` only when the issue's completion boundary is met.
@@ -31,5 +31,3 @@ Authors fix each substantive finding or record why it does not apply. Recheck th
 When automated reviewers are explicitly requested, use fresh context and bounded scope. After three fix/review rounds, stop repeating patches and reassess the approach with the task owner. Do not install review automation or spawn agents merely because review is required.
 
 Independent human approval is the default for the exact final revision. Follow [Git/CI shipping](docs/ci-cd.md#record-review-or-an-owner-exception) to record the reviewer or an explicit owner exception. Record agent review separately from human approval. Every later push needs renewed evidence.
-
-CI-001 initiative MRs targeting `develop` (`#41`, tasks `#42`–`#50`) may use the narrowly scoped autonomous review gate in [Git/CI shipping](docs/ci-cd.md#record-review-or-an-owner-exception); every other change keeps the default independent human review.

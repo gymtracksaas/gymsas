@@ -136,7 +136,20 @@ rotate public SDK credentials as a substitute for disabling the integration.
 ### API Observe hosted trial evidence
 
 Provision distinct local and hosted DEV Observe applications with separate
-credentials (see [API setup](../../apps/api/README.md#observe-dev-trial)).
+credentials. The SDK is opt-in:
+
+| Runtime | Enablement and credentials |
+| --- | --- |
+| Hosted DEV | `VERCEL_ENV=preview`, `VERCEL_GIT_COMMIT_REF=develop`, `OBSERVE_ENABLED=true`, `OBSERVE_APP_KEY`, `OBSERVE_APP_SECRET` |
+| Local API | `OBSERVE_ENABLED=true`, `OBSERVE_LOCAL_APP_KEY`, `OBSERVE_LOCAL_APP_SECRET` from a separate local Observe application |
+| Production, other previews, CI | Disabled regardless of the switch or credentials |
+| Disposable E2E | Disabled; the runner removes ambient credentials |
+
+Hosted values use the encrypted configuration workflow; local values go in
+ignored `apps/api/.env`, which is never sourced into a shell. An explicit
+enablement with missing credentials fails startup in an eligible environment.
+Trace sampling stays at 10%. Production enablement requires a separately
+approved change.
 Disposable local E2E proves application behavior, not hosted telemetry delivery.
 Freeze a deployed revision and UTC window and record:
 

@@ -88,11 +88,13 @@ Skip apply only when the live PROD ledger already equals the tagged manifest hea
 
 ## 6. Phase 4 — Stage and verify the web/API pair
 
-1. Stage both Vercel Production builds from the exact tagged `main` SHA with domains unassigned (`vercel --prod --skip-domain` for API and web). Record both staged deployment IDs.
-2. Verify both staged candidate URLs require Vercel protection (unauthenticated requests are denied).
+1. Stage both Vercel Production builds from the exact tagged `main` SHA with domains unassigned (`vercel --prod --skip-domain` for API and web). Record both Vercel project IDs and staged deployment IDs, the app SHA, config revision, PROD Supabase identity and verified migration state.
+2. In a fresh browser without a Vercel session, verify both staged candidate URLs require Vercel protection (unauthenticated requests are denied).
 3. Verify the staged API responds `200` on `GET /health` and `GET /health/database`, and `401` on unauthenticated `GET /v1/me/context`.
-4. Verify the **exact staged web build reaches the exact staged API build** (not the previous live API) using its release configuration (`NEXT_PUBLIC_API_URL` and server-only bypass).
+4. Verify the **exact staged web build reaches the exact staged API build** (not the previous live API) using its release configuration (`NEXT_PUBLIC_API_URL` and server-only bypass): correlate the synthetic browser action with a request in the intended API deployment's logs without collecting credentials or request bodies.
 5. Run one synthetic owner sign-in and member create/reload check on the staged pair using owned test fixtures; inspect web and API logs for errors.
+
+For every staged and live smoke: confirm the signed-in Owner sees the expected organization and site, use a unique synthetic label with no real personal or financial data, never trigger a real settlement or outbound customer communication, keep provider credentials and app tokens out of evidence, and record deployment IDs, fixture IDs and pass/fail results in the GitLab Release description. Stop on an unexpected target, access failure, missing or duplicate write, wrong organization or unexplained service error.
 
 ## 7. Phase 5 — Promote and run live smoke
 
@@ -110,7 +112,7 @@ Skip apply only when the live PROD ledger already equals the tagged manifest hea
    - Sign in with the pre-provisioned team test Owner account.
    - Create one synthetic member (distinct label from staged smoke), reload the detail page, confirm persistence, and confirm it appears in the list.
    - If the release changed memberships or payments, smoke the affected path with owned test fixtures.
-   - Inspect web and API runtime logs for unexpected errors.
+   - Inspect web and API runtime logs for unexpected errors, then verify both served deployment IDs again.
 
 ## 8. Failure and containment
 
@@ -136,5 +138,4 @@ Write one secret-free release record per release directly into the **GitLab Rele
 - [Main release gate](main-release-gate.md) — CI workflow and tag rules
 - [Database release](database-release.md) — credential separation, target/creator guards, and SQL recovery
 - [Vercel controls](vercel-controls.md) — project settings, staging, and rollback semantics
-- [Team smoke](team-smoke.md) — staged and live verification checklists
 - [Release record template](release-record.md) — fillable template for the GitLab Release description

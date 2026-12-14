@@ -32,6 +32,11 @@ Read this before writing or modifying code. These are baseline engineering rules
 - **Keep database transactions short and minimal:** Do not open redundant transactions for the same request, avoid repeated metadata or catalog introspection on every request, and never perform remote HTTP or external provider I/O inside an open transaction.
 - **Index hot paths:** When adding or changing a query that filters, joins or sorts on a frequent path, verify index coverage and add an additive migration when needed.
 - **Safe caching only:** Never cache authorization decisions or tenant business data across users or requests. Only deduplicate identical reads within a single request when safe.
+- **Reference each RLS table once per query:** PostgreSQL 17 expands every policy for every reference to an RLS-protected table (`app.payments`, `app.payment_reversals` and similar), so repeated references multiply planning and buffer cost. Read the table once in a `MATERIALIZED` CTE and combine predicates (`OR`, letting the planner use `BitmapOr`) instead of repeating the reference.
+- **No `SECURITY DEFINER` in `SELECT` policies:** A definer helper hides row selectivity from the planner and regressed scale-tier reads several-fold. Single-row `INSERT ... WITH CHECK` helpers are allowed only when they pin `search_path`, fail closed on a `NULL` actor and enforce `private.credential_gate_allows_business_access()` themselves.
+- **Skip `RETURNING` on RLS inserts when the values are known:** `RETURNING` makes PostgreSQL also apply the table's `SELECT` policies. When client-generated UUIDs and the transaction `now()` already supply the needed values, omit it.
+- **One write transaction, fixed lock order:** Never split a write into a preflight transaction plus a write transaction. Take `organization_mutex` before any `FOR UPDATE` on `private.staff_cash_pins`; inverting the order risks deadlocks.
+- **Transaction timestamps are start times:** `now()` is the transaction start, so concurrent transactions never guarantee ordering such as `reversed_at >= received_at`. Prove hot-path SQL or RLS changes at the 10k/100k tiers with `pnpm perf:database` and `EXPLAIN (ANALYZE, BUFFERS)`.
 
 ## 4. Security and fail-closed defaults
 

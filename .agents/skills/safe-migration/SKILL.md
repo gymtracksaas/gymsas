@@ -13,6 +13,7 @@ Follow [docs/database-migrations.md](../../../docs/database-migrations.md).
 2. **Author and register:**
    - Create forward-only, backward-compatible SQL with `pnpm db:new <name>` (use Expand -> Deploy -> Contract for drops or renames).
    - Run `pnpm db:register` and inspect `manifest.json` checksums and the generated catalog. Update `reviewedSelectColumns` in `scripts/db/runtime-contract.mjs` when runtime columns change.
+   - Never attach `SECURITY DEFINER` helpers to `SELECT` policies. A `private.*` `INSERT ... WITH CHECK` helper must pin `search_path`, fail closed on a `NULL` actor, call `private.credential_gate_allows_business_access()`, join the migration-gated allowlist in `scripts/db/verify-state.mjs` (then run `pnpm test:delivery`), and have direct-call negative tests under `gymtrack_runtime`.
 3. **Run isolated PostgreSQL 17 acceptance first:**
    - Run `pnpm test:database` with both positive and negative tenant/site/role assertions under restricted `gymtrack_runtime`.
    - For **risky changes** (grants, RLS, destructive DDL, data rewrites, heavy locks), push a Draft MR and obtain SQL review plus green `database-validation` for the exact SQL and catalog revision **before** applying to DEV using standalone `pnpm ci:run --no-report --watch` (auto-discovery skips drafts and the status publisher rejects reporting to drafts). Once the MR is Ready, run `pnpm ci:run --mr <iid> --watch` for the reported merge gate.

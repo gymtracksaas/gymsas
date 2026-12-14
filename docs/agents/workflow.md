@@ -36,7 +36,7 @@ Before calling a feature complete, walk every applicable surface:
 Run a quick **solo 4-lens pass** over your diff before verification:
 1. **Reuse:** replace duplicated logic with the nearest helper.
 2. **Quality:** remove redundant state, deep nesting, dead code (check `git blame` before deleting guards).
-3. **Efficiency:** eliminate N+1 queries, request waterfalls, unbounded lists, and silent catches.
+3. **Efficiency:** eliminate N+1 queries, request waterfalls (start independent reads together and defer `await`), unbounded lists, and silent catches. In SQL, reference each RLS table once, omit `RETURNING` on RLS inserts when values are known and take `organization_mutex` before `FOR UPDATE`. In web code, skip `getContext()` when the primary read returns `result.organization`, revalidate the narrowest path and keep `prefetch={false}` (or `IntentPrefetchLink` for primary navigation) on dynamic list rows.
 4. **Altitude:** fix the root mechanism rather than adding a caller-specific band-aid.
 
 For business-table access changes, read [database security](architecture.md#database-and-authorization-boundary)
@@ -90,6 +90,7 @@ Update affected owning docs in the **same MR** (also surfaced by
 - [ ] Every changed endpoint/action authorizes first, verifies live tenant/site/role entitlement, and uses explicit allowlists.
 - [ ] No debug logs, unreasoned `any`, explanatory code comments, or unrelated edits.
 - [ ] Affected owning docs updated in this MR (or verified `None` with reason in `## Docs impact`).
+- [ ] Hot-path SQL/RLS and screen-request budgets checked (no repeated RLS-table refs, lock-order inversions, async waterfalls, N+1 loops, over-broad revalidation, or redundant `getContext()` calls).
 - [ ] Every acceptance criterion has observed evidence (or a named blocker) in `## Outcome`.
 
 Run exact-head GitHub Actions validation (`pnpm ci:run --mr <iid> --watch`,

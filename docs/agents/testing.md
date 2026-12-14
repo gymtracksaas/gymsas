@@ -21,6 +21,7 @@ Always record the exact command, environment, role/path, and outcome.
 - **Web session/routing/UI:** focused web tests + lint/typecheck + disposable browser journey (`pnpm qa:journeys`, including mobile emulation for UI/input changes).
 - **API HTTP contract:** focused API unit/HTTP tests + lint/typecheck + isolated PostgreSQL acceptance whenever business-table access changes.
 - **Database/auth/RLS/migration:** isolated PostgreSQL acceptance with negative tenant/site/role tests + migration/catalog checks.
+- **Hot-path SQL / RLS / performance:** `pnpm test:database` + base-vs-head `pnpm perf:database` with `EXPLAIN (ANALYZE, BUFFERS)`.
 - **Delivery script / CI:** `pnpm test:delivery` (or targeted script tests) + exact-head CI evidence.
 
 ## Changed-test runner and focused checks
@@ -95,18 +96,7 @@ evidence, see [docs/ci-cd.md](../ci-cd.md#full-github-validation).
 
 Use the same UTC `GYMTRACK_PERF_ANCHOR` for both captures, close to the test date because business windows use the database clock. Set `GYMTRACK_PERF_WARMUP_RUNS` (default 3), `GYMTRACK_PERF_CONCURRENCY` (default 8), `GYMTRACK_PERF_MEMBERS` (default 10000), `GYMTRACK_PERF_PAYMENTS` (default 100000), `GYMTRACK_PERF_WARM_RUNS` (default 15), `GYMTRACK_PERF_OUTPUT` for the JSON report, `GYMTRACK_PERF_REVISION` to label it, `GYMTRACK_PERF_PLANS=0` to skip plans and `GYMTRACK_PERF_EXTRA_SQL` to apply an experimental SQL file before `ANALYZE`. Run it alone on a shared machine; the timings are noisy under concurrent load.
 
-For a before/after comparison against a revision that predates the harness, keep that revision's production source and migrations and add only the harness in a disposable worktree:
-
-```sh
-git worktree add --detach <dir> <base-sha>
-cp -r apps/api/test/performance <dir>/apps/api/test/
-cp apps/api/vitest.config.performance.ts <dir>/apps/api/
-git diff <base-sha> -- apps/api/test/support/customer-postgres-harness.ts | git -C <dir> apply
-cd <dir> && pnpm --filter api add -D pg@^8.23.1 @types/pg@^8.23.1
-GYMTRACK_PERF_REVISION=<base-sha> GYMTRACK_PERF_OUTPUT=<base.json> pnpm --filter api exec vitest run --config vitest.config.performance.ts
-```
-
-The harness patch adds the `trackPlanning` option that preloads `pg_stat_statements` with planning tracking; without it the plan pass fails. The `pnpm add` changes only the disposable worktree's `apps/api/package.json` and `pnpm-lock.yaml`. Vitest does not typecheck, so the harness runs even where `tsc` rejects the `countDatabaseStatement` telemetry hook. Run the current revision with `pnpm perf:database` and the same anchor, scale and plan settings. Revisions without that hook report `statements_per_run`, `statements_per_attempt` and cold `statements` as 0 and record no `admission` samples. Compare statements with the plan pass `pg_stat_statements` count instead. Remove the worktree with `git worktree remove --force <dir>`.
+To compare a revision that predates the harness, copy `apps/api/test/performance`, `apps/api/vitest.config.performance.ts` and the `trackPlanning` change to `apps/api/test/support/customer-postgres-harness.ts` into a disposable worktree of that revision (adding `pg` there), then run its Vitest performance config with the same settings. Such revisions report zero statement counts and no `admission` samples; compare the plan pass `pg_stat_statements` count instead.
 
 The fixture defaults to the current instant and records its anchor. Reversed receipts have no active settlement. Unpaid and overdue ledger scenarios require nonempty matching pages. Small datasets or an anchor far from the database clock can fail this requirement.
 
@@ -165,6 +155,7 @@ if the MR scope or exact GitLab head SHA cannot be matched.
 | Stale session/logout | Identity-keyed state, context selection, late requests, cache isolation |
 | Wrong environment | [environments.json](../environments.json), exact app/config SHA, runtime env source |
 | Pool exhaustion | `apps/api/src/database/database.service.ts` limits, transaction lifetime |
+| Slow route / high p95 | Tracing spans and `EXPLAIN (ANALYZE, BUFFERS)`: separate pool-admission wait (`max: 4`), `organization_mutex` wait, RLS planning cost, and redundant `getContext()` or waterfall calls |
 | Migration drift | Registered checksums, live history/catalog, last receipt |
 | Cache/hydration issue | Server/client boundary, per-user caching, browser evidence |
 

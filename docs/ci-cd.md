@@ -84,13 +84,6 @@ review.
   3. SHA-protected merge into `develop` via GitLab API/UI (never `main`, never force merge).
   4. Record `Owner-authorized autonomous develop merge (self-review only, no external reviewer) at SHA <sha>` in the MR review field.
   5. **Post-merge `develop` CI policy:** Verify via `glab api projects/86933795` that `merge_method` is `ff` and squash-on-merge was not used — when both hold, the merged `develop` tip is the exact SHA already validated on the MR, so skip redundant post-merge `develop` CI for FF-merged feature MRs. Otherwise (non-FF, squashed, or direct commits on `develop`), and before every `develop` → `main` release candidate, run full unskipped `pnpm ci:run --watch` on `develop`.
-- **CI-001 initiative review policy (`#41`, tasks `#42`–`#50`, `develop` only):**
-  Qualifying MRs may use SOL 6.2 Low (`codex / gpt-6.2-sol`, `reasoningEffort: low`)
-  in a fresh review context as the independent technical gate (`APPROVED`/`PASS`,
-  zero unresolved P0/P1/P2 or acceptance-blocking P3 findings, max 2 substantive
-  rejections per task without owner recovery exception, SOL never edits/merges).
-  Record SOL identity, SHA, and verdict distinctly from human approval, and
-  follow the fast-forward post-merge `develop` CI policy above.
 
 Production releases (`main`), hosted PROD migrations, and provider operations
 remain owner-controlled by default (see [production/rollout.md](production/rollout.md)

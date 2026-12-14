@@ -11,6 +11,7 @@ description: Select and run the right local Gymtrack checks before pushing so CI
 4. **Escalate only for touched boundaries:**
    - **SQL, RLS, grants, or business-table API changes:** Run `pnpm test:database` (disposable PostgreSQL 17).
    - **UI, session, or user-journey changes:** Run the relevant browser journey with `pnpm qa:journeys --ephemeral-ports --project=<project> <spec>`. Pass `--parallel-builds` when both API and web builds are stale. `REVIEW` entries in `--plan` recommend selectors without running them.
+   - **Hot-path SQL, RLS, or write-path changes:** Run [`pnpm perf:database`](../../../docs/agents/testing.md#database-performance-baseline) on base and head with the same `GYMTRACK_PERF_ANCHOR`, and compare `EXPLAIN (ANALYZE, BUFFERS)` planning and buffer totals.
    - **Regressions:** Run [`pnpm qa:prove`](../../../tests/e2e/README.md#prove-an-application-regression) with one test, the expected assertion, and base vs head revisions.
 5. **Protect CI runner minutes & know local vs hosted scope:**
    - Keep full suites (`pnpm check`, `pnpm check:api`, `pnpm check:web`) in CI unless diagnosing a wider failure.
@@ -21,6 +22,7 @@ description: Select and run the right local Gymtrack checks before pushing so CI
 
 - **Changed UI journeys:** Exercise the integrated flow on desktop and narrow mobile, checking direct entry/refresh, keyboard focus, and changed loading/empty/error/denied states ([UI-UX.md](../../../docs/UI-UX.md#verify-and-hand-off)).
 - **Changed business data access (including API-only):** Prove allow and deny under the actual role and site (`gymtrack_runtime`), including persisted state after denied mutations where relevant.
+- **High-traffic web screens or new client packages:** Run `screen-requests.spec.ts` to confirm no extra `getContext()` reads or prefetch waterfalls, and compare a [bundle snapshot](../../../docs/agents/testing.md#web-bundle-comparisons) (`pnpm --filter web analyze --snapshot <name>`) when adding a client dependency.
 - **Changed HTTP contracts:** Run `pnpm check:contract` explicitly and verify the changed response shape against OpenAPI and the web consumer's `ResponseValidator`.
 
 `chromium-journey-mobile` covers `owner-journey.spec.ts`, `authenticated-interactions.spec.ts`, `admin-directory.spec.ts`, `frontend-screens.spec.ts`, `screen-requests.spec.ts`, `cash-checkout.spec.ts`, `roles-staff.spec.ts` and `member-list.spec.ts` through Chromium emulation; every member-permissions journey also runs in desktop `chromium-member-permissions`.
