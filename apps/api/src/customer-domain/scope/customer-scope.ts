@@ -29,6 +29,7 @@ import { organizationHeader, uuid } from '../validation/scalars.js';
 
 export type CustomerResource =
   | 'members'
+  | 'announcements'
   | 'membership-plans'
   | 'memberships'
   // Owner staff administration (GYM-85) shares this live-membership scope

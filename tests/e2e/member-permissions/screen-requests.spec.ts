@@ -127,7 +127,7 @@ test("each staff screen stays inside its request budget", async ({ page, accepta
   const measurements: Measurement[] = [];
   for (let pass = 0; pass < PASSES; pass += 1) {
     for (const screen of screens) {
-      const { calls, visibleMs } = await measure(completions, page, screen.path, screen.heading);
+      const { calls, visibleMs } = await measure(completions, page, screen.path, screen.heading, "/announcements");
       const labels = calls.map(({ method, path }) => `${method} ${pathOnly(path)}`);
       const contextCalls = calls.filter(({ path }) => path.startsWith(CONTEXT)).length;
       measurements.push({ screen: pathOnly(screen.path), pass, navigation: "document", calls: labels, contextCalls, elapsedMs: visibleMs });
@@ -136,7 +136,9 @@ test("each staff screen stays inside its request budget", async ({ page, accepta
       for (const expected of screen.budget) {
         expect(labels.filter((label) => label === expected), `${screen.path} reads ${expected} once`).toHaveLength(1);
       }
-      expect(labels.length, `${screen.path} stays inside its request budget: ${labels.join(", ")}`).toBeLessThanOrEqual(screen.budget.length);
+      const feedReads = labels.filter(label => label === "GET /announcements");
+      expect(feedReads, "one shared bell per document").toHaveLength(1);
+      expect(labels.length - feedReads.length, `${screen.path} stays inside its request budget: ${labels.join(", ")}`).toBeLessThanOrEqual(screen.budget.length);
     }
 
     const eventStart = events.length;
@@ -233,4 +235,57 @@ test("direct login lands on its workspace without a dashboard → start bounce",
     expect(visited, `${fixture.email} never passes through /start`).not.toContain("/start");
     expect(calls.filter(({ path }) => path.startsWith(CONTEXT)).length, `${fixture.email} context reads`).toBeLessThanOrEqual(2);
   }
+});
+
+test("notification bell reads active announcements once per workspace", async ({ page, acceptance, completions }) => {
+  const start = completions.length;
+  const org = owner.organizationId;
+  const stamp = randomUUID();
+  acceptance.harness.adminSql(`
+    INSERT INTO app.announcements(organization_id, created_by, title, body, published_at)
+    SELECT organization_id, id, entries.title, 'Information ' || entries.title, entries.published
+    FROM app.staff_memberships CROSS JOIN (VALUES
+      ('First ${stamp}', now() - interval '1 minute'), ('Second ${stamp}', now())
+    ) AS entries(title, published)
+    WHERE organization_id = '${org}' AND auth_user_id = '${owner.userId}';
+  `);
+  try {
+    await signIn(page, owner);
+    const bell = page.getByRole("button", { name: "Notifications (2)", exact: true });
+    await expect(bell).toBeVisible();
+    await bell.click();
+    const panel = page.getByRole("dialog", { name: "Notifications" });
+    const titles = panel.locator("summary");
+    await expect(titles.first()).toContainText(`Second ${stamp}`);
+    await titles.first().press("Enter");
+    await expect(panel.getByText(`Information Second ${stamp}`)).toBeVisible();
+    await page.keyboard.press("Escape");
+    await expect(bell).toBeFocused();
+    acceptance.harness.adminSql(`UPDATE app.announcements SET withdrawn_at = now() WHERE organization_id = '${org}' AND title IN ('First ${stamp}', 'Second ${stamp}')`);
+    expect(completions.slice(start).filter(({ path }) => pathOnly(path) === "/announcements")).toHaveLength(1);
+    await page.reload();
+    await page.getByRole("button", { name: "Notifications", exact: true }).click();
+    await expect(page.getByText("Aucune annonce active.")).toBeVisible();
+  } finally {
+    acceptance.harness.adminSql(`DELETE FROM app.announcements WHERE organization_id = '${org}' AND title IN ('First ${stamp}', 'Second ${stamp}')`);
+  }
+});
+
+const outageTest = journeyTest.extend<{}, { outage: { pending: boolean } }>({
+  outage: [{ pending: true }, { scope: "worker" }],
+  webApiResponseStatus: [async ({ outage }, use) => {
+    await use(({ path }) => {
+      if (pathOnly(path) !== "/announcements" || !outage.pending) return undefined;
+      outage.pending = false;
+      return 503;
+    });
+  }, { scope: "worker" }],
+});
+
+outageTest("notification bell can retry without blocking the dashboard", async ({ page }) => {
+  await signIn(page, owner);
+  await page.getByRole("button", { name: "Notifications", exact: true }).click();
+  await expect(page.getByText("Notifications indisponibles.")).toBeVisible();
+  await page.getByRole("button", { name: "Réessayer" }).click();
+  await expect(page.getByText("Aucune annonce active.")).toBeVisible();
 });

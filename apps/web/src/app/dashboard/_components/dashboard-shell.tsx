@@ -109,6 +109,7 @@ const WorkspaceFrame = memo(function WorkspaceFrame({ projection }: { projection
 
   return (
     <DashboardFrame
+      notifications={projection && (projection.role === "owner" || projection.role === "manager") ? projection : null}
       activeKey={activeKey}
       navigation={navigation}
       neutral={projection === null}
@@ -179,6 +180,7 @@ export function WorkspaceScope({
         organizationName,
         role,
         customRoleName,
+        sessionRevision,
         signedInEmail,
         organizationCount,
         showSwitchOrganization,
@@ -188,6 +190,7 @@ export function WorkspaceScope({
     return () => registration.unregister(token);
   }, [
     registration,
+    sessionRevision,
     organizationId,
     organizationName,
     role,

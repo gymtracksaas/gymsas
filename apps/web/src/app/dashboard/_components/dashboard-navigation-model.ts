@@ -30,6 +30,7 @@ export interface DashboardNavigation {
 }
 
 export interface WorkspaceProjection {
+  readonly sessionRevision?: string | null;
   readonly organizationId: string;
   readonly organizationName: string;
   readonly role: StaffRole;
@@ -44,6 +45,7 @@ export function sameWorkspaceProjection(
   next: WorkspaceProjection,
 ): boolean {
   return previous !== null
+    && previous.sessionRevision === next.sessionRevision
     && previous.organizationId === next.organizationId
     && previous.organizationName === next.organizationName
     && previous.role === next.role

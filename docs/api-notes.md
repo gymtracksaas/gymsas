@@ -13,6 +13,10 @@ Machine-validated OpenAPI specifications live in:
 - [demo-requests-api.yaml](demo-requests-api.yaml)
 - [admin-organizations-api.yaml](admin-organizations-api.yaml)
 
+## Internal announcements
+
+`GET /announcements` requires the selected organization header and an active Owner or Manager membership. Custom roles have no announcement grant. The private response contains the active total and the latest 20 titles, plain-text bodies, IDs and publication timestamps, newest first. Future and withdrawn rows are excluded. The shared dashboard requests this feed after workspace verification. Opening an item leaves the count unchanged. Publication is not exposed.
+
 ## First Owner provisioning
 
 Platform Admins use `/admin/organizations/{organizationId}/first-owner` to read or start the first Owner operation for an existing organization in setup. Creation accepts a name and email and reserves the operation before calling Auth. Retry reuses its reserved principal and verifies provenance on recovery. Reissue uses the credential delivery gate after the Owner has been created. An email collision never attaches an existing principal.

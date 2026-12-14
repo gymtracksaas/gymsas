@@ -259,6 +259,29 @@ paths:
         "409": *conflict
         "500": *internal
         "503": *unavailable
+  /announcements:
+    parameters:
+      - $ref: "#/components/parameters/Organization"
+    get:
+      operationId: listAnnouncements
+      parameters:
+        - $ref: "#/components/parameters/WorkspaceProjection"
+      responses:
+        "200":
+          description: Latest active organization announcements for owners and managers
+          headers: *cache
+          content:
+            application/json:
+              schema:
+                oneOf:
+                  - $ref: "#/components/schemas/AnnouncementFeed"
+                  - $ref: "#/components/schemas/WorkspaceEnvelope"
+        "400": *bad
+        "401": *unauth
+        "403": *forbidden
+        "409": *conflict
+        "500": *internal
+        "503": *unavailable
   /membership-plans:
     parameters:
       - $ref: "#/components/parameters/Organization"
@@ -1220,6 +1243,24 @@ components:
         limit: { type: integer, minimum: 1, maximum: 100 }
         offset: { type: integer, minimum: 0, maximum: 100000 }
         hasMore: { $ref: "#/components/schemas/HasMore" }
+    AnnouncementFeed:
+      type: object
+      additionalProperties: false
+      required: [total, items]
+      properties:
+        total: { type: integer, minimum: 0 }
+        items:
+          type: array
+          maxItems: 20
+          items:
+            type: object
+            additionalProperties: false
+            required: [id, title, body, publishedAt]
+            properties:
+              id: { type: string, format: uuid }
+              title: { type: string, minLength: 1, maxLength: 150 }
+              body: { type: string, minLength: 1, maxLength: 4000 }
+              publishedAt: { type: string, format: date-time }
     PlanPage:
       type: object
       additionalProperties: false

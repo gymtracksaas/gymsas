@@ -4,6 +4,7 @@ import { RequestMethod } from '@nestjs/common';
 import { DashboardOverviewController } from '../dashboard-overview/dashboard-overview.controller.js';
 import { MembersController } from '../members/members.controller.js';
 import { MembershipDeadlinesController } from '../membership-deadlines/membership-deadlines.controller.js';
+import { AnnouncementsController } from '../announcements/announcements.module.js';
 import { MembershipPlansController } from '../membership-plans/membership-plans.controller.js';
 import { MembershipsController } from '../memberships/memberships.controller.js';
 import { CashCommandController } from '../payments/cash-command.controller.js';
@@ -15,7 +16,7 @@ import { CREDENTIAL_GATE_EXEMPT, CREDENTIAL_GATE_IN_TRANSACTION } from './creden
 import { SupabaseJwtGuard } from './supabase-jwt.guard.js';
 
 const controllers = [
-  DashboardOverviewController, MembersController, MembershipDeadlinesController, MembershipPlansController,
+  AnnouncementsController, DashboardOverviewController, MembersController, MembershipDeadlinesController, MembershipPlansController,
   MembershipsController, CashCommandController, MembershipPeriodsController, PaymentsController,
   SitesController, StaffRolesController, StaffController,
 ];

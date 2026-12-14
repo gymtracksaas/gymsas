@@ -159,6 +159,10 @@ selectedColumns['20261213133832'] = {
     'manual_owner_name', 'manual_owner_email',
   ],
 };
+selectedColumns['20261214085834'] = {
+  ...selectedColumns['20261213133832'],
+  'app.announcements': ['id', 'organization_id', 'title', 'body', 'published_at', 'withdrawn_at'],
+};
 
 test('financial indexes and policy changes retain all reviewed column grants', () => {
   const before = reviewedSelectColumnsFor('20261212095226');
