@@ -152,6 +152,7 @@ reviewedSelectColumns['20261213133832'] = {
     'manual_owner_name', 'manual_owner_email',
   ],
 };
+reviewedSelectColumns['20261213211634'] = reviewedSelectColumns['20261213133832'];
 
 /**
  * The reviewed column-scoped SELECT pins of one catalog version.
