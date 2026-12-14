@@ -591,6 +591,18 @@ export async function inspectCatalog(tx, creatorContract = 'dev') {
             AND pg_get_function_identity_arguments(p.oid) = 'p_email text'
             AND p.pronargs = 1 AND p.prorettype = 'boolean'::regtype AND p.prosecdef
             AND COALESCE(p.proconfig, ARRAY[]::text[]) = ARRAY['search_path=pg_catalog'])
+          AND NOT (${history.some(row => row.version === '20261213211634')}
+            AND p.proname = 'can_insert_payment'
+            AND pg_get_function_identity_arguments(p.oid) = 'p_organization_id uuid, p_membership_period_id uuid, p_collected_site_id uuid, p_recorded_by_auth_user_id uuid, p_received_at timestamp with time zone, p_backdate_reason text'
+            AND p.pronargs = 6 AND p.pronargdefaults = 0
+            AND p.prorettype = 'boolean'::regtype AND p.prosecdef
+            AND COALESCE(p.proconfig, ARRAY[]::text[]) = ARRAY['search_path=pg_catalog'])
+          AND NOT (${history.some(row => row.version === '20261213211634')}
+            AND p.proname = 'can_insert_period_settlement'
+            AND pg_get_function_identity_arguments(p.oid) = 'p_organization_id uuid, p_membership_period_id uuid'
+            AND p.pronargs = 2 AND p.pronargdefaults = 0
+            AND p.prorettype = 'boolean'::regtype AND p.prosecdef
+            AND COALESCE(p.proconfig, ARRAY[]::text[]) = ARRAY['search_path=pg_catalog'])
           AND NOT (${history.some(row => row.version === '20261023020001')}
             AND p.proname = 'lock_staff_credential_operation_reference'
             AND p.pronargs = 0 AND p.prorettype = 'trigger'::regtype

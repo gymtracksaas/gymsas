@@ -996,6 +996,59 @@ async function visibleColumn(
       WHERE membership_period_id = ${periodAtlasTwo}`;
     expect(Number(restored[0]?.count ?? 0)).toBe(0);
   });
+
+  it('denies forged, future, foreign and unentitled receipts at the database through the insert helper', async () => {
+    const rolledBack = new Error('roll back the control insert');
+    const insertReceipt = (identity: string, organizationId: string, periodId: string, siteId: string,
+      recordedBy: string, receivedAt = sql`now()`) => database
+      .withIdentityWrite(identity, async (tx) => {
+        await tx.execute(sql`INSERT INTO app.payments
+          (id, organization_id, membership_period_id, amount_minor, received_at, recorded_by_auth_user_id, collected_site_id)
+          VALUES (gen_random_uuid(), ${organizationId}, ${periodId}, 25000, ${receivedAt}, ${recordedBy}, ${siteId})`);
+        throw rolledBack;
+      })
+      .catch((error: unknown) => error);
+    const before = await admin`SELECT count(*)::int AS count FROM app.payments`;
+
+    expect(await insertReceipt(atlasOwner, atlas, periodAtlasOne, atlasOne, atlasOwner)).toBe(rolledBack);
+    expectDatabaseCode(await insertReceipt(atlasOwner, atlas, periodAtlasOne, atlasOne, atlasManager), '42501');
+    expectDatabaseCode(
+      await insertReceipt(atlasOwner, atlas, periodAtlasOne, atlasOne, atlasOwner, sql`now() + interval '1 hour'`),
+      '42501',
+    );
+    expectDatabaseCode(await insertReceipt(atlasOwner, rif, periodRifOnly, rifOnly, atlasOwner), '42501');
+    expectDatabaseCode(await insertReceipt(atlasManager, atlas, periodAtlasTwo, atlasTwo, atlasManager), '42501');
+    expectDatabaseCode(await insertReceipt(uPaymentsRead, atlas, periodAtlasTwo, atlasTwo, uPaymentsRead), '42501');
+
+    const after = await admin`SELECT count(*)::int AS count FROM app.payments`;
+    expect(Number(after[0]?.count)).toBe(Number(before[0]?.count));
+  });
+
+  it('keeps both insert helpers closed when called directly under a blocked credential gate', async () => {
+    const helpers = () => database.withIdentityWrite(atlasOwner, async (tx) => {
+      const [row] = await tx.execute<{ payment: boolean; settlement: boolean }>(sql`SELECT
+        private.can_insert_payment(${atlas}, ${periodAtlasOne}, ${atlasOne}, ${atlasOwner}, now(), NULL) AS payment,
+        private.can_insert_period_settlement(${atlas}, ${periodAtlasOne}) AS settlement`);
+      return row;
+    });
+    const issued = new Date(Date.now() - 60_000);
+
+    expect(await helpers()).toEqual({ payment: true, settlement: true });
+    await admin`INSERT INTO private.credential_gates
+      (auth_user_id, generation, state, organization_id, issued_at, expires_at, invalid_before)
+      VALUES (${atlasOwner}, 1, 'change_required', ${atlas}, ${issued},
+        ${new Date(issued.getTime() + 72 * 3_600_000)}, ${issued})`;
+    try {
+      expect(await helpers()).toEqual({ payment: false, settlement: false });
+      expectDatabaseCode(await database.withIdentityWrite(atlasOwner, (tx) => tx.execute(sql`INSERT INTO app.payments
+          (id, organization_id, membership_period_id, amount_minor, received_at, recorded_by_auth_user_id, collected_site_id)
+          VALUES (gen_random_uuid(), ${atlas}, ${periodAtlasOne}, 25000, now(), ${atlasOwner}, ${atlasOne})`))
+        .catch((error: unknown) => error), '42501');
+    } finally {
+      await admin`DELETE FROM private.credential_gates WHERE auth_user_id = ${atlasOwner}`;
+    }
+    expect(await helpers()).toEqual({ payment: true, settlement: true });
+  });
 });
 
 describe('GYM-93 financial concurrency under a custom role', () => {

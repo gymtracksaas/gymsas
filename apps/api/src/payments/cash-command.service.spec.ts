@@ -99,7 +99,6 @@ function collectFixture(overrides: Partial<FinancialFixture> = {}): Partial<Fina
       state: 'unpaid',
       reversal: null,
     }],
-    insertedPaymentId: paymentId,
     ...overrides,
   };
 }
@@ -242,7 +241,7 @@ describe('cash collection PIN gate', () => {
   it('collects without a PIN while the organization toggle is off', async () => {
     const { collect, writes } = setup(collectFixture());
 
-    await expect(collect({ periodId, amountMinor: '30000' })).resolves.toMatchObject({ id: paymentId });
+    await expect(collect({ periodId, amountMinor: '30000' })).resolves.toMatchObject({ id: expect.stringMatching(/^[0-9a-f-]{36}$/i) });
     const businessWrites = writes.filter((write) => write.sql?.includes('app.payments'));
     expect(businessWrites).toHaveLength(1);
     expect(writes.some((write) => write.sql?.includes('staff_cash_pins'))).toBe(false);
@@ -258,7 +257,7 @@ describe('cash collection PIN gate', () => {
     }), new RbacRolloutState([...actions]));
 
     await expect(collect({ periodId, amountMinor: '30000', pin: '1234' })).resolves.toMatchObject({
-      id: paymentId,
+      id: expect.stringMatching(/^[0-9a-f-]{36}$/i),
     });
     expect(writes.some((write) => write.sql?.includes('INSERT INTO app.payments'))).toBe(true);
     expect(writes.some((write) => write.sql?.includes('INSERT INTO app.period_settlements'))).toBe(true);

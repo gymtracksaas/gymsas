@@ -584,6 +584,16 @@ function visiblePayments(scope: CustomerScope) {
   return and(eq(payments.organizationId, scope.organizationId), siteFilter);
 }
 
+function visibleSites(scope: CustomerScope) {
+  const siteFilter =
+    scope.role === 'owner'
+      ? undefined
+      : scope.siteIds.length === 0
+        ? sql`false`
+        : inArray(sites.id, [...scope.siteIds]);
+  return and(eq(sites.organizationId, scope.organizationId), siteFilter);
+}
+
 function periodTotals(period: 'day' | 'week' | 'month', column: 'today' | 'week' | 'month') {
   const since = sql`events.event_day >= date_trunc(${sql.raw(`'${period}'`)}, events.local_now)`;
   return sql`
@@ -605,7 +615,7 @@ async function summaryRows(
   scope: CustomerScope,
 ): Promise<SummaryGrain[]> {
   const visible = visiblePayments(scope);
-  const cutoff = sql`now() - interval '32 days'`;
+  const siteScope = visibleSites(scope);
   return tx.execute<SummaryGrain>(sql`
     WITH RECURSIVE collector_groups AS (
       (SELECT ${payments.collectedSiteId} AS site_id, ${payments.recordedByAuthUserId} AS collector
@@ -621,30 +631,55 @@ async function summaryRows(
           AND (${payments.collectedSiteId}, ${payments.recordedByAuthUserId}) > (previous.site_id, previous.collector)
         ORDER BY ${payments.collectedSiteId}, ${payments.recordedByAuthUserId} LIMIT 1
       ) next_group
-    ), recent AS MATERIALIZED (
-      SELECT ${payments.collectedSiteId} AS site_id, ${payments.recordedByAuthUserId} AS collector,
-        ${payments.receivedAt} AS event_time, false AS reversed, ${payments.amountMinor} AS amount
+    ), site_clock AS MATERIALIZED (
+      SELECT ${sites.id} AS site_id, ${sites.name} AS name, ${sites.timezone} AS timezone,
+        now() AT TIME ZONE ${sites.timezone} AS local_now
+      FROM ${sites}
+      WHERE ${siteScope}
+    ), window_start AS MATERIALIZED (
+      SELECT min(least(date_trunc('week', site_clock.local_now), date_trunc('month', site_clock.local_now))
+        AT TIME ZONE site_clock.timezone) AS since
+      FROM site_clock
+    ), recent_payments AS MATERIALIZED (
+      SELECT ${payments.id} AS id, ${payments.collectedSiteId} AS site_id,
+        ${payments.recordedByAuthUserId} AS collector, ${payments.receivedAt} AS received_at,
+        ${payments.amountMinor} AS amount
       FROM ${payments}
-      WHERE ${visible} AND ${payments.receivedAt} >= ${cutoff}
-        AND NOT EXISTS (
-          SELECT 1 FROM ${paymentReversals}
-          WHERE ${paymentReversals.organizationId} = ${payments.organizationId}
-            AND ${paymentReversals.paymentId} = ${payments.id}
-        )
-      UNION ALL
-      SELECT ${payments.collectedSiteId}, ${payments.recordedByAuthUserId},
-        ${paymentReversals.reversedAt}, true, ${payments.amountMinor}
+      WHERE ${visible} AND ${payments.receivedAt} >= (SELECT window_start.since FROM window_start)
+    ), reversed AS MATERIALIZED (
+      SELECT ${paymentReversals.paymentId} AS payment_id, ${paymentReversals.reversedAt} AS reversed_at
       FROM ${paymentReversals}
-      JOIN ${payments} ON ${payments.organizationId} = ${paymentReversals.organizationId}
-        AND ${payments.id} = ${paymentReversals.paymentId}
       WHERE ${paymentReversals.organizationId} = ${scope.organizationId}
-        AND ${paymentReversals.reversedAt} >= ${cutoff} AND ${visible}
+        AND (${paymentReversals.reversedAt} >= (SELECT window_start.since FROM window_start)
+          OR ${paymentReversals.paymentId} = ANY (ARRAY(SELECT recent_payments.id FROM recent_payments)))
+    ), recent AS MATERIALIZED (
+      SELECT recent_payments.site_id, recent_payments.collector, recent_payments.received_at AS event_time,
+        false AS reversed, recent_payments.amount
+      FROM recent_payments
+      LEFT JOIN reversed ON reversed.payment_id = recent_payments.id
+      WHERE reversed.payment_id IS NULL
+      UNION ALL
+      SELECT recent_payments.site_id, recent_payments.collector, reversed.reversed_at, true, recent_payments.amount
+      FROM recent_payments
+      JOIN reversed ON reversed.payment_id = recent_payments.id
+      WHERE reversed.reversed_at >= (SELECT window_start.since FROM window_start)
+      UNION ALL
+      SELECT ${payments.collectedSiteId}, ${payments.recordedByAuthUserId}, reversed.reversed_at, true,
+        ${payments.amountMinor}
+      FROM ${payments}
+      JOIN reversed ON reversed.payment_id = ${payments.id}
+      WHERE ${visible}
+        AND reversed.reversed_at >= (SELECT window_start.since FROM window_start)
+        AND ${payments.id} = ANY (ARRAY(
+          SELECT reversed.payment_id FROM reversed
+          WHERE reversed.reversed_at >= (SELECT window_start.since FROM window_start)
+            AND NOT EXISTS (SELECT 1 FROM recent_payments WHERE recent_payments.id = reversed.payment_id)
+        ))
     ), events AS (
       SELECT recent.site_id, recent.collector, recent.reversed, recent.amount,
-        (recent.event_time AT TIME ZONE ${sites.timezone})::date AS event_day,
-        now() AT TIME ZONE ${sites.timezone} AS local_now
+        (recent.event_time AT TIME ZONE site_clock.timezone)::date AS event_day, site_clock.local_now
       FROM recent
-      JOIN ${sites} ON ${sites.organizationId} = ${scope.organizationId} AND ${sites.id} = recent.site_id
+      JOIN site_clock ON site_clock.site_id = recent.site_id
     ), recent_totals AS (
       SELECT events.site_id AS recent_site, events.collector AS recent_collector,
         ${periodTotals('day', 'today')},
@@ -657,14 +692,14 @@ async function summaryRows(
       LEFT JOIN recent_totals ON recent_totals.recent_site = collector_groups.site_id
         AND recent_totals.recent_collector = collector_groups.collector
     )
-    SELECT totals.site_id AS "siteId", ${sites.name} AS "siteName", totals.collector AS "authUserId",
+    SELECT totals.site_id AS "siteId", site_clock.name AS "siteName", totals.collector AS "authUserId",
       ${staffMemberships.contactEmail} AS email,
       ${periodSums('today')}, ${periodSums('week')}, ${periodSums('month')}
     FROM totals
-    JOIN ${sites} ON ${sites.organizationId} = ${scope.organizationId} AND ${sites.id} = totals.site_id
+    JOIN site_clock ON site_clock.site_id = totals.site_id
     LEFT JOIN ${staffMemberships} ON ${staffMemberships.organizationId} = ${scope.organizationId}
       AND ${staffMemberships.authUserId} = totals.collector AND ${staffMemberships.revokedAt} IS NULL
-    GROUP BY totals.site_id, ${sites.name}, totals.collector, ${staffMemberships.contactEmail}
+    GROUP BY totals.site_id, site_clock.name, totals.collector, ${staffMemberships.contactEmail}
   `);
 }
 

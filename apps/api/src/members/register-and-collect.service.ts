@@ -178,7 +178,7 @@ export class RegisterAndCollectService {
             () => createInitialPeriod(tx, scope, cmd, membership, member.status, free ? 'Free plan' : null));
           const payment = free
             ? null
-            : await recordCashPayment(tx, organizationId, period.id, period.priceMinor, user.id, body.siteId);
+            : await recordCashPayment(tx, organizationId, period.id, period.priceMinor, user.id, body.siteId, period.createdAt);
           await runObservedDatabaseTransaction('idempotency_record',
             () => recordCommand(tx, cmd, previous.hash, 'membership', membership.id));
           return {
