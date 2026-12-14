@@ -71,13 +71,13 @@ export default async function DeadlinesPage({ searchParams }: { searchParams: Pr
           <input type="hidden" name="organization" value={organizationId} />
           <label className="flex min-w-44 flex-1 flex-col gap-1.5 text-sm font-medium sm:max-w-56" htmlFor="deadline-view">
             Afficher
-            <NativeSelect id="deadline-view" name="view" data-default-filter-value="today" defaultValue={filters.view} className="h-11 w-full rounded-lg border border-border bg-background px-3 text-foreground focus-visible:border-primary focus-visible:ring-3 focus-visible:ring-ring/50 focus-visible:outline-none">
+            <NativeSelect key={filters.view} id="deadline-view" name="view" data-default-filter-value="today" defaultValue={filters.view} className="h-11 w-full rounded-lg border border-border bg-background px-3 text-foreground focus-visible:border-primary focus-visible:ring-3 focus-visible:ring-ring/50 focus-visible:outline-none">
               {views.map(view => <option key={view.key} value={view.key}>{view.label}</option>)}
             </NativeSelect>
           </label>
           <label className="flex min-w-44 flex-1 flex-col gap-1.5 text-sm font-medium sm:max-w-56" htmlFor="deadline-site">
             Site
-            <NativeSelect id="deadline-site" name="siteId" defaultValue={filters.siteId ?? ""} className="h-11 w-full rounded-lg border border-border bg-background px-3 text-foreground focus-visible:border-primary focus-visible:ring-3 focus-visible:ring-ring/50 focus-visible:outline-none">
+            <NativeSelect key={filters.siteId ?? ""} id="deadline-site" name="siteId" defaultValue={filters.siteId ?? ""} className="h-11 w-full rounded-lg border border-border bg-background px-3 text-foreground focus-visible:border-primary focus-visible:ring-3 focus-visible:ring-ring/50 focus-visible:outline-none">
               <option value="">Tous les sites</option>
               {organization.sites.map(site => <option key={site.id} value={site.id}>{site.name}</option>)}
             </NativeSelect>

@@ -45,6 +45,7 @@ export function SidebarPanel({
   onToggleCollapse?: () => void;
 }) {
   const initials = signedInEmail ? signedInEmail.slice(0, 2).toUpperCase() : "GT";
+  const workspaceLabel = roleLabel ? `${roleLabel} workspace` : "Staff workspace";
 
   return (
     <div className="flex h-full min-h-0 flex-col gap-6">
@@ -97,7 +98,7 @@ export function SidebarPanel({
       ) : collapsed ? (
         <div className="flex justify-center rounded-xl border border-border bg-card px-2 py-2.5">
           <BuildingMark />
-          <span className="sr-only">{organizationName} — Staff workspace</span>
+          <span className="sr-only">{organizationName} — {workspaceLabel}</span>
         </div>
       ) : (
         <div className="flex min-h-14 items-center gap-2.5 rounded-xl border border-border bg-card px-3 py-2.5">
@@ -108,7 +109,7 @@ export function SidebarPanel({
             <span className="line-clamp-2 text-sm font-semibold break-words" title={organizationName}>
               {organizationName}
             </span>
-            <span className="mt-0.5 block text-xs text-muted-foreground">Staff workspace</span>
+            <span className="mt-0.5 block text-xs text-muted-foreground">{workspaceLabel}</span>
           </span>
           {bell}
         </div>

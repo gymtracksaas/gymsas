@@ -23,7 +23,7 @@ import { WorkspaceScope, WorkspaceScopeClear } from "./_components/dashboard-she
 import { DirectLoginInvitation, DirectLoginOverview } from "./_components/direct-login-invitation";
 import DashboardLoading from "./loading";
 import { QuickAccessTile } from "./_components/overview/quick-access-tile";
-import { DASHBOARD_LINK_CLASS, dashboardWidgetLayout, dashboardWidgets, Row, WidgetSkeleton } from "./_components/overview/overview-widgets";
+import { CashWidgetSkeleton, DASHBOARD_LINK_CLASS, dashboardWidgetLayout, dashboardWidgets, Row, WidgetSkeleton } from "./_components/overview/overview-widgets";
 import { QuickMemberSearch } from "./_components/quick-member-search";
 import { checkoutCapabilities } from "./deadlines/checkout-capabilities";
 import { CheckoutWorkspace } from "./deadlines/checkout-workspace";
@@ -297,7 +297,7 @@ async function renderWorkspace(
 
               {directLogin ? (
                 <DirectLoginOverview openOverview={openOverview} fallback={dashboardWidgetLayout(
-                  showCash ? <WidgetSkeleton title="Cash overview" /> : null,
+                  showCash ? <CashWidgetSkeleton /> : null,
                   showDeadlines ? <WidgetSkeleton title="Expiring soon" /> : null,
                   showDeadlines ? <WidgetSkeleton title="Expired" /> : null,
                 )} />

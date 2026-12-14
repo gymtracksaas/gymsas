@@ -11,6 +11,8 @@ import { callbackResponse } from "./callback-route-fixture.mjs";
 const require = createRequire(new URL("../package.json", import.meta.url));
 const ts = require("typescript");
 
+const ANALYTICS_CONSENT_KEY = "gymtrack.analytics-permission.v1";
+
 const ENV = {
   NODE_ENV: "test",
   NEXT_PUBLIC_TELEMETRY_ALLOWED: "true", NEXT_PUBLIC_TELEMETRY_ENVIRONMENT: "preproduction",
@@ -43,7 +45,7 @@ async function fixture(t, responseStatus = 200) {
       res.end(modules.get(req.url));
     } else {
       res.setHeader("Content-Type", "text/html");
-      res.end(`<script>globalThis.process={env:${JSON.stringify(ENV)}}</script><script type="importmap">{"imports":{"posthog-js/no-external":"/sdk.js"}}</script><script type="module">import * as analytics from '/analytics.ts';window.analytics=analytics;window.analytics.subscribePermission(() => {});</script>`);
+      res.end(`<script>globalThis.process={env:${JSON.stringify(ENV)}};globalThis.analyticsConsentKey=${JSON.stringify(ANALYTICS_CONSENT_KEY)}</script><script type="importmap">{"imports":{"posthog-js/no-external":"/sdk.js"}}</script><script type="module">import * as analytics from '/analytics.ts';window.analytics=analytics;window.analytics.subscribePermission(() => {});</script>`);
     }
   });
   await new Promise((resolve) => server.listen(0, "127.0.0.1", resolve));
@@ -164,7 +166,7 @@ test("queued consent revoke and regrant cannot revive an old submission", { time
   const { newPage, payloads } = await fixture(t);
   const page = await newPage();
   await page.evaluate(() => {
-    localStorage.setItem(window.analytics.CONSENT_KEY, "granted");
+    localStorage.setItem(window.analyticsConsentKey, "granted");
     window.analytics.setAnalyticsScope("PRIVATE-account:/onboarding/first-site:");
     window.pendingEpoch = window.analytics.analyticsEpoch();
     window.analytics.captureProductEvent({ event: "first_site_submit_attempted" }, window.pendingEpoch);
@@ -173,12 +175,12 @@ test("queued consent revoke and regrant cannot revive an old submission", { time
   await page.evaluate(async () => {
     window.transitions = [];
     window.addEventListener("storage", (event) => {
-      if (event.key === window.analytics.CONSENT_KEY) window.transitions.push([event.oldValue, event.newValue]);
+      if (event.key === window.analyticsConsentKey) window.transitions.push([event.oldValue, event.newValue]);
     });
     const iframe = document.createElement("iframe");
     document.body.append(iframe);
-    iframe.contentWindow.localStorage.setItem(window.analytics.CONSENT_KEY, "denied");
-    iframe.contentWindow.localStorage.setItem(window.analytics.CONSENT_KEY, "granted");
+    iframe.contentWindow.localStorage.setItem(window.analyticsConsentKey, "denied");
+    iframe.contentWindow.localStorage.setItem(window.analyticsConsentKey, "granted");
   });
   await page.waitForFunction(() => window.transitions.length === 2);
   assert.deepEqual(await page.evaluate(() => window.transitions), [["granted", "denied"], ["denied", "granted"]]);
@@ -194,8 +196,8 @@ test("queued consent revoke and regrant cannot revive an old submission", { time
   await waitForCount(payloads, 2);
   await page.evaluate(() => {
     const iframe = document.querySelector("iframe");
-    iframe.contentWindow.localStorage.setItem(window.analytics.CONSENT_KEY, "denied");
-    iframe.contentWindow.localStorage.setItem(window.analytics.CONSENT_KEY, `granted:${crypto.randomUUID()}`);
+    iframe.contentWindow.localStorage.setItem(window.analyticsConsentKey, "denied");
+    iframe.contentWindow.localStorage.setItem(window.analyticsConsentKey, `granted:${crypto.randomUUID()}`);
     window.analytics.captureProductEvent({ event: "first_site_completion_observed" }, window.pendingEpoch);
   });
   await page.waitForTimeout(150);

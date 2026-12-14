@@ -64,4 +64,27 @@ describe('DashboardOverviewService', () => {
     await reading;
     expect(written).toEqual(['upcoming', 'expired', 'summary']);
   });
+  it('never reads or streams the cash summary for a legacy Manager', async () => {
+    vi.spyOn(scopeModule, 'resolveScope').mockResolvedValue({
+      organizationId: ORGANIZATION, role: 'manager', siteIds: ['00000000-0000-4000-8000-000000000002'], organizationStatus: 'active', permissions: new Set(),
+    });
+    const gate = {
+      withAllowedIdentityRead: async (_user: unknown, work: (tx: unknown) => Promise<unknown>) =>
+        work({ transaction: (inner: (section: unknown) => Promise<unknown>) => inner({}) }),
+    } as unknown as CredentialGateService;
+    const deadlines = {
+      readPage: async () => ({ items: [], hasMore: false }),
+    } as unknown as MembershipDeadlinesService;
+    const readSummary = vi.fn(async () => ({ total: 1 }));
+    const financial = { readSummary } as unknown as FinancialReadService;
+    const service = new DashboardOverviewService(gate, RbacRolloutState.disabled(), deadlines, financial);
+    const written: string[] = [];
+
+    await service.read({ id: 'user' }, ORGANIZATION, '/dashboard-overview', new AbortController().signal, () => undefined, async (section) => {
+      written.push(Object.keys(section)[0]!);
+    });
+
+    expect(written).toEqual(['upcoming', 'expired']);
+    expect(readSummary).not.toHaveBeenCalled();
+  });
 });

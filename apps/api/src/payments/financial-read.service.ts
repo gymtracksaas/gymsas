@@ -790,7 +790,7 @@ export class FinancialReadService {
         const { organizationId, query } = input();
         const scope = await resolveScope(tx, user.id, organizationId);
         if (query.view === 'ledger' && scope.role !== 'owner')
-          throw new CustomerDomainError('FORBIDDEN');
+          throw new CustomerDomainError('FORBIDDEN', 'permission_denied');
         assertCustomerPermission(
           scope,
           {

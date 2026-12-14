@@ -382,7 +382,7 @@ describe('financial read authorization (GYM-93)', () => {
     manager.payments = [paymentRow()];
     await expect(
       readService(manager).service.payments(user, organizationId, ledger),
-    ).rejects.toMatchObject({ status: 403 });
+    ).rejects.toMatchObject({ status: 403, authFailure: 'permission_denied' });
     await expect(
       readService(manager).service.payments(user, organizationId, query),
     ).resolves.toMatchObject({ items: [{ id: paymentId }] });

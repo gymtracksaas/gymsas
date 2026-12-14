@@ -106,6 +106,13 @@ The Platform Admin organization detail offers **Créer un compte propriétaire**
   Owner instead of asking for a code. The same applies to an Owner reversal
   whose code was reset after the ledger page loaded: the refusal, not the
   loaded page, decides whether setup is offered.
+- Membership details lists up to twelve recent payment periods under
+  Règlements for roles that can collect cash or read receipts, so a period due
+  today is collectable before Échéances shows it as overdue. Each period opens
+  the same checkout dialog as Échéances. `/dashboard/caisse` redirects to the
+  cash ledger.
+- Échéances CSV export reports an empty export instead of downloading a
+  header-only file.
 - The Staff creation form lists the Caissier preset even when there are no custom roles. Review its cashier permissions and choose at least one site before creating the account. The form identifies unavailable permissions and same-name role conflicts.
 - Staff details shows organization-wide site access for the protected Owner.
   For other staff accounts, it shows their assigned site names or No site access.

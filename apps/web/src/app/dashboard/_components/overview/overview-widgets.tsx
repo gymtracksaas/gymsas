@@ -42,7 +42,7 @@ export function dashboardWidgets({ organizationId, identityId, showCash, showDea
   const overview = started ?? loadDashboardOverview(organizationId, identityId, { showCash, showDeadlines });
   return dashboardWidgetLayout(
     showCash ? (
-      <Suspense fallback={<WidgetSkeleton title="Cash overview" />}>
+      <Suspense fallback={<CashWidgetSkeleton />}>
         <CashWidget ledgerHref={ledgerHref} overview={overview} />
       </Suspense>
     ) : null,
@@ -56,6 +56,33 @@ export function dashboardWidgets({ organizationId, identityId, showCash, showDea
         <DeadlineWidget organizationId={organizationId} overview={overview} view="expired" />
       </Suspense>
     ) : null,
+  );
+}
+
+export function CashWidgetSkeleton() {
+  return (
+    <section aria-label="Cash overview" aria-busy="true" className="flex flex-col gap-3">
+      <h2 className="text-base font-semibold">Cash overview</h2>
+      <p className="sr-only" role="status">Loading cash overview</p>
+      <div className="grid gap-3 sm:grid-cols-3">
+        {["Today", "This week", "This month"].map((title) => (
+          <Card aria-hidden="true" className="gap-2 rounded-2xl p-4" key={title}>
+            <span className="text-[11px] font-semibold tracking-[0.1em] text-muted-foreground uppercase">{title}</span>
+            <Skeleton className="h-7 w-28" />
+            <Skeleton className="h-4 w-20" />
+          </Card>
+        ))}
+      </div>
+      <div className="grid gap-4 lg:grid-cols-2 lg:items-start">
+        {["By site", "By assistant"].map((title) => (
+          <Card aria-hidden="true" className="gap-2 rounded-2xl p-5" key={title}>
+            <span className="text-[11px] font-semibold tracking-[0.1em] text-muted-foreground uppercase">{title}</span>
+            <Skeleton className="h-4 w-full" />
+            <Skeleton className="h-4 w-2/3" />
+          </Card>
+        ))}
+      </div>
+    </section>
   );
 }
 
