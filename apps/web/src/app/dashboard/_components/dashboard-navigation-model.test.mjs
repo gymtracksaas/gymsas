@@ -73,6 +73,7 @@ test("same-organization re-registration can preserve the sidebar without ignorin
     { organizationName: "New name" },
     { role: "manager" },
     { customRoleName: "Desk" },
+    { sessionRevision: "new-session" },
     { signedInEmail: null },
     { organizationCount: 2 },
     { showSwitchOrganization: true },
