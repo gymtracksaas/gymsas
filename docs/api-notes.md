@@ -236,9 +236,15 @@ Owner-only routes (`Cache-Control: private, no-store`):
 - Cash summaries group by site, collector and local event day before rolling
   up totals. Reversals use the reversal date even for older payments.
   Historical groups outside all windows still appear with zero totals.
-  Only receipts received in the last 32 days without a reversal and
-  reversals made in the last 32 days are aggregated, through the received
-  and reversed date indexes. Historical site and collector groups come from a
+  The read window starts at the earliest day, week or month boundary of the
+  visible sites, in each site's timezone. It reads `app.payments` for
+  receipts received inside the window, then `app.payment_reversals` once, for
+  reversals made inside the window plus every reversal of those receipts
+  whatever its date, so a receipt reversed before the window starts is never
+  counted as cash. Older payments are read again by primary key only when a
+  reversal inside the window names them. Each RLS-protected table reference
+  adds its nested policy subplans to planning, and the `app.payment_reversals`
+  policy embeds the `app.payments` one, so keep it to one reference. Historical site and collector groups come from a
   skip scan over `payments_summary_collector_groups_idx`, so summary cost follows
   recent activity and the number of groups instead of all payment history.
   The index is partial on `amount_minor > 0`, which the table check makes true
@@ -246,6 +252,16 @@ Owner-only routes (`Cache-Control: private, no-store`):
   planner chose the index for collector-filtered ledger pages and sorted every
   matching row instead of reading `payments_recorded_by_idx` in order. Ledger
   queries must not add that predicate. Measure with `pnpm perf:database`.
+- Cash receipts get their `id` from the API and are inserted without
+  `RETURNING`, which would add the `app.payments` SELECT policies to the
+  insert. The response uses the transaction time of the created period, which
+  equals the defaulted `received_at` and `recorded_at`. The `app.payments` and
+  `app.period_settlements` INSERT policies call `private.can_insert_payment`
+  and `private.can_insert_period_settlement`, SECURITY DEFINER helpers that
+  restate the policy predicates, so planning an insert no longer expands the
+  joined tables' SELECT policies. The restrictive credential-gate policy still
+  applies to both tables directly, and both helpers return false under a
+  blocked gate.
 - Customer-domain writes check the live credential gate inside their single
   write transaction before input validation, organization locking and permission checks. Cash PIN setup
   uses two: an authorized pre-read, then external password verification and

@@ -226,14 +226,13 @@ describe('atomic renewal (collectCash true)', () => {
       agreement: agreement(),
       insertedMembership: renewedAgreement(),
       insertedPeriod: createdPeriod(),
-      insertedPaymentId: paymentId,
     }));
 
     const result = await renew(atomicBody, 'renewal-atomic-key-000001') as Record<string, unknown>;
     expect(result.id).toBe(renewedId);
     expect(result.periodId).toBe(periodId);
     expect(result.receipt).toEqual({
-      paymentId,
+      paymentId: expect.stringMatching(/^[0-9a-f-]{36}$/i),
       exempt: false,
       member: { id: memberId, firstName: 'Atlas', lastName: 'One', phone: '+212600000001', memberNumber: 'GT-000042' },
       site: { id: siteId, name: 'Atlas One' },
@@ -243,7 +242,7 @@ describe('atomic renewal (collectCash true)', () => {
       nextPaymentDate: '2020-03-01',
       amountMinor: '25000',
       currency: 'MAD',
-      recordedAt: '2026-01-15T10:00:00.000Z',
+      recordedAt: createdPeriod().createdAt.toISOString(),
     });
     expect(writes.some((write) => write.sql?.includes('INSERT INTO app.payments'))).toBe(true);
     expect(writes.some((write) => write.sql?.includes('INSERT INTO app.period_settlements'))).toBe(true);
@@ -297,12 +296,11 @@ describe('atomic renewal (collectCash true)', () => {
       staffCashPin: { verifier: await newVerifier('1234'), failures: 0, blockedUntil: null },
       insertedMembership: renewedAgreement(),
       insertedPeriod: createdPeriod(),
-      insertedPaymentId: paymentId,
     }));
 
     const result = await renew({ ...atomicBody, pin: '1234' }, 'renewal-atomic-key-000007') as Record<string, unknown>;
     expect(result.id).toBe(renewedId);
-    expect(result.receipt).toMatchObject({ paymentId, exempt: false, amountMinor: '25000' });
+    expect(result.receipt).toMatchObject({ paymentId: expect.stringMatching(/^[0-9a-f-]{36}$/i), exempt: false, amountMinor: '25000' });
     expect(selects.filter((table) => table === 'membership_plans')).toHaveLength(1);
     expect(writes.some((write) => write.sql?.includes('INSERT INTO app.payments'))).toBe(true);
   });
@@ -331,7 +329,6 @@ describe('atomic renewal (collectCash true)', () => {
       agreement: agreement(),
       insertedMembership: renewedAgreement(),
       insertedPeriod: createdPeriod(),
-      insertedPaymentId: paymentId,
     }));
 
     await renew(atomicBody, requestKey);

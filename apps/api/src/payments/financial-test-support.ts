@@ -195,7 +195,6 @@ export type FinancialFixture = {
   plans?: FakePlan[];
   siteRows?: FakeSite[];
   customerRows?: FakeCustomerRow[];
-  insertedPaymentId?: string;
   cashPinRequired?: boolean;
   staffCashPin?: { verifier: string; failures: number; blockedUntil: Date | null } | null;
   /** A table whose insert fails, to model a failing receipt or audit write. */
@@ -566,12 +565,12 @@ export function financialHarness(fixture: FinancialFixture): FinancialHarness {
           return [insertedCustomer];
         }
         if (/INSERT INTO app\.payments/.test(query.sql)) {
-          if (fixture.insertedPaymentId === undefined) return [];
-          const [organizationId, periodId, amountMinor, recordedBy, siteId] = query.params as [string, string, string, string, string];
+          const [id, organizationId, periodId, amountMinor, recordedBy, siteId] =
+            query.params as [string, string, string, string, string, string];
           const instant = new Date('2026-01-15T10:00:00.000Z');
           fixture.payments.push({
             payment: {
-              id: fixture.insertedPaymentId,
+              id,
               organizationId,
               membershipPeriodId: periodId,
               amountMinor: BigInt(amountMinor),
@@ -589,12 +588,7 @@ export function financialHarness(fixture: FinancialFixture): FinancialHarness {
             state: 'unpaid',
             reversal: null,
           });
-          return [{
-            id: fixture.insertedPaymentId,
-            amountMinor,
-            receivedAt: instant,
-            recordedAt: instant,
-          }];
+          return [];
         }
         const created = fixture.insertedPeriod;
         if (/INSERT INTO app\.membership_periods/.test(query.sql) && created !== null) {

@@ -152,8 +152,9 @@ reviewedSelectColumns['20261213133832'] = {
     'manual_owner_name', 'manual_owner_email',
   ],
 };
+reviewedSelectColumns['20261213211634'] = reviewedSelectColumns['20261213133832'];
 reviewedSelectColumns['20261214085834'] = {
-  ...reviewedSelectColumns['20261213133832'],
+  ...reviewedSelectColumns['20261213211634'],
   'app.announcements': ['id', 'organization_id', 'title', 'body', 'published_at', 'withdrawn_at'],
 };
 

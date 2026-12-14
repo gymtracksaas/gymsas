@@ -132,7 +132,6 @@ describe('register-and-collect validation', () => {
       insertedMembership: createdMembership(25000n),
       insertedPeriod: createdPeriod(25000n),
       insertedCustomerId: newMemberId,
-      insertedPaymentId: paymentId,
     }));
 
     await expect(register(mutate(body()), idempotencyKey))
@@ -215,7 +214,6 @@ describe('register-and-collect PIN gate', () => {
       insertedMembership: createdMembership(25000n),
       insertedPeriod: createdPeriod(25000n),
       insertedCustomerId: newMemberId,
-      insertedPaymentId: paymentId,
     }));
 
     const result = await register(body({ pin: '1234' })) as Record<string, unknown>;
@@ -223,7 +221,7 @@ describe('register-and-collect PIN gate', () => {
     expect(result.membership).toMatchObject({ id: membershipId, memberId: newMemberId, planId });
     expect(result.periodId).toBe(periodId);
     expect(result.receipt).toEqual({
-      paymentId,
+      paymentId: expect.stringMatching(/^[0-9a-f-]{36}$/i),
       exempt: false,
       member: {
         id: newMemberId, firstName: 'Nouvelle', lastName: 'Personne',
