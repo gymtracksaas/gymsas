@@ -7,7 +7,7 @@ import { Button } from "@/components/ui/button";
 export default function ErrorPage({ error, retry }: { error: Error & { digest?: string }; retry: () => void }) {
   useEffect(() => {
     if (telemetryConfig().sentry) {
-      void import("@/lib/telemetry/sentry-browser").then(({ captureException }) => captureException(error)).catch(() => {});
+      void import("@/lib/telemetry/sentry-browser").then(({ captureBoundaryError }) => captureBoundaryError(error, "root")).catch(() => {});
     }
   }, [error]);
 

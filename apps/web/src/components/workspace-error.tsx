@@ -5,12 +5,12 @@ import { useEffect } from "react";
 import { Button } from "@/components/ui/button";
 import { telemetryConfig } from "@/lib/telemetry/config";
 
-export default function WorkspaceError({ error, retry }: { error: Error; retry: () => void }) {
+export default function WorkspaceError({ error, retry, boundary }: { error: Error; retry: () => void; boundary: "dashboard" | "admin" }) {
   useEffect(() => {
     if (telemetryConfig().sentry) {
-      void import("@/lib/telemetry/sentry-browser").then(({ captureException }) => captureException(error)).catch(() => {});
+      void import("@/lib/telemetry/sentry-browser").then(({ captureBoundaryError }) => captureBoundaryError(error, boundary)).catch(() => {});
     }
-  }, [error]);
+  }, [error, boundary]);
 
   return (
     <section aria-labelledby="workspace-error-title" className="space-y-4 p-6">

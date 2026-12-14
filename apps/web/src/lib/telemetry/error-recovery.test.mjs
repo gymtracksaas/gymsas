@@ -17,7 +17,7 @@ async function fallback(name) {
   new Function("require", "exports", compiled)((name) => {
     if (name === "react") return { ...React, useEffect: () => {} };
     if (name === "react/jsx-runtime") return require(name);
-    if (name === "@/lib/telemetry/sentry-browser") return { captureException: () => assert.fail("telemetry must remain disabled") };
+    if (name === "@/lib/telemetry/sentry-browser") return { captureBoundaryError: () => assert.fail("telemetry must remain disabled") };
     if (name === "@/lib/telemetry/config") return { telemetryConfig: () => ({ sentry: false }) };
     if (name === "@/components/ui/button") return { Button: "button" };
     throw new Error(`Unexpected fallback dependency: ${name}`);

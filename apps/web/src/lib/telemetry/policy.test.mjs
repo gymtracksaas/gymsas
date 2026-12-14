@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { parseProductEvent, screenForPath, telemetryEnvironment, validRelease } from "./policy.ts";
+import { parseProductEvent, screenForPath, telemetryEnvironment, tracesSampleRate, validRelease } from "./policy.ts";
 import { telemetryConfig } from "./config.ts";
 import { scrubError } from "./sentry-options.ts";
 
@@ -17,6 +17,22 @@ test("production web telemetry requires an explicit Vercel production opt-in", (
   assert.equal(telemetryEnvironment({ VERCEL: "1", VERCEL_ENV: "production", GYMTRACK_WEB_TELEMETRY_PRODUCTION: "true" }), "production");
   assert.equal(validRelease("<git-commit-sha>"), null);
   assert.equal(validRelease("a".repeat(40)), "a".repeat(40));
+});
+
+test("browser tracing stays off unless the switch, Sentry and an approved environment agree", () => {
+  assert.equal(tracesSampleRate(true, "preproduction", undefined, undefined), null);
+  assert.equal(tracesSampleRate(true, "preproduction", "false", "1"), null);
+  assert.equal(tracesSampleRate(false, "preproduction", "true", "1"), null);
+  for (const environment of ["disabled", "ci", "staging", undefined]) assert.equal(tracesSampleRate(true, environment, "true", "1"), null);
+  assert.equal(tracesSampleRate(true, "preproduction", "true", undefined), 0.2);
+  assert.equal(tracesSampleRate(true, "production", "true", ""), 0.1);
+  assert.equal(tracesSampleRate(true, "development", "true", undefined), null);
+  assert.equal(tracesSampleRate(true, "development", "true", "0.5"), 0.5);
+  assert.equal(tracesSampleRate(true, "production", "true", "1"), 1);
+  assert.equal(tracesSampleRate(true, "production", "true", "1.0"), 1);
+  for (const invalid of ["0", "1.5", "-0.1", "NaN", "Infinity", " 0.5", "0.5x", "0x1", "1e-1", ".5", "true"]) {
+    assert.equal(tracesSampleRate(true, "preproduction", "true", invalid), null, invalid);
+  }
 });
 
 test("event boundary discards unexpected names, routes, reasons and private fields", () => {
@@ -48,10 +64,15 @@ test("malformed configuration fails closed even with enable switches", (t) => {
   process.env.NEXT_PUBLIC_TELEMETRY_ENVIRONMENT = "production";
   assert.equal(telemetryConfig().analytics, true);
   assert.equal(telemetryConfig().sentry, true);
+  assert.equal(telemetryConfig().tracesSampleRate, null);
+  process.env.NEXT_PUBLIC_SENTRY_TRACING_ENABLED = "true";
+  t.after(() => { delete process.env.NEXT_PUBLIC_SENTRY_TRACING_ENABLED; });
+  assert.equal(telemetryConfig().tracesSampleRate, 0.1);
   process.env.NEXT_PUBLIC_POSTHOG_HOST = "https://untrusted.example";
   process.env.NEXT_PUBLIC_SENTRY_DSN = "invalid";
   assert.equal(telemetryConfig().analytics, false);
   assert.equal(telemetryConfig().sentry, false);
+  assert.equal(telemetryConfig().tracesSampleRate, null);
   process.env.NEXT_PUBLIC_TELEMETRY_ALLOWED = "false";
   assert.equal(telemetryConfig().allowed, false);
 });

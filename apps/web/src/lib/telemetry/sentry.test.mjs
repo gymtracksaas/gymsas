@@ -2,7 +2,10 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import * as Sentry from "@sentry/nextjs";
 import { createRequire } from "node:module";
-import { scrubError, scrubBrowserError, sentryOptions } from "./sentry-options.ts";
+import { readdir } from "node:fs/promises";
+import { execFile } from "node:child_process";
+import { promisify } from "node:util";
+import { classifyError, routeTemplate, routeTemplates, scrubError, scrubBrowserError, scrubSpan, sentryOptions, serverSentryOptions } from "./sentry-options.ts";
 
 const debugId = "12345678-1234-4321-abcd-1234567890ab";
 
@@ -16,6 +19,142 @@ function syntheticEvent(frames, images) {
     debug_meta: { images },
   };
 }
+
+async function appRoutes(directory = new URL("../../app/", import.meta.url), prefix = "") {
+  const routes = [];
+  for (const entry of await readdir(directory, { withFileTypes: true })) {
+    if (entry.isDirectory()) {
+      if (entry.name.startsWith("@") || entry.name.startsWith("_")) continue;
+      const segment = /^\(.+\)$/.test(entry.name) ? "" : `/${entry.name}`;
+      routes.push(...await appRoutes(new URL(`${entry.name}/`, directory), prefix + segment));
+    } else if (/^(?:page\.tsx|route\.ts)$/.test(entry.name)) routes.push(prefix || "/");
+  }
+  return routes;
+}
+
+test("route normalizer covers exactly the real App Router routes and never returns raw paths", async () => {
+  assert.deepEqual([...routeTemplates].sort(), [...new Set(await appRoutes())].sort());
+  for (const template of routeTemplates) assert.equal(routeTemplate(template), template);
+  const origin = "https://app.gymtrack.test";
+  const id = "8c1f9f0e-4b5a-4c1e-9f3e-2d7a1b6c0e55";
+  const cases = [
+    [`${origin}/dashboard/members/${id}?q=Fatima#token=PRIVATE`, "/dashboard/members/[memberId]"],
+    [`${origin}/dashboard/members/new`, "/dashboard/members/new"],
+    [`${origin}/dashboard/members/register/`, "/dashboard/members/register"],
+    [`${origin}/dashboard/memberships/${id}/edit`, "/dashboard/memberships/[membershipId]/edit"],
+    [`${origin}/dashboard/memberships/member-search?q=0612345678`, "/dashboard/memberships/member-search"],
+    [`${origin}/admin/organizations/new`, "/admin/organizations/new"],
+    [`${origin}/admin/organizations/${id}`, "/admin/organizations/[organizationId]"],
+    [`${origin}/invite#token=eyJhbGciOiJIUzI1NiJ9.PRIVATE.sig`, "/invite"],
+    [`${origin}/`, "/"],
+    [`${origin}/dashboard/members/${id}/PRIVATE`, "unknown_route"],
+    [`${origin}/PRIVATE-fatima@example.test`, "unknown_route"],
+    [`${origin}/dashboard//members`, "unknown_route"],
+    ["https://evil.example/dashboard/members", "external_request"],
+    ["https://synthetic.supabase.co/auth/v1/token?grant_type=password", "external_request"],
+    [`/dashboard/plans/${id}`, "/dashboard/plans/[planId]"],
+    ["http://[invalid", "unknown_route"],
+    [undefined, "unknown_route"],
+  ];
+  for (const [input, expected] of cases) assert.equal(routeTemplate(input, origin), expected, String(input));
+});
+
+test("errors are classified into a fixed enum before the message is withheld", () => {
+  for (const code of [418, 419, 422, 423, 425]) {
+    assert.equal(classifyError("Error", `Minified React error #${code}; visit https://react.dev/errors/${code}`, true), "hydration");
+  }
+  assert.equal(classifyError("Error", "Hydration failed because the server rendered HTML didn't match the client.", false), "hydration");
+  assert.equal(classifyError("ChunkLoadError", "Loading chunk 123 failed.", false), "chunk_load");
+  assert.equal(classifyError("TypeError", "Failed to fetch dynamically imported module: https://x/_next/a.js", false), "chunk_load");
+  assert.equal(classifyError("Error", "Loading CSS chunk app-layout failed.", false), "chunk_load");
+  assert.equal(classifyError("TypeError", "Failed to fetch", false), "network");
+  assert.equal(classifyError("TypeError", "Load failed", false), "network");
+  assert.equal(classifyError("TypeError", "NetworkError when attempting to fetch resource.", false), "network");
+  assert.equal(classifyError("TypeError", "Failed to fetch member PRIVATE", false), "runtime");
+  assert.equal(classifyError("Error", "Minified React error #310", false), "render");
+  assert.equal(classifyError("TypeError", "x is undefined", true), "render");
+  assert.equal(classifyError("RangeError", "bad", false), "runtime");
+  assert.equal(classifyError(undefined, undefined, false), "unknown");
+});
+
+test("SDK options use the v11 restrictive data-collection baseline and omit tracing", () => {
+  const options = sentryOptions();
+  for (const obsolete of ["sendDefaultPii", "enableLogs", "enableMetrics", "tracesSampleRate", "tracesSampler", "beforeSendSpan", "ignoreSpans"]) {
+    assert.equal(Object.hasOwn(options, obsolete), false, obsolete);
+  }
+  assert.deepEqual(options.dataCollection, {
+    userInfo: false, cookies: false, httpHeaders: false, httpBodies: [], urlQueryParams: false,
+    graphQL: { document: false, variables: false }, genAI: { inputs: false, outputs: false }, mcp: { inputs: false, outputs: false },
+    databaseQueryData: false, queues: false, stackFrameVariables: false, frameContextLines: 0,
+  });
+  assert.deepEqual(options.tracePropagationTargets, []);
+  assert.equal(options.enableOpenTelemetrySetup, false);
+  assert.equal(options.replaysSessionSampleRate, 0);
+  assert.equal(options.replaysOnErrorSampleRate, 0);
+  assert.equal(options.beforeSendLog({ level: "info", message: "PRIVATE" }), null);
+  assert.equal(options.beforeSendMetric({ name: "x", type: "counter", value: 1 }), null);
+  assert.equal(options.beforeBreadcrumb({ message: "PRIVATE" }), null);
+});
+
+test("span scrubber keeps timings, vitals and trace links but drops every unapproved attribute", () => {
+  const secret = "PRIVATE-fatima@example.test";
+  const base = { trace_id: "a".repeat(32), span_id: "b".repeat(16), start_timestamp: 1, end_timestamp: 2, status: "ok" };
+  const segment = scrubSpan({ ...base, name: `/dashboard/members/${secret}`, is_segment: true, links: [{ trace_id: "c".repeat(32) }], attributes: {
+    "sentry.op": "pageload", "sentry.origin": "auto.pageload.nextjs.app_router_instrumentation", "sentry.sample_rate": 0.2,
+    "browser.web_vital.fcp.value": 120, "browser.web_vital.ttfb.value": { value: 40, type: "double" }, "url.full": `https://x/${secret}#token=${secret}`,
+    "browser.web_vital.lcp.id": secret, "device.memory.estimated_capacity": 8, "sentry.source": `/members/${secret}`, "sentry.status.message": "Fatima Zahra", "navigation.type": "x".repeat(65),
+    "url.template": `/dashboard/members/${secret}`, "user_agent.original": "Chrome", "user.email": secret, "client.address": "10.0.0.1",
+    "sentry.segment.name": "/dashboard/members/[memberId]", "browser.web_vital.lcp.element": `div#${secret}`, "custom.flag": true,
+  } });
+  assert.equal(segment.name, "unknown_route");
+  assert.equal(segment.links, undefined);
+  assert.deepEqual(segment.attributes, {
+    "sentry.op": "pageload", "sentry.origin": "auto.pageload.nextjs.app_router_instrumentation", "sentry.sample_rate": 0.2,
+    "browser.web_vital.fcp.value": 120, "browser.web_vital.ttfb.value": 40, "url.template": "unknown_route",
+    "sentry.segment.name": "/dashboard/members/[memberId]",
+  });
+  const child = scrubSpan({ ...base, parent_span_id: "d".repeat(16), name: "GET synthetic.supabase.co", is_segment: false,
+    attributes: { "sentry.op": "http.client", "http.request.method": "GET", "http.response.status_code": 200, "server.address": "synthetic.supabase.co",
+      "url.full": `https://synthetic.supabase.co/rest/v1/members?email=${secret}`, "http.request.same_origin": false, "device.processor_count": 8 } });
+  assert.equal(child.name, "GET external_request");
+  assert.equal(child.parent_span_id, "d".repeat(16));
+  assert.deepEqual(child.attributes, { "sentry.op": "http.client", "http.request.method": "GET", "http.response.status_code": 200, "http.request.same_origin": false });
+  assert.equal(scrubSpan({ ...base, name: "GET x", is_segment: false, attributes: { "sentry.op": "http.client", "http.request.method": "TRACE" } }).name, "unknown_request");
+  const vital = scrubSpan({ ...base, name: `button#${secret}`, is_segment: false, attributes: { "sentry.op": "ui.interaction.click", "browser.web_vital.inp.value": 80, "browser.web_vital.inp.target": `button#${secret}` } });
+  assert.equal(vital.name, "ui.interaction.click");
+  assert.deepEqual(vital.attributes, { "sentry.op": "ui.interaction.click", "browser.web_vital.inp.value": 80 });
+  assert.equal(JSON.stringify([segment, child, vital]).includes("PRIVATE"), false);
+});
+
+test("span scrubber fails closed on opaque origins and on throwing input", (t) => {
+  const secret = "PRIVATE-fatima@example.test";
+  const base = { trace_id: "a".repeat(32), span_id: "b".repeat(16), parent_span_id: "c".repeat(16), start_timestamp: 1, end_timestamp: 2, status: "error", is_segment: false };
+  const priorLocation = Object.getOwnPropertyDescriptor(globalThis, "location");
+  Object.defineProperty(globalThis, "location", { value: { origin: "null", href: `null/${secret}` }, configurable: true });
+  t.after(() => priorLocation ? Object.defineProperty(globalThis, "location", priorLocation) : delete globalThis.location);
+  assert.equal(routeTemplate(`/dashboard/members/${secret}`, "null"), "unknown_route");
+  assert.equal(routeTemplate("/login?next=PRIVATE", "not a url"), "unknown_route");
+  const opaque = scrubSpan({ ...base, name: `GET /${secret}`, attributes: { "sentry.op": "http.client", "http.request.method": "GET", "url.full": `https://x/${secret}` } });
+  assert.equal(opaque.name, "GET unknown_route");
+  assert.deepEqual(opaque.attributes, { "sentry.op": "http.client", "http.request.method": "GET" });
+  const throwing = scrubSpan({ ...base, name: secret, attributes: { "sentry.op": "http.client", "user.email": { get value() { throw new Error(secret); } } } });
+  assert.deepEqual(throwing, { ...base, name: "unknown_span", attributes: {} });
+  const hostile = new Proxy({}, { get(_, key) { if (key === "trace_id") return "a".repeat(32); throw new Error(secret); } });
+  assert.deepEqual(scrubSpan(hostile), { trace_id: "a".repeat(32), span_id: "0".repeat(16), name: "unknown_span", start_timestamp: 0, end_timestamp: 0, status: "ok", is_segment: false, attributes: {} });
+  assert.equal(JSON.stringify([opaque, throwing]).includes("PRIVATE"), false);
+});
+
+test("free-form span string attributes accept only fixed SDK values", () => {
+  const base = { trace_id: "a".repeat(32), span_id: "b".repeat(16), name: "pageload", start_timestamp: 1, end_timestamp: 2, status: "ok", is_segment: false };
+  const keys = ["sentry.status.message", "navigation.type", "sentry.previous_trace"];
+  for (const name of ["Fatima", "Fatima_Benali", "a".repeat(32), "router.push-x", "constructor"]) {
+    const span = scrubSpan({ ...base, attributes: { "sentry.op": "navigation", ...Object.fromEntries(keys.map((key) => [key, name])), constructor: name } });
+    assert.deepEqual(span.attributes, { "sentry.op": "navigation" }, name);
+  }
+  const previousTrace = `${"c".repeat(32)}-${"d".repeat(16)}-1`;
+  const kept = scrubSpan({ ...base, attributes: { "sentry.op": "navigation", "navigation.type": "router.push", "sentry.status.message": "deadline_exceeded", "sentry.previous_trace": previousTrace } });
+  assert.deepEqual(kept.attributes, { "sentry.op": "navigation", "navigation.type": "router.push", "sentry.status.message": "deadline_exceeded", "sentry.previous_trace": previousTrace });
+});
 
 test("Sentry exports only Debug-ID aliases, never runtime paths", () => {
   const secret = "PRIVATE-path-marker";
@@ -74,10 +213,9 @@ test("production-equivalent Node init skips OpenTelemetry and exports a redacted
   const priorOtelFetch = process.env.NEXT_OTEL_FETCH_DISABLED;
   const envelopes = [];
   Sentry.init({
-    ...sentryOptions(),
+    ...serverSentryOptions(),
     enabled: true,
     dsn: "https://abc@o123.ingest.de.sentry.io/123",
-    defaultIntegrations: false,
     transport: () => ({
       send: async (envelope) => { envelopes.push(envelope); return { statusCode: 200 }; },
       flush: async () => true,
@@ -145,3 +283,33 @@ test("browser transport drops mirrored server errors but retains client failures
   assert.deepEqual(events.map((event) => event.exception.values[0].type), ["TypeError", "RangeError"]);
   assert.equal(JSON.stringify(envelopes).includes("server-error-digest"), false);
 });
+
+for (const runtime of ["nodejs", "edge"]) {
+  test(`${runtime} serialized envelopes carry only allowlisted tags and no spans even with ambient trace sampling`, async () => {
+    const secret = "PRIVATE-Fatima-Zahra";
+    const appId = "8c1f9f0e-4b5a-4c1e-9f3e-2d7a1b6c0e55";
+    const { stdout } = await promisify(execFile)(process.execPath, [
+      "--no-warnings", "--experimental-strip-types", ...runtime === "edge" ? ["--conditions=edge-light"] : [],
+      new URL("../../../test-support/sentry-server-envelope.mjs", import.meta.url).pathname, secret, appId,
+    ], { env: {
+      PATH: process.env.PATH, NEXT_PUBLIC_TELEMETRY_ALLOWED: "true", NEXT_PUBLIC_TELEMETRY_ENVIRONMENT: "preproduction",
+      NEXT_PUBLIC_TELEMETRY_RELEASE: "a".repeat(40), NEXT_PUBLIC_SENTRY_ENABLED: "true",
+      NEXT_PUBLIC_SENTRY_DSN: "https://abc@o123.ingest.de.sentry.io/123", NEXT_PUBLIC_SENTRY_TRACING_ENABLED: "true",
+      SENTRY_TRACES_SAMPLE_RATE: "1",
+    } });
+    const { envelopes, traceProvider, tracing } = JSON.parse(stdout);
+    const serialized = JSON.stringify(envelopes);
+    for (const planted of [secret, appId, "+212612345678", "4321", "203.0.113.7", "eyJ.", "sb-auth", "q=", "#token"]) {
+      assert.equal(serialized.includes(planted), false, planted);
+    }
+    assert.equal(traceProvider, false);
+    assert.deepEqual(tracing, []);
+    assert.deepEqual(envelopes.flatMap(([, items]) => items.map(([header]) => header.type)), ["event"]);
+    const event = envelopes[0][1][0][1];
+    assert.deepEqual(event.tags, { error_class: "render", route_template: "/dashboard/members/[memberId]", error_boundary: "unhandled" });
+    assert.equal(event.user, undefined);
+    assert.equal(event.request, undefined);
+    assert.equal(event.breadcrumbs, undefined);
+    assert.deepEqual(Object.keys(event.contexts ?? {}).filter((key) => key !== "trace"), []);
+  });
+}
