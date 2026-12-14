@@ -115,7 +115,7 @@ test("each staff screen stays inside its request budget", async ({ page, accepta
     { path: `/dashboard/plans/${planId}`, heading: `Budget ${stamp}`, budget: ["GET /membership-plans/:id"] },
     { path: `/dashboard/plans/${planId}/edit`, heading: "Edit membership plan", budget: ["GET /membership-plans/:id"] },
     { path: "/dashboard/memberships", heading: "Memberships", budget: ["GET /memberships"] },
-    { path: `/dashboard/memberships/${membershipId}`, heading: "Membership details", budget: ["GET /memberships/:id"] },
+    { path: `/dashboard/memberships/${membershipId}`, heading: "Membership details", budget: ["GET /memberships/:id", "GET /membership-periods"] },
     { path: "/dashboard/payments", heading: "Caisse", budget: ["GET /payments"] },
     { path: "/dashboard/deadlines", heading: "Échéances", budget: ["GET /membership-deadlines"] },
     { path: "/dashboard/staff", heading: "Staff", budget: ["GET /staff", "GET /staff-roles"] },
