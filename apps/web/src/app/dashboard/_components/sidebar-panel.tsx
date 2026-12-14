@@ -114,7 +114,7 @@ export function SidebarPanel({
         </div>
       )}
 
-      <div className="flex flex-col gap-4">
+      <div className="flex min-h-0 flex-col gap-4 overflow-y-auto">
         {neutral ? (
           <div aria-hidden="true" className="flex flex-col gap-2 px-3">
             <div className="h-2.5 w-16 animate-pulse rounded bg-muted motion-reduce:animate-none" />

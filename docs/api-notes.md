@@ -15,7 +15,7 @@ Machine-validated OpenAPI specifications live in:
 
 ## Internal announcements
 
-`GET /announcements` requires the selected organization header and an active Owner or Manager membership. Custom roles have no announcement grant. The private response contains the active total and the latest 20 titles, plain-text bodies, IDs and publication timestamps, newest first. Future and withdrawn rows are excluded. The shared dashboard requests this feed after workspace verification. Opening an item leaves the count unchanged. Publication is not exposed.
+`GET /announcements` requires the selected organization header and an active Owner or Manager membership. Custom roles have no announcement grant. The private response contains the active total and the latest 20 titles, plain-text bodies, IDs and publication timestamps, newest first. Future and withdrawn rows are excluded. The shared dashboard requests this feed after workspace verification. A changed browser session invalidates visible messages and pending responses, including when a tab resumes. Opening an item leaves the count unchanged. Publication is not exposed.
 
 ## First Owner provisioning
 

@@ -3,6 +3,7 @@
 import { Bell, X } from "lucide-react";
 import { Popover } from "radix-ui";
 import { useEffect, useState } from "react";
+import { currentSessionRevision } from "@/lib/auth/session-revision";
 import { Button } from "@/components/ui/button";
 import type { WorkspaceProjection } from "./dashboard-navigation-model";
 import { loadNotifications } from "./load-notifications";
@@ -13,27 +14,46 @@ export function useNotifications(workspace: WorkspaceProjection | null) {
   const organizationId = workspace?.organizationId;
   const revision = workspace?.sessionRevision ?? null;
   const context = JSON.stringify([organizationId, revision, workspace?.signedInEmail, workspace?.role]);
+  const [invalidated, setInvalidated] = useState<string>();
   const [attempt, setAttempt] = useState(0);
   const [result, setResult] = useState<{ context: string; attempt: number; feed: Feed }>();
 
-  if (result && result.context !== context) setResult(undefined);
+  const active = invalidated !== context;
+  if (result && (!active || result.context !== context)) setResult(undefined);
 
   useEffect(() => {
-    if (!organizationId) return;
+    if (!organizationId || !active) return;
     let current = true;
-    function complete(feed: Feed) {
-      if (current) setResult({ context, attempt, feed });
+    function checkSession() {
+      if (current && currentSessionRevision() !== revision) {
+        current = false;
+        setInvalidated(context);
+      }
+      return current;
     }
+    function complete(feed: Feed) {
+      if (checkSession()) setResult({ context, attempt, feed });
+    }
+    if (!checkSession()) return;
+    window.cookieStore?.addEventListener("change", checkSession);
+    window.addEventListener("pageshow", checkSession);
+    window.addEventListener("focus", checkSession);
+    document.addEventListener("visibilitychange", checkSession);
     const timer = window.setTimeout(() => {
       void loadNotifications(organizationId, revision).then(complete, () => complete(null));
     }, 0);
     return () => {
       current = false;
       window.clearTimeout(timer);
+      window.cookieStore?.removeEventListener("change", checkSession);
+      window.removeEventListener("pageshow", checkSession);
+      window.removeEventListener("focus", checkSession);
+      document.removeEventListener("visibilitychange", checkSession);
     };
-  }, [organizationId, revision, context, attempt]);
+  }, [organizationId, revision, context, attempt, active]);
 
   return {
+    active,
     context,
     feed: result?.context === context && result.attempt === attempt ? result.feed : undefined,
     retry: () => setAttempt(previous => previous + 1),

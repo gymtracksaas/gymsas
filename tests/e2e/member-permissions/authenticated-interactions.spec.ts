@@ -11,6 +11,7 @@ const watchedPaths = {
   context: "/v1/me/context",
   onboarding: "/v1/me/onboarding",
   overview: "/dashboard-overview",
+  announcements: "/announcements",
   summary: "/payments/summary",
   ledger: "/payments",
   deadlines: "/membership-deadlines",
@@ -139,7 +140,7 @@ test("dashboard quick member search uses a same-document transition", async ({ p
   await expect(page.locator("html")).toHaveAttribute("data-document-probe", "dashboard-search");
 });
 
-test("login waits for hydration, announces progress, and loads the dashboard with two API requests", async ({ page, traffic }) => {
+test("login waits for hydration, announces progress, and loads the dashboard and its announcement feed once", async ({ page, traffic }) => {
   const dashboardRequests: string[] = [];
   page.on("request", request => {
     const url = new URL(request.url());
@@ -197,6 +198,7 @@ test("login waits for hydration, announces progress, and loads the dashboard wit
       await expect(page.getByRole("region", { name: title, exact: true })
         .getByRole("link", { name: "View all" })).toBeVisible();
     }
+    await expect.poll(() => traffic.count(watchedPaths.announcements) - (before.get(watchedPaths.announcements) ?? 0)).toBe(1);
     const loginRequests = Object.fromEntries(
       [...traffic.requests]
         .map(([path, count]) => [path, count - (before.get(path) ?? 0)] as const)
@@ -205,6 +207,7 @@ test("login waits for hydration, announces progress, and loads the dashboard wit
     expect(loginRequests).toEqual({
       [watchedPaths.context]: 1,
       [watchedPaths.overview]: 1,
+      [watchedPaths.announcements]: 1,
     });
     expect(dashboardRequests.filter(search => search.includes("invitation=checked"))).toEqual([]);
   } finally {

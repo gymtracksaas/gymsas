@@ -177,6 +177,9 @@ apiTrackingTest("Staff details shows the viewed account's effective site access"
     await expect(page.getByRole("region", { name: owner.organizationName })
       .getByText(/you can act in every site of this organization/i)).toBeVisible();
     await page.goto(staffUrl());
+    await page.getByRole("button", { name: "Notifications", exact: true }).click();
+    await expect(page.getByText("Aucune annonce active.")).toBeVisible();
+    await page.keyboard.press("Escape");
     webApiRequests.length = 0;
     await page.locator(`a[href="${staffDetailUrl(owner.staffMembershipId)}"]`).click();
     await expect(page.getByText("Owner (protected)", { exact: true })).toBeVisible();

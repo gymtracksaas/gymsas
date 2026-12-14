@@ -289,3 +289,50 @@ outageTest("notification bell can retry without blocking the dashboard", async (
   await page.getByRole("button", { name: "Réessayer" }).click();
   await expect(page.getByText("Aucune annonce active.")).toBeVisible();
 });
+
+test("notification bell rejects a delayed response after another tab changes account", async ({ page, context, acceptance }) => {
+  const stamp = randomUUID();
+  const org = owner.organizationId;
+  acceptance.harness.adminSql(`
+    INSERT INTO app.announcements(organization_id, created_by, title, body)
+    SELECT organization_id, id, '${stamp}', 'Private message'
+    FROM app.staff_memberships WHERE organization_id = '${org}' AND auth_user_id = '${owner.userId}';
+  `);
+  const delayed = await context.newPage();
+  let release!: () => void;
+  let captured!: () => void;
+  const hold = new Promise<void>(resolve => { release = resolve; });
+  const ready = new Promise<void>(resolve => { captured = resolve; });
+  try {
+    await signIn(page, owner);
+    const bell = page.getByRole("button", { name: "Notifications (1)", exact: true });
+    await bell.click();
+    await expect(page.getByText(stamp)).toBeVisible();
+    await delayed.route("**/dashboard**", async route => {
+      if (!route.request().headers()["next-action"]) return route.continue();
+      const response = await route.fetch();
+      captured();
+      await hold;
+      await route.fulfill({ response });
+    });
+    await delayed.goto(scoped("/dashboard"));
+    await ready;
+    const other = await context.newPage();
+    await other.goto(LOCAL_WEB_URL + "/logout");
+    await other.waitForURL(url => url.pathname === "/");
+    await signIn(other, JOURNEY_FIXTURES.manager);
+    const completed = delayed.waitForResponse(response => Boolean(response.request().headers()["next-action"]));
+    release();
+    await completed;
+    await delayed.bringToFront();
+    await test.step("reject the previous session feed", async () => {
+      await expect(delayed.getByRole("button", { name: /^Notifications/ }), "previous session bell must disappear").toHaveCount(0);
+      await page.bringToFront();
+      await expect(page.getByText(stamp)).toHaveCount(0);
+      await expect(bell).toHaveCount(0);
+    });
+  } finally {
+    release();
+    acceptance.harness.adminSql(`DELETE FROM app.announcements WHERE organization_id = '${org}' AND title = '${stamp}'`);
+  }
+});

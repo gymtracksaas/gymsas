@@ -65,7 +65,7 @@ export function DashboardFrame({
   signedInEmail: string | null;
 }) {
   const feed = useNotifications(notifications);
-  const bell = notifications ? <NotificationBell key={feed.context} {...feed} /> : null;
+  const bell = notifications && feed.active ? <NotificationBell key={feed.context} {...feed} /> : null;
   const collapsed = useSyncExternalStore(subscribeSidebar, sidebarCollapsed, () => false);
   return (
     <>

@@ -3,7 +3,7 @@
 import type { PostHog } from "posthog-js";
 import { telemetryConfig } from "./config.ts";
 import { parseProductEvent, type ProductEvent } from "./policy.ts";
-import { SESSION_REVISION_COOKIE } from "../auth/session-revision.ts";
+import { currentSessionRevision } from "../auth/session-revision.ts";
 
 const CONSENT_KEY = "gymtrack.analytics-permission.v1";
 const SDK_CONSENT_KEY = "gymtrack.analytics-sdk-permission.v1";
@@ -27,12 +27,6 @@ function storedPermission(): string {
 export function analyticsPermission(): string {
   const value = storedPermission();
   return value === "granted" || /^granted:[a-f0-9-]{36}$/.test(value) ? "granted" : "denied";
-}
-
-function currentSessionRevision(): string | null {
-  return document.cookie.split(";").map((cookie) => cookie.trim())
-    .find((cookie) => cookie.startsWith(`${SESSION_REVISION_COOKIE}=`))
-    ?.slice(SESSION_REVISION_COOKIE.length + 1) ?? null;
 }
 
 function syncPermission() {

@@ -5,7 +5,7 @@ import {
   UseGuards,
 } from '@nestjs/common';
 import { Test } from '@nestjs/testing';
-import { readFileSync } from 'node:fs';
+import { readdirSync, readFileSync } from 'node:fs';
 import request from 'supertest';
 import { AppController } from '../src/app.controller.js';
 import { CredentialGateService } from '../src/auth/credential-gate.service.js';
@@ -88,27 +88,19 @@ describe.sequential('onboarding cutover schema and API readiness compatibility',
       });
   });
 
-  it('becomes ready only after the complete onboarding cutover is applied in order', async () => {
-    for (const name of [
-      '20261019230000_provisioning_operations.sql',
-      '20261020000000_credential_onboarding.sql',
-      '20261020010000_owner_first_site.sql',
-      '20261020020000_signup_invitation_cutover.sql',
-      '20261023010000_staff_role_permission_editing.sql',
-      '20261023020000_credential_staff_eligibility.sql',
-      '20261023020001_staff_creation.sql',
-      '20261023030000_staff_assignment_editing.sql',
-      '20261023040000_staff_reissue_admin_read.sql',
-      '20261024000000_provisioning_business_access.sql',
-    ]) {
+  it('becomes ready only after the complete onboarding and announcement schema is applied in order', async () => {
+    const directory = new URL('../../../supabase/migrations/', import.meta.url);
+    const versions = readdirSync(directory).filter(name => name.endsWith('.sql')
+      && name.slice(0, 14) > '20261019220000' && name.slice(0, 14) <= '20261214085834').sort();
+    for (const name of versions) {
       const migration = readFileSync(
-        new URL(`../../../supabase/migrations/${name}`, import.meta.url),
+        new URL(name, directory),
         'utf8',
       );
       await database().admin.unsafe(migration);
       await database()
         .admin`INSERT INTO supabase_migrations.schema_migrations VALUES (${name.slice(0, 14)})`;
-      if (!name.startsWith('20261024000000')) {
+      if (!name.startsWith('20261214085834')) {
         await request(server())
           .get('/health/database')
           .expect(503)
