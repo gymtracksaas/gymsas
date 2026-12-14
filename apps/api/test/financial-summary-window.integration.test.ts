@@ -62,6 +62,8 @@ async function seedAroundBoundaries(siteId: string, customerId: string, membersh
       await payment(siteId, customerId, membershipId, old, at);
     }
   }
+  await payment(siteId, customerId, membershipId, row.month);
+  await payment(siteId, customerId, membershipId, old, row.month);
   const lastMinute = new Date(latest - 60_000);
   await payment(siteId, customerId, membershipId, lastMinute, new Date(latest));
   await payment(siteId, customerId, membershipId, new Date(row.now.getTime() - 40 * 86_400_000));
