@@ -34,8 +34,11 @@ it('isolates active announcements through the restricted login and live customer
 
 it('publishes and withdraws once under the owner identity with atomic audit', async () => {
   const { atlas, rif, atlasOwner, atlasManager } = customerFixture;
-  const { admin, database, close } = await startCustomerPostgres();
+  const { admin, database, runtimeDatabases, close } = await startCustomerPostgres({ runtimeConnections: 2 });
   onTestFinished(close);
+  const second = runtimeDatabases[1];
+  if (!second) throw new Error('Missing second runtime connection');
+  const concurrent = new AnnouncementManagementController(second, new CredentialGateService(second), new AdminAuditService());
   await admin`UPDATE app.site_assignments SET site_id = ${customerFixture.atlasTwo} WHERE id = ${id(42)}`;
   const owner = { id: atlasOwner };
   const manager = { id: atlasManager };
@@ -55,7 +58,9 @@ it('publishes and withdraws once under the owner identity with atomic audit', as
     tx.execute(sql`INSERT INTO app.announcements(organization_id, created_by, title, body, publication_key)
       VALUES (${atlas}, ${id(33)}, 'Denied', 'Private', ${id(94)})`)).catch((error: unknown) => error);
   expectDatabaseCode(denied, '42501');
-  const result = await publish();
+  const [result, replay] = await Promise.all([publish(), concurrent.publish(owner, atlas, input, id(90))]);
+  expect(replay).toEqual(result);
+  expect((await feed.list(manager, atlas)).total).toBe(1);
   expect((await feed.list({ id: customerFixture.dualUser }, atlas)).items).toMatchObject([{ id: result.id }]);
   expect(await database.withIdentityWrite(atlasManager, tx =>
     tx.execute(sql`UPDATE app.announcements SET withdrawn_at = now() WHERE id = ${result.id} RETURNING id`)))
