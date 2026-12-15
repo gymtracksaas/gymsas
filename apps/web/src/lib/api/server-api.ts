@@ -199,7 +199,7 @@ const readCallers = new Map([
   ["admin", "web.admin"],
 ]);
 
-const webRequestId = cache(async () => {
+export const webRequestId = cache(async () => {
   try {
     const { headers } = await import("next/headers");
     const value = (await headers()).get("x-gymtrack-web-id");

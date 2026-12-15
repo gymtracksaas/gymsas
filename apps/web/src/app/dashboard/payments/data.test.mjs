@@ -1,3 +1,4 @@
+import { channel as diagnosticsChannel } from "node:diagnostics_channel";
 import { readFileSync } from "node:fs";
 import module from "node:module";
 import path from "node:path";
@@ -404,15 +405,45 @@ test("Manager and custom non-revenue roles discard summary fields", async () => 
   }
 });
 
-test("an invalid or omitted section leaves valid sibling data available", async () => {
+async function attributedSections(load) {
+  const records = [];
+  const listener = (message) => records.push(message);
+  const sectionChannel = diagnosticsChannel("gymtrack.web.dashboard");
+  sectionChannel.subscribe(listener);
+  try {
+    const result = load();
+    const values = await Promise.all(Object.values(result));
+    await new Promise((resolve) => setImmediate(resolve));
+    for (const record of records) {
+      assert.deepEqual(Object.keys(record).sort(), ["durationMs", "requestId", "section", "outcome"].sort());
+      assert.ok(Number.isFinite(record.durationMs));
+    }
+    return { values, outcomes: Object.fromEntries(records.map((record) => [record.section, record.outcome])) };
+  } finally {
+    sectionChannel.unsubscribe(listener);
+  }
+}
+
+test("an invalid, degraded or omitted section leaves valid sibling data available and is attributed", async () => {
   const fallback = respond;
   respond = ({ url }) => url.endsWith("/dashboard-overview")
-    ? overviewResponse({ upcoming: { items: [], hasMore: false } }, { summary: {} })
+    ? overviewResponse({ upcoming: { items: [], hasMore: false } }, { expired: null }, { summary: {} })
     : fallback({ url });
-  const result = loadDashboardOverview(ORGANIZATION_ID, id(10), { showDeadlines: true, showCash: true });
-  assert.deepEqual((await result.upcoming).items, []);
-  assert.equal(await result.expired, null);
-  assert.equal(await result.summary, null);
+  const { values: [upcoming, expired, summary], outcomes } = await attributedSections(
+    () => loadDashboardOverview(ORGANIZATION_ID, id(10), { showDeadlines: true, showCash: true }),
+  );
+  assert.deepEqual(upcoming.items, []);
+  assert.equal(expired, null);
+  assert.equal(summary, null);
+  assert.deepEqual(outcomes, { upcoming: "ok", expired: "degraded", summary: "invalid" });
+
+  respond = ({ url }) => url.endsWith("/dashboard-overview")
+    ? overviewResponse({ upcoming: { items: [], hasMore: false } })
+    : fallback({ url });
+  const omitted = await attributedSections(
+    () => loadDashboardOverview(ORGANIZATION_ID, id(10), { showDeadlines: true, showCash: false }),
+  );
+  assert.deepEqual(omitted.outcomes, { upcoming: "ok", expired: "missing" });
 });
 
 test("an overview denied after context resolution carries no data", async () => {
@@ -420,8 +451,11 @@ test("an overview denied after context resolution carries no data", async () => 
   respond = ({ url }) => url.endsWith("/dashboard-overview")
     ? Response.json({ code: "FORBIDDEN", message: "forbidden" }, { status: 403 })
     : fallback({ url });
-  const result = loadDashboardOverview(ORGANIZATION_ID, id(10), { showDeadlines: true, showCash: true });
-  assert.deepEqual(await Promise.all(Object.values(result)), [null, null, null]);
+  const { values, outcomes } = await attributedSections(
+    () => loadDashboardOverview(ORGANIZATION_ID, id(10), { showDeadlines: true, showCash: true }),
+  );
+  assert.deepEqual(values, [null, null, null]);
+  assert.deepEqual(outcomes, { upcoming: "missing", expired: "missing", summary: "missing" });
 });
 
 test("a deferred overview starts before its decision and keeps only the granted sections", async () => {
