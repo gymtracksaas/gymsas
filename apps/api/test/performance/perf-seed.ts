@@ -127,7 +127,14 @@ export const clockMarginSeconds = { after: 300, before: 900 };
 
 export async function isSafeLocalTime(admin: CustomerPostgresHarness['admin']) {
   const clock = await localClockMargins(admin);
-  return clock.since_midnight >= clockMarginSeconds.after && clock.until_midnight >= clockMarginSeconds.before;
+  return clock.since_midnight >= clockMarginSeconds.after && clock.until_midnight >= clockMarginSeconds.before &&
+    await localDatesAgree(admin);
+}
+
+async function localDatesAgree(admin: CustomerPostgresHarness['admin']) {
+  const sites = await admin<{ timezone: string; local_date: string; at: Date }[]>`
+    SELECT DISTINCT timezone, to_char(now() AT TIME ZONE timezone, 'YYYY-MM-DD') AS local_date, now() AS at FROM app.sites`;
+  return sites.every((site) => new Intl.DateTimeFormat('en-CA', { timeZone: site.timezone }).format(site.at) === site.local_date);
 }
 
 export async function waitForSafeLocalTime(admin: CustomerPostgresHarness['admin']) {
