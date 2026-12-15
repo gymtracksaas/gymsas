@@ -1,4 +1,6 @@
-import { describe, expect, it, vi } from 'vitest';
+import type { SQL } from 'drizzle-orm';
+import { PgDialect } from 'drizzle-orm/pg-core';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import type { CredentialGateService } from '../auth/credential-gate.service.js';
 import { RbacRolloutState } from '../authorization/rbac-rollout.js';
@@ -31,12 +33,50 @@ describe('orderedDelivery', () => {
 });
 
 describe('DashboardOverviewService', () => {
+  afterEach(() => {
+    vi.restoreAllMocks();
+  });
+
+  it('bounds each section statement by its own limit and the remaining request budget', async () => {
+    vi.spyOn(scopeModule, 'resolveScope').mockResolvedValue({
+      organizationId: ORGANIZATION, role: 'owner', siteIds: [], organizationStatus: 'active', permissions: new Set(),
+    });
+    let clock = 1_000;
+    vi.spyOn(performance, 'now').mockImplementation(() => clock);
+    const dialect = new PgDialect();
+    const timeouts: unknown[] = [];
+    const section = { execute: async (query: SQL) => { timeouts.push(dialect.sqlToQuery(query).params[0]); return []; } };
+    const gate = {
+      withAllowedIdentityRead: async (_user: unknown, work: (tx: unknown) => Promise<unknown>) =>
+        work({ transaction: (inner: (tx: unknown) => Promise<unknown>) => inner(section) }),
+    } as unknown as CredentialGateService;
+    const views: string[] = [];
+    const deadlines = {
+      readPage: async (_tx: unknown, _scope: unknown, filter: { view: string }) => {
+        views.push(filter.view);
+        clock += filter.view === 'upcoming' ? 3_000 : 4_000;
+        return { items: [], hasMore: false };
+      },
+    } as unknown as MembershipDeadlinesService;
+    const readSummary = vi.fn(async () => ({ total: 1 }));
+    const service = new DashboardOverviewService(gate, RbacRolloutState.disabled(), deadlines, { readSummary } as unknown as FinancialReadService);
+    const written: object[] = [];
+
+    await service.read({ id: 'user' }, ORGANIZATION, '/dashboard-overview', new AbortController().signal, () => undefined, async (part) => {
+      written.push(part);
+    });
+
+    expect(timeouts).toEqual(['2000', '2000', '750']);
+    expect(views).toEqual(['upcoming', 'expired']);
+    expect(readSummary).toHaveBeenCalledOnce();
+    expect(written.at(-1)).toEqual({ summary: { total: 1 } });
+  });
   it('commits the transaction without waiting for a slow reader and keeps section order', async () => {
     vi.spyOn(scopeModule, 'resolveScope').mockResolvedValue({
       organizationId: ORGANIZATION, role: 'owner', siteIds: [], organizationStatus: 'active', permissions: new Set(),
     });
     const events: string[] = [];
-    const tx = { transaction: (work: (section: unknown) => Promise<unknown>) => work({}) };
+    const tx = { transaction: (work: (section: unknown) => Promise<unknown>) => work({ execute: async () => [] }) };
     const gate = {
       withAllowedIdentityRead: async (_user: unknown, work: (tx: unknown) => Promise<unknown>) => {
         const result = await work(tx);
@@ -70,7 +110,7 @@ describe('DashboardOverviewService', () => {
     });
     const gate = {
       withAllowedIdentityRead: async (_user: unknown, work: (tx: unknown) => Promise<unknown>) =>
-        work({ transaction: (inner: (section: unknown) => Promise<unknown>) => inner({}) }),
+        work({ transaction: (inner: (section: unknown) => Promise<unknown>) => inner({ execute: async () => [] }) }),
     } as unknown as CredentialGateService;
     const deadlines = {
       readPage: async () => ({ items: [], hasMore: false }),

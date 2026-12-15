@@ -580,9 +580,10 @@ describe('dashboard overview', () => {
     const seen = vi.spyOn(financial, 'readSummary').mockImplementationOnce(async (tx, scope) => {
       const [state] = await tx.execute(sql`
         SELECT pg_backend_pid() AS pid,
-          current_setting('gymtrack.auth_user_id') AS identity
+          current_setting('gymtrack.auth_user_id') AS identity,
+          current_setting('statement_timeout') AS statement
       `);
-      expect(state).toEqual({ pid: initial.pid, identity: uForeign });
+      expect(state).toEqual({ pid: initial.pid, identity: uForeign, statement: '5s' });
       return readSummary(tx, scope);
     });
     try {
@@ -609,7 +610,7 @@ describe('dashboard overview', () => {
           SELECT current_setting('statement_timeout') AS statement,
             current_setting('lock_timeout') AS lock
         `);
-        expect(settings).toEqual({ statement: '5s', lock: '2s' });
+        expect(settings).toEqual({ statement: '2s', lock: '2s' });
         try {
           await tx.execute(sql`SELECT pg_sleep(10)`);
         } catch (error) {

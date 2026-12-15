@@ -56,6 +56,7 @@ export class RequestDatabaseWork {
     auth_jwks_refreshes: 0,
     auth_jwks_fetch_errors: 0,
     auth_jwks_fetch_ms: 0,
+    dashboard_sections_degraded: 0,
   };
   private attempts = 0;
   private completed = 0;
@@ -109,6 +110,7 @@ export class RequestDatabaseWork {
       auth_jwks_refreshes: this.totals.auth_jwks_refreshes,
       auth_jwks_fetch_errors: this.totals.auth_jwks_fetch_errors,
       auth_jwks_fetch_ms: roundMs(this.totals.auth_jwks_fetch_ms),
+      dashboard_sections_degraded: this.totals.dashboard_sections_degraded,
     };
   }
 }

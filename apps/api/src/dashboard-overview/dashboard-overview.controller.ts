@@ -6,7 +6,7 @@ import type { AuthenticatedUser } from '../auth/auth-user.js';
 import { CurrentUser, CredentialGateExempt } from '../auth/auth.module.js';
 import { CustomerDomainError } from '../customer-domain/errors/customer-domain.error.js';
 import { CustomerDomainHttp } from '../customer-domain/index.js';
-import { DashboardOverviewService } from './dashboard-overview.service.js';
+import { DASHBOARD_REQUEST_BUDGET_MS, DashboardOverviewService } from './dashboard-overview.service.js';
 
 @CustomerDomainHttp()
 @Controller('dashboard-overview')
@@ -28,7 +28,7 @@ export class DashboardOverviewController {
     response.on('close', onClose);
     if (response.destroyed) onClose();
 
-    const timeout = AbortSignal.timeout(8_000);
+    const timeout = AbortSignal.timeout(DASHBOARD_REQUEST_BUDGET_MS);
     const signal = AbortSignal.any([disconnect.signal, timeout]);
     try {
       await this.overview.read(user, organization, request.originalUrl, signal, () => {

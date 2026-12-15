@@ -276,6 +276,7 @@ describe('telemetry request observations', () => {
       auth_jwks_refreshes: 0,
       auth_jwks_fetch_errors: 0,
       auth_jwks_fetch_ms: 0,
+      dashboard_sections_degraded: 0,
       db_admission_rejections: 0,
       db_connect_ms: 0,
       db_connections_opened: 0,
@@ -415,6 +416,7 @@ describe('telemetry request observations', () => {
       auth_jwks_refreshes: 0,
       auth_jwks_fetch_errors: 0,
       auth_jwks_fetch_ms: 0,
+      dashboard_sections_degraded: 0,
       db_admission_rejections: 0,
     });
     const histogram = item.metrics
@@ -630,6 +632,7 @@ describe('telemetry request observations', () => {
       auth_jwks_refreshes: 0,
       auth_jwks_fetch_errors: 0,
       auth_jwks_fetch_ms: 0,
+      dashboard_sections_degraded: 0,
       db_admission_rejections: 0,
       db_connect_ms: 0,
       db_connections_opened: 0,

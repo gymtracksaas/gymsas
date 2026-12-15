@@ -282,7 +282,12 @@ Owner-only routes (`Cache-Control: private, no-store`):
   Unauthorized sections are omitted. A failed query produces a null section
   if the stream can continue. The API allows up to 2 seconds to acquire the
   transaction and applies transaction-local statement and lock timeouts of 5
-  and 2 seconds. The 8-second request budget also bounds drain waits. At expiry
+  and 2 seconds. Inside its savepoint each section then caps its statements
+  at 2 seconds for each deadline list and 5 seconds for the cash summary,
+  never beyond the 8-second request budget minus a 250 ms finish reserve, so a
+  slow deadline list cannot consume the cash summary's time and the
+  connection is not held past the request budget. A section that starts with
+  no budget left is null. The 8-second request budget also bounds drain waits. At expiry
   or disconnect, the API stops scheduling sections and lets in-flight SQL
   settle before releasing the transaction. If the deadline expires after
   headers, the API terminates the stream.

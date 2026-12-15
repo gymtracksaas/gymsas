@@ -1,4 +1,5 @@
 import { Injectable } from '@nestjs/common';
+import { sql } from 'drizzle-orm';
 
 import type { AuthenticatedUser } from '../auth/auth-user.js';
 import { CredentialGateService } from '../auth/credential-gate.service.js';
@@ -13,10 +14,20 @@ import {
   MembershipDeadlinesService,
 } from '../membership-deadlines/membership-deadlines.service.js';
 import { cashSummaryPermission, FinancialReadService } from '../payments/financial-read.service.js';
-import { runObservedDatabaseTransaction } from '../telemetry/telemetry.database.js';
-import type { DatabaseOperationName } from '../telemetry/telemetry.runtime.js';
+import { recordRequestMetric, runObservedDatabaseTransaction } from '../telemetry/telemetry.database.js';
 
 const deadlinePage = { limit: 6, offset: 0 };
+
+export const DASHBOARD_REQUEST_BUDGET_MS = 8_000;
+const DASHBOARD_FINISH_RESERVE_MS = 250;
+
+type DashboardSection = 'dashboard_upcoming' | 'dashboard_expired' | 'dashboard_cash_summary';
+
+const sectionStatementTimeoutMs: Record<DashboardSection, number> = {
+  dashboard_upcoming: 2_000,
+  dashboard_expired: 2_000,
+  dashboard_cash_summary: 5_000,
+};
 
 @Injectable()
 export class DashboardOverviewService {
@@ -36,6 +47,7 @@ export class DashboardOverviewService {
     write: (section: object) => Promise<void>,
   ) {
     const delivery = orderedDelivery(write);
+    const deadline = performance.now() + DASHBOARD_REQUEST_BUDGET_MS - DASHBOARD_FINISH_RESERVE_MS;
     const finalSection = await this.credentialGate.withAllowedIdentityRead(user, async (tx) => {
       const organizationId = organizationHeader(organization);
       queryRecord(rawCustomerQuery(requestUrl), []);
@@ -48,14 +60,14 @@ export class DashboardOverviewService {
       signal.throwIfAborted();
       start();
       if (canReadDeadlines) {
-        const upcoming = await readSection(tx, signal, 'dashboard_upcoming', (section) => this.deadlines.readPage(section, scope, { view: 'upcoming' }, deadlinePage));
+        const upcoming = await readSection(tx, signal, deadline, 'dashboard_upcoming', (section) => this.deadlines.readPage(section, scope, { view: 'upcoming' }, deadlinePage));
         delivery.push({ upcoming: upcoming ?? null });
-        const expired = await readSection(tx, signal, 'dashboard_expired', (section) => this.deadlines.readPage(section, scope, { view: 'expired' }, deadlinePage));
+        const expired = await readSection(tx, signal, deadline, 'dashboard_expired', (section) => this.deadlines.readPage(section, scope, { view: 'expired' }, deadlinePage));
         if (!canReadCash) return { expired: expired ?? null };
         delivery.push({ expired: expired ?? null });
       }
       if (canReadCash) {
-        const summary = await readSection(tx, signal, 'dashboard_cash_summary', (section) => this.financial.readSummary(section, scope));
+        const summary = await readSection(tx, signal, deadline, 'dashboard_cash_summary', (section) => this.financial.readSummary(section, scope));
         return { summary: summary ?? null };
       }
     }, {
@@ -100,17 +112,23 @@ export function orderedDelivery(write: (section: object) => Promise<void>) {
 async function readSection<T>(
   tx: DatabaseTransaction,
   signal: AbortSignal,
-  operation: DatabaseOperationName,
+  deadline: number,
+  operation: DashboardSection,
   work: (section: DatabaseTransaction) => Promise<T>,
 ): Promise<T | undefined> {
   signal.throwIfAborted();
   try {
-    return await runObservedDatabaseTransaction(operation, () => tx.transaction((section) => {
+    return await runObservedDatabaseTransaction(operation, () => tx.transaction(async (section) => {
       signal.throwIfAborted();
+      const remainingMs = Math.floor(deadline - performance.now());
+      if (remainingMs < 1) throw new Error('Dashboard request budget exhausted');
+      const timeoutMs = Math.min(sectionStatementTimeoutMs[operation], remainingMs);
+      await section.execute(sql`SELECT set_config('statement_timeout', ${String(timeoutMs)}, true)`);
       return work(section);
     }));
   } catch {
     signal.throwIfAborted();
+    recordRequestMetric('dashboard_sections_degraded', 1);
     return undefined;
   }
 }

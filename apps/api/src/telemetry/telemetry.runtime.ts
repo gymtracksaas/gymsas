@@ -47,6 +47,7 @@ export type RequestMetricName =
   | 'auth_jwks_refreshes'
   | 'auth_jwks_fetch_errors'
   | 'auth_jwks_fetch_ms'
+  | 'dashboard_sections_degraded'
   | 'db_admission_rejections'
   | 'db_connect_ms'
   | 'db_connections_opened'
