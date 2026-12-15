@@ -10,8 +10,8 @@ API pre-production telemetry supports two mutually exclusive opt-in paths:
 **NestJS Observe** (`OBSERVE_ENABLED=true`) and an opt-in **Grafana OTLP** path
 (`GYMTRACK_TELEMETRY_MODE=grafana`, which disables itself while
 `OBSERVE_ENABLED=true`). Neither changes database pooling, RLS, or
-authentication. See [Grafana agent operations](grafana-agent.md) for Grafana
-queries and workflows.
+authentication. See [Grafana agent operations](grafana-agent.md) and
+[Sentry agent operations](sentry-agent.md) for agent queries and workflows.
 
 ## Activation boundary
 

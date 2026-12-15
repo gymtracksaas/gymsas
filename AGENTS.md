@@ -27,9 +27,22 @@ Shared skills live only in `.agents/skills/` (auto-discovered by most agents; ro
 
 Optional on-demand external skills (never required or committed to git; never override Gymtrack rules or stack): `coding-standards` / `typescript-strict`, `vercel-react-best-practices`, `vercel-composition-patterns`, `supabase-postgres-best-practices`, and `impeccable` (UI polish only).
 
-## Grafana and production observability
+## CI validation and runner rules
 
-For tasks that request Grafana or require live Grafana evidence, use GCX and follow the [Grafana Agent Operations Guide](docs/observability/grafana-agent.md). Verify access first; if it fails, report the blocker and stop only the Grafana-dependent work. Routine code work never needs Grafana. Read-only investigations may run autonomously once access is verified; Grafana changes need explicit authorization for the targeted resources.
+- Feature and `develop` validation runs on GitHub Actions with Avrea or Blacksmith managed runners. The consolidated jobs are `app-validation` on a `2-vcpu` managed runner, `database-validation` (including the conditional migration catalog check) on Avrea `1-vcpu` or Blacksmith `2-vcpu`, `delivery-validation` on `ubuntu-24.04-arm`, and `member-browser-validation` across 4 browser shards on a `2-vcpu` runner.
+- Do not run iterative `--no-report` full CI loops on Draft MRs: validate locally first, rebase on `develop`, finish self-review, and mark the MR Ready before running `pnpm ci:run --mr <iid> --watch` once.
+- Do not pass `--provider blacksmith` while Avrea is below 80% of its monthly free allowance; default to Avrea and switch only at/above 80% or for failover.
+
+## Observability (Grafana and Sentry)
+
+For tasks that request Grafana/Sentry or investigate hosted DEV/PROD errors, regressions, or latency, follow the [Grafana Agent Operations Guide](docs/observability/grafana-agent.md) and [Sentry Agent Operations Guide](docs/observability/sentry-agent.md). Use the first available path on the machine:
+
+1. **MCP server** (`grafana` / `sentry` MCP tools) if connected in the current session.
+2. **Local CLI** (`gcx --context gymtrack` for Grafana; authenticated `sentry-mcp` for Sentry).
+3. **Local env fallback** (`node --env-file=.env.dev` or `.env.prod` using `GRAFANA_TOKEN` or `SENTRY_API_TOKEN` for read-only API calls—never source or print credentials, and never use CI-only `SENTRY_AUTH_TOKEN` for Sentry queries).
+4. **Graceful fallback:** If none of these are configured or accessible on the machine (e.g. a teammate without MCP/CLI/tokens), state clearly that live Grafana/Sentry access is unavailable (`BLOCKED` for live telemetry only) and continue all independent code, test, or local reproduction work.
+
+Routine code work never needs Grafana or Sentry. Read-only investigations may run autonomously once access is verified; mutating Grafana or Sentry changes (dashboards, alerts, issue triage, projects, DSNs) need explicit authorization for the targeted resources.
 
 ## Notion knowledge and evidence layer
 
@@ -90,7 +103,7 @@ Pick your verification path from the [verification decision table](docs/agents/t
 | CI/CD, evidence and merge gates | [docs/ci-cd.md](docs/ci-cd.md) |
 | Delivery, DEV coordination and internals | [docs/delivery.md](docs/delivery.md) |
 | Production rollout (one-approval operator runbook) | [docs/production/rollout.md](docs/production/rollout.md) |
-| Observability (Grafana, runtime & web monitoring) | [docs/observability/grafana-agent.md](docs/observability/grafana-agent.md), [docs/observability/runtime-monitoring.md](docs/observability/runtime-monitoring.md), [docs/observability/monitoring-preproduction.md](docs/observability/monitoring-preproduction.md) |
+| Observability (Grafana, Sentry, runtime & web monitoring) | [docs/observability/grafana-agent.md](docs/observability/grafana-agent.md), [docs/observability/sentry-agent.md](docs/observability/sentry-agent.md), [docs/observability/runtime-monitoring.md](docs/observability/runtime-monitoring.md), [docs/observability/monitoring-preproduction.md](docs/observability/monitoring-preproduction.md) |
 | Environment configuration | [GitHub config repo](https://github.com/trackgym101/-gymsas-config) (`main`), [config workflow](https://github.com/trackgym101/-gymsas-config/blob/main/docs/WORKFLOW.md) |
 
 ## Standing authorization
