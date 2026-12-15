@@ -282,12 +282,22 @@ Owner-only routes (`Cache-Control: private, no-store`):
   Unauthorized sections are omitted. A failed query produces a null section
   if the stream can continue. The API allows up to 2 seconds to acquire the
   transaction and applies transaction-local statement and lock timeouts of 5
-  and 2 seconds. Inside its savepoint each section then caps its statements
-  at 2 seconds for each deadline list and 5 seconds for the cash summary,
-  never beyond the 8-second request budget minus a 250 ms finish reserve, so a
-  slow deadline list cannot consume the cash summary's time and the
-  connection is not held past the request budget. A section that starts with
-  no budget left is null. The 8-second request budget also bounds drain waits. At expiry
+  and 2 seconds. One monotonic deadline starts at controller entry: the
+  8-second request budget covers admission, acquisition, identity binding,
+  the credential gate, scope resolution, sections, streaming and commit.
+  The transaction statement timeout is recomputed at binding as the smaller of
+  5 seconds and the time left before a 1-second cleanup reserve (a request
+  already past it does no database work), and inside its savepoint each
+  section caps its statements at 2 seconds per deadline list and 5 seconds for
+  the cash summary, again never past the cleanup reserve, and never 0. A
+  slow deadline list therefore cannot consume the cash summary's time and the
+  connection is not held past the request budget. A section that would start
+  with no budget left is null without opening a savepoint. The reserve covers
+  rollback to savepoint, the read-completion check, commit and the final write:
+  locally they finish within 14 ms under 8 concurrent requests, while hosted
+  traces put about 65 ms on each round trip (three statements of identity
+  binding, gate and scope took about 200 ms), so four round trips fit with
+  margin. Each section adds one `set_config` statement. The 8-second request budget also bounds drain waits. At expiry
   or disconnect, the API stops scheduling sections and lets in-flight SQL
   settle before releasing the transaction. If the deadline expires after
   headers, the API terminates the stream.

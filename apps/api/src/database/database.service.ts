@@ -79,6 +79,7 @@ export type IdentityReadBudget = {
   statementTimeoutMs: number;
   lockTimeoutMs: number;
   signal: AbortSignal;
+  deadline?: number;
 };
 
 @Injectable()
@@ -152,7 +153,8 @@ export class DatabaseService implements OnModuleDestroy {
       (callback, admitted, stopWaiting) => {
         const database = isolationLevel ? this.snapshotDb : this.readDb;
         const transaction = (work: typeof callback) => this.checkout(database, work);
-        return (this.admission ??= new ReadAdmission()).run(transaction, callback, budget, admitted, (reason) => {
+        const admissionLimit = budget && admissionBudget(budget);
+        return (this.admission ??= new ReadAdmission()).run(transaction, callback, admissionLimit, admitted, (reason) => {
           stopWaiting();
           rejectCaller(reason);
         });
@@ -160,10 +162,11 @@ export class DatabaseService implements OnModuleDestroy {
       async (tx) => {
         await runObservedDatabaseTransaction('identity_bind', async () => {
           if (budget) {
+            const statementTimeoutMs = boundedStatementTimeout(budget);
             await tx.execute(sql`
               SELECT set_config('gymtrack.auth_user_id', ${authUserId}, true),
                 set_config('jit', 'off', true),
-                set_config('statement_timeout', ${String(budget.statementTimeoutMs)}, true),
+                set_config('statement_timeout', ${String(statementTimeoutMs)}, true),
                 set_config('lock_timeout', ${String(budget.lockTimeoutMs)}, true)
             `);
           } else {
@@ -336,6 +339,22 @@ export class DatabaseService implements OnModuleDestroy {
   async onModuleDestroy(): Promise<void> {
     await this.client.end();
   }
+}
+
+function admissionBudget(budget: IdentityReadBudget): IdentityReadBudget {
+  if (budget.deadline === undefined) return budget;
+  return { ...budget, acquisitionTimeoutMs: Math.min(budget.acquisitionTimeoutMs, remainingRequestMs(budget.deadline)) };
+}
+
+function boundedStatementTimeout(budget: IdentityReadBudget): number {
+  if (budget.deadline === undefined) return budget.statementTimeoutMs;
+  return Math.min(budget.statementTimeoutMs, remainingRequestMs(budget.deadline));
+}
+
+function remainingRequestMs(deadline: number): number {
+  const remainingMs = Math.floor(deadline - performance.now());
+  if (remainingMs < 1) throw Object.assign(new Error('Read request deadline exceeded'), { code: 'ETIMEDOUT' });
+  return remainingMs;
 }
 
 export type DatabaseTransaction = Parameters<

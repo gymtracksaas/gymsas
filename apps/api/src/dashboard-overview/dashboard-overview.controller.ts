@@ -6,6 +6,7 @@ import type { AuthenticatedUser } from '../auth/auth-user.js';
 import { CurrentUser, CredentialGateExempt } from '../auth/auth.module.js';
 import { CustomerDomainError } from '../customer-domain/errors/customer-domain.error.js';
 import { CustomerDomainHttp } from '../customer-domain/index.js';
+import { recordRequestMetric } from '../telemetry/telemetry.database.js';
 import { DASHBOARD_REQUEST_BUDGET_MS, DashboardOverviewService } from './dashboard-overview.service.js';
 
 @CustomerDomainHttp()
@@ -21,6 +22,8 @@ export class DashboardOverviewController {
     @Req() request: Request,
     @Res() response: Response,
   ) {
+    const deadline = performance.now() + DASHBOARD_REQUEST_BUDGET_MS;
+    const timeout = AbortSignal.timeout(DASHBOARD_REQUEST_BUDGET_MS);
     const disconnect = new AbortController();
     const onClose = () => {
       if (!response.writableEnded) disconnect.abort();
@@ -28,7 +31,6 @@ export class DashboardOverviewController {
     response.on('close', onClose);
     if (response.destroyed) onClose();
 
-    const timeout = AbortSignal.timeout(DASHBOARD_REQUEST_BUDGET_MS);
     const signal = AbortSignal.any([disconnect.signal, timeout]);
     try {
       await this.overview.read(user, organization, request.originalUrl, signal, () => {
@@ -43,10 +45,11 @@ export class DashboardOverviewController {
         if (!response.write(JSON.stringify(section) + '\n')) {
           await once(response, 'drain', { signal });
         }
-      });
+      }, deadline);
       signal.throwIfAborted();
       response.end();
     } catch (error) {
+      if (timeout.aborted) recordRequestMetric('dashboard_deadline_exceeded', 1);
       if (disconnect.signal.aborted || response.destroyed) return;
       if (!response.headersSent) {
         if (error === timeout.reason && timeout.aborted) {

@@ -834,21 +834,55 @@ describe('dashboard overview', () => {
     },
   );
 
-  it('keeps sibling queries usable after a section fails in PostgreSQL', async () => {
-    const deadlines = vi.spyOn(app.get(MembershipDeadlinesService), 'readPage')
+  it('keeps sibling queries usable after a section fails and caps the cash summary at the remaining request budget', async () => {
+    const initial = await runtimeState();
+    const deadlineService = app.get(MembershipDeadlinesService);
+    const readPage = deadlineService.readPage.bind(deadlineService);
+    const deadlines = vi.spyOn(deadlineService, 'readPage')
       .mockImplementationOnce(async (tx) => {
+        await tx.execute(sql`SELECT pg_sleep(1.5)`);
         await tx.execute(sql`SELECT 1 / 0`);
         throw new Error('Expected PostgreSQL to reject the query');
+      })
+      .mockImplementationOnce(async (tx, ...rest) => {
+        await tx.execute(sql`SELECT pg_sleep(1.5)`);
+        return readPage(tx, ...rest);
       });
+    const cashTimeout = vi.fn();
+    const summary = vi.spyOn(app.get(FinancialReadService), 'readSummary').mockImplementationOnce(async (tx) => {
+      const [settings] = await tx.execute<{ statement: string }>(sql`SELECT current_setting('statement_timeout') AS statement`);
+      cashTimeout(Number.parseInt(settings?.statement ?? '', 10));
+      await tx.execute(sql`SELECT pg_sleep(10)`);
+      throw new Error('Expected statement timeout');
+    });
     try {
       const overview = await api(app, 'owner').get('/dashboard-overview').expect(200);
       const sections = overviewSections(overview.text);
       expect(sections.upcoming).toBeNull();
       expect(sections.expired).toMatchObject({ items: expect.any(Array), hasMore: expect.any(Boolean) });
-      expect(sections.summary).toHaveProperty('today');
+      expect(sections.summary).toBeNull();
+      const [cashMs] = cashTimeout.mock.calls[0] as [number];
+      expect(cashMs).toBeGreaterThan(3_000);
+      expect(cashMs).toBeLessThan(5_000);
+      deadlines.mockRestore();
+      summary.mockRestore();
+      await expectHealthyNextRequest(initial);
     } finally {
       deadlines.mockRestore();
+      summary.mockRestore();
     }
+  });
+
+  it('binds the transaction statement timeout to the request deadline and refuses an expired one', async () => {
+    const budget = { acquisitionTimeoutMs: 2_000, statementTimeoutMs: 5_000, lockTimeoutMs: 2_000, signal: new AbortController().signal };
+    const [bounded] = await database.withIdentity(atlasOwner, (tx) => tx.execute<{ statement: string }>(
+      sql`SELECT current_setting('statement_timeout') AS statement`,
+    ), undefined, { ...budget, deadline: performance.now() + 1_500 });
+    expect(Number.parseInt(bounded?.statement ?? '', 10)).toBeLessThanOrEqual(1_500);
+    const work = vi.fn();
+    await expect(database.withIdentity(atlasOwner, work, undefined, { ...budget, deadline: 0 }))
+      .rejects.toMatchObject({ code: 'ETIMEDOUT' });
+    expect(work).not.toHaveBeenCalled();
   });
 
   it('denies a foreign organization before entering any section', async () => {

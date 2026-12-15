@@ -14,12 +14,12 @@ import {
   MembershipDeadlinesService,
 } from '../membership-deadlines/membership-deadlines.service.js';
 import { cashSummaryPermission, FinancialReadService } from '../payments/financial-read.service.js';
-import { recordRequestMetric, runObservedDatabaseTransaction } from '../telemetry/telemetry.database.js';
+import { isDatabaseTimeout, recordRequestMetric, runObservedDatabaseTransaction } from '../telemetry/telemetry.database.js';
 
 const deadlinePage = { limit: 6, offset: 0 };
 
 export const DASHBOARD_REQUEST_BUDGET_MS = 8_000;
-const DASHBOARD_FINISH_RESERVE_MS = 250;
+const DASHBOARD_CLEANUP_RESERVE_MS = 1_000;
 
 type DashboardSection = 'dashboard_upcoming' | 'dashboard_expired' | 'dashboard_cash_summary';
 
@@ -45,9 +45,10 @@ export class DashboardOverviewService {
     signal: AbortSignal,
     start: () => void,
     write: (section: object) => Promise<void>,
+    requestDeadline = performance.now() + DASHBOARD_REQUEST_BUDGET_MS,
   ) {
     const delivery = orderedDelivery(write);
-    const deadline = performance.now() + DASHBOARD_REQUEST_BUDGET_MS - DASHBOARD_FINISH_RESERVE_MS;
+    const deadline = requestDeadline - DASHBOARD_CLEANUP_RESERVE_MS;
     const finalSection = await this.credentialGate.withAllowedIdentityRead(user, async (tx) => {
       const organizationId = organizationHeader(organization);
       queryRecord(rawCustomerQuery(requestUrl), []);
@@ -75,6 +76,7 @@ export class DashboardOverviewService {
       statementTimeoutMs: 5_000,
       lockTimeoutMs: 2_000,
       signal,
+      deadline,
     }).catch(async (error: unknown) => {
       await delivery.settle();
       throw error;
@@ -109,6 +111,17 @@ export function orderedDelivery(write: (section: object) => Promise<void>) {
   };
 }
 
+class DashboardBudgetExhausted extends Error {
+  constructor() {
+    super('Dashboard request budget exhausted');
+  }
+}
+
+function degradedSectionMetric(error: unknown) {
+  if (error instanceof DashboardBudgetExhausted) return 'dashboard_sections_skipped';
+  return isDatabaseTimeout(error) ? 'dashboard_section_timeouts' : 'dashboard_section_failures';
+}
+
 async function readSection<T>(
   tx: DatabaseTransaction,
   signal: AbortSignal,
@@ -117,18 +130,21 @@ async function readSection<T>(
   work: (section: DatabaseTransaction) => Promise<T>,
 ): Promise<T | undefined> {
   signal.throwIfAborted();
+  if (Math.floor(deadline - performance.now()) < 1) {
+    recordRequestMetric('dashboard_sections_skipped', 1);
+    return undefined;
+  }
   try {
     return await runObservedDatabaseTransaction(operation, () => tx.transaction(async (section) => {
       signal.throwIfAborted();
-      const remainingMs = Math.floor(deadline - performance.now());
-      if (remainingMs < 1) throw new Error('Dashboard request budget exhausted');
-      const timeoutMs = Math.min(sectionStatementTimeoutMs[operation], remainingMs);
+      const timeoutMs = Math.min(sectionStatementTimeoutMs[operation], Math.floor(deadline - performance.now()));
+      if (timeoutMs < 1) throw new DashboardBudgetExhausted();
       await section.execute(sql`SELECT set_config('statement_timeout', ${String(timeoutMs)}, true)`);
       return work(section);
     }));
-  } catch {
+  } catch (error) {
     signal.throwIfAborted();
-    recordRequestMetric('dashboard_sections_degraded', 1);
+    recordRequestMetric(degradedSectionMetric(error), 1);
     return undefined;
   }
 }

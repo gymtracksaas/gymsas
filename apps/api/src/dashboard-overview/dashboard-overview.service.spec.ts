@@ -7,6 +7,7 @@ import { RbacRolloutState } from '../authorization/rbac-rollout.js';
 import * as scopeModule from '../customer-domain/scope/customer-scope.js';
 import type { MembershipDeadlinesService } from '../membership-deadlines/membership-deadlines.service.js';
 import type { FinancialReadService } from '../payments/financial-read.service.js';
+import { setActiveTelemetryRuntime } from '../telemetry/telemetry.runtime.js';
 import { DashboardOverviewService, orderedDelivery } from './dashboard-overview.service.js';
 
 const ORGANIZATION = '00000000-0000-4000-8000-000000000001';
@@ -37,39 +38,70 @@ describe('DashboardOverviewService', () => {
     vi.restoreAllMocks();
   });
 
-  it('bounds each section statement by its own limit and the remaining request budget', async () => {
+  it('bounds each section statement by the controller deadline and attributes degraded sections by cause', async () => {
     vi.spyOn(scopeModule, 'resolveScope').mockResolvedValue({
       organizationId: ORGANIZATION, role: 'owner', siteIds: [], organizationStatus: 'active', permissions: new Set(),
     });
     let clock = 1_000;
     vi.spyOn(performance, 'now').mockImplementation(() => clock);
+    const metrics: string[] = [];
+    setActiveTelemetryRuntime({
+      reportUnexpectedError: () => undefined,
+      traceDatabaseOperation: (_operation, work) => work(() => undefined),
+      recordRequestMetric: (name) => { metrics.push(name); },
+    });
     const dialect = new PgDialect();
     const timeouts: unknown[] = [];
+    const budgets: unknown[] = [];
+    let savepoints = 0;
     const section = { execute: async (query: SQL) => { timeouts.push(dialect.sqlToQuery(query).params[0]); return []; } };
     const gate = {
-      withAllowedIdentityRead: async (_user: unknown, work: (tx: unknown) => Promise<unknown>) =>
-        work({ transaction: (inner: (tx: unknown) => Promise<unknown>) => inner(section) }),
+      withAllowedIdentityRead: async (_user: unknown, work: (tx: unknown) => Promise<unknown>, budget: unknown) => {
+        budgets.push(budget);
+        return work({ transaction: (inner: (tx: unknown) => Promise<unknown>) => { savepoints += 1; return inner(section); } });
+      },
     } as unknown as CredentialGateService;
-    const views: string[] = [];
+    const advance: Record<string, number> = { upcoming: 3_000, expired: 3_250 };
+    const failure: Record<string, Error | undefined> = {};
     const deadlines = {
       readPage: async (_tx: unknown, _scope: unknown, filter: { view: string }) => {
-        views.push(filter.view);
-        clock += filter.view === 'upcoming' ? 3_000 : 4_000;
+        clock += advance[filter.view] ?? 0;
+        const error = failure[filter.view];
+        if (error) throw error;
         return { items: [], hasMore: false };
       },
     } as unknown as MembershipDeadlinesService;
     const readSummary = vi.fn(async () => ({ total: 1 }));
     const service = new DashboardOverviewService(gate, RbacRolloutState.disabled(), deadlines, { readSummary } as unknown as FinancialReadService);
-    const written: object[] = [];
+    const read = async () => {
+      const written: object[] = [];
+      await service.read({ id: 'user' }, ORGANIZATION, '/dashboard-overview', new AbortController().signal, () => undefined, async (part) => {
+        written.push(part);
+      }, clock + 8_000);
+      return written;
+    };
+    try {
+      const healthy = await read();
+      expect(timeouts).toEqual(['2000', '2000', '750']);
+      expect(budgets[0]).toMatchObject({ statementTimeoutMs: 5_000, deadline: 8_000 });
+      expect(healthy.at(-1)).toEqual({ summary: { total: 1 } });
+      expect(metrics).toEqual([]);
 
-    await service.read({ id: 'user' }, ORGANIZATION, '/dashboard-overview', new AbortController().signal, () => undefined, async (part) => {
-      written.push(part);
-    });
-
-    expect(timeouts).toEqual(['2000', '2000', '750']);
-    expect(views).toEqual(['upcoming', 'expired']);
-    expect(readSummary).toHaveBeenCalledOnce();
-    expect(written.at(-1)).toEqual({ summary: { total: 1 } });
+      const databaseError = (message: string) => Object.assign(new Error('Failed query'), {
+        cause: Object.assign(new Error(message), { code: '57014' }),
+      });
+      failure.upcoming = databaseError('canceling statement due to statement timeout');
+      failure.expired = databaseError('canceling statement due to user request');
+      advance.expired = 5_000;
+      savepoints = 0;
+      const degraded = await read();
+      expect(degraded).toEqual([{ upcoming: null }, { expired: null }, { summary: null }]);
+      expect(savepoints).toBe(2);
+      expect(readSummary).toHaveBeenCalledOnce();
+      expect(metrics).toEqual(['dashboard_section_timeouts', 'dashboard_section_failures', 'dashboard_sections_skipped']);
+    } finally {
+      setActiveTelemetryRuntime(undefined);
+    }
   });
   it('commits the transaction without waiting for a slow reader and keeps section order', async () => {
     vi.spyOn(scopeModule, 'resolveScope').mockResolvedValue({

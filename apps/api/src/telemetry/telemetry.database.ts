@@ -14,7 +14,7 @@ export function isTransactionOperation(operation: DatabaseOperationName): operat
   return operation === 'identity_read' || operation === 'identity_write' || operation === 'anonymous_write';
 }
 
-function isDatabaseTimeout(error: unknown): boolean {
+export function isDatabaseTimeout(error: unknown): boolean {
   for (let depth = 0; depth < 8 && error instanceof Error; depth += 1) {
     const code = 'code' in error ? error.code : undefined;
     if (
@@ -56,7 +56,10 @@ export class RequestDatabaseWork {
     auth_jwks_refreshes: 0,
     auth_jwks_fetch_errors: 0,
     auth_jwks_fetch_ms: 0,
-    dashboard_sections_degraded: 0,
+    dashboard_section_timeouts: 0,
+    dashboard_section_failures: 0,
+    dashboard_sections_skipped: 0,
+    dashboard_deadline_exceeded: 0,
   };
   private attempts = 0;
   private completed = 0;
@@ -110,7 +113,10 @@ export class RequestDatabaseWork {
       auth_jwks_refreshes: this.totals.auth_jwks_refreshes,
       auth_jwks_fetch_errors: this.totals.auth_jwks_fetch_errors,
       auth_jwks_fetch_ms: roundMs(this.totals.auth_jwks_fetch_ms),
-      dashboard_sections_degraded: this.totals.dashboard_sections_degraded,
+      dashboard_section_timeouts: this.totals.dashboard_section_timeouts,
+      dashboard_section_failures: this.totals.dashboard_section_failures,
+      dashboard_sections_skipped: this.totals.dashboard_sections_skipped,
+      dashboard_deadline_exceeded: this.totals.dashboard_deadline_exceeded,
     };
   }
 }
