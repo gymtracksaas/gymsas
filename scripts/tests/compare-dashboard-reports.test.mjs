@@ -3,6 +3,8 @@ import test from 'node:test';
 
 import { compareReports, describeSeries, incompatibilities, median, percentile, summarize, warmRuns } from '../perf/compare-dashboard-reports.mjs';
 
+const captured = (value, second) => ({ ...value, provenance: { ...value.provenance, generated_at: `2026-12-16T00:00:${String(second).padStart(2, '0')}.000Z`, git_head: 'a'.repeat(40) } });
+
 const observation = (wall, verdict = 'complete') => ({ verdict, wall_ms: wall, cash_ms: wall / 2, first_section_ms: 10 });
 
 const report = (walls, failedWalls = []) => ({
@@ -111,13 +113,48 @@ test('three comparable runs per variant assess noise from the observed spread', 
   assert.equal(outside.exceeds_observed_noise, true);
 });
 
-test('zero measured variance is assessed as zero noise and flags any difference', () => {
-  const same = compareReports([reportOf([100]), reportOf([100]), reportOf([100])], [reportOf([100]), reportOf([100]), reportOf([100])], ['owner']).owner.wall;
+test('independent captures with identical timings are assessed as zero noise and flag any difference', () => {
+  const base = [1, 2, 3].map((second) => captured(reportOf([100]), second));
+  const same = compareReports(base, [4, 5, 6].map((second) => captured(reportOf([100]), second)), ['owner']).owner.wall;
   assert.equal(same.noise_status, 'assessed');
+  assert.equal(same.base.runs, 3);
   assert.equal(same.observed_noise_pct, 0);
   assert.equal(same.exceeds_observed_noise, false);
-  const different = compareReports([reportOf([100]), reportOf([100]), reportOf([100])], [reportOf([101]), reportOf([101]), reportOf([101])], ['owner']).owner.wall;
+  const different = compareReports(base, [4, 5, 6].map((second) => captured(reportOf([101]), second)), ['owner']).owner.wall;
   assert.equal(different.exceeds_observed_noise, true);
+});
+
+test('one capture supplied three times is a single run, never assessed noise', () => {
+  const once = captured(reportOf([100]), 1);
+  const result = summarize([once, once, once], [4, 5, 6].map((second) => captured(reportOf([150]), second)), ['owner'], {
+    base: ['/c/a.json', '/c/a.json', '/c/a.json'],
+  });
+  assert.equal(result.comparable, true);
+  assert.deepEqual(result.captures.distinct, { base: 1, candidate: 3 });
+  assert.deepEqual(result.captures.duplicates_ignored, ['base[1] duplicates base[0] (same file)', 'base[2] duplicates base[0] (same file)']);
+  assert.equal(result.comparison.owner.wall.base.runs, 1);
+  assert.equal(result.comparison.owner.wall.noise_status, 'insufficient_evidence');
+  assert.equal(result.comparison.owner.wall.exceeds_observed_noise, null);
+  assert.ok(result.comparison.owner.wall.change_pct.p95 > 40);
+});
+
+test('copies under other filenames and re-serialized captures are duplicates', () => {
+  const original = captured(reportOf([100, 120]), 1);
+  const reserialized = { ...captured(reportOf([100, 120]), 1), revision: 'relabelled' };
+  const result = summarize([original, structuredClone(original), reserialized], [4, 5, 6].map((second) => captured(reportOf([100]), second)), ['owner'], {
+    base: ['/c/a.json', '/c/b.json', '/c/c.json'],
+  });
+  assert.deepEqual(result.captures.duplicates_ignored, ['base[1] duplicates base[0] (identical content)', 'base[2] duplicates base[0] (same capture provenance)']);
+  assert.equal(result.comparison.owner.wall.noise_status, 'insufficient_evidence');
+});
+
+test('a capture reused across baseline and candidate makes the comparison incompatible', () => {
+  const shared = captured(reportOf([100]), 3);
+  const result = summarize([captured(reportOf([100]), 1), captured(reportOf([101]), 2), shared], [shared, captured(reportOf([99]), 4), captured(reportOf([98]), 5)], ['owner']);
+  assert.equal(result.comparable, false);
+  assert.ok(result.incompatibilities.includes('candidate[0] is the same capture as base[2] (identical content)'));
+  assert.equal(result.comparison.owner.wall.noise_status, 'incompatible');
+  assert.equal(result.comparison.owner.wall.candidate.runs, 2);
 });
 
 test('a missing measurement is reported and cannot be assessed', () => {
@@ -158,12 +195,18 @@ test('incompatible datasets, scales and servers are flagged instead of combined'
   assert.equal(result.comparison.owner.wall.noise_status, 'incompatible');
 });
 
-test('legacy captures stay comparable and keep their failed attempts', () => {
-  const result = compareReports([legacy(100, 120, 130, 2), legacy(100, 121, 131), legacy(100, 119, 129)], [legacy(100, 120, 130), legacy(100, 121, 131), legacy(100, 119, 129)], ['owner']).owner.wall;
+test('legacy captures without provenance stay comparable, are listed and keep their failed attempts', () => {
+  const base = [legacy(100, 120, 130, 2), legacy(100, 121, 131), legacy(100, 119, 129)];
+  const candidate = [legacy(100, 122, 132), legacy(100, 118, 128), legacy(100, 120, 131)];
+  const summary = summarize(base, candidate, ['owner']);
+  assert.equal(summary.captures.legacy_without_provenance.length, 6);
+  const result = summary.comparison.owner.wall;
   assert.equal(result.noise_status, 'assessed');
   assert.equal(result.base.failed, 2);
   assert.equal(result.exceeds_observed_noise, false);
   assert.equal(result.small_sample_p95, false);
+  const repeated = summarize([...base, legacy(100, 120, 130, 2)], candidate, ['owner']);
+  assert.deepEqual(repeated.captures.duplicates_ignored, ['base[3] duplicates base[0] (identical content)']);
 });
 
 test('a failed request never enters the success percentiles', () => {

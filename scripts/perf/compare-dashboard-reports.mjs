@@ -1,4 +1,5 @@
-import { readFileSync } from 'node:fs';
+import { createHash } from 'node:crypto';
+import { readFileSync, realpathSync } from 'node:fs';
 import { pathToFileURL } from 'node:url';
 
 const round = (value) => (value === null || value === undefined ? null : Math.round(value * 100) / 100);
@@ -103,6 +104,49 @@ export function describeSeries(runs) {
   };
 }
 
+function captureIdentity(report) {
+  const provenance = report?.provenance;
+  const generated = typeof provenance?.generated_at === 'string' ? provenance.generated_at : null;
+  return {
+    content: createHash('sha256').update(JSON.stringify(report)).digest('hex'),
+    run: generated ? [generated, provenance.git_head ?? '', report.site_clock?.start?.utc ?? ''].join('|') : null,
+  };
+}
+
+function sameCapture(left, right) {
+  if (left.path && right.path && left.path === right.path) return 'same file';
+  if (left.identity.content === right.identity.content) return 'identical content';
+  if (left.identity.run && left.identity.run === right.identity.run) return 'same capture provenance';
+  return null;
+}
+
+function captureSets(baseReports, candidateReports, paths = {}) {
+  const entries = (reports, group) => reports.map((report, index) => ({
+    label: `${group}[${index}]`, group, index, report, path: paths[group]?.[index] ?? null, identity: captureIdentity(report),
+  }));
+  const all = [...entries(baseReports, 'base'), ...entries(candidateReports, 'candidate')];
+  const duplicates = [];
+  const shared = [];
+  const kept = { base: [], candidate: [] };
+  for (const entry of all) {
+    const earlier = all.slice(0, all.indexOf(entry)).map((other) => [other, sameCapture(other, entry)]).find(([, reason]) => reason);
+    if (!earlier) {
+      kept[entry.group].push(entry.report);
+      continue;
+    }
+    const [other, reason] = earlier;
+    if (other.group === entry.group) duplicates.push(`${entry.label} duplicates ${other.label} (${reason})`);
+    else shared.push(`${entry.label} is the same capture as ${other.label} (${reason})`);
+  }
+  return {
+    base: kept.base,
+    candidate: kept.candidate,
+    duplicates,
+    shared,
+    legacy_without_provenance: all.filter((entry) => entry.identity.run === null).map((entry) => entry.label),
+  };
+}
+
 const comparableScale = ['members', 'payments', 'warmRuns', 'warmupRuns'];
 
 function fingerprint(report) {
@@ -116,8 +160,8 @@ function fingerprint(report) {
   };
 }
 
-export function incompatibilities(baseReports, candidateReports, actors) {
-  const problems = [];
+export function incompatibilities(baseReports, candidateReports, actors, paths = {}) {
+  const problems = [...captureSets(baseReports, candidateReports, paths).shared];
   const labelled = [...baseReports.map((report, index) => [`base[${index}]`, report]), ...candidateReports.map((report, index) => [`candidate[${index}]`, report])];
   if (labelled.length === 0) return ['no reports were supplied'];
   const [firstLabel, first] = labelled[0];
@@ -143,9 +187,10 @@ function change(base, candidate) {
   return round(((candidate - base) / base) * 100);
 }
 
-export function compareReports(baseReports, candidateReports, actors) {
+export function compareReports(suppliedBase, suppliedCandidate, actors, paths = {}) {
   const result = {};
-  const problems = incompatibilities(baseReports, candidateReports, actors);
+  const problems = incompatibilities(suppliedBase, suppliedCandidate, actors, paths);
+  const { base: baseReports, candidate: candidateReports } = captureSets(suppliedBase, suppliedCandidate, paths);
   for (const actor of actors) {
     result[actor] = {};
     for (const metric of ['cash', 'wall', 'first']) {
@@ -193,23 +238,34 @@ function reliability(reports) {
   });
 }
 
-export function summarize(baseReports, candidateReports, actors) {
-  const problems = incompatibilities(baseReports, candidateReports, actors);
+export function summarize(baseReports, candidateReports, actors, paths = {}) {
+  const problems = incompatibilities(baseReports, candidateReports, actors, paths);
+  const sets = captureSets(baseReports, candidateReports, paths);
   return {
     comparable: problems.length === 0,
     incompatibilities: problems,
+    captures: {
+      supplied: { base: baseReports.length, candidate: candidateReports.length },
+      distinct: { base: sets.base.length, candidate: sets.candidate.length },
+      duplicates_ignored: sets.duplicates,
+      legacy_without_provenance: sets.legacy_without_provenance,
+    },
     note: 'exceeds_observed_noise is a heuristic: the change in median run p95 compared with the largest observed (max-min)/median spread of run p95 across at least three runs per variant. It is not a statistical significance test. Percentiles are nearest-rank; with fewer than 20 samples per run a run p95 equals its maximum.',
-    comparison: compareReports(baseReports, candidateReports, actors),
-    reliability: { base: reliability(baseReports), candidate: reliability(candidateReports) },
+    comparison: compareReports(baseReports, candidateReports, actors, paths),
+    reliability: { base: reliability(sets.base), candidate: reliability(sets.candidate) },
   };
 }
 
 function load(list) {
-  return list.split(',').filter(Boolean).map((path) => JSON.parse(readFileSync(path, 'utf8')));
+  const paths = list.split(',').filter(Boolean).map((path) => realpathSync(path));
+  return { paths, reports: paths.map((path) => JSON.parse(readFileSync(path, 'utf8'))) };
 }
 
 function table(summaryResult) {
   const lines = ['| Actor | Metric | Base median p95 [min–max] | Candidate median p95 [min–max] | Change | Base abs max | Candidate abs max | Failed (base/cand) | Beyond noise |', '|---|---|---|---|---|---|---|---|---|'];
+  const { captures } = summaryResult;
+  lines.unshift(`Distinct captures: base ${captures.distinct.base} of ${captures.supplied.base}, candidate ${captures.distinct.candidate} of ${captures.supplied.candidate} (noise needs ${minimumRunsForNoise} per variant)`, '');
+  if (captures.duplicates_ignored.length) lines.unshift(`DUPLICATE CAPTURES IGNORED: ${captures.duplicates_ignored.join('; ')}`, '');
   if (!summaryResult.comparable) lines.unshift(`INCOMPATIBLE REPORTS: ${summaryResult.incompatibilities.join('; ')}`, '');
   for (const [actor, metrics] of Object.entries(summaryResult.comparison)) {
     for (const metric of ['cash', 'wall', 'first']) {
@@ -228,6 +284,8 @@ if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) 
     process.exit(2);
   }
   const actors = (args.actors ?? 'owner,site_restricted_summary_role').split(',');
-  const summaryResult = summarize(load(args.base), load(args.candidate), actors);
+  const base = load(args.base);
+  const candidate = load(args.candidate);
+  const summaryResult = summarize(base.reports, candidate.reports, actors, { base: base.paths, candidate: candidate.paths });
   process.stdout.write(args.format === 'json' ? `${JSON.stringify(summaryResult, null, 2)}\n` : `${table(summaryResult)}\n`);
 }
