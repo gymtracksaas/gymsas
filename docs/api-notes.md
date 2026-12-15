@@ -252,6 +252,17 @@ Owner-only routes (`Cache-Control: private, no-store`):
   planner chose the index for collector-filtered ledger pages and sorted every
   matching row instead of reading `payments_recorded_by_idx` in order. Ledger
   queries must not add that predicate. Measure with `pnpm perf:database`.
+- Cash-summary cost is planning plus per-row policy evaluation, not query
+  shape. Every RLS-protected reference expands its nested policy subplans at
+  plan time (about 16 ms per `app.payments` reference and about 32 ms for
+  `app.payment_reversals` in the disposable benchmark), so even a nearly empty
+  history spends about 100 ms planning per call. Execution then follows the rows
+  read inside the window: a few microseconds per row for the Owner and several
+  times that for a summary-granted custom role. Rewriting the group walk to one
+  `app.payments` reference and aggregating per local day cut Owner execution
+  about 15% but left planning and the end-to-end dashboard unchanged across
+  three paired runs at 10,000 and 100,000 payments, so it was not adopted.
+  Further gains need policy or index work, not another query shape.
 - Cash receipts get their `id` from the API and are inserted without
   `RETURNING`, which would add the `app.payments` SELECT policies to the
   insert. The response uses the transaction time of the created period, which
