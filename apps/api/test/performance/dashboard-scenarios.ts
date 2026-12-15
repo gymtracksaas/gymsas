@@ -418,6 +418,7 @@ export async function measureDashboardLifecycle(context: DashboardContext) {
     const dashboard = dashboardFor(database);
     const warm: Record<string, { observations: Observation[]; summary: ReturnType<typeof summarizeObservations> }> = {};
     const references = new Map<string, string>();
+    const delivered: Record<string, object[]> = {};
     for (const actor of dashboardActors) {
       for (let run = 0; run < scale.warmupRuns; run += 1) await runDashboard(dashboard, actor);
       const observations: Observation[] = [];
@@ -429,10 +430,11 @@ export async function measureDashboardLifecycle(context: DashboardContext) {
       if (last) {
         verification.push(await verifyRun(admin, actor, last));
         if (last.verdict === 'complete') references.set(actor.name, digest(last));
+        delivered[actor.name] = last.sections;
       }
       warm[actor.name] = { observations, summary: summarizeObservations(observations) };
     }
-    return { dataset, cold, warm, verification, references: Object.fromEntries(references) };
+    return { dataset, cold, warm, verification, references: Object.fromEntries(references), delivered };
   } finally {
     setActiveTelemetryRuntime(undefined);
   }

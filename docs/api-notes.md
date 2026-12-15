@@ -252,17 +252,29 @@ Owner-only routes (`Cache-Control: private, no-store`):
   planner chose the index for collector-filtered ledger pages and sorted every
   matching row instead of reading `payments_recorded_by_idx` in order. Ledger
   queries must not add that predicate. Measure with `pnpm perf:database`.
-- Cash-summary cost is planning plus per-row policy evaluation, not query
-  shape. Every RLS-protected reference expands its nested policy subplans at
-  plan time (about 16 ms per `app.payments` reference and about 32 ms for
-  `app.payment_reversals` in the disposable benchmark), so even a nearly empty
-  history spends about 100 ms planning per call. Execution then follows the rows
-  read inside the window: a few microseconds per row for the Owner and several
-  times that for a summary-granted custom role. Rewriting the group walk to one
-  `app.payments` reference and aggregating per local day cut Owner execution
-  about 15% but left planning and the end-to-end dashboard unchanged across
-  three paired runs at 10,000 and 100,000 payments, so it was not adopted.
-  Further gains need policy or index work, not another query shape.
+- Cash-summary cost, as measured with `pnpm perf:database` (disposable
+  PostgreSQL 17, 2 vCPU, service level only): on a nearly empty history the
+  `summaryRows` statement spends about 100 ms planning and a few ms executing;
+  at 100,000 payments (about 10,000 in the window) planning is unchanged and
+  execution is about 115 ms (Owner) and 200 ms (site-restricted summary role);
+  with 40,000 window rows execution is about 430 ms and 700 ms and the
+  restricted cash-summary p95 reaches about 1.1 s. Planning appears to scale with
+  the number of `app.payments` references, since single-reference shapes halve it,
+  and execution with the rows read through the `payments_staff_select` policy.
+  A disposable-only sizing run that removed the `membership_periods` EXISTS
+  conjunct from that policy cut planning about 44% and execution about 45%
+  (Owner) and 52% (restricted) at 40,000 window rows. It is a measured upper bound,
+  not a safe change: that conjunct also enforces `periods.read` visibility, so
+  changing it is policy work with its own security review. Query rewrites
+  tested without a migration did not give a verified end-to-end gain: a seed-row
+  group walk with daily grain, a single materialized scoped relation, the same
+  relation inlined, a single-pass grouped aggregate and merged window reads.
+  The single-relation shapes halve planning but read the whole history through the
+  policy, so execution grows with history (10,000 payments: planning 103 to 49 ms,
+  Owner execution 24 to 65 ms); merged window reads left planning unchanged and
+  raised execution 62% (Owner) and 110% (restricted) at 100,000 payments. These
+  results come from one to three runs per tier on a shared host and do not
+  establish hosted behavior.
 - Cash receipts get their `id` from the API and are inserted without
   `RETURNING`, which would add the `app.payments` SELECT policies to the
   insert. The response uses the transaction time of the created period, which
