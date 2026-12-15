@@ -1,9 +1,10 @@
-import { createHash } from 'node:crypto';
 import { readFileSync, writeFileSync } from 'node:fs';
 import { cpus, loadavg, totalmem } from 'node:os';
 import { dirname, join } from 'node:path';
 
 import { compareDrivers } from './compare-drivers.js';
+import { dashboardPlanTargets, measureDashboard, measureDashboardStatements, seedDashboardActors } from './dashboard-scenarios.js';
+import { compactPlan, deterministicId, roundMs, summary } from './perf-stats.js';
 import { ConfigService } from '@nestjs/config';
 
 import type { AuthenticatedUser } from '../../src/auth/auth-user.js';
@@ -37,11 +38,6 @@ function positive(name: string, fallback: number): number {
 const { atlas, atlasOwner, atlasManager, dualUser, atlasOne, atlasTwo } = customerFixture;
 const owner: AuthenticatedUser = { id: atlasOwner };
 const manager: AuthenticatedUser = { id: atlasManager };
-
-function deterministicId(seed: string): string {
-  const hex = createHash('md5').update(seed).digest('hex');
-  return `${hex.slice(0, 8)}-${hex.slice(8, 12)}-4${hex.slice(13, 16)}-a${hex.slice(17, 20)}-${hex.slice(20)}`;
-}
 
 const firstPeriodId = deterministicId('perf-period:1');
 
@@ -112,26 +108,6 @@ function timedTelemetry() {
       phases = { admission: [], acquire: [], finish: [] };
       return counted;
     },
-  };
-}
-
-function percentile(sorted: number[], quantile: number): number {
-  const index = Math.min(sorted.length - 1, Math.ceil(quantile * sorted.length) - 1);
-  return roundMs(sorted[Math.max(0, index)]);
-}
-
-function roundMs(value: number): number {
-  return Math.round(value * 100) / 100;
-}
-
-function summary(values: number[]) {
-  if (values.length === 0) return { samples: 0, p50_ms: null, p95_ms: null, max_ms: null };
-  const sorted = [...values].sort((left, right) => left - right);
-  return {
-    samples: sorted.length,
-    p50_ms: percentile(sorted, 0.5),
-    p95_ms: percentile(sorted, 0.95),
-    max_ms: roundMs(sorted[sorted.length - 1]),
   };
 }
 
@@ -335,6 +311,28 @@ async function serverFacts(harness: CustomerPostgresHarness) {
   return Object.fromEntries(settings.map((row) => [row.name, row.setting]));
 }
 
+type PlanTarget = { name: string; run: (database: DatabaseService) => Promise<unknown> };
+
+const planTargets: PlanTarget[] = [
+  ...scenarios.map((scenario): PlanTarget => ({
+    name: scenario.name,
+    run: (database) => scenario.run(new FinancialReadService(database, RbacRolloutState.disabled())),
+  })),
+  ...dashboardPlanTargets,
+];
+
+function misestimates(plan: string) {
+  const nodes = [...plan.matchAll(/^\s*(?:->\s+)?(.+?)\s+\(cost=[\d.]+\.\.[\d.]+ rows=(\d+) width=\d+\) \(actual time=[\d.]+\.\.[\d.]+ rows=([\d.]+) loops=(\d+)\)/gm)]
+    .map(([, node, estimated, actual, loops]) => ({
+      node: node.slice(0, 90), estimated: Number(estimated), actual: Number(actual), loops: Number(loops),
+    }));
+  return nodes
+    .map((node) => ({ ...node, ratio: Math.max(node.estimated, node.actual, 1) / Math.max(Math.min(node.estimated, node.actual), 1) }))
+    .filter((node) => node.ratio >= 10 && Math.max(node.estimated, node.actual) >= 100)
+    .sort((left, right) => right.ratio - left.ratio)
+    .slice(0, 6);
+}
+
 async function explainPlans(harness: CustomerPostgresHarness) {
   const { admin } = harness;
   const [{ data_directory: dataDirectory }] = await admin<{ data_directory: string }[]>`SHOW data_directory`;
@@ -356,15 +354,16 @@ async function explainPlans(harness: CustomerPostgresHarness) {
     execution_ms: number;
     buffers: Record<string, number>;
     slowest_plan: string;
+    cash_summary_plan?: string;
+    misestimates: ReturnType<typeof misestimates>;
   }> = {};
   try {
-    const service = new FinancialReadService(database, RbacRolloutState.disabled());
-    for (const scenario of scenarios) {
-      await scenario.run(service);
+    for (const scenario of planTargets) {
+      await scenario.run(database);
       await admin`SELECT pg_stat_statements_reset()`;
       const before = readFileSync(log, 'utf8').length;
       const started = performance.now();
-      await scenario.run(service);
+      await scenario.run(database);
       const wall = performance.now() - started;
       const entries = readFileSync(log, 'utf8').slice(before).split(/\n(?=\S+ \S+ \S+ \[\d+\] LOG:)/)
         .map((entry) => ({ entry, duration: Number(/duration: ([\d.]+) ms/.exec(entry)?.[1] ?? 0) }))
@@ -379,13 +378,16 @@ async function explainPlans(harness: CustomerPostgresHarness) {
       if (scenario.name.startsWith('ledger.')) {
         expect(entries.some(({ entry }) => entry.includes('payments_summary_collector_groups_idx'))).toBe(false);
       }
+      const cashSummary = entries.find(({ entry }) => entry.includes('collector_groups'));
       plans[scenario.name] = {
         wall_ms: roundMs(wall),
         statements: entries.length,
         planning_ms: roundMs(Number(totals.planning)),
         execution_ms: roundMs(Number(totals.execution)),
         buffers: { hit: totals.hit, read: totals.read, dirtied: totals.dirtied, written: totals.written },
-        slowest_plan: (slowest?.entry ?? '').slice(0, 4_000),
+        slowest_plan: compactPlan(slowest?.entry ?? '').slice(0, 12_000),
+        ...(cashSummary ? { cash_summary_plan: compactPlan(cashSummary.entry).slice(0, 24_000) } : {}),
+        misestimates: misestimates(entries.map(({ entry }) => entry).join('\n')),
       };
     }
   } finally {
@@ -446,6 +448,8 @@ describe('database performance baseline', () => {
     try {
       const seedStarted = performance.now();
       await seed(harness.admin);
+      await seedDashboardActors(harness.admin, anchor);
+      await harness.admin`ANALYZE`;
       const seeded = Math.round(performance.now() - seedStarted);
       const [counts] = await harness.admin<{
         payments: string;
@@ -475,10 +479,12 @@ describe('database performance baseline', () => {
         dataset: counts,
         seed_ms: seeded,
         measurements: await measureWarm(harness),
+        dashboard: await measureDashboard(harness.database, () => runtimeDatabase(harness), scale),
         cold: await measureCold(harness),
         contention: await measureContention(harness),
-        drivers: await compareDrivers(harness, scale),
+        drivers: process.env.GYMTRACK_PERF_DRIVERS === '0' ? {} : await compareDrivers(harness, scale),
         plans: process.env.GYMTRACK_PERF_PLANS === '0' ? {} : await explainPlans(harness),
+        dashboard_statements: process.env.GYMTRACK_PERF_PLANS === '0' ? {} : await measureDashboardStatements(harness.admin, harness.database, scale.warmRuns),
         write_plans: process.env.GYMTRACK_PERF_PLANS === '0' ? {} : await measureRegisterWrites(harness),
       };
       const output = process.env.GYMTRACK_PERF_OUTPUT;
@@ -488,6 +494,11 @@ describe('database performance baseline', () => {
         expect(report.cold[name as keyof typeof report.cold].cold_ms).toBeGreaterThan(0);
       }
       expect(Number(report.dataset.members)).toBeGreaterThanOrEqual(scale.members);
+      for (const actor of Object.values(report.dashboard.warm) as { incomplete_or_failed: number; result_digests: number }[]) {
+        expect(actor.incomplete_or_failed).toBe(0);
+        expect(actor.result_digests).toBe(1);
+      }
+      expect(report.dashboard.contention.cross_actor_result_mismatches).toBe(0);
       for (const measurement of Object.values(report.measurements)) {
         expect((measurement as { warm: { samples: number } }).warm.samples).toBe(scale.warmRuns);
       }
