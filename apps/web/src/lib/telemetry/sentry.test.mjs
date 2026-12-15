@@ -59,6 +59,71 @@ test("route normalizer covers exactly the real App Router routes and never retur
   for (const [input, expected] of cases) assert.equal(routeTemplate(input, origin), expected, String(input));
 });
 
+test("route attribution survives encoded, relative, protocol-relative and malformed inputs across pageload, navigation, fetch and server actions", () => {
+  const origin = "https://app.gymtrack.test";
+  const id = "8c1f9f0e-4b5a-4c1e-9f3e-2d7a1b6c0e55";
+  const current = `${origin}/dashboard/members/${id}?q=Fatima`;
+  const cases = [
+    [`${origin}/dashboard`, "/dashboard"],
+    [`/dashboard/memberships/${id}?tab=history`, "/dashboard/memberships/[membershipId]"],
+    [`/dashboard/deadlines#row-PRIVATE`, "/dashboard/deadlines"],
+    ["?q=PRIVATE-0612345678", "/dashboard/members/[memberId]"],
+    ["#PRIVATE-token", "/dashboard/members/[memberId]"],
+    [`${id}/edit`, "/dashboard/members/[memberId]/edit"],
+    [`${origin}/dashboard/%6Dembers/new`, "/dashboard/members/new"],
+    [`${origin}/dashboard/members/PRIVATE%40example.test`, "/dashboard/members/[memberId]"],
+    [`${origin}/dashboard/members/%E0%A4%A`, "unknown_route"],
+    [`${origin}/dashboard/members/%2F`, "/dashboard/members/[memberId]"],
+    ["//evil.example/dashboard/members", "external_request"],
+    ["//app.gymtrack.test/dashboard/plans", "/dashboard/plans"],
+    ["http://app.gymtrack.test/dashboard", "external_request"],
+    ["mailto:PRIVATE@example.test", "external_request"],
+    ["javascript:alert(1)", "external_request"],
+    ["http://[invalid", "unknown_route"],
+    ["", "unknown_route"],
+  ];
+  for (const [input, expected] of cases) assert.equal(routeTemplate(input, origin, current), expected, String(input));
+  assert.equal(routeTemplate("?q=PRIVATE", origin), "/", "without a current page a relative query resolves against the origin");
+  assert.equal(routeTemplate("?q=PRIVATE", origin, "https://evil.example/dashboard/members/new"), "/", "a foreign current page is ignored");
+  assert.equal(routeTemplate("?q=PRIVATE", origin, "not a url"), "unknown_route");
+});
+
+test("scrubbed spans for navigation, fetch and server actions serialize only route templates", (t) => {
+  const origin = "https://app.gymtrack.test";
+  const id = "8c1f9f0e-4b5a-4c1e-9f3e-2d7a1b6c0e55";
+  const secret = "PRIVATE-fatima@example.test";
+  const priorLocation = Object.getOwnPropertyDescriptor(globalThis, "location");
+  Object.defineProperty(globalThis, "location", { value: { origin, href: `${origin}/dashboard/members/new?name=${secret}` }, configurable: true });
+  t.after(() => priorLocation ? Object.defineProperty(globalThis, "location", priorLocation) : delete globalThis.location);
+  const base = { trace_id: "a".repeat(32), span_id: "b".repeat(16), start_timestamp: 1, end_timestamp: 2, status: "ok", is_segment: false };
+  const http = (method, url) => scrubSpan({ ...base, name: `${method} ${url}`, attributes: {
+    "sentry.op": "http.client", "http.request.method": method, "url.full": url, "http.query": `name=${secret}`, "http.fragment": secret,
+    "server.address": "app.gymtrack.test", "next.action": secret, "http.request.header.next_action": secret,
+  } });
+  const serverAction = http("POST", `${origin}/dashboard/members/new?name=${secret}`);
+  const relativeAction = http("POST", `?name=${secret}`);
+  const memberFetch = http("GET", `/dashboard/members/${encodeURIComponent(secret)}#${secret}`);
+  const foreign = http("GET", `//${secret.split("@")[1]}/${secret}`);
+  assert.equal(serverAction.name, "POST /dashboard/members/new");
+  assert.equal(relativeAction.name, "POST /dashboard/members/new");
+  assert.equal(memberFetch.name, "GET /dashboard/members/[memberId]");
+  assert.equal(foreign.name, "GET external_request");
+  for (const span of [serverAction, relativeAction, memberFetch, foreign]) {
+    assert.deepEqual(span.attributes, { "sentry.op": "http.client", "http.request.method": span.name.split(" ")[0] });
+  }
+  const navigation = scrubSpan({ ...base, name: `/dashboard/members/${secret}`, is_segment: true, attributes: {
+    "sentry.op": "navigation", "url.template": `/dashboard/members/${secret}`, "sentry.segment.name": "/dashboard/members/[memberId]",
+    "sentry.transaction": `/dashboard/members/${secret}`, "navigation.type": "router.push",
+  } });
+  assert.equal(navigation.name, "unknown_route");
+  assert.deepEqual(navigation.attributes, {
+    "sentry.op": "navigation", "url.template": "unknown_route", "sentry.segment.name": "/dashboard/members/[memberId]",
+    "sentry.transaction": "unknown_route", "navigation.type": "router.push",
+  });
+  const serialized = JSON.stringify([serverAction, relativeAction, memberFetch, foreign, navigation]);
+  for (const marker of ["PRIVATE", "fatima", "example.test", "%40", "name="]) assert.equal(serialized.includes(marker), false, marker);
+});
+
 test("errors are classified into a fixed enum before the message is withheld", () => {
   for (const code of [418, 419, 422, 423, 425]) {
     assert.equal(classifyError("Error", `Minified React error #${code}; visit https://react.dev/errors/${code}`, true), "hydration");
