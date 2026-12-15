@@ -120,7 +120,7 @@ const rolloutJobs = [
   'prod-promote-and-record',
 ];
 const expectedJobsByWorkflow = {
-  'protected-branch-validation': [...validationJobs, 'validation-gate', ...rolloutJobs],
+  'protected-branch-validation': [...validationJobs, 'validation-gate', 'prod-rollout'],
 };
 
 test('the actual workflow matches the explicit main-only job-set contract exactly', () => {
@@ -131,14 +131,17 @@ test('the actual workflow matches the explicit main-only job-set contract exactl
   const actualJobs = jobNamesOf(circle.workflows['protected-branch-validation']).sort();
   assert.deepEqual(actualJobs, [...expectedJobsByWorkflow['protected-branch-validation']].sort());
   assert.equal(new Set(actualJobs).size, actualJobs.length);
+  const groupJobs = jobNamesOf(circle['job-groups']['prod-rollout']).sort();
+  assert.deepEqual(groupJobs, [...rolloutJobs].sort());
   assert.deepEqual(
     Object.keys(circle.jobs).sort(),
-    [...expectedJobsByWorkflow['protected-branch-validation']].sort(),
+    [...validationJobs, 'validation-gate', ...rolloutJobs].sort(),
   );
 });
 
-test('validation-gate requires all validation jobs and gates the sequential rollout chain', () => {
+test('validation-gate requires all validation jobs and gates the serialized rollout chain', () => {
   const workflow = circle.workflows['protected-branch-validation'];
+  const rolloutGroup = circle['job-groups']['prod-rollout'];
   assert.deepEqual(circle.jobs['validation-gate'], { type: 'no-op' });
 
   const gateParams = parametersOf(workflow, 'validation-gate');
@@ -154,15 +157,18 @@ test('validation-gate requires all validation jobs and gates the sequential roll
       `${job} must never consume or write caches on main`);
   }
 
-  assert.deepEqual(parametersOf(workflow, 'prod-tag-and-sql'), {
-    context: 'gymtrack-prod-release',
+  assert.deepEqual(parametersOf(workflow, 'prod-rollout'), {
+    'serial-group': 'gymtrack-prod-release',
     requires: ['validation-gate'],
   });
-  assert.deepEqual(parametersOf(workflow, 'prod-stage-and-smoke'), {
+  assert.deepEqual(parametersOf(rolloutGroup, 'prod-tag-and-sql'), {
+    context: 'gymtrack-prod-release',
+  });
+  assert.deepEqual(parametersOf(rolloutGroup, 'prod-stage-and-smoke'), {
     context: 'gymtrack-prod-release',
     requires: ['prod-tag-and-sql'],
   });
-  assert.deepEqual(parametersOf(workflow, 'prod-promote-and-record'), {
+  assert.deepEqual(parametersOf(rolloutGroup, 'prod-promote-and-record'), {
     context: 'gymtrack-prod-release',
     requires: ['prod-stage-and-smoke'],
   });

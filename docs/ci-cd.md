@@ -5,7 +5,7 @@ skipped pipelines disallowed. Native GitLab jobs are disabled
 ([.gitlab-ci.yml](../.gitlab-ci.yml)). Validation and release execution are split by branch:
 
 - **Feature branches & `develop`:** GitHub Actions + managed runners (Avrea or Blacksmith, [full GitHub validation](#full-github-validation)) via `pnpm ci:run`.
-- **`main` (production releases):** CircleCI only ([.circleci/config.yml](../.circleci/config.yml)), triggered exclusively on `main` push by a `main`-filtered GitLab webhook and CircleCI trigger filter. After `validation-gate` passes, CircleCI runs the automated production rollout (`prod-tag-and-sql` → `prod-stage-and-smoke` → `prod-promote-and-record`) using the isolated `gymtrack-prod-release` context.
+- **`main` (production releases):** CircleCI only ([.circleci/config.yml](../.circleci/config.yml)), triggered exclusively on `main` push by a `main`-filtered GitLab webhook and CircleCI trigger filter. After `validation-gate` passes, CircleCI runs the automated production rollout (`prod-rollout` job group: `prod-tag-and-sql` → `prod-stage-and-smoke` → `prod-promote-and-record`) atomically under `serial-group: gymtrack-prod-release` using the isolated `gymtrack-prod-release` context.
 
 ## Full GitHub validation
 
@@ -39,7 +39,8 @@ validation) on its `2-vcpu` x64 runner (`avrea-ubuntu-24.04-2-vcpu` or
 conditional migration catalog check that absorbed `candidate-catalog`) on Avrea
 `1-vcpu` (`avrea-ubuntu-24.04-1-vcpu`) or Blacksmith `2-vcpu`
 (`blacksmith-2vcpu-ubuntu-2604`), and `member-browser-validation` (4 shards on
-`2-vcpu`, with E2E lint/typecheck and Auth/API smoke on Shard 3 for balanced
+`2-vcpu` using duration-weighted file-level sharding in `scripts/qa/run-journeys.mjs`,
+with E2E lint/typecheck and Auth/API smoke on Shard 3 for balanced
 wall-clock). Browser shards reuse the validated `.next` and `apps/api/dist`
 builds (`retention-days: 1`) from the same run. Content-addressed `pnpm-v4`
 caches are keyed by architecture and lockfile hash (pruned on miss) so
