@@ -10,8 +10,14 @@ export function percentile(values, quantile) {
 }
 
 export function median(values) {
-  return values.length === 0 ? null : percentile(values, 0.5);
+  if (values.length === 0) return null;
+  const sorted = [...values].sort((left, right) => left - right);
+  const middle = sorted.length / 2;
+  return sorted.length % 2 === 1 ? sorted[Math.floor(middle)] : (sorted[middle - 1] + sorted[middle]) / 2;
 }
+
+export const minimumRunsForNoise = 3;
+export const nearestRankMaximumBelow = 20;
 
 const acceptable = new Set(['complete', 'expected_denial']);
 
@@ -20,6 +26,7 @@ function warmRunFromObservations(observations, field) {
   const values = good.map((entry) => entry[field]);
   return {
     attempts: observations.length,
+    samples: values.length,
     successful: observations.filter((entry) => acceptable.has(entry.verdict)).length,
     p50: percentile(values, 0.5),
     p95: percentile(values, 0.95),
@@ -36,6 +43,7 @@ function legacyRun(warm, metric) {
   if (!timing) return null;
   return {
     attempts: warm.samples,
+    samples: warm.samples - warm.incomplete_or_failed,
     successful: warm.samples - warm.incomplete_or_failed,
     p50: timing.p50_ms,
     p95: timing.p95_ms,
@@ -69,25 +77,65 @@ export function describeSeries(runs) {
   const maxima = usable.map((run) => run.max).filter((value) => value !== null);
   const pooled = usable.flatMap((run) => run.values);
   const failed = usable.flatMap((run) => run.failedValues);
+  const sampleCounts = usable.map((run) => run.samples);
   const medianP95 = median(p95s);
   return {
     runs: usable.length,
+    missing_runs: runs.length - usable.length,
     attempts: usable.reduce((sum, run) => sum + run.attempts, 0),
     successful: usable.reduce((sum, run) => sum + run.successful, 0),
     failed: usable.reduce((sum, run) => sum + run.attempts - run.successful, 0),
+    samples_per_run: sampleCounts,
+    unequal_samples: new Set(sampleCounts).size > 1,
+    p95_equals_max_in_runs: sampleCounts.filter((count) => count < nearestRankMaximumBelow).length,
     run_p50: p50s.map(round),
     run_p95: p95s.map(round),
     median_run_p50: round(median(p50s)),
     median_run_p95: round(medianP95),
     min_run_p95: round(p95s.length ? Math.min(...p95s) : null),
     max_run_p95: round(p95s.length ? Math.max(...p95s) : null),
-    p95_spread_pct: medianP95 ? round(((Math.max(...p95s) - Math.min(...p95s)) / medianP95) * 100) : null,
+    p95_spread_pct: p95s.length >= minimumRunsForNoise && medianP95 ? round(((Math.max(...p95s) - Math.min(...p95s)) / medianP95) * 100) : null,
     absolute_max: round(maxima.length ? Math.max(...maxima) : null),
     pooled_p50: round(percentile(pooled, 0.5)),
     pooled_p95: round(percentile(pooled, 0.95)),
     pooled_samples: pooled.length,
     failed_latency: failed.length ? { samples: failed.length, p50: round(percentile(failed, 0.5)), max: round(Math.max(...failed)) } : null,
   };
+}
+
+const comparableScale = ['members', 'payments', 'warmRuns', 'warmupRuns'];
+
+function fingerprint(report) {
+  const scale = report.scale ?? {};
+  return {
+    dataset: report.profile ?? report.dashboard?.dataset ?? null,
+    profile_definition: report.profile_definition ? JSON.stringify(report.profile_definition) : null,
+    scale: JSON.stringify(Object.fromEntries(comparableScale.filter((key) => scale[key] !== undefined).map((key) => [key, scale[key]]))),
+    postgres: report.provenance?.postgres_version ?? report.server?.version ?? null,
+    cpus: report.provenance?.host_resources?.cpus ?? report.host?.cpus ?? null,
+  };
+}
+
+export function incompatibilities(baseReports, candidateReports, actors) {
+  const problems = [];
+  const labelled = [...baseReports.map((report, index) => [`base[${index}]`, report]), ...candidateReports.map((report, index) => [`candidate[${index}]`, report])];
+  if (labelled.length === 0) return ['no reports were supplied'];
+  const [firstLabel, first] = labelled[0];
+  const reference = fingerprint(first);
+  for (const [label, report] of labelled.slice(1)) {
+    const current = fingerprint(report);
+    for (const key of Object.keys(reference)) {
+      if (reference[key] !== null && current[key] !== null && reference[key] !== current[key]) {
+        problems.push(`${label} differs from ${firstLabel} in ${key}: ${current[key]} vs ${reference[key]}`);
+      }
+    }
+  }
+  for (const [label, report] of labelled) {
+    for (const actor of actors) {
+      if (!report.dashboard?.warm?.[actor]) problems.push(`${label} has no warm measurements for ${actor}`);
+    }
+  }
+  return problems;
 }
 
 function change(base, candidate) {
@@ -97,19 +145,27 @@ function change(base, candidate) {
 
 export function compareReports(baseReports, candidateReports, actors) {
   const result = {};
+  const problems = incompatibilities(baseReports, candidateReports, actors);
   for (const actor of actors) {
     result[actor] = {};
     for (const metric of ['cash', 'wall', 'first']) {
       const base = describeSeries(baseReports.map((report) => warmRuns(report, actor, metric)));
       const candidate = describeSeries(candidateReports.map((report) => warmRuns(report, actor, metric)));
-      const noise = Math.max(base.p95_spread_pct ?? 0, candidate.p95_spread_pct ?? 0);
       const p50Change = change(base.median_run_p50, candidate.median_run_p50);
       const p95Change = change(base.median_run_p95, candidate.median_run_p95);
+      let noiseStatus = 'assessed';
+      if (problems.length > 0) noiseStatus = 'incompatible';
+      else if (base.runs < minimumRunsForNoise || candidate.runs < minimumRunsForNoise
+        || base.p95_spread_pct === null || candidate.p95_spread_pct === null) noiseStatus = 'insufficient_evidence';
+      const noise = noiseStatus === 'assessed' ? Math.max(base.p95_spread_pct, candidate.p95_spread_pct) : null;
       result[actor][metric] = {
         base,
         candidate,
         change_pct: { p50: p50Change, p95: p95Change, absolute_max: change(base.absolute_max, candidate.absolute_max) },
-        exceeds_observed_noise: p95Change !== null && Math.abs(p95Change) > noise,
+        noise_status: noiseStatus,
+        observed_noise_pct: noise,
+        exceeds_observed_noise: noiseStatus === 'assessed' && p95Change !== null ? Math.abs(p95Change) > noise : null,
+        small_sample_p95: base.p95_equals_max_in_runs > 0 || candidate.p95_equals_max_in_runs > 0,
       };
     }
     const statements = {};
@@ -138,7 +194,14 @@ function reliability(reports) {
 }
 
 export function summarize(baseReports, candidateReports, actors) {
-  return { comparison: compareReports(baseReports, candidateReports, actors), reliability: { base: reliability(baseReports), candidate: reliability(candidateReports) } };
+  const problems = incompatibilities(baseReports, candidateReports, actors);
+  return {
+    comparable: problems.length === 0,
+    incompatibilities: problems,
+    note: 'exceeds_observed_noise is a heuristic: the change in median run p95 compared with the largest observed (max-min)/median spread of run p95 across at least three runs per variant. It is not a statistical significance test. Percentiles are nearest-rank; with fewer than 20 samples per run a run p95 equals its maximum.',
+    comparison: compareReports(baseReports, candidateReports, actors),
+    reliability: { base: reliability(baseReports), candidate: reliability(candidateReports) },
+  };
 }
 
 function load(list) {
@@ -147,11 +210,12 @@ function load(list) {
 
 function table(summaryResult) {
   const lines = ['| Actor | Metric | Base median p95 [min–max] | Candidate median p95 [min–max] | Change | Base abs max | Candidate abs max | Failed (base/cand) | Beyond noise |', '|---|---|---|---|---|---|---|---|---|'];
+  if (!summaryResult.comparable) lines.unshift(`INCOMPATIBLE REPORTS: ${summaryResult.incompatibilities.join('; ')}`, '');
   for (const [actor, metrics] of Object.entries(summaryResult.comparison)) {
     for (const metric of ['cash', 'wall', 'first']) {
       const row = metrics[metric];
       const range = (series) => `${series.median_run_p95} [${series.min_run_p95}–${series.max_run_p95}]`;
-      lines.push(`| ${actor} | ${metric} | ${range(row.base)} | ${range(row.candidate)} | ${row.change_pct.p95}% | ${row.base.absolute_max} | ${row.candidate.absolute_max} | ${row.base.failed}/${row.candidate.failed} | ${row.exceeds_observed_noise ? 'yes' : 'no'} |`);
+      lines.push(`| ${actor} | ${metric} | ${range(row.base)} | ${range(row.candidate)} | ${row.change_pct.p95}% | ${row.base.absolute_max} | ${row.candidate.absolute_max} | ${row.base.failed}/${row.candidate.failed} | ${row.exceeds_observed_noise === null ? row.noise_status : row.exceeds_observed_noise ? 'yes' : 'no'}${row.small_sample_p95 ? ' (p95=max)' : ''} |`);
     }
   }
   return lines.join('\n');

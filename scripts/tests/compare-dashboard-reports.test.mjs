@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 
-import { compareReports, describeSeries, median, percentile, warmRuns } from '../perf/compare-dashboard-reports.mjs';
+import { compareReports, describeSeries, incompatibilities, median, percentile, summarize, warmRuns } from '../perf/compare-dashboard-reports.mjs';
 
 const observation = (wall, verdict = 'complete') => ({ verdict, wall_ms: wall, cash_ms: wall / 2, first_section_ms: 10 });
 
@@ -34,6 +34,15 @@ test('percentiles use nearest rank from individual measurements', () => {
   assert.equal(percentile([1, 2, 3, 4, 5, 6, 7, 8, 9, 10], 0.95), 10);
   assert.equal(percentile([], 0.5), null);
   assert.equal(median([3, 1, 2]), 2);
+});
+
+test('the median is conventional for empty, odd and even samples', () => {
+  assert.equal(median([]), null);
+  assert.equal(median([7]), 7);
+  assert.equal(median([100, 300]), 200);
+  assert.equal(median([4, 1, 3, 2]), 2.5);
+  assert.equal(median([5, 5, 5, 5]), 5);
+  assert.equal(percentile([100, 300], 0.5), 100);
 });
 
 test('absolute maximum is the largest observation, not the median of run maxima', () => {
@@ -74,4 +83,93 @@ test('failed legacy attempts count against reliability', () => {
   const series = describeSeries([warmRuns(legacy(100, 120, 130, 3), 'owner', 'cash')]);
   assert.equal(series.failed, 3);
   assert.equal(series.successful, 27);
+});
+
+const reportOf = (walls, extra = {}) => ({ ...report(walls), ...extra });
+
+test('a single run per variant is insufficient evidence, never zero noise', () => {
+  const result = compareReports([reportOf([100, 100, 100])], [reportOf([101, 101, 101])], ['owner']).owner.wall;
+  assert.equal(result.noise_status, 'insufficient_evidence');
+  assert.equal(result.exceeds_observed_noise, null);
+  assert.equal(result.observed_noise_pct, null);
+  assert.equal(result.base.p95_spread_pct, null);
+});
+
+test('two runs per variant are still insufficient', () => {
+  const result = compareReports([reportOf([100]), reportOf([102])], [reportOf([101]), reportOf([103])], ['owner']).owner.wall;
+  assert.equal(result.noise_status, 'insufficient_evidence');
+  assert.equal(result.exceeds_observed_noise, null);
+});
+
+test('three comparable runs per variant assess noise from the observed spread', () => {
+  const base = [reportOf([100]), reportOf([110]), reportOf([105])];
+  const inside = compareReports(base, [reportOf([104]), reportOf([108]), reportOf([106])], ['owner']).owner.wall;
+  assert.equal(inside.noise_status, 'assessed');
+  assert.equal(inside.exceeds_observed_noise, false);
+  assert.ok(inside.observed_noise_pct > 0);
+  const outside = compareReports(base, [reportOf([200]), reportOf([205]), reportOf([203])], ['owner']).owner.wall;
+  assert.equal(outside.exceeds_observed_noise, true);
+});
+
+test('zero measured variance is assessed as zero noise and flags any difference', () => {
+  const same = compareReports([reportOf([100]), reportOf([100]), reportOf([100])], [reportOf([100]), reportOf([100]), reportOf([100])], ['owner']).owner.wall;
+  assert.equal(same.noise_status, 'assessed');
+  assert.equal(same.observed_noise_pct, 0);
+  assert.equal(same.exceeds_observed_noise, false);
+  const different = compareReports([reportOf([100]), reportOf([100]), reportOf([100])], [reportOf([101]), reportOf([101]), reportOf([101])], ['owner']).owner.wall;
+  assert.equal(different.exceeds_observed_noise, true);
+});
+
+test('a missing measurement is reported and cannot be assessed', () => {
+  const missing = { dashboard: { warm: {} } };
+  const result = compareReports([reportOf([100]), reportOf([100]), missing], [reportOf([100]), reportOf([100]), reportOf([100])], ['owner']);
+  assert.equal(result.owner.wall.base.missing_runs, 1);
+  assert.equal(result.owner.wall.noise_status, 'incompatible');
+  assert.equal(result.owner.wall.exceeds_observed_noise, null);
+});
+
+test('unequal sample counts are flagged and pooled by observation', () => {
+  const series = describeSeries([warmRuns(report([100, 110, 120]), 'owner', 'wall'), warmRuns(report([200]), 'owner', 'wall')]);
+  assert.deepEqual(series.samples_per_run, [3, 1]);
+  assert.equal(series.unequal_samples, true);
+  assert.equal(series.pooled_samples, 4);
+});
+
+test('small runs are flagged because nearest-rank p95 equals the maximum', () => {
+  const small = describeSeries([warmRuns(report(Array.from({ length: 15 }, (_, index) => 100 + index)), 'owner', 'wall')]);
+  assert.equal(small.p95_equals_max_in_runs, 1);
+  assert.equal(small.run_p95[0], small.absolute_max);
+  const large = describeSeries([warmRuns(report(Array.from({ length: 40 }, (_, index) => 100 + index)), 'owner', 'wall')]);
+  assert.equal(large.p95_equals_max_in_runs, 0);
+  assert.ok(large.run_p95[0] < large.absolute_max);
+});
+
+test('incompatible datasets, scales and servers are flagged instead of combined', () => {
+  const tier = (payments, extra = {}) => reportOf([100], { scale: { members: 10000, payments, warmRuns: 15 }, dashboard: { dataset: `p=${payments}`, warm: report([100]).dashboard.warm }, ...extra });
+  const problems = incompatibilities([tier(10000), tier(10000)], [tier(100000)], ['owner']);
+  assert.ok(problems.some((problem) => problem.includes('dataset')));
+  assert.ok(problems.some((problem) => problem.includes('scale')));
+  const profiles = incompatibilities([reportOf([100], { profile: 'large' })], [reportOf([100], { profile: 'recent_heavy' })], ['owner']);
+  assert.ok(profiles.some((problem) => problem.includes('dataset')));
+  const servers = incompatibilities([reportOf([100], { provenance: { postgres_version: '17.1' } })], [reportOf([100], { provenance: { postgres_version: '17.2' } })], ['owner']);
+  assert.ok(servers.some((problem) => problem.includes('postgres')));
+  const result = summarize([tier(10000)], [tier(100000)], ['owner']);
+  assert.equal(result.comparable, false);
+  assert.equal(result.comparison.owner.wall.noise_status, 'incompatible');
+});
+
+test('legacy captures stay comparable and keep their failed attempts', () => {
+  const result = compareReports([legacy(100, 120, 130, 2), legacy(100, 121, 131), legacy(100, 119, 129)], [legacy(100, 120, 130), legacy(100, 121, 131), legacy(100, 119, 129)], ['owner']).owner.wall;
+  assert.equal(result.noise_status, 'assessed');
+  assert.equal(result.base.failed, 2);
+  assert.equal(result.exceeds_observed_noise, false);
+  assert.equal(result.small_sample_p95, false);
+});
+
+test('a failed request never enters the success percentiles', () => {
+  const series = describeSeries([warmRuns(report([100, 110], [5000, 6000]), 'owner', 'wall')]);
+  assert.equal(series.failed, 2);
+  assert.equal(series.pooled_samples, 2);
+  assert.equal(series.absolute_max, 110);
+  assert.deepEqual(series.failed_latency, { samples: 2, p50: 5000, max: 6000 });
 });
