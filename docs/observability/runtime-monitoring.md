@@ -5,7 +5,7 @@ Open [DEV operations](https://mintkitchen2093.grafana.net/d/gymtrack-operations?
 | Signal | Configuration |
 | --- | --- |
 | API metrics, logs, and traces | Use Vercel project-specific exporter settings and check `service_name="gymtrack-api"` and `deployment_environment_name` in Grafana. API throughput, p50/p95, and route rankings use one Loki event per completed request, including requests from short-lived instances. API alerts evaluate p95 above one second or 5xx above 5% for five minutes with at least 20 completed requests per ten-minute window. |
-| Database and pooler metrics | Open the Supabase Project dashboard and select the exact project. DEV and PROD each need their own project feed. The application's database readiness endpoint checks whether the API can use the database with its runtime role. |
+| Database and pooler metrics | Open the Supabase Project dashboard and select the exact project. DEV and PROD each need their own project feed. Use the [Supabase database operations guide](supabase-agent.md) for read-only `pg_stat_statements`, Advisors, and Postgres/Auth logs. The application's database readiness endpoint checks whether the API can use the database with its runtime role. |
 | External traffic | Five scheduled checks per environment cover the homepage, API health, database readiness, the signed-out web redirect, and API auth rejection. An optional browser check signs into a synthetic organization and opens Members. The dashboard shows the duration of passing runs by probe. |
 | Real app usage and browser errors | [PostHog and Sentry](monitoring-preproduction.md) collect consented screen and workflow events and sanitized browser errors. Use separate projects per environment. |
 

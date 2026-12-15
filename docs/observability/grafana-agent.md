@@ -1,6 +1,6 @@
 # Gymtrack — Grafana Agent Operations Guide
 
-Use Grafana (`grafana` MCP server, `gcx` CLI, or read-only HTTP fallback) to discover Gymtrack telemetry, investigate incidents and regressions, improve authorized dashboards and alerts, and verify fixes against live evidence. Correlate telemetry with application code, tests, CI, and [Sentry web telemetry](sentry-agent.md).
+Use Grafana (`grafana` MCP server, `gcx` CLI, or read-only HTTP fallback) to discover Gymtrack telemetry, investigate incidents and regressions, improve authorized dashboards and alerts, and verify fixes against live evidence. Correlate telemetry with application code, tests, CI, [Sentry web telemetry](sentry-agent.md), and [Supabase DB diagnostics](supabase-agent.md).
 
 See [DEV and PROD runtime monitoring](runtime-monitoring.md) for the dashboard, alert definitions, external checks, and deployment configuration.
 
