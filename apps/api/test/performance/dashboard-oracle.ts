@@ -25,13 +25,19 @@ function emptyBuckets(): Buckets {
   return { today: emptyBucket(), week: emptyBucket(), month: emptyBucket() };
 }
 
-export async function loadSummaryOracle(admin: Admin, organizationId: string, visibleSiteIds: readonly string[] | null): Promise<SummaryOracle> {
+export async function loadSummaryOracle(
+  admin: Admin,
+  organizationId: string,
+  visibleSiteIds: readonly string[] | null,
+  reference?: Date,
+): Promise<SummaryOracle> {
+  const referenceIso = reference?.toISOString() ?? null;
   const siteFilter = visibleSiteIds === null ? null : admin.array([...visibleSiteIds]);
   const sites = await admin<{ id: string; name: string; today: string; week: string; month: string }[]>`
     SELECT s.id, s.name,
-      to_char(date_trunc('day', now() AT TIME ZONE s.timezone), 'YYYY-MM-DD') AS today,
-      to_char(date_trunc('week', now() AT TIME ZONE s.timezone), 'YYYY-MM-DD') AS week,
-      to_char(date_trunc('month', now() AT TIME ZONE s.timezone), 'YYYY-MM-DD') AS month
+      to_char(date_trunc('day', COALESCE(${referenceIso}::timestamptz, now()) AT TIME ZONE s.timezone), 'YYYY-MM-DD') AS today,
+      to_char(date_trunc('week', COALESCE(${referenceIso}::timestamptz, now()) AT TIME ZONE s.timezone), 'YYYY-MM-DD') AS week,
+      to_char(date_trunc('month', COALESCE(${referenceIso}::timestamptz, now()) AT TIME ZONE s.timezone), 'YYYY-MM-DD') AS month
     FROM app.sites s
     WHERE s.organization_id = ${organizationId} AND (${siteFilter}::uuid[] IS NULL OR s.id = ANY(${siteFilter}::uuid[]))`;
   const starts = new Map(sites.map((site) => [site.id, site]));
@@ -167,5 +173,47 @@ export async function foreignIdentifiers(
       OR EXISTS (SELECT 1 FROM app.membership_periods x WHERE x.id = u.id AND x.organization_id <> ${organizationId})
       OR EXISTS (SELECT 1 FROM app.membership_plans x WHERE x.id = u.id AND x.organization_id <> ${organizationId})
       OR EXISTS (SELECT 1 FROM app.payments x WHERE x.id = u.id AND x.organization_id <> ${organizationId})`;
+  return rows.map((row) => row.id);
+}
+
+export type EffectiveAccess = {
+  organizationRole: string | null;
+  permissions: string[];
+  activeAssignedSites: string[];
+  revokedAssignedSites: string[];
+  revoked: boolean;
+};
+
+export async function effectiveAccess(admin: Admin, organizationId: string, authUserId: string): Promise<EffectiveAccess[]> {
+  const memberships = await admin<{ id: string; role: string | null; custom_role_id: string | null; revoked_at: Date | null }[]>`
+    SELECT id, role, custom_role_id, revoked_at FROM app.staff_memberships
+    WHERE organization_id = ${organizationId} AND auth_user_id = ${authUserId} ORDER BY id`;
+  const found: EffectiveAccess[] = [];
+  for (const membership of memberships) {
+    const permissions = membership.custom_role_id === null ? [] : await admin<{ permission_key: string }[]>`
+      SELECT permission_key FROM app.staff_role_permissions WHERE staff_role_id = ${membership.custom_role_id} ORDER BY permission_key`;
+    const assignments = await admin<{ site_id: string; revoked_at: Date | null }[]>`
+      SELECT site_id, revoked_at FROM app.site_assignments WHERE staff_membership_id = ${membership.id} ORDER BY site_id`;
+    found.push({
+      organizationRole: membership.role,
+      permissions: permissions.map((row) => row.permission_key),
+      activeAssignedSites: assignments.filter((row) => row.revoked_at === null).map((row) => row.site_id),
+      revokedAssignedSites: assignments.filter((row) => row.revoked_at !== null).map((row) => row.site_id),
+      revoked: membership.revoked_at !== null,
+    });
+  }
+  return found;
+}
+
+export async function detailIdentifiers(admin: Admin, sections: readonly object[]): Promise<string[]> {
+  const identifiers = uuidsIn(sections);
+  if (identifiers.length === 0) return [];
+  const rows = await admin<{ id: string }[]>`
+    SELECT u.id FROM unnest(${admin.array(identifiers)}::uuid[]) AS u(id)
+    WHERE EXISTS (SELECT 1 FROM app.customers x WHERE x.id = u.id)
+      OR EXISTS (SELECT 1 FROM app.memberships x WHERE x.id = u.id)
+      OR EXISTS (SELECT 1 FROM app.membership_periods x WHERE x.id = u.id)
+      OR EXISTS (SELECT 1 FROM app.membership_plans x WHERE x.id = u.id)
+      OR EXISTS (SELECT 1 FROM app.payments x WHERE x.id = u.id)`;
   return rows.map((row) => row.id);
 }
