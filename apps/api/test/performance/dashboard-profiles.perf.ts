@@ -66,12 +66,13 @@ describe.skipIf(selected === undefined)('dashboard dataset profiles', () => {
       const seedMs = Math.round(performance.now() - seedStarted);
       const facts = await datasetFacts(harness.admin);
       const distribution = profileDistributionFailures(profileName, profile, facts, { timeZone });
+      const effectiveScale = { ...config.scale, members: profile.members, payments: profile.payments };
       const context = {
         admin: harness.admin,
         database: harness.database,
         freshDatabase: () => runtimeDatabase(harness),
         dataset: profileName,
-        scale: config.scale,
+        scale: effectiveScale,
         statistics: true,
       };
       const lifecycle = await measureDashboardLifecycle(context);
@@ -89,8 +90,8 @@ describe.skipIf(selected === undefined)('dashboard dataset profiles', () => {
         revision: process.env.GYMTRACK_PERF_REVISION ?? 'working-tree',
         profile: profileName,
         profile_definition: profile,
-        provenance: await runProvenance(harness.admin, { mode: config.mode, scale: config.scale, ladder: config.ladder, profile: profileName }),
-        scale: config.scale,
+        provenance: await runProvenance(harness.admin, { mode: config.mode, scale: effectiveScale, ladder: config.ladder, profile: profileName }),
+        scale: effectiveScale,
         ladder: config.ladder,
         dataset: facts,
         dataset_distribution_failures: distribution,
