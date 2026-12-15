@@ -72,3 +72,7 @@ export function clockCrossings(start: { site_local_dates: Record<string, string>
     .filter(([timezone, date]) => end.site_local_dates[timezone] !== date)
     .map(([timezone, date]) => `site-local date changed in ${timezone} from ${date} to ${end.site_local_dates[timezone] ?? 'missing'} during the run`);
 }
+
+export function extraSqlFingerprint(path: string | undefined): string | null {
+  return path ? createHash('sha256').update(readFileSync(path)).digest('hex').slice(0, 16) : null;
+}

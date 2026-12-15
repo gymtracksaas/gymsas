@@ -12,7 +12,7 @@ import {
   seedDashboardActors,
 } from './dashboard-scenarios.js';
 import { parsePerfConfig } from './perf-config.js';
-import { clockCrossings, runProvenance, siteClock } from './perf-provenance.js';
+import { clockCrossings, extraSqlFingerprint, runProvenance, siteClock } from './perf-provenance.js';
 import { perfAnchor, runtimeDatabase } from './perf-support.js';
 import { seedPayments } from './perf-seed.js';
 import { datasetFacts, profileDistributionFailures } from './dashboard-dataset.js';
@@ -446,7 +446,7 @@ describe('database performance baseline', () => {
         },
         dataset: counts,
         dataset_facts: facts,
-        provenance: await runProvenance(harness.admin, { mode, scale, ladder, plans: process.env.GYMTRACK_PERF_PLANS !== '0' }),
+        provenance: await runProvenance(harness.admin, { mode, scale, ladder, plans: process.env.GYMTRACK_PERF_PLANS !== '0', extra_sql: extraSqlFingerprint(process.env.GYMTRACK_PERF_EXTRA_SQL) }),
         site_clock: { start: clockStart, end: clockEnd },
         seed_ms: seeded,
         measurements: await measureWarm(harness),

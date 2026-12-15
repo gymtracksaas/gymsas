@@ -1,4 +1,4 @@
-import { writeFileSync } from 'node:fs';
+import { readFileSync, writeFileSync } from 'node:fs';
 import { cpus, totalmem } from 'node:os';
 
 import { customerFixture, startCustomerPostgres, type CustomerPostgresHarness } from '../support/customer-postgres-harness.js';
@@ -13,7 +13,7 @@ import {
   seedDashboardActors,
 } from './dashboard-scenarios.js';
 import { parsePerfConfig } from './perf-config.js';
-import { clockCrossings, runProvenance, siteClock } from './perf-provenance.js';
+import { clockCrossings, extraSqlFingerprint, runProvenance, siteClock } from './perf-provenance.js';
 import { authorizationEvents, profileEvents, seedPayments, seedTinyPayments } from './perf-seed.js';
 import { hostState } from './perf-stats.js';
 import { perfAnchor, runtimeDatabase } from './perf-support.js';
@@ -62,6 +62,8 @@ describe.skipIf(selected === undefined)('dashboard dataset profiles', () => {
       if (profileName === 'tiny') await seedTinyPayments(harness.admin);
       else await seedPayments(harness.admin, seededAt, profile, profile.windowShare);
       await seedDashboardActors(harness.admin, seededAt);
+      const extraSql = process.env.GYMTRACK_PERF_EXTRA_SQL;
+      if (extraSql) await harness.admin.unsafe(readFileSync(extraSql, 'utf8'));
       await harness.admin`ANALYZE`;
       const seedMs = Math.round(performance.now() - seedStarted);
       const facts = await datasetFacts(harness.admin);
@@ -90,7 +92,7 @@ describe.skipIf(selected === undefined)('dashboard dataset profiles', () => {
         revision: process.env.GYMTRACK_PERF_REVISION ?? 'working-tree',
         profile: profileName,
         profile_definition: profile,
-        provenance: await runProvenance(harness.admin, { mode: config.mode, scale: effectiveScale, ladder: config.ladder, profile: profileName }),
+        provenance: await runProvenance(harness.admin, { mode: config.mode, scale: effectiveScale, ladder: config.ladder, profile: profileName, extra_sql: extraSqlFingerprint(extraSql) }),
         scale: effectiveScale,
         ladder: config.ladder,
         dataset: facts,
