@@ -22,7 +22,7 @@ Report the whole bug class and affected instances together. Exclude style prefer
 Every review must emit two blocks:
 
 1. **Code Verdict (`PASS` / `HOLD`):** `HOLD` for P0–P2 defects and any P3 finding that violates a mandatory acceptance criterion; record non-blocking P3 follow-ups in GitLab without triggering an unnecessary correction cycle. Re-reviews inspect only the delta plus previously open findings.
-2. **Merge Checklist (`READY` / `BLOCKED`):** exact-head GitHub Actions + Blacksmith validation green (`pnpm ci:run --mr <iid>` + GitLab `Blacksmith / Gymtrack validation` status), MR evidence complete, and independent human approval or explicit owner exception.
+2. **Merge Checklist (`READY` / `BLOCKED`):** exact-head GitHub Actions (Avrea or Blacksmith) validation green (`pnpm ci:run --mr <iid>` + GitLab `Blacksmith / Gymtrack validation` status), MR evidence complete, and independent human approval or explicit owner exception.
 
 ## Fix and converge
 

@@ -26,8 +26,7 @@ function receipt(ids) {
 
 function scenario() {
   const jobs = [
-    'plan', 'web-validation', 'api-unit-validation', 'delivery-validation',
-    'database-validation', 'candidate-catalog', 'validation-gate',
+    'plan', 'app-validation', 'delivery-validation', 'database-validation', 'validation-gate',
     ...[1, 2, 3, 4].map(shard => 'member-browser-validation (' + shard + '/4)'),
     'report-start', 'report-finish',
   ].map(name => ({
@@ -186,9 +185,9 @@ test('full job verification allows settling receipts up to five retries', async 
 
 test('direct validation requires exact jobs, an authorized skip and the live non-draft MR', () => {
   const { input, mergeRequest } = scenario();
-  const plan = { runWeb: true, runApi: true, runDb: true, runCatalog: false, runBrowser: true, browserShards: 4 };
+  const plan = { runWeb: true, runApi: true, runDb: false, runCatalog: false, runBrowser: true, browserShards: 4 };
   const jobs = input.jobs.jobs.filter(job => !job.name.startsWith('report-'));
-  jobs.find(job => job.name === 'candidate-catalog').conclusion = 'skipped';
+  jobs.find(job => job.name === 'database-validation').conclusion = 'skipped';
   jobs.push({ ...jobs[0], name: 'publish-gitlab-status', status: 'in_progress', conclusion: null });
   const direct = {
     ...input,
@@ -244,9 +243,7 @@ test('direct validation accepts web-only plans where api-e2e runs conditionally 
     runWeb: true, runApi: true, runApiE2e: false, runDb: false, runCatalog: false, runBrowser: true, browserShards: 4,
   };
   const jobs = input.jobs.jobs.filter(job => !job.name.startsWith('report-'));
-  for (const name of ['database-validation', 'candidate-catalog']) {
-    jobs.find(job => job.name === name).conclusion = 'skipped';
-  }
+  jobs.find(job => job.name === 'database-validation').conclusion = 'skipped';
   jobs.push({ ...jobs[0], name: 'publish-gitlab-status', status: 'in_progress', conclusion: null });
   const direct = {
     ...input,

@@ -4,11 +4,10 @@ import { pathToFileURL } from 'node:url';
 const repository = 'EGA-BUILDS/gymtrack-ci-cd';
 const workflowId = 435677871;
 const workflowBranch = 'main';
-const workflowSha = '56802bbda6b820102f128c997e999508afefdcf1';
+const workflowSha = 'f5234a2aeb5271476d2b67aef04984581d8a12dd';
 const historicalSharedJobs = new Map([
   ['plan', 'success'],
-  ['web-validation', 'success'],
-  ['api-unit-validation', 'success'],
+  ['app-validation', 'success'],
   ['database-validation', 'success'],
   ...[1, 2, 3, 4].map(shard => [`member-browser-validation (${shard}/4)`, 'success']),
   ['validation-gate', 'success'],
@@ -18,12 +17,11 @@ const historicalSharedJobs = new Map([
 const fullJobs = new Map([
   ...historicalSharedJobs,
   ['delivery-validation', 'success'],
-  ['candidate-catalog', 'success'],
 ]);
 const sharedJobs = new Map(historicalSharedJobs);
 sharedJobs.delete('report-start');
 sharedJobs.delete('report-finish');
-for (const name of ['delivery-validation', 'candidate-catalog', 'publish-gitlab-status']) {
+for (const name of ['delivery-validation', 'publish-gitlab-status']) {
   sharedJobs.set(name, 'skipped');
 }
 const pendingStatuses = new Set(['pending', 'queued', 'in_progress']);
@@ -66,10 +64,8 @@ export function assertFullJobs(response, plan) {
     ['plan', 'success'],
     ['delivery-validation', 'success'],
     ['validation-gate', 'success'],
-    ['web-validation', expected(runWeb)],
-    ['api-unit-validation', expected(runApi)],
-    ['database-validation', expected(runDb)],
-    ['candidate-catalog', expected(runCatalog)],
+    ['app-validation', expected(runWeb || runApi)],
+    ['database-validation', expected(runDb || runCatalog)],
     ...(runBrowser
       ? Array.from({ length: browserShards }, (_, index) => [`member-browser-validation (${index + 1}/${browserShards})`, 'success'])
       : [['member-browser-validation', 'skipped']]),

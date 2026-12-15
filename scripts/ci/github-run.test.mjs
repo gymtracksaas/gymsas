@@ -4,14 +4,21 @@ import { dispatchValidation, waitForRunReady } from './github-run.mjs';
 
 const sha = 'a'.repeat(40);
 
-function checkout({ branch = 'ci/example', remote = sha, dirty = '', mergeRequests = [], recentRuns = [], runsInventory } = {}) {
+function checkout({
+  branch = 'ci/example', remote = sha, dirty = '', mergeRequests = [], mergeRequest, recentRuns = [], runsInventory,
+} = {}) {
   const calls = [];
   const reads = [];
+  const glabReads = [];
   return {
     calls,
     reads,
+    glabReads,
     run(tool, args, input) {
-      if (tool === 'glab') return JSON.stringify(mergeRequests);
+      if (tool === 'glab') {
+        glabReads.push(args[1]);
+        return JSON.stringify(/\/merge_requests\/\d+$/.test(args[1] ?? '') ? mergeRequest : mergeRequests);
+      }
       if (tool === 'gh') {
         if (args[0] === 'api' && args[1]?.includes('/runs?per_page=100')) {
           reads.push(args[1]);
@@ -32,6 +39,12 @@ function checkout({ branch = 'ci/example', remote = sha, dirty = '', mergeReques
 
 const title = (sourceRef = 'refs/heads/ci/example', sourceSha = sha, profile = 'full') =>
   'Gymtrack · ' + sourceRef + ' · ' + sourceSha + ' · ' + profile + ' · browser ×4';
+
+const readyMergeRequest = (overrides = {}) => ({
+  iid: 243, state: 'opened', draft: false, source_branch: 'ci/example',
+  target_branch: 'develop', source_project_id: 86933795, target_project_id: 86933795, sha,
+  ...overrides,
+});
 
 test('refuses dirty and unpushed candidates before dispatch', () => {
   for (const options of [{ dirty: ' M package.json' }, { remote: 'b'.repeat(40) }]) {
@@ -124,10 +137,11 @@ test('a dry run never reads the run inventory', () => {
 
 test('rejects malformed --mr values before reading GitLab or the run inventory', () => {
   for (const argv of [['--mr', ''], ['--mr', '0'], ['--mr', '007'], ['--mr', '243abc'], ['--mr', ' 243']]) {
-    const { calls, reads, run } = checkout();
+    const { calls, glabReads, reads, run } = checkout();
     assert.throws(() => dispatchValidation(argv, run), /positive feature merge request IID/, argv.join(' '));
     assert.deepEqual(calls, [], argv.join(' '));
     assert.deepEqual(reads, [], argv.join(' '));
+    assert.deepEqual(glabReads, [], argv.join(' '));
   }
 });
 
@@ -143,22 +157,57 @@ test('dispatches protected branches with report_status=false and no merge reques
   }
 });
 
-test('dispatches publication with an explicit feature merge request IID', () => {
-  const { calls, run } = checkout();
+test('dispatches publication with an explicit feature merge request IID after verifying it', () => {
+  const { calls, glabReads, run } = checkout({ mergeRequest: readyMergeRequest() });
   dispatchValidation(['--mr', '243'], run);
+  assert.deepEqual(glabReads, ['projects/86933795/merge_requests/243']);
   assert.equal(calls[0].body.inputs.report_status, 'true');
   assert.equal(calls[0].body.inputs.merge_request_iid, '243');
 });
 
+test('explicit --mr fails closed unless the targeted merge request is opened, ready, and matches this branch and SHA', () => {
+  for (const invalid of [
+    { iid: 999 }, { state: 'closed' }, { state: 'merged' }, { draft: true }, { draft: 'false' },
+    { sha: 'b'.repeat(40) }, { target_branch: 'main' }, { source_branch: 'ci/other' },
+    { source_project_id: 1 }, { target_project_id: 1 }, { state: undefined },
+  ]) {
+    const { calls, glabReads, run } = checkout({ mergeRequest: readyMergeRequest(invalid) });
+    assert.throws(() => dispatchValidation(['--mr', '243'], run), /ready GitLab merge request/, JSON.stringify(invalid));
+    assert.deepEqual(calls, [], JSON.stringify(invalid));
+    assert.deepEqual(glabReads, ['projects/86933795/merge_requests/243'], JSON.stringify(invalid));
+  }
+  const unreadable = checkout({ mergeRequest: undefined });
+  assert.throws(() => dispatchValidation(['--mr', '243'], unreadable.run), /Could not read the GitLab merge request/);
+  assert.deepEqual(unreadable.calls, []);
+  for (const mergeRequest of [null, 'not json']) {
+    const { calls, run } = checkout({ mergeRequest });
+    assert.throws(() => dispatchValidation(['--mr', '243'], run), /ready GitLab merge request/);
+    assert.deepEqual(calls, []);
+  }
+});
+
+test('dry-run verifies an explicit --mr without dispatching or reading the run inventory', () => {
+  const ready = checkout({ mergeRequest: readyMergeRequest() });
+  assert.equal(dispatchValidation(['--mr', '243', '--dry-run'], ready.run).inputs.merge_request_iid, '243');
+  assert.deepEqual(ready.calls, []);
+  assert.deepEqual(ready.reads, []);
+  assert.deepEqual(ready.glabReads, ['projects/86933795/merge_requests/243']);
+
+  const draft = checkout({ mergeRequest: readyMergeRequest({ draft: true }) });
+  assert.throws(() => dispatchValidation(['--mr', '243', '--dry-run'], draft.run), /ready GitLab merge request/);
+  assert.deepEqual(draft.calls, []);
+  assert.deepEqual(draft.reads, []);
+});
+
 test('detects only an exact ready merge request in the target project', () => {
-  const mr = {
-    iid: 243, state: 'opened', draft: false, source_branch: 'ci/example',
-    target_branch: 'develop', source_project_id: 86933795, target_project_id: 86933795, sha,
-  };
+  const mr = readyMergeRequest();
   const { calls, run } = checkout({ mergeRequests: [mr] });
   dispatchValidation([], run);
   assert.equal(calls[0].body.inputs.merge_request_iid, '243');
-  for (const invalid of [{ draft: true }, { sha: 'b'.repeat(40) }, { source_project_id: 1 }]) {
+  for (const invalid of [
+    { draft: true }, { state: 'closed' }, { sha: 'b'.repeat(40) },
+    { target_branch: 'main' }, { source_branch: 'ci/other' }, { source_project_id: 1 }, { target_project_id: 1 },
+  ]) {
     const { calls, run } = checkout({ mergeRequests: [{ ...mr, ...invalid }] });
     assert.throws(() => dispatchValidation([], run), /one ready GitLab merge request/);
     assert.deepEqual(calls, []);

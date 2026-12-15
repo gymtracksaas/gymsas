@@ -11,6 +11,15 @@ const allowedProviders = new Set(['avrea', 'blacksmith']);
 const allowedShards = new Set(['2', '4']);
 const terminalStatuses = new Set(['completed']);
 const shardTitleSuffix = /^[24]$/;
+const projectId = 86933795;
+
+function isReadyMergeRequest(mergeRequest, branch, sourceSha) {
+  return mergeRequest !== null && typeof mergeRequest === 'object' && !Array.isArray(mergeRequest) &&
+    mergeRequest.state === 'opened' && mergeRequest.draft === false &&
+    mergeRequest.target_branch === 'develop' && mergeRequest.source_branch === branch &&
+    mergeRequest.sha === sourceSha &&
+    mergeRequest.source_project_id === projectId && mergeRequest.target_project_id === projectId;
+}
 
 function run(command, args, input) {
   return execFileSync(command, args, {
@@ -58,22 +67,35 @@ export function dispatchValidation(argv, command = run) {
   }
   const reportStatus = !values['no-report'] && !protectedBranch;
   let mergeRequestIid = values.mr;
-  if (reportStatus && !protectedBranch && !mergeRequestIid) {
-    const mergeRequestsEndpoint = 'projects/86933795/merge_requests?state=opened&target_branch=develop&source_branch='
-      + encodeURIComponent(branch);
-    let mergeRequests;
-    try {
-      mergeRequests = JSON.parse(get('glab', 'api', mergeRequestsEndpoint));
-    } catch {
-      throw new Error('Could not find the GitLab merge request. Pass --mr <iid> or use --no-report.');
+  if (reportStatus && !protectedBranch) {
+    if (mergeRequestIid) {
+      let mergeRequest;
+      try {
+        mergeRequest = JSON.parse(get('glab', 'api', 'projects/' + projectId + '/merge_requests/' + mergeRequestIid));
+      } catch {
+        throw new Error('Could not read the GitLab merge request.');
+      }
+      if (!isReadyMergeRequest(mergeRequest, branch, sourceSha) || String(mergeRequest.iid) !== mergeRequestIid) {
+        throw new Error('Status publication requires a ready GitLab merge request for this exact SHA.');
+      }
+    } else {
+      const mergeRequestsEndpoint = 'projects/' + projectId + '/merge_requests?state=opened&target_branch=develop&source_branch='
+        + encodeURIComponent(branch);
+      let mergeRequests;
+      try {
+        mergeRequests = JSON.parse(get('glab', 'api', mergeRequestsEndpoint));
+      } catch {
+        throw new Error('Could not find the GitLab merge request. Pass --mr <iid> or use --no-report.');
+      }
+      if (!Array.isArray(mergeRequests)) {
+        throw new Error('Could not find the GitLab merge request. Pass --mr <iid> or use --no-report.');
+      }
+      const exact = mergeRequests.filter((mr) => isReadyMergeRequest(mr, branch, sourceSha));
+      if (exact.length !== 1 || !Number.isSafeInteger(exact[0].iid) || exact[0].iid < 1) {
+        throw new Error('Status publication requires one ready GitLab merge request for this exact SHA.');
+      }
+      mergeRequestIid = String(exact[0].iid);
     }
-    const exact = mergeRequests.filter((mr) => mr.state === 'opened' && !mr.draft &&
-      mr.target_branch === 'develop' && mr.source_branch === branch && mr.sha === sourceSha &&
-      mr.source_project_id === 86933795 && mr.target_project_id === 86933795);
-    if (exact.length !== 1 || !Number.isSafeInteger(exact[0].iid) || exact[0].iid < 1) {
-      throw new Error('Status publication requires one ready GitLab merge request for this exact SHA.');
-    }
-    mergeRequestIid = String(exact[0].iid);
   }
   const inputs = {
     source_ref: sourceRef,

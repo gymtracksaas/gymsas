@@ -25,7 +25,7 @@ Refs #<iid>
 ## Validation and review
 
 - Final source SHA:
-- GitHub Actions/Blacksmith run URL, pinned workflow SHA, and GitLab status association:
+- GitHub Actions (Avrea or Blacksmith) run URL, pinned workflow SHA, and GitLab status association:
 - GitLab current-head pipeline/ref association:
 - Independent reviewer and reviewed SHA, or explicit owner exception for this MR and SHA:
 - Local checks and checks not run:

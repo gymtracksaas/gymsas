@@ -60,6 +60,11 @@ export function runnerMinutes({ total_count: count, jobs }) {
     if (job.status !== 'completed') throw new Error('Runner time requires completed jobs.');
     if (job.conclusion === 'skipped') continue;
     const elapsed = (Date.parse(job.completed_at) - Date.parse(job.started_at)) / 60_000;
+    if (job.conclusion === 'cancelled' &&
+        (!job.started_at || !job.completed_at || !Number.isFinite(elapsed) || elapsed < 0 ||
+         !job.labels?.length)) {
+      continue;
+    }
     if (!Number.isFinite(elapsed) || elapsed < 0) throw new Error('Missing or invalid runner start/end times.');
     if (job.labels?.length !== 1) throw new Error('Unknown runner labels.');
     const [runner] = job.labels;
@@ -75,9 +80,9 @@ export function runnerMinutes({ total_count: count, jobs }) {
       totals.blacksmith2VcpuMinutes += elapsed * vcpuFactor * archFactor;
       continue;
     }
-    const avrea = /^avrea-ubuntu-(?:24\.04|latest)(?:-(2|4)-vcpu)?$/.exec(runner);
+    const avrea = /^avrea-ubuntu-(?:24\.04|latest)(?:-(1|2|4)-vcpu|-(4-vcpu-8gb))?$/.exec(runner);
     if (avrea) {
-      const vcpuFactor = avrea[1] === '4' ? 2 : 1;
+      const vcpuFactor = avrea[2] ? 1.5 : avrea[1] === '1' ? 0.5 : avrea[1] === '4' ? 2 : 1;
       const equivalentMinutes = elapsed * vcpuFactor;
       totals.avrea2VcpuMinutes += equivalentMinutes;
       totals.avreaEstimatedUsd += equivalentMinutes * avreaRatePer2VcpuMin;

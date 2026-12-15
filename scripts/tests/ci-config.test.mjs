@@ -278,7 +278,7 @@ test('the shared CI bridge accepts only the dispatched run for the exact GitLab 
     workflow_id: 435677871,
     event: 'workflow_dispatch',
     head_branch: 'main',
-    head_sha: '56802bbda6b820102f128c997e999508afefdcf1',
+    head_sha: 'f5234a2aeb5271476d2b67aef04984581d8a12dd',
     display_title: 'Gymtrack · refs/heads/develop · ' + sha + ' · shared · browser ×4',
     run_attempt: 1,
     status: 'completed',
@@ -298,12 +298,12 @@ test('the shared CI bridge accepts only the dispatched run for the exact GitLab 
         if (request.method === 'POST') return Response.json({workflow_run_id: 123});
         if (url === actions + 'runs/123/attempts/1/jobs?per_page=100') {
           const names = [
-            'plan', 'web-validation', 'api-unit-validation', 'database-validation',
+            'plan', 'app-validation', 'database-validation',
             ...[1, 2, 3, 4].map(shard => 'member-browser-validation (' + shard + '/4)'),
-            'validation-gate', 'delivery-validation', 'candidate-catalog', 'publish-gitlab-status',
+            'validation-gate', 'delivery-validation', 'publish-gitlab-status',
           ];
           const jobs = names.map(name => ({
-            name, status: 'completed', conclusion: ['delivery-validation', 'candidate-catalog', 'publish-gitlab-status'].includes(name) ? 'skipped' : 'success',
+            name, status: 'completed', conclusion: ['delivery-validation', 'publish-gitlab-status'].includes(name) ? 'skipped' : 'success',
           }));
           return Response.json({total_count: jobs.length, jobs});
         }

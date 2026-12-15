@@ -11,32 +11,41 @@ skipped pipelines disallowed. Native GitLab jobs are disabled
 
 Run `pnpm ci:run --dry-run` to inspect the dispatch for the clean, pushed
 candidate. Run `pnpm ci:run --mr <iid> --watch` for a ready feature MR (default
-`--provider avrea`; pass `--provider blacksmith` when switching monthly
-allocation or failover, and `--shards 2|4` if explicitly benchmarking). Run
-`pnpm ci:run --watch` on pushed `develop` before `develop` → `main` release
-candidates (or after any non-fast-forward/direct commit on `develop`).
-Protected branch dispatch defaults to `report_status=false` so
-`GITLAB_STATUS_TOKEN` stays at `Developer`. A standalone GitHub dispatch on
-`main` is diagnostic. The [main release gate](production/main-release-gate.md#3-merged-main-ci)
-uses the CircleCI run. Use `--no-report` on feature branches for standalone
-evidence. Draft pushes do not dispatch validation (0 runner minutes on drafts),
-and `pnpm ci:run` refuses duplicate dispatch when an identical SHA run is
-already active.
+`--provider avrea`; do not pass `--provider blacksmith` while Avrea is below 80%
+of its monthly free allowance—switch at/above 80% or for failover—and
+`--shards 2|4` if explicitly benchmarking). Explicit `--mr <iid>` verifies the
+targeted GitLab merge request is opened, ready, targeting `develop`, and at the
+exact branch and SHA before dispatch. Run `pnpm ci:run --watch` on pushed
+`develop` before `develop` → `main` release candidates (or after any
+non-fast-forward/direct commit on `develop`). Protected branch dispatch defaults
+to `report_status=false` so `GITLAB_STATUS_TOKEN` stays at `Developer`. A
+standalone GitHub dispatch on `main` is diagnostic. The
+[main release gate](production/main-release-gate.md#3-merged-main-ci) uses the
+CircleCI run. Use `--no-report` on feature branches only for an explicit
+standalone evidence need. Draft pushes do not dispatch validation (0 runner
+minutes on drafts), and **do not run iterative `--no-report` full CI loops on
+Draft MRs**: validate locally first, rebase on `develop`, finish self-review,
+mark the MR Ready, then run `pnpm ci:run --mr <iid> --watch` once. `pnpm ci:run`
+refuses duplicate dispatch when an identical SHA run is already active.
 
 The [full GitHub workflow](https://github.com/EGA-BUILDS/gymtrack-ci-cd/actions/workflows/gymtrack-validation.yml)
-uses a hybrid free-tier runner split: `ubuntu-slim` runs `plan`,
-`validation-gate`, and `publish-gitlab-status`; `ubuntu-24.04-arm` runs
-`delivery-validation` (including conditional `pnpm test:e2e:api` when API HTTP
-checks apply); and the selected managed `2vcpu` x64 provider
-(`avrea-ubuntu-24.04-2-vcpu` or `blacksmith-2vcpu-ubuntu-2604`) runs
-`web-validation`, `api-unit-validation`, `database-validation`,
-`candidate-catalog`, and `member-browser-validation` (4 shards on `2vcpu`, with
-E2E lint/typecheck and Auth/API smoke on Shard 3 for balanced wall-clock).
-Browser shards reuse the validated `.next` and `apps/api/dist` builds
-(`retention-days: 1`) from the same run. Content-addressed `pnpm-v4` caches are
-keyed by architecture and lockfile hash (pruned on miss) so unchanged lockfiles
-hit immediately across branches and providers, while mutable `next-v4` build
-caches are written only on `develop` and restored read-only on feature branches.
+uses a hybrid free-tier runner split with four consolidated validation jobs:
+`ubuntu-slim` runs `plan`, `validation-gate`, and `publish-gitlab-status`;
+`ubuntu-24.04-arm` runs `delivery-validation` (including conditional
+`pnpm test:e2e:api` when API HTTP checks apply); and the selected managed
+provider runs `app-validation` (consolidating web validation and API unit
+validation) on its `2-vcpu` x64 runner (`avrea-ubuntu-24.04-2-vcpu` or
+`blacksmith-2vcpu-ubuntu-2604`), `database-validation` (including the
+conditional migration catalog check that absorbed `candidate-catalog`) on Avrea
+`1-vcpu` (`avrea-ubuntu-24.04-1-vcpu`) or Blacksmith `2-vcpu`
+(`blacksmith-2vcpu-ubuntu-2604`), and `member-browser-validation` (4 shards on
+`2-vcpu`, with E2E lint/typecheck and Auth/API smoke on Shard 3 for balanced
+wall-clock). Browser shards reuse the validated `.next` and `apps/api/dist`
+builds (`retention-days: 1`) from the same run. Content-addressed `pnpm-v4`
+caches are keyed by architecture and lockfile hash (pruned on miss) so
+unchanged lockfiles hit immediately across branches and providers, while
+mutable `next-v4` build caches are written only on `develop` and restored
+read-only on feature branches.
 
 On feature branches, `plan` evaluates the complete diff against `develop` and
 skips a job only when the trusted plan proves the job is outside the change
@@ -147,7 +156,7 @@ When the rollback workflow is active, verify the exact MR source SHA:
    `validation-gate` or Vercel preview status alone is never sufficient.
 2. **MR evidence:** Populate all fields in the
    [MR template](../.gitlab/merge_request_templates/Default.md) (`Final source SHA`,
-   `GitHub Actions/Blacksmith run URL, pinned workflow SHA, and GitLab status association`,
+   `GitHub Actions (Avrea or Blacksmith) run URL, pinned workflow SHA, and GitLab status association`,
    `GitLab current-head pipeline/ref association`, and
    `Independent reviewer and reviewed SHA`).
 3. **Rollback prerequisites:** When restoring CircleCI, enable branch-push
