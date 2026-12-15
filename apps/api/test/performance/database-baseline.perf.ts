@@ -10,10 +10,12 @@ import {
   measureDashboardLifecycle,
   measureDashboardStatements,
   seedDashboardActors,
-  type Workload,
 } from './dashboard-scenarios.js';
-import { perfAnchor, positive, runtimeDatabase } from './perf-support.js';
+import { parsePerfConfig } from './perf-config.js';
+import { clockCrossings, runProvenance, siteClock } from './perf-provenance.js';
+import { perfAnchor, runtimeDatabase } from './perf-support.js';
 import { seedPayments } from './perf-seed.js';
+import { datasetFacts, profileDistributionFailures } from './dashboard-dataset.js';
 import { compactPlan, deterministicId, hostState, roundMs, summary } from './perf-stats.js';
 
 import type { AuthenticatedUser } from '../../src/auth/auth-user.js';
@@ -27,23 +29,8 @@ import { customerFixture, id, startCustomerPostgres, type CustomerPostgresHarnes
 
 const anchor = perfAnchor();
 
-const scale = {
-  members: positive('GYMTRACK_PERF_MEMBERS', 10_000),
-  payments: positive('GYMTRACK_PERF_PAYMENTS', 100_000),
-  warmRuns: positive('GYMTRACK_PERF_WARM_RUNS', 15),
-  warmupRuns: positive('GYMTRACK_PERF_WARMUP_RUNS', 3),
-  concurrency: positive('GYMTRACK_PERF_CONCURRENCY', 8),
-};
-
-const mode = process.env.GYMTRACK_PERF_MODE ?? 'acceptance';
-if (mode !== 'acceptance' && mode !== 'stress') throw new Error('GYMTRACK_PERF_MODE must be acceptance or stress');
-
-const ladder = {
-  levels: (process.env.GYMTRACK_PERF_LADDER_LEVELS ?? '1,2,4,8').split(',').map(Number),
-  rounds: positive('GYMTRACK_PERF_LADDER_ROUNDS', 5),
-  workloads: (process.env.GYMTRACK_PERF_LADDER_WORKLOADS ?? 'owner,restricted,single_tenant,mixed_tenant').split(',') as Workload[],
-};
-if (ladder.levels.some((level) => !Number.isInteger(level) || level < 1)) throw new Error('GYMTRACK_PERF_LADDER_LEVELS must list positive integers');
+const config = parsePerfConfig(process.env);
+const { scale, ladder, mode } = config;
 
 const { atlas, atlasOwner, atlasManager, dualUser, atlasOne } = customerFixture;
 const owner: AuthenticatedUser = { id: atlasOwner };
@@ -403,6 +390,7 @@ describe('database performance baseline', () => {
     try {
       if (process.env.GYMTRACK_PERF_PLANS !== '0') await harness.admin`CREATE EXTENSION IF NOT EXISTS pg_stat_statements`;
       const hostStart = hostState();
+      const clockStart = await siteClock(harness.admin);
       const seedStarted = performance.now();
       await seed(harness.admin);
       await seedDashboardActors(harness.admin, anchor);
@@ -417,6 +405,8 @@ describe('database performance baseline', () => {
           (SELECT count(*) FROM app.payment_reversals) AS reversals,
           (SELECT count(*) FROM app.customers) AS members,
           (SELECT count(*) FROM app.membership_periods) AS periods`;
+      const facts = await datasetFacts(harness.admin);
+      const distribution = profileDistributionFailures('baseline', { members: scale.members, payments: scale.payments, windowShare: undefined }, facts, { checkWindow: false });
       const dashboardContext = {
         admin: harness.admin,
         database: harness.database,
@@ -429,8 +419,11 @@ describe('database performance baseline', () => {
       const concurrencyCells = await measureDashboardLadder(dashboardContext, lifecycle.references, ladder);
       const statements = process.env.GYMTRACK_PERF_PLANS === '0' ? {} : await measureDashboardStatements(harness.admin, harness.database, scale.warmRuns);
       const financialContention = await measureContention(harness);
+      const clockEnd = await siteClock(harness.admin);
       const acceptanceFailures = [
-        ...dashboardAcceptanceFailures(lifecycle, concurrencyCells, statements),
+        ...distribution.map((failure) => `dataset: ${failure}`),
+        ...clockCrossings(clockStart, clockEnd),
+        ...dashboardAcceptanceFailures(lifecycle, concurrencyCells, statements, { warmRuns: scale.warmRuns, ladder, statements: process.env.GYMTRACK_PERF_PLANS !== '0' }),
         ...Object.entries(financialContention).flatMap(([name, result]) => (result.errors > 0 ? [`financial contention ${name}: ${result.errors} errors`] : [])),
       ];
       const report = {
@@ -452,6 +445,9 @@ describe('database performance baseline', () => {
           end: hostState(),
         },
         dataset: counts,
+        dataset_facts: facts,
+        provenance: await runProvenance(harness.admin, { mode, scale, ladder, plans: process.env.GYMTRACK_PERF_PLANS !== '0' }),
+        site_clock: { start: clockStart, end: clockEnd },
         seed_ms: seeded,
         measurements: await measureWarm(harness),
         dashboard: lifecycle,

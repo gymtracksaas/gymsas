@@ -8,8 +8,20 @@ export async function seedPayments(
   scale: { members: number; payments: number },
   windowShare?: number,
 ) {
-  const anchorIso = anchor.toISOString();
   const windowPermille = windowShare === undefined ? undefined : Math.round(windowShare * 1000);
+  let reference = anchor;
+  let windowStartIso = reference.toISOString();
+  if (windowPermille !== undefined) {
+    const [clock] = await admin<{ now: string; window_start: string }[]>`
+      SELECT to_char(now() AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.US"Z"') AS now,
+        to_char(min(least(date_trunc('week', now() AT TIME ZONE s.timezone), date_trunc('month', now() AT TIME ZONE s.timezone))
+          AT TIME ZONE s.timezone) AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.US"Z"') AS window_start
+      FROM app.sites s WHERE s.organization_id = ${atlas}`;
+    if (!clock) throw new Error('The primary organization has no sites');
+    reference = new Date(clock.now);
+    windowStartIso = clock.window_start;
+  }
+  const anchorIso = reference.toISOString();
   await admin.begin(async (sql) => {
     await sql`SET LOCAL session_replication_role = replica`;
     await sql`CREATE FUNCTION pg_temp.perf_uuid(seed text) RETURNS uuid LANGUAGE sql IMMUTABLE AS $$
@@ -40,10 +52,9 @@ export async function seedPayments(
         CASE WHEN ${windowPermille ?? null}::int IS NULL THEN ${anchorIso}::timestamptz
             - (row_number() OVER (PARTITION BY m.id ORDER BY g DESC) - 1) * interval '31 days'
             - (g % 14) * interval '1 day' - (g % 60) * interval '1 minute'
-          WHEN (g % 1000) < ${windowPermille ?? 0}::int THEN ${anchorIso}::timestamptz
-            - (g % 12) * interval '1 day' - (g % 600) * interval '1 minute'
-          ELSE ${anchorIso}::timestamptz - interval '40 days'
-            - (g % 400) * interval '1 day' - (g % 600) * interval '1 minute' END AS received_at,
+          WHEN (g % 1000) < ${windowPermille ?? 0}::int THEN ${windowStartIso}::timestamptz
+            + (${anchorIso}::timestamptz - ${windowStartIso}::timestamptz) * (((g % 997) + 0.5) / 997.0)::float8
+          ELSE ${windowStartIso}::timestamptz - (1 + g % 400) * interval '1 day' - (g % 600) * interval '1 minute' END AS received_at,
         (ARRAY[${atlasOwner}::uuid, ${atlasManager}::uuid, ${dualUser}::uuid])[1 + (g % 3)] AS collector,
         g, (${anchorIso}::timestamptz AT TIME ZONE 'UTC')::date
           + CASE WHEN m.n % 2 = 0 THEN 7 ELSE -7 END
@@ -69,31 +80,105 @@ export async function seedPayments(
   });
 }
 
-export async function seedTinyPayments(admin: CustomerPostgresHarness['admin']) {
-  const rows = [
-    { key: 1, site: atlasTwo, customer: id(51), membership: id(71), ago: '90 days', collector: atlasManager, amount: 1100, reversedAgo: undefined },
-    { key: 2, site: atlasOne, customer: id(50), membership: id(70), ago: '5 minutes', collector: atlasOwner, amount: 3300, reversedAgo: undefined },
-    { key: 3, site: atlasOne, customer: id(50), membership: id(70), ago: '90 days', collector: atlasOwner, amount: 2200, reversedAgo: '1 minute' },
-    { key: 4, site: atlasOne, customer: id(50), membership: id(70), ago: '10 days', collector: atlasManager, amount: 4400, reversedAgo: undefined },
-  ];
+export function windowedPaymentCount(payments: number, permille: number): number {
+  if (permille <= 0) return 0;
+  return Math.floor(payments / 1000) * permille + Math.min(payments % 1000, permille - 1);
+}
+
+export type FixtureEvent = {
+  key: number;
+  tier: 'profile' | 'fixture';
+  collectedSite: string;
+  periodSite: string;
+  collector: string;
+  amount: number;
+  receivedDaysAgo: number;
+  reversedDaysAgo?: number;
+};
+
+const siteOneRecords = { customer: id(50), membership: id(70) };
+const siteTwoRecords = { customer: id(51), membership: id(71) };
+
+export const profileEvents: readonly FixtureEvent[] = [
+  { key: 1, tier: 'profile', collectedSite: atlasTwo, periodSite: atlasTwo, collector: atlasManager, amount: 1100, receivedDaysAgo: 90 },
+  { key: 2, tier: 'profile', collectedSite: atlasOne, periodSite: atlasOne, collector: atlasOwner, amount: 3300, receivedDaysAgo: 0 },
+  { key: 3, tier: 'profile', collectedSite: atlasOne, periodSite: atlasOne, collector: atlasOwner, amount: 2200, receivedDaysAgo: 90, reversedDaysAgo: 0 },
+  { key: 4, tier: 'profile', collectedSite: atlasOne, periodSite: atlasOne, collector: atlasManager, amount: 4400, receivedDaysAgo: 10 },
+];
+
+export const authorizationEvents: readonly FixtureEvent[] = [
+  { key: 5, tier: 'fixture', collectedSite: atlasOne, periodSite: atlasTwo, collector: atlasManager, amount: 1300, receivedDaysAgo: 0 },
+  { key: 6, tier: 'fixture', collectedSite: atlasTwo, periodSite: atlasOne, collector: atlasOwner, amount: 1700, receivedDaysAgo: 0 },
+  { key: 7, tier: 'fixture', collectedSite: atlasOne, periodSite: atlasOne, collector: atlasManager, amount: 500, receivedDaysAgo: 3 },
+  { key: 8, tier: 'fixture', collectedSite: atlasOne, periodSite: atlasOne, collector: atlasOwner, amount: 700, receivedDaysAgo: 20, reversedDaysAgo: 2 },
+];
+
+export const fixturePaymentIds = authorizationEvents.map((event) => id(950 + event.key));
+
+export async function localClockMargins(admin: CustomerPostgresHarness['admin']) {
+  const [clock] = await admin<{ since_midnight: number; until_midnight: number }[]>`
+    SELECT min(extract(epoch FROM (now() AT TIME ZONE timezone) - date_trunc('day', now() AT TIME ZONE timezone)))::float8 AS since_midnight,
+      min(extract(epoch FROM date_trunc('day', now() AT TIME ZONE timezone) + interval '1 day' - (now() AT TIME ZONE timezone)))::float8 AS until_midnight
+    FROM app.sites`;
+  return clock ?? { since_midnight: Number.POSITIVE_INFINITY, until_midnight: Number.POSITIVE_INFINITY };
+}
+
+export const clockMarginSeconds = { after: 300, before: 900 };
+
+export async function isSafeLocalTime(admin: CustomerPostgresHarness['admin']) {
+  const clock = await localClockMargins(admin);
+  return clock.since_midnight >= clockMarginSeconds.after && clock.until_midnight >= clockMarginSeconds.before;
+}
+
+export async function waitForSafeLocalTime(admin: CustomerPostgresHarness['admin']) {
+  for (;;) {
+    const clock = await localClockMargins(admin);
+    if (clock.until_midnight < clockMarginSeconds.before) {
+      throw new Error(`Site-local midnight is ${Math.round(clock.until_midnight)} s away; rerun after 00:05 site-local time so the date boundary cannot move during the measurement`);
+    }
+    if (clock.since_midnight >= clockMarginSeconds.after) return;
+    await new Promise((resolve) => setTimeout(resolve, Math.ceil((clockMarginSeconds.after - clock.since_midnight) * 1000) + 500));
+  }
+}
+
+async function seedEvents(admin: CustomerPostgresHarness['admin'], events: readonly FixtureEvent[], guardClock: boolean) {
+  if (guardClock) await waitForSafeLocalTime(admin);
   await admin.begin(async (sql) => {
     await sql`SET LOCAL session_replication_role = replica`;
-    for (const row of rows) {
-      const periodId = id(900 + row.key);
-      const paymentId = id(950 + row.key);
+    for (const event of events) {
+      const records = event.periodSite === atlasOne ? siteOneRecords : siteTwoRecords;
+      const periodId = id(900 + event.key);
+      const paymentId = id(950 + event.key);
+      await sql`CREATE TEMP TABLE IF NOT EXISTS perf_event_clock(key int, received timestamptz, reversed timestamptz) ON COMMIT DROP`;
+      await sql`INSERT INTO perf_event_clock
+        SELECT ${event.key},
+          CASE WHEN ${event.receivedDaysAgo}::int = 0 THEN now() - interval '2 minutes'
+            ELSE (((now() AT TIME ZONE s.timezone)::date - ${event.receivedDaysAgo}::int + time '12:00') AT TIME ZONE s.timezone) END,
+          CASE WHEN ${event.reversedDaysAgo ?? null}::int IS NULL THEN NULL
+            WHEN ${event.reversedDaysAgo ?? null}::int = 0 THEN now() - interval '1 minute'
+            ELSE (((now() AT TIME ZONE s.timezone)::date - ${event.reversedDaysAgo ?? 0}::int + time '12:00') AT TIME ZONE s.timezone) END
+        FROM app.sites s WHERE s.id = ${event.collectedSite}`;
       await sql`INSERT INTO app.membership_periods(id, organization_id, site_id, customer_id, membership_id,
           starts_on, ends_on_exclusive, due_date, price_minor, status)
-        VALUES (${periodId}, ${atlas}, ${row.site}, ${row.customer}, ${row.membership},
-          date '2019-01-01' + ${row.key * 40}::int, date '2019-01-01' + ${row.key * 40 + 31}::int,
-          date '2019-01-01' + ${row.key * 40}::int, ${row.amount}, 'expected')`;
+        VALUES (${periodId}, ${atlas}, ${event.periodSite}, ${records.customer}, ${records.membership},
+          date '2019-01-01' + ${event.key * 40}::int, date '2019-01-01' + ${event.key * 40 + 31}::int,
+          date '2019-01-01' + ${event.key * 40}::int, ${event.amount}, 'expected')`;
       await sql`INSERT INTO app.payments(id, organization_id, membership_period_id, amount_minor, received_at,
           recorded_at, recorded_by_auth_user_id, collected_site_id)
-        VALUES (${paymentId}, ${atlas}, ${periodId}, ${row.amount}, now() - ${row.ago}::interval,
-          now() - ${row.ago}::interval, ${row.collector}, ${row.site})`;
-      if (row.reversedAgo !== undefined) {
+        SELECT ${paymentId}, ${atlas}, ${periodId}, ${event.amount}, received, received, ${event.collector}, ${event.collectedSite}
+        FROM perf_event_clock WHERE key = ${event.key}`;
+      if (event.reversedDaysAgo !== undefined) {
         await sql`INSERT INTO app.payment_reversals(organization_id, payment_id, reversed_by_auth_user_id, reason, reversed_at)
-          VALUES (${atlas}, ${paymentId}, ${atlasOwner}, 'tiny fixture', now() - ${row.reversedAgo}::interval)`;
+          SELECT ${atlas}, ${paymentId}, ${atlasOwner}, 'fixture reversal', reversed FROM perf_event_clock WHERE key = ${event.key}`;
       }
     }
   });
+}
+
+export async function seedTinyPayments(admin: CustomerPostgresHarness['admin'], guardClock = true) {
+  await seedEvents(admin, profileEvents, guardClock);
+}
+
+export async function seedAuthorizationPayments(admin: CustomerPostgresHarness['admin'], guardClock = true) {
+  await seedEvents(admin, authorizationEvents, guardClock);
 }

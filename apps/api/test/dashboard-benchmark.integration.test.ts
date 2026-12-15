@@ -1,0 +1,371 @@
+import { sql } from 'drizzle-orm';
+import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
+
+import { CredentialGateService } from '../src/auth/credential-gate.service.js';
+import { FinancialReadService } from '../src/payments/financial-read.service.js';
+import { MembershipDeadlinesService } from '../src/membership-deadlines/membership-deadlines.service.js';
+import { boundaries, modelOracle } from './performance/dashboard-calendar.js';
+import { datasetFacts } from './performance/dashboard-dataset.js';
+import { compareSummary, loadSummaryOracle } from './performance/dashboard-oracle.js';
+import { inspectDashboard, seedDashboardActors, type ServiceFactories } from './performance/dashboard-scenarios.js';
+import { authorizationEvents, isSafeLocalTime, profileEvents, seedTinyPayments } from './performance/perf-seed.js';
+import {
+  customerFixture,
+  id,
+  startCustomerPostgres,
+  type CustomerPostgresHarness,
+} from './support/customer-postgres-harness.js';
+
+const { atlas, atlasOne, atlasTwo } = customerFixture;
+
+type Tx = Parameters<MembershipDeadlinesService['readPage']>[0];
+
+class FaultyDeadlines extends MembershipDeadlinesService {
+  static hooks: Partial<Record<'upcoming' | 'expired', (tx: Tx) => Promise<unknown>>> = {};
+
+  override async readPage(...args: Parameters<MembershipDeadlinesService['readPage']>) {
+    const [tx, , filters] = args;
+    const hook = FaultyDeadlines.hooks[filters.view as 'upcoming' | 'expired'];
+    if (hook) await hook(tx);
+    return super.readPage(...args);
+  }
+}
+
+class FaultyFinancial extends FinancialReadService {
+  static hook: ((tx: Tx) => Promise<unknown>) | undefined;
+
+  override async readSummary(...args: Parameters<FinancialReadService['readSummary']>) {
+    if (FaultyFinancial.hook) await FaultyFinancial.hook(args[0]);
+    return super.readSummary(...args);
+  }
+}
+
+const faulty: ServiceFactories = {
+  deadlines: (database, rollout, gate) => new FaultyDeadlines(database, rollout, gate),
+  financial: (database, rollout, gate) => new FaultyFinancial(database, rollout, gate),
+};
+
+const statementTimeout = (tx: Tx) => tx.execute(sql`SET LOCAL statement_timeout = '40ms'`).then(() => tx.execute(sql`SELECT pg_sleep(2)`));
+const lockTimeout = (tx: Tx) => tx.execute(sql`SET LOCAL lock_timeout = '40ms'`).then(() => tx.execute(sql`SELECT count(*) FROM perf_lock_probe`));
+const lockUnavailable = (tx: Tx) => tx.execute(sql`LOCK TABLE public.perf_lock_probe IN ACCESS SHARE MODE NOWAIT`);
+
+let harness: CustomerPostgresHarness;
+let clockSafe = true;
+
+beforeAll(async () => {
+  harness = await startCustomerPostgres({ isolation: 'template', runtimeConnections: 4 });
+  clockSafe = await isSafeLocalTime(harness.admin);
+  await harness.admin`CREATE TABLE public.perf_lock_probe(id int PRIMARY KEY)`;
+  await harness.admin`INSERT INTO public.perf_lock_probe VALUES (1)`;
+  await harness.admin`GRANT SELECT, UPDATE ON public.perf_lock_probe TO gymtrack_runtime`;
+  await harness.admin`ALTER ROLE gymtrack_runtime SET search_path = public, app`;
+  await seedTinyPayments(harness.admin, false);
+  await seedDashboardActors(harness.admin, new Date(), false);
+}, 60_000);
+
+afterAll(async () => {
+  FaultyDeadlines.hooks = {};
+  FaultyFinancial.hook = undefined;
+  await harness?.close();
+});
+
+afterEach(() => {
+  FaultyDeadlines.hooks = {};
+  FaultyFinancial.hook = undefined;
+});
+
+function inspect(actor: string, factories?: ServiceFactories) {
+  return inspectDashboard(harness.admin, harness.database, actor, factories);
+}
+
+async function holdLock() {
+  let release: () => void = () => undefined;
+  const released = new Promise<void>((resolve) => { release = resolve; });
+  let locked: () => void = () => undefined;
+  const ready = new Promise<void>((resolve) => { locked = resolve; });
+  const holder = harness.admin.begin(async (tx) => {
+    await tx.unsafe('LOCK TABLE public.perf_lock_probe IN ACCESS EXCLUSIVE MODE');
+    locked();
+    await released;
+  });
+  await ready;
+  return async () => {
+    release();
+    await holder;
+  };
+}
+
+describe('dashboard section failure attribution through the real service', () => {
+  it('records a request with zero database failures as complete', async () => {
+    const { observation } = await inspect('owner');
+    expect(observation).toMatchObject({ verdict: 'complete', sections_emitted: 3, sections_populated: 3, sections_degraded: [], section_failures: [] });
+  });
+
+  it.each([
+    ['upcoming', 'upcoming', 'dashboard_upcoming'],
+    ['expired', 'expired', 'dashboard_expired'],
+  ] as const)('attributes a %s statement timeout while the other sections still succeed', async (_name, view, operation) => {
+    FaultyDeadlines.hooks[view] = statementTimeout;
+    const { observation, sections } = await inspect('owner', faulty);
+    expect(observation.verdict).toBe('partial');
+    expect(observation.section_failures).toEqual([{ section: view, operation, category: 'statement_timeout', sqlstate: '57014' }]);
+    expect(observation).toMatchObject({ sections_emitted: 3, sections_populated: 2, sections_degraded: [view] });
+    expect(JSON.stringify(observation)).not.toContain('pg_sleep');
+    expect(sections).toHaveLength(3);
+  });
+
+  it('attributes a cash-summary timeout after successful deadline sections', async () => {
+    FaultyFinancial.hook = statementTimeout;
+    const { observation } = await inspect('owner', faulty);
+    expect(observation.section_failures).toEqual([{ section: 'summary', operation: 'dashboard_cash_summary', category: 'statement_timeout', sqlstate: '57014' }]);
+    expect(observation).toMatchObject({ verdict: 'partial', sections_populated: 2, sections_degraded: ['summary'] });
+  });
+
+  it('keeps every degraded section of one request', async () => {
+    FaultyDeadlines.hooks.upcoming = statementTimeout;
+    const release = await holdLock();
+    FaultyFinancial.hook = lockTimeout;
+    try {
+      const { observation } = await inspect('owner', faulty);
+      expect(observation.section_failures.map((failure) => `${failure.section}:${failure.category}`)).toEqual(['upcoming:statement_timeout', 'summary:lock_timeout']);
+      expect(observation).toMatchObject({ verdict: 'partial', sections_populated: 1, sections_degraded: ['upcoming', 'summary'] });
+    } finally {
+      await release();
+    }
+  });
+
+  it('distinguishes lock unavailable from lock timeout', async () => {
+    const release = await holdLock();
+    FaultyFinancial.hook = lockUnavailable;
+    try {
+      const { observation } = await inspect('owner', faulty);
+      expect(observation.section_failures).toEqual([{ section: 'summary', operation: 'dashboard_cash_summary', category: 'lock_unavailable', sqlstate: '55P03' }]);
+    } finally {
+      await release();
+    }
+  });
+
+  it('distinguishes an explicit cancellation from a statement timeout', async () => {
+    FaultyFinancial.hook = (tx) => tx.execute(sql`SELECT pg_sleep(30) /* cancel-me */`);
+    const request = inspect('owner', faulty);
+    await vi.waitFor(async () => {
+      const rows = await harness.admin<{ cancelled: boolean }[]>`
+        SELECT pg_cancel_backend(pid) AS cancelled FROM pg_stat_activity
+        WHERE usename = 'gymtrack_runtime' AND state = 'active' AND query LIKE '%cancel-me%' AND pid <> pg_backend_pid()`;
+      expect(rows.filter((row) => row.cancelled).length).toBeGreaterThan(0);
+    }, { timeout: 10_000, interval: 50 });
+    const { observation } = await request;
+    expect(observation.section_failures).toEqual([{ section: 'summary', operation: 'dashboard_cash_summary', category: 'user_cancellation', sqlstate: '57014' }]);
+  });
+
+  it('serves the next request correctly after a failed section on the same pool', async () => {
+    FaultyDeadlines.hooks.upcoming = statementTimeout;
+    expect((await inspect('owner', faulty)).observation.verdict).toBe('partial');
+    FaultyDeadlines.hooks = {};
+    const next = await inspect('owner');
+    expect(next.observation).toMatchObject({ verdict: 'complete', section_failures: [], sections_populated: 3 });
+    expect(next.verification).toMatchObject({ mismatches: [], foreign_identifiers: [] });
+  });
+
+  it('classifies an admission failure before the first section', async () => {
+    const gate = new CredentialGateService(harness.database);
+    let release: () => void = () => undefined;
+    const held = new Promise<void>((resolve) => { release = resolve; });
+    const started: Promise<void>[] = [];
+    const holders = Array.from({ length: 4 }, () => {
+      let begun: () => void = () => undefined;
+      started.push(new Promise<void>((resolve) => { begun = resolve; }));
+      return gate.withAllowedIdentityRead({ id: customerFixture.atlasOwner }, async () => {
+        begun();
+        await held;
+      }, { acquisitionTimeoutMs: 10_000, statementTimeoutMs: 10_000, lockTimeoutMs: 2_000, signal: new AbortController().signal });
+    });
+    try {
+      await Promise.all(started);
+      const { observation } = await inspect('owner');
+      expect(observation).toMatchObject({
+        verdict: 'unexpected_failure',
+        failure: { category: 'credential_unavailable', cause: 'admission_deadline' },
+        failure_phase: 'admission',
+        sections_emitted: 0,
+      });
+      expect(observation.section_failures).toEqual([{ section: 'transaction', operation: 'identity_read', category: 'admission_deadline', code: 'ETIMEDOUT' }]);
+    } finally {
+      release();
+      await Promise.all(holders);
+    }
+  });
+});
+
+describe('summary-only authorization through the runtime role and row-level security', () => {
+  const events = [...profileEvents, ...authorizationEvents];
+  const names = new Map([[atlasOne, 'Atlas One'], [atlasTwo, 'Atlas Two']]);
+
+  async function summaryOf(actor: string) {
+    const result = await inspect(actor);
+    return { ...result, summary: (Object.assign({}, ...result.sections) as { summary?: Parameters<typeof compareSummary>[0] }).summary };
+  }
+
+  it('reports receipts and reversals for the assigned site only, from a payment whose period belongs to another site', async (context) => {
+    if (!clockSafe) context.skip();
+    const { summary, verification, observation } = await summaryOf('summary_only_role');
+    expect(observation).toMatchObject({ verdict: 'complete', sections_emitted: 1, sections_populated: 1 });
+    expect(verification).toMatchObject({ mismatches: [], foreign_identifiers: [], detail_identifiers: [] });
+    expect(summary).toBeDefined();
+    const model = modelOracle(events, [atlasOne], new Date(), 'Africa/Casablanca', names);
+    expect(compareSummary(summary as Parameters<typeof compareSummary>[0], model)).toEqual([]);
+    expect(compareSummary(summary as Parameters<typeof compareSummary>[0], await loadSummaryOracle(harness.admin, atlas, [atlasOne]))).toEqual([]);
+    expect(summary?.sites.map((site) => site.siteId)).toEqual([atlasOne]);
+  });
+
+  it('counts the assigned-site receipt whose membership period belongs to an inaccessible site and hides the reverse', async (context) => {
+    if (!clockSafe) context.skip();
+    const crossPeriod = authorizationEvents.find((event) => event.collectedSite === atlasOne && event.periodSite === atlasTwo);
+    const hidden = authorizationEvents.find((event) => event.collectedSite === atlasTwo && event.periodSite === atlasOne);
+    expect(crossPeriod && hidden).toBeTruthy();
+    const { summary } = await summaryOf('summary_only_role');
+    const siteOne = summary?.sites.find((site) => site.siteId === atlasOne);
+    const withCross = modelOracle(events, [atlasOne], new Date(), 'Africa/Casablanca', names).sites.get(atlasOne)?.month.net ?? 0n;
+    const withoutCross = modelOracle(events.filter((event) => event !== crossPeriod), [atlasOne], new Date(), 'Africa/Casablanca', names).sites.get(atlasOne)?.month.net ?? 0n;
+    expect(withCross - withoutCross).toBe(BigInt(crossPeriod?.amount ?? 0));
+    const reported: unknown = siteOne?.month.netAmountMinor;
+    expect(BigInt(typeof reported === 'string' ? reported : '0')).toBe(withCross);
+    expect(summary?.sites.some((site) => site.siteId === atlasTwo)).toBe(false);
+  });
+
+  it.each([
+    ['summary_only_unassigned', 'an unassigned site'],
+    ['summary_only_revoked_assignment', 'a revoked site assignment'],
+  ])('returns an empty summary for %s (%s)', async (actor) => {
+    const { summary, verification, observation } = await summaryOf(actor);
+    expect(observation.verdict).toBe('complete');
+    expect(summary).toMatchObject({ sites: [], assistants: [], month: { count: 0, netAmountMinor: '0', reversedCount: 0, reversedAmountMinor: '0' } });
+    expect(verification.mismatches).toEqual([]);
+  });
+
+  it.each([
+    ['summary_only_foreign_organization', 'a foreign organization'],
+    ['revoked_staff_membership', 'a revoked staff membership'],
+  ])('denies %s with the exact organization denial and no data', async (actor) => {
+    const { observation, sections } = await inspect(actor);
+    expect(observation).toMatchObject({ verdict: 'expected_denial', failure: { category: 'organization_denied', status: 403, code: 'FORBIDDEN' } });
+    expect(sections).toEqual([]);
+  });
+
+  it('delivers no section to a role without the summary grant', async () => {
+    const { observation, sections } = await inspect('no_summary_grant');
+    expect(sections).toEqual([]);
+    expect(observation).toMatchObject({ verdict: 'complete', sections_emitted: 0 });
+  });
+
+  it('does not leak between actors and tenants when the pool reuses connections', async (context) => {
+    if (!clockSafe) context.skip();
+    const order = ['owner', 'summary_only_role', 'rif_owner', 'summary_only_unassigned', 'site_restricted_summary_role', 'summary_only_role', 'owner'];
+    const digests = new Map<string, string>();
+    for (const actor of order) {
+      const { observation, verification } = await inspect(actor);
+      expect(observation.verdict).toBe('complete');
+      expect(verification).toMatchObject({ mismatches: [], foreign_identifiers: [], detail_identifiers: [] });
+      const previous = digests.get(actor);
+      if (previous) expect(observation.digest).toBe(previous);
+      digests.set(actor, observation.digest);
+    }
+  });
+
+  it('verifies the declared effective permissions directly', async () => {
+    const rows = await harness.admin<{ permission_key: string }[]>`
+      SELECT p.permission_key FROM app.staff_memberships m
+      JOIN app.staff_role_permissions p ON p.staff_role_id = m.custom_role_id
+      WHERE m.organization_id = ${atlas} AND m.contact_email = 'perf.summary@atlas.test'`;
+    expect(rows.map((row) => row.permission_key)).toEqual(['payments.summary.read']);
+  });
+});
+
+describe('reporting boundaries agree between PostgreSQL and the independent calendar model', () => {
+  const references = [
+    '2025-12-31T23:30:00Z', '2026-01-01T00:30:00Z', '2026-03-01T00:30:00Z', '2026-03-31T23:30:00Z', '2026-04-01T10:00:00Z',
+    '2026-02-25T23:30:00Z', '2026-08-30T23:10:00Z', '2026-08-31T23:30:00Z', '2026-05-03T23:59:00Z', '2026-05-04T00:00:00Z',
+  ];
+
+  it.each(references)('matches at %s', async (reference) => {
+    const [row] = await harness.admin<{ today: string; week: string; month: string }[]>`
+      SELECT to_char(date_trunc('day', ${reference}::timestamptz AT TIME ZONE s.timezone), 'YYYY-MM-DD') AS today,
+        to_char(date_trunc('week', ${reference}::timestamptz AT TIME ZONE s.timezone), 'YYYY-MM-DD') AS week,
+        to_char(date_trunc('month', ${reference}::timestamptz AT TIME ZONE s.timezone), 'YYYY-MM-DD') AS month
+      FROM app.sites s WHERE s.id = ${atlasOne}`;
+    expect(row).toEqual(boundaries(new Date(reference), 'Africa/Casablanca'));
+  });
+});
+
+describe('dataset facts use site-local reporting boundaries', () => {
+  const rif = customerFixture.rif;
+  const rifOnly = customerFixture.rifOnly;
+  const fixed = [
+    { key: 21, at: '2026-03-29T22:30:00Z', organization: atlas, site: atlasOne, records: [id(50), id(70)] },
+    { key: 22, at: '2026-03-30T00:30:00Z', organization: atlas, site: atlasOne, records: [id(50), id(70)] },
+    { key: 23, at: '2026-03-31T22:30:00Z', organization: atlas, site: atlasOne, records: [id(50), id(70)] },
+    { key: 24, at: '2026-03-31T23:30:00Z', organization: atlas, site: atlasTwo, records: [id(51), id(71)] },
+    { key: 25, at: '2026-04-01T08:00:00Z', organization: rif, site: rifOnly, records: [id(52), id(72)] },
+  ];
+  let factsHarness: CustomerPostgresHarness;
+
+  beforeAll(async () => {
+    factsHarness = await startCustomerPostgres({ isolation: 'template' });
+    await factsHarness.admin.begin(async (tx) => {
+      await tx`SET LOCAL session_replication_role = replica`;
+      for (const row of fixed) {
+        const [customer, membership] = row.records as [string, string];
+        await tx`INSERT INTO app.membership_periods(id, organization_id, site_id, customer_id, membership_id,
+            starts_on, ends_on_exclusive, due_date, price_minor, status)
+          VALUES (${id(900 + row.key)}, ${row.organization}, ${row.site}, ${customer}, ${membership},
+            date '2019-01-01' + ${row.key * 40}::int, date '2019-01-01' + ${row.key * 40 + 31}::int, date '2019-01-01' + ${row.key * 40}::int, 100, 'expected')`;
+        await tx`INSERT INTO app.payments(id, organization_id, membership_period_id, amount_minor, received_at, recorded_at, recorded_by_auth_user_id, collected_site_id)
+          VALUES (${id(950 + row.key)}, ${row.organization}, ${id(900 + row.key)}, 100, ${row.at}::timestamptz, ${row.at}::timestamptz, ${customerFixture.atlasOwner}, ${row.site})`;
+      }
+    });
+  }, 60_000);
+
+  afterAll(async () => {
+    await factsHarness?.close();
+  });
+
+  it('counts the local day, week, month and window from the reference instant, not the UTC calendar', async () => {
+    const facts = await datasetFacts(factsHarness.admin, new Date('2026-04-01T10:00:00Z'));
+    const one = facts.sites.find((site) => site.site_id === atlasOne);
+    const two = facts.sites.find((site) => site.site_id === atlasTwo);
+    expect(one).toMatchObject({
+      site_local_date: '2026-04-01', window_start: '2026-03-29T23:00:00Z', payments: 3, window_payments: 2,
+      week_bucket_payments: 2, month_bucket_payments: 0, today_bucket_payments: 0,
+    });
+    expect(two).toMatchObject({ payments: 1, window_payments: 1, week_bucket_payments: 1, month_bucket_payments: 1, today_bucket_payments: 1 });
+  });
+
+  it('keeps the second tenant out of the primary tenant figures', async () => {
+    const facts = await datasetFacts(factsHarness.admin, new Date('2026-04-01T10:00:00Z'));
+    expect(facts.organizations[atlas]).toMatchObject({ payments: 4, window_payments: 3, month_bucket_payments: 1 });
+    expect(facts.organizations[rif]).toMatchObject({ payments: 1, window_payments: 1, month_bucket_payments: 1 });
+    expect(facts.total_payments).toBe(5);
+  });
+
+  it('moves the window start with the reference instant', async () => {
+    const early = await datasetFacts(factsHarness.admin, new Date('2026-04-01T10:00:00Z'));
+    const late = await datasetFacts(factsHarness.admin, new Date('2026-04-14T10:00:00Z'));
+    const start = (value: typeof early) => value.sites.find((site) => site.site_id === atlasOne)?.window_start;
+    expect(start(early)).toBe('2026-03-29T23:00:00Z');
+    expect(start(late)).toBe('2026-03-31T23:00:00Z');
+    expect(late.sites.find((site) => site.site_id === atlasOne)?.window_payments).toBe(0);
+  });
+
+  it('reports a reversal inside the window by whether its receipt is recent or historical', async () => {
+    await factsHarness.admin.begin(async (tx) => {
+      await tx`SET LOCAL session_replication_role = replica`;
+      await tx`INSERT INTO app.payment_reversals(organization_id, payment_id, reversed_by_auth_user_id, reason, reversed_at) VALUES
+        (${atlas}, ${id(950 + 21)}, ${customerFixture.atlasOwner}, 'historical receipt reversed in window', '2026-03-31T09:00:00Z'),
+        (${atlas}, ${id(950 + 22)}, ${customerFixture.atlasOwner}, 'recent receipt reversed in window', '2026-03-31T10:00:00Z')`;
+    });
+    const facts = await datasetFacts(factsHarness.admin, new Date('2026-04-01T10:00:00Z'));
+    expect(facts.sites.find((site) => site.site_id === atlasOne)).toMatchObject({
+      reversals: 2, window_reversals: 2, window_reversals_of_window_receipts: 1, window_reversals_of_historical_receipts: 1,
+    });
+  });
+});
