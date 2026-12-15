@@ -1,4 +1,6 @@
 import { createHash } from 'node:crypto';
+import { readFileSync } from 'node:fs';
+import { loadavg } from 'node:os';
 
 export function roundMs(value: number): number {
   return Math.round(value * 100) / 100;
@@ -52,4 +54,14 @@ export function compactPlan(entry: string): string {
     kept.push(line.length > 300 ? `${line.slice(0, 300)}…` : line);
   }
   return kept.join('\n');
+}
+
+export function hostState() {
+  let pressure: string | null = null;
+  try {
+    pressure = readFileSync('/proc/pressure/cpu', 'utf8').trim().split('\n')[0] ?? null;
+  } catch {
+    pressure = null;
+  }
+  return { load_average: loadavg().map((value) => roundMs(value)), cpu_pressure: pressure };
 }

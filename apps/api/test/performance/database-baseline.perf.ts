@@ -3,8 +3,16 @@ import { cpus, loadavg, totalmem } from 'node:os';
 import { dirname, join } from 'node:path';
 
 import { compareDrivers } from './compare-drivers.js';
-import { dashboardPlanTargets, measureDashboard, measureDashboardStatements, seedDashboardActors } from './dashboard-scenarios.js';
-import { compactPlan, deterministicId, roundMs, summary } from './perf-stats.js';
+import {
+  dashboardAcceptanceFailures,
+  dashboardPlanTargets,
+  measureDashboardLadder,
+  measureDashboardLifecycle,
+  measureDashboardStatements,
+  seedDashboardActors,
+  type Workload,
+} from './dashboard-scenarios.js';
+import { compactPlan, deterministicId, hostState, roundMs, summary } from './perf-stats.js';
 import { ConfigService } from '@nestjs/config';
 
 import type { AuthenticatedUser } from '../../src/auth/auth-user.js';
@@ -26,6 +34,16 @@ const scale = {
   warmupRuns: positive('GYMTRACK_PERF_WARMUP_RUNS', 3),
   concurrency: positive('GYMTRACK_PERF_CONCURRENCY', 8),
 };
+
+const mode = process.env.GYMTRACK_PERF_MODE ?? 'acceptance';
+if (mode !== 'acceptance' && mode !== 'stress') throw new Error('GYMTRACK_PERF_MODE must be acceptance or stress');
+
+const ladder = {
+  levels: (process.env.GYMTRACK_PERF_LADDER_LEVELS ?? '1,2,4,8').split(',').map(Number),
+  rounds: positive('GYMTRACK_PERF_LADDER_ROUNDS', 5),
+  workloads: (process.env.GYMTRACK_PERF_LADDER_WORKLOADS ?? 'owner,restricted,single_tenant,mixed_tenant').split(',') as Workload[],
+};
+if (ladder.levels.some((level) => !Number.isInteger(level) || level < 1)) throw new Error('GYMTRACK_PERF_LADDER_LEVELS must list positive integers');
 
 function positive(name: string, fallback: number): number {
   const raw = process.env[name];
@@ -248,7 +266,7 @@ async function measureContention(harness: CustomerPostgresHarness) {
   const service = new FinancialReadService(harness.database, RbacRolloutState.disabled());
   setActiveTelemetryRuntime(counter.runtime);
   const scenariosUnderLoad = ['summary.owner', 'ledger.owner.first_page', 'ledger.two_gyms'];
-  const results: Record<string, unknown> = {};
+  const results: Record<string, { errors: number } & Record<string, unknown>> = {};
   try {
     for (const name of scenariosUnderLoad) {
       const scenario = scenarios.find((candidate) => candidate.name === name);
@@ -321,6 +339,8 @@ const planTargets: PlanTarget[] = [
   ...dashboardPlanTargets,
 ];
 
+const planLimit = 60_000;
+
 function misestimates(plan: string) {
   const nodes = [...plan.matchAll(/^\s*(?:->\s+)?(.+?)\s+\(cost=[\d.]+\.\.[\d.]+ rows=(\d+) width=\d+\) \(actual time=[\d.]+\.\.[\d.]+ rows=([\d.]+) loops=(\d+)\)/gm)]
     .map(([, node, estimated, actual, loops]) => ({
@@ -355,6 +375,7 @@ async function explainPlans(harness: CustomerPostgresHarness) {
     buffers: Record<string, number>;
     slowest_plan: string;
     cash_summary_plan?: string;
+    plans_truncated: boolean;
     misestimates: ReturnType<typeof misestimates>;
   }> = {};
   try {
@@ -385,8 +406,9 @@ async function explainPlans(harness: CustomerPostgresHarness) {
         planning_ms: roundMs(Number(totals.planning)),
         execution_ms: roundMs(Number(totals.execution)),
         buffers: { hit: totals.hit, read: totals.read, dirtied: totals.dirtied, written: totals.written },
-        slowest_plan: compactPlan(slowest?.entry ?? '').slice(0, 12_000),
-        ...(cashSummary ? { cash_summary_plan: compactPlan(cashSummary.entry).slice(0, 24_000) } : {}),
+        slowest_plan: compactPlan(slowest?.entry ?? '').slice(0, planLimit),
+        ...(cashSummary ? { cash_summary_plan: compactPlan(cashSummary.entry).slice(0, planLimit) } : {}),
+        plans_truncated: compactPlan(slowest?.entry ?? '').length > planLimit || (cashSummary ? compactPlan(cashSummary.entry).length > planLimit : false),
         misestimates: misestimates(entries.map(({ entry }) => entry).join('\n')),
       };
     }
@@ -446,6 +468,8 @@ describe('database performance baseline', () => {
   it('measures representative financial reads on a deterministic seeded dataset', async () => {
     const harness = await startCustomerPostgres({ isolation: 'cluster', runtimeConnections: 4, trackPlanning: process.env.GYMTRACK_PERF_PLANS !== '0' });
     try {
+      if (process.env.GYMTRACK_PERF_PLANS !== '0') await harness.admin`CREATE EXTENSION IF NOT EXISTS pg_stat_statements`;
+      const hostStart = hostState();
       const seedStarted = performance.now();
       await seed(harness.admin);
       await seedDashboardActors(harness.admin, anchor);
@@ -460,6 +484,22 @@ describe('database performance baseline', () => {
           (SELECT count(*) FROM app.payment_reversals) AS reversals,
           (SELECT count(*) FROM app.customers) AS members,
           (SELECT count(*) FROM app.membership_periods) AS periods`;
+      const dashboardContext = {
+        admin: harness.admin,
+        database: harness.database,
+        freshDatabase: () => runtimeDatabase(harness),
+        dataset: `members=${scale.members},payments=${scale.payments}`,
+        scale,
+        statistics: process.env.GYMTRACK_PERF_PLANS !== '0',
+      };
+      const lifecycle = await measureDashboardLifecycle(dashboardContext);
+      const concurrencyCells = await measureDashboardLadder(dashboardContext, lifecycle.references, ladder);
+      const statements = process.env.GYMTRACK_PERF_PLANS === '0' ? {} : await measureDashboardStatements(harness.admin, harness.database, scale.warmRuns);
+      const financialContention = await measureContention(harness);
+      const acceptanceFailures = [
+        ...dashboardAcceptanceFailures(lifecycle, concurrencyCells, statements),
+        ...Object.entries(financialContention).flatMap(([name, result]) => (result.errors > 0 ? [`financial contention ${name}: ${result.errors} errors`] : [])),
+      ];
       const report = {
         revision: process.env.GYMTRACK_PERF_REVISION ?? 'working-tree',
         anchor: anchor.toISOString(),
@@ -475,16 +515,20 @@ describe('database performance baseline', () => {
           cpus: cpus().length,
           total_memory_mib: Math.round(totalmem() / (1024 * 1024)),
           load_average: loadavg().map((value) => Math.round(value * 100) / 100),
+          start: hostStart,
+          end: hostState(),
         },
         dataset: counts,
         seed_ms: seeded,
         measurements: await measureWarm(harness),
-        dashboard: await measureDashboard(harness.database, () => runtimeDatabase(harness), scale),
+        dashboard: lifecycle,
+        dashboard_concurrency: concurrencyCells,
+        dashboard_acceptance: { mode, passed: acceptanceFailures.length === 0, failures: acceptanceFailures },
         cold: await measureCold(harness),
-        contention: await measureContention(harness),
+        contention: financialContention,
         drivers: process.env.GYMTRACK_PERF_DRIVERS === '0' ? {} : await compareDrivers(harness, scale),
         plans: process.env.GYMTRACK_PERF_PLANS === '0' ? {} : await explainPlans(harness),
-        dashboard_statements: process.env.GYMTRACK_PERF_PLANS === '0' ? {} : await measureDashboardStatements(harness.admin, harness.database, scale.warmRuns),
+        dashboard_statements: statements,
         write_plans: process.env.GYMTRACK_PERF_PLANS === '0' ? {} : await measureRegisterWrites(harness),
       };
       const output = process.env.GYMTRACK_PERF_OUTPUT;
@@ -494,11 +538,11 @@ describe('database performance baseline', () => {
         expect(report.cold[name as keyof typeof report.cold].cold_ms).toBeGreaterThan(0);
       }
       expect(Number(report.dataset.members)).toBeGreaterThanOrEqual(scale.members);
-      for (const actor of Object.values(report.dashboard.warm) as { incomplete_or_failed: number; result_digests: number }[]) {
-        expect(actor.incomplete_or_failed).toBe(0);
-        expect(actor.result_digests).toBe(1);
+      expect(Object.entries(report.plans).filter(([, plan]) => plan.plans_truncated).map(([name]) => name)).toEqual([]);
+      if (acceptanceFailures.length > 0) {
+        process.stderr.write(`DASHBOARD ACCEPTANCE FAILED (${mode} mode)\n${acceptanceFailures.map((failure) => `  ${failure}`).join('\n')}\n`);
+        if (mode === 'acceptance') expect(acceptanceFailures).toEqual([]);
       }
-      expect(report.dashboard.contention.cross_actor_result_mismatches).toBe(0);
       for (const measurement of Object.values(report.measurements)) {
         expect((measurement as { warm: { samples: number } }).warm.samples).toBe(scale.warmRuns);
       }
