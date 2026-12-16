@@ -1011,11 +1011,15 @@ test("WP04 tab return reloads with current page permission before revealing memb
       await page.evaluate(() => {
         Object.defineProperty(document, "visibilityState", { configurable: true, value: "hidden" });
         document.dispatchEvent(new Event("visibilitychange"));
+      });
+      await expect(member).toBeHidden();
+      const staleOnReturn = await page.evaluate(() => {
         Object.defineProperty(document, "visibilityState", { configurable: true, value: "visible" });
         document.dispatchEvent(new Event("visibilitychange"));
+        return document.documentElement.getAttribute("data-gymtrack-session-stale");
       });
+      expect(staleOnReturn).toBe("true");
       await request;
-      await expect(member).toBeHidden();
     } finally {
       releaseRequest();
     }

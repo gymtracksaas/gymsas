@@ -99,8 +99,11 @@ test('Owner plan edits persist and deactivation preserves history while removing
         await route.continue();
       });
       try {
-        await page.goto(`${LOCAL_WEB_URL}/dashboard/memberships/new?organization=${owner.organizationId}`, { waitUntil: 'domcontentloaded' });
-        await expect(siteFilter, 'the site filter waits for client hydration').toBeDisabled({ timeout: 30000 });
+        await page.goto(`${LOCAL_WEB_URL}/dashboard/memberships/new?organization=${owner.organizationId}`, { waitUntil: 'commit' });
+        await expect(
+          page.getByRole('combobox', { name: 'Site', exact: true, includeHidden: true }),
+          'the site filter waits for client hydration',
+        ).toBeDisabled();
         await expect(planFilter).toBeDisabled();
       } finally {
         releaseScripts();

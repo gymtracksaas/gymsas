@@ -81,6 +81,7 @@ function SessionStaleGate({
     () => renderedRevision,
   );
   const stale = registered && cookieRevision !== renderedRevision;
+  const renderedRevisionRef = useRef(renderedRevision);
   const requested = useRef<string | null | undefined>(undefined);
   const retriedOnline = useRef<string | null | undefined>(undefined);
   const [returnPending, setReturnPending] = useState(false);
@@ -90,12 +91,17 @@ function SessionStaleGate({
   const retryReturn = useRef<(() => void) | null>(null);
   const masked = stale || returnPending;
 
+  useLayoutEffect(() => {
+    renderedRevisionRef.current = renderedRevision;
+  }, [renderedRevision]);
+
   useEffect(() => {
     if (!stale) {
       requested.current = undefined;
       retriedOnline.current = undefined;
       return;
     }
+    if (!navigator.onLine) return;
     if (requested.current === cookieRevision) return;
     requested.current = cookieRevision;
     router.refresh();
@@ -144,7 +150,12 @@ function SessionStaleGate({
     }
     function onPopState() {
       const pathname = window.location.pathname;
-      if (pathname === "/dashboard" || pathname.startsWith("/dashboard/")) reloadFresh();
+      if (
+        (pathname === "/dashboard" || pathname.startsWith("/dashboard/")) &&
+        (pendingReload.current || currentSessionRevision() !== renderedRevisionRef.current)
+      ) {
+        reloadFresh();
+      }
     }
     function onOnline() {
       if (pendingReload.current && document.visibilityState !== "hidden") reloadFresh();
