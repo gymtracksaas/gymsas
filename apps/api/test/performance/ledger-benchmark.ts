@@ -511,20 +511,28 @@ async function runMeasuredScenario<T>(
     failures: string[];
   },
 ): Promise<{
+  warmup: { attempted: number; failed: number; degraded: number };
   summary: ReturnType<typeof summarizeAttempts>;
   database: ReturnType<typeof statementDelta> | null;
 }> {
   const { scale, mode, admin, statistics } = context;
+  const warmup = { attempted: 0, failed: 0, degraded: 0 };
   for (let run = 0; run < scale.warmupRuns; run += 1) {
-    try {
-      await options.work();
-    } catch {
-      break;
+    const { metrics } = await observeAttempt(options.work, options.validate);
+    warmup.attempted += 1;
+    if (metrics.outcome === 'failed') {
+      warmup.failed += 1;
+      options.failures.push(`${options.name}: warm-up ${run} failed (${metrics.error?.category ?? 'unknown'}${metrics.error?.sqlstate ? ` ${metrics.error.sqlstate}` : ''})`);
+    } else if (metrics.outcome === 'degraded') {
+      warmup.degraded += 1;
+      options.failures.push(mismatchFailure(`${options.name} warm-up ${run}`, metrics.mismatches));
     }
+    if (mode === 'acceptance' && metrics.outcome !== 'correct') break;
   }
-  const before = statistics ? await statementSnapshot(admin) : undefined;
+  const warmupBlocked = mode === 'acceptance' && (warmup.failed > 0 || warmup.degraded > 0);
+  const before = statistics && !warmupBlocked ? await statementSnapshot(admin) : undefined;
   const attempts: AttemptMetrics[] = [];
-  for (let run = 0; run < scale.warmRuns; run += 1) {
+  for (let run = 0; !warmupBlocked && run < scale.warmRuns; run += 1) {
     const { metrics } = await observeAttempt(options.work, options.validate);
     attempts.push(metrics);
     if (metrics.outcome === 'failed') {
@@ -534,8 +542,9 @@ async function runMeasuredScenario<T>(
     }
     if (mode === 'acceptance' && metrics.outcome !== 'correct') break;
   }
-  const after = statistics ? await statementSnapshot(admin) : undefined;
+  const after = before ? await statementSnapshot(admin) : undefined;
   return {
+    warmup,
     summary: summarizeAttempts(attempts),
     database: before && after ? statementDelta(before, after, attempts.length) : null,
   };

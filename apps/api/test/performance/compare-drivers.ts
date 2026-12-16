@@ -48,6 +48,7 @@ type SampleMetrics = {
   coldMs: number;
   warmMs: number[];
   recoveryMs: Record<'22012' | '57014', number>;
+  recoveryCleanup: Partial<Record<'22012' | '57014', CleanupCoverage>>;
   p50Ms: number | null;
   p95Ms: number | null;
   errors: number;
@@ -278,6 +279,56 @@ async function drain<T>(tasks: Promise<T>[]): Promise<T[]> {
   });
 }
 
+type CleanupCoverage = {
+  checkedBackends: number;
+  expectedBackends: number;
+  observedExpectedBackends: number;
+  coverage: 'verified_direct' | 'pooler_sample_only';
+};
+
+async function probeIdentityCleanup(
+  adapter: Adapter,
+  direct: boolean,
+  expectedPids: ReadonlySet<number>,
+): Promise<CleanupCoverage> {
+  const count = RUNTIME_DATABASE_CLIENT_OPTIONS.max;
+  let arrived = 0;
+  let expired = false;
+  let release: () => void = () => undefined;
+  const allAcquired = new Promise<void>((resolve) => { release = resolve; });
+  // Hold the direct transactions open so one backend cannot satisfy multiple slots.
+  // Release the barrier even if a worker fails before it gets there.
+  const timer = direct ? setTimeout(() => { expired = true; release(); }, 5_000) : undefined;
+  try {
+    const pids = new Set(await drain(Array.from({ length: count }, () => adapter.run(async (execute) => {
+      const [row] = await execute(sql`SELECT
+        pg_backend_pid()::int AS pid,
+        nullif(current_setting('gymtrack.auth_user_id', true), '') IS NULL AS clean,
+        9007199254740993::bigint AS exact, true AS allowed, NULL::text AS absent`);
+      const pid = Number(row?.pid);
+      if (!Number.isInteger(pid) || pid < 1) throw new Error('Missing cleanup backend PID');
+      deepStrictEqual(row, { pid, clean: true, exact: '9007199254740993', allowed: true, absent: null });
+      if (direct) {
+        if (++arrived === count) release();
+        await allAcquired;
+      }
+      return pid;
+    }))));
+    const missing = [...expectedPids].filter((pid) => !pids.has(pid)).length;
+    if (direct && (expired || pids.size !== count || missing > 0)) {
+      throw new Error('Direct cleanup did not cover all expected physical backends');
+    }
+    return {
+      checkedBackends: pids.size,
+      expectedBackends: expectedPids.size,
+      observedExpectedBackends: expectedPids.size - missing,
+      coverage: direct ? 'verified_direct' : 'pooler_sample_only',
+    };
+  } finally {
+    if (timer !== undefined) clearTimeout(timer);
+  }
+}
+
 type MeasurementStep = 'cold' | 'warmup' | 'warm' | 'concurrent' | 'recovery';
 type PartialMeasurement = {
   step: MeasurementStep;
@@ -289,6 +340,7 @@ type PartialMeasurement = {
   failedLatencyMs: number[];
   mismatchedLatencyMs: number[];
   recoveryMs: Partial<Record<'22012' | '57014', number>>;
+  recoveryCleanup: Partial<Record<'22012' | '57014', CleanupCoverage>>;
   recoveryProbe: '22012' | '57014' | null;
   phaseTelemetry: Partial<Record<MeasurementStep, ReturnType<typeof emptyTelemetry>>>;
 };
@@ -297,6 +349,7 @@ async function measure(
   adapter: Adapter,
   name: Scenario,
   scale: Scale,
+  direct: boolean,
   recordPartial: (sample: PartialMeasurement) => void,
 ) {
   const run = () => adapter.scenario(name);
@@ -314,6 +367,7 @@ async function measure(
   const failedLatencyMs: number[] = [];
   const mismatchedLatencyMs: number[] = [];
   const observedRecovery: PartialMeasurement['recoveryMs'] = {};
+  const recoveryCleanup: PartialMeasurement['recoveryCleanup'] = {};
   let recoveryProbe: PartialMeasurement['recoveryProbe'] = null;
   const nextStep = (next: MeasurementStep) => {
     step = next;
@@ -326,7 +380,9 @@ async function measure(
     const coldTelemetry = recorder.take();
     phaseTelemetry.cold = coldTelemetry;
     nextStep('warmup');
-    for (; completedWarmups < scale.warmupRuns; completedWarmups++) await run();
+    for (; completedWarmups < scale.warmupRuns; completedWarmups++) {
+      deepStrictEqual(await run(), result);
+    }
     phaseTelemetry.warmup = recorder.take();
     nextStep('warm');
     for (let i = 0; i < scale.warmRuns; i++) {
@@ -385,8 +441,12 @@ async function measure(
     for (const code of ['22012', '57014'] as const) {
       recoveryProbe = code;
       let failedAt: number | undefined;
+      let failedPid: number | undefined;
       try {
         await adapter.run(async (execute) => {
+          const [backend] = await execute(sql`SELECT pg_backend_pid()::int AS pid`);
+          failedPid = Number(backend?.pid);
+          if (!Number.isInteger(failedPid) || failedPid < 1) throw new Error('Missing failed-probe backend PID');
           await execute(sql`SELECT set_config('gymtrack.auth_user_id', ${atlasOwner}, true)`);
           if (code === '57014') await execute(sql`SET LOCAL statement_timeout = '25ms'`);
           try {
@@ -401,17 +461,12 @@ async function measure(
         const cause = error instanceof Error ? error.cause ?? error : error;
         if (!cause || typeof cause !== 'object' || !('code' in cause) || cause.code !== code) throw error;
       }
-      if (failedAt === undefined) throw new Error('Missing driver failure timestamp');
+      if (failedAt === undefined || failedPid === undefined) throw new Error('Missing driver failure timestamp or backend PID');
       const after = await run();
       recoveryMs[code] = performance.now() - failedAt;
       observedRecovery[code] = recoveryMs[code];
       deepStrictEqual(after, result);
-      await drain(Array.from({ length: RUNTIME_DATABASE_CLIENT_OPTIONS.max }, async () => {
-        const rows = await adapter.run((execute) => execute(sql`SELECT
-          nullif(current_setting('gymtrack.auth_user_id', true), '') IS NULL AS clean,
-          9007199254740993::bigint AS exact, true AS allowed, NULL::text AS absent`));
-        deepStrictEqual(rows, [{ clean: true, exact: '9007199254740993', allowed: true, absent: null }]);
-      }));
+      recoveryCleanup[code] = await probeIdentityCleanup(adapter, direct, new Set([failedPid]));
     }
     const warmSummary = summary(warmMs);
     const concurrentSummary = summary(concurrentMs);
@@ -419,6 +474,7 @@ async function measure(
       coldMs,
       warmMs,
       recoveryMs,
+      recoveryCleanup,
       p50Ms: warmSummary.p50_ms,
       p95Ms: warmSummary.p95_ms,
       errors,
@@ -452,7 +508,7 @@ async function measure(
     phaseTelemetry[step] = recorder.take();
     recordPartial({
       step, stepElapsedMs, coldMs, completedWarmups, warmMs, concurrentMs,
-      failedLatencyMs, mismatchedLatencyMs, recoveryMs: observedRecovery, recoveryProbe, phaseTelemetry,
+      failedLatencyMs, mismatchedLatencyMs, recoveryMs: observedRecovery, recoveryCleanup, recoveryProbe, phaseTelemetry,
     });
     throw error;
   } finally {
@@ -540,7 +596,7 @@ async function probeCustomerCount(adapter: Adapter, customerId: string) {
   return Number(rows[0]?.count ?? -1);
 }
 
-async function verifyIdentityIsolation(adapter: Adapter) {
+async function verifyIdentityIsolation(adapter: Adapter, direct: boolean) {
   const identities = [atlasOwner, dualUser, atlasManager, atlasOwner, dualUser, atlasOwner];
   const sequential: { pid: number; identity: string }[] = [];
   for (const identity of identities) {
@@ -581,17 +637,13 @@ async function verifyIdentityIsolation(adapter: Adapter) {
     return Number(before.pid);
   })));
   if (new Set(concurrent).size > max) throw new Error('Concurrent transactions exceeded the configured pool maximum');
-  const cleanSlots = await drain(Array.from({ length: max }, () => adapter.run(async (execute) => {
-    const [row] = await execute(sql`SELECT nullif(current_setting('gymtrack.auth_user_id', true), '') IS NULL AS clean`);
-    return row?.clean === true;
-  })));
-  if (cleanSlots.some((clean) => !clean)) throw new Error('Identity remained set after concurrent transactions');
+  const cleanup = await probeIdentityCleanup(adapter, direct, new Set([...identitiesByPid.keys(), ...concurrent]));
   return {
     sequentialTransactions: sequential.length,
     pooledConnections: identitiesByPid.size,
     reusedAcrossTenants: reusedPids >= 1,
-    concurrentSlots: max,
-    cleanAfterCommit: true,
+    concurrentSlots: new Set(concurrent).size,
+    cleanup,
   };
 }
 
@@ -673,7 +725,7 @@ async function verifyDriver(
       readOnlyWriteCode = findDatabaseCode(error);
     }
     strictEqual(readOnlyWriteCode, '25006');
-    const identity = await verifyIdentityIsolation(adapter);
+    const identity = await verifyIdentityIsolation(adapter, direct);
     const savepoint = await adapter.run(async (execute) => {
       await execute(sql`SELECT set_config('gymtrack.auth_user_id', ${atlasOwner}, true)`);
       await execute(sql`SAVEPOINT wp10_savepoint`);
@@ -939,7 +991,7 @@ export async function compareDrivers(
         const connections: DriverSample['connections'] = { sessionsDuring: null, sessionsAfter: null };
         try {
           const measured = await track({ phase: 'measurement', ...context }, async () => {
-            const measured = await measure(adapter, name, scale, (partial) => {
+            const measured = await measure(adapter, name, scale, direct, (partial) => {
               evidence.partialMeasurements.push({ ...context, ...partial });
             });
             // Keep completed timing even if the sample's subsequent validation fails.

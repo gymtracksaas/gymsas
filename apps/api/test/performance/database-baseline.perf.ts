@@ -254,7 +254,20 @@ async function measureContention(harness: CustomerPostgresHarness, mode: 'accept
         if (!oracle) return [];
         return compareLedgerPage(value, oracle);
       };
-      for (let run = 0; run < scale.warmupRuns; run += 1) await read(run);
+      const warmup = { attempted: 0, failed: 0, degraded: 0 };
+      for (let run = 0; run < scale.warmupRuns; run += 1) {
+        warmup.attempted += 1;
+        try {
+          const warmupMismatches = await read(run);
+          if (warmupMismatches.length === 0) continue;
+          warmup.degraded += 1;
+          mismatches.push(`${name}: warm-up ${run}: ${warmupMismatches[0]}`);
+        } catch (error) {
+          warmup.failed += 1;
+          mismatches.push(`${name}: warm-up ${run} failed (${error instanceof Error ? error.name : 'unknown'})`);
+        }
+        if (mode === 'acceptance') break;
+      }
       counter.take();
       const wall: number[] = [];
       const latencies: number[] = [];
@@ -264,8 +277,8 @@ async function measureContention(harness: CustomerPostgresHarness, mode: 'accept
       let completedCorrectly = 0;
       let statements = 0;
       let transactions = 0;
-      let stopped = false;
-      for (let round = 0; round < scale.warmRuns; round += 1) {
+      let stopped = mode === 'acceptance' && (warmup.failed > 0 || warmup.degraded > 0);
+      for (let round = 0; !stopped && round < scale.warmRuns; round += 1) {
         const started = performance.now();
         const settled = await Promise.all(
           Array.from({ length: scale.concurrency }, async (_, index) => {
@@ -302,6 +315,7 @@ async function measureContention(harness: CustomerPostgresHarness, mode: 'accept
       const attempts = latencies.length;
       const completed = completedCorrectly + degraded;
       results[name] = {
+        warmup,
         concurrency: scale.concurrency,
         samples: attempts,
         attempted: attempts,
