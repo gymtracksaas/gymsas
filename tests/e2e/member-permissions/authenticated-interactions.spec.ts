@@ -863,6 +863,32 @@ test("WP04 storage fallback works when BroadcastChannel is unavailable", async (
   await other.close();
 });
 
+test("WP04 checks cookie changes when cross-tab signals are unavailable", async ({ page, context }) => {
+  await context.addInitScript(() => {
+    Object.defineProperty(window, "BroadcastChannel", { configurable: true, value: undefined });
+    Object.defineProperty(window, "cookieStore", { configurable: true, value: undefined });
+    Object.defineProperty(document, "hidden", { configurable: true, get: () => false });
+    const read = Storage.prototype.getItem;
+    const write = Storage.prototype.setItem;
+    Storage.prototype.getItem = function (key) {
+      if (key.startsWith("gymtrack-session-")) throw new Error("Session storage signal unavailable");
+      return read.call(this, key);
+    };
+    Storage.prototype.setItem = function (key, value) {
+      if (key.startsWith("gymtrack-session-")) throw new Error("Session storage signal unavailable");
+      return write.call(this, key, value);
+    };
+  });
+  const owner = JOURNEY_FIXTURES.owner;
+  await signIn(page, owner);
+  await page.goto(membersUrl(owner.organizationId));
+  await expect(page.getByText("Journey Reader", { exact: true })).toBeVisible();
+  const other = await logoutInOtherTab(context);
+  await expect(page).toHaveURL(/\/login(?:\?|$)/);
+  await expect(page.getByText("Journey Reader", { exact: true })).toBeHidden();
+  await other.close();
+});
+
 test("WP04 repeated logout and login never leaves the previous identity visible", async ({ page, context }) => {
   const owner = JOURNEY_FIXTURES.owner;
   const manager = JOURNEY_FIXTURES.manager;
@@ -939,6 +965,28 @@ test("WP04 an offline tab restored later does not show the previous owner", asyn
   await other.close();
 });
 
+test("WP04 persisted restore stays masked until a fresh online document", async ({ page }) => {
+  const owner = JOURNEY_FIXTURES.owner;
+  await signIn(page, owner);
+  await page.goto(membersUrl(owner.organizationId));
+  const member = page.getByText("Journey Reader", { exact: true });
+  await expect(member).toBeVisible();
+
+  await page.evaluate(() => {
+    Object.defineProperty(navigator, "onLine", { configurable: true, value: false });
+    window.dispatchEvent(new PageTransitionEvent("pagehide", { persisted: true }));
+    window.dispatchEvent(new PageTransitionEvent("pageshow", { persisted: true }));
+  });
+  await expect(member).toBeHidden();
+  const freshDocument = page.waitForEvent("framenavigated", frame => frame === page.mainFrame());
+  await page.evaluate(() => {
+    Object.defineProperty(navigator, "onLine", { configurable: true, value: true });
+    window.dispatchEvent(new Event("online"));
+  });
+  await freshDocument;
+  await expect(member).toBeVisible();
+});
+
 test("WP04 revoked session is rechecked when the tab is focused", async ({ page, context, acceptance }) => {
   const owner = JOURNEY_FIXTURES.owner;
   await signIn(page, owner);
@@ -946,11 +994,23 @@ test("WP04 revoked session is rechecked when the tab is focused", async ({ page,
   await expect(page.getByText("Journey Reader", { exact: true })).toBeVisible();
   acceptance.auth.revokeSessions(owner);
   await replaceAccessToken(context, acceptance.auth.tokenFor(owner, -60));
-  await page.evaluate(() => {
-    window.dispatchEvent(new Event("blur"));
-    window.dispatchEvent(new Event("focus"));
-    document.dispatchEvent(new Event("visibilitychange"));
+  let releaseCheck: () => void = () => {};
+  const held = new Promise<void>(resolve => { releaseCheck = resolve; });
+  const check = page.waitForRequest(request => request.method() === "POST" && Boolean(request.headers()["next-action"]));
+  await page.route("**/dashboard/members*", async route => {
+    if (route.request().method() === "POST" && route.request().headers()["next-action"]) await held;
+    await route.continue();
   });
+  try {
+    await page.evaluate(() => {
+      window.dispatchEvent(new Event("blur"));
+      window.dispatchEvent(new Event("focus"));
+    });
+    await check;
+    await expect(page.getByText("Journey Reader", { exact: true })).toBeHidden();
+  } finally {
+    releaseCheck();
+  }
   await expect(page).toHaveURL(/\/login(?:\?|$)/);
   await expect(page.getByText("Journey Reader", { exact: true })).toHaveCount(0);
 });

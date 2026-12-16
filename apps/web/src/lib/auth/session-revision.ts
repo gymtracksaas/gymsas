@@ -33,35 +33,48 @@ export function announceSessionChangeAfterNavigation() {
     seen = localStorage.getItem(SEEN_REVISION_KEY);
     localStorage.setItem(SEEN_REVISION_KEY, current);
   } catch {
+    publishSessionChange();
     return;
   }
   if (seen !== null && seen !== current) publishSessionChange();
 }
 
 export function observeSessionRevision(check: () => void) {
+  let revision = currentSessionRevision();
+  function checkRevision() {
+    const current = currentSessionRevision();
+    if (current === revision) return;
+    revision = current;
+    check();
+  }
   function onStorage(event: StorageEvent) {
-    if (event.key === SESSION_SIGNAL_KEY || event.key === null) check();
+    if (event.key === SESSION_SIGNAL_KEY || event.key === null) checkRevision();
   }
   let channel: BroadcastChannel | undefined;
   if (typeof BroadcastChannel !== "undefined") {
     try {
       channel = new BroadcastChannel(SESSION_CHANNEL);
-      channel.addEventListener("message", check);
+      channel.addEventListener("message", checkRevision);
     } catch {
       channel = undefined;
     }
   }
-  window.cookieStore?.addEventListener("change", check);
+  const cookieStore = window.cookieStore;
+  const fallback = cookieStore ? undefined : window.setInterval(() => {
+    if (!document.hidden) checkRevision();
+  }, 1000);
+  cookieStore?.addEventListener("change", checkRevision);
   window.addEventListener("storage", onStorage);
-  window.addEventListener("pageshow", check);
-  window.addEventListener("focus", check);
-  document.addEventListener("visibilitychange", check);
+  window.addEventListener("pageshow", checkRevision);
+  window.addEventListener("focus", checkRevision);
+  document.addEventListener("visibilitychange", checkRevision);
   return () => {
     channel?.close();
-    window.cookieStore?.removeEventListener("change", check);
+    cookieStore?.removeEventListener("change", checkRevision);
+    if (fallback !== undefined) window.clearInterval(fallback);
     window.removeEventListener("storage", onStorage);
-    window.removeEventListener("pageshow", check);
-    window.removeEventListener("focus", check);
-    document.removeEventListener("visibilitychange", check);
+    window.removeEventListener("pageshow", checkRevision);
+    window.removeEventListener("focus", checkRevision);
+    document.removeEventListener("visibilitychange", checkRevision);
   };
 }

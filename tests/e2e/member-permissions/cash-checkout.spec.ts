@@ -172,13 +172,25 @@ cashCopyTest("Members cash actions use consistent English for Staff and Owner", 
       expect(harness.queryRows(`SELECT id FROM app.payments WHERE organization_id='${organization}'`)).toHaveLength(0);
       expect(harness.queryRows(`SELECT id FROM app.customers WHERE organization_id='${organization}'`)).toHaveLength(0);
 
+      await page.locator("#register-email").fill("cash-checkout@example.test");
+      const tomorrow = new Date(`${siteToday()}T00:00:00Z`);
+      tomorrow.setUTCDate(tomorrow.getUTCDate() + 1);
+      await page.locator("#register-startDate").fill(tomorrow.toISOString().slice(0, 10));
+      const draft = await Promise.all(["site", "plan", "firstName", "lastName", "phone", "email", "startDate"].map(async field => {
+        const input = page.locator(`#register-${field}`);
+        return { input, value: await input.inputValue() };
+      }));
+      const registrationKey = page.locator('input[name="idempotencyKey"]');
+      const keyBeforeRetry = await registrationKey.inputValue();
       const pinInput = page.getByLabel("Cash code (4 digits)");
       await pinInput.fill("0000");
       await page.getByRole("button", { name: "Confirm Cash Received" }).click();
       await expect(page.getByRole("alert").filter({ hasText: "Incorrect cash code. Try again." })).toBeVisible();
       await expect(pinInput).toBeFocused();
-      await expect(page.getByLabel("First name", { exact: true })).toHaveValue("Test");
-      await expect(page.getByLabel("Last name", { exact: true })).toHaveValue("Member");
+      await expect(pinInput).toHaveValue("");
+      for (const { input, value } of draft) await expect(input).toHaveValue(value);
+      await expect(registrationKey).toHaveValue(keyBeforeRetry);
+      await expect(page).toHaveURL(registerPath);
       expect(harness.queryRows(`SELECT id FROM app.payments WHERE organization_id='${organization}'`)).toHaveLength(0);
       expect(harness.queryRows(`SELECT id FROM app.customers WHERE organization_id='${organization}'`)).toHaveLength(0);
 

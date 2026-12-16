@@ -25,6 +25,7 @@ import {
   type WorkspaceProjection,
 } from "./dashboard-navigation-model";
 import { TelemetryScreen } from "@/app/_components/telemetry-screen";
+import { verifyDashboardReturn } from "./verify-dashboard-return";
 import {
   dashboardNavigation,
   type DashboardNavKey,
@@ -66,11 +67,13 @@ function unverifiedServerRevision(): undefined {
 function SessionStaleGate({
   renderedRevision,
   registered,
+  projection,
   contentGeneration,
   children,
 }: {
   renderedRevision: string | null;
   registered: boolean;
+  projection: WorkspaceProjection | null;
   contentGeneration: number;
   children: ReactNode;
 }) {
@@ -83,6 +86,11 @@ function SessionStaleGate({
   const stale = registered && cookieRevision !== renderedRevision;
   const requested = useRef<string | null | undefined>(undefined);
   const retriedOnline = useRef<string | null | undefined>(undefined);
+  const [checkingReturn, setCheckingReturn] = useState(false);
+  const returnPending = useRef(false);
+  const restoredDocument = useRef(false);
+  const checkGeneration = useRef(0);
+  const masked = stale || checkingReturn;
 
   useEffect(() => {
     if (!stale) {
@@ -106,59 +114,104 @@ function SessionStaleGate({
     return () => window.removeEventListener("online", onOnline);
   }, [stale, cookieRevision, router]);
 
-  useEffect(() => {
-    let leftPage = false;
-    function markLeft() {
-      leftPage = true;
-    }
-    function revalidateReturnedTab() {
-      if (!leftPage || document.visibilityState === "hidden") return;
-      leftPage = false;
-      router.refresh();
-    }
-    function onVisibility() {
-      if (document.visibilityState === "hidden") markLeft();
-      else revalidateReturnedTab();
-    }
-    function onPageShow(event: PageTransitionEvent) {
-      if (event.persisted) revalidateReturnedTab();
-    }
-    window.addEventListener("blur", markLeft);
-    window.addEventListener("focus", revalidateReturnedTab);
-    window.addEventListener("pageshow", onPageShow);
-    document.addEventListener("visibilitychange", onVisibility);
-    return () => {
-      window.removeEventListener("blur", markLeft);
-      window.removeEventListener("focus", revalidateReturnedTab);
-      window.removeEventListener("pageshow", onPageShow);
-      document.removeEventListener("visibilitychange", onVisibility);
-    };
-  }, [router]);
-
   useLayoutEffect(() => {
+    if (!registered) return;
     const root = document.documentElement;
+    let leftPage = false;
+
     function hideProtectedContent() {
       root.setAttribute(STALE_ATTRIBUTE, "true");
     }
-    function syncProtection() {
-      if (registered && currentSessionRevision() !== renderedRevision) hideProtectedContent();
-      else root.removeAttribute(STALE_ATTRIBUTE);
+    function verifyReturn() {
+      const generation = ++checkGeneration.current;
+      hideProtectedContent();
+      returnPending.current = true;
+      setCheckingReturn(true);
+      if (!navigator.onLine) return;
+      if (restoredDocument.current) {
+        window.location.reload();
+        return;
+      }
+      if (currentSessionRevision() !== renderedRevision) {
+        router.refresh();
+        return;
+      }
+      if (!projection?.signedInEmail) {
+        window.location.reload();
+        return;
+      }
+      void verifyDashboardReturn({
+        revision: renderedRevision,
+        email: projection.signedInEmail,
+        organizationId: projection.organizationId,
+        role: projection.role,
+      }).then((result) => {
+        if (generation !== checkGeneration.current || restoredDocument.current ||
+            currentSessionRevision() !== renderedRevision) return;
+        if (result === "changed") window.location.reload();
+        if (result === "verified") {
+          returnPending.current = false;
+          setCheckingReturn(false);
+        }
+      }, () => {});
     }
-    syncProtection();
-    if (registered) {
-      window.addEventListener("pagehide", hideProtectedContent);
-      window.addEventListener("pageshow", syncProtection);
+    function markLeft() {
+      leftPage = true;
+      checkGeneration.current += 1;
     }
+    function onReturn() {
+      if (!leftPage || document.visibilityState === "hidden") return;
+      leftPage = false;
+      verifyReturn();
+    }
+    function onVisibility() {
+      if (document.visibilityState === "hidden") markLeft();
+      else onReturn();
+    }
+    function onPageHide(event: PageTransitionEvent) {
+      if (event.persisted) restoredDocument.current = true;
+      markLeft();
+      hideProtectedContent();
+    }
+    function onPageShow(event: PageTransitionEvent) {
+      if (!event.persisted) return;
+      restoredDocument.current = true;
+      leftPage = false;
+      verifyReturn();
+    }
+    function onOnline() {
+      if (returnPending.current) verifyReturn();
+    }
+
+    window.addEventListener("blur", markLeft);
+    window.addEventListener("focus", onReturn);
+    window.addEventListener("pagehide", onPageHide);
+    window.addEventListener("pageshow", onPageShow);
+    window.addEventListener("online", onOnline);
+    document.addEventListener("visibilitychange", onVisibility);
+    if (returnPending.current) verifyReturn();
     return () => {
-      window.removeEventListener("pagehide", hideProtectedContent);
-      window.removeEventListener("pageshow", syncProtection);
-      root.removeAttribute(STALE_ATTRIBUTE);
+      checkGeneration.current += 1;
+      window.removeEventListener("blur", markLeft);
+      window.removeEventListener("focus", onReturn);
+      window.removeEventListener("pagehide", onPageHide);
+      window.removeEventListener("pageshow", onPageShow);
+      window.removeEventListener("online", onOnline);
+      document.removeEventListener("visibilitychange", onVisibility);
     };
-  }, [registered, renderedRevision, stale]);
+  }, [projection, registered, renderedRevision, router]);
+
+  useLayoutEffect(() => {
+    const root = document.documentElement;
+    if (masked || returnPending.current || restoredDocument.current) root.setAttribute(STALE_ATTRIBUTE, "true");
+    else root.removeAttribute(STALE_ATTRIBUTE);
+  }, [masked]);
+
+  useLayoutEffect(() => () => document.documentElement.removeAttribute(STALE_ATTRIBUTE), []);
 
   return (
     <>
-      {stale ? (
+      {masked ? (
         <p className="p-6 text-sm text-muted-foreground" role="status">
           Session modifiée. Vérification de la session…
         </p>
@@ -166,7 +219,7 @@ function SessionStaleGate({
       <div
         key={contentGeneration}
         data-gymtrack-protected-content
-        style={stale ? { display: "none" } : undefined}
+        style={masked ? { display: "none" } : undefined}
       >
         {children}
       </div>
@@ -215,7 +268,7 @@ export function DashboardShellProvider({ children }: { children: ReactNode }) {
   return (
     <WorkspaceContext.Provider value={contextValue}>
       <div className="min-h-screen bg-background text-foreground">
-        <SessionStaleGate renderedRevision={renderedRevision} registered={registered} contentGeneration={contentGeneration}>
+        <SessionStaleGate renderedRevision={renderedRevision} registered={registered} projection={projection} contentGeneration={contentGeneration}>
           <div className="lg:flex">
             <WorkspaceFrameScope projection={projection} />
             <div className="min-w-0 flex-1">{children}</div>
