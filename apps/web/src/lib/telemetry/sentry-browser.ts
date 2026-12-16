@@ -41,7 +41,7 @@ export function initBrowserSentry() {
     enableLongTask: false,
     enableLongAnimationFrame: false,
     beforeStartSpan: (options) => {
-      const name = routeTemplate(pendingHref ?? location.href, location.origin);
+      const name = routeTemplate(pendingHref ?? location.href, location.origin, location.href);
       return { ...options, name, attributes: { ...options.attributes, "url.template": name, "sentry.source": "route" } };
     },
   })];

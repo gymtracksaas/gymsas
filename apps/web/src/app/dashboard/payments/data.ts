@@ -1,8 +1,10 @@
 import "server-only";
 
+import { channel } from "node:diagnostics_channel";
+
 import { createCustomerApiRequester, type CustomerFailure } from "@/lib/api/customer-api";
 
-import { requestGymtrackDashboardOverview } from "@/lib/api/server-api";
+import { requestGymtrackDashboardOverview, webRequestId, type DashboardOverviewOpening } from "@/lib/api/server-api";
 
 import { deadlinePage } from "../deadlines/contracts";
 import { staffPageResponseValidator, type StaffPage } from "../staff/contracts";
@@ -39,6 +41,10 @@ function parseSection<T>(value: unknown, parse: (value: unknown) => T): T | null
 
 export type DashboardOverviewSections = { showDeadlines: boolean; showCash: boolean };
 
+type OverviewSection = "upcoming" | "expired" | "summary";
+
+const dashboardSections = channel("gymtrack.web.dashboard");
+
 export function loadDashboardOverview(
   organizationId: string,
   identityId: string | Promise<string | null>,
@@ -48,20 +54,40 @@ export function loadDashboardOverview(
   const expired = Promise.withResolvers<ReturnType<typeof deadlinePage> | null>();
   const summary = Promise.withResolvers<ReturnType<typeof cashSummary> | null>();
   const controller = new AbortController();
+  const started = performance.now();
+  const requestId = dashboardSections.hasSubscribers ? webRequestId() : Promise.resolve(undefined);
+  const unsettled = new Set<OverviewSection>();
+
+  function report(section: OverviewSection, outcome: "ok" | "degraded" | "invalid" | "missing") {
+    if (!unsettled.delete(section) || !dashboardSections.hasSubscribers) return;
+    const durationMs = performance.now() - started;
+    void requestId.then((id) => dashboardSections.publish({ requestId: id, section, outcome, durationMs }));
+  }
+
+  function settle<T>(section: OverviewSection, target: PromiseWithResolvers<T | null>, raw: unknown, parse: (value: unknown) => T) {
+    const value = parseSection(raw, parse);
+    report(section, raw == null ? "degraded" : value === null ? "invalid" : "ok");
+    target.resolve(value);
+  }
 
   async function read() {
-    const opening = requestGymtrackDashboardOverview(organizationId, identityId, controller.signal).catch(() => null);
+    const opening = requestGymtrackDashboardOverview(organizationId, identityId, controller.signal)
+      .catch((): DashboardOverviewOpening => ({ outcome: "failed" }));
     try {
       const wanted = await sections;
+      if (wanted?.showDeadlines) unsettled.add("upcoming").add("expired");
+      if (wanted?.showCash) unsettled.add("summary");
       if (!wanted || (!wanted.showDeadlines && !wanted.showCash)) {
         controller.abort();
-        await (await opening)?.cancel();
+        const abandoned = await opening;
+        if (abandoned.outcome === "stream") await abandoned.body.cancel();
         return;
       }
       const { showDeadlines, showCash } = wanted;
-      const body = await opening;
-      if (!body) return;
-      const reader = body.pipeThrough(new TextDecoderStream()).getReader();
+      const opened = await opening;
+      if (opened.outcome === "refused") unsettled.clear();
+      if (opened.outcome !== "stream") return;
+      const reader = opened.body.pipeThrough(new TextDecoderStream()).getReader();
       try {
         let pending = "";
         while (true) {
@@ -73,9 +99,9 @@ export function loadDashboardOverview(
             const section = parseSection(line, (value) => JSON.parse(String(value)) as unknown);
             if (!section || typeof section !== "object" || Array.isArray(section)) continue;
             const data = section as Record<string, unknown>;
-            if (showDeadlines && "upcoming" in data) upcoming.resolve(parseSection(data.upcoming, deadlinePage));
-            if (showDeadlines && "expired" in data) expired.resolve(parseSection(data.expired, deadlinePage));
-            if (showCash && "summary" in data) summary.resolve(parseSection(data.summary, cashSummary));
+            if (showDeadlines && "upcoming" in data) settle("upcoming", upcoming, data.upcoming, deadlinePage);
+            if (showDeadlines && "expired" in data) settle("expired", expired, data.expired, deadlinePage);
+            if (showCash && "summary" in data) settle("summary", summary, data.summary, cashSummary);
           }
         }
       } finally {
@@ -84,6 +110,7 @@ export function loadDashboardOverview(
     } catch {
       return;
     } finally {
+      for (const section of [...unsettled]) report(section, "missing");
       upcoming.resolve(null);
       expired.resolve(null);
       summary.resolve(null);

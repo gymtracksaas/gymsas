@@ -40,7 +40,7 @@ Always confirm the project list and filter queries by `environment` and `release
 Keep Gymtrack's privacy rules in mind when reading Sentry data (see [Web error contract](monitoring-preproduction.md#web-error-contract-sentry)):
 
 - **Placeholder exception messages:** Exception messages are intentionally replaced with `Application error (details withheld)` to prevent PII leaks. Diagnose using exception type, stack frames / Debug IDs, release SHA, and tags rather than expecting raw error text.
-- **Allowlisted tags:** `error_class` (`hydration`, `chunk_load`, `network`, `render`, `runtime`, `unknown`), `route_template` (App Router template, `unknown_route`, or `external_request`), `error_boundary` (`global`, `root`, `dashboard`, `admin`, `unhandled`), and `viewport_bucket` (`mobile` or `desktop`).
+- **Allowlisted tags:** `error_class` (`hydration`, `chunk_load`, `network`, `render`, `runtime`, `unknown`), `route_template` (App Router template, `unknown_route`, or `external_request`; paths are percent-decoded per segment like the App Router, malformed encodings give `unknown_route`, and relative query-only or hash-only navigation and fetch targets resolve against the current same-origin page), `error_boundary` (`global`, `root`, `dashboard`, `admin`, `unhandled`), and `viewport_bucket` (`mobile` or `desktop`).
 - **Browser spans:** Named by route template for pageload/navigation and `<METHOD> <route_template>` for `http.client` spans; carry Web Vitals (LCP, INP, CLS, FCP, TTFB) and timing attributes without raw URLs, user info, or trace-propagation headers.
 
 ## 4. Common queries
