@@ -561,6 +561,34 @@ test("a refused or foreign deferred decision aborts the overview without data", 
   assert.ok(signal, "the overview was dispatched before the decision");
 });
 
+test("a deferred identity mismatch stays refused when cancelling an errored overview body rejects", async () => {
+  const fallback = respond;
+  respond = (request) => {
+    if (!request.url.endsWith("/dashboard-overview")) return fallback(request);
+    return new Response(new ReadableStream({
+      start(controller) {
+        controller.error(new Error("connection reset"));
+      },
+    }), { headers: { "content-type": "application/x-ndjson" } });
+  };
+  try {
+    const decision = Promise.withResolvers();
+    const { values, records } = await attributedSections(() => {
+      const result = loadDashboardOverview(
+        ORGANIZATION_ID,
+        decision.promise.then((next) => next?.identityId ?? null),
+        decision.promise.then((next) => next?.sections ?? null),
+      );
+      decision.resolve({ identityId: id(11), sections: { showDeadlines: true, showCash: true } });
+      return result;
+    });
+    assert.deepEqual(values, [null, null, null]);
+    assert.deepEqual(records, [], "a refused overview emits nothing even when cancellation rejects");
+  } finally {
+    respond = fallback;
+  }
+});
+
 test("the ledger list carries the site and assistant filters", async () => {
   const result = await listPayments(ORGANIZATION_ID, { recordedByAuthUserId: id(3), receivedFrom: "2026-11-01" }, 0);
   assert.equal(result.ok, true);

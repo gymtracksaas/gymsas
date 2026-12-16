@@ -717,7 +717,7 @@ export async function requestGymtrackDashboardOverview(
   const { response } = result;
   if (typeof identity !== "string" && await identity !== userId) {
     result.trace?.("stream", response.status, "cancelled");
-    await response.body?.cancel();
+    await response.body?.cancel().catch(() => undefined);
     return OVERVIEW_REFUSED;
   }
   if (!response.body || response.headers.get("content-type")?.split(";", 1)[0] !== "application/x-ndjson") {
