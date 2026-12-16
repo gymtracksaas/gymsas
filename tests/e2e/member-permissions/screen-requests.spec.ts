@@ -372,6 +372,13 @@ publicationTest("owner publishes an announcement for staff and preserves withdra
     await dialog.getByRole("button", { name: "Publier" }).click();
     const history = page.getByRole("region", { name: "Historique des annonces" });
     await expect(history.getByText(title)).toBeVisible();
+    await expect(page.getByLabel("Titre", { exact: true })).toHaveValue("");
+    await expect(page.getByRole("textbox", { name: "Message", exact: true })).toHaveValue("");
+    await expect(page.getByRole("button", { name: "Notifications (1)", exact: true })).toBeVisible();
+    const draftTitle = "Brouillon " + randomUUID();
+    const draftMessage = "Brouillon conservé pendant le retrait.";
+    await page.getByLabel("Titre", { exact: true }).fill(draftTitle);
+    await page.getByRole("textbox", { name: "Message", exact: true }).fill(draftMessage);
     await signIn(staff, JOURNEY_FIXTURES.manager);
     await staff.getByRole("button", { name: "Notifications (1)", exact: true }).click();
     await staff.getByText(title).click();
@@ -382,6 +389,10 @@ publicationTest("owner publishes an announcement for staff and preserves withdra
     await dialog.getByRole("button", { name: "Confirmer le retrait" }).click();
     await expect(history.getByText(/Retirée le/)).toBeVisible();
     await expect(history.getByText(title)).toBeVisible();
+    await expect(page).toHaveURL(path);
+    await expect(page.getByLabel("Titre", { exact: true })).toHaveValue(draftTitle);
+    await expect(page.getByRole("textbox", { name: "Message", exact: true })).toHaveValue(draftMessage);
+    await expect(page.getByRole("button", { name: "Notifications", exact: true })).toBeVisible();
     await staff.goto(scoped("/dashboard"));
     await staff.getByRole("button", { name: "Notifications", exact: true }).click();
     await expect(staff.getByText("Aucune annonce active.")).toBeVisible();

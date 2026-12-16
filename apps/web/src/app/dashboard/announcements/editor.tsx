@@ -1,10 +1,12 @@
 "use client";
 
 import { useEffect, useRef, useState } from "react";
+import { useRouter } from "next/navigation";
 import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
 import { Dialog, DialogContent, DialogDescription, DialogTitle } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
+import { notifyAnnouncementChange } from "@/lib/announcements/refresh";
 import { currentSessionRevision, observeSessionRevision } from "@/lib/auth/session-revision";
 import { submitAnnouncement } from "./actions";
 import type { historyPage } from "./contracts";
@@ -17,6 +19,7 @@ const dateFormat = new Intl.DateTimeFormat("fr-MA", {
 export function AnnouncementEditor({ organizationId, organizationName, revision, items }: {
   organizationId: string; organizationName: string; revision: string | null; items: Items;
 }) {
+  const router = useRouter();
   const [title, setTitle] = useState("");
   const [body, setBody] = useState("");
   const [dialog, setDialog] = useState<"publish" | Items[number] | null>(null);
@@ -40,11 +43,21 @@ export function AnnouncementEditor({ organizationId, organizationName, revision,
     if (currentSessionRevision() !== revision) return setExpired(true);
     setBusy(true);
     setFailed(false);
-    const ok = await submitAnnouncement(organizationId, revision, dialog === "publish"
+    const publishing = dialog === "publish";
+    const ok = await submitAnnouncement(organizationId, revision, publishing
       ? { kind: "publish", title, body, key: key.current ??= crypto.randomUUID() }
       : { kind: "withdraw", id: dialog.id }).catch(() => false);
     if (ok) {
-      window.location.replace(`/dashboard/announcements?organization=${organizationId}`);
+      if (publishing) {
+        key.current = null;
+        setTitle("");
+        setBody("");
+      }
+      setFailed(false);
+      setBusy(false);
+      setDialog(null);
+      notifyAnnouncementChange();
+      router.refresh();
       return;
     }
     setFailed(true);

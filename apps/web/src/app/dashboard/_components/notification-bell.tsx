@@ -3,6 +3,7 @@
 import { Bell, X } from "lucide-react";
 import { Popover } from "radix-ui";
 import { useEffect, useState } from "react";
+import { subscribeAnnouncementChanges } from "@/lib/announcements/refresh";
 import { currentSessionRevision, observeSessionRevision } from "@/lib/auth/session-revision";
 import { Button } from "@/components/ui/button";
 import type { WorkspaceProjection } from "./dashboard-navigation-model";
@@ -35,7 +36,11 @@ export function useNotifications(workspace: WorkspaceProjection | null) {
       if (checkSession()) setResult({ context, attempt, feed });
     }
     if (!checkSession()) return;
+    function reload() {
+      setAttempt(previous => previous + 1);
+    }
     const unsubscribe = observeSessionRevision(checkSession);
+    const unsubscribeAnnouncements = subscribeAnnouncementChanges(reload);
     const timer = window.setTimeout(() => {
       void loadNotifications(organizationId, revision).then(complete, () => complete(null));
     }, 0);
@@ -43,6 +48,7 @@ export function useNotifications(workspace: WorkspaceProjection | null) {
       current = false;
       window.clearTimeout(timer);
       unsubscribe();
+      unsubscribeAnnouncements();
     };
   }, [organizationId, revision, context, attempt, active]);
 
