@@ -875,10 +875,11 @@ describe('dashboard overview', () => {
   });
 
   it.each([
-    { binding: 'consumes most of', elapsedMs: 6_000, cancel: false },
-    { binding: 'exhausts', elapsedMs: 7_000, cancel: false },
-    { binding: 'is cancelled while re-arming after spending part of', elapsedMs: 3_000, cancel: true },
-  ])('rechecks the request budget after Owner binding $binding it, before the cash-summary rows', async ({ elapsedMs, cancel }) => {
+    { binding: 'consumes most of', elapsedMs: 6_000, rearmMs: 0, cancel: false },
+    { binding: 'exhausts', elapsedMs: 7_000, rearmMs: 0, cancel: false },
+    { binding: 'leaves 50 ms and the re-arm spends the rest of', elapsedMs: 6_950, rearmMs: 100, cancel: false },
+    { binding: 'is cancelled while re-arming after spending part of', elapsedMs: 3_000, rearmMs: 0, cancel: true },
+  ])('rechecks the request budget after Owner binding $binding it, before the cash-summary rows', async ({ elapsedMs, rearmMs, cancel }) => {
     const initial = await runtimeState();
     let clock = performance.now();
     const now = vi.spyOn(performance, 'now').mockImplementation(() => clock);
@@ -906,6 +907,7 @@ describe('dashboard overview', () => {
       const result = await readSummary(observed, scope, async () => {
         const pending = beforeRows?.();
         if (cancel) deadline.abort(new DOMException('Dashboard deadline', 'TimeoutError'));
+        clock += rearmMs;
         await pending;
       });
       const [settings] = await tx.execute<{ statement: string }>(sql`SELECT current_setting('statement_timeout') AS statement`);
@@ -926,7 +928,7 @@ describe('dashboard overview', () => {
           const page = await api(app, 'owner').get(`/membership-deadlines?view=${view}&limit=6`).expect(200);
           expect(sections[view]).toEqual(page.body);
         }
-        if (elapsedMs === 7_000) {
+        if (elapsedMs + rearmMs >= 7_000) {
           expect(statements).toEqual(['bind']);
           expect(sections.summary).toBeNull();
         } else {

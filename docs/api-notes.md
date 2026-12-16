@@ -303,7 +303,7 @@ Owner-only routes (`Cache-Control: private, no-store`):
   staff-admin scope binding and before the cash-summary rows; another
   `set_config` is sent only when that recomputed value is lower than the one
   in force, so a healthy request adds no statement, and no further SQL starts
-  once the budget is gone or the request is cancelled. The 8-second request budget also bounds drain waits. At expiry
+  once the budget is gone or the request is cancelled. The deadline is checked again after every such `set_config` and after identity binding returns, so a slow round trip cannot let the next query start inside the cleanup reserve. The 8-second request budget also bounds drain waits. At expiry
   or disconnect, the API stops scheduling sections and lets in-flight SQL
   settle before releasing the transaction. If the deadline expires after
   headers, the API terminates the stream.

@@ -214,6 +214,43 @@ describe('DashboardOverviewService', () => {
     }
   });
 
+  it.each([
+    { during: 'the first section timeout', statement: 'timeout 2000', spendMs: 7_000, bindingMs: 0, budgetMs: 8_000, statements: ['timeout 2000'], written: [{ upcoming: null }, { expired: null }, { summary: null }], metrics: ['dashboard_sections_skipped', 'dashboard_sections_skipped', 'dashboard_sections_skipped'] },
+    { during: 'the re-arm after Owner binding', statement: 'timeout 50', spendMs: 100, bindingMs: 6_950, budgetMs: 8_000, statements: ['timeout 2000', 'timeout 2000', 'timeout 5000', 'bind', 'timeout 50'], written: [{ upcoming: { items: [], hasMore: false } }, { expired: { items: [], hasMore: false } }, { summary: null }], metrics: ['dashboard_sections_skipped'] },
+    { during: 'the re-arm before scope resolution', statement: 'timeout 4500', spendMs: 4_500, bindingMs: 0, budgetMs: 5_500, statements: ['timeout 4500'], written: [], metrics: [] },
+  ])('starts no further SQL when the budget runs out during $during', async ({ statement, spendMs, bindingMs, budgetMs, statements: expected, written: expectedWritten, metrics: expectedMetrics }) => {
+    const clock = { now: 1_000 };
+    const { metrics, statements, onExecute, gate } = sectionHarness(clock);
+    onExecute.hook = () => {
+      if (statements.at(-1) === statement) clock.now += spendMs;
+    };
+    const readPage = vi.fn(async () => {
+      statements.push('page');
+      return { items: [], hasMore: false };
+    });
+    const readSummary = async (_tx: unknown, _scope: unknown, beforeRows: () => Promise<void>) => {
+      statements.push('bind');
+      clock.now += bindingMs;
+      await beforeRows();
+      statements.push('rows');
+      return { total: 1 };
+    };
+    const service = new DashboardOverviewService(gate, RbacRolloutState.disabled(), { readPage } as unknown as MembershipDeadlinesService, { readSummary } as unknown as FinancialReadService);
+    const written: object[] = [];
+    try {
+      const read = service.read({ id: 'user' }, ORGANIZATION, '/dashboard-overview', new AbortController().signal, () => undefined, async (part) => {
+        written.push(part);
+      }, clock.now + budgetMs);
+      if (expectedWritten.length === 0) await expect(read).rejects.toMatchObject({ code: 'ETIMEDOUT' });
+      else await read;
+      expect(statements.filter((entry) => entry !== 'page')).toEqual(expected);
+      expect(written).toEqual(expectedWritten);
+      expect(metrics).toEqual(expectedMetrics);
+    } finally {
+      setActiveTelemetryRuntime(undefined);
+    }
+  });
+
   it('starts no cash-summary rows when the request is cancelled while the timeout is re-armed', async () => {
     const clock = { now: 1_000 };
     const { metrics, statements, onExecute, gate } = sectionHarness(clock);

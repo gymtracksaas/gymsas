@@ -174,6 +174,7 @@ export class DatabaseService implements OnModuleDestroy {
           }
         });
         budget?.signal.throwIfAborted();
+        if (budget?.deadline !== undefined) remainingRequestMs(budget.deadline);
         const result = await work(tx);
         await completeIdentityRead(tx);
         return result;
