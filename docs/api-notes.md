@@ -281,8 +281,28 @@ Owner-only routes (`Cache-Control: private, no-store`):
   A disposable-only run that removed the `membership_periods` EXISTS conjunct
   from the policy cut planning and execution by roughly half. That is a
   diagnostic upper bound only: the conjunct also enforces `periods.read`
-  visibility, and no secure equivalent has demonstrated the same gain.
-  Changing it is policy work with its own security review.
+  visibility, so removing it is not an acceptable optimization.
+- The `membership_periods_staff_select` policy now restates the caller's live
+  Owner, Manager and `periods.read`/`payments.collect` site-assignment sets as
+  uncorrelated `IN` subplans inside a single-row `EXISTS` gate. The gate keeps
+  PostgreSQL from flattening the correlated `payments` period lookup into a
+  hashed scan of every visible membership period, so selective ledger pages
+  keep primary-key probes while full scans stop repeating the nested staff,
+  role and assignment policy expansion for each row. Measured locally on
+  disposable PostgreSQL 17 with 10,000 payments and 1,000 members as
+  `gymtrack_runtime`: an Owner full payment scan moved from 56–57 ms/170,560
+  shared buffer hits to 29 ms/90,513, a Manager scan from 114–126 ms/300,646
+  to 29–31 ms/90,571, and membership-period scans from 32–85 ms/60,480–165,551
+  to 5.8–6.0 ms/446–496; `EXPLAIN` planning time stayed near 13 ms for payments
+  and 4 ms for periods. With 50,000 payments and 5,000 members, Owner and
+  Manager full payment scans fell from 274/557 ms to 135/141 ms and
+  membership-period scans from 151/413 ms to 25/24 ms. Exact visible-row
+  parity covers Owner, Manager, custom
+  `periods.read`/`payments.collect`/`payments.read`/`payments.summary.read`,
+  revoked membership and assignment, suspended, unassigned, platform-only,
+  missing and multi-tenant identities. Selective Owner ledger-page p50 stayed
+  within noise in same-cluster comparisons (2.7 ms before vs 2.4–2.8 ms after).
+  These are local measurements, not a hosted or end-to-end claim.
 - `payments.summary.read` alone is enough for the dashboard cash summary: the
   second `payments_staff_select` branch grants it through a live
   `site_assignments` row for `collected_site_id`, independent of

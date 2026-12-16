@@ -162,6 +162,7 @@ reviewedSelectColumns['20261214102223'] = {
   'app.announcements': [...reviewedSelectColumns['20261214085834']['app.announcements'], 'created_by', 'publication_key'],
 };
 reviewedSelectColumns['20261216013713'] = reviewedSelectColumns['20261214102223'];
+reviewedSelectColumns['20261216174345'] = reviewedSelectColumns['20261216013713'];
 
 /**
  * The reviewed column-scoped SELECT pins of one catalog version.
