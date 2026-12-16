@@ -93,7 +93,7 @@ const expectedVisibility: Record<string, Record<VisibleTable, readonly string[]>
     membership_periods: [periodAtlasOne, periodAtlasTwo],
     payments: [paymentAtlasOne, paymentAtlasTwo, paymentAtlasTwoX],
     payment_reversals: [reversalAtlasTwo],
-    period_settlements: [settlementAtlasOne],
+    period_settlements: [settlementAtlasOne, settlementAtlasTwo],
   },
   manager: {
     membership_periods: [periodAtlasOne],
@@ -138,13 +138,13 @@ const expectedVisibility: Record<string, Record<VisibleTable, readonly string[]>
     membership_periods: [periodAtlasOne, periodAtlasTwo],
     payments: [],
     payment_reversals: [],
-    period_settlements: [settlementAtlasOne],
+    period_settlements: [settlementAtlasOne, settlementAtlasTwo],
   },
   'payments.collect site two': {
     membership_periods: [periodAtlasTwo],
     payments: [paymentAtlasTwo, paymentAtlasTwoX],
     payment_reversals: [reversalAtlasTwo],
-    period_settlements: [],
+    period_settlements: [settlementAtlasTwo],
   },
   'payments.read only': allEmpty,
   'summary only site one': {
