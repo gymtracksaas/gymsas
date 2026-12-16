@@ -3,7 +3,7 @@
 import { operationalFieldClass } from "@/components/ui/field";
 import { Button } from "@/components/ui/button";
 import { NativeSelect } from "@/components/ui/select";
-import { startTransition, useActionState, useEffect, useRef, useState, useSyncExternalStore, useTransition, type FormEvent } from "react";
+import { startTransition, useActionState, useEffect, useMemo, useRef, useState, useSyncExternalStore, useTransition, type FormEvent } from "react";
 import Link from "next/link";
 
 import { FORM_SUBMIT_CLASS } from "@/components/actions";
@@ -46,15 +46,14 @@ export function RegisterCollectForm({
   const [storageFault, setStorageFault] = useState(false);
   const inFlight = useRef(false);
   const hydrated = useSyncExternalStore(subscribeHydration, () => true, () => false);
-  const recoveryKey = hydrated
-    ? (() => {
-        try {
-          return readRegistrationAttempt(window.sessionStorage, attemptScope);
-        } catch {
-          return undefined;
-        }
-      })()
-    : undefined;
+  const recoveryKey = useMemo(() => {
+    if (!hydrated) return undefined;
+    try {
+      return readRegistrationAttempt(window.sessionStorage, attemptScope);
+    } catch {
+      return undefined;
+    }
+  }, [hydrated, attemptScope]);
   const recovery = { ready: hydrated, key: recoveryKey };
   const attemptKey = recovery.key ?? freshKey;
   const recoveryOnly = typeof recovery.key === "string";
@@ -62,7 +61,12 @@ export function RegisterCollectForm({
 
   useEffect(() => {
     inFlight.current = false;
-  }, [state]);
+    if (!state.message || state.receipt || state.outcomeUnknown) return;
+    try {
+      acknowledgeRegistrationAttempt(window.sessionStorage, attemptScope, attemptKey);
+    } catch {
+    }
+  }, [state, attemptScope, attemptKey]);
   const [attempt, setAttempt] = useState<FormData | null>(null);
   const [retryPending, startRetry] = useTransition();
 

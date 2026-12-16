@@ -207,11 +207,11 @@ cashCopyTest("Members cash actions use consistent English for Staff and Owner", 
       await page.reload();
       await expect(registrationKey).toHaveValue(keyBeforeRetry);
       await expect(page.getByText(/A previous registration still needs confirmation/)).toBeVisible();
-      await expect(pinInput).toHaveValue("");
       for (const { input, value } of draft) {
         if (await input.evaluate(element => element.tagName === "SELECT")) await input.selectOption(value);
         else await input.fill(value);
       }
+      await expect(pinInput).toHaveValue("");
       await pinInput.fill("5614");
       await page.getByRole("button", { name: "Recover previous registration" }).click();
       await expect(originalReceipt).toHaveAttribute("href", receiptHref ?? "");
