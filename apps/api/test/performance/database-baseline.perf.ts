@@ -1,47 +1,40 @@
-import { createHash } from 'node:crypto';
 import { readFileSync, writeFileSync } from 'node:fs';
 import { cpus, loadavg, totalmem } from 'node:os';
 import { dirname, join } from 'node:path';
 
 import { compareDrivers } from './compare-drivers.js';
-import { ConfigService } from '@nestjs/config';
+import {
+  dashboardAcceptanceFailures,
+  dashboardPlanTargets,
+  measureDashboardLadder,
+  measureDashboardLifecycle,
+  measureDashboardStatements,
+  seedDashboardActors,
+} from './dashboard-scenarios.js';
+import { parsePerfConfig } from './perf-config.js';
+import { clockCrossings, extraSqlFingerprint, runProvenance, siteClock } from './perf-provenance.js';
+import { perfAnchor, runtimeDatabase } from './perf-support.js';
+import { seedPayments, waitForSafeLocalTime } from './perf-seed.js';
+import { datasetFacts, profileDistributionFailures } from './dashboard-dataset.js';
+import { compactPlan, deterministicId, hostState, roundMs, summary } from './perf-stats.js';
 
 import type { AuthenticatedUser } from '../../src/auth/auth-user.js';
 import { RbacRolloutState } from '../../src/authorization/rbac-rollout.js';
-import { DatabaseService } from '../../src/database/database.service.js';
+import type { DatabaseService } from '../../src/database/database.service.js';
 import { RegisterAndCollectService } from '../../src/members/register-and-collect.service.js';
 import { newVerifier } from '../../src/payments/cash-code.js';
 import { FinancialReadService } from '../../src/payments/financial-read.service.js';
 import { setActiveTelemetryRuntime, type TelemetryRuntime } from '../../src/telemetry/telemetry.runtime.js';
 import { customerFixture, id, startCustomerPostgres, type CustomerPostgresHarness } from '../support/customer-postgres-harness.js';
 
-const anchor = new Date(process.env.GYMTRACK_PERF_ANCHOR ?? new Date().toISOString());
-if (Number.isNaN(anchor.getTime())) throw new Error('GYMTRACK_PERF_ANCHOR must be an ISO instant');
+const anchor = perfAnchor();
 
-const scale = {
-  members: positive('GYMTRACK_PERF_MEMBERS', 10_000),
-  payments: positive('GYMTRACK_PERF_PAYMENTS', 100_000),
-  warmRuns: positive('GYMTRACK_PERF_WARM_RUNS', 15),
-  warmupRuns: positive('GYMTRACK_PERF_WARMUP_RUNS', 3),
-  concurrency: positive('GYMTRACK_PERF_CONCURRENCY', 8),
-};
+const config = parsePerfConfig(process.env);
+const { scale, ladder, mode } = config;
 
-function positive(name: string, fallback: number): number {
-  const raw = process.env[name];
-  if (raw === undefined) return fallback;
-  const value = Number(raw);
-  if (!Number.isInteger(value) || value < 1) throw new Error(`${name} must be a positive integer`);
-  return value;
-}
-
-const { atlas, atlasOwner, atlasManager, dualUser, atlasOne, atlasTwo } = customerFixture;
+const { atlas, atlasOwner, atlasManager, dualUser, atlasOne } = customerFixture;
 const owner: AuthenticatedUser = { id: atlasOwner };
 const manager: AuthenticatedUser = { id: atlasManager };
-
-function deterministicId(seed: string): string {
-  const hex = createHash('md5').update(seed).digest('hex');
-  return `${hex.slice(0, 8)}-${hex.slice(8, 12)}-4${hex.slice(13, 16)}-a${hex.slice(17, 20)}-${hex.slice(20)}`;
-}
 
 const firstPeriodId = deterministicId('perf-period:1');
 
@@ -115,90 +108,11 @@ function timedTelemetry() {
   };
 }
 
-function percentile(sorted: number[], quantile: number): number {
-  const index = Math.min(sorted.length - 1, Math.ceil(quantile * sorted.length) - 1);
-  return roundMs(sorted[Math.max(0, index)]);
-}
-
-function roundMs(value: number): number {
-  return Math.round(value * 100) / 100;
-}
-
-function summary(values: number[]) {
-  if (values.length === 0) return { samples: 0, p50_ms: null, p95_ms: null, max_ms: null };
-  const sorted = [...values].sort((left, right) => left - right);
-  return {
-    samples: sorted.length,
-    p50_ms: percentile(sorted, 0.5),
-    p95_ms: percentile(sorted, 0.95),
-    max_ms: roundMs(sorted[sorted.length - 1]),
-  };
-}
-
 async function seed(admin: CustomerPostgresHarness['admin']) {
-  const anchorIso = anchor.toISOString();
-  await admin.begin(async (sql) => {
-    await sql`SET LOCAL session_replication_role = replica`;
-    await sql`CREATE FUNCTION pg_temp.perf_uuid(seed text) RETURNS uuid LANGUAGE sql IMMUTABLE AS $$
-      SELECT (substr(h, 1, 8) || '-' || substr(h, 9, 4) || '-4' || substr(h, 14, 3)
-        || '-a' || substr(h, 18, 3) || '-' || substr(h, 21, 12))::uuid
-      FROM (SELECT md5(seed) AS h) hashed
-    $$`;
-    await sql`INSERT INTO app.customers(id, organization_id, site_id, first_name, last_name, status)
-      SELECT pg_temp.perf_uuid('perf-customer:' || n), ${atlas},
-        CASE WHEN n % 2 = 0 THEN ${atlasOne}::uuid ELSE ${atlasTwo}::uuid END,
-        'Perf', 'Member ' || n, 'active'
-      FROM generate_series(1, ${scale.members}) n`;
-    await sql`INSERT INTO app.memberships(id, organization_id, site_id, customer_id, membership_plan_id,
-        start_date, end_date, status, price_minor, interval_months, currency, calendar_rule_id)
-      SELECT pg_temp.perf_uuid('perf-membership:' || c.id::text), c.organization_id, c.site_id, c.id, ${id(60)}::uuid,
-        (${anchorIso}::timestamptz)::date - 400 + (n % 5)::int, (${anchorIso}::timestamptz)::date + (n % 60)::int - 20,
-        'active', 25000, 1, 'MAD', 'calendar_anniversary_v1'
-      FROM (SELECT id, organization_id, site_id, row_number() OVER (ORDER BY id) AS n
-        FROM app.customers WHERE organization_id = ${atlas}) c`;
-    await sql`CREATE TEMP TABLE perf_memberships ON COMMIT DROP AS
-      SELECT row_number() OVER (ORDER BY m.id) AS n, m.id, m.site_id, m.customer_id
-      FROM app.memberships m
-      JOIN app.customers c ON c.id = m.customer_id
-      WHERE m.organization_id = ${atlas} AND c.first_name = 'Perf'`;
-    await sql`CREATE TEMP TABLE perf_payments ON COMMIT DROP AS
-      SELECT pg_temp.perf_uuid('perf-period:' || g) AS period_id, pg_temp.perf_uuid('perf-payment:' || g) AS payment_id,
-        m.id AS membership_id, m.site_id, m.customer_id,
-        ${anchorIso}::timestamptz
-          - (row_number() OVER (PARTITION BY m.id ORDER BY g DESC) - 1) * interval '31 days'
-          - (g % 14) * interval '1 day' - (g % 60) * interval '1 minute' AS received_at,
-        (ARRAY[${atlasOwner}::uuid, ${atlasManager}::uuid, ${dualUser}::uuid])[1 + (g % 3)] AS collector,
-        g, (${anchorIso}::timestamptz AT TIME ZONE 'UTC')::date
-          + CASE WHEN m.n % 2 = 0 THEN 7 ELSE -7 END
-          - 31 * (row_number() OVER (PARTITION BY m.id ORDER BY g DESC) - 1)::int AS due_date
-      FROM generate_series(1, ${scale.payments}) g
-      JOIN perf_memberships m ON m.n = 1 + (g % (SELECT count(*) FROM perf_memberships))`;
-    await sql`INSERT INTO app.membership_periods(id, organization_id, site_id, customer_id, membership_id,
-        starts_on, ends_on_exclusive, due_date, price_minor, status)
-      SELECT period_id, ${atlas}, site_id, customer_id, membership_id, due_date,
-        due_date + 31, due_date, 25000, 'expected'
-      FROM perf_payments`;
-    await sql`INSERT INTO app.payments(id, organization_id, membership_period_id, amount_minor, received_at,
-        recorded_at, recorded_by_auth_user_id, collected_site_id)
-      SELECT payment_id, ${atlas}, period_id, 25000, received_at, received_at, collector, site_id FROM perf_payments`;
-    await sql`INSERT INTO app.period_settlements(organization_id, membership_period_id, payment_id)
-      SELECT ${atlas}, period_id, payment_id FROM perf_payments WHERE g % 33 <> 0`;
-    await sql`INSERT INTO app.payment_reversals(organization_id, payment_id, reversed_by_auth_user_id, reason, reversed_at)
-      SELECT ${atlas}, payment_id, ${atlasOwner}, 'perf reversal',
-        CASE WHEN g % 300 = 0
-          THEN greatest(received_at, ${anchorIso}::timestamptz - ((g / 300) % 6) * interval '1 day')
-          ELSE least(${anchorIso}::timestamptz, received_at + ((g % 20) || ' days')::interval) END
-      FROM perf_payments WHERE g % 33 = 0`;
-  });
+  await seedPayments(admin, anchor, scale);
   const extra = process.env.GYMTRACK_PERF_EXTRA_SQL;
   if (extra) await admin.unsafe(readFileSync(extra, 'utf8'));
   await admin`ANALYZE`;
-}
-
-function runtimeDatabase(harness: CustomerPostgresHarness): DatabaseService {
-  return new DatabaseService(new ConfigService({
-    DATABASE_URL: `postgresql://gymtrack_runtime@127.0.0.1:${harness.port}/${harness.databaseName}?max=1`,
-  }));
 }
 
 async function measureCold(harness: CustomerPostgresHarness) {
@@ -272,7 +186,7 @@ async function measureContention(harness: CustomerPostgresHarness) {
   const service = new FinancialReadService(harness.database, RbacRolloutState.disabled());
   setActiveTelemetryRuntime(counter.runtime);
   const scenariosUnderLoad = ['summary.owner', 'ledger.owner.first_page', 'ledger.two_gyms'];
-  const results: Record<string, unknown> = {};
+  const results: Record<string, { errors: number } & Record<string, unknown>> = {};
   try {
     for (const name of scenariosUnderLoad) {
       const scenario = scenarios.find((candidate) => candidate.name === name);
@@ -335,6 +249,30 @@ async function serverFacts(harness: CustomerPostgresHarness) {
   return Object.fromEntries(settings.map((row) => [row.name, row.setting]));
 }
 
+type PlanTarget = { name: string; run: (database: DatabaseService) => Promise<unknown> };
+
+const planTargets: PlanTarget[] = [
+  ...scenarios.map((scenario): PlanTarget => ({
+    name: scenario.name,
+    run: (database) => scenario.run(new FinancialReadService(database, RbacRolloutState.disabled())),
+  })),
+  ...dashboardPlanTargets,
+];
+
+const planLimit = 60_000;
+
+function misestimates(plan: string) {
+  const nodes = [...plan.matchAll(/^\s*(?:->\s+)?(.+?)\s+\(cost=[\d.]+\.\.[\d.]+ rows=(\d+) width=\d+\) \(actual time=[\d.]+\.\.[\d.]+ rows=([\d.]+) loops=(\d+)\)/gm)]
+    .map(([, node, estimated, actual, loops]) => ({
+      node: node.slice(0, 90), estimated: Number(estimated), actual: Number(actual), loops: Number(loops),
+    }));
+  return nodes
+    .map((node) => ({ ...node, ratio: Math.max(node.estimated, node.actual, 1) / Math.max(Math.min(node.estimated, node.actual), 1) }))
+    .filter((node) => node.ratio >= 10 && Math.max(node.estimated, node.actual) >= 100)
+    .sort((left, right) => right.ratio - left.ratio)
+    .slice(0, 6);
+}
+
 async function explainPlans(harness: CustomerPostgresHarness) {
   const { admin } = harness;
   const [{ data_directory: dataDirectory }] = await admin<{ data_directory: string }[]>`SHOW data_directory`;
@@ -356,15 +294,17 @@ async function explainPlans(harness: CustomerPostgresHarness) {
     execution_ms: number;
     buffers: Record<string, number>;
     slowest_plan: string;
+    cash_summary_plan?: string;
+    plans_truncated: boolean;
+    misestimates: ReturnType<typeof misestimates>;
   }> = {};
   try {
-    const service = new FinancialReadService(database, RbacRolloutState.disabled());
-    for (const scenario of scenarios) {
-      await scenario.run(service);
+    for (const scenario of planTargets) {
+      await scenario.run(database);
       await admin`SELECT pg_stat_statements_reset()`;
       const before = readFileSync(log, 'utf8').length;
       const started = performance.now();
-      await scenario.run(service);
+      await scenario.run(database);
       const wall = performance.now() - started;
       const entries = readFileSync(log, 'utf8').slice(before).split(/\n(?=\S+ \S+ \S+ \[\d+\] LOG:)/)
         .map((entry) => ({ entry, duration: Number(/duration: ([\d.]+) ms/.exec(entry)?.[1] ?? 0) }))
@@ -379,13 +319,17 @@ async function explainPlans(harness: CustomerPostgresHarness) {
       if (scenario.name.startsWith('ledger.')) {
         expect(entries.some(({ entry }) => entry.includes('payments_summary_collector_groups_idx'))).toBe(false);
       }
+      const cashSummary = entries.find(({ entry }) => entry.includes('collector_groups'));
       plans[scenario.name] = {
         wall_ms: roundMs(wall),
         statements: entries.length,
         planning_ms: roundMs(Number(totals.planning)),
         execution_ms: roundMs(Number(totals.execution)),
         buffers: { hit: totals.hit, read: totals.read, dirtied: totals.dirtied, written: totals.written },
-        slowest_plan: (slowest?.entry ?? '').slice(0, 4_000),
+        slowest_plan: compactPlan(slowest?.entry ?? '').slice(0, planLimit),
+        ...(cashSummary ? { cash_summary_plan: compactPlan(cashSummary.entry).slice(0, planLimit) } : {}),
+        plans_truncated: compactPlan(slowest?.entry ?? '').length > planLimit || (cashSummary ? compactPlan(cashSummary.entry).length > planLimit : false),
+        misestimates: misestimates(entries.map(({ entry }) => entry).join('\n')),
       };
     }
   } finally {
@@ -441,11 +385,17 @@ async function measureRegisterWrites(harness: CustomerPostgresHarness) {
 }
 
 describe('database performance baseline', () => {
-  it('measures representative financial reads on a deterministic seeded dataset', async () => {
+  it.skipIf(process.env.GYMTRACK_PERF_PROFILE !== undefined)('measures representative financial reads on a deterministic seeded dataset', async () => {
     const harness = await startCustomerPostgres({ isolation: 'cluster', runtimeConnections: 4, trackPlanning: process.env.GYMTRACK_PERF_PLANS !== '0' });
     try {
+      if (process.env.GYMTRACK_PERF_PLANS !== '0') await harness.admin`CREATE EXTENSION IF NOT EXISTS pg_stat_statements`;
+      await waitForSafeLocalTime(harness.admin);
+      const hostStart = hostState();
+      const clockStart = await siteClock(harness.admin);
       const seedStarted = performance.now();
       await seed(harness.admin);
+      await seedDashboardActors(harness.admin, anchor);
+      await harness.admin`ANALYZE`;
       const seeded = Math.round(performance.now() - seedStarted);
       const [counts] = await harness.admin<{
         payments: string;
@@ -456,6 +406,27 @@ describe('database performance baseline', () => {
           (SELECT count(*) FROM app.payment_reversals) AS reversals,
           (SELECT count(*) FROM app.customers) AS members,
           (SELECT count(*) FROM app.membership_periods) AS periods`;
+      const facts = await datasetFacts(harness.admin);
+      const distribution = profileDistributionFailures('baseline', { members: scale.members, payments: scale.payments, windowShare: undefined }, facts, { checkWindow: false });
+      const dashboardContext = {
+        admin: harness.admin,
+        database: harness.database,
+        freshDatabase: () => runtimeDatabase(harness),
+        dataset: `members=${scale.members},payments=${scale.payments}`,
+        scale,
+        statistics: process.env.GYMTRACK_PERF_PLANS !== '0',
+      };
+      const lifecycle = await measureDashboardLifecycle(dashboardContext);
+      const concurrencyCells = await measureDashboardLadder(dashboardContext, lifecycle.references, ladder);
+      const statements = process.env.GYMTRACK_PERF_PLANS === '0' ? {} : await measureDashboardStatements(harness.admin, harness.database, scale.warmRuns);
+      const financialContention = await measureContention(harness);
+      const clockEnd = await siteClock(harness.admin);
+      const acceptanceFailures = [
+        ...distribution.map((failure) => `dataset: ${failure}`),
+        ...clockCrossings(clockStart, clockEnd),
+        ...dashboardAcceptanceFailures(lifecycle, concurrencyCells, statements, { warmRuns: scale.warmRuns, ladder, statements: process.env.GYMTRACK_PERF_PLANS !== '0' }),
+        ...Object.entries(financialContention).flatMap(([name, result]) => (result.errors > 0 ? [`financial contention ${name}: ${result.errors} errors`] : [])),
+      ];
       const report = {
         revision: process.env.GYMTRACK_PERF_REVISION ?? 'working-tree',
         anchor: anchor.toISOString(),
@@ -471,14 +442,23 @@ describe('database performance baseline', () => {
           cpus: cpus().length,
           total_memory_mib: Math.round(totalmem() / (1024 * 1024)),
           load_average: loadavg().map((value) => Math.round(value * 100) / 100),
+          start: hostStart,
+          end: hostState(),
         },
         dataset: counts,
+        dataset_facts: facts,
+        provenance: await runProvenance(harness.admin, { mode, scale, ladder, plans: process.env.GYMTRACK_PERF_PLANS !== '0', extra_sql: extraSqlFingerprint(process.env.GYMTRACK_PERF_EXTRA_SQL) }),
+        site_clock: { start: clockStart, end: clockEnd },
         seed_ms: seeded,
         measurements: await measureWarm(harness),
+        dashboard: lifecycle,
+        dashboard_concurrency: concurrencyCells,
+        dashboard_acceptance: { mode, passed: acceptanceFailures.length === 0, failures: acceptanceFailures },
         cold: await measureCold(harness),
-        contention: await measureContention(harness),
-        drivers: await compareDrivers(harness, scale),
+        contention: financialContention,
+        drivers: process.env.GYMTRACK_PERF_DRIVERS === '0' ? {} : await compareDrivers(harness, scale),
         plans: process.env.GYMTRACK_PERF_PLANS === '0' ? {} : await explainPlans(harness),
+        dashboard_statements: statements,
         write_plans: process.env.GYMTRACK_PERF_PLANS === '0' ? {} : await measureRegisterWrites(harness),
       };
       const output = process.env.GYMTRACK_PERF_OUTPUT;
@@ -488,6 +468,11 @@ describe('database performance baseline', () => {
         expect(report.cold[name as keyof typeof report.cold].cold_ms).toBeGreaterThan(0);
       }
       expect(Number(report.dataset.members)).toBeGreaterThanOrEqual(scale.members);
+      expect(Object.entries(report.plans).filter(([, plan]) => plan.plans_truncated).map(([name]) => name)).toEqual([]);
+      if (acceptanceFailures.length > 0) {
+        process.stderr.write(`DASHBOARD ACCEPTANCE FAILED (${mode} mode)\n${acceptanceFailures.map((failure) => `  ${failure}`).join('\n')}\n`);
+        if (mode === 'acceptance') expect(acceptanceFailures).toEqual([]);
+      }
       for (const measurement of Object.values(report.measurements)) {
         expect((measurement as { warm: { samples: number } }).warm.samples).toBe(scale.warmRuns);
       }

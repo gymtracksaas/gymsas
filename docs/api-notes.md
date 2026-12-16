@@ -252,6 +252,46 @@ Owner-only routes (`Cache-Control: private, no-store`):
   planner chose the index for collector-filtered ledger pages and sorted every
   matching row instead of reading `payments_recorded_by_idx` in order. Ledger
   queries must not add that predicate. Measure with `pnpm perf:database`.
+- Cash-summary cost, measured locally with the dashboard profiles of
+  `pnpm perf:database` (disposable PostgreSQL 17, 2 vCPU, service level only,
+  20 warm requests per actor, so p95 is not the maximum). The `summaryRows`
+  statement spends 98 to 121 ms planning on every profile, from 4 to 100,000
+  payments. Execution grows with the rows read through the
+  `payments_staff_select` policy: Owner 7 ms (4 payments), 24 ms (10,000, 20%
+  recent), 115 ms (100,000, 10%), 12 ms (100,000, 0.5%) and 412 ms (50,000,
+  80%); the site-restricted and summary-only actors 18 to 66 ms, 230 to 260 ms,
+  30 ms and 820 to 945 ms. Cash-summary p95 stays below 1 s except for the
+  site-restricted actor on `recent_heavy` (1,073 ms); the complete dashboard
+  stays below 1.3 s warm with a single request in flight. These are measured
+  baseline costs, not an improvement: production code and `summaryRows` are
+  unchanged, and no tested SQL shape beat it end to end (seed-row group walk,
+  single materialized relation inlined or not, grouped single pass, merged
+  window reads; one to three runs per tier).
+  With 8 concurrent requests over the pool of 4 on `recent_heavy`, the Owner
+  workload completes all 40, while the admission deadline rejects 20 of 40
+  restricted, 20 of 40 summary-only, 9 of 40 single-tenant and 1 of 40
+  mixed-tenant requests (50 of 200, observed directly as `admission_deadline`
+  with later requests on the same pool still correct). The five failures of the
+  earlier local ladder were only inferred to be admission failures; these are
+  attributed from the captured cause. Hosted statement timeouts during BIND have
+  not been reproduced locally, so planner CPU, lock waits and contention remain
+  hypotheses for them.
+  A disposable-only run that removed the `membership_periods` EXISTS conjunct
+  from the policy cut planning and execution by roughly half. That is a
+  diagnostic upper bound only: the conjunct also enforces `periods.read`
+  visibility, and no secure equivalent has demonstrated the same gain.
+  Changing it is policy work with its own security review.
+- `payments.summary.read` alone is enough for the dashboard cash summary: the
+  second `payments_staff_select` branch grants it through a live
+  `site_assignments` row for `collected_site_id`, independent of
+  `periods.read`, `payments.read` and `payments.collect`. The benchmark's
+  summary-only role proves that no member or period details are returned.
+- PostgreSQL on the benchmark host (system tzdata) puts `Africa/Casablanca` at
+  UTC+0 from 2026-09-20, while Node's ICU data keeps UTC+1 until the 2027 Ramadan
+  window. The reporting boundaries come from PostgreSQL; the independent
+  calendar model agrees with it only outside that window, and boundary tests
+  avoid it. Check the tzdata of the database image before trusting site-local
+  dashboard dates there.
 - Cash receipts get their `id` from the API and are inserted without
   `RETURNING`, which would add the `app.payments` SELECT policies to the
   insert. The response uses the transaction time of the created period, which
