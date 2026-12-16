@@ -4,7 +4,7 @@ import { channel } from "node:diagnostics_channel";
 
 import { createCustomerApiRequester, type CustomerFailure } from "@/lib/api/customer-api";
 
-import { requestGymtrackDashboardOverview, webRequestId } from "@/lib/api/server-api";
+import { requestGymtrackDashboardOverview, webRequestId, type DashboardOverviewOpening } from "@/lib/api/server-api";
 
 import { deadlinePage } from "../deadlines/contracts";
 import { staffPageResponseValidator, type StaffPage } from "../staff/contracts";
@@ -56,10 +56,10 @@ export function loadDashboardOverview(
   const controller = new AbortController();
   const started = performance.now();
   const requestId = dashboardSections.hasSubscribers ? webRequestId() : Promise.resolve(undefined);
-  const pending = new Set<OverviewSection>();
+  const unsettled = new Set<OverviewSection>();
 
   function report(section: OverviewSection, outcome: "ok" | "degraded" | "invalid" | "missing") {
-    if (!pending.delete(section) || !dashboardSections.hasSubscribers) return;
+    if (!unsettled.delete(section) || !dashboardSections.hasSubscribers) return;
     const durationMs = performance.now() - started;
     void requestId.then((id) => dashboardSections.publish({ requestId: id, section, outcome, durationMs }));
   }
@@ -71,20 +71,23 @@ export function loadDashboardOverview(
   }
 
   async function read() {
-    const opening = requestGymtrackDashboardOverview(organizationId, identityId, controller.signal).catch(() => null);
+    const opening = requestGymtrackDashboardOverview(organizationId, identityId, controller.signal)
+      .catch((): DashboardOverviewOpening => ({ outcome: "failed" }));
     try {
       const wanted = await sections;
-      if (wanted?.showDeadlines) pending.add("upcoming").add("expired");
-      if (wanted?.showCash) pending.add("summary");
+      if (wanted?.showDeadlines) unsettled.add("upcoming").add("expired");
+      if (wanted?.showCash) unsettled.add("summary");
       if (!wanted || (!wanted.showDeadlines && !wanted.showCash)) {
         controller.abort();
-        await (await opening)?.cancel();
+        const abandoned = await opening;
+        if (abandoned.outcome === "stream") await abandoned.body.cancel();
         return;
       }
       const { showDeadlines, showCash } = wanted;
-      const body = await opening;
-      if (!body) return;
-      const reader = body.pipeThrough(new TextDecoderStream()).getReader();
+      const opened = await opening;
+      if (opened.outcome === "refused") unsettled.clear();
+      if (opened.outcome !== "stream") return;
+      const reader = opened.body.pipeThrough(new TextDecoderStream()).getReader();
       try {
         let pending = "";
         while (true) {
@@ -107,7 +110,7 @@ export function loadDashboardOverview(
     } catch {
       return;
     } finally {
-      for (const section of [...pending]) report(section, "missing");
+      for (const section of [...unsettled]) report(section, "missing");
       upcoming.resolve(null);
       expired.resolve(null);
       summary.resolve(null);

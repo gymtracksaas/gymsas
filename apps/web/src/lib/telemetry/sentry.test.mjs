@@ -1,4 +1,5 @@
 import test from "node:test";
+import { channel } from "node:diagnostics_channel";
 import assert from "node:assert/strict";
 import * as Sentry from "@sentry/nextjs";
 import { createRequire } from "node:module";
@@ -378,3 +379,33 @@ for (const runtime of ["nodejs", "edge"]) {
     assert.deepEqual(Object.keys(event.contexts ?? {}).filter((key) => key !== "trace"), []);
   });
 }
+
+test("dashboard section records serialize only allowlisted fields and a validated request id", async () => {
+  const { subscribeWebTimings } = await import("./web-timings.ts");
+  subscribeWebTimings();
+  const sections = channel("gymtrack.web.dashboard");
+  const requestId = "8c1f9f0e-4b5a-4c1e-9f3e-2d7a1b6c0e55";
+  const lines = [];
+  const write = process.stdout.write;
+  process.stdout.write = (chunk) => {
+    lines.push(String(chunk));
+    return true;
+  };
+  try {
+    sections.publish({
+      requestId, section: "summary", outcome: "ok", durationMs: 12.5,
+      organizationId: "00000000-0000-4000-8000-000000000001", email: "owner@example.test",
+      netAmountMinor: "30000", url: "/dashboard?member=00000000-0000-4000-8000-000000000042",
+    });
+    sections.publish({ requestId: "owner@example.test", section: "upcoming", outcome: "missing", durationMs: 3 });
+    sections.publish({ requestId, section: "members", outcome: "ok", durationMs: 1 });
+    sections.publish({ requestId, section: "expired", outcome: "refused", durationMs: 1 });
+    sections.publish({ requestId, section: "expired", outcome: "ok", durationMs: Number.POSITIVE_INFINITY });
+  } finally {
+    process.stdout.write = write;
+  }
+  assert.deepEqual(lines.map((line) => JSON.parse(line)), [
+    { event: "gymtrack.web.dashboard.section", requestId, section: "summary", outcome: "ok", durationMs: 12.5 },
+    { event: "gymtrack.web.dashboard.section", section: "upcoming", outcome: "missing", durationMs: 3 },
+  ]);
+});

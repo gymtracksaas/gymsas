@@ -682,30 +682,49 @@ export async function tryRequestGymtrackDeadlineCsv(
   }
 }
 
+export type DashboardOverviewOpening =
+  | { readonly outcome: "stream"; readonly body: ReadableStream<Uint8Array<ArrayBuffer>> }
+  | { readonly outcome: "refused" }
+  | { readonly outcome: "failed" };
+
+const OVERVIEW_REFUSED: DashboardOverviewOpening = { outcome: "refused" };
+const OVERVIEW_FAILED: DashboardOverviewOpening = { outcome: "failed" };
+
 export async function requestGymtrackDashboardOverview(
   organizationId: string,
   identity: string | Promise<string | null>,
   signal?: AbortSignal,
-) {
+): Promise<DashboardOverviewOpening> {
   const auth = await defaultResolveAuth();
+  if (auth.failure === "unavailable") return OVERVIEW_FAILED;
   const userId = auth.user?.id;
-  if (!userId || (typeof identity === "string" && userId !== identity)) return null;
+  if (!userId || !auth.accessToken || (typeof identity === "string" && userId !== identity)) return OVERVIEW_REFUSED;
 
   const timeout = AbortSignal.timeout(10_000);
-  const result = await fetchGymtrackApi("/dashboard-overview", {
-    organizationId,
-    resolveAuth: async () => auth,
-  }, signal ? AbortSignal.any([signal, timeout]) : timeout);
+  let result: GymtrackApiFetchResult;
+  try {
+    result = await fetchGymtrackApi("/dashboard-overview", {
+      organizationId,
+      resolveAuth: async () => auth,
+    }, signal ? AbortSignal.any([signal, timeout]) : timeout);
+  } catch (error) {
+    if (typeof identity !== "string" && await identity !== userId) return OVERVIEW_REFUSED;
+    if (error instanceof GymtrackApiError && (error.status === UNAUTHENTICATED_STATUS || error.status === 403)) {
+      return OVERVIEW_REFUSED;
+    }
+    throw error;
+  }
   const { response } = result;
   if (typeof identity !== "string" && await identity !== userId) {
     result.trace?.("stream", response.status, "cancelled");
     await response.body?.cancel();
-    return null;
+    return OVERVIEW_REFUSED;
   }
   if (!response.body || response.headers.get("content-type")?.split(";", 1)[0] !== "application/x-ndjson") {
     result.trace?.("stream", response.status, "failed");
     await response.body?.cancel();
-    return null;
+    return OVERVIEW_FAILED;
   }
-  return timedStream(result);
+  const body = timedStream(result);
+  return body ? { outcome: "stream", body } : OVERVIEW_FAILED;
 }

@@ -418,7 +418,7 @@ async function attributedSections(load) {
       assert.deepEqual(Object.keys(record).sort(), ["durationMs", "requestId", "section", "outcome"].sort());
       assert.ok(Number.isFinite(record.durationMs));
     }
-    return { values, outcomes: Object.fromEntries(records.map((record) => [record.section, record.outcome])) };
+    return { values, records, outcomes: Object.fromEntries(records.map((record) => [record.section, record.outcome])) };
   } finally {
     sectionChannel.unsubscribe(listener);
   }
@@ -446,16 +446,73 @@ test("an invalid, degraded or omitted section leaves valid sibling data availabl
   assert.deepEqual(omitted.outcomes, { upcoming: "ok", expired: "missing" });
 });
 
-test("an overview denied after context resolution carries no data", async () => {
+test("refused overviews carry no data and emit no section telemetry", async () => {
+  const fallback = respond;
+  for (const status of [401, 403]) {
+    respond = ({ url }) => url.endsWith("/dashboard-overview")
+      ? Response.json({ code: status === 401 ? "SESSION_INVALIDATED" : "FORBIDDEN", message: "refused" }, { status })
+      : fallback({ url });
+    const { values, records } = await attributedSections(
+      () => loadDashboardOverview(ORGANIZATION_ID, id(10), { showDeadlines: true, showCash: true }),
+    );
+    assert.deepEqual(values, [null, null, null]);
+    assert.deepEqual(records, [], status + " is a refusal, not a missing section");
+  }
+  respond = fallback;
+  const mismatch = await attributedSections(
+    () => loadDashboardOverview(ORGANIZATION_ID, id(11), { showDeadlines: true, showCash: true }),
+  );
+  assert.deepEqual(mismatch.values, [null, null, null]);
+  assert.deepEqual(mismatch.records, []);
+  const signedIn = globalThis.__ledgerProbe.auth;
+  globalThis.__ledgerProbe.auth = { user: null, accessToken: null };
+  try {
+    const signedOut = await attributedSections(
+      () => loadDashboardOverview(ORGANIZATION_ID, id(10), { showDeadlines: true, showCash: true }),
+    );
+    assert.deepEqual(signedOut.values, [null, null, null]);
+    assert.deepEqual(signedOut.records, []);
+  } finally {
+    globalThis.__ledgerProbe.auth = signedIn;
+  }
+  assert.equal(dispatched("/dashboard-overview").length, 2);
+});
+
+test("an authorized overview that fails or is interrupted reports each unread section missing exactly once", async () => {
   const fallback = respond;
   respond = ({ url }) => url.endsWith("/dashboard-overview")
-    ? Response.json({ code: "FORBIDDEN", message: "forbidden" }, { status: 403 })
+    ? Response.json({ code: "SERVICE_UNAVAILABLE", message: "unavailable" }, { status: 503 })
     : fallback({ url });
-  const { values, outcomes } = await attributedSections(
+  const failed = await attributedSections(
     () => loadDashboardOverview(ORGANIZATION_ID, id(10), { showDeadlines: true, showCash: true }),
   );
-  assert.deepEqual(values, [null, null, null]);
-  assert.deepEqual(outcomes, { upcoming: "missing", expired: "missing", summary: "missing" });
+  assert.deepEqual(failed.values, [null, null, null]);
+  assert.deepEqual(failed.outcomes, { upcoming: "missing", expired: "missing", summary: "missing" });
+  assert.equal(failed.records.length, 3);
+
+  const lines = [
+    { upcoming: { items: [], hasMore: false } },
+    { upcoming: null },
+    { expired: { items: [], hasMore: false } },
+    { expired: { items: [], hasMore: false } },
+  ].map((line) => new TextEncoder().encode(JSON.stringify(line) + "\n"));
+  respond = ({ url }) => url.endsWith("/dashboard-overview")
+    ? new Response(new ReadableStream({
+      pull(controller) {
+        const next = lines.shift();
+        if (next) controller.enqueue(next);
+        else controller.error(new Error("connection reset"));
+      },
+    }, { highWaterMark: 0 }), { headers: { "content-type": "application/x-ndjson" } })
+    : fallback({ url });
+  const interrupted = await attributedSections(
+    () => loadDashboardOverview(ORGANIZATION_ID, id(10), { showDeadlines: true, showCash: true }),
+  );
+  assert.deepEqual(interrupted.values[0].items, []);
+  assert.deepEqual(interrupted.values[1].items, []);
+  assert.equal(interrupted.values[2], null);
+  assert.deepEqual(interrupted.records.map((record) => [record.section, record.outcome]),
+    [["upcoming", "ok"], ["expired", "ok"], ["summary", "missing"]]);
 });
 
 test("a deferred overview starts before its decision and keeps only the granted sections", async () => {
@@ -481,19 +538,25 @@ test("a deferred overview starts before its decision and keeps only the granted 
 test("a refused or foreign deferred decision aborts the overview without data", async () => {
   let signal;
   const fallback = respond;
-  respond = (request) => {
-    if (request.url.endsWith("/dashboard-overview")) signal = request.signal;
-    return fallback(request);
-  };
-  for (const value of [null, { identityId: id(11), sections: { showDeadlines: true, showCash: true } }]) {
+  const foreign = { identityId: id(11), sections: { showDeadlines: true, showCash: true } };
+  for (const [value, unavailable] of [[null, false], [foreign, false], [foreign, true]]) {
+    respond = (request) => {
+      if (!request.url.endsWith("/dashboard-overview")) return fallback(request);
+      signal = request.signal;
+      return unavailable ? Response.json({ code: "SERVICE_UNAVAILABLE" }, { status: 503 }) : fallback(request);
+    };
     const decision = Promise.withResolvers();
-    const result = loadDashboardOverview(
-      ORGANIZATION_ID,
-      decision.promise.then((next) => next?.identityId ?? null),
-      decision.promise.then((next) => next?.sections ?? null),
-    );
-    decision.resolve(value);
-    assert.deepEqual(await Promise.all(Object.values(result)), [null, null, null]);
+    const { values, records } = await attributedSections(() => {
+      const result = loadDashboardOverview(
+        ORGANIZATION_ID,
+        decision.promise.then((next) => next?.identityId ?? null),
+        decision.promise.then((next) => next?.sections ?? null),
+      );
+      decision.resolve(value);
+      return result;
+    });
+    assert.deepEqual(values, [null, null, null]);
+    assert.deepEqual(records, []);
   }
   assert.ok(signal, "the overview was dispatched before the decision");
 });
