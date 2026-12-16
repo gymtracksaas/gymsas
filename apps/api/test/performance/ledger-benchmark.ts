@@ -246,14 +246,32 @@ function makeMetrics(probe: AttemptProbe, latencyMs: number, outcome: AttemptMet
   };
 }
 
+let activeProbeAttempts = 0;
+let runtimeBeforeProbeAttempts: TelemetryRuntime | undefined;
+
+function enterProbeRuntime() {
+  if (activeProbeAttempts === 0) {
+    runtimeBeforeProbeAttempts = getActiveTelemetryRuntime();
+    setActiveTelemetryRuntime(probeRuntime);
+  }
+  activeProbeAttempts += 1;
+}
+
+function leaveProbeRuntime() {
+  activeProbeAttempts -= 1;
+  if (activeProbeAttempts === 0) {
+    setActiveTelemetryRuntime(runtimeBeforeProbeAttempts);
+    runtimeBeforeProbeAttempts = undefined;
+  }
+}
+
 export async function observeAttempt<T>(
   work: () => Promise<T>,
   validate: (value: T) => string[],
 ): Promise<{ metrics: AttemptMetrics; value?: T }> {
   const probe = newProbe();
   const started = performance.now();
-  const previousRuntime = getActiveTelemetryRuntime();
-  setActiveTelemetryRuntime(probeRuntime);
+  enterProbeRuntime();
   try {
     try {
       const value = await probeStore.run(probe, work);
@@ -270,7 +288,7 @@ export async function observeAttempt<T>(
       return { metrics: makeMetrics(probe, latency, 'failed', [], classifyAttemptError(error, probe)) };
     }
   } finally {
-    setActiveTelemetryRuntime(previousRuntime);
+    leaveProbeRuntime();
   }
 }
 
@@ -540,13 +558,23 @@ export async function verifyIncidentFixtureFrozen(admin: Admin) {
     }
   }
   for (const id of expectedById.keys()) mismatches.push(`missing payment ${id}`);
-  const reversals = await admin<{ payment_id: string; reason: string; reversed_at: Date | string }[]>`
-    SELECT payment_id, reason, reversed_at
+  const reversals = await admin<{
+    payment_id: string;
+    reason: string;
+    reversed_at: Date | string;
+    reversed_by_auth_user_id: string;
+  }[]>`
+    SELECT payment_id, reason, reversed_at, reversed_by_auth_user_id
     FROM app.payment_reversals
     WHERE organization_id = ${incidentOrganizationId}
     ORDER BY payment_id`;
   const expectedReversals = incidentPayments.flatMap((payment) => payment.reversal
-    ? [{ paymentId: payment.id, reason: payment.reversal.reason, reversedAt: payment.reversal.reversedAt }]
+    ? [{
+      paymentId: payment.id,
+      reason: payment.reversal.reason,
+      reversedAt: payment.reversal.reversedAt,
+      reversedByAuthUserId: payment.recordedByAuthUserId,
+    }]
     : []);
   if (reversals.length !== expectedReversals.length) {
     mismatches.push(`expected ${expectedReversals.length} reversals got ${reversals.length}`);
@@ -562,6 +590,9 @@ export async function verifyIncidentFixtureFrozen(admin: Admin) {
     if (reversal.reason !== expectedReversal.reason) mismatches.push(`${reversal.payment_id}: reversal reason differs`);
     if (normalizeTimestamp(reversal.reversed_at) !== normalizeTimestamp(expectedReversal.reversedAt)) {
       mismatches.push(`${reversal.payment_id}: reversal timestamp differs`);
+    }
+    if (reversal.reversed_by_auth_user_id !== expectedReversal.reversedByAuthUserId) {
+      mismatches.push(`${reversal.payment_id}: reversed_by_auth_user_id differs`);
     }
   }
   for (const paymentId of expectedReversalById.keys()) mismatches.push(`missing reversal for ${paymentId}`);
@@ -996,9 +1027,9 @@ async function pollRuntimeWait(admin: Admin, timeoutMs = 2_000): Promise<{ pid: 
       };
       const key = `${sample.wait_event_type}:${sample.wait_event}:${sample.state}`;
       if (!samples.some((entry) => `${entry.wait_event_type}:${entry.wait_event}:${entry.state}` === key)) samples.push(sample);
-      if (row.wait_event_type === 'Lock') pid = row.pid;
+      if (row.wait_event_type === 'Lock' && sample.query_has_payments) pid = row.pid;
     }
-    if (samples.some((sample) => sample.wait_event_type === 'Lock')) return { pid, samples };
+    if (samples.some((sample) => sample.wait_event_type === 'Lock' && sample.query_has_payments)) return { pid, samples };
     await delay(5);
   }
   return { pid, samples };
@@ -1010,7 +1041,7 @@ async function waitUntilLocked(observer: Admin, timeoutMs = 2_000): Promise<numb
     const [row] = await observer<{ pid: number }[]>`
       SELECT pid FROM pg_stat_activity
       WHERE datname = current_database() AND usename = 'gymtrack_runtime' AND state = 'active'
-        AND wait_event_type = 'Lock'
+        AND wait_event_type = 'Lock' AND query ~* 'payments'
       ORDER BY query_start LIMIT 1`;
     if (row) return row.pid;
     await delay(5);
@@ -1133,9 +1164,6 @@ export async function measureLedgerRecovery(context: FinancialContext) {
       const cancelled = outcome.settled ? outcome.result : await cancelCall;
       cancelledMetrics = cancelled.metrics;
       cancelSqlstate = cancelled.metrics.error?.sqlstate ?? null;
-      if (cancelSqlstate === '57014' && cancelled.metrics.error) {
-        cancelled.metrics.error = { ...cancelled.metrics.error, category: 'user_cancellation' };
-      }
     } finally {
       releaseCancelHolder.resolve();
       await cancelHolder;
