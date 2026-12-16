@@ -22,8 +22,8 @@ import { LiveFilterForm } from "../_components/live-filter-form";
 import { ListRowsSkeleton } from "../_components/loading-skeletons";
 import { Skeleton } from "@/components/ui/skeleton";
 import { WorkspaceShell } from "../_components/workspace-shell";
-import { selectedOwnerRead } from "@/app/dashboard/_lib/selected-organization";
-import { ledgerFilters, ledgerHref, type LedgerFilters, type LedgerPayment, type LedgerSearchParams } from "./contracts";
+import { selectedOwnerContext, selectedOwnerRead } from "@/app/dashboard/_lib/selected-organization";
+import { ledgerDateIssue, ledgerFilters, ledgerFiltersWithoutDates, ledgerHref, type LedgerDateIssue, type LedgerFilters, type LedgerPayment, type LedgerSearchParams } from "./contracts";
 import { LEDGER_PAGE_SIZE, listPayments, PAYMENTS_PATH, resolveLedgerCollector } from "./data";
 import { LedgerCollectorCombobox } from "./collector-combobox";
 import { ReversePaymentController, ReversePaymentTrigger } from "./reverse-dialog";
@@ -39,26 +39,35 @@ interface PageParams {
 export default async function PaymentsPage({ searchParams }: PageParams) {
   const params = await searchParams;
   const request = createCustomerApiRequester();
-  const filters = ledgerFilters(params);
+  const dateIssue = ledgerDateIssue(params);
+  const filters = dateIssue ? ledgerFiltersWithoutDates(params) : ledgerFilters(params);
   const rawOffset = params.offset ?? "0";
   const offset = typeof rawOffset === "string" && /^\d+$/.test(rawOffset) ? Number(rawOffset) : -1;
   const validQuery = Boolean(filters) && Number.isSafeInteger(offset) && offset >= 0 && offset <= 100000;
   const collector: { request: ReturnType<typeof resolveLedgerCollector> | null } = { request: null };
-  const selection = await selectedOwnerRead(params.organization, PAYMENTS_PATH, request, (selectedId) => {
-    if (!validQuery || !filters) return Promise.resolve({ ok: false as const, failure: "validation" as const });
-    const ledger = listPayments(selectedId, filters, offset, request);
-    if (filters.recordedByAuthUserId) collector.request = resolveLedgerCollector(selectedId, filters.recordedByAuthUserId, request);
-    return ledger;
-  });
+  const selection = dateIssue && validQuery
+    ? await selectedOwnerContext(params.organization, PAYMENTS_PATH, request)
+    : await selectedOwnerRead(params.organization, PAYMENTS_PATH, request, (selectedId) => {
+      if (!validQuery || !filters) return Promise.resolve({ ok: false as const, failure: "validation" as const });
+      const ledger = listPayments(selectedId, filters, offset, request);
+      if (filters.recordedByAuthUserId) collector.request = resolveLedgerCollector(selectedId, filters.recordedByAuthUserId, request);
+      return ledger;
+    });
   if ("failure" in selection) return <Unavailable denied={selection.failure === "forbidden"} />;
   if (!filters) return <Unavailable />;
   const { organization, organizationId } = selection;
-  const ledgerRequest = Promise.resolve(selection.result);
+  const workspace = "workspace" in selection ? selection.workspace : selection.result.workspace;
+  const ledgerRequest = "result" in selection ? Promise.resolve(selection.result) : null;
+  if (!ledgerRequest && filters.recordedByAuthUserId) {
+    collector.request = resolveLedgerCollector(organizationId, filters.recordedByAuthUserId, request);
+  }
   const selectedCollectorRequest = collector.request;
   const selectedAuthUserId = filters.recordedByAuthUserId;
+  const receivedFrom = dateIssue ? rawDate(params.receivedFrom) : filters.receivedFrom ?? "";
+  const receivedTo = dateIssue ? rawDate(params.receivedTo) : filters.receivedTo ?? "";
 
   return (
-    <WorkspaceShell organization={organization} workspace={selection.result.workspace} trail={[{ label: "Caisse" }]}>
+    <WorkspaceShell organization={organization} workspace={workspace} trail={[{ label: "Caisse" }]}>
       <CheckoutWorkspace capabilities={checkoutCapabilities(organization)} key={organizationId}>
         <ReversePaymentController organizationId={organizationId} cashPinRequired={organization.cashPinRequired} hasCashPin={organization.hasCashPin}>
           <section id="payments-region" tabIndex={-1} lang="fr-MA" aria-labelledby="payments-heading" className="flex flex-col gap-5">
@@ -79,22 +88,25 @@ export default async function PaymentsPage({ searchParams }: PageParams) {
               </label>
               {selectedAuthUserId ? (
                 <Suspense fallback={<><input name="recordedByAuthUserId" type="hidden" value={selectedAuthUserId} /><Skeleton className="h-11 min-w-44 flex-1 sm:max-w-56" /></>}>
-                  <SelectedCollector ledgerRequest={ledgerRequest} selectedCollectorRequest={selectedCollectorRequest} organizationId={organizationId} selectedAuthUserId={selectedAuthUserId} />
+                  <SelectedCollector ledgerRequest={ledgerRequest ?? Promise.resolve({ ok: true })} selectedCollectorRequest={selectedCollectorRequest} organizationId={organizationId} selectedAuthUserId={selectedAuthUserId} />
                 </Suspense>
               ) : <LedgerCollectorCombobox key={organizationId} organizationId={organizationId} selectedLabel="Auteur inconnu" />}
               <label className="flex min-w-44 flex-1 flex-col gap-1.5 text-sm font-medium sm:max-w-56" htmlFor="ledger-received-from">
                 Encaissé du
-                <input type="date" id="ledger-received-from" name="receivedFrom" defaultValue={filters.receivedFrom ?? ""} className="h-11 w-full rounded-lg border border-border bg-background px-3 text-foreground focus-visible:border-primary focus-visible:ring-3 focus-visible:ring-ring/50 focus-visible:outline-none" />
+                <input type="date" id="ledger-received-from" name="receivedFrom" defaultValue={receivedFrom} aria-invalid={dateIssue?.field === "receivedFrom" || undefined} aria-describedby={dateIssue?.field === "receivedFrom" ? "ledger-date-issue" : undefined} className="h-11 w-full rounded-lg border border-border bg-background px-3 text-foreground focus-visible:border-primary focus-visible:ring-3 focus-visible:ring-ring/50 focus-visible:outline-none aria-invalid:border-destructive" />
               </label>
               <label className="flex min-w-44 flex-1 flex-col gap-1.5 text-sm font-medium sm:max-w-56" htmlFor="ledger-received-to">
                 Au
-                <input type="date" id="ledger-received-to" name="receivedTo" defaultValue={filters.receivedTo ?? ""} className="h-11 w-full rounded-lg border border-border bg-background px-3 text-foreground focus-visible:border-primary focus-visible:ring-3 focus-visible:ring-ring/50 focus-visible:outline-none" />
+                <input type="date" id="ledger-received-to" name="receivedTo" defaultValue={receivedTo} aria-invalid={dateIssue?.field === "receivedTo" || undefined} aria-describedby={dateIssue?.field === "receivedTo" ? "ledger-date-issue" : undefined} className="h-11 w-full rounded-lg border border-border bg-background px-3 text-foreground focus-visible:border-primary focus-visible:ring-3 focus-visible:ring-ring/50 focus-visible:outline-none aria-invalid:border-destructive" />
               </label>
+              {dateIssue ? <DateIssueMessage issue={dateIssue} /> : null}
             </LiveFilterForm>
 
-            <Suspense fallback={<ListRowsSkeleton label="Chargement des encaissements" table />}>
-              <LedgerRows ledgerRequest={ledgerRequest} organizationId={organizationId} organization={organization} filters={filters} offset={offset} />
-            </Suspense>
+            {ledgerRequest ? (
+              <Suspense fallback={<ListRowsSkeleton label="Chargement des encaissements" table />}>
+                <LedgerRows ledgerRequest={ledgerRequest} organizationId={organizationId} organization={organization} filters={filters} offset={offset} />
+              </Suspense>
+            ) : null}
           </section>
         </ReversePaymentController>
       </CheckoutWorkspace>
@@ -143,6 +155,18 @@ function LedgerRow({ item, organizationId, siteName, timeZone, canReverse }: {
   );
 }
 
+function rawDate(value: string | string[] | undefined): string {
+  return typeof value === "string" ? value : "";
+}
+
+function DateIssueMessage({ issue }: { issue: LedgerDateIssue }) {
+  return (
+    <p id="ledger-date-issue" role="alert" className="basis-full text-sm font-medium text-destructive">
+      {issue.message}
+    </p>
+  );
+}
+
 function Unavailable({ embedded = false, denied = false }: { embedded?: boolean; denied?: boolean }) {
   return (
     <>
@@ -156,7 +180,7 @@ function Unavailable({ embedded = false, denied = false }: { embedded?: boolean;
   );
 }
 
-async function SelectedCollector({ ledgerRequest, selectedCollectorRequest, organizationId, selectedAuthUserId }: { ledgerRequest: ReturnType<typeof listPayments>; selectedCollectorRequest: ReturnType<typeof resolveLedgerCollector> | null; organizationId: string; selectedAuthUserId: string }) {
+async function SelectedCollector({ ledgerRequest, selectedCollectorRequest, organizationId, selectedAuthUserId }: { ledgerRequest: Promise<{ ok: boolean }>; selectedCollectorRequest: ReturnType<typeof resolveLedgerCollector> | null; organizationId: string; selectedAuthUserId: string }) {
     const [ledger, selectedCollector] = await Promise.all([ledgerRequest, selectedCollectorRequest]);
     if (!ledger.ok) return null;
     const label = selectedCollector?.ok ? selectedCollector.collector?.label : null;

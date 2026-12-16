@@ -109,6 +109,30 @@ export function ledgerFilters(params: Record<string, string | string[] | undefin
   };
 }
 
+export type LedgerDateIssue = { field: "receivedFrom" | "receivedTo"; message: string };
+
+export const LEDGER_DATE_INVALID_MESSAGE = "Saisissez une date valide au format AAAA-MM-JJ.";
+export const LEDGER_DATE_REVERSED_MESSAGE = "La date « Au » doit être identique ou postérieure à la date « Encaissé du ».";
+
+export function ledgerDateIssue(params: LedgerSearchParams): LedgerDateIssue | null {
+  const receivedFrom = params.receivedFrom;
+  const receivedTo = params.receivedTo;
+  if (typeof receivedFrom === "string" && receivedFrom && !isCalendarDate(receivedFrom)) {
+    return { field: "receivedFrom", message: LEDGER_DATE_INVALID_MESSAGE };
+  }
+  if (typeof receivedTo === "string" && receivedTo && !isCalendarDate(receivedTo)) {
+    return { field: "receivedTo", message: LEDGER_DATE_INVALID_MESSAGE };
+  }
+  if (typeof receivedFrom === "string" && receivedFrom && typeof receivedTo === "string" && receivedTo && receivedFrom > receivedTo) {
+    return { field: "receivedTo", message: LEDGER_DATE_REVERSED_MESSAGE };
+  }
+  return null;
+}
+
+export function ledgerFiltersWithoutDates(params: LedgerSearchParams): LedgerFilters | null {
+  return ledgerFilters({ ...params, receivedFrom: undefined, receivedTo: undefined });
+}
+
 export function ledgerQuery(filters: LedgerFilters, offset: number, limit: number): URLSearchParams {
   const query = new URLSearchParams({ limit: String(limit), offset: String(offset) });
   if (filters.siteId) query.set("siteId", filters.siteId);

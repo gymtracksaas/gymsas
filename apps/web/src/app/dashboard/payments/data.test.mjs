@@ -355,6 +355,55 @@ test("both pages redirect revoked or denied unscoped sessions to no access", asy
   }
 });
 
+test("a reversed or invalid date range shows an inline error and sends no ledger request", async () => {
+  for (const [params, field] of [
+    [{ receivedFrom: "2026-11-30", receivedTo: "2026-11-01" }, "ledger-received-to"],
+    [{ receivedFrom: "2026-02-31" }, "ledger-received-from"],
+  ]) {
+    calls.length = 0;
+    const html = await renderPage(PaymentsPage, { organization: ORGANIZATION_ID, siteId: id(2), offset: "50", ...params });
+    assert.match(html, /role="alert"/);
+    assert.match(html, /id="ledger-date-issue"/);
+    assert.match(html, new RegExp(`id="${field}"[^>]*aria-invalid="true"[^>]*aria-describedby="ledger-date-issue"`));
+    for (const value of Object.values(params)) assert.match(html, new RegExp(`value="${value}"`), "the user's input is kept");
+    assert.doesNotMatch(html, /Caisse indisponible/);
+    assert.deepEqual(dispatched("/payments"), [], "no ledger request for an invalid range");
+    assert.deepEqual(requestedPaths(), ["/v1/me/context"]);
+  }
+});
+
+test("an invalid date range keeps the selected collector without reading the ledger", async () => {
+  const fallback = respond;
+  respond = (request) => request.url.includes("/staff?")
+    ? Response.json({ items: [staffMember(21)], limit: 1, offset: 0, hasMore: false })
+    : fallback(request);
+  const html = await renderPage(PaymentsPage, { ...selectionParams(), receivedFrom: "2026-11-30", receivedTo: "2026-11-01" });
+  assert.match(html, /Assistant 21/);
+  assert.match(html, /ledger-date-issue/);
+  assert.deepEqual(dispatched("/payments"), []);
+  assert.deepEqual(requestedPaths(), ["/v1/me/context", "/staff"]);
+});
+
+test("an invalid date range still respects organization access and other malformed filters", async () => {
+  assert.match(await renderPage(PaymentsPage, { organization: id(99), receivedFrom: "2026-11-30", receivedTo: "2026-11-01" }), /Accès refusé/);
+  assert.deepEqual(dispatched("/payments"), []);
+  calls.length = 0;
+  assert.match(await renderPage(PaymentsPage, { organization: ORGANIZATION_ID, siteId: "bad", receivedFrom: "2026-11-30", receivedTo: "2026-11-01" }), /Caisse indisponible/);
+  assert.deepEqual(requestedPaths(), []);
+});
+
+test("valid single, equal and future bounds still read the ledger", async () => {
+  for (const params of [{ receivedFrom: "2026-11-01" }, { receivedTo: "2026-11-30" }, { receivedFrom: "2026-11-15", receivedTo: "2026-11-15" }, { receivedFrom: "2099-01-01" }]) {
+    calls.length = 0;
+    const html = await renderPage(PaymentsPage, { organization: ORGANIZATION_ID, ...params });
+    assert.doesNotMatch(html, /ledger-date-issue/);
+    const [ledger] = dispatched("/payments?");
+    assert.ok(ledger, JSON.stringify(params));
+    const query = new URL(ledger.url).searchParams;
+    for (const [key, value] of Object.entries(params)) assert.equal(query.get(key), value);
+  }
+});
+
 test("invalid filters and foreign organizations retain the existing page errors", async () => {
   assert.match(await renderPage(PaymentsPage, { organization: ORGANIZATION_ID, offset: "invalid" }), /Caisse indisponible/);
   assert.deepEqual(requestedPaths(), [], "an invalid query dispatches nothing");

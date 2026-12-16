@@ -1,7 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 
-import { canViewLedger, ledgerFilters, ledgerHref, ledgerPage, ledgerQuery, reverseValidationError } from "./contracts.ts";
+import { canViewLedger, ledgerDateIssue, ledgerFilters, ledgerFiltersWithoutDates, ledgerHref, ledgerPage, ledgerQuery, reverseValidationError } from "./contracts.ts";
 
 const id = (n) => `00000000-0000-4000-8000-${String(n).padStart(12, "0")}`;
 
@@ -72,6 +72,30 @@ test("ledger filters accept only well-formed single values", () => {
   ]) {
     assert.equal(ledgerFilters(broken), null, JSON.stringify(broken));
   }
+});
+
+test("date range issues are detected without requiring both bounds", () => {
+  for (const valid of [
+    {},
+    { receivedFrom: "2026-11-01" },
+    { receivedTo: "2026-11-30" },
+    { receivedFrom: "2026-11-15", receivedTo: "2026-11-15" },
+    { receivedFrom: "2099-01-01" },
+    { receivedFrom: "", receivedTo: "" },
+  ]) {
+    assert.equal(ledgerDateIssue(valid), null, JSON.stringify(valid));
+  }
+  assert.equal(ledgerDateIssue({ receivedFrom: "2026-11-30", receivedTo: "2026-11-01" })?.field, "receivedTo");
+  assert.match(ledgerDateIssue({ receivedFrom: "2026-11-30", receivedTo: "2026-11-01" }).message, /postérieure/);
+  assert.equal(ledgerDateIssue({ receivedFrom: "2026-02-31" })?.field, "receivedFrom");
+  assert.equal(ledgerDateIssue({ receivedTo: "11/01/2026" })?.field, "receivedTo");
+  assert.match(ledgerDateIssue({ receivedTo: "2026-13-40" }).message, /AAAA-MM-JJ/);
+  assert.equal(ledgerDateIssue({ receivedFrom: ["2026-11-01", "2026-11-02"] }), null, "repeated values stay a malformed query");
+  assert.deepEqual(
+    ledgerFiltersWithoutDates({ siteId: id(2), recordedByAuthUserId: id(3), receivedFrom: "2026-11-30", receivedTo: "2026-11-01" }),
+    { siteId: id(2), recordedByAuthUserId: id(3) },
+  );
+  assert.equal(ledgerFiltersWithoutDates({ siteId: "not-a-uuid", receivedFrom: "bad" }), null);
 });
 
 test("the ledger query sends the #62 payment filters verbatim", () => {
