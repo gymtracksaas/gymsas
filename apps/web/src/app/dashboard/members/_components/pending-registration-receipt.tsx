@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useState, useTransition } from "react";
+import { useState, useSyncExternalStore, useTransition } from "react";
 import { useRouter } from "next/navigation";
 
 import { Button } from "@/components/ui/button";
@@ -9,24 +9,27 @@ import { lookupRegistrationReceiptAction } from "../actions";
 import { memberDetailHref } from "../contracts";
 import { acknowledgeRegistrationAttempt, readRegistrationAttempt } from "../register-attempt";
 
+const subscribeHydration = () => () => {};
+
 export function PendingRegistrationReceipt({ attemptScope, organizationId, sites }: {
   attemptScope: string;
   organizationId: string;
   sites: Array<{ id: string; timezone: string }>;
 }) {
   const router = useRouter();
-  const [key, setKey] = useState<string | null>(null);
+  const hydrated = useSyncExternalStore(subscribeHydration, () => true, () => false);
+  const key = hydrated
+    ? (() => {
+        try {
+          return readRegistrationAttempt(window.sessionStorage, attemptScope) ?? null;
+        } catch {
+          return null;
+        }
+      })()
+    : null;
   const [result, setResult] = useState<Awaited<ReturnType<typeof lookupRegistrationReceiptAction>> | null>(null);
   const [error, setError] = useState(false);
   const [pending, startTransition] = useTransition();
-
-  useEffect(() => {
-    try {
-      setKey(readRegistrationAttempt(window.sessionStorage, attemptScope) ?? null);
-    } catch {
-      setKey(null);
-    }
-  }, [attemptScope]);
 
   if (!key) return null;
   const attemptKey = key;

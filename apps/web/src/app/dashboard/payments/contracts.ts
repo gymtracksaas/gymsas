@@ -115,8 +115,8 @@ export function ledgerFilters(params: Record<string, string | string[] | undefin
 
 export type LedgerDateIssue = { field: "receivedFrom" | "receivedTo"; message: string };
 
-export const LEDGER_DATE_INVALID_MESSAGE = "Saisissez une date valide au format AAAA-MM-JJ.";
-export const LEDGER_DATE_REVERSED_MESSAGE = "La date « Au » doit être identique ou postérieure à la date « Encaissé du ».";
+const LEDGER_DATE_INVALID_MESSAGE = "Saisissez une date valide au format AAAA-MM-JJ.";
+const LEDGER_DATE_REVERSED_MESSAGE = "La date « Au » doit être identique ou postérieure à la date « Encaissé du ».";
 
 export function ledgerDateIssue(params: LedgerSearchParams): LedgerDateIssue | null {
   const receivedFrom = params.receivedFrom;

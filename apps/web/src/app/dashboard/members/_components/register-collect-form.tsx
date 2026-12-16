@@ -43,22 +43,22 @@ export function RegisterCollectForm({
 }) {
   const [state, formAction, pending] = useActionState<RegisterCollectFormState, FormData>(registerAndCollectAction, { message: null });
   const [freshKey] = useState(() => crypto.randomUUID());
-  const [recovery, setRecovery] = useState<{ ready: boolean; key?: string | null }>({ ready: false });
   const [storageFault, setStorageFault] = useState(false);
   const inFlight = useRef(false);
+  const hydrated = useSyncExternalStore(subscribeHydration, () => true, () => false);
+  const recoveryKey = hydrated
+    ? (() => {
+        try {
+          return readRegistrationAttempt(window.sessionStorage, attemptScope);
+        } catch {
+          return undefined;
+        }
+      })()
+    : undefined;
+  const recovery = { ready: hydrated, key: recoveryKey };
   const attemptKey = recovery.key ?? freshKey;
   const recoveryOnly = typeof recovery.key === "string";
   const storageReady = recovery.ready && recovery.key !== undefined && !storageFault;
-
-  useEffect(() => {
-    let key: string | null | undefined;
-    try {
-      key = readRegistrationAttempt(window.sessionStorage, attemptScope);
-    } catch {
-      key = undefined;
-    }
-    setRecovery({ ready: true, key });
-  }, [attemptScope]);
 
   useEffect(() => {
     inFlight.current = false;
@@ -129,7 +129,6 @@ export function RegisterCollectForm({
   const unresolved = Boolean(state.outcomeUnknown);
   const memberId = state.memberId;
 
-  const hydrated = useSyncExternalStore(subscribeHydration, () => true, () => false);
   function claimAttempt() {
     if (!storageReady || inFlight.current) return false;
     inFlight.current = true;
