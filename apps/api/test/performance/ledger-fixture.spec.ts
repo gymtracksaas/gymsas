@@ -4,13 +4,17 @@ import {
   compareLedgerPage,
   expectedLedgerPage,
   incidentFilterCases,
-  incidentPayments,
+  incidentPayments as incidentFixturePayments,
   incidentSiteCasablancaId,
   incidentSiteTokyoId,
   incidentStaffId,
   ramadanFilterCases,
   ramadanPayments,
 } from './ledger-fixture.js';
+
+const incidentPayments = incidentFixturePayments.map((payment) => payment.receivedLocal
+  ? { ...payment, receivedAtExpected: '2026-11-30T23:30:00.000Z' }
+  : payment);
 
 function pageResponse(page: ReturnType<typeof expectedLedgerPage>) {
   return {

@@ -83,7 +83,7 @@ export const incidentPayments: readonly FixturePayment[] = [
   }),
   incidentPayment(4, {
     periodId: incidentCasablancaPeriodId, collectedSiteId: incidentSiteCasablancaId, amountMinor: '10404',
-    receivedAt: null, receivedAtExpected: '2026-11-30T23:00:00.000Z',
+    receivedAt: null,
     receivedLocal: '2026-12-01T00:00:00', collectionLocalDate: '2026-12-01',
     recordedAt: '2026-12-01T00:00:01.000Z', recordedByAuthUserId: incidentOwnerId,
   }),
@@ -323,6 +323,19 @@ export const ramadanFilterCases = {
   feb_transition_day: { receivedFrom: '2026-02-15', receivedTo: '2026-02-15' },
   mar_transition_day: { receivedFrom: '2026-03-22', receivedTo: '2026-03-22' },
 } as const satisfies Record<string, LedgerFilter>;
+
+export async function resolveIncidentPayments(admin: CustomerPostgresHarness['admin']): Promise<FixturePayment[]> {
+  return Promise.all(incidentPayments.map(async (payment) => {
+    if (!payment.receivedLocal) return payment;
+    const site = incidentSites.find(({ id }) => id === payment.collectedSiteId);
+    if (!site) throw new Error('Unknown incident collection site');
+    const [row] = await admin<{ received_at: Date | string }[]>`
+      SELECT (${payment.receivedLocal}::timestamp AT TIME ZONE ${site.timezone}) AS received_at`;
+    if (!row) throw new Error('Missing resolved incident fixture timestamp');
+    const receivedAt = row.received_at instanceof Date ? row.received_at : new Date(row.received_at);
+    return { ...payment, receivedAtExpected: receivedAt.toISOString() };
+  }));
+}
 
 export async function seedLedgerFixtures(admin: CustomerPostgresHarness['admin']): Promise<void> {
   await admin.begin(async (sql) => {

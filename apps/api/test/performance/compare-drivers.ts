@@ -296,8 +296,6 @@ async function probeIdentityCleanup(
   let expired = false;
   let release: () => void = () => undefined;
   const allAcquired = new Promise<void>((resolve) => { release = resolve; });
-  // Hold the direct transactions open so one backend cannot satisfy multiple slots.
-  // Release the barrier even if a worker fails before it gets there.
   const timer = direct ? setTimeout(() => { expired = true; release(); }, 5_000) : undefined;
   try {
     const pids = new Set(await drain(Array.from({ length: count }, () => adapter.run(async (execute) => {
@@ -942,7 +940,6 @@ export async function compareDrivers(
     try {
       return await work();
     } catch (error) {
-      // Do not serialize an error, message, SQL, raw result, connection URL, or stack.
       if (error !== phaseFailed) failures.push(context);
       throw phaseFailed;
     }
@@ -994,7 +991,6 @@ export async function compareDrivers(
             const measured = await measure(adapter, name, scale, direct, (partial) => {
               evidence.partialMeasurements.push({ ...context, ...partial });
             });
-            // Keep completed timing even if the sample's subsequent validation fails.
             samples.push({ ...context, ...measured.metrics, connections });
             return measured;
           });

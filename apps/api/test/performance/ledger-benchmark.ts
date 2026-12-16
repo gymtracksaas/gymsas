@@ -29,7 +29,7 @@ import {
   incidentOrganizationId,
   incidentOtherOwnerId,
   incidentOwnerId,
-  incidentPayments,
+  resolveIncidentPayments,
   incidentRevokedId,
   incidentSiteCasablancaId,
   incidentSiteTokyoId,
@@ -86,7 +86,6 @@ const probeStore = new AsyncLocalStorage<AttemptProbe>();
 type MixedRoute = { name: string; family: 'ledger' | 'dashboard' | 'context' };
 type ActiveMixedOperations = Map<AttemptProbe, { route: MixedRoute; depth: number }>;
 
-// Count overlap at the traced DB-operation boundary (including admission/acquisition), not at Promise launch.
 const mixedAttemptStore = new AsyncLocalStorage<{
   route: MixedRoute;
   active: ActiveMixedOperations;
@@ -110,8 +109,6 @@ const probeRuntime: TelemetryRuntime = {
         current.depth += 1;
       } else {
         for (const other of mixed.active.values()) {
-          // Neither two variants of the ledger route nor two non-ledger routes
-          // prove the intended ledger-versus-other workload overlap.
           if ((other.route.family === 'ledger') === (mixed.route.family === 'ledger')) continue;
           mixed.overlapped.add(other.route.name);
           mixed.overlapped.add(mixed.route.name);
@@ -195,8 +192,6 @@ function classifyAttemptError(error: unknown, probe: AttemptProbe): ErrorClassif
   const status = error instanceof HttpException ? error.getStatus() : undefined;
   let category = 'unexpected';
   if (sqlstate === '57014') {
-    // The service translates database exceptions to sanitized HTTP errors; retain
-    // the request-local traced driver cause for classification, never reporting its text.
     const cancellationMessages = [...chain, ...errorChain(probe.rawError)]
       .filter((entry) => entry.code === '57014')
       .map((entry) => entry.message);
@@ -559,6 +554,7 @@ function normalizeTimestamp(value: Date | string): string {
 }
 
 export async function verifyIncidentFixtureFrozen(admin: Admin) {
+  const incidentPayments = await resolveIncidentPayments(admin);
   const rows = await admin<{
     id: string;
     membership_period_id: string;
@@ -647,6 +643,7 @@ export async function verifyIncidentFixtureFrozen(admin: Admin) {
 
 export async function measureIncidentLedger(context: FinancialContext) {
   const admin = context.admin;
+  const incidentPayments = await resolveIncidentPayments(admin);
   const mode = context.mode;
   const failures: string[] = [];
   const frozenBefore = await verifyIncidentFixtureFrozen(admin);
@@ -892,6 +889,7 @@ function validateContextResult(value: ContextAttempt, organizationId: string, re
 
 export async function measureMixedConcurrency(context: FinancialContext) {
   const { admin, database, scale, mode, statistics } = context;
+  const incidentPayments = await resolveIncidentPayments(admin);
   const failures: string[] = [];
   const financial = ledgerService(context);
   const gate = new CredentialGateService(database);
@@ -952,7 +950,6 @@ export async function measureMixedConcurrency(context: FinancialContext) {
     failures.push(`mixed.context.rif_owner warmup failed: ${referenceContext.metrics.outcome}`);
   }
 
-  // Alternate ledger and non-ledger requests so even two-request rounds exercise a mixed workload.
   const ops: (MixedRoute & { run: () => Promise<{ metrics: AttemptMetrics }> })[] = [
     { name: 'ledger.incident_owner.received_from', family: 'ledger', run: runLedgerIncident },
     { name: 'dashboard.rif_owner', family: 'dashboard', run: () => runDashboardAttempt(dashboardReference) },
@@ -1127,6 +1124,7 @@ async function activeRuntimeQueries(admin: Admin): Promise<number> {
 
 export async function measureLedgerRecovery(context: FinancialContext) {
   const { admin, observer } = context;
+  const incidentPayments = await resolveIncidentPayments(admin);
   const service = ledgerService(context);
   const failures: string[] = [];
   const expected = expectedLedgerPage(incidentPayments, incidentFilterCases.lower_dec1, 25, 0);

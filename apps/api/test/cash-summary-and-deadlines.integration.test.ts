@@ -45,7 +45,7 @@ import {
   incidentOrganizationId,
   incidentOtherOrganizationId,
   incidentOwnerId,
-  incidentPayments,
+  resolveIncidentPayments,
   incidentRevokedId,
   incidentSiteCasablancaId,
   incidentSiteTokyoId,
@@ -1595,8 +1595,10 @@ describe('issue 62 suspended organization reads (AC5)', () => {
 });
 
 describe('issue 149 Caisse date-filter incident contract', () => {
+  let incidentPayments: Awaited<ReturnType<typeof resolveIncidentPayments>>;
   beforeAll(async () => {
     await seedLedgerFixtures(admin);
+    incidentPayments = await resolveIncidentPayments(admin);
   });
 
   function captureOperations() {
