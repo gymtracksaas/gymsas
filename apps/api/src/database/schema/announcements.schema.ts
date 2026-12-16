@@ -3,6 +3,7 @@ import { pgSchema, text, timestamp, uuid } from 'drizzle-orm/pg-core';
 export const announcements = pgSchema('app').table('announcements', {
   id: uuid('id').primaryKey(),
   organizationId: uuid('organization_id').notNull(),
+  publicationKey: uuid('publication_key'),
   createdBy: uuid('created_by').notNull(),
   title: text('title').notNull(),
   body: text('body').notNull(),

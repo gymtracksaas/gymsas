@@ -39,6 +39,7 @@ test("route normalizer covers exactly the real App Router routes and never retur
   const origin = "https://app.gymtrack.test";
   const id = "8c1f9f0e-4b5a-4c1e-9f3e-2d7a1b6c0e55";
   const cases = [
+    [`${origin}/dashboard/announcements?organization=${id}`, "/dashboard/announcements"],
     [`${origin}/dashboard/members/${id}?q=Fatima#token=PRIVATE`, "/dashboard/members/[memberId]"],
     [`${origin}/dashboard/members/new`, "/dashboard/members/new"],
     [`${origin}/dashboard/members/register/`, "/dashboard/members/register"],

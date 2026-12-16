@@ -4,6 +4,7 @@ import { RequestMethod } from '@nestjs/common';
 import { DashboardOverviewController } from '../dashboard-overview/dashboard-overview.controller.js';
 import { MembersController } from '../members/members.controller.js';
 import { MembershipDeadlinesController } from '../membership-deadlines/membership-deadlines.controller.js';
+import { AnnouncementManagementController } from '../announcements/announcement-management.controller.js';
 import { AnnouncementsController } from '../announcements/announcements.module.js';
 import { MembershipPlansController } from '../membership-plans/membership-plans.controller.js';
 import { MembershipsController } from '../memberships/memberships.controller.js';
@@ -16,12 +17,13 @@ import { CREDENTIAL_GATE_EXEMPT, CREDENTIAL_GATE_IN_TRANSACTION } from './creden
 import { SupabaseJwtGuard } from './supabase-jwt.guard.js';
 
 const controllers = [
-  AnnouncementsController, DashboardOverviewController, MembersController, MembershipDeadlinesController, MembershipPlansController,
+  AnnouncementManagementController, AnnouncementsController, DashboardOverviewController, MembersController, MembershipDeadlinesController, MembershipPlansController,
   MembershipsController, CashCommandController, MembershipPeriodsController, PaymentsController,
   SitesController, StaffRolesController, StaffController,
 ];
 
 const writesGatedInTransaction = [
+  'AnnouncementManagementController.publish', 'AnnouncementManagementController.withdraw',
   'CashCommandController.collect', 'CashCommandController.configure', 'CashCommandController.correct',
   'CashCommandController.policy', 'MembersController.create', 'MembersController.patch',
   'MembersController.register', 'MembershipDeadlinesController.renew', 'MembershipPeriodsController.create',

@@ -66,6 +66,14 @@
         "default": null
       },
       {
+        "name": "announcements",
+        "position": 9,
+        "column": "publication_key",
+        "type": "uuid",
+        "required": false,
+        "default": null
+      },
+      {
         "name": "customers",
         "position": 1,
         "column": "id",
@@ -1446,8 +1454,18 @@
       },
       {
         "name": "announcements",
+        "index_name": "announcements_history",
+        "definition": "CREATE INDEX announcements_history ON app.announcements USING btree (organization_id, published_at DESC, id DESC)"
+      },
+      {
+        "name": "announcements",
         "index_name": "announcements_pkey",
         "definition": "CREATE UNIQUE INDEX announcements_pkey ON app.announcements USING btree (id)"
+      },
+      {
+        "name": "announcements",
+        "index_name": "announcements_publication_key",
+        "definition": "CREATE UNIQUE INDEX announcements_publication_key ON app.announcements USING btree (organization_id, publication_key)"
       },
       {
         "name": "customers",
@@ -4932,6 +4950,39 @@
   "policies": [
     {
       "tablename": "announcements",
+      "policyname": "announcements_owner_history",
+      "permissive": "PERMISSIVE",
+      "roles": [
+        "gymtrack_runtime"
+      ],
+      "cmd": "SELECT",
+      "qual": "(( SELECT private.credential_gate_allows_business_access() AS credential_gate_allows_business_access) AND (EXISTS ( SELECT 1\n   FROM (app.staff_memberships m\n     JOIN app.organizations o ON ((o.id = m.organization_id)))\n  WHERE ((m.organization_id = announcements.organization_id) AND ((o.status)::text = 'active'::text) AND (m.auth_user_id = (NULLIF(current_setting('gymtrack.auth_user_id'::text, true), ''::text))::uuid) AND (m.revoked_at IS NULL) AND (m.custom_role_id IS NULL) AND (m.role = 'owner'::text)))))",
+      "with_check": null
+    },
+    {
+      "tablename": "announcements",
+      "policyname": "announcements_owner_publish",
+      "permissive": "PERMISSIVE",
+      "roles": [
+        "gymtrack_runtime"
+      ],
+      "cmd": "INSERT",
+      "qual": null,
+      "with_check": "((publication_key IS NOT NULL) AND ( SELECT private.credential_gate_allows_business_access() AS credential_gate_allows_business_access) AND (EXISTS ( SELECT 1\n   FROM (app.staff_memberships m\n     JOIN app.organizations o ON ((o.id = m.organization_id)))\n  WHERE ((m.organization_id = announcements.organization_id) AND ((o.status)::text = 'active'::text) AND (m.auth_user_id = (NULLIF(current_setting('gymtrack.auth_user_id'::text, true), ''::text))::uuid) AND (m.revoked_at IS NULL) AND (m.custom_role_id IS NULL) AND (m.role = 'owner'::text) AND (m.id = announcements.created_by)))))"
+    },
+    {
+      "tablename": "announcements",
+      "policyname": "announcements_owner_withdraw",
+      "permissive": "PERMISSIVE",
+      "roles": [
+        "gymtrack_runtime"
+      ],
+      "cmd": "UPDATE",
+      "qual": "((withdrawn_at IS NULL) AND ( SELECT private.credential_gate_allows_business_access() AS credential_gate_allows_business_access) AND (EXISTS ( SELECT 1\n   FROM (app.staff_memberships m\n     JOIN app.organizations o ON ((o.id = m.organization_id)))\n  WHERE ((m.organization_id = announcements.organization_id) AND ((o.status)::text = 'active'::text) AND (m.auth_user_id = (NULLIF(current_setting('gymtrack.auth_user_id'::text, true), ''::text))::uuid) AND (m.revoked_at IS NULL) AND (m.custom_role_id IS NULL) AND (m.role = 'owner'::text)))))",
+      "with_check": "((withdrawn_at = now()) AND ( SELECT private.credential_gate_allows_business_access() AS credential_gate_allows_business_access) AND (EXISTS ( SELECT 1\n   FROM (app.staff_memberships m\n     JOIN app.organizations o ON ((o.id = m.organization_id)))\n  WHERE ((m.organization_id = announcements.organization_id) AND ((o.status)::text = 'active'::text) AND (m.auth_user_id = (NULLIF(current_setting('gymtrack.auth_user_id'::text, true), ''::text))::uuid) AND (m.revoked_at IS NULL) AND (m.custom_role_id IS NULL) AND (m.role = 'owner'::text)))))"
+    },
+    {
+      "tablename": "announcements",
       "policyname": "announcements_staff_read",
       "permissive": "PERMISSIVE",
       "roles": [
@@ -5676,8 +5727,16 @@
         "insert": false,
         "update": false,
         "delete": false,
-        "insertColumns": [],
-        "updateColumns": []
+        "insertColumns": [
+          "organization_id",
+          "created_by",
+          "title",
+          "body",
+          "publication_key"
+        ],
+        "updateColumns": [
+          "withdrawn_at"
+        ]
       },
       {
         "name": "customers",

@@ -3,7 +3,8 @@
 import { Bell, X } from "lucide-react";
 import { Popover } from "radix-ui";
 import { useEffect, useState } from "react";
-import { currentSessionRevision } from "@/lib/auth/session-revision";
+import { subscribeAnnouncementChanges } from "@/lib/announcements/refresh";
+import { currentSessionRevision, observeSessionRevision } from "@/lib/auth/session-revision";
 import { Button } from "@/components/ui/button";
 import type { WorkspaceProjection } from "./dashboard-navigation-model";
 import { loadNotifications } from "./load-notifications";
@@ -35,20 +36,19 @@ export function useNotifications(workspace: WorkspaceProjection | null) {
       if (checkSession()) setResult({ context, attempt, feed });
     }
     if (!checkSession()) return;
-    window.cookieStore?.addEventListener("change", checkSession);
-    window.addEventListener("pageshow", checkSession);
-    window.addEventListener("focus", checkSession);
-    document.addEventListener("visibilitychange", checkSession);
+    function reload() {
+      setAttempt(previous => previous + 1);
+    }
+    const unsubscribe = observeSessionRevision(checkSession);
+    const unsubscribeAnnouncements = subscribeAnnouncementChanges(reload);
     const timer = window.setTimeout(() => {
       void loadNotifications(organizationId, revision).then(complete, () => complete(null));
     }, 0);
     return () => {
       current = false;
       window.clearTimeout(timer);
-      window.cookieStore?.removeEventListener("change", checkSession);
-      window.removeEventListener("pageshow", checkSession);
-      window.removeEventListener("focus", checkSession);
-      document.removeEventListener("visibilitychange", checkSession);
+      unsubscribe();
+      unsubscribeAnnouncements();
     };
   }, [organizationId, revision, context, attempt, active]);
 

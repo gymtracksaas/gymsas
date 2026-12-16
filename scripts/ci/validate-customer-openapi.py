@@ -206,7 +206,8 @@ def validate_customer():
     paths = sorted(doc["paths"])
     expected = sorted([
         "/staff", "/members", "/members/{memberId}", "/members/register-and-collect",
-        "/announcements", "/membership-plans", "/membership-plans/{planId}",
+        "/announcements", "/announcements/history", "/announcements/{id}/withdraw",
+        "/membership-plans", "/membership-plans/{planId}",
         "/memberships", "/memberships/{membershipId}",
         "/dashboard-overview", "/membership-deadlines", "/membership-deadlines/export",
     ])
@@ -235,7 +236,7 @@ def validate_customer():
             for required in ("400", "401", "403", "500", "503"):
                 check(required in responses, f"{label}: missing {required}")
             if method == "post":
-                success_code = "200" if path == "/staff" else "201"
+                success_code = "200" if path in ("/staff", "/announcements/{id}/withdraw") else "201"
                 check(success_code in responses, f"{label}: missing {success_code}")
             if method == "patch" or (method == "get" and "{" in path):
                 check("404" in responses, f"{label}: missing 404")
@@ -243,7 +244,7 @@ def validate_customer():
                 check("409" in responses, f"{label}: missing 409")
                 check(op["requestBody"]["required"] is True,
                       f"{label}: requestBody not required")
-    check(ops == 18, f"expected 18 operations, found {ops}")
+    check(ops == 21, f"expected 21 operations, found {ops}")
 
     # --- query allowlists --------------------------------------------------------
     def params(path, method, location="query"):
@@ -253,7 +254,7 @@ def validate_customer():
             if resolve(p)["in"] == location
         )
 
-    for projected in ("/announcements", "/members", "/membership-plans", "/memberships", "/membership-deadlines"):
+    for projected in ("/announcements", "/announcements/history", "/members", "/membership-plans", "/memberships", "/membership-deadlines"):
         check("X-Gymtrack-Workspace" in params(projected, "get", "header"),
               f"{projected} list must accept the workspace projection header")
 
