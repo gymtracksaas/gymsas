@@ -59,7 +59,6 @@ export function RegisterCollectForm({
     setDraft((current) => ({ ...current, siteId: event.target.value, startDate: siteToday(site?.timezone ?? "") }));
   };
 
-  // A site or plan that is no longer authorized after a refresh must not stay selected.
   const siteId = authorizedChoice(draft.siteId, sites);
   const planId = authorizedChoice(draft.planId, plans);
   const plan = plans.find((item) => item.id === planId);
@@ -107,11 +106,6 @@ export function RegisterCollectForm({
   const unresolved = Boolean(state.outcomeUnknown);
   const memberId = state.memberId;
 
-  // Submitting through onSubmit instead of the form `action` prop keeps React from
-  // resetting the form after each attempt. That automatic reset cleared the controlled
-  // plan and site selects after a rejected cash code, so the operator lost their choices.
-  // Until hydration the submit handler is absent, so the form must not submit natively
-  // (that would send the cash code to the page URL).
   const hydrated = useSyncExternalStore(subscribeHydration, () => true, () => false);
   const submit = (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
