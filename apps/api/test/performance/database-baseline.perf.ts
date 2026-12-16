@@ -634,6 +634,9 @@ describe('database performance baseline', () => {
         ...Object.entries(financialContention).flatMap(([name, result]) => result.failures.map((failure) => `financial contention ${name}: ${failure}`)),
         ...ledgerFailures,
       ];
+      if ('acceptance' in drivers && !drivers.acceptance.passed) {
+        acceptanceFailures.push(...drivers.acceptance.failures.map((failure) => `drivers: ${failure}`));
+      }
       const report = {
         revision: process.env.GYMTRACK_PERF_REVISION ?? 'working-tree',
         anchor: anchor.toISOString(),
