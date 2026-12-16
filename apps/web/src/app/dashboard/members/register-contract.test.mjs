@@ -1,4 +1,5 @@
 import { readFileSync } from "node:fs";
+import { acknowledgeRegistrationAttempt, readRegistrationAttempt, saveRegistrationAttempt } from "./register-attempt.ts";
 import test from "node:test";
 import assert from "node:assert/strict";
 
@@ -214,8 +215,31 @@ test("a rejected cash code keeps the registration choices and always clears the 
   assert.match(form, /pinRef\.current\.value = ""/);
   assert.match(form, /value=\{planId\}/);
   assert.match(form, /value=\{siteId\}/);
-  assert.doesNotMatch(form, /localStorage|sessionStorage|searchParams/, "the cash code is never persisted");
-  assert.match(form, /name="idempotencyKey" type="hidden" value=\{attemptKey\}/, "retries keep the same idempotency key");
+  assert.doesNotMatch(form, /localStorage|searchParams/, "the cash code is never placed in shared storage or the URL");
+  assert.match(form, /data\.set\("idempotencyKey", attemptKey\)/, "retries send the same idempotency key");
   const page = readFileSync(new URL("./register/page.tsx", import.meta.url), "utf8");
-  assert.match(page, /<RegisterCollectForm\s+key=\{organization\.id\}/, "switching organization starts a fresh registration");
+  assert.match(page, /<RegisterCollectForm\s+key=\{attemptScope\}/, "switching actor or organization starts a different scope");
+});
+
+test("only the same opaque registration attempt may survive a reload", () => {
+  const entries = new Map();
+  const storage = {
+    getItem: key => entries.get(key) ?? null,
+    setItem: (key, value) => entries.set(key, value),
+    removeItem: key => entries.delete(key),
+  };
+  const first = "4e87ba51-4d2e-4b1c-8210-0b0dee5a930e";
+  const next = "66cbdbe5-d2ba-4b6a-92b4-d18ba91795c3";
+  assert.equal(readRegistrationAttempt(storage, "actor-org"), null);
+  assert.equal(saveRegistrationAttempt(storage, "actor-org", first), true);
+  assert.equal(saveRegistrationAttempt(storage, "actor-org", next), false);
+  assert.equal(saveRegistrationAttempt(storage, "actor-org", first), true);
+  assert.deepEqual([...entries.values()], [first]);
+  assert.equal(readRegistrationAttempt(storage, "actor-other-org"), null);
+  acknowledgeRegistrationAttempt(storage, "actor-org", next);
+  assert.equal(readRegistrationAttempt(storage, "actor-org"), first);
+  acknowledgeRegistrationAttempt(storage, "actor-org", first);
+  assert.equal(readRegistrationAttempt(storage, "actor-org"), null);
+  assert.equal(saveRegistrationAttempt({ ...storage, getItem() { throw Error("denied"); } }, "actor-org", first), false);
+  assert.equal(saveRegistrationAttempt({ ...storage, setItem() {} }, "actor-org", first), false);
 });

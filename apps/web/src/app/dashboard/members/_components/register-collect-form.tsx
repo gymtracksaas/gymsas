@@ -8,6 +8,7 @@ import Link from "next/link";
 
 import { FORM_SUBMIT_CLASS } from "@/components/actions";
 import { registerAndCollectAction, type RegisterCollectFormState } from "../actions";
+import { acknowledgeRegistrationAttempt, readRegistrationAttempt, saveRegistrationAttempt } from "../register-attempt";
 import { memberDetailHref, memberListHref } from "../contracts";
 import { authorizedChoice, cashCodeSetupResolved, registerPinRequired, replayableRegistration, retryBlocked } from "../register-contract";
 import { cashCodeCopy } from "../../deadlines/cash-code-copy";
@@ -26,12 +27,14 @@ export type RegisterPlan = { id: string; name: string; price: string; durationMo
 const subscribeHydration = () => () => {};
 
 export function RegisterCollectForm({
+  attemptScope,
   organizationId,
   sites,
   plans,
   cashPinRequired,
   hasCashPin,
 }: {
+  attemptScope: string;
   organizationId: string;
   sites: RegisterSite[];
   plans: RegisterPlan[];
@@ -39,7 +42,27 @@ export function RegisterCollectForm({
   hasCashPin: boolean;
 }) {
   const [state, formAction, pending] = useActionState<RegisterCollectFormState, FormData>(registerAndCollectAction, { message: null });
-  const [attemptKey] = useState(() => crypto.randomUUID());
+  const [freshKey] = useState(() => crypto.randomUUID());
+  const [recovery, setRecovery] = useState<{ ready: boolean; key?: string | null }>({ ready: false });
+  const [storageFault, setStorageFault] = useState(false);
+  const inFlight = useRef(false);
+  const attemptKey = recovery.key ?? freshKey;
+  const recoveryOnly = typeof recovery.key === "string";
+  const storageReady = recovery.ready && recovery.key !== undefined && !storageFault;
+
+  useEffect(() => {
+    let key: string | null | undefined;
+    try {
+      key = readRegistrationAttempt(window.sessionStorage, attemptScope);
+    } catch {
+      key = undefined;
+    }
+    setRecovery({ ready: true, key });
+  }, [attemptScope]);
+
+  useEffect(() => {
+    inFlight.current = false;
+  }, [state]);
   const [attempt, setAttempt] = useState<FormData | null>(null);
   const [retryPending, startRetry] = useTransition();
 
@@ -107,10 +130,23 @@ export function RegisterCollectForm({
   const memberId = state.memberId;
 
   const hydrated = useSyncExternalStore(subscribeHydration, () => true, () => false);
+  function claimAttempt() {
+    if (!storageReady || inFlight.current) return false;
+    inFlight.current = true;
+    try {
+      if (saveRegistrationAttempt(window.sessionStorage, attemptScope, attemptKey)) return true;
+    } catch {
+    }
+    inFlight.current = false;
+    setStorageFault(true);
+    return false;
+  }
+
   const submit = (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
-    if (pending || retryPending || unresolved || done) return;
+    if (pending || retryPending || unresolved || done || !claimAttempt()) return;
     const data = new FormData(event.currentTarget);
+    data.set("idempotencyKey", attemptKey);
     if (pinRef.current) pinRef.current.value = "";
     submittedAt.current = performance.now();
     setAttempt(replayableRegistration(data));
@@ -125,7 +161,17 @@ export function RegisterCollectForm({
       className="space-y-5"
     >
       <input name="organizationId" type="hidden" value={organizationId} />
-      <input name="idempotencyKey" type="hidden" value={attemptKey} />
+      <input name="idempotencyKey" type="hidden" value={hydrated && recovery.ready ? attemptKey : ""} />
+      {recoveryOnly && !done ? (
+        <p className="rounded-lg border border-warning-border bg-warning/50 px-4 py-3 text-sm text-warning-foreground" role="status">
+          A previous registration still needs confirmation. Re-enter the same details and enter your cash code again to recover that attempt. Do not collect cash again.
+        </p>
+      ) : null}
+      {(storageFault || (recovery.ready && recovery.key === undefined)) && !done ? (
+        <p className="rounded-lg border border-danger-border bg-danger/50 px-4 py-3 text-sm text-danger-foreground" role="alert">
+          Registration is paused because this browser cannot protect your retry. Reload with session storage enabled. If a collection was already submitted, check the member record before collecting again.
+        </p>
+      ) : null}
       {unresolved ? (
         <p aria-live="polite" className="rounded-lg border border-warning-border bg-warning/50 px-4 py-3 text-sm text-warning-foreground" role="status">
           {state.message}
@@ -136,6 +182,12 @@ export function RegisterCollectForm({
         <Link
           className="inline-flex min-h-11 items-center text-sm font-semibold text-primary transition-colors hover:text-success-foreground focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-background focus-visible:outline-none"
           href={memberDetailHref(memberId, organizationId)}
+          onClick={() => {
+            try {
+              acknowledgeRegistrationAttempt(window.sessionStorage, attemptScope, attemptKey);
+            } catch {
+            }
+          }}
           prefetch={false}
         >
           Open the member record
@@ -202,15 +254,15 @@ export function RegisterCollectForm({
           <p aria-live="polite" className="rounded-lg border border-danger-border bg-danger/50 px-4 py-3 text-sm text-danger-foreground" role="alert">{state.message}</p>
         ) : null}
         {!done && (
-          <Button variant="unstyled" className={FORM_SUBMIT_CLASS} disabled={!hydrated || pending || unresolved} type="submit">
-            {pending ? "Saving…" : free ? "Confirm Free Membership" : "Confirm Cash Received"}
+          <Button variant="unstyled" className={FORM_SUBMIT_CLASS} disabled={!hydrated || !storageReady || pending || unresolved} type="submit">
+            {pending ? "Saving…" : recoveryOnly ? "Recover previous registration" : free ? "Confirm Free Membership" : "Confirm Cash Received"}
           </Button>
         )}
       </fieldset>
       {unresolved && attempt ? (
         <div className="flex flex-wrap gap-3">
-          <Button variant="unstyled" className={FORM_SUBMIT_CLASS} disabled={retryDisabled} onClick={() => {
-            if (retryDisabled) return;
+          <Button variant="unstyled" className={FORM_SUBMIT_CLASS} disabled={retryDisabled || !storageReady} onClick={() => {
+            if (retryDisabled || !claimAttempt()) return;
             submittedAt.current = performance.now();
             startRetry(() => formAction(attempt));
           }} type="button">Retry the same collection</Button>

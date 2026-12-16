@@ -1,3 +1,4 @@
+import { createHash } from "node:crypto";
 import type { MeContextOrganization, SelectedWorkspace } from "@/lib/api/me-context";
 import Link from "next/link";
 import { redirect } from "next/navigation";
@@ -125,6 +126,10 @@ export default async function RegisterCollectPage({ searchParams }: { searchPara
     );
   }
 
+  const attemptScope = createHash("sha256")
+    .update(JSON.stringify([plansResult.workspace.user.id, organization.id]))
+    .digest("hex");
+
   return (
     <MembersWorkspace organization={organization} workspace={workspace} trail={trail}>
       <CheckoutWorkspace capabilities={checkoutCapabilities(organization, "en")}>
@@ -139,7 +144,8 @@ export default async function RegisterCollectPage({ searchParams }: { searchPara
 
       <Card className="max-w-2xl gap-4 rounded-2xl p-5 sm:p-7">
         <RegisterCollectForm
-          key={organization.id}
+          key={attemptScope}
+          attemptScope={attemptScope}
           cashPinRequired={organization.cashPinRequired}
           hasCashPin={organization.hasCashPin}
           organizationId={organization.id}

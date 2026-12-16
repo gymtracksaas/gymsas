@@ -181,6 +181,7 @@ cashCopyTest("Members cash actions use consistent English for Staff and Owner", 
         return { input, value: await input.inputValue() };
       }));
       const registrationKey = page.locator('input[name="idempotencyKey"]');
+      await expect(registrationKey).toHaveValue(/^[0-9a-f-]{36}$/i);
       const keyBeforeRetry = await registrationKey.inputValue();
       const pinInput = page.getByLabel("Cash code (4 digits)");
       await pinInput.fill("0000");
@@ -196,7 +197,24 @@ cashCopyTest("Members cash actions use consistent English for Staff and Owner", 
 
       await pinInput.fill("5614");
       await page.getByRole("button", { name: "Confirm Cash Received" }).click();
-      await expect(page.getByRole("link", { name: "Open the member record" })).toBeVisible();
+      const originalReceipt = page.getByRole("link", { name: "Open the member record" });
+      await expect(originalReceipt).toBeVisible();
+      const receiptHref = await originalReceipt.getAttribute("href");
+      expect(receiptHref).toBeTruthy();
+      expect(harness.queryRows(`SELECT id FROM app.payments WHERE organization_id='${organization}'`)).toHaveLength(1);
+      expect(harness.queryRows(`SELECT id FROM app.customers WHERE organization_id='${organization}'`)).toHaveLength(1);
+
+      await page.reload();
+      await expect(registrationKey).toHaveValue(keyBeforeRetry);
+      await expect(page.getByText(/A previous registration still needs confirmation/)).toBeVisible();
+      await expect(pinInput).toHaveValue("");
+      for (const { input, value } of draft) {
+        if (await input.evaluate(element => element.tagName === "SELECT")) await input.selectOption(value);
+        else await input.fill(value);
+      }
+      await pinInput.fill("5614");
+      await page.getByRole("button", { name: "Recover previous registration" }).click();
+      await expect(originalReceipt).toHaveAttribute("href", receiptHref ?? "");
       expect(harness.queryRows(`SELECT id FROM app.payments WHERE organization_id='${organization}'`)).toHaveLength(1);
       expect(harness.queryRows(`SELECT id FROM app.customers WHERE organization_id='${organization}'`)).toHaveLength(1);
     }
