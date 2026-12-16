@@ -217,6 +217,34 @@ cashCopyTest("Members cash actions use consistent English for Staff and Owner", 
       await expect(originalReceipt).toHaveAttribute("href", receiptHref ?? "");
       expect(harness.queryRows(`SELECT id FROM app.payments WHERE organization_id='${organization}'`)).toHaveLength(1);
       expect(harness.queryRows(`SELECT id FROM app.customers WHERE organization_id='${organization}'`)).toHaveLength(1);
+
+      const receiptLookup = (authActor: Parameters<typeof acceptance.auth.tokenFor>[0], scope: string, attemptKey: string) => page.request.get(
+        `${LOCAL_API_URL}/members/register-and-collect/receipt`,
+        { headers: { authorization: `Bearer ${acceptance.auth.tokenFor(authActor)}`, "x-organization-id": scope, "idempotency-key": attemptKey } },
+      );
+      const unknownReceipt = await receiptLookup(manager, organization, randomUUID());
+      expect(unknownReceipt.status()).toBe(200);
+      expect(await unknownReceipt.json()).toEqual({ status: "unconfirmed" });
+      const otherActorReceipt = await receiptLookup(owner, organization, keyBeforeRetry);
+      expect(otherActorReceipt.status()).toBe(200);
+      expect(await otherActorReceipt.json()).toEqual({ status: "unconfirmed" });
+
+      harness.adminSql(`UPDATE app.membership_plans SET is_active=false WHERE id='${plan}';`);
+      try {
+        await page.reload();
+        await expect(page.getByText("No active membership plans", { exact: true })).toBeVisible();
+        await page.getByRole("button", { name: "Check previous registration" }).click();
+        const acknowledge = page.getByRole("button", { name: "Acknowledge receipt and open member record" });
+        await expect(acknowledge).toBeVisible();
+        expect(harness.queryRows(`SELECT id FROM app.payments WHERE organization_id='${organization}'`)).toHaveLength(1);
+        expect(harness.queryRows(`SELECT id FROM app.customers WHERE organization_id='${organization}'`)).toHaveLength(1);
+        await acknowledge.click();
+        await expect(page).toHaveURL(receiptHref ?? "");
+        await page.goto(registerPath);
+        await expect(page.getByRole("button", { name: "Check previous registration" })).toHaveCount(0);
+      } finally {
+        harness.adminSql(`UPDATE app.membership_plans SET is_active=true WHERE id='${plan}';`);
+      }
     }
     await signOut(page);
     await expect(page).toHaveURL(/\/$/);

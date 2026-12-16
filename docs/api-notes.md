@@ -68,6 +68,7 @@ Full operation shapes are specified in [payment-periods-api.yaml](payment-period
 | `GET /payments/summary` | Net cash summary (Today / This Week / This Month in collected site timezone; excludes reversed payments and reports reversal counts/amounts by `reversed_at`). |
 | `POST /payments/cash-code` | Create/replace the authenticated staff member's personal cash PIN after fresh same-user password verification (stored as salted scrypt verifier). |
 | `PATCH /payments/cash-pin-policy` | Toggle whether the organization requires a personal cash PIN on collection (Owner-only). |
+| `GET /members/register-and-collect/receipt` | Read a previously recorded registration receipt with the original `Idempotency-Key`. Limited to the submitting actor, organization, and current registration and site permissions. `unconfirmed` does not prove no write occurred. |
 | `POST /payments` | Collect full cash payment with `Idempotency-Key` (and cash PIN when required by organization policy). |
 | `POST /payments/:id/reversals` | Reverse a settlement with reason, `Idempotency-Key`, and cash PIN when required (Owner-only). |
 

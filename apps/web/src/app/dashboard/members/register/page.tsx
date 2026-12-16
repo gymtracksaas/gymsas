@@ -12,6 +12,7 @@ import { canCollectCash, canRegisterAndCollect } from "../../deadlines/contracts
 import { checkoutCapabilities } from "../../deadlines/checkout-capabilities";
 import { CheckoutWorkspace } from "../../deadlines/checkout-workspace";
 import { RegisterCollectForm } from "../_components/register-collect-form";
+import { PendingRegistrationReceipt } from "../_components/pending-registration-receipt";
 import { MemberFailure } from "../_components/member-state";
 import { MembersWorkspace } from "../_components/members-workspace";
 import { REGISTER_COLLECT_LABEL } from "../register-contract";
@@ -95,6 +96,11 @@ export default async function RegisterCollectPage({ searchParams }: { searchPara
     return <MemberFailure failure="contract-error" />;
   }
 
+  const attemptScope = createHash("sha256")
+    .update(JSON.stringify([plansResult.workspace.user.id, organization.id]))
+    .digest("hex");
+  const recovery = <PendingRegistrationReceipt key={attemptScope} attemptScope={attemptScope} organizationId={organization.id} sites={organization.sites} />;
+
   if (plansResult.data.items.length === 0) {
     const isOwner = organization.role === "owner";
     return (
@@ -102,6 +108,7 @@ export default async function RegisterCollectPage({ searchParams }: { searchPara
         <h1 className="text-3xl font-semibold tracking-tight break-words sm:text-4xl">
           Register a member &amp; collect cash
         </h1>
+        {recovery}
         <EmptyState
           title="No active membership plans"
           description={isOwner
@@ -126,10 +133,6 @@ export default async function RegisterCollectPage({ searchParams }: { searchPara
     );
   }
 
-  const attemptScope = createHash("sha256")
-    .update(JSON.stringify([plansResult.workspace.user.id, organization.id]))
-    .digest("hex");
-
   return (
     <MembersWorkspace organization={organization} workspace={workspace} trail={trail}>
       <CheckoutWorkspace capabilities={checkoutCapabilities(organization, "en")}>
@@ -143,6 +146,7 @@ export default async function RegisterCollectPage({ searchParams }: { searchPara
       </section>
 
       <Card className="max-w-2xl gap-4 rounded-2xl p-5 sm:p-7">
+        {recovery}
         <RegisterCollectForm
           key={attemptScope}
           attemptScope={attemptScope}

@@ -1,4 +1,4 @@
-import { Body, Controller, Get, Headers, HttpCode, HttpStatus, Param, Patch, Post, Req } from '@nestjs/common';
+import { Body, Controller, Get, Header, Headers, HttpCode, HttpStatus, Param, Patch, Post, Req } from '@nestjs/common';
 import type { Request } from 'express';
 import { CurrentUser } from '../auth/current-user.decorator.js';
 import { CredentialGateExempt, CredentialGateInTransaction } from '../auth/auth.module.js';
@@ -24,6 +24,14 @@ export class MembersController {
       organizationId: organizationHeader(rawOrganizationId),
       query: memberQuery(rawCustomerQuery(request.originalUrl)),
     }));
+  }
+
+  @Get('register-and-collect/receipt')
+  @CredentialGateExempt()
+  @Header('Cache-Control', 'private, no-store')
+  lookupRegistrationReceipt(@CurrentUser() user: AuthenticatedUser, @Headers('x-organization-id') rawOrganizationId: unknown,
+    @Headers('idempotency-key') key: unknown) {
+    return this.registerAndCollect.lookupReceipt(user, rawOrganizationId, key);
   }
 
   @Get(':memberId')

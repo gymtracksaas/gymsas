@@ -27,9 +27,12 @@ export function saveRegistrationAttempt(storage: AttemptStorage, scope: string, 
   }
 }
 
-export function acknowledgeRegistrationAttempt(storage: AttemptStorage, scope: string, key: string): void {
+export function acknowledgeRegistrationAttempt(storage: AttemptStorage, scope: string, key: string): boolean {
   try {
-    if (readRegistrationAttempt(storage, scope) === key) storage.removeItem(storageKey(scope));
+    if (readRegistrationAttempt(storage, scope) !== key) return false;
+    storage.removeItem(storageKey(scope));
+    return readRegistrationAttempt(storage, scope) === null;
   } catch {
+    return false;
   }
 }

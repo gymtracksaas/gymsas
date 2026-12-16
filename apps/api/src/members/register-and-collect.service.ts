@@ -7,7 +7,10 @@ import { CustomerDomainError } from '../customer-domain/errors/customer-domain.e
 import { translateCustomerDatabaseError } from '../customer-domain/errors/database-errors.js';
 import { memberInsert } from '../customer-domain/persistence/customer-write.js';
 import {
+  assertCustomerPermission,
+  customerPredicate,
   deferredInput,
+  withCustomerRead,
   type CustomerOperation,
   type CustomerPermissionCoGrant,
   type CustomerScope,
@@ -15,7 +18,7 @@ import {
 import { bodyRecord, required } from '../customer-domain/validation/body.js';
 import * as scalar from '../customer-domain/validation/scalars.js';
 import { DatabaseService, type DatabaseTransaction } from '../database/database.service.js';
-import { membershipPlans, sites } from '../database/schema/index.js';
+import { idempotencyRequests, membershipPlans, memberships, sites } from '../database/schema/index.js';
 import { cashPin, recordCashPayment, withCashGate } from '../payments/cash-code.js';
 import { addCalendarDays, calendarAnniversary, conflict, siteDate } from '../payments/calendar.js';
 import { recordCommand, replay } from '../payments/idempotency.js';
@@ -42,6 +45,8 @@ function registerAndCollectBody(value: unknown) {
   };
 }
 export type RegisterAndCollectInput = ReturnType<typeof registerAndCollectBody>;
+
+type RegistrationReceiptLookup = { status: 'found'; receipt: CashReceipt } | { status: 'unconfirmed' };
 
 export type RegisterAndCollectResult = {
   member: ReturnType<typeof toMember>;
@@ -195,6 +200,40 @@ export class RegisterAndCollectService {
             }),
           };
         }, deferred.validate);
+    } catch (error) {
+      throw translateCustomerDatabaseError(error);
+    }
+  }
+
+  async lookupReceipt(user: AuthenticatedUser, organizationHeader: unknown, rawKey: unknown): Promise<RegistrationReceiptLookup> {
+    const deferred = deferredInput(() => idempotencyKey(rawKey));
+    const operation: CustomerOperation = {
+      organizationHeader,
+      resource: 'members',
+      permission: 'members.read',
+      alsoRequireAcross: registerCoGrants,
+      rbacRollout: this.rbacRollout,
+    };
+    try {
+      return await withCustomerRead<RegistrationReceiptLookup>(this.database, user, operation, async (tx, scope) => {
+        const [record] = await tx.select({ id: memberships.id, siteId: memberships.siteId })
+          .from(idempotencyRequests)
+          .innerJoin(memberships, and(eq(memberships.id, idempotencyRequests.resourceId), customerPredicate(scope, memberships)))
+          .where(and(
+            eq(idempotencyRequests.organizationId, scope.organizationId),
+            eq(idempotencyRequests.actorAuthUserId, user.id),
+            eq(idempotencyRequests.operation, 'member.register'),
+            eq(idempotencyRequests.idempotencyKey, deferred.value()),
+            eq(idempotencyRequests.resourceType, 'membership'),
+          ))
+          .limit(1);
+        if (!record) return { status: 'unconfirmed' };
+        assertCustomerPermission(scope, { resource: 'members', permission: 'members.create', siteId: record.siteId }, true, this.rbacRollout);
+        assertCustomerPermission(scope, { resource: 'members', permission: 'members.read', siteId: record.siteId }, false, this.rbacRollout);
+        const { receipt } = await this.assemble(tx, scope, record.id);
+        if (!receipt.exempt && !receipt.paymentId) return { status: 'unconfirmed' };
+        return { status: 'found', receipt };
+      }, deferred.validate);
     } catch (error) {
       throw translateCustomerDatabaseError(error);
     }

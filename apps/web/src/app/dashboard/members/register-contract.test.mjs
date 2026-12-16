@@ -3,7 +3,7 @@ import { acknowledgeRegistrationAttempt, readRegistrationAttempt, saveRegistrati
 import test from "node:test";
 import assert from "node:assert/strict";
 
-import { authorizedChoice, cashCodeSetupResolved, registerPinRequired, registerCollectBody, registerCollectFailureMessage, registerCollectFields, registerCollectValidator, replayableRegistration, retryBlocked } from "./register-contract.ts";
+import { registrationReceiptLookup, authorizedChoice, cashCodeSetupResolved, registerPinRequired, registerCollectBody, registerCollectFailureMessage, registerCollectFields, registerCollectValidator, replayableRegistration, retryBlocked } from "./register-contract.ts";
 
 const id = (n) => `00000000-0000-4000-8000-${String(n).padStart(12, "0")}`;
 const ORGANIZATION_ID = id(1);
@@ -242,4 +242,10 @@ test("only the same opaque registration attempt may survive a reload", () => {
   assert.equal(readRegistrationAttempt(storage, "actor-org"), null);
   assert.equal(saveRegistrationAttempt({ ...storage, getItem() { throw Error("denied"); } }, "actor-org", first), false);
   assert.equal(saveRegistrationAttempt({ ...storage, setItem() {} }, "actor-org", first), false);
+});
+
+test("receipt lookup never equates an unknown attempt with a confirmed receipt", () => {
+  assert.deepEqual(registrationReceiptLookup({ status: "unconfirmed" }), { status: "unconfirmed" });
+  assert.throws(() => registrationReceiptLookup({ status: "unconfirmed", receipt: {} }));
+  assert.throws(() => registrationReceiptLookup({ status: "found" }));
 });
