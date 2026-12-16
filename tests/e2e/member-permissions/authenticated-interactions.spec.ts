@@ -978,39 +978,53 @@ test("WP04 persisted restore stays masked until a fresh online document", async 
     window.dispatchEvent(new PageTransitionEvent("pageshow", { persisted: true }));
   });
   await expect(member).toBeHidden();
+  const retry = page.getByRole("button", { name: "Réessayer", exact: true });
+  await expect(retry).toBeVisible();
   const freshDocument = page.waitForEvent("framenavigated", frame => frame === page.mainFrame());
   await page.evaluate(() => {
     Object.defineProperty(navigator, "onLine", { configurable: true, value: true });
-    window.dispatchEvent(new Event("online"));
   });
+  await retry.click();
   await freshDocument;
   await expect(member).toBeVisible();
 });
 
-test("WP04 revoked session is rechecked when the tab is focused", async ({ page, context, acceptance }) => {
-  const owner = JOURNEY_FIXTURES.owner;
-  await signIn(page, owner);
-  await page.goto(membersUrl(owner.organizationId));
-  await expect(page.getByText("Journey Reader", { exact: true })).toBeVisible();
-  acceptance.auth.revokeSessions(owner);
-  await replaceAccessToken(context, acceptance.auth.tokenFor(owner, -60));
-  let releaseCheck: () => void = () => {};
-  const held = new Promise<void>(resolve => { releaseCheck = resolve; });
-  const check = page.waitForRequest(request => request.method() === "POST" && Boolean(request.headers()["next-action"]));
+test("WP04 tab return reloads with current page permission before revealing members", async ({ page, acceptance }) => {
+  const actor = JOURNEY_FIXTURES.scopedStaff;
+  await signIn(page, actor);
+  await page.goto(membersUrl(actor.organizationId));
+  const member = page.getByText("Journey Reader", { exact: true });
+  await expect(member).toBeVisible();
+
+  let releaseRequest: () => void = () => {};
+  const held = new Promise<void>(resolve => { releaseRequest = resolve; });
   await page.route("**/dashboard/members*", async route => {
-    if (route.request().method() === "POST" && route.request().headers()["next-action"]) await held;
+    if (route.request().isNavigationRequest()) await held;
     await route.continue();
   });
+  acceptance.harness.adminSql(`DELETE FROM app.staff_role_permissions
+    WHERE staff_role_id = '${actor.customRoleId}' AND permission_key = 'members.read'`);
   try {
-    await page.evaluate(() => {
-      window.dispatchEvent(new Event("blur"));
-      window.dispatchEvent(new Event("focus"));
-    });
-    await check;
-    await expect(page.getByText("Journey Reader", { exact: true })).toBeHidden();
+    const request = page.waitForRequest(req => req.isNavigationRequest() && new URL(req.url()).pathname === "/dashboard/members");
+    const response = page.waitForEvent("framenavigated", frame => frame === page.mainFrame());
+    try {
+      await page.evaluate(() => {
+        Object.defineProperty(document, "visibilityState", { configurable: true, value: "hidden" });
+        document.dispatchEvent(new Event("visibilitychange"));
+        Object.defineProperty(document, "visibilityState", { configurable: true, value: "visible" });
+        document.dispatchEvent(new Event("visibilitychange"));
+      });
+      await request;
+      await expect(member).toBeHidden();
+    } finally {
+      releaseRequest();
+    }
+    await response;
+    await expect(page.getByText("You do not have access to this organization or site.", { exact: true })).toBeVisible();
+    await expect(page.getByRole("heading", { name: "Members", exact: true })).toHaveCount(0);
+    await expect(member).toHaveCount(0);
   } finally {
-    releaseCheck();
+    acceptance.harness.adminSql(`INSERT INTO app.staff_role_permissions(staff_role_id, permission_key)
+      VALUES ('${actor.customRoleId}', 'members.read') ON CONFLICT DO NOTHING`);
   }
-  await expect(page).toHaveURL(/\/login(?:\?|$)/);
-  await expect(page.getByText("Journey Reader", { exact: true })).toHaveCount(0);
 });
