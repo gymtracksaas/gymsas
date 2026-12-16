@@ -1589,18 +1589,27 @@ describe('payments SELECT policy parity', () => {
       (${id(395)},${atlas},${mSummaryEdge},${atlasOne},NULL),
       (${id(396)},${atlas},${mSummaryEdge},${atlasTwo},now()),
       (${id(397)},${atlas},${mRevokedSummary},${atlasOne},NULL)`;
+    const { dualUser, suspendedOrg, suspendedSite, suspendedOwner } = customerFixture;
+    await admin`INSERT INTO app.membership_periods(id,organization_id,site_id,customer_id,membership_id,starts_on,ends_on_exclusive,due_date,price_minor,status) VALUES
+      (${id(380)},${rif},${rifOnly},${id(52)},${id(72)},'2026-10-01','2026-11-01','2026-10-01',25000,'expected'),
+      (${id(381)},${suspendedOrg},${suspendedSite},${id(53)},${id(73)},'2026-10-01','2026-11-01','2026-10-01',25000,'expected')`;
+    await admin`INSERT INTO app.payments(id,organization_id,membership_period_id,amount_minor,received_at,recorded_by_auth_user_id,collected_site_id) VALUES
+      (${id(382)},${rif},${id(380)},'25000','2026-10-02T10:00:00Z',${dualUser},${rifOnly}),
+      (${id(383)},${suspendedOrg},${id(381)},'25000','2026-10-02T10:00:00Z',${suspendedOwner},${suspendedSite})`;
   });
 
   it('admits the same payments for every staff identity before and after the uncorrelated rewrite', async () => {
     const migration = (file: string) => readFileSync(new URL(`../../../supabase/migrations/${file}`, import.meta.url), 'utf8');
     const staff = await admin<{ auth_user_id: string }[]>`SELECT DISTINCT auth_user_id FROM app.staff_memberships ORDER BY 1`;
-    const users = [...staff.map((row) => row.auth_user_id), unknownUser];
+    const users = [...staff.map((row) => row.auth_user_id), unknownUser, customerFixture.platformOnly];
     const visibleByUser = async () => {
       const visible = new Map<string, string[]>();
       for (const user of users) {
         const rows = await database.withIdentity(user, (tx) => tx.execute<{ id: string }>(sql`SELECT id FROM app.payments ORDER BY id`));
         visible.set(user, rows.map((row) => row.id));
       }
+      const anonymous = await database.db.execute<{ id: string }>(sql`SELECT id FROM app.payments`);
+      visible.set('missing identity', anonymous.map((row) => row.id));
       return visible;
     };
     await admin.unsafe(migration('20261216013713_payments_select_policy_uncorrelated_in.sql'));
@@ -1613,6 +1622,12 @@ describe('payments SELECT policy parity', () => {
       expect(original.get(uSummaryEdge)?.length).toBeGreaterThan(0);
       expect(original.get(uRevokedSummary)).toEqual([]);
       expect(original.get(unknownUser)).toEqual([]);
+      expect(original.get(customerFixture.platformOnly)).toEqual([]);
+      expect(original.get('missing identity')).toEqual([]);
+      expect(original.get(customerFixture.dualUser)).toEqual(expect.arrayContaining([id(382)]));
+      expect(original.get(customerFixture.dualUser)).not.toContain(id(383));
+      expect(original.get(customerFixture.suspendedOwner)).toEqual([id(383)]);
+      expect(original.get(uSummaryEdge)).not.toContain(id(382));
     } finally {
       await admin.unsafe(migration('20261216013713_payments_select_policy_uncorrelated_in.sql'));
     }
