@@ -1136,7 +1136,7 @@ export async function measureLedgerRecovery(context: FinancialContext) {
     await sql`LOCK TABLE app.payments IN ACCESS EXCLUSIVE MODE`;
     blockedAcquired.resolve();
     await sql`SELECT pg_sleep(0.3)`;
-  }).catch((error) => {
+  }).catch((error: unknown) => {
     holderFailure = error;
     blockedAcquired.resolve();
   });
@@ -1191,7 +1191,7 @@ export async function measureLedgerRecovery(context: FinancialContext) {
     await sql`LOCK TABLE app.payments IN ACCESS EXCLUSIVE MODE`;
     cancelAcquired.resolve();
     await releaseCancelHolder.promise;
-  }).catch((error) => {
+  }).catch((error: unknown) => {
     cancelHolderFailure = error;
     cancelAcquired.resolve();
   });
