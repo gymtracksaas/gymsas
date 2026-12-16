@@ -1,3 +1,4 @@
+import { readFileSync } from 'node:fs';
 import type { Server, ServerResponse } from 'node:http';
 import { ConfigService } from '@nestjs/config';
 import { InMemoryLogRecordExporter } from '@opentelemetry/sdk-logs';
@@ -1569,5 +1570,51 @@ describe('issue 62 suspended organization reads (AC5)', () => {
       .get('/payments')
       .expect(200);
     expect(receipts.body.items).toEqual([]);
+  });
+});
+
+describe('payments SELECT policy parity', () => {
+  const uSummaryEdge = id(390);
+  const uRevokedSummary = id(391);
+  const mSummaryEdge = id(392);
+  const mRevokedSummary = id(393);
+  const unknownUser = id(394);
+
+  beforeAll(async () => {
+    await admin`INSERT INTO auth.users VALUES (${uSummaryEdge}),(${uRevokedSummary})`;
+    await admin`INSERT INTO app.staff_memberships(id, organization_id, auth_user_id, role, custom_role_id, contact_email, revoked_at) VALUES
+      (${mSummaryEdge},${atlas},${uSummaryEdge},NULL,${roleSummary},'summary.edge@atlas.test',NULL),
+      (${mRevokedSummary},${atlas},${uRevokedSummary},NULL,${roleSummary},'summary.revoked@atlas.test',now())`;
+    await admin`INSERT INTO app.site_assignments(id, organization_id, staff_membership_id, site_id, revoked_at) VALUES
+      (${id(395)},${atlas},${mSummaryEdge},${atlasOne},NULL),
+      (${id(396)},${atlas},${mSummaryEdge},${atlasTwo},now()),
+      (${id(397)},${atlas},${mRevokedSummary},${atlasOne},NULL)`;
+  });
+
+  it('admits the same payments for every staff identity before and after the uncorrelated rewrite', async () => {
+    const migration = (file: string) => readFileSync(new URL(`../../../supabase/migrations/${file}`, import.meta.url), 'utf8');
+    const staff = await admin<{ auth_user_id: string }[]>`SELECT DISTINCT auth_user_id FROM app.staff_memberships ORDER BY 1`;
+    const users = [...staff.map((row) => row.auth_user_id), unknownUser];
+    const visibleByUser = async () => {
+      const visible = new Map<string, string[]>();
+      for (const user of users) {
+        const rows = await database.withIdentity(user, (tx) => tx.execute<{ id: string }>(sql`SELECT id FROM app.payments ORDER BY id`));
+        visible.set(user, rows.map((row) => row.id));
+      }
+      return visible;
+    };
+    await admin.unsafe(migration('20261216013713_payments_select_policy_uncorrelated_in.sql'));
+    const rewritten = await visibleByUser();
+    await admin.unsafe(migration('20261129023853_payments_summary_read_select.sql'));
+    try {
+      const original = await visibleByUser();
+      expect(rewritten).toEqual(original);
+      expect([...original.values()].filter((ids) => ids.length > 0).length).toBeGreaterThan(3);
+      expect(original.get(uSummaryEdge)?.length).toBeGreaterThan(0);
+      expect(original.get(uRevokedSummary)).toEqual([]);
+      expect(original.get(unknownUser)).toEqual([]);
+    } finally {
+      await admin.unsafe(migration('20261216013713_payments_select_policy_uncorrelated_in.sql'));
+    }
   });
 });
