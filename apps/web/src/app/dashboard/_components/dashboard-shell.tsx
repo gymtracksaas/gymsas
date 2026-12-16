@@ -59,6 +59,10 @@ function subscribeToSessionRevision(onChange: () => void) {
   return observeSessionRevision(onChange);
 }
 
+function unverifiedServerRevision(): undefined {
+  return undefined;
+}
+
 function SessionStaleGate({
   renderedRevision,
   registered,
@@ -78,15 +82,28 @@ function SessionStaleGate({
   );
   const stale = registered && cookieRevision !== renderedRevision;
   const requested = useRef<string | null | undefined>(undefined);
+  const retriedOnline = useRef<string | null | undefined>(undefined);
 
   useEffect(() => {
     if (!stale) {
       requested.current = undefined;
+      retriedOnline.current = undefined;
       return;
     }
     if (requested.current === cookieRevision) return;
     requested.current = cookieRevision;
     router.refresh();
+  }, [stale, cookieRevision, router]);
+
+  useEffect(() => {
+    if (!stale) return;
+    function onOnline() {
+      if (currentSessionRevision() !== cookieRevision || retriedOnline.current === cookieRevision) return;
+      retriedOnline.current = cookieRevision;
+      router.refresh();
+    }
+    window.addEventListener("online", onOnline);
+    return () => window.removeEventListener("online", onOnline);
   }, [stale, cookieRevision, router]);
 
   useEffect(() => {
@@ -119,10 +136,25 @@ function SessionStaleGate({
   }, [router]);
 
   useLayoutEffect(() => {
-    if (stale) document.documentElement.setAttribute(STALE_ATTRIBUTE, "true");
-    else document.documentElement.removeAttribute(STALE_ATTRIBUTE);
-    return () => document.documentElement.removeAttribute(STALE_ATTRIBUTE);
-  }, [stale]);
+    const root = document.documentElement;
+    function hideProtectedContent() {
+      root.setAttribute(STALE_ATTRIBUTE, "true");
+    }
+    function syncProtection() {
+      if (registered && currentSessionRevision() !== renderedRevision) hideProtectedContent();
+      else root.removeAttribute(STALE_ATTRIBUTE);
+    }
+    syncProtection();
+    if (registered) {
+      window.addEventListener("pagehide", hideProtectedContent);
+      window.addEventListener("pageshow", syncProtection);
+    }
+    return () => {
+      window.removeEventListener("pagehide", hideProtectedContent);
+      window.removeEventListener("pageshow", syncProtection);
+      root.removeAttribute(STALE_ATTRIBUTE);
+    };
+  }, [registered, renderedRevision, stale]);
 
   return (
     <>
@@ -133,6 +165,7 @@ function SessionStaleGate({
       ) : null}
       <div
         key={contentGeneration}
+        data-gymtrack-protected-content
         style={stale ? { display: "none" } : undefined}
       >
         {children}
@@ -276,8 +309,14 @@ export function WorkspaceScope({
   sessionRevision,
 }: WorkspaceProjection & { children: ReactNode; sessionRevision: string | null }) {
   const registration = useContext(WorkspaceContext);
+  const browserRevision = useSyncExternalStore(
+    subscribeToSessionRevision,
+    currentSessionRevision,
+    unverifiedServerRevision,
+  );
+  const verified = browserRevision !== undefined && browserRevision === sessionRevision;
 
-  useEffect(() => {
+  useLayoutEffect(() => {
     if (!registration) return;
     const token = Symbol("workspace-scope");
     registration.register(
@@ -306,7 +345,12 @@ export function WorkspaceScope({
     showSwitchOrganization,
   ]);
 
-  return <><TelemetryScreen context={`${organizationId}:${signedInEmail ?? ""}`} sessionRevision={sessionRevision} />{children}</>;
+  return (
+    <div data-gymtrack-protected-content hidden={!verified} style={{ display: verified ? "contents" : "none" }}>
+      {verified ? <TelemetryScreen context={`${organizationId}:${signedInEmail ?? ""}`} sessionRevision={sessionRevision} /> : null}
+      {browserRevision === undefined || verified ? children : null}
+    </div>
+  );
 }
 
 /** Clears a projection for a verified failure view with no success bridge. */

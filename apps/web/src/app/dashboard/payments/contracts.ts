@@ -28,6 +28,10 @@ function isCalendarDate(value: string): boolean {
   return Number.isFinite(parsed.getTime()) && parsed.toISOString().slice(0, 10) === value;
 }
 
+export function ledgerDateInputType(value: string): "date" | "text" {
+  return !value || isCalendarDate(value) ? "date" : "text";
+}
+
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
 const TIMESTAMP = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d+)?Z$/;
 
@@ -117,6 +121,7 @@ export const LEDGER_DATE_REVERSED_MESSAGE = "La date « Au » doit être identiq
 export function ledgerDateIssue(params: LedgerSearchParams): LedgerDateIssue | null {
   const receivedFrom = params.receivedFrom;
   const receivedTo = params.receivedTo;
+  if (Array.isArray(receivedFrom) || Array.isArray(receivedTo)) return null;
   if (typeof receivedFrom === "string" && receivedFrom && !isCalendarDate(receivedFrom)) {
     return { field: "receivedFrom", message: LEDGER_DATE_INVALID_MESSAGE };
   }

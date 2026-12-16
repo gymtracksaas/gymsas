@@ -488,6 +488,29 @@ test("Owner payments collector lookup stays lazy and commits the exact filter", 
   await expect(page.getByText("Auteur inconnu")).toBeVisible();
 });
 
+test("Owner Caisse keeps malformed dates while changing another filter", async ({ page, traffic }) => {
+  const owner = JOURNEY_FIXTURES.owner;
+  const site = JOURNEY_SITES.primary.id;
+  await signIn(page, owner);
+  const ledgerBefore = traffic.count(watchedPaths.ledger);
+  await page.goto(`/dashboard/payments?organization=${owner.organizationId}&receivedFrom=2026-02-31&receivedTo=2026-03-05`);
+  const from = page.locator("#ledger-received-from");
+  await expect(from).toHaveValue("2026-02-31");
+  await expect(page.locator("#ledger-date-issue")).toBeVisible();
+  expect(traffic.count(watchedPaths.ledger)).toBe(ledgerBefore);
+
+  await page.locator("#ledger-site").selectOption(site);
+  await expect(page).toHaveURL(url => url.searchParams.get("siteId") === site && url.searchParams.get("receivedFrom") === "2026-02-31" && url.searchParams.get("receivedTo") === "2026-03-05");
+  await expect(from).toHaveValue("2026-02-31");
+  expect(traffic.count(watchedPaths.ledger)).toBe(ledgerBefore);
+
+  await from.fill("2026-02-28");
+  await from.press("Enter");
+  await expect(page).toHaveURL(url => url.searchParams.get("siteId") === site && url.searchParams.get("receivedFrom") === "2026-02-28" && url.searchParams.get("receivedTo") === "2026-03-05");
+  await expect(page.locator("#ledger-date-issue")).toHaveCount(0);
+  await expect.poll(() => traffic.count(watchedPaths.ledger)).toBe(ledgerBefore + 1);
+});
+
 test("an expired access token refreshes across tabs and revoked refresh cannot submit an open form", async ({ page, context, acceptance }) => {
   const owner = JOURNEY_FIXTURES.owner;
   const firstName = `Expired${randomUUID()}`;
@@ -803,9 +826,26 @@ test("WP04 a frozen tab drops owner content when it resumes", async ({ page, con
   await other.close();
 });
 
+test("WP04 protected dashboard markup starts hidden before hydration", async ({ browser, context, page }) => {
+  const owner = JOURNEY_FIXTURES.owner;
+  await signIn(page, owner);
+  const unhydrated = await browser.newContext({ javaScriptEnabled: false, storageState: await context.storageState() });
+  try {
+    const tab = await unhydrated.newPage();
+    const url = new URL(`/dashboard?organization=${owner.organizationId}`, page.url());
+    await tab.goto(url.href);
+    const scope = tab.locator("[data-gymtrack-protected-content][hidden]").first();
+    await expect(scope).toBeAttached();
+    await expect(scope).toBeHidden();
+  } finally {
+    await unhydrated.close();
+  }
+});
+
 test("WP04 storage fallback works when BroadcastChannel is unavailable", async ({ context }) => {
   await context.addInitScript(() => {
     Object.defineProperty(window, "BroadcastChannel", { configurable: true, value: undefined });
+    Object.defineProperty(window, "cookieStore", { configurable: true, value: undefined });
   });
   const owner = JOURNEY_FIXTURES.owner;
   const tab = await context.newPage();
@@ -892,9 +932,8 @@ test("WP04 an offline tab restored later does not show the previous owner", asyn
     downloadThroughput: -1,
     uploadThroughput: -1,
   });
-  await page.bringToFront();
   await page.evaluate(() => window.dispatchEvent(new Event("online")));
-  await page.goto(`/dashboard?organization=${owner.organizationId}`);
+  await expect(page).toHaveURL(url => url.pathname === "/dashboard" && url.searchParams.get("organization") === owner.organizationId);
   await expect(page.getByText(JOURNEY_FIXTURES.manager.email, { exact: true }).filter({ visible: true }).first()).toBeVisible();
   await expect(page.getByText(owner.email, { exact: true })).toHaveCount(0);
   await other.close();

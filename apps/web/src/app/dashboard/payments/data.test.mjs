@@ -392,6 +392,20 @@ test("an invalid date range still respects organization access and other malform
   assert.deepEqual(requestedPaths(), []);
 });
 
+test("a malformed bound combined with a repeated bound remains an invalid query", async () => {
+  const repeated = ["2026-03-01", "2026-03-02"];
+  for (const bounds of [
+    { receivedFrom: "2026-02-31", receivedTo: repeated },
+    { receivedFrom: repeated, receivedTo: "2026-02-31" },
+  ]) {
+    calls.length = 0;
+    const html = await renderPage(PaymentsPage, { organization: ORGANIZATION_ID, ...bounds });
+    assert.match(html, /Caisse indisponible/);
+    assert.doesNotMatch(html, /ledger-date-issue/);
+    assert.deepEqual(requestedPaths(), []);
+  }
+});
+
 test("valid single, equal and future bounds still read the ledger", async () => {
   for (const params of [{ receivedFrom: "2026-11-01" }, { receivedTo: "2026-11-30" }, { receivedFrom: "2026-11-15", receivedTo: "2026-11-15" }, { receivedFrom: "2099-01-01" }]) {
     calls.length = 0;
