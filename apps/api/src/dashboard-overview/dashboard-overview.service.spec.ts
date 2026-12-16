@@ -103,6 +103,139 @@ describe('DashboardOverviewService', () => {
       setActiveTelemetryRuntime(undefined);
     }
   });
+  function sectionHarness(clock: { now: number }) {
+    vi.spyOn(scopeModule, 'resolveScope').mockResolvedValue({
+      organizationId: ORGANIZATION, role: 'owner', siteIds: [], organizationStatus: 'active', permissions: new Set(),
+    });
+    vi.spyOn(performance, 'now').mockImplementation(() => clock.now);
+    const metrics: string[] = [];
+    setActiveTelemetryRuntime({
+      reportUnexpectedError: () => undefined,
+      traceDatabaseOperation: (_operation, work) => work(() => undefined),
+      recordRequestMetric: (name) => { metrics.push(name); },
+    });
+    const dialect = new PgDialect();
+    const statements: string[] = [];
+    const onExecute: { hook?: () => void } = {};
+    const section = { execute: async (query: SQL) => { statements.push(`timeout ${String(dialect.sqlToQuery(query).params[0])}`); onExecute.hook?.(); return []; } };
+    const gate = {
+      withAllowedIdentityRead: async (_user: unknown, work: (tx: unknown) => Promise<unknown>) =>
+        work({ ...section, transaction: (inner: (tx: unknown) => Promise<unknown>) => inner(section) }),
+    } as unknown as CredentialGateService;
+    return { metrics, statements, onExecute, gate };
+  }
+
+  it.each([
+    { binding: 'leaves the full ceiling', bindingMs: 100, statements: ['timeout 2000', 'timeout 2000', 'timeout 5000', 'bind', 'rows'], summary: { total: 1 } },
+    { binding: 'consumes most of the budget', bindingMs: 6_000, statements: ['timeout 2000', 'timeout 2000', 'timeout 5000', 'bind', 'timeout 1000', 'rows'], summary: { total: 1 } },
+    { binding: 'exhausts the budget', bindingMs: 7_000, statements: ['timeout 2000', 'timeout 2000', 'timeout 5000', 'bind'], summary: null },
+  ])('re-arms the cash-summary statement timeout when Owner binding $binding', async ({ bindingMs, statements: expected, summary }) => {
+    const clock = { now: 1_000 };
+    const { metrics, statements, gate } = sectionHarness(clock);
+    const deadlines = { readPage: async () => ({ items: [], hasMore: false }) } as unknown as MembershipDeadlinesService;
+    const readSummary = async (_tx: unknown, _scope: unknown, beforeRows: () => Promise<void>) => {
+      statements.push('bind');
+      clock.now += bindingMs;
+      await beforeRows();
+      statements.push('rows');
+      return { total: 1 };
+    };
+    const service = new DashboardOverviewService(gate, RbacRolloutState.disabled(), deadlines, { readSummary } as unknown as FinancialReadService);
+    const written: object[] = [];
+    try {
+      await service.read({ id: 'user' }, ORGANIZATION, '/dashboard-overview', new AbortController().signal, () => undefined, async (part) => {
+        written.push(part);
+      }, clock.now + 8_000);
+      expect(statements).toEqual(expected);
+      expect(written).toEqual([{ upcoming: { items: [], hasMore: false } }, { expired: { items: [], hasMore: false } }, { summary }]);
+      expect(metrics).toEqual(summary ? [] : ['dashboard_sections_skipped']);
+    } finally {
+      setActiveTelemetryRuntime(undefined);
+    }
+  });
+
+  it.each([
+    {
+      name: 'a client disconnect followed by a database statement timeout',
+      reason: new DOMException('Client closed', 'AbortError'),
+      error: Object.assign(new Error('Failed query'), { cause: Object.assign(new Error('canceling statement due to statement timeout'), { code: '57014' }) }),
+      metric: 'dashboard_section_timeouts',
+    },
+    {
+      name: 'the request deadline followed by a late database failure',
+      reason: new DOMException('Dashboard deadline', 'TimeoutError'),
+      error: Object.assign(new Error('Failed query'), { cause: Object.assign(new Error('division by zero'), { code: '22012' }) }),
+      metric: 'dashboard_section_failures',
+    },
+    { name: 'an explicit cancellation without a database timeout', reason: new DOMException('Client closed', 'AbortError'), error: undefined, metric: 'dashboard_sections_cancelled' },
+  ])('records $name before propagating the cancellation', async ({ reason, error, metric }) => {
+    const { metrics, gate } = sectionHarness({ now: 1_000 });
+    const controller = new AbortController();
+    const deadlines = {
+      readPage: async (_tx: unknown, _scope: unknown, filter: { view: string }) => {
+        if (filter.view === 'upcoming') return { items: [], hasMore: false };
+        controller.abort(reason);
+        throw error ?? controller.signal.reason;
+      },
+    } as unknown as MembershipDeadlinesService;
+    const readSummary = vi.fn();
+    const service = new DashboardOverviewService(gate, RbacRolloutState.disabled(), deadlines, { readSummary } as unknown as FinancialReadService);
+    const written: object[] = [];
+    try {
+      await expect(service.read({ id: 'user' }, ORGANIZATION, '/dashboard-overview', controller.signal, () => undefined, async (part) => {
+        written.push(part);
+      }, 9_000)).rejects.toBe(reason);
+      expect(metrics).toEqual([metric]);
+      expect(written).toEqual([{ upcoming: { items: [], hasMore: false } }]);
+      expect(readSummary).not.toHaveBeenCalled();
+    } finally {
+      setActiveTelemetryRuntime(undefined);
+    }
+  });
+
+  it.each([
+    { left: 'less than the identity ceiling', budgetMs: 5_500, statements: ['timeout 4500', 'scope'] },
+    { left: 'nothing', budgetMs: 1_000, statements: [] },
+  ])('re-arms or refuses before scope resolution when the request has $left left', async ({ budgetMs, statements: expected }) => {
+    const clock = { now: 1_000 };
+    const { statements, gate } = sectionHarness(clock);
+    vi.spyOn(scopeModule, 'resolveScope').mockImplementation(async () => {
+      statements.push('scope');
+      return { organizationId: ORGANIZATION, role: 'custom', siteIds: [], organizationStatus: 'active', permissions: new Set() };
+    });
+    const service = new DashboardOverviewService(gate, RbacRolloutState.disabled(), {} as MembershipDeadlinesService, {} as FinancialReadService);
+    try {
+      const read = service.read({ id: 'user' }, ORGANIZATION, '/dashboard-overview', new AbortController().signal, () => undefined, async () => undefined, clock.now + budgetMs);
+      if (expected.length === 0) await expect(read).rejects.toMatchObject({ code: 'ETIMEDOUT' });
+      else await read;
+      expect(statements).toEqual(expected);
+    } finally {
+      setActiveTelemetryRuntime(undefined);
+    }
+  });
+
+  it('starts no cash-summary rows when the request is cancelled while the timeout is re-armed', async () => {
+    const clock = { now: 1_000 };
+    const { metrics, statements, onExecute, gate } = sectionHarness(clock);
+    const controller = new AbortController();
+    const deadlines = { readPage: async () => ({ items: [], hasMore: false }) } as unknown as MembershipDeadlinesService;
+    const readSummary = async (_tx: unknown, _scope: unknown, beforeRows: () => Promise<void>) => {
+      clock.now += 3_000;
+      onExecute.hook = () => controller.abort(new DOMException('Client closed', 'AbortError'));
+      await beforeRows();
+      statements.push('rows');
+    };
+    const service = new DashboardOverviewService(gate, RbacRolloutState.disabled(), deadlines, { readSummary } as unknown as FinancialReadService);
+    try {
+      await expect(service.read({ id: 'user' }, ORGANIZATION, '/dashboard-overview', controller.signal, () => undefined, async () => undefined, 9_000))
+        .rejects.toMatchObject({ name: 'AbortError' });
+      expect(statements).toEqual(['timeout 2000', 'timeout 2000', 'timeout 5000', 'timeout 4000']);
+      expect(metrics).toEqual(['dashboard_sections_cancelled']);
+    } finally {
+      setActiveTelemetryRuntime(undefined);
+    }
+  });
+
   it('commits the transaction without waiting for a slow reader and keeps section order', async () => {
     vi.spyOn(scopeModule, 'resolveScope').mockResolvedValue({
       organizationId: ORGANIZATION, role: 'owner', siteIds: [], organizationStatus: 'active', permissions: new Set(),

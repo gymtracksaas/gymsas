@@ -50,6 +50,7 @@ export type RequestMetricName =
   | 'dashboard_section_timeouts'
   | 'dashboard_section_failures'
   | 'dashboard_sections_skipped'
+  | 'dashboard_sections_cancelled'
   | 'dashboard_deadline_exceeded'
   | 'db_admission_rejections'
   | 'db_connect_ms'

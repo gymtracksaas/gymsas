@@ -297,7 +297,13 @@ Owner-only routes (`Cache-Control: private, no-store`):
   locally they finish within 14 ms under 8 concurrent requests, while hosted
   traces put about 65 ms on each round trip (three statements of identity
   binding, gate and scope took about 200 ms), so four round trips fit with
-  margin. Each section adds one `set_config` statement. The 8-second request budget also bounds drain waits. At expiry
+  margin. Each section adds one `set_config` statement. Because PostgreSQL
+  applies `statement_timeout` to each statement separately, the remaining
+  budget is recomputed again before scope resolution and, for the Owner, after
+  staff-admin scope binding and before the cash-summary rows; another
+  `set_config` is sent only when that recomputed value is lower than the one
+  in force, so a healthy request adds no statement, and no further SQL starts
+  once the budget is gone or the request is cancelled. The 8-second request budget also bounds drain waits. At expiry
   or disconnect, the API stops scheduling sections and lets in-flight SQL
   settle before releasing the transaction. If the deadline expires after
   headers, the API terminates the stream.

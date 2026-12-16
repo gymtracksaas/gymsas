@@ -11,7 +11,8 @@ import { vi } from 'vitest';
 import { CredentialGateService } from '../src/auth/credential-gate.service.js';
 import type { INestApplication } from '@nestjs/common';
 import { Test } from '@nestjs/testing';
-import { sql } from 'drizzle-orm';
+import { sql, type SQL } from 'drizzle-orm';
+import { PgDialect } from 'drizzle-orm/pg-core';
 
 import { RbacRolloutState } from '../src/authorization/rbac-rollout.js';
 import { SupabaseJwtGuard } from '../src/auth/supabase-jwt.guard.js';
@@ -869,6 +870,76 @@ describe('dashboard overview', () => {
       await expectHealthyNextRequest(initial);
     } finally {
       deadlines.mockRestore();
+      summary.mockRestore();
+    }
+  });
+
+  it.each([
+    { binding: 'consumes most of', elapsedMs: 6_000, cancel: false },
+    { binding: 'exhausts', elapsedMs: 7_000, cancel: false },
+    { binding: 'is cancelled while re-arming after spending part of', elapsedMs: 3_000, cancel: true },
+  ])('rechecks the request budget after Owner binding $binding it, before the cash-summary rows', async ({ elapsedMs, cancel }) => {
+    const initial = await runtimeState();
+    let clock = performance.now();
+    const now = vi.spyOn(performance, 'now').mockImplementation(() => clock);
+    const deadline = new AbortController();
+    const timeout = AbortSignal.timeout.bind(AbortSignal);
+    const timeouts = vi.spyOn(AbortSignal, 'timeout').mockImplementation((ms) => (ms === 8_000 ? deadline.signal : timeout(ms)));
+    const dialect = new PgDialect();
+    const statements: string[] = [];
+    let rowsTimeout: string | undefined;
+    const financial = app.get(FinancialReadService);
+    const readSummary = financial.readSummary.bind(financial);
+    const summary = vi.spyOn(financial, 'readSummary').mockImplementationOnce(async (tx, scope, beforeRows) => {
+      const observed = new Proxy(tx, {
+        get(target, key, receiver) {
+          if (key !== 'execute') return Reflect.get(target, key, receiver);
+          return async (query: SQL) => {
+            const binding = dialect.sqlToQuery(query).sql.includes('staff_admin_organization_id');
+            statements.push(binding ? 'bind' : 'rows');
+            const result = await target.execute(query);
+            if (binding) clock += elapsedMs;
+            return result;
+          };
+        },
+      });
+      const result = await readSummary(observed, scope, async () => {
+        const pending = beforeRows?.();
+        if (cancel) deadline.abort(new DOMException('Dashboard deadline', 'TimeoutError'));
+        await pending;
+      });
+      const [settings] = await tx.execute<{ statement: string }>(sql`SELECT current_setting('statement_timeout') AS statement`);
+      rowsTimeout = settings?.statement;
+      return result;
+    });
+    try {
+      const overview = await api(app, 'owner').get('/dashboard-overview').then((result) => result, (error: unknown) => error);
+      now.mockRestore();
+      timeouts.mockRestore();
+      summary.mockRestore();
+      if (cancel) {
+        expect(overview).toMatchObject({ code: 'ECONNRESET' });
+        expect(statements).toEqual(['bind']);
+      } else {
+        const sections = overviewSections((overview as { text: string }).text);
+        for (const view of ['upcoming', 'expired'] as const) {
+          const page = await api(app, 'owner').get(`/membership-deadlines?view=${view}&limit=6`).expect(200);
+          expect(sections[view]).toEqual(page.body);
+        }
+        if (elapsedMs === 7_000) {
+          expect(statements).toEqual(['bind']);
+          expect(sections.summary).toBeNull();
+        } else {
+          expect(statements).toEqual(['bind', 'rows']);
+          expect(rowsTimeout).toBe('1s');
+          const cash = await api(app, 'owner').get('/payments/summary').expect(200);
+          expect(sections.summary).toEqual(cash.body);
+        }
+      }
+      await expectHealthyNextRequest(initial);
+    } finally {
+      now.mockRestore();
+      timeouts.mockRestore();
       summary.mockRestore();
     }
   });

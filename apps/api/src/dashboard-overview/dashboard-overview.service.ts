@@ -23,6 +23,8 @@ const DASHBOARD_CLEANUP_RESERVE_MS = 1_000;
 
 type DashboardSection = 'dashboard_upcoming' | 'dashboard_expired' | 'dashboard_cash_summary';
 
+const identityStatementTimeoutMs = 5_000;
+
 const sectionStatementTimeoutMs: Record<DashboardSection, number> = {
   dashboard_upcoming: 2_000,
   dashboard_expired: 2_000,
@@ -52,7 +54,7 @@ export class DashboardOverviewService {
     const finalSection = await this.credentialGate.withAllowedIdentityRead(user, async (tx) => {
       const organizationId = organizationHeader(organization);
       queryRecord(rawCustomerQuery(requestUrl), []);
-      signal.throwIfAborted();
+      await boundStatementTimeout(tx, signal, deadline, identityStatementTimeoutMs, identityStatementTimeoutMs);
       const scope = await resolveScope(tx, user.id, organizationId);
       const canReadDeadlines = isCustomerPermissionEffective(scope, deadlinePermission, this.rbacRollout)
         && isCustomerPermissionEffective(scope, deadlineMemberPermission, this.rbacRollout);
@@ -68,12 +70,12 @@ export class DashboardOverviewService {
         delivery.push({ expired: expired ?? null });
       }
       if (canReadCash) {
-        const summary = await readSection(tx, signal, deadline, 'dashboard_cash_summary', (section) => this.financial.readSummary(section, scope));
+        const summary = await readSection(tx, signal, deadline, 'dashboard_cash_summary', (section, beforeExpensiveRead) => this.financial.readSummary(section, scope, beforeExpensiveRead));
         return { summary: summary ?? null };
       }
     }, {
       acquisitionTimeoutMs: 2_000,
-      statementTimeoutMs: 5_000,
+      statementTimeoutMs: identityStatementTimeoutMs,
       lockTimeoutMs: 2_000,
       signal,
       deadline,
@@ -112,14 +114,34 @@ export function orderedDelivery(write: (section: object) => Promise<void>) {
 }
 
 class DashboardBudgetExhausted extends Error {
+  readonly code = 'ETIMEDOUT';
+
   constructor() {
     super('Dashboard request budget exhausted');
   }
 }
 
-function degradedSectionMetric(error: unknown) {
+function degradedSectionMetric(error: unknown, signal: AbortSignal) {
   if (error instanceof DashboardBudgetExhausted) return 'dashboard_sections_skipped';
-  return isDatabaseTimeout(error) ? 'dashboard_section_timeouts' : 'dashboard_section_failures';
+  if (isDatabaseTimeout(error)) return 'dashboard_section_timeouts';
+  if (signal.aborted && error === signal.reason) return 'dashboard_sections_cancelled';
+  return 'dashboard_section_failures';
+}
+
+async function boundStatementTimeout(
+  tx: DatabaseTransaction,
+  signal: AbortSignal,
+  deadline: number,
+  ceilingMs: number,
+  configuredMs: number,
+): Promise<number> {
+  signal.throwIfAborted();
+  const timeoutMs = Math.min(ceilingMs, Math.floor(deadline - performance.now()));
+  if (timeoutMs < 1) throw new DashboardBudgetExhausted();
+  if (timeoutMs >= configuredMs) return configuredMs;
+  await tx.execute(sql`SELECT set_config('statement_timeout', ${String(timeoutMs)}, true)`);
+  signal.throwIfAborted();
+  return timeoutMs;
 }
 
 async function readSection<T>(
@@ -127,7 +149,7 @@ async function readSection<T>(
   signal: AbortSignal,
   deadline: number,
   operation: DashboardSection,
-  work: (section: DatabaseTransaction) => Promise<T>,
+  work: (section: DatabaseTransaction, beforeExpensiveRead: () => Promise<void>) => Promise<T>,
 ): Promise<T | undefined> {
   signal.throwIfAborted();
   if (Math.floor(deadline - performance.now()) < 1) {
@@ -136,15 +158,15 @@ async function readSection<T>(
   }
   try {
     return await runObservedDatabaseTransaction(operation, () => tx.transaction(async (section) => {
-      signal.throwIfAborted();
-      const timeoutMs = Math.min(sectionStatementTimeoutMs[operation], Math.floor(deadline - performance.now()));
-      if (timeoutMs < 1) throw new DashboardBudgetExhausted();
-      await section.execute(sql`SELECT set_config('statement_timeout', ${String(timeoutMs)}, true)`);
-      return work(section);
+      const ceilingMs = sectionStatementTimeoutMs[operation];
+      let configuredMs = await boundStatementTimeout(section, signal, deadline, ceilingMs, Number.POSITIVE_INFINITY);
+      return work(section, async () => {
+        configuredMs = await boundStatementTimeout(section, signal, deadline, ceilingMs, configuredMs);
+      });
     }));
   } catch (error) {
+    recordRequestMetric(degradedSectionMetric(error, signal), 1);
     signal.throwIfAborted();
-    recordRequestMetric(degradedSectionMetric(error), 1);
     return undefined;
   }
 }

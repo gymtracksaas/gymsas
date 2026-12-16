@@ -856,8 +856,11 @@ export class FinancialReadService {
     }
   }
 
-  async readSummary(tx: DatabaseTransaction, scope: CustomerScope) {
-    if (scope.role === 'owner') await bindStaffAdminScope(tx, scope);
+  async readSummary(tx: DatabaseTransaction, scope: CustomerScope, beforeRows?: () => Promise<void>) {
+    if (scope.role === 'owner') {
+      await bindStaffAdminScope(tx, scope);
+      await beforeRows?.();
+    }
     return summarize(await summaryRows(tx, scope));
   }
 

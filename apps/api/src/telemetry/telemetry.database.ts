@@ -59,6 +59,7 @@ export class RequestDatabaseWork {
     dashboard_section_timeouts: 0,
     dashboard_section_failures: 0,
     dashboard_sections_skipped: 0,
+    dashboard_sections_cancelled: 0,
     dashboard_deadline_exceeded: 0,
   };
   private attempts = 0;
@@ -116,6 +117,7 @@ export class RequestDatabaseWork {
       dashboard_section_timeouts: this.totals.dashboard_section_timeouts,
       dashboard_section_failures: this.totals.dashboard_section_failures,
       dashboard_sections_skipped: this.totals.dashboard_sections_skipped,
+      dashboard_sections_cancelled: this.totals.dashboard_sections_cancelled,
       dashboard_deadline_exceeded: this.totals.dashboard_deadline_exceeded,
     };
   }

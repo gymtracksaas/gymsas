@@ -624,6 +624,8 @@ function buildTelemetry(
               event: 'http.server.request.db_transaction.settled_after_close',
               release: settings.release,
               ...completion.fields,
+              ...databaseWork.snapshot(),
+              db_timed_out: databaseWork.timedOut,
               db_operation: operation,
               db_started_after_close: attempt > completion.attempts,
               db_post_close_settlement_ms: Number(process.hrtime.bigint() - completion.at) / 1_000_000,
