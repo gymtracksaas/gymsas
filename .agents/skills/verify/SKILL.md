@@ -15,7 +15,8 @@ description: Select and run the right local Gymtrack checks before pushing so CI
    - **Regressions:** Run [`pnpm qa:prove`](../../../tests/e2e/README.md#prove-an-application-regression) with one test, the expected assertion, and base vs head revisions.
 5. **Protect CI runner minutes & know local vs hosted scope:**
    - Keep full suites (`pnpm check`, `pnpm check:api`, `pnpm check:web`) in CI unless diagnosing a wider failure.
-   - Keep work-in-progress MRs as **Draft** — draft pushes do not automatically dispatch CI (use `pnpm ci:run --no-report --watch` only when standalone draft evidence is needed).
+   - Keep work-in-progress MRs as **Draft** — draft pushes do not automatically dispatch CI. **Do not run iterative `--no-report` full CI loops on Draft MRs:** validate locally first, rebase on `develop`, finish self-review, and mark the MR **Ready** before running `pnpm ci:run --mr <iid> --watch` once (use `--no-report` only for an explicit standalone draft evidence need).
+   - Default to Avrea; do not pass `--provider blacksmith` while Avrea is below 80% of its monthly free allowance (switch only at/above 80% or for failover).
    - The hosted CI planner independently classifies the full diff: Markdown under `docs/`, `.agents/`, `.agent/`, `.claude/`, and `.cursor/` skips managed runners; recognised app/test paths run their selected stages; unknown paths fail closed to the full profile.
 
 ## Boundary evidence checklist

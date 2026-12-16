@@ -63,7 +63,6 @@ type Measurement = { screen: string; pass: number; navigation: "document"; calls
 const PASSES = 3;
 
 async function measure(completions: Completion[], page: Page, path: string, heading: string | RegExp, awaitPath?: string) {
-  await settled(completions);
   const start = completions.length;
   const started = performance.now();
   await open(page, path, heading);
@@ -125,6 +124,7 @@ test("each staff screen stays inside its request budget", async ({ page, accepta
   ];
 
   const measurements: Measurement[] = [];
+  await settled(completions);
   for (let pass = 0; pass < PASSES; pass += 1) {
     for (const screen of screens) {
       const { calls, visibleMs } = await measure(completions, page, screen.path, screen.heading, "/announcements");

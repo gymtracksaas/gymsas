@@ -152,3 +152,110 @@ export function pairProofScreenshots(baseAttempts = [], headAttempts = [], proof
       a.label.localeCompare(b.label),
     );
 }
+
+const knownShardWeights = {
+  'screen-requests.spec.ts': 59,
+  'frontend-screens.spec.ts': 38,
+  'cash-checkout.spec.ts': 36,
+  'roles-staff.spec.ts': 28,
+  'authenticated-interactions.spec.ts': 25,
+  'member-list.spec.ts': 19,
+  'admin-onboarding.spec.ts': 18,
+  'session-scope.spec.ts': 17,
+  'member-permissions.spec.ts': 17,
+  'membership-journey.spec.ts': 15,
+  'member-picker.spec.ts': 13,
+  'plan-lifecycle.spec.ts': 12,
+  'member-lifecycle.spec.ts': 12,
+  'plan-permissions.spec.ts': 10,
+  'membership-deadlines.spec.ts': 10,
+  'owner-journey.spec.ts': 8,
+  'membership-permissions.spec.ts': 7,
+  'membership-recovery.spec.ts': 5,
+  'membership-validity.spec.ts': 4,
+  'site-management.spec.ts': 3,
+  'validation-layers.spec.ts': 2,
+  'member-rollout.spec.ts': 1,
+  'theme.spec.ts': 1,
+  'admin-directory.spec.ts': 1,
+};
+
+const playwrightValueOptions = new Set([
+  '--config',
+  '-c',
+  '--project',
+  '--workers',
+  '-j',
+  '--retries',
+  '--timeout',
+  '--global-timeout',
+  '--max-failures',
+  '-x',
+  '--output',
+  '--repeat-each',
+]);
+
+export function parseBalancedShardRequest(args, selectedFiles = []) {
+  if (selectedFiles.length > 0) return null;
+  let shard = null;
+  const remainingArgs = [];
+  for (let i = 0; i < args.length; i += 1) {
+    const arg = args[i];
+    if (arg === '--shard' || arg.startsWith('--shard=')) {
+      if (shard) throw new Error('Duplicate --shard argument.');
+      const raw = arg === '--shard' ? args[++i] : arg.slice('--shard='.length);
+      const match = /^([1-9]\d*)\/([1-9]\d*)$/.exec(raw ?? '');
+      if (!match) throw new Error(`Invalid --shard value: ${raw ?? ''}`);
+      const index = Number(match[1]);
+      const total = Number(match[2]);
+      if (index > total) throw new Error(`Shard index ${index} exceeds shard total ${total}.`);
+      shard = { index, total };
+      continue;
+    }
+    if (arg === '-g' || arg === '--grep' || arg === '--grep-invert' ||
+        arg.startsWith('--grep=') || arg.startsWith('--grep-invert=')) {
+      return null;
+    }
+    if (playwrightValueOptions.has(arg)) {
+      remainingArgs.push(arg);
+      if (i + 1 < args.length) remainingArgs.push(args[++i]);
+      continue;
+    }
+    if (!arg.startsWith('-')) return null;
+    remainingArgs.push(arg);
+  }
+  return shard ? { ...shard, remainingArgs } : null;
+}
+
+export function planBalancedShard(tests, shardIndex, shardTotal) {
+  if (!Number.isInteger(shardIndex) || !Number.isInteger(shardTotal) || shardIndex < 1 || shardIndex > shardTotal) {
+    throw new Error(`Invalid shard specification: ${shardIndex}/${shardTotal}`);
+  }
+  const counts = new Map();
+  for (const test of tests) {
+    if (typeof test?.file !== 'string' || !test.file.length) continue;
+    const normalized = test.file.replaceAll('\\', '/');
+    counts.set(normalized, (counts.get(normalized) ?? 0) + 1);
+  }
+  const entries = [...counts.entries()]
+    .map(([file, count]) => {
+      const base = file.slice(file.lastIndexOf('/') + 1);
+      return { file, count, weight: knownShardWeights[base] ?? count * 3 };
+    })
+    .sort((a, b) => b.weight - a.weight || a.file.localeCompare(b.file));
+  const smokeShard = shardTotal === 4 ? 3 : shardTotal === 2 ? 2 : 0;
+  const buckets = Array.from({ length: shardTotal }, (_, idx) => ({
+    shard: idx + 1,
+    load: idx + 1 === smokeShard ? 28 : 0,
+    files: [],
+  }));
+  for (const entry of entries) {
+    buckets.sort((a, b) => a.load - b.load || a.shard - b.shard);
+    buckets[0].load += entry.weight;
+    buckets[0].files.push(entry.file);
+  }
+  const chosen = buckets.find(bucket => bucket.shard === shardIndex);
+  const files = [...chosen.files].sort((a, b) => a.localeCompare(b));
+  const patterns = files.map(file => '(?:^|/)' + file.replace(/[.*+?^${}()|[\]\\]/g, '\\$&') + '$');
+  return { files, patterns };
+}

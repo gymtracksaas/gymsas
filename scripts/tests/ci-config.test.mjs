@@ -120,7 +120,7 @@ const rolloutJobs = [
   'prod-promote-and-record',
 ];
 const expectedJobsByWorkflow = {
-  'protected-branch-validation': [...validationJobs, 'validation-gate', ...rolloutJobs],
+  'protected-branch-validation': [...validationJobs, 'validation-gate', 'prod-rollout'],
 };
 
 test('the actual workflow matches the explicit main-only job-set contract exactly', () => {
@@ -131,14 +131,17 @@ test('the actual workflow matches the explicit main-only job-set contract exactl
   const actualJobs = jobNamesOf(circle.workflows['protected-branch-validation']).sort();
   assert.deepEqual(actualJobs, [...expectedJobsByWorkflow['protected-branch-validation']].sort());
   assert.equal(new Set(actualJobs).size, actualJobs.length);
+  const groupJobs = jobNamesOf(circle['job-groups']['prod-rollout']).sort();
+  assert.deepEqual(groupJobs, [...rolloutJobs].sort());
   assert.deepEqual(
     Object.keys(circle.jobs).sort(),
-    [...expectedJobsByWorkflow['protected-branch-validation']].sort(),
+    [...validationJobs, 'validation-gate', ...rolloutJobs].sort(),
   );
 });
 
-test('validation-gate requires all validation jobs and gates the sequential rollout chain', () => {
+test('validation-gate requires all validation jobs and gates the serialized rollout chain', () => {
   const workflow = circle.workflows['protected-branch-validation'];
+  const rolloutGroup = circle['job-groups']['prod-rollout'];
   assert.deepEqual(circle.jobs['validation-gate'], { type: 'no-op' });
 
   const gateParams = parametersOf(workflow, 'validation-gate');
@@ -154,15 +157,18 @@ test('validation-gate requires all validation jobs and gates the sequential roll
       `${job} must never consume or write caches on main`);
   }
 
-  assert.deepEqual(parametersOf(workflow, 'prod-tag-and-sql'), {
-    context: 'gymtrack-prod-release',
+  assert.deepEqual(parametersOf(workflow, 'prod-rollout'), {
+    'serial-group': 'gymtrack-prod-release',
     requires: ['validation-gate'],
   });
-  assert.deepEqual(parametersOf(workflow, 'prod-stage-and-smoke'), {
+  assert.deepEqual(parametersOf(rolloutGroup, 'prod-tag-and-sql'), {
+    context: 'gymtrack-prod-release',
+  });
+  assert.deepEqual(parametersOf(rolloutGroup, 'prod-stage-and-smoke'), {
     context: 'gymtrack-prod-release',
     requires: ['prod-tag-and-sql'],
   });
-  assert.deepEqual(parametersOf(workflow, 'prod-promote-and-record'), {
+  assert.deepEqual(parametersOf(rolloutGroup, 'prod-promote-and-record'), {
     context: 'gymtrack-prod-release',
     requires: ['prod-stage-and-smoke'],
   });
@@ -278,7 +284,7 @@ test('the shared CI bridge accepts only the dispatched run for the exact GitLab 
     workflow_id: 435677871,
     event: 'workflow_dispatch',
     head_branch: 'main',
-    head_sha: '56802bbda6b820102f128c997e999508afefdcf1',
+    head_sha: 'f5234a2aeb5271476d2b67aef04984581d8a12dd',
     display_title: 'Gymtrack · refs/heads/develop · ' + sha + ' · shared · browser ×4',
     run_attempt: 1,
     status: 'completed',
@@ -298,12 +304,12 @@ test('the shared CI bridge accepts only the dispatched run for the exact GitLab 
         if (request.method === 'POST') return Response.json({workflow_run_id: 123});
         if (url === actions + 'runs/123/attempts/1/jobs?per_page=100') {
           const names = [
-            'plan', 'web-validation', 'api-unit-validation', 'database-validation',
+            'plan', 'app-validation', 'database-validation',
             ...[1, 2, 3, 4].map(shard => 'member-browser-validation (' + shard + '/4)'),
-            'validation-gate', 'delivery-validation', 'candidate-catalog', 'publish-gitlab-status',
+            'validation-gate', 'delivery-validation', 'publish-gitlab-status',
           ];
           const jobs = names.map(name => ({
-            name, status: 'completed', conclusion: ['delivery-validation', 'candidate-catalog', 'publish-gitlab-status'].includes(name) ? 'skipped' : 'success',
+            name, status: 'completed', conclusion: ['delivery-validation', 'publish-gitlab-status'].includes(name) ? 'skipped' : 'success',
           }));
           return Response.json({total_count: jobs.length, jobs});
         }

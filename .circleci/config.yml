@@ -455,6 +455,20 @@ jobs:
           destination: prod-release-record
           when: always
 
+job-groups:
+  prod-rollout:
+    jobs:
+      - prod-tag-and-sql:
+          context: gymtrack-prod-release
+      - prod-stage-and-smoke:
+          context: gymtrack-prod-release
+          requires:
+            - prod-tag-and-sql
+      - prod-promote-and-record:
+          context: gymtrack-prod-release
+          requires:
+            - prod-stage-and-smoke
+
 workflows:
   protected-branch-validation:
     when:
@@ -478,15 +492,7 @@ workflows:
             - delivery-validation
             - database-validation
             - member-browser-validation
-      - prod-tag-and-sql:
-          context: gymtrack-prod-release
+      - prod-rollout:
+          serial-group: gymtrack-prod-release
           requires:
             - validation-gate
-      - prod-stage-and-smoke:
-          context: gymtrack-prod-release
-          requires:
-            - prod-tag-and-sql
-      - prod-promote-and-record:
-          context: gymtrack-prod-release
-          requires:
-            - prod-stage-and-smoke

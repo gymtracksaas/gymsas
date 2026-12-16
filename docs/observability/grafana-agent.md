@@ -1,14 +1,36 @@
 # Gymtrack — Grafana Agent Operations Guide
 
-Use GCX to discover Gymtrack telemetry, investigate incidents and regressions, improve authorized dashboards and alerts, and verify fixes against live evidence. Correlate telemetry with application code, tests, and CI.
+Use Grafana (`grafana` MCP server, `gcx` CLI, or read-only HTTP fallback) to discover Gymtrack telemetry, investigate incidents and regressions, improve authorized dashboards and alerts, and verify fixes against live evidence. Correlate telemetry with application code, tests, CI, [Sentry web telemetry](sentry-agent.md), and [Supabase DB diagnostics](supabase-agent.md).
 
 See [DEV and PROD runtime monitoring](runtime-monitoring.md) for the dashboard, alert definitions, external checks, and deployment configuration.
 
-## 1. Access Grafana
+## 1. Access Grafana (priority fallback order)
 
-Check live access only when the task requests Grafana or its acceptance criteria require live Grafana evidence. Skip this check for routine code changes, code review, and local tests.
+Check live access only when the task requests Grafana or investigates hosted DEV/PROD latency, errors, or runtime health. Skip this check for routine code changes, code review, and local tests.
 
-Gymtrack uses a hosted Grafana Cloud stack. You can access it through GCX or a browser. Both paths require an account or service identity with access to the [Gymtrack Grafana Cloud](https://mintkitchen2093.grafana.net) stack.
+Gymtrack uses a hosted Grafana Cloud stack ([https://mintkitchen2093.grafana.net](https://mintkitchen2093.grafana.net)) shared by DEV (`deployment_environment_name="development"`) and PROD (`deployment_environment_name="production"`). Use the first available path on the machine:
+
+1. **Grafana MCP (`grafana` MCP server — preferred when available):**
+   If the session exposes `grafana` MCP tools (`list_datasources`, `query_prometheus`, `query_loki_logs`, `search_tempo_traces`, `get_tempo_trace`, `search_dashboards`, `alerting_rules_read`, etc.), use them directly with the datasource UIDs in [section 3](#3-discover-data-sources-and-environment-selectors).
+2. **GCX CLI (`gcx --context gymtrack`):**
+   If `grafana` MCP is not connected in the session, verify and use `gcx` as documented below.
+3. **Local `.env.dev` / `.env.prod` HTTP fallback (machines without MCP or GCX):**
+   When neither MCP nor GCX is available, check whether gitignored `.env.dev` (or `.env.prod`) defines `GRAFANA_TOKEN` and run bounded read-only API calls against `https://mintkitchen2093.grafana.net` via `node --env-file=.env.dev` (never source the file or print the token):
+
+   ```bash
+   node --env-file=.env.dev --input-type=module -e '
+   const token = process.env.GRAFANA_TOKEN;
+   if (!token) { console.error("GRAFANA_TOKEN missing"); process.exit(2); }
+   const res = await fetch("https://mintkitchen2093.grafana.net/api/datasources", {
+     headers: { Authorization: `Bearer ${token}` }
+   });
+   const list = await res.json();
+   console.log(res.status, Array.isArray(list) ? list.map(d => `${d.uid} (${d.type})`) : list);
+   '
+   ```
+
+4. **Graceful fallback when no Grafana access exists:**
+   A teammate or fresh machine may not have MCP, GCX, or `GRAFANA_TOKEN`. If all paths above fail, stop only the Grafana-dependent work, report clearly that live Grafana access is unavailable on this environment (`BLOCKED` for live Grafana only), and continue all independent code, test, or local reproduction work.
 
 ### Set up GCX for terminal and agent access
 
@@ -32,11 +54,11 @@ The multiline examples use Bash. In PowerShell, run each command on one line and
 
 ### Stop and report when live access is unavailable
 
-For a task that requires live Grafana, stop only the Grafana-dependent work if GCX is unavailable, the Gymtrack context is missing, or an authenticated read fails from the agent's environment. Report the failed check, mark live Grafana verification as `BLOCKED`, and continue any independent work.
+For a task that requires live Grafana, stop only the Grafana-dependent work if MCP, GCX, and the `.env.dev`/`.env.prod` `GRAFANA_TOKEN` fallback are all unavailable or fail authentication from the agent's environment. Report the failed check, mark live Grafana verification as `BLOCKED`, and continue any independent work (code reading, local reproduction, tests, or fixes).
 
-> Live Grafana access is unavailable from my execution environment. I stopped the Grafana investigation. The failed check was [name the failed check].
+> Live Grafana access is unavailable from my execution environment (no Grafana MCP, GCX context, or working `GRAFANA_TOKEN` fallback). I marked live Grafana verification as `BLOCKED` and continued the independent work.
 
-The developer can set up GCX in the agent's environment and ask the agent to retry after an authenticated read succeeds. If the developer lacks stack access, they can request the appropriate role from a Gymtrack Grafana administrator.
+The developer can set up Grafana MCP, GCX, or a read-only `GRAFANA_TOKEN` in their gitignored env file and ask the agent to retry after an authenticated read succeeds. If the developer lacks stack access, they can request the appropriate role from a Gymtrack Grafana administrator.
 
 ### Developer browser workflow
 
@@ -187,27 +209,18 @@ Update the relevant documentation or issue when requested.
 
 ## 8. Observability baseline
 
-Read-only checks from a configured agent shell on 2026-12-01 used its saved context without loading either app env file. This inventory records what that session could see. Verify access and repeat discovery from your own session.
+Read-only checks on `2026-12-15` verified live access through local `mcp-grafana` (`2.7.0`), `gcx` (`1.9.1`), and the `.env.dev` / `.env.prod` `GRAFANA_TOKEN` API fallback against `https://mintkitchen2093.grafana.net`. Re-verify access and live signal presence in your own session before drawing conclusions.
 
 | Area | Verdict and evidence |
 | --- | --- |
-| Agent access | **PASS.** GCX 1.9.1 authenticated to `gymtrack`, listed 12 data sources, and queried Prometheus successfully. |
-| DEV API and DB transaction metrics | **PASS for historical sample presence.** A 24-hour lookback ending at `2026-12-01T13:16:33Z` found 28 HTTP request-counter series and 10 DB transaction histogram-count series. Both were labeled `service_name="gymtrack-api"` and `deployment_environment_name="development"`. The 15-minute API request increase query and the 5-minute p95 query had no matching results at that time. [HTTP series in Explore](https://mintkitchen2093.grafana.net/explore?panes=%7B%22gcx%22%3A%7B%22datasource%22%3A%22grafanacloud-prom%22%2C%22queries%22%3A%5B%7B%22datasource%22%3A%7B%22type%22%3A%22prometheus%22%2C%22uid%22%3A%22grafanacloud-prom%22%7D%2C%22editorMode%22%3A%22code%22%2C%22expr%22%3A%22count+by+%28service_name%2C+deployment_environment_name%29+%28present_over_time%28gymtrack_http_server_request_count_total%5B24h%5D%29%29%22%2C%22instant%22%3Afalse%2C%22intervalMs%22%3A1000%2C%22range%22%3Atrue%2C%22refId%22%3A%22A%22%7D%5D%2C%22range%22%3A%7B%22from%22%3A%222026-12-01T13%3A16%3A32Z%22%2C%22to%22%3A%222026-12-01T13%3A16%3A33Z%22%7D%7D%7D&schemaVersion=1) |
-| Logs, traces, and profiles | **BLOCKED for coverage.** Loki label discovery returned no labels and the 15-minute DEV stream query returned no results. Tempo returned zero traces from `12:16:33Z` to `13:16:33Z`. Pyroscope returned no profile types from `12:17:26Z` to `13:17:26Z`, all on the same date. Verify these signals against a known workload before diagnosing ingestion. |
-| PROD and environment separation | **BLOCKED.** The observed Gymtrack metrics and Operations dashboard environment option were DEV. The [API Grafana configuration](runtime-monitoring.md#app-configuration) excludes production. PROD service labels, release correlation, and application signal coverage still need live evidence. |
-| Dashboards and alerts | **PASS for discovery.** Operations and Supabase dashboards were readable. The `gymtrack-dev` group contained one notification test, UID `bg5dhv0iathj4e`, shown as firing. Application alert coverage and notification delivery still need verification. [Grafana alert rules](https://mintkitchen2093.grafana.net/alerting/list) |
-| Consumption and Supabase | **PASS for usage-source access.** `count(grafanacloud_instance_billable_usage)` returned one series at `13:16:33Z`. The main Prometheus source listed `supabase_usage_metrics_user_queries_total`. Per-project Supabase coverage and usage against limits remain unverified. [Billing/Usage](https://mintkitchen2093.grafana.net/d/1aaa5a53-a44e-4698-b14e-b177d4832885) |
-| Frontend, auth, tenancy, payments, and deployment signals | **BLOCKED for Grafana coverage.** The repository has [web telemetry instrumentation](../../apps/web/src/instrumentation-client.ts) and [pre-production monitoring](monitoring-preproduction.md). Verify the intended destination and active deployment before assuming related signals are in Grafana. |
-| Credential placement | **FAIL for least-privilege storage on the audited checkout.** Both ignored app env files contained a `GRAFANA_TOKEN` entry. GCX worked independently of them and a tracked repository search found no consumer of that variable. Where those copies exist, check external consumers before requesting cleanup authorization. |
-
-For the next baseline pass, use this order.
-
-1. Establish a known DEV workload and map its metrics, sanitized logs, and traces to the observed service, environment, and revision. Compare with the current exporter configuration and the [metrics queries above](#metrics).
-2. Identify the intended PROD telemetry path and its environment selectors. Verify separation with live evidence on an approved target. Check frontend, auth, tenancy, payment, and deployment coverage with privacy-safe queries.
-3. Inspect the existing dashboard queries, alert rules, and usage dashboards against verified telemetry. Record gaps and prioritize only the changes supported by evidence.
-4. Check for external use of the env-file token entries and record the credential cleanup decision. Report the baseline per area using the verdicts above and capture verified selectors and reusable queries in this guide.
-
-Keep the baseline read-only. Use the installed GCX tooling and observe existing workloads.
+| Agent access | **PASS.** Local `mcp-grafana` (83 tools), `gcx` (`gymtrack` context), and `GRAFANA_TOKEN` REST fallback all authenticated and listed 14 data sources. |
+| DEV API metrics, logs, and traces | **PASS.** Over a 30-day lookback ending `2026-12-15T14:50Z`, `grafanacloud-prom` had 511 `gymtrack_http_server_request_count_total` series (`service_name="gymtrack-api"`, `deployment_environment_name="development"`). `grafanacloud-logs` had structured `http.server.request.completed` logs with release SHA, DB timings, and trace IDs. `grafanacloud-traces` had live Tempo waterfalls including `db.transaction.*` and `db.operation.*` spans. Note: Loki enforces selective stream matchers (avoid catch-all `{service_name=~".+"}` and ranges > 24h). |
+| Profiles | **UNVERIFIED.** Pyroscope (`grafanacloud-profiles`) had no active profile data observed. |
+| PROD and environment separation | **BLOCKED for PROD data.** Zero Prometheus metrics, Loki logs, Tempo traces, or Supabase PROD scrape series were observed for `deployment_environment_name="production"` over the last 30 days. |
+| Dashboards, alerts, and synthetic monitoring | **PASS for discovery; GAP for checks.** 16 dashboards (including `gymtrack-operations` and `Supabase Project`) and alert rules (`gymtrack-dev-*`, `gymtrack-prod-*`) were readable. `Gymtrack DEV - Notification Test` (`bg5dhv0iathj4e`) remained `firing`. `.env.grafana-sm` authenticated (`gcx sm probes list` worked), but `gcx sm checks list` returned 0 scheduled checks. |
+| Consumption and Supabase | **PASS for DEV.** `grafanacloud-usage` returned `grafanacloud_instance_billable_usage` and `grafanacloud-prom` showed active DEV Supabase scrape job `integrations/supabase/3800146-metrics-endpoint-gymtrack-dev`. |
+| Web errors and browser tracing | **Covered in Sentry.** See [Sentry Agent Operations Guide](sentry-agent.md) (`gymtrack-y2` on `de.sentry.io`). |
+| Credential hygiene | **WARNING.** `GRAFANA_TOKEN` in ignored `.env.dev` and `.env.prod` matches the `gcx` service-account token (`sa-1-agent-`) with broad write permissions (682 permission keys). Keep it out of git/app runtime, and prefer a read-only viewer token when rotating. |
 
 ## Official references
 

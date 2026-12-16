@@ -20,4 +20,4 @@ Follow [REVIEW.md](../../../REVIEW.md) and [CODE-STANDARDS.md](../../../CODE-STA
 Emit both required blocks from [REVIEW.md](../../../REVIEW.md#required-review-output-format):
 
 1. **Code Verdict (`PASS` / `HOLD`):** exact reviewed source SHA, base SHA, and substantive findings (`HOLD` on `P0`–`P2` or acceptance-blocking `P3`).
-2. **Merge Checklist (`READY` / `BLOCKED`):** for feature MRs, exact-head GitHub Actions/Blacksmith CI green + GitLab status association on the selected pipeline; for `develop` -> `main` release MRs, [main-release-gate.md](../../../docs/production/main-release-gate.md#2-exact-mr-ci) evidence; plus complete MR evidence and independent human review (or explicit owner exception).
+2. **Merge Checklist (`READY` / `BLOCKED`):** for feature MRs, exact-head GitHub Actions (Avrea or Blacksmith) CI green + GitLab status association on the selected pipeline; for `develop` -> `main` release MRs, [main-release-gate.md](../../../docs/production/main-release-gate.md#2-exact-mr-ci) evidence; plus complete MR evidence and independent human review (or explicit owner exception).

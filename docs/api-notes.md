@@ -254,6 +254,46 @@ Owner-only routes (`Cache-Control: private, no-store`):
   planner chose the index for collector-filtered ledger pages and sorted every
   matching row instead of reading `payments_recorded_by_idx` in order. Ledger
   queries must not add that predicate. Measure with `pnpm perf:database`.
+- Cash-summary cost, measured locally with the dashboard profiles of
+  `pnpm perf:database` (disposable PostgreSQL 17, 2 vCPU, service level only,
+  20 warm requests per actor, so p95 is not the maximum). The `summaryRows`
+  statement spends 98 to 121 ms planning on every profile, from 4 to 100,000
+  payments. Execution grows with the rows read through the
+  `payments_staff_select` policy: Owner 7 ms (4 payments), 24 ms (10,000, 20%
+  recent), 115 ms (100,000, 10%), 12 ms (100,000, 0.5%) and 412 ms (50,000,
+  80%); the site-restricted and summary-only actors 18 to 66 ms, 230 to 260 ms,
+  30 ms and 820 to 945 ms. Cash-summary p95 stays below 1 s except for the
+  site-restricted actor on `recent_heavy` (1,073 ms); the complete dashboard
+  stays below 1.3 s warm with a single request in flight. These are measured
+  baseline costs, not an improvement: production code and `summaryRows` are
+  unchanged, and no tested SQL shape beat it end to end (seed-row group walk,
+  single materialized relation inlined or not, grouped single pass, merged
+  window reads; one to three runs per tier).
+  With 8 concurrent requests over the pool of 4 on `recent_heavy`, the Owner
+  workload completes all 40, while the admission deadline rejects 20 of 40
+  restricted, 20 of 40 summary-only, 9 of 40 single-tenant and 1 of 40
+  mixed-tenant requests (50 of 200, observed directly as `admission_deadline`
+  with later requests on the same pool still correct). The five failures of the
+  earlier local ladder were only inferred to be admission failures; these are
+  attributed from the captured cause. Hosted statement timeouts during BIND have
+  not been reproduced locally, so planner CPU, lock waits and contention remain
+  hypotheses for them.
+  A disposable-only run that removed the `membership_periods` EXISTS conjunct
+  from the policy cut planning and execution by roughly half. That is a
+  diagnostic upper bound only: the conjunct also enforces `periods.read`
+  visibility, and no secure equivalent has demonstrated the same gain.
+  Changing it is policy work with its own security review.
+- `payments.summary.read` alone is enough for the dashboard cash summary: the
+  second `payments_staff_select` branch grants it through a live
+  `site_assignments` row for `collected_site_id`, independent of
+  `periods.read`, `payments.read` and `payments.collect`. The benchmark's
+  summary-only role proves that no member or period details are returned.
+- PostgreSQL on the benchmark host (system tzdata) puts `Africa/Casablanca` at
+  UTC+0 from 2026-09-20, while Node's ICU data keeps UTC+1 until the 2027 Ramadan
+  window. The reporting boundaries come from PostgreSQL; the independent
+  calendar model agrees with it only outside that window, and boundary tests
+  avoid it. Check the tzdata of the database image before trusting site-local
+  dashboard dates there.
 - Cash receipts get their `id` from the API and are inserted without
   `RETURNING`, which would add the `app.payments` SELECT policies to the
   insert. The response uses the transaction time of the created period, which
@@ -284,7 +324,28 @@ Owner-only routes (`Cache-Control: private, no-store`):
   Unauthorized sections are omitted. A failed query produces a null section
   if the stream can continue. The API allows up to 2 seconds to acquire the
   transaction and applies transaction-local statement and lock timeouts of 5
-  and 2 seconds. The 8-second request budget also bounds drain waits. At expiry
+  and 2 seconds. One monotonic deadline starts at controller entry: the
+  8-second request budget covers admission, acquisition, identity binding,
+  the credential gate, scope resolution, sections, streaming and commit.
+  The transaction statement timeout is recomputed at binding as the smaller of
+  5 seconds and the time left before a 1-second cleanup reserve (a request
+  already past it does no database work), and inside its savepoint each
+  section caps its statements at 2 seconds per deadline list and 5 seconds for
+  the cash summary, again never past the cleanup reserve, and never 0. A
+  slow deadline list therefore cannot consume the cash summary's time and the
+  connection is not held past the request budget. A section that would start
+  with no budget left is null without opening a savepoint. The reserve covers
+  rollback to savepoint, the read-completion check, commit and the final write:
+  locally they finish within 14 ms under 8 concurrent requests, while hosted
+  traces put about 65 ms on each round trip (three statements of identity
+  binding, gate and scope took about 200 ms), so four round trips fit with
+  margin. Each section adds one `set_config` statement. Because PostgreSQL
+  applies `statement_timeout` to each statement separately, the remaining
+  budget is recomputed again before scope resolution and, for the Owner, after
+  staff-admin scope binding and before the cash-summary rows; another
+  `set_config` is sent only when that recomputed value is lower than the one
+  in force, so a healthy request adds no statement, and no further SQL starts
+  once the budget is gone or the request is cancelled. The deadline is checked again after every such `set_config` and after identity binding returns, so a slow round trip cannot let the next query start inside the cleanup reserve. The 8-second request budget also bounds drain waits. At expiry
   or disconnect, the API stops scheduling sections and lets in-flight SQL
   settle before releasing the transaction. If the deadline expires after
   headers, the API terminates the stream.

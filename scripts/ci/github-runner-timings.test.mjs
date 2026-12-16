@@ -61,10 +61,14 @@ test('classifies every supported runner label with its billed compute factor', (
     ['blacksmith-4vcpu-ubuntu-2604-arm', { blacksmith2VcpuMinutes: 2.5 }],
     ['avrea-ubuntu-24.04', { avrea2VcpuMinutes: 2, avreaEstimatedUsd: 0.008 }],
     ['avrea-ubuntu-latest', { avrea2VcpuMinutes: 2, avreaEstimatedUsd: 0.008 }],
+    ['avrea-ubuntu-24.04-1-vcpu', { avrea2VcpuMinutes: 1, avreaEstimatedUsd: 0.004 }],
+    ['avrea-ubuntu-latest-1-vcpu', { avrea2VcpuMinutes: 1, avreaEstimatedUsd: 0.004 }],
     ['avrea-ubuntu-24.04-2-vcpu', { avrea2VcpuMinutes: 2, avreaEstimatedUsd: 0.008 }],
     ['avrea-ubuntu-24.04-4-vcpu', { avrea2VcpuMinutes: 4, avreaEstimatedUsd: 0.016 }],
     ['avrea-ubuntu-latest-2-vcpu', { avrea2VcpuMinutes: 2, avreaEstimatedUsd: 0.008 }],
     ['avrea-ubuntu-latest-4-vcpu', { avrea2VcpuMinutes: 4, avreaEstimatedUsd: 0.016 }],
+    ['avrea-ubuntu-24.04-4-vcpu-8gb', { avrea2VcpuMinutes: 3, avreaEstimatedUsd: 0.012 }],
+    ['avrea-ubuntu-latest-4-vcpu-8gb', { avrea2VcpuMinutes: 3, avreaEstimatedUsd: 0.012 }],
   ];
   for (const [label, expected] of cases) {
     assert.deepEqual(
@@ -90,12 +94,26 @@ test('runner time rejects incomplete or unclassified job records', () => {
   assert.throws(() => runnerMinutes({ total_count: 1, jobs: [job(1, 'unknown')] }), /runner labels/);
   for (const label of [
     'avrea-ubuntu-22.04', 'avrea-ubuntu-24.04-8-vcpu', 'avrea-ubuntu-24.04-2-vcpu ',
-    'blacksmith-8vcpu-ubuntu-2604', 'ubuntu-24.04', 'macos-latest', '',
+    'avrea-ubuntu-24.04-4-vcpu-16gb', 'blacksmith-8vcpu-ubuntu-2604', 'ubuntu-24.04',
+    'macos-latest', '',
   ]) {
     assert.throws(() => runnerMinutes({ total_count: 1, jobs: [job(1, label)] }), /runner labels/, label);
   }
   assert.throws(() => runnerMinutes({ total_count: 1, jobs: [timed(1, 'ubuntu-latest', -60)] }), /start\/end times/);
   assert.deepEqual(runnerMinutes({ total_count: 1, jobs: [timed(1, 'ubuntu-latest', 60, 'skipped')] }), zero);
+  for (const unstarted of [
+    { ...job(1, 'ubuntu-latest', 'cancelled'), labels: [], started_at: null, completed_at: null },
+    { ...job(1, 'ubuntu-latest', 'cancelled'), labels: ['ubuntu-latest'], started_at: null, completed_at: null },
+    { ...job(1, 'ubuntu-latest', 'cancelled'), started_at: completed_at, completed_at: started_at },
+    { ...job(1, 'ubuntu-latest', 'cancelled'), started_at: 'invalid', completed_at: 'invalid' },
+    { id: 1, status: 'completed', conclusion: 'cancelled', labels: [], started_at: null, completed_at: null },
+  ]) {
+    assert.deepEqual(runnerMinutes({ total_count: 1, jobs: [unstarted] }), zero);
+  }
+  assert.deepEqual(
+    runnerMinutes({ total_count: 1, jobs: [timed(1, 'ubuntu-latest', 60, 'cancelled')] }),
+    { ...zero, githubMinutes: 1, githubEstimatedUsd: 0.006 },
+  );
   const pending = { ...job(1, 'ubuntu-latest'), status: 'in_progress' };
   assert.throws(() => runnerMinutes({ total_count: 1, jobs: [pending] }), /completed jobs/);
   const multiLabel = { ...job(1, 'ubuntu-latest'), labels: ['ubuntu-latest', 'self-hosted'] };

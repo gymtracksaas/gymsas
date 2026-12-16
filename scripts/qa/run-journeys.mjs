@@ -5,7 +5,7 @@ import { dirname, join, resolve } from 'node:path';
 import { createServer } from 'node:net';
 import { fileURLToPath } from 'node:url';
 import { chromium } from '@playwright/test';
-import { assertJourneyCleanup, assertJourneySelection, completeJourney, failedJourneyExit, summarize } from './journey-results.mjs';
+import { assertJourneyCleanup, assertJourneySelection, completeJourney, failedJourneyExit, parseBalancedShardRequest, planBalancedShard, summarize } from './journey-results.mjs';
 import { pnpmPath } from './pnpm-path.mjs';
 import { journeyEnvironment } from './journey-environment.mjs';
 import { buildInputs, prepareBuild } from './build-provenance.mjs';
@@ -181,9 +181,11 @@ process.on('SIGTERM', onSignal);
 process.on('SIGINT', onSignal);
 try {
   const project = args.some(arg => arg === '--project' || arg.startsWith('--project=')) ? [] : ['--project=chromium-member-permissions'];
-  const playwright = ['exec', 'playwright', 'test', '--config', join(root, 'playwright.config.ts'), ...project, ...args];
+  const balancedShard = parseBalancedShardRequest(args, selectedFiles);
+  const listArgs = balancedShard ? balancedShard.remainingArgs : args;
+  const playwrightList = ['exec', 'playwright', 'test', '--config', join(root, 'playwright.config.ts'), ...project, ...listArgs];
   const selectionPath = join(output, 'selection.json');
-  const selectionExit = await run([...playwright, '--list', '--reporter=json'], root, 'selection.log', { ...env, PLAYWRIGHT_JSON_OUTPUT_FILE: selectionPath });
+  const selectionExit = await run([...playwrightList, '--list', '--reporter=json'], root, 'selection.log', { ...env, PLAYWRIGHT_JSON_OUTPUT_FILE: selectionPath });
   if (selectionExit) {
     manifest.exitCode = selectionExit;
     throw new Error(`Playwright selection failed (${selectionExit}); see selection.log.`);
@@ -193,6 +195,13 @@ try {
   const runnable = listed.tests.filter(test => (test.expectedStatus ?? 'passed') === 'passed');
   if (listed.errors.length || !runnable.length) throw new Error('Playwright selection did not discover runnable cases.');
   if (proofPreflight && (runnable.length !== 1 || listed.tests.length !== 1)) throw new Error('Regression proof requires exactly one runnable Playwright case.');
+  let playwright = ['exec', 'playwright', 'test', '--config', join(root, 'playwright.config.ts'), ...project, ...args];
+  if (balancedShard) {
+    const plan = planBalancedShard(runnable, balancedShard.index, balancedShard.total);
+    if (!plan.files.length) throw new Error(`Balanced shard ${balancedShard.index}/${balancedShard.total} selected no files.`);
+    manifest.shard = { index: balancedShard.index, total: balancedShard.total, files: plan.files };
+    playwright = ['exec', 'playwright', 'test', '--config', join(root, 'playwright.config.ts'), ...project, ...balancedShard.remainingArgs, ...plan.patterns];
+  }
   const selected = new Set(runnable.map(test => resolve(selection.config.rootDir, test.file)));
   const missing = selectedFiles.filter(file => !selected.has(file));
   if (missing.length) throw new Error(`No runnable Playwright cases discovered in selected file(s): ${missing.join(', ')}`);

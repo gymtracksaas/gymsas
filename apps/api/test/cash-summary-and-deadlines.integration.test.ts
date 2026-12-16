@@ -11,7 +11,8 @@ import { vi } from 'vitest';
 import { CredentialGateService } from '../src/auth/credential-gate.service.js';
 import type { INestApplication } from '@nestjs/common';
 import { Test } from '@nestjs/testing';
-import { sql } from 'drizzle-orm';
+import { sql, type SQL } from 'drizzle-orm';
+import { PgDialect } from 'drizzle-orm/pg-core';
 
 import { RbacRolloutState } from '../src/authorization/rbac-rollout.js';
 import { SupabaseJwtGuard } from '../src/auth/supabase-jwt.guard.js';
@@ -580,9 +581,10 @@ describe('dashboard overview', () => {
     const seen = vi.spyOn(financial, 'readSummary').mockImplementationOnce(async (tx, scope) => {
       const [state] = await tx.execute(sql`
         SELECT pg_backend_pid() AS pid,
-          current_setting('gymtrack.auth_user_id') AS identity
+          current_setting('gymtrack.auth_user_id') AS identity,
+          current_setting('statement_timeout') AS statement
       `);
-      expect(state).toEqual({ pid: initial.pid, identity: uForeign });
+      expect(state).toEqual({ pid: initial.pid, identity: uForeign, statement: '5s' });
       return readSummary(tx, scope);
     });
     try {
@@ -609,7 +611,7 @@ describe('dashboard overview', () => {
           SELECT current_setting('statement_timeout') AS statement,
             current_setting('lock_timeout') AS lock
         `);
-        expect(settings).toEqual({ statement: '5s', lock: '2s' });
+        expect(settings).toEqual({ statement: '2s', lock: '2s' });
         try {
           await tx.execute(sql`SELECT pg_sleep(10)`);
         } catch (error) {
@@ -833,21 +835,127 @@ describe('dashboard overview', () => {
     },
   );
 
-  it('keeps sibling queries usable after a section fails in PostgreSQL', async () => {
-    const deadlines = vi.spyOn(app.get(MembershipDeadlinesService), 'readPage')
+  it('keeps sibling queries usable after a section fails and caps the cash summary at the remaining request budget', async () => {
+    const initial = await runtimeState();
+    const deadlineService = app.get(MembershipDeadlinesService);
+    const readPage = deadlineService.readPage.bind(deadlineService);
+    const deadlines = vi.spyOn(deadlineService, 'readPage')
       .mockImplementationOnce(async (tx) => {
+        await tx.execute(sql`SELECT pg_sleep(1.5)`);
         await tx.execute(sql`SELECT 1 / 0`);
         throw new Error('Expected PostgreSQL to reject the query');
+      })
+      .mockImplementationOnce(async (tx, ...rest) => {
+        await tx.execute(sql`SELECT pg_sleep(1.5)`);
+        return readPage(tx, ...rest);
       });
+    const cashTimeout = vi.fn();
+    const summary = vi.spyOn(app.get(FinancialReadService), 'readSummary').mockImplementationOnce(async (tx) => {
+      const [settings] = await tx.execute<{ statement: string }>(sql`SELECT current_setting('statement_timeout') AS statement`);
+      cashTimeout(Number.parseInt(settings?.statement ?? '', 10));
+      await tx.execute(sql`SELECT pg_sleep(10)`);
+      throw new Error('Expected statement timeout');
+    });
     try {
       const overview = await api(app, 'owner').get('/dashboard-overview').expect(200);
       const sections = overviewSections(overview.text);
       expect(sections.upcoming).toBeNull();
       expect(sections.expired).toMatchObject({ items: expect.any(Array), hasMore: expect.any(Boolean) });
-      expect(sections.summary).toHaveProperty('today');
+      expect(sections.summary).toBeNull();
+      const [cashMs] = cashTimeout.mock.calls[0] as [number];
+      expect(cashMs).toBeGreaterThan(3_000);
+      expect(cashMs).toBeLessThan(5_000);
+      deadlines.mockRestore();
+      summary.mockRestore();
+      await expectHealthyNextRequest(initial);
     } finally {
       deadlines.mockRestore();
+      summary.mockRestore();
     }
+  });
+
+  it.each([
+    { binding: 'consumes most of', elapsedMs: 6_000, rearmMs: 0, cancel: false },
+    { binding: 'exhausts', elapsedMs: 7_000, rearmMs: 0, cancel: false },
+    { binding: 'leaves 50 ms and the re-arm spends the rest of', elapsedMs: 6_950, rearmMs: 100, cancel: false },
+    { binding: 'is cancelled while re-arming after spending part of', elapsedMs: 3_000, rearmMs: 0, cancel: true },
+  ])('rechecks the request budget after Owner binding $binding it, before the cash-summary rows', async ({ elapsedMs, rearmMs, cancel }) => {
+    const initial = await runtimeState();
+    let clock = performance.now();
+    const now = vi.spyOn(performance, 'now').mockImplementation(() => clock);
+    const deadline = new AbortController();
+    const timeout = AbortSignal.timeout.bind(AbortSignal);
+    const timeouts = vi.spyOn(AbortSignal, 'timeout').mockImplementation((ms) => (ms === 8_000 ? deadline.signal : timeout(ms)));
+    const dialect = new PgDialect();
+    const statements: string[] = [];
+    let rowsTimeout: string | undefined;
+    const financial = app.get(FinancialReadService);
+    const readSummary = financial.readSummary.bind(financial);
+    const summary = vi.spyOn(financial, 'readSummary').mockImplementationOnce(async (tx, scope, beforeRows) => {
+      const observed = new Proxy(tx, {
+        get(target, key, receiver) {
+          if (key !== 'execute') return Reflect.get(target, key, receiver);
+          return async (query: SQL) => {
+            const binding = dialect.sqlToQuery(query).sql.includes('staff_admin_organization_id');
+            statements.push(binding ? 'bind' : 'rows');
+            const result = await target.execute(query);
+            if (binding) clock += elapsedMs;
+            return result;
+          };
+        },
+      });
+      const result = await readSummary(observed, scope, async () => {
+        const pending = beforeRows?.();
+        if (cancel) deadline.abort(new DOMException('Dashboard deadline', 'TimeoutError'));
+        clock += rearmMs;
+        await pending;
+      });
+      const [settings] = await tx.execute<{ statement: string }>(sql`SELECT current_setting('statement_timeout') AS statement`);
+      rowsTimeout = settings?.statement;
+      return result;
+    });
+    try {
+      const overview = await api(app, 'owner').get('/dashboard-overview').then((result) => result, (error: unknown) => error);
+      now.mockRestore();
+      timeouts.mockRestore();
+      summary.mockRestore();
+      if (cancel) {
+        expect(overview).toMatchObject({ code: 'ECONNRESET' });
+        expect(statements).toEqual(['bind']);
+      } else {
+        const sections = overviewSections((overview as { text: string }).text);
+        for (const view of ['upcoming', 'expired'] as const) {
+          const page = await api(app, 'owner').get(`/membership-deadlines?view=${view}&limit=6`).expect(200);
+          expect(sections[view]).toEqual(page.body);
+        }
+        if (elapsedMs + rearmMs >= 7_000) {
+          expect(statements).toEqual(['bind']);
+          expect(sections.summary).toBeNull();
+        } else {
+          expect(statements).toEqual(['bind', 'rows']);
+          expect(rowsTimeout).toBe('1s');
+          const cash = await api(app, 'owner').get('/payments/summary').expect(200);
+          expect(sections.summary).toEqual(cash.body);
+        }
+      }
+      await expectHealthyNextRequest(initial);
+    } finally {
+      now.mockRestore();
+      timeouts.mockRestore();
+      summary.mockRestore();
+    }
+  });
+
+  it('binds the transaction statement timeout to the request deadline and refuses an expired one', async () => {
+    const budget = { acquisitionTimeoutMs: 2_000, statementTimeoutMs: 5_000, lockTimeoutMs: 2_000, signal: new AbortController().signal };
+    const [bounded] = await database.withIdentity(atlasOwner, (tx) => tx.execute<{ statement: string }>(
+      sql`SELECT current_setting('statement_timeout') AS statement`,
+    ), undefined, { ...budget, deadline: performance.now() + 1_500 });
+    expect(Number.parseInt(bounded?.statement ?? '', 10)).toBeLessThanOrEqual(1_500);
+    const work = vi.fn();
+    await expect(database.withIdentity(atlasOwner, work, undefined, { ...budget, deadline: 0 }))
+      .rejects.toMatchObject({ code: 'ETIMEDOUT' });
+    expect(work).not.toHaveBeenCalled();
   });
 
   it('denies a foreign organization before entering any section', async () => {

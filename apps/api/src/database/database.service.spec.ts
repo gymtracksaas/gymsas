@@ -180,6 +180,27 @@ it('abandons a queued identity read before binding and skips late work', async (
   }
 });
 
+it('refuses the first query when identity binding spends the rest of the request deadline', async () => {
+  let clock = 1_000;
+  const now = vi.spyOn(performance, 'now').mockImplementation(() => clock);
+  try {
+    const service = Object.create(DatabaseService.prototype) as DatabaseService;
+    const execute = vi.fn(async () => {
+      clock += 200;
+      return [];
+    });
+    const work = vi.fn();
+    Object.assign(service, { readDb: { transaction: async (callback: (tx: object) => Promise<void>) => callback({ execute }) } });
+    await expect(service.withIdentity('user', work, undefined, {
+      acquisitionTimeoutMs: 2_000, statementTimeoutMs: 5_000, lockTimeoutMs: 2_000, signal: new AbortController().signal, deadline: 1_150,
+    })).rejects.toMatchObject({ code: 'ETIMEDOUT' });
+    expect(execute).toHaveBeenCalledOnce();
+    expect(work).not.toHaveBeenCalled();
+  } finally {
+    now.mockRestore();
+  }
+});
+
 it('expires excess multi-gym reads outside the driver and admits fresh work after recovery', async () => {
   vi.useFakeTimers();
   try {

@@ -19,7 +19,7 @@ simulated in the two recovery tests; the application routes and API are real.
 
 This suite exercises existing application behavior. For disposable full-stack
 execution and recordings, start with the [native journey quickstart](#native-windows-and-agent-quickstart).
-The full GitHub validation profile runs focused anonymous-access smoke on Member shard 3 (shard 2 in two-shard mode). Protected `main` uses the CircleCI workflow described in [CI/CD](../../docs/ci-cd.md).
+The full GitHub validation profile runs focused anonymous-access smoke on Member shard 3 (shard 2 in two-shard mode), and `scripts/qa/run-journeys.mjs` partitions Member spec files across shards by duration weight (offsetting the smoke/lint shard) while keeping exact `expected-ids.json` union parity. Protected `main` uses the CircleCI workflow described in [CI/CD](../../docs/ci-cd.md).
 
 ## Service-free preparation
 

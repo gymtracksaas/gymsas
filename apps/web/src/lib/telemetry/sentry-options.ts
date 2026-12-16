@@ -40,17 +40,23 @@ function safeOrigin(appOrigin: string | undefined) {
   }
 }
 
-export function routeTemplate(input: string | undefined, appOrigin?: string): string {
+function decodedSegments(path: string) {
+  try { return path.split("/").slice(1).map((segment) => decodeURIComponent(segment)); }
+  catch { return undefined; }
+}
+
+export function routeTemplate(input: string | undefined, appOrigin?: string, currentHref?: string): string {
   if (!input) return "unknown_route";
   if (knownRouteNames.has(input)) return input;
   const origin = safeOrigin(appOrigin);
   if (!origin) return "unknown_route";
   let url: URL;
-  try { url = new URL(input, origin); }
+  try { url = new URL(input, currentHref && new URL(currentHref).origin === origin ? currentHref : origin); }
   catch { return "unknown_route"; }
   if (url.origin !== origin) return "external_request";
   const path = url.pathname.length > 1 ? url.pathname.replace(/\/+$/, "") : url.pathname;
-  const segments = path.split("/").slice(1);
+  const segments = decodedSegments(path);
+  if (!segments) return "unknown_route";
   const match = compiledRoutes.find((route) => route.length === segments.length &&
     route.every((part, index) => part.startsWith("[") ? segments[index] !== "" : part === segments[index]));
   return match ? `/${match.join("/")}` : "unknown_route";
@@ -170,12 +176,12 @@ function spanOp(span: StreamedSpanJSON) {
   return typeof op === "string" && /^[a-z][a-z0-9._-]{0,63}$/.test(op) ? op : "default";
 }
 
-function scrubSpanName(span: StreamedSpanJSON, op: string, appOrigin: string | undefined) {
+function scrubSpanName(span: StreamedSpanJSON, op: string, appOrigin: string | undefined, currentHref: string | undefined) {
   if (segmentOps.has(op)) return knownRouteNames.has(span.name) ? span.name : "unknown_route";
   if (op === "http.client") {
     const method = span.attributes["http.request.method"];
     const url = span.attributes["url.full"];
-    return typeof method === "string" && httpMethods.has(method) ? `${method} ${routeTemplate(typeof url === "string" ? url : undefined, appOrigin)}` : "unknown_request";
+    return typeof method === "string" && httpMethods.has(method) ? `${method} ${routeTemplate(typeof url === "string" ? url : undefined, appOrigin, currentHref)}` : "unknown_request";
   }
   return op;
 }
@@ -210,6 +216,7 @@ export function scrubSpan(span: StreamedSpanJSON): StreamedSpanJSON {
 
 function scrubSpanFields(span: StreamedSpanJSON): StreamedSpanJSON {
   const appOrigin = typeof location === "undefined" ? undefined : location.origin;
+  const currentHref = typeof location === "undefined" ? undefined : location.href;
   const op = spanOp(span);
   const attributes: Record<string, unknown> = {};
   for (const [key, raw] of Object.entries(span.attributes)) {
@@ -226,7 +233,7 @@ function scrubSpanFields(span: StreamedSpanJSON): StreamedSpanJSON {
     trace_id: traceIdPattern.test(span.trace_id) ? span.trace_id : "0".repeat(32),
     span_id: spanIdPattern.test(span.span_id) ? span.span_id : "0".repeat(16),
     ...span.parent_span_id && spanIdPattern.test(span.parent_span_id) && { parent_span_id: span.parent_span_id },
-    name: scrubSpanName(span, op, appOrigin),
+    name: scrubSpanName(span, op, appOrigin, currentHref),
     start_timestamp: span.start_timestamp,
     end_timestamp: span.end_timestamp,
     status: span.status === "error" ? "error" : "ok",
