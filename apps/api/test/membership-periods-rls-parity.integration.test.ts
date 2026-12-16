@@ -178,10 +178,13 @@ const actors: Record<string, string> = {
 };
 
 let harness: CustomerPostgresHarness | undefined;
-let admin: CustomerPostgresHarness['admin'];
+const previousPolicyVersion = '20261216013713';
+const candidatePolicyVersion = '20261216174345';
+const fixtureTime = new Date(Date.now() - 60_000);
+const gateExpiry = new Date(fixtureTime.getTime() + 72 * 3_600_000);
 let database: DatabaseService;
 
-async function seedFixture() {
+async function seedFixture(admin: CustomerPostgresHarness['admin']) {
   await admin`INSERT INTO auth.users VALUES
     (${uPeriodsRead}), (${uPeriodsReadRevokedAssignment}), (${uPeriodsReadRevokedMembership}),
     (${uPaymentsCollect}), (${uPaymentsReadOnly}), (${uSummaryOnly}),
@@ -200,7 +203,7 @@ async function seedFixture() {
   await admin`INSERT INTO app.staff_memberships(id, organization_id, auth_user_id, role, custom_role_id, revoked_at) VALUES
     (${mPeriodsRead}, ${atlas}, ${uPeriodsRead}, NULL, ${rolePeriodsRead}, NULL),
     (${mPeriodsReadRevokedAssignment}, ${atlas}, ${uPeriodsReadRevokedAssignment}, NULL, ${rolePeriodsRead}, NULL),
-    (${mPeriodsReadRevokedMembership}, ${atlas}, ${uPeriodsReadRevokedMembership}, NULL, ${rolePeriodsRead}, now()),
+    (${mPeriodsReadRevokedMembership}, ${atlas}, ${uPeriodsReadRevokedMembership}, NULL, ${rolePeriodsRead}, ${fixtureTime}),
     (${mPaymentsCollect}, ${atlas}, ${uPaymentsCollect}, NULL, ${rolePaymentsCollect}, NULL),
     (${mPaymentsReadOnly}, ${atlas}, ${uPaymentsReadOnly}, NULL, ${rolePaymentsRead}, NULL),
     (${mSummaryOnly}, ${atlas}, ${uSummaryOnly}, NULL, ${roleSummaryOnly}, NULL),
@@ -210,19 +213,19 @@ async function seedFixture() {
     (${mGatedManager}, ${atlas}, ${uGatedManager}, 'manager', NULL, NULL)`;
   await admin`INSERT INTO app.site_assignments(id, organization_id, staff_membership_id, site_id, revoked_at) VALUES
     (${aPeriodsRead}, ${atlas}, ${mPeriodsRead}, ${atlasOne}, NULL),
-    (${aPeriodsReadRevoked}, ${atlas}, ${mPeriodsReadRevokedAssignment}, ${atlasOne}, now()),
+    (${aPeriodsReadRevoked}, ${atlas}, ${mPeriodsReadRevokedAssignment}, ${atlasOne}, ${fixtureTime}),
     (${aPeriodsReadRevokedMembership}, ${atlas}, ${mPeriodsReadRevokedMembership}, ${atlasOne}, NULL),
     (${aPaymentsCollect}, ${atlas}, ${mPaymentsCollect}, ${atlasTwo}, NULL),
     (${aPaymentsReadOnly}, ${atlas}, ${mPaymentsReadOnly}, ${atlasOne}, NULL),
     (${aSummaryOnly}, ${atlas}, ${mSummaryOnly}, ${atlasOne}, NULL),
-    (${aRevokedAssignmentManager}, ${atlas}, ${mRevokedAssignmentManager}, ${atlasOne}, now()),
+    (${aRevokedAssignmentManager}, ${atlas}, ${mRevokedAssignmentManager}, ${atlasOne}, ${fixtureTime}),
     (${aRevokedManager}, ${atlas}, ${id(35)}, ${atlasOne}, NULL),
     (${aPeriodsBothSites}, ${atlas}, ${mPeriodsBothSites}, ${atlasOne}, NULL),
     (${aPeriodsBothSitesTwo}, ${atlas}, ${mPeriodsBothSites}, ${atlasTwo}, NULL),
     (${aGatedManager}, ${atlas}, ${mGatedManager}, ${atlasOne}, NULL)`;
   await admin`INSERT INTO private.credential_gates(
       auth_user_id, generation, state, organization_id, issued_at, expires_at, invalid_before)
-    VALUES (${uGatedManager}, 1, 'change_required', ${atlas}, now(), now() + interval '72 hours', now())`;
+    VALUES (${uGatedManager}, 1, 'change_required', ${atlas}, ${fixtureTime}, ${gateExpiry}, ${fixtureTime})`;
   await admin`INSERT INTO app.membership_periods(id, organization_id, site_id, customer_id, membership_id,
       starts_on, ends_on_exclusive, due_date, price_minor, status) VALUES
     (${periodAtlasOne}, ${atlas}, ${atlasOne}, ${id(50)}, ${id(70)}, '2026-10-01', '2026-11-01', '2026-10-01', 25000, 'expected'),
@@ -231,11 +234,11 @@ async function seedFixture() {
     (${periodSuspended}, ${suspendedOrg}, ${suspendedSite}, ${id(53)}, ${id(73)}, '2026-10-01', '2026-11-01', '2026-10-01', 25000, 'expected')`;
   await admin`INSERT INTO app.payments(id, organization_id, membership_period_id, amount_minor,
       received_at, recorded_at, recorded_by_auth_user_id, collected_site_id) VALUES
-    (${paymentAtlasOne}, ${atlas}, ${periodAtlasOne}, 25000, now(), now(), ${atlasOwner}, ${atlasOne}),
-    (${paymentAtlasTwo}, ${atlas}, ${periodAtlasTwo}, 25000, now(), now(), ${atlasManager}, ${atlasOne}),
-    (${paymentAtlasTwoX}, ${atlas}, ${periodAtlasTwo}, 25000, now(), now(), ${atlasOwner}, ${atlasTwo}),
-    (${paymentRif}, ${rif}, ${periodRif}, 25000, now(), now(), ${uRifOwner}, ${rifOnly}),
-    (${paymentSuspended}, ${suspendedOrg}, ${periodSuspended}, 25000, now(), now(), ${suspendedOwner}, ${suspendedSite})`;
+    (${paymentAtlasOne}, ${atlas}, ${periodAtlasOne}, 25000, ${fixtureTime}, ${fixtureTime}, ${atlasOwner}, ${atlasOne}),
+    (${paymentAtlasTwo}, ${atlas}, ${periodAtlasTwo}, 25000, ${fixtureTime}, ${fixtureTime}, ${atlasManager}, ${atlasOne}),
+    (${paymentAtlasTwoX}, ${atlas}, ${periodAtlasTwo}, 25000, ${fixtureTime}, ${fixtureTime}, ${atlasOwner}, ${atlasTwo}),
+    (${paymentRif}, ${rif}, ${periodRif}, 25000, ${fixtureTime}, ${fixtureTime}, ${uRifOwner}, ${rifOnly}),
+    (${paymentSuspended}, ${suspendedOrg}, ${periodSuspended}, 25000, ${fixtureTime}, ${fixtureTime}, ${suspendedOwner}, ${suspendedSite})`;
   await admin`INSERT INTO app.period_settlements(id, organization_id, membership_period_id, payment_id) VALUES
     (${settlementAtlasOne}, ${atlas}, ${periodAtlasOne}, ${paymentAtlasOne}),
     (${settlementAtlasTwo}, ${atlas}, ${periodAtlasTwo}, ${paymentAtlasTwo}),
@@ -245,8 +248,8 @@ async function seedFixture() {
     VALUES (${reversalAtlasTwo}, ${atlas}, ${paymentAtlasTwo}, ${atlasOwner}, 'Synthetic correction')`;
 }
 
-async function visibleRows(authUserId: string) {
-  return database.withIdentity(authUserId, async (tx) => {
+async function visibleRows(authUserId: string, runtime = database) {
+  return runtime.withIdentity(authUserId, async (tx) => {
     const result: Record<VisibleTable, string[]> = {
       membership_periods: [],
       payments: [],
@@ -261,39 +264,18 @@ async function visibleRows(authUserId: string) {
   });
 }
 
-async function visibilityMismatches() {
-  const mismatches: string[] = [];
+async function visibilityMatrix(runtime: DatabaseService) {
+  const observed: Record<string, Awaited<ReturnType<typeof visibleRows>>> = {};
   for (const [actorName, authUserId] of Object.entries(actors)) {
-    const actual = await visibleRows(authUserId);
-    const expected = expectedVisibility[actorName];
-    for (const table of Object.keys(tables) as VisibleTable[]) {
-      if (JSON.stringify(actual[table]) !== JSON.stringify(expected[table])) {
-        mismatches.push(`${actorName} ${table}: expected ${JSON.stringify(expected[table])}, got ${JSON.stringify(actual[table])}`);
-      }
-    }
+    observed[actorName] = await visibleRows(authUserId, runtime);
   }
-  return mismatches;
-}
-
-async function policyExpression() {
-  const [row] = await admin<{ qual: string | null }[]>`
-    SELECT pg_get_expr(polqual, polrelid) AS qual
-    FROM pg_policy
-    WHERE polrelid = 'app.membership_periods'::regclass
-      AND polname = 'membership_periods_staff_select'`;
-  if (!row?.qual) throw new Error('Missing membership_periods_staff_select policy');
-  return row.qual;
-}
-
-async function replacePolicy(expression: string) {
-  await admin.unsafe(`ALTER POLICY membership_periods_staff_select ON app.membership_periods USING (${expression})`);
+  return observed;
 }
 
 beforeAll(async () => {
   harness = await startCustomerPostgres({ isolation: 'template' });
-  admin = harness.admin;
   database = harness.database;
-  await seedFixture();
+  await seedFixture(harness.admin);
 }, 180_000);
 
 afterAll(async () => {
@@ -301,7 +283,7 @@ afterAll(async () => {
 });
 
 it('keeps the exact membership-period visibility matrix for every actor and table', async () => {
-  expect(await visibilityMismatches()).toEqual([]);
+  expect(await visibilityMatrix(database)).toEqual(expectedVisibility);
   expect(await visibleRows(atlasOwner)).not.toEqual(await visibleRows(''));
   expect(await visibleRows(platformOnly)).toEqual(allEmpty);
   const platformRows = await database.withIdentity(platformOnly, (tx) =>
@@ -327,21 +309,85 @@ it('keeps identity transaction-local across tenants sharing one runtime connecti
   expect((await visibleRows(uPeriodsReadRevokedMembership)).membership_periods).toEqual([]);
   expect((await visibleRows(atlasOwner)).membership_periods).toEqual([periodAtlasOne, periodAtlasTwo]);
   expect((await visibleRows('')).membership_periods).toEqual([]);
-  const outsideTransaction = await database.db.execute<{ id: string }>(
-    sql`SELECT id FROM app.membership_periods ORDER BY id`,
-  );
-  expect(outsideTransaction).toEqual([]);
+  const backendIdentity = (actor: string) => database.withIdentity(actor, async (tx) => {
+    const [identity] = await tx.execute<{ pid: number; actor: string | null; periods: string[] }>(sql`
+      SELECT pg_backend_pid() AS pid,
+        NULLIF(current_setting('gymtrack.auth_user_id', true), '') AS actor,
+        ARRAY(SELECT id::text FROM app.membership_periods ORDER BY id) AS periods
+    `);
+    return identity;
+  });
+  const first = await backendIdentity(dualUser);
+  const second = await backendIdentity(atlasOwner);
+  const [outside] = await database.db.execute<{ pid: number; actor: string | null; visible: boolean }>(sql`
+    SELECT pg_backend_pid() AS pid,
+      NULLIF(current_setting('gymtrack.auth_user_id', true), '') AS actor,
+      EXISTS (SELECT 1 FROM app.membership_periods) AS visible
+  `);
+  expect(first).toMatchObject({ actor: dualUser, periods: [periodAtlasOne, periodRif] });
+  expect(first?.pid).toBeGreaterThan(0);
+  expect(second).toEqual({
+    pid: first?.pid, actor: atlasOwner, periods: [periodAtlasOne, periodAtlasTwo],
+  });
+  expect(outside).toEqual({ pid: first?.pid, actor: null, visible: false });
 });
 
+async function visibilityAtMigration(throughVersion: string) {
+  const isolated = await startCustomerPostgres({ isolation: 'cluster', throughVersion });
+  try {
+    await seedFixture(isolated.admin);
+    return await visibilityMatrix(isolated.database);
+  } finally {
+    await isolated.close();
+  }
+}
+
+it('keeps permitted rows unchanged across the membership-period policy migration', async () => {
+  const previousRows = await visibilityAtMigration(previousPolicyVersion);
+  const candidateRows = await visibilityAtMigration(candidatePolicyVersion);
+  expect(previousRows).toEqual(expectedVisibility);
+  expect(candidateRows).toEqual(previousRows);
+}, 180_000);
+
+async function visibilityMismatches() {
+  const mismatches: string[] = [];
+  const matrix = await visibilityMatrix(database);
+  for (const [actorName, actual] of Object.entries(matrix)) {
+    const expected = expectedVisibility[actorName];
+    for (const table of Object.keys(tables) as VisibleTable[]) {
+      if (JSON.stringify(actual[table]) !== JSON.stringify(expected[table])) {
+        mismatches.push(`${actorName} ${table}: expected ${JSON.stringify(expected[table])}, got ${JSON.stringify(actual[table])}`);
+      }
+    }
+  }
+  return mismatches;
+}
+
+async function policyExpression(admin: CustomerPostgresHarness['admin']) {
+  const [row] = await admin<{ qual: string | null }[]>`
+    SELECT pg_get_expr(polqual, polrelid) AS qual
+    FROM pg_policy
+    WHERE polrelid = 'app.membership_periods'::regclass
+      AND polname = 'membership_periods_staff_select'`;
+  if (!row?.qual) throw new Error('Missing membership_periods_staff_select policy');
+  return row.qual;
+}
+
+async function replacePolicy(admin: CustomerPostgresHarness['admin'], expression: string) {
+  await admin.unsafe(`ALTER POLICY membership_periods_staff_select ON app.membership_periods USING (${expression})`);
+}
+
 it('detects a deliberately weakened policy predicate', async () => {
-  const original = await policyExpression();
-  await replacePolicy('true');
+  if (!harness) throw new Error('Candidate policy harness was not initialized');
+  const { admin } = harness;
+  const original = await policyExpression(admin);
+  await replacePolicy(admin, 'true');
   try {
     const mismatches = await visibilityMismatches();
     expect(mismatches.some((mismatch) => mismatch.startsWith('revoked assignment manager membership_periods:'))).toBe(true);
     expect(mismatches.some((mismatch) => mismatch.startsWith('summary only site one membership_periods:'))).toBe(true);
   } finally {
-    await replacePolicy(original);
+    await replacePolicy(admin, original);
   }
   expect(await visibilityMismatches()).toEqual([]);
 });

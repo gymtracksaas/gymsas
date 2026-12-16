@@ -598,7 +598,27 @@ describe('database performance baseline', () => {
       const financialContention = await measureContention(harness, mode);
       const measurements = await measureWarm(harness);
       const cold = await measureCold(harness);
-      const drivers = process.env.GYMTRACK_PERF_DRIVERS === '0' ? {} : await compareDrivers(harness, scale);
+      const drivers = process.env.GYMTRACK_PERF_DRIVERS === '0' ? {} : await compareDrivers(harness, scale, (evidence) => {
+        const revision = process.env.GYMTRACK_PERF_REVISION;
+        const report = {
+          status: 'failed',
+          revision: revision && /^[a-f0-9]{7,64}$/i.test(revision) ? revision : null,
+          anchor: anchor.toISOString(),
+          mode,
+          drivers: evidence,
+        };
+        const json = `${JSON.stringify(report, null, 2)}\n`;
+        if (!output) {
+          process.stderr.write(json);
+          return;
+        }
+        try {
+          writeFileSync(`${output}.drivers.failure.json`, json);
+        } catch {
+          process.stderr.write(`Could not write the driver-comparison failure artifact. Evidence follows.\n${json}`);
+          throw new Error('Driver comparison failed and its failure artifact could not be written');
+        }
+      });
       const plans = plansEnabled ? await explainPlans(harness) : {};
       const financialContext: FinancialContext = {
         admin: harness.admin,

@@ -83,6 +83,15 @@ function newProbe(): AttemptProbe {
 }
 
 const probeStore = new AsyncLocalStorage<AttemptProbe>();
+type MixedRoute = { name: string; family: 'ledger' | 'dashboard' | 'context' };
+type ActiveMixedOperations = Map<AttemptProbe, { route: MixedRoute; depth: number }>;
+
+// Count overlap at the traced DB-operation boundary (including admission/acquisition), not at Promise launch.
+const mixedAttemptStore = new AsyncLocalStorage<{
+  route: MixedRoute;
+  active: ActiveMixedOperations;
+  overlapped: Set<string>;
+}>();
 
 const probeRuntime: TelemetryRuntime = {
   reportUnexpectedError: () => {
@@ -94,6 +103,22 @@ const probeRuntime: TelemetryRuntime = {
     if (!probe) return work(() => undefined);
     probe.operations.push(operation);
     if (operation === 'identity_read' || operation === 'identity_write') probe.transactions += 1;
+    const mixed = mixedAttemptStore.getStore();
+    if (mixed) {
+      const current = mixed.active.get(probe);
+      if (current) {
+        current.depth += 1;
+      } else {
+        for (const other of mixed.active.values()) {
+          // Neither two variants of the ledger route nor two non-ledger routes
+          // prove the intended ledger-versus-other workload overlap.
+          if ((other.route.family === 'ledger') === (mixed.route.family === 'ledger')) continue;
+          mixed.overlapped.add(other.route.name);
+          mixed.overlapped.add(mixed.route.name);
+        }
+        mixed.active.set(probe, { route: mixed.route, depth: 1 });
+      }
+    }
     const started = performance.now();
     try {
       return await work((phase, elapsedMs) => {
@@ -104,6 +129,13 @@ const probeRuntime: TelemetryRuntime = {
       throw error;
     } finally {
       probe.operationMs[operation] = (probe.operationMs[operation] ?? 0) + (performance.now() - started);
+      if (mixed) {
+        const current = mixed.active.get(probe);
+        if (current) {
+          current.depth -= 1;
+          if (current.depth === 0) mixed.active.delete(probe);
+        }
+      }
     }
   },
   countDatabaseStatement: () => {
@@ -163,11 +195,16 @@ function classifyAttemptError(error: unknown, probe: AttemptProbe): ErrorClassif
   const status = error instanceof HttpException ? error.getStatus() : undefined;
   let category = 'unexpected';
   if (sqlstate === '57014') {
-    category = messages.includes('statement timeout')
-      ? 'statement_timeout'
-      : messages.includes('user request') || messages.includes('canceling statement due to user request')
-        ? 'user_cancellation'
-        : 'query_cancelled';
+    // The service translates database exceptions to sanitized HTTP errors; retain
+    // the request-local traced driver cause for classification, never reporting its text.
+    const cancellationMessages = [...chain, ...errorChain(probe.rawError)]
+      .filter((entry) => entry.code === '57014')
+      .map((entry) => entry.message);
+    const statementTimeout = cancellationMessages.includes('canceling statement due to statement timeout');
+    const userCancellation = cancellationMessages.includes('canceling statement due to user request');
+    category = statementTimeout === userCancellation
+      ? 'query_cancelled'
+      : statementTimeout ? 'statement_timeout' : 'user_cancellation';
   } else if (sqlstate === '55P03') {
     category = messages.includes('lock timeout') ? 'lock_timeout' : 'lock_unavailable';
   } else if (sqlstate) {
@@ -906,11 +943,12 @@ export async function measureMixedConcurrency(context: FinancialContext) {
     failures.push(`mixed.context.rif_owner warmup failed: ${referenceContext.metrics.outcome}`);
   }
 
-  const ops: { name: string; run: () => Promise<{ metrics: AttemptMetrics }> }[] = [
-    { name: 'ledger.incident_owner.received_from', run: runLedgerIncident },
-    { name: 'ledger.scalable_owner.received_range', run: runLedgerScalable },
-    { name: 'dashboard.rif_owner', run: () => runDashboardAttempt(dashboardReference) },
-    { name: 'context.rif_owner', run: () => runContextAttempt(contextReference) },
+  // Alternate ledger and non-ledger requests so even two-request rounds exercise a mixed workload.
+  const ops: (MixedRoute & { run: () => Promise<{ metrics: AttemptMetrics }> })[] = [
+    { name: 'ledger.incident_owner.received_from', family: 'ledger', run: runLedgerIncident },
+    { name: 'dashboard.rif_owner', family: 'dashboard', run: () => runDashboardAttempt(dashboardReference) },
+    { name: 'ledger.scalable_owner.received_range', family: 'ledger', run: runLedgerScalable },
+    { name: 'context.rif_owner', family: 'context', run: () => runContextAttempt(contextReference) },
   ];
 
   for (const operation of ops) {
@@ -926,15 +964,21 @@ export async function measureMixedConcurrency(context: FinancialContext) {
   const dbBefore = await databaseSnapshot(admin);
   const grouped: Record<string, AttemptMetrics[]> = {};
   const roundDurations: number[] = [];
+  const overlapRoundsByRoute = new Map<string, number>();
   for (let round = 0; round < scale.warmRuns; round += 1) {
     const started = performance.now();
+    const active: ActiveMixedOperations = new Map();
+    const overlapped = new Set<string>();
     const requests = Array.from({ length: scale.concurrency }, async (_, index) => {
       const operation = ops[(round * scale.concurrency + index) % ops.length]!;
-      const { metrics } = await operation.run();
+      const { metrics } = await mixedAttemptStore.run(
+        { route: operation, active, overlapped }, operation.run,
+      );
       return { name: operation.name, metrics };
     });
     const settled = await Promise.all(requests);
     roundDurations.push(performance.now() - started);
+    for (const name of overlapped) overlapRoundsByRoute.set(name, (overlapRoundsByRoute.get(name) ?? 0) + 1);
     for (const { name, metrics } of settled) {
       (grouped[name] ??= []).push(metrics);
       if (metrics.outcome === 'failed') {
@@ -954,6 +998,13 @@ export async function measureMixedConcurrency(context: FinancialContext) {
     operations[name] = summarizeAttempts(attempts, measuredSeconds);
   }
   const allAttempts = Object.values(grouped).flat();
+  const unmeasuredRoutes = ops.filter(({ name }) => !grouped[name]?.length).map(({ name }) => name);
+  const routesWithoutOverlap = scale.concurrency === 1 ? [] : ops
+    .filter(({ name }) => !overlapRoundsByRoute.has(name)).map(({ name }) => name);
+  if (unmeasuredRoutes.length > 0) failures.push(`mixed missing measured routes: ${unmeasuredRoutes.join(', ')}`);
+  if (routesWithoutOverlap.length > 0) {
+    failures.push(`mixed routes without overlapping database operations between ledger and non-ledger: ${routesWithoutOverlap.join(', ')}`);
+  }
   const drainedRows = await admin<{ active: number }[]>`
     SELECT count(*)::int AS active FROM pg_stat_activity
     WHERE datname = current_database() AND usename = 'gymtrack_runtime' AND state <> 'idle'`;
@@ -976,8 +1027,17 @@ export async function measureMixedConcurrency(context: FinancialContext) {
     recoveryByOperation[operation.name] = summarizeAttempts(attempts);
   }
   return {
-    rounds: scale.warmRuns,
+    rounds: roundDurations.length,
+    configured_rounds: scale.warmRuns,
     concurrency: scale.concurrency,
+    coverage: {
+      workload: scale.concurrency === 1 ? 'serial_characterization' : 'mixed_concurrency',
+      unmeasured_routes: unmeasuredRoutes,
+      routes_without_ledger_non_ledger_overlap: routesWithoutOverlap,
+      ledger_non_ledger_overlap_rounds_by_route: Object.fromEntries(
+        ops.map(({ name }) => [name, overlapRoundsByRoute.get(name) ?? 0]),
+      ),
+    },
     operations,
     attempts: allAttempts.length,
     completed_correctly: allAttempts.filter((entry) => entry.outcome === 'correct').length,
@@ -1168,8 +1228,9 @@ export async function measureLedgerRecovery(context: FinancialContext) {
       releaseCancelHolder.resolve();
       await cancelHolder;
     }
-    if (!cancelledMetrics || cancelledMetrics.outcome !== 'failed' || cancelSqlstate !== '57014') {
-      failures.push(`recovery.cancellation: expected SQLSTATE 57014, got ${cancelSqlstate ?? cancelledMetrics?.outcome ?? 'none'}`);
+    if (cancelledMetrics.outcome !== 'failed' || cancelSqlstate !== '57014'
+      || cancelledMetrics.error?.category !== 'user_cancellation') {
+      failures.push(`recovery.cancellation: expected user_cancellation (57014), got ${cancelledMetrics.error?.category ?? cancelledMetrics.outcome} (${cancelSqlstate ?? 'no SQLSTATE'})`);
     }
     postCancelSettled = await activeRuntimeQueries(admin);
     if (postCancelSettled !== 0) failures.push(`recovery.cancellation: ${postCancelSettled} active runtime queries after settle`);
@@ -1188,7 +1249,9 @@ export async function measureLedgerRecovery(context: FinancialContext) {
     timeoutError = classifyAttemptError(error, newProbe());
     timeoutSqlstate = timeoutError.sqlstate ?? null;
   }
-  if (timeoutSqlstate !== '57014') failures.push(`recovery.statement_timeout: expected SQLSTATE 57014, got ${timeoutSqlstate ?? 'none'}`);
+  if (timeoutSqlstate !== '57014' || timeoutError?.category !== 'statement_timeout') {
+    failures.push(`recovery.statement_timeout: expected statement_timeout (57014), got ${timeoutError?.category ?? 'no error'} (${timeoutSqlstate ?? 'no SQLSTATE'})`);
+  }
   const afterTimeout = await observeAttempt(
     () => service.payments({ id: incidentOwnerId }, incidentOrganizationId, { limit: 25, offset: 0, receivedFrom: '2026-12-01', view: 'ledger' }),
     (value) => compareLedgerPage(value, expected),

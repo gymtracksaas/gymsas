@@ -99,6 +99,23 @@ describe('ledger fixture oracle', () => {
       .items.map((item) => item.amountMinor)).toEqual(['30404', '30303', '30202', '30101']);
   });
 
+  it('requires exact numeric pagination metadata, including on empty pages', () => {
+    const expected = expectedLedgerPage(incidentPayments, incidentFilterCases.future_2027, 2, 4);
+    const valid = pageResponse(expected);
+    expect(valid.items).toEqual([]);
+    expect(compareLedgerPage(valid, expected)).toEqual([]);
+    expect(compareLedgerPage({ items: [], hasMore: false, offset: 4 }, expected)).toEqual([
+      'limit expected 2 got undefined',
+    ]);
+    expect(compareLedgerPage({ items: [], hasMore: false, limit: 2 }, expected)).toEqual([
+      'offset expected 4 got undefined',
+    ]);
+    expect(compareLedgerPage({ ...valid, limit: '2', offset: 0 }, expected)).toEqual([
+      'limit expected 2 got 2',
+      'offset expected 4 got 0',
+    ]);
+  });
+
   it('rejects fulfilled responses with wrong ids, amounts, order, flags or duplicates', () => {
     const expected = expectedLedgerPage(incidentPayments, incidentFilterCases.lower_dec1, 25, 0);
     const valid = pageResponse(expected);

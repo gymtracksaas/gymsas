@@ -261,8 +261,8 @@ export function compareLedgerPage(response: unknown, expected: ExpectedLedgerPag
   if (!page || typeof page !== 'object' || !Array.isArray(page.items)) return ['response is not a ledger page'];
   const mismatches: string[] = [];
   if (page.hasMore !== expected.hasMore) mismatches.push(`hasMore expected ${expected.hasMore} got ${displayValue(page.hasMore)}`);
-  if (page.limit !== undefined && page.limit !== expected.limit) mismatches.push(`limit expected ${expected.limit} got ${displayValue(page.limit)}`);
-  if (page.offset !== undefined && page.offset !== expected.offset) mismatches.push(`offset expected ${expected.offset} got ${displayValue(page.offset)}`);
+  if (page.limit !== expected.limit) mismatches.push(`limit expected ${expected.limit} got ${displayValue(page.limit)}`);
+  if (page.offset !== expected.offset) mismatches.push(`offset expected ${expected.offset} got ${displayValue(page.offset)}`);
   if (page.items.length !== expected.items.length) {
     mismatches.push(`item count expected ${expected.items.length} got ${page.items.length}`);
   }

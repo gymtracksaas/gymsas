@@ -82,6 +82,11 @@ type DriverSample = SampleMetrics & {
   connections: { sessionsDuring: number | null; sessionsAfter: number | null };
 };
 
+type Phase = 'preflight' | 'preflight_cleanup' | 'parity' | 'parity_cleanup' |
+  'sample_setup' | 'measurement' | 'scenario_parity' | 'sample_cleanup' | 'protocol' | 'protocol_cleanup';
+type PhaseContext = { phase: Phase; driver?: Driver; name?: Scenario; order?: number };
+type TrackPhase = <T>(context: PhaseContext, work: () => T | Promise<T>) => Promise<T>;
+
 const { atlas, atlasOne, atlasOwner, atlasManager, dualUser } = customerFixture;
 const scenarios = ['context', 'ledger', 'dashboard', 'write'] as const;
 type Scenario = typeof scenarios[number];
@@ -201,7 +206,7 @@ function services(database: DatabaseService, base: Databases, close: () => Promi
       return sections;
     },
     async close() {
-      await Promise.all([close(), database.onModuleDestroy()]);
+      await drain([close(), database.onModuleDestroy()]);
     },
   };
 }
@@ -265,33 +270,91 @@ function telemetrySummary(sample: ReturnType<typeof emptyTelemetry>): TelemetryS
   };
 }
 
-async function measure(adapter: Adapter, name: Scenario, scale: Scale) {
+async function drain<T>(tasks: Promise<T>[]): Promise<T[]> {
+  const settled = await Promise.allSettled(tasks);
+  return settled.map((result) => {
+    if (result.status === 'rejected') throw result.reason as unknown;
+    return result.value;
+  });
+}
+
+type MeasurementStep = 'cold' | 'warmup' | 'warm' | 'concurrent' | 'recovery';
+type PartialMeasurement = {
+  step: MeasurementStep;
+  stepElapsedMs: number;
+  coldMs: number | null;
+  completedWarmups: number;
+  warmMs: number[];
+  concurrentMs: number[];
+  failedLatencyMs: number[];
+  mismatchedLatencyMs: number[];
+  recoveryMs: Partial<Record<'22012' | '57014', number>>;
+  recoveryProbe: '22012' | '57014' | null;
+  phaseTelemetry: Partial<Record<MeasurementStep, ReturnType<typeof emptyTelemetry>>>;
+};
+
+async function measure(
+  adapter: Adapter,
+  name: Scenario,
+  scale: Scale,
+  recordPartial: (sample: PartialMeasurement) => void,
+) {
   const run = () => adapter.scenario(name);
   const recorder = telemetryRecorder();
   setActiveTelemetryRuntime(recorder.runtime);
   const cpuStart = process.cpuUsage();
   const memoryStart = process.memoryUsage();
+  let step: MeasurementStep = 'cold';
+  let stepStarted = performance.now();
+  let coldMs: number | null = null;
+  let completedWarmups = 0;
+  const phaseTelemetry: PartialMeasurement['phaseTelemetry'] = {};
+  const warmMs: number[] = [];
+  const concurrentMs: number[] = [];
+  const failedLatencyMs: number[] = [];
+  const mismatchedLatencyMs: number[] = [];
+  const observedRecovery: PartialMeasurement['recoveryMs'] = {};
+  let recoveryProbe: PartialMeasurement['recoveryProbe'] = null;
+  const nextStep = (next: MeasurementStep) => {
+    step = next;
+    stepStarted = performance.now();
+  };
   try {
     const start = performance.now();
     const result = await run();
-    const coldMs = performance.now() - start;
+    coldMs = performance.now() - start;
     const coldTelemetry = recorder.take();
-    for (let i = 0; i < scale.warmupRuns; i++) await run();
-    recorder.take();
-    const warmMs: number[] = [];
+    phaseTelemetry.cold = coldTelemetry;
+    nextStep('warmup');
+    for (; completedWarmups < scale.warmupRuns; completedWarmups++) await run();
+    phaseTelemetry.warmup = recorder.take();
+    nextStep('warm');
     for (let i = 0; i < scale.warmRuns; i++) {
       const before = performance.now();
-      const next = await run();
-      warmMs.push(performance.now() - before);
-      deepStrictEqual(next, result);
+      let next: unknown;
+      try {
+        next = await run();
+      } catch (error) {
+        failedLatencyMs.push(performance.now() - before);
+        throw error;
+      }
+      const latency = performance.now() - before;
+      try {
+        deepStrictEqual(next, result);
+      } catch (error) {
+        mismatchedLatencyMs.push(latency);
+        throw error;
+      }
+      warmMs.push(latency);
     }
     const warmTelemetry = recorder.take();
+    phaseTelemetry.warm = warmTelemetry;
+    nextStep('concurrent');
     const busy = performance.now();
-    const concurrentMs: number[] = [];
-    const failedLatencyMs: number[] = [];
     let errors = 0;
-    await Promise.all(Array.from({ length: scale.concurrency }, async () => {
-      for (let i = 0; i < scale.warmRuns; i++) {
+    let mismatch = false;
+    await drain(Array.from({ length: scale.concurrency }, async () => {
+      for (let i = 0; i < scale.warmRuns && !mismatch; i++) {
         const before = performance.now();
         let next: unknown;
         try {
@@ -301,16 +364,26 @@ async function measure(adapter: Adapter, name: Scenario, scale: Scale) {
           failedLatencyMs.push(performance.now() - before);
           continue;
         }
-        concurrentMs.push(performance.now() - before);
-        deepStrictEqual(next, result);
+        const latency = performance.now() - before;
+        try {
+          deepStrictEqual(next, result);
+        } catch (error) {
+          mismatch = true;
+          mismatchedLatencyMs.push(latency);
+          throw error;
+        }
+        concurrentMs.push(latency);
       }
     }));
     const elapsed = performance.now() - busy;
     const concurrentTelemetry = recorder.take();
+    phaseTelemetry.concurrent = concurrentTelemetry;
     const cpu = process.cpuUsage(cpuStart);
     const memoryEnd = process.memoryUsage();
     const recoveryMs: Record<'22012' | '57014', number> = { '22012': 0, '57014': 0 };
+    nextStep('recovery');
     for (const code of ['22012', '57014'] as const) {
+      recoveryProbe = code;
       let failedAt: number | undefined;
       try {
         await adapter.run(async (execute) => {
@@ -331,8 +404,9 @@ async function measure(adapter: Adapter, name: Scenario, scale: Scale) {
       if (failedAt === undefined) throw new Error('Missing driver failure timestamp');
       const after = await run();
       recoveryMs[code] = performance.now() - failedAt;
+      observedRecovery[code] = recoveryMs[code];
       deepStrictEqual(after, result);
-      await Promise.all(Array.from({ length: RUNTIME_DATABASE_CLIENT_OPTIONS.max }, async () => {
+      await drain(Array.from({ length: RUNTIME_DATABASE_CLIENT_OPTIONS.max }, async () => {
         const rows = await adapter.run((execute) => execute(sql`SELECT
           nullif(current_setting('gymtrack.auth_user_id', true), '') IS NULL AS clean,
           9007199254740993::bigint AS exact, true AS allowed, NULL::text AS absent`));
@@ -373,6 +447,14 @@ async function measure(adapter: Adapter, name: Scenario, scale: Scale) {
       },
     };
     return { result, metrics };
+  } catch (error) {
+    const stepElapsedMs = performance.now() - stepStarted;
+    phaseTelemetry[step] = recorder.take();
+    recordPartial({
+      step, stepElapsedMs, coldMs, completedWarmups, warmMs, concurrentMs,
+      failedLatencyMs, mismatchedLatencyMs, recoveryMs: observedRecovery, recoveryProbe, phaseTelemetry,
+    });
+    throw error;
   } finally {
     setActiveTelemetryRuntime(undefined);
   }
@@ -488,7 +570,7 @@ async function verifyIdentityIsolation(adapter: Adapter) {
   if (identitiesByPid.size > max) throw new Error('Pool opened more than the configured maximum connections');
   const reusedPids = [...identitiesByPid.entries()].filter(([, seen]) => seen.size > 1).length;
   if (reusedPids < 1) throw new Error('Sequential transactions did not reuse a connection across tenants');
-  const concurrent = await Promise.all(identities.slice(0, max).map((identity) => adapter.run(async (execute) => {
+  const concurrent = await drain(identities.slice(0, max).map((identity) => adapter.run(async (execute) => {
     const [before] = await execute(sql`
       SELECT nullif(current_setting('gymtrack.auth_user_id', true), '') IS NULL AS clean,
         pg_backend_pid()::int AS pid`);
@@ -499,7 +581,7 @@ async function verifyIdentityIsolation(adapter: Adapter) {
     return Number(before.pid);
   })));
   if (new Set(concurrent).size > max) throw new Error('Concurrent transactions exceeded the configured pool maximum');
-  const cleanSlots = await Promise.all(Array.from({ length: max }, () => adapter.run(async (execute) => {
+  const cleanSlots = await drain(Array.from({ length: max }, () => adapter.run(async (execute) => {
     const [row] = await execute(sql`SELECT nullif(current_setting('gymtrack.auth_user_id', true), '') IS NULL AS clean`);
     return row?.clean === true;
   })));
@@ -519,13 +601,13 @@ async function verifyDriver(
   harness: CustomerPostgresHarness,
   label: string,
   direct: boolean,
+  track: TrackPhase,
 ) {
   if (direct && await labelledSessionCount(harness, label) !== 0) {
     throw new Error(`Stale ${driver} comparison sessions before verification`);
   }
   const adapter = open(driver, url, label);
-  let verified: Record<string, unknown>;
-  try {
+  const verify = async () => {
     const [role] = await adapter.run((execute) => execute(sql`SELECT current_user::text AS role,
       session_user::text AS session, r.rolsuper AS superuser, r.rolbypassrls AS bypass_rls,
       row_security_active('app.payments'::regclass) AS payments_rls
@@ -676,7 +758,7 @@ async function verifyDriver(
         (allowedContext as { user?: { id?: unknown } }).user?.id !== atlasOwner) {
       throw new Error(`${driver} credential gate did not restore allowed context`);
     }
-    verified = {
+    return {
       driver,
       role,
       applicationName: label,
@@ -689,13 +771,19 @@ async function verifyDriver(
       constraints: { checkCustomer: checkViolation, idempotency: idempotencyConflict },
       credentialGate: { deniedStatus, deniedCode, allowedAfter: true },
     };
+  };
+  let verified: Awaited<ReturnType<typeof verify>>;
+  try {
+    verified = await track({ phase: 'parity', driver }, verify);
   } finally {
-    await adapter.close();
+    await track({ phase: 'parity_cleanup', driver }, () => adapter.close());
   }
-  const sessionsAfter = direct ? await waitForZeroSessions(harness, label) :
-    await labelledSessionCount(harness, label).catch(() => null);
-  if (direct && sessionsAfter !== 0) throw new Error(`${driver} left sessions after parity verification`);
-  return { ...verified, sessionsAfter };
+  return track({ phase: 'parity_cleanup', driver }, async () => {
+    const sessionsAfter = direct ? await waitForZeroSessions(harness, label) :
+      await labelledSessionCount(harness, label).catch(() => null);
+    if (direct && sessionsAfter !== 0) throw new Error(`${driver} left sessions after parity verification`);
+    return { ...verified, sessionsAfter };
+  });
 }
 
 async function labelledSessionCount(harness: CustomerPostgresHarness, label: string): Promise<number> {
@@ -769,89 +857,143 @@ function aggregateSamples(samples: DriverSample[]) {
   }))]));
 }
 
-export async function compareDrivers(harness: CustomerPostgresHarness, scale: Scale) {
+type DriverFailureEvidence = {
+  target: 'isolated-pooler' | 'direct';
+  failures: PhaseContext[];
+  parity: Awaited<ReturnType<typeof verifyDriver>>[];
+  samples: DriverSample[];
+  partialMeasurements: Array<PartialMeasurement & { driver: Driver; name: Scenario; order: number }>;
+  protocol: Array<Awaited<ReturnType<typeof countProtocol>> & { driver: Driver; name: Scenario }>;
+};
+
+export async function compareDrivers(
+  harness: CustomerPostgresHarness,
+  scale: Scale,
+  writeFailure: (evidence: DriverFailureEvidence) => void,
+) {
   const pooler = process.env.GYMTRACK_PERF_ISOLATED_POOLER_URL;
-  const url = new URL(pooler || `postgresql://gymtrack_runtime@127.0.0.1:${harness.port}/${harness.databaseName}`);
-  if (url.hostname !== '127.0.0.1' || (pooler && url.port !== '6543') ||
-      !/^postgres(ql)?:$/.test(url.protocol) || url.search || !/^gymtrack_runtime(\.[a-z0-9_-]+)?$/.test(url.username)) {
-    throw new Error('Only the isolated local transaction pooler is allowed');
-  }
-  if (pooler) {
-    const [local] = await harness.admin`SELECT pg_postmaster_start_time()::text AS started, current_database() AS name`;
-    const probe = postgres(url.href, { ...RUNTIME_DATABASE_CLIENT_OPTIONS });
-    try {
-      const [target] = await probe`SELECT pg_postmaster_start_time()::text AS started, current_database() AS name`;
-      if (!local || !target || local.started !== target.started || local.name !== target.name) {
-        throw new Error('Pooler must point at the disposable benchmark cluster');
-      }
-    } finally {
-      await probe.end();
-    }
-  }
   const target = pooler ? 'isolated-pooler' : 'direct';
   const direct = target === 'direct';
-  const parity = [];
-  for (const driver of drivers) {
-    parity.push(await verifyDriver(driver, url.href, harness, driverLabel(driver), direct));
-  }
-  const samples: DriverSample[] = [];
-  for (const name of scenarios) {
-    let reference: unknown;
-    let order = 0;
-    for (const driver of driverOrder) {
-      const label = driverLabel(driver);
-      if (direct && await labelledSessionCount(harness, label) !== 0) {
-        throw new Error(`Stale ${driver} comparison sessions before sample`);
-      }
-      const adapter = open(driver, url.href, label);
-      let measured: Awaited<ReturnType<typeof measure>> | undefined;
-      let sessionsDuring: number | null = null;
-      try {
-        measured = await measure(adapter, name, scale);
-        sessionsDuring = await labelledSessionCount(harness, label).catch(() => null);
-        if (reference === undefined) reference = measured.result;
-        else deepStrictEqual(measured.result, reference);
-      } finally {
-        await adapter.close();
-      }
-      const sessionsAfter = direct ? await waitForZeroSessions(harness, label) :
-        await labelledSessionCount(harness, label).catch(() => null);
-      if (direct) {
-        if (sessionsDuring === null || sessionsDuring < 1 || sessionsDuring > RUNTIME_DATABASE_CLIENT_OPTIONS.max) {
-          throw new Error(`${driver} used an unexpected number of pooled sessions`);
-        }
-        if (sessionsAfter !== 0) throw new Error(`${driver} left pooled sessions after sample`);
-      }
-      samples.push({
-        driver,
-        name,
-        order,
-        ...measured.metrics,
-        connections: { sessionsDuring, sessionsAfter },
-      });
-      order += 1;
+  const configuration = {
+    level: 'service',
+    transport: target,
+    pool: { ...RUNTIME_DATABASE_CLIENT_OPTIONS },
+    pgLocalSsl: false,
+    scenarios: [...scenarios],
+  } as const;
+  const evidence: DriverFailureEvidence = {
+    target, failures: [], parity: [], samples: [], partialMeasurements: [], protocol: [],
+  };
+  const { failures, parity, samples, protocol } = evidence;
+  const phaseFailed = new Error('Driver comparison phase failed');
+  const track: TrackPhase = async (context, work) => {
+    try {
+      return await work();
+    } catch (error) {
+      // Do not serialize an error, message, SQL, raw result, connection URL, or stack.
+      if (error !== phaseFailed) failures.push(context);
+      throw phaseFailed;
     }
+  };
+
+  const preflight = async () => {
+    const url = new URL(pooler || `postgresql://gymtrack_runtime@127.0.0.1:${harness.port}/${harness.databaseName}`);
+    if (url.hostname !== '127.0.0.1' || (pooler && url.port !== '6543') ||
+        !/^postgres(ql)?:$/.test(url.protocol) || url.search || !/^gymtrack_runtime(\.[a-z0-9_-]+)?$/.test(url.username)) {
+      throw new Error('Only the isolated local transaction pooler is allowed');
+    }
+    if (pooler) {
+      const [local] = await harness.admin`SELECT pg_postmaster_start_time()::text AS started, current_database() AS name`;
+      const probe = postgres(url.href, { ...RUNTIME_DATABASE_CLIENT_OPTIONS });
+      try {
+        await track({ phase: 'preflight' }, async () => {
+          const [target] = await probe`SELECT pg_postmaster_start_time()::text AS started, current_database() AS name`;
+          if (!local || !target || local.started !== target.started || local.name !== target.name) {
+            throw new Error('Pooler must point at the disposable benchmark cluster');
+          }
+        });
+      } finally {
+        await track({ phase: 'preflight_cleanup' }, () => probe.end());
+      }
+    }
+    return url;
+  };
+  try {
+    const url = await track({ phase: 'preflight' }, preflight);
+    for (const driver of drivers) {
+      const result = await track({ phase: 'parity', driver }, () =>
+        verifyDriver(driver, url.href, harness, driverLabel(driver), direct, track));
+      parity.push(result);
+    }
+    for (const name of scenarios) {
+      let reference: unknown;
+      for (const [order, driver] of driverOrder.entries()) {
+        const label = driverLabel(driver);
+        const context = { driver, name, order };
+        const adapter = await track({ phase: 'sample_setup', ...context }, async () => {
+          if (direct && await labelledSessionCount(harness, label) !== 0) {
+            throw new Error(`Stale ${driver} comparison sessions before sample`);
+          }
+          return open(driver, url.href, label);
+        });
+        const connections: DriverSample['connections'] = { sessionsDuring: null, sessionsAfter: null };
+        try {
+          const measured = await track({ phase: 'measurement', ...context }, async () => {
+            const measured = await measure(adapter, name, scale, (partial) => {
+              evidence.partialMeasurements.push({ ...context, ...partial });
+            });
+            // Keep completed timing even if the sample's subsequent validation fails.
+            samples.push({ ...context, ...measured.metrics, connections });
+            return measured;
+          });
+          await track({ phase: 'scenario_parity', ...context }, async () => {
+            connections.sessionsDuring = await labelledSessionCount(harness, label).catch(() => null);
+            if (reference === undefined) reference = measured.result;
+            else deepStrictEqual(measured.result, reference);
+          });
+        } finally {
+          await track({ phase: 'sample_cleanup', ...context }, () => adapter.close());
+        }
+        await track({ phase: 'sample_cleanup', ...context }, async () => {
+          connections.sessionsAfter = direct ? await waitForZeroSessions(harness, label) :
+            await labelledSessionCount(harness, label).catch(() => null);
+          if (direct) {
+            if (connections.sessionsDuring === null || connections.sessionsDuring < 1 ||
+                connections.sessionsDuring > RUNTIME_DATABASE_CLIENT_OPTIONS.max) {
+              throw new Error(`${driver} used an unexpected number of pooled sessions`);
+            }
+            if (connections.sessionsAfter !== 0) throw new Error(`${driver} left pooled sessions after sample`);
+          }
+        });
+      }
+    }
+    for (const driver of drivers) {
+      for (const name of scenarios) {
+        const context = { driver, name };
+        const counts = await track({ phase: 'protocol', ...context }, () => countProtocol(url, async (address, warmed) => {
+          const adapter = open(driver, address, driverLabel(driver));
+          try {
+            await track({ phase: 'protocol', ...context }, async () => {
+              const cold = await adapter.scenario(name);
+              warmed();
+              deepStrictEqual(await adapter.scenario(name), cold);
+            });
+          } finally {
+            await track({ phase: 'protocol_cleanup', ...context }, () => adapter.close());
+          }
+        }));
+        protocol.push({ ...context, ...counts });
+      }
+    }
+  } catch {
+    const phases = failures.map(({ phase }) => phase).join(', ');
+    writeFailure(evidence);
+    throw new Error(`Driver comparison failed during ${phases}`);
   }
   const totalErrors = samples.reduce((sum, sample) => sum + sample.errors, 0);
   const acceptanceFailures = totalErrors > 0
     ? [`driver comparison recorded ${totalErrors} unexpected errors`]
     : [];
-  const protocol = [];
-  for (const driver of drivers) {
-    for (const name of scenarios) {
-      const counts = await countProtocol(url, async (address, warmed) => {
-        const adapter = open(driver, address, driverLabel(driver));
-        try {
-          const cold = await adapter.scenario(name);
-          warmed();
-          deepStrictEqual(await adapter.scenario(name), cold);
-        } finally {
-          await adapter.close();
-        }
-      });
-      protocol.push({ driver, name, ...counts });
-    }
-  }
   const warnings: string[] = [];
   for (const name of scenarios) {
     for (const driver of drivers) {
@@ -863,13 +1005,7 @@ export async function compareDrivers(harness: CustomerPostgresHarness, scale: Sc
   }
   return {
     target,
-    configuration: {
-      level: 'service',
-      transport: target,
-      pool: { ...RUNTIME_DATABASE_CLIENT_OPTIONS },
-      pgLocalSsl: false,
-      scenarios: [...scenarios],
-    },
+    configuration,
     parity,
     samples,
     aggregate: aggregateSamples(samples),
