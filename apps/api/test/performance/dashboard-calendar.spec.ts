@@ -1,7 +1,8 @@
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 
 import { addDays, boundaries, localDate, modelBuckets, modelOracle, monthStart, weekStart } from './dashboard-calendar.js';
-import type { FixtureEvent } from './perf-seed.js';
+import { assessSiteClocks, seedTinyPayments, waitForSafeLocalTime, type FixtureEvent, type SiteClock } from './perf-seed.js';
+import type { CustomerPostgresHarness } from '../support/customer-postgres-harness.js';
 
 const casablanca = 'Africa/Casablanca';
 
@@ -76,5 +77,72 @@ describe('fixture event model', () => {
     expect([...oracle.collectors.keys()]).toEqual([manager]);
     expect(oracle.organization.month.count).toBe(0);
     expect(oracle.groups).toBe(1);
+  });
+});
+
+describe('site clock safety before seeding', () => {
+  const noon = { since_midnight: 43_200, until_midnight: 43_200 };
+  const site = (timezone: string, at: string, local_date: string, margins = noon): SiteClock => ({ timezone, at: new Date(at), local_date, ...margins });
+  const fakeAdmin = (sites: SiteClock[]) => {
+    const begin = vi.fn();
+    const admin = Object.assign(vi.fn(async () => sites), { begin });
+    return { admin: admin as unknown as CustomerPostgresHarness['admin'], begin, reads: admin };
+  };
+
+  it('accepts matching PostgreSQL and Node dates in every site time zone', () => {
+    expect(assessSiteClocks([
+      site(casablanca, '2026-12-15T10:00:00Z', '2026-12-15'),
+      site('Asia/Tokyo', '2026-12-15T10:00:00Z', '2026-12-15'),
+    ])).toEqual({ safe: true });
+  });
+
+  it('refuses when the databases disagree on the Casablanca offset and names both dates', () => {
+    const verdict = assessSiteClocks([site(casablanca, '2026-12-15T23:30:00Z', '2026-12-15', { since_midnight: 84_600, until_midnight: 1_800 })]);
+    expect(verdict.safe).toBe(false);
+    expect(verdict.safe ? '' : verdict.reason).toContain('Africa/Casablanca: PostgreSQL 2026-12-15, Node 2026-12-16');
+    expect(verdict.safe ? undefined : verdict.retryInSeconds).toBeUndefined();
+  });
+
+  it('follows both Ramadan transitions in the Node data', () => {
+    expect(assessSiteClocks([site(casablanca, '2026-02-14T23:30:00Z', '2026-02-15', { since_midnight: 1_800, until_midnight: 84_600 })]))
+      .toEqual({ safe: true });
+    expect(assessSiteClocks([site(casablanca, '2026-02-15T23:30:00Z', '2026-02-16')]).safe).toBe(false);
+    expect(assessSiteClocks([site(casablanca, '2026-02-15T23:50:00Z', '2026-02-15', { since_midnight: 85_800, until_midnight: 600 })]).safe).toBe(false);
+    expect(assessSiteClocks([site(casablanca, '2026-03-22T12:00:00Z', '2026-03-22')])).toEqual({ safe: true });
+  });
+
+  it('keeps the margins before and after site-local midnight', () => {
+    const at = '2026-12-15T10:00:00Z';
+    expect(assessSiteClocks([site(casablanca, at, '2026-12-15', { since_midnight: 43_200, until_midnight: 899 })]))
+      .toEqual({ safe: false, reason: expect.stringContaining('midnight is 899 s away') });
+    expect(assessSiteClocks([site(casablanca, at, '2026-12-15', { since_midnight: 43_200, until_midnight: 900 })])).toEqual({ safe: true });
+    expect(assessSiteClocks([site(casablanca, at, '2026-12-15', { since_midnight: 299, until_midnight: 43_200 })]))
+      .toMatchObject({ safe: false, retryInSeconds: 1 });
+    expect(assessSiteClocks([site(casablanca, at, '2026-12-15', { since_midnight: 300, until_midnight: 43_200 })])).toEqual({ safe: true });
+  });
+
+  it('refuses when any one of several site time zones is unsafe', () => {
+    expect(assessSiteClocks([
+      site(casablanca, '2026-12-15T10:00:00Z', '2026-12-15'),
+      site('Asia/Tokyo', '2026-12-15T10:00:00Z', '2026-12-15', { since_midnight: 68_400, until_midnight: 600 }),
+    ])).toMatchObject({ safe: false });
+    expect(assessSiteClocks([])).toEqual({ safe: true });
+  });
+
+  it('stops the benchmark seeding path before any write when the dates disagree', async () => {
+    const { admin, begin } = fakeAdmin([site(casablanca, '2026-12-15T23:20:00Z', '2026-12-15', { since_midnight: 84_000, until_midnight: 2_400 })]);
+    await expect(seedTinyPayments(admin)).rejects.toThrow(/PostgreSQL 2026-12-15, Node 2026-12-16/);
+    expect(begin).not.toHaveBeenCalled();
+  });
+
+  it('waits once for the after-midnight margin, then seeds only after a fresh check', async () => {
+    const clocks = [site(casablanca, '2026-12-16T00:02:00Z', '2026-12-16', { since_midnight: 120, until_midnight: 86_280 })];
+    const { admin, reads } = fakeAdmin(clocks);
+    const sleep = vi.fn(async () => { clocks[0] = site(casablanca, '2026-12-16T00:06:00Z', '2026-12-16', { since_midnight: 360, until_midnight: 86_040 }); });
+    await waitForSafeLocalTime(admin, sleep);
+    expect(sleep).toHaveBeenCalledExactlyOnceWith(180_500);
+    expect(reads).toHaveBeenCalledTimes(2);
+    const stuck = fakeAdmin([site(casablanca, '2026-12-16T00:02:00Z', '2026-12-16', { since_midnight: 120, until_midnight: 86_280 })]);
+    await expect(waitForSafeLocalTime(stuck.admin, async () => undefined)).rejects.toThrow(/after site-local midnight/);
   });
 });

@@ -14,7 +14,7 @@ import {
 } from './dashboard-scenarios.js';
 import { parsePerfConfig } from './perf-config.js';
 import { clockCrossings, extraSqlFingerprint, runProvenance, siteClock } from './perf-provenance.js';
-import { authorizationEvents, profileEvents, seedPayments, seedTinyPayments } from './perf-seed.js';
+import { authorizationEvents, profileEvents, seedPayments, seedTinyPayments, waitForSafeLocalTime } from './perf-seed.js';
 import { hostState } from './perf-stats.js';
 import { perfAnchor, runtimeDatabase } from './perf-support.js';
 
@@ -54,6 +54,7 @@ describe.skipIf(selected === undefined)('dashboard dataset profiles', () => {
     const harness = await startCustomerPostgres({ isolation: 'cluster', runtimeConnections: 4, trackPlanning: true });
     try {
       await harness.admin`CREATE EXTENSION IF NOT EXISTS pg_stat_statements`;
+      await waitForSafeLocalTime(harness.admin);
       const hostStart = hostState();
       const clockStart = await siteClock(harness.admin);
       const seedStarted = performance.now();

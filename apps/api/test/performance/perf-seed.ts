@@ -1,3 +1,4 @@
+import { localDate } from './dashboard-calendar.js';
 import { customerFixture, id, type CustomerPostgresHarness } from '../support/customer-postgres-harness.js';
 
 const { atlas, atlasOwner, atlasManager, dualUser, atlasOne, atlasTwo } = customerFixture;
@@ -115,37 +116,60 @@ export const authorizationEvents: readonly FixtureEvent[] = [
 
 export const fixturePaymentIds = authorizationEvents.map((event) => id(950 + event.key));
 
-export async function localClockMargins(admin: CustomerPostgresHarness['admin']) {
-  const [clock] = await admin<{ since_midnight: number; until_midnight: number }[]>`
-    SELECT min(extract(epoch FROM (now() AT TIME ZONE timezone) - date_trunc('day', now() AT TIME ZONE timezone)))::float8 AS since_midnight,
-      min(extract(epoch FROM date_trunc('day', now() AT TIME ZONE timezone) + interval '1 day' - (now() AT TIME ZONE timezone)))::float8 AS until_midnight
-    FROM app.sites`;
-  return clock ?? { since_midnight: Number.POSITIVE_INFINITY, until_midnight: Number.POSITIVE_INFINITY };
+export type SiteClock = { timezone: string; local_date: string; at: Date; since_midnight: number; until_midnight: number };
+export type ClockVerdict = { safe: true } | { safe: false; reason: string; retryInSeconds?: number };
+
+const clockMarginSeconds = { after: 300, before: 900 };
+
+async function readSiteClocks(admin: CustomerPostgresHarness['admin']) {
+  return admin<SiteClock[]>`
+    SELECT timezone, to_char(local, 'YYYY-MM-DD') AS local_date, at,
+      extract(epoch FROM local - date_trunc('day', local))::float8 AS since_midnight,
+      extract(epoch FROM date_trunc('day', local) + interval '1 day' - local)::float8 AS until_midnight
+    FROM (SELECT timezone, now() AS at, now() AT TIME ZONE timezone AS local FROM (SELECT DISTINCT timezone FROM app.sites) zones) clocks
+    ORDER BY timezone`;
 }
 
-export const clockMarginSeconds = { after: 300, before: 900 };
-
-export async function isSafeLocalTime(admin: CustomerPostgresHarness['admin']) {
-  const clock = await localClockMargins(admin);
-  return clock.since_midnight >= clockMarginSeconds.after && clock.until_midnight >= clockMarginSeconds.before &&
-    await localDatesAgree(admin);
-}
-
-async function localDatesAgree(admin: CustomerPostgresHarness['admin']) {
-  const sites = await admin<{ timezone: string; local_date: string; at: Date }[]>`
-    SELECT DISTINCT timezone, to_char(now() AT TIME ZONE timezone, 'YYYY-MM-DD') AS local_date, now() AS at FROM app.sites`;
-  return sites.every((site) => new Intl.DateTimeFormat('en-CA', { timeZone: site.timezone }).format(site.at) === site.local_date);
-}
-
-export async function waitForSafeLocalTime(admin: CustomerPostgresHarness['admin']) {
-  for (;;) {
-    const clock = await localClockMargins(admin);
-    if (clock.until_midnight < clockMarginSeconds.before) {
-      throw new Error(`Site-local midnight is ${Math.round(clock.until_midnight)} s away; rerun after 00:05 site-local time so the date boundary cannot move during the measurement`);
-    }
-    if (clock.since_midnight >= clockMarginSeconds.after) return;
-    await new Promise((resolve) => setTimeout(resolve, Math.ceil((clockMarginSeconds.after - clock.since_midnight) * 1000) + 500));
+export function assessSiteClocks(sites: readonly SiteClock[]): ClockVerdict {
+  const disagreeing = sites.flatMap((site) => {
+    const nodeDate = localDate(site.at, site.timezone);
+    return nodeDate === site.local_date ? [] : [`${site.timezone}: PostgreSQL ${site.local_date}, Node ${nodeDate}`];
+  });
+  if (disagreeing.length > 0) {
+    return {
+      safe: false,
+      reason: `site-local dates disagree (${disagreeing.join('; ')}); the time-zone data of PostgreSQL and Node give different UTC offsets, so the oracle and the database would bucket receipts on different days. Rerun once both report the same site-local date, or align their tzdata versions`,
+    };
   }
+  const untilMidnight = Math.min(...sites.map((site) => site.until_midnight));
+  if (untilMidnight < clockMarginSeconds.before) {
+    return { safe: false, reason: `site-local midnight is ${Math.round(untilMidnight)} s away; rerun after 00:05 site-local time so the date boundary cannot move during the measurement` };
+  }
+  const sinceMidnight = Math.min(...sites.map((site) => site.since_midnight));
+  if (sinceMidnight < clockMarginSeconds.after) {
+    return {
+      safe: false,
+      reason: `site-local time is ${Math.round(sinceMidnight)} s after site-local midnight; the run needs ${clockMarginSeconds.after} s`,
+      retryInSeconds: Math.ceil(clockMarginSeconds.after - sinceMidnight),
+    };
+  }
+  return { safe: true };
+}
+
+export async function siteClockVerdict(admin: CustomerPostgresHarness['admin']) {
+  return assessSiteClocks(await readSiteClocks(admin));
+}
+
+export async function waitForSafeLocalTime(
+  admin: CustomerPostgresHarness['admin'],
+  sleep = (ms: number) => new Promise<void>((resolve) => setTimeout(resolve, ms)),
+) {
+  let verdict = await siteClockVerdict(admin);
+  if (!verdict.safe && verdict.retryInSeconds !== undefined) {
+    await sleep(verdict.retryInSeconds * 1000 + 500);
+    verdict = await siteClockVerdict(admin);
+  }
+  if (!verdict.safe) throw new Error(`Refusing to seed clock-bound fixtures: ${verdict.reason}`);
 }
 
 async function seedEvents(admin: CustomerPostgresHarness['admin'], events: readonly FixtureEvent[], guardClock: boolean) {

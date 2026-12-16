@@ -8,7 +8,7 @@ import { boundaries, modelOracle } from './performance/dashboard-calendar.js';
 import { datasetFacts } from './performance/dashboard-dataset.js';
 import { compareSummary, loadSummaryOracle } from './performance/dashboard-oracle.js';
 import { inspectDashboard, seedDashboardActors, type ServiceFactories } from './performance/dashboard-scenarios.js';
-import { authorizationEvents, isSafeLocalTime, profileEvents, seedTinyPayments } from './performance/perf-seed.js';
+import { authorizationEvents, profileEvents, seedTinyPayments, siteClockVerdict, type ClockVerdict } from './performance/perf-seed.js';
 import {
   customerFixture,
   id,
@@ -50,11 +50,11 @@ const lockTimeout = (tx: Tx) => tx.execute(sql`SET LOCAL lock_timeout = '40ms'`)
 const lockUnavailable = (tx: Tx) => tx.execute(sql`LOCK TABLE public.perf_lock_probe IN ACCESS SHARE MODE NOWAIT`);
 
 let harness: CustomerPostgresHarness;
-let clockSafe = true;
+let clock: ClockVerdict = { safe: true };
 
 beforeAll(async () => {
   harness = await startCustomerPostgres({ isolation: 'template', runtimeConnections: 4 });
-  clockSafe = await isSafeLocalTime(harness.admin);
+  clock = await siteClockVerdict(harness.admin);
   await harness.admin`CREATE TABLE public.perf_lock_probe(id int PRIMARY KEY)`;
   await harness.admin`INSERT INTO public.perf_lock_probe VALUES (1)`;
   await harness.admin`GRANT SELECT, UPDATE ON public.perf_lock_probe TO gymtrack_runtime`;
@@ -207,7 +207,7 @@ describe('summary-only authorization through the runtime role and row-level secu
   }
 
   it('reports receipts and reversals for the assigned site only, from a payment whose period belongs to another site', async (context) => {
-    if (!clockSafe) context.skip();
+    if (!clock.safe) context.skip(clock.reason);
     const { summary, verification, observation } = await summaryOf('summary_only_role');
     expect(observation).toMatchObject({ verdict: 'complete', sections_emitted: 1, sections_populated: 1 });
     expect(verification).toMatchObject({ mismatches: [], foreign_identifiers: [], detail_identifiers: [] });
@@ -219,7 +219,7 @@ describe('summary-only authorization through the runtime role and row-level secu
   });
 
   it('counts the assigned-site receipt whose membership period belongs to an inaccessible site and hides the reverse', async (context) => {
-    if (!clockSafe) context.skip();
+    if (!clock.safe) context.skip(clock.reason);
     const crossPeriod = authorizationEvents.find((event) => event.collectedSite === atlasOne && event.periodSite === atlasTwo);
     const hidden = authorizationEvents.find((event) => event.collectedSite === atlasTwo && event.periodSite === atlasOne);
     expect(crossPeriod && hidden).toBeTruthy();
@@ -259,7 +259,7 @@ describe('summary-only authorization through the runtime role and row-level secu
   });
 
   it('does not leak between actors and tenants when the pool reuses connections', async (context) => {
-    if (!clockSafe) context.skip();
+    if (!clock.safe) context.skip(clock.reason);
     const order = ['owner', 'summary_only_role', 'rif_owner', 'summary_only_unassigned', 'site_restricted_summary_role', 'summary_only_role', 'owner'];
     const digests = new Map<string, string>();
     for (const actor of order) {

@@ -14,7 +14,7 @@ import {
 import { parsePerfConfig } from './perf-config.js';
 import { clockCrossings, extraSqlFingerprint, runProvenance, siteClock } from './perf-provenance.js';
 import { perfAnchor, runtimeDatabase } from './perf-support.js';
-import { seedPayments } from './perf-seed.js';
+import { seedPayments, waitForSafeLocalTime } from './perf-seed.js';
 import { datasetFacts, profileDistributionFailures } from './dashboard-dataset.js';
 import { compactPlan, deterministicId, hostState, roundMs, summary } from './perf-stats.js';
 
@@ -389,6 +389,7 @@ describe('database performance baseline', () => {
     const harness = await startCustomerPostgres({ isolation: 'cluster', runtimeConnections: 4, trackPlanning: process.env.GYMTRACK_PERF_PLANS !== '0' });
     try {
       if (process.env.GYMTRACK_PERF_PLANS !== '0') await harness.admin`CREATE EXTENSION IF NOT EXISTS pg_stat_statements`;
+      await waitForSafeLocalTime(harness.admin);
       const hostStart = hostState();
       const clockStart = await siteClock(harness.admin);
       const seedStarted = performance.now();
