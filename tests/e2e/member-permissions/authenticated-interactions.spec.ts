@@ -651,3 +651,267 @@ test("Owner add-member dialog supports keyboard dismissal and return focus", asy
     await expect(trigger, "closing returns focus to the dialog trigger").toBeFocused();
   });
 });
+
+
+async function expectNoOwnerDashboard(page: import("@playwright/test").Page) {
+  await expect(page.getByText(JOURNEY_FIXTURES.owner.email, { exact: true })).toBeHidden();
+  await expect(page.getByRole("heading", { name: "Cash overview" })).toBeHidden();
+  await expect(page.getByText("Journey Reader", { exact: true })).toBeHidden();
+}
+
+async function logoutInOtherTab(context: import("@playwright/test").BrowserContext) {
+  const other = await context.newPage();
+  await other.goto(`${LOCAL_WEB_URL}/logout`);
+  await other.waitForURL(url => new URL(url).pathname === "/");
+  return other;
+}
+
+test("WP04 owner logout hides the other tab before navigation", async ({ page, context }) => {
+  const owner = JOURNEY_FIXTURES.owner;
+  await signIn(page, owner);
+  await page.goto(`/dashboard?organization=${owner.organizationId}`);
+  await expect(page.getByRole("heading", { name: "Cash overview" })).toBeVisible();
+  const other = await logoutInOtherTab(context);
+  await expect(page).toHaveURL(/\/login(?:\?|$)/);
+  await expectNoOwnerDashboard(page);
+  await expect(page.getByRole("button", { name: "Sign in", exact: true })).toBeVisible();
+  await other.close();
+});
+
+test("WP04 owner switching to staff replaces the other tab", async ({ page, context }) => {
+  const owner = JOURNEY_FIXTURES.owner;
+  await signIn(page, owner);
+  await page.goto(membersUrl(owner.organizationId));
+  await expect(page.getByText("Journey Reader", { exact: true })).toBeVisible();
+  const other = await logoutInOtherTab(context);
+  await expect(page).toHaveURL(/\/login(?:\?|$)/);
+  await signIn(other, JOURNEY_FIXTURES.manager);
+  await expect(page.getByText(owner.email, { exact: true })).toHaveCount(0);
+  await page.goto(`/dashboard?organization=${owner.organizationId}`);
+  await expect(page.getByText(JOURNEY_FIXTURES.manager.email, { exact: true }).filter({ visible: true }).first()).toBeVisible();
+  await expect(page.getByText(owner.email, { exact: true })).toHaveCount(0);
+  await other.close();
+});
+
+test("WP04 staff switching to owner replaces the other tab", async ({ page, context }) => {
+  const manager = JOURNEY_FIXTURES.manager;
+  await signIn(page, manager);
+  await page.goto(`/dashboard?organization=${manager.organizationId}`);
+  await expect(page.getByText(manager.email, { exact: true }).filter({ visible: true }).first()).toBeVisible();
+  const other = await logoutInOtherTab(context);
+  await expect(page).toHaveURL(/\/login(?:\?|$)/);
+  await expect(page.getByText(manager.email, { exact: true })).toHaveCount(0);
+  await signIn(other, JOURNEY_FIXTURES.owner);
+  await page.goto(`/dashboard?organization=${JOURNEY_FIXTURES.owner.organizationId}`);
+  await expect(page.getByText(JOURNEY_FIXTURES.owner.email, { exact: true }).filter({ visible: true }).first()).toBeVisible();
+  await expect(page.getByText(manager.email, { exact: true })).toHaveCount(0);
+  await other.close();
+});
+
+test("WP04 switching organizations does not keep the previous organization", async ({ page, context }) => {
+  const owner = JOURNEY_FIXTURES.owner;
+  const secondary = JOURNEY_FIXTURES.multiOrganization;
+  await signIn(page, owner);
+  await page.goto(membersUrl(owner.organizationId));
+  await expect(page.getByText(owner.organizationName!, { exact: true }).filter({ visible: true }).first()).toBeVisible();
+  const other = await logoutInOtherTab(context);
+  await expect(page).toHaveURL(/\/login(?:\?|$)/);
+  await signIn(other, secondary);
+  if (new URL(other.url()).pathname === "/select-organization") {
+    await other.getByRole("link", { name: secondary.secondaryOrganizationName! }).click();
+  }
+  await other.goto(membersUrl(secondary.secondaryOrganizationId!));
+  await expect(other.getByText(secondary.secondaryOrganizationName!, { exact: true }).filter({ visible: true }).first()).toBeVisible();
+  await page.goto(membersUrl(secondary.secondaryOrganizationId!));
+  await expect(page.getByText(owner.organizationName!, { exact: true })).toHaveCount(0);
+  await expect(page.getByText(owner.email, { exact: true })).toHaveCount(0);
+  await expect(page.getByText(secondary.secondaryOrganizationName!, { exact: true }).filter({ visible: true }).first()).toBeVisible();
+  await other.close();
+});
+
+test("WP04 a delayed previous-identity response cannot restore owner content", async ({ page, context }) => {
+  const owner = JOURNEY_FIXTURES.owner;
+  await signIn(page, owner);
+  await page.goto(`/dashboard?organization=${owner.organizationId}`);
+  await expect(page.getByRole("heading", { name: "Cash overview" })).toBeVisible();
+  let release!: () => void;
+  const hold = new Promise<void>(resolve => { release = resolve; });
+  let captured = false;
+  await page.route("**/dashboard**", async route => {
+    if (!route.request().headers()["rsc"]) return route.continue();
+    const response = await route.fetch();
+    captured = true;
+    await hold;
+    await route.fulfill({ response });
+  });
+  await page.getByRole("link", { name: "Members", exact: true }).filter({ visible: true }).first().click();
+  await expect.poll(() => captured).toBe(true);
+  const other = await logoutInOtherTab(context);
+  await expect(page.locator("html")).toHaveAttribute("data-gymtrack-session-stale", "true");
+  await expect(page.getByText(owner.email, { exact: true }).filter({ visible: true })).toHaveCount(0);
+  await expect(page.getByText("Journey Reader", { exact: true })).toBeHidden();
+  await signIn(other, JOURNEY_FIXTURES.manager);
+  release();
+  await expect(page.getByText(owner.email, { exact: true }).filter({ visible: true })).toHaveCount(0);
+  await expect(page.getByRole("heading", { name: "Cash overview" })).toBeHidden();
+  await expect(page.getByText("Journey Reader", { exact: true })).toBeHidden();
+  await page.goto(`/dashboard?organization=${JOURNEY_FIXTURES.manager.organizationId}`);
+  await expect(page.getByText(JOURNEY_FIXTURES.manager.email, { exact: true }).filter({ visible: true }).first()).toBeVisible();
+  await expect(page.getByText(owner.email, { exact: true })).toHaveCount(0);
+  await page.unrouteAll({ behavior: "ignoreErrors" });
+  await other.close();
+});
+
+test("WP04 back after logout does not restore owner content", async ({ page, context }) => {
+  const owner = JOURNEY_FIXTURES.owner;
+  await signIn(page, owner);
+  await page.goto(membersUrl(owner.organizationId));
+  await expect(page.getByText("Journey Reader", { exact: true })).toBeVisible();
+  const other = await logoutInOtherTab(context);
+  await expect(page).toHaveURL(/\/login(?:\?|$)/);
+  await page.goBack();
+  await expect(page.getByText(owner.email, { exact: true }).filter({ visible: true })).toHaveCount(0);
+  await expect(page.getByText("Journey Reader", { exact: true })).toBeHidden();
+  await signIn(other, JOURNEY_FIXTURES.manager);
+  await page.goForward().catch(() => undefined);
+  await page.goto(`/dashboard?organization=${owner.organizationId}`);
+  await expect(page.getByText(JOURNEY_FIXTURES.manager.email, { exact: true }).filter({ visible: true }).first()).toBeVisible();
+  await expect(page.getByText(owner.email, { exact: true })).toHaveCount(0);
+  await other.close();
+});
+
+test("WP04 a frozen tab drops owner content when it resumes", async ({ page, context }) => {
+  const owner = JOURNEY_FIXTURES.owner;
+  await signIn(page, owner);
+  await page.goto(`/dashboard?organization=${owner.organizationId}`);
+  await expect(page.getByRole("heading", { name: "Cash overview" })).toBeVisible();
+  const cdp = await context.newCDPSession(page);
+  await cdp.send("Page.setWebLifecycleState", { state: "frozen" });
+  const other = await logoutInOtherTab(context);
+  await signIn(other, JOURNEY_FIXTURES.manager);
+  await cdp.send("Page.setWebLifecycleState", { state: "active" });
+  await page.bringToFront();
+  await page.evaluate(() => {
+    window.dispatchEvent(new Event("focus"));
+    document.dispatchEvent(new Event("visibilitychange"));
+  });
+  await expect(page.getByRole("heading", { name: "Cash overview" })).toBeHidden();
+  await expect(page.getByText(owner.email, { exact: true }).filter({ visible: true })).toHaveCount(0);
+  await page.goto(`/dashboard?organization=${owner.organizationId}`);
+  await expect(page.getByText(JOURNEY_FIXTURES.manager.email, { exact: true }).filter({ visible: true }).first()).toBeVisible();
+  await expect(page.getByText(owner.email, { exact: true })).toHaveCount(0);
+  await other.close();
+});
+
+test("WP04 storage fallback works when BroadcastChannel is unavailable", async ({ context }) => {
+  await context.addInitScript(() => {
+    Object.defineProperty(window, "BroadcastChannel", { configurable: true, value: undefined });
+  });
+  const owner = JOURNEY_FIXTURES.owner;
+  const tab = await context.newPage();
+  await signIn(tab, owner);
+  await tab.goto(`/dashboard?organization=${owner.organizationId}`);
+  await expect(tab.getByRole("heading", { name: "Cash overview" })).toBeVisible();
+  const other = await logoutInOtherTab(context);
+  await expect(tab).toHaveURL(/\/login(?:\?|$)/);
+  await expect(tab.getByText(owner.email, { exact: true })).toBeHidden();
+  await signIn(other, JOURNEY_FIXTURES.manager);
+  await tab.goto(`/dashboard?organization=${owner.organizationId}`);
+  await expect(tab.getByText(JOURNEY_FIXTURES.manager.email, { exact: true }).filter({ visible: true }).first()).toBeVisible();
+  await expect(tab.getByText(owner.email, { exact: true })).toHaveCount(0);
+  await tab.close();
+  await other.close();
+});
+
+test("WP04 repeated logout and login never leaves the previous identity visible", async ({ page, context }) => {
+  const owner = JOURNEY_FIXTURES.owner;
+  const manager = JOURNEY_FIXTURES.manager;
+  await signIn(page, owner);
+  await page.goto(`/dashboard?organization=${owner.organizationId}`);
+  await expect(page.getByText(owner.email, { exact: true }).filter({ visible: true }).first()).toBeVisible();
+  for (const next of [manager, owner, manager]) {
+    const other = await logoutInOtherTab(context);
+    await expect(page).toHaveURL(/\/login(?:\?|$)/);
+    await signIn(other, next);
+    await page.goto(`/dashboard?organization=${next.organizationId}`);
+      await expect(page.getByText(next.email, { exact: true }).filter({ visible: true }).first()).toBeVisible();
+    const previous = next.email === owner.email ? manager.email : owner.email;
+    await expect(page.getByText(previous, { exact: true })).toHaveCount(0);
+    await other.close();
+  }
+});
+
+test("WP04 an open dialog closes when another tab logs out", async ({ page, context }) => {
+  const owner = JOURNEY_FIXTURES.owner;
+  await signIn(page, owner);
+  await page.goto(membersUrl(owner.organizationId));
+  await addMemberControl(page).click();
+  await expect(page.getByRole("dialog", { name: "Add member" })).toBeVisible();
+  const other = await logoutInOtherTab(context);
+  await expect(page).toHaveURL(/\/login(?:\?|$)/);
+  await expect(page.getByRole("dialog", { name: "Add member" })).toHaveCount(0);
+  await expect(page.getByText("Journey Reader", { exact: true })).toHaveCount(0);
+  await other.close();
+});
+
+test("WP04 ordinary dashboard navigation does not refresh from session signals", async ({ page }) => {
+  const owner = JOURNEY_FIXTURES.owner;
+  await signIn(page, owner);
+  await page.goto(`/dashboard?organization=${owner.organizationId}`);
+  await expect(page.getByRole("heading", { name: "Cash overview" })).toBeVisible();
+  let documents = 0;
+  page.on("request", request => {
+    if (request.isNavigationRequest() && request.frame() === page.mainFrame()) documents += 1;
+  });
+  await page.getByRole("link", { name: "Members", exact: true }).filter({ visible: true }).first().click();
+  await expect(page.getByRole("heading", { name: "Members", exact: true })).toBeVisible();
+  expect(documents).toBe(0);
+  await expect(page.getByText("Session modifiée. Vérification de la session…")).toHaveCount(0);
+});
+
+test("WP04 an offline tab restored later does not show the previous owner", async ({ page, context }) => {
+  const owner = JOURNEY_FIXTURES.owner;
+  await signIn(page, owner);
+  await page.goto(`/dashboard?organization=${owner.organizationId}`);
+  await expect(page.getByRole("heading", { name: "Cash overview" })).toBeVisible();
+  const cdp = await context.newCDPSession(page);
+  await cdp.send("Network.enable");
+  await cdp.send("Network.emulateNetworkConditions", {
+    offline: true,
+    latency: 0,
+    downloadThroughput: 0,
+    uploadThroughput: 0,
+  });
+  const other = await logoutInOtherTab(context);
+  await signIn(other, JOURNEY_FIXTURES.manager);
+  await expect(page.getByText(owner.email, { exact: true }).filter({ visible: true })).toHaveCount(0);
+  await expect(page.getByRole("heading", { name: "Cash overview" })).toBeHidden();
+  await cdp.send("Network.emulateNetworkConditions", {
+    offline: false,
+    latency: 0,
+    downloadThroughput: -1,
+    uploadThroughput: -1,
+  });
+  await page.bringToFront();
+  await page.evaluate(() => window.dispatchEvent(new Event("online")));
+  await page.goto(`/dashboard?organization=${owner.organizationId}`);
+  await expect(page.getByText(JOURNEY_FIXTURES.manager.email, { exact: true }).filter({ visible: true }).first()).toBeVisible();
+  await expect(page.getByText(owner.email, { exact: true })).toHaveCount(0);
+  await other.close();
+});
+
+test("WP04 revoked session is rechecked when the tab is focused", async ({ page, context, acceptance }) => {
+  const owner = JOURNEY_FIXTURES.owner;
+  await signIn(page, owner);
+  await page.goto(membersUrl(owner.organizationId));
+  await expect(page.getByText("Journey Reader", { exact: true })).toBeVisible();
+  acceptance.auth.revokeSessions(owner);
+  await replaceAccessToken(context, acceptance.auth.tokenFor(owner, -60));
+  await page.evaluate(() => {
+    window.dispatchEvent(new Event("blur"));
+    window.dispatchEvent(new Event("focus"));
+    document.dispatchEvent(new Event("visibilitychange"));
+  });
+  await expect(page).toHaveURL(/\/login(?:\?|$)/);
+  await expect(page.getByText("Journey Reader", { exact: true })).toHaveCount(0);
+});

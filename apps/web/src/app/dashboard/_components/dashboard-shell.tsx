@@ -6,12 +6,16 @@ import {
   useCallback,
   useContext,
   useEffect,
+  useLayoutEffect,
   useMemo,
   useRef,
+  useSyncExternalStore,
   useState,
   type ReactNode,
 } from "react";
-import { usePathname, useSearchParams } from "next/navigation";
+import { usePathname, useRouter, useSearchParams } from "next/navigation";
+
+import { currentSessionRevision, observeSessionRevision } from "@/lib/auth/session-revision";
 
 import { staffRoleLabel } from "@/lib/ui/presentation";
 import { DashboardFrame } from "./dashboard-frame";
@@ -49,12 +53,111 @@ const WorkspaceContext = createContext<WorkspaceRegistration | null>(null);
 
 const EMPTY_NAVIGATION: DashboardNavigation = { groups: [], utilities: [] };
 
+const STALE_ATTRIBUTE = "data-gymtrack-session-stale";
+
+function subscribeToSessionRevision(onChange: () => void) {
+  return observeSessionRevision(onChange);
+}
+
+function SessionStaleGate({
+  renderedRevision,
+  registered,
+  contentGeneration,
+  children,
+}: {
+  renderedRevision: string | null;
+  registered: boolean;
+  contentGeneration: number;
+  children: ReactNode;
+}) {
+  const router = useRouter();
+  const cookieRevision = useSyncExternalStore(
+    subscribeToSessionRevision,
+    currentSessionRevision,
+    () => renderedRevision,
+  );
+  const stale = registered && cookieRevision !== renderedRevision;
+  const requested = useRef<string | null | undefined>(undefined);
+
+  useEffect(() => {
+    if (!stale) {
+      requested.current = undefined;
+      return;
+    }
+    if (requested.current === cookieRevision) return;
+    requested.current = cookieRevision;
+    router.refresh();
+  }, [stale, cookieRevision, router]);
+
+  useEffect(() => {
+    let leftPage = false;
+    function markLeft() {
+      leftPage = true;
+    }
+    function revalidateReturnedTab() {
+      if (!leftPage || document.visibilityState === "hidden") return;
+      leftPage = false;
+      router.refresh();
+    }
+    function onVisibility() {
+      if (document.visibilityState === "hidden") markLeft();
+      else revalidateReturnedTab();
+    }
+    function onPageShow(event: PageTransitionEvent) {
+      if (event.persisted) revalidateReturnedTab();
+    }
+    window.addEventListener("blur", markLeft);
+    window.addEventListener("focus", revalidateReturnedTab);
+    window.addEventListener("pageshow", onPageShow);
+    document.addEventListener("visibilitychange", onVisibility);
+    return () => {
+      window.removeEventListener("blur", markLeft);
+      window.removeEventListener("focus", revalidateReturnedTab);
+      window.removeEventListener("pageshow", onPageShow);
+      document.removeEventListener("visibilitychange", onVisibility);
+    };
+  }, [router]);
+
+  useLayoutEffect(() => {
+    if (stale) document.documentElement.setAttribute(STALE_ATTRIBUTE, "true");
+    else document.documentElement.removeAttribute(STALE_ATTRIBUTE);
+    return () => document.documentElement.removeAttribute(STALE_ATTRIBUTE);
+  }, [stale]);
+
+  return (
+    <>
+      {stale ? (
+        <p className="p-6 text-sm text-muted-foreground" role="status">
+          Session modifiée. Vérification de la session…
+        </p>
+      ) : null}
+      <div
+        key={contentGeneration}
+        style={stale ? { display: "none" } : undefined}
+      >
+        {children}
+      </div>
+    </>
+  );
+}
+
 export function DashboardShellProvider({ children }: { children: ReactNode }) {
   const [projection, setProjection] = useState<WorkspaceProjection | null>(null);
   const currentToken = useRef<symbol | null>(null);
+  const [renderedRevision, setRenderedRevision] = useState<string | null>(null);
+  const [registered, setRegistered] = useState(false);
+  const [contentGeneration, setContentGeneration] = useState(0);
+  const lastRenderedRevision = useRef<string | null | undefined>(undefined);
 
   const register = useCallback((next: WorkspaceProjection, token: symbol) => {
     currentToken.current = token;
+    const revision = next.sessionRevision ?? null;
+    if (lastRenderedRevision.current !== undefined && lastRenderedRevision.current !== revision) {
+      setContentGeneration(value => value + 1);
+    }
+    lastRenderedRevision.current = revision;
+    setRenderedRevision(revision);
+    setRegistered(true);
     setProjection(previous => sameWorkspaceProjection(previous, next) ? previous : next);
   }, []);
 
@@ -79,10 +182,12 @@ export function DashboardShellProvider({ children }: { children: ReactNode }) {
   return (
     <WorkspaceContext.Provider value={contextValue}>
       <div className="min-h-screen bg-background text-foreground">
-        <div className="lg:flex">
-          <WorkspaceFrameScope projection={projection} />
-          <div className="min-w-0 flex-1">{children}</div>
-        </div>
+        <SessionStaleGate renderedRevision={renderedRevision} registered={registered} contentGeneration={contentGeneration}>
+          <div className="lg:flex">
+            <WorkspaceFrameScope projection={projection} />
+            <div className="min-w-0 flex-1">{children}</div>
+          </div>
+        </SessionStaleGate>
       </div>
     </WorkspaceContext.Provider>
   );
