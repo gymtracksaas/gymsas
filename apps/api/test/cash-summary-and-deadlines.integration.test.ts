@@ -7,7 +7,7 @@ import { AggregationTemporality, InMemoryMetricExporter } from '@opentelemetry/s
 import request from 'supertest';
 import { readTelemetrySettings } from '../src/telemetry/telemetry.config.js';
 import { createTelemetry } from '../src/telemetry/telemetry.js';
-import { setActiveTelemetryRuntime } from '../src/telemetry/telemetry.runtime.js';
+import { setActiveTelemetryRuntime, type TelemetryRuntime } from '../src/telemetry/telemetry.runtime.js';
 import { vi } from 'vitest';
 import { CredentialGateService } from '../src/auth/credential-gate.service.js';
 import type { INestApplication } from '@nestjs/common';
@@ -38,6 +38,23 @@ import {
   type CustomerPostgresHarness,
 } from './support/customer-postgres-harness.js';
 import { forbiddenBody, memberApi } from './support/member-rbac-support.js';
+import {
+  compareLedgerPage,
+  expectedLedgerPage,
+  incidentFilterCases,
+  incidentOrganizationId,
+  incidentOtherOrganizationId,
+  incidentOwnerId,
+  incidentPayments,
+  incidentRevokedId,
+  incidentSiteCasablancaId,
+  incidentSiteTokyoId,
+  incidentStaffId,
+  incidentOtherOwnerId,
+  ramadanFilterCases,
+  ramadanPayments,
+  seedLedgerFixtures,
+} from './performance/ledger-fixture.js';
 
 const {
   atlas,
@@ -281,6 +298,10 @@ const jwtUsers: Record<string, string> = {
   collectDeadlines: uCollectDeadlines,
   deadlinesPartial: uDeadlinesPartial,
   suspendedOwner: customerFixture.suspendedOwner,
+  caisseOwner: incidentOwnerId,
+  caisseStaff: incidentStaffId,
+  caisseRevoked: incidentRevokedId,
+  caisseOtherOwner: incidentOtherOwnerId,
 };
 const verifyJwt = async (token: string) => {
   const userId = jwtUsers[token];
@@ -1570,6 +1591,238 @@ describe('issue 62 suspended organization reads (AC5)', () => {
       .get('/payments')
       .expect(200);
     expect(receipts.body.items).toEqual([]);
+  });
+});
+
+describe('issue 149 Caisse date-filter incident contract', () => {
+  beforeAll(async () => {
+    await seedLedgerFixtures(admin);
+  });
+
+  function captureOperations() {
+    const operations: string[] = [];
+    let statements = 0;
+    const runtime: TelemetryRuntime = {
+      reportUnexpectedError: () => undefined,
+      traceDatabaseOperation: async (operation, work) => {
+        operations.push(operation);
+        return work(() => undefined);
+      },
+      countDatabaseStatement: () => {
+        statements += 1;
+      },
+    };
+    setActiveTelemetryRuntime(runtime);
+    return {
+      operations,
+      statements: () => statements,
+      restore: () => setActiveTelemetryRuntime(undefined),
+    };
+  }
+
+  function ledgerPath(filter: { siteId?: string; recordedByAuthUserId?: string; receivedFrom?: string; receivedTo?: string }, limit = 25, offset = 0) {
+    const query = new URLSearchParams({ limit: String(limit), offset: String(offset) });
+    if (filter.siteId) query.set('siteId', filter.siteId);
+    if (filter.recordedByAuthUserId) query.set('recordedByAuthUserId', filter.recordedByAuthUserId);
+    if (filter.receivedFrom) query.set('receivedFrom', filter.receivedFrom);
+    if (filter.receivedTo) query.set('receivedTo', filter.receivedTo);
+    query.set('view', 'ledger');
+    return `/payments?${query.toString()}`;
+  }
+
+  it('serves the exact web Caisse contract through HTTP and reaches the database with oracle rows', async () => {
+    const probe = captureOperations();
+    let response: Awaited<ReturnType<ReturnType<typeof api>['get']>>;
+    try {
+      response = await api(app, 'caisseOwner', incidentOrganizationId)
+        .get('/payments?limit=25&offset=0&receivedFrom=2026-12-01&view=ledger')
+        .expect(200);
+    } finally {
+      probe.restore();
+    }
+    expect(probe.operations).toContain('credential_gate');
+    expect(probe.operations).toContain('customer_scope');
+    expect(probe.operations).toContain('payments_ledger');
+    expect(probe.statements()).toBeGreaterThan(0);
+    const expected = expectedLedgerPage(incidentPayments, incidentFilterCases.lower_dec1, 25, 0);
+    expect(expected.items).toHaveLength(8);
+    expect(compareLedgerPage(response.body, expected)).toEqual([]);
+    const [rows] = await admin<{ count: number }[]>`
+      SELECT count(*)::int AS count FROM app.payments WHERE organization_id = ${incidentOrganizationId}`;
+    expect(rows?.count).toBe(11);
+  });
+
+  it('covers unfiltered, single-bound, both-bound, same-day, future, collector and site filters', async () => {
+    const counts: Record<string, number> = {};
+    for (const [name, filter] of Object.entries(incidentFilterCases)) {
+      const response = await api(app, 'caisseOwner', incidentOrganizationId)
+        .get(ledgerPath(filter))
+        .expect(200);
+      const expected = expectedLedgerPage(incidentPayments, filter, 25, 0);
+      expect(compareLedgerPage(response.body, expected), name).toEqual([]);
+      counts[name] = response.body.items.length;
+    }
+    expect(counts).toMatchObject({
+      all: 11,
+      lower_nov1: 11,
+      lower_dec1: 8,
+      upper_nov30: 3,
+      both_nov: 3,
+      same_day_dec5: 2,
+      future_2027: 0,
+      collector_dec: 3,
+      site_casablanca_dec: 6,
+    });
+  });
+
+  it('pages size two without duplicates or omissions and keeps the recorded timestamp tie stable', async () => {
+    const full = expectedLedgerPage(incidentPayments, {}, 25, 0);
+    const seen: string[] = [];
+    const pageSizes: number[] = [];
+    for (let offset = 0; offset < 11; offset += 2) {
+      const response = await api(app, 'caisseOwner', incidentOrganizationId)
+        .get(ledgerPath({}, 2, offset))
+        .expect(200);
+      const expected = expectedLedgerPage(incidentPayments, {}, 2, offset);
+      expect(compareLedgerPage(response.body, expected), `offset ${offset}`).toEqual([]);
+      expect(response.body.hasMore).toBe(offset + 2 < 11);
+      pageSizes.push(response.body.items.length);
+      seen.push(...response.body.items.map((item: { id: string }) => item.id));
+    }
+    expect(pageSizes).toEqual([2, 2, 2, 2, 2, 1]);
+    expect(seen).toEqual(full.matchingIds);
+    expect(new Set(seen).size).toBe(11);
+    const tied = full.items.filter((item) => item.recordedAt === '2026-12-10T12:00:00.000Z');
+    expect(tied).toHaveLength(2);
+    expect(tied.map((item) => item.id)).toEqual(tied.map((item) => item.id).sort((left, right) => (left < right ? -1 : left > right ? 1 : 0)).reverse());
+    const firstTie = full.items.findIndex((item) => item.id === tied[0]?.id);
+    expect(firstTie).toBe(3);
+    expect(seen.slice(0, 4)).toEqual(full.items.slice(0, 4).map((item) => item.id));
+    expect(seen.slice(4, 6)).toEqual(full.items.slice(4, 6).map((item) => item.id));
+  });
+
+  it('keeps the eleven-receipt fixture frozen with midnight and cross-site collection semantics', async () => {
+    const midnight = incidentPayments.find((payment) => payment.amountMinor === '10404');
+    const crossSite = incidentPayments.find((payment) => payment.amountMinor === '10505');
+    expect(midnight && crossSite).toBeTruthy();
+    const [cross] = await admin<{ period_site: string; collected_site: string; timezone: string }[]>`
+      SELECT mp.site_id AS period_site, p.collected_site_id AS collected_site, s.timezone
+      FROM app.payments p
+      JOIN app.membership_periods mp
+        ON mp.organization_id = p.organization_id AND mp.id = p.membership_period_id
+      JOIN app.sites s ON s.organization_id = p.organization_id AND s.id = p.collected_site_id
+      WHERE p.id = ${crossSite!.id}`;
+    expect(cross).toEqual({
+      period_site: incidentSiteCasablancaId,
+      collected_site: incidentSiteTokyoId,
+      timezone: 'Asia/Tokyo',
+    });
+    const fromDec = await api(app, 'caisseOwner', incidentOrganizationId)
+      .get(ledgerPath({ receivedFrom: '2026-12-01' }))
+      .expect(200);
+    const decIds = fromDec.body.items.map((item: { id: string }) => item.id);
+    expect(decIds).toContain(midnight!.id);
+    expect(decIds).toContain(crossSite!.id);
+    expect(fromDec.body.items.find((item: { id: string }) => item.id === crossSite!.id)).toMatchObject({
+      siteId: incidentSiteCasablancaId,
+      amountMinor: '10505',
+    });
+    const toNov = await api(app, 'caisseOwner', incidentOrganizationId)
+      .get(ledgerPath({ receivedTo: '2026-11-30' }))
+      .expect(200);
+    const novIds = toNov.body.items.map((item: { id: string }) => item.id);
+    expect(novIds).not.toContain(midnight!.id);
+    expect(novIds).not.toContain(crossSite!.id);
+    const [midnightRow] = await admin<{ local_time: string }[]>`
+      SELECT to_char(p.received_at AT TIME ZONE s.timezone, 'HH24:MI:SS') AS local_time
+      FROM app.payments p
+      JOIN app.sites s ON s.organization_id = p.organization_id AND s.id = p.collected_site_id
+      WHERE p.id = ${midnight!.id}`;
+    expect(midnightRow?.local_time).toBe('00:00:00');
+    const [rows] = await admin<{ count: number }[]>`
+      SELECT count(*)::int AS count FROM app.payments WHERE organization_id = ${incidentOrganizationId}`;
+    expect(rows?.count).toBe(11);
+  });
+
+  it('resolves Casablanca Ramadan day boundaries and isolates multiple tenants', async () => {
+    for (const [name, filter] of Object.entries(ramadanFilterCases)) {
+      const response = await api(app, 'caisseOtherOwner', incidentOtherOrganizationId)
+        .get(ledgerPath(filter))
+        .expect(200);
+      const expected = expectedLedgerPage(ramadanPayments, filter, 25, 0);
+      expect(expected.items).toHaveLength(4);
+      expect(compareLedgerPage(response.body, expected), name).toEqual([]);
+    }
+    const otherAll = await api(app, 'caisseOtherOwner', incidentOtherOrganizationId)
+      .get(ledgerPath({}))
+      .expect(200);
+    const otherIds = otherAll.body.items.map((item: { id: string }) => item.id);
+    expect(otherIds).toHaveLength(12);
+    const primaryAll = await api(app, 'caisseOwner', incidentOrganizationId)
+      .get(ledgerPath({}))
+      .expect(200);
+    const primaryIds = primaryAll.body.items.map((item: { id: string }) => item.id);
+    expect(primaryIds).toHaveLength(11);
+    expect(primaryIds.some((id: string) => otherIds.includes(id))).toBe(false);
+    await api(app, 'caisseOwner', incidentOtherOrganizationId).get(ledgerPath({})).expect(403).expect(forbiddenBody);
+    await api(app, 'caisseOtherOwner', incidentOrganizationId).get(ledgerPath({})).expect(403).expect(forbiddenBody);
+  });
+
+  it('denies Staff ledger, wrong-organization and revoked actors before payments_ledger while allowing scoped non-ledger reads', async () => {
+    const staffLedger = captureOperations();
+    try {
+      await api(app, 'caisseStaff', incidentOrganizationId)
+        .get('/payments?limit=25&offset=0&receivedFrom=2026-12-01&view=ledger')
+        .expect(403)
+        .expect(forbiddenBody);
+      await api(app, 'caisseStaff', incidentOrganizationId)
+        .get(`/payments?limit=25&offset=0&siteId=${incidentSiteCasablancaId}&view=ledger`)
+        .expect(403)
+        .expect(forbiddenBody);
+    } finally {
+      staffLedger.restore();
+    }
+    expect(staffLedger.operations).toContain('customer_scope');
+    expect(staffLedger.operations).not.toContain('payments_ledger');
+    expect(staffLedger.statements()).toBeGreaterThan(0);
+
+    for (const [token, organization] of [
+      ['caisseOwner', incidentOtherOrganizationId],
+      ['caisseOtherOwner', incidentOrganizationId],
+      ['caisseRevoked', incidentOrganizationId],
+    ] as const) {
+      const probe = captureOperations();
+      try {
+        await api(app, token, organization).get(ledgerPath({})).expect(403).expect(forbiddenBody);
+      } finally {
+        probe.restore();
+      }
+      expect(probe.operations).not.toContain('payments_ledger');
+      expect(probe.statements()).toBeGreaterThan(0);
+    }
+
+    const staffRead = captureOperations();
+    let scoped: Awaited<ReturnType<ReturnType<typeof api>['get']>>;
+    let filtered: Awaited<ReturnType<ReturnType<typeof api>['get']>>;
+    try {
+      scoped = await api(app, 'caisseStaff', incidentOrganizationId)
+        .get('/payments?limit=25&offset=0')
+        .expect(200);
+      filtered = await api(app, 'caisseStaff', incidentOrganizationId)
+        .get(`/payments?limit=25&offset=0&siteId=${incidentSiteCasablancaId}&receivedFrom=2026-12-01`)
+        .expect(200);
+    } finally {
+      staffRead.restore();
+    }
+    expect(staffRead.operations).toContain('payments_ledger');
+    expect(compareLedgerPage(scoped.body, expectedLedgerPage(incidentPayments, {}, 25, 0, [incidentSiteCasablancaId]))).toEqual([]);
+    expect(compareLedgerPage(filtered.body, expectedLedgerPage(incidentPayments, { siteId: incidentSiteCasablancaId, receivedFrom: '2026-12-01' }, 25, 0, [incidentSiteCasablancaId]))).toEqual([]);
+    expect(scoped.body.items.every((item: { siteId: string }) => item.siteId === incidentSiteCasablancaId)).toBe(true);
+    await api(app, 'caisseStaff', incidentOrganizationId)
+      .get(`/payments?limit=25&offset=0&siteId=${incidentSiteTokyoId}`)
+      .expect(403)
+      .expect(forbiddenBody);
+    await api(app, 'caisseRevoked', incidentOrganizationId).get('/payments?limit=25&offset=0').expect(403).expect(forbiddenBody);
   });
 });
 

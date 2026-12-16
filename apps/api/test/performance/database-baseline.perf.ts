@@ -14,8 +14,22 @@ import {
 import { parsePerfConfig } from './perf-config.js';
 import { clockCrossings, extraSqlFingerprint, runProvenance, siteClock } from './perf-provenance.js';
 import { perfAnchor, runtimeDatabase } from './perf-support.js';
-import { seedPayments, waitForSafeLocalTime } from './perf-seed.js';
-import { datasetFacts, profileDistributionFailures } from './dashboard-dataset.js';
+import { seedPayments, seedTinyPayments, waitForSafeLocalTime } from './perf-seed.js';
+import { datasetFacts, profileDistributionFailures, profiles } from './dashboard-dataset.js';
+import { compareSummary, loadSummaryOracle } from './dashboard-oracle.js';
+import {
+  anchorDate,
+  explainLedgerPlans,
+  hostDetails,
+  measureIncidentLedger,
+  measureLedgerRecovery,
+  measureMixedConcurrency,
+  measureScalableLedger,
+  verifyIncidentFixtureFrozen,
+  type FinancialContext,
+} from './ledger-benchmark.js';
+import { compareLedgerPage, seedLedgerFixtures } from './ledger-fixture.js';
+import { loadLedgerOracle } from './ledger-oracle.js';
 import { compactPlan, deterministicId, hostState, roundMs, summary } from './perf-stats.js';
 
 import type { AuthenticatedUser } from '../../src/auth/auth-user.js';
@@ -37,6 +51,8 @@ const owner: AuthenticatedUser = { id: atlasOwner };
 const manager: AuthenticatedUser = { id: atlasManager };
 
 const firstPeriodId = deterministicId('perf-period:1');
+const anchorFrom30 = anchorDate(anchor, -30);
+const anchorTo10 = anchorDate(anchor, -10);
 
 type Scenario = { name: string; note: string; run: (service: FinancialReadService) => Promise<unknown> };
 
@@ -53,6 +69,10 @@ const scenarios: Scenario[] = [
       receivedFrom: new Date(anchor.getTime() - 365 * 86400000).toISOString().slice(0, 10),
       receivedTo: anchor.toISOString().slice(0, 10),
     }) },
+  { name: 'ledger.owner.date_from_only', note: 'owner lower date bound only (web ledger view)',
+    run: (service) => service.payments(owner, atlas, { limit: 25, offset: 0, receivedFrom: anchorFrom30, view: 'ledger' }) },
+  { name: 'ledger.owner.date_to_only', note: 'owner upper date bound only (web ledger view)',
+    run: (service) => service.payments(owner, atlas, { limit: 25, offset: 0, receivedTo: anchorTo10, view: 'ledger' }) },
   ...(['unpaid', 'overdue'] as const).map((state): Scenario => ({
     name: state === 'unpaid' ? 'ledger.owner.state' : 'ledger.owner.overdue',
     note: `reversed receipts on ${state} periods before pagination`,
@@ -110,6 +130,7 @@ function timedTelemetry() {
 
 async function seed(admin: CustomerPostgresHarness['admin']) {
   await seedPayments(admin, anchor, scale);
+  await seedLedgerFixtures(admin);
   const extra = process.env.GYMTRACK_PERF_EXTRA_SQL;
   if (extra) await admin.unsafe(readFileSync(extra, 'utf8'));
   await admin`ANALYZE`;
@@ -181,59 +202,124 @@ async function measureWarm(harness: CustomerPostgresHarness) {
   }
 }
 
-async function measureContention(harness: CustomerPostgresHarness) {
+async function measureContention(harness: CustomerPostgresHarness, mode: 'acceptance' | 'stress') {
   const counter = timedTelemetry();
   const service = new FinancialReadService(harness.database, RbacRolloutState.disabled());
   setActiveTelemetryRuntime(counter.runtime);
-  const scenariosUnderLoad = ['summary.owner', 'ledger.owner.first_page', 'ledger.two_gyms'];
-  const results: Record<string, { errors: number } & Record<string, unknown>> = {};
+  const scenariosUnderLoad = [
+    'summary.owner', 'ledger.owner.first_page', 'ledger.two_gyms',
+    'ledger.owner.date_from_only', 'ledger.owner.date_to_only',
+  ];
+  const results: Record<string, { errors: number; failures: string[] } & Record<string, unknown>> = {};
   try {
+    const summaryOracle = await loadSummaryOracle(harness.admin, atlas, null);
+    const ledgerOracles = {
+      'ledger.owner.first_page': await loadLedgerOracle(harness.admin, {
+        organizationId: atlas, visibleSiteIds: null, limit: 25, offset: 0,
+      }),
+      'ledger.owner.date_from_only': await loadLedgerOracle(harness.admin, {
+        organizationId: atlas, visibleSiteIds: null, limit: 25, offset: 0, receivedFrom: anchorFrom30,
+      }),
+      'ledger.owner.date_to_only': await loadLedgerOracle(harness.admin, {
+        organizationId: atlas, visibleSiteIds: null, limit: 25, offset: 0, receivedTo: anchorTo10,
+      }),
+      twoGymsAtlas: await loadLedgerOracle(harness.admin, {
+        organizationId: atlas, visibleSiteIds: [atlasOne], limit: 25, offset: 0,
+      }),
+      twoGymsRif: await loadLedgerOracle(harness.admin, {
+        organizationId: customerFixture.rif, visibleSiteIds: [customerFixture.rifOnly], limit: 25, offset: 0,
+      }),
+    } as const;
     for (const name of scenariosUnderLoad) {
       const scenario = scenarios.find((candidate) => candidate.name === name);
-      const read = (index: number) => {
+      const mismatches: string[] = [];
+      const read = async (index: number) => {
         if (name === 'ledger.two_gyms') {
-          return service.payments({ id: dualUser }, index % 2 ? customerFixture.rif : atlas, { limit: 25, offset: 0 });
+          const foreign = index % 2 === 1;
+          const value = await service.payments(
+            { id: dualUser }, foreign ? customerFixture.rif : atlas, { limit: 25, offset: 0 },
+          );
+          return compareLedgerPage(value, foreign ? ledgerOracles.twoGymsRif : ledgerOracles.twoGymsAtlas);
         }
         if (!scenario) throw new Error(`Unknown contention scenario ${name}`);
-        return scenario.run(service);
+        const value = await scenario.run(service);
+        if (name === 'summary.owner') {
+          return compareSummary(value as Parameters<typeof compareSummary>[0], summaryOracle);
+        }
+        const oracle = ledgerOracles[name as keyof typeof ledgerOracles];
+        if (!oracle) return [];
+        return compareLedgerPage(value, oracle);
       };
       for (let run = 0; run < scale.warmupRuns; run += 1) await read(run);
       counter.take();
       const wall: number[] = [];
+      const latencies: number[] = [];
       const phases: Record<Phase, number[]> = { admission: [], acquire: [], finish: [] };
       let errors = 0;
+      let degraded = 0;
+      let completedCorrectly = 0;
       let statements = 0;
       let transactions = 0;
+      let stopped = false;
       for (let round = 0; round < scale.warmRuns; round += 1) {
         const started = performance.now();
-        const settled = await Promise.allSettled(
-          Array.from({ length: scale.concurrency }, (_, index) => read(index)),
+        const settled = await Promise.all(
+          Array.from({ length: scale.concurrency }, async (_, index) => {
+            const attemptStarted = performance.now();
+            try {
+              const attemptMismatches = await read(index);
+              latencies.push(performance.now() - attemptStarted);
+              if (attemptMismatches.length > 0) {
+                degraded += 1;
+                mismatches.push(...attemptMismatches.slice(0, 1).map((entry) => `${name}: ${entry}`));
+                return 'degraded';
+              }
+              completedCorrectly += 1;
+              return 'correct';
+            } catch (error) {
+              latencies.push(performance.now() - attemptStarted);
+              errors += 1;
+              mismatches.push(`${name}: request failed (${error instanceof Error ? error.name : 'unknown'})`);
+              return 'failed';
+            }
+          }),
         );
         wall.push(performance.now() - started);
-        errors += settled.filter((result) => result.status === 'rejected').length;
+        if (settled.some((entry) => entry !== 'correct')) {
+          if (mode === 'acceptance') stopped = true;
+        }
         const counted = counter.take();
         statements += counted.statements;
         transactions += counted.transactions;
         for (const phase of ['admission', 'acquire', 'finish'] as const) phases[phase].push(...counted.phases[phase]);
+        if (stopped) break;
       }
       const totalSeconds = wall.reduce((sum, value) => sum + value, 0) / 1000;
-      const attempts = scale.concurrency * scale.warmRuns;
-      const completed = attempts - errors;
+      const attempts = latencies.length;
+      const completed = completedCorrectly + degraded;
       results[name] = {
         concurrency: scale.concurrency,
         samples: attempts,
+        attempted: attempts,
         successful: completed,
-        failure_rate: errors / attempts,
+        completed_correctly: completedCorrectly,
+        degraded,
+        failed: errors,
+        mismatches: degraded,
+        failure_rate: attempts > 0 ? errors / attempts : 0,
         attempted_per_s: totalSeconds > 0 ? Math.round((attempts / totalSeconds) * 100) / 100 : null,
         errors,
         round: summary(wall),
-        throughput_per_s: totalSeconds > 0 ? Math.round((completed / totalSeconds) * 100) / 100 : null,
-        statements_per_attempt: Math.round((statements / attempts) * 100) / 100,
-        transactions_per_attempt: Math.round((transactions / attempts) * 100) / 100,
+        attempt: summary(latencies),
+        throughput_per_s: totalSeconds > 0 ? Math.round((completedCorrectly / totalSeconds) * 100) / 100 : null,
+        statements_per_attempt: attempts > 0 ? Math.round((statements / attempts) * 100) / 100 : null,
+        transactions_per_attempt: attempts > 0 ? Math.round((transactions / attempts) * 100) / 100 : null,
         admission: summary(phases.admission),
         acquire: summary(phases.acquire),
         finish: summary(phases.finish),
+        failures: [...new Set(mismatches)].slice(0, 8),
       };
+      if (stopped) break;
     }
     return results;
   } finally {
@@ -385,12 +471,94 @@ async function measureRegisterWrites(harness: CustomerPostgresHarness) {
 }
 
 describe('database performance baseline', () => {
-  it.skipIf(process.env.GYMTRACK_PERF_PROFILE !== undefined)('measures representative financial reads on a deterministic seeded dataset', async () => {
-    const harness = await startCustomerPostgres({ isolation: 'cluster', runtimeConnections: 4, trackPlanning: process.env.GYMTRACK_PERF_PLANS !== '0' });
+  it('measures representative financial reads on a deterministic seeded dataset', async () => {
+    const plansEnabled = process.env.GYMTRACK_PERF_PLANS !== '0';
+    const harness = await startCustomerPostgres({
+      isolation: 'cluster', runtimeConnections: 4, observer: true, trackPlanning: plansEnabled,
+    });
     try {
-      if (process.env.GYMTRACK_PERF_PLANS !== '0') await harness.admin`CREATE EXTENSION IF NOT EXISTS pg_stat_statements`;
+      if (plansEnabled) await harness.admin`CREATE EXTENSION IF NOT EXISTS pg_stat_statements`;
       await waitForSafeLocalTime(harness.admin);
+      const output = process.env.GYMTRACK_PERF_OUTPUT;
+      if (config.profile !== undefined) {
+        const profileName = config.profile;
+        const profile = profiles[profileName];
+        const hostStart = hostState();
+        const hostStartDetails = hostDetails();
+        const clockStart = await siteClock(harness.admin);
+        const seedStarted = performance.now();
+        const [referenceRow] = await harness.admin<{ now: Date }[]>`SELECT now() AS now`;
+        const reference = referenceRow?.now ?? perfAnchor();
+        if (profileName === 'tiny') await seedTinyPayments(harness.admin);
+        else await seedPayments(harness.admin, reference, { members: profile.members, payments: profile.payments }, profile.windowShare);
+        await seedDashboardActors(harness.admin, reference);
+        await seedLedgerFixtures(harness.admin);
+        await harness.admin`ANALYZE`;
+        const seeded = Math.round(performance.now() - seedStarted);
+        const facts = await datasetFacts(harness.admin);
+        const context: FinancialContext = {
+          admin: harness.admin,
+          observer: harness.observer!,
+          database: harness.database,
+          freshDatabase: () => runtimeDatabase(harness),
+          scale: { warmRuns: config.scale.warmRuns, warmupRuns: config.scale.warmupRuns, concurrency: config.scale.concurrency },
+          mode: config.mode,
+          statistics: plansEnabled,
+          anchor: reference,
+        };
+        const incident = await measureIncidentLedger(context);
+        const scalable = await measureScalableLedger(context);
+        const mixed = await measureMixedConcurrency(context);
+        const recovery = await measureLedgerRecovery(context);
+        const explain = plansEnabled ? await explainLedgerPlans(context) : {};
+        const clockEnd = await siteClock(harness.admin);
+        const failures = [
+          ...clockCrossings(clockStart, clockEnd),
+          ...incident.failures,
+          ...scalable.failures,
+          ...mixed.failures,
+          ...recovery.failures,
+        ];
+        const report = {
+          revision: process.env.GYMTRACK_PERF_REVISION ?? 'working-tree',
+          profile: profileName,
+          profile_definition: profile,
+          provenance: await runProvenance(harness.admin, {
+            mode: config.mode, profile: profileName, plans: plansEnabled,
+            extra_sql: extraSqlFingerprint(process.env.GYMTRACK_PERF_EXTRA_SQL),
+          }),
+          scale: { ...config.scale, members: profile.members, payments: profile.payments },
+          dataset_facts: facts,
+          seed_ms: seeded,
+          host: {
+            cpus: cpus().length,
+            total_memory_mib: Math.round(totalmem() / (1024 * 1024)),
+            start: hostStart,
+            end: hostState(),
+            start_details: hostStartDetails,
+            end_details: hostDetails(),
+          },
+          site_clock: { start: clockStart, end: clockEnd },
+          ledger_incident: incident,
+          ledger_scalable: scalable,
+          ledger_concurrency: mixed,
+          ledger_recovery: recovery,
+          ledger_explain: explain,
+          ledger_acceptance: { mode: config.mode, passed: failures.length === 0, failures },
+        };
+        if (output) writeFileSync(`${output}.financial.json`, `${JSON.stringify(report, null, 2)}\n`);
+        if (failures.length > 0) {
+          process.stderr.write(`LEDGER ACCEPTANCE FAILED (${config.mode} mode)\n${failures.map((failure) => `  ${failure}`).join('\n')}\n`);
+          if (config.mode === 'acceptance') expect(failures).toEqual([]);
+        }
+        expect(incident.fixture.count).toBe(11);
+        expect(incident.fixture.frozen_after.observed).toBe(11);
+        expect(Object.keys(scalable.cases).length).toBe(11);
+        expect(mixed.attempts).toBeGreaterThan(0);
+        return;
+      }
       const hostStart = hostState();
+      const hostStartDetails = hostDetails();
       const clockStart = await siteClock(harness.admin);
       const seedStarted = performance.now();
       await seed(harness.admin);
@@ -414,18 +582,49 @@ describe('database performance baseline', () => {
         freshDatabase: () => runtimeDatabase(harness),
         dataset: `members=${scale.members},payments=${scale.payments}`,
         scale,
-        statistics: process.env.GYMTRACK_PERF_PLANS !== '0',
+        statistics: plansEnabled,
       };
       const lifecycle = await measureDashboardLifecycle(dashboardContext);
       const concurrencyCells = await measureDashboardLadder(dashboardContext, lifecycle.references, ladder);
-      const statements = process.env.GYMTRACK_PERF_PLANS === '0' ? {} : await measureDashboardStatements(harness.admin, harness.database, scale.warmRuns);
-      const financialContention = await measureContention(harness);
+      const statements = plansEnabled ? await measureDashboardStatements(harness.admin, harness.database, scale.warmRuns) : {};
+      const financialContention = await measureContention(harness, mode);
+      const measurements = await measureWarm(harness);
+      const cold = await measureCold(harness);
+      const drivers = process.env.GYMTRACK_PERF_DRIVERS === '0' ? {} : await compareDrivers(harness, scale);
+      const plans = plansEnabled ? await explainPlans(harness) : {};
+      const financialContext: FinancialContext = {
+        admin: harness.admin,
+        observer: harness.observer!,
+        database: harness.database,
+        freshDatabase: () => runtimeDatabase(harness),
+        scale: { warmRuns: scale.warmRuns, warmupRuns: scale.warmupRuns, concurrency: scale.concurrency },
+        mode,
+        statistics: plansEnabled,
+        anchor,
+      };
+      const ledgerIncident = await measureIncidentLedger(financialContext);
+      const ledgerScalable = await measureScalableLedger(financialContext);
+      const ledgerConcurrency = await measureMixedConcurrency(financialContext);
+      const ledgerRecovery = await measureLedgerRecovery(financialContext);
+      const ledgerExplain = plansEnabled ? await explainLedgerPlans(financialContext) : {};
+      const writePlans = plansEnabled ? await measureRegisterWrites(harness) : {};
+      const frozenAfterWrites = await verifyIncidentFixtureFrozen(harness.admin);
+      const ledgerFailures = [
+        ...(frozenAfterWrites.observed === frozenAfterWrites.expected
+          ? []
+          : [`ledger: incident fixture moved after later writes to ${frozenAfterWrites.observed} rows`]),
+        ...ledgerIncident.failures,
+        ...ledgerScalable.failures,
+        ...ledgerConcurrency.failures,
+        ...ledgerRecovery.failures,
+      ];
       const clockEnd = await siteClock(harness.admin);
       const acceptanceFailures = [
         ...distribution.map((failure) => `dataset: ${failure}`),
         ...clockCrossings(clockStart, clockEnd),
-        ...dashboardAcceptanceFailures(lifecycle, concurrencyCells, statements, { warmRuns: scale.warmRuns, ladder, statements: process.env.GYMTRACK_PERF_PLANS !== '0' }),
-        ...Object.entries(financialContention).flatMap(([name, result]) => (result.errors > 0 ? [`financial contention ${name}: ${result.errors} errors`] : [])),
+        ...dashboardAcceptanceFailures(lifecycle, concurrencyCells, statements, { warmRuns: scale.warmRuns, ladder, statements: plansEnabled }),
+        ...Object.entries(financialContention).flatMap(([name, result]) => result.failures.map((failure) => `financial contention ${name}: ${failure}`)),
+        ...ledgerFailures,
       ];
       const report = {
         revision: process.env.GYMTRACK_PERF_REVISION ?? 'working-tree',
@@ -433,7 +632,8 @@ describe('database performance baseline', () => {
         definitions: {
           cold: 'first call per scenario on a freshly constructed DatabaseService with one sequential request, including connection establishment and first plan',
           warm: `${scale.warmupRuns} discarded warmup runs then ${scale.warmRuns} measured runs on one warm pool (maximum 4 connections)`,
-          contention: `${scale.concurrency} concurrent identical reads per round across ${scale.warmRuns} rounds on the maximum-4 pool`,
+          contention: `${scale.concurrency} concurrent reads per round across ${scale.warmRuns} rounds on the maximum-4 pool`,
+          ledger: 'per-attempt latency measured separately from batch duration; oracle-validated rows, order, flags and date semantics',
           dataset: 'pure function of scale and anchor; no random() and no now() in fixture values',
         },
         scale,
@@ -444,35 +644,49 @@ describe('database performance baseline', () => {
           load_average: loadavg().map((value) => Math.round(value * 100) / 100),
           start: hostStart,
           end: hostState(),
+          start_details: hostStartDetails,
+          end_details: hostDetails(),
         },
         dataset: counts,
         dataset_facts: facts,
-        provenance: await runProvenance(harness.admin, { mode, scale, ladder, plans: process.env.GYMTRACK_PERF_PLANS !== '0', extra_sql: extraSqlFingerprint(process.env.GYMTRACK_PERF_EXTRA_SQL) }),
+        provenance: await runProvenance(harness.admin, { mode, scale, ladder, plans: plansEnabled, extra_sql: extraSqlFingerprint(process.env.GYMTRACK_PERF_EXTRA_SQL) }),
         site_clock: { start: clockStart, end: clockEnd },
         seed_ms: seeded,
-        measurements: await measureWarm(harness),
+        measurements,
         dashboard: lifecycle,
         dashboard_concurrency: concurrencyCells,
         dashboard_acceptance: { mode, passed: acceptanceFailures.length === 0, failures: acceptanceFailures },
-        cold: await measureCold(harness),
+        cold,
         contention: financialContention,
-        drivers: process.env.GYMTRACK_PERF_DRIVERS === '0' ? {} : await compareDrivers(harness, scale),
-        plans: process.env.GYMTRACK_PERF_PLANS === '0' ? {} : await explainPlans(harness),
+        drivers,
+        plans,
+        ledger: {
+          incident: ledgerIncident,
+          scalable: ledgerScalable,
+          concurrency: ledgerConcurrency,
+          recovery: ledgerRecovery,
+          explain: ledgerExplain,
+          frozen_after_writes: frozenAfterWrites,
+        },
         dashboard_statements: statements,
-        write_plans: process.env.GYMTRACK_PERF_PLANS === '0' ? {} : await measureRegisterWrites(harness),
+        write_plans: writePlans,
       };
-      const output = process.env.GYMTRACK_PERF_OUTPUT;
       if (output) writeFileSync(output, `${JSON.stringify(report, null, 2)}\n`);
+      if (acceptanceFailures.length > 0) {
+        process.stderr.write(`PERFORMANCE ACCEPTANCE FAILED (${mode} mode)\n${acceptanceFailures.map((failure) => `  ${failure}`).join('\n')}\n`);
+        if (mode === 'acceptance') expect(acceptanceFailures).toEqual([]);
+      }
       expect(Object.keys(report.measurements)).toHaveLength(scenarios.length);
       for (const name of Object.keys(report.cold)) {
         expect(report.cold[name as keyof typeof report.cold].cold_ms).toBeGreaterThan(0);
       }
       expect(Number(report.dataset.members)).toBeGreaterThanOrEqual(scale.members);
       expect(Object.entries(report.plans).filter(([, plan]) => plan.plans_truncated).map(([name]) => name)).toEqual([]);
-      if (acceptanceFailures.length > 0) {
-        process.stderr.write(`DASHBOARD ACCEPTANCE FAILED (${mode} mode)\n${acceptanceFailures.map((failure) => `  ${failure}`).join('\n')}\n`);
-        if (mode === 'acceptance') expect(acceptanceFailures).toEqual([]);
-      }
+      expect(ledgerIncident.fixture.count).toBe(11);
+      expect(ledgerIncident.fixture.frozen_after.observed).toBe(11);
+      expect(frozenAfterWrites.observed).toBe(11);
+      expect(Object.keys(ledgerScalable.cases).length).toBe(11);
+      expect(ledgerConcurrency.attempts).toBeGreaterThan(0);
       for (const measurement of Object.values(report.measurements)) {
         expect((measurement as { warm: { samples: number } }).warm.samples).toBe(scale.warmRuns);
       }
