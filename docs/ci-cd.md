@@ -26,7 +26,15 @@ standalone evidence need. Draft pushes do not dispatch validation (0 runner
 minutes on drafts), and **do not run iterative `--no-report` full CI loops on
 Draft MRs**: validate locally first, rebase on `develop`, finish self-review,
 mark the MR Ready, then run `pnpm ci:run --mr <iid> --watch` once. `pnpm ci:run`
-refuses duplicate dispatch when an identical SHA run is already active.
+refuses duplicate dispatch when an identical SHA run is already active. When a
+full `workflow_dispatch` validation run has already passed on the exact SHA with
+`--no-report` (for example, pre-DEV-apply risky SQL validation on a Draft MR)
+and its trusted `plan-policy-1` artifact is still live, `pnpm ci:run --mr <iid> --watch`
+automatically dispatches `.github/workflows/publish-verified-status.yml`
+(`ubuntu-slim`, 0 managed-runner minutes) to re-verify the run and publish
+`Blacksmith / Gymtrack validation` to GitLab without re-running full CI (use
+`--publish-run <run-id>` to target a specific run or `--force-rerun` to force a
+fresh validation run).
 
 The [full GitHub workflow](https://github.com/EGA-BUILDS/gymtrack-ci-cd/actions/workflows/gymtrack-validation.yml)
 uses a hybrid free-tier runner split with four consolidated validation jobs:
@@ -63,13 +71,16 @@ for per-provider runner minutes/USD estimates (switch provider at 80% of monthly
 free allowance: 2,400 min on Avrea or Blacksmith) and provider dashboards for
 authoritative billing.
 
-The final `publish-gitlab-status` job uses the main-only
-`gitlab-status-publisher` environment and verifies the run's own `GITHUB_SHA` on
-`refs/heads/main`, first attempt, job inventory/conclusions, and live GitLab
-branch/MR revision before publishing. Candidate jobs only receive the read-only
-checkout credential. The publisher checks out only `EGA-BUILDS/gymtrack-ci-cd`
-and does not run application code or share its caches. A failed validation
-cannot publish success.
+The final `publish-gitlab-status` job (and the standalone
+`publish-verified-status.yml` republisher for already-passing `--no-report`
+runs) uses the main-only `gitlab-status-publisher` environment and verifies the
+run's own `GITHUB_SHA` on `refs/heads/main`, first attempt, trusted plan policy,
+job inventory/conclusions, and live GitLab branch/MR revision before publishing,
+ignoring skipped `[skip ci]` MR pipelines so GitLab always receives a clean
+status. Candidate jobs only receive the read-only checkout credential. The
+publisher checks out only `EGA-BUILDS/gymtrack-ci-cd` and does not run
+application code or share its caches. A failed validation cannot publish
+success.
 
 GitLab accepts a successful pipeline even if it contains only Vercel checks.
 Keep **Pipelines must succeed** and discussion merge requirements enabled.

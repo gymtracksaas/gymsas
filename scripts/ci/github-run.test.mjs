@@ -5,7 +5,8 @@ import { dispatchValidation, waitForRunReady } from './github-run.mjs';
 const sha = 'a'.repeat(40);
 
 function checkout({
-  branch = 'ci/example', remote = sha, dirty = '', mergeRequests = [], mergeRequest, recentRuns = [], runsInventory,
+  branch = 'ci/example', remote = sha, dirty = '', mergeRequests = [], mergeRequest,
+  recentRuns = [], runsInventory, publishRuns = [], artifactsByRun = {},
 } = {}) {
   const calls = [];
   const reads = [];
@@ -20,9 +21,18 @@ function checkout({
         return JSON.stringify(/\/merge_requests\/\d+$/.test(args[1] ?? '') ? mergeRequest : mergeRequests);
       }
       if (tool === 'gh') {
-        if (args[0] === 'api' && args[1]?.includes('/runs?per_page=100')) {
+        if (args[0] === 'api' && args[1]?.includes('/workflows/435677871/runs?per_page=100')) {
           reads.push(args[1]);
           return runsInventory ?? JSON.stringify({ workflow_runs: recentRuns });
+        }
+        if (args[0] === 'api' && args[1]?.includes('/workflows/457103849/runs?per_page=100')) {
+          reads.push(args[1]);
+          return JSON.stringify({ workflow_runs: publishRuns });
+        }
+        if (args[0] === 'api' && /\/actions\/runs\/(\d+)\/artifacts\?per_page=100$/.test(args[1] ?? '')) {
+          reads.push(args[1]);
+          const runId = args[1].match(/\/actions\/runs\/(\d+)\/artifacts/)?.[1];
+          return JSON.stringify({ artifacts: artifactsByRun[runId] ?? [] });
         }
         calls.push({ args, body: JSON.parse(input) });
         return JSON.stringify({ workflow_run_id: 123 });
@@ -236,4 +246,89 @@ test('waitForRunReady retries initial GitHub 404 responses and fails fast on non
     throw new Error('HTTP 403: Forbidden');
   }, { maxAttempts: 5, retryDelayMs: 0, sleep: async () => {} }), /403/);
   assert.equal(authErrors, 1);
+});
+
+test('reuses an existing passing exact-SHA full run with a live plan-policy-1 artifact to publish GitLab status', () => {
+  const passingRun = {
+    id: 777,
+    status: 'completed',
+    conclusion: 'success',
+    event: 'workflow_dispatch',
+    head_branch: 'main',
+    run_attempt: 1,
+    display_title: title(),
+  };
+  const liveArtifact = { name: 'plan-policy-1', expired: false, workflow_run: { id: 777 } };
+  const { calls, run } = checkout({
+    mergeRequest: readyMergeRequest(),
+    recentRuns: [passingRun],
+    artifactsByRun: { 777: [liveArtifact] },
+  });
+  assert.deepEqual(dispatchValidation(['--mr', '243', '--watch'], run), {
+    runId: 123, watch: true, publishedFromRunId: 777,
+  });
+  assert.equal(calls.length, 1);
+  assert.equal(calls[0].args[3], 'repos/EGA-BUILDS/gymtrack-ci-cd/actions/workflows/457103849/dispatches');
+  assert.deepEqual(calls[0].body, {
+    ref: 'main',
+    return_run_details: true,
+    inputs: { run_id: '777', merge_request_iid: '243' },
+  });
+});
+
+test('falls back to full validation when an existing passing run lacks a live plan artifact or --force-rerun is passed', () => {
+  const passingRun = {
+    id: 777,
+    status: 'completed',
+    conclusion: 'success',
+    event: 'workflow_dispatch',
+    head_branch: 'main',
+    run_attempt: 1,
+    display_title: title(),
+  };
+  const expired = checkout({
+    mergeRequest: readyMergeRequest(),
+    recentRuns: [passingRun],
+    artifactsByRun: { 777: [{ name: 'plan-policy-1', expired: true, workflow_run: { id: 777 } }] },
+  });
+  assert.deepEqual(dispatchValidation(['--mr', '243'], expired.run), { runId: 123, watch: false });
+  assert.equal(expired.calls[0].args[3], 'repos/EGA-BUILDS/gymtrack-ci-cd/actions/workflows/435677871/dispatches');
+
+  const forced = checkout({
+    mergeRequest: readyMergeRequest(),
+    recentRuns: [passingRun],
+    artifactsByRun: { 777: [{ name: 'plan-policy-1', expired: false, workflow_run: { id: 777 } }] },
+  });
+  assert.deepEqual(dispatchValidation(['--mr', '243', '--force-rerun'], forced.run), { runId: 123, watch: false });
+  assert.equal(forced.calls[0].args[3], 'repos/EGA-BUILDS/gymtrack-ci-cd/actions/workflows/435677871/dispatches');
+});
+
+test('supports explicit --publish-run with dry-run, active-publish deduplication, and fail-closed flag checks', () => {
+  const dry = checkout({ mergeRequest: readyMergeRequest() });
+  assert.deepEqual(dispatchValidation(['--mr', '243', '--publish-run', '777', '--dry-run'], dry.run), {
+    inputs: { run_id: '777', merge_request_iid: '243' },
+    mergeRequestIid: '243',
+    workflow: 'publish-verified-status',
+  });
+  assert.deepEqual(dry.calls, []);
+  assert.deepEqual(dry.reads, []);
+
+  const active = checkout({
+    mergeRequest: readyMergeRequest(),
+    publishRuns: [{ id: 888, status: 'in_progress', display_title: 'Publish status · run 777 · MR !243' }],
+  });
+  assert.throws(() => dispatchValidation(['--mr', '243', '--publish-run', '777'], active.run), /already active.*runs\/888/);
+  assert.deepEqual(active.calls, []);
+
+  for (const [argv, pattern, branch] of [
+    [['--publish-run', '0'], /positive GitHub Actions run ID/],
+    [['--publish-run', 'abc'], /positive GitHub Actions run ID/],
+    [['--publish-run', '777', '--no-report'], /cannot be combined/],
+    [['--publish-run', '777', '--force-rerun'], /cannot be combined/],
+    [['--publish-run', '777'], /feature merge request/, 'develop'],
+  ]) {
+    const { calls, run } = checkout({ branch });
+    assert.throws(() => dispatchValidation(argv, run), pattern, argv.join(' '));
+    assert.deepEqual(calls, []);
+  }
 });
