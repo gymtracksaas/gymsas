@@ -14,7 +14,7 @@ import { MembershipDeadlinesService } from '../../src/membership-deadlines/membe
 import { MeService } from '../../src/me/me.service.js';
 import { FinancialReadService } from '../../src/payments/financial-read.service.js';
 import { classifyUnexpectedException } from '../../src/telemetry/telemetry.errors.js';
-import { setActiveTelemetryRuntime, type DatabaseOperationName, type RequestMetricName, type TelemetryRuntime } from '../../src/telemetry/telemetry.runtime.js';
+import { getActiveTelemetryRuntime, setActiveTelemetryRuntime, type DatabaseOperationName, type RequestMetricName, type TelemetryRuntime } from '../../src/telemetry/telemetry.runtime.js';
 import { CustomerDomainError } from '../../src/customer-domain/errors/customer-domain.error.js';
 import { HttpException } from '@nestjs/common';
 import type { CustomerPostgresHarness } from '../support/customer-postgres-harness.js';
@@ -252,20 +252,25 @@ export async function observeAttempt<T>(
 ): Promise<{ metrics: AttemptMetrics; value?: T }> {
   const probe = newProbe();
   const started = performance.now();
+  const previousRuntime = getActiveTelemetryRuntime();
   setActiveTelemetryRuntime(probeRuntime);
   try {
-    const value = await probeStore.run(probe, work);
-    const latency = performance.now() - started;
-    let mismatches: string[];
     try {
-      mismatches = validate(value);
+      const value = await probeStore.run(probe, work);
+      const latency = performance.now() - started;
+      let mismatches: string[];
+      try {
+        mismatches = validate(value);
+      } catch (error) {
+        mismatches = [`validator error: ${error instanceof Error ? error.message : String(error)}`];
+      }
+      return { metrics: makeMetrics(probe, latency, mismatches.length === 0 ? 'correct' : 'degraded', mismatches), value };
     } catch (error) {
-      mismatches = [`validator error: ${error instanceof Error ? error.message : String(error)}`];
+      const latency = performance.now() - started;
+      return { metrics: makeMetrics(probe, latency, 'failed', [], classifyAttemptError(error, probe)) };
     }
-    return { metrics: makeMetrics(probe, latency, mismatches.length === 0 ? 'correct' : 'degraded', mismatches), value };
-  } catch (error) {
-    const latency = performance.now() - started;
-    return { metrics: makeMetrics(probe, latency, 'failed', [], classifyAttemptError(error, probe)) };
+  } finally {
+    setActiveTelemetryRuntime(previousRuntime);
   }
 }
 
@@ -485,10 +490,82 @@ function ledgerService(context: FinancialContext, database = context.database): 
   return new FinancialReadService(database, new RbacRolloutState(['payments.read', 'periods.read'] as PermissionKey[]));
 }
 
+function normalizeTimestamp(value: Date | string): string {
+  return new Date(value).toISOString();
+}
+
 export async function verifyIncidentFixtureFrozen(admin: Admin) {
-  const [row] = await admin<{ count: number }[]>`
-    SELECT count(*)::int AS count FROM app.payments WHERE organization_id = ${incidentOrganizationId}`;
-  return { expected: 11, observed: row?.count ?? -1 };
+  const rows = await admin<{
+    id: string;
+    membership_period_id: string;
+    amount_minor: string;
+    received_at: Date | string;
+    recorded_at: Date | string;
+    recorded_by_auth_user_id: string;
+    collected_site_id: string;
+  }[]>`
+    SELECT id, membership_period_id, amount_minor::text AS amount_minor,
+      received_at, recorded_at, recorded_by_auth_user_id, collected_site_id
+    FROM app.payments
+    WHERE organization_id = ${incidentOrganizationId}
+    ORDER BY id`;
+  const mismatches: string[] = [];
+  if (rows.length !== incidentPayments.length) {
+    mismatches.push(`expected ${incidentPayments.length} rows got ${rows.length}`);
+  }
+  const expectedById = new Map(incidentPayments.map((payment) => [payment.id, payment]));
+  for (const row of rows) {
+    const expectedPayment = expectedById.get(row.id);
+    if (!expectedPayment) {
+      mismatches.push(`unexpected payment ${row.id}`);
+      continue;
+    }
+    expectedById.delete(row.id);
+    if (row.membership_period_id !== expectedPayment.periodId) mismatches.push(`${row.id}: membership period moved`);
+    if (row.amount_minor !== expectedPayment.amountMinor) {
+      mismatches.push(`${row.id}: amount expected ${expectedPayment.amountMinor} got ${row.amount_minor}`);
+    }
+    const expectedReceivedAt = expectedPayment.receivedAtExpected ?? expectedPayment.receivedAt;
+    if (expectedReceivedAt !== null && normalizeTimestamp(row.received_at) !== normalizeTimestamp(expectedReceivedAt)) {
+      mismatches.push(`${row.id}: received_at differs`);
+    }
+    if (normalizeTimestamp(row.recorded_at) !== normalizeTimestamp(expectedPayment.recordedAt)) {
+      mismatches.push(`${row.id}: recorded_at differs`);
+    }
+    if (row.recorded_by_auth_user_id !== expectedPayment.recordedByAuthUserId) {
+      mismatches.push(`${row.id}: recorded_by_auth_user_id differs`);
+    }
+    if (row.collected_site_id !== expectedPayment.collectedSiteId) {
+      mismatches.push(`${row.id}: collected_site_id differs`);
+    }
+  }
+  for (const id of expectedById.keys()) mismatches.push(`missing payment ${id}`);
+  const reversals = await admin<{ payment_id: string; reason: string; reversed_at: Date | string }[]>`
+    SELECT payment_id, reason, reversed_at
+    FROM app.payment_reversals
+    WHERE organization_id = ${incidentOrganizationId}
+    ORDER BY payment_id`;
+  const expectedReversals = incidentPayments.flatMap((payment) => payment.reversal
+    ? [{ paymentId: payment.id, reason: payment.reversal.reason, reversedAt: payment.reversal.reversedAt }]
+    : []);
+  if (reversals.length !== expectedReversals.length) {
+    mismatches.push(`expected ${expectedReversals.length} reversals got ${reversals.length}`);
+  }
+  const expectedReversalById = new Map(expectedReversals.map((reversal) => [reversal.paymentId, reversal]));
+  for (const reversal of reversals) {
+    const expectedReversal = expectedReversalById.get(reversal.payment_id);
+    if (!expectedReversal) {
+      mismatches.push(`unexpected reversal for ${reversal.payment_id}`);
+      continue;
+    }
+    expectedReversalById.delete(reversal.payment_id);
+    if (reversal.reason !== expectedReversal.reason) mismatches.push(`${reversal.payment_id}: reversal reason differs`);
+    if (normalizeTimestamp(reversal.reversed_at) !== normalizeTimestamp(expectedReversal.reversedAt)) {
+      mismatches.push(`${reversal.payment_id}: reversal timestamp differs`);
+    }
+  }
+  for (const paymentId of expectedReversalById.keys()) mismatches.push(`missing reversal for ${paymentId}`);
+  return { expected: incidentPayments.length, observed: rows.length, mismatches };
 }
 
 export async function measureIncidentLedger(context: FinancialContext) {
@@ -497,6 +574,7 @@ export async function measureIncidentLedger(context: FinancialContext) {
   const failures: string[] = [];
   const frozenBefore = await verifyIncidentFixtureFrozen(admin);
   if (frozenBefore.observed !== frozenBefore.expected) failures.push(`incident fixture frozen count expected ${frozenBefore.expected} got ${frozenBefore.observed}`);
+  if (frozenBefore.mismatches.length > 0) failures.push(...frozenBefore.mismatches.map((mismatch) => `incident fixture frozen before: ${mismatch}`));
   const service = ledgerService(context);
   const cases: Record<string, { filter: LedgerFilter; result: Awaited<ReturnType<typeof runMeasuredScenario>>; expected_count: number }> = {};
   for (const [name, filter] of Object.entries(incidentFilterCases)) {
@@ -592,6 +670,7 @@ export async function measureIncidentLedger(context: FinancialContext) {
     ORDER BY p.recorded_at DESC LIMIT 1`;
   const frozenAfter = await verifyIncidentFixtureFrozen(admin);
   if (frozenAfter.observed !== frozenAfter.expected) failures.push(`incident fixture moved to ${frozenAfter.observed} rows`);
+  if (frozenAfter.mismatches.length > 0) failures.push(...frozenAfter.mismatches.map((mismatch) => `incident fixture frozen after: ${mismatch}`));
 
   return {
     fixture: { count: incidentPayments.length, frozen_before: frozenBefore, frozen_after: frozenAfter },
@@ -954,24 +1033,42 @@ export async function measureLedgerRecovery(context: FinancialContext) {
   const hostDuringBlock = { before: hostDetails(), after: null as ReturnType<typeof hostDetails> | null };
 
   const blockedAcquired = deferred<void>();
+  let holderFailure: unknown = null;
   const holder = observer.begin(async (sql) => {
     await sql`LOCK TABLE app.payments IN ACCESS EXCLUSIVE MODE`;
     blockedAcquired.resolve();
     await sql`SELECT pg_sleep(0.3)`;
+  }).catch((error) => {
+    holderFailure = error;
+    blockedAcquired.resolve();
   });
   await blockedAcquired.promise;
-  const blockedCall = observeAttempt(
-    () => service.payments({ id: incidentOwnerId }, incidentOrganizationId, { limit: 25, offset: 0, receivedFrom: '2026-12-01', view: 'ledger' }),
-    (value) => compareLedgerPage(value, expected),
-  );
-  const wait = await pollRuntimeWait(admin);
-  const blocked = await blockedCall;
-  await holder;
-  hostDuringBlock.after = hostDetails();
-  if (blocked.metrics.outcome !== 'correct') failures.push(`recovery.blocked_delay: ${blocked.metrics.outcome}`);
-  if (wait.samples.length === 0) failures.push('recovery.blocked_delay: no wait event observed');
-  const blockedSettled = await activeRuntimeQueries(admin);
-  if (blockedSettled !== 0) failures.push(`recovery.blocked_delay: ${blockedSettled} active runtime queries after settle`);
+  let wait: { pid: number | null; samples: WaitSample[] } = { pid: null, samples: [] };
+  let blockedMetrics: AttemptMetrics | null = null;
+  let blockedSettled: number | null = null;
+  if (holderFailure) {
+    failures.push(`recovery.blocked_delay: lock holder failed (${holderFailure instanceof Error ? holderFailure.name : 'unknown'})`);
+    await holder;
+    hostDuringBlock.after = hostDetails();
+  } else {
+    const blockedCall = observeAttempt(
+      () => service.payments({ id: incidentOwnerId }, incidentOrganizationId, { limit: 25, offset: 0, receivedFrom: '2026-12-01', view: 'ledger' }),
+      (value) => compareLedgerPage(value, expected),
+    );
+    try {
+      wait = await pollRuntimeWait(admin);
+      blockedMetrics = (await blockedCall).metrics;
+    } finally {
+      await holder;
+      hostDuringBlock.after = hostDetails();
+    }
+    if (blockedMetrics?.outcome !== 'correct') failures.push(`recovery.blocked_delay: ${blockedMetrics?.outcome ?? 'not-run'}`);
+    if (!wait.samples.some((sample) => sample.wait_event_type === 'Lock' && sample.query_has_payments)) {
+      failures.push('recovery.blocked_delay: no ledger Lock wait event observed');
+    }
+    blockedSettled = await activeRuntimeQueries(admin);
+    if (blockedSettled !== 0) failures.push(`recovery.blocked_delay: ${blockedSettled} active runtime queries after settle`);
+  }
 
   const afterBlocked = await observeAttempt(
     () => service.payments({ id: incidentOtherOwnerId }, incidentOtherOrganizationId, {
@@ -991,36 +1088,64 @@ export async function measureLedgerRecovery(context: FinancialContext) {
 
   const cancelAcquired = deferred<void>();
   const releaseCancelHolder = deferred<void>();
+  let cancelHolderFailure: unknown = null;
   const cancelHolder = observer.begin(async (sql) => {
     await sql`LOCK TABLE app.payments IN ACCESS EXCLUSIVE MODE`;
     cancelAcquired.resolve();
     await releaseCancelHolder.promise;
+  }).catch((error) => {
+    cancelHolderFailure = error;
+    cancelAcquired.resolve();
   });
   await cancelAcquired.promise;
-  const cancelCall = observeAttempt(
-    () => service.payments({ id: incidentOwnerId }, incidentOrganizationId, { limit: 25, offset: 0, receivedFrom: '2026-12-01', view: 'ledger' }),
-    (value) => compareLedgerPage(value, expected),
-  );
-  const cancelPid = await waitUntilLocked(admin);
   let cancelSqlstate: string | null = null;
-  if (cancelPid !== null) {
-    const [cancelled] = await admin<{ cancelled: boolean }[]>`SELECT pg_cancel_backend(${cancelPid}) AS cancelled`;
-    if (!cancelled?.cancelled) failures.push('recovery.cancellation: pg_cancel_backend returned false');
+  let cancelledMetrics: AttemptMetrics | null = null;
+  let postCancelSettled: number | null = null;
+  if (cancelHolderFailure) {
+    failures.push(`recovery.cancellation: lock holder failed (${cancelHolderFailure instanceof Error ? cancelHolderFailure.name : 'unknown'})`);
+    releaseCancelHolder.resolve();
+    await cancelHolder;
   } else {
-    failures.push('recovery.cancellation: waiting runtime backend not found');
+    const cancelCall = observeAttempt(
+      () => service.payments({ id: incidentOwnerId }, incidentOrganizationId, { limit: 25, offset: 0, receivedFrom: '2026-12-01', view: 'ledger' }),
+      (value) => compareLedgerPage(value, expected),
+    );
+    try {
+      const cancelPid = await waitUntilLocked(admin);
+      if (cancelPid !== null) {
+        const [cancelled] = await admin<{ cancelled: boolean }[]>`SELECT pg_cancel_backend(${cancelPid}) AS cancelled`;
+        if (!cancelled?.cancelled) {
+          failures.push('recovery.cancellation: pg_cancel_backend returned false');
+          releaseCancelHolder.resolve();
+        }
+      } else {
+        failures.push('recovery.cancellation: waiting runtime backend not found');
+        releaseCancelHolder.resolve();
+      }
+      const outcome = await Promise.race([
+        cancelCall.then((result) => ({ settled: true as const, result })),
+        delay(2_000).then(() => ({ settled: false as const })),
+      ]);
+      if (!outcome.settled) {
+        failures.push('recovery.cancellation: cancellation did not settle within 2 s');
+        releaseCancelHolder.resolve();
+      }
+      const cancelled = outcome.settled ? outcome.result : await cancelCall;
+      cancelledMetrics = cancelled.metrics;
+      cancelSqlstate = cancelled.metrics.error?.sqlstate ?? null;
+      if (cancelSqlstate === '57014' && cancelled.metrics.error) {
+        cancelled.metrics.error = { ...cancelled.metrics.error, category: 'user_cancellation' };
+      }
+    } finally {
+      releaseCancelHolder.resolve();
+      await cancelHolder;
+    }
+    if (!cancelledMetrics || cancelledMetrics.outcome !== 'failed' || cancelSqlstate !== '57014') {
+      failures.push(`recovery.cancellation: expected SQLSTATE 57014, got ${cancelSqlstate ?? cancelledMetrics?.outcome ?? 'none'}`);
+    }
+    postCancelSettled = await activeRuntimeQueries(admin);
+    if (postCancelSettled !== 0) failures.push(`recovery.cancellation: ${postCancelSettled} active runtime queries after settle`);
   }
-  const cancelled = await cancelCall;
-  cancelSqlstate = cancelled.metrics.error?.sqlstate ?? null;
-  if (cancelSqlstate === '57014' && cancelled.metrics.error) {
-    cancelled.metrics.error = { ...cancelled.metrics.error, category: 'user_cancellation' };
-  }
-  releaseCancelHolder.resolve();
-  await cancelHolder;
-  if (cancelled.metrics.outcome !== 'failed' || cancelSqlstate !== '57014') {
-    failures.push(`recovery.cancellation: expected SQLSTATE 57014, got ${cancelSqlstate ?? cancelled.metrics.outcome}`);
-  }
-  const postCancelSettled = await activeRuntimeQueries(admin);
-  if (postCancelSettled !== 0) failures.push(`recovery.cancellation: ${postCancelSettled} active runtime queries after settle`);
   const afterCancel = await observeAttempt(
     () => service.payments({ id: incidentOwnerId }, incidentOrganizationId, { limit: 25, offset: 0, receivedFrom: '2026-12-01', view: 'ledger' }),
     (value) => compareLedgerPage(value, expected),
@@ -1047,7 +1172,7 @@ export async function measureLedgerRecovery(context: FinancialContext) {
     injected_delay: {
       method: 'deterministic ACCESS EXCLUSIVE table lock held for 300 ms on disposable PostgreSQL',
       wait_samples: wait.samples,
-      ledger: blocked.metrics,
+      ledger: blockedMetrics,
       active_runtime_backends_after_settle: blockedSettled,
       host: hostDuringBlock,
     },
@@ -1057,8 +1182,8 @@ export async function measureLedgerRecovery(context: FinancialContext) {
     },
     cancellation: {
       sqlstate: cancelSqlstate,
-      error: cancelled.metrics.error ?? null,
-      latency_ms: cancelled.metrics.latency_ms,
+      error: cancelledMetrics?.error ?? null,
+      latency_ms: cancelledMetrics?.latency_ms ?? null,
       active_runtime_backends_after_settle: postCancelSettled,
       follow_up: afterCancel.metrics,
     },

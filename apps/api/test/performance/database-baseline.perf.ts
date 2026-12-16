@@ -128,11 +128,15 @@ function timedTelemetry() {
   };
 }
 
+async function applyExtraSql(admin: CustomerPostgresHarness['admin']) {
+  const extra = process.env.GYMTRACK_PERF_EXTRA_SQL;
+  if (extra) await admin.unsafe(readFileSync(extra, 'utf8'));
+}
+
 async function seed(admin: CustomerPostgresHarness['admin']) {
   await seedPayments(admin, anchor, scale);
   await seedLedgerFixtures(admin);
-  const extra = process.env.GYMTRACK_PERF_EXTRA_SQL;
-  if (extra) await admin.unsafe(readFileSync(extra, 'utf8'));
+  await applyExtraSql(admin);
   await admin`ANALYZE`;
 }
 
@@ -493,9 +497,11 @@ describe('database performance baseline', () => {
         else await seedPayments(harness.admin, reference, { members: profile.members, payments: profile.payments }, profile.windowShare);
         await seedDashboardActors(harness.admin, reference);
         await seedLedgerFixtures(harness.admin);
+        await applyExtraSql(harness.admin);
         await harness.admin`ANALYZE`;
         const seeded = Math.round(performance.now() - seedStarted);
         const facts = await datasetFacts(harness.admin);
+        const distribution = profileDistributionFailures(profileName, profile, facts);
         const context: FinancialContext = {
           admin: harness.admin,
           observer: harness.observer!,
@@ -513,6 +519,7 @@ describe('database performance baseline', () => {
         const explain = plansEnabled ? await explainLedgerPlans(context) : {};
         const clockEnd = await siteClock(harness.admin);
         const failures = [
+          ...distribution.map((failure) => `dataset: ${failure}`),
           ...clockCrossings(clockStart, clockEnd),
           ...incident.failures,
           ...scalable.failures,
@@ -529,6 +536,7 @@ describe('database performance baseline', () => {
           }),
           scale: { ...config.scale, members: profile.members, payments: profile.payments },
           dataset_facts: facts,
+          dataset_distribution_failures: distribution,
           seed_ms: seeded,
           host: {
             cpus: cpus().length,
@@ -610,9 +618,9 @@ describe('database performance baseline', () => {
       const writePlans = plansEnabled ? await measureRegisterWrites(harness) : {};
       const frozenAfterWrites = await verifyIncidentFixtureFrozen(harness.admin);
       const ledgerFailures = [
-        ...(frozenAfterWrites.observed === frozenAfterWrites.expected
+        ...(frozenAfterWrites.observed === frozenAfterWrites.expected && frozenAfterWrites.mismatches.length === 0
           ? []
-          : [`ledger: incident fixture moved after later writes to ${frozenAfterWrites.observed} rows`]),
+          : [`ledger: incident fixture moved after later writes (${frozenAfterWrites.mismatches.join('; ') || `${frozenAfterWrites.observed} rows`})`]),
         ...ledgerIncident.failures,
         ...ledgerScalable.failures,
         ...ledgerConcurrency.failures,

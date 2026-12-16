@@ -42,6 +42,7 @@ export type FixturePayment = {
   membershipId: string;
   amountMinor: string;
   receivedAt: string | null;
+  receivedAtExpected?: string;
   receivedLocal?: string;
   collectionLocalDate?: string;
   recordedAt: string;
@@ -82,7 +83,8 @@ export const incidentPayments: readonly FixturePayment[] = [
   }),
   incidentPayment(4, {
     periodId: incidentCasablancaPeriodId, collectedSiteId: incidentSiteCasablancaId, amountMinor: '10404',
-    receivedAt: null, receivedLocal: '2026-12-01T00:00:00', collectionLocalDate: '2026-12-01',
+    receivedAt: null, receivedAtExpected: '2026-11-30T23:00:00.000Z',
+    receivedLocal: '2026-12-01T00:00:00', collectionLocalDate: '2026-12-01',
     recordedAt: '2026-12-01T00:00:01.000Z', recordedByAuthUserId: incidentOwnerId,
   }),
   incidentPayment(5, {
@@ -218,7 +220,7 @@ export function expectedLedgerPage(
       membershipId: payment.membershipId,
       siteId: periodSite.get(payment.periodId) ?? payment.periodSiteId,
       amountMinor: payment.amountMinor,
-      receivedAt: payment.receivedAt,
+      receivedAt: payment.receivedAtExpected ?? payment.receivedAt,
       recordedAt: payment.recordedAt,
       recordedByAuthUserId: payment.recordedByAuthUserId,
       reversal: payment.reversal ? { ...payment.reversal } : null,

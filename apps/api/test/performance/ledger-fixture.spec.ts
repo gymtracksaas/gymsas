@@ -103,6 +103,8 @@ describe('ledger fixture oracle', () => {
     const expected = expectedLedgerPage(incidentPayments, incidentFilterCases.lower_dec1, 25, 0);
     const valid = pageResponse(expected);
     expect(compareLedgerPage(valid, expected)).toEqual([]);
+    const midnightIndex = expected.items.findIndex((item) => item.amountMinor === '10404');
+    if (midnightIndex < 0) throw new Error('Missing midnight fixture receipt');
     const mutations: unknown[] = [
       { ...valid, items: valid.items.slice(0, -1) },
       { ...valid, items: [...valid.items].reverse() },
@@ -110,6 +112,7 @@ describe('ledger fixture oracle', () => {
       { ...valid, hasMore: true },
       { ...valid, items: [valid.items[0], ...valid.items.slice(0, -1)] },
       { ...valid, items: valid.items.map((item, index) => (index === 0 ? { ...item, id: expected.items[1]!.id } : item)) },
+      { ...valid, items: valid.items.map((item, index) => (index === midnightIndex ? { ...item, receivedAt: '2026-12-01T00:00:00.000Z' } : item)) },
     ];
     for (const mutated of mutations) {
       expect(compareLedgerPage(mutated, expected).length, 'mutation must fail oracle').toBeGreaterThan(0);
