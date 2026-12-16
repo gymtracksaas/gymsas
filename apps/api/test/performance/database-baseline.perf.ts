@@ -427,6 +427,10 @@ describe('database performance baseline', () => {
         ...dashboardAcceptanceFailures(lifecycle, concurrencyCells, statements, { warmRuns: scale.warmRuns, ladder, statements: process.env.GYMTRACK_PERF_PLANS !== '0' }),
         ...Object.entries(financialContention).flatMap(([name, result]) => (result.errors > 0 ? [`financial contention ${name}: ${result.errors} errors`] : [])),
       ];
+      const drivers = process.env.GYMTRACK_PERF_DRIVERS === '0' ? {} : await compareDrivers(harness, scale);
+      if ('acceptance' in drivers && !drivers.acceptance.passed) {
+        acceptanceFailures.push(...drivers.acceptance.failures.map((failure) => `drivers: ${failure}`));
+      }
       const report = {
         revision: process.env.GYMTRACK_PERF_REVISION ?? 'working-tree',
         anchor: anchor.toISOString(),
@@ -456,7 +460,7 @@ describe('database performance baseline', () => {
         dashboard_acceptance: { mode, passed: acceptanceFailures.length === 0, failures: acceptanceFailures },
         cold: await measureCold(harness),
         contention: financialContention,
-        drivers: process.env.GYMTRACK_PERF_DRIVERS === '0' ? {} : await compareDrivers(harness, scale),
+        drivers,
         plans: process.env.GYMTRACK_PERF_PLANS === '0' ? {} : await explainPlans(harness),
         dashboard_statements: statements,
         write_plans: process.env.GYMTRACK_PERF_PLANS === '0' ? {} : await measureRegisterWrites(harness),

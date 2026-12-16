@@ -42,6 +42,7 @@ type TelemetrySummary = {
   connectionsOpened: number;
   connectMs: number;
   phases: Record<keyof PhaseTotals, NumericSummary>;
+  phaseSamples: PhaseTotals;
 };
 type SampleMetrics = {
   coldMs: number;
@@ -260,6 +261,7 @@ function telemetrySummary(sample: ReturnType<typeof emptyTelemetry>): TelemetryS
       acquire: summary(sample.phases.acquire),
       finish: summary(sample.phases.finish),
     },
+    phaseSamples: sample.phases,
   };
 }
 
@@ -639,14 +641,19 @@ async function verifyDriver(
             ${hash.repeat(64)}, 'membership', ${id(70)})`);
       }
     }, '23505', 409, 'BUSINESS_CONFLICT');
+    const [existingGate] = await harness.admin<{ row: string | null }[]>`
+      SELECT to_jsonb(g)::text AS row
+      FROM private.credential_gates g
+      WHERE g.auth_user_id = ${atlasOwner}`;
+    const existingGateJson = existingGate?.row ?? null;
     const issued = new Date(Date.now() - 60_000);
-    await harness.admin`DELETE FROM private.credential_gates WHERE auth_user_id = ${atlasOwner}`;
-    await harness.admin`INSERT INTO private.credential_gates
-      (auth_user_id, generation, state, organization_id, issued_at, expires_at, invalid_before, revoked_at)
-      VALUES (${atlasOwner}, 1, 'revoked', ${atlas}, ${issued}, ${new Date(issued.getTime() + 72 * 3_600_000)}, ${issued}, ${new Date()})`;
     let deniedStatus: number | undefined;
     let deniedCode: unknown;
     try {
+      await harness.admin`DELETE FROM private.credential_gates WHERE auth_user_id = ${atlasOwner}`;
+      await harness.admin`INSERT INTO private.credential_gates
+        (auth_user_id, generation, state, organization_id, issued_at, expires_at, invalid_before, revoked_at)
+        VALUES (${atlasOwner}, 1, 'revoked', ${atlas}, ${issued}, ${new Date(issued.getTime() + 72 * 3_600_000)}, ${issued}, ${new Date()})`;
       try {
         await adapter.scenario('context');
       } catch (error) {
@@ -658,6 +665,11 @@ async function verifyDriver(
       strictEqual(deniedCode, 'CREDENTIAL_REVOKED');
     } finally {
       await harness.admin`DELETE FROM private.credential_gates WHERE auth_user_id = ${atlasOwner}`;
+      if (existingGateJson !== null) {
+        await harness.admin`
+          INSERT INTO private.credential_gates
+          SELECT * FROM jsonb_populate_record(NULL::private.credential_gates, ${existingGateJson}::jsonb)`;
+      }
     }
     const allowedContext = await adapter.scenario('context');
     if (!allowedContext || typeof allowedContext !== 'object' ||
@@ -703,6 +715,23 @@ async function waitForZeroSessions(harness: CustomerPostgresHarness, label: stri
 }
 
 function aggregateSamples(samples: DriverSample[]) {
+  const pooledRate = (
+    runs: DriverSample[],
+    rateKey: 'successfulPerSecond' | 'attemptedPerSecond',
+    countKey: 'successfulSamples' | 'attemptedSamples',
+  ) => {
+    const totalCount = runs.reduce((sum, sample) => sum + sample[countKey], 0);
+    const totalSeconds = runs.reduce((sum, sample) => {
+      const rate = sample[rateKey];
+      return sum + (rate > 0 ? sample[countKey] / rate : 0);
+    }, 0);
+    return totalSeconds > 0 ? roundMs(totalCount / totalSeconds) : 0;
+  };
+  const phaseSummary = (runs: DriverSample[], bucket: 'coldTelemetry' | 'warmTelemetry' | 'concurrentTelemetry') => ({
+    admission: summary(runs.flatMap((sample) => sample[bucket].phaseSamples.admission)),
+    acquire: summary(runs.flatMap((sample) => sample[bucket].phaseSamples.acquire)),
+    finish: summary(runs.flatMap((sample) => sample[bucket].phaseSamples.finish)),
+  });
   return Object.fromEntries(scenarios.map((name) => [name, Object.fromEntries(drivers.map((driver) => {
     const runs = samples.filter((sample) => sample.name === name && sample.driver === driver);
     return [driver, {
@@ -710,19 +739,31 @@ function aggregateSamples(samples: DriverSample[]) {
       coldMs: summary(runs.map((sample) => sample.coldMs)),
       warm: summary(runs.flatMap((sample) => sample.warmMs)),
       concurrent: summary(runs.flatMap((sample) => sample.concurrentMs)),
+      failedLatency: summary(runs.flatMap((sample) => sample.failedLatencyMs)),
       errors: runs.reduce((sum, sample) => sum + sample.errors, 0),
       successfulSamples: runs.reduce((sum, sample) => sum + sample.successfulSamples, 0),
       attemptedSamples: runs.reduce((sum, sample) => sum + sample.attemptedSamples, 0),
-      successfulPerSecond: summary(runs.map((sample) => sample.successfulPerSecond)),
-      attemptedPerSecond: summary(runs.map((sample) => sample.attemptedPerSecond)),
+      successfulPerSecond: pooledRate(runs, 'successfulPerSecond', 'successfulSamples'),
+      attemptedPerSecond: pooledRate(runs, 'attemptedPerSecond', 'attemptedSamples'),
       recoveryMs: {
         '22012': summary(runs.map((sample) => sample.recoveryMs['22012'])),
         '57014': summary(runs.map((sample) => sample.recoveryMs['57014'])),
       },
       connectionsOpened: runs.reduce((sum, sample) =>
         sum + sample.coldTelemetry.connectionsOpened + sample.warmTelemetry.connectionsOpened + sample.concurrentTelemetry.connectionsOpened, 0),
+      coldConnectMs: summary(runs.map((sample) => sample.coldTelemetry.connectMs)),
+      statements: summary(runs.map((sample) =>
+        sample.coldTelemetry.statements + sample.warmTelemetry.statements + sample.concurrentTelemetry.statements)),
+      transactions: summary(runs.map((sample) =>
+        sample.coldTelemetry.transactions + sample.warmTelemetry.transactions + sample.concurrentTelemetry.transactions)),
+      phases: {
+        cold: phaseSummary(runs, 'coldTelemetry'),
+        warm: phaseSummary(runs, 'warmTelemetry'),
+        concurrent: phaseSummary(runs, 'concurrentTelemetry'),
+      },
       cpuUserMs: roundMs(runs.reduce((sum, sample) => sum + sample.resources.cpuUserMs, 0)),
       cpuSystemMs: roundMs(runs.reduce((sum, sample) => sum + sample.resources.cpuSystemMs, 0)),
+      heapUsedGrowthBytes: summary(runs.map((sample) => sample.resources.heapUsedAfterBytes - sample.resources.heapUsedBeforeBytes)),
       rssGrowthBytes: summary(runs.map((sample) => sample.resources.rssAfterBytes - sample.resources.rssBeforeBytes)),
     }];
   }))]));
@@ -792,7 +833,9 @@ export async function compareDrivers(harness: CustomerPostgresHarness, scale: Sc
     }
   }
   const totalErrors = samples.reduce((sum, sample) => sum + sample.errors, 0);
-  if (totalErrors > 0) throw new Error(`Driver comparison recorded ${totalErrors} unexpected errors`);
+  const acceptanceFailures = totalErrors > 0
+    ? [`driver comparison recorded ${totalErrors} unexpected errors`]
+    : [];
   const protocol = [];
   for (const driver of drivers) {
     for (const name of scenarios) {
@@ -832,6 +875,7 @@ export async function compareDrivers(harness: CustomerPostgresHarness, scale: Sc
     aggregate: aggregateSamples(samples),
     protocol,
     warnings,
+    acceptance: { passed: acceptanceFailures.length === 0, failures: acceptanceFailures },
     limitations: direct ? ['direct loopback transport; representative transaction pooler evidence is required before runtime adoption'] : [],
   };
 }
