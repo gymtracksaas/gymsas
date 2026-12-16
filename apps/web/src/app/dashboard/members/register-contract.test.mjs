@@ -1,7 +1,8 @@
+import { readFileSync } from "node:fs";
 import test from "node:test";
 import assert from "node:assert/strict";
 
-import { cashCodeSetupResolved, registerPinRequired, registerCollectBody, registerCollectFailureMessage, registerCollectFields, registerCollectValidator, replayableRegistration, retryBlocked } from "./register-contract.ts";
+import { authorizedChoice, cashCodeSetupResolved, registerPinRequired, registerCollectBody, registerCollectFailureMessage, registerCollectFields, registerCollectValidator, replayableRegistration, retryBlocked } from "./register-contract.ts";
 
 const id = (n) => `00000000-0000-4000-8000-${String(n).padStart(12, "0")}`;
 const ORGANIZATION_ID = id(1);
@@ -195,4 +196,26 @@ test("a retry is single-flight: an in-flight or missing attempt blocks the dispa
     "without a captured body there is nothing to replay");
   assert.equal(retryBlocked({ pending: false, retryPending: false, attemptCaptured: true }), false,
     "the idle captured attempt is the one allowed replay");
+});
+
+test("a selected site or plan survives only while it is still authorized", () => {
+  const options = [{ id: id(20) }, { id: id(21) }];
+  assert.equal(authorizedChoice(id(21), options), id(21));
+  assert.equal(authorizedChoice(id(22), options), "", "a revoked plan or site is cleared");
+  assert.equal(authorizedChoice("", options), "");
+});
+
+test("a rejected cash code keeps the registration choices and always clears the code", () => {
+  const form = readFileSync(new URL("./_components/register-collect-form.tsx", import.meta.url), "utf8");
+  assert.doesNotMatch(form, /<form[^>]*\baction=\{/, "a form action prop makes React reset the plan and site selects after each attempt");
+  assert.match(form, /onSubmit=\{submit\}/);
+  assert.match(form, /method="post"/, "a pre-hydration submit never puts the cash code in the URL");
+  assert.match(form, /event\.preventDefault\(\)/);
+  assert.match(form, /pinRef\.current\.value = ""/);
+  assert.match(form, /value=\{planId\}/);
+  assert.match(form, /value=\{siteId\}/);
+  assert.doesNotMatch(form, /localStorage|sessionStorage|searchParams/, "the cash code is never persisted");
+  assert.match(form, /name="idempotencyKey" type="hidden" value=\{attemptKey\}/, "retries keep the same idempotency key");
+  const page = readFileSync(new URL("./register/page.tsx", import.meta.url), "utf8");
+  assert.match(page, /<RegisterCollectForm\s+key=\{organization\.id\}/, "switching organization starts a fresh registration");
 });

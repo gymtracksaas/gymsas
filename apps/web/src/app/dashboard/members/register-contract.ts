@@ -111,6 +111,10 @@ export function replayableRegistration(data: FormData): FormData {
   return replay;
 }
 
+export function authorizedChoice(selected: string, options: ReadonlyArray<{ id: string }>): string {
+  return options.some((option) => option.id === selected) ? selected : "";
+}
+
 export function retryBlocked(flight: { pending: boolean; retryPending: boolean; attemptCaptured: boolean }): boolean {
   return flight.pending || flight.retryPending || !flight.attemptCaptured;
 }

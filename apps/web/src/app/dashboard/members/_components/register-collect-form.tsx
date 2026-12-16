@@ -3,13 +3,13 @@
 import { operationalFieldClass } from "@/components/ui/field";
 import { Button } from "@/components/ui/button";
 import { NativeSelect } from "@/components/ui/select";
-import { useActionState, useEffect, useRef, useState, useTransition } from "react";
+import { startTransition, useActionState, useEffect, useRef, useState, useSyncExternalStore, useTransition, type FormEvent } from "react";
 import Link from "next/link";
 
 import { FORM_SUBMIT_CLASS } from "@/components/actions";
 import { registerAndCollectAction, type RegisterCollectFormState } from "../actions";
 import { memberDetailHref, memberListHref } from "../contracts";
-import { cashCodeSetupResolved, registerPinRequired, replayableRegistration, retryBlocked } from "../register-contract";
+import { authorizedChoice, cashCodeSetupResolved, registerPinRequired, replayableRegistration, retryBlocked } from "../register-contract";
 import { cashCodeCopy } from "../../deadlines/cash-code-copy";
 import { CodeButton } from "../../deadlines/checkout-triggers";
 import { useCheckoutWorkspace } from "../../deadlines/checkout-workspace";
@@ -22,6 +22,8 @@ const HINT = "mt-1 text-sm text-muted-foreground";
 
 export type RegisterSite = { id: string; name: string; timezone: string };
 export type RegisterPlan = { id: string; name: string; price: string; durationMonths: number };
+
+const subscribeHydration = () => () => {};
 
 export function RegisterCollectForm({
   organizationId,
@@ -57,7 +59,10 @@ export function RegisterCollectForm({
     setDraft((current) => ({ ...current, siteId: event.target.value, startDate: siteToday(site?.timezone ?? "") }));
   };
 
-  const plan = plans.find((item) => item.id === draft.planId);
+  // A site or plan that is no longer authorized after a refresh must not stay selected.
+  const siteId = authorizedChoice(draft.siteId, sites);
+  const planId = authorizedChoice(draft.planId, plans);
+  const plan = plans.find((item) => item.id === planId);
   const free = plan?.price === "0.00";
   const preview = plan && draft.startDate ? membershipWindow(draft.startDate, plan.durationMonths) : null;
   const workspace = useCheckoutWorkspace();
@@ -102,13 +107,26 @@ export function RegisterCollectForm({
   const unresolved = Boolean(state.outcomeUnknown);
   const memberId = state.memberId;
 
+  // Submitting through onSubmit instead of the form `action` prop keeps React from
+  // resetting the form after each attempt. That automatic reset cleared the controlled
+  // plan and site selects after a rejected cash code, so the operator lost their choices.
+  // Until hydration the submit handler is absent, so the form must not submit natively
+  // (that would send the cash code to the page URL).
+  const hydrated = useSyncExternalStore(subscribeHydration, () => true, () => false);
+  const submit = (event: FormEvent<HTMLFormElement>) => {
+    event.preventDefault();
+    if (pending || retryPending || unresolved || done) return;
+    const data = new FormData(event.currentTarget);
+    if (pinRef.current) pinRef.current.value = "";
+    submittedAt.current = performance.now();
+    setAttempt(replayableRegistration(data));
+    startTransition(() => formAction(data));
+  };
+
   return (
     <form
-      action={(data: FormData) => {
-        submittedAt.current = performance.now();
-        setAttempt(replayableRegistration(data));
-        formAction(data);
-      }}
+      method="post"
+      onSubmit={submit}
       aria-busy={pending || retryPending}
       className="space-y-5"
     >
@@ -132,7 +150,7 @@ export function RegisterCollectForm({
       <fieldset className="space-y-5 disabled:opacity-70" disabled={pending || unresolved || done}>
         <div>
           <label className={LABEL} htmlFor="register-site">Site</label>
-          <NativeSelect className={`mt-1.5 ${operationalFieldClass}`} id="register-site" name="siteId" onChange={updateSite} required value={draft.siteId}>
+          <NativeSelect className={`mt-1.5 ${operationalFieldClass}`} id="register-site" name="siteId" onChange={updateSite} required value={siteId}>
             <option disabled value="">Choose an authorized site</option>
             {sites.map((site) => <option key={site.id} value={site.id}>{site.name}</option>)}
           </NativeSelect>
@@ -158,7 +176,7 @@ export function RegisterCollectForm({
         </div>
         <div>
           <label className={LABEL} htmlFor="register-plan">Plan</label>
-          <NativeSelect className={`mt-1.5 ${operationalFieldClass}`} id="register-plan" name="planId" onChange={update("planId")} required value={draft.planId}>
+          <NativeSelect className={`mt-1.5 ${operationalFieldClass}`} id="register-plan" name="planId" onChange={update("planId")} required value={planId}>
             <option disabled value="">Choose a plan</option>
             {plans.map((item) => <option key={item.id} value={item.id}>{item.name} · {item.price} MAD</option>)}
           </NativeSelect>
@@ -190,7 +208,7 @@ export function RegisterCollectForm({
           <p aria-live="polite" className="rounded-lg border border-danger-border bg-danger/50 px-4 py-3 text-sm text-danger-foreground" role="alert">{state.message}</p>
         ) : null}
         {!done && (
-          <Button variant="unstyled" className={FORM_SUBMIT_CLASS} disabled={pending || unresolved} type="submit">
+          <Button variant="unstyled" className={FORM_SUBMIT_CLASS} disabled={!hydrated || pending || unresolved} type="submit">
             {pending ? "Saving…" : free ? "Confirm Free Membership" : "Confirm Cash Received"}
           </Button>
         )}

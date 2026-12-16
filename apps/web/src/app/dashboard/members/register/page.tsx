@@ -139,6 +139,7 @@ export default async function RegisterCollectPage({ searchParams }: { searchPara
 
       <Card className="max-w-2xl gap-4 rounded-2xl p-5 sm:p-7">
         <RegisterCollectForm
+          key={organization.id}
           cashPinRequired={organization.cashPinRequired}
           hasCashPin={organization.hasCashPin}
           organizationId={organization.id}
