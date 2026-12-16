@@ -37,6 +37,10 @@ transports. Avoid sibling-controller calls and `forwardRef` cycles.
   grants, or authorization for speed. PostgreSQL 17 expands RLS policies per
   table reference, so planning cost grows with each repeated reference to an
   RLS table in one query; read it once (for example in a `MATERIALIZED` CTE).
+  Row-independent policy authorization sets can use uncorrelated `IN`
+  subplans, but avoid turning a selective parent lookup into a hashed scan of
+  the whole child table; prove both selective and full-scan plans plus exact
+  visible-row parity before changing a policy.
 
 ## Database and authorization boundary
 
