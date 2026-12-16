@@ -612,7 +612,7 @@ describe('database performance baseline', () => {
       const financialContention = await measureContention(harness, mode);
       const measurements = await measureWarm(harness);
       const cold = await measureCold(harness);
-      const drivers = process.env.GYMTRACK_PERF_DRIVERS === '0' ? {} : await compareDrivers(harness, scale, (evidence) => {
+      const drivers = process.env.GYMTRACK_PERF_DRIVERS === '0' ? null : await compareDrivers(harness, scale, (evidence) => {
         const revision = process.env.GYMTRACK_PERF_REVISION;
         const report = {
           status: 'failed',
@@ -668,7 +668,7 @@ describe('database performance baseline', () => {
         ...Object.entries(financialContention).flatMap(([name, result]) => result.failures.map((failure) => `financial contention ${name}: ${failure}`)),
         ...ledgerFailures,
       ];
-      if ('acceptance' in drivers && !drivers.acceptance.passed) {
+      if (drivers && !drivers.acceptance.passed) {
         acceptanceFailures.push(...drivers.acceptance.failures.map((failure) => `drivers: ${failure}`));
       }
       const report = {
@@ -703,7 +703,7 @@ describe('database performance baseline', () => {
         dashboard_acceptance: { mode, passed: acceptanceFailures.length === 0, failures: acceptanceFailures },
         cold,
         contention: financialContention,
-        drivers,
+        drivers: drivers ?? {},
         plans,
         ledger: {
           incident: ledgerIncident,

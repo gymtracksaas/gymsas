@@ -93,7 +93,7 @@ const expectedVisibility: Record<string, Record<VisibleTable, readonly string[]>
     membership_periods: [periodAtlasOne, periodAtlasTwo],
     payments: [paymentAtlasOne, paymentAtlasTwo, paymentAtlasTwoX],
     payment_reversals: [reversalAtlasTwo],
-    period_settlements: [settlementAtlasOne, settlementAtlasTwo],
+    period_settlements: [settlementAtlasOne],
   },
   manager: {
     membership_periods: [periodAtlasOne],
@@ -138,13 +138,13 @@ const expectedVisibility: Record<string, Record<VisibleTable, readonly string[]>
     membership_periods: [periodAtlasOne, periodAtlasTwo],
     payments: [],
     payment_reversals: [],
-    period_settlements: [settlementAtlasOne, settlementAtlasTwo],
+    period_settlements: [settlementAtlasOne],
   },
   'payments.collect site two': {
     membership_periods: [periodAtlasTwo],
     payments: [paymentAtlasTwo, paymentAtlasTwoX],
     payment_reversals: [reversalAtlasTwo],
-    period_settlements: [settlementAtlasTwo],
+    period_settlements: [],
   },
   'payments.read only': allEmpty,
   'summary only site one': {
@@ -347,7 +347,7 @@ it('keeps permitted rows unchanged across the membership-period policy migration
   const candidateRows = await visibilityAtMigration(candidatePolicyVersion);
   expect(previousRows).toEqual(expectedVisibility);
   expect(candidateRows).toEqual(previousRows);
-}, 180_000);
+});
 
 async function visibilityMismatches() {
   const mismatches: string[] = [];
