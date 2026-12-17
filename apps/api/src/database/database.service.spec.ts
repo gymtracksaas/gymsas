@@ -40,6 +40,7 @@ describe('RUNTIME_DATABASE_CLIENT_OPTIONS', () => {
     // change tested connection semantics and could contradict the URL.
     expect(Object.keys(RUNTIME_DATABASE_CLIENT_OPTIONS).sort()).toEqual([
       'connect_timeout',
+      'fetch_types',
       'idle_timeout',
       'max',
       'prepare',

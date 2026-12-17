@@ -68,7 +68,8 @@ function serviceWithRows(rows: unknown[]) {
 function queryText(query: unknown): string {
   const chunks = (query as { queryChunks?: unknown[] }).queryChunks ?? [];
   return chunks.map((chunk) => {
-    const value = (chunk as { value?: unknown }).value;
+    if (chunk === null || typeof chunk !== 'object' || !('value' in chunk)) return '';
+    const { value } = chunk;
     return Array.isArray(value) ? value.join('') : '';
   }).join('');
 }
