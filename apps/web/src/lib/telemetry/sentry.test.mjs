@@ -410,3 +410,27 @@ test("dashboard section records serialize only allowlisted fields and a validate
     { event: "gymtrack.web.dashboard.section", section: "upcoming", outcome: "missing", durationMs: 3 },
   ]);
 });
+
+test("signing-key fetch records serialize only the issuer origin and counters", async () => {
+  const { subscribeWebTimings } = await import("./web-timings.ts");
+  subscribeWebTimings();
+  const auth = channel("gymtrack.web.auth");
+  const lines = [];
+  const write = process.stdout.write;
+  process.stdout.write = (chunk) => {
+    lines.push(String(chunk));
+    return true;
+  };
+  try {
+    auth.publish({ issuer: "https://project.supabase.co", shared: false, outcome: "ok", durationMs: 8, pid: 41, token: "eyJ.secret", sub: "user-1" });
+    auth.publish({ issuer: "https://project.supabase.co/auth/v1?apikey=secret", shared: true, outcome: "ok", durationMs: 1, pid: 41 });
+    auth.publish({ issuer: "https://user:secret@project.supabase.co", shared: true, outcome: "ok", durationMs: 1, pid: 41 });
+    auth.publish({ issuer: "https://project.supabase.co", shared: "yes", outcome: "ok", durationMs: 1, pid: 41 });
+    auth.publish({ issuer: "https://project.supabase.co", shared: true, outcome: "denied", durationMs: 1, pid: 41 });
+  } finally {
+    process.stdout.write = write;
+  }
+  assert.deepEqual(lines.map((line) => JSON.parse(line)), [
+    { event: "gymtrack.web.auth.jwks", issuer: "https://project.supabase.co", shared: false, outcome: "ok", durationMs: 8, pid: 41 },
+  ]);
+});

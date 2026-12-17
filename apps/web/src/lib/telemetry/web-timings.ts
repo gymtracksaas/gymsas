@@ -58,5 +58,17 @@ export function subscribeWebTimings() {
       return;
     }
   });
+  channel("gymtrack.web.auth").subscribe((message) => {
+    try {
+      if (!message || typeof message !== "object") return;
+      const { issuer, shared, outcome, durationMs, pid } = message as Record<string, unknown>;
+      if (typeof issuer !== "string" || !/^https?:\/\/[^/?#@\s]+$/.test(issuer) || typeof shared !== "boolean" ||
+          (outcome !== "ok" && outcome !== "failed") || typeof durationMs !== "number" || !Number.isFinite(durationMs) ||
+          !Number.isInteger(pid)) return;
+      process.stdout.write(JSON.stringify({ event: "gymtrack.web.auth.jwks", issuer, shared, outcome, durationMs, pid }) + "\n");
+    } catch {
+      return;
+    }
+  });
   subscribed = true;
 }
