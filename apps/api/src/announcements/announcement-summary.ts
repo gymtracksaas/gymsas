@@ -57,17 +57,21 @@ export function announcementSummaryProjection(authUserId: string, organizationId
   )`;
 }
 
+function isRecord(value: unknown): value is Record<string, unknown> {
+  return typeof value === 'object' && value !== null && !Array.isArray(value);
+}
+
 function importantAnnouncement(value: unknown): ImportantAnnouncement | null {
-  if (value === null || typeof value !== 'object') return null;
-  const { id, title, body, publishedAt, priority } = value as Record<string, unknown>;
+  if (!isRecord(value)) return null;
+  const { id, title, body, publishedAt, priority } = value;
   if (typeof id !== 'string' || typeof title !== 'string' || typeof body !== 'string'
     || typeof publishedAt !== 'string' || priority !== 'important') return null;
   return { id, title, body, publishedAt, priority };
 }
 
 export function workspaceAnnouncementSummary(value: unknown): AnnouncementSummary | null {
-  if (value === null || typeof value !== 'object') return null;
-  const row = value as Record<string, unknown>;
+  if (!isRecord(value)) return null;
+  const row = value;
   const total = Number(row['total']);
   const delay = row['delay'] === null || row['delay'] === undefined ? null : Number(row['delay']);
   return announcementSummary({

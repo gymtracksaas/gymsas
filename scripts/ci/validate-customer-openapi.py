@@ -270,10 +270,12 @@ def validate_customer():
     overview = resolve(media["application/x-ndjson"]["x-ndjson-line-schema"])
     check(overview["minProperties"] == overview["maxProperties"] == 1,
           "each overview line carries exactly one section")
-    check(set(overview["properties"]) == {"upcoming", "expired", "summary"},
+    check(set(overview["properties"]) == {"workspace", "upcoming", "expired", "summary"},
           "overview section names")
+    check(overview["properties"]["workspace"] == {"$ref": "#/components/schemas/SelectedWorkspace"},
+          "overview workspace frame is the selected-workspace projection")
     check(not overview.get("required") and all(
-        {"type": "null"} in section["oneOf"] for section in overview["properties"].values()
+        {"type": "null"} in overview["properties"][name]["oneOf"] for name in ("upcoming", "expired", "summary")
     ), "overview sections support omission and null")
     check(params("/membership-deadlines", "get") == ["limit", "offset", "siteId", "view"],
           "deadline list query keys")

@@ -115,9 +115,15 @@ async function matrixAt(version: string) {
   }
 }
 
-it('keeps every actor and session-setting visibility unchanged after wrapping RLS settings in initplans', async () => {
-  const previous = await matrixAt(previousVersion);
-  const candidate = await matrixAt(candidateVersion);
+let previous: Awaited<ReturnType<typeof matrixAt>>;
+let candidate: Awaited<ReturnType<typeof matrixAt>>;
+
+beforeAll(async () => {
+  previous = await matrixAt(previousVersion);
+  candidate = await matrixAt(candidateVersion);
+}, 360_000);
+
+it('keeps every actor and session-setting visibility unchanged after wrapping RLS settings in initplans', () => {
   expect(candidate.matrix).toEqual(previous.matrix);
   expect(previous.unwrapped.length).toBeGreaterThan(0);
   expect(candidate.unwrapped).toEqual([]);
@@ -130,4 +136,4 @@ it('keeps every actor and session-setting visibility unchanged after wrapping RL
     expect(candidate.matrix['revoked staff']?.none?.[table]).toBe(0);
   }
   expect(candidate.matrix['platform admin']?.none?.['app.customers']).toBe(0);
-}, 360_000);
+});
