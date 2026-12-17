@@ -9,6 +9,7 @@ const payment = (overrides = {}) => ({
   id: id(40),
   membershipId: id(70),
   siteId: id(2),
+  collectedSiteId: id(5),
   amountMinor: "30000",
   receivedAt: "2026-11-29T10:30:00.000Z",
   recordedBy: { id: id(3), email: "staff@example.test" },
@@ -25,6 +26,7 @@ test("the ledger validator reads only the rendered fields of a receipt", () => {
   });
   assert.equal(parsed.items.length, 1);
   assert.equal(parsed.items[0].recordedBy.email, "staff@example.test");
+  assert.equal(parsed.items[0].collectedSiteId, id(5), "the collection site selects the displayed local date");
   assert.deepEqual(parsed.items[0].reversal, { reason: "Montant corrigé", reversedAt: "2026-11-29T12:00:00.000Z" });
   assert.equal(parsed.hasMore, true);
   assert.equal(("method" in parsed.items[0]), false, "unrendered receipt fields are not echoed");
@@ -46,6 +48,7 @@ test("a malformed ledger payload is rejected", () => {
     null,
     { items: "all", hasMore: false },
     { items: [payment({ amountMinor: "12.50" })], hasMore: false },
+    { items: [payment({ collectedSiteId: "not-a-uuid" })], hasMore: false },
     { items: [payment({ receivedAt: "2026-11-29 10:30" })], hasMore: false },
     { items: [payment({ recordedBy: { id: id(3) } })], hasMore: false },
     { items: [payment({ reversal: { reason: "x" } })], hasMore: false, },

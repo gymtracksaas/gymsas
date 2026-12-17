@@ -97,18 +97,30 @@ function filters(scope: CustomerScope, query: FinancialQuery) {
   );
 }
 
+function receivedDateFilters(query: PaymentQuery) {
+  return and(
+    query.receivedFrom === undefined
+      ? undefined
+      : and(
+          sql`${payments.receivedAt} >= (${query.receivedFrom}::date::timestamp AT TIME ZONE 'UTC') - interval '1 day'`,
+          sql`(${payments.receivedAt} AT TIME ZONE ${collectionSites.timezone})::date >= ${query.receivedFrom}::date`,
+        ),
+    query.receivedTo === undefined
+      ? undefined
+      : and(
+          sql`${payments.receivedAt} < ((${query.receivedTo}::date + 1)::timestamp AT TIME ZONE 'UTC') + interval '1 day'`,
+          sql`(${payments.receivedAt} AT TIME ZONE ${collectionSites.timezone})::date <= ${query.receivedTo}::date`,
+        ),
+  );
+}
+
 function paymentFilters(scope: CustomerScope, query: PaymentQuery) {
   return and(
     filters(scope, query),
     query.recordedByAuthUserId === undefined
       ? undefined
       : eq(payments.recordedByAuthUserId, query.recordedByAuthUserId),
-    query.receivedFrom === undefined
-      ? undefined
-      : sql`(${payments.receivedAt} AT TIME ZONE ${collectionSites.timezone})::date >= ${query.receivedFrom}::date`,
-    query.receivedTo === undefined
-      ? undefined
-      : sql`(${payments.receivedAt} AT TIME ZONE ${collectionSites.timezone})::date <= ${query.receivedTo}::date`,
+    receivedDateFilters(query),
   );
 }
 
@@ -201,12 +213,7 @@ function ledgerPage(tx: DatabaseTransaction, scope: CustomerScope, query: Paymen
         query.recordedByAuthUserId === undefined
           ? undefined
           : eq(payments.recordedByAuthUserId, query.recordedByAuthUserId),
-        query.receivedFrom === undefined
-          ? undefined
-          : sql`(${payments.receivedAt} AT TIME ZONE ${collectionSites.timezone})::date >= ${query.receivedFrom}::date`,
-        query.receivedTo === undefined
-          ? undefined
-          : sql`(${payments.receivedAt} AT TIME ZONE ${collectionSites.timezone})::date <= ${query.receivedTo}::date`,
+        receivedDateFilters(query),
       );
 
   const rows = base

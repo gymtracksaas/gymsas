@@ -206,7 +206,8 @@ async function LedgerRows({ ledgerRequest, organizationId, organization, filters
             <tbody className="divide-y divide-border">
               {ledger.data.items.map(item => {
                 const site = sites.get(item.siteId.toLowerCase());
-                return <LedgerRow canReverse={canReverse} item={item} key={item.id} organizationId={organizationId} siteName={site?.name ?? item.siteId} timeZone={site?.timezone ?? MOROCCO_TIME_ZONE} />;
+                const collectionSite = sites.get(item.collectedSiteId.toLowerCase());
+                return <LedgerRow canReverse={canReverse} item={item} key={item.id} organizationId={organizationId} siteName={site?.name ?? item.siteId} timeZone={collectionSite?.timezone ?? site?.timezone ?? MOROCCO_TIME_ZONE} />;
               })}
             </tbody>
           </Table>

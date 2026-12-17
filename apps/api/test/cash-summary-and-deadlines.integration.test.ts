@@ -1727,6 +1727,7 @@ describe('issue 149 Caisse date-filter incident contract', () => {
     expect(decIds).toContain(crossSite!.id);
     expect(fromDec.body.items.find((item: { id: string }) => item.id === crossSite!.id)).toMatchObject({
       siteId: incidentSiteCasablancaId,
+      collectedSiteId: incidentSiteTokyoId,
       amountMinor: '10505',
     });
     const toNov = await api(app, 'caisseOwner', incidentOrganizationId)

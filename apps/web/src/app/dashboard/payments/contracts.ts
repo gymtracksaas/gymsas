@@ -4,6 +4,7 @@ import type { MeContextOrganization } from "@/lib/api/me-context";
 export interface LedgerPayment {  id: string;
   membershipId: string;
   siteId: string;
+  collectedSiteId: string;
   amountMinor: string;
   receivedAt: string;
   recordedBy: { id: string; email: string | null; displayName: string | null; role: "owner" | "manager" | null; identified: boolean };
@@ -54,6 +55,7 @@ function payment(value: unknown): LedgerPayment {
   if (!isText(row.id) || !UUID.test(row.id) ||
       !isText(row.membershipId) || !UUID.test(row.membershipId) ||
       !isText(row.siteId) || !UUID.test(row.siteId) ||
+      !isText(row.collectedSiteId) || !UUID.test(row.collectedSiteId) ||
       !isText(row.amountMinor) || !MINOR.test(row.amountMinor) ||
       !isText(row.receivedAt) || !TIMESTAMP.test(row.receivedAt) ||
       !recordedBy || Array.isArray(recordedBy) ||
@@ -76,6 +78,7 @@ function payment(value: unknown): LedgerPayment {
     id: row.id,
     membershipId: row.membershipId,
     siteId: row.siteId,
+    collectedSiteId: row.collectedSiteId,
     amountMinor: row.amountMinor,
     receivedAt: row.receivedAt,
     recordedBy: { id: recordedBy.id, email: recordedBy.email,
