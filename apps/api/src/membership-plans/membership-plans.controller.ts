@@ -1,9 +1,10 @@
 import { CredentialGateExempt, CredentialGateInTransaction } from '../auth/auth.module.js';
-import { Body, Controller, Get, Headers, HttpCode, HttpStatus, Param, Patch, Post, Req } from '@nestjs/common';
-import type { Request } from 'express';
+import { Body, Controller, Get, Headers, HttpCode, HttpStatus, Param, Patch, Post, Req, Res } from '@nestjs/common';
+import type { Request, Response } from 'express';
 import { CurrentUser } from '../auth/current-user.decorator.js';
 import type { AuthenticatedUser } from '../auth/auth-user.js';
 import { CustomerDomainHttp, planQuery, rawCustomerQuery, uuid } from '../customer-domain/index.js';
+import { boundedRead } from '../database/read-budget.js';
 import { MembershipPlansReadService } from './membership-plans-read.service.js';
 import { MembershipPlansWriteService } from './membership-plans-write.service.js';
 
@@ -14,14 +15,16 @@ export class MembershipPlansController {
 
   @CredentialGateExempt()
   @Get()
-  list(@CurrentUser() user: AuthenticatedUser, @Headers('x-organization-id') rawOrganizationId: unknown, @Req() request: Request) {
-    return this.reads.list(user, rawOrganizationId, () => planQuery(rawCustomerQuery(request.originalUrl)));
+  list(@CurrentUser() user: AuthenticatedUser, @Headers('x-organization-id') rawOrganizationId: unknown, @Req() request: Request,
+    @Res({ passthrough: true }) response: Response) {
+    return boundedRead(response, (budget) => this.reads.list(user, rawOrganizationId, () => planQuery(rawCustomerQuery(request.originalUrl)), budget));
   }
 
   @CredentialGateExempt()
   @Get(':planId')
-  get(@CurrentUser() user: AuthenticatedUser, @Headers('x-organization-id') rawOrganizationId: unknown, @Param('planId') rawPlanId: unknown) {
-    return this.reads.get(user, rawOrganizationId, () => uuid(rawPlanId));
+  get(@CurrentUser() user: AuthenticatedUser, @Headers('x-organization-id') rawOrganizationId: unknown, @Param('planId') rawPlanId: unknown,
+    @Res({ passthrough: true }) response: Response) {
+    return boundedRead(response, (budget) => this.reads.get(user, rawOrganizationId, () => uuid(rawPlanId), budget));
   }
 
   @CredentialGateInTransaction()

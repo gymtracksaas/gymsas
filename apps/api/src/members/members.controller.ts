@@ -1,9 +1,10 @@
-import { Body, Controller, Get, Header, Headers, HttpCode, HttpStatus, Param, Patch, Post, Req } from '@nestjs/common';
-import type { Request } from 'express';
+import { Body, Controller, Get, Header, Headers, HttpCode, HttpStatus, Param, Patch, Post, Req, Res } from '@nestjs/common';
+import type { Request, Response } from 'express';
 import { CurrentUser } from '../auth/current-user.decorator.js';
 import { CredentialGateExempt, CredentialGateInTransaction } from '../auth/auth.module.js';
 import type { AuthenticatedUser } from '../auth/auth-user.js';
 import { CustomerDomainHttp, memberQuery, organizationHeader, rawCustomerQuery, uuid } from '../customer-domain/index.js';
+import { boundedRead } from '../database/read-budget.js';
 import { MembersReadService } from './members-read.service.js';
 import { MembersWriteService } from './members-write.service.js';
 import { RegisterAndCollectService } from './register-and-collect.service.js';
@@ -19,11 +20,12 @@ export class MembersController {
 
   @Get()
   @CredentialGateExempt()
-  list(@CurrentUser() user: AuthenticatedUser, @Headers('x-organization-id') rawOrganizationId: unknown, @Req() request: Request) {
-    return this.reads.listForRequest(user, () => ({
+  list(@CurrentUser() user: AuthenticatedUser, @Headers('x-organization-id') rawOrganizationId: unknown, @Req() request: Request,
+    @Res({ passthrough: true }) response: Response) {
+    return boundedRead(response, (budget) => this.reads.listForRequest(user, () => ({
       organizationId: organizationHeader(rawOrganizationId),
       query: memberQuery(rawCustomerQuery(request.originalUrl)),
-    }));
+    }), budget));
   }
 
   @Get('register-and-collect/receipt')
@@ -36,11 +38,12 @@ export class MembersController {
 
   @Get(':memberId')
   @CredentialGateExempt()
-  get(@CurrentUser() user: AuthenticatedUser, @Headers('x-organization-id') rawOrganizationId: unknown, @Param('memberId') rawMemberId: unknown) {
-    return this.reads.getForRequest(user, () => ({
+  get(@CurrentUser() user: AuthenticatedUser, @Headers('x-organization-id') rawOrganizationId: unknown, @Param('memberId') rawMemberId: unknown,
+    @Res({ passthrough: true }) response: Response) {
+    return boundedRead(response, (budget) => this.reads.getForRequest(user, () => ({
       organizationId: organizationHeader(rawOrganizationId),
       memberId: uuid(rawMemberId),
-    }));
+    }), budget));
   }
 
   @CredentialGateInTransaction()

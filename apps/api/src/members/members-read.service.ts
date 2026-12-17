@@ -3,7 +3,8 @@ import { CredentialGateReadException, CredentialGateService } from '../auth/cred
 import { and, desc, eq, or, sql, type SQL } from 'drizzle-orm';
 import type { AuthenticatedUser } from '../auth/auth-user.js';
 import { RbacRolloutState } from '../authorization/rbac-rollout.js';
-import { DatabaseService } from '../database/database.service.js';
+import { DatabaseService, type IdentityReadBudget } from '../database/database.service.js';
+import { reserveReadStatement } from '../database/read-budget.js';
 import { customers } from '../database/schema/customers.schema.js';
 import type { MemberQuery } from '../customer-domain/contracts/requests.js';
 import { type Member, type Page, toMember } from '../customer-domain/contracts/resources.js';
@@ -36,6 +37,7 @@ export class MembersReadService {
   async listForRequest(
     user: AuthenticatedUser,
     input: () => { organizationId: string; query: MemberQuery },
+    budget?: IdentityReadBudget,
   ): Promise<Page<Member>> {
     try {
       return await this.credentialGate.withAllowedIdentityRead(user, async (tx) => {
@@ -47,6 +49,7 @@ export class MembersReadService {
           ...(query.siteId === undefined ? {} : { siteId: query.siteId }),
         }, false, this.rbacRollout);
         if (query.siteId !== undefined) await requireMemberSite(tx, scope.organizationId, query.siteId);
+        await reserveReadStatement(tx, budget);
 
         const predicates: SQL[] = [customerPredicate(scope, customers)];
         if (query.siteId !== undefined) predicates.push(eq(customers.siteId, query.siteId));
@@ -74,7 +77,7 @@ export class MembersReadService {
           .limit(query.limit + 1).offset(query.afterId === undefined ? query.offset : 0);
         const hasMore = rows.length > query.limit;
         return { items: rows.slice(0, query.limit).map(toMember), limit: query.limit, offset: query.offset, hasMore };
-      });
+      }, budget);
     } catch (error) {
       if (error instanceof CredentialGateReadException) {
         throw new HttpException(error.getResponse(), error.getStatus());
@@ -93,6 +96,7 @@ export class MembersReadService {
   async getForRequest(
     user: AuthenticatedUser,
     input: () => { organizationId: string; memberId: string },
+    budget?: IdentityReadBudget,
   ): Promise<Member> {
     try {
       return await this.credentialGate.withAllowedIdentityRead(user, async (tx) => {
@@ -102,13 +106,14 @@ export class MembersReadService {
           permission: 'members.read',
           rbacRollout: this.rbacRollout,
         }, async (tx, scope) => {
+          await reserveReadStatement(tx, budget);
           const [row] = await tx.select().from(customers).where(and(
             customerPredicate(scope, customers), eq(customers.id, memberId),
           ));
           if (!row) throw new CustomerDomainError('NOT_FOUND');
           return toMember(row);
         });
-      });
+      }, budget);
     } catch (error) {
       if (error instanceof CredentialGateReadException) {
         throw new HttpException(error.getResponse(), error.getStatus());
