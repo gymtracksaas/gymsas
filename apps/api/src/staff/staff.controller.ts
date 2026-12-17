@@ -8,15 +8,17 @@ import {
   Param,
   Post,
   Req,
+  Res,
   Optional,
   ServiceUnavailableException,
   UseGuards,
 } from '@nestjs/common';
-import type { Request } from 'express';
+import type { Request, Response } from 'express';
 import { CredentialGateExempt, CredentialGateInTransaction } from '../auth/auth.module.js';
 import { CurrentUser } from '../auth/current-user.decorator.js';
 import type { AuthenticatedUser } from '../auth/auth-user.js';
 import { CustomerDomainHttp, organizationHeader, uuid } from '../customer-domain/index.js';
+import { boundedRead } from '../database/read-budget.js';
 import { StaffReadService } from './staff-read.service.js';
 import { StaffWriteService } from './staff-write.service.js';
 import { staffQuery } from './staff-scope.js';
@@ -94,11 +96,12 @@ export class StaffController {
     @CurrentUser() user: AuthenticatedUser,
     @Headers('x-organization-id') rawOrganizationId: unknown,
     @Req() request: Request,
+    @Res({ passthrough: true }) response: Response,
   ) {
-    return this.reads.listForRequest(user, () => ({
+    return boundedRead(response, (budget) => this.reads.listForRequest(user, () => ({
       organizationId: organizationHeader(rawOrganizationId),
       query: staffQuery(request.originalUrl),
-    }));
+    }), budget));
   }
 
   @Get(':staffMembershipId')
@@ -107,11 +110,12 @@ export class StaffController {
     @CurrentUser() user: AuthenticatedUser,
     @Headers('x-organization-id') rawOrganizationId: unknown,
     @Param('staffMembershipId') rawStaffMembershipId: unknown,
+    @Res({ passthrough: true }) response: Response,
   ) {
-    return this.reads.get(user, () => ({
+    return boundedRead(response, (budget) => this.reads.get(user, () => ({
       organizationId: organizationHeader(rawOrganizationId),
       staffMembershipId: uuid(rawStaffMembershipId),
-    }));
+    }), budget));
   }
 
   @CredentialGateInTransaction()

@@ -92,7 +92,7 @@ describe('AppController (e2e)', () => {
       .expect(200)
       .expect('Cache-Control', 'private, no-store')
       .expect({ user: identity, organizations: [], platformAdmin: true });
-    expect(context).toHaveBeenCalledWith(identity);
+    expect(context).toHaveBeenCalledWith(identity, expect.objectContaining({ signal: expect.any(AbortSignal) }));
     await request(app.getHttpServer()).get('/v1/me/context').expect(401);
   });
 

@@ -75,7 +75,11 @@ describe('bounded route reads', () => {
     { path: `/members/${id(50)}`, table: 'app.customers', next: `/members/${id(52)}` },
     { path: '/membership-plans?isActive=true', table: 'app.membership_plans', next: '/membership-plans' },
     { path: `/membership-plans/${id(60)}`, table: 'app.membership_plans', next: `/membership-plans/${id(61)}` },
-  ])('rolls back $path blocked past its lock budget and serves another tenant on the same backend', async ({ path, table, next }) => {
+    { path: '/staff', table: 'app.staff_roles', next: '/members' },
+    { path: `/staff/${id(32)}`, table: 'app.staff_roles', next: '/members' },
+    { path: '/v1/me/context', table: 'app.organizations', next: '/v1/me/context', body: { code: 'CREDENTIAL_STATUS_UNAVAILABLE' } },
+    { path: '/v1/me/context', table: 'app.organization_cash_settings', next: '/v1/me/context', status: 500, body: { message: 'Internal server error' } },
+  ])('rolls back $path blocked on $table past its lock budget and serves another tenant on the same backend', async ({ path, table, next, status = 503, body = { code: 'SERVICE_UNAVAILABLE' } }) => {
     const initial = await backend();
     const metrics: string[] = [];
     setActiveTelemetryRuntime({
@@ -87,8 +91,8 @@ describe('bounded route reads', () => {
     });
     try {
       const blocked = await whileLocked(table, () => memberApi(app, 'owner', atlas).get(path));
-      expect(blocked.status).toBe(503);
-      expect(blocked.body).toMatchObject({ code: 'SERVICE_UNAVAILABLE' });
+      expect(blocked.status).toBe(status);
+      expect(blocked.body).toMatchObject(body);
     } finally {
       setActiveTelemetryRuntime(undefined);
     }

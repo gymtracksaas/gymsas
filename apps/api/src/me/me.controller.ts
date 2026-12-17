@@ -1,5 +1,6 @@
 import { CredentialGateReadFilter } from '../auth/credential-gate-read.filter.js';
-import { Controller, Get, Header, UseFilters, UseGuards } from '@nestjs/common';
+import { Controller, Get, Header, Res, UseFilters, UseGuards } from '@nestjs/common';
+import type { Response } from 'express';
 
 import { SupabaseJwtGuard } from '../auth/supabase-jwt.guard.js';
 import type { AuthenticatedUser } from '../auth/auth-user.js';
@@ -9,6 +10,7 @@ import { CurrentUser } from '../auth/current-user.decorator.js';
 import type {
   MeContextResponse,
 } from './me-context.types.js';
+import { boundedRead } from '../database/read-budget.js';
 import { MeService } from './me.service.js';
 
 @UseGuards(SupabaseJwtGuard)
@@ -22,7 +24,8 @@ export class MeController {
   @Header('Cache-Control', 'private, no-store')
   getContext(
     @CurrentUser() user: AuthenticatedUser,
+    @Res({ passthrough: true }) response: Response,
   ): Promise<MeContextResponse> {
-    return this.meService.getContext(user);
+    return boundedRead(response, (budget) => this.meService.getContext(user, budget));
   }
 }

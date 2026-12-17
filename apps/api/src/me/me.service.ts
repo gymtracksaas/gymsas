@@ -5,6 +5,7 @@ import { isGrantablePermissionKey } from '../authorization/permission-catalog.js
 import { RbacRolloutState } from '../authorization/rbac-rollout.js';
 import type { AuthenticatedUser } from '../auth/auth-user.js';
 import { CredentialGateService } from '../auth/credential-gate.service.js';
+import type { IdentityReadBudget } from '../database/database.service.js';
 import { platformAdminEligibility } from '../platform-admin/platform-admin.service.js';
 import { runObservedDatabaseTransaction } from '../telemetry/telemetry.database.js';
 import type {
@@ -27,7 +28,7 @@ export class MeService {
     private readonly rbacRollout: RbacRolloutState = RbacRolloutState.disabled(),
   ) {}
 
-  async getContext(user: AuthenticatedUser): Promise<MeContextResponse> {
+  async getContext(user: AuthenticatedUser, budget?: IdentityReadBudget): Promise<MeContextResponse> {
     return this.credentialGate.withAllowedIdentityRead(user, async (tx) => {
       const [row] = await runObservedDatabaseTransaction('me_context', () =>
         tx.execute<ContextRow>(sql`
@@ -42,7 +43,7 @@ export class MeService {
         organizations: contextOrganizations(row.memberships, this.rbacRollout),
         platformAdmin: row.platformAdmin === true,
       };
-    });
+    }, budget);
   }
 }
 

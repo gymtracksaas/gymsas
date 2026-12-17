@@ -2,7 +2,8 @@ import { HttpException, Injectable } from '@nestjs/common';
 import { and, asc, eq, sql } from 'drizzle-orm';
 import { CredentialGateReadException, CredentialGateService } from '../auth/credential-gate.service.js';
 import type { AuthenticatedUser } from '../auth/auth-user.js';
-import { DatabaseService } from '../database/database.service.js';
+import { DatabaseService, type IdentityReadBudget } from '../database/database.service.js';
+import { reserveReadStatement } from '../database/read-budget.js';
 import { staffMemberships } from '../database/schema/staff-memberships.schema.js';
 import { staffRoles } from '../database/schema/staff-roles.schema.js';
 import { CustomerDomainError } from '../customer-domain/errors/customer-domain.error.js';
@@ -36,6 +37,7 @@ export class StaffReadService {
   async listForRequest(
     user: AuthenticatedUser,
     input: () => { organizationId: string; query: StaffQuery },
+    budget?: IdentityReadBudget,
   ): Promise<StaffPage> {
     try {
       return await this.credentialGate.withAllowedIdentityRead(user, async (tx) => {
@@ -43,6 +45,7 @@ export class StaffReadService {
         const scope = await resolveScope(tx, user.id, organizationId);
         assertCustomerPermission(scope, { resource: 'staff' }, false);
         await bindStaffAdminScope(tx, scope);
+        await reserveReadStatement(tx, budget);
         const rows = await tx
           .select({ membership: staffMemberships, customRoleName: staffRoles.name })
           .from(staffMemberships)
@@ -72,7 +75,7 @@ export class StaffReadService {
           offset: query.offset,
           hasMore,
         };
-      });
+      }, budget);
     } catch (error) {
       if (error instanceof CredentialGateReadException) throw new HttpException(error.getResponse(), error.getStatus());
       throw translateCustomerDatabaseError(error);
@@ -82,6 +85,7 @@ export class StaffReadService {
   async get(
     user: AuthenticatedUser,
     input: () => { organizationId: string; staffMembershipId: string },
+    budget?: IdentityReadBudget,
   ): Promise<StaffMember> {
     try {
       return await this.credentialGate.withAllowedIdentityRead(user, async (tx) => {
@@ -95,6 +99,7 @@ export class StaffReadService {
           },
           async (tx, scope) => {
             await bindStaffAdminScope(tx, scope);
+            await reserveReadStatement(tx, budget);
             const [row] = await tx
               .select({ membership: staffMemberships, customRoleName: staffRoles.name })
               .from(staffMemberships)
@@ -114,7 +119,7 @@ export class StaffReadService {
             return toStaffMember(row.membership, siteIds.get(row.membership.id) ?? [], row.customRoleName);
           },
         );
-      });
+      }, budget);
     } catch (error) {
       if (error instanceof CredentialGateReadException) throw new HttpException(error.getResponse(), error.getStatus());
       throw translateCustomerDatabaseError(error);

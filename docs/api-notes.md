@@ -372,7 +372,7 @@ Owner-only routes (`Cache-Control: private, no-store`):
   headers, the API terminates the stream.
   Gate denials retain their 401 or 403 code and a gate lookup failure returns
   `503 CREDENTIAL_STATUS_UNAVAILABLE`.
-- **Bounded reads** (`GET /payments`, `GET /members`, `GET /members/{id}`, `GET /membership-plans`, `GET /membership-plans/{id}`, `GET /membership-deadlines`) reuse the dashboard budget through
+- **Bounded reads** (`GET /payments`, `GET /members`, `GET /members/{id}`, `GET /membership-plans`, `GET /membership-plans/{id}`, `GET /membership-deadlines`, `GET /staff`, `GET /staff/{id}`, `GET /v1/me/context`) reuse the dashboard budget through
   `boundedRead` in `src/database/read-budget.ts`. The controller starts one
   monotonic 8-second budget with a 1-second cleanup reserve and passes it, with
   a client-disconnect signal, through admission, acquisition, identity binding,
