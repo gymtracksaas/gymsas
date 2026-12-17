@@ -6,7 +6,8 @@ import { RbacRolloutState } from '../authorization/rbac-rollout.js';
 import { CustomerDomainError, type Pagination } from '../customer-domain/index.js';
 import { assertCustomerCoGrant, assertCustomerPermission, customerPredicate, isCustomerPermissionEffective, readCustomerScope, resolveScope, type CustomerScope } from '../customer-domain/scope/customer-scope.js';
 import { translateCustomerDatabaseError } from '../customer-domain/errors/database-errors.js';
-import { DatabaseService, type DatabaseTransaction } from '../database/database.service.js';
+import { DatabaseService, type DatabaseTransaction, type IdentityReadBudget } from '../database/database.service.js';
+import { reserveReadStatement } from '../database/read-budget.js';
 import { customers, membershipPeriods, membershipPlans, memberships, periodSettlements, sites } from '../database/schema/index.js';
 import { periodState } from '../payments/financial-read.service.js';
 import { deadlinesCsvChunks, type CsvRow } from './deadlines-csv.js';
@@ -147,7 +148,11 @@ export class MembershipDeadlinesService {
     private readonly credentialGate: CredentialGateService = new CredentialGateService(database),
   ) {}
 
-  async listForRequest(user: AuthenticatedUser, input: () => { organizationId: string; filters: DeadlineFilters; page: Pagination }) {
+  async listForRequest(
+    user: AuthenticatedUser,
+    input: () => { organizationId: string; filters: DeadlineFilters; page: Pagination },
+    budget?: IdentityReadBudget,
+  ) {
     try {
       return await this.credentialGate.withAllowedIdentityRead(user, async (tx) => {
         const { organizationId, filters, page } = input();
@@ -157,8 +162,9 @@ export class MembershipDeadlinesService {
           ...(filters.siteId === undefined ? {} : { siteId: filters.siteId }),
         }, false, this.rbacRollout);
         assertCustomerCoGrant(scope, deadlineMemberPermission, this.rbacRollout);
+        await reserveReadStatement(tx, budget);
         return this.readPage(tx, scope, filters, page);
-      });
+      }, budget);
     } catch (error) {
       if (error instanceof CredentialGateReadException) throw new HttpException(error.getResponse(), error.getStatus());
       throw translateCustomerDatabaseError(error);

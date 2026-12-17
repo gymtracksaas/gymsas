@@ -1828,7 +1828,10 @@ describe('issue 149 Caisse date-filter incident contract', () => {
     await api(app, 'caisseRevoked', incidentOrganizationId).get('/payments?limit=25&offset=0').expect(403).expect(forbiddenBody);
   });
 
-  it('rolls back a ledger read blocked past its lock budget and serves another tenant on the same backend', async ({ onTestFinished }) => {
+  it.for([
+    { route: 'ledger', path: () => ledgerPath({}), table: 'app.payments', items: 12 },
+    { route: 'deadlines', path: () => '/membership-deadlines?view=expired', table: 'app.membership_periods', items: undefined },
+  ])('rolls back a $route read blocked past its lock budget and serves another tenant on the same backend', async ({ path, table, items }, { onTestFinished }) => {
     for (let slot = 1; slot < RUNTIME_DATABASE_CLIENT_OPTIONS.max; slot += 1) {
       const reserved = await database.db.$client.reserve();
       onTestFinished(() => reserved.release());
@@ -1860,13 +1863,13 @@ describe('issue 149 Caisse date-filter incident contract', () => {
       locked = resolve;
     });
     const lock = admin.begin(async (transaction) => {
-      await transaction`LOCK TABLE app.payments IN ACCESS EXCLUSIVE MODE`;
+      await transaction.unsafe(`LOCK TABLE ${table} IN ACCESS EXCLUSIVE MODE`);
       locked();
       await held;
     });
     try {
       await acquired;
-      const blocked = await api(app, 'caisseOwner', incidentOrganizationId).get(ledgerPath({})).expect(503);
+      const blocked = await api(app, 'caisseOwner', incidentOrganizationId).get(path()).expect(503);
       expect(blocked.body).toMatchObject({ code: 'SERVICE_UNAVAILABLE' });
     } finally {
       release();
@@ -1876,8 +1879,8 @@ describe('issue 149 Caisse date-filter incident contract', () => {
     expect(metrics).toContain('read_lock_timeouts');
     expect(metrics).not.toContain('read_deadline_exceeded');
     expect(await backend()).toEqual(initial);
-    const next = await api(app, 'caisseOtherOwner', incidentOtherOrganizationId).get(ledgerPath({})).expect(200);
-    expect(next.body.items).toHaveLength(12);
+    const next = await api(app, 'caisseOtherOwner', incidentOtherOrganizationId).get(path()).expect(200);
+    if (items !== undefined) expect(next.body.items).toHaveLength(items);
     expect(await backend()).toEqual(initial);
   });
 });
