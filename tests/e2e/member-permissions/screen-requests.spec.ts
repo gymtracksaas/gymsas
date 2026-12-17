@@ -394,6 +394,8 @@ test("notification bell reads active announcements once per opening", async ({ p
     await bell.click();
     await expect(titles.first()).toContainText(`Second ${stamp}`);
     await page.keyboard.press("Escape");
+    await settled(completions);
+    expect(completions.slice(start).filter(({ path }) => pathOnly(path) === "/announcements/count")).toHaveLength(1);
     acceptance.harness.adminSql(`UPDATE app.announcements SET withdrawn_at = now() WHERE organization_id = '${org}' AND title IN ('First ${stamp}', 'Second ${stamp}')`);
     expect(completions.slice(start).filter(({ path }) => pathOnly(path) === "/announcements")).toHaveLength(2);
     await page.reload();

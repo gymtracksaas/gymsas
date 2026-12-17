@@ -2,7 +2,7 @@
 
 import { Bell, Megaphone, X } from "lucide-react";
 import { Popover } from "radix-ui";
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { subscribeAnnouncementChanges } from "@/lib/announcements/refresh";
 import { currentSessionRevision, observeSessionRevision } from "@/lib/auth/session-revision";
 import { Button } from "@/components/ui/button";
@@ -20,11 +20,13 @@ export function useNotifications(workspace: WorkspaceProjection | null) {
   const [opened, setOpened] = useState<string>();
   const [attempt, setAttempt] = useState(0);
   const [result, setResult] = useState<{ context: string; summary: Count; feed?: Feed }>();
+  const nextRefresh = useRef<{ context: string; at: number } | null>(null);
   const active = invalidated !== context;
   const requested = active && opened === context;
   if (result && (!active || result.context !== context)) setResult(undefined);
 
   useEffect(() => {
+    if (!active || nextRefresh.current?.context !== context) nextRefresh.current = null;
     if (!organizationId || !active) return;
     const id = organizationId;
     let generation = 0;
@@ -56,11 +58,14 @@ export function useNotifications(workspace: WorkspaceProjection | null) {
         total: response.total, important: response.important, refreshAfterMs: response.refreshAfterMs,
       };
       setResult({ context, summary, feed });
-      timer = window.setTimeout(refresh, Math.min(60000, summary?.refreshAfterMs ?? 60000));
+      const delay = Math.min(60000, summary?.refreshAfterMs ?? 60000);
+      nextRefresh.current = summary ? { context, at: Date.now() + delay } : null;
+      timer = window.setTimeout(refresh, delay);
     }
 
     function restart() {
       cancel();
+      nextRefresh.current = null;
       setResult(undefined);
       if (document.visibilityState === "visible" && authorized()) timer = window.setTimeout(refresh, 0);
     }
@@ -68,7 +73,10 @@ export function useNotifications(workspace: WorkspaceProjection | null) {
     const stopSession = observeSessionRevision(authorized);
     const stopChanges = subscribeAnnouncementChanges(restart);
     document.addEventListener("visibilitychange", restart);
-    if (document.visibilityState === "visible" && authorized()) timer = window.setTimeout(refresh, 0);
+    if (document.visibilityState === "visible" && authorized()) {
+      const delay = !requested && nextRefresh.current ? Math.max(0, nextRefresh.current.at - Date.now()) : 0;
+      timer = window.setTimeout(refresh, delay);
+    }
     return () => {
       cancel();
       stopSession();
