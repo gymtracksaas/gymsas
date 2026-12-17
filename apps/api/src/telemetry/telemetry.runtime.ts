@@ -25,6 +25,8 @@ export type DatabaseOperationName =
   | 'dashboard_upcoming'
   | 'dashboard_expired'
   | 'dashboard_cash_summary'
+  | 'membership_deadline_rows'
+  | 'membership_deadline_site'
   | 'staff_admin_scope_bind'
   | 'payments_ledger'
   | 'cash_pin_policy'

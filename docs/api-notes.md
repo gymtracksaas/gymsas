@@ -122,6 +122,18 @@ Returns `200 { items, hasMore }`.
   for the same org/site/member ends today or later. Sorted by `date`,
   `membershipId` ascending (descending for `expired`), then `periodId`
   ascending.
+- **Database tracing:** `membership_deadline_rows` measures the paginated
+  read; `membership_deadline_site` measures the optional site check before
+  it. Neither span records filter values or row contents. Keep the site check:
+  a missing or inaccessible site is forbidden, but an accessible site can
+  have an empty page. Unfiltered reads do not look up a separate site row.
+- **Successor index:** A synthetic local PGlite probe (embedded PostgreSQL
+  17.5) used `memberships_customer_idx` on the expired paths. An added
+  active-only index on organization, site, customer and end date did not
+  reduce combined planning and execution time in the measured cases, despite
+  fewer shared buffer hits on expired pages. The probe used simplified
+  queries and tenant policies. Keep the current indexes until the exact
+  GymTrack query under the restricted runtime role shows a measurable gain.
 
 ### `GET /membership-deadlines/export`
 

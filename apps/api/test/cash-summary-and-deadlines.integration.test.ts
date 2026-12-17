@@ -7,7 +7,7 @@ import { AggregationTemporality, InMemoryMetricExporter } from '@opentelemetry/s
 import request from 'supertest';
 import { readTelemetrySettings } from '../src/telemetry/telemetry.config.js';
 import { createTelemetry } from '../src/telemetry/telemetry.js';
-import { setActiveTelemetryRuntime, type TelemetryRuntime } from '../src/telemetry/telemetry.runtime.js';
+import { getActiveTelemetryRuntime, setActiveTelemetryRuntime, type TelemetryRuntime } from '../src/telemetry/telemetry.runtime.js';
 import { vi } from 'vitest';
 import { CredentialGateService } from '../src/auth/credential-gate.service.js';
 import type { INestApplication } from '@nestjs/common';
@@ -1346,6 +1346,48 @@ describe('deadline list credential transaction', () => {
 });
 
 describe('issue 62 expired deadlines (AC4)', () => {
+  it('traces the optional site check separately from the paginated read without changing error order', async () => {
+    const previous = getActiveTelemetryRuntime();
+    const operations: Array<{ name: string; statements: number }> = [];
+    let statements = 0;
+    setActiveTelemetryRuntime({
+      reportUnexpectedError: () => undefined,
+      countDatabaseStatement: () => { statements += 1; },
+      async traceDatabaseOperation(name, work) {
+        const start = statements;
+        try {
+          return await work(() => undefined);
+        } finally {
+          if (name === 'membership_deadline_site' || name === 'membership_deadline_rows') {
+            operations.push({ name, statements: statements - start });
+          }
+        }
+      },
+    });
+    const siteRead = { name: 'membership_deadline_site', statements: 1 };
+    const rowsRead = { name: 'membership_deadline_rows', statements: 1 };
+    try {
+      await api(app, 'owner').get('/membership-deadlines?view=expired&limit=1').expect(200);
+      expect(operations.splice(0)).toEqual([rowsRead]);
+
+      const empty = await api(app, 'owner')
+        .get(`/membership-deadlines?view=expired&siteId=${atlasOne}&limit=1&offset=100`).expect(200);
+      expect(empty.body).toEqual({ items: [], hasMore: false });
+      expect(operations.splice(0)).toEqual([siteRead, rowsRead]);
+
+      for (const siteId of [rifOnly, id(987654)]) {
+        await api(app, 'owner').get(`/membership-deadlines?view=expired&siteId=${siteId}`)
+          .expect(403).expect(forbiddenBody);
+        expect(operations.splice(0)).toEqual([siteRead]);
+      }
+      await api(app, 'deadlines').get(`/membership-deadlines?view=expired&siteId=${atlasTwo}`)
+        .expect(403).expect(forbiddenBody);
+      expect(operations).toEqual([]);
+    } finally {
+      setActiveTelemetryRuntime(previous);
+    }
+  });
+
   it('lists fully-paid expired memberships without successors, most recently expired first', async () => {
     const response = await api(app, 'owner')
       .get('/membership-deadlines?view=expired')

@@ -12,6 +12,7 @@ import { customers, membershipPeriods, membershipPlans, memberships, periodSettl
 import { periodState } from '../payments/financial-read.service.js';
 import { deadlinesCsvChunks, type CsvRow } from './deadlines-csv.js';
 import type { PaymentState } from '../payments/validation.js';
+import { runObservedDatabaseTransaction } from '../telemetry/telemetry.database.js';
 
 export type DeadlineFilters = {
   view: 'today' | 'upcoming' | 'overdue' | 'expired';
@@ -172,7 +173,9 @@ export class MembershipDeadlinesService {
   }
 
   async readPage(tx: DatabaseTransaction, scope: CustomerScope, filters: DeadlineFilters, page: Pagination) {
-    await this.assertSite(tx, scope, filters);
+    if (filters.siteId) {
+      await runObservedDatabaseTransaction('membership_deadline_site', () => this.assertSite(tx, scope, filters));
+    }
     if (filters.view === 'overdue' && !isCustomerPermissionEffective(
       scope,
       { resource: 'memberships', permission: 'periods.read' },
@@ -180,8 +183,8 @@ export class MembershipDeadlinesService {
     )) {
       throw new CustomerDomainError('FORBIDDEN');
     }
-    const items: DeadlineRow[] = await deadlineRows(tx, scope, filters, this.rbacRollout)
-      .limit(page.limit + 1).offset(page.offset);
+    const items: DeadlineRow[] = await runObservedDatabaseTransaction('membership_deadline_rows', async () =>
+      deadlineRows(tx, scope, filters, this.rbacRollout).limit(page.limit + 1).offset(page.offset));
     return { items: items.slice(0, page.limit), hasMore: items.length > page.limit };
   }
 
