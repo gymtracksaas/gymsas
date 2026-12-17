@@ -8,7 +8,7 @@ import { requestGymtrackDashboardOverview, webRequestId, type DashboardOverviewO
 
 import { deadlinePage } from "../deadlines/contracts";
 import { staffPageResponseValidator, type StaffPage } from "../staff/contracts";
-import { canViewLedger, ledgerPage, ledgerQuery, type LedgerFilters } from "./contracts";
+import { canViewLedger, collectorLabel, ledgerPage, ledgerQuery, type LedgerCollector, type LedgerFilters } from "./contracts";
 import { COLLECTOR_SEARCH_LIMIT, COLLECTOR_SEARCH_MAX_QUERY, type CollectorSearchOption, type CollectorSearchOutcome } from "./collector-search-contract";
 import { cashSummary } from "./summary-contracts";
 
@@ -121,15 +121,9 @@ export function loadDashboardOverview(
   return { upcoming: upcoming.promise, expired: expired.promise, summary: summary.promise };
 }
 
-export type LedgerCollector = { authUserId: string; label: string };
-
 export type LedgerCollectorResult =
   | { ok: true; collector: LedgerCollector | null }
   | { ok: false; failure: CustomerFailure };
-
-function collectorLabel(member: { displayName: string | null; role: "owner" | "manager" | null }): string {
-  return member.displayName?.trim() || (member.role === "owner" ? "Owner" : "Assistant");
-}
 
 export async function resolveLedgerCollector(
   organizationId: string,

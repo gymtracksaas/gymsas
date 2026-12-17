@@ -1677,6 +1677,25 @@ describe('issue 149 Caisse date-filter incident contract', () => {
     });
   });
 
+  it('labels the requested collector inside the ledger read without an email or a Staff call', async () => {
+    const staff = { authUserId: incidentStaffId, displayName: 'Caisse Staff', role: null };
+    const cases: [Parameters<typeof ledgerPath>[0], unknown][] = [
+      [{ recordedByAuthUserId: incidentStaffId, receivedFrom: '2026-12-01' }, staff],
+      [{ recordedByAuthUserId: incidentStaffId, receivedFrom: '2027-01-01' }, staff],
+      [{ recordedByAuthUserId: incidentRevokedId, receivedFrom: '2027-01-01' }, { authUserId: incidentRevokedId, displayName: 'Caisse Revoked', role: 'manager' }],
+      [{ recordedByAuthUserId: incidentOtherOwnerId }, null],
+    ];
+    for (const [filter, expected] of cases) {
+      const response = await api(app, 'caisseOwner', incidentOrganizationId).get(ledgerPath(filter)).expect(200);
+      expect(response.body.selectedCollector).toEqual(expected);
+    }
+    const unfiltered = await api(app, 'caisseOwner', incidentOrganizationId).get(ledgerPath({})).expect(200);
+    expect('selectedCollector' in unfiltered.body).toBe(false);
+    const nonLedger = await api(app, 'caisseOwner', incidentOrganizationId)
+      .get(`/payments?recordedByAuthUserId=${incidentStaffId}`).expect(200);
+    expect('selectedCollector' in nonLedger.body).toBe(false);
+  });
+
   it('pages size two without duplicates or omissions and keeps the recorded timestamp tie stable', async () => {
     const full = expectedLedgerPage(incidentPayments, {}, 25, 0);
     const seen: string[] = [];

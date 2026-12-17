@@ -234,6 +234,13 @@ paths:
         view=ledger requests the organization ledger and is Owner-only: any
         other role is refused with FORBIDDEN before a payment row is read,
         regardless of its payments.read grants.
+        A view=ledger request that also filters recordedByAuthUserId returns
+        selectedCollector in the same transaction so the Caisse page needs no
+        Staff list read to label the selection: the display name and role of
+        that person's membership in the selected organization (the same
+        membership the receipts' recordedBy reports, active first), or null
+        when the organization has no membership for them. It never carries an
+        email or membership ID, and it is omitted from every other request.
       parameters:
         - {in: query, name: limit, schema: {type: integer, minimum: 1, maximum: 100, default: 25}}
         - {in: query, name: offset, schema: {type: integer, minimum: 0, maximum: 100000, default: 0}}
@@ -257,7 +264,16 @@ paths:
               schema:
                 allOf:
                   - {$ref: '#/components/schemas/Page'}
-                  - {properties: {items: {type: array, items: {$ref: '#/components/schemas/Receipt'}}}}
+                  - properties:
+                      items: {type: array, items: {$ref: '#/components/schemas/Receipt'}}
+                      selectedCollector:
+                        type: [object, 'null']
+                        additionalProperties: false
+                        required: [authUserId, displayName, role]
+                        properties:
+                          authUserId: {type: string, format: uuid}
+                          displayName: {type: [string, 'null']}
+                          role: {type: [string, 'null'], enum: [owner, manager, null]}
         default: {$ref: '#/components/responses/Error'}
     post:
       operationId: collectCash

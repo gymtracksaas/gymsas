@@ -267,25 +267,32 @@ for (const [Page, route, listPath, denied, empty] of [
   });
 }
 
-test("filtered Payments starts the collector alongside its single Owner-checked ledger read", async () => {
+test("filtered Payments labels the selected collector from its single ledger read without a Staff list call", async () => {
   const fallback = respond;
-  const collectorStarted = Promise.withResolvers();
-  respond = async (request) => {
-    if (request.url.includes("/payments?")) {
-      await collectorStarted.promise;
-      return fallback(request);
-    }
-    if (request.url.includes("/staff?")) {
-      collectorStarted.resolve();
-      return Response.json({ items: [staffMember(21)], limit: 1, offset: 0, hasMore: false });
-    }
-    return fallback(request);
-  };
+  for (const [selectedCollector, label] of [
+    [{ authUserId: id(121), displayName: "Assistant 21", role: null }, /Assistant 21/],
+    [null, /Auteur inconnu/],
+    [{ authUserId: id(122), displayName: "Assistant 22", role: null }, /Auteur inconnu/],
+  ]) {
+    calls.length = 0;
+    respond = (request) => request.url.includes("/payments?")
+      ? Response.json({ items: [], limit: 25, offset: 0, hasMore: false, selectedCollector })
+      : fallback(request);
+    const html = await renderPage(PaymentsPage, selectionParams());
+    assert.match(html, label);
+    assert.doesNotMatch(html, /Assistant 22/);
+    assert.deepEqual(requestedPaths(), ["/payments"], "an explicit selection or unavailability never falls back to Staff");
+  }
+});
 
+test("filtered Payments falls back to the Staff lookup only when an older API omits the selection", async () => {
+  const fallback = respond;
+  respond = (request) => request.url.includes("/staff?")
+    ? Response.json({ items: [staffMember(21)], limit: 1, offset: 0, hasMore: false })
+    : fallback(request);
   const html = await renderPage(PaymentsPage, selectionParams());
-  assert.match(html, /Caisse/);
   assert.match(html, /Assistant 21/);
-  assert.deepEqual(requestedPaths(), ["/payments", "/staff"], "the ledger read carries its own workspace");
+  assert.deepEqual(requestedPaths(), ["/payments", "/staff"]);
 });
 
 test("filtered Staff renders the directory while owner role options are pending", async () => {

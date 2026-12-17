@@ -40,12 +40,39 @@ function isText(value: unknown): value is string {
   return typeof value === "string";
 }
 
-export const ledgerPage: ResponseValidator<{ items: LedgerPayment[]; hasMore: boolean }> = (value) => {
+export type LedgerCollector = { authUserId: string; label: string };
+
+export interface LedgerPage {
+  items: LedgerPayment[];
+  hasMore: boolean;
+  selectedCollector?: LedgerCollector | null;
+}
+
+export function collectorLabel(member: { displayName: string | null; role: "owner" | "manager" | null }): string {
+  return member.displayName?.trim() || (member.role === "owner" ? "Owner" : "Assistant");
+}
+
+export const ledgerPage: ResponseValidator<LedgerPage> = (value) => {
   if (!value || typeof value !== "object" || Array.isArray(value)) throw new Error("Invalid ledger page");
   const record = value as Record<string, unknown>;
   if (!Array.isArray(record.items) || typeof record.hasMore !== "boolean") throw new Error("Invalid ledger page");
-  return { items: record.items.map(payment), hasMore: record.hasMore };
+  const page: LedgerPage = { items: record.items.map(payment), hasMore: record.hasMore };
+  if (record.selectedCollector !== undefined) page.selectedCollector = selectedCollector(record.selectedCollector);
+  return page;
 };
+
+function selectedCollector(value: unknown): LedgerCollector | null {
+  if (value === null) return null;
+  if (!value || typeof value !== "object" || Array.isArray(value)) throw new Error("Invalid selected collector");
+  const collector = value as Record<string, unknown>;
+  const { authUserId, displayName, role } = collector;
+  if (!isText(authUserId) || !UUID.test(authUserId) ||
+      !(displayName === null || typeof displayName === "string") ||
+      !(role === null || role === "owner" || role === "manager")) {
+    throw new Error("Invalid selected collector");
+  }
+  return { authUserId, label: collectorLabel({ displayName, role }) };
+}
 
 function payment(value: unknown): LedgerPayment {
   if (!value || typeof value !== "object" || Array.isArray(value)) throw new Error("Invalid ledger payment");

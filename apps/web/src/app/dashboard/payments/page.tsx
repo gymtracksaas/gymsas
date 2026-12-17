@@ -44,24 +44,17 @@ export default async function PaymentsPage({ searchParams }: PageParams) {
   const rawOffset = params.offset ?? "0";
   const offset = typeof rawOffset === "string" && /^\d+$/.test(rawOffset) ? Number(rawOffset) : -1;
   const validQuery = Boolean(filters) && Number.isSafeInteger(offset) && offset >= 0 && offset <= 100000;
-  const collector: { request: ReturnType<typeof resolveLedgerCollector> | null } = { request: null };
   const selection = dateIssue && validQuery
     ? await selectedOwnerContext(params.organization, PAYMENTS_PATH, request)
     : await selectedOwnerRead(params.organization, PAYMENTS_PATH, request, (selectedId) => {
       if (!validQuery || !filters) return Promise.resolve({ ok: false as const, failure: "validation" as const });
-      const ledger = listPayments(selectedId, filters, offset, request);
-      if (filters.recordedByAuthUserId) collector.request = resolveLedgerCollector(selectedId, filters.recordedByAuthUserId, request);
-      return ledger;
+      return listPayments(selectedId, filters, offset, request);
     });
   if ("failure" in selection) return <Unavailable denied={selection.failure === "forbidden"} />;
   if (!filters) return <Unavailable />;
   const { organization, organizationId } = selection;
   const workspace = "workspace" in selection ? selection.workspace : selection.result.workspace;
   const ledgerRequest = "result" in selection ? Promise.resolve(selection.result) : null;
-  if (!ledgerRequest && filters.recordedByAuthUserId) {
-    collector.request = resolveLedgerCollector(organizationId, filters.recordedByAuthUserId, request);
-  }
-  const selectedCollectorRequest = collector.request;
   const selectedAuthUserId = filters.recordedByAuthUserId;
   const receivedFrom = dateIssue ? rawDate(params.receivedFrom) : filters.receivedFrom ?? "";
   const receivedTo = dateIssue ? rawDate(params.receivedTo) : filters.receivedTo ?? "";
@@ -88,7 +81,7 @@ export default async function PaymentsPage({ searchParams }: PageParams) {
               </label>
               {selectedAuthUserId ? (
                 <Suspense fallback={<><input name="recordedByAuthUserId" type="hidden" value={selectedAuthUserId} /><Skeleton className="h-11 min-w-44 flex-1 sm:max-w-56" /></>}>
-                  <SelectedCollector ledgerRequest={ledgerRequest ?? Promise.resolve({ ok: true })} selectedCollectorRequest={selectedCollectorRequest} organizationId={organizationId} selectedAuthUserId={selectedAuthUserId} />
+                  <SelectedCollector ledgerRequest={ledgerRequest} organizationId={organizationId} selectedAuthUserId={selectedAuthUserId} request={request} />
                 </Suspense>
               ) : <LedgerCollectorCombobox key={organizationId} organizationId={organizationId} selectedLabel="Auteur inconnu" />}
               <label className="flex min-w-44 flex-1 flex-col gap-1.5 text-sm font-medium sm:max-w-56" htmlFor="ledger-received-from">
@@ -180,11 +173,18 @@ function Unavailable({ embedded = false, denied = false }: { embedded?: boolean;
   );
 }
 
-async function SelectedCollector({ ledgerRequest, selectedCollectorRequest, organizationId, selectedAuthUserId }: { ledgerRequest: Promise<{ ok: boolean }>; selectedCollectorRequest: ReturnType<typeof resolveLedgerCollector> | null; organizationId: string; selectedAuthUserId: string }) {
-    const [ledger, selectedCollector] = await Promise.all([ledgerRequest, selectedCollectorRequest]);
-    if (!ledger.ok) return null;
-    const label = selectedCollector?.ok ? selectedCollector.collector?.label : null;
+async function SelectedCollector({ ledgerRequest, organizationId, selectedAuthUserId, request }: { ledgerRequest: ReturnType<typeof listPayments> | null; organizationId: string; selectedAuthUserId: string; request: ReturnType<typeof createCustomerApiRequester> }) {
+    const ledger = ledgerRequest ? await ledgerRequest : null;
+    if (ledger && !ledger.ok) return null;
+    const embedded = ledger?.data.selectedCollector;
+    const collector = embedded === undefined ? await staffCollector(organizationId, selectedAuthUserId, request) : embedded;
+    const label = collector?.authUserId.toLowerCase() === selectedAuthUserId.toLowerCase() ? collector.label : null;
     return <LedgerCollectorCombobox key={organizationId} organizationId={organizationId} selectedAuthUserId={selectedAuthUserId} selectedLabel={label ?? "Auteur inconnu"} />;
+}
+
+async function staffCollector(organizationId: string, authUserId: string, request: ReturnType<typeof createCustomerApiRequester>) {
+    const result = await resolveLedgerCollector(organizationId, authUserId, request);
+    return result.ok ? result.collector : null;
 }
 
 async function LedgerRows({ ledgerRequest, organizationId, organization, filters, offset }: { ledgerRequest: ReturnType<typeof listPayments>; organizationId: string; organization: MeContextOrganization; filters: LedgerFilters; offset: number }) {

@@ -289,9 +289,32 @@ function paymentCollector(tx: DatabaseTransaction, source: { organizationId: Any
       eq(staffMemberships.organizationId, source.organizationId),
       eq(staffMemberships.authUserId, source.recordedByAuthUserId),
     ))
-    .orderBy(sql`(${staffMemberships.revokedAt} IS NULL) DESC`, desc(staffMemberships.createdAt), desc(staffMemberships.id))
+    .orderBy(...paymentCollectorOrder())
     .limit(1)
     .as('payment_collector');
+}
+
+function paymentCollectorOrder() {
+  return [sql`(${staffMemberships.revokedAt} IS NULL) DESC`, desc(staffMemberships.createdAt), desc(staffMemberships.id)];
+}
+
+type LedgerCollector = { authUserId: string; displayName: string | null; role: 'owner' | 'manager' | null };
+
+function ledgerCollector(authUserId: string, collector: { displayName: string | null; role: 'owner' | 'manager' | null }): LedgerCollector {
+  return { authUserId, displayName: collector.displayName, role: collector.role };
+}
+
+async function selectedLedgerCollector(tx: DatabaseTransaction, scope: CustomerScope, authUserId: string): Promise<LedgerCollector | null> {
+  const [collector] = await tx
+    .select({ displayName: staffMemberships.displayName, role: staffMemberships.role })
+    .from(staffMemberships)
+    .where(and(
+      eq(staffMemberships.organizationId, scope.organizationId),
+      eq(staffMemberships.authUserId, authUserId),
+    ))
+    .orderBy(...paymentCollectorOrder())
+    .limit(1);
+  return collector ? ledgerCollector(authUserId, { displayName: collector.displayName ?? null, role: collector.role ?? null }) : null;
 }
 
 function paymentRows(
@@ -827,14 +850,17 @@ export class FinancialReadService {
           );
         }
         await reserveReadStatement(tx, budget);
-        return page(
-          (
-            await runObservedDatabaseTransaction('payments_ledger', async () =>
-              ledgerPage(tx, scope, query),
-            )
-          ).map(paymentResource),
-          query,
-        );
+        const collectorId = query.view === 'ledger' ? query.recordedByAuthUserId : undefined;
+        const { rows, selectedCollector } = await runObservedDatabaseTransaction('payments_ledger', async () => {
+          const rows = (await ledgerPage(tx, scope, query)).map(paymentResource);
+          if (collectorId === undefined) return { rows, selectedCollector: undefined };
+          const first = rows[0]?.recordedBy;
+          if (first) return { rows, selectedCollector: first.identified ? ledgerCollector(collectorId, first) : null };
+          await reserveReadStatement(tx, budget);
+          return { rows, selectedCollector: await selectedLedgerCollector(tx, scope, collectorId) };
+        });
+        const ledger = page(rows, query);
+        return selectedCollector === undefined ? ledger : { ...ledger, selectedCollector };
       }, budget);
     } catch (error) {
       if (error instanceof CredentialGateReadException) {
