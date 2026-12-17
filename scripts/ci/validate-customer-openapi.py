@@ -206,7 +206,7 @@ def validate_customer():
     paths = sorted(doc["paths"])
     expected = sorted([
         "/staff", "/members", "/members/{memberId}", "/members/register-and-collect",
-        "/announcements", "/announcements/history", "/announcements/{id}/withdraw",
+        "/announcements", "/announcements/count", "/announcements/history", "/announcements/{id}/withdraw",
         "/membership-plans", "/membership-plans/{planId}",
         "/memberships", "/memberships/{membershipId}",
         "/dashboard-overview", "/membership-deadlines", "/membership-deadlines/export",
@@ -244,7 +244,7 @@ def validate_customer():
                 check("409" in responses, f"{label}: missing 409")
                 check(op["requestBody"]["required"] is True,
                       f"{label}: requestBody not required")
-    check(ops == 21, f"expected 21 operations, found {ops}")
+    check(ops == 22, f"expected 22 operations, found {ops}")
 
     # --- query allowlists --------------------------------------------------------
     def params(path, method, location="query"):
@@ -254,7 +254,7 @@ def validate_customer():
             if resolve(p)["in"] == location
         )
 
-    for projected in ("/announcements", "/announcements/history", "/members", "/membership-plans", "/memberships", "/membership-deadlines"):
+    for projected in ("/announcements", "/announcements/count", "/announcements/history", "/members", "/membership-plans", "/memberships", "/membership-deadlines"):
         check("X-Gymtrack-Workspace" in params(projected, "get", "header"),
               f"{projected} list must accept the workspace projection header")
 

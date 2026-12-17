@@ -12,10 +12,26 @@ import { CustomerDomainError } from '../customer-domain/errors/customer-domain.e
 import { readCustomerScope } from '../customer-domain/scope/customer-scope.js';
 import { announcements } from '../database/schema/announcements.schema.js';
 
+function activeIn(organizationId: string) {
+  return and(eq(announcements.organizationId, organizationId), isNull(announcements.withdrawnAt), lte(announcements.publishedAt, sql`now()`));
+}
+
 @CustomerDomainHttp()
 @Controller('announcements')
 export class AnnouncementsController {
   constructor(private readonly gate: CredentialGateService) {}
+
+  @CredentialGateExempt()
+  @Get('count')
+  count(@CurrentUser() user: AuthenticatedUser, @Headers('x-organization-id') organizationHeader: unknown) {
+    return this.gate.withAllowedIdentityRead(user, (tx) =>
+      readCustomerScope(tx, user, { organizationHeader, resource: 'announcements' }, async (db, scope) => {
+        if (scope.organizationStatus !== 'active') throw new CustomerDomainError('ORGANIZATION_NOT_ACTIVE');
+        const [row] = await db.select({ total: sql<number>`count(*)`.mapWith(Number) })
+          .from(announcements).where(activeIn(scope.organizationId));
+        return { total: row?.total ?? 0 };
+      }));
+  }
 
   @CredentialGateExempt()
   @Get()
@@ -23,10 +39,10 @@ export class AnnouncementsController {
     return this.gate.withAllowedIdentityRead(user, (tx) =>
       readCustomerScope(tx, user, { organizationHeader, resource: 'announcements' }, async (db, scope) => {
         if (scope.organizationStatus !== 'active') throw new CustomerDomainError('ORGANIZATION_NOT_ACTIVE');
-        const { id, title, body, publishedAt, withdrawnAt, organizationId } = announcements;
+        const { id, title, body, publishedAt } = announcements;
         const rows = await db.select({ id, title, body, publishedAt, total: sql<number>`count(*) over()`.mapWith(Number) })
           .from(announcements)
-          .where(and(eq(organizationId, scope.organizationId), isNull(withdrawnAt), lte(publishedAt, sql`now()`)))
+          .where(activeIn(scope.organizationId))
           .orderBy(desc(publishedAt), desc(id)).limit(20);
         return {
           total: rows[0]?.total ?? 0,

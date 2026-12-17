@@ -21,9 +21,12 @@ it('isolates active announcements through the restricted login and live customer
     const feed = await controller.list({ id: identity }, atlas);
     expect(feed.total).toBe(2);
     expect(feed.items.map(item => item.title)).toEqual(['Second', 'First']);
+    expect(await controller.count({ id: identity }, atlas)).toEqual({ total: 2 });
   }
   await expect(controller.list({ id: manager }, rif)).rejects.toThrow();
+  await expect(controller.count({ id: manager }, rif)).rejects.toThrow();
   await expect(controller.list({ id: suspendedOwner }, suspendedOrg)).rejects.toThrow();
+  await expect(controller.count({ id: suspendedOwner }, suspendedOrg)).rejects.toThrow();
   for (const identity of [revoked, platformAdmin]) {
     const rows = await database.withIdentity(identity, tx => tx.execute(sql`SELECT id FROM app.announcements`));
     expect(rows).toHaveLength(0);
@@ -61,6 +64,7 @@ it('publishes and withdraws once under the owner identity with atomic audit', as
   const [result, replay] = await Promise.all([publish(), concurrent.publish(owner, atlas, input, id(90))]);
   expect(replay).toEqual(result);
   expect((await feed.list(manager, atlas)).total).toBe(1);
+  expect(await feed.count(manager, atlas)).toEqual({ total: 1 });
   expect((await feed.list({ id: customerFixture.dualUser }, atlas)).items).toMatchObject([{ id: result.id }]);
   expect(await database.withIdentityWrite(atlasManager, tx =>
     tx.execute(sql`UPDATE app.announcements SET withdrawn_at = now() WHERE id = ${result.id} RETURNING id`)))
@@ -74,6 +78,7 @@ it('publishes and withdraws once under the owner identity with atomic audit', as
   await management.withdraw(owner, atlas, result.id, { confirm: true });
   await management.withdraw(owner, atlas, result.id, { confirm: true });
   expect((await feed.list(manager, atlas)).total).toBe(0);
+  expect(await feed.count(manager, atlas)).toEqual({ total: 0 });
   expect(await publish()).toEqual(result);
   expect(await database.withIdentity(atlasManager, tx =>
     tx.execute(sql`SELECT id FROM app.announcements WHERE id = ${result.id}`))).toHaveLength(0);

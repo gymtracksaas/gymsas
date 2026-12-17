@@ -11,7 +11,7 @@ const watchedPaths = {
   context: "/v1/me/context",
   onboarding: "/v1/me/onboarding",
   overview: "/dashboard-overview",
-  announcements: "/announcements",
+  announcements: "/announcements/count",
   summary: "/payments/summary",
   ledger: "/payments",
   deadlines: "/membership-deadlines",
@@ -140,7 +140,7 @@ test("dashboard quick member search uses a same-document transition", async ({ p
   await expect(page.locator("html")).toHaveAttribute("data-document-probe", "dashboard-search");
 });
 
-test("login waits for hydration, announces progress, and loads the dashboard and its announcement feed once", async ({ page, traffic }) => {
+test("login waits for hydration, announces progress, and loads the dashboard and its announcement badge once", async ({ page, traffic }) => {
   const dashboardRequests: string[] = [];
   page.on("request", request => {
     const url = new URL(request.url());

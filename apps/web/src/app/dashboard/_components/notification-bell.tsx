@@ -7,9 +7,35 @@ import { subscribeAnnouncementChanges } from "@/lib/announcements/refresh";
 import { currentSessionRevision, observeSessionRevision } from "@/lib/auth/session-revision";
 import { Button } from "@/components/ui/button";
 import type { WorkspaceProjection } from "./dashboard-navigation-model";
-import { loadNotifications } from "./load-notifications";
+import { loadNotificationCount, loadNotifications } from "./load-notifications";
 
 type Feed = Awaited<ReturnType<typeof loadNotifications>>;
+type Count = Awaited<ReturnType<typeof loadNotificationCount>>;
+
+function loadWhileCurrent<T>(revision: string | null, load: () => Promise<T>, complete: (value: T | null) => void, invalidate: () => void) {
+  let current = true;
+  function checkSession() {
+    if (current && currentSessionRevision() !== revision) {
+      current = false;
+      invalidate();
+    }
+    return current;
+  }
+  if (!checkSession()) return () => undefined;
+  const unsubscribe = observeSessionRevision(checkSession);
+  const timer = window.setTimeout(() => {
+    void load().then(value => {
+      if (checkSession()) complete(value);
+    }, () => {
+      if (checkSession()) complete(null);
+    });
+  }, 0);
+  return () => {
+    current = false;
+    window.clearTimeout(timer);
+    unsubscribe();
+  };
+}
 
 export function useNotifications(workspace: WorkspaceProjection | null) {
   const organizationId = workspace?.organizationId;
@@ -17,45 +43,40 @@ export function useNotifications(workspace: WorkspaceProjection | null) {
   const context = JSON.stringify([organizationId, revision, workspace?.signedInEmail, workspace?.role]);
   const [invalidated, setInvalidated] = useState<string>();
   const [attempt, setAttempt] = useState(0);
+  const [opened, setOpened] = useState<string>();
+  const [count, setCount] = useState<{ context: string; attempt: number; total: Count }>();
   const [result, setResult] = useState<{ context: string; attempt: number; feed: Feed }>();
 
   const active = invalidated !== context;
+  const requested = active && opened === context;
+  if (count && (!active || count.context !== context)) setCount(undefined);
   if (result && (!active || result.context !== context)) setResult(undefined);
 
   useEffect(() => {
     if (!organizationId || !active) return;
-    let current = true;
-    function checkSession() {
-      if (current && currentSessionRevision() !== revision) {
-        current = false;
-        setInvalidated(context);
-      }
-      return current;
-    }
-    function complete(feed: Feed) {
-      if (checkSession()) setResult({ context, attempt, feed });
-    }
-    if (!checkSession()) return;
-    function reload() {
-      setAttempt(previous => previous + 1);
-    }
-    const unsubscribe = observeSessionRevision(checkSession);
-    const unsubscribeAnnouncements = subscribeAnnouncementChanges(reload);
-    const timer = window.setTimeout(() => {
-      void loadNotifications(organizationId, revision).then(complete, () => complete(null));
-    }, 0);
+    const stop = loadWhileCurrent(revision, () => loadNotificationCount(organizationId, revision),
+      total => setCount({ context, attempt, total }), () => setInvalidated(context));
+    const unsubscribeAnnouncements = subscribeAnnouncementChanges(() => setAttempt(previous => previous + 1));
     return () => {
-      current = false;
-      window.clearTimeout(timer);
-      unsubscribe();
+      stop();
       unsubscribeAnnouncements();
     };
   }, [organizationId, revision, context, attempt, active]);
 
+  useEffect(() => {
+    if (!organizationId || !requested) return;
+    return loadWhileCurrent(revision, () => loadNotifications(organizationId, revision),
+      feed => setResult({ context, attempt, feed }), () => setInvalidated(context));
+  }, [organizationId, revision, context, attempt, requested]);
+
+  const feed = result?.context === context && result.attempt === attempt ? result.feed : undefined;
+  const total = feed ? feed.total : count?.context === context && count.attempt === attempt ? count.total : null;
   return {
     active,
     context,
-    feed: result?.context === context && result.attempt === attempt ? result.feed : undefined,
+    feed,
+    total,
+    open: () => setOpened(context),
     retry: () => setAttempt(previous => previous + 1),
   };
 }
@@ -64,16 +85,18 @@ const dateFormat = new Intl.DateTimeFormat("fr-MA", {
   dateStyle: "medium", timeStyle: "short", timeZone: "Africa/Casablanca",
 });
 
-export function NotificationBell({ feed, retry }: ReturnType<typeof useNotifications>) {
+export function NotificationBell({ feed, total, open, retry }: ReturnType<typeof useNotifications>) {
   return (
-    <Popover.Root>
+    <Popover.Root onOpenChange={next => {
+      if (next) open();
+    }}>
       <Popover.Trigger asChild>
         <Button variant="ghost" size="icon-operational" className="relative size-9 shrink-0"
-          aria-label={feed?.total ? `Notifications (${feed.total})` : "Notifications"}>
+          aria-label={total ? `Notifications (${total})` : "Notifications"}>
           <Bell aria-hidden="true" />
-          {feed?.total ? (
+          {total ? (
             <span className="absolute -top-1 -right-1 min-w-4 rounded-full bg-primary px-1 text-xs font-semibold text-primary-foreground">
-              {feed.total > 99 ? "99+" : feed.total}
+              {total > 99 ? "99+" : total}
             </span>
           ) : null}
         </Button>

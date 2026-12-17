@@ -318,6 +318,29 @@ paths:
         "409": *conflict
         "500": *internal
         "503": *unavailable
+  /announcements/count:
+    parameters:
+      - $ref: "#/components/parameters/Organization"
+    get:
+      operationId: countAnnouncements
+      parameters:
+        - $ref: "#/components/parameters/WorkspaceProjection"
+      responses:
+        "200":
+          description: Active organization announcement total for the owner and manager badge
+          headers: *cache
+          content:
+            application/json:
+              schema:
+                oneOf:
+                  - $ref: "#/components/schemas/AnnouncementCount"
+                  - $ref: "#/components/schemas/WorkspaceEnvelope"
+        "400": *bad
+        "401": *unauth
+        "403": *forbidden
+        "409": *conflict
+        "500": *internal
+        "503": *unavailable
   /announcements/{id}/withdraw:
     parameters:
       - $ref: "#/components/parameters/Organization"
@@ -1352,6 +1375,12 @@ components:
               body: { type: string, minLength: 1, maxLength: 4000 }
               publishedAt: { type: string, format: date-time }
               withdrawnAt: { type: [string, "null"], format: date-time }
+    AnnouncementCount:
+      type: object
+      additionalProperties: false
+      required: [total]
+      properties:
+        total: { type: integer, minimum: 0 }
     AnnouncementFeed:
       type: object
       additionalProperties: false
