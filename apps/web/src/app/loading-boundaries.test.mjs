@@ -47,15 +47,18 @@ test("dynamic row and pagination links do not speculatively prefetch server rend
   }
 });
 
-test("primary navigation prefetches only after hover or focus intent", () => {
+test("primary navigation never prefetches so clicks always show the route loading state", () => {
   for (const path of [
     "dashboard/_components/sidebar-panel.tsx",
     "dashboard/_components/overview/quick-access-tile.tsx",
     "admin/_components/admin-navigation.tsx",
   ]) {
     const source = read(path);
-    assert.match(source, /<IntentPrefetchLink\b/, `${path} uses intent prefetch`);
-    assert.doesNotMatch(source, /<Link\b/, `${path} has no viewport-prefetching links`);
+    const anchors = [...source.matchAll(/<Link\b[\s\S]*?>/g)].map((match) => match[0]);
+    assert.ok(anchors.length > 0, `${path} keeps its navigation links`);
+    for (const anchor of anchors) {
+      assert.match(anchor, /prefetch=\{false\}/, `${path} must disable prefetch on navigation links`);
+    }
   }
 });
 

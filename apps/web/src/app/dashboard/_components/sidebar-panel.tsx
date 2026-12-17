@@ -1,8 +1,7 @@
-import { useLinkStatus } from "next/link";
+import Link, { useLinkStatus } from "next/link";
 import { LogOut, PanelLeft, PanelLeftClose, X } from "lucide-react";
 
 import { Button } from "@/components/ui/button";
-import { IntentPrefetchLink } from "@/components/intent-prefetch-link";
 import { ThemeSwitch } from "@/components/theme-switch";
 import { cn } from "@/lib/utils";
 import {
@@ -261,8 +260,7 @@ function SidebarLink({
   onNavigate?: () => void;
 }) {
   return (
-    <IntentPrefetchLink
-      current={active}
+    <Link
       aria-current={active ? "page" : undefined}
       className={cn(
         "relative flex min-h-11 items-center gap-3 rounded-[10px] px-3 text-sm font-medium no-underline transition-colors lg:min-h-10",
@@ -274,6 +272,7 @@ function SidebarLink({
       )}
       href={item.href}
       onClick={onNavigate}
+      prefetch={false}
       title={collapsed ? item.label : undefined}
     >
       {active ? (
@@ -288,6 +287,6 @@ function SidebarLink({
       />
       <span className={cn("truncate", collapsed && "sr-only")}>{item.label}</span>
       <LinkPendingIndicator />
-    </IntentPrefetchLink>
+    </Link>
   );
 }

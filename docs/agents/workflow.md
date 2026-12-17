@@ -36,7 +36,7 @@ Before calling a feature complete, walk every applicable surface:
 Run a quick **solo 4-lens pass** over your diff before verification:
 1. **Reuse:** replace duplicated logic with the nearest helper.
 2. **Quality:** remove redundant state, deep nesting, dead code (check `git blame` before deleting guards).
-3. **Efficiency:** eliminate N+1 queries, request waterfalls (start independent reads together and defer `await`), unbounded lists, and silent catches. In SQL, reference each RLS table once, omit `RETURNING` on RLS inserts when values are known and take `organization_mutex` before `FOR UPDATE`. In web code, skip `getContext()` when the primary read returns `result.organization`, revalidate the narrowest path and keep `prefetch={false}` (or `IntentPrefetchLink` for primary navigation) on dynamic list rows.
+3. **Efficiency:** eliminate N+1 queries, request waterfalls (start independent reads together and defer `await`), unbounded lists, and silent catches. In SQL, reference each RLS table once, omit `RETURNING` on RLS inserts when values are known and take `organization_mutex` before `FOR UPDATE`. In web code, skip `getContext()` when the primary read returns `result.organization`, revalidate the narrowest path and keep `prefetch={false}` on dynamic list rows and primary navigation.
 4. **Altitude:** fix the root mechanism rather than adding a caller-specific band-aid.
 
 For business-table access changes, read [database security](architecture.md#database-and-authorization-boundary)
