@@ -100,13 +100,16 @@ async function matrixAt(version: string) {
         matrix[actorName][settingName] = await visibleCounts(isolated.database, authUserId, values);
       }
     }
-    const unwrapped = await isolated.admin<{ policyname: string }[]>`
-      SELECT policyname FROM pg_policies
+    const policies = await isolated.admin<{ policyname: string; expression: string }[]>`
+      SELECT schemaname || '.' || tablename || '.' || policyname AS policyname,
+        coalesce(qual, '') || ' ' || coalesce(with_check, '') AS expression
+      FROM pg_policies
       WHERE schemaname IN ('app', 'private')
-        AND (coalesce(qual, '') || ' ' || coalesce(with_check, ''))
-          ~ '(?<!SELECT )current_setting\\('
-      ORDER BY policyname`;
-    return { matrix, unwrapped: unwrapped.map((row) => row.policyname) };
+      ORDER BY schemaname, tablename, policyname`;
+    const unwrapped = policies
+      .filter((row) => /(?<!SELECT\s)current_setting\(/i.test(row.expression))
+      .map((row) => row.policyname);
+    return { matrix, unwrapped };
   } finally {
     await isolated.close();
   }

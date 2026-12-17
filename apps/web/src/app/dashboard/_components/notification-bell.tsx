@@ -31,7 +31,11 @@ export function useNotifications(workspace: WorkspaceProjection | null) {
   const requested = active && opened === context;
   if (seedKey !== seenSeed) {
     setSeenSeed(seedKey);
-    if (seedKey !== undefined) setResult(undefined);
+    if (seed) {
+      setResult(previous => ({
+        context, summary: seed, feed: previous?.context === context ? previous.feed : undefined,
+      }));
+    }
   }
   if (result && (!active || result.context !== context)) setResult(undefined);
 
@@ -150,7 +154,7 @@ export function useNotifications(workspace: WorkspaceProjection | null) {
       stopChanges();
       document.removeEventListener("visibilitychange", restart);
     };
-  }, [organizationId, revision, context, active, requested, attempt]);
+  }, [organizationId, revision, context, active, requested, attempt, seedKey]);
 
   const current = active && result?.context === context ? result : undefined;
   const summary = current ? current.summary : active ? seed : undefined;
