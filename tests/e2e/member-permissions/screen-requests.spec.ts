@@ -187,6 +187,7 @@ function hold(holds: Hold[], path: string): () => void {
 test("held list reads show neutral loading feedback before protected content", async ({ page, holds }, testInfo) => {
   const screens = [
     { path: "/dashboard/payments", read: "/payments", heading: "Caisse", link: "Caisse" },
+    { path: "/dashboard/members", read: "/members", heading: "Members", link: "Members" },
   ];
   const feedback: { screen: string; navigation: string; feedbackMs: number; contentMs: number }[] = [];
   await signIn(page, owner);
