@@ -333,31 +333,35 @@ test("direct login lands on its workspace without a dashboard → start bounce",
 test("important announcements refresh only in the visible tab and return on resume", async ({ page, acceptance, completions }) => {
   await page.clock.install();
   const title = "Important " + randomUUID();
-  const reads = () => completions.filter(({ path }) => pathOnly(path) === "/announcements/count").length;
+  const start = completions.length;
+  const reads = () => completions.slice(start).filter(({ path }) => pathOnly(path) === "/announcements/count").length;
   const banner = page.getByRole("region", { name: "Annonce importante" });
   const visibility = (value: "visible" | "hidden") => page.evaluate(state => {
     Object.defineProperty(document, "visibilityState", { configurable: true, value: state });
     document.dispatchEvent(new Event("visibilitychange"));
   }, value);
-  await signIn(page, owner);
-  await expect.poll(reads).toBeGreaterThan(0);
-  const initial = reads();
   try {
     acceptance.harness.adminSql(`INSERT INTO app.announcements(organization_id, created_by, title, body, priority)
-      VALUES ('${owner.organizationId}', '${owner.staffMembershipId}', '${title}', 'Texte complet', 'important')`);
+      VALUES ('${owner.organizationId}', '${owner.staffMembershipId}', '${title}', 'Texte complet', 'normal')`);
+    await signIn(page, owner);
+    await expect(page.getByRole("button", { name: "Notifications (1)", exact: true })).toBeVisible();
+    await expect(banner).toHaveCount(0);
+    expect(reads()).toBe(1);
+    acceptance.harness.adminSql(`UPDATE app.announcements SET priority = 'important'
+      WHERE organization_id = '${owner.organizationId}' AND title = '${title}'`);
     await page.clock.fastForward(61000);
     await expect(banner).toContainText(title);
     await banner.getByText("Voir l’annonce").click();
     await expect(banner.getByText("Texte complet")).toBeVisible();
-    expect(reads()).toBe(initial + 1);
+    expect(reads()).toBe(2);
     await visibility("hidden");
     await page.clock.fastForward(125000);
     await settled(completions);
-    expect(reads()).toBe(initial + 1);
+    expect(reads()).toBe(2);
     acceptance.harness.adminSql(`UPDATE app.announcements SET withdrawn_at = now()
       WHERE organization_id = '${owner.organizationId}' AND title = '${title}'`);
     await visibility("visible");
-    await expect.poll(reads).toBe(initial + 2);
+    await expect.poll(reads).toBe(3);
     await expect(banner).toHaveCount(0);
     await expect(page.getByRole("button", { name: "Notifications", exact: true })).toBeVisible();
   } finally {
