@@ -288,6 +288,19 @@ Owner-only routes (`Cache-Control: private, no-store`):
   from the policy cut planning and execution by roughly half. That is a
   diagnostic upper bound only: the conjunct also enforces `periods.read`
   visibility, so removing it is not an acceptable optimization.
+- Cash-summary rebaseline after the bounded window read, with the same
+  dashboard profiles on an 8 vCPU host (PostgreSQL 17, pool of 4, 20 warm
+  requests per actor), so absolute numbers are not comparable with the 2 vCPU
+  baseline above. The `summaryRows` statement still plans in 69 to 104 ms on
+  every profile; Owner execution is 3 ms (4 payments), 13 ms (10,000, 20%
+  recent), 62 ms (100,000, 10%), 7 ms (100,000, 0.5%) and 217 ms (50,000, 80%),
+  and the site-restricted and summary-only actors 11 and 8, 17 and 14, 45 and
+  41, 13 and 10, and 127 and 118 ms. Owner first-section p95 is 45 to 64 ms and
+  cash-summary p95 120 to 293 ms; the complete warm dashboard p95 stays below
+  400 ms for every actor. The 1 to 8 concurrency ladder completes all 375
+  requests of each profile with no admission rejection, and every recovery
+  probe after it succeeds. Execution still follows the receipts inside the window, not
+  history, so the existing query is kept and no rewrite or index is added.
 - The `membership_periods_staff_select` policy now restates the caller's live
   Owner, Manager and `periods.read`/`payments.collect` site-assignment sets as
   uncorrelated `IN` subplans inside a single-row `EXISTS` gate. The gate keeps
