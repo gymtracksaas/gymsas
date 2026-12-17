@@ -31,6 +31,7 @@ export type DatabaseOperationName =
   | 'cash_gate_selection'
   | 'cash_pin_lock'
   | 'idempotency_replay'
+  | 'registration_receipt_lookup'
   | 'idempotency_record'
   | 'member_insert'
   | 'membership_insert'

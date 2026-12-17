@@ -18,6 +18,7 @@ import { MembershipDeadlinesController } from '../src/membership-deadlines/membe
 import { MembershipDeadlinesService } from '../src/membership-deadlines/membership-deadlines.service.js';
 import { RenewalService } from '../src/membership-deadlines/renewal.service.js';
 import { newVerifier } from '../src/payments/cash-code.js';
+import { getActiveTelemetryRuntime, setActiveTelemetryRuntime, type DatabaseOperationName } from '../src/telemetry/telemetry.runtime.js';
 import { realCredentialGateProvider } from './support/credential-gate-test-double.js';
 import {
   customerFixture as f,
@@ -263,6 +264,108 @@ describe('AC1 atomic register-and-collect for a paid plan', () => {
     expect(manager.body.receipt).toMatchObject({ member: { firstName: 'Yasmine' }, amountMinor: '25000', exempt: false });
     expect(collector.body.receipt).toMatchObject({ member: { firstName: 'Karim' }, amountMinor: '25000', exempt: false });
     expect(manager.body.receipt.paymentId).not.toBe(collector.body.receipt.paymentId);
+  });
+});
+
+describe('registration receipt lookup', () => {
+  const receiptPath = '/members/register-and-collect/receipt';
+  const readReceipt = (token: string, key: string, org = orgA) =>
+    api(token, org).get(receiptPath).set('Idempotency-Key', key);
+  const registerReceipt = (token: string, key: string, planId: string, firstName: string) =>
+    api(token).post('/members/register-and-collect')
+      .set('Idempotency-Key', key)
+      .send({ siteId: siteOne, firstName, lastName: 'Reçu', planId }).expect(201);
+
+  it.each([
+    { kind: 'paid', planId: paidPlan, firstName: 'Amina', exempt: false },
+    { kind: 'free', planId: freePlan, firstName: 'Yasmine', exempt: true },
+  ])('returns the same $kind receipt and observes only the GET lookup', async ({ kind, planId, firstName, exempt }) => {
+    const key = `receipt-get-${kind}-0000000001`;
+    const previous = getActiveTelemetryRuntime();
+    const observed: DatabaseOperationName[] = [];
+    setActiveTelemetryRuntime({
+      reportUnexpectedError: () => undefined,
+      async traceDatabaseOperation(operation, work) {
+        observed.push(operation);
+        return work(() => undefined);
+      },
+    });
+    try {
+      const created = await registerReceipt('owner', key, planId, firstName);
+      const replayed = await registerReceipt('owner', key, planId, firstName);
+      expect(replayed.body.receipt).toEqual(created.body.receipt);
+      expect(created.body.receipt.exempt).toBe(exempt);
+      expect(observed).not.toContain('registration_receipt_lookup');
+
+      const before = await businessRowCounts(orgA);
+      const found = await readReceipt('owner', key).expect(200);
+      expect(found.body).toEqual({ status: 'found', receipt: created.body.receipt });
+      expect(observed.filter(operation => operation === 'registration_receipt_lookup')).toHaveLength(1);
+      const missing = await readReceipt('owner', 'receipt-get-unknown-00000001').expect(200);
+      expect(missing.body).toEqual({ status: 'unconfirmed' });
+      expect(observed.filter(operation => operation === 'registration_receipt_lookup')).toHaveLength(2);
+      expect(await businessRowCounts(orgA)).toEqual(before);
+    } finally {
+      setActiveTelemetryRuntime(previous);
+    }
+  });
+
+  it('returns unconfirmed for an existing paid registration with no payment', async () => {
+    const key = 'receipt-get-existing-unpaid-0001';
+    const memberId = id(8430);
+    const membershipId = id(8431);
+    const periodId = id(8432);
+    await harness.admin.begin(async tx => {
+      await tx`INSERT INTO app.customers(id, organization_id, site_id, first_name, last_name, status)
+        VALUES (${memberId}, ${orgA}, ${siteOne}, 'Membre', 'Sans paiement', 'active')`;
+      await tx`INSERT INTO app.memberships(id, organization_id, site_id, customer_id, membership_plan_id, start_date, end_date)
+        VALUES (${membershipId}, ${orgA}, ${siteOne}, ${memberId}, ${paidPlan}, '2026-01-01', '2026-01-31')`;
+      await tx`INSERT INTO app.membership_periods(id, organization_id, site_id, customer_id, membership_id,
+          starts_on, ends_on_exclusive, due_date, price_minor, status)
+        VALUES (${periodId}, ${orgA}, ${siteOne}, ${memberId}, ${membershipId},
+          '2026-01-01', '2026-02-01', '2026-01-01', 25000, 'expected')`;
+      await tx`INSERT INTO private.idempotency_requests(organization_id, actor_auth_user_id, operation,
+          idempotency_key, request_hash, resource_type, resource_id)
+        VALUES (${orgA}, ${f.atlasOwner}, 'member.register', ${key}, ${'0'.repeat(64)}, 'membership', ${membershipId})`;
+    });
+    const before = await businessRowCounts(orgA);
+    const previous = getActiveTelemetryRuntime();
+    const lookupCounts: number[] = [];
+    let statements = 0;
+    setActiveTelemetryRuntime({
+      reportUnexpectedError: () => undefined,
+      countDatabaseStatement: () => { statements += 1; },
+      async traceDatabaseOperation(operation, work) {
+        const start = statements;
+        const result = await work(() => undefined);
+        if (operation === 'registration_receipt_lookup') lookupCounts.push(statements - start);
+        return result;
+      },
+    });
+    try {
+      expect((await readReceipt('owner', key).expect(200)).body).toEqual({ status: 'unconfirmed' });
+      expect((await readReceipt('owner', 'receipt-get-unpaid-missing-0001').expect(200)).body)
+        .toEqual({ status: 'unconfirmed' });
+      expect(lookupCounts).toEqual([2, 1]);
+      expect(await businessRowCounts(orgA)).toEqual(before);
+    } finally {
+      setActiveTelemetryRuntime(previous);
+    }
+  });
+
+  it('does not disclose the receipt to another actor or after the current site is removed', async () => {
+    const key = 'receipt-get-collector-00000001';
+    const created = await registerReceipt('collector', key, paidPlan, 'Karim');
+    expect((await readReceipt('collector', key).expect(200)).body)
+      .toEqual({ status: 'found', receipt: created.body.receipt });
+    expect((await readReceipt('owner', key).expect(200)).body).toEqual({ status: 'unconfirmed' });
+    await readReceipt('collector', key, f.rif).expect(403);
+    await harness.admin`UPDATE app.site_assignments SET site_id = ${siteTwo} WHERE id = ${id(340)}`;
+    try {
+      expect((await readReceipt('collector', key).expect(200)).body).toEqual({ status: 'unconfirmed' });
+    } finally {
+      await harness.admin`UPDATE app.site_assignments SET site_id = ${siteOne} WHERE id = ${id(340)}`;
+    }
   });
 });
 

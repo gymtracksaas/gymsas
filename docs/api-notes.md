@@ -351,6 +351,17 @@ Owner-only routes (`Cache-Control: private, no-store`):
   write transaction before input validation, organization locking and permission checks. Cash PIN setup
   uses two: an authorized pre-read, then external password verification and
   hashing outside any transaction, then a freshly authorized write.
+- Registration receipt GET uses the fixed database operation
+  `registration_receipt_lookup`, after credential and organization checks. It
+  includes the actor-scoped registration query and, only after current site
+  permissions pass, the receipt query: one lookup statement when the
+  registration record is missing and two when a matching record passes current
+  site permissions and is assembled, excluding shared identity and scope setup.
+  An existing paid registration without a payment returns `unconfirmed` after
+  the second query. The span records no idempotency keys or receipt fields.
+  Registration writes and POST replay are unchanged. Keep the two reads
+  separate unless a combined query proves equivalent current-site authorization
+  before selecting receipt fields and improves measured latency.
 - Registration and renewal build a new receipt from rows returned by the
   write transaction. Idempotent retries read the existing scoped result
   without collecting cash again. The browser records `gymtrack.registration.receipt`

@@ -215,25 +215,26 @@ export class RegisterAndCollectService {
       rbacRollout: this.rbacRollout,
     };
     try {
-      return await withCustomerRead<RegistrationReceiptLookup>(this.database, user, operation, async (tx, scope) => {
-        const [record] = await tx.select({ id: memberships.id, siteId: memberships.siteId })
-          .from(idempotencyRequests)
-          .innerJoin(memberships, and(eq(memberships.id, idempotencyRequests.resourceId), customerPredicate(scope, memberships)))
-          .where(and(
-            eq(idempotencyRequests.organizationId, scope.organizationId),
-            eq(idempotencyRequests.actorAuthUserId, user.id),
-            eq(idempotencyRequests.operation, 'member.register'),
-            eq(idempotencyRequests.idempotencyKey, deferred.value()),
-            eq(idempotencyRequests.resourceType, 'membership'),
-          ))
-          .limit(1);
-        if (!record) return { status: 'unconfirmed' };
-        assertCustomerPermission(scope, { resource: 'members', permission: 'members.create', siteId: record.siteId }, true, this.rbacRollout);
-        assertCustomerPermission(scope, { resource: 'members', permission: 'members.read', siteId: record.siteId }, false, this.rbacRollout);
-        const { receipt } = await this.assemble(tx, scope, record.id);
-        if (!receipt.exempt && !receipt.paymentId) return { status: 'unconfirmed' };
-        return { status: 'found', receipt };
-      }, deferred.validate);
+      return await withCustomerRead<RegistrationReceiptLookup>(this.database, user, operation, (tx, scope) =>
+        runObservedDatabaseTransaction<RegistrationReceiptLookup>('registration_receipt_lookup', async () => {
+          const [record] = await tx.select({ id: memberships.id, siteId: memberships.siteId })
+            .from(idempotencyRequests)
+            .innerJoin(memberships, and(eq(memberships.id, idempotencyRequests.resourceId), customerPredicate(scope, memberships)))
+            .where(and(
+              eq(idempotencyRequests.organizationId, scope.organizationId),
+              eq(idempotencyRequests.actorAuthUserId, user.id),
+              eq(idempotencyRequests.operation, 'member.register'),
+              eq(idempotencyRequests.idempotencyKey, deferred.value()),
+              eq(idempotencyRequests.resourceType, 'membership'),
+            ))
+            .limit(1);
+          if (!record) return { status: 'unconfirmed' };
+          assertCustomerPermission(scope, { resource: 'members', permission: 'members.create', siteId: record.siteId }, true, this.rbacRollout);
+          assertCustomerPermission(scope, { resource: 'members', permission: 'members.read', siteId: record.siteId }, false, this.rbacRollout);
+          const { receipt } = await this.assemble(tx, scope, record.id);
+          if (!receipt.exempt && !receipt.paymentId) return { status: 'unconfirmed' };
+          return { status: 'found', receipt };
+        }), deferred.validate);
     } catch (error) {
       throw translateCustomerDatabaseError(error);
     }
