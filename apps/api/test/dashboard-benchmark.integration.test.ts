@@ -1,4 +1,6 @@
 import { sql } from 'drizzle-orm';
+import { PgDialect } from 'drizzle-orm/pg-core';
+import { PostgresJsTransaction } from 'drizzle-orm/postgres-js';
 import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
 
 import { CredentialGateService } from '../src/auth/credential-gate.service.js';
@@ -96,6 +98,29 @@ async function holdLock() {
 }
 
 describe('dashboard section failure attribution through the real service', () => {
+  it.each([
+    { path: 'success', failFirst: false, updates: 1, verdict: 'complete' },
+    { path: 'rollback', failFirst: true, updates: 2, verdict: 'partial' },
+  ])('sets the deadline timeout $updates time(s) across nested sections on $path', async ({ failFirst, updates, verdict }) => {
+    const dialect = new PgDialect();
+    const executed = vi.spyOn(PostgresJsTransaction.prototype, 'execute');
+    const monotonicClock = vi.spyOn(performance, 'now').mockReturnValue(1_000);
+    try {
+      if (failFirst) FaultyDeadlines.hooks.upcoming = statementTimeout;
+      const { observation } = await inspect('owner', faulty);
+      expect(observation.verdict).toBe(verdict);
+      const deadlineUpdates = executed.mock.calls.filter(([query]) => {
+        if (typeof query === 'string') return false;
+        const parsed = dialect.sqlToQuery(query.getSQL());
+        return parsed.sql === "SELECT set_config('statement_timeout', $1, true)" && parsed.params[0] === '2000';
+      });
+      expect(deadlineUpdates).toHaveLength(updates);
+    } finally {
+      monotonicClock.mockRestore();
+      executed.mockRestore();
+    }
+  });
+
   it('records a request with zero database failures as complete', async () => {
     const { observation } = await inspect('owner');
     expect(observation).toMatchObject({ verdict: 'complete', sections_emitted: 3, sections_populated: 3, sections_degraded: [], section_failures: [] });

@@ -393,15 +393,20 @@ Owner-only routes (`Cache-Control: private, no-store`):
   locally they finish within 14 ms under 8 concurrent requests, while hosted
   traces put about 65 ms on each round trip (three statements of identity
   binding, gate and scope took about 200 ms), so four round trips fit with
-  margin. Each section adds one `set_config` statement. Because PostgreSQL
-  applies `statement_timeout` to each statement separately, the remaining
-  budget is recomputed again before scope resolution and, for the Owner, after
+  margin. Section entry sets the timeout only if the effective value in the
+  enclosing transaction is unknown or differs from the section's target. A
+  successful section can pass its setting to the next one; after a section
+  fails, the next section sets its own timeout. Cash can still use its higher
+  ceiling. PostgreSQL applies
+  `statement_timeout` to each statement separately, so the remaining budget is
+  recomputed before scope resolution and, for the Owner, after
   staff-admin scope binding and before the cash-summary rows; another
   `set_config` is sent only when that recomputed value is lower than the one
-  in force, so a healthy request adds no statement, and no further SQL starts
-  once the budget is gone or the request is cancelled. The deadline is checked again after every such `set_config` and after identity binding returns, so a slow round trip cannot let the next query start inside the cleanup reserve. The 8-second request budget also bounds drain waits. At expiry
-  or disconnect, the API stops scheduling sections and lets in-flight SQL
-  settle before releasing the transaction. If the deadline expires after
+  in force. The API checks the deadline after each timeout update and after
+  identity binding, before starting the next business query. At expiry or
+  cancellation, the API stops scheduling sections and lets in-flight SQL settle
+  before releasing the transaction. The 8-second request budget also bounds
+  drain waits. If the deadline expires after
   headers, the API terminates the stream.
   Gate denials retain their 401 or 403 code and a gate lookup failure returns
   `503 CREDENTIAL_STATUS_UNAVAILABLE`.

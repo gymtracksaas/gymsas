@@ -82,7 +82,7 @@ describe('DashboardOverviewService', () => {
     };
     try {
       const healthy = await read();
-      expect(timeouts).toEqual(['2000', '2000', '750']);
+      expect(timeouts).toEqual(['2000', '750']);
       expect(budgets[0]).toMatchObject({ statementTimeoutMs: 5_000, deadline: 8_000 });
       expect(healthy.at(-1)).toEqual({ summary: { total: 1 } });
       expect(metrics).toEqual([]);
@@ -125,10 +125,60 @@ describe('DashboardOverviewService', () => {
     return { metrics, statements, onExecute, gate };
   }
 
+  it('rebinds the next section if the first savepoint rejects after its callback', async () => {
+    const { metrics, statements } = sectionHarness({ now: 1_000 });
+    const dialect = new PgDialect();
+    let effective = '5000';
+    let savepoints = 0;
+    const observed: string[] = [];
+    const section = {
+      execute: async (query: SQL) => {
+        effective = String(dialect.sqlToQuery(query).params[0]);
+        statements.push(`timeout ${effective}`);
+        return [];
+      },
+    };
+    const gate = {
+      withAllowedIdentityRead: async (_user: unknown, work: (tx: unknown) => Promise<unknown>) =>
+        work({
+          transaction: async (inner: (tx: unknown) => Promise<unknown>) => {
+            const inherited = effective;
+            const result = await inner(section);
+            if (++savepoints === 1) {
+              effective = inherited;
+              throw new Error('Savepoint rolled back');
+            }
+            return result;
+          },
+        }),
+    } as unknown as CredentialGateService;
+    const readPage = async () => {
+      observed.push(effective);
+      return { items: [], hasMore: false };
+    };
+    const readSummary = async () => {
+      observed.push(effective);
+      return { total: 1 };
+    };
+    const service = new DashboardOverviewService(gate, RbacRolloutState.disabled(), { readPage } as unknown as MembershipDeadlinesService, { readSummary } as unknown as FinancialReadService);
+    const written: object[] = [];
+    try {
+      await service.read({ id: 'user' }, ORGANIZATION, '/dashboard-overview', new AbortController().signal, () => undefined, async (part) => {
+        written.push(part);
+      }, 9_000);
+      expect(observed).toEqual(['2000', '2000', '5000']);
+      expect(statements).toEqual(['timeout 2000', 'timeout 2000', 'timeout 5000']);
+      expect(written).toEqual([{ upcoming: null }, { expired: { items: [], hasMore: false } }, { summary: { total: 1 } }]);
+      expect(metrics).toEqual(['dashboard_section_failures']);
+    } finally {
+      setActiveTelemetryRuntime(undefined);
+    }
+  });
+
   it.each([
-    { binding: 'leaves the full ceiling', bindingMs: 100, statements: ['timeout 2000', 'timeout 2000', 'timeout 5000', 'bind', 'rows'], summary: { total: 1 } },
-    { binding: 'consumes most of the budget', bindingMs: 6_000, statements: ['timeout 2000', 'timeout 2000', 'timeout 5000', 'bind', 'timeout 1000', 'rows'], summary: { total: 1 } },
-    { binding: 'exhausts the budget', bindingMs: 7_000, statements: ['timeout 2000', 'timeout 2000', 'timeout 5000', 'bind'], summary: null },
+    { binding: 'leaves the full ceiling', bindingMs: 100, statements: ['timeout 2000', 'timeout 5000', 'bind', 'rows'], summary: { total: 1 } },
+    { binding: 'consumes most of the budget', bindingMs: 6_000, statements: ['timeout 2000', 'timeout 5000', 'bind', 'timeout 1000', 'rows'], summary: { total: 1 } },
+    { binding: 'exhausts the budget', bindingMs: 7_000, statements: ['timeout 2000', 'timeout 5000', 'bind'], summary: null },
   ])('re-arms the cash-summary statement timeout when Owner binding $binding', async ({ bindingMs, statements: expected, summary }) => {
     const clock = { now: 1_000 };
     const { metrics, statements, gate } = sectionHarness(clock);
@@ -216,7 +266,7 @@ describe('DashboardOverviewService', () => {
 
   it.each([
     { during: 'the first section timeout', statement: 'timeout 2000', spendMs: 7_000, bindingMs: 0, budgetMs: 8_000, statements: ['timeout 2000'], written: [{ upcoming: null }, { expired: null }, { summary: null }], metrics: ['dashboard_sections_skipped', 'dashboard_sections_skipped', 'dashboard_sections_skipped'] },
-    { during: 'the re-arm after Owner binding', statement: 'timeout 50', spendMs: 100, bindingMs: 6_950, budgetMs: 8_000, statements: ['timeout 2000', 'timeout 2000', 'timeout 5000', 'bind', 'timeout 50'], written: [{ upcoming: { items: [], hasMore: false } }, { expired: { items: [], hasMore: false } }, { summary: null }], metrics: ['dashboard_sections_skipped'] },
+    { during: 'the re-arm after Owner binding', statement: 'timeout 50', spendMs: 100, bindingMs: 6_950, budgetMs: 8_000, statements: ['timeout 2000', 'timeout 5000', 'bind', 'timeout 50'], written: [{ upcoming: { items: [], hasMore: false } }, { expired: { items: [], hasMore: false } }, { summary: null }], metrics: ['dashboard_sections_skipped'] },
     { during: 'the re-arm before scope resolution', statement: 'timeout 4500', spendMs: 4_500, bindingMs: 0, budgetMs: 5_500, statements: ['timeout 4500'], written: [], metrics: [] },
   ])('starts no further SQL when the budget runs out during $during', async ({ statement, spendMs, bindingMs, budgetMs, statements: expected, written: expectedWritten, metrics: expectedMetrics }) => {
     const clock = { now: 1_000 };
@@ -266,7 +316,7 @@ describe('DashboardOverviewService', () => {
     try {
       await expect(service.read({ id: 'user' }, ORGANIZATION, '/dashboard-overview', controller.signal, () => undefined, async () => undefined, 9_000))
         .rejects.toMatchObject({ name: 'AbortError' });
-      expect(statements).toEqual(['timeout 2000', 'timeout 2000', 'timeout 5000', 'timeout 4000']);
+      expect(statements).toEqual(['timeout 2000', 'timeout 5000', 'timeout 4000']);
       expect(metrics).toEqual(['dashboard_sections_cancelled']);
     } finally {
       setActiveTelemetryRuntime(undefined);
