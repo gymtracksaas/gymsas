@@ -875,6 +875,45 @@ test("searchLedgerCollectors is refused for a non-owner", async () => {
   assert.equal("items" in result, false);
 });
 
+test("one collector lookup issues one authorized staff request with no context or workspace projection", async () => {
+  const result = await searchLedgerCollectors({ organizationId: ORGANIZATION_ID.toUpperCase(), query: "Assistant", offset: 0 });
+  assert.equal(result.ok, true);
+  assert.equal(calls.length, 1);
+  const [call] = calls;
+  assert.equal(new URL(call.url).pathname, "/staff");
+  const headers = Object.fromEntries(Object.entries(call.headers ?? {}).map(([name, value]) => [name.toLowerCase(), value]));
+  assert.equal(headers["x-organization-id"], ORGANIZATION_ID);
+  assert.equal(headers.authorization, "Bearer verified-token");
+  assert.equal("x-gymtrack-workspace" in headers, false);
+});
+
+test("collector lookup fails closed for missing sessions, wrong identities, revoked roles and switched tenants", async () => {
+  const signedIn = globalThis.__ledgerProbe.auth;
+  const cases = [
+    { auth: { user: null, accessToken: null }, staff: null, dispatches: 0 },
+    { auth: { user: signedIn.user, accessToken: signedIn.accessToken, failure: "unavailable" }, staff: null, dispatches: 0 },
+    { auth: signedIn, staff: () => Response.json({ code: "UNAUTHENTICATED" }, { status: 401 }), dispatches: 1 },
+    { auth: signedIn, staff: () => Response.json({ code: "FORBIDDEN" }, { status: 403 }), dispatches: 1 },
+    { auth: signedIn, staff: () => staffPage([staffMember(22, { organizationId: id(5) })]), dispatches: 1 },
+  ];
+  try {
+    for (const { auth, staff, dispatches } of cases) {
+      calls.length = 0;
+      globalThis.__ledgerProbe.auth = auth;
+      respond = ({ url }) => {
+        if (staff && url.includes("/staff?")) return staff();
+        throw new Error("unexpected dispatch to " + url);
+      };
+      const result = await searchLedgerCollectors({ organizationId: ORGANIZATION_ID, query: "", offset: 0 });
+      assert.equal(result.ok, false);
+      assert.equal("items" in result, false);
+      assert.equal(calls.length, dispatches);
+    }
+  } finally {
+    globalThis.__ledgerProbe.auth = signedIn;
+  }
+});
+
 test("resolveLedgerCollector keeps a held old-organization lookup from shadowing a newer one", async () => {
   const otherOrganizationId = id(5);
   const otherOrganization = organization({ id: otherOrganizationId });

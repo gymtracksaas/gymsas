@@ -459,6 +459,7 @@ test("Owner payments collector lookup stays lazy and commits the exact filter", 
   await expect(page.getByRole("button", { name: "Afficher les encaisseurs", exact: true })).toBeEnabled();
 
   const staffOpenBefore = traffic.count(watchedPaths.staff);
+  const contextOpenBefore = traffic.count(watchedPaths.context);
   await page.getByRole("button", { name: "Afficher les encaisseurs", exact: true }).click();
   await expect.poll(() => traffic.count(watchedPaths.staff) - staffOpenBefore, { timeout: 20_000 }).toBe(1);
   const managerOption = page.getByRole("option", { name: managerCollector });
@@ -468,6 +469,8 @@ test("Owner payments collector lookup stays lazy and commits the exact filter", 
   await collectorInput.focus();
   await collectorInput.fill(JOURNEY_FIXTURES.manager.userId);
   await expect(managerOption).toBeVisible();
+  await expect.poll(() => traffic.count(watchedPaths.staff) - staffOpenBefore, { timeout: 20_000 }).toBe(2);
+  expect(traffic.count(watchedPaths.context) - contextOpenBefore, "collector lookups read no context").toBe(0);
   const managerOptionId = await managerOption.getAttribute("id");
   for (let attempts = 0; attempts < 10; attempts += 1) {
     if ((await collectorInput.getAttribute("aria-activedescendant")) === managerOptionId) break;

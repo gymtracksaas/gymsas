@@ -156,12 +156,11 @@ export async function searchLedgerCollectors(input: unknown, signal?: AbortSigna
   const { organizationId, query, offset } = narrowed;
   const params = new URLSearchParams({ limit: String(COLLECTOR_SEARCH_LIMIT), offset: String(offset) });
   if (query) params.set("q", query);
-  const result = await createCustomerApiRequester()({
+  const result = await createCustomerApiRequester().lookup({
     path: `/staff?${params}`,
     organizationId,
     signal,
     validateResponse: staffPageResponseValidator(organizationId, COLLECTOR_SEARCH_LIMIT, offset),
-    authorizeOrganization: (organization) => organization.role === "owner",
   });
   if (!result.ok) {
     return { ok: false, message: staffFailureMessage(result.failure) };

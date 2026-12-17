@@ -228,6 +228,11 @@ Owner-only routes (`Cache-Control: private, no-store`):
   never falls back. Writes, exports, the NDJSON overview and errors are never
   wrapped. Nothing is cached across requests. `/v1/me/context` stays the
   source for login, discovery, missing or ambiguous selection and switching.
+  The interactive Caisse collector search discards the workspace, so it uses
+  the web requester's `lookup`: one plain `GET /staff` with no projection
+  header, no `selected_workspace` statement and no `/v1/me/context` call. The
+  API's staff permission check is the only grant decision, and a missing
+  session, 401, 403 or a page scoped to another organization fails closed.
 - **Dashboard overview delivery.** Sections are queued in order (at most three)
   and written without the transaction waiting on socket backpressure. The
   connection is released once the last section query finishes. A disconnect or

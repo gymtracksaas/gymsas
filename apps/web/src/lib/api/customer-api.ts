@@ -87,10 +87,14 @@ export type CustomerApiMutationRequest<T> =
   Omit<CustomerApiRequest<T>, "authorizeOrganization" | "deadlineCsvSignal" | "workspace" | "method"> &
   { method: "POST" | "PATCH" };
 
+export type CustomerApiLookupRequest<T> =
+  Omit<CustomerApiRequest<T>, "authorizeOrganization" | "deadlineCsvSignal" | "workspace" | "method" | "body" | "idempotencyKey">;
+
 export type CustomerApiRequester = {
   <T>(request: CustomerApiRequest<T>): Promise<CustomerApiResult<T>>;
   getContext(): Promise<MeContextResult>;
   mutate<T>(request: CustomerApiMutationRequest<T>): Promise<CustomerApiMutationResult<T>>;
+  lookup<T>(request: CustomerApiLookupRequest<T>): Promise<CustomerApiMutationResult<T>>;
 };
 
 export interface CurrentCustomerRequest {
@@ -349,7 +353,7 @@ export function createCustomerApiRequester(
         });
     };
 
-    if (authoritative && mutation && !request.deadlineCsvSignal && !request.authorizeOrganization) {
+    if (authoritative && !projectWorkspace && !request.deadlineCsvSignal && !request.authorizeOrganization) {
       return complete(undefined, await dispatch());
     }
     if (mutation || request.deadlineCsvSignal) {
@@ -402,6 +406,9 @@ export function createCustomerApiRequester(
   return Object.assign(<T>(request: CustomerApiRequest<T>) => requestCustomerApiWithVerifiedContext(request), {
     mutate<T>(request: CustomerApiMutationRequest<T>): Promise<CustomerApiMutationResult<T>> {
       return requestCustomerApiWithVerifiedContext(request, true);
+    },
+    lookup<T>(request: CustomerApiLookupRequest<T>): Promise<CustomerApiMutationResult<T>> {
+      return requestCustomerApiWithVerifiedContext({ ...request, method: "GET", workspace: false }, true);
     },
     async getContext(): Promise<MeContextResult> {
       const verified = await getVerifiedContext();
