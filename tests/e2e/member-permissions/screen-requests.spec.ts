@@ -189,6 +189,7 @@ test("held list reads show neutral loading feedback before protected content", a
     { path: "/dashboard/payments", read: "/payments", heading: "Caisse", link: "Caisse" },
     { path: "/dashboard/members", read: "/members", heading: "Members", link: "Members" },
     { path: "/dashboard/deadlines", read: "/membership-deadlines", heading: "Échéances", link: "Échéances" },
+    { path: "/dashboard/roles", read: "/staff-roles", heading: "Roles", link: "Roles" },
   ];
   const feedback: { screen: string; navigation: string; feedbackMs: number; contentMs: number }[] = [];
   await signIn(page, owner);
