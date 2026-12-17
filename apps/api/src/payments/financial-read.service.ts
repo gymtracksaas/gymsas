@@ -10,7 +10,9 @@ import { RbacRolloutState } from '../authorization/rbac-rollout.js';
 import {
   DatabaseService,
   type DatabaseTransaction,
+  type IdentityReadBudget,
 } from '../database/database.service.js';
+import { reserveReadStatement } from '../database/read-budget.js';
 import {
   membershipPeriods,
   payments,
@@ -784,6 +786,7 @@ export class FinancialReadService {
   async paymentsForRequest(
     user: AuthenticatedUser,
     input: () => { organizationId: string; query: PaymentQuery },
+    budget?: IdentityReadBudget,
   ) {
     try {
       return await this.credentialGate.withAllowedIdentityRead(user, async (tx) => {
@@ -816,6 +819,7 @@ export class FinancialReadService {
             bindStaffAdminScope(tx, scope),
           );
         }
+        await reserveReadStatement(tx, budget);
         return page(
           (
             await runObservedDatabaseTransaction('payments_ledger', async () =>
@@ -824,7 +828,7 @@ export class FinancialReadService {
           ).map(paymentResource),
           query,
         );
-      });
+      }, budget);
     } catch (error) {
       if (error instanceof CredentialGateReadException) {
         throw new HttpException(error.getResponse(), error.getStatus());

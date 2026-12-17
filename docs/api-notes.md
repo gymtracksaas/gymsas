@@ -372,6 +372,25 @@ Owner-only routes (`Cache-Control: private, no-store`):
   headers, the API terminates the stream.
   Gate denials retain their 401 or 403 code and a gate lookup failure returns
   `503 CREDENTIAL_STATUS_UNAVAILABLE`.
+- **Bounded reads** (`GET /payments`) reuse the dashboard budget through
+  `boundedRead` in `src/database/read-budget.ts`. The controller starts one
+  monotonic 8-second budget with a 1-second cleanup reserve and passes it, with
+  a client-disconnect signal, through admission, acquisition, identity binding,
+  the credential gate, scope resolution and the business query: 2 seconds at
+  most to acquire, transaction-local statement and lock timeouts of at most 5
+  and 2 seconds, never past the reserve and never 0. A request already past its
+  useful budget acquires no slot. After the gate and immediately before the
+  business query (for the Owner, after staff-admin scope binding) the remaining
+  time is recomputed; a `set_config` is sent only when it is lower than the
+  timeout in force, so a healthy request adds no statement, and the budget is
+  checked again after that round trip, so no business SQL starts once the
+  budget is gone or the client has disconnected. In-flight SQL is bounded by the
+  statement timeout and settles before the connection is reused. Public errors
+  keep the existing mapping: a failure before the gate decision stays
+  `503 CREDENTIAL_STATUS_UNAVAILABLE` and later failures use the customer
+  database classification. Every web caller uses the 10-second server API
+  timeout, so the API budget ends first. Writes, exports and renewal keep their
+  own policies; the pool size is unchanged.
 - **`POST /v1/me/password-change/resume`** takes `{}` and returns
   `201 { changed: true }`. Verifies the provider receipt for the principal,
   matches generation/operation/mutation against the Owner or staff anchor, and

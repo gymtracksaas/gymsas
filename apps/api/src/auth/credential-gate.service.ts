@@ -11,6 +11,7 @@ import {
   type DatabaseTransaction,
   type IdentityReadBudget,
 } from '../database/database.service.js';
+import { reserveReadStatement } from '../database/read-budget.js';
 import { credentialGates } from '../database/schema/credential-gates.schema.js';
 import { runObservedDatabaseTransaction } from '../telemetry/telemetry.database.js';
 import type { AuthenticatedUser } from './auth-user.js';
@@ -236,7 +237,13 @@ export class CredentialGateService {
     budget?: IdentityReadBudget,
     isolation?: 'repeatable read',
   ): Promise<T> {
-    return this.gated(user, work, (read) => budget
+    const bounded = budget
+      ? async (tx: DatabaseTransaction) => {
+        await reserveReadStatement(tx, budget);
+        return work(tx);
+      }
+      : work;
+    return this.gated(user, bounded, (read) => budget
       ? this.database.withIdentity(user.id, read, isolation, budget)
       : isolation ? this.database.withIdentity(user.id, read, isolation) : this.database.withIdentity(user.id, read));
   }

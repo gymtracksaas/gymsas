@@ -1826,6 +1826,59 @@ describe('issue 149 Caisse date-filter incident contract', () => {
       .expect(forbiddenBody);
     await api(app, 'caisseRevoked', incidentOrganizationId).get('/payments?limit=25&offset=0').expect(403).expect(forbiddenBody);
   });
+
+  it('rolls back a ledger read blocked past its lock budget and serves another tenant on the same backend', async ({ onTestFinished }) => {
+    for (let slot = 1; slot < RUNTIME_DATABASE_CLIENT_OPTIONS.max; slot += 1) {
+      const reserved = await database.db.$client.reserve();
+      onTestFinished(() => reserved.release());
+    }
+    const backend = async () => {
+      const [state] = await database.db.execute<{ pid: number; identity: string | null; statement: string }>(sql`
+        SELECT pg_backend_pid() AS pid,
+          nullif(current_setting('gymtrack.auth_user_id', true), '') AS identity,
+          current_setting('statement_timeout') AS statement
+      `);
+      return state;
+    };
+    const initial = await backend();
+    expect(initial?.identity).toBeNull();
+    const metrics: string[] = [];
+    setActiveTelemetryRuntime({
+      reportUnexpectedError: () => undefined,
+      traceDatabaseOperation: async (_operation, work) => work(() => undefined),
+      recordRequestMetric: (name, value) => {
+        if (value > 0) metrics.push(name);
+      },
+    });
+    let release!: () => void;
+    const held = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    let locked!: () => void;
+    const acquired = new Promise<void>((resolve) => {
+      locked = resolve;
+    });
+    const lock = admin.begin(async (transaction) => {
+      await transaction`LOCK TABLE app.payments IN ACCESS EXCLUSIVE MODE`;
+      locked();
+      await held;
+    });
+    try {
+      await acquired;
+      const blocked = await api(app, 'caisseOwner', incidentOrganizationId).get(ledgerPath({})).expect(503);
+      expect(blocked.body).toMatchObject({ code: 'SERVICE_UNAVAILABLE' });
+    } finally {
+      release();
+      await lock;
+      setActiveTelemetryRuntime(undefined);
+    }
+    expect(metrics).toContain('read_lock_timeouts');
+    expect(metrics).not.toContain('read_deadline_exceeded');
+    expect(await backend()).toEqual(initial);
+    const next = await api(app, 'caisseOtherOwner', incidentOtherOrganizationId).get(ledgerPath({})).expect(200);
+    expect(next.body.items).toHaveLength(12);
+    expect(await backend()).toEqual(initial);
+  });
 });
 
 describe('payments SELECT policy parity', () => {

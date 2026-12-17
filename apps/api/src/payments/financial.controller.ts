@@ -6,12 +6,14 @@ import {
   Param,
   Post,
   Req,
+  Res,
 } from '@nestjs/common';
-import type { Request } from 'express';
+import type { Request, Response } from 'express';
 import type { AuthenticatedUser } from '../auth/auth-user.js';
 import { CredentialGateExempt, CredentialGateInTransaction } from '../auth/auth.module.js';
 import { CurrentUser } from '../auth/current-user.decorator.js';
 import { CustomerDomainHttp } from '../customer-domain/contracts/customer-http.decorator.js';
+import { boundedRead } from '../database/read-budget.js';
 import {
   organizationHeader,
   uuid,
@@ -94,11 +96,12 @@ export class PaymentsController {
     @CurrentUser() user: AuthenticatedUser,
     @Headers('x-organization-id') org: unknown,
     @Req() request: Request,
+    @Res({ passthrough: true }) response: Response,
   ) {
-    return this.reads.paymentsForRequest(user, () => ({
+    return boundedRead(response, (budget) => this.reads.paymentsForRequest(user, () => ({
       organizationId: organizationHeader(org),
       query: paymentsQuery(rawCustomerQuery(request.originalUrl)),
-    }));
+    }), budget));
   }
 
   @Get('summary')

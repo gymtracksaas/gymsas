@@ -6,6 +6,7 @@ import { ConfigService } from '@nestjs/config';
 import { sql } from 'drizzle-orm';
 import { drizzle } from 'drizzle-orm/postgres-js';
 import postgres from 'postgres';
+import { noteStatementTimeout, recordReadFailure, remainingReadMs } from './read-budget.js';
 import { completeIdentityRead } from './read-completion.js';
 import { supabaseRoot } from './supabase-root.js';
 import * as schema from './schema/index.js';
@@ -169,18 +170,24 @@ export class DatabaseService implements OnModuleDestroy {
                 set_config('statement_timeout', ${String(statementTimeoutMs)}, true),
                 set_config('lock_timeout', ${String(budget.lockTimeoutMs)}, true)
             `);
+            noteStatementTimeout(tx, statementTimeoutMs);
           } else {
             await tx.execute(sql`SELECT set_config('gymtrack.auth_user_id', ${authUserId}, true), set_config('jit', 'off', true)`);
           }
         });
         budget?.signal.throwIfAborted();
-        if (budget?.deadline !== undefined) remainingRequestMs(budget.deadline);
+        if (budget?.deadline !== undefined) remainingReadMs(budget.deadline);
         const result = await work(tx);
         await completeIdentityRead(tx);
         return result;
       },
     );
-    return Promise.race([tracked, timeout]);
+    const settled = Promise.race([tracked, timeout]);
+    if (!budget) return settled;
+    return settled.catch((error: unknown) => {
+      recordReadFailure(error);
+      throw error;
+    });
   }
 
   // Writable counterpart for narrowly granted, RLS-controlled business writes.
@@ -344,18 +351,12 @@ export class DatabaseService implements OnModuleDestroy {
 
 function admissionBudget(budget: IdentityReadBudget): IdentityReadBudget {
   if (budget.deadline === undefined) return budget;
-  return { ...budget, acquisitionTimeoutMs: Math.min(budget.acquisitionTimeoutMs, remainingRequestMs(budget.deadline)) };
+  return { ...budget, acquisitionTimeoutMs: Math.min(budget.acquisitionTimeoutMs, remainingReadMs(budget.deadline)) };
 }
 
 function boundedStatementTimeout(budget: IdentityReadBudget): number {
   if (budget.deadline === undefined) return budget.statementTimeoutMs;
-  return Math.min(budget.statementTimeoutMs, remainingRequestMs(budget.deadline));
-}
-
-function remainingRequestMs(deadline: number): number {
-  const remainingMs = Math.floor(deadline - performance.now());
-  if (remainingMs < 1) throw Object.assign(new Error('Read request deadline exceeded'), { code: 'ETIMEDOUT' });
-  return remainingMs;
+  return Math.min(budget.statementTimeoutMs, remainingReadMs(budget.deadline));
 }
 
 export type DatabaseTransaction = Parameters<
@@ -393,6 +394,7 @@ export class ReadAdmission {
         const reason: unknown = signal?.reason ?? timedOut();
         if (checkingOut && rejectCaller) {
           markAcquisitionTimeout(reason);
+          if (signal && !signal.aborted) recordRequestMetric('read_connect_timeouts', 1);
           rejectCaller(reason);
         } else reject(reason);
       };

@@ -39,6 +39,7 @@ type RequestTotal =
 const maxRequestMetrics = new Set<RequestTotal>([
   'db_pool_in_use_max',
   'db_pool_waiting_max',
+  'read_overshoot_ms',
 ]);
 
 export class RequestDatabaseWork {
@@ -61,6 +62,13 @@ export class RequestDatabaseWork {
     dashboard_sections_skipped: 0,
     dashboard_sections_cancelled: 0,
     dashboard_deadline_exceeded: 0,
+    read_deadline_exceeded: 0,
+    read_cancelled: 0,
+    read_budget_exhausted: 0,
+    read_connect_timeouts: 0,
+    read_lock_timeouts: 0,
+    read_statement_timeouts: 0,
+    read_overshoot_ms: 0,
   };
   private attempts = 0;
   private completed = 0;
@@ -119,6 +127,13 @@ export class RequestDatabaseWork {
       dashboard_sections_skipped: this.totals.dashboard_sections_skipped,
       dashboard_sections_cancelled: this.totals.dashboard_sections_cancelled,
       dashboard_deadline_exceeded: this.totals.dashboard_deadline_exceeded,
+      read_deadline_exceeded: this.totals.read_deadline_exceeded,
+      read_cancelled: this.totals.read_cancelled,
+      read_budget_exhausted: this.totals.read_budget_exhausted,
+      read_connect_timeouts: this.totals.read_connect_timeouts,
+      read_lock_timeouts: this.totals.read_lock_timeouts,
+      read_statement_timeouts: this.totals.read_statement_timeouts,
+      read_overshoot_ms: roundMs(this.totals.read_overshoot_ms),
     };
   }
 }

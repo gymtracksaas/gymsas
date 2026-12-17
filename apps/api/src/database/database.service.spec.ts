@@ -6,6 +6,9 @@ import {
   ReadAdmission,
   RUNTIME_DATABASE_CLIENT_OPTIONS,
 } from './database.service.js';
+import { boundedRead, ReadBudgetExhausted, ReadDeadlineExceeded, ReadRequestCancelled, reserveReadStatement } from './read-budget.js';
+import { EventEmitter } from 'node:events';
+import type { Response } from 'express';
 
 describe('RUNTIME_DATABASE_CLIENT_OPTIONS', () => {
   it('allows four concurrent connections per Fluid Compute instance', () => {
@@ -283,4 +286,63 @@ it('recovers a queue slot immediately after disconnect and rejects overflow', as
   await Promise.all(pending);
   expect(work).toHaveBeenCalledTimes(36);
   await expect(run()).resolves.toBe(true);
+});
+
+it('acquires no slot for a request whose deadline already passed', async () => {
+  const now = vi.spyOn(performance, 'now').mockReturnValue(1_000);
+  try {
+    const service = Object.create(DatabaseService.prototype) as DatabaseService;
+    const transaction = vi.fn();
+    Object.assign(service, { readDb: { transaction } });
+    await expect(service.withIdentity('user', vi.fn(), undefined, {
+      acquisitionTimeoutMs: 2_000, statementTimeoutMs: 5_000, lockTimeoutMs: 2_000,
+      signal: new AbortController().signal, deadline: 1_000,
+    })).rejects.toBeInstanceOf(ReadBudgetExhausted);
+    expect(transaction).not.toHaveBeenCalled();
+  } finally {
+    now.mockRestore();
+  }
+});
+
+it('never starts the next query when a timeout update spends the last of the budget', async () => {
+  let clock = 1_000;
+  const now = vi.spyOn(performance, 'now').mockImplementation(() => clock);
+  try {
+    const execute = vi.fn(async () => {
+      clock += 100;
+      return [];
+    });
+    const budget = {
+      acquisitionTimeoutMs: 2_000, statementTimeoutMs: 5_000, lockTimeoutMs: 2_000,
+      signal: new AbortController().signal, deadline: 1_050,
+    };
+    await expect(reserveReadStatement({ execute } as never, budget)).rejects.toBeInstanceOf(ReadBudgetExhausted);
+    expect(execute).toHaveBeenCalledOnce();
+    clock = 1_050;
+    await expect(reserveReadStatement({ execute } as never, budget)).rejects.toBeInstanceOf(ReadBudgetExhausted);
+    expect(execute).toHaveBeenCalledOnce();
+  } finally {
+    now.mockRestore();
+  }
+});
+
+it('aborts a bounded read on disconnect or deadline and releases its close listener', async () => {
+  vi.useFakeTimers();
+  try {
+    const closed = Object.assign(new EventEmitter(), { destroyed: true, writableEnded: false });
+    await expect(boundedRead(closed as unknown as Response, async (budget) => {
+      budget.signal.throwIfAborted();
+    })).rejects.toBeInstanceOf(ReadRequestCancelled);
+    expect(closed.listenerCount('close')).toBe(0);
+
+    const open = Object.assign(new EventEmitter(), { destroyed: false, writableEnded: false });
+    const expired = expect(boundedRead(open as unknown as Response, (budget) => new Promise((_, reject) => {
+      budget.signal.addEventListener('abort', () => reject(budget.signal.reason));
+    }))).rejects.toBeInstanceOf(ReadDeadlineExceeded);
+    await vi.advanceTimersByTimeAsync(8_000);
+    await expired;
+    expect(open.listenerCount('close')).toBe(0);
+  } finally {
+    vi.useRealTimers();
+  }
 });
