@@ -1836,6 +1836,10 @@ describe('issue 149 Caisse date-filter incident contract', () => {
         .get('/payments/ledger-stream?limit=25&offset=0&view=ledger')
         .expect(403)
         .expect(forbiddenBody);
+      await api(app, 'caisseStaff', incidentOrganizationId)
+        .get('/payments/ledger-stream?limit=25&offset=0')
+        .expect(403)
+        .expect(forbiddenBody);
       await api(app, 'caisseOwner', incidentOrganizationId)
         .get('/payments/ledger-stream?limit=25&offset=0')
         .expect(400);

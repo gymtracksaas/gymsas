@@ -827,10 +827,10 @@ export class FinancialReadService {
       return await this.credentialGate.withAllowedIdentityRead(user, async (tx) => {
         const { organizationId, query } = input();
         const scope = await resolveScope(tx, user.id, organizationId);
+        if ((emitWorkspace || query.view === 'ledger') && scope.role !== 'owner')
+          throw new CustomerDomainError('FORBIDDEN', 'permission_denied');
         if (emitWorkspace && query.view !== 'ledger')
           throw new CustomerDomainError('VALIDATION_ERROR');
-        if (query.view === 'ledger' && scope.role !== 'owner')
-          throw new CustomerDomainError('FORBIDDEN', 'permission_denied');
         assertCustomerPermission(
           scope,
           {
@@ -863,8 +863,9 @@ export class FinancialReadService {
             throw new CustomerDomainError('FORBIDDEN', 'permission_denied');
           await reserveReadStatement(tx, budget);
           emitWorkspace(workspace);
+        } else {
+          await reserveReadStatement(tx, budget);
         }
-        await reserveReadStatement(tx, budget);
         const collectorId = query.view === 'ledger' ? query.recordedByAuthUserId : undefined;
         const { rows, selectedCollector } = await runObservedDatabaseTransaction('payments_ledger', async () => {
           const pageRows = await runObservedDatabaseTransaction('payments_ledger_page', async () =>
