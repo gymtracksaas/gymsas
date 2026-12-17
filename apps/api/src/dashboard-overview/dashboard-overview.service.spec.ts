@@ -1,10 +1,11 @@
 import type { SQL } from 'drizzle-orm';
 import { PgDialect } from 'drizzle-orm/pg-core';
-import { afterEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import type { CredentialGateService } from '../auth/credential-gate.service.js';
 import { RbacRolloutState } from '../authorization/rbac-rollout.js';
 import * as scopeModule from '../customer-domain/scope/customer-scope.js';
+import * as workspaceModule from '../me/selected-workspace.js';
 import type { MembershipDeadlinesService } from '../membership-deadlines/membership-deadlines.service.js';
 import type { FinancialReadService } from '../payments/financial-read.service.js';
 import { setActiveTelemetryRuntime } from '../telemetry/telemetry.runtime.js';
@@ -33,9 +34,50 @@ describe('orderedDelivery', () => {
   });
 });
 
+const WORKSPACE = {
+  user: { id: 'user' },
+  organization: { id: ORGANIZATION, name: 'Atlas', role: 'owner', status: 'active', sites: [], cashPinRequired: false, hasCashPin: true },
+  organizationCount: 1,
+  platformAdmin: false,
+  announcementSummary: { total: 0, importantAnnouncement: null },
+} as const;
+
 describe('DashboardOverviewService', () => {
+  beforeEach(() => {
+    vi.spyOn(workspaceModule, 'loadSelectedWorkspace').mockResolvedValue(WORKSPACE as never);
+  });
+
   afterEach(() => {
     vi.restoreAllMocks();
+  });
+
+  it('streams the selected workspace first and refuses before headers when it is withheld', async () => {
+    vi.spyOn(scopeModule, 'resolveScope').mockResolvedValue({
+      organizationId: ORGANIZATION, role: 'owner', siteIds: [], organizationStatus: 'active', permissions: new Set(),
+    });
+    const gate = {
+      withAllowedIdentityRead: async (_user: unknown, work: (tx: unknown) => Promise<unknown>) =>
+        work({ transaction: (inner: (section: unknown) => Promise<unknown>) => inner({ execute: async () => [] }) }),
+    } as unknown as CredentialGateService;
+    const deadlines = { readPage: async () => ({ items: [], hasMore: false }) } as unknown as MembershipDeadlinesService;
+    const financial = { readSummary: async () => ({ total: 1 }) } as unknown as FinancialReadService;
+    const service = new DashboardOverviewService(gate, RbacRolloutState.disabled(), deadlines, financial);
+    const written: object[] = [];
+    const start = vi.fn();
+    await service.read({ id: 'user' }, ORGANIZATION, '/dashboard-overview', new AbortController().signal, start, async (section) => {
+      written.push(section);
+    });
+    expect(written[0]).toEqual({ workspace: WORKSPACE });
+    expect(written.map((section) => Object.keys(section)[0])).toEqual(['workspace', 'upcoming', 'expired', 'summary']);
+
+    vi.mocked(workspaceModule.loadSelectedWorkspace).mockResolvedValueOnce(null);
+    const refusedStart = vi.fn();
+    const refused: object[] = [];
+    await expect(service.read({ id: 'user' }, ORGANIZATION, '/dashboard-overview', new AbortController().signal, refusedStart, async (section) => {
+      refused.push(section);
+    })).rejects.toMatchObject({ response: { code: 'FORBIDDEN' } });
+    expect(refusedStart).not.toHaveBeenCalled();
+    expect(refused).toEqual([]);
   });
 
   it('bounds each section statement by the controller deadline and attributes degraded sections by cause', async () => {
@@ -100,7 +142,7 @@ describe('DashboardOverviewService', () => {
       advance.expired = 5_000;
       savepoints = 0;
       const degraded = await read();
-      expect(degraded).toEqual([{ upcoming: null }, { expired: null }, { summary: null }]);
+      expect(degraded).toEqual([{ workspace: WORKSPACE }, { upcoming: null }, { expired: null }, { summary: null }]);
       expect(savepoints).toBe(2);
       expect(readSummary).toHaveBeenCalledOnce();
       expect(metrics).toEqual(['dashboard_section_timeouts', 'dashboard_section_failures', 'dashboard_sections_skipped']);
@@ -173,7 +215,7 @@ describe('DashboardOverviewService', () => {
       }, 9_000);
       expect(observed).toEqual(['2000', '2000', '5000']);
       expect(statements).toEqual(['timeout 2000', 'timeout 5000']);
-      expect(written).toEqual([{ upcoming: null }, { expired: { items: [], hasMore: false } }, { summary: { total: 1 } }]);
+      expect(written).toEqual([{ workspace: WORKSPACE }, { upcoming: null }, { expired: { items: [], hasMore: false } }, { summary: { total: 1 } }]);
       expect(metrics).toEqual(['dashboard_section_failures']);
     } finally {
       setActiveTelemetryRuntime(undefined);
@@ -202,7 +244,7 @@ describe('DashboardOverviewService', () => {
         written.push(part);
       }, clock.now + 8_000);
       expect(statements).toEqual(expected);
-      expect(written).toEqual([{ upcoming: { items: [], hasMore: false } }, { expired: { items: [], hasMore: false } }, { summary }]);
+      expect(written).toEqual([{ workspace: WORKSPACE }, { upcoming: { items: [], hasMore: false } }, { expired: { items: [], hasMore: false } }, { summary }]);
       expect(metrics).toEqual(summary ? [] : ['dashboard_sections_skipped']);
     } finally {
       setActiveTelemetryRuntime(undefined);
@@ -241,7 +283,7 @@ describe('DashboardOverviewService', () => {
         written.push(part);
       }, 9_000)).rejects.toBe(reason);
       expect(metrics).toEqual([metric]);
-      expect(written).toEqual([{ upcoming: { items: [], hasMore: false } }]);
+      expect(written).toEqual([{ workspace: WORKSPACE }, { upcoming: { items: [], hasMore: false } }]);
       expect(readSummary).not.toHaveBeenCalled();
     } finally {
       setActiveTelemetryRuntime(undefined);
@@ -299,7 +341,7 @@ describe('DashboardOverviewService', () => {
       if (expectedWritten.length === 0) await expect(read).rejects.toMatchObject({ code: 'ETIMEDOUT' });
       else await read;
       expect(statements.filter((entry) => entry !== 'page')).toEqual(expected);
-      expect(written).toEqual(expectedWritten);
+      expect(written).toEqual(expectedWritten.length ? [{ workspace: WORKSPACE }, ...expectedWritten] : []);
       expect(metrics).toEqual(expectedMetrics);
     } finally {
       setActiveTelemetryRuntime(undefined);
@@ -356,10 +398,10 @@ describe('DashboardOverviewService', () => {
     });
 
     await vi.waitFor(() => expect(events).toContain('transaction-finished'));
-    expect(written).toEqual([]);
+    expect(written).toEqual(['workspace']);
     slowReader.resolve();
     await reading;
-    expect(written).toEqual(['upcoming', 'expired', 'summary']);
+    expect(written).toEqual(['workspace', 'upcoming', 'expired', 'summary']);
   });
   it('never reads or streams the cash summary for a legacy Manager', async () => {
     vi.spyOn(scopeModule, 'resolveScope').mockResolvedValue({
@@ -381,7 +423,7 @@ describe('DashboardOverviewService', () => {
       written.push(Object.keys(section)[0]!);
     });
 
-    expect(written).toEqual(['upcoming', 'expired']);
+    expect(written).toEqual(['workspace', 'upcoming', 'expired']);
     expect(readSummary).not.toHaveBeenCalled();
   });
 });

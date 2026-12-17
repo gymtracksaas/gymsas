@@ -683,8 +683,12 @@ export async function tryRequestGymtrackDeadlineCsv(
 }
 
 export type DashboardOverviewOpening =
-  | { readonly outcome: "stream"; readonly body: ReadableStream<Uint8Array<ArrayBuffer>> }
-  | { readonly outcome: "refused" }
+  | {
+    readonly outcome: "stream";
+    readonly user: NonNullable<GymtrackApiAuth["user"]>;
+    readonly body: ReadableStream<Uint8Array<ArrayBuffer>>;
+  }
+  | { readonly outcome: "refused"; readonly reason?: "unauthenticated" | "forbidden" }
   | { readonly outcome: "failed" };
 
 const OVERVIEW_REFUSED: DashboardOverviewOpening = { outcome: "refused" };
@@ -692,13 +696,15 @@ const OVERVIEW_FAILED: DashboardOverviewOpening = { outcome: "failed" };
 
 export async function requestGymtrackDashboardOverview(
   organizationId: string,
-  identity: string | Promise<string | null>,
+  identity: string | Promise<string | null> | null,
   signal?: AbortSignal,
 ): Promise<DashboardOverviewOpening> {
   const auth = await defaultResolveAuth();
   if (auth.failure === "unavailable") return OVERVIEW_FAILED;
-  const userId = auth.user?.id;
-  if (!userId || !auth.accessToken || (typeof identity === "string" && userId !== identity)) return OVERVIEW_REFUSED;
+  const user = auth.user;
+  const userId = user?.id;
+  if (!user || !userId || !auth.accessToken) return { outcome: "refused", reason: "unauthenticated" };
+  if (typeof identity === "string" && userId !== identity) return OVERVIEW_REFUSED;
 
   const timeout = AbortSignal.timeout(10_000);
   let result: GymtrackApiFetchResult;
@@ -708,14 +714,15 @@ export async function requestGymtrackDashboardOverview(
       resolveAuth: async () => auth,
     }, signal ? AbortSignal.any([signal, timeout]) : timeout);
   } catch (error) {
-    if (typeof identity !== "string" && await identity !== userId) return OVERVIEW_REFUSED;
-    if (error instanceof GymtrackApiError && (error.status === UNAUTHENTICATED_STATUS || error.status === 403)) {
-      return OVERVIEW_REFUSED;
+    if (identity !== null && typeof identity !== "string" && await identity !== userId) return OVERVIEW_REFUSED;
+    if (error instanceof GymtrackApiError && error.status === UNAUTHENTICATED_STATUS) {
+      return { outcome: "refused", reason: "unauthenticated" };
     }
+    if (error instanceof GymtrackApiError && error.status === 403) return { outcome: "refused", reason: "forbidden" };
     throw error;
   }
   const { response } = result;
-  if (typeof identity !== "string" && await identity !== userId) {
+  if (identity !== null && typeof identity !== "string" && await identity !== userId) {
     result.trace?.("stream", response.status, "cancelled");
     await response.body?.cancel().catch(() => undefined);
     return OVERVIEW_REFUSED;
@@ -726,7 +733,7 @@ export async function requestGymtrackDashboardOverview(
     return OVERVIEW_FAILED;
   }
   const body = timedStream(result);
-  return body ? { outcome: "stream", body } : OVERVIEW_FAILED;
+  return body ? { outcome: "stream", user, body } : OVERVIEW_FAILED;
 }
 
 export type PaymentLedgerOpening =

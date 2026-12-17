@@ -45,9 +45,9 @@ function serializeForm(form: HTMLFormElement | null): string {
   return params.toString();
 }
 
-export function LiveFilterForm({ children, refreshCurrentPage, ...props }: Pick<
+export function LiveFilterForm({ children, refreshCurrentPage, coalesceChangesMs, ...props }: Pick<
   ComponentProps<"form">, "children" | "className" | "aria-labelledby"
-> & { refreshCurrentPage?: boolean }) {
+> & { refreshCurrentPage?: boolean; coalesceChangesMs?: number }) {
   const router = useRouter();
   const hydrated = useSyncExternalStore(subscribeToHydration, () => true, () => false);
   const pathname = usePathname();
@@ -160,13 +160,13 @@ export function LiveFilterForm({ children, refreshCurrentPage, ...props }: Pick<
     applyNow();
   }
 
-  function scheduleApply() {
+  function scheduleApply(delayMs = TEXT_FILTER_DEBOUNCE_MS) {
     cancelDebounce();
     draftQuery.current = serializeForm(form.current);
     debounceTimer.current = setTimeout(() => {
       debounceTimer.current = null;
       apply();
-    }, TEXT_FILTER_DEBOUNCE_MS);
+    }, delayMs);
   }
 
   return (
@@ -197,6 +197,8 @@ export function LiveFilterForm({ children, refreshCurrentPage, ...props }: Pick<
           }
           if (isScheduledInput(event.target)) {
             scheduleApply();
+          } else if (coalesceChangesMs) {
+            scheduleApply(coalesceChangesMs);
           } else {
             applyNow();
           }

@@ -6,6 +6,7 @@ import type { AuthenticatedUser } from '../auth/auth-user.js';
 import { CurrentUser, CredentialGateExempt } from '../auth/auth.module.js';
 import { CustomerDomainError } from '../customer-domain/errors/customer-domain.error.js';
 import { CustomerDomainHttp } from '../customer-domain/index.js';
+import { StreamWorkspaceProjection } from '../me/selected-workspace.js';
 import { recordRequestMetric } from '../telemetry/telemetry.database.js';
 import { DASHBOARD_REQUEST_BUDGET_MS, DashboardOverviewService } from './dashboard-overview.service.js';
 
@@ -15,6 +16,7 @@ export class DashboardOverviewController {
   constructor(private readonly overview: DashboardOverviewService) {}
 
   @Get()
+  @StreamWorkspaceProjection()
   @CredentialGateExempt()
   async get(
     @CurrentUser() user: AuthenticatedUser,

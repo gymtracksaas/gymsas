@@ -76,7 +76,7 @@ export default async function PaymentsPage({ searchParams }: PageParams) {
               title="Caisse"
             />
 
-            <LiveFilterForm className="flex flex-wrap items-end gap-3 rounded-2xl border border-border bg-card p-4 sm:p-5">
+            <LiveFilterForm coalesceChangesMs={120} className="flex flex-wrap items-end gap-3 rounded-2xl border border-border bg-card p-4 sm:p-5">
               <input type="hidden" name="organization" value={organizationId} />
               <label className="flex min-w-44 flex-1 flex-col gap-1.5 text-sm font-medium sm:max-w-56" htmlFor="ledger-site">
                 Site

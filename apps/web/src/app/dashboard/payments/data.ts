@@ -83,18 +83,35 @@ type OverviewSection = "upcoming" | "expired" | "summary";
 
 const dashboardSections = channel("gymtrack.web.dashboard");
 
+export type DashboardWorkspaceResult =
+  | { ok: true; data: SelectedWorkspace }
+  | { ok: false; failure: "unauthenticated" | "forbidden" | "unavailable" };
+
 export function loadDashboardOverview(
   organizationId: string,
-  identityId: string | Promise<string | null>,
+  identityId: string | Promise<string | null> | null,
   sections: DashboardOverviewSections | Promise<DashboardOverviewSections | null>,
 ) {
   const upcoming = Promise.withResolvers<ReturnType<typeof deadlinePage> | null>();
   const expired = Promise.withResolvers<ReturnType<typeof deadlinePage> | null>();
   const summary = Promise.withResolvers<ReturnType<typeof cashSummary> | null>();
+  const workspace = Promise.withResolvers<DashboardWorkspaceResult>();
   const controller = new AbortController();
   const started = performance.now();
   const requestId = dashboardSections.hasSubscribers ? webRequestId() : Promise.resolve(undefined);
   const unsettled = new Set<OverviewSection>();
+  let wanted: DashboardOverviewSections | null | undefined;
+  const decided = Promise.resolve(sections).then((value) => {
+    wanted = value;
+    if (value?.showDeadlines) unsettled.add("upcoming").add("expired");
+    if (value?.showCash) unsettled.add("summary");
+    if (!value || (!value.showDeadlines && !value.showCash)) controller.abort();
+    return value;
+  }, () => {
+    wanted = null;
+    controller.abort();
+    return null;
+  });
 
   function report(section: OverviewSection, outcome: "ok" | "degraded" | "invalid" | "missing") {
     if (!unsettled.delete(section) || !dashboardSections.hasSubscribers) return;
@@ -112,19 +129,18 @@ export function loadDashboardOverview(
     const opening = requestGymtrackDashboardOverview(organizationId, identityId, controller.signal)
       .catch((): DashboardOverviewOpening => ({ outcome: "failed" }));
     try {
-      const wanted = await sections;
-      if (wanted?.showDeadlines) unsettled.add("upcoming").add("expired");
-      if (wanted?.showCash) unsettled.add("summary");
-      if (!wanted || (!wanted.showDeadlines && !wanted.showCash)) {
-        controller.abort();
-        const abandoned = await opening;
-        if (abandoned.outcome === "stream") await abandoned.body.cancel();
+      const opened = await opening;
+      if (opened.outcome === "refused") {
+        workspace.resolve({ ok: false, failure: opened.reason ?? "forbidden" });
+        await decided;
+        unsettled.clear();
         return;
       }
-      const { showDeadlines, showCash } = wanted;
-      const opened = await opening;
-      if (opened.outcome === "refused") unsettled.clear();
       if (opened.outcome !== "stream") return;
+      if (controller.signal.aborted) {
+        await opened.body.cancel();
+        return;
+      }
       const reader = opened.body.pipeThrough(new TextDecoderStream()).getReader();
       try {
         let pending = "";
@@ -137,9 +153,17 @@ export function loadDashboardOverview(
             const section = parseSection(line, (value) => JSON.parse(String(value)) as unknown);
             if (!section || typeof section !== "object" || Array.isArray(section)) continue;
             const data = section as Record<string, unknown>;
-            if (showDeadlines && "upcoming" in data) settle("upcoming", upcoming, data.upcoming, deadlinePage);
-            if (showDeadlines && "expired" in data) settle("expired", expired, data.expired, deadlinePage);
-            if (showCash && "summary" in data) settle("summary", summary, data.summary, cashSummary);
+            if ("workspace" in data) {
+              const selected = normalizeSelectedWorkspace(data.workspace, opened.user, organizationId);
+              workspace.resolve(selected ? { ok: true, data: selected } : { ok: false, failure: "unavailable" });
+              continue;
+            }
+            workspace.resolve({ ok: false, failure: "unavailable" });
+            const current = wanted === undefined ? await decided : wanted;
+            if (!current) return;
+            if (current.showDeadlines && "upcoming" in data) settle("upcoming", upcoming, data.upcoming, deadlinePage);
+            if (current.showDeadlines && "expired" in data) settle("expired", expired, data.expired, deadlinePage);
+            if (current.showCash && "summary" in data) settle("summary", summary, data.summary, cashSummary);
           }
         }
       } finally {
@@ -148,6 +172,8 @@ export function loadDashboardOverview(
     } catch {
       return;
     } finally {
+      workspace.resolve({ ok: false, failure: "unavailable" });
+      await decided;
       for (const section of [...unsettled]) report(section, "missing");
       upcoming.resolve(null);
       expired.resolve(null);
@@ -156,7 +182,7 @@ export function loadDashboardOverview(
   }
 
   void read();
-  return { upcoming: upcoming.promise, expired: expired.promise, summary: summary.promise };
+  return { upcoming: upcoming.promise, expired: expired.promise, summary: summary.promise, workspace: workspace.promise };
 }
 
 export type LedgerCollectorResult =

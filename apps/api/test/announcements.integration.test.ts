@@ -1,7 +1,10 @@
 import { AdminAuditService } from '../src/admin-provisioning/admin-audit.service.js';
 import { AnnouncementManagementController } from '../src/announcements/announcement-management.controller.js';
+import { announcementSummaryProjection } from '../src/announcements/announcement-summary.js';
 import { AnnouncementsController } from '../src/announcements/announcements.module.js';
+import { RbacRolloutState } from '../src/authorization/rbac-rollout.js';
 import { CredentialGateService } from '../src/auth/credential-gate.service.js';
+import { loadSelectedWorkspace } from '../src/me/selected-workspace.js';
 import { sql } from 'drizzle-orm';
 import { customerFixture, expectDatabaseCode, id, startCustomerPostgres } from './support/customer-postgres-harness.js';
 
@@ -149,4 +152,49 @@ it('limits targeted publications to current assignments and excludes expired row
   expect(page.items.every(item => item.priority === 'normal')).toBe(true);
   expect(page.importantAnnouncement).toMatchObject({ id: older.id });
   expect(await feed.count(manager, atlas)).toMatchObject({ total: 22, importantAnnouncement: { id: older.id } });
+});
+
+it('projects the same bell summary in the selected workspace as the count route', async () => {
+  const { atlas, atlasOwner, atlasManager, atlasOne, atlasTwo, suspendedOwner, suspendedOrg } = customerFixture;
+  const { admin, database, close } = await startCustomerPostgres();
+  onTestFinished(close);
+  const gate = new CredentialGateService(database);
+  const management = new AnnouncementManagementController(database, gate, new AdminAuditService());
+  const feed = new AnnouncementsController(gate);
+  const owner = { id: atlasOwner };
+  const manager = { id: atlasManager };
+  await management.publish(owner, atlas, { title: 'All', body: 'Everyone', priority: 'normal' }, id(120));
+  const targeted = await management.publish(owner, atlas,
+    { title: 'Two', body: 'Site two', priority: 'important', siteIds: [atlasTwo], expiresAt: '2099-01-01T00:00:00.000Z' }, id(121));
+  const workspace = (identity: string, organization: string) => database.withIdentity(identity, async (tx) => {
+    const loaded = await loadSelectedWorkspace(tx, { id: identity }, organization, RbacRolloutState.disabled());
+    return loaded?.announcementSummary ?? null;
+  });
+  const ownerSummary = await workspace(atlasOwner, atlas);
+  expect(ownerSummary).toEqual(await feed.count(owner, atlas));
+  expect(ownerSummary).toMatchObject({ total: 2, importantAnnouncement: { id: targeted.id }, refreshAfterMs: expect.any(Number) });
+  const managerSummary = await workspace(atlasManager, atlas);
+  expect(managerSummary).toEqual(await feed.count(manager, atlas));
+  expect(managerSummary).toEqual({ total: 1, importantAnnouncement: null });
+  await admin`INSERT INTO app.site_assignments(organization_id, staff_membership_id, site_id)
+    VALUES (${atlas}, ${id(33)}, ${atlasTwo})`;
+  expect(await workspace(atlasManager, atlas)).toEqual(await feed.count(manager, atlas));
+  expect(await workspace(atlasManager, atlas)).toMatchObject({ total: 2, importantAnnouncement: { id: targeted.id } });
+  const customUser = id(122);
+  await admin`INSERT INTO auth.users (id) VALUES (${customUser})`;
+  await admin`INSERT INTO app.staff_roles(id, organization_id, name) VALUES (${id(123)}, ${atlas}, 'Desk')`;
+  await admin`INSERT INTO app.staff_memberships(id, organization_id, auth_user_id, role, custom_role_id)
+    VALUES (${id(124)}, ${atlas}, ${customUser}, NULL, ${id(123)})`;
+  await admin`INSERT INTO app.site_assignments(organization_id, staff_membership_id, site_id)
+    VALUES (${atlas}, ${id(124)}, ${atlasOne})`;
+  await expect(feed.count({ id: customUser }, atlas)).rejects.toMatchObject({ status: 403 });
+  const customRows = await database.withIdentity(customUser, (tx) => tx.execute(sql`
+    SELECT ${announcementSummaryProjection(customUser, atlas)} AS summary`));
+  expect(customRows[0]?.['summary']).toBeNull();
+  await expect(feed.count({ id: suspendedOwner }, suspendedOrg)).rejects.toThrow();
+  expect(await workspace(suspendedOwner, suspendedOrg)).toBeNull();
+  await admin`UPDATE app.staff_memberships SET revoked_at = now() WHERE id = ${id(33)}`;
+  const revokedRows = await database.withIdentity(atlasManager, (tx) => tx.execute(sql`
+    SELECT ${announcementSummaryProjection(atlasManager, atlas)} AS summary`));
+  expect(revokedRows[0]?.['summary']).toBeNull();
 });

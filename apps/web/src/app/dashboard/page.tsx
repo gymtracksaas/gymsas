@@ -32,6 +32,7 @@ import { CashSetupPrompt } from "./deadlines/cash-setup-prompt";
 import { canCollectCash, canReadCashSummary, canRegisterAndCollect, canViewDeadlines, cashSetupNeeded } from "./deadlines/contracts";
 import { validUuid } from "./members/contracts";
 import { loadDashboardOverview, type DashboardOverviewSections } from "./payments/data";
+import type { MeContextOrganization, SelectedWorkspace, WorkspaceAnnouncementSummary } from "@/lib/api/me-context";
 
 /** Certified outage headline. A service problem is never phrased as no access. */
 const DASHBOARD_SERVICE_PROBLEM_TITLE = "Dashboard is temporarily unavailable";
@@ -63,19 +64,40 @@ async function renderDashboard({
   const directLogin = params.entry === "login";
   const requested = typeof params.organization === "string" ? params.organization : undefined;
   const earlyOrganization = !directLogin && validUuid(requested) ? requested.toLowerCase() : null;
-  const decision = Promise.withResolvers<{ identityId: string; sections: DashboardOverviewSections } | null>();
-  const early = earlyOrganization
-    ? loadDashboardOverview(
-      earlyOrganization,
-      decision.promise.then((value) => value?.identityId ?? null),
-      decision.promise.then((value) => value?.sections ?? null),
-    )
-    : null;
+  if (!earlyOrganization) return renderWorkspace(params, directLogin, null);
+  const decision = Promise.withResolvers<DashboardOverviewSections | null>();
+  const overview = loadDashboardOverview(earlyOrganization, null, decision.promise);
   try {
-    return await renderWorkspace(params, directLogin, early && earlyOrganization ? { organizationId: earlyOrganization, overview: early, decide: decision.resolve } : null);
+    const opened = await overview.workspace;
+    if (opened.ok && streamedWorkspaceIsSufficient(opened.data)) {
+      const { organization, user, organizationCount, platformAdmin, announcementSummary } = opened.data;
+      decision.resolve({ showCash: canReadCashSummary(organization), showDeadlines: canViewDeadlines(organization) });
+      return await renderReadyWorkspace({
+        organization,
+        signedInEmail: user.email,
+        organizationCount,
+        platformAdmin,
+        identityId: user.id,
+        announcementSummary,
+        directLogin: false,
+        overview,
+      });
+    }
+    const streamedIdentity = opened.ok ? opened.data.user.id : null;
+    return await renderWorkspace(params, directLogin, streamedIdentity === null ? null : {
+      organizationId: earlyOrganization,
+      identityId: streamedIdentity,
+      overview,
+      decide: decision.resolve,
+    });
   } finally {
     decision.resolve(null);
   }
+}
+
+function streamedWorkspaceIsSufficient(workspace: SelectedWorkspace): boolean {
+  const { organization } = workspace;
+  return workspace.organizationCount === 1 && !(organization.role === "owner" && organization.status === "provisioning");
 }
 
 async function renderWorkspace(
@@ -83,8 +105,9 @@ async function renderWorkspace(
   directLogin: boolean,
   early: {
     organizationId: string;
+    identityId: string;
     overview: ReturnType<typeof loadDashboardOverview>;
-    decide: (value: { identityId: string; sections: DashboardOverviewSections }) => void;
+    decide: (sections: DashboardOverviewSections) => void;
   } | null,
 ) {
   const result = await getWorkspaceBootstrap(directLogin);
@@ -127,15 +150,48 @@ async function renderWorkspace(
     redirect("/dashboard");
   }
   const organization = selection.organization;
+  const identityId = result.context.user.id;
+  const reusable = early && early.identityId === identityId && early.organizationId === organization.id.toLowerCase();
+  if (reusable) early.decide({ showCash: canReadCashSummary(organization), showDeadlines: canViewDeadlines(organization) });
+  return renderReadyWorkspace({
+    organization,
+    signedInEmail: result.context.user.email,
+    organizationCount: result.context.organizations.length,
+    platformAdmin: result.context.platformAdmin,
+    identityId,
+    directLogin,
+    overview: reusable ? early.overview : undefined,
+  });
+}
+
+async function renderReadyWorkspace({
+  organization,
+  signedInEmail,
+  organizationCount,
+  platformAdmin,
+  identityId,
+  announcementSummary,
+  directLogin,
+  overview: startedOverview,
+}: {
+  organization: MeContextOrganization;
+  signedInEmail: string | null;
+  organizationCount: number;
+  platformAdmin: boolean;
+  identityId: string;
+  announcementSummary?: WorkspaceAnnouncementSummary | null;
+  directLogin: boolean;
+  overview?: ReturnType<typeof loadDashboardOverview>;
+}) {
   // Never redirect the whole workspace for an empty operational site list.
   // Its meaning depends on the selected organization's lifecycle and role;
   // shared staff-shell presentation describes the correct state.
 
   const view = dashboardViewFor({
     organization,
-    signedInEmail: result.context.user.email,
-    organizationCount: result.context.organizations.length,
-    platformAdmin: result.context.platformAdmin,
+    signedInEmail,
+    organizationCount,
+    platformAdmin,
   });
   const sites = view.sites;
 
@@ -150,10 +206,7 @@ async function renderWorkspace(
   const showDeadlines = canViewDeadlines(organization);
   const sessionRevision = (await cookies()).get(SESSION_REVISION_COOKIE)?.value ?? null;
   const organizationId = organization.id;
-  const identityId = result.context.user.id;
   const widgetOptions = { organizationId, identityId, showCash, showDeadlines, ledgerHref };
-  const startedOverview = early?.organizationId === organizationId.toLowerCase() ? early.overview : undefined;
-  if (startedOverview && early) early.decide({ identityId, sections: { showCash, showDeadlines } });
   async function openOverview() {
     "use server";
     return dashboardWidgets(widgetOptions);
@@ -169,6 +222,7 @@ async function renderWorkspace(
       signedInEmail={view.signedInEmail}
       organizationCount={view.organizationCount}
       showSwitchOrganization={view.organizationCount > 1}
+      announcementSummary={announcementSummary}
     >
       <main className="min-w-0">
         <div className={DASHBOARD_CONTAINER}>

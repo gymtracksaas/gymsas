@@ -77,7 +77,15 @@ test("same-organization re-registration can preserve the sidebar without ignorin
     { signedInEmail: null },
     { organizationCount: 2 },
     { showSwitchOrganization: true },
+    { announcementSummary: null },
+    { announcementSummary: { total: 1, important: null, refreshAfterMs: null } },
   ]) {
     assert.equal(sameWorkspaceProjection(projection, { ...projection, ...patch }), false);
   }
+  const seeded = { ...projection, announcementSummary: { total: 1, important: null, refreshAfterMs: null } };
+  assert.equal(sameWorkspaceProjection(seeded, { ...seeded, announcementSummary: { total: 1, important: null, refreshAfterMs: 500 } }), true);
+  assert.equal(sameWorkspaceProjection(seeded, {
+    ...seeded,
+    announcementSummary: { total: 1, important: { id: "a", priority: "important", title: "T", body: "B", publishedAt: "2026-12-17T08:00:00Z" }, refreshAfterMs: null },
+  }), false);
 });

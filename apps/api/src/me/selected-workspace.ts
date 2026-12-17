@@ -11,6 +11,11 @@ import { sql } from 'drizzle-orm';
 import type { Request, Response } from 'express';
 import { Observable, map } from 'rxjs';
 
+import {
+  announcementSummaryProjection,
+  workspaceAnnouncementSummary,
+  type AnnouncementSummary,
+} from '../announcements/announcement-summary.js';
 import type { AuthenticatedUser } from '../auth/auth-user.js';
 import { RbacRolloutState } from '../authorization/rbac-rollout.js';
 import type { DatabaseTransaction } from '../database/database.service.js';
@@ -37,6 +42,7 @@ export type SelectedWorkspace = {
   organization: ContextOrganization;
   organizationCount: number;
   platformAdmin: boolean;
+  announcementSummary: AnnouncementSummary | null;
 };
 
 type WorkspaceCapture = {
@@ -81,10 +87,11 @@ export async function loadSelectedWorkspace(
   rollout: RbacRolloutState,
 ): Promise<SelectedWorkspace | null> {
   const [row] = await runObservedDatabaseTransaction('selected_workspace', () =>
-    tx.execute<Pick<ContextRow, 'platformAdmin' | 'memberships'> & { organizationCount: number }>(sql`
+    tx.execute<Pick<ContextRow, 'platformAdmin' | 'memberships'> & { organizationCount: number; announcementSummary: unknown }>(sql`
       SELECT ${platformAdminEligibility(user.id)} AS "platformAdmin",
         ${visibleMembershipCount(user.id, rollout)} AS "organizationCount",
-        ${membershipProjection(user.id, rollout, organizationId)} AS memberships
+        ${membershipProjection(user.id, rollout, organizationId)} AS memberships,
+        ${announcementSummaryProjection(user.id, organizationId)} AS "announcementSummary"
     `),
   );
   const [organization] = row ? contextOrganizations(row.memberships, rollout) : [];
@@ -94,6 +101,7 @@ export async function loadSelectedWorkspace(
     organization,
     organizationCount: Math.max(1, Number(row.organizationCount) || 1),
     platformAdmin: row.platformAdmin === true,
+    announcementSummary: workspaceAnnouncementSummary(row.announcementSummary),
   };
 }
 

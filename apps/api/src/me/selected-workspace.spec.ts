@@ -5,7 +5,7 @@ import { describe, expect, it } from 'vitest';
 import { RbacRolloutState } from '../authorization/rbac-rollout.js';
 import type { DatabaseTransaction } from '../database/database.service.js';
 import { completeIdentityRead } from '../database/read-completion.js';
-import { noteSelectedWorkspace, SelectedWorkspaceInterceptor, StreamWorkspaceProjection } from './selected-workspace.js';
+import { loadSelectedWorkspace, noteSelectedWorkspace, SelectedWorkspaceInterceptor, StreamWorkspaceProjection } from './selected-workspace.js';
 
 const USER = '00000000-0000-4000-8000-000000000011';
 const ORG_A = '00000000-0000-4000-8000-000000000001';
@@ -30,9 +30,10 @@ async function authorizedRead(tx: DatabaseTransaction, organizationId: string, a
   await completeIdentityRead(tx);
 }
 
-function txReturning(organizationId: string, statements: string[] = []) {
+function txReturning(organizationId: string, statements: string[] = [], announcementSummary: unknown = null) {
   return {
     execute: async () => { statements.push(organizationId); return [{
+      announcementSummary,
       platformAdmin: false,
       organizationCount: 2,
       memberships: [{
@@ -128,5 +129,32 @@ describe('SelectedWorkspaceInterceptor', () => {
     const body = await firstValueFrom(interceptor.intercept(context, handler));
     expect(statements).toEqual([ORG_A]);
     expect(body).toMatchObject({ workspace: { organization: { id: ORG_A } } });
+  });
+});
+
+describe('loadSelectedWorkspace announcement summary', () => {
+  const important = { id: '00000000-0000-4000-8000-000000000031', title: 'Closed', body: 'Friday', publishedAt: '2026-12-17T08:00:00+00:00', priority: 'important' };
+
+  it('projects the bell summary from the same workspace statement', async () => {
+    const statements: string[] = [];
+    const workspace = await loadSelectedWorkspace(
+      txReturning(ORG_A, statements, { total: 3, delay: 1500.2, importantAnnouncement: important }),
+      { id: USER }, ORG_A, RbacRolloutState.disabled(),
+    );
+    expect(statements).toHaveLength(1);
+    expect(workspace?.announcementSummary).toEqual({ total: 3, importantAnnouncement: important, refreshAfterMs: 1501 });
+  });
+
+  it('omits the refresh hint when nothing expires and drops a malformed important announcement', async () => {
+    const workspace = await loadSelectedWorkspace(
+      txReturning(ORG_A, [], { total: 1, delay: null, importantAnnouncement: { ...important, priority: 'normal' } }),
+      { id: USER }, ORG_A, RbacRolloutState.disabled(),
+    );
+    expect(workspace?.announcementSummary).toEqual({ total: 1, importantAnnouncement: null });
+  });
+
+  it('returns no summary when the database withholds it for a custom role or inactive organization', async () => {
+    const workspace = await loadSelectedWorkspace(txReturning(ORG_A), { id: USER }, ORG_A, RbacRolloutState.disabled());
+    expect(workspace?.announcementSummary).toBeNull();
   });
 });

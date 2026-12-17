@@ -11,6 +11,7 @@ import { CustomerDomainHttp } from '../customer-domain/index.js';
 import { CustomerDomainError } from '../customer-domain/errors/customer-domain.error.js';
 import { readCustomerScope, type CustomerScope } from '../customer-domain/scope/customer-scope.js';
 import { announcements } from '../database/schema/announcements.schema.js';
+import { announcementSummary } from './announcement-summary.js';
 
 const summaryFields = {
   total: sql<number>`count(*) over()`.mapWith(Number),
@@ -21,14 +22,6 @@ const summaryFields = {
       'publishedAt', ${announcements.publishedAt}, 'priority', ${announcements.priority}
     ) END) OVER (ORDER BY (${announcements.priority} = 'important') DESC, ${announcements.publishedAt} DESC, ${announcements.id} DESC)`,
 };
-
-function summary(row?: { total: number; delay: number | null; importantAnnouncement: unknown }) {
-  return {
-    total: row?.total ?? 0,
-    importantAnnouncement: row?.importantAnnouncement ?? null,
-    ...(row?.delay == null ? {} : { refreshAfterMs: Math.max(1, Math.ceil(row.delay)) }),
-  };
-}
 
 function activeIn(scope: CustomerScope) {
   const assigned = scope.siteIds.length ? sql`EXISTS (
@@ -54,7 +47,7 @@ export class AnnouncementsController {
       readCustomerScope(tx, user, { organizationHeader, resource: 'announcements' }, async (db, scope) => {
         if (scope.organizationStatus !== 'active') throw new CustomerDomainError('ORGANIZATION_NOT_ACTIVE');
         const [row] = await db.select(summaryFields).from(announcements).where(activeIn(scope)).limit(1);
-        return summary(row);
+        return announcementSummary(row);
       }));
   }
 
@@ -70,7 +63,7 @@ export class AnnouncementsController {
           .where(activeIn(scope))
           .orderBy(desc(publishedAt), desc(id)).limit(20);
         return {
-          ...summary(rows[0]),
+          ...announcementSummary(rows[0]),
           items: rows.map((row) => ({
             id: row.id, priority: row.priority, title: row.title, body: row.body, publishedAt: row.publishedAt.toISOString(),
           })),

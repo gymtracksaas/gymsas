@@ -1,4 +1,4 @@
-import type { StaffRole } from "@/lib/api/me-context";
+import type { StaffRole, WorkspaceAnnouncementSummary } from "@/lib/api/me-context";
 
 export type DashboardNavKey =
   | "dashboard"
@@ -40,6 +40,7 @@ export interface WorkspaceProjection {
   readonly signedInEmail: string | null;
   readonly organizationCount?: number;
   readonly showSwitchOrganization: boolean;
+  readonly announcementSummary?: WorkspaceAnnouncementSummary | null;
 }
 
 export function sameWorkspaceProjection(
@@ -55,7 +56,10 @@ export function sameWorkspaceProjection(
     && previous.customRoleName === next.customRoleName
     && previous.signedInEmail === next.signedInEmail
     && previous.organizationCount === next.organizationCount
-    && previous.showSwitchOrganization === next.showSwitchOrganization;
+    && previous.showSwitchOrganization === next.showSwitchOrganization
+    && previous.announcementSummary?.total === next.announcementSummary?.total
+    && previous.announcementSummary?.important?.id === next.announcementSummary?.important?.id
+    && (previous.announcementSummary === null) === (next.announcementSummary === null);
 }
 
 export function matchesWorkspaceSelection(

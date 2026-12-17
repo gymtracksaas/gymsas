@@ -665,8 +665,9 @@ paths:
         Reads the first six upcoming and expired deadlines and the cash summary
         for the verified organization and assigned sites. Each section uses the
         permissions of its standalone route. After credential and scope checks
-        succeed, the response streams one JSON object per newline, with deadline
-        sections before summary. Unauthorized sections are omitted. A null
+        succeed, the response streams one JSON object per newline: first the
+        selected workspace (the same projection as a workspace-wrapped read),
+        then deadline sections before summary. Unauthorized sections are omitted. A null
         value indicates that the section query failed independently. The
         server may terminate an open stream if the request deadline expires.
       responses:
@@ -914,6 +915,14 @@ components:
         organization: { $ref: "#/components/schemas/WorkspaceOrganization" }
         organizationCount: { type: integer, minimum: 1 }
         platformAdmin: { type: boolean }
+        announcementSummary:
+          description: >-
+            Same body as GET /announcements/count, computed in the same
+            statement as the workspace. null when that route would refuse the
+            caller (custom role or organization not active).
+          oneOf:
+            - $ref: "#/components/schemas/AnnouncementCount"
+            - { type: "null" }
     WorkspaceOrganization:
       type: object
       additionalProperties: false
@@ -950,6 +959,7 @@ components:
       minProperties: 1
       maxProperties: 1
       properties:
+        workspace: { $ref: "#/components/schemas/SelectedWorkspace" }
         upcoming:
           oneOf:
             - $ref: "#/components/schemas/MembershipDeadlinePage"

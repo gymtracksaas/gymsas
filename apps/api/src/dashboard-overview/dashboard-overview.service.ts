@@ -4,6 +4,7 @@ import { sql } from 'drizzle-orm';
 import type { AuthenticatedUser } from '../auth/auth-user.js';
 import { CredentialGateService } from '../auth/credential-gate.service.js';
 import { RbacRolloutState } from '../authorization/rbac-rollout.js';
+import { CustomerDomainError } from '../customer-domain/errors/customer-domain.error.js';
 import { queryRecord, rawCustomerQuery } from '../customer-domain/index.js';
 import { isCustomerPermissionEffective, resolveScope } from '../customer-domain/scope/customer-scope.js';
 import { organizationHeader } from '../customer-domain/validation/scalars.js';
@@ -13,6 +14,7 @@ import {
   deadlinePermission,
   MembershipDeadlinesService,
 } from '../membership-deadlines/membership-deadlines.service.js';
+import { loadSelectedWorkspace } from '../me/selected-workspace.js';
 import { cashSummaryPermission, FinancialReadService } from '../payments/financial-read.service.js';
 import { isDatabaseTimeout, recordRequestMetric, runObservedDatabaseTransaction } from '../telemetry/telemetry.database.js';
 
@@ -60,9 +62,13 @@ export class DashboardOverviewService {
       const canReadDeadlines = isCustomerPermissionEffective(scope, deadlinePermission, this.rbacRollout)
         && isCustomerPermissionEffective(scope, deadlineMemberPermission, this.rbacRollout);
       const canReadCash = isCustomerPermissionEffective(scope, cashSummaryPermission, this.rbacRollout);
+      const workspace = await runObservedDatabaseTransaction('dashboard_workspace', () =>
+        loadSelectedWorkspace(tx, user, scope.organizationId, this.rbacRollout));
+      if (!workspace) throw new CustomerDomainError('FORBIDDEN', 'organization_denied');
 
       signal.throwIfAborted();
       start();
+      delivery.push({ workspace });
       const timeout: SectionTimeoutState = { effectiveMs: initialTimeoutMs };
       if (canReadDeadlines) {
         const upcoming = await readSection(tx, signal, deadline, timeout, 'dashboard_upcoming', (section) => this.deadlines.readPage(section, scope, { view: 'upcoming' }, deadlinePage));

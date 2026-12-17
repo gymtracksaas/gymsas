@@ -98,12 +98,12 @@ describe('selected-workspace projection on customer reads', () => {
   });
 
   it.each([
-    { token: 'owner', organizationId: atlas },
-    { token: 'manager', organizationId: atlas },
-    { token: 'manager', organizationId: customerFixture.rif },
-    { token: 'restricted', organizationId: atlas },
-    { token: 'suspendedOwner', organizationId: customerFixture.suspendedOrg },
-  ])('wraps the same $token read for $organizationId with the workspace that /v1/me/context reports', async ({ token, organizationId }) => {
+    { token: 'owner', organizationId: atlas, announcementSummary: { total: 0, importantAnnouncement: null } },
+    { token: 'manager', organizationId: atlas, announcementSummary: { total: 0, importantAnnouncement: null } },
+    { token: 'manager', organizationId: customerFixture.rif, announcementSummary: { total: 0, importantAnnouncement: null } },
+    { token: 'restricted', organizationId: atlas, announcementSummary: null },
+    { token: 'suspendedOwner', organizationId: customerFixture.suspendedOrg, announcementSummary: null },
+  ])('wraps the same $token read for $organizationId with the workspace that /v1/me/context reports', async ({ token, organizationId, announcementSummary }) => {
     const plain = await api(token, false, organizationId).get('/members?limit=5&offset=0');
     expect(plain.status).toBe(200);
     const projected = await api(token, true, organizationId).get('/members?limit=5&offset=0');
@@ -119,6 +119,7 @@ describe('selected-workspace projection on customer reads', () => {
       organization: expected,
       organizationCount: context.organizations.length,
       platformAdmin: context.platformAdmin,
+      announcementSummary,
     });
   });
 

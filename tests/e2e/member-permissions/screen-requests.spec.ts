@@ -113,31 +113,31 @@ test("each staff screen stays inside its request budget", async ({ page, accepta
   await signIn(page, owner);
   await expect.poll(() => completions.some(({ path }) => pathOnly(path) === "/dashboard-overview"), { timeout: 30_000 }).toBe(true);
 
-  const screens: { path: string; heading: string | RegExp; budget: string[] }[] = [
+  const screens: { path: string; heading: string | RegExp; budget: string[]; bell?: 0 }[] = [
     { path: "/dashboard/members", heading: "Members", budget: ["GET /members"] },
     { path: `/dashboard/members/${memberId}`, heading: `Budget${stamp} Member`, budget: ["GET /members/:id", "GET /memberships"] },
     { path: `/dashboard/members/${memberId}/edit`, heading: "Edit member", budget: ["GET /members/:id"] },
     { path: "/dashboard/members/register", heading: "Register a member & collect cash", budget: ["GET /membership-plans"] },
-    { path: "/dashboard/plans", heading: "Membership plans", budget: ["GET /membership-plans"] },
+    { path: "/dashboard/plans", heading: "Membership plans", budget: ["GET /membership-plans"], bell: 0 },
     { path: `/dashboard/plans/${planId}`, heading: `Budget ${stamp}`, budget: ["GET /membership-plans/:id"] },
     { path: `/dashboard/plans/${planId}/edit`, heading: "Edit membership plan", budget: ["GET /membership-plans/:id"] },
-    { path: "/dashboard/memberships", heading: "Memberships", budget: ["GET /memberships"] },
+    { path: "/dashboard/memberships", heading: "Memberships", budget: ["GET /memberships"], bell: 0 },
     { path: `/dashboard/memberships/${membershipId}`, heading: "Membership details", budget: ["GET /memberships/:id", "GET /membership-periods"] },
-    { path: "/dashboard/payments", heading: "Caisse", budget: ["GET /payments/ledger-stream"] },
-    { path: `/dashboard/payments?recordedByAuthUserId=${owner.userId}`, heading: "Caisse", budget: ["GET /payments/ledger-stream"] },
-    { path: `/dashboard/payments?recordedByAuthUserId=${owner.userId}&receivedFrom=2099-01-01`, heading: "Caisse", budget: ["GET /payments/ledger-stream"] },
-    { path: "/dashboard/deadlines", heading: "Échéances", budget: ["GET /membership-deadlines"] },
-    { path: "/dashboard/staff", heading: "Staff", budget: ["GET /staff", "GET /staff-roles"] },
+    { path: "/dashboard/payments", heading: "Caisse", budget: ["GET /payments/ledger-stream"], bell: 0 },
+    { path: `/dashboard/payments?recordedByAuthUserId=${owner.userId}`, heading: "Caisse", budget: ["GET /payments/ledger-stream"], bell: 0 },
+    { path: `/dashboard/payments?recordedByAuthUserId=${owner.userId}&receivedFrom=2099-01-01`, heading: "Caisse", budget: ["GET /payments/ledger-stream"], bell: 0 },
+    { path: "/dashboard/deadlines", heading: "Échéances", budget: ["GET /membership-deadlines"], bell: 0 },
+    { path: "/dashboard/staff", heading: "Staff", budget: ["GET /staff", "GET /staff-roles"], bell: 0 },
     { path: "/dashboard/roles", heading: "Roles", budget: ["GET /staff-roles"] },
     { path: "/dashboard/roles/new", heading: "Create a role", budget: ["GET /staff-roles/permissions"] },
-    { path: "/dashboard/sites", heading: "Sites", budget: ["GET /sites"] },
+    { path: "/dashboard/sites", heading: "Sites", budget: ["GET /sites"], bell: 0 },
   ];
 
   const measurements: Measurement[] = [];
   await settled(completions);
   for (let pass = 0; pass < PASSES; pass += 1) {
     for (const screen of screens) {
-      const { calls, visibleMs } = await measure(completions, page, screen.path, screen.heading, "/announcements/count", ...screen.budget.map(label => label.split(" ", 2)[1]!));
+      const { calls, visibleMs } = await measure(completions, page, screen.path, screen.heading, ...screen.budget.map(label => label.split(" ", 2)[1]!));
       const labels = calls.map(({ method, path }) => `${method} ${pathOnly(path)}`);
       const contextCalls = calls.filter(({ path }) => path.startsWith(CONTEXT)).length;
       measurements.push({ screen: pathOnly(screen.path), pass, navigation: "document", calls: labels, contextCalls, elapsedMs: visibleMs });
@@ -147,7 +147,8 @@ test("each staff screen stays inside its request budget", async ({ page, accepta
         expect(labels.filter((label) => label === expected), `${screen.path} reads ${expected} once`).toHaveLength(1);
       }
       const feedReads = labels.filter(label => label === "GET /announcements/count");
-      expect(feedReads, "one shared bell badge per document").toHaveLength(1);
+      if (screen.bell === 0) expect(feedReads, `${screen.path} seeds the bell badge from its workspace projection`).toHaveLength(0);
+      else expect(feedReads.length, "at most one shared bell badge per document").toBeLessThanOrEqual(1);
       expect(labels.filter(label => label === "GET /announcements"), "no idle full-feed read").toHaveLength(0);
       expect(labels.length - feedReads.length, `${screen.path} stays inside its request budget: ${labels.join(", ")}`).toBeLessThanOrEqual(screen.budget.length);
     }
@@ -156,9 +157,7 @@ test("each staff screen stays inside its request budget", async ({ page, accepta
     const { calls: dashboardCalls, visibleMs } = await measure(completions, page, "/dashboard", owner.organizationName!, "/dashboard-overview");
     const dashboardEvents = events.slice(eventStart);
     const overviewStarted = dashboardEvents.findIndex(({ phase, path }) => phase === "start" && pathOnly(path) === "/dashboard-overview");
-    const contextEnded = dashboardEvents.findIndex(({ phase, path }) => phase === "end" && path.startsWith(CONTEXT));
     expect(overviewStarted, "the dashboard overview starts").toBeGreaterThanOrEqual(0);
-    expect(overviewStarted, "the dashboard overview starts before the context read finishes").toBeLessThan(contextEnded);
     measurements.push({
       screen: "/dashboard",
       pass,
@@ -167,7 +166,8 @@ test("each staff screen stays inside its request budget", async ({ page, accepta
       contextCalls: dashboardCalls.filter(({ path }) => path.startsWith(CONTEXT)).length,
       elapsedMs: visibleMs,
     });
-    expect(dashboardCalls.filter(({ path }) => path.startsWith(CONTEXT)), "the dashboard entry reads context once").toHaveLength(1);
+    expect(dashboardCalls.filter(({ path }) => path.startsWith(CONTEXT)), "a single-gym scoped dashboard takes its workspace from the overview stream").toHaveLength(0);
+    expect(dashboardCalls.filter(({ path }) => pathOnly(path) === "/announcements/count"), "the dashboard seeds the bell badge from the streamed workspace").toHaveLength(0);
     expect(dashboardCalls.filter(({ path }) => pathOnly(path) === "/dashboard-overview"), "the dashboard streams one overview").toHaveLength(1);
   }
 

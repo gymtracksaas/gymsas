@@ -2,7 +2,7 @@
 
 import { Bell, Megaphone, X } from "lucide-react";
 import { Popover } from "radix-ui";
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useEffectEvent, useRef, useState } from "react";
 import { subscribeAnnouncementChanges } from "@/lib/announcements/refresh";
 import { currentSessionRevision, observeSessionRevision, STALE_ATTRIBUTE } from "@/lib/auth/session-revision";
 import { Button } from "@/components/ui/button";
@@ -22,6 +22,8 @@ export function useNotifications(workspace: WorkspaceProjection | null) {
   const [result, setResult] = useState<{ context: string; summary: Count; feed?: Feed }>();
   const nextRefresh = useRef<{ context: string; at: number } | null>(null);
   const countRequest = useRef<{ context: string; pending: Promise<Count> } | null>(null);
+  const seeded = useRef<string | null>(null);
+  const initialSummary = useEffectEvent(() => workspace?.announcementSummary);
   const active = invalidated !== context;
   const requested = active && opened === context;
   if (result && (!active || result.context !== context)) setResult(undefined);
@@ -124,9 +126,19 @@ export function useNotifications(workspace: WorkspaceProjection | null) {
     const stopSession = observeSessionRevision(authorized);
     const stopChanges = subscribeAnnouncementChanges(restart);
     document.addEventListener("visibilitychange", restart);
+    const initial = initialSummary();
     if (document.visibilityState === "visible" && authorized()) {
-      const delay = !requested && nextRefresh.current ? Math.max(0, nextRefresh.current.at - Date.now()) : 0;
-      timer = window.setTimeout(refresh, delay);
+      if (!requested && !nextRefresh.current && initial !== undefined && seeded.current !== context) {
+        seeded.current = context;
+        if (initial === null) setInvalidated(context);
+        else {
+          setResult({ context, summary: initial, feed: undefined });
+          schedule(initial);
+        }
+      } else {
+        const delay = !requested && nextRefresh.current ? Math.max(0, nextRefresh.current.at - Date.now()) : 0;
+        timer = window.setTimeout(refresh, delay);
+      }
     }
     return () => {
       cancel();

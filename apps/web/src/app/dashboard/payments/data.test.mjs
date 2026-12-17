@@ -509,6 +509,39 @@ test("an owner fetches all three sections with one overview request", async () =
   assert.equal(dispatched("/membership-deadlines").length, 0);
 });
 
+test("the overview stream supplies the selected workspace before sections are decided", async () => {
+  const fallback = respond;
+  const summary = { total: 2, importantAnnouncement: null, refreshAfterMs: 5000 };
+  respond = ({ url }) => url.endsWith("/dashboard-overview")
+    ? overviewResponse(
+      { workspace: { user: { id: id(10), email: "staff@example.test" }, organization: currentOrganization, organizationCount: 1, platformAdmin: false, announcementSummary: summary } },
+      { upcoming: { items: [], hasMore: false } },
+      { expired: { items: [], hasMore: false } },
+      { summary: summaryPayload() },
+    )
+    : fallback({ url });
+  const decision = Promise.withResolvers();
+  const result = loadDashboardOverview(ORGANIZATION_ID, null, decision.promise);
+  const opened = await result.workspace;
+  assert.equal(opened.ok, true);
+  assert.equal(opened.data.organization.id, ORGANIZATION_ID);
+  assert.deepEqual(opened.data.announcementSummary, { total: 2, important: null, refreshAfterMs: 5000 });
+  decision.resolve({ showDeadlines: true, showCash: true });
+  assert.deepEqual((await result.upcoming).items, []);
+  assert.equal((await result.summary).today.netAmountMinor, "30000");
+  assert.equal(dispatched("/dashboard-overview").length, 1);
+  assert.equal(dispatched("/v1/me/context").length, 0);
+});
+
+test("an overview without a workspace frame resolves the workspace as unavailable instead of waiting", async () => {
+  const decision = Promise.withResolvers();
+  const result = loadDashboardOverview(ORGANIZATION_ID, null, decision.promise);
+  assert.deepEqual(await result.workspace, { ok: false, failure: "unavailable" });
+  decision.resolve(null);
+  assert.equal(await result.upcoming, null);
+  assert.equal(await result.summary, null);
+});
+
 test("Manager and custom non-revenue roles discard summary fields", async () => {
   for (const role of [
     organization({ role: "manager" }),

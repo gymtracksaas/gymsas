@@ -333,6 +333,7 @@ function activeKeyFor(pathname: string): DashboardNavKey {
  * a newer page's context during an interrupted or superseded navigation.
  */
 export function WorkspaceScope({
+  announcementSummary,
   children,
   customRoleName,
   organizationCount,
@@ -366,6 +367,7 @@ export function WorkspaceScope({
         signedInEmail,
         organizationCount,
         showSwitchOrganization,
+        announcementSummary,
       },
       token,
     );
@@ -381,6 +383,7 @@ export function WorkspaceScope({
     signedInEmail,
     organizationCount,
     showSwitchOrganization,
+    announcementSummary,
   ]);
 
   return (
