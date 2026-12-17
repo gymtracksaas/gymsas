@@ -562,7 +562,8 @@ async function attributedSections(load) {
   sectionChannel.subscribe(listener);
   try {
     const result = load();
-    const values = await Promise.all(Object.values(result));
+    const values = await Promise.all([result.upcoming, result.expired, result.summary]);
+    await result.workspace;
     await new Promise((resolve) => setImmediate(resolve));
     for (const record of records) {
       assert.deepEqual(Object.keys(record).sort(), ["durationMs", "requestId", "section", "outcome"].sort());
