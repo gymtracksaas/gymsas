@@ -264,6 +264,19 @@ Owner-only routes (`Cache-Control: private, no-store`):
   planner chose the index for collector-filtered ledger pages and sorted every
   matching row instead of reading `payments_recorded_by_idx` in order. Ledger
   queries must not add that predicate. Measure with `pnpm perf:database`.
+- Keep the ledger's page-local lateral collector lookup. A synthetic local
+  PGlite probe (embedded PostgreSQL 17.5) compared it with materializing
+  distinct organization and collector pairs after pagination. With 26 and 101 rows sharing five
+  collectors, PostgreSQL's `Memoize` plan already used five staff lookups
+  (21 and 96 cache hits); both shapes had the same number of shared buffer
+  hits. The distinct-pair version also saved no staff lookups on
+  unique-collector pages. Both returned the same ordered rows in the probe, including missing
+  names, revoked fallback and ties. This is planner evidence from synthetic
+  rows and a simplified organization policy, not a measurement of the full
+  GymTrack ledger or runtime RLS. Before changing the live query, compare the
+  exact emitted ledger SQL under the restricted Owner request path, including
+  the separate empty-page collector fallback, and require lower total query
+  cost without changing receipt or collector output.
 - Cash-summary cost, measured locally with the dashboard profiles of
   `pnpm perf:database` (disposable PostgreSQL 17, 2 vCPU, service level only,
   20 warm requests per actor, so p95 is not the maximum). The `summaryRows`
