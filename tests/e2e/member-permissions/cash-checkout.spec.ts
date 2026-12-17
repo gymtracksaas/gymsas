@@ -1,4 +1,4 @@
-import { randomUUID } from "node:crypto";
+import { createHash, randomUUID } from "node:crypto";
 import { captureProofScreenshot } from "../proof-screenshot.ts";
 import { expect, noCustomActionsTest as test, test as defaultActionsTest } from "./journey-fixtures.ts";
 import { signIn, signOut } from "./browser-steps.ts";
@@ -206,6 +206,17 @@ cashCopyTest("Members cash actions use consistent English for Staff and Owner", 
       expect(harness.queryRows(`SELECT id FROM app.payments WHERE organization_id='${organization}'`)).toHaveLength(1);
       expect(harness.queryRows(`SELECT id FROM app.customers WHERE organization_id='${organization}'`)).toHaveLength(1);
 
+      const storageKey = "gymtrack-register-attempt:" + createHash("sha256")
+        .update(JSON.stringify([manager.userId, organization])).digest("hex");
+      await expect.poll(() => page.evaluate(key => sessionStorage.getItem(key), storageKey)).toBeNull();
+      await page.goto("/dashboard/members?organization=" + organization);
+      await page.goto(registerPath);
+      await expect(registrationKey).toHaveValue(/^[0-9a-f-]{36}$/i);
+      await expect(registrationKey).not.toHaveValue(keyBeforeRetry);
+      await expect(page.getByText(/A previous registration still needs confirmation/)).toHaveCount(0);
+      await expect(page.getByRole("button", { name: "Confirm Cash Received" })).toBeVisible();
+
+      await page.evaluate(({ key, attempt }) => sessionStorage.setItem(key, attempt), { key: storageKey, attempt: keyBeforeRetry });
       await page.reload();
       await expect(registrationKey).toHaveValue(keyBeforeRetry);
       await expect(page.getByText(/A previous registration still needs confirmation/)).toBeVisible();
@@ -241,6 +252,8 @@ cashCopyTest("Members cash actions use consistent English for Staff and Owner", 
       expect(otherActorReceipt.status()).toBe(200);
       expect(await otherActorReceipt.json()).toEqual({ status: "unconfirmed" });
 
+      await expect.poll(() => page.evaluate(key => sessionStorage.getItem(key), storageKey)).toBeNull();
+      await page.evaluate(({ key, attempt }) => sessionStorage.setItem(key, attempt), { key: storageKey, attempt: keyBeforeRetry });
       harness.adminSql(`UPDATE app.membership_plans SET is_active=false WHERE id='${plan}';`);
       try {
         await page.reload();

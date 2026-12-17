@@ -2,7 +2,7 @@
 
 import { announcement } from "../announcements/contracts";
 import { cookies } from "next/headers";
-import { requestCustomerApi } from "@/lib/api/customer-api";
+import { createCustomerApiRequester } from "@/lib/api/customer-api";
 import { SESSION_REVISION_COOKIE } from "@/lib/auth/session-revision";
 
 function refreshDelay(value: object) {
@@ -35,7 +35,7 @@ function parseFeed(value: unknown) {
 
 export async function loadNotificationCount(organizationId: string, revision: string | null) {
   if (((await cookies()).get(SESSION_REVISION_COOKIE)?.value ?? null) !== revision) return undefined;
-  const result = await requestCustomerApi({
+  const result = await createCustomerApiRequester().lookup({
     path: "/announcements/count", organizationId, validateResponse: parseSummary,
   });
   if (result.ok) return result.data;
@@ -45,7 +45,7 @@ export async function loadNotificationCount(organizationId: string, revision: st
 
 export async function loadNotifications(organizationId: string, revision: string | null) {
   if (((await cookies()).get(SESSION_REVISION_COOKIE)?.value ?? null) !== revision) return undefined;
-  const result = await requestCustomerApi({
+  const result = await createCustomerApiRequester().lookup({
     path: "/announcements", organizationId, validateResponse: parseFeed,
   });
   if (result.ok) return result.data;

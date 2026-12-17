@@ -5,16 +5,17 @@ import { describe, expect, it } from 'vitest';
 import { RbacRolloutState } from '../authorization/rbac-rollout.js';
 import type { DatabaseTransaction } from '../database/database.service.js';
 import { completeIdentityRead } from '../database/read-completion.js';
-import { noteSelectedWorkspace, SelectedWorkspaceInterceptor } from './selected-workspace.js';
+import { noteSelectedWorkspace, SelectedWorkspaceInterceptor, StreamWorkspaceProjection } from './selected-workspace.js';
 
 const USER = '00000000-0000-4000-8000-000000000011';
 const ORG_A = '00000000-0000-4000-8000-000000000001';
 const ORG_B = '00000000-0000-4000-8000-000000000002';
 
-function http(method: string, headers: Record<string, string>) {
+function http(method: string, headers: Record<string, string>, handler = () => undefined) {
   const set: Record<string, string> = {};
   const response = { headersSent: false, vary: () => undefined, setHeader: (name: string, value: string) => { set[name] = value; } };
   const context = {
+    getHandler: () => handler,
     switchToHttp: () => ({
       getRequest: () => ({ method, headers, user: { id: USER } }),
       getResponse: () => response,
@@ -55,6 +56,20 @@ describe('SelectedWorkspaceInterceptor', () => {
     const body = await firstValueFrom(interceptor.intercept(context, handler));
     expect(set['x-gymtrack-workspace']).toBe('selected');
     expect(body).toMatchObject({ data: { items: [] }, workspace: { organizationCount: 2, organization: { id: ORG_A, role: 'owner' } } });
+  });
+
+  it('does not project a second workspace on a streaming handler', async () => {
+    const descriptor = { value: () => undefined };
+    StreamWorkspaceProjection()({}, 'stream', descriptor);
+    const { context, set } = http('GET', requested, descriptor.value);
+    const statements: string[] = [];
+    const body = await firstValueFrom(interceptor.intercept(context, { handle: () => defer(async () => {
+      await authorizedRead(txReturning(ORG_A, statements), ORG_A);
+      return { items: [] };
+    }) }));
+    expect(body).toEqual({ items: [] });
+    expect(set).toEqual({});
+    expect(statements).toEqual([]);
   });
 
   it('leaves the body unwrapped when no scope was resolved', async () => {

@@ -41,7 +41,12 @@ export function RegisterCollectForm({
   cashPinRequired: boolean;
   hasCashPin: boolean;
 }) {
-  const [state, formAction, pending] = useActionState<RegisterCollectFormState, FormData>(registerAndCollectAction, { message: null });
+  const [state, formAction, pending] = useActionState<RegisterCollectFormState, FormData>(async (previous, data) => {
+    const next = await registerAndCollectAction(previous, data);
+    const key = data.get("idempotencyKey");
+    if (next.receipt && typeof key === "string") clearConfirmedAttempt(key);
+    return next;
+  }, { message: null });
   const [freshKey] = useState(() => crypto.randomUUID());
   const [storageFault, setStorageFault] = useState(false);
   const inFlight = useRef(false);
@@ -142,12 +147,24 @@ export function RegisterCollectForm({
   const unresolved = !done && Boolean(state.outcomeUnknown);
   const memberId = receipt?.member.id;
 
+  function clearConfirmedAttempt(key: string) {
+    try {
+      const storage = window.sessionStorage;
+      if (readRegistrationAttempt(storage, attemptScope) === null ||
+        acknowledgeRegistrationAttempt(storage, attemptScope, key)) return;
+    } catch {
+    }
+    setAcknowledgementFailed(true);
+  }
+
   function checkPreviousRegistration() {
     if (done || pending || retryPending || lookupPending || inFlight.current) return;
     inFlight.current = true;
     startLookup(async () => {
       try {
-        setLookup({ key: attemptKey, result: await lookupRegistrationReceiptAction(organizationId, attemptKey) });
+        const result = await lookupRegistrationReceiptAction(organizationId, attemptKey);
+        if (result.status === "found") clearConfirmedAttempt(attemptKey);
+        setLookup({ key: attemptKey, result });
       } catch {
         setLookup({ key: attemptKey, result: { status: "unavailable" } });
       } finally {
@@ -220,7 +237,8 @@ export function RegisterCollectForm({
           onClick={(event) => {
             if (event.button !== 0 || event.metaKey || event.ctrlKey || event.altKey || event.shiftKey) return;
             try {
-              if (acknowledgeRegistrationAttempt(window.sessionStorage, attemptScope, attemptKey)) return;
+              if (readRegistrationAttempt(window.sessionStorage, attemptScope) === null ||
+                acknowledgeRegistrationAttempt(window.sessionStorage, attemptScope, attemptKey)) return;
             } catch {
             }
             event.preventDefault();

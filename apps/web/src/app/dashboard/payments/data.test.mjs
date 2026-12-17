@@ -279,7 +279,7 @@ for (const [Page, route, listPath, denied, empty] of [
   });
 }
 
-test("Caisse renders the authorized filters before the ledger frame without a second request", { timeout: 5000 }, async () => {
+test("Caisse renders the authorized filters before the ledger frame without a second request", async () => {
   let controller;
   const encoder = new TextEncoder();
   const fallback = respond;

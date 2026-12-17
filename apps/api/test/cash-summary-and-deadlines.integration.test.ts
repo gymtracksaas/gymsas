@@ -1766,7 +1766,7 @@ describe('issue 149 Caisse date-filter incident contract', () => {
         res.on('error', done);
       })
       .expect(200)
-      .then(() => { settled = true; }, error => { first.reject(error); throw error; });
+      .then(() => { settled = true; }, (error: unknown) => { first.reject(error); throw error; });
     void response.catch(() => undefined);
     const timeout = setTimeout(() => first.reject(new Error('Workspace was not streamed before rows')), 3000);
     try {
@@ -1794,7 +1794,7 @@ describe('issue 149 Caisse date-filter incident contract', () => {
       held.resolve();
       await unlock.promise;
     });
-    void blocker.catch(error => held.reject(error));
+    void blocker.catch((error: unknown) => held.reject(error));
     const controller = new AbortController();
     try {
       await held.promise;
