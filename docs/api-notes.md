@@ -377,6 +377,13 @@ Owner-only routes (`Cache-Control: private, no-store`):
   headers, the API terminates the stream.
   Gate denials retain their 401 or 403 code and a gate lookup failure returns
   `503 CREDENTIAL_STATUS_UNAVAILABLE`.
+  The Dashboard page opens this stream concurrently with `GET /v1/me/context`
+  for a known organization. Locally the context read settles within the
+  stream (p95 37 ms after navigation versus 253 ms for the full overview), so
+  folding workspace metadata into the overview would remove one request but
+  could not move the first or last widget and would serialize workspace SQL
+  ahead of the sections in the same transaction. Keep the two reads concurrent;
+  revisit only if hosted traces show context on the critical path.
 - **Bounded reads** (`GET /payments`, `GET /members`, `GET /members/{id}`, `GET /membership-plans`, `GET /membership-plans/{id}`, `GET /membership-deadlines`, `GET /staff`, `GET /staff/{id}`, `GET /v1/me/context`) reuse the dashboard budget through
   `boundedRead` in `src/database/read-budget.ts`. The controller starts one
   monotonic 8-second budget with a 1-second cleanup reserve and passes it, with
