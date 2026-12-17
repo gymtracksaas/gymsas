@@ -40,7 +40,7 @@
       "gymtrack_runtime"
     ],
     "cmd": "SELECT",
-    "qual": "((auth_user_id = (NULLIF(current_setting('gymtrack.auth_user_id'::text, true), ''::text))::uuid) AND (revoked_at IS NULL))",
+    "qual": "((auth_user_id = (NULLIF(( SELECT current_setting('gymtrack.auth_user_id'::text, true) AS current_setting), ''::text))::uuid) AND (revoked_at IS NULL))",
     "with_check": null
   }
 ]

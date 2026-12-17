@@ -179,6 +179,7 @@ selectedColumns['20261217113958'] = {
   ...selectedColumns['20261217105023'],
   'app.announcements': [...selectedColumns['20261217105023']['app.announcements'], 'priority'],
 };
+selectedColumns['20261217140000'] = selectedColumns['20261217113958'];
 
 test('financial indexes and policy changes retain all reviewed column grants', () => {
   const before = reviewedSelectColumnsFor('20261212095226');

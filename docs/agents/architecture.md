@@ -40,7 +40,12 @@ transports. Avoid sibling-controller calls and `forwardRef` cycles.
   Row-independent policy authorization sets can use uncorrelated `IN`
   subplans, but avoid turning a selective parent lookup into a hashed scan of
   the whole child table; prove both selective and full-scan plans plus exact
-  visible-row parity before changing a policy.
+  visible-row parity before changing a policy. Policies read session settings
+  as `(SELECT current_setting(...))` so PostgreSQL evaluates each one once per
+  statement as an InitPlan instead of once per row; new policies keep that
+  form. Permissive policies stay separate: PostgreSQL already ORs them in one
+  plan, so merging them adds no speed, and their names are load-bearing for
+  `/health/database`, admin readiness checks and `context-policies.json`.
 
 ## Database and authorization boundary
 

@@ -5,7 +5,9 @@ Shared customer-domain routes require a verified Supabase bearer token and
 `Cache-Control: private, no-store`. Organization selection narrows the request;
 live staff scope, site assignments, organization status, and PostgreSQL RLS
 establish access. Suspended organizations retain permitted reads; writes
-require an active organization.
+require an active organization. RLS policy shape and the decision to keep
+permissive policies separate are recorded in the
+[database performance rule](agents/architecture.md#design-principles-yagni-kiss-dry).
 
 Machine-validated OpenAPI specifications live in:
 - [customer-domain-api-contract.yaml](customer-domain-api-contract.yaml)

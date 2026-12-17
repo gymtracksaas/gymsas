@@ -172,6 +172,7 @@ reviewedSelectColumns['20261217113958'] = {
   ...reviewedSelectColumns['20261217105023'],
   'app.announcements': [...reviewedSelectColumns['20261217105023']['app.announcements'], 'priority'],
 };
+reviewedSelectColumns['20261217140000'] = reviewedSelectColumns['20261217113958'];
 
 /**
  * The reviewed column-scoped SELECT pins of one catalog version.
