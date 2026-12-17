@@ -103,6 +103,7 @@ export function dispatchValidation(argv, command = run) {
       mr: { type: 'string' },
       provider: { type: 'string' },
       shards: { type: 'string' },
+      'with-browser': { type: 'boolean' },
       'publish-run': { type: 'string' },
       'force-rerun': { type: 'boolean' },
       'no-report': { type: 'boolean' },
@@ -122,8 +123,8 @@ export function dispatchValidation(argv, command = run) {
   if (values['publish-run'] !== undefined && !positiveInteger.test(values['publish-run'])) {
     throw new Error('--publish-run requires a positive GitHub Actions run ID.');
   }
-  if (values['publish-run'] && (values['no-report'] || values['force-rerun'])) {
-    throw new Error('--publish-run cannot be combined with --no-report or --force-rerun.');
+  if (values['publish-run'] && (values['no-report'] || values['force-rerun'] || values['with-browser'])) {
+    throw new Error('--publish-run cannot be combined with --no-report, --force-rerun, or --with-browser.');
   }
   if (values['allow-dirty'] && !values['dry-run']) throw new Error('--allow-dirty requires --dry-run.');
   if (values.watch && values['dry-run']) throw new Error('--watch requires a dispatch.');
@@ -139,6 +140,10 @@ export function dispatchValidation(argv, command = run) {
     throw new Error('Push the exact branch HEAD before dispatching validation.');
   }
   const protectedBranch = branch === 'develop' || branch === 'main';
+  const runBrowser = protectedBranch || values['with-browser'] === true;
+  if (values.shards !== undefined && !runBrowser) {
+    throw new Error('--shards requires --with-browser on feature branches.');
+  }
   if (values.mr !== undefined && (protectedBranch || !positiveInteger.test(values.mr))) {
     throw new Error('--mr requires a positive feature merge request IID.');
   }
@@ -186,6 +191,7 @@ export function dispatchValidation(argv, command = run) {
     source_ref: sourceRef,
     source_sha: sourceSha,
     validation_profile: 'full',
+    run_browser: String(runBrowser),
     browser_shards: shards,
     runner_provider: provider,
     report_status: String(reportStatus),
@@ -206,7 +212,7 @@ export function dispatchValidation(argv, command = run) {
     throw new Error('Validation is already active for this exact SHA: https://github.com/' +
       repository + '/actions/runs/' + active.id);
   }
-  if (reportStatus && !protectedBranch && !values['force-rerun']) {
+  if (reportStatus && !protectedBranch && !values['force-rerun'] && !runBrowser) {
     const reusableRunId = findReusablePassingRun(command, workflowRuns, titlePrefix);
     if (reusableRunId !== null) {
       return dispatchPublishVerifiedStatus(command, reusableRunId, mergeRequestIid, values.watch === true);

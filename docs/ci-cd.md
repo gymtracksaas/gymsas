@@ -4,7 +4,8 @@ GitLab hosts `trackgym101/gymsas` with **Pipelines must succeed** enabled and
 skipped pipelines disallowed. Native GitLab jobs are disabled
 ([.gitlab-ci.yml](../.gitlab-ci.yml)). Validation and release execution are split by branch:
 
-- **Feature branches & `develop`:** GitHub Actions + managed runners (Avrea or Blacksmith, [full GitHub validation](#full-github-validation)) via `pnpm ci:run`.
+- **Feature branches & `develop`:** GitHub Actions + managed runners (Avrea or Blacksmith, [full GitHub validation](#full-github-validation)) via `pnpm ci:run`. Feature branches skip Playwright browser shards by default to conserve managed-runner minutes (pass `--with-browser` to opt in on demand); protected `develop` runs stay full and unskipped.
+- **Daily `develop` browser check (06:00 UTC):** CircleCI `nightly-develop-browser-validation` ([.circleci/config.yml](../.circleci/config.yml)), triggered by a daily `ops/nightly-browser` push synced from `develop` (`member-browser-validation`, `shards: 2`).
 - **`main` (production releases):** CircleCI only ([.circleci/config.yml](../.circleci/config.yml)), triggered exclusively on `main` push by a `main`-filtered GitLab webhook and CircleCI trigger filter. After `validation-gate` passes, CircleCI runs the automated production rollout (`prod-rollout` job group: `prod-tag-and-sql` → `prod-stage-and-smoke` → `prod-promote-and-record`) atomically under `serial-group: gymtrack-prod-release` using the isolated `gymtrack-prod-release` context.
 
 ## Full GitHub validation
@@ -12,8 +13,7 @@ skipped pipelines disallowed. Native GitLab jobs are disabled
 Run `pnpm ci:run --dry-run` to inspect the dispatch for the clean, pushed
 candidate. Run `pnpm ci:run --mr <iid> --watch` for a ready feature MR (default
 `--provider avrea`; do not pass `--provider blacksmith` while Avrea is below 80%
-of its monthly free allowance—switch at/above 80% or for failover—and
-`--shards 2|4` if explicitly benchmarking). Explicit `--mr <iid>` verifies the
+of its monthly free allowance—switch at/above 80% or for failover—pass `--with-browser` to include Playwright shards on demand, and `--shards 2|4` if explicitly benchmarking). Explicit `--mr <iid>` verifies the
 targeted GitLab merge request is opened, ready, targeting `develop`, and at the
 exact branch and SHA before dispatch. Run `pnpm ci:run --watch` on pushed
 `develop` before `develop` → `main` release candidates (or after any
@@ -140,7 +140,7 @@ paired PROD staging procedure. See [Vercel Git configuration](https://vercel.com
 The feature and `develop` CircleCI routes were paused when validation moved to
 GitHub Actions + managed runners to conserve CircleCI credits. The current
 [CircleCI config](../.circleci/config.yml) defines only the active protected
-`main` workflow. Restoring the historical routes requires restoring their reviewed
+`main` workflow and the daily `ops/nightly-browser` Playwright check. Restoring the historical routes requires restoring their reviewed
 workflow definitions and configuring their triggers alongside the protected route.
 
 | Push target | CircleCI workflow | Required jobs |

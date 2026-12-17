@@ -64,7 +64,7 @@ test('Vercel functions run in Frankfurt next to the production Supabase project'
   }
 });
 
-test('CircleCI runs exclusively on push to main with no tag', () => {
+test('CircleCI runs protected-branch-validation on main push and nightly browser validation on ops/nightly-browser push', () => {
   for (const [event, branch, tag, expected] of [
     ['push', 'feat/123-example', '', []],
     ['push', 'ci/20261017-simplify_ci_database_workflow', '', []],
@@ -73,6 +73,11 @@ test('CircleCI runs exclusively on push to main with no tag', () => {
     ['merge_request', 'main', '', []],
     ['push', 'develop', '', []],
     ['push', 'main', '', ['protected-branch-validation']],
+    ['push', 'ops/nightly-browser', '', ['nightly-develop-browser-validation']],
+    ['merge_request', 'ops/nightly-browser', '', []],
+    ['tag_push', 'ops/nightly-browser', 'v1', []],
+    ['push', 'ops/nightly-browser', 'v1', []],
+    ['api', 'ops/nightly-browser', '', []],
     ['push', 'ops/delivery-policy', '', []],
     ['push', 'ops/delivery-state', '', []],
     ['tag_push', 'main', 'prod-v1.3.0', []],
@@ -121,6 +126,7 @@ const rolloutJobs = [
 ];
 const expectedJobsByWorkflow = {
   'protected-branch-validation': [...validationJobs, 'validation-gate', 'prod-rollout'],
+  'nightly-develop-browser-validation': ['member-browser-validation'],
 };
 
 test('the actual workflow matches the explicit main-only job-set contract exactly', () => {
@@ -128,9 +134,11 @@ test('the actual workflow matches the explicit main-only job-set contract exactl
     Object.keys(circle.workflows).sort(),
     Object.keys(expectedJobsByWorkflow).sort(),
   );
-  const actualJobs = jobNamesOf(circle.workflows['protected-branch-validation']).sort();
-  assert.deepEqual(actualJobs, [...expectedJobsByWorkflow['protected-branch-validation']].sort());
-  assert.equal(new Set(actualJobs).size, actualJobs.length);
+  for (const [workflowName, expectedJobs] of Object.entries(expectedJobsByWorkflow)) {
+    const actualJobs = jobNamesOf(circle.workflows[workflowName]).sort();
+    assert.deepEqual(actualJobs, [...expectedJobs].sort(), workflowName);
+    assert.equal(new Set(actualJobs).size, actualJobs.length, workflowName);
+  }
   const groupJobs = jobNamesOf(circle['job-groups']['prod-rollout']).sort();
   assert.deepEqual(groupJobs, [...rolloutJobs].sort());
   assert.deepEqual(
@@ -252,6 +260,7 @@ test('member-browser-validation preserves deadlines, 4 shards, and e2e checks', 
   const job = circle.jobs['member-browser-validation'];
   assert.equal(job.parallelism, '<< parameters.shards >>');
   assert.deepEqual(parametersOf(circle.workflows['protected-branch-validation'], 'member-browser-validation'), { shards: 4 });
+  assert.deepEqual(parametersOf(circle.workflows['nightly-develop-browser-validation'], 'member-browser-validation'), { shards: 2 });
   const commands = commandsOf(job);
   assert.match(commands, /timeout --signal=TERM --kill-after=30s 25m env/);
   assert.match(commands, /timeout --signal=TERM --kill-after=30s 45m/);

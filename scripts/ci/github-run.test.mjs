@@ -72,15 +72,16 @@ test('dispatches standalone validation with an exact SHA, default Avrea provider
     ref: 'main', return_run_details: true,
     inputs: {
       source_ref: 'refs/heads/ci/example', source_sha: sha,
-      validation_profile: 'full', browser_shards: '4', runner_provider: 'avrea', report_status: 'false',
+      validation_profile: 'full', run_browser: 'false', browser_shards: '4', runner_provider: 'avrea', report_status: 'false',
     },
   });
 });
 
-test('supports explicit provider and shard allowlists and rejects unknown values', () => {
+test('supports explicit provider, browser, and shard allowlists and rejects unknown values', () => {
   const inline = checkout();
-  dispatchValidation(['--no-report', '--provider=blacksmith', '--shards=2'], inline.run);
+  dispatchValidation(['--no-report', '--provider=blacksmith', '--with-browser', '--shards=2'], inline.run);
   assert.equal(inline.calls[0].body.inputs.runner_provider, 'blacksmith');
+  assert.equal(inline.calls[0].body.inputs.run_browser, 'true');
   assert.equal(inline.calls[0].body.inputs.browser_shards, '2');
 
   for (const [argv, pattern] of [
@@ -161,8 +162,10 @@ test('dispatches protected branches with report_status=false and no merge reques
     assert.throws(() => dispatchValidation(['--mr', '243'], run), /feature merge request/);
     const { inputs } = dispatchValidation(['--dry-run'], run);
     assert.equal(inputs.source_ref, 'refs/heads/' + branch);
+    assert.equal(inputs.run_browser, 'true');
     assert.equal(inputs.report_status, 'false');
     assert.equal(inputs.merge_request_iid, undefined);
+    assert.equal(dispatchValidation(['--dry-run', '--shards=2'], run).inputs.browser_shards, '2');
     assert.deepEqual(calls, []);
   }
 });
@@ -325,10 +328,32 @@ test('supports explicit --publish-run with dry-run, active-publish deduplication
     [['--publish-run', 'abc'], /positive GitHub Actions run ID/],
     [['--publish-run', '777', '--no-report'], /cannot be combined/],
     [['--publish-run', '777', '--force-rerun'], /cannot be combined/],
+    [['--publish-run', '777', '--with-browser'], /cannot be combined/],
     [['--publish-run', '777'], /feature merge request/, 'develop'],
+    [['--no-report', '--shards=2'], /--shards requires --with-browser/],
   ]) {
     const { calls, run } = checkout({ branch });
     assert.throws(() => dispatchValidation(argv, run), pattern, argv.join(' '));
     assert.deepEqual(calls, []);
   }
+});
+
+test('--with-browser dispatches a fresh run instead of reusing a prior passing run', () => {
+  const priorPassingRun = {
+    id: 778,
+    status: 'completed',
+    conclusion: 'success',
+    event: 'workflow_dispatch',
+    head_branch: 'main',
+    run_attempt: 1,
+    display_title: title(),
+  };
+  const { calls, run } = checkout({
+    mergeRequest: readyMergeRequest(),
+    recentRuns: [priorPassingRun],
+    artifactsByRun: { 778: [{ name: 'plan-policy-1', expired: false, workflow_run: { id: 778 } }] },
+  });
+  assert.deepEqual(dispatchValidation(['--mr', '243', '--with-browser'], run), { runId: 123, watch: false });
+  assert.equal(calls[0].args[3], 'repos/EGA-BUILDS/gymtrack-ci-cd/actions/workflows/435677871/dispatches');
+  assert.equal(calls[0].body.inputs.run_browser, 'true');
 });

@@ -496,3 +496,13 @@ workflows:
           serial-group: gymtrack-prod-release
           requires:
             - validation-gate
+
+  nightly-develop-browser-validation:
+    when:
+      and:
+        - equal: [push, << pipeline.trigger_parameters.gitlab.type >>]
+        - equal: ['', << pipeline.git.tag >>]
+        - equal: [ops/nightly-browser, << pipeline.git.branch >>]
+    jobs:
+      - member-browser-validation:
+          shards: 2
