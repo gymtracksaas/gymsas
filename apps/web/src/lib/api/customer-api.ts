@@ -63,7 +63,6 @@ export interface CustomerApiRequest<T = unknown> {
   organizationId: string | string[] | undefined;
   method?: "GET" | "POST" | "PATCH";
   body?: unknown;
-  /** Stable key for an idempotent POST; arbitrary headers remain unavailable. */
   idempotencyKey?: string;
   validateResponse: ResponseValidator<T>;
   deadlineCsvSignal?: AbortSignal;
@@ -88,7 +87,8 @@ export type CustomerApiMutationRequest<T> =
   { method: "POST" | "PATCH" };
 
 export type CustomerApiLookupRequest<T> =
-  Omit<CustomerApiRequest<T>, "authorizeOrganization" | "deadlineCsvSignal" | "workspace" | "method" | "body" | "idempotencyKey">;
+  Omit<CustomerApiRequest<T>, "authorizeOrganization" | "deadlineCsvSignal" | "workspace" | "method" | "body" | "idempotencyKey" | "path"> &
+  ({ path: string; idempotencyKey?: never } | { path: "/members/register-and-collect/receipt"; idempotencyKey: string });
 
 export type CustomerApiRequester = {
   <T>(request: CustomerApiRequest<T>): Promise<CustomerApiResult<T>>;
@@ -408,6 +408,8 @@ export function createCustomerApiRequester(
       return requestCustomerApiWithVerifiedContext(request, true);
     },
     lookup<T>(request: CustomerApiLookupRequest<T>): Promise<CustomerApiMutationResult<T>> {
+      if (request.idempotencyKey !== undefined && request.path !== "/members/register-and-collect/receipt")
+        return Promise.resolve(failure("validation"));
       return requestCustomerApiWithVerifiedContext({ ...request, method: "GET", workspace: false }, true);
     },
     async getContext(): Promise<MeContextResult> {

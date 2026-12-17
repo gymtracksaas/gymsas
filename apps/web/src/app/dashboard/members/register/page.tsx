@@ -146,7 +146,6 @@ export default async function RegisterCollectPage({ searchParams }: { searchPara
       </section>
 
       <Card className="max-w-2xl gap-4 rounded-2xl p-5 sm:p-7">
-        {recovery}
         <RegisterCollectForm
           key={attemptScope}
           attemptScope={attemptScope}

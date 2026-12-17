@@ -13,7 +13,8 @@ import type { AuthenticatedUser } from '../auth/auth-user.js';
 import { CredentialGateExempt, CredentialGateInTransaction } from '../auth/auth.module.js';
 import { CurrentUser } from '../auth/current-user.decorator.js';
 import { CustomerDomainHttp } from '../customer-domain/contracts/customer-http.decorator.js';
-import { boundedRead } from '../database/read-budget.js';
+import { CustomerDomainError } from '../customer-domain/errors/customer-domain.error.js';
+import { boundedRead, ReadDeadlineExceeded } from '../database/read-budget.js';
 import {
   organizationHeader,
   uuid,
@@ -22,6 +23,7 @@ import {
   queryRecord,
   rawCustomerQuery,
 } from '../customer-domain/validation/query.js';
+import { StreamWorkspaceProjection } from '../me/selected-workspace.js';
 import { FinancialReadService } from './financial-read.service.js';
 import { FinancialWriteService } from './financial-write.service.js';
 import { financialQuery, paymentsQuery } from './validation.js';
@@ -102,6 +104,51 @@ export class PaymentsController {
       organizationId: organizationHeader(org),
       query: paymentsQuery(rawCustomerQuery(request.originalUrl)),
     }), budget));
+  }
+
+  @Get('ledger-stream')
+  @StreamWorkspaceProjection()
+  @CredentialGateExempt()
+  async ledgerStream(
+    @CurrentUser() user: AuthenticatedUser,
+    @Headers('x-organization-id') org: unknown,
+    @Req() request: Request,
+    @Res() response: Response,
+  ) {
+    try {
+      await boundedRead(response, async (budget) => {
+        const closePublishedStream = () => {
+          if (response.headersSent && !response.writableEnded) response.destroy();
+        };
+        budget.signal.addEventListener('abort', closePublishedStream, { once: true });
+        try {
+          const ledger = await this.reads.paymentsForRequest(user, () => ({
+            organizationId: organizationHeader(org),
+            query: paymentsQuery(rawCustomerQuery(request.originalUrl)),
+          }), budget, (workspace) => {
+            budget.signal.throwIfAborted();
+            response.status(200).set({
+              'Content-Type': 'application/x-ndjson',
+              'X-Accel-Buffering': 'no',
+              'Cache-Control': 'private, no-store, no-transform',
+            });
+            response.write(JSON.stringify({ workspace }) + '\n');
+          });
+          budget.signal.throwIfAborted();
+          response.end(JSON.stringify({ ledger }) + '\n');
+        } finally {
+          budget.signal.removeEventListener('abort', closePublishedStream);
+        }
+      });
+    } catch (error) {
+      if (response.destroyed) return;
+      if (response.headersSent) {
+        response.destroy();
+        return;
+      }
+      if (error instanceof ReadDeadlineExceeded) throw new CustomerDomainError('SERVICE_UNAVAILABLE');
+      throw error;
+    }
   }
 
   @Get('summary')

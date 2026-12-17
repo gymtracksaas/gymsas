@@ -12,17 +12,19 @@ const watchedPaths = {
   onboarding: "/v1/me/onboarding",
   overview: "/dashboard-overview",
   announcements: "/announcements/count",
+  announcementFeed: "/announcements",
   summary: "/payments/summary",
-  ledger: "/payments",
+  ledger: "/payments/ledger-stream",
   deadlines: "/membership-deadlines",
   staff: "/staff",
 };
 
 type ApiTraffic = {
   count(path: string): number;
-  responses: Map<string, { status: number; body: object | string }>;
+  responses: Map<string, { status: number; body: object | string; release?: Promise<void> }>;
   holdContext?: { received: () => void; release: Promise<void> };
   holdNextStaff?: { received: () => void; disconnected: () => void };
+  holdLedgerRows?: { workspace: () => void; release: Promise<void>; truncate?: boolean };
   requests: Map<string, number>;
   upstreamStatuses: Map<string, number[]>;
 };
@@ -58,9 +60,14 @@ const test = baseTest.extend<{}, { traffic: ApiTraffic; acceptance: MemberAccept
         }
         const override = traffic.responses.get(path);
         if (override) {
-          const streamed = typeof override.body === "string";
-          outgoing.writeHead(override.status, { "content-type": streamed ? "application/x-ndjson" : "application/json" });
-          outgoing.end(streamed ? override.body : JSON.stringify(override.body));
+          const sendOverride = () => {
+            if (outgoing.destroyed) return;
+            const streamed = typeof override.body === "string";
+            outgoing.writeHead(override.status, { "content-type": streamed ? "application/x-ndjson" : "application/json" });
+            outgoing.end(streamed ? override.body : JSON.stringify(override.body));
+          };
+          if (override.release) void override.release.then(sendOverride);
+          else sendOverride();
           return;
         }
         const upstream = sendHttp(target, { method: incoming.method, headers: incoming.headers }, (response) => {
@@ -70,6 +77,37 @@ const test = baseTest.extend<{}, { traffic: ApiTraffic; acceptance: MemberAccept
             outgoing.flushHeaders();
             response.pipe(outgoing);
           };
+          const holdRows = path === watchedPaths.ledger && response.statusCode === 200 ? traffic.holdLedgerRows : undefined;
+          if (holdRows) {
+            delete traffic.holdLedgerRows;
+            outgoing.writeHead(response.statusCode ?? 502, response.headers);
+            void (async () => {
+              let first = true;
+              let pending = "";
+              response.setEncoding("utf8");
+              for await (const chunk of response) {
+                if (!first) {
+                  outgoing.write(chunk);
+                  continue;
+                }
+                pending += chunk;
+                const end = pending.indexOf("\n");
+                if (end < 0) continue;
+                first = false;
+                outgoing.write(pending.slice(0, end + 1));
+                holdRows.workspace();
+                await holdRows.release;
+                if (outgoing.destroyed) return;
+                if (holdRows.truncate) {
+                  outgoing.end();
+                  return;
+                }
+                outgoing.write(pending.slice(end + 1));
+              }
+              outgoing.end();
+            })().catch(() => outgoing.destroy());
+            return;
+          }
           const hold = path === watchedPaths.context ? traffic.holdContext : undefined;
           if (hold && response.statusCode === 200) {
             hold.received();
@@ -124,6 +162,75 @@ async function replaceAccessToken(context: BrowserContext, accessToken: string) 
   for (const cookie of cookies) await context.clearCookies({ name: cookie.name });
   await context.addCookies([{ ...first, name, value }]);
 }
+
+test("an open announcement bell refreshes from the feed and falls back to the count on failure", async ({ page, traffic }) => {
+  const countPath = watchedPaths.announcements;
+  const feedPath = watchedPaths.announcementFeed;
+  const before = new Map(traffic.requests);
+  traffic.responses.set(countPath, { status: 200, body: { total: 7 } });
+  traffic.responses.set(feedPath, { status: 200, body: { total: 0, items: [] } });
+  try {
+    await signIn(page, JOURNEY_FIXTURES.owner);
+    const badge = page.getByRole("button", { name: "Notifications (7)", exact: true });
+    await expect(badge).toBeVisible();
+    expect(traffic.count(feedPath)).toBe(before.get(feedPath) ?? 0);
+    await badge.click();
+    await expect(page.getByText("Aucune annonce active.")).toBeVisible();
+    await expect(page.getByRole("button", { name: "Notifications", exact: true })).toBeVisible();
+    const afterOpen = traffic.count(feedPath);
+    expect(afterOpen).toBe((before.get(feedPath) ?? 0) + 1);
+    const countAfterOpen = traffic.count(countPath);
+    expect(countAfterOpen - (before.get(countPath) ?? 0)).toBe(1);
+    await page.evaluate(() => window.dispatchEvent(new Event("gymtrack:announcements-changed")));
+    await expect.poll(() => traffic.count(feedPath)).toBe(afterOpen + 1);
+    await expect(page.getByText("Aucune annonce active.")).toBeVisible();
+    expect(traffic.count(countPath)).toBe(countAfterOpen);
+
+    traffic.responses.set(feedPath, { status: 503, body: { message: "Unavailable" } });
+    traffic.responses.set(countPath, { status: 200, body: { total: 3 } });
+    await page.evaluate(() => window.dispatchEvent(new Event("gymtrack:announcements-changed")));
+    await expect(page.getByText("Notifications indisponibles.")).toBeVisible();
+    await expect(page.getByRole("button", { name: "Notifications (3)", exact: true })).toBeVisible();
+    expect(traffic.count(countPath)).toBe(countAfterOpen + 1);
+
+    traffic.responses.set(feedPath, { status: 409, body: { code: "ORGANIZATION_NOT_ACTIVE" } });
+    const beforeDenial = traffic.count(feedPath);
+    await page.evaluate(() => window.dispatchEvent(new Event("gymtrack:announcements-changed")));
+    await expect.poll(() => traffic.count(feedPath)).toBe(beforeDenial + 1);
+    await expect(page.getByRole("button", { name: /^Notifications/ })).toHaveCount(0);
+    expect(traffic.count(countPath)).toBe(countAfterOpen + 1);
+  } finally {
+    traffic.responses.delete(countPath);
+    traffic.responses.delete(feedPath);
+  }
+});
+
+test("closing the announcement bell reuses a count request already in flight", async ({ page, traffic }) => {
+  const countPath = watchedPaths.announcements;
+  const feedPath = watchedPaths.announcementFeed;
+  const before = new Map(traffic.requests);
+  const countResponse = streamGate();
+  const feedResponse = streamGate();
+  traffic.responses.set(countPath, { status: 200, body: { total: 7 }, release: countResponse.promise });
+  traffic.responses.set(feedPath, { status: 200, body: { total: 0, items: [] }, release: feedResponse.promise });
+  try {
+    await signIn(page, JOURNEY_FIXTURES.owner);
+    await expect.poll(() => traffic.count(countPath)).toBe((before.get(countPath) ?? 0) + 1);
+    await page.getByRole("button", { name: "Notifications", exact: true }).click();
+    const close = page.getByRole("button", { name: "Fermer", exact: true });
+    await expect(close).toBeVisible();
+    await close.click();
+    countResponse.resolve();
+    feedResponse.resolve();
+    await expect(page.getByRole("button", { name: "Notifications (7)", exact: true })).toBeVisible();
+    expect(traffic.count(countPath)).toBe((before.get(countPath) ?? 0) + 1);
+  } finally {
+    countResponse.resolve();
+    feedResponse.resolve();
+    traffic.responses.delete(countPath);
+    traffic.responses.delete(feedPath);
+  }
+});
 
 test("dashboard quick member search uses a same-document transition", async ({ page }) => {
   const owner = JOURNEY_FIXTURES.owner;
@@ -434,6 +541,58 @@ test("Payments finds a deactivated collector beyond the unfiltered first page", 
   await page.getByRole("combobox", { name: "Encaissé par" }).fill("assistant-inexistant");
   await expect(page.getByText("Aucun encaisseur ne correspond à « assistant-inexistant ».")).toBeVisible();
   await expect(page.getByRole("option", { name: /Tous les encaisseurs/ })).toBeVisible();
+});
+
+function streamGate() {
+  let resolve!: () => void;
+  const promise = new Promise<void>(done => { resolve = done; });
+  return { promise, resolve };
+}
+
+test("authorized Caisse controls appear before ledger rows in one request", async ({ page, traffic }) => {
+  const owner = JOURNEY_FIXTURES.owner;
+  await signIn(page, owner);
+  let workspaceReceived = false;
+  const release = streamGate();
+  const ledgerBefore = traffic.count(watchedPaths.ledger);
+  const contextBefore = traffic.count(watchedPaths.context);
+  const legacyLedgerBefore = traffic.count("/payments");
+  traffic.holdLedgerRows = { workspace: () => { workspaceReceived = true; }, release: release.promise };
+  try {
+    await page.goto(`/dashboard/payments?organization=${owner.organizationId}`, { waitUntil: "commit" });
+    await expect.poll(() => workspaceReceived).toBe(true);
+    await expect(page.getByRole("heading", { level: 1, name: "Caisse", exact: true })).toBeVisible();
+    await expect(page.locator("#ledger-site")).toBeEnabled();
+    await expect(page.getByRole("table")).toHaveCount(0);
+    expect(traffic.count(watchedPaths.ledger) - ledgerBefore).toBe(1);
+    expect(traffic.count(watchedPaths.context) - contextBefore).toBe(0);
+    expect(traffic.count("/payments") - legacyLedgerBefore).toBe(0);
+  } finally {
+    release.resolve();
+    delete traffic.holdLedgerRows;
+  }
+});
+
+test("a truncated Caisse response preserves an active collector for the next filter change", async ({ page, traffic }) => {
+  const owner = JOURNEY_FIXTURES.owner;
+  const collector = JOURNEY_FIXTURES.manager.userId;
+  await signIn(page, owner);
+  let workspaceReceived = false;
+  const release = streamGate();
+  traffic.holdLedgerRows = { workspace: () => { workspaceReceived = true; }, release: release.promise, truncate: true };
+  try {
+    await page.goto(`/dashboard/payments?organization=${owner.organizationId}&recordedByAuthUserId=${collector}`, { waitUntil: "commit" });
+    await expect.poll(() => workspaceReceived).toBe(true);
+    release.resolve();
+    await expect(page.getByText("Filtre encaisseur conservé.")).toBeVisible();
+    await expect(page.locator('input[name="recordedByAuthUserId"]')).toHaveValue(collector);
+    await page.locator("#ledger-site").selectOption(JOURNEY_SITES.primary.id);
+    await expect(page).toHaveURL(url => url.searchParams.get("recordedByAuthUserId") === collector &&
+      url.searchParams.get("siteId") === JOURNEY_SITES.primary.id);
+  } finally {
+    release.resolve();
+    delete traffic.holdLedgerRows;
+  }
 });
 
 test("Owner payments collector lookup stays lazy and commits the exact filter", async ({ page, traffic }) => {

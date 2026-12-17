@@ -66,13 +66,16 @@ type Measurement = { screen: string; pass: number; navigation: "document"; calls
 
 const PASSES = 3;
 
-async function measure(completions: Completion[], page: Page, path: string, heading: string | RegExp, awaitPath?: string) {
+async function measure(completions: Completion[], page: Page, path: string, heading: string | RegExp, ...awaitPaths: string[]) {
   const start = completions.length;
   const started = performance.now();
   await open(page, path, heading);
   const visibleMs = Math.round(performance.now() - started);
-  if (awaitPath) {
-    await expect.poll(() => completions.slice(start).some((completion) => pathOnly(completion.path) === awaitPath), { timeout: 30_000 }).toBe(true);
+  if (awaitPaths.length) {
+    await expect.poll(() => {
+      const completePaths = new Set(completions.slice(start).map(({ path }) => pathOnly(path)));
+      return awaitPaths.every(expected => completePaths.has(expected));
+    }, { timeout: 30_000 }).toBe(true);
   }
   await settled(completions);
   return { calls: completions.slice(start), visibleMs };
@@ -120,9 +123,9 @@ test("each staff screen stays inside its request budget", async ({ page, accepta
     { path: `/dashboard/plans/${planId}/edit`, heading: "Edit membership plan", budget: ["GET /membership-plans/:id"] },
     { path: "/dashboard/memberships", heading: "Memberships", budget: ["GET /memberships"] },
     { path: `/dashboard/memberships/${membershipId}`, heading: "Membership details", budget: ["GET /memberships/:id", "GET /membership-periods"] },
-    { path: "/dashboard/payments", heading: "Caisse", budget: ["GET /payments"] },
-    { path: `/dashboard/payments?recordedByAuthUserId=${owner.userId}`, heading: "Caisse", budget: ["GET /payments"] },
-    { path: `/dashboard/payments?recordedByAuthUserId=${owner.userId}&receivedFrom=2099-01-01`, heading: "Caisse", budget: ["GET /payments"] },
+    { path: "/dashboard/payments", heading: "Caisse", budget: ["GET /payments/ledger-stream"] },
+    { path: `/dashboard/payments?recordedByAuthUserId=${owner.userId}`, heading: "Caisse", budget: ["GET /payments/ledger-stream"] },
+    { path: `/dashboard/payments?recordedByAuthUserId=${owner.userId}&receivedFrom=2099-01-01`, heading: "Caisse", budget: ["GET /payments/ledger-stream"] },
     { path: "/dashboard/deadlines", heading: "Échéances", budget: ["GET /membership-deadlines"] },
     { path: "/dashboard/staff", heading: "Staff", budget: ["GET /staff", "GET /staff-roles"] },
     { path: "/dashboard/roles", heading: "Roles", budget: ["GET /staff-roles"] },
@@ -134,7 +137,7 @@ test("each staff screen stays inside its request budget", async ({ page, accepta
   await settled(completions);
   for (let pass = 0; pass < PASSES; pass += 1) {
     for (const screen of screens) {
-      const { calls, visibleMs } = await measure(completions, page, screen.path, screen.heading, "/announcements/count");
+      const { calls, visibleMs } = await measure(completions, page, screen.path, screen.heading, "/announcements/count", ...screen.budget.map(label => label.split(" ", 2)[1]!));
       const labels = calls.map(({ method, path }) => `${method} ${pathOnly(path)}`);
       const contextCalls = calls.filter(({ path }) => path.startsWith(CONTEXT)).length;
       measurements.push({ screen: pathOnly(screen.path), pass, navigation: "document", calls: labels, contextCalls, elapsedMs: visibleMs });
@@ -190,7 +193,7 @@ function hold(holds: Hold[], path: string): () => void {
 
 test("held list reads show neutral loading feedback before protected content", async ({ page, holds }, testInfo) => {
   const screens = [
-    { path: "/dashboard/payments", read: "/payments", heading: "Caisse", link: "Caisse" },
+    { path: "/dashboard/payments", read: "/payments/ledger-stream", heading: "Caisse", link: "Caisse" },
     { path: "/dashboard/members", read: "/members", heading: "Members", link: "Members" },
     { path: "/dashboard/deadlines", read: "/membership-deadlines", heading: "Échéances", link: "Échéances" },
     { path: "/dashboard/roles", read: "/staff-roles", heading: "Roles", link: "Roles" },
@@ -236,9 +239,9 @@ test("Caisse coalesces rapid date edits and keeps prior rows visible while a fil
     await expect(page).toHaveURL(url => url.searchParams.get("receivedFrom") === "2026-01-03" && !url.searchParams.has("offset"));
   });
   expect(edits.filter(({ path }) => path.startsWith(CONTEXT)), "date edits never re-read context").toHaveLength(0);
-  expect(edits.filter(({ method, path }) => method === "GET" && pathOnly(path) === "/payments"), "three rapid date edits take one ledger read").toHaveLength(1);
+  expect(edits.filter(({ method, path }) => method === "GET" && pathOnly(path) === "/payments/ledger-stream"), "three rapid date edits take one ledger read").toHaveLength(1);
 
-  const release = hold(holds, "/payments");
+  const release = hold(holds, "/payments/ledger-stream");
   try {
     await page.locator("#ledger-site").selectOption(site.id);
     await expect(page.getByRole("status").filter({ hasText: "Updating results..." })).toBeVisible();

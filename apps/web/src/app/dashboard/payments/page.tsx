@@ -22,9 +22,9 @@ import { LiveFilterForm } from "../_components/live-filter-form";
 import { ListRowsSkeleton } from "../_components/loading-skeletons";
 import { Skeleton } from "@/components/ui/skeleton";
 import { WorkspaceShell } from "../_components/workspace-shell";
-import { selectedOwnerContext, selectedOwnerRead } from "@/app/dashboard/_lib/selected-organization";
+import { selectedOrganization, selectedOwnerContext } from "@/app/dashboard/_lib/selected-organization";
 import { ledgerDateInputType, ledgerDateIssue, ledgerFilters, ledgerFiltersWithoutDates, ledgerHref, type LedgerDateIssue, type LedgerFilters, type LedgerPayment, type LedgerSearchParams } from "./contracts";
-import { LEDGER_PAGE_SIZE, listPayments, PAYMENTS_PATH, resolveLedgerCollector } from "./data";
+import { LEDGER_PAGE_SIZE, openPaymentLedger, PAYMENTS_PATH, resolveLedgerCollector, type LedgerRowsResult } from "./data";
 import { LedgerCollectorCombobox } from "./collector-combobox";
 import { ReversePaymentController, ReversePaymentTrigger } from "./reverse-dialog";
 
@@ -44,17 +44,23 @@ export default async function PaymentsPage({ searchParams }: PageParams) {
   const rawOffset = params.offset ?? "0";
   const offset = typeof rawOffset === "string" && /^\d+$/.test(rawOffset) ? Number(rawOffset) : -1;
   const validQuery = Boolean(filters) && Number.isSafeInteger(offset) && offset >= 0 && offset <= 100000;
-  const selection = dateIssue && validQuery
-    ? await selectedOwnerContext(params.organization, PAYMENTS_PATH, request)
-    : await selectedOwnerRead(params.organization, PAYMENTS_PATH, request, (selectedId) => {
-      if (!validQuery || !filters) return Promise.resolve({ ok: false as const, failure: "validation" as const });
-      return listPayments(selectedId, filters, offset, request);
-    });
+  if (typeof params.organization !== "string") {
+    await selectedOrganization(undefined, PAYMENTS_PATH, request);
+    return <Unavailable />;
+  }
+  if (!validQuery || !filters) return <Unavailable />;
+  const ledgerStream = dateIssue ? null : openPaymentLedger(params.organization, filters, offset);
+  const projected = ledgerStream ? await ledgerStream.workspace : null;
+  if (projected && !projected.ok) {
+    if (projected.failure === "unauthenticated") redirect("/login");
+    return <Unavailable denied={projected.failure === "forbidden"} />;
+  }
+  const selection = projected?.ok
+    ? { organization: projected.data.organization, organizationId: projected.data.organization.id, workspace: projected.data }
+    : await selectedOwnerContext(params.organization, PAYMENTS_PATH, request);
   if ("failure" in selection) return <Unavailable denied={selection.failure === "forbidden"} />;
-  if (!filters) return <Unavailable />;
-  const { organization, organizationId } = selection;
-  const workspace = "workspace" in selection ? selection.workspace : selection.result.workspace;
-  const ledgerRequest = "result" in selection ? Promise.resolve(selection.result) : null;
+  const { organization, organizationId, workspace } = selection;
+  const ledgerRequest = ledgerStream?.ledger ?? null;
   const selectedAuthUserId = filters.recordedByAuthUserId;
   const receivedFrom = dateIssue ? rawDate(params.receivedFrom) : filters.receivedFrom ?? "";
   const receivedTo = dateIssue ? rawDate(params.receivedTo) : filters.receivedTo ?? "";
@@ -173,9 +179,14 @@ function Unavailable({ embedded = false, denied = false }: { embedded?: boolean;
   );
 }
 
-async function SelectedCollector({ ledgerRequest, organizationId, selectedAuthUserId, request }: { ledgerRequest: ReturnType<typeof listPayments> | null; organizationId: string; selectedAuthUserId: string; request: ReturnType<typeof createCustomerApiRequester> }) {
+async function SelectedCollector({ ledgerRequest, organizationId, selectedAuthUserId, request }: { ledgerRequest: Promise<LedgerRowsResult> | null; organizationId: string; selectedAuthUserId: string; request: ReturnType<typeof createCustomerApiRequester> }) {
     const ledger = ledgerRequest ? await ledgerRequest : null;
-    if (ledger && !ledger.ok) return null;
+    if (ledger && !ledger.ok) return (
+      <>
+        <input name="recordedByAuthUserId" type="hidden" value={selectedAuthUserId} />
+        <p className="text-sm text-muted-foreground">Filtre encaisseur conservé.</p>
+      </>
+    );
     const embedded = ledger?.data.selectedCollector;
     const collector = embedded === undefined ? await staffCollector(organizationId, selectedAuthUserId, request) : embedded;
     const label = collector?.authUserId.toLowerCase() === selectedAuthUserId.toLowerCase() ? collector.label : null;
@@ -187,7 +198,7 @@ async function staffCollector(organizationId: string, authUserId: string, reques
     return result.ok ? result.collector : null;
 }
 
-async function LedgerRows({ ledgerRequest, organizationId, organization, filters, offset }: { ledgerRequest: ReturnType<typeof listPayments>; organizationId: string; organization: MeContextOrganization; filters: LedgerFilters; offset: number }) {
+async function LedgerRows({ ledgerRequest, organizationId, organization, filters, offset }: { ledgerRequest: Promise<LedgerRowsResult>; organizationId: string; organization: MeContextOrganization; filters: LedgerFilters; offset: number }) {
     const ledger = await ledgerRequest;
     if (!ledger.ok) {
       if (ledger.failure === "unauthenticated") redirect("/login");

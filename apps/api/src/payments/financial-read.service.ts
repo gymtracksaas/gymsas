@@ -31,6 +31,7 @@ import {
 import { organizationHeader, uuid } from '../customer-domain/validation/scalars.js';
 import { CustomerDomainError } from '../customer-domain/errors/customer-domain.error.js';
 import { isRecoverableReceiptTimeout, translateCustomerDatabaseError } from '../customer-domain/errors/database-errors.js';
+import { loadSelectedWorkspace, type SelectedWorkspace } from '../me/selected-workspace.js';
 import { bindStaffAdminScope } from '../staff/staff-scope.js';
 import { runObservedDatabaseTransaction } from '../telemetry/telemetry.database.js';
 import type { FinancialQuery, PaymentQuery, PaymentState } from './validation.js';
@@ -648,6 +649,13 @@ async function summaryRows(
 ): Promise<SummaryGrain[]> {
   const visible = visiblePayments(scope);
   const siteScope = visibleSites(scope);
+  const lateReversalSource = scope.role === 'owner'
+    ? sql`NOT EXISTS (SELECT 1 FROM recent_payments WHERE recent_payments.id = ${payments.id})`
+    : sql`${payments.id} = ANY (ARRAY(
+        SELECT reversed.payment_id FROM reversed
+        WHERE reversed.reversed_at >= (SELECT window_start.since FROM window_start)
+          AND NOT EXISTS (SELECT 1 FROM recent_payments WHERE recent_payments.id = reversed.payment_id)
+      ))`;
   return tx.execute<SummaryGrain>(sql`
     WITH RECURSIVE collector_groups AS (
       (SELECT ${payments.collectedSiteId} AS site_id, ${payments.recordedByAuthUserId} AS collector
@@ -702,11 +710,7 @@ async function summaryRows(
       JOIN reversed ON reversed.payment_id = ${payments.id}
       WHERE ${visible}
         AND reversed.reversed_at >= (SELECT window_start.since FROM window_start)
-        AND ${payments.id} = ANY (ARRAY(
-          SELECT reversed.payment_id FROM reversed
-          WHERE reversed.reversed_at >= (SELECT window_start.since FROM window_start)
-            AND NOT EXISTS (SELECT 1 FROM recent_payments WHERE recent_payments.id = reversed.payment_id)
-        ))
+        AND ${lateReversalSource}
     ), events AS (
       SELECT recent.site_id, recent.collector, recent.reversed, recent.amount,
         (recent.event_time AT TIME ZONE site_clock.timezone)::date AS event_day, site_clock.local_now
@@ -817,11 +821,14 @@ export class FinancialReadService {
     user: AuthenticatedUser,
     input: () => { organizationId: string; query: PaymentQuery },
     budget?: IdentityReadBudget,
+    emitWorkspace?: (workspace: SelectedWorkspace) => void,
   ) {
     try {
       return await this.credentialGate.withAllowedIdentityRead(user, async (tx) => {
         const { organizationId, query } = input();
         const scope = await resolveScope(tx, user.id, organizationId);
+        if (emitWorkspace && query.view !== 'ledger')
+          throw new CustomerDomainError('VALIDATION_ERROR');
         if (query.view === 'ledger' && scope.role !== 'owner')
           throw new CustomerDomainError('FORBIDDEN', 'permission_denied');
         assertCustomerPermission(
@@ -849,15 +856,29 @@ export class FinancialReadService {
             bindStaffAdminScope(tx, scope),
           );
         }
+        if (emitWorkspace) {
+          await reserveReadStatement(tx, budget);
+          const workspace = await loadSelectedWorkspace(tx, user, scope.organizationId, this.rbacRollout);
+          if (!workspace || workspace.organization.role !== 'owner')
+            throw new CustomerDomainError('FORBIDDEN', 'permission_denied');
+          await reserveReadStatement(tx, budget);
+          emitWorkspace(workspace);
+        }
         await reserveReadStatement(tx, budget);
         const collectorId = query.view === 'ledger' ? query.recordedByAuthUserId : undefined;
         const { rows, selectedCollector } = await runObservedDatabaseTransaction('payments_ledger', async () => {
-          const rows = (await ledgerPage(tx, scope, query)).map(paymentResource);
+          const pageRows = await runObservedDatabaseTransaction('payments_ledger_page', async () =>
+            ledgerPage(tx, scope, query),
+          );
+          const rows = pageRows.map(paymentResource);
           if (collectorId === undefined) return { rows, selectedCollector: undefined };
           const first = rows[0]?.recordedBy;
           if (first) return { rows, selectedCollector: first.identified ? ledgerCollector(collectorId, first) : null };
           await reserveReadStatement(tx, budget);
-          return { rows, selectedCollector: await selectedLedgerCollector(tx, scope, collectorId) };
+          const fallback = await runObservedDatabaseTransaction('payments_ledger_collector_fallback', async () =>
+            selectedLedgerCollector(tx, scope, collectorId),
+          );
+          return { rows, selectedCollector: fallback };
         });
         const ledger = page(rows, query);
         return selectedCollector === undefined ? ledger : { ...ledger, selectedCollector };
@@ -895,10 +916,15 @@ export class FinancialReadService {
 
   async readSummary(tx: DatabaseTransaction, scope: CustomerScope, beforeRows?: () => Promise<void>) {
     if (scope.role === 'owner') {
-      await bindStaffAdminScope(tx, scope);
+      await runObservedDatabaseTransaction('staff_admin_scope_bind', async () =>
+        bindStaffAdminScope(tx, scope),
+      );
       await beforeRows?.();
     }
-    return summarize(await summaryRows(tx, scope));
+    const rows = await runObservedDatabaseTransaction('payments_summary_rows', async () =>
+      summaryRows(tx, scope),
+    );
+    return summarize(rows);
   }
 
   async period(user: AuthenticatedUser, organizationId: string, id: string) {

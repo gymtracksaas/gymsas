@@ -139,6 +139,12 @@ const overviewResponse = (...sections) => new Response(
   { headers: { "content-type": "application/x-ndjson" } },
 );
 
+const ledgerPath = "/payments/ledger-stream";
+const ledgerResponse = (payload, selected = currentOrganization) => overviewResponse(
+  { workspace: { user: { id: id(10), email: "staff@example.test" }, organization: selected, organizationCount: 1 + extraOrganizations.length, platformAdmin: false } },
+  { ledger: payload },
+);
+
 const summaryPayload = () => ({
   currency: "MAD",
   today: bucket, week: bucket, month: bucket,
@@ -196,7 +202,7 @@ beforeEach(() => {
   globalThis.__ledgerProbe.authCalls = 0;
   currentOrganization = organization();
   extraOrganizations = [];
-  respond = ({ url }) => {
+  respond = ({ url, headers }) => {
     if (url.endsWith("/v1/me/context")) {
       return Response.json({
         user: { id: id(10), email: "staff@example.test" },
@@ -209,6 +215,12 @@ beforeEach(() => {
       { expired: { items: [], hasMore: false } },
       { summary: summaryPayload() },
     );
+    if (url.includes(`${ledgerPath}?`)) {
+      const selected = [currentOrganization, ...extraOrganizations].find(item => item.id.toLowerCase() === headers?.["x-organization-id"]);
+      if (!selected || selected.role !== "owner") return Response.json({ code: "FORBIDDEN" }, { status: 403 });
+      const filtered = new URL(url).searchParams.has("recordedByAuthUserId");
+      return ledgerResponse({ items: [], limit: 25, offset: 0, hasMore: false, ...(filtered ? { selectedCollector: null } : {}) }, selected);
+    }
     if (url.includes("/payments?")) return Response.json({ items: [], limit: 25, offset: 0, hasMore: false });
     if (url.includes("/membership-deadlines?")) return Response.json({ items: [], hasMore: false });
     if (url.includes("/members?")) return Response.json({ items: [], limit: 25, offset: 0, hasMore: false });
@@ -267,6 +279,39 @@ for (const [Page, route, listPath, denied, empty] of [
   });
 }
 
+test("Caisse renders the authorized filters before the ledger frame without a second request", { timeout: 5000 }, async () => {
+  let controller;
+  const encoder = new TextEncoder();
+  const fallback = respond;
+  const workspace = { user: { id: id(10), email: "staff@example.test" }, organization: currentOrganization, organizationCount: 1, platformAdmin: false };
+  respond = (request) => !request.url.includes(`${ledgerPath}?`) ? fallback(request) : new Response(new ReadableStream({
+    start(value) {
+      controller = value;
+      value.enqueue(encoder.encode(JSON.stringify({ workspace }) + "\n"));
+    },
+  }), { headers: { "content-type": "application/x-ndjson" } });
+  const stream = await renderToReadableStream(await PaymentsPage({ searchParams: Promise.resolve({ organization: ORGANIZATION_ID }) }));
+  const reader = stream.getReader();
+  const decoder = new TextDecoder();
+  let rendered = "";
+  try {
+    for (let index = 0; index < 10 && !rendered.includes('Chargement des encaissements'); index++) {
+      const part = await reader.read();
+      if (part.done) break;
+      rendered += decoder.decode(part.value, { stream: true });
+    }
+    assert.match(rendered, /Caisse/);
+    assert.match(rendered, /Encaissé du/);
+    assert.match(rendered, /Chargement des encaissements/);
+    assert.deepEqual(requestedPaths(), [ledgerPath]);
+  } finally {
+    controller.enqueue(encoder.encode(JSON.stringify({ ledger: {items:[],limit:25,offset:0,hasMore:false} }) + "\n"));
+    controller.close();
+    while (!(await reader.read()).done) {}
+    reader.releaseLock();
+  }
+});
+
 test("filtered Payments labels the selected collector from its single ledger read without a Staff list call", async () => {
   const fallback = respond;
   for (const [selectedCollector, label] of [
@@ -275,24 +320,26 @@ test("filtered Payments labels the selected collector from its single ledger rea
     [{ authUserId: id(122), displayName: "Assistant 22", role: null }, /Auteur inconnu/],
   ]) {
     calls.length = 0;
-    respond = (request) => request.url.includes("/payments?")
-      ? Response.json({ items: [], limit: 25, offset: 0, hasMore: false, selectedCollector })
+    respond = (request) => request.url.includes(`${ledgerPath}?`)
+      ? ledgerResponse({ items: [], limit: 25, offset: 0, hasMore: false, selectedCollector })
       : fallback(request);
     const html = await renderPage(PaymentsPage, selectionParams());
     assert.match(html, label);
     assert.doesNotMatch(html, /Assistant 22/);
-    assert.deepEqual(requestedPaths(), ["/payments"], "an explicit selection or unavailability never falls back to Staff");
+    assert.deepEqual(requestedPaths(), [ledgerPath], "an explicit selection or unavailability never falls back to Staff");
   }
 });
 
-test("filtered Payments falls back to the Staff lookup only when an older API omits the selection", async () => {
+test("a streamed ledger missing its selected collector preserves the filter and shows unavailable rows", async () => {
   const fallback = respond;
-  respond = (request) => request.url.includes("/staff?")
-    ? Response.json({ items: [staffMember(21)], limit: 1, offset: 0, hasMore: false })
+  respond = (request) => request.url.includes(`${ledgerPath}?`)
+    ? ledgerResponse({ items: [], limit: 25, offset: 0, hasMore: false })
     : fallback(request);
   const html = await renderPage(PaymentsPage, selectionParams());
-  assert.match(html, /Assistant 21/);
-  assert.deepEqual(requestedPaths(), ["/payments", "/staff"]);
+  assert.match(html, /Filtre encaisseur conservé/);
+  assert.match(html, /Caisse indisponible/);
+  assert.match(html, new RegExp(`name="recordedByAuthUserId" value="${id(121)}"`));
+  assert.deepEqual(requestedPaths(), [ledgerPath]);
 });
 
 test("filtered Staff renders the directory while owner role options are pending", async () => {
@@ -331,7 +378,7 @@ test("Payments ledger failures never render the selected collector", async () =>
   const fallback = respond;
   for (const [status, expected] of [[401, "/login"], [403, "Accès refusé"], [503, "Caisse indisponible"]]) {
     calls.length = 0;
-    respond = (request) => request.url.includes("/payments?")
+    respond = (request) => request.url.includes(`${ledgerPath}?`)
       ? Response.json({ message: "ledger failed" }, { status })
       : request.url.includes("/staff?")
         ? Response.json({ items: [staffMember(21)], limit: 1, offset: 0, hasMore: false })
@@ -374,7 +421,7 @@ test("a reversed or invalid date range shows an inline error and sends no ledger
     assert.match(html, new RegExp(`id="${field}"[^>]*aria-invalid="true"[^>]*aria-describedby="ledger-date-issue"`));
     for (const value of Object.values(params)) assert.match(html, new RegExp(`value="${value}"`), "the user's input is kept");
     assert.doesNotMatch(html, /Caisse indisponible/);
-    assert.deepEqual(dispatched("/payments"), [], "no ledger request for an invalid range");
+    assert.deepEqual(dispatched(ledgerPath), [], "no ledger request for an invalid range");
     assert.deepEqual(requestedPaths(), ["/v1/me/context"]);
   }
 });
@@ -418,7 +465,7 @@ test("valid single, equal and future bounds still read the ledger", async () => 
     calls.length = 0;
     const html = await renderPage(PaymentsPage, { organization: ORGANIZATION_ID, ...params });
     assert.doesNotMatch(html, /ledger-date-issue/);
-    const [ledger] = dispatched("/payments?");
+    const [ledger] = dispatched(`${ledgerPath}?`);
     assert.ok(ledger, JSON.stringify(params));
     const query = new URL(ledger.url).searchParams;
     for (const [key, value] of Object.entries(params)) assert.equal(query.get(key), value);
@@ -429,7 +476,7 @@ test("invalid filters and foreign organizations retain the existing page errors"
   assert.match(await renderPage(PaymentsPage, { organization: ORGANIZATION_ID, offset: "invalid" }), /Caisse indisponible/);
   assert.deepEqual(requestedPaths(), [], "an invalid query dispatches nothing");
   assert.match(await renderPage(PaymentsPage, { organization: id(99) }), /Accès refusé/);
-  assert.deepEqual(requestedPaths(), ["/payments"]);
+  assert.deepEqual(requestedPaths(), [ledgerPath]);
 
   calls.length = 0;
   assert.match(await renderPage(StaffPage, { organization: ["invalid"] }), /Check the staff details/);

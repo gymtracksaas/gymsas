@@ -21,12 +21,14 @@ export function useNotifications(workspace: WorkspaceProjection | null) {
   const [attempt, setAttempt] = useState(0);
   const [result, setResult] = useState<{ context: string; summary: Count; feed?: Feed }>();
   const nextRefresh = useRef<{ context: string; at: number } | null>(null);
+  const countRequest = useRef<{ context: string; pending: Promise<Count> } | null>(null);
   const active = invalidated !== context;
   const requested = active && opened === context;
   if (result && (!active || result.context !== context)) setResult(undefined);
 
   useEffect(() => {
     if (!active || nextRefresh.current?.context !== context) nextRefresh.current = null;
+    if (!active || countRequest.current?.context !== context) countRequest.current = null;
     if (!organizationId || !active) return;
     const id = organizationId;
     let generation = 0;
@@ -44,11 +46,61 @@ export function useNotifications(workspace: WorkspaceProjection | null) {
       return false;
     }
 
+    function fetchCount() {
+      if (countRequest.current?.context === context) return countRequest.current.pending;
+      const pending = loadNotificationCount(id, revision).catch(() => null);
+      const entry = { context, pending };
+      countRequest.current = entry;
+      void pending.finally(() => {
+        if (countRequest.current === entry) countRequest.current = null;
+      });
+      return pending;
+    }
+
+    function schedule(summary: Count) {
+      const delay = Math.min(60000, summary?.refreshAfterMs ?? 60000);
+      nextRefresh.current = summary ? { context, at: Date.now() + delay } : null;
+      timer = window.setTimeout(refresh, delay);
+    }
+
     async function refresh() {
       if (document.visibilityState !== "visible" || document.documentElement.hasAttribute(STALE_ATTRIBUTE) || !authorized()) return;
       const token = ++generation;
-      const feed = requested ? await loadNotifications(id, revision).catch(() => null) : undefined;
-      const response = requested ? feed : await loadNotificationCount(id, revision).catch(() => null);
+      if (requested) {
+        const feed = await loadNotifications(id, revision).catch(() => null);
+        if (token !== generation || document.visibilityState !== "visible" || document.documentElement.hasAttribute(STALE_ATTRIBUTE) || !authorized()) return;
+        if (feed === undefined) {
+          setInvalidated(context);
+          return;
+        }
+        if (feed !== null) {
+          countRequest.current = null;
+          const summary = {
+            total: feed.total, important: feed.important, refreshAfterMs: feed.refreshAfterMs,
+          };
+          setResult({ context, summary, feed });
+          schedule(summary);
+          return;
+        }
+        setResult(previous => ({
+          context,
+          summary: previous?.context === context ? previous.summary : null,
+          feed: null,
+        }));
+        const fallback = await fetchCount();
+        if (token !== generation || document.visibilityState !== "visible" || document.documentElement.hasAttribute(STALE_ATTRIBUTE) || !authorized()) return;
+        if (fallback === undefined) {
+          setInvalidated(context);
+          return;
+        }
+        const summary = fallback && {
+          total: fallback.total, important: fallback.important, refreshAfterMs: fallback.refreshAfterMs,
+        };
+        setResult({ context, summary, feed: null });
+        schedule(summary);
+        return;
+      }
+      const response = await fetchCount();
       if (token !== generation || (document.visibilityState !== "visible") || !authorized()) return;
       if (response === undefined) {
         setInvalidated(context);
@@ -57,15 +109,14 @@ export function useNotifications(workspace: WorkspaceProjection | null) {
       const summary = response && {
         total: response.total, important: response.important, refreshAfterMs: response.refreshAfterMs,
       };
-      setResult({ context, summary, feed });
-      const delay = Math.min(60000, summary?.refreshAfterMs ?? 60000);
-      nextRefresh.current = summary ? { context, at: Date.now() + delay } : null;
-      timer = window.setTimeout(refresh, delay);
+      setResult({ context, summary, feed: undefined });
+      schedule(summary);
     }
 
     function restart() {
       cancel();
       nextRefresh.current = null;
+      countRequest.current = null;
       setResult(undefined);
       if (document.visibilityState === "visible" && authorized()) timer = window.setTimeout(refresh, 0);
     }
@@ -97,6 +148,8 @@ export function useNotifications(workspace: WorkspaceProjection | null) {
       setOpened(next ? context : undefined);
     },
     retry: () => {
+      countRequest.current = null;
+      nextRefresh.current = null;
       setResult(undefined);
       setAttempt(previous => previous + 1);
     },

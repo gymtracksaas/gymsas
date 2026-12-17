@@ -83,12 +83,10 @@ export async function lookupRegistrationReceiptAction(
 ): Promise<RegistrationReceiptLookup | { status: "unavailable" }> {
   const validKey = typeof key === "string" && /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(key);
   if (!validKey) return { status: "unavailable" };
-  const result = await requestCustomerApi({
-    method: "GET",
+  const result = await createCustomerApiRequester().lookup({
     path: "/members/register-and-collect/receipt",
     organizationId,
     idempotencyKey: key,
-    workspace: false,
     validateResponse: registrationReceiptLookup,
   });
   return result.ok ? result.data : { status: "unavailable" };

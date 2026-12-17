@@ -2,6 +2,7 @@ import { AsyncLocalStorage } from 'node:async_hooks';
 import {
   Injectable,
   Optional,
+  SetMetadata,
   type CallHandler,
   type ExecutionContext,
   type NestInterceptor,
@@ -27,6 +28,9 @@ import {
 
 const WORKSPACE_PROJECTION_HEADER = 'x-gymtrack-workspace';
 const WORKSPACE_PROJECTION_SELECTED = 'selected';
+const STREAM_WORKSPACE_PROJECTION = Symbol('stream_workspace_projection');
+
+export const StreamWorkspaceProjection = () => SetMetadata(STREAM_WORKSPACE_PROJECTION, true);
 
 export type SelectedWorkspace = {
   user: MeContextResponse['user'];
@@ -70,7 +74,7 @@ async function completeSelectedWorkspace(capture: WorkspaceCapture, tx: Database
   else capture.rejected = true;
 }
 
-async function loadSelectedWorkspace(
+export async function loadSelectedWorkspace(
   tx: DatabaseTransaction,
   user: AuthenticatedUser,
   organizationId: string,
@@ -104,7 +108,8 @@ export class SelectedWorkspaceInterceptor implements NestInterceptor {
       request.method !== 'GET' ||
       request.headers[WORKSPACE_PROJECTION_HEADER] !== WORKSPACE_PROJECTION_SELECTED ||
       !request.user ||
-      !this.rollout
+      !this.rollout ||
+      Reflect.getMetadata(STREAM_WORKSPACE_PROJECTION, context.getHandler()) === true
     ) return next.handle();
 
     const response = http.getResponse<Response>();

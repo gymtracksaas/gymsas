@@ -45,9 +45,13 @@ describe('DashboardOverviewService', () => {
     let clock = 1_000;
     vi.spyOn(performance, 'now').mockImplementation(() => clock);
     const metrics: string[] = [];
+    const operations: string[] = [];
     setActiveTelemetryRuntime({
       reportUnexpectedError: () => undefined,
-      traceDatabaseOperation: (_operation, work) => work(() => undefined),
+      traceDatabaseOperation: (operation, work) => {
+        operations.push(operation);
+        return work(() => undefined);
+      },
       recordRequestMetric: (name) => { metrics.push(name); },
     });
     const dialect = new PgDialect();
@@ -83,6 +87,7 @@ describe('DashboardOverviewService', () => {
     try {
       const healthy = await read();
       expect(timeouts).toEqual(['2000', '750']);
+      expect(operations.filter(operation => operation === 'dashboard_statement_timeout_setup')).toHaveLength(2);
       expect(budgets[0]).toMatchObject({ statementTimeoutMs: 5_000, deadline: 8_000 });
       expect(healthy.at(-1)).toEqual({ summary: { total: 1 } });
       expect(metrics).toEqual([]);

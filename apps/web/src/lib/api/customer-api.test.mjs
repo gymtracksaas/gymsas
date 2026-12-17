@@ -1197,3 +1197,20 @@ test("mutations and explicit opt-outs never request the workspace projection", a
     for (const header of headers) assert.equal("x-gymtrack-workspace" in header, false);
   });
 });
+
+test("an authoritative GET cannot forward an idempotency key outside registration receipt lookup", async () => {
+  let calls = 0;
+  const request = createCustomerApiRequester({
+    resolveAuth: async () => ({user:{id:USER_ID,email:null},accessToken:TOKEN_A}),
+    fetcher: async () => { calls++; return Response.json({items:[]}); },
+  });
+  const result = await request.lookup({
+    path:"/members",
+    organizationId:ORG_A,
+    idempotencyKey:"00000000-0000-4000-8000-000000000011",
+    validateResponse:value=>value,
+  });
+  assert.equal(result.ok, false);
+  assert.equal(result.failure, "validation");
+  assert.equal(calls, 0);
+});

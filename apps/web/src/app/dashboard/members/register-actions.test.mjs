@@ -62,7 +62,7 @@ module.registerHooks({
   },
 });
 
-const { registerAndCollectAction } = await import("./actions.ts");
+const { lookupRegistrationReceiptAction, registerAndCollectAction } = await import("./actions.ts");
 
 const API_URL = "https://api.example.test";
 process.env.NEXT_PUBLIC_API_URL = API_URL;
@@ -352,4 +352,26 @@ test("a custom role without the collect grants is told the real cause of the API
 
 after(() => {
   globalThis.fetch = realFetch;
+});
+
+test("receipt recovery dispatches only the scoped read and never separately fetches context", async () => {
+  respond = ({ url }) => url.endsWith("/v1/me/context")
+    ? contextResponse()
+    : Response.json({ status: "found", receipt });
+  const result = await lookupRegistrationReceiptAction(ORGANIZATION_ID, ATTEMPT_KEY);
+  assert.equal(result.status, "found");
+  assert.deepEqual(calls.map(({ method, url }) => [method, new URL(url).pathname]), [
+    ["GET", "/members/register-and-collect/receipt"],
+  ]);
+  const headers = new Headers(calls[0]?.headers);
+  assert.equal(headers.get("x-organization-id"), ORGANIZATION_ID);
+  assert.equal(headers.get("idempotency-key"), ATTEMPT_KEY);
+  assert.deepEqual(probe.revalidated, []);
+});
+
+test("a receipt lookup denied by the API never confirms the payment", async () => {
+  respond = ({ url }) => url.endsWith("/v1/me/context")
+    ? contextResponse()
+    : Response.json({ code: "FORBIDDEN" }, { status: 403 });
+  assert.deepEqual(await lookupRegistrationReceiptAction(ORGANIZATION_ID, ATTEMPT_KEY), { status: "unavailable" });
 });

@@ -7,8 +7,8 @@ import { startTransition, useActionState, useEffect, useMemo, useRef, useState, 
 import Link from "next/link";
 
 import { FORM_SUBMIT_CLASS } from "@/components/actions";
-import { registerAndCollectAction, type RegisterCollectFormState } from "../actions";
-import { acknowledgeRegistrationAttempt, readRegistrationAttempt, saveRegistrationAttempt } from "../register-attempt";
+import { lookupRegistrationReceiptAction, registerAndCollectAction, type RegisterCollectFormState } from "../actions";
+import { acknowledgeRegistrationAttempt, clearRejectedRegistrationAttempt, readRegistrationAttempt, saveRegistrationAttempt } from "../register-attempt";
 import { memberDetailHref, memberListHref } from "../contracts";
 import { authorizedChoice, cashCodeSetupResolved, registerPinRequired, replayableRegistration, retryBlocked } from "../register-contract";
 import { cashCodeCopy } from "../../deadlines/cash-code-copy";
@@ -56,19 +56,26 @@ export function RegisterCollectForm({
   }, [hydrated, attemptScope]);
   const recovery = { ready: hydrated, key: recoveryKey };
   const attemptKey = recovery.key ?? freshKey;
-  const recoveryOnly = typeof recovery.key === "string";
+  const [uncertainKey, setUncertainKey] = useState<string>();
+  if (state.outcomeUnknown && uncertainKey !== attemptKey) setUncertainKey(attemptKey);
+  const recovering = typeof recovery.key === "string" || uncertainKey === attemptKey || state.outcomeUnknown === true;
   const storageReady = recovery.ready && recovery.key !== undefined && !storageFault;
 
   useEffect(() => {
     inFlight.current = false;
     if (!state.message || state.receipt || state.outcomeUnknown) return;
     try {
-      acknowledgeRegistrationAttempt(window.sessionStorage, attemptScope, attemptKey);
+      clearRejectedRegistrationAttempt(window.sessionStorage, attemptScope, attemptKey, {
+        priorOutcomeUnknown: recovering,
+      });
     } catch {
     }
-  }, [state, attemptScope, attemptKey]);
+  }, [state, attemptScope, attemptKey, recovering]);
   const [attempt, setAttempt] = useState<FormData | null>(null);
   const [retryPending, startRetry] = useTransition();
+  const [lookupPending, startLookup] = useTransition();
+  const [lookup, setLookup] = useState<{ key: string; result: Awaited<ReturnType<typeof lookupRegistrationReceiptAction>> }>();
+  const [acknowledgementFailed, setAcknowledgementFailed] = useState(false);
 
   const [draft, setDraft] = useState(() => ({
     siteId: sites.length === 1 ? sites[0]?.id ?? "" : "",
@@ -129,9 +136,25 @@ export function RegisterCollectForm({
     if (activeRecovery === "invalid" || setupResolved) pinRef.current?.focus();
   }, [activeRecovery, setupResolved]);
   const retryDisabled = retryBlocked({ pending, retryPending, attemptCaptured: attempt !== null });
-  const done = Boolean(state.receipt);
-  const unresolved = Boolean(state.outcomeUnknown);
-  const memberId = state.memberId;
+  const lookupResult = lookup?.key === attemptKey ? lookup.result : undefined;
+  const receipt = state.receipt ?? (lookupResult?.status === "found" ? lookupResult.receipt : undefined);
+  const done = Boolean(receipt);
+  const unresolved = !done && Boolean(state.outcomeUnknown);
+  const memberId = receipt?.member.id;
+
+  function checkPreviousRegistration() {
+    if (done || pending || retryPending || lookupPending || inFlight.current) return;
+    inFlight.current = true;
+    startLookup(async () => {
+      try {
+        setLookup({ key: attemptKey, result: await lookupRegistrationReceiptAction(organizationId, attemptKey) });
+      } catch {
+        setLookup({ key: attemptKey, result: { status: "unavailable" } });
+      } finally {
+        inFlight.current = false;
+      }
+    });
+  }
 
   function claimAttempt() {
     if (!storageReady || inFlight.current) return false;
@@ -147,7 +170,7 @@ export function RegisterCollectForm({
 
   const submit = (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
-    if (pending || retryPending || unresolved || done || !claimAttempt()) return;
+    if (pending || retryPending || lookupPending || unresolved || done || !claimAttempt()) return;
     const data = new FormData(event.currentTarget);
     data.set("idempotencyKey", attemptKey);
     if (pinRef.current) pinRef.current.value = "";
@@ -160,12 +183,12 @@ export function RegisterCollectForm({
     <form
       method="post"
       onSubmit={submit}
-      aria-busy={pending || retryPending}
+      aria-busy={pending || retryPending || lookupPending}
       className="space-y-5"
     >
       <input name="organizationId" type="hidden" value={organizationId} />
       <input name="idempotencyKey" type="hidden" value={hydrated && recovery.ready ? attemptKey : ""} />
-      {recoveryOnly && !done ? (
+      {recovering && !done ? (
         <p className="rounded-lg border border-warning-border bg-warning/50 px-4 py-3 text-sm text-warning-foreground" role="status">
           A previous registration still needs confirmation. Re-enter the same details and enter your cash code again to recover that attempt. Do not collect cash again.
         </p>
@@ -180,23 +203,36 @@ export function RegisterCollectForm({
           {state.message}
         </p>
       ) : null}
-      {done && state.receipt ? <ReceiptSummaryCard className="w-full" locale="en" receipt={state.receipt} timeZone={sites.find(site => site.id === state.receipt?.site.id)?.timezone ?? MOROCCO_TIME_ZONE} /> : null}
+      {!done && recovering ? (
+        <div className="space-y-2">
+          <Button disabled={pending || retryPending || lookupPending} onClick={checkPreviousRegistration} type="button">
+            {lookupPending ? "Checking…" : "Check previous registration"}
+          </Button>
+          {lookupResult?.status === "unconfirmed" ? <p role="status">No receipt is confirmed yet. Do not collect cash again while this attempt is unconfirmed.</p> : null}
+          {lookupResult?.status === "unavailable" ? <p role="alert">The receipt could not be checked. Nothing was cleared. Try again.</p> : null}
+        </div>
+      ) : null}
+      {receipt ? <ReceiptSummaryCard className="w-full" locale="en" receipt={receipt} timeZone={sites.find(site => site.id === receipt.site.id)?.timezone ?? MOROCCO_TIME_ZONE} /> : null}
       {done && memberId ? (
         <Link
           className="inline-flex min-h-11 items-center text-sm font-semibold text-primary transition-colors hover:text-success-foreground focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-background focus-visible:outline-none"
           href={memberDetailHref(memberId, organizationId)}
-          onClick={() => {
+          onClick={(event) => {
+            if (event.button !== 0 || event.metaKey || event.ctrlKey || event.altKey || event.shiftKey) return;
             try {
-              acknowledgeRegistrationAttempt(window.sessionStorage, attemptScope, attemptKey);
+              if (acknowledgeRegistrationAttempt(window.sessionStorage, attemptScope, attemptKey)) return;
             } catch {
             }
+            event.preventDefault();
+            setAcknowledgementFailed(true);
           }}
           prefetch={false}
         >
           Open the member record
         </Link>
       ) : null}
-      <fieldset className="space-y-5 disabled:opacity-70" disabled={pending || unresolved || done}>
+      {acknowledgementFailed ? <p role="alert">The receipt is confirmed, but the local retry could not be cleared. Try again.</p> : null}
+      <fieldset className="space-y-5 disabled:opacity-70" disabled={pending || lookupPending || unresolved || done}>
         <div>
           <label className={LABEL} htmlFor="register-site">Site</label>
           <NativeSelect className={`mt-1.5 ${operationalFieldClass}`} id="register-site" name="siteId" onChange={updateSite} required value={siteId}>
@@ -253,19 +289,19 @@ export function RegisterCollectForm({
             <input aria-describedby="register-pin-hint" autoComplete="off" className={`mt-1.5 ${operationalFieldClass}`} id="register-pin" inputMode="numeric" maxLength={4} minLength={4} name="pin" pattern="[0-9]{4}" ref={pinRef} required type="password" />
           </div>
         ) : null}
-        {state.message && !unresolved && !setupResolved ? (
+        {state.message && !done && !unresolved && !setupResolved ? (
           <p aria-live="polite" className="rounded-lg border border-danger-border bg-danger/50 px-4 py-3 text-sm text-danger-foreground" role="alert">{state.message}</p>
         ) : null}
         {!done && (
-          <Button variant="unstyled" className={FORM_SUBMIT_CLASS} disabled={!hydrated || !storageReady || pending || unresolved} type="submit">
-            {pending ? "Saving…" : recoveryOnly ? "Recover previous registration" : free ? "Confirm Free Membership" : "Confirm Cash Received"}
+          <Button variant="unstyled" className={FORM_SUBMIT_CLASS} disabled={!hydrated || !storageReady || pending || lookupPending || unresolved} type="submit">
+            {pending ? "Saving…" : recovering ? "Recover previous registration" : free ? "Confirm Free Membership" : "Confirm Cash Received"}
           </Button>
         )}
       </fieldset>
       {unresolved && attempt ? (
         <div className="flex flex-wrap gap-3">
-          <Button variant="unstyled" className={FORM_SUBMIT_CLASS} disabled={retryDisabled || !storageReady} onClick={() => {
-            if (retryDisabled || !claimAttempt()) return;
+          <Button variant="unstyled" className={FORM_SUBMIT_CLASS} disabled={retryDisabled || lookupPending || !storageReady} onClick={() => {
+            if (retryDisabled || lookupPending || !claimAttempt()) return;
             submittedAt.current = performance.now();
             startRetry(() => formAction(attempt));
           }} type="button">Retry the same collection</Button>

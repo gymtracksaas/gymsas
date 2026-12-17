@@ -4,13 +4,15 @@ import { channel } from "node:diagnostics_channel";
 
 import { createCustomerApiRequester, type CustomerFailure } from "@/lib/api/customer-api";
 
-import { requestGymtrackDashboardOverview, webRequestId, type DashboardOverviewOpening } from "@/lib/api/server-api";
+import { requestGymtrackDashboardOverview, requestGymtrackPaymentLedger, webRequestId, type DashboardOverviewOpening } from "@/lib/api/server-api";
+import { normalizeSelectedWorkspace, type SelectedWorkspace } from "@/lib/api/me-context";
 
 import { deadlinePage } from "../deadlines/contracts";
 import { staffPageResponseValidator, type StaffPage } from "../staff/contracts";
 import { canViewLedger, collectorLabel, ledgerPage, ledgerQuery, type LedgerCollector, type LedgerFilters } from "./contracts";
 import { COLLECTOR_SEARCH_LIMIT, COLLECTOR_SEARCH_MAX_QUERY, type CollectorSearchOption, type CollectorSearchOutcome } from "./collector-search-contract";
 import { cashSummary } from "./summary-contracts";
+import { readLedgerFrames } from "./ledger-stream";
 
 export const PAYMENTS_PATH = "/dashboard/payments";
 export const LEDGER_PAGE_SIZE = 25;
@@ -28,6 +30,42 @@ export function listPayments(
     validateResponse: ledgerPage,
     authorizeOrganization: canViewLedger,
   });
+}
+
+type LedgerFailure = { ok: false; failure: CustomerFailure };
+type LedgerWorkspace = { ok: true; data: SelectedWorkspace } | LedgerFailure;
+export type LedgerRowsResult = { ok: true; data: ReturnType<typeof ledgerPage> } | LedgerFailure;
+
+export function openPaymentLedger(organizationId: string, filters: LedgerFilters, offset: number) {
+  const workspace = Promise.withResolvers<LedgerWorkspace>();
+  const ledger = (async (): Promise<LedgerRowsResult> => {
+    try {
+      const opened = await requestGymtrackPaymentLedger(organizationId, ledgerQuery(filters, offset, LEDGER_PAGE_SIZE));
+      if (opened.outcome !== "stream") {
+        const denied = { ok: false, failure: opened.outcome } as const;
+        workspace.resolve(denied);
+        return denied;
+      }
+
+      const data = await readLedgerFrames(opened.body, (value) => {
+        const selected = normalizeSelectedWorkspace(value, opened.user, organizationId);
+        if (!selected || !canViewLedger(selected.organization) || selected.organization.role !== "owner") return false;
+        workspace.resolve({ ok: true, data: selected });
+        return true;
+      }, (value) => {
+        const page = ledgerPage(value);
+        if (filters.recordedByAuthUserId && page.selectedCollector === undefined)
+          throw new Error("Missing selected ledger collector");
+        return page;
+      });
+      return { ok: true, data };
+    } catch {
+      return { ok: false, failure: "unavailable" };
+    } finally {
+      workspace.resolve({ ok: false, failure: "unavailable" });
+    }
+  })();
+  return { workspace: workspace.promise, ledger };
 }
 
 function parseSection<T>(value: unknown, parse: (value: unknown) => T): T | null {

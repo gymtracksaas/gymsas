@@ -144,7 +144,9 @@ async function boundStatementTimeout(
   if (configuredMs !== undefined && (timeoutMs === configuredMs || (reuse === 'at-most' && configuredMs < timeoutMs))) {
     return configuredMs;
   }
-  await tx.execute(sql`SELECT set_config('statement_timeout', ${String(timeoutMs)}, true)`);
+  await runObservedDatabaseTransaction('dashboard_statement_timeout_setup', async () =>
+    tx.execute(sql`SELECT set_config('statement_timeout', ${String(timeoutMs)}, true)`),
+  );
   signal.throwIfAborted();
   if (Math.floor(deadline - performance.now()) < 1) throw new DashboardBudgetExhausted();
   return timeoutMs;

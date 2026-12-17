@@ -199,6 +199,8 @@ cashCopyTest("Members cash actions use consistent English for Staff and Owner", 
       await page.getByRole("button", { name: "Confirm Cash Received" }).click();
       const originalReceipt = page.getByRole("link", { name: "Open the member record" });
       await expect(originalReceipt).toBeVisible();
+      await expect(page.getByText(/A previous registration still needs confirmation/)).toHaveCount(0);
+      await expect(page.getByRole("button", { name: "Check previous registration" })).toHaveCount(0);
       const receiptHref = await originalReceipt.getAttribute("href");
       expect(receiptHref).toBeTruthy();
       expect(harness.queryRows(`SELECT id FROM app.payments WHERE organization_id='${organization}'`)).toHaveLength(1);
@@ -207,14 +209,24 @@ cashCopyTest("Members cash actions use consistent English for Staff and Owner", 
       await page.reload();
       await expect(registrationKey).toHaveValue(keyBeforeRetry);
       await expect(page.getByText(/A previous registration still needs confirmation/)).toBeVisible();
-      for (const { input, value } of draft) {
-        if (await input.evaluate(element => element.tagName === "SELECT")) await input.selectOption(value);
-        else await input.fill(value);
+      async function restoreDraft() {
+        for (const { input, value } of draft) {
+          if (await input.evaluate(element => element.tagName === "SELECT")) await input.selectOption(value);
+          else await input.fill(value);
+        }
       }
-      await expect(pinInput).toHaveValue("");
-      await pinInput.fill("5614");
+      await restoreDraft();
+      await pinInput.fill("0000");
       await page.getByRole("button", { name: "Recover previous registration" }).click();
+      await expect(page.getByRole("alert").filter({ hasText: "Incorrect cash code. Try again." })).toBeVisible();
+      await page.reload();
+      await expect(registrationKey).toHaveValue(keyBeforeRetry);
+      expect(harness.queryRows(`SELECT id FROM app.payments WHERE organization_id='${organization}'`)).toHaveLength(1);
+      expect(harness.queryRows(`SELECT id FROM app.customers WHERE organization_id='${organization}'`)).toHaveLength(1);
+      await page.getByRole("button", { name: "Check previous registration" }).click();
       await expect(originalReceipt).toHaveAttribute("href", receiptHref ?? "");
+      await expect(page.getByText(/A previous registration still needs confirmation/)).toHaveCount(0);
+      await expect(page.getByRole("button", { name: "Recover previous registration" })).toHaveCount(0);
       expect(harness.queryRows(`SELECT id FROM app.payments WHERE organization_id='${organization}'`)).toHaveLength(1);
       expect(harness.queryRows(`SELECT id FROM app.customers WHERE organization_id='${organization}'`)).toHaveLength(1);
 

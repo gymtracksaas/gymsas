@@ -36,3 +36,12 @@ export function acknowledgeRegistrationAttempt(storage: AttemptStorage, scope: s
     return false;
   }
 }
+
+export function clearRejectedRegistrationAttempt(
+  storage: AttemptStorage,
+  scope: string,
+  key: string,
+  { priorOutcomeUnknown }: { priorOutcomeUnknown: boolean },
+): boolean {
+  return !priorOutcomeUnknown && acknowledgeRegistrationAttempt(storage, scope, key);
+}

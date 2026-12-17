@@ -1643,13 +1643,24 @@ describe('issue 149 Caisse date-filter incident contract', () => {
     incidentPayments = await resolveIncidentPayments(admin);
   });
 
-  function captureOperations() {
+  function streamGate<T>() {
+    let resolve!: (value: T) => void;
+    let reject!: (error: unknown) => void;
+    const promise = new Promise<T>((success, failure) => {
+      resolve = success;
+      reject = failure;
+    });
+    return { promise, resolve, reject };
+  }
+
+  function captureOperations(beforeOperation?: (operation: string) => Promise<void>) {
     const operations: string[] = [];
     let statements = 0;
     const runtime: TelemetryRuntime = {
       reportUnexpectedError: () => undefined,
       traceDatabaseOperation: async (operation, work) => {
         operations.push(operation);
+        if (beforeOperation) await beforeOperation(operation);
         return work(() => undefined);
       },
       countDatabaseStatement: () => {
@@ -1687,6 +1698,7 @@ describe('issue 149 Caisse date-filter incident contract', () => {
     expect(probe.operations).toContain('credential_gate');
     expect(probe.operations).toContain('customer_scope');
     expect(probe.operations).toContain('payments_ledger');
+    expect(probe.operations.filter(operation => operation.startsWith('payments_ledger_'))).toEqual(['payments_ledger_page']);
     expect(probe.statements()).toBeGreaterThan(0);
     const expected = expectedLedgerPage(incidentPayments, incidentFilterCases.lower_dec1, 25, 0);
     expect(expected.items).toHaveLength(8);
@@ -1694,6 +1706,144 @@ describe('issue 149 Caisse date-filter incident contract', () => {
     const [rows] = await admin<{ count: number }[]>`
       SELECT count(*)::int AS count FROM app.payments WHERE organization_id = ${incidentOrganizationId}`;
     expect(rows?.count).toBe(11);
+  });
+
+  it('streams fresh Owner workspace once before the same oracle-checked ledger rows', async () => {
+    const probe = captureOperations();
+    try {
+      const path = ledgerPath({ receivedFrom: '2026-12-01' }).replace('/payments?', '/payments/ledger-stream?');
+      const response = await api(app, 'caisseOwner', incidentOrganizationId).get(path)
+        .set('x-gymtrack-workspace', 'selected')
+        .buffer(true)
+        .parse((res, done) => {
+          res.setEncoding('utf8');
+          let body = '';
+          res.on('data', (chunk: string) => { body += chunk; });
+          res.on('end', () => done(null, body));
+          res.on('error', done);
+        })
+        .expect('content-type', /application\/x-ndjson/)
+        .expect('cache-control', /private, no-store/)
+        .expect(200);
+      const frames = String(response.body).trim().split('\n').map(line => JSON.parse(line));
+      expect(frames.map(frame => Object.keys(frame))).toEqual([['workspace'], ['ledger']]);
+      expect(frames[0]?.workspace).toMatchObject({ organization: { id: incidentOrganizationId, role: 'owner' } });
+      expect(compareLedgerPage(frames[1]?.ledger, expectedLedgerPage(
+        incidentPayments, incidentFilterCases.lower_dec1, 25, 0,
+      ))).toEqual([]);
+      expect(probe.operations.filter(operation => operation === 'selected_workspace' || operation === 'payments_ledger')).toEqual([
+        'selected_workspace', 'payments_ledger',
+      ]);
+    } finally {
+      probe.restore();
+    }
+  });
+
+  it('delivers the authorized workspace while the ledger operation is still waiting', async () => {
+    const first = streamGate<unknown>();
+    const letLedgerRun = streamGate<void>();
+    const probe = captureOperations(async operation => {
+      if (operation === 'payments_ledger_page') await letLedgerRun.promise;
+    });
+    let received = '';
+    let settled = false;
+    const response = api(app, 'caisseOwner', incidentOrganizationId)
+      .get('/payments/ledger-stream?limit=25&offset=0&view=ledger')
+      .buffer(true)
+      .parse((res, done) => {
+        res.setEncoding('utf8');
+        res.on('data', (chunk: string) => {
+          received += chunk;
+          const lineEnd = received.indexOf('\n');
+          if (lineEnd < 0) return;
+          try {
+            first.resolve(JSON.parse(received.slice(0, lineEnd)));
+          } catch (error) {
+            first.reject(error);
+          }
+        });
+        res.on('end', () => done(null, received));
+        res.on('error', done);
+      })
+      .expect(200)
+      .then(() => { settled = true; }, error => { first.reject(error); throw error; });
+    void response.catch(() => undefined);
+    const timeout = setTimeout(() => first.reject(new Error('Workspace was not streamed before rows')), 3000);
+    try {
+      expect(await first.promise).toMatchObject({ workspace: { organization: { id: incidentOrganizationId } } });
+      expect(received.trim().split('\n')).toHaveLength(1);
+      expect(settled).toBe(false);
+    } finally {
+      clearTimeout(timeout);
+      letLedgerRun.resolve();
+      try {
+        await response;
+      } finally {
+        probe.restore();
+      }
+    }
+    expect(received.trim().split('\n').map(line => Object.keys(JSON.parse(line)))).toEqual([['workspace'], ['ledger']]);
+  });
+
+  it('does not deliver rows to a disconnected Caisse client and recovers the next read', async () => {
+    await app.listen(0, '127.0.0.1');
+    const held = streamGate<void>();
+    const unlock = streamGate<void>();
+    const blocker = admin.begin(async tx => {
+      await tx`LOCK TABLE app.payments IN ACCESS EXCLUSIVE MODE`;
+      held.resolve();
+      await unlock.promise;
+    });
+    void blocker.catch(error => held.reject(error));
+    const controller = new AbortController();
+    try {
+      await held.promise;
+      const response = await fetch(`${await app.getUrl()}/payments/ledger-stream?limit=25&offset=0&view=ledger`, {
+        headers: { authorization: 'Bearer caisseOwner', 'x-organization-id': incidentOrganizationId },
+        signal: controller.signal,
+      });
+      expect(response.status).toBe(200);
+      const reader = response.body!.getReader();
+      let first = '';
+      try {
+        const decoder = new TextDecoder();
+        while (!first.includes('\n')) {
+          const part = await reader.read();
+          if (part.done) throw new Error('Ledger connection closed before the first frame');
+          first += decoder.decode(part.value, { stream: true });
+        }
+        expect(first.trim().split('\n')).toHaveLength(1);
+        expect(JSON.parse(first)).toMatchObject({ workspace: { organization: { id: incidentOrganizationId } } });
+        controller.abort();
+        await expect(reader.read()).rejects.toMatchObject({ name: 'AbortError' });
+      } finally {
+        reader.releaseLock();
+      }
+    } finally {
+      controller.abort();
+      unlock.resolve();
+      await blocker;
+    }
+
+    const recovered = await api(app, 'caisseOwner', incidentOrganizationId).get(ledgerPath({})).expect(200);
+    expect(compareLedgerPage(recovered.body, expectedLedgerPage(incidentPayments, {}, 25, 0))).toEqual([]);
+  });
+
+  it('denies an unauthorized stream before projecting workspace or reading ledger rows', async () => {
+    const probe = captureOperations();
+    try {
+      await api(app, 'caisseStaff', incidentOrganizationId)
+        .get('/payments/ledger-stream?limit=25&offset=0&view=ledger')
+        .expect(403)
+        .expect(forbiddenBody);
+      await api(app, 'caisseOwner', incidentOrganizationId)
+        .get('/payments/ledger-stream?limit=25&offset=0')
+        .expect(400);
+      expect(probe.operations).not.toContain('selected_workspace');
+      expect(probe.operations).not.toContain('payments_ledger');
+    } finally {
+      probe.restore();
+    }
   });
 
   it('covers unfiltered, single-bound, both-bound, same-day, future, collector and site filters', async () => {
@@ -1721,15 +1871,24 @@ describe('issue 149 Caisse date-filter incident contract', () => {
 
   it('labels the requested collector inside the ledger read without an email or a Staff call', async () => {
     const staff = { authUserId: incidentStaffId, displayName: 'Caisse Staff', role: null };
-    const cases: [Parameters<typeof ledgerPath>[0], unknown][] = [
-      [{ recordedByAuthUserId: incidentStaffId, receivedFrom: '2026-12-01' }, staff],
-      [{ recordedByAuthUserId: incidentStaffId, receivedFrom: '2027-01-01' }, staff],
-      [{ recordedByAuthUserId: incidentRevokedId, receivedFrom: '2027-01-01' }, { authUserId: incidentRevokedId, displayName: 'Caisse Revoked', role: 'manager' }],
-      [{ recordedByAuthUserId: incidentOtherOwnerId }, null],
+    const cases: [Parameters<typeof ledgerPath>[0], unknown, boolean][] = [
+      [{ recordedByAuthUserId: incidentStaffId, receivedFrom: '2026-12-01' }, staff, false],
+      [{ recordedByAuthUserId: incidentStaffId, receivedFrom: '2027-01-01' }, staff, true],
+      [{ recordedByAuthUserId: incidentRevokedId, receivedFrom: '2027-01-01' }, { authUserId: incidentRevokedId, displayName: 'Caisse Revoked', role: 'manager' }, true],
+      [{ recordedByAuthUserId: incidentOtherOwnerId }, null, true],
     ];
-    for (const [filter, expected] of cases) {
-      const response = await api(app, 'caisseOwner', incidentOrganizationId).get(ledgerPath(filter)).expect(200);
-      expect(response.body.selectedCollector).toEqual(expected);
+    for (const [filter, expected, expectsFallback] of cases) {
+      const probe = captureOperations();
+      try {
+        const response = await api(app, 'caisseOwner', incidentOrganizationId).get(ledgerPath(filter)).expect(200);
+        expect(response.body.selectedCollector).toEqual(expected);
+        expect(response.body.items.length === 0).toBe(expectsFallback);
+        expect(probe.operations.filter(operation => operation.startsWith('payments_ledger_'))).toEqual(
+          expectsFallback ? ['payments_ledger_page', 'payments_ledger_collector_fallback'] : ['payments_ledger_page'],
+        );
+      } finally {
+        probe.restore();
+      }
     }
     const unfiltered = await api(app, 'caisseOwner', incidentOrganizationId).get(ledgerPath({})).expect(200);
     expect('selectedCollector' in unfiltered.body).toBe(false);
