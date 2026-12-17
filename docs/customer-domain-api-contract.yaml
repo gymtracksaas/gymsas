@@ -300,6 +300,14 @@ paths:
               properties:
                 title: { type: string, minLength: 1, maxLength: 150 }
                 body: { type: string, minLength: 1, maxLength: 4000 }
+                siteIds: &announcementSites
+                  description: Omitted or null targets all sites in this organization only.
+                  type: [array, "null"]
+                  uniqueItems: true
+                  minItems: 1
+                  maxItems: 100
+                  items: { type: string, format: uuid }
+                expiresAt: { type: [string, "null"], format: date-time, description: Future UTC timestamp with milliseconds ending in Z. }
       responses:
         "201": &announcementResult
           description: Announcement identifier
@@ -1368,24 +1376,29 @@ components:
           items:
             type: object
             additionalProperties: false
-            required: [id, title, body, publishedAt, withdrawnAt]
+            required: [id, title, body, publishedAt, withdrawnAt, siteIds, expiresAt, expired]
             properties:
               id: { type: string, format: uuid }
               title: { type: string, minLength: 1, maxLength: 150 }
               body: { type: string, minLength: 1, maxLength: 4000 }
               publishedAt: { type: string, format: date-time }
               withdrawnAt: { type: [string, "null"], format: date-time }
+              siteIds: *announcementSites
+              expiresAt: { type: [string, "null"], format: date-time }
+              expired: { type: boolean }
     AnnouncementCount:
       type: object
       additionalProperties: false
       required: [total]
       properties:
         total: { type: integer, minimum: 0 }
+        refreshAfterMs: { type: integer, minimum: 1 }
     AnnouncementFeed:
       type: object
       additionalProperties: false
       required: [total, items]
       properties:
+        refreshAfterMs: { type: integer, minimum: 1 }
         total: { type: integer, minimum: 0 }
         items:
           type: array

@@ -6,6 +6,7 @@ import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
 import { Dialog, DialogContent, DialogDescription, DialogTitle } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
+import { MOROCCO_TIME_ZONE } from "@/lib/format";
 import { notifyAnnouncementChange } from "@/lib/announcements/refresh";
 import { currentSessionRevision, observeSessionRevision } from "@/lib/auth/session-revision";
 import { submitAnnouncement } from "./actions";
@@ -13,15 +14,34 @@ import type { historyPage } from "./contracts";
 
 type Items = ReturnType<typeof historyPage>["items"];
 const dateFormat = new Intl.DateTimeFormat("fr-MA", {
-  dateStyle: "medium", timeStyle: "short", timeZone: "Africa/Casablanca",
+  dateStyle: "medium", timeStyle: "short", timeZone: MOROCCO_TIME_ZONE,
 });
 
-export function AnnouncementEditor({ organizationId, organizationName, revision, items }: {
+const localTime = new Intl.DateTimeFormat("sv-SE", {
+  timeZone: MOROCCO_TIME_ZONE, year: "numeric", month: "2-digit", day: "2-digit", hour: "2-digit", minute: "2-digit",
+});
+
+function casablancaInstant(value: string) {
+  const wallTime = Date.parse(value + ":00Z");
+  if (!Number.isFinite(wallTime)) return null;
+  const matches = [0, 1].map(hours => new Date(wallTime - hours * 3600000))
+    .filter(date => localTime.format(date).replace(" ", "T") === value);
+  return matches.length === 1 ? matches[0]?.toISOString() ?? null : null;
+}
+
+export function AnnouncementEditor({ organizationId, organizationName, revision, items, sites }: {
+  sites: { id: string; name: string }[];
   organizationId: string; organizationName: string; revision: string | null; items: Items;
 }) {
   const router = useRouter();
   const [title, setTitle] = useState("");
   const [body, setBody] = useState("");
+  const [siteIds, setSiteIds] = useState<string[] | null>(null);
+  const [deadline, setDeadline] = useState("");
+  const [dateError, setDateError] = useState(false);
+  const expiresAt = deadline ? casablancaInstant(deadline) : null;
+  const siteNames = (ids: string[] | null) => ids === null ? "Tous mes sites"
+    : ids.map(id => sites.find(site => site.id === id)?.name ?? "Site indisponible").join(", ");
   const [dialog, setDialog] = useState<"publish" | Items[number] | null>(null);
   const [busy, setBusy] = useState(false);
   const [failed, setFailed] = useState(false);
@@ -45,13 +65,16 @@ export function AnnouncementEditor({ organizationId, organizationName, revision,
     setFailed(false);
     const publishing = dialog === "publish";
     const ok = await submitAnnouncement(organizationId, revision, publishing
-      ? { kind: "publish", title, body, key: key.current ??= crypto.randomUUID() }
+      ? { kind: "publish", title, body, siteIds, expiresAt, key: key.current ??= crypto.randomUUID() }
       : { kind: "withdraw", id: dialog.id }).catch(() => false);
     if (ok) {
       if (publishing) {
         key.current = null;
         setTitle("");
         setBody("");
+        setSiteIds(null);
+        setDeadline("");
+        setDateError(false);
       }
       setFailed(false);
       setBusy(false);
@@ -70,7 +93,11 @@ export function AnnouncementEditor({ organizationId, organizationName, revision,
         <h2 className="text-lg font-semibold">Nouvelle annonce</h2>
         <form className="space-y-4" onSubmit={event => {
           event.preventDefault();
-          if (title.trim() && body.trim()) setDialog("publish");
+          if (deadline && (!expiresAt || Date.parse(expiresAt) <= Date.now())) {
+            setDateError(true);
+            return;
+          }
+          if (title.trim() && body.trim() && siteIds?.length !== 0) setDialog("publish");
         }}>
           <label className="grid gap-2 text-sm font-medium">Titre
             <Input required maxLength={150} value={title} placeholder="Ex. Horaires de Ramadan"
@@ -81,9 +108,34 @@ export function AnnouncementEditor({ organizationId, organizationName, revision,
               className="resize-y rounded-lg border border-input bg-background p-3 font-normal focus-visible:ring-2 focus-visible:ring-ring"
               onChange={event => { key.current = null; setBody(event.target.value); }} />
           </label>
+          <fieldset className="space-y-2 text-sm" onChange={() => { key.current = null; }}>
+            <legend className="font-medium">Destinataires · {organizationName}</legend>
+            <label className="flex items-center gap-2">
+              <input type="radio" name="scope" checked={siteIds === null} onChange={() => setSiteIds(null)} />
+              Tous mes sites
+            </label>
+            <label className="flex items-center gap-2">
+              <input type="radio" name="scope" checked={siteIds !== null} onChange={() => setSiteIds([])} />
+              Choisir un ou plusieurs sites
+            </label>
+            {siteIds && <div className="max-h-48 space-y-2 overflow-auto rounded-lg border p-3">
+              {sites.map(site => <label key={site.id} className="flex items-center gap-2 break-words">
+                <input type="checkbox" checked={siteIds.includes(site.id)}
+                  onChange={event => setSiteIds(event.target.checked ? [...siteIds, site.id] : siteIds.filter(id => id !== site.id))} />
+                {site.name}
+              </label>)}
+              {siteIds.length > 100 && <p role="alert">Sélectionnez au maximum 100 sites.</p>}
+              {!siteIds.length && <p className="text-muted-foreground">Sélectionnez au moins un site.</p>}
+            </div>}
+          </fieldset>
+          <label className="grid gap-2 text-sm font-medium">Expiration facultative (heure de Casablanca)
+            <Input type="datetime-local" value={deadline} aria-invalid={dateError}
+              onChange={event => { key.current = null; setDateError(false); setDeadline(event.target.value); }} />
+          </label>
+          {dateError && <p role="alert" className="text-sm text-destructive">Choisissez une heure future valide et non ambiguë à Casablanca.</p>}
           <div className="flex items-center justify-between gap-3">
             <span className="text-sm text-muted-foreground">{body.length} / 4 000</span>
-            <Button type="submit" disabled={busy || !title.trim() || !body.trim()}>Aperçu</Button>
+            <Button type="submit" disabled={busy || siteIds?.length === 0 || (siteIds?.length ?? 0) > 100 || !title.trim() || !body.trim()}>Aperçu</Button>
           </div>
         </form>
       </Card>
@@ -94,13 +146,16 @@ export function AnnouncementEditor({ organizationId, organizationName, revision,
           <Card key={item.id} className="gap-3 p-5">
             <div className="flex flex-wrap items-center justify-between gap-2 text-sm text-muted-foreground">
               <time dateTime={item.publishedAt}>{dateFormat.format(new Date(item.publishedAt))}</time>
-              <span className={item.withdrawnAt ? undefined : "font-medium text-primary"}>
-                {item.withdrawnAt ? "Retirée le " + dateFormat.format(new Date(item.withdrawnAt)) : "Active"}
+              <span className={item.withdrawnAt || item.expired ? undefined : "font-medium text-primary"}>
+                {item.withdrawnAt ? "Retirée le " + dateFormat.format(new Date(item.withdrawnAt)) : item.expired ? "Expirée" : "Active"}
               </span>
             </div>
+            <p className="text-sm text-muted-foreground">
+              {siteNames(item.siteIds)}{item.expiresAt && " · Expiration le " + dateFormat.format(new Date(item.expiresAt))}
+            </p>
             <h3 className="font-semibold break-words">{item.title}</h3>
             <p className="text-sm whitespace-pre-wrap break-words">{item.body}</p>
-            {!item.withdrawnAt ? (
+            {!item.withdrawnAt && !item.expired ? (
               <Button variant="outline" className="self-start" onClick={() => setDialog(item)}>Retirer</Button>
             ) : null}
           </Card>
@@ -112,7 +167,8 @@ export function AnnouncementEditor({ organizationId, organizationName, revision,
         <DialogContent className="space-y-4">
           <DialogTitle className="text-xl font-semibold">{dialog === "publish" ? "Publier cette annonce ?" : "Retirer cette annonce ?"}</DialogTitle>
           <DialogDescription className="text-sm text-muted-foreground">
-            {dialog === "publish" ? "Visible par tout le personnel autorisé de " + organizationName + ", toutes salles confondues."
+            {dialog === "publish" ? organizationName + " · " + siteNames(siteIds)
+              + (expiresAt ? " · Expiration le " + dateFormat.format(new Date(expiresAt)) + " (Casablanca)" : " · Sans expiration")
               : "Cette annonce ne sera plus visible au prochain chargement. Elle restera dans votre historique."}
           </DialogDescription>
           <h3 className="font-semibold break-words">{dialog === "publish" ? title.trim() : dialog?.title}</h3>

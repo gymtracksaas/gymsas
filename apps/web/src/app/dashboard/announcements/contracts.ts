@@ -21,7 +21,14 @@ export function historyPage(value: unknown, offset: number) {
       || (item.withdrawnAt !== null && (typeof item.withdrawnAt !== "string" || !Number.isFinite(Date.parse(item.withdrawnAt))))) {
       throw new Error("Invalid withdrawal date");
     }
-    return { ...announcement(item), withdrawnAt: item.withdrawnAt };
+    if (!("expired" in item) || typeof item.expired !== "boolean" || !("expiresAt" in item)
+      || (item.expiresAt !== null && (typeof item.expiresAt !== "string" || !Number.isFinite(Date.parse(item.expiresAt))))
+      || !("siteIds" in item) || (item.siteIds !== null && (!Array.isArray(item.siteIds) || !item.siteIds.length
+        || !item.siteIds.every((id: unknown): id is string => typeof id === "string")))) {
+      throw new Error("Invalid announcement audience or expiry");
+    }
+    return { ...announcement(item), withdrawnAt: item.withdrawnAt, expired: item.expired,
+      expiresAt: item.expiresAt, siteIds: item.siteIds };
   });
   return { items, hasMore: value.hasMore };
 }

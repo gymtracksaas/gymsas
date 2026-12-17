@@ -460,7 +460,17 @@ publicationTest("owner publishes an announcement for staff and preserves withdra
     await page.getByRole("textbox", { name: "Message", exact: true }).fill(message);
     await preview.click();
     const dialog = page.getByRole("dialog");
-    await expect(dialog).toContainText("toutes salles confondues");
+    await expect(dialog).toContainText("Tous mes sites");
+    await dialog.getByRole("button", { name: "Annuler" }).click();
+    await page.getByRole("radio", { name: "Choisir un ou plusieurs sites" }).check();
+    await expect(preview).toBeDisabled();
+    await expect(page.getByRole("checkbox", { name: JOURNEY_SITES.foreign.name })).toHaveCount(0);
+    await page.getByRole("checkbox", { name: site.name }).check();
+    await page.getByLabel(/Expiration facultative/).fill("2099-01-10T12:00");
+    await preview.click();
+    await expect(dialog).toContainText(site.name);
+    await expect(dialog).not.toContainText(JOURNEY_SITES.secondary.name);
+    await expect(dialog).toContainText("12:00");
     await dialog.getByRole("button", { name: "Publier" }).click();
     await expect(dialog.getByRole("alert")).toContainText("Opération non confirmée");
     await dialog.getByRole("button", { name: "Annuler" }).click();
@@ -470,6 +480,7 @@ publicationTest("owner publishes an announcement for staff and preserves withdra
     await dialog.getByRole("button", { name: "Publier" }).click();
     const history = page.getByRole("region", { name: "Historique des annonces" });
     await expect(history.getByText(title)).toBeVisible();
+    await expect(history.getByText(site.name, { exact: false })).toBeVisible();
     await expect(page.getByLabel("Titre", { exact: true })).toHaveValue("");
     await expect(page.getByRole("textbox", { name: "Message", exact: true })).toHaveValue("");
     await expect(page.getByRole("button", { name: "Notifications (1)", exact: true })).toBeVisible();
@@ -496,6 +507,8 @@ publicationTest("owner publishes an announcement for staff and preserves withdra
     await expect(staff.getByText("Aucune annonce active.")).toBeVisible();
   } finally {
     await staff.close();
-    acceptance.harness.adminSql(`DELETE FROM app.announcements WHERE organization_id = '${owner.organizationId}' AND title = '${title}'`);
+    acceptance.harness.adminSql(`DELETE FROM app.announcement_sites WHERE announcement_id IN
+      (SELECT id FROM app.announcements WHERE organization_id = '${owner.organizationId}' AND title = '${title}');
+      DELETE FROM app.announcements WHERE organization_id = '${owner.organizationId}' AND title = '${title}'`);
   }
 });

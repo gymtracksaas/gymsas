@@ -31,6 +31,7 @@ export interface DashboardNavigation {
 }
 
 export interface WorkspaceProjection {
+  readonly siteScope?: string;
   readonly sessionRevision?: string | null;
   readonly organizationId: string;
   readonly organizationName: string;
@@ -46,6 +47,7 @@ export function sameWorkspaceProjection(
   next: WorkspaceProjection,
 ): boolean {
   return previous !== null
+    && previous.siteScope === next.siteScope
     && previous.sessionRevision === next.sessionRevision
     && previous.organizationId === next.organizationId
     && previous.organizationName === next.organizationName

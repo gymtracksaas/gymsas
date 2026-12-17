@@ -40,7 +40,7 @@ function loadWhileCurrent<T>(revision: string | null, load: () => Promise<T>, co
 export function useNotifications(workspace: WorkspaceProjection | null) {
   const organizationId = workspace?.organizationId;
   const revision = workspace?.sessionRevision ?? null;
-  const context = JSON.stringify([organizationId, revision, workspace?.signedInEmail, workspace?.role]);
+  const context = JSON.stringify([organizationId, revision, workspace?.signedInEmail, workspace?.role, workspace?.siteScope]);
   const [invalidated, setInvalidated] = useState<string>();
   const [attempt, setAttempt] = useState(0);
   const [opened, setOpened] = useState<string>();
@@ -70,7 +70,14 @@ export function useNotifications(workspace: WorkspaceProjection | null) {
   }, [organizationId, revision, context, attempt, requested]);
 
   const feed = result?.context === context && result.attempt === attempt ? result.feed : undefined;
-  const total = feed ? feed.total : count?.context === context && count.attempt === attempt ? count.total : null;
+  const current = feed ?? (count?.context === context && count.attempt === attempt ? count.total : null);
+  const total = current?.total ?? null;
+  const delay = current?.refreshAfterMs;
+  useEffect(() => {
+    if (!delay || !active) return;
+    const timer = window.setTimeout(() => setAttempt(previous => previous + 1), Math.min(delay, 2147483647));
+    return () => window.clearTimeout(timer);
+  }, [delay, active, context, attempt]);
   return {
     active,
     context,

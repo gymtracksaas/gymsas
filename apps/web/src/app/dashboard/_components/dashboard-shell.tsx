@@ -342,6 +342,7 @@ export function WorkspaceScope({
   showSwitchOrganization,
   signedInEmail,
   sessionRevision,
+  siteScope,
 }: WorkspaceProjection & { children: ReactNode; sessionRevision: string | null }) {
   const registration = useContext(WorkspaceContext);
   const browserRevision = useSyncExternalStore(
@@ -361,6 +362,7 @@ export function WorkspaceScope({
         role,
         customRoleName,
         sessionRevision,
+        siteScope,
         signedInEmail,
         organizationCount,
         showSwitchOrganization,
@@ -371,6 +373,7 @@ export function WorkspaceScope({
   }, [
     registration,
     sessionRevision,
+    siteScope,
     organizationId,
     organizationName,
     role,

@@ -29,6 +29,7 @@ export async function WorkspaceShell({
   return (
     <WorkspaceScope
       sessionRevision={(await cookies()).get(SESSION_REVISION_COOKIE)?.value ?? null}
+      siteScope={organization.sites.map(site => site.id).sort().join(",")}
       organizationId={organization.id}
       organizationName={organization.name}
       role={organization.role}

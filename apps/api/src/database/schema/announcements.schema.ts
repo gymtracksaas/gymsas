@@ -1,4 +1,4 @@
-import { pgSchema, text, timestamp, uuid } from 'drizzle-orm/pg-core';
+import { boolean, pgSchema, text, timestamp, uuid } from 'drizzle-orm/pg-core';
 
 export const announcements = pgSchema('app').table('announcements', {
   id: uuid('id').primaryKey(),
@@ -9,5 +9,7 @@ export const announcements = pgSchema('app').table('announcements', {
   body: text('body').notNull(),
   publishedAt: timestamp('published_at', { withTimezone: true }).notNull(),
   createdAt: timestamp('created_at', { withTimezone: true }).notNull(),
+  targeted: boolean('targeted').notNull(),
+  expiresAt: timestamp('expires_at', { withTimezone: true }),
   withdrawnAt: timestamp('withdrawn_at', { withTimezone: true }),
 });

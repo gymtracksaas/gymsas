@@ -87,3 +87,53 @@ it('publishes and withdraws once under the owner identity with atomic audit', as
   expect(await admin`SELECT event_type FROM private.audit_events WHERE resource_id = ${result.id} ORDER BY event_type`)
     .toMatchObject([{ event_type: 'announcement.published' }, { event_type: 'announcement.withdrawn' }]);
 });
+
+it('limits targeted publications to current assignments and excludes expired rows from both reads', async () => {
+  const { atlas, atlasOwner, atlasManager, atlasOne, atlasTwo, rifOnly, dualUser } = customerFixture;
+  const { admin, database, close } = await startCustomerPostgres();
+  onTestFinished(close);
+  const owner = { id: atlasOwner };
+  const manager = { id: atlasManager };
+  const gate = new CredentialGateService(database);
+  const management = new AnnouncementManagementController(database, gate, new AdminAuditService());
+  const feed = new AnnouncementsController(gate);
+  const publish = (siteIds: string[], expiresAt: string | null = null) =>
+    management.publish(owner, atlas, { title: 'Sites', body: 'Private', siteIds, expiresAt }, id(94));
+  for (const ids of [[], [atlasOne, rifOnly], [atlasOne, atlasOne]]) {
+    await expect(publish(ids)).rejects.toMatchObject({ status: 400 });
+  }
+  await expect(publish([atlasOne], '2000-01-01T00:00:00.000Z')).rejects.toMatchObject({ status: 400 });
+  const expiry = '2099-01-01T00:00:00.000Z';
+  const result = await publish([atlasTwo], expiry);
+  expect(await publish([atlasTwo], expiry)).toEqual(result);
+  await expect(publish([atlasOne], expiry)).rejects.toMatchObject({ status: 409 });
+  await expect(publish([atlasTwo])).rejects.toMatchObject({ status: 409 });
+  expect((await feed.list(owner, atlas)).total).toBe(1);
+  expect((await feed.list(manager, atlas)).total).toBe(0);
+  const direct = (identity: string) => database.withIdentity(identity, tx =>
+    tx.execute(sql`SELECT id FROM app.announcements WHERE id = ${result.id}`));
+  expect(await direct(dualUser)).toHaveLength(0);
+  const otherOwner = id(96);
+  await admin`INSERT INTO auth.users (id) VALUES (${otherOwner})`;
+  await admin`INSERT INTO app.staff_memberships (organization_id, auth_user_id, role)
+    VALUES (${customerFixture.rif}, ${otherOwner}, 'owner')`;
+  expect(await direct(otherOwner)).toHaveLength(0);
+  await expect(feed.list({ id: otherOwner }, atlas)).rejects.toMatchObject({ status: 403 });
+  expect((await feed.list({ id: otherOwner }, customerFixture.rif)).total).toBe(0);
+  await admin`INSERT INTO app.site_assignments(organization_id, staff_membership_id, site_id)
+    VALUES (${atlas}, ${id(33)}, ${atlasTwo})`;
+  expect((await feed.list(manager, atlas)).total).toBe(1);
+  const multi = { title: 'Both', body: 'Both', siteIds: [atlasTwo, atlasOne] };
+  const both = await management.publish(owner, atlas, multi, id(95));
+  expect(await management.publish(owner, atlas, { ...multi, siteIds: [atlasOne, atlasTwo] }, id(95))).toEqual(both);
+  expect((await feed.list(manager, atlas)).total).toBe(2);
+  await management.withdraw(owner, atlas, both.id, { confirm: true });
+  await admin`UPDATE app.site_assignments SET revoked_at = now() WHERE site_id = ${atlasTwo}`;
+  expect(await direct(atlasManager)).toHaveLength(0);
+  expect(await feed.count(manager, atlas)).toEqual({ total: 0 });
+  await admin`UPDATE app.announcements SET expires_at = now()
+    WHERE id = ${result.id}`;
+  expect(await feed.count(owner, atlas)).toEqual({ total: 0 });
+  expect((await feed.list(owner, atlas)).items).toEqual([]);
+  expect(await direct(atlasOwner)).toHaveLength(1);
+});

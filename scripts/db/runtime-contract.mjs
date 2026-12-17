@@ -163,6 +163,11 @@ reviewedSelectColumns['20261214102223'] = {
 };
 reviewedSelectColumns['20261216013713'] = reviewedSelectColumns['20261214102223'];
 reviewedSelectColumns['20261216174345'] = reviewedSelectColumns['20261216013713'];
+reviewedSelectColumns['20261217105023'] = {
+  ...reviewedSelectColumns['20261216174345'],
+  'app.announcements': [...reviewedSelectColumns['20261216174345']['app.announcements'], 'targeted', 'expires_at'],
+  'app.announcement_sites': ['organization_id', 'announcement_id', 'site_id'],
+};
 
 /**
  * The reviewed column-scoped SELECT pins of one catalog version.
