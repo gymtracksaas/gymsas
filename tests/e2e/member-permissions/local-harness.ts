@@ -395,7 +395,7 @@ export type HarnessOptions = {
   withWeb?: boolean;
   webApiUrl?: string;
   templatePort?: number;
-  webApiResponseStatus?: (request: { method: string; path: string }) => number | undefined;
+  webApiResponseStatus?: (request: { method: string; path: string }) => number | undefined | Promise<number | undefined>;
   webApiResponseCompletion?: (response: { method: string; path: string; status: number }) => void;
   /** Test seam invoked as each resource is acquired. */
   onStage?: (stage: HarnessStage, context: HarnessStageContext) => void;
@@ -1255,27 +1255,29 @@ async function startWebApiProxy(
   const server = createHttpServer((incoming, response) => {
     const method = incoming.method ?? 'GET';
     const path = incoming.url ?? '/';
-    const override = responseStatus ? responseStatus({ method, path }) : undefined;
     const notifyCompletion = () => {
       if (responseCompletion) responseCompletion({ method, path, status: response.statusCode ?? 0 });
     };
-    if (override !== undefined) {
-      response.writeHead(override, { 'content-type': 'application/json' });
-      response.on('finish', notifyCompletion);
-      response.end('{}');
-      return;
-    }
-    const upstream = httpRequest({ hostname: '127.0.0.1', port: LOCAL_API_PORT, method, path, headers: incoming.headers }, result => {
-      response.writeHead(result.statusCode ?? 502, result.headers);
-      result.pipe(response);
-      response.on('finish', notifyCompletion);
-    });
-    upstream.on('error', () => {
-      if (!response.headersSent) response.writeHead(502);
-      response.end();
-    });
-    response.on('close', () => upstream.destroy());
-    incoming.pipe(upstream);
+    const forward = (override: number | undefined) => {
+      if (override !== undefined) {
+        response.writeHead(override, { 'content-type': 'application/json' });
+        response.on('finish', notifyCompletion);
+        response.end('{}');
+        return;
+      }
+      const upstream = httpRequest({ hostname: '127.0.0.1', port: LOCAL_API_PORT, method, path, headers: incoming.headers }, result => {
+        response.writeHead(result.statusCode ?? 502, result.headers);
+        result.pipe(response);
+        response.on('finish', notifyCompletion);
+      });
+      upstream.on('error', () => {
+        if (!response.headersSent) response.writeHead(502);
+        response.end();
+      });
+      response.on('close', () => upstream.destroy());
+      incoming.pipe(upstream);
+    };
+    void Promise.resolve(responseStatus ? responseStatus({ method, path }) : undefined).then(forward);
   });
   await new Promise<void>((resolve, reject) => {
     server.once('error', reject);

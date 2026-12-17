@@ -8,13 +8,17 @@ import { JOURNEY_FIXTURES, JOURNEY_SITES, LOCAL_WEB_URL } from "./local-harness.
 
 type Completion = { method: string; path: string; status: number };
 type ApiEvent = { phase: "start" | "end"; path: string };
+type Hold = { path: string; gate: Promise<void> };
 
-const test = journeyTest.extend<{}, { completions: Completion[]; events: ApiEvent[] }>({
+const test = journeyTest.extend<{}, { completions: Completion[]; events: ApiEvent[]; holds: Hold[] }>({
   completions: [[], { scope: "worker" }],
   events: [[], { scope: "worker" }],
-  webApiResponseStatus: [async ({ events }, use) => {
-    await use(({ path }) => {
+  holds: [[], { scope: "worker" }],
+  webApiResponseStatus: [async ({ events, holds }, use) => {
+    await use(async ({ method, path }) => {
       events.push({ phase: "start", path });
+      const held = method === "GET" ? holds.find(hold => pathOnly(path) === hold.path) : undefined;
+      if (held) await held.gate;
       return undefined;
     });
   }, { scope: "worker" }],
@@ -161,6 +165,88 @@ test("each staff screen stays inside its request budget", async ({ page, accepta
   }
 
   await attachMeasurements(testInfo, measurements);
+});
+
+async function followNavigation(page: Page, name: string): Promise<void> {
+  const menu = page.getByRole("button", { name: "Open navigation", exact: true });
+  if (await menu.isVisible()) await menu.click();
+  await page.getByRole("link", { name, exact: true }).filter({ visible: true }).first().click();
+}
+
+function hold(holds: Hold[], path: string): () => void {
+  let release!: () => void;
+  const entry: Hold = { path, gate: new Promise<void>(resolve => { release = resolve; }) };
+  holds.push(entry);
+  return () => {
+    const index = holds.indexOf(entry);
+    if (index >= 0) holds.splice(index, 1);
+    release();
+  };
+}
+
+test("held list reads show neutral loading feedback before protected content", async ({ page, holds }, testInfo) => {
+  const screens = [
+    { path: "/dashboard/payments", read: "/payments", heading: "Caisse", link: "Caisse" },
+  ];
+  const feedback: { screen: string; navigation: string; feedbackMs: number; contentMs: number }[] = [];
+  await signIn(page, owner);
+  for (const screen of screens) {
+    for (const navigation of ["document", "link"] as const) {
+      if (navigation === "link") await open(page, "/dashboard/sites", "Sites");
+      const release = hold(holds, screen.read);
+      try {
+        const started = performance.now();
+        if (navigation === "document") await page.goto(scoped(screen.path), { waitUntil: "commit" });
+        else await followNavigation(page, screen.link);
+        await expect(page.locator("main[aria-busy='true']"), `${screen.path} ${navigation} shows loading feedback`).toBeVisible();
+        const feedbackMs = Math.round(performance.now() - started);
+        await expect(page.getByRole("heading", { level: 1, name: screen.heading, exact: true }), `${screen.path} withholds content until its read settles`).toHaveCount(0);
+        await expect(page.getByRole("combobox"), `${screen.path} withholds protected controls`).toHaveCount(0);
+        release();
+        await expect(page.getByRole("heading", { level: 1, name: screen.heading, exact: true })).toBeVisible();
+        await expect(page.locator("main[aria-busy='true']")).toHaveCount(0);
+        feedback.push({ screen: screen.path, navigation, feedbackMs, contentMs: Math.round(performance.now() - started) });
+      } finally {
+        release();
+      }
+    }
+  }
+  await testInfo.attach("loading-feedback.json", { body: JSON.stringify({ project: testInfo.project.name, feedback }, null, 2), contentType: "application/json" });
+});
+
+test("Caisse coalesces rapid date edits and keeps prior rows visible while a filter read is held", async ({ page, completions, holds }) => {
+  await signIn(page, owner);
+  await open(page, "/dashboard/payments?offset=25", "Caisse");
+  const from = page.getByLabel("Encaissé du", { exact: true });
+  await expect(from).toBeEnabled();
+  await page.clock.install();
+  const edits = await record(completions, async () => {
+    await from.fill("2026-01-01");
+    await from.fill("2026-01-02");
+    await from.fill("2026-01-03");
+    await expect(page).toHaveURL(url => url.searchParams.get("offset") === "25" && !url.searchParams.has("receivedFrom"));
+    await page.clock.runFor(300);
+    await expect(page).toHaveURL(url => url.searchParams.get("receivedFrom") === "2026-01-03" && !url.searchParams.has("offset"));
+  });
+  expect(edits.filter(({ path }) => path.startsWith(CONTEXT)), "date edits never re-read context").toHaveLength(0);
+  expect(edits.filter(({ method, path }) => method === "GET" && pathOnly(path) === "/payments"), "three rapid date edits take one ledger read").toHaveLength(1);
+
+  const release = hold(holds, "/payments");
+  try {
+    await page.locator("#ledger-site").selectOption(site.id);
+    await expect(page.getByRole("status").filter({ hasText: "Updating results..." })).toBeVisible();
+    await expect(page.getByRole("heading", { level: 1, name: "Caisse", exact: true }), "prior content stays visible while the filter read is pending").toBeVisible();
+  } finally {
+    release();
+  }
+  await expect(page).toHaveURL(url => url.searchParams.get("siteId") === site.id && url.searchParams.get("receivedFrom") === "2026-01-03");
+  await expect(page.getByRole("status").filter({ hasText: "Updating results..." })).toHaveCount(0);
+  await page.goBack();
+  await expect(page).toHaveURL(url => url.pathname === "/dashboard");
+  await page.goForward();
+  await expect(page).toHaveURL(url => url.pathname === "/dashboard/payments" && url.searchParams.get("siteId") === site.id && url.searchParams.get("receivedFrom") === "2026-01-03");
+  await expect(page.locator("#ledger-site")).toHaveValue(site.id);
+  await expect(from).toHaveValue("2026-01-03");
 });
 
 test("six member filter and paging actions take six business reads and no context read", async ({ page, acceptance, completions }) => {

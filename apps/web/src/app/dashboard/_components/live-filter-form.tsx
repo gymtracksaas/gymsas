@@ -32,6 +32,10 @@ function isTextInput(target: EventTarget | null): target is HTMLInputElement {
   return target.type === "" || target.type === "text" || target.type === "search";
 }
 
+function isScheduledInput(target: EventTarget | null): target is HTMLInputElement {
+  return isTextInput(target) || (target instanceof HTMLInputElement && target.type === "date");
+}
+
 function serializeForm(form: HTMLFormElement | null): string {
   if (!form) return "";
   const params = new URLSearchParams();
@@ -191,7 +195,7 @@ export function LiveFilterForm({ children, refreshCurrentPage, ...props }: Pick<
             }
             compositionEndQuery.current = null;
           }
-          if (isTextInput(event.target)) {
+          if (isScheduledInput(event.target)) {
             scheduleApply();
           } else {
             applyNow();
