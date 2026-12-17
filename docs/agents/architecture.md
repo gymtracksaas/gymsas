@@ -59,9 +59,16 @@ transports. Avoid sibling-controller calls and `forwardRef` cycles.
 - The API uses Supavisor transaction mode (port `6543`) with `prepare: false`,
   `max: 4` for concurrent Vercel Fluid Compute requests, `idle_timeout: 25`
   to keep connections warm between requests, and `connect_timeout: 10`.
+  `fetch_types: false` skips the per-connection `pg_type` array lookup, so
+  postgres.js returns array columns from raw SQL as unparsed text: project
+  arrays as `to_jsonb(...)` (Drizzle `.array()` columns parse themselves).
   Migrations use session mode (port `5432`) for session advisory locks.
   With only four slots, long transactions make read-pool admission waits, not
-  query time, dominate route p95 under load.
+  query time, dominate route p95 under load. `ReadAdmission` therefore admits
+  at most two heavy reads (Dashboard overview, Owner ledger, cash summary) at
+  once and wakes queued light reads first, so context, bell and list reads
+  keep a free slot while heavy reads run. Both lanes share the 32-request
+  queue cap and their acquisition deadlines.
 - Keep JWTs, auth headers, tokens, credentials, and raw PII out of logs.
 
 ## Stack ownership and official docs

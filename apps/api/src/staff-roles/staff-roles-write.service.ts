@@ -214,7 +214,7 @@ export class StaffRolesWriteService {
       const existingSet = new Set<string>(existing);
       const proposed = new Set<string>(permissions);
       const affected = await tx.execute(sql`SELECT m.id AS "membershipId", m.auth_user_id AS "authUserId",
-        COALESCE(array_agg(a.site_id ORDER BY a.site_id) FILTER (WHERE a.site_id IS NOT NULL), ARRAY[]::uuid[]) AS "siteIds"
+        to_jsonb(COALESCE(array_agg(a.site_id ORDER BY a.site_id) FILTER (WHERE a.site_id IS NOT NULL), ARRAY[]::uuid[])) AS "siteIds"
         FROM app.staff_memberships m LEFT JOIN app.site_assignments a
           ON a.organization_id = m.organization_id AND a.staff_membership_id = m.id AND a.revoked_at IS NULL
         WHERE m.organization_id = ${scope.organizationId} AND m.custom_role_id = ${roleId} AND m.revoked_at IS NULL
@@ -253,7 +253,7 @@ export class StaffRolesWriteService {
       // Re-read the impact under the same verified staff scope used by preview;
       // otherwise RLS hides every row and the snapshot check would pass vacuously.
       await bindStaffAdminScope(tx, scope);
-      const [preview] = await tx.execute(sql`SELECT id, role_id, source_revision, proposed_permissions, impact_snapshot
+      const [preview] = await tx.execute(sql`SELECT id, role_id, source_revision, to_jsonb(proposed_permissions) AS proposed_permissions, impact_snapshot
         FROM private.staff_role_edit_intents WHERE id = ${intent} AND organization_id = ${scope.organizationId}
           AND actor_auth_user_id = ${user.id} AND role_id = ${roleId} AND consumed_at IS NULL AND expires_at > clock_timestamp()
         FOR UPDATE`);
@@ -261,7 +261,7 @@ export class StaffRolesWriteService {
       const [role] = await tx.select().from(staffRoles).where(and(eq(staffRoles.id, roleId), eq(staffRoles.organizationId, scope.organizationId)));
       if (!role || role.editRevision !== preview['source_revision']) throw new CustomerDomainError('BUSINESS_CONFLICT');
       const rows = await tx.execute(sql`SELECT m.id AS "membershipId", m.auth_user_id AS "authUserId",
-        COALESCE(array_agg(a.site_id ORDER BY a.site_id) FILTER (WHERE a.site_id IS NOT NULL), ARRAY[]::uuid[]) AS "siteIds"
+        to_jsonb(COALESCE(array_agg(a.site_id ORDER BY a.site_id) FILTER (WHERE a.site_id IS NOT NULL), ARRAY[]::uuid[])) AS "siteIds"
         FROM app.staff_memberships m LEFT JOIN app.site_assignments a
           ON a.organization_id = m.organization_id AND a.staff_membership_id = m.id AND a.revoked_at IS NULL
         WHERE m.organization_id = ${scope.organizationId} AND m.custom_role_id = ${roleId} AND m.revoked_at IS NULL

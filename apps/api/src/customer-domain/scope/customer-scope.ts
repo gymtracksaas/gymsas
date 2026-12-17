@@ -74,16 +74,16 @@ export async function resolveScope(
 ): Promise<CustomerScope> {
   const [membership] = await runObservedDatabaseTransaction('customer_scope', async () => tx
     .select({
-      siteIds: sql<string[]>`CASE WHEN ${staffMemberships.role} = 'owner' THEN ARRAY[]::uuid[]
+      siteIds: sql<string[]>`to_jsonb(CASE WHEN ${staffMemberships.role} = 'owner' THEN ARRAY[]::uuid[]
         ELSE ARRAY(SELECT ${siteAssignments.siteId} FROM ${siteAssignments}
           WHERE ${siteAssignments.organizationId} = ${staffMemberships.organizationId}
             AND ${siteAssignments.staffMembershipId} = ${staffMemberships.id}
-            AND ${siteAssignments.revokedAt} IS NULL) END`,
-      permissionKeys: sql<string[]>`CASE WHEN ${staffMemberships.customRoleId} IS NULL THEN ARRAY[]::text[]
+            AND ${siteAssignments.revokedAt} IS NULL) END)`,
+      permissionKeys: sql<string[]>`to_jsonb(CASE WHEN ${staffMemberships.customRoleId} IS NULL THEN ARRAY[]::text[]
         ELSE ARRAY(SELECT ${staffRolePermissions.permissionKey}::text FROM ${staffRolePermissions}
           JOIN ${staffRoles} ON ${staffRoles.id} = ${staffRolePermissions.staffRoleId}
           WHERE ${staffRoles.organizationId} = ${staffMemberships.organizationId}
-            AND ${staffRoles.id} = ${staffMemberships.customRoleId}) END`,
+            AND ${staffRoles.id} = ${staffMemberships.customRoleId}) END)`,
       role: staffMemberships.role,
       customRoleId: staffMemberships.customRoleId,
       organizationStatus: organizations.status,

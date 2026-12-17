@@ -427,12 +427,12 @@ The Caisse stream sends `application/x-ndjson` with `private, no-store, no-trans
   Each section requires the permissions of its standalone route.
   Unauthorized sections are omitted. A failed query produces a null section
   if the stream can continue. The API allows up to 2 seconds to acquire the
-  transaction and applies transaction-local statement and lock timeouts of 5
+  transaction and applies transaction-local statement and lock timeouts of 2
   and 2 seconds. One monotonic deadline starts at controller entry: the
   8-second request budget covers admission, acquisition, identity binding,
   the credential gate, scope resolution, sections, streaming and commit.
   The transaction statement timeout is recomputed at binding as the smaller of
-  5 seconds and the time left before a 1-second cleanup reserve (a request
+  2 seconds and the time left before a 1-second cleanup reserve (a request
   already past it does no database work), and inside its savepoint each
   section caps its statements at 2 seconds per deadline list and 5 seconds for
   the cash summary, again never past the cleanup reserve, and never 0. A
@@ -444,10 +444,12 @@ The Caisse stream sends `application/x-ndjson` with `private, no-store, no-trans
   traces put about 65 ms on each round trip (three statements of identity
   binding, gate and scope took about 200 ms), so four round trips fit with
   margin. Section entry sets the timeout only if the effective value in the
-  enclosing transaction is unknown or differs from the section's target. A
-  successful section can pass its setting to the next one; after a section
-  fails, the next section sets its own timeout. Cash can still use its higher
-  ceiling. PostgreSQL applies
+  enclosing transaction is unknown or differs from the section's target. The
+  identity binding's 2-second value matches both deadline lists, so on a
+  healthy request they send no `set_config` and only the cash summary raises
+  its own ceiling once; savepoints stay per section. A successful section can
+  pass its setting to the next one; after a section fails, the next section
+  sets its own timeout. PostgreSQL applies
   `statement_timeout` to each statement separately, so the remaining budget is
   recomputed before scope resolution and, for the Owner, after
   staff-admin scope binding and before the cash-summary rows; another

@@ -24,7 +24,7 @@ const DASHBOARD_CLEANUP_RESERVE_MS = 1_000;
 type DashboardSection = 'dashboard_upcoming' | 'dashboard_expired' | 'dashboard_cash_summary';
 type SectionTimeoutState = { effectiveMs: number | undefined };
 
-const identityStatementTimeoutMs = 5_000;
+const identityStatementTimeoutMs = 2_000;
 
 const sectionStatementTimeoutMs: Record<DashboardSection, number> = {
   dashboard_upcoming: 2_000,
@@ -55,7 +55,7 @@ export class DashboardOverviewService {
     const finalSection = await this.credentialGate.withAllowedIdentityRead(user, async (tx) => {
       const organizationId = organizationHeader(organization);
       queryRecord(rawCustomerQuery(requestUrl), []);
-      await boundStatementTimeout(tx, signal, deadline, identityStatementTimeoutMs, identityStatementTimeoutMs);
+      const initialTimeoutMs = await boundStatementTimeout(tx, signal, deadline, identityStatementTimeoutMs, identityStatementTimeoutMs);
       const scope = await resolveScope(tx, user.id, organizationId);
       const canReadDeadlines = isCustomerPermissionEffective(scope, deadlinePermission, this.rbacRollout)
         && isCustomerPermissionEffective(scope, deadlineMemberPermission, this.rbacRollout);
@@ -63,7 +63,7 @@ export class DashboardOverviewService {
 
       signal.throwIfAborted();
       start();
-      const timeout: SectionTimeoutState = { effectiveMs: undefined };
+      const timeout: SectionTimeoutState = { effectiveMs: initialTimeoutMs };
       if (canReadDeadlines) {
         const upcoming = await readSection(tx, signal, deadline, timeout, 'dashboard_upcoming', (section) => this.deadlines.readPage(section, scope, { view: 'upcoming' }, deadlinePage));
         delivery.push({ upcoming: upcoming ?? null });
@@ -81,6 +81,7 @@ export class DashboardOverviewService {
       lockTimeoutMs: 2_000,
       signal,
       deadline,
+      lane: 'heavy',
     }).catch(async (error: unknown) => {
       await delivery.settle();
       throw error;

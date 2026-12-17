@@ -19,6 +19,10 @@ describe('RUNTIME_DATABASE_CLIENT_OPTIONS', () => {
     expect(RUNTIME_DATABASE_CLIENT_OPTIONS.prepare).toBe(false);
   });
 
+  it('skips the per-connection array type lookup', () => {
+    expect(RUNTIME_DATABASE_CLIENT_OPTIONS.fetch_types).toBe(false);
+  });
+
   it('caps pooler connection attempts at ten seconds', () => {
     expect(RUNTIME_DATABASE_CLIENT_OPTIONS.connect_timeout).toBe(10);
   });
@@ -286,6 +290,79 @@ it('recovers a queue slot immediately after disconnect and rejects overflow', as
   await Promise.all(pending);
   expect(work).toHaveBeenCalledTimes(36);
   await expect(run()).resolves.toBe(true);
+});
+
+function laneBudget(lane: 'light' | 'heavy', signal = new AbortController().signal) {
+  return { acquisitionTimeoutMs: 5_000, statementTimeoutMs: 5_000, lockTimeoutMs: 5_000, signal, lane };
+}
+
+function heldRead(admission: ReadAdmission, lane: 'light' | 'heavy', signal?: AbortSignal) {
+  let release!: () => void;
+  const held = new Promise<void>((resolve) => { release = resolve; });
+  const started = vi.fn();
+  const done = admission.run(async (callback) => callback({} as never), async () => {
+    started();
+    await held;
+    return lane;
+  }, laneBudget(lane, signal));
+  return { release, started, done };
+}
+
+it('caps heavy reads at two slots while light reads start immediately', async () => {
+  const admission = new ReadAdmission();
+  const heavy = [0, 1, 2].map(() => heldRead(admission, 'heavy'));
+  await vi.waitFor(() => expect(heavy[1].started).toHaveBeenCalled());
+  expect(heavy[2].started).not.toHaveBeenCalled();
+  const light = [0, 1].map(() => heldRead(admission, 'light'));
+  await vi.waitFor(() => expect(light[1].started).toHaveBeenCalled());
+  expect(heavy[2].started).not.toHaveBeenCalled();
+  light[0].release();
+  await light[0].done;
+  await Promise.resolve();
+  expect(heavy[2].started).not.toHaveBeenCalled();
+  heavy[0].release();
+  await vi.waitFor(() => expect(heavy[2].started).toHaveBeenCalled());
+  for (const read of [...heavy, ...light]) read.release();
+  await Promise.all([...heavy, ...light].map((read) => read.done));
+});
+
+it('wakes a queued light read before a queued heavy read', async () => {
+  const admission = new ReadAdmission();
+  const busy = [heldRead(admission, 'heavy'), heldRead(admission, 'light'), heldRead(admission, 'light'), heldRead(admission, 'light')];
+  await vi.waitFor(() => expect(busy[3].started).toHaveBeenCalled());
+  const queuedHeavy = heldRead(admission, 'heavy');
+  const queuedLight = heldRead(admission, 'light');
+  busy[1].release();
+  await vi.waitFor(() => expect(queuedLight.started).toHaveBeenCalled());
+  expect(queuedHeavy.started).not.toHaveBeenCalled();
+  busy[2].release();
+  await vi.waitFor(() => expect(queuedHeavy.started).toHaveBeenCalled());
+  for (const read of [...busy, queuedHeavy, queuedLight]) read.release();
+  await Promise.all([...busy, queuedHeavy, queuedLight].map((read) => read.done));
+});
+
+it('releases a heavy slot when a running heavy read is aborted or times out', async () => {
+  const admission = new ReadAdmission();
+  const controller = new AbortController();
+  const failing = admission.run(async (callback) => callback({} as never), async () => {
+    await new Promise<void>((_, reject) => controller.signal.addEventListener('abort', () => reject(controller.signal.reason), { once: true }));
+    return 'never';
+  }, laneBudget('heavy', controller.signal));
+  const timedOut = admission.run(async (callback) => callback({} as never), async () => {
+    throw Object.assign(new Error('statement timeout'), { code: '57014' });
+  }, laneBudget('heavy'));
+  await expect(timedOut).rejects.toMatchObject({ code: '57014' });
+  const next = heldRead(admission, 'heavy');
+  await vi.waitFor(() => expect(next.started).toHaveBeenCalled());
+  const blocked = heldRead(admission, 'heavy');
+  await Promise.resolve();
+  expect(blocked.started).not.toHaveBeenCalled();
+  controller.abort();
+  await expect(failing).rejects.toMatchObject({ name: 'AbortError' });
+  await vi.waitFor(() => expect(blocked.started).toHaveBeenCalled());
+  next.release();
+  blocked.release();
+  await Promise.all([next.done, blocked.done]);
 });
 
 it('acquires no slot for a request whose deadline already passed', async () => {

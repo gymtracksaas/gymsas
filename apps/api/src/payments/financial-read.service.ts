@@ -883,7 +883,7 @@ export class FinancialReadService {
         });
         const ledger = page(rows, query);
         return selectedCollector === undefined ? ledger : { ...ledger, selectedCollector };
-      }, budget);
+      }, budget && emitWorkspace ? { ...budget, lane: 'heavy' } : budget);
     } catch (error) {
       if (error instanceof CredentialGateReadException) {
         throw new HttpException(error.getResponse(), error.getStatus());
@@ -906,7 +906,7 @@ export class FinancialReadService {
         const scope = await resolveScope(tx, user.id, organizationId);
         assertCustomerPermission(scope, cashSummaryPermission, false, this.rbacRollout);
         return this.readSummary(tx, scope);
-      });
+      }, undefined, undefined, 'heavy');
     } catch (error) {
       if (error instanceof CredentialGateReadException) {
         throw new HttpException(error.getResponse(), error.getStatus());

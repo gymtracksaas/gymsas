@@ -55,6 +55,7 @@ channel('net.client.socket').subscribe((message) => {
 
 export const RUNTIME_DATABASE_CLIENT_OPTIONS = Object.freeze({
   prepare: false,
+  fetch_types: false,
   max: 4,
   idle_timeout: 25,
   connect_timeout: 10,
@@ -81,7 +82,13 @@ export type IdentityReadBudget = {
   lockTimeoutMs: number;
   signal: AbortSignal;
   deadline?: number;
+  lane?: ReadLane;
 };
+
+export type ReadLane = 'light' | 'heavy';
+
+const MAX_HEAVY_READS = 2;
+const MAX_QUEUED_READS = 32;
 
 @Injectable()
 export class DatabaseService implements OnModuleDestroy {
@@ -146,6 +153,7 @@ export class DatabaseService implements OnModuleDestroy {
     work: (tx: DatabaseTransaction) => Promise<T>,
     isolationLevel?: 'repeatable read',
     budget?: IdentityReadBudget,
+    lane: ReadLane = budget?.lane ?? 'light',
   ): Promise<T> {
     let rejectCaller!: (reason: unknown) => void;
     const timeout = new Promise<never>((_, reject) => { rejectCaller = reject; });
@@ -158,7 +166,7 @@ export class DatabaseService implements OnModuleDestroy {
         return (this.admission ??= new ReadAdmission()).run(transaction, callback, admissionLimit, admitted, (reason) => {
           stopWaiting();
           rejectCaller(reason);
-        });
+        }, lane);
       },
       async (tx) => {
         await runObservedDatabaseTransaction('identity_bind', async () => {
@@ -365,7 +373,9 @@ export type DatabaseTransaction = Parameters<
 
 export class ReadAdmission {
   private active = 0;
-  private readonly waiting = new Set<() => void>();
+  private activeHeavy = 0;
+  private readonly waitingLight = new Set<() => void>();
+  private readonly waitingHeavy = new Set<() => void>();
 
   async run<T>(
     transaction: (work: (tx: DatabaseTransaction) => Promise<T>) => Promise<T>,
@@ -373,18 +383,21 @@ export class ReadAdmission {
     budget?: IdentityReadBudget,
     admitted?: () => void,
     rejectCaller?: (reason: unknown) => void,
+    lane: ReadLane = budget?.lane ?? 'light',
   ): Promise<T> {
     const timeoutMs = budget?.acquisitionTimeoutMs ?? 5_000;
     const deadline = performance.now() + timeoutMs;
     const signal = budget?.signal;
+    const heavy = lane === 'heavy';
+    const waiting = heavy ? this.waitingHeavy : this.waitingLight;
     signal?.throwIfAborted();
     const timedOut = () => Object.assign(new Error('Read acquisition deadline exceeded'), { code: 'ETIMEDOUT' });
-    if (this.waiting.size >= 32) throw timedOut();
+    if (this.waitingLight.size + this.waitingHeavy.size >= MAX_QUEUED_READS) throw timedOut();
     return new Promise<T>((resolve, reject) => {
       const cleanup = () => {
         clearTimeout(timer);
         signal?.removeEventListener('abort', cancel);
-        this.waiting.delete(start);
+        waiting.delete(start);
       };
       let expired = false;
       let checkingOut = false;
@@ -399,13 +412,14 @@ export class ReadAdmission {
         } else reject(reason);
       };
       const start = AsyncLocalStorage.bind(() => {
-        this.waiting.delete(start);
+        waiting.delete(start);
         if (expired || performance.now() >= deadline) {
           cancel();
           this.resume();
           return;
         }
         this.active++;
+        if (heavy) this.activeHeavy++;
         checkingOut = true;
         admitted?.();
         const run = async () => {
@@ -421,6 +435,7 @@ export class ReadAdmission {
           } finally {
             cleanup();
             this.active--;
+            if (heavy) this.activeHeavy--;
             this.resume();
           }
         };
@@ -428,12 +443,24 @@ export class ReadAdmission {
       });
       const timer = setTimeout(cancel, timeoutMs);
       signal?.addEventListener('abort', cancel, { once: true });
-      if (this.active < RUNTIME_DATABASE_CLIENT_OPTIONS.max) start();
-      else this.waiting.add(start);
+      if (this.canStart(heavy)) start();
+      else waiting.add(start);
     });
   }
 
+  private canStart(heavy: boolean): boolean {
+    if (this.active >= RUNTIME_DATABASE_CLIENT_OPTIONS.max) return false;
+    return !heavy || this.activeHeavy < MAX_HEAVY_READS;
+  }
+
   private resume() {
-    this.waiting.values().next().value?.();
+    if (this.canStart(false)) {
+      const light = this.waitingLight.values().next().value;
+      if (light) {
+        light();
+        return;
+      }
+    }
+    if (this.canStart(true)) this.waitingHeavy.values().next().value?.();
   }
 }

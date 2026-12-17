@@ -894,7 +894,7 @@ export class StaffWriteService {
         const { staffMembershipId, intent } = deferred.value();
         await bindStaffAdminScope(tx, scope);
         const [reviewed] = (await tx.execute(sql`
-          SELECT id, source_revision, custom_role_id, site_ids, role_permission_fingerprint
+          SELECT id, source_revision, custom_role_id, to_jsonb(site_ids) AS site_ids, role_permission_fingerprint
           FROM private.staff_assignment_edit_intents
           WHERE id = ${intent} AND organization_id = ${scope.organizationId}
             AND staff_membership_id = ${staffMembershipId}

@@ -100,10 +100,11 @@ export class PaymentsController {
     @Req() request: Request,
     @Res({ passthrough: true }) response: Response,
   ) {
+    const lane = new URLSearchParams(request.originalUrl.split('?')[1] ?? '').get('view') === 'ledger' ? 'heavy' : 'light';
     return boundedRead(response, (budget) => this.reads.paymentsForRequest(user, () => ({
       organizationId: organizationHeader(org),
       query: paymentsQuery(rawCustomerQuery(request.originalUrl)),
-    }), budget));
+    }), { ...budget, lane }));
   }
 
   @Get('ledger-stream')

@@ -23,11 +23,11 @@ function requireOwner(scope: CustomerScope) {
 
 const audience = {
   expiresAt: announcements.expiresAt,
-  siteIds: sql<string[] | null>`CASE WHEN ${announcements.targeted} THEN ARRAY(
+  siteIds: sql<string[] | null>`CASE WHEN ${announcements.targeted} THEN to_jsonb(ARRAY(
     SELECT s.site_id FROM app.announcement_sites s
     WHERE s.organization_id = ${announcements.organizationId} AND s.announcement_id = ${announcements.id}
     ORDER BY s.site_id
-  ) END`,
+  )) END`,
 };
 
 function expiration(value: unknown) {
