@@ -330,7 +330,7 @@ test("direct login lands on its workspace without a dashboard → start bounce",
   }
 });
 
-test("notification bell reads active announcements once per workspace", async ({ page, acceptance, completions }) => {
+test("notification bell reads active announcements once per opening", async ({ page, acceptance, completions }) => {
   const start = completions.length;
   const org = owner.organizationId;
   const stamp = randomUUID();
@@ -360,7 +360,7 @@ test("notification bell reads active announcements once per workspace", async ({
     await expect(titles.first()).toContainText(`Second ${stamp}`);
     await page.keyboard.press("Escape");
     acceptance.harness.adminSql(`UPDATE app.announcements SET withdrawn_at = now() WHERE organization_id = '${org}' AND title IN ('First ${stamp}', 'Second ${stamp}')`);
-    expect(completions.slice(start).filter(({ path }) => pathOnly(path) === "/announcements")).toHaveLength(1);
+    expect(completions.slice(start).filter(({ path }) => pathOnly(path) === "/announcements")).toHaveLength(2);
     await page.reload();
     await page.getByRole("button", { name: "Notifications", exact: true }).click();
     await expect(page.getByText("Aucune annonce active.")).toBeVisible();
@@ -492,6 +492,19 @@ publicationTest("owner publishes an announcement for staff and preserves withdra
     await staff.getByRole("button", { name: "Notifications (1)", exact: true }).click();
     await staff.getByText(title).click();
     await expect(staff.getByText(message)).toBeVisible();
+    await staff.keyboard.press("Escape");
+    const moveManager = (siteId: string) => acceptance.harness.adminSql(
+      `UPDATE app.site_assignments SET site_id = '${siteId}' WHERE staff_membership_id = '${JOURNEY_FIXTURES.manager.staffMembershipId}' AND revoked_at IS NULL`,
+    );
+    try {
+      moveManager(JOURNEY_SITES.secondary.id);
+      await staff.getByRole("button", { name: /^Notifications/ }).click();
+      await expect(staff.getByText("Aucune annonce active.")).toBeVisible();
+      await expect(staff.getByText(title)).toHaveCount(0);
+      await expect(staff.getByRole("button", { name: "Notifications", exact: true })).toBeVisible();
+    } finally {
+      moveManager(site.id);
+    }
     await staff.goto(path);
     await expect(staff.getByText("Cette page est réservée au propriétaire.")).toBeVisible();
     await history.getByRole("button", { name: "Retirer", exact: true }).click();

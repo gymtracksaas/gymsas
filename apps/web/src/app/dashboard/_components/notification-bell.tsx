@@ -50,7 +50,7 @@ export function useNotifications(workspace: WorkspaceProjection | null) {
   const active = invalidated !== context;
   const requested = active && opened === context;
   if (count && (!active || count.context !== context)) setCount(undefined);
-  if (result && (!active || result.context !== context)) setResult(undefined);
+  if (result && (!requested || result.context !== context)) setResult(undefined);
 
   useEffect(() => {
     if (!organizationId || !active) return;
@@ -66,10 +66,13 @@ export function useNotifications(workspace: WorkspaceProjection | null) {
   useEffect(() => {
     if (!organizationId || !requested) return;
     return loadWhileCurrent(revision, () => loadNotifications(organizationId, revision),
-      feed => setResult({ context, attempt, feed }), () => setInvalidated(context));
+      feed => {
+        setResult({ context, attempt, feed });
+        if (feed) setCount({ context, attempt, total: { total: feed.total, refreshAfterMs: feed.refreshAfterMs } });
+      }, () => setInvalidated(context));
   }, [organizationId, revision, context, attempt, requested]);
 
-  const feed = result?.context === context && result.attempt === attempt ? result.feed : undefined;
+  const feed = requested && result?.context === context && result.attempt === attempt ? result.feed : undefined;
   const current = feed ?? (count?.context === context && count.attempt === attempt ? count.total : null);
   const total = current?.total ?? null;
   const delay = current?.refreshAfterMs;
@@ -83,7 +86,7 @@ export function useNotifications(workspace: WorkspaceProjection | null) {
     context,
     feed,
     total,
-    open: () => setOpened(context),
+    onOpenChange: (next: boolean) => setOpened(next ? context : undefined),
     retry: () => setAttempt(previous => previous + 1),
   };
 }
@@ -92,11 +95,9 @@ const dateFormat = new Intl.DateTimeFormat("fr-MA", {
   dateStyle: "medium", timeStyle: "short", timeZone: "Africa/Casablanca",
 });
 
-export function NotificationBell({ feed, total, open, retry }: ReturnType<typeof useNotifications>) {
+export function NotificationBell({ feed, total, onOpenChange, retry }: ReturnType<typeof useNotifications>) {
   return (
-    <Popover.Root onOpenChange={next => {
-      if (next) open();
-    }}>
+    <Popover.Root onOpenChange={onOpenChange}>
       <Popover.Trigger asChild>
         <Button variant="ghost" size="icon-operational" className="relative size-9 shrink-0"
           aria-label={total ? `Notifications (${total})` : "Notifications"}>
