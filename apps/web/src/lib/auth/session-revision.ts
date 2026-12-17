@@ -1,3 +1,4 @@
+export const STALE_ATTRIBUTE = "data-gymtrack-session-stale";
 export const SESSION_REVISION_COOKIE = "gymtrack-session-revision";
 
 const SESSION_CHANNEL = "gymtrack-session";

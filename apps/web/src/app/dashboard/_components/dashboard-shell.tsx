@@ -15,7 +15,7 @@ import {
 } from "react";
 import { usePathname, useRouter, useSearchParams } from "next/navigation";
 
-import { currentSessionRevision, observeSessionRevision } from "@/lib/auth/session-revision";
+import { currentSessionRevision, observeSessionRevision, STALE_ATTRIBUTE } from "@/lib/auth/session-revision";
 
 import { staffRoleLabel } from "@/lib/ui/presentation";
 import { DashboardFrame } from "./dashboard-frame";
@@ -53,7 +53,6 @@ const WorkspaceContext = createContext<WorkspaceRegistration | null>(null);
 
 const EMPTY_NAVIGATION: DashboardNavigation = { groups: [], utilities: [] };
 
-const STALE_ATTRIBUTE = "data-gymtrack-session-stale";
 
 function subscribeToSessionRevision(onChange: () => void) {
   return observeSessionRevision(onChange);

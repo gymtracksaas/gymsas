@@ -4,7 +4,7 @@ import { Bell, Megaphone, X } from "lucide-react";
 import { Popover } from "radix-ui";
 import { useEffect, useRef, useState } from "react";
 import { subscribeAnnouncementChanges } from "@/lib/announcements/refresh";
-import { currentSessionRevision, observeSessionRevision } from "@/lib/auth/session-revision";
+import { currentSessionRevision, observeSessionRevision, STALE_ATTRIBUTE } from "@/lib/auth/session-revision";
 import { Button } from "@/components/ui/button";
 import type { WorkspaceProjection } from "./dashboard-navigation-model";
 import { loadNotificationCount, loadNotifications } from "./load-notifications";
@@ -45,7 +45,7 @@ export function useNotifications(workspace: WorkspaceProjection | null) {
     }
 
     async function refresh() {
-      if ((document.visibilityState !== "visible") || !authorized()) return;
+      if (document.visibilityState !== "visible" || document.documentElement.hasAttribute(STALE_ATTRIBUTE) || !authorized()) return;
       const token = ++generation;
       const feed = requested ? await loadNotifications(id, revision).catch(() => null) : undefined;
       const response = requested ? feed : await loadNotificationCount(id, revision).catch(() => null);

@@ -6,29 +6,12 @@ import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
 import { Dialog, DialogContent, DialogDescription, DialogTitle } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
-import { MOROCCO_TIME_ZONE } from "@/lib/format";
 import { notifyAnnouncementChange } from "@/lib/announcements/refresh";
 import { currentSessionRevision, observeSessionRevision } from "@/lib/auth/session-revision";
-import { submitAnnouncement } from "./actions";
+import { previewExpiration, submitAnnouncement } from "./actions";
 import type { historyPage } from "./contracts";
 
 type Items = ReturnType<typeof historyPage>["items"];
-const dateFormat = new Intl.DateTimeFormat("fr-MA", {
-  dateStyle: "medium", timeStyle: "short", timeZone: MOROCCO_TIME_ZONE,
-});
-
-const localTime = new Intl.DateTimeFormat("sv-SE", {
-  timeZone: MOROCCO_TIME_ZONE, year: "numeric", month: "2-digit", day: "2-digit", hour: "2-digit", minute: "2-digit",
-});
-
-function casablancaInstant(value: string) {
-  const wallTime = Date.parse(value + ":00Z");
-  if (!Number.isFinite(wallTime)) return null;
-  const matches = [0, 1].map(hours => new Date(wallTime - hours * 3600000))
-    .filter(date => localTime.format(date).replace(" ", "T") === value);
-  return matches.length === 1 ? matches[0]?.toISOString() ?? null : null;
-}
-
 export function AnnouncementEditor({ organizationId, organizationName, revision, items, sites }: {
   sites: { id: string; name: string }[];
   organizationId: string; organizationName: string; revision: string | null; items: Items;
@@ -40,7 +23,8 @@ export function AnnouncementEditor({ organizationId, organizationName, revision,
   const [siteIds, setSiteIds] = useState<string[] | null>(null);
   const [deadline, setDeadline] = useState("");
   const [dateError, setDateError] = useState(false);
-  const expiresAt = deadline ? casablancaInstant(deadline) : null;
+  const [expiration, setExpiration] = useState<Awaited<ReturnType<typeof previewExpiration>>>(null);
+  const [previewFailed, setPreviewFailed] = useState(false);
   const siteNames = (ids: string[] | null) => ids === null ? "Tous mes sites"
     : ids.map(id => sites.find(site => site.id === id)?.name ?? "Site indisponible").join(", ");
   const [dialog, setDialog] = useState<"publish" | Items[number] | null>(null);
@@ -66,7 +50,7 @@ export function AnnouncementEditor({ organizationId, organizationName, revision,
     setFailed(false);
     const publishing = dialog === "publish";
     const ok = await submitAnnouncement(organizationId, revision, publishing
-      ? { kind: "publish", priority, title, body, siteIds, expiresAt, key: key.current ??= crypto.randomUUID() }
+      ? { kind: "publish", priority, title, body, siteIds, expiresAt: expiration?.iso ?? null, key: key.current ??= crypto.randomUUID() }
       : { kind: "withdraw", id: dialog.id }).catch(() => false);
     if (ok) {
       if (publishing) {
@@ -93,65 +77,76 @@ export function AnnouncementEditor({ organizationId, organizationName, revision,
     <div className="grid items-start gap-6 xl:grid-cols-2">
       <Card className="gap-4 p-5">
         <h2 className="text-lg font-semibold">Nouvelle annonce</h2>
-        <form className="space-y-4" onSubmit={event => {
+        <form onSubmit={async event => {
           event.preventDefault();
-          if (deadline && (!expiresAt || Date.parse(expiresAt) <= Date.now())) {
-            setDateError(true);
-            return;
+          if (busy || !title.trim() || !body.trim() || siteIds?.length === 0) return;
+          setPreviewFailed(false);
+          setBusy(true);
+          try {
+            const next = deadline ? await previewExpiration(deadline) : null;
+            if (deadline && !next) return setDateError(true);
+            setExpiration(next);
+            setDialog("publish");
+          } catch {
+            setPreviewFailed(true);
+          } finally {
+            setBusy(false);
           }
-          if (title.trim() && body.trim() && siteIds?.length !== 0) setDialog("publish");
         }}>
-          <label className="grid gap-2 text-sm font-medium">Titre
-            <Input required maxLength={150} value={title} placeholder="Ex. Horaires de Ramadan"
-              onChange={event => { key.current = null; setTitle(event.target.value); }} />
-          </label>
-          <label className="grid gap-2 text-sm font-medium">Message
-            <textarea required maxLength={4000} rows={6} value={body}
-              className="resize-y rounded-lg border border-input bg-background p-3 font-normal focus-visible:ring-2 focus-visible:ring-ring"
-              onChange={event => { key.current = null; setBody(event.target.value); }} />
-          </label>
-          <fieldset className="space-y-2 text-sm" onChange={() => { key.current = null; }}>
-            <legend className="font-medium">Destinataires · {organizationName}</legend>
-            <label className="flex items-center gap-2">
-              <input type="radio" name="scope" checked={siteIds === null} onChange={() => setSiteIds(null)} />
-              Tous mes sites
+          <fieldset disabled={busy} className="min-w-0 space-y-4">
+            <label className="grid gap-2 text-sm font-medium">Titre
+              <Input required maxLength={150} value={title} placeholder="Ex. Horaires de Ramadan"
+                onChange={event => { key.current = null; setTitle(event.target.value); }} />
             </label>
-            <label className="flex items-center gap-2">
-              <input type="radio" name="scope" checked={siteIds !== null} onChange={() => setSiteIds([])} />
-              Choisir un ou plusieurs sites
+            <label className="grid gap-2 text-sm font-medium">Message
+              <textarea required maxLength={4000} rows={6} value={body}
+                className="resize-y rounded-lg border border-input bg-background p-3 font-normal focus-visible:ring-2 focus-visible:ring-ring"
+                onChange={event => { key.current = null; setBody(event.target.value); }} />
             </label>
-            {siteIds && <div className="max-h-48 space-y-2 overflow-auto rounded-lg border p-3">
-              {sites.map(site => <label key={site.id} className="flex items-center gap-2 break-words">
-                <input type="checkbox" checked={siteIds.includes(site.id)}
-                  onChange={event => setSiteIds(event.target.checked ? [...siteIds, site.id] : siteIds.filter(id => id !== site.id))} />
-                {site.name}
-              </label>)}
-              {siteIds.length > 100 && <p role="alert">Sélectionnez au maximum 100 sites.</p>}
-              {!siteIds.length && <p className="text-muted-foreground">Sélectionnez au moins un site.</p>}
-            </div>}
-          </fieldset>
-          <fieldset className="space-y-2 text-sm">
-            <legend className="font-medium">Priorité</legend>
-            <div className="flex flex-wrap gap-5">
-              {(["normal", "important"] as const).map(value => (
-                <label key={value} className="flex items-center gap-2">
-                  <input type="radio" name="priority" checked={priority === value}
-                    onChange={() => { key.current = null; setPriority(value); }} />
-                  {value === "normal" ? "Normale" : "Importante"}
-                </label>
-              ))}
+            <fieldset className="space-y-2 text-sm" onChange={() => { key.current = null; }}>
+              <legend className="font-medium">Destinataires · {organizationName}</legend>
+              <label className="flex items-center gap-2">
+                <input type="radio" name="scope" checked={siteIds === null} onChange={() => setSiteIds(null)} />
+                Tous mes sites
+              </label>
+              <label className="flex items-center gap-2">
+                <input type="radio" name="scope" checked={siteIds !== null} onChange={() => setSiteIds([])} />
+                Choisir un ou plusieurs sites
+              </label>
+              {siteIds && <div className="max-h-48 space-y-2 overflow-auto rounded-lg border p-3">
+                {sites.map(site => <label key={site.id} className="flex items-center gap-2 break-words">
+                  <input type="checkbox" checked={siteIds.includes(site.id)}
+                    onChange={event => setSiteIds(event.target.checked ? [...siteIds, site.id] : siteIds.filter(id => id !== site.id))} />
+                  {site.name}
+                </label>)}
+                {siteIds.length > 100 && <p role="alert">Sélectionnez au maximum 100 sites.</p>}
+                {!siteIds.length && <p className="text-muted-foreground">Sélectionnez au moins un site.</p>}
+              </div>}
+            </fieldset>
+            <fieldset className="space-y-2 text-sm">
+              <legend className="font-medium">Priorité</legend>
+              <div className="flex flex-wrap gap-5">
+                {(["normal", "important"] as const).map(value => (
+                  <label key={value} className="flex items-center gap-2">
+                    <input type="radio" name="priority" checked={priority === value}
+                      onChange={() => { key.current = null; setPriority(value); }} />
+                    {value === "normal" ? "Normale" : "Importante"}
+                  </label>
+                ))}
+              </div>
+              <p className="text-muted-foreground">La dernière annonce importante active apparaît aussi sur l’accueil des destinataires.</p>
+            </fieldset>
+            <label className="grid gap-2 text-sm font-medium">Expiration facultative (heure de Casablanca)
+              <Input type="datetime-local" value={deadline} aria-invalid={dateError}
+                onChange={event => { key.current = null; setDateError(false); setDeadline(event.target.value); }} />
+            </label>
+            {dateError && <p role="alert" className="text-sm text-destructive">Choisissez une heure future valide et non ambiguë à Casablanca.</p>}
+            <div className="flex items-center justify-between gap-3">
+              <span className="text-sm text-muted-foreground">{body.length} / 4 000</span>
+              <Button type="submit" disabled={busy || siteIds?.length === 0 || (siteIds?.length ?? 0) > 100 || !title.trim() || !body.trim()}>Aperçu</Button>
             </div>
-            <p className="text-muted-foreground">La dernière annonce importante active apparaît aussi sur l’accueil des destinataires.</p>
+            {previewFailed && <p role="alert">Aperçu indisponible. Réessayez.</p>}
           </fieldset>
-          <label className="grid gap-2 text-sm font-medium">Expiration facultative (heure de Casablanca)
-            <Input type="datetime-local" value={deadline} aria-invalid={dateError}
-              onChange={event => { key.current = null; setDateError(false); setDeadline(event.target.value); }} />
-          </label>
-          {dateError && <p role="alert" className="text-sm text-destructive">Choisissez une heure future valide et non ambiguë à Casablanca.</p>}
-          <div className="flex items-center justify-between gap-3">
-            <span className="text-sm text-muted-foreground">{body.length} / 4 000</span>
-            <Button type="submit" disabled={busy || siteIds?.length === 0 || (siteIds?.length ?? 0) > 100 || !title.trim() || !body.trim()}>Aperçu</Button>
-          </div>
         </form>
       </Card>
       <section className="min-w-0 space-y-3" aria-label="Historique des annonces">
@@ -160,13 +155,13 @@ export function AnnouncementEditor({ organizationId, organizationName, revision,
         {items.map(item => (
           <Card key={item.id} className="gap-3 p-5">
             <div className="flex flex-wrap items-center justify-between gap-2 text-sm text-muted-foreground">
-              <time dateTime={item.publishedAt}>{dateFormat.format(new Date(item.publishedAt))}</time>
+              <time dateTime={item.publishedAt}>{item.publishedLabel}</time>
               <span className={item.withdrawnAt || item.expired ? undefined : "font-medium text-primary"}>
-                {item.withdrawnAt ? "Retirée le " + dateFormat.format(new Date(item.withdrawnAt)) : item.expired ? "Expirée" : "Active"}
+                {item.withdrawnAt ? "Retirée le " + item.withdrawnLabel : item.expired ? "Expirée" : "Active"}
               </span>
             </div>
             <p className="text-sm text-muted-foreground">
-              {item.priority === "important" && <strong>Importante · </strong>}{siteNames(item.siteIds)}{item.expiresAt && " · Expiration le " + dateFormat.format(new Date(item.expiresAt))}
+              {item.priority === "important" && <strong>Importante · </strong>}{siteNames(item.siteIds)}{item.expiresAt && " · Expiration le " + item.expirationLabel}
             </p>
             <h3 className="font-semibold break-words">{item.title}</h3>
             <p className="text-sm whitespace-pre-wrap break-words">{item.body}</p>
@@ -184,7 +179,7 @@ export function AnnouncementEditor({ organizationId, organizationName, revision,
           <DialogDescription className="text-sm text-muted-foreground">
             {dialog === "publish" ? organizationName + " · " + siteNames(siteIds)
               + (priority === "important" ? " · Importante" : " · Normale")
-              + (expiresAt ? " · Expiration le " + dateFormat.format(new Date(expiresAt)) + " (Casablanca)" : " · Sans expiration")
+              + (expiration ? " · Expiration le " + expiration.label + " (Casablanca)" : " · Sans expiration")
               : "Cette annonce ne sera plus visible au prochain chargement. Elle restera dans votre historique."}
           </DialogDescription>
           <h3 className="font-semibold break-words">{dialog === "publish" ? title.trim() : dialog?.title}</h3>

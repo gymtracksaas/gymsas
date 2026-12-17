@@ -1,3 +1,9 @@
+import { MOROCCO_TIME_ZONE } from "@/lib/format";
+
+export const dateFormat = new Intl.DateTimeFormat("fr-MA", {
+  dateStyle: "medium", timeStyle: "short", timeZone: MOROCCO_TIME_ZONE,
+});
+
 export const pageSize = 20;
 
 export function announcement(item: unknown) {
@@ -28,7 +34,11 @@ export function historyPage(value: unknown, offset: number) {
         || !item.siteIds.every((id: unknown): id is string => typeof id === "string")))) {
       throw new Error("Invalid announcement audience or expiry");
     }
-    return { ...announcement(item), withdrawnAt: item.withdrawnAt, expired: item.expired,
+    const message = announcement(item);
+    return { ...message, withdrawnAt: item.withdrawnAt, expired: item.expired,
+      publishedLabel: dateFormat.format(new Date(message.publishedAt)),
+      withdrawnLabel: item.withdrawnAt && dateFormat.format(new Date(item.withdrawnAt)),
+      expirationLabel: item.expiresAt && dateFormat.format(new Date(item.expiresAt)),
       expiresAt: item.expiresAt, siteIds: item.siteIds };
   });
   return { items, hasMore: value.hasMore };

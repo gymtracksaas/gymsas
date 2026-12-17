@@ -354,6 +354,10 @@ test("important announcements refresh only in the visible tab and return on resu
     await banner.getByText("Voir l’annonce").click();
     await expect(banner.getByText("Texte complet")).toBeVisible();
     expect(reads()).toBe(2);
+    let resumeRequests = 0;
+    page.on("request", request => {
+      if (request.headers()["next-action"] && request.postData()?.includes(owner.organizationId)) resumeRequests++;
+    });
     await visibility("hidden");
     await page.clock.fastForward(125000);
     await settled(completions);
@@ -362,6 +366,7 @@ test("important announcements refresh only in the visible tab and return on resu
       WHERE organization_id = '${owner.organizationId}' AND title = '${title}'`);
     await visibility("visible");
     await expect.poll(reads).toBe(3);
+    expect(resumeRequests, "one summary request across the dashboard reload").toBe(1);
     await expect(banner).toHaveCount(0);
     await expect(page.getByRole("button", { name: "Notifications", exact: true })).toBeVisible();
   } finally {
@@ -524,6 +529,14 @@ publicationTest("owner publishes an announcement for staff and preserves withdra
     await dialog.getByRole("button", { name: "Publier" }).click();
     const history = page.getByRole("region", { name: "Historique des annonces" });
     await expect(history.getByText(title)).toBeVisible();
+    await publicationTest.step("Verify Casablanca expiry", async () => {
+      const [saved] = acceptance.harness.queryRows(`SELECT expires_at AS expiry FROM app.announcements
+        WHERE organization_id = '${owner.organizationId}' AND title = '${title}'`);
+      const localTime = new Intl.DateTimeFormat("sv-SE", {
+        timeZone: "Africa/Casablanca", year: "numeric", month: "2-digit", day: "2-digit", hour: "2-digit", minute: "2-digit",
+      });
+      expect(localTime.format(new Date(String(saved?.expiry))), "saved Casablanca expiry matches preview").toBe("2099-01-10 12:00");
+    });
     await expect(history.getByText(site.name, { exact: false })).toBeVisible();
     await expect(page.getByLabel("Titre", { exact: true })).toHaveValue("");
     await expect(page.getByRole("textbox", { name: "Message", exact: true })).toHaveValue("");
