@@ -87,6 +87,14 @@ export type IdentityReadBudget = {
 
 export type ReadLane = 'light' | 'heavy';
 
+export type IdentityBinding = {
+  authUserId: string;
+  statementTimeoutMs?: number;
+  lockTimeoutMs?: number;
+};
+
+export type IdentityBinder = (tx: DatabaseTransaction, binding: IdentityBinding) => Promise<void>;
+
 const MAX_HEAVY_READS = 2;
 const MAX_QUEUED_READS = 32;
 
@@ -154,6 +162,7 @@ export class DatabaseService implements OnModuleDestroy {
     isolationLevel?: 'repeatable read',
     budget?: IdentityReadBudget,
     lane: ReadLane = budget?.lane ?? 'light',
+    bind?: IdentityBinder,
   ): Promise<T> {
     let rejectCaller!: (reason: unknown) => void;
     const timeout = new Promise<never>((_, reject) => { rejectCaller = reject; });
@@ -172,13 +181,19 @@ export class DatabaseService implements OnModuleDestroy {
         await runObservedDatabaseTransaction('identity_bind', async () => {
           if (budget) {
             const statementTimeoutMs = boundedStatementTimeout(budget);
-            await tx.execute(sql`
-              SELECT set_config('gymtrack.auth_user_id', ${authUserId}, true),
-                set_config('jit', 'off', true),
-                set_config('statement_timeout', ${String(statementTimeoutMs)}, true),
-                set_config('lock_timeout', ${String(budget.lockTimeoutMs)}, true)
-            `);
+            if (bind) {
+              await bind(tx, { authUserId, statementTimeoutMs, lockTimeoutMs: budget.lockTimeoutMs });
+            } else {
+              await tx.execute(sql`
+                SELECT set_config('gymtrack.auth_user_id', ${authUserId}, true),
+                  set_config('jit', 'off', true),
+                  set_config('statement_timeout', ${String(statementTimeoutMs)}, true),
+                  set_config('lock_timeout', ${String(budget.lockTimeoutMs)}, true)
+              `);
+            }
             noteStatementTimeout(tx, statementTimeoutMs);
+          } else if (bind) {
+            await bind(tx, { authUserId });
           } else {
             await tx.execute(sql`SELECT set_config('gymtrack.auth_user_id', ${authUserId}, true), set_config('jit', 'off', true)`);
           }

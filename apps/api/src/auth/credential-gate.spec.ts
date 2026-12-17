@@ -45,12 +45,32 @@ function queryRow(overrides: Record<string, unknown> = {}) {
   };
 }
 
+type Binder = (tx: unknown, binding: { authUserId: string; statementTimeoutMs?: number; lockTimeoutMs?: number }) => Promise<void>;
+
 function serviceWithRows(rows: unknown[]) {
-  const execute = vi.fn(async () => rows);
+  const execute = vi.fn(async (_query?: unknown) => rows);
   const tx = { execute };
-  const withIdentity = vi.fn(async (_id: string, work: (tx: unknown) => unknown) => work(tx));
+  const withIdentity = vi.fn(async (
+    id: string,
+    work: (tx: unknown) => unknown,
+    _isolation?: unknown,
+    _budget?: unknown,
+    _lane?: unknown,
+    bind?: Binder,
+  ) => {
+    if (bind) await bind(tx, { authUserId: id });
+    return work(tx);
+  });
   const database = { withIdentity } as unknown as DatabaseService;
   return { service: new CredentialGateService(database), execute, tx, withIdentity };
+}
+
+function queryText(query: unknown): string {
+  const chunks = (query as { queryChunks?: unknown[] }).queryChunks ?? [];
+  return chunks.map((chunk) => {
+    const value = (chunk as { value?: unknown }).value;
+    return Array.isArray(value) ? value.join('') : '';
+  }).join('');
 }
 
 describe('withAllowedIdentityRead', () => {
@@ -64,8 +84,39 @@ describe('withAllowedIdentityRead', () => {
       return 'result';
     });
     await expect(service.withAllowedIdentityRead(user, work)).resolves.toBe('result');
-    expect(withIdentity).toHaveBeenCalledExactlyOnceWith(user.id, expect.any(Function));
+    expect(withIdentity).toHaveBeenCalledExactlyOnceWith(
+      user.id, expect.any(Function), undefined, undefined, 'light', expect.any(Function),
+    );
     expect(work).toHaveBeenCalledOnce();
+  });
+
+  it('binds identity and reads the gate in one bootstrap statement', async () => {
+    const { service, execute } = serviceWithRows([queryRow({ authUserId: null })]);
+    await expect(service.withAllowedIdentityRead(user, async () => 'result')).resolves.toBe('result');
+    expect(execute).toHaveBeenCalledOnce();
+    expect(queryText(execute.mock.calls[0]?.[0])).toContain('private.bootstrap_identity_read(');
+  });
+
+  it('falls back to the standalone gate query when the binder is not used', async () => {
+    const execute = vi.fn(async (_query?: unknown) => [queryRow({ authUserId: null })]);
+    const tx = { execute };
+    const withIdentity = vi.fn(async (_id: string, work: (tx: unknown) => unknown) => work(tx));
+    const service = new CredentialGateService({ withIdentity } as unknown as DatabaseService);
+    await expect(service.withAllowedIdentityRead(user, async () => 'result')).resolves.toBe('result');
+    expect(execute).toHaveBeenCalledOnce();
+    expect(queryText(execute.mock.calls[0]?.[0])).toContain('LEFT JOIN private.credential_gates g');
+  });
+
+  it('forwards budget timeouts and the heavy lane to the bootstrap binder', async () => {
+    const { service, withIdentity } = serviceWithRows([queryRow({ authUserId: null })]);
+    const budget = {
+      acquisitionTimeoutMs: 1_000, statementTimeoutMs: 2_000, lockTimeoutMs: 500,
+      signal: new AbortController().signal,
+    };
+    await service.withAllowedIdentityRead(user, async () => 'result', budget, undefined, 'heavy');
+    expect(withIdentity).toHaveBeenCalledExactlyOnceWith(
+      user.id, expect.any(Function), undefined, { ...budget, lane: 'heavy' }, 'heavy', expect.any(Function),
+    );
   });
 
   it.each([

@@ -603,6 +603,12 @@ export async function inspectCatalog(tx, creatorContract = 'dev') {
             AND p.pronargs = 2 AND p.pronargdefaults = 0
             AND p.prorettype = 'boolean'::regtype AND p.prosecdef
             AND COALESCE(p.proconfig, ARRAY[]::text[]) = ARRAY['search_path=pg_catalog'])
+          AND NOT (${history.some(row => row.version === '20261217150000')}
+            AND p.proname = 'bootstrap_identity_read'
+            AND pg_get_function_identity_arguments(p.oid) = 'p_auth_user_id uuid, p_statement_timeout_ms integer, p_lock_timeout_ms integer'
+            AND p.pronargs = 3 AND p.pronargdefaults = 0 AND p.proretset
+            AND p.prorettype = 'record'::regtype AND NOT p.prosecdef
+            AND COALESCE(p.proconfig, ARRAY[]::text[]) = ARRAY['search_path=pg_catalog'])
           AND NOT (${history.some(row => row.version === '20261023020001')}
             AND p.proname = 'lock_staff_credential_operation_reference'
             AND p.pronargs = 0 AND p.prorettype = 'trigger'::regtype

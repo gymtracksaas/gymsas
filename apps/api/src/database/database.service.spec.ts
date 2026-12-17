@@ -187,6 +187,25 @@ it('abandons a queued identity read before binding and skips late work', async (
   }
 });
 
+it('lets a caller binder replace the default identity statement with its timeouts', async () => {
+  const service = Object.create(DatabaseService.prototype) as DatabaseService;
+  const execute = vi.fn(async () => []);
+  const tx = { execute };
+  Object.assign(service, { readDb: { transaction: async (callback: (tx: object) => Promise<unknown>) => callback(tx) } });
+  const bind = vi.fn(async () => undefined);
+  const work = vi.fn(async () => {
+    expect(execute).not.toHaveBeenCalled();
+    return 'result';
+  });
+  await expect(service.withIdentity('user', work, undefined, {
+    acquisitionTimeoutMs: 2_000, statementTimeoutMs: 2_000, lockTimeoutMs: 500, signal: new AbortController().signal,
+  }, 'light', bind)).resolves.toBe('result');
+  expect(bind).toHaveBeenCalledExactlyOnceWith(tx, { authUserId: 'user', statementTimeoutMs: 2_000, lockTimeoutMs: 500 });
+  bind.mockClear();
+  await expect(service.withIdentity('user', work, undefined, undefined, 'light', bind)).resolves.toBe('result');
+  expect(bind).toHaveBeenCalledExactlyOnceWith(tx, { authUserId: 'user' });
+});
+
 it('refuses the first query when identity binding spends the rest of the request deadline', async () => {
   let clock = 1_000;
   const now = vi.spyOn(performance, 'now').mockImplementation(() => clock);
