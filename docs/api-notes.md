@@ -357,6 +357,17 @@ Owner-only routes (`Cache-Control: private, no-store`):
   from registration submission (or retry) through rendering the receipt.
   The API span `organization_mutex` includes the advisory lock round trip
   and any contention. Compare it with the full write before changing lock scope.
+- Register-and-collect profile on disposable PostgreSQL 17 as restricted
+  `gymtrack_runtime` (3 warm-ups, then 30 runs per path): a paid registration
+  behind the cash PIN runs 17 statements, with one site and plan selection
+  shared by the PIN gate and the write, one replay lookup and seven write
+  statements, at 95/101 ms p50/p95 (about 40 ms is the PIN hash). Without the PIN
+  gate it runs 16 statements at 55/58 ms, a free plan 14 at 52/55 ms, and a
+  same-key replay 11 at 97/105 ms, rereading only the stored result. No
+  duplicate read or reread remains, so the write path stays as is. Locally,
+  `gymtrack.registration.receipt` measured 158/178 ms p50/p95 over 20 paid
+  registrations, well inside the 1.5 s confirmation and 750 ms API goals; this
+  is not hosted evidence.
 - **`GET /dashboard-overview`** requires `X-Organization-Id` and accepts no query
   parameters. It evaluates the live credential gate before resolving customer
   scope in the same read-only transaction. It returns up to six upcoming and six

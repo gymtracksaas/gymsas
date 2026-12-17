@@ -354,6 +354,99 @@ describe('AC2 the PIN gate precedes every business write', () => {
   });
 });
 
+describe('register-and-collect replay and rollback on the real ledger', () => {
+  const rifPlan = id(61);
+  async function ledgerCounts(org: string) {
+    const [settlements, commands, audits] = await Promise.all([
+      harness.admin`SELECT count(*)::int AS n FROM app.period_settlements WHERE organization_id = ${org}`,
+      harness.admin`SELECT count(*)::int AS n FROM private.idempotency_requests WHERE organization_id = ${org}`,
+      harness.admin`SELECT count(*)::int AS n FROM private.audit_events WHERE organization_id = ${org}`,
+    ]);
+    return { ...await businessRowCounts(org), settlements: settlements[0].n as number,
+      commands: commands[0].n as number, audits: audits[0].n as number };
+  }
+  const oneMore = (before: Awaited<ReturnType<typeof ledgerCounts>>) => ({
+    customers: before.customers + 1, memberships: before.memberships + 1, periods: before.periods + 1,
+    payments: before.payments + 1, settlements: before.settlements + 1,
+    commands: before.commands + 2, audits: before.audits + 2,
+  });
+
+  it('replays concurrent same-key retries once, refuses a changed payload and keeps a second tenant apart', async () => {
+    const key = 'ledger-replay-concurrent-0001';
+    const atlasBefore = await ledgerCounts(orgA);
+    const rifBefore = await ledgerCounts(f.rif);
+    const retry = () => api('owner')
+      .post('/members/register-and-collect')
+      .set('Idempotency-Key', key)
+      .send({ siteId: siteOne, firstName: 'Rachid', lastName: 'Tazi', planId: paidPlan, pin: '4321' });
+    const [first, second, third, rif] = await Promise.all([
+      retry(), retry(), retry(),
+      api('dualManager', f.rif)
+        .post('/members/register-and-collect')
+        .set('Idempotency-Key', key)
+        .send({ siteId: f.rifOnly, firstName: 'Rachid', lastName: 'Tazi', planId: rifPlan }),
+    ]);
+    expect([first.status, second.status, third.status, rif.status]).toEqual([201, 201, 201, 201]);
+    expect(second.body).toEqual(first.body);
+    expect(third.body).toEqual(first.body);
+    expect(first.body.receipt).toMatchObject({ amountMinor: '25000', exempt: false, site: { id: siteOne } });
+    expect(rif.body.receipt).toMatchObject({ amountMinor: '25000', exempt: false, site: { id: f.rifOnly } });
+    expect(rif.body.receipt.paymentId).not.toBe(first.body.receipt.paymentId);
+    expect(await ledgerCounts(orgA)).toEqual(oneMore(atlasBefore));
+    expect(await ledgerCounts(f.rif)).toEqual(oneMore(rifBefore));
+
+    const changed = await api('owner')
+      .post('/members/register-and-collect')
+      .set('Idempotency-Key', key)
+      .send({ siteId: siteOne, firstName: 'Rachid', lastName: 'Tazi', planId: quarterPlan, pin: '4321' })
+      .expect(409);
+    expect(changed.body.code).toBe('BUSINESS_CONFLICT');
+    expect(await ledgerCounts(orgA)).toEqual(oneMore(atlasBefore));
+  });
+
+  it('leaves no partial registration when any write fails and lets the same key succeed once afterwards', async () => {
+    const key = 'ledger-rollback-every-write-01';
+    const body = { siteId: siteOne, firstName: 'Imane', lastName: 'Fassi', planId: paidPlan, pin: '4321' };
+    const before = await ledgerCounts(orgA);
+    await harness.admin`CREATE FUNCTION private.fail_registration_write()
+      RETURNS trigger LANGUAGE plpgsql SECURITY DEFINER SET search_path = pg_catalog AS $$
+      BEGIN
+        RAISE EXCEPTION 'injected registration failure';
+      END; $$`;
+    const writes = [
+      ['app.customers', 'true'],
+      ['app.memberships', 'true'],
+      ['app.membership_periods', 'true'],
+      ['private.idempotency_requests', `NEW.operation = 'membership-period.create'`],
+      ['app.payments', 'true'],
+      ['app.period_settlements', 'true'],
+      ['private.idempotency_requests', `NEW.operation = 'member.register'`],
+    ] as const;
+    try {
+      for (const [table, condition] of writes) {
+        await harness.admin.unsafe(`CREATE TRIGGER fail_registration_write AFTER INSERT ON ${table}
+          FOR EACH ROW WHEN (${condition}) EXECUTE FUNCTION private.fail_registration_write()`);
+        try {
+          const failed = await api('owner').post('/members/register-and-collect')
+            .set('Idempotency-Key', key).send(body).expect(500);
+          expect(failed.body.code).toBe('INTERNAL_ERROR');
+        } finally {
+          await harness.admin.unsafe(`DROP TRIGGER fail_registration_write ON ${table}`);
+        }
+        expect({ table, counts: await ledgerCounts(orgA) }).toEqual({ table, counts: before });
+      }
+    } finally {
+      await harness.admin`DROP FUNCTION private.fail_registration_write()`;
+    }
+    const recovered = await api('owner').post('/members/register-and-collect')
+      .set('Idempotency-Key', key).send(body).expect(201);
+    const replayed = await api('owner').post('/members/register-and-collect')
+      .set('Idempotency-Key', key).send(body).expect(201);
+    expect(replayed.body).toEqual(recovered.body);
+    expect(await ledgerCounts(orgA)).toEqual(oneMore(before));
+  });
+});
+
 describe('AC3 free plans never write a payment', () => {
   it('registers a free member with an exempt period and a zero receipt', async () => {
     const before = await businessRowCounts(orgA);
