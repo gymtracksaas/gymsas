@@ -11,6 +11,7 @@ import { MembersController } from '../src/members/members.controller.js';
 import { MembersReadService } from '../src/members/members-read.service.js';
 import { MembersWriteService } from '../src/members/members-write.service.js';
 import { RegisterAndCollectService } from '../src/members/register-and-collect.service.js';
+import { getActiveTelemetryRuntime, setActiveTelemetryRuntime, type DatabaseOperationName } from '../src/telemetry/telemetry.runtime.js';
 import {
   customerFixture,
   id,
@@ -19,6 +20,10 @@ import {
 } from './support/customer-postgres-harness.js';
 
 const { atlas } = customerFixture;
+const rollout = new RbacRolloutState(['members.read']);
+const restrictedUser = id(9001);
+const restrictedRole = id(9002);
+const restrictedMembership = id(9003);
 let harness: CustomerPostgresHarness | undefined;
 let database: DatabaseService;
 let app: INestApplication;
@@ -28,6 +33,8 @@ const jwtUsers: Record<string, string> = {
   manager: id(10),
   revokedManager: id(15),
   noStaff: id(19),
+  suspendedOwner: customerFixture.suspendedOwner,
+  restricted: restrictedUser,
 };
 
 const api = (token: string, workspace: boolean, organizationId = atlas) => ({
@@ -43,6 +50,17 @@ const api = (token: string, workspace: boolean, organizationId = atlas) => ({
 
 beforeAll(async () => {
   harness = await startCustomerPostgres({ isolation: 'template' });
+  await harness.admin.begin(async tx => {
+    await tx`INSERT INTO auth.users VALUES (${restrictedUser})`;
+    await tx`INSERT INTO app.staff_roles(id, organization_id, name, catalog_version)
+      VALUES (${restrictedRole}, ${atlas}, 'Workspace reader', 1)`;
+    await tx`INSERT INTO app.staff_role_permissions(staff_role_id, permission_key)
+      VALUES (${restrictedRole}, 'members.read')`;
+    await tx`INSERT INTO app.staff_memberships(id, organization_id, auth_user_id, role, custom_role_id)
+      VALUES (${restrictedMembership}, ${atlas}, ${restrictedUser}, NULL, ${restrictedRole})`;
+    await tx`INSERT INTO app.site_assignments(id, organization_id, staff_membership_id, site_id)
+      VALUES (${id(9004)}, ${atlas}, ${restrictedMembership}, ${customerFixture.atlasOne})`;
+  });
   database = harness.database;
   const gate = new CredentialGateService(database);
   const module = await Test.createTestingModule({
@@ -55,8 +73,8 @@ beforeAll(async () => {
         return { id: userId };
       } } },
       { provide: CredentialGateService, useValue: gate },
-      { provide: RbacRolloutState, useValue: RbacRolloutState.disabled() },
-      { provide: MembersReadService, useValue: new MembersReadService(database, RbacRolloutState.disabled(), gate) },
+      { provide: RbacRolloutState, useValue: rollout },
+      { provide: MembersReadService, useValue: new MembersReadService(database, rollout, gate) },
       { provide: MembersWriteService, useValue: new MembersWriteService(database) },
       { provide: RegisterAndCollectService, useValue: new RegisterAndCollectService(database) },
     ],
@@ -79,22 +97,94 @@ describe('selected-workspace projection on customer reads', () => {
     expect(plain.body.workspace).toBeUndefined();
   });
 
-  it.each(['owner', 'manager'])('wraps the same %s read with the workspace that /v1/me/context reports', async (token) => {
-    const plain = await api(token, false).get('/members?limit=5&offset=0');
-    const projected = await api(token, true).get('/members?limit=5&offset=0');
+  it.each([
+    { token: 'owner', organizationId: atlas },
+    { token: 'manager', organizationId: atlas },
+    { token: 'manager', organizationId: customerFixture.rif },
+    { token: 'restricted', organizationId: atlas },
+    { token: 'suspendedOwner', organizationId: customerFixture.suspendedOrg },
+  ])('wraps the same $token read for $organizationId with the workspace that /v1/me/context reports', async ({ token, organizationId }) => {
+    const plain = await api(token, false, organizationId).get('/members?limit=5&offset=0');
+    expect(plain.status).toBe(200);
+    const projected = await api(token, true, organizationId).get('/members?limit=5&offset=0');
     expect(projected.status).toBe(200);
     expect(projected.headers['x-gymtrack-workspace']).toBe('selected');
     expect(projected.headers.vary).toMatch(/x-gymtrack-workspace/i);
     expect(projected.body.data).toEqual(plain.body);
 
-    const context = await new MeService(new CredentialGateService(database)).getContext({ id: jwtUsers[token]! });
-    const expected = context.organizations.find((organization) => organization.id === atlas);
+    const context = await new MeService(new CredentialGateService(database), rollout).getContext({ id: jwtUsers[token]! });
+    const expected = context.organizations.find((organization) => organization.id === organizationId);
     expect(projected.body.workspace).toEqual({
       user: { id: jwtUsers[token] },
       organization: expected,
       organizationCount: context.organizations.length,
       platformAdmin: context.platformAdmin,
     });
+  });
+
+  it('does not look up a workspace on plain reads or repeat live scope on projected reads', async () => {
+    const previous = getActiveTelemetryRuntime();
+    const relevant: Array<{ operation: DatabaseOperationName; statements: number }> = [];
+    let statements = 0;
+    setActiveTelemetryRuntime({
+      reportUnexpectedError: () => undefined,
+      countDatabaseStatement: () => { statements += 1; },
+      async traceDatabaseOperation(operation, work) {
+        const start = statements;
+        try {
+          return await work(() => undefined);
+        } finally {
+          if (operation === 'customer_scope' || operation === 'selected_workspace' || operation === 'me_context') {
+            relevant.push({ operation, statements: statements - start });
+          }
+        }
+      },
+    });
+    const scope = { operation: 'customer_scope', statements: 1 };
+    const projection = { operation: 'selected_workspace', statements: 1 };
+    try {
+      await api('manager', false).get('/members?limit=5&offset=0').expect(200);
+      expect(relevant.splice(0)).toEqual([scope]);
+
+      for (const organizationId of [atlas, customerFixture.rif, atlas]) {
+        const result = await api('manager', true, organizationId).get('/members?limit=5&offset=0').expect(200);
+        expect(result.body.workspace.organization.id).toBe(organizationId);
+        expect(result.body.workspace.organizationCount).toBe(2);
+        expect(relevant.splice(0)).toEqual([scope, projection]);
+      }
+
+      await api('revokedManager', true).get('/members?limit=5&offset=0').expect(403);
+      expect(relevant).toEqual([scope]);
+    } finally {
+      setActiveTelemetryRuntime(previous);
+    }
+  });
+
+  it('does not project the workspace if membership is revoked before the completion query', async () => {
+    const admin = harness!.admin;
+    const previous = getActiveTelemetryRuntime();
+    const membershipId = id(30);
+    let reachedProjection = false;
+    setActiveTelemetryRuntime({
+      reportUnexpectedError: () => undefined,
+      async traceDatabaseOperation(operation, work) {
+        if (operation === 'selected_workspace') {
+          reachedProjection = true;
+          await admin`UPDATE app.staff_memberships SET revoked_at = now() WHERE id = ${membershipId}`;
+        }
+        return work(() => undefined);
+      },
+    });
+    try {
+      const result = await api('manager', true).get('/members?limit=5&offset=0').expect(200);
+      expect(reachedProjection).toBe(true);
+      expect(result.headers['x-gymtrack-workspace']).toBeUndefined();
+      expect(result.body.workspace).toBeUndefined();
+      expect(Array.isArray(result.body.items)).toBe(true);
+    } finally {
+      setActiveTelemetryRuntime(previous);
+      await admin`UPDATE app.staff_memberships SET revoked_at = NULL WHERE id = ${membershipId}`;
+    }
   });
 
   it('projects detail reads too', async () => {

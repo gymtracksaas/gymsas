@@ -240,6 +240,17 @@ Owner-only routes (`Cache-Control: private, no-store`):
   never falls back. Writes, exports, the NDJSON overview and errors are never
   wrapped. Nothing is cached across requests. `/v1/me/context` stays the
   source for login, discovery, missing or ambiguous selection and switching.
+  On the Members list, the live scope query supplies the role, active assignment
+  IDs, grants and organization status used to authorize the list.
+  The completion query also needs site names and timezones, the custom role
+  name, cash flags, platform eligibility and the count across organizations.
+  It rereads membership after the business read; earlier authorization data
+  cannot substitute for that fresh snapshot. A synthetic PGlite comparison
+  (embedded PostgreSQL 17.5) shared the membership scans inside the completion
+  statement while preserving its modeled output. It reduced buffer hits but
+  increased execution time for an actor with 256 organizations, and removed
+  no round trip. Keep the current SQL until an exact Members list comparison
+  under GymTrack's runtime policies demonstrates a net benefit.
   The interactive Caisse collector search discards the workspace, so it uses
   the web requester's `lookup`: one plain `GET /staff` with no projection
   header, no `selected_workspace` statement and no `/v1/me/context` call. The
