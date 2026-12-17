@@ -36,6 +36,7 @@ export function AnnouncementEditor({ organizationId, organizationName, revision,
   const router = useRouter();
   const [title, setTitle] = useState("");
   const [body, setBody] = useState("");
+  const [priority, setPriority] = useState<"normal" | "important">("normal");
   const [siteIds, setSiteIds] = useState<string[] | null>(null);
   const [deadline, setDeadline] = useState("");
   const [dateError, setDateError] = useState(false);
@@ -65,13 +66,14 @@ export function AnnouncementEditor({ organizationId, organizationName, revision,
     setFailed(false);
     const publishing = dialog === "publish";
     const ok = await submitAnnouncement(organizationId, revision, publishing
-      ? { kind: "publish", title, body, siteIds, expiresAt, key: key.current ??= crypto.randomUUID() }
+      ? { kind: "publish", priority, title, body, siteIds, expiresAt, key: key.current ??= crypto.randomUUID() }
       : { kind: "withdraw", id: dialog.id }).catch(() => false);
     if (ok) {
       if (publishing) {
         key.current = null;
         setTitle("");
         setBody("");
+        setPriority("normal");
         setSiteIds(null);
         setDeadline("");
         setDateError(false);
@@ -128,6 +130,19 @@ export function AnnouncementEditor({ organizationId, organizationName, revision,
               {!siteIds.length && <p className="text-muted-foreground">Sélectionnez au moins un site.</p>}
             </div>}
           </fieldset>
+          <fieldset className="space-y-2 text-sm">
+            <legend className="font-medium">Priorité</legend>
+            <div className="flex flex-wrap gap-5">
+              {(["normal", "important"] as const).map(value => (
+                <label key={value} className="flex items-center gap-2">
+                  <input type="radio" name="priority" checked={priority === value}
+                    onChange={() => { key.current = null; setPriority(value); }} />
+                  {value === "normal" ? "Normale" : "Importante"}
+                </label>
+              ))}
+            </div>
+            <p className="text-muted-foreground">La dernière annonce importante active apparaît aussi sur l’accueil des destinataires.</p>
+          </fieldset>
           <label className="grid gap-2 text-sm font-medium">Expiration facultative (heure de Casablanca)
             <Input type="datetime-local" value={deadline} aria-invalid={dateError}
               onChange={event => { key.current = null; setDateError(false); setDeadline(event.target.value); }} />
@@ -151,7 +166,7 @@ export function AnnouncementEditor({ organizationId, organizationName, revision,
               </span>
             </div>
             <p className="text-sm text-muted-foreground">
-              {siteNames(item.siteIds)}{item.expiresAt && " · Expiration le " + dateFormat.format(new Date(item.expiresAt))}
+              {item.priority === "important" && <strong>Importante · </strong>}{siteNames(item.siteIds)}{item.expiresAt && " · Expiration le " + dateFormat.format(new Date(item.expiresAt))}
             </p>
             <h3 className="font-semibold break-words">{item.title}</h3>
             <p className="text-sm whitespace-pre-wrap break-words">{item.body}</p>
@@ -168,6 +183,7 @@ export function AnnouncementEditor({ organizationId, organizationName, revision,
           <DialogTitle className="text-xl font-semibold">{dialog === "publish" ? "Publier cette annonce ?" : "Retirer cette annonce ?"}</DialogTitle>
           <DialogDescription className="text-sm text-muted-foreground">
             {dialog === "publish" ? organizationName + " · " + siteNames(siteIds)
+              + (priority === "important" ? " · Importante" : " · Normale")
               + (expiresAt ? " · Expiration le " + dateFormat.format(new Date(expiresAt)) + " (Casablanca)" : " · Sans expiration")
               : "Cette annonce ne sera plus visible au prochain chargement. Elle restera dans votre historique."}
           </DialogDescription>

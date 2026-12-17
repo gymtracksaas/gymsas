@@ -4,7 +4,7 @@ import { cookies } from "next/headers";
 import { SESSION_REVISION_COOKIE } from "@/lib/auth/session-revision";
 import { createCustomerApiRequester } from "@/lib/api/customer-api";
 
-type Command = { kind: "publish"; title: string; body: string; siteIds: string[] | null; expiresAt: string | null; key: string } | { kind: "withdraw"; id: string };
+type Command = { kind: "publish"; priority: "normal" | "important"; title: string; body: string; siteIds: string[] | null; expiresAt: string | null; key: string } | { kind: "withdraw"; id: string };
 
 export async function submitAnnouncement(organizationId: string, revision: string | null, command: Command) {
   if (((await cookies()).get(SESSION_REVISION_COOKIE)?.value ?? null) !== revision) return false;
@@ -17,7 +17,7 @@ export async function submitAnnouncement(organizationId: string, revision: strin
     organizationId,
     ...(command.kind === "publish" ? {
       path: "/announcements", idempotencyKey: command.key, body: {
-        title: command.title, body: command.body, siteIds: command.siteIds, expiresAt: command.expiresAt,
+        priority: command.priority, title: command.title, body: command.body, siteIds: command.siteIds, expiresAt: command.expiresAt,
       },
     } : {
       path: `/announcements/${command.id}/withdraw`, body: { confirm: true },

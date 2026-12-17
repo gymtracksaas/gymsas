@@ -330,6 +330,41 @@ test("direct login lands on its workspace without a dashboard → start bounce",
   }
 });
 
+test("important announcements refresh only in the visible tab and return on resume", async ({ page, acceptance, completions }) => {
+  await page.clock.install();
+  const title = "Important " + randomUUID();
+  const reads = () => completions.filter(({ path }) => pathOnly(path) === "/announcements/count").length;
+  const banner = page.getByRole("region", { name: "Annonce importante" });
+  const visibility = (value: "visible" | "hidden") => page.evaluate(state => {
+    Object.defineProperty(document, "visibilityState", { configurable: true, value: state });
+    document.dispatchEvent(new Event("visibilitychange"));
+  }, value);
+  await signIn(page, owner);
+  await expect.poll(reads).toBeGreaterThan(0);
+  const initial = reads();
+  try {
+    acceptance.harness.adminSql(`INSERT INTO app.announcements(organization_id, created_by, title, body, priority)
+      VALUES ('${owner.organizationId}', '${owner.staffMembershipId}', '${title}', 'Texte complet', 'important')`);
+    await page.clock.fastForward(61000);
+    await expect(banner).toContainText(title);
+    await banner.getByText("Voir l’annonce").click();
+    await expect(banner.getByText("Texte complet")).toBeVisible();
+    expect(reads()).toBe(initial + 1);
+    await visibility("hidden");
+    await page.clock.fastForward(125000);
+    await settled(completions);
+    expect(reads()).toBe(initial + 1);
+    acceptance.harness.adminSql(`UPDATE app.announcements SET withdrawn_at = now()
+      WHERE organization_id = '${owner.organizationId}' AND title = '${title}'`);
+    await visibility("visible");
+    await expect.poll(reads).toBe(initial + 2);
+    await expect(banner).toHaveCount(0);
+    await expect(page.getByRole("button", { name: "Notifications", exact: true })).toBeVisible();
+  } finally {
+    acceptance.harness.adminSql(`DELETE FROM app.announcements WHERE organization_id = '${owner.organizationId}' AND title = '${title}'`);
+  }
+});
+
 test("notification bell reads active announcements once per opening", async ({ page, acceptance, completions }) => {
   const start = completions.length;
   const org = owner.organizationId;
@@ -466,11 +501,14 @@ publicationTest("owner publishes an announcement for staff and preserves withdra
     await expect(preview).toBeDisabled();
     await expect(page.getByRole("checkbox", { name: JOURNEY_SITES.foreign.name })).toHaveCount(0);
     await page.getByRole("checkbox", { name: site.name }).check();
+    await expect(page.getByRole("radio", { name: "Normale" })).toBeChecked();
+    await page.getByRole("radio", { name: "Importante" }).check();
     await page.getByLabel(/Expiration facultative/).fill("2099-01-10T12:00");
     await preview.click();
     await expect(dialog).toContainText(site.name);
     await expect(dialog).not.toContainText(JOURNEY_SITES.secondary.name);
     await expect(dialog).toContainText("12:00");
+    await expect(dialog).toContainText("Importante");
     await dialog.getByRole("button", { name: "Publier" }).click();
     await expect(dialog.getByRole("alert")).toContainText("Opération non confirmée");
     await dialog.getByRole("button", { name: "Annuler" }).click();
@@ -490,8 +528,9 @@ publicationTest("owner publishes an announcement for staff and preserves withdra
     await page.getByRole("textbox", { name: "Message", exact: true }).fill(draftMessage);
     await signIn(staff, JOURNEY_FIXTURES.manager);
     await staff.getByRole("button", { name: "Notifications (1)", exact: true }).click();
-    await staff.getByText(title).click();
-    await expect(staff.getByText(message)).toBeVisible();
+    await expect(staff.getByRole("region", { name: "Annonce importante" })).toContainText(title);
+    await staff.getByRole("dialog", { name: "Notifications" }).getByText(title).click();
+    await expect(staff.getByRole("dialog", { name: "Notifications" }).getByText(message)).toBeVisible();
     await staff.keyboard.press("Escape");
     const moveManager = (siteId: string) => acceptance.harness.adminSql(
       `UPDATE app.site_assignments SET site_id = '${siteId}' WHERE staff_membership_id = '${JOURNEY_FIXTURES.manager.staffMembershipId}' AND revoked_at IS NULL`,
@@ -501,6 +540,7 @@ publicationTest("owner publishes an announcement for staff and preserves withdra
       await staff.getByRole("button", { name: /^Notifications/ }).click();
       await expect(staff.getByText("Aucune annonce active.")).toBeVisible();
       await expect(staff.getByText(title)).toHaveCount(0);
+      await expect(staff.getByRole("region", { name: "Annonce importante" })).toHaveCount(0);
       await expect(staff.getByRole("button", { name: "Notifications", exact: true })).toBeVisible();
     } finally {
       moveManager(site.id);

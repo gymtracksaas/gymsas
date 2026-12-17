@@ -252,8 +252,7 @@ export function DashboardShellProvider({ children }: { children: ReactNode }) {
       <div className="min-h-screen bg-background text-foreground">
         <SessionStaleGate renderedRevision={renderedRevision} registered={registered} contentGeneration={contentGeneration}>
           <div className="lg:flex">
-            <WorkspaceFrameScope projection={projection} />
-            <div className="min-w-0 flex-1">{children}</div>
+            <WorkspaceFrameScope projection={projection}>{children}</WorkspaceFrameScope>
           </div>
         </SessionStaleGate>
       </div>
@@ -261,14 +260,15 @@ export function DashboardShellProvider({ children }: { children: ReactNode }) {
   );
 }
 
-function WorkspaceFrameScope({ projection }: { projection: WorkspaceProjection | null }) {
+function WorkspaceFrameScope({ projection, children }: { projection: WorkspaceProjection | null; children: ReactNode }) {
   const searchParams = useSearchParams();
   const verified = projection !== null && matchesWorkspaceSelection(projection, searchParams);
-  return <WorkspaceFrame projection={verified ? projection : null} />;
+  return <WorkspaceFrame projection={verified ? projection : null}>{children}</WorkspaceFrame>;
 }
 
-const WorkspaceFrame = memo(function WorkspaceFrame({ projection }: { projection: WorkspaceProjection | null }) {
-  const activeKey = activeKeyFor(usePathname());
+const WorkspaceFrame = memo(function WorkspaceFrame({ projection, children }: { projection: WorkspaceProjection | null; children: ReactNode }) {
+  const pathname = usePathname();
+  const activeKey = activeKeyFor(pathname);
   const navigation = useMemo(() => projection
     ? withOrganizationSwitch(
         dashboardNavigation({
@@ -282,6 +282,7 @@ const WorkspaceFrame = memo(function WorkspaceFrame({ projection }: { projection
 
   return (
     <DashboardFrame
+      home={pathname === "/dashboard"}
       notifications={projection && (projection.role === "owner" || projection.role === "manager") ? projection : null}
       activeKey={activeKey}
       navigation={navigation}
@@ -289,7 +290,7 @@ const WorkspaceFrame = memo(function WorkspaceFrame({ projection }: { projection
       organizationName={projection?.organizationName ?? ""}
       roleLabel={projection ? staffRoleLabel(projection.role, projection.customRoleName) : ""}
       signedInEmail={projection?.signedInEmail ?? null}
-    />
+    >{children}</DashboardFrame>
   );
 });
 

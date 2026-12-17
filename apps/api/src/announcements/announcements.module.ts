@@ -12,8 +12,22 @@ import { CustomerDomainError } from '../customer-domain/errors/customer-domain.e
 import { readCustomerScope, type CustomerScope } from '../customer-domain/scope/customer-scope.js';
 import { announcements } from '../database/schema/announcements.schema.js';
 
-function refreshDelay(milliseconds: number | null | undefined) {
-  return milliseconds == null ? {} : { refreshAfterMs: Math.max(1, Math.ceil(milliseconds)) };
+const summaryFields = {
+  total: sql<number>`count(*) over()`.mapWith(Number),
+  delay: sql<number | null>`extract(epoch from (min(${announcements.expiresAt}) over() - now())) * 1000`.mapWith(Number),
+  importantAnnouncement: sql<{ id: string; title: string; body: string; publishedAt: string; priority: 'important' } | null>`
+    first_value(CASE WHEN ${announcements.priority} = 'important' THEN jsonb_build_object(
+      'id', ${announcements.id}, 'title', ${announcements.title}, 'body', ${announcements.body},
+      'publishedAt', ${announcements.publishedAt}, 'priority', ${announcements.priority}
+    ) END) OVER (ORDER BY (${announcements.priority} = 'important') DESC, ${announcements.publishedAt} DESC, ${announcements.id} DESC)`,
+};
+
+function summary(row?: { total: number; delay: number | null; importantAnnouncement: unknown }) {
+  return {
+    total: row?.total ?? 0,
+    importantAnnouncement: row?.importantAnnouncement ?? null,
+    ...(row?.delay == null ? {} : { refreshAfterMs: Math.max(1, Math.ceil(row.delay)) }),
+  };
 }
 
 function activeIn(scope: CustomerScope) {
@@ -39,12 +53,8 @@ export class AnnouncementsController {
     return this.gate.withAllowedIdentityRead(user, (tx) =>
       readCustomerScope(tx, user, { organizationHeader, resource: 'announcements' }, async (db, scope) => {
         if (scope.organizationStatus !== 'active') throw new CustomerDomainError('ORGANIZATION_NOT_ACTIVE');
-        const [row] = await db.select({
-          total: sql<number>`count(*)`.mapWith(Number),
-          delay: sql<number | null>`extract(epoch from (min(${announcements.expiresAt}) - now())) * 1000`.mapWith(Number),
-        })
-          .from(announcements).where(activeIn(scope));
-        return { total: row?.total ?? 0, ...refreshDelay(row?.delay) };
+        const [row] = await db.select(summaryFields).from(announcements).where(activeIn(scope)).limit(1);
+        return summary(row);
       }));
   }
 
@@ -54,18 +64,15 @@ export class AnnouncementsController {
     return this.gate.withAllowedIdentityRead(user, (tx) =>
       readCustomerScope(tx, user, { organizationHeader, resource: 'announcements' }, async (db, scope) => {
         if (scope.organizationStatus !== 'active') throw new CustomerDomainError('ORGANIZATION_NOT_ACTIVE');
-        const { id, title, body, publishedAt } = announcements;
-        const rows = await db.select({ id, title, body, publishedAt,
-          total: sql<number>`count(*) over()`.mapWith(Number),
-          delay: sql<number | null>`extract(epoch from (min(${announcements.expiresAt}) over() - now())) * 1000`.mapWith(Number),
-        })
+        const { id, title, body, publishedAt, priority } = announcements;
+        const rows = await db.select({ id, title, body, publishedAt, priority, ...summaryFields })
           .from(announcements)
           .where(activeIn(scope))
           .orderBy(desc(publishedAt), desc(id)).limit(20);
         return {
-          total: rows[0]?.total ?? 0, ...refreshDelay(rows[0]?.delay),
+          ...summary(rows[0]),
           items: rows.map((row) => ({
-            id: row.id, title: row.title, body: row.body, publishedAt: row.publishedAt.toISOString(),
+            id: row.id, priority: row.priority, title: row.title, body: row.body, publishedAt: row.publishedAt.toISOString(),
           })),
         };
       }));

@@ -1,6 +1,6 @@
 "use client";
 
-import { Bell, X } from "lucide-react";
+import { Bell, Megaphone, X } from "lucide-react";
 import { Popover } from "radix-ui";
 import { useEffect, useState } from "react";
 import { subscribeAnnouncementChanges } from "@/lib/announcements/refresh";
@@ -12,83 +12,102 @@ import { loadNotificationCount, loadNotifications } from "./load-notifications";
 type Feed = Awaited<ReturnType<typeof loadNotifications>>;
 type Count = Awaited<ReturnType<typeof loadNotificationCount>>;
 
-function loadWhileCurrent<T>(revision: string | null, load: () => Promise<T>, complete: (value: T | null) => void, invalidate: () => void) {
-  let current = true;
-  function checkSession() {
-    if (current && currentSessionRevision() !== revision) {
-      current = false;
-      invalidate();
-    }
-    return current;
-  }
-  if (!checkSession()) return () => undefined;
-  const unsubscribe = observeSessionRevision(checkSession);
-  const timer = window.setTimeout(() => {
-    void load().then(value => {
-      if (checkSession()) complete(value);
-    }, () => {
-      if (checkSession()) complete(null);
-    });
-  }, 0);
-  return () => {
-    current = false;
-    window.clearTimeout(timer);
-    unsubscribe();
-  };
-}
-
 export function useNotifications(workspace: WorkspaceProjection | null) {
   const organizationId = workspace?.organizationId;
   const revision = workspace?.sessionRevision ?? null;
   const context = JSON.stringify([organizationId, revision, workspace?.signedInEmail, workspace?.role, workspace?.siteScope]);
   const [invalidated, setInvalidated] = useState<string>();
-  const [attempt, setAttempt] = useState(0);
   const [opened, setOpened] = useState<string>();
-  const [count, setCount] = useState<{ context: string; attempt: number; total: Count }>();
-  const [result, setResult] = useState<{ context: string; attempt: number; feed: Feed }>();
-
+  const [attempt, setAttempt] = useState(0);
+  const [result, setResult] = useState<{ context: string; summary: Count; feed?: Feed }>();
   const active = invalidated !== context;
   const requested = active && opened === context;
-  if (count && (!active || count.context !== context)) setCount(undefined);
-  if (result && (!requested || result.context !== context)) setResult(undefined);
+  if (result && (!active || result.context !== context)) setResult(undefined);
 
   useEffect(() => {
     if (!organizationId || !active) return;
-    const stop = loadWhileCurrent(revision, () => loadNotificationCount(organizationId, revision),
-      total => setCount({ context, attempt, total }), () => setInvalidated(context));
-    const unsubscribeAnnouncements = subscribeAnnouncementChanges(() => setAttempt(previous => previous + 1));
+    const id = organizationId;
+    let generation = 0;
+    let timer: number | undefined;
+
+    function cancel() {
+      generation++;
+      window.clearTimeout(timer);
+    }
+
+    function authorized() {
+      if (currentSessionRevision() === revision) return true;
+      cancel();
+      setInvalidated(context);
+      return false;
+    }
+
+    async function refresh() {
+      if ((document.visibilityState !== "visible") || !authorized()) return;
+      const token = ++generation;
+      const feed = requested ? await loadNotifications(id, revision).catch(() => null) : undefined;
+      const response = requested ? feed : await loadNotificationCount(id, revision).catch(() => null);
+      if (token !== generation || (document.visibilityState !== "visible") || !authorized()) return;
+      if (response === undefined) {
+        setInvalidated(context);
+        return;
+      }
+      const summary = response && {
+        total: response.total, important: response.important, refreshAfterMs: response.refreshAfterMs,
+      };
+      setResult({ context, summary, feed });
+      timer = window.setTimeout(refresh, Math.min(60000, summary?.refreshAfterMs ?? 60000));
+    }
+
+    function restart() {
+      cancel();
+      setResult(undefined);
+      if (document.visibilityState === "visible" && authorized()) timer = window.setTimeout(refresh, 0);
+    }
+
+    const stopSession = observeSessionRevision(authorized);
+    const stopChanges = subscribeAnnouncementChanges(restart);
+    document.addEventListener("visibilitychange", restart);
+    if (document.visibilityState === "visible" && authorized()) timer = window.setTimeout(refresh, 0);
     return () => {
-      stop();
-      unsubscribeAnnouncements();
+      cancel();
+      stopSession();
+      stopChanges();
+      document.removeEventListener("visibilitychange", restart);
     };
-  }, [organizationId, revision, context, attempt, active]);
+  }, [organizationId, revision, context, active, requested, attempt]);
 
-  useEffect(() => {
-    if (!organizationId || !requested) return;
-    return loadWhileCurrent(revision, () => loadNotifications(organizationId, revision),
-      feed => {
-        setResult({ context, attempt, feed });
-        if (feed) setCount({ context, attempt, total: { total: feed.total, refreshAfterMs: feed.refreshAfterMs } });
-      }, () => setInvalidated(context));
-  }, [organizationId, revision, context, attempt, requested]);
-
-  const feed = requested && result?.context === context && result.attempt === attempt ? result.feed : undefined;
-  const current = feed ?? (count?.context === context && count.attempt === attempt ? count.total : null);
-  const total = current?.total ?? null;
-  const delay = current?.refreshAfterMs;
-  useEffect(() => {
-    if (!delay || !active) return;
-    const timer = window.setTimeout(() => setAttempt(previous => previous + 1), Math.min(delay, 2147483647));
-    return () => window.clearTimeout(timer);
-  }, [delay, active, context, attempt]);
+  const current = active && result?.context === context ? result : undefined;
   return {
     active,
     context,
-    feed,
-    total,
-    onOpenChange: (next: boolean) => setOpened(next ? context : undefined),
-    retry: () => setAttempt(previous => previous + 1),
+    feed: requested ? current?.feed : undefined,
+    total: current?.summary?.total ?? null,
+    important: current?.summary?.important,
+    onOpenChange: (next: boolean) => {
+      setResult(previous => previous && { context: previous.context, summary: previous.summary });
+      setOpened(next ? context : undefined);
+    },
+    retry: () => {
+      setResult(undefined);
+      setAttempt(previous => previous + 1);
+    },
   };
+}
+
+export function AnnouncementBanner({ item }: { item: NonNullable<ReturnType<typeof useNotifications>["important"]> }) {
+  return (
+    <section aria-label="Annonce importante" className="mx-4 mt-4 rounded-xl border border-primary/40 bg-primary/5 p-4 sm:mx-6 lg:mx-8">
+      <div className="flex items-center gap-2 text-sm font-semibold">
+        <Megaphone aria-hidden="true" className="size-4" />Annonce importante
+      </div>
+      <h2 className="mt-1 break-words font-semibold">{item.title}</h2>
+      <details className="mt-2 text-sm">
+        <summary className="cursor-pointer font-medium underline underline-offset-4">Voir l’annonce</summary>
+        <p className="mt-2 whitespace-pre-wrap break-words">{item.body}</p>
+      </details>
+    </section>
+  );
 }
 
 const dateFormat = new Intl.DateTimeFormat("fr-MA", {
@@ -130,6 +149,7 @@ export function NotificationBell({ feed, total, onOpenChange, retry }: ReturnTyp
           {feed?.items.map(item => (
             <details key={item.id} className="border-b border-border text-sm last:border-0">
               <summary className="cursor-pointer break-words p-4 font-medium hover:bg-muted focus-visible:outline-ring">
+                {item.priority === "important" && <strong className="block text-xs">Importante</strong>}
                 {item.title}
                 <time className="mt-1 block text-xs font-normal text-muted-foreground" dateTime={item.publishedAt}>
                   {dateFormat.format(new Date(item.publishedAt))}

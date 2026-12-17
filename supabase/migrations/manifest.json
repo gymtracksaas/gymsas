@@ -51,5 +51,6 @@
   "20261214102223_announcement_management.sql": "fc587686bcf53cf258af97511015f2547210a1efbe2a3b485904ad8ea57fb66d",
   "20261216013713_payments_select_policy_uncorrelated_in.sql": "ac58f7a87d771a7e54ccb90a90a3a2ade0b34716cc1a6b91cf20c03d14a9e81f",
   "20261216174345_membership_periods_select_policy_authorized_sets.sql": "a446262058a7ba0358d1fb894c9eec3cdce99a24e28c8377cd529315ba4d2912",
-  "20261217105023_announcement_sites.sql": "eef0d5d46d3d472ab16ffe7ba5d9cb4df35c56aa7c78f007088053ddef48899e"
+  "20261217105023_announcement_sites.sql": "eef0d5d46d3d472ab16ffe7ba5d9cb4df35c56aa7c78f007088053ddef48899e",
+  "20261217113958_announcement_priority.sql": "17588a897729858060d89120f25978fdfbf29103a0cc81dd55c099cf6dcc7f3a"
 }

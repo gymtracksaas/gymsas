@@ -2,12 +2,13 @@ export const pageSize = 20;
 
 export function announcement(item: unknown) {
   if (!item || typeof item !== "object" || !("id" in item) || typeof item.id !== "string"
+    || !("priority" in item) || (item.priority !== "normal" && item.priority !== "important")
     || !("title" in item) || typeof item.title !== "string" || !item.title.trim()
     || !("body" in item) || typeof item.body !== "string" || !item.body.trim()
     || !("publishedAt" in item) || typeof item.publishedAt !== "string" || !Number.isFinite(Date.parse(item.publishedAt))) {
     throw new Error("Invalid announcement");
   }
-  return { id: item.id, title: item.title, body: item.body, publishedAt: item.publishedAt };
+  return { id: item.id, priority: item.priority, title: item.title, body: item.body, publishedAt: item.publishedAt };
 }
 
 export function historyPage(value: unknown, offset: number) {

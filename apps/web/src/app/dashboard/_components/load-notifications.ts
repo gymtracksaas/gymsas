@@ -13,6 +13,16 @@ function refreshDelay(value: object) {
   return value.refreshAfterMs;
 }
 
+function parseSummary(value: unknown) {
+  if (!value || typeof value !== "object" || !("total" in value) || typeof value.total !== "number"
+    || !Number.isSafeInteger(value.total) || value.total < 0 || !("importantAnnouncement" in value)) {
+    throw new Error("Invalid announcement summary");
+  }
+  const important = value.importantAnnouncement === null ? null : announcement(value.importantAnnouncement);
+  if (important && (important.priority !== "important" || !value.total)) throw new Error("Invalid announcement priority");
+  return { total: value.total, important, refreshAfterMs: refreshDelay(value) };
+}
+
 function parseFeed(value: unknown) {
   if (!value || typeof value !== "object" || !("total" in value) || typeof value.total !== "number"
     || !Number.isSafeInteger(value.total) || value.total < 0 || !("items" in value)
@@ -20,29 +30,25 @@ function parseFeed(value: unknown) {
     throw new Error("Invalid announcement feed");
   }
   const items = value.items.map(announcement);
-  return { total: value.total, items, refreshAfterMs: refreshDelay(value) };
-}
-
-function parseCount(value: unknown) {
-  if (!value || typeof value !== "object" || !("total" in value) || typeof value.total !== "number"
-    || !Number.isSafeInteger(value.total) || value.total < 0 || Object.keys(value).some(key => key !== "total" && key !== "refreshAfterMs")) {
-    throw new Error("Invalid announcement count");
-  }
-  return { total: value.total, refreshAfterMs: refreshDelay(value) };
+  return { ...parseSummary(value), items };
 }
 
 export async function loadNotificationCount(organizationId: string, revision: string | null) {
-  if (((await cookies()).get(SESSION_REVISION_COOKIE)?.value ?? null) !== revision) return null;
+  if (((await cookies()).get(SESSION_REVISION_COOKIE)?.value ?? null) !== revision) return undefined;
   const result = await requestCustomerApi({
-    path: "/announcements/count", organizationId, validateResponse: parseCount,
+    path: "/announcements/count", organizationId, validateResponse: parseSummary,
   });
-  return result.ok ? result.data : null;
+  if (result.ok) return result.data;
+  return result.failure === "unauthenticated" || result.failure === "forbidden"
+    || result.failure === "organization-inactive" ? undefined : null;
 }
 
 export async function loadNotifications(organizationId: string, revision: string | null) {
-  if (((await cookies()).get(SESSION_REVISION_COOKIE)?.value ?? null) !== revision) return null;
+  if (((await cookies()).get(SESSION_REVISION_COOKIE)?.value ?? null) !== revision) return undefined;
   const result = await requestCustomerApi({
     path: "/announcements", organizationId, validateResponse: parseFeed,
   });
-  return result.ok ? result.data : null;
+  if (result.ok) return result.data;
+  return result.failure === "unauthenticated" || result.failure === "forbidden"
+    || result.failure === "organization-inactive" ? undefined : null;
 }

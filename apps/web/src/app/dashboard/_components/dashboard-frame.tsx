@@ -1,10 +1,10 @@
 "use client";
 
-import { useSyncExternalStore } from "react";
+import { type ReactNode, useSyncExternalStore } from "react";
 
 import { cn } from "@/lib/utils";
 import type { DashboardNavKey, DashboardNavigation } from "./dashboard-navigation";
-import { NotificationBell, useNotifications } from "./notification-bell";
+import { AnnouncementBanner, NotificationBell, useNotifications } from "./notification-bell";
 import type { WorkspaceProjection } from "./dashboard-navigation-model";
 import { MobileNavSheet } from "./mobile-nav-sheet";
 import { SidebarPanel } from "./sidebar-panel";
@@ -47,6 +47,8 @@ function toggleSidebar() {
 }
 
 export function DashboardFrame({
+  children,
+  home,
   notifications = null,
   activeKey = "dashboard",
   navigation,
@@ -55,6 +57,8 @@ export function DashboardFrame({
   roleLabel,
   signedInEmail,
 }: {
+  children: ReactNode;
+  home: boolean;
   notifications?: WorkspaceProjection | null;
   activeKey?: DashboardNavKey;
   navigation: DashboardNavigation;
@@ -98,6 +102,10 @@ export function DashboardFrame({
           signedInEmail={signedInEmail}
         />
       </aside>
+      <div className="min-w-0 flex-1">
+        {home && feed.important && <AnnouncementBanner key={feed.important.id} item={feed.important} />}
+        {children}
+      </div>
     </>
   );
 }

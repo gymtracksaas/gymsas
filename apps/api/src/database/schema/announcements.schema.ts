@@ -5,6 +5,7 @@ export const announcements = pgSchema('app').table('announcements', {
   organizationId: uuid('organization_id').notNull(),
   publicationKey: uuid('publication_key'),
   createdBy: uuid('created_by').notNull(),
+  priority: text('priority', { enum: ['normal', 'important'] }).notNull(),
   title: text('title').notNull(),
   body: text('body').notNull(),
   publishedAt: timestamp('published_at', { withTimezone: true }).notNull(),

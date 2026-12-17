@@ -38,15 +38,17 @@ function expiration(value: unknown) {
 }
 
 function publication(raw: unknown, key: unknown) {
-  const input = bodyRecord(raw, ['title', 'body', 'siteIds', 'expiresAt']);
+  const input = bodyRecord(raw, ['title', 'body', 'siteIds', 'expiresAt', 'priority']);
   const title = trimmedText(input.title, 150);
   const body = trimmedText(input.body, 4000);
   if (title.includes('\0') || body.includes('\0')) invalidRequest();
+  const priority = input.priority === undefined ? 'normal' : input.priority;
+  if (priority !== 'normal' && priority !== 'important') invalidRequest();
   const ids = input.siteIds;
   if (ids != null && (!Array.isArray(ids) || !ids.length || ids.length > 100)) invalidRequest();
   const siteIds = ids == null ? null : ids.map(uuid).sort();
   if (siteIds && new Set(siteIds).size !== siteIds.length) invalidRequest();
-  return { title, body, siteIds, expiresAt: expiration(input.expiresAt), publicationKey: uuid(key) };
+  return { title, body, priority, siteIds, expiresAt: expiration(input.expiresAt), publicationKey: uuid(key) };
 }
 
 @CustomerDomainHttp()
@@ -67,7 +69,7 @@ export class AnnouncementManagementController {
         requireOwner(scope);
         const { offset, limit } = pagination(queryRecord(rawCustomerQuery(request.originalUrl), ['limit', 'offset']));
         const { id, title, body, publishedAt, withdrawnAt } = announcements;
-        const rows = await db.select({ id, title, body, publishedAt, withdrawnAt, ...audience,
+        const rows = await db.select({ id, title, body, publishedAt, withdrawnAt, priority: announcements.priority, ...audience,
           expired: sql<boolean>`coalesce(${announcements.expiresAt} <= now(), false)`,
         }).from(announcements)
           .where(eq(announcements.organizationId, scope.organizationId))
@@ -92,11 +94,12 @@ export class AnnouncementManagementController {
         isNull(staffMemberships.revokedAt),
       ));
       if (!actor) throw new CustomerDomainError('FORBIDDEN');
-      const [previous] = await tx.select({ id: announcements.id, createdBy: announcements.createdBy, title: announcements.title, body: announcements.body, ...audience }).from(announcements).where(and(
+      const [previous] = await tx.select({ id: announcements.id, createdBy: announcements.createdBy, title: announcements.title, body: announcements.body, priority: announcements.priority, ...audience }).from(announcements).where(and(
         eq(announcements.organizationId, organizationId), eq(announcements.publicationKey, values.publicationKey),
       ));
       if (previous) {
         if (previous.createdBy !== actor.id || previous.title !== values.title || previous.body !== values.body
+          || previous.priority !== values.priority
           || (previous.expiresAt?.toISOString() ?? null) !== values.expiresAt
           || JSON.stringify(previous.siteIds) !== JSON.stringify(values.siteIds))
           throw new CustomerDomainError('BUSINESS_CONFLICT');
@@ -109,8 +112,8 @@ export class AnnouncementManagementController {
         if (selected.length !== siteIds.length) invalidRequest();
       }
       const [inserted] = await tx.execute(sql`
-        INSERT INTO app.announcements (organization_id, created_by, title, body, publication_key, targeted, expires_at)
-        SELECT ${organizationId}, ${actor.id}, ${values.title}, ${values.body}, ${values.publicationKey}, ${siteIds !== null}, ${expiresAt}::timestamptz
+        INSERT INTO app.announcements (organization_id, created_by, title, body, priority, publication_key, targeted, expires_at)
+        SELECT ${organizationId}, ${actor.id}, ${values.title}, ${values.body}, ${values.priority}, ${values.publicationKey}, ${siteIds !== null}, ${expiresAt}::timestamptz
         WHERE ${expiresAt}::timestamptz IS NULL OR ${expiresAt}::timestamptz > now()
         RETURNING id
       `);

@@ -300,6 +300,7 @@ paths:
               properties:
                 title: { type: string, minLength: 1, maxLength: 150 }
                 body: { type: string, minLength: 1, maxLength: 4000 }
+                priority: { type: string, enum: [normal, important], default: normal }
                 siteIds: &announcementSites
                   description: Omitted or null targets all sites in this organization only.
                   type: [array, "null"]
@@ -1376,28 +1377,41 @@ components:
           items:
             type: object
             additionalProperties: false
-            required: [id, title, body, publishedAt, withdrawnAt, siteIds, expiresAt, expired]
+            required: [id, title, body, priority, publishedAt, withdrawnAt, siteIds, expiresAt, expired]
             properties:
               id: { type: string, format: uuid }
               title: { type: string, minLength: 1, maxLength: 150 }
               body: { type: string, minLength: 1, maxLength: 4000 }
               publishedAt: { type: string, format: date-time }
               withdrawnAt: { type: [string, "null"], format: date-time }
+              priority: { type: string, enum: [normal, important] }
               siteIds: *announcementSites
               expiresAt: { type: [string, "null"], format: date-time }
               expired: { type: boolean }
+    ImportantAnnouncement:
+      type: [object, "null"]
+      additionalProperties: false
+      required: [id, title, body, priority, publishedAt]
+      properties:
+        id: { type: string, format: uuid }
+        title: { type: string, minLength: 1, maxLength: 150 }
+        body: { type: string, minLength: 1, maxLength: 4000 }
+        priority: { type: string, enum: [important] }
+        publishedAt: { type: string, format: date-time }
     AnnouncementCount:
       type: object
       additionalProperties: false
-      required: [total]
+      required: [total, importantAnnouncement]
       properties:
+        importantAnnouncement: { $ref: "#/components/schemas/ImportantAnnouncement" }
         total: { type: integer, minimum: 0 }
         refreshAfterMs: { type: integer, minimum: 1 }
     AnnouncementFeed:
       type: object
       additionalProperties: false
-      required: [total, items]
+      required: [total, items, importantAnnouncement]
       properties:
+        importantAnnouncement: { $ref: "#/components/schemas/ImportantAnnouncement" }
         refreshAfterMs: { type: integer, minimum: 1 }
         total: { type: integer, minimum: 0 }
         items:
@@ -1406,8 +1420,9 @@ components:
           items:
             type: object
             additionalProperties: false
-            required: [id, title, body, publishedAt]
+            required: [id, title, body, priority, publishedAt]
             properties:
+              priority: { type: string, enum: [normal, important] }
               id: { type: string, format: uuid }
               title: { type: string, minLength: 1, maxLength: 150 }
               body: { type: string, minLength: 1, maxLength: 4000 }

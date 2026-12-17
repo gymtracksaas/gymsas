@@ -21,7 +21,7 @@ it('isolates active announcements through the restricted login and live customer
     const feed = await controller.list({ id: identity }, atlas);
     expect(feed.total).toBe(2);
     expect(feed.items.map(item => item.title)).toEqual(['Second', 'First']);
-    expect(await controller.count({ id: identity }, atlas)).toEqual({ total: 2 });
+    expect(await controller.count({ id: identity }, atlas)).toEqual({ total: 2, importantAnnouncement: null });
   }
   await expect(controller.list({ id: manager }, rif)).rejects.toThrow();
   await expect(controller.count({ id: manager }, rif)).rejects.toThrow();
@@ -49,7 +49,7 @@ it('publishes and withdraws once under the owner identity with atomic audit', as
   const audit = new AdminAuditService();
   const management = new AnnouncementManagementController(database, gate, audit);
   const feed = new AnnouncementsController(gate);
-  const input = { title: 'Test', body: 'Message' };
+  const input = { title: 'Test', body: 'Message', priority: 'important' };
   const publish = () => management.publish(owner, atlas, input, id(90));
   await expect(management.publish(manager, atlas, input, id(91))).rejects.toMatchObject({ status: 403 });
   await expect(management.publish(owner, rif, input, id(92))).rejects.toMatchObject({ status: 403 });
@@ -64,7 +64,9 @@ it('publishes and withdraws once under the owner identity with atomic audit', as
   const [result, replay] = await Promise.all([publish(), concurrent.publish(owner, atlas, input, id(90))]);
   expect(replay).toEqual(result);
   expect((await feed.list(manager, atlas)).total).toBe(1);
-  expect(await feed.count(manager, atlas)).toEqual({ total: 1 });
+  expect(await feed.count(manager, atlas)).toMatchObject({ total: 1, importantAnnouncement: { ...input, id: result.id } });
+  await expect(management.publish(owner, atlas, { ...input, priority: 'normal' }, id(90))).rejects.toMatchObject({ status: 409 });
+  await expect(management.publish(owner, atlas, { ...input, priority: 'urgent' }, id(97))).rejects.toMatchObject({ status: 400 });
   expect((await feed.list({ id: customerFixture.dualUser }, atlas)).items).toMatchObject([{ id: result.id }]);
   expect(await database.withIdentityWrite(atlasManager, tx =>
     tx.execute(sql`UPDATE app.announcements SET withdrawn_at = now() WHERE id = ${result.id} RETURNING id`)))
@@ -78,7 +80,7 @@ it('publishes and withdraws once under the owner identity with atomic audit', as
   await management.withdraw(owner, atlas, result.id, { confirm: true });
   await management.withdraw(owner, atlas, result.id, { confirm: true });
   expect((await feed.list(manager, atlas)).total).toBe(0);
-  expect(await feed.count(manager, atlas)).toEqual({ total: 0 });
+  expect(await feed.count(manager, atlas)).toEqual({ total: 0, importantAnnouncement: null });
   expect(await publish()).toEqual(result);
   expect(await database.withIdentity(atlasManager, tx =>
     tx.execute(sql`SELECT id FROM app.announcements WHERE id = ${result.id}`))).toHaveLength(0);
@@ -98,7 +100,7 @@ it('limits targeted publications to current assignments and excludes expired row
   const management = new AnnouncementManagementController(database, gate, new AdminAuditService());
   const feed = new AnnouncementsController(gate);
   const publish = (siteIds: string[], expiresAt: string | null = null) =>
-    management.publish(owner, atlas, { title: 'Sites', body: 'Private', siteIds, expiresAt }, id(94));
+    management.publish(owner, atlas, { title: 'Sites', body: 'Private', priority: 'important', siteIds, expiresAt }, id(94));
   for (const ids of [[], [atlasOne, rifOnly], [atlasOne, atlasOne]]) {
     await expect(publish(ids)).rejects.toMatchObject({ status: 400 });
   }
@@ -112,6 +114,7 @@ it('limits targeted publications to current assignments and excludes expired row
   expect((await feed.list(manager, atlas)).total).toBe(0);
   const direct = (identity: string) => database.withIdentity(identity, tx =>
     tx.execute(sql`SELECT id FROM app.announcements WHERE id = ${result.id}`));
+  expect((await feed.count(manager, atlas)).importantAnnouncement).toBeNull();
   expect(await direct(dualUser)).toHaveLength(0);
   const otherOwner = id(96);
   await admin`INSERT INTO auth.users (id) VALUES (${otherOwner})`;
@@ -123,17 +126,27 @@ it('limits targeted publications to current assignments and excludes expired row
   await admin`INSERT INTO app.site_assignments(organization_id, staff_membership_id, site_id)
     VALUES (${atlas}, ${id(33)}, ${atlasTwo})`;
   expect((await feed.list(manager, atlas)).total).toBe(1);
-  const multi = { title: 'Both', body: 'Both', siteIds: [atlasTwo, atlasOne] };
+  const multi = { priority: 'important', title: 'Both', body: 'Both', siteIds: [atlasTwo, atlasOne] };
   const both = await management.publish(owner, atlas, multi, id(95));
   expect(await management.publish(owner, atlas, { ...multi, siteIds: [atlasOne, atlasTwo] }, id(95))).toEqual(both);
   expect((await feed.list(manager, atlas)).total).toBe(2);
+  expect((await feed.list(manager, atlas)).importantAnnouncement).toMatchObject({ id: both.id });
   await management.withdraw(owner, atlas, both.id, { confirm: true });
+  expect((await feed.count(manager, atlas)).importantAnnouncement).toMatchObject({ id: result.id });
   await admin`UPDATE app.site_assignments SET revoked_at = now() WHERE site_id = ${atlasTwo}`;
   expect(await direct(atlasManager)).toHaveLength(0);
-  expect(await feed.count(manager, atlas)).toEqual({ total: 0 });
+  expect(await feed.count(manager, atlas)).toEqual({ total: 0, importantAnnouncement: null });
   await admin`UPDATE app.announcements SET expires_at = now()
     WHERE id = ${result.id}`;
-  expect(await feed.count(owner, atlas)).toEqual({ total: 0 });
+  expect(await feed.count(owner, atlas)).toEqual({ total: 0, importantAnnouncement: null });
   expect((await feed.list(owner, atlas)).items).toEqual([]);
   expect(await direct(atlasOwner)).toHaveLength(1);
+  const older = await management.publish(owner, atlas, { title: 'Notice', body: 'Old', priority: 'important' }, id(98));
+  await admin`INSERT INTO app.announcements(organization_id, created_by, title, body)
+    SELECT ${atlas}, ${id(32)}, 'Normal', 'Recent' FROM generate_series(1, 21)`;
+  const page = await feed.list(manager, atlas);
+  expect(page.items).toHaveLength(20);
+  expect(page.items.every(item => item.priority === 'normal')).toBe(true);
+  expect(page.importantAnnouncement).toMatchObject({ id: older.id });
+  expect(await feed.count(manager, atlas)).toMatchObject({ total: 22, importantAnnouncement: { id: older.id } });
 });
