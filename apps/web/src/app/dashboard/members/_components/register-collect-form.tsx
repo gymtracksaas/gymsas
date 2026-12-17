@@ -41,15 +41,11 @@ export function RegisterCollectForm({
   cashPinRequired: boolean;
   hasCashPin: boolean;
 }) {
-  const [state, formAction, pending] = useActionState<RegisterCollectFormState, FormData>(async (previous, data) => {
-    const next = await registerAndCollectAction(previous, data);
-    const key = data.get("idempotencyKey");
-    if (next.receipt && typeof key === "string") clearConfirmedAttempt(key);
-    return next;
-  }, { message: null });
   const [freshKey] = useState(() => crypto.randomUUID());
   const [storageFault, setStorageFault] = useState(false);
+  const [acknowledgementFailed, setAcknowledgementFailed] = useState(false);
   const inFlight = useRef(false);
+  const submittedKey = useRef<string | null>(null);
   const hydrated = useSyncExternalStore(subscribeHydration, () => true, () => false);
   const recoveryKey = useMemo(() => {
     if (!hydrated) return undefined;
@@ -61,6 +57,22 @@ export function RegisterCollectForm({
   }, [hydrated, attemptScope]);
   const recovery = { ready: hydrated, key: recoveryKey };
   const attemptKey = recovery.key ?? freshKey;
+  function clearConfirmedAttempt(key: string) {
+    try {
+      const storage = window.sessionStorage;
+      if (readRegistrationAttempt(storage, attemptScope) === null ||
+        acknowledgeRegistrationAttempt(storage, attemptScope, key)) return;
+    } catch {
+    }
+    setAcknowledgementFailed(true);
+  }
+  const [state, formAction, pending] = useActionState<RegisterCollectFormState, FormData>(async (previous, data) => {
+    const next = await registerAndCollectAction(previous, data);
+    const dataKey = data.get("idempotencyKey");
+    const key = typeof dataKey === "string" && dataKey ? dataKey : submittedKey.current ?? attemptKey;
+    if (next.receipt) clearConfirmedAttempt(key);
+    return next;
+  }, { message: null });
   const [uncertainKey, setUncertainKey] = useState<string>();
   if (state.outcomeUnknown && uncertainKey !== attemptKey) setUncertainKey(attemptKey);
   const recovering = typeof recovery.key === "string" || uncertainKey === attemptKey || state.outcomeUnknown === true;
@@ -70,7 +82,7 @@ export function RegisterCollectForm({
     inFlight.current = false;
     if (!state.message || state.receipt || state.outcomeUnknown) return;
     try {
-      clearRejectedRegistrationAttempt(window.sessionStorage, attemptScope, attemptKey, {
+      clearRejectedRegistrationAttempt(window.sessionStorage, attemptScope, submittedKey.current ?? attemptKey, {
         priorOutcomeUnknown: recovering,
       });
     } catch {
@@ -80,7 +92,6 @@ export function RegisterCollectForm({
   const [retryPending, startRetry] = useTransition();
   const [lookupPending, startLookup] = useTransition();
   const [lookup, setLookup] = useState<{ key: string; result: Awaited<ReturnType<typeof lookupRegistrationReceiptAction>> }>();
-  const [acknowledgementFailed, setAcknowledgementFailed] = useState(false);
 
   const [draft, setDraft] = useState(() => ({
     siteId: sites.length === 1 ? sites[0]?.id ?? "" : "",
@@ -147,16 +158,6 @@ export function RegisterCollectForm({
   const unresolved = !done && Boolean(state.outcomeUnknown);
   const memberId = receipt?.member.id;
 
-  function clearConfirmedAttempt(key: string) {
-    try {
-      const storage = window.sessionStorage;
-      if (readRegistrationAttempt(storage, attemptScope) === null ||
-        acknowledgeRegistrationAttempt(storage, attemptScope, key)) return;
-    } catch {
-    }
-    setAcknowledgementFailed(true);
-  }
-
   function checkPreviousRegistration() {
     if (done || pending || retryPending || lookupPending || inFlight.current) return;
     inFlight.current = true;
@@ -173,11 +174,11 @@ export function RegisterCollectForm({
     });
   }
 
-  function claimAttempt() {
+  function claimAttempt(key = attemptKey) {
     if (!storageReady || inFlight.current) return false;
     inFlight.current = true;
     try {
-      if (saveRegistrationAttempt(window.sessionStorage, attemptScope, attemptKey)) return true;
+      if (saveRegistrationAttempt(window.sessionStorage, attemptScope, key)) return true;
     } catch {
     }
     inFlight.current = false;
@@ -187,9 +188,10 @@ export function RegisterCollectForm({
 
   const submit = (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
-    if (pending || retryPending || lookupPending || unresolved || done || !claimAttempt()) return;
+    if (pending || retryPending || lookupPending || unresolved || done || !claimAttempt(attemptKey)) return;
     const data = new FormData(event.currentTarget);
     data.set("idempotencyKey", attemptKey);
+    submittedKey.current = attemptKey;
     if (pinRef.current) pinRef.current.value = "";
     submittedAt.current = performance.now();
     setAttempt(replayableRegistration(data));
@@ -237,8 +239,9 @@ export function RegisterCollectForm({
           onClick={(event) => {
             if (event.button !== 0 || event.metaKey || event.ctrlKey || event.altKey || event.shiftKey) return;
             try {
+              const key = submittedKey.current ?? attemptKey;
               if (readRegistrationAttempt(window.sessionStorage, attemptScope) === null ||
-                acknowledgeRegistrationAttempt(window.sessionStorage, attemptScope, attemptKey)) return;
+                acknowledgeRegistrationAttempt(window.sessionStorage, attemptScope, key)) return;
             } catch {
             }
             event.preventDefault();
@@ -319,7 +322,11 @@ export function RegisterCollectForm({
       {unresolved && attempt ? (
         <div className="flex flex-wrap gap-3">
           <Button variant="unstyled" className={FORM_SUBMIT_CLASS} disabled={retryDisabled || lookupPending || !storageReady} onClick={() => {
-            if (retryDisabled || lookupPending || !claimAttempt()) return;
+            const dataKey = attempt.get("idempotencyKey");
+            const retryKey = typeof dataKey === "string" && dataKey ? dataKey : submittedKey.current ?? attemptKey;
+            if (retryDisabled || lookupPending || !claimAttempt(retryKey)) return;
+            attempt.set("idempotencyKey", retryKey);
+            submittedKey.current = retryKey;
             submittedAt.current = performance.now();
             startRetry(() => formAction(attempt));
           }} type="button">Retry the same collection</Button>

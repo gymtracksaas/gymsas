@@ -167,8 +167,8 @@ test("an open announcement bell refreshes from the feed and falls back to the co
   const countPath = watchedPaths.announcements;
   const feedPath = watchedPaths.announcementFeed;
   const before = new Map(traffic.requests);
-  traffic.responses.set(countPath, { status: 200, body: { total: 7 } });
-  traffic.responses.set(feedPath, { status: 200, body: { total: 0, items: [] } });
+  traffic.responses.set(countPath, { status: 200, body: { total: 7, importantAnnouncement: null } });
+  traffic.responses.set(feedPath, { status: 200, body: { total: 0, items: [], importantAnnouncement: null } });
   try {
     await signIn(page, JOURNEY_FIXTURES.owner);
     const badge = page.getByRole("button", { name: "Notifications (7)", exact: true });
@@ -187,7 +187,7 @@ test("an open announcement bell refreshes from the feed and falls back to the co
     expect(traffic.count(countPath)).toBe(countAfterOpen);
 
     traffic.responses.set(feedPath, { status: 503, body: { message: "Unavailable" } });
-    traffic.responses.set(countPath, { status: 200, body: { total: 3 } });
+    traffic.responses.set(countPath, { status: 200, body: { total: 3, importantAnnouncement: null } });
     await page.evaluate(() => window.dispatchEvent(new Event("gymtrack:announcements-changed")));
     await expect(page.getByText("Notifications indisponibles.")).toBeVisible();
     await expect(page.getByRole("button", { name: "Notifications (3)", exact: true })).toBeVisible();
@@ -211,8 +211,8 @@ test("closing the announcement bell reuses a count request already in flight", a
   const before = new Map(traffic.requests);
   const countResponse = streamGate();
   const feedResponse = streamGate();
-  traffic.responses.set(countPath, { status: 200, body: { total: 7 }, release: countResponse.promise });
-  traffic.responses.set(feedPath, { status: 200, body: { total: 0, items: [] }, release: feedResponse.promise });
+  traffic.responses.set(countPath, { status: 200, body: { total: 7, importantAnnouncement: null }, release: countResponse.promise });
+  traffic.responses.set(feedPath, { status: 200, body: { total: 0, items: [], importantAnnouncement: null }, release: feedResponse.promise });
   try {
     await signIn(page, JOURNEY_FIXTURES.owner);
     await expect.poll(() => traffic.count(countPath)).toBe((before.get(countPath) ?? 0) + 1);
