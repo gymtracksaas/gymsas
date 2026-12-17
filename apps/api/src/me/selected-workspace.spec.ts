@@ -33,12 +33,11 @@ async function authorizedRead(tx: DatabaseTransaction, organizationId: string, a
 function txReturning(organizationId: string, statements: string[] = [], announcementSummary: unknown = null) {
   return {
     execute: async () => { statements.push(organizationId); return [{
-      announcementSummary,
       platformAdmin: false,
       organizationCount: 2,
       memberships: [{
         id: organizationId, name: 'Atlas', status: 'active', role: 'owner', customRoleId: null, customRoleName: null,
-        permissions: [], sites: [], cashPinRequired: false, hasCashPin: true,
+        permissions: [], sites: [], cashPinRequired: false, hasCashPin: true, announcementSummary,
       }],
     }]; },
   } as unknown as DatabaseTransaction;

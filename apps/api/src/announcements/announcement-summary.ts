@@ -22,9 +22,8 @@ export function announcementSummary(row?: { total: number; delay: number | null;
   };
 }
 
-export function announcementSummaryProjection(authUserId: string, organizationId: string) {
-  return sql`(
-    SELECT CASE WHEN m.id IS NULL THEN NULL ELSE (
+export function membershipAnnouncementSummary() {
+  return sql`CASE WHEN m.custom_role_id IS NULL AND m.role IN ('owner', 'manager') AND o.status = 'active' THEN (
       SELECT jsonb_build_object(
         'total', count(*),
         'delay', extract(epoch from (min(a.expires_at) - now())) * 1000,
@@ -45,16 +44,16 @@ export function announcementSummaryProjection(authUserId: string, organizationId
           WHERE s.organization_id = a.organization_id AND s.announcement_id = a.id
             AND sa.staff_membership_id = m.id AND sa.revoked_at IS NULL
         ))
-    ) END
-    FROM (SELECT 1) AS anchor
-    LEFT JOIN (
-      SELECT sm.id, sm.organization_id, sm.role
-      FROM app.staff_memberships AS sm
-      JOIN app.organizations AS o ON o.id = sm.organization_id
-      WHERE sm.auth_user_id = ${authUserId} AND sm.organization_id = ${organizationId}
-        AND sm.revoked_at IS NULL AND sm.custom_role_id IS NULL
-        AND sm.role IN ('owner', 'manager') AND o.status = 'active'
-    ) AS m ON true
+    ) END`;
+}
+
+export function announcementSummaryProjection(authUserId: string, organizationId: string) {
+  return sql`(
+    SELECT ${membershipAnnouncementSummary()}
+    FROM app.staff_memberships AS m
+    JOIN app.organizations AS o ON o.id = m.organization_id
+    WHERE m.auth_user_id = ${authUserId} AND m.organization_id = ${organizationId}
+      AND m.revoked_at IS NULL
   )`;
 }
 

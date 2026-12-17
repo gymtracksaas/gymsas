@@ -83,13 +83,13 @@ async function renderDashboard({
         overview,
       });
     }
-    const streamedIdentity = opened.ok ? opened.data.user.id : null;
-    return await renderWorkspace(params, directLogin, streamedIdentity === null ? null : {
+    return await renderWorkspace(params, directLogin, opened.ok ? {
       organizationId: earlyOrganization,
-      identityId: streamedIdentity,
+      identityId: opened.data.user.id,
+      announcementSummary: opened.data.announcementSummary,
       overview,
       decide: decision.resolve,
-    });
+    } : null);
   } finally {
     decision.resolve(null);
   }
@@ -97,7 +97,7 @@ async function renderDashboard({
 
 function streamedWorkspaceIsSufficient(workspace: SelectedWorkspace): boolean {
   const { organization } = workspace;
-  return workspace.organizationCount === 1 && !(organization.role === "owner" && organization.status === "provisioning");
+  return workspace.organizationCount >= 1 && !(organization.role === "owner" && organization.status === "provisioning");
 }
 
 async function renderWorkspace(
@@ -106,6 +106,7 @@ async function renderWorkspace(
   early: {
     organizationId: string;
     identityId: string;
+    announcementSummary?: WorkspaceAnnouncementSummary | null;
     overview: ReturnType<typeof loadDashboardOverview>;
     decide: (sections: DashboardOverviewSections) => void;
   } | null,
@@ -159,6 +160,7 @@ async function renderWorkspace(
     organizationCount: result.context.organizations.length,
     platformAdmin: result.context.platformAdmin,
     identityId,
+    announcementSummary: reusable ? early.announcementSummary : undefined,
     directLogin,
     overview: reusable ? early.overview : undefined,
   });

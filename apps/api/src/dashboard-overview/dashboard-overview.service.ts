@@ -26,7 +26,7 @@ const DASHBOARD_CLEANUP_RESERVE_MS = 1_000;
 type DashboardSection = 'dashboard_upcoming' | 'dashboard_expired' | 'dashboard_cash_summary';
 type SectionTimeoutState = { effectiveMs: number | undefined };
 
-const identityStatementTimeoutMs = 2_000;
+const identityStatementTimeoutMs = 5_000;
 
 const sectionStatementTimeoutMs: Record<DashboardSection, number> = {
   dashboard_upcoming: 2_000,
@@ -62,8 +62,7 @@ export class DashboardOverviewService {
       const canReadDeadlines = isCustomerPermissionEffective(scope, deadlinePermission, this.rbacRollout)
         && isCustomerPermissionEffective(scope, deadlineMemberPermission, this.rbacRollout);
       const canReadCash = isCustomerPermissionEffective(scope, cashSummaryPermission, this.rbacRollout);
-      const workspace = await runObservedDatabaseTransaction('dashboard_workspace', () =>
-        loadSelectedWorkspace(tx, user, scope.organizationId, this.rbacRollout));
+      const workspace = await loadSelectedWorkspace(tx, user, scope.organizationId, this.rbacRollout);
       if (!workspace) throw new CustomerDomainError('FORBIDDEN', 'organization_denied');
 
       signal.throwIfAborted();

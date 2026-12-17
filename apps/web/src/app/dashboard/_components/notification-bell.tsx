@@ -22,10 +22,17 @@ export function useNotifications(workspace: WorkspaceProjection | null) {
   const [result, setResult] = useState<{ context: string; summary: Count; feed?: Feed }>();
   const nextRefresh = useRef<{ context: string; at: number } | null>(null);
   const countRequest = useRef<{ context: string; pending: Promise<Count> } | null>(null);
-  const seeded = useRef<string | null>(null);
-  const initialSummary = useEffectEvent(() => workspace?.announcementSummary);
-  const active = invalidated !== context;
+  const seed = workspace?.announcementSummary;
+  const seedKey = seed === undefined ? undefined : JSON.stringify([context, seed]);
+  const [seenSeed, setSeenSeed] = useState(seedKey);
+  const seeded = useRef<string | undefined>(undefined);
+  const initialSummary = useEffectEvent(() => ({ key: seedKey, summary: seed }));
+  const active = invalidated !== context && seed !== null;
   const requested = active && opened === context;
+  if (seedKey !== seenSeed) {
+    setSeenSeed(seedKey);
+    if (seedKey !== undefined) setResult(undefined);
+  }
   if (result && (!active || result.context !== context)) setResult(undefined);
 
   useEffect(() => {
@@ -127,18 +134,15 @@ export function useNotifications(workspace: WorkspaceProjection | null) {
     const stopChanges = subscribeAnnouncementChanges(restart);
     document.addEventListener("visibilitychange", restart);
     const initial = initialSummary();
+    if (!requested && initial.summary && initial.key !== seeded.current) {
+      seeded.current = initial.key;
+      nextRefresh.current = {
+        context, at: Date.now() + Math.min(60000, initial.summary.refreshAfterMs ?? 60000),
+      };
+    }
     if (document.visibilityState === "visible" && authorized()) {
-      if (!requested && !nextRefresh.current && initial !== undefined && seeded.current !== context) {
-        seeded.current = context;
-        if (initial === null) setInvalidated(context);
-        else {
-          setResult({ context, summary: initial, feed: undefined });
-          schedule(initial);
-        }
-      } else {
-        const delay = !requested && nextRefresh.current ? Math.max(0, nextRefresh.current.at - Date.now()) : 0;
-        timer = window.setTimeout(refresh, delay);
-      }
+      const delay = !requested && nextRefresh.current ? Math.max(0, nextRefresh.current.at - Date.now()) : 0;
+      timer = window.setTimeout(refresh, delay);
     }
     return () => {
       cancel();
@@ -149,12 +153,13 @@ export function useNotifications(workspace: WorkspaceProjection | null) {
   }, [organizationId, revision, context, active, requested, attempt]);
 
   const current = active && result?.context === context ? result : undefined;
+  const summary = current ? current.summary : active ? seed : undefined;
   return {
     active,
     context,
     feed: requested ? current?.feed : undefined,
-    total: current?.summary?.total ?? null,
-    important: current?.summary?.important,
+    total: summary?.total ?? null,
+    important: summary?.important,
     onOpenChange: (next: boolean) => {
       setResult(previous => previous && { context: previous.context, summary: previous.summary });
       setOpened(next ? context : undefined);

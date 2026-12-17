@@ -26,10 +26,11 @@ const aCustomRole = id(830);
 const revokedAt = new Date(Date.now() - 60_000);
 
 const tables = [
-  'announcement_sites', 'announcements', 'customers', 'membership_periods', 'membership_plans',
-  'memberships', 'organization_cash_settings', 'organizations', 'payment_reversals', 'payments',
-  'period_settlements', 'site_assignments', 'sites', 'staff_memberships', 'staff_role_permissions',
-  'staff_roles',
+  'app.announcement_sites', 'app.announcements', 'app.customers', 'app.membership_periods',
+  'app.membership_plans', 'app.memberships', 'app.organization_cash_settings', 'app.organizations',
+  'app.payment_reversals', 'app.payments', 'app.period_settlements', 'app.site_assignments',
+  'app.sites', 'app.staff_memberships', 'app.staff_role_permissions', 'app.staff_roles',
+  'private.credential_gates', 'private.platform_admins',
 ] as const;
 
 const actors: Record<string, string> = {
@@ -80,7 +81,7 @@ async function visibleCounts(database: DatabaseService, authUserId: string, valu
     const counts: Record<string, number> = {};
     for (const table of tables) {
       const [row] = await tx.execute<{ visible: number }>(
-        sql`SELECT count(*)::int AS visible FROM ${sql.raw(`app.${table}`)}`,
+        sql`SELECT count(*)::int AS visible FROM ${sql.raw(table)}`,
       );
       counts[table] = row?.visible ?? -1;
     }
@@ -117,12 +118,13 @@ it('keeps every actor and session-setting visibility unchanged after wrapping RL
   expect(candidate.matrix).toEqual(previous.matrix);
   expect(previous.unwrapped.length).toBeGreaterThan(0);
   expect(candidate.unwrapped).toEqual([]);
-  expect(previous.matrix.owner?.none?.customers).toBeGreaterThan(0);
-  expect(previous.matrix.owner?.none?.organizations).toBeGreaterThan(0);
-  expect(previous.matrix['custom role']?.none?.customers).toBeGreaterThan(0);
+  expect(previous.matrix.owner?.none?.['app.customers']).toBeGreaterThan(0);
+  expect(previous.matrix.owner?.none?.['app.organizations']).toBeGreaterThan(0);
+  expect(previous.matrix['platform admin']?.none?.['private.platform_admins']).toBe(1);
+  expect(previous.matrix['custom role']?.none?.['app.customers']).toBeGreaterThan(0);
   for (const table of tables) {
     expect(candidate.matrix['null actor']?.none?.[table]).toBe(0);
     expect(candidate.matrix['revoked staff']?.none?.[table]).toBe(0);
   }
-  expect(candidate.matrix['platform admin']?.none?.customers).toBe(0);
+  expect(candidate.matrix['platform admin']?.none?.['app.customers']).toBe(0);
 }, 360_000);

@@ -429,12 +429,12 @@ The Caisse stream sends `application/x-ndjson` with `private, no-store, no-trans
   Each section requires the permissions of its standalone route.
   Unauthorized sections are omitted. A failed query produces a null section
   if the stream can continue. The API allows up to 2 seconds to acquire the
-  transaction and applies transaction-local statement and lock timeouts of 2
+  transaction and applies transaction-local statement and lock timeouts of 5
   and 2 seconds. One monotonic deadline starts at controller entry: the
   8-second request budget covers admission, acquisition, identity binding,
   the credential gate, scope resolution, sections, streaming and commit.
   The transaction statement timeout is recomputed at binding as the smaller of
-  2 seconds and the time left before a 1-second cleanup reserve (a request
+  5 seconds and the time left before a 1-second cleanup reserve (a request
   already past it does no database work), and inside its savepoint each
   section caps its statements at 2 seconds per deadline list and 5 seconds for
   the cash summary, again never past the cleanup reserve, and never 0. A
@@ -447,9 +447,10 @@ The Caisse stream sends `application/x-ndjson` with `private, no-store, no-trans
   binding, gate and scope took about 200 ms), so four round trips fit with
   margin. Section entry sets the timeout only if the effective value in the
   enclosing transaction is unknown or differs from the section's target. The
-  identity binding's 2-second value matches both deadline lists, so on a
-  healthy request they send no `set_config` and only the cash summary raises
-  its own ceiling once; savepoints stay per section. A successful section can
+  identity binding keeps 5 seconds so scope and workspace reads are not cut at
+  the deadline-list ceiling; the first deadline list lowers it to 2 seconds,
+  the second reuses it, and the cash summary raises it once; savepoints stay
+  per section. A successful section can
   pass its setting to the next one; after a section fails, the next section
   sets its own timeout. PostgreSQL applies
   `statement_timeout` to each statement separately, so the remaining budget is
@@ -469,15 +470,16 @@ The Caisse stream sends `application/x-ndjson` with `private, no-store, no-trans
   workspace-wrapped read returns, loaded in the same transaction before any
   section; a scope without a workspace is refused with 403 before headers.
   For a scoped `/dashboard?organization=<uuid>` the page opens only this
-  stream and renders from that frame when the account has one organization
-  and it is not an Owner's provisioning organization, so the scoped Dashboard
-  needs no `GET /v1/me/context` or initial `GET /announcements/count`. Any
-  other result (several organizations, provisioning, a refusal, an outage or
-  an older API without the frame) falls back to the context bootstrap, which
-  keeps its `/no-access`, `/start`, first-site and organization-selection
-  routing and reuses the open stream when the identity and organization
-  match. Multi-organization accounts therefore wait for the first frame
-  before the context read starts. This supersedes the earlier decision to keep
+  stream and renders from that frame unless it is an Owner's provisioning
+  organization, so the scoped Dashboard needs no `GET /v1/me/context` or
+  initial `GET /announcements/count`, for one or several organizations: the
+  API has already checked membership of the requested organization. Any other
+  result (provisioning, a refusal, an outage or an older API without the
+  frame) falls back to the context bootstrap, which keeps its `/no-access`,
+  `/start`, session-reauthentication, first-site and organization-selection
+  routing, reuses the open stream and its announcement summary when the
+  identity and organization match, and starts its context read only after the
+  first frame. This supersedes the earlier decision to keep
   context and overview concurrent (local context p95 37 ms against 253 ms for
   the overview): hosted DEV traces put about 43 ms on each statement, so the
   separate context request (three statements plus transaction round trips) and

@@ -1,6 +1,7 @@
 import { Injectable } from '@nestjs/common';
 import { sql } from 'drizzle-orm';
 
+import { membershipAnnouncementSummary } from '../announcements/announcement-summary.js';
 import { isGrantablePermissionKey } from '../authorization/permission-catalog.js';
 import { RbacRolloutState } from '../authorization/rbac-rollout.js';
 import type { AuthenticatedUser } from '../auth/auth-user.js';
@@ -57,9 +58,12 @@ export function membershipProjection(
   authUserId: string,
   rollout: RbacRolloutState,
   organizationId?: string,
+  withAnnouncementSummary = false,
 ) {
   return sql`COALESCE((
-              SELECT jsonb_agg(jsonb_build_object(
+              SELECT jsonb_agg(jsonb_build_object(${withAnnouncementSummary
+                ? sql`'announcementSummary', ${membershipAnnouncementSummary()},`
+                : sql``}
                 'id', o.id, 'name', o.name, 'status', o.status, 'role', m.role,
                 'customRoleId', m.custom_role_id, 'customRoleName', r.name,
                 'permissions', ARRAY(
@@ -166,6 +170,7 @@ export type ContextRow = {
     sites: ContextSite[];
     cashPinRequired: boolean;
     hasCashPin: boolean;
+    announcementSummary?: unknown;
   }[];
 };
 
