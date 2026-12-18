@@ -105,7 +105,7 @@ async function renderDirectLogin(params: DashboardSearchParams) {
   try {
     const opened = await overview.workspace;
     if (opened.ok && streamedWorkspaceIsSufficient(opened.data)) {
-      const { organization, user, organizationCount, platformAdmin, announcementSummary } = opened.data;
+      const { organization, user, organizationCount, platformAdmin, announcementSummary, accessFingerprint } = opened.data;
       decision.resolve({ showCash: canReadCashSummary(organization), showDeadlines: canViewDeadlines(organization) });
       return await renderReadyWorkspace({
         organization,
@@ -114,6 +114,7 @@ async function renderDirectLogin(params: DashboardSearchParams) {
         platformAdmin,
         identityId: user.id,
         announcementSummary,
+        accessFingerprint,
         directLogin: true,
         overview,
       });

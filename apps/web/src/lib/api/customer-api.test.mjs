@@ -1252,3 +1252,23 @@ test("an authoritative GET cannot forward an idempotency key outside registratio
   assert.equal(result.failure, "validation");
   assert.equal(calls, 0);
 });
+
+test("an access check lookup sends one scoped GET without context or a workspace projection", async () => {
+  await withApiEnv(async () => {
+    const calls = [];
+    const request = createCustomerApiRequester({
+      resolveAuth: async () => ({ user: { id: USER_ID, email: null }, accessToken: TOKEN_A }),
+      fetcher: async (url, init) => {
+        calls.push({ url, headers: init.headers });
+        return Response.json({ organizationId: ORG_A, accessFingerprint: "A".repeat(43) });
+      },
+    });
+    const result = await request.lookup({ path: "/access-check", organizationId: ORG_A, validateResponse: value => value });
+    assert.equal(result.ok, true);
+    assert.deepEqual(result.data, { organizationId: ORG_A, accessFingerprint: "A".repeat(43) });
+    assert.equal(calls.length, 1);
+    assert.ok(calls[0].url.endsWith("/access-check"));
+    assert.equal(calls[0].headers["x-organization-id"], ORG_A.toLowerCase());
+    assert.equal("x-gymtrack-workspace" in calls[0].headers, false);
+  });
+});
