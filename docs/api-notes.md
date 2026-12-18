@@ -456,10 +456,13 @@ The Caisse stream sends `application/x-ndjson` with `private, no-store, no-trans
   evaluated after the PIN check and under the organization mutex. The
   membership command record and audit row are written in the same statement as
   the period's record, so a paid registration runs member, membership, period
-  (insert plus records), payment and settlement writes: 9 traced application
-  statements without the PIN gate, 10 with it and 7 for a free plan, down from
-  12, 13 and 10. Payment and settlement stay separate statements because their
-  triggers and insert policy must see the rows written before them. A
+  (insert plus records), payment and settlement writes: 10 traced application
+  statements without the PIN gate, 11 with it and 8 for a free plan, down from
+  12, 13 and 10; the 5 to 7 exchange target is not reached. Payment and
+  settlement stay separate statements because their triggers and insert policy
+  must see the rows written before them. Grouping the post-PIN writes in one
+  `SECURITY INVOKER` function (a migration) and profiling the two period
+  insert statements remain open. A
   same-key replay rereads only the stored result. The earlier disposable
   PostgreSQL 17 profile (paid with PIN 95/101 ms, without PIN 55/58 ms, free
   52/55 ms p50/p95) predates this change and has not been re-measured.
