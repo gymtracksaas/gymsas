@@ -79,6 +79,7 @@ test("same-organization re-registration can preserve the sidebar without ignorin
     { showSwitchOrganization: true },
     { announcementSummary: null },
     { announcementSummary: { total: 1, important: null, refreshAfterMs: null } },
+    { accessFingerprint: "A".repeat(43) },
   ]) {
     assert.equal(sameWorkspaceProjection(projection, { ...projection, ...patch }), false);
   }

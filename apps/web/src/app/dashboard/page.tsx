@@ -71,7 +71,7 @@ async function renderDashboard({
   try {
     const opened = await overview.workspace;
     if (opened.ok && streamedWorkspaceIsSufficient(opened.data)) {
-      const { organization, user, organizationCount, platformAdmin, announcementSummary } = opened.data;
+      const { organization, user, organizationCount, platformAdmin, announcementSummary, accessFingerprint } = opened.data;
       decision.resolve({ showCash: canReadCashSummary(organization), showDeadlines: canViewDeadlines(organization) });
       return await renderReadyWorkspace({
         organization,
@@ -80,6 +80,7 @@ async function renderDashboard({
         platformAdmin,
         identityId: user.id,
         announcementSummary,
+        accessFingerprint,
         directLogin: false,
         overview,
       });
@@ -89,6 +90,7 @@ async function renderDashboard({
       organizationId: earlyOrganization,
       identityId: opened.data.user.id,
       announcementSummary: opened.data.announcementSummary,
+      accessFingerprint: opened.data.accessFingerprint,
       overview,
       decide: decision.resolve,
     } : null);
@@ -152,6 +154,7 @@ async function renderWorkspace(
     organizationId: string;
     identityId: string;
     announcementSummary?: WorkspaceAnnouncementSummary | null;
+    accessFingerprint?: string;
     overview: ReturnType<typeof loadDashboardOverview>;
     decide: (sections: DashboardOverviewSections) => void;
   } | null,
@@ -197,6 +200,7 @@ async function renderWorkspace(
     platformAdmin: result.context.platformAdmin,
     identityId,
     announcementSummary: reusable ? early.announcementSummary : undefined,
+    accessFingerprint: reusable ? early.accessFingerprint : undefined,
     directLogin,
     overview: reusable ? early.overview : undefined,
   });
@@ -209,6 +213,7 @@ async function renderReadyWorkspace({
   platformAdmin,
   identityId,
   announcementSummary,
+  accessFingerprint,
   directLogin,
   overview: startedOverview,
 }: {
@@ -218,6 +223,7 @@ async function renderReadyWorkspace({
   platformAdmin: boolean;
   identityId: string;
   announcementSummary?: WorkspaceAnnouncementSummary | null;
+  accessFingerprint?: string;
   directLogin: boolean;
   overview?: ReturnType<typeof loadDashboardOverview>;
 }) {
@@ -261,6 +267,7 @@ async function renderReadyWorkspace({
       organizationCount={view.organizationCount}
       showSwitchOrganization={view.organizationCount > 1}
       announcementSummary={announcementSummary}
+      accessFingerprint={accessFingerprint}
     >
       <main className="min-w-0">
         <div className={DASHBOARD_CONTAINER}>

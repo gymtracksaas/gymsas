@@ -1158,7 +1158,7 @@ test("WP04 persisted restore stays masked until a fresh online document", async 
   await expect(member).toBeVisible();
 });
 
-test("WP04 tab return reloads with current page permission before revealing members", async ({ page, acceptance }) => {
+test("WP04 a long tab return rechecks access and reloads with current page permission before revealing members", async ({ page, acceptance }) => {
   await page.clock.install();
   const actor = JOURNEY_FIXTURES.scopedStaff;
   await signIn(page, actor);

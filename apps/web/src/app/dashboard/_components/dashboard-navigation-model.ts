@@ -41,6 +41,7 @@ export interface WorkspaceProjection {
   readonly organizationCount?: number;
   readonly showSwitchOrganization: boolean;
   readonly announcementSummary?: WorkspaceAnnouncementSummary | null;
+  readonly accessFingerprint?: string;
 }
 
 export function sameWorkspaceProjection(
@@ -57,6 +58,7 @@ export function sameWorkspaceProjection(
     && previous.signedInEmail === next.signedInEmail
     && previous.organizationCount === next.organizationCount
     && previous.showSwitchOrganization === next.showSwitchOrganization
+    && previous.accessFingerprint === next.accessFingerprint
     && previous.announcementSummary?.total === next.announcementSummary?.total
     && previous.announcementSummary?.important?.id === next.announcementSummary?.important?.id
     && (previous.announcementSummary === null) === (next.announcementSummary === null);

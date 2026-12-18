@@ -788,4 +788,12 @@ test("workspace announcement summary is validated without rejecting the workspac
   assert.equal("announcementSummary" in malformed, false);
   const legacy = normalizeSelectedWorkspace(base, auth.user, organization.id);
   assert.equal("announcementSummary" in legacy, false);
+  assert.equal("accessFingerprint" in legacy, false);
+  const fingerprint = "Ab-_".repeat(10) + "xyz";
+  assert.equal(normalizeSelectedWorkspace({ ...base, accessFingerprint: fingerprint }, auth.user, organization.id)?.accessFingerprint, fingerprint);
+  for (const invalid of ["short", fingerprint + "a", fingerprint.slice(0, 42) + "=", 43, null]) {
+    const parsed = normalizeSelectedWorkspace({ ...base, accessFingerprint: invalid }, auth.user, organization.id);
+    assert.ok(parsed, "a malformed fingerprint keeps the workspace");
+    assert.equal("accessFingerprint" in parsed, false, "and falls back to the safe reload");
+  }
 });

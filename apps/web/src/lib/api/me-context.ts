@@ -342,6 +342,13 @@ export interface SelectedWorkspace {
   organizationCount: number;
   platformAdmin: boolean;
   announcementSummary?: WorkspaceAnnouncementSummary | null;
+  accessFingerprint?: string;
+}
+
+const ACCESS_FINGERPRINT_PATTERN = /^[A-Za-z0-9_-]{43}$/;
+
+export function normalizeAccessFingerprint(value: unknown): string | undefined {
+  return typeof value === "string" && ACCESS_FINGERPRINT_PATTERN.test(value) ? value : undefined;
 }
 
 function normalizeWorkspaceAnnouncement(value: unknown): WorkspaceAnnouncement | null | undefined {
@@ -388,12 +395,14 @@ export function normalizeSelectedWorkspace(
   if (platformAdmin === null || typeof organizationCount !== "number" ||
     !Number.isSafeInteger(organizationCount) || organizationCount < 1) return null;
   const announcementSummary = normalizeWorkspaceAnnouncementSummary(record.announcementSummary);
+  const accessFingerprint = normalizeAccessFingerprint(record.accessFingerprint);
   return {
     user: { id: fallbackUser.id, email: firstString(rawUser.email) ?? fallbackUser.email },
     organization,
     organizationCount,
     platformAdmin,
     ...(announcementSummary === undefined ? {} : { announcementSummary }),
+    ...(accessFingerprint === undefined ? {} : { accessFingerprint }),
   };
 }
 

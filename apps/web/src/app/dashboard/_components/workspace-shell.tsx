@@ -22,7 +22,7 @@ export async function WorkspaceShell({
   children,
 }: {
   organization: MeContextOrganization;
-  workspace?: Pick<SelectedWorkspace, "organizationCount" | "user" | "announcementSummary">;
+  workspace?: Pick<SelectedWorkspace, "organizationCount" | "user" | "announcementSummary" | "accessFingerprint">;
   trail: readonly { label: string; href?: string }[];
   children: ReactNode;
 }) {
@@ -38,6 +38,7 @@ export async function WorkspaceShell({
       organizationCount={workspace?.organizationCount ?? 1}
       showSwitchOrganization={workspace ? workspace.organizationCount > 1 : true}
       announcementSummary={workspace?.announcementSummary}
+      accessFingerprint={workspace?.accessFingerprint}
     >
       <main className="min-w-0">
         <div className="max-w-[90rem]">

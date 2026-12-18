@@ -16,6 +16,8 @@ import {
 import { usePathname, useRouter, useSearchParams } from "next/navigation";
 
 import { currentSessionRevision, observeSessionRevision, STALE_ATTRIBUTE } from "@/lib/auth/session-revision";
+import { accessCheckOutcome, decideResume, WORKSPACE_RESUMED_EVENT, type AccessCheckResult } from "@/lib/auth/workspace-resume";
+import { checkWorkspaceAccess } from "./check-workspace-access";
 
 import { staffRoleLabel } from "@/lib/ui/presentation";
 import { DashboardFrame } from "./dashboard-frame";
@@ -62,17 +64,17 @@ function unverifiedServerRevision(): undefined {
   return undefined;
 }
 
-const HIDDEN_RELOAD_THRESHOLD_MS = 60_000;
-
 function SessionStaleGate({
   renderedRevision,
   registered,
   contentGeneration,
+  access,
   children,
 }: {
   renderedRevision: string | null;
   registered: boolean;
   contentGeneration: number;
+  access: Pick<WorkspaceProjection, "organizationId" | "accessFingerprint" | "sessionRevision"> | null;
   children: ReactNode;
 }) {
   const router = useRouter();
@@ -91,11 +93,21 @@ function SessionStaleGate({
   const reloadStarted = useRef(false);
   const hiddenSince = useRef<number | null>(null);
   const retryReturn = useRef<(() => void) | null>(null);
+  const accessRef = useRef(access);
+  const checkPending = useRef(false);
+  const checkInFlight = useRef(false);
+  const checkGeneration = useRef(0);
   const masked = stale || returnPending;
 
   useLayoutEffect(() => {
     renderedRevisionRef.current = renderedRevision;
   }, [renderedRevision]);
+
+  useLayoutEffect(() => {
+    if (accessRef.current?.accessFingerprint !== access?.accessFingerprint
+      || accessRef.current?.organizationId !== access?.organizationId) checkGeneration.current++;
+    accessRef.current = access;
+  }, [access]);
 
   useEffect(() => {
     if (!stale) {
@@ -130,6 +142,8 @@ function SessionStaleGate({
       setReturnPending(true);
     }
     function reloadFresh(manual = false) {
+      checkGeneration.current++;
+      checkPending.current = false;
       maskForReload();
       if (!navigator.onLine) {
         setOffline(true);
@@ -140,6 +154,59 @@ function SessionStaleGate({
       reloadStarted.current = true;
       window.location.reload();
     }
+    function maskForCheck() {
+      root.setAttribute(STALE_ATTRIBUTE, "true");
+      checkPending.current = true;
+      setReturnPending(true);
+    }
+    function currentAccess() {
+      const current = accessRef.current;
+      return current && current.sessionRevision === renderedRevisionRef.current ? current : null;
+    }
+    async function checkAccess() {
+      const expected = currentAccess();
+      if (!expected?.accessFingerprint) {
+        reloadFresh();
+        return;
+      }
+      maskForCheck();
+      if (!navigator.onLine) {
+        setOffline(true);
+        return;
+      }
+      setOffline(false);
+      if (checkInFlight.current) return;
+      checkInFlight.current = true;
+      const generation = ++checkGeneration.current;
+      const revision = renderedRevisionRef.current;
+      let result: AccessCheckResult;
+      try {
+        result = await checkWorkspaceAccess(expected.organizationId, revision);
+      } catch {
+        result = { kind: "unavailable" };
+      } finally {
+        checkInFlight.current = false;
+      }
+      if (pendingReload.current) return;
+      if (generation !== checkGeneration.current) {
+        if (checkPending.current && retryReturn.current) void checkAccess();
+        return;
+      }
+      const sameRevision = currentSessionRevision() === revision && renderedRevisionRef.current === revision;
+      const outcome = accessCheckOutcome(result, expected, sameRevision);
+      if (outcome === "retry") {
+        setOffline(!navigator.onLine);
+        return;
+      }
+      if (outcome === "reset" || document.visibilityState === "hidden") {
+        if (outcome === "reset") reloadFresh();
+        return;
+      }
+      checkPending.current = false;
+      setOffline(false);
+      setReturnPending(false);
+      window.dispatchEvent(new Event(WORKSPACE_RESUMED_EVENT));
+    }
     function onVisibility() {
       if (document.visibilityState === "hidden") {
         hiddenSince.current ??= Date.now();
@@ -147,13 +214,15 @@ function SessionStaleGate({
       }
       const hiddenMs = hiddenSince.current === null ? 0 : Date.now() - hiddenSince.current;
       hiddenSince.current = null;
-      if (
-        pendingReload.current ||
-        currentSessionRevision() !== renderedRevisionRef.current ||
-        hiddenMs >= HIDDEN_RELOAD_THRESHOLD_MS
-      ) {
-        reloadFresh();
-      }
+      const action = decideResume({
+        sameRevision: currentSessionRevision() === renderedRevisionRef.current,
+        reloadPending: pendingReload.current,
+        checkPending: checkPending.current,
+        hiddenMs,
+        accessFingerprint: currentAccess()?.accessFingerprint,
+      });
+      if (action === "reset") reloadFresh();
+      else if (action === "check") void checkAccess();
     }
     function onPageHide() {
       maskForReload();
@@ -165,16 +234,21 @@ function SessionStaleGate({
       const pathname = window.location.pathname;
       if (
         (pathname === "/dashboard" || pathname.startsWith("/dashboard/")) &&
-        (pendingReload.current || currentSessionRevision() !== renderedRevisionRef.current)
+        (pendingReload.current || checkPending.current || currentSessionRevision() !== renderedRevisionRef.current)
       ) {
         reloadFresh();
       }
     }
     function onOnline() {
-      if (pendingReload.current && document.visibilityState !== "hidden") reloadFresh();
+      if (document.visibilityState === "hidden") return;
+      if (pendingReload.current) reloadFresh();
+      else if (checkPending.current) void checkAccess();
     }
 
-    retryReturn.current = () => reloadFresh(true);
+    retryReturn.current = () => {
+      if (!pendingReload.current && checkPending.current) void checkAccess();
+      else reloadFresh(true);
+    };
     window.addEventListener("pagehide", onPageHide);
     window.addEventListener("pageshow", onPageShow);
     window.addEventListener("popstate", onPopState);
@@ -183,6 +257,7 @@ function SessionStaleGate({
     if (document.visibilityState === "hidden") hiddenSince.current ??= Date.now();
     return () => {
       retryReturn.current = null;
+      checkGeneration.current++;
       window.removeEventListener("pagehide", onPageHide);
       window.removeEventListener("pageshow", onPageShow);
       window.removeEventListener("popstate", onPopState);
@@ -263,7 +338,7 @@ export function DashboardShellProvider({ children }: { children: ReactNode }) {
   return (
     <WorkspaceContext.Provider value={contextValue}>
       <div className="min-h-screen bg-background text-foreground">
-        <SessionStaleGate renderedRevision={renderedRevision} registered={registered} contentGeneration={contentGeneration}>
+        <SessionStaleGate renderedRevision={renderedRevision} registered={registered} contentGeneration={contentGeneration} access={projection}>
           <div className="lg:flex">
             <WorkspaceFrameScope projection={projection}>{children}</WorkspaceFrameScope>
           </div>
@@ -347,6 +422,7 @@ function activeKeyFor(pathname: string): DashboardNavKey {
  * a newer page's context during an interrupted or superseded navigation.
  */
 export function WorkspaceScope({
+  accessFingerprint,
   announcementSummary,
   children,
   customRoleName,
@@ -382,6 +458,7 @@ export function WorkspaceScope({
         organizationCount,
         showSwitchOrganization,
         announcementSummary,
+        accessFingerprint,
       },
       token,
     );
@@ -398,6 +475,7 @@ export function WorkspaceScope({
     organizationCount,
     showSwitchOrganization,
     announcementSummary,
+    accessFingerprint,
   ]);
 
   return (

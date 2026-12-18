@@ -548,6 +548,82 @@ budgetTest("sidebar dashboard entry, two registrations and logout stay inside th
   report.assertWithinBudgets();
 });
 
+async function hiddenFor(page: Page, ms: number): Promise<{ stale: string | null; contentShown: boolean }> {
+  await setVisibility(page, "hidden");
+  await page.clock.fastForward(ms);
+  return page.evaluate(() => {
+    Object.defineProperty(document, "visibilityState", { configurable: true, value: "visible" });
+    document.dispatchEvent(new Event("visibilitychange"));
+    const content = document.querySelector("[data-gymtrack-protected-content]");
+    return {
+      stale: document.documentElement.getAttribute("data-gymtrack-session-stale"),
+      contentShown: content instanceof HTMLElement && content.checkVisibility(),
+    };
+  });
+}
+
+function apiStarts(events: ApiEvent[], from: number): string[] {
+  return events.slice(from).filter(({ phase }) => phase === "start").map(({ path }) => pathOnly(path));
+}
+
+test("an unchanged tab return resumes below 60 seconds and rechecks access once from 60 seconds without a reload", async ({ page, completions, events }) => {
+  await page.clock.install();
+  await signIn(page, owner);
+  await page.goto(scoped("/dashboard/members"));
+  const heading = page.getByRole("heading", { level: 1, name: "Members" });
+  await expect(heading).toBeVisible();
+  let documents = 0;
+  const onNavigated = (frame: Frame) => {
+    if (frame === page.mainFrame()) documents++;
+  };
+  page.on("framenavigated", onNavigated);
+  try {
+    for (const [hiddenMs, checks] of [[5_000, 0], [59_999, 0], [60_000, 1], [61_000, 1], [5 * 60_000, 1]] as const) {
+      await settled(completions);
+      const from = events.length;
+      const returned = await hiddenFor(page, hiddenMs);
+      if (checks) expect(returned, `${hiddenMs} ms masks before the check`).toEqual({ stale: "true", contentShown: false });
+      else expect(returned, `${hiddenMs} ms keeps the page`).toEqual({ stale: null, contentShown: true });
+      await expect(heading).toBeVisible();
+      await expect(page.locator("html")).not.toHaveAttribute("data-gymtrack-session-stale", "true");
+      await settled(completions);
+      const starts = apiStarts(events, from);
+      expect(starts.filter(path => path === "/access-check"), `${hiddenMs} ms access checks`).toHaveLength(checks);
+      for (const path of [CONTEXT, "/members", "/dashboard-overview", "/payments/summary"]) {
+        expect(starts.filter(started => started === path), `${hiddenMs} ms never repeats ${path}`).toHaveLength(0);
+      }
+      expect(starts.filter(path => path === "/announcements/count").length, `${hiddenMs} ms reads the count only when its schedule is due`).toBeLessThanOrEqual(checks);
+    }
+  } finally {
+    page.off("framenavigated", onNavigated);
+  }
+  expect(documents, "no return recreates the document").toBe(0);
+});
+
+test("an offline long return stays masked and checks access once when the connection returns", async ({ page, completions, events }) => {
+  await page.clock.install();
+  await signIn(page, owner);
+  await page.goto(scoped("/dashboard/members"));
+  const heading = page.getByRole("heading", { level: 1, name: "Members" });
+  await expect(heading).toBeVisible();
+  await settled(completions);
+  const from = events.length;
+  await page.evaluate(() => Object.defineProperty(navigator, "onLine", { configurable: true, value: false }));
+  expect(await hiddenFor(page, 61_000)).toEqual({ stale: "true", contentShown: false });
+  await expect(page.getByText("Hors connexion. Reconnectez-vous pour vérifier la session.")).toBeVisible();
+  await expect(heading).toBeHidden();
+  await settled(completions);
+  expect(apiStarts(events, from).filter(path => path === "/access-check"), "an offline return never reveals or checks").toHaveLength(0);
+  await page.evaluate(() => {
+    Object.defineProperty(navigator, "onLine", { configurable: true, value: true });
+    window.dispatchEvent(new Event("online"));
+    window.dispatchEvent(new Event("online"));
+  });
+  await expect(heading).toBeVisible();
+  await settled(completions);
+  expect(apiStarts(events, from).filter(path => path === "/access-check"), "repeated online events coalesce into one check").toHaveLength(1);
+});
+
 function announcementVisibility(page: Page, value: "visible" | "hidden"): Promise<void> {
   return page.evaluate(state => {
     Object.defineProperty(document, "visibilityState", { configurable: true, value: state });
@@ -585,22 +661,26 @@ test("important announcements refresh only in the visible tab and return on resu
     await settled(completions);
     expect(starts(), "the seeded schedule refreshes once after its interval").toBe(1);
     expect(reads()).toBe(1);
-    let summaryActions = 0;
-    page.on("request", request => {
-      if (request.headers()["next-action"] && request.postData()?.includes(owner.organizationId)) summaryActions++;
-    });
+    let documents = 0;
+    const onNavigated = (frame: Frame) => {
+      if (frame === page.mainFrame()) documents++;
+    };
+    page.on("framenavigated", onNavigated);
     await announcementVisibility(page, "hidden");
     await page.clock.fastForward(125000);
     await settled(completions);
     expect(starts(), "a hidden tab starts no count").toBe(1);
     acceptance.harness.adminSql(`UPDATE app.announcements SET withdrawn_at = now()
       WHERE organization_id = '${owner.organizationId}' AND title = '${title}'`);
+    const checkedFrom = events.length;
     await announcementVisibility(page, "visible");
     await expect(banner).toHaveCount(0);
     await expect(page.getByRole("button", { name: "Notifications", exact: true })).toBeVisible();
     await settled(completions);
-    expect(starts(), "the reloaded workspace reseeds the badge without a count").toBe(1);
-    expect(summaryActions, "no summary request across the dashboard reload").toBe(0);
+    page.off("framenavigated", onNavigated);
+    expect(events.slice(checkedFrom).filter(({ phase, path }) => phase === "start" && pathOnly(path) === "/access-check"), "one access check precedes the resume").toHaveLength(1);
+    expect(starts(), "the resumed bell refreshes its overdue summary once").toBe(2);
+    expect(documents, "the long return keeps the document").toBe(0);
   } finally {
     acceptance.harness.adminSql(`DELETE FROM app.announcements WHERE organization_id = '${owner.organizationId}' AND title = '${title}'`);
   }

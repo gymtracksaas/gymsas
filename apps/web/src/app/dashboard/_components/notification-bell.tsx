@@ -5,6 +5,7 @@ import { Popover } from "radix-ui";
 import { useEffect, useEffectEvent, useRef, useState } from "react";
 import { subscribeAnnouncementChanges } from "@/lib/announcements/refresh";
 import { currentSessionRevision, observeSessionRevision, STALE_ATTRIBUTE } from "@/lib/auth/session-revision";
+import { WORKSPACE_RESUMED_EVENT } from "@/lib/auth/workspace-resume";
 import { Button } from "@/components/ui/button";
 import type { WorkspaceProjection } from "./dashboard-navigation-model";
 import { loadNotificationCount, loadNotifications } from "./load-notifications";
@@ -166,6 +167,7 @@ export function useNotifications(workspace: WorkspaceProjection | null) {
     const stopSession = observeSessionRevision(authorized);
     const stopChanges = subscribeAnnouncementChanges(restart);
     document.addEventListener("visibilitychange", resume);
+    window.addEventListener(WORKSPACE_RESUMED_EVENT, resume);
     const initial = initialSummary();
     if (!requested && initial.summary && initial.key !== seeded.current) {
       seeded.current = initial.key;
@@ -183,6 +185,7 @@ export function useNotifications(workspace: WorkspaceProjection | null) {
       stopSession();
       stopChanges();
       document.removeEventListener("visibilitychange", resume);
+      window.removeEventListener(WORKSPACE_RESUMED_EVENT, resume);
     };
   }, [organizationId, revision, context, active, requested, attempt, seedKey]);
 
