@@ -10,21 +10,24 @@ import { BudgetReport, REQUEST_BUDGETS, RequestRecorder, budgetViolations, evalu
 type Completion = { method: string; path: string; status: number };
 type ApiEvent = { phase: "start" | "end"; path: string };
 type Hold = { path: string; gate: Promise<void> };
+type Fault = { path: string; status: number };
 
 type ApiSink = { recorder?: RequestRecorder };
 
-const test = journeyTest.extend<{}, { completions: Completion[]; events: ApiEvent[]; holds: Hold[]; apiSink: ApiSink }>({
+const test = journeyTest.extend<{}, { completions: Completion[]; events: ApiEvent[]; holds: Hold[]; faults: Fault[]; apiSink: ApiSink }>({
   completions: [[], { scope: "worker" }],
   events: [[], { scope: "worker" }],
   holds: [[], { scope: "worker" }],
+  faults: [[], { scope: "worker" }],
   apiSink: [{}, { scope: "worker" }],
-  webApiResponseStatus: [async ({ events, holds, apiSink }, use) => {
+  webApiResponseStatus: [async ({ events, holds, faults, apiSink }, use) => {
     await use(async ({ method, path }) => {
       events.push({ phase: "start", path });
       apiSink.recorder?.apiStarted({ method, path });
       const held = method === "GET" ? holds.find(hold => pathOnly(path) === hold.path) : undefined;
       if (held) await held.gate;
-      return undefined;
+      const fault = method === "GET" ? faults.findIndex(item => pathOnly(path) === item.path) : -1;
+      return fault < 0 ? undefined : faults.splice(fault, 1)[0]!.status;
     });
   }, { scope: "worker" }],
   webApiResponseCompletion: [async ({ completions, events, apiSink }, use) => {
@@ -318,6 +321,23 @@ test("six member filter and paging actions take six business reads and no contex
 
   expect(calls.filter(({ path }) => path.startsWith(CONTEXT)), "filters never re-read full context").toHaveLength(0);
   expect(calls.filter(({ method, path }) => method === "GET" && pathOnly(path) === "/members"), "one business read per action").toHaveLength(6);
+});
+
+test("an unavailable member read shows its outage with no secondary context read", async ({ page, completions, faults }) => {
+  await signIn(page, owner);
+  await open(page, "/dashboard/members", "Members");
+  const search = page.getByLabel("Search members", { exact: true });
+  try {
+    const calls = await record(completions, async () => {
+      faults.push({ path: "/members", status: 503 });
+      await search.fill("Outage");
+      await expect(page.getByRole("heading", { level: 1, name: "Members are unavailable" })).toBeVisible();
+    });
+    expect(calls.filter(({ path }) => path.startsWith(CONTEXT)), "an outage never triggers a context read").toHaveLength(0);
+    expect(calls.filter(({ method, path }) => method === "GET" && pathOnly(path) === "/members").map(({ status }) => status)).toEqual([503]);
+  } finally {
+    faults.length = 0;
+  }
 });
 
 test("a member edit is one scoped PATCH with no pre-write read", async ({ page, acceptance, completions }) => {

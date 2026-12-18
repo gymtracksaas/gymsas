@@ -1170,6 +1170,44 @@ test("an API refusal on a projected read maps directly without a context call", 
   });
 });
 
+test("an unavailable projected read keeps its mapped failure and makes zero context calls", async () => {
+  await withApiEnv(async () => {
+    const cases = [
+      ["timeout", async () => { throw new DOMException("The operation timed out.", "TimeoutError"); }, 0, "NETWORK_FAILURE"],
+      ["transport", async () => { throw new TypeError("fetch failed"); }, 0, "NETWORK_FAILURE"],
+      ["503", async () => Response.json({ code: "SERVICE_UNAVAILABLE" }, { status: 503 }), 503, "SERVICE_UNAVAILABLE"],
+      ["500", async () => Response.json({ code: "INTERNAL_ERROR" }, { status: 500 }), 500, "INTERNAL_ERROR"],
+      ["malformed body", async () => new Response("<html />", { status: 200, headers: { "x-gymtrack-workspace": "selected" } }), 502, "MALFORMED_RESPONSE"],
+    ];
+    for (const [label, respond, status, code] of cases) {
+      const paths = [];
+      const result = await requestCustomerApi({
+        path: "/members",
+        organizationId: ORG_A,
+        validateResponse: (value) => value,
+        requestGeneration: 3,
+      }, {
+        resolveAuth: async () => auth,
+        fetcher: async (url) => {
+          paths.push(new URL(url).pathname);
+          if (url.endsWith("/v1/me/context")) return context();
+          return respond();
+        },
+      });
+      assert.deepEqual(paths, ["/members"], label);
+      assert.equal(result.ok, false, label);
+      if (!result.ok) {
+        assert.equal(result.failure, "unavailable", label);
+        assert.equal(result.status, status, label);
+        assert.equal(result.code, code, label);
+        assert.equal(result.correlationKey, `${USER_ID}:${ORG_A}`, label);
+        assert.equal(result.requestGeneration, 3, label);
+        assert.equal("data" in result, false, label);
+      }
+    }
+  });
+});
+
 test("an older API without the projection falls back to the fresh context proof", async () => {
   await withApiEnv(async () => {
     const urls = [];

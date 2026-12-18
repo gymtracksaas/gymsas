@@ -257,8 +257,10 @@ The Caisse stream sends `application/x-ndjson` with `private, no-store, no-trans
   `organization` matches the corresponding `/v1/me/context` entry, including
   the required cash flags. Routes that resolve no scope, or resolve two
   organizations, return the plain body without the header, and callers then
-  fall back to `/v1/me/context`. A cancelled read returns its cancellation and
-  never falls back. Writes, exports, the NDJSON overview and errors are never
+  fall back to `/v1/me/context`. A failed projected read never falls back: a
+  cancellation keeps its cancellation, a 4xx keeps its mapped refusal, and a
+  timeout, network failure, 5xx or unreadable body returns its mapped
+  unavailable result without a second context request. Writes, exports, the NDJSON overview and errors are never
   wrapped. Nothing is cached across requests. `/v1/me/context` stays the
   source for login, discovery, missing or ambiguous selection and switching.
   On the Members list, the live scope query supplies the role, active assignment

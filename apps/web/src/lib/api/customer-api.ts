@@ -396,9 +396,7 @@ export function createCustomerApiRequester(
       if (!access.ok) return access.result;
       return complete(access.organization, { ...result, data: envelope.data }, workspace);
     }
-    if (!result.ok && result.error.kind !== "unconfigured" && result.error.status >= 400 && result.error.status < 500) {
-      return complete(undefined, result);
-    }
+    if (!result.ok) return complete(undefined, result);
     const access = resolveOrganization(await getVerifiedContext());
     if (!access.ok) return access.result;
     return complete(access.organization, result);
