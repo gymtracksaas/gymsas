@@ -65,7 +65,7 @@ export function AnnouncementEditor({ organizationId, organizationName, revision,
       setFailed(false);
       setBusy(false);
       setDialog(null);
-      notifyAnnouncementChange();
+      notifyAnnouncementChange(organizationId);
       router.refresh();
       return;
     }

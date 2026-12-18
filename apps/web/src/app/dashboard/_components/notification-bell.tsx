@@ -166,7 +166,7 @@ export function useNotifications(workspace: WorkspaceProjection | null) {
     }
 
     const stopSession = observeSessionRevision(authorized);
-    const stopChanges = subscribeAnnouncementChanges(restart);
+    const stopChanges = subscribeAnnouncementChanges(id, restart);
     document.addEventListener("visibilitychange", resume);
     window.addEventListener(WORKSPACE_RESUMED_EVENT, resume);
     const initial = initialSummary();

@@ -232,6 +232,32 @@ test("closing the announcement bell reuses a count request already in flight", a
   }
 });
 
+test("an announcement change hint from another tab refreshes the badge of every tab on the same browser", async ({ page, context, traffic }) => {
+  const owner = JOURNEY_FIXTURES.owner;
+  const countPath = watchedPaths.announcements;
+  traffic.responses.set(countPath, { status: 200, body: { total: 7, importantAnnouncement: null } });
+  const second = await context.newPage();
+  try {
+    await signIn(page, owner);
+    await second.goto(membersUrl(owner.organizationId));
+    await expect(page.getByRole("button", { name: "Notifications (7)", exact: true })).toBeVisible();
+    await expect(second.getByRole("button", { name: "Notifications (7)", exact: true })).toBeVisible();
+    const before = traffic.count(countPath);
+    traffic.responses.set(countPath, { status: 200, body: { total: 8, importantAnnouncement: null } });
+    await page.evaluate(() => {
+      const sender = new BroadcastChannel("gymtrack-announcement-hints");
+      sender.postMessage({ type: "announcements.changed", organizationId: new URLSearchParams(location.search).get("organization"), sender: "other-tab" });
+      sender.close();
+    });
+    await expect(second.getByRole("button", { name: "Notifications (8)", exact: true })).toBeVisible();
+    await expect(page.getByRole("button", { name: "Notifications (8)", exact: true })).toBeVisible();
+    await expect.poll(() => traffic.count(countPath)).toBe(before + 2);
+  } finally {
+    traffic.responses.delete(countPath);
+    await second.close();
+  }
+});
+
 test("dashboard quick member search uses a same-document transition", async ({ page }) => {
   const owner = JOURNEY_FIXTURES.owner;
   await signIn(page, owner);
