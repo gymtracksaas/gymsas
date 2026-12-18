@@ -592,7 +592,8 @@ test("an unchanged tab return resumes below 60 seconds and rechecks access once 
       for (const path of [CONTEXT, "/members", "/dashboard-overview", "/payments/summary"]) {
         expect(starts.filter(started => started === path), `${hiddenMs} ms never repeats ${path}`).toHaveLength(0);
       }
-      expect(starts.filter(path => path === "/announcements/count").length, `${hiddenMs} ms reads the count only when its schedule is due`).toBeLessThanOrEqual(checks);
+      expect(starts.filter(path => path === "/announcements/count").length, `${hiddenMs} ms reads the count only when its schedule is due`).toBeLessThanOrEqual(1);
+      if (hiddenMs === 5_000) expect(starts, "a brief return without due work makes no request").toEqual([]);
     }
   } finally {
     page.off("framenavigated", onNavigated);
