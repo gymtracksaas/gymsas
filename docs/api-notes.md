@@ -549,7 +549,12 @@ The Caisse stream sends `application/x-ndjson` with `private, no-store, no-trans
   role, maps a `{ route }` line through a fixed allowlist (`start` to `/start`,
   `admin` to `/admin`, `choose` to `/select-organization`, `no-access` to
   `/no-access`) and streams the permitted widgets in the first render behind
-  the invitation gate. Once the gate passes, the browser replaces the entry
+  the invitation gate: the widget sections are rendered in the server payload
+  behind the client pending-invitation gate, so nothing is shown until the
+  invitation check resolves, and the API has already authorized the session for
+  that organization. The `start` entry route (a provisioning Owner, or a
+  platform administrator with organizations) goes to `/start`, which keeps the
+  onboarding, first-site and workspace-choice decisions. Once the gate passes, the browser replaces the entry
   address with `/dashboard?organization=<verified id>` through the router's
   `history.replaceState`, so a hard reload keeps the selection without a
   second navigation. An outage makes no context retry and reads credential
