@@ -28,6 +28,26 @@ exceeds its budget. It also checks that six member filter and paging actions
 make six `/members` reads, that a member edit sends one `PATCH`, and that direct
 login skips `/start`.
 
+The same spec measures staged journey budgets from
+`tests/e2e/member-permissions/request-budget.ts`: real password login to the
+complete owner widgets plus a five-second quiet period, a rejected password,
+five controlled idle minutes, 20-second and five-minute tab returns, sidebar
+dashboard entry, two registrations and logout. It counts request starts,
+finishes and aborts separately for Supabase Auth (every caller, observed at the
+local auth server), Next.js documents, Server Actions and RSC requests, and
+web-to-API calls through the harness proxy. Each budget has a `baseline`
+ceiling, the current shipped behavior, and a `target` from the performance
+plan. Tests enforce `baseline` unless a budget sets `enforce: "target"`; set
+`GYMTRACK_REQUEST_BUDGETS=target` to enforce every target. A `null` ceiling
+only records the value, and timing budgets are advisory. Each test attaches
+`request-budgets.json` with the conditions, every budget result, missed targets
+and the redacted request labels (method and path with identifiers replaced).
+Statement counts come from the API journey telemetry, so they appear only with
+`GYMTRACK_PERF_JOURNEY=1`; otherwise they are reported as not measured, which
+fails a statement budget under `GYMTRACK_REQUEST_BUDGETS=target`. An
+improvement that lands below a baseline ceiling must switch that budget to
+`enforce: "target"` so the login test keeps rejecting a duplicated context read.
+
 The revenue ledger is one `/payments?view=ledger` read. The API refuses that
 view to every non-Owner before reading a payment row, so the single request
 never retrieves revenue for a role the screen would refuse.

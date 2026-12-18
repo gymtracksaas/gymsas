@@ -20,6 +20,33 @@ const traceEnvironment: Record<string, string> = process.env.GYMTRACK_PERF_JOURN
   ? { GYMTRACK_TRACE_SIGNING_KEY: randomBytes(32).toString('hex'), E2E_ENVIRONMENT: 'isolated' }
   : {};
 const APP_ROOT = process.env.GYMTRACK_E2E_APP_ROOT || process.cwd();
+export const SERVER_TIMINGS_ENABLED = Boolean(traceEnvironment.GYMTRACK_TRACE_SIGNING_KEY);
+const serverTimingListeners = new Set<(record: Record<string, unknown>) => void>();
+
+export function observeServerTimings(listener: (record: Record<string, unknown>) => void): () => void {
+  serverTimingListeners.add(listener);
+  return () => {
+    serverTimingListeners.delete(listener);
+  };
+}
+
+function notifyServerTiming(line: string): void {
+  if (serverTimingListeners.size === 0) return;
+  let record: unknown;
+  try {
+    record = JSON.parse(line);
+  } catch {
+    return;
+  }
+  if (!record || typeof record !== 'object') return;
+  for (const listener of serverTimingListeners) {
+    try {
+      listener(record as Record<string, unknown>);
+    } catch {
+      serverTimingListeners.delete(listener);
+    }
+  }
+}
 
 function lifecycle(event: Record<string, unknown>, artifactRoot = process.env.E2E_ARTIFACT_ROOT): void {
   if (!artifactRoot) return;
@@ -397,6 +424,7 @@ export type HarnessOptions = {
   templatePort?: number;
   webApiResponseStatus?: (request: { method: string; path: string }) => number | undefined | Promise<number | undefined>;
   webApiResponseCompletion?: (response: { method: string; path: string; status: number }) => void;
+  webApiRequestAborted?: (request: { method: string; path: string }) => void;
   /** Test seam invoked as each resource is acquired. */
   onStage?: (stage: HarnessStage, context: HarnessStageContext) => void;
   /**
@@ -491,8 +519,8 @@ export async function startLocalMemberHarness(
 
     if (options.withWeb) {
       const proxy =
-        options.webApiResponseStatus || options.webApiResponseCompletion
-          ? await startWebApiProxy(options.webApiResponseStatus, options.webApiResponseCompletion)
+        options.webApiResponseStatus || options.webApiResponseCompletion || options.webApiRequestAborted
+          ? await startWebApiProxy(options.webApiResponseStatus, options.webApiResponseCompletion, options.webApiRequestAborted)
           : undefined;
       if (proxy) owned.own('web API proxy', proxy.close);
       const web = startWebProcess(options.webApiUrl ?? proxy?.origin);
@@ -1068,16 +1096,19 @@ function startLocalServer(
   lifecycle({ event: 'process-start', resource: label, pid: child.pid });
   let output = '';
   let partial = '';
-  if (traceEnvironment.GYMTRACK_TRACE_SIGNING_KEY && process.env.E2E_ARTIFACT_ROOT) {
-    const directory = resolve(process.env.E2E_ARTIFACT_ROOT, 'server-logs');
-    mkdirSync(directory, { recursive: true });
-    const profile = join(directory, `${process.pid}-${child.pid}-timings.jsonl`);
+  if (SERVER_TIMINGS_ENABLED) {
+    const artifactRoot = process.env.E2E_ARTIFACT_ROOT;
+    const profile = artifactRoot
+      ? join(resolve(artifactRoot, 'server-logs'), `${process.pid}-${child.pid}-timings.jsonl`)
+      : undefined;
+    if (artifactRoot) mkdirSync(resolve(artifactRoot, 'server-logs'), { recursive: true });
     child.stdout?.on('data', (data: Buffer) => {
       const lines = (partial + data.toString()).split('\n');
       partial = (lines.pop() ?? '').slice(-16384);
       for (const line of lines) {
         if (/^\{"event":"(?:gymtrack\.web\.(?:render|response|api\.(?:headers|body|stream))|gymtrack\.journey\.(?:database|http)|http\.server\.request\.(?:completed|db_transaction\.settled_after_close))"/.test(line)) {
-          appendFileSync(profile, line + '\n');
+          if (profile) appendFileSync(profile, line + '\n');
+          notifyServerTiming(line);
         }
       }
     });
@@ -1251,24 +1282,26 @@ function writeStartupReceipt(state: { withWeb: boolean; ephemeralPorts: boolean 
 async function startWebApiProxy(
   responseStatus?: HarnessOptions['webApiResponseStatus'],
   responseCompletion?: HarnessOptions['webApiResponseCompletion'],
+  requestAborted?: HarnessOptions['webApiRequestAborted'],
 ) {
   const server = createHttpServer((incoming, response) => {
     const method = incoming.method ?? 'GET';
     const path = incoming.url ?? '/';
-    const notifyCompletion = () => {
+    response.on('finish', () => {
       if (responseCompletion) responseCompletion({ method, path, status: response.statusCode ?? 0 });
-    };
+    });
+    response.on('close', () => {
+      if (requestAborted && !response.writableFinished) requestAborted({ method, path });
+    });
     const forward = (override: number | undefined) => {
       if (override !== undefined) {
         response.writeHead(override, { 'content-type': 'application/json' });
-        response.on('finish', notifyCompletion);
         response.end('{}');
         return;
       }
       const upstream = httpRequest({ hostname: '127.0.0.1', port: LOCAL_API_PORT, method, path, headers: incoming.headers }, result => {
         response.writeHead(result.statusCode ?? 502, result.headers);
         result.pipe(response);
-        response.on('finish', notifyCompletion);
       });
       upstream.on('error', () => {
         if (!response.headersSent) response.writeHead(502);

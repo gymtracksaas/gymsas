@@ -2,32 +2,59 @@ import { randomUUID } from "node:crypto";
 import type { Frame, Page, TestInfo } from "@playwright/test";
 
 import { test as journeyTest, expect } from "./journey-fixtures.ts";
-import { signIn } from "./browser-steps.ts";
+import { signIn, signOut } from "./browser-steps.ts";
 import { FIXTURE_PASSWORD } from "./local-auth-server.ts";
 import { JOURNEY_FIXTURES, JOURNEY_SITES, LOCAL_WEB_URL } from "./local-harness.ts";
+import { BudgetReport, REQUEST_BUDGETS, RequestRecorder, budgetViolations, evaluateBudgets } from "./request-budget.ts";
 
 type Completion = { method: string; path: string; status: number };
 type ApiEvent = { phase: "start" | "end"; path: string };
 type Hold = { path: string; gate: Promise<void> };
 
-const test = journeyTest.extend<{}, { completions: Completion[]; events: ApiEvent[]; holds: Hold[] }>({
+type ApiSink = { recorder?: RequestRecorder };
+
+const test = journeyTest.extend<{}, { completions: Completion[]; events: ApiEvent[]; holds: Hold[]; apiSink: ApiSink }>({
   completions: [[], { scope: "worker" }],
   events: [[], { scope: "worker" }],
   holds: [[], { scope: "worker" }],
-  webApiResponseStatus: [async ({ events, holds }, use) => {
+  apiSink: [{}, { scope: "worker" }],
+  webApiResponseStatus: [async ({ events, holds, apiSink }, use) => {
     await use(async ({ method, path }) => {
       events.push({ phase: "start", path });
+      apiSink.recorder?.apiStarted({ method, path });
       const held = method === "GET" ? holds.find(hold => pathOnly(path) === hold.path) : undefined;
       if (held) await held.gate;
       return undefined;
     });
   }, { scope: "worker" }],
-  webApiResponseCompletion: [async ({ completions, events }, use) => {
+  webApiResponseCompletion: [async ({ completions, events, apiSink }, use) => {
     await use((completion) => {
       completions.push(completion);
       events.push({ phase: "end", path: completion.path });
+      apiSink.recorder?.apiFinished(completion);
     });
   }, { scope: "worker" }],
+  webApiRequestAborted: [async ({ apiSink }, use) => {
+    await use((request) => {
+      apiSink.recorder?.apiAborted(request);
+    });
+  }, { scope: "worker" }],
+});
+
+const budgetTest = test.extend<{ budget: { recorder: RequestRecorder; report: BudgetReport } }>({
+  budget: async ({ page, acceptance, apiSink }, use, testInfo) => {
+    const recorder = new RequestRecorder();
+    const report = new BudgetReport(recorder);
+    apiSink.recorder = recorder;
+    const stop = recorder.observe(page, acceptance.auth);
+    try {
+      await use({ recorder, report });
+    } finally {
+      stop();
+      apiSink.recorder = undefined;
+      await report.attach(testInfo);
+    }
+  },
 });
 
 // quarantine: #109 existing multi-step journey timeout override
@@ -332,6 +359,145 @@ test("direct login lands on its workspace without a dashboard → start bounce",
     expect(visited, `${fixture.email} never passes through /start`).not.toContain("/start");
     expect(calls.filter(({ path }) => path.startsWith(CONTEXT)).length, `${fixture.email} context reads`).toBeLessThanOrEqual(2);
   }
+});
+
+const WIDGETS = "#cash-overview-heading, #expiring-deadlines-heading, #expired-deadlines-heading";
+
+function organizationMissing(page: Page): number {
+  return new URL(page.url()).searchParams.get("organization") === owner.organizationId ? 0 : 1;
+}
+
+function setVisibility(page: Page, value: "visible" | "hidden"): Promise<void> {
+  return page.evaluate(state => {
+    Object.defineProperty(document, "visibilityState", { configurable: true, value: state });
+    document.dispatchEvent(new Event("visibilitychange"));
+  }, value);
+}
+
+async function fillCredentials(page: Page, password: string): Promise<void> {
+  await page.getByLabel("Email", { exact: true }).fill(owner.email);
+  await page.getByLabel("Password", { exact: true }).fill(password);
+}
+
+budgetTest("password login stays inside its staged request budget and a duplicated context read is caught", async ({ page, budget: { recorder, report } }) => {
+  await page.goto(`${LOCAL_WEB_URL}/login`);
+  await fillCredentials(page, "incorrect-fixture-password");
+  await recorder.settle();
+  const failure = recorder.mark();
+  await page.getByRole("button", { name: "Sign in", exact: true }).click();
+  await expect(page.locator("#login-error"), "a rejected password reports the sign-in failure").toBeVisible();
+  await recorder.settle();
+  await expect(page).toHaveURL(url => url.pathname === "/login");
+  report.record("login.failure", failure);
+
+  await fillCredentials(page, FIXTURE_PASSWORD);
+  await recorder.settle();
+  const login = recorder.mark();
+  await page.getByRole("button", { name: "Sign in", exact: true }).click();
+  await expect(page.getByRole("heading", { level: 1, name: owner.organizationName! })).toBeVisible({ timeout: 30_000 });
+  const clickToShell = recorder.elapsed(login);
+  const authToShell = recorder.sinceFirst(login, "auth", "POST /auth/v1/token?grant_type=password");
+  await expect(page.locator(WIDGETS), "the owner sees every overview widget").toHaveCount(3, { timeout: 30_000 });
+  const clickToWidgets = recorder.elapsed(login);
+  await recorder.settleLogin();
+  const loginMetrics = { "url.organizationMissing": organizationMissing(page) };
+  report.record("login.owner", login, {
+    ...loginMetrics,
+    "ms.clickToShell": clickToShell,
+    "ms.clickToWidgets": clickToWidgets,
+    ...(authToShell === undefined ? {} : { "ms.authToShell": authToShell }),
+  });
+
+  await budgetTest.step("a duplicated context read breaks the login budget", async () => {
+    const observed = recorder.metrics(login, loginMetrics);
+    const duplicated = {
+      ...observed,
+      "api.total": observed["api.total"]! + 1,
+      "api GET /v1/me/context": (observed["api GET /v1/me/context"] ?? 0) + 1,
+    };
+    for (const stage of [undefined, "target"] as const) {
+      expect(
+        budgetViolations(evaluateBudgets(duplicated, REQUEST_BUDGETS["login.owner"], stage)),
+        `the ${stage ?? "active"} login budget rejects a second context read; tighten its enforcement if this fails after an improvement`,
+      ).toContainEqual(expect.stringMatching(/^api GET \/v1\/me\/context: /));
+    }
+  });
+  report.assertWithinBudgets();
+});
+
+budgetTest("an idle visible tab, a short return and a long return stay inside their staged request budgets", async ({ page, budget: { recorder, report } }) => {
+  await page.clock.install();
+  await signIn(page, owner);
+  await expect(page.locator(WIDGETS)).toHaveCount(3);
+  await recorder.settleLogin();
+
+  const idle = recorder.mark();
+  for (let minute = 0; minute < 5; minute += 1) {
+    await page.clock.runFor(60_000);
+    await recorder.settle();
+  }
+  report.record("idle.visible", idle);
+
+  const shortReturn = recorder.mark();
+  await setVisibility(page, "hidden");
+  await page.clock.runFor(20_000);
+  await setVisibility(page, "visible");
+  await recorder.settle();
+  await expect(page.getByRole("heading", { level: 1, name: owner.organizationName! })).toBeVisible();
+  report.record("return.short", shortReturn);
+
+  const longReturn = recorder.mark();
+  await setVisibility(page, "hidden");
+  await page.clock.runFor(5 * 60_000);
+  await setVisibility(page, "visible");
+  await recorder.settle();
+  await expect(page.getByRole("heading", { level: 1, name: owner.organizationName! })).toBeVisible();
+  await expect(page.locator(WIDGETS), "the returned dashboard shows every overview widget").toHaveCount(3);
+  await recorder.settle();
+  report.record("return.long", longReturn, { "url.organizationMissing": organizationMissing(page) });
+  report.assertWithinBudgets();
+});
+
+budgetTest("sidebar dashboard entry, two registrations and logout stay inside their staged request budgets", async ({ page, acceptance, budget: { recorder, report } }) => {
+  const stamp = randomUUID().slice(0, 8);
+  const planId = randomUUID();
+  acceptance.harness.adminSql(`
+    INSERT INTO app.membership_plans (id, organization_id, name, duration_months, price, currency, is_active)
+    VALUES ('${planId}', '${owner.organizationId}', 'Budget ${stamp}', 1, 100, 'MAD', true);
+  `);
+  await signIn(page, owner);
+  await open(page, "/dashboard/members", "Members");
+  await recorder.settle();
+
+  const sidebar = recorder.mark();
+  await followNavigation(page, "Dashboard");
+  await expect(page.getByRole("heading", { level: 1, name: owner.organizationName! })).toBeVisible();
+  await expect(page.locator(WIDGETS)).toHaveCount(3);
+  const clickToWidgets = recorder.elapsed(sidebar);
+  await recorder.settle();
+  report.record("entry.sidebar", sidebar, { "url.organizationMissing": organizationMissing(page), "ms.clickToWidgets": clickToWidgets });
+
+  const registration = recorder.mark();
+  for (const lastName of ["First", "Second"]) {
+    await open(page, "/dashboard/members/register", "Register a member & collect cash");
+    await page.getByLabel("Site", { exact: true }).selectOption(site.id);
+    await page.getByLabel("Plan", { exact: true }).selectOption(planId);
+    await page.getByLabel("First name", { exact: true }).fill(`Budget${stamp}`);
+    await page.getByLabel("Last name", { exact: true }).fill(lastName);
+    await page.getByRole("button", { name: "Confirm Cash Received" }).click();
+    await expect(page.getByRole("link", { name: "Open the member record" }), `${lastName} registration is confirmed`).toBeVisible();
+    await recorder.settle();
+  }
+  report.record("registration.twice", registration);
+  expect(acceptance.harness.queryRows(`SELECT id FROM app.customers
+    WHERE organization_id = '${owner.organizationId}' AND first_name = 'Budget${stamp}'`), "each registration creates one distinct member").toHaveLength(2);
+
+  const logout = recorder.mark();
+  await signOut(page);
+  await expect(page).toHaveURL(url => url.pathname === "/");
+  await recorder.settle();
+  report.record("logout", logout);
+  report.assertWithinBudgets();
 });
 
 test("important announcements refresh only in the visible tab and return on resume", async ({ page, acceptance, completions }) => {

@@ -16,6 +16,7 @@ export type JourneyWorkerFixtures = {
   activatedActions: readonly string[];
   webApiResponseStatus: HarnessOptions["webApiResponseStatus"];
   webApiResponseCompletion: HarnessOptions["webApiResponseCompletion"];
+  webApiRequestAborted: HarnessOptions["webApiRequestAborted"];
 };
 
 export const test = baseTest.extend<{}, JourneyWorkerFixtures>({
@@ -28,12 +29,14 @@ export const test = baseTest.extend<{}, JourneyWorkerFixtures>({
   activatedActions: [DEFAULT_ACTIVATED_ACTIONS, { option: true, scope: "worker" }],
   webApiResponseStatus: [undefined, { option: true, scope: "worker" }],
   webApiResponseCompletion: [undefined, { option: true, scope: "worker" }],
+  webApiRequestAborted: [undefined, { option: true, scope: "worker" }],
   acceptance: [
-    async ({ activatedActions, webApiResponseStatus, webApiResponseCompletion }, use) => {
+    async ({ activatedActions, webApiResponseStatus, webApiResponseCompletion, webApiRequestAborted }, use) => {
       const acceptance = await startMemberAcceptanceHarness(activatedActions, {
         templatePort: journeyTemplatePort(),
         webApiResponseStatus,
         webApiResponseCompletion,
+        webApiRequestAborted,
       });
       try {
         await use(acceptance);

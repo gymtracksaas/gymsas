@@ -54,7 +54,7 @@ export default defineConfig({
     {
       name: "chromium-member-permissions",
       timeout: 180_000,
-      testMatch: /(?:perf-baseline|owner-journey|authenticated-interactions|admin-directory|member-list|cash-checkout|session-scope)\.spec\.ts/,
+      testMatch: /(?:perf-baseline|owner-journey|authenticated-interactions|admin-directory|member-list|cash-checkout|session-scope|screen-requests)\.spec\.ts/,
       use: { ...devices["Desktop Chrome"] },
     },
     {
