@@ -186,11 +186,7 @@ export function useNotifications(workspace: WorkspaceProjection | null) {
     }
 
     function invalidate() {
-      cancel();
-      synced.current = null;
-      countRequest.current = null;
-      setLapsed(context);
-      arm(true);
+      restart();
     }
 
     function onDelivery(next: AnnouncementDelivery, connectedAt: number | null) {
@@ -239,7 +235,7 @@ export function useNotifications(workspace: WorkspaceProjection | null) {
     active,
     context,
     feed: requested ? current?.feed : undefined,
-    total: summary?.total ?? null,
+    total: lapsed === context ? null : summary?.total ?? null,
     important: lapsed === context ? undefined : summary?.important,
     onOpenChange: (next: boolean) => {
       setResult(previous => previous && { context: previous.context, summary: previous.summary });

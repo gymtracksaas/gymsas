@@ -41,16 +41,19 @@ USING (
     OR (
       (
         SELECT CASE
-          WHEN (NULLIF(pg_catalog.current_setting('request.jwt.claims', true), '')::jsonb -> 'app_metadata' ->> 'gymtrack_credential_generation') ~ '^[1-9][0-9]*$'
+          WHEN pg_catalog.jsonb_typeof(NULLIF(pg_catalog.current_setting('request.jwt.claims', true), '')::jsonb -> 'app_metadata' -> 'gymtrack_credential_generation') = 'number'
+            AND (NULLIF(pg_catalog.current_setting('request.jwt.claims', true), '')::jsonb -> 'app_metadata' ->> 'gymtrack_credential_generation') ~ '^[1-9][0-9]{0,9}$'
+            AND (NULLIF(pg_catalog.current_setting('request.jwt.claims', true), '')::jsonb -> 'app_metadata' ->> 'gymtrack_credential_generation')::bigint <= 2147483647
           THEN (NULLIF(pg_catalog.current_setting('request.jwt.claims', true), '')::jsonb -> 'app_metadata' ->> 'gymtrack_credential_generation')::integer
           ELSE NULL
         END
       ) = credential_generation
       AND (
         SELECT CASE
-          WHEN (NULLIF(pg_catalog.current_setting('request.jwt.claims', true), '')::jsonb ->> 'iat') ~ '^[0-9]+$'
-          THEN (NULLIF(pg_catalog.current_setting('request.jwt.claims', true), '')::jsonb ->> 'iat')::bigint
-          ELSE 0
+          WHEN pg_catalog.jsonb_typeof(NULLIF(pg_catalog.current_setting('request.jwt.claims', true), '')::jsonb -> 'iat') = 'number'
+            AND (NULLIF(pg_catalog.current_setting('request.jwt.claims', true), '')::jsonb ->> 'iat') ~ '^[0-9]{1,18}(\.[0-9]+)?$'
+          THEN (NULLIF(pg_catalog.current_setting('request.jwt.claims', true), '')::jsonb ->> 'iat')::numeric
+          ELSE NULL
         END
       ) > credential_invalid_before_epoch
     )
@@ -443,16 +446,19 @@ BEGIN
               OR (
                 (
                   SELECT CASE
-                    WHEN (NULLIF(pg_catalog.current_setting('request.jwt.claims', true), '')::jsonb -> 'app_metadata' ->> 'gymtrack_credential_generation') ~ '^[1-9][0-9]*$'
+                    WHEN pg_catalog.jsonb_typeof(NULLIF(pg_catalog.current_setting('request.jwt.claims', true), '')::jsonb -> 'app_metadata' -> 'gymtrack_credential_generation') = 'number'
+                      AND (NULLIF(pg_catalog.current_setting('request.jwt.claims', true), '')::jsonb -> 'app_metadata' ->> 'gymtrack_credential_generation') ~ '^[1-9][0-9]{0,9}$'
+                      AND (NULLIF(pg_catalog.current_setting('request.jwt.claims', true), '')::jsonb -> 'app_metadata' ->> 'gymtrack_credential_generation')::bigint <= 2147483647
                     THEN (NULLIF(pg_catalog.current_setting('request.jwt.claims', true), '')::jsonb -> 'app_metadata' ->> 'gymtrack_credential_generation')::integer
                     ELSE NULL
                   END
                 ) = c.credential_generation
                 AND (
                   SELECT CASE
-                    WHEN (NULLIF(pg_catalog.current_setting('request.jwt.claims', true), '')::jsonb ->> 'iat') ~ '^[0-9]+$'
-                    THEN (NULLIF(pg_catalog.current_setting('request.jwt.claims', true), '')::jsonb ->> 'iat')::bigint
-                    ELSE 0
+                    WHEN pg_catalog.jsonb_typeof(NULLIF(pg_catalog.current_setting('request.jwt.claims', true), '')::jsonb -> 'iat') = 'number'
+                      AND (NULLIF(pg_catalog.current_setting('request.jwt.claims', true), '')::jsonb ->> 'iat') ~ '^[0-9]{1,18}(\.[0-9]+)?$'
+                    THEN (NULLIF(pg_catalog.current_setting('request.jwt.claims', true), '')::jsonb ->> 'iat')::numeric
+                    ELSE NULL
                   END
                 ) > c.credential_invalid_before_epoch
               )

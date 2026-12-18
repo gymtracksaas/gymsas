@@ -256,7 +256,7 @@ it('authorizes realtime announcement channels and realtime.messages without SECU
   const canReceive = (
     authUserId: string,
     topic: string,
-    claims: { iat?: number; generation?: number } = {},
+    claims: { iat?: unknown; generation?: unknown } = {},
   ) => admin.begin(async tx => {
     const jwtClaims: Record<string, unknown> = { sub: authUserId };
     if (claims.iat !== undefined) jwtClaims.iat = claims.iat;
@@ -316,6 +316,12 @@ it('authorizes realtime announcement channels and realtime.messages without SECU
   });
   expect(await canReceive(atlasManager, managerTopic, { iat: cutoffEpoch + 10 })).toEqual([]);
   expect(await canReceive(atlasManager, managerTopic, { iat: cutoffEpoch + 10, generation: 2 })).toEqual([]);
+  expect(await canReceive(atlasManager, managerTopic, { iat: cutoffEpoch + 10, generation: '1' })).toEqual([]);
+  expect(await canReceive(atlasManager, managerTopic, { iat: cutoffEpoch + 10, generation: 1.5 })).toEqual([]);
+  expect(await canReceive(atlasManager, managerTopic, { iat: cutoffEpoch + 10, generation: 2147483648 })).toEqual([]);
+  expect(await canReceive(atlasManager, managerTopic, { iat: cutoffEpoch + 10, generation: 999999999999999 })).toEqual([]);
+  expect(await canReceive(atlasManager, managerTopic, { iat: String(cutoffEpoch + 10), generation: 1 })).toEqual([]);
+  expect(await canReceive(atlasManager, managerTopic, { iat: 1e20, generation: 1 })).toEqual([]);
   expect(await canReceive(atlasManager, managerTopic, { iat: cutoffEpoch, generation: 1 })).toEqual([]);
   expect(await canReceive(atlasManager, managerTopic, { iat: cutoffEpoch + 1, generation: 1 })).toEqual([
     { topic: managerTopic, extension: 'broadcast' },
