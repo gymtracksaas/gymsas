@@ -97,6 +97,7 @@ function SessionStaleGate({
   const checkPending = useRef(false);
   const checkInFlight = useRef(false);
   const checkGeneration = useRef(0);
+  const resumeAfterUnmask = useRef(false);
   const masked = stale || returnPending;
 
   useLayoutEffect(() => {
@@ -137,6 +138,7 @@ function SessionStaleGate({
     const root = document.documentElement;
 
     function maskForReload() {
+      resumeAfterUnmask.current = false;
       root.setAttribute(STALE_ATTRIBUTE, "true");
       pendingReload.current = true;
       setReturnPending(true);
@@ -155,6 +157,7 @@ function SessionStaleGate({
       window.location.reload();
     }
     function maskForCheck() {
+      resumeAfterUnmask.current = false;
       root.setAttribute(STALE_ATTRIBUTE, "true");
       checkPending.current = true;
       setReturnPending(true);
@@ -204,8 +207,8 @@ function SessionStaleGate({
       }
       checkPending.current = false;
       setOffline(false);
+      resumeAfterUnmask.current = true;
       setReturnPending(false);
-      window.dispatchEvent(new Event(WORKSPACE_RESUMED_EVENT));
     }
     function onVisibility() {
       if (document.visibilityState === "hidden") {
@@ -268,8 +271,15 @@ function SessionStaleGate({
 
   useLayoutEffect(() => {
     const root = document.documentElement;
-    if (masked || pendingReload.current) root.setAttribute(STALE_ATTRIBUTE, "true");
-    else root.removeAttribute(STALE_ATTRIBUTE);
+    if (masked || pendingReload.current) {
+      root.setAttribute(STALE_ATTRIBUTE, "true");
+      return;
+    }
+    root.removeAttribute(STALE_ATTRIBUTE);
+    if (resumeAfterUnmask.current) {
+      resumeAfterUnmask.current = false;
+      window.dispatchEvent(new Event(WORKSPACE_RESUMED_EVENT));
+    }
   }, [masked]);
 
   useLayoutEffect(() => () => document.documentElement.removeAttribute(STALE_ATTRIBUTE), []);
