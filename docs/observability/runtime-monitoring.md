@@ -39,14 +39,18 @@ web-to-API calls through the harness proxy. Each budget has a `baseline`
 ceiling, the current shipped behavior, and a `target` from the performance
 plan. Tests enforce `baseline` unless a budget sets `enforce: "target"`; set
 `GYMTRACK_REQUEST_BUDGETS=target` to enforce every target. A `null` ceiling
-only records the value, and timing budgets are advisory. Each test attaches
+only records the value, and timing budgets are advisory. A `minimum` applies in
+every stage and fails a journey whose expected overview, sign-in or registration
+requests were not counted, so a broken recorder cannot pass by counting nothing. Each test attaches
 `request-budgets.json` with the conditions, every budget result, missed targets
 and the redacted request labels (method and path with identifiers replaced).
 Statement counts come from the API journey telemetry, so they appear only with
 `GYMTRACK_PERF_JOURNEY=1`; otherwise they are reported as not measured, which
 fails a statement budget under `GYMTRACK_REQUEST_BUDGETS=target`. An
 improvement that lands below a baseline ceiling must switch that budget to
-`enforce: "target"` so the login test keeps rejecting a duplicated context read.
+`enforce: "target"` so the login test keeps rejecting its real duplicated
+context read, an authorized browser request to `/v1/me/context` added inside the
+measured login window.
 
 The revenue ledger is one `/payments?view=ledger` read. The API refuses that
 view to every non-Owner before reading a payment row, so the single request

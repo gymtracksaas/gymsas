@@ -4,7 +4,7 @@ import type { Frame, Page, TestInfo } from "@playwright/test";
 import { test as journeyTest, expect } from "./journey-fixtures.ts";
 import { signIn, signOut } from "./browser-steps.ts";
 import { FIXTURE_PASSWORD } from "./local-auth-server.ts";
-import { JOURNEY_FIXTURES, JOURNEY_SITES, LOCAL_WEB_URL } from "./local-harness.ts";
+import { JOURNEY_FIXTURES, JOURNEY_SITES, LOCAL_API_URL, LOCAL_WEB_URL } from "./local-harness.ts";
 import { BudgetReport, REQUEST_BUDGETS, RequestRecorder, budgetViolations, evaluateBudgets } from "./request-budget.ts";
 
 type Completion = { method: string; path: string; status: number };
@@ -379,7 +379,7 @@ async function fillCredentials(page: Page, password: string): Promise<void> {
   await page.getByLabel("Password", { exact: true }).fill(password);
 }
 
-budgetTest("password login stays inside its staged request budget and a duplicated context read is caught", async ({ page, budget: { recorder, report } }) => {
+budgetTest("password login stays inside its staged request budget and a duplicated context read is caught", async ({ page, acceptance, budget: { recorder, report } }) => {
   await page.goto(`${LOCAL_WEB_URL}/login`);
   await fillCredentials(page, "incorrect-fixture-password");
   await recorder.settle();
@@ -408,17 +408,20 @@ budgetTest("password login stays inside its staged request budget and a duplicat
     ...(authToShell === undefined ? {} : { "ms.authToShell": authToShell }),
   });
 
-  await budgetTest.step("a duplicated context read breaks the login budget", async () => {
-    const observed = recorder.metrics(login, loginMetrics);
-    const duplicated = {
-      ...observed,
-      "api.total": observed["api.total"]! + 1,
-      "api GET /v1/me/context": (observed["api GET /v1/me/context"] ?? 0) + 1,
-    };
+  await budgetTest.step("a deliberately duplicated context read breaks the login budget", async () => {
+    const before = recorder.metrics(login, loginMetrics)["api GET /v1/me/context"] ?? 0;
+    const status = await page.evaluate(async ({ url, token }) => {
+      const response = await fetch(url, { headers: { authorization: `Bearer ${token}` } });
+      return response.status;
+    }, { url: `${LOCAL_API_URL}${CONTEXT}`, token: acceptance.auth.tokenFor(owner) });
+    expect(status, "the deliberate duplicate context read is authorized").toBe(200);
+    await recorder.settle();
+    const duplicated = recorder.metrics(login, loginMetrics);
+    expect(duplicated["api GET /v1/me/context"], "the recorder counts the real duplicate context read").toBe(before + 1);
     for (const stage of [undefined, "target"] as const) {
       expect(
         budgetViolations(evaluateBudgets(duplicated, REQUEST_BUDGETS["login.owner"], stage)),
-        `the ${stage ?? "active"} login budget rejects a second context read; tighten its enforcement if this fails after an improvement`,
+        `the ${stage ?? "active"} login ceiling matches the measured context reads, so one extra read is rejected`,
       ).toContainEqual(expect.stringMatching(/^api GET \/v1\/me\/context: /));
     }
   });

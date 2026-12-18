@@ -14,6 +14,7 @@ export type Budget = {
   metric: string;
   baseline: number | null;
   target: number | null;
+  minimum?: number;
   enforce?: BudgetStage;
   advisory?: true;
 };
@@ -212,10 +213,11 @@ export const REQUEST_BUDGETS = {
   "login.owner": [
     { metric: "api.total", baseline: 3, target: 1 },
     { metric: "api GET /v1/me/context", baseline: 1, target: 0 },
-    { metric: "api GET /dashboard-overview", baseline: 1, target: 1 },
+    { metric: "api GET /dashboard-overview", baseline: 1, target: 1, minimum: 1 },
     { metric: "api GET /announcements/count", baseline: 1, target: 0 },
     { metric: "api.aborted", baseline: 0, target: 0 },
     { metric: "api.failed", baseline: 0, target: 0 },
+    { metric: "auth POST /auth/v1/token?grant_type=password", baseline: 1, target: 1, minimum: 1 },
     { metric: "next.document", baseline: 1, target: 1 },
     { metric: "next.action", baseline: null, target: null },
     { metric: "url.organizationMissing", baseline: 1, target: 0 },
@@ -229,7 +231,7 @@ export const REQUEST_BUDGETS = {
     { metric: "api.total", baseline: 0, target: 0 },
     { metric: "next.document", baseline: 0, target: 0 },
     { metric: "next.action", baseline: 0, target: 0 },
-    { metric: "auth POST /auth/v1/token?grant_type=password", baseline: 1, target: 1 },
+    { metric: "auth POST /auth/v1/token?grant_type=password", baseline: 1, target: 1, minimum: 1 },
   ],
   "idle.visible": [
     { metric: "api.total", baseline: 5, target: 0 },
@@ -260,7 +262,7 @@ export const REQUEST_BUDGETS = {
   ],
   "entry.sidebar": [
     { metric: "api.total", baseline: 1, target: 1 },
-    { metric: "api GET /dashboard-overview", baseline: 1, target: 1 },
+    { metric: "api GET /dashboard-overview", baseline: 1, target: 1, minimum: 1 },
     { metric: "api GET /v1/me/context", baseline: 0, target: 0 },
     { metric: "api GET /announcements/count", baseline: 0, target: 0 },
     { metric: "api.aborted", baseline: 0, target: 0 },
@@ -270,7 +272,7 @@ export const REQUEST_BUDGETS = {
     { metric: "ms.clickToWidgets", baseline: null, target: null, advisory: true },
   ],
   "registration.twice": [
-    { metric: "api POST /members/register-and-collect", baseline: 2, target: 2 },
+    { metric: "api POST /members/register-and-collect", baseline: 2, target: 2, minimum: 2 },
     { metric: "api GET /membership-plans", baseline: 4, target: 1 },
     { metric: "api GET /v1/me/context", baseline: 0, target: 0 },
     { metric: "api.aborted", baseline: 0, target: 0 },
@@ -311,7 +313,8 @@ export function evaluateBudgets(metrics: Metrics, budgets: readonly Budget[], st
     const observed = observedValue(metrics, budget.metric);
     const enforced = stage === "target" ? "target" : budget.enforce ?? "baseline";
     const ceiling = budget.advisory ? null : enforced === "target" ? budget.target : budget.baseline;
-    const within = ceiling === null || (observed !== null && observed <= ceiling);
+    const belowMinimum = budget.minimum !== undefined && (observed === null || observed < budget.minimum);
+    const within = !belowMinimum && (ceiling === null || (observed !== null && observed <= ceiling));
     const targetMet = budget.target === null || observed === null ? null : observed <= budget.target;
     return { ...budget, observed, enforced, ceiling, within, targetMet };
   });
@@ -319,7 +322,8 @@ export function evaluateBudgets(metrics: Metrics, budgets: readonly Budget[], st
 
 export function budgetViolations(results: readonly BudgetResult[]): string[] {
   return results.filter(result => !result.within).map(result =>
-    `${result.metric}: observed ${result.observed ?? "not measured"}, ${result.enforced} ceiling ${result.ceiling}`);
+    `${result.metric}: observed ${result.observed ?? "not measured"}, ${result.enforced} ceiling ${result.ceiling}` +
+    (result.minimum === undefined ? "" : `, minimum ${result.minimum}`));
 }
 
 export class BudgetReport {
