@@ -35,6 +35,7 @@ export function useNotifications(workspace: WorkspaceProjection | null) {
   if (seedKey !== seenSeed) {
     setSeenSeed(seedKey);
     if (seed) {
+      setLapsed(undefined);
       setResult(previous => ({
         context, summary: seed, feed: previous?.context === context ? previous.feed : undefined,
       }));
