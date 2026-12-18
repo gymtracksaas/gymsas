@@ -62,6 +62,8 @@ function unverifiedServerRevision(): undefined {
   return undefined;
 }
 
+const HIDDEN_RELOAD_THRESHOLD_MS = 60_000;
+
 function SessionStaleGate({
   renderedRevision,
   registered,
@@ -87,6 +89,7 @@ function SessionStaleGate({
   const [offline, setOffline] = useState(false);
   const pendingReload = useRef(false);
   const reloadStarted = useRef(false);
+  const hiddenSince = useRef<number | null>(null);
   const retryReturn = useRef<(() => void) | null>(null);
   const masked = stale || returnPending;
 
@@ -138,8 +141,19 @@ function SessionStaleGate({
       window.location.reload();
     }
     function onVisibility() {
-      if (document.visibilityState === "hidden") maskForReload();
-      else if (pendingReload.current) reloadFresh();
+      if (document.visibilityState === "hidden") {
+        hiddenSince.current ??= Date.now();
+        return;
+      }
+      const hiddenMs = hiddenSince.current === null ? 0 : Date.now() - hiddenSince.current;
+      hiddenSince.current = null;
+      if (
+        pendingReload.current ||
+        currentSessionRevision() !== renderedRevisionRef.current ||
+        hiddenMs >= HIDDEN_RELOAD_THRESHOLD_MS
+      ) {
+        reloadFresh();
+      }
     }
     function onPageHide() {
       maskForReload();
@@ -166,7 +180,7 @@ function SessionStaleGate({
     window.addEventListener("popstate", onPopState);
     window.addEventListener("online", onOnline);
     document.addEventListener("visibilitychange", onVisibility);
-    if (document.visibilityState === "hidden") maskForReload();
+    if (document.visibilityState === "hidden") hiddenSince.current ??= Date.now();
     return () => {
       retryReturn.current = null;
       window.removeEventListener("pagehide", onPageHide);

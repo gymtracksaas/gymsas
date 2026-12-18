@@ -2,7 +2,7 @@ import { spawn } from "node:child_process";
 import { createServer, request as sendHttp } from "node:http";
 import { once } from "node:events";
 import { randomUUID } from "node:crypto";
-import { test as baseTest, expect, type BrowserContext } from "@playwright/test";
+import { test as baseTest, expect, type BrowserContext, type Frame } from "@playwright/test";
 import { addMemberControl, membersUrl, signIn, signOut } from "./browser-steps.ts";
 import { JOURNEY_FIXTURES, JOURNEY_SITES, LOCAL_API_URL, LOCAL_WEB_URL, journeyTemplatePort, pgProgram, startMemberAcceptanceHarness, type MemberAcceptanceHarness } from "./local-harness.ts";
 import { FIXTURE_PASSWORD } from "./local-auth-server.ts";
@@ -1152,11 +1152,32 @@ test("WP04 persisted restore stays masked until a fresh online document", async 
 });
 
 test("WP04 tab return reloads with current page permission before revealing members", async ({ page, acceptance }) => {
+  await page.clock.install();
   const actor = JOURNEY_FIXTURES.scopedStaff;
   await signIn(page, actor);
   await page.goto(membersUrl(actor.organizationId));
   const member = page.getByText("Journey Reader", { exact: true });
   await expect(member).toBeVisible();
+  const visibility = (value: "visible" | "hidden") => page.evaluate(state => {
+    Object.defineProperty(document, "visibilityState", { configurable: true, value: state });
+    document.dispatchEvent(new Event("visibilitychange"));
+    return document.documentElement.getAttribute("data-gymtrack-session-stale");
+  }, value);
+
+  let briefNavigations = 0;
+  const countNavigation = (frame: Frame) => {
+    if (frame === page.mainFrame()) briefNavigations++;
+  };
+  page.on("framenavigated", countNavigation);
+  try {
+    expect(await visibility("hidden")).toBeNull();
+    await page.clock.fastForward(5_000);
+    expect(await visibility("visible")).toBeNull();
+    await expect(member).toBeVisible();
+  } finally {
+    page.off("framenavigated", countNavigation);
+  }
+  expect(briefNavigations, "a brief tab switch keeps the page").toBe(0);
 
   let releaseRequest: () => void = () => {};
   const held = new Promise<void>(resolve => { releaseRequest = resolve; });
@@ -1170,17 +1191,10 @@ test("WP04 tab return reloads with current page permission before revealing memb
     const request = page.waitForRequest(req => req.isNavigationRequest() && new URL(req.url()).pathname === "/dashboard/members");
     const response = page.waitForEvent("framenavigated", frame => frame === page.mainFrame());
     try {
-      await page.evaluate(() => {
-        Object.defineProperty(document, "visibilityState", { configurable: true, value: "hidden" });
-        document.dispatchEvent(new Event("visibilitychange"));
-      });
+      await visibility("hidden");
+      await page.clock.fastForward(61_000);
+      expect(await visibility("visible")).toBe("true");
       await expect(member).toBeHidden();
-      const staleOnReturn = await page.evaluate(() => {
-        Object.defineProperty(document, "visibilityState", { configurable: true, value: "visible" });
-        document.dispatchEvent(new Event("visibilitychange"));
-        return document.documentElement.getAttribute("data-gymtrack-session-stale");
-      });
-      expect(staleOnReturn).toBe("true");
       await request;
     } finally {
       releaseRequest();

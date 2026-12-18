@@ -131,12 +131,21 @@ export function useNotifications(workspace: WorkspaceProjection | null) {
       nextRefresh.current = null;
       countRequest.current = null;
       setResult(undefined);
-      if (document.visibilityState === "visible" && authorized()) timer = window.setTimeout(refresh, 0);
+      if (document.visibilityState === "visible" && !document.documentElement.hasAttribute(STALE_ATTRIBUTE) && authorized()) {
+        timer = window.setTimeout(refresh, 0);
+      }
+    }
+
+    function resume() {
+      cancel();
+      if (document.visibilityState !== "visible" || document.documentElement.hasAttribute(STALE_ATTRIBUTE) || !authorized()) return;
+      const delay = !requested && nextRefresh.current ? Math.max(0, nextRefresh.current.at - Date.now()) : 0;
+      timer = window.setTimeout(refresh, delay);
     }
 
     const stopSession = observeSessionRevision(authorized);
     const stopChanges = subscribeAnnouncementChanges(restart);
-    document.addEventListener("visibilitychange", restart);
+    document.addEventListener("visibilitychange", resume);
     const initial = initialSummary();
     if (!requested && initial.summary && initial.key !== seeded.current) {
       seeded.current = initial.key;
@@ -152,7 +161,7 @@ export function useNotifications(workspace: WorkspaceProjection | null) {
       cancel();
       stopSession();
       stopChanges();
-      document.removeEventListener("visibilitychange", restart);
+      document.removeEventListener("visibilitychange", resume);
     };
   }, [organizationId, revision, context, active, requested, attempt, seedKey]);
 
