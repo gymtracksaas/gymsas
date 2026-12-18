@@ -375,7 +375,7 @@ test("direct login during an overview outage keeps workspace access closed witho
     await expect(page.getByRole("heading", { name: "Front desk" })).toHaveCount(0);
     expect(traffic.count(watchedPaths.overview) - overviewBefore, "the authoritative bootstrap is tried once").toBe(1);
     expect(traffic.count(watchedPaths.context) - contextBefore, "an outage never falls back to a context read").toBe(0);
-    expect(traffic.count(watchedPaths.onboarding) - onboardingBefore).toBe(0);
+    expect(traffic.count(watchedPaths.onboarding) - onboardingBefore, "the outage verifies onboarding once").toBe(1);
     expect(widgets.map(path => traffic.count(path))).toEqual(widgetCounts);
     expect(new URL(page.url()).searchParams.has("organization"), "an unverified entry is never canonicalized").toBe(false);
   } finally {

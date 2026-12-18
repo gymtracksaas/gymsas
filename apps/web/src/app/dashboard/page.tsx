@@ -12,8 +12,10 @@ import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
 import {
   getWorkspaceBootstrap,
+  getWorkspaceOutageBootstrap,
   isSessionInvalidated,
   SESSION_INVALIDATED_REAUTH_PATH,
+  type WorkspaceBootstrap,
 } from "@/lib/api/workspace-bootstrap";
 import { APP_EYEBROW, serviceProblemState } from "@/lib/ui/presentation";
 import { dashboardViewFor } from "@/lib/ui/staff-shell";
@@ -122,7 +124,8 @@ async function renderDirectLogin(params: DashboardSearchParams) {
     decision.resolve(null);
     if (!opened.ok && opened.failure === "route") redirect(DASHBOARD_ENTRY_PATHS[opened.route]);
     if (!opened.ok && opened.failure === "unavailable") {
-      return <DirectLoginInvitation fallback={<DashboardLoading />}>{dashboardUnavailableScreen()}</DirectLoginInvitation>;
+      const outage = await getWorkspaceOutageBootstrap();
+      if (outage.kind !== "ready") return nonReadyWorkspace(outage, true);
     }
     return await renderWorkspace(params, true, null);
   } finally {
@@ -148,6 +151,18 @@ function dashboardUnavailableScreen() {
   );
 }
 
+function nonReadyWorkspace(result: Exclude<WorkspaceBootstrap, { kind: "ready" }>, directLogin: boolean) {
+  if (isSessionInvalidated(result)) redirect(SESSION_INVALIDATED_REAUTH_PATH);
+  if (result.kind === "unauthenticated") redirect("/login");
+  if (result.kind === "denied") redirect("/no-access");
+  if (result.kind === "credential_required") redirect("/start");
+  if (result.kind === "first_site_required") redirect("/onboarding/first-site");
+  const unavailable = dashboardUnavailableScreen();
+  return directLogin && result.onboardingVerified ? (
+    <DirectLoginInvitation fallback={<DashboardLoading />}>{unavailable}</DirectLoginInvitation>
+  ) : unavailable;
+}
+
 async function renderWorkspace(
   params: DashboardSearchParams,
   directLogin: boolean,
@@ -161,17 +176,7 @@ async function renderWorkspace(
   } | null,
 ) {
   const result = await getWorkspaceBootstrap(directLogin);
-  if (result.kind !== "ready") {
-    if (isSessionInvalidated(result)) redirect(SESSION_INVALIDATED_REAUTH_PATH);
-    if (result.kind === "unauthenticated") redirect("/login");
-    if (result.kind === "denied") redirect("/no-access");
-    if (result.kind === "credential_required") redirect("/start");
-    if (result.kind === "first_site_required") redirect("/onboarding/first-site");
-    const unavailable = dashboardUnavailableScreen();
-    return directLogin && result.onboardingVerified ? (
-      <DirectLoginInvitation fallback={<DashboardLoading />}>{unavailable}</DirectLoginInvitation>
-    ) : unavailable;
-  }
+  if (result.kind !== "ready") return nonReadyWorkspace(result, directLogin);
 
   if (directLogin) {
     const destination = directLoginRedirect(toStartRoutingContext({ ok: true, context: result.context }));

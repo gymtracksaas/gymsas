@@ -549,9 +549,11 @@ The Caisse stream sends `application/x-ndjson` with `private, no-store, no-trans
   the invitation gate. Once the gate passes, the browser replaces the entry
   address with `/dashboard?organization=<verified id>` through the router's
   `history.replaceState`, so a hard reload keeps the selection without a
-  second navigation. An outage shows the unavailable state without a context
-  retry; a refusal or an unusable frame falls back to the context bootstrap,
-  which keeps the session, credential and onboarding redirects.
+  second navigation. An outage makes no context retry and reads credential
+  onboarding once, which keeps the session, credential and first-site redirects
+  and shows the unavailable state behind the invitation gate only when
+  onboarding was verified; a refusal or an unusable frame falls back to the
+  context bootstrap, which keeps the same redirects.
   For a scoped `/dashboard?organization=<uuid>` the page opens only this
   stream and renders from that frame unless it is an Owner's provisioning
   organization, so the scoped Dashboard needs no `GET /v1/me/context` or

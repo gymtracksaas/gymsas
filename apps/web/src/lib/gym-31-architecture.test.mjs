@@ -537,6 +537,7 @@ test("password login uses a fresh document and keeps invitations on /start", () 
   assert.match(page, /if \(directLogin && params\.organization === undefined\) return renderDirectLogin\(params\)/);
   assert.match(page, /loadDashboardOverview\(null, null, decision\.promise\)/);
   assert.match(page, /redirect\(DASHBOARD_ENTRY_PATHS\[opened\.route\]\)/);
+  assert.match(page, /await getWorkspaceOutageBootstrap\(\)/);
   assert.match(page, /<DirectLoginCanonicalUrl organizationId=\{organization\.id\} \/>/);
 });
 
