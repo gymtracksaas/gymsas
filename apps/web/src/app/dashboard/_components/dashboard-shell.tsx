@@ -328,7 +328,7 @@ export function DashboardShellProvider({ children }: { children: ReactNode }) {
     ? { sessionRevision: viewDataRevision, organizationId: viewDataOrganization.toLowerCase(), accessFingerprint: viewDataFingerprint }
     : null, [viewDataFingerprint, viewDataOrganization, viewDataRevision]);
   const resetViewData = useCallback(() => viewData.reset(), [viewData]);
-  useEffect(() => {
+  useLayoutEffect(() => {
     resetViewData();
   }, [resetViewData, viewDataScope]);
 
