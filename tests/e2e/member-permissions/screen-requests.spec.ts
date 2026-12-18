@@ -484,6 +484,7 @@ budgetTest("password login stays inside its staged request budget and a duplicat
     const before = recorder.metrics(login, loginMetrics)["api GET /v1/me/context"] ?? 0;
     const status = await page.evaluate(async ({ url, token }) => {
       const response = await fetch(url, { headers: { authorization: `Bearer ${token}` } });
+      await response.arrayBuffer();
       return response.status;
     }, { url: `${LOCAL_API_URL}${CONTEXT}`, token: acceptance.auth.tokenFor(owner) });
     expect(status, "the deliberate duplicate context read is authorized").toBe(200);

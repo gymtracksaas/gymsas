@@ -102,6 +102,7 @@ function SessionStaleGate({
   const checkInFlight = useRef(false);
   const checkGeneration = useRef(0);
   const resumeAfterUnmask = useRef(false);
+  const leaving = useRef(false);
   const masked = stale || returnPending;
 
   useLayoutEffect(() => {
@@ -121,11 +122,29 @@ function SessionStaleGate({
       return;
     }
     onProtectedStateLost();
-    if (!navigator.onLine) return;
+    if (!navigator.onLine || leaving.current) return;
     if (requested.current === cookieRevision) return;
     requested.current = cookieRevision;
     router.refresh();
   }, [stale, cookieRevision, router, onProtectedStateLost]);
+
+  useEffect(() => {
+    function onSubmit(event: SubmitEvent) {
+      const form = event.target;
+      if (!event.defaultPrevented && form instanceof HTMLFormElement && form.getAttribute("action") === "/logout") {
+        leaving.current = true;
+      }
+    }
+    function onPageShow() {
+      leaving.current = false;
+    }
+    document.addEventListener("submit", onSubmit);
+    window.addEventListener("pageshow", onPageShow);
+    return () => {
+      document.removeEventListener("submit", onSubmit);
+      window.removeEventListener("pageshow", onPageShow);
+    };
+  }, []);
 
   useEffect(() => {
     if (!stale) return;
