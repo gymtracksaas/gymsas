@@ -3,7 +3,7 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { currentSessionRevision, observeSessionRevision } from "@/lib/auth/session-revision";
 import { createBrowserSupabaseClient } from "@/lib/supabase/client";
-import { createAnnouncementRealtimeManager, type AnnouncementDelivery, type StatusListener } from "./realtime-manager";
+import { createAnnouncementRealtimeManager, type AnnouncementDelivery, type StatusListener } from "./realtime-manager.ts";
 
 export type { AnnouncementDelivery };
 

@@ -868,7 +868,7 @@ function validateDashboardResult(
   const mismatches: string[] = [];
   const merged = Object.assign({}, ...value.sections) as Record<string, unknown>;
   const keys = value.sections.flatMap((section) => Object.keys(section));
-  if (keys.join() !== 'upcoming,expired,summary') mismatches.push(`dashboard sections expected upcoming,expired,summary got ${keys.join()}`);
+  if (keys.join() !== 'workspace,upcoming,expired,summary') mismatches.push(`dashboard sections expected workspace,upcoming,expired,summary got ${keys.join()}`);
   if (merged.upcoming == null) mismatches.push('dashboard upcoming null');
   if (merged.expired == null) mismatches.push('dashboard expired null');
   if (merged.summary == null) mismatches.push('dashboard summary null');

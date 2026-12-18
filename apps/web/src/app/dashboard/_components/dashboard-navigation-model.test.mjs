@@ -92,6 +92,15 @@ test("same-organization re-registration can preserve the sidebar without ignorin
 });
 
 test("workspace equality keeps a received expiry within tolerance and adopts a changed one", () => {
+  const projection = {
+    organizationId: ORGANIZATION,
+    organizationName: "Gym Track",
+    role: "owner",
+    customRoleName: undefined,
+    signedInEmail: "owner@example.test",
+    organizationCount: 1,
+    showSwitchOrganization: false,
+  };
   const important = { id: "a", priority: "important", title: "T", body: "B", publishedAt: "2026-12-17T08:00:00Z" };
   const summary = { total: 2, important, refreshAfterMs: 60_000 };
   const first = { ...projection, announcementSummary: receivedAnnouncementSummary(summary, 1_000_000) };

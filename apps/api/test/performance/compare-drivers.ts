@@ -203,7 +203,7 @@ function services(database: DatabaseService, base: Databases, close: () => Promi
           sections.push(section);
           return Promise.resolve();
         });
-      if (sections.length !== 3) throw new Error('Incomplete owner dashboard');
+      if (sections.length !== 4) throw new Error('Incomplete owner dashboard');
       return sections;
     },
     async close() {
