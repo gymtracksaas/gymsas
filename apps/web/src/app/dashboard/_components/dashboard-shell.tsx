@@ -202,7 +202,11 @@ function SessionStaleGate({
         return;
       }
       const sameRevision = currentSessionRevision() === revision && renderedRevisionRef.current === revision;
-      const outcome = accessCheckOutcome(result, expected, sameRevision);
+      const outcome = accessCheckOutcome(
+        result,
+        { organizationId: expected.organizationId, accessFingerprint: expected.accessFingerprint },
+        sameRevision,
+      );
       if (outcome === "retry") {
         setOffline(!navigator.onLine);
         return;
