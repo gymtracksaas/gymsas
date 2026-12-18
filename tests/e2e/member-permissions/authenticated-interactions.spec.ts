@@ -242,11 +242,17 @@ test("closing the announcement bell reuses a count request already in flight", a
 test("an announcement change hint from another tab refreshes the badge of every tab on the same browser", async ({ page, context, traffic }) => {
   const owner = JOURNEY_FIXTURES.owner;
   const countPath = watchedPaths.announcements;
+  const entryCounts = traffic.count(countPath);
   traffic.responses.set(countPath, { status: 200, body: { total: 7, importantAnnouncement: null } });
   const second = await context.newPage();
   try {
     await signIn(page, owner);
     await second.goto(membersUrl(owner.organizationId));
+    await expect(page.getByRole("button", { name: "Notifications", exact: true })).toBeVisible();
+    await expect(second.getByRole("button", { name: "Notifications", exact: true })).toBeVisible();
+    expect(traffic.count(countPath)).toBe(entryCounts);
+    await page.evaluate(() => window.dispatchEvent(new Event("gymtrack:announcements-changed")));
+    await second.evaluate(() => window.dispatchEvent(new Event("gymtrack:announcements-changed")));
     await expect(page.getByRole("button", { name: "Notifications (7)", exact: true })).toBeVisible();
     await expect(second.getByRole("button", { name: "Notifications (7)", exact: true })).toBeVisible();
     const before = traffic.count(countPath);
