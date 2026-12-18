@@ -313,7 +313,7 @@ it('keeps identity transaction-local across tenants sharing one runtime connecti
     const [identity] = await tx.execute<{ pid: number; actor: string | null; periods: string[] }>(sql`
       SELECT pg_backend_pid() AS pid,
         NULLIF(current_setting('gymtrack.auth_user_id', true), '') AS actor,
-        ARRAY(SELECT id::text FROM app.membership_periods ORDER BY id) AS periods
+        to_jsonb(ARRAY(SELECT id::text FROM app.membership_periods ORDER BY id)) AS periods
     `);
     return identity;
   });

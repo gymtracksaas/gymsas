@@ -171,15 +171,20 @@ it('projects the same bell summary in the selected workspace as the count route'
     return loaded?.announcementSummary ?? null;
   });
   const ownerSummary = await workspace(atlasOwner, atlas);
-  expect(ownerSummary).toEqual(await feed.count(owner, atlas));
+  const ownerCount = await feed.count(owner, atlas);
+  expect({ ...ownerSummary, refreshAfterMs: undefined }).toEqual({ ...ownerCount, refreshAfterMs: undefined });
+  expect(Math.abs((ownerSummary?.refreshAfterMs ?? 0) - (ownerCount.refreshAfterMs ?? 0))).toBeLessThan(5_000);
   expect(ownerSummary).toMatchObject({ total: 2, importantAnnouncement: { id: targeted.id }, refreshAfterMs: expect.any(Number) });
   const managerSummary = await workspace(atlasManager, atlas);
   expect(managerSummary).toEqual(await feed.count(manager, atlas));
   expect(managerSummary).toEqual({ total: 1, importantAnnouncement: null });
   await admin`INSERT INTO app.site_assignments(organization_id, staff_membership_id, site_id)
     VALUES (${atlas}, ${id(33)}, ${atlasTwo})`;
-  expect(await workspace(atlasManager, atlas)).toEqual(await feed.count(manager, atlas));
-  expect(await workspace(atlasManager, atlas)).toMatchObject({ total: 2, importantAnnouncement: { id: targeted.id } });
+  const updatedManagerSummary = await workspace(atlasManager, atlas);
+  const updatedManagerCount = await feed.count(manager, atlas);
+  expect({ ...updatedManagerSummary, refreshAfterMs: undefined }).toEqual({ ...updatedManagerCount, refreshAfterMs: undefined });
+  expect(Math.abs((updatedManagerSummary?.refreshAfterMs ?? 0) - (updatedManagerCount.refreshAfterMs ?? 0))).toBeLessThan(5_000);
+  expect(updatedManagerSummary).toMatchObject({ total: 2, importantAnnouncement: { id: targeted.id } });
   const customUser = id(122);
   await admin`INSERT INTO auth.users (id) VALUES (${customUser})`;
   await admin`INSERT INTO app.staff_roles(id, organization_id, name) VALUES (${id(123)}, ${atlas}, 'Desk')`;

@@ -33,6 +33,7 @@ import { CustomerDomainError } from '../src/customer-domain/errors/customer-doma
 import { RenewalService } from '../src/membership-deadlines/renewal.service.js';
 import {
   customerFixture,
+  holdPoolSlots,
   id,
   startCustomerPostgres,
   type CustomerPostgresHarness,
@@ -556,10 +557,8 @@ function overviewSections(text: string): Record<string, unknown> {
 
 describe('dashboard overview', () => {
   beforeEach(async ({ onTestFinished }) => {
-    for (let slot = 1; slot < RUNTIME_DATABASE_CLIENT_OPTIONS.max; slot += 1) {
-      const reserved = await database.db.$client.reserve();
-      onTestFinished(() => reserved.release());
-    }
+    const release = await holdPoolSlots(database, RUNTIME_DATABASE_CLIENT_OPTIONS.max - 1);
+    onTestFinished(release);
   });
 
   function deferred<T>() {
@@ -760,7 +759,7 @@ describe('dashboard overview', () => {
           serverResponse.emit('drain');
           const result = await request as { status: number; text: string };
           expect(result).toMatchObject({ status: 200 });
-          expect(Object.keys(overviewSections(result.text))).toEqual(['upcoming', 'expired', 'summary']);
+          expect(Object.keys(overviewSections(result.text))).toEqual(['workspace', 'upcoming', 'expired', 'summary']);
         } else {
           if (outcome === 'disconnect') serverResponse.destroy();
           expect(await request).toMatchObject({ code: 'ECONNRESET' });
@@ -818,7 +817,7 @@ describe('dashboard overview', () => {
     try {
       const overview = await api(app, 'owner').get('/dashboard-overview').expect(200).expect('Content-Type', /application\/x-ndjson/);
       const sections = overviewSections(overview.text);
-      expect(Object.keys(sections)).toEqual(['upcoming', 'expired', 'summary']);
+      expect(Object.keys(sections)).toEqual(['workspace', 'upcoming', 'expired', 'summary']);
       expect(tx).toHaveBeenCalledOnce();
       for (const view of ['upcoming', 'expired'] as const) {
         const page = await api(app, 'owner').get(`/membership-deadlines?view=${view}&limit=6`).expect(200);
@@ -2056,10 +2055,8 @@ describe('issue 149 Caisse date-filter incident contract', () => {
     { route: 'ledger', path: () => ledgerPath({}), table: 'app.payments', items: 12 },
     { route: 'deadlines', path: () => '/membership-deadlines?view=expired', table: 'app.membership_periods', items: undefined },
   ])('rolls back a $route read blocked past its lock budget and serves another tenant on the same backend', async ({ path, table, items }, { onTestFinished }) => {
-    for (let slot = 1; slot < RUNTIME_DATABASE_CLIENT_OPTIONS.max; slot += 1) {
-      const reserved = await database.db.$client.reserve();
-      onTestFinished(() => reserved.release());
-    }
+    const releaseSlots = await holdPoolSlots(database, RUNTIME_DATABASE_CLIENT_OPTIONS.max - 1);
+    onTestFinished(releaseSlots);
     const backend = async () => {
       const [state] = await database.db.execute<{ pid: number; identity: string | null; statement: string }>(sql`
         SELECT pg_backend_pid() AS pid,

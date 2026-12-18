@@ -19,6 +19,7 @@ import { OwnerInvitationsService } from '../src/owner-invitations/owner-invitati
 import { OwnerInvitationAcceptanceService } from '../src/owner-invitations/owner-invitation-acceptance.service.js';
 import { CurrentAuthAccountService } from '../src/owner-invitations/current-auth-account.service.js';
 import { acquireOrganizationMutex } from '../src/admin-provisioning/organization-write-lock.js';
+import { holdPoolSlots } from './support/customer-postgres-harness.js';
 
 const socket = process.env.GYMTRACK_TEST_DATABASE_SOCKET;
 if (!socket?.startsWith('/tmp/gymtrack-rls.')) {
@@ -1500,10 +1501,8 @@ it('denies a revoked Platform Admin with a still-valid authenticated identity', 
 });
 
 it('missing identity denies all four tables, including after sequential requests on the same connection', async ({ onTestFinished }) => {
-  for (let slot = 1; slot < RUNTIME_DATABASE_CLIENT_OPTIONS.max; slot += 1) {
-    const reserved = await database.db.$client.reserve();
-    onTestFinished(() => reserved.release());
-  }
+  const releaseSlots = await holdPoolSlots(database, RUNTIME_DATABASE_CLIENT_OPTIONS.max - 1);
+  onTestFinished(releaseSlots);
   const pids: unknown[] = [];
   for (const user of [owner, rifOwner]) {
     await database.withIdentity(user, async (tx) => {

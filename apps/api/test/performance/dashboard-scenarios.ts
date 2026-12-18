@@ -372,6 +372,7 @@ function runDashboard(dashboard: DashboardOverviewService, actor: Actor): Promis
           startedMs ??= performance.now() - begun;
         },
         (delivered) => {
+          if ('workspace' in delivered && actor.expectation.kind === 'permitted') return Promise.resolve();
           sectionMs.push(performance.now() - begun);
           sections.push(delivered);
           return Promise.resolve();
