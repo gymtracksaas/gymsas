@@ -87,17 +87,6 @@ export async function resolveScope(
   return scope;
 }
 
-/**
- * Resolve live scope and the public selected workspace in one statement, for a
- * path that needs both before any business read (the Dashboard Overview).
- *
- * The scope columns and membership predicate are the exact ones
- * `resolveScope` uses, and the workspace columns are the exact
- * selected-workspace projection, so both decisions come from one snapshot and
- * keep their separate evaluators. Scope-only reads keep `resolveScope`, and a
- * read whose completion snapshot must follow its business read keeps loading
- * the workspace afterwards.
- */
 export async function resolveScopeWithWorkspace(
   tx: DatabaseTransaction,
   user: AuthenticatedUser,
