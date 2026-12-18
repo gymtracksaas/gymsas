@@ -503,7 +503,12 @@ The Caisse stream sends `application/x-ndjson` with `private, no-store, no-trans
   statement timeout and settles before the connection is reused. Public errors
   keep the existing mapping: a failure before the gate decision stays
   `503 CREDENTIAL_STATUS_UNAVAILABLE` and later failures use the customer
-  database classification. Every web caller uses the 10-second server API
+  database classification, which `GET /v1/me/context` now shares through
+  `CustomerDomainExceptionFilter`: a statement timeout (`57014` with the
+  statement-timeout message, never a user cancellation), lock timeout,
+  connect timeout or exhausted read budget returns
+  `503 SERVICE_UNAVAILABLE` with `Cache-Control: private, no-store` instead of
+  an unhandled 500. Every web caller uses the 10-second server API
   timeout, so the API budget ends first. Writes, exports and renewal keep their
   own policies; the pool size is unchanged.
 - **`POST /v1/me/password-change/resume`** takes `{}` and returns

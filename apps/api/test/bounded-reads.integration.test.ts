@@ -78,7 +78,7 @@ describe('bounded route reads', () => {
     { path: '/staff', table: 'app.staff_roles', next: '/members' },
     { path: `/staff/${id(32)}`, table: 'app.staff_roles', next: '/members' },
     { path: '/v1/me/context', table: 'app.organizations', next: '/v1/me/context', body: { code: 'CREDENTIAL_STATUS_UNAVAILABLE' } },
-    { path: '/v1/me/context', table: 'app.organization_cash_settings', next: '/v1/me/context', status: 500, body: { message: 'Internal server error' } },
+    { path: '/v1/me/context', table: 'app.organization_cash_settings', next: '/v1/me/context' },
   ])('rolls back $path blocked on $table past its lock budget and serves another tenant on the same backend', async ({ path, table, next, status = 503, body = { code: 'SERVICE_UNAVAILABLE' } }) => {
     const initial = await backend();
     const metrics: string[] = [];

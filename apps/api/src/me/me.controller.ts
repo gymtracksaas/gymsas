@@ -1,4 +1,3 @@
-import { CredentialGateReadFilter } from '../auth/credential-gate-read.filter.js';
 import { Controller, Get, Header, Res, UseFilters, UseGuards } from '@nestjs/common';
 import type { Response } from 'express';
 
@@ -6,6 +5,7 @@ import { SupabaseJwtGuard } from '../auth/supabase-jwt.guard.js';
 import type { AuthenticatedUser } from '../auth/auth-user.js';
 import { CredentialGateExempt } from '../auth/credential-gate.decorator.js';
 import { CurrentUser } from '../auth/current-user.decorator.js';
+import { CustomerDomainExceptionFilter } from '../customer-domain/errors/customer-domain.filter.js';
 
 import type {
   MeContextResponse,
@@ -20,7 +20,7 @@ export class MeController {
 
   @Get('context')
   @CredentialGateExempt()
-  @UseFilters(CredentialGateReadFilter)
+  @UseFilters(CustomerDomainExceptionFilter)
   @Header('Cache-Control', 'private, no-store')
   getContext(
     @CurrentUser() user: AuthenticatedUser,

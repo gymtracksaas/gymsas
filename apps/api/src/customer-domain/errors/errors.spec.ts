@@ -13,6 +13,7 @@ import {
   translateCustomerDatabaseError,
 } from './database-errors.js';
 import { credentialGateReadDenial, credentialStatusUnavailable } from '../../auth/credential-gate.service.js';
+import { ReadBudgetExhausted, ReadDeadlineExceeded } from '../../database/read-budget.js';
 
 describe('safe domain errors and cache', () => {
   it('masks a credential gate denial with the generic code for its status', () => {
@@ -102,6 +103,7 @@ describe('safe domain errors and cache', () => {
       '57P02',
       '57P03',
       'ECONNREFUSED',
+      'CONNECT_TIMEOUT',
       'ETIMEDOUT',
       'EMAXCONNSESSION',
       'EPIPE',
@@ -109,6 +111,20 @@ describe('safe domain errors and cache', () => {
       'ENOTFOUND',
     ])('maps recognized pool or connectivity failure %s to service unavailable', (code) => {
       expect(classifyCustomerDatabaseError({ code })).toBe('transient');
+    });
+    it('maps statement and read-budget timeouts to service unavailable but keeps a user cancellation internal', () => {
+      const timeout = new Error('Failed query', {
+        cause: Object.assign(new Error('canceling statement due to statement timeout'), { code: '57014' }),
+      });
+      const cancelled = new Error('Failed query', {
+        cause: Object.assign(new Error('canceling statement due to user request'), { code: '57014' }),
+      });
+      expect(classifyCustomerDatabaseError(timeout)).toBe('transient');
+      expect(translateCustomerDatabaseError(timeout).getResponse()).toMatchObject({ statusCode: 503, code: 'SERVICE_UNAVAILABLE' });
+      expect(classifyCustomerDatabaseError(cancelled)).toBe('internal');
+      expect(classifyCustomerDatabaseError({ code: '57014' })).toBe('internal');
+      expect(classifyCustomerDatabaseError(new ReadBudgetExhausted())).toBe('transient');
+      expect(classifyCustomerDatabaseError(new ReadDeadlineExceeded())).toBe('transient');
     });
     it('keeps an RLS or grant denial forbidden', () => {
       expect(classifyCustomerDatabaseError({ code: '42501' })).toBe('forbidden');

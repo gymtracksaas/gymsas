@@ -1,6 +1,7 @@
 import { CustomerDomainError } from './customer-domain.error.js';
 import { CredentialGateReadException } from '../../auth/credential-gate.service.js';
 import { attachSanitizedErrorMetadata } from '../../telemetry/telemetry.errors.js';
+import { isDatabaseTimeout } from '../../telemetry/telemetry.database.js';
 
 export type CustomerDatabaseFailure =
   | 'business-conflict'
@@ -62,6 +63,7 @@ const TRANSIENT_CODES = new Set([
   '57P02', // crash_shutdown
   '57P03', // cannot_connect_now
   'ECONNREFUSED',
+  'CONNECT_TIMEOUT',
   'ETIMEDOUT',
   'EMAXCONNSESSION',
   'EPIPE',
@@ -114,7 +116,7 @@ export function classifyCustomerDatabaseError(
     // as a recognized connectivity failure.
     if (TRANSIENT_CODES.has(code) || code.startsWith('08')) return 'transient';
   }
-  return 'internal';
+  return isDatabaseTimeout(error) ? 'transient' : 'internal';
 }
 
 export function translateCustomerDatabaseError(
