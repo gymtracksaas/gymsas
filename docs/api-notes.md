@@ -308,6 +308,18 @@ The Caisse stream sends `application/x-ndjson` with `private, no-store, no-trans
 - Cash-summary cost, measured locally with the dashboard profiles of
   `pnpm perf:database` (disposable PostgreSQL 17, 2 vCPU, service level only,
   20 warm requests per actor, so p95 is not the maximum). The `summaryRows`
+  Production still runs `summaryRows`. `singlePassSummaryRows` (#214
+  candidate C) keeps the same table references and windows but folds the
+  in-window receipts, their reversals and late reversals of older payments into
+  one event set aggregated in a single pass, instead of a materialized
+  three-branch union that joins the in-window receipts to the reversals twice.
+  A receipt with any reversal never counts as cash, and a reversal counts only
+  when made inside the window. It does not reduce the RLS-protected table
+  references, which dominate planning. Same-snapshot parity tests compare both,
+  and `pnpm perf:database` reports it as `summary.owner.single_pass` beside
+  `summary.owner`, including its plan. Switch the caller only on measured
+  evidence; a static invoker function (candidate B) needs its own migration and
+  benchmark.
   statement spends 98 to 121 ms planning on every profile, from 4 to 100,000
   payments. Execution grows with the rows read through the
   `payments_staff_select` policy: Owner 7 ms (4 payments), 24 ms (10,000, 20%

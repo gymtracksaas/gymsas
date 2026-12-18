@@ -1,7 +1,10 @@
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 
+import { CredentialGateService } from '../src/auth/credential-gate.service.js';
 import { RbacRolloutState } from '../src/authorization/rbac-rollout.js';
-import { FinancialReadService } from '../src/payments/financial-read.service.js';
+import { resolveScope } from '../src/customer-domain/scope/customer-scope.js';
+import { FinancialReadService, singlePassSummaryRows, summaryRows } from '../src/payments/financial-read.service.js';
+import { bindStaffAdminScope } from '../src/staff/staff-scope.js';
 import {
   customerFixture,
   id,
@@ -76,5 +79,22 @@ describe('cash summary over historical payments', () => {
       ]),
     );
     expect(summary.assistants).toHaveLength(2);
+  });
+});
+
+describe('cash summary candidate parity over history', () => {
+  it.each([
+    ['the Owner', atlasOwner],
+    ['the assigned Manager', atlasManager],
+  ])('keeps zero historical groups and late reversals identical to the legacy rows for %s', async (_name, actor) => {
+    const { legacy, candidate } = await new CredentialGateService(harness.database).withAllowedIdentityRead({ id: actor }, async (tx) => {
+      const scope = await resolveScope(tx, actor, atlas);
+      if (scope.role === 'owner') await bindStaffAdminScope(tx, scope);
+      return { legacy: await summaryRows(tx, scope), candidate: await singlePassSummaryRows(tx, scope) };
+    }, undefined, 'repeatable read');
+    const order = (rows: typeof legacy) => [...rows].sort((left, right) =>
+      `${left.siteId}:${left.authUserId}`.localeCompare(`${right.siteId}:${right.authUserId}`));
+
+    expect(order(candidate)).toEqual(order(legacy));
   });
 });

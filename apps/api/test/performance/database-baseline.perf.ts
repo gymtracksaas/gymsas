@@ -33,11 +33,14 @@ import { loadLedgerOracle } from './ledger-oracle.js';
 import { compactPlan, deterministicId, hostState, roundMs, summary } from './perf-stats.js';
 
 import type { AuthenticatedUser } from '../../src/auth/auth-user.js';
+import { CredentialGateService } from '../../src/auth/credential-gate.service.js';
 import { RbacRolloutState } from '../../src/authorization/rbac-rollout.js';
+import { resolveScope } from '../../src/customer-domain/scope/customer-scope.js';
 import type { DatabaseService } from '../../src/database/database.service.js';
 import { RegisterAndCollectService } from '../../src/members/register-and-collect.service.js';
 import { newVerifier } from '../../src/payments/cash-code.js';
-import { FinancialReadService } from '../../src/payments/financial-read.service.js';
+import { FinancialReadService, singlePassSummaryRows } from '../../src/payments/financial-read.service.js';
+import { bindStaffAdminScope } from '../../src/staff/staff-scope.js';
 import { setActiveTelemetryRuntime, type TelemetryRuntime } from '../../src/telemetry/telemetry.runtime.js';
 import { customerFixture, id, startCustomerPostgres, type CustomerPostgresHarness } from '../support/customer-postgres-harness.js';
 
@@ -54,11 +57,21 @@ const firstPeriodId = deterministicId('perf-period:1');
 const anchorFrom30 = anchorDate(anchor, -30);
 const anchorTo10 = anchorDate(anchor, -10);
 
-type Scenario = { name: string; note: string; run: (service: FinancialReadService) => Promise<unknown> };
+type Scenario = { name: string; note: string; run: (service: FinancialReadService, database: DatabaseService) => Promise<unknown> };
+
+function singlePassOwnerSummary(database: DatabaseService) {
+  return new CredentialGateService(database).withAllowedIdentityRead(owner, async (tx) => {
+    const scope = await resolveScope(tx, owner.id, atlas);
+    await bindStaffAdminScope(tx, scope);
+    return singlePassSummaryRows(tx, scope);
+  }, undefined, undefined, 'heavy');
+}
 
 const scenarios: Scenario[] = [
   { name: 'summary.owner', note: 'recent receipts plus historical zero groups for every collector/site pair',
     run: (service) => service.summary(owner, atlas) },
+  { name: 'summary.owner.single_pass', note: 'candidate single-pass summary rows over the same gated read, for base-versus-candidate comparison',
+    run: (_service, database) => singlePassOwnerSummary(database) },
   { name: 'ledger.owner.first_page', note: 'recorded_at desc, id tie-breaker, 25 rows',
     run: (service) => service.payments(owner, atlas, { limit: 25, offset: 0 }) },
   { name: 'ledger.owner.deep_page', note: 'offset 5000, same order and filters',
@@ -149,7 +162,7 @@ async function measureCold(harness: CustomerPostgresHarness) {
     try {
       const service = new FinancialReadService(database, RbacRolloutState.disabled());
       const started = performance.now();
-      await scenario.run(service);
+      await scenario.run(service, database);
       const counted = counter.take();
       measurements[scenario.name] = {
         cold_ms: roundMs(performance.now() - started),
@@ -171,7 +184,7 @@ async function measureWarm(harness: CustomerPostgresHarness) {
   const measurements: Record<string, unknown> = {};
   try {
     for (const scenario of scenarios) {
-      for (let run = 0; run < scale.warmupRuns; run += 1) await scenario.run(service);
+      for (let run = 0; run < scale.warmupRuns; run += 1) await scenario.run(service, harness.database);
       counter.take();
       const wall: number[] = [];
       const phases: Record<Phase, number[]> = { admission: [], acquire: [], finish: [] };
@@ -179,7 +192,7 @@ async function measureWarm(harness: CustomerPostgresHarness) {
       let transactions = 0;
       for (let run = 0; run < scale.warmRuns; run += 1) {
         const started = performance.now();
-        await scenario.run(service);
+        await scenario.run(service, harness.database);
         wall.push(performance.now() - started);
         const counted = counter.take();
         statements += counted.statements;
@@ -246,7 +259,7 @@ async function measureContention(harness: CustomerPostgresHarness, mode: 'accept
           return compareLedgerPage(value, foreign ? ledgerOracles.twoGymsRif : ledgerOracles.twoGymsAtlas);
         }
         if (!scenario) throw new Error(`Unknown contention scenario ${name}`);
-        const value = await scenario.run(service);
+        const value = await scenario.run(service, harness.database);
         if (name === 'summary.owner') {
           return compareSummary(value as Parameters<typeof compareSummary>[0], summaryOracle);
         }
@@ -358,7 +371,7 @@ type PlanTarget = { name: string; run: (database: DatabaseService) => Promise<un
 const planTargets: PlanTarget[] = [
   ...scenarios.map((scenario): PlanTarget => ({
     name: scenario.name,
-    run: (database) => scenario.run(new FinancialReadService(database, RbacRolloutState.disabled())),
+    run: (database) => scenario.run(new FinancialReadService(database, RbacRolloutState.disabled()), database),
   })),
   ...dashboardPlanTargets,
 ];

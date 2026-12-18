@@ -643,7 +643,7 @@ function periodSums(column: 'today' | 'week' | 'month') {
   }), sql`, `);
 }
 
-async function summaryRows(
+export async function summaryRows(
   tx: DatabaseTransaction,
   scope: CustomerScope,
 ): Promise<SummaryGrain[]> {
@@ -721,6 +721,111 @@ async function summaryRows(
         ${periodTotals('day', 'today')},
         ${periodTotals('week', 'week')},
         ${periodTotals('month', 'month')}
+      FROM events GROUP BY events.site_id, events.collector
+    ), totals AS (
+      SELECT collector_groups.site_id, collector_groups.collector, recent_totals.*
+      FROM collector_groups
+      LEFT JOIN recent_totals ON recent_totals.recent_site = collector_groups.site_id
+        AND recent_totals.recent_collector = collector_groups.collector
+    )
+    SELECT totals.site_id AS "siteId", site_clock.name AS "siteName", totals.collector AS "authUserId",
+      ${staffMemberships.contactEmail} AS email,
+      ${periodSums('today')}, ${periodSums('week')}, ${periodSums('month')}
+    FROM totals
+    JOIN site_clock ON site_clock.site_id = totals.site_id
+    LEFT JOIN ${staffMemberships} ON ${staffMemberships.organizationId} = ${scope.organizationId}
+      AND ${staffMemberships.authUserId} = totals.collector AND ${staffMemberships.revokedAt} IS NULL
+    GROUP BY totals.site_id, site_clock.name, totals.collector, ${staffMemberships.contactEmail}
+  `);
+}
+
+function windowTotals(period: 'day' | 'week' | 'month', column: 'today' | 'week' | 'month') {
+  const start = sql`date_trunc(${sql.raw(`'${period}'`)}, events.local_now)`;
+  const received = sql`NOT events.reversed AND events.received_day >= ${start}`;
+  const reversal = sql`events.reversal_day >= ${start}`;
+  return sql`
+    count(*) FILTER (WHERE ${received}) AS ${sql.identifier(`${column}Count`)},
+    COALESCE(sum(events.amount) FILTER (WHERE ${received}), 0) AS ${sql.identifier(`${column}Net`)},
+    count(*) FILTER (WHERE ${reversal}) AS ${sql.identifier(`${column}ReversedCount`)},
+    COALESCE(sum(events.amount) FILTER (WHERE ${reversal}), 0) AS ${sql.identifier(`${column}ReversedAmount`)}`;
+}
+
+export async function singlePassSummaryRows(
+  tx: DatabaseTransaction,
+  scope: CustomerScope,
+): Promise<SummaryGrain[]> {
+  const visible = visiblePayments(scope);
+  const siteScope = visibleSites(scope);
+  const lateReversalSource = scope.role === 'owner'
+    ? sql`NOT EXISTS (SELECT 1 FROM recent_payments WHERE recent_payments.id = ${payments.id})`
+    : sql`${payments.id} = ANY (ARRAY(
+        SELECT reversed.payment_id FROM reversed
+        WHERE reversed.reversed_at >= (SELECT window_start.since FROM window_start)
+          AND NOT EXISTS (SELECT 1 FROM recent_payments WHERE recent_payments.id = reversed.payment_id)
+      ))`;
+  return tx.execute<SummaryGrain>(sql`
+    WITH RECURSIVE collector_groups AS (
+      (SELECT ${payments.collectedSiteId} AS site_id, ${payments.recordedByAuthUserId} AS collector
+        FROM ${payments} WHERE ${visible} AND ${payments.amountMinor} > 0
+        ORDER BY ${payments.collectedSiteId}, ${payments.recordedByAuthUserId} LIMIT 1)
+      UNION ALL
+      SELECT next_group.site_id, next_group.collector
+      FROM collector_groups previous
+      CROSS JOIN LATERAL (
+        SELECT ${payments.collectedSiteId} AS site_id, ${payments.recordedByAuthUserId} AS collector
+        FROM ${payments}
+        WHERE ${visible} AND ${payments.amountMinor} > 0
+          AND (${payments.collectedSiteId}, ${payments.recordedByAuthUserId}) > (previous.site_id, previous.collector)
+        ORDER BY ${payments.collectedSiteId}, ${payments.recordedByAuthUserId} LIMIT 1
+      ) next_group
+    ), site_clock AS MATERIALIZED (
+      SELECT ${sites.id} AS site_id, ${sites.name} AS name, ${sites.timezone} AS timezone,
+        now() AT TIME ZONE ${sites.timezone} AS local_now
+      FROM ${sites}
+      WHERE ${siteScope}
+    ), window_start AS MATERIALIZED (
+      SELECT min(least(date_trunc('week', site_clock.local_now), date_trunc('month', site_clock.local_now))
+        AT TIME ZONE site_clock.timezone) AS since
+      FROM site_clock
+    ), recent_payments AS MATERIALIZED (
+      SELECT ${payments.id} AS id, ${payments.collectedSiteId} AS site_id,
+        ${payments.recordedByAuthUserId} AS collector, ${payments.receivedAt} AS received_at,
+        ${payments.amountMinor} AS amount
+      FROM ${payments}
+      WHERE ${visible} AND ${payments.receivedAt} >= (SELECT window_start.since FROM window_start)
+    ), reversed AS MATERIALIZED (
+      SELECT ${paymentReversals.paymentId} AS payment_id, ${paymentReversals.reversedAt} AS reversed_at
+      FROM ${paymentReversals}
+      WHERE ${paymentReversals.organizationId} = ${scope.organizationId}
+        AND (${paymentReversals.reversedAt} >= (SELECT window_start.since FROM window_start)
+          OR ${paymentReversals.paymentId} = ANY (ARRAY(SELECT recent_payments.id FROM recent_payments)))
+    ), window_events AS (
+      SELECT recent_payments.site_id, recent_payments.collector, recent_payments.amount,
+        recent_payments.received_at, reversed.payment_id IS NOT NULL AS reversed,
+        CASE WHEN reversed.reversed_at >= (SELECT window_start.since FROM window_start)
+          THEN reversed.reversed_at END AS counted_reversal_at
+      FROM recent_payments
+      LEFT JOIN reversed ON reversed.payment_id = recent_payments.id
+      UNION ALL
+      SELECT ${payments.collectedSiteId}, ${payments.recordedByAuthUserId}, ${payments.amountMinor},
+        NULL::timestamptz, true, reversed.reversed_at
+      FROM ${payments}
+      JOIN reversed ON reversed.payment_id = ${payments.id}
+      WHERE ${visible}
+        AND reversed.reversed_at >= (SELECT window_start.since FROM window_start)
+        AND ${lateReversalSource}
+    ), events AS (
+      SELECT window_events.site_id, window_events.collector, window_events.amount, window_events.reversed,
+        (window_events.received_at AT TIME ZONE site_clock.timezone)::date AS received_day,
+        (window_events.counted_reversal_at AT TIME ZONE site_clock.timezone)::date AS reversal_day,
+        site_clock.local_now
+      FROM window_events
+      JOIN site_clock ON site_clock.site_id = window_events.site_id
+    ), recent_totals AS (
+      SELECT events.site_id AS recent_site, events.collector AS recent_collector,
+        ${windowTotals('day', 'today')},
+        ${windowTotals('week', 'week')},
+        ${windowTotals('month', 'month')}
       FROM events GROUP BY events.site_id, events.collector
     ), totals AS (
       SELECT collector_groups.site_id, collector_groups.collector, recent_totals.*
