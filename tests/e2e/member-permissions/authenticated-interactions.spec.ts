@@ -171,6 +171,10 @@ test("an open announcement bell refreshes from the feed and falls back to the co
   traffic.responses.set(feedPath, { status: 200, body: { total: 0, items: [], importantAnnouncement: null } });
   try {
     await signIn(page, JOURNEY_FIXTURES.owner);
+    await expect(page.getByRole("button", { name: "Notifications", exact: true })).toBeVisible();
+    expect(traffic.count(countPath)).toBe(before.get(countPath) ?? 0);
+    expect(traffic.count(feedPath)).toBe(before.get(feedPath) ?? 0);
+    await page.evaluate(() => window.dispatchEvent(new Event("gymtrack:announcements-changed")));
     const badge = page.getByRole("button", { name: "Notifications (7)", exact: true });
     await expect(badge).toBeVisible();
     expect(traffic.count(feedPath)).toBe(before.get(feedPath) ?? 0);
@@ -215,6 +219,9 @@ test("closing the announcement bell reuses a count request already in flight", a
   traffic.responses.set(feedPath, { status: 200, body: { total: 0, items: [], importantAnnouncement: null }, release: feedResponse.promise });
   try {
     await signIn(page, JOURNEY_FIXTURES.owner);
+    await expect(page.getByRole("button", { name: "Notifications", exact: true })).toBeVisible();
+    expect(traffic.count(countPath)).toBe(before.get(countPath) ?? 0);
+    await page.evaluate(() => window.dispatchEvent(new Event("gymtrack:announcements-changed")));
     await expect.poll(() => traffic.count(countPath)).toBe((before.get(countPath) ?? 0) + 1);
     await page.getByRole("button", { name: "Notifications", exact: true }).click();
     const close = page.getByRole("button", { name: "Fermer", exact: true });
