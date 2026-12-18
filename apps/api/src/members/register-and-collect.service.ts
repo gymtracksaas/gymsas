@@ -19,7 +19,7 @@ import { bodyRecord, required } from '../customer-domain/validation/body.js';
 import * as scalar from '../customer-domain/validation/scalars.js';
 import { DatabaseService, type DatabaseTransaction } from '../database/database.service.js';
 import { idempotencyRequests, membershipPlans, memberships, sites } from '../database/schema/index.js';
-import { cashPin, recordCashPayment, withCashGate } from '../payments/cash-code.js';
+import { cashPin, cashPinRequiredColumn, recordCashPayment, withCashGate } from '../payments/cash-code.js';
 import { addCalendarDays, calendarAnniversary, conflict, siteDate } from '../payments/calendar.js';
 import { recordCommand, replay } from '../payments/idempotency.js';
 import { createInitialPeriod } from '../payments/period-command.js';
@@ -65,7 +65,12 @@ const registerCoGrants: readonly CustomerPermissionCoGrant[] = [
 ];
 
 async function registerSelection(tx: DatabaseTransaction, organizationId: string, siteId: string, planId: string) {
-  const [selection] = await tx.select({ siteName: sites.name, timezone: sites.timezone, plan: membershipPlans }).from(sites)
+  const [selection] = await tx.select({
+    cashPinRequired: cashPinRequiredColumn(organizationId),
+    siteName: sites.name,
+    timezone: sites.timezone,
+    plan: membershipPlans,
+  }).from(sites)
     .leftJoin(membershipPlans, and(eq(membershipPlans.organizationId, sites.organizationId),
       eq(membershipPlans.id, planId)))
     .where(and(eq(sites.organizationId, organizationId), eq(sites.id, siteId)));
@@ -97,10 +102,16 @@ export class RegisterAndCollectService {
     };
     try {
       return await withCashGate(this.database, user, operation, () => deferred.value().body.pin,
-        async (tx) => {
-          const { organizationId, body } = deferred.value();
-          const selection = await registerSelection(tx, organizationId, body.siteId, body.planId);
-          return { applies: selection?.plan?.isActive === true && selection.plan.price !== '0.00', value: selection ?? null };
+        {
+          withPolicy: async (tx) => {
+            const { organizationId, body } = deferred.value();
+            const selection = await registerSelection(tx, organizationId, body.siteId, body.planId);
+            return {
+              pinRequired: selection?.cashPinRequired === true,
+              applies: selection?.plan?.isActive === true && selection.plan.price !== '0.00',
+              value: selection ?? null,
+            };
+          },
         },
         async (tx, scope, gateSelection) => {
           const { organizationId, body, key } = deferred.value();

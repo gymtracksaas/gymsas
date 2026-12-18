@@ -19,6 +19,8 @@ import { SupabaseJwtGuard } from './supabase-jwt.guard.js';
 import type { SupabaseJwtService } from './supabase-jwt.service.js';
 import type { AuthenticatedUser } from './auth-user.js';
 import type { DatabaseService } from '../database/database.service.js';
+import type { SQL } from 'drizzle-orm';
+import { PgDialect } from 'drizzle-orm/pg-core';
 
 const NOW = new Date('2026-10-22T12:00:00.000Z');
 
@@ -177,8 +179,39 @@ describe('withAllowedIdentityWrite', () => {
       return 'written';
     });
     await expect(service.withAllowedIdentityWrite(user, work)).resolves.toBe('written');
-    expect(withIdentityWrite).toHaveBeenCalledExactlyOnceWith(user.id, expect.any(Function));
+    expect(withIdentityWrite).toHaveBeenCalledExactlyOnceWith(user.id, expect.any(Function), expect.any(Function));
     expect(withIdentity).not.toHaveBeenCalled();
+  });
+
+  it('binds the write identity and reads the gate in one bootstrap statement without timeouts', async () => {
+    const execute = vi.fn(async (_query?: unknown) => [queryRow({ authUserId: null })]);
+    const tx = { execute };
+    const withIdentityWrite = vi.fn(async (id: string, work: (tx: unknown) => unknown, bind?: Binder) => {
+      if (bind) await bind(tx, { authUserId: id });
+      return work(tx);
+    });
+    const service = new CredentialGateService({ withIdentityWrite } as unknown as DatabaseService);
+    await expect(service.withAllowedIdentityWrite(user, async () => 'written')).resolves.toBe('written');
+    expect(execute).toHaveBeenCalledOnce();
+    const query = new PgDialect().sqlToQuery(execute.mock.calls[0]?.[0] as SQL);
+    expect(query.sql).toContain('private.bootstrap_identity_read(');
+    expect(query.params).toEqual([user.id, null, null]);
+  });
+
+  it('denies a bootstrapped write gate before business work', async () => {
+    const execute = vi.fn(async (_query?: unknown) => [queryRow({ state: 'revoked' })]);
+    const withIdentityWrite = vi.fn(async (id: string, work: (tx: unknown) => unknown, bind?: Binder) => {
+      if (bind) await bind({ execute }, { authUserId: id });
+      return work({ execute });
+    });
+    const service = new CredentialGateService({ withIdentityWrite } as unknown as DatabaseService);
+    const work = vi.fn();
+    await expect(service.withAllowedIdentityWrite(user, work)).rejects.toMatchObject({
+      status: 403,
+      response: { code: CREDENTIAL_REVOKED_CODE },
+    });
+    expect(execute).toHaveBeenCalledOnce();
+    expect(work).not.toHaveBeenCalled();
   });
 
   it('denies before business work and keeps the safe code', async () => {

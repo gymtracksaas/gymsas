@@ -41,7 +41,9 @@ transports. Avoid sibling-controller calls and `forwardRef` cycles.
   subplans, but avoid turning a selective parent lookup into a hashed scan of
   the whole child table; prove both selective and full-scan plans plus exact
   visible-row parity before changing a policy. Multi-table commands such as
-  register-and-collect stay sequential statements: writable-CTE siblings share
+  register-and-collect stay sequential statements (its cash PIN policy is read
+  as a scalar subquery of the site and plan selection, which the write then
+  reuses): writable-CTE siblings share
   one snapshot and command id, so `validate_membership_period`,
   `validate_period_settlement` and `private.can_insert_payment` cannot see rows
   inserted beside them. Policies read session settings
@@ -58,12 +60,15 @@ transports. Avoid sibling-controller calls and `forwardRef` cycles.
   `gymtrack.auth_user_id` via `withIdentity` (reads) or `withIdentityWrite`
   (writes). Keep every protected query on the supplied `tx`; never set identity
   at session scope or treat a client-submitted org/site ID as entitlement.
-  Credential-gated reads (`withAllowedIdentityRead`) bind identity, timeouts
-  and the live gate row in one statement through the `SECURITY INVOKER`
-  `private.bootstrap_identity_read`, which runs with full RLS as
-  `gymtrack_runtime`; the gate decision itself stays in the API. Apply its
-  migration before deploying the API, because a missing function fails every
-  gated read closed with `CREDENTIAL_STATUS_UNAVAILABLE`.
+  Credential-gated reads (`withAllowedIdentityRead`) and writes
+  (`withAllowedIdentityWrite`, including every `withCustomerWrite`) bind
+  identity, read timeouts (writes pass none) and the live gate row in one
+  statement through the `SECURITY INVOKER` `private.bootstrap_identity_read`,
+  which runs with full RLS as `gymtrack_runtime`; the gate decision itself
+  stays in the API, and the organization mutex and fresh scope read remain
+  separate later statements. Apply its migration before deploying the API,
+  because a missing function fails every gated read and write closed with
+  `CREDENTIAL_STATUS_UNAVAILABLE`.
 - Drizzle/Postgres.js connects as restricted `gymtrack_runtime` (never
   superuser, table owner, `BYPASSRLS`, or privileged role member). Verify
   narrow grants, `ENABLE` + `FORCE ROW LEVEL SECURITY`, and policy predicates

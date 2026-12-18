@@ -218,15 +218,20 @@ export class DatabaseService implements OnModuleDestroy {
   async withIdentityWrite<T>(
     authUserId: string,
     work: (tx: DatabaseTransaction) => Promise<T>,
+    bind?: IdentityBinder,
   ): Promise<T> {
     return runTimedDatabaseTransaction<T, DatabaseTransaction>(
       'identity_write',
       (callback) => this.checkout(this.db, callback),
       async (tx) => {
         await runObservedDatabaseTransaction('identity_bind', async () => {
-          await tx.execute(
-            sql`SELECT set_config('gymtrack.auth_user_id', ${authUserId}, true)`,
-          );
+          if (bind) {
+            await bind(tx, { authUserId });
+          } else {
+            await tx.execute(
+              sql`SELECT set_config('gymtrack.auth_user_id', ${authUserId}, true)`,
+            );
+          }
         });
         return work(tx);
       },

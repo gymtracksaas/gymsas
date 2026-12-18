@@ -72,6 +72,35 @@ let harness: CustomerPostgresHarness;
 let app: INestApplication;
 const api = (token = 'owner', org = orgA) => customerApiClient(app, orgA)(token, org);
 
+async function traceRegistration(register: () => Promise<unknown>) {
+  const previous = getActiveTelemetryRuntime();
+  const stack: DatabaseOperationName[] = [];
+  const started: DatabaseOperationName[] = [];
+  const statements: Record<string, number> = {};
+  setActiveTelemetryRuntime({
+    reportUnexpectedError: () => undefined,
+    countDatabaseStatement: () => {
+      const current = stack.at(-1) ?? 'untraced';
+      statements[current] = (statements[current] ?? 0) + 1;
+    },
+    async traceDatabaseOperation(operation, work) {
+      started.push(operation);
+      stack.push(operation);
+      try {
+        return await work(() => undefined);
+      } finally {
+        stack.pop();
+      }
+    },
+  });
+  try {
+    await register();
+  } finally {
+    setActiveTelemetryRuntime(previous);
+  }
+  return { started, statements };
+}
+
 async function businessRowCounts(org: string) {
   const [customers, memberships, periods, payments] = await Promise.all([
     harness.admin`SELECT count(*)::int AS n FROM app.customers WHERE organization_id = ${org}`,
@@ -84,7 +113,7 @@ async function businessRowCounts(org: string) {
 }
 
 beforeAll(async () => {
-  harness = await startCustomerPostgres({ isolation: 'template' });
+  harness = await startCustomerPostgres({ isolation: 'template', observer: true });
   await harness.admin`UPDATE app.sites SET timezone = 'America/Sao_Paulo' WHERE id = ${siteOne}`;
   await harness.admin`
     INSERT INTO auth.users VALUES (${collector}), (${limitedCollector}), (${noPlansCollector})`;
@@ -249,6 +278,66 @@ describe('AC1 atomic register-and-collect for a paid plan', () => {
     expect(result.body.receipt).toMatchObject({
       amountMinor: '70000', startDate: today.d, endDate: expectedEnd, nextPaymentDate: expectedEnd,
     });
+  });
+
+  it('binds identity with the gate in one statement and reads the selection once before the first insert', async () => {
+    const { started, statements } = await traceRegistration(() => api('owner')
+      .post('/members/register-and-collect')
+      .set('Idempotency-Key', 'ac1-register-statements-00001')
+      .send({ siteId: siteOne, firstName: 'Ilyas', lastName: 'Tazi', planId: paidPlan, startDate: '2026-01-31' })
+      .expect(201));
+    expect(started.slice(0, 8)).toEqual([
+      'identity_write', 'identity_bind', 'credential_gate', 'organization_mutex',
+      'customer_scope', 'cash_gate_selection', 'idempotency_replay', 'member_insert',
+    ]);
+    expect(started).not.toContain('cash_pin_policy');
+    expect(statements).toMatchObject({ credential_gate: 1, cash_gate_selection: 1 });
+    expect(statements).not.toHaveProperty('identity_bind');
+    expect(statements).not.toHaveProperty('identity_write');
+    expect(statements).not.toHaveProperty('untraced');
+  });
+
+  it('denies a registration whose staff membership is revoked while it waits on the organization mutex', async () => {
+    const before = await businessRowCounts(orgA);
+    let announceLocked: () => void = () => {};
+    let releaseLock: () => void = () => {};
+    const locked = new Promise<void>((resolve) => { announceLocked = resolve; });
+    const released = new Promise<void>((resolve) => { releaseLock = resolve; });
+    const revocation = harness.admin.begin(async (tx) => {
+      await tx.unsafe('SELECT pg_advisory_xact_lock(hashtextextended($1::uuid::text, 230026))', [orgA]);
+      await tx.unsafe('UPDATE app.staff_memberships SET revoked_at = now() WHERE id = $1', [membershipA]);
+      announceLocked();
+      await released;
+    });
+    try {
+      await locked;
+      const pending = api('collector')
+        .post('/members/register-and-collect')
+        .set('Idempotency-Key', 'ac1-register-revoked-wait-001')
+        .send({ siteId: siteOne, firstName: 'Revoked', lastName: 'Wait', planId: paidPlan })
+        .then((response) => response);
+      let waiting = false;
+      try {
+        for (let attempt = 0; attempt < 100; attempt += 1) {
+          const rows = await harness.observer!.unsafe("SELECT count(*)::int AS count FROM pg_stat_activity WHERE datname = current_database() AND usename = 'gymtrack_runtime' AND wait_event_type = 'Lock' AND wait_event = 'advisory'");
+          if (Number(rows[0]?.count) > 0) { waiting = true; break; }
+          // quarantine: #109 existing real-time sleep in test
+          await new Promise((resolve) => setTimeout(resolve, 50));
+        }
+      } finally {
+        releaseLock();
+      }
+      const response = await pending;
+      await revocation;
+      expect(waiting).toBe(true);
+      expect(response.status).toBe(403);
+      expect(response.body.code).toBe('FORBIDDEN');
+      expect(await businessRowCounts(orgA)).toEqual(before);
+    } finally {
+      releaseLock();
+      await revocation.catch(() => undefined);
+      await harness.admin`UPDATE app.staff_memberships SET revoked_at = NULL WHERE id = ${membershipA}`;
+    }
   });
 
   it('isolates concurrent registrations by assigned staff using the same request key', async () => {
@@ -417,6 +506,20 @@ describe('AC2 the PIN gate precedes every business write', () => {
       WHERE organization_id = ${orgA} AND auth_user_id = ${id(11)}`;
     expect(Number(pins[0].failures)).toBe(0);
     expect(pins[0].blocked_until).toBeNull();
+  });
+
+  it('reads the PIN policy with the selection and locks the PIN before replay and insert', async () => {
+    const { started, statements } = await traceRegistration(() => api('owner')
+      .post('/members/register-and-collect')
+      .set('Idempotency-Key', 'ac2-register-statements-00001')
+      .send({ siteId: siteOne, firstName: 'Nadia', lastName: 'Statements', planId: paidPlan, pin: '4321' })
+      .expect(201));
+    expect(started.slice(0, 9)).toEqual([
+      'identity_write', 'identity_bind', 'credential_gate', 'organization_mutex',
+      'customer_scope', 'cash_gate_selection', 'cash_pin_lock', 'idempotency_replay', 'member_insert',
+    ]);
+    expect(started).not.toContain('cash_pin_policy');
+    expect(statements).toMatchObject({ credential_gate: 1, cash_gate_selection: 1, cash_pin_lock: 1 });
   });
 
   it('persists a failed PIN on an atomic renewal with zero business rows', async () => {

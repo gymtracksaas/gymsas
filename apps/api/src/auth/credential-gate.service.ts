@@ -246,6 +246,38 @@ export class CredentialGateService {
         return work(tx);
       }
       : work;
+    const { bind, evaluate } = this.bootstrapGate(user);
+    const readBudget = budget && lane ? { ...budget, lane } : budget;
+    return this.gated(
+      user,
+      bounded,
+      (read) => this.database.withIdentity(user.id, read, isolation, readBudget, lane ?? readBudget?.lane ?? 'light', bind),
+      evaluate,
+    );
+  }
+
+  async withAllowedIdentityWrite<T>(
+    user: AuthenticatedUser,
+    work: (tx: DatabaseTransaction) => Promise<T>,
+  ): Promise<T> {
+    const { bind, evaluate } = this.bootstrapGate(user);
+    return this.gated(user, work, (write) => this.database.withIdentityWrite(user.id, write, bind), evaluate);
+  }
+
+  async assertAllowedInTransaction(tx: DatabaseTransaction, user: AuthenticatedUser): Promise<void> {
+    let decision: CredentialGateDecision;
+    try {
+      decision = await this.evaluateInTransaction(tx, user);
+    } catch {
+      throw credentialStatusUnavailable();
+    }
+    if (decision.kind === 'deny') throw credentialGateReadDenial(decision);
+  }
+
+  private bootstrapGate(user: AuthenticatedUser): {
+    bind: IdentityBinder;
+    evaluate: (tx: DatabaseTransaction) => Promise<CredentialGateDecision>;
+  } {
     let bootstrap: { row: GateDecisionRow | undefined } | undefined;
     const bind: IdentityBinder = async (tx, binding) => {
       const [row] = await runObservedDatabaseTransaction('credential_gate', () => tx.execute<GateDecisionRow>(sql`
@@ -260,30 +292,7 @@ export class CredentialGateService {
     const evaluate = (tx: DatabaseTransaction) => bootstrap
       ? Promise.resolve(decideGateRow(bootstrap.row, user))
       : this.evaluateInTransaction(tx, user);
-    const readBudget = budget && lane ? { ...budget, lane } : budget;
-    return this.gated(
-      user,
-      bounded,
-      (read) => this.database.withIdentity(user.id, read, isolation, readBudget, lane ?? readBudget?.lane ?? 'light', bind),
-      evaluate,
-    );
-  }
-
-  async withAllowedIdentityWrite<T>(
-    user: AuthenticatedUser,
-    work: (tx: DatabaseTransaction) => Promise<T>,
-  ): Promise<T> {
-    return this.gated(user, work, (write) => this.database.withIdentityWrite(user.id, write));
-  }
-
-  async assertAllowedInTransaction(tx: DatabaseTransaction, user: AuthenticatedUser): Promise<void> {
-    let decision: CredentialGateDecision;
-    try {
-      decision = await this.evaluateInTransaction(tx, user);
-    } catch {
-      throw credentialStatusUnavailable();
-    }
-    if (decision.kind === 'deny') throw credentialGateReadDenial(decision);
+    return { bind, evaluate };
   }
 
   private async gated<T>(

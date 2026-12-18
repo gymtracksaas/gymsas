@@ -460,7 +460,12 @@ export function financialHarness(fixture: FinancialFixture): FinancialHarness {
         const rows = rowsFor(fixture, table, params);
         if (table === 'sites' && projection?.plan) {
           const plan = fixture.plans?.find(item => params.includes(item.id));
-          return rows.map(site => ({ siteName: (site as FakeSite).name, timezone: (site as FakeSite).timezone, plan }));
+          return rows.map(site => ({
+            ...(projection.cashPinRequired === undefined ? {} : { cashPinRequired: fixture.cashPinRequired === true }),
+            siteName: (site as FakeSite).name,
+            timezone: (site as FakeSite).timezone,
+            plan,
+          }));
         }
         if (table === 'memberships' && projection?.payment) {
           return (rows as FakeAgreement[]).map(membership => {
