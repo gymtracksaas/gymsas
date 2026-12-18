@@ -495,9 +495,6 @@ export function financialHarness(fixture: FinancialFixture): FinancialHarness {
           });
           if (fixture.failInsertTable === name)
             throw { code: 'XX000', message: 'write failed' };
-          // The receipt the command wrote is the row a later replay of the same
-          // actor, organization, operation and key reads back, so the fake serves
-          // it as the previous command of that key.
           if (name === 'idempotency_requests') {
             const receipt = row as {
               idempotencyKey?: string;
