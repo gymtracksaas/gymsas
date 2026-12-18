@@ -371,6 +371,20 @@ test("both deadline cards render during Owner login while cash is blocked", asyn
     env: Object.fromEntries(Object.entries(process.env).filter(([name]) => !/^PG/i.test(name))),
   });
   const closed = once(lock, "close");
+  await page.addInitScript(() => {
+    const record = () => {
+      if (document.querySelector('section[aria-label="Cash overview"][aria-busy="true"]')) {
+        sessionStorage.setItem("observed-cash-busy", "true");
+      }
+    };
+    new MutationObserver(record).observe(document, {
+      childList: true,
+      subtree: true,
+      attributes: true,
+      attributeFilter: ["aria-busy"],
+    });
+    record();
+  });
   try {
     lock.stdin.write("BEGIN; LOCK TABLE app.payments IN ACCESS EXCLUSIVE MODE; SELECT 1;\n");
     await Promise.race([
@@ -389,11 +403,15 @@ test("both deadline cards render during Owner login while cash is blocked", asyn
     }
     expect(traffic.count(watchedPaths.context) - contextBefore).toBe(0);
     expect(traffic.count(watchedPaths.overview) - overviewBefore).toBe(1);
-    await expect(page.getByRole("region", { name: "Cash overview" })).toHaveAttribute("aria-busy", "true");
+    const cash = page.getByRole("region", { name: "Cash overview" });
+    await expect.poll(() => page.evaluate(() => sessionStorage.getItem("observed-cash-busy"))).toBe("true");
+    await expect(cash.getByRole("status")).toHaveText("This list is temporarily unavailable. Try again from the dashboard.");
+    await expect(cash).not.toHaveAttribute("aria-busy", "true");
   } finally {
     lock.stdin.end("ROLLBACK;\n");
     await closed;
   }
+  await page.reload();
   await expect(page.getByRole("heading", { name: "Cash overview" })).toBeVisible();
   await expect(page.getByRole("link", { name: "Open the cash ledger" })).toBeVisible();
 });
