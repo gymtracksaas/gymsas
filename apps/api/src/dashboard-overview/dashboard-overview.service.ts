@@ -1,5 +1,4 @@
 import { Injectable } from '@nestjs/common';
-import { sql } from 'drizzle-orm';
 
 import type { AuthenticatedUser } from '../auth/auth-user.js';
 import { CredentialGateService } from '../auth/credential-gate.service.js';
@@ -9,6 +8,7 @@ import { queryRecord, rawCustomerQuery } from '../customer-domain/index.js';
 import { isCustomerPermissionEffective, resolveScope } from '../customer-domain/scope/customer-scope.js';
 import { organizationHeader } from '../customer-domain/validation/scalars.js';
 import type { DatabaseTransaction } from '../database/database.service.js';
+import { localStatementTimeoutSql } from '../database/read-budget.js';
 import {
   deadlineMemberPermission,
   deadlinePermission,
@@ -151,7 +151,7 @@ async function boundStatementTimeout(
     return configuredMs;
   }
   await runObservedDatabaseTransaction('dashboard_statement_timeout_setup', async () =>
-    tx.execute(sql`SELECT set_config('statement_timeout', ${String(timeoutMs)}, true)`),
+    tx.execute(localStatementTimeoutSql(timeoutMs)),
   );
   signal.throwIfAborted();
   if (Math.floor(deadline - performance.now()) < 1) throw new DashboardBudgetExhausted();

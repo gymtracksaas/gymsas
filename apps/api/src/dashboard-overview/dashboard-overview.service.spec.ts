@@ -11,6 +11,14 @@ import type { FinancialReadService } from '../payments/financial-read.service.js
 import { setActiveTelemetryRuntime } from '../telemetry/telemetry.runtime.js';
 import { DashboardOverviewService, orderedDelivery } from './dashboard-overview.service.js';
 
+function statementTimeoutMs(dialect: PgDialect, query: SQL): string {
+  const parsed = dialect.sqlToQuery(query);
+  expect(parsed.params).toEqual([]);
+  const match = /^SET LOCAL statement_timeout = '(\d+)ms'$/.exec(parsed.sql);
+  if (!match?.[1]) throw new Error(`Unexpected timeout SQL: ${parsed.sql}`);
+  return match[1];
+}
+
 const ORGANIZATION = '00000000-0000-4000-8000-000000000001';
 
 function deferred() {
@@ -100,7 +108,7 @@ describe('DashboardOverviewService', () => {
     const timeouts: unknown[] = [];
     const budgets: unknown[] = [];
     let savepoints = 0;
-    const section = { execute: async (query: SQL) => { timeouts.push(dialect.sqlToQuery(query).params[0]); return []; } };
+    const section = { execute: async (query: SQL) => { timeouts.push(statementTimeoutMs(dialect, query)); return []; } };
     const gate = {
       withAllowedIdentityRead: async (_user: unknown, work: (tx: unknown) => Promise<unknown>, budget: unknown) => {
         budgets.push(budget);
@@ -164,7 +172,7 @@ describe('DashboardOverviewService', () => {
     const dialect = new PgDialect();
     const statements: string[] = [];
     const onExecute: { hook?: () => void } = {};
-    const section = { execute: async (query: SQL) => { statements.push(`timeout ${String(dialect.sqlToQuery(query).params[0])}`); onExecute.hook?.(); return []; } };
+    const section = { execute: async (query: SQL) => { statements.push(`timeout ${statementTimeoutMs(dialect, query)}`); onExecute.hook?.(); return []; } };
     const gate = {
       withAllowedIdentityRead: async (_user: unknown, work: (tx: unknown) => Promise<unknown>) =>
         work({ ...section, transaction: (inner: (tx: unknown) => Promise<unknown>) => inner(section) }),
@@ -180,7 +188,7 @@ describe('DashboardOverviewService', () => {
     const observed: string[] = [];
     const section = {
       execute: async (query: SQL) => {
-        effective = String(dialect.sqlToQuery(query).params[0]);
+        effective = statementTimeoutMs(dialect, query);
         statements.push(`timeout ${effective}`);
         return [];
       },

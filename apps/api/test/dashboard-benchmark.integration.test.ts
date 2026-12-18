@@ -112,7 +112,7 @@ describe('dashboard section failure attribution through the real service', () =>
       const deadlineUpdates = executed.mock.calls.filter(([query]) => {
         if (typeof query === 'string') return false;
         const parsed = dialect.sqlToQuery(query.getSQL());
-        return parsed.sql === "SELECT set_config('statement_timeout', $1, true)" && parsed.params[0] === '2000';
+        return parsed.sql === "SET LOCAL statement_timeout = '2000ms'" && parsed.params.length === 0;
       });
       expect(deadlineUpdates).toHaveLength(updates);
     } finally {

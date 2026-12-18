@@ -6,9 +6,10 @@ import {
   ReadAdmission,
   RUNTIME_DATABASE_CLIENT_OPTIONS,
 } from './database.service.js';
-import { boundedRead, ReadBudgetExhausted, ReadDeadlineExceeded, ReadRequestCancelled, reserveReadStatement } from './read-budget.js';
+import { boundedRead, localStatementTimeoutSql, ReadBudgetExhausted, ReadDeadlineExceeded, ReadRequestCancelled, reserveReadStatement } from './read-budget.js';
 import { EventEmitter } from 'node:events';
 import type { Response } from 'express';
+import { PgDialect } from 'drizzle-orm/pg-core';
 
 describe('RUNTIME_DATABASE_CLIENT_OPTIONS', () => {
   it('allows four concurrent connections per Fluid Compute instance', () => {
@@ -441,5 +442,14 @@ it('aborts a bounded read on disconnect or deadline and releases its close liste
     expect(open.listenerCount('close')).toBe(0);
   } finally {
     vi.useRealTimers();
+  }
+});
+
+test('compiles a validated integer statement timeout without bound parameters', () => {
+  const dialect = new PgDialect();
+  expect(dialect.sqlToQuery(localStatementTimeoutSql(2_000))).toEqual({ sql: "SET LOCAL statement_timeout = '2000ms'", params: [] });
+  expect(dialect.sqlToQuery(localStatementTimeoutSql(2_000.9)).sql).toBe("SET LOCAL statement_timeout = '2000ms'");
+  for (const invalid of [0, -1, 0.5, Number.NaN, Number.POSITIVE_INFINITY]) {
+    expect(() => localStatementTimeoutSql(invalid)).toThrow(RangeError);
   }
 });

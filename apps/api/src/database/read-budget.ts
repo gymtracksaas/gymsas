@@ -49,13 +49,19 @@ export function noteStatementTimeout(tx: object, timeoutMs: number): void {
   configuredStatementTimeouts.set(tx, timeoutMs);
 }
 
+export function localStatementTimeoutSql(timeoutMs: number) {
+  const bounded = Math.trunc(timeoutMs);
+  if (!Number.isSafeInteger(bounded) || bounded < 1) throw new RangeError('Invalid statement timeout');
+  return sql.raw(`SET LOCAL statement_timeout = '${bounded}ms'`);
+}
+
 export async function reserveReadStatement(tx: DatabaseTransaction, budget: IdentityReadBudget | undefined): Promise<void> {
   if (!budget) return;
   budget.signal.throwIfAborted();
   if (budget.deadline === undefined) return;
   const timeoutMs = Math.min(budget.statementTimeoutMs, remainingReadMs(budget.deadline));
   if (timeoutMs >= (configuredStatementTimeouts.get(tx) ?? Number.POSITIVE_INFINITY)) return;
-  await tx.execute(sql`SELECT set_config('statement_timeout', ${String(timeoutMs)}, true)`);
+  await tx.execute(localStatementTimeoutSql(timeoutMs));
   configuredStatementTimeouts.set(tx, timeoutMs);
   budget.signal.throwIfAborted();
   remainingReadMs(budget.deadline);
