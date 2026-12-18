@@ -8,6 +8,7 @@ import { requestGymtrackDashboardOverview, requestGymtrackPaymentLedger, webRequ
 import { normalizeSelectedWorkspace, type SelectedWorkspace } from "@/lib/api/me-context";
 
 import { deadlinePage } from "../deadlines/contracts";
+import { validUuid } from "../members/contracts";
 import { staffPageResponseValidator, type StaffPage } from "../staff/contracts";
 import { canViewLedger, collectorLabel, ledgerPage, ledgerQuery, type LedgerCollector, type LedgerFilters } from "./contracts";
 import { COLLECTOR_SEARCH_LIMIT, COLLECTOR_SEARCH_MAX_QUERY, type CollectorSearchOption, type CollectorSearchOutcome } from "./collector-search-contract";
@@ -83,12 +84,42 @@ type OverviewSection = "upcoming" | "expired" | "summary";
 
 const dashboardSections = channel("gymtrack.web.dashboard");
 
+export type DashboardEntryRoute = "start" | "admin" | "choose" | "no-access";
+
+export const DASHBOARD_ENTRY_PATHS: Readonly<Record<DashboardEntryRoute, string>> = {
+  start: "/start",
+  admin: "/admin",
+  choose: "/select-organization",
+  "no-access": "/no-access",
+};
+
 export type DashboardWorkspaceResult =
   | { ok: true; data: SelectedWorkspace }
-  | { ok: false; failure: "unauthenticated" | "forbidden" | "unsupported" | "unavailable" };
+  | { ok: false; failure: "unauthenticated" | "forbidden" | "unsupported" | "unavailable" }
+  | { ok: false; failure: "route"; route: DashboardEntryRoute };
+
+function dashboardEntryRoute(value: unknown): DashboardEntryRoute | null {
+  return typeof value === "string" && Object.hasOwn(DASHBOARD_ENTRY_PATHS, value) ? value as DashboardEntryRoute : null;
+}
+
+function entryWorkspaceOrganization(payload: unknown): string | null {
+  if (!payload || typeof payload !== "object") return null;
+  const organization: unknown = (payload as { organization?: unknown }).organization;
+  if (!organization || typeof organization !== "object") return null;
+  const id: unknown = (organization as { id?: unknown }).id;
+  return typeof id === "string" && validUuid(id) ? id.toLowerCase() : null;
+}
+
+function entryWorkspace(payload: unknown, user: Parameters<typeof normalizeSelectedWorkspace>[1], organizationId: string | null) {
+  const expected = organizationId ?? entryWorkspaceOrganization(payload);
+  const selected = expected ? normalizeSelectedWorkspace(payload, user, expected) : null;
+  if (!selected) return null;
+  if (organizationId === null && (selected.organizationCount !== 1 || selected.platformAdmin)) return null;
+  return selected;
+}
 
 export function loadDashboardOverview(
-  organizationId: string,
+  organizationId: string | null,
   identityId: string | Promise<string | null> | null,
   sections: DashboardOverviewSections | Promise<DashboardOverviewSections | null>,
 ) {
@@ -153,8 +184,13 @@ export function loadDashboardOverview(
             const section = parseSection(line, (value) => JSON.parse(String(value)) as unknown);
             if (!section || typeof section !== "object" || Array.isArray(section)) continue;
             const data = section as Record<string, unknown>;
+            if (organizationId === null && "route" in data) {
+              const route = dashboardEntryRoute(data.route);
+              workspace.resolve(route ? { ok: false, failure: "route", route } : { ok: false, failure: "unsupported" });
+              return;
+            }
             if ("workspace" in data) {
-              const selected = normalizeSelectedWorkspace(data.workspace, opened.user, organizationId);
+              const selected = entryWorkspace(data.workspace, opened.user, organizationId);
               workspace.resolve(selected ? { ok: true, data: selected } : { ok: false, failure: "unsupported" });
               continue;
             }

@@ -248,7 +248,10 @@ export async function timeDashboardRender<T>(render: () => Promise<T>): Promise<
   }
 }
 
+const DASHBOARD_LOGIN_ENTRY_PATH = "/dashboard-overview?entry=login";
+
 function requiresOrganization(path: string): boolean {
+  if (path === DASHBOARD_LOGIN_ENTRY_PATH) return false;
   const pathname = path.split(/[?#]/, 1)[0] ?? path;
   const normalized = pathname.startsWith("/") ? pathname : `/${pathname}`;
   return ["/announcements", "/dashboard-overview", "/members", "/membership-plans", "/memberships", "/membership-deadlines", "/payments", "/membership-periods"].some(
@@ -695,7 +698,7 @@ const OVERVIEW_REFUSED: DashboardOverviewOpening = { outcome: "refused" };
 const OVERVIEW_FAILED: DashboardOverviewOpening = { outcome: "failed" };
 
 export async function requestGymtrackDashboardOverview(
-  organizationId: string,
+  organizationId: string | null,
   identity: string | Promise<string | null> | null,
   signal?: AbortSignal,
 ): Promise<DashboardOverviewOpening> {
@@ -709,8 +712,8 @@ export async function requestGymtrackDashboardOverview(
   const timeout = AbortSignal.timeout(10_000);
   let result: GymtrackApiFetchResult;
   try {
-    result = await fetchGymtrackApi("/dashboard-overview", {
-      organizationId,
+    result = await fetchGymtrackApi(organizationId === null ? DASHBOARD_LOGIN_ENTRY_PATH : "/dashboard-overview", {
+      ...(organizationId === null ? {} : { organizationId }),
       resolveAuth: async () => auth,
     }, signal ? AbortSignal.any([signal, timeout]) : timeout);
   } catch (error) {

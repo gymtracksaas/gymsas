@@ -20,7 +20,7 @@ import { dashboardViewFor } from "@/lib/ui/staff-shell";
 import { resolveStaffOrganization } from "@/lib/ui/staff-workspace-routing";
 import { directLoginRedirect, toStartRoutingContext } from "@/lib/auth/start-routing";
 import { WorkspaceScope, WorkspaceScopeClear } from "./_components/dashboard-shell";
-import { DirectLoginInvitation, DirectLoginOverview } from "./_components/direct-login-invitation";
+import { DirectLoginCanonicalUrl, DirectLoginInvitation, DirectLoginOverview } from "./_components/direct-login-invitation";
 import DashboardLoading from "./loading";
 import { QuickAccessTile } from "./_components/overview/quick-access-tile";
 import { CashWidgetSkeleton, DASHBOARD_LINK_CLASS, dashboardWidgetLayout, dashboardWidgets, Row, WidgetSkeleton } from "./_components/overview/overview-widgets";
@@ -31,7 +31,7 @@ import { CodeButton } from "./deadlines/checkout-triggers";
 import { CashSetupPrompt } from "./deadlines/cash-setup-prompt";
 import { canCollectCash, canReadCashSummary, canRegisterAndCollect, canViewDeadlines, cashSetupNeeded } from "./deadlines/contracts";
 import { validUuid } from "./members/contracts";
-import { loadDashboardOverview, type DashboardOverviewSections } from "./payments/data";
+import { DASHBOARD_ENTRY_PATHS, loadDashboardOverview, type DashboardOverviewSections } from "./payments/data";
 import type { MeContextOrganization, SelectedWorkspace, WorkspaceAnnouncementSummary } from "@/lib/api/me-context";
 
 /** Certified outage headline. A service problem is never phrased as no access. */
@@ -62,6 +62,7 @@ async function renderDashboard({
 }) {
   const params = await searchParams;
   const directLogin = params.entry === "login";
+  if (directLogin && params.organization === undefined) return renderDirectLogin(params);
   const requested = typeof params.organization === "string" ? params.organization : undefined;
   const earlyOrganization = !directLogin && validUuid(requested) ? requested.toLowerCase() : null;
   if (!earlyOrganization) return renderWorkspace(params, directLogin, null);
@@ -91,6 +92,36 @@ async function renderDashboard({
       overview,
       decide: decision.resolve,
     } : null);
+  } finally {
+    decision.resolve(null);
+  }
+}
+
+async function renderDirectLogin(params: DashboardSearchParams) {
+  const decision = Promise.withResolvers<DashboardOverviewSections | null>();
+  const overview = loadDashboardOverview(null, null, decision.promise);
+  try {
+    const opened = await overview.workspace;
+    if (opened.ok && streamedWorkspaceIsSufficient(opened.data)) {
+      const { organization, user, organizationCount, platformAdmin, announcementSummary } = opened.data;
+      decision.resolve({ showCash: canReadCashSummary(organization), showDeadlines: canViewDeadlines(organization) });
+      return await renderReadyWorkspace({
+        organization,
+        signedInEmail: user.email,
+        organizationCount,
+        platformAdmin,
+        identityId: user.id,
+        announcementSummary,
+        directLogin: true,
+        overview,
+      });
+    }
+    decision.resolve(null);
+    if (!opened.ok && opened.failure === "route") redirect(DASHBOARD_ENTRY_PATHS[opened.route]);
+    if (!opened.ok && opened.failure === "unavailable") {
+      return <DirectLoginInvitation fallback={<DashboardLoading />}>{dashboardUnavailableScreen()}</DirectLoginInvitation>;
+    }
+    return await renderWorkspace(params, true, null);
   } finally {
     decision.resolve(null);
   }
@@ -356,7 +387,8 @@ async function renderReadyWorkspace({
                 <QuickMemberSearch organizationId={organization.id} />
               </Card>
 
-              {directLogin ? (
+              {directLogin ? <DirectLoginCanonicalUrl organizationId={organization.id} /> : null}
+              {directLogin && !startedOverview ? (
                 <DirectLoginOverview openOverview={openOverview} fallback={dashboardWidgetLayout(
                   showCash ? <CashWidgetSkeleton /> : null,
                   showDeadlines ? <WidgetSkeleton title="Expiring soon" /> : null,

@@ -58,14 +58,14 @@ never retrieves revenue for a role the screen would refuse.
 
 Three retained follow-up reads are deliberate:
 
-- **Dashboard:** reads context for the organization count, platform-admin,
-  onboarding and credential state. With an explicit `organization`, the
-  overview starts alongside that read. The API authorizes each overview
-  section, and the page renders only the sections the verified context grants;
-  if the context refuses, or grants no widget, the overview is aborted. Login
-  without a selection keeps the sequential path, so staff without dashboard
-  grants dispatch no overview there. The budget test asserts that the overview
-  starts before the context read finishes.
+- **Dashboard:** password login and an explicit `organization` open only the
+  overview stream; its first line supplies the verified workspace, so neither
+  reads context. The page decides the sections from that workspace and aborts
+  the overview when none are granted. Login falls back to the context
+  bootstrap only after a refusal or an unusable frame, and a scoped
+  provisioning Owner still reads context for onboarding and credential state.
+  The login budget enforces zero context and announcement count reads and the
+  verified organization in the address.
 - **Staff:** reads role options only after the staff read confirms an active
   Owner.
 - **Registration:** register-and-collect writes without a pre-write context

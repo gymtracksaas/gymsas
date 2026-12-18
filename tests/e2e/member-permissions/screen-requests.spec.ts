@@ -1,5 +1,5 @@
 import { randomUUID } from "node:crypto";
-import type { Frame, Page, TestInfo } from "@playwright/test";
+import type { Frame, Page, Request, TestInfo } from "@playwright/test";
 
 import { test as journeyTest, expect } from "./journey-fixtures.ts";
 import { signIn, signOut } from "./browser-steps.ts";
@@ -357,27 +357,52 @@ test("a member edit is one scoped PATCH with no pre-write read", async ({ page, 
   expect(calls.filter(({ method }) => method === "PATCH")).toHaveLength(1);
 });
 
-test("direct login lands on its workspace without a dashboard → start bounce", async ({ page, completions }) => {
+test("direct login lands on its workspace without a dashboard → start bounce", async ({ page, completions, events }) => {
   for (const [fixture, destination] of [
     [JOURNEY_FIXTURES.multiOrganization, "/select-organization"],
     [owner, "/dashboard"],
   ] as const) {
     await page.context().clearCookies();
     const visited: string[] = [];
+    const documents: string[] = [];
     const onNavigated = (frame: Frame) => {
       if (frame === page.mainFrame()) visited.push(new URL(frame.url()).pathname);
     };
+    const onRequest = (request: Request) => {
+      if (request.isNavigationRequest() && request.frame() === page.mainFrame()) documents.push(new URL(request.url()).pathname);
+    };
     page.on("framenavigated", onNavigated);
+    page.on("request", onRequest);
+    await settled(completions);
+    const started = events.length;
     const calls = await record(completions, async () => {
       await page.goto(`${LOCAL_WEB_URL}/login`);
       await page.getByLabel("Email", { exact: true }).fill(fixture.email);
       await page.getByLabel("Password", { exact: true }).fill(FIXTURE_PASSWORD);
       await page.getByRole("button", { name: "Sign in", exact: true }).click();
       await expect(page).toHaveURL((url) => url.pathname === destination && url.searchParams.get("entry") !== "login");
+      if (fixture === owner) {
+        await expect(page).toHaveURL((url) => url.searchParams.get("organization") === owner.organizationId);
+        await expect(page.locator(WIDGETS), "the owner waits for every final overview section").toHaveCount(3, { timeout: 30_000 });
+      }
     });
     page.off("framenavigated", onNavigated);
+    page.off("request", onRequest);
+    const starts = events.slice(started).filter(({ phase }) => phase === "start").map(({ path }) => pathOnly(path));
     expect(visited, `${fixture.email} never passes through /start`).not.toContain("/start");
-    expect(calls.filter(({ path }) => path.startsWith(CONTEXT)).length, `${fixture.email} context reads`).toBeLessThanOrEqual(2);
+    if (fixture === owner) {
+      expect(starts.filter(path => path === CONTEXT), "the owner starts no context read").toHaveLength(0);
+      expect(calls.filter(({ path }) => path.startsWith(CONTEXT)), "the owner completes no context read").toHaveLength(0);
+      expect(starts.filter(path => path === "/dashboard-overview"), "the owner starts one overview").toHaveLength(1);
+      expect(calls.filter(({ path }) => pathOnly(path) === "/dashboard-overview"), "the owner completes one overview").toHaveLength(1);
+      expect(starts.filter(path => path === "/announcements/count"), "the streamed workspace seeds the bell").toHaveLength(0);
+      expect(documents.filter(path => path === "/dashboard"), "URL canonicalization adds no second dashboard navigation").toHaveLength(1);
+      await page.reload();
+      await expect(page).toHaveURL((url) => url.pathname === "/dashboard" && url.searchParams.get("organization") === owner.organizationId);
+      await expect(page.getByRole("heading", { level: 1, name: owner.organizationName! })).toBeVisible();
+    } else {
+      expect(calls.filter(({ path }) => path.startsWith(CONTEXT)).length, `${fixture.email} context reads`).toBeLessThanOrEqual(1);
+    }
   }
 });
 

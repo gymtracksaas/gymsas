@@ -247,11 +247,11 @@ test("dashboard quick member search uses a same-document transition", async ({ p
   await expect(page.locator("html")).toHaveAttribute("data-document-probe", "dashboard-search");
 });
 
-test("login waits for hydration, announces progress, and loads the dashboard and its announcement badge once", async ({ page, traffic }) => {
+test("login waits for hydration, announces progress, and loads the dashboard once with its seeded announcement badge", async ({ page, traffic }) => {
   const dashboardRequests: string[] = [];
   page.on("request", request => {
     const url = new URL(request.url());
-    if (url.pathname === "/dashboard") dashboardRequests.push(url.search);
+    if (url.pathname === "/dashboard" && request.isNavigationRequest()) dashboardRequests.push(url.search);
   });
   let releaseScripts!: () => void;
   const scripts = new Promise<void>(resolve => { releaseScripts = resolve; });
@@ -298,25 +298,22 @@ test("login waits for hydration, announces progress, and loads the dashboard and
     await expect(email).toBeDisabled();
     await expect(password).toBeDisabled();
     releaseProvider();
-    await expect(page).toHaveURL(/\/dashboard$/);
+    await expect(page).toHaveURL(url => url.pathname === "/dashboard" && url.search === `?organization=${JOURNEY_FIXTURES.owner.organizationId}`);
     expect(await page.evaluate(() => sessionStorage.getItem("observed-login-handoff"))).toBe("Opening workspace…");
     await expect(page.getByRole("link", { name: "Open the cash ledger" })).toBeVisible();
     for (const title of ["Expiring soon", "Expired"]) {
       await expect(page.getByRole("region", { name: title, exact: true })
         .getByRole("link", { name: "View all" })).toBeVisible();
     }
-    await expect.poll(() => traffic.count(watchedPaths.announcements) - (before.get(watchedPaths.announcements) ?? 0)).toBe(1);
     const loginRequests = Object.fromEntries(
       [...traffic.requests]
         .map(([path, count]) => [path, count - (before.get(path) ?? 0)] as const)
         .filter(([, count]) => count > 0),
     );
     expect(loginRequests).toEqual({
-      [watchedPaths.context]: 1,
       [watchedPaths.overview]: 1,
-      [watchedPaths.announcements]: 1,
     });
-    expect(dashboardRequests.filter(search => search.includes("invitation=checked"))).toEqual([]);
+    expect(dashboardRequests, "canonicalizing the address adds no second dashboard document").toEqual(["?entry=login"]);
   } finally {
     releaseProvider();
     releaseScripts();
@@ -343,7 +340,7 @@ test("both deadline cards render during Owner login while cash is blocked", asyn
     ]);
 
     await signIn(page, JOURNEY_FIXTURES.owner);
-    await expect(page).toHaveURL(/\/dashboard$/);
+    await expect(page).toHaveURL(url => url.pathname === "/dashboard" && url.searchParams.get("organization") === JOURNEY_FIXTURES.owner.organizationId);
     await expect(page.getByRole("link", { name: "New member & cash" })).toBeVisible();
     await expect(page.getByLabel("Find a member")).toBeVisible();
     for (const title of ["Expiring soon", "Expired"]) {
@@ -351,7 +348,7 @@ test("both deadline cards render during Owner login while cash is blocked", asyn
       await expect(deadline.getByRole("link", { name: "View all" })).toBeVisible();
       await expect(deadline.getByText(/temporarily unavailable/)).toHaveCount(0);
     }
-    expect(traffic.count(watchedPaths.context) - contextBefore).toBe(1);
+    expect(traffic.count(watchedPaths.context) - contextBefore).toBe(0);
     expect(traffic.count(watchedPaths.overview) - overviewBefore).toBe(1);
     await expect(page.getByRole("region", { name: "Cash overview" })).toHaveAttribute("aria-busy", "true");
   } finally {
@@ -362,28 +359,33 @@ test("both deadline cards render during Owner login while cash is blocked", asyn
   await expect(page.getByRole("link", { name: "Open the cash ledger" })).toBeVisible();
 });
 
-test("direct login during a context-only outage keeps workspace access closed", async ({ page, traffic }) => {
+test("direct login during an overview outage keeps workspace access closed without a context retry", async ({ page, traffic }) => {
+  const contextBefore = traffic.count(watchedPaths.context);
   const onboardingBefore = traffic.count(watchedPaths.onboarding);
-  const widgets = [watchedPaths.overview, watchedPaths.summary, watchedPaths.ledger, watchedPaths.deadlines];
+  const overviewBefore = traffic.count(watchedPaths.overview);
+  const widgets = [watchedPaths.summary, watchedPaths.ledger, watchedPaths.deadlines, watchedPaths.announcements];
   const widgetCounts = widgets.map(path => traffic.count(path));
-  traffic.responses.set(watchedPaths.context, { status: 503, body: { code: "SERVICE_UNAVAILABLE" } });
+  traffic.responses.set(watchedPaths.overview, { status: 503, body: { code: "SERVICE_UNAVAILABLE" } });
   try {
     await page.goto("/login");
     await page.getByLabel("Email", { exact: true }).fill(JOURNEY_FIXTURES.owner.email);
     await page.getByLabel("Password", { exact: true }).fill(FIXTURE_PASSWORD);
     await page.getByRole("button", { name: "Sign in", exact: true }).click();
     await expect(page.getByRole("heading", { name: "Dashboard is temporarily unavailable" })).toBeVisible();
-    expect(traffic.count(watchedPaths.onboarding) - onboardingBefore).toBe(1);
     await expect(page.getByRole("heading", { name: "Front desk" })).toHaveCount(0);
+    expect(traffic.count(watchedPaths.overview) - overviewBefore, "the authoritative bootstrap is tried once").toBe(1);
+    expect(traffic.count(watchedPaths.context) - contextBefore, "an outage never falls back to a context read").toBe(0);
+    expect(traffic.count(watchedPaths.onboarding) - onboardingBefore).toBe(0);
     expect(widgets.map(path => traffic.count(path))).toEqual(widgetCounts);
+    expect(new URL(page.url()).searchParams.has("organization"), "an unverified entry is never canonicalized").toBe(false);
   } finally {
-    traffic.responses.delete(watchedPaths.context);
+    traffic.responses.delete(watchedPaths.overview);
   }
 });
 
 test("a context-only outage keeps workspace access closed", async ({ page, traffic }) => {
   await signIn(page, JOURNEY_FIXTURES.owner);
-  await expect(page).toHaveURL(/\/dashboard$/);
+  await expect(page).toHaveURL(url => url.pathname === "/dashboard");
   const onboardingBefore = traffic.count(watchedPaths.onboarding);
   traffic.responses.set(watchedPaths.context, { status: 503, body: { code: "SERVICE_UNAVAILABLE" } });
   try {
@@ -407,8 +409,12 @@ for (const [role, fixture] of [
     const overviewBefore = traffic.count(watchedPaths.overview);
     const ledgerBefore = traffic.count(watchedPaths.ledger);
     const ledgerStatusesBefore = traffic.upstreamStatuses.get(watchedPaths.ledger)?.length ?? 0;
-    if (role === "denied") traffic.responses.set(watchedPaths.context, { status: 403, body: { code: "FORBIDDEN" } });
+    if (role === "denied") {
+      traffic.responses.set(watchedPaths.overview, { status: 403, body: { code: "FORBIDDEN" } });
+      traffic.responses.set(watchedPaths.context, { status: 403, body: { code: "FORBIDDEN" } });
+    }
     if (role === "credential-gated") {
+      traffic.responses.set(watchedPaths.overview, { status: 403, body: { code: "CREDENTIAL_REVOKED" } });
       traffic.responses.set(watchedPaths.context, { status: 403, body: { code: "CREDENTIAL_REVOKED" } });
       traffic.responses.set(watchedPaths.onboarding, {
         status: 200,
@@ -422,7 +428,7 @@ for (const [role, fixture] of [
         await expect(page.getByRole("heading", { name: "Credential access revoked" })).toBeVisible();
       }
       else {
-        await expect(page).toHaveURL(/\/dashboard$/);
+        await expect(page).toHaveURL(url => url.pathname === "/dashboard" && url.searchParams.get("organization") === fixture.organizationId);
         await expect(page.getByRole("heading", { name: "Front desk" })).toBeVisible();
         await expect(page.getByRole("region", { name: "Cash overview" })).toHaveCount(0);
         if (role === "Manager") {
@@ -430,7 +436,7 @@ for (const [role, fixture] of [
             .getByRole("link", { name: "View all" })).toBeVisible();
         }
       }
-      expect(traffic.count(watchedPaths.overview) - overviewBefore).toBe(role === "Manager" ? 1 : 0);
+      expect(traffic.count(watchedPaths.overview) - overviewBefore, "direct login asks the overview once for its entry").toBe(1);
       if (role === "denied") traffic.responses.set(watchedPaths.ledger, { status: 403, body: { code: "FORBIDDEN" } });
       if (role === "credential-gated") traffic.responses.set(watchedPaths.ledger, { status: 403, body: { code: "CREDENTIAL_REVOKED" } });
       await page.goto(`/dashboard/payments?organization=${fixture.organizationId}`);
@@ -444,6 +450,7 @@ for (const [role, fixture] of [
         "the API refuses the Owner-only ledger view before reading a payment",
       ).toEqual([]);
     } finally {
+      traffic.responses.delete(watchedPaths.overview);
       traffic.responses.delete(watchedPaths.context);
       traffic.responses.delete(watchedPaths.onboarding);
       traffic.responses.delete(watchedPaths.ledger);

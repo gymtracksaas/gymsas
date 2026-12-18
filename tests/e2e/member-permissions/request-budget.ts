@@ -211,16 +211,16 @@ export class RequestRecorder {
 
 export const REQUEST_BUDGETS = {
   "login.owner": [
-    { metric: "api.total", baseline: 3, target: 1 },
-    { metric: "api GET /v1/me/context", baseline: 1, target: 0 },
+    { metric: "api.total", baseline: 1, target: 1 },
+    { metric: "api GET /v1/me/context", baseline: 0, target: 0 },
     { metric: "api GET /dashboard-overview", baseline: 1, target: 1, minimum: 1 },
-    { metric: "api GET /announcements/count", baseline: 1, target: 0 },
+    { metric: "api GET /announcements/count", baseline: 0, target: 0 },
     { metric: "api.aborted", baseline: 0, target: 0 },
     { metric: "api.failed", baseline: 0, target: 0 },
     { metric: "auth POST /auth/v1/token?grant_type=password", baseline: 1, target: 1, minimum: 1 },
     { metric: "next.document", baseline: 1, target: 1 },
-    { metric: "next.action", baseline: null, target: null },
-    { metric: "url.organizationMissing", baseline: 1, target: 0 },
+    { metric: "next.action", baseline: 0, target: 0 },
+    { metric: "url.organizationMissing", baseline: 0, target: 0 },
     { metric: "auth.total", baseline: null, target: null },
     { metric: "sql.statements", baseline: null, target: 9 },
     { metric: "ms.authToShell", baseline: null, target: 500, advisory: true },

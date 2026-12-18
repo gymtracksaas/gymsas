@@ -3,6 +3,7 @@
 import { useRouter } from "next/navigation";
 import { useEffect, useRef, useState, useSyncExternalStore, type ReactNode } from "react";
 
+import { directLoginCanonicalHref } from "@/lib/auth/start-routing";
 import {
   readPendingInvitationSnapshot,
   subscribePendingInvitation,
@@ -44,7 +45,14 @@ export function DirectLoginOverview({ openOverview, fallback }: {
     void openOverview().then(setWidgets, () => {
       setWidgets(<p role="status">Dashboard widgets are temporarily unavailable.</p>);
     });
-    window.history.replaceState(null, "", "/dashboard");
   }, [openOverview, router]);
   return widgets;
+}
+
+export function DirectLoginCanonicalUrl({ organizationId }: { organizationId: string }) {
+  useEffect(() => {
+    const canonical = directLoginCanonicalHref(window.location, organizationId);
+    if (canonical) window.history.replaceState(null, "", canonical);
+  }, [organizationId]);
+  return null;
 }

@@ -553,6 +553,90 @@ test("an overview without a workspace frame resolves as unsupported while a 503 
   assert.equal(await failed.summary, null);
 });
 
+test("a login entry overview sends no organization header and adopts only a single verified workspace", async () => {
+  const summary = { total: 0, importantAnnouncement: null, refreshAfterMs: 5000 };
+  const workspace = (overrides = {}) => ({
+    user: { id: id(10), email: "staff@example.test" },
+    organization: currentOrganization,
+    organizationCount: 1,
+    platformAdmin: false,
+    announcementSummary: summary,
+    ...overrides,
+  });
+  let frame = workspace();
+  respond = ({ url }) => url.endsWith("/dashboard-overview?entry=login")
+    ? overviewResponse({ workspace: frame }, { upcoming: { items: [], hasMore: false } }, { expired: { items: [], hasMore: false } }, { summary: summaryPayload() })
+    : Response.json({ code: "UNEXPECTED" }, { status: 500 });
+  const decision = Promise.withResolvers();
+  const result = loadDashboardOverview(null, null, decision.promise);
+  const opened = await result.workspace;
+  assert.equal(opened.ok, true);
+  assert.equal(opened.data.organization.id, ORGANIZATION_ID);
+  assert.deepEqual(opened.data.announcementSummary, { total: 0, important: null, refreshAfterMs: 5000 });
+  decision.resolve({ showDeadlines: true, showCash: true });
+  assert.equal((await result.summary).today.netAmountMinor, "30000");
+  const [call] = dispatched("/dashboard-overview");
+  assert.equal(new URL(call.url).search, "?entry=login");
+  assert.equal(call.headers["x-organization-id"], undefined);
+  assert.equal(calls.length, 1, "no context or count request accompanies the login entry");
+
+  for (const rejected of [
+    workspace({ organizationCount: 2 }),
+    workspace({ platformAdmin: true }),
+    workspace({ user: { id: id(11), email: "other@example.test" } }),
+    workspace({ organization: { ...currentOrganization, id: "not-a-uuid" } }),
+  ]) {
+    frame = rejected;
+    const refused = Promise.withResolvers();
+    const attempt = loadDashboardOverview(null, null, refused.promise);
+    assert.deepEqual(await attempt.workspace, { ok: false, failure: "unsupported" });
+    refused.resolve(null);
+    assert.equal(await attempt.summary, null);
+  }
+});
+
+test("a login entry route record resolves to an allowlisted destination without section data", async () => {
+  let route = "choose";
+  respond = ({ url }) => url.endsWith("/dashboard-overview?entry=login")
+    ? overviewResponse({ route }, { summary: summaryPayload() })
+    : Response.json({ code: "UNEXPECTED" }, { status: 500 });
+  for (const expected of ["start", "admin", "choose", "no-access"]) {
+    route = expected;
+    const decision = Promise.withResolvers();
+    const result = loadDashboardOverview(null, null, decision.promise);
+    assert.deepEqual(await result.workspace, { ok: false, failure: "route", route: expected });
+    decision.resolve(null);
+    assert.equal(await result.summary, null);
+  }
+  for (const untrusted of ["https://untrusted.invalid", "/dashboard", "constructor", 1]) {
+    route = untrusted;
+    const decision = Promise.withResolvers();
+    const result = loadDashboardOverview(null, null, decision.promise);
+    assert.deepEqual(await result.workspace, { ok: false, failure: "unsupported" });
+    decision.resolve(null);
+  }
+
+  respond = ({ url }) => url.endsWith("/dashboard-overview")
+    ? overviewResponse({ route: "admin" }, { upcoming: { items: [], hasMore: false } })
+    : Response.json({});
+  const selected = Promise.withResolvers();
+  const explicit = loadDashboardOverview(ORGANIZATION_ID, null, selected.promise);
+  assert.deepEqual(await explicit.workspace, { ok: false, failure: "unsupported" }, "an explicit selection never follows a route record");
+  selected.resolve(null);
+});
+
+test("a login entry outage resolves unavailable and starts no second request", async () => {
+  respond = ({ url }) => url.endsWith("/dashboard-overview?entry=login")
+    ? Response.json({ code: "SERVICE_UNAVAILABLE", message: "unavailable" }, { status: 503 })
+    : Response.json({ code: "UNEXPECTED" }, { status: 500 });
+  const decision = Promise.withResolvers();
+  const result = loadDashboardOverview(null, null, decision.promise);
+  assert.deepEqual(await result.workspace, { ok: false, failure: "unavailable" });
+  decision.resolve(null);
+  assert.equal(await result.upcoming, null);
+  assert.equal(calls.length, 1);
+});
+
 test("an overview with a malformed workspace frame resolves as unsupported", async () => {
   respond = (request) => request.url.endsWith("/dashboard-overview")
     ? overviewResponse({ workspace: "bad" }, { upcoming: { items: [], hasMore: false } })

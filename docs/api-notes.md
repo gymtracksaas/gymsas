@@ -528,6 +528,20 @@ The Caisse stream sends `application/x-ndjson` with `private, no-store, no-trans
   denials keep their gate status. Nothing opens a second connection. Pending
   invitations are browser-only, so the web keeps its invitation gate before
   rendering protected data from this mode.
+  The web's `/dashboard?entry=login` (password login with no pending
+  invitation and no `organization` query) opens only this mode: no
+  `GET /v1/me/context` and, with an `announcementSummary` in the frame, no
+  initial `GET /announcements/count`. It accepts a workspace line only for the
+  signed-in user with exactly one organization and no platform-administrator
+  role, maps a `{ route }` line through a fixed allowlist (`start` to `/start`,
+  `admin` to `/admin`, `choose` to `/select-organization`, `no-access` to
+  `/no-access`) and streams the permitted widgets in the first render behind
+  the invitation gate. Once the gate passes, the browser replaces the entry
+  address with `/dashboard?organization=<verified id>` through the router's
+  `history.replaceState`, so a hard reload keeps the selection without a
+  second navigation. An outage shows the unavailable state without a context
+  retry; a refusal or an unusable frame falls back to the context bootstrap,
+  which keeps the session, credential and onboarding redirects.
   For a scoped `/dashboard?organization=<uuid>` the page opens only this
   stream and renders from that frame unless it is an Owner's provisioning
   organization, so the scoped Dashboard needs no `GET /v1/me/context` or
