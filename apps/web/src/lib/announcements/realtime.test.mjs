@@ -128,25 +128,34 @@ test("subscribes to per-(org, user) private topic and disposes immediately on se
   h.manager.closeAll();
 });
 
-test("keeps release grace period for same-session remounts and reconciles on reconnect", async () => {
+test("keeps release grace period for same-session remounts and delegates reconnect reconciliation to delivery status", async () => {
   const h = createHarness();
   let invalidations = 0;
-  const stop1 = h.manager.subscribe("ORG-1", "rev-a", () => { invalidations += 1; }, () => {});
+  const statuses = [];
+  const stop1 = h.manager.subscribe("ORG-1", "rev-a", () => { invalidations += 1; }, (d, at) => statuses.push([d, at]));
   await h.flushMicrotasks();
   h.createdChannels[0].onStatus("SUBSCRIBED");
+  assert.deepEqual(statuses.at(-1), ["live", 10_000]);
 
   stop1();
   assert.equal(h.removedChannels.length, 0, "same-session unmount waits for grace period");
   assert.equal(h.manager.activeCount(), 1);
 
-  const stop2 = h.manager.subscribe("ORG-1", "rev-a", () => { invalidations += 1; }, () => {});
+  const stop2 = h.manager.subscribe("ORG-1", "rev-a", () => { invalidations += 1; }, (d, at) => statuses.push([d, at]));
   assert.equal(h.createdChannels.length, 1, "same-session remount reuses live subscription");
+  assert.deepEqual(statuses.at(-1), ["live", 10_000], "remount receives original connectedAt");
 
   h.advance(5_000);
   h.createdChannels[0].onStatus("CLOSED");
+  assert.deepEqual(statuses.at(-1), ["degraded", 10_000]);
   h.createdChannels[0].onStatus("SUBSCRIBED");
+  assert.deepEqual(statuses.at(-1), ["live", 15_000], "reconnect advances connectedAt for single bell reconciliation");
   h.flushTimers();
-  assert.equal(invalidations, 1, "reconnect triggers reconciliation invalidation");
+  assert.equal(invalidations, 0, "reconnect does not schedule a duplicate coalesced invalidation");
+
+  h.createdChannels[0].onBroadcast();
+  h.flushTimers();
+  assert.equal(invalidations, 1, "broadcast events still trigger coalesced invalidation");
 
   stop2();
   h.flushTimers();

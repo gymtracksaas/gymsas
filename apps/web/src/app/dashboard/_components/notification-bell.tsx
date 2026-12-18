@@ -189,6 +189,7 @@ export function useNotifications(workspace: WorkspaceProjection | null) {
       cancel();
       synced.current = null;
       countRequest.current = null;
+      setLapsed(context);
       arm(true);
     }
 
@@ -196,7 +197,8 @@ export function useNotifications(workspace: WorkspaceProjection | null) {
       delivery = next;
       const last = synced.current?.context === context ? synced.current : null;
       if (next === "live" && connectedAt !== null && (!last || last.at < connectedAt)) {
-        synced.current = null;
+        invalidate();
+        return;
       }
       arm();
     }

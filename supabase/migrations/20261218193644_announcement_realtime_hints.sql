@@ -9,14 +9,21 @@ CREATE TABLE realtime_auth.announcement_channels (
   organization_id uuid NOT NULL REFERENCES app.organizations(id) ON DELETE CASCADE,
   auth_user_id uuid NOT NULL REFERENCES auth.users(id) ON DELETE CASCADE,
   topic text GENERATED ALWAYS AS ('announcements:' || organization_id::text || ':' || auth_user_id::text) STORED,
+  credential_generation integer,
+  credential_invalid_before_epoch bigint,
   PRIMARY KEY (organization_id, auth_user_id),
-  UNIQUE (auth_user_id, topic)
+  UNIQUE (auth_user_id, topic),
+  CHECK (
+    (credential_generation IS NULL AND credential_invalid_before_epoch IS NULL)
+    OR (credential_generation IS NOT NULL AND credential_generation >= 1 AND credential_invalid_before_epoch IS NOT NULL)
+  )
 );
 
 ALTER TABLE realtime_auth.announcement_channels ENABLE ROW LEVEL SECURITY;
 ALTER TABLE realtime_auth.announcement_channels FORCE ROW LEVEL SECURITY;
 REVOKE ALL ON TABLE realtime_auth.announcement_channels FROM PUBLIC, anon, authenticated, service_role, gymtrack_runtime;
-GRANT SELECT (auth_user_id, topic) ON TABLE realtime_auth.announcement_channels TO authenticated;
+GRANT SELECT (auth_user_id, topic, credential_generation, credential_invalid_before_epoch)
+  ON TABLE realtime_auth.announcement_channels TO authenticated;
 
 CREATE POLICY announcement_channels_self_read
 ON realtime_auth.announcement_channels
@@ -29,6 +36,25 @@ USING (
       (NULLIF(pg_catalog.current_setting('request.jwt.claims', true), '')::jsonb ->> 'sub')
     )::uuid
   )
+  AND (
+    credential_generation IS NULL
+    OR (
+      (
+        SELECT CASE
+          WHEN (NULLIF(pg_catalog.current_setting('request.jwt.claims', true), '')::jsonb -> 'app_metadata' ->> 'gymtrack_credential_generation') ~ '^[1-9][0-9]*$'
+          THEN (NULLIF(pg_catalog.current_setting('request.jwt.claims', true), '')::jsonb -> 'app_metadata' ->> 'gymtrack_credential_generation')::integer
+          ELSE NULL
+        END
+      ) = credential_generation
+      AND (
+        SELECT CASE
+          WHEN (NULLIF(pg_catalog.current_setting('request.jwt.claims', true), '')::jsonb ->> 'iat') ~ '^[0-9]+$'
+          THEN (NULLIF(pg_catalog.current_setting('request.jwt.claims', true), '')::jsonb ->> 'iat')::bigint
+          ELSE 0
+        END
+      ) > credential_invalid_before_epoch
+    )
+  )
 );
 
 CREATE FUNCTION private.sync_announcement_realtime_channels()
@@ -39,6 +65,8 @@ SET search_path = pg_catalog
 AS $$
 DECLARE
   v_user_ids uuid[];
+  v_topic text;
+  v_can_send boolean;
 BEGIN
   IF TG_TABLE_SCHEMA = 'app' AND TG_TABLE_NAME = 'organizations' THEN
     SELECT ARRAY(
@@ -64,44 +92,87 @@ BEGIN
     RETURN NULL;
   END IF;
 
-  DELETE FROM realtime_auth.announcement_channels c
-  WHERE c.auth_user_id = ANY(v_user_ids)
-    AND NOT EXISTS (
-      SELECT 1
-      FROM app.staff_memberships m
-      JOIN app.organizations o ON o.id = m.organization_id
-      WHERE m.organization_id = c.organization_id
-        AND m.auth_user_id = c.auth_user_id
-        AND m.revoked_at IS NULL
-        AND m.custom_role_id IS NULL
-        AND m.role IN ('owner', 'manager')
-        AND o.status = 'active'
-        AND NOT EXISTS (
-          SELECT 1
-          FROM private.credential_gates gate
-          JOIN app.organizations gate_org ON gate_org.id = gate.organization_id
-          WHERE gate.auth_user_id = m.auth_user_id
-            AND (gate.state <> 'completed' OR gate_org.status = 'provisioning')
-        )
-    );
+  v_can_send := pg_catalog.to_regprocedure('realtime.send(jsonb,text,text,boolean)') IS NOT NULL;
 
-  INSERT INTO realtime_auth.announcement_channels (organization_id, auth_user_id)
-  SELECT DISTINCT m.organization_id, m.auth_user_id
-  FROM app.staff_memberships m
-  JOIN app.organizations o ON o.id = m.organization_id
-  WHERE m.auth_user_id = ANY(v_user_ids)
-    AND m.revoked_at IS NULL
-    AND m.custom_role_id IS NULL
-    AND m.role IN ('owner', 'manager')
-    AND o.status = 'active'
-    AND NOT EXISTS (
-      SELECT 1
-      FROM private.credential_gates gate
-      JOIN app.organizations gate_org ON gate_org.id = gate.organization_id
-      WHERE gate.auth_user_id = m.auth_user_id
-        AND (gate.state <> 'completed' OR gate_org.status = 'provisioning')
+  FOR v_topic IN
+    DELETE FROM realtime_auth.announcement_channels c
+    WHERE c.auth_user_id = ANY(v_user_ids)
+      AND NOT EXISTS (
+        SELECT 1
+        FROM app.staff_memberships m
+        JOIN app.organizations o ON o.id = m.organization_id
+        WHERE m.organization_id = c.organization_id
+          AND m.auth_user_id = c.auth_user_id
+          AND m.revoked_at IS NULL
+          AND m.custom_role_id IS NULL
+          AND m.role IN ('owner', 'manager')
+          AND o.status = 'active'
+          AND NOT EXISTS (
+            SELECT 1
+            FROM private.credential_gates gate
+            JOIN app.organizations gate_org ON gate_org.id = gate.organization_id
+            WHERE gate.auth_user_id = m.auth_user_id
+              AND (gate.state <> 'completed' OR gate_org.status = 'provisioning')
+          )
+      )
+    RETURNING c.topic
+  LOOP
+    IF v_can_send THEN
+      PERFORM realtime.send('{}'::jsonb, 'announcements.changed', v_topic, true);
+    END IF;
+  END LOOP;
+
+  FOR v_topic IN
+    INSERT INTO realtime_auth.announcement_channels (
+      organization_id,
+      auth_user_id,
+      credential_generation,
+      credential_invalid_before_epoch
     )
-  ON CONFLICT (organization_id, auth_user_id) DO NOTHING;
+    SELECT DISTINCT
+      m.organization_id,
+      m.auth_user_id,
+      CASE WHEN gate.auth_user_id IS NOT NULL THEN gate.generation ELSE NULL END,
+      CASE WHEN gate.auth_user_id IS NOT NULL THEN pg_catalog.floor(EXTRACT(EPOCH FROM gate.invalid_before))::bigint ELSE NULL END
+    FROM app.staff_memberships m
+    JOIN app.organizations o ON o.id = m.organization_id
+    LEFT JOIN private.credential_gates gate ON gate.auth_user_id = m.auth_user_id
+    LEFT JOIN app.organizations gate_org ON gate_org.id = gate.organization_id
+    WHERE m.auth_user_id = ANY(v_user_ids)
+      AND m.revoked_at IS NULL
+      AND m.custom_role_id IS NULL
+      AND m.role IN ('owner', 'manager')
+      AND o.status = 'active'
+      AND (
+        gate.auth_user_id IS NULL
+        OR (gate.state = 'completed' AND gate_org.status <> 'provisioning')
+      )
+    ON CONFLICT (organization_id, auth_user_id) DO UPDATE
+      SET credential_generation = EXCLUDED.credential_generation,
+          credential_invalid_before_epoch = EXCLUDED.credential_invalid_before_epoch
+      WHERE realtime_auth.announcement_channels.credential_generation IS DISTINCT FROM EXCLUDED.credential_generation
+         OR realtime_auth.announcement_channels.credential_invalid_before_epoch IS DISTINCT FROM EXCLUDED.credential_invalid_before_epoch
+    RETURNING topic
+  LOOP
+    IF v_can_send AND TG_TABLE_SCHEMA = 'app' AND TG_TABLE_NAME = 'staff_memberships' AND TG_OP = 'UPDATE' THEN
+      PERFORM realtime.send('{}'::jsonb, 'announcements.changed', v_topic, true);
+    ELSIF v_can_send AND TG_TABLE_SCHEMA = 'private' AND TG_TABLE_NAME = 'credential_gates' THEN
+      PERFORM realtime.send('{}'::jsonb, 'announcements.changed', v_topic, true);
+    END IF;
+  END LOOP;
+
+  IF v_can_send AND TG_TABLE_SCHEMA = 'app' AND TG_TABLE_NAME = 'staff_memberships' AND TG_OP = 'UPDATE' THEN
+    IF OLD.role IS DISTINCT FROM NEW.role OR OLD.custom_role_id IS DISTINCT FROM NEW.custom_role_id THEN
+      FOR v_topic IN
+        SELECT c.topic
+        FROM realtime_auth.announcement_channels c
+        WHERE c.organization_id = NEW.organization_id
+          AND c.auth_user_id = NEW.auth_user_id
+      LOOP
+        PERFORM realtime.send('{}'::jsonb, 'announcements.changed', v_topic, true);
+      END LOOP;
+    END IF;
+  END IF;
 
   RETURN NULL;
 END;
@@ -121,24 +192,89 @@ FOR EACH ROW
 EXECUTE FUNCTION private.sync_announcement_realtime_channels();
 
 CREATE TRIGGER credential_gates_sync_announcement_realtime_channels
-AFTER INSERT OR UPDATE OF state OR DELETE ON private.credential_gates
+AFTER INSERT OR UPDATE OF state, generation, invalid_before OR DELETE ON private.credential_gates
 FOR EACH ROW
 EXECUTE FUNCTION private.sync_announcement_realtime_channels();
 
-INSERT INTO realtime_auth.announcement_channels (organization_id, auth_user_id)
-SELECT DISTINCT m.organization_id, m.auth_user_id
+CREATE FUNCTION private.send_site_assignment_announcement_hint()
+RETURNS trigger
+LANGUAGE plpgsql
+SECURITY DEFINER
+SET search_path = pg_catalog
+AS $$
+DECLARE
+  v_membership_id uuid;
+  v_organization_id uuid;
+  v_topic text;
+BEGIN
+  IF pg_catalog.to_regprocedure('realtime.send(jsonb,text,text,boolean)') IS NULL THEN
+    RETURN NULL;
+  END IF;
+
+  IF TG_OP = 'UPDATE'
+    AND OLD.revoked_at IS NOT DISTINCT FROM NEW.revoked_at
+    AND OLD.site_id IS NOT DISTINCT FROM NEW.site_id
+    AND OLD.staff_membership_id IS NOT DISTINCT FROM NEW.staff_membership_id THEN
+    RETURN NULL;
+  END IF;
+
+  IF TG_OP = 'DELETE' THEN
+    v_membership_id := OLD.staff_membership_id;
+    v_organization_id := OLD.organization_id;
+  ELSE
+    v_membership_id := NEW.staff_membership_id;
+    v_organization_id := NEW.organization_id;
+  END IF;
+
+  FOR v_topic IN
+    SELECT DISTINCT c.topic
+    FROM app.staff_memberships m
+    JOIN realtime_auth.announcement_channels c
+      ON c.organization_id = m.organization_id
+     AND c.auth_user_id = m.auth_user_id
+    WHERE m.organization_id = v_organization_id
+      AND m.id = v_membership_id
+      AND m.revoked_at IS NULL
+      AND m.custom_role_id IS NULL
+      AND m.role = 'manager'
+  LOOP
+    PERFORM realtime.send('{}'::jsonb, 'announcements.changed', v_topic, true);
+  END LOOP;
+
+  RETURN NULL;
+END;
+$$;
+
+REVOKE ALL ON FUNCTION private.send_site_assignment_announcement_hint()
+  FROM PUBLIC, anon, authenticated, service_role, gymtrack_runtime;
+
+CREATE TRIGGER site_assignments_announcement_realtime_hint
+AFTER INSERT OR UPDATE OR DELETE ON app.site_assignments
+FOR EACH ROW
+EXECUTE FUNCTION private.send_site_assignment_announcement_hint();
+
+INSERT INTO realtime_auth.announcement_channels (
+  organization_id,
+  auth_user_id,
+  credential_generation,
+  credential_invalid_before_epoch
+)
+SELECT DISTINCT
+  m.organization_id,
+  m.auth_user_id,
+  CASE WHEN gate.auth_user_id IS NOT NULL THEN gate.generation ELSE NULL END,
+  CASE WHEN gate.auth_user_id IS NOT NULL THEN pg_catalog.floor(EXTRACT(EPOCH FROM gate.invalid_before))::bigint ELSE NULL END
 FROM app.staff_memberships m
 JOIN app.organizations o ON o.id = m.organization_id
+LEFT JOIN private.credential_gates gate ON gate.auth_user_id = m.auth_user_id
+LEFT JOIN app.organizations gate_org ON gate_org.id = gate.organization_id
 WHERE m.revoked_at IS NULL
   AND m.custom_role_id IS NULL
   AND m.role IN ('owner', 'manager')
   AND o.status = 'active'
-  AND NOT EXISTS (
-    SELECT 1
-    FROM private.credential_gates gate
-    JOIN app.organizations gate_org ON gate_org.id = gate.organization_id
-    WHERE gate.auth_user_id = m.auth_user_id
-      AND (gate.state <> 'completed' OR gate_org.status = 'provisioning')
+  AND (
+    gate.auth_user_id IS NULL
+    OR (gate.state = 'completed' AND gate_org.status <> 'provisioning')
   )
 ON CONFLICT (organization_id, auth_user_id) DO NOTHING;
 
@@ -291,6 +427,7 @@ BEGIN
       TO authenticated
       USING (
         realtime.messages.extension = 'broadcast'
+        AND realtime.messages.topic = (SELECT realtime.topic())
         AND EXISTS (
           SELECT 1
           FROM realtime_auth.announcement_channels c
@@ -301,6 +438,25 @@ BEGIN
             )::uuid
           )
             AND c.topic = (SELECT realtime.topic())
+            AND (
+              c.credential_generation IS NULL
+              OR (
+                (
+                  SELECT CASE
+                    WHEN (NULLIF(pg_catalog.current_setting('request.jwt.claims', true), '')::jsonb -> 'app_metadata' ->> 'gymtrack_credential_generation') ~ '^[1-9][0-9]*$'
+                    THEN (NULLIF(pg_catalog.current_setting('request.jwt.claims', true), '')::jsonb -> 'app_metadata' ->> 'gymtrack_credential_generation')::integer
+                    ELSE NULL
+                  END
+                ) = c.credential_generation
+                AND (
+                  SELECT CASE
+                    WHEN (NULLIF(pg_catalog.current_setting('request.jwt.claims', true), '')::jsonb ->> 'iat') ~ '^[0-9]+$'
+                    THEN (NULLIF(pg_catalog.current_setting('request.jwt.claims', true), '')::jsonb ->> 'iat')::bigint
+                    ELSE 0
+                  END
+                ) > c.credential_invalid_before_epoch
+              )
+            )
         )
       )
     $policy$;

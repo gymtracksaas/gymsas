@@ -1,3 +1,4 @@
+import { readFileSync } from 'node:fs';
 import { AdminAuditService } from '../src/admin-provisioning/admin-audit.service.js';
 import { AnnouncementManagementController } from '../src/announcements/announcement-management.controller.js';
 import { announcementSummaryProjection } from '../src/announcements/announcement-summary.js';
@@ -204,7 +205,7 @@ it('projects the same bell summary in the selected workspace as the count route'
   expect(revokedRows[0]?.['summary']).toBeNull();
 });
 
-it('authorizes realtime announcement channels without SECURITY DEFINER SELECT helpers and respects credential gate and site targeting', async () => {
+it('authorizes realtime announcement channels and realtime.messages without SECURITY DEFINER SELECT helpers, enforces credential generation/cutoff, and invalidates on access changes', async () => {
   const {
     atlas, rif, atlasOwner, atlasManager, atlasOne, atlasTwo,
     revokedManager, platformOnly, suspendedOwner,
@@ -212,21 +213,75 @@ it('authorizes realtime announcement channels without SECURITY DEFINER SELECT he
   const { admin, database, close } = await startCustomerPostgres();
   onTestFinished(close);
 
-  const channelsFor = (authUserId: string) => admin.begin(async tx => {
-    await tx`SET LOCAL ROLE authenticated`;
-    await tx`SELECT set_config('request.jwt.claim.sub', ${authUserId}, true)`;
-    return tx<{ auth_user_id: string; topic: string }[]>`
-      SELECT auth_user_id, topic FROM realtime_auth.announcement_channels ORDER BY topic`;
-  });
+  await admin.unsafe(`
+    CREATE SCHEMA realtime;
+    CREATE TABLE realtime.messages (
+      id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
+      topic text NOT NULL,
+      extension text NOT NULL
+    );
+    ALTER TABLE realtime.messages ENABLE ROW LEVEL SECURITY;
+    ALTER TABLE realtime.messages FORCE ROW LEVEL SECURITY;
+    GRANT USAGE ON SCHEMA realtime TO authenticated;
+    GRANT SELECT ON TABLE realtime.messages TO authenticated;
+    CREATE FUNCTION realtime.topic() RETURNS text LANGUAGE sql STABLE AS $$
+      SELECT current_setting('realtime.topic', true)
+    $$;
+    GRANT EXECUTE ON FUNCTION realtime.topic() TO authenticated;
+    CREATE TABLE realtime.sent_hints (payload jsonb NOT NULL, event text NOT NULL, topic text NOT NULL, is_private boolean NOT NULL);
+    CREATE FUNCTION realtime.send(payload jsonb, event text, topic text, is_private boolean)
+    RETURNS void LANGUAGE sql SECURITY DEFINER SET search_path = pg_catalog AS $$
+      INSERT INTO realtime.sent_hints (payload, event, topic, is_private) VALUES ($1, $2, $3, $4);
+    $$;
+  `);
+
+  const migrationSql = readFileSync(
+    new URL('../../../supabase/migrations/20261218193644_announcement_realtime_hints.sql', import.meta.url),
+    'utf8',
+  );
+  const policyInstallerMatch = migrationSql.match(/DO \$\$[\s\S]*?\$\$;/);
+  if (!policyInstallerMatch) throw new Error('Missing realtime.messages policy block in migration');
+  await admin.unsafe(policyInstallerMatch[0]);
 
   const ownerTopic = `announcements:${atlas}:${atlasOwner}`;
   const managerTopic = `announcements:${atlas}:${atlasManager}`;
+  const foreignOrgTopic = `announcements:${rif}:${atlasOwner}`;
 
-  expect(await channelsFor(atlasOwner)).toEqual([{ auth_user_id: atlasOwner, topic: ownerTopic }]);
-  expect(await channelsFor(atlasManager)).toEqual([{ auth_user_id: atlasManager, topic: managerTopic }]);
-  expect(await channelsFor(revokedManager)).toEqual([]);
-  expect(await channelsFor(platformOnly)).toEqual([]);
-  expect(await channelsFor(suspendedOwner)).toEqual([]);
+  await admin`INSERT INTO realtime.messages (topic, extension)
+    VALUES (${ownerTopic}, 'broadcast'),
+           (${ownerTopic}, 'presence'),
+           (${managerTopic}, 'broadcast'),
+           (${foreignOrgTopic}, 'broadcast')`;
+
+  const canReceive = (
+    authUserId: string,
+    topic: string,
+    claims: { iat?: number; generation?: number } = {},
+  ) => admin.begin(async tx => {
+    const jwtClaims: Record<string, unknown> = { sub: authUserId };
+    if (claims.iat !== undefined) jwtClaims.iat = claims.iat;
+    if (claims.generation !== undefined) jwtClaims.app_metadata = { gymtrack_credential_generation: claims.generation };
+    await tx`SET LOCAL ROLE authenticated`;
+    await tx`SELECT set_config('request.jwt.claim.sub', ${authUserId}, true)`;
+    await tx`SELECT set_config('request.jwt.claims', ${JSON.stringify(jwtClaims)}, true)`;
+    await tx`SELECT set_config('realtime.topic', ${topic}, true)`;
+    return tx<{ topic: string; extension: string }[]>`
+      SELECT topic, extension FROM realtime.messages ORDER BY topic, extension`;
+  });
+
+  expect(await canReceive(atlasOwner, ownerTopic)).toEqual([{ topic: ownerTopic, extension: 'broadcast' }]);
+  expect(await canReceive(atlasManager, managerTopic)).toEqual([{ topic: managerTopic, extension: 'broadcast' }]);
+  expect(await canReceive(atlasOwner, managerTopic)).toEqual([]);
+  expect(await canReceive(atlasOwner, foreignOrgTopic)).toEqual([]);
+  expect(await canReceive(revokedManager, `announcements:${atlas}:${revokedManager}`)).toEqual([]);
+  expect(await canReceive(platformOnly, ownerTopic)).toEqual([]);
+  expect(await canReceive(suspendedOwner, ownerTopic)).toEqual([]);
+
+  const anonDenied = await admin.begin(async tx => {
+    await tx`SET LOCAL ROLE anon`;
+    await tx`SELECT topic FROM realtime_auth.announcement_channels`;
+  }).catch((error: unknown) => error);
+  expectDatabaseCode(anonDenied, '42501');
 
   const writeDenied = await admin.begin(async tx => {
     await tx`SET LOCAL ROLE authenticated`;
@@ -240,12 +295,15 @@ it('authorizes realtime announcement channels without SECURITY DEFINER SELECT he
   expectDatabaseCode(runtimeDenied, '42501');
 
   const mutationId = id(96);
-  await admin`INSERT INTO private.credential_gates
+  const [gateRow] = await admin<{ cutoff_epoch: string }[]>`INSERT INTO private.credential_gates
     (auth_user_id, generation, state, organization_id, issued_at, expires_at, invalid_before,
      mutation_id, mutation_kind, mutation_status, mutation_generation)
     VALUES (${atlasManager}, 1, 'change_required', ${atlas}, now(), now() + interval '72 hours', now(),
-            ${mutationId}, 'password_change', 'auth_updated', 1)`;
-  expect(await channelsFor(atlasManager)).toEqual([]);
+            ${mutationId}, 'password_change', 'auth_updated', 1)
+    RETURNING floor(extract(epoch from invalid_before))::bigint::text AS cutoff_epoch`;
+  const cutoffEpoch = Number(gateRow?.cutoff_epoch);
+  expect(Number.isSafeInteger(cutoffEpoch)).toBe(true);
+  expect(await canReceive(atlasManager, managerTopic, { iat: cutoffEpoch + 10, generation: 1 })).toEqual([]);
 
   await admin.begin(async tx => {
     await tx`SELECT set_config('gymtrack.auth_user_id', ${atlasManager}, true)`;
@@ -256,21 +314,18 @@ it('authorizes realtime announcement channels without SECURITY DEFINER SELECT he
           mutation_id = NULL, mutation_kind = NULL, mutation_status = NULL, mutation_generation = NULL
       WHERE auth_user_id = ${atlasManager} AND organization_id = ${atlas}`;
   });
-  expect(await channelsFor(atlasManager)).toEqual([{ auth_user_id: atlasManager, topic: managerTopic }]);
-
-  await admin.unsafe(`
-    CREATE SCHEMA realtime;
-    CREATE TABLE realtime.sent_hints (payload jsonb NOT NULL, event text NOT NULL, topic text NOT NULL, is_private boolean NOT NULL);
-    CREATE FUNCTION realtime.send(payload jsonb, event text, topic text, is_private boolean)
-    RETURNS void LANGUAGE sql SECURITY DEFINER SET search_path = pg_catalog AS $$
-      INSERT INTO realtime.sent_hints (payload, event, topic, is_private) VALUES ($1, $2, $3, $4);
-    $$;
-  `);
+  expect(await canReceive(atlasManager, managerTopic, { iat: cutoffEpoch + 10 })).toEqual([]);
+  expect(await canReceive(atlasManager, managerTopic, { iat: cutoffEpoch + 10, generation: 2 })).toEqual([]);
+  expect(await canReceive(atlasManager, managerTopic, { iat: cutoffEpoch, generation: 1 })).toEqual([]);
+  expect(await canReceive(atlasManager, managerTopic, { iat: cutoffEpoch + 1, generation: 1 })).toEqual([
+    { topic: managerTopic, extension: 'broadcast' },
+  ]);
 
   const gate = new CredentialGateService(database);
   const management = new AnnouncementManagementController(database, gate, new AdminAuditService());
   const owner = { id: atlasOwner };
 
+  await admin`TRUNCATE realtime.sent_hints`;
   await management.publish(owner, atlas, { title: 'Org wide', body: 'All staff' }, id(97));
   const orgWideHints = await admin<{ payload: Record<string, never>; event: string; topic: string; is_private: boolean }[]>`
     SELECT payload, event, topic, is_private FROM realtime.sent_hints ORDER BY topic`;
@@ -297,7 +352,27 @@ it('authorizes realtime announcement channels without SECURITY DEFINER SELECT he
   expect(withdrawSiteTwoHints.map(row => row.topic)).toContain(ownerTopic);
   expect(withdrawSiteTwoHints.map(row => row.topic)).not.toContain(managerTopic);
 
+  await admin`TRUNCATE realtime.sent_hints`;
+  await admin`UPDATE app.site_assignments SET revoked_at = now()
+    WHERE organization_id = ${atlas} AND staff_membership_id = ${id(33)} AND site_id = ${atlasOne}`;
+  const siteRevokeHints = await admin<{ topic: string }[]>`SELECT topic FROM realtime.sent_hints`;
+  expect(siteRevokeHints.map(row => row.topic)).toEqual([managerTopic]);
+
+  await admin`TRUNCATE realtime.sent_hints`;
+  await admin`INSERT INTO app.site_assignments (organization_id, staff_membership_id, site_id)
+    VALUES (${atlas}, ${id(33)}, ${atlasTwo})`;
+  const siteGrantHints = await admin<{ topic: string }[]>`SELECT topic FROM realtime.sent_hints`;
+  expect(siteGrantHints.map(row => row.topic)).toEqual([managerTopic]);
+
+  await admin`TRUNCATE realtime.sent_hints`;
+  await admin`UPDATE app.staff_memberships SET revoked_at = now() WHERE id = ${id(33)}`;
+  const membershipRevokeHints = await admin<{ topic: string }[]>`SELECT topic FROM realtime.sent_hints`;
+  expect(membershipRevokeHints.map(row => row.topic)).toEqual([managerTopic]);
+  expect(await canReceive(atlasManager, managerTopic, { iat: cutoffEpoch + 1, generation: 1 })).toEqual([]);
+
+  await admin`TRUNCATE realtime.sent_hints`;
   await admin`UPDATE app.organizations SET status = 'suspended' WHERE id = ${atlas}`;
-  expect(await channelsFor(atlasOwner)).toEqual([]);
-  expect(await channelsFor(atlasManager)).toEqual([]);
+  const orgSuspendHints = await admin<{ topic: string }[]>`SELECT topic FROM realtime.sent_hints`;
+  expect(orgSuspendHints.map(row => row.topic)).toContain(ownerTopic);
+  expect(await canReceive(atlasOwner, ownerTopic)).toEqual([]);
 });

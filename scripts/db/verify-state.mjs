@@ -255,6 +255,28 @@ export function verifySnapshot(phase, state, creatorContract = 'dev', expectedVe
     assert.deepEqual(adminCatalog.tables, [], 'Unexpected private tables');
     assert.deepEqual(adminCatalog.policies, [], 'Unexpected private policies');
   }
+  if (expected?.realtimeAuthCatalog) {
+    assert.equal(state.realtimeAuthSchema, true, 'Missing realtime_auth schema');
+    assert.deepEqual(state.realtimeAuthCatalog, expected.realtimeAuthCatalog);
+    assert.equal(state.realtimeAuthCatalog.authenticatedSchema.usage, true);
+    assert.equal(state.realtimeAuthCatalog.authenticatedSchema.create, false);
+    assert.deepEqual(state.realtimeAuthCatalog.publicGrants, [], 'Unexpected PUBLIC grants on realtime_auth');
+    assert.deepEqual(state.realtimeAuthCatalog.unexpectedObjects, [], 'Unexpected objects in realtime_auth');
+    for (const row of state.realtimeAuthCatalog.tables) {
+      assert.notEqual(row.owner, 'gymtrack_runtime', `Runtime owns realtime_auth.${row.name}`);
+      assert.equal(row.rls, true, `RLS disabled on realtime_auth.${row.name}`);
+      assert.equal(row.force_rls, true, `FORCE RLS disabled on realtime_auth.${row.name}`);
+    }
+    for (const row of state.realtimeAuthCatalog.deniedSchemaAccess) {
+      assert.equal(row.usage, false, `Unexpected realtime_auth USAGE for ${row.role}`);
+      assert.equal(row.create, false, `Unexpected realtime_auth CREATE for ${row.role}`);
+    }
+    for (const row of state.realtimeAuthCatalog.deniedTableAccess) {
+      assert.equal(row.allowed, false, `Unexpected realtime_auth.${row.name} privilege for ${row.role}`);
+    }
+  } else {
+    assert.ok(!state.realtimeAuthSchema, 'Unexpected realtime_auth schema');
+  }
   if (runtimeApplied) {
     assert.deepEqual(state.runtimeRoles, [{ rolname: 'gymtrack_runtime', rolsuper: false,
       rolbypassrls: false, rolcreatedb: false, rolcreaterole: false,
@@ -338,6 +360,7 @@ export async function inspectCatalog(tx, creatorContract = 'dev') {
         WHERE c.relname = 'organizations' AND c.relkind IN ('r','p')`;
       const [schema] = await tx`SELECT EXISTS(SELECT 1 FROM pg_namespace WHERE nspname='app_private') AS present`;
       const [adminSchema] = await tx`SELECT EXISTS(SELECT 1 FROM pg_namespace WHERE nspname='private') AS present`;
+      const [realtimeAuthSchema] = await tx`SELECT EXISTS(SELECT 1 FROM pg_namespace WHERE nspname='realtime_auth') AS present`;
       const policies = await tx`SELECT tablename, policyname, permissive, roles, cmd, qual, with_check
         FROM pg_policies WHERE schemaname IN ('public','app_private','app')
         AND tablename = ANY(${tx.array(inspectedBusinessTables)}::text[]) ORDER BY tablename, policyname`;
@@ -589,6 +612,7 @@ export async function inspectCatalog(tx, creatorContract = 'dev') {
           AND NOT (${history.some(row => row.version === '20261218193644')}
             AND p.proname IN (
               'sync_announcement_realtime_channels',
+              'send_site_assignment_announcement_hint',
               'send_announcement_hint',
               'send_announcement_site_hints'
             )
@@ -622,6 +646,7 @@ export async function inspectCatalog(tx, creatorContract = 'dev') {
           AND NOT (${history.some(row => row.version === '20261218193644')}
             AND p.proname IN (
               'sync_announcement_realtime_channels',
+              'send_site_assignment_announcement_hint',
               'send_announcement_hint',
               'send_announcement_site_hints'
             )
@@ -684,9 +709,65 @@ export async function inspectCatalog(tx, creatorContract = 'dev') {
           unnest(s.setconfig) config WHERE config LIKE 'pgrst.db_schemas=%'
           AND EXISTS (SELECT 1 FROM unnest(string_to_array(split_part(config,'=',2),',')) name
             WHERE trim(name) IN ('app','app_private','private','realtime_auth'))`;
+        if (realtimeAuthSchema.present) {
+          const [authenticatedSchema] = await tx`SELECT
+            has_schema_privilege('authenticated','realtime_auth','USAGE') AS usage,
+            has_schema_privilege('authenticated','realtime_auth','CREATE') AS create`;
+          extras.realtimeAuthCatalog = {
+            tables: await tx`SELECT c.relname AS name, pg_get_userbyid(c.relowner) AS owner,
+              c.relrowsecurity AS rls, c.relforcerowsecurity AS force_rls
+              FROM pg_class c JOIN pg_namespace n ON n.oid=c.relnamespace
+              WHERE n.nspname='realtime_auth' AND c.relkind IN ('r','p') ORDER BY c.relname`,
+            policies: await tx`SELECT tablename, policyname, permissive, roles, cmd, qual, with_check
+              FROM pg_policies WHERE schemaname='realtime_auth' ORDER BY tablename, policyname`,
+            authenticatedSchema,
+            authenticatedPrivileges: await tx`SELECT c.relname AS name,
+              has_table_privilege('authenticated',c.oid,'SELECT') AS select,
+              has_table_privilege('authenticated',c.oid,'INSERT') AS insert,
+              has_table_privilege('authenticated',c.oid,'UPDATE') AS update,
+              has_table_privilege('authenticated',c.oid,'DELETE') AS delete,
+              COALESCE((SELECT array_agg(a.attname ORDER BY a.attnum) FROM pg_attribute a
+                WHERE a.attrelid=c.oid AND a.attnum>0 AND NOT a.attisdropped
+                AND has_column_privilege('authenticated',c.oid,a.attnum,'SELECT')), ARRAY[]::text[]) AS "selectColumns",
+              COALESCE((SELECT array_agg(a.attname ORDER BY a.attnum) FROM pg_attribute a
+                WHERE a.attrelid=c.oid AND a.attnum>0 AND NOT a.attisdropped
+                AND has_column_privilege('authenticated',c.oid,a.attnum,'INSERT')), ARRAY[]::text[]) AS "insertColumns",
+              COALESCE((SELECT array_agg(a.attname ORDER BY a.attnum) FROM pg_attribute a
+                WHERE a.attrelid=c.oid AND a.attnum>0 AND NOT a.attisdropped
+                AND has_column_privilege('authenticated',c.oid,a.attnum,'UPDATE')), ARRAY[]::text[]) AS "updateColumns"
+              FROM pg_class c JOIN pg_namespace n ON n.oid=c.relnamespace
+              WHERE n.nspname='realtime_auth' AND c.relkind IN ('r','p') ORDER BY c.relname`,
+            deniedSchemaAccess: await tx`SELECT r.rolname AS role,
+              has_schema_privilege(r.oid,'realtime_auth','USAGE') AS usage,
+              has_schema_privilege(r.oid,'realtime_auth','CREATE') AS create
+              FROM pg_roles r WHERE r.rolname IN ('anon','service_role','gymtrack_runtime') ORDER BY r.rolname`,
+            deniedTableAccess: await tx`SELECT r.rolname AS role, c.relname AS name,
+              (has_table_privilege(r.oid,c.oid,${tablePrivileges}) OR
+               has_any_column_privilege(r.oid,c.oid,'SELECT,INSERT,UPDATE,REFERENCES')) AS allowed
+              FROM pg_roles r CROSS JOIN pg_class c JOIN pg_namespace n ON n.oid=c.relnamespace
+              WHERE r.rolname IN ('anon','service_role','gymtrack_runtime')
+                AND n.nspname='realtime_auth' AND c.relkind IN ('r','p') ORDER BY r.rolname, c.relname`,
+            publicGrants: await tx`SELECT 'schema' AS kind, 'realtime_auth' AS name, a.privilege_type
+              FROM pg_namespace n CROSS JOIN LATERAL aclexplode(COALESCE(n.nspacl,acldefault('n',n.nspowner))) a
+              WHERE n.nspname='realtime_auth' AND a.grantee=0
+              UNION ALL SELECT 'table', c.relname, a.privilege_type
+              FROM pg_class c JOIN pg_namespace n ON n.oid=c.relnamespace
+              CROSS JOIN LATERAL aclexplode(COALESCE(c.relacl,acldefault('r',c.relowner))) a
+              WHERE n.nspname='realtime_auth' AND a.grantee=0
+              UNION ALL SELECT 'column', c.relname, a.privilege_type
+              FROM pg_attribute at JOIN pg_class c ON c.oid=at.attrelid
+              JOIN pg_namespace n ON n.oid=c.relnamespace CROSS JOIN LATERAL aclexplode(at.attacl) a
+              WHERE n.nspname='realtime_auth' AND a.grantee=0`,
+            unexpectedObjects: await tx`SELECT c.relname AS name, c.relkind AS kind
+              FROM pg_class c JOIN pg_namespace n ON n.oid=c.relnamespace
+              WHERE n.nspname='realtime_auth' AND c.relkind NOT IN ('r','p','i','I')
+              UNION ALL SELECT p.proname, 'f' FROM pg_proc p JOIN pg_namespace n ON n.oid=p.pronamespace
+              WHERE n.nspname='realtime_auth'`,
+          };
+        }
       }
       return { history, tables, appSchema: appSchema.present, privateSchema: schema.present,
-        adminSchema: adminSchema.present, policies, broadGrants, effectiveGrants,
+        adminSchema: adminSchema.present, realtimeAuthSchema: realtimeAuthSchema.present, policies, broadGrants, effectiveGrants,
         businessTables: businessTableRows, invalidConstraints, invalidIndexes, runtimeRoles, migrationCreator,
         businessCatalog, adminCatalog, ...extras };
 }

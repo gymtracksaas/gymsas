@@ -136,10 +136,8 @@ export function createAnnouncementRealtimeManager(deps: RealtimeDeps) {
       .subscribe((status) => {
         if (!revisionValid(subscription) || subscription.channel !== channel) return;
         if (status === "SUBSCRIBED") {
-          const reconnect = subscription.connectedAt !== null;
           subscription.connectedAt = deps.now();
           broadcast(subscription, "live");
-          if (reconnect) invalidate(subscription);
           return;
         }
         if (subscription.delivery !== "degraded") broadcast(subscription, "degraded");
