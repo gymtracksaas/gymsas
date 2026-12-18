@@ -27,6 +27,9 @@ function isStaffRolePage(value: unknown): value is StaffRolePage {
     && "catalog" in value && typeof value.catalog === "object" && value.catalog !== null;
 }
 
+const shouldInvalidateStaffRoles = (result: CreateStaffState) =>
+  (Boolean(result.message) && result.displayName === undefined) || result.outcomeUnknown === true;
+
 export function CreateStaffForm({
   action, organizationId, sites, idempotencyKey, sessionRevision,
 }: {
@@ -36,7 +39,7 @@ export function CreateStaffForm({
   idempotencyKey: string;
   sessionRevision: string | null;
 }) {
-  const invalidatingAction = useInvalidatingAction(action, "role-changed");
+  const invalidatingAction = useInvalidatingAction(action, "role-changed", shouldInvalidateStaffRoles);
   const [state, formAction, pending] = useActionState(invalidatingAction, initial);
   const { read } = useViewData();
   const [roleOptions, setRoleOptions] = useState<RoleOptions>({ status: "idle" });
@@ -87,8 +90,12 @@ export function CreateStaffForm({
     preset.permissionKeys.some(key => !existing.permissions.includes(key)));
   const unavailable = permissions?.some(item => !item?.grantable || !item.activated || !item.implemented);
 
+  const ensureRoles = () => {
+    if (!requested.current) loadRoles();
+  };
+
   return (
-    <form action={formAction} aria-busy={pending} className="grid gap-4 sm:grid-cols-2" onFocusCapture={() => { if (!requested.current) loadRoles(); }}>
+    <form action={formAction} aria-busy={pending} className="grid gap-4 sm:grid-cols-2" onFocusCapture={ensureRoles} onPointerDownCapture={ensureRoles}>
       <input name="organizationId" type="hidden" value={organizationId} />
       <input name="idempotencyKey" type="hidden" value={state.idempotencyKey ?? idempotencyKey} />
       <label className="grid gap-1 text-sm">Name
@@ -99,7 +106,7 @@ export function CreateStaffForm({
       </label>
       <label className="grid gap-1 text-sm sm:col-span-2">Custom role
         <NativeSelect aria-describedby="staff-role-status" aria-busy={roleOptions.status === "loading"} className="rounded-lg border border-border bg-background px-3 py-2" value={roleId} onChange={event => setRoleId(event.target.value)} name="customRoleId" required>
-          <option value="" disabled>Select one role</option>
+          <option value="" disabled>{roleOptions.status === "loading" ? "Loading roles…" : "Select one role"}</option>
           {catalog?.cashierPreset && <option value="cashier">{catalog.cashierPreset.name} (preset)</option>}
           {roles.map((role) => <option key={role.id} value={role.id}>{role.name}</option>)}
         </NativeSelect>

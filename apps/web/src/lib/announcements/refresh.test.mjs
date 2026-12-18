@@ -57,8 +57,8 @@ test("a change in this tab invalidates it immediately and sends only an organiza
   assert.equal(channels.size, 0);
 });
 
-test("a hint from another tab coalesces into one invalidation and ignores other organizations, echoes and malformed messages", t => {
-  t.mock.timers.enable({ apis: ["setTimeout"] });
+test("a hint from another tab coalesces into one invalidation, rate-caps bursts and ignores other organizations, echoes and malformed messages", t => {
+  t.mock.timers.enable({ apis: ["setTimeout", "Date"] });
   let invalidations = 0;
   const stop = subscribeAnnouncementChanges(ORGANIZATION, () => { invalidations++; });
   notifyAnnouncementChange(ORGANIZATION);
@@ -76,11 +76,14 @@ test("a hint from another tab coalesces into one invalidation and ignores other 
   remoteHint(ORGANIZATION.toUpperCase());
   remoteHint(ORGANIZATION);
   assert.equal(invalidations, 1);
-  t.mock.timers.tick(1000);
+  t.mock.timers.tick(250);
   assert.equal(invalidations, 2);
 
   remoteHint(ORGANIZATION);
+  remoteHint(ORGANIZATION);
   t.mock.timers.tick(1000);
+  assert.equal(invalidations, 2);
+  t.mock.timers.tick(2000);
   assert.equal(invalidations, 3);
   stop();
 });

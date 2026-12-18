@@ -15,6 +15,7 @@ export type ViewDataRequest<T> = Readonly<{
   resource: ViewDataResource;
   filters: ViewDataFilters;
   freshForMs: number;
+  fetchedAt?: number | undefined;
   guard: (value: unknown) => value is T;
   load: (signal: AbortSignal) => Promise<T>;
   signal?: AbortSignal | undefined;
@@ -92,6 +93,7 @@ type Pending = {
   consumers: number;
   settled: boolean;
   reset: boolean;
+  superseded: boolean;
   promise: Promise<Settled>;
 };
 
@@ -127,19 +129,25 @@ export function createViewDataStore(options: { maxEntries?: number; now?: () => 
       consumers: 0,
       settled: false,
       reset: false,
+      superseded: false,
       promise: Promise.resolve(null),
     };
+    const requestedAt = request.fetchedAt;
     shared.promise = new Promise<unknown>((resolve) => resolve(request.load(controller.signal)))
       .then(
         (value): Settled => {
           if (shared.reset) throw new ViewDataResetError();
-          if (pending.get(key) !== shared || token(request.resource) !== issued) return null;
-          const fetchedAt = now();
-          if (request.freshForMs > 0) remember(key, { resource: request.resource, value, fetchedAt });
+          if (shared.superseded || pending.get(key) !== shared || token(request.resource) !== issued) return null;
+          const current = now();
+          const fetchedAt = requestedAt !== undefined && Number.isFinite(requestedAt) ? Math.min(requestedAt, current) : current;
+          if (request.freshForMs > 0 && current - fetchedAt < request.freshForMs) {
+            remember(key, { resource: request.resource, value, fetchedAt });
+          }
           return { data: value, fetchedAt, reused: false };
         },
-        (error: unknown): never => {
+        (error: unknown): Settled => {
           if (shared.reset) throw new ViewDataResetError();
+          if (shared.superseded) return null;
           throw error;
         },
       )
@@ -193,7 +201,13 @@ export function createViewDataStore(options: { maxEntries?: number; now?: () => 
     for (const resource of EVENT_RESOURCES[event]) {
       generations.set(resource, (generations.get(resource) ?? 0) + 1);
       for (const [key, entry] of entries) if (entry.resource === resource) entries.delete(key);
-      for (const [key, shared] of pending) if (shared.resource === resource) pending.delete(key);
+      for (const [key, shared] of pending) {
+        if (shared.resource === resource) {
+          shared.superseded = true;
+          shared.controller.abort();
+          pending.delete(key);
+        }
+      }
     }
   }
 

@@ -20,6 +20,7 @@ export function RegisterCollectWorkspace({
   organizationId,
   sites,
   plans: initialPlans,
+  plansFetchedAt,
   cashPinRequired,
   hasCashPin,
   sessionRevision,
@@ -29,6 +30,7 @@ export function RegisterCollectWorkspace({
   organizationId: string;
   sites: RegisterSite[];
   plans: RegistrationPlanOption[];
+  plansFetchedAt: number;
   cashPinRequired: boolean;
   hasCashPin: boolean;
   sessionRevision: string | null;
@@ -36,28 +38,35 @@ export function RegisterCollectWorkspace({
 }) {
   const { read, invalidate, scopeOrganizationId } = useViewData();
   const [plans, setPlans] = useState(initialPlans);
+  const [syncedInitialPlans, setSyncedInitialPlans] = useState(initialPlans);
+  if (syncedInitialPlans !== initialPlans) {
+    setSyncedInitialPlans(initialPlans);
+    setPlans(initialPlans);
+  }
   const [round, setRound] = useState(0);
   const [status, setStatus] = useState<RegisterAnotherStatus>("idle");
-  const seeded = useRef(false);
+  const lastSeeded = useRef<RegistrationPlanOption[] | null>(null);
   const request = useRef<AbortController | null>(null);
   useEffect(() => () => request.current?.abort(), []);
 
-  const seedOptions = useEffectEvent(() => {
+  const seedOptions = useEffectEvent((nextPlans: RegistrationPlanOption[], fetchedAt: number) => {
     void read({
       organizationId,
       resource: "plan-options",
       filters: PLAN_OPTIONS_FILTERS,
       freshForMs: PLAN_OPTIONS_FRESH_MS,
+      fetchedAt,
       guard: isRegistrationPlanOptions,
-      load: async () => initialPlans,
+      load: async () => nextPlans,
     }).catch(() => undefined);
   });
   useEffect(() => {
-    if (seeded.current || scopeOrganizationId !== organizationId.toLowerCase()) return;
-    seeded.current = true;
+    if (scopeOrganizationId !== organizationId.toLowerCase()) return;
+    if (lastSeeded.current === initialPlans) return;
+    lastSeeded.current = initialPlans;
     invalidate("plan-changed");
-    seedOptions();
-  }, [scopeOrganizationId, organizationId, invalidate]);
+    seedOptions(initialPlans, plansFetchedAt);
+  }, [scopeOrganizationId, organizationId, invalidate, initialPlans, plansFetchedAt]);
 
   const checkReceipt = useCallback((receipt: ReceiptSummary) => {
     if (receiptContradictsPlanOptions(plans, receipt)) invalidate("plan-changed");

@@ -4,6 +4,7 @@ const ANNOUNCEMENTS_CHANGE_EVENT = "gymtrack:announcements-changed";
 const HINT_CHANNEL = "gymtrack-announcement-hints";
 const HINT_TYPE = "announcements.changed";
 const HINT_COALESCE_MS = 250;
+const HINT_MIN_INTERVAL_MS = 3_000;
 
 let senderId: string | undefined;
 
@@ -28,12 +29,15 @@ function observeHints(organizationId: string, invalidate: () => void) {
   }
   const expected = organizationId.toLowerCase();
   let pending: number | undefined;
+  let lastNotifiedAt = -HINT_MIN_INTERVAL_MS;
   channel.onmessage = ({ data }) => {
     if (pending !== undefined || hintOrganization(data) !== expected) return;
+    const delay = Math.max(HINT_COALESCE_MS, lastNotifiedAt + HINT_MIN_INTERVAL_MS - Date.now());
     pending = window.setTimeout(() => {
       pending = undefined;
+      lastNotifiedAt = Date.now();
       invalidate();
-    }, HINT_COALESCE_MS);
+    }, delay);
   };
   return () => {
     window.clearTimeout(pending);

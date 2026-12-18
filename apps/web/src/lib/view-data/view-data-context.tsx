@@ -31,6 +31,7 @@ export type ViewDataReader = <T>(request: {
   resource: ViewDataResource;
   filters: ViewDataFilters;
   freshForMs: number;
+  fetchedAt?: number | undefined;
   guard: (value: unknown) => value is T;
   load: (signal: AbortSignal) => Promise<T>;
   signal?: AbortSignal | undefined;
@@ -47,7 +48,9 @@ export function useViewData(): {
   const read = useCallback<ViewDataReader>(async (request) => {
     if (!store || !scope || scope.organizationId !== request.organizationId.toLowerCase()) {
       const data = await request.load(request.signal ?? new AbortController().signal);
-      return { data, fetchedAt: Date.now(), reused: false };
+      const current = Date.now();
+      const fetchedAt = request.fetchedAt !== undefined && Number.isFinite(request.fetchedAt) ? Math.min(request.fetchedAt, current) : current;
+      return { data, fetchedAt, reused: false };
     }
     if (currentSessionRevision() !== scope.sessionRevision) {
       store.reset();
@@ -58,6 +61,7 @@ export function useViewData(): {
       resource: request.resource,
       filters: request.filters,
       freshForMs: request.freshForMs,
+      fetchedAt: request.fetchedAt,
       guard: request.guard,
       load: request.load,
       signal: request.signal,
@@ -70,14 +74,18 @@ export function useViewData(): {
 export function useInvalidatingAction<Args extends unknown[], Result>(
   action: (...args: Args) => Promise<Result>,
   event: ViewDataEvent,
+  shouldInvalidate?: (result: Result) => boolean,
 ): (...args: Args) => Promise<Result> {
   const { invalidate } = useViewData();
   return useCallback(async (...args: Args) => {
-    invalidate(event);
+    if (!shouldInvalidate) invalidate(event);
     try {
-      return await action(...args);
-    } finally {
+      const result = await action(...args);
+      if (!shouldInvalidate || result === undefined || shouldInvalidate(result)) invalidate(event);
+      return result;
+    } catch (error) {
       invalidate(event);
+      throw error;
     }
-  }, [action, event, invalidate]);
+  }, [action, event, invalidate, shouldInvalidate]);
 }

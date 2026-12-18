@@ -15,6 +15,8 @@ import { confirmRoleEditAction, previewRoleEditAction } from "../actions";
 import { useInvalidatingAction } from "@/lib/view-data/view-data-context";
 import { applyRoleEditConfirmation, cancelRoleEdit, canConfirmRoleEdit } from "../edit-state";
 
+const shouldInvalidateRoleEdit = (result: { ok: boolean; unknown: boolean }) => result.ok || result.unknown;
+
 export function RoleEditForm({ organizationId, roleId, initialPermissions, catalog }: {
   organizationId: string; roleId: string; initialPermissions: string[]; catalog: StaffRolePermissionCatalog;
 }) {
@@ -32,7 +34,7 @@ export function RoleEditForm({ organizationId, roleId, initialPermissions, catal
       {permission.limitation ? <span className="block text-muted-foreground">{permission.limitation}</span> : null}
     </li>;
   }
-  const invalidatingConfirm = useInvalidatingAction(confirmRoleEditAction, "role-changed");
+  const invalidatingConfirm = useInvalidatingAction(confirmRoleEditAction, "role-changed", shouldInvalidateRoleEdit);
   const [pending, startTransition] = useTransition();
   function makePreview() {
     setMessage(null);

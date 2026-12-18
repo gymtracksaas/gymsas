@@ -33,6 +33,7 @@ export default async function RegisterCollectPage({ searchParams }: { searchPara
   if (typeof selection.organizationId !== "string") return <MemberFailure failure="validation" />;
   const organizationId = selection.organizationId;
 
+  const plansFetchedAt = Date.now();
   const plansResult = await requester({
     path: `/membership-plans?limit=${PLAN_LIMIT}&offset=0&isActive=true`,
     organizationId,
@@ -156,6 +157,7 @@ export default async function RegisterCollectPage({ searchParams }: { searchPara
           listHref={listHref}
           organizationId={organization.id}
           plans={plansResult.data.items.map(({ id, name, price, durationMonths }) => ({ id, name, price, durationMonths }))}
+          plansFetchedAt={plansFetchedAt}
           sessionRevision={(await cookies()).get(SESSION_REVISION_COOKIE)?.value ?? null}
           sites={organization.sites.map(({ id, name, timezone }) => ({ id, name, timezone }))}
         />

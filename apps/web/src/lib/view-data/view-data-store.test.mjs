@@ -191,11 +191,12 @@ test("an invalidation removes only the affected resource and refetches on the ne
   assert.deepEqual([(await readRoles()).data, (await readPlans()).reused], ["roles-2", true]);
 });
 
-test("a read completing after an invalidation is ignored and consumers receive a fresh load", async () => {
+test("a read completing after an invalidation is aborted, ignored and consumers receive a fresh load", async () => {
   const store = createViewDataStore();
   const { loads, load } = counting("old-price");
   const inFlight = store.read(request({ load }));
   store.invalidate("plan-changed");
+  assert.equal(loads[0].signal.aborted, true, "the superseded load is aborted");
   loads[0].resolve();
   await settle();
   assert.equal(store.stats().entries, 0, "the stale completion was not stored");
@@ -206,16 +207,53 @@ test("a read completing after an invalidation is ignored and consumers receive a
   assert.equal(store.stats().entries, 1);
 });
 
+test("a superseded load that rejects when aborted retries transparently", async () => {
+  const store = createViewDataStore();
+  const firstGate = deferred();
+  let calls = 0;
+  const load = (signal) => {
+    calls++;
+    if (calls === 1) {
+      signal.addEventListener("abort", () => firstGate.reject(new DOMException("aborted", "AbortError")), { once: true });
+      return firstGate.promise;
+    }
+    return Promise.resolve("fresh-price");
+  };
+  const inFlight = store.read(request({ load }));
+  store.invalidate("plan-changed");
+  const result = await inFlight;
+  assert.deepEqual([result.data, result.reused, calls], ["fresh-price", false, 2]);
+});
+
+test("caller-supplied fetchedAt bounds freshness and clamps future timestamps", async () => {
+  const time = clock(500_000);
+  const store = createViewDataStore({ now: time.now });
+  const expired = await store.read(request({ fetchedAt: time.now() - FIVE_MINUTES, load: async () => "stale" }));
+  assert.deepEqual([expired.fetchedAt, expired.reused], [time.now() - FIVE_MINUTES, false]);
+  assert.equal(store.stats().entries, 0, "already-expired seed is not stored");
+
+  const aged = await store.read(request({ fetchedAt: time.now() - 200_000, load: async () => "aged" }));
+  assert.equal(aged.fetchedAt, 300_000);
+  time.advance(99_999);
+  assert.equal((await store.read(request({ load: async () => "never" }))).data, "aged");
+  time.advance(1);
+  assert.equal((await store.read(request({ load: async () => "reloaded" }))).data, "reloaded");
+
+  const clamped = await store.read(request({ resource: "role-options", fetchedAt: time.now() + 60_000, load: async () => "roles" }));
+  assert.equal(clamped.fetchedAt, time.now());
+});
+
 test("repeated invalidations during one read end with an explicit superseded error", async () => {
   const store = createViewDataStore();
   const { loads, load } = counting();
   const inFlight = store.read(request({ load }));
+  const rejected = assert.rejects(inFlight, ViewDataSupersededError);
   for (let index = 0; index < 3; index++) {
     store.invalidate("plan-changed");
     loads[index].resolve();
     await settle();
   }
-  await assert.rejects(inFlight, ViewDataSupersededError);
+  await rejected;
   assert.equal(store.stats().entries, 0);
 });
 
