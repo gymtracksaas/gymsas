@@ -181,7 +181,7 @@ describe('DashboardOverviewService', () => {
     return { metrics, statements, onExecute, gate };
   }
 
-  it('rebinds the next section if the first savepoint rejects after its callback', async () => {
+  it('keeps the delivered upcoming list and rebinds the next section if the shared deadline savepoint rejects after its callback', async () => {
     const { metrics, statements } = sectionHarness({ now: 1_000 });
     const dialect = new PgDialect();
     let effective = '5000';
@@ -223,9 +223,43 @@ describe('DashboardOverviewService', () => {
         written.push(part);
       }, 9_000);
       expect(observed).toEqual(['2000', '2000', '5000']);
-      expect(statements).toEqual(['timeout 2000', 'timeout 2000', 'timeout 5000']);
-      expect(written).toEqual([{ workspace: WORKSPACE }, { upcoming: null }, { expired: { items: [], hasMore: false } }, { summary: { total: 1 } }]);
+      expect(statements).toEqual(['timeout 2000', 'timeout 5000']);
+      expect(written).toEqual([{ workspace: WORKSPACE }, { upcoming: { items: [], hasMore: false } }, { expired: null }, { summary: { total: 1 } }]);
       expect(metrics).toEqual(['dashboard_section_failures']);
+    } finally {
+      setActiveTelemetryRuntime(undefined);
+    }
+  });
+
+  it.each([
+    { failing: undefined, events: ['savepoint', 'upcoming', 'expired', 'savepoint'], written: [{ upcoming: { view: 'upcoming' } }, { expired: { view: 'expired' } }], metrics: [] },
+    { failing: 'expired', events: ['savepoint', 'upcoming', 'expired', 'savepoint'], written: [{ upcoming: { view: 'upcoming' } }, { expired: null }], metrics: ['dashboard_section_failures'] },
+    { failing: 'upcoming', events: ['savepoint', 'upcoming', 'savepoint', 'expired', 'savepoint'], written: [{ upcoming: null }, { expired: { view: 'expired' } }], metrics: ['dashboard_section_failures'] },
+  ])('reads both deadline lists in one savepoint and recovers independently when $failing fails', async ({ failing, events: expectedEvents, written: expectedWritten, metrics: expectedMetrics }) => {
+    const { metrics } = sectionHarness({ now: 1_000 });
+    const events: string[] = [];
+    const written: object[] = [];
+    const section = { execute: async () => [] };
+    const gate = {
+      withAllowedIdentityRead: async (_user: unknown, work: (tx: unknown) => Promise<unknown>) =>
+        work({ transaction: (inner: (tx: unknown) => Promise<unknown>) => { events.push('savepoint'); return inner(section); } }),
+    } as unknown as CredentialGateService;
+    const readPage = async (_tx: unknown, _scope: unknown, filter: { view: string }) => {
+      events.push(filter.view);
+      if (filter.view === 'expired' && failing !== 'upcoming') {
+        await vi.waitFor(() => expect(written).toContainEqual({ upcoming: { view: 'upcoming' } }));
+      }
+      if (filter.view === failing) throw new Error('division by zero');
+      return { view: filter.view };
+    };
+    const service = new DashboardOverviewService(gate, RbacRolloutState.disabled(), { readPage } as unknown as MembershipDeadlinesService, { readSummary: async () => ({ total: 1 }) } as unknown as FinancialReadService);
+    try {
+      await service.read({ id: 'user' }, ORGANIZATION, '/dashboard-overview', new AbortController().signal, () => undefined, async (part) => {
+        written.push(part);
+      }, 9_000);
+      expect(events).toEqual(expectedEvents);
+      expect(written).toEqual([{ workspace: WORKSPACE }, ...expectedWritten, { summary: { total: 1 } }]);
+      expect(metrics).toEqual(expectedMetrics);
     } finally {
       setActiveTelemetryRuntime(undefined);
     }

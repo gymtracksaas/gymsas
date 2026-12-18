@@ -480,9 +480,13 @@ The Caisse stream sends `application/x-ndjson` with `private, no-store, no-trans
   margin. Section entry sets the timeout only if the effective value in the
   enclosing transaction is unknown or differs from the section's target. The
   identity binding keeps 5 seconds so scope and workspace reads are not cut at
-  the deadline-list ceiling; the first deadline list lowers it to 2 seconds,
-  the second reuses it, and the cash summary raises it once; savepoints stay
-  per section. A successful section can
+  the deadline-list ceiling; the deadline lists lower it to 2 seconds and the
+  cash summary raises it once. Both deadline lists run as separate statements
+  in one savepoint (savepoint, timeout, upcoming, expired, release instead of
+  seven statements): the upcoming list streams as soon as it is read, an
+  expired failure rolls the savepoint back without withdrawing it, and an
+  upcoming failure leaves the expired list to its own savepoint. The cash
+  summary keeps its own savepoint. A successful section can
   pass its setting to the next one; after a section fails, the next section
   sets its own timeout. PostgreSQL applies
   `statement_timeout` to each statement separately, so the remaining budget is

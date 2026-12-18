@@ -88,9 +88,11 @@ export class DashboardOverviewService {
       delivery.push({ workspace });
       const timeout: SectionTimeoutState = { effectiveMs: initialTimeoutMs };
       if (canReadDeadlines) {
-        const upcoming = await readSection(tx, signal, deadline, timeout, 'dashboard_upcoming', (section) => this.deadlines.readPage(section, scope, { view: 'upcoming' }, deadlinePage));
-        delivery.push({ upcoming: upcoming ?? null });
-        const expired = await readSection(tx, signal, deadline, timeout, 'dashboard_expired', (section) => this.deadlines.readPage(section, scope, { view: 'expired' }, deadlinePage));
+        const expired = await readDeadlineSections(
+          tx, signal, deadline, timeout,
+          (section, view) => this.deadlines.readPage(section, scope, { view }, deadlinePage),
+          (upcoming) => delivery.push({ upcoming }),
+        );
         if (!canReadCash) return { expired: expired ?? null };
         delivery.push({ expired: expired ?? null });
       }
@@ -206,6 +208,39 @@ async function boundStatementTimeout(
   return timeoutMs;
 }
 
+function sectionHasBudget(signal: AbortSignal, deadline: number): boolean {
+  signal.throwIfAborted();
+  if (Math.floor(deadline - performance.now()) >= 1) return true;
+  recordRequestMetric('dashboard_sections_skipped', 1);
+  return false;
+}
+
+function degradedSection(error: unknown, signal: AbortSignal, timeout: SectionTimeoutState): undefined {
+  timeout.effectiveMs = undefined;
+  recordRequestMetric(degradedSectionMetric(error, signal), 1);
+  signal.throwIfAborted();
+  return undefined;
+}
+
+async function inSavepoint<T>(
+  tx: DatabaseTransaction,
+  signal: AbortSignal,
+  deadline: number,
+  timeout: SectionTimeoutState,
+  ceilingMs: number,
+  work: (section: DatabaseTransaction, rearm: () => Promise<void>) => Promise<T>,
+): Promise<T> {
+  const { result, configuredMs } = await tx.transaction(async (section) => {
+    let configuredMs = await boundStatementTimeout(section, signal, deadline, ceilingMs, timeout.effectiveMs, 'exact');
+    const result = await work(section, async () => {
+      configuredMs = await boundStatementTimeout(section, signal, deadline, ceilingMs, configuredMs);
+    });
+    return { result, configuredMs };
+  });
+  timeout.effectiveMs = configuredMs;
+  return result;
+}
+
 async function readSection<T>(
   tx: DatabaseTransaction,
   signal: AbortSignal,
@@ -214,28 +249,51 @@ async function readSection<T>(
   operation: DashboardSection,
   work: (section: DatabaseTransaction, beforeExpensiveRead: () => Promise<void>) => Promise<T>,
 ): Promise<T | undefined> {
-  signal.throwIfAborted();
-  if (Math.floor(deadline - performance.now()) < 1) {
-    recordRequestMetric('dashboard_sections_skipped', 1);
-    return undefined;
-  }
+  if (!sectionHasBudget(signal, deadline)) return undefined;
   try {
-    return await runObservedDatabaseTransaction(operation, async () => {
-      const { result, configuredMs } = await tx.transaction(async (section) => {
-        const ceilingMs = sectionStatementTimeoutMs[operation];
-        let configuredMs = await boundStatementTimeout(section, signal, deadline, ceilingMs, timeout.effectiveMs, 'exact');
-        const result = await work(section, async () => {
-          configuredMs = await boundStatementTimeout(section, signal, deadline, ceilingMs, configuredMs);
-        });
-        return { result, configuredMs };
-      });
-      timeout.effectiveMs = configuredMs;
-      return result;
+    return await runObservedDatabaseTransaction(operation, () =>
+      inSavepoint(tx, signal, deadline, timeout, sectionStatementTimeoutMs[operation], work),
+    );
+  } catch (error) {
+    return degradedSection(error, signal, timeout);
+  }
+}
+
+async function readDeadlineSections<T>(
+  tx: DatabaseTransaction,
+  signal: AbortSignal,
+  deadline: number,
+  timeout: SectionTimeoutState,
+  read: (section: DatabaseTransaction, view: 'upcoming' | 'expired') => Promise<T>,
+  deliverUpcoming: (upcoming: T | null) => void,
+): Promise<T | undefined> {
+  const readExpiredAlone = () =>
+    readSection(tx, signal, deadline, timeout, 'dashboard_expired', (section) => read(section, 'expired'));
+  if (!sectionHasBudget(signal, deadline)) {
+    deliverUpcoming(null);
+    return readExpiredAlone();
+  }
+  let upcomingDelivered = false;
+  let expired: T | undefined;
+  try {
+    expired = await inSavepoint(tx, signal, deadline, timeout, sectionStatementTimeoutMs.dashboard_upcoming, async (section, rearm) => {
+      const upcoming = await runObservedDatabaseTransaction('dashboard_upcoming', () => read(section, 'upcoming'));
+      upcomingDelivered = true;
+      deliverUpcoming(upcoming);
+      if (signal.aborted) return undefined;
+      if (Math.floor(deadline - performance.now()) < 1) {
+        recordRequestMetric('dashboard_sections_skipped', 1);
+        return undefined;
+      }
+      await rearm();
+      return runObservedDatabaseTransaction('dashboard_expired', () => read(section, 'expired'));
     });
   } catch (error) {
-    timeout.effectiveMs = undefined;
-    recordRequestMetric(degradedSectionMetric(error, signal), 1);
-    signal.throwIfAborted();
-    return undefined;
+    degradedSection(error, signal, timeout);
+    if (upcomingDelivered) return undefined;
+    deliverUpcoming(null);
+    return readExpiredAlone();
   }
+  signal.throwIfAborted();
+  return expired;
 }
