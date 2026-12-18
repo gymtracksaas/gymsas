@@ -157,7 +157,7 @@ test("each staff screen stays inside its request budget", async ({ page, accepta
     { path: `/dashboard/payments?recordedByAuthUserId=${owner.userId}`, heading: "Caisse", budget: ["GET /payments/ledger-stream"], bell: 0 },
     { path: `/dashboard/payments?recordedByAuthUserId=${owner.userId}&receivedFrom=2099-01-01`, heading: "Caisse", budget: ["GET /payments/ledger-stream"], bell: 0 },
     { path: "/dashboard/deadlines", heading: "Échéances", budget: ["GET /membership-deadlines"], bell: 0 },
-    { path: "/dashboard/staff", heading: "Staff", budget: ["GET /staff", "GET /staff-roles"], bell: 0 },
+    { path: "/dashboard/staff", heading: "Staff", budget: ["GET /staff"], bell: 0 },
     { path: "/dashboard/roles", heading: "Roles", budget: ["GET /staff-roles"] },
     { path: "/dashboard/roles/new", heading: "Create a role", budget: ["GET /staff-roles/permissions"] },
     { path: "/dashboard/sites", heading: "Sites", budget: ["GET /sites"], bell: 0 },
@@ -252,6 +252,25 @@ test("held list reads show neutral loading feedback before protected content", a
     }
   }
   await testInfo.attach("loading-feedback.json", { body: JSON.stringify({ project: testInfo.project.name, feedback }, null, 2), contentType: "application/json" });
+});
+
+test("Staff reads role options once on the first form intent and never for a list-only visit", async ({ page, completions }) => {
+  await signIn(page, owner);
+  const listOnly = await record(completions, async () => {
+    await open(page, "/dashboard/staff", "Staff");
+  });
+  expect(listOnly.filter(({ path }) => pathOnly(path) === "/staff-roles"), "a list-only visit reads no role options").toHaveLength(0);
+  await expect(page.getByText("Roles load when you start this form.")).toBeVisible();
+
+  const intent = await record(completions, async () => {
+    await page.getByLabel("Name", { exact: true }).focus();
+    await expect(page.getByText("Roles load when you start this form.")).toHaveCount(0);
+    await expect(page.getByText("Loading custom roles…")).toHaveCount(0);
+    await page.getByLabel("Email", { exact: true }).focus();
+    await page.getByLabel("Custom role").focus();
+  });
+  expect(intent.filter(({ method, path }) => method === "GET" && pathOnly(path) === "/staff-roles"), "the first intent reads role options once").toHaveLength(1);
+  await expect(page.getByText("Custom roles are unavailable right now.")).toHaveCount(0);
 });
 
 test("Caisse coalesces rapid date edits and keeps prior rows visible while a filter read is held", async ({ page, completions, holds }) => {
@@ -526,8 +545,9 @@ budgetTest("sidebar dashboard entry, two registrations and logout stay inside th
   report.record("entry.sidebar", sidebar, { "url.organizationMissing": organizationMissing(page), "ms.clickToWidgets": clickToWidgets });
 
   const registration = recorder.mark();
+  await open(page, "/dashboard/members/register", "Register a member & collect cash");
   for (const lastName of ["First", "Second"]) {
-    await open(page, "/dashboard/members/register", "Register a member & collect cash");
+    if (lastName === "Second") await page.getByRole("button", { name: "Register another member" }).click();
     await page.getByLabel("Site", { exact: true }).selectOption(site.id);
     await page.getByLabel("Plan", { exact: true }).selectOption(planId);
     await page.getByLabel("First name", { exact: true }).fill(`Budget${stamp}`);

@@ -56,6 +56,7 @@ const presentationModules = new Map([
   ["./reverse-dialog", "export const ReversePaymentController = ({ children }) => children; export const ReversePaymentTrigger = () => null"],
   ["./_components/create-staff-form", "export const CreateStaffForm = () => null"],
   ["../payments/pin-controls", "export const CashPinToggle = () => null"],
+  ["next/headers", "export const cookies = async () => ({ get: () => undefined })"],
 ]);
 
 const API_AUTH_STUB = `
@@ -342,36 +343,20 @@ test("a streamed ledger missing its selected collector preserves the filter and 
   assert.deepEqual(requestedPaths(), [ledgerPath]);
 });
 
-test("filtered Staff renders the directory while owner role options are pending", async () => {
+test("a list-only Staff visit makes one directory read and no role option read", async () => {
   const fallback = respond;
-  const roleOptions = Promise.withResolvers();
-  respond = async (request) => {
+  respond = (request) => {
     if (request.url.includes("/staff?")) {
       assert.equal(new URL(request.url).searchParams.get("offset"), "25");
       return Response.json({ items: [], limit: 25, offset: 25, hasMore: false });
     }
-    if (request.url.includes("/staff-roles?")) {
-      await roleOptions.promise;
-      return Response.json({ items: [], limit: 100, offset: 0, hasMore: false, catalog: { catalogVersion: 1, items: [] } });
-    }
     return fallback(request);
   };
 
-  const stream = await renderToReadableStream(await StaffPage({
-    searchParams: Promise.resolve({ organization: ORGANIZATION_ID, offset: "25" }),
-  }));
-  const reader = stream.pipeThrough(new TextDecoderStream()).getReader();
-  try {
-    const initial = await reader.read();
-    assert.match(initial.value, /No staff yet/);
-    assert.match(initial.value, /Loading custom roles/);
-  } finally {
-    roleOptions.resolve();
-  }
-  let resolved = "";
-  for (let chunk = await reader.read(); !chunk.done; chunk = await reader.read()) resolved += chunk.value;
-  assert.match(resolved, /Create a custom role first/);
-  assert.deepEqual(requestedPaths(), ["/staff", "/staff-roles"]);
+  const html = await renderPage(StaffPage, { organization: ORGANIZATION_ID, offset: "25" });
+  assert.match(html, /No staff yet/);
+  assert.deepEqual(requestedPaths(), ["/staff"]);
+  assert.equal(dispatched("/staff-roles").length, 0, "role options wait for the first form intent");
 });
 
 test("Payments ledger failures never render the selected collector", async () => {

@@ -1,0 +1,123 @@
+"use client";
+
+import Link from "next/link";
+import { useCallback, useEffect, useEffectEvent, useRef, useState } from "react";
+
+import { useViewData } from "@/lib/view-data/view-data-context";
+import type { ReceiptSummary } from "../../deadlines/receipt";
+import { loadRegistrationPlans } from "../register-plans";
+import {
+  isRegistrationPlanOptions,
+  PLAN_OPTIONS_FILTERS,
+  PLAN_OPTIONS_FRESH_MS,
+  receiptContradictsPlanOptions,
+  type RegistrationPlanOption,
+} from "../register-options";
+import { RegisterCollectForm, type RegisterAnotherStatus, type RegisterSite } from "./register-collect-form";
+
+export function RegisterCollectWorkspace({
+  attemptScope,
+  organizationId,
+  sites,
+  plans: initialPlans,
+  cashPinRequired,
+  hasCashPin,
+  sessionRevision,
+  listHref,
+}: {
+  attemptScope: string;
+  organizationId: string;
+  sites: RegisterSite[];
+  plans: RegistrationPlanOption[];
+  cashPinRequired: boolean;
+  hasCashPin: boolean;
+  sessionRevision: string | null;
+  listHref: string;
+}) {
+  const { read, invalidate, scopeOrganizationId } = useViewData();
+  const [plans, setPlans] = useState(initialPlans);
+  const [round, setRound] = useState(0);
+  const [status, setStatus] = useState<RegisterAnotherStatus>("idle");
+  const seeded = useRef(false);
+  const request = useRef<AbortController | null>(null);
+  useEffect(() => () => request.current?.abort(), []);
+
+  const seedOptions = useEffectEvent(() => {
+    void read({
+      organizationId,
+      resource: "plan-options",
+      filters: PLAN_OPTIONS_FILTERS,
+      freshForMs: PLAN_OPTIONS_FRESH_MS,
+      guard: isRegistrationPlanOptions,
+      load: async () => initialPlans,
+    }).catch(() => undefined);
+  });
+  useEffect(() => {
+    if (seeded.current || scopeOrganizationId !== organizationId.toLowerCase()) return;
+    seeded.current = true;
+    invalidate("plan-changed");
+    seedOptions();
+  }, [scopeOrganizationId, organizationId, invalidate]);
+
+  const checkReceipt = useCallback((receipt: ReceiptSummary) => {
+    if (receiptContradictsPlanOptions(plans, receipt)) invalidate("plan-changed");
+  }, [plans, invalidate]);
+
+  function registerAnother() {
+    if (status === "loading") return;
+    request.current?.abort();
+    const controller = new AbortController();
+    request.current = controller;
+    setStatus("loading");
+    void read({
+      organizationId,
+      resource: "plan-options",
+      filters: PLAN_OPTIONS_FILTERS,
+      freshForMs: PLAN_OPTIONS_FRESH_MS,
+      guard: isRegistrationPlanOptions,
+      signal: controller.signal,
+      load: async () => {
+        const result = await loadRegistrationPlans(organizationId, sessionRevision);
+        if (result.kind !== "ready") throw new Error(result.kind);
+        return result.plans;
+      },
+    }).then(({ data }) => {
+      if (controller.signal.aborted) return;
+      setPlans(data);
+      setRound((current) => current + 1);
+      setStatus("idle");
+    }, (error: unknown) => {
+      if (controller.signal.aborted) return;
+      setStatus(error instanceof Error && error.message === "denied" ? "denied" : "failed");
+    });
+  }
+
+  if (plans.length === 0) {
+    return (
+      <div className="space-y-3">
+        <p className="text-sm text-muted-foreground" role="status">
+          No active membership plan is available any more. Ask an owner to add or reactivate a plan before registering another member.
+        </p>
+        <Link className="inline-flex min-h-11 items-center text-sm font-semibold text-primary underline" href={listHref} prefetch={false}>
+          Back to Members
+        </Link>
+      </div>
+    );
+  }
+
+  return (
+    <RegisterCollectForm
+      key={round}
+      anotherStatus={status}
+      attemptScope={attemptScope}
+      cashPinRequired={cashPinRequired}
+      hasCashPin={hasCashPin}
+      onReceipt={checkReceipt}
+      onRegisterAnother={registerAnother}
+      organizationId={organizationId}
+      plans={plans}
+      restarted={round > 0}
+      sites={sites}
+    />
+  );
+}

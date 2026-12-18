@@ -218,7 +218,7 @@ test("a rejected cash code keeps the registration choices and always clears the 
   assert.doesNotMatch(form, /localStorage|searchParams/, "the cash code is never placed in shared storage or the URL");
   assert.match(form, /data\.set\("idempotencyKey", attemptKey\)/, "retries send the same idempotency key");
   const page = readFileSync(new URL("./register/page.tsx", import.meta.url), "utf8");
-  assert.match(page, /<RegisterCollectForm\s+key=\{attemptScope\}/, "switching actor or organization starts a different scope");
+  assert.match(page, /<RegisterCollectWorkspace\s+key=\{attemptScope\}/, "switching actor or organization starts a different scope");
 });
 
 test("only the same opaque registration attempt may survive a reload", () => {

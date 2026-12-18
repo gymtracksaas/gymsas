@@ -1,0 +1,71 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+
+import {
+  isRegistrationPlanOptions,
+  PLAN_OPTIONS_FILTERS,
+  PLAN_OPTIONS_FRESH_MS,
+  receiptContradictsPlanOptions,
+  registrationPlanOptionsValidator,
+} from "./register-options.ts";
+
+const id = (n) => `00000000-0000-4000-8000-${String(n).padStart(12, "0")}`;
+const ORGANIZATION_ID = id(1);
+const PLAN = { id: id(12), name: "Mensuel", price: "300.00", durationMonths: 1 };
+const receipt = (overrides = {}) => ({
+  amountMinor: "30000",
+  plan: { id: PLAN.id, name: "Mensuel", durationMonths: 1 },
+  ...overrides,
+});
+const apiPlan = (overrides = {}) => ({
+  id: PLAN.id,
+  organizationId: ORGANIZATION_ID,
+  name: PLAN.name,
+  price: PLAN.price,
+  currency: "MAD",
+  durationMonths: 1,
+  isActive: true,
+  ...overrides,
+});
+const page = (items) => ({ items, limit: 100, offset: 0, hasMore: false });
+
+test("retained plan options are fresh for five minutes and keyed without personal input", () => {
+  assert.equal(PLAN_OPTIONS_FRESH_MS, 300_000);
+  assert.deepEqual(PLAN_OPTIONS_FILTERS, { isActive: true, limit: 100 });
+});
+
+test("a receipt matching the retained plan keeps the options", () => {
+  assert.equal(receiptContradictsPlanOptions([PLAN], receipt()), false);
+  assert.equal(receiptContradictsPlanOptions([PLAN], receipt({ plan: { id: PLAN.id.toUpperCase(), name: "Mensuel", durationMonths: 1 } })), false);
+  const free = { ...PLAN, price: "0.00" };
+  assert.equal(receiptContradictsPlanOptions([free], receipt({ amountMinor: "0" })), false);
+});
+
+test("a simulated stale price, duration, name or removed plan discards the retained options", () => {
+  assert.equal(receiptContradictsPlanOptions([PLAN], receipt({ amountMinor: "35000" })), true, "the server charged a new price");
+  assert.equal(receiptContradictsPlanOptions([{ ...PLAN, price: "350.00" }], receipt()), true, "the form showed a higher price");
+  assert.equal(receiptContradictsPlanOptions([PLAN], receipt({ plan: { id: PLAN.id, name: "Mensuel", durationMonths: 3 } })), true);
+  assert.equal(receiptContradictsPlanOptions([PLAN], receipt({ plan: { id: PLAN.id, name: "Renamed", durationMonths: 1 } })), true);
+  assert.equal(receiptContradictsPlanOptions([], receipt()), true, "a plan missing from the options");
+  assert.equal(receiptContradictsPlanOptions([{ ...PLAN, price: "300" }], receipt()), true, "an unreadable price never counts as verified");
+  assert.equal(receiptContradictsPlanOptions([PLAN], receipt({ amountMinor: "300,00" })), true);
+});
+
+test("the plan option guard accepts only the compact option shape", () => {
+  assert.equal(isRegistrationPlanOptions([PLAN]), true);
+  assert.equal(isRegistrationPlanOptions([]), true);
+  for (const value of [null, {}, [{ id: 1 }], [{ ...PLAN, durationMonths: "1" }], [{ ...PLAN, price: undefined }], "options"]) {
+    assert.equal(isRegistrationPlanOptions(value), false);
+  }
+});
+
+test("refreshed options must be active plans of the requested organization and bounded", () => {
+  const validate = registrationPlanOptionsValidator(ORGANIZATION_ID.toUpperCase());
+  assert.deepEqual(validate(page([apiPlan()])), [PLAN]);
+  assert.deepEqual(validate(page([])), []);
+  assert.throws(() => validate(page([apiPlan({ isActive: false })])), /Invalid registration plan options/);
+  assert.throws(() => validate(page([apiPlan({ organizationId: id(2) })])), /Invalid registration plan options/);
+  assert.throws(() => validate({ ...page([apiPlan()]), limit: 25 }));
+  assert.throws(() => validate({ ...page([apiPlan()]), offset: 100 }));
+  assert.throws(() => validate(null));
+});

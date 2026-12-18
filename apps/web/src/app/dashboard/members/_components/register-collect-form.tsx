@@ -3,7 +3,7 @@
 import { operationalFieldClass } from "@/components/ui/field";
 import { Button } from "@/components/ui/button";
 import { NativeSelect } from "@/components/ui/select";
-import { startTransition, useActionState, useEffect, useMemo, useRef, useState, useSyncExternalStore, useTransition, type FormEvent } from "react";
+import { startTransition, useActionState, useEffect, useEffectEvent, useMemo, useRef, useState, useSyncExternalStore, useTransition, type FormEvent } from "react";
 import Link from "next/link";
 
 import { FORM_SUBMIT_CLASS } from "@/components/actions";
@@ -17,12 +17,14 @@ import { useCheckoutWorkspace } from "../../deadlines/checkout-workspace";
 import { MOROCCO_TIME_ZONE } from "@/lib/format";
 import { membershipWindow, siteToday } from "../../deadlines/receipt";
 import { ReceiptSummaryCard } from "../../deadlines/receipt-summary";
+import type { ReceiptSummary } from "../../deadlines/receipt";
 
 const LABEL = "block text-sm font-medium text-foreground";
 const HINT = "mt-1 text-sm text-muted-foreground";
 
 export type RegisterSite = { id: string; name: string; timezone: string };
 export type RegisterPlan = { id: string; name: string; price: string; durationMonths: number };
+export type RegisterAnotherStatus = "idle" | "loading" | "failed" | "denied";
 
 const subscribeHydration = () => () => {};
 
@@ -33,6 +35,10 @@ export function RegisterCollectForm({
   plans,
   cashPinRequired,
   hasCashPin,
+  anotherStatus,
+  restarted,
+  onReceipt,
+  onRegisterAnother,
 }: {
   attemptScope: string;
   organizationId: string;
@@ -40,6 +46,10 @@ export function RegisterCollectForm({
   plans: RegisterPlan[];
   cashPinRequired: boolean;
   hasCashPin: boolean;
+  anotherStatus: RegisterAnotherStatus;
+  restarted: boolean;
+  onReceipt: (receipt: ReceiptSummary) => void;
+  onRegisterAnother: () => void;
 }) {
   const [freshKey] = useState(() => crypto.randomUUID());
   const [storageFault, setStorageFault] = useState(false);
@@ -157,6 +167,24 @@ export function RegisterCollectForm({
   const done = Boolean(receipt);
   const unresolved = !done && Boolean(state.outcomeUnknown);
   const memberId = receipt?.member.id;
+  useEffect(() => {
+    if (restarted) document.getElementById(sites.length === 1 ? "register-firstName" : "register-site")?.focus();
+  }, [restarted, sites.length]);
+  const reportReceipt = useEffectEvent(onReceipt);
+  useEffect(() => {
+    if (receipt) reportReceipt(receipt);
+  }, [receipt]);
+
+  function acknowledgeReceipt(): boolean {
+    try {
+      const key = submittedKey.current ?? attemptKey;
+      if (readRegistrationAttempt(window.sessionStorage, attemptScope) === null ||
+        acknowledgeRegistrationAttempt(window.sessionStorage, attemptScope, key)) return true;
+    } catch {
+    }
+    setAcknowledgementFailed(true);
+    return false;
+  }
 
   function checkPreviousRegistration() {
     if (done || pending || retryPending || lookupPending || inFlight.current) return;
@@ -238,19 +266,21 @@ export function RegisterCollectForm({
           href={memberDetailHref(memberId, organizationId)}
           onClick={(event) => {
             if (event.button !== 0 || event.metaKey || event.ctrlKey || event.altKey || event.shiftKey) return;
-            try {
-              const key = submittedKey.current ?? attemptKey;
-              if (readRegistrationAttempt(window.sessionStorage, attemptScope) === null ||
-                acknowledgeRegistrationAttempt(window.sessionStorage, attemptScope, key)) return;
-            } catch {
-            }
-            event.preventDefault();
-            setAcknowledgementFailed(true);
+            if (!acknowledgeReceipt()) event.preventDefault();
           }}
           prefetch={false}
         >
           Open the member record
         </Link>
+      ) : null}
+      {done ? (
+        <div className="space-y-2">
+          <Button disabled={anotherStatus === "loading"} onClick={() => { if (acknowledgeReceipt()) onRegisterAnother(); }} type="button" variant="outline">
+            {anotherStatus === "loading" ? "Preparing…" : "Register another member"}
+          </Button>
+          {anotherStatus === "failed" ? <p role="alert">The plan options could not be refreshed. Try again.</p> : null}
+          {anotherStatus === "denied" ? <p role="alert">Your access no longer allows registration. Reload the page.</p> : null}
+        </div>
       ) : null}
       {acknowledgementFailed ? <p role="alert">The receipt is confirmed, but the local retry could not be cleared. Try again.</p> : null}
       <fieldset className="space-y-5 disabled:opacity-70" disabled={pending || lookupPending || unresolved || done}>
