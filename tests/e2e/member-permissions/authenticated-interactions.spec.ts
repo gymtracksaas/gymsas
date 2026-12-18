@@ -1161,7 +1161,9 @@ test("WP04 tab return reloads with current page permission before revealing memb
   const visibility = (value: "visible" | "hidden") => page.evaluate(state => {
     Object.defineProperty(document, "visibilityState", { configurable: true, value: state });
     document.dispatchEvent(new Event("visibilitychange"));
-    return document.documentElement.getAttribute("data-gymtrack-session-stale");
+    const memberShown = Array.from(document.body.querySelectorAll("*")).some(element =>
+      element.childElementCount === 0 && element.textContent?.trim() === "Journey Reader" && element.checkVisibility());
+    return { stale: document.documentElement.getAttribute("data-gymtrack-session-stale"), memberShown };
   }, value);
 
   let briefNavigations = 0;
@@ -1170,9 +1172,9 @@ test("WP04 tab return reloads with current page permission before revealing memb
   };
   page.on("framenavigated", countNavigation);
   try {
-    expect(await visibility("hidden")).toBeNull();
+    expect(await visibility("hidden")).toEqual({ stale: null, memberShown: true });
     await page.clock.fastForward(5_000);
-    expect(await visibility("visible")).toBeNull();
+    expect(await visibility("visible")).toEqual({ stale: null, memberShown: true });
     await expect(member).toBeVisible();
   } finally {
     page.off("framenavigated", countNavigation);
@@ -1193,8 +1195,7 @@ test("WP04 tab return reloads with current page permission before revealing memb
     try {
       await visibility("hidden");
       await page.clock.fastForward(61_000);
-      expect(await visibility("visible")).toBe("true");
-      await expect(member).toBeHidden();
+      expect(await visibility("visible")).toEqual({ stale: "true", memberShown: false });
       await request;
     } finally {
       releaseRequest();
