@@ -3,12 +3,12 @@
 import { Button } from "@/components/ui/button";
 import { NativeSelect } from "@/components/ui/select";
 import Link from "next/link";
-import { useActionState, useEffect, useRef, useState } from "react";
+import { useActionState, useEffect, useEffectEvent, useRef, useState } from "react";
 import type { CreateStaffAction, CreateStaffState } from "../actions";
 import { loadStaffRoleOptions } from "../role-options";
 import type { StaffRolePage } from "../../roles/contracts";
 import { SECONDARY_ACTION_CLASS } from "@/components/actions";
-import { useViewData } from "@/lib/view-data/view-data-context";
+import { useInvalidatingAction, useViewData } from "@/lib/view-data/view-data-context";
 
 const initial: CreateStaffState = { message: null };
 const ROLE_OPTIONS_FRESH_MS = 300_000;
@@ -36,19 +36,20 @@ export function CreateStaffForm({
   idempotencyKey: string;
   sessionRevision: string | null;
 }) {
-  const [state, formAction, pending] = useActionState(action, initial);
+  const invalidatingAction = useInvalidatingAction(action, "role-changed");
+  const [state, formAction, pending] = useActionState(invalidatingAction, initial);
   const { read } = useViewData();
   const [roleOptions, setRoleOptions] = useState<RoleOptions>({ status: "idle" });
   const requested = useRef(false);
   const request = useRef<AbortController | null>(null);
   useEffect(() => () => request.current?.abort(), []);
 
-  function loadRoles() {
+  function loadRoles(quiet = false) {
     requested.current = true;
     request.current?.abort();
     const controller = new AbortController();
     request.current = controller;
-    setRoleOptions({ status: "loading" });
+    if (!quiet) setRoleOptions({ status: "loading" });
     void read({
       organizationId,
       resource: "role-options",
@@ -64,10 +65,15 @@ export function CreateStaffForm({
     }).then(({ data }) => {
       if (!controller.signal.aborted) setRoleOptions({ status: "ready", page: data });
     }, (error: unknown) => {
-      if (controller.signal.aborted) return;
+      if (controller.signal.aborted || quiet) return;
       setRoleOptions({ status: "failed", denied: error instanceof Error && error.message === "denied" });
     });
   }
+  const created = Boolean(state.message) && state.displayName === undefined && !state.outcomeUnknown;
+  const refreshRoles = useEffectEvent(() => loadRoles(true));
+  useEffect(() => {
+    if (created && requested.current) refreshRoles();
+  }, [state, created]);
   const roles = roleOptions.status === "ready" ? roleOptions.page.items : [];
   const catalog = roleOptions.status === "ready" ? roleOptions.page.catalog : null;
   const name = state.displayName ?? "";
@@ -104,7 +110,7 @@ export function CreateStaffForm({
         {roleOptions.status === "failed" ? (
           <p className="flex flex-wrap items-center gap-3 text-sm text-warning-foreground" role="status">
             {roleOptions.denied ? "Custom roles are not available for your current access. Reload Staff." : "Custom roles are unavailable right now."}
-            {roleOptions.denied ? null : <Button type="button" variant="outline" onClick={loadRoles}>Retry loading roles</Button>}
+            {roleOptions.denied ? null : <Button type="button" variant="outline" onClick={() => loadRoles()}>Retry loading roles</Button>}
           </p>
         ) : null}
         {roleOptions.status === "ready" && roles.length === 0 && !catalog?.cashierPreset ? (

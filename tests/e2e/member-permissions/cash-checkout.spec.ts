@@ -831,6 +831,7 @@ defaultActionsTest("cashier preset provisions two staff with one restricted role
   const roles = () => harness.queryRows(`SELECT id FROM app.staff_roles WHERE organization_id='${organization}'`);
   await signIn(page, owner);
   await page.goto(`/dashboard/staff?organization=${organization}`);
+  await page.getByLabel("Name", { exact: true }).focus();
   await page.getByLabel("Custom role").selectOption("cashier");
   await expect(page.getByText(/Permet de créer la période/)).toBeVisible();
   await expect(page.getByRole("button", { name: "Create staff account" })).toBeDisabled();
@@ -904,6 +905,7 @@ test("cashier preset explains unavailable permissions and missing sites before c
   `);
   await signIn(page, owner);
   await page.goto(`/dashboard/staff?organization=${organization}`);
+  await page.getByLabel("Name", { exact: true }).focus();
   await page.getByLabel("Custom role").selectOption("cashier");
   await expect(page.getByText("There are no active sites.")).toBeVisible();
   await expect(page.getByRole("listitem").filter({hasText:"Generate billing periods"})).toContainText("(unavailable)");
