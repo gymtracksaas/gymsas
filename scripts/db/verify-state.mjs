@@ -586,6 +586,16 @@ export async function inspectCatalog(tx, creatorContract = 'dev') {
             AND pg_get_function_identity_arguments(p.oid) = 'p_auth_user_id uuid, p_organization_id uuid'
             AND p.pronargs = 2 AND p.prorettype = 'text'::regtype AND p.prosecdef
             AND COALESCE(p.proconfig, ARRAY[]::text[]) = ARRAY['search_path=pg_catalog'])
+          AND NOT (${history.some(row => row.version === '20261218193644')}
+            AND p.proname IN (
+              'sync_announcement_realtime_channels',
+              'send_announcement_hint',
+              'send_announcement_site_hints'
+            )
+            AND pg_get_function_identity_arguments(p.oid) = ''
+            AND p.pronargs = 0 AND p.prorettype = 'trigger'::regtype
+            AND p.prosecdef
+            AND COALESCE(p.proconfig, ARRAY[]::text[]) = ARRAY['search_path=pg_catalog'])
           AND NOT (${history.some(row => row.version === '20261023020001')}
             AND p.proname = 'staff_email_has_membership'
             AND pg_get_function_identity_arguments(p.oid) = 'p_email text'
@@ -608,6 +618,16 @@ export async function inspectCatalog(tx, creatorContract = 'dev') {
             AND pg_get_function_identity_arguments(p.oid) = 'p_auth_user_id uuid, p_statement_timeout_ms integer, p_lock_timeout_ms integer'
             AND p.pronargs = 3 AND p.pronargdefaults = 0 AND p.proretset
             AND p.prorettype = 'record'::regtype AND NOT p.prosecdef
+            AND COALESCE(p.proconfig, ARRAY[]::text[]) = ARRAY['search_path=pg_catalog'])
+          AND NOT (${history.some(row => row.version === '20261218193644')}
+            AND p.proname IN (
+              'sync_announcement_realtime_channels',
+              'send_announcement_hint',
+              'send_announcement_site_hints'
+            )
+            AND pg_get_function_identity_arguments(p.oid) = ''
+            AND p.pronargs = 0 AND p.prorettype = 'trigger'::regtype
+            AND p.prosecdef
             AND COALESCE(p.proconfig, ARRAY[]::text[]) = ARRAY['search_path=pg_catalog'])
           AND NOT (${history.some(row => row.version === '20261023020001')}
             AND p.proname = 'lock_staff_credential_operation_reference'
@@ -663,7 +683,7 @@ export async function inspectCatalog(tx, creatorContract = 'dev') {
         extras.dataApiExposure = await tx`SELECT config FROM pg_db_role_setting s,
           unnest(s.setconfig) config WHERE config LIKE 'pgrst.db_schemas=%'
           AND EXISTS (SELECT 1 FROM unnest(string_to_array(split_part(config,'=',2),',')) name
-            WHERE trim(name) IN ('app','app_private','private'))`;
+            WHERE trim(name) IN ('app','app_private','private','realtime_auth'))`;
       }
       return { history, tables, appSchema: appSchema.present, privateSchema: schema.present,
         adminSchema: adminSchema.present, policies, broadGrants, effectiveGrants,

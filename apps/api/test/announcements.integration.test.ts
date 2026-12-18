@@ -203,3 +203,101 @@ it('projects the same bell summary in the selected workspace as the count route'
     SELECT ${announcementSummaryProjection(atlasManager, atlas)} AS summary`));
   expect(revokedRows[0]?.['summary']).toBeNull();
 });
+
+it('authorizes realtime announcement channels without SECURITY DEFINER SELECT helpers and respects credential gate and site targeting', async () => {
+  const {
+    atlas, rif, atlasOwner, atlasManager, atlasOne, atlasTwo,
+    revokedManager, platformOnly, suspendedOwner,
+  } = customerFixture;
+  const { admin, database, close } = await startCustomerPostgres();
+  onTestFinished(close);
+
+  const channelsFor = (authUserId: string) => admin.begin(async tx => {
+    await tx`SET LOCAL ROLE authenticated`;
+    await tx`SELECT set_config('request.jwt.claim.sub', ${authUserId}, true)`;
+    return tx<{ auth_user_id: string; topic: string }[]>`
+      SELECT auth_user_id, topic FROM realtime_auth.announcement_channels ORDER BY topic`;
+  });
+
+  const ownerTopic = `announcements:${atlas}:${atlasOwner}`;
+  const managerTopic = `announcements:${atlas}:${atlasManager}`;
+
+  expect(await channelsFor(atlasOwner)).toEqual([{ auth_user_id: atlasOwner, topic: ownerTopic }]);
+  expect(await channelsFor(atlasManager)).toEqual([{ auth_user_id: atlasManager, topic: managerTopic }]);
+  expect(await channelsFor(revokedManager)).toEqual([]);
+  expect(await channelsFor(platformOnly)).toEqual([]);
+  expect(await channelsFor(suspendedOwner)).toEqual([]);
+
+  const writeDenied = await admin.begin(async tx => {
+    await tx`SET LOCAL ROLE authenticated`;
+    await tx`SELECT set_config('request.jwt.claim.sub', ${atlasOwner}, true)`;
+    await tx`INSERT INTO realtime_auth.announcement_channels (organization_id, auth_user_id) VALUES (${rif}, ${atlasOwner})`;
+  }).catch((error: unknown) => error);
+  expectDatabaseCode(writeDenied, '42501');
+
+  const runtimeDenied = await database.withIdentity(atlasOwner, tx =>
+    tx.execute(sql`SELECT topic FROM realtime_auth.announcement_channels`)).catch((error: unknown) => error);
+  expectDatabaseCode(runtimeDenied, '42501');
+
+  const mutationId = id(96);
+  await admin`INSERT INTO private.credential_gates
+    (auth_user_id, generation, state, organization_id, issued_at, expires_at, invalid_before,
+     mutation_id, mutation_kind, mutation_status, mutation_generation)
+    VALUES (${atlasManager}, 1, 'change_required', ${atlas}, now(), now() + interval '72 hours', now(),
+            ${mutationId}, 'password_change', 'auth_updated', 1)`;
+  expect(await channelsFor(atlasManager)).toEqual([]);
+
+  await admin.begin(async tx => {
+    await tx`SELECT set_config('gymtrack.auth_user_id', ${atlasManager}, true)`;
+    await tx`SELECT set_config('gymtrack.credential_change_self', ${atlasManager}, true)`;
+    await tx`SELECT set_config('gymtrack.credential_mutation_id', ${mutationId}, true)`;
+    await tx`UPDATE private.credential_gates
+      SET state = 'completed', completed_at = now(),
+          mutation_id = NULL, mutation_kind = NULL, mutation_status = NULL, mutation_generation = NULL
+      WHERE auth_user_id = ${atlasManager} AND organization_id = ${atlas}`;
+  });
+  expect(await channelsFor(atlasManager)).toEqual([{ auth_user_id: atlasManager, topic: managerTopic }]);
+
+  await admin.unsafe(`
+    CREATE SCHEMA realtime;
+    CREATE TABLE realtime.sent_hints (payload jsonb NOT NULL, event text NOT NULL, topic text NOT NULL, is_private boolean NOT NULL);
+    CREATE FUNCTION realtime.send(payload jsonb, event text, topic text, is_private boolean)
+    RETURNS void LANGUAGE sql SECURITY DEFINER SET search_path = pg_catalog AS $$
+      INSERT INTO realtime.sent_hints (payload, event, topic, is_private) VALUES ($1, $2, $3, $4);
+    $$;
+  `);
+
+  const gate = new CredentialGateService(database);
+  const management = new AnnouncementManagementController(database, gate, new AdminAuditService());
+  const owner = { id: atlasOwner };
+
+  await management.publish(owner, atlas, { title: 'Org wide', body: 'All staff' }, id(97));
+  const orgWideHints = await admin<{ payload: Record<string, never>; event: string; topic: string; is_private: boolean }[]>`
+    SELECT payload, event, topic, is_private FROM realtime.sent_hints ORDER BY topic`;
+  expect(orgWideHints.map(row => row.topic)).toContain(ownerTopic);
+  expect(orgWideHints.map(row => row.topic)).toContain(managerTopic);
+  expect(orgWideHints.map(row => row.topic)).not.toContain(`announcements:${atlas}:${revokedManager}`);
+  expect(orgWideHints.every(row => row.event === 'announcements.changed' && row.is_private === true && Object.keys(row.payload).length === 0)).toBe(true);
+
+  await admin`TRUNCATE realtime.sent_hints`;
+  const siteTwoOnly = await management.publish(owner, atlas, { title: 'Site 2', body: 'Only site 2', siteIds: [atlasTwo] }, id(98));
+  const siteTwoHints = await admin<{ topic: string }[]>`SELECT topic FROM realtime.sent_hints ORDER BY topic`;
+  expect(siteTwoHints.map(row => row.topic)).toContain(ownerTopic);
+  expect(siteTwoHints.map(row => row.topic)).not.toContain(managerTopic);
+
+  await admin`TRUNCATE realtime.sent_hints`;
+  await management.publish(owner, atlas, { title: 'Site 1', body: 'Site 1 and 2', siteIds: [atlasOne, atlasTwo] }, id(99));
+  const siteOneHints = await admin<{ topic: string }[]>`SELECT topic FROM realtime.sent_hints ORDER BY topic`;
+  expect(siteOneHints.map(row => row.topic)).toContain(ownerTopic);
+  expect(siteOneHints.map(row => row.topic).filter(topic => topic === managerTopic)).toHaveLength(1);
+
+  await admin`TRUNCATE realtime.sent_hints`;
+  await management.withdraw(owner, atlas, siteTwoOnly.id, { confirm: true });
+  const withdrawSiteTwoHints = await admin<{ topic: string }[]>`SELECT topic FROM realtime.sent_hints ORDER BY topic`;
+  expect(withdrawSiteTwoHints.map(row => row.topic)).toContain(ownerTopic);
+  expect(withdrawSiteTwoHints.map(row => row.topic)).not.toContain(managerTopic);
+
+  await admin`UPDATE app.organizations SET status = 'suspended' WHERE id = ${atlas}`;
+  expect(await channelsFor(atlasOwner)).toEqual([]);
+  expect(await channelsFor(atlasManager)).toEqual([]);
+});

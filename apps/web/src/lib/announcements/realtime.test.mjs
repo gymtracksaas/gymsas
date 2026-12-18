@@ -1,0 +1,154 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+
+import { announcementRealtimeTopic, createAnnouncementRealtimeManager } from "./realtime-manager.ts";
+
+function createHarness() {
+  let revision = "rev-a";
+  let userId = "USER-A";
+  let token = "token-a";
+  let clock = 10_000;
+  const revisionListeners = new Set();
+  const createdChannels = [];
+  const removedChannels = [];
+  const timers = new Map();
+  let nextTimerId = 1;
+
+  const supabase = {
+    auth: {
+      getSession: async () => ({ data: { session: token && userId ? { access_token: token, user: { id: userId } } : null } }),
+    },
+    realtime: {
+      setAuth: async () => {},
+    },
+    channel(topic, options) {
+      const record = { topic, options, onBroadcast: null, onStatus: null };
+      const ch = {
+        topic,
+        on(_type, _filter, cb) {
+          record.onBroadcast = cb;
+          return ch;
+        },
+        subscribe(cb) {
+          record.onStatus = cb;
+          return ch;
+        },
+      };
+      record.channel = ch;
+      createdChannels.push(record);
+      return ch;
+    },
+    removeChannel: async (ch) => {
+      removedChannels.push(ch);
+    },
+  };
+
+  const manager = createAnnouncementRealtimeManager({
+    enabled: () => true,
+    getClient: () => supabase,
+    getSessionRevision: () => revision,
+    observeRevision: (cb) => {
+      revisionListeners.add(cb);
+      return () => revisionListeners.delete(cb);
+    },
+    now: () => clock,
+    setTimer: (fn, delay) => {
+      const id = nextTimerId++;
+      timers.set(id, { fn, delay });
+      return id;
+    },
+    clearTimer: (id) => {
+      timers.delete(id);
+    },
+    coalesceMs: 250,
+    releaseGraceMs: 1_000,
+  });
+
+  function switchSession(nextRevision, nextUserId, nextToken) {
+    revision = nextRevision;
+    userId = nextUserId;
+    token = nextToken;
+    for (const cb of [...revisionListeners]) cb();
+  }
+
+  function flushTimers() {
+    for (const [id, entry] of [...timers.entries()]) {
+      timers.delete(id);
+      entry.fn();
+    }
+  }
+
+  async function flushMicrotasks() {
+    for (let i = 0; i < 6; i += 1) await Promise.resolve();
+  }
+
+  return {
+    manager,
+    createdChannels,
+    removedChannels,
+    timers,
+    switchSession,
+    flushTimers,
+    flushMicrotasks,
+    advance: (ms) => { clock += ms; },
+  };
+}
+
+test("subscribes to per-(org, user) private topic and disposes immediately on session change", async () => {
+  const h = createHarness();
+  const statusesA = [];
+  let invalidationsA = 0;
+
+  const stopA = h.manager.subscribe("ORG-1", "rev-a", () => { invalidationsA += 1; }, (d, at) => statusesA.push([d, at]));
+  await h.flushMicrotasks();
+
+  assert.equal(h.createdChannels.length, 1);
+  assert.equal(h.createdChannels[0].topic, announcementRealtimeTopic("ORG-1", "USER-A"));
+  assert.deepEqual(h.createdChannels[0].options, { config: { private: true } });
+
+  h.createdChannels[0].onStatus("SUBSCRIBED");
+  assert.deepEqual(statusesA.at(-1), ["live", 10_000]);
+
+  h.createdChannels[0].onBroadcast();
+  assert.equal(h.timers.size, 1, "invalidation is coalesced");
+
+  h.switchSession("rev-b", "USER-B", "token-b");
+  assert.equal(h.removedChannels.length, 1, "old channel removed immediately without grace period");
+  assert.equal(h.manager.activeCount(), 0);
+  h.flushTimers();
+  assert.equal(invalidationsA, 0, "pending invalidation from old session was cancelled");
+  stopA();
+
+  const statusesB = [];
+  const stopB = h.manager.subscribe("ORG-1", "rev-b", () => {}, (d, at) => statusesB.push([d, at]));
+  await h.flushMicrotasks();
+  assert.equal(h.createdChannels.length, 2, "new session establishes fresh channel handshake");
+  assert.equal(h.createdChannels[1].topic, announcementRealtimeTopic("ORG-1", "USER-B"));
+  stopB();
+  h.manager.closeAll();
+});
+
+test("keeps release grace period for same-session remounts and reconciles on reconnect", async () => {
+  const h = createHarness();
+  let invalidations = 0;
+  const stop1 = h.manager.subscribe("ORG-1", "rev-a", () => { invalidations += 1; }, () => {});
+  await h.flushMicrotasks();
+  h.createdChannels[0].onStatus("SUBSCRIBED");
+
+  stop1();
+  assert.equal(h.removedChannels.length, 0, "same-session unmount waits for grace period");
+  assert.equal(h.manager.activeCount(), 1);
+
+  const stop2 = h.manager.subscribe("ORG-1", "rev-a", () => { invalidations += 1; }, () => {});
+  assert.equal(h.createdChannels.length, 1, "same-session remount reuses live subscription");
+
+  h.advance(5_000);
+  h.createdChannels[0].onStatus("CLOSED");
+  h.createdChannels[0].onStatus("SUBSCRIBED");
+  h.flushTimers();
+  assert.equal(invalidations, 1, "reconnect triggers reconciliation invalidation");
+
+  stop2();
+  h.flushTimers();
+  assert.equal(h.removedChannels.length, 1, "channel released after grace timer expires");
+});

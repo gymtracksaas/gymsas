@@ -20,7 +20,7 @@ import { currentSessionRevision, observeSessionRevision, STALE_ATTRIBUTE } from 
 import { accessCheckOutcome, decideResume, WORKSPACE_RESUMED_EVENT, type AccessCheckResult } from "@/lib/auth/workspace-resume";
 import { checkWorkspaceAccess } from "./check-workspace-access";
 import { ViewDataProvider } from "@/lib/view-data/view-data-context";
-import { claimDashboardHistoryRefresh } from "@/lib/view-data/route-freshness";
+import { claimDashboardHistoryRefresh, resetDashboardDataChanges } from "@/lib/view-data/route-freshness";
 import { createViewDataStore, type ViewDataScope } from "@/lib/view-data/view-data-store";
 
 import { staffRoleLabel } from "@/lib/ui/presentation";
@@ -137,6 +137,7 @@ function SessionStaleGate({
       if (!event.defaultPrevented && form instanceof HTMLFormElement && form.getAttribute("action") === "/logout") {
         leaving.current = true;
         closeAnnouncementRealtime();
+        resetDashboardDataChanges();
       }
     }
     function onPageShow() {
@@ -154,7 +155,15 @@ function SessionStaleGate({
     let pending: number | undefined;
     function onPopState() {
       const pathname = window.location.pathname;
-      if ((pathname === "/dashboard" || pathname.startsWith("/dashboard/")) && claimDashboardHistoryRefresh(pathname)) {
+      if (
+        (pathname === "/dashboard" || pathname.startsWith("/dashboard/")) &&
+        claimDashboardHistoryRefresh({
+          pathname,
+          search: window.location.search,
+          organizationId: accessRef.current?.organizationId ?? null,
+          sessionRevision: renderedRevisionRef.current,
+        })
+      ) {
         window.clearTimeout(pending);
         pending = window.setTimeout(() => router.refresh(), 0);
       }
@@ -370,6 +379,11 @@ export function DashboardShellProvider({ children }: { children: ReactNode }) {
   const viewDataScope = useMemo<ViewDataScope | null>(() => viewDataFingerprint && viewDataOrganization
     ? { sessionRevision: viewDataRevision, organizationId: viewDataOrganization.toLowerCase(), accessFingerprint: viewDataFingerprint }
     : null, [viewDataFingerprint, viewDataOrganization, viewDataRevision]);
+  const resetProtectedState = useCallback(() => {
+    viewData.reset();
+    closeAnnouncementRealtime();
+    resetDashboardDataChanges();
+  }, [viewData]);
   const resetViewData = useCallback(() => viewData.reset(), [viewData]);
   useLayoutEffect(() => {
     resetViewData();
@@ -379,6 +393,8 @@ export function DashboardShellProvider({ children }: { children: ReactNode }) {
     currentToken.current = token;
     const revision = next.sessionRevision ?? null;
     if (lastRenderedRevision.current !== undefined && lastRenderedRevision.current !== revision) {
+      closeAnnouncementRealtime();
+      resetDashboardDataChanges();
       setContentGeneration(value => value + 1);
     }
     lastRenderedRevision.current = revision;
@@ -409,7 +425,7 @@ export function DashboardShellProvider({ children }: { children: ReactNode }) {
     <WorkspaceContext.Provider value={contextValue}>
       <div className="min-h-screen bg-background text-foreground">
         <ViewDataProvider store={viewData} scope={viewDataScope}>
-          <SessionStaleGate renderedRevision={renderedRevision} registered={registered} contentGeneration={contentGeneration} access={projection} onProtectedStateLost={resetViewData}>
+          <SessionStaleGate renderedRevision={renderedRevision} registered={registered} contentGeneration={contentGeneration} access={projection} onProtectedStateLost={resetProtectedState}>
             <div className="lg:flex">
               <WorkspaceFrameScope projection={projection}>{children}</WorkspaceFrameScope>
             </div>

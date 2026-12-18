@@ -16,7 +16,6 @@ type Feed = Awaited<ReturnType<typeof loadNotifications>>;
 type Count = Awaited<ReturnType<typeof loadNotificationCount>>;
 
 const MAX_TIMER_MS = 2_147_483_647;
-const FIRST_LIVE_GRACE_MS = 2_000;
 
 type Synced = { context: string; at: number; failed: boolean };
 
@@ -196,7 +195,7 @@ export function useNotifications(workspace: WorkspaceProjection | null) {
     function onDelivery(next: AnnouncementDelivery, connectedAt: number | null) {
       delivery = next;
       const last = synced.current?.context === context ? synced.current : null;
-      if (next === "live" && connectedAt !== null && last && last.at + FIRST_LIVE_GRACE_MS < connectedAt) {
+      if (next === "live" && connectedAt !== null && (!last || last.at < connectedAt)) {
         synced.current = null;
       }
       arm();
@@ -218,7 +217,7 @@ export function useNotifications(workspace: WorkspaceProjection | null) {
     }
     const stopSession = observeSessionRevision(authorized);
     const stopChanges = subscribeAnnouncementChanges(id, restart);
-    const stopRealtime = subscribeAnnouncementRealtime(id, invalidate, onDelivery);
+    const stopRealtime = subscribeAnnouncementRealtime(id, revision, invalidate, onDelivery);
     document.addEventListener("visibilitychange", resume);
     window.addEventListener(WORKSPACE_RESUMED_EVENT, resume);
     if (usable()) arm(requested);

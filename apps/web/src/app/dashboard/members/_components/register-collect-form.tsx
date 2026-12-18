@@ -8,6 +8,7 @@ import Link from "next/link";
 
 import { FORM_SUBMIT_CLASS } from "@/components/actions";
 import { lookupRegistrationReceiptAction, registerAndCollectAction, type RegisterCollectFormState } from "../actions";
+import { currentSessionRevision } from "@/lib/auth/session-revision";
 import { markDashboardDataChanged } from "@/lib/view-data/route-freshness";
 import { acknowledgeRegistrationAttempt, clearRejectedRegistrationAttempt, readRegistrationAttempt, saveRegistrationAttempt } from "../register-attempt";
 import { memberDetailHref, memberListHref } from "../contracts";
@@ -83,7 +84,7 @@ export function RegisterCollectForm({
     const key = typeof dataKey === "string" && dataKey ? dataKey : submittedKey.current ?? attemptKey;
     if (next.receipt) {
       clearConfirmedAttempt(key);
-      markDashboardDataChanged();
+      markDashboardDataChanged({ sessionRevision: currentSessionRevision(), organizationId });
     }
     return next;
   }, { message: null });
@@ -198,7 +199,7 @@ export function RegisterCollectForm({
         const result = await lookupRegistrationReceiptAction(organizationId, attemptKey);
         if (result.status === "found") {
           clearConfirmedAttempt(attemptKey);
-          markDashboardDataChanged();
+          markDashboardDataChanged({ sessionRevision: currentSessionRevision(), organizationId });
         }
         setLookup({ key: attemptKey, result });
       } catch {
