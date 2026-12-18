@@ -271,6 +271,14 @@ test("Staff reads role options once on the first form intent and never for a lis
   });
   expect(intent.filter(({ method, path }) => method === "GET" && pathOnly(path) === "/staff-roles"), "the first intent reads role options once").toHaveLength(1);
   await expect(page.getByText("Custom roles are unavailable right now.")).toHaveCount(0);
+
+  const preHydration = await record(completions, async () => {
+    await page.goto(scoped("/dashboard/staff"));
+    await page.getByLabel("Name", { exact: true }).focus();
+    await expect(page.getByText("Roles load when you start this form.")).toHaveCount(0);
+    await expect(page.getByText("Loading custom roles…")).toHaveCount(0);
+  });
+  expect(preHydration.filter(({ method, path }) => method === "GET" && pathOnly(path) === "/staff-roles"), "focus straight after goto still reads role options once").toHaveLength(1);
 });
 
 test("Caisse coalesces rapid date edits and keeps prior rows visible while a filter read is held", async ({ page, completions, holds }) => {

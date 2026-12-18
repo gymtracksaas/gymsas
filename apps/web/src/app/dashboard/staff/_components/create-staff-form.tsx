@@ -45,6 +45,7 @@ export function CreateStaffForm({
   const [roleOptions, setRoleOptions] = useState<RoleOptions>({ status: "idle" });
   const requested = useRef(false);
   const request = useRef<AbortController | null>(null);
+  const formRef = useRef<HTMLFormElement>(null);
   useEffect(() => () => request.current?.abort(), []);
 
   function loadRoles(quiet = false) {
@@ -93,9 +94,15 @@ export function CreateStaffForm({
   const ensureRoles = () => {
     if (!requested.current) loadRoles();
   };
+  const loadFocusedOnMount = useEffectEvent(() => {
+    if (!requested.current && formRef.current?.contains(document.activeElement)) loadRoles();
+  });
+  useEffect(() => {
+    loadFocusedOnMount();
+  }, []);
 
   return (
-    <form action={formAction} aria-busy={pending} className="grid gap-4 sm:grid-cols-2" onFocusCapture={ensureRoles} onPointerDownCapture={ensureRoles}>
+    <form ref={formRef} action={formAction} aria-busy={pending} className="grid gap-4 sm:grid-cols-2" onFocusCapture={ensureRoles} onPointerDownCapture={ensureRoles}>
       <input name="organizationId" type="hidden" value={organizationId} />
       <input name="idempotencyKey" type="hidden" value={state.idempotencyKey ?? idempotencyKey} />
       <label className="grid gap-1 text-sm">Name
