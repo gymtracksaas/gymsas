@@ -21,7 +21,12 @@ import {
   staffRoles,
 } from '../../database/schema/index.js';
 import { runObservedDatabaseTransaction } from '../../telemetry/telemetry.database.js';
-import { noteSelectedWorkspace } from '../../me/selected-workspace.js';
+import {
+  noteSelectedWorkspace,
+  selectedWorkspaceColumns,
+  selectedWorkspaceFromRow,
+  type SelectedWorkspace,
+} from '../../me/selected-workspace.js';
 import { acquireOrganizationMutex } from '../../admin-provisioning/organization-write-lock.js';
 import { CustomerDomainError } from '../errors/customer-domain.error.js';
 import { translateCustomerDatabaseError } from '../errors/database-errors.js';
@@ -73,30 +78,74 @@ export async function resolveScope(
   organizationId: string,
 ): Promise<CustomerScope> {
   const [membership] = await runObservedDatabaseTransaction('customer_scope', async () => tx
-    .select({
-      siteIds: sql<string[]>`to_jsonb(CASE WHEN ${staffMemberships.role} = 'owner' THEN ARRAY[]::uuid[]
-        ELSE ARRAY(SELECT ${siteAssignments.siteId} FROM ${siteAssignments}
-          WHERE ${siteAssignments.organizationId} = ${staffMemberships.organizationId}
-            AND ${siteAssignments.staffMembershipId} = ${staffMemberships.id}
-            AND ${siteAssignments.revokedAt} IS NULL) END)`,
-      permissionKeys: sql<string[]>`to_jsonb(CASE WHEN ${staffMemberships.customRoleId} IS NULL THEN ARRAY[]::text[]
-        ELSE ARRAY(SELECT ${staffRolePermissions.permissionKey}::text FROM ${staffRolePermissions}
-          JOIN ${staffRoles} ON ${staffRoles.id} = ${staffRolePermissions.staffRoleId}
-          WHERE ${staffRoles.organizationId} = ${staffMemberships.organizationId}
-            AND ${staffRoles.id} = ${staffMemberships.customRoleId}) END)`,
-      role: staffMemberships.role,
-      customRoleId: staffMemberships.customRoleId,
-      organizationStatus: organizations.status,
-    })
+    .select(scopeColumns)
     .from(staffMemberships)
     .innerJoin(organizations, eq(organizations.id, staffMemberships.organizationId))
-    .where(
-      and(
-        eq(staffMemberships.organizationId, organizationId),
-        eq(staffMemberships.authUserId, authUserId),
-        isNull(staffMemberships.revokedAt),
-      ),
-    ));
+    .where(liveMembership(authUserId, organizationId)));
+  const scope = scopeFromMembership(membership, organizationId);
+  noteSelectedWorkspace(tx, authUserId, organizationId);
+  return scope;
+}
+
+/**
+ * Resolve live scope and the public selected workspace in one statement, for a
+ * path that needs both before any business read (the Dashboard Overview).
+ *
+ * The scope columns and membership predicate are the exact ones
+ * `resolveScope` uses, and the workspace columns are the exact
+ * selected-workspace projection, so both decisions come from one snapshot and
+ * keep their separate evaluators. Scope-only reads keep `resolveScope`, and a
+ * read whose completion snapshot must follow its business read keeps loading
+ * the workspace afterwards.
+ */
+export async function resolveScopeWithWorkspace(
+  tx: DatabaseTransaction,
+  user: AuthenticatedUser,
+  organizationId: string,
+  rollout: RbacRolloutState,
+): Promise<{ scope: CustomerScope; workspace: SelectedWorkspace | null }> {
+  const [row] = await runObservedDatabaseTransaction('customer_workspace', async () => tx
+    .select({ ...scopeColumns, ...selectedWorkspaceColumns(user.id, organizationId, rollout) })
+    .from(staffMemberships)
+    .innerJoin(organizations, eq(organizations.id, staffMemberships.organizationId))
+    .where(liveMembership(user.id, organizationId)));
+  const scope = scopeFromMembership(row, organizationId);
+  return { scope, workspace: selectedWorkspaceFromRow(row, user, organizationId, rollout) };
+}
+
+const scopeColumns = {
+  siteIds: sql<string[]>`to_jsonb(CASE WHEN ${staffMemberships.role} = 'owner' THEN ARRAY[]::uuid[]
+    ELSE ARRAY(SELECT ${siteAssignments.siteId} FROM ${siteAssignments}
+      WHERE ${siteAssignments.organizationId} = ${staffMemberships.organizationId}
+        AND ${siteAssignments.staffMembershipId} = ${staffMemberships.id}
+        AND ${siteAssignments.revokedAt} IS NULL) END)`,
+  permissionKeys: sql<string[]>`to_jsonb(CASE WHEN ${staffMemberships.customRoleId} IS NULL THEN ARRAY[]::text[]
+    ELSE ARRAY(SELECT ${staffRolePermissions.permissionKey}::text FROM ${staffRolePermissions}
+      JOIN ${staffRoles} ON ${staffRoles.id} = ${staffRolePermissions.staffRoleId}
+      WHERE ${staffRoles.organizationId} = ${staffMemberships.organizationId}
+        AND ${staffRoles.id} = ${staffMemberships.customRoleId}) END)`,
+  role: staffMemberships.role,
+  customRoleId: staffMemberships.customRoleId,
+  organizationStatus: organizations.status,
+};
+
+type ScopeMembership = {
+  siteIds: string[];
+  permissionKeys: string[];
+  role: string | null;
+  customRoleId: string | null;
+  organizationStatus: CustomerScope['organizationStatus'];
+};
+
+function liveMembership(authUserId: string, organizationId: string): SQL | undefined {
+  return and(
+    eq(staffMemberships.organizationId, organizationId),
+    eq(staffMemberships.authUserId, authUserId),
+    isNull(staffMemberships.revokedAt),
+  );
+}
+
+function scopeFromMembership(membership: ScopeMembership | undefined, organizationId: string): CustomerScope {
   if (!membership) throw new CustomerDomainError('FORBIDDEN', 'organization_denied');
 
   let role: CustomerScope['role'];
@@ -116,7 +165,6 @@ export async function resolveScope(
     throw new CustomerDomainError('FORBIDDEN', 'permission_denied');
   }
 
-  noteSelectedWorkspace(tx, authUserId, organizationId);
   return {
     organizationId,
     role,

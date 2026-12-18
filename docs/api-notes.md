@@ -501,10 +501,15 @@ The Caisse stream sends `application/x-ndjson` with `private, no-store, no-trans
   headers, the API terminates the stream.
   Gate denials retain their 401 or 403 code and a gate lookup failure returns
   `503 CREDENTIAL_STATUS_UNAVAILABLE`.
-  After scope resolution the stream's first line is `{ workspace }`, the
-  same selected-workspace projection (including `announcementSummary`) that a
-  workspace-wrapped read returns, loaded in the same transaction before any
-  section; a scope without a workspace is refused with 403 before headers.
+  One `customer_workspace` statement resolves live scope and the stream's
+  first line, `{ workspace }`, together: it selects the exact `customer_scope`
+  columns and membership predicate plus the selected-workspace projection
+  (including `announcementSummary`) that a workspace-wrapped read returns, so
+  both come from one snapshot before any section, and the scope and workspace
+  evaluators stay separate. A scope without a workspace is refused with 403
+  before headers. Only this path combines them: scope-only reads keep
+  `customer_scope`, and workspace-wrapped reads keep loading
+  `selected_workspace` after their business read as the completion snapshot.
   With `entry=login`, one `dashboard_entry` statement after the gate reads
   platform eligibility, the visible membership count and the first visible
   membership under the `/v1/me/context` recognition rules. Exactly one

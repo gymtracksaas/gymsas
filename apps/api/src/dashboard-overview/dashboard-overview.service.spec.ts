@@ -1,11 +1,10 @@
 import type { SQL } from 'drizzle-orm';
 import { PgDialect } from 'drizzle-orm/pg-core';
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import type { CredentialGateService } from '../auth/credential-gate.service.js';
 import { RbacRolloutState } from '../authorization/rbac-rollout.js';
 import * as scopeModule from '../customer-domain/scope/customer-scope.js';
-import * as workspaceModule from '../me/selected-workspace.js';
 import type { MembershipDeadlinesService } from '../membership-deadlines/membership-deadlines.service.js';
 import type { FinancialReadService } from '../payments/financial-read.service.js';
 import { setActiveTelemetryRuntime } from '../telemetry/telemetry.runtime.js';
@@ -52,17 +51,14 @@ const WORKSPACE = {
 } as const;
 
 describe('DashboardOverviewService', () => {
-  beforeEach(() => {
-    vi.spyOn(workspaceModule, 'loadSelectedWorkspace').mockResolvedValue(WORKSPACE as never);
-  });
-
   afterEach(() => {
     vi.restoreAllMocks();
   });
 
   it('streams the selected workspace first and refuses before headers when it is withheld', async () => {
-    vi.spyOn(scopeModule, 'resolveScope').mockResolvedValue({
-      organizationId: ORGANIZATION, role: 'owner', siteIds: [], organizationStatus: 'active', permissions: new Set(),
+    vi.spyOn(scopeModule, 'resolveScopeWithWorkspace').mockResolvedValue({
+      scope: { organizationId: ORGANIZATION, role: 'owner', siteIds: [], organizationStatus: 'active', permissions: new Set() },
+      workspace: WORKSPACE as never,
     });
     const gate = {
       withAllowedIdentityRead: async (_user: unknown, work: (tx: unknown) => Promise<unknown>) =>
@@ -79,7 +75,10 @@ describe('DashboardOverviewService', () => {
     expect(written[0]).toEqual({ workspace: WORKSPACE });
     expect(written.map((section) => Object.keys(section)[0])).toEqual(['workspace', 'upcoming', 'expired', 'summary']);
 
-    vi.mocked(workspaceModule.loadSelectedWorkspace).mockResolvedValueOnce(null);
+    vi.mocked(scopeModule.resolveScopeWithWorkspace).mockResolvedValueOnce({
+      scope: { organizationId: ORGANIZATION, role: 'owner', siteIds: [], organizationStatus: 'active', permissions: new Set() },
+      workspace: null,
+    });
     const refusedStart = vi.fn();
     const refused: object[] = [];
     await expect(service.read({ id: 'user' }, ORGANIZATION, '/dashboard-overview', new AbortController().signal, refusedStart, async (section) => {
@@ -90,8 +89,9 @@ describe('DashboardOverviewService', () => {
   });
 
   it('bounds each section statement by the controller deadline and attributes degraded sections by cause', async () => {
-    vi.spyOn(scopeModule, 'resolveScope').mockResolvedValue({
-      organizationId: ORGANIZATION, role: 'owner', siteIds: [], organizationStatus: 'active', permissions: new Set(),
+    vi.spyOn(scopeModule, 'resolveScopeWithWorkspace').mockResolvedValue({
+      scope: { organizationId: ORGANIZATION, role: 'owner', siteIds: [], organizationStatus: 'active', permissions: new Set() },
+      workspace: WORKSPACE as never,
     });
     let clock = 1_000;
     vi.spyOn(performance, 'now').mockImplementation(() => clock);
@@ -160,8 +160,9 @@ describe('DashboardOverviewService', () => {
     }
   });
   function sectionHarness(clock: { now: number }) {
-    vi.spyOn(scopeModule, 'resolveScope').mockResolvedValue({
-      organizationId: ORGANIZATION, role: 'owner', siteIds: [], organizationStatus: 'active', permissions: new Set(),
+    vi.spyOn(scopeModule, 'resolveScopeWithWorkspace').mockResolvedValue({
+      scope: { organizationId: ORGANIZATION, role: 'owner', siteIds: [], organizationStatus: 'active', permissions: new Set() },
+      workspace: WORKSPACE as never,
     });
     vi.spyOn(performance, 'now').mockImplementation(() => clock.now);
     const metrics: string[] = [];
@@ -339,9 +340,12 @@ describe('DashboardOverviewService', () => {
   ])('re-arms or refuses before scope resolution when the request has $left left', async ({ budgetMs, statements: expected }) => {
     const clock = { now: 1_000 };
     const { statements, gate } = sectionHarness(clock);
-    vi.spyOn(scopeModule, 'resolveScope').mockImplementation(async () => {
+    vi.spyOn(scopeModule, 'resolveScopeWithWorkspace').mockImplementation(async () => {
       statements.push('scope');
-      return { organizationId: ORGANIZATION, role: 'custom', siteIds: [], organizationStatus: 'active', permissions: new Set() };
+      return {
+        scope: { organizationId: ORGANIZATION, role: 'custom', siteIds: [], organizationStatus: 'active', permissions: new Set() },
+        workspace: WORKSPACE as never,
+      };
     });
     const service = new DashboardOverviewService(gate, RbacRolloutState.disabled(), {} as MembershipDeadlinesService, {} as FinancialReadService);
     try {
@@ -414,8 +418,9 @@ describe('DashboardOverviewService', () => {
   });
 
   it('commits the transaction without waiting for a slow reader and keeps section order', async () => {
-    vi.spyOn(scopeModule, 'resolveScope').mockResolvedValue({
-      organizationId: ORGANIZATION, role: 'owner', siteIds: [], organizationStatus: 'active', permissions: new Set(),
+    vi.spyOn(scopeModule, 'resolveScopeWithWorkspace').mockResolvedValue({
+      scope: { organizationId: ORGANIZATION, role: 'owner', siteIds: [], organizationStatus: 'active', permissions: new Set() },
+      workspace: WORKSPACE as never,
     });
     const events: string[] = [];
     const tx = { transaction: (work: (section: unknown) => Promise<unknown>) => work({ execute: async () => [] }) };
@@ -447,8 +452,9 @@ describe('DashboardOverviewService', () => {
     expect(written).toEqual(['workspace', 'upcoming', 'expired', 'summary']);
   });
   it('never reads or streams the cash summary for a legacy Manager', async () => {
-    vi.spyOn(scopeModule, 'resolveScope').mockResolvedValue({
-      organizationId: ORGANIZATION, role: 'manager', siteIds: ['00000000-0000-4000-8000-000000000002'], organizationStatus: 'active', permissions: new Set(),
+    vi.spyOn(scopeModule, 'resolveScopeWithWorkspace').mockResolvedValue({
+      scope: { organizationId: ORGANIZATION, role: 'manager', siteIds: ['00000000-0000-4000-8000-000000000002'], organizationStatus: 'active', permissions: new Set() },
+      workspace: WORKSPACE as never,
     });
     const gate = {
       withAllowedIdentityRead: async (_user: unknown, work: (tx: unknown) => Promise<unknown>) =>
@@ -522,17 +528,17 @@ describe('DashboardOverviewService login entry', () => {
   }
 
   it('selects the only workspace without a header and streams it before the permitted sections', async () => {
-    const resolveScope = vi.spyOn(scopeModule, 'resolveScope').mockResolvedValue({
-      organizationId: ORGANIZATION, role: 'owner', siteIds: [], organizationStatus: 'active', permissions: new Set(),
+    const resolveScope = vi.spyOn(scopeModule, 'resolveScopeWithWorkspace').mockResolvedValue({
+      scope: { organizationId: ORGANIZATION, role: 'owner', siteIds: [], organizationStatus: 'active', permissions: new Set() },
+      workspace: WORKSPACE as never,
     });
-    const loadWorkspace = vi.spyOn(workspaceModule, 'loadSelectedWorkspace').mockResolvedValue(WORKSPACE as never);
     const { service, statements } = entryService({ platformAdmin: false, organizationCount: 1, first: SINGLE });
 
     const { written, start } = await read(service, undefined, '/dashboard-overview?entry=login');
 
     expect(statements).toEqual(['dashboard_entry']);
-    expect(resolveScope).toHaveBeenCalledWith(expect.anything(), 'user', ORGANIZATION);
-    expect(loadWorkspace).toHaveBeenCalledWith(expect.anything(), { id: 'user' }, ORGANIZATION, expect.anything());
+    expect(resolveScope).toHaveBeenCalledOnce();
+    expect(resolveScope).toHaveBeenCalledWith(expect.anything(), { id: 'user' }, ORGANIZATION, expect.anything());
     expect(start).toHaveBeenCalledTimes(1);
     expect(written.map((section) => Object.keys(section)[0])).toEqual(['workspace', 'upcoming', 'expired', 'summary']);
   });
@@ -544,8 +550,7 @@ describe('DashboardOverviewService login entry', () => {
     ['no membership', { platformAdmin: false, organizationCount: 0, first: null }, 'no-access'],
     ['a provisioning owner', { platformAdmin: false, organizationCount: 1, first: { ...SINGLE, status: 'provisioning' } }, 'start'],
   ])('answers %s with one routing record and no widget work', async (_name, row, route) => {
-    const resolveScope = vi.spyOn(scopeModule, 'resolveScope');
-    const loadWorkspace = vi.spyOn(workspaceModule, 'loadSelectedWorkspace');
+    const resolveScope = vi.spyOn(scopeModule, 'resolveScopeWithWorkspace');
     const { service, readPage, readSummary } = entryService(row);
 
     const { written, start } = await read(service, undefined, '/dashboard-overview?entry=login');
@@ -553,7 +558,6 @@ describe('DashboardOverviewService login entry', () => {
     expect(written).toEqual([{ route }]);
     expect(start).toHaveBeenCalledTimes(1);
     expect(resolveScope).not.toHaveBeenCalled();
-    expect(loadWorkspace).not.toHaveBeenCalled();
     expect(readPage).not.toHaveBeenCalled();
     expect(readSummary).not.toHaveBeenCalled();
   });
@@ -568,7 +572,7 @@ describe('DashboardOverviewService login entry', () => {
     ['an unrecognized query parameter', undefined, '/dashboard-overview?entry=login&organization=x'],
     ['a malformed organization header', 'not-a-uuid', '/dashboard-overview'],
   ])('rejects %s before any database work', async (_name, organization, url) => {
-    const resolveScope = vi.spyOn(scopeModule, 'resolveScope');
+    const resolveScope = vi.spyOn(scopeModule, 'resolveScopeWithWorkspace');
     const { service, statements } = entryService({ platformAdmin: false, organizationCount: 1, first: SINGLE });
 
     const written: object[] = [];
@@ -583,7 +587,7 @@ describe('DashboardOverviewService login entry', () => {
   });
 
   it('refuses a selected organization whose live scope is denied without starting the stream', async () => {
-    vi.spyOn(scopeModule, 'resolveScope').mockRejectedValue(new (class extends Error {
+    vi.spyOn(scopeModule, 'resolveScopeWithWorkspace').mockRejectedValue(new (class extends Error {
       response = { code: 'FORBIDDEN' };
     })('denied'));
     const { service } = entryService({ platformAdmin: false, organizationCount: 1, first: SINGLE });
@@ -601,7 +605,7 @@ describe('DashboardOverviewService login entry', () => {
     const timeout = new Error('Failed query', {
       cause: Object.assign(new Error('canceling statement due to statement timeout'), { code: '57014' }),
     });
-    const resolveScope = vi.spyOn(scopeModule, 'resolveScope');
+    const resolveScope = vi.spyOn(scopeModule, 'resolveScopeWithWorkspace');
     const { service, statements, readPage, readSummary } = entryService(null, async () => { throw timeout; });
 
     const written: object[] = [];
@@ -634,10 +638,10 @@ describe('DashboardOverviewService login entry', () => {
   });
 
   it('keeps an explicit organization header on the existing path without the entry projection', async () => {
-    vi.spyOn(scopeModule, 'resolveScope').mockResolvedValue({
-      organizationId: ORGANIZATION, role: 'owner', siteIds: [], organizationStatus: 'active', permissions: new Set(),
+    vi.spyOn(scopeModule, 'resolveScopeWithWorkspace').mockResolvedValue({
+      scope: { organizationId: ORGANIZATION, role: 'owner', siteIds: [], organizationStatus: 'active', permissions: new Set() },
+      workspace: WORKSPACE as never,
     });
-    vi.spyOn(workspaceModule, 'loadSelectedWorkspace').mockResolvedValue(WORKSPACE as never);
     const { service, statements } = entryService({ platformAdmin: true, organizationCount: 3, first: SINGLE });
 
     const { written } = await read(service, ORGANIZATION, '/dashboard-overview');

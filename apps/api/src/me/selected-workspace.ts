@@ -83,6 +83,8 @@ async function completeSelectedWorkspace(capture: WorkspaceCapture, tx: Database
   else capture.rejected = true;
 }
 
+type SelectedWorkspaceRow = Pick<ContextRow, 'platformAdmin' | 'memberships'> & { organizationCount: number };
+
 export async function loadSelectedWorkspace(
   tx: DatabaseTransaction,
   user: AuthenticatedUser,
@@ -92,12 +94,30 @@ export async function loadSelectedWorkspace(
 ): Promise<SelectedWorkspace | null> {
   const withAnnouncementSummary = operation === 'selected_workspace';
   const [row] = await runObservedDatabaseTransaction(operation, () =>
-    tx.execute<Pick<ContextRow, 'platformAdmin' | 'memberships'> & { organizationCount: number }>(sql`
+    tx.execute<SelectedWorkspaceRow>(sql`
       SELECT ${platformAdminEligibility(user.id)} AS "platformAdmin",
         ${visibleMembershipCount(user.id, rollout)} AS "organizationCount",
         ${membershipProjection(user.id, rollout, organizationId, withAnnouncementSummary)} AS memberships
     `),
   );
+  return selectedWorkspaceFromRow(row, user, organizationId, rollout, withAnnouncementSummary);
+}
+
+export function selectedWorkspaceColumns(authUserId: string, organizationId: string, rollout: RbacRolloutState) {
+  return {
+    platformAdmin: sql<boolean>`${platformAdminEligibility(authUserId)}`,
+    organizationCount: sql<number>`${visibleMembershipCount(authUserId, rollout)}`,
+    memberships: sql<ContextRow['memberships']>`${membershipProjection(authUserId, rollout, organizationId, true)}`,
+  };
+}
+
+export function selectedWorkspaceFromRow(
+  row: SelectedWorkspaceRow | undefined,
+  user: AuthenticatedUser,
+  organizationId: string,
+  rollout: RbacRolloutState,
+  withAnnouncementSummary = true,
+): SelectedWorkspace | null {
   const [organization] = row ? contextOrganizations(row.memberships, rollout) : [];
   if (!row || !organization || organization.id !== organizationId) return null;
   const organizationCount = Math.max(1, Number(row.organizationCount) || 1);

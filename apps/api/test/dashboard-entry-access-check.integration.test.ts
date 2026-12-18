@@ -151,7 +151,7 @@ describe('GET /dashboard-overview?entry=login', () => {
     const { result, operations } = await recordOperations(() => authorized(token, '/dashboard-overview?entry=login').expect(200));
     expect(lines(result.text)).toEqual([{ route }]);
     expect(operations).toContain('dashboard_entry');
-    for (const unauthorized of ['customer_scope', 'selected_workspace', 'dashboard_upcoming', 'dashboard_expired', 'dashboard_cash_summary', 'payments_summary_rows'] as const) {
+    for (const unauthorized of ['customer_scope', 'customer_workspace', 'selected_workspace', 'dashboard_upcoming', 'dashboard_expired', 'dashboard_cash_summary', 'payments_summary_rows'] as const) {
       expect(operations).not.toContain(unauthorized);
     }
   });
@@ -171,6 +171,46 @@ describe('GET /dashboard-overview?entry=login', () => {
     expect(result.headers['content-type']).toMatch(/application\/json/);
     expect(operations).not.toContain('dashboard_entry');
     expect(operations).not.toContain('customer_scope');
+    expect(operations).not.toContain('customer_workspace');
+  });
+
+  it.each([
+    ['the login entry', '/dashboard-overview?entry=login', undefined],
+    ['an explicit selection', '/dashboard-overview', atlas],
+  ])('resolves live scope and the workspace in one statement for %s', async (_name, path, organizationId) => {
+    const { result, operations } = await recordOperations(() => authorized('owner', path, organizationId).expect(200));
+    expect(Object.keys(lines(result.text)[0]!)).toEqual(['workspace']);
+    expect(operations.filter((operation) => operation === 'customer_workspace')).toHaveLength(1);
+    expect(operations).not.toContain('customer_scope');
+    expect(operations).not.toContain('selected_workspace');
+    expect(operations.indexOf('customer_workspace')).toBeLessThan(operations.indexOf('dashboard_upcoming'));
+  });
+
+  it('refuses the dashboard when the membership is revoked just before the combined projection', async () => {
+    const previous = getActiveTelemetryRuntime();
+    const operations: DatabaseOperationName[] = [];
+    setActiveTelemetryRuntime({
+      reportUnexpectedError: () => undefined,
+      async traceDatabaseOperation(operation, run) {
+        operations.push(operation);
+        if (operation === 'customer_workspace') {
+          await harness!.admin`UPDATE app.staff_memberships SET revoked_at = now() WHERE id = ${managerMembership}`;
+        }
+        return run(() => undefined);
+      },
+    });
+    try {
+      const denied = await authorized('manager', '/dashboard-overview', atlas).expect(403);
+      expect(denied.body).toMatchObject({ code: 'FORBIDDEN' });
+      expect(denied.headers['content-type']).toMatch(/application\/json/);
+      for (const unexpected of ['dashboard_upcoming', 'dashboard_expired', 'dashboard_cash_summary'] as const) {
+        expect(operations).not.toContain(unexpected);
+      }
+    } finally {
+      setActiveTelemetryRuntime(previous);
+      await harness!.admin`UPDATE app.staff_memberships SET revoked_at = NULL WHERE id = ${managerMembership}`;
+    }
+    await authorized('manager', '/dashboard-overview', atlas).expect(200);
   });
 
   it('keeps refusing a foreign organization on the explicit path', async () => {
@@ -187,7 +227,7 @@ describe('GET /access-check', () => {
     const { result, operations } = await recordOperations(() => fingerprint('manager'));
     expect(result).toBe(initial);
     expect(operations.filter((operation) => operation === 'access_check')).toHaveLength(1);
-    for (const unexpected of ['me_context', 'customer_scope', 'selected_workspace', 'dashboard_upcoming', 'dashboard_expired', 'dashboard_cash_summary', 'payments_summary_rows'] as const) {
+    for (const unexpected of ['me_context', 'customer_scope', 'customer_workspace', 'selected_workspace', 'dashboard_upcoming', 'dashboard_expired', 'dashboard_cash_summary', 'payments_summary_rows'] as const) {
       expect(operations).not.toContain(unexpected);
     }
     expect(await fingerprint('manager')).toBe(initial);

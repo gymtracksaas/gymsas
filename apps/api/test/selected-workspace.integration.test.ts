@@ -7,7 +7,8 @@ import { SupabaseJwtGuard } from '../src/auth/supabase-jwt.guard.js';
 import { SupabaseJwtService } from '../src/auth/supabase-jwt.service.js';
 import { DatabaseService } from '../src/database/database.service.js';
 import { MeService } from '../src/me/me.service.js';
-import { accessFingerprint } from '../src/me/selected-workspace.js';
+import { resolveScope, resolveScopeWithWorkspace } from '../src/customer-domain/scope/customer-scope.js';
+import { accessFingerprint, loadSelectedWorkspace } from '../src/me/selected-workspace.js';
 import { MembersController } from '../src/members/members.controller.js';
 import { MembersReadService } from '../src/members/members-read.service.js';
 import { MembersWriteService } from '../src/members/members-write.service.js';
@@ -137,7 +138,7 @@ describe('selected-workspace projection on customer reads', () => {
         try {
           return await work(() => undefined);
         } finally {
-          if (operation === 'customer_scope' || operation === 'selected_workspace' || operation === 'me_context') {
+          if (operation === 'customer_scope' || operation === 'customer_workspace' || operation === 'selected_workspace' || operation === 'me_context') {
             relevant.push({ operation, statements: statements - start });
           }
         }
@@ -218,5 +219,33 @@ describe('selected-workspace projection on customer reads', () => {
     expect(created.headers['x-gymtrack-workspace']).toBeUndefined();
     expect(created.body.workspace).toBeUndefined();
     expect(created.body.firstName).toBe('Ws');
+  });
+});
+
+describe('combined scope and workspace projection', () => {
+  const settle = <T>(work: Promise<T>) => work.then(
+    (value) => ({ value }),
+    (error: { response?: unknown }) => ({ denied: error.response }),
+  );
+
+  it.each([
+    ['owner', atlas],
+    ['manager', atlas],
+    ['manager', customerFixture.rif],
+    ['restricted', atlas],
+    ['suspendedOwner', customerFixture.suspendedOrg],
+    ['revokedManager', atlas],
+    ['noStaff', atlas],
+    ['owner', id(2)],
+  ] as const)('matches the separate scope and workspace reads for %s in %s', async (token, organizationId) => {
+    const user = { id: jwtUsers[token]! };
+    const separate = await database.withIdentity(user.id, (tx) => settle((async () => {
+      const scope = await resolveScope(tx, user.id, organizationId);
+      return { scope, workspace: await loadSelectedWorkspace(tx, user, organizationId, rollout) };
+    })()));
+    const combined = await database.withIdentity(user.id, (tx) => settle(resolveScopeWithWorkspace(tx, user, organizationId, rollout)));
+    expect(combined).toEqual(separate);
+    if ('denied' in separate) expect(separate.denied).toMatchObject({ code: 'FORBIDDEN' });
+    else expect(separate.value.workspace?.organization.id).toBe(organizationId);
   });
 });

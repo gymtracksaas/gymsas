@@ -6,7 +6,7 @@ import { CredentialGateService } from '../auth/credential-gate.service.js';
 import { RbacRolloutState } from '../authorization/rbac-rollout.js';
 import { CustomerDomainError, invalidRequest } from '../customer-domain/errors/customer-domain.error.js';
 import { queryRecord, rawCustomerQuery } from '../customer-domain/index.js';
-import { isCustomerPermissionEffective, resolveScope } from '../customer-domain/scope/customer-scope.js';
+import { isCustomerPermissionEffective, resolveScopeWithWorkspace } from '../customer-domain/scope/customer-scope.js';
 import { organizationHeader } from '../customer-domain/validation/scalars.js';
 import type { DatabaseTransaction } from '../database/database.service.js';
 import { localStatementTimeoutSql } from '../database/read-budget.js';
@@ -16,7 +16,6 @@ import {
   MembershipDeadlinesService,
 } from '../membership-deadlines/membership-deadlines.service.js';
 import { firstVisibleMembership, visibleMembershipCount } from '../me/me.service.js';
-import { loadSelectedWorkspace } from '../me/selected-workspace.js';
 import { cashSummaryPermission, FinancialReadService } from '../payments/financial-read.service.js';
 import { platformAdminEligibility } from '../platform-admin/platform-admin.service.js';
 import { isDatabaseTimeout, recordRequestMetric, runObservedDatabaseTransaction } from '../telemetry/telemetry.database.js';
@@ -76,11 +75,10 @@ export class DashboardOverviewService {
         start();
         return { route: entry.route };
       }
-      const scope = await resolveScope(tx, user.id, entry.organizationId);
+      const { scope, workspace } = await resolveScopeWithWorkspace(tx, user, entry.organizationId, this.rbacRollout);
       const canReadDeadlines = isCustomerPermissionEffective(scope, deadlinePermission, this.rbacRollout)
         && isCustomerPermissionEffective(scope, deadlineMemberPermission, this.rbacRollout);
       const canReadCash = isCustomerPermissionEffective(scope, cashSummaryPermission, this.rbacRollout);
-      const workspace = await loadSelectedWorkspace(tx, user, scope.organizationId, this.rbacRollout);
       if (!workspace) throw new CustomerDomainError('FORBIDDEN', 'organization_denied');
 
       signal.throwIfAborted();
