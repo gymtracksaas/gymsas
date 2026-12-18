@@ -79,7 +79,7 @@ describe('bounded route reads', () => {
     { path: `/staff/${id(32)}`, table: 'app.staff_roles', next: '/members' },
     { path: '/v1/me/context', table: 'app.organizations', next: '/v1/me/context', body: { code: 'CREDENTIAL_STATUS_UNAVAILABLE' } },
     { path: '/v1/me/context', table: 'app.organization_cash_settings', next: '/v1/me/context' },
-  ])('rolls back $path blocked on $table past its lock budget and serves another tenant on the same backend', async ({ path, table, next, status = 503, body = { code: 'SERVICE_UNAVAILABLE' } }) => {
+  ])('rolls back $path blocked on $table past its lock budget and serves another tenant on the same backend', async ({ path, table, next, body = { code: 'SERVICE_UNAVAILABLE' } }) => {
     const initial = await backend();
     const metrics: string[] = [];
     setActiveTelemetryRuntime({
@@ -91,7 +91,7 @@ describe('bounded route reads', () => {
     });
     try {
       const blocked = await whileLocked(table, () => memberApi(app, 'owner', atlas).get(path));
-      expect(blocked.status).toBe(status);
+      expect(blocked.status).toBe(503);
       expect(blocked.body).toMatchObject(body);
     } finally {
       setActiveTelemetryRuntime(undefined);
