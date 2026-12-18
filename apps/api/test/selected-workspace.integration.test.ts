@@ -225,7 +225,9 @@ describe('selected-workspace projection on customer reads', () => {
 describe('combined scope and workspace projection', () => {
   const settle = <T>(work: Promise<T>) => work.then(
     (value) => ({ value }),
-    (error: { response?: unknown }) => ({ denied: error.response }),
+    (error: unknown) => ({
+      denied: typeof error === 'object' && error !== null && 'response' in error ? error.response : undefined,
+    }),
   );
 
   it.each([
