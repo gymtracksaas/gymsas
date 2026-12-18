@@ -460,8 +460,12 @@ export function financialHarness(fixture: FinancialFixture): FinancialHarness {
         const rows = rowsFor(fixture, table, params);
         if (table === 'sites' && projection?.plan) {
           const plan = fixture.plans?.find(item => params.includes(item.id));
+          const previous = projection.previous === undefined
+            ? undefined
+            : rowsFor(fixture, 'idempotency_requests', dialect.sqlToQuery(projection.previous as never).params)[0] ?? null;
           return rows.map(site => ({
             ...(projection.cashPinRequired === undefined ? {} : { cashPinRequired: fixture.cashPinRequired === true }),
+            ...(previous === undefined ? {} : { previous }),
             siteName: (site as FakeSite).name,
             timezone: (site as FakeSite).timezone,
             plan,
@@ -482,38 +486,40 @@ export function financialHarness(fixture: FinancialFixture): FinancialHarness {
     insert: (table: unknown) => ({
       values: (values: unknown) => {
         const name = getTableName(table as never);
-        writes.push({
-          kind: 'insert',
-          table: name,
-          sql: null,
-          values,
-        });
-        if (fixture.failInsertTable === name)
-          throw { code: 'XX000', message: 'write failed' };
-        // The receipt the command wrote is the row a later replay of the same
-        // actor, organization, operation and key reads back, so the fake serves
-        // it as the previous command of that key.
-        if (name === 'idempotency_requests') {
-          const receipt = values as {
-            idempotencyKey?: string;
-            operation?: string;
-            resourceId?: string;
-            requestHash?: string;
-          };
-          fixture.previousCommand = {
-            ...(receipt.resourceId === undefined
-              ? {}
-              : { resourceId: receipt.resourceId }),
-            requestHash: receipt.requestHash ?? '',
-          };
-          fixture.previousCommands = [...(fixture.previousCommands ?? []), {
-            key: receipt.idempotencyKey ?? '',
-            operation: receipt.operation ?? '',
-            ...(receipt.resourceId === undefined
-              ? {}
-              : { resourceId: receipt.resourceId }),
-            requestHash: receipt.requestHash ?? '',
-          }];
+        for (const row of Array.isArray(values) ? values : [values]) {
+          writes.push({
+            kind: 'insert',
+            table: name,
+            sql: null,
+            values: row,
+          });
+          if (fixture.failInsertTable === name)
+            throw { code: 'XX000', message: 'write failed' };
+          // The receipt the command wrote is the row a later replay of the same
+          // actor, organization, operation and key reads back, so the fake serves
+          // it as the previous command of that key.
+          if (name === 'idempotency_requests') {
+            const receipt = row as {
+              idempotencyKey?: string;
+              operation?: string;
+              resourceId?: string;
+              requestHash?: string;
+            };
+            fixture.previousCommand = {
+              ...(receipt.resourceId === undefined
+                ? {}
+                : { resourceId: receipt.resourceId }),
+              requestHash: receipt.requestHash ?? '',
+            };
+            fixture.previousCommands = [...(fixture.previousCommands ?? []), {
+              key: receipt.idempotencyKey ?? '',
+              operation: receipt.operation ?? '',
+              ...(receipt.resourceId === undefined
+                ? {}
+                : { resourceId: receipt.resourceId }),
+              requestHash: receipt.requestHash ?? '',
+            }];
+          }
         }
         return { getSQL: () => sql`insert into ${sql.identifier(name)}` };
       },

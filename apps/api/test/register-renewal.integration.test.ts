@@ -280,21 +280,56 @@ describe('AC1 atomic register-and-collect for a paid plan', () => {
     });
   });
 
-  it('binds identity with the gate in one statement and reads the selection once before the first insert', async () => {
+  it('reads the selection and the replay record in one statement and records both commands with the period', async () => {
     const { started, statements } = await traceRegistration(() => api('owner')
       .post('/members/register-and-collect')
       .set('Idempotency-Key', 'ac1-register-statements-00001')
       .send({ siteId: siteOne, firstName: 'Ilyas', lastName: 'Tazi', planId: paidPlan, startDate: '2026-01-31' })
       .expect(201));
-    expect(started.slice(0, 8)).toEqual([
+    expect(started).toEqual([
       'identity_write', 'identity_bind', 'credential_gate', 'organization_mutex',
-      'customer_scope', 'cash_gate_selection', 'idempotency_replay', 'member_insert',
+      'customer_scope', 'cash_gate_selection', 'member_insert', 'membership_insert',
+      'period_insert', 'payment_insert', 'settlement_insert',
     ]);
-    expect(started).not.toContain('cash_pin_policy');
-    expect(statements).toMatchObject({ credential_gate: 1, cash_gate_selection: 1 });
+    expect(statements).toEqual({
+      credential_gate: 1, organization_mutex: 1, customer_scope: 1, cash_gate_selection: 1,
+      member_insert: 1, membership_insert: 1, period_insert: 2, payment_insert: 1, settlement_insert: 1,
+    });
+    const recorded = await harness.admin`
+      SELECT i.operation, i.resource_type, count(a.id)::int AS audits
+      FROM private.idempotency_requests i
+      LEFT JOIN private.audit_events a
+        ON a.organization_id = i.organization_id AND a.resource_id = i.resource_id AND a.event_type = i.operation
+      WHERE i.organization_id = ${orgA} AND (i.idempotency_key = 'ac1-register-statements-00001'
+        OR i.idempotency_key = (SELECT resource_id::text FROM private.idempotency_requests
+          WHERE organization_id = ${orgA} AND idempotency_key = 'ac1-register-statements-00001'))
+      GROUP BY i.operation, i.resource_type ORDER BY i.operation`;
+    expect(recorded).toEqual([
+      { operation: 'member.register', resource_type: 'membership', audits: 1 },
+      { operation: 'membership-period.create', resource_type: 'membership_period', audits: 1 },
+    ]);
     expect(statements).not.toHaveProperty('identity_bind');
     expect(statements).not.toHaveProperty('identity_write');
     expect(statements).not.toHaveProperty('untraced');
+  });
+
+  it('replays a same-key registration from the selection without a replay statement or a write', async () => {
+    const send = () => api('owner')
+      .post('/members/register-and-collect')
+      .set('Idempotency-Key', 'ac1-register-replay-stmt-0001')
+      .send({ siteId: siteOne, firstName: 'Replay', lastName: 'Statements', planId: paidPlan, startDate: '2026-01-31' })
+      .expect(201);
+    const first = await send();
+    const before = await businessRowCounts(orgA);
+    const { started } = await traceRegistration(async () => {
+      const replayed = await send();
+      expect(replayed.body).toEqual(first.body);
+    });
+    expect(started).toContain('cash_gate_selection');
+    for (const absent of ['idempotency_replay', 'member_insert', 'membership_insert', 'period_insert', 'payment_insert'] as const) {
+      expect(started).not.toContain(absent);
+    }
+    expect(await businessRowCounts(orgA)).toEqual(before);
   });
 
   it('denies a registration whose staff membership is revoked while it waits on the organization mutex', async () => {
@@ -514,12 +549,13 @@ describe('AC2 the PIN gate precedes every business write', () => {
       .set('Idempotency-Key', 'ac2-register-statements-00001')
       .send({ siteId: siteOne, firstName: 'Nadia', lastName: 'Statements', planId: paidPlan, pin: '4321' })
       .expect(201));
-    expect(started.slice(0, 9)).toEqual([
+    expect(started.slice(0, 8)).toEqual([
       'identity_write', 'identity_bind', 'credential_gate', 'organization_mutex',
-      'customer_scope', 'cash_gate_selection', 'cash_pin_lock', 'idempotency_replay', 'member_insert',
+      'customer_scope', 'cash_gate_selection', 'cash_pin_lock', 'member_insert',
     ]);
     expect(started).not.toContain('cash_pin_policy');
-    expect(statements).toMatchObject({ credential_gate: 1, cash_gate_selection: 1, cash_pin_lock: 1 });
+    expect(started).not.toContain('idempotency_replay');
+    expect(statements).toMatchObject({ credential_gate: 1, cash_gate_selection: 1, cash_pin_lock: 1, period_insert: 2 });
   });
 
   it('persists a failed PIN on an atomic renewal with zero business rows', async () => {

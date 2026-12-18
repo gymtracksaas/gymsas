@@ -41,9 +41,10 @@ transports. Avoid sibling-controller calls and `forwardRef` cycles.
   subplans, but avoid turning a selective parent lookup into a hashed scan of
   the whole child table; prove both selective and full-scan plans plus exact
   visible-row parity before changing a policy. Multi-table commands such as
-  register-and-collect stay sequential statements (its cash PIN policy is read
-  as a scalar subquery of the site and plan selection, which the write then
-  reuses): writable-CTE siblings share
+  register-and-collect stay sequential statements (its cash PIN policy and
+  replay record are read as scalar subqueries of the site and plan selection,
+  which the write then reuses, and its two command records share one
+  statement): writable-CTE siblings share
   one snapshot and command id, so `validate_membership_period`,
   `validate_period_settlement` and `private.can_insert_payment` cannot see rows
   inserted beside them. Policies read session settings

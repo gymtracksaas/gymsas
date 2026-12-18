@@ -439,17 +439,22 @@ The Caisse stream sends `application/x-ndjson` with `private, no-store, no-trans
   from registration submission (or retry) through rendering the receipt.
   The API span `organization_mutex` includes the advisory lock round trip
   and any contention. Compare it with the full write before changing lock scope.
-- Register-and-collect profile on disposable PostgreSQL 17 as restricted
-  `gymtrack_runtime` (3 warm-ups, then 30 runs per path): a paid registration
-  behind the cash PIN runs 17 statements, with one site and plan selection
-  shared by the PIN gate and the write, one replay lookup and seven write
-  statements, at 95/101 ms p50/p95 (about 40 ms is the PIN hash). Without the PIN
-  gate it runs 16 statements at 55/58 ms, a free plan 14 at 52/55 ms, and a
-  same-key replay 11 at 97/105 ms, rereading only the stored result. No
-  duplicate read or reread remains, so the write path stays as is. Locally,
-  `gymtrack.registration.receipt` measured 158/178 ms p50/p95 over 20 paid
-  registrations, well inside the 1.5 s confirmation and 750 ms API goals; this
-  is not hosted evidence.
+- Register-and-collect reads the site, plan, cash PIN policy and the same-key
+  replay record in one selection shared by the PIN gate and the write; only
+  when that selection finds no site and plan does a separate
+  `idempotency_replay` lookup keep a replay answerable. The replay decision is
+  evaluated after the PIN check and under the organization mutex. The
+  membership command record and audit row are written in the same statement as
+  the period's record, so a paid registration runs member, membership, period
+  (insert plus records), payment and settlement writes: 9 traced application
+  statements without the PIN gate, 10 with it and 7 for a free plan, down from
+  12, 13 and 10. Payment and settlement stay separate statements because their
+  triggers and insert policy must see the rows written before them. A
+  same-key replay rereads only the stored result. The earlier disposable
+  PostgreSQL 17 profile (paid with PIN 95/101 ms, without PIN 55/58 ms, free
+  52/55 ms p50/p95) predates this change and has not been re-measured.
+  Locally, `gymtrack.registration.receipt` measured 158/178 ms p50/p95 over
+  20 paid registrations; this is not hosted evidence.
 - **`GET /dashboard-overview`** requires `X-Organization-Id` unless the only
   query parameter is `entry=login`, which must be sent without the header;
   any other query, a repeated or unknown entry value, or the header together

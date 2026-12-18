@@ -21,7 +21,7 @@ import { DatabaseService, type DatabaseTransaction } from '../database/database.
 import { idempotencyRequests, membershipPlans, memberships, sites } from '../database/schema/index.js';
 import { cashPin, cashPinRequiredColumn, recordCashPayment, withCashGate } from '../payments/cash-code.js';
 import { addCalendarDays, calendarAnniversary, conflict, siteDate } from '../payments/calendar.js';
-import { recordCommand, replay } from '../payments/idempotency.js';
+import { previousRequestColumn, replay, replayDecision, type CommandIdentity } from '../payments/idempotency.js';
 import { createInitialPeriod } from '../payments/period-command.js';
 import { buildImmediateCashReceipt, readCashResult, type CashReceipt } from '../payments/receipt.js';
 import { idempotencyKey } from '../payments/validation.js';
@@ -64,9 +64,27 @@ const registerCoGrants: readonly CustomerPermissionCoGrant[] = [
   { resource: 'memberships', permission: 'payments.collect' },
 ];
 
-async function registerSelection(tx: DatabaseTransaction, organizationId: string, siteId: string, planId: string) {
+function registrationCommand(organizationId: string, actorAuthUserId: string, key: string): CommandIdentity {
+  return { organizationId, actorAuthUserId, key, operation: 'member.register' };
+}
+
+function registrationPayload(body: RegisterAndCollectInput) {
+  return {
+    siteId: body.siteId,
+    firstName: body.firstName,
+    lastName: body.lastName,
+    phone: body.phone,
+    email: body.email,
+    planId: body.planId,
+    startDate: body.startDate ?? null,
+  };
+}
+
+async function registerSelection(tx: DatabaseTransaction, command: CommandIdentity, siteId: string, planId: string) {
+  const { organizationId } = command;
   const [selection] = await tx.select({
     cashPinRequired: cashPinRequiredColumn(organizationId),
+    previous: previousRequestColumn(command),
     siteName: sites.name,
     timezone: sites.timezone,
     plan: membershipPlans,
@@ -104,8 +122,9 @@ export class RegisterAndCollectService {
       return await withCashGate(this.database, user, operation, () => deferred.value().body.pin,
         {
           withPolicy: async (tx) => {
-            const { organizationId, body } = deferred.value();
-            const selection = await registerSelection(tx, organizationId, body.siteId, body.planId);
+            const { organizationId, body, key } = deferred.value();
+            const command = registrationCommand(organizationId, user.id, key);
+            const selection = await registerSelection(tx, command, body.siteId, body.planId);
             return {
               pinRequired: selection?.cashPinRequired === true,
               applies: selection?.plan?.isActive === true && selection.plan.price !== '0.00',
@@ -115,26 +134,15 @@ export class RegisterAndCollectService {
         },
         async (tx, scope, gateSelection) => {
           const { organizationId, body, key } = deferred.value();
-          const cmd = {
-            organizationId: scope.organizationId,
-            actorAuthUserId: user.id,
-            key,
-            operation: 'member.register',
-          };
-          const payload = {
-            siteId: body.siteId,
-            firstName: body.firstName,
-            lastName: body.lastName,
-            phone: body.phone,
-            email: body.email,
-            planId: body.planId,
-            startDate: body.startDate ?? null,
-          };
-          const previous = await runObservedDatabaseTransaction('idempotency_replay', () => replay(tx, cmd, payload));
-          if (previous.resourceId) return this.assemble(tx, scope, previous.resourceId);
+          const cmd = registrationCommand(scope.organizationId, user.id, key);
+          const payload = registrationPayload(body);
           const selection = gateSelection === undefined
-            ? await registerSelection(tx, organizationId, body.siteId, body.planId)
+            ? await registerSelection(tx, cmd, body.siteId, body.planId)
             : gateSelection;
+          const previous = selection
+            ? replayDecision(selection.previous, payload)
+            : await runObservedDatabaseTransaction('idempotency_replay', () => replay(tx, cmd, payload));
+          if (previous.resourceId) return this.assemble(tx, scope, previous.resourceId);
           if (!selection) throw new CustomerDomainError('FORBIDDEN');
           const startDate = body.startDate ?? siteDate(new Date(), selection.timezone);
           const { plan } = selection;
@@ -191,12 +199,11 @@ export class RegisterAndCollectService {
           }));
           const free = plan.price === '0.00';
           const period = await runObservedDatabaseTransaction('period_insert',
-            () => createInitialPeriod(tx, scope, cmd, membership, member.status, free ? 'Free plan' : null));
+            () => createInitialPeriod(tx, scope, cmd, membership, member.status, free ? 'Free plan' : null,
+              [{ command: cmd, hash: previous.hash, resourceType: 'membership', resourceId: membership.id }]));
           const payment = free
             ? null
             : await recordCashPayment(tx, organizationId, period.id, period.priceMinor, user.id, body.siteId, period.createdAt);
-          await runObservedDatabaseTransaction('idempotency_record',
-            () => recordCommand(tx, cmd, previous.hash, 'membership', membership.id));
           return {
             member: toMember(member),
             membership: toMembership(membership),
