@@ -456,7 +456,7 @@ The Caisse stream sends `application/x-ndjson` with `private, no-store, no-trans
   `statement_timeout` to each statement separately, so the remaining budget is
   recomputed before scope resolution and, for the Owner, after
   staff-admin scope binding and before the cash-summary rows; another
-  `set_config` is sent only when that recomputed value is lower than the one
+  `SET LOCAL statement_timeout` is sent only when that recomputed value is lower than the one
   in force. The API checks the deadline after each timeout update and after
   identity binding, before starting the next business query. At expiry or
   cancellation, the API stops scheduling sections and lets in-flight SQL settle
@@ -473,9 +473,12 @@ The Caisse stream sends `application/x-ndjson` with `private, no-store, no-trans
   stream and renders from that frame unless it is an Owner's provisioning
   organization, so the scoped Dashboard needs no `GET /v1/me/context` or
   initial `GET /announcements/count`, for one or several organizations: the
-  API has already checked membership of the requested organization. Any other
-  result (provisioning, a refusal, an outage or an older API without the
-  frame) falls back to the context bootstrap, which keeps its `/no-access`,
+  API has already checked membership of the requested organization. An outage
+  (timeout, 5xx, network failure or a stream that ends before any frame)
+  renders the Dashboard service-unavailable screen directly without starting a
+  sequential `GET /v1/me/context`, so a database stall is not paid twice. Any
+  other result (provisioning, a 401 or 403 refusal, or an older API without a
+  valid frame) falls back to the context bootstrap, which keeps its `/no-access`,
   `/start`, session-reauthentication, first-site and organization-selection
   routing, reuses the open stream and its announcement summary when the
   identity and organization match, and starts its context read only after the
@@ -493,7 +496,7 @@ The Caisse stream sends `application/x-ndjson` with `private, no-store, no-trans
   and 2 seconds, never past the reserve and never 0. A request already past its
   useful budget acquires no slot. After the gate and immediately before the
   business query (for the Owner, after staff-admin scope binding) the remaining
-  time is recomputed; a `set_config` is sent only when it is lower than the
+  time is recomputed; a `SET LOCAL statement_timeout` is sent only when it is lower than the
   timeout in force, so a healthy request adds no statement, and the budget is
   checked again after that round trip, so no business SQL starts once the
   budget is gone or the client has disconnected. In-flight SQL is bounded by the

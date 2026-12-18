@@ -533,12 +533,34 @@ test("the overview stream supplies the selected workspace before sections are de
   assert.equal(dispatched("/v1/me/context").length, 0);
 });
 
-test("an overview without a workspace frame resolves the workspace as unavailable instead of waiting", async () => {
+test("an overview without a workspace frame resolves as unsupported while a 503 resolves as unavailable", async () => {
+  const decision = Promise.withResolvers();
+  const legacy = loadDashboardOverview(ORGANIZATION_ID, null, decision.promise);
+  assert.deepEqual(await legacy.workspace, { ok: false, failure: "unsupported" });
+  decision.resolve(null);
+  assert.equal(await legacy.upcoming, null);
+  assert.equal(await legacy.summary, null);
+
+  const fallback = respond;
+  respond = (request) => request.url.endsWith("/dashboard-overview")
+    ? Response.json({ code: "SERVICE_UNAVAILABLE", message: "unavailable" }, { status: 503 })
+    : fallback(request);
+  const failedDecision = Promise.withResolvers();
+  const failed = loadDashboardOverview(ORGANIZATION_ID, null, failedDecision.promise);
+  assert.deepEqual(await failed.workspace, { ok: false, failure: "unavailable" });
+  failedDecision.resolve(null);
+  assert.equal(await failed.upcoming, null);
+  assert.equal(await failed.summary, null);
+});
+
+test("an overview with a malformed workspace frame resolves as unsupported", async () => {
+  respond = (request) => request.url.endsWith("/dashboard-overview")
+    ? overviewResponse({ workspace: "bad" }, { upcoming: { items: [], hasMore: false } })
+    : Response.json({});
   const decision = Promise.withResolvers();
   const result = loadDashboardOverview(ORGANIZATION_ID, null, decision.promise);
-  assert.deepEqual(await result.workspace, { ok: false, failure: "unavailable" });
-  decision.resolve(null);
-  assert.equal(await result.upcoming, null);
+  assert.deepEqual(await result.workspace, { ok: false, failure: "unsupported" });
+  decision.resolve({ showDeadlines: true, showCash: false });
   assert.equal(await result.summary, null);
 });
 

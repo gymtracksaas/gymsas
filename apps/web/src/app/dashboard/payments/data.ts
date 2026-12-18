@@ -85,7 +85,7 @@ const dashboardSections = channel("gymtrack.web.dashboard");
 
 export type DashboardWorkspaceResult =
   | { ok: true; data: SelectedWorkspace }
-  | { ok: false; failure: "unauthenticated" | "forbidden" | "unavailable" };
+  | { ok: false; failure: "unauthenticated" | "forbidden" | "unsupported" | "unavailable" };
 
 export function loadDashboardOverview(
   organizationId: string,
@@ -155,10 +155,10 @@ export function loadDashboardOverview(
             const data = section as Record<string, unknown>;
             if ("workspace" in data) {
               const selected = normalizeSelectedWorkspace(data.workspace, opened.user, organizationId);
-              workspace.resolve(selected ? { ok: true, data: selected } : { ok: false, failure: "unavailable" });
+              workspace.resolve(selected ? { ok: true, data: selected } : { ok: false, failure: "unsupported" });
               continue;
             }
-            workspace.resolve({ ok: false, failure: "unavailable" });
+            workspace.resolve({ ok: false, failure: "unsupported" });
             const current = wanted === undefined ? await decided : wanted;
             if (!current) return;
             if (current.showDeadlines && "upcoming" in data) settle("upcoming", upcoming, data.upcoming, deadlinePage);

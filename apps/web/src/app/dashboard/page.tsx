@@ -83,6 +83,7 @@ async function renderDashboard({
         overview,
       });
     }
+    if (!opened.ok && opened.failure === "unavailable") return dashboardUnavailableScreen();
     return await renderWorkspace(params, directLogin, opened.ok ? {
       organizationId: earlyOrganization,
       identityId: opened.data.user.id,
@@ -98,6 +99,19 @@ async function renderDashboard({
 function streamedWorkspaceIsSufficient(workspace: SelectedWorkspace): boolean {
   const { organization } = workspace;
   return workspace.organizationCount >= 1 && !(organization.role === "owner" && organization.status === "provisioning");
+}
+
+function dashboardUnavailableScreen() {
+  return (
+    <AppScreen eyebrow={APP_EYEBROW} width="wide">
+      <WorkspaceScopeClear />
+      <StateCardView
+        headingId="dashboard-state"
+        headingLevel={1}
+        state={serviceProblemState("dashboard", DASHBOARD_SERVICE_PROBLEM_TITLE)}
+      />
+    </AppScreen>
+  );
 }
 
 async function renderWorkspace(
@@ -118,16 +132,7 @@ async function renderWorkspace(
     if (result.kind === "denied") redirect("/no-access");
     if (result.kind === "credential_required") redirect("/start");
     if (result.kind === "first_site_required") redirect("/onboarding/first-site");
-    const unavailable = (
-      <AppScreen eyebrow={APP_EYEBROW} width="wide">
-        <WorkspaceScopeClear />
-        <StateCardView
-          headingId="dashboard-state"
-          headingLevel={1}
-          state={serviceProblemState("dashboard", DASHBOARD_SERVICE_PROBLEM_TITLE)}
-        />
-      </AppScreen>
-    );
+    const unavailable = dashboardUnavailableScreen();
     return directLogin && result.onboardingVerified ? (
       <DirectLoginInvitation fallback={<DashboardLoading />}>{unavailable}</DirectLoginInvitation>
     ) : unavailable;
