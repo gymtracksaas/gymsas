@@ -658,7 +658,14 @@ paths:
         "503": *unavailable
   /dashboard-overview:
     parameters:
-      - $ref: "#/components/parameters/Organization"
+      - name: X-Organization-Id
+        in: header
+        required: false
+        description: >-
+          Single requested organization UUID, validated against live staff
+          membership. Required unless entry=login, and rejected with 400 when
+          sent together with entry=login.
+        schema: { $ref: "#/components/schemas/Uuid" }
     get:
       operationId: getDashboardOverview
       description: >-
@@ -670,6 +677,16 @@ paths:
         then deadline sections before summary. Unauthorized sections are omitted. A null
         value indicates that the section query failed independently. The
         server may terminate an open stream if the request deadline expires.
+        With entry=login and no organization header, the server resolves the
+        entry inside the same gated transaction: one ordinary workspace streams
+        exactly as above, and every other account state streams a single route
+        line and runs no scope, workspace or section query.
+      parameters:
+        - name: entry
+          in: query
+          required: false
+          description: Login entry mode. The only accepted value is login.
+          schema: { type: string, enum: [login] }
       responses:
         "200":
           description: Dashboard sections
@@ -902,7 +919,7 @@ components:
     SelectedWorkspace:
       type: object
       additionalProperties: false
-      required: [user, organization, organizationCount, platformAdmin]
+      required: [user, organization, organizationCount, platformAdmin, accessFingerprint]
       description: Fresh selected-organization projection resolved in the read's own transaction.
       properties:
         user:
@@ -915,6 +932,13 @@ components:
         organization: { $ref: "#/components/schemas/WorkspaceOrganization" }
         organizationCount: { type: integer, minimum: 1 }
         platformAdmin: { type: boolean }
+        accessFingerprint:
+          description: >-
+            Opaque digest of the effective access projection, equal to the
+            GET /access-check value while access is unchanged. A display
+            continuity hint only, never accepted as authorization input.
+          type: string
+          pattern: "^[A-Za-z0-9_-]{43}$"
         announcementSummary:
           description: >-
             Same body as GET /announcements/count, computed in the same
@@ -960,6 +984,14 @@ components:
       maxProperties: 1
       properties:
         workspace: { $ref: "#/components/schemas/SelectedWorkspace" }
+        route:
+          description: >-
+            Only with entry=login, as the only line. start covers a platform
+            administrator with gym access and a provisioning owner, admin a
+            platform administrator without gyms, choose several memberships and
+            no-access an account without a visible membership.
+          type: string
+          enum: [start, admin, choose, no-access]
         upcoming:
           oneOf:
             - $ref: "#/components/schemas/MembershipDeadlinePage"

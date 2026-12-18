@@ -9,7 +9,7 @@ import * as workspaceModule from '../me/selected-workspace.js';
 import type { MembershipDeadlinesService } from '../membership-deadlines/membership-deadlines.service.js';
 import type { FinancialReadService } from '../payments/financial-read.service.js';
 import { setActiveTelemetryRuntime } from '../telemetry/telemetry.runtime.js';
-import { DashboardOverviewService, orderedDelivery } from './dashboard-overview.service.js';
+import { DashboardOverviewService, dashboardEntryDecision, orderedDelivery } from './dashboard-overview.service.js';
 
 function statementTimeoutMs(dialect: PgDialect, query: SQL): string {
   const parsed = dialect.sqlToQuery(query);
@@ -48,6 +48,7 @@ const WORKSPACE = {
   organizationCount: 1,
   platformAdmin: false,
   announcementSummary: { total: 0, importantAnnouncement: null },
+  accessFingerprint: 'fingerprint',
 } as const;
 
 describe('DashboardOverviewService', () => {
@@ -433,5 +434,181 @@ describe('DashboardOverviewService', () => {
 
     expect(written).toEqual(['workspace', 'upcoming', 'expired']);
     expect(readSummary).not.toHaveBeenCalled();
+  });
+});
+
+const SINGLE = { id: ORGANIZATION, status: 'active', role: 'owner' };
+
+describe('dashboardEntryDecision', () => {
+  it.each([
+    ['a platform admin with gym access keeps the workspace choice', { platformAdmin: true, organizationCount: 1, first: SINGLE }, { route: 'start' }],
+    ['a platform admin without gyms opens administration', { platformAdmin: true, organizationCount: 0, first: null }, { route: 'admin' }],
+    ['an account without memberships has no access', { platformAdmin: false, organizationCount: 0, first: null }, { route: 'no-access' }],
+    ['several memberships go to the chooser', { platformAdmin: false, organizationCount: 2, first: SINGLE }, { route: 'choose' }],
+    ['a provisioning owner returns to the entry decision', { platformAdmin: false, organizationCount: 1, first: { ...SINGLE, status: 'provisioning' } }, { route: 'start' }],
+    ['a single active owner opens the workspace', { platformAdmin: false, organizationCount: 1, first: SINGLE }, { organizationId: ORGANIZATION }],
+    ['a single suspended manager opens the workspace', { platformAdmin: false, organizationCount: 1, first: { ...SINGLE, role: 'manager', status: 'suspended' } }, { organizationId: ORGANIZATION }],
+    ['a count without a membership row fails closed', { platformAdmin: false, organizationCount: 1, first: null }, { route: 'no-access' }],
+  ])('%s', (_name, row, expected) => {
+    expect(dashboardEntryDecision(row)).toEqual(expected);
+  });
+});
+
+describe('DashboardOverviewService login entry', () => {
+  afterEach(() => {
+    vi.restoreAllMocks();
+  });
+
+  function entryService(entryRow: unknown, execute: () => Promise<unknown[]> = async () => [entryRow]) {
+    const statements: string[] = [];
+    const tx = {
+      execute: async () => { statements.push('dashboard_entry'); return execute(); },
+      transaction: (inner: (section: unknown) => Promise<unknown>) => inner({ execute: async () => [] }),
+    };
+    const gate = {
+      withAllowedIdentityRead: async (_user: unknown, work: (inner: unknown) => Promise<unknown>) => work(tx),
+    } as unknown as CredentialGateService;
+    const readPage = vi.fn(async () => ({ items: [], hasMore: false }));
+    const readSummary = vi.fn(async () => ({ total: 1 }));
+    const service = new DashboardOverviewService(
+      gate, RbacRolloutState.disabled(),
+      { readPage } as unknown as MembershipDeadlinesService,
+      { readSummary } as unknown as FinancialReadService,
+    );
+    return { service, statements, readPage, readSummary };
+  }
+
+  async function read(service: DashboardOverviewService, organization: unknown, url: string) {
+    const written: object[] = [];
+    const start = vi.fn();
+    await service.read({ id: 'user' }, organization, url, new AbortController().signal, start, async (section) => {
+      written.push(section);
+    });
+    return { written, start };
+  }
+
+  it('selects the only workspace without a header and streams it before the permitted sections', async () => {
+    const resolveScope = vi.spyOn(scopeModule, 'resolveScope').mockResolvedValue({
+      organizationId: ORGANIZATION, role: 'owner', siteIds: [], organizationStatus: 'active', permissions: new Set(),
+    });
+    const loadWorkspace = vi.spyOn(workspaceModule, 'loadSelectedWorkspace').mockResolvedValue(WORKSPACE as never);
+    const { service, statements } = entryService({ platformAdmin: false, organizationCount: 1, first: SINGLE });
+
+    const { written, start } = await read(service, undefined, '/dashboard-overview?entry=login');
+
+    expect(statements).toEqual(['dashboard_entry']);
+    expect(resolveScope).toHaveBeenCalledWith(expect.anything(), 'user', ORGANIZATION);
+    expect(loadWorkspace).toHaveBeenCalledWith(expect.anything(), { id: 'user' }, ORGANIZATION, expect.anything());
+    expect(start).toHaveBeenCalledTimes(1);
+    expect(written.map((section) => Object.keys(section)[0])).toEqual(['workspace', 'upcoming', 'expired', 'summary']);
+  });
+
+  it.each([
+    ['several memberships', { platformAdmin: false, organizationCount: 2, first: SINGLE }, 'choose'],
+    ['a platform admin with gyms', { platformAdmin: true, organizationCount: 1, first: SINGLE }, 'start'],
+    ['a platform admin without gyms', { platformAdmin: true, organizationCount: 0, first: null }, 'admin'],
+    ['no membership', { platformAdmin: false, organizationCount: 0, first: null }, 'no-access'],
+    ['a provisioning owner', { platformAdmin: false, organizationCount: 1, first: { ...SINGLE, status: 'provisioning' } }, 'start'],
+  ])('answers %s with one routing record and no widget work', async (_name, row, route) => {
+    const resolveScope = vi.spyOn(scopeModule, 'resolveScope');
+    const loadWorkspace = vi.spyOn(workspaceModule, 'loadSelectedWorkspace');
+    const { service, readPage, readSummary } = entryService(row);
+
+    const { written, start } = await read(service, undefined, '/dashboard-overview?entry=login');
+
+    expect(written).toEqual([{ route }]);
+    expect(start).toHaveBeenCalledTimes(1);
+    expect(resolveScope).not.toHaveBeenCalled();
+    expect(loadWorkspace).not.toHaveBeenCalled();
+    expect(readPage).not.toHaveBeenCalled();
+    expect(readSummary).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    ['a missing header without the entry mode', undefined, '/dashboard-overview'],
+    ['an unknown entry mode', undefined, '/dashboard-overview?entry=sidebar'],
+    ['an empty entry mode', undefined, '/dashboard-overview?entry='],
+    ['a repeated entry mode', undefined, '/dashboard-overview?entry=login&entry=login'],
+    ['an entry mode with an organization header', ORGANIZATION, '/dashboard-overview?entry=login'],
+    ['an entry mode with an empty organization header', '', '/dashboard-overview?entry=login'],
+    ['an unrecognized query parameter', undefined, '/dashboard-overview?entry=login&organization=x'],
+    ['a malformed organization header', 'not-a-uuid', '/dashboard-overview'],
+  ])('rejects %s before any database work', async (_name, organization, url) => {
+    const resolveScope = vi.spyOn(scopeModule, 'resolveScope');
+    const { service, statements } = entryService({ platformAdmin: false, organizationCount: 1, first: SINGLE });
+
+    const written: object[] = [];
+    const start = vi.fn();
+    await expect(service.read({ id: 'user' }, organization, url, new AbortController().signal, start, async (section) => {
+      written.push(section);
+    })).rejects.toMatchObject({ response: { code: 'VALIDATION_ERROR' } });
+    expect(statements).toEqual([]);
+    expect(resolveScope).not.toHaveBeenCalled();
+    expect(start).not.toHaveBeenCalled();
+    expect(written).toEqual([]);
+  });
+
+  it('refuses a selected organization whose live scope is denied without starting the stream', async () => {
+    vi.spyOn(scopeModule, 'resolveScope').mockRejectedValue(new (class extends Error {
+      response = { code: 'FORBIDDEN' };
+    })('denied'));
+    const { service } = entryService({ platformAdmin: false, organizationCount: 1, first: SINGLE });
+
+    const written: object[] = [];
+    const start = vi.fn();
+    await expect(service.read({ id: 'user' }, undefined, '/dashboard-overview?entry=login', new AbortController().signal, start, async (section) => {
+      written.push(section);
+    })).rejects.toMatchObject({ response: { code: 'FORBIDDEN' } });
+    expect(start).not.toHaveBeenCalled();
+    expect(written).toEqual([]);
+  });
+
+  it('fails before headers when the entry statement times out', async () => {
+    const timeout = new Error('Failed query', {
+      cause: Object.assign(new Error('canceling statement due to statement timeout'), { code: '57014' }),
+    });
+    const resolveScope = vi.spyOn(scopeModule, 'resolveScope');
+    const { service, statements, readPage, readSummary } = entryService(null, async () => { throw timeout; });
+
+    const written: object[] = [];
+    const start = vi.fn();
+    await expect(service.read({ id: 'user' }, undefined, '/dashboard-overview?entry=login', new AbortController().signal, start, async (section) => {
+      written.push(section);
+    })).rejects.toBe(timeout);
+    expect(statements).toEqual(['dashboard_entry']);
+    expect(start).not.toHaveBeenCalled();
+    expect(written).toEqual([]);
+    expect(resolveScope).not.toHaveBeenCalled();
+    expect(readPage).not.toHaveBeenCalled();
+    expect(readSummary).not.toHaveBeenCalled();
+  });
+
+  it('writes no route when the client disconnects during the entry statement', async () => {
+    const controller = new AbortController();
+    const { service } = entryService(null, async () => {
+      controller.abort(new Error('client closed'));
+      return [{ platformAdmin: false, organizationCount: 2, first: SINGLE }];
+    });
+
+    const written: object[] = [];
+    const start = vi.fn();
+    await expect(service.read({ id: 'user' }, undefined, '/dashboard-overview?entry=login', controller.signal, start, async (section) => {
+      written.push(section);
+    })).rejects.toThrow('client closed');
+    expect(start).not.toHaveBeenCalled();
+    expect(written).toEqual([]);
+  });
+
+  it('keeps an explicit organization header on the existing path without the entry projection', async () => {
+    vi.spyOn(scopeModule, 'resolveScope').mockResolvedValue({
+      organizationId: ORGANIZATION, role: 'owner', siteIds: [], organizationStatus: 'active', permissions: new Set(),
+    });
+    vi.spyOn(workspaceModule, 'loadSelectedWorkspace').mockResolvedValue(WORKSPACE as never);
+    const { service, statements } = entryService({ platformAdmin: true, organizationCount: 3, first: SINGLE });
+
+    const { written } = await read(service, ORGANIZATION, '/dashboard-overview');
+
+    expect(statements).toEqual([]);
+    expect(written[0]).toEqual({ workspace: WORKSPACE });
   });
 });

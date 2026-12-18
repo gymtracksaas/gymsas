@@ -46,7 +46,12 @@ Context results are rendering hints and must be refreshed as access changes; the
 The dashboard fetches the **Dashboard Overview** for the selected organization.
 Its deadline and cash sections use their existing live permissions. The context
 and overview each check the live credential gate and run their allowed reads
-in one read-only identity transaction.
+in one read-only identity transaction. A **login entry** overview has no
+selection: the API opens the only ordinary workspace or answers with an
+allowlisted route (start, admin, chooser or no access) and no widget work.
+An **access check** (`GET /access-check`) returns the selected organization's
+access fingerprint, a continuity hint for a kept view; it never authorizes an
+operation.
 
 Public gym acquisition is the Book a Demo request flow (`POST /demo-requests`,
 unversioned and anonymous): it stores one pending request and creates no Auth

@@ -5,7 +5,7 @@ import { describe, expect, it } from 'vitest';
 import { RbacRolloutState } from '../authorization/rbac-rollout.js';
 import type { DatabaseTransaction } from '../database/database.service.js';
 import { completeIdentityRead } from '../database/read-completion.js';
-import { loadSelectedWorkspace, noteSelectedWorkspace, SelectedWorkspaceInterceptor, StreamWorkspaceProjection } from './selected-workspace.js';
+import { accessFingerprint, loadSelectedWorkspace, noteSelectedWorkspace, SelectedWorkspaceInterceptor, StreamWorkspaceProjection } from './selected-workspace.js';
 
 const USER = '00000000-0000-4000-8000-000000000011';
 const ORG_A = '00000000-0000-4000-8000-000000000001';
@@ -155,5 +155,23 @@ describe('loadSelectedWorkspace announcement summary', () => {
   it('returns no summary when the database withholds it for a custom role or inactive organization', async () => {
     const workspace = await loadSelectedWorkspace(txReturning(ORG_A), { id: USER }, ORG_A, RbacRolloutState.disabled());
     expect(workspace?.announcementSummary).toBeNull();
+  });
+});
+
+describe('loadSelectedWorkspace access fingerprint', () => {
+  it('carries the same fingerprint with or without the announcement summary', async () => {
+    const statements: string[] = [];
+    const rollout = RbacRolloutState.disabled();
+    const full = await loadSelectedWorkspace(txReturning(ORG_A, statements, { total: 1, delay: null, importantAnnouncement: null }), { id: USER }, ORG_A, rollout);
+    const check = await loadSelectedWorkspace(txReturning(ORG_A, statements), { id: USER }, ORG_A, rollout, 'access_check');
+
+    expect(statements).toHaveLength(2);
+    expect(full?.accessFingerprint).toBe(accessFingerprint(USER, full!.organization, 2, false, rollout));
+    expect(check?.accessFingerprint).toBe(full?.accessFingerprint);
+    expect(check?.announcementSummary).toBeNull();
+  });
+
+  it('withholds the workspace and its fingerprint for another organization', async () => {
+    await expect(loadSelectedWorkspace(txReturning(ORG_B), { id: USER }, ORG_A, RbacRolloutState.disabled(), 'access_check')).resolves.toBeNull();
   });
 });

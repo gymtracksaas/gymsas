@@ -1,4 +1,5 @@
 import { AsyncLocalStorage } from 'node:async_hooks';
+import { createHash } from 'node:crypto';
 import {
   Injectable,
   Optional,
@@ -42,7 +43,10 @@ export type SelectedWorkspace = {
   organizationCount: number;
   platformAdmin: boolean;
   announcementSummary: AnnouncementSummary | null;
+  accessFingerprint: string;
 };
+
+const ACCESS_MODEL_VERSION = 1;
 
 type WorkspaceCapture = {
   user: AuthenticatedUser;
@@ -84,23 +88,55 @@ export async function loadSelectedWorkspace(
   user: AuthenticatedUser,
   organizationId: string,
   rollout: RbacRolloutState,
+  operation: 'selected_workspace' | 'access_check' = 'selected_workspace',
 ): Promise<SelectedWorkspace | null> {
-  const [row] = await runObservedDatabaseTransaction('selected_workspace', () =>
+  const withAnnouncementSummary = operation === 'selected_workspace';
+  const [row] = await runObservedDatabaseTransaction(operation, () =>
     tx.execute<Pick<ContextRow, 'platformAdmin' | 'memberships'> & { organizationCount: number }>(sql`
       SELECT ${platformAdminEligibility(user.id)} AS "platformAdmin",
         ${visibleMembershipCount(user.id, rollout)} AS "organizationCount",
-        ${membershipProjection(user.id, rollout, organizationId, true)} AS memberships
+        ${membershipProjection(user.id, rollout, organizationId, withAnnouncementSummary)} AS memberships
     `),
   );
   const [organization] = row ? contextOrganizations(row.memberships, rollout) : [];
   if (!row || !organization || organization.id !== organizationId) return null;
+  const organizationCount = Math.max(1, Number(row.organizationCount) || 1);
+  const platformAdmin = row.platformAdmin === true;
   return {
     user: contextUser(user),
     organization,
-    organizationCount: Math.max(1, Number(row.organizationCount) || 1),
-    platformAdmin: row.platformAdmin === true,
-    announcementSummary: workspaceAnnouncementSummary(row.memberships[0]?.announcementSummary ?? null),
+    organizationCount,
+    platformAdmin,
+    announcementSummary: withAnnouncementSummary
+      ? workspaceAnnouncementSummary(row.memberships[0]?.announcementSummary ?? null)
+      : null,
+    accessFingerprint: accessFingerprint(user.id, organization, organizationCount, platformAdmin, rollout),
   };
+}
+
+export function accessFingerprint(
+  authUserId: string,
+  organization: ContextOrganization,
+  organizationCount: number,
+  platformAdmin: boolean,
+  rollout: RbacRolloutState,
+): string {
+  const projection = JSON.stringify([
+    ACCESS_MODEL_VERSION,
+    authUserId,
+    rollout.enabled(),
+    platformAdmin,
+    organizationCount,
+    organization.id,
+    organization.role,
+    organization.status,
+    organization.customRole?.id ?? null,
+    organization.customRole?.permissions ?? [],
+    organization.sites.map((site) => site.id).sort(),
+    organization.cashPinRequired,
+    organization.hasCashPin,
+  ]);
+  return createHash('sha256').update(projection).digest('base64url');
 }
 
 @Injectable()

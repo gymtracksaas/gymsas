@@ -216,6 +216,22 @@ The Caisse stream sends `application/x-ndjson` with `private, no-store, no-trans
   Manager with zero operational sites. Recognizes Owners, Managers, and
   rollout-recognized custom roles. The live credential decision and the context
   projection run on the same read-only identity transaction.
+- **`GET /access-check`** with `X-Organization-Id` and no query revalidates a
+  kept workspace. After the in-transaction credential gate it runs one
+  `access_check` statement, the selected-workspace projection without the
+  announcement summary, and returns `{ organizationId, accessFingerprint }`
+  with `private, no-store`. It runs no context, scope, widget or financial
+  SQL. A revoked or invisible membership is `403`, credential denials keep
+  their gate status and timeouts are `503`, under the bounded read budget.
+  `accessFingerprint` is a SHA-256 digest of an access model version, the
+  actor, the activated custom-role actions, platform eligibility, the visible
+  membership count, the organization ID, role, lifecycle, custom role ID and
+  effective grants, visible site IDs and the cash PIN policy and enrollment.
+  Every selected-workspace projection carries the same value, so a page
+  compares its first workspace with a later check. Names and timezones are
+  excluded. The API never accepts a fingerprint as input: an unchanged value
+  only means display continuity, every operation still authorizes live, and a
+  changed value means the page must load a fresh authorized workspace.
 - Member and membership details, period reads, receipts, payment summaries,
   renewal options, deadline exports and staff directory detail reads evaluate
   credentials before input validation and reuse the same identity transaction
@@ -237,7 +253,7 @@ The Caisse stream sends `application/x-ndjson` with `private, no-store, no-trans
   transaction, and a denied read never runs it. The 200 body becomes
   `{ data, workspace }` with response header `X-Gymtrack-Workspace: selected`
   and `Vary: X-Gymtrack-Workspace`. `workspace` is
-  `{ user, organization, organizationCount, platformAdmin }`, and
+  `{ user, organization, organizationCount, platformAdmin, accessFingerprint }`, and
   `organization` matches the corresponding `/v1/me/context` entry, including
   the required cash flags. Routes that resolve no scope, or resolve two
   organizations, return the plain body without the header, and callers then
@@ -292,6 +308,18 @@ The Caisse stream sends `application/x-ndjson` with `private, no-store, no-trans
   planner chose the index for collector-filtered ledger pages and sorted every
   matching row instead of reading `payments_recorded_by_idx` in order. Ledger
   queries must not add that predicate. Measure with `pnpm perf:database`.
+  Production still runs `summaryRows`. `singlePassSummaryRows` (#214
+  candidate C) keeps the same table references and windows but folds the
+  in-window receipts, their reversals and late reversals of older payments into
+  one event set aggregated in a single pass, instead of a materialized
+  three-branch union that joins the in-window receipts to the reversals twice.
+  A receipt with any reversal never counts as cash, and a reversal counts only
+  when made inside the window. It does not reduce the RLS-protected table
+  references, which dominate planning. Same-snapshot parity tests compare both,
+  and `pnpm perf:database` reports it as `summary.owner.single_pass` beside
+  `summary.owner`, including its plan. Switch the caller only on measured
+  evidence; a static invoker function (candidate B) needs its own migration and
+  benchmark.
 - Keep the ledger's page-local lateral collector lookup. A synthetic local
   PGlite probe (embedded PostgreSQL 17.5) compared it with materializing
   distinct organization and collector pairs after pagination. With 26 and 101 rows sharing five
@@ -308,18 +336,6 @@ The Caisse stream sends `application/x-ndjson` with `private, no-store, no-trans
 - Cash-summary cost, measured locally with the dashboard profiles of
   `pnpm perf:database` (disposable PostgreSQL 17, 2 vCPU, service level only,
   20 warm requests per actor, so p95 is not the maximum). The `summaryRows`
-  Production still runs `summaryRows`. `singlePassSummaryRows` (#214
-  candidate C) keeps the same table references and windows but folds the
-  in-window receipts, their reversals and late reversals of older payments into
-  one event set aggregated in a single pass, instead of a materialized
-  three-branch union that joins the in-window receipts to the reversals twice.
-  A receipt with any reversal never counts as cash, and a reversal counts only
-  when made inside the window. It does not reduce the RLS-protected table
-  references, which dominate planning. Same-snapshot parity tests compare both,
-  and `pnpm perf:database` reports it as `summary.owner.single_pass` beside
-  `summary.owner`, including its plan. Switch the caller only on measured
-  evidence; a static invoker function (candidate B) needs its own migration and
-  benchmark.
   statement spends 98 to 121 ms planning on every profile, from 4 to 100,000
   payments. Execution grows with the rows read through the
   `payments_staff_select` policy: Owner 7 ms (4 payments), 24 ms (10,000, 20%
@@ -432,8 +448,10 @@ The Caisse stream sends `application/x-ndjson` with `private, no-store, no-trans
   `gymtrack.registration.receipt` measured 158/178 ms p50/p95 over 20 paid
   registrations, well inside the 1.5 s confirmation and 750 ms API goals; this
   is not hosted evidence.
-- **`GET /dashboard-overview`** requires `X-Organization-Id` and accepts no query
-  parameters. It evaluates the live credential gate before resolving customer
+- **`GET /dashboard-overview`** requires `X-Organization-Id` unless the only
+  query parameter is `entry=login`, which must be sent without the header;
+  any other query, a repeated or unknown entry value, or the header together
+  with `entry=login` is `400`. It evaluates the live credential gate before resolving customer
   scope in the same read-only transaction. It returns up to six upcoming and six
   expired deadlines and the existing cash summary. The API flushes each section
   as one NDJSON line, with upcoming and expired deadlines before the cash
@@ -481,6 +499,19 @@ The Caisse stream sends `application/x-ndjson` with `private, no-store, no-trans
   same selected-workspace projection (including `announcementSummary`) that a
   workspace-wrapped read returns, loaded in the same transaction before any
   section; a scope without a workspace is refused with 403 before headers.
+  With `entry=login`, one `dashboard_entry` statement after the gate reads
+  platform eligibility, the visible membership count and the first visible
+  membership under the `/v1/me/context` recognition rules. Exactly one
+  membership that is not an Owner's provisioning organization continues as if
+  its ID had been sent, through live scope, the workspace line and the
+  permitted sections. Every other state streams one `{ route }` line and runs
+  no scope, workspace or section query: `start` for a platform administrator
+  with gyms or a provisioning Owner (`/start` keeps the onboarding and
+  first-site decisions), `admin` for a platform administrator without gyms,
+  `choose` for several memberships and `no-access` for none. Credential
+  denials keep their gate status. Nothing opens a second connection. Pending
+  invitations are browser-only, so the web keeps its invitation gate before
+  rendering protected data from this mode.
   For a scoped `/dashboard?organization=<uuid>` the page opens only this
   stream and renders from that frame unless it is an Owner's provisioning
   organization, so the scoped Dashboard needs no `GET /v1/me/context` or

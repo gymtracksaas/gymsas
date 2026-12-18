@@ -104,10 +104,8 @@ export function membershipProjection(
             ), '[]'::jsonb)`;
 }
 
-export function visibleMembershipCount(authUserId: string, rollout: RbacRolloutState) {
-  return sql`(
-              SELECT count(*)::int
-              FROM app.staff_memberships AS m
+function visibleMemberships(authUserId: string, rollout: RbacRolloutState) {
+  return sql`FROM app.staff_memberships AS m
               JOIN app.organizations AS o ON o.id = m.organization_id
               LEFT JOIN app.staff_roles AS r ON r.id = m.custom_role_id
               WHERE m.auth_user_id = ${authUserId} AND m.revoked_at IS NULL
@@ -115,8 +113,17 @@ export function visibleMembershipCount(authUserId: string, rollout: RbacRolloutS
                 AND (m.role IN ('owner', 'manager') OR (
                   m.custom_role_id IS NOT NULL AND r.name IS NOT NULL
                   AND ${rollout.customRolesEnabled}
-                ))
-            )`;
+                ))`;
+}
+
+export function visibleMembershipCount(authUserId: string, rollout: RbacRolloutState) {
+  return sql`(SELECT count(*)::int ${visibleMemberships(authUserId, rollout)})`;
+}
+
+export function firstVisibleMembership(authUserId: string, rollout: RbacRolloutState) {
+  return sql`(SELECT jsonb_build_object('id', o.id, 'status', o.status, 'role', m.role)
+              ${visibleMemberships(authUserId, rollout)}
+              ORDER BY o.id LIMIT 1)`;
 }
 
 export function contextOrganizations(

@@ -7,6 +7,7 @@ import { SupabaseJwtGuard } from '../src/auth/supabase-jwt.guard.js';
 import { SupabaseJwtService } from '../src/auth/supabase-jwt.service.js';
 import { DatabaseService } from '../src/database/database.service.js';
 import { MeService } from '../src/me/me.service.js';
+import { accessFingerprint } from '../src/me/selected-workspace.js';
 import { MembersController } from '../src/members/members.controller.js';
 import { MembersReadService } from '../src/members/members-read.service.js';
 import { MembersWriteService } from '../src/members/members-write.service.js';
@@ -120,6 +121,7 @@ describe('selected-workspace projection on customer reads', () => {
       organizationCount: context.organizations.length,
       platformAdmin: context.platformAdmin,
       announcementSummary,
+      accessFingerprint: accessFingerprint(jwtUsers[token]!, expected!, context.organizations.length, context.platformAdmin, rollout),
     });
   });
 

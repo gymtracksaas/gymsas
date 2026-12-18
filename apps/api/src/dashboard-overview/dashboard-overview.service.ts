@@ -1,9 +1,10 @@
 import { Injectable } from '@nestjs/common';
+import { sql } from 'drizzle-orm';
 
 import type { AuthenticatedUser } from '../auth/auth-user.js';
 import { CredentialGateService } from '../auth/credential-gate.service.js';
 import { RbacRolloutState } from '../authorization/rbac-rollout.js';
-import { CustomerDomainError } from '../customer-domain/errors/customer-domain.error.js';
+import { CustomerDomainError, invalidRequest } from '../customer-domain/errors/customer-domain.error.js';
 import { queryRecord, rawCustomerQuery } from '../customer-domain/index.js';
 import { isCustomerPermissionEffective, resolveScope } from '../customer-domain/scope/customer-scope.js';
 import { organizationHeader } from '../customer-domain/validation/scalars.js';
@@ -14,8 +15,10 @@ import {
   deadlinePermission,
   MembershipDeadlinesService,
 } from '../membership-deadlines/membership-deadlines.service.js';
+import { firstVisibleMembership, visibleMembershipCount } from '../me/me.service.js';
 import { loadSelectedWorkspace } from '../me/selected-workspace.js';
 import { cashSummaryPermission, FinancialReadService } from '../payments/financial-read.service.js';
+import { platformAdminEligibility } from '../platform-admin/platform-admin.service.js';
 import { isDatabaseTimeout, recordRequestMetric, runObservedDatabaseTransaction } from '../telemetry/telemetry.database.js';
 
 const deadlinePage = { limit: 6, offset: 0 };
@@ -27,6 +30,14 @@ type DashboardSection = 'dashboard_upcoming' | 'dashboard_expired' | 'dashboard_
 type SectionTimeoutState = { effectiveMs: number | undefined };
 
 const identityStatementTimeoutMs = 5_000;
+
+export type DashboardEntryRoute = 'start' | 'admin' | 'choose' | 'no-access';
+type DashboardEntry = { organizationId: string } | { route: DashboardEntryRoute };
+type DashboardEntryRow = {
+  platformAdmin: boolean;
+  organizationCount: number;
+  first: { id: string; status: string; role: string | null } | null;
+};
 
 const sectionStatementTimeoutMs: Record<DashboardSection, number> = {
   dashboard_upcoming: 2_000,
@@ -55,10 +66,17 @@ export class DashboardOverviewService {
     const delivery = orderedDelivery(write);
     const deadline = requestDeadline - DASHBOARD_CLEANUP_RESERVE_MS;
     const finalSection = await this.credentialGate.withAllowedIdentityRead(user, async (tx) => {
-      const organizationId = organizationHeader(organization);
-      queryRecord(rawCustomerQuery(requestUrl), []);
+      const requested = requestedOrganization(organization, requestUrl);
       const initialTimeoutMs = await boundStatementTimeout(tx, signal, deadline, identityStatementTimeoutMs, identityStatementTimeoutMs);
-      const scope = await resolveScope(tx, user.id, organizationId);
+      const entry: DashboardEntry = requested === null
+        ? await resolveDashboardEntry(tx, user, this.rbacRollout)
+        : { organizationId: requested };
+      if ('route' in entry) {
+        signal.throwIfAborted();
+        start();
+        return { route: entry.route };
+      }
+      const scope = await resolveScope(tx, user.id, entry.organizationId);
       const canReadDeadlines = isCustomerPermissionEffective(scope, deadlinePermission, this.rbacRollout)
         && isCustomerPermissionEffective(scope, deadlineMemberPermission, this.rbacRollout);
       const canReadCash = isCustomerPermissionEffective(scope, cashSummaryPermission, this.rbacRollout);
@@ -95,6 +113,36 @@ export class DashboardOverviewService {
     if (finalSection) delivery.push(finalSection);
     await delivery.done();
   }
+}
+
+function requestedOrganization(organization: unknown, requestUrl: string): string | null {
+  const { entry } = queryRecord(rawCustomerQuery(requestUrl), ['entry']);
+  if (entry === undefined) return organizationHeader(organization);
+  if (entry !== 'login' || organization !== undefined) invalidRequest();
+  return null;
+}
+
+async function resolveDashboardEntry(
+  tx: DatabaseTransaction,
+  user: AuthenticatedUser,
+  rollout: RbacRolloutState,
+): Promise<DashboardEntry> {
+  const [row] = await runObservedDatabaseTransaction('dashboard_entry', () => tx.execute<DashboardEntryRow>(sql`
+    SELECT ${platformAdminEligibility(user.id)} AS "platformAdmin",
+      ${visibleMembershipCount(user.id, rollout)} AS "organizationCount",
+      ${firstVisibleMembership(user.id, rollout)} AS first
+  `));
+  if (!row) throw new Error('Missing dashboard entry projection');
+  return dashboardEntryDecision(row);
+}
+
+export function dashboardEntryDecision(row: DashboardEntryRow): DashboardEntry {
+  const organizationCount = Number(row.organizationCount) || 0;
+  if (row.platformAdmin === true) return { route: organizationCount > 0 ? 'start' : 'admin' };
+  if (organizationCount === 0 || !row.first) return { route: 'no-access' };
+  if (organizationCount > 1) return { route: 'choose' };
+  if (row.first.role === 'owner' && row.first.status === 'provisioning') return { route: 'start' };
+  return { organizationId: row.first.id };
 }
 
 export function orderedDelivery(write: (section: object) => Promise<void>) {

@@ -264,14 +264,18 @@ def validate_customer():
           f"plan list query keys: {params('/membership-plans', 'get')}")
     check(params("/memberships", "get") == ["effectiveStatus", "include", "limit", "memberId", "offset", "siteId", "status"],
           f"membership list query keys: {params('/memberships', 'get')}")
-    check(params("/dashboard-overview", "get") == [], "overview accepts no query parameters")
+    check(params("/dashboard-overview", "get") == ["entry"], "overview accepts only the login entry mode")
+    overview_entry = next(resolve(p) for p in doc["paths"]["/dashboard-overview"]["get"]["parameters"] if resolve(p)["name"] == "entry")
+    check(overview_entry["schema"] == {"type": "string", "enum": ["login"]}, "overview entry mode is login only")
     media = doc["paths"]["/dashboard-overview"]["get"]["responses"]["200"]["content"]
     check(set(media) == {"application/x-ndjson"}, "overview streams NDJSON")
     overview = resolve(media["application/x-ndjson"]["x-ndjson-line-schema"])
     check(overview["minProperties"] == overview["maxProperties"] == 1,
           "each overview line carries exactly one section")
-    check(set(overview["properties"]) == {"workspace", "upcoming", "expired", "summary"},
+    check(set(overview["properties"]) == {"workspace", "route", "upcoming", "expired", "summary"},
           "overview section names")
+    check(overview["properties"]["route"]["enum"] == ["start", "admin", "choose", "no-access"],
+          "overview entry routes are allowlisted")
     check(overview["properties"]["workspace"] == {"$ref": "#/components/schemas/SelectedWorkspace"},
           "overview workspace frame is the selected-workspace projection")
     check(not overview.get("required") and all(
