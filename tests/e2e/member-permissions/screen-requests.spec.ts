@@ -548,45 +548,97 @@ budgetTest("sidebar dashboard entry, two registrations and logout stay inside th
   report.assertWithinBudgets();
 });
 
-test("important announcements refresh only in the visible tab and return on resume", async ({ page, acceptance, completions }) => {
-  await page.clock.install();
-  const title = "Important " + randomUUID();
-  const start = completions.length;
-  const reads = () => completions.slice(start).filter(({ path }) => pathOnly(path) === "/announcements/count").length;
-  const banner = page.getByRole("region", { name: "Annonce importante" });
-  const visibility = (value: "visible" | "hidden") => page.evaluate(state => {
+function announcementVisibility(page: Page, value: "visible" | "hidden"): Promise<void> {
+  return page.evaluate(state => {
     Object.defineProperty(document, "visibilityState", { configurable: true, value: state });
     document.dispatchEvent(new Event("visibilitychange"));
   }, value);
+}
+
+function countStarts(events: ApiEvent[], from: number): number {
+  return events.slice(from).filter(({ phase, path }) => phase === "start" && pathOnly(path) === "/announcements/count").length;
+}
+
+test("important announcements refresh only in the visible tab and return on resume", async ({ page, acceptance, completions, events }) => {
+  await page.clock.install();
+  const title = "Important " + randomUUID();
+  await settled(completions);
+  const start = completions.length;
+  const startedFrom = events.length;
+  const reads = () => completions.slice(start).filter(({ path }) => pathOnly(path) === "/announcements/count").length;
+  const starts = () => countStarts(events, startedFrom);
+  const banner = page.getByRole("region", { name: "Annonce importante" });
   try {
     acceptance.harness.adminSql(`INSERT INTO app.announcements(organization_id, created_by, title, body, priority)
       VALUES ('${owner.organizationId}', '${owner.staffMembershipId}', '${title}', 'Texte complet', 'normal')`);
     await signIn(page, owner);
     await expect(page.getByRole("button", { name: "Notifications (1)", exact: true })).toBeVisible();
     await expect(banner).toHaveCount(0);
-    expect(reads()).toBe(1);
+    await settled(completions);
+    expect(starts(), "the first workspace record seeds the badge without a count").toBe(0);
     acceptance.harness.adminSql(`UPDATE app.announcements SET priority = 'important'
       WHERE organization_id = '${owner.organizationId}' AND title = '${title}'`);
     await page.clock.fastForward(61000);
     await expect(banner).toContainText(title);
     await banner.getByText("Voir l’annonce").click();
     await expect(banner.getByText("Texte complet")).toBeVisible();
-    expect(reads()).toBe(2);
-    let resumeRequests = 0;
+    await settled(completions);
+    expect(starts(), "the seeded schedule refreshes once after its interval").toBe(1);
+    expect(reads()).toBe(1);
+    let summaryActions = 0;
     page.on("request", request => {
-      if (request.headers()["next-action"] && request.postData()?.includes(owner.organizationId)) resumeRequests++;
+      if (request.headers()["next-action"] && request.postData()?.includes(owner.organizationId)) summaryActions++;
     });
-    await visibility("hidden");
+    await announcementVisibility(page, "hidden");
     await page.clock.fastForward(125000);
     await settled(completions);
-    expect(reads()).toBe(2);
+    expect(starts(), "a hidden tab starts no count").toBe(1);
     acceptance.harness.adminSql(`UPDATE app.announcements SET withdrawn_at = now()
       WHERE organization_id = '${owner.organizationId}' AND title = '${title}'`);
-    await visibility("visible");
-    await expect.poll(reads).toBe(3);
-    expect(resumeRequests, "one summary request across the dashboard reload").toBe(1);
+    await announcementVisibility(page, "visible");
     await expect(banner).toHaveCount(0);
     await expect(page.getByRole("button", { name: "Notifications", exact: true })).toBeVisible();
+    await settled(completions);
+    expect(starts(), "the reloaded workspace reseeds the badge without a count").toBe(1);
+    expect(summaryActions, "no summary request across the dashboard reload").toBe(0);
+  } finally {
+    acceptance.harness.adminSql(`DELETE FROM app.announcements WHERE organization_id = '${owner.organizationId}' AND title = '${title}'`);
+  }
+});
+
+test("an important announcement that lapses in a hidden tab stays hidden until one fresh count confirms it", async ({ page, acceptance, completions, events, holds }) => {
+  await page.clock.install();
+  const title = "Expiring " + randomUUID();
+  const banner = page.getByRole("region", { name: "Annonce importante" });
+  try {
+    acceptance.harness.adminSql(`INSERT INTO app.announcements(organization_id, created_by, title, body, priority, expires_at)
+      VALUES ('${owner.organizationId}', '${owner.staffMembershipId}', '${title}', 'Texte expirant', 'important', now() + interval '45 seconds')`);
+    await settled(completions);
+    const startedFrom = events.length;
+    await signIn(page, owner);
+    await expect(banner).toContainText(title);
+    await settled(completions);
+    expect(countStarts(events, startedFrom), "the seed carries the important announcement").toBe(0);
+
+    await announcementVisibility(page, "hidden");
+    acceptance.harness.adminSql(`UPDATE app.announcements SET expires_at = now()
+      WHERE organization_id = '${owner.organizationId}' AND title = '${title}'`);
+    await page.clock.fastForward(50000);
+    await settled(completions);
+    expect(countStarts(events, startedFrom), "the lapsed deadline starts nothing while hidden").toBe(0);
+
+    const release = hold(holds, "/announcements/count");
+    try {
+      await announcementVisibility(page, "visible");
+      await expect.poll(() => countStarts(events, startedFrom)).toBe(1);
+      await expect(banner, "a lapsed message is never shown while its refresh is pending").toHaveCount(0);
+    } finally {
+      release();
+    }
+    await expect(page.getByRole("button", { name: "Notifications", exact: true })).toBeVisible();
+    await expect(banner).toHaveCount(0);
+    await settled(completions);
+    expect(countStarts(events, startedFrom), "the resumed tab refreshes exactly once").toBe(1);
   } finally {
     acceptance.harness.adminSql(`DELETE FROM app.announcements WHERE organization_id = '${owner.organizationId}' AND title = '${title}'`);
   }
@@ -622,7 +674,7 @@ test("notification bell reads active announcements once per opening", async ({ p
     await expect(titles.first()).toContainText(`Second ${stamp}`);
     await page.keyboard.press("Escape");
     await settled(completions);
-    expect(completions.slice(start).filter(({ path }) => pathOnly(path) === "/announcements/count")).toHaveLength(1);
+    expect(completions.slice(start).filter(({ path }) => pathOnly(path) === "/announcements/count"), "the seeded badge never reads the count").toHaveLength(0);
     acceptance.harness.adminSql(`UPDATE app.announcements SET withdrawn_at = now() WHERE organization_id = '${org}' AND title IN ('First ${stamp}', 'Second ${stamp}')`);
     expect(completions.slice(start).filter(({ path }) => pathOnly(path) === "/announcements")).toHaveLength(2);
     await page.reload();

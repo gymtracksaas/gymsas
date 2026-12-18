@@ -20,7 +20,9 @@ export function useNotifications(workspace: WorkspaceProjection | null) {
   const [opened, setOpened] = useState<string>();
   const [attempt, setAttempt] = useState(0);
   const [result, setResult] = useState<{ context: string; summary: Count; feed?: Feed }>();
+  const [lapsed, setLapsed] = useState<string>();
   const nextRefresh = useRef<{ context: string; at: number } | null>(null);
+  const expiry = useRef<{ context: string; at: number } | null>(null);
   const countRequest = useRef<{ context: string; pending: Promise<Count> } | null>(null);
   const seed = workspace?.announcementSummary;
   const seedKey = seed === undefined ? undefined : JSON.stringify([context, seed]);
@@ -42,6 +44,7 @@ export function useNotifications(workspace: WorkspaceProjection | null) {
   useEffect(() => {
     if (!active || nextRefresh.current?.context !== context) nextRefresh.current = null;
     if (!active || countRequest.current?.context !== context) countRequest.current = null;
+    if (!active || expiry.current?.context !== context) expiry.current = null;
     if (!organizationId || !active) return;
     const id = organizationId;
     let generation = 0;
@@ -70,6 +73,20 @@ export function useNotifications(workspace: WorkspaceProjection | null) {
       return pending;
     }
 
+    function expireAfter(summary: Count) {
+      expiry.current = summary?.refreshAfterMs ? { context, at: Date.now() + summary.refreshAfterMs } : null;
+    }
+
+    function markLapsed() {
+      if (expiry.current?.context === context && expiry.current.at <= Date.now()) setLapsed(context);
+    }
+
+    function publish(next: { context: string; summary: Count; feed?: Feed }) {
+      setResult(next);
+      setLapsed(undefined);
+      expireAfter(next.summary);
+    }
+
     function schedule(summary: Count) {
       const delay = Math.min(60000, summary?.refreshAfterMs ?? 60000);
       nextRefresh.current = summary ? { context, at: Date.now() + delay } : null;
@@ -78,6 +95,7 @@ export function useNotifications(workspace: WorkspaceProjection | null) {
 
     async function refresh() {
       if (document.visibilityState !== "visible" || document.documentElement.hasAttribute(STALE_ATTRIBUTE) || !authorized()) return;
+      markLapsed();
       const token = ++generation;
       if (requested) {
         const feed = await loadNotifications(id, revision).catch(() => null);
@@ -91,7 +109,7 @@ export function useNotifications(workspace: WorkspaceProjection | null) {
           const summary = {
             total: feed.total, important: feed.important, refreshAfterMs: feed.refreshAfterMs,
           };
-          setResult({ context, summary, feed });
+          publish({ context, summary, feed });
           schedule(summary);
           return;
         }
@@ -109,12 +127,12 @@ export function useNotifications(workspace: WorkspaceProjection | null) {
         const summary = fallback && {
           total: fallback.total, important: fallback.important, refreshAfterMs: fallback.refreshAfterMs,
         };
-        setResult({ context, summary, feed: null });
+        publish({ context, summary, feed: null });
         schedule(summary);
         return;
       }
       const response = await fetchCount();
-      if (token !== generation || (document.visibilityState !== "visible") || !authorized()) return;
+      if (token !== generation || document.visibilityState !== "visible" || document.documentElement.hasAttribute(STALE_ATTRIBUTE) || !authorized()) return;
       if (response === undefined) {
         setInvalidated(context);
         return;
@@ -122,7 +140,7 @@ export function useNotifications(workspace: WorkspaceProjection | null) {
       const summary = response && {
         total: response.total, important: response.important, refreshAfterMs: response.refreshAfterMs,
       };
-      setResult({ context, summary, feed: undefined });
+      publish({ context, summary, feed: undefined });
       schedule(summary);
     }
 
@@ -131,6 +149,7 @@ export function useNotifications(workspace: WorkspaceProjection | null) {
       nextRefresh.current = null;
       countRequest.current = null;
       setResult(undefined);
+      setLapsed(context);
       if (document.visibilityState === "visible" && !document.documentElement.hasAttribute(STALE_ATTRIBUTE) && authorized()) {
         timer = window.setTimeout(refresh, 0);
       }
@@ -139,6 +158,7 @@ export function useNotifications(workspace: WorkspaceProjection | null) {
     function resume() {
       cancel();
       if (document.visibilityState !== "visible" || document.documentElement.hasAttribute(STALE_ATTRIBUTE) || !authorized()) return;
+      markLapsed();
       const delay = !requested && nextRefresh.current ? Math.max(0, nextRefresh.current.at - Date.now()) : 0;
       timer = window.setTimeout(refresh, delay);
     }
@@ -152,6 +172,7 @@ export function useNotifications(workspace: WorkspaceProjection | null) {
       nextRefresh.current = {
         context, at: Date.now() + Math.min(60000, initial.summary.refreshAfterMs ?? 60000),
       };
+      expireAfter(initial.summary);
     }
     if (document.visibilityState === "visible" && authorized()) {
       const delay = !requested && nextRefresh.current ? Math.max(0, nextRefresh.current.at - Date.now()) : 0;
@@ -172,7 +193,7 @@ export function useNotifications(workspace: WorkspaceProjection | null) {
     context,
     feed: requested ? current?.feed : undefined,
     total: summary?.total ?? null,
-    important: summary?.important,
+    important: lapsed === context ? undefined : summary?.important,
     onOpenChange: (next: boolean) => {
       setResult(previous => previous && { context: previous.context, summary: previous.summary });
       setOpened(next ? context : undefined);
@@ -181,6 +202,7 @@ export function useNotifications(workspace: WorkspaceProjection | null) {
       countRequest.current = null;
       nextRefresh.current = null;
       setResult(undefined);
+      setLapsed(context);
       setAttempt(previous => previous + 1);
     },
   };
