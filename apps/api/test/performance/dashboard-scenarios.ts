@@ -340,7 +340,11 @@ function dashboardFor(database: DatabaseService, factories: ServiceFactories = {
   const gate = new CredentialGateService(observed);
   const financial = factories.financial?.(observed, rollout, gate) ?? new FinancialReadService(observed, rollout, gate);
   const deadlines = factories.deadlines?.(observed, rollout, gate) ?? new MembershipDeadlinesService(observed, rollout, gate);
-  return new DashboardOverviewService(gate, rollout, deadlines, financial);
+  const dashboard = new DashboardOverviewService(gate, rollout, deadlines, financial);
+  const deadlineReads = process.env.GYMTRACK_PERF_DEADLINE_READS;
+  if (deadlineReads === 'pipelined' || deadlineReads === 'sequential') dashboard.deadlineReads = deadlineReads;
+  else if (deadlineReads !== undefined) throw new Error('GYMTRACK_PERF_DEADLINE_READS must be sequential or pipelined');
+  return dashboard;
 }
 
 export async function inspectDashboard(admin: Admin, database: DatabaseService, actorName: string, factories?: ServiceFactories) {

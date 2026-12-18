@@ -541,6 +541,15 @@ test("password login uses a fresh document and keeps invitations on /start", () 
   assert.match(page, /<DirectLoginCanonicalUrl organizationId=\{organization\.id\} \/>/);
 });
 
+test("a pending invitation never outlives its document, so direct-login exits cannot meet a late one", () => {
+  const pending = readCode("lib/invitations/pending-invitation-browser.ts");
+  assert.match(pending, /storage: memoryPendingInvitationStorage\(\)/);
+  assert.doesNotMatch(pending, /storage: window\.(?:local|session)Storage/);
+  assert.match(pending, /captureInvitationFragment\(/);
+  const login = readCode("app/login/login-form.tsx");
+  assert.match(login, /readPendingInvitationSnapshot\(\) === "absent"/);
+});
+
 test(
   "signup uses the publishable browser client only",
   () => {

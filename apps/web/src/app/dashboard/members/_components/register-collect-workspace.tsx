@@ -11,6 +11,7 @@ import {
   PLAN_OPTIONS_FILTERS,
   PLAN_OPTIONS_FRESH_MS,
   receiptContradictsPlanOptions,
+  samePlanOptions,
   type RegistrationPlanOption,
 } from "../register-options";
 import { RegisterCollectForm, type RegisterAnotherStatus, type RegisterSite } from "./register-collect-form";
@@ -41,7 +42,7 @@ export function RegisterCollectWorkspace({
   const [syncedInitialPlans, setSyncedInitialPlans] = useState(initialPlans);
   if (syncedInitialPlans !== initialPlans) {
     setSyncedInitialPlans(initialPlans);
-    setPlans(initialPlans);
+    if (!samePlanOptions(syncedInitialPlans, initialPlans)) setPlans(initialPlans);
   }
   const [round, setRound] = useState(0);
   const [status, setStatus] = useState<RegisterAnotherStatus>("idle");
@@ -62,9 +63,10 @@ export function RegisterCollectWorkspace({
   });
   useEffect(() => {
     if (scopeOrganizationId !== organizationId.toLowerCase()) return;
-    if (lastSeeded.current === initialPlans) return;
+    const previous = lastSeeded.current;
+    if (previous === initialPlans) return;
     lastSeeded.current = initialPlans;
-    invalidate("plan-changed");
+    if (previous === null || !samePlanOptions(previous, initialPlans)) invalidate("plan-changed");
     seedOptions(initialPlans, plansFetchedAt);
   }, [scopeOrganizationId, organizationId, invalidate, initialPlans, plansFetchedAt]);
 

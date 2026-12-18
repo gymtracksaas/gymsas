@@ -36,6 +36,17 @@ export function registrationPlanOptionsValidator(organizationId: string): Respon
   };
 }
 
+export function samePlanOptions(
+  previous: readonly RegistrationPlanOption[],
+  next: readonly RegistrationPlanOption[],
+): boolean {
+  return previous.length === next.length && previous.every((plan, index) => {
+    const other = next[index];
+    return other !== undefined && plan.id.toLowerCase() === other.id.toLowerCase() && plan.name === other.name
+      && plan.price === other.price && plan.durationMonths === other.durationMonths;
+  });
+}
+
 export function receiptContradictsPlanOptions(
   plans: readonly RegistrationPlanOption[],
   receipt: Pick<ReceiptSummary, "amountMinor" | "plan">,

@@ -4,14 +4,21 @@ import { Bell, Megaphone, X } from "lucide-react";
 import { Popover } from "radix-ui";
 import { useEffect, useEffectEvent, useRef, useState } from "react";
 import { subscribeAnnouncementChanges } from "@/lib/announcements/refresh";
+import { subscribeAnnouncementRealtime, type AnnouncementDelivery } from "@/lib/announcements/realtime";
+import { nextAnnouncementRefreshAt } from "@/lib/announcements/schedule";
 import { currentSessionRevision, observeSessionRevision, STALE_ATTRIBUTE } from "@/lib/auth/session-revision";
 import { WORKSPACE_RESUMED_EVENT } from "@/lib/auth/workspace-resume";
 import { Button } from "@/components/ui/button";
-import type { WorkspaceProjection } from "./dashboard-navigation-model";
+import { announcementSchedule, type WorkspaceProjection } from "./dashboard-navigation-model";
 import { loadNotificationCount, loadNotifications } from "./load-notifications";
 
 type Feed = Awaited<ReturnType<typeof loadNotifications>>;
 type Count = Awaited<ReturnType<typeof loadNotificationCount>>;
+
+const MAX_TIMER_MS = 2_147_483_647;
+const FIRST_LIVE_GRACE_MS = 2_000;
+
+type Synced = { context: string; at: number; failed: boolean };
 
 export function useNotifications(workspace: WorkspaceProjection | null) {
   const organizationId = workspace?.organizationId;
@@ -22,7 +29,7 @@ export function useNotifications(workspace: WorkspaceProjection | null) {
   const [attempt, setAttempt] = useState(0);
   const [result, setResult] = useState<{ context: string; summary: Count; feed?: Feed }>();
   const [lapsed, setLapsed] = useState<string>();
-  const nextRefresh = useRef<{ context: string; at: number } | null>(null);
+  const synced = useRef<Synced | null>(null);
   const expiry = useRef<{ context: string; at: number } | null>(null);
   const countRequest = useRef<{ context: string; pending: Promise<Count> } | null>(null);
   const seed = workspace?.announcementSummary;
@@ -44,17 +51,27 @@ export function useNotifications(workspace: WorkspaceProjection | null) {
   if (result && (!active || result.context !== context)) setResult(undefined);
 
   useEffect(() => {
-    if (!active || nextRefresh.current?.context !== context) nextRefresh.current = null;
+    if (!active || synced.current?.context !== context) synced.current = null;
     if (!active || countRequest.current?.context !== context) countRequest.current = null;
     if (!active || expiry.current?.context !== context) expiry.current = null;
     if (!organizationId || !active) return;
     const id = organizationId;
     let generation = 0;
     let timer: number | undefined;
+    let delivery: AnnouncementDelivery = "degraded";
+
+    function clearTimer() {
+      window.clearTimeout(timer);
+      timer = undefined;
+    }
 
     function cancel() {
       generation++;
-      window.clearTimeout(timer);
+      clearTimer();
+    }
+
+    function usable() {
+      return document.visibilityState === "visible" && !document.documentElement.hasAttribute(STALE_ATTRIBUTE);
     }
 
     function authorized() {
@@ -75,33 +92,47 @@ export function useNotifications(workspace: WorkspaceProjection | null) {
       return pending;
     }
 
-    function expireAfter(summary: Count) {
-      expiry.current = summary?.refreshAfterMs ? { context, at: Date.now() + summary.refreshAfterMs } : null;
-    }
-
     function markLapsed() {
       if (expiry.current?.context === context && expiry.current.at <= Date.now()) setLapsed(context);
     }
 
     function publish(next: { context: string; summary: Count; feed?: Feed }) {
+      const now = Date.now();
       setResult(next);
       setLapsed(undefined);
-      expireAfter(next.summary);
+      expiry.current = next.summary?.refreshAfterMs ? { context, at: now + next.summary.refreshAfterMs } : null;
+      synced.current = { context, at: now, failed: !next.summary };
     }
 
-    function schedule(summary: Count) {
-      const delay = Math.min(60000, summary?.refreshAfterMs ?? 60000);
-      nextRefresh.current = summary ? { context, at: Date.now() + delay } : null;
-      timer = window.setTimeout(refresh, delay);
+    function plannedAt() {
+      return nextAnnouncementRefreshAt({
+        now: Date.now(),
+        synced: synced.current?.context === context ? synced.current : null,
+        expiresAt: expiry.current?.context === context ? expiry.current.at : null,
+        live: delivery === "live",
+      });
+    }
+
+    function arm(immediate = false) {
+      clearTimer();
+      if (!usable() || !authorized()) return;
+      const at = immediate ? Date.now() : plannedAt();
+      if (at === null) return;
+      timer = window.setTimeout(refresh, Math.min(MAX_TIMER_MS, Math.max(0, at - Date.now())));
+    }
+
+    function current(token: number) {
+      return token === generation && usable() && authorized();
     }
 
     async function refresh() {
-      if (document.visibilityState !== "visible" || document.documentElement.hasAttribute(STALE_ATTRIBUTE) || !authorized()) return;
+      timer = undefined;
+      if (!usable() || !authorized()) return;
       markLapsed();
       const token = ++generation;
       if (requested) {
         const feed = await loadNotifications(id, revision).catch(() => null);
-        if (token !== generation || document.visibilityState !== "visible" || document.documentElement.hasAttribute(STALE_ATTRIBUTE) || !authorized()) return;
+        if (!current(token)) return;
         if (feed === undefined) {
           setInvalidated(context);
           return;
@@ -112,7 +143,7 @@ export function useNotifications(workspace: WorkspaceProjection | null) {
             total: feed.total, important: feed.important, refreshAfterMs: feed.refreshAfterMs,
           };
           publish({ context, summary, feed });
-          schedule(summary);
+          arm();
           return;
         }
         setResult(previous => ({
@@ -121,7 +152,7 @@ export function useNotifications(workspace: WorkspaceProjection | null) {
           feed: null,
         }));
         const fallback = await fetchCount();
-        if (token !== generation || document.visibilityState !== "visible" || document.documentElement.hasAttribute(STALE_ATTRIBUTE) || !authorized()) return;
+        if (!current(token)) return;
         if (fallback === undefined) {
           setInvalidated(context);
           return;
@@ -130,11 +161,11 @@ export function useNotifications(workspace: WorkspaceProjection | null) {
           total: fallback.total, important: fallback.important, refreshAfterMs: fallback.refreshAfterMs,
         };
         publish({ context, summary, feed: null });
-        schedule(summary);
+        arm();
         return;
       }
       const response = await fetchCount();
-      if (token !== generation || document.visibilityState !== "visible" || document.documentElement.hasAttribute(STALE_ATTRIBUTE) || !authorized()) return;
+      if (!current(token)) return;
       if (response === undefined) {
         setInvalidated(context);
         return;
@@ -143,48 +174,59 @@ export function useNotifications(workspace: WorkspaceProjection | null) {
         total: response.total, important: response.important, refreshAfterMs: response.refreshAfterMs,
       };
       publish({ context, summary, feed: undefined });
-      schedule(summary);
+      arm();
     }
 
     function restart() {
       cancel();
-      nextRefresh.current = null;
+      synced.current = null;
       countRequest.current = null;
       setResult(undefined);
       setLapsed(context);
-      if (document.visibilityState === "visible" && !document.documentElement.hasAttribute(STALE_ATTRIBUTE) && authorized()) {
-        timer = window.setTimeout(refresh, 0);
+      arm(true);
+    }
+
+    function invalidate() {
+      cancel();
+      synced.current = null;
+      countRequest.current = null;
+      arm(true);
+    }
+
+    function onDelivery(next: AnnouncementDelivery, connectedAt: number | null) {
+      delivery = next;
+      const last = synced.current?.context === context ? synced.current : null;
+      if (next === "live" && connectedAt !== null && last && last.at + FIRST_LIVE_GRACE_MS < connectedAt) {
+        synced.current = null;
       }
+      arm();
     }
 
     function resume() {
       cancel();
-      if (document.visibilityState !== "visible" || document.documentElement.hasAttribute(STALE_ATTRIBUTE) || !authorized()) return;
+      if (!usable() || !authorized()) return;
       markLapsed();
-      const delay = !requested && nextRefresh.current ? Math.max(0, nextRefresh.current.at - Date.now()) : 0;
-      timer = window.setTimeout(refresh, delay);
+      arm(requested || (synced.current?.context === context && synced.current.failed));
     }
 
-    const stopSession = observeSessionRevision(authorized);
-    const stopChanges = subscribeAnnouncementChanges(id, restart);
-    document.addEventListener("visibilitychange", resume);
-    window.addEventListener(WORKSPACE_RESUMED_EVENT, resume);
     const initial = initialSummary();
     if (!requested && initial.summary && initial.key !== seeded.current) {
       seeded.current = initial.key;
-      nextRefresh.current = {
-        context, at: Date.now() + Math.min(60000, initial.summary.refreshAfterMs ?? 60000),
-      };
-      expireAfter(initial.summary);
+      const { receivedAt, expiresAt } = announcementSchedule(initial.summary, Date.now());
+      synced.current = { context, at: receivedAt, failed: false };
+      expiry.current = expiresAt === null ? null : { context, at: expiresAt };
     }
-    if (document.visibilityState === "visible" && authorized()) {
-      const delay = !requested && nextRefresh.current ? Math.max(0, nextRefresh.current.at - Date.now()) : 0;
-      timer = window.setTimeout(refresh, delay);
-    }
+    const stopSession = observeSessionRevision(authorized);
+    const stopChanges = subscribeAnnouncementChanges(id, restart);
+    const stopRealtime = subscribeAnnouncementRealtime(id, invalidate, onDelivery);
+    document.addEventListener("visibilitychange", resume);
+    window.addEventListener(WORKSPACE_RESUMED_EVENT, resume);
+    if (usable()) arm(requested);
     return () => {
       cancel();
       stopSession();
       stopChanges();
+      stopRealtime();
       document.removeEventListener("visibilitychange", resume);
       window.removeEventListener(WORKSPACE_RESUMED_EVENT, resume);
     };
@@ -204,7 +246,7 @@ export function useNotifications(workspace: WorkspaceProjection | null) {
     },
     retry: () => {
       countRequest.current = null;
-      nextRefresh.current = null;
+      synced.current = null;
       setResult(undefined);
       setLapsed(context);
       setAttempt(previous => previous + 1);

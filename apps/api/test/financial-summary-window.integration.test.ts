@@ -3,8 +3,14 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { CredentialGateService } from '../src/auth/credential-gate.service.js';
 import { RbacRolloutState } from '../src/authorization/rbac-rollout.js';
 import { resolveScope } from '../src/customer-domain/scope/customer-scope.js';
-import { FinancialReadService, singlePassSummaryRows, summaryRows } from '../src/payments/financial-read.service.js';
+import { FinancialReadService, summaryRows } from '../src/payments/financial-read.service.js';
 import { bindStaffAdminScope } from '../src/staff/staff-scope.js';
+import {
+  allSummaryRowCandidates,
+  comparedSummaryRowCandidates,
+  installInvokerSummaryCandidate,
+  orderSummaryRows,
+} from './support/cash-summary-candidates.js';
 import {
   customerFixture,
   id,
@@ -141,6 +147,7 @@ function project(summary: { sites: Array<SiteBuckets & { siteName: string }> }):
 
 beforeAll(async () => {
   harness = await startCustomerPostgres({ isolation: 'template' });
+  await installInvokerSummaryCandidate(harness.admin);
   await harness.admin`UPDATE app.sites SET timezone = ${AHEAD} WHERE organization_id = ${atlas} AND id = ${atlasOne}`;
   await harness.admin`UPDATE app.sites SET timezone = ${BEHIND} WHERE organization_id = ${atlas} AND id = ${atlasTwo}`;
   await harness.admin`INSERT INTO auth.users VALUES (${uScoped})`;
@@ -207,19 +214,19 @@ describe('cash summary window boundaries', () => {
 });
 
 describe('cash summary candidate parity', () => {
-  it.each([
-    ['the Owner', atlasOwner],
-    ['the site-scoped summary role', uScoped],
-  ])('returns exactly the legacy rows for %s in the same snapshot', async (_name, actor) => {
-    const { legacy, candidate } = await new CredentialGateService(harness.database).withAllowedIdentityRead({ id: actor }, async (tx) => {
-      const scope = await resolveScope(tx, actor, atlas);
-      if (scope.role === 'owner') await bindStaffAdminScope(tx, scope);
-      return { legacy: await summaryRows(tx, scope), candidate: await singlePassSummaryRows(tx, scope) };
-    }, undefined, 'repeatable read');
-    const order = (rows: typeof legacy) => [...rows].sort((left, right) =>
-      `${left.siteId}:${left.authUserId}`.localeCompare(`${right.siteId}:${right.authUserId}`));
+  describe.each(comparedSummaryRowCandidates)('%s candidate', (candidateName) => {
+    it.each([
+      ['the Owner', atlasOwner],
+      ['the site-scoped summary role', uScoped],
+    ])('returns exactly the legacy rows for %s in the same snapshot', async (_name, actor) => {
+      const { legacy, candidate } = await new CredentialGateService(harness.database).withAllowedIdentityRead({ id: actor }, async (tx) => {
+        const scope = await resolveScope(tx, actor, atlas);
+        if (scope.role === 'owner') await bindStaffAdminScope(tx, scope);
+        return { legacy: await summaryRows(tx, scope), candidate: await allSummaryRowCandidates[candidateName](tx, scope) };
+      }, undefined, 'repeatable read');
 
-    expect(legacy.length).toBeGreaterThan(0);
-    expect(order(candidate)).toEqual(order(legacy));
+      expect(legacy.length).toBeGreaterThan(0);
+      expect(orderSummaryRows(candidate)).toEqual(orderSummaryRows(legacy));
+    });
   });
 });

@@ -38,6 +38,10 @@ type DashboardEntryRow = {
   first: { id: string; status: string; role: string | null } | null;
 };
 
+export type DeadlineReadStrategy = 'sequential' | 'pipelined';
+
+const activeDeadlineReadStrategy: DeadlineReadStrategy = 'sequential';
+
 const sectionStatementTimeoutMs: Record<DashboardSection, number> = {
   dashboard_upcoming: 2_000,
   dashboard_expired: 2_000,
@@ -46,6 +50,8 @@ const sectionStatementTimeoutMs: Record<DashboardSection, number> = {
 
 @Injectable()
 export class DashboardOverviewService {
+  deadlineReads: DeadlineReadStrategy = activeDeadlineReadStrategy;
+
   constructor(
     private readonly credentialGate: CredentialGateService,
     private readonly rbacRollout: RbacRolloutState,
@@ -86,7 +92,8 @@ export class DashboardOverviewService {
       delivery.push({ workspace });
       const timeout: SectionTimeoutState = { effectiveMs: initialTimeoutMs };
       if (canReadDeadlines) {
-        const expired = await readDeadlineSections(
+        const readDeadlines = this.deadlineReads === 'pipelined' ? readPipelinedDeadlineSections : readDeadlineSections;
+        const expired = await readDeadlines(
           tx, signal, deadline, timeout,
           (section, view) => this.deadlines.readPage(section, scope, { view }, deadlinePage),
           (upcoming) => delivery.push({ upcoming }),
@@ -285,6 +292,50 @@ async function readDeadlineSections<T>(
       }
       await rearm();
       return runObservedDatabaseTransaction('dashboard_expired', () => read(section, 'expired'));
+    });
+  } catch (error) {
+    degradedSection(error, signal, timeout);
+    if (upcomingDelivered) return undefined;
+    deliverUpcoming(null);
+    return readExpiredAlone();
+  }
+  signal.throwIfAborted();
+  return expired;
+}
+
+async function readPipelinedDeadlineSections<T>(
+  tx: DatabaseTransaction,
+  signal: AbortSignal,
+  deadline: number,
+  timeout: SectionTimeoutState,
+  read: (section: DatabaseTransaction, view: 'upcoming' | 'expired') => Promise<T>,
+  deliverUpcoming: (upcoming: T | null) => void,
+): Promise<T | undefined> {
+  const readExpiredAlone = () =>
+    readSection(tx, signal, deadline, timeout, 'dashboard_expired', (section) => read(section, 'expired'));
+  if (!sectionHasBudget(signal, deadline)) {
+    deliverUpcoming(null);
+    return readExpiredAlone();
+  }
+  const ceilingMs = Math.min(
+    sectionStatementTimeoutMs.dashboard_upcoming,
+    Math.floor((deadline - performance.now()) / 2),
+  );
+  let upcomingDelivered = false;
+  let expired: T | undefined;
+  try {
+    expired = await inSavepoint(tx, signal, deadline, timeout, ceilingMs, async (section) => {
+      const upcoming = runObservedDatabaseTransaction('dashboard_upcoming', () => read(section, 'upcoming'));
+      const pending = runObservedDatabaseTransaction('dashboard_expired', () => read(section, 'expired'));
+      pending.catch(() => undefined);
+      try {
+        const rows = await upcoming;
+        upcomingDelivered = true;
+        deliverUpcoming(rows);
+      } finally {
+        await pending.catch(() => undefined);
+      }
+      return pending;
     });
   } catch (error) {
     degradedSection(error, signal, timeout);

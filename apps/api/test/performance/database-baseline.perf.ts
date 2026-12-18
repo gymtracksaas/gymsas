@@ -39,9 +39,15 @@ import { resolveScope } from '../../src/customer-domain/scope/customer-scope.js'
 import type { DatabaseService } from '../../src/database/database.service.js';
 import { RegisterAndCollectService } from '../../src/members/register-and-collect.service.js';
 import { newVerifier } from '../../src/payments/cash-code.js';
-import { FinancialReadService, singlePassSummaryRows } from '../../src/payments/financial-read.service.js';
+import { FinancialReadService } from '../../src/payments/financial-read.service.js';
 import { bindStaffAdminScope } from '../../src/staff/staff-scope.js';
 import { setActiveTelemetryRuntime, type TelemetryRuntime } from '../../src/telemetry/telemetry.runtime.js';
+import {
+  allSummaryRowCandidates,
+  comparedSummaryRowCandidates,
+  installInvokerSummaryCandidate,
+  type AnySummaryRowCandidate,
+} from '../support/cash-summary-candidates.js';
 import { customerFixture, id, startCustomerPostgres, type CustomerPostgresHarness } from '../support/customer-postgres-harness.js';
 
 const anchor = perfAnchor();
@@ -59,19 +65,25 @@ const anchorTo10 = anchorDate(anchor, -10);
 
 type Scenario = { name: string; note: string; run: (service: FinancialReadService, database: DatabaseService) => Promise<unknown> };
 
-function singlePassOwnerSummary(database: DatabaseService) {
-  return new CredentialGateService(database).withAllowedIdentityRead(owner, async (tx) => {
-    const scope = await resolveScope(tx, owner.id, atlas);
-    await bindStaffAdminScope(tx, scope);
-    return singlePassSummaryRows(tx, scope);
+function candidateSummaryRows(database: DatabaseService, actor: AuthenticatedUser, candidate: AnySummaryRowCandidate) {
+  return new CredentialGateService(database).withAllowedIdentityRead(actor, async (tx) => {
+    const scope = await resolveScope(tx, actor.id, atlas);
+    if (scope.role === 'owner') await bindStaffAdminScope(tx, scope);
+    return allSummaryRowCandidates[candidate](tx, scope);
   }, undefined, undefined, 'heavy');
 }
+
+const summaryCandidateScenarios: Scenario[] = (['legacy', ...comparedSummaryRowCandidates] as const).flatMap((candidate) => [
+  { name: `summary.owner.rows.${candidate}`, note: `#214 ${candidate} summary rows for the Owner over the same gated read`,
+    run: (_service: FinancialReadService, database: DatabaseService) => candidateSummaryRows(database, owner, candidate) },
+  { name: `summary.manager.rows.${candidate}`, note: `#214 ${candidate} summary rows for the site-assigned Manager`,
+    run: (_service: FinancialReadService, database: DatabaseService) => candidateSummaryRows(database, manager, candidate) },
+]);
 
 const scenarios: Scenario[] = [
   { name: 'summary.owner', note: 'recent receipts plus historical zero groups for every collector/site pair',
     run: (service) => service.summary(owner, atlas) },
-  { name: 'summary.owner.single_pass', note: 'candidate single-pass summary rows over the same gated read, for base-versus-candidate comparison',
-    run: (_service, database) => singlePassOwnerSummary(database) },
+  ...summaryCandidateScenarios,
   { name: 'ledger.owner.first_page', note: 'recorded_at desc, id tie-breaker, 25 rows',
     run: (service) => service.payments(owner, atlas, { limit: 25, offset: 0 }) },
   { name: 'ledger.owner.deep_page', note: 'offset 5000, same order and filters',
@@ -509,6 +521,7 @@ describe('database performance baseline', () => {
     });
     try {
       if (plansEnabled) await harness.admin`CREATE EXTENSION IF NOT EXISTS pg_stat_statements`;
+      await installInvokerSummaryCandidate(harness.admin);
       await waitForSafeLocalTime(harness.admin);
       const output = process.env.GYMTRACK_PERF_OUTPUT;
       if (config.profile !== undefined) {

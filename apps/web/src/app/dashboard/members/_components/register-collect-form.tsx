@@ -8,6 +8,7 @@ import Link from "next/link";
 
 import { FORM_SUBMIT_CLASS } from "@/components/actions";
 import { lookupRegistrationReceiptAction, registerAndCollectAction, type RegisterCollectFormState } from "../actions";
+import { markDashboardDataChanged } from "@/lib/view-data/route-freshness";
 import { acknowledgeRegistrationAttempt, clearRejectedRegistrationAttempt, readRegistrationAttempt, saveRegistrationAttempt } from "../register-attempt";
 import { memberDetailHref, memberListHref } from "../contracts";
 import { authorizedChoice, cashCodeSetupResolved, registerPinRequired, replayableRegistration, retryBlocked } from "../register-contract";
@@ -80,7 +81,10 @@ export function RegisterCollectForm({
     const next = await registerAndCollectAction(previous, data);
     const dataKey = data.get("idempotencyKey");
     const key = typeof dataKey === "string" && dataKey ? dataKey : submittedKey.current ?? attemptKey;
-    if (next.receipt) clearConfirmedAttempt(key);
+    if (next.receipt) {
+      clearConfirmedAttempt(key);
+      markDashboardDataChanged();
+    }
     return next;
   }, { message: null });
   const [uncertainKey, setUncertainKey] = useState<string>();
@@ -192,7 +196,10 @@ export function RegisterCollectForm({
     startLookup(async () => {
       try {
         const result = await lookupRegistrationReceiptAction(organizationId, attemptKey);
-        if (result.status === "found") clearConfirmedAttempt(attemptKey);
+        if (result.status === "found") {
+          clearConfirmedAttempt(attemptKey);
+          markDashboardDataChanged();
+        }
         setLookup({ key: attemptKey, result });
       } catch {
         setLookup({ key: attemptKey, result: { status: "unavailable" } });

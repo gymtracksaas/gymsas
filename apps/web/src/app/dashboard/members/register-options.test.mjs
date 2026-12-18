@@ -7,6 +7,7 @@ import {
   PLAN_OPTIONS_FRESH_MS,
   receiptContradictsPlanOptions,
   registrationPlanOptionsValidator,
+  samePlanOptions,
 } from "./register-options.ts";
 
 const id = (n) => `00000000-0000-4000-8000-${String(n).padStart(12, "0")}`;
@@ -68,4 +69,18 @@ test("refreshed options must be active plans of the requested organization and b
   assert.throws(() => validate({ ...page([apiPlan()]), limit: 25 }));
   assert.throws(() => validate({ ...page([apiPlan()]), offset: 100 }));
   assert.throws(() => validate(null));
+});
+
+test("an equivalent server snapshot keeps the retained options and any change replaces them", () => {
+  const other = { id: id(13), name: "Trimestriel", price: "800.00", durationMonths: 3 };
+  assert.equal(samePlanOptions([PLAN, other], [{ ...PLAN, id: PLAN.id.toUpperCase() }, { ...other }]), true);
+  for (const changed of [
+    [PLAN],
+    [other, PLAN],
+    [{ ...PLAN, price: "310.00" }, other],
+    [{ ...PLAN, name: "Mensuel+" }, other],
+    [{ ...PLAN, durationMonths: 2 }, other],
+  ]) {
+    assert.equal(samePlanOptions([PLAN, other], changed), false);
+  }
 });

@@ -3,8 +3,14 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { CredentialGateService } from '../src/auth/credential-gate.service.js';
 import { RbacRolloutState } from '../src/authorization/rbac-rollout.js';
 import { resolveScope } from '../src/customer-domain/scope/customer-scope.js';
-import { FinancialReadService, singlePassSummaryRows, summaryRows } from '../src/payments/financial-read.service.js';
+import { FinancialReadService, summaryRows } from '../src/payments/financial-read.service.js';
 import { bindStaffAdminScope } from '../src/staff/staff-scope.js';
+import {
+  allSummaryRowCandidates,
+  comparedSummaryRowCandidates,
+  installInvokerSummaryCandidate,
+  orderSummaryRows,
+} from './support/cash-summary-candidates.js';
 import {
   customerFixture,
   id,
@@ -49,6 +55,7 @@ async function payment(
 
 beforeAll(async () => {
   harness = await startCustomerPostgres({ isolation: 'template' });
+  await installInvokerSummaryCandidate(harness.admin);
   await payment(1, atlasTwo, id(51), id(71), '90 days', atlasManager, 1100);
   await payment(2, atlasOne, id(50), id(70), '90 days', atlasOwner, 2200, '1 minute');
   await payment(3, atlasOne, id(50), id(70), '2 minutes', atlasOwner, 3300);
@@ -83,18 +90,36 @@ describe('cash summary over historical payments', () => {
 });
 
 describe('cash summary candidate parity over history', () => {
-  it.each([
-    ['the Owner', atlasOwner],
-    ['the assigned Manager', atlasManager],
-  ])('keeps zero historical groups and late reversals identical to the legacy rows for %s', async (_name, actor) => {
-    const { legacy, candidate } = await new CredentialGateService(harness.database).withAllowedIdentityRead({ id: actor }, async (tx) => {
+  describe.each(comparedSummaryRowCandidates)('%s candidate', (candidateName) => {
+    it.each([
+      ['the Owner', atlasOwner],
+      ['the assigned Manager', atlasManager],
+    ])('keeps zero historical groups and late reversals identical to the legacy rows for %s', async (_name, actor) => {
+      const { legacy, candidate } = await new CredentialGateService(harness.database).withAllowedIdentityRead({ id: actor }, async (tx) => {
+        const scope = await resolveScope(tx, actor, atlas);
+        if (scope.role === 'owner') await bindStaffAdminScope(tx, scope);
+        return { legacy: await summaryRows(tx, scope), candidate: await allSummaryRowCandidates[candidateName](tx, scope) };
+      }, undefined, 'repeatable read');
+
+      expect(orderSummaryRows(candidate)).toEqual(orderSummaryRows(legacy));
+    });
+  });
+
+  it('keeps each identity on its own rows after the invoker plan is reused on one pooled connection', async () => {
+    const read = (actor: string) => new CredentialGateService(harness.database).withAllowedIdentityRead({ id: actor }, async (tx) => {
       const scope = await resolveScope(tx, actor, atlas);
       if (scope.role === 'owner') await bindStaffAdminScope(tx, scope);
-      return { legacy: await summaryRows(tx, scope), candidate: await singlePassSummaryRows(tx, scope) };
+      return { legacy: await summaryRows(tx, scope), candidate: await allSummaryRowCandidates.invoker(tx, scope) };
     }, undefined, 'repeatable read');
-    const order = (rows: typeof legacy) => [...rows].sort((left, right) =>
-      `${left.siteId}:${left.authUserId}`.localeCompare(`${right.siteId}:${right.authUserId}`));
 
-    expect(order(candidate)).toEqual(order(legacy));
+    for (let run = 0; run < 7; run += 1) {
+      const owner = await read(atlasOwner);
+      const manager = await read(atlasManager);
+
+      expect(orderSummaryRows(owner.candidate)).toEqual(orderSummaryRows(owner.legacy));
+      expect(orderSummaryRows(manager.candidate)).toEqual(orderSummaryRows(manager.legacy));
+      expect(owner.candidate.some((row) => row.siteId === atlasTwo)).toBe(true);
+      expect(manager.candidate.some((row) => row.siteId === atlasTwo)).toBe(false);
+    }
   });
 });

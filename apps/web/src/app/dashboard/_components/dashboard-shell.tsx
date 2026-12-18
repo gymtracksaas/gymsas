@@ -15,16 +15,19 @@ import {
 } from "react";
 import { usePathname, useRouter, useSearchParams } from "next/navigation";
 
+import { closeAnnouncementRealtime } from "@/lib/announcements/realtime";
 import { currentSessionRevision, observeSessionRevision, STALE_ATTRIBUTE } from "@/lib/auth/session-revision";
 import { accessCheckOutcome, decideResume, WORKSPACE_RESUMED_EVENT, type AccessCheckResult } from "@/lib/auth/workspace-resume";
 import { checkWorkspaceAccess } from "./check-workspace-access";
 import { ViewDataProvider } from "@/lib/view-data/view-data-context";
+import { claimDashboardHistoryRefresh } from "@/lib/view-data/route-freshness";
 import { createViewDataStore, type ViewDataScope } from "@/lib/view-data/view-data-store";
 
 import { staffRoleLabel } from "@/lib/ui/presentation";
 import { DashboardFrame } from "./dashboard-frame";
 import {
   matchesWorkspaceSelection,
+  receivedAnnouncementSummary,
   sameWorkspaceProjection,
   type WorkspaceProjection,
 } from "./dashboard-navigation-model";
@@ -133,6 +136,7 @@ function SessionStaleGate({
       const form = event.target;
       if (!event.defaultPrevented && form instanceof HTMLFormElement && form.getAttribute("action") === "/logout") {
         leaving.current = true;
+        closeAnnouncementRealtime();
       }
     }
     function onPageShow() {
@@ -145,6 +149,22 @@ function SessionStaleGate({
       window.removeEventListener("pageshow", onPageShow);
     };
   }, []);
+
+  useEffect(() => {
+    let pending: number | undefined;
+    function onPopState() {
+      const pathname = window.location.pathname;
+      if ((pathname === "/dashboard" || pathname.startsWith("/dashboard/")) && claimDashboardHistoryRefresh(pathname)) {
+        window.clearTimeout(pending);
+        pending = window.setTimeout(() => router.refresh(), 0);
+      }
+    }
+    window.addEventListener("popstate", onPopState);
+    return () => {
+      window.clearTimeout(pending);
+      window.removeEventListener("popstate", onPopState);
+    };
+  }, [router]);
 
   useEffect(() => {
     if (!stale) return;
@@ -509,7 +529,7 @@ export function WorkspaceScope({
         signedInEmail,
         organizationCount,
         showSwitchOrganization,
-        announcementSummary,
+        announcementSummary: receivedAnnouncementSummary(announcementSummary, Date.now()),
         accessFingerprint,
       },
       token,

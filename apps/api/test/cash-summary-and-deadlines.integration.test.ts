@@ -830,6 +830,24 @@ describe('dashboard overview', () => {
     }
   });
 
+  it('returns the same streamed sections when both deadline reads are pipelined in one savepoint', async () => {
+    const dashboard = app.get(DashboardOverviewService);
+    const sequential = overviewSections((await api(app, 'owner').get('/dashboard-overview').expect(200)).text);
+    const statements = vi.spyOn(MembershipDeadlinesService.prototype, 'readPage');
+    dashboard.deadlineReads = 'pipelined';
+    try {
+      const overview = await api(app, 'owner').get('/dashboard-overview').expect(200);
+      const lines = overview.text.trim().split('\n').filter(Boolean).map((line) => Object.keys(JSON.parse(line))[0]);
+      expect(lines).toEqual(['workspace', 'upcoming', 'expired', 'summary']);
+      const pipelined = overviewSections(overview.text);
+      for (const section of ['upcoming', 'expired', 'summary']) expect(pipelined[section]).toEqual(sequential[section]);
+      expect(statements.mock.calls.map(([, , filters]) => filters.view)).toEqual(['upcoming', 'expired']);
+    } finally {
+      dashboard.deadlineReads = 'sequential';
+      statements.mockRestore();
+    }
+  });
+
   it.each(['manager', 'deadlines', 'collectOnly'])(
     'returns no revenue and skips the financial query for %s',
     async (principal) => {

@@ -1,5 +1,5 @@
 import { HttpException, Injectable } from '@nestjs/common';
-import { and, desc, eq, getTableColumns, inArray, lte, sql } from 'drizzle-orm';
+import { and, desc, eq, getTableColumns, inArray, lte, sql, type SQL } from 'drizzle-orm';
 import { alias, type AnyPgColumn } from 'drizzle-orm/pg-core';
 import type { AuthenticatedUser } from '../auth/auth-user.js';
 import {
@@ -750,9 +750,53 @@ function windowTotals(period: 'day' | 'week' | 'month', column: 'today' | 'week'
     COALESCE(sum(events.amount) FILTER (WHERE ${reversal}), 0) AS ${sql.identifier(`${column}ReversedAmount`)}`;
 }
 
-export async function singlePassSummaryRows(
+const NIL_UUID = '00000000-0000-0000-0000-000000000000';
+
+function collectorGroups(visible: ReturnType<typeof visiblePayments>, seed: 'anchored' | 'seeded') {
+  const nextGroup: SQL = sql`
+      SELECT next_group.site_id, next_group.collector${seed === 'seeded' ? sql`, false` : sql``}
+      FROM collector_groups previous
+      CROSS JOIN LATERAL (
+        SELECT ${payments.collectedSiteId} AS site_id, ${payments.recordedByAuthUserId} AS collector
+        FROM ${payments}
+        WHERE ${visible} AND ${payments.amountMinor} > 0
+          AND (${payments.collectedSiteId}, ${payments.recordedByAuthUserId}) > (previous.site_id, previous.collector)
+        ORDER BY ${payments.collectedSiteId}, ${payments.recordedByAuthUserId} LIMIT 1
+      ) next_group`;
+  if (seed === 'seeded') {
+    return sql`collector_groups(site_id, collector, seed) AS (
+      SELECT ${NIL_UUID}::uuid, ${NIL_UUID}::uuid, true
+      UNION ALL
+      ${nextGroup}
+    )`;
+  }
+  return sql`collector_groups AS (
+      (SELECT ${payments.collectedSiteId} AS site_id, ${payments.recordedByAuthUserId} AS collector
+        FROM ${payments} WHERE ${visible} AND ${payments.amountMinor} > 0
+        ORDER BY ${payments.collectedSiteId}, ${payments.recordedByAuthUserId} LIMIT 1)
+      UNION ALL
+      ${nextGroup}
+    )`;
+}
+
+async function singlePassSummaryRows(
   tx: DatabaseTransaction,
   scope: CustomerScope,
+): Promise<SummaryGrain[]> {
+  return windowEventRows(tx, scope, 'anchored');
+}
+
+async function boundedSummaryRows(
+  tx: DatabaseTransaction,
+  scope: CustomerScope,
+): Promise<SummaryGrain[]> {
+  return windowEventRows(tx, scope, 'seeded');
+}
+
+async function windowEventRows(
+  tx: DatabaseTransaction,
+  scope: CustomerScope,
+  seed: 'anchored' | 'seeded',
 ): Promise<SummaryGrain[]> {
   const visible = visiblePayments(scope);
   const siteScope = visibleSites(scope);
@@ -764,21 +808,7 @@ export async function singlePassSummaryRows(
           AND NOT EXISTS (SELECT 1 FROM recent_payments WHERE recent_payments.id = reversed.payment_id)
       ))`;
   return tx.execute<SummaryGrain>(sql`
-    WITH RECURSIVE collector_groups AS (
-      (SELECT ${payments.collectedSiteId} AS site_id, ${payments.recordedByAuthUserId} AS collector
-        FROM ${payments} WHERE ${visible} AND ${payments.amountMinor} > 0
-        ORDER BY ${payments.collectedSiteId}, ${payments.recordedByAuthUserId} LIMIT 1)
-      UNION ALL
-      SELECT next_group.site_id, next_group.collector
-      FROM collector_groups previous
-      CROSS JOIN LATERAL (
-        SELECT ${payments.collectedSiteId} AS site_id, ${payments.recordedByAuthUserId} AS collector
-        FROM ${payments}
-        WHERE ${visible} AND ${payments.amountMinor} > 0
-          AND (${payments.collectedSiteId}, ${payments.recordedByAuthUserId}) > (previous.site_id, previous.collector)
-        ORDER BY ${payments.collectedSiteId}, ${payments.recordedByAuthUserId} LIMIT 1
-      ) next_group
-    ), site_clock AS MATERIALIZED (
+    WITH RECURSIVE ${collectorGroups(visible, seed)}, site_clock AS MATERIALIZED (
       SELECT ${sites.id} AS site_id, ${sites.name} AS name, ${sites.timezone} AS timezone,
         now() AT TIME ZONE ${sites.timezone} AS local_now
       FROM ${sites}
@@ -832,6 +862,7 @@ export async function singlePassSummaryRows(
       FROM collector_groups
       LEFT JOIN recent_totals ON recent_totals.recent_site = collector_groups.site_id
         AND recent_totals.recent_collector = collector_groups.collector
+      ${seed === 'seeded' ? sql`WHERE NOT collector_groups.seed` : sql``}
     )
     SELECT totals.site_id AS "siteId", site_clock.name AS "siteName", totals.collector AS "authUserId",
       ${staffMemberships.contactEmail} AS email,
@@ -843,6 +874,16 @@ export async function singlePassSummaryRows(
     GROUP BY totals.site_id, site_clock.name, totals.collector, ${staffMemberships.contactEmail}
   `);
 }
+
+export const summaryRowCandidates = {
+  legacy: summaryRows,
+  single_pass: singlePassSummaryRows,
+  bounded: boundedSummaryRows,
+} as const;
+
+export type SummaryRowCandidate = keyof typeof summaryRowCandidates;
+
+const activeSummaryRowCandidate: SummaryRowCandidate = 'legacy';
 
 /**
  * Financial reads for legacy Owner/Manager staff and, since GYM-93, for custom
@@ -1028,7 +1069,7 @@ export class FinancialReadService {
       await beforeRows?.();
     }
     const rows = await runObservedDatabaseTransaction('payments_summary_rows', async () =>
-      summaryRows(tx, scope),
+      summaryRowCandidates[activeSummaryRowCandidate](tx, scope),
     );
     return summarize(rows);
   }
