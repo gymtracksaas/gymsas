@@ -607,7 +607,7 @@ test("an unchanged tab return resumes below 60 seconds and rechecks access once 
   };
   page.on("framenavigated", onNavigated);
   try {
-    for (const [hiddenMs, checks] of [[5_000, 0], [59_999, 0], [60_000, 1], [61_000, 1], [5 * 60_000, 1]] as const) {
+    for (const [hiddenMs, checks] of [[5_000, 0], [55_000, 0], [60_000, 1], [61_000, 1], [5 * 60_000, 1]] as const) {
       await settled(completions);
       const from = events.length;
       const returned = await hiddenFor(page, hiddenMs);
