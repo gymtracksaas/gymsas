@@ -12,6 +12,7 @@ import {
   type StaffRoleEditPreview,
 } from "../contracts";
 import { confirmRoleEditAction, previewRoleEditAction } from "../actions";
+import { useInvalidatingAction } from "@/lib/view-data/view-data-context";
 import { applyRoleEditConfirmation, cancelRoleEdit, canConfirmRoleEdit } from "../edit-state";
 
 export function RoleEditForm({ organizationId, roleId, initialPermissions, catalog }: {
@@ -31,6 +32,7 @@ export function RoleEditForm({ organizationId, roleId, initialPermissions, catal
       {permission.limitation ? <span className="block text-muted-foreground">{permission.limitation}</span> : null}
     </li>;
   }
+  const invalidatingConfirm = useInvalidatingAction(confirmRoleEditAction, "role-changed");
   const [pending, startTransition] = useTransition();
   function makePreview() {
     setMessage(null);
@@ -46,7 +48,7 @@ export function RoleEditForm({ organizationId, roleId, initialPermissions, catal
     if (!preview || !canConfirmRoleEdit({ selected, preview, unknown, message })) return;
     setMessage(null);
     startTransition(async () => {
-      const result = await confirmRoleEditAction({ organizationId, roleId, intent: preview.intent });
+      const result = await invalidatingConfirm({ organizationId, roleId, intent: preview.intent });
       const next = applyRoleEditConfirmation({ selected, preview, unknown, message }, result);
       setUnknown(next.unknown);
       setMessage(next.message);

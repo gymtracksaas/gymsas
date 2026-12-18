@@ -18,6 +18,8 @@ import { usePathname, useRouter, useSearchParams } from "next/navigation";
 import { currentSessionRevision, observeSessionRevision, STALE_ATTRIBUTE } from "@/lib/auth/session-revision";
 import { accessCheckOutcome, decideResume, WORKSPACE_RESUMED_EVENT, type AccessCheckResult } from "@/lib/auth/workspace-resume";
 import { checkWorkspaceAccess } from "./check-workspace-access";
+import { ViewDataProvider } from "@/lib/view-data/view-data-context";
+import { createViewDataStore, type ViewDataScope } from "@/lib/view-data/view-data-store";
 
 import { staffRoleLabel } from "@/lib/ui/presentation";
 import { DashboardFrame } from "./dashboard-frame";
@@ -69,12 +71,14 @@ function SessionStaleGate({
   registered,
   contentGeneration,
   access,
+  onProtectedStateLost,
   children,
 }: {
   renderedRevision: string | null;
   registered: boolean;
   contentGeneration: number;
   access: Pick<WorkspaceProjection, "organizationId" | "accessFingerprint" | "sessionRevision"> | null;
+  onProtectedStateLost: () => void;
   children: ReactNode;
 }) {
   const router = useRouter();
@@ -116,11 +120,12 @@ function SessionStaleGate({
       retriedOnline.current = undefined;
       return;
     }
+    onProtectedStateLost();
     if (!navigator.onLine) return;
     if (requested.current === cookieRevision) return;
     requested.current = cookieRevision;
     router.refresh();
-  }, [stale, cookieRevision, router]);
+  }, [stale, cookieRevision, router, onProtectedStateLost]);
 
   useEffect(() => {
     if (!stale) return;
@@ -138,6 +143,7 @@ function SessionStaleGate({
     const root = document.documentElement;
 
     function maskForReload() {
+      onProtectedStateLost();
       resumeAfterUnmask.current = false;
       root.setAttribute(STALE_ATTRIBUTE, "true");
       pendingReload.current = true;
@@ -267,7 +273,7 @@ function SessionStaleGate({
       window.removeEventListener("online", onOnline);
       document.removeEventListener("visibilitychange", onVisibility);
     };
-  }, [registered]);
+  }, [registered, onProtectedStateLost]);
 
   useLayoutEffect(() => {
     const root = document.documentElement;
@@ -314,6 +320,17 @@ export function DashboardShellProvider({ children }: { children: ReactNode }) {
   const [registered, setRegistered] = useState(false);
   const [contentGeneration, setContentGeneration] = useState(0);
   const lastRenderedRevision = useRef<string | null | undefined>(undefined);
+  const [viewData] = useState(createViewDataStore);
+  const viewDataFingerprint = projection?.accessFingerprint;
+  const viewDataOrganization = projection?.organizationId;
+  const viewDataRevision = projection?.sessionRevision ?? null;
+  const viewDataScope = useMemo<ViewDataScope | null>(() => viewDataFingerprint && viewDataOrganization
+    ? { sessionRevision: viewDataRevision, organizationId: viewDataOrganization.toLowerCase(), accessFingerprint: viewDataFingerprint }
+    : null, [viewDataFingerprint, viewDataOrganization, viewDataRevision]);
+  const resetViewData = useCallback(() => viewData.reset(), [viewData]);
+  useEffect(() => {
+    resetViewData();
+  }, [resetViewData, viewDataScope]);
 
   const register = useCallback((next: WorkspaceProjection, token: symbol) => {
     currentToken.current = token;
@@ -348,11 +365,13 @@ export function DashboardShellProvider({ children }: { children: ReactNode }) {
   return (
     <WorkspaceContext.Provider value={contextValue}>
       <div className="min-h-screen bg-background text-foreground">
-        <SessionStaleGate renderedRevision={renderedRevision} registered={registered} contentGeneration={contentGeneration} access={projection}>
-          <div className="lg:flex">
-            <WorkspaceFrameScope projection={projection}>{children}</WorkspaceFrameScope>
-          </div>
-        </SessionStaleGate>
+        <ViewDataProvider store={viewData} scope={viewDataScope}>
+          <SessionStaleGate renderedRevision={renderedRevision} registered={registered} contentGeneration={contentGeneration} access={projection} onProtectedStateLost={resetViewData}>
+            <div className="lg:flex">
+              <WorkspaceFrameScope projection={projection}>{children}</WorkspaceFrameScope>
+            </div>
+          </SessionStaleGate>
+        </ViewDataProvider>
       </div>
     </WorkspaceContext.Provider>
   );
