@@ -244,6 +244,7 @@ test("Caisse coalesces rapid date edits and keeps prior rows visible while a fil
   const release = hold(holds, "/payments/ledger-stream");
   try {
     await page.locator("#ledger-site").selectOption(site.id);
+    await page.clock.runFor(150);
     await expect(page.getByRole("status").filter({ hasText: "Updating results..." })).toBeVisible();
     await expect(page.getByRole("heading", { level: 1, name: "Caisse", exact: true }), "prior content stays visible while the filter read is pending").toBeVisible();
   } finally {
@@ -463,6 +464,7 @@ test("notification bell rejects a delayed response after another tab changes acc
       await route.fulfill({ response });
     });
     await delayed.goto(scoped("/dashboard"));
+    await delayed.getByRole("button", { name: "Notifications (1)", exact: true }).click();
     await ready;
     const other = await context.newPage();
     await other.goto(LOCAL_WEB_URL + "/logout");
