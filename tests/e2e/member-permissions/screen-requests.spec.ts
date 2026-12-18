@@ -274,7 +274,9 @@ test("Staff reads role options once on the first form intent and never for a lis
 
   const preHydration = await record(completions, async () => {
     await page.goto(scoped("/dashboard/staff"));
-    await page.getByLabel("Name", { exact: true }).focus();
+    const name = page.getByLabel("Name", { exact: true });
+    await expect(name).toBeVisible();
+    await name.focus();
     await expect(page.getByText("Roles load when you start this form.")).toHaveCount(0);
     await expect(page.getByText("Loading custom roles…")).toHaveCount(0);
   });
