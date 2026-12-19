@@ -487,8 +487,8 @@ The Caisse stream sends `application/x-ndjson` with `private, no-store, no-trans
   gains need deadline/workspace round-trip work, not another cash rewrite.
   Secondary 20-attempt Owner scale checks with 10,000 payments (10,000 members)
   and 100,000 payments (10,000 members) measured complete p50 447.72→235.97 ms
-  (1.90×) and 478.44→236.35 ms (2.02×), with summary-only 210.49→46.82 ms and
-  277.98→47.10 ms. Owner statement count stayed 8 (total planning across the
+  (1.90×) and 478.44→236.35 ms (2.02×), with an isolated owner summary read
+  210.49→46.82 ms and 277.98→47.10 ms. Owner statement count stayed 8 (total planning across the
   eight statements fell; the cash projection statement averaged 23.84 ms
   planning, 3.02 ms execution, 218 shared hits and 0 shared reads vs the legacy
   summary's 149.93 ms planning, 4.78 ms execution, 802 hits). Register/collect
@@ -498,9 +498,16 @@ The Caisse stream sends `application/x-ndjson` with `private, no-store, no-trans
   1.88/2.94→2.76/3.83 ms with zero errors/deadlocks and no lock wait observed
   against 5/6 lock-wait samples on the new per-site projection lock at 4/8.
   Local focused Playwright passed 6/6 dashboard delayed-cash/login/order/action/
-  refresh/logout/switch cases on desktop and mobile with one overview consumed
-  and zero geometry delta; browser latency marks and hosted/DEV acceptance are
-  not claimed and remain unverified.
+  refresh/logout/switch cases on desktop and mobile at the final branch head
+  (production code revision `1be7ea7`, final test/doc follow-up only) with one
+  overview consumed and zero geometry delta. With local trace signing, desktop
+  marks were click→pending indicator 2.0 ms (≤100 ms), click→search ready
+  387.9 ms (≤500 ms), click→deadlines 387.8 ms, click→cash pending 90.6 ms and
+  completion 676.4 ms; mobile marks were click→first mutation 14.2 ms,
+  click→search ready/deadlines 371.9 ms, click→cash pending 80.3 ms and
+  completion 654.1 ms, with four deduplicated request IDs. Browser timing marks
+  are local loopback with trace signing enabled and no synthetic network
+  latency; hosted/DEV acceptance remains unverified and is not claimed.
 - `payments.summary.read` alone is enough for the dashboard cash summary: the
   second `payments_staff_select` branch grants it through a live
   `site_assignments` row for `collected_site_id`, independent of

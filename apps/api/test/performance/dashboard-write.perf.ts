@@ -178,7 +178,7 @@ describe('dashboard write cost', () => {
                 FROM pg_stat_activity
                 WHERE datname = current_database() AND usename = 'postgres'
                   AND wait_event_type = 'Lock'
-                  AND query ~* 'ledger_page|payments|dashboard_cash'`;
+                  AND query ~* 'ledger_page|payments|payment_reversals|period_settlements|dashboard_cash'`;
               lockWaitSamples += row?.waiting ?? 0;
             } catch {}
             await delay(1);

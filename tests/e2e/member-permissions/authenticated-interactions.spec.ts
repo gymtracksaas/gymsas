@@ -476,6 +476,16 @@ test("dashboard delayed cash sidebar return keeps keyboard search focus, stable 
   };
   page.on("request", onRequest);
   let hold: ReturnType<typeof holdDashboardCash> | undefined;
+  const traceRequestIds = new Set<string>();
+  const pendingTraces = new Set<Promise<void>>();
+  const onResponse = (response: import("@playwright/test").Response) => {
+    if (!response.url().startsWith(LOCAL_WEB_URL)) return;
+    const task = response.headerValue("x-gymtrack-web-id").then((requestId) => {
+      if (requestId) traceRequestIds.add(requestId);
+    }).catch(() => undefined).finally(() => pendingTraces.delete(task));
+    pendingTraces.add(task);
+  };
+  page.on("response", onResponse);
   try {
     await signInWithLoadedDashboard(page);
     const documentsBefore = dashboardDocuments.length;
@@ -508,11 +518,57 @@ test("dashboard delayed cash sidebar return keeps keyboard search focus, stable 
     await expect(search).toHaveValue("streaming-search-probe");
     expect(traffic.count(watchedPaths.overview) - delayed.overviewBefore, "releasing cash opens no second overview").toBe(1);
     expect(dashboardDocuments.length - documentsBefore, "releasing cash adds no second document").toBe(0);
+    const rawMarks = await page.evaluate(() => {
+      const target = window as unknown as {
+        __dashboardMarks?: {
+          clickAt: number | null;
+          firstMutationAt: number | null;
+          pendingIndicatorAt: number | null;
+          nextFrameAt: number | null;
+          deadlinesAt: number | null;
+          searchReadyAt: number | null;
+          searchFocusAt: number | null;
+          searchInputAt: number | null;
+          cashPendingAt: number | null;
+          completeAt: number | null;
+        };
+      };
+      return target.__dashboardMarks ?? null;
+    });
+    await Promise.all(pendingTraces);
+    page.off("response", onResponse);
+    const delta = (end: number | null) => {
+      if (rawMarks?.clickAt === null || rawMarks?.clickAt === undefined || end === null) return null;
+      return Math.round((end - rawMarks.clickAt) * 10) / 10;
+    };
+    const timing = rawMarks === null ? null : {
+      clickToPendingIndicatorMs: delta(rawMarks.pendingIndicatorAt),
+      clickToFirstMutationMs: delta(rawMarks.firstMutationAt),
+      clickToNextFrameMs: delta(rawMarks.nextFrameAt),
+      clickToDeadlinesMs: delta(rawMarks.deadlinesAt),
+      clickToSearchReadyMs: delta(rawMarks.searchReadyAt),
+      clickToSearchFocusMs: delta(rawMarks.searchFocusAt),
+      clickToSearchInputMs: delta(rawMarks.searchInputAt),
+      clickToCashPendingMs: delta(rawMarks.cashPendingAt),
+      clickToCompleteMs: delta(rawMarks.completeAt),
+    };
+    expect(timing, "dashboard browser timing marks").not.toBeNull();
+    const clickFeedbackMs = timing!.clickToPendingIndicatorMs ?? timing!.clickToFirstMutationMs;
+    expect(clickFeedbackMs, "click feedback mark").not.toBeNull();
+    expect(clickFeedbackMs!).toBeLessThanOrEqual(100);
+    expect(timing!.clickToSearchReadyMs, "search usable mark").not.toBeNull();
+    expect(timing!.clickToSearchReadyMs!).toBeLessThanOrEqual(500);
+    if ((process.env.GYMTRACK_TRACE_SIGNING_KEY?.trim().length ?? 0) >= 32) {
+      expect(traceRequestIds.size, "delayed-cash marks correlate to request traces").toBeGreaterThan(0);
+    }
     await testInfo.attach("dashboard-delayed-cash-marks.json", {
       body: JSON.stringify({
         project: testInfo.project.name,
         overviewCalls: traffic.count(watchedPaths.overview) - delayed.overviewBefore,
         dashboardDocuments: dashboardDocuments.slice(documentsBefore),
+        timing,
+        rawMarks,
+        traceRequestIds: [...traceRequestIds].sort(),
         before,
         after,
       }, null, 2),
@@ -522,6 +578,7 @@ test("dashboard delayed cash sidebar return keeps keyboard search focus, stable 
     hold?.release();
     delete traffic.holdOverviewCash;
     page.off("request", onRequest);
+    page.off("response", onResponse);
   }
 });
 
@@ -850,10 +907,100 @@ async function signInWithLoadedDashboard(page: import("@playwright/test").Page) 
   await expect(page.getByRole("link", { name: "Open the cash ledger" })).toBeVisible();
 }
 
+async function installDashboardTimingMarks(page: import("@playwright/test").Page) {
+  await page.evaluate(() => {
+    const target = window as unknown as {
+      __dashboardMarks?: {
+        clickAt: number | null;
+        firstMutationAt: number | null;
+        pendingIndicatorAt: number | null;
+        nextFrameAt: number | null;
+        deadlinesAt: number | null;
+        searchReadyAt: number | null;
+        searchFocusAt: number | null;
+        searchInputAt: number | null;
+        cashPendingAt: number | null;
+        completeAt: number | null;
+      };
+    };
+    const marks = {
+      clickAt: null as number | null,
+      firstMutationAt: null as number | null,
+      pendingIndicatorAt: null as number | null,
+      nextFrameAt: null as number | null,
+      deadlinesAt: null as number | null,
+      searchReadyAt: null as number | null,
+      searchFocusAt: null as number | null,
+      searchInputAt: null as number | null,
+      cashPendingAt: null as number | null,
+      completeAt: null as number | null,
+    };
+    target.__dashboardMarks = marks;
+    let armed = false;
+    const now = () => performance.now();
+    const visible = (element: Element | null) => Boolean(element && element.getClientRects().length > 0);
+    const sample = () => {
+      if (!armed) return;
+      if (marks.pendingIndicatorAt === null
+        && document.querySelector('[data-pending-indicator="true"].opacity-100')) {
+        marks.pendingIndicatorAt = now();
+      }
+      const upcoming = document.querySelector('section[aria-labelledby="expiring-deadlines-heading"]');
+      const expired = document.querySelector('section[aria-labelledby="expired-deadlines-heading"]');
+      if (marks.deadlinesAt === null && visible(upcoming) && visible(expired)
+        && expired?.querySelector("a")) marks.deadlinesAt = now();
+      if (marks.searchReadyAt === null && visible(document.querySelector("#dashboard-member-search"))) {
+        marks.searchReadyAt = now();
+      }
+      if (marks.cashPendingAt === null
+        && visible(document.querySelector('section[aria-label="Cash overview"][aria-busy="true"]'))) {
+        marks.cashPendingAt = now();
+      }
+      if (marks.completeAt === null && visible(upcoming) && visible(expired)
+        && visible(document.querySelector('section[aria-labelledby="cash-overview-heading"] a[href*="/payments"]'))) {
+        marks.completeAt = now();
+      }
+    };
+    document.addEventListener("click", (event) => {
+      const node = event.target;
+      if (!(node instanceof Element)) return;
+      const link = node.closest("a");
+      const href = link?.getAttribute("href") ?? "";
+      if (!href.startsWith("/dashboard") || armed) return;
+      armed = true;
+      marks.clickAt = now();
+      setTimeout(() => {
+        if (marks.nextFrameAt === null) marks.nextFrameAt = now();
+        sample();
+      }, 0);
+      queueMicrotask(sample);
+    }, true);
+    document.addEventListener("focusin", (event) => {
+      const node = event.target;
+      if (armed && marks.searchFocusAt === null && node instanceof Element && node.id === "dashboard-member-search") {
+        marks.searchFocusAt = now();
+      }
+    }, true);
+    document.addEventListener("input", (event) => {
+      const node = event.target;
+      if (armed && marks.searchInputAt === null && node instanceof Element && node.id === "dashboard-member-search") {
+        marks.searchInputAt = now();
+      }
+    }, true);
+    new MutationObserver(() => {
+      if (armed && marks.firstMutationAt === null) marks.firstMutationAt = now();
+      sample();
+    }).observe(document, {
+      subtree: true, childList: true, attributes: true, attributeFilter: ["aria-busy", "class"],
+    });
+  });
+}
+
 async function visitDelayedDashboardViaSidebar(page: import("@playwright/test").Page, traffic: ApiTraffic) {
   const owner = JOURNEY_FIXTURES.owner;
   await page.getByRole("link", { name: "Members", exact: true }).filter({ visible: true }).first().click();
   await expect(page.getByRole("heading", { name: "Members", exact: true })).toBeVisible();
+  await installDashboardTimingMarks(page);
   const overviewBefore = traffic.count(watchedPaths.overview);
   const hold = holdDashboardCash(traffic);
   try {
