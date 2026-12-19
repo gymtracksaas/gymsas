@@ -548,6 +548,42 @@ The Caisse stream sends `application/x-ndjson` with `private, no-store, no-trans
   distinguish late delivery from a browser-aborted old request). Browser timing marks are local loopback
   without synthetic network latency; hosted/DEV acceptance remains unverified
   and is not claimed.
+- **Paired deadline candidate evidence and local limits.** Matched disposable
+  PostgreSQL 17 tiny captures at candidate revision
+  `72b45e9a248894b6969b0c4b2583664e960fb1d5` (anchor
+  `2026-12-19T02:30:00Z`, 100 warm attempts per permitted actor, 20 concurrency
+  cells at levels 1/2/4/8, 375 attempts, clean provenance) measured sequential
+  versus paired application statements 8→7 (Owner), 7→6 (site-restricted),
+  5→4 (Manager), 8→7 (second-tenant Owner), and 3→3 (summary-only), with
+  matching section counts and zero fallback. Owner complete wall moved p50
+  211.17→173.81 ms and p95 265.59→184.33 ms, while first-widget delivery
+  regressed p50 102.94→132.24 ms and p95 122.31→142.44 ms; Owner cash p50 was
+  38.27→39.63 ms and the paired operation p50 was 84.66 ms. Restricted,
+  Manager and second-tenant complete p50s also improved (222.58→183.67,
+  173.67→139.01, 207.63→172.07 ms); summary-only stayed 87.86→87.99 ms. All
+  concurrency attempts were complete/expected denial and the paired query
+  returned the same validated digests. Sequential remains the production
+  default because the combined statement cannot release upcoming until the
+  expired bucket finishes (delaying the first widget by about 29 ms in this
+  capture) and a paired timeout loses both widgets instead of keeping one.
+  These captures predate the recovery-hardening/attribution commit `75a973a7`;
+  the paired strategy is opt-in in the performance harness only and must not
+  be described as seven production statements or a 10× result. Standard
+  10k-member and large 100k-member full-profile runs, final-HEAD browser runs,
+  and hosted DEV/PROD acceptance remain unavailable/unverified.
+- Existing dashboard cash projections (`app.dashboard_cash_collectors`,
+  `app.dashboard_cash_daily`, `app.dashboard_cash_site_state`) remain behind
+  the readiness gate: the additive migration seeds inherited sites
+  `ready=false`, each site is activated or reconciled idempotently with
+  `SELECT private.rebuild_dashboard_cash_site('<organization_id>'::uuid,
+  '<site_id>'::uuid)` outside long transactions, and a timezone edit rebuilds
+  under the per-site lock while preserving readiness. Rollback sets
+  `app.dashboard_cash_site_state.ready = false` for affected sites so the
+  ready gate skips collector/daily scans and the dashboard falls back to the
+  legacy summary until an explicit rebuild restores readiness; no applied SQL
+  is rewritten. The paired deadline candidate is application-only, off by
+  default, and adds no schema or migration change. See
+  [database migrations](database-migrations.md#dashboard-cash-projection-maintenance).
 - `payments.summary.read` alone is enough for the dashboard cash summary: the
   second `payments_staff_select` branch grants it through a live
   `site_assignments` row for `collected_site_id`, independent of
@@ -653,12 +689,33 @@ The Caisse stream sends `application/x-ndjson` with `private, no-store, no-trans
   streams first, failure recovery is unchanged (an upcoming failure aborts the
   pipelined expired read, which then retries in its own savepoint), and each
   statement's timeout is capped at half the remaining budget because no
-  timeout update runs between them. One `UNION ALL` statement returning both
-  buckets was rejected without measurement: each branch keeps its own RLS
-  expansion and planning, so it saves only the same round trip, but it would
-  hold the upcoming list until the expired one finishes and fail both on one
-  timeout. Switch only on measured first-widget and combined latency. The cash
-  summary keeps its own savepoint. A successful section can
+  timeout update runs between them. A single `UNION ALL` paired reader is now
+  implemented as an off-by-default measured candidate
+  (`DashboardOverviewService.deadlineReads = 'paired'`; the active production
+  default remains `'sequential'`). It sends one application business statement
+  for both previews in one savepoint capped at 2 seconds or remaining usable
+  request time, pushes the upcoming page once on success, and returns the
+  expired page through the existing delivery/post-release branch; cash stays
+  independent and last. Its paired failure path waits for savepoint rollback
+  and invalidates cached timeout state, never retries client cancellation,
+  expired budget, authorization/credential failure, connection failure, or
+  database timeout/user cancellation (including nested `AggregateError`
+  causes), and retries the original separate readers at most once each only
+  for a recognized internal database SQLSTATE error. Recovered pairs record
+  `dashboard_section_recoveries` and the harness recovery list separately;
+  terminal fallback failures retain existing section-failure metrics. On a
+  paired timeout both deadline widgets are null even though cash can still be
+  delivered; sequential retains independent per-list partial success. A
+  single-reference lateral candidate was also benchmarked and removed: on the
+  deterministic 10k-member/100k-payment restricted-runtime comparison its
+  dynamic CASE ordering produced large Sort nodes and repeated loops, with
+  Owner query p50 170.21 ms versus 123.84 ms for the kept `UNION ALL` shape and
+  145.65 ms for sequential (restricted-full 226.64 vs 158.09 vs 184.29 ms).
+  Because the kept UNION repeats memberships references across its two
+  branches, keeping paired off by default is the measured RLS-reference
+  exception; activation would require re-evaluating a single-reference
+  materialized predicate. Switch only on measured first-widget and combined
+  latency. The cash summary keeps its own savepoint. A successful section can
   pass its setting to the next one; after a section fails, the next section
   sets its own timeout. PostgreSQL applies
   `statement_timeout` to each statement separately, so the remaining budget is

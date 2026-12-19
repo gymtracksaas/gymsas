@@ -77,7 +77,11 @@ The Platform Admin organization detail offers **Créer un compte propriétaire**
   previews render before the cash breakdown, and their loading skeletons match
   the final card geometry so late data does not move the search or actions.
   Each section has its own
-  loading and failure state. Focused local Playwright checks at clean candidate
+  loading and failure state. Server-rendered deadlines remain ordered before
+  cash; the active production deadline strategy stays sequential because the
+  measured off-by-default paired candidate delays the first deadline widget
+  (tiny API first-widget p50 102.94→132.24 ms) and loses both widgets on one
+  paired timeout. Focused local Playwright checks at clean historical candidate
   revision `d9ff2ffe` passed 7/7 desktop and 7/7 mobile
   delayed-cash/login/order/action/refresh/logout/switch and multi-organization
   cashier-switch cases with one overview per organization, zero control
@@ -86,7 +90,13 @@ The Platform Admin organization detail offers **Créer un compte propriétaire**
   delayed cash stream across the switch, releasing it dropped all old-tenant
   content, kept focus/value and rounded control geometry stable, and added no
   duplicate overview or dashboard document (the test does not distinguish late
-  delivery from a browser-aborted old request). Hosted acceptance is unverified.
+  delivery from a browser-aborted old request). The current branch adds focused
+  local browser test source for a slow expired preview that keeps upcoming,
+  search focus/value and the primary action usable while preserving geometry
+  stability, plus targeted signed-proxy/trace correlation for delayed cash
+  under `GYMTRACK_PERF_JOURNEY=1`; these new browser journeys were not executed
+  on final HEAD and paired-default browser acceptance is unverified. Hosted
+  acceptance is unverified.
   During
   a context outage, the outage screen still detects invitations if credential
   onboarding confirms access is ungated.

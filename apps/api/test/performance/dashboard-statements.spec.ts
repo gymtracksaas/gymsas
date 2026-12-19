@@ -1,12 +1,15 @@
 import { describe, expect, it } from 'vitest';
 
+import type { DashboardOverviewService } from '../../src/dashboard-overview/dashboard-overview.service.js';
 import { sectionFailure } from './dashboard-outcome.js';
 import {
+  dashboardEntryActors,
   describeStatements,
   expectedDashboardStatements,
   expectedSectionStatements,
   fallbackRecoveryOperations,
   parseDeadlineReads,
+  runDashboardEntry,
   statementAcceptanceFailures,
   statementCountStatus,
   statementSectionsForStrategy,
@@ -191,5 +194,62 @@ describe('dashboard deadline read strategy and expected statements', () => {
       category: 'statement_timeout',
       sqlstate: '57014',
     });
+  });
+});
+
+function entryDashboard(deliveries: readonly object[]): Pick<DashboardOverviewService, 'read'> {
+  return {
+    async read(_user, _organization, _requestUrl, _signal, start, write) {
+      start();
+      for (const delivered of deliveries) await write(delivered);
+    },
+  };
+}
+
+describe('dashboard entry delivery accounting', () => {
+  const chooser = dashboardEntryActors.find((actor) => actor.expectedRoute === 'choose')!;
+
+  it('accepts exactly one expected route with no workspace or widget delivery', async () => {
+    const run = await runDashboardEntry(entryDashboard([{ route: 'choose' }]), chooser);
+    expect(run.verdict).toBe('complete');
+    expect(run.entryRoute).toBe('choose');
+    expect(run.workspaceMs).toBeUndefined();
+    expect(run.sectionMs).toEqual([]);
+    expect(run.sections).toEqual([]);
+    expect(run.startedMs).toEqual(expect.any(Number));
+  });
+
+  it('rejects an unexpected workspace delivery and records its timing', async () => {
+    const run = await runDashboardEntry(entryDashboard([{ workspace: { id: 'workspace' } }]), chooser);
+    expect(run.verdict).toBe('unexpected_failure');
+    expect(run.entryRoute).toBeUndefined();
+    expect(run.workspaceMs).toEqual(expect.any(Number));
+    expect(run.sectionMs).toEqual([]);
+    expect(run.sections).toEqual([]);
+  });
+
+  it('rejects duplicate route deliveries', async () => {
+    const run = await runDashboardEntry(entryDashboard([{ route: 'choose' }, { route: 'choose' }]), chooser);
+    expect(run.verdict).toBe('unexpected_failure');
+    expect(run.entryRoute).toBe('choose');
+    expect(run.sectionMs).toEqual([]);
+    expect(run.sections).toEqual([]);
+  });
+
+  it('rejects unexpected widgets and mixed route-widget deliveries while recording them', async () => {
+    const upcoming = { upcoming: { items: [], hasMore: false } };
+    const expired = { expired: null };
+    const summary = { summary: { sites: [] } };
+    const widgets = await runDashboardEntry(entryDashboard([upcoming, expired, summary]), chooser);
+    expect(widgets.verdict).toBe('unexpected_failure');
+    expect(widgets.entryRoute).toBeUndefined();
+    expect(widgets.sections).toEqual([upcoming, expired, summary]);
+    expect(widgets.sectionMs).toEqual([expect.any(Number), expect.any(Number), expect.any(Number)]);
+
+    const mixed = await runDashboardEntry(entryDashboard([{ route: 'choose', summary: { sites: [] } }]), chooser);
+    expect(mixed.verdict).toBe('unexpected_failure');
+    expect(mixed.entryRoute).toBe('choose');
+    expect(mixed.sections).toEqual([{ route: 'choose', summary: { sites: [] } }]);
+    expect(mixed.sectionMs).toEqual([expect.any(Number)]);
   });
 });

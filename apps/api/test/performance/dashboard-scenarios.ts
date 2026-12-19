@@ -513,12 +513,20 @@ function entryObservationActor(actor: EntryActor): Pick<Actor, 'name' | 'expecta
   return { name: actor.name, expectation: { kind: 'permitted', sections: [] } };
 }
 
-function runDashboardEntry(dashboard: DashboardOverviewService, actor: EntryActor): Promise<Run> {
+export function runDashboardEntry(
+  dashboard: Pick<DashboardOverviewService, 'read'>,
+  actor: EntryActor,
+): Promise<Run> {
   const probe = newProbe();
   return probes.run(probe, async () => {
     const begun = performance.now();
+    const sections: object[] = [];
+    const sectionMs: number[] = [];
+    let workspaceMs: number | undefined;
     let startedMs: number | undefined;
     let entryRoute: string | undefined;
+    let routeResponses = 0;
+    let protocolViolation = false;
     let failure: FailureRecord | undefined;
     try {
       await dashboard.read(actor.user, undefined, '/dashboard-overview?entry=login', new AbortController().signal,
@@ -526,19 +534,51 @@ function runDashboardEntry(dashboard: DashboardOverviewService, actor: EntryActo
           startedMs ??= performance.now() - begun;
         },
         (delivered) => {
-          if ('route' in delivered && typeof delivered.route === 'string') entryRoute = delivered.route;
+          const elapsed = performance.now() - begun;
+          const keys = Object.keys(delivered);
+          const hasRoute = 'route' in delivered;
+          const hasWorkspace = 'workspace' in delivered;
+          const hasWidget = keys.some((key) => key === 'upcoming' || key === 'expired' || key === 'summary');
+          if (hasWorkspace) {
+            workspaceMs ??= elapsed;
+            protocolViolation = true;
+          }
+          if (hasWidget || (!hasRoute && !hasWorkspace)) {
+            sectionMs.push(elapsed);
+            sections.push(delivered);
+            protocolViolation = true;
+          }
+          if (hasRoute) {
+            routeResponses += 1;
+            if (routeResponses > 1) protocolViolation = true;
+            if (keys.length !== 1 || hasWorkspace || hasWidget) protocolViolation = true;
+            const route = (delivered as { route?: unknown }).route;
+            if (typeof route !== 'string') protocolViolation = true;
+            else entryRoute = route;
+          } else {
+            protocolViolation = true;
+          }
           return Promise.resolve();
         });
     } catch (error) {
       failure = classifyFailure(error, { rejected: probe.rejections > 0 }, probe.rawCause);
     }
-    finalizeProbe(probe, { kind: 'permitted', sections: [] }, []);
+    finalizeProbe(probe, { kind: 'permitted', sections: [] }, sections);
     const verdict: Verdict = failure
       ? 'unexpected_failure'
-      : entryRoute === actor.expectedRoute ? 'complete' : 'unexpected_failure';
+      : routeResponses === 1 && entryRoute === actor.expectedRoute && !protocolViolation
+        ? 'complete'
+        : 'unexpected_failure';
     return {
-      wallMs: performance.now() - begun, workspaceMs: undefined, startedMs, sectionMs: [], sections: [],
-      entryRoute, failure, verdict, probe,
+      wallMs: performance.now() - begun,
+      workspaceMs,
+      startedMs,
+      sectionMs,
+      sections,
+      entryRoute,
+      failure,
+      verdict,
+      probe,
     };
   });
 }
