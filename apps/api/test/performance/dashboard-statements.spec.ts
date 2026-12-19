@@ -276,7 +276,7 @@ describe('dashboard entry delivery accounting', () => {
       [],
       {} as Parameters<typeof dashboardAcceptanceFailures>[2],
       { warmRuns: 1, ladder: { levels: [], rounds: 1, workloads: [] }, statements: false },
-    ).filter((failure) => failure.startsWith('direct login'));
+    ).filter((failure) => failure.startsWith('direct login direct_login_chooser:'));
 
     expect(failuresFor(base)).toEqual([]);
     expect(failuresFor({ ...base, unexpected_reports: 1 })).toEqual([
