@@ -1,5 +1,5 @@
 import { HttpException, Injectable } from '@nestjs/common';
-import { and, desc, eq, getTableColumns, inArray, lte, sql, type SQL } from 'drizzle-orm';
+import { and, asc, desc, eq, getTableColumns, inArray, lte, sql, type SQL } from 'drizzle-orm';
 import { alias, type AnyPgColumn } from 'drizzle-orm/pg-core';
 import type { AuthenticatedUser } from '../auth/auth-user.js';
 import {
@@ -26,12 +26,13 @@ import {
   isCustomerPermissionEffective,
   customerPredicate,
   resolveScope,
+  resolveScopeWithWorkspace,
   type CustomerScope,
 } from '../customer-domain/scope/customer-scope.js';
 import { organizationHeader, uuid } from '../customer-domain/validation/scalars.js';
 import { CustomerDomainError } from '../customer-domain/errors/customer-domain.error.js';
 import { isRecoverableReceiptTimeout, translateCustomerDatabaseError } from '../customer-domain/errors/database-errors.js';
-import { loadSelectedWorkspace, type SelectedWorkspace } from '../me/selected-workspace.js';
+import type { SelectedWorkspace } from '../me/selected-workspace.js';
 import { bindStaffAdminScope } from '../staff/staff-scope.js';
 import { runObservedDatabaseTransaction } from '../telemetry/telemetry.database.js';
 import type { FinancialQuery, PaymentQuery, PaymentState } from './validation.js';
@@ -156,6 +157,42 @@ function periodRows(
     .where(filters(scope, query));
 }
 
+async function firstLedgerPage(tx: DatabaseTransaction, organizationId: string, limit: number): Promise<PaymentRow[]> {
+  const rows = await tx.select({
+    payment: {
+      id: sql<string>`id`,
+      organizationId: sql<string>`organization_id`,
+      membershipPeriodId: sql<string>`membership_period_id`,
+      amountMinor: sql`amount_minor`.mapWith(payments.amountMinor),
+      currency: sql<string>`currency`,
+      method: sql<'cash'>`method`,
+      receivedAt: sql`received_at`.mapWith(payments.receivedAt),
+      recordedAt: sql`recorded_at`.mapWith(payments.recordedAt),
+      recordedByAuthUserId: sql<string>`recorded_by_auth_user_id`,
+      collectedSiteId: sql<string>`collected_site_id`,
+      backdateReason: sql<string | null>`backdate_reason`,
+    },
+    siteId: sql<string>`site_id`,
+    memberId: sql<string>`member_id`,
+    membershipId: sql<string>`membership_id`,
+    state: sql<PaymentState>`period_state`,
+    reversal: {
+      id: sql<string>`reversal_id`,
+      organizationId: sql<string>`organization_id`,
+      paymentId: sql<string>`id`,
+      reversedByAuthUserId: sql<string>`reversed_by_auth_user_id`,
+      reason: sql<string>`reason`,
+      reversedAt: sql`reversed_at`.mapWith(paymentReversals.reversedAt),
+    },
+    recordedByEmail: sql<string | null>`contact_email`,
+    recordedByName: sql<string | null>`display_name`,
+    recordedByRole: sql<'owner' | 'manager' | null>`collector_role`,
+    recordedByMembershipId: sql<string | null>`collector_id`,
+  }).from(sql`private.payment_ledger_first_page(${organizationId}::uuid, ${limit}::integer)`)
+    .orderBy(sql`recorded_at DESC, id DESC`);
+  return rows.map(row => ({ ...row, reversal: row.reversal?.id ? row.reversal : null }));
+}
+
 function ledgerPage(tx: DatabaseTransaction, scope: CustomerScope, query: PaymentQuery) {
   const needsPeriodJoin =
     scope.role !== 'owner' ||
@@ -170,6 +207,12 @@ function ledgerPage(tx: DatabaseTransaction, scope: CustomerScope, query: Paymen
     scope.role !== 'owner' ||
     query.receivedFrom !== undefined ||
     query.receivedTo !== undefined;
+
+  if (query.view === 'ledger' && !needsPeriodJoin && !needsCollectionSiteJoin &&
+      !query.periodId && !query.recordedByAuthUserId && !query.reversal &&
+      !query.afterId && !query.beforeId && query.offset === 0) {
+    return firstLedgerPage(tx, scope.organizationId, query.limit + 1);
+  }
 
   const base = tx
     .select({ payment: getTableColumns(payments) })
@@ -217,9 +260,25 @@ function ledgerPage(tx: DatabaseTransaction, scope: CustomerScope, query: Paymen
         receivedDateFilters(query),
       );
 
+  const cursor = query.afterId ?? query.beforeId;
+  const anchor = alias(payments, 'ledger_anchor');
+  const direction = query.beforeId ? asc : desc;
+  const comparison = query.beforeId ? sql`>` : sql`<`;
+  const reversed = sql`exists (
+    select 1 from ${paymentReversals}
+    where ${paymentReversals.organizationId} = ${payments.organizationId}
+      and ${paymentReversals.paymentId} = ${payments.id}
+  )`;
   const rows = base
-    .where(pageFilters)
-    .orderBy(desc(payments.recordedAt), desc(payments.id))
+    .where(and(
+      pageFilters,
+      query.reversal === undefined ? undefined : query.reversal === 'reversed' ? reversed : sql`not ${reversed}`,
+      cursor === undefined ? undefined : sql`(${payments.recordedAt}, ${payments.id}) ${comparison} (
+        select ${anchor.recordedAt}, ${anchor.id} from ${payments} as ledger_anchor
+        where ${anchor.organizationId} = ${scope.organizationId} and ${anchor.id} = ${cursor}
+      )`,
+    ))
+    .orderBy(direction(payments.recordedAt), direction(payments.id))
     .limit(query.limit + 1)
     .offset(query.offset)
     .as('ledger_page');
@@ -274,7 +333,7 @@ function ledgerPage(tx: DatabaseTransaction, scope: CustomerScope, query: Paymen
       ),
     )
     .leftJoinLateral(collector, sql`true`)
-    .orderBy(desc(rows.payment.recordedAt), desc(rows.payment.id));
+    .orderBy(direction(rows.payment.recordedAt), direction(rows.payment.id));
 }
 
 function paymentCollector(tx: DatabaseTransaction, source: { organizationId: AnyPgColumn; recordedByAuthUserId: AnyPgColumn }) {
@@ -1126,7 +1185,10 @@ export class FinancialReadService {
     try {
       return await this.credentialGate.withAllowedIdentityRead(user, async (tx) => {
         const { organizationId, query } = input();
-        const scope = await resolveScope(tx, user.id, organizationId);
+        const combined = emitWorkspace
+          ? await resolveScopeWithWorkspace(tx, user, organizationId, this.rbacRollout)
+          : undefined;
+        const scope = combined?.scope ?? await resolveScope(tx, user.id, organizationId);
         if ((emitWorkspace || query.view === 'ledger') && scope.role !== 'owner')
           throw new CustomerDomainError('FORBIDDEN', 'permission_denied');
         if (emitWorkspace && query.view !== 'ledger')
@@ -1157,8 +1219,7 @@ export class FinancialReadService {
           );
         }
         if (emitWorkspace) {
-          await reserveReadStatement(tx, budget);
-          const workspace = await loadSelectedWorkspace(tx, user, scope.organizationId, this.rbacRollout);
+          const workspace = combined?.workspace;
           if (!workspace || workspace.organization.role !== 'owner')
             throw new CustomerDomainError('FORBIDDEN', 'permission_denied');
           await reserveReadStatement(tx, budget);
@@ -1182,6 +1243,10 @@ export class FinancialReadService {
           return { rows, selectedCollector: fallback };
         });
         const ledger = page(rows, query);
+        if (query.beforeId) {
+          ledger.items.reverse();
+          ledger.hasMore = rows.length > 0;
+        }
         return selectedCollector === undefined ? ledger : { ...ledger, selectedCollector };
       }, budget && emitWorkspace ? { ...budget, lane: 'heavy' } : budget);
     } catch (error) {

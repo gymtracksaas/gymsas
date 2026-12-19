@@ -331,7 +331,7 @@ export async function resolveIncidentPayments(admin: CustomerPostgresHarness['ad
     const site = incidentSites.find(({ id }) => id === payment.collectedSiteId);
     if (!site) throw new Error('Unknown incident collection site');
     const [row] = await admin<{ received_at: Date | string }[]>`
-      SELECT (${payment.receivedLocal}::timestamp AT TIME ZONE ${site.timezone}) AS received_at`;
+      SELECT (${payment.receivedLocal}::text::timestamp AT TIME ZONE ${site.timezone}) AS received_at`;
     if (!row) throw new Error('Missing resolved incident fixture timestamp');
     const receivedAt = row.received_at instanceof Date ? row.received_at : new Date(row.received_at);
     return { ...payment, receivedAtExpected: receivedAt.toISOString() };
@@ -387,7 +387,7 @@ export async function seedLedgerFixtures(admin: CustomerPostgresHarness['admin']
         await sql`INSERT INTO app.payments
           (id, organization_id, membership_period_id, amount_minor, received_at, recorded_at, recorded_by_auth_user_id, collected_site_id)
           VALUES (${payment.id}, ${payment.organizationId}, ${payment.periodId}, ${payment.amountMinor},
-            (${payment.receivedLocal}::timestamp AT TIME ZONE ${timezone}),
+            (${payment.receivedLocal}::text::timestamp AT TIME ZONE ${timezone}),
             ${payment.recordedAt}, ${payment.recordedByAuthUserId}, ${payment.collectedSiteId})`;
       } else {
         await sql`INSERT INTO app.payments

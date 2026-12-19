@@ -12,6 +12,9 @@ export interface LedgerPayment {  id: string;
 }
 
 export interface LedgerFilters {
+  afterId?: string;
+  beforeId?: string;
+  reversal?: "active" | "reversed";
   siteId?: string;
   recordedByAuthUserId?: string;
   receivedFrom?: string;
@@ -119,6 +122,10 @@ function oneValue(value: string | string[] | undefined): string | undefined {
 }
 
 export function ledgerFilters(params: Record<string, string | string[] | undefined>): LedgerFilters | null {
+  const { afterId, beforeId, reversal } = params;
+  if (afterId !== undefined && (typeof afterId !== "string" || !UUID.test(afterId))) return null;
+  if (beforeId !== undefined && (typeof beforeId !== "string" || !UUID.test(beforeId) || afterId)) return null;
+  if (reversal !== undefined && reversal !== "" && reversal !== "active" && reversal !== "reversed") return null;
   const siteId = oneValue(params.siteId);
   const recordedByAuthUserId = oneValue(params.recordedByAuthUserId);
   const receivedFrom = oneValue(params.receivedFrom);
@@ -136,6 +143,9 @@ export function ledgerFilters(params: Record<string, string | string[] | undefin
     return null;
   }
   return {
+    ...(afterId ? { afterId } : {}),
+    ...(beforeId ? { beforeId } : {}),
+    ...(reversal ? { reversal } : {}),
     ...(siteId ? { siteId } : {}),
     ...(recordedByAuthUserId ? { recordedByAuthUserId } : {}),
     ...(receivedFrom ? { receivedFrom } : {}),
@@ -169,7 +179,10 @@ export function ledgerFiltersWithoutDates(params: LedgerSearchParams): LedgerFil
 }
 
 export function ledgerQuery(filters: LedgerFilters, offset: number, limit: number): URLSearchParams {
-  const query = new URLSearchParams({ limit: String(limit), offset: String(offset) });
+  const query = new URLSearchParams({ limit: String(limit), offset: String(filters.afterId || filters.beforeId ? 0 : offset) });
+  if (filters.reversal) query.set("reversal", filters.reversal);
+  if (filters.afterId) query.set("afterId", filters.afterId);
+  if (filters.beforeId) query.set("beforeId", filters.beforeId);
   if (filters.siteId) query.set("siteId", filters.siteId);
   if (filters.recordedByAuthUserId) query.set("recordedByAuthUserId", filters.recordedByAuthUserId);
   if (filters.receivedFrom) query.set("receivedFrom", filters.receivedFrom);
@@ -180,6 +193,9 @@ export function ledgerQuery(filters: LedgerFilters, offset: number, limit: numbe
 
 export function ledgerHref(organizationId: string, filters: LedgerFilters, offset = 0): string {
   const query = new URLSearchParams();
+  if (filters.reversal) query.set("reversal", filters.reversal);
+  if (filters.afterId) query.set("afterId", filters.afterId);
+  if (filters.beforeId) query.set("beforeId", filters.beforeId);
   if (filters.siteId) query.set("siteId", filters.siteId);
   if (filters.recordedByAuthUserId) query.set("recordedByAuthUserId", filters.recordedByAuthUserId);
   if (filters.receivedFrom) query.set("receivedFrom", filters.receivedFrom);

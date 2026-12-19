@@ -1700,6 +1700,36 @@ describe('issue 62 cash summary (AC1, AC2)', () => {
 });
 
 describe('issue 62 cash ledger filters (AC3)', () => {
+  it('restricts the reusable first page to an owner of the requested organization', async () => {
+    for (const actor of [uAssistantB, uForeign]) {
+      const denied = await database.withIdentity(actor, tx => tx.execute(
+        sql`SELECT id FROM private.payment_ledger_first_page(${atlas}::uuid, 26)`,
+      ));
+      expect(denied).toHaveLength(0);
+    }
+    const regular = await api(app, 'owner').get('/payments?limit=25').expect(200);
+    const first = await api(app, 'owner').get('/payments?view=ledger&limit=25').expect(200);
+    expect(first.body).toEqual(regular.body);
+  });
+
+  it('seeks both ways and applies reversal filters before pagination', async () => {
+    const path = '/payments?view=ledger';
+    const all = await api(app, 'owner').get(path + '&limit=50').expect(200);
+    const [first, second] = all.body.items;
+    const older = await api(app, 'owner').get(path + `&limit=1&afterId=${first.id}`).expect(200);
+    expect(older.body.items).toEqual([second]);
+    const newer = await api(app, 'owner').get(path + `&limit=1&beforeId=${second.id}`).expect(200);
+    expect(newer.body.items).toEqual([first]);
+    for (const status of ['active', 'reversed']) {
+      const filtered = await api(app, 'owner').get(path + `&limit=1&reversal=${status}`).expect(200);
+      expect(filtered.body.items).toEqual(all.body.items.filter((item: { reversal: unknown }) =>
+        Boolean(item.reversal) === (status === 'reversed')).slice(0, 1));
+    }
+    await api(app, 'owner').get(path + `&afterId=${first.id}&beforeId=${second.id}`).expect(400);
+    await api(app, 'owner').get(path + `&afterId=${first.id}&offset=1`).expect(400);
+    await api(app, 'owner').get('/payments?reversal=active').expect(400);
+  });
+
   it('enriches the same ledger rows after stable pagination with and without filters', async () => {
     for (const filter of ['', `&recordedByAuthUserId=${uAssistantB}`]) {
       const all = await api(app, 'owner').get(`/payments?limit=50${filter}`).expect(200);
@@ -2344,8 +2374,8 @@ describe('issue 149 Caisse date-filter incident contract', () => {
       expect(compareLedgerPage(frames[1]?.ledger, expectedLedgerPage(
         incidentPayments, incidentFilterCases.lower_dec1, 25, 0,
       ))).toEqual([]);
-      expect(probe.operations.filter(operation => operation === 'selected_workspace' || operation === 'payments_ledger')).toEqual([
-        'selected_workspace', 'payments_ledger',
+      expect(probe.operations.filter(operation => ['customer_scope', 'selected_workspace', 'customer_workspace', 'payments_ledger'].includes(operation))).toEqual([
+        'customer_workspace', 'payments_ledger',
       ]);
     } finally {
       probe.restore();

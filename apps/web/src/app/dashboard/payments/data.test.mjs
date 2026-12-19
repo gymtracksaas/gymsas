@@ -52,6 +52,7 @@ const presentationModules = new Map([
   ["../_components/workspace-shell", "export const WorkspaceShell = ({ children }) => children"],
   ["../_components/dashboard-shell", "export const WorkspaceScopeClear = () => null"],
   ["../../_components/dashboard-shell", "export const WorkspaceScopeClear = () => null"],
+  ["./ledger-shortcuts", "export const LedgerShortcuts = () => null"],
   ["./collector-combobox", "export const LedgerCollectorCombobox = ({ selectedLabel }) => selectedLabel"],
   ["./reverse-dialog", "export const ReversePaymentController = ({ children }) => children; export const ReversePaymentTrigger = () => null"],
   ["./_components/create-staff-form", "export const CreateStaffForm = () => null"],

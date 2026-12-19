@@ -163,3 +163,16 @@ test("the ledger read stays owner-only in presentation", () => {
     customRole: { id: id(9), name: "Front desk", permissions: ["payments.read", "payments.collect", "payments.summary.read", "periods.read"] },
   }), false, "the ledger screen is an Owner surface; custom receipts access keeps its own screens");
 });
+
+test("ledger links keep filters and use a single database anchor instead of a deep offset", () => {
+  const filters = { siteId: id(1), afterId: id(2), reversal: "reversed" };
+  const url = new URL(ledgerHref(id(3), filters, 25000), "https://example.test");
+  assert.deepEqual(ledgerFilters(Object.fromEntries(url.searchParams)), filters);
+  const query = ledgerQuery(filters, 25000, 25);
+  assert.equal(query.get("offset"), "0");
+  assert.equal(query.get("afterId"), id(2));
+  assert.equal(query.get("reversal"), "reversed");
+  assert.equal(ledgerFilters({ ...filters, beforeId: id(3) }), null);
+  assert.equal(ledgerFilters({ reversal: "invalid" }), null);
+  assert.equal(ledgerFilters({ beforeId: "invalid" }), null);
+});

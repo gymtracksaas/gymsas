@@ -1,14 +1,13 @@
 "use client";
 
-import { useCallback } from "react";
+import { useCallback, useRef, useState } from "react";
 
 import { AsyncCombobox } from "@/components/ui/async-combobox";
-
-import { useLiveFilterForm } from "../_components/live-filter-form";
 
 import {
   COLLECTOR_SEARCH_LIMIT,
   parseCollectorSearchOutcome,
+  type CollectorSearchOption,
 } from "./collector-search-contract";
 
 export function LedgerCollectorCombobox({
@@ -20,9 +19,13 @@ export function LedgerCollectorCombobox({
   selectedAuthUserId?: string;
   selectedLabel: string;
 }) {
-  const liveFilterForm = useLiveFilterForm();
+  const [draft, setDraft] = useState(selectedAuthUserId ?? "");
+  const results = useRef(new Map<string, { expires: number; items: CollectorSearchOption[]; hasMore: boolean }>());
   const load = useCallback(
     async (query: string, { signal, page }: { signal: AbortSignal; page: number }) => {
+      const key = JSON.stringify([organizationId, query, page]);
+      const cached = results.current.get(key);
+      if (cached && cached.expires > Date.now()) return cached;
       const response = await fetch("/dashboard/payments/collector-search", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
@@ -34,7 +37,11 @@ export function LedgerCollectorCombobox({
       const outcome = parseCollectorSearchOutcome(payload);
       if (!outcome) throw new Error("La recherche d’encaisseurs est indisponible.");
       if (!outcome.ok) throw new Error(outcome.message);
-      return { items: outcome.items, hasMore: outcome.hasMore };
+      const result = { items: outcome.items, hasMore: outcome.hasMore, expires: Date.now() + 300_000 };
+      signal.throwIfAborted();
+      if (results.current.size >= 20) results.current.clear();
+      results.current.set(key, result);
+      return result;
     },
     [organizationId],
   );
@@ -46,9 +53,9 @@ export function LedgerCollectorCombobox({
 
   return (
     <div className="flex min-w-44 flex-1 flex-col gap-1.5 text-sm font-medium sm:max-w-56">
-      <input type="hidden" name="recordedByAuthUserId" data-live-filter="true" defaultValue={selectedAuthUserId ?? ""} />
+      <input type="hidden" name="recordedByAuthUserId" value={draft} readOnly />
       <AsyncCombobox
-        value={selectedAuthUserId ?? ""}
+        value={draft}
         label="Encaissé par"
         placeholder="Rechercher un encaisseur"
         triggerLabel="Afficher les encaisseurs"
@@ -60,7 +67,7 @@ export function LedgerCollectorCombobox({
         emptyLabel={(query) => query ? `Aucun encaisseur ne correspond à « ${query} ».` : "Aucun encaisseur disponible."}
         load={load}
         pinnedOptions={pinnedOptions}
-        onValueChange={(value) => liveFilterForm?.commitField("recordedByAuthUserId", value ?? "")}
+        onValueChange={(value) => setDraft(value ?? "")}
       />
     </div>
   );

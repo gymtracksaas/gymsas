@@ -1422,6 +1422,7 @@ test("a truncated Caisse response preserves an active collector for the next fil
     await expect(page.getByText("Filtre encaisseur conservé.")).toBeVisible();
     await expect(page.locator('input[name="recordedByAuthUserId"]')).toHaveValue(collector);
     await page.locator("#ledger-site").selectOption(JOURNEY_SITES.primary.id);
+    await page.getByRole("button", { name: "Appliquer les filtres" }).click();
     await expect(page).toHaveURL(url => url.searchParams.get("recordedByAuthUserId") === collector &&
       url.searchParams.get("siteId") === JOURNEY_SITES.primary.id);
   } finally {
@@ -1448,6 +1449,7 @@ test("Owner payments collector lookup stays lazy and commits the exact filter", 
   expect(traffic.count(watchedPaths.ledger) - ledgerBefore, "unfiltered ledger hydration fetches the ledger once").toBe(1);
 
   await page.locator("#ledger-site").selectOption(primary.id);
+  await page.getByRole("button", { name: "Appliquer les filtres" }).click();
   await expect(page).toHaveURL(new RegExp(`siteId=${primary.id}`));
   await expect(page.getByRole("heading", { name: "Caisse", exact: true })).toBeVisible();
   await expect(page.getByRole("button", { name: "Afficher les encaisseurs", exact: true })).toBeEnabled();
@@ -1472,11 +1474,13 @@ test("Owner payments collector lookup stays lazy and commits the exact filter", 
   }
   await expect(collectorInput).toHaveAttribute("aria-activedescendant", managerOptionId ?? "");
   await page.keyboard.press("Enter");
+  await page.getByRole("button", { name: "Appliquer les filtres" }).click();
   await expect(page).toHaveURL(new RegExp(`recordedByAuthUserId=${JOURNEY_FIXTURES.manager.userId}`));
   await expect(page).toHaveURL(new RegExp(`siteId=${primary.id}`));
 
   await page.getByRole("button", { name: "Afficher les encaisseurs", exact: true }).click();
   await page.getByRole("option", { name: "Tous les encaisseurs" }).click();
+  await page.getByRole("button", { name: "Appliquer les filtres" }).click();
   await expect(page).not.toHaveURL(/recordedByAuthUserId=/);
 
   await page.goto(`/dashboard/payments?organization=${owner.organizationId}&recordedByAuthUserId=00000000-0000-4000-8000-000000000999`);
@@ -1497,6 +1501,7 @@ test("Owner Caisse keeps malformed dates while changing another filter", async (
   expect(traffic.count(watchedPaths.ledger)).toBe(ledgerBefore);
 
   await page.locator("#ledger-site").selectOption(site);
+  await page.getByRole("button", { name: "Appliquer les filtres" }).click();
   await expect(page).toHaveURL(url => url.searchParams.get("siteId") === site && url.searchParams.get("receivedFrom") === "2026-02-31" && url.searchParams.get("receivedTo") === "2026-03-05");
   await expect(from).toHaveValue("2026-02-31");
   expect(traffic.count(watchedPaths.ledger)).toBe(ledgerBefore);

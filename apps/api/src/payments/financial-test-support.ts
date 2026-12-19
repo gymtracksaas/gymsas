@@ -44,7 +44,7 @@
  * PostgreSQL suite (`apps/api/test/financial-rbac.integration.test.ts`),
  * which has not been executed.
  */
-import { getTableName, sql } from 'drizzle-orm';
+import { getTableName, SQL, sql } from 'drizzle-orm';
 import { PgDialect } from 'drizzle-orm/pg-core';
 
 import type {
@@ -276,6 +276,10 @@ function selectBuilder(
   const builder: SelectBuilder = {
     getSQL: () => sql`SELECT 1`,
     from(next) {
+      if (next instanceof SQL && dialect.sqlToQuery(next).sql.startsWith('private.payment_ledger_first_page(')) {
+        table = 'payments';
+        return builder;
+      }
       if (next && typeof next === 'object' && '__sourceTable' in next) {
         const sub = next as { __sourceTable: string | null; __sourceConditions?: unknown[] };
         table = sub.__sourceTable;
