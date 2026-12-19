@@ -706,11 +706,11 @@ The Caisse stream sends `application/x-ndjson` with `private, no-store, no-trans
   expired budget, authorization/credential failure, connection failure, or
   database timeout/user cancellation (including nested `AggregateError`
   causes), and retries the original separate readers at most once each only
-  for a recognized internal database SQLSTATE error. Recovered pairs record
-  `dashboard_section_recoveries` and the harness recovery list separately;
-  but records a recovery attempt, not confirmation that both sections
-  recovered; the performance harness lists confirmed paired recoveries under
-  `recoveries`, while partial or failed fallback remains in section failures.
+  for a recognized internal database SQLSTATE error. A paired failure that
+  starts bounded fallback records `dashboard_section_recoveries` as an attempt
+  counter, not confirmation that both sections recovered; the performance
+  harness lists only confirmed paired recoveries under `recoveries`, while
+  partial or failed fallback remains in section failures.
   On a paired timeout both deadline widgets are null even though cash can still
   be delivered; sequential retains independent per-list partial success. An ad
   hoc single-reference lateral comparison was generated in local scratch outside

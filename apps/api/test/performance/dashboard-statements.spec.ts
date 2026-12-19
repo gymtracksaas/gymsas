@@ -3,6 +3,7 @@ import { describe, expect, it } from 'vitest';
 import type { DashboardOverviewService } from '../../src/dashboard-overview/dashboard-overview.service.js';
 import { sectionFailure } from './dashboard-outcome.js';
 import {
+  dashboardAcceptanceFailures,
   dashboardEntryActors,
   describeStatements,
   expectedDashboardStatements,
@@ -251,5 +252,42 @@ describe('dashboard entry delivery accounting', () => {
     expect(mixed.entryRoute).toBe('choose');
     expect(mixed.sections).toEqual([{ route: 'choose', summary: { sites: [] } }]);
     expect(mixed.sectionMs).toEqual([expect.any(Number)]);
+  });
+
+  it('rejects direct-login observations with unexpected reports or degraded sections', () => {
+    const base = {
+      actor: 'direct_login_chooser',
+      verdict: 'complete',
+      workspace_delivery_ms: null,
+      dashboard_entry_ms: 1,
+      unexpected_reports: 0,
+      section_failures: [],
+      sections_degraded: [],
+    };
+    const failuresFor = (entry: object) => dashboardAcceptanceFailures(
+      {
+        cold: [],
+        warm: {},
+        authorization: {},
+        entry: [entry],
+        access: [],
+        verification: [],
+      } as unknown as Parameters<typeof dashboardAcceptanceFailures>[0],
+      [],
+      {} as Parameters<typeof dashboardAcceptanceFailures>[2],
+      { warmRuns: 1, ladder: { levels: [], rounds: 1, workloads: [] }, statements: false },
+    ).filter((failure) => failure.startsWith('direct login'));
+
+    expect(failuresFor(base)).toEqual([]);
+    expect(failuresFor({ ...base, unexpected_reports: 1 })).toEqual([
+      'direct login direct_login_chooser: 1 unexpected error reports',
+    ]);
+    expect(failuresFor({
+      ...base,
+      section_failures: [{ section: 'deadlines', operation: 'dashboard_deadlines_pair', category: 'unexpected' }],
+    })).toEqual(['direct login direct_login_chooser: degraded section delivery']);
+    expect(failuresFor({ ...base, sections_degraded: ['summary'] })).toEqual([
+      'direct login direct_login_chooser: degraded section delivery',
+    ]);
   });
 });
