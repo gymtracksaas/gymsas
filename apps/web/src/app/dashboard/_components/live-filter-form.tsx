@@ -1,7 +1,7 @@
 "use client";
 
 import { usePathname, useRouter, useSearchParams } from "next/navigation";
-import { useEffect, useRef, useSyncExternalStore, useTransition, type ComponentProps } from "react";
+import { useEffect, useRef, useState, useSyncExternalStore, useTransition, type ComponentProps } from "react";
 
 const TEXT_FILTER_DEBOUNCE_MS = 300;
 
@@ -48,6 +48,7 @@ export function LiveFilterForm({ children, refreshCurrentPage, manual, ...props 
   const formPathname = useRef(pathname);
   const query = useSearchParams().toString();
   const form = useRef<HTMLFormElement>(null);
+  const [resetVersion, setResetVersion] = useState(0);
   const [isPending, startTransition] = useTransition();
   const requestedQuery = useRef<string | null>(null);
   const debounceTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
@@ -78,6 +79,7 @@ export function LiveFilterForm({ children, refreshCurrentPage, manual, ...props 
 
       cancelPending();
       if (link.hasAttribute("data-clear-filters") && form.current?.contains(link)) {
+        if (manual) setResetVersion(version => version + 1);
         restoreFilters(form.current, new URLSearchParams());
       }
     }
@@ -87,7 +89,7 @@ export function LiveFilterForm({ children, refreshCurrentPage, manual, ...props 
       window.removeEventListener("popstate", cancelPending);
       document.removeEventListener("click", cancelOnNavigation, true);
     };
-  }, []);
+  }, [manual]);
 
   useEffect(() => {
     return () => {
@@ -211,7 +213,7 @@ export function LiveFilterForm({ children, refreshCurrentPage, manual, ...props 
           applyNow();
         }}
       >
-        <fieldset className="contents" disabled={!hydrated}>
+        <fieldset key={resetVersion} className="contents" disabled={!hydrated}>
           {children}
         </fieldset>
       </form>

@@ -1431,6 +1431,24 @@ test("a truncated Caisse response preserves an active collector for the next fil
   }
 });
 
+test("Caisse clears a pending collector before applying another filter", async ({ page }) => {
+  const owner = JOURNEY_FIXTURES.owner;
+  await signIn(page, owner);
+  await page.goto(`/dashboard/payments?organization=${owner.organizationId}`);
+  await page.getByRole("button", { name: "Afficher les encaisseurs", exact: true }).click();
+  await page.getByRole("option", { name: new RegExp(JOURNEY_FIXTURES.manager.userId) }).click();
+  const collector = page.locator('input[name="recordedByAuthUserId"]');
+  await expect(collector).toHaveValue(JOURNEY_FIXTURES.manager.userId);
+  await page.getByRole("link", { name: "Réinitialiser", exact: true }).click();
+  await test.step("clear pending collector", async () => {
+    await expect(collector, "pending collector must be cleared").toHaveValue("");
+  });
+  await page.locator("#ledger-site").selectOption(JOURNEY_SITES.primary.id);
+  await page.getByRole("button", { name: "Appliquer les filtres" }).click();
+  await expect(page).toHaveURL(url => url.searchParams.get("siteId") === JOURNEY_SITES.primary.id &&
+    !url.searchParams.has("recordedByAuthUserId"));
+});
+
 test("Owner payments collector lookup stays lazy and commits the exact filter", async ({ page, traffic }) => {
   const owner = JOURNEY_FIXTURES.owner;
   const primary = JOURNEY_SITES.primary;
