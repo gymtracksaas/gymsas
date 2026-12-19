@@ -7,7 +7,7 @@ import { CredentialGateService } from '../../src/auth/credential-gate.service.js
 import { RbacRolloutState } from '../../src/authorization/rbac-rollout.js';
 import { DashboardOverviewService } from '../../src/dashboard-overview/dashboard-overview.service.js';
 import type { DatabaseService } from '../../src/database/database.service.js';
-import { MembershipDeadlinesService } from '../../src/membership-deadlines/membership-deadlines.service.js';
+import { dashboardDeadlinePage, MembershipDeadlinesService } from '../../src/membership-deadlines/membership-deadlines.service.js';
 import { FinancialReadService } from '../../src/payments/financial-read.service.js';
 import { setActiveTelemetryRuntime, type TelemetryRuntime } from '../../src/telemetry/telemetry.runtime.js';
 import { customerFixture, id, type CustomerPostgresHarness } from '../support/customer-postgres-harness.js';
@@ -766,7 +766,7 @@ function difference(before: Map<string, Counter>, after: Map<string, Counter>): 
   return changed;
 }
 
-const controlStatement = /^\s*(begin|commit|rollback|savepoint|release|set|show)\b/i;
+const controlStatement = /^\s*(begin|commit|rollback|savepoint|release|set(?!\s+local\s+statement_timeout\b)|show)\b/i;
 
 function describeStatements(changed: Map<string, Counter>, runs: number, exclude?: Map<string, Counter>) {
   const counted = [...changed].filter(([queryid, counter]) => !controlStatement.test(counter.label) && !exclude?.has(queryid));
@@ -800,8 +800,8 @@ async function isolatedRequest(database: DatabaseService, actor: Actor, section:
   const probe = newProbe();
   await probes.run(probe, () => gate.withAllowedIdentityRead(actor.user, async (tx) => {
     const scope = await resolveScope(tx, actor.user.id, actor.organization);
-    if (section === 'upcoming') await tx.transaction((inner) => deadlines.readPage(inner, scope, { view: 'upcoming' }, { limit: 6, offset: 0 }));
-    if (section === 'expired') await tx.transaction((inner) => deadlines.readPage(inner, scope, { view: 'expired' }, { limit: 6, offset: 0 }));
+    if (section === 'upcoming') await tx.transaction((inner) => deadlines.readPage(inner, scope, { view: 'upcoming' }, dashboardDeadlinePage));
+    if (section === 'expired') await tx.transaction((inner) => deadlines.readPage(inner, scope, { view: 'expired' }, dashboardDeadlinePage));
     if (section === 'summary') await tx.transaction((inner) => financial.readSummary(inner, scope));
   }, { acquisitionTimeoutMs: 2_000, statementTimeoutMs: 5_000, lockTimeoutMs: 2_000, signal: new AbortController().signal }));
   return probe.statements;

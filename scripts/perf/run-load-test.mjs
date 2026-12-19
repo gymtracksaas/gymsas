@@ -235,6 +235,7 @@ function seedLoadFixtures(adminDatabaseUrl, memberCount) {
       '+2126' || lpad((10000000 + g)::text, 8, '0'),
       'active'
     FROM generate_series(1, ${memberCount}) AS g;
+    ANALYZE app.customers;
   `;
   runPsql([adminDatabaseUrl, '-c', sql]);
 }

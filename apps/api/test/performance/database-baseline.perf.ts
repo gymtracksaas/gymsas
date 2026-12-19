@@ -45,7 +45,6 @@ import { setActiveTelemetryRuntime, type TelemetryRuntime } from '../../src/tele
 import {
   allSummaryRowCandidates,
   comparedSummaryRowCandidates,
-  installInvokerSummaryCandidate,
   type AnySummaryRowCandidate,
 } from '../support/cash-summary-candidates.js';
 import { customerFixture, id, startCustomerPostgres, type CustomerPostgresHarness } from '../support/customer-postgres-harness.js';
@@ -521,7 +520,6 @@ describe('database performance baseline', () => {
     });
     try {
       if (plansEnabled) await harness.admin`CREATE EXTENSION IF NOT EXISTS pg_stat_statements`;
-      await installInvokerSummaryCandidate(harness.admin);
       await waitForSafeLocalTime(harness.admin);
       const output = process.env.GYMTRACK_PERF_OUTPUT;
       if (config.profile !== undefined) {

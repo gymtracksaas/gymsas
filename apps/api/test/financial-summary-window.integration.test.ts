@@ -8,7 +8,6 @@ import { bindStaffAdminScope } from '../src/staff/staff-scope.js';
 import {
   allSummaryRowCandidates,
   comparedSummaryRowCandidates,
-  installInvokerSummaryCandidate,
   orderSummaryRows,
 } from './support/cash-summary-candidates.js';
 import {
@@ -147,7 +146,6 @@ function project(summary: { sites: Array<SiteBuckets & { siteName: string }> }):
 
 beforeAll(async () => {
   harness = await startCustomerPostgres({ isolation: 'template' });
-  await installInvokerSummaryCandidate(harness.admin);
   await harness.admin`UPDATE app.sites SET timezone = ${AHEAD} WHERE organization_id = ${atlas} AND id = ${atlasOne}`;
   await harness.admin`UPDATE app.sites SET timezone = ${BEHIND} WHERE organization_id = ${atlas} AND id = ${atlasTwo}`;
   await harness.admin`INSERT INTO auth.users VALUES (${uScoped})`;

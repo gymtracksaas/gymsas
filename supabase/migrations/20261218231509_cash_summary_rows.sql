@@ -1,4 +1,4 @@
-CREATE OR REPLACE FUNCTION app.cash_summary_rows_candidate(p_organization_id uuid, p_site_ids uuid[])
+CREATE FUNCTION private.cash_summary_rows(p_organization_id uuid, p_site_ids uuid[])
 RETURNS TABLE (
   "siteId" uuid,
   "siteName" text,
@@ -20,7 +20,8 @@ RETURNS TABLE (
 LANGUAGE plpgsql
 STABLE
 SECURITY INVOKER
-SET search_path = ''
+SET search_path = pg_catalog
+SET plan_cache_mode = force_generic_plan
 AS $function$
 #variable_conflict use_column
 BEGIN
@@ -208,5 +209,5 @@ BEGIN
 END;
 $function$;
 
-REVOKE ALL ON FUNCTION app.cash_summary_rows_candidate(uuid, uuid[]) FROM PUBLIC;
-GRANT EXECUTE ON FUNCTION app.cash_summary_rows_candidate(uuid, uuid[]) TO gymtrack_runtime;
+REVOKE ALL ON FUNCTION private.cash_summary_rows(uuid, uuid[]) FROM PUBLIC;
+GRANT EXECUTE ON FUNCTION private.cash_summary_rows(uuid, uuid[]) TO gymtrack_runtime;

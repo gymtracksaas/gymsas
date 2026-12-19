@@ -13,14 +13,13 @@ import { localStatementTimeoutSql } from '../database/read-budget.js';
 import {
   deadlineMemberPermission,
   deadlinePermission,
+  dashboardDeadlinePage,
   MembershipDeadlinesService,
 } from '../membership-deadlines/membership-deadlines.service.js';
 import { firstVisibleMembership, visibleMembershipCount } from '../me/me.service.js';
 import { cashSummaryPermission, FinancialReadService } from '../payments/financial-read.service.js';
 import { platformAdminEligibility } from '../platform-admin/platform-admin.service.js';
 import { isDatabaseTimeout, recordRequestMetric, runObservedDatabaseTransaction } from '../telemetry/telemetry.database.js';
-
-const deadlinePage = { limit: 6, offset: 0 };
 
 export const DASHBOARD_REQUEST_BUDGET_MS = 8_000;
 const DASHBOARD_CLEANUP_RESERVE_MS = 1_000;
@@ -95,7 +94,7 @@ export class DashboardOverviewService {
         const readDeadlines = this.deadlineReads === 'pipelined' ? readPipelinedDeadlineSections : readDeadlineSections;
         const expired = await readDeadlines(
           tx, signal, deadline, timeout,
-          (section, view) => this.deadlines.readPage(section, scope, { view }, deadlinePage),
+          (section, view) => this.deadlines.readPage(section, scope, { view }, dashboardDeadlinePage),
           (upcoming) => delivery.push({ upcoming }),
         );
         if (!canReadCash) return { expired: expired ?? null };

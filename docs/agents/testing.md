@@ -114,7 +114,7 @@ A separate untimed loopback pass counts PostgreSQL frontend frames on a fresh co
 
 ## API load testing
 
-`pnpm perf:load` boots a disposable PostgreSQL 17 cluster with every migration, seeds synthetic primary and secondary organizations, starts the synthetic local JWKS auth server, launches the compiled `apps/api/dist/main.js` bundle as `gymtrack_runtime`, and runs a k6 scenario (`tests/performance/{smoke,load,stress}.ts`) with a continuous cross-tenant denial canary. Build the API first with `pnpm build:api`, and ensure `k6` is installed on `PATH`.
+`pnpm perf:load` boots a disposable PostgreSQL 17 cluster with every migration, seeds synthetic primary and secondary organizations, runs `ANALYZE app.customers` after the bulk insert so the first page uses current statistics, starts the synthetic local JWKS auth server, launches the compiled `apps/api/dist/main.js` bundle as `gymtrack_runtime`, and runs a k6 scenario (`tests/performance/{smoke,load,stress}.ts`) with a continuous cross-tenant denial canary. Build the API first with `pnpm build:api`, and ensure `k6` is installed on `PATH`.
 
 Options: `--profile=smoke|load|stress` (default `smoke`), `--members=<count>` (default `250`, clamped `10..100000`), `--env-file=<path>` (default `.env.loadtest`), and `--target=<url>` (optional isolated VM target). Target URLs are restricted to loopback and private IPv4 ranges unless explicitly matched by `GYMTRACK_LOAD_ALLOW_HOST`; hosted `.vercel.app` and `.supabase.co` hosts are always rejected.
 

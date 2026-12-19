@@ -56,14 +56,16 @@ export async function resolveWorkspaceBootstrap(
   return { kind: "denied" };
 }
 
+const onboardingForRender = cache(getCredentialOnboarding);
+
 export const getWorkspaceBootstrap = cache((checkOnboardingDuringContextOutage = false) =>
-  resolveWorkspaceBootstrap(getMeContext, getCredentialOnboarding, checkOnboardingDuringContextOutage),
+  resolveWorkspaceBootstrap(getMeContext, onboardingForRender, checkOnboardingDuringContextOutage),
 );
 
 export const getWorkspaceOutageBootstrap = cache(() =>
   resolveWorkspaceBootstrap(
     async () => ({ ok: false, reason: "unavailable" }),
-    getCredentialOnboarding,
+    onboardingForRender,
     true,
   ),
 );

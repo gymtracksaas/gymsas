@@ -8,7 +8,6 @@ import { bindStaffAdminScope } from '../src/staff/staff-scope.js';
 import {
   allSummaryRowCandidates,
   comparedSummaryRowCandidates,
-  installInvokerSummaryCandidate,
   orderSummaryRows,
 } from './support/cash-summary-candidates.js';
 import {
@@ -55,7 +54,6 @@ async function payment(
 
 beforeAll(async () => {
   harness = await startCustomerPostgres({ isolation: 'template' });
-  await installInvokerSummaryCandidate(harness.admin);
   await payment(1, atlasTwo, id(51), id(71), '90 days', atlasManager, 1100);
   await payment(2, atlasOne, id(50), id(70), '90 days', atlasOwner, 2200, '1 minute');
   await payment(3, atlasOne, id(50), id(70), '2 minutes', atlasOwner, 3300);

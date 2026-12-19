@@ -4,7 +4,7 @@ import type { AuthenticatedUser } from '../auth/auth-user.js';
 import { CredentialGateReadException, CredentialGateService } from '../auth/credential-gate.service.js';
 import { RbacRolloutState } from '../authorization/rbac-rollout.js';
 import { CustomerDomainError, type Pagination } from '../customer-domain/index.js';
-import { assertCustomerCoGrant, assertCustomerPermission, customerPredicate, isCustomerPermissionEffective, readCustomerScope, resolveScope, type CustomerScope } from '../customer-domain/scope/customer-scope.js';
+import { assertCustomerCoGrant, assertCustomerPermission, customerPredicate, isCustomerPermissionEffective, readCustomerScope, resolveScope, scopedSiteIdsSql, type CustomerScope } from '../customer-domain/scope/customer-scope.js';
 import { translateCustomerDatabaseError } from '../customer-domain/errors/database-errors.js';
 import { DatabaseService, type DatabaseTransaction, type IdentityReadBudget } from '../database/database.service.js';
 import { reserveReadStatement } from '../database/read-budget.js';
@@ -13,6 +13,8 @@ import { periodState } from '../payments/financial-read.service.js';
 import { deadlinesCsvChunks, type CsvRow } from './deadlines-csv.js';
 import type { PaymentState } from '../payments/validation.js';
 import { runObservedDatabaseTransaction } from '../telemetry/telemetry.database.js';
+
+export const dashboardDeadlinePage = { limit: 6, offset: 0, dashboard: true } as const;
 
 export type DeadlineFilters = {
   view: 'today' | 'upcoming' | 'overdue' | 'expired';
@@ -172,7 +174,7 @@ export class MembershipDeadlinesService {
     }
   }
 
-  async readPage(tx: DatabaseTransaction, scope: CustomerScope, filters: DeadlineFilters, page: Pagination) {
+  async readPage(tx: DatabaseTransaction, scope: CustomerScope, filters: DeadlineFilters, page: Pagination & { dashboard?: boolean }) {
     if (filters.siteId) {
       await runObservedDatabaseTransaction('membership_deadline_site', () => this.assertSite(tx, scope, filters));
     }
@@ -183,8 +185,15 @@ export class MembershipDeadlinesService {
     )) {
       throw new CustomerDomainError('FORBIDDEN');
     }
+    const dashboard = page.dashboard && page.limit === dashboardDeadlinePage.limit && page.offset === 0 && !filters.siteId
+      && (filters.view === 'upcoming' || filters.view === 'expired')
+      && isCustomerPermissionEffective(scope, { resource: 'membership-plans', permission: 'plans.read' }, this.rbacRollout)
+      && isCustomerPermissionEffective(scope, { resource: 'memberships', permission: 'periods.read' }, this.rbacRollout);
     const items: DeadlineRow[] = await runObservedDatabaseTransaction('membership_deadline_rows', async () =>
-      deadlineRows(tx, scope, filters, this.rbacRollout).limit(page.limit + 1).offset(page.offset));
+      dashboard
+        ? tx.execute<DeadlineRow>(sql`SELECT * FROM private.dashboard_deadline_rows(
+            ${scope.organizationId}::uuid, ${scopedSiteIdsSql(scope)}, ${filters.view === 'expired'}::boolean)`)
+        : deadlineRows(tx, scope, filters, this.rbacRollout).limit(page.limit + 1).offset(page.offset));
     return { items: items.slice(0, page.limit), hasMore: items.length > page.limit };
   }
 

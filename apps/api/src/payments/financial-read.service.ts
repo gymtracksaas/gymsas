@@ -25,6 +25,7 @@ import {
   assertCustomerPermission,
   isCustomerPermissionEffective,
   customerPredicate,
+  scopedSiteIdsSql,
   resolveScope,
   type CustomerScope,
 } from '../customer-domain/scope/customer-scope.js';
@@ -875,7 +876,15 @@ async function windowEventRows(
   `);
 }
 
+async function invokerSummaryRows(tx: DatabaseTransaction, scope: CustomerScope): Promise<SummaryGrain[]> {
+  const rows = await tx.execute<SummaryGrain>(
+    sql`SELECT * FROM private.cash_summary_rows(${scope.organizationId}::uuid, ${scopedSiteIdsSql(scope)})`,
+  );
+  return [...rows];
+}
+
 export const summaryRowCandidates = {
+  invoker: invokerSummaryRows,
   legacy: summaryRows,
   single_pass: singlePassSummaryRows,
   bounded: boundedSummaryRows,
@@ -883,7 +892,7 @@ export const summaryRowCandidates = {
 
 export type SummaryRowCandidate = keyof typeof summaryRowCandidates;
 
-const activeSummaryRowCandidate: SummaryRowCandidate = 'legacy';
+const activeSummaryRowCandidate: SummaryRowCandidate = 'invoker';
 
 /**
  * Financial reads for legacy Owner/Manager staff and, since GYM-93, for custom

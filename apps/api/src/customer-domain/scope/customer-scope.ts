@@ -354,6 +354,14 @@ function assertCrossResourceCoGrants(
   }
 }
 
+export function scopedSiteIdsSql(scope: CustomerScope): SQL {
+  return scope.role === 'owner'
+    ? sql`NULL::uuid[]`
+    : scope.siteIds.length === 0
+      ? sql`ARRAY[]::uuid[]`
+      : sql`ARRAY[${sql.join(scope.siteIds.map((siteId) => sql`${siteId}`), sql`, `)}]::uuid[]`;
+}
+
 export function customerPredicate(
   scope: CustomerScope,
   columns: { organizationId: PgColumn; siteId?: PgColumn },
