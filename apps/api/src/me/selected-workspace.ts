@@ -103,14 +103,6 @@ export async function loadSelectedWorkspace(
   return selectedWorkspaceFromRow(row, user, organizationId, rollout, withAnnouncementSummary);
 }
 
-export function selectedWorkspaceColumns(authUserId: string, organizationId: string, rollout: RbacRolloutState) {
-  return {
-    platformAdmin: sql<boolean>`${platformAdminEligibility(authUserId)}`,
-    organizationCount: sql<number>`${visibleMembershipCount(authUserId, rollout)}`,
-    memberships: sql<ContextRow['memberships']>`${membershipProjection(authUserId, rollout, organizationId, true)}`,
-  };
-}
-
 export function selectedWorkspaceFromRow(
   row: SelectedWorkspaceRow | undefined,
   user: AuthenticatedUser,

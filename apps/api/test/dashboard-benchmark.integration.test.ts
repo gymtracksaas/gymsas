@@ -10,7 +10,14 @@ import { boundaries, modelOracle } from './performance/dashboard-calendar.js';
 import { datasetFacts } from './performance/dashboard-dataset.js';
 import { compareSummary, loadSummaryOracle } from './performance/dashboard-oracle.js';
 import { inspectDashboard, seedDashboardActors, type ServiceFactories } from './performance/dashboard-scenarios.js';
-import { authorizationEvents, profileEvents, seedTinyPayments, siteClockVerdict, type ClockVerdict } from './performance/perf-seed.js';
+import {
+  authorizationEvents,
+  profileEvents,
+  rebuildDashboardCashProjection,
+  seedTinyPayments,
+  siteClockVerdict,
+  type ClockVerdict,
+} from './performance/perf-seed.js';
 import {
   customerFixture,
   id,
@@ -36,9 +43,9 @@ class FaultyDeadlines extends MembershipDeadlinesService {
 class FaultyFinancial extends FinancialReadService {
   static hook: ((tx: Tx) => Promise<unknown>) | undefined;
 
-  override async readSummary(...args: Parameters<FinancialReadService['readSummary']>) {
+  override async readDashboardCashSummary(...args: Parameters<FinancialReadService['readDashboardCashSummary']>) {
     if (FaultyFinancial.hook) await FaultyFinancial.hook(args[0]);
-    return super.readSummary(...args);
+    return super.readDashboardCashSummary(...args);
   }
 }
 
@@ -48,8 +55,8 @@ const faulty: ServiceFactories = {
 };
 
 const statementTimeout = (tx: Tx) => tx.execute(sql`SET LOCAL statement_timeout = '40ms'`).then(() => tx.execute(sql`SELECT pg_sleep(2)`));
-const lockTimeout = (tx: Tx) => tx.execute(sql`SET LOCAL lock_timeout = '40ms'`).then(() => tx.execute(sql`SELECT count(*) FROM perf_lock_probe`));
-const lockUnavailable = (tx: Tx) => tx.execute(sql`LOCK TABLE public.perf_lock_probe IN ACCESS SHARE MODE NOWAIT`);
+const lockTimeout = (tx: Tx) => tx.execute(sql`SET LOCAL lock_timeout = '40ms'`).then(() => tx.execute(sql`SELECT count(*) FROM app.dashboard_cash_daily`));
+const lockUnavailable = (tx: Tx) => tx.execute(sql`LOCK TABLE app.dashboard_cash_daily IN ACCESS SHARE MODE NOWAIT`);
 
 let harness: CustomerPostgresHarness;
 let clock: ClockVerdict = { safe: true };
@@ -57,12 +64,9 @@ let clock: ClockVerdict = { safe: true };
 beforeAll(async () => {
   harness = await startCustomerPostgres({ isolation: 'template', runtimeConnections: 4 });
   clock = await siteClockVerdict(harness.admin);
-  await harness.admin`CREATE TABLE public.perf_lock_probe(id int PRIMARY KEY)`;
-  await harness.admin`INSERT INTO public.perf_lock_probe VALUES (1)`;
-  await harness.admin`GRANT SELECT, UPDATE ON public.perf_lock_probe TO gymtrack_runtime`;
-  await harness.admin`ALTER ROLE gymtrack_runtime SET search_path = public, app`;
   await seedTinyPayments(harness.admin, false);
   await seedDashboardActors(harness.admin, new Date(), false);
+  await rebuildDashboardCashProjection(harness.admin);
 }, 60_000);
 
 afterAll(async () => {
@@ -86,7 +90,7 @@ async function holdLock() {
   let locked: () => void = () => undefined;
   const ready = new Promise<void>((resolve) => { locked = resolve; });
   const holder = harness.admin.begin(async (tx) => {
-    await tx.unsafe('LOCK TABLE public.perf_lock_probe IN ACCESS EXCLUSIVE MODE');
+    await tx.unsafe('LOCK TABLE app.dashboard_cash_daily IN ACCESS EXCLUSIVE MODE');
     locked();
     await released;
   });
@@ -348,6 +352,7 @@ describe('dataset facts use site-local reporting boundaries', () => {
           VALUES (${id(950 + row.key)}, ${row.organization}, ${id(900 + row.key)}, 100, ${row.at}::timestamptz, ${row.at}::timestamptz, ${customerFixture.atlasOwner}, ${row.site})`;
       }
     });
+    await rebuildDashboardCashProjection(factsHarness.admin);
   }, 60_000);
 
   afterAll(async () => {
@@ -388,6 +393,7 @@ describe('dataset facts use site-local reporting boundaries', () => {
         (${atlas}, ${id(950 + 21)}, ${customerFixture.atlasOwner}, 'historical receipt reversed in window', '2026-03-31T09:00:00Z'),
         (${atlas}, ${id(950 + 22)}, ${customerFixture.atlasOwner}, 'recent receipt reversed in window', '2026-03-31T10:00:00Z')`;
     });
+    await rebuildDashboardCashProjection(factsHarness.admin);
     const facts = await datasetFacts(factsHarness.admin, new Date('2026-04-01T10:00:00Z'));
     expect(facts.sites.find((site) => site.site_id === atlasOne)).toMatchObject({
       reversals: 2, window_reversals: 2, window_reversals_of_window_receipts: 1, window_reversals_of_historical_receipts: 1,

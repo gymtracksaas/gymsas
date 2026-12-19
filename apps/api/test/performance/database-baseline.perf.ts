@@ -14,7 +14,12 @@ import {
 import { parsePerfConfig } from './perf-config.js';
 import { clockCrossings, extraSqlFingerprint, runProvenance, siteClock } from './perf-provenance.js';
 import { perfAnchor, runtimeDatabase } from './perf-support.js';
-import { seedPayments, seedTinyPayments, waitForSafeLocalTime } from './perf-seed.js';
+import {
+  rebuildDashboardCashProjection,
+  seedPayments,
+  seedTinyPayments,
+  waitForSafeLocalTime,
+} from './perf-seed.js';
 import { datasetFacts, profileDistributionFailures, profiles } from './dashboard-dataset.js';
 import { compareSummary, loadSummaryOracle } from './dashboard-oracle.js';
 import {
@@ -162,6 +167,7 @@ async function seed(admin: CustomerPostgresHarness['admin']) {
   await seedPayments(admin, anchor, scale);
   await seedLedgerFixtures(admin);
   await applyExtraSql(admin);
+  await rebuildDashboardCashProjection(admin);
   await admin`ANALYZE`;
 }
 
@@ -538,6 +544,7 @@ describe('database performance baseline', () => {
         await seedDashboardActors(harness.admin, reference);
         await seedLedgerFixtures(harness.admin);
         await applyExtraSql(harness.admin);
+        await rebuildDashboardCashProjection(harness.admin);
         await harness.admin`ANALYZE`;
         const seeded = Math.round(performance.now() - seedStarted);
         const facts = await datasetFacts(harness.admin);

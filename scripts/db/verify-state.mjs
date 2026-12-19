@@ -9,7 +9,7 @@ import { describeError } from './redact.mjs';
 
 const migrations = new URL('../../supabase/migrations/', import.meta.url);
 export const businessTables = ['organizations', 'site_assignments', 'sites', 'staff_memberships'];
-export const inspectedBusinessTables = ['announcement_sites', 'announcements', 'customers', 'membership_periods', 'membership_plans', 'memberships', 'organization_cash_settings', 'payment_reversals', 'payments', 'period_settlements', 'staff_roles', 'staff_role_permissions', ...businessTables].sort((a, b) => a.localeCompare(b));
+export const inspectedBusinessTables = ['announcement_sites', 'announcements', 'customers', 'dashboard_cash_collectors', 'dashboard_cash_daily', 'dashboard_cash_site_state', 'membership_periods', 'membership_plans', 'memberships', 'organization_cash_settings', 'payment_reversals', 'payments', 'period_settlements', 'staff_roles', 'staff_role_permissions', ...businessTables].sort((a, b) => a.localeCompare(b));
 export const expectedPolicies = JSON.parse(readFileSync(new URL('./context-policies.json', import.meta.url), 'utf8'));
 export const expectedBusinessCatalog = JSON.parse(readFileSync(new URL('./business-catalog.json', import.meta.url), 'utf8'));
 // Operator-supplied authorized read-only DEV audit captured 2026-10-01.
@@ -652,6 +652,23 @@ export async function inspectCatalog(tx, creatorContract = 'dev') {
             )
             AND pg_get_function_identity_arguments(p.oid) = ''
             AND p.pronargs = 0 AND p.prorettype = 'trigger'::regtype
+            AND p.prosecdef
+            AND COALESCE(p.proconfig, ARRAY[]::text[]) = ARRAY['search_path=pg_catalog'])
+          AND NOT (${history.some(row => row.version === '20261219090000')}
+            AND p.proname IN (
+              'dashboard_cash_apply_payment',
+              'dashboard_cash_apply_reversal',
+              'dashboard_cash_initialize_site',
+              'dashboard_cash_rebuild_site_timezone'
+            )
+            AND pg_get_function_identity_arguments(p.oid) = ''
+            AND p.pronargs = 0 AND p.prorettype = 'trigger'::regtype
+            AND p.prosecdef
+            AND COALESCE(p.proconfig, ARRAY[]::text[]) = ARRAY['search_path=pg_catalog'])
+          AND NOT (${history.some(row => row.version === '20261219090000')}
+            AND p.proname = 'rebuild_dashboard_cash_site'
+            AND pg_get_function_identity_arguments(p.oid) = 'p_organization_id uuid, p_site_id uuid'
+            AND p.pronargs = 2 AND p.prorettype = 'void'::regtype
             AND p.prosecdef
             AND COALESCE(p.proconfig, ARRAY[]::text[]) = ARRAY['search_path=pg_catalog'])
           AND NOT (${history.some(row => row.version === '20261023020001')}

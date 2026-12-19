@@ -31,6 +31,20 @@ Use the [standard MR template](../.gitlab/merge_request_templates/Default.md) to
 - **Risky:** grants/RLS, destructive changes, data rewrites or DDL with material locks; push a draft MR first, obtain isolated database CI and SQL review, then apply under the agreed compatibility/recovery plan. Passing CI alone does not authorize destructive shared-DEV writes.
 - **No SQL change:** API/web-only work applies no migration; business-table API changes still require database acceptance in CI.
 
+## Dashboard cash projection maintenance
+
+The additive migration `20261219090000_dashboard_cash_projection.sql` adds the dashboard-only cash projection (`app.dashboard_cash_collectors`, `app.dashboard_cash_daily`, `app.dashboard_cash_site_state`). Payments and reversals maintain it atomically through write triggers keyed by collection site; the runtime role holds SELECT only. The migration marks pre-existing sites `ready=false` without running an unbounded ledger scan, so the dashboard keeps using the legacy summary until a site is rebuilt.
+
+- Rebuild one site idempotently as the migration owner (the function takes a per-site advisory lock, replaces that site's projection from authoritative payment and reversal timestamps and marks it ready):
+
+  ```sql
+  SELECT private.rebuild_dashboard_cash_site('<organization_id>'::uuid, '<site_id>'::uuid);
+  ```
+
+- Repeat for every site that should use the projection. Retrying a rebuild is safe, and it coordinates with concurrent payment and reversal writers for that site.
+- New sites start ready with an empty projection. Updating a site's timezone rebuilds that site's buckets synchronously under the same lock.
+- Rollback/rollout switch: set `app.dashboard_cash_site_state.ready = false` for the affected sites. The dashboard falls back to the legacy ledger summary for them without changing the standalone `GET /payments/summary` route or the projected rows. A later rebuild restores the fast path. No applied SQL is rewritten; use a reviewed forward correction for schema changes.
+
 ## PROD releases (owner-controlled)
 
 PROD SQL migrations, provider operations, deployments and promotions, merges to `main`, and hosted acceptance are never automatic and remain owner-controlled by default. An agent may execute reviewed PROD steps only under explicit per-release user authorization in the conversation, as defined in [standing authorization](../AGENTS.md#standing-authorization). Full gates, rehearsal and evidence requirements are in [production/database-release.md](production/database-release.md).

@@ -250,4 +250,40 @@ describe('combined scope and workspace projection', () => {
     if ('denied' in separate) expect(separate.denied).toMatchObject({ code: 'FORBIDDEN' });
     else expect(separate.value.workspace?.organization.id).toBe(organizationId);
   });
+
+  it('reserves scope sites while hiding display sites for a suspended manager', async () => {
+    const user = { id: jwtUsers.manager! };
+    await harness!.admin`UPDATE app.organizations SET status = 'suspended' WHERE id = ${atlas}`;
+    try {
+      const separate = await database.withIdentity(user.id, (tx) => settle((async () => {
+        const scope = await resolveScope(tx, user.id, atlas);
+        return { scope, workspace: await loadSelectedWorkspace(tx, user, atlas, rollout) };
+      })()));
+      const combined = await database.withIdentity(user.id, (tx) => settle(resolveScopeWithWorkspace(tx, user, atlas, rollout)));
+      expect(combined).toEqual(separate);
+      if ('denied' in combined || 'denied' in separate) throw new Error('Expected a resolved scope');
+      expect(separate.value.scope.siteIds).toEqual([customerFixture.atlasOne]);
+      expect(separate.value.workspace?.organization.sites).toEqual([]);
+      expect(combined.value.scope.siteIds).toEqual(separate.value.scope.siteIds);
+      expect(combined.value.workspace?.organization.sites).toEqual([]);
+    } finally {
+      await harness!.admin`UPDATE app.organizations SET status = 'active' WHERE id = ${atlas}`;
+    }
+  });
+
+  it('matches separate denial and hidden-workspace behavior while custom roles are disabled', async () => {
+    const user = { id: jwtUsers.restricted! };
+    const disabled = RbacRolloutState.disabled();
+    const separate = await database.withIdentity(user.id, (tx) => settle((async () => {
+      const scope = await resolveScope(tx, user.id, atlas);
+      return { scope, workspace: await loadSelectedWorkspace(tx, user, atlas, disabled) };
+    })()));
+    const combined = await database.withIdentity(user.id, (tx) => settle(resolveScopeWithWorkspace(tx, user, atlas, disabled)));
+    expect(combined).toEqual(separate);
+    if ('denied' in combined || 'denied' in separate) throw new Error('Expected a resolved scope');
+    expect(separate.value.workspace).toBeNull();
+    expect(combined.value.workspace).toBeNull();
+    expect(combined.value.scope.role).toBe('custom');
+    expect(combined.value.scope.siteIds).toEqual([customerFixture.atlasOne]);
+  });
 });

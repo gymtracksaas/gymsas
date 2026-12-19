@@ -213,3 +213,11 @@ export async function seedTinyPayments(admin: CustomerPostgresHarness['admin'], 
 export async function seedAuthorizationPayments(admin: CustomerPostgresHarness['admin'], guardClock = true) {
   await seedEvents(admin, authorizationEvents, guardClock);
 }
+
+export async function rebuildDashboardCashProjection(admin: CustomerPostgresHarness['admin']): Promise<void> {
+  await admin.begin(async (sql) => {
+    await sql`SELECT private.rebuild_dashboard_cash_site(s.organization_id, s.id)
+      FROM app.sites s
+      ORDER BY s.organization_id, s.id`;
+  });
+}

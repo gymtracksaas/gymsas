@@ -739,6 +739,159 @@ export async function summaryRows(
   `);
 }
 
+type DashboardCashProjectionRow = {
+  allReady: boolean;
+  siteId: string | null;
+  siteName: string | null;
+  authUserId: string | null;
+  email: string | null;
+  todayCount: string | null;
+  todayNet: string | null;
+  todayReversedCount: string | null;
+  todayReversedAmount: string | null;
+  weekCount: string | null;
+  weekNet: string | null;
+  weekReversedCount: string | null;
+  weekReversedAmount: string | null;
+  monthCount: string | null;
+  monthNet: string | null;
+  monthReversedCount: string | null;
+  monthReversedAmount: string | null;
+};
+
+function dashboardCashGrain(row: DashboardCashProjectionRow): SummaryGrain | null {
+  if (row.siteId === null || row.siteName === null || row.authUserId === null) return null;
+  const {
+    todayCount,
+    todayNet,
+    todayReversedCount,
+    todayReversedAmount,
+    weekCount,
+    weekNet,
+    weekReversedCount,
+    weekReversedAmount,
+    monthCount,
+    monthNet,
+    monthReversedCount,
+    monthReversedAmount,
+  } = row;
+  if (
+    todayCount === null ||
+    todayNet === null ||
+    todayReversedCount === null ||
+    todayReversedAmount === null ||
+    weekCount === null ||
+    weekNet === null ||
+    weekReversedCount === null ||
+    weekReversedAmount === null ||
+    monthCount === null ||
+    monthNet === null ||
+    monthReversedCount === null ||
+    monthReversedAmount === null
+  )
+    return null;
+  return {
+    siteId: row.siteId,
+    siteName: row.siteName,
+    authUserId: row.authUserId,
+    email: row.email,
+    todayCount,
+    todayNet,
+    todayReversedCount,
+    todayReversedAmount,
+    weekCount,
+    weekNet,
+    weekReversedCount,
+    weekReversedAmount,
+    monthCount,
+    monthNet,
+    monthReversedCount,
+    monthReversedAmount,
+  };
+}
+
+async function dashboardCashProjectionRows(
+  tx: DatabaseTransaction,
+  scope: CustomerScope,
+): Promise<{ ready: boolean; rows: SummaryGrain[] }> {
+  const siteScope = visibleSites(scope);
+  const rows = await tx.execute<DashboardCashProjectionRow>(sql`
+    WITH site_clock AS MATERIALIZED (
+      SELECT ${sites.id} AS site_id, ${sites.name} AS name,
+        date_trunc('day', now() AT TIME ZONE ${sites.timezone})::date AS day_start,
+        date_trunc('week', now() AT TIME ZONE ${sites.timezone})::date AS week_start,
+        date_trunc('month', now() AT TIME ZONE ${sites.timezone})::date AS month_start,
+        site_state.ready AS ready
+      FROM ${sites}
+      LEFT JOIN app.dashboard_cash_site_state site_state
+        ON site_state.organization_id = ${sites.organizationId}
+        AND site_state.site_id = ${sites.id}
+      WHERE ${siteScope}
+    ), readiness AS MATERIALIZED (
+      SELECT NOT EXISTS (
+        SELECT 1 FROM site_clock WHERE site_clock.ready IS NOT TRUE
+      ) AS all_ready
+    ), collector_totals AS MATERIALIZED (
+      SELECT site_clock.site_id, collectors.collector_auth_user_id AS collector,
+        COALESCE(sum(daily.net_count) FILTER (WHERE daily.event_day >= site_clock.day_start), 0)::text AS today_count,
+        COALESCE(sum(daily.net_amount_minor) FILTER (WHERE daily.event_day >= site_clock.day_start), 0)::text AS today_net,
+        COALESCE(sum(daily.reversed_count) FILTER (WHERE daily.event_day >= site_clock.day_start), 0)::text AS today_reversed_count,
+        COALESCE(sum(daily.reversed_amount_minor) FILTER (WHERE daily.event_day >= site_clock.day_start), 0)::text AS today_reversed_amount,
+        COALESCE(sum(daily.net_count) FILTER (WHERE daily.event_day >= site_clock.week_start), 0)::text AS week_count,
+        COALESCE(sum(daily.net_amount_minor) FILTER (WHERE daily.event_day >= site_clock.week_start), 0)::text AS week_net,
+        COALESCE(sum(daily.reversed_count) FILTER (WHERE daily.event_day >= site_clock.week_start), 0)::text AS week_reversed_count,
+        COALESCE(sum(daily.reversed_amount_minor) FILTER (WHERE daily.event_day >= site_clock.week_start), 0)::text AS week_reversed_amount,
+        COALESCE(sum(daily.net_count) FILTER (WHERE daily.event_day >= site_clock.month_start), 0)::text AS month_count,
+        COALESCE(sum(daily.net_amount_minor) FILTER (WHERE daily.event_day >= site_clock.month_start), 0)::text AS month_net,
+        COALESCE(sum(daily.reversed_count) FILTER (WHERE daily.event_day >= site_clock.month_start), 0)::text AS month_reversed_count,
+        COALESCE(sum(daily.reversed_amount_minor) FILTER (WHERE daily.event_day >= site_clock.month_start), 0)::text AS month_reversed_amount
+      FROM site_clock
+      JOIN app.dashboard_cash_collectors collectors
+        ON collectors.organization_id = ${scope.organizationId}
+        AND collectors.site_id = site_clock.site_id
+      LEFT JOIN app.dashboard_cash_daily daily
+        ON daily.organization_id = collectors.organization_id
+        AND daily.site_id = collectors.site_id
+        AND daily.collector_auth_user_id = collectors.collector_auth_user_id
+        AND daily.event_day >= least(site_clock.week_start, site_clock.month_start)
+      GROUP BY site_clock.site_id, collectors.collector_auth_user_id
+    )
+    SELECT readiness.all_ready AS "allReady",
+      collector_totals.site_id AS "siteId",
+      site_clock.name AS "siteName",
+      collector_totals.collector AS "authUserId",
+      ${staffMemberships.contactEmail} AS email,
+      collector_totals.today_count AS "todayCount",
+      collector_totals.today_net AS "todayNet",
+      collector_totals.today_reversed_count AS "todayReversedCount",
+      collector_totals.today_reversed_amount AS "todayReversedAmount",
+      collector_totals.week_count AS "weekCount",
+      collector_totals.week_net AS "weekNet",
+      collector_totals.week_reversed_count AS "weekReversedCount",
+      collector_totals.week_reversed_amount AS "weekReversedAmount",
+      collector_totals.month_count AS "monthCount",
+      collector_totals.month_net AS "monthNet",
+      collector_totals.month_reversed_count AS "monthReversedCount",
+      collector_totals.month_reversed_amount AS "monthReversedAmount"
+    FROM readiness
+    LEFT JOIN collector_totals ON true
+    LEFT JOIN site_clock ON site_clock.site_id = collector_totals.site_id
+    LEFT JOIN ${staffMemberships}
+      ON ${staffMemberships.organizationId} = ${scope.organizationId}
+      AND ${staffMemberships.authUserId} = collector_totals.collector
+      AND ${staffMemberships.revokedAt} IS NULL
+  `);
+  if (rows.length === 0 || rows.some((row) => row.allReady !== true)) return { ready: false, rows: [] };
+  const grains: SummaryGrain[] = [];
+  for (const row of rows) {
+    if (row.siteId === null) continue;
+    const grain = dashboardCashGrain(row);
+    if (grain === null) return { ready: false, rows: [] };
+    grains.push(grain);
+  }
+  return { ready: true, rows: grains };
+}
+
 function windowTotals(period: 'day' | 'week' | 'month', column: 'today' | 'week' | 'month') {
   const start = sql`date_trunc(${sql.raw(`'${period}'`)}, events.local_now)`;
   const received = sql`NOT events.reversed AND events.received_day >= ${start}`;
@@ -1068,6 +1221,28 @@ export class FinancialReadService {
       );
       await beforeRows?.();
     }
+    return this.readLegacySummary(tx, scope);
+  }
+
+  async readDashboardCashSummary(
+    tx: DatabaseTransaction,
+    scope: CustomerScope,
+    beforeExpensiveRead?: () => Promise<void>,
+  ) {
+    if (scope.role === 'owner') {
+      await runObservedDatabaseTransaction('staff_admin_scope_bind', async () =>
+        bindStaffAdminScope(tx, scope),
+      );
+      await beforeExpensiveRead?.();
+    }
+    const projection = await runObservedDatabaseTransaction('dashboard_cash_projection_rows', async () =>
+      dashboardCashProjectionRows(tx, scope),
+    );
+    if (!projection.ready) return this.readLegacySummary(tx, scope);
+    return summarize(projection.rows);
+  }
+
+  private async readLegacySummary(tx: DatabaseTransaction, scope: CustomerScope) {
     const rows = await runObservedDatabaseTransaction('payments_summary_rows', async () =>
       summaryRowCandidates[activeSummaryRowCandidate](tx, scope),
     );

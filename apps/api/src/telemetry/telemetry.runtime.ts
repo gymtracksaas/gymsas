@@ -36,6 +36,7 @@ export type DatabaseOperationName =
   | 'payments_ledger_page'
   | 'payments_ledger_collector_fallback'
   | 'payments_summary_rows'
+  | 'dashboard_cash_projection_rows'
   | 'cash_pin_policy'
   | 'cash_gate_selection'
   | 'cash_pin_lock'

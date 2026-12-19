@@ -1,7 +1,16 @@
 import { HttpException } from '@nestjs/common';
+import type { SQL } from 'drizzle-orm';
+import { PgDialect } from 'drizzle-orm/pg-core';
 import { describe, expect, it, vi } from 'vitest';
 
 import type { AuthenticatedUser } from '../auth/auth-user.js';
+import type { CustomerScope } from '../customer-domain/scope/customer-scope.js';
+import type { DatabaseTransaction } from '../database/database.service.js';
+import {
+  getActiveTelemetryRuntime,
+  setActiveTelemetryRuntime,
+  type DatabaseOperationName,
+} from '../telemetry/telemetry.runtime.js';
 import {
   CredentialGateReadException,
   CredentialGateService,
@@ -533,6 +542,264 @@ describe('cash summary authorization (issue 62)', () => {
     await expect(
       service.summary(user, otherOrganizationId),
     ).rejects.toMatchObject({ status: 403 });
+  });
+});
+
+describe('dashboard cash projection read', () => {
+  const summaryRollout = new RbacRolloutState(['payments.summary.read']);
+  const collectorId = '66666666-6666-4666-8666-666666666666';
+  const ownerScope: CustomerScope = {
+    organizationId,
+    role: 'owner',
+    siteIds: [],
+    organizationStatus: 'active',
+    permissions: new Set(),
+  };
+  const customSummaryScope: CustomerScope = {
+    organizationId,
+    role: 'custom',
+    siteIds: [siteId],
+    organizationStatus: 'active',
+    permissions: new Set<PermissionKey>(['payments.summary.read']),
+  };
+  const zeroBucket = () => ({ count: 0, netAmountMinor: '0', reversedCount: 0, reversedAmountMinor: '0' });
+
+  function projectionRow(overrides: Record<string, unknown> = {}) {
+    return {
+      allReady: true,
+      siteId,
+      siteName: 'Atlas One',
+      authUserId: collectorId,
+      email: 'collector@atlas.test',
+      todayCount: '2',
+      todayNet: '3500',
+      todayReversedCount: '1',
+      todayReversedAmount: '500',
+      weekCount: '2',
+      weekNet: '3500',
+      weekReversedCount: '1',
+      weekReversedAmount: '500',
+      monthCount: '2',
+      monthNet: '3500',
+      monthReversedCount: '1',
+      monthReversedAmount: '500',
+      ...overrides,
+    };
+  }
+
+  function legacyGrain(overrides: Record<string, unknown> = {}) {
+    const { allReady: _allReady, ...grain } = projectionRow(overrides);
+    return grain;
+  }
+
+  function projectionHarness(options: {
+    projection: unknown[];
+    legacy?: unknown[];
+    onStatement?: (kind: 'bind' | 'projection' | 'legacy' | 'other') => void;
+  }) {
+    const dialect = new PgDialect();
+    const statements: Array<{ kind: 'bind' | 'projection' | 'legacy' | 'other'; sql: string; params: unknown[] }> = [];
+    const tx = {
+      execute: async (query: SQL) => {
+        const parsed = dialect.sqlToQuery(query);
+        const kind = /dashboard_cash_collectors/.test(parsed.sql)
+          ? 'projection'
+          : /set_config\('gymtrack\.staff_admin_organization_id'/.test(parsed.sql)
+            ? 'bind'
+            : /collector_groups/.test(parsed.sql)
+              ? 'legacy'
+              : 'other';
+        statements.push({ kind, ...parsed });
+        options.onStatement?.(kind);
+        if (kind === 'projection') return options.projection;
+        if (kind === 'legacy') {
+          if (options.legacy === undefined) throw new Error('Unexpected legacy summary query');
+          return options.legacy;
+        }
+        return [];
+      },
+    } as unknown as DatabaseTransaction;
+    return { tx, statements };
+  }
+
+  async function observe<T>(work: () => Promise<T>) {
+    const operations: DatabaseOperationName[] = [];
+    const previous = getActiveTelemetryRuntime();
+    setActiveTelemetryRuntime({
+      reportUnexpectedError: () => undefined,
+      traceDatabaseOperation: async (operation, run) => {
+        operations.push(operation);
+        return run(() => undefined);
+      },
+    });
+    try {
+      return { result: await work(), operations };
+    } finally {
+      setActiveTelemetryRuntime(previous);
+    }
+  }
+
+  it('binds the Owner, rearms the budget, then reads the ready projection once', async () => {
+    const events: string[] = [];
+    const { tx, statements } = projectionHarness({
+      projection: [projectionRow()],
+      onStatement: (kind) => events.push(kind),
+    });
+    const { service } = readService(legacyFixture('owner'), summaryRollout);
+    const rearm = vi.fn(async () => {
+      events.push('rearm');
+    });
+
+    const { result, operations } = await observe(() =>
+      service.readDashboardCashSummary(tx, ownerScope, rearm),
+    );
+
+    expect(operations).toEqual(['staff_admin_scope_bind', 'dashboard_cash_projection_rows']);
+    expect(events).toEqual(['bind', 'rearm', 'projection']);
+    expect(statements.map((statement) => statement.kind)).toEqual(['bind', 'projection']);
+    expect(rearm).toHaveBeenCalledOnce();
+    expect(result).toMatchObject({
+      currency: 'MAD',
+      today: { count: 2, netAmountMinor: '3500', reversedCount: 1, reversedAmountMinor: '500' },
+      week: { count: 2, netAmountMinor: '3500', reversedCount: 1, reversedAmountMinor: '500' },
+      month: { count: 2, netAmountMinor: '3500', reversedCount: 1, reversedAmountMinor: '500' },
+      sites: [{ siteId, siteName: 'Atlas One' }],
+      assistants: [{ authUserId: collectorId, email: 'collector@atlas.test' }],
+    });
+    const projectionSql = statements[1]?.sql ?? '';
+    expect(projectionSql).toContain('app.dashboard_cash_collectors');
+    expect(projectionSql).toContain('app.dashboard_cash_daily');
+    expect(projectionSql).toContain('app.dashboard_cash_site_state');
+    expect(projectionSql).toContain('least(site_clock.week_start, site_clock.month_start)');
+    expect(projectionSql).not.toMatch(/\bapp\.payments\b/);
+    expect(projectionSql).not.toContain('app.payment_reversals');
+    expect(projectionSql).not.toContain('collector_groups');
+  });
+
+  it('skips Owner binding and rearm for a site-scoped custom summary role', async () => {
+    const { tx, statements } = projectionHarness({ projection: [projectionRow()] });
+    const { service } = readService(customFixture(['payments.summary.read'], [siteId]), summaryRollout);
+    const rearm = vi.fn();
+
+    const { result, operations } = await observe(() =>
+      service.readDashboardCashSummary(tx, customSummaryScope, rearm),
+    );
+
+    expect(operations).toEqual(['dashboard_cash_projection_rows']);
+    expect(rearm).not.toHaveBeenCalled();
+    expect(statements.map((statement) => statement.kind)).toEqual(['projection']);
+    expect(statements[0]?.params).toContain(siteId);
+    expect(result).toMatchObject({ currency: 'MAD', sites: [{ siteId }] });
+  });
+
+  it('falls back to legacy summary rows in the same call when a visible site is unready', async () => {
+    const events: string[] = [];
+    const { tx, statements } = projectionHarness({
+      projection: [projectionRow({ allReady: false })],
+      legacy: [legacyGrain({ todayCount: '1', todayNet: '900', weekCount: '1', weekNet: '900', monthCount: '1', monthNet: '900', todayReversedCount: '0', todayReversedAmount: '0', weekReversedCount: '0', weekReversedAmount: '0', monthReversedCount: '0', monthReversedAmount: '0' })],
+      onStatement: (kind) => events.push(kind),
+    });
+    const { service } = readService(legacyFixture('owner'), summaryRollout);
+    const rearm = vi.fn(async () => {
+      events.push('rearm');
+    });
+
+    const { result, operations } = await observe(() =>
+      service.readDashboardCashSummary(tx, ownerScope, rearm),
+    );
+
+    expect(operations).toEqual([
+      'staff_admin_scope_bind',
+      'dashboard_cash_projection_rows',
+      'payments_summary_rows',
+    ]);
+    expect(events).toEqual(['bind', 'rearm', 'projection', 'legacy']);
+    expect(statements.map((statement) => statement.kind)).toEqual(['bind', 'projection', 'legacy']);
+    expect(rearm).toHaveBeenCalledOnce();
+    expect(result).toMatchObject({
+      currency: 'MAD',
+      today: { count: 1, netAmountMinor: '900', reversedCount: 0, reversedAmountMinor: '0' },
+    });
+  });
+
+  it('fails closed to legacy rows when the projection result is missing or malformed', async () => {
+    for (const projection of [[], [projectionRow({ todayNet: null })]]) {
+      const { tx, statements } = projectionHarness({
+        projection,
+        legacy: [legacyGrain({ todayCount: '0', todayNet: '0', weekCount: '0', weekNet: '0', monthCount: '0', monthNet: '0', todayReversedCount: '0', todayReversedAmount: '0', weekReversedCount: '0', weekReversedAmount: '0', monthReversedCount: '0', monthReversedAmount: '0' })],
+      });
+      const { service } = readService(legacyFixture('owner'), summaryRollout);
+
+      const { operations } = await observe(() => service.readDashboardCashSummary(tx, ownerScope));
+
+      expect(operations).toEqual([
+        'staff_admin_scope_bind',
+        'dashboard_cash_projection_rows',
+        'payments_summary_rows',
+      ]);
+      expect(statements.map((statement) => statement.kind)).toEqual(['bind', 'projection', 'legacy']);
+    }
+  });
+
+  it('returns an empty summary without legacy fallback when the ready projection has no collector groups', async () => {
+    const { tx, statements } = projectionHarness({
+      projection: [
+        {
+          allReady: true,
+          siteId: null,
+          siteName: null,
+          authUserId: null,
+          email: null,
+          todayCount: null,
+          todayNet: null,
+          todayReversedCount: null,
+          todayReversedAmount: null,
+          weekCount: null,
+          weekNet: null,
+          weekReversedCount: null,
+          weekReversedAmount: null,
+          monthCount: null,
+          monthNet: null,
+          monthReversedCount: null,
+          monthReversedAmount: null,
+        },
+      ],
+    });
+    const { service } = readService(legacyFixture('owner'), summaryRollout);
+
+    const { result, operations } = await observe(() => service.readDashboardCashSummary(tx, ownerScope));
+
+    expect(operations).toEqual(['staff_admin_scope_bind', 'dashboard_cash_projection_rows']);
+    expect(statements.map((statement) => statement.kind)).toEqual(['bind', 'projection']);
+    expect(result).toEqual({
+      currency: 'MAD',
+      today: zeroBucket(),
+      week: zeroBucket(),
+      month: zeroBucket(),
+      sites: [],
+      assistants: [],
+    });
+  });
+
+  it('keeps legacy readSummary on the legacy rows query with the same Owner bind and rearm', async () => {
+    const events: string[] = [];
+    const { tx, statements } = projectionHarness({
+      projection: [projectionRow()],
+      legacy: [],
+      onStatement: (kind) => events.push(kind),
+    });
+    const { service } = readService(legacyFixture('owner'), summaryRollout);
+
+    const { result, operations } = await observe(() =>
+      service.readSummary(tx, ownerScope, async () => {
+        events.push('rearm');
+      }),
+    );
+
+    expect(operations).toEqual(['staff_admin_scope_bind', 'payments_summary_rows']);
+    expect(events).toEqual(['bind', 'rearm', 'legacy']);
+    expect(statements.map((statement) => statement.kind)).toEqual(['bind', 'legacy']);
+    expect(result).toMatchObject({ currency: 'MAD', sites: [], assistants: [] });
   });
 });
 

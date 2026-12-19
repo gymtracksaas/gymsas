@@ -598,15 +598,15 @@ describe('dashboard overview', () => {
 
   async function expectHealthyNextRequest(initial: Awaited<ReturnType<typeof runtimeState>>) {
     const financial = app.get(FinancialReadService);
-    const readSummary = financial.readSummary.bind(financial);
-    const seen = vi.spyOn(financial, 'readSummary').mockImplementationOnce(async (tx, scope) => {
+    const readDashboardCashSummary = financial.readDashboardCashSummary.bind(financial);
+    const seen = vi.spyOn(financial, 'readDashboardCashSummary').mockImplementationOnce(async (tx, scope) => {
       const [state] = await tx.execute(sql`
         SELECT pg_backend_pid() AS pid,
           current_setting('gymtrack.auth_user_id') AS identity,
           current_setting('statement_timeout') AS statement
       `);
       expect(state).toEqual({ pid: initial.pid, identity: uForeign, statement: '5s' });
-      return readSummary(tx, scope);
+      return readDashboardCashSummary(tx, scope);
     });
     try {
       const next = await api(app, 'foreign', rif).get('/dashboard-overview').expect(200);
@@ -726,7 +726,7 @@ describe('dashboard overview', () => {
     async (outcome) => {
       const initial = await runtimeState();
       const deadlines = vi.spyOn(app.get(MembershipDeadlinesService), 'readPage');
-      const summary = vi.spyOn(app.get(FinancialReadService), 'readSummary');
+      const summary = vi.spyOn(app.get(FinancialReadService), 'readDashboardCashSummary');
       const timeout = AbortSignal.timeout.bind(AbortSignal);
       const timeouts = vi.spyOn(AbortSignal, 'timeout').mockImplementation((ms) =>
         timeout(outcome === 'deadline' && ms === 8_000 ? 2_000 : ms),
@@ -851,7 +851,7 @@ describe('dashboard overview', () => {
   it.each(['manager', 'deadlines', 'collectOnly'])(
     'returns no revenue and skips the financial query for %s',
     async (principal) => {
-      const cash = vi.spyOn(app.get(FinancialReadService), 'readSummary');
+      const cash = vi.spyOn(app.get(FinancialReadService), 'readDashboardCashSummary');
       const deadlines = vi.spyOn(app.get(MembershipDeadlinesService), 'readPage');
       try {
         const overview = await api(app, principal).get('/dashboard-overview').expect(200);
@@ -889,7 +889,7 @@ describe('dashboard overview', () => {
         return readPage(tx, ...rest);
       });
     const cashTimeout = vi.fn();
-    const summary = vi.spyOn(app.get(FinancialReadService), 'readSummary').mockImplementationOnce(async (tx) => {
+    const summary = vi.spyOn(app.get(FinancialReadService), 'readDashboardCashSummary').mockImplementationOnce(async (tx) => {
       const [settings] = await tx.execute<{ statement: string }>(sql`SELECT current_setting('statement_timeout') AS statement`);
       cashTimeout(Number.parseInt(settings?.statement ?? '', 10));
       await tx.execute(sql`SELECT pg_sleep(10)`);
@@ -929,8 +929,8 @@ describe('dashboard overview', () => {
     const statements: string[] = [];
     let rowsTimeout: string | undefined;
     const financial = app.get(FinancialReadService);
-    const readSummary = financial.readSummary.bind(financial);
-    const summary = vi.spyOn(financial, 'readSummary').mockImplementationOnce(async (tx, scope, beforeRows) => {
+    const readDashboardCashSummary = financial.readDashboardCashSummary.bind(financial);
+    const summary = vi.spyOn(financial, 'readDashboardCashSummary').mockImplementationOnce(async (tx, scope, beforeRows) => {
       const observed = new Proxy(tx, {
         get(target, key, receiver) {
           if (key !== 'execute') return Reflect.get(target, key, receiver);
@@ -943,7 +943,7 @@ describe('dashboard overview', () => {
           };
         },
       });
-      const result = await readSummary(observed, scope, async () => {
+      const result = await readDashboardCashSummary(observed, scope, async () => {
         const pending = beforeRows?.();
         if (cancel) deadline.abort(new DOMException('Dashboard deadline', 'TimeoutError'));
         clock += rearmMs;

@@ -27,7 +27,7 @@ import {
   type Verdict,
 } from './dashboard-outcome.js';
 import type { WorkloadName } from './perf-config.js';
-import { seedAuthorizationPayments } from './perf-seed.js';
+import { rebuildDashboardCashProjection, seedAuthorizationPayments } from './perf-seed.js';
 import { deterministicId, roundMs, summary } from './perf-stats.js';
 
 type Admin = CustomerPostgresHarness['admin'];
@@ -306,6 +306,7 @@ export async function seedDashboardActors(admin: Admin, anchor: Date, guardClock
       FROM perf_rif WHERE n = 3`;
   });
   await seedAuthorizationPayments(admin, guardClock);
+  await rebuildDashboardCashProjection(admin);
 }
 
 function observedDatabase(database: DatabaseService): DatabaseService {
@@ -766,9 +767,9 @@ function difference(before: Map<string, Counter>, after: Map<string, Counter>): 
   return changed;
 }
 
-const controlStatement = /^\s*(begin|commit|rollback|savepoint|release|set|show)\b/i;
+const controlStatement = /^\s*(?:begin|commit|rollback|savepoint|release savepoint)\b/i;
 
-function describeStatements(changed: Map<string, Counter>, runs: number, exclude?: Map<string, Counter>) {
+export function describeStatements(changed: Map<string, Counter>, runs: number, exclude?: Map<string, Counter>) {
   const counted = [...changed].filter(([queryid, counter]) => !controlStatement.test(counter.label) && !exclude?.has(queryid));
   return {
     observed_per_run: roundMs(counted.reduce((sum, [, counter]) => sum + counter.calls, 0) / runs),
@@ -802,7 +803,7 @@ async function isolatedRequest(database: DatabaseService, actor: Actor, section:
     const scope = await resolveScope(tx, actor.user.id, actor.organization);
     if (section === 'upcoming') await tx.transaction((inner) => deadlines.readPage(inner, scope, { view: 'upcoming' }, { limit: 6, offset: 0 }));
     if (section === 'expired') await tx.transaction((inner) => deadlines.readPage(inner, scope, { view: 'expired' }, { limit: 6, offset: 0 }));
-    if (section === 'summary') await tx.transaction((inner) => financial.readSummary(inner, scope));
+    if (section === 'summary') await tx.transaction((inner) => financial.readDashboardCashSummary(inner, scope));
   }, { acquisitionTimeoutMs: 2_000, statementTimeoutMs: 5_000, lockTimeoutMs: 2_000, signal: new AbortController().signal }));
   return probe.statements;
 }

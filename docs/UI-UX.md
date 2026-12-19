@@ -68,7 +68,10 @@ The Platform Admin organization detail offers **Créer un compte propriétaire**
   After one context request, the browser checks for a pending invitation again
   before requesting the dashboard overview. The workspace navigation, shortcuts,
   and member search render while the overview streams authorized sections. Both
-  deadline sections can finish while cash is loading. Each section has its own
+  deadline sections can finish while cash is loading. The two deadline
+  previews render before the cash breakdown, and their loading skeletons match
+  the final card geometry so late data does not move the search or actions.
+  Each section has its own
   loading and failure state. During
   a context outage, the outage screen still detects invitations if credential
   onboarding confirms access is ungated.

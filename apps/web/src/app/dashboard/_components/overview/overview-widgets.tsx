@@ -16,16 +16,16 @@ export const DASHBOARD_LINK_CLASS =
 
 const DASHBOARD_LIST_NOTICE = "This list is temporarily unavailable. Try again from the dashboard.";
 
-export function dashboardWidgetLayout(cash: ReactNode, upcoming: ReactNode, expired: ReactNode) {
+export function dashboardWidgetLayout(upcoming: ReactNode, expired: ReactNode, cash: ReactNode) {
   return (
     <>
-      {cash}
       {upcoming || expired ? (
         <div className="grid gap-4 lg:grid-cols-2 lg:items-start">
           {upcoming}
           {expired}
         </div>
       ) : null}
+      {cash}
     </>
   );
 }
@@ -41,11 +41,6 @@ export function dashboardWidgets({ organizationId, identityId, showCash, showDea
   if (!showCash && !showDeadlines) return null;
   const overview = started ?? loadDashboardOverview(organizationId, identityId, { showCash, showDeadlines });
   return dashboardWidgetLayout(
-    showCash ? (
-      <Suspense fallback={<CashWidgetSkeleton />}>
-        <CashWidget ledgerHref={ledgerHref} overview={overview} />
-      </Suspense>
-    ) : null,
     showDeadlines ? (
       <Suspense fallback={<WidgetSkeleton title="Expiring soon" />}>
         <DeadlineWidget organizationId={organizationId} overview={overview} view="upcoming" />
@@ -56,20 +51,28 @@ export function dashboardWidgets({ organizationId, identityId, showCash, showDea
         <DeadlineWidget organizationId={organizationId} overview={overview} view="expired" />
       </Suspense>
     ) : null,
+    showCash ? (
+      <Suspense fallback={<CashWidgetSkeleton />}>
+        <CashWidget ledgerHref={ledgerHref} overview={overview} />
+      </Suspense>
+    ) : null,
   );
 }
 
 export function CashWidgetSkeleton() {
   return (
     <section aria-label="Cash overview" aria-busy="true" className="flex flex-col gap-3">
-      <h2 className="text-base font-semibold">Cash overview</h2>
+      <div className="flex min-w-0 flex-wrap items-center justify-between gap-2">
+        <h2 className="text-base font-semibold">Cash overview</h2>
+        <Skeleton className="h-11 w-36" />
+      </div>
       <p className="sr-only" role="status">Loading cash overview</p>
       <div className="grid gap-3 sm:grid-cols-3">
         {["Today", "This week", "This month"].map((title) => (
-          <Card aria-hidden="true" className="gap-2 rounded-2xl p-4" key={title}>
+          <Card aria-hidden="true" className="gap-1.5 rounded-2xl p-4" key={title}>
             <span className="text-[11px] font-semibold tracking-[0.1em] text-muted-foreground uppercase">{title}</span>
-            <Skeleton className="h-7 w-28" />
-            <Skeleton className="h-4 w-20" />
+            <Skeleton className="h-8 w-28" />
+            <Skeleton className="h-5 w-20" />
           </Card>
         ))}
       </div>
@@ -77,8 +80,14 @@ export function CashWidgetSkeleton() {
         {["By site", "By assistant"].map((title) => (
           <Card aria-hidden="true" className="gap-2 rounded-2xl p-5" key={title}>
             <span className="text-[11px] font-semibold tracking-[0.1em] text-muted-foreground uppercase">{title}</span>
-            <Skeleton className="h-4 w-full" />
-            <Skeleton className="h-4 w-2/3" />
+            <div className="flex flex-col gap-2.5">
+              {[0, 1].map((index) => (
+                <div className="flex min-w-0 items-baseline justify-between gap-4 py-1.5" key={index}>
+                  <Skeleton className="h-4 w-24 max-w-full" />
+                  <Skeleton className="h-4 w-40 max-w-full" />
+                </div>
+              ))}
+            </div>
           </Card>
         ))}
       </div>
@@ -89,8 +98,25 @@ export function CashWidgetSkeleton() {
 export function WidgetSkeleton({ title }: { title: string }) {
   return (
     <section aria-label={title} aria-busy="true" className="flex flex-col gap-3">
-      <h2 className="text-base font-semibold">{title}</h2>
-      <Skeleton className="h-20 rounded-2xl" />
+      <div className="flex min-w-0 flex-wrap items-center justify-between gap-2">
+        <h2 className="text-base font-semibold">{title}</h2>
+        <Skeleton className="h-11 w-14" />
+      </div>
+      <div className="flex flex-col gap-2">
+        {[0, 1].map((index) => (
+          <div className="flex min-w-0 flex-col gap-2 rounded-xl border border-border bg-background px-3.5 py-3" key={index}>
+            <div className="flex min-w-0 flex-wrap items-baseline justify-between gap-x-4 gap-y-1">
+              <Skeleton className="h-4 w-32 max-w-full" />
+              <Skeleton className="h-4 w-20" />
+            </div>
+            <Skeleton className="h-3 w-56 max-w-full" />
+            <div className="flex min-w-0 flex-wrap items-center gap-2">
+              <Skeleton className="h-9 w-24 rounded-lg" />
+              <Skeleton className="h-9 w-28 rounded-lg" />
+            </div>
+          </div>
+        ))}
+      </div>
     </section>
   );
 }

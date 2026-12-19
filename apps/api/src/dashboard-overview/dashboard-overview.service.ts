@@ -15,7 +15,7 @@ import {
   deadlinePermission,
   MembershipDeadlinesService,
 } from '../membership-deadlines/membership-deadlines.service.js';
-import { firstVisibleMembership, visibleMembershipCount } from '../me/me.service.js';
+import { visibleMembershipEntrySummary } from '../me/me.service.js';
 import { cashSummaryPermission, FinancialReadService } from '../payments/financial-read.service.js';
 import { platformAdminEligibility } from '../platform-admin/platform-admin.service.js';
 import { isDatabaseTimeout, recordRequestMetric, runObservedDatabaseTransaction } from '../telemetry/telemetry.database.js';
@@ -36,6 +36,13 @@ type DashboardEntryRow = {
   platformAdmin: boolean;
   organizationCount: number;
   first: { id: string; status: string; role: string | null } | null;
+};
+type DashboardEntryProjection = {
+  platformAdmin: boolean;
+  memberships: {
+    organizationCount: number;
+    first: { id: string; status: string; role: string | null } | null;
+  } | null;
 };
 
 export type DeadlineReadStrategy = 'sequential' | 'pipelined';
@@ -102,7 +109,7 @@ export class DashboardOverviewService {
         delivery.push({ expired: expired ?? null });
       }
       if (canReadCash) {
-        const summary = await readSection(tx, signal, deadline, timeout, 'dashboard_cash_summary', (section, beforeExpensiveRead) => this.financial.readSummary(section, scope, beforeExpensiveRead));
+        const summary = await readSection(tx, signal, deadline, timeout, 'dashboard_cash_summary', (section, beforeExpensiveRead) => this.financial.readDashboardCashSummary(section, scope, beforeExpensiveRead));
         return { summary: summary ?? null };
       }
     }, {
@@ -134,13 +141,16 @@ async function resolveDashboardEntry(
   user: AuthenticatedUser,
   rollout: RbacRolloutState,
 ): Promise<DashboardEntry> {
-  const [row] = await runObservedDatabaseTransaction('dashboard_entry', () => tx.execute<DashboardEntryRow>(sql`
+  const [row] = await runObservedDatabaseTransaction('dashboard_entry', () => tx.execute<DashboardEntryProjection>(sql`
     SELECT ${platformAdminEligibility(user.id)} AS "platformAdmin",
-      ${visibleMembershipCount(user.id, rollout)} AS "organizationCount",
-      ${firstVisibleMembership(user.id, rollout)} AS first
+      ${visibleMembershipEntrySummary(user.id, rollout)} AS memberships
   `));
   if (!row) throw new Error('Missing dashboard entry projection');
-  return dashboardEntryDecision(row);
+  return dashboardEntryDecision({
+    platformAdmin: row.platformAdmin === true,
+    organizationCount: Number(row.memberships?.organizationCount) || 0,
+    first: row.memberships?.first ?? null,
+  });
 }
 
 export function dashboardEntryDecision(row: DashboardEntryRow): DashboardEntry {

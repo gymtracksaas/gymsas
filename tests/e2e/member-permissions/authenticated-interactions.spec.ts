@@ -25,6 +25,7 @@ type ApiTraffic = {
   holdContext?: { received: () => void; release: Promise<void> };
   holdNextStaff?: { received: () => void; disconnected: () => void };
   holdLedgerRows?: { workspace: () => void; release: Promise<void>; truncate?: boolean };
+  holdOverviewCash?: { deadlines: () => void; release: Promise<void> };
   requests: Map<string, number>;
   upstreamStatuses: Map<string, number[]>;
 };
@@ -77,6 +78,45 @@ const test = baseTest.extend<{}, { traffic: ApiTraffic; acceptance: MemberAccept
             outgoing.flushHeaders();
             response.pipe(outgoing);
           };
+          const holdCash = path === watchedPaths.overview && response.statusCode === 200 ? traffic.holdOverviewCash : undefined;
+          if (holdCash) {
+            delete traffic.holdOverviewCash;
+            outgoing.writeHead(response.statusCode ?? 502, response.headers);
+            void (async () => {
+              let held = false;
+              let pending = "";
+              let tail = "";
+              response.setEncoding("utf8");
+              for await (const chunk of response) {
+                pending += chunk;
+                const lines = pending.split("\n");
+                pending = lines.pop() ?? "";
+                for (const line of lines) {
+                  if (!line) continue;
+                  if (!held && isOverviewSummaryLine(line)) {
+                    held = true;
+                    holdCash.deadlines();
+                  }
+                  if (held) tail += line + "\n";
+                  else outgoing.write(line + "\n");
+                }
+              }
+              if (pending) {
+                if (!held && isOverviewSummaryLine(pending)) {
+                  held = true;
+                  holdCash.deadlines();
+                }
+                if (held) tail += pending;
+                else outgoing.write(pending);
+              }
+              if (!held) holdCash.deadlines();
+              await holdCash.release;
+              if (outgoing.destroyed) return;
+              outgoing.write(tail);
+              outgoing.end();
+            })().catch(() => outgoing.destroy());
+            return;
+          }
           const holdRows = path === watchedPaths.ledger && response.statusCode === 200 ? traffic.holdLedgerRows : undefined;
           if (holdRows) {
             delete traffic.holdLedgerRows;
@@ -146,6 +186,15 @@ const test = baseTest.extend<{}, { traffic: ApiTraffic; acceptance: MemberAccept
     { scope: "worker", auto: true, timeout: 300_000 },
   ],
 });
+
+function isOverviewSummaryLine(line: string): boolean {
+  try {
+    const value: unknown = JSON.parse(line);
+    return Boolean(value && typeof value === "object" && "summary" in value);
+  } catch {
+    return false;
+  }
+}
 
 async function replaceAccessToken(context: BrowserContext, accessToken: string) {
   const cookies = (await context.cookies()).filter(cookie => /^sb-.+-auth-token(?:\.\d+)?$/.test(cookie.name));
@@ -386,10 +435,10 @@ test("both deadline cards render during Owner login while cash is blocked", asyn
     record();
   });
   try {
-    lock.stdin.write("BEGIN; LOCK TABLE app.payments IN ACCESS EXCLUSIVE MODE; SELECT 1;\n");
+    lock.stdin.write("BEGIN; LOCK TABLE app.dashboard_cash_daily IN ACCESS EXCLUSIVE MODE; SELECT 1;\n");
     await Promise.race([
       once(lock.stdout, "data"),
-      closed.then(() => { throw new Error("Could not acquire the disposable payments lock"); }),
+      closed.then(() => { throw new Error("Could not acquire the disposable dashboard cash lock"); }),
     ]);
 
     await signIn(page, JOURNEY_FIXTURES.owner);
@@ -414,6 +463,62 @@ test("both deadline cards render during Owner login while cash is blocked", asyn
   await page.reload();
   await expect(page.getByRole("heading", { name: "Cash overview" })).toBeVisible();
   await expect(page.getByRole("link", { name: "Open the cash ledger" })).toBeVisible();
+});
+
+test("dashboard keeps search focus and actions usable while deadline previews precede a delayed cash section", async ({ page, traffic }) => {
+  const owner = JOURNEY_FIXTURES.owner;
+  const overviewBefore = traffic.count(watchedPaths.overview);
+  const deadlines = streamGate();
+  const releaseCash = streamGate();
+  traffic.holdOverviewCash = {
+    deadlines: () => deadlines.resolve(),
+    release: releaseCash.promise,
+  };
+  const documents: string[] = [];
+  const onRequest = (request: import("@playwright/test").Request) => {
+    if (request.isNavigationRequest() && request.frame() === page.mainFrame()) documents.push(new URL(request.url()).pathname);
+  };
+  page.on("request", onRequest);
+  try {
+    await signIn(page, owner);
+    await deadlines.promise;
+    await expect(page).toHaveURL(url => url.pathname === "/dashboard" && url.searchParams.get("organization") === owner.organizationId);
+    for (const title of ["Expiring soon", "Expired"]) {
+      const deadline = page.getByRole("region", { name: title, exact: true });
+      await expect(deadline.getByRole("link", { name: "View all" })).toBeVisible();
+    }
+    const cash = page.getByRole("region", { name: "Cash overview" });
+    await expect(cash).toHaveAttribute("aria-busy", "true");
+    await expect(cash.getByRole("status")).toHaveText("Loading cash overview");
+    expect(await page.evaluate(() => {
+      const expired = document.querySelector("#expired-deadlines-heading");
+      const cashSection = document.querySelector('section[aria-label="Cash overview"]');
+      return Boolean(expired && cashSection && (expired.compareDocumentPosition(cashSection) & Node.DOCUMENT_POSITION_FOLLOWING));
+    }), "deadline previews precede the cash section").toBe(true);
+
+    const search = page.getByRole("searchbox", { name: "Find a member" });
+    await expect(search).toBeVisible();
+    await search.focus();
+    await expect(search).toBeFocused();
+    await search.fill("streaming-search-probe");
+    await expect(search).toBeFocused();
+    await expect(search).toHaveValue("streaming-search-probe");
+
+    const primary = page.getByRole("link", { name: "New member & cash", exact: true });
+    await expect(primary).toBeVisible();
+    await expect(primary).toHaveAttribute("href", `/dashboard/members/register?organization=${owner.organizationId}`);
+    expect(traffic.count(watchedPaths.overview) - overviewBefore, "the dashboard opens one overview").toBe(1);
+    expect(documents.filter(path => path === "/dashboard"), "the canonical dashboard adds no second document").toHaveLength(1);
+
+    await search.press("Enter");
+    await expect(page).toHaveURL(url => url.pathname === "/dashboard/members" && url.searchParams.get("q") === "streaming-search-probe");
+    await expect(page.getByLabel("Search members", { exact: true })).toHaveValue("streaming-search-probe");
+    expect(traffic.count(watchedPaths.overview) - overviewBefore, "searching opens no second overview").toBe(1);
+  } finally {
+    releaseCash.resolve();
+    delete traffic.holdOverviewCash;
+    page.off("request", onRequest);
+  }
 });
 
 test("direct login during an overview outage keeps workspace access closed without a context retry", async ({ page, traffic }) => {

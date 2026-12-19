@@ -213,6 +213,21 @@ describe('GET /dashboard-overview?entry=login', () => {
     await authorized('manager', '/dashboard-overview', atlas).expect(200);
   });
 
+  it('reuses the lightweight request, workspace and section timing operations', async () => {
+    const { result, operations } = await recordOperations(() =>
+      authorized('owner', '/dashboard-overview', atlas).expect(200));
+    expect(Object.keys(lines(result.text)[0]!)).toEqual(['workspace']);
+    expect(operations).toEqual(expect.arrayContaining([
+      'identity_read',
+      'customer_workspace',
+      'dashboard_upcoming',
+      'dashboard_expired',
+      'dashboard_cash_summary',
+    ]));
+    expect(operations.filter((operation) => operation === 'customer_workspace')).toHaveLength(1);
+    expect(operations.indexOf('customer_workspace')).toBeLessThan(operations.indexOf('dashboard_upcoming'));
+  });
+
   it('keeps refusing a foreign organization on the explicit path', async () => {
     const response = await authorized('owner', '/dashboard-overview', rif).expect(403);
     expect(response.body).toMatchObject({ code: 'FORBIDDEN' });

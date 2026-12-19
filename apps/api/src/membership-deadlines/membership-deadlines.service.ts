@@ -124,6 +124,105 @@ function deadlineRows(tx: DatabaseTransaction, scope: CustomerScope, filters: De
     .$dynamic();
 }
 
+function deadlinePreviewRows(
+  tx: DatabaseTransaction,
+  scope: CustomerScope,
+  filters: DeadlineFilters,
+  rbacRollout: RbacRolloutState,
+  page: Pagination,
+) {
+  const today = sql`(now() AT TIME ZONE ${sites.timezone})::date`;
+  const utcDay = sql`(now() AT TIME ZONE 'UTC')::date`;
+  const planEffective = isCustomerPermissionEffective(
+    scope,
+    { resource: 'membership-plans', permission: 'plans.read' },
+    rbacRollout,
+  );
+  const periodEffective = isCustomerPermissionEffective(
+    scope,
+    { resource: 'memberships', permission: 'periods.read' },
+    rbacRollout,
+  );
+  const expired = filters.view === 'expired';
+  const direction = expired ? sql`DESC` : sql`ASC`;
+  const eligibility = expired
+    ? expiredWithoutSuccessor()
+    : and(
+      eq(memberships.status, 'active'),
+      sql`${memberships.endDate} BETWEEN ${utcDay} AND ${utcDay} + 8`,
+      gt(memberships.endDate, today),
+      lte(memberships.endDate, sql`${today} + 7`),
+    );
+  const periodJoin = periodEffective
+    ? and(
+      eq(membershipPeriods.organizationId, memberships.organizationId),
+      eq(membershipPeriods.membershipId, memberships.id),
+      ne(membershipPeriods.status, 'cancelled'),
+      lte(membershipPeriods.startsOn, memberships.endDate),
+      gt(membershipPeriods.endsOnExclusive, memberships.endDate),
+    )
+    : sql`false`;
+  const outerPlanJoin = planEffective
+    ? sql`${membershipPlans.organizationId} = page.organization_id
+        AND ${membershipPlans.id} = page.membership_plan_id`
+    : sql`false`;
+
+  return tx.execute<DeadlineRow>(sql`
+    WITH page AS MATERIALIZED (
+      SELECT
+        ${memberships.id} AS membership_id,
+        ${memberships.organizationId} AS organization_id,
+        ${memberships.siteId} AS site_id,
+        ${memberships.customerId} AS customer_id,
+        ${memberships.membershipPlanId} AS membership_plan_id,
+        ${memberships.endDate} AS date,
+        ${sites.name} AS site_name,
+        ${sites.timezone} AS site_timezone,
+        ${membershipPeriods.id} AS period_id,
+        ${membershipPeriods.status} AS period_status,
+        ${membershipPeriods.dueDate} AS period_due_date
+      FROM app.memberships
+      JOIN app.sites ON ${sites.organizationId} = ${memberships.organizationId}
+        AND ${sites.id} = ${memberships.siteId}
+      LEFT JOIN app.membership_periods ON ${periodJoin}
+      WHERE ${and(
+        customerPredicate(scope, memberships),
+        filters.siteId ? eq(memberships.siteId, filters.siteId) : undefined,
+        eligibility,
+      )}
+      ORDER BY ${memberships.endDate} ${direction}, ${memberships.id} ${direction}, ${membershipPeriods.id} ASC
+      LIMIT ${page.limit + 1} OFFSET ${page.offset}
+    )
+    SELECT
+      page.membership_id AS "membershipId",
+      page.period_id AS "periodId",
+      ${customers.firstName} || ' ' || ${customers.lastName} AS name,
+      'GT-' || lpad(${customers.memberNumber}::text, greatest(6, length(${customers.memberNumber}::text)), '0') AS "memberNumber",
+      ${customers.phone} AS phone,
+      page.site_name AS site,
+      ${membershipPlans.name} AS plan,
+      page.membership_plan_id AS "planId",
+      page.date::text AS date,
+      CASE WHEN page.period_id IS NULL THEN 'review' ELSE
+        CASE
+          WHEN page.period_status = 'cancelled' THEN 'cancelled'
+          WHEN page.period_status = 'exempt' THEN 'exempt'
+          WHEN ${periodSettlements.id} IS NOT NULL THEN 'paid'
+          WHEN page.period_due_date < (now() AT TIME ZONE page.site_timezone)::date THEN 'overdue'
+          ELSE 'unpaid'
+        END
+      END AS "paymentState"
+    FROM page
+    JOIN app.customers ON ${customers.organizationId} = page.organization_id
+      AND ${customers.siteId} = page.site_id
+      AND ${customers.id} = page.customer_id
+    LEFT JOIN app.membership_plans ON ${outerPlanJoin}
+    LEFT JOIN app.period_settlements ON ${periodSettlements.organizationId} = page.organization_id
+      AND ${periodSettlements.membershipPeriodId} = page.period_id
+    ORDER BY page.date ${direction}, page.membership_id ${direction}, page.period_id ASC
+  `);
+}
+
 export const DEADLINE_EXPORT_MAX_ROWS = 60_000;
 
 export async function boundedDeadlineExport(fetchBatch: () => Promise<CsvRow[]>) {
@@ -184,7 +283,9 @@ export class MembershipDeadlinesService {
       throw new CustomerDomainError('FORBIDDEN');
     }
     const items: DeadlineRow[] = await runObservedDatabaseTransaction('membership_deadline_rows', async () =>
-      deadlineRows(tx, scope, filters, this.rbacRollout).limit(page.limit + 1).offset(page.offset));
+      filters.view === 'expired' || filters.view === 'upcoming'
+        ? deadlinePreviewRows(tx, scope, filters, this.rbacRollout, page)
+        : deadlineRows(tx, scope, filters, this.rbacRollout).limit(page.limit + 1).offset(page.offset));
     return { items: items.slice(0, page.limit), hasMore: items.length > page.limit };
   }
 

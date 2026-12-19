@@ -429,6 +429,29 @@ The Caisse stream sends `application/x-ndjson` with `private, no-store, no-trans
   missing and multi-tenant identities. Selective Owner ledger-page p50 stayed
   within noise in same-cluster comparisons (2.7 ms before vs 2.4–2.8 ms after).
   These are local measurements, not a hosted or end-to-end claim.
+- **Dashboard-only cash projection.** `GET /dashboard-overview` reads
+  `FinancialReadService.readDashboardCashSummary`, which uses one scoped query
+  over `app.dashboard_cash_collectors` and `app.dashboard_cash_daily` (plus the
+  readiness marker and current active staff label) when every visible site is
+  ready. Daily rows carry exact integer receipt and reversal counts and
+  nonnegative numeric minor-unit amounts in each site's local date. Write
+  triggers on `app.payments` and `app.payment_reversals` maintain the
+  projection atomically for the original collection site and collector:
+  receipt insertion adds the net counter on the received local day; a reversal
+  removes it from that day and adds only the reversed counters on the reversal
+  local day. All changes for one site use a deterministic advisory transaction
+  lock, and failed writes roll back the projection. The ready path never scans
+  source payment or reversal tables. If any visible site is unready (including
+  a missing readiness row), the same call falls back to the legacy summary for
+  that request, so rollback is a per-site readiness flag. Timezone edits
+  rebuild that site's buckets from source timestamps; pre-existing sites enter
+  the migration unready and are activated through the idempotent rebuild
+  procedure in [database-migrations.md](database-migrations.md#dashboard-cash-projection-maintenance).
+  Standalone `GET /payments/summary` and `readSummary` keep using the legacy
+  query. Projection tables have FORCE RLS, the destructive credential-gate
+  policy, SELECT-only grants to `gymtrack_runtime`, and a policy admitting only
+  a live Owner or a custom role with `payments.summary.read` at a live site
+  assignment.
 - `payments.summary.read` alone is enough for the dashboard cash summary: the
   second `payments_staff_select` branch grants it through a live
   `site_assignments` row for `collected_site_id`, independent of

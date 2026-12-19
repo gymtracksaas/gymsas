@@ -14,7 +14,14 @@ import {
 } from './dashboard-scenarios.js';
 import { parsePerfConfig } from './perf-config.js';
 import { clockCrossings, extraSqlFingerprint, runProvenance, siteClock } from './perf-provenance.js';
-import { authorizationEvents, profileEvents, seedPayments, seedTinyPayments, waitForSafeLocalTime } from './perf-seed.js';
+import {
+  authorizationEvents,
+  profileEvents,
+  rebuildDashboardCashProjection,
+  seedPayments,
+  seedTinyPayments,
+  waitForSafeLocalTime,
+} from './perf-seed.js';
 import { hostState } from './perf-stats.js';
 import { perfAnchor, runtimeDatabase } from './perf-support.js';
 
@@ -65,6 +72,7 @@ describe.skipIf(selected === undefined)('dashboard dataset profiles', () => {
       await seedDashboardActors(harness.admin, seededAt);
       const extraSql = process.env.GYMTRACK_PERF_EXTRA_SQL;
       if (extraSql) await harness.admin.unsafe(readFileSync(extraSql, 'utf8'));
+      await rebuildDashboardCashProjection(harness.admin);
       await harness.admin`ANALYZE`;
       const seedMs = Math.round(performance.now() - seedStarted);
       const facts = await datasetFacts(harness.admin);

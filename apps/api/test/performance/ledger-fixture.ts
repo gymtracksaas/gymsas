@@ -1,4 +1,5 @@
 import { deterministicId } from './perf-stats.js';
+import { rebuildDashboardCashProjection } from './perf-seed.js';
 import type { CustomerPostgresHarness } from '../support/customer-postgres-harness.js';
 
 export const CASABLANCA = 'Africa/Casablanca';
@@ -401,4 +402,5 @@ export async function seedLedgerFixtures(admin: CustomerPostgresHarness['admin']
       }
     }
   });
+  await rebuildDashboardCashProjection(admin);
 }
