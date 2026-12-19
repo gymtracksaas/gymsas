@@ -60,6 +60,7 @@ export type RequestMetricName =
   | 'auth_jwks_fetch_ms'
   | 'dashboard_section_timeouts'
   | 'dashboard_section_failures'
+  | 'dashboard_section_recoveries'
   | 'dashboard_sections_skipped'
   | 'dashboard_sections_cancelled'
   | 'dashboard_deadline_exceeded'

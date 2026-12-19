@@ -9,6 +9,7 @@ import {
   measureDashboardLadder,
   measureDashboardLifecycle,
   measureDashboardStatements,
+  parseDeadlineReads,
   seedDashboardActors,
 } from './dashboard-scenarios.js';
 import { parsePerfConfig } from './perf-config.js';
@@ -535,6 +536,7 @@ describe('database performance baseline', () => {
           provenance: await runProvenance(harness.admin, {
             mode: config.mode, profile: profileName, plans: plansEnabled, anchor: reference.toISOString(),
             extra_sql: extraSqlFingerprint(process.env.GYMTRACK_PERF_EXTRA_SQL),
+            deadline_reads: parseDeadlineReads(process.env.GYMTRACK_PERF_DEADLINE_READS) ?? 'sequential',
           }),
           scale: { ...config.scale, members: profile.members, payments: profile.payments },
           dataset_facts: facts,
@@ -687,6 +689,7 @@ describe('database performance baseline', () => {
         provenance: await runProvenance(harness.admin, {
           mode, scale, ladder, plans: plansEnabled, anchor: anchor.toISOString(),
           extra_sql: extraSqlFingerprint(process.env.GYMTRACK_PERF_EXTRA_SQL),
+          deadline_reads: lifecycle.deadline_reads,
         }),
         site_clock: { start: clockStart, end: clockEnd },
         seed_ms: seeded,

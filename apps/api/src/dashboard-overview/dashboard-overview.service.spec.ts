@@ -1050,10 +1050,10 @@ describe('DashboardOverviewService', () => {
       }
     });
 
-    it('retries each original reader once with fresh savepoints and remaining budget after a recoverable paired failure', async () => {
+    it.each(['22012', '42703'])('retries each original reader once with fresh savepoints and remaining budget after a recoverable paired %s failure', async (code) => {
       const clock = { now: 1_000 };
       const harness = pairedHarness(clock);
-      const failure = databaseError('division by zero', '22012');
+      const failure = databaseError('internal query failure', code);
       harness.readDashboardPreviews.mockImplementationOnce(async () => {
         harness.events.push('pair');
         clock.now += 6_500;
@@ -1079,7 +1079,9 @@ describe('DashboardOverviewService', () => {
         expect(harness.events.indexOf('rollback:1')).toBeLessThan(
           harness.events.indexOf('savepoint:2'),
         );
-        expect(harness.metrics).toEqual(['dashboard_section_failures']);
+        expect(harness.metrics).toEqual(['dashboard_section_recoveries']);
+        expect(harness.metrics).not.toContain('dashboard_section_failures');
+        expect(harness.metrics).not.toContain('dashboard_section_timeouts');
         expect(harness.operationOutcomes).toEqual(expect.arrayContaining([
           { operation: 'dashboard_deadlines_pair', outcome: 'error' },
           { operation: 'dashboard_upcoming', outcome: 'success' },
@@ -1119,7 +1121,7 @@ describe('DashboardOverviewService', () => {
           ['page:upcoming', 'page:expired'],
         );
         expect(harness.metrics).toEqual([
-          'dashboard_section_failures',
+          'dashboard_section_recoveries',
           'dashboard_section_failures',
         ]);
         expect(harness.state.savepoints).toBe(3);
@@ -1131,6 +1133,26 @@ describe('DashboardOverviewService', () => {
     });
 
     it.each([
+      {
+        name: 'AggregateError nested statement timeout',
+        error: new AggregateError([
+          databaseError('canceling statement due to statement timeout', '57014'),
+        ], 'statement failed'),
+        metric: 'dashboard_section_failures',
+      },
+      {
+        name: 'AggregateError nested authorization denial with database failure',
+        error: new AggregateError([
+          new CustomerDomainError('FORBIDDEN'),
+          databaseError('division by zero', '22012'),
+        ], 'mixed failure'),
+        metric: 'dashboard_section_failures',
+      },
+      {
+        name: 'statement timeout user cancellation',
+        error: databaseError('canceling statement due to user request', '57014'),
+        metric: 'dashboard_section_failures',
+      },
       {
         name: 'statement timeout',
         error: databaseError('canceling statement due to statement timeout', '57014'),
@@ -1165,6 +1187,26 @@ describe('DashboardOverviewService', () => {
       {
         name: 'insufficient privilege',
         error: databaseError('permission denied', '42501'),
+        metric: 'dashboard_section_failures',
+      },
+      {
+        name: 'plain TypeError',
+        error: new TypeError('Cannot read properties of undefined'),
+        metric: 'dashboard_section_failures',
+      },
+      {
+        name: 'plain Error',
+        error: new Error('Savepoint rolled back'),
+        metric: 'dashboard_section_failures',
+      },
+      {
+        name: 'named AbortError',
+        error: Object.assign(new Error('aborted'), { name: 'AbortError' }),
+        metric: 'dashboard_section_failures',
+      },
+      {
+        name: 'named TimeoutError',
+        error: Object.assign(new Error('timed out'), { name: 'TimeoutError' }),
         metric: 'dashboard_section_failures',
       },
       {

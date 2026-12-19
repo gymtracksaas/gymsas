@@ -133,6 +133,24 @@ export type SectionFailure = {
   code?: string;
 };
 
+export type SectionRecovery = SectionFailure & { recovered_by: string[] };
+
+export function resolvePairedFailure(
+  failure: SectionFailure,
+  fallbackOperations: readonly string[],
+  expectedSections: readonly SectionKey[],
+  sections: readonly object[],
+): SectionRecovery | undefined {
+  if (failure.operation !== 'dashboard_deadlines_pair') return undefined;
+  const expectedDeadlines = (['upcoming', 'expired'] as const).filter((section) => expectedSections.includes(section));
+  if (expectedDeadlines.length === 0) return undefined;
+  const recoveredBy = expectedDeadlines.map((section) => section === 'upcoming' ? 'dashboard_upcoming' : 'dashboard_expired');
+  if (!recoveredBy.every((operation) => fallbackOperations.includes(operation))) return undefined;
+  const account = accountSections(expectedDeadlines, sections);
+  if (!expectedDeadlines.every((section) => account.populated.includes(section))) return undefined;
+  return { ...failure, recovered_by: recoveredBy };
+}
+
 const sectionOfOperation: Record<string, FailureSection> = {
   dashboard_upcoming: 'upcoming',
   dashboard_expired: 'expired',

@@ -277,6 +277,71 @@ test('paired observations compare deadlines pair and delivery timings without br
   assert.equal(legacyComparison.expired_delivery.base.runs, 0);
 });
 
+test('control_upcoming uses the preserved sequential reference for paired reports', () => {
+  const row = (planning, execution = 10) => ({
+    planning_ms_per_call: planning,
+    execution_ms_per_call: execution,
+    shared_hit_per_call: 100,
+    shared_read_per_call: 1,
+    temp_blocks_written_per_call: 0,
+  });
+  const base = captured({
+    ...report([100]),
+    dashboard_statements: {
+      owner: {
+        deadline_reads: 'sequential',
+        sections: {
+          upcoming: { statements: [row(4)] },
+          summary: { statements: [row(7)] },
+        },
+      },
+    },
+  }, 1);
+  const candidate = captured({
+    ...report([100]),
+    dashboard_statements: {
+      owner: {
+        deadline_reads: 'paired',
+        sections: {
+          deadlines: { statements: [row(99)] },
+          summary: { statements: [row(8)] },
+        },
+        sequential_reference: {
+          upcoming: { statements: [row(2)] },
+        },
+      },
+    },
+  }, 2);
+  const compared = compareReports([base], [candidate], ['owner']).owner.statements;
+  assert.equal(compared.control_upcoming.planning_ms_per_call.base, 4);
+  assert.equal(compared.control_upcoming.planning_ms_per_call.candidate, 2);
+  assert.notEqual(compared.control_upcoming.planning_ms_per_call.candidate, 99);
+  const withoutReference = captured({
+    ...report([100]),
+    dashboard_statements: {
+      owner: {
+        deadline_reads: 'paired',
+        sections: { deadlines: { statements: [row(99)] } },
+      },
+    },
+  }, 3);
+  const missing = compareReports([base], [withoutReference], ['owner']).owner.statements;
+  assert.equal(missing.control_upcoming.planning_ms_per_call.candidate, null);
+});
+
+test('capture provenance recognizes deadline_reads from effective configuration', () => {
+  const base = captured({
+    ...report([100]),
+    provenance: { effective_configuration: { deadline_reads: 'sequential' } },
+  }, 1);
+  const candidate = captured({
+    ...report([100]),
+    provenance: { effective_configuration: { deadline_reads: 'paired' } },
+  }, 2);
+  const result = summarize([base], [candidate], ['owner']);
+  assert.deepEqual(result.captures.deadline_reads, { base: ['sequential'], candidate: ['paired'] });
+});
+
 test('captures with mismatched statement counts are flagged as incompatible', () => {
   const mismatched = captured({
     ...report([100]),

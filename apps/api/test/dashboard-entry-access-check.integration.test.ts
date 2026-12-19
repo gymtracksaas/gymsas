@@ -245,6 +245,7 @@ describe('GET /dashboard-overview?entry=login', () => {
           'workspace', 'upcoming', 'expired', 'summary',
         ]);
         expect(operations.filter((operation) => operation === 'dashboard_deadlines_pair')).toHaveLength(1);
+        expect(operations).not.toContain('membership_deadline_rows');
         expect(operations).not.toContain('dashboard_upcoming');
         expect(operations).not.toContain('dashboard_expired');
         expect(operations.filter((operation) => operation === 'customer_workspace')).toHaveLength(1);

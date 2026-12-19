@@ -4,7 +4,7 @@ import { once } from "node:events";
 import { randomUUID } from "node:crypto";
 import { test as baseTest, expect, type BrowserContext, type Frame } from "@playwright/test";
 import { addMemberControl, membersUrl, signIn, signOut } from "./browser-steps.ts";
-import { JOURNEY_FIXTURES, JOURNEY_SITES, LOCAL_API_URL, LOCAL_WEB_URL, JOURNEY_TRACE_SIGNING_ENABLED, journeyTemplatePort, pgProgram, startMemberAcceptanceHarness, type MemberAcceptanceHarness } from "./local-harness.ts";
+import { JOURNEY_FIXTURES, JOURNEY_SITES, LOCAL_API_URL, LOCAL_WEB_URL, TRACE_PROXY_HEADER_ENABLED, SERVER_TIMINGS_ENABLED, journeyTemplatePort, observeServerTimings, pgProgram, startMemberAcceptanceHarness, type MemberAcceptanceHarness } from "./local-harness.ts";
 import { FIXTURE_PASSWORD } from "./local-auth-server.ts";
 
 const watchedPaths = {
@@ -509,20 +509,28 @@ test("dashboard delayed cash sidebar return keeps keyboard search focus, stable 
   };
   page.on("request", onRequest);
   let hold: ReturnType<typeof holdDashboardCash> | undefined;
-  const traceRequestIds = new Set<string>();
+  let collectingOverviewRequest = false;
+  const overviewRequestIds = new Set<string>();
   const pendingTraces = new Set<Promise<void>>();
   const onResponse = (response: import("@playwright/test").Response) => {
-    if (!response.url().startsWith(LOCAL_WEB_URL)) return;
+    if (!collectingOverviewRequest || !response.url().startsWith(LOCAL_WEB_URL)) return;
+    if (new URL(response.url()).pathname !== "/dashboard") return;
     const task = response.headerValue("x-gymtrack-web-id").then((requestId) => {
-      if (requestId) traceRequestIds.add(requestId);
+      if (requestId && /^[a-f0-9-]{36}$/.test(requestId)) overviewRequestIds.add(requestId);
     }).catch(() => undefined).finally(() => pendingTraces.delete(task));
     pendingTraces.add(task);
   };
   page.on("response", onResponse);
+  const timingRecords: Array<Record<string, unknown>> = [];
+  const stopServerTimings = observeServerTimings((record) => {
+    timingRecords.push(record);
+  });
   try {
     await signInWithLoadedDashboard(page);
+    collectingOverviewRequest = true;
     const documentsBefore = dashboardDocuments.length;
     const delayed = await visitDelayedDashboardViaSidebar(page, traffic);
+    collectingOverviewRequest = false;
     hold = delayed.hold;
     const cash = page.getByRole("region", { name: "Cash overview" });
     const search = page.getByRole("searchbox", { name: "Find a member" });
@@ -591,8 +599,57 @@ test("dashboard delayed cash sidebar return keeps keyboard search focus, stable 
     expect(clickFeedbackMs!).toBeLessThanOrEqual(100);
     expect(timing!.clickToSearchReadyMs, "search usable mark").not.toBeNull();
     expect(timing!.clickToSearchReadyMs!).toBeLessThanOrEqual(500);
-    if (JOURNEY_TRACE_SIGNING_ENABLED) {
-      expect(traceRequestIds.size, "delayed-cash marks correlate to request traces").toBeGreaterThan(0);
+    const correlatedTrace = () => {
+      for (const requestId of overviewRequestIds) {
+        const webCall = timingRecords.find((record) =>
+          record.event === "gymtrack.web.api.headers"
+          && record.requestId === requestId
+          && record.caller === "web.dashboard"
+          && record.status === 200
+          && record.outcome === "ok"
+          && typeof record.traceId === "string"
+          && /^[a-f0-9]{32}$/.test(record.traceId)
+          && typeof record.spanId === "string"
+          && /^[a-f0-9]{16}$/.test(record.spanId));
+        if (!webCall || typeof webCall.traceId !== "string" || typeof webCall.spanId !== "string") continue;
+        const traceId = webCall.traceId;
+        const spanId = webCall.spanId;
+        const streamed = timingRecords.some((record) =>
+          record.event === "gymtrack.web.api.stream"
+          && record.requestId === requestId
+          && record.traceId === traceId
+          && record.spanId === spanId
+          && record.outcome === "ok");
+        const apiSpan = timingRecords.some((record) =>
+          record.event === "gymtrack.journey.http"
+          && record.traceId === traceId
+          && record.parentId === spanId);
+        const completed = timingRecords.some((record) =>
+          record.event === "http.server.request.completed"
+          && record.route === "/dashboard-overview"
+          && record.method === "GET"
+          && record.caller === "web.dashboard"
+          && record.trace_id === traceId);
+        if (streamed && apiSpan && completed) return { requestId, traceId, spanId };
+      }
+      return undefined;
+    };
+    if (TRACE_PROXY_HEADER_ENABLED) {
+      expect(overviewRequestIds.size, "delayed overview response exposes the signed-proxy request header").toBeGreaterThan(0);
+    }
+    if (SERVER_TIMINGS_ENABLED) {
+      await expect.poll(() => correlatedTrace() !== undefined, {
+        timeout: 10_000,
+        message: "delayed overview request correlates its signed-proxy request ID with the API trace",
+      }).toBe(true);
+    }
+    const traceCorrelation = correlatedTrace();
+    if (SERVER_TIMINGS_ENABLED) {
+      expect(traceCorrelation).toEqual({
+        requestId: expect.stringMatching(/^[a-f0-9-]{36}$/),
+        traceId: expect.stringMatching(/^[a-f0-9]{32}$/),
+        spanId: expect.stringMatching(/^[a-f0-9]{16}$/),
+      });
     }
     await testInfo.attach("dashboard-delayed-cash-marks.json", {
       body: JSON.stringify({
@@ -601,7 +658,8 @@ test("dashboard delayed cash sidebar return keeps keyboard search focus, stable 
         dashboardDocuments: dashboardDocuments.slice(documentsBefore),
         timing,
         rawMarks,
-        traceRequestIds: [...traceRequestIds].sort(),
+        overviewRequestIds: [...overviewRequestIds].sort(),
+        traceCorrelation: traceCorrelation ?? null,
         before,
         after,
       }, null, 2),
@@ -610,6 +668,7 @@ test("dashboard delayed cash sidebar return keeps keyboard search focus, stable 
   } finally {
     hold?.release();
     delete traffic.holdOverviewCash;
+    stopServerTimings();
     page.off("request", onRequest);
     page.off("response", onResponse);
   }
@@ -647,6 +706,10 @@ test("dashboard slow expired preview keeps upcoming, search and actions usable u
     await expect(action).toBeVisible();
     await expect(action).toBeEnabled();
     await expect(action).toHaveAttribute("href", `/dashboard/members/register?organization=${owner.organizationId}`);
+    const before = await dashboardGeometry(page);
+    expect(before.expiredPending, "expired preview is still pending before release").toBe(true);
+    expect(before.upcomingBeforeExpired, "upcoming preview precedes the pending expired preview").toBe(true);
+    expect(before.expiredBeforeCash, "pending expired preview precedes pending cash").toBe(true);
 
     hold.release();
     await hold.finished;
@@ -654,7 +717,10 @@ test("dashboard slow expired preview keeps upcoming, search and actions usable u
     await expect(page.getByRole("heading", { name: "Cash overview" })).toBeVisible();
     await expect(page.getByRole("link", { name: "Open the cash ledger" })).toBeVisible();
     const after = await dashboardGeometry(page);
+    expect(after.expiredPending, "expired preview settled after release").toBe(false);
+    expect(after.upcomingBeforeExpired, "upcoming preview remains before released expired preview").toBe(true);
     expect(after.expiredBeforeCash, "slow expired release keeps deadline previews before cash").toBe(true);
+    assertStableDashboardGeometry(before, after);
     await expect(search).toBeFocused();
     await expect(search).toHaveValue("slow-expired-probe");
     expect(traffic.count(watchedPaths.overview) - overviewBefore, "slow expired release opens no second overview").toBe(1);
@@ -1257,6 +1323,8 @@ async function followDashboardNavigation(page: import("@playwright/test").Page, 
 
 async function dashboardGeometry(page: import("@playwright/test").Page) {
   return page.evaluate(() => {
+    const upcomingSelector = 'section[aria-labelledby="expiring-deadlines-heading"], section[aria-label="Expiring soon"]';
+    const expiredSelector = 'section[aria-labelledby="expired-deadlines-heading"], section[aria-label="Expired"]';
     const rect = (selector: string) => {
       const element = document.querySelector(selector);
       if (!element) throw new Error(`Missing dashboard element: ${selector}`);
@@ -1270,19 +1338,24 @@ async function dashboardGeometry(page: import("@playwright/test").Page) {
         height: box.height,
       };
     };
-    const expiredElement = document.querySelector('section[aria-labelledby="expired-deadlines-heading"]');
+    const upcomingElement = document.querySelector(upcomingSelector);
+    const expiredElement = document.querySelector(expiredSelector);
     const cashElement = document.querySelector('section[aria-labelledby="cash-overview-heading"], section[aria-label="Cash overview"]');
-    if (!expiredElement || !cashElement) throw new Error("Missing dashboard overview sections");
+    if (!upcomingElement || !expiredElement || !cashElement) throw new Error("Missing dashboard overview sections");
+    const upcomingBox = upcomingElement.getBoundingClientRect();
     const expiredBox = expiredElement.getBoundingClientRect();
     const cashBox = cashElement.getBoundingClientRect();
+    const upcomingBeforeExpired = Boolean(upcomingElement.compareDocumentPosition(expiredElement) & Node.DOCUMENT_POSITION_FOLLOWING)
+      && ((Math.abs(upcomingBox.top - expiredBox.top) <= 1 && upcomingBox.right <= expiredBox.left + 1)
+        || (upcomingBox.top < expiredBox.top && upcomingBox.bottom <= expiredBox.top + 1));
     return {
       header: rect("#dashboard-heading"),
       search: rect("#dashboard-member-search"),
       primary: rect('a[href^="/dashboard/members/register?"]'),
       quickAccess: rect('nav[aria-label="Quick access"]'),
       frontDesk: rect("#front-desk-heading"),
-      upcoming: rect('section[aria-labelledby="expiring-deadlines-heading"]'),
-      expired: rect('section[aria-labelledby="expired-deadlines-heading"]'),
+      upcoming: rect(upcomingSelector),
+      expired: rect(expiredSelector),
       cash: {
         left: cashBox.left,
         top: cashBox.top,
@@ -1291,8 +1364,10 @@ async function dashboardGeometry(page: import("@playwright/test").Page) {
         width: cashBox.width,
         height: cashBox.height,
       },
+      upcomingBeforeExpired,
       expiredBeforeCash: Boolean(expiredElement.compareDocumentPosition(cashElement) & Node.DOCUMENT_POSITION_FOLLOWING)
         && cashBox.top + 1 >= expiredBox.bottom,
+      expiredPending: expiredElement.getAttribute("aria-busy") === "true",
     };
   });
 }
@@ -1302,8 +1377,9 @@ function assertStableDashboardGeometry(
   after: Awaited<ReturnType<typeof dashboardGeometry>>,
 ) {
   for (const key of ["header", "search", "primary", "quickAccess", "frontDesk", "upcoming", "expired"] as const) {
+    if (key === "expired" && (before.expiredPending || after.expiredPending)) continue;
     for (const edge of ["left", "top", "right", "bottom", "width", "height"] as const) {
-      expect(Math.abs(before[key][edge] - after[key][edge]), `${key}.${edge} stays stable when cash arrives`).toBeLessThanOrEqual(1);
+      expect(Math.abs(before[key][edge] - after[key][edge]), `${key}.${edge} stays stable while the dashboard settles`).toBeLessThanOrEqual(1);
     }
   }
 }

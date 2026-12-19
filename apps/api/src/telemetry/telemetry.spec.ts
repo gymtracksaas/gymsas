@@ -278,6 +278,7 @@ describe('telemetry request observations', () => {
       auth_jwks_fetch_ms: 0,
       dashboard_section_timeouts: 0,
       dashboard_section_failures: 0,
+      dashboard_section_recoveries: 0,
       dashboard_sections_skipped: 0,
       dashboard_sections_cancelled: 0,
       dashboard_deadline_exceeded: 0,
@@ -429,6 +430,7 @@ describe('telemetry request observations', () => {
       auth_jwks_fetch_ms: 0,
       dashboard_section_timeouts: 0,
       dashboard_section_failures: 0,
+      dashboard_section_recoveries: 0,
       dashboard_sections_skipped: 0,
       dashboard_sections_cancelled: 0,
       dashboard_deadline_exceeded: 0,
@@ -656,6 +658,7 @@ describe('telemetry request observations', () => {
       auth_jwks_fetch_ms: 0,
       dashboard_section_timeouts: 0,
       dashboard_section_failures: 0,
+      dashboard_section_recoveries: 0,
       dashboard_sections_skipped: 0,
       dashboard_sections_cancelled: 0,
       dashboard_deadline_exceeded: 0,
@@ -743,7 +746,7 @@ describe('telemetry request observations', () => {
     expect(completed[0]).toMatchObject({
       status_class: close === 'disconnect' ? 'aborted' : close === 'deadline' ? '5xx' : '2xx',
       db_transactions_completed: 0, db_transaction_failures: 0,
-      dashboard_section_timeouts: 0, dashboard_section_failures: 0, dashboard_sections_cancelled: 0,
+      dashboard_section_timeouts: 0, dashboard_section_failures: 0, dashboard_section_recoveries: 0, dashboard_sections_cancelled: 0,
     });
     expect(settled).toEqual([expect.objectContaining({
       route: completed[0].route, method: 'GET', status_class: completed[0].status_class, outcome: completed[0].outcome,
@@ -755,6 +758,7 @@ describe('telemetry request observations', () => {
       db_timed_out: late === 'timeout',
       dashboard_section_timeouts: late === 'timeout' ? 1 : 0,
       dashboard_section_failures: late === 'failure' ? 1 : 0,
+      dashboard_section_recoveries: 0,
       dashboard_sections_cancelled: late === 'cancelled' ? 1 : 0,
     })]);
     expect(settled[0]).not.toHaveProperty('duration_seconds');

@@ -41,6 +41,7 @@ import { CustomerDomainError } from '../src/customer-domain/errors/customer-doma
 import { RenewalService } from '../src/membership-deadlines/renewal.service.js';
 import {
   customerFixture,
+  expectDatabaseCode,
   holdPoolSlots,
   id,
   startCustomerPostgres,
@@ -604,11 +605,15 @@ describe('dashboard overview', () => {
   function captureDatabaseOperations() {
     const previous = getActiveTelemetryRuntime();
     const operations: Array<{ name: string; statements: number }> = [];
+    const metrics: string[] = [];
     let statements = 0;
     const runtime: TelemetryRuntime = {
       reportUnexpectedError: () => undefined,
       countDatabaseStatement: () => {
         statements += 1;
+      },
+      recordRequestMetric: (name) => {
+        metrics.push(name);
       },
       async traceDatabaseOperation(operation, work) {
         const observed = { name: operation, statements: 0 };
@@ -626,6 +631,7 @@ describe('dashboard overview', () => {
       operations,
       names: () => operations.map((operation) => operation.name),
       statements: () => statements,
+      metrics: () => metrics,
       restore: () => setActiveTelemetryRuntime(previous),
     };
   }
@@ -986,7 +992,8 @@ describe('dashboard overview', () => {
       const pairedNames = pairedProbe.names();
       const pairOperations = pairedProbe.operations.filter((operation) => operation.name === 'dashboard_deadlines_pair');
       expect(pairOperations).toHaveLength(1);
-      expect(pairOperations[0]!.statements).toBeGreaterThanOrEqual(1);
+      expect(pairOperations[0]!.statements).toBe(1);
+      expect(pairedNames).not.toContain('membership_deadline_rows');
       expect(pairedNames).not.toContain('dashboard_upcoming');
       expect(pairedNames).not.toContain('dashboard_expired');
       expect(pairedNames.filter((name) => name === 'identity_read')).toHaveLength(1);
@@ -1200,7 +1207,9 @@ describe('dashboard overview', () => {
       expect(sections.expired).toEqual(failExpired ? null : sequential.expired);
       expect(sections.summary).toEqual(sequential.summary);
       const names = probe.names();
-      expect(probe.operations.filter((operation) => operation.name === 'dashboard_deadlines_pair')).toHaveLength(1);
+      const pairOperation = probe.operations.filter((operation) => operation.name === 'dashboard_deadlines_pair');
+      expect(pairOperation).toHaveLength(1);
+      expect(pairOperation[0]!.statements).toBe(1);
       for (const operation of ['dashboard_upcoming', 'dashboard_expired'] as const) {
         const observed = probe.operations.filter((candidate) => candidate.name === operation);
         expect(observed).toHaveLength(1);
@@ -1247,8 +1256,19 @@ describe('dashboard overview', () => {
   it('does not retry a paired statement timeout and serves the next tenant on the same backend', async () => {
     const initial = await runtimeState();
     const service = app.get(MembershipDeadlinesService);
+    let statementTimeout: string | undefined;
+    const timedOut = vi.fn();
     const pair = vi.spyOn(service, 'readDashboardPreviews').mockImplementationOnce(async (tx) => {
-      await tx.execute(sql`SELECT pg_sleep(10)`);
+      const [settings] = await tx.execute<{ statement: string }>(
+        sql`SELECT current_setting('statement_timeout') AS statement`,
+      );
+      statementTimeout = settings?.statement;
+      try {
+        await tx.execute(sql`SELECT pg_sleep(10)`);
+      } catch (error) {
+        timedOut(error);
+        throw error;
+      }
       throw new Error('Expected statement timeout');
     });
     const reads = vi.spyOn(service, 'readPage');
@@ -1265,7 +1285,12 @@ describe('dashboard overview', () => {
       );
       expect(pair).toHaveBeenCalledOnce();
       expect(reads).not.toHaveBeenCalled();
+      expect(statementTimeout).toBe('2s');
+      expect(timedOut).toHaveBeenCalledOnce();
+      expectDatabaseCode(timedOut.mock.calls[0]![0], '57014');
+      expect(probe.metrics()).toContain('dashboard_section_timeouts');
       expect(probe.operations.filter((operation) => operation.name === 'dashboard_deadlines_pair')).toHaveLength(1);
+      expect(probe.operations.filter((operation) => operation.name === 'membership_deadline_rows')).toHaveLength(0);
       expect(probe.names()).not.toContain('dashboard_upcoming');
       expect(probe.names()).not.toContain('dashboard_expired');
     } finally {
@@ -1314,15 +1339,23 @@ describe('dashboard overview', () => {
     await expectHealthyNextRequest(initial);
   });
 
-  it('does not retry a disconnected paired deadline read and reuses the pool', async () => {
+  it('does not retry a disconnected paired read and serves the next tenant after its SQL settles', async () => {
     const initial = await runtimeState();
     const service = app.get(MembershipDeadlinesService);
     const entered = deferred<void>();
-    const release = deferred<void>();
-    const pair = vi.spyOn(service, 'readDashboardPreviews').mockImplementationOnce(async () => {
+    const settled = vi.fn();
+    const timedOut = vi.fn();
+    const pair = vi.spyOn(service, 'readDashboardPreviews').mockImplementationOnce(async (tx) => {
       entered.resolve();
-      await release.promise;
-      throw new Error('Expected disconnect');
+      try {
+        await tx.execute(sql`SELECT pg_sleep(10), 'paired-disconnect-probe'`);
+      } catch (error) {
+        timedOut(error);
+        throw error;
+      } finally {
+        settled();
+      }
+      throw new Error('Expected statement timeout');
     });
     const reads = vi.spyOn(service, 'readPage');
     const probe = captureDatabaseOperations();
@@ -1335,17 +1368,29 @@ describe('dashboard overview', () => {
     try {
       const serverResponse = await response;
       await entered.promise;
+      await vi.waitFor(async () => {
+        const active = await admin`
+          SELECT pid FROM pg_stat_activity
+          WHERE pid = ${initial.pid} AND usename = 'gymtrack_runtime'
+            AND state = 'active' AND wait_event = 'PgSleep'
+            AND query LIKE '%paired-disconnect-probe%'`;
+        expect(active).toHaveLength(1);
+      });
       serverResponse.destroy();
-      release.resolve();
       expect(await request).toMatchObject({ code: 'ECONNRESET' });
-      await vi.waitFor(() => expectStreamListenersRemoved(serverResponse));
+      await vi.waitFor(() => expect(settled).toHaveBeenCalledOnce(), { timeout: 5_000 });
+      expect(timedOut).toHaveBeenCalledOnce();
+      expectDatabaseCode(timedOut.mock.calls[0]![0], '57014');
+      await vi.waitFor(() => expectStreamListenersRemoved(serverResponse), { timeout: 2_000 });
+      await vi.waitFor(async () => {
+        expect(await runtimeState()).toEqual(initial);
+      });
       expect(pair).toHaveBeenCalledOnce();
       expect(reads).not.toHaveBeenCalled();
       expect(probe.operations.filter((operation) => operation.name === 'dashboard_deadlines_pair')).toHaveLength(1);
       expect(probe.names()).not.toContain('dashboard_upcoming');
       expect(probe.names()).not.toContain('dashboard_expired');
     } finally {
-      release.resolve();
       probe.restore();
       reads.mockRestore();
       pair.mockRestore();

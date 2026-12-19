@@ -485,8 +485,7 @@ export class MembershipDeadlinesService {
     tx: DatabaseTransaction,
     scope: CustomerScope,
   ): Promise<DashboardDeadlinePreviews> {
-    const rows = await runObservedDatabaseTransaction('membership_deadline_rows', () =>
-      deadlineDashboardPreviewRows(tx, scope, this.rbacRollout));
+    const rows = await deadlineDashboardPreviewRows(tx, scope, this.rbacRollout);
     return dashboardPreviewPages(rows);
   }
 

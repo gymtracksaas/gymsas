@@ -110,6 +110,7 @@ describe.skipIf(selected === undefined)('dashboard dataset profiles', () => {
         provenance: await runProvenance(harness.admin, {
           mode: config.mode, scale: effectiveScale, ladder: config.ladder, profile: profileName,
           anchor: seededAt.toISOString(), extra_sql: extraSqlFingerprint(extraSql),
+          deadline_reads: lifecycle.deadline_reads,
         }),
         scale: effectiveScale,
         ladder: config.ladder,

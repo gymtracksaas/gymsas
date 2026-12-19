@@ -9,6 +9,7 @@ import { DashboardOverviewService } from '../../src/dashboard-overview/dashboard
 import type { DatabaseService, DatabaseTransaction } from '../../src/database/database.service.js';
 import { MembershipDeadlinesService } from '../../src/membership-deadlines/membership-deadlines.service.js';
 import { FinancialReadService } from '../../src/payments/financial-read.service.js';
+import { runObservedDatabaseTransaction } from '../../src/telemetry/telemetry.database.js';
 import { setActiveTelemetryRuntime, type TelemetryRuntime } from '../../src/telemetry/telemetry.runtime.js';
 import { customerFixture, id, type CustomerPostgresHarness } from '../support/customer-postgres-harness.js';
 import { resolveScope, type CustomerScope } from '../../src/customer-domain/scope/customer-scope.js';
@@ -20,11 +21,13 @@ import {
   classifyFailure,
   evaluateRun,
   isAcceptable,
+  resolvePairedFailure,
   sectionFailure,
   type Expectation,
   type FailureRecord,
   type SectionFailure,
   type SectionKey,
+  type SectionRecovery,
   type Verdict,
 } from './dashboard-outcome.js';
 import type { WorkloadName } from './perf-config.js';
@@ -45,6 +48,11 @@ export type PairedDeadlinesReader = MembershipDeadlinesService & {
   readDashboardPreviews?: (tx: DatabaseTransaction, scope: CustomerScope) => Promise<unknown>;
 };
 
+type PendingPairFailure = {
+  failure: SectionFailure;
+  afterOperation: number;
+};
+
 type Probe = {
   operations: Record<string, number>;
   started: string[];
@@ -58,6 +66,8 @@ type Probe = {
   poolWaiting: number;
   rawCause: FailureRecord | undefined;
   sectionFailures: SectionFailure[];
+  recoveries: SectionRecovery[];
+  pendingPairFailures: PendingPairFailure[];
 };
 
 type DeclaredAccess = {
@@ -108,6 +118,7 @@ export type Observation = {
   sections_populated: number;
   sections_degraded: string[];
   section_failures: SectionFailure[];
+  recoveries: SectionRecovery[];
   wall_ms: number;
   stream_start_ms: number | null;
   workspace_delivery_ms: number | null;
@@ -233,7 +244,8 @@ const probes = new AsyncLocalStorage<Probe>();
 function newProbe(): Probe {
   return {
     operations: {}, started: [], phases: { admission: [], acquire: [], finish: [] }, statements: 0, transactions: 0,
-    reported: 0, timeouts: 0, rejections: 0, poolInUse: 0, poolWaiting: 0, rawCause: undefined, sectionFailures: [],
+    reported: 0, timeouts: 0, rejections: 0, poolInUse: 0, poolWaiting: 0, rawCause: undefined,
+    sectionFailures: [], recoveries: [], pendingPairFailures: [],
   };
 }
 
@@ -265,7 +277,11 @@ const probeRuntime: TelemetryRuntime = {
       });
     } catch (error) {
       const failure = sectionFailure(operation, error, { rejected: probe.rejections > 0 });
-      if (failure) probe.sectionFailures.push(failure);
+      if (failure && operation === 'dashboard_deadlines_pair') {
+        probe.pendingPairFailures.push({ failure, afterOperation: probe.started.length });
+      } else if (failure) {
+        probe.sectionFailures.push(failure);
+      }
       throw error;
     } finally {
       probe.operations[operation] = (probe.operations[operation] ?? 0) + performance.now() - started;
@@ -415,6 +431,17 @@ export async function inspectDashboard(admin: Admin, database: DatabaseService, 
   }
 }
 
+function finalizeProbe(probe: Probe, expectation: Expectation, sections: readonly object[]) {
+  const expectedSections = expectation.kind === 'permitted' ? expectation.sections : [];
+  for (const pending of probe.pendingPairFailures) {
+    const fallbackOperations = probe.started.slice(pending.afterOperation);
+    const recovery = resolvePairedFailure(pending.failure, fallbackOperations, expectedSections, sections);
+    if (recovery) probe.recoveries.push(recovery);
+    else probe.sectionFailures.push(pending.failure);
+  }
+  probe.pendingPairFailures = [];
+}
+
 function runDashboard(dashboard: DashboardOverviewService, actor: Actor): Promise<Run> {
   const probe = newProbe();
   return probes.run(probe, async () => {
@@ -446,6 +473,7 @@ function runDashboard(dashboard: DashboardOverviewService, actor: Actor): Promis
     } catch (error) {
       failure = classifyFailure(error, { rejected: probe.rejections > 0 }, probe.rawCause);
     }
+    finalizeProbe(probe, actor.expectation, sections);
     return {
       wallMs: performance.now() - begun, workspaceMs, startedMs, upcomingDeliveryMs, expiredDeliveryMs,
       sectionMs, sections, failure,
@@ -504,6 +532,7 @@ function runDashboardEntry(dashboard: DashboardOverviewService, actor: EntryActo
     } catch (error) {
       failure = classifyFailure(error, { rejected: probe.rejections > 0 }, probe.rawCause);
     }
+    finalizeProbe(probe, { kind: 'permitted', sections: [] }, []);
     const verdict: Verdict = failure
       ? 'unexpected_failure'
       : entryRoute === actor.expectedRoute ? 'complete' : 'unexpected_failure';
@@ -538,6 +567,7 @@ function observe(actor: Pick<Actor, 'name' | 'expectation'>, run: Run, meta: Pic
     sections_populated: account.populated.length,
     sections_degraded: account.degraded,
     section_failures: probe.sectionFailures,
+    recoveries: probe.recoveries,
     wall_ms: roundMs(run.wallMs),
     stream_start_ms: run.startedMs === undefined ? null : roundMs(run.startedMs),
     workspace_delivery_ms: run.workspaceMs === undefined ? null : roundMs(run.workspaceMs),
@@ -593,6 +623,7 @@ export function summarizeObservations(observations: Observation[]) {
     unacceptable: failed.length,
     verdicts,
     failures_by_category: failures,
+    recoveries: observations.reduce((sum, entry) => sum + entry.recoveries.length, 0),
     unexpected_reports: observations.reduce((sum, entry) => sum + entry.unexpected_reports, 0),
     distinct_digests: new Set(acceptable.map((entry) => entry.digest)).size,
     wall_acceptable: summary(numbers(acceptable, 'wall_ms')),
@@ -1067,7 +1098,7 @@ async function isolatedRequest(database: DatabaseService, actor: Actor, section:
     if (section === 'expired') await tx.transaction((inner) => previewRead(inner, scope, { view: 'expired' }, { limit: 6, offset: 0 }));
     if (section === 'deadlines') {
       if (!pairedRead) throw new Error('Paired dashboard deadline read is unavailable');
-      await tx.transaction((inner) => pairedRead(inner, scope));
+      await tx.transaction((inner) => runObservedDatabaseTransaction('dashboard_deadlines_pair', () => pairedRead(inner, scope)));
     }
     if (section === 'summary') await tx.transaction((inner) => dashboardCashRead(inner, scope));
   }, { acquisitionTimeoutMs: 2_000, statementTimeoutMs: 5_000, lockTimeoutMs: 2_000, signal: new AbortController().signal }));

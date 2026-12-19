@@ -88,7 +88,12 @@ function statementOf(report, actor, section) {
     const top = section === 'summary' ? entry.find((row) => row.query.startsWith('WITH RECURSIVE')) : undefined;
     return top ?? null;
   }
-  if (section === 'upcoming') return entry.sections?.deadlines?.statements?.[0] ?? entry.sections?.upcoming?.statements?.[0] ?? null;
+  if (section === 'upcoming') {
+    const reference = entry.sequential_reference?.upcoming?.statements?.[0];
+    if (reference) return reference;
+    if (entry.deadline_reads === 'paired') return null;
+    return entry.sections?.upcoming?.statements?.[0] ?? null;
+  }
   return entry.sections?.[section]?.statements?.[0] ?? null;
 }
 

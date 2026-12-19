@@ -324,12 +324,77 @@ async function readDeadlineSections<T>(
   return expired;
 }
 
+const NON_RECOVERABLE_CODES = new Set([
+  '57014',
+  '55P03',
+  '57P01',
+  '57P02',
+  '57P03',
+  '53300',
+  '40001',
+  '40P01',
+  '42501',
+  'CONNECT_TIMEOUT',
+  'ETIMEDOUT',
+  'ECONNREFUSED',
+  'ECONNRESET',
+  'EPIPE',
+  'ENOTFOUND',
+  'EMAXCONNSESSION',
+]);
+const NON_RECOVERABLE_ERROR_NAMES = new Set(['AbortError', 'TimeoutError']);
+const SQLSTATE_PATTERN = /^[0-9A-Z]{5}$/;
+const ERROR_GRAPH_MAX_DEPTH = 8;
+const ERROR_GRAPH_MAX_NODES = 64;
+
+function inspectFailureGraph(error: Error) {
+  let fatal = false;
+  let databaseSqlState = false;
+  const seen = new Set<object>();
+  const queue: Array<{ value: unknown; depth: number }> = [{ value: error, depth: 0 }];
+  let visited = 0;
+  while (queue.length > 0 && visited < ERROR_GRAPH_MAX_NODES) {
+    const next = queue.shift();
+    if (!next || next.value === null || typeof next.value !== 'object') continue;
+    const value = next.value;
+    if (seen.has(value)) continue;
+    seen.add(value);
+    visited += 1;
+    const candidate = value as {
+      name?: unknown;
+      message?: unknown;
+      code?: unknown;
+      cause?: unknown;
+      errors?: unknown;
+    };
+    if (value instanceof CustomerDomainError || value instanceof CredentialGateReadException) fatal = true;
+    if (typeof candidate.name === 'string' && NON_RECOVERABLE_ERROR_NAMES.has(candidate.name)) fatal = true;
+    if (candidate.message === 'timeout exceeded when trying to connect') fatal = true;
+    if (typeof candidate.code === 'string') {
+      const code = candidate.code;
+      if (NON_RECOVERABLE_CODES.has(code) || code.startsWith('08')) fatal = true;
+      if (SQLSTATE_PATTERN.test(code) && /\d/.test(code)) databaseSqlState = true;
+    }
+    if (next.depth >= ERROR_GRAPH_MAX_DEPTH) continue;
+    if (candidate.cause !== undefined) queue.push({ value: candidate.cause, depth: next.depth + 1 });
+    if (Array.isArray(candidate.errors)) {
+      for (const nested of candidate.errors) {
+        queue.push({ value: nested, depth: next.depth + 1 });
+      }
+    }
+  }
+  return { fatal, databaseSqlState };
+}
+
 function pairedFailureRecoverable(error: unknown, signal: AbortSignal, deadline: number): boolean {
   if (signal.aborted) return false;
   if (Math.floor(deadline - performance.now()) < 1) return false;
   if (error instanceof DashboardBudgetExhausted) return false;
-  if (isDatabaseTimeout(error)) return false;
   if (error instanceof CustomerDomainError || error instanceof CredentialGateReadException) return false;
+  if (!(error instanceof Error)) return false;
+  if (isDatabaseTimeout(error)) return false;
+  const graph = inspectFailureGraph(error);
+  if (graph.fatal || !graph.databaseSqlState) return false;
   return classifyCustomerDatabaseError(error) === 'internal';
 }
 
@@ -354,12 +419,13 @@ async function readPairedDeadlineSections<T>(
     );
   } catch (error) {
     timeout.effectiveMs = undefined;
-    degradedSection(error, signal, timeout);
-    if (!pairedFailureRecoverable(error, signal, deadline)) {
-      deliverUpcoming(null);
-      return undefined;
+    if (pairedFailureRecoverable(error, signal, deadline)) {
+      recordRequestMetric('dashboard_section_recoveries', 1);
+      return readDeadlineSections(tx, signal, deadline, timeout, read, deliverUpcoming);
     }
-    return readDeadlineSections(tx, signal, deadline, timeout, read, deliverUpcoming);
+    degradedSection(error, signal, timeout);
+    deliverUpcoming(null);
+    return undefined;
   }
   deliverUpcoming(pair.upcoming);
   signal.throwIfAborted();
