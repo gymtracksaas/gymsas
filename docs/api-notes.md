@@ -498,14 +498,16 @@ The Caisse stream sends `application/x-ndjson` with `private, no-store, no-trans
   delivery p50 moved 46.57→44.81 ms (`customer_workspace` 44.33→42.49 ms),
   upcoming 55.59→54.77 ms, expired 67.74→67.05 ms, first widget 105.12→102.25
   ms, cash 38.83→38.36 ms and complete p95 253.36→227.28 ms. Direct-login
-  `dashboard.entry` p50 was 3.84/3.59/3.22 ms for chooser/provisioning/admin
-  with no workspace dispatch. All 375 concurrency attempts were complete or
+  `dashboard.entry` single observation per actor was 3.84/3.59/3.22 ms for
+  chooser/provisioning/admin with no workspace dispatch. All 375 concurrency attempts were complete or
   expected denial (365 complete, 10 expected denials) with zero failures,
   degraded sections, digest mismatches or recovery failures. Statement counts
   stayed 8/7/3/5/8 for Owner/restricted/summary-only/Manager/second tenant
   with matching section counts. Write-path triggers were unchanged in this
-  follow-up; acceptance recorded zero errors and deadlocks with per-site
-  lock-wait samples 0/0/4/20 at levels 1/2/4/8. Earlier 20-attempt Owner scale
+  follow-up; the trigger-level write probe (using its harness connection)
+  recorded zero errors and deadlocks with per-site lock-wait samples 0/0/4/20
+  at levels 1/2/4/8, while the separate register/collect write-plan
+  measurements use the restricted runtime connection. Earlier 20-attempt Owner scale
   checks (10,000 and 100,000 payments) measured complete p50 447.72→235.97 ms
   and 478.44→236.35 ms after the cash projection change.
   Focused disposable measurements of the new SQL paths showed workspace
@@ -520,8 +522,8 @@ The Caisse stream sends `application/x-ndjson` with `private, no-store, no-trans
   755.02→370.85 ms, with pool max in-use 4, waiting max 0 and one opened
   connection. For readiness plans, mixed/all-false/missing Owner projection
   statements ran collector/daily actual loops 2/3 and 143–147 shared hits at
-  `96b7582f`; the candidate gate produced 0/0 loops and 42–50 hits with one
-  legacy fallback, while all-ready and restricted-visible-ready controls kept
+  `96b7582f`; the candidate gate produced 0/0 loops and 42–54 hits (mixed
+  54, all-false 42, missing 50) with one legacy fallback, while all-ready and restricted-visible-ready controls kept
   the same loops/hits and never scanned source payment or reversal tables.
   The absolute provisional targets are met locally for complete API median
   (210.41 ms ≤ 391 ms) and p95 (227.28 ms < 800 ms), but the controlled 10×
@@ -538,11 +540,12 @@ The Caisse stream sends `application/x-ndjson` with `private, no-store, no-trans
   click→search ready 381.5 ms (≤500 ms), click→deadlines 644.8 ms,
   click→cash pending 57.2 ms and completion 944.9 ms; mobile marks were
   click→first mutation 13.6 ms, click→search ready/deadlines 378.5 ms,
-  click→cash pending 80.9 ms and completion 669.5 ms. Holding the primary
-  organization's cash response, switching to the secondary cashier
-  organization and releasing the old response produced no old-tenant content,
-  retained focus/value and deadline-before-cash order, and added no duplicate
-  overview or dashboard document. Browser timing marks are local loopback
+  click→cash pending 80.9 ms and completion 669.5 ms. With the proxy holding
+  the primary organization's cash stream across the switch to the secondary
+  cashier organization, releasing it after the secondary loaded produced no
+  old-tenant content, retained focus/value and deadline-before-cash order, and
+  added no duplicate overview or dashboard document (the test does not
+  distinguish late delivery from a browser-aborted old request). Browser timing marks are local loopback
   without synthetic network latency; hosted/DEV acceptance remains unverified
   and is not claimed.
 - `payments.summary.read` alone is enough for the dashboard cash summary: the

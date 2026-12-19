@@ -65,10 +65,12 @@ The Platform Admin organization detail offers **Créer un compte propriétaire**
 - The login form announces “Signing in…” while submitting credentials and
   “Opening workspace…” during navigation. On password sign-in, the dashboard
   shows a loading shell while the browser checks for a pending staff invitation.
-  After that invitation check, the `entry=login` dashboard overview supplies the
-  workspace and permitted sections, or a route, without a separate context
-  request; the browser renders protected content only after the invitation gate
-  and a workspace frame for the signed-in user's single organization. The
+  On the normal streamed single-organization path, the `entry=login` dashboard
+  overview supplies the workspace and permitted sections, or a route, without a
+  separate context request; provisioning, non-streamed or unavailable fallback
+  paths keep the context bootstrap. The browser renders protected content only
+  after the invitation gate and a workspace frame for the signed-in user's
+  single organization. The
   workspace navigation, shortcuts, and member search render while the overview
   streams authorized sections. Both
   deadline sections can finish while cash is loading. The two deadline
@@ -80,10 +82,12 @@ The Platform Admin organization detail offers **Créer un compte propriétaire**
   delayed-cash/login/order/action/refresh/logout/switch and multi-organization
   cashier-switch cases with one overview per organization, zero control
   geometry delta, and local timing marks within the 100 ms click-feedback and
-  500 ms search-ready targets. Holding and releasing a previous organization's
-  delayed cash response after switching dropped all old-tenant content, kept
-  focus/value and rounded control geometry stable, and added no duplicate
-  overview or dashboard document. Hosted acceptance is unverified. During
+  500 ms search-ready targets. With the proxy holding the previous organization's
+  delayed cash stream across the switch, releasing it dropped all old-tenant
+  content, kept focus/value and rounded control geometry stable, and added no
+  duplicate overview or dashboard document (the test does not distinguish late
+  delivery from a browser-aborted old request). Hosted acceptance is unverified.
+  During
   a context outage, the outage screen still detects invitations if credential
   onboarding confirms access is ungated.
 
