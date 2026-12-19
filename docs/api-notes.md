@@ -117,7 +117,10 @@ Returns `200 { items, hasMore }`.
   (`GT-` + 6+ digit bigint sequence), nullable `phone`, `site`, nullable `plan`,
   `planId`, `date`, `paymentState` (`paid`, `unpaid`, `overdue`, `exempt`,
   `review`). Plan name and period projections apply independent `plans.read`
-  and `periods.read` gates.
+  and `periods.read` gates. When a gate is not effective for the actor, the
+  query omits that gate's relation and emits `plan = null` or
+  `periodId = null` with constant `paymentState = review`; effective gates
+  keep the original joins, payment states and tie order.
 - **Date rules:** `today`/`upcoming` (tomorrow through +7 days) match
   recorded-active end dates in site timezone; `overdue` matches unsettled
   periods with `dueDate < site today`; `expired` matches manually expired or
@@ -277,6 +280,10 @@ The Caisse stream sends `application/x-ndjson` with `private, no-store, no-trans
   IDs, grants and organization status used to authorize the list.
   The completion query also needs site names and timezones, the custom role
   name, cash flags, platform eligibility and the count across organizations.
+  The scope and selected-workspace evaluators share one membership relation;
+  the workspace evaluator joins the custom `staff_roles` row once on both role
+  ID and organization and resolves its permission keys through that alias,
+  keeping the live `visibleMembershipCount` assignment check.
   It rereads membership after the business read; earlier authorization data
   cannot substitute for that fresh snapshot. A synthetic PGlite comparison
   (embedded PostgreSQL 17.5) shared the membership scans inside the completion
@@ -441,9 +448,15 @@ The Caisse stream sends `application/x-ndjson` with `private, no-store, no-trans
   removes it from that day and adds only the reversed counters on the reversal
   local day. All changes for one site use a deterministic advisory transaction
   lock, and failed writes roll back the projection. The ready path never scans
-  source payment or reversal tables. If any visible site is unready (including
-  a missing readiness row), the same call falls back to the legacy summary for
-  that request, so rollback is a per-site readiness flag. Timezone edits
+  source payment or reversal tables. The same projection statement gates
+  `collector_totals` on the readiness aggregate before scanning either
+  projection relation, so an unready or missing readiness row executes no
+  collector or daily scan loops and still returns the `allReady=false`
+  sentinel through the outer `readiness` left join. If any visible site is
+  unready (including a missing readiness row), the same request rechecks
+  cancellation and remaining deadline before calling the legacy summary once,
+  so rollback is a per-site readiness flag and an exhausted or cancelled
+  budget does not start another query. Timezone edits
   rebuild that site's buckets from source timestamps; pre-existing sites enter
   the migration unready and are activated through the idempotent rebuild
   procedure in [database-migrations.md](database-migrations.md#dashboard-cash-projection-maintenance).
@@ -457,59 +470,81 @@ The Caisse stream sends `application/x-ndjson` with `private, no-store, no-trans
   membership relation, and scope+workspace reuse one selected membership
   relation.
 
-  **Local evidence (code revision `1be7ea7039ada0a0d33ee5cbe699ee49d6847a7f`).**
+  **Local evidence (code revision `d9ff2ffe4d08c95025b631c567f1b681939b50bd`).**
   Controlled disposable PostgreSQL 17.11 captures used identical fixture data
   and `GYMTRACK_PERF_ANCHOR=2026-12-19T02:30:00Z` (tiny profile: 4 profile
   payments plus the 7 authorization fixtures = 11 payments, 3 reversals), 100
-  warm attempts per permitted performance actor, 20 concurrency cells at
-  levels 1/2/4/8, and the same final harness on the base production tree
-  (`323bc5e8fa9646224de7400f890cd811a2c10b31` plus harness-only commit
-  `0709533477b5c85f4bb600e51b36ea3e3411965f`). Both captures exited 0 with
-  dashboard and ledger acceptance passing.
+  warm attempts per permitted performance actor, and 20 concurrency cells at
+  levels 1/2/4/8. The follow-up matched harness on `96b7582f` production
+  (harness-only commit `7a8ab485c206ab7340c0007ef9b78105c3ae157b`) and the
+  candidate (`d9ff2ffe`) both exited 0 with identical dataset facts, clean
+  provenance and dashboard/ledger acceptance. The cumulative baseline is the
+  earlier capture of original base `323bc5e8fa9646224de7400f890cd811a2c10b31`
+  plus harness-only commit `0709533477b5c85f4bb600e51b36ea3e3411965f`.
 
-  | Warm actor (`n=100`, all complete) | Base wall p50/p95 ms | New wall p50/p95 ms | Wall speedup | Base cash p50/p95 ms | New cash p50/p95 ms | Cash speedup |
-  | --- | --- | --- | --- | --- | --- | --- |
-  | Owner | 403.24 / 422.59 | 214.32 / 252.14 | 1.88× | 202.97 / 212.79 | 39.09 / 43.82 | 5.19× |
-  | Site-restricted summary role | 419.17 / 434.20 | 220.65 / 244.15 | 1.90× | 219.56 / 229.27 | 41.11 / 45.43 | 5.34× |
-  | Summary-only role | 249.92 / 259.91 | 89.29 / 94.07 | 2.80× | 181.25 / 190.14 | 39.69 / 41.86 | 4.57× |
-  | Legacy Manager (deadlines only) | 182.35 / 190.77 | 175.23 / 184.32 | 1.04× | — | — | — |
-  | Second-tenant Owner | 399.63 / 419.30 | 208.59 / 229.90 | 1.92× | 202.25 / 215.73 | 37.79 / 40.98 | 5.35× |
+  | Warm actor (`n=100`, all complete) | Original base wall p50/p95 ms | `96b7582f` wall p50/p95 ms | Candidate wall p50/p95 ms | Cumulative wall speedup | Incremental wall speedup | Candidate cash p50/p95 ms | Cash speedup cumulative / incremental |
+  | --- | --- | --- | --- | --- | --- | --- | --- |
+  | Owner | 403.24 / 422.59 | 214.61 / 253.36 | 210.41 / 227.28 | 1.92× / 1.86× | 1.02× / 1.11× | 38.36 / 41.64 | 5.29× / 1.01× |
+  | Site-restricted summary role | 419.17 / 434.20 | 223.63 / 239.03 | 218.45 / 227.04 | 1.92× / 1.91× | 1.02× / 1.05× | 40.90 / 42.49 | 5.37× / 1.02× |
+  | Summary-only role | 249.92 / 259.91 | 90.96 / 98.62 | 88.31 / 95.33 | 2.83× / 2.73× | 1.03× / 1.03× | 39.82 / 42.05 | 4.55× / 1.02× |
+  | Legacy Manager (deadlines only) | 182.35 / 190.77 | 177.20 / 187.56 | 174.48 / 191.18 | 1.05× / 1.00× | 1.02× / 0.98× | — | — |
+  | Second-tenant Owner | 399.63 / 419.30 | 212.34 / 224.69 | 209.32 / 224.27 | 1.91× / 1.87× | 1.01× / 1.00× | 38.11 / 40.65 | 5.31× / 1.01× |
 
   Foreign-organization denial returned 100/100 expected `403
   organization_denied` outcomes; no unexpected failures, degraded sections,
-  digest mismatches or recovery failures were recorded. Cold Owner complete
-  latency was 500.48 ms base and 344.60 ms new. The absolute provisional targets
-  are met locally for complete API median (214.32 ms ≤ 391 ms) and p95 (252.14
-  ms < 800 ms), but the controlled 10× target is **not** met: Owner complete
-  median improved 1.88× (cash 5.19×). The largest remaining measured spans are
-  the sequential deadline reads (upcoming p50 55.66 ms, expired 67.70 ms),
-  then workspace/identity resolution and the 39.09 ms cash section; further
-  gains need deadline/workspace round-trip work, not another cash rewrite.
-  Secondary 20-attempt Owner scale checks with 10,000 payments (10,000 members)
-  and 100,000 payments (10,000 members) measured complete p50 447.72→235.97 ms
-  (1.90×) and 478.44→236.35 ms (2.02×), with an isolated owner summary read
-  210.49→46.82 ms and 277.98→47.10 ms. Owner statement count stayed 8 (total planning across the
-  eight statements fell; the cash projection statement averaged 23.84 ms
-  planning, 3.02 ms execution, 218 shared hits and 0 shared reads vs the legacy
-  summary's 149.93 ms planning, 4.78 ms execution, 802 hits). Register/collect
-  write wall p50/p95 stayed 138.61/152.70 ms → 138.90/150.00 ms. In the
-  write-cost probe, payment/reversal p50 at concurrency 1/2/4/8 was
-  0.61/1.27→0.95/1.61 ms, 0.90/1.70→1.29/2.17 ms, 1.21/2.20→1.50/2.27 ms and
-  1.88/2.94→2.76/3.83 ms with zero errors/deadlocks and observed per-site
-  lock waits at 4/8 concurrency. The final-head write smoke with the broader
-  lock-wait sampler recorded 0/2/2/16 event samples at levels 1/2/4/8, zero
-  errors and zero deadlocks. Local focused Playwright passed 6/6 dashboard
-  delayed-cash/login/order/action/refresh/logout/switch cases on desktop and
-  mobile at code revision `2ff7b09a3e5d5b0887048f2fc3f460cbb4d7a761` (production
-  code revision `1be7ea7`; final docs follow-up only) with one overview
-  consumed and zero geometry delta. With local trace signing, desktop marks
-  were click→pending indicator 2.6 ms (≤100 ms), click→search ready 377.0 ms
-  (≤500 ms), click→deadlines 376.9 ms, click→cash pending 73.0 ms and
-  completion 664.0 ms; mobile marks were click→first mutation 14.3 ms,
-  click→search ready/deadlines 378.3 ms, click→cash pending 78.0 ms and
-  completion 667.0 ms, with four deduplicated request IDs. Browser timing marks
-  are local loopback with trace signing enabled and no synthetic network
-  latency; hosted/DEV acceptance remains unverified and is not claimed.
+  digest mismatches or recovery failures were recorded. Owner cold complete
+  latency was 500.48 ms at the original base, 441.50 ms at `96b7582f` and
+  310.12 ms at the candidate. In the matched follow-up, Owner workspace
+  delivery p50 moved 46.57→44.81 ms (`customer_workspace` 44.33→42.49 ms),
+  upcoming 55.59→54.77 ms, expired 67.74→67.05 ms, first widget 105.12→102.25
+  ms, cash 38.83→38.36 ms and complete p95 253.36→227.28 ms. Direct-login
+  `dashboard.entry` p50 was 3.84/3.59/3.22 ms for chooser/provisioning/admin
+  with no workspace dispatch. All 375 concurrency attempts were complete or
+  expected denial (365 complete, 10 expected denials) with zero failures,
+  degraded sections, digest mismatches or recovery failures. Statement counts
+  stayed 8/7/3/5/8 for Owner/restricted/summary-only/Manager/second tenant
+  with matching section counts. Write-path triggers were unchanged in this
+  follow-up; acceptance recorded zero errors and deadlocks with per-site
+  lock-wait samples 0/0/4/20 at levels 1/2/4/8. Earlier 20-attempt Owner scale
+  checks (10,000 and 100,000 payments) measured complete p50 447.72→235.97 ms
+  and 478.44→236.35 ms after the cash projection change.
+  Focused disposable measurements of the new SQL paths showed workspace
+  p50 Owner 87.12→43.27 ms, restricted-limited 59.94→45.52 ms and Manager
+  60.88→44.18 ms; restricted-limited deadline previews fell 74.29→24.69 ms
+  upcoming and 86.44→41.23 ms expired (p95 156.30→26.10 and 222.07→44.23 ms;
+  plan nodes 608→392 and 786→570). Owner and restricted-full preview plans
+  and buffer counts stayed unchanged, and moving `membership_periods` behind
+  the page limit was rejected after identical nodes/buffers and no consistent
+  timing gain. An 8-worker concurrent preview probe (48 calls, zero failures)
+  moved query p50 305.85→180.15 ms and p95 510.54→295.81 ms, wall p50
+  755.02→370.85 ms, with pool max in-use 4, waiting max 0 and one opened
+  connection. For readiness plans, mixed/all-false/missing Owner projection
+  statements ran collector/daily actual loops 2/3 and 143–147 shared hits at
+  `96b7582f`; the candidate gate produced 0/0 loops and 42–50 hits with one
+  legacy fallback, while all-ready and restricted-visible-ready controls kept
+  the same loops/hits and never scanned source payment or reversal tables.
+  The absolute provisional targets are met locally for complete API median
+  (210.41 ms ≤ 391 ms) and p95 (227.28 ms < 800 ms), but the controlled 10×
+  target is **not** met: Owner complete median improved 1.92× versus the
+  original base and 1.02× versus `96b7582f` (cash 5.29× cumulative). The largest
+  remaining measured spans are the sequential deadline reads (upcoming p50
+  54.77 ms, expired 67.05 ms), workspace delivery (44.81 ms) and the 38.36 ms
+  cash section; reaching 10× still needs different round-trip architecture, not
+  another local query rewrite. Local focused Playwright at clean candidate
+  `d9ff2ffe` passed 7/7 desktop and 7/7 mobile dashboard
+  delayed-cash/login/order/action/refresh/logout/switch and multi-organization
+  cashier-switch cases with one overview per organization and zero control
+  geometry delta. Desktop marks were click→pending indicator 2.4 ms (≤100 ms),
+  click→search ready 381.5 ms (≤500 ms), click→deadlines 644.8 ms,
+  click→cash pending 57.2 ms and completion 944.9 ms; mobile marks were
+  click→first mutation 13.6 ms, click→search ready/deadlines 378.5 ms,
+  click→cash pending 80.9 ms and completion 669.5 ms. Holding the primary
+  organization's cash response, switching to the secondary cashier
+  organization and releasing the old response produced no old-tenant content,
+  retained focus/value and deadline-before-cash order, and added no duplicate
+  overview or dashboard document. Browser timing marks are local loopback
+  without synthetic network latency; hosted/DEV acceptance remains unverified
+  and is not claimed.
 - `payments.summary.read` alone is enough for the dashboard cash summary: the
   second `payments_staff_select` branch grants it through a live
   `site_assignments` row for `collected_site_id`, independent of
@@ -627,7 +662,9 @@ The Caisse stream sends `application/x-ndjson` with `private, no-store, no-trans
   recomputed before scope resolution and, for the Owner, after
   staff-admin scope binding and before the cash-summary rows; another
   `SET LOCAL statement_timeout` is sent only when that recomputed value is lower than the one
-  in force. The API checks the deadline after each timeout update and after
+  in force. An unready cash projection also rechecks cancellation and the
+  remaining budget before its legacy summary fallback. The API checks the
+  deadline after each timeout update and after
   identity binding, before starting the next business query. At expiry or
   cancellation, the API stops scheduling sections and lets in-flight SQL settle
   before releasing the transaction. The 8-second request budget also bounds

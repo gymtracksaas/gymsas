@@ -65,20 +65,25 @@ The Platform Admin organization detail offers **Créer un compte propriétaire**
 - The login form announces “Signing in…” while submitting credentials and
   “Opening workspace…” during navigation. On password sign-in, the dashboard
   shows a loading shell while the browser checks for a pending staff invitation.
-  After one context request, the browser checks for a pending invitation again
-  before requesting the dashboard overview. The workspace navigation, shortcuts,
-  and member search render while the overview streams authorized sections. Both
+  After that invitation check, the `entry=login` dashboard overview supplies the
+  workspace and permitted sections, or a route, without a separate context
+  request; the browser renders protected content only after the invitation gate
+  and a workspace frame for the signed-in user's single organization. The
+  workspace navigation, shortcuts, and member search render while the overview
+  streams authorized sections. Both
   deadline sections can finish while cash is loading. The two deadline
   previews render before the cash breakdown, and their loading skeletons match
   the final card geometry so late data does not move the search or actions.
   Each section has its own
-  loading and failure state. Focused local Playwright checks on browser/code
-  revision `2ff7b09a3e5d5b0887048f2fc3f460cbb4d7a761` (production code
-  revision `1be7ea7`; final docs follow-up only) passed 6/6 desktop and mobile
-  delayed-cash/login/order/action/refresh/logout/switch cases with one overview,
-  zero control geometry delta, and local timing marks within the 100 ms
-  click-feedback and 500 ms search-ready targets; hosted acceptance is
-  unverified. During
+  loading and failure state. Focused local Playwright checks at clean candidate
+  revision `d9ff2ffe` passed 7/7 desktop and 7/7 mobile
+  delayed-cash/login/order/action/refresh/logout/switch and multi-organization
+  cashier-switch cases with one overview per organization, zero control
+  geometry delta, and local timing marks within the 100 ms click-feedback and
+  500 ms search-ready targets. Holding and releasing a previous organization's
+  delayed cash response after switching dropped all old-tenant content, kept
+  focus/value and rounded control geometry stable, and added no duplicate
+  overview or dashboard document. Hosted acceptance is unverified. During
   a context outage, the outage screen still detects invitations if credential
   onboarding confirms access is ungated.
 
