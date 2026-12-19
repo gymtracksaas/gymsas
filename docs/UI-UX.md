@@ -72,12 +72,13 @@ The Platform Admin organization detail offers **Créer un compte propriétaire**
   previews render before the cash breakdown, and their loading skeletons match
   the final card geometry so late data does not move the search or actions.
   Each section has its own
-  loading and failure state. Focused local Playwright checks on the final
-  branch head (production code revision `1be7ea7`; final test/doc follow-up
-  only) passed 6/6 desktop and mobile delayed-cash/login/order/action/refresh/
-  logout/switch cases with one overview, zero control geometry delta, and local
-  timing marks within the 100 ms click-feedback and 500 ms search-ready targets;
-  hosted acceptance is unverified. During
+  loading and failure state. Focused local Playwright checks on browser/code
+  revision `2ff7b09a3e5d5b0887048f2fc3f460cbb4d7a761` (production code
+  revision `1be7ea7`; final docs follow-up only) passed 6/6 desktop and mobile
+  delayed-cash/login/order/action/refresh/logout/switch cases with one overview,
+  zero control geometry delta, and local timing marks within the 100 ms
+  click-feedback and 500 ms search-ready targets; hosted acceptance is
+  unverified. During
   a context outage, the outage screen still detects invitations if credential
   onboarding confirms access is ungated.
 

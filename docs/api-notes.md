@@ -495,17 +495,19 @@ The Caisse stream sends `application/x-ndjson` with `private, no-store, no-trans
   write wall p50/p95 stayed 138.61/152.70 ms → 138.90/150.00 ms. In the
   write-cost probe, payment/reversal p50 at concurrency 1/2/4/8 was
   0.61/1.27→0.95/1.61 ms, 0.90/1.70→1.29/2.17 ms, 1.21/2.20→1.50/2.27 ms and
-  1.88/2.94→2.76/3.83 ms with zero errors/deadlocks and no lock wait observed
-  against 5/6 lock-wait samples on the new per-site projection lock at 4/8.
-  Local focused Playwright passed 6/6 dashboard delayed-cash/login/order/action/
-  refresh/logout/switch cases on desktop and mobile at the final branch head
-  (production code revision `1be7ea7`, final test/doc follow-up only) with one
-  overview consumed and zero geometry delta. With local trace signing, desktop
-  marks were click→pending indicator 2.0 ms (≤100 ms), click→search ready
-  387.9 ms (≤500 ms), click→deadlines 387.8 ms, click→cash pending 90.6 ms and
-  completion 676.4 ms; mobile marks were click→first mutation 14.2 ms,
-  click→search ready/deadlines 371.9 ms, click→cash pending 80.3 ms and
-  completion 654.1 ms, with four deduplicated request IDs. Browser timing marks
+  1.88/2.94→2.76/3.83 ms with zero errors/deadlocks and observed per-site
+  lock waits at 4/8 concurrency. The final-head write smoke with the broader
+  lock-wait sampler recorded 0/2/2/16 event samples at levels 1/2/4/8, zero
+  errors and zero deadlocks. Local focused Playwright passed 6/6 dashboard
+  delayed-cash/login/order/action/refresh/logout/switch cases on desktop and
+  mobile at code revision `2ff7b09a3e5d5b0887048f2fc3f460cbb4d7a761` (production
+  code revision `1be7ea7`; final docs follow-up only) with one overview
+  consumed and zero geometry delta. With local trace signing, desktop marks
+  were click→pending indicator 2.6 ms (≤100 ms), click→search ready 377.0 ms
+  (≤500 ms), click→deadlines 376.9 ms, click→cash pending 73.0 ms and
+  completion 664.0 ms; mobile marks were click→first mutation 14.3 ms,
+  click→search ready/deadlines 378.3 ms, click→cash pending 78.0 ms and
+  completion 667.0 ms, with four deduplicated request IDs. Browser timing marks
   are local loopback with trace signing enabled and no synthetic network
   latency; hosted/DEV acceptance remains unverified and is not claimed.
 - `payments.summary.read` alone is enough for the dashboard cash summary: the
