@@ -1,19 +1,25 @@
+import { createHash } from 'node:crypto';
+
 import { sql } from 'drizzle-orm';
 import { PgDialect } from 'drizzle-orm/pg-core';
 import { PostgresJsTransaction } from 'drizzle-orm/postgres-js';
 import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
 
 import { CredentialGateService } from '../src/auth/credential-gate.service.js';
+import { RbacRolloutState } from '../src/authorization/rbac-rollout.js';
 import { FinancialReadService } from '../src/payments/financial-read.service.js';
 import { MembershipDeadlinesService } from '../src/membership-deadlines/membership-deadlines.service.js';
+import { classifyUnexpectedException } from '../src/telemetry/telemetry.errors.js';
 import { boundaries, modelOracle } from './performance/dashboard-calendar.js';
 import { datasetFacts } from './performance/dashboard-dataset.js';
 import { compareSummary, loadSummaryOracle } from './performance/dashboard-oracle.js';
 import { inspectDashboard, seedDashboardActors, type ServiceFactories } from './performance/dashboard-scenarios.js';
+import { isLedgerActivityQuery } from './performance/ledger-benchmark.js';
 import {
   authorizationEvents,
   profileEvents,
   rebuildDashboardCashProjection,
+  seedPayments,
   seedTinyPayments,
   siteClockVerdict,
   type ClockVerdict,
@@ -62,10 +68,11 @@ let harness: CustomerPostgresHarness;
 let clock: ClockVerdict = { safe: true };
 
 beforeAll(async () => {
-  harness = await startCustomerPostgres({ isolation: 'template', runtimeConnections: 4 });
+  harness = await startCustomerPostgres({ isolation: 'template', runtimeConnections: 4, observer: true });
   clock = await siteClockVerdict(harness.admin);
-  await seedTinyPayments(harness.admin, false);
-  await seedDashboardActors(harness.admin, new Date(), false);
+  const seededAt = new Date();
+  await seedTinyPayments(harness.admin, seededAt, false);
+  await seedDashboardActors(harness.admin, seededAt, false);
   await rebuildDashboardCashProjection(harness.admin);
 }, 60_000);
 
@@ -226,6 +233,54 @@ describe('dashboard section failure attribution through the real service', () =>
   });
 });
 
+describe('ledger lock wait and cancellation probe', () => {
+  it('observes the blocked ledger query and cancels it with SQLSTATE 57014', async () => {
+    const financial = new FinancialReadService(
+      harness.database,
+      RbacRolloutState.disabled(),
+      new CredentialGateService(harness.database),
+    );
+    let locked: () => void = () => undefined;
+    const ready = new Promise<void>((resolve) => { locked = resolve; });
+    let release: () => void = () => undefined;
+    const held = new Promise<void>((resolve) => { release = resolve; });
+    const holder = harness.observer!.begin(async (tx) => {
+      await tx`LOCK TABLE app.payments IN ACCESS EXCLUSIVE MODE`;
+      locked();
+      await held;
+    });
+    await ready;
+    const request = financial.payments(
+      { id: customerFixture.atlasOwner },
+      atlas,
+      { limit: 25, offset: 0, receivedFrom: '2026-12-01' },
+    ).then(() => null, (error: unknown) => error);
+    try {
+      const waiting = await vi.waitFor(async () => {
+        const rows = await harness.admin<{ pid: number; query: string }[]>`
+          SELECT pid, query FROM pg_stat_activity
+          WHERE datname = current_database() AND usename = 'gymtrack_runtime' AND state = 'active'
+            AND wait_event_type = 'Lock' AND query ~* 'ledger_page'
+          ORDER BY query_start LIMIT 1`;
+        const row = rows[0];
+        if (!row) throw new Error('The blocked ledger query is not waiting yet');
+        return row;
+      }, { timeout: 2_000, interval: 10 });
+      expect(isLedgerActivityQuery(waiting.query)).toBe(true);
+      expect(waiting.query).toMatch(/ledger_page/i);
+      const [cancelled] = await harness.admin<{ cancelled: boolean }[]>`
+        SELECT pg_cancel_backend(${waiting.pid}) AS cancelled`;
+      expect(cancelled?.cancelled).toBe(true);
+      const error = await request;
+      expect(error).not.toBeNull();
+      expect(classifyUnexpectedException(error).pgCode).toBe('57014');
+    } finally {
+      release();
+      await holder;
+    }
+  });
+});
+
 describe('summary-only authorization through the runtime role and row-level security', () => {
   const events = [...profileEvents, ...authorizationEvents];
   const names = new Map([[atlasOne, 'Atlas One'], [atlasTwo, 'Atlas Two']]);
@@ -307,6 +362,44 @@ describe('summary-only authorization through the runtime role and row-level secu
       JOIN app.staff_role_permissions p ON p.staff_role_id = m.custom_role_id
       WHERE m.organization_id = ${atlas} AND m.contact_email = 'perf.summary@atlas.test'`;
     expect(rows.map((row) => row.permission_key)).toEqual(['payments.summary.read']);
+  });
+});
+
+describe('deterministic perf seeding with an explicit anchor', () => {
+  it('produces identical facts, timestamps and digest for two preparations at the same anchor', async () => {
+    const anchor = new Date('2026-03-15T12:00:00.000Z');
+    const prepare = async () => {
+      const prepared = await startCustomerPostgres({ isolation: 'cluster' });
+      try {
+        await seedPayments(prepared.admin, anchor, { members: 2, payments: 6 }, 0.005);
+        await seedTinyPayments(prepared.admin, anchor, false);
+        await seedDashboardActors(prepared.admin, anchor, false);
+        await rebuildDashboardCashProjection(prepared.admin);
+        const facts = await datasetFacts(prepared.admin, anchor);
+        const payments = await prepared.admin<{
+          id: string; received_at: Date; recorded_at: Date; amount_minor: string;
+        }[]>`SELECT id::text, received_at, recorded_at, amount_minor::text
+          FROM app.payments ORDER BY id`;
+        const reversals = await prepared.admin<{ payment_id: string; reversed_at: Date }[]>`
+          SELECT payment_id::text, reversed_at FROM app.payment_reversals ORDER BY payment_id`;
+        const digest = createHash('sha256')
+          .update(JSON.stringify({ facts, payments, reversals }))
+          .digest('hex');
+        return { facts, payments, reversals, digest };
+      } finally {
+        await prepared.close();
+      }
+    };
+
+    const first = await prepare();
+    const second = await prepare();
+
+    expect(second.digest).toBe(first.digest);
+    expect(second.facts).toEqual(first.facts);
+    expect(second.payments).toEqual(first.payments);
+    expect(second.reversals).toEqual(first.reversals);
+    expect(first.facts.organizations[atlas]?.profile_payments).toBe(10);
+    expect(first.facts.organizations[atlas]?.profile_window_payments).toBe(6);
   });
 });
 

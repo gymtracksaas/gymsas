@@ -102,7 +102,7 @@ export class DashboardOverviewService {
         const readDeadlines = this.deadlineReads === 'pipelined' ? readPipelinedDeadlineSections : readDeadlineSections;
         const expired = await readDeadlines(
           tx, signal, deadline, timeout,
-          (section, view) => this.deadlines.readPage(section, scope, { view }, deadlinePage),
+          (section, view) => this.deadlines.readPreviewPage(section, scope, { view }, deadlinePage),
           (upcoming) => delivery.push({ upcoming }),
         );
         if (!canReadCash) return { expired: expired ?? null };

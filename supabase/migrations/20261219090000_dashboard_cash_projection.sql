@@ -302,8 +302,31 @@ LANGUAGE plpgsql
 SECURITY DEFINER
 SET search_path = pg_catalog
 AS $$
+DECLARE
+  v_was_ready boolean;
 BEGIN
+  PERFORM pg_catalog.pg_advisory_xact_lock(
+    pg_catalog.hashtextextended(
+      'gymtrack:dashboard_cash:' || NEW.organization_id::text || ':' || NEW.id::text,
+      0
+    )
+  );
+
+  SELECT state.ready
+  INTO v_was_ready
+  FROM app.dashboard_cash_site_state state
+  WHERE state.organization_id = NEW.organization_id
+    AND state.site_id = NEW.id;
+
   PERFORM private.rebuild_dashboard_cash_site(NEW.organization_id, NEW.id);
+
+  IF NOT COALESCE(v_was_ready, false) THEN
+    UPDATE app.dashboard_cash_site_state state
+    SET ready = false
+    WHERE state.organization_id = NEW.organization_id
+      AND state.site_id = NEW.id;
+  END IF;
+
   RETURN NULL;
 END;
 $$;

@@ -1,6 +1,6 @@
 import { readFileSync } from 'node:fs';
-import { sql } from 'drizzle-orm';
-import { DatabaseService } from '../src/database/database.service.js';
+import { sql, type SQL } from 'drizzle-orm';
+import { DatabaseService, type DatabaseTransaction } from '../src/database/database.service.js';
 import {
   customerFixture,
   expectDatabaseCode,
@@ -36,6 +36,13 @@ function newId(): string {
 let harness: CustomerPostgresHarness | undefined;
 let admin: CustomerPostgresHarness['admin'];
 let database: DatabaseService;
+let mechanicsOwner: string;
+
+function runtimeConnection(index: number): DatabaseService {
+  const connection = harness?.runtimeDatabases[index];
+  if (!connection) throw new Error(`Missing runtime connection ${index}`);
+  return connection;
+}
 
 type SeedPaymentInput = {
   organizationId: string;
@@ -167,6 +174,132 @@ async function reversePayment(input: {
   return { reversalId, settlementId };
 }
 
+async function insertRuntimePayment(
+  db: DatabaseService,
+  input: {
+    paymentId: string;
+    organizationId: string;
+    periodId: string;
+    amountMinor: bigint;
+    siteId: string;
+    actorAuthUserId: string;
+    receivedAt?: SQL;
+    backdateReason?: string;
+  },
+): Promise<void> {
+  const receivedAt = input.receivedAt ?? sql`now()`;
+  const backdateReason = input.backdateReason ?? null;
+  await db.withIdentityWrite(input.actorAuthUserId, tx => tx.execute(sql`
+    INSERT INTO app.payments(
+      id, organization_id, membership_period_id, amount_minor,
+      received_at, recorded_by_auth_user_id, collected_site_id, backdate_reason
+    ) VALUES (
+      ${input.paymentId}, ${input.organizationId}, ${input.periodId},
+      ${input.amountMinor.toString()}::bigint, ${receivedAt},
+      ${input.actorAuthUserId}, ${input.siteId}, ${backdateReason}
+    )`));
+}
+
+async function insertRuntimeReversal(
+  db: DatabaseService,
+  input: {
+    organizationId: string;
+    paymentId: string;
+    actorAuthUserId: string;
+  },
+): Promise<void> {
+  await db.withIdentityWrite(input.actorAuthUserId, tx => tx.execute(sql`
+    INSERT INTO app.payment_reversals(
+      organization_id, payment_id, reversed_by_auth_user_id, reason
+    ) VALUES (
+      ${input.organizationId}, ${input.paymentId},
+      ${input.actorAuthUserId}, 'Runtime projection reversal'
+    )`));
+}
+
+function utcBoundaryYesterday(): SQL {
+  return sql`((date_trunc('day', now() AT TIME ZONE 'UTC') - interval '1 day') + interval '20 hours') AT TIME ZONE 'UTC'`;
+}
+
+async function expectedProjectionFromSource(organizationId: string, siteId: string) {
+  const payments = await admin`
+    SELECT payment.recorded_by_auth_user_id,
+      payment.amount_minor::text AS amount_minor,
+      (payment.received_at AT TIME ZONE site.timezone)::date::text AS received_day,
+      EXISTS (
+        SELECT 1
+        FROM app.payment_reversals reversal
+        WHERE reversal.organization_id = payment.organization_id
+          AND reversal.payment_id = payment.id
+      ) AS reversed
+    FROM app.payments payment
+    JOIN app.sites site
+      ON site.organization_id = payment.organization_id
+     AND site.id = payment.collected_site_id
+    WHERE payment.organization_id = ${organizationId}
+      AND payment.collected_site_id = ${siteId}`;
+  const reversals = await admin`
+    SELECT payment.recorded_by_auth_user_id,
+      payment.amount_minor::text AS amount_minor,
+      (reversal.reversed_at AT TIME ZONE site.timezone)::date::text AS reversal_day
+    FROM app.payment_reversals reversal
+    JOIN app.payments payment
+      ON payment.organization_id = reversal.organization_id
+     AND payment.id = reversal.payment_id
+    JOIN app.sites site
+      ON site.organization_id = payment.organization_id
+     AND site.id = payment.collected_site_id
+    WHERE payment.organization_id = ${organizationId}
+      AND payment.collected_site_id = ${siteId}`;
+  const buckets = new Map<string, {
+    eventDay: string;
+    collector: string;
+    netCount: bigint;
+    netAmount: bigint;
+    reversedCount: bigint;
+    reversedAmount: bigint;
+  }>();
+  const bucket = (eventDay: string, collector: string) => {
+    const key = `${eventDay}|${collector}`;
+    let entry = buckets.get(key);
+    if (!entry) {
+      entry = {
+        eventDay,
+        collector,
+        netCount: 0n,
+        netAmount: 0n,
+        reversedCount: 0n,
+        reversedAmount: 0n,
+      };
+      buckets.set(key, entry);
+    }
+    return entry;
+  };
+  for (const payment of payments) {
+    const entry = bucket(String(payment.received_day), String(payment.recorded_by_auth_user_id));
+    if (!payment.reversed) {
+      entry.netCount += 1n;
+      entry.netAmount += BigInt(String(payment.amount_minor));
+    }
+  }
+  for (const reversal of reversals) {
+    const entry = bucket(String(reversal.reversal_day), String(reversal.recorded_by_auth_user_id));
+    entry.reversedCount += 1n;
+    entry.reversedAmount += BigInt(String(reversal.amount_minor));
+  }
+  return [...buckets.values()]
+    .sort((left, right) => left.eventDay.localeCompare(right.eventDay)
+      || left.collector.localeCompare(right.collector))
+    .map(entry => ({
+      eventDay: entry.eventDay,
+      collector: entry.collector,
+      netCount: entry.netCount.toString(),
+      netAmount: entry.netAmount.toString(),
+      reversedCount: entry.reversedCount.toString(),
+      reversedAmount: entry.reversedAmount.toString(),
+    }));
+}
+
 async function createSite(organizationId: string, siteId: string, timezone = CASABLANCA): Promise<void> {
   await admin`INSERT INTO app.sites(id, organization_id, name, timezone)
     VALUES (${siteId}, ${organizationId}, 'Projection site', ${timezone})`;
@@ -218,11 +351,15 @@ function siteIds(rows: Array<Record<string, unknown>>): string[] {
 }
 
 beforeAll(async () => {
-  harness = await startCustomerPostgres({ isolation: 'template', observer: true });
+  harness = await startCustomerPostgres({ isolation: 'template', observer: true, runtimeConnections: 4 });
   admin = harness.admin;
   database = harness.database;
   await admin`INSERT INTO app.organizations(id, name, slug, status)
     VALUES (${mechanicsOrg}, 'Mechanics', 'mechanics-scope', 'active')`;
+  mechanicsOwner = newId();
+  await ensureAuthUser(mechanicsOwner);
+  await admin`INSERT INTO app.staff_memberships(id, organization_id, auth_user_id, role)
+    VALUES (${newId()}, ${mechanicsOrg}, ${mechanicsOwner}, 'owner')`;
 }, 180000);
 
 afterAll(async () => {
@@ -483,19 +620,60 @@ it('rebuilds the projection for the site-local dates when the site timezone chan
   expect((await siteState(mechanicsOrg, site))?.ready).toBe(true);
 });
 
+it('preserves unready rollback state across a timezone rebuild while updating site-local buckets', async () => {
+  const site = newId();
+  const collector = newId();
+  await createSite(mechanicsOrg, site, 'UTC');
+
+  await seedPayment({
+    organizationId: mechanicsOrg, siteId: site, collectorAuthUserId: collector,
+    amountMinor: 10000n, receivedLocal: '2026-12-10 20:00:00', timezone: 'UTC',
+  });
+  await admin`UPDATE app.dashboard_cash_site_state
+    SET ready = false
+    WHERE organization_id = ${mechanicsOrg} AND site_id = ${site}`;
+
+  await admin`UPDATE app.sites
+    SET timezone = 'Asia/Tokyo'
+    WHERE organization_id = ${mechanicsOrg} AND id = ${site}`;
+
+  expect((await siteState(mechanicsOrg, site))?.ready).toBe(false);
+  expect(await projectionDaily(mechanicsOrg, site)).toEqual([{
+    eventDay: '2026-12-11', collector,
+    netCount: '1', netAmount: '10000',
+    reversedCount: '0', reversedAmount: '0',
+  }]);
+
+  const missingStateSite = newId();
+  const missingStateCollector = newId();
+  await createSite(mechanicsOrg, missingStateSite, 'UTC');
+  await seedPayment({
+    organizationId: mechanicsOrg, siteId: missingStateSite, collectorAuthUserId: missingStateCollector,
+    amountMinor: 20000n, receivedLocal: '2026-12-10 20:00:00', timezone: 'UTC',
+  });
+  await admin`DELETE FROM app.dashboard_cash_site_state
+    WHERE organization_id = ${mechanicsOrg} AND site_id = ${missingStateSite}`;
+  await admin`UPDATE app.sites
+    SET timezone = 'Asia/Tokyo'
+    WHERE organization_id = ${mechanicsOrg} AND id = ${missingStateSite}`;
+
+  expect((await siteState(mechanicsOrg, missingStateSite))?.ready).toBe(false);
+  expect(await projectionDaily(mechanicsOrg, missingStateSite)).toEqual([{
+    eventDay: '2026-12-11', collector: missingStateCollector,
+    netCount: '1', netAmount: '20000',
+    reversedCount: '0', reversedAmount: '0',
+  }]);
+});
+
 it('serializes payment projection writes behind the per-site advisory lock until the site is ready', async () => {
   if (!harness?.observer) throw new Error('Missing observer connection');
   const observer = harness.observer;
   const site = newId();
-  const ownerUser = newId();
   await createSite(mechanicsOrg, site);
-  await ensureAuthUser(ownerUser);
-  await admin`INSERT INTO app.staff_memberships(id, organization_id, auth_user_id, role)
-    VALUES (${newId()}, ${mechanicsOrg}, ${ownerUser}, 'owner')`;
   const { periodId } = await seedBillingPeriod({
     organizationId: mechanicsOrg,
     siteId: site,
-    collectorAuthUserId: ownerUser,
+    collectorAuthUserId: mechanicsOwner,
     amountMinor: 50000n,
   });
   await admin`UPDATE app.dashboard_cash_site_state
@@ -519,13 +697,13 @@ it('serializes payment projection writes behind the per-site advisory lock until
 
   const paymentId = newId();
   let completed = false;
-  const pendingInsert = database.withIdentityWrite(ownerUser, tx => tx.execute(sql`
+  const pendingInsert = database.withIdentityWrite(mechanicsOwner, tx => tx.execute(sql`
     INSERT INTO app.payments(
       id, organization_id, membership_period_id, amount_minor,
       received_at, recorded_by_auth_user_id, collected_site_id
     ) VALUES (
       ${paymentId}, ${mechanicsOrg}, ${periodId}, ${50000n.toString()}::bigint,
-      now(), ${ownerUser}, ${site}
+      now(), ${mechanicsOwner}, ${site}
     )`)).then((result) => {
       completed = true;
       return result;
@@ -560,13 +738,415 @@ it('serializes payment projection writes behind the per-site advisory lock until
     FROM app.payments WHERE id = ${paymentId}`;
   expect(await projectionDaily(mechanicsOrg, site)).toEqual([{
     eventDay: payment.day as string,
-    collector: ownerUser,
+    collector: mechanicsOwner,
     netCount: '1',
     netAmount: '50000',
     reversedCount: '0',
     reversedAmount: '0',
   }]);
   expect((await siteState(mechanicsOrg, site))?.ready).toBe(true);
+});
+
+it('serializes a payment behind an in-flight timezone rebuild until the rebuild commits', async () => {
+  if (!harness?.observer) throw new Error('Missing observer connection');
+  const observer = harness.observer;
+  const site = newId();
+  await createSite(mechanicsOrg, site, 'UTC');
+  await seedPayment({
+    organizationId: mechanicsOrg, siteId: site, collectorAuthUserId: mechanicsOwner,
+    amountMinor: 10000n, receivedLocal: '2026-12-10 20:00:00', timezone: 'UTC',
+  });
+  const { periodId } = await seedBillingPeriod({
+    organizationId: mechanicsOrg,
+    siteId: site,
+    collectorAuthUserId: mechanicsOwner,
+    amountMinor: 20000n,
+  });
+
+  let announceUpdated!: () => void;
+  let releaseUpdate!: () => void;
+  const updated = new Promise<void>((resolve) => { announceUpdated = resolve; });
+  const released = new Promise<void>((resolve) => { releaseUpdate = resolve; });
+  const timezoneUpdate = observer.begin(async (tx) => {
+    await tx`UPDATE app.sites
+      SET timezone = 'Asia/Tokyo'
+      WHERE organization_id = ${mechanicsOrg} AND id = ${site}`;
+    announceUpdated();
+    await released;
+  });
+  await updated;
+
+  const paymentId = newId();
+  let completed = false;
+  const pendingInsert = insertRuntimePayment(runtimeConnection(1), {
+    paymentId,
+    organizationId: mechanicsOrg,
+    periodId,
+    amountMinor: 20000n,
+    siteId: site,
+    actorAuthUserId: mechanicsOwner,
+    receivedAt: utcBoundaryYesterday(),
+    backdateReason: 'Projection timezone concurrency test',
+  }).then(() => { completed = true; });
+  let waiting = false;
+  let completedWhileBlocked = false;
+  let insertFailure: unknown;
+  let updateFailure: unknown;
+  try {
+    const deadline = Date.now() + 3000;
+    while (Date.now() < deadline && !waiting) {
+      const [row] = await admin`SELECT count(*)::int AS count FROM pg_stat_activity
+        WHERE datname = current_database()
+          AND usename = 'gymtrack_runtime'
+          AND wait_event_type = 'Lock'
+          AND wait_event = 'advisory'`;
+      waiting = Number(row.count) > 0;
+    }
+    completedWhileBlocked = completed;
+  } finally {
+    releaseUpdate();
+    const [insertOutcome, updateOutcome] = await Promise.allSettled([
+      pendingInsert, timezoneUpdate,
+    ]);
+    if (insertOutcome.status === 'rejected') insertFailure = insertOutcome.reason;
+    if (updateOutcome.status === 'rejected') updateFailure = updateOutcome.reason;
+  }
+  if (updateFailure !== undefined) throw updateFailure;
+  if (insertFailure !== undefined) throw insertFailure;
+  expect(waiting).toBe(true);
+  expect(completedWhileBlocked).toBe(false);
+
+  const expected = await expectedProjectionFromSource(mechanicsOrg, site);
+  expect(await projectionDaily(mechanicsOrg, site)).toEqual(expected);
+  expect(expected).toContainEqual({
+    eventDay: '2026-12-11', collector: mechanicsOwner,
+    netCount: '1', netAmount: '10000',
+    reversedCount: '0', reversedAmount: '0',
+  });
+  const [inserted] = await admin`SELECT (received_at AT TIME ZONE 'Asia/Tokyo')::date::text AS day
+    FROM app.payments WHERE id = ${paymentId}`;
+  expect(expected).toContainEqual({
+    eventDay: inserted.day as string, collector: mechanicsOwner,
+    netCount: '1', netAmount: '20000',
+    reversedCount: '0', reversedAmount: '0',
+  });
+  expect((await siteState(mechanicsOrg, site))?.ready).toBe(true);
+});
+
+it('serializes a timezone rebuild behind an in-flight payment until the payment commits', async () => {
+  if (!harness?.observer) throw new Error('Missing observer connection');
+  const observer = harness.observer;
+  const site = newId();
+  await createSite(mechanicsOrg, site, 'UTC');
+  const { periodId } = await seedBillingPeriod({
+    organizationId: mechanicsOrg,
+    siteId: site,
+    collectorAuthUserId: mechanicsOwner,
+    amountMinor: 20000n,
+  });
+
+  let announceInserted!: () => void;
+  let releasePayment!: () => void;
+  const inserted = new Promise<void>((resolve) => { announceInserted = resolve; });
+  const released = new Promise<void>((resolve) => { releasePayment = resolve; });
+  const paymentId = newId();
+  const paymentTx = runtimeConnection(1).withIdentityWrite(mechanicsOwner, async (tx) => {
+    await tx.execute(sql`
+      INSERT INTO app.payments(
+        id, organization_id, membership_period_id, amount_minor,
+        received_at, recorded_by_auth_user_id, collected_site_id, backdate_reason
+      ) VALUES (
+        ${paymentId}, ${mechanicsOrg}, ${periodId}, ${20000n.toString()}::bigint,
+        ${utcBoundaryYesterday()}, ${mechanicsOwner}, ${site}, 'Projection timezone concurrency test'
+      )`);
+    announceInserted();
+    await released;
+  });
+  await inserted;
+
+  let completed = false;
+  const timezoneUpdate = observer`UPDATE app.sites
+    SET timezone = 'Asia/Tokyo'
+    WHERE organization_id = ${mechanicsOrg} AND id = ${site}`.then(() => { completed = true; });
+  let waiting = false;
+  let completedWhileBlocked = false;
+  let paymentFailure: unknown;
+  let updateFailure: unknown;
+  try {
+    const deadline = Date.now() + 3000;
+    while (Date.now() < deadline && !waiting) {
+      const [row] = await admin`SELECT count(*)::int AS count FROM pg_stat_activity
+        WHERE datname = current_database()
+          AND usename = 'postgres'
+          AND wait_event_type = 'Lock'
+          AND wait_event = 'advisory'
+          AND query ILIKE '%UPDATE app.sites%'`;
+      waiting = Number(row.count) > 0;
+    }
+    completedWhileBlocked = completed;
+  } finally {
+    releasePayment();
+    const [paymentOutcome, updateOutcome] = await Promise.allSettled([
+      paymentTx, timezoneUpdate,
+    ]);
+    if (paymentOutcome.status === 'rejected') paymentFailure = paymentOutcome.reason;
+    if (updateOutcome.status === 'rejected') updateFailure = updateOutcome.reason;
+  }
+  if (paymentFailure !== undefined) throw paymentFailure;
+  if (updateFailure !== undefined) throw updateFailure;
+  expect(waiting).toBe(true);
+  expect(completedWhileBlocked).toBe(false);
+
+  const expected = await expectedProjectionFromSource(mechanicsOrg, site);
+  expect(await projectionDaily(mechanicsOrg, site)).toEqual(expected);
+  const [payment] = await admin`SELECT (received_at AT TIME ZONE 'Asia/Tokyo')::date::text AS day
+    FROM app.payments WHERE id = ${paymentId}`;
+  expect(expected).toEqual([{
+    eventDay: payment.day as string, collector: mechanicsOwner,
+    netCount: '1', netAmount: '20000',
+    reversedCount: '0', reversedAmount: '0',
+  }]);
+  expect((await siteState(mechanicsOrg, site))?.ready).toBe(true);
+});
+
+it('settles concurrent payment, reversal, rebuild and timezone operations with exact buckets', async () => {
+  if (!harness?.observer) throw new Error('Missing observer connection');
+  const observer = harness.observer;
+  const site = newId();
+  await createSite(mechanicsOrg, site, 'UTC');
+  const rounds = 3;
+  const expectedNetAmount = 33000n * BigInt(rounds);
+  let expectedReversedAmount = 0n;
+
+  for (let round = 0; round < rounds; round += 1) {
+    const targetAmount = 30000n + BigInt(round) * 1000n;
+    expectedReversedAmount += targetAmount;
+    const target = await seedPayment({
+      organizationId: mechanicsOrg,
+      siteId: site,
+      collectorAuthUserId: mechanicsOwner,
+      amountMinor: targetAmount,
+      receivedLocal: '2026-12-10 20:00:00',
+      timezone: 'UTC',
+    });
+    await admin`INSERT INTO app.period_settlements(organization_id, membership_period_id, payment_id)
+      VALUES (${mechanicsOrg}, ${target.periodId}, ${target.paymentId})`;
+    const firstPeriod = await seedBillingPeriod({
+      organizationId: mechanicsOrg,
+      siteId: site,
+      collectorAuthUserId: mechanicsOwner,
+      amountMinor: 11000n,
+    });
+    const secondPeriod = await seedBillingPeriod({
+      organizationId: mechanicsOrg,
+      siteId: site,
+      collectorAuthUserId: mechanicsOwner,
+      amountMinor: 22000n,
+    });
+    const firstPaymentId = newId();
+    const secondPaymentId = newId();
+    const targetTimezone = round % 2 === 0 ? 'Asia/Tokyo' : 'UTC';
+
+    let start!: () => void;
+    const startGate = new Promise<void>((resolve) => { start = resolve; });
+    const tasks = [
+      async () => {
+        await startGate;
+        await insertRuntimePayment(runtimeConnection(1), {
+          paymentId: firstPaymentId,
+          organizationId: mechanicsOrg,
+          periodId: firstPeriod.periodId,
+          amountMinor: 11000n,
+          siteId: site,
+          actorAuthUserId: mechanicsOwner,
+          receivedAt: utcBoundaryYesterday(),
+          backdateReason: 'Projection concurrency test',
+        });
+      },
+      async () => {
+        await startGate;
+        await insertRuntimePayment(runtimeConnection(2), {
+          paymentId: secondPaymentId,
+          organizationId: mechanicsOrg,
+          periodId: secondPeriod.periodId,
+          amountMinor: 22000n,
+          siteId: site,
+          actorAuthUserId: mechanicsOwner,
+          receivedAt: utcBoundaryYesterday(),
+          backdateReason: 'Projection concurrency test',
+        });
+      },
+      async () => {
+        await startGate;
+        await insertRuntimeReversal(runtimeConnection(3), {
+          organizationId: mechanicsOrg,
+          paymentId: target.paymentId,
+          actorAuthUserId: mechanicsOwner,
+        });
+      },
+      async () => {
+        await startGate;
+        await admin`SELECT private.rebuild_dashboard_cash_site(${mechanicsOrg}, ${site})`;
+      },
+      async () => {
+        await startGate;
+        await observer`UPDATE app.sites
+          SET timezone = ${targetTimezone}
+          WHERE organization_id = ${mechanicsOrg} AND id = ${site}`;
+      },
+    ];
+    const pending = tasks.map(task => task());
+    start();
+    await Promise.all(pending);
+  }
+
+  const expected = await expectedProjectionFromSource(mechanicsOrg, site);
+  expect(await projectionDaily(mechanicsOrg, site)).toEqual(expected);
+  const projected = await projectionDaily(mechanicsOrg, site);
+  expect(projected.reduce((total, row) => total + BigInt(row.netCount), 0n))
+    .toBe(BigInt(rounds * 2));
+  expect(projected.reduce((total, row) => total + BigInt(row.netAmount), 0n))
+    .toBe(expectedNetAmount);
+  expect(projected.reduce((total, row) => total + BigInt(row.reversedCount), 0n))
+    .toBe(BigInt(rounds));
+  expect(projected.reduce((total, row) => total + BigInt(row.reversedAmount), 0n))
+    .toBe(expectedReversedAmount);
+  expect(await projectionCollectors(mechanicsOrg, site)).toEqual([mechanicsOwner]);
+
+  await admin`SELECT private.rebuild_dashboard_cash_site(${mechanicsOrg}, ${site})`;
+  expect(await projectionDaily(mechanicsOrg, site)).toEqual(expected);
+});
+
+it('buckets payment and reversal days correctly across a DST transition and matches rebuild', async () => {
+  const site = newId();
+  const newYork = 'America/New_York';
+  await createSite(mechanicsOrg, site, newYork);
+
+  const beforeTransition = await seedPayment({
+    organizationId: mechanicsOrg, siteId: site, collectorAuthUserId: mechanicsOwner,
+    amountMinor: 10000n, receivedLocal: '2026-11-01 03:30:00', timezone: 'UTC',
+  });
+  await reversePayment({
+    organizationId: mechanicsOrg, payment: beforeTransition, reversedByAuthUserId: mechanicsOwner,
+    reversedLocal: '2026-11-01 05:30:00', timezone: 'UTC',
+  });
+  await seedPayment({
+    organizationId: mechanicsOrg, siteId: site, collectorAuthUserId: mechanicsOwner,
+    amountMinor: 20000n, receivedLocal: '2026-11-01 06:30:00', timezone: 'UTC',
+  });
+  await seedPayment({
+    organizationId: mechanicsOrg, siteId: site, collectorAuthUserId: mechanicsOwner,
+    amountMinor: 30000n, receivedLocal: '2026-11-01 04:30:00', timezone: 'UTC',
+  });
+
+  const expected = [
+    {
+      eventDay: '2026-10-31', collector: mechanicsOwner,
+      netCount: '0', netAmount: '0',
+      reversedCount: '0', reversedAmount: '0',
+    },
+    {
+      eventDay: '2026-11-01', collector: mechanicsOwner,
+      netCount: '2', netAmount: '50000',
+      reversedCount: '1', reversedAmount: '10000',
+    },
+  ];
+  expect(await projectionDaily(mechanicsOrg, site)).toEqual(expected);
+  expect(await expectedProjectionFromSource(mechanicsOrg, site)).toEqual(expected);
+
+  await admin`SELECT private.rebuild_dashboard_cash_site(${mechanicsOrg}, ${site})`;
+  expect(await projectionDaily(mechanicsOrg, site)).toEqual(expected);
+});
+
+it('does not leak identity or rows across sequential requests on one reused runtime connection', async () => {
+  const pooledOrg = id(9100);
+  await admin`INSERT INTO app.organizations(id, name, slug, status)
+    VALUES (${pooledOrg}, 'Pooled', 'pooled-identity-scope', 'active')`;
+  const pooledOwner = newId();
+  await ensureAuthUser(pooledOwner);
+  await admin`INSERT INTO app.staff_memberships(id, organization_id, auth_user_id, role)
+    VALUES (${newId()}, ${pooledOrg}, ${pooledOwner}, 'owner')`;
+  const mechanicsSite = newId();
+  const pooledSite = newId();
+  await createSite(mechanicsOrg, mechanicsSite);
+  await createSite(pooledOrg, pooledSite);
+  const mechanicsPeriod = await seedBillingPeriod({
+    organizationId: mechanicsOrg,
+    siteId: mechanicsSite,
+    collectorAuthUserId: mechanicsOwner,
+    amountMinor: 10000n,
+  });
+  const pooledPeriod = await seedBillingPeriod({
+    organizationId: pooledOrg,
+    siteId: pooledSite,
+    collectorAuthUserId: pooledOwner,
+    amountMinor: 20000n,
+  });
+
+  const observedPids = new Set<number>();
+  const selectSites = (tx: DatabaseTransaction) => tx.execute(sql`
+    SELECT site_id
+    FROM app.dashboard_cash_daily
+    WHERE site_id IN (${mechanicsSite}, ${pooledSite})
+    ORDER BY site_id`);
+  const actorState = async (tx: DatabaseTransaction) => {
+    const rows = await tx.execute(sql`
+      SELECT pg_backend_pid()::int AS pid,
+        current_setting('gymtrack.auth_user_id', true) AS actor`);
+    const row = rows[0] as Record<string, unknown> | undefined;
+    const pid = Number(row?.['pid']);
+    observedPids.add(pid);
+    return { pid, actor: String(row?.['actor']) };
+  };
+
+  const mechanicsInsert = newId();
+  const first = await database.withIdentityWrite(mechanicsOwner, async (tx) => {
+    const state = await actorState(tx);
+    await tx.execute(sql`
+      INSERT INTO app.payments(
+        id, organization_id, membership_period_id, amount_minor,
+        received_at, recorded_by_auth_user_id, collected_site_id
+      ) VALUES (
+        ${mechanicsInsert}, ${mechanicsOrg}, ${mechanicsPeriod.periodId},
+        ${10000n.toString()}::bigint, now(), ${mechanicsOwner}, ${mechanicsSite}
+      )`);
+    return { ...state, sites: siteIds(await selectSites(tx)) };
+  });
+  expect(first.actor).toBe(mechanicsOwner);
+  expect(first.sites).toEqual([mechanicsSite]);
+
+  const pooledInsert = newId();
+  const second = await database.withIdentityWrite(pooledOwner, async (tx) => {
+    const state = await actorState(tx);
+    await tx.execute(sql`
+      INSERT INTO app.payments(
+        id, organization_id, membership_period_id, amount_minor,
+        received_at, recorded_by_auth_user_id, collected_site_id
+      ) VALUES (
+        ${pooledInsert}, ${pooledOrg}, ${pooledPeriod.periodId},
+        ${20000n.toString()}::bigint, now(), ${pooledOwner}, ${pooledSite}
+      )`);
+    return { ...state, sites: siteIds(await selectSites(tx)) };
+  });
+  expect(second.actor).toBe(pooledOwner);
+  expect(second.sites).toEqual([pooledSite]);
+
+  const readAs = async (identity: string, expectedSites: string[]) => {
+    const result = await database.withIdentity(identity, async (tx) => {
+      const state = await actorState(tx);
+      return { ...state, sites: siteIds(await selectSites(tx)) };
+    });
+    expect(result.actor).toBe(identity);
+    expect(result.sites).toEqual(expectedSites);
+    return result;
+  };
+
+  await readAs(atlasOwner, []);
+  await readAs(atlasManager, []);
+  await readAs(mechanicsOwner, [mechanicsSite]);
+  await readAs(pooledOwner, [pooledSite]);
+  await readAs(mechanicsOwner, [mechanicsSite]);
+  expect(observedPids.size).toBe(1);
 });
 
 it('rolls back reversal and settlement removal when projection counters are missing or corrupted', async () => {

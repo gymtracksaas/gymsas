@@ -268,12 +268,12 @@ export async function seedDashboardActors(admin: Admin, anchor: Date, guardClock
       (${summaryOnlyMembership}, ${atlas}, ${summaryOnlyUser}, NULL, ${summaryRole}, 'perf.summary@atlas.test', NULL),
       (${summaryUnassignedMembership}, ${atlas}, ${summaryUnassignedUser}, NULL, ${summaryRole}, 'perf.unassigned@atlas.test', NULL),
       (${summaryRevokedMembership}, ${atlas}, ${summaryRevokedUser}, NULL, ${summaryRole}, 'perf.revoked@atlas.test', NULL),
-      (${revokedMembership}, ${atlas}, ${revokedMembershipUser}, NULL, ${summaryRole}, 'perf.gone@atlas.test', now()),
+      (${revokedMembership}, ${atlas}, ${revokedMembershipUser}, NULL, ${summaryRole}, 'perf.gone@atlas.test', ${anchorIso}::timestamptz),
       (${noSummaryMembership}, ${atlas}, ${noSummaryUser}, NULL, ${plansRole}, 'perf.plans@atlas.test', NULL)`;
     await sql`INSERT INTO app.site_assignments(id, organization_id, staff_membership_id, site_id, revoked_at) VALUES
       (${deterministicId('perf-dashboard:summary-assignment-one')}, ${atlas}, ${summaryOnlyMembership}, ${atlasOne}, NULL),
-      (${deterministicId('perf-dashboard:summary-assignment-two')}, ${atlas}, ${summaryOnlyMembership}, ${atlasTwo}, now()),
-      (${deterministicId('perf-dashboard:summary-assignment-revoked')}, ${atlas}, ${summaryRevokedMembership}, ${atlasOne}, now()),
+      (${deterministicId('perf-dashboard:summary-assignment-two')}, ${atlas}, ${summaryOnlyMembership}, ${atlasTwo}, ${anchorIso}::timestamptz),
+      (${deterministicId('perf-dashboard:summary-assignment-revoked')}, ${atlas}, ${summaryRevokedMembership}, ${atlasOne}, ${anchorIso}::timestamptz),
       (${deterministicId('perf-dashboard:gone-assignment')}, ${atlas}, ${revokedMembership}, ${atlasOne}, NULL),
       (${deterministicId('perf-dashboard:plans-assignment')}, ${atlas}, ${noSummaryMembership}, ${atlasOne}, NULL)`;
     await sql`INSERT INTO app.staff_roles(id, organization_id, name, catalog_version)
@@ -305,7 +305,7 @@ export async function seedDashboardActors(admin: Admin, anchor: Date, guardClock
       SELECT ${rif}, md5(seed || 'payment')::uuid, ${rifOwner}, 'perf reversal', ${anchorIso}::timestamptz - interval '30 minutes'
       FROM perf_rif WHERE n = 3`;
   });
-  await seedAuthorizationPayments(admin, guardClock);
+  await seedAuthorizationPayments(admin, anchor, guardClock);
   await rebuildDashboardCashProjection(admin);
 }
 
@@ -775,7 +775,6 @@ export function describeStatements(changed: Map<string, Counter>, runs: number, 
     observed_per_run: roundMs(counted.reduce((sum, [, counter]) => sum + counter.calls, 0) / runs),
     statements: counted
       .sort((left, right) => right[1].plan + right[1].exec - left[1].plan - left[1].exec)
-      .slice(0, 4)
       .map(([queryid, counter]) => ({
         queryid,
         label: counter.label,
@@ -798,12 +797,18 @@ async function isolatedRequest(database: DatabaseService, actor: Actor, section:
   const gate = new CredentialGateService(observed);
   const deadlines = new MembershipDeadlinesService(observed, rollout, gate);
   const financial = new FinancialReadService(observed, rollout, gate);
+  const previewRead = typeof deadlines.readPreviewPage === 'function'
+    ? deadlines.readPreviewPage.bind(deadlines)
+    : deadlines.readPage.bind(deadlines);
+  const dashboardCashRead = typeof financial.readDashboardCashSummary === 'function'
+    ? financial.readDashboardCashSummary.bind(financial)
+    : financial.readSummary.bind(financial);
   const probe = newProbe();
   await probes.run(probe, () => gate.withAllowedIdentityRead(actor.user, async (tx) => {
     const scope = await resolveScope(tx, actor.user.id, actor.organization);
-    if (section === 'upcoming') await tx.transaction((inner) => deadlines.readPage(inner, scope, { view: 'upcoming' }, { limit: 6, offset: 0 }));
-    if (section === 'expired') await tx.transaction((inner) => deadlines.readPage(inner, scope, { view: 'expired' }, { limit: 6, offset: 0 }));
-    if (section === 'summary') await tx.transaction((inner) => financial.readDashboardCashSummary(inner, scope));
+    if (section === 'upcoming') await tx.transaction((inner) => previewRead(inner, scope, { view: 'upcoming' }, { limit: 6, offset: 0 }));
+    if (section === 'expired') await tx.transaction((inner) => previewRead(inner, scope, { view: 'expired' }, { limit: 6, offset: 0 }));
+    if (section === 'summary') await tx.transaction((inner) => dashboardCashRead(inner, scope));
   }, { acquisitionTimeoutMs: 2_000, statementTimeoutMs: 5_000, lockTimeoutMs: 2_000, signal: new AbortController().signal }));
   return probe.statements;
 }

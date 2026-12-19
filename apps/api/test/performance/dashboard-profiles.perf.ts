@@ -3,7 +3,7 @@ import { cpus, totalmem } from 'node:os';
 
 import { customerFixture, startCustomerPostgres, type CustomerPostgresHarness } from '../support/customer-postgres-harness.js';
 import { modelOracle } from './dashboard-calendar.js';
-import { compareSummary } from './dashboard-oracle.js';
+import { compareSummary, loadSummaryOracle } from './dashboard-oracle.js';
 import { datasetFacts, profileDistributionFailures, profiles } from './dashboard-dataset.js';
 import {
   dashboardAcceptanceFailures,
@@ -24,6 +24,7 @@ import {
 } from './perf-seed.js';
 import { hostState } from './perf-stats.js';
 import { perfAnchor, runtimeDatabase } from './perf-support.js';
+import { measureRegisterWrites } from './perf-write.js';
 
 const config = parsePerfConfig(process.env);
 const selected = config.profile;
@@ -50,7 +51,11 @@ async function tinyExpectations(admin: CustomerPostgresHarness['admin'], deliver
   }
   if ('summary' in Object.assign({}, ...(delivered.manager_deadlines_only ?? []))) mismatches.push('manager received a summary');
   const rifOwner = summaryOf('rif_owner');
-  if (rifOwner?.sites.some((site) => site.siteId === atlasOne || site.siteId === atlasTwo)) mismatches.push('second tenant sees primary-tenant sites');
+  if (!rifOwner) mismatches.push('rif_owner: summary missing');
+  else {
+    mismatches.push(...compareSummary(rifOwner, await loadSummaryOracle(admin, customerFixture.rif, null)));
+    if (rifOwner.sites.some((site) => site.siteId === atlasOne || site.siteId === atlasTwo)) mismatches.push('second tenant sees primary-tenant sites');
+  }
   return { checked: true, mismatches };
 }
 
@@ -65,9 +70,8 @@ describe.skipIf(selected === undefined)('dashboard dataset profiles', () => {
       const hostStart = hostState();
       const clockStart = await siteClock(harness.admin);
       const seedStarted = performance.now();
-      const [reference] = await harness.admin<{ now: Date }[]>`SELECT now() AS now`;
-      const seededAt = reference?.now ?? perfAnchor();
-      if (profileName === 'tiny') await seedTinyPayments(harness.admin);
+      const seededAt = perfAnchor();
+      if (profileName === 'tiny') await seedTinyPayments(harness.admin, seededAt);
       else await seedPayments(harness.admin, seededAt, profile, profile.windowShare);
       await seedDashboardActors(harness.admin, seededAt);
       const extraSql = process.env.GYMTRACK_PERF_EXTRA_SQL;
@@ -75,7 +79,7 @@ describe.skipIf(selected === undefined)('dashboard dataset profiles', () => {
       await rebuildDashboardCashProjection(harness.admin);
       await harness.admin`ANALYZE`;
       const seedMs = Math.round(performance.now() - seedStarted);
-      const facts = await datasetFacts(harness.admin);
+      const facts = await datasetFacts(harness.admin, seededAt);
       const distribution = profileDistributionFailures(profileName, profile, facts, { timeZone });
       const effectiveScale = { ...config.scale, members: profile.members, payments: profile.payments };
       const context = {
@@ -90,6 +94,7 @@ describe.skipIf(selected === undefined)('dashboard dataset profiles', () => {
       const concurrency = await measureDashboardLadder(context, lifecycle.references, config.ladder);
       const statements = await measureDashboardStatements(harness.admin, harness.database, config.scale.warmRuns);
       const explicit = profileName === 'tiny' ? await tinyExpectations(harness.admin, lifecycle.delivered, new Date(facts.reference_time)) : undefined;
+      const writePlans = await measureRegisterWrites(harness, config.scale);
       const clockEnd = await siteClock(harness.admin);
       const failures = [
         ...distribution.map((failure) => `dataset: ${failure}`),
@@ -101,7 +106,11 @@ describe.skipIf(selected === undefined)('dashboard dataset profiles', () => {
         revision: process.env.GYMTRACK_PERF_REVISION ?? 'working-tree',
         profile: profileName,
         profile_definition: profile,
-        provenance: await runProvenance(harness.admin, { mode: config.mode, scale: effectiveScale, ladder: config.ladder, profile: profileName, extra_sql: extraSqlFingerprint(extraSql) }),
+        anchor: seededAt.toISOString(),
+        provenance: await runProvenance(harness.admin, {
+          mode: config.mode, scale: effectiveScale, ladder: config.ladder, profile: profileName,
+          anchor: seededAt.toISOString(), extra_sql: extraSqlFingerprint(extraSql),
+        }),
         scale: effectiveScale,
         ladder: config.ladder,
         dataset: facts,
@@ -113,6 +122,7 @@ describe.skipIf(selected === undefined)('dashboard dataset profiles', () => {
         dashboard: lifecycle,
         dashboard_concurrency: concurrency,
         dashboard_statements: statements,
+        write_plans: writePlans,
         dashboard_acceptance: { mode: config.mode, passed: failures.length === 0, failures },
       };
       const output = process.env.GYMTRACK_PERF_OUTPUT;

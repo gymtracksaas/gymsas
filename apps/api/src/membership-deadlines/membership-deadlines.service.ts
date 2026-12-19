@@ -271,7 +271,22 @@ export class MembershipDeadlinesService {
     }
   }
 
-  async readPage(tx: DatabaseTransaction, scope: CustomerScope, filters: DeadlineFilters, page: Pagination) {
+  async readPreviewPage(
+    tx: DatabaseTransaction,
+    scope: CustomerScope,
+    filters: { view: 'upcoming' | 'expired'; siteId?: string },
+    page: Pagination,
+  ) {
+    return this.readPage(tx, scope, filters, page, true);
+  }
+
+  async readPage(
+    tx: DatabaseTransaction,
+    scope: CustomerScope,
+    filters: DeadlineFilters,
+    page: Pagination,
+    preview = false,
+  ) {
     if (filters.siteId) {
       await runObservedDatabaseTransaction('membership_deadline_site', () => this.assertSite(tx, scope, filters));
     }
@@ -283,7 +298,7 @@ export class MembershipDeadlinesService {
       throw new CustomerDomainError('FORBIDDEN');
     }
     const items: DeadlineRow[] = await runObservedDatabaseTransaction('membership_deadline_rows', async () =>
-      filters.view === 'expired' || filters.view === 'upcoming'
+      preview
         ? deadlinePreviewRows(tx, scope, filters, this.rbacRollout, page)
         : deadlineRows(tx, scope, filters, this.rbacRollout).limit(page.limit + 1).offset(page.offset));
     return { items: items.slice(0, page.limit), hasMore: items.length > page.limit };

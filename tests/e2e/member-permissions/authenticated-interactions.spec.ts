@@ -465,60 +465,179 @@ test("both deadline cards render during Owner login while cash is blocked", asyn
   await expect(page.getByRole("link", { name: "Open the cash ledger" })).toBeVisible();
 });
 
-test("dashboard keeps search focus and actions usable while deadline previews precede a delayed cash section", async ({ page, traffic }) => {
+test("dashboard delayed cash sidebar return keeps keyboard search focus, stable geometry and deadline order after release", async ({ page, traffic }, testInfo) => {
   const owner = JOURNEY_FIXTURES.owner;
-  const overviewBefore = traffic.count(watchedPaths.overview);
-  const deadlines = streamGate();
-  const releaseCash = streamGate();
-  traffic.holdOverviewCash = {
-    deadlines: () => deadlines.resolve(),
-    release: releaseCash.promise,
-  };
-  const documents: string[] = [];
+  const dashboardDocuments: string[] = [];
   const onRequest = (request: import("@playwright/test").Request) => {
-    if (request.isNavigationRequest() && request.frame() === page.mainFrame()) documents.push(new URL(request.url()).pathname);
+    if (request.isNavigationRequest() && request.frame() === page.mainFrame()) {
+      const url = new URL(request.url());
+      if (url.pathname === "/dashboard") dashboardDocuments.push(url.search);
+    }
   };
   page.on("request", onRequest);
+  let hold: ReturnType<typeof holdDashboardCash> | undefined;
   try {
-    await signIn(page, owner);
-    await deadlines.promise;
-    await expect(page).toHaveURL(url => url.pathname === "/dashboard" && url.searchParams.get("organization") === owner.organizationId);
-    for (const title of ["Expiring soon", "Expired"]) {
-      const deadline = page.getByRole("region", { name: title, exact: true });
-      await expect(deadline.getByRole("link", { name: "View all" })).toBeVisible();
-    }
+    await signInWithLoadedDashboard(page);
+    const documentsBefore = dashboardDocuments.length;
+    const delayed = await visitDelayedDashboardViaSidebar(page, traffic);
+    hold = delayed.hold;
     const cash = page.getByRole("region", { name: "Cash overview" });
-    await expect(cash).toHaveAttribute("aria-busy", "true");
-    await expect(cash.getByRole("status")).toHaveText("Loading cash overview");
-    expect(await page.evaluate(() => {
-      const expired = document.querySelector("#expired-deadlines-heading");
-      const cashSection = document.querySelector('section[aria-label="Cash overview"]');
-      return Boolean(expired && cashSection && (expired.compareDocumentPosition(cashSection) & Node.DOCUMENT_POSITION_FOLLOWING));
-    }), "deadline previews precede the cash section").toBe(true);
-
     const search = page.getByRole("searchbox", { name: "Find a member" });
     await expect(search).toBeVisible();
     await search.focus();
     await expect(search).toBeFocused();
-    await search.fill("streaming-search-probe");
-    await expect(search).toBeFocused();
+    await page.keyboard.type("streaming-search-probe");
     await expect(search).toHaveValue("streaming-search-probe");
-
+    await expect(search).toBeFocused();
     const primary = page.getByRole("link", { name: "New member & cash", exact: true });
     await expect(primary).toBeVisible();
+    await expect(primary).toBeEnabled();
     await expect(primary).toHaveAttribute("href", `/dashboard/members/register?organization=${owner.organizationId}`);
-    expect(traffic.count(watchedPaths.overview) - overviewBefore, "the dashboard opens one overview").toBe(1);
-    expect(documents.filter(path => path === "/dashboard"), "the canonical dashboard adds no second document").toHaveLength(1);
+    expect(traffic.count(watchedPaths.overview) - delayed.overviewBefore, "the dashboard opens one overview").toBe(1);
+    expect(dashboardDocuments.length - documentsBefore, "sidebar return keeps the document").toBe(0);
+    const before = await dashboardGeometry(page);
+    expect(before.expiredBeforeCash, "deadline previews precede the pending cash section").toBe(true);
 
-    await search.press("Enter");
-    await expect(page).toHaveURL(url => url.pathname === "/dashboard/members" && url.searchParams.get("q") === "streaming-search-probe");
-    await expect(page.getByLabel("Search members", { exact: true })).toHaveValue("streaming-search-probe");
-    expect(traffic.count(watchedPaths.overview) - overviewBefore, "searching opens no second overview").toBe(1);
+    hold.release();
+    await expect(cash).not.toHaveAttribute("aria-busy", "true");
+    await expect(page.getByRole("link", { name: "Open the cash ledger" })).toBeVisible();
+    const after = await dashboardGeometry(page);
+    expect(after.expiredBeforeCash, "deadline previews remain before the cash breakdown").toBe(true);
+    assertStableDashboardGeometry(before, after);
+    await expect(search).toBeFocused();
+    await expect(search).toHaveValue("streaming-search-probe");
+    expect(traffic.count(watchedPaths.overview) - delayed.overviewBefore, "releasing cash opens no second overview").toBe(1);
+    expect(dashboardDocuments.length - documentsBefore, "releasing cash adds no second document").toBe(0);
+    await testInfo.attach("dashboard-delayed-cash-marks.json", {
+      body: JSON.stringify({
+        project: testInfo.project.name,
+        overviewCalls: traffic.count(watchedPaths.overview) - delayed.overviewBefore,
+        dashboardDocuments: dashboardDocuments.slice(documentsBefore),
+        before,
+        after,
+      }, null, 2),
+      contentType: "application/json",
+    });
   } finally {
-    releaseCash.resolve();
+    hold?.release();
     delete traffic.holdOverviewCash;
     page.off("request", onRequest);
   }
+});
+
+test("dashboard delayed cash New member & cash action navigates before cash resolves", async ({ page, traffic }) => {
+  const owner = JOURNEY_FIXTURES.owner;
+  let hold: ReturnType<typeof holdDashboardCash> | undefined;
+  try {
+    await signInWithLoadedDashboard(page);
+    const delayed = await visitDelayedDashboardViaSidebar(page, traffic);
+    hold = delayed.hold;
+    await page.getByRole("link", { name: "New member & cash", exact: true }).click();
+    await expect(page).toHaveURL(url => url.pathname === "/dashboard/members/register" && url.searchParams.get("organization") === owner.organizationId);
+    await expect(page.getByRole("heading", { name: "Register a member & collect cash", exact: true })).toBeVisible();
+    expect(traffic.count(watchedPaths.overview) - delayed.overviewBefore, "the action opens no second overview").toBe(1);
+  } finally {
+    hold?.release();
+    delete traffic.holdOverviewCash;
+  }
+});
+
+test("dashboard delayed cash refresh keeps one overview and deadline previews before cash", async ({ page, traffic }) => {
+  const dashboardDocuments: string[] = [];
+  const onRequest = (request: import("@playwright/test").Request) => {
+    if (request.isNavigationRequest() && request.frame() === page.mainFrame()) {
+      const url = new URL(request.url());
+      if (url.pathname === "/dashboard") dashboardDocuments.push(url.search);
+    }
+  };
+  page.on("request", onRequest);
+  let hold: ReturnType<typeof holdDashboardCash> | undefined;
+  try {
+    await signInWithLoadedDashboard(page);
+    const overviewBefore = traffic.count(watchedPaths.overview);
+    const documentsBefore = dashboardDocuments.length;
+    hold = holdDashboardCash(traffic);
+    await page.reload({ waitUntil: "commit" });
+    await hold.deadlines;
+    await expect.poll(() => page.evaluate(() => {
+      const expiring = document.querySelector('section[aria-labelledby="expiring-deadlines-heading"]');
+      const expired = document.querySelector('section[aria-labelledby="expired-deadlines-heading"]');
+      const cash = document.querySelector('section[aria-label="Cash overview"]');
+      return Boolean(
+        document.querySelector("#dashboard-heading") &&
+        document.querySelector("#dashboard-member-search") &&
+        expiring?.querySelector("a") &&
+        expired?.querySelector("a") &&
+        cash?.getAttribute("aria-busy") === "true",
+      );
+    })).toBe(true);
+    expect(await page.evaluate(() => {
+      const expired = document.querySelector('section[aria-labelledby="expired-deadlines-heading"]');
+      const cash = document.querySelector('section[aria-label="Cash overview"]');
+      return Boolean(expired && cash && (expired.compareDocumentPosition(cash) & Node.DOCUMENT_POSITION_FOLLOWING)
+        && cash.getBoundingClientRect().top + 1 >= expired.getBoundingClientRect().bottom);
+    }), "refresh shows deadline previews before pending cash").toBe(true);
+    expect(traffic.count(watchedPaths.overview) - overviewBefore, "refresh opens one overview").toBe(1);
+    expect(dashboardDocuments.length - documentsBefore, "refresh replaces one dashboard document").toBe(1);
+    hold.release();
+    await expect(page.getByRole("link", { name: "Open the cash ledger" })).toBeVisible();
+    await expect(page.getByRole("searchbox", { name: "Find a member" })).toBeVisible();
+    expect(traffic.count(watchedPaths.overview) - overviewBefore, "refresh release opens no second overview").toBe(1);
+    expect(dashboardDocuments.length - documentsBefore, "refresh release adds no second document").toBe(1);
+  } finally {
+    hold?.release();
+    delete traffic.holdOverviewCash;
+    page.off("request", onRequest);
+  }
+});
+
+test("dashboard delayed cash logout revocation hides protected content before navigation", async ({ page, context, traffic }) => {
+  const owner = JOURNEY_FIXTURES.owner;
+  let hold: ReturnType<typeof holdDashboardCash> | undefined;
+  try {
+    await signInWithLoadedDashboard(page);
+    const delayed = await visitDelayedDashboardViaSidebar(page, traffic);
+    hold = delayed.hold;
+    await expect(page.getByText(owner.email, { exact: true }).filter({ visible: true }).first()).toBeVisible();
+    const other = await logoutInOtherTab(context);
+    try {
+      await expect(page).toHaveURL(/\/login(?:\?|$)/);
+      await expectNoOwnerDashboard(page);
+      await expect(page.getByLabel("Find a member")).toHaveCount(0);
+      await expect(page.getByRole("link", { name: "New member & cash", exact: true })).toHaveCount(0);
+      await expect(page.getByRole("button", { name: "Sign in", exact: true })).toBeVisible();
+    } finally {
+      await other.close();
+    }
+  } finally {
+    hold?.release();
+    delete traffic.holdOverviewCash;
+  }
+});
+
+test("dashboard organization switch replaces the previous organization with one overview", async ({ page, traffic }) => {
+  const multi = JOURNEY_FIXTURES.multiOrganization;
+  await signIn(page, multi);
+  await expect(page).toHaveURL(url => url.pathname === "/select-organization" || url.pathname === "/dashboard");
+  if (new URL(page.url()).pathname === "/select-organization") {
+    await page.getByRole("link", { name: multi.organizationName! }).click();
+  }
+  await expect(page).toHaveURL(url => url.pathname === "/dashboard" && url.searchParams.get("organization") === multi.organizationId);
+  await expect(page.getByRole("heading", { level: 1, name: multi.organizationName! })).toBeVisible();
+  await expect(page.getByRole("searchbox", { name: "Find a member" })).toBeVisible();
+  await expect(page.locator("html")).not.toHaveAttribute("data-gymtrack-session-stale", "true");
+
+  await followDashboardNavigation(page, /^Switch organization/);
+  await expect(page).toHaveURL(url => url.pathname === "/select-organization");
+  const overviewBeforeSwitch = traffic.count(watchedPaths.overview);
+  await page.getByRole("link", { name: multi.secondaryOrganizationName! }).click();
+  await expect(page).toHaveURL(url => url.pathname === "/dashboard" && url.searchParams.get("organization") === multi.secondaryOrganizationId);
+  await expect(page.getByRole("heading", { level: 1, name: multi.secondaryOrganizationName! })).toBeVisible();
+  await expect(page.getByRole("heading", { level: 1, name: multi.organizationName! })).toHaveCount(0);
+  await expect(page.getByText(multi.organizationName!, { exact: true })).toHaveCount(0);
+  await expect(page.getByRole("searchbox", { name: "Find a member" })).toBeVisible();
+  await expect(page.locator("html")).not.toHaveAttribute("data-gymtrack-session-stale", "true");
+  expect(traffic.count(watchedPaths.overview) - overviewBeforeSwitch, "the switched dashboard opens one overview").toBe(1);
 });
 
 test("direct login during an overview outage keeps workspace access closed without a context retry", async ({ page, traffic }) => {
@@ -716,6 +835,117 @@ function streamGate() {
   let resolve!: () => void;
   const promise = new Promise<void>(done => { resolve = done; });
   return { promise, resolve };
+}
+
+function holdDashboardCash(traffic: ApiTraffic) {
+  const deadlines = streamGate();
+  const release = streamGate();
+  traffic.holdOverviewCash = {
+    deadlines: () => deadlines.resolve(),
+    release: release.promise,
+  };
+  return { deadlines: deadlines.promise, release: () => release.resolve() };
+}
+
+async function signInWithLoadedDashboard(page: import("@playwright/test").Page) {
+  const owner = JOURNEY_FIXTURES.owner;
+  await signIn(page, owner);
+  await expect(page).toHaveURL(url => url.pathname === "/dashboard" && url.searchParams.get("organization") === owner.organizationId);
+  await expect(page.getByRole("link", { name: "Open the cash ledger" })).toBeVisible();
+}
+
+async function visitDelayedDashboardViaSidebar(page: import("@playwright/test").Page, traffic: ApiTraffic) {
+  const owner = JOURNEY_FIXTURES.owner;
+  await page.getByRole("link", { name: "Members", exact: true }).filter({ visible: true }).first().click();
+  await expect(page.getByRole("heading", { name: "Members", exact: true })).toBeVisible();
+  const overviewBefore = traffic.count(watchedPaths.overview);
+  const hold = holdDashboardCash(traffic);
+  try {
+    await followDashboardNavigation(page, "Dashboard");
+    await hold.deadlines;
+    await expect(page).toHaveURL(url => url.pathname === "/dashboard" && url.searchParams.get("organization") === owner.organizationId);
+    await expect(page.getByRole("heading", { level: 1, name: owner.organizationName! })).toBeVisible();
+    await expect(page.getByRole("searchbox", { name: "Find a member" })).toBeVisible();
+    await expectDashboardDeadlinesVisible(page);
+    await expectDelayedCashPending(page);
+    return { hold, overviewBefore };
+  } catch (error) {
+    hold.release();
+    delete traffic.holdOverviewCash;
+    throw error;
+  }
+}
+
+async function expectDashboardDeadlinesVisible(page: import("@playwright/test").Page) {
+  for (const title of ["Expiring soon", "Expired"]) {
+    await expect(page.getByRole("region", { name: title, exact: true }).getByRole("link", { name: "View all" })).toBeVisible();
+  }
+}
+
+async function expectDelayedCashPending(page: import("@playwright/test").Page) {
+  const cash = page.getByRole("region", { name: "Cash overview" });
+  await expect(cash).toHaveAttribute("aria-busy", "true");
+  await expect(cash.getByRole("status")).toHaveText("Loading cash overview");
+  return cash;
+}
+
+async function followDashboardNavigation(page: import("@playwright/test").Page, name: string | RegExp) {
+  const menu = page.getByRole("button", { name: "Open navigation", exact: true });
+  if (await menu.isVisible()) await menu.click();
+  await page.getByRole("link", { name }).filter({ visible: true }).first().click();
+}
+
+async function dashboardGeometry(page: import("@playwright/test").Page) {
+  return page.evaluate(() => {
+    const rect = (selector: string) => {
+      const element = document.querySelector(selector);
+      if (!element) throw new Error(`Missing dashboard element: ${selector}`);
+      const box = element.getBoundingClientRect();
+      return {
+        left: box.left,
+        top: box.top,
+        right: box.right,
+        bottom: box.bottom,
+        width: box.width,
+        height: box.height,
+      };
+    };
+    const expiredElement = document.querySelector('section[aria-labelledby="expired-deadlines-heading"]');
+    const cashElement = document.querySelector('section[aria-labelledby="cash-overview-heading"], section[aria-label="Cash overview"]');
+    if (!expiredElement || !cashElement) throw new Error("Missing dashboard overview sections");
+    const expiredBox = expiredElement.getBoundingClientRect();
+    const cashBox = cashElement.getBoundingClientRect();
+    return {
+      header: rect("#dashboard-heading"),
+      search: rect("#dashboard-member-search"),
+      primary: rect('a[href^="/dashboard/members/register?"]'),
+      quickAccess: rect('nav[aria-label="Quick access"]'),
+      frontDesk: rect("#front-desk-heading"),
+      upcoming: rect('section[aria-labelledby="expiring-deadlines-heading"]'),
+      expired: rect('section[aria-labelledby="expired-deadlines-heading"]'),
+      cash: {
+        left: cashBox.left,
+        top: cashBox.top,
+        right: cashBox.right,
+        bottom: cashBox.bottom,
+        width: cashBox.width,
+        height: cashBox.height,
+      },
+      expiredBeforeCash: Boolean(expiredElement.compareDocumentPosition(cashElement) & Node.DOCUMENT_POSITION_FOLLOWING)
+        && cashBox.top + 1 >= expiredBox.bottom,
+    };
+  });
+}
+
+function assertStableDashboardGeometry(
+  before: Awaited<ReturnType<typeof dashboardGeometry>>,
+  after: Awaited<ReturnType<typeof dashboardGeometry>>,
+) {
+  for (const key of ["header", "search", "primary", "quickAccess", "frontDesk", "upcoming", "expired"] as const) {
+    for (const edge of ["left", "top", "right", "bottom", "width", "height"] as const) {
+      expect(Math.abs(before[key][edge] - after[key][edge]), `${key}.${edge} stays stable when cash arrives`).toBeLessThanOrEqual(1);
+    }
+  }
 }
 
 test("authorized Caisse controls appear before ledger rows in one request", async ({ page, traffic }) => {

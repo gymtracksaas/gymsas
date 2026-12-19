@@ -26,6 +26,11 @@ const rollout = new RbacRolloutState(['members.read']);
 const restrictedUser = id(9001);
 const restrictedRole = id(9002);
 const restrictedMembership = id(9003);
+const suspendedManagerUser = id(9010);
+const suspendedManagerMembership = id(9011);
+const missingRoleUser = id(9020);
+const missingRoleMembership = id(9021);
+const missingRoleId = id(9022);
 let harness: CustomerPostgresHarness | undefined;
 let database: DatabaseService;
 let app: INestApplication;
@@ -62,6 +67,19 @@ beforeAll(async () => {
       VALUES (${restrictedMembership}, ${atlas}, ${restrictedUser}, NULL, ${restrictedRole})`;
     await tx`INSERT INTO app.site_assignments(id, organization_id, staff_membership_id, site_id)
       VALUES (${id(9004)}, ${atlas}, ${restrictedMembership}, ${customerFixture.atlasOne})`;
+    await tx`INSERT INTO auth.users VALUES (${suspendedManagerUser})`;
+    await tx`INSERT INTO app.staff_memberships(id, organization_id, auth_user_id, role, custom_role_id)
+      VALUES (${suspendedManagerMembership}, ${customerFixture.suspendedOrg}, ${suspendedManagerUser}, 'manager', NULL)`;
+    await tx`INSERT INTO app.site_assignments(id, organization_id, staff_membership_id, site_id)
+      VALUES (${id(9012)}, ${customerFixture.suspendedOrg}, ${suspendedManagerMembership}, ${customerFixture.suspendedSite})`;
+  });
+  await harness.admin.begin(async tx => {
+    await tx`SET LOCAL session_replication_role = replica`;
+    await tx`INSERT INTO auth.users VALUES (${missingRoleUser})`;
+    await tx`INSERT INTO app.staff_memberships(id, organization_id, auth_user_id, role, custom_role_id)
+      VALUES (${missingRoleMembership}, ${atlas}, ${missingRoleUser}, NULL, ${missingRoleId})`;
+    await tx`INSERT INTO app.site_assignments(id, organization_id, staff_membership_id, site_id)
+      VALUES (${id(9023)}, ${atlas}, ${missingRoleMembership}, ${customerFixture.atlasOne})`;
   });
   database = harness.database;
   const gate = new CredentialGateService(database);
@@ -285,5 +303,186 @@ describe('combined scope and workspace projection', () => {
     expect(combined.value.workspace).toBeNull();
     expect(combined.value.scope.role).toBe('custom');
     expect(combined.value.scope.siteIds).toEqual([customerFixture.atlasOne]);
+  });
+
+  type ParityExpectation =
+    | { kind: 'denied' }
+    | {
+        kind: 'hidden';
+        role: 'owner' | 'manager' | 'custom';
+        permissions: string[];
+        siteIds: string[];
+        organizationStatus: 'active' | 'suspended' | 'provisioning';
+      }
+    | {
+        kind: 'visible';
+        role: 'owner' | 'manager' | 'custom';
+        permissions: string[];
+        siteIds: string[];
+        organizationStatus: 'active' | 'suspended' | 'provisioning';
+        displaySites: string[];
+        announcementSummary: unknown;
+        customPermissions?: string[];
+      };
+  const parityCases: Array<{
+    name: string;
+    userId: string;
+    organizationId: string;
+    state: RbacRolloutState;
+    expected: ParityExpectation;
+  }> = [
+    {
+      name: 'owner active',
+      userId: customerFixture.atlasOwner,
+      organizationId: atlas,
+      state: rollout,
+      expected: {
+        kind: 'visible', role: 'owner', permissions: [], siteIds: [], organizationStatus: 'active',
+        displaySites: [customerFixture.atlasOne, customerFixture.atlasTwo],
+        announcementSummary: { total: 0, importantAnnouncement: null },
+      },
+    },
+    {
+      name: 'owner suspended',
+      userId: customerFixture.suspendedOwner,
+      organizationId: customerFixture.suspendedOrg,
+      state: rollout,
+      expected: {
+        kind: 'visible', role: 'owner', permissions: [], siteIds: [], organizationStatus: 'suspended',
+        displaySites: [customerFixture.suspendedSite], announcementSummary: null,
+      },
+    },
+    {
+      name: 'owner provisioning',
+      userId: customerFixture.provisioningOwner,
+      organizationId: customerFixture.provisioningOrg,
+      state: rollout,
+      expected: {
+        kind: 'visible', role: 'owner', permissions: [], siteIds: [], organizationStatus: 'provisioning',
+        displaySites: [], announcementSummary: null,
+      },
+    },
+    {
+      name: 'manager active',
+      userId: customerFixture.atlasManager,
+      organizationId: atlas,
+      state: rollout,
+      expected: {
+        kind: 'visible', role: 'manager', permissions: [], siteIds: [customerFixture.atlasOne],
+        organizationStatus: 'active', displaySites: [customerFixture.atlasOne],
+        announcementSummary: { total: 0, importantAnnouncement: null },
+      },
+    },
+    {
+      name: 'manager suspended',
+      userId: suspendedManagerUser,
+      organizationId: customerFixture.suspendedOrg,
+      state: rollout,
+      expected: {
+        kind: 'visible', role: 'manager', permissions: [], siteIds: [customerFixture.suspendedSite],
+        organizationStatus: 'suspended', displaySites: [], announcementSummary: null,
+      },
+    },
+    {
+      name: 'manager zero-sites',
+      userId: customerFixture.zeroSiteManager,
+      organizationId: atlas,
+      state: rollout,
+      expected: {
+        kind: 'visible', role: 'manager', permissions: [], siteIds: [], organizationStatus: 'active',
+        displaySites: [], announcementSummary: { total: 0, importantAnnouncement: null },
+      },
+    },
+    {
+      name: 'manager revoked',
+      userId: customerFixture.revokedManager,
+      organizationId: atlas,
+      state: rollout,
+      expected: { kind: 'denied' },
+    },
+    {
+      name: 'custom active',
+      userId: restrictedUser,
+      organizationId: atlas,
+      state: rollout,
+      expected: {
+        kind: 'visible', role: 'custom', permissions: ['members.read'], siteIds: [customerFixture.atlasOne],
+        organizationStatus: 'active', displaySites: [customerFixture.atlasOne], announcementSummary: null,
+        customPermissions: ['members.read'],
+      },
+    },
+    {
+      name: 'custom disabled rollout',
+      userId: restrictedUser,
+      organizationId: atlas,
+      state: RbacRolloutState.disabled(),
+      expected: {
+        kind: 'hidden', role: 'custom', permissions: ['members.read'], siteIds: [customerFixture.atlasOne],
+        organizationStatus: 'active',
+      },
+    },
+    {
+      name: 'custom missing role',
+      userId: missingRoleUser,
+      organizationId: atlas,
+      state: rollout,
+      expected: {
+        kind: 'hidden', role: 'custom', permissions: [], siteIds: [customerFixture.atlasOne],
+        organizationStatus: 'active',
+      },
+    },
+    {
+      name: 'foreign tenant owner',
+      userId: customerFixture.atlasOwner,
+      organizationId: customerFixture.rif,
+      state: rollout,
+      expected: { kind: 'denied' },
+    },
+    {
+      name: 'revoked membership',
+      userId: customerFixture.revokedManager,
+      organizationId: atlas,
+      state: new RbacRolloutState(['members.read', 'memberships.read']),
+      expected: { kind: 'denied' },
+    },
+  ];
+
+  it.each(parityCases)('matches separate projection for $name', async ({ userId, organizationId, state, expected }) => {
+    const user = { id: userId };
+    const separate = await database.withIdentity(userId, (tx) => settle((async () => {
+      const scope = await resolveScope(tx, userId, organizationId);
+      return { scope, workspace: await loadSelectedWorkspace(tx, user, organizationId, state) };
+    })()));
+    const combined = await database.withIdentity(userId, (tx) => settle(resolveScopeWithWorkspace(tx, user, organizationId, state)));
+    expect(combined).toEqual(separate);
+    if (expected.kind === 'denied') {
+      expect('denied' in separate).toBe(true);
+      if ('denied' in separate) expect(separate.denied).toMatchObject({ statusCode: 403, code: 'FORBIDDEN' });
+      return;
+    }
+    if ('denied' in separate || 'denied' in combined) throw new Error('Expected a resolved scope');
+    const scope = separate.value.scope;
+    expect(combined.value.scope).toEqual(scope);
+    expect(scope.role).toBe(expected.role);
+    expect([...scope.permissions].sort()).toEqual([...expected.permissions].sort());
+    expect(scope.siteIds).toEqual(expected.siteIds);
+    expect(scope.organizationStatus).toBe(expected.organizationStatus);
+    expect(combined.value.workspace).toEqual(separate.value.workspace);
+    if (expected.kind === 'hidden') {
+      expect(separate.value.workspace).toBeNull();
+      return;
+    }
+    const workspace = separate.value.workspace;
+    if (!workspace) throw new Error('Expected a visible workspace');
+    expect(workspace.organization.role).toBe(expected.role);
+    expect(workspace.organization.status).toBe(expected.organizationStatus);
+    expect(workspace.organization.sites.map((site) => site.id)).toEqual(expected.displaySites);
+    expect(workspace.announcementSummary).toEqual(expected.announcementSummary);
+    expect(workspace.accessFingerprint).toBe(
+      accessFingerprint(userId, workspace.organization, workspace.organizationCount, workspace.platformAdmin, state),
+    );
+    if (expected.customPermissions) {
+      expect(workspace.organization.customRole?.permissions).toEqual(expected.customPermissions);
+    }
   });
 });

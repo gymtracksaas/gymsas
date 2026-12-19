@@ -1,5 +1,6 @@
 import { existsSync } from 'node:fs';
 
+import { sql } from 'drizzle-orm';
 import type postgres from 'postgres';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 
@@ -12,6 +13,7 @@ import {
   setActiveTelemetryRuntime,
   type DatabaseOperationName,
 } from '../src/telemetry/telemetry.runtime.js';
+import { compareSummary, loadSummaryOracle } from './performance/dashboard-oracle.js';
 import {
   customerFixture,
   id,
@@ -43,6 +45,17 @@ const projectionCustomerOne = id(2_600);
 const projectionCustomerTwo = id(2_601);
 const projectionMembershipOne = id(2_610);
 const projectionMembershipTwo = id(2_611);
+const edgeOrg = id(2_700);
+const edgeOwner = id(2_701);
+const edgeOwnerMembership = id(2_702);
+const edgeBoundarySite = id(2_703);
+const edgeDstSite = id(2_704);
+const edgeBoundaryCustomer = id(2_705);
+const edgeBoundaryMembership = id(2_706);
+const edgeDstCustomer = id(2_707);
+const edgeDstMembership = id(2_708);
+const edgePlan = id(2_709);
+const dstCollector = id(2_710);
 const zero = { count: 0, netAmountMinor: '0', reversedCount: 0, reversedAmountMinor: '0' };
 
 let harness: CustomerPostgresHarness;
@@ -88,6 +101,7 @@ type AdminTx = postgres.TransactionSql;
 let paymentKey = 0;
 
 async function seedPayment(tx: AdminTx, input: {
+  organizationId?: string;
   siteId: string;
   customerId: string;
   membershipId: string;
@@ -96,24 +110,25 @@ async function seedPayment(tx: AdminTx, input: {
   receivedAt: Date;
   reversedAt?: Date;
 }) {
+  const organizationId = input.organizationId ?? atlas;
   paymentKey += 1;
   const periodId = id(1_000 + paymentKey);
   const paymentId = id(1_200 + paymentKey);
   const amountMinor = input.amountMinor.toString();
   await tx`INSERT INTO app.membership_periods(id, organization_id, site_id, customer_id, membership_id,
       starts_on, ends_on_exclusive, due_date, price_minor, status)
-    VALUES (${periodId}, ${atlas}, ${input.siteId}, ${input.customerId}, ${input.membershipId},
+    VALUES (${periodId}, ${organizationId}, ${input.siteId}, ${input.customerId}, ${input.membershipId},
       (date '2018-01-01' + make_interval(months => ${paymentKey}::int))::date,
       (date '2018-01-01' + make_interval(months => ${paymentKey + 1}::int))::date,
       (date '2018-01-01' + make_interval(months => ${paymentKey}::int))::date,
       25000, 'expected')`;
   await tx`INSERT INTO app.payments(id, organization_id, membership_period_id, amount_minor,
       received_at, recorded_at, recorded_by_auth_user_id, collected_site_id)
-    VALUES (${paymentId}, ${atlas}, ${periodId}, ${amountMinor}, ${input.receivedAt},
+    VALUES (${paymentId}, ${organizationId}, ${periodId}, ${amountMinor}, ${input.receivedAt},
       ${input.receivedAt}, ${input.collector}, ${input.siteId})`;
   if (input.reversedAt) {
     await tx`INSERT INTO app.payment_reversals(organization_id, payment_id, reversed_by_auth_user_id, reason, reversed_at)
-      VALUES (${atlas}, ${paymentId}, ${atlasOwner}, 'projection parity fixture', ${input.reversedAt})`;
+      VALUES (${organizationId}, ${paymentId}, ${atlasOwner}, 'projection parity fixture', ${input.reversedAt})`;
   }
   return paymentId;
 }
@@ -124,6 +139,14 @@ async function seedFixture() {
   const ninetyDaysAgo = new Date(now.getTime() - 90 * 86_400_000);
   const hundredDaysAgo = new Date(now.getTime() - 100 * 86_400_000);
   const eightyDaysAgo = new Date(now.getTime() - 80 * 86_400_000);
+  const [edges] = await harness.admin<{
+    week_start: Date; week_before: Date; month_start: Date; month_before: Date;
+  }[]>`
+    SELECT date_trunc('week', now() AT TIME ZONE 'UTC') AT TIME ZONE 'UTC' AS week_start,
+      (date_trunc('week', now() AT TIME ZONE 'UTC') AT TIME ZONE 'UTC') - interval '1 minute' AS week_before,
+      date_trunc('month', now() AT TIME ZONE 'UTC') AT TIME ZONE 'UTC' AS month_start,
+      (date_trunc('month', now() AT TIME ZONE 'UTC') AT TIME ZONE 'UTC') - interval '1 minute' AS month_before`;
+  if (!edges) throw new Error('Missing edge boundary clock');
   await harness.admin.begin(async (tx) => {
     await tx`SET LOCAL session_replication_role = replica`;
     await tx`INSERT INTO auth.users VALUES
@@ -180,9 +203,64 @@ async function seedFixture() {
       siteId: atlasOne, customerId: projectionCustomerOne, membershipId: projectionMembershipOne,
       collector: activeCollector, amountMinor: 9_007_199_254_740_993n, receivedAt: now,
     });
+
+    await tx`INSERT INTO auth.users VALUES (${edgeOwner}), (${dstCollector})`;
+    await tx`INSERT INTO app.organizations(id, name, slug, status)
+      VALUES (${edgeOrg}, 'Edge Fixture', 'edge-fixture', 'active')`;
+    await tx`INSERT INTO app.sites(id, organization_id, name, timezone) VALUES
+      (${edgeBoundarySite}, ${edgeOrg}, 'Edge Boundary', 'UTC'),
+      (${edgeDstSite}, ${edgeOrg}, 'Edge DST', 'America/New_York')`;
+    await tx`INSERT INTO app.membership_plans(id, organization_id, name, duration_months, price)
+      VALUES (${edgePlan}, ${edgeOrg}, 'Edge Monthly', 1, 250)`;
+    await tx`INSERT INTO app.staff_memberships(id, organization_id, auth_user_id, role, contact_email)
+      VALUES (${edgeOwnerMembership}, ${edgeOrg}, ${edgeOwner}, 'owner', 'edge.owner@edge.test')`;
+    await tx`INSERT INTO app.customers(id, organization_id, site_id, first_name, last_name, status) VALUES
+      (${edgeBoundaryCustomer}, ${edgeOrg}, ${edgeBoundarySite}, 'Edge', 'Boundary', 'active'),
+      (${edgeDstCustomer}, ${edgeOrg}, ${edgeDstSite}, 'Edge', 'DST', 'active')`;
+    await tx`INSERT INTO app.memberships(id, organization_id, site_id, customer_id, membership_plan_id,
+        start_date, end_date, status, price_minor, interval_months, currency, calendar_rule_id) VALUES
+      (${edgeBoundaryMembership}, ${edgeOrg}, ${edgeBoundarySite}, ${edgeBoundaryCustomer}, ${edgePlan},
+        '2018-01-01', '2030-01-01', 'active', 25000, 1, 'MAD', 'calendar_anniversary_v1'),
+      (${edgeDstMembership}, ${edgeOrg}, ${edgeDstSite}, ${edgeDstCustomer}, ${edgePlan},
+        '2018-01-01', '2030-01-01', 'active', 25000, 1, 'MAD', 'calendar_anniversary_v1')`;
+    for (const [receivedAt, amount] of [
+      [edges.week_start, 3_101n],
+      [edges.week_before, 3_102n],
+      [edges.month_start, 3_201n],
+      [edges.month_before, 3_202n],
+    ] as const) {
+      await seedPayment(tx, {
+        organizationId: edgeOrg, siteId: edgeBoundarySite,
+        customerId: edgeBoundaryCustomer, membershipId: edgeBoundaryMembership,
+        collector: edgeOwner, amountMinor: amount, receivedAt,
+      });
+    }
+    for (const [receivedAt, amount] of [
+      ['2026-03-08T04:59:59Z', 101n],
+      ['2026-03-08T05:00:00Z', 102n],
+      ['2026-03-08T07:30:00Z', 103n],
+      ['2026-03-09T03:59:59Z', 104n],
+      ['2026-03-09T04:00:00Z', 105n],
+      ['2026-11-01T03:59:59Z', 106n],
+      ['2026-11-01T04:00:00Z', 107n],
+      ['2026-11-01T05:30:00Z', 108n],
+      ['2026-11-02T04:59:59Z', 109n],
+      ['2026-11-02T05:00:00Z', 110n],
+    ] as const) {
+      await seedPayment(tx, {
+        organizationId: edgeOrg, siteId: edgeDstSite,
+        customerId: edgeDstCustomer, membershipId: edgeDstMembership,
+        collector: dstCollector, amountMinor: amount, receivedAt: new Date(receivedAt),
+      });
+    }
+    await seedPayment(tx, {
+      organizationId: edgeOrg, siteId: edgeDstSite,
+      customerId: edgeDstCustomer, membershipId: edgeDstMembership,
+      collector: edgeOwner, amountMinor: 111n, receivedAt: now,
+    });
   });
-  await harness.admin`SELECT private.rebuild_dashboard_cash_site(${atlas}, ${atlasOne})`;
-  await harness.admin`SELECT private.rebuild_dashboard_cash_site(${atlas}, ${atlasTwo})`;
+  await harness.admin`SELECT private.rebuild_dashboard_cash_site(s.organization_id, s.id)
+    FROM app.sites s ORDER BY s.organization_id, s.id`;
 }
 
 describe.skipIf(!hasProjectionMigration)('dashboard cash projection read', () => {
@@ -299,5 +377,85 @@ describe.skipIf(!hasProjectionMigration)('dashboard cash projection read', () =>
     } finally {
       await harness.admin`SELECT private.rebuild_dashboard_cash_site(${atlas}, ${atlasTwo})`;
     }
+  });
+
+  it('matches legacy and the site-local oracle at week/month boundaries and across DST transitions', async () => {
+    const { legacy, projected } = await pairFor(edgeOwner, edgeOrg);
+    expect(projected).toEqual(legacy);
+    expect(compareSummary(
+      projected as Parameters<typeof compareSummary>[0],
+      await loadSummaryOracle(harness.admin, edgeOrg, null),
+    )).toEqual([]);
+    expect(projected.sites.map((site) => site.siteId).sort())
+      .toEqual([edgeBoundarySite, edgeDstSite].sort());
+
+    const rows = await harness.admin<{
+      event_day: string; net_count: string; net_amount_minor: string;
+    }[]>`
+      SELECT event_day::text, net_count::text, net_amount_minor::text
+      FROM app.dashboard_cash_daily
+      WHERE organization_id = ${edgeOrg}
+        AND site_id = ${edgeDstSite}
+        AND collector_auth_user_id = ${dstCollector}
+      ORDER BY event_day`;
+    expect(rows).toEqual([
+      { event_day: '2026-03-07', net_count: '1', net_amount_minor: '101' },
+      { event_day: '2026-03-08', net_count: '3', net_amount_minor: '309' },
+      { event_day: '2026-03-09', net_count: '1', net_amount_minor: '105' },
+      { event_day: '2026-10-31', net_count: '1', net_amount_minor: '106' },
+      { event_day: '2026-11-01', net_count: '3', net_amount_minor: '324' },
+      { event_day: '2026-11-02', net_count: '1', net_amount_minor: '110' },
+    ]);
+  });
+
+  it('reuses one runtime connection across sequential actors without leaking identity or rows', async () => {
+    const order: Array<[string, string]> = [
+      [atlasOwner, atlas],
+      [summaryAllUser, atlas],
+      [customUser, atlas],
+      [suspendedOwner, suspendedOrg],
+      [edgeOwner, edgeOrg],
+      [atlasOwner, atlas],
+    ];
+    const expected = new Map<string, unknown>();
+    for (let pass = 0; pass < 2; pass += 1) {
+      for (const [actor, organization] of order) {
+        const result = await readFor(actor, organization);
+        const key = `${actor}:${organization}`;
+        if (expected.has(key)) expect(result).toEqual(expected.get(key));
+        else expected.set(key, result);
+        if (actor === customUser) {
+          expect(result.sites.map((site) => site.siteId)).toEqual([atlasOne]);
+        }
+        if (actor === atlasOwner) {
+          expect(result.sites.some((site) => site.siteId === atlasTwo)).toBe(true);
+        }
+        if (actor === edgeOwner) {
+          expect(result.sites.every((site) =>
+            site.siteId === edgeBoundarySite || site.siteId === edgeDstSite)).toBe(true);
+        }
+        if (actor === suspendedOwner) {
+          expect(result).toEqual({
+            currency: 'MAD',
+            today: zero,
+            week: zero,
+            month: zero,
+            sites: [],
+            assistants: [],
+          });
+        }
+      }
+    }
+
+    const stateRows = await harness.database.db.execute<{
+      actor: string | null;
+      collectors: string;
+      daily: string;
+    }>(sql`
+      SELECT nullif(current_setting('gymtrack.auth_user_id', true), '') AS actor,
+        (SELECT count(*)::text FROM app.dashboard_cash_collectors) AS collectors,
+        (SELECT count(*)::text FROM app.dashboard_cash_daily) AS daily`);
+    const state = stateRows[0];
+    expect(state).toEqual({ actor: null, collectors: '0', daily: '0' });
   });
 });

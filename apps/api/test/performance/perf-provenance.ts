@@ -26,12 +26,32 @@ function cgroup(name: string): string | null {
   }
 }
 
+export function isDependencyPath(path: string): boolean {
+  return path.replace(/^"|"$/g, '').split('/').includes('node_modules');
+}
+
+export function filterDependencyStatusLines(lines: readonly string[]): string[] {
+  return lines.filter((line) => {
+    if (line.length < 4) return true;
+    return !line.slice(3).split(' -> ').some(isDependencyPath);
+  });
+}
+
+export function filterDependencyPaths(paths: readonly string[]): string[] {
+  return paths.filter((path) => !isDependencyPath(path));
+}
+
 export function sourceProvenance() {
   const head = git('rev-parse', 'HEAD')?.trim() ?? null;
-  const status = git('status', '--porcelain')?.split('\n').filter(Boolean) ?? [];
+  const status = filterDependencyStatusLines(
+    git('status', '--porcelain')?.split('\n').filter(Boolean) ?? [],
+  );
   const hash = createHash('sha256');
   hash.update(git('diff', 'HEAD') ?? '');
-  for (const file of git('ls-files', '-o', '--exclude-standard')?.split('\n').filter(Boolean).sort() ?? []) {
+  const untracked = filterDependencyPaths(
+    git('ls-files', '-o', '--exclude-standard')?.split('\n').filter(Boolean).sort() ?? [],
+  );
+  for (const file of untracked) {
     hash.update(`${file}:${git('hash-object', file)?.trim() ?? ''}\n`);
   }
   return {

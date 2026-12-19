@@ -125,7 +125,9 @@ export async function resolveScopeWithWorkspace(
         ELSE ARRAY(
           SELECT p.permission_key::text
           FROM app.staff_role_permissions AS p
-          WHERE p.staff_role_id = m.custom_role_id
+          JOIN app.staff_roles AS sr ON sr.id = p.staff_role_id
+          WHERE sr.organization_id = m.organization_id
+            AND sr.id = m.custom_role_id
         ) END) AS "permissionKeys",
       CASE WHEN m.role = 'owner' THEN NULL
         ELSE (

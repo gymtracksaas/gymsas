@@ -830,6 +830,24 @@ describe('dashboard overview', () => {
     }
   });
 
+  it.each(['owner', 'manager', 'deadlines', 'deadlinesMinimal', 'collectDeadlines'])(
+    'keeps dashboard deadline previews identical to the general list route for %s',
+    async (principal) => {
+      const overview = await api(app, principal).get('/dashboard-overview').expect(200);
+      const sections = overviewSections(overview.text);
+      for (const view of ['upcoming', 'expired'] as const) {
+        const page = await api(app, principal)
+          .get(`/membership-deadlines?view=${view}&limit=6&offset=0`).expect(200);
+        expect(sections[view]).toEqual(page.body);
+        if (principal === 'deadlinesMinimal' || principal === 'collectDeadlines') {
+          const preview = sections[view] as { items: Array<{ plan: null; periodId: null; paymentState: string }> };
+          expect(preview.items.every((item) =>
+            item.plan === null && item.periodId === null && item.paymentState === 'review')).toBe(true);
+        }
+      }
+    },
+  );
+
   it('returns the same streamed sections when both deadline reads are pipelined in one savepoint', async () => {
     const dashboard = app.get(DashboardOverviewService);
     const sequential = overviewSections((await api(app, 'owner').get('/dashboard-overview').expect(200)).text);
@@ -920,7 +938,7 @@ describe('dashboard overview', () => {
     { binding: 'is cancelled while re-arming after spending part of', elapsedMs: 3_000, rearmMs: 0, cancel: true },
   ])('rechecks the request budget after Owner binding $binding it, before the cash-summary rows', async ({ elapsedMs, rearmMs, cancel }) => {
     const initial = await runtimeState();
-    let clock = performance.now();
+    let clock = Math.ceil(performance.now());
     const now = vi.spyOn(performance, 'now').mockImplementation(() => clock);
     const deadline = new AbortController();
     const timeout = AbortSignal.timeout.bind(AbortSignal);
