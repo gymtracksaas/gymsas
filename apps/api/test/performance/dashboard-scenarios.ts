@@ -1295,6 +1295,8 @@ export function dashboardAcceptanceFailures(
       if (entry.verdict !== 'complete') failures.push(`direct login ${entry.actor}: verdict ${entry.verdict}`);
       if (entry.workspace_delivery_ms !== null) failures.push(`direct login ${entry.actor}: workspace delivered`);
       if (entry.dashboard_entry_ms === null) failures.push(`direct login ${entry.actor}: dashboard_entry_ms missing`);
+      if (entry.unexpected_reports !== 0) failures.push(`direct login ${entry.actor}: ${entry.unexpected_reports} unexpected error reports`);
+      if (entry.section_failures.length > 0 || entry.sections_degraded.length > 0) failures.push(`direct login ${entry.actor}: degraded section delivery`);
     }
   }
   failures.push(...lifecycle.access.map((mismatch) => `access ${mismatch}`));

@@ -566,11 +566,16 @@ The Caisse stream sends `application/x-ndjson` with `private, no-store, no-trans
   default because the combined statement cannot release upcoming until the
   expired bucket finishes (delaying the first widget by about 29 ms in this
   capture) and a paired timeout loses both widgets instead of keeping one.
-  These captures predate the recovery-hardening/attribution commit `75a973a7`;
-  the paired strategy is opt-in in the performance harness only and must not
-  be described as seven production statements or a 10× result. Standard
-  10k-member and large 100k-member full-profile runs, final-HEAD browser runs,
-  and hosted DEV/PROD acceptance remain unavailable/unverified.
+  These captures are a single matched pair predating the
+  recovery-hardening/attribution commit `75a973a7` (noise assessment is
+  `insufficient_evidence`; the tiny dataset has `scale.members=0`, 4
+  payments). Counts are non-control application SQL statements excluding
+  BEGIN/COMMIT/SAVEPOINT/RELEASE/ROLLBACK, including timeout `SET LOCAL` and
+  scope-bind statements, not round trips. The paired strategy is opt-in in the
+  performance harness only and must not be described as seven production
+  statements or a 10× result. Standard 10k-member and large 100k-member
+  full-profile runs, final-HEAD browser runs, and hosted DEV/PROD acceptance
+  remain unavailable/unverified.
 - Existing dashboard cash projections (`app.dashboard_cash_collectors`,
   `app.dashboard_cash_daily`, `app.dashboard_cash_site_state`) remain behind
   the readiness gate: the additive migration seeds inherited sites
@@ -703,11 +708,14 @@ The Caisse stream sends `application/x-ndjson` with `private, no-store, no-trans
   causes), and retries the original separate readers at most once each only
   for a recognized internal database SQLSTATE error. Recovered pairs record
   `dashboard_section_recoveries` and the harness recovery list separately;
-  terminal fallback failures retain existing section-failure metrics. On a
-  paired timeout both deadline widgets are null even though cash can still be
-  delivered; sequential retains independent per-list partial success. A
-  single-reference lateral candidate was also benchmarked and removed: on the
-  deterministic 10k-member/100k-payment restricted-runtime comparison its
+  but records a recovery attempt, not confirmation that both sections
+  recovered; the performance harness lists confirmed paired recoveries under
+  `recoveries`, while partial or failed fallback remains in section failures.
+  On a paired timeout both deadline widgets are null even though cash can still
+  be delivered; sequential retains independent per-list partial success. An ad
+  hoc single-reference lateral comparison was generated in local scratch outside
+  the repository without clean Git provenance and is supplementary only, not
+  reproducible from this branch: on that disposable restricted-runtime run its
   dynamic CASE ordering produced large Sort nodes and repeated loops, with
   Owner query p50 170.21 ms versus 123.84 ms for the kept `UNION ALL` shape and
   145.65 ms for sequential (restricted-full 226.64 vs 158.09 vs 184.29 ms).
