@@ -123,17 +123,20 @@ export function classifyFailure(error: unknown, admission: Admission, rawCause?:
   return { category: 'unexpected' };
 }
 
+export type FailureSection = SectionKey | 'transaction' | 'deadlines';
+
 export type SectionFailure = {
-  section: SectionKey | 'transaction';
+  section: FailureSection;
   operation: string;
   category: FailureCategory;
   sqlstate?: string;
   code?: string;
 };
 
-const sectionOfOperation: Record<string, SectionKey | 'transaction'> = {
+const sectionOfOperation: Record<string, FailureSection> = {
   dashboard_upcoming: 'upcoming',
   dashboard_expired: 'expired',
+  dashboard_deadlines_pair: 'deadlines',
   dashboard_cash_summary: 'summary',
   identity_read: 'transaction',
 };

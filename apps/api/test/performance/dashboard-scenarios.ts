@@ -6,12 +6,12 @@ import type { AuthenticatedUser } from '../../src/auth/auth-user.js';
 import { CredentialGateService } from '../../src/auth/credential-gate.service.js';
 import { RbacRolloutState } from '../../src/authorization/rbac-rollout.js';
 import { DashboardOverviewService } from '../../src/dashboard-overview/dashboard-overview.service.js';
-import type { DatabaseService } from '../../src/database/database.service.js';
+import type { DatabaseService, DatabaseTransaction } from '../../src/database/database.service.js';
 import { MembershipDeadlinesService } from '../../src/membership-deadlines/membership-deadlines.service.js';
 import { FinancialReadService } from '../../src/payments/financial-read.service.js';
 import { setActiveTelemetryRuntime, type TelemetryRuntime } from '../../src/telemetry/telemetry.runtime.js';
 import { customerFixture, id, type CustomerPostgresHarness } from '../support/customer-postgres-harness.js';
-import { resolveScope } from '../../src/customer-domain/scope/customer-scope.js';
+import { resolveScope, type CustomerScope } from '../../src/customer-domain/scope/customer-scope.js';
 import { attemptCountFailures, cellCountFailures, lifecycleCountFailures, recoveryFailures } from './dashboard-checks.js';
 import { compareSummary, detailIdentifiers, effectiveAccess, foreignIdentifiers, loadSummaryOracle } from './dashboard-oracle.js';
 import {
@@ -24,6 +24,7 @@ import {
   type Expectation,
   type FailureRecord,
   type SectionFailure,
+  type SectionKey,
   type Verdict,
 } from './dashboard-outcome.js';
 import type { WorkloadName } from './perf-config.js';
@@ -38,6 +39,11 @@ const recoveryAttempts = 2;
 const recoveryActors = ['owner', 'site_restricted_summary_role', 'summary_only_role', 'rif_owner'] as const;
 
 export type Workload = WorkloadName;
+export type DeadlineReadStrategy = 'sequential' | 'pipelined' | 'paired';
+export type SectionName = 'upcoming' | 'expired' | 'deadlines' | 'summary';
+export type PairedDeadlinesReader = MembershipDeadlinesService & {
+  readDashboardPreviews?: (tx: DatabaseTransaction, scope: CustomerScope) => Promise<unknown>;
+};
 
 type Probe = {
   operations: Record<string, number>;
@@ -66,6 +72,7 @@ type Actor = {
   kind: 'performance' | 'authorization';
   access?: DeclaredAccess;
   summaryOnly?: boolean;
+  ownerRole?: boolean;
   user: AuthenticatedUser;
   organization: string;
   expectation: Expectation;
@@ -77,6 +84,8 @@ type Run = {
   wallMs: number;
   workspaceMs: number | undefined;
   startedMs: number | undefined;
+  upcomingDeliveryMs?: number;
+  expiredDeliveryMs?: number;
   sectionMs: number[];
   sections: object[];
   entryRoute?: string;
@@ -109,6 +118,9 @@ export type Observation = {
   first_section_ms: number | null;
   upcoming_ms: number | null;
   expired_ms: number | null;
+  deadlines_pair_ms: number | null;
+  upcoming_delivery_ms: number | null;
+  expired_delivery_ms: number | null;
   cash_ms: number | null;
   admission_ms: number | null;
   acquire_ms: number | null;
@@ -145,7 +157,7 @@ const deskPermissions = [...rollout.enabledActions].sort();
 
 export const dashboardActors: readonly Actor[] = [
   {
-    name: 'owner', kind: 'performance', user: { id: atlasOwner }, organization: atlas,
+    name: 'owner', kind: 'performance', ownerRole: true, user: { id: atlasOwner }, organization: atlas,
     expectation: { kind: 'permitted', sections: allSections }, visibleSites: null, forbiddenSites: [],
   },
   {
@@ -163,7 +175,7 @@ export const dashboardActors: readonly Actor[] = [
     expectation: { kind: 'permitted', sections: ['upcoming', 'expired'] }, visibleSites: null, forbiddenSites: [],
   },
   {
-    name: 'rif_owner', kind: 'performance', user: { id: rifOwner }, organization: rif,
+    name: 'rif_owner', kind: 'performance', ownerRole: true, user: { id: rifOwner }, organization: rif,
     expectation: { kind: 'permitted', sections: allSections }, visibleSites: null, forbiddenSites: [],
   },
   {
@@ -356,15 +368,35 @@ export type ServiceFactories = {
   financial?: Factory<FinancialReadService>;
 };
 
+export function parseDeadlineReads(raw: string | undefined): DeadlineReadStrategy | undefined {
+  if (raw === undefined) return undefined;
+  if (raw === 'sequential' || raw === 'pipelined' || raw === 'paired') return raw;
+  throw new Error('GYMTRACK_PERF_DEADLINE_READS must be sequential, pipelined or paired');
+}
+
+export function deadlineReadsOf(dashboard: { deadlineReads?: unknown }): DeadlineReadStrategy {
+  const value = dashboard.deadlineReads;
+  if (value === 'sequential' || value === 'pipelined' || value === 'paired') return value;
+  throw new Error('Dashboard deadline reads must be sequential, pipelined or paired');
+}
+
+type DeadlineReadConfigurable = { deadlineReads: DeadlineReadStrategy };
+
+function configureDeadlineReads(dashboard: DashboardOverviewService, raw: string | undefined): DeadlineReadStrategy {
+  const strategy = parseDeadlineReads(raw);
+  if (strategy === undefined) return deadlineReadsOf(dashboard);
+  const target: DeadlineReadConfigurable = dashboard;
+  target.deadlineReads = strategy;
+  return strategy;
+}
+
 function dashboardFor(database: DatabaseService, factories: ServiceFactories = {}) {
   const observed = observedDatabase(database);
   const gate = new CredentialGateService(observed);
   const financial = factories.financial?.(observed, rollout, gate) ?? new FinancialReadService(observed, rollout, gate);
   const deadlines = factories.deadlines?.(observed, rollout, gate) ?? new MembershipDeadlinesService(observed, rollout, gate);
   const dashboard = new DashboardOverviewService(gate, rollout, deadlines, financial);
-  const deadlineReads = process.env.GYMTRACK_PERF_DEADLINE_READS;
-  if (deadlineReads === 'pipelined' || deadlineReads === 'sequential') dashboard.deadlineReads = deadlineReads;
-  else if (deadlineReads !== undefined) throw new Error('GYMTRACK_PERF_DEADLINE_READS must be sequential or pipelined');
+  configureDeadlineReads(dashboard, process.env.GYMTRACK_PERF_DEADLINE_READS);
   return dashboard;
 }
 
@@ -391,6 +423,8 @@ function runDashboard(dashboard: DashboardOverviewService, actor: Actor): Promis
     const sectionMs: number[] = [];
     let workspaceMs: number | undefined;
     let startedMs: number | undefined;
+    let upcomingDeliveryMs: number | undefined;
+    let expiredDeliveryMs: number | undefined;
     let failure: FailureRecord | undefined;
     try {
       await dashboard.read(actor.user, actor.organization, '/dashboard-overview', new AbortController().signal,
@@ -403,6 +437,8 @@ function runDashboard(dashboard: DashboardOverviewService, actor: Actor): Promis
             workspaceMs ??= elapsed;
             return Promise.resolve();
           }
+          if ('upcoming' in delivered && delivered.upcoming !== null && delivered.upcoming !== undefined) upcomingDeliveryMs ??= elapsed;
+          if ('expired' in delivered && delivered.expired !== null && delivered.expired !== undefined) expiredDeliveryMs ??= elapsed;
           sectionMs.push(elapsed);
           sections.push(delivered);
           return Promise.resolve();
@@ -411,7 +447,8 @@ function runDashboard(dashboard: DashboardOverviewService, actor: Actor): Promis
       failure = classifyFailure(error, { rejected: probe.rejections > 0 }, probe.rawCause);
     }
     return {
-      wallMs: performance.now() - begun, workspaceMs, startedMs, sectionMs, sections, failure,
+      wallMs: performance.now() - begun, workspaceMs, startedMs, upcomingDeliveryMs, expiredDeliveryMs,
+      sectionMs, sections, failure,
       verdict: evaluateRun(actor.expectation, { failure, sections, sectionFailures: probe.sectionFailures }), probe,
     };
   });
@@ -511,6 +548,9 @@ function observe(actor: Pick<Actor, 'name' | 'expectation'>, run: Run, meta: Pic
     first_section_ms: run.sectionMs[0] === undefined ? null : roundMs(run.sectionMs[0]),
     upcoming_ms: op('dashboard_upcoming'),
     expired_ms: op('dashboard_expired'),
+    deadlines_pair_ms: op('dashboard_deadlines_pair'),
+    upcoming_delivery_ms: run.upcomingDeliveryMs === undefined ? null : roundMs(run.upcomingDeliveryMs),
+    expired_delivery_ms: run.expiredDeliveryMs === undefined ? null : roundMs(run.expiredDeliveryMs),
     cash_ms: op('dashboard_cash_summary'),
     admission_ms: phase('admission'),
     acquire_ms: phase('acquire'),
@@ -566,6 +606,9 @@ export function summarizeObservations(observations: Observation[]) {
     first_section: summary(numbers(acceptable, 'first_section_ms')),
     upcoming: summary(numbers(acceptable, 'upcoming_ms')),
     expired: summary(numbers(acceptable, 'expired_ms')),
+    deadlines_pair: summary(numbers(acceptable, 'deadlines_pair_ms')),
+    upcoming_delivery: summary(numbers(acceptable, 'upcoming_delivery_ms')),
+    expired_delivery: summary(numbers(acceptable, 'expired_delivery_ms')),
     cash_summary: summary(numbers(acceptable, 'cash_ms')),
     admission: summary(numbers(observations, 'admission_ms')),
     acquire: summary(numbers(observations, 'acquire_ms')),
@@ -650,6 +693,8 @@ export async function measureDashboardLifecycle(context: DashboardContext) {
   const { admin, database, freshDatabase, dataset, scale } = context;
   setActiveTelemetryRuntime(probeRuntime);
   try {
+    const dashboard = dashboardFor(database);
+    const deadlineReads = deadlineReadsOf(dashboard);
     const verification: Verification[] = [];
     const access: string[] = [];
     for (const actor of dashboardActors) access.push(...await verifyAccess(admin, actor));
@@ -665,7 +710,6 @@ export async function measureDashboardLifecycle(context: DashboardContext) {
       }
     }
 
-    const dashboard = dashboardFor(database);
     const warm: Record<string, { observations: Observation[]; summary: ReturnType<typeof summarizeObservations> }> = {};
     const references = new Map<string, string>();
     const delivered: Record<string, object[]> = {};
@@ -717,7 +761,7 @@ export async function measureDashboardLifecycle(context: DashboardContext) {
         });
       }
     }
-    return { dataset, cold, warm, authorization, entry, access, verification, references: Object.fromEntries(references), delivered };
+    return { dataset, deadline_reads: deadlineReads, cold, warm, authorization, entry, access, verification, references: Object.fromEntries(references), delivered };
   } finally {
     setActiveTelemetryRuntime(undefined);
   }
@@ -882,28 +926,125 @@ function difference(before: Map<string, Counter>, after: Map<string, Counter>): 
 
 const controlStatement = /^\s*(?:begin|commit|rollback|savepoint|release savepoint)\b/i;
 
-export function describeStatements(changed: Map<string, Counter>, runs: number, exclude?: Map<string, Counter>) {
-  const counted = [...changed].filter(([queryid, counter]) => !controlStatement.test(counter.label) && !exclude?.has(queryid));
+function statementRow(queryid: string, counter: Counter, runs: number) {
   return {
-    observed_per_run: roundMs(counted.reduce((sum, [, counter]) => sum + counter.calls, 0) / runs),
-    statements: counted
-      .sort((left, right) => right[1].plan + right[1].exec - left[1].plan - left[1].exec)
-      .map(([queryid, counter]) => ({
-        queryid,
-        label: counter.label,
-        calls_per_run: roundMs(counter.calls / runs),
-        rows_per_call: roundMs(counter.rows / counter.calls),
-        planning_ms_per_call: roundMs(counter.plan / counter.calls),
-        execution_ms_per_call: roundMs(counter.exec / counter.calls),
-        shared_hit_per_call: Math.round(counter.hit / counter.calls),
-        shared_read_per_call: Math.round(counter.read / counter.calls),
-        temp_blocks_read_per_call: Math.round(counter.tempRead / counter.calls),
-        temp_blocks_written_per_call: Math.round(counter.tempWritten / counter.calls),
-      })),
+    queryid,
+    label: counter.label,
+    calls_per_run: roundMs(counter.calls / runs),
+    rows_per_call: roundMs(counter.rows / counter.calls),
+    planning_ms_per_call: roundMs(counter.plan / counter.calls),
+    execution_ms_per_call: roundMs(counter.exec / counter.calls),
+    shared_hit_per_call: Math.round(counter.hit / counter.calls),
+    shared_read_per_call: Math.round(counter.read / counter.calls),
+    temp_blocks_read_per_call: Math.round(counter.tempRead / counter.calls),
+    temp_blocks_written_per_call: Math.round(counter.tempWritten / counter.calls),
   };
 }
 
-type SectionName = 'upcoming' | 'expired' | 'summary';
+export function describeStatements(changed: Map<string, Counter>, runs: number, exclude?: Map<string, Counter>) {
+  const counted = [...changed].filter(([queryid, counter]) => !controlStatement.test(counter.label) && !exclude?.has(queryid));
+  const control = [...changed].filter(([, counter]) => controlStatement.test(counter.label));
+  return {
+    observed_per_run: roundMs(counted.reduce((sum, [, counter]) => sum + counter.calls, 0) / runs),
+    control_per_run: roundMs(control.reduce((sum, [, counter]) => sum + counter.calls, 0) / runs),
+    control_statements: control
+      .map(([queryid, counter]) => ({ queryid, label: counter.label, calls_per_run: roundMs(counter.calls / runs) }))
+      .sort((left, right) => left.label.localeCompare(right.label)),
+    statements: counted
+      .sort((left, right) => right[1].plan + right[1].exec - left[1].plan - left[1].exec)
+      .map(([queryid, counter]) => statementRow(queryid, counter, runs)),
+  };
+}
+
+export type StatementActorShape = { sections: readonly SectionKey[]; owner: boolean };
+
+export function statementSectionsForStrategy(strategy: DeadlineReadStrategy, sections: readonly SectionKey[]): SectionName[] {
+  const selected: SectionName[] = [];
+  const deadlines = sections.includes('upcoming') || sections.includes('expired');
+  if (deadlines) {
+    if (strategy === 'paired') selected.push('deadlines');
+    else selected.push(...(['upcoming', 'expired'] as const).filter((section) => sections.includes(section)));
+  }
+  if (sections.includes('summary')) selected.push('summary');
+  return selected;
+}
+
+export function expectedSectionStatements(strategy: DeadlineReadStrategy, section: SectionName, shape: StatementActorShape): number {
+  if (section === 'deadlines') return strategy === 'paired' && (shape.sections.includes('upcoming') || shape.sections.includes('expired')) ? 1 : 0;
+  if (section === 'upcoming' || section === 'expired') return shape.sections.includes(section) ? 1 : 0;
+  return shape.sections.includes('summary') ? 1 + (shape.owner ? 1 : 0) : 0;
+}
+
+export function expectedDashboardStatements(strategy: DeadlineReadStrategy, shape: StatementActorShape): number {
+  const hasDeadlines = shape.sections.includes('upcoming') || shape.sections.includes('expired');
+  const deadlines = hasDeadlines ? (strategy === 'paired' ? 2 : 3) : 0;
+  const summary = shape.sections.includes('summary') ? 1 + (shape.owner ? 1 : 0) + (hasDeadlines ? 1 : 0) : 0;
+  return 2 + deadlines + summary;
+}
+
+type StatementCountFields = {
+  expected_per_run: number;
+  observed_per_run: number;
+  probe_per_run: number;
+  probe_matches: boolean;
+  counts_match: boolean;
+};
+
+export function statementCountStatus(expected: number, observed: number, probe: number): StatementCountFields {
+  const probeMatches = probe === expected;
+  return {
+    expected_per_run: expected,
+    observed_per_run: observed,
+    probe_per_run: probe,
+    probe_matches: probeMatches,
+    counts_match: observed === expected && probeMatches,
+  };
+}
+
+function operationCounts(startedLists: readonly (readonly string[])[]): Record<string, number> {
+  const counts: Record<string, number> = {};
+  for (const started of startedLists) {
+    for (const name of started) counts[name] = (counts[name] ?? 0) + 1;
+  }
+  return counts;
+}
+
+function subtractOperationCounts(after: Record<string, number>, before: Record<string, number>): Record<string, number> {
+  const remaining: Record<string, number> = {};
+  for (const [name, calls] of Object.entries(after)) {
+    const differenceCalls = calls - (before[name] ?? 0);
+    if (differenceCalls > 0) remaining[name] = differenceCalls;
+  }
+  return remaining;
+}
+
+function perRunOperations(counts: Record<string, number>, runs: number) {
+  return Object.fromEntries(
+    Object.entries(counts)
+      .sort(([left], [right]) => left.localeCompare(right))
+      .map(([name, calls]) => [name, roundMs(calls / runs)]),
+  );
+}
+
+const pairedRecoveryOperations = new Set(['dashboard_upcoming', 'dashboard_expired']);
+
+export function fallbackRecoveryOperations(counts: Record<string, number>, strategy: DeadlineReadStrategy): Record<string, number> {
+  const selected: Record<string, number> = {};
+  for (const [name, calls] of Object.entries(counts)) {
+    if (
+      /(?:fallback|recovery|retry)/i.test(name)
+      || name === 'payments_summary_rows'
+      || (strategy === 'paired' && pairedRecoveryOperations.has(name))
+    ) selected[name] = calls;
+  }
+  return selected;
+}
+
+type StatementCountMeasurement = ReturnType<typeof describeStatements> & StatementCountFields & {
+  operations_per_run: Record<string, number>;
+  fallback_recovery_per_run: Record<string, number>;
+  fallback_recovery_calls_per_run: number;
+};
 
 async function isolatedRequest(database: DatabaseService, actor: Actor, section: SectionName | undefined) {
   const observed = observedDatabase(database);
@@ -913,6 +1054,9 @@ async function isolatedRequest(database: DatabaseService, actor: Actor, section:
   const previewRead = typeof deadlines.readPreviewPage === 'function'
     ? deadlines.readPreviewPage.bind(deadlines)
     : deadlines.readPage.bind(deadlines);
+  const pairedService: PairedDeadlinesReader = deadlines;
+  const pairedPreview = pairedService.readDashboardPreviews;
+  const pairedRead = typeof pairedPreview === 'function' ? pairedPreview.bind(deadlines) : undefined;
   const dashboardCashRead = typeof financial.readDashboardCashSummary === 'function'
     ? financial.readDashboardCashSummary.bind(financial)
     : financial.readSummary.bind(financial);
@@ -921,18 +1065,25 @@ async function isolatedRequest(database: DatabaseService, actor: Actor, section:
     const scope = await resolveScope(tx, actor.user.id, actor.organization);
     if (section === 'upcoming') await tx.transaction((inner) => previewRead(inner, scope, { view: 'upcoming' }, { limit: 6, offset: 0 }));
     if (section === 'expired') await tx.transaction((inner) => previewRead(inner, scope, { view: 'expired' }, { limit: 6, offset: 0 }));
+    if (section === 'deadlines') {
+      if (!pairedRead) throw new Error('Paired dashboard deadline read is unavailable');
+      await tx.transaction((inner) => pairedRead(inner, scope));
+    }
     if (section === 'summary') await tx.transaction((inner) => dashboardCashRead(inner, scope));
   }, { acquisitionTimeoutMs: 2_000, statementTimeoutMs: 5_000, lockTimeoutMs: 2_000, signal: new AbortController().signal }));
-  return probe.statements;
+  return probe;
 }
 
 export async function measureDashboardStatements(admin: Admin, database: DatabaseService, runs: number) {
   const dashboard = dashboardFor(database);
+  const strategy = deadlineReadsOf(dashboard);
   const results: Record<string, {
     runs: number;
+    deadline_reads: DeadlineReadStrategy;
     verdicts: Verdict[];
-    total: ReturnType<typeof describeStatements> & { expected_per_run: number; counts_match: boolean };
-    sections: Record<string, ReturnType<typeof describeStatements> & { expected_per_run: number; counts_match: boolean }>;
+    total: StatementCountMeasurement;
+    sections: Record<string, StatementCountMeasurement>;
+    sequential_reference?: Record<string, StatementCountMeasurement>;
   }> = {};
   setActiveTelemetryRuntime(probeRuntime);
   try {
@@ -940,36 +1091,77 @@ export async function measureDashboardStatements(admin: Admin, database: Databas
       await runDashboard(dashboard, actor);
       const before = await snapshot(admin);
       const verdicts: Verdict[] = [];
+      const probesCollected: Probe[] = [];
       let logged = 0;
       for (let run = 0; run < runs; run += 1) {
         const result = await runDashboard(dashboard, actor);
         verdicts.push(result.verdict);
         logged += result.probe.statements;
+        probesCollected.push(result.probe);
       }
       const totalDiff = difference(before, await snapshot(admin));
-      const total = describeStatements(totalDiff, runs);
+      const describedTotal = describeStatements(totalDiff, runs);
+      const totalOperations = operationCounts(probesCollected.map((probe) => probe.started));
+      const totalFallback = fallbackRecoveryOperations(totalOperations, strategy);
+      const shape: StatementActorShape = {
+        sections: actor.expectation.kind === 'permitted' ? actor.expectation.sections : [],
+        owner: actor.ownerRole === true,
+      };
+      const expectedTotal = expectedDashboardStatements(strategy, shape);
+      const total: StatementCountMeasurement = {
+        ...describedTotal,
+        ...statementCountStatus(expectedTotal, describedTotal.observed_per_run, roundMs(logged / runs)),
+        operations_per_run: perRunOperations(totalOperations, runs),
+        fallback_recovery_per_run: perRunOperations(totalFallback, runs),
+        fallback_recovery_calls_per_run: roundMs(Object.values(totalFallback).reduce((sum, calls) => sum + calls, 0) / runs),
+      };
       const baseline = async (section: SectionName | undefined) => {
         await isolatedRequest(database, actor, section);
         const start = await snapshot(admin);
         let statements = 0;
-        for (let run = 0; run < runs; run += 1) statements += await isolatedRequest(database, actor, section);
+        const collected: Probe[] = [];
+        for (let run = 0; run < runs; run += 1) {
+          const probe = await isolatedRequest(database, actor, section);
+          statements += probe.statements;
+          collected.push(probe);
+        }
         const diff = difference(start, await snapshot(admin));
-        return { statements: statements / runs, diff };
+        return { statements: statements / runs, probes: collected, diff };
       };
       const scopeOnly = await baseline(undefined);
-      const sections: Record<string, ReturnType<typeof describeStatements> & { expected_per_run: number; counts_match: boolean }> = {};
-      const expectation = actor.expectation.kind === 'permitted' ? actor.expectation.sections : [];
-      for (const section of expectation) {
+      const scopeOperations = operationCounts(scopeOnly.probes.map((probe) => probe.started));
+      const measureSection = async (section: SectionName, sectionStrategy: DeadlineReadStrategy) => {
         const measured = await baseline(section);
         const described = describeStatements(measured.diff, runs, scopeOnly.diff);
-        const expected = roundMs(measured.statements - scopeOnly.statements);
-        sections[section] = { ...described, expected_per_run: expected, counts_match: described.observed_per_run === expected };
+        const sectionOperations = subtractOperationCounts(operationCounts(measured.probes.map((probe) => probe.started)), scopeOperations);
+        const fallback = fallbackRecoveryOperations(sectionOperations, sectionStrategy);
+        const expected = expectedSectionStatements(sectionStrategy, section, shape);
+        const measurement: StatementCountMeasurement = {
+          ...described,
+          ...statementCountStatus(expected, described.observed_per_run, roundMs(measured.statements - scopeOnly.statements)),
+          operations_per_run: perRunOperations(sectionOperations, runs),
+          fallback_recovery_per_run: perRunOperations(fallback, runs),
+          fallback_recovery_calls_per_run: roundMs(Object.values(fallback).reduce((sum, calls) => sum + calls, 0) / runs),
+        };
+        return measurement;
+      };
+      const sections: Record<string, StatementCountMeasurement> = {};
+      for (const section of statementSectionsForStrategy(strategy, shape.sections)) {
+        sections[section] = await measureSection(section, strategy);
+      }
+      const sequentialReference: Record<string, StatementCountMeasurement> = {};
+      if (strategy === 'paired' && (shape.sections.includes('upcoming') || shape.sections.includes('expired'))) {
+        for (const section of ['upcoming', 'expired'] as const) {
+          if (shape.sections.includes(section)) sequentialReference[section] = await measureSection(section, 'sequential');
+        }
       }
       results[actor.name] = {
         runs,
+        deadline_reads: strategy,
         verdicts,
-        total: { ...total, expected_per_run: roundMs(logged / runs), counts_match: total.observed_per_run === roundMs(logged / runs) },
+        total,
         sections,
+        ...(Object.keys(sequentialReference).length > 0 ? { sequential_reference: sequentialReference } : {}),
       };
     }
     return results;
@@ -981,6 +1173,31 @@ export async function measureDashboardStatements(admin: Admin, database: Databas
 export type DashboardMeasurement = Awaited<ReturnType<typeof measureDashboardLifecycle>>;
 export type LadderCells = Awaited<ReturnType<typeof measureDashboardLadder>>;
 export type StatementMeasurement = Awaited<ReturnType<typeof measureDashboardStatements>>;
+
+type StatementCountCheck = Pick<StatementCountFields, 'expected_per_run' | 'observed_per_run' | 'counts_match'> & {
+  probe_per_run?: number;
+};
+
+export function statementAcceptanceFailures(statements: Record<string, {
+  verdicts: readonly Verdict[];
+  total: StatementCountCheck;
+  sections: Record<string, StatementCountCheck>;
+  sequential_reference?: Record<string, StatementCountCheck>;
+}>): string[] {
+  const failures: string[] = [];
+  const mismatch = (label: string, entry: StatementCountCheck) => {
+    if (entry.counts_match) return;
+    const probe = entry.probe_per_run === undefined ? '' : ` probe ${entry.probe_per_run}`;
+    failures.push(`${label}: expected ${entry.expected_per_run} observed ${entry.observed_per_run}${probe}`);
+  };
+  for (const [actor, measured] of Object.entries(statements)) {
+    if (measured.verdicts.some((verdict) => verdict !== 'complete')) failures.push(`statements ${actor}: unacceptable invocation`);
+    mismatch(`statements ${actor}`, measured.total);
+    for (const [section, entry] of Object.entries(measured.sections)) mismatch(`statements ${actor} ${section}`, entry);
+    for (const [section, entry] of Object.entries(measured.sequential_reference ?? {})) mismatch(`statements ${actor} reference ${section}`, entry);
+  }
+  return failures;
+}
 
 export function dashboardAcceptanceFailures(
   lifecycle: DashboardMeasurement,
@@ -1037,12 +1254,6 @@ export function dashboardAcceptanceFailures(
   if (expected.statements) {
     failures.push(...attemptCountFailures('statement actors', performanceActors.filter((actor) => actor.expectation.kind === 'permitted').length, Object.keys(statements).length));
   }
-  for (const [actor, measured] of Object.entries(statements)) {
-    if (measured.verdicts.some((verdict) => verdict !== 'complete')) failures.push(`statements ${actor}: unacceptable invocation`);
-    if (!measured.total.counts_match) failures.push(`statements ${actor}: expected ${measured.total.expected_per_run} observed ${measured.total.observed_per_run}`);
-    for (const [section, entry] of Object.entries(measured.sections)) {
-      if (!entry.counts_match) failures.push(`statements ${actor} ${section}: expected ${entry.expected_per_run} observed ${entry.observed_per_run}`);
-    }
-  }
+  failures.push(...statementAcceptanceFailures(statements));
   return failures;
 }

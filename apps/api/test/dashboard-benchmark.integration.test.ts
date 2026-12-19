@@ -132,14 +132,21 @@ describe('dashboard timing observations', () => {
     expect(observation.dashboard_entry_ms).toBeNull();
     expect(observation.customer_workspace_ms).toEqual(expect.any(Number));
     expect(observation.first_section_ms).toEqual(expect.any(Number));
+    expect(observation.upcoming_ms).toEqual(expect.any(Number));
+    expect(observation.expired_ms).toEqual(expect.any(Number));
+    expect(observation.deadlines_pair_ms).toBeNull();
+    expect(observation.upcoming_delivery_ms).toEqual(expect.any(Number));
+    expect(observation.expired_delivery_ms).toEqual(expect.any(Number));
     expect(observation.stream_start_ms!).toBeLessThanOrEqual(observation.workspace_delivery_ms!);
     expect(observation.workspace_delivery_ms!).toBeLessThanOrEqual(observation.first_section_ms!);
     expect(observation.first_section_ms!).toBeLessThanOrEqual(observation.wall_ms);
+    expect(observation.upcoming_delivery_ms!).toBeLessThanOrEqual(observation.expired_delivery_ms!);
+    expect(observation.expired_delivery_ms!).toBeLessThanOrEqual(observation.wall_ms);
   });
 
   it.each([
-    ['summary_only_role', { upcoming_ms: null, expired_ms: null, sections_emitted: 1 }],
-    ['manager_deadlines_only', { cash_ms: null, sections_emitted: 2 }],
+    ['summary_only_role', { upcoming_ms: null, expired_ms: null, deadlines_pair_ms: null, upcoming_delivery_ms: null, expired_delivery_ms: null, sections_emitted: 1 }],
+    ['manager_deadlines_only', { cash_ms: null, deadlines_pair_ms: null, sections_emitted: 2 }],
   ] as const)('measures the workspace and first widget timing for %s', async (actor, expected) => {
     const { observation, verification } = await inspect(actor);
     expect(verification).toMatchObject({ mismatches: [], foreign_identifiers: [], detail_identifiers: [] });
@@ -149,8 +156,63 @@ describe('dashboard timing observations', () => {
     expect(observation.first_section_ms).toEqual(expect.any(Number));
     expect(observation.customer_workspace_ms).toEqual(expect.any(Number));
     expect(observation.dashboard_entry_ms).toBeNull();
+    if (actor === 'manager_deadlines_only') {
+      expect(observation.upcoming_delivery_ms).toEqual(expect.any(Number));
+      expect(observation.expired_delivery_ms).toEqual(expect.any(Number));
+      expect(observation.upcoming_delivery_ms!).toBeLessThanOrEqual(observation.expired_delivery_ms!);
+    } else {
+      expect(observation.upcoming_delivery_ms).toBeNull();
+      expect(observation.expired_delivery_ms).toBeNull();
+    }
     expect(observation.workspace_delivery_ms!).toBeLessThanOrEqual(observation.first_section_ms!);
     expect(observation.first_section_ms!).toBeLessThanOrEqual(observation.wall_ms);
+  });
+
+  it('records the paired deadline operation and separate non-null deliveries for complete actors', async () => {
+    const previous = process.env.GYMTRACK_PERF_DEADLINE_READS;
+    process.env.GYMTRACK_PERF_DEADLINE_READS = 'paired';
+    try {
+      const owner = await inspect('owner');
+      expect(owner.verification).toMatchObject({ mismatches: [], foreign_identifiers: [], detail_identifiers: [] });
+      expect(owner.observation).toMatchObject({
+        verdict: 'complete',
+        sections_emitted: 3,
+        sections_populated: 3,
+        upcoming_ms: null,
+        expired_ms: null,
+        deadlines_pair_ms: expect.any(Number),
+        upcoming_delivery_ms: expect.any(Number),
+        expired_delivery_ms: expect.any(Number),
+        statements: 7,
+      });
+      expect(owner.observation.upcoming_delivery_ms!).toBeLessThanOrEqual(owner.observation.expired_delivery_ms!);
+      expect(owner.observation.expired_delivery_ms!).toBeLessThanOrEqual(owner.observation.wall_ms);
+      const manager = await inspect('manager_deadlines_only');
+      expect(manager.observation).toMatchObject({
+        verdict: 'complete',
+        upcoming_ms: null,
+        expired_ms: null,
+        deadlines_pair_ms: expect.any(Number),
+        upcoming_delivery_ms: expect.any(Number),
+        expired_delivery_ms: expect.any(Number),
+        statements: 4,
+      });
+      const summaryOnly = await inspect('summary_only_role');
+      expect(summaryOnly.observation).toMatchObject({
+        verdict: 'complete',
+        deadlines_pair_ms: null,
+        upcoming_delivery_ms: null,
+        expired_delivery_ms: null,
+        statements: 3,
+      });
+      const summary = summarizeObservations([owner.observation, manager.observation, summaryOnly.observation]);
+      expect(summary.deadlines_pair.samples).toBe(2);
+      expect(summary.upcoming_delivery.samples).toBe(2);
+      expect(summary.expired_delivery.samples).toBe(2);
+    } finally {
+      if (previous === undefined) delete process.env.GYMTRACK_PERF_DEADLINE_READS;
+      else process.env.GYMTRACK_PERF_DEADLINE_READS = previous;
+    }
   });
 
   it.each(['denied_foreign_organization', 'summary_only_foreign_organization', 'revoked_staff_membership'])(
@@ -166,6 +228,9 @@ describe('dashboard timing observations', () => {
         stream_start_ms: null,
         first_section_ms: null,
         dashboard_entry_ms: null,
+        deadlines_pair_ms: null,
+        upcoming_delivery_ms: null,
+        expired_delivery_ms: null,
       });
     },
   );
@@ -190,6 +255,9 @@ describe('dashboard timing observations', () => {
       customer_workspace_ms: null,
       upcoming_ms: null,
       expired_ms: null,
+      deadlines_pair_ms: null,
+      upcoming_delivery_ms: null,
+      expired_delivery_ms: null,
       cash_ms: null,
     });
     expect(observation.stream_start_ms).toEqual(expect.any(Number));
@@ -213,6 +281,9 @@ describe('dashboard timing observations', () => {
     expect(explicitSummary.stream_start.p50_ms).toEqual(expect.any(Number));
     expect(explicitSummary.workspace_delivery.samples).toBe(1);
     expect(explicitSummary.workspace_delivery.p50_ms).toEqual(expect.any(Number));
+    expect(explicitSummary.deadlines_pair).toEqual({ samples: 0, p50_ms: null, p95_ms: null, max_ms: null });
+    expect(explicitSummary.upcoming_delivery.samples).toBe(1);
+    expect(explicitSummary.expired_delivery.samples).toBe(1);
     expect(explicitSummary.dashboard_entry).toEqual({ samples: 0, p50_ms: null, p95_ms: null, max_ms: null });
     expect(explicitSummary.customer_workspace.samples).toBe(2);
     expect(explicitSummary.identity_bind.samples).toBe(2);
@@ -222,6 +293,9 @@ describe('dashboard timing observations', () => {
     expect(directSummary.dashboard_entry.p50_ms).toEqual(expect.any(Number));
     expect(directSummary.workspace_delivery).toEqual({ samples: 0, p50_ms: null, p95_ms: null, max_ms: null });
     expect(directSummary.customer_workspace).toEqual({ samples: 0, p50_ms: null, p95_ms: null, max_ms: null });
+    expect(directSummary.deadlines_pair).toEqual({ samples: 0, p50_ms: null, p95_ms: null, max_ms: null });
+    expect(directSummary.upcoming_delivery).toEqual({ samples: 0, p50_ms: null, p95_ms: null, max_ms: null });
+    expect(directSummary.expired_delivery).toEqual({ samples: 0, p50_ms: null, p95_ms: null, max_ms: null });
     expect(directSummary.identity_bind.samples).toBe(1);
     expect(directSummary.credential_gate.samples).toBe(1);
   });

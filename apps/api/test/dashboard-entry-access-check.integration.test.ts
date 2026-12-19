@@ -61,9 +61,9 @@ async function fingerprint(token: string, organizationId = atlas): Promise<strin
   return response.body.accessFingerprint as string;
 }
 
-async function recordOperations<T>(work: () => PromiseLike<T>): Promise<{ result: T; operations: DatabaseOperationName[] }> {
+async function recordOperations<T>(work: () => PromiseLike<T>): Promise<{ result: T; operations: string[] }> {
   const previous = getActiveTelemetryRuntime();
-  const operations: DatabaseOperationName[] = [];
+  const operations: string[] = [];
   setActiveTelemetryRuntime({
     reportUnexpectedError: () => undefined,
     async traceDatabaseOperation(operation, run) {
@@ -226,6 +226,62 @@ describe('GET /dashboard-overview?entry=login', () => {
     ]));
     expect(operations.filter((operation) => operation === 'customer_workspace')).toHaveLength(1);
     expect(operations.indexOf('customer_workspace')).toBeLessThan(operations.indexOf('dashboard_upcoming'));
+    expect(operations).not.toContain('dashboard_deadlines_pair');
+  });
+
+  it('uses one paired deadline read after workspace and before cash for entry and explicit selection', async () => {
+    const dashboard = app.get(DashboardOverviewService);
+    expect(dashboard.deadlineReads).toBe('sequential');
+    for (const [path, organizationId] of [
+      ['/dashboard-overview?entry=login', undefined],
+      ['/dashboard-overview', atlas],
+    ] as const) {
+      const previous = dashboard.deadlineReads;
+      dashboard.deadlineReads = 'paired';
+      try {
+        const { result, operations } = await recordOperations(() =>
+          authorized('owner', path, organizationId).expect(200));
+        expect(lines(result.text).map((record) => Object.keys(record)[0])).toEqual([
+          'workspace', 'upcoming', 'expired', 'summary',
+        ]);
+        expect(operations.filter((operation) => operation === 'dashboard_deadlines_pair')).toHaveLength(1);
+        expect(operations).not.toContain('dashboard_upcoming');
+        expect(operations).not.toContain('dashboard_expired');
+        expect(operations.filter((operation) => operation === 'customer_workspace')).toHaveLength(1);
+        expect(operations.filter((operation) => operation === 'identity_read')).toHaveLength(1);
+        expect(operations).not.toContain('customer_scope');
+        expect(operations).not.toContain('selected_workspace');
+        expect(operations.indexOf('customer_workspace')).toBeLessThan(operations.indexOf('dashboard_deadlines_pair'));
+        expect(operations.indexOf('dashboard_deadlines_pair')).toBeLessThan(operations.indexOf('dashboard_cash_summary'));
+      } finally {
+        dashboard.deadlineReads = previous;
+      }
+    }
+  });
+
+  it('keeps authorization, denial and credential gate ahead of a paired deadline read', async () => {
+    const dashboard = app.get(DashboardOverviewService);
+    const previous = dashboard.deadlineReads;
+    dashboard.deadlineReads = 'paired';
+    try {
+      for (const scenario of [
+        { token: 'owner', path: '/dashboard-overview', organizationId: rif, code: 'FORBIDDEN' },
+        { token: 'platformOnly', path: '/dashboard-overview', organizationId: atlas, code: 'FORBIDDEN' },
+        { token: 'revoked', path: '/dashboard-overview', organizationId: atlas, code: 'FORBIDDEN' },
+        { token: 'gated', path: '/dashboard-overview?entry=login', organizationId: undefined, code: 'PASSWORD_CHANGE_REQUIRED' },
+      ] as const) {
+        const { result, operations } = await recordOperations(() =>
+          authorized(scenario.token, scenario.path, scenario.organizationId).expect(403));
+        expect(result.body).toMatchObject({ code: scenario.code });
+        expect(operations).not.toContain('dashboard_entry');
+        expect(operations).not.toContain('dashboard_deadlines_pair');
+        expect(operations).not.toContain('dashboard_upcoming');
+        expect(operations).not.toContain('dashboard_expired');
+        expect(operations).not.toContain('dashboard_cash_summary');
+      }
+    } finally {
+      dashboard.deadlineReads = previous;
+    }
   });
 
   it('keeps refusing a foreign organization on the explicit path', async () => {

@@ -2,9 +2,10 @@ import { Injectable } from '@nestjs/common';
 import { sql } from 'drizzle-orm';
 
 import type { AuthenticatedUser } from '../auth/auth-user.js';
-import { CredentialGateService } from '../auth/credential-gate.service.js';
+import { CredentialGateReadException, CredentialGateService } from '../auth/credential-gate.service.js';
 import { RbacRolloutState } from '../authorization/rbac-rollout.js';
 import { CustomerDomainError, invalidRequest } from '../customer-domain/errors/customer-domain.error.js';
+import { classifyCustomerDatabaseError } from '../customer-domain/errors/database-errors.js';
 import { queryRecord, rawCustomerQuery } from '../customer-domain/index.js';
 import { isCustomerPermissionEffective, resolveScopeWithWorkspace } from '../customer-domain/scope/customer-scope.js';
 import { organizationHeader } from '../customer-domain/validation/scalars.js';
@@ -45,7 +46,7 @@ type DashboardEntryProjection = {
   } | null;
 };
 
-export type DeadlineReadStrategy = 'sequential' | 'pipelined';
+export type DeadlineReadStrategy = 'sequential' | 'pipelined' | 'paired';
 
 const activeDeadlineReadStrategy: DeadlineReadStrategy = 'sequential';
 
@@ -99,12 +100,22 @@ export class DashboardOverviewService {
       delivery.push({ workspace });
       const timeout: SectionTimeoutState = { effectiveMs: initialTimeoutMs };
       if (canReadDeadlines) {
-        const readDeadlines = this.deadlineReads === 'pipelined' ? readPipelinedDeadlineSections : readDeadlineSections;
-        const expired = await readDeadlines(
-          tx, signal, deadline, timeout,
-          (section, view) => this.deadlines.readPreviewPage(section, scope, { view }, deadlinePage),
-          (upcoming) => delivery.push({ upcoming }),
-        );
+        const readPreview = (section: DatabaseTransaction, view: 'upcoming' | 'expired') =>
+          this.deadlines.readPreviewPage(section, scope, { view }, deadlinePage);
+        const deliverUpcoming = (upcoming: Awaited<ReturnType<MembershipDeadlinesService['readPreviewPage']>> | null) =>
+          delivery.push({ upcoming });
+        const expired = this.deadlineReads === 'paired'
+          ? await readPairedDeadlineSections(
+            tx, signal, deadline, timeout,
+            (section) => this.deadlines.readDashboardPreviews(section, scope),
+            readPreview,
+            deliverUpcoming,
+          )
+          : await (this.deadlineReads === 'pipelined' ? readPipelinedDeadlineSections : readDeadlineSections)(
+            tx, signal, deadline, timeout,
+            readPreview,
+            deliverUpcoming,
+          );
         if (!canReadCash) return { expired: expired ?? null };
         delivery.push({ expired: expired ?? null });
       }
@@ -311,6 +322,48 @@ async function readDeadlineSections<T>(
   }
   signal.throwIfAborted();
   return expired;
+}
+
+function pairedFailureRecoverable(error: unknown, signal: AbortSignal, deadline: number): boolean {
+  if (signal.aborted) return false;
+  if (Math.floor(deadline - performance.now()) < 1) return false;
+  if (error instanceof DashboardBudgetExhausted) return false;
+  if (isDatabaseTimeout(error)) return false;
+  if (error instanceof CustomerDomainError || error instanceof CredentialGateReadException) return false;
+  return classifyCustomerDatabaseError(error) === 'internal';
+}
+
+async function readPairedDeadlineSections<T>(
+  tx: DatabaseTransaction,
+  signal: AbortSignal,
+  deadline: number,
+  timeout: SectionTimeoutState,
+  readPair: (section: DatabaseTransaction) => Promise<{ upcoming: T; expired: T }>,
+  read: (section: DatabaseTransaction, view: 'upcoming' | 'expired') => Promise<T>,
+  deliverUpcoming: (upcoming: T | null) => void,
+): Promise<T | undefined> {
+  if (!sectionHasBudget(signal, deadline)) {
+    deliverUpcoming(null);
+    return readSection(tx, signal, deadline, timeout, 'dashboard_expired', (section) => read(section, 'expired'));
+  }
+  let pair: { upcoming: T; expired: T };
+  try {
+    pair = await inSavepoint(
+      tx, signal, deadline, timeout, sectionStatementTimeoutMs.dashboard_upcoming,
+      (section) => runObservedDatabaseTransaction('dashboard_deadlines_pair', () => readPair(section)),
+    );
+  } catch (error) {
+    timeout.effectiveMs = undefined;
+    degradedSection(error, signal, timeout);
+    if (!pairedFailureRecoverable(error, signal, deadline)) {
+      deliverUpcoming(null);
+      return undefined;
+    }
+    return readDeadlineSections(tx, signal, deadline, timeout, read, deliverUpcoming);
+  }
+  deliverUpcoming(pair.upcoming);
+  signal.throwIfAborted();
+  return pair.expired;
 }
 
 async function readPipelinedDeadlineSections<T>(

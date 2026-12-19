@@ -1,6 +1,17 @@
 import { describe, expect, it } from 'vitest';
 
-import { describeStatements } from './dashboard-scenarios.js';
+import { sectionFailure } from './dashboard-outcome.js';
+import {
+  describeStatements,
+  expectedDashboardStatements,
+  expectedSectionStatements,
+  fallbackRecoveryOperations,
+  parseDeadlineReads,
+  statementAcceptanceFailures,
+  statementCountStatus,
+  statementSectionsForStrategy,
+  type StatementActorShape,
+} from './dashboard-scenarios.js';
 
 function statementCounter(label: string, calls = 1) {
   return { label, calls, rows: calls, plan: 0, exec: 0, hit: 0, read: 0, tempRead: 0, tempWritten: 0 };
@@ -24,6 +35,7 @@ describe('dashboard statement accounting', () => {
     const described = describeStatements(changed, 2);
 
     expect(described.observed_per_run).toBe(3.5);
+    expect(described.control_per_run).toBe(3);
     expect(described.statements.map((statement) => statement.label)).toEqual([
       "SET LOCAL statement_timeout = '5000ms'",
       "SET LOCAL statement_timeout = '2000ms'",
@@ -31,6 +43,15 @@ describe('dashboard statement accounting', () => {
       'SELECT 1',
     ]);
     expect(described.statements.map((statement) => statement.calls_per_run)).toEqual([0.5, 1, 0.5, 1.5]);
+    expect(described.control_statements.map((statement) => statement.label)).toEqual([
+      'BEGIN',
+      'COMMIT',
+      'RELEASE SAVEPOINT sp1',
+      'ROLLBACK',
+      'ROLLBACK TO SAVEPOINT sp1',
+      'SAVEPOINT sp1',
+    ]);
+    expect(described.control_statements.every((statement) => statement.calls_per_run === 0.5)).toBe(true);
   });
 
   it('excludes scope baseline query ids from section statement counts', () => {
@@ -51,5 +72,124 @@ describe('dashboard statement accounting', () => {
       'SELECT section',
       "SET LOCAL statement_timeout = '2000ms'",
     ]);
+  });
+
+  it('shows the paired query and timeout setup once while separating savepoint controls', () => {
+    const described = describeStatements(new Map([
+      ['timeout', statementCounter("SET LOCAL statement_timeout = '2000ms'")],
+      ['paired', statementCounter('WITH deadlines AS (SELECT 1) SELECT upcoming, expired')],
+      ['savepoint', statementCounter('SAVEPOINT sp1')],
+      ['release', statementCounter('RELEASE SAVEPOINT sp1')],
+    ]), 1);
+
+    expect(described.observed_per_run).toBe(2);
+    expect(described.statements.map((statement) => statement.label)).toEqual([
+      "SET LOCAL statement_timeout = '2000ms'",
+      'WITH deadlines AS (SELECT 1) SELECT upcoming, expired',
+    ]);
+    expect(described.control_per_run).toBe(2);
+    expect(described.control_statements.map((statement) => statement.label)).toEqual(['RELEASE SAVEPOINT sp1', 'SAVEPOINT sp1']);
+  });
+});
+
+describe('dashboard deadline read strategy and expected statements', () => {
+  const owner: StatementActorShape = { sections: ['upcoming', 'expired', 'summary'], owner: true };
+  const restricted: StatementActorShape = { sections: ['upcoming', 'expired', 'summary'], owner: false };
+  const manager: StatementActorShape = { sections: ['upcoming', 'expired'], owner: false };
+  const summaryOnly: StatementActorShape = { sections: ['summary'], owner: false };
+
+  it('parses sequential, pipelined and paired strategies and fails closed on unknown values', () => {
+    expect(parseDeadlineReads(undefined)).toBeUndefined();
+    expect(parseDeadlineReads('sequential')).toBe('sequential');
+    expect(parseDeadlineReads('pipelined')).toBe('pipelined');
+    expect(parseDeadlineReads('paired')).toBe('paired');
+    for (const invalid of ['', 'parallel', 'PAIRED', ' paired ', 'two-reads']) {
+      expect(() => parseDeadlineReads(invalid)).toThrow('GYMTRACK_PERF_DEADLINE_READS must be sequential, pipelined or paired');
+    }
+  });
+
+  it('expects the recorded sequential baseline and single paired deadline statement counts', () => {
+    expect(expectedDashboardStatements('sequential', owner)).toBe(8);
+    expect(expectedDashboardStatements('sequential', restricted)).toBe(7);
+    expect(expectedDashboardStatements('sequential', manager)).toBe(5);
+    expect(expectedDashboardStatements('sequential', summaryOnly)).toBe(3);
+    expect(expectedDashboardStatements('pipelined', owner)).toBe(8);
+    expect(expectedDashboardStatements('paired', owner)).toBe(7);
+    expect(expectedDashboardStatements('paired', restricted)).toBe(6);
+    expect(expectedDashboardStatements('paired', manager)).toBe(4);
+    expect(expectedDashboardStatements('paired', summaryOnly)).toBe(3);
+  });
+
+  it('attributes paired execution once and preserves the sequential section reference', () => {
+    expect(statementSectionsForStrategy('paired', owner.sections)).toEqual(['deadlines', 'summary']);
+    expect(statementSectionsForStrategy('sequential', owner.sections)).toEqual(['upcoming', 'expired', 'summary']);
+    expect(statementSectionsForStrategy('pipelined', restricted.sections)).toEqual(['upcoming', 'expired', 'summary']);
+    expect(statementSectionsForStrategy('paired', summaryOnly.sections)).toEqual(['summary']);
+    expect(expectedSectionStatements('paired', 'deadlines', owner)).toBe(1);
+    expect(expectedSectionStatements('paired', 'summary', owner)).toBe(2);
+    expect(expectedSectionStatements('paired', 'summary', restricted)).toBe(1);
+    expect(expectedSectionStatements('sequential', 'upcoming', owner)).toBe(1);
+    expect(expectedSectionStatements('sequential', 'expired', owner)).toBe(1);
+    expect(expectedSectionStatements('sequential', 'summary', owner)).toBe(2);
+  });
+
+  it('fails the counts when paired execution reverts to two deadline reads', () => {
+    const expected = expectedDashboardStatements('paired', owner);
+    expect(expected).toBe(7);
+    const reverted = statementCountStatus(expected, 8, 8);
+    expect(reverted.probe_matches).toBe(false);
+    expect(reverted.counts_match).toBe(false);
+    const failures = statementAcceptanceFailures({
+      owner: {
+        verdicts: ['complete'],
+        total: reverted,
+        sections: {
+          deadlines: statementCountStatus(1, 1, 1),
+          summary: statementCountStatus(2, 2, 2),
+        },
+        sequential_reference: {
+          upcoming: statementCountStatus(1, 1, 1),
+          expired: statementCountStatus(1, 1, 1),
+        },
+      },
+    });
+    expect(failures).toEqual(['statements owner: expected 7 observed 8 probe 8']);
+    expect(statementAcceptanceFailures({
+      owner: {
+        verdicts: ['complete'],
+        total: statementCountStatus(7, 7, 7),
+        sections: {
+          deadlines: statementCountStatus(1, 1, 1),
+          summary: statementCountStatus(2, 2, 2),
+        },
+      },
+    })).toEqual([]);
+  });
+
+  it('counts fallback and recovery operations separately from primary deadline and summary reads', () => {
+    expect(fallbackRecoveryOperations({
+      dashboard_statement_timeout_setup: 1,
+      dashboard_deadlines_pair: 1,
+      dashboard_cash_projection_rows: 1,
+      payments_summary_rows: 1,
+    }, 'paired')).toEqual({ payments_summary_rows: 1 });
+    expect(fallbackRecoveryOperations({ dashboard_deadlines_pair: 1, dashboard_upcoming: 1 }, 'paired')).toEqual({ dashboard_upcoming: 1 });
+    expect(fallbackRecoveryOperations({ dashboard_deadlines_pair: 1, dashboard_upcoming: 1 }, 'sequential')).toEqual({});
+    expect(fallbackRecoveryOperations({ paired_deadlines_fallback: 1, read_recovery: 1 }, 'paired')).toEqual({
+      paired_deadlines_fallback: 1,
+      read_recovery: 1,
+    });
+  });
+
+  it('maps a paired deadline failure once to the deadlines section', () => {
+    const timeout = Object.assign(new Error('Failed query: SELECT secret'), {
+      cause: Object.assign(new Error('canceling statement due to statement timeout'), { code: '57014' }),
+    });
+    expect(sectionFailure('dashboard_deadlines_pair', timeout, { rejected: false })).toEqual({
+      section: 'deadlines',
+      operation: 'dashboard_deadlines_pair',
+      category: 'statement_timeout',
+      sqlstate: '57014',
+    });
   });
 });

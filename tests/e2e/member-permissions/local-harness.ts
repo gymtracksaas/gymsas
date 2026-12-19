@@ -20,6 +20,8 @@ const traceEnvironment: Record<string, string> = process.env.GYMTRACK_PERF_JOURN
   ? { GYMTRACK_TRACE_SIGNING_KEY: randomBytes(32).toString('hex'), E2E_ENVIRONMENT: 'isolated' }
   : {};
 const APP_ROOT = process.env.GYMTRACK_E2E_APP_ROOT || process.cwd();
+export const JOURNEY_TRACE_SIGNING_ENABLED = Boolean(traceEnvironment.GYMTRACK_TRACE_SIGNING_KEY)
+  || (process.env.GYMTRACK_TRACE_SIGNING_KEY?.trim().length ?? 0) >= 32;
 export const SERVER_TIMINGS_ENABLED = Boolean(traceEnvironment.GYMTRACK_TRACE_SIGNING_KEY);
 const serverTimingListeners = new Set<(record: Record<string, unknown>) => void>();
 

@@ -4,7 +4,7 @@ import { once } from "node:events";
 import { randomUUID } from "node:crypto";
 import { test as baseTest, expect, type BrowserContext, type Frame } from "@playwright/test";
 import { addMemberControl, membersUrl, signIn, signOut } from "./browser-steps.ts";
-import { JOURNEY_FIXTURES, JOURNEY_SITES, LOCAL_API_URL, LOCAL_WEB_URL, journeyTemplatePort, pgProgram, startMemberAcceptanceHarness, type MemberAcceptanceHarness } from "./local-harness.ts";
+import { JOURNEY_FIXTURES, JOURNEY_SITES, LOCAL_API_URL, LOCAL_WEB_URL, JOURNEY_TRACE_SIGNING_ENABLED, journeyTemplatePort, pgProgram, startMemberAcceptanceHarness, type MemberAcceptanceHarness } from "./local-harness.ts";
 import { FIXTURE_PASSWORD } from "./local-auth-server.ts";
 
 const watchedPaths = {
@@ -26,6 +26,7 @@ type ApiTraffic = {
   holdNextStaff?: { received: () => void; disconnected: () => void };
   holdLedgerRows?: { workspace: () => void; release: Promise<void>; truncate?: boolean };
   holdOverviewCash?: { deadlines: () => void; release: Promise<void>; finished?: () => void };
+  holdOverviewExpired?: { expired: () => void; release: Promise<void>; finished?: () => void };
   requests: Map<string, number>;
   upstreamStatuses: Map<string, number[]>;
 };
@@ -78,9 +79,31 @@ const test = baseTest.extend<{}, { traffic: ApiTraffic; acceptance: MemberAccept
             outgoing.flushHeaders();
             response.pipe(outgoing);
           };
-          const holdCash = path === watchedPaths.overview && response.statusCode === 200 ? traffic.holdOverviewCash : undefined;
-          if (holdCash) {
-            delete traffic.holdOverviewCash;
+          const cashHold = path === watchedPaths.overview && response.statusCode === 200
+            ? traffic.holdOverviewCash
+            : undefined;
+          const expiredHold = path === watchedPaths.overview && response.statusCode === 200 && !cashHold
+            ? traffic.holdOverviewExpired
+            : undefined;
+          const overviewHold = cashHold
+            ? {
+              matches: (line: string) => isOverviewSectionLine(line, "summary"),
+              reached: () => cashHold.deadlines(),
+              release: cashHold.release,
+              finished: cashHold.finished,
+              clear: () => { delete traffic.holdOverviewCash; },
+            }
+            : expiredHold
+              ? {
+                matches: (line: string) => isOverviewSectionLine(line, "expired"),
+                reached: () => expiredHold.expired(),
+                release: expiredHold.release,
+                finished: expiredHold.finished,
+                clear: () => { delete traffic.holdOverviewExpired; },
+              }
+              : undefined;
+          if (overviewHold) {
+            overviewHold.clear();
             outgoing.writeHead(response.statusCode ?? 502, response.headers);
             void (async () => {
               let held = false;
@@ -93,28 +116,28 @@ const test = baseTest.extend<{}, { traffic: ApiTraffic; acceptance: MemberAccept
                 pending = lines.pop() ?? "";
                 for (const line of lines) {
                   if (!line) continue;
-                  if (!held && isOverviewSummaryLine(line)) {
+                  if (!held && overviewHold.matches(line)) {
                     held = true;
-                    holdCash.deadlines();
+                    overviewHold.reached();
                   }
                   if (held) tail += line + "\n";
                   else outgoing.write(line + "\n");
                 }
               }
               if (pending) {
-                if (!held && isOverviewSummaryLine(pending)) {
+                if (!held && overviewHold.matches(pending)) {
                   held = true;
-                  holdCash.deadlines();
+                  overviewHold.reached();
                 }
                 if (held) tail += pending;
                 else outgoing.write(pending);
               }
-              if (!held) holdCash.deadlines();
-              await holdCash.release;
+              if (!held) overviewHold.reached();
+              await overviewHold.release;
               if (outgoing.destroyed) return;
               outgoing.write(tail);
               outgoing.end();
-            })().catch(() => outgoing.destroy()).finally(() => holdCash.finished?.());
+            })().catch(() => outgoing.destroy()).finally(() => overviewHold.finished?.());
             return;
           }
           const holdRows = path === watchedPaths.ledger && response.statusCode === 200 ? traffic.holdLedgerRows : undefined;
@@ -197,10 +220,10 @@ const test = baseTest.extend<{}, { traffic: ApiTraffic; acceptance: MemberAccept
   ],
 });
 
-function isOverviewSummaryLine(line: string): boolean {
+function isOverviewSectionLine(line: string, section: string): boolean {
   try {
     const value: unknown = JSON.parse(line);
-    return Boolean(value && typeof value === "object" && "summary" in value);
+    return Boolean(value && typeof value === "object" && section in value);
   } catch {
     return false;
   }
@@ -568,7 +591,7 @@ test("dashboard delayed cash sidebar return keeps keyboard search focus, stable 
     expect(clickFeedbackMs!).toBeLessThanOrEqual(100);
     expect(timing!.clickToSearchReadyMs, "search usable mark").not.toBeNull();
     expect(timing!.clickToSearchReadyMs!).toBeLessThanOrEqual(500);
-    if ((process.env.GYMTRACK_TRACE_SIGNING_KEY?.trim().length ?? 0) >= 32) {
+    if (JOURNEY_TRACE_SIGNING_ENABLED) {
       expect(traceRequestIds.size, "delayed-cash marks correlate to request traces").toBeGreaterThan(0);
     }
     await testInfo.attach("dashboard-delayed-cash-marks.json", {
@@ -589,6 +612,55 @@ test("dashboard delayed cash sidebar return keeps keyboard search focus, stable 
     delete traffic.holdOverviewCash;
     page.off("request", onRequest);
     page.off("response", onResponse);
+  }
+});
+
+test("dashboard slow expired preview keeps upcoming, search and actions usable until release", async ({ page, traffic }) => {
+  const owner = JOURNEY_FIXTURES.owner;
+  await signInWithLoadedDashboard(page);
+  await page.goto(membersUrl(owner.organizationId));
+  await expect(page.getByRole("heading", { name: "Members", exact: true })).toBeVisible();
+  const overviewBefore = traffic.count(watchedPaths.overview);
+  const hold = holdDashboardExpired(traffic);
+  try {
+    await followDashboardNavigation(page, "Dashboard");
+    await hold.expired;
+    await expect(page).toHaveURL(url => url.pathname === "/dashboard" && url.searchParams.get("organization") === owner.organizationId);
+    const upcoming = page.getByRole("region", { name: "Expiring soon", exact: true });
+    const expired = page.getByRole("region", { name: "Expired", exact: true });
+    const cash = page.getByRole("region", { name: "Cash overview" });
+    await expect(page.getByRole("heading", { level: 1, name: owner.organizationName! })).toBeVisible();
+    await expect(upcoming.getByRole("link", { name: "View all" })).toBeVisible();
+    await expect(expired).toHaveAttribute("aria-busy", "true");
+    await expect(cash).toHaveAttribute("aria-busy", "true");
+    await expect(cash.getByRole("status")).toHaveText("Loading cash overview");
+    expect(traffic.count(watchedPaths.overview) - overviewBefore, "slow expired preview opens one overview").toBe(1);
+
+    const search = page.getByRole("searchbox", { name: "Find a member" });
+    await expect(search).toBeVisible();
+    await search.focus();
+    await expect(search).toBeFocused();
+    await page.keyboard.type("slow-expired-probe");
+    await expect(search).toHaveValue("slow-expired-probe");
+    await expect(search).toBeFocused();
+    const action = page.getByRole("link", { name: "New member & cash", exact: true });
+    await expect(action).toBeVisible();
+    await expect(action).toBeEnabled();
+    await expect(action).toHaveAttribute("href", `/dashboard/members/register?organization=${owner.organizationId}`);
+
+    hold.release();
+    await hold.finished;
+    await expect(expired.getByRole("link", { name: "View all" })).toBeVisible();
+    await expect(page.getByRole("heading", { name: "Cash overview" })).toBeVisible();
+    await expect(page.getByRole("link", { name: "Open the cash ledger" })).toBeVisible();
+    const after = await dashboardGeometry(page);
+    expect(after.expiredBeforeCash, "slow expired release keeps deadline previews before cash").toBe(true);
+    await expect(search).toBeFocused();
+    await expect(search).toHaveValue("slow-expired-probe");
+    expect(traffic.count(watchedPaths.overview) - overviewBefore, "slow expired release opens no second overview").toBe(1);
+  } finally {
+    hold.release();
+    delete traffic.holdOverviewExpired;
   }
 });
 
@@ -1021,6 +1093,22 @@ function holdDashboardCash(traffic: ApiTraffic) {
   };
   return {
     deadlines: deadlines.promise,
+    release: () => release.resolve(),
+    finished: finished.promise,
+  };
+}
+
+function holdDashboardExpired(traffic: ApiTraffic) {
+  const expired = streamGate();
+  const release = streamGate();
+  const finished = streamGate();
+  traffic.holdOverviewExpired = {
+    expired: () => expired.resolve(),
+    release: release.promise,
+    finished: () => finished.resolve(),
+  };
+  return {
+    expired: expired.promise,
     release: () => release.resolve(),
     finished: finished.promise,
   };

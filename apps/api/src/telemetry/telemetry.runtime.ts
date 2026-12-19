@@ -27,6 +27,7 @@ export type DatabaseOperationName =
   | 'dashboard_entry'
   | 'dashboard_upcoming'
   | 'dashboard_expired'
+  | 'dashboard_deadlines_pair'
   | 'dashboard_cash_summary'
   | 'dashboard_statement_timeout_setup'
   | 'membership_deadline_rows'

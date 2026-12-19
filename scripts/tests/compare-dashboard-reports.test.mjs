@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 
-import { compareReports, describeSeries, incompatibilities, median, percentile, summarize, warmRuns } from '../perf/compare-dashboard-reports.mjs';
+import { compareReports, describeSeries, incompatibilities, median, percentile, statementMismatches, summarize, warmRuns } from '../perf/compare-dashboard-reports.mjs';
 
 const captured = (value, second) => ({ ...value, provenance: { ...value.provenance, generated_at: `2026-12-16T00:00:${String(second).padStart(2, '0')}.000Z`, git_head: 'a'.repeat(40) } });
 
@@ -241,4 +241,55 @@ test('a failed request never enters the success percentiles', () => {
   assert.equal(series.pooled_samples, 2);
   assert.equal(series.absolute_max, 110);
   assert.deepEqual(series.failed_latency, { samples: 2, p50: 5000, max: 6000 });
+});
+
+test('paired observations compare deadlines pair and delivery timings without breaking legacy captures', () => {
+  const sequential = (wall) => ({
+    verdict: 'complete', wall_ms: wall, cash_ms: wall / 2, first_section_ms: 10, workspace_delivery_ms: 5,
+    upcoming_ms: 12, expired_ms: 18, deadlines_pair_ms: null, upcoming_delivery_ms: 12, expired_delivery_ms: 18,
+  });
+  const paired = (wall) => ({
+    verdict: 'complete', wall_ms: wall, cash_ms: wall / 2, first_section_ms: 10, workspace_delivery_ms: 5,
+    upcoming_ms: null, expired_ms: null, deadlines_pair_ms: 42, upcoming_delivery_ms: 24, expired_delivery_ms: 28,
+  });
+  const base = [1, 2, 3].map((second) => captured({
+    dashboard: { deadline_reads: 'sequential', warm: { owner: { observations: [sequential(100 + second)] } } },
+  }, second));
+  const candidate = [4, 5, 6].map((second, index) => captured({
+    dashboard: { deadline_reads: 'paired', warm: { owner: { observations: [paired(80 + index)] } } },
+  }, second));
+  const result = summarize(base, candidate, ['owner']);
+  assert.equal(result.comparable, true);
+  assert.deepEqual(result.captures.deadline_reads, { base: ['sequential'], candidate: ['paired'] });
+  const compared = result.comparison.owner;
+  assert.equal(compared.deadlines_pair.base.runs, 3);
+  assert.equal(compared.deadlines_pair.base.pooled_samples, 0);
+  assert.equal(compared.deadlines_pair.base.median_run_p50, null);
+  assert.equal(compared.deadlines_pair.candidate.median_run_p50, 42);
+  assert.equal(compared.upcoming_delivery.base.median_run_p50, 12);
+  assert.equal(compared.upcoming_delivery.candidate.median_run_p50, 24);
+  assert.equal(compared.expired_delivery.base.median_run_p50, 18);
+  assert.equal(compared.expired_delivery.candidate.median_run_p50, 28);
+  assert.equal(compared.wall.candidate.median_run_p50, 81);
+  const legacyComparison = compareReports([legacy(100, 120, 130)], [legacy(100, 110, 120)], ['owner']).owner;
+  assert.equal(legacyComparison.deadlines_pair.base.runs, 0);
+  assert.equal(legacyComparison.upcoming_delivery.base.runs, 0);
+  assert.equal(legacyComparison.expired_delivery.base.runs, 0);
+});
+
+test('captures with mismatched statement counts are flagged as incompatible', () => {
+  const mismatched = captured({
+    ...report([100]),
+    dashboard_statements: {
+      owner: {
+        total: { expected_per_run: 7, observed_per_run: 8, probe_per_run: 8, counts_match: false },
+        sections: {},
+      },
+    },
+  }, 2);
+  const result = summarize([captured(report([100]), 1)], [mismatched], ['owner']);
+  assert.equal(result.comparable, false);
+  assert.ok(result.incompatibilities.some((problem) => problem.includes('candidate[0] statement mismatch: owner: expected 7 observed 8 probe 8')));
+  assert.deepEqual(result.statement_mismatches.candidate, ['owner: expected 7 observed 8 probe 8']);
+  assert.deepEqual(statementMismatches([report([100])]), []);
 });

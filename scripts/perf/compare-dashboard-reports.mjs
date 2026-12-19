@@ -38,11 +38,28 @@ function warmRunFromObservations(observations, field) {
   };
 }
 
-const newFields = { wall: 'wall_ms', cash: 'cash_ms', first: 'first_section_ms', workspace: 'workspace_delivery_ms' };
-const metricLabels = { cash: 'cash_summary', wall: 'wall', first: 'first_widget', workspace: 'workspace_delivery' };
+const newFields = {
+  wall: 'wall_ms',
+  cash: 'cash_ms',
+  first: 'first_section_ms',
+  workspace: 'workspace_delivery_ms',
+  deadlines_pair: 'deadlines_pair_ms',
+  upcoming_delivery: 'upcoming_delivery_ms',
+  expired_delivery: 'expired_delivery_ms',
+};
+const metricLabels = {
+  cash: 'cash_summary',
+  wall: 'wall',
+  first: 'first_widget',
+  workspace: 'workspace_delivery',
+  deadlines_pair: 'deadlines_pair',
+  upcoming_delivery: 'upcoming_delivery',
+  expired_delivery: 'expired_delivery',
+};
+const timingMetrics = ['cash', 'wall', 'first', 'workspace', 'deadlines_pair', 'upcoming_delivery', 'expired_delivery'];
 
 function legacyRun(warm, metric) {
-  if (metric === 'workspace') return null;
+  if (metric !== 'cash' && metric !== 'wall' && metric !== 'first') return null;
   const timing = metric === 'wall' ? warm.wall : metric === 'first' ? warm.first_section : warm.operations?.dashboard_cash_summary;
   if (!timing) return null;
   return {
@@ -71,6 +88,7 @@ function statementOf(report, actor, section) {
     const top = section === 'summary' ? entry.find((row) => row.query.startsWith('WITH RECURSIVE')) : undefined;
     return top ?? null;
   }
+  if (section === 'upcoming') return entry.sections?.deadlines?.statements?.[0] ?? entry.sections?.upcoming?.statements?.[0] ?? null;
   return entry.sections?.[section]?.statements?.[0] ?? null;
 }
 
@@ -107,13 +125,39 @@ export function describeSeries(runs) {
   };
 }
 
+function deadlineReads(report) {
+  const value = report?.dashboard?.deadline_reads ?? report?.provenance?.effective_configuration?.deadline_reads ?? null;
+  return typeof value === 'string' ? value : null;
+}
+
 function captureIdentity(report) {
   const provenance = report?.provenance;
   const generated = typeof provenance?.generated_at === 'string' ? provenance.generated_at : null;
+  const strategy = deadlineReads(report);
   return {
     content: createHash('sha256').update(JSON.stringify(report)).digest('hex'),
-    run: generated ? [generated, provenance.git_head ?? '', report.site_clock?.start?.utc ?? ''].join('|') : null,
+    run: generated ? [generated, provenance.git_head ?? '', report.site_clock?.start?.utc ?? '', ...(strategy ? [strategy] : [])].join('|') : null,
   };
+}
+
+export function statementMismatches(reports) {
+  const mismatches = [];
+  for (const report of reports) {
+    const entries = report?.dashboard_statements;
+    if (!entries || typeof entries !== 'object' || Array.isArray(entries)) continue;
+    for (const [actor, entry] of Object.entries(entries)) {
+      if (!entry || typeof entry !== 'object') continue;
+      const check = (label, value) => {
+        if (value?.counts_match !== false) return;
+        const probe = value.probe_per_run === undefined ? '' : ` probe ${value.probe_per_run}`;
+        mismatches.push(`${label}: expected ${value.expected_per_run} observed ${value.observed_per_run}${probe}`);
+      };
+      check(actor, entry.total);
+      for (const [section, value] of Object.entries(entry.sections ?? {})) check(`${actor} ${section}`, value);
+      for (const [section, value] of Object.entries(entry.sequential_reference ?? {})) check(`${actor} reference ${section}`, value);
+    }
+  }
+  return mismatches;
 }
 
 function sameCapture(left, right) {
@@ -181,6 +225,7 @@ export function incompatibilities(baseReports, candidateReports, actors, paths =
     for (const actor of actors) {
       if (!report.dashboard?.warm?.[actor]) problems.push(`${label} has no warm measurements for ${actor}`);
     }
+    for (const mismatch of statementMismatches([report])) problems.push(`${label} statement mismatch: ${mismatch}`);
   }
   return problems;
 }
@@ -196,7 +241,7 @@ export function compareReports(suppliedBase, suppliedCandidate, actors, paths = 
   const { base: baseReports, candidate: candidateReports } = captureSets(suppliedBase, suppliedCandidate, paths);
   for (const actor of actors) {
     result[actor] = {};
-    for (const metric of ['cash', 'wall', 'first', 'workspace']) {
+    for (const metric of timingMetrics) {
       const base = describeSeries(baseReports.map((report) => warmRuns(report, actor, metric)));
       const candidate = describeSeries(candidateReports.map((report) => warmRuns(report, actor, metric)));
       const p50Change = change(base.median_run_p50, candidate.median_run_p50);
@@ -252,6 +297,14 @@ export function summarize(baseReports, candidateReports, actors, paths = {}) {
       distinct: { base: sets.base.length, candidate: sets.candidate.length },
       duplicates_ignored: sets.duplicates,
       legacy_without_provenance: sets.legacy_without_provenance,
+      deadline_reads: {
+        base: [...new Set(sets.base.map(deadlineReads).filter(Boolean))],
+        candidate: [...new Set(sets.candidate.map(deadlineReads).filter(Boolean))],
+      },
+    },
+    statement_mismatches: {
+      base: statementMismatches(sets.base),
+      candidate: statementMismatches(sets.candidate),
     },
     note: 'exceeds_observed_noise is a heuristic: the change in median run p95 compared with the largest observed (max-min)/median spread of run p95 across at least three runs per variant. It is not a statistical significance test. Percentiles are nearest-rank; with fewer than 20 samples per run a run p95 equals its maximum.',
     comparison: compareReports(baseReports, candidateReports, actors, paths),
@@ -271,7 +324,7 @@ function table(summaryResult) {
   if (captures.duplicates_ignored.length) lines.unshift(`DUPLICATE CAPTURES IGNORED: ${captures.duplicates_ignored.join('; ')}`, '');
   if (!summaryResult.comparable) lines.unshift(`INCOMPATIBLE REPORTS: ${summaryResult.incompatibilities.join('; ')}`, '');
   for (const [actor, metrics] of Object.entries(summaryResult.comparison)) {
-    for (const metric of ['cash', 'wall', 'first', 'workspace']) {
+    for (const metric of timingMetrics) {
       const row = metrics[metric];
       const range = (series) => `${series.median_run_p95} [${series.min_run_p95}–${series.max_run_p95}]`;
       lines.push(`| ${actor} | ${metricLabels[metric]} | ${range(row.base)} | ${range(row.candidate)} | ${row.change_pct.p95}% | ${row.base.absolute_max} | ${row.candidate.absolute_max} | ${row.base.failed}/${row.candidate.failed} | ${row.exceeds_observed_noise === null ? row.noise_status : row.exceeds_observed_noise ? 'yes' : 'no'}${row.small_sample_p95 ? ' (p95=max)' : ''} |`);

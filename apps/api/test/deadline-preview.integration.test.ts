@@ -287,3 +287,474 @@ describe('deadline preview pagination', () => {
     }
   });
 });
+
+describe('dashboard deadline previews', () => {
+  it('reads both buckets in one statement with page limits, ties, local today, successor exclusion and site scope', async () => {
+    const harness = await startCustomerPostgres({ isolation: 'template' });
+    try {
+      const org = id(20000);
+      const planId = id(20001);
+      const ownerUser = id(20010);
+      const ownerMembership = id(20011);
+      const scenarioDefs = [
+        { upcoming: 0, expired: 0 },
+        { upcoming: 1, expired: 6 },
+        { upcoming: 6, expired: 7 },
+        { upcoming: 7, expired: 8 },
+        { upcoming: 9, expired: 1 },
+      ];
+      const siteIds = scenarioDefs.map((_, index) => id(20020 + index));
+      const managerUserIds = scenarioDefs.map((_, index) => id(20030 + index));
+      const managerMembershipIds = scenarioDefs.map((_, index) => id(20040 + index));
+      const assignmentIds = scenarioDefs.map((_, index) => id(20050 + index));
+      const midnightDefs = [
+        {
+          timezone: 'Pacific/Kiritimati',
+          siteId: id(20025),
+          managerUserId: id(20035),
+          managerMembershipId: id(20045),
+          assignmentId: id(20055),
+          expiredStatus: 'expired' as const,
+        },
+        {
+          timezone: 'Pacific/Pago_Pago',
+          siteId: id(20026),
+          managerUserId: id(20036),
+          managerMembershipId: id(20046),
+          assignmentId: id(20056),
+          expiredStatus: 'active' as const,
+        },
+      ];
+      let nextCustomerId = 21000;
+      let nextMembershipId = 22000;
+      const nextCustomer = () => id(nextCustomerId++);
+      const nextMembership = () => id(nextMembershipId++);
+      const expectedScenarios: Array<{
+        upcoming: string[];
+        expired: string[];
+        excludedExpired: string[];
+      }> = [];
+      const expectedMidnight: Array<{ upcoming: string[]; expired: string[] }> = [];
+
+      await harness.admin.begin(async (tx) => {
+        await tx`INSERT INTO app.organizations(id, name, slug, status)
+          VALUES (${org}, 'Dashboard Cards', 'dashboard-cards', 'active')`;
+        await tx`INSERT INTO app.membership_plans(id, organization_id, name, duration_months, price)
+          VALUES (${planId}, ${org}, 'Dashboard Monthly', 1, 250)`;
+        await tx`INSERT INTO auth.users(id) VALUES (${ownerUser})`;
+        await tx`INSERT INTO app.staff_memberships(id, organization_id, auth_user_id, role)
+          VALUES (${ownerMembership}, ${org}, ${ownerUser}, 'owner')`;
+        for (let index = 0; index < scenarioDefs.length; index += 1) {
+          await tx`INSERT INTO app.sites(id, organization_id, name)
+            VALUES (${siteIds[index]!}, ${org}, ${`Card Site ${index}`})`;
+          await tx`INSERT INTO auth.users(id) VALUES (${managerUserIds[index]!})`;
+          await tx`INSERT INTO app.staff_memberships(id, organization_id, auth_user_id, role)
+            VALUES (${managerMembershipIds[index]!}, ${org}, ${managerUserIds[index]!}, 'manager')`;
+          await tx`INSERT INTO app.site_assignments(id, organization_id, staff_membership_id, site_id)
+            VALUES (${assignmentIds[index]!}, ${org}, ${managerMembershipIds[index]!}, ${siteIds[index]!})`;
+        }
+        for (const midnight of midnightDefs) {
+          await tx`INSERT INTO app.sites(id, organization_id, name, timezone)
+            VALUES (${midnight.siteId}, ${org}, ${midnight.timezone}, ${midnight.timezone})`;
+          await tx`INSERT INTO auth.users(id) VALUES (${midnight.managerUserId})`;
+          await tx`INSERT INTO app.staff_memberships(id, organization_id, auth_user_id, role)
+            VALUES (${midnight.managerMembershipId}, ${org}, ${midnight.managerUserId}, 'manager')`;
+          await tx`INSERT INTO app.site_assignments(id, organization_id, staff_membership_id, site_id)
+            VALUES (${midnight.assignmentId}, ${org}, ${midnight.managerMembershipId}, ${midnight.siteId})`;
+        }
+
+        for (let index = 0; index < scenarioDefs.length; index += 1) {
+          const scenario = scenarioDefs[index]!;
+          const siteId = siteIds[index]!;
+          const upcomingRows: Array<{ membershipId: string; offset: number }> = [];
+          const expiredRows: Array<{ membershipId: string; offset: number }> = [];
+          const excludedExpired: string[] = [];
+          for (let rowIndex = 0; rowIndex < scenario.upcoming; rowIndex += 1) {
+            const customerId = nextCustomer();
+            const membershipId = nextMembership();
+            const offset = Math.floor(rowIndex / 2) + 1;
+            await tx`INSERT INTO app.customers(id, organization_id, site_id, first_name, last_name, phone, status)
+              VALUES (${customerId}, ${org}, ${siteId}, 'Card', ${`Upcoming ${index}-${rowIndex}`}, '+212600000000', 'active')`;
+            await tx`INSERT INTO app.memberships(id, organization_id, site_id, customer_id, membership_plan_id, start_date, end_date, status)
+              VALUES (${membershipId}, ${org}, ${siteId}, ${customerId}, ${planId},
+                ((now() AT TIME ZONE 'Africa/Casablanca')::date - 30),
+                ((now() AT TIME ZONE 'Africa/Casablanca')::date + ${offset}::int), 'active')`;
+            upcomingRows.push({ membershipId, offset });
+          }
+          for (let rowIndex = 0; rowIndex < scenario.expired; rowIndex += 1) {
+            const customerId = nextCustomer();
+            const membershipId = nextMembership();
+            const offset = Math.floor(rowIndex / 2) + 1;
+            await tx`INSERT INTO app.customers(id, organization_id, site_id, first_name, last_name, phone, status)
+              VALUES (${customerId}, ${org}, ${siteId}, 'Card', ${`Expired ${index}-${rowIndex}`}, '+212600000000', 'active')`;
+            await tx`INSERT INTO app.memberships(id, organization_id, site_id, customer_id, membership_plan_id, start_date, end_date, status)
+              VALUES (${membershipId}, ${org}, ${siteId}, ${customerId}, ${planId},
+                ((now() AT TIME ZONE 'Africa/Casablanca')::date - 30),
+                ((now() AT TIME ZONE 'Africa/Casablanca')::date - ${offset}::int), 'active')`;
+            expiredRows.push({ membershipId, offset });
+          }
+          if (scenario.expired > 0) {
+            const customerId = nextCustomer();
+            const membershipId = nextMembership();
+            const successorId = nextMembership();
+            await tx`INSERT INTO app.customers(id, organization_id, site_id, first_name, last_name, phone, status)
+              VALUES (${customerId}, ${org}, ${siteId}, 'Card', ${`Excluded ${index}`}, '+212600000000', 'active')`;
+            await tx`INSERT INTO app.memberships(id, organization_id, site_id, customer_id, membership_plan_id, start_date, end_date, status)
+              VALUES (${membershipId}, ${org}, ${siteId}, ${customerId}, ${planId},
+                ((now() AT TIME ZONE 'Africa/Casablanca')::date - 30),
+                ((now() AT TIME ZONE 'Africa/Casablanca')::date - 1), 'active')`;
+            excludedExpired.push(membershipId);
+            await tx`INSERT INTO app.memberships(id, organization_id, site_id, customer_id, membership_plan_id, start_date, end_date, status)
+              VALUES (${successorId}, ${org}, ${siteId}, ${customerId}, ${planId},
+                ((now() AT TIME ZONE 'Africa/Casablanca')::date - 10),
+                ((now() AT TIME ZONE 'Africa/Casablanca')::date + 20), 'active')`;
+          }
+          const upcoming = upcomingRows
+            .sort((left, right) => left.offset - right.offset || left.membershipId.localeCompare(right.membershipId))
+            .map((row) => row.membershipId);
+          const expired = expiredRows
+            .sort((left, right) => left.offset - right.offset || right.membershipId.localeCompare(left.membershipId))
+            .map((row) => row.membershipId);
+          expectedScenarios.push({ upcoming, expired, excludedExpired });
+        }
+
+        for (const midnight of midnightDefs) {
+          const offsets = [
+            { offset: -1, status: midnight.expiredStatus },
+            { offset: 0, status: 'active' as const },
+            { offset: 1, status: 'active' as const },
+            { offset: 7, status: 'active' as const },
+            { offset: 8, status: 'active' as const },
+          ];
+          const upcomingRows: Array<{ membershipId: string; offset: number }> = [];
+          const expiredRows: Array<{ membershipId: string; offset: number }> = [];
+          for (let rowIndex = 0; rowIndex < offsets.length; rowIndex += 1) {
+            const entry = offsets[rowIndex]!;
+            const customerId = nextCustomer();
+            const membershipId = nextMembership();
+            await tx`INSERT INTO app.customers(id, organization_id, site_id, first_name, last_name, phone, status)
+              VALUES (${customerId}, ${org}, ${midnight.siteId}, 'Midnight', ${`${midnight.timezone} ${rowIndex}`}, '+212600000000', 'active')`;
+            await tx`INSERT INTO app.memberships(id, organization_id, site_id, customer_id, membership_plan_id, start_date, end_date, status)
+              VALUES (${membershipId}, ${org}, ${midnight.siteId}, ${customerId}, ${planId},
+                ((now() AT TIME ZONE ${midnight.timezone})::date - 30),
+                ((now() AT TIME ZONE ${midnight.timezone})::date + ${entry.offset}::int), ${entry.status})`;
+            if (entry.offset > 0 && entry.offset <= 7) upcomingRows.push({ membershipId, offset: entry.offset });
+            if (entry.offset < 0) expiredRows.push({ membershipId, offset: entry.offset });
+          }
+          expectedMidnight.push({
+            upcoming: upcomingRows
+              .sort((left, right) => left.offset - right.offset || left.membershipId.localeCompare(right.membershipId))
+              .map((row) => row.membershipId),
+            expired: expiredRows.map((row) => row.membershipId),
+          });
+        }
+      });
+
+      const service = new MembershipDeadlinesService(harness.database, RbacRolloutState.disabled());
+      const readAll = async (userId: string) => harness.database.withIdentity(userId, async (tx) => {
+        const scope = await resolveScope(tx, userId, org);
+        let executes = 0;
+        const capture = new Proxy(tx, {
+          get(target, property, receiver) {
+            if (property === 'execute') {
+              return (query: SQL) => {
+                executes += 1;
+                return target.execute(query);
+              };
+            }
+            const value = Reflect.get(target, property, receiver);
+            return typeof value === 'function' ? value.bind(target) : value;
+          },
+        });
+        executes = 0;
+        const paired = await service.readDashboardPreviews(capture, scope);
+        expect(executes).toBe(1);
+        const previewUpcoming = await service.readPreviewPage(tx, scope, { view: 'upcoming' }, { limit: 6, offset: 0 });
+        const previewExpired = await service.readPreviewPage(tx, scope, { view: 'expired' }, { limit: 6, offset: 0 });
+        const listUpcoming = await service.readPage(tx, scope, { view: 'upcoming' }, { limit: 6, offset: 0 });
+        const listExpired = await service.readPage(tx, scope, { view: 'expired' }, { limit: 6, offset: 0 });
+        expect(paired.upcoming).toEqual(previewUpcoming);
+        expect(paired.expired).toEqual(previewExpired);
+        expect(listUpcoming).toEqual(previewUpcoming);
+        expect(listExpired).toEqual(previewExpired);
+        return { paired };
+      });
+
+      for (let index = 0; index < scenarioDefs.length; index += 1) {
+        const result = await readAll(managerUserIds[index]!);
+        const expected = expectedScenarios[index]!;
+        expect(result.paired.upcoming.items.map((item) => item.membershipId)).toEqual(expected.upcoming.slice(0, 6));
+        expect(result.paired.upcoming.hasMore).toBe(expected.upcoming.length > 6);
+        expect(result.paired.expired.items.map((item) => item.membershipId)).toEqual(expected.expired.slice(0, 6));
+        expect(result.paired.expired.hasMore).toBe(expected.expired.length > 6);
+        for (const excluded of expected.excludedExpired) {
+          expect(result.paired.upcoming.items.map((item) => item.membershipId)).not.toContain(excluded);
+          expect(result.paired.expired.items.map((item) => item.membershipId)).not.toContain(excluded);
+        }
+      }
+
+      for (let index = 0; index < midnightDefs.length; index += 1) {
+        const midnight = midnightDefs[index]!;
+        const result = await readAll(midnight.managerUserId);
+        const expected = expectedMidnight[index]!;
+        expect(result.paired.upcoming.items.map((item) => item.membershipId)).toEqual(expected.upcoming);
+        expect(result.paired.upcoming.hasMore).toBe(false);
+        expect(result.paired.upcoming.items.every((item) => item.site === midnight.timezone)).toBe(true);
+        expect(result.paired.expired.items.map((item) => item.membershipId)).toEqual(expected.expired);
+        expect(result.paired.expired.hasMore).toBe(false);
+        expect(result.paired.expired.items.every((item) => item.site === midnight.timezone)).toBe(true);
+      }
+
+      const ownerResult = await readAll(ownerUser);
+      expect(ownerResult.paired.upcoming.items).toHaveLength(6);
+      expect(ownerResult.paired.upcoming.hasMore).toBe(true);
+      expect(ownerResult.paired.expired.items).toHaveLength(6);
+      expect(ownerResult.paired.expired.hasMore).toBe(true);
+      expect(new Set(ownerResult.paired.upcoming.items.map((item) => item.site)).size).toBeGreaterThan(1);
+      expect(new Set(ownerResult.paired.expired.items.map((item) => item.site)).size).toBeGreaterThan(1);
+    } finally {
+      await harness.close();
+    }
+  });
+
+  it('matches preview/list for Owner, Manager and restricted roles and denies foreign users', async () => {
+    const harness = await startCustomerPostgres({ isolation: 'template' });
+    try {
+      const org = id(23000);
+      const site = id(23001);
+      const planId = id(23002);
+      const zeroPlanId = id(23003);
+      const ownerUser = id(23010);
+      const ownerMembership = id(23011);
+      const managerUser = id(23012);
+      const managerMembership = id(23013);
+      const managerAssignment = id(23014);
+      const actorDefs = [
+        {
+          name: 'limited',
+          userId: id(23020),
+          roleId: id(23021),
+          membershipId: id(23022),
+          assignmentId: id(23023),
+          permissions: ['members.read', 'memberships.read'],
+          periods: false,
+          plans: false,
+        },
+        {
+          name: 'periodOnly',
+          userId: id(23030),
+          roleId: id(23031),
+          membershipId: id(23032),
+          assignmentId: id(23033),
+          permissions: ['members.read', 'memberships.read', 'periods.read'],
+          periods: true,
+          plans: false,
+        },
+        {
+          name: 'planOnly',
+          userId: id(23040),
+          roleId: id(23041),
+          membershipId: id(23042),
+          assignmentId: id(23043),
+          permissions: ['members.read', 'memberships.read', 'plans.read'],
+          periods: false,
+          plans: true,
+        },
+        {
+          name: 'both',
+          userId: id(23050),
+          roleId: id(23051),
+          membershipId: id(23052),
+          assignmentId: id(23053),
+          permissions: ['members.read', 'memberships.read', 'periods.read', 'plans.read'],
+          periods: true,
+          plans: true,
+        },
+      ];
+      const upcoming = Array.from({ length: 8 }, (_, index) => id(23100 + index));
+      const expired = Array.from({ length: 8 }, (_, index) => id(23110 + index));
+      const successor = id(23130);
+      const customerIds = [...upcoming, ...expired].map((_, index) => id(23200 + index));
+      const periodUpcomingOverdue = id(23300);
+      const periodUpcomingPaid = id(23301);
+      const periodUpcomingExempt = id(23302);
+      const periodExpiredOverdue = id(23303);
+      const periodExpiredCancelled = id(23304);
+      const paymentId = id(23310);
+
+      await harness.admin.begin(async (tx) => {
+        await tx`INSERT INTO app.organizations(id, name, slug, status)
+          VALUES (${org}, 'Permission Previews', 'permission-previews', 'active')`;
+        await tx`INSERT INTO app.sites(id, organization_id, name) VALUES (${site}, ${org}, 'Permission Site')`;
+        await tx`INSERT INTO app.membership_plans(id, organization_id, name, duration_months, price) VALUES
+          (${planId}, ${org}, 'Perm Monthly', 1, 250),
+          (${zeroPlanId}, ${org}, 'Perm Zero', 1, 0)`;
+        await tx`INSERT INTO auth.users(id) VALUES (${ownerUser}), (${managerUser})`;
+        await tx`INSERT INTO app.staff_memberships(id, organization_id, auth_user_id, role) VALUES
+          (${ownerMembership}, ${org}, ${ownerUser}, 'owner'),
+          (${managerMembership}, ${org}, ${managerUser}, 'manager')`;
+        await tx`INSERT INTO app.site_assignments(id, organization_id, staff_membership_id, site_id)
+          VALUES (${managerAssignment}, ${org}, ${managerMembership}, ${site})`;
+        for (const actor of actorDefs) {
+          await tx`INSERT INTO auth.users(id) VALUES (${actor.userId})`;
+          await tx`INSERT INTO app.staff_roles(id, organization_id, name, catalog_version)
+            VALUES (${actor.roleId}, ${org}, ${`Preview ${actor.name}`}, 1)`;
+          for (const permission of actor.permissions) {
+            await tx`INSERT INTO app.staff_role_permissions(staff_role_id, permission_key)
+              VALUES (${actor.roleId}, ${permission})`;
+          }
+          await tx`INSERT INTO app.staff_memberships(id, organization_id, auth_user_id, role, custom_role_id)
+            VALUES (${actor.membershipId}, ${org}, ${actor.userId}, NULL, ${actor.roleId})`;
+          await tx`INSERT INTO app.site_assignments(id, organization_id, staff_membership_id, site_id)
+            VALUES (${actor.assignmentId}, ${org}, ${actor.membershipId}, ${site})`;
+        }
+        for (let index = 0; index < customerIds.length; index += 1) {
+          await tx`INSERT INTO app.customers(id, organization_id, site_id, first_name, last_name, phone, status)
+            VALUES (${customerIds[index]!}, ${org}, ${site}, 'Permission', ${String(index)}, '+212600000000', 'active')`;
+        }
+        const offsets = [1, 1, 2, 2, 3, 3, 4, 4];
+        for (let index = 0; index < upcoming.length; index += 1) {
+          const delta = offsets[index]!;
+          await tx`INSERT INTO app.memberships(id, organization_id, site_id, customer_id, membership_plan_id, start_date, end_date, status)
+            VALUES (${upcoming[index]!}, ${org}, ${site}, ${customerIds[index]!}, ${index === 3 ? zeroPlanId : planId},
+              ((now() AT TIME ZONE 'Africa/Casablanca')::date + ${delta}::int - interval '1 month' + interval '1 day')::date,
+              ((now() AT TIME ZONE 'Africa/Casablanca')::date + ${delta}::int), 'active')`;
+        }
+        for (let index = 0; index < expired.length; index += 1) {
+          const delta = -offsets[index]!;
+          await tx`INSERT INTO app.memberships(id, organization_id, site_id, customer_id, membership_plan_id, start_date, end_date, status)
+            VALUES (${expired[index]!}, ${org}, ${site}, ${customerIds[upcoming.length + index]!}, ${planId},
+              ((now() AT TIME ZONE 'Africa/Casablanca')::date + ${delta}::int - interval '1 month' + interval '1 day')::date,
+              ((now() AT TIME ZONE 'Africa/Casablanca')::date + ${delta}::int), 'active')`;
+        }
+        await tx`INSERT INTO app.memberships(id, organization_id, site_id, customer_id, membership_plan_id, start_date, end_date, status)
+          VALUES (${successor}, ${org}, ${site}, ${customerIds[upcoming.length + 1]!}, ${planId},
+            ((now() AT TIME ZONE 'Africa/Casablanca')::date - 10),
+            ((now() AT TIME ZONE 'Africa/Casablanca')::date + 20), 'active')`;
+        const insertPeriod = async (
+          periodId: string,
+          membershipId: string,
+          status: 'expected' | 'exempt' | 'cancelled',
+          exemptReason: string | null = null,
+        ) => {
+          await tx`INSERT INTO app.membership_periods(id, organization_id, site_id, customer_id, membership_id,
+              starts_on, ends_on_exclusive, due_date, price_minor, status, exempt_reason)
+            SELECT ${periodId}, m.organization_id, m.site_id, m.customer_id, m.id, m.start_date,
+              (m.start_date + make_interval(months => m.interval_months))::date, m.start_date, m.price_minor,
+              ${status}, ${exemptReason}
+            FROM app.memberships m WHERE m.id = ${membershipId}`;
+        };
+        await insertPeriod(periodUpcomingOverdue, upcoming[0]!, 'expected');
+        await insertPeriod(periodUpcomingPaid, upcoming[1]!, 'expected');
+        await insertPeriod(periodUpcomingExempt, upcoming[3]!, 'exempt', 'Synthetic waiver');
+        await insertPeriod(periodExpiredOverdue, expired[0]!, 'expected');
+        await insertPeriod(periodExpiredCancelled, expired[3]!, 'cancelled');
+        await tx`INSERT INTO app.payments(id, organization_id, membership_period_id, amount_minor, received_at, recorded_by_auth_user_id, collected_site_id)
+          VALUES (${paymentId}, ${org}, ${periodUpcomingPaid}, 25000, now(), ${ownerUser}, ${site})`;
+        await tx`INSERT INTO app.period_settlements(organization_id, membership_period_id, payment_id)
+          VALUES (${org}, ${periodUpcomingPaid}, ${paymentId})`;
+      });
+
+      const rollout = new RbacRolloutState(['members.read', 'memberships.read', 'periods.read', 'plans.read']);
+      const service = new MembershipDeadlinesService(harness.database, rollout);
+      const readAll = async (userId: string) => harness.database.withIdentity(userId, async (tx) => {
+        const scope = await resolveScope(tx, userId, org);
+        let executes = 0;
+        let sqlText = '';
+        const capture = new Proxy(tx, {
+          get(target, property, receiver) {
+            if (property === 'execute') {
+              return (query: SQL) => {
+                executes += 1;
+                sqlText = new PgDialect().sqlToQuery(query).sql;
+                return target.execute(query);
+              };
+            }
+            const value = Reflect.get(target, property, receiver);
+            return typeof value === 'function' ? value.bind(target) : value;
+          },
+        });
+        executes = 0;
+        const paired = await service.readDashboardPreviews(capture, scope);
+        expect(executes).toBe(1);
+        const previewUpcoming = await service.readPreviewPage(tx, scope, { view: 'upcoming' }, { limit: 6, offset: 0 });
+        const previewExpired = await service.readPreviewPage(tx, scope, { view: 'expired' }, { limit: 6, offset: 0 });
+        const listUpcoming = await service.readPage(tx, scope, { view: 'upcoming' }, { limit: 6, offset: 0 });
+        const listExpired = await service.readPage(tx, scope, { view: 'expired' }, { limit: 6, offset: 0 });
+        expect(paired.upcoming).toEqual(previewUpcoming);
+        expect(paired.expired).toEqual(previewExpired);
+        expect(listUpcoming).toEqual(previewUpcoming);
+        expect(listExpired).toEqual(previewExpired);
+        return { paired, sqlText };
+      });
+
+      const actors = [
+        { name: 'owner', userId: ownerUser, periods: true, plans: true },
+        { name: 'manager', userId: managerUser, periods: true, plans: true },
+        ...actorDefs.map((actor) => ({
+          name: actor.name,
+          userId: actor.userId,
+          periods: actor.periods,
+          plans: actor.plans,
+        })),
+      ];
+      for (const actor of actors) {
+        const result = await readAll(actor.userId);
+        for (const item of [...result.paired.upcoming.items, ...result.paired.expired.items]) {
+          expect(Object.keys(item).sort()).toEqual([
+            'date', 'memberNumber', 'membershipId', 'name', 'paymentState', 'periodId', 'phone', 'plan', 'planId', 'site',
+          ]);
+          expect(item.memberNumber).toMatch(/^GT-\d{6,}$/);
+          if (!actor.plans) expect(item.plan).toBeNull();
+          else expect(typeof item.plan).toBe('string');
+          if (!actor.periods) {
+            expect(item.periodId).toBeNull();
+            expect(item.paymentState).toBe('review');
+          }
+        }
+        const previewSql = result.sqlText;
+        if (actor.plans) expect(previewSql).toContain('membership_plans');
+        else expect(previewSql).not.toContain('membership_plans');
+        if (actor.periods) {
+          expect(previewSql).toContain('membership_periods');
+          expect(previewSql).toContain('period_settlements');
+        } else {
+          expect(previewSql).not.toContain('membership_periods');
+          expect(previewSql).not.toContain('period_settlements');
+        }
+        expect(result.paired.upcoming.hasMore).toBe(true);
+        expect(result.paired.expired.hasMore).toBe(true);
+        if (actor.periods) {
+          expect(result.paired.upcoming.items.find((item) => item.membershipId === upcoming[0]))
+            .toMatchObject({ periodId: periodUpcomingOverdue, paymentState: 'overdue' });
+          expect(result.paired.upcoming.items.find((item) => item.membershipId === upcoming[1]))
+            .toMatchObject({ periodId: periodUpcomingPaid, paymentState: 'paid' });
+          expect(result.paired.upcoming.items.find((item) => item.membershipId === upcoming[3]))
+            .toMatchObject({ periodId: periodUpcomingExempt, paymentState: 'exempt' });
+          expect(result.paired.upcoming.items.find((item) => item.membershipId === upcoming[4]))
+            .toMatchObject({ periodId: null, paymentState: 'review' });
+          expect(result.paired.expired.items.find((item) => item.membershipId === expired[0]))
+            .toMatchObject({ periodId: periodExpiredOverdue, paymentState: 'overdue' });
+          expect(result.paired.expired.items.find((item) => item.membershipId === expired[3]))
+            .toMatchObject({ periodId: null, paymentState: 'review' });
+          expect(result.paired.expired.items.map((item) => item.membershipId)).not.toContain(expired[1]);
+        }
+        if (actor.plans) {
+          expect(result.paired.upcoming.items.find((item) => item.membershipId === upcoming[0])?.plan).toBe('Perm Monthly');
+          expect(result.paired.upcoming.items.find((item) => item.membershipId === upcoming[3])?.plan).toBe('Perm Zero');
+        }
+      }
+
+      for (const deniedUser of [
+        customerFixture.atlasOwner,
+        customerFixture.platformOnly,
+        customerFixture.revokedManager,
+      ]) {
+        await expect(harness.database.withIdentity(deniedUser, (tx) => resolveScope(tx, deniedUser, org)))
+          .rejects.toMatchObject({ status: 403, authFailure: 'organization_denied' });
+      }
+    } finally {
+      await harness.close();
+    }
+  });
+});
