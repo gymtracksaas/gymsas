@@ -602,6 +602,8 @@ test("ledger credits the original collector after the owner corrects the assista
   const ownerOption = page.getByRole("option", { name: /Owner/ });
   await expect(ownerOption).toBeVisible();
   await ownerOption.click();
+  await expect(page).not.toHaveURL(/recordedByAuthUserId=/);
+  await page.getByRole("button", { name: "Appliquer les filtres" }).click();
   await expect(page).toHaveURL(new RegExp(`recordedByAuthUserId=${owner.userId}`));
   await expect(page.getByRole("row").filter({ hasText: "300,00 MAD" })).toBeVisible();
   await expect(page.getByRole("row").filter({ hasText: "100,00 MAD" })).toHaveCount(0);
