@@ -172,6 +172,8 @@ contract in the existing request path.
 The cash ledger identifies the original collector by an authorized display name
 or role, including Owners, with an unknown-author fallback. The collector filter
 uses the same labels and includes deactivated accounts.
+Returning to the first ledger page keeps the active filters and shows the
+latest matching payments, including those recorded while browsing older pages.
 
 The cash-ledger collector picker cancels a superseded search through the web
 route to the API fetch. The picker displays results for the current search and

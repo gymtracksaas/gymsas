@@ -194,8 +194,8 @@ export function ledgerQuery(filters: LedgerFilters, offset: number, limit: numbe
 export function ledgerHref(organizationId: string, filters: LedgerFilters, offset = 0): string {
   const query = new URLSearchParams();
   if (filters.reversal) query.set("reversal", filters.reversal);
-  if (filters.afterId) query.set("afterId", filters.afterId);
-  if (filters.beforeId) query.set("beforeId", filters.beforeId);
+  if (offset > 0 && filters.afterId) query.set("afterId", filters.afterId);
+  if (offset > 0 && filters.beforeId) query.set("beforeId", filters.beforeId);
   if (filters.siteId) query.set("siteId", filters.siteId);
   if (filters.recordedByAuthUserId) query.set("recordedByAuthUserId", filters.recordedByAuthUserId);
   if (filters.receivedFrom) query.set("receivedFrom", filters.receivedFrom);

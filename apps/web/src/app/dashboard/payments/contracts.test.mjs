@@ -168,6 +168,12 @@ test("ledger links keep filters and use a single database anchor instead of a de
   const filters = { siteId: id(1), afterId: id(2), reversal: "reversed" };
   const url = new URL(ledgerHref(id(3), filters, 25000), "https://example.test");
   assert.deepEqual(ledgerFilters(Object.fromEntries(url.searchParams)), filters);
+  const applied = { siteId: id(1), reversal: "reversed" };
+  const previous = { ...applied, beforeId: id(4) };
+  assert.equal(ledgerHref(id(3), previous, 0), ledgerHref(id(3), applied), "page one must include newly recorded payments");
+  assert.equal(ledgerHref(id(3), filters, 0), ledgerHref(id(3), applied));
+  const pageTwo = new URL(ledgerHref(id(3), previous, 25), "https://example.test");
+  assert.deepEqual(ledgerFilters(Object.fromEntries(pageTwo.searchParams)), previous);
   const query = ledgerQuery(filters, 25000, 25);
   assert.equal(query.get("offset"), "0");
   assert.equal(query.get("afterId"), id(2));
