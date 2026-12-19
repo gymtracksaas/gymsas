@@ -5,8 +5,9 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { CredentialGateService } from '../auth/credential-gate.service.js';
 import { RbacRolloutState } from '../authorization/rbac-rollout.js';
 import * as scopeModule from '../customer-domain/scope/customer-scope.js';
+import type { DatabaseService } from '../database/database.service.js';
 import type { MembershipDeadlinesService } from '../membership-deadlines/membership-deadlines.service.js';
-import type { FinancialReadService } from '../payments/financial-read.service.js';
+import { FinancialReadService } from '../payments/financial-read.service.js';
 import { setActiveTelemetryRuntime } from '../telemetry/telemetry.runtime.js';
 import { DashboardOverviewService, dashboardEntryDecision, orderedDelivery } from './dashboard-overview.service.js';
 
@@ -181,6 +182,262 @@ describe('DashboardOverviewService', () => {
     } as unknown as CredentialGateService;
     return { metrics, statements, onExecute, gate };
   }
+
+  type CashSectionEvent = {
+    kind: 'timeout' | 'bind' | 'projection' | 'legacy' | 'other';
+    sql: string;
+    timeoutMs?: string;
+    params: unknown[];
+  };
+
+  function cashProjectionRow(overrides: Record<string, unknown> = {}) {
+    return {
+      allReady: true,
+      siteId: '00000000-0000-4000-8000-000000000011',
+      siteName: 'Atlas One',
+      authUserId: '00000000-0000-4000-8000-000000000012',
+      email: 'collector@atlas.test',
+      todayCount: '2',
+      todayNet: '500',
+      todayReversedCount: '1',
+      todayReversedAmount: '100',
+      weekCount: '3',
+      weekNet: '700',
+      weekReversedCount: '1',
+      weekReversedAmount: '100',
+      monthCount: '4',
+      monthNet: '900',
+      monthReversedCount: '1',
+      monthReversedAmount: '100',
+      ...overrides,
+    };
+  }
+
+  function legacyCashGrain(overrides: Record<string, unknown> = {}) {
+    const { allReady: _allReady, ...grain } = cashProjectionRow(overrides);
+    return grain;
+  }
+
+  function cashProjectionHarness(clock: { now: number }) {
+    vi.spyOn(scopeModule, 'resolveScopeWithWorkspace').mockResolvedValue({
+      scope: { organizationId: ORGANIZATION, role: 'owner', siteIds: [], organizationStatus: 'active', permissions: new Set() },
+      workspace: WORKSPACE as never,
+    });
+    vi.spyOn(performance, 'now').mockImplementation(() => clock.now);
+    const metrics: string[] = [];
+    const operations: string[] = [];
+    setActiveTelemetryRuntime({
+      reportUnexpectedError: () => undefined,
+      traceDatabaseOperation: (operation, work) => {
+        operations.push(operation);
+        return work(() => undefined);
+      },
+      recordRequestMetric: (name) => { metrics.push(name); },
+    });
+    const dialect = new PgDialect();
+    const events: CashSectionEvent[] = [];
+    const state: {
+      projection: unknown[];
+      legacy: unknown[];
+      onProjection?: () => void;
+      completedTransactions: number;
+      failedTransactions: number;
+    } = {
+      projection: [],
+      legacy: [],
+      completedTransactions: 0,
+      failedTransactions: 0,
+    };
+    const execute = async (query: SQL) => {
+      const parsed = dialect.sqlToQuery(query);
+      let kind: CashSectionEvent['kind'] = 'other';
+      let timeoutMs: string | undefined;
+      const timeout = /^SET LOCAL statement_timeout = '(\d+)ms'$/.exec(parsed.sql);
+      if (timeout?.[1] !== undefined) {
+        kind = 'timeout';
+        timeoutMs = timeout[1];
+      } else if (/set_config\('gymtrack\.staff_admin_organization_id'/.test(parsed.sql)) {
+        kind = 'bind';
+      } else if (/app\.dashboard_cash_collectors/.test(parsed.sql)) {
+        kind = 'projection';
+      } else if (/collector_groups/.test(parsed.sql)) {
+        kind = 'legacy';
+      }
+      events.push({
+        kind,
+        sql: parsed.sql,
+        ...(timeoutMs === undefined ? {} : { timeoutMs }),
+        params: parsed.params,
+      });
+      if (kind === 'projection') {
+        state.onProjection?.();
+        return state.projection;
+      }
+      if (kind === 'legacy') return state.legacy;
+      return [];
+    };
+    const transaction = async (
+      inner: (section: { execute: typeof execute }) => Promise<unknown>,
+    ) => {
+      try {
+        const result = await inner({ execute });
+        state.completedTransactions += 1;
+        return result;
+      } catch (error) {
+        state.failedTransactions += 1;
+        throw error;
+      }
+    };
+    const tx = { execute, transaction };
+    const gate = {
+      withAllowedIdentityRead: async (_user: unknown, work: (inner: unknown) => Promise<unknown>) =>
+        work(tx),
+    } as unknown as CredentialGateService;
+    const deadlines = {
+      readPreviewPage: async () => ({ items: [], hasMore: false }),
+    } as unknown as MembershipDeadlinesService;
+    const financial = new FinancialReadService(
+      {} as DatabaseService,
+      RbacRolloutState.disabled(),
+    );
+    const service = new DashboardOverviewService(
+      gate,
+      RbacRolloutState.disabled(),
+      deadlines,
+      financial,
+    );
+    return { service, events, metrics, operations, state };
+  }
+
+  async function readWith(service: DashboardOverviewService, clock: { now: number }, controller: AbortController) {
+    const written: object[] = [];
+    const start = vi.fn();
+    await service.read(
+      { id: 'user' },
+      ORGANIZATION,
+      '/dashboard-overview',
+      controller.signal,
+      start,
+      async (section) => { written.push(section); },
+      clock.now + 8_000,
+    );
+    return { written, start };
+  }
+
+  it('degrades cash without running legacy SQL when projection reaches the cleanup reserve, then recovers', async () => {
+    const clock = { now: 1_000 };
+    const { service, events, metrics, state } = cashProjectionHarness(clock);
+    try {
+      state.projection = [cashProjectionRow({ allReady: false })];
+      state.onProjection = () => { clock.now = 8_000; };
+      const { written } = await readWith(service, clock, new AbortController());
+      expect(written.map((section) => Object.keys(section)[0])).toEqual(
+        ['workspace', 'upcoming', 'expired', 'summary'],
+      );
+      expect(written.at(-1)).toEqual({ summary: null });
+      expect(events.some((event) => event.kind === 'legacy')).toBe(false);
+      expect(events.filter((event) => event.kind === 'timeout').map((event) => event.timeoutMs))
+        .not.toContain('1200');
+      expect(metrics).toEqual(['dashboard_sections_skipped']);
+      expect(state.completedTransactions).toBe(1);
+      expect(state.failedTransactions).toBe(1);
+
+      clock.now = 1_000;
+      state.projection = [cashProjectionRow()];
+      state.onProjection = undefined;
+      state.legacy = [];
+      metrics.length = 0;
+      events.length = 0;
+      const recovered = await readWith(service, clock, new AbortController());
+      expect(recovered.written.map((section) => Object.keys(section)[0])).toEqual(
+        ['workspace', 'upcoming', 'expired', 'summary'],
+      );
+      expect(recovered.written.at(-1)).toEqual({
+        summary: expect.objectContaining({
+          currency: 'MAD',
+          today: { count: 2, netAmountMinor: '500', reversedCount: 1, reversedAmountMinor: '100' },
+        }),
+      });
+      expect(events.some((event) => event.kind === 'legacy')).toBe(false);
+      expect(metrics).toEqual([]);
+      expect(state.completedTransactions).toBe(3);
+      expect(state.failedTransactions).toBe(1);
+    } finally {
+      setActiveTelemetryRuntime(undefined);
+    }
+  });
+
+  it('lowers the statement timeout before legacy SQL when positive remaining budget is smaller', async () => {
+    const clock = { now: 1_000 };
+    const { service, events, metrics, state } = cashProjectionHarness(clock);
+    try {
+      state.projection = [cashProjectionRow({ allReady: false })];
+      state.legacy = [legacyCashGrain()];
+      state.onProjection = () => { clock.now = 6_800; };
+      const { written } = await readWith(service, clock, new AbortController());
+      expect(written.at(-1)).toEqual({
+        summary: expect.objectContaining({
+          currency: 'MAD',
+          today: { count: 2, netAmountMinor: '500', reversedCount: 1, reversedAmountMinor: '100' },
+        }),
+      });
+      const legacyIndex = events.findIndex((event) => event.kind === 'legacy');
+      expect(legacyIndex).toBeGreaterThan(0);
+      expect(events[legacyIndex - 1]).toMatchObject({ kind: 'timeout', timeoutMs: '1200' });
+      expect(events.filter((event) => event.kind === 'legacy')).toHaveLength(1);
+      expect(metrics).toEqual([]);
+      expect(state.completedTransactions).toBe(2);
+      expect(state.failedTransactions).toBe(0);
+    } finally {
+      setActiveTelemetryRuntime(undefined);
+    }
+  });
+
+  it('follows the cancellation path when projection aborts the fallback rearm, then recovers', async () => {
+    const clock = { now: 1_000 };
+    const { service, events, metrics, state } = cashProjectionHarness(clock);
+    try {
+      const controller = new AbortController();
+      const reason = new DOMException('Dashboard budget cancelled', 'AbortError');
+      state.projection = [cashProjectionRow({ allReady: false })];
+      state.legacy = [legacyCashGrain()];
+      state.onProjection = () => { controller.abort(reason); };
+      const written: object[] = [];
+      await expect(service.read(
+        { id: 'user' },
+        ORGANIZATION,
+        '/dashboard-overview',
+        controller.signal,
+        () => undefined,
+        async (section) => { written.push(section); },
+        9_000,
+      )).rejects.toBe(reason);
+      expect(written.map((section) => Object.keys(section)[0])).toEqual(
+        ['workspace', 'upcoming', 'expired'],
+      );
+      expect(events.some((event) => event.kind === 'legacy')).toBe(false);
+      expect(metrics).toEqual(['dashboard_sections_cancelled']);
+      expect(state.completedTransactions).toBe(1);
+      expect(state.failedTransactions).toBe(1);
+
+      clock.now = 1_000;
+      state.projection = [cashProjectionRow()];
+      state.onProjection = undefined;
+      state.legacy = [];
+      metrics.length = 0;
+      events.length = 0;
+      const recovered = await readWith(service, clock, new AbortController());
+      expect(recovered.written.at(-1)).toEqual({
+        summary: expect.objectContaining({ currency: 'MAD' }),
+      });
+      expect(events.some((event) => event.kind === 'legacy')).toBe(false);
+      expect(metrics).toEqual([]);
+      expect(state.completedTransactions).toBe(3);
+      expect(state.failedTransactions).toBe(1);
+    } finally {
+      setActiveTelemetryRuntime(undefined);
+    }
+  });
 
   it('keeps the delivered upcoming list and rebinds the next section if the shared deadline savepoint rejects after its callback', async () => {
     const { metrics, statements } = sectionHarness({ now: 1_000 });

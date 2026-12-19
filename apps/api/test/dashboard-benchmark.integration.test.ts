@@ -13,7 +13,13 @@ import { classifyUnexpectedException } from '../src/telemetry/telemetry.errors.j
 import { boundaries, modelOracle } from './performance/dashboard-calendar.js';
 import { datasetFacts } from './performance/dashboard-dataset.js';
 import { compareSummary, loadSummaryOracle } from './performance/dashboard-oracle.js';
-import { inspectDashboard, seedDashboardActors, type ServiceFactories } from './performance/dashboard-scenarios.js';
+import {
+  inspectDashboard,
+  inspectDashboardEntry,
+  seedDashboardActors,
+  summarizeObservations,
+  type ServiceFactories,
+} from './performance/dashboard-scenarios.js';
 import { isLedgerActivityQuery } from './performance/ledger-benchmark.js';
 import {
   authorizationEvents,
@@ -107,6 +113,148 @@ async function holdLock() {
     await holder;
   };
 }
+
+describe('dashboard timing observations', () => {
+  function deferred<T>() {
+    let resolve!: (value: T) => void;
+    const promise = new Promise<T>((done) => { resolve = done; });
+    return { promise, resolve };
+  }
+
+  it('records workspace delivery before the first widget and the first widget before completion', async () => {
+    const { observation, verification } = await inspect('owner');
+    expect(verification).toMatchObject({ mismatches: [], foreign_identifiers: [], detail_identifiers: [] });
+    expect(observation).toMatchObject({ verdict: 'complete', sections_emitted: 3, sections_populated: 3 });
+    expect(observation.stream_start_ms).toEqual(expect.any(Number));
+    expect(observation.workspace_delivery_ms).toEqual(expect.any(Number));
+    expect(observation.identity_bind_ms).toEqual(expect.any(Number));
+    expect(observation.credential_gate_ms).toEqual(expect.any(Number));
+    expect(observation.dashboard_entry_ms).toBeNull();
+    expect(observation.customer_workspace_ms).toEqual(expect.any(Number));
+    expect(observation.first_section_ms).toEqual(expect.any(Number));
+    expect(observation.stream_start_ms!).toBeLessThanOrEqual(observation.workspace_delivery_ms!);
+    expect(observation.workspace_delivery_ms!).toBeLessThanOrEqual(observation.first_section_ms!);
+    expect(observation.first_section_ms!).toBeLessThanOrEqual(observation.wall_ms);
+  });
+
+  it.each([
+    ['summary_only_role', { upcoming_ms: null, expired_ms: null, sections_emitted: 1 }],
+    ['manager_deadlines_only', { cash_ms: null, sections_emitted: 2 }],
+  ] as const)('measures the workspace and first widget timing for %s', async (actor, expected) => {
+    const { observation, verification } = await inspect(actor);
+    expect(verification).toMatchObject({ mismatches: [], foreign_identifiers: [], detail_identifiers: [] });
+    expect(observation).toMatchObject({ verdict: 'complete', ...expected });
+    expect(observation.stream_start_ms).toEqual(expect.any(Number));
+    expect(observation.workspace_delivery_ms).toEqual(expect.any(Number));
+    expect(observation.first_section_ms).toEqual(expect.any(Number));
+    expect(observation.customer_workspace_ms).toEqual(expect.any(Number));
+    expect(observation.dashboard_entry_ms).toBeNull();
+    expect(observation.workspace_delivery_ms!).toBeLessThanOrEqual(observation.first_section_ms!);
+    expect(observation.first_section_ms!).toBeLessThanOrEqual(observation.wall_ms);
+  });
+
+  it.each(['denied_foreign_organization', 'summary_only_foreign_organization', 'revoked_staff_membership'])(
+    'exposes no workspace timing for denied actor %s',
+    async (actor) => {
+      const { observation, sections, verification } = await inspect(actor);
+      expect(verification).toMatchObject({ mismatches: [], foreign_identifiers: [], detail_identifiers: [] });
+      expect(sections).toEqual([]);
+      expect(observation).toMatchObject({
+        verdict: 'expected_denial',
+        sections_emitted: 0,
+        workspace_delivery_ms: null,
+        stream_start_ms: null,
+        first_section_ms: null,
+        dashboard_entry_ms: null,
+      });
+    },
+  );
+
+  it.each([
+    ['direct_login_chooser', 'choose'],
+    ['direct_login_provisioning', 'start'],
+    ['direct_login_admin', 'admin'],
+  ] as const)('measures direct login separately for %s', async (actor, expectedRoute) => {
+    const { observation, route, verification } = await inspectDashboardEntry(harness.database, actor);
+    expect(route).toBe(expectedRoute);
+    expect(verification).toMatchObject({ mismatches: [], foreign_identifiers: [], detail_identifiers: [] });
+    expect(observation).toMatchObject({
+      actor,
+      verdict: 'complete',
+      sections_emitted: 0,
+      sections_populated: 0,
+      sections_degraded: [],
+      section_failures: [],
+      workspace_delivery_ms: null,
+      first_section_ms: null,
+      customer_workspace_ms: null,
+      upcoming_ms: null,
+      expired_ms: null,
+      cash_ms: null,
+    });
+    expect(observation.stream_start_ms).toEqual(expect.any(Number));
+    expect(observation.identity_bind_ms).toEqual(expect.any(Number));
+    expect(observation.credential_gate_ms).toEqual(expect.any(Number));
+    expect(observation.dashboard_entry_ms).toEqual(expect.any(Number));
+    expect(observation.dashboard_entry_ms!).toBeLessThanOrEqual(observation.stream_start_ms!);
+    expect(observation.stream_start_ms!).toBeLessThanOrEqual(observation.wall_ms);
+  });
+
+  it('reports null timing fields and zero-sample summaries when an operation is missing', async () => {
+    const explicit = await inspect('owner');
+    const denied = await inspect('denied_foreign_organization');
+    const direct = await inspectDashboardEntry(harness.database, 'direct_login_chooser');
+    expect(explicit.observation.dashboard_entry_ms).toBeNull();
+    expect(denied.observation.workspace_delivery_ms).toBeNull();
+    expect(direct.observation.workspace_delivery_ms).toBeNull();
+    expect(direct.observation.customer_workspace_ms).toBeNull();
+    const explicitSummary = summarizeObservations([explicit.observation, denied.observation]);
+    expect(explicitSummary.stream_start.samples).toBe(1);
+    expect(explicitSummary.stream_start.p50_ms).toEqual(expect.any(Number));
+    expect(explicitSummary.workspace_delivery.samples).toBe(1);
+    expect(explicitSummary.workspace_delivery.p50_ms).toEqual(expect.any(Number));
+    expect(explicitSummary.dashboard_entry).toEqual({ samples: 0, p50_ms: null, p95_ms: null, max_ms: null });
+    expect(explicitSummary.customer_workspace.samples).toBe(2);
+    expect(explicitSummary.identity_bind.samples).toBe(2);
+    expect(explicitSummary.credential_gate.samples).toBe(2);
+    const directSummary = summarizeObservations([direct.observation]);
+    expect(directSummary.dashboard_entry.samples).toBe(1);
+    expect(directSummary.dashboard_entry.p50_ms).toEqual(expect.any(Number));
+    expect(directSummary.workspace_delivery).toEqual({ samples: 0, p50_ms: null, p95_ms: null, max_ms: null });
+    expect(directSummary.customer_workspace).toEqual({ samples: 0, p50_ms: null, p95_ms: null, max_ms: null });
+    expect(directSummary.identity_bind.samples).toBe(1);
+    expect(directSummary.credential_gate.samples).toBe(1);
+  });
+
+  it('keeps workspace delivery ahead of an intentionally held cash summary', async () => {
+    let clock = 1_000;
+    const now = vi.spyOn(performance, 'now').mockImplementation(() => clock);
+    const entered = deferred<void>();
+    const release = deferred<void>();
+    FaultyFinancial.hook = async () => {
+      entered.resolve();
+      await release.promise;
+    };
+    try {
+      const pending = inspect('owner', faulty);
+      await entered.promise;
+      clock += 5_000;
+      release.resolve();
+      const { observation, verification } = await pending;
+      expect(observation.verdict).toBe('complete');
+      expect(verification).toMatchObject({ mismatches: [], foreign_identifiers: [], detail_identifiers: [] });
+      expect(observation.workspace_delivery_ms).toBe(0);
+      expect(observation.first_section_ms).toBe(0);
+      expect(observation.cash_ms).toEqual(expect.any(Number));
+      expect(observation.cash_ms!).toBeGreaterThanOrEqual(5_000);
+      expect(observation.wall_ms).toBeGreaterThanOrEqual(5_000);
+    } finally {
+      release.resolve();
+      FaultyFinancial.hook = undefined;
+      now.mockRestore();
+    }
+  });
+});
 
 describe('dashboard section failure attribution through the real service', () => {
   it.each([

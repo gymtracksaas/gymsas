@@ -854,6 +854,7 @@ async function dashboardCashProjectionRows(
         AND daily.site_id = collectors.site_id
         AND daily.collector_auth_user_id = collectors.collector_auth_user_id
         AND daily.event_day >= least(site_clock.week_start, site_clock.month_start)
+      WHERE (SELECT r.all_ready FROM readiness AS r) IS TRUE
       GROUP BY site_clock.site_id, collectors.collector_auth_user_id
     )
     SELECT readiness.all_ready AS "allReady",
@@ -1238,7 +1239,10 @@ export class FinancialReadService {
     const projection = await runObservedDatabaseTransaction('dashboard_cash_projection_rows', async () =>
       dashboardCashProjectionRows(tx, scope),
     );
-    if (!projection.ready) return this.readLegacySummary(tx, scope);
+    if (!projection.ready) {
+      await beforeExpensiveRead?.();
+      return this.readLegacySummary(tx, scope);
+    }
     return summarize(projection.rows);
   }
 

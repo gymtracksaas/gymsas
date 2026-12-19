@@ -1,5 +1,7 @@
 import type { INestApplication } from '@nestjs/common';
 import { Test } from '@nestjs/testing';
+import type { SQL } from 'drizzle-orm';
+import { PgDialect } from 'drizzle-orm/pg-core';
 import request from 'supertest';
 import { RbacRolloutState } from '../src/authorization/rbac-rollout.js';
 import { CredentialGateService } from '../src/auth/credential-gate.service.js';
@@ -446,6 +448,33 @@ describe('combined scope and workspace projection', () => {
       expected: { kind: 'denied' },
     },
   ];
+
+  it('reuses the outer staff role join for custom permission keys', async () => {
+    const user = { id: restrictedUser };
+    let scopeSql = '';
+    const result = await database.withIdentity(user.id, async (tx) => {
+      const capture = new Proxy(tx, {
+        get(target, property, receiver) {
+          if (property === 'execute') {
+            return (query: SQL) => {
+              scopeSql = new PgDialect().sqlToQuery(query).sql;
+              return target.execute(query);
+            };
+          }
+          const value = Reflect.get(target, property, receiver);
+          return typeof value === 'function' ? value.bind(target) : value;
+        },
+      });
+      return resolveScopeWithWorkspace(capture, user, atlas, rollout);
+    });
+    expect(scopeSql).toMatch(/LEFT JOIN app\.staff_roles AS r ON r\.id = m\.custom_role_id\s+AND r\.organization_id = m\.organization_id/);
+    expect(scopeSql).toContain('WHERE p.staff_role_id = r.id');
+    expect(scopeSql).not.toContain('AS sr');
+    expect(scopeSql.match(/LEFT JOIN app\.staff_roles AS r ON r\.id = m\.custom_role_id\s+AND r\.organization_id = m\.organization_id/g) ?? []).toHaveLength(1);
+    expect(result.scope.role).toBe('custom');
+    expect([...result.scope.permissions]).toEqual(['members.read']);
+    expect(result.workspace?.organization.customRole?.permissions).toEqual(['members.read']);
+  });
 
   it.each(parityCases)('matches separate projection for $name', async ({ userId, organizationId, state, expected }) => {
     const user = { id: userId };

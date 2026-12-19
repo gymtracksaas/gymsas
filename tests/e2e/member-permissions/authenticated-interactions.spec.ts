@@ -25,7 +25,7 @@ type ApiTraffic = {
   holdContext?: { received: () => void; release: Promise<void> };
   holdNextStaff?: { received: () => void; disconnected: () => void };
   holdLedgerRows?: { workspace: () => void; release: Promise<void>; truncate?: boolean };
-  holdOverviewCash?: { deadlines: () => void; release: Promise<void> };
+  holdOverviewCash?: { deadlines: () => void; release: Promise<void>; finished?: () => void };
   requests: Map<string, number>;
   upstreamStatuses: Map<string, number[]>;
 };
@@ -114,7 +114,7 @@ const test = baseTest.extend<{}, { traffic: ApiTraffic; acceptance: MemberAccept
               if (outgoing.destroyed) return;
               outgoing.write(tail);
               outgoing.end();
-            })().catch(() => outgoing.destroy());
+            })().catch(() => outgoing.destroy()).finally(() => holdCash.finished?.());
             return;
           }
           const holdRows = path === watchedPaths.ledger && response.statusCode === 200 ? traffic.holdLedgerRows : undefined;
@@ -168,7 +168,17 @@ const test = baseTest.extend<{}, { traffic: ApiTraffic; acceptance: MemberAccept
       try {
         const address = server.address();
         if (!address || typeof address === "string") throw new Error("Local API proxy has no TCP port");
-        const acceptance = await startMemberAcceptanceHarness(["members.read"], {
+        const acceptance = await startMemberAcceptanceHarness([
+          "members.read",
+          "members.create",
+          "memberships.read",
+          "memberships.create",
+          "periods.read",
+          "periods.generate",
+          "plans.read",
+          "payments.collect",
+          "payments.summary.read",
+        ], {
           templatePort: journeyTemplatePort(),
           webApiUrl: `http://127.0.0.1:${address.port}`,
         });
@@ -693,6 +703,116 @@ test("dashboard organization switch replaces the previous organization with one 
   expect(traffic.count(watchedPaths.overview) - overviewBeforeSwitch, "the switched dashboard opens one overview").toBe(1);
 });
 
+test("dashboard delayed cash multi-organization cashier switch drops held previous tenant response", async ({ page, traffic }, testInfo) => {
+  const multi = JOURNEY_FIXTURES.multiOrganizationCashier;
+  const primary = { organizationId: multi.organizationId, name: multi.organizationName!, siteName: multi.siteName! };
+  const secondary = {
+    organizationId: multi.secondaryOrganizationId!,
+    name: multi.secondaryOrganizationName!,
+    siteName: multi.secondarySiteName!,
+  };
+  const dashboardDocuments: string[] = [];
+  const onRequest = (request: import("@playwright/test").Request) => {
+    if (request.isNavigationRequest() && request.frame() === page.mainFrame()) {
+      const url = new URL(request.url());
+      if (url.pathname === "/dashboard") dashboardDocuments.push(url.search);
+    }
+  };
+  page.on("request", onRequest);
+  let hold: ReturnType<typeof holdDashboardCash> | undefined;
+  try {
+    await signIn(page, multi);
+    await expect(page).toHaveURL(url => url.pathname === "/select-organization" || url.pathname === "/dashboard");
+    if (new URL(page.url()).pathname === "/select-organization") {
+      await page.getByRole("link", { name: primary.name }).click();
+    }
+    await expect(page).toHaveURL(url => url.pathname === "/dashboard" && url.searchParams.get("organization") === primary.organizationId);
+    await expect(page.getByRole("heading", { level: 1, name: primary.name })).toBeVisible();
+    await expect(page.getByRole("searchbox", { name: "Find a member" })).toBeVisible();
+    const delayed = await visitDelayedDashboardViaSidebar(page, traffic, multi);
+    hold = delayed.hold;
+    const primarySearch = page.getByRole("searchbox", { name: "Find a member" });
+    await expect(primarySearch).toBeVisible();
+    await primarySearch.focus();
+    await expect(primarySearch).toBeFocused();
+    await page.keyboard.type("primary-search-probe");
+    await expect(primarySearch).toHaveValue("primary-search-probe");
+    await expect(primarySearch).toBeFocused();
+    const primaryAction = page.getByRole("link", { name: "New member & cash", exact: true });
+    await expect(primaryAction).toBeVisible();
+    await expect(primaryAction).toBeEnabled();
+    await expect(primaryAction).toHaveAttribute("href", `/dashboard/members/register?organization=${primary.organizationId}`);
+    expect(traffic.count(watchedPaths.overview) - delayed.overviewBefore, "primary delayed dashboard opens one overview").toBe(1);
+
+    const documentsBeforeSwitch = dashboardDocuments.length;
+    await followDashboardNavigation(page, /^Switch organization/);
+    await expect(page).toHaveURL(url => url.pathname === "/select-organization");
+    const overviewBeforeSecondary = traffic.count(watchedPaths.overview);
+    await page.getByRole("link", { name: secondary.name }).click();
+    await expect(page).toHaveURL(url => url.pathname === "/dashboard" && url.searchParams.get("organization") === secondary.organizationId);
+    await expect(page.getByRole("heading", { level: 1, name: secondary.name })).toBeVisible();
+    await expect(page.getByRole("searchbox", { name: "Find a member" })).toBeVisible();
+    await expectDashboardDeadlinesVisible(page);
+    await expect(page.getByRole("heading", { name: "Cash overview" })).toBeVisible();
+    await expect(page.getByRole("region", { name: "Cash overview" })).not.toHaveAttribute("aria-busy", "true");
+    await expect(page.getByRole("heading", { level: 1, name: primary.name })).toHaveCount(0);
+    await expect(page.getByText(primary.name, { exact: true })).toHaveCount(0);
+    await expect(page.getByText(primary.siteName, { exact: true })).toHaveCount(0);
+    expect(await page.locator(`a[href*="organization=${primary.organizationId}"]`).count(), "no links remain scoped to the previous organization").toBe(0);
+    expect(dashboardDocuments.length, "organization switch adds no dashboard document").toBe(documentsBeforeSwitch);
+    expect(traffic.count(watchedPaths.overview) - overviewBeforeSecondary, "secondary organization opens one overview").toBe(1);
+
+    const secondarySearch = page.getByRole("searchbox", { name: "Find a member" });
+    await expect(secondarySearch).toHaveValue("");
+    await secondarySearch.focus();
+    await expect(secondarySearch).toBeFocused();
+    await page.keyboard.type("secondary-search-probe");
+    await expect(secondarySearch).toHaveValue("secondary-search-probe");
+    await expect(secondarySearch).toBeFocused();
+    const secondaryAction = page.getByRole("link", { name: "New member & cash", exact: true });
+    await expect(secondaryAction).toBeVisible();
+    await expect(secondaryAction).toBeEnabled();
+    await expect(secondaryAction).toHaveAttribute("href", `/dashboard/members/register?organization=${secondary.organizationId}`);
+    const beforeRelease = await dashboardGeometry(page);
+
+    hold.release();
+    await hold.finished;
+    await expect(page).toHaveURL(url => url.pathname === "/dashboard" && url.searchParams.get("organization") === secondary.organizationId);
+    await expect(page.getByRole("heading", { level: 1, name: secondary.name })).toBeVisible();
+    await expect(page.getByRole("heading", { level: 1, name: primary.name })).toHaveCount(0);
+    await expect(page.getByText(primary.name, { exact: true })).toHaveCount(0);
+    await expect(page.getByText(primary.siteName, { exact: true })).toHaveCount(0);
+    await expect(secondarySearch).toBeFocused();
+    await expect(secondarySearch).toHaveValue("secondary-search-probe");
+    await expect(secondaryAction).toHaveAttribute("href", `/dashboard/members/register?organization=${secondary.organizationId}`);
+    const afterRelease = await dashboardGeometry(page);
+    assertStableDashboardGeometry(beforeRelease, afterRelease);
+    expect(traffic.count(watchedPaths.overview) - overviewBeforeSecondary, "releasing old tenant response opens no duplicate overview").toBe(1);
+    expect(dashboardDocuments.length, "releasing old tenant response adds no dashboard document").toBe(documentsBeforeSwitch);
+    await testInfo.attach("dashboard-multi-org-switch-marks.json", {
+      body: JSON.stringify({
+        project: testInfo.project.name,
+        primary,
+        secondary,
+        overviewCalls: {
+          primaryDelayed: 1,
+          secondary: traffic.count(watchedPaths.overview) - overviewBeforeSecondary,
+        },
+        dashboardDocuments,
+        primarySearch: "primary-search-probe",
+        secondarySearch: "secondary-search-probe",
+        beforeRelease,
+        afterRelease,
+      }, null, 2),
+      contentType: "application/json",
+    });
+  } finally {
+    hold?.release();
+    delete traffic.holdOverviewCash;
+    page.off("request", onRequest);
+  }
+});
+
 test("direct login during an overview outage keeps workspace access closed without a context retry", async ({ page, traffic }) => {
   const contextBefore = traffic.count(watchedPaths.context);
   const onboardingBefore = traffic.count(watchedPaths.onboarding);
@@ -893,11 +1013,17 @@ function streamGate() {
 function holdDashboardCash(traffic: ApiTraffic) {
   const deadlines = streamGate();
   const release = streamGate();
+  const finished = streamGate();
   traffic.holdOverviewCash = {
     deadlines: () => deadlines.resolve(),
     release: release.promise,
+    finished: () => finished.resolve(),
   };
-  return { deadlines: deadlines.promise, release: () => release.resolve() };
+  return {
+    deadlines: deadlines.promise,
+    release: () => release.resolve(),
+    finished: finished.promise,
+  };
 }
 
 async function signInWithLoadedDashboard(page: import("@playwright/test").Page) {
@@ -996,8 +1122,11 @@ async function installDashboardTimingMarks(page: import("@playwright/test").Page
   });
 }
 
-async function visitDelayedDashboardViaSidebar(page: import("@playwright/test").Page, traffic: ApiTraffic) {
-  const owner = JOURNEY_FIXTURES.owner;
+async function visitDelayedDashboardViaSidebar(
+  page: import("@playwright/test").Page,
+  traffic: ApiTraffic,
+  fixture: { organizationId?: string; organizationName?: string } = JOURNEY_FIXTURES.owner,
+) {
   await page.getByRole("link", { name: "Members", exact: true }).filter({ visible: true }).first().click();
   await expect(page.getByRole("heading", { name: "Members", exact: true })).toBeVisible();
   await installDashboardTimingMarks(page);
@@ -1006,8 +1135,8 @@ async function visitDelayedDashboardViaSidebar(page: import("@playwright/test").
   try {
     await followDashboardNavigation(page, "Dashboard");
     await hold.deadlines;
-    await expect(page).toHaveURL(url => url.pathname === "/dashboard" && url.searchParams.get("organization") === owner.organizationId);
-    await expect(page.getByRole("heading", { level: 1, name: owner.organizationName! })).toBeVisible();
+    await expect(page).toHaveURL(url => url.pathname === "/dashboard" && url.searchParams.get("organization") === fixture.organizationId);
+    await expect(page.getByRole("heading", { level: 1, name: fixture.organizationName! })).toBeVisible();
     await expect(page.getByRole("searchbox", { name: "Find a member" })).toBeVisible();
     await expectDashboardDeadlinesVisible(page);
     await expectDelayedCashPending(page);

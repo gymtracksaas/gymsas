@@ -671,6 +671,9 @@ describe('dashboard cash projection read', () => {
     expect(projectionSql).toContain('app.dashboard_cash_daily');
     expect(projectionSql).toContain('app.dashboard_cash_site_state');
     expect(projectionSql).toContain('least(site_clock.week_start, site_clock.month_start)');
+    expect(projectionSql.replace(/\s+/g, ' ')).toContain(
+      'WHERE (SELECT r.all_ready FROM readiness AS r) IS TRUE GROUP BY',
+    );
     expect(projectionSql).not.toMatch(/\bapp\.payments\b/);
     expect(projectionSql).not.toContain('app.payment_reversals');
     expect(projectionSql).not.toContain('collector_groups');
@@ -713,13 +716,148 @@ describe('dashboard cash projection read', () => {
       'dashboard_cash_projection_rows',
       'payments_summary_rows',
     ]);
-    expect(events).toEqual(['bind', 'rearm', 'projection', 'legacy']);
+    expect(events).toEqual(['bind', 'rearm', 'projection', 'rearm', 'legacy']);
     expect(statements.map((statement) => statement.kind)).toEqual(['bind', 'projection', 'legacy']);
-    expect(rearm).toHaveBeenCalledOnce();
+    expect(rearm).toHaveBeenCalledTimes(2);
     expect(result).toMatchObject({
       currency: 'MAD',
       today: { count: 1, netAmountMinor: '900', reversedCount: 0, reversedAmountMinor: '0' },
     });
+  });
+
+  it('falls back to legacy rows for an unready custom summary role without Owner bind', async () => {
+    const events: string[] = [];
+    const { tx, statements } = projectionHarness({
+      projection: [projectionRow({ allReady: false })],
+      legacy: [],
+      onStatement: (kind) => events.push(kind),
+    });
+    const { service } = readService(
+      customFixture(['payments.summary.read'], [siteId]),
+      summaryRollout,
+    );
+    const rearm = vi.fn(async () => {
+      events.push('rearm');
+    });
+
+    const { result, operations } = await observe(() =>
+      service.readDashboardCashSummary(tx, customSummaryScope, rearm),
+    );
+
+    expect(operations).toEqual(['dashboard_cash_projection_rows', 'payments_summary_rows']);
+    expect(events).toEqual(['projection', 'rearm', 'legacy']);
+    expect(statements.map((statement) => statement.kind)).toEqual(['projection', 'legacy']);
+    expect(rearm).toHaveBeenCalledOnce();
+    expect(result).toMatchObject({
+      currency: 'MAD',
+      sites: [],
+      today: { count: 0, netAmountMinor: '0', reversedCount: 0, reversedAmountMinor: '0' },
+    });
+  });
+
+  it.each([
+    { role: 'owner' as const, bind: true },
+    { role: 'custom' as const, bind: false },
+  ])('stops before legacy SQL when the fallback rearm aborts for $role', async ({ role, bind }) => {
+    const reason = new DOMException('Dashboard budget cancelled', 'AbortError');
+    const controller = new AbortController();
+    const events: string[] = [];
+    const { tx, statements } = projectionHarness({
+      projection: [projectionRow({ allReady: false })],
+      legacy: [],
+      onStatement: (kind) => {
+        events.push(kind);
+        if (kind === 'projection') controller.abort(reason);
+      },
+    });
+    const { service } = readService(
+      role === 'owner'
+        ? legacyFixture('owner')
+        : customFixture(['payments.summary.read'], [siteId]),
+      summaryRollout,
+    );
+    const rearm = vi.fn(async () => {
+      events.push('rearm');
+      controller.signal.throwIfAborted();
+    });
+
+    await expect(service.readDashboardCashSummary(
+      tx,
+      role === 'owner' ? ownerScope : customSummaryScope,
+      rearm,
+    )).rejects.toBe(reason);
+
+    expect(events).toEqual(bind
+      ? ['bind', 'rearm', 'projection', 'rearm']
+      : ['projection', 'rearm']);
+    expect(statements.some((statement) => statement.kind === 'legacy')).toBe(false);
+    expect(rearm).toHaveBeenCalledTimes(bind ? 2 : 1);
+  });
+
+  it.each([
+    { role: 'owner' as const, bind: true },
+    { role: 'custom' as const, bind: false },
+  ])('propagates a rejecting fallback rearm for missing or malformed projection ($role)', async ({ role, bind }) => {
+    for (const projection of [[], [projectionRow({ todayNet: null })]]) {
+      const fallbackError = new Error('Fallback rearm failed');
+      const { tx, statements } = projectionHarness({ projection, legacy: [] });
+      const { service } = readService(
+        role === 'owner'
+          ? legacyFixture('owner')
+          : customFixture(['payments.summary.read'], [siteId]),
+        summaryRollout,
+      );
+      let calls = 0;
+      const rearm = vi.fn(async () => {
+        calls += 1;
+        if (!bind || calls === 2) throw fallbackError;
+      });
+
+      await expect(service.readDashboardCashSummary(
+        tx,
+        role === 'owner' ? ownerScope : customSummaryScope,
+        rearm,
+      )).rejects.toBe(fallbackError);
+
+      expect(statements.map((statement) => statement.kind)).toEqual(
+        bind ? ['bind', 'projection'] : ['projection'],
+      );
+      expect(statements.some((statement) => statement.kind === 'legacy')).toBe(false);
+      expect(rearm).toHaveBeenCalledTimes(bind ? 2 : 1);
+    }
+  });
+
+  it.each([
+    { role: 'owner' as const, bind: true },
+    { role: 'custom' as const, bind: false },
+  ])('propagates a projection SQL failure without legacy retry ($role)', async ({ role, bind }) => {
+    const projectionError = new Error('Projection query failed');
+    const { tx, statements } = projectionHarness({
+      projection: [],
+      legacy: [],
+      onStatement: (kind) => {
+        if (kind === 'projection') throw projectionError;
+      },
+    });
+    const { service } = readService(
+      role === 'owner'
+        ? legacyFixture('owner')
+        : customFixture(['payments.summary.read'], [siteId]),
+      summaryRollout,
+    );
+    const rearm = vi.fn();
+
+    await expect(service.readDashboardCashSummary(
+      tx,
+      role === 'owner' ? ownerScope : customSummaryScope,
+      rearm,
+    )).rejects.toBe(projectionError);
+
+    expect(statements.map((statement) => statement.kind)).toEqual(
+      bind ? ['bind', 'projection'] : ['projection'],
+    );
+    expect(statements.some((statement) => statement.kind === 'legacy')).toBe(false);
+    expect(rearm).toHaveBeenCalledTimes(bind ? 1 : 0);
   });
 
   it('fails closed to legacy rows when the projection result is missing or malformed', async () => {

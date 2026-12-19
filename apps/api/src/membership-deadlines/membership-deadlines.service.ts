@@ -166,6 +166,42 @@ function deadlinePreviewRows(
     ? sql`${membershipPlans.organizationId} = page.organization_id
         AND ${membershipPlans.id} = page.membership_plan_id`
     : sql`false`;
+  const pagePeriodColumns = periodEffective
+    ? sql`,
+        ${membershipPeriods.id} AS period_id,
+        ${membershipPeriods.status} AS period_status,
+        ${membershipPeriods.dueDate} AS period_due_date`
+    : sql``;
+  const pagePeriodJoin = periodEffective
+    ? sql`
+      LEFT JOIN app.membership_periods ON ${periodJoin}`
+    : sql``;
+  const periodSelect = periodEffective
+    ? sql`page.period_id AS "periodId"`
+    : sql`NULL::uuid AS "periodId"`;
+  const planSelect = planEffective ? sql`${membershipPlans.name} AS plan` : sql`NULL::text AS plan`;
+  const paymentStateSelect = periodEffective
+    ? sql`CASE WHEN page.period_id IS NULL THEN 'review' ELSE
+        CASE
+          WHEN page.period_status = 'cancelled' THEN 'cancelled'
+          WHEN page.period_status = 'exempt' THEN 'exempt'
+          WHEN ${periodSettlements.id} IS NOT NULL THEN 'paid'
+          WHEN page.period_due_date < (now() AT TIME ZONE page.site_timezone)::date THEN 'overdue'
+          ELSE 'unpaid'
+        END
+      END AS "paymentState"`
+    : sql`'review'::text AS "paymentState"`;
+  const planJoin = planEffective
+    ? sql`
+    LEFT JOIN app.membership_plans ON ${outerPlanJoin}`
+    : sql``;
+  const settlementJoin = periodEffective
+    ? sql`
+    LEFT JOIN app.period_settlements ON ${periodSettlements.organizationId} = page.organization_id
+      AND ${periodSettlements.membershipPeriodId} = page.period_id`
+    : sql``;
+  const pagePeriodOrder = periodEffective ? sql`, ${membershipPeriods.id} ASC` : sql``;
+  const outerPeriodOrder = periodEffective ? sql`, page.period_id ASC` : sql``;
 
   return tx.execute<DeadlineRow>(sql`
     WITH page AS MATERIALIZED (
@@ -177,49 +213,34 @@ function deadlinePreviewRows(
         ${memberships.membershipPlanId} AS membership_plan_id,
         ${memberships.endDate} AS date,
         ${sites.name} AS site_name,
-        ${sites.timezone} AS site_timezone,
-        ${membershipPeriods.id} AS period_id,
-        ${membershipPeriods.status} AS period_status,
-        ${membershipPeriods.dueDate} AS period_due_date
+        ${sites.timezone} AS site_timezone${pagePeriodColumns}
       FROM app.memberships
       JOIN app.sites ON ${sites.organizationId} = ${memberships.organizationId}
-        AND ${sites.id} = ${memberships.siteId}
-      LEFT JOIN app.membership_periods ON ${periodJoin}
+        AND ${sites.id} = ${memberships.siteId}${pagePeriodJoin}
       WHERE ${and(
         customerPredicate(scope, memberships),
         filters.siteId ? eq(memberships.siteId, filters.siteId) : undefined,
         eligibility,
       )}
-      ORDER BY ${memberships.endDate} ${direction}, ${memberships.id} ${direction}, ${membershipPeriods.id} ASC
+      ORDER BY ${memberships.endDate} ${direction}, ${memberships.id} ${direction}${pagePeriodOrder}
       LIMIT ${page.limit + 1} OFFSET ${page.offset}
     )
     SELECT
       page.membership_id AS "membershipId",
-      page.period_id AS "periodId",
+      ${periodSelect},
       ${customers.firstName} || ' ' || ${customers.lastName} AS name,
       'GT-' || lpad(${customers.memberNumber}::text, greatest(6, length(${customers.memberNumber}::text)), '0') AS "memberNumber",
       ${customers.phone} AS phone,
       page.site_name AS site,
-      ${membershipPlans.name} AS plan,
+      ${planSelect},
       page.membership_plan_id AS "planId",
       page.date::text AS date,
-      CASE WHEN page.period_id IS NULL THEN 'review' ELSE
-        CASE
-          WHEN page.period_status = 'cancelled' THEN 'cancelled'
-          WHEN page.period_status = 'exempt' THEN 'exempt'
-          WHEN ${periodSettlements.id} IS NOT NULL THEN 'paid'
-          WHEN page.period_due_date < (now() AT TIME ZONE page.site_timezone)::date THEN 'overdue'
-          ELSE 'unpaid'
-        END
-      END AS "paymentState"
+      ${paymentStateSelect}
     FROM page
     JOIN app.customers ON ${customers.organizationId} = page.organization_id
       AND ${customers.siteId} = page.site_id
-      AND ${customers.id} = page.customer_id
-    LEFT JOIN app.membership_plans ON ${outerPlanJoin}
-    LEFT JOIN app.period_settlements ON ${periodSettlements.organizationId} = page.organization_id
-      AND ${periodSettlements.membershipPeriodId} = page.period_id
-    ORDER BY page.date ${direction}, page.membership_id ${direction}, page.period_id ASC
+      AND ${customers.id} = page.customer_id${planJoin}${settlementJoin}
+    ORDER BY page.date ${direction}, page.membership_id ${direction}${outerPeriodOrder}
   `);
 }
 

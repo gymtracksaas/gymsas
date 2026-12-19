@@ -75,9 +75,11 @@ type Actor = {
 
 type Run = {
   wallMs: number;
+  workspaceMs: number | undefined;
   startedMs: number | undefined;
   sectionMs: number[];
   sections: object[];
+  entryRoute?: string;
   failure: FailureRecord | undefined;
   verdict: Verdict;
   probe: Probe;
@@ -98,6 +100,12 @@ export type Observation = {
   sections_degraded: string[];
   section_failures: SectionFailure[];
   wall_ms: number;
+  stream_start_ms: number | null;
+  workspace_delivery_ms: number | null;
+  identity_bind_ms: number | null;
+  credential_gate_ms: number | null;
+  dashboard_entry_ms: number | null;
+  customer_workspace_ms: number | null;
   first_section_ms: number | null;
   upcoming_ms: number | null;
   expired_ms: number | null;
@@ -116,7 +124,7 @@ export type Observation = {
   digest: string;
 };
 
-const { atlas, rif, atlasOwner, atlasManager, atlasOne, atlasTwo, rifOnly } = customerFixture;
+const { atlas, rif, atlasOwner, atlasManager, dualUser, provisioningOwner, platformOnly, atlasOne, atlasTwo, rifOnly } = customerFixture;
 
 const restrictedUser = deterministicId('perf-dashboard:restricted-user');
 const rifOwner = deterministicId('perf-dashboard:rif-owner');
@@ -186,6 +194,18 @@ export const dashboardActors: readonly Actor[] = [
     expectation: { kind: 'permitted', sections: [] }, visibleSites: [], forbiddenSites: [atlasOne, atlasTwo],
     access: { permissions: ['plans.read'], activeSites: [atlasOne], revokedSites: [], revoked: false },
   },
+];
+
+type EntryActor = {
+  name: string;
+  user: AuthenticatedUser;
+  expectedRoute: 'start' | 'admin' | 'choose' | 'no-access';
+};
+
+export const dashboardEntryActors: readonly EntryActor[] = [
+  { name: 'direct_login_chooser', user: { id: dualUser }, expectedRoute: 'choose' },
+  { name: 'direct_login_provisioning', user: { id: provisioningOwner }, expectedRoute: 'start' },
+  { name: 'direct_login_admin', user: { id: platformOnly }, expectedRoute: 'admin' },
 ];
 
 const workloads: Record<Workload, readonly string[]> = {
@@ -369,6 +389,7 @@ function runDashboard(dashboard: DashboardOverviewService, actor: Actor): Promis
     const begun = performance.now();
     const sections: object[] = [];
     const sectionMs: number[] = [];
+    let workspaceMs: number | undefined;
     let startedMs: number | undefined;
     let failure: FailureRecord | undefined;
     try {
@@ -377,8 +398,12 @@ function runDashboard(dashboard: DashboardOverviewService, actor: Actor): Promis
           startedMs ??= performance.now() - begun;
         },
         (delivered) => {
-          if ('workspace' in delivered && actor.expectation.kind === 'permitted') return Promise.resolve();
-          sectionMs.push(performance.now() - begun);
+          const elapsed = performance.now() - begun;
+          if ('workspace' in delivered && actor.expectation.kind === 'permitted') {
+            workspaceMs ??= elapsed;
+            return Promise.resolve();
+          }
+          sectionMs.push(elapsed);
           sections.push(delivered);
           return Promise.resolve();
         });
@@ -386,14 +411,75 @@ function runDashboard(dashboard: DashboardOverviewService, actor: Actor): Promis
       failure = classifyFailure(error, { rejected: probe.rejections > 0 }, probe.rawCause);
     }
     return {
-      wallMs: performance.now() - begun, startedMs, sectionMs, sections, failure,
+      wallMs: performance.now() - begun, workspaceMs, startedMs, sectionMs, sections, failure,
       verdict: evaluateRun(actor.expectation, { failure, sections, sectionFailures: probe.sectionFailures }), probe,
     };
   });
 }
 
+export async function inspectDashboardEntry(
+  database: DatabaseService,
+  actorName: string,
+  factories?: ServiceFactories,
+) {
+  setActiveTelemetryRuntime(probeRuntime);
+  try {
+    const actor = dashboardEntryActors.find((candidate) => candidate.name === actorName);
+    if (!actor) throw new Error(`Unknown dashboard entry actor ${actorName}`);
+    const run = await runDashboardEntry(dashboardFor(database, factories), actor);
+    const observation = observe(entryObservationActor(actor), run, { dataset: 'inspection', phase: 'authorization' });
+    const mismatches = [
+      ...(run.failure ? [`failure ${run.failure.category}`] : []),
+      ...(run.verdict === 'complete'
+        ? []
+        : [`expected route ${actor.expectedRoute}, received ${run.entryRoute ?? 'none'}`]),
+    ];
+    return {
+      observation,
+      route: run.entryRoute ?? null,
+      verification: { actor: actor.name, checked: true, mismatches, foreign_identifiers: [], detail_identifiers: [] },
+    };
+  } finally {
+    setActiveTelemetryRuntime(undefined);
+  }
+}
+
+function entryObservationActor(actor: EntryActor): Pick<Actor, 'name' | 'expectation'> {
+  return { name: actor.name, expectation: { kind: 'permitted', sections: [] } };
+}
+
+function runDashboardEntry(dashboard: DashboardOverviewService, actor: EntryActor): Promise<Run> {
+  const probe = newProbe();
+  return probes.run(probe, async () => {
+    const begun = performance.now();
+    let startedMs: number | undefined;
+    let entryRoute: string | undefined;
+    let failure: FailureRecord | undefined;
+    try {
+      await dashboard.read(actor.user, undefined, '/dashboard-overview?entry=login', new AbortController().signal,
+        () => {
+          startedMs ??= performance.now() - begun;
+        },
+        (delivered) => {
+          if ('route' in delivered && typeof delivered.route === 'string') entryRoute = delivered.route;
+          return Promise.resolve();
+        });
+    } catch (error) {
+      failure = classifyFailure(error, { rejected: probe.rejections > 0 }, probe.rawCause);
+    }
+    const verdict: Verdict = failure
+      ? 'unexpected_failure'
+      : entryRoute === actor.expectedRoute ? 'complete' : 'unexpected_failure';
+    return {
+      wallMs: performance.now() - begun, workspaceMs: undefined, startedMs, sectionMs: [], sections: [],
+      entryRoute, failure, verdict, probe,
+    };
+  });
+}
+
 function digest(run: Run): string {
-  return createHash('sha256').update(JSON.stringify(run.sections)).digest('hex').slice(0, 16);
+  const value = run.entryRoute === undefined ? run.sections : { route: run.entryRoute, sections: run.sections };
+  return createHash('sha256').update(JSON.stringify(value)).digest('hex').slice(0, 16);
 }
 
 function failurePhase(probe: Probe): string {
@@ -401,7 +487,7 @@ function failurePhase(probe: Probe): string {
   return probe.started.filter((name) => name !== 'identity_read').at(-1) ?? 'acquisition';
 }
 
-function observe(actor: Actor, run: Run, meta: Pick<Observation, 'dataset' | 'phase' | 'workload' | 'round' | 'concurrency'>): Observation {
+function observe(actor: Pick<Actor, 'name' | 'expectation'>, run: Run, meta: Pick<Observation, 'dataset' | 'phase' | 'workload' | 'round' | 'concurrency'>): Observation {
   const { probe } = run;
   const account = accountSections(actor.expectation.kind === 'permitted' ? actor.expectation.sections : [], run.sections);
   const op = (name: string) => (probe.operations[name] === undefined ? null : roundMs(probe.operations[name]));
@@ -416,6 +502,12 @@ function observe(actor: Actor, run: Run, meta: Pick<Observation, 'dataset' | 'ph
     sections_degraded: account.degraded,
     section_failures: probe.sectionFailures,
     wall_ms: roundMs(run.wallMs),
+    stream_start_ms: run.startedMs === undefined ? null : roundMs(run.startedMs),
+    workspace_delivery_ms: run.workspaceMs === undefined ? null : roundMs(run.workspaceMs),
+    identity_bind_ms: op('identity_bind'),
+    credential_gate_ms: op('credential_gate'),
+    dashboard_entry_ms: op('dashboard_entry'),
+    customer_workspace_ms: op('customer_workspace'),
     first_section_ms: run.sectionMs[0] === undefined ? null : roundMs(run.sectionMs[0]),
     upcoming_ms: op('dashboard_upcoming'),
     expired_ms: op('dashboard_expired'),
@@ -465,6 +557,12 @@ export function summarizeObservations(observations: Observation[]) {
     distinct_digests: new Set(acceptable.map((entry) => entry.digest)).size,
     wall_acceptable: summary(numbers(acceptable, 'wall_ms')),
     wall_unacceptable: summary(numbers(failed, 'wall_ms')),
+    stream_start: summary(numbers(acceptable, 'stream_start_ms')),
+    workspace_delivery: summary(numbers(acceptable, 'workspace_delivery_ms')),
+    identity_bind: summary(numbers(acceptable, 'identity_bind_ms')),
+    credential_gate: summary(numbers(acceptable, 'credential_gate_ms')),
+    dashboard_entry: summary(numbers(acceptable, 'dashboard_entry_ms')),
+    customer_workspace: summary(numbers(acceptable, 'customer_workspace_ms')),
     first_section: summary(numbers(acceptable, 'first_section_ms')),
     upcoming: summary(numbers(acceptable, 'upcoming_ms')),
     expired: summary(numbers(acceptable, 'expired_ms')),
@@ -604,7 +702,22 @@ export async function measureDashboardLifecycle(context: DashboardContext) {
       }
     }
     for (const entry of Object.values(authorization)) entry.summary = summarizeObservations(entry.observations);
-    return { dataset, cold, warm, authorization, access, verification, references: Object.fromEntries(references), delivered };
+    const entry: Observation[] = [];
+    for (const actor of dashboardEntryActors) {
+      const run = await runDashboardEntry(dashboard, actor);
+      const observation = observe(entryObservationActor(actor), run, { dataset, phase: 'authorization' });
+      entry.push(observation);
+      if (run.verdict !== 'complete') {
+        verification.push({
+          actor: actor.name,
+          checked: true,
+          mismatches: [`expected route ${actor.expectedRoute}, received ${run.entryRoute ?? 'none'}`],
+          foreign_identifiers: [],
+          detail_identifiers: [],
+        });
+      }
+    }
+    return { dataset, cold, warm, authorization, entry, access, verification, references: Object.fromEntries(references), delivered };
   } finally {
     setActiveTelemetryRuntime(undefined);
   }
@@ -888,6 +1001,14 @@ export function dashboardAcceptanceFailures(
     if (reports > 0) failures.push(`${label}: ${reports} unexpected error reports`);
   };
   failures.push(...lifecycleCountFailures(lifecycle, { actors: performanceActors.length, warmRuns: expected.warmRuns }));
+  if (Array.isArray(lifecycle.entry)) {
+    failures.push(...attemptCountFailures('direct login actors', dashboardEntryActors.length, lifecycle.entry.length));
+    for (const entry of lifecycle.entry) {
+      if (entry.verdict !== 'complete') failures.push(`direct login ${entry.actor}: verdict ${entry.verdict}`);
+      if (entry.workspace_delivery_ms !== null) failures.push(`direct login ${entry.actor}: workspace delivered`);
+      if (entry.dashboard_entry_ms === null) failures.push(`direct login ${entry.actor}: dashboard_entry_ms missing`);
+    }
+  }
   failures.push(...lifecycle.access.map((mismatch) => `access ${mismatch}`));
   unacceptable('cold', lifecycle.cold);
   for (const [actor, measured] of Object.entries(lifecycle.warm)) {

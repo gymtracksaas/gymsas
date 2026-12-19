@@ -209,6 +209,32 @@ test('legacy captures without provenance stay comparable, are listed and keep th
   assert.deepEqual(repeated.captures.duplicates_ignored, ['base[3] duplicates base[0] (identical content)']);
 });
 
+test('workspace delivery separates from the first widget timing and reads old observations safely', () => {
+  const timed = (wall, workspace) => ({ ...observation(wall), workspace_delivery_ms: workspace });
+  const base = [30, 34, 32].map((workspace, index) => captured({
+    ...report([100 + index]),
+    dashboard: { warm: { owner: { observations: [timed(100 + index, workspace)] } } },
+  }, index + 1));
+  const candidate = [21, 24, 22].map((workspace, index) => captured({
+    ...report([100 + index]),
+    dashboard: { warm: { owner: { observations: [timed(100 + index, workspace)] } } },
+  }, index + 10));
+  const compared = compareReports(base, candidate, ['owner']).owner;
+  assert.equal(compared.first.base.median_run_p50, 10);
+  assert.equal(compared.workspace.base.median_run_p50, 32);
+  assert.equal(compared.workspace.candidate.median_run_p50, 22);
+  assert.ok(compared.workspace.change_pct.p50 < -20);
+  assert.equal(compared.workspace.base.pooled_samples, 3);
+  const oldComparison = compareReports([report([100, 110, 120])], [report([101, 111, 121])], ['owner']).owner;
+  assert.equal(oldComparison.workspace.base.runs, 0);
+  assert.equal(oldComparison.workspace.candidate.runs, 0);
+  assert.equal(oldComparison.workspace.noise_status, 'insufficient_evidence');
+  assert.equal(oldComparison.wall.base.runs, 1);
+  const legacyComparison = compareReports([legacy(100, 120, 130)], [legacy(100, 110, 120)], ['owner']).owner;
+  assert.equal(legacyComparison.workspace.base.runs, 0);
+  assert.equal(legacyComparison.wall.base.median_run_p95, 120);
+});
+
 test('a failed request never enters the success percentiles', () => {
   const series = describeSeries([warmRuns(report([100, 110], [5000, 6000]), 'owner', 'wall')]);
   assert.equal(series.failed, 2);

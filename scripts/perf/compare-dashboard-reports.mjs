@@ -23,6 +23,7 @@ export const nearestRankMaximumBelow = 20;
 const acceptable = new Set(['complete', 'expected_denial']);
 
 function warmRunFromObservations(observations, field) {
+  if (!observations.some((entry) => Object.hasOwn(entry, field))) return null;
   const good = observations.filter((entry) => acceptable.has(entry.verdict) && entry[field] !== null && entry[field] !== undefined);
   const values = good.map((entry) => entry[field]);
   return {
@@ -37,9 +38,11 @@ function warmRunFromObservations(observations, field) {
   };
 }
 
-const newFields = { wall: 'wall_ms', cash: 'cash_ms', first: 'first_section_ms' };
+const newFields = { wall: 'wall_ms', cash: 'cash_ms', first: 'first_section_ms', workspace: 'workspace_delivery_ms' };
+const metricLabels = { cash: 'cash_summary', wall: 'wall', first: 'first_widget', workspace: 'workspace_delivery' };
 
 function legacyRun(warm, metric) {
+  if (metric === 'workspace') return null;
   const timing = metric === 'wall' ? warm.wall : metric === 'first' ? warm.first_section : warm.operations?.dashboard_cash_summary;
   if (!timing) return null;
   return {
@@ -193,7 +196,7 @@ export function compareReports(suppliedBase, suppliedCandidate, actors, paths = 
   const { base: baseReports, candidate: candidateReports } = captureSets(suppliedBase, suppliedCandidate, paths);
   for (const actor of actors) {
     result[actor] = {};
-    for (const metric of ['cash', 'wall', 'first']) {
+    for (const metric of ['cash', 'wall', 'first', 'workspace']) {
       const base = describeSeries(baseReports.map((report) => warmRuns(report, actor, metric)));
       const candidate = describeSeries(candidateReports.map((report) => warmRuns(report, actor, metric)));
       const p50Change = change(base.median_run_p50, candidate.median_run_p50);
@@ -268,10 +271,10 @@ function table(summaryResult) {
   if (captures.duplicates_ignored.length) lines.unshift(`DUPLICATE CAPTURES IGNORED: ${captures.duplicates_ignored.join('; ')}`, '');
   if (!summaryResult.comparable) lines.unshift(`INCOMPATIBLE REPORTS: ${summaryResult.incompatibilities.join('; ')}`, '');
   for (const [actor, metrics] of Object.entries(summaryResult.comparison)) {
-    for (const metric of ['cash', 'wall', 'first']) {
+    for (const metric of ['cash', 'wall', 'first', 'workspace']) {
       const row = metrics[metric];
       const range = (series) => `${series.median_run_p95} [${series.min_run_p95}–${series.max_run_p95}]`;
-      lines.push(`| ${actor} | ${metric} | ${range(row.base)} | ${range(row.candidate)} | ${row.change_pct.p95}% | ${row.base.absolute_max} | ${row.candidate.absolute_max} | ${row.base.failed}/${row.candidate.failed} | ${row.exceeds_observed_noise === null ? row.noise_status : row.exceeds_observed_noise ? 'yes' : 'no'}${row.small_sample_p95 ? ' (p95=max)' : ''} |`);
+      lines.push(`| ${actor} | ${metricLabels[metric]} | ${range(row.base)} | ${range(row.candidate)} | ${row.change_pct.p95}% | ${row.base.absolute_max} | ${row.candidate.absolute_max} | ${row.base.failed}/${row.candidate.failed} | ${row.exceeds_observed_noise === null ? row.noise_status : row.exceeds_observed_noise ? 'yes' : 'no'}${row.small_sample_p95 ? ' (p95=max)' : ''} |`);
     }
   }
   return lines.join('\n');

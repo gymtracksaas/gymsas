@@ -80,6 +80,123 @@ async function deadlockCount(admin: CustomerPostgresHarness['admin']): Promise<n
   return Number(row?.deadlocks ?? 0);
 }
 
+type PlanNode = {
+  "Node Type"?: unknown;
+  "Relation Name"?: unknown;
+  "Index Name"?: unknown;
+  "Plan Rows"?: unknown;
+  "Actual Rows"?: unknown;
+  "Actual Loops"?: unknown;
+  "Shared Hit Blocks"?: unknown;
+  "Shared Read Blocks"?: unknown;
+  "Actual Total Time"?: unknown;
+  Plans?: unknown;
+  [key: string]: unknown;
+};
+
+type PlanDocument = {
+  Plan?: PlanNode;
+  "Planning Time"?: unknown;
+  "Execution Time"?: unknown;
+  Settings?: unknown;
+};
+
+const projectedRelations = ['dashboard_cash_collectors', 'dashboard_cash_daily'] as const;
+const sourceRelations = ['payments', 'payment_reversals'] as const;
+const monitoredRelations = [...projectedRelations, ...sourceRelations] as const;
+
+type PlanScanFact = {
+  relations: string[];
+  node_type: string | null;
+  relation_name: string | null;
+  index_name: string | null;
+  plan_rows: number | null;
+  actual_rows: number | null;
+  actual_loops: number | null;
+  shared_hit_blocks: number | null;
+  shared_read_blocks: number | null;
+  actual_total_time_ms: number | null;
+};
+
+type RestrictedPlanSummary = {
+  planning_ms: number | null;
+  execution_ms: number | null;
+  shared_hit_blocks: number | null;
+  shared_read_blocks: number | null;
+  relation_loops: Record<string, number>;
+  matching_nodes: PlanScanFact[];
+};
+
+function planNumber(value: unknown): number | null {
+  return typeof value === 'number' && Number.isFinite(value) ? value : null;
+}
+
+function planString(value: unknown): string | null {
+  return typeof value === 'string' ? value : null;
+}
+
+function parsePlanDocument(explain: unknown[]): PlanDocument {
+  const outer = explain[0];
+  const rows = Array.isArray(outer) ? outer : [outer];
+  const first = rows[0];
+  if (!first || typeof first !== 'object') throw new Error('Missing restricted EXPLAIN row');
+  const record = first as Record<string, unknown>;
+  const raw = 'QUERY PLAN' in record ? record['QUERY PLAN'] : Object.values(record)[0];
+  const parsed: unknown = typeof raw === 'string' ? JSON.parse(raw) : raw;
+  if (!Array.isArray(parsed) || parsed.length === 0) throw new Error('Missing restricted EXPLAIN plan');
+  const document = parsed[0];
+  if (!document || typeof document !== 'object') throw new Error('Invalid restricted EXPLAIN plan');
+  return document as PlanDocument;
+}
+
+function planNode(value: unknown): PlanNode | null {
+  return value && typeof value === 'object' ? value as PlanNode : null;
+}
+
+function walkPlanNode(node: PlanNode | null, visit: (node: PlanNode) => void) {
+  if (!node) return;
+  visit(node);
+  if (!Array.isArray(node.Plans)) return;
+  for (const child of node.Plans) walkPlanNode(planNode(child), visit);
+}
+
+function summarizeRestrictedPlan(explain: unknown[]): RestrictedPlanSummary {
+  const document = parsePlanDocument(explain);
+  const nodes: PlanScanFact[] = [];
+  walkPlanNode(planNode(document.Plan), (node) => {
+    const relationName = planString(node['Relation Name']);
+    const indexName = planString(node['Index Name']);
+    const relations = monitoredRelations.filter((relation) =>
+      relationName === relation || (indexName !== null && indexName.startsWith(`${relation}_`)));
+    if (relations.length === 0) return;
+    nodes.push({
+      relations: [...relations],
+      node_type: planString(node['Node Type']),
+      relation_name: relationName,
+      index_name: indexName,
+      plan_rows: planNumber(node['Plan Rows']),
+      actual_rows: planNumber(node['Actual Rows']),
+      actual_loops: planNumber(node['Actual Loops']),
+      shared_hit_blocks: planNumber(node['Shared Hit Blocks']),
+      shared_read_blocks: planNumber(node['Shared Read Blocks']),
+      actual_total_time_ms: planNumber(node['Actual Total Time']),
+    });
+  });
+  const relationLoops = Object.fromEntries(monitoredRelations.map((relation) => [
+    relation,
+    nodes.filter((node) => node.relations.includes(relation))
+      .reduce((sum, node) => sum + (node.actual_loops ?? 0), 0),
+  ])) as Record<string, number>;
+  return {
+    planning_ms: planNumber(document['Planning Time']),
+    execution_ms: planNumber(document['Execution Time']),
+    shared_hit_blocks: planNumber(document.Plan?.['Shared Hit Blocks']),
+    shared_read_blocks: planNumber(document.Plan?.['Shared Read Blocks']),
+    relation_loops: relationLoops,
+    matching_nodes: nodes,
+  };
+}
+
 async function captureProjectionExplain(harness: CustomerPostgresHarness) {
   if (!(await hasDashboardCashProjection(harness.admin))) return null;
   const gate = new CredentialGateService(harness.database);
@@ -222,6 +339,7 @@ describe('dashboard write cost', () => {
       }
 
       const explain = await captureProjectionExplain(harness);
+      const restrictedPlan = explain ? summarizeRestrictedPlan(explain) : null;
       const report = {
         revision: process.env.GYMTRACK_PERF_REVISION ?? 'working-tree',
         anchor: anchor.toISOString(),
@@ -237,6 +355,7 @@ describe('dashboard write cost', () => {
         },
         concurrency: measurements,
         explain,
+        restricted_plan: restrictedPlan,
       };
       const output = process.env.GYMTRACK_PERF_OUTPUT;
       if (output) writeFileSync(`${output}.write.json`, `${JSON.stringify(report, null, 2)}\n`);
@@ -248,7 +367,14 @@ describe('dashboard write cost', () => {
         expect(measurement.errors).toBe(0);
         expect(measurement.deadlocks).toBe(0);
       }
-      if (projectionAvailable) expect(explain).not.toBeNull();
+      if (projectionAvailable) {
+        expect(explain).not.toBeNull();
+        expect(restrictedPlan).not.toBeNull();
+        expect(restrictedPlan?.relation_loops.dashboard_cash_collectors ?? 0).toBeGreaterThan(0);
+        expect(restrictedPlan?.relation_loops.dashboard_cash_daily ?? 0).toBeGreaterThan(0);
+        expect(restrictedPlan?.matching_nodes.filter((node) =>
+          node.relations.includes('payments') || node.relations.includes('payment_reversals'))).toEqual([]);
+      }
     } finally {
       await writeClient.end({ timeout: 5 });
       await harness.close();

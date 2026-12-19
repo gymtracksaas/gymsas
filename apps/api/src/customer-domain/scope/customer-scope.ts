@@ -121,13 +121,11 @@ export async function resolveScopeWithWorkspace(
       o.name AS "organizationName",
       o.status AS "organizationStatus",
       r.name AS "customRoleName",
-      to_jsonb(CASE WHEN m.custom_role_id IS NULL THEN ARRAY[]::text[]
+      to_jsonb(CASE WHEN r.id IS NULL THEN ARRAY[]::text[]
         ELSE ARRAY(
           SELECT p.permission_key::text
           FROM app.staff_role_permissions AS p
-          JOIN app.staff_roles AS sr ON sr.id = p.staff_role_id
-          WHERE sr.organization_id = m.organization_id
-            AND sr.id = m.custom_role_id
+          WHERE p.staff_role_id = r.id
         ) END) AS "permissionKeys",
       CASE WHEN m.role = 'owner' THEN NULL
         ELSE (
@@ -155,6 +153,7 @@ export async function resolveScopeWithWorkspace(
     FROM app.staff_memberships AS m
     JOIN app.organizations AS o ON o.id = m.organization_id
     LEFT JOIN app.staff_roles AS r ON r.id = m.custom_role_id
+      AND r.organization_id = m.organization_id
     LEFT JOIN app.organization_cash_settings AS cs ON cs.organization_id = o.id
     WHERE m.organization_id = ${organizationId}
       AND m.auth_user_id = ${user.id}

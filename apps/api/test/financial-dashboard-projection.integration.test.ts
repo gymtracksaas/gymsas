@@ -1,6 +1,7 @@
-import { existsSync } from 'node:fs';
+import { existsSync, writeFileSync } from 'node:fs';
 
-import { sql } from 'drizzle-orm';
+import { sql, type SQL } from 'drizzle-orm';
+import { PgDialect } from 'drizzle-orm/pg-core';
 import type postgres from 'postgres';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 
@@ -93,6 +94,229 @@ async function readObserved(actor: string, organization = atlas) {
     return { result: await readFor(actor, organization), operations };
   } finally {
     setActiveTelemetryRuntime(previous);
+  }
+}
+
+async function readLegacyFor(actor: string, organization = atlas) {
+  return gate.withAllowedIdentityRead({ id: actor }, async (tx) => {
+    const scope = await resolveScope(tx, actor, organization);
+    return service.readSummary(tx, scope);
+  }, undefined, 'repeatable read');
+}
+
+type ExplainPlanNode = {
+  "Node Type"?: unknown;
+  "Relation Name"?: unknown;
+  "Index Name"?: unknown;
+  "Plan Rows"?: unknown;
+  "Actual Rows"?: unknown;
+  "Actual Loops"?: unknown;
+  "Shared Hit Blocks"?: unknown;
+  "Shared Read Blocks"?: unknown;
+  "Actual Total Time"?: unknown;
+  "Actual Startup Time"?: unknown;
+  Plans?: unknown;
+  [key: string]: unknown;
+};
+
+type ExplainDocument = {
+  Plan?: ExplainPlanNode;
+  "Planning Time"?: unknown;
+  "Execution Time"?: unknown;
+  Settings?: unknown;
+};
+
+type PlanScanNodeFact = {
+  relations: string[];
+  node_type: string | null;
+  relation_name: string | null;
+  index_name: string | null;
+  plan_rows: number | null;
+  actual_rows: number | null;
+  actual_loops: number | null;
+  shared_hit_blocks: number | null;
+  shared_read_blocks: number | null;
+  actual_startup_time_ms: number | null;
+  actual_total_time_ms: number | null;
+};
+
+type PlanFacts = {
+  planning_ms: number | null;
+  execution_ms: number | null;
+  shared_hit_blocks: number | null;
+  shared_read_blocks: number | null;
+  settings_keys: string[];
+  root: {
+    node_type: string | null;
+    plan_rows: number | null;
+    actual_rows: number | null;
+    actual_loops: number | null;
+    shared_hit_blocks: number | null;
+    shared_read_blocks: number | null;
+  } | null;
+  matching_nodes: PlanScanNodeFact[];
+  relation_loops: Record<string, number>;
+};
+
+const monitoredRelations = [
+  'dashboard_cash_collectors',
+  'dashboard_cash_daily',
+  'payments',
+  'payment_reversals',
+] as const;
+
+type MonitoredRelation = (typeof monitoredRelations)[number];
+
+function planNumber(value: unknown): number | null {
+  return typeof value === 'number' && Number.isFinite(value) ? value : null;
+}
+
+function planString(value: unknown): string | null {
+  return typeof value === 'string' ? value : null;
+}
+
+function extractExplainDocument(rows: unknown): ExplainDocument {
+  const list = Array.isArray(rows) ? rows : [];
+  const first = list[0];
+  if (!first || typeof first !== 'object') throw new Error('Missing EXPLAIN row');
+  const record = first as Record<string, unknown>;
+  const raw = 'QUERY PLAN' in record ? record['QUERY PLAN'] : Object.values(record)[0];
+  const parsed: unknown = typeof raw === 'string' ? JSON.parse(raw) : raw;
+  if (!Array.isArray(parsed) || parsed.length === 0) throw new Error('Missing EXPLAIN plan');
+  const document = parsed[0];
+  if (!document || typeof document !== 'object') throw new Error('Invalid EXPLAIN plan');
+  return document as ExplainDocument;
+}
+
+function walkPlan(node: ExplainPlanNode | null, visit: (node: ExplainPlanNode) => void) {
+  if (!node) return;
+  visit(node);
+  if (Array.isArray(node.Plans)) {
+    for (const child of node.Plans) {
+      if (child && typeof child === 'object') walkPlan(child as ExplainPlanNode, visit);
+    }
+  }
+}
+
+function collectPlanFacts(document: ExplainDocument): PlanFacts {
+  const matchingNodes: PlanScanNodeFact[] = [];
+  const root = document.Plan ?? null;
+  walkPlan(root, (node) => {
+    const relationName = planString(node['Relation Name']);
+    const indexName = planString(node['Index Name']);
+    const relations = monitoredRelations.filter((relation) =>
+      relationName === relation || (indexName !== null && indexName.startsWith(`${relation}_`)));
+    if (relations.length === 0) return;
+    matchingNodes.push({
+      relations: [...relations],
+      node_type: planString(node['Node Type']),
+      relation_name: relationName,
+      index_name: indexName,
+      plan_rows: planNumber(node['Plan Rows']),
+      actual_rows: planNumber(node['Actual Rows']),
+      actual_loops: planNumber(node['Actual Loops']),
+      shared_hit_blocks: planNumber(node['Shared Hit Blocks']),
+      shared_read_blocks: planNumber(node['Shared Read Blocks']),
+      actual_startup_time_ms: planNumber(node['Actual Startup Time']),
+      actual_total_time_ms: planNumber(node['Actual Total Time']),
+    });
+  });
+  const settings = document.Settings && typeof document.Settings === 'object'
+    ? Object.keys(document.Settings as Record<string, unknown>).sort()
+    : [];
+  const relationLoops = Object.fromEntries(monitoredRelations.map((relation) => [
+    relation,
+    matchingNodes
+      .filter((node) => node.relations.includes(relation))
+      .reduce((sum, node) => sum + (node.actual_loops ?? 0), 0),
+  ])) as Record<MonitoredRelation, number>;
+  return {
+    planning_ms: planNumber(document['Planning Time']),
+    execution_ms: planNumber(document['Execution Time']),
+    shared_hit_blocks: planNumber(root?.['Shared Hit Blocks']),
+    shared_read_blocks: planNumber(root?.['Shared Read Blocks']),
+    settings_keys: settings,
+    root: root ? {
+      node_type: planString(root['Node Type']),
+      plan_rows: planNumber(root['Plan Rows']),
+      actual_rows: planNumber(root['Actual Rows']),
+      actual_loops: planNumber(root['Actual Loops']),
+      shared_hit_blocks: planNumber(root['Shared Hit Blocks']),
+      shared_read_blocks: planNumber(root['Shared Read Blocks']),
+    } : null,
+    matching_nodes: matchingNodes,
+    relation_loops: relationLoops,
+  };
+}
+
+async function readWithProjectionPlan(actor: string, organization = atlas) {
+  const operations: DatabaseOperationName[] = [];
+  const captures: Array<{ sql: string; params: unknown[]; facts: PlanFacts }> = [];
+  const previous = getActiveTelemetryRuntime();
+  setActiveTelemetryRuntime({
+    reportUnexpectedError: () => undefined,
+    traceDatabaseOperation: async (operation, run) => {
+      operations.push(operation);
+      return run(() => undefined);
+    },
+  });
+  try {
+    const result = await gate.withAllowedIdentityRead({ id: actor }, async (tx) => {
+      const scope = await resolveScope(tx, actor, organization);
+      const dialect = new PgDialect();
+      const execute = tx.execute.bind(tx);
+      const observed = new Proxy(tx, {
+        get(target, prop, receiver) {
+          if (prop !== 'execute') return Reflect.get(target, prop, receiver);
+          return async (query: SQL) => {
+            const parsed = dialect.sqlToQuery(query);
+            if (!parsed.sql.includes('dashboard_cash_site_state')) return execute(query);
+            const explained = await execute(
+              sql`EXPLAIN (ANALYZE, BUFFERS, SETTINGS, FORMAT JSON) ${query}`,
+            );
+            captures.push({
+              sql: parsed.sql,
+              params: [...parsed.params],
+              facts: collectPlanFacts(extractExplainDocument(explained)),
+            });
+            return execute(query);
+          };
+        },
+      });
+      return service.readDashboardCashSummary(observed, scope);
+    }, undefined, 'repeatable read');
+    return { result, operations, captures };
+  } finally {
+    setActiveTelemetryRuntime(previous);
+  }
+}
+
+async function resetAtlasReadiness() {
+  await harness.admin`SELECT private.rebuild_dashboard_cash_site(${atlas}, ${atlasOne})`;
+  await harness.admin`SELECT private.rebuild_dashboard_cash_site(${atlas}, ${atlasTwo})`;
+}
+
+function relationLoops(facts: PlanFacts, relation: MonitoredRelation): number {
+  return facts.relation_loops[relation] ?? 0;
+}
+
+function paymentScanNodes(facts: PlanFacts): PlanScanNodeFact[] {
+  return facts.matching_nodes.filter((node) =>
+    node.relations.includes('payments') || node.relations.includes('payment_reversals'));
+}
+
+function expectReadyProjectionPlan(facts: PlanFacts) {
+  expect(paymentScanNodes(facts)).toEqual([]);
+  expect(relationLoops(facts, 'dashboard_cash_collectors')).toBeGreaterThan(0);
+  expect(relationLoops(facts, 'dashboard_cash_daily')).toBeGreaterThan(0);
+}
+
+function expectPrunedProjectionPlan(facts: PlanFacts) {
+  expect(relationLoops(facts, 'dashboard_cash_collectors')).toBe(0);
+  expect(relationLoops(facts, 'dashboard_cash_daily')).toBe(0);
+  for (const node of facts.matching_nodes) {
+    if (node.relations.includes('payments') || node.relations.includes('payment_reversals')) continue;
+    expect(node.actual_loops ?? 0).toBe(0);
   }
 }
 
@@ -338,12 +562,16 @@ describe.skipIf(!hasProjectionMigration)('dashboard cash projection read', () =>
     const owner = await readObserved(atlasOwner);
     expect(owner.result.today.count).toBe(3);
     expect(owner.operations).toContain('dashboard_cash_projection_rows');
-    expect(owner.operations).not.toContain('payments_summary_rows');
+    expect(owner.operations.filter((operation) => operation === 'payments_summary_rows')).toHaveLength(0);
     expect(owner.operations.filter((operation) => operation === 'staff_admin_scope_bind')).toHaveLength(1);
+    expect(compareSummary(
+      owner.result as Parameters<typeof compareSummary>[0],
+      await loadSummaryOracle(harness.admin, atlas, null),
+    )).toEqual([]);
 
     const restricted = await readObserved(customUser);
     expect(restricted.operations).toContain('dashboard_cash_projection_rows');
-    expect(restricted.operations).not.toContain('payments_summary_rows');
+    expect(restricted.operations.filter((operation) => operation === 'payments_summary_rows')).toHaveLength(0);
     expect(restricted.operations).not.toContain('staff_admin_scope_bind');
   });
 
@@ -353,13 +581,21 @@ describe.skipIf(!hasProjectionMigration)('dashboard cash projection read', () =>
     try {
       const owner = await readObserved(atlasOwner);
       expect(owner.operations).toContain('dashboard_cash_projection_rows');
-      expect(owner.operations).toContain('payments_summary_rows');
-      expect(owner.result).toEqual((await pairFor(atlasOwner)).legacy);
+      expect(owner.operations.filter((operation) => operation === 'payments_summary_rows')).toHaveLength(1);
+      expect(owner.result).toEqual(await readLegacyFor(atlasOwner));
+      expect(compareSummary(
+        owner.result as Parameters<typeof compareSummary>[0],
+        await loadSummaryOracle(harness.admin, atlas, null),
+      )).toEqual([]);
 
       const restricted = await readObserved(customUser);
       expect(restricted.operations).toContain('dashboard_cash_projection_rows');
-      expect(restricted.operations).not.toContain('payments_summary_rows');
-      expect(restricted.result).toEqual((await pairFor(customUser)).legacy);
+      expect(restricted.operations.filter((operation) => operation === 'payments_summary_rows')).toHaveLength(0);
+      expect(restricted.result).toEqual(await readLegacyFor(customUser));
+      expect(compareSummary(
+        restricted.result as Parameters<typeof compareSummary>[0],
+        await loadSummaryOracle(harness.admin, atlas, [atlasOne]),
+      )).toEqual([]);
     } finally {
       await harness.admin`UPDATE app.dashboard_cash_site_state SET ready = true
         WHERE organization_id = ${atlas} AND site_id = ${atlasTwo}`;
@@ -372,10 +608,120 @@ describe.skipIf(!hasProjectionMigration)('dashboard cash projection read', () =>
     try {
       const outcome = await readObserved(atlasOwner);
       expect(outcome.operations).toContain('dashboard_cash_projection_rows');
-      expect(outcome.operations).toContain('payments_summary_rows');
-      expect(outcome.result).toEqual((await pairFor(atlasOwner)).legacy);
+      expect(outcome.operations.filter((operation) => operation === 'payments_summary_rows')).toHaveLength(1);
+      expect(outcome.result).toEqual(await readLegacyFor(atlasOwner));
+      expect(compareSummary(
+        outcome.result as Parameters<typeof compareSummary>[0],
+        await loadSummaryOracle(harness.admin, atlas, null),
+      )).toEqual([]);
     } finally {
       await harness.admin`SELECT private.rebuild_dashboard_cash_site(${atlas}, ${atlasTwo})`;
+    }
+  });
+
+  it('prunes projected scans when readiness is false or missing and records restricted plan facts', async () => {
+    type Readiness = 'all-ready' | 'mixed' | 'all-false' | 'missing';
+    type Scenario = {
+      label: string;
+      actor: string;
+      organization: string;
+      readiness: Readiness;
+      visibleSites: readonly string[] | null;
+      fallbackOperations: number;
+      plan: 'ready-positive' | 'ready-any' | 'pruned';
+    };
+    const scenarios: readonly Scenario[] = [
+      {
+        label: 'all-ready owner', actor: atlasOwner, organization: atlas,
+        readiness: 'all-ready', visibleSites: null, fallbackOperations: 0, plan: 'ready-positive',
+      },
+      {
+        label: 'mixed owner', actor: atlasOwner, organization: atlas,
+        readiness: 'mixed', visibleSites: null, fallbackOperations: 1, plan: 'pruned',
+      },
+      {
+        label: 'all-false owner', actor: atlasOwner, organization: atlas,
+        readiness: 'all-false', visibleSites: null, fallbackOperations: 1, plan: 'pruned',
+      },
+      {
+        label: 'missing state owner', actor: atlasOwner, organization: atlas,
+        readiness: 'missing', visibleSites: null, fallbackOperations: 1, plan: 'pruned',
+      },
+      {
+        label: 'zero-collector ready', actor: suspendedOwner, organization: suspendedOrg,
+        readiness: 'all-ready', visibleSites: null, fallbackOperations: 0, plan: 'ready-any',
+      },
+      {
+        label: 'restricted actor with one ready visible site', actor: customUser, organization: atlas,
+        readiness: 'mixed', visibleSites: [atlasOne], fallbackOperations: 0, plan: 'ready-positive',
+      },
+    ];
+    const recorded: Array<{
+      scenario: string;
+      actor: string;
+      organization: string;
+      readiness: Readiness;
+      parameters: number;
+      fallback_operations: number;
+      projection_operations: number;
+      plan: PlanFacts;
+    }> = [];
+
+    await resetAtlasReadiness();
+    try {
+      for (const scenario of scenarios) {
+        await resetAtlasReadiness();
+        if (scenario.readiness === 'mixed') {
+          await harness.admin`UPDATE app.dashboard_cash_site_state SET ready = false
+            WHERE organization_id = ${atlas} AND site_id = ${atlasTwo}`;
+        } else if (scenario.readiness === 'all-false') {
+          await harness.admin`UPDATE app.dashboard_cash_site_state SET ready = false
+            WHERE organization_id = ${atlas} AND site_id IN (${atlasOne}, ${atlasTwo})`;
+        } else if (scenario.readiness === 'missing') {
+          await harness.admin`DELETE FROM app.dashboard_cash_site_state
+            WHERE organization_id = ${atlas} AND site_id = ${atlasTwo}`;
+        }
+        try {
+          const outcome = await readWithProjectionPlan(scenario.actor, scenario.organization);
+          expect(outcome.captures).toHaveLength(1);
+          const capture = outcome.captures[0]!;
+          expect(capture.params.length).toBeGreaterThan(0);
+          expect(capture.sql).toContain('dashboard_cash_site_state');
+          const fallbackOperations = outcome.operations.filter((operation) =>
+            operation === 'payments_summary_rows').length;
+          expect(fallbackOperations).toBe(scenario.fallbackOperations);
+          expect(outcome.operations.filter((operation) =>
+            operation === 'dashboard_cash_projection_rows')).toHaveLength(1);
+          expect(outcome.result).toEqual(await readLegacyFor(scenario.actor, scenario.organization));
+          expect(compareSummary(
+            outcome.result as Parameters<typeof compareSummary>[0],
+            await loadSummaryOracle(harness.admin, scenario.organization, scenario.visibleSites),
+          )).toEqual([]);
+          expect(paymentScanNodes(capture.facts)).toEqual([]);
+          if (scenario.plan === 'ready-positive') expectReadyProjectionPlan(capture.facts);
+          if (scenario.plan === 'pruned') expectPrunedProjectionPlan(capture.facts);
+          recorded.push({
+            scenario: scenario.label,
+            actor: scenario.actor,
+            organization: scenario.organization,
+            readiness: scenario.readiness,
+            parameters: capture.params.length,
+            fallback_operations: fallbackOperations,
+            projection_operations: outcome.operations.filter((operation) =>
+              operation === 'dashboard_cash_projection_rows').length,
+            plan: capture.facts,
+          });
+        } finally {
+          await resetAtlasReadiness();
+        }
+      }
+    } finally {
+      await resetAtlasReadiness();
+    }
+
+    const planOutput = process.env.GYMTRACK_PROJECTION_PLAN_OUTPUT;
+    if (planOutput) {
+      writeFileSync(planOutput, `${JSON.stringify(recorded, null, 2)}\n`);
     }
   });
 
