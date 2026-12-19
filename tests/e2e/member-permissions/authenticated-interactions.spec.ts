@@ -568,15 +568,11 @@ test("dashboard delayed cash refresh keeps one overview and deadline previews be
         document.querySelector("#dashboard-member-search") &&
         expiring?.querySelector("a") &&
         expired?.querySelector("a") &&
-        cash?.getAttribute("aria-busy") === "true",
+        cash?.getAttribute("aria-busy") === "true" &&
+        expired.compareDocumentPosition(cash) & Node.DOCUMENT_POSITION_FOLLOWING &&
+        cash.getBoundingClientRect().top + 1 >= expired.getBoundingClientRect().bottom,
       );
-    })).toBe(true);
-    expect(await page.evaluate(() => {
-      const expired = document.querySelector('section[aria-labelledby="expired-deadlines-heading"]');
-      const cash = document.querySelector('section[aria-label="Cash overview"]');
-      return Boolean(expired && cash && (expired.compareDocumentPosition(cash) & Node.DOCUMENT_POSITION_FOLLOWING)
-        && cash.getBoundingClientRect().top + 1 >= expired.getBoundingClientRect().bottom);
-    }), "refresh shows deadline previews before pending cash").toBe(true);
+    }), { message: "refresh shows deadline previews before pending cash" }).toBe(true);
     expect(traffic.count(watchedPaths.overview) - overviewBefore, "refresh opens one overview").toBe(1);
     expect(dashboardDocuments.length - documentsBefore, "refresh replaces one dashboard document").toBe(1);
     hold.release();

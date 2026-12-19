@@ -72,7 +72,10 @@ The Platform Admin organization detail offers **Créer un compte propriétaire**
   previews render before the cash breakdown, and their loading skeletons match
   the final card geometry so late data does not move the search or actions.
   Each section has its own
-  loading and failure state. During
+  loading and failure state. Focused local Playwright checks at code revision
+  `1be7ea7039ada0a0d33ee5cbe699ee49d6847a7f` passed 6/6 desktop and mobile
+  delayed-cash/login/order/action/refresh/logout/switch cases with one overview
+  and zero control geometry delta; hosted acceptance is unverified. During
   a context outage, the outage screen still detects invitations if credential
   onboarding confirms access is ungated.
 

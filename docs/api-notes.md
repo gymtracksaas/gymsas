@@ -451,7 +451,56 @@ The Caisse stream sends `application/x-ndjson` with `private, no-store, no-trans
   query. Projection tables have FORCE RLS, the destructive credential-gate
   policy, SELECT-only grants to `gymtrack_runtime`, and a policy admitting only
   a live Owner or a custom role with `payments.summary.read` at a live site
-  assignment.
+  assignment. Deadline previews use the two-phase preview query only from the
+  dashboard overview; general `GET /membership-deadlines` list routes keep the
+  original query. Direct-login entry count/first organization reuse one visible
+  membership relation, and scope+workspace reuse one selected membership
+  relation.
+
+  **Local evidence (code revision `1be7ea7039ada0a0d33ee5cbe699ee49d6847a7f`).**
+  Controlled disposable PostgreSQL 17.11 captures used identical fixture data
+  and `GYMTRACK_PERF_ANCHOR=2026-12-19T02:30:00Z` (tiny profile: 4 profile
+  payments plus the 7 authorization fixtures = 11 payments, 3 reversals), 100
+  warm attempts per permitted performance actor, 20 concurrency cells at
+  levels 1/2/4/8, and the same final harness on the base production tree
+  (`323bc5e8fa9646224de7400f890cd811a2c10b31` plus harness-only commit
+  `0709533477b5c85f4bb600e51b36ea3e3411965f`). Both captures exited 0 with
+  dashboard and ledger acceptance passing.
+
+  | Warm actor (`n=100`, all complete) | Base wall p50/p95 ms | New wall p50/p95 ms | Wall speedup | Base cash p50/p95 ms | New cash p50/p95 ms | Cash speedup |
+  | --- | --- | --- | --- | --- | --- | --- |
+  | Owner | 403.24 / 422.59 | 214.32 / 252.14 | 1.88× | 202.97 / 212.79 | 39.09 / 43.82 | 5.19× |
+  | Site-restricted summary role | 419.17 / 434.20 | 220.65 / 244.15 | 1.90× | 219.56 / 229.27 | 41.11 / 45.43 | 5.34× |
+  | Summary-only role | 249.92 / 259.91 | 89.29 / 94.07 | 2.80× | 181.25 / 190.14 | 39.69 / 41.86 | 4.57× |
+  | Legacy Manager (deadlines only) | 182.35 / 190.77 | 175.23 / 184.32 | 1.04× | — | — | — |
+  | Second-tenant Owner | 399.63 / 419.30 | 208.59 / 229.90 | 1.92× | 202.25 / 215.73 | 37.79 / 40.98 | 5.35× |
+
+  Foreign-organization denial returned 100/100 expected `403
+  organization_denied` outcomes; no unexpected failures, degraded sections,
+  digest mismatches or recovery failures were recorded. Cold Owner complete
+  latency was 500.48 ms base and 344.60 ms new. The absolute provisional targets
+  are met locally for complete API median (214.32 ms ≤ 391 ms) and p95 (252.14
+  ms < 800 ms), but the controlled 10× target is **not** met: Owner complete
+  median improved 1.88× (cash 5.19×). The largest remaining measured spans are
+  the sequential deadline reads (upcoming p50 55.66 ms, expired 67.70 ms),
+  then workspace/identity resolution and the 39.09 ms cash section; further
+  gains need deadline/workspace round-trip work, not another cash rewrite.
+  Secondary 20-attempt Owner scale checks with 10,000 payments (10,000 members)
+  and 100,000 payments (10,000 members) measured complete p50 447.72→235.97 ms
+  (1.90×) and 478.44→236.35 ms (2.02×), with summary-only 210.49→46.82 ms and
+  277.98→47.10 ms. Owner statement count stayed 8 (total planning across the
+  eight statements fell; the cash projection statement averaged 23.84 ms
+  planning, 3.02 ms execution, 218 shared hits and 0 shared reads vs the legacy
+  summary's 149.93 ms planning, 4.78 ms execution, 802 hits). Register/collect
+  write wall p50/p95 stayed 138.61/152.70 ms → 138.90/150.00 ms. In the
+  write-cost probe, payment/reversal p50 at concurrency 1/2/4/8 was
+  0.61/1.27→0.95/1.61 ms, 0.90/1.70→1.29/2.17 ms, 1.21/2.20→1.50/2.27 ms and
+  1.88/2.94→2.76/3.83 ms with zero errors/deadlocks and no lock wait observed
+  against 5/6 lock-wait samples on the new per-site projection lock at 4/8.
+  Local focused Playwright passed 6/6 dashboard delayed-cash/login/order/action/
+  refresh/logout/switch cases on desktop and mobile with one overview consumed
+  and zero geometry delta; browser latency marks and hosted/DEV acceptance are
+  not claimed and remain unverified.
 - `payments.summary.read` alone is enough for the dashboard cash summary: the
   second `payments_staff_select` branch grants it through a live
   `site_assignments` row for `collected_site_id`, independent of
