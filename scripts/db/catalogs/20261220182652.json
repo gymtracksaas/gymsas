@@ -4418,7 +4418,7 @@
         "name": "dashboard_cash_rebuild_site_timezone",
         "arguments": "",
         "returns": "trigger",
-        "source": "\nDECLARE\n  v_was_ready boolean;\nBEGIN\n  PERFORM pg_catalog.pg_advisory_xact_lock(\n    pg_catalog.hashtextextended(\n      'gymtrack:dashboard_cash:' || NEW.organization_id::text || ':' || NEW.id::text,\n      0\n    )\n  );\n\n  SELECT state.ready\n  INTO v_was_ready\n  FROM app.dashboard_cash_site_state state\n  WHERE state.organization_id = NEW.organization_id\n    AND state.site_id = NEW.id;\n\n  IF NOT COALESCE(v_was_ready, false) THEN\n    RETURN NULL;\n  END IF;\n\n  PERFORM private.rebuild_dashboard_cash_site(NEW.organization_id, NEW.id);\n\n  RETURN NULL;\nEND;\n",
+        "source": "\nDECLARE\n  v_was_ready boolean;\nBEGIN\n  PERFORM pg_catalog.pg_advisory_xact_lock(\n    pg_catalog.hashtextextended(\n      'gymtrack:dashboard_cash:' || NEW.organization_id::text || ':' || NEW.id::text,\n      0\n    )\n  );\n\n  SELECT state.ready\n  INTO v_was_ready\n  FROM app.dashboard_cash_site_state state\n  WHERE state.organization_id = NEW.organization_id\n    AND state.site_id = NEW.id;\n\n  PERFORM private.rebuild_dashboard_cash_site(NEW.organization_id, NEW.id);\n\n  IF NOT COALESCE(v_was_ready, false) THEN\n    UPDATE app.dashboard_cash_site_state state\n    SET ready = false\n    WHERE state.organization_id = NEW.organization_id\n      AND state.site_id = NEW.id;\n  END IF;\n\n  RETURN NULL;\nEND;\n",
         "language": "plpgsql",
         "security_definer": true,
         "configuration": [
@@ -5316,6 +5316,17 @@
         "cmd": "UPDATE",
         "qual": "((actor_auth_user_id = (NULLIF(( SELECT current_setting('gymtrack.auth_user_id'::text, true) AS current_setting), ''::text))::uuid) AND (consumed_at IS NULL))",
         "with_check": "(actor_auth_user_id = (NULLIF(( SELECT current_setting('gymtrack.auth_user_id'::text, true) AS current_setting), ''::text))::uuid)"
+      },
+      {
+        "tablename": "staff_cash_pin_verifiers",
+        "policyname": "credential_gate_business_access",
+        "permissive": "RESTRICTIVE",
+        "roles": [
+          "gymtrack_runtime"
+        ],
+        "cmd": "ALL",
+        "qual": "( SELECT private.credential_gate_allows_business_access() AS credential_gate_allows_business_access)",
+        "with_check": "( SELECT private.credential_gate_allows_business_access() AS credential_gate_allows_business_access)"
       },
       {
         "tablename": "staff_cash_pin_verifiers",

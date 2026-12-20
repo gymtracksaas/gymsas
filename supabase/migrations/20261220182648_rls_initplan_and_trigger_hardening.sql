@@ -109,18 +109,6 @@ ALTER POLICY credential_gate_business_access ON app.customers
   TO gymtrack_runtime
   WITH CHECK ((SELECT private.credential_gate_allows_business_access()));
 
-ALTER POLICY credential_gate_business_access ON app.dashboard_cash_collectors
-  TO gymtrack_runtime
-  WITH CHECK ((SELECT private.credential_gate_allows_business_access()));
-
-ALTER POLICY credential_gate_business_access ON app.dashboard_cash_daily
-  TO gymtrack_runtime
-  WITH CHECK ((SELECT private.credential_gate_allows_business_access()));
-
-ALTER POLICY credential_gate_business_access ON app.dashboard_cash_site_state
-  TO gymtrack_runtime
-  WITH CHECK ((SELECT private.credential_gate_allows_business_access()));
-
 ALTER POLICY credential_gate_business_access ON app.membership_periods
   TO gymtrack_runtime
   WITH CHECK ((SELECT private.credential_gate_allows_business_access()));
@@ -179,40 +167,10 @@ CREATE POLICY credential_gate_business_access ON private.staff_cash_pins
   USING ((SELECT private.credential_gate_allows_business_access()))
   WITH CHECK ((SELECT private.credential_gate_allows_business_access()));
 
-CREATE OR REPLACE FUNCTION private.dashboard_cash_rebuild_site_timezone()
-RETURNS trigger
-LANGUAGE plpgsql
-SECURITY DEFINER
-SET search_path = pg_catalog
-AS $$
-DECLARE
-  v_was_ready boolean;
-BEGIN
-  PERFORM pg_catalog.pg_advisory_xact_lock(
-    pg_catalog.hashtextextended(
-      'gymtrack:dashboard_cash:' || NEW.organization_id::text || ':' || NEW.id::text,
-      0
-    )
-  );
-
-  SELECT state.ready
-  INTO v_was_ready
-  FROM app.dashboard_cash_site_state state
-  WHERE state.organization_id = NEW.organization_id
-    AND state.site_id = NEW.id;
-
-  IF NOT COALESCE(v_was_ready, false) THEN
-    RETURN NULL;
-  END IF;
-
-  PERFORM private.rebuild_dashboard_cash_site(NEW.organization_id, NEW.id);
-
-  RETURN NULL;
-END;
-$$;
-
-REVOKE ALL ON FUNCTION private.dashboard_cash_rebuild_site_timezone()
-  FROM PUBLIC, anon, authenticated, service_role, gymtrack_runtime;
+CREATE POLICY credential_gate_business_access ON private.staff_cash_pin_verifiers
+  AS RESTRICTIVE FOR ALL TO gymtrack_runtime
+  USING ((SELECT private.credential_gate_allows_business_access()))
+  WITH CHECK ((SELECT private.credential_gate_allows_business_access()));
 
 CREATE OR REPLACE FUNCTION private.payment_ledger_first_page(p_organization_id uuid, p_limit integer)
 RETURNS TABLE (
@@ -296,21 +254,5 @@ EXECUTE FUNCTION private.sync_announcement_realtime_channels();
 DROP INDEX IF EXISTS app.memberships_customer_idx;
 DROP INDEX IF EXISTS app.sites_organization_id_idx;
 DROP INDEX IF EXISTS private.credential_delivery_intents_identity_idx;
-
-CREATE INDEX customers_org_lower_first_name_idx
-  ON app.customers (organization_id, lower(first_name) text_pattern_ops);
-
-CREATE INDEX customers_org_lower_last_name_idx
-  ON app.customers (organization_id, lower(last_name) text_pattern_ops);
-
-CREATE INDEX customers_org_lower_phone_idx
-  ON app.customers (organization_id, lower(phone) text_pattern_ops)
-  WHERE phone IS NOT NULL;
-
-CREATE INDEX staff_memberships_org_user_created_idx
-  ON app.staff_memberships (organization_id, auth_user_id, created_at DESC);
-
-CREATE INDEX announcement_sites_org_site_idx
-  ON app.announcement_sites (organization_id, site_id, announcement_id);
 
 COMMIT;
