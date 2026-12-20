@@ -1,4 +1,5 @@
 import {
+  AdminApiError,
   adminApiErrorMessage,
   adminApiErrorStatus,
   getAdminApplicationProvisioning,
@@ -23,6 +24,7 @@ export type ApplicationDetailLoad =
       readonly provisioning: AdminProvisioningState | null;
     }
   | { readonly kind: "missing" }
+  | { readonly kind: "unauthenticated"; readonly code?: string }
   | { readonly kind: "denied"; readonly message: string }
   | { readonly kind: "unavailable"; readonly message: string };
 
@@ -39,7 +41,11 @@ export async function loadApplicationDetail(
   } catch (error) {
     const status = adminApiErrorStatus(error);
     if (status === 404) return { kind: "missing" };
-    if (isAdminSessionFailure(error) || status === 403) {
+    if (isAdminSessionFailure(error)) {
+      const code = error instanceof AdminApiError ? error.code : undefined;
+      return { kind: "unauthenticated", ...(code ? { code } : {}) };
+    }
+    if (status === 403) {
       return { kind: "denied", message: adminApiErrorMessage(error) };
     }
     return { kind: "unavailable", message: adminApiErrorMessage(error) };

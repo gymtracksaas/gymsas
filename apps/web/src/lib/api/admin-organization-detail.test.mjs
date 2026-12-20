@@ -492,6 +492,7 @@ test("the retired invitation page preserves pending details and revoke without o
     if (name === "next/link") return { default: ({ children, ...props }) => React.createElement("a", props, children) };
     if (name === "next/navigation") return { notFound: () => { throw new Error("Unexpected not found"); } };
     if (name === "@/lib/api/admin") return { ...admin, loadAdminOrganizationWorkspace: async () => ({ kind: "loaded", workspace }) };
+    if (name === "@/lib/api/workspace-bootstrap") return { SESSION_INVALIDATED_REAUTH_PATH: "/login?reauth=1" };
     if (name === "./_components/first-owner-data") {
       return { getFirstOwner: async () => ({ status: "not_started", failureCode: null, deliveryStatus: null }) };
     }

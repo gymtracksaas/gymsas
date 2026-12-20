@@ -1,10 +1,7 @@
 import { Pagination } from "@/components/pagination";
 import { workspaceLinkClass } from "@/components/ui/link-styles";
 import { NativeSelect } from "@/components/ui/select";
-import type { MeContextOrganization } from "@/lib/api/me-context";
-import { Suspense } from "react";
 import { LiveFilterForm } from "@/app/dashboard/_components/live-filter-form";
-import { ListRowsSkeleton } from "../_components/loading-skeletons";
 import Link from "next/link";
 
 import { EmptyState } from "@/components/empty-state";
@@ -12,7 +9,7 @@ import { PageHeader } from "@/components/page-header";
 import { Card } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
-import { createCustomerApiRequester, type CustomerApiResult } from "@/lib/api/customer-api";
+import { createCustomerApiRequester } from "@/lib/api/customer-api";
 import { canReadPlans, planReadDeniedMessage, validateMembershipPlanPage, validPlanUuid, type MembershipPlanPage } from "./contracts";
 import { PlanFailure } from "./_components/plan-state";
 import { selectedOrganization } from "@/app/dashboard/_lib/selected-organization";
@@ -69,7 +66,6 @@ export default async function PlansPage({ searchParams }: { searchParams: Promis
     return <PlanFailure failure="forbidden" message={canReadPlans(workspace.organization) ? undefined : planReadDeniedMessage(workspace.organization)} />;
   }
   const { organization } = result;
-  const plans = Promise.resolve(result);
   const canWrite = organization.role === "owner" && organization.status === "active";
 
   return (
@@ -130,9 +126,7 @@ export default async function PlansPage({ searchParams }: { searchParams: Promis
         </LiveFilterForm>
       </Card>
 
-      <Suspense fallback={<ListRowsSkeleton label="Loading plans" />}>
-        <PlanRows plans={plans} organization={organization} offset={offset} q={q} status={status} canWrite={canWrite} />
-      </Suspense>
+      <PlanRows result={result} offset={offset} q={q} status={status} canWrite={canWrite} />
     </WorkspaceShell>
   );
 }
@@ -144,14 +138,7 @@ function planPageHref(organizationId: string, offset: number, q: string, status:
   return `/dashboard/plans?${params.toString()}`;
 }
 
-async function PlanRows({ plans, organization, offset, q, status, canWrite }: { plans: Promise<CustomerApiResult<MembershipPlanPage>>; organization: MeContextOrganization; offset: number; q: string; status: string; canWrite: boolean }) {
-  const result = await plans;
-  if (!result.ok) {
-    if (result.failure === "forbidden") {
-      return <PlanFailure embedded failure="forbidden" message={planReadDeniedMessage(organization)} />;
-    }
-    return <PlanFailure embedded failure={result.failure} />;
-  }
+function PlanRows({ result, offset, q, status, canWrite }: { result: { data: MembershipPlanPage; organizationId: string }; offset: number; q: string; status: string; canWrite: boolean }) {
   if (result.data.items.some((plan) => plan.organizationId.toLowerCase() !== result.organizationId)) {
     return <PlanFailure embedded failure="contract-error" />;
   }

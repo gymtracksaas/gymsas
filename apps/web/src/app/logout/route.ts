@@ -18,40 +18,51 @@ import {
 // signature/expiry per request, which bounds the window.
 async function signOutAndRedirect(request: NextRequest) {
   const cookieStore = await cookies();
-  cookieStore.set(SESSION_REVISION_COOKIE, crypto.randomUUID(), {
-    path: "/", sameSite: "lax", secure: request.nextUrl.protocol === "https:",
-    httpOnly: false,
-  });
+  const revision = crypto.randomUUID();
+  const secure = request.nextUrl.protocol === "https:";
+  const revisionOptions = { path: "/", sameSite: "lax" as const, secure, httpOnly: false };
+  cookieStore.set(SESSION_REVISION_COOKIE, revision, revisionOptions);
   const redirectUrl = logoutRedirectDestination(request.url);
+  const response = NextResponse.redirect(redirectUrl, LOGOUT_REDIRECT_STATUS);
+  response.cookies.set(SESSION_REVISION_COOKIE, revision, revisionOptions);
+
+  const pendingClears = new Map<string, { value: string; options?: Parameters<typeof response.cookies.set>[2] }>();
   const url = process.env.GYMTRACK_SUPABASE_URL?.trim() || process.env.NEXT_PUBLIC_SUPABASE_URL;
   const publishableKey = process.env.NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY;
 
-  if (!url || !publishableKey) {
-    return NextResponse.redirect(
-      redirectUrl,
-      LOGOUT_REDIRECT_STATUS,
-    );
+  if (url && publishableKey) {
+    const supabase = createServerClient(url, publishableKey, {
+      cookies: {
+        getAll() {
+          return cookieStore.getAll();
+        },
+        setAll(cookiesToSet) {
+          cookiesToSet.forEach(({ name, value, options }) => {
+            pendingClears.set(name, { value, options });
+            cookieStore.set(name, value, options);
+          });
+        },
+      },
+    });
+    try {
+      await supabase.auth.signOut();
+    } catch {
+      pendingClears.clear();
+    }
   }
 
-  const supabase = createServerClient(url, publishableKey, {
-    cookies: {
-      getAll() {
-        return cookieStore.getAll();
-      },
-      setAll(cookiesToSet) {
-        cookiesToSet.forEach(({ name, value, options }) => {
-          cookieStore.set(name, value, options);
-        });
-      },
-    },
-  });
+  for (const [name, entry] of pendingClears) {
+    response.cookies.set(name, entry.value, entry.options);
+  }
+  for (const cookie of request.cookies.getAll()) {
+    if (cookie.name.startsWith("sb-") && !pendingClears.has(cookie.name)) {
+      const clearOptions = { path: "/", maxAge: 0, sameSite: "lax" as const, secure };
+      cookieStore.set(cookie.name, "", clearOptions);
+      response.cookies.set(cookie.name, "", clearOptions);
+    }
+  }
 
-  await supabase.auth.signOut();
-
-  return NextResponse.redirect(
-    redirectUrl,
-    LOGOUT_REDIRECT_STATUS,
-  );
+  return response;
 }
 
 export async function GET(request: NextRequest) {

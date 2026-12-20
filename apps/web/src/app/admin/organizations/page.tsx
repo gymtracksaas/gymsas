@@ -1,6 +1,8 @@
 import type { Metadata } from "next";
 import Link from "next/link";
+import { redirect } from "next/navigation";
 
+import { SESSION_INVALIDATED_REAUTH_PATH } from "@/lib/api/workspace-bootstrap";
 import { loadOrganizationDirectory } from "./_components/organization-directory-load.ts";
 import {
   EMPTY_ORGANIZATION_DIRECTORY_FILTERS,
@@ -46,6 +48,9 @@ export default async function OrganizationsPage({
   const load = request
     ? await loadOrganizationDirectory(request)
     : { kind: "unavailable" as const, message: "Invalid directory filters or page. Return to the first page." };
+  if (load.kind === "unauthenticated") {
+    redirect(load.code === "SESSION_INVALIDATED" ? SESSION_INVALIDATED_REAUTH_PATH : "/login");
+  }
 
   return (
     <section>

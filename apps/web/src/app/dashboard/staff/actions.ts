@@ -2,7 +2,7 @@
 
 import { revalidatePath } from "next/cache";
 
-import { requestCustomerApi } from "@/lib/api/customer-api";
+import { createCustomerApiRequester } from "@/lib/api/customer-api";
 import {
   validateCreateStaffOutcome,
   validateStaffAssignmentPreview,
@@ -43,14 +43,13 @@ export async function createStaffAction(_state: CreateStaffState, data: FormData
     return { ...preserved, message: "Enter a name, email, custom role, and valid site selection." };
   }
 
-  const result = await requestCustomerApi<CreateStaffOutcome>({
+  const result = await createCustomerApiRequester().mutate<CreateStaffOutcome>({
     path: "/staff",
     organizationId,
     method: "POST",
     idempotencyKey,
     body: { displayName, email, ...(customRoleId === "cashier" ? { rolePreset: "cashier" } : { customRoleId }), siteIds },
     validateResponse: validateCreateStaffOutcome,
-    authorizeOrganization: (organization) => organization.role === "owner" && organization.status === "active",
   });
   if (!result.ok) {
     if (result.failure === "uncertain-mutation") {
@@ -104,12 +103,11 @@ export async function deactivateStaffAction(
     return { message: "Confirm the deactivation before continuing." };
   }
 
-  const result = await requestCustomerApi<DeactivateStaffOutcome>({
+  const result = await createCustomerApiRequester().mutate<DeactivateStaffOutcome>({
     path: `/staff/${staffMembershipId.toLowerCase()}/deactivate`,
     organizationId,
     method: "POST",
     validateResponse: deactivateStaffResponseValidator(organizationId, staffMembershipId),
-    authorizeOrganization: (organization) => organization.role === "owner",
   });
   if (!result.ok) return { message: staffFailureMessage(result.failure) };
 
@@ -139,13 +137,12 @@ export async function previewAssignmentAction(input: {
   if (!input.organizationId || !input.staffMembershipId || !input.customRoleId) {
     return { ok: false, message: "Select one custom role and any sites before previewing." };
   }
-  const result = await requestCustomerApi<StaffAssignmentPreview>({
+  const result = await createCustomerApiRequester().mutate<StaffAssignmentPreview>({
     path: `/staff/${encodeURIComponent(input.staffMembershipId)}/assignment-edits`,
     organizationId: input.organizationId,
     method: "POST",
     body: { customRoleId: input.customRoleId, siteIds: input.siteIds },
     validateResponse: validateStaffAssignmentPreview,
-    authorizeOrganization: (organization) => organization.role === "owner" && organization.status === "active",
   });
   if (!result.ok) {
     return { ok: false, message: staffFailureMessage(result.failure) };
@@ -165,13 +162,12 @@ export async function confirmAssignmentAction(input: {
   staffMembershipId: string;
   intent: string;
 }): Promise<AssignmentConfirmResult> {
-  const result = await requestCustomerApi<UpdateStaffAssignmentOutcome>({
+  const result = await createCustomerApiRequester().mutate<UpdateStaffAssignmentOutcome>({
     path: `/staff/${encodeURIComponent(input.staffMembershipId)}/assignment-edits/confirm`,
     organizationId: input.organizationId,
     method: "POST",
     body: { intent: input.intent },
     validateResponse: updateStaffAssignmentResponseValidator(input.organizationId, input.staffMembershipId),
-    authorizeOrganization: (organization) => organization.role === "owner" && organization.status === "active",
   });
   if (!result.ok) {
     if (result.failure === "uncertain-mutation") {

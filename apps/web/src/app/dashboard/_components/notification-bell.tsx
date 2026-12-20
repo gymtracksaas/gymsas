@@ -31,6 +31,8 @@ export function useNotifications(workspace: WorkspaceProjection | null) {
   const synced = useRef<Synced | null>(null);
   const expiry = useRef<{ context: string; at: number } | null>(null);
   const countRequest = useRef<{ context: string; pending: Promise<Count> } | null>(null);
+  const requestedRef = useRef(false);
+  const triggerRefreshRef = useRef<((immediate?: boolean) => void) | null>(null);
   const seed = workspace?.announcementSummary;
   const seedKey = seed === undefined ? undefined : JSON.stringify([context, seed]);
   const [seenSeed, setSeenSeed] = useState(seedKey);
@@ -38,6 +40,9 @@ export function useNotifications(workspace: WorkspaceProjection | null) {
   const initialSummary = useEffectEvent(() => ({ key: seedKey, summary: seed }));
   const active = invalidated !== context && seed !== null;
   const requested = active && opened === context;
+  useEffect(() => {
+    requestedRef.current = requested;
+  }, [requested]);
   if (seedKey !== seenSeed) {
     setSeenSeed(seedKey);
     if (seed) {
@@ -58,6 +63,8 @@ export function useNotifications(workspace: WorkspaceProjection | null) {
     let generation = 0;
     let timer: number | undefined;
     let delivery: AnnouncementDelivery = "degraded";
+    let hasConnected = false;
+    let wasDegradedAfterConnect = false;
 
     function clearTimer() {
       window.clearTimeout(timer);
@@ -129,7 +136,7 @@ export function useNotifications(workspace: WorkspaceProjection | null) {
       if (!usable() || !authorized()) return;
       markLapsed();
       const token = ++generation;
-      if (requested) {
+      if (requestedRef.current) {
         const feed = await loadNotifications(id, revision).catch(() => null);
         if (!current(token)) return;
         if (feed === undefined) {
@@ -192,7 +199,15 @@ export function useNotifications(workspace: WorkspaceProjection | null) {
     function onDelivery(next: AnnouncementDelivery, connectedAt: number | null) {
       delivery = next;
       const last = synced.current?.context === context ? synced.current : null;
-      if (next === "live" && connectedAt !== null && (!last || last.at < connectedAt)) {
+      if (next === "degraded") {
+        if (hasConnected) wasDegradedAfterConnect = true;
+        arm();
+        return;
+      }
+      const reconnected = wasDegradedAfterConnect;
+      hasConnected = true;
+      wasDegradedAfterConnect = false;
+      if (connectedAt !== null && reconnected && (!last || last.at < connectedAt)) {
         invalidate();
         return;
       }
@@ -203,23 +218,29 @@ export function useNotifications(workspace: WorkspaceProjection | null) {
       cancel();
       if (!usable() || !authorized()) return;
       markLapsed();
-      arm(requested || (synced.current?.context === context && synced.current.failed));
+      arm(requestedRef.current || (synced.current?.context === context && synced.current.failed));
     }
 
     const initial = initialSummary();
-    if (!requested && initial.summary && initial.key !== seeded.current) {
+    if (!requestedRef.current && initial.summary && initial.key !== seeded.current) {
       seeded.current = initial.key;
       const { receivedAt, expiresAt } = announcementSchedule(initial.summary, Date.now());
       synced.current = { context, at: receivedAt, failed: false };
       expiry.current = expiresAt === null ? null : { context, at: expiresAt };
     }
+    triggerRefreshRef.current = (immediate = true) => {
+      cancel();
+      if (!usable() || !authorized()) return;
+      arm(immediate);
+    };
     const stopSession = observeSessionRevision(authorized);
     const stopChanges = subscribeAnnouncementChanges(id, restart);
     const stopRealtime = subscribeAnnouncementRealtime(id, revision, invalidate, onDelivery);
     document.addEventListener("visibilitychange", resume);
     window.addEventListener(WORKSPACE_RESUMED_EVENT, resume);
-    if (usable()) arm(requested);
+    if (usable()) arm(requestedRef.current);
     return () => {
+      triggerRefreshRef.current = null;
       cancel();
       stopSession();
       stopChanges();
@@ -227,7 +248,13 @@ export function useNotifications(workspace: WorkspaceProjection | null) {
       document.removeEventListener("visibilitychange", resume);
       window.removeEventListener(WORKSPACE_RESUMED_EVENT, resume);
     };
-  }, [organizationId, revision, context, active, requested, attempt, seedKey]);
+  }, [organizationId, revision, context, active, seedKey]);
+
+  useEffect(() => {
+    if (!organizationId || !active) return;
+    if (!requested && attempt === 0) return;
+    triggerRefreshRef.current?.(true);
+  }, [organizationId, revision, context, active, requested, attempt]);
 
   const current = active && result?.context === context ? result : undefined;
   const summary = current ? current.summary : active ? seed : undefined;

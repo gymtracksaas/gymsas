@@ -17,6 +17,8 @@ import { captureRenewalAttempt, type RenewalAttempt } from "./renewal-attempt";
 import { formatMad, formatSiteDate, formatSiteDateTime, MOROCCO_TIME_ZONE } from "@/lib/format";
 import { membershipWindow } from "./receipt";
 import { ReceiptSummaryCard } from "./receipt-summary";
+import { currentSessionRevision } from "@/lib/auth/session-revision";
+import { markDashboardDataChanged } from "@/lib/view-data/route-freshness";
 
 type Loaded<F extends (...args: never[]) => Promise<unknown>> =
   Extract<Awaited<ReturnType<F>>, { ok: true }> extends { data: infer T } ? T : never;
@@ -107,11 +109,12 @@ export default function CheckoutDialog({ capabilities, task, dismiss, onCloseAut
   }
 
   function handleFailure(fields: CheckoutMutationFields, result: { code?: string; failure?: string; message: string; uncertain?: true }) {
-    if (task.kind !== "code" && (result.uncertain || lockedFields)) {
+    if (task.kind !== "code" && result.uncertain) {
       setLockedFields(fields);
       setNotice(dialogCopy.uncertain);
       return;
     }
+    setLockedFields(null);
     const kind = cashRecovery(result);
     setRecovery(kind);
     if (!kind) return setNotice(result.message);
@@ -198,6 +201,7 @@ export default function CheckoutDialog({ capabilities, task, dismiss, onCloseAut
         } else { return; }
         setLockedFields(null);
         setDone(true);
+        markDashboardDataChanged({ sessionRevision: currentSessionRevision(), organizationId: org });
         router.refresh();
       } catch {
         setLockedFields(fields);

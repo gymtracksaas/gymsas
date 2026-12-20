@@ -2,8 +2,8 @@ import { Pagination } from "@/components/pagination";
 import { Badge } from "@/components/ui/badge";
 import { Table } from "@/components/ui/table";
 import { NativeSelect } from "@/components/ui/select";
-import { Suspense } from "react";
 import { createCustomerApiRequester } from "@/lib/api/customer-api";
+import { SESSION_INVALIDATED_REAUTH_PATH } from "@/lib/api/workspace-bootstrap";
 import Link from "next/link";
 import { redirect } from "next/navigation";
 import { ActionLink } from "@/components/actions";
@@ -14,7 +14,6 @@ import { Card } from "@/components/ui/card";
 import { formatSiteDate } from "@/lib/format";
 import { WorkspaceScopeClear } from "../_components/dashboard-shell";
 import { LiveFilterForm } from "../_components/live-filter-form";
-import { ListRowsSkeleton } from "../_components/loading-skeletons";
 import { WorkspaceShell } from "../_components/workspace-shell";
 import { selectedOrganization } from "@/app/dashboard/_lib/selected-organization";
 import { validUuid } from "../members/contracts";
@@ -45,12 +44,13 @@ export default async function DeadlinesPage({ searchParams }: { searchParams: Pr
   if (filters.siteId && !validUuid(filters.siteId)) return <Unavailable />;
   const result = await listDeadlines(selectedId, filters, offset, DEADLINE_PAGE_SIZE, request);
   if (!result.ok) {
-    if (result.failure === "unauthenticated") redirect("/login");
+    if (result.failure === "unauthenticated") {
+      redirect(result.code === "SESSION_INVALIDATED" ? SESSION_INVALIDATED_REAUTH_PATH : "/login");
+    }
     return <Unavailable denied={result.failure === "forbidden"} />;
   }
   const organization = result.organization;
   const organizationId = organization.id;
-  const deadlineList = Promise.resolve(result);
 
   const exportHref = deadlineExportHref(organizationId, filters);
   const canOperate = canCollectCash(organization) || canReadCashReceipts(organization) || canRenewWithCollect(organization);
@@ -84,20 +84,18 @@ export default async function DeadlinesPage({ searchParams }: { searchParams: Pr
           </label>
         </LiveFilterForm>
 
-      <Suspense fallback={<ListRowsSkeleton label="Chargement des échéances" table />}>
-        <DeadlineRows list={deadlineList} organizationId={organizationId} filters={filters} offset={offset} canOperate={canOperate} reminderKind={reminderKind} />
-      </Suspense>
+      <DeadlineRows result={result} organizationId={organizationId} filters={filters} offset={offset} canOperate={canOperate} reminderKind={reminderKind} />
       </section>
       </CheckoutWorkspace>
     </WorkspaceShell>
   );
 }
 
-function Unavailable({ embedded = false, denied = false }: { embedded?: boolean; denied?: boolean }) {
+function Unavailable({ denied = false }: { denied?: boolean }) {
   return (
     <>
       <WorkspaceScopeClear />
-      <AppScreen lang="fr-MA" embedded={embedded} eyebrow="Gymtrack · Espace de travail" title={denied ? "Accès refusé" : "Échéances indisponibles"}
+      <AppScreen lang="fr-MA" eyebrow="Gymtrack · Espace de travail" title={denied ? "Accès refusé" : "Échéances indisponibles"}
         lead={denied ? "Vérifiez que vous êtes propriétaire de cette organisation et que le site lui appartient." : "Vérifiez les filtres ou réessayez depuis le tableau de bord."}
         width="wide">
         <ActionLink emphasis="primary" href="/dashboard">Retour au tableau de bord</ActionLink>
@@ -106,12 +104,7 @@ function Unavailable({ embedded = false, denied = false }: { embedded?: boolean;
   );
 }
 
-async function DeadlineRows({ list, organizationId, filters, offset, canOperate, reminderKind }: { list: ReturnType<typeof listDeadlines>; organizationId: string; filters: NonNullable<ReturnType<typeof deadlineFilters>>; offset: number; canOperate: boolean; reminderKind: "expired" | "overdue" | "expiring" }) {
-    const result = await list;
-    if (!result.ok) {
-      if (result.failure === "unauthenticated") redirect("/login");
-      return <Unavailable embedded denied={result.failure === "forbidden"} />;
-    }
+function DeadlineRows({ result, organizationId, filters, offset, canOperate, reminderKind }: { result: Extract<Awaited<ReturnType<typeof listDeadlines>>, { ok: true }>; organizationId: string; filters: NonNullable<ReturnType<typeof deadlineFilters>>; offset: number; canOperate: boolean; reminderKind: "expired" | "overdue" | "expiring" }) {
     const { data } = result;
   return <>
       {data.items.length ? (

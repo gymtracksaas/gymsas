@@ -1,8 +1,9 @@
 import { cache, Suspense } from "react";
 
 import Link from "next/link";
-import { notFound } from "next/navigation";
+import { notFound, redirect } from "next/navigation";
 
+import { SESSION_INVALIDATED_REAUTH_PATH } from "@/lib/api/workspace-bootstrap";
 import {
   adminLifecycleCommands,
   canRequestAdminActivation,
@@ -128,6 +129,9 @@ export default async function OrganizationDetailPage({
   const { organizationId } = await params;
   const state = await loadWorkspace(organizationId);
 
+  if (state.kind === "unauthenticated") {
+    redirect(state.code === "SESSION_INVALIDATED" ? SESSION_INVALIDATED_REAUTH_PATH : "/login");
+  }
   if (state.kind === "not_found") notFound();
   if (state.kind === "unavailable") {
     return <UnavailableState message={state.message} />;

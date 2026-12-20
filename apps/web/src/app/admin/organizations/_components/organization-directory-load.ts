@@ -14,12 +14,12 @@ import type {
 
 export async function loadOrganizationDirectory(
   { page, query, status }: OrganizationDirectoryRequest,
-): Promise<OrganizationDirectoryLoad> {
+): Promise<OrganizationDirectoryLoad | { readonly kind: "unauthenticated"; readonly code?: string }> {
   const state = await loadAdminOrganizationOverviews({}, page, {
     query,
     status: status === "all" ? undefined : status,
   });
-  if (state.kind === "unavailable") return state;
+  if (state.kind === "unauthenticated" || state.kind === "unavailable") return state;
   return { kind: "loaded", rows: state.overviews.map(toOrganizationDirectoryRow), page: state.page, hasMore: state.hasMore };
 }
 

@@ -16,8 +16,9 @@ test("live delivery schedules nothing without an expiry and wakes only at the ex
   assert.equal(nextAnnouncementRefreshAt({ now, synced, expiresAt: now + 3_600_000, live: true }), now + 3_600_000);
 });
 
-test("degraded delivery keeps the 60 second freshness poll and an earlier expiry", () => {
+test("degraded delivery uses the poll interval and an earlier expiry", () => {
   const synced = { at: now, failed: false };
+  assert.equal(ANNOUNCEMENT_POLL_INTERVAL_MS, 180_000);
   assert.equal(nextAnnouncementRefreshAt({ now, synced, expiresAt: null, live: false }), now + ANNOUNCEMENT_POLL_INTERVAL_MS);
   assert.equal(nextAnnouncementRefreshAt({ now, synced, expiresAt: now + 5_000, live: false }), now + 5_000);
   assert.equal(nextAnnouncementRefreshAt({ now, synced, expiresAt: now + 600_000, live: false }), now + ANNOUNCEMENT_POLL_INTERVAL_MS);

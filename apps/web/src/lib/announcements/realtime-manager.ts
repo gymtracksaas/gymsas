@@ -25,7 +25,7 @@ type Subscription = {
 
 export type RealtimeDeps = {
   enabled: () => boolean;
-  getClient: () => SupabaseClient | null;
+  getClient: () => SupabaseClient | null | Promise<SupabaseClient | null>;
   getSessionRevision: () => string | null;
   observeRevision: (onChange: () => void) => () => void;
   now: () => number;
@@ -48,6 +48,23 @@ function subscriptionKey(organizationId: string, sessionRevision: string | null)
 export function createAnnouncementRealtimeManager(deps: RealtimeDeps) {
   const subscriptions = new Map<string, Subscription>();
   let stopObservingRevision: (() => void) | null = null;
+  let loadedClient: SupabaseClient | null = null;
+  let authClient: SupabaseClient | null = null;
+  let stopAuthListener: (() => void) | null = null;
+
+  function ensureAuthListener(supabase: SupabaseClient) {
+    if (authClient === supabase && stopAuthListener) return;
+    stopAuthListener?.();
+    stopAuthListener = null;
+    authClient = supabase;
+    if (typeof supabase.auth.onAuthStateChange !== "function") return;
+    const { data } = supabase.auth.onAuthStateChange((event, session) => {
+      if ((event === "TOKEN_REFRESHED" || event === "SIGNED_IN") && session?.access_token) {
+        void supabase.realtime.setAuth(session.access_token).catch(() => {});
+      }
+    });
+    stopAuthListener = () => data.subscription.unsubscribe();
+  }
 
   function ensureRevisionObserver() {
     if (stopObservingRevision) return;
@@ -57,9 +74,16 @@ export function createAnnouncementRealtimeManager(deps: RealtimeDeps) {
   }
 
   function stopObserverIfIdle() {
-    if (subscriptions.size === 0 && stopObservingRevision) {
-      stopObservingRevision();
-      stopObservingRevision = null;
+    if (subscriptions.size === 0) {
+      if (stopObservingRevision) {
+        stopObservingRevision();
+        stopObservingRevision = null;
+      }
+      if (stopAuthListener) {
+        stopAuthListener();
+        stopAuthListener = null;
+        authClient = null;
+      }
     }
   }
 
@@ -77,7 +101,7 @@ export function createAnnouncementRealtimeManager(deps: RealtimeDeps) {
     subscriptions.delete(subscription.key);
     const channel = subscription.channel;
     subscription.channel = null;
-    if (channel) void deps.getClient()?.removeChannel(channel);
+    if (channel) void loadedClient?.removeChannel(channel);
     stopObserverIfIdle();
   }
 
@@ -112,18 +136,24 @@ export function createAnnouncementRealtimeManager(deps: RealtimeDeps) {
   }
 
   async function connect(subscription: Subscription, supabase: SupabaseClient) {
+    loadedClient = supabase;
+    ensureAuthListener(supabase);
     const { data } = await supabase.auth.getSession().catch(() => ({ data: { session: null } }));
     const token = data.session?.access_token;
     const userId = data.session?.user?.id;
     if (!revisionValid(subscription)) return;
     if (!token || !userId) {
       broadcast(subscription, "degraded");
+      release(subscription);
       return;
     }
     try {
       await supabase.realtime.setAuth(token);
     } catch {
-      if (revisionValid(subscription)) broadcast(subscription, "degraded");
+      if (revisionValid(subscription)) {
+        broadcast(subscription, "degraded");
+        release(subscription);
+      }
       return;
     }
     if (!revisionValid(subscription)) return;
@@ -141,7 +171,37 @@ export function createAnnouncementRealtimeManager(deps: RealtimeDeps) {
           return;
         }
         if (subscription.delivery !== "degraded") broadcast(subscription, "degraded");
+        if (status === "CLOSED" || status === "CHANNEL_ERROR" || status === "TIMED_OUT") {
+          release(subscription);
+        }
       });
+  }
+
+  function resolveAndConnect(subscription: Subscription) {
+    const candidate = deps.getClient();
+    if (candidate instanceof Promise) {
+      void candidate.then((supabase) => {
+        if (!revisionValid(subscription)) return;
+        if (!supabase) {
+          broadcast(subscription, "degraded");
+          release(subscription);
+          return;
+        }
+        void connect(subscription, supabase);
+      }).catch(() => {
+        if (revisionValid(subscription)) {
+          broadcast(subscription, "degraded");
+          release(subscription);
+        }
+      });
+      return;
+    }
+    if (!candidate) {
+      broadcast(subscription, "degraded");
+      release(subscription);
+      return;
+    }
+    void connect(subscription, candidate);
   }
 
   function subscribe(
@@ -152,19 +212,16 @@ export function createAnnouncementRealtimeManager(deps: RealtimeDeps) {
   ) {
     const activeRevision = deps.getSessionRevision();
     pruneForeignSessions(activeRevision);
-    if (activeRevision !== sessionRevision) {
-      statusListener("degraded", null);
-      return () => {};
-    }
-    const supabase = deps.enabled() ? deps.getClient() : null;
-    if (!supabase) {
+    if (activeRevision !== sessionRevision || !deps.enabled()) {
       statusListener("degraded", null);
       return () => {};
     }
     ensureRevisionObserver();
     const key = subscriptionKey(organizationId, sessionRevision);
     let subscription = subscriptions.get(key);
+    let created = false;
     if (!subscription) {
+      created = true;
       subscription = {
         key,
         organizationId: organizationId.toLowerCase(),
@@ -179,7 +236,6 @@ export function createAnnouncementRealtimeManager(deps: RealtimeDeps) {
         releasing: undefined,
       };
       subscriptions.set(key, subscription);
-      void connect(subscription, supabase);
     }
     const current = subscription;
     if (current.releasing !== undefined) {
@@ -197,6 +253,7 @@ export function createAnnouncementRealtimeManager(deps: RealtimeDeps) {
     };
     current.listeners.add(listener);
     statusListener(current.delivery, current.connectedAt);
+    if (created) resolveAndConnect(current);
     return () => {
       if (!active) return;
       active = false;

@@ -1,4 +1,4 @@
-export const ANNOUNCEMENT_POLL_INTERVAL_MS = 60_000;
+export const ANNOUNCEMENT_POLL_INTERVAL_MS = 180_000;
 
 export type AnnouncementSyncState = { at: number; failed: boolean } | null;
 

@@ -52,7 +52,7 @@ export default function BookDemoPage() {
             <Link className={NAV_LINK} href="/">
               Accueil
             </Link>
-            <Link className={NAV_LINK} href="/login">
+            <Link className={NAV_LINK} href="/login" prefetch={false}>
               Se connecter
             </Link>
           </nav>
@@ -103,7 +103,7 @@ export default function BookDemoPage() {
             <Link className={NAV_LINK} href="/">
               Retour à l’accueil
             </Link>
-            <Link className={NAV_LINK} href="/login">
+            <Link className={NAV_LINK} href="/login" prefetch={false}>
               Se connecter
             </Link>
           </div>

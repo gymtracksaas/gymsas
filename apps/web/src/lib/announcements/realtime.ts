@@ -2,7 +2,6 @@
 
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { currentSessionRevision, observeSessionRevision } from "@/lib/auth/session-revision";
-import { createBrowserSupabaseClient } from "@/lib/supabase/client";
 import { createAnnouncementRealtimeManager, type AnnouncementDelivery, type StatusListener } from "./realtime-manager.ts";
 
 export type { AnnouncementDelivery };
@@ -12,15 +11,23 @@ const INVALIDATION_COALESCE_MS = 250;
 const RELEASE_GRACE_MS = 1_000;
 
 let client: SupabaseClient | null | undefined;
+let loading: Promise<SupabaseClient | null> | null = null;
 
-function browserClient() {
+async function browserClient(): Promise<SupabaseClient | null> {
   if (client !== undefined) return client;
-  try {
-    client = createBrowserSupabaseClient();
-  } catch {
-    client = null;
-  }
-  return client;
+  loading ??= import("@/lib/supabase/client")
+    .then(({ createBrowserSupabaseClient }) => {
+      client = createBrowserSupabaseClient();
+      return client;
+    })
+    .catch(() => {
+      client = null;
+      return null;
+    })
+    .finally(() => {
+      loading = null;
+    });
+  return loading;
 }
 
 const defaultManager = createAnnouncementRealtimeManager({

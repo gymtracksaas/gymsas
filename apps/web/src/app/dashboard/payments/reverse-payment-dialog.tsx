@@ -8,6 +8,8 @@ import { Input } from "@/components/ui/input";
 import { CodeButton } from "../deadlines/checkout-triggers";
 import { useCheckoutWorkspace } from "../deadlines/checkout-workspace";
 import { formatMad } from "@/lib/format";
+import { currentSessionRevision } from "@/lib/auth/session-revision";
+import { markDashboardDataChanged } from "@/lib/view-data/route-freshness";
 import { initialReverseDialogState, reverseDialogOpenToggled, reversalDisplayNotice, reversalPinDemandResolved, reversalPinSetupNeeded, reverseDialogPinShown, submitReversal, type ReverseDialogState } from "./reverse-dialog-flow";
 
 import type { ReversalSelection } from "./reverse-dialog";
@@ -45,6 +47,7 @@ export default function ReversePaymentDialog({ organizationId, paymentId, amount
     const data = new FormData(event.currentTarget);
     const reason = String(data.get("reason") ?? "");
     const pin = pinShown ? String(data.get("pin") ?? "") : null;
+    event.currentTarget.querySelectorAll<HTMLInputElement>('input[type="password"]').forEach(input => { input.value = ""; });
     startTransition(async () => {
       const outcome = await submitReversal({ organizationId, paymentId, key, reason, pin, cashPinRequired, lockedAttempt: attempt });
       setState(current => ({
@@ -55,7 +58,10 @@ export default function ReversePaymentDialog({ organizationId, paymentId, amount
         pinDemanded: current.pinDemanded || (outcome.kind === "refused" && outcome.pinDemanded),
         pinDemandVersion: outcome.kind === "refused" && outcome.pinDemanded ? codeSavedVersion : current.pinDemandVersion,
       }));
-      if (outcome.kind === "recorded") router.refresh();
+      if (outcome.kind === "recorded") {
+        markDashboardDataChanged({ sessionRevision: currentSessionRevision(), organizationId });
+        router.refresh();
+      }
     });
   }
 

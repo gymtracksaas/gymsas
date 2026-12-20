@@ -4,6 +4,7 @@ type JwksSnapshot = { status: number; statusText: string; headers: [string, stri
 
 const JWKS_PATH = "/.well-known/jwks.json";
 const JOIN_WINDOW_MS = 5_000;
+const JWKS_TIMEOUT_MS = 5_000;
 const NULL_BODY_STATUS = new Set([101, 204, 205, 304]);
 const pending = new Map<string, Promise<JwksSnapshot>>();
 const jwksFetches = channel("gymtrack.web.auth");
@@ -40,7 +41,7 @@ export const coalescedJwksFetch: typeof fetch = async (input, init) => {
   const issuer = new URL(key).origin;
   const started = performance.now();
   const inFlight = pending.get(key);
-  const read = inFlight ?? share(key, fetch(input, init).then(snapshot));
+  const read = inFlight ?? share(key, fetch(input, { ...init, signal: AbortSignal.timeout(JWKS_TIMEOUT_MS) }).then(snapshot));
   try {
     const result = await read;
     report(issuer, inFlight !== undefined, "ok", performance.now() - started);

@@ -8,7 +8,7 @@ import { FormCancelLink, FormDialogBody } from "@/app/dashboard/_components/dash
 import { actionClass } from "@/components/actions";
 import { EmptyState } from "@/components/empty-state";
 import { createCustomerApiRequester, type CustomerApiRequester } from "@/lib/api/customer-api";
-import type { MeContextOrganization } from "@/lib/api/me-context";
+import type { MeContextOrganization, SelectedWorkspace } from "@/lib/api/me-context";
 import { WorkspaceShell } from "../../_components/workspace-shell";
 import { MembershipFailure } from "../_components/membership-state";
 import { MembershipMemberSearch } from "../_components/member-combobox";
@@ -48,12 +48,13 @@ export async function NewMembershipScreen({ searchParams, inDialog = false }: { 
  * Page chrome for the creation screen. Rendered only after the caller has a
  * verified organization from live context; presentation only.
  */
-function CreationWorkspace({ organization, organizationId, children, inDialog }: {
-  organization: MeContextOrganization; organizationId: string; children: ReactNode; inDialog: boolean;
+function CreationWorkspace({ organization, workspace, organizationId, children, inDialog }: {
+  organization: MeContextOrganization; workspace?: SelectedWorkspace; organizationId: string; children: ReactNode; inDialog: boolean;
 }) {
   const FormWorkspace = inDialog ? FormDialogBody : WorkspaceShell;
   return <FormWorkspace
     organization={organization}
+    workspace={workspace}
     trail={[{ label: "Memberships", href: workspaceHref("/dashboard/memberships", organizationId) }, { label: "Create membership" }]}
   >
     <section aria-labelledby="membership-creation-heading" className="flex flex-col gap-3">
@@ -71,26 +72,36 @@ async function StandardCreation({ organizationId, filters, inDialog, request }: 
     validateResponse: (value) => validatePlanPage(value, { limit: LIMIT, offset: 0 }),
   });
   let contextOrganization: MeContextOrganization;
-  if (plansResult.ok) contextOrganization = plansResult.organization;
+  let workspace: SelectedWorkspace | undefined;
+  if (plansResult.ok) {
+    contextOrganization = plansResult.organization;
+    workspace = plansResult.workspace;
+  }
   else if (plansResult.failure !== "forbidden") return <MembershipFailure failure={plansResult.failure} />;
   else {
     const context = await request.getContext();
     if (!context.ok) {
-      return <MembershipFailure failure={context.reason === "unauthenticated" ? "unauthenticated" : context.reason === "forbidden" ? "forbidden" : "unavailable"} />;
+      return <MembershipFailure failure={context.reason === "unauthenticated" ? "unauthenticated" : context.reason === "forbidden" ? "forbidden" : "unavailable"} code={context.code} />;
     }
     const found = context.context.organizations.find((item) => item.id.toLowerCase() === organizationId);
     if (!found) return <MembershipFailure failure="forbidden" />;
     contextOrganization = found;
+    workspace = {
+      user: context.context.user,
+      organization: found,
+      organizationCount: context.context.organizations.length,
+      platformAdmin: context.context.platformAdmin,
+    };
   }
   if (!canCreateMembership(contextOrganization)) {
-    return <CreationWorkspace inDialog={inDialog} organization={contextOrganization} organizationId={organizationId}><p className="rounded-lg border border-warning-border bg-warning/40 p-4 text-sm text-warning-foreground">{contextOrganization.status !== "active" ? `This organization is read-only while it is in the ${contextOrganization.status} state.` : contextOrganization.role === "custom" ? "This role does not include membership creation." : "No active authorized site is available for membership creation."}</p></CreationWorkspace>;
+    return <CreationWorkspace inDialog={inDialog} organization={contextOrganization} workspace={workspace} organizationId={organizationId}><p className="rounded-lg border border-warning-border bg-warning/40 p-4 text-sm text-warning-foreground">{contextOrganization.status !== "active" ? `This organization is read-only while it is in the ${contextOrganization.status} state.` : contextOrganization.role === "custom" ? "This role does not include membership creation." : "No active authorized site is available for membership creation."}</p></CreationWorkspace>;
   }
   if (!plansResult.ok) return <MembershipFailure failure={plansResult.failure} />;
   const wrongPlans = plansResult.data.items.some((item) => item.organizationId.toLowerCase() !== organizationId || !item.isActive);
   if (wrongPlans) return <MembershipFailure failure="contract-error" />;
   const organization = plansResult.organization;
-  if (organization.status !== "active") return <CreationWorkspace inDialog={inDialog} organization={organization} organizationId={organizationId}><p className="rounded-lg border border-warning-border bg-warning/40 p-4 text-sm text-warning-foreground">This organization is read-only while it is in the {organization.status} state.</p></CreationWorkspace>;
-  return <CreationWorkspace inDialog={inDialog} organization={organization} organizationId={organizationId}>
+  if (organization.status !== "active") return <CreationWorkspace inDialog={inDialog} organization={organization} workspace={workspace} organizationId={organizationId}><p className="rounded-lg border border-warning-border bg-warning/40 p-4 text-sm text-warning-foreground">This organization is read-only while it is in the {organization.status} state.</p></CreationWorkspace>;
+  return <CreationWorkspace inDialog={inDialog} organization={organization} workspace={workspace} organizationId={organizationId}>
     <ChoiceFilters organization={organization} filters={filters} inDialog={inDialog} />
     <MembershipMemberSearch key={`${organization.id}:${filters.siteId}`} initialQuery={filters.memberQ}>
       <CreationForm organization={organization} filters={filters} plans={plansResult.data.items} />
