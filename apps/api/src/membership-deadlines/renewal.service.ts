@@ -1,6 +1,6 @@
 import { CredentialGateReadException, CredentialGateService } from '../auth/credential-gate.service.js';
 import { deferredInput, readCustomerScope } from '../customer-domain/scope/customer-scope.js';
-import { HttpException, Injectable } from '@nestjs/common';
+import { Injectable } from '@nestjs/common';
 import { and, asc, eq, gte, lte, ne } from 'drizzle-orm';
 import type { AuthenticatedUser } from '../auth/auth-user.js';
 import { RbacRolloutState } from '../authorization/rbac-rollout.js';
@@ -138,7 +138,7 @@ export class RenewalService {
         });
       }, budget);
     } catch (error) {
-      if (error instanceof CredentialGateReadException) throw new HttpException(error.getResponse(), error.getStatus());
+      if (error instanceof CredentialGateReadException) throw error;
       throw translateCustomerDatabaseError(error);
     }
   }

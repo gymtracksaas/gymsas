@@ -161,6 +161,7 @@ describe('withAllowedIdentityRead', () => {
       [new ReadRequestCancelled(), 'read_cancelled'],
       [new ReadDeadlineExceeded(), 'read_deadline_exceeded'],
       [Object.assign(new Error('pool timeout'), { code: 'ETIMEDOUT' }), 'read_timeout'],
+      [Object.assign(new Error('canceling statement due to statement timeout'), { code: '57014' }), 'read_timeout'],
     ];
     for (const [failure, expectedCategory] of cases) {
       const gate = serviceWithRows([]);

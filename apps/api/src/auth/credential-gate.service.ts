@@ -168,11 +168,12 @@ export function classifyCredentialGateFailure(error: unknown): CredentialGateFai
   if (error instanceof CredentialGateReadException && error.failureCategory) {
     return error.failureCategory;
   }
-  for (let depth = 0; depth < 8 && error instanceof Error; depth += 1) {
-    if (error instanceof ReadRequestCancelled) return 'read_cancelled';
-    if (error instanceof ReadDeadlineExceeded) return 'read_deadline_exceeded';
-    if ('code' in error && error.code === 'ETIMEDOUT') return 'read_timeout';
-    error = error.cause;
+  let current: unknown = error;
+  for (let depth = 0; depth < 8 && current instanceof Error; depth += 1) {
+    if (current instanceof ReadRequestCancelled) return 'read_cancelled';
+    if (current instanceof ReadDeadlineExceeded) return 'read_deadline_exceeded';
+    if ('code' in current && current.code === 'ETIMEDOUT') return 'read_timeout';
+    current = current.cause;
   }
   if (isDatabaseTimeout(error)) return 'read_timeout';
   return 'credential_gate_unavailable';

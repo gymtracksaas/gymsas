@@ -1,4 +1,4 @@
-import { HttpException, Injectable } from '@nestjs/common';
+import { Injectable } from '@nestjs/common';
 import { and, asc, desc, eq, gt, isNull, lt, lte, ne, sql } from 'drizzle-orm';
 import type { AuthenticatedUser } from '../auth/auth-user.js';
 import { CredentialGateReadException, CredentialGateService } from '../auth/credential-gate.service.js';
@@ -292,7 +292,7 @@ export class MembershipDeadlinesService {
         return this.readPage(tx, scope, filters, page);
       }, budget);
     } catch (error) {
-      if (error instanceof CredentialGateReadException) throw new HttpException(error.getResponse(), error.getStatus());
+      if (error instanceof CredentialGateReadException) throw error;
       throw translateCustomerDatabaseError(error);
     }
   }
@@ -354,7 +354,7 @@ export class MembershipDeadlinesService {
         });
       }, budget, undefined, 'heavy');
     } catch (error) {
-      if (error instanceof CredentialGateReadException) throw new HttpException(error.getResponse(), error.getStatus());
+      if (error instanceof CredentialGateReadException) throw error;
       throw translateCustomerDatabaseError(error);
     }
   }

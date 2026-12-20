@@ -1,4 +1,4 @@
-import { Body, Controller, Get, Header, Param, ParseUUIDPipe, Post, UseFilters, UseGuards } from '@nestjs/common';
+import { Body, Controller, Get, Header, Param, Post, UseFilters, UseGuards } from '@nestjs/common';
 import { CurrentUser } from '../auth/current-user.decorator.js';
 import type { AuthenticatedUser } from '../auth/auth-user.js';
 import { CredentialGateExempt } from '../auth/auth.module.js';
@@ -15,25 +15,25 @@ export class FirstOwnerController {
 
   @Get()
   @Header('Cache-Control', 'private, no-store')
-  status(@CurrentUser() user: AuthenticatedUser, @Param('organizationId', ParseUUIDPipe) id: string) {
+  status(@CurrentUser() user: AuthenticatedUser, @Param('organizationId') id: string) {
     return this.approval.getFirstOwner(user, id);
   }
 
   @Post()
   @Header('Cache-Control', 'private, no-store')
-  create(@CurrentUser() user: AuthenticatedUser, @Param('organizationId', ParseUUIDPipe) id: string, @Body() body: unknown) {
+  create(@CurrentUser() user: AuthenticatedUser, @Param('organizationId') id: string, @Body() body: unknown) {
     return this.approval.createFirstOwner(user, id, body);
   }
 
   @Post('retry')
   @Header('Cache-Control', 'private, no-store')
-  retry(@CurrentUser() user: AuthenticatedUser, @Param('organizationId', ParseUUIDPipe) id: string) {
+  retry(@CurrentUser() user: AuthenticatedUser, @Param('organizationId') id: string) {
     return this.approval.retryFirstOwner(user, id);
   }
 
   @Post('reissue')
   @Header('Cache-Control', 'private, no-store')
-  reissue(@CurrentUser() user: AuthenticatedUser, @Param('organizationId', ParseUUIDPipe) id: string) {
+  reissue(@CurrentUser() user: AuthenticatedUser, @Param('organizationId') id: string) {
     return this.approval.reissueFirstOwner(user, id);
   }
 }

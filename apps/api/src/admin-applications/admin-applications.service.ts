@@ -12,7 +12,12 @@ import { PlatformAdminService } from '../platform-admin/platform-admin.service.j
 import { AdminAuditService } from '../admin-provisioning/admin-audit.service.js';
 import { CredentialGateService } from '../auth/credential-gate.service.js';
 import type { AuthenticatedUser } from '../auth/auth-user.js';
-import { adminApplicationPagination, adminApplicationStatusFilter } from './admin-applications.validation.js';
+import {
+  adminApplicationId,
+  adminApplicationPagination,
+  adminApplicationStatusFilter,
+  adminRejectBody,
+} from './admin-applications.validation.js';
 import type { AdminApplicationStatus } from './admin-applications.validation.js';
 
 /**
@@ -128,11 +133,12 @@ export class AdminApplicationsService {
     });
   }
 
-  async get(user: AuthenticatedUser, id: string): Promise<AdminApplication> {
+  async get(user: AuthenticatedUser, rawId: string): Promise<AdminApplication> {
     return this.credentialGate.withAllowedIdentityRead(user, async (tx) => {
       if (!(await this.platformAdmins.isEligible(tx, user.id))) {
         throw new ForbiddenException('Platform Admin access required');
       }
+      const id = adminApplicationId(rawId);
       const [row] = await tx
         .select(applicationProjection)
         .from(demoRequests)
@@ -144,13 +150,18 @@ export class AdminApplicationsService {
 
   async reject(
     user: AuthenticatedUser,
-    id: string,
-    expectedDecisionVersion: number,
+    rawId: string,
+    bodyOrVersion: unknown,
   ): Promise<AdminApplication> {
     return this.credentialGate.withAllowedIdentityWrite(user, async (tx) => {
       if (!(await this.platformAdmins.isEligible(tx, user.id))) {
         throw new ForbiddenException('Platform Admin access required');
       }
+      const id = adminApplicationId(rawId);
+      const expectedDecisionVersion =
+        typeof bodyOrVersion === 'number'
+          ? bodyOrVersion
+          : adminRejectBody(bodyOrVersion).decisionVersion;
 
       const [updated] = await tx
         .update(demoRequests)

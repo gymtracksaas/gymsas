@@ -1,4 +1,4 @@
-import { HttpException, Injectable } from '@nestjs/common';
+import { Injectable } from '@nestjs/common';
 import { CredentialGateReadException, CredentialGateService } from '../auth/credential-gate.service.js';
 import { and, desc, eq, or, sql, type SQL } from 'drizzle-orm';
 import type { AuthenticatedUser } from '../auth/auth-user.js';
@@ -59,9 +59,9 @@ export class MembersReadService {
           const memberNumber = displayedMemberNumber(query.q);
           const search = memberNumber === undefined
             ? or(
-                sql`${customers.firstName} ILIKE ${pattern} ESCAPE '!'`,
-                sql`${customers.lastName} ILIKE ${pattern} ESCAPE '!'`,
-                sql`${customers.phone} ILIKE ${pattern} ESCAPE '!'`,
+                sql`lower(${customers.firstName}) LIKE lower(${pattern}) ESCAPE '!'`,
+                sql`lower(${customers.lastName}) LIKE lower(${pattern}) ESCAPE '!'`,
+                sql`lower(${customers.phone}) LIKE lower(${pattern}) ESCAPE '!'`,
               )
             : eq(customers.memberNumber, memberNumber);
           if (search) predicates.push(search);
@@ -79,9 +79,7 @@ export class MembersReadService {
         return { items: rows.slice(0, query.limit).map(toMember), limit: query.limit, offset: query.offset, hasMore };
       }, budget);
     } catch (error) {
-      if (error instanceof CredentialGateReadException) {
-        throw new HttpException(error.getResponse(), error.getStatus());
-      }
+      if (error instanceof CredentialGateReadException) throw error;
       throw translateCustomerDatabaseError(error);
     }
   }
@@ -115,9 +113,7 @@ export class MembersReadService {
         });
       }, budget);
     } catch (error) {
-      if (error instanceof CredentialGateReadException) {
-        throw new HttpException(error.getResponse(), error.getStatus());
-      }
+      if (error instanceof CredentialGateReadException) throw error;
       throw translateCustomerDatabaseError(error);
     }
   }

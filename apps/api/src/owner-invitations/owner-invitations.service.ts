@@ -73,11 +73,11 @@ export class OwnerInvitationsService {
   ) {}
 
   async listPending(user: AuthenticatedUser, organizationId: string) {
-    validateUuid(organizationId);
     return this.credentialGate.withAllowedIdentityRead(user, async (tx) => {
       if (!(await this.platformAdmins.isEligible(tx, user.id))) {
         throw new ForbiddenException('Platform Admin access required');
       }
+      validateUuid(organizationId);
       const now = new Date();
       const [organization] = await tx
         .select({ id: organizations.id })
@@ -121,11 +121,11 @@ export class OwnerInvitationsService {
   }
 
   async revoke(user: AuthenticatedUser, invitationId: string) {
-    validateUuid(invitationId);
     return this.credentialGate.withAllowedIdentityWrite(user, async (tx) => {
       if (!(await this.platformAdmins.isEligible(tx, user.id))) {
         throw new ForbiddenException('Platform Admin access required');
       }
+      validateUuid(invitationId);
       const [initial] = await tx
         .select({
           id: staffInvitations.id,

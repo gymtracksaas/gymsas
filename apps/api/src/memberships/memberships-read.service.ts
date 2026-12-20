@@ -1,4 +1,4 @@
-import { HttpException, Injectable } from '@nestjs/common';
+import { Injectable } from '@nestjs/common';
 import { CredentialGateReadException, CredentialGateService } from '../auth/credential-gate.service.js';
 import { translateCustomerDatabaseError } from '../customer-domain/errors/database-errors.js';
 import { and, desc, eq, sql, type SQL } from 'drizzle-orm';
@@ -152,9 +152,7 @@ export class MembershipsReadService {
         };
       }, budget);
     } catch (error) {
-      if (error instanceof CredentialGateReadException) {
-        throw new HttpException(error.getResponse(), error.getStatus());
-      }
+      if (error instanceof CredentialGateReadException) throw error;
       throw translateCustomerDatabaseError(error);
     }
   }
@@ -318,9 +316,7 @@ export class MembershipsReadService {
         });
       }, budget);
     } catch (error) {
-      if (error instanceof CredentialGateReadException) {
-        throw new HttpException(error.getResponse(), error.getStatus());
-      }
+      if (error instanceof CredentialGateReadException) throw error;
       throw translateCustomerDatabaseError(error);
     }
   }

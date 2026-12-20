@@ -405,11 +405,11 @@ export class AdminProvisioningService {
   }
 
   async getOrganization(user: AuthenticatedUser, organizationId: string) {
-    validateUuid(organizationId);
     return this.credentialGate.withAllowedIdentityRead(user, async (tx) => {
       if (!(await this.platformAdmins.isEligible(tx, user.id))) {
         throw new ForbiddenException('Platform Admin access required');
       }
+      validateUuid(organizationId);
       const [row] = await tx
         .select()
         .from(organizations)
@@ -420,27 +420,27 @@ export class AdminProvisioningService {
   }
 
   async createOrganization(user: AuthenticatedUser, body: unknown) {
-    const input = validateObject(
-      body,
-      ['name', 'slug', 'phone', 'email', 'currency', 'timezone'],
-      ['name', 'slug'],
-    );
-    if (
-      typeof input.slug !== 'string' ||
-      input.slug.length > 100 ||
-      !/^[a-z0-9]+(?:-[a-z0-9]+)*$/.test(input.slug)
-    )
-      throw new BadRequestException('Invalid slug');
-    validateTextLimits(input, { name: 150, phone: 30, email: 255 });
-    validateCurrency(input.currency);
-    validateTimezone(input.timezone);
-    if (typeof input.email === 'string' && !isValidEmail(input.email))
-      throw new BadRequestException('Invalid email');
     try {
       return await this.credentialGate.withAllowedIdentityWrite(user, async (tx) => {
         if (!(await this.platformAdmins.isEligible(tx, user.id))) {
           throw new ForbiddenException('Platform Admin access required');
         }
+        const input = validateObject(
+          body,
+          ['name', 'slug', 'phone', 'email', 'currency', 'timezone'],
+          ['name', 'slug'],
+        );
+        if (
+          typeof input.slug !== 'string' ||
+          input.slug.length > 100 ||
+          !/^[a-z0-9]+(?:-[a-z0-9]+)*$/.test(input.slug)
+        )
+          throw new BadRequestException('Invalid slug');
+        validateTextLimits(input, { name: 150, phone: 30, email: 255 });
+        validateCurrency(input.currency);
+        validateTimezone(input.timezone);
+        if (typeof input.email === 'string' && !isValidEmail(input.email))
+          throw new BadRequestException('Invalid email');
         const [row] = await tx
           .insert(organizations)
           .values({
@@ -473,17 +473,17 @@ export class AdminProvisioningService {
     organizationId: string,
     body: unknown,
   ) {
-    const input = validateObject(body, orgPatchFields) as OrgPatch;
-    validateUuid(organizationId);
-    validateTextLimits(input, { name: 150, phone: 30, email: 255 });
-    validateCurrency(input.currency);
-    validateTimezone(input.timezone);
-    if (typeof input.email === 'string' && !isValidEmail(input.email))
-      throw new BadRequestException('Invalid email');
     return this.credentialGate.withAllowedIdentityWrite(user, async (tx) => {
       if (!(await this.platformAdmins.isEligible(tx, user.id))) {
         throw new ForbiddenException('Platform Admin access required');
       }
+      const input = validateObject(body, orgPatchFields) as OrgPatch;
+      validateUuid(organizationId);
+      validateTextLimits(input, { name: 150, phone: 30, email: 255 });
+      validateCurrency(input.currency);
+      validateTimezone(input.timezone);
+      if (typeof input.email === 'string' && !isValidEmail(input.email))
+        throw new BadRequestException('Invalid email');
       const current = await lockOrganizationForAdminWrite(tx, organizationId);
       if (!current) throw new NotFoundException('Organization not found');
       const [row] = await tx
@@ -504,11 +504,11 @@ export class AdminProvisioningService {
   }
 
   async listSites(user: AuthenticatedUser, organizationId: string) {
-    validateUuid(organizationId);
     return this.credentialGate.withAllowedIdentityRead(user, async (tx) => {
       if (!(await this.platformAdmins.isEligible(tx, user.id))) {
         throw new ForbiddenException('Platform Admin access required');
       }
+      validateUuid(organizationId);
       const [org] = await tx
         .select({ id: organizations.id })
         .from(organizations)
@@ -523,12 +523,12 @@ export class AdminProvisioningService {
   }
 
   async getSite(user: AuthenticatedUser, organizationId: string, siteId: string) {
-    validateUuid(organizationId);
-    validateUuid(siteId);
     return this.credentialGate.withAllowedIdentityRead(user, async (tx) => {
       if (!(await this.platformAdmins.isEligible(tx, user.id))) {
         throw new ForbiddenException('Platform Admin access required');
       }
+      validateUuid(organizationId);
+      validateUuid(siteId);
       const [row] = await tx
         .select()
         .from(sites)
@@ -541,12 +541,12 @@ export class AdminProvisioningService {
   }
 
   async createSite(user: AuthenticatedUser, organizationId: string, body: unknown) {
-    const input = validateSiteCreate(body);
-    validateUuid(organizationId);
     return this.credentialGate.withAllowedIdentityWrite(user, async (tx) => {
       if (!(await this.platformAdmins.isEligible(tx, user.id))) {
         throw new ForbiddenException('Platform Admin access required');
       }
+      const input = validateSiteCreate(body);
+      validateUuid(organizationId);
       const org = await lockOrganizationForAdminWrite(tx, organizationId);
       if (!org) throw new NotFoundException('Organization not found');
       if (org.status === 'provisioning')
@@ -576,15 +576,15 @@ export class AdminProvisioningService {
     siteId: string,
     body: unknown,
   ) {
-    const input = validateObject(body, sitePatchFields) as SitePatch;
-    validateUuid(organizationId);
-    validateUuid(siteId);
-    validateTextLimits(input, { name: 150 });
-    validateTimezone(input.timezone);
     return this.credentialGate.withAllowedIdentityWrite(user, async (tx) => {
       if (!(await this.platformAdmins.isEligible(tx, user.id))) {
         throw new ForbiddenException('Platform Admin access required');
       }
+      const input = validateObject(body, sitePatchFields) as SitePatch;
+      validateUuid(organizationId);
+      validateUuid(siteId);
+      validateTextLimits(input, { name: 150 });
+      validateTimezone(input.timezone);
       const org = await lockOrganizationForAdminWrite(tx, organizationId);
       if (!org) throw new NotFoundException('Organization not found');
       const [row] = await tx

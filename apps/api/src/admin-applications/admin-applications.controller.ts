@@ -15,10 +15,6 @@ import { CredentialGateExempt } from '../auth/auth.module.js';
 import { SupabaseJwtGuard } from '../auth/supabase-jwt.guard.js';
 import type { AuthenticatedUser } from '../auth/auth-user.js';
 import { AdminApplicationsService } from './admin-applications.service.js';
-import {
-  adminApplicationId,
-  adminRejectBody,
-} from './admin-applications.validation.js';
 
 @UseGuards(SupabaseJwtGuard)
 @CredentialGateExempt()
@@ -38,7 +34,7 @@ export class AdminApplicationsController {
 
   @Get(':id')
   get(@CurrentUser() user: AuthenticatedUser, @Param('id') id: string) {
-    return this.service.get(user, adminApplicationId(id));
+    return this.service.get(user, id);
   }
 
   @Post(':id/reject')
@@ -47,7 +43,6 @@ export class AdminApplicationsController {
     @Param('id') id: string,
     @Body() body: unknown,
   ) {
-    const { decisionVersion } = adminRejectBody(body);
-    return this.service.reject(user, adminApplicationId(id), decisionVersion);
+    return this.service.reject(user, id, body);
   }
 }

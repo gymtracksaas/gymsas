@@ -11,6 +11,11 @@ import { reportFilterUnexpectedError } from '../telemetry/telemetry.errors.js';
 
 const TRANSIENT_ERROR_CODES = new Set([
   '57014',
+  '57P01',
+  '57P02',
+  '57P03',
+  '40001',
+  '40P01',
   '55P03',
   '53300',
   'ETIMEDOUT',
@@ -71,9 +76,9 @@ export class DemoRequestScopedExceptionFilter extends BaseExceptionFilter {
           errorCode: 'SERVICE_UNAVAILABLE',
           exception,
         });
-        if (!this.applicationRef?.isHeadersSent(response)) {
+        if (this.applicationRef && !this.applicationRef.isHeadersSent(response)) {
           response.setHeader('Cache-Control', DEMO_REQUEST_CACHE_CONTROL);
-          this.applicationRef?.reply(
+          this.applicationRef.reply(
             response,
             {
               statusCode: HttpStatus.SERVICE_UNAVAILABLE,

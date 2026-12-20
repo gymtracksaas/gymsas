@@ -28,6 +28,7 @@ import {
   credentialConflict,
 } from '../credentials/credential-issuance.service.js';
 import { approvalConflict } from './admin-approval.errors.js';
+import { adminApplicationId, adminApproveBody } from './admin-approval.validation.js';
 import {
   decideProvisioningAction,
   type ProvisioningFailureCode,
@@ -315,11 +316,12 @@ export class AdminApprovalService {
     private readonly credentialGate: CredentialGateService = new CredentialGateService(database),
   ) {}
 
-  async getFirstOwner(user: AuthenticatedUser, organizationId: string) {
+  async getFirstOwner(user: AuthenticatedUser, rawOrganizationId: string) {
     return this.credentialGate.withAllowedIdentityRead(user, async (tx) => {
       if (!(await this.platformAdmins.isEligible(tx, user.id))) {
         throw new ForbiddenException('Platform Admin access required');
       }
+      const organizationId = adminApplicationId(rawOrganizationId);
       return this.readFirstOwnerInTx(tx, organizationId);
     });
   }
@@ -342,28 +344,29 @@ export class AdminApprovalService {
     );
   }
 
-  async createFirstOwner(user: AuthenticatedUser, organizationId: string, body: unknown) {
+  async createFirstOwner(user: AuthenticatedUser, rawOrganizationId: string, body: unknown) {
     const authUserId = user.id;
-    const input = manualOwnerInput(body);
-    if (!this.authAdmin.isConfigured()) throw authUnavailable();
 
-    const { id, plan } = await this.credentialGate.withAllowedIdentityWrite(user, async (tx) => {
+    const { organizationId, input, id, plan } = await this.credentialGate.withAllowedIdentityWrite(user, async (tx) => {
       if (!(await this.platformAdmins.isEligible(tx, authUserId))) throw new ForbiddenException();
-      await acquireOrganizationMutex(tx, organizationId);
-      const prior = await this.manualOperation(tx, organizationId);
+      const validatedOrganizationId = adminApplicationId(rawOrganizationId);
+      const validatedInput = manualOwnerInput(body);
+      if (!this.authAdmin.isConfigured()) throw authUnavailable();
+      await acquireOrganizationMutex(tx, validatedOrganizationId);
+      const prior = await this.manualOperation(tx, validatedOrganizationId);
       let operationId: string;
       if (prior && prior.failureCode !== 'AUTH_EMAIL_EXISTS') {
-        if (prior.manualOwnerEmail !== input.email || prior.manualOwnerName !== input.name) {
+        if (prior.manualOwnerEmail !== validatedInput.email || prior.manualOwnerName !== validatedInput.name) {
           throw new ConflictException('Use the original name and email to resume provisioning');
         }
-        if (prior.status !== 'finalized' && !(await this.canCreateFirstOwner(tx, organizationId))) {
+        if (prior.status !== 'finalized' && !(await this.canCreateFirstOwner(tx, validatedOrganizationId))) {
           throw new ConflictException('The organization must be in setup without an active Owner');
         }
         operationId = prior.id;
-      } else if (prior?.manualOwnerEmail === input.email) {
+      } else if (prior?.manualOwnerEmail === validatedInput.email) {
         operationId = prior.id;
       } else {
-        if (!(await this.canCreateFirstOwner(tx, organizationId))) {
+        if (!(await this.canCreateFirstOwner(tx, validatedOrganizationId))) {
           throw new ConflictException('The organization must be in setup without an active Owner');
         }
         operationId = randomUUID();
@@ -371,19 +374,19 @@ export class AdminApprovalService {
           INSERT INTO private.provisioning_operations
             (id, claimed_decision_version, organization_id, reserved_principal_id,
              status, stage, manual_owner_name, manual_owner_email)
-          VALUES (${operationId}, 0, ${organizationId}, ${randomUUID()}, 'claimed', 'claimed',
-            ${input.name}, ${input.email})
+          VALUES (${operationId}, 0, ${validatedOrganizationId}, ${randomUUID()}, 'claimed', 'claimed',
+            ${validatedInput.name}, ${validatedInput.email})
         `);
         await this.audit.record(tx, {
           actorAuthUserId: authUserId,
           eventType: 'provisioning_operation.manual_owner_claimed',
-          organizationId,
+          organizationId: validatedOrganizationId,
           resourceType: 'provisioning_operation',
           resourceId: operationId,
         });
       }
       const nextPlan = await this.plan(tx, authUserId, operationId, 'approve', true, true);
-      return { id: operationId, plan: nextPlan };
+      return { organizationId: validatedOrganizationId, input: validatedInput, id: operationId, plan: nextPlan };
     });
     if (plan.kind === 'report') {
       if (plan.operation.status === 'finalized') await this.credentials.issueInitialCredential(authUserId, id);
@@ -428,12 +431,16 @@ export class AdminApprovalService {
     return this.readFirstOwner(authUserId, organizationId);
   }
 
-  async retryFirstOwner(user: AuthenticatedUser, organizationId: string) {
-    const operation = await this.credentialGate.withAllowedIdentityRead(user, async (tx) => {
+  async retryFirstOwner(user: AuthenticatedUser, rawOrganizationId: string) {
+    const { organizationId, operation } = await this.credentialGate.withAllowedIdentityRead(user, async (tx) => {
       if (!(await this.platformAdmins.isEligible(tx, user.id))) {
         throw new ForbiddenException('Platform Admin access required');
       }
-      return this.manualOperation(tx, organizationId);
+      const validatedOrganizationId = adminApplicationId(rawOrganizationId);
+      return {
+        organizationId: validatedOrganizationId,
+        operation: await this.manualOperation(tx, validatedOrganizationId),
+      };
     });
     if (!operation?.manualOwnerName || !operation.manualOwnerEmail ||
         operation.failureCode === 'AUTH_EMAIL_EXISTS') throw new NotFoundException();
@@ -442,12 +449,16 @@ export class AdminApprovalService {
     });
   }
 
-  async reissueFirstOwner(user: AuthenticatedUser, organizationId: string) {
-    const operation = await this.credentialGate.withAllowedIdentityRead(user, async (tx) => {
+  async reissueFirstOwner(user: AuthenticatedUser, rawOrganizationId: string) {
+    const { organizationId, operation } = await this.credentialGate.withAllowedIdentityRead(user, async (tx) => {
       if (!(await this.platformAdmins.isEligible(tx, user.id))) {
         throw new ForbiddenException('Platform Admin access required');
       }
-      return this.manualOperation(tx, organizationId);
+      const validatedOrganizationId = adminApplicationId(rawOrganizationId);
+      return {
+        organizationId: validatedOrganizationId,
+        operation: await this.manualOperation(tx, validatedOrganizationId),
+      };
     });
     if (!operation || operation.status !== 'finalized') throw new NotFoundException();
     await this.credentials.reissueCredential(user.id, operation.id);
@@ -496,35 +507,44 @@ export class AdminApprovalService {
    */
   async approve(
     user: AuthenticatedUser,
-    applicationId: string,
-    expectedDecisionVersion: number,
+    rawApplicationId: string,
+    bodyOrVersion: unknown,
   ): Promise<AdminApprovalView> {
-    if (!this.authAdmin.isConfigured()) {
-      throw authUnavailable();
-    }
     const authUserId = user.id;
     const step = await this.credentialGate.withAllowedIdentityWrite(user, async (tx) => {
+      if (!(await this.platformAdmins.isEligible(tx, authUserId))) {
+        throw new ForbiddenException('Platform Admin access required');
+      }
+      const applicationId = adminApplicationId(rawApplicationId);
+      const expectedDecisionVersion =
+        typeof bodyOrVersion === 'number'
+          ? bodyOrVersion
+          : adminApproveBody(bodyOrVersion).decisionVersion;
+      if (!this.authAdmin.isConfigured()) {
+        throw authUnavailable();
+      }
       const claim = await this.claim(tx, authUserId, applicationId, expectedDecisionVersion);
       if (claim.kind === 'replay') {
-        return { kind: 'replay' as const, operationId: claim.operation.id };
+        return { kind: 'replay' as const, applicationId, operationId: claim.operation.id };
       }
       const plan = await this.plan(tx, authUserId, claim.operation.id, 'approve', false, true);
-      return { kind: 'planned' as const, operationId: claim.operation.id, plan };
+      return { kind: 'planned' as const, applicationId, operationId: claim.operation.id, plan };
     });
     if (step.kind === 'replay') {
-      return this.buildView(authUserId, applicationId, step.operationId);
+      return this.buildView(authUserId, step.applicationId, step.operationId);
     }
-    return this.continue(authUserId, applicationId, step.operationId, 'approve', step.plan);
+    return this.continue(authUserId, step.applicationId, step.operationId, 'approve', step.plan);
   }
 
   async getProvisioning(
     user: AuthenticatedUser,
-    applicationId: string,
+    rawApplicationId: string,
   ): Promise<AdminApprovalView> {
     return this.credentialGate.withAllowedIdentityRead(user, async (tx) => {
       if (!(await this.platformAdmins.isEligible(tx, user.id))) {
         throw new ForbiddenException('Platform Admin access required');
       }
+      const applicationId = adminApplicationId(rawApplicationId);
       const [application] = await tx
         .select(applicationProjection)
         .from(demoRequests)
@@ -544,63 +564,65 @@ export class AdminApprovalService {
 
   async retryProvisioning(
     user: AuthenticatedUser,
-    applicationId: string,
+    rawApplicationId: string,
   ): Promise<AdminApprovalView> {
-    if (!this.authAdmin.isConfigured()) {
-      throw authUnavailable();
-    }
     const authUserId = user.id;
-    const { operationId, plan } = await this.credentialGate.withAllowedIdentityWrite(user, async (tx) => {
+    const { applicationId, operationId, plan } = await this.credentialGate.withAllowedIdentityWrite(user, async (tx) => {
       if (!(await this.platformAdmins.isEligible(tx, authUserId))) {
         throw new ForbiddenException('Platform Admin access required');
+      }
+      const validatedApplicationId = adminApplicationId(rawApplicationId);
+      if (!this.authAdmin.isConfigured()) {
+        throw authUnavailable();
       }
       const [application] = await tx
         .select({ id: demoRequests.id })
         .from(demoRequests)
-        .where(eq(demoRequests.id, applicationId))
+        .where(eq(demoRequests.id, validatedApplicationId))
         .limit(1);
       if (!application) throw new NotFoundException('Application not found');
       const [operation] = await tx
         .select({ id: provisioningOperations.id })
         .from(provisioningOperations)
-        .where(eq(provisioningOperations.applicationId, applicationId))
+        .where(eq(provisioningOperations.applicationId, validatedApplicationId))
         .limit(1);
       if (!operation) {
         throw approvalConflict('APPLICATION_ALREADY_DECIDED');
       }
       const nextPlan = await this.plan(tx, authUserId, operation.id, 'retry', false, true);
-      return { operationId: operation.id, plan: nextPlan };
+      return { applicationId: validatedApplicationId, operationId: operation.id, plan: nextPlan };
     });
     return this.continue(authUserId, applicationId, operationId, 'retry', plan);
   }
 
   async reissueCredential(
     user: AuthenticatedUser,
-    applicationId: string,
+    rawApplicationId: string,
   ): Promise<AdminApprovalView> {
-    if (!this.authAdmin.isConfigured()) {
-      throw authUnavailable();
-    }
     const authUserId = user.id;
-    const operationId = await this.credentialGate.withAllowedIdentityRead(user, async (tx) => {
+    const { applicationId, operationId } = await this.credentialGate.withAllowedIdentityRead(user, async (tx) => {
       if (!(await this.platformAdmins.isEligible(tx, authUserId))) {
         throw new ForbiddenException('Platform Admin access required');
+      }
+      const validatedApplicationId = adminApplicationId(rawApplicationId);
+      if (!this.authAdmin.isConfigured()) {
+        throw authUnavailable();
       }
       const [application] = await tx
         .select({ id: demoRequests.id })
         .from(demoRequests)
-        .where(eq(demoRequests.id, applicationId))
+        .where(eq(demoRequests.id, validatedApplicationId))
         .limit(1);
       if (!application) throw new NotFoundException('Application not found');
       const [operation] = await tx
         .select({ id: provisioningOperations.id })
         .from(provisioningOperations)
-        .where(eq(provisioningOperations.applicationId, applicationId))
+        .where(eq(provisioningOperations.applicationId, validatedApplicationId))
         .limit(1);
       if (!operation) {
         throw credentialConflict('CREDENTIAL_NOT_AVAILABLE');
       }
-      return operation.id;
+      return { applicationId: validatedApplicationId, operationId: operation.id };
     });
     await this.credentials.reissueCredential(authUserId, operationId);
     return this.buildView(authUserId, applicationId, operationId);

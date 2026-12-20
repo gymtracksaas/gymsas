@@ -247,10 +247,13 @@ describe('Admin staff credential reissue through restricted PostgreSQL (GYM-83)'
       generation: 2,
     });
     const audits = await admin`SELECT event_type, metadata FROM private.audit_events
-      WHERE resource_id = ${intents[1]?.id ?? ''}`;
-    expect(audits).toHaveLength(1);
-    expect(audits[0]?.event_type).toBe('credential.staff_reissued');
-    expect(JSON.stringify(audits[0]?.metadata)).toContain(operationId);
+      WHERE resource_id = ${intents[1]?.id ?? ''}
+      ORDER BY event_type`;
+    expect(audits.map((row) => row.event_type)).toEqual([
+      'credential.delivery_recorded',
+      'credential.staff_reissued',
+    ]);
+    expect(JSON.stringify(audits[1]?.metadata)).toContain(operationId);
   });
 
   it('denies direct writes that exceed the column-level insert grant', async () => {
@@ -413,6 +416,12 @@ describe('Admin staff credential reissue through restricted PostgreSQL (GYM-83)'
 
     const firstPromise = first.reissue({ id: adminUser }, operationId);
     await entered.promise;
+    await expect(second.reissue({ id: adminUser }, operationId)).rejects.toMatchObject({
+      status: 409,
+    });
+    await admin`UPDATE private.credential_delivery_intents
+      SET lease_expires_at = now() - interval '1 second'
+      WHERE auth_user_id = ${staffUser} AND generation = 2`;
     const secondResult = await second.reissue({ id: adminUser }, operationId);
     expect(secondResult).toEqual({ status: 'sent' });
     release.resolve();
@@ -483,6 +492,12 @@ describe('Admin staff credential reissue through restricted PostgreSQL (GYM-83)'
             const [operation] = await admin`SELECT id FROM private.staff_provisioning_operations
               WHERE organization_id = ${atlas} AND contact_email = ${email}`;
             expect(operation?.id).toBeDefined();
+            await expect(
+              service().reissue({ id: adminUser }, operation!.id as string),
+            ).rejects.toMatchObject({ status: 409 });
+            await admin`UPDATE private.credential_delivery_intents
+              SET lease_expires_at = now() - interval '1 second'
+              WHERE staff_operation_id = ${operation!.id as string}`;
             const result = await service().reissue({ id: adminUser }, operation!.id as string);
             expect(result).toEqual({ status: 'sent' });
           } finally {

@@ -1,14 +1,15 @@
-import type { INestApplication } from '@nestjs/common';
+import { ForbiddenException, type INestApplication } from '@nestjs/common';
 import { Test } from '@nestjs/testing';
 import request from 'supertest';
 
 import { AppModule } from '../src/app.module.js';
 import { AdminApplicationsService } from '../src/admin-applications/admin-applications.service.js';
+import { AdminAuditService } from '../src/admin-provisioning/admin-audit.service.js';
 import { PlatformAdminService } from '../src/platform-admin/platform-admin.service.js';
 import { SupabaseJwtService } from '../src/auth/supabase-jwt.service.js';
 import { DatabaseService } from '../src/database/database.service.js';
 import { CredentialGateService } from '../src/auth/credential-gate.service.js';
-import { allowAllCredentialGate } from './support/credential-gate-test-double.js';
+import { allowAllCredentialGate, allowAllCredentialGateFor } from './support/credential-gate-test-double.js';
 
 /**
  * The HTTP contract of the Platform Admin application review routes.
@@ -43,22 +44,32 @@ describe('Platform Admin application review routes (e2e)', () => {
     decidedByAuthUserId: null,
   };
   const service = {
-    list: vi.fn().mockResolvedValue({ applications: [application], total: 1 }),
-    get: vi.fn().mockResolvedValue(application),
-    reject: vi.fn().mockResolvedValue({ ...application, status: 'rejected', decisionVersion: 1 }),
+    list: vi.fn((user: { id: string }) =>
+      user.id === 'platform-admin'
+        ? Promise.resolve({ applications: [application], total: 1 })
+        : Promise.reject(new ForbiddenException('Platform Admin access required')),
+    ),
+    get: vi.fn((user: { id: string }) =>
+      user.id === 'platform-admin'
+        ? Promise.resolve(application)
+        : Promise.reject(new ForbiddenException('Platform Admin access required')),
+    ),
+    reject: vi.fn((user: { id: string }) =>
+      user.id === 'platform-admin'
+        ? Promise.resolve({ ...application, status: 'rejected', decisionVersion: 1 })
+        : Promise.reject(new ForbiddenException('Platform Admin access required')),
+    ),
   };
 
-  beforeEach(async () => {
-    service.list.mockClear();
-    service.get.mockClear();
-    service.reject.mockClear();
+  async function buildApp(applicationsService: unknown = service) {
+    const db = {
+      checkReadiness: vi.fn(),
+      withIdentity: vi.fn((_id: string, work: (tx: object) => unknown) => work({})),
+      withIdentityWrite: vi.fn((_id: string, work: (tx: object) => unknown) => work({})),
+    };
     const module = await Test.createTestingModule({ imports: [AppModule] })
       .overrideProvider(DatabaseService)
-      .useValue({
-        checkReadiness: vi.fn(),
-        withIdentity: vi.fn((_id: string, work: (tx: object) => unknown) => work({})),
-        withIdentityWrite: vi.fn((_id: string, work: (tx: object) => unknown) => work({})),
-      })
+      .useValue(db)
       .overrideProvider(CredentialGateService)
       .useValue(allowAllCredentialGate)
       .overrideProvider(PlatformAdminService)
@@ -76,30 +87,60 @@ describe('Platform Admin application review routes (e2e)', () => {
         ),
       })
       .overrideProvider(AdminApplicationsService)
-      .useValue(service)
+      .useValue(applicationsService)
       .compile();
-    app = module.createNestApplication();
-    await app.init();
+    const created = module.createNestApplication();
+    await created.init();
+    return created;
+  }
+
+  function createRealService() {
+    const db = {
+      withIdentity: vi.fn((_id: string, work: (tx: object) => unknown) => work({})),
+      withIdentityWrite: vi.fn((_id: string, work: (tx: object) => unknown) => work({})),
+    } as unknown as DatabaseService;
+    return new AdminApplicationsService(
+      db,
+      {
+        isEligible: vi.fn((_tx: unknown, id: string) =>
+          Promise.resolve(id === 'platform-admin'),
+        ),
+      } as unknown as PlatformAdminService,
+      {} as AdminAuditService,
+      allowAllCredentialGateFor(db) as unknown as CredentialGateService,
+    );
+  }
+
+  beforeEach(async () => {
+    service.list.mockClear();
+    service.get.mockClear();
+    service.reject.mockClear();
+    app = await buildApp();
   });
 
   afterEach(async () => app.close());
 
   it('answers 401 without an identity and 403 without current Admin eligibility', async () => {
-    const cases: Array<[string, string]> = [
-      ['get', `/admin/applications/${application.id}`],
-      ['post', `/admin/applications/${application.id}/reject`],
-    ];
-    for (const [method, path] of cases) {
-      await request(app.getHttpServer())[method as 'get'](path).expect(401);
-      for (const role of ['owner', 'manager', 'user', 'revokedAdmin']) {
-        await request(app.getHttpServer())[method as 'get'](path)
-          .set('Authorization', `Bearer ${role}`)
-          .send(method === 'post' ? { decisionVersion: 0 } : undefined)
-          .expect(403);
+    const realApp = await buildApp(createRealService());
+    try {
+      const cases: Array<[string, string]> = [
+        ['get', `/admin/applications/${application.id}`],
+        ['post', `/admin/applications/${application.id}/reject`],
+        ['get', '/admin/applications/not-a-uuid'],
+        ['post', '/admin/applications/not-a-uuid/reject'],
+      ];
+      for (const [method, path] of cases) {
+        await request(realApp.getHttpServer())[method as 'get'](path).expect(401);
+        for (const role of ['owner', 'manager', 'user', 'revokedAdmin']) {
+          await request(realApp.getHttpServer())[method as 'get'](path)
+            .set('Authorization', `Bearer ${role}`)
+            .send(method === 'post' ? { decisionVersion: 0 } : undefined)
+            .expect(403);
+        }
       }
+    } finally {
+      await realApp.close();
     }
-    expect(service.list).not.toHaveBeenCalled();
-    expect(service.reject).not.toHaveBeenCalled();
   });
 
   it('answers the queue and the detail with the explicit application fields', async () => {
@@ -127,41 +168,50 @@ describe('Platform Admin application review routes (e2e)', () => {
   });
 
   it('validates the identifier, the status filter and the page window', async () => {
-    const invalid: Array<[string, string]> = [
-      ['/admin/applications/not-a-uuid', 'get'],
-    ];
-    for (const [path, method] of invalid) {
-      await request(app.getHttpServer())[method as 'get'](path)
+    const realApp = await buildApp(createRealService());
+    try {
+      const invalid: Array<[string, string]> = [
+        ['/admin/applications/not-a-uuid', 'get'],
+      ];
+      for (const [path, method] of invalid) {
+        await request(realApp.getHttpServer())[method as 'get'](path)
+          .set('Authorization', 'Bearer admin')
+          .expect(400);
+      }
+      await request(realApp.getHttpServer())
+        .post(`/admin/applications/not-a-uuid/reject`)
         .set('Authorization', 'Bearer admin')
+        .send({ decisionVersion: 0 })
         .expect(400);
+    } finally {
+      await realApp.close();
     }
-    await request(app.getHttpServer())
-      .post(`/admin/applications/not-a-uuid/reject`)
-      .set('Authorization', 'Bearer admin')
-      .send({ decisionVersion: 0 })
-      .expect(400);
   });
 
   it('requires a nonnegative safe integer decision version', async () => {
-    const path = `/admin/applications/${application.id}/reject`;
-    for (const body of [
-      {},
-      { decisionVersion: '0' },
-      { decisionVersion: -1 },
-      { decisionVersion: 1.5 },
-      { decisionVersion: null },
-      { decisionVersion: [0] },
-      { decisionVersion: { value: 0 } },
-      { expectedDecisionVersion: 0 },
-      { decisionVersion: 0, expectedDecisionVersion: 0 },
-    ]) {
-      await request(app.getHttpServer())
-        .post(path)
-        .set('Authorization', 'Bearer admin')
-        .send(body)
-        .expect(400);
+    const realApp = await buildApp(createRealService());
+    try {
+      const path = `/admin/applications/${application.id}/reject`;
+      for (const body of [
+        {},
+        { decisionVersion: '0' },
+        { decisionVersion: -1 },
+        { decisionVersion: 1.5 },
+        { decisionVersion: null },
+        { decisionVersion: [0] },
+        { decisionVersion: { value: 0 } },
+        { expectedDecisionVersion: 0 },
+        { decisionVersion: 0, expectedDecisionVersion: 0 },
+      ]) {
+        await request(realApp.getHttpServer())
+          .post(path)
+          .set('Authorization', 'Bearer admin')
+          .send(body)
+          .expect(400);
+      }
+    } finally {
+      await realApp.close();
     }
-    expect(service.reject).not.toHaveBeenCalled();
   });
 
   it('sends the validated decision version to the service', async () => {
@@ -170,7 +220,11 @@ describe('Platform Admin application review routes (e2e)', () => {
       .set('Authorization', 'Bearer admin')
       .send({ decisionVersion: 3 })
       .expect(201);
-    expect(service.reject).toHaveBeenCalledWith('platform-admin', application.id, 3);
+    expect(service.reject).toHaveBeenCalledWith(
+      { id: 'platform-admin' },
+      application.id,
+      { decisionVersion: 3 },
+    );
   });
 
   it('keeps the meaning of a missing application and of a stale decision', async () => {

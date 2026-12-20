@@ -34,11 +34,11 @@ export class AdminLifecycleService {
   ) {}
 
   async getReadiness(user: AuthenticatedUser, organizationId: string) {
-    validateUuid(organizationId);
     return this.credentialGate.withAllowedIdentityRead(user, async (tx) => {
       if (!(await this.platformAdmins.isEligible(tx, user.id))) {
         throw new ForbiddenException('Platform Admin access required');
       }
+      validateUuid(organizationId);
       const [organization] = await tx
         .select({ id: organizations.id })
         .from(organizations)
@@ -51,11 +51,11 @@ export class AdminLifecycleService {
   }
 
   async activate(user: AuthenticatedUser, organizationId: string) {
-    validateUuid(organizationId);
     return this.credentialGate.withAllowedIdentityWrite(user, async (tx) => {
       if (!(await this.platformAdmins.isEligible(tx, user.id))) {
         throw new ForbiddenException('Platform Admin access required');
       }
+      validateUuid(organizationId);
       const organization = await lockOrganizationForAdminWrite(tx, organizationId);
       if (!organization) throw new NotFoundException('Organization not found');
       if (organization.status !== 'provisioning' && organization.status !== 'suspended')
@@ -86,11 +86,11 @@ export class AdminLifecycleService {
   }
 
   async suspend(user: AuthenticatedUser, organizationId: string) {
-    validateUuid(organizationId);
     return this.credentialGate.withAllowedIdentityWrite(user, async (tx) => {
       if (!(await this.platformAdmins.isEligible(tx, user.id))) {
         throw new ForbiddenException('Platform Admin access required');
       }
+      validateUuid(organizationId);
       const organization = await lockOrganizationForAdminWrite(tx, organizationId);
       if (!organization) throw new NotFoundException('Organization not found');
       if (organization.status !== 'active')

@@ -16,6 +16,7 @@ import { staffProvisioningOperations } from '../database/schema/staff-provisioni
 import { AdminAuditService } from '../admin-provisioning/admin-audit.service.js';
 import { lockOrganizationForAdminWrite } from '../admin-provisioning/organization-write-lock.js';
 import { AuthAdminService } from '../auth-admin/auth-admin.service.js';
+import { uuid } from '../customer-domain/index.js';
 import { ResendCredentialMailService } from '../mail/resend-credential-mail.service.js';
 import { PlatformAdminService } from '../platform-admin/platform-admin.service.js';
 import { generateTemporaryPassword } from './temporary-password.js';
@@ -35,13 +36,14 @@ export class StaffCredentialReissueService {
 
   async reissue(
     admin: AuthenticatedUser,
-    operationId: string,
+    rawOperationId: unknown,
   ): Promise<{ status: 'sent' | 'reconciliation_required' }> {
-    if (!this.authAdmin.isConfigured())
-      throw new ConflictException('Credential provider is unavailable');
     const prior = await this.credentialGate.withAllowedIdentityRead(admin, async (tx) => {
       if (!(await this.platformAdmins.isEligible(tx, admin.id)))
         throw new ForbiddenException();
+      const operationId = uuid(rawOperationId);
+      if (!this.authAdmin.isConfigured())
+        throw new ConflictException('Credential provider is unavailable');
       const [operation] = await tx
         .select()
         .from(staffProvisioningOperations)
@@ -94,8 +96,9 @@ export class StaffCredentialReissueService {
         intent.staffOperationId !== operationId
       )
         throw new ConflictException('Credential state is unavailable');
-      return { operation, authUserId: operation.authUserId, organization, gate, intent };
+      return { operationId, operation, authUserId: operation.authUserId, organization, gate, intent };
     });
+    const operationId = prior.operationId;
 
     if (prior.gate.state === 'completed')
       throw new ConflictException('Credential onboarding is already complete');
