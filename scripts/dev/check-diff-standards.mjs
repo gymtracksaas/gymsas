@@ -202,6 +202,13 @@ function propertyNameText(name) {
   return '';
 }
 
+function nodeLineRange(sourceFile, node) {
+  return {
+    startLine: sourceFile.getLineAndCharacterOfPosition(node.getStart(sourceFile)).line + 1,
+    endLine: sourceFile.getLineAndCharacterOfPosition(node.getEnd()).line + 1,
+  };
+}
+
 export function apiDatabaseViolations(source, changedLines, file = 'apps/api/src/input.ts') {
   const path = normalizedFile(file);
   const changed = normalizeChangedSet(changedLines);
@@ -212,10 +219,11 @@ export function apiDatabaseViolations(source, changedLines, file = 'apps/api/src
     path.startsWith('apps/api/src/owner-invitations/');
   const violations = [];
   function visit(node) {
-    const startLine = sourceFile.getLineAndCharacterOfPosition(node.getStart(sourceFile)).line + 1;
+    const { startLine, endLine } = nodeLineRange(sourceFile, node);
     if (ts.isCallExpression(node) && ts.isPropertyAccessExpression(node.expression) && node.expression.name.text === 'prepare') {
-      if (lineTouches(changed, startLine)) {
-        violations.push(`${path}:${startLine}: forbidden .prepare() on Supavisor transaction pooler`);
+      const nameRange = nodeLineRange(sourceFile, node.expression.name);
+      if (lineTouches(changed, nameRange.startLine, endLine)) {
+        violations.push(`${path}:${nameRange.startLine}: forbidden .prepare() on Supavisor transaction pooler`);
       }
     }
     if (
@@ -223,7 +231,7 @@ export function apiDatabaseViolations(source, changedLines, file = 'apps/api/src
       propertyNameText(node.name) === 'prepare' &&
       node.initializer.kind === ts.SyntaxKind.TrueKeyword
     ) {
-      if (lineTouches(changed, startLine)) {
+      if (lineTouches(changed, startLine, endLine)) {
         violations.push(`${path}:${startLine}: forbidden prepare: true on Supavisor transaction pooler`);
       }
     }
@@ -233,8 +241,9 @@ export function apiDatabaseViolations(source, changedLines, file = 'apps/api/src
       node.name.text === 'db'
     ) {
       const target = node.expression.getText(sourceFile);
-      if (/(?:^|\.)database$/i.test(target) && lineTouches(changed, startLine)) {
-        violations.push(`${path}:${startLine}: forbidden direct database.db access outside identity transaction helpers`);
+      if (/(?:^|\.)database$/i.test(target) && lineTouches(changed, startLine, endLine)) {
+        const propLine = nodeLineRange(sourceFile, node.name).startLine;
+        violations.push(`${path}:${propLine}: forbidden direct database.db access outside identity transaction helpers`);
       }
     }
     ts.forEachChild(node, visit);
@@ -252,15 +261,15 @@ export function webCallGuardViolations(source, changedLines, file = 'apps/web/sr
   const isDashboard = path.startsWith('apps/web/src/app/dashboard/');
   const violations = [];
   function visit(node) {
-    const startLine = sourceFile.getLineAndCharacterOfPosition(node.getStart(sourceFile)).line + 1;
+    const { startLine, endLine } = nodeLineRange(sourceFile, node);
     if (ts.isExpressionStatement(node) && ts.isStringLiteralLike(node.expression)) {
       const directive = node.expression.text.trim();
-      if ((directive === 'use cache' || directive.startsWith('use cache:')) && lineTouches(changed, startLine)) {
+      if ((directive === 'use cache' || directive.startsWith('use cache:')) && lineTouches(changed, startLine, endLine)) {
         violations.push(`${path}:${startLine}: forbidden "use cache" directive in multi-tenant web app`);
       }
     }
     if (ts.isImportSpecifier(node) && (node.propertyName?.text ?? node.name.text) === 'unstable_cache') {
-      if (lineTouches(changed, startLine)) {
+      if (lineTouches(changed, startLine, endLine)) {
         violations.push(`${path}:${startLine}: forbidden unstable_cache in multi-tenant web app`);
       }
     }
@@ -276,14 +285,14 @@ export function webCallGuardViolations(source, changedLines, file = 'apps/web/sr
         node.arguments.length >= 2 &&
         ts.isStringLiteralLike(node.arguments[1]) &&
         node.arguments[1].text === 'layout' &&
-        lineTouches(changed, startLine)
+        lineTouches(changed, startLine, endLine)
       ) {
         violations.push(`${path}:${startLine}: forbidden revalidatePath(..., "layout")`);
       }
-      if (calleeName === 'unstable_cache' && lineTouches(changed, startLine)) {
+      if (calleeName === 'unstable_cache' && lineTouches(changed, startLine, endLine)) {
         violations.push(`${path}:${startLine}: forbidden unstable_cache in multi-tenant web app`);
       }
-      if (isDashboard && calleeName === 'setInterval' && lineTouches(changed, startLine)) {
+      if (isDashboard && calleeName === 'setInterval' && lineTouches(changed, startLine, endLine)) {
         violations.push(`${path}:${startLine}: forbidden setInterval polling in dashboard`);
       }
     }
@@ -404,6 +413,74 @@ function extractBalancedClause(text, openParenIndex) {
   return { body: text.slice(openParenIndex + 1), bodyStart: openParenIndex + 1, end: text.length };
 }
 
+function selectHasTopLevelFrom(selectBody) {
+  let depth = 0;
+  let inSingleQuote = false;
+  for (let i = 0; i < selectBody.length; i += 1) {
+    const ch = selectBody[i];
+    const next = selectBody[i + 1];
+    if (inSingleQuote) {
+      if (ch === "'" && next === "'") {
+        i += 1;
+        continue;
+      }
+      if (ch === "'") inSingleQuote = false;
+      continue;
+    }
+    if (ch === "'") {
+      inSingleQuote = true;
+      continue;
+    }
+    if (ch === '(') depth += 1;
+    else if (ch === ')') depth -= 1;
+    else if (depth === 0 && /[a-zA-Z_]/.test(ch)) {
+      const wordMatch = /^[a-zA-Z_][a-zA-Z0-9_]*/.exec(selectBody.slice(i));
+      if (wordMatch[0].toLowerCase() === 'from') return true;
+      i += wordMatch[0].length - 1;
+    }
+  }
+  return false;
+}
+
+function hasRowReferenceArgument(argBody) {
+  let cleaned = '';
+  let inSingleQuote = false;
+  for (let i = 0; i < argBody.length; i += 1) {
+    const ch = argBody[i];
+    const next = argBody[i + 1];
+    if (inSingleQuote) {
+      if (ch === "'" && next === "'") {
+        i += 1;
+        continue;
+      }
+      if (ch === "'") inSingleQuote = false;
+      continue;
+    }
+    if (ch === "'") {
+      inSingleQuote = true;
+      cleaned += ' ';
+      continue;
+    }
+    cleaned += ch;
+  }
+  const withoutCasts = cleaned.replace(
+    /::\s*(?:double\s+precision|character\s+varying|time(?:stamp)?(?:\s+with(?:out)?\s+time\s+zone)?|[a-zA-Z_][a-zA-Z0-9_."]*)(?:\[\])*/gi,
+    ' ',
+  );
+  const tokens = withoutCasts.match(/[a-zA-Z_][a-zA-Z0-9_.]*/g) ?? [];
+  const constantKeywords = new Set(['true', 'false', 'null']);
+  return tokens.some((token) => !constantKeywords.has(token.toLowerCase()));
+}
+
+function isInsideScalarSelectInitPlan(stack) {
+  for (let idx = stack.length - 1; idx >= 0; idx -= 1) {
+    if (stack[idx].isSelect) {
+      return !stack[idx].hasFrom;
+    }
+  }
+  return false;
+}
+
 function inspectPolicyClause(fullSql, clauseBody, clauseOffset, isSelectPolicy, file, violations) {
   const stack = [];
   let i = 0;
@@ -427,7 +504,9 @@ function inspectPolicyClause(fullSql, clauseBody, clauseOffset, isSelectPolicy, 
     }
     if (ch === '(') {
       const rest = clauseBody.slice(i + 1).trimStart();
-      stack.push({ isScalarSelect: /^select\b/i.test(rest), hasFrom: false });
+      const isSelect = /^select\b/i.test(rest);
+      const hasFrom = isSelect ? selectHasTopLevelFrom(extractBalancedClause(clauseBody, i).body) : false;
+      stack.push({ isSelect, hasFrom });
       i += 1;
       continue;
     }
@@ -441,17 +520,22 @@ function inspectPolicyClause(fullSql, clauseBody, clauseOffset, isSelectPolicy, 
       const word = wordMatch[0];
       const lower = word.toLowerCase();
       const afterWord = clauseBody.slice(i + word.length);
-      if (lower === 'from' && stack.length > 0) {
-        stack[stack.length - 1].hasFrom = true;
-      } else if ((lower === 'current_setting' || lower === 'pg_catalog.current_setting') && /^\s*\(/.test(afterWord)) {
-        const insideInitPlan = stack.some((frame) => frame.isScalarSelect && !frame.hasFrom);
-        if (!insideInitPlan) {
+      if ((lower === 'current_setting' || lower === 'pg_catalog.current_setting') && /^\s*\(/.test(afterWord)) {
+        if (!isInsideScalarSelectInitPlan(stack)) {
           const line = lineNumberAt(fullSql, clauseOffset + i);
           violations.push(`${file}:${line}: raw current_setting() in RLS policy must be wrapped in a scalar (SELECT ...) InitPlan`);
         }
-      } else if (isSelectPolicy && lower.startsWith('private.') && /^\s*\(\s*[^)\s]/.test(afterWord)) {
-        const line = lineNumberAt(fullSql, clauseOffset + i);
-        violations.push(`${file}:${line}: forbidden row-parameterized private.* helper in FOR SELECT RLS policy`);
+      } else if (isSelectPolicy && lower.startsWith('private.') && /^\s*\(/.test(afterWord)) {
+        const parenOffset = afterWord.indexOf('(');
+        const argsBody = extractBalancedClause(clauseBody, i + word.length + parenOffset).body.trim();
+        if (argsBody.length > 0) {
+          const line = lineNumberAt(fullSql, clauseOffset + i);
+          if (hasRowReferenceArgument(argsBody)) {
+            violations.push(`${file}:${line}: forbidden row-parameterized private.* helper in FOR SELECT RLS policy`);
+          } else if (!isInsideScalarSelectInitPlan(stack)) {
+            violations.push(`${file}:${line}: parameterized private.* helper in FOR SELECT RLS policy must be wrapped in a scalar (SELECT ...) InitPlan`);
+          }
+        }
       }
       i += word.length;
       continue;

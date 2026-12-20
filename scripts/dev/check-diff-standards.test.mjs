@@ -183,6 +183,16 @@ test('API database guard blocks .prepare(), prepare: true, and direct database.d
     apiDatabaseViolations('const opts = { prepare: false };\nconst label = "prepare: true";\n', new Set([1, 2]), 'apps/api/src/members/members.service.ts'),
     [],
   );
+  const multilineApi = [
+    'const handle = this.database',
+    '  .db;',
+    'const prepared = query',
+    '  .prepare("q");',
+  ].join('\n');
+  const multilineViolations = apiDatabaseViolations(multilineApi, new Set([2, 4]), 'apps/api/src/members/members.service.ts');
+  assert.equal(multilineViolations.length, 2);
+  assert.match(multilineViolations[0], /:2: forbidden direct database\.db/);
+  assert.match(multilineViolations[1], /:4: forbidden \.prepare\(\)/);
 });
 
 test('web call guard blocks layout revalidation, cross-request caching, and dashboard setInterval polling', () => {
@@ -202,25 +212,45 @@ test('web call guard blocks layout revalidation, cross-request caching, and dash
     webCallGuardViolations('window.setInterval(sync, 1000);\n', new Set([1]), 'apps/web/src/lib/auth/session-revision.ts'),
     [],
   );
+  const multilineWeb = [
+    'revalidatePath(',
+    '  "/",',
+    '  "layout",',
+    ');',
+  ].join('\n');
+  const multilineWebViolations = webCallGuardViolations(multilineWeb, new Set([3]), 'apps/web/src/app/dashboard/actions.ts');
+  assert.equal(multilineWebViolations.length, 1);
+  assert.match(multilineWebViolations[0], /revalidatePath/);
 });
 
-test('SQL migration guard rejects raw current_setting() and row-parameterized private helpers in FOR SELECT policies', () => {
+test('SQL migration guard rejects raw current_setting(), correlated SELECT wrappers, and unsafe private helpers in FOR SELECT policies', () => {
   const badSql = [
     'CREATE POLICY bad_raw ON app.customers FOR SELECT TO gymtrack_runtime',
     "USING (EXISTS (SELECT 1 FROM app.staff_memberships m WHERE m.auth_user_id = NULLIF(current_setting('gymtrack.auth_user_id', true), '')::uuid));",
+    'CREATE POLICY bad_correlated_wrapper ON app.customers FOR SELECT TO gymtrack_runtime',
+    "USING ((SELECT EXISTS (SELECT 1 FROM app.staff_memberships m WHERE m.auth_user_id = current_setting('gymtrack.auth_user_id', true)::uuid)));",
+    'CREATE POLICY bad_select_from ON app.customers FOR SELECT TO gymtrack_runtime',
+    "USING (organization_id IN (SELECT current_setting('gymtrack.auth_user_id', true)::uuid FROM app.staff_memberships));",
     'CREATE POLICY bad_definer ON app.payments FOR SELECT TO gymtrack_runtime',
     'USING (private.can_read_payment(organization_id, id));',
+    'CREATE POLICY bad_bare_const_helper ON app.payments FOR SELECT TO gymtrack_runtime',
+    "USING (private.has_role('admin'));",
   ].join('\n');
   const violations = sqlMigrationGuardViolations(badSql, 'supabase/migrations/20261220000000_bad.sql');
-  assert.equal(violations.length, 2);
+  assert.equal(violations.length, 5);
   assert.match(violations[0], /InitPlan/);
-  assert.match(violations[1], /FOR SELECT/);
+  assert.match(violations[1], /InitPlan/);
+  assert.match(violations[2], /InitPlan/);
+  assert.match(violations[3], /row-parameterized private\.\* helper/);
+  assert.match(violations[4], /parameterized private\.\* helper.*InitPlan/);
 });
 
-test('SQL migration guard accepts scalar InitPlan subqueries and zero-arg gate checks', () => {
+test('SQL migration guard accepts scalar InitPlan subqueries, constant InitPlan helpers, and zero-arg gate checks', () => {
   const goodSql = [
     'CREATE POLICY good_initplan ON app.announcements FOR SELECT TO gymtrack_runtime',
     'USING ((SELECT private.credential_gate_allows_business_access()) AND EXISTS (SELECT 1 FROM app.staff_memberships m WHERE m.auth_user_id = (NULLIF((SELECT current_setting(\'gymtrack.auth_user_id\', true)), \'\'))::uuid));',
+    'CREATE POLICY good_const_initplan ON app.announcements FOR SELECT TO gymtrack_runtime',
+    "USING ((SELECT private.has_role('admin'::text)));",
     'CREATE POLICY good_realtime ON realtime.messages FOR SELECT TO authenticated',
     "USING (auth_user_id = (SELECT COALESCE(NULLIF(pg_catalog.current_setting('request.jwt.claim.sub', true), ''), (NULLIF(pg_catalog.current_setting('request.jwt.claims', true), '')::jsonb ->> 'sub'))::uuid));",
     'CREATE POLICY good_insert ON app.payments FOR INSERT TO gymtrack_runtime',
@@ -232,10 +262,14 @@ test('SQL migration guard accepts scalar InitPlan subqueries and zero-arg gate c
 test('standards CLI runs API, web, and SQL migration guards on changed files', t => {
   const f = gitFixture(t);
   f.put('apps/api/src/members/s.ts', 'export const x = 1;\n');
+  f.put('apps/web/src/app/dashboard/view.tsx', 'export function View() { return <div />; }\n');
   f.commit();
   f.put('apps/api/src/members/s.ts', 'export const x = { prepare: true };\n');
   assert.equal(runCheckDiffStandards(['--base', 'HEAD'], f.cwd, {}), 1);
   f.put('apps/api/src/members/s.ts', 'export const x = 1;\n');
+  f.put('apps/web/src/app/dashboard/view.tsx', 'export function View() { setInterval(() => {}, 1000); return <div />; }\n');
+  assert.equal(runCheckDiffStandards(['--base', 'HEAD'], f.cwd, {}), 1);
+  f.put('apps/web/src/app/dashboard/view.tsx', 'export function View() { return <div />; }\n');
   f.put('supabase/migrations/20261220120000_bad.sql', "CREATE POLICY p ON app.t FOR SELECT USING (id = current_setting('gymtrack.auth_user_id', true)::uuid);\n");
   assert.equal(runCheckDiffStandards(['--base', 'HEAD'], f.cwd, {}), 1);
 });
