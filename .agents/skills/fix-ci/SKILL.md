@@ -17,7 +17,7 @@ description: Diagnose and fix a failing Gymtrack CI run cleanly without over-eng
    - Never rewrite `.circleci/config.yml` or CI scripts to mask an application defect.
 5. **Re-verify locally, then route re-validation by branch:**
    - Re-run the exact failed check plus `pnpm checks:changed --with-lint` before pushing. Every new push invalidates prior CI and review evidence.
-   - **Ready feature MR:** push one clean fix commit and trigger a **fresh** `pnpm ci:run --mr <iid> --watch` (GitHub reruns are diagnostic only; required status publication requires a first-attempt run, including after a confirmed transient flake).
+   - **Ready feature MR:** push one clean fix commit and trigger a **fresh** `pnpm ci:run --mr <iid> --watch` (pass `--with-browser` when re-validating a failed browser shard or browser-journey change, since feature-MR `run_browser` defaults to `false`; GitHub reruns are diagnostic only, and required status publication requires a first-attempt run, including after a confirmed transient flake).
    - **Draft feature MR (standalone evidence only):** avoid iterative `--no-report` loops; validate locally first and run `pnpm ci:run --no-report --watch` only when standalone draft evidence is explicitly needed.
    - **`develop`:** land the fix through the reviewed workflow, then run `pnpm ci:run --watch` (`--mr` is rejected on protected branches).
    - **Protected `main` (CircleCI):** inspect the exact failed SHA and job and route any fix through the authorized release workflow in [main-release-gate.md](../../../docs/production/main-release-gate.md#3-merged-main-ci) — never push casually to `main`, which triggers the production release pipeline.

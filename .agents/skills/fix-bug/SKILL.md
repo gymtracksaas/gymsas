@@ -11,7 +11,7 @@ description: Diagnose a Gymtrack bug, prove the root cause on the real boundary,
 4. **Prove before vs after:**
    - For browser or user-journey regressions, run [`pnpm qa:prove`](../../../tests/e2e/README.md#prove-an-application-regression) with one test, the expected assertion, and base vs head revisions.
    - For API, DB, or unit defects, capture failing-before and passing-after output on the focused test.
-   - For performance defects, capture matched before/after measurements on the same host: [`pnpm perf:database`](../../../docs/agents/testing.md#database-performance-baseline) with `EXPLAIN (ANALYZE, BUFFERS)`, `GYMTRACK_PERF_JOURNEY=1` browser journeys, or alternating k6 smoke runs.
+   - For performance defects, capture matched before/after measurements on the same host: [`pnpm perf:database`](../../../docs/agents/testing.md#database-performance-baseline) with `EXPLAIN (ANALYZE, BUFFERS)`, `GYMTRACK_PERF_JOURNEY=1` browser journeys, or alternating k6 smoke runs (validate the 500-row smoke JSON first, run 1 pair before repeats, and reserve `heavy` for Postgres/Playwright).
 5. **Apply the [Testing Keep Bar](../../../docs/TESTING.md):** Proof of a fix is not automatically a permanent CI test. Keep a permanent regression test only when TypeScript, schemas, lint, and existing tests would miss a future recurrence and it guards a hotfix-worthy or [Sacred Keep List](../../../docs/TESTING.md#sacred-keep-list) boundary. Prefer extending the nearest existing test file over creating a new file.
 
 ## Done when
