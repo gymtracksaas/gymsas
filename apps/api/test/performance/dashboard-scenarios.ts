@@ -390,20 +390,17 @@ export function parseDeadlineReads(raw: string | undefined): DeadlineReadStrateg
   throw new Error('GYMTRACK_PERF_DEADLINE_READS must be sequential, pipelined or paired');
 }
 
-export function deadlineReadsOf(dashboard: { deadlineReads?: unknown }): DeadlineReadStrategy {
-  const value = dashboard.deadlineReads;
-  if (value === 'sequential' || value === 'pipelined' || value === 'paired') return value;
+export function deadlineReadsOf(dashboard: object): DeadlineReadStrategy {
+  const value = 'deadlineReads' in dashboard ? dashboard.deadlineReads : undefined;
+  if (value === undefined || value === 'sequential') return 'sequential';
+  if (value === 'pipelined' || value === 'paired') return value;
   throw new Error('Dashboard deadline reads must be sequential, pipelined or paired');
 }
 
-type DeadlineReadConfigurable = { deadlineReads: DeadlineReadStrategy };
-
 function configureDeadlineReads(dashboard: DashboardOverviewService, raw: string | undefined): DeadlineReadStrategy {
   const strategy = parseDeadlineReads(raw);
-  if (strategy === undefined) return deadlineReadsOf(dashboard);
-  const target: DeadlineReadConfigurable = dashboard;
-  target.deadlineReads = strategy;
-  return strategy;
+  if (strategy === undefined || strategy === 'sequential') return deadlineReadsOf(dashboard);
+  throw new Error(`Unsupported deadline read strategy: ${strategy}`);
 }
 
 function dashboardFor(database: DatabaseService, factories: ServiceFactories = {}) {

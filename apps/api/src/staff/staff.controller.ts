@@ -11,7 +11,6 @@ import {
   Res,
   Optional,
   ServiceUnavailableException,
-  UseGuards,
 } from '@nestjs/common';
 import type { Request, Response } from 'express';
 import { CredentialGateExempt, CredentialGateInTransaction } from '../auth/auth.module.js';
@@ -22,7 +21,6 @@ import { boundedRead } from '../database/read-budget.js';
 import { StaffReadService } from './staff-read.service.js';
 import { StaffWriteService } from './staff-write.service.js';
 import { staffQuery } from './staff-scope.js';
-import { PlatformAdminGuard } from '../platform-admin/platform-admin.guard.js';
 import { StaffCredentialReissueService } from '../credentials/staff-credential-reissue.service.js';
 
 /**
@@ -43,8 +41,8 @@ export class StaffController {
     private readonly credentialReissue?: StaffCredentialReissueService,
   ) {}
 
+  @CredentialGateInTransaction()
   @Post('operations/:operationId/credential/reissue')
-  @UseGuards(PlatformAdminGuard)
   @HttpCode(HttpStatus.OK)
   reissueCredential(
     @CurrentUser() user: AuthenticatedUser,

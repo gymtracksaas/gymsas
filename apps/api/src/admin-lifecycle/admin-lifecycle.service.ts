@@ -1,16 +1,19 @@
 import {
   BadRequestException,
   ConflictException,
+  ForbiddenException,
   Injectable,
   NotFoundException,
 } from '@nestjs/common';
-import { and, eq } from 'drizzle-orm';
-import { sql } from 'drizzle-orm';
+import { and, eq, sql } from 'drizzle-orm';
+import type { AuthenticatedUser } from '../auth/auth-user.js';
+import { CredentialGateService } from '../auth/credential-gate.service.js';
 import { DatabaseService, type DatabaseTransaction } from '../database/database.service.js';
 import { organizations } from '../database/schema/organizations.schema.js';
 import { AdminAuditService } from '../admin-provisioning/admin-audit.service.js';
 import { lockOrganizationForAdminWrite } from '../admin-provisioning/organization-write-lock.js';
 import { organizationReadiness } from '../admin-provisioning/organization-readiness.js';
+import { PlatformAdminService } from '../platform-admin/platform-admin.service.js';
 
 function validateUuid(value: string) {
   if (
@@ -24,36 +27,35 @@ function validateUuid(value: string) {
 @Injectable()
 export class AdminLifecycleService {
   constructor(
-    private readonly database: DatabaseService,
+    database: DatabaseService,
     private readonly audit: AdminAuditService,
+    private readonly platformAdmins: PlatformAdminService,
+    private readonly credentialGate: CredentialGateService = new CredentialGateService(database),
   ) {}
 
-  async getReadiness(authUserId: string, organizationId: string) {
+  async getReadiness(user: AuthenticatedUser, organizationId: string) {
     validateUuid(organizationId);
-    return this.database.withIdentity(authUserId, async (tx) => {
+    return this.credentialGate.withAllowedIdentityRead(user, async (tx) => {
+      if (!(await this.platformAdmins.isEligible(tx, user.id))) {
+        throw new ForbiddenException('Platform Admin access required');
+      }
       const [organization] = await tx
         .select({ id: organizations.id })
         .from(organizations)
         .where(eq(organizations.id, organizationId));
       if (!organization) throw new NotFoundException('Organization not found');
 
-      await tx.execute(sql`
-        SELECT set_config('gymtrack.admin_readiness_organization_id', ${organizationId}, true)
-      `);
-      const [row] = await tx.execute(sql`
-        SELECT
-          (SELECT count(*)::int FROM app.sites WHERE organization_id = ${organizationId}) AS "siteCount",
-          (SELECT count(*)::int FROM app.staff_memberships
-            WHERE organization_id = ${organizationId}
-              AND role = 'owner' AND revoked_at IS NULL) AS "activeOwnerCount"
-      `);
-      return organizationReadiness(Number(row?.['siteCount'] ?? 0), Number(row?.['activeOwnerCount'] ?? 0));
+      const readiness = await this.countReadiness(tx, organizationId);
+      return organizationReadiness(readiness.siteCount, readiness.activeOwnerCount);
     });
   }
 
-  async activate(authUserId: string, organizationId: string) {
+  async activate(user: AuthenticatedUser, organizationId: string) {
     validateUuid(organizationId);
-    return this.database.withIdentityWrite(authUserId, async (tx) => {
+    return this.credentialGate.withAllowedIdentityWrite(user, async (tx) => {
+      if (!(await this.platformAdmins.isEligible(tx, user.id))) {
+        throw new ForbiddenException('Platform Admin access required');
+      }
       const organization = await lockOrganizationForAdminWrite(tx, organizationId);
       if (!organization) throw new NotFoundException('Organization not found');
       if (organization.status !== 'provisioning' && organization.status !== 'suspended')
@@ -72,7 +74,7 @@ export class AdminLifecycleService {
         .returning();
       if (!updated) throw new ConflictException('Organization lifecycle state changed');
       await this.audit.record(tx, {
-        actorAuthUserId: authUserId,
+        actorAuthUserId: user.id,
         eventType: 'organization.activated',
         organizationId,
         resourceType: 'organization',
@@ -83,9 +85,12 @@ export class AdminLifecycleService {
     });
   }
 
-  async suspend(authUserId: string, organizationId: string) {
+  async suspend(user: AuthenticatedUser, organizationId: string) {
     validateUuid(organizationId);
-    return this.database.withIdentityWrite(authUserId, async (tx) => {
+    return this.credentialGate.withAllowedIdentityWrite(user, async (tx) => {
+      if (!(await this.platformAdmins.isEligible(tx, user.id))) {
+        throw new ForbiddenException('Platform Admin access required');
+      }
       const organization = await lockOrganizationForAdminWrite(tx, organizationId);
       if (!organization) throw new NotFoundException('Organization not found');
       if (organization.status !== 'active')
@@ -98,7 +103,7 @@ export class AdminLifecycleService {
         .returning();
       if (!updated) throw new ConflictException('Organization lifecycle state changed');
       await this.audit.record(tx, {
-        actorAuthUserId: authUserId,
+        actorAuthUserId: user.id,
         eventType: 'organization.suspended',
         organizationId,
         resourceType: 'organization',

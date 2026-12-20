@@ -1,5 +1,4 @@
 import { Injectable } from '@nestjs/common';
-import { sql } from 'drizzle-orm';
 import type { AuthenticatedUser } from '../auth/auth-user.js';
 import { RbacRolloutState } from '../authorization/rbac-rollout.js';
 import {
@@ -134,14 +133,4 @@ export class FinancialWriteService {
       throw translateCustomerDatabaseError(error);
     }
   }
-}
-
-async function lockPeriod(
-  tx: DatabaseTransaction,
-  organizationId: string,
-  periodId: string,
-): Promise<void> {
-  await tx.execute(sql`SELECT pg_catalog.pg_advisory_xact_lock(
-    pg_catalog.hashtextextended(${'gymtrack:membership-period:' + organizationId + ':' + periodId}, 0)
-  )`);
 }

@@ -127,7 +127,7 @@ describe('DemoRequestScopedExceptionFilter telemetry', () => {
     });
   });
 
-  it('reports delegated non-demo 5xx while preserving stock Nest delegation', () => {
+  it('translates transient pool/database errors on non-demo routes to 503', () => {
     const spy = vi.fn();
     setActiveTelemetryRuntime(runtimeStub(spy));
     const harness = filterHarness();
@@ -139,18 +139,39 @@ describe('DemoRequestScopedExceptionFilter telemetry', () => {
     const pgError = Object.assign(new Error('pool exhausted'), { code: '53300' });
     harness.catch(pgError);
     expect(harness.replies).toHaveLength(1);
-    expect(harness.replies[0]?.status).toBe(HttpStatus.INTERNAL_SERVER_ERROR);
-    expect(harness.response.status).not.toHaveBeenCalled();
+    expect(harness.replies[0]?.status).toBe(HttpStatus.SERVICE_UNAVAILABLE);
+    expect(harness.replies[0]?.body).toEqual({
+      statusCode: 503,
+      code: 'SERVICE_UNAVAILABLE',
+      message: 'Service temporarily unavailable',
+    });
+    expect(harness.response.setHeader).toHaveBeenCalledWith('Cache-Control', 'no-store');
     expect(spy).toHaveBeenCalledOnce();
     expect(spy).toHaveBeenCalledWith({
       route: '/admin/applications',
       method: 'GET',
-      status: 500,
-      errorCategory: 'unhandled_unexpected',
+      status: 503,
+      errorCategory: 'database_unavailable',
+      errorCode: 'SERVICE_UNAVAILABLE',
       errorName: 'PostgresError',
       pgCode: '53300',
     });
   });
+
+  it.each(['57014', '55P03', '08006', 'ETIMEDOUT', 'CONNECT_TIMEOUT', 'ECONNREFUSED', 'ECONNRESET'])(
+    'maps transient error code %s to 503',
+    (code) => {
+      const harness = filterHarness();
+      Object.assign(harness.request, {
+        method: 'GET',
+        path: '/members',
+        route: { path: '/members' },
+      });
+      harness.catch(Object.assign(new Error('transient failure'), { code }));
+      expect(harness.replies).toHaveLength(1);
+      expect(harness.replies[0]?.status).toBe(HttpStatus.SERVICE_UNAVAILABLE);
+    },
+  );
 
   it('does not report delegated plain 4xx http-error objects and matches Nest status on status-only objects', () => {
     const spy = vi.fn();

@@ -122,7 +122,7 @@ describe('Platform Admin application review against real PostgreSQL', () => {
     try {
       expect((await gate.evaluate(user)).kind).toBe('allow');
       await revoke();
-      const original = await service.get(user.id, applicationId);
+      const original = await service.get({ id: user.id }, applicationId);
       await harness.admin`DELETE FROM private.credential_gates WHERE auth_user_id = ${user.id}`;
       const originalRead = gate.withAllowedIdentityRead.bind(gate);
       const intercept = vi.spyOn(gate, 'withAllowedIdentityRead').mockImplementation(
@@ -183,7 +183,7 @@ describe('Platform Admin application review against real PostgreSQL', () => {
     expect(await harness.database.withIdentity(user.id, (tx) => platformAdmins.isEligible(tx, user.id))).toBe(true);
     await harness.admin`UPDATE private.platform_admins SET revoked_at = now() WHERE auth_user_id = ${user.id}`;
     try {
-      await expect(service.get(user.id, '00000000-0000-4000-8000-000000000000')).rejects.toMatchObject({ status: 403 });
+      await expect(service.get({ id: user.id }, '00000000-0000-4000-8000-000000000000')).rejects.toMatchObject({ status: 403 });
     } finally {
       await harness.admin`UPDATE private.platform_admins SET revoked_at = NULL WHERE auth_user_id = ${user.id}`;
     }
@@ -325,7 +325,7 @@ describe('Platform Admin application review against real PostgreSQL', () => {
     const pendingId = await createApplication();
     const rejectedId = await createApplication();
     const user = { id: customerFixture.platformOnly };
-    await service.reject(user.id, rejectedId, 0);
+    await service.reject({ id: user.id }, rejectedId, 0);
     const pending = await service.list(user, { status: 'pending' });
     const rejected = await service.list(user, { status: 'rejected' });
     const all = await service.list(user, { status: 'all' });
@@ -338,7 +338,7 @@ describe('Platform Admin application review against real PostgreSQL', () => {
 
   it('reads one application for a verified Platform Admin', async () => {
     const id = await createApplication();
-    const application = await service.get(customerFixture.platformOnly, id);
+    const application = await service.get({ id: customerFixture.platformOnly }, id);
     expect(application).toMatchObject({
       id,
       fullName: INPUT.fullName,
@@ -354,7 +354,7 @@ describe('Platform Admin application review against real PostgreSQL', () => {
 
   it('answers 404 for an application that does not exist', async () => {
     await expect(
-      service.get(customerFixture.platformOnly, '00000000-0000-4000-8000-00000000dead'),
+      service.get({ id: customerFixture.platformOnly }, '00000000-0000-4000-8000-00000000dead'),
     ).rejects.toMatchObject({ status: 404 });
   });
 
@@ -364,8 +364,8 @@ describe('Platform Admin application review against real PostgreSQL', () => {
       await expect(service.list({ id: actor }, { status: 'pending', limit: '25', offset: '0' })).rejects.toMatchObject({
         status: 403,
       });
-      await expect(service.get(actor, id)).rejects.toMatchObject({ status: 403 });
-      await expect(service.reject(actor, id, 0)).rejects.toMatchObject({ status: 403 });
+      await expect(service.get({ id: actor }, id)).rejects.toMatchObject({ status: 403 });
+      await expect(service.reject({ id: actor }, id, 0)).rejects.toMatchObject({ status: 403 });
     }
   });
 
@@ -378,7 +378,7 @@ describe('Platform Admin application review against real PostgreSQL', () => {
     await expect(service.list({ id: revoked }, { status: 'pending', limit: '25', offset: '0' })).rejects.toMatchObject({
       status: 403,
     });
-    await expect(service.reject(revoked, id, 0)).rejects.toMatchObject({ status: 403 });
+    await expect(service.reject({ id: revoked }, id, 0)).rejects.toMatchObject({ status: 403 });
     const [row] = await harness.admin`SELECT status FROM private.demo_requests WHERE id = ${id}`;
     expect(row.status).toBe('pending');
   });
@@ -386,7 +386,7 @@ describe('Platform Admin application review against real PostgreSQL', () => {
   it('rejects a pending application once, with the actor, the version and one audit event', async () => {
     const id = await createApplication();
     const before = await auditEvents(id);
-    const decided = await service.reject(customerFixture.platformOnly, id, 0);
+    const decided = await service.reject({ id: customerFixture.platformOnly }, id, 0);
     expect(decided).toMatchObject({
       id,
       status: 'rejected',
@@ -399,12 +399,12 @@ describe('Platform Admin application review against real PostgreSQL', () => {
 
   it('refuses a repeat rejection and writes no second audit event', async () => {
     const id = await createApplication();
-    await service.reject(customerFixture.platformOnly, id, 0);
+    await service.reject({ id: customerFixture.platformOnly }, id, 0);
     const after = await auditEvents(id);
-    await expect(service.reject(customerFixture.platformOnly, id, 0)).rejects.toMatchObject({
+    await expect(service.reject({ id: customerFixture.platformOnly }, id, 0)).rejects.toMatchObject({
       status: 409,
     });
-    await expect(service.reject(customerFixture.platformOnly, id, 1)).rejects.toMatchObject({
+    await expect(service.reject({ id: customerFixture.platformOnly }, id, 1)).rejects.toMatchObject({
       status: 409,
     });
     expect(await auditEvents(id)).toBe(after);
@@ -412,7 +412,7 @@ describe('Platform Admin application review against real PostgreSQL', () => {
 
   it('refuses a stale decision version', async () => {
     const id = await createApplication();
-    await expect(service.reject(customerFixture.platformOnly, id, 3)).rejects.toMatchObject({
+    await expect(service.reject({ id: customerFixture.platformOnly }, id, 3)).rejects.toMatchObject({
       status: 409,
     });
     const [row] = await harness.admin`SELECT status, decision_version FROM private.demo_requests
@@ -440,8 +440,8 @@ describe('Platform Admin application review against real PostgreSQL', () => {
     );
     try {
       const results = await Promise.allSettled([
-        service.reject(customerFixture.platformOnly, id, 0),
-        secondService.reject(second, id, 0),
+        service.reject({ id: customerFixture.platformOnly }, id, 0),
+        secondService.reject({ id: second }, id, 0),
       ]);
       const fulfilled = results.filter((result) => result.status === 'fulfilled');
       const rejected = results.filter((result) => result.status === 'rejected');
@@ -462,7 +462,7 @@ describe('Platform Admin application review against real PostgreSQL', () => {
     const id = await createApplication();
     await harness.admin`REVOKE INSERT ON private.audit_events FROM gymtrack_runtime`;
     try {
-      await expect(service.reject(customerFixture.platformOnly, id, 0)).rejects.toThrow();
+      await expect(service.reject({ id: customerFixture.platformOnly }, id, 0)).rejects.toThrow();
       const [row] = await harness.admin`SELECT status, decision_version, decided_at
         FROM private.demo_requests WHERE id = ${id}`;
       expect(row.status).toBe('pending');

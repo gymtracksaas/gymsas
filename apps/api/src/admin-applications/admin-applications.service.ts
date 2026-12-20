@@ -107,9 +107,6 @@ export class AdminApplicationsService {
       }
       const status = adminApplicationStatusFilter(query.status);
       const { limit, offset } = adminApplicationPagination(query);
-      if (!(await this.platformAdmins.isEligible(tx, user.id))) {
-        throw new ForbiddenException('Platform Admin access required');
-      }
       const conditions =
         status === 'all' ? undefined : eq(demoRequests.status, status);
       const rows = await tx
@@ -124,7 +121,6 @@ export class AdminApplicationsService {
         const [count] = await tx.select({ count: sql<number>`count(*)::int` }).from(demoRequests).where(conditions);
         total = count.count;
       }
-      await this.credentialGate.assertAllowedInTransaction(tx, user);
       return {
         applications: rows.map(({ application }) => toApplication(application)),
         total: Number(total),
@@ -132,9 +128,9 @@ export class AdminApplicationsService {
     });
   }
 
-  async get(authUserId: string, id: string): Promise<AdminApplication> {
-    return this.database.withIdentity(authUserId, async (tx) => {
-      if (!(await this.platformAdmins.isEligible(tx, authUserId))) {
+  async get(user: AuthenticatedUser, id: string): Promise<AdminApplication> {
+    return this.credentialGate.withAllowedIdentityRead(user, async (tx) => {
+      if (!(await this.platformAdmins.isEligible(tx, user.id))) {
         throw new ForbiddenException('Platform Admin access required');
       }
       const [row] = await tx
@@ -146,25 +142,13 @@ export class AdminApplicationsService {
     });
   }
 
-  /**
-   * Reject one pending application.
-   *
-   * The decision is a single conditional update: only a pending application at
-   * the caller's expected version is decided, so exactly one of two racing
-   * Admins wins and the loser sees a conflict. The decision and its audit
-   * event are written in one transaction, so a failed audit rolls the decision
-   * back and a second Admin can never produce a second audit event for the
-   * same transition.
-   */
   async reject(
-    authUserId: string,
+    user: AuthenticatedUser,
     id: string,
     expectedDecisionVersion: number,
   ): Promise<AdminApplication> {
-    return this.database.withIdentityWrite(authUserId, async (tx) => {
-      // Eligibility is re-read inside the write transaction: a revoked Admin
-      // must not decide anything even with an unchanged token.
-      if (!(await this.platformAdmins.isEligible(tx, authUserId))) {
+    return this.credentialGate.withAllowedIdentityWrite(user, async (tx) => {
+      if (!(await this.platformAdmins.isEligible(tx, user.id))) {
         throw new ForbiddenException('Platform Admin access required');
       }
 
@@ -174,7 +158,7 @@ export class AdminApplicationsService {
           status: 'rejected',
           decisionVersion: expectedDecisionVersion + 1,
           decidedAt: new Date(),
-          decidedByAuthUserId: authUserId,
+          decidedByAuthUserId: user.id,
           updatedAt: new Date(),
         })
         .where(
@@ -199,7 +183,7 @@ export class AdminApplicationsService {
       }
 
       await this.audit.record(tx, {
-        actorAuthUserId: authUserId,
+        actorAuthUserId: user.id,
         eventType: 'demo_request.rejected',
         organizationId: null,
         resourceType: 'demo_request',

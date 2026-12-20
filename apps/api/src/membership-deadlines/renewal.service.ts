@@ -14,7 +14,7 @@ import {
 } from '../customer-domain/index.js';
 import { bodyRecord } from '../customer-domain/validation/body.js';
 import * as scalar from '../customer-domain/validation/scalars.js';
-import { DatabaseService, type DatabaseTransaction } from '../database/database.service.js';
+import { DatabaseService, type DatabaseTransaction, type IdentityReadBudget } from '../database/database.service.js';
 import { membershipPeriods, membershipPlans, memberships, sites } from '../database/schema/index.js';
 import { activeMembershipMember, insertScopedMembership } from '../memberships/memberships-write.service.js';
 import { cashGatePlan, cashPin, recordCashPayment, withCashGate } from '../payments/cash-code.js';
@@ -91,7 +91,11 @@ export class RenewalService {
     private readonly credentialGate: CredentialGateService = new CredentialGateService(db),
   ) {}
 
-  async optionsForRequest(user: AuthenticatedUser, input: () => { organizationId: string; id: string }) {
+  async optionsForRequest(
+    user: AuthenticatedUser,
+    input: () => { organizationId: string; id: string },
+    budget?: IdentityReadBudget,
+  ) {
     try {
       return await this.credentialGate.withAllowedIdentityRead(user, async (tx) => {
         const { organizationId: org, id } = input();
@@ -132,7 +136,7 @@ export class RenewalService {
             plans,
           };
         });
-      });
+      }, budget);
     } catch (error) {
       if (error instanceof CredentialGateReadException) throw new HttpException(error.getResponse(), error.getStatus());
       throw translateCustomerDatabaseError(error);

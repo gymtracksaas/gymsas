@@ -52,7 +52,14 @@ export class CustomerDomainExceptionFilter implements ExceptionFilter {
       authenticationFailures.set(request, safe.authFailure);
     }
     if (request && error instanceof HttpException && isCredentialGateResponse(error.getResponse())) {
-      authenticationFailures.set(request, error.getStatus() === 503 ? 'credential_gate_unavailable' : 'credential_gate_denied');
+      authenticationFailures.set(
+        request,
+        error.getStatus() === 503
+          ? (error instanceof CredentialGateReadException && error.failureCategory
+            ? error.failureCategory
+            : 'credential_gate_unavailable')
+          : 'credential_gate_denied',
+      );
     }
     if (safe.getStatus() >= 500) {
       const responseBody = safe.getResponse();

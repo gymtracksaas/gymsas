@@ -12,9 +12,11 @@ import { supabaseRoot } from './supabase-root.js';
 import * as schema from './schema/index.js';
 
 import { countDatabaseStatement, markAcquisitionTimeout, recordRequestMetric, runObservedDatabaseTransaction, runTimedDatabaseTransaction } from '../telemetry/telemetry.database.js';
+import { getActiveTelemetryRuntime } from '../telemetry/telemetry.runtime.js';
 
 const statementCounter = {
   logQuery(query: string) {
+    if (!getActiveTelemetryRuntime()) return;
     if (!/^\s*(?:begin|commit|rollback|savepoint|release savepoint)\b/i.test(query)) {
       countDatabaseStatement();
     }
@@ -58,6 +60,7 @@ export const RUNTIME_DATABASE_CLIENT_OPTIONS = Object.freeze({
   fetch_types: false,
   max: 4,
   idle_timeout: 25,
+  max_lifetime: 1800,
   connect_timeout: 10,
 } as const);
 
@@ -97,10 +100,16 @@ export type IdentityBinder = (tx: DatabaseTransaction, binding: IdentityBinding)
 
 const MAX_HEAVY_READS = 2;
 const MAX_QUEUED_READS = 32;
+const ANONYMOUS_MAX_CONCURRENT = 1;
+const ANONYMOUS_ACQUISITION_TIMEOUT_MS = 1_000;
+const ANONYMOUS_MAX_QUEUED = 8;
+const WRITE_STATEMENT_TIMEOUT_MS = 10_000;
+const WRITE_LOCK_TIMEOUT_MS = 3_000;
 
 @Injectable()
 export class DatabaseService implements OnModuleDestroy {
   private admission?: ReadAdmission;
+  private anonymousAdmission?: AnonymousAdmission;
   private readonly client: ReturnType<typeof postgres>;
 
   private readonly readDb: ReturnType<typeof drizzle>;
@@ -226,11 +235,18 @@ export class DatabaseService implements OnModuleDestroy {
       async (tx) => {
         await runObservedDatabaseTransaction('identity_bind', async () => {
           if (bind) {
-            await bind(tx, { authUserId });
+            await bind(tx, {
+              authUserId,
+              statementTimeoutMs: WRITE_STATEMENT_TIMEOUT_MS,
+              lockTimeoutMs: WRITE_LOCK_TIMEOUT_MS,
+            });
           } else {
-            await tx.execute(
-              sql`SELECT set_config('gymtrack.auth_user_id', ${authUserId}, true)`,
-            );
+            await tx.execute(sql`
+              SELECT set_config('gymtrack.auth_user_id', ${authUserId}, true),
+                set_config('jit', 'off', true),
+                set_config('statement_timeout', ${String(WRITE_STATEMENT_TIMEOUT_MS)}, true),
+                set_config('lock_timeout', ${String(WRITE_LOCK_TIMEOUT_MS)}, true)
+            `);
           }
         });
         return work(tx);
@@ -238,30 +254,48 @@ export class DatabaseService implements OnModuleDestroy {
     );
   }
 
-  /**
-   * Writable transaction for the public, genuinely anonymous Book a Demo
-   * intake. This is the only path that intentionally binds no identity, and it
-   * is not a general-purpose anonymous accessor: the demo-request RLS policies
-   * allow one pending insert plus its own receipt and quota rows, and no
-   * protected business query may use it. The bounded statement and lock
-   * timeouts keep an unauthenticated request from pinning a pooled session.
-   */
+  async withAnonymousRead<T>(
+    work: (tx: DatabaseTransaction) => Promise<T>,
+  ): Promise<T> {
+    return runTimedDatabaseTransaction<T, DatabaseTransaction>(
+      'anonymous_read',
+      (callback) => (this.anonymousAdmission ??= new AnonymousAdmission()).run(
+        (inner) => this.checkout(this.readDb, inner),
+        callback,
+      ),
+      async (tx) => {
+        await tx.execute(sql`
+          SELECT set_config('statement_timeout', '5000', true),
+            set_config('lock_timeout', '2000', true)
+        `);
+        return work(tx);
+      },
+    );
+  }
+
   async withAnonymousWrite<T>(
     work: (tx: DatabaseTransaction) => Promise<T>,
   ): Promise<T> {
     return runTimedDatabaseTransaction<T, DatabaseTransaction>(
       'anonymous_write',
-      (callback) => this.checkout(this.db, callback),
+      (callback) => (this.anonymousAdmission ??= new AnonymousAdmission()).run(
+        (inner) => this.checkout(this.db, inner),
+        callback,
+      ),
       async (tx) => {
-        await tx.execute(sql`SET LOCAL statement_timeout = '5s'`);
-        await tx.execute(sql`SET LOCAL lock_timeout = '2s'`);
+        await tx.execute(sql`
+          SELECT set_config('statement_timeout', '5000', true),
+            set_config('lock_timeout', '2000', true)
+        `);
         return work(tx);
       },
     );
   }
 
   async checkReadiness(): Promise<DatabaseReadiness> {
-    const result = await this.client`
+    const result = await this.client.begin('read only', async (tx) => {
+      await tx`SELECT set_config('statement_timeout', '5000', true), set_config('lock_timeout', '2000', true)`;
+      return tx`
       WITH credential_gate_probe AS MATERIALIZED (
         SELECT auth_user_id, generation, state, organization_id, operation_id,
           staff_operation_id, issued_at, expires_at, invalid_before, completed_at,
@@ -295,13 +329,10 @@ export class DatabaseService implements OnModuleDestroy {
       )
       SELECT current_user, session_user, r.rolsuper, r.rolbypassrls,
         row_security_active('app.organizations'::regclass) AS organizations_rls,
-        (SELECT count(*) = 8 AND bool_and(
+        (SELECT count(*) >= 19 AND bool_and(
           c.relrowsecurity AND c.relforcerowsecurity AND row_security_active(c.oid))
          FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace
-         WHERE n.nspname = 'app' AND c.relname IN
-           ('organizations', 'sites', 'staff_memberships', 'site_assignments',
-            'announcements', 'customers', 'membership_plans', 'memberships')
-           AND c.relkind IN ('r', 'p')) AS business_rls,
+         WHERE n.nspname = 'app' AND c.relkind IN ('r', 'p')) AS business_rls,
         (SELECT c.relrowsecurity AND c.relforcerowsecurity
            AND row_security_active(c.oid)
            AND NOT pg_has_role(current_user, c.relowner, 'MEMBER')
@@ -337,9 +368,7 @@ export class DatabaseService implements OnModuleDestroy {
             AND tablename = 'sites' AND policyname = 'sites_post_onboarding_insert'
             AND permissive = 'RESTRICTIVE' AND cmd = 'INSERT') AS onboarding_cutover_allowed,
         EXISTS (SELECT 1 FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace
-          WHERE n.nspname = 'app' AND c.relname IN
-            ('organizations', 'sites', 'staff_memberships', 'site_assignments',
-             'announcements', 'customers', 'membership_plans', 'memberships')
+          WHERE n.nspname = 'app' AND c.relkind IN ('r', 'p')
             AND pg_has_role(current_user, c.relowner, 'MEMBER')) AS owns_business_tables,
         (SELECT count(*) FROM credential_gate_probe) AS credential_gate_probe_rows,
         (SELECT count(*) FROM role_revision_probe) AS role_revision_probe_rows,
@@ -349,6 +378,7 @@ export class DatabaseService implements OnModuleDestroy {
         (SELECT count(*) FROM assignment_intent_probe) AS assignment_intent_probe_rows
       FROM pg_roles r WHERE r.rolname = current_user
     `;
+    });
     const role = result[0];
     if (!role) {
       throw new Error('Database readiness query returned no role');
@@ -482,5 +512,55 @@ export class ReadAdmission {
       }
     }
     if (this.canStart(true)) this.waitingHeavy.values().next().value?.();
+  }
+}
+
+class AnonymousAdmission {
+  private active = 0;
+  private readonly waiting = new Set<() => void>();
+
+  async run<T>(
+    transaction: (work: (tx: DatabaseTransaction) => Promise<T>) => Promise<T>,
+    work: (tx: DatabaseTransaction) => Promise<T>,
+  ): Promise<T> {
+    const timedOut = () => Object.assign(new Error('Anonymous acquisition deadline exceeded'), { code: 'ETIMEDOUT' });
+    if (this.waiting.size >= ANONYMOUS_MAX_QUEUED) throw timedOut();
+    return new Promise<T>((resolve, reject) => {
+      let expired = false;
+      const cleanup = () => {
+        clearTimeout(timer);
+        this.waiting.delete(start);
+      };
+      const start = AsyncLocalStorage.bind(() => {
+        cleanup();
+        if (expired) {
+          this.resume();
+          return;
+        }
+        this.active++;
+        const run = async () => {
+          try {
+            resolve(await transaction(work));
+          } catch (error) {
+            reject(error);
+          } finally {
+            this.active--;
+            this.resume();
+          }
+        };
+        void run();
+      });
+      const timer = setTimeout(() => {
+        expired = true;
+        cleanup();
+        reject(timedOut());
+      }, ANONYMOUS_ACQUISITION_TIMEOUT_MS);
+      if (this.active < ANONYMOUS_MAX_CONCURRENT) start();
+      else this.waiting.add(start);
+    });
+  }
+
+  private resume() {
+    if (this.active < ANONYMOUS_MAX_CONCURRENT) this.waiting.values().next().value?.();
   }
 }

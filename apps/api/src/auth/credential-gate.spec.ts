@@ -7,6 +7,10 @@ import {
 import type { Reflector } from '@nestjs/core';
 
 import {
+  ReadDeadlineExceeded,
+  ReadRequestCancelled,
+} from '../database/read-budget.js';
+import {
   CredentialGateService,
   CREDENTIAL_REVOKED_CODE,
   PASSWORD_CHANGE_EXPIRED_CODE,
@@ -150,6 +154,23 @@ describe('withAllowedIdentityRead', () => {
       response: { code: 'CREDENTIAL_STATUS_UNAVAILABLE' },
     });
     expect(work).not.toHaveBeenCalled();
+  });
+
+  it('preserves read failure telemetry categories while staying fail-closed 503', async () => {
+    const cases: Array<[Error, string]> = [
+      [new ReadRequestCancelled(), 'read_cancelled'],
+      [new ReadDeadlineExceeded(), 'read_deadline_exceeded'],
+      [Object.assign(new Error('pool timeout'), { code: 'ETIMEDOUT' }), 'read_timeout'],
+    ];
+    for (const [failure, expectedCategory] of cases) {
+      const gate = serviceWithRows([]);
+      gate.withIdentity.mockRejectedValueOnce(failure);
+      await expect(gate.service.withAllowedIdentityRead(user, vi.fn())).rejects.toMatchObject({
+        status: 503,
+        failureCategory: expectedCategory,
+        response: { code: 'CREDENTIAL_STATUS_UNAVAILABLE' },
+      });
+    }
   });
 
   it('preserves errors from authorized business work', async () => {

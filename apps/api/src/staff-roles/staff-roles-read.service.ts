@@ -8,7 +8,7 @@ import {
   permissionCatalog,
 } from '../authorization/permission-catalog.js';
 import { RbacRolloutState } from '../authorization/rbac-rollout.js';
-import type { DatabaseTransaction } from '../database/database.service.js';
+import type { DatabaseTransaction, IdentityReadBudget } from '../database/database.service.js';
 import {
   staffRolePermissions,
   staffRoles,
@@ -72,6 +72,7 @@ export class StaffRolesReadService {
   async listForRequest(
     user: AuthenticatedUser,
     input: () => { organizationId: string; query: StaffRoleQuery },
+    budget?: IdentityReadBudget,
   ): Promise<StaffRoleListResponse> {
     try {
       return await this.credentialGate.withAllowedIdentityRead(user, async (tx) => {
@@ -102,7 +103,7 @@ export class StaffRolesReadService {
           hasMore,
           catalog: this.permissionCatalog(),
         };
-      });
+      }, budget);
     } catch (error) {
       if (error instanceof CredentialGateReadException) throw new HttpException(error.getResponse(), error.getStatus());
       throw translateCustomerDatabaseError(error);
@@ -112,6 +113,7 @@ export class StaffRolesReadService {
   async get(
     user: AuthenticatedUser,
     input: () => { organizationId: string; roleId: string },
+    budget?: IdentityReadBudget,
   ): Promise<StaffRoleDetail> {
     try {
       return await this.credentialGate.withAllowedIdentityRead(user, async (tx) => {
@@ -141,7 +143,7 @@ export class StaffRolesReadService {
             };
           },
         );
-      });
+      }, budget);
     } catch (error) {
       if (error instanceof CredentialGateReadException) throw new HttpException(error.getResponse(), error.getStatus());
       throw translateCustomerDatabaseError(error);
@@ -166,6 +168,7 @@ export class StaffRolesReadService {
   async permissionCatalogMetadata(
     user: AuthenticatedUser,
     input: () => string,
+    budget?: IdentityReadBudget,
   ): Promise<StaffRolePermissionCatalog> {
     try {
       return await this.credentialGate.withAllowedIdentityRead(user, async (tx) =>
@@ -178,6 +181,7 @@ export class StaffRolesReadService {
           },
           async () => this.permissionCatalog(),
         ),
+        budget,
       );
     } catch (error) {
       if (error instanceof CredentialGateReadException) throw new HttpException(error.getResponse(), error.getStatus());

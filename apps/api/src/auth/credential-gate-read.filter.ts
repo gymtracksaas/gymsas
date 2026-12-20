@@ -7,7 +7,12 @@ import { CredentialGateReadException } from './credential-gate.service.js';
 export class CredentialGateReadFilter extends BaseExceptionFilter<CredentialGateReadException> {
   override catch(error: CredentialGateReadException, host: ArgumentsHost): void {
     const request = host.switchToHttp().getRequest<object>();
-    authenticationFailures.set(request, error.getStatus() === 503 ? 'credential_gate_unavailable' : 'credential_gate_denied');
+    authenticationFailures.set(
+      request,
+      error.getStatus() === 503
+        ? (error.failureCategory ?? 'credential_gate_unavailable')
+        : 'credential_gate_denied',
+    );
     super.catch(error, host);
   }
 }

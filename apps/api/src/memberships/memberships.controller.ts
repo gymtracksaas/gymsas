@@ -9,8 +9,10 @@ import {
   Patch,
   Post,
   Req,
+  Res,
 } from '@nestjs/common';
-import type { Request } from 'express';
+import type { Request, Response } from 'express';
+import { boundedRead } from '../database/read-budget.js';
 
 import type { AuthenticatedUser } from '../auth/auth-user.js';
 import { CurrentUser } from '../auth/current-user.decorator.js';
@@ -60,11 +62,12 @@ export class MembershipsController {
     @CurrentUser() user: AuthenticatedUser,
     @Headers('x-organization-id') rawOrganizationId: unknown,
     @Req() request: Request,
+    @Res({ passthrough: true }) response: Response,
   ) {
-    return this.reads.listForRequest(user, () => ({
+    return boundedRead(response, (budget) => this.reads.listForRequest(user, () => ({
       organizationId: this.organizationId(rawOrganizationId),
       query: this.listQuery(request),
-    }));
+    }), budget));
   }
 
   @Get(':membershipId')
@@ -74,12 +77,13 @@ export class MembershipsController {
     @Headers('x-organization-id') rawOrganizationId: unknown,
     @Param('membershipId') rawMembershipId: unknown,
     @Req() request: Request,
+    @Res({ passthrough: true }) response: Response,
   ) {
-    return this.reads.getForRequest(user, () => ({
+    return boundedRead(response, (budget) => this.reads.getForRequest(user, () => ({
       organizationId: this.organizationId(rawOrganizationId),
       membershipId: this.membershipId(rawMembershipId),
       query: this.detailQuery(request),
-    }));
+    }), budget));
   }
 
   @CredentialGateInTransaction()

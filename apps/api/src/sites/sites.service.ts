@@ -5,7 +5,7 @@ import type { AuthenticatedUser } from '../auth/auth-user.js';
 import { CustomerDomainError, type CustomerErrorCode } from '../customer-domain/errors/customer-domain.error.js';
 import { deferredInput, readCustomerScope, withCustomerWrite } from '../customer-domain/scope/customer-scope.js';
 import { uuid } from '../customer-domain/validation/scalars.js';
-import { DatabaseService } from '../database/database.service.js';
+import { DatabaseService, type IdentityReadBudget } from '../database/database.service.js';
 import { sites } from '../database/schema/sites.schema.js';
 
 const siteFields = {
@@ -32,7 +32,7 @@ export class SitesService {
   constructor(private readonly database: DatabaseService,
     private readonly gate: CredentialGateService = new CredentialGateService(database)) {}
 
-  list(user: AuthenticatedUser, organizationHeader: unknown, validate?: () => void) {
+  list(user: AuthenticatedUser, organizationHeader: unknown, validate?: () => void, budget?: IdentityReadBudget) {
     return this.gate.withAllowedIdentityRead(user, (tx) => {
       validate?.();
       return readCustomerScope(tx, user, { organizationHeader, resource: 'sites' },
@@ -42,7 +42,7 @@ export class SitesService {
             .orderBy(asc(sites.name), asc(sites.id));
           return { items, siteLimit: 2 };
         });
-    });
+    }, budget);
   }
 
   save(user: AuthenticatedUser, organizationHeader: unknown, rawSiteId: unknown, input: () => { name: string; timezone?: string }) {

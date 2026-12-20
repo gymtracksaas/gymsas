@@ -31,11 +31,11 @@ const writesGatedInTransaction = [
   'MembershipPlansController.create', 'MembershipPlansController.patch', 'MembershipsController.create',
   'MembershipsController.patch', 'SitesController.create', 'SitesController.edit',
   'StaffController.confirmAssignment', 'StaffController.create', 'StaffController.deactivate',
-  'StaffController.previewAssignment', 'StaffController.resetCashPin', 'StaffRolesController.confirmEdit',
+  'StaffController.previewAssignment', 'StaffController.reissueCredential', 'StaffController.resetCashPin', 'StaffRolesController.confirmEdit',
   'StaffRolesController.create', 'StaffRolesController.previewEdit',
 ];
 
-const guardGated = ['StaffController.reissueCredential'];
+const guardGated: string[] = [];
 
 function routes() {
   return controllers.flatMap((controller) => {

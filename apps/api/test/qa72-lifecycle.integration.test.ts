@@ -16,14 +16,15 @@ let harness: CustomerPostgresHarness;
 let provisioning: AdminProvisioningService;
 let lifecycle: AdminLifecycleService;
 let sequence = 0;
-const actor = customerFixture.platformOnly;
+const actor = { id: customerFixture.platformOnly };
 const owner = customerFixture.atlasOwner;
 
 beforeAll(async () => {
   harness = await startCustomerPostgres({ isolation: 'template' });
   const audit = new AdminAuditService();
-  provisioning = new AdminProvisioningService(harness.database, audit, new PlatformAdminService());
-  lifecycle = new AdminLifecycleService(harness.database, audit);
+  const platformAdmins = new PlatformAdminService();
+  provisioning = new AdminProvisioningService(harness.database, audit, platformAdmins);
+  lifecycle = new AdminLifecycleService(harness.database, audit, platformAdmins);
 }, 180000);
 
 afterAll(async () => {
@@ -107,7 +108,7 @@ it('ORG-09 concurrent activation commits one transition and one audit event', as
     }),
   );
   try {
-    const other = new AdminLifecycleService(second, new AdminAuditService());
+    const other = new AdminLifecycleService(second, new AdminAuditService(), new PlatformAdminService());
     const outcomes = await Promise.allSettled([
       lifecycle.activate(actor, org.id),
       other.activate(actor, org.id),

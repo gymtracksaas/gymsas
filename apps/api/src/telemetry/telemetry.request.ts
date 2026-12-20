@@ -15,7 +15,10 @@ export type AuthenticationFailure =
   | 'expired_token'
   | 'jwks_unavailable'
   | 'verification_unavailable'
-  | 'credential_gate_unavailable';
+  | 'credential_gate_unavailable'
+  | 'read_cancelled'
+  | 'read_deadline_exceeded'
+  | 'read_timeout';
 
 export const authenticationFailures = new WeakMap<object, AuthenticationFailure>();
 
