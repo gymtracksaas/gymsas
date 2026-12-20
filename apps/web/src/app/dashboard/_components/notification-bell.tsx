@@ -257,10 +257,14 @@ export function useNotifications(workspace: WorkspaceProjection | null) {
     const prev = handledTriggerRef.current;
     const contextChanged = prev.context !== context;
     const requestedOpened = requested && (contextChanged || !prev.requested);
+    const requestedClosed = !requested && !contextChanged && prev.requested;
     const attemptIncremented = attempt > 0 && (contextChanged ? attempt !== prev.attempt : attempt > prev.attempt);
     handledTriggerRef.current = { context, requested, attempt };
-    if (!requestedOpened && !attemptIncremented) return;
-    triggerRefreshRef.current?.(true);
+    if (requestedOpened || attemptIncremented) {
+      triggerRefreshRef.current?.(true);
+    } else if (requestedClosed) {
+      triggerRefreshRef.current?.(false);
+    }
   }, [organizationId, revision, context, active, requested, attempt]);
 
   const current = active && result?.context === context ? result : undefined;

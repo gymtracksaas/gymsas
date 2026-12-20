@@ -8,8 +8,7 @@ import { Dialog, DialogContent, DialogDescription, DialogTitle } from "@/compone
 import { Input } from "@/components/ui/input";
 import { notifyAnnouncementChange } from "@/lib/announcements/refresh";
 import { currentSessionRevision, observeSessionRevision } from "@/lib/auth/session-revision";
-import { submitAnnouncement } from "./actions";
-import { previewExpiration } from "./expiration";
+import { previewExpiration, submitAnnouncement } from "./actions";
 import type { historyPage } from "./contracts";
 
 type Items = ReturnType<typeof historyPage>["items"];
@@ -24,7 +23,8 @@ export function AnnouncementEditor({ organizationId, organizationName, revision,
   const [siteIds, setSiteIds] = useState<string[] | null>(null);
   const [deadline, setDeadline] = useState("");
   const [dateError, setDateError] = useState(false);
-  const [expiration, setExpiration] = useState<ReturnType<typeof previewExpiration>>(null);
+  const [expiration, setExpiration] = useState<Awaited<ReturnType<typeof previewExpiration>>>(null);
+  const [previewFailed, setPreviewFailed] = useState(false);
   const siteNames = (ids: string[] | null) => ids === null ? "Tous mes sites"
     : ids.map(id => sites.find(site => site.id === id)?.name ?? "Site indisponible").join(", ");
   const [dialog, setDialog] = useState<"publish" | Items[number] | null>(null);
@@ -77,16 +77,21 @@ export function AnnouncementEditor({ organizationId, organizationName, revision,
     <div className="grid items-start gap-6 xl:grid-cols-2">
       <Card className="gap-4 p-5">
         <h2 className="text-lg font-semibold">Nouvelle annonce</h2>
-        <form onSubmit={event => {
+        <form onSubmit={async event => {
           event.preventDefault();
           if (busy || !title.trim() || !body.trim() || siteIds?.length === 0) return;
-          const next = deadline ? previewExpiration(deadline) : null;
-          if (deadline && !next) {
-            setDateError(true);
-            return;
+          setPreviewFailed(false);
+          setBusy(true);
+          try {
+            const next = deadline ? await previewExpiration(deadline) : null;
+            if (deadline && !next) return setDateError(true);
+            setExpiration(next);
+            setDialog("publish");
+          } catch {
+            setPreviewFailed(true);
+          } finally {
+            setBusy(false);
           }
-          setExpiration(next);
-          setDialog("publish");
         }}>
           <fieldset disabled={busy} className="min-w-0 space-y-4">
             <label className="grid gap-2 text-sm font-medium">Titre
@@ -140,6 +145,7 @@ export function AnnouncementEditor({ organizationId, organizationName, revision,
               <span className="text-sm text-muted-foreground">{body.length} / 4 000</span>
               <Button type="submit" disabled={busy || siteIds?.length === 0 || (siteIds?.length ?? 0) > 100 || !title.trim() || !body.trim()}>Aperçu</Button>
             </div>
+            {previewFailed && <p role="alert">Aperçu indisponible. Réessayez.</p>}
           </fieldset>
         </form>
       </Card>

@@ -46,7 +46,7 @@ export const PROXY_PASSTHROUGH_ROUTES = [
   "/dashboard/deadlines/export",
 ] as const;
 
-export function isProxyPassthroughRoute(pathname: string): boolean {
+function isProxyPassthroughRoute(pathname: string): boolean {
   return (PROXY_PASSTHROUGH_ROUTES as readonly string[]).includes(pathname);
 }
 
