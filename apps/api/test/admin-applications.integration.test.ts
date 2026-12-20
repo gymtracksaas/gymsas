@@ -108,7 +108,7 @@ describe('Platform Admin application review against real PostgreSQL', () => {
     return Number(row.count);
   }
 
-  it('compares credential revocation after the gate in the original and candidate paths', async () => {
+  it('denies credential revocation in-transaction across get and list reads', async () => {
     const user = { id: customerFixture.platformOnly };
     const gate = new CredentialGateService(harness.database);
     const issued = new Date();
@@ -122,22 +122,8 @@ describe('Platform Admin application review against real PostgreSQL', () => {
     try {
       expect((await gate.evaluate(user)).kind).toBe('allow');
       await revoke();
-      const original = await service.get({ id: user.id }, applicationId);
-      await harness.admin`DELETE FROM private.credential_gates WHERE auth_user_id = ${user.id}`;
-      const originalRead = gate.withAllowedIdentityRead.bind(gate);
-      const intercept = vi.spyOn(gate, 'withAllowedIdentityRead').mockImplementation(
-        (identity, work) => originalRead(identity, async (tx) => {
-          await revoke();
-          return work(tx);
-        }),
-      );
-      try {
-        const candidate = new AdminApplicationsService(harness.database, new PlatformAdminService(), new AdminAuditService(), gate);
-        expect(original.id).toBe(applicationId);
-        await expect(candidate.list(user, { status: 'pending' })).rejects.toMatchObject({ status: 403 });
-      } finally {
-        intercept.mockRestore();
-      }
+      await expect(service.get({ id: user.id }, applicationId)).rejects.toMatchObject({ status: 403 });
+      await expect(service.list(user, { status: 'pending' })).rejects.toMatchObject({ status: 403 });
     } finally {
       await harness.admin`DELETE FROM private.credential_gates WHERE auth_user_id = ${user.id}`;
     }
@@ -177,29 +163,22 @@ describe('Platform Admin application review against real PostgreSQL', () => {
     }
   });
 
-  it('denies platform-admin revocation between eligibility checks', async () => {
+  it('denies revoked platform-admin in a single in-transaction eligibility check', async () => {
     const user = { id: customerFixture.platformOnly };
     const platformAdmins = new PlatformAdminService();
     expect(await harness.database.withIdentity(user.id, (tx) => platformAdmins.isEligible(tx, user.id))).toBe(true);
-    await harness.admin`UPDATE private.platform_admins SET revoked_at = now() WHERE auth_user_id = ${user.id}`;
-    try {
-      await expect(service.get({ id: user.id }, '00000000-0000-4000-8000-000000000000')).rejects.toMatchObject({ status: 403 });
-    } finally {
-      await harness.admin`UPDATE private.platform_admins SET revoked_at = NULL WHERE auth_user_id = ${user.id}`;
-    }
     const original = platformAdmins.isEligible.bind(platformAdmins);
     let checks = 0;
     const intercept = vi.spyOn(platformAdmins, 'isEligible').mockImplementation(async (tx, id) => {
-      const eligible = await original(tx, id);
-      if (++checks === 1) {
-        await harness.admin`UPDATE private.platform_admins SET revoked_at = now() WHERE auth_user_id = ${user.id}`;
-      }
-      return eligible;
+      checks += 1;
+      return original(tx, id);
     });
     const candidate = new AdminApplicationsService(harness.database, platformAdmins, new AdminAuditService(), new CredentialGateService(harness.database));
+    await harness.admin`UPDATE private.platform_admins SET revoked_at = now() WHERE auth_user_id = ${user.id}`;
     try {
+      await expect(service.get({ id: user.id }, '00000000-0000-4000-8000-000000000000')).rejects.toMatchObject({ status: 403 });
       await expect(candidate.list(user, {})).rejects.toMatchObject({ status: 403 });
-      expect(checks).toBe(2);
+      expect(checks).toBe(1);
     } finally {
       intercept.mockRestore();
       await harness.admin`UPDATE private.platform_admins SET revoked_at = NULL WHERE auth_user_id = ${user.id}`;

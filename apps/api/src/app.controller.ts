@@ -2,14 +2,8 @@ import { Controller, Get, ServiceUnavailableException } from '@nestjs/common';
 
 import { DatabaseService, type DatabaseReadiness } from './database/database.service.js';
 
-const HEALTH_CACHE_TTL_MS = 5_000;
-
 @Controller()
 export class AppController {
-  private healthyCache?: {
-    expiresAt: number;
-    payload: { status: 'ok'; checks: DatabaseReadiness };
-  };
   private inFlightCheck?: Promise<{ status: 'ok'; checks: DatabaseReadiness }>;
 
   constructor(private readonly databaseService: DatabaseService) {}
@@ -26,20 +20,12 @@ export class AppController {
 
   @Get('health/database')
   databaseHealth() {
-    if (this.healthyCache && Date.now() < this.healthyCache.expiresAt) {
-      return Promise.resolve(this.healthyCache.payload);
-    }
     if (this.inFlightCheck) {
       return this.inFlightCheck;
     }
-    const check = this.evaluateDatabaseHealth()
-      .then((payload) => {
-        this.healthyCache = { expiresAt: Date.now() + HEALTH_CACHE_TTL_MS, payload };
-        return payload;
-      })
-      .finally(() => {
-        this.inFlightCheck = undefined;
-      });
+    const check = this.evaluateDatabaseHealth().finally(() => {
+      this.inFlightCheck = undefined;
+    });
     this.inFlightCheck = check;
     return check;
   }

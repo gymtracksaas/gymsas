@@ -184,7 +184,8 @@ describe('demo request intake against real PostgreSQL', () => {
       (bucket_key, window_started_at, request_count, updated_at)
       VALUES (${expired}, now() - interval '2 days', 1, now()),
              (${live}, now(), 1, now())`;
-    await service.submit(INPUT, nextKey(), '203.0.113.40');
+    const freshService = new DemoRequestsService(harness.database);
+    await freshService.submit(INPUT, nextKey(), '203.0.113.40');
     const rows = await harness.admin`SELECT bucket_key FROM private.demo_request_rate_limits
       WHERE bucket_key IN (${expired}, ${live}) ORDER BY bucket_key`;
     expect(rows).toEqual([{ bucket_key: live }]);

@@ -329,7 +329,10 @@ export class DatabaseService implements OnModuleDestroy {
       )
       SELECT current_user, session_user, r.rolsuper, r.rolbypassrls,
         row_security_active('app.organizations'::regclass) AS organizations_rls,
-        (SELECT count(*) >= 19 AND bool_and(
+        (SELECT count(*) FILTER (WHERE c.relname IN
+            ('organizations', 'sites', 'staff_memberships', 'site_assignments',
+             'announcements', 'customers', 'membership_plans', 'memberships')) = 8
+          AND bool_and(
           c.relrowsecurity AND c.relforcerowsecurity AND row_security_active(c.oid))
          FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace
          WHERE n.nspname = 'app' AND c.relkind IN ('r', 'p')) AS business_rls,

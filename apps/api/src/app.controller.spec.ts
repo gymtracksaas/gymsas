@@ -99,32 +99,23 @@ describe('AppController', () => {
     await expect(appController.databaseHealth()).rejects.toThrow('Database is not ready');
   });
 
-  it('coalesces concurrent healthy checks and caches the healthy result briefly without caching failures', async () => {
-    vi.useFakeTimers();
-    try {
-      let release!: (value: DatabaseReadiness) => void;
-      checkReadiness.mockImplementationOnce(() => new Promise((resolve) => { release = resolve; }));
-      const first = appController.databaseHealth();
-      const second = appController.databaseHealth();
-      release(ready);
-      await expect(Promise.all([first, second])).resolves.toEqual([
-        { status: 'ok', checks: ready },
-        { status: 'ok', checks: ready },
-      ]);
-      expect(checkReadiness).toHaveBeenCalledTimes(1);
+  it('coalesces concurrent checks without caching stale results or failures', async () => {
+    let release!: (value: DatabaseReadiness) => void;
+    checkReadiness.mockImplementationOnce(() => new Promise((resolve) => { release = resolve; }));
+    const first = appController.databaseHealth();
+    const second = appController.databaseHealth();
+    release(ready);
+    await expect(Promise.all([first, second])).resolves.toEqual([
+      { status: 'ok', checks: ready },
+      { status: 'ok', checks: ready },
+    ]);
+    expect(checkReadiness).toHaveBeenCalledTimes(1);
 
-      await expect(appController.databaseHealth()).resolves.toEqual({ status: 'ok', checks: ready });
-      expect(checkReadiness).toHaveBeenCalledTimes(1);
-
-      await vi.advanceTimersByTimeAsync(5_001);
-      checkReadiness.mockRejectedValueOnce(new Error('db down'));
-      await expect(appController.databaseHealth()).rejects.toThrow('Database is not ready');
-      checkReadiness.mockResolvedValueOnce(ready);
-      await expect(appController.databaseHealth()).resolves.toEqual({ status: 'ok', checks: ready });
-      expect(checkReadiness).toHaveBeenCalledTimes(3);
-    } finally {
-      vi.useRealTimers();
-    }
+    checkReadiness.mockRejectedValueOnce(new Error('db down'));
+    await expect(appController.databaseHealth()).rejects.toThrow('Database is not ready');
+    checkReadiness.mockResolvedValueOnce(ready);
+    await expect(appController.databaseHealth()).resolves.toEqual({ status: 'ok', checks: ready });
+    expect(checkReadiness).toHaveBeenCalledTimes(3);
   });
 
   it('hides missing-table details and keeps liveness available', async () => {

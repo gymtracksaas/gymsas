@@ -118,8 +118,8 @@ describe('DatabaseService.checkReadiness', () => {
     expect(timeoutSql).toContain("set_config('statement_timeout', '5000', true)");
     expect(timeoutSql).toContain("set_config('lock_timeout', '2000', true)");
     const statement = String(client.mock.calls[0]?.[0]?.join(' '));
-    expect(statement).toContain('count(*) >= 19');
-    expect(statement).not.toContain("'announcements'");
+    expect(statement).toContain("'announcements'");
+    expect(statement).toContain("WHERE n.nspname = 'app' AND c.relkind IN ('r', 'p')");
     expect(statement).toContain('MATERIALIZED');
     expect(statement).toContain('private.credential_gates');
     expect(statement).toContain('mutation_generation');
