@@ -6,12 +6,15 @@ import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import assert from 'node:assert/strict';
 import {
+  apiDatabaseViolations,
   changedLines,
   commentViolations,
   cssImportViolations,
   isAllowedComment,
   overflowViolations,
   runCheckDiffStandards,
+  sqlMigrationGuardViolations,
+  webCallGuardViolations,
 } from './check-diff-standards.mjs';
 
 test('comment guard flags explanatory comments on changed lines and ignores strings/templates', () => {
@@ -153,4 +156,86 @@ test('GYMTRACK_DIFF_BASE overrides the default base when --base is omitted', t =
   assert.equal(runCheckDiffStandards([], f.cwd, { GYMTRACK_DIFF_BASE: 'HEAD' }), 1);
   f.put('source.ts', 'const value = 2;\n');
   assert.equal(runCheckDiffStandards([], f.cwd, { GYMTRACK_DIFF_BASE: 'HEAD' }), 0);
+});
+
+test('API database guard blocks .prepare(), prepare: true, and direct database.db calls outside helpers', () => {
+  const bad = [
+    'const q = query.prepare("q");',
+    'const opts = { prepare: true };',
+    'await this.database.db.select().from(t);',
+    'const handle = this.database.db;',
+  ].join('\n');
+  const violations = apiDatabaseViolations(bad, new Set([1, 2, 3, 4]), 'apps/api/src/members/members.service.ts');
+  assert.equal(violations.length, 4);
+  assert.match(violations[0], /\.prepare\(\)/);
+  assert.match(violations[1], /prepare: true/);
+  assert.match(violations[2], /direct database\.db/);
+  assert.match(violations[3], /direct database\.db/);
+  assert.deepEqual(
+    apiDatabaseViolations('await this.database.db.transaction(fn);\n', new Set([1]), 'apps/api/src/database/database.service.ts'),
+    [],
+  );
+  assert.deepEqual(
+    apiDatabaseViolations('await this.database.db.transaction(fn);\n', new Set([1]), 'apps/api/src/owner-invitations/service.ts'),
+    [],
+  );
+  assert.deepEqual(
+    apiDatabaseViolations('const opts = { prepare: false };\nconst label = "prepare: true";\n', new Set([1, 2]), 'apps/api/src/members/members.service.ts'),
+    [],
+  );
+});
+
+test('web call guard blocks layout revalidation, cross-request caching, and dashboard setInterval polling', () => {
+  const bad = [
+    '"use cache";',
+    'import { unstable_cache } from "next/cache";',
+    'revalidatePath("/", "layout");',
+    'const timer = window.setInterval(poll, 5000);',
+  ].join('\n');
+  const violations = webCallGuardViolations(bad, new Set([1, 2, 3, 4]), 'apps/web/src/app/dashboard/page.tsx');
+  assert.equal(violations.length, 4);
+  assert.deepEqual(
+    webCallGuardViolations('revalidatePath("/dashboard/members");\n', new Set([1]), 'apps/web/src/app/dashboard/members/actions.ts'),
+    [],
+  );
+  assert.deepEqual(
+    webCallGuardViolations('window.setInterval(sync, 1000);\n', new Set([1]), 'apps/web/src/lib/auth/session-revision.ts'),
+    [],
+  );
+});
+
+test('SQL migration guard rejects raw current_setting() and row-parameterized private helpers in FOR SELECT policies', () => {
+  const badSql = [
+    'CREATE POLICY bad_raw ON app.customers FOR SELECT TO gymtrack_runtime',
+    "USING (EXISTS (SELECT 1 FROM app.staff_memberships m WHERE m.auth_user_id = NULLIF(current_setting('gymtrack.auth_user_id', true), '')::uuid));",
+    'CREATE POLICY bad_definer ON app.payments FOR SELECT TO gymtrack_runtime',
+    'USING (private.can_read_payment(organization_id, id));',
+  ].join('\n');
+  const violations = sqlMigrationGuardViolations(badSql, 'supabase/migrations/20261220000000_bad.sql');
+  assert.equal(violations.length, 2);
+  assert.match(violations[0], /InitPlan/);
+  assert.match(violations[1], /FOR SELECT/);
+});
+
+test('SQL migration guard accepts scalar InitPlan subqueries and zero-arg gate checks', () => {
+  const goodSql = [
+    'CREATE POLICY good_initplan ON app.announcements FOR SELECT TO gymtrack_runtime',
+    'USING ((SELECT private.credential_gate_allows_business_access()) AND EXISTS (SELECT 1 FROM app.staff_memberships m WHERE m.auth_user_id = (NULLIF((SELECT current_setting(\'gymtrack.auth_user_id\', true)), \'\'))::uuid));',
+    'CREATE POLICY good_realtime ON realtime.messages FOR SELECT TO authenticated',
+    "USING (auth_user_id = (SELECT COALESCE(NULLIF(pg_catalog.current_setting('request.jwt.claim.sub', true), ''), (NULLIF(pg_catalog.current_setting('request.jwt.claims', true), '')::jsonb ->> 'sub'))::uuid));",
+    'CREATE POLICY good_insert ON app.payments FOR INSERT TO gymtrack_runtime',
+    'WITH CHECK (private.can_insert_payment(organization_id, membership_period_id));',
+  ].join('\n');
+  assert.deepEqual(sqlMigrationGuardViolations(goodSql, 'supabase/migrations/20261220000001_good.sql'), []);
+});
+
+test('standards CLI runs API, web, and SQL migration guards on changed files', t => {
+  const f = gitFixture(t);
+  f.put('apps/api/src/members/s.ts', 'export const x = 1;\n');
+  f.commit();
+  f.put('apps/api/src/members/s.ts', 'export const x = { prepare: true };\n');
+  assert.equal(runCheckDiffStandards(['--base', 'HEAD'], f.cwd, {}), 1);
+  f.put('apps/api/src/members/s.ts', 'export const x = 1;\n');
+  f.put('supabase/migrations/20261220120000_bad.sql', "CREATE POLICY p ON app.t FOR SELECT USING (id = current_setting('gymtrack.auth_user_id', true)::uuid);\n");
+  assert.equal(runCheckDiffStandards(['--base', 'HEAD'], f.cwd, {}), 1);
 });

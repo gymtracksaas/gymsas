@@ -163,6 +163,327 @@ export function overflowViolations(source, file = 'input.tsx') {
   return [...new Set(violations)];
 }
 
+function normalizeChangedSet(changedLines) {
+  return changedLines instanceof Set
+    ? changedLines
+    : new Set(Array.isArray(changedLines) ? changedLines : changedLines ? [changedLines] : []);
+}
+
+function lineTouches(changed, startLine, endLine = startLine) {
+  if (changed.size === 0) return true;
+  for (let line = startLine; line <= endLine; line += 1) {
+    if (changed.has(line)) return true;
+  }
+  return false;
+}
+
+function normalizedFile(file) {
+  return String(file ?? '').replaceAll('\\', '/');
+}
+
+function isApiRuntimeSource(file) {
+  const path = normalizedFile(file);
+  return path.startsWith('apps/api/src/') && /\.(ts|mjs|js)$/.test(path) && !/\.(spec|test)\.(ts|mjs|js)$/.test(path);
+}
+
+function isWebRuntimeSource(file) {
+  const path = normalizedFile(file);
+  return path.startsWith('apps/web/src/') && /\.(ts|tsx|mjs|js)$/.test(path) && !/\.(spec|test)\.(ts|tsx|mjs|js)$/.test(path);
+}
+
+function isSqlMigrationPath(file) {
+  const path = normalizedFile(file);
+  return path.startsWith('supabase/migrations/') && path.endsWith('.sql');
+}
+
+function propertyNameText(name) {
+  if (!name) return '';
+  if (ts.isIdentifier(name) || ts.isStringLiteral(name) || ts.isNumericLiteral(name)) return name.text;
+  return '';
+}
+
+export function apiDatabaseViolations(source, changedLines, file = 'apps/api/src/input.ts') {
+  const path = normalizedFile(file);
+  const changed = normalizeChangedSet(changedLines);
+  const text = String(source ?? '');
+  const sourceFile = ts.createSourceFile(path, text, ts.ScriptTarget.Latest, true, ts.ScriptKind.TS);
+  const allowDirectDb =
+    path.startsWith('apps/api/src/database/') ||
+    path.startsWith('apps/api/src/owner-invitations/');
+  const violations = [];
+  function visit(node) {
+    const startLine = sourceFile.getLineAndCharacterOfPosition(node.getStart(sourceFile)).line + 1;
+    if (ts.isCallExpression(node) && ts.isPropertyAccessExpression(node.expression) && node.expression.name.text === 'prepare') {
+      if (lineTouches(changed, startLine)) {
+        violations.push(`${path}:${startLine}: forbidden .prepare() on Supavisor transaction pooler`);
+      }
+    }
+    if (
+      ts.isPropertyAssignment(node) &&
+      propertyNameText(node.name) === 'prepare' &&
+      node.initializer.kind === ts.SyntaxKind.TrueKeyword
+    ) {
+      if (lineTouches(changed, startLine)) {
+        violations.push(`${path}:${startLine}: forbidden prepare: true on Supavisor transaction pooler`);
+      }
+    }
+    if (
+      !allowDirectDb &&
+      ts.isPropertyAccessExpression(node) &&
+      node.name.text === 'db'
+    ) {
+      const target = node.expression.getText(sourceFile);
+      if (/(?:^|\.)database$/i.test(target) && lineTouches(changed, startLine)) {
+        violations.push(`${path}:${startLine}: forbidden direct database.db access outside identity transaction helpers`);
+      }
+    }
+    ts.forEachChild(node, visit);
+  }
+  visit(sourceFile);
+  return [...new Set(violations)];
+}
+
+export function webCallGuardViolations(source, changedLines, file = 'apps/web/src/input.tsx') {
+  const path = normalizedFile(file);
+  const changed = normalizeChangedSet(changedLines);
+  const text = String(source ?? '');
+  const kind = path.endsWith('.tsx') ? ts.ScriptKind.TSX : ts.ScriptKind.TS;
+  const sourceFile = ts.createSourceFile(path, text, ts.ScriptTarget.Latest, true, kind);
+  const isDashboard = path.startsWith('apps/web/src/app/dashboard/');
+  const violations = [];
+  function visit(node) {
+    const startLine = sourceFile.getLineAndCharacterOfPosition(node.getStart(sourceFile)).line + 1;
+    if (ts.isExpressionStatement(node) && ts.isStringLiteralLike(node.expression)) {
+      const directive = node.expression.text.trim();
+      if ((directive === 'use cache' || directive.startsWith('use cache:')) && lineTouches(changed, startLine)) {
+        violations.push(`${path}:${startLine}: forbidden "use cache" directive in multi-tenant web app`);
+      }
+    }
+    if (ts.isImportSpecifier(node) && (node.propertyName?.text ?? node.name.text) === 'unstable_cache') {
+      if (lineTouches(changed, startLine)) {
+        violations.push(`${path}:${startLine}: forbidden unstable_cache in multi-tenant web app`);
+      }
+    }
+    if (ts.isCallExpression(node)) {
+      const callee = node.expression;
+      const calleeName = ts.isIdentifier(callee)
+        ? callee.text
+        : ts.isPropertyAccessExpression(callee)
+          ? callee.name.text
+          : '';
+      if (
+        calleeName === 'revalidatePath' &&
+        node.arguments.length >= 2 &&
+        ts.isStringLiteralLike(node.arguments[1]) &&
+        node.arguments[1].text === 'layout' &&
+        lineTouches(changed, startLine)
+      ) {
+        violations.push(`${path}:${startLine}: forbidden revalidatePath(..., "layout")`);
+      }
+      if (calleeName === 'unstable_cache' && lineTouches(changed, startLine)) {
+        violations.push(`${path}:${startLine}: forbidden unstable_cache in multi-tenant web app`);
+      }
+      if (isDashboard && calleeName === 'setInterval' && lineTouches(changed, startLine)) {
+        violations.push(`${path}:${startLine}: forbidden setInterval polling in dashboard`);
+      }
+    }
+    ts.forEachChild(node, visit);
+  }
+  visit(sourceFile);
+  return [...new Set(violations)];
+}
+
+function stripSqlCommentsPreservingLines(source) {
+  let out = '';
+  let i = 0;
+  let inSingleQuote = false;
+  while (i < source.length) {
+    const ch = source[i];
+    const next = source[i + 1];
+    if (inSingleQuote) {
+      out += ch;
+      if (ch === "'" && next === "'") {
+        out += next;
+        i += 2;
+        continue;
+      }
+      if (ch === "'") inSingleQuote = false;
+      i += 1;
+      continue;
+    }
+    if (ch === "'") {
+      inSingleQuote = true;
+      out += ch;
+      i += 1;
+      continue;
+    }
+    if (ch === '-' && next === '-') {
+      while (i < source.length && source[i] !== '\n') {
+        out += ' ';
+        i += 1;
+      }
+      continue;
+    }
+    if (ch === '/' && next === '*') {
+      out += '  ';
+      i += 2;
+      while (i < source.length && !(source[i] === '*' && source[i + 1] === '/')) {
+        out += source[i] === '\n' ? '\n' : ' ';
+        i += 1;
+      }
+      if (i < source.length) {
+        out += '  ';
+        i += 2;
+      }
+      continue;
+    }
+    out += ch;
+    i += 1;
+  }
+  return out;
+}
+
+function lineNumberAt(text, index) {
+  let line = 1;
+  for (let i = 0; i < index && i < text.length; i += 1) {
+    if (text[i] === '\n') line += 1;
+  }
+  return line;
+}
+
+function findPolicyStatementEnd(sqlText, startIndex) {
+  let inSingleQuote = false;
+  for (let i = startIndex; i < sqlText.length; i += 1) {
+    const ch = sqlText[i];
+    const next = sqlText[i + 1];
+    if (inSingleQuote) {
+      if (ch === "'" && next === "'") {
+        i += 1;
+        continue;
+      }
+      if (ch === "'") inSingleQuote = false;
+      continue;
+    }
+    if (ch === "'") {
+      inSingleQuote = true;
+      continue;
+    }
+    if (ch === ';') return i + 1;
+    if (ch === '$') {
+      const tag = /^\$[a-zA-Z0-9_]*\$/.exec(sqlText.slice(i));
+      if (tag) return i;
+    }
+  }
+  return sqlText.length;
+}
+
+function extractBalancedClause(text, openParenIndex) {
+  let depth = 0;
+  let inSingleQuote = false;
+  for (let i = openParenIndex; i < text.length; i += 1) {
+    const ch = text[i];
+    const next = text[i + 1];
+    if (inSingleQuote) {
+      if (ch === "'" && next === "'") {
+        i += 1;
+        continue;
+      }
+      if (ch === "'") inSingleQuote = false;
+      continue;
+    }
+    if (ch === "'") {
+      inSingleQuote = true;
+      continue;
+    }
+    if (ch === '(') depth += 1;
+    else if (ch === ')') {
+      depth -= 1;
+      if (depth === 0) return { body: text.slice(openParenIndex + 1, i), bodyStart: openParenIndex + 1, end: i + 1 };
+    }
+  }
+  return { body: text.slice(openParenIndex + 1), bodyStart: openParenIndex + 1, end: text.length };
+}
+
+function inspectPolicyClause(fullSql, clauseBody, clauseOffset, isSelectPolicy, file, violations) {
+  const stack = [];
+  let i = 0;
+  let inSingleQuote = false;
+  while (i < clauseBody.length) {
+    const ch = clauseBody[i];
+    const next = clauseBody[i + 1];
+    if (inSingleQuote) {
+      if (ch === "'" && next === "'") {
+        i += 2;
+        continue;
+      }
+      if (ch === "'") inSingleQuote = false;
+      i += 1;
+      continue;
+    }
+    if (ch === "'") {
+      inSingleQuote = true;
+      i += 1;
+      continue;
+    }
+    if (ch === '(') {
+      const rest = clauseBody.slice(i + 1).trimStart();
+      stack.push({ isScalarSelect: /^select\b/i.test(rest), hasFrom: false });
+      i += 1;
+      continue;
+    }
+    if (ch === ')') {
+      stack.pop();
+      i += 1;
+      continue;
+    }
+    if (/[a-zA-Z_]/.test(ch)) {
+      const wordMatch = /^[a-zA-Z_][a-zA-Z0-9_.]*/.exec(clauseBody.slice(i));
+      const word = wordMatch[0];
+      const lower = word.toLowerCase();
+      const afterWord = clauseBody.slice(i + word.length);
+      if (lower === 'from' && stack.length > 0) {
+        stack[stack.length - 1].hasFrom = true;
+      } else if ((lower === 'current_setting' || lower === 'pg_catalog.current_setting') && /^\s*\(/.test(afterWord)) {
+        const insideInitPlan = stack.some((frame) => frame.isScalarSelect && !frame.hasFrom);
+        if (!insideInitPlan) {
+          const line = lineNumberAt(fullSql, clauseOffset + i);
+          violations.push(`${file}:${line}: raw current_setting() in RLS policy must be wrapped in a scalar (SELECT ...) InitPlan`);
+        }
+      } else if (isSelectPolicy && lower.startsWith('private.') && /^\s*\(\s*[^)\s]/.test(afterWord)) {
+        const line = lineNumberAt(fullSql, clauseOffset + i);
+        violations.push(`${file}:${line}: forbidden row-parameterized private.* helper in FOR SELECT RLS policy`);
+      }
+      i += word.length;
+      continue;
+    }
+    i += 1;
+  }
+}
+
+export function sqlMigrationGuardViolations(source, file = 'supabase/migrations/input.sql') {
+  const path = normalizedFile(file);
+  const cleaned = stripSqlCommentsPreservingLines(String(source ?? ''));
+  const violations = [];
+  const policyRe = /\b(?:create|alter)\s+policy\b/gi;
+  let match;
+  while ((match = policyRe.exec(cleaned)) !== null) {
+    const stmtStart = match.index;
+    const stmtEnd = findPolicyStatementEnd(cleaned, stmtStart);
+    const stmt = cleaned.slice(stmtStart, stmtEnd);
+    const isSelectPolicy = /\bfor\s+select\b/i.test(stmt);
+    const clauseRe = /\b(?:using|with\s+check)\s*\(/gi;
+    let clauseMatch;
+    while ((clauseMatch = clauseRe.exec(stmt)) !== null) {
+      const openParen = stmtStart + clauseMatch.index + clauseMatch[0].length - 1;
+      const clause = extractBalancedClause(cleaned, openParen);
+      inspectPolicyClause(cleaned, clause.body, clause.bodyStart, isSelectPolicy, path, violations);
+      clauseRe.lastIndex = Math.max(clauseRe.lastIndex, clause.end - stmtStart);
+    }
+    policyRe.lastIndex = stmtEnd;
+  }
+  return [...new Set(violations)];
+}
+
 export function walkTsxFiles(directory) {
   const result = [];
   if (!existsSync(directory)) return result;
@@ -247,11 +568,22 @@ function main(argv = process.argv.slice(2), cwd = root, env = process.env) {
   const { mergeBase, paths } = changedPaths(cwd, values.base);
   const changedMap = changedLines(cwd, values.base, mergeBase);
   for (const [file, lines] of changedMap) {
-    if (isExcludedPath(file)) continue;
     const fullPath = resolve(cwd, file);
     if (!existsSync(fullPath) || !statSync(fullPath).isFile()) continue;
+    if (isSqlMigrationPath(file)) {
+      const source = readFileSync(fullPath, 'utf8');
+      allViolations.push(...sqlMigrationGuardViolations(source, file));
+      continue;
+    }
+    if (isExcludedPath(file)) continue;
     const source = readFileSync(fullPath, 'utf8');
     allViolations.push(...commentViolations(source, lines, file));
+    if (isApiRuntimeSource(file)) {
+      allViolations.push(...apiDatabaseViolations(source, lines, file));
+    }
+    if (isWebRuntimeSource(file)) {
+      allViolations.push(...webCallGuardViolations(source, lines, file));
+    }
   }
   if (values.full || env.CI || paths.some(file => file.startsWith('apps/web/'))) {
     const cssPath = 'apps/web/src/app/globals.css';
