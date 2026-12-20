@@ -27,7 +27,6 @@ async function fixture(t, responseStatus = 200) {
     const source = await readFile(new URL(`../src/lib/${name}.ts`, import.meta.url), "utf8");
     modules.set(`/${name.replace("telemetry/", "")}.ts`, ts.transpileModule(source, { compilerOptions: { module: ts.ModuleKind.ESNext, target: ts.ScriptTarget.ES2022 } }).outputText);
   }
-  modules.set("/sdk.js", await readFile(new URL("../node_modules/posthog-js/dist/module.no-external.js", import.meta.url), "utf8"));
   const server = createServer(async (req, res) => {
     res.setHeader("Referrer-Policy", "no-referrer");
     if (req.url === "/logout" || req.url === "/auth/callback?code=synthetic-success") {
@@ -45,7 +44,7 @@ async function fixture(t, responseStatus = 200) {
       res.end(modules.get(req.url));
     } else {
       res.setHeader("Content-Type", "text/html");
-      res.end(`<script>globalThis.process={env:${JSON.stringify(ENV)}};globalThis.analyticsConsentKey=${JSON.stringify(ANALYTICS_CONSENT_KEY)}</script><script type="importmap">{"imports":{"posthog-js/no-external":"/sdk.js"}}</script><script type="module">import * as analytics from '/analytics.ts';window.analytics=analytics;window.analytics.subscribePermission(() => {});</script>`);
+      res.end(`<script>globalThis.process={env:${JSON.stringify(ENV)}};globalThis.analyticsConsentKey=${JSON.stringify(ANALYTICS_CONSENT_KEY)}</script><script type="module">import * as analytics from '/analytics.ts';window.analytics=analytics;window.analytics.subscribePermission(() => {});</script>`);
     }
   });
   await new Promise((resolve) => server.listen(0, "127.0.0.1", resolve));
@@ -206,25 +205,59 @@ test("queued consent revoke and regrant cannot revive an old submission", { time
   await waitForCount(payloads, 3);
 });
 
-test("cookie logout blocks SDK retries even without another capture or storage event", { timeout: 25000 }, async (t) => {
-  const { newPage, payloads } = await fixture(t, 500);
+test("AbortController teardown cancels in-flight capture on logout, revoke, consent, and visibility suspension", { timeout: 25000 }, async (t) => {
+  const { context, newPage, payloads } = await fixture(t);
+  let holdNext = false;
+  let releaseHeld = null;
+  await context.route("https://eu.i.posthog.com/**", async (route) => {
+    const request = route.request();
+    const body = request.postDataBuffer();
+    if (new URL(request.url()).pathname === "/i/v0/e/" && body) {
+      payloads.push(JSON.parse(body.toString()));
+    }
+    if (holdNext) {
+      holdNext = false;
+      await new Promise((resolve) => { releaseHeld = resolve; });
+      return route.fulfill({ status: 200, contentType: "application/json", body: '{"status":1}' }).catch(() => {});
+    }
+    return route.fulfill({ status: 200, contentType: "application/json", body: '{"status":1}' });
+  });
   const page = await newPage();
   const other = await newPage();
-  await page.clock.install();
+  const aborted = [];
+  page.on("requestfailed", (request) => {
+    if (request.url().includes("eu.i.posthog.com")) aborted.push(request.failure()?.errorText ?? "");
+  });
   await page.evaluate(() => {
     window.analytics.setAnalyticsScope("PRIVATE-account:/onboarding/first-site:");
     window.analytics.setAnalyticsPermission(true);
-    window.analytics.captureProductEvent({ event: "first_site_submit_attempted" });
   });
-  await waitForCount(payloads, 1);
-  await page.waitForTimeout(100);
-  await page.clock.fastForward(60000);
-  await waitForCount(payloads, 2);
-  await page.waitForTimeout(100);
-  await other.evaluate(() => fetch("/logout", { method: "POST", redirect: "manual" }));
-  await page.clock.fastForward(120000);
-  await page.waitForTimeout(200);
-  assert.equal(payloads.length, 2, "SDK transport rechecks cookie revision before retrying");
+  assert.deepEqual(await page.evaluate(() => Object.keys(localStorage).sort()), [ANALYTICS_CONSENT_KEY]);
+  for (const kind of ["consent", "visibility", "revoke", "logout"]) {
+    const beforeAbort = aborted.length;
+    holdNext = true;
+    await page.evaluate(() => window.analytics.captureProductEvent({ event: "first_site_submit_attempted" }));
+    await page.waitForTimeout(80);
+    if (kind === "consent") {
+      await page.evaluate(() => window.analytics.setAnalyticsPermission(false));
+    } else if (kind === "visibility") {
+      await page.evaluate(() => window.analytics.suspendAnalytics());
+    } else if (kind === "revoke") {
+      await page.evaluate(() => window.analytics.setAnalyticsScope(null));
+    } else {
+      await other.evaluate(() => fetch("/logout", { method: "POST", redirect: "manual" }));
+      await page.evaluate(() => window.analytics.captureProductEvent({ event: "first_site_submit_attempted" }));
+    }
+    await page.waitForTimeout(100);
+    releaseHeld?.();
+    assert.equal(aborted.length, beforeAbort + 1, `${kind} aborts in-flight fetch via AbortController`);
+    if (kind !== "logout") {
+      await page.evaluate(() => {
+        window.analytics.setAnalyticsScope("PRIVATE-account:/onboarding/first-site:");
+        window.analytics.setAnalyticsPermission(true);
+      });
+    }
+  }
 });
 
 test("finding 3: SDK and unrelated storage keys keep scope; sign-out and clear fail closed", { timeout: 20000 }, async (t) => {
@@ -268,7 +301,7 @@ test("finding 3: cross-tab withdrawal stops capture and re-opt-in resumes a stat
     window.analytics.captureProductEvent({ event: "screen_viewed", screen: "dashboard" });
   });
   await waitForCount(payloads, 1);
-  const firstId = eventsOf(payloads)[0].properties.distinct_id;
+  const firstId = eventsOf(payloads)[0].distinct_id;
 
   const other = await newPage();
   await other.evaluate(() => localStorage.setItem("gymtrack.analytics-permission.v1", "denied"));
@@ -281,7 +314,7 @@ test("finding 3: cross-tab withdrawal stops capture and re-opt-in resumes a stat
   await page.waitForTimeout(150);
   await page.evaluate(() => window.analytics.captureProductEvent({ event: "screen_viewed", screen: "dashboard" }));
   await waitForCount(payloads, 2);
-  assert.notEqual(eventsOf(payloads)[1].properties.distinct_id, firstId, "new consent period uses a new anonymous ID");
+  assert.notEqual(eventsOf(payloads)[1].distinct_id, firstId, "new consent period uses a new anonymous ID");
   await other.close();
 });
 

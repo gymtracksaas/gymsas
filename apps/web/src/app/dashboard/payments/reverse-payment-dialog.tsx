@@ -46,7 +46,7 @@ export default function ReversePaymentDialog({ organizationId, paymentId, amount
     if (pending || done) return;
     const data = new FormData(event.currentTarget);
     const reason = String(data.get("reason") ?? "");
-    const pin = pinShown ? String(data.get("pin") ?? "") : null;
+    const pin = pinShown && !attempt ? String(data.get("pin") ?? "") : null;
     event.currentTarget.querySelectorAll<HTMLInputElement>('input[type="password"]').forEach(input => { input.value = ""; });
     startTransition(async () => {
       const outcome = await submitReversal({ organizationId, paymentId, key, reason, pin, cashPinRequired, lockedAttempt: attempt });
@@ -88,10 +88,10 @@ export default function ReversePaymentDialog({ organizationId, paymentId, amount
             Motif de correction
             <Input name="reason" required maxLength={500} readOnly={pending || done || !!attempt} />
           </label>
-          {pinShown && (
+          {pinShown && !attempt && !done && (
             <label className="block">
               Code de caisse
-              <Input name="pin" ref={pinRef} type="password" inputMode="numeric" pattern="[0-9]{4}" minLength={4} maxLength={4} autoComplete="off" required readOnly={pending || done || !!attempt} />
+              <Input name="pin" ref={pinRef} type="password" inputMode="numeric" pattern="[0-9]{4}" minLength={4} maxLength={4} autoComplete="off" required readOnly={pending} />
             </label>
           )}
           <p role="status" aria-live="polite">{pending ? "Enregistrement…" : displayNotice}</p>

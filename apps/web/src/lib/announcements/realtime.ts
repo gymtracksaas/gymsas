@@ -35,6 +35,17 @@ const defaultManager = createAnnouncementRealtimeManager({
   getClient: browserClient,
   getSessionRevision: currentSessionRevision,
   observeRevision: observeSessionRevision,
+  observeResume: (onResume) => {
+    const onVisibility = () => {
+      if (document.visibilityState === "visible") onResume();
+    };
+    window.addEventListener("online", onResume);
+    document.addEventListener("visibilitychange", onVisibility);
+    return () => {
+      window.removeEventListener("online", onResume);
+      document.removeEventListener("visibilitychange", onVisibility);
+    };
+  },
   now: () => Date.now(),
   setTimer: (fn, delayMs) => window.setTimeout(fn, delayMs),
   clearTimer: (id) => window.clearTimeout(id),

@@ -250,9 +250,16 @@ export function useNotifications(workspace: WorkspaceProjection | null) {
     };
   }, [organizationId, revision, context, active, seedKey]);
 
+  const handledTriggerRef = useRef({ context, requested, attempt });
+
   useEffect(() => {
     if (!organizationId || !active) return;
-    if (!requested && attempt === 0) return;
+    const prev = handledTriggerRef.current;
+    const contextChanged = prev.context !== context;
+    const requestedOpened = requested && (contextChanged || !prev.requested);
+    const attemptIncremented = attempt > 0 && (contextChanged ? attempt !== prev.attempt : attempt > prev.attempt);
+    handledTriggerRef.current = { context, requested, attempt };
+    if (!requestedOpened && !attemptIncremented) return;
     triggerRefreshRef.current?.(true);
   }, [organizationId, revision, context, active, requested, attempt]);
 

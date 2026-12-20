@@ -9,6 +9,7 @@ function createHarness() {
   let token = "token-a";
   let clock = 10_000;
   const revisionListeners = new Set();
+  const resumeListeners = new Set();
   const createdChannels = [];
   const removedChannels = [];
   const setAuthTokens = [];
@@ -61,6 +62,10 @@ function createHarness() {
       revisionListeners.add(cb);
       return () => revisionListeners.delete(cb);
     },
+    observeResume: (cb) => {
+      resumeListeners.add(cb);
+      return () => resumeListeners.delete(cb);
+    },
     now: () => clock,
     setTimer: (fn, delay) => {
       const id = nextTimerId++;
@@ -104,6 +109,7 @@ function createHarness() {
     advance: (ms) => { clock += ms; },
     failSetAuth: (value) => { shouldFailSetAuth = value; },
     emitAuthChange: (event, nextToken) => { authChangeCallback?.(event, nextToken ? { access_token: nextToken } : null); },
+    emitResume: () => { for (const cb of [...resumeListeners]) cb(); },
   };
 }
 
@@ -161,24 +167,35 @@ test("keeps release grace period for same-session remounts and delegates reconne
   h.advance(5_000);
   h.createdChannels[0].onStatus("CLOSED");
   assert.deepEqual(statuses.at(-1), ["degraded", 10_000]);
-  assert.equal(h.manager.activeCount(), 0, "closed channel is evicted so resume can reconnect");
-  stop2();
+  assert.equal(h.manager.activeCount(), 1, "transient disconnect keeps subscription alive for automatic reconnect");
+  assert.equal(h.removedChannels.length, 1, "failed channel is removed before backoff reconnect");
+  assert.deepEqual([...h.timers.values()].map((t) => t.delay), [2_000], "first reconnect uses 2s backoff");
 
-  const stop3 = h.manager.subscribe("ORG-1", "rev-a", () => { invalidations += 1; }, (d, at) => statuses.push([d, at]));
+  h.flushTimers();
   await h.flushMicrotasks();
-  assert.equal(h.createdChannels.length, 2, "resubscribing after eviction opens a fresh channel");
-  h.createdChannels[1].onStatus("SUBSCRIBED");
-  assert.deepEqual(statuses.at(-1), ["live", 15_000], "reconnect advances connectedAt for single bell reconciliation");
+  assert.equal(h.createdChannels.length, 2, "backoff timer opens a fresh channel without manual resubscribe");
+
+  h.createdChannels[1].onStatus("CHANNEL_ERROR");
+  assert.deepEqual([...h.timers.values()].map((t) => t.delay), [4_000], "second reconnect doubles backoff to 4s");
+
+  h.emitResume();
+  await h.flushMicrotasks();
+  assert.equal(h.createdChannels.length, 3, "online/visibility resume reconnects immediately");
+  assert.equal(h.timers.size, 0, "resume cancels pending backoff timer");
+
+  h.createdChannels[2].onStatus("SUBSCRIBED");
+  assert.deepEqual(statuses.at(-1), ["live", 15_000], "automatic reconnect advances connectedAt for single bell reconciliation");
   h.flushTimers();
   assert.equal(invalidations, 0, "reconnect does not schedule a duplicate coalesced invalidation");
 
-  h.createdChannels[1].onBroadcast();
+  h.createdChannels[2].onBroadcast();
   h.flushTimers();
   assert.equal(invalidations, 1, "broadcast events still trigger coalesced invalidation");
 
-  stop3();
+  stop2();
   h.flushTimers();
-  assert.equal(h.removedChannels.length, 2, "channel released after grace timer expires");
+  assert.equal(h.removedChannels.length, 3, "channel released after grace timer expires");
+  assert.equal(h.manager.activeCount(), 0);
 });
 
 test("refreshes realtime auth token on TOKEN_REFRESHED and evicts failed setAuth attempts", async () => {

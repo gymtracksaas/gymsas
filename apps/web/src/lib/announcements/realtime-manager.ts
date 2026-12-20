@@ -19,8 +19,11 @@ type Subscription = {
   delivery: AnnouncementDelivery;
   connectedAt: number | null;
   closed: boolean;
+  connecting: boolean;
   pending: number | undefined;
   releasing: number | undefined;
+  reconnectTimer: number | undefined;
+  reconnectAttempts: number;
 };
 
 export type RealtimeDeps = {
@@ -28,6 +31,7 @@ export type RealtimeDeps = {
   getClient: () => SupabaseClient | null | Promise<SupabaseClient | null>;
   getSessionRevision: () => string | null;
   observeRevision: (onChange: () => void) => () => void;
+  observeResume?: (onResume: () => void) => () => void;
   now: () => number;
   setTimer: (fn: () => void, delayMs: number) => number;
   clearTimer: (id: number) => void;
@@ -36,6 +40,8 @@ export type RealtimeDeps = {
 };
 
 const CHANGE_EVENT = "announcements.changed";
+const RECONNECT_BASE_MS = 2_000;
+const RECONNECT_MAX_MS = 30_000;
 
 export function announcementRealtimeTopic(organizationId: string, authUserId: string) {
   return `announcements:${organizationId.toLowerCase()}:${authUserId.toLowerCase()}`;
@@ -48,6 +54,7 @@ function subscriptionKey(organizationId: string, sessionRevision: string | null)
 export function createAnnouncementRealtimeManager(deps: RealtimeDeps) {
   const subscriptions = new Map<string, Subscription>();
   let stopObservingRevision: (() => void) | null = null;
+  let stopObservingResume: (() => void) | null = null;
   let loadedClient: SupabaseClient | null = null;
   let authClient: SupabaseClient | null = null;
   let stopAuthListener: (() => void) | null = null;
@@ -67,10 +74,24 @@ export function createAnnouncementRealtimeManager(deps: RealtimeDeps) {
   }
 
   function ensureRevisionObserver() {
-    if (stopObservingRevision) return;
-    stopObservingRevision = deps.observeRevision(() => {
-      pruneForeignSessions(deps.getSessionRevision());
-    });
+    if (!stopObservingRevision) {
+      stopObservingRevision = deps.observeRevision(() => {
+        pruneForeignSessions(deps.getSessionRevision());
+      });
+    }
+    if (!stopObservingResume && deps.observeResume) {
+      stopObservingResume = deps.observeResume(() => {
+        for (const subscription of [...subscriptions.values()]) {
+          if (!revisionValid(subscription) || subscription.channel || subscription.connecting) continue;
+          if (subscription.reconnectTimer !== undefined) {
+            deps.clearTimer(subscription.reconnectTimer);
+            subscription.reconnectTimer = undefined;
+          }
+          subscription.reconnectAttempts = 0;
+          resolveAndConnect(subscription);
+        }
+      });
+    }
   }
 
   function stopObserverIfIdle() {
@@ -78,6 +99,10 @@ export function createAnnouncementRealtimeManager(deps: RealtimeDeps) {
       if (stopObservingRevision) {
         stopObservingRevision();
         stopObservingRevision = null;
+      }
+      if (stopObservingResume) {
+        stopObservingResume();
+        stopObservingResume = null;
       }
       if (stopAuthListener) {
         stopAuthListener();
@@ -90,6 +115,7 @@ export function createAnnouncementRealtimeManager(deps: RealtimeDeps) {
   function release(subscription: Subscription) {
     if (subscription.closed) return;
     subscription.closed = true;
+    subscription.connecting = false;
     if (subscription.pending !== undefined) {
       deps.clearTimer(subscription.pending);
       subscription.pending = undefined;
@@ -97,6 +123,10 @@ export function createAnnouncementRealtimeManager(deps: RealtimeDeps) {
     if (subscription.releasing !== undefined) {
       deps.clearTimer(subscription.releasing);
       subscription.releasing = undefined;
+    }
+    if (subscription.reconnectTimer !== undefined) {
+      deps.clearTimer(subscription.reconnectTimer);
+      subscription.reconnectTimer = undefined;
     }
     subscriptions.delete(subscription.key);
     const channel = subscription.channel;
@@ -135,6 +165,17 @@ export function createAnnouncementRealtimeManager(deps: RealtimeDeps) {
     }, deps.coalesceMs);
   }
 
+  function scheduleReconnect(subscription: Subscription) {
+    if (!revisionValid(subscription) || subscription.reconnectTimer !== undefined || subscription.connecting) return;
+    const delay = Math.min(RECONNECT_BASE_MS * 2 ** subscription.reconnectAttempts, RECONNECT_MAX_MS);
+    subscription.reconnectAttempts += 1;
+    subscription.reconnectTimer = deps.setTimer(() => {
+      subscription.reconnectTimer = undefined;
+      if (!revisionValid(subscription) || subscription.channel || subscription.connecting) return;
+      resolveAndConnect(subscription);
+    }, delay);
+  }
+
   async function connect(subscription: Subscription, supabase: SupabaseClient) {
     loadedClient = supabase;
     ensureAuthListener(supabase);
@@ -166,18 +207,25 @@ export function createAnnouncementRealtimeManager(deps: RealtimeDeps) {
       .subscribe((status) => {
         if (!revisionValid(subscription) || subscription.channel !== channel) return;
         if (status === "SUBSCRIBED") {
+          subscription.connecting = false;
+          subscription.reconnectAttempts = 0;
           subscription.connectedAt = deps.now();
           broadcast(subscription, "live");
           return;
         }
         if (subscription.delivery !== "degraded") broadcast(subscription, "degraded");
         if (status === "CLOSED" || status === "CHANNEL_ERROR" || status === "TIMED_OUT") {
-          release(subscription);
+          subscription.channel = null;
+          subscription.connecting = false;
+          void loadedClient?.removeChannel(channel);
+          scheduleReconnect(subscription);
         }
       });
   }
 
   function resolveAndConnect(subscription: Subscription) {
+    if (subscription.connecting) return;
+    subscription.connecting = true;
     const candidate = deps.getClient();
     if (candidate instanceof Promise) {
       void candidate.then((supabase) => {
@@ -232,8 +280,11 @@ export function createAnnouncementRealtimeManager(deps: RealtimeDeps) {
         delivery: "degraded",
         connectedAt: null,
         closed: false,
+        connecting: false,
         pending: undefined,
         releasing: undefined,
+        reconnectTimer: undefined,
+        reconnectAttempts: 0,
       };
       subscriptions.set(key, subscription);
     }
