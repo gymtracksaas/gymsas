@@ -1,0 +1,37 @@
+# Agent self-improvement retro log
+
+Rolling ledger of recent non-trivial Gymtrack tasks used by the [workflow skill](../../.agents/skills/workflow/SKILL.md#stage-7-self-recognition-and-self-improvement-mini-retro) to spot recurring mistakes and turn them into small, permanent guardrails without bloating `AGENTS.md`.
+
+## Rules
+
+- **Strict cap: 20 newest entries.** When adding entry #21, delete the oldest entry so this file stays compact and fast to scan.
+- **Facts before conclusions:** Record exact MR/issue/SHA, observed friction (or `None`), honest root cause, and a concrete guardrail proposal. Never fabricate counts, timings, or coverage.
+- **Anti-bloat threshold:**
+  - **One-off friction:** record `Guardrail proposal: None (one-off)` and change no shared rule.
+  - **Recurring pattern (2+ entries with the same root cause) or a high-impact security/DB/CI bug:** propose **one smallest reversible fix** (automated diff guard or test first; 1-line doc/skill rule only when automation cannot express it) and **wait for owner approval** before applying.
+
+## Entries (newest first)
+
+### 2026-12-19 — MR !335 / #214 → #227 (`e980762c`, `20261219090000_dashboard_cash_projection.sql`)
+- **Lane & model(s):** `Delusional Perf` — multi-model
+- **Friction / mistake observed:** 3 bare `current_setting('gymtrack.auth_user_id', true)` calls slipped into the new `dashboard_cash_*` `FOR SELECT` RLS policies even after `20261217140000` fixed InitPlan across older tables.
+- **Root cause:** The RLS InitPlan rule existed only as prose in docs/skills with no automated diff check on new SQL migrations.
+- **Guardrail status:** **Approved & shipped in MR !340 (`#226`)** — added `sqlMigrationGuardViolations` in [check-diff-standards.mjs](../../scripts/dev/check-diff-standards.mjs); opened forward-only follow-up `#227`.
+
+### 2026-12-19 — Branch `perf/214` (`4855686a`, `#214` / `#215`)
+- **Lane & model(s):** `Delusional Perf` — OpenCode multi-subagent (`I1`–`I4`, `R1`–`R4`)
+- **Friction / mistake observed:** Unbounded 8-subagent fan-out grew to 1,402 items / 58 runs, contended on the shared host heavy slot, and required manual interruption (`"ONCE THE IMPLIMENTATIO NAD VERIFICATION FINISH TELL ME / AND STOP"`).
+- **Root cause:** Subagents and heavy browser/DB captures ran without a hard solo default, explicit user quota approval, or a fast 500-row smoke check before full benchmarks.
+- **Guardrail status:** **Approved & shipped in MR !340 (`#226`)** — enforced solo-by-default with user confirmation before spawning threads, no blind local heavy runs, and 500-row benchmark smoke checks.
+
+### 2026-12-18 — MR !333 (`323bc5e8`, `#206` / `#207`–`#222`)
+- **Lane & model(s):** `Standard` / `Delusional Perf` — Claude Opus + Antigravity Gemini + Codex review
+- **Friction / mistake observed:** Required 4 rounds of independent review HOLDs (`F-01`–`F-18`); an internal self-review reported `APPROVED` by reading code without running tests; the owner had to manually copy-paste findings and merge prompts between threads on mobile.
+- **Root cause:** Same-model self-review lacked two distinct checklists and real execution proof, and the workflow had no T3-native cross-model review handoff.
+- **Guardrail status:** **Approved & shipped in MR !340 (`#226`)** — added 2-pass self-review, banned read-only verification claims, and added auto-suggested T3 cross-model review threads with `t3_thread_read` verdict pickup.
+
+### 2026-12-17 — MR !331 & MR !332 (`d0a6229c` → `392517e4`, `#190`)
+- **Lane & model(s):** `Delusional Perf` — Antigravity Gemini + Claude Opus
+- **Friction / mistake observed:** Right after MR `!331` merged with green CI, live DEV hit tab-switch page reloads and Supabase Nano (`432 MB` RAM) swap thrashing (`715 MB` swap, 33 s stalls); MR `!332` first CI run also bounced on 3 stale tests not run locally.
+- **Root cause:** Green isolated CI masked live DEV connection/pooling pressure and real browser tab-return behavior, and affected tests were not re-checked before pushing.
+- **Guardrail status:** **Approved & shipped in MR !340 (`#226`)** — codified 4-slot Supavisor pool + no `setInterval` + no `prepare: true` in docs and `check-diff-standards.mjs`, and added mandatory Stage 6 live DEV reality checks.

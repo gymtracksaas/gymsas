@@ -28,6 +28,8 @@ Refs #<iid>
 - GitHub Actions (Avrea or Blacksmith) run URL, pinned workflow SHA, and GitLab status association:
 - GitLab current-head pipeline/ref association:
 - Independent reviewer and reviewed SHA, or explicit owner exception for this MR and SHA:
+- 2-pass self-review completed on final SHA (Pass 1 correctness/boundaries/clarity, Pass 2 perf/standards/proof): yes / no
+- Visual / real-behavior proof (1–2 screenshots for UI changes, or N/A):
 - Local checks and checks not run:
 - Performance / EXPLAIN evidence (if touching hot-path SQL, RLS, or high-traffic screens):
 - Local test selection/rationale, deliberately omitted full local suites, and remaining required browser/DEV/security acceptance:
@@ -70,3 +72,13 @@ Refs #<iid>
 - Target, deployed SHA and deployment URL:
 - Post-merge CI and hosted smoke result:
 - Remaining activation requirements or blockers:
+
+## Mini-retro
+
+<!-- Required on non-trivial tasks; also append 1 compact entry to docs/agents/retro-log.md (max 20 entries). Propose rule changes only for recurring (2+) or high-impact issues, and wait for owner approval. -->
+
+- Lane & model(s):
+- Friction or mistakes observed (or None):
+- Root cause:
+- Logged to `docs/agents/retro-log.md`: yes / no
+- Guardrail proposal (None if one-off; requires owner approval):
