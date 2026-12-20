@@ -9,9 +9,7 @@
 2. Resume an existing authorized branch without discarding unrelated edits;
    start new application work from updated `develop`. Config changes belong in
    `trackgym101/-gymsas-config` (`main`).
-3. State the user-visible outcome, affected boundaries, and smallest useful
-   verification before editing. Keep CI, runner, delivery, and unrelated
-   cleanup out of feature scope unless they directly block the outcome.
+3. State the user-visible outcome, affected boundaries, **3-number call/query budget** (new HTTP/API calls, new DB transactions/SQL statements, and 10k/100k index/cursor/projection path), and smallest useful verification before editing. Keep CI, runner, delivery, and unrelated cleanup out of feature scope unless they directly block the outcome.
 4. Apply [standing authorization](../../AGENTS.md#standing-authorization):
    complete authorized work without repeated confirmation; stop only for a
    missing product decision or missing authority.
@@ -36,7 +34,7 @@ Before calling a feature complete, walk every applicable surface:
 Run a quick **solo 4-lens pass** over your diff before verification:
 1. **Reuse:** replace duplicated logic with the nearest helper.
 2. **Quality:** remove redundant state, deep nesting, dead code (check `git blame` before deleting guards).
-3. **Efficiency:** eliminate N+1 queries, request waterfalls (start independent reads together and defer `await`), unbounded lists, and silent catches. In SQL, reference each RLS table once, omit `RETURNING` on RLS inserts when values are known and take `organization_mutex` before `FOR UPDATE`. In web code, skip `getContext()` when the primary read returns `result.organization`, revalidate the narrowest path and keep `prefetch={false}` on dynamic list rows and primary navigation.
+3. **Efficiency:** eliminate N+1 queries, request waterfalls (start independent reads together and defer `await`), unbounded lists, idle polling (`setInterval`), and silent catches. In SQL, wrap `current_setting(...)` in `(SELECT ...)`, reference each RLS table once, prefer uncorrelated `IN` over correlated `EXISTS` on high-row tables, omit `RETURNING` on RLS inserts when values are known, keep `organization_mutex` before `FOR UPDATE`, use `to_jsonb(...)` for raw-SQL arrays under `fetch_types: false`, map `57014` timeouts to `503`, and preserve `dashboard_cash_*` projections and Caisse seek pagination. In web code, skip `getContext()` when the primary read returns `result.organization`, never use `"use cache"` or `revalidatePath("/", "layout")`, and keep `prefetch={false}` on dynamic list rows and primary navigation.
 4. **Altitude:** fix the root mechanism rather than adding a caller-specific band-aid.
 
 For business-table access changes, read [database security](architecture.md#database-and-authorization-boundary)
@@ -90,7 +88,7 @@ Update affected owning docs in the **same MR** (also surfaced by
 - [ ] Every changed endpoint/action authorizes first, verifies live tenant/site/role entitlement, and uses explicit allowlists.
 - [ ] No debug logs, unreasoned `any`, explanatory code comments, or unrelated edits.
 - [ ] Affected owning docs updated in this MR (or verified `None` with reason in `## Docs impact`).
-- [ ] Hot-path SQL/RLS and screen-request budgets checked (no repeated RLS-table refs, lock-order inversions, async waterfalls, N+1 loops, over-broad revalidation, or redundant `getContext()` calls).
+- [ ] Hot-path SQL/RLS and screen-request budgets checked (no raw `current_setting(...)`, repeated RLS-table refs, correlated `EXISTS` on high-row tables, `.prepare()` / `max > 4`, `57014` → `500`, lock-order inversions, async waterfalls, N+1 loops, `setInterval` polling, `"use cache"`, `revalidatePath("/", "layout")`, deep `OFFSET`, or redundant `getContext()` calls).
 - [ ] Every acceptance criterion has observed evidence (or a named blocker) in `## Outcome`.
 
 Run exact-head GitHub Actions validation (`pnpm ci:run --mr <iid> --watch`,

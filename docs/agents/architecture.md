@@ -48,11 +48,20 @@ transports. Avoid sibling-controller calls and `forwardRef` cycles.
   one snapshot and command id, so `validate_membership_period`,
   `validate_period_settlement` and `private.can_insert_payment` cannot see rows
   inserted beside them. Policies read session settings
-  as `(SELECT current_setting(...))` so PostgreSQL evaluates each one once per
-  statement as an InitPlan instead of once per row; new policies keep that
-  form. Permissive policies stay separate: PostgreSQL already ORs them in one
-  plan, so merging them adds no speed, and their names are load-bearing for
-  `/health/database`, admin readiness checks and `context-policies.json`.
+  as `(SELECT current_setting(...))` (or inside a scalar `(SELECT ...)`
+  subquery) so PostgreSQL evaluates each one once per statement as an InitPlan
+  instead of once per row; new policies keep that form. Permissive policies
+  stay separate: PostgreSQL already ORs them in one plan, so merging them adds
+  no speed, and their names are load-bearing for `/health/database`, admin
+  readiness checks and `context-policies.json`. High-scale read paths use
+  pre-computed projections (`dashboard_cash_daily`, `dashboard_cash_collectors`,
+  `dashboard_cash_site_state` for dashboard cash totals, with guarded fallback
+  only when a site is not ready) and seek pagination with a reusable first-page
+  plan (`app.payments` Caisse ledger) rather than full-table scans or deep
+  `OFFSET` queries. Cross-tab and cross-device announcement freshness uses
+  private Supabase Realtime broadcast (`realtime_auth.announcement_channels` +
+  `announcement_hints_receive` on `realtime.messages`) rather than idle client
+  polling.
 
 ## Database and authorization boundary
 
