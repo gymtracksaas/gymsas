@@ -29,7 +29,12 @@ test('GitHub validation covers both branches and gates production on main pushes
   for (const event of ['pull_request', 'push']) {
     assert.deepEqual(triggers[event].branches, ['develop', 'main']);
   }
-  assert.deepEqual(workflow.permissions, { contents: 'read', packages: 'read' });
+  assert.deepEqual(workflow.permissions, { contents: 'read' });
+  for (const [name, job] of Object.entries(workflow.jobs)) {
+    assert.equal(job.container, undefined, `${name} must run natively without a container`);
+    assert.equal(job['runs-on'], 'ubuntu-24.04', `${name} must use the standard Ubuntu runner`);
+  }
+  assert.equal(workflow.env.PLAYWRIGHT_BROWSERS_PATH, undefined);
   assert.deepEqual(workflow.jobs['validation-gate'].needs, [
     'plan', 'app-validation', 'delivery-validation', 'database-validation', 'member-browser-validation',
   ]);

@@ -1,6 +1,6 @@
 import { resolve } from 'node:path';
 import { pathToFileURL } from 'node:url';
-const root = resolve('app-source');
+const root = resolve('.');
 const { prepareBuild } = await import(pathToFileURL(resolve(root, 'scripts/qa/build-provenance.mjs')));
 const { journeyEnvironment } = await import(pathToFileURL(resolve(root, 'scripts/qa/journey-environment.mjs')));
 const buildEnv = {
