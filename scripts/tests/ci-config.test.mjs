@@ -33,10 +33,17 @@ test('GitHub validation covers both branches and gates production on main pushes
   assert.deepEqual(workflow.jobs['validation-gate'].needs, [
     'plan', 'app-validation', 'delivery-validation', 'database-validation', 'member-browser-validation',
   ]);
+  assert.deepEqual(workflow.jobs['validation-gate'].permissions, {
+    contents: 'read',
+    actions: 'read',
+  });
   const production = workflow.jobs.production;
   assert.equal(production.needs, 'validation-gate');
   assert.equal(production.environment, 'production');
-  assert.equal(production.if, "github.repository == 'gymtracksaas/gymsas' && github.event_name == 'push' && github.ref == 'refs/heads/main' && vars.PRODUCTION_ENABLED == 'true'");
+  assert.equal(
+    production.if,
+    "github.repository == 'gymtracksaas/gymsas' && github.event_name == 'push' && github.ref == 'refs/heads/main' && vars.PRODUCTION_ENABLED == 'true' && github.actor != 'dependabot[bot]'",
+  );
   const releaseStep = production.steps.find((step) => step.name === 'Apply SQL, stage, smoke, promote and publish');
   assert.match(releaseStep?.run ?? '', /release-guards\.mjs assert-secrets/);
 });

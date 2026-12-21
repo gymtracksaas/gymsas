@@ -12,6 +12,12 @@ Rolling ledger of recent non-trivial Gymtrack tasks used by the [workflow skill]
 
 ## Entries (newest first)
 
+### 2026-12-21 — Dependabot and GitHub security hardening
+- Simple lane, Composer. No application or database calls.
+- Added Dependabot, CODEOWNERS, SECURITY.md, dependency review, and CodeQL; documented main vs develop update targets.
+- Gitleaks history scan: 38 heuristic hits, all classified benign test/fixture/checksum content.
+- Guardrail proposal: None (one-off).
+
 ### 2026-12-21 — Retire legacy CI
 - Standard lane, Codex. No additional app calls or queries.
 - Removed external automation and moved the release guard to GitHub.

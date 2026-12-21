@@ -22,7 +22,7 @@ test('production job stays behind validation-gate and matches the GitHub-only gu
   assert.equal(workflow.jobs.production.needs, 'validation-gate');
   assert.equal(
     productionIf,
-    "github.repository == 'gymtracksaas/gymsas' && github.event_name == 'push' && github.ref == 'refs/heads/main' && vars.PRODUCTION_ENABLED == 'true'",
+    "github.repository == 'gymtracksaas/gymsas' && github.event_name == 'push' && github.ref == 'refs/heads/main' && vars.PRODUCTION_ENABLED == 'true' && github.actor != 'dependabot[bot]'",
   );
 });
 
