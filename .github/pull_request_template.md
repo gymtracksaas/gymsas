@@ -1,3 +1,12 @@
+> Never paste secrets, credentials, tokens, private keys, connection strings, or populated environment files. Report vulnerabilities privately via [SECURITY.md](../SECURITY.md).
+
+## Security checklist
+
+- [ ] No secrets, credentials, tokens, or private member data in the diff, logs, screenshots, or description.
+- [ ] Auth, tenant/site/role isolation, and failure paths were considered, or marked not applicable with a reason.
+- [ ] Dependency, workflow, or lockfile changes were reviewed for unexpected new packages or unpinned Actions.
+- [ ] Production secrets and the `production` environment are unused by this change.
+
 ## Related issues
 
 <!-- Required for issue implementation: replace with the real iid, or full cross-project issue URL. Link every issue implemented and add this PR URL to each issue. Use Closes only when merge meets all required acceptance. Never invent an issue number. -->

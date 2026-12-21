@@ -12,6 +12,12 @@ Rolling ledger of recent non-trivial Gymtrack tasks used by the [workflow skill]
 
 ## Entries (newest first)
 
+### 2026-12-21 — Dependabot and public-repo hardening
+- Standard lane. No application calls or queries.
+- Added Dependabot, SECURITY.md, CODEOWNERS, and SHA-pinned security workflows.
+- Docker `ci.Dockerfile` is valid for Dependabot because filenames matching `dockerfile` are fetched.
+- Guardrail proposal: None — one-off.
+
 ### 2026-12-21 — Retire legacy CI
 - Standard lane, Codex. No additional app calls or queries.
 - Removed external automation and moved the release guard to GitHub.

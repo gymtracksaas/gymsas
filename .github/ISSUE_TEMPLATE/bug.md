@@ -5,6 +5,8 @@ about: Report a reproducible defect
 
 <!-- Title: Fix [component] when [failure condition]. Follow docs/agents/workflow.md. -->
 
+> Never paste secrets, credentials, tokens, private keys, connection strings, or populated environment files. Use [SECURITY.md](../../SECURITY.md) for vulnerability reports.
+
 ## Goal
 
 <!-- State one observable outcome and why it matters. Title: action + component + outcome. -->

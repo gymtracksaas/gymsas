@@ -64,7 +64,7 @@ Update affected owning docs in the **same MR** (also surfaced by `node scripts/d
 | Changed paths | Owning docs to check and update |
 | --- | --- |
 | `.agents/skills/*` | [AGENTS.md](../../AGENTS.md), [docs/agents/workflow.md](workflow.md) |
-| `.github/workflows/ci.yml`, `scripts/ci/*` | [docs/ci-cd.md](../ci-cd.md), [docs/production/main-release-gate.md](../production/main-release-gate.md) |
+| `.github/workflows/*`, `.github/dependabot.yml`, `scripts/ci/*` | [docs/ci-cd.md](../ci-cd.md), [docs/production/main-release-gate.md](../production/main-release-gate.md) |
 | `supabase/migrations/*`, `scripts/db/*` | [docs/database-migrations.md](../database-migrations.md), [docs/production/database-release.md](../production/database-release.md), `reviewedSelectColumns` in `scripts/db/runtime-contract.mjs` |
 | `package.json` scripts or `scripts/dev/*` | [AGENTS.md](../../AGENTS.md) (`## Commands`), [docs/agents/testing.md](testing.md) |
 | `apps/api/src/**` (routes, DTOs, auth, contracts) | Matching OpenAPI in `docs/*-api*.yaml`, [docs/api-notes.md](../api-notes.md), [CONTEXT.md](../../CONTEXT.md) |
