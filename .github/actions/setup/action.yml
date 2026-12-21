@@ -16,7 +16,7 @@ runs:
             sudo rm -f "$file"
           fi
         done
-    - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
+    - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce
       with:
         node-version: 24.18.0
     - name: Install pinned pnpm
@@ -31,7 +31,7 @@ runs:
       run: printf 'path=%s\n' "$(pnpm store path)" >> "$GITHUB_OUTPUT"
     - name: Restore pnpm store
       id: cache
-      uses: actions/cache/restore@5a3ec84eff668545956fd18022155c47e93e2684
+      uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9
       with:
         path: ${{ steps.store.outputs.path }}
         key: pnpm-v4-${{ runner.arch }}-${{ hashFiles('pnpm-lock.yaml', 'package.json', 'pnpm-workspace.yaml') }}
@@ -42,7 +42,7 @@ runs:
       run: pnpm install --frozen-lockfile
     - name: Save pnpm store
       if: inputs.install == 'true' && github.event_name == 'push' && (github.ref == 'refs/heads/develop' || github.ref == 'refs/heads/main') && steps.cache.outputs.cache-hit != 'true'
-      uses: actions/cache/save@5a3ec84eff668545956fd18022155c47e93e2684
+      uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9
       with:
         path: ${{ steps.store.outputs.path }}
         key: ${{ steps.cache.outputs.cache-primary-key }}
