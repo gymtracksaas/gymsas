@@ -78,7 +78,7 @@ export async function readDevAppliedHistory(sql) {
 
 export function openDevSql(migrationDatabaseUrl) {
   const require = createRequire(new URL('../../apps/api/package.json', import.meta.url));
-  return require('postgres')(migrationDatabaseUrl, {
+  return require('postgres').default(migrationDatabaseUrl, {
     ssl: 'require', prepare: false, max: 1, connect_timeout: 15, idle_timeout: 0, onnotice: () => {},
   });
 }

@@ -27,7 +27,7 @@ import { createAcceptanceStack, startOwnedPostgres } from './acceptance-stack.mj
 
 const repo = new URL('../../', import.meta.url).pathname;
 const require = createRequire(new URL('../../apps/api/package.json', import.meta.url));
-const postgres = require('postgres');
+const { default: postgres } = require('postgres');
 const { startLocalAuthProvider } = await import(
   new URL('../../tests/e2e/support/local-auth-provider.ts', import.meta.url).href
 );
