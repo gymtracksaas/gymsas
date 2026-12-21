@@ -15,7 +15,6 @@ import {
   runProductionMigration,
   runProductionPlan,
   verifyReleaseRefs,
-  verifyReleaseRefsApi,
 } from './manual-prod.mjs';
 import { registeredMigrationVersions } from './verify-state.mjs';
 
@@ -47,7 +46,7 @@ test('checks the live main and both lightweight and annotated release tags', () 
   const tagLine = `${sha}\t${tagRef}\n`;
   const annotated = `${'b'.repeat(40)}\t${tagRef}\n${sha}\t${tagRef}^{}\n`;
   assert.doesNotThrow(() => verifyReleaseRefs(release, (_program, gitArgs) => {
-    assert.deepEqual(gitArgs, ['ls-remote', 'git@gitlab.com:trackgym101/gymsas.git', mainRef, tagRef, `${tagRef}^{}`]);
+    assert.deepEqual(gitArgs, ['ls-remote', 'https://github.com/gymtracksaas/gymsas.git', mainRef, tagRef, `${tagRef}^{}`]);
     return main + tagLine;
   }));
   assert.doesNotThrow(() => verifyReleaseRefs(release, () => main + annotated));
@@ -309,7 +308,7 @@ test('ci-apply refuses unauthorized environments, skips when up to date, blocks 
   ]) {
     await assert.rejects(
       runCiProductionMigration(ciArgs, planDeps(caFile, [], [], { env: badEnv })),
-      /authorized CircleCI main/,
+      /authorized GitHub main/,
     );
   }
 
@@ -333,7 +332,7 @@ test('ci-apply refuses unauthorized environments, skips when up to date, blocks 
   }), /lightweight release tag/);
 
   const skipped = await runCiProductionMigration(ciArgs, planDeps(caFile, versions, [], {
-    env: ciEnv,
+    env: github,
     execute: () => assert.fail('must not execute when zero pending'),
   }));
   assert.equal(skipped.skipped, true);
@@ -343,7 +342,7 @@ test('ci-apply refuses unauthorized environments, skips when up to date, blocks 
 
   await assert.rejects(
     runCiProductionMigration(ciArgs, planDeps(caFile, versions.slice(0, -1), [], {
-      env: ciEnv,
+      env: github,
       readSql: () => 'DROP TABLE app.customers;',
       execute: () => assert.fail('must block destructive SQL before execute'),
     })),
@@ -353,7 +352,7 @@ test('ci-apply refuses unauthorized environments, skips when up to date, blocks 
   let openCalls = 0;
   const events = [];
   const applied = await main(ciArgs, {
-    ...planDeps(caFile, [], events, { env: ciEnv }),
+    ...planDeps(caFile, [], events, { env: github }),
     readSql: () => 'ALTER POLICY p ON app.customers USING (true);',
     openSql: () => {
       openCalls += 1;
@@ -372,22 +371,4 @@ test('ci-apply refuses unauthorized environments, skips when up to date, blocks 
   assert.equal(applied.summary.pending.length, 1);
   assert.match(applied.summary.receipt, /^\.cache\/migration-prod-prod-v1\.0\.0-/);
   assert.ok(events.includes('execute'));
-});
-
-test('verifyReleaseRefsApi validates matching main head and tag via GitLab HTTPS API', async () => {
-  const okFetch = async (url) => {
-    if (url.endsWith('/branches/main')) return Response.json({ commit: { id: sha } });
-    if (url.endsWith(`/tags/${tag}`)) return Response.json({ commit: { id: sha } });
-    throw new Error(`unexpected ${url}`);
-  };
-  await assert.doesNotReject(() => verifyReleaseRefsApi({ tag, sha, token: 'tok', fetchImpl: okFetch }));
-
-  const mismatchFetch = async (url) => {
-    if (url.endsWith('/branches/main')) return Response.json({ commit: { id: 'b'.repeat(40) } });
-    return Response.json({ commit: { id: sha } });
-  };
-  await assert.rejects(() => verifyReleaseRefsApi({ tag, sha, token: 'tok', fetchImpl: mismatchFetch }), /must match both/);
-
-  const errorFetch = async () => new Response('', { status: 401 });
-  await assert.rejects(() => verifyReleaseRefsApi({ tag, sha, token: 'tok', fetchImpl: errorFetch }), /Could not verify/);
 });

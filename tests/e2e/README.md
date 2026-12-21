@@ -151,22 +151,10 @@ review/redaction. This is a bounded publication check, not a general PII detecto
 `--publish` copies only verified report directories to a fresh ignored `qa-publish/`
 directory; an existing publication directory is rejected to prevent stale evidence.
 
-The [GitLab QA configuration](../../.gitlab/ci/playwright-qa.yml) is deliberately
-standalone and **inactive**. Root `.gitlab-ci.yml` disables native runners;
-GitHub Actions + managed runners remains the active application/database gate. CI-owner approval of the
-dedicated configuration invocation/runner is required before using this job.
-No project settings or pipeline activation are changed here. The template:
-
-- uses pinned Node/pnpm and Chromium dependencies;
-- runs anonymous smoke against local real app processes without hosted DB/Auth;
-- restricts account mode to a protected ref and dedicated fixture variables;
-- returns nonzero on test or fixture-preflight failure;
-- publishes only privacy-checked reports, with JUnit and HTML, for seven days;
-- never uploads raw traces/screenshots or weakens existing gates.
+The [GitHub Actions workflow](../../.github/workflows/ci.yml) runs browser validation with isolated fixtures.
 
 Hosted execution/publication remains BLOCKED until CI invocation, protected variables,
 approved QA origins/personas, network access and exact deployed revisions exist.
-Do not enable this template by replacing GitHub Actions + managed runners or dropping its required jobs.
 
 Configuration/reporting choices follow the official
 [Playwright configuration](https://playwright.dev/docs/test-configuration),

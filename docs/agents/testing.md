@@ -40,7 +40,7 @@ pnpm checks:changed --test tests/e2e/member-permissions/owner-journey.spec.ts --
 
 - `--test` is repeatable and replaces automatic selection; `--name` filters
   cases by regex. Missing files or zero executed tests fail validation.
-- The runner automatically selects coupled guard tests (`.circleci/config.yml`,
+GitHub Actions runs automatically for pull requests targeting develop and main. Verify validation-gate.
   `globals.css`, `package.json`/`pnpm-lock.yaml`, `docs/*-api*.yaml`, and
   colocated script tests). It also selects existing API `<name>.spec.ts` and
   web `<name>.test.mjs` siblings of changed source files.

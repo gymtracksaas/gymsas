@@ -14,7 +14,7 @@ import { bashPath } from './bash-path.mjs';
 
 const root = new URL('../../', import.meta.url);
 const script = readFileSync(new URL('./migrate.sh', import.meta.url), 'utf8').replace(/\r\n/g, '\n');
-const pipeline = readFileSync(new URL('../../.gitlab-ci.yml', import.meta.url), 'utf8').replace(/\r\n/g, '\n');
+const pipeline = readFileSync(new URL('../../.github/workflows/ci.yml', import.meta.url), 'utf8').replace(/\r\n/g, '\n');
 const url = 'postgresql://postgres.hlycqcypnlycidpgkkyb:synthetic-password@aws-1-eu-west-1.pooler.supabase.com:5432/postgres';
 const registry = { dev: { verified: true, projectRef: 'hlycqcypnlycidpgkkyb', apiUrl: 'https://hlycqcypnlycidpgkkyb.supabase.co' } };
 const context = { CI: 'true', CI_PIPELINE_SOURCE: 'push', CI_COMMIT_BRANCH: 'develop', CI_COMMIT_REF_PROTECTED: 'true', CI_JOB_NAME: 'migrate_dev', MIGRATION_DATABASE_URL: url };
@@ -91,9 +91,9 @@ test('a stale initial develop head blocks entry into the application runner', ()
 
 test('CI exposes no DEV migration job and keeps local guards intact', () => {
   assert.doesNotMatch(pipeline, /migrate_dev:|deliver_dev:|deliver_prod:|prepare_prod:/);
-  const circle = readFileSync(new URL('../../.circleci/config.yml', import.meta.url), 'utf8');
-  assert.doesNotMatch(circle, /migrate\.sh apply|db:apply:dev/);
-  assert.match(circle, /manual-prod\.mjs --ci-apply/);
+  const release = readFileSync(new URL("../../.github/scripts/release.sh", import.meta.url), "utf8");
+  assert.doesNotMatch(pipeline + release, /migrate\.sh apply|db:apply:dev/);
+  assert.match(release, /manual-prod\.mjs --ci-apply/);
   const cli = readFileSync(new URL('./run-cli.mjs', import.meta.url), 'utf8');
   assert.match(cli, /assertWriteContext\(target\)/);
   assert.doesNotMatch(cli, /CI_COMMIT_BRANCH === 'main'/);

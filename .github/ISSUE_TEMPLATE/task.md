@@ -1,3 +1,8 @@
+---
+name: Engineering task
+about: Describe a feature or maintenance task
+---
+
 <!-- For features, improvements, refactors, documentation and chores. Follow docs/agents/workflow.md. -->
 
 ## Goal
