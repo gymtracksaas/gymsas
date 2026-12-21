@@ -96,12 +96,6 @@ export function createPayment(value: unknown) {
 }
 export type CreatePayment = ReturnType<typeof createPayment>;
 
-function reversePayment(value: unknown) {
-  const body = bodyRecord(value, ['reason']);
-  required(body, ['reason']);
-  return { reason: trimmedText(body.reason, 500) };
-}
-
 const financialQueryKeys = [
   'limit',
   'offset',
@@ -116,6 +110,9 @@ const financialQueryKeys = [
 
 const paymentQueryKeys = [
   ...financialQueryKeys,
+  'afterId',
+  'beforeId',
+  'reversal',
   'recordedByAuthUserId',
   'receivedFrom',
   'receivedTo',
@@ -135,6 +132,9 @@ export type FinancialQuery = {
 };
 
 export type PaymentQuery = FinancialQuery & {
+  afterId?: string;
+  beforeId?: string;
+  reversal?: 'active' | 'reversed';
   recordedByAuthUserId?: string;
   receivedFrom?: string;
   receivedTo?: string;
@@ -179,8 +179,15 @@ export function paymentsQuery(value: unknown): PaymentQuery {
     receivedFrom > receivedTo
   )
     invalidRequest();
+  const financial = parseFinancialQuery(query);
+  const cursor = query.afterId !== undefined || query.beforeId !== undefined;
+  if ((cursor || query.reversal !== undefined) && query.view !== 'ledger') invalidRequest();
+  if (cursor && (financial.offset !== 0 || (query.afterId !== undefined && query.beforeId !== undefined))) invalidRequest();
   return {
-    ...parseFinancialQuery(query),
+    ...financial,
+    ...(query.afterId === undefined ? {} : { afterId: uuid(query.afterId) }),
+    ...(query.beforeId === undefined ? {} : { beforeId: uuid(query.beforeId) }),
+    ...(query.reversal === undefined ? {} : { reversal: enumValue(['active', 'reversed'] as const)(query.reversal) }),
     recordedByAuthUserId:
       query.recordedByAuthUserId === undefined
         ? undefined

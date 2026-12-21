@@ -2,7 +2,7 @@ import { readFileSync } from 'node:fs';
 import type { Server, ServerResponse } from 'node:http';
 import { ConfigService } from '@nestjs/config';
 import { InMemoryLogRecordExporter } from '@opentelemetry/sdk-logs';
-import { InMemorySpanExporter } from '@opentelemetry/sdk-trace-node';
+import { InMemorySpanExporter } from '@opentelemetry/sdk-trace';
 import { AggregationTemporality, InMemoryMetricExporter } from '@opentelemetry/sdk-metrics';
 import request from 'supertest';
 import { readTelemetrySettings } from '../src/telemetry/telemetry.config.js';
@@ -20,7 +20,10 @@ import { SupabaseJwtGuard } from '../src/auth/supabase-jwt.guard.js';
 import { SupabaseJwtService } from '../src/auth/supabase-jwt.service.js';
 import { DashboardOverviewController } from '../src/dashboard-overview/dashboard-overview.controller.js';
 import { DashboardOverviewService } from '../src/dashboard-overview/dashboard-overview.service.js';
-import { DatabaseService, RUNTIME_DATABASE_CLIENT_OPTIONS } from '../src/database/database.service.js';
+import {
+  DatabaseService,
+  RUNTIME_DATABASE_CLIENT_OPTIONS,
+} from '../src/database/database.service.js';
 import {
   MembershipPeriodsController,
   PaymentsController,
@@ -579,6 +582,40 @@ describe('dashboard overview', () => {
     return promise;
   }
 
+  function captureDatabaseOperations() {
+    const previous = getActiveTelemetryRuntime();
+    const operations: Array<{ name: string; statements: number }> = [];
+    const metrics: string[] = [];
+    let statements = 0;
+    const runtime: TelemetryRuntime = {
+      reportUnexpectedError: () => undefined,
+      countDatabaseStatement: () => {
+        statements += 1;
+      },
+      recordRequestMetric: (name) => {
+        metrics.push(name);
+      },
+      async traceDatabaseOperation(operation, work) {
+        const observed = { name: operation, statements: 0 };
+        const before = statements;
+        operations.push(observed);
+        try {
+          return await work(() => undefined);
+        } finally {
+          observed.statements = statements - before;
+        }
+      },
+    };
+    setActiveTelemetryRuntime(runtime);
+    return {
+      operations,
+      names: () => operations.map((operation) => operation.name),
+      statements: () => statements,
+      metrics: () => metrics,
+      restore: () => setActiveTelemetryRuntime(previous),
+    };
+  }
+
   async function runtimeState() {
     const [state] = await database.db.execute<{
       pid: number;
@@ -598,15 +635,15 @@ describe('dashboard overview', () => {
 
   async function expectHealthyNextRequest(initial: Awaited<ReturnType<typeof runtimeState>>) {
     const financial = app.get(FinancialReadService);
-    const readSummary = financial.readSummary.bind(financial);
-    const seen = vi.spyOn(financial, 'readSummary').mockImplementationOnce(async (tx, scope) => {
+    const readDashboardCashSummary = financial.readDashboardCashSummary.bind(financial);
+    const seen = vi.spyOn(financial, 'readDashboardCashSummary').mockImplementationOnce(async (tx, scope) => {
       const [state] = await tx.execute(sql`
         SELECT pg_backend_pid() AS pid,
           current_setting('gymtrack.auth_user_id') AS identity,
           current_setting('statement_timeout') AS statement
       `);
       expect(state).toEqual({ pid: initial.pid, identity: uForeign, statement: '5s' });
-      return readSummary(tx, scope);
+      return readDashboardCashSummary(tx, scope);
     });
     try {
       const next = await api(app, 'foreign', rif).get('/dashboard-overview').expect(200);
@@ -675,9 +712,9 @@ describe('dashboard overview', () => {
       const transactions = vi.spyOn(client, 'begin').mockImplementationOnce((mode, work) => {
         const pending = begin(mode, (connection) => {
           const unsafe = connection.unsafe.bind(connection);
-          vi.spyOn(connection, 'unsafe').mockImplementation((query, params, options) => {
+          vi.spyOn(connection, 'unsafe').mockImplementation((query, parameters) => {
             callbacks(query);
-            return unsafe(query, params, options);
+            return unsafe(query, parameters);
           });
           return work(connection);
         });
@@ -726,7 +763,7 @@ describe('dashboard overview', () => {
     async (outcome) => {
       const initial = await runtimeState();
       const deadlines = vi.spyOn(app.get(MembershipDeadlinesService), 'readPage');
-      const summary = vi.spyOn(app.get(FinancialReadService), 'readSummary');
+      const summary = vi.spyOn(app.get(FinancialReadService), 'readDashboardCashSummary');
       const timeout = AbortSignal.timeout.bind(AbortSignal);
       const timeouts = vi.spyOn(AbortSignal, 'timeout').mockImplementation((ms) =>
         timeout(outcome === 'deadline' && ms === 8_000 ? 2_000 : ms),
@@ -830,49 +867,56 @@ describe('dashboard overview', () => {
     }
   });
 
-  it('returns the same streamed sections when both deadline reads are pipelined in one savepoint', async () => {
-    const dashboard = app.get(DashboardOverviewService);
-    const sequential = overviewSections((await api(app, 'owner').get('/dashboard-overview').expect(200)).text);
-    const statements = vi.spyOn(MembershipDeadlinesService.prototype, 'readPage');
-    dashboard.deadlineReads = 'pipelined';
-    try {
-      const overview = await api(app, 'owner').get('/dashboard-overview').expect(200);
-      const lines = overview.text.trim().split('\n').filter(Boolean).map((line) => Object.keys(JSON.parse(line))[0]);
-      expect(lines).toEqual(['workspace', 'upcoming', 'expired', 'summary']);
-      const pipelined = overviewSections(overview.text);
-      for (const section of ['upcoming', 'expired', 'summary']) expect(pipelined[section]).toEqual(sequential[section]);
-      expect(statements.mock.calls.map(([, , filters]) => filters.view)).toEqual(['upcoming', 'expired']);
-    } finally {
-      dashboard.deadlineReads = 'sequential';
-      statements.mockRestore();
-    }
-  });
-
-  it.each(['manager', 'deadlines', 'collectOnly'])(
-    'returns no revenue and skips the financial query for %s',
+  it.each(['owner', 'manager', 'deadlines', 'deadlinesMinimal', 'collectDeadlines'])(
+    'keeps dashboard deadline previews identical to the general list route for %s',
     async (principal) => {
-      const cash = vi.spyOn(app.get(FinancialReadService), 'readSummary');
-      const deadlines = vi.spyOn(app.get(MembershipDeadlinesService), 'readPage');
-      try {
-        const overview = await api(app, principal).get('/dashboard-overview').expect(200);
-        const sections = overviewSections(overview.text);
-        expect(sections.summary).toBeUndefined();
-        expect(cash).not.toHaveBeenCalled();
-        if (principal === 'collectOnly') {
-          expect(sections.upcoming).toBeUndefined();
-          expect(sections.expired).toBeUndefined();
-          expect(deadlines).not.toHaveBeenCalled();
-        } else {
-          expect(sections.upcoming).toMatchObject({ items: expect.any(Array), hasMore: expect.any(Boolean) });
-          expect(sections.expired).toMatchObject({ items: expect.any(Array), hasMore: expect.any(Boolean) });
-          expect(deadlines).toHaveBeenCalledTimes(2);
+      const overview = await api(app, principal).get('/dashboard-overview').expect(200);
+      const sections = overviewSections(overview.text);
+      expect(Object.keys(sections)).toEqual(
+        principal === 'owner'
+          ? ['workspace', 'upcoming', 'expired', 'summary']
+          : ['workspace', 'upcoming', 'expired'],
+      );
+      for (const view of ['upcoming', 'expired'] as const) {
+        const page = await api(app, principal)
+          .get(`/membership-deadlines?view=${view}&limit=6&offset=0`).expect(200);
+        expect(sections[view], `${principal} ${view}`).toEqual(page.body);
+        if (principal === 'deadlinesMinimal' || principal === 'collectDeadlines') {
+          const preview = sections[view] as { items: Array<{ plan: null; periodId: null; paymentState: string }> };
+          expect(preview.items.every((item) =>
+            item.plan === null && item.periodId === null && item.paymentState === 'review')).toBe(true);
         }
-      } finally {
-        cash.mockRestore();
-        deadlines.mockRestore();
       }
     },
   );
+
+  it('keeps upcoming and cash usable when the sequential expired preview fails', async () => {
+    const service = app.get(MembershipDeadlinesService);
+    const original = service.readPage.bind(service);
+    const reads = vi.spyOn(service, 'readPage').mockImplementation(async (tx, scope, filters, page, preview) => {
+      if (filters.view === 'expired') {
+        await tx.execute(sql`SELECT 1 / 0`);
+        throw new Error('Expected expired read failure');
+      }
+      return original(tx, scope, filters, page, preview);
+    });
+    try {
+      const overview = await api(app, 'owner').get('/dashboard-overview').expect(200);
+      const views = reads.mock.calls.map(([, , filters]) => filters.view);
+      const sections = overviewSections(overview.text);
+      expect(Object.keys(sections)).toEqual(['workspace', 'upcoming', 'expired', 'summary']);
+      expect(sections.upcoming).toEqual(
+        (await api(app, 'owner').get('/membership-deadlines?view=upcoming&limit=6').expect(200)).body,
+      );
+      expect(sections.expired).toBeNull();
+      expect(sections.summary).toEqual(
+        (await api(app, 'owner').get('/payments/summary').expect(200)).body,
+      );
+      expect(views).toEqual(['upcoming', 'expired']);
+    } finally {
+      reads.mockRestore();
+    }
+  });
 
   it('keeps sibling queries usable after a section fails and caps the cash summary at the remaining request budget', async () => {
     const initial = await runtimeState();
@@ -889,7 +933,7 @@ describe('dashboard overview', () => {
         return readPage(tx, ...rest);
       });
     const cashTimeout = vi.fn();
-    const summary = vi.spyOn(app.get(FinancialReadService), 'readSummary').mockImplementationOnce(async (tx) => {
+    const summary = vi.spyOn(app.get(FinancialReadService), 'readDashboardCashSummary').mockImplementationOnce(async (tx) => {
       const [settings] = await tx.execute<{ statement: string }>(sql`SELECT current_setting('statement_timeout') AS statement`);
       cashTimeout(Number.parseInt(settings?.statement ?? '', 10));
       await tx.execute(sql`SELECT pg_sleep(10)`);
@@ -920,7 +964,7 @@ describe('dashboard overview', () => {
     { binding: 'is cancelled while re-arming after spending part of', elapsedMs: 3_000, rearmMs: 0, cancel: true },
   ])('rechecks the request budget after Owner binding $binding it, before the cash-summary rows', async ({ elapsedMs, rearmMs, cancel }) => {
     const initial = await runtimeState();
-    let clock = performance.now();
+    let clock = Math.ceil(performance.now());
     const now = vi.spyOn(performance, 'now').mockImplementation(() => clock);
     const deadline = new AbortController();
     const timeout = AbortSignal.timeout.bind(AbortSignal);
@@ -929,8 +973,8 @@ describe('dashboard overview', () => {
     const statements: string[] = [];
     let rowsTimeout: string | undefined;
     const financial = app.get(FinancialReadService);
-    const readSummary = financial.readSummary.bind(financial);
-    const summary = vi.spyOn(financial, 'readSummary').mockImplementationOnce(async (tx, scope, beforeRows) => {
+    const readDashboardCashSummary = financial.readDashboardCashSummary.bind(financial);
+    const summary = vi.spyOn(financial, 'readDashboardCashSummary').mockImplementationOnce(async (tx, scope, beforeRows) => {
       const observed = new Proxy(tx, {
         get(target, key, receiver) {
           if (key !== 'execute') return Reflect.get(target, key, receiver);
@@ -943,7 +987,7 @@ describe('dashboard overview', () => {
           };
         },
       });
-      const result = await readSummary(observed, scope, async () => {
+      const result = await readDashboardCashSummary(observed, scope, async () => {
         const pending = beforeRows?.();
         if (cancel) deadline.abort(new DOMException('Dashboard deadline', 'TimeoutError'));
         clock += rearmMs;
@@ -998,7 +1042,16 @@ describe('dashboard overview', () => {
   });
 
   it('denies a foreign organization before entering any section', async () => {
-    await api(app, 'foreign', atlas).get('/dashboard-overview').expect(403).expect(forbiddenBody);
+    const probe = captureDatabaseOperations();
+    try {
+      await api(app, 'foreign', atlas).get('/dashboard-overview').expect(403).expect(forbiddenBody);
+      expect(probe.names()).not.toContain('dashboard_deadlines_pair');
+      expect(probe.names()).not.toContain('dashboard_upcoming');
+      expect(probe.names()).not.toContain('dashboard_expired');
+      expect(probe.names()).not.toContain('dashboard_cash_summary');
+    } finally {
+      probe.restore();
+    }
   });
 });
 
@@ -1104,6 +1157,36 @@ describe('issue 62 cash summary (AC1, AC2)', () => {
 });
 
 describe('issue 62 cash ledger filters (AC3)', () => {
+  it('restricts the reusable first page to an owner of the requested organization', async () => {
+    for (const actor of [uAssistantB, uForeign]) {
+      const denied = await database.withIdentity(actor, tx => tx.execute(
+        sql`SELECT id FROM private.payment_ledger_first_page(${atlas}::uuid, 26)`,
+      ));
+      expect(denied).toHaveLength(0);
+    }
+    const regular = await api(app, 'owner').get('/payments?limit=25').expect(200);
+    const first = await api(app, 'owner').get('/payments?view=ledger&limit=25').expect(200);
+    expect(first.body).toEqual(regular.body);
+  });
+
+  it('seeks both ways and applies reversal filters before pagination', async () => {
+    const path = '/payments?view=ledger';
+    const all = await api(app, 'owner').get(path + '&limit=50').expect(200);
+    const [first, second] = all.body.items;
+    const older = await api(app, 'owner').get(path + `&limit=1&afterId=${first.id}`).expect(200);
+    expect(older.body.items).toEqual([second]);
+    const newer = await api(app, 'owner').get(path + `&limit=1&beforeId=${second.id}`).expect(200);
+    expect(newer.body.items).toEqual([first]);
+    for (const status of ['active', 'reversed']) {
+      const filtered = await api(app, 'owner').get(path + `&limit=1&reversal=${status}`).expect(200);
+      expect(filtered.body.items).toEqual(all.body.items.filter((item: { reversal: unknown }) =>
+        Boolean(item.reversal) === (status === 'reversed')).slice(0, 1));
+    }
+    await api(app, 'owner').get(path + `&afterId=${first.id}&beforeId=${second.id}`).expect(400);
+    await api(app, 'owner').get(path + `&afterId=${first.id}&offset=1`).expect(400);
+    await api(app, 'owner').get('/payments?reversal=active').expect(400);
+  });
+
   it('enriches the same ledger rows after stable pagination with and without filters', async () => {
     for (const filter of ['', `&recordedByAuthUserId=${uAssistantB}`]) {
       const all = await api(app, 'owner').get(`/payments?limit=50${filter}`).expect(200);
@@ -1748,8 +1831,8 @@ describe('issue 149 Caisse date-filter incident contract', () => {
       expect(compareLedgerPage(frames[1]?.ledger, expectedLedgerPage(
         incidentPayments, incidentFilterCases.lower_dec1, 25, 0,
       ))).toEqual([]);
-      expect(probe.operations.filter(operation => operation === 'selected_workspace' || operation === 'payments_ledger')).toEqual([
-        'selected_workspace', 'payments_ledger',
+      expect(probe.operations.filter(operation => ['customer_scope', 'selected_workspace', 'customer_workspace', 'payments_ledger'].includes(operation))).toEqual([
+        'customer_workspace', 'payments_ledger',
       ]);
     } finally {
       probe.restore();

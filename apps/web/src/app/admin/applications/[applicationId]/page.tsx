@@ -1,8 +1,10 @@
 import { formatSiteDateTime, MOROCCO_TIME_ZONE } from "@/lib/format";
 import type { Metadata } from "next";
 import Link from "next/link";
-import { notFound } from "next/navigation";
+import { notFound, redirect } from "next/navigation";
 import { ArrowLeft } from "lucide-react";
+
+import { SESSION_INVALIDATED_REAUTH_PATH } from "@/lib/api/workspace-bootstrap";
 
 import { AdminBadge } from "../../_components/admin-badge";
 import type { AdminBadgeTone } from "../../_components/admin-badge-tone";
@@ -117,6 +119,10 @@ export default async function ApplicationDetailPage({
 }) {
   const { applicationId } = await params;
   const load = await loadApplicationDetail(applicationId);
+
+  if (load.kind === "unauthenticated") {
+    redirect(load.code === "SESSION_INVALIDATED" ? SESSION_INVALIDATED_REAUTH_PATH : "/login");
+  }
 
   if (load.kind === "missing") notFound();
 

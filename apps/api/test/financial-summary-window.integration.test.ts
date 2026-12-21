@@ -8,6 +8,7 @@ import { bindStaffAdminScope } from '../src/staff/staff-scope.js';
 import {
   allSummaryRowCandidates,
   comparedSummaryRowCandidates,
+  installInvokerSummaryCandidate,
   orderSummaryRows,
 } from './support/cash-summary-candidates.js';
 import {
@@ -146,6 +147,7 @@ function project(summary: { sites: Array<SiteBuckets & { siteName: string }> }):
 
 beforeAll(async () => {
   harness = await startCustomerPostgres({ isolation: 'template' });
+  await installInvokerSummaryCandidate(harness.admin);
   await harness.admin`UPDATE app.sites SET timezone = ${AHEAD} WHERE organization_id = ${atlas} AND id = ${atlasOne}`;
   await harness.admin`UPDATE app.sites SET timezone = ${BEHIND} WHERE organization_id = ${atlas} AND id = ${atlasTwo}`;
   await harness.admin`INSERT INTO auth.users VALUES (${uScoped})`;
@@ -160,6 +162,8 @@ beforeAll(async () => {
   await seedAroundBoundaries(atlasOne, id(50), id(70), AHEAD);
   await seedAroundBoundaries(atlasTwo, id(51), id(71), BEHIND);
   straddling = await seedStraddlingReversal(atlasOne, id(50), id(70));
+  await harness.admin`SELECT private.rebuild_dashboard_cash_site(s.organization_id, s.id)
+    FROM app.sites s WHERE s.organization_id = ${atlas}`;
 });
 
 afterAll(async () => {

@@ -1,7 +1,7 @@
 import { ConfigService } from '@nestjs/config';
 import { vi } from 'vitest';
 import { InMemoryLogRecordExporter } from '@opentelemetry/sdk-logs';
-import { InMemorySpanExporter } from '@opentelemetry/sdk-trace-node';
+import { InMemorySpanExporter } from '@opentelemetry/sdk-trace';
 import { AggregationTemporality, InMemoryMetricExporter } from '@opentelemetry/sdk-metrics';
 import request from 'supertest';
 import { RbacRolloutState } from '../src/authorization/rbac-rollout.js';
@@ -374,7 +374,14 @@ describe('Membership HTTP API through restricted PostgreSQL role', () => {
     const original = database.withIdentity.bind(database);
     const statements: Array<{ selects: number; executes: number }> = [];
     const identity = vi.spyOn(database, 'withIdentity').mockImplementation(
-      async <T>(authUserId: string, work: (tx: DatabaseTransaction) => Promise<T>): Promise<T> =>
+      async <T>(
+        authUserId: string,
+        work: (tx: DatabaseTransaction) => Promise<T>,
+        isolationLevel?: 'repeatable read',
+        budget?: Parameters<DatabaseService['withIdentity']>[3],
+        lane?: Parameters<DatabaseService['withIdentity']>[4],
+        bind?: Parameters<DatabaseService['withIdentity']>[5],
+      ): Promise<T> =>
         original(authUserId, async (tx) => {
           const select = vi.spyOn(tx, 'select');
           const execute = vi.spyOn(tx, 'execute');
@@ -384,7 +391,7 @@ describe('Membership HTTP API through restricted PostgreSQL role', () => {
             select.mockRestore();
             execute.mockRestore();
           }
-        }),
+        }, isolationLevel, budget, lane, bind),
     );
     try {
       const small = await api('manager').get('/memberships?include=relations&limit=1').expect(200);
@@ -392,8 +399,8 @@ describe('Membership HTTP API through restricted PostgreSQL role', () => {
       expect(small.body.items).toHaveLength(1);
       expect(large.body.items.length).toBeGreaterThan(1);
       expect(statements).toEqual([
-        { selects: 2, executes: 1 },
-        { selects: 2, executes: 1 },
+        { selects: 2, executes: 0 },
+        { selects: 2, executes: 0 },
       ]);
     } finally { identity.mockRestore(); }
   });

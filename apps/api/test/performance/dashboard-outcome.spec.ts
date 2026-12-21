@@ -7,6 +7,7 @@ import {
   classifyDatabaseCause,
   classifyFailure,
   evaluateRun,
+  resolvePairedFailure,
   sectionFailure,
   uuidsIn,
   type Expectation,
@@ -166,5 +167,23 @@ describe('dashboard benchmark outcomes', () => {
     const populated = [{ upcoming: { items: [] } }, { expired: { items: [] } }, { summary: { sites: [] } }];
     expect(evaluateRun(permitted, { failure: undefined, sections: populated, sectionFailures: failures })).toBe('partial');
     expect(evaluateRun(permitted, { failure: undefined, sections: populated, sectionFailures: [] })).toBe('complete');
+  });
+
+  it('separates a recovered paired failure from an unrecovered degradation', () => {
+    const pairFailure = sectionFailure('dashboard_deadlines_pair', databaseError('22012', 'division by zero'), admitted);
+    expect(pairFailure).toEqual({
+      section: 'deadlines', operation: 'dashboard_deadlines_pair', category: 'unknown_database_failure', sqlstate: '22012',
+    });
+    const populated = [{ upcoming: { items: [] } }, { expired: { items: [] } }, { summary: { sites: [] } }];
+    const recovered = resolvePairedFailure(pairFailure!, ['dashboard_upcoming', 'dashboard_expired'], permitted.sections, populated);
+    expect(recovered).toEqual({ ...pairFailure, recovered_by: ['dashboard_upcoming', 'dashboard_expired'] });
+    expect(evaluateRun(permitted, { failure: undefined, sections: populated, sectionFailures: [] })).toBe('complete');
+    expect(evaluateRun(permitted, { failure: undefined, sections: populated, sectionFailures: [pairFailure!] })).toBe('partial');
+    const timeout = sectionFailure('dashboard_deadlines_pair', databaseError('57014', 'canceling statement due to statement timeout'), admitted);
+    const degraded = [{ upcoming: null }, { expired: null }, { summary: { sites: [] } }];
+    expect(resolvePairedFailure(timeout!, [], permitted.sections, degraded)).toBeUndefined();
+    expect(evaluateRun(permitted, { failure: undefined, sections: degraded, sectionFailures: [timeout!] })).toBe('partial');
+    expect(resolvePairedFailure(pairFailure!, ['dashboard_upcoming'], permitted.sections, populated)).toBeUndefined();
+    expect(resolvePairedFailure(pairFailure!, ['dashboard_upcoming', 'dashboard_expired'], permitted.sections, [{ upcoming: { items: [] } }, { expired: null }, { summary: { sites: [] } }])).toBeUndefined();
   });
 });

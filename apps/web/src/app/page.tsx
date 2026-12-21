@@ -57,7 +57,7 @@ export default function Home() {
                     Demander une démo
                     <ArrowRight className="size-4" aria-hidden="true" />
                   </Link>
-                  <Link className={`${styles.btn} ${styles["btn-white"]}`} href="/login">
+                  <Link className={`${styles.btn} ${styles["btn-white"]}`} href="/login" prefetch={false}>
                     Se connecter
                   </Link>
                 </div>
@@ -233,7 +233,7 @@ export default function Home() {
           <p>Gestion de salles de sport au Maroc.</p>
           <div className={styles.actions}>
             <Link className={styles.login} href="/book-demo">Demander une démo</Link>
-            <Link className={styles.login} href="/login">Se connecter</Link>
+            <Link className={styles.login} href="/login" prefetch={false}>Se connecter</Link>
           </div>
         </div>
       </footer>

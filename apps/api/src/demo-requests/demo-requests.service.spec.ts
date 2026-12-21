@@ -159,6 +159,23 @@ describe('DemoRequestsService', () => {
     });
   });
 
+  it('skips expired quota cleanup on subsequent requests inside the cooldown window', async () => {
+    const service = serviceWithResults([
+      ...quotaOk,
+      { count: 1 },
+      undefined,
+      undefined,
+      [{ request_count: 2, retry_after_seconds: 3600 }],
+      undefined,
+      [{ request_count: 2, retry_after_seconds: 600 }],
+      undefined,
+      { count: 1 },
+      undefined,
+    ]);
+    await expect(service.submit(INPUT, KEY, '203.0.113.7')).resolves.toEqual({ kind: 'created' });
+    await expect(service.submit(INPUT, '00000000-0000-4000-8000-000000000002', '203.0.113.7')).resolves.toEqual({ kind: 'created' });
+  });
+
   it('does not leak a driver message into the error', async () => {
     const service = serviceWithResults([
       new Error('password authentication failed for user "gymtrack_runtime"'),

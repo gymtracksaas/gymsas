@@ -403,9 +403,9 @@ async function renderReadyWorkspace({
               {directLogin ? <DirectLoginCanonicalUrl organizationId={organization.id} /> : null}
               {directLogin && !startedOverview ? (
                 <DirectLoginOverview openOverview={openOverview} fallback={dashboardWidgetLayout(
-                  showCash ? <CashWidgetSkeleton /> : null,
                   showDeadlines ? <WidgetSkeleton title="Expiring soon" /> : null,
                   showDeadlines ? <WidgetSkeleton title="Expired" /> : null,
+                  showCash ? <CashWidgetSkeleton /> : null,
                 )} />
               ) : dashboardWidgets({ ...widgetOptions, overview: startedOverview })}
 

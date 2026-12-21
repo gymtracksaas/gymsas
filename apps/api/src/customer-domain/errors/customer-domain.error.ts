@@ -1,3 +1,4 @@
+import type { CredentialGateFailureCategory } from '../../auth/credential-gate.service.js';
 import type { AuthorizationDenial } from '../../telemetry/telemetry.request.js';
 import { HttpException } from '@nestjs/common';
 
@@ -34,7 +35,7 @@ export type CustomerErrorResponse = {
 export class CustomerDomainError extends HttpException {
   constructor(
     code: CustomerErrorCode,
-    readonly authFailure?: AuthorizationDenial | 'credential_gate_unavailable',
+    readonly authFailure?: AuthorizationDenial | CredentialGateFailureCategory,
   ) {
     const [statusCode, error, message] = customerErrorDefinitions[code];
     super(

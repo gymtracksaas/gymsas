@@ -9,12 +9,18 @@ import {
   measureDashboardLadder,
   measureDashboardLifecycle,
   measureDashboardStatements,
+  parseDeadlineReads,
   seedDashboardActors,
 } from './dashboard-scenarios.js';
 import { parsePerfConfig } from './perf-config.js';
 import { clockCrossings, extraSqlFingerprint, runProvenance, siteClock } from './perf-provenance.js';
 import { perfAnchor, runtimeDatabase } from './perf-support.js';
-import { seedPayments, seedTinyPayments, waitForSafeLocalTime } from './perf-seed.js';
+import {
+  rebuildDashboardCashProjection,
+  seedPayments,
+  seedTinyPayments,
+  waitForSafeLocalTime,
+} from './perf-seed.js';
 import { datasetFacts, profileDistributionFailures, profiles } from './dashboard-dataset.js';
 import { compareSummary, loadSummaryOracle } from './dashboard-oracle.js';
 import {
@@ -31,23 +37,23 @@ import {
 import { compareLedgerPage, seedLedgerFixtures } from './ledger-fixture.js';
 import { loadLedgerOracle } from './ledger-oracle.js';
 import { compactPlan, deterministicId, hostState, roundMs, summary } from './perf-stats.js';
+import { measureRegisterWrites } from './perf-write.js';
 
 import type { AuthenticatedUser } from '../../src/auth/auth-user.js';
 import { CredentialGateService } from '../../src/auth/credential-gate.service.js';
 import { RbacRolloutState } from '../../src/authorization/rbac-rollout.js';
 import { resolveScope } from '../../src/customer-domain/scope/customer-scope.js';
 import type { DatabaseService } from '../../src/database/database.service.js';
-import { RegisterAndCollectService } from '../../src/members/register-and-collect.service.js';
-import { newVerifier } from '../../src/payments/cash-code.js';
 import { FinancialReadService } from '../../src/payments/financial-read.service.js';
 import { bindStaffAdminScope } from '../../src/staff/staff-scope.js';
 import { setActiveTelemetryRuntime, type TelemetryRuntime } from '../../src/telemetry/telemetry.runtime.js';
 import {
   allSummaryRowCandidates,
   comparedSummaryRowCandidates,
+  installInvokerSummaryCandidate,
   type AnySummaryRowCandidate,
 } from '../support/cash-summary-candidates.js';
-import { customerFixture, id, startCustomerPostgres, type CustomerPostgresHarness } from '../support/customer-postgres-harness.js';
+import { customerFixture, startCustomerPostgres, type CustomerPostgresHarness } from '../support/customer-postgres-harness.js';
 
 const anchor = perfAnchor();
 
@@ -73,9 +79,9 @@ function candidateSummaryRows(database: DatabaseService, actor: AuthenticatedUse
 }
 
 const summaryCandidateScenarios: Scenario[] = (['legacy', ...comparedSummaryRowCandidates] as const).flatMap((candidate) => [
-  { name: `summary.owner.rows.${candidate}`, note: `#214 ${candidate} summary rows for the Owner over the same gated read`,
+  { name: `summary.owner.rows.${String(candidate)}`, note: `#214 ${String(candidate)} summary rows for the Owner over the same gated read`,
     run: (_service: FinancialReadService, database: DatabaseService) => candidateSummaryRows(database, owner, candidate) },
-  { name: `summary.manager.rows.${candidate}`, note: `#214 ${candidate} summary rows for the site-assigned Manager`,
+  { name: `summary.manager.rows.${String(candidate)}`, note: `#214 ${String(candidate)} summary rows for the site-assigned Manager`,
     run: (_service: FinancialReadService, database: DatabaseService) => candidateSummaryRows(database, manager, candidate) },
 ]);
 
@@ -161,6 +167,7 @@ async function seed(admin: CustomerPostgresHarness['admin']) {
   await seedPayments(admin, anchor, scale);
   await seedLedgerFixtures(admin);
   await applyExtraSql(admin);
+  await rebuildDashboardCashProjection(admin);
   await admin`ANALYZE`;
 }
 
@@ -467,51 +474,6 @@ async function explainPlans(harness: CustomerPostgresHarness) {
   return plans;
 }
 
-async function measureRegisterWrites(harness: CustomerPostgresHarness) {
-  const { admin } = harness;
-  await admin`
-    INSERT INTO app.organization_cash_settings(organization_id, cash_pin_required) VALUES (${atlas}, true)
-    ON CONFLICT (organization_id) DO UPDATE SET cash_pin_required = true`;
-  await admin`
-    INSERT INTO private.staff_cash_pins(organization_id, auth_user_id) VALUES (${atlas}, ${atlasOwner})
-    ON CONFLICT DO NOTHING`;
-  await admin`
-    INSERT INTO private.staff_cash_pin_verifiers(organization_id, auth_user_id, verifier)
-    VALUES (${atlas}, ${atlasOwner}, ${await newVerifier('4321')})
-    ON CONFLICT (organization_id, auth_user_id) DO UPDATE SET verifier = excluded.verifier`;
-  const database = runtimeDatabase(harness);
-  const service = new RegisterAndCollectService(database, RbacRolloutState.disabled());
-  const register = (seed: string) => service.registerAndCollect(owner, atlas, `perf-register-${seed}-0000`, {
-    siteId: atlasOne, firstName: 'Perf', lastName: `Register ${seed}`, planId: id(60), pin: '4321',
-  });
-  const walls: number[] = [];
-  try {
-    for (let run = 0; run < scale.warmupRuns; run += 1) await register(`warmup-${run}`);
-    await admin`SELECT pg_stat_statements_reset()`;
-    for (let run = 0; run < scale.warmRuns; run += 1) {
-      const started = performance.now();
-      await register(`measured-${run}`);
-      walls.push(performance.now() - started);
-    }
-  } finally {
-    await database.onModuleDestroy();
-  }
-  const rows = await admin<{ statement: string; calls: number; planning: number; execution: number }[]>`
-    SELECT coalesce((regexp_match(query, 'INSERT INTO (app\\.\\w+)'))[1], 'other') AS statement,
-      sum(calls)::int AS calls, sum(total_plan_time) AS planning, sum(total_exec_time) AS execution
-    FROM pg_stat_statements WHERE userid = 'gymtrack_runtime'::regrole AND toplevel
-    GROUP BY 1 ORDER BY 1`;
-  const statements = Object.fromEntries(rows.map((row) => [row.statement, {
-    calls: row.calls,
-    planning_ms_per_call: roundMs(Number(row.planning) / row.calls),
-    execution_ms_per_call: roundMs(Number(row.execution) / row.calls),
-  }]));
-  for (const table of ['app.customers', 'app.memberships', 'app.membership_periods', 'app.payments', 'app.period_settlements']) {
-    if (statements[table]?.calls !== scale.warmRuns) throw new Error(`Missing ${table} insert statistics`);
-  }
-  return { register_and_collect: { wall: summary(walls), statements } };
-}
-
 describe('database performance baseline', () => {
   it('measures representative financial reads on a deterministic seeded dataset', async () => {
     const plansEnabled = process.env.GYMTRACK_PERF_PLANS !== '0';
@@ -520,6 +482,7 @@ describe('database performance baseline', () => {
     });
     try {
       if (plansEnabled) await harness.admin`CREATE EXTENSION IF NOT EXISTS pg_stat_statements`;
+      await installInvokerSummaryCandidate(harness.admin);
       await waitForSafeLocalTime(harness.admin);
       const output = process.env.GYMTRACK_PERF_OUTPUT;
       if (config.profile !== undefined) {
@@ -529,16 +492,16 @@ describe('database performance baseline', () => {
         const hostStartDetails = hostDetails();
         const clockStart = await siteClock(harness.admin);
         const seedStarted = performance.now();
-        const [referenceRow] = await harness.admin<{ now: Date }[]>`SELECT now() AS now`;
-        const reference = referenceRow?.now ?? perfAnchor();
-        if (profileName === 'tiny') await seedTinyPayments(harness.admin);
+        const reference = perfAnchor();
+        if (profileName === 'tiny') await seedTinyPayments(harness.admin, reference);
         else await seedPayments(harness.admin, reference, { members: profile.members, payments: profile.payments }, profile.windowShare);
         await seedDashboardActors(harness.admin, reference);
         await seedLedgerFixtures(harness.admin);
         await applyExtraSql(harness.admin);
+        await rebuildDashboardCashProjection(harness.admin);
         await harness.admin`ANALYZE`;
         const seeded = Math.round(performance.now() - seedStarted);
-        const facts = await datasetFacts(harness.admin);
+        const facts = await datasetFacts(harness.admin, reference);
         const distribution = profileDistributionFailures(profileName, profile, facts);
         const context: FinancialContext = {
           admin: harness.admin,
@@ -555,6 +518,7 @@ describe('database performance baseline', () => {
         const mixed = await measureMixedConcurrency(context);
         const recovery = await measureLedgerRecovery(context);
         const explain = plansEnabled ? await explainLedgerPlans(context) : {};
+        const writePlans = plansEnabled ? await measureRegisterWrites(harness, config.scale) : {};
         const clockEnd = await siteClock(harness.admin);
         const failures = [
           ...distribution.map((failure) => `dataset: ${failure}`),
@@ -568,9 +532,11 @@ describe('database performance baseline', () => {
           revision: process.env.GYMTRACK_PERF_REVISION ?? 'working-tree',
           profile: profileName,
           profile_definition: profile,
+          anchor: reference.toISOString(),
           provenance: await runProvenance(harness.admin, {
-            mode: config.mode, profile: profileName, plans: plansEnabled,
+            mode: config.mode, profile: profileName, plans: plansEnabled, anchor: reference.toISOString(),
             extra_sql: extraSqlFingerprint(process.env.GYMTRACK_PERF_EXTRA_SQL),
+            deadline_reads: parseDeadlineReads(process.env.GYMTRACK_PERF_DEADLINE_READS) ?? 'sequential',
           }),
           scale: { ...config.scale, members: profile.members, payments: profile.payments },
           dataset_facts: facts,
@@ -590,6 +556,7 @@ describe('database performance baseline', () => {
           ledger_concurrency: mixed,
           ledger_recovery: recovery,
           ledger_explain: explain,
+          write_plans: writePlans,
           ledger_acceptance: { mode: config.mode, passed: failures.length === 0, failures },
         };
         if (output) writeFileSync(`${output}.financial.json`, `${JSON.stringify(report, null, 2)}\n`);
@@ -609,6 +576,7 @@ describe('database performance baseline', () => {
       const seedStarted = performance.now();
       await seed(harness.admin);
       await seedDashboardActors(harness.admin, anchor);
+      await rebuildDashboardCashProjection(harness.admin);
       await harness.admin`ANALYZE`;
       const seeded = Math.round(performance.now() - seedStarted);
       const [counts] = await harness.admin<{
@@ -620,7 +588,7 @@ describe('database performance baseline', () => {
           (SELECT count(*) FROM app.payment_reversals) AS reversals,
           (SELECT count(*) FROM app.customers) AS members,
           (SELECT count(*) FROM app.membership_periods) AS periods`;
-      const facts = await datasetFacts(harness.admin);
+      const facts = await datasetFacts(harness.admin, anchor);
       const distribution = profileDistributionFailures('baseline', { members: scale.members, payments: scale.payments, windowShare: undefined }, facts, { checkWindow: false });
       const dashboardContext = {
         admin: harness.admin,
@@ -673,7 +641,7 @@ describe('database performance baseline', () => {
       const ledgerConcurrency = await measureMixedConcurrency(financialContext);
       const ledgerRecovery = await measureLedgerRecovery(financialContext);
       const ledgerExplain = plansEnabled ? await explainLedgerPlans(financialContext) : {};
-      const writePlans = plansEnabled ? await measureRegisterWrites(harness) : {};
+      const writePlans = plansEnabled ? await measureRegisterWrites(harness, scale) : {};
       const frozenAfterWrites = await verifyIncidentFixtureFrozen(harness.admin);
       const ledgerFailures = [
         ...(frozenAfterWrites.observed === frozenAfterWrites.expected && frozenAfterWrites.mismatches.length === 0
@@ -718,7 +686,11 @@ describe('database performance baseline', () => {
         },
         dataset: counts,
         dataset_facts: facts,
-        provenance: await runProvenance(harness.admin, { mode, scale, ladder, plans: plansEnabled, extra_sql: extraSqlFingerprint(process.env.GYMTRACK_PERF_EXTRA_SQL) }),
+        provenance: await runProvenance(harness.admin, {
+          mode, scale, ladder, plans: plansEnabled, anchor: anchor.toISOString(),
+          extra_sql: extraSqlFingerprint(process.env.GYMTRACK_PERF_EXTRA_SQL),
+          deadline_reads: lifecycle.deadline_reads,
+        }),
         site_clock: { start: clockStart, end: clockEnd },
         seed_ms: seeded,
         measurements,

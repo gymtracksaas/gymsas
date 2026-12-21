@@ -5,8 +5,9 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { CredentialGateService } from '../auth/credential-gate.service.js';
 import { RbacRolloutState } from '../authorization/rbac-rollout.js';
 import * as scopeModule from '../customer-domain/scope/customer-scope.js';
+import type { DatabaseService } from '../database/database.service.js';
 import type { MembershipDeadlinesService } from '../membership-deadlines/membership-deadlines.service.js';
-import type { FinancialReadService } from '../payments/financial-read.service.js';
+import { FinancialReadService } from '../payments/financial-read.service.js';
 import { setActiveTelemetryRuntime } from '../telemetry/telemetry.runtime.js';
 import { DashboardOverviewService, dashboardEntryDecision, orderedDelivery } from './dashboard-overview.service.js';
 
@@ -64,8 +65,8 @@ describe('DashboardOverviewService', () => {
       withAllowedIdentityRead: async (_user: unknown, work: (tx: unknown) => Promise<unknown>) =>
         work({ transaction: (inner: (section: unknown) => Promise<unknown>) => inner({ execute: async () => [] }) }),
     } as unknown as CredentialGateService;
-    const deadlines = { readPage: async () => ({ items: [], hasMore: false }) } as unknown as MembershipDeadlinesService;
-    const financial = { readSummary: async () => ({ total: 1 }) } as unknown as FinancialReadService;
+    const deadlines = { readPreviewPage: async () => ({ items: [], hasMore: false }) } as unknown as MembershipDeadlinesService;
+    const financial = { readDashboardCashSummary: async () => ({ total: 1 }) } as unknown as FinancialReadService;
     const service = new DashboardOverviewService(gate, RbacRolloutState.disabled(), deadlines, financial);
     const written: object[] = [];
     const start = vi.fn();
@@ -119,15 +120,15 @@ describe('DashboardOverviewService', () => {
     const advance: Record<string, number> = { upcoming: 3_000, expired: 3_250 };
     const failure: Record<string, Error | undefined> = {};
     const deadlines = {
-      readPage: async (_tx: unknown, _scope: unknown, filter: { view: string }) => {
+      readPreviewPage: async (_tx: unknown, _scope: unknown, filter: { view: string }) => {
         clock += advance[filter.view] ?? 0;
         const error = failure[filter.view];
         if (error) throw error;
         return { items: [], hasMore: false };
       },
     } as unknown as MembershipDeadlinesService;
-    const readSummary = vi.fn(async () => ({ total: 1 }));
-    const service = new DashboardOverviewService(gate, RbacRolloutState.disabled(), deadlines, { readSummary } as unknown as FinancialReadService);
+    const readDashboardCashSummary = vi.fn(async () => ({ total: 1 }));
+    const service = new DashboardOverviewService(gate, RbacRolloutState.disabled(), deadlines, { readDashboardCashSummary } as unknown as FinancialReadService);
     const read = async () => {
       const written: object[] = [];
       await service.read({ id: 'user' }, ORGANIZATION, '/dashboard-overview', new AbortController().signal, () => undefined, async (part) => {
@@ -153,7 +154,7 @@ describe('DashboardOverviewService', () => {
       const degraded = await read();
       expect(degraded).toEqual([{ workspace: WORKSPACE }, { upcoming: null }, { expired: null }, { summary: null }]);
       expect(savepoints).toBe(2);
-      expect(readSummary).toHaveBeenCalledOnce();
+      expect(readDashboardCashSummary).toHaveBeenCalledOnce();
       expect(metrics).toEqual(['dashboard_section_timeouts', 'dashboard_section_failures', 'dashboard_sections_skipped']);
     } finally {
       setActiveTelemetryRuntime(undefined);
@@ -182,6 +183,262 @@ describe('DashboardOverviewService', () => {
     return { metrics, statements, onExecute, gate };
   }
 
+  type CashSectionEvent = {
+    kind: 'timeout' | 'bind' | 'projection' | 'legacy' | 'other';
+    sql: string;
+    timeoutMs?: string;
+    params: unknown[];
+  };
+
+  function cashProjectionRow(overrides: Record<string, unknown> = {}) {
+    return {
+      allReady: true,
+      siteId: '00000000-0000-4000-8000-000000000011',
+      siteName: 'Atlas One',
+      authUserId: '00000000-0000-4000-8000-000000000012',
+      email: 'collector@atlas.test',
+      todayCount: '2',
+      todayNet: '500',
+      todayReversedCount: '1',
+      todayReversedAmount: '100',
+      weekCount: '3',
+      weekNet: '700',
+      weekReversedCount: '1',
+      weekReversedAmount: '100',
+      monthCount: '4',
+      monthNet: '900',
+      monthReversedCount: '1',
+      monthReversedAmount: '100',
+      ...overrides,
+    };
+  }
+
+  function legacyCashGrain(overrides: Record<string, unknown> = {}) {
+    const { allReady: _allReady, ...grain } = cashProjectionRow(overrides);
+    return grain;
+  }
+
+  function cashProjectionHarness(clock: { now: number }) {
+    vi.spyOn(scopeModule, 'resolveScopeWithWorkspace').mockResolvedValue({
+      scope: { organizationId: ORGANIZATION, role: 'owner', siteIds: [], organizationStatus: 'active', permissions: new Set() },
+      workspace: WORKSPACE as never,
+    });
+    vi.spyOn(performance, 'now').mockImplementation(() => clock.now);
+    const metrics: string[] = [];
+    const operations: string[] = [];
+    setActiveTelemetryRuntime({
+      reportUnexpectedError: () => undefined,
+      traceDatabaseOperation: (operation, work) => {
+        operations.push(operation);
+        return work(() => undefined);
+      },
+      recordRequestMetric: (name) => { metrics.push(name); },
+    });
+    const dialect = new PgDialect();
+    const events: CashSectionEvent[] = [];
+    const state: {
+      projection: unknown[];
+      legacy: unknown[];
+      onProjection?: () => void;
+      completedTransactions: number;
+      failedTransactions: number;
+    } = {
+      projection: [],
+      legacy: [],
+      completedTransactions: 0,
+      failedTransactions: 0,
+    };
+    const execute = async (query: SQL) => {
+      const parsed = dialect.sqlToQuery(query);
+      let kind: CashSectionEvent['kind'] = 'other';
+      let timeoutMs: string | undefined;
+      const timeout = /^SET LOCAL statement_timeout = '(\d+)ms'$/.exec(parsed.sql);
+      if (timeout?.[1] !== undefined) {
+        kind = 'timeout';
+        timeoutMs = timeout[1];
+      } else if (/set_config\('gymtrack\.staff_admin_organization_id'/.test(parsed.sql)) {
+        kind = 'bind';
+      } else if (/app\.dashboard_cash_collectors/.test(parsed.sql)) {
+        kind = 'projection';
+      } else if (/collector_groups/.test(parsed.sql)) {
+        kind = 'legacy';
+      }
+      events.push({
+        kind,
+        sql: parsed.sql,
+        ...(timeoutMs === undefined ? {} : { timeoutMs }),
+        params: parsed.params,
+      });
+      if (kind === 'projection') {
+        state.onProjection?.();
+        return state.projection;
+      }
+      if (kind === 'legacy') return state.legacy;
+      return [];
+    };
+    const transaction = async (
+      inner: (section: { execute: typeof execute }) => Promise<unknown>,
+    ) => {
+      try {
+        const result = await inner({ execute });
+        state.completedTransactions += 1;
+        return result;
+      } catch (error) {
+        state.failedTransactions += 1;
+        throw error;
+      }
+    };
+    const tx = { execute, transaction };
+    const gate = {
+      withAllowedIdentityRead: async (_user: unknown, work: (inner: unknown) => Promise<unknown>) =>
+        work(tx),
+    } as unknown as CredentialGateService;
+    const deadlines = {
+      readPreviewPage: async () => ({ items: [], hasMore: false }),
+    } as unknown as MembershipDeadlinesService;
+    const financial = new FinancialReadService(
+      {} as DatabaseService,
+      RbacRolloutState.disabled(),
+    );
+    const service = new DashboardOverviewService(
+      gate,
+      RbacRolloutState.disabled(),
+      deadlines,
+      financial,
+    );
+    return { service, events, metrics, operations, state };
+  }
+
+  async function readWith(service: DashboardOverviewService, clock: { now: number }, controller: AbortController) {
+    const written: object[] = [];
+    const start = vi.fn();
+    await service.read(
+      { id: 'user' },
+      ORGANIZATION,
+      '/dashboard-overview',
+      controller.signal,
+      start,
+      async (section) => { written.push(section); },
+      clock.now + 8_000,
+    );
+    return { written, start };
+  }
+
+  it('degrades cash without running legacy SQL when projection reaches the cleanup reserve, then recovers', async () => {
+    const clock = { now: 1_000 };
+    const { service, events, metrics, state } = cashProjectionHarness(clock);
+    try {
+      state.projection = [cashProjectionRow({ allReady: false })];
+      state.onProjection = () => { clock.now = 8_000; };
+      const { written } = await readWith(service, clock, new AbortController());
+      expect(written.map((section) => Object.keys(section)[0])).toEqual(
+        ['workspace', 'upcoming', 'expired', 'summary'],
+      );
+      expect(written.at(-1)).toEqual({ summary: null });
+      expect(events.some((event) => event.kind === 'legacy')).toBe(false);
+      expect(events.filter((event) => event.kind === 'timeout').map((event) => event.timeoutMs))
+        .not.toContain('1200');
+      expect(metrics).toEqual(['dashboard_sections_skipped']);
+      expect(state.completedTransactions).toBe(1);
+      expect(state.failedTransactions).toBe(1);
+
+      clock.now = 1_000;
+      state.projection = [cashProjectionRow()];
+      state.onProjection = undefined;
+      state.legacy = [];
+      metrics.length = 0;
+      events.length = 0;
+      const recovered = await readWith(service, clock, new AbortController());
+      expect(recovered.written.map((section) => Object.keys(section)[0])).toEqual(
+        ['workspace', 'upcoming', 'expired', 'summary'],
+      );
+      expect(recovered.written.at(-1)).toEqual({
+        summary: expect.objectContaining({
+          currency: 'MAD',
+          today: { count: 2, netAmountMinor: '500', reversedCount: 1, reversedAmountMinor: '100' },
+        }),
+      });
+      expect(events.some((event) => event.kind === 'legacy')).toBe(false);
+      expect(metrics).toEqual([]);
+      expect(state.completedTransactions).toBe(3);
+      expect(state.failedTransactions).toBe(1);
+    } finally {
+      setActiveTelemetryRuntime(undefined);
+    }
+  });
+
+  it('lowers the statement timeout before legacy SQL when positive remaining budget is smaller', async () => {
+    const clock = { now: 1_000 };
+    const { service, events, metrics, state } = cashProjectionHarness(clock);
+    try {
+      state.projection = [cashProjectionRow({ allReady: false })];
+      state.legacy = [legacyCashGrain()];
+      state.onProjection = () => { clock.now = 6_800; };
+      const { written } = await readWith(service, clock, new AbortController());
+      expect(written.at(-1)).toEqual({
+        summary: expect.objectContaining({
+          currency: 'MAD',
+          today: { count: 2, netAmountMinor: '500', reversedCount: 1, reversedAmountMinor: '100' },
+        }),
+      });
+      const legacyIndex = events.findIndex((event) => event.kind === 'legacy');
+      expect(legacyIndex).toBeGreaterThan(0);
+      expect(events[legacyIndex - 1]).toMatchObject({ kind: 'timeout', timeoutMs: '1200' });
+      expect(events.filter((event) => event.kind === 'legacy')).toHaveLength(1);
+      expect(metrics).toEqual([]);
+      expect(state.completedTransactions).toBe(2);
+      expect(state.failedTransactions).toBe(0);
+    } finally {
+      setActiveTelemetryRuntime(undefined);
+    }
+  });
+
+  it('follows the cancellation path when projection aborts the fallback rearm, then recovers', async () => {
+    const clock = { now: 1_000 };
+    const { service, events, metrics, state } = cashProjectionHarness(clock);
+    try {
+      const controller = new AbortController();
+      const reason = new DOMException('Dashboard budget cancelled', 'AbortError');
+      state.projection = [cashProjectionRow({ allReady: false })];
+      state.legacy = [legacyCashGrain()];
+      state.onProjection = () => { controller.abort(reason); };
+      const written: object[] = [];
+      await expect(service.read(
+        { id: 'user' },
+        ORGANIZATION,
+        '/dashboard-overview',
+        controller.signal,
+        () => undefined,
+        async (section) => { written.push(section); },
+        9_000,
+      )).rejects.toBe(reason);
+      expect(written.map((section) => Object.keys(section)[0])).toEqual(
+        ['workspace', 'upcoming', 'expired'],
+      );
+      expect(events.some((event) => event.kind === 'legacy')).toBe(false);
+      expect(metrics).toEqual(['dashboard_sections_cancelled']);
+      expect(state.completedTransactions).toBe(1);
+      expect(state.failedTransactions).toBe(1);
+
+      clock.now = 1_000;
+      state.projection = [cashProjectionRow()];
+      state.onProjection = undefined;
+      state.legacy = [];
+      metrics.length = 0;
+      events.length = 0;
+      const recovered = await readWith(service, clock, new AbortController());
+      expect(recovered.written.at(-1)).toEqual({
+        summary: expect.objectContaining({ currency: 'MAD' }),
+      });
+      expect(events.some((event) => event.kind === 'legacy')).toBe(false);
+      expect(metrics).toEqual([]);
+      expect(state.completedTransactions).toBe(3);
+      expect(state.failedTransactions).toBe(1);
+    } finally {
+      setActiveTelemetryRuntime(undefined);
+    }
+  });
+
   it('keeps the delivered upcoming list and rebinds the next section if the shared deadline savepoint rejects after its callback', async () => {
     const { metrics, statements } = sectionHarness({ now: 1_000 });
     const dialect = new PgDialect();
@@ -209,15 +466,15 @@ describe('DashboardOverviewService', () => {
           },
         }),
     } as unknown as CredentialGateService;
-    const readPage = async () => {
+    const readPreviewPage = async () => {
       observed.push(effective);
       return { items: [], hasMore: false };
     };
-    const readSummary = async () => {
+    const readDashboardCashSummary = async () => {
       observed.push(effective);
       return { total: 1 };
     };
-    const service = new DashboardOverviewService(gate, RbacRolloutState.disabled(), { readPage } as unknown as MembershipDeadlinesService, { readSummary } as unknown as FinancialReadService);
+    const service = new DashboardOverviewService(gate, RbacRolloutState.disabled(), { readPreviewPage } as unknown as MembershipDeadlinesService, { readDashboardCashSummary } as unknown as FinancialReadService);
     const written: object[] = [];
     try {
       await service.read({ id: 'user' }, ORGANIZATION, '/dashboard-overview', new AbortController().signal, () => undefined, async (part) => {
@@ -245,7 +502,7 @@ describe('DashboardOverviewService', () => {
       withAllowedIdentityRead: async (_user: unknown, work: (tx: unknown) => Promise<unknown>) =>
         work({ transaction: (inner: (tx: unknown) => Promise<unknown>) => { events.push('savepoint'); return inner(section); } }),
     } as unknown as CredentialGateService;
-    const readPage = async (_tx: unknown, _scope: unknown, filter: { view: string }) => {
+    const readPreviewPage = async (_tx: unknown, _scope: unknown, filter: { view: string }) => {
       events.push(filter.view);
       if (filter.view === 'expired' && failing !== 'upcoming') {
         await vi.waitFor(() => expect(written).toContainEqual({ upcoming: { view: 'upcoming' } }));
@@ -253,7 +510,7 @@ describe('DashboardOverviewService', () => {
       if (filter.view === failing) throw new Error('division by zero');
       return { view: filter.view };
     };
-    const service = new DashboardOverviewService(gate, RbacRolloutState.disabled(), { readPage } as unknown as MembershipDeadlinesService, { readSummary: async () => ({ total: 1 }) } as unknown as FinancialReadService);
+    const service = new DashboardOverviewService(gate, RbacRolloutState.disabled(), { readPreviewPage } as unknown as MembershipDeadlinesService, { readDashboardCashSummary: async () => ({ total: 1 }) } as unknown as FinancialReadService);
     try {
       await service.read({ id: 'user' }, ORGANIZATION, '/dashboard-overview', new AbortController().signal, () => undefined, async (part) => {
         written.push(part);
@@ -273,15 +530,15 @@ describe('DashboardOverviewService', () => {
   ])('re-arms the cash-summary statement timeout when Owner binding $binding', async ({ bindingMs, statements: expected, summary }) => {
     const clock = { now: 1_000 };
     const { metrics, statements, gate } = sectionHarness(clock);
-    const deadlines = { readPage: async () => ({ items: [], hasMore: false }) } as unknown as MembershipDeadlinesService;
-    const readSummary = async (_tx: unknown, _scope: unknown, beforeRows: () => Promise<void>) => {
+    const deadlines = { readPreviewPage: async () => ({ items: [], hasMore: false }) } as unknown as MembershipDeadlinesService;
+    const readDashboardCashSummary = async (_tx: unknown, _scope: unknown, beforeRows: () => Promise<void>) => {
       statements.push('bind');
       clock.now += bindingMs;
       await beforeRows();
       statements.push('rows');
       return { total: 1 };
     };
-    const service = new DashboardOverviewService(gate, RbacRolloutState.disabled(), deadlines, { readSummary } as unknown as FinancialReadService);
+    const service = new DashboardOverviewService(gate, RbacRolloutState.disabled(), deadlines, { readDashboardCashSummary } as unknown as FinancialReadService);
     const written: object[] = [];
     try {
       await service.read({ id: 'user' }, ORGANIZATION, '/dashboard-overview', new AbortController().signal, () => undefined, async (part) => {
@@ -313,14 +570,14 @@ describe('DashboardOverviewService', () => {
     const { metrics, gate } = sectionHarness({ now: 1_000 });
     const controller = new AbortController();
     const deadlines = {
-      readPage: async (_tx: unknown, _scope: unknown, filter: { view: string }) => {
+      readPreviewPage: async (_tx: unknown, _scope: unknown, filter: { view: string }) => {
         if (filter.view === 'upcoming') return { items: [], hasMore: false };
         controller.abort(reason);
         throw error ?? controller.signal.reason;
       },
     } as unknown as MembershipDeadlinesService;
-    const readSummary = vi.fn();
-    const service = new DashboardOverviewService(gate, RbacRolloutState.disabled(), deadlines, { readSummary } as unknown as FinancialReadService);
+    const readDashboardCashSummary = vi.fn();
+    const service = new DashboardOverviewService(gate, RbacRolloutState.disabled(), deadlines, { readDashboardCashSummary } as unknown as FinancialReadService);
     const written: object[] = [];
     try {
       await expect(service.read({ id: 'user' }, ORGANIZATION, '/dashboard-overview', controller.signal, () => undefined, async (part) => {
@@ -328,7 +585,7 @@ describe('DashboardOverviewService', () => {
       }, 9_000)).rejects.toBe(reason);
       expect(metrics).toEqual([metric]);
       expect(written).toEqual([{ workspace: WORKSPACE }, { upcoming: { items: [], hasMore: false } }]);
-      expect(readSummary).not.toHaveBeenCalled();
+      expect(readDashboardCashSummary).not.toHaveBeenCalled();
     } finally {
       setActiveTelemetryRuntime(undefined);
     }
@@ -368,18 +625,18 @@ describe('DashboardOverviewService', () => {
     onExecute.hook = () => {
       if (statements.at(-1) === statement) clock.now += spendMs;
     };
-    const readPage = vi.fn(async () => {
+    const readPreviewPage = vi.fn(async () => {
       statements.push('page');
       return { items: [], hasMore: false };
     });
-    const readSummary = async (_tx: unknown, _scope: unknown, beforeRows: () => Promise<void>) => {
+    const readDashboardCashSummary = async (_tx: unknown, _scope: unknown, beforeRows: () => Promise<void>) => {
       statements.push('bind');
       clock.now += bindingMs;
       await beforeRows();
       statements.push('rows');
       return { total: 1 };
     };
-    const service = new DashboardOverviewService(gate, RbacRolloutState.disabled(), { readPage } as unknown as MembershipDeadlinesService, { readSummary } as unknown as FinancialReadService);
+    const service = new DashboardOverviewService(gate, RbacRolloutState.disabled(), { readPreviewPage } as unknown as MembershipDeadlinesService, { readDashboardCashSummary } as unknown as FinancialReadService);
     const written: object[] = [];
     try {
       const read = service.read({ id: 'user' }, ORGANIZATION, '/dashboard-overview', new AbortController().signal, () => undefined, async (part) => {
@@ -399,14 +656,14 @@ describe('DashboardOverviewService', () => {
     const clock = { now: 1_000 };
     const { metrics, statements, onExecute, gate } = sectionHarness(clock);
     const controller = new AbortController();
-    const deadlines = { readPage: async () => ({ items: [], hasMore: false }) } as unknown as MembershipDeadlinesService;
-    const readSummary = async (_tx: unknown, _scope: unknown, beforeRows: () => Promise<void>) => {
+    const deadlines = { readPreviewPage: async () => ({ items: [], hasMore: false }) } as unknown as MembershipDeadlinesService;
+    const readDashboardCashSummary = async (_tx: unknown, _scope: unknown, beforeRows: () => Promise<void>) => {
       clock.now += 3_000;
       onExecute.hook = () => controller.abort(new DOMException('Client closed', 'AbortError'));
       await beforeRows();
       statements.push('rows');
     };
-    const service = new DashboardOverviewService(gate, RbacRolloutState.disabled(), deadlines, { readSummary } as unknown as FinancialReadService);
+    const service = new DashboardOverviewService(gate, RbacRolloutState.disabled(), deadlines, { readDashboardCashSummary } as unknown as FinancialReadService);
     try {
       await expect(service.read({ id: 'user' }, ORGANIZATION, '/dashboard-overview', controller.signal, () => undefined, async () => undefined, 9_000))
         .rejects.toMatchObject({ name: 'AbortError' });
@@ -432,9 +689,9 @@ describe('DashboardOverviewService', () => {
       },
     } as unknown as CredentialGateService;
     const deadlines = {
-      readPage: async (_tx: unknown, _scope: unknown, filter: { view: string }) => ({ items: [], hasMore: false, view: filter.view }),
+      readPreviewPage: async (_tx: unknown, _scope: unknown, filter: { view: string }) => ({ items: [], hasMore: false, view: filter.view }),
     } as unknown as MembershipDeadlinesService;
-    const financial = { readSummary: async () => ({ total: 1 }) } as unknown as FinancialReadService;
+    const financial = { readDashboardCashSummary: async () => ({ total: 1 }) } as unknown as FinancialReadService;
     const service = new DashboardOverviewService(gate, RbacRolloutState.disabled(), deadlines, financial);
 
     const slowReader = deferred();
@@ -451,6 +708,43 @@ describe('DashboardOverviewService', () => {
     await reading;
     expect(written).toEqual(['workspace', 'upcoming', 'expired', 'summary']);
   });
+  it('delegates the cash projection and delivers its legacy fallback unchanged without calling readSummary', async () => {
+    vi.spyOn(scopeModule, 'resolveScopeWithWorkspace').mockResolvedValue({
+      scope: { organizationId: ORGANIZATION, role: 'owner', siteIds: [], organizationStatus: 'active', permissions: new Set() },
+      workspace: WORKSPACE as never,
+    });
+    const gate = {
+      withAllowedIdentityRead: async (_user: unknown, work: (tx: unknown) => Promise<unknown>) =>
+        work({ transaction: (inner: (section: unknown) => Promise<unknown>) => inner({ execute: async () => [] }) }),
+    } as unknown as CredentialGateService;
+    const deadlines = { readPreviewPage: async () => ({ items: [], hasMore: false }) } as unknown as MembershipDeadlinesService;
+    const fallback = { currency: 'MAD', today: { count: 2, netAmountMinor: '500' }, fallback: true };
+    const readDashboardCashSummary = vi.fn(async (_tx: unknown, _scope: unknown, rearm?: () => Promise<void>) => {
+      await rearm?.();
+      return fallback;
+    });
+    const readSummary = vi.fn();
+    const service = new DashboardOverviewService(gate, RbacRolloutState.disabled(), deadlines, {
+      readDashboardCashSummary,
+      readSummary,
+    } as unknown as FinancialReadService);
+    const written: object[] = [];
+
+    await service.read({ id: 'user' }, ORGANIZATION, '/dashboard-overview', new AbortController().signal, () => undefined, async (section) => {
+      written.push(section);
+    });
+
+    expect(readDashboardCashSummary).toHaveBeenCalledOnce();
+    expect(readDashboardCashSummary).toHaveBeenCalledWith(
+      expect.anything(),
+      expect.objectContaining({ organizationId: ORGANIZATION, role: 'owner' }),
+      expect.any(Function),
+    );
+    expect(readSummary).not.toHaveBeenCalled();
+    expect(written.map((section) => Object.keys(section)[0])).toEqual(['workspace', 'upcoming', 'expired', 'summary']);
+    expect(written.at(-1)).toEqual({ summary: fallback });
+  });
+
   it('never reads or streams the cash summary for a legacy Manager', async () => {
     vi.spyOn(scopeModule, 'resolveScopeWithWorkspace').mockResolvedValue({
       scope: { organizationId: ORGANIZATION, role: 'manager', siteIds: ['00000000-0000-4000-8000-000000000002'], organizationStatus: 'active', permissions: new Set() },
@@ -461,10 +755,10 @@ describe('DashboardOverviewService', () => {
         work({ transaction: (inner: (section: unknown) => Promise<unknown>) => inner({ execute: async () => [] }) }),
     } as unknown as CredentialGateService;
     const deadlines = {
-      readPage: async () => ({ items: [], hasMore: false }),
+      readPreviewPage: async () => ({ items: [], hasMore: false }),
     } as unknown as MembershipDeadlinesService;
-    const readSummary = vi.fn(async () => ({ total: 1 }));
-    const financial = { readSummary } as unknown as FinancialReadService;
+    const readDashboardCashSummary = vi.fn(async () => ({ total: 1 }));
+    const financial = { readDashboardCashSummary } as unknown as FinancialReadService;
     const service = new DashboardOverviewService(gate, RbacRolloutState.disabled(), deadlines, financial);
     const written: string[] = [];
 
@@ -473,7 +767,7 @@ describe('DashboardOverviewService', () => {
     });
 
     expect(written).toEqual(['workspace', 'upcoming', 'expired']);
-    expect(readSummary).not.toHaveBeenCalled();
+    expect(readDashboardCashSummary).not.toHaveBeenCalled();
   });
 });
 
@@ -499,23 +793,38 @@ describe('DashboardOverviewService login entry', () => {
     vi.restoreAllMocks();
   });
 
-  function entryService(entryRow: unknown, execute: () => Promise<unknown[]> = async () => [entryRow]) {
+  function entryService(entryRow: unknown, execute?: () => Promise<unknown[]>) {
     const statements: string[] = [];
+    const queries: unknown[] = [];
+    const entryRecord = entryRow && typeof entryRow === 'object' ? entryRow as Record<string, unknown> : undefined;
+    const projection = entryRecord && 'organizationCount' in entryRecord && !('memberships' in entryRecord)
+      ? {
+          platformAdmin: entryRecord['platformAdmin'],
+          memberships: {
+            organizationCount: entryRecord['organizationCount'],
+            first: entryRecord['first'],
+          },
+        }
+      : entryRow;
     const tx = {
-      execute: async () => { statements.push('dashboard_entry'); return execute(); },
+      execute: async (query?: unknown) => {
+        statements.push('dashboard_entry');
+        if (query !== undefined) queries.push(query);
+        return execute ? execute() : [projection];
+      },
       transaction: (inner: (section: unknown) => Promise<unknown>) => inner({ execute: async () => [] }),
     };
     const gate = {
       withAllowedIdentityRead: async (_user: unknown, work: (inner: unknown) => Promise<unknown>) => work(tx),
     } as unknown as CredentialGateService;
-    const readPage = vi.fn(async () => ({ items: [], hasMore: false }));
-    const readSummary = vi.fn(async () => ({ total: 1 }));
+    const readPreviewPage = vi.fn(async () => ({ items: [], hasMore: false }));
+    const readDashboardCashSummary = vi.fn(async () => ({ total: 1 }));
     const service = new DashboardOverviewService(
       gate, RbacRolloutState.disabled(),
-      { readPage } as unknown as MembershipDeadlinesService,
-      { readSummary } as unknown as FinancialReadService,
+      { readPreviewPage } as unknown as MembershipDeadlinesService,
+      { readDashboardCashSummary } as unknown as FinancialReadService,
     );
-    return { service, statements, readPage, readSummary };
+    return { service, statements, queries, readPreviewPage, readDashboardCashSummary };
   }
 
   async function read(service: DashboardOverviewService, organization: unknown, url: string) {
@@ -551,15 +860,15 @@ describe('DashboardOverviewService login entry', () => {
     ['a provisioning owner', { platformAdmin: false, organizationCount: 1, first: { ...SINGLE, status: 'provisioning' } }, 'start'],
   ])('answers %s with one routing record and no widget work', async (_name, row, route) => {
     const resolveScope = vi.spyOn(scopeModule, 'resolveScopeWithWorkspace');
-    const { service, readPage, readSummary } = entryService(row);
+    const { service, readPreviewPage, readDashboardCashSummary } = entryService(row);
 
     const { written, start } = await read(service, undefined, '/dashboard-overview?entry=login');
 
     expect(written).toEqual([{ route }]);
     expect(start).toHaveBeenCalledTimes(1);
     expect(resolveScope).not.toHaveBeenCalled();
-    expect(readPage).not.toHaveBeenCalled();
-    expect(readSummary).not.toHaveBeenCalled();
+    expect(readPreviewPage).not.toHaveBeenCalled();
+    expect(readDashboardCashSummary).not.toHaveBeenCalled();
   });
 
   it.each([
@@ -606,7 +915,7 @@ describe('DashboardOverviewService login entry', () => {
       cause: Object.assign(new Error('canceling statement due to statement timeout'), { code: '57014' }),
     });
     const resolveScope = vi.spyOn(scopeModule, 'resolveScopeWithWorkspace');
-    const { service, statements, readPage, readSummary } = entryService(null, async () => { throw timeout; });
+    const { service, statements, readPreviewPage, readDashboardCashSummary } = entryService(null, async () => { throw timeout; });
 
     const written: object[] = [];
     const start = vi.fn();
@@ -617,15 +926,15 @@ describe('DashboardOverviewService login entry', () => {
     expect(start).not.toHaveBeenCalled();
     expect(written).toEqual([]);
     expect(resolveScope).not.toHaveBeenCalled();
-    expect(readPage).not.toHaveBeenCalled();
-    expect(readSummary).not.toHaveBeenCalled();
+    expect(readPreviewPage).not.toHaveBeenCalled();
+    expect(readDashboardCashSummary).not.toHaveBeenCalled();
   });
 
   it('writes no route when the client disconnects during the entry statement', async () => {
     const controller = new AbortController();
     const { service } = entryService(null, async () => {
       controller.abort(new Error('client closed'));
-      return [{ platformAdmin: false, organizationCount: 2, first: SINGLE }];
+      return [{ platformAdmin: false, memberships: { organizationCount: 2, first: SINGLE } }];
     });
 
     const written: object[] = [];
@@ -635,6 +944,23 @@ describe('DashboardOverviewService login entry', () => {
     })).rejects.toThrow('client closed');
     expect(start).not.toHaveBeenCalled();
     expect(written).toEqual([]);
+  });
+
+  it('derives the visible membership count and first organization from one membership relation', async () => {
+    vi.spyOn(scopeModule, 'resolveScopeWithWorkspace').mockResolvedValue({
+      scope: { organizationId: ORGANIZATION, role: 'owner', siteIds: [], organizationStatus: 'active', permissions: new Set() },
+      workspace: WORKSPACE as never,
+    });
+    const { service, queries } = entryService({ platformAdmin: false, organizationCount: 1, first: SINGLE });
+
+    await read(service, undefined, '/dashboard-overview?entry=login');
+
+    expect(queries).toHaveLength(1);
+    const query = new PgDialect().sqlToQuery(queries[0] as SQL);
+    expect(query.sql.match(/FROM app\.staff_memberships/g)).toHaveLength(1);
+    expect(query.sql.match(/JOIN app\.organizations/g)).toHaveLength(1);
+    expect(query.sql).toContain("'organizationCount', count(*)::int");
+    expect(query.sql).toContain("array_agg(jsonb_build_object('id', o.id, 'status', o.status, 'role', m.role) ORDER BY o.id)");
   });
 
   it('keeps an explicit organization header on the existing path without the entry projection', async () => {

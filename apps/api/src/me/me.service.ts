@@ -120,10 +120,12 @@ export function visibleMembershipCount(authUserId: string, rollout: RbacRolloutS
   return sql`(SELECT count(*)::int ${visibleMemberships(authUserId, rollout)})`;
 }
 
-export function firstVisibleMembership(authUserId: string, rollout: RbacRolloutState) {
-  return sql`(SELECT jsonb_build_object('id', o.id, 'status', o.status, 'role', m.role)
-              ${visibleMemberships(authUserId, rollout)}
-              ORDER BY o.id LIMIT 1)`;
+export function visibleMembershipEntrySummary(authUserId: string, rollout: RbacRolloutState) {
+  return sql`(SELECT jsonb_build_object(
+                'organizationCount', count(*)::int,
+                'first', (array_agg(jsonb_build_object('id', o.id, 'status', o.status, 'role', m.role) ORDER BY o.id))[1]
+              )
+              ${visibleMemberships(authUserId, rollout)})`;
 }
 
 export function contextOrganizations(

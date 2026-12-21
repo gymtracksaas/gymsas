@@ -1,0 +1,87 @@
+name: Bug report
+description: Report a reproducible defect
+title: "Fix [component] when [failure condition]"
+labels: ["bug"]
+type: bug
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Thanks for reporting a bug. Follow `docs/agents/workflow.md`. Title format: action + component + outcome.
+
+        Never paste API keys, passwords, session tokens, JWTs, database URLs, or private member data in this issue. Use placeholders and report suspected secret exposure through [private vulnerability reporting](https://github.com/gymtracksaas/gymsas/security/advisories/new).
+
+  - type: textarea
+    id: summary
+    attributes:
+      label: Summary
+      description: State one observable outcome and why it matters.
+    validations:
+      required: true
+
+  - type: dropdown
+    id: area
+    attributes:
+      label: Affected area
+      options:
+        - Frontend (Web)
+        - Backend (API)
+        - Database / Supabase
+        - CI / Infrastructure
+        - Mobile / Responsive
+        - Other
+    validations:
+      required: true
+
+  - type: dropdown
+    id: environment
+    attributes:
+      label: Environment
+      options:
+        - DEV (dev.gymtrack.space)
+        - PROD (www.gymtrack.space)
+        - Local
+    validations:
+      required: true
+
+  - type: textarea
+    id: reproduce
+    attributes:
+      label: Steps to reproduce
+      description: Include preconditions, affected users/roles, and frequency (always / intermittent / unknown).
+      placeholder: |
+        1. ...
+        2. ...
+        3. Observe ...
+    validations:
+      required: true
+
+  - type: textarea
+    id: expected-actual
+    attributes:
+      label: Expected vs actual behavior
+      placeholder: |
+        Expected:
+        Actual:
+    validations:
+      required: true
+
+  - type: textarea
+    id: evidence
+    attributes:
+      label: Screenshots / logs
+      description: Redacted error messages, logs, screenshots, or test evidence. Version, branch, or SHA when known.
+    validations:
+      required: false
+
+  - type: textarea
+    id: acceptance
+    attributes:
+      label: Acceptance criteria / verification notes
+      description: How we will know the bug is fixed. Leave blank to use the defaults below.
+      value: |
+        - [ ] AC1: Original reproduction produces the specified expected behavior.
+        - [ ] AC2: Relevant edge/failure case has an explicit expected result.
+        - [ ] AC3: Relevant regression and permission boundaries remain intact.
+    validations:
+      required: false

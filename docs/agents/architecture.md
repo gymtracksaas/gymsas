@@ -48,11 +48,23 @@ transports. Avoid sibling-controller calls and `forwardRef` cycles.
   one snapshot and command id, so `validate_membership_period`,
   `validate_period_settlement` and `private.can_insert_payment` cannot see rows
   inserted beside them. Policies read session settings
-  as `(SELECT current_setting(...))` so PostgreSQL evaluates each one once per
-  statement as an InitPlan instead of once per row; new policies keep that
-  form. Permissive policies stay separate: PostgreSQL already ORs them in one
-  plan, so merging them adds no speed, and their names are load-bearing for
-  `/health/database`, admin readiness checks and `context-policies.json`.
+  as `(SELECT current_setting(...))` (or inside a scalar `(SELECT ...)`
+  subquery) so PostgreSQL evaluates each one once per statement as an InitPlan
+  instead of once per row; new policies keep that form. Permissive policies
+  stay separate: PostgreSQL already ORs them in one plan, so merging them adds
+  no speed, and their names are load-bearing for `/health/database`, admin
+  readiness checks and `context-policies.json`. Under RLS a caller predicate
+  can be an index condition only when its functions are leakproof: `uuid` and
+  `text` equality qualify, while `LIKE`, `ILIKE` and `lower()` do not. Prove a
+  new index with `EXPLAIN` as `gymtrack_runtime`, not as the table owner.
+  High-scale read paths use pre-computed projections (`dashboard_cash_daily`, `dashboard_cash_collectors`,
+  `dashboard_cash_site_state` for dashboard cash totals, with guarded fallback
+  only when a site is not ready) and seek pagination with a reusable first-page
+  plan (`app.payments` Caisse ledger) rather than full-table scans or deep
+  `OFFSET` queries. Cross-tab and cross-device announcement freshness uses
+  private Supabase Realtime broadcast (`realtime_auth.announcement_channels` +
+  `announcement_hints_receive` on `realtime.messages`) rather than idle client
+  polling.
 
 ## Database and authorization boundary
 
@@ -75,6 +87,9 @@ transports. Avoid sibling-controller calls and `forwardRef` cycles.
   narrow grants, `ENABLE` + `FORCE ROW LEVEL SECURITY`, and policy predicates
   as `gymtrack_runtime`. Security-definer functions must document why needed,
   pin `search_path`, validate inputs, restrict `EXECUTE`, and test abuse paths.
+  The restrictive `credential_gate_business_access` policy covers the cash
+  settings, PIN and verifier tables as well, so a new table that lets a caller
+  read their own row by identity needs it too.
 - Business tables are never exposed directly to browser Supabase Data API
   (`anon`/`authenticated`/`service_role`).
 - The API uses Supavisor transaction mode (port `6543`) with `prepare: false`,
@@ -116,10 +131,9 @@ the workspace today.
   [Testing](https://docs.nestjs.com/fundamentals/testing),
   [Drizzle ORM](https://orm.drizzle.team/docs/overview).
 - **PostgreSQL 17:** [EXPLAIN](https://www.postgresql.org/docs/17/using-explain.html).
-- **GitHub Actions / Blacksmith / GitLab:**
-  [GitHub Actions workflow dispatch](https://docs.github.com/en/actions/using-workflows/events-that-trigger-workflows#workflow_dispatch),
-  [Blacksmith runners](https://docs.blacksmith.sh/),
-  [External commit statuses](https://docs.gitlab.com/ci/ci_cd_for_external_repos/external_commit_statuses/).
-- **CircleCI (paused rollback):**
-  [GitLab triggers](https://circleci.com/docs/guides/orchestrate/gitlab-trigger-options/),
-  [Caching](https://circleci.com/docs/guides/optimize/caching/).
+- **GitHub Actions:**
+  [Workflow events](https://docs.github.com/en/actions/using-workflows/events-that-trigger-workflows),
+  [Environments and secrets](https://docs.github.com/en/actions/deployment/targeting-different-environments/using-environments-for-deployment),
+  [Protected branches](https://docs.github.com/en/repositories/configuring-branches-and-merges-in-your-repository/managing-protected-branches).
+- **Historical CI evidence (rehearsal only, not authoritative for shipping):**
+  retired CircleCI/GitLab collector modules under `scripts/delivery/` and `scripts/ci/circleci-*.mjs` remain as fixtures and compatibility guards only.

@@ -18,6 +18,7 @@ export const cashCodeCopy = {
     setupTitle: "Set up my cash code",
     setupDescription: "This gym requires a 4-digit cash code before you collect cash. Set yours now, or later from Members, Échéances or Caisse.",
     resume: "Your cash code was saved. Continue your operation.",
+    unconfirmed: "An earlier attempt may already be recorded. Check before trying again.",
     recovery: {
       invalid: "Incorrect cash code. Try again.",
       required: "Your cash code isn’t set up.",
@@ -43,6 +44,7 @@ export const cashCodeCopy = {
     setupTitle: "Configurer mon code de caisse",
     setupDescription: "Cette salle exige un code de caisse à 4 chiffres avant d’encaisser. Configurez-le maintenant, ou plus tard depuis Members, Échéances ou Caisse.",
     resume: "Votre code de caisse a été enregistré. Reprenez votre opération.",
+    unconfirmed: "Une tentative précédente a peut-être été enregistrée. Vérifiez avant de réessayer.",
     recovery: {
       invalid: "Code de caisse incorrect. Réessayez.",
       required: "Votre code de caisse n’est pas configuré.",

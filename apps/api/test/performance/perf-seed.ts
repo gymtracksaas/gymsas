@@ -10,19 +10,17 @@ export async function seedPayments(
   windowShare?: number,
 ) {
   const windowPermille = windowShare === undefined ? undefined : Math.round(windowShare * 1000);
-  let reference = anchor;
-  let windowStartIso = reference.toISOString();
+  const anchorIso = anchor.toISOString();
+  let windowStartIso = anchorIso;
   if (windowPermille !== undefined) {
-    const [clock] = await admin<{ now: string; window_start: string }[]>`
-      SELECT to_char(now() AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.US"Z"') AS now,
-        to_char(min(least(date_trunc('week', now() AT TIME ZONE s.timezone), date_trunc('month', now() AT TIME ZONE s.timezone))
+    const [clock] = await admin<{ window_start: string }[]>`
+      SELECT to_char(min(least(date_trunc('week', ${anchorIso}::timestamptz AT TIME ZONE s.timezone),
+          date_trunc('month', ${anchorIso}::timestamptz AT TIME ZONE s.timezone))
           AT TIME ZONE s.timezone) AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.US"Z"') AS window_start
       FROM app.sites s WHERE s.organization_id = ${atlas}`;
     if (!clock) throw new Error('The primary organization has no sites');
-    reference = new Date(clock.now);
     windowStartIso = clock.window_start;
   }
-  const anchorIso = reference.toISOString();
   await admin.begin(async (sql) => {
     await sql`SET LOCAL session_replication_role = replica`;
     await sql`CREATE FUNCTION pg_temp.perf_uuid(seed text) RETURNS uuid LANGUAGE sql IMMUTABLE AS $$
@@ -172,8 +170,14 @@ export async function waitForSafeLocalTime(
   if (!verdict.safe) throw new Error(`Refusing to seed clock-bound fixtures: ${verdict.reason}`);
 }
 
-async function seedEvents(admin: CustomerPostgresHarness['admin'], events: readonly FixtureEvent[], guardClock: boolean) {
+async function seedEvents(
+  admin: CustomerPostgresHarness['admin'],
+  events: readonly FixtureEvent[],
+  anchor: Date,
+  guardClock: boolean,
+) {
   if (guardClock) await waitForSafeLocalTime(admin);
+  const anchorIso = anchor.toISOString();
   await admin.begin(async (sql) => {
     await sql`SET LOCAL session_replication_role = replica`;
     for (const event of events) {
@@ -183,11 +187,11 @@ async function seedEvents(admin: CustomerPostgresHarness['admin'], events: reado
       await sql`CREATE TEMP TABLE IF NOT EXISTS perf_event_clock(key int, received timestamptz, reversed timestamptz) ON COMMIT DROP`;
       await sql`INSERT INTO perf_event_clock
         SELECT ${event.key},
-          CASE WHEN ${event.receivedDaysAgo}::int = 0 THEN now() - interval '2 minutes'
-            ELSE (((now() AT TIME ZONE s.timezone)::date - ${event.receivedDaysAgo}::int + time '12:00') AT TIME ZONE s.timezone) END,
+          CASE WHEN ${event.receivedDaysAgo}::int = 0 THEN ${anchorIso}::timestamptz - interval '2 minutes'
+            ELSE ((((${anchorIso}::timestamptz AT TIME ZONE s.timezone)::date - ${event.receivedDaysAgo}::int) + time '12:00') AT TIME ZONE s.timezone) END,
           CASE WHEN ${event.reversedDaysAgo ?? null}::int IS NULL THEN NULL
-            WHEN ${event.reversedDaysAgo ?? null}::int = 0 THEN now() - interval '1 minute'
-            ELSE (((now() AT TIME ZONE s.timezone)::date - ${event.reversedDaysAgo ?? 0}::int + time '12:00') AT TIME ZONE s.timezone) END
+            WHEN ${event.reversedDaysAgo ?? null}::int = 0 THEN ${anchorIso}::timestamptz - interval '1 minute'
+            ELSE ((((${anchorIso}::timestamptz AT TIME ZONE s.timezone)::date - ${event.reversedDaysAgo ?? 0}::int) + time '12:00') AT TIME ZONE s.timezone) END
         FROM app.sites s WHERE s.id = ${event.collectedSite}`;
       await sql`INSERT INTO app.membership_periods(id, organization_id, site_id, customer_id, membership_id,
           starts_on, ends_on_exclusive, due_date, price_minor, status)
@@ -206,10 +210,36 @@ async function seedEvents(admin: CustomerPostgresHarness['admin'], events: reado
   });
 }
 
-export async function seedTinyPayments(admin: CustomerPostgresHarness['admin'], guardClock = true) {
-  await seedEvents(admin, profileEvents, guardClock);
+export async function seedTinyPayments(
+  admin: CustomerPostgresHarness['admin'],
+  anchor: Date,
+  guardClock = true,
+) {
+  await seedEvents(admin, profileEvents, anchor, guardClock);
 }
 
-export async function seedAuthorizationPayments(admin: CustomerPostgresHarness['admin'], guardClock = true) {
-  await seedEvents(admin, authorizationEvents, guardClock);
+export async function seedAuthorizationPayments(
+  admin: CustomerPostgresHarness['admin'],
+  anchor: Date,
+  guardClock = true,
+) {
+  await seedEvents(admin, authorizationEvents, anchor, guardClock);
+}
+
+export async function hasDashboardCashProjection(admin: CustomerPostgresHarness['admin']): Promise<boolean> {
+  const [row] = await admin<{ present: boolean }[]>`
+    SELECT to_regprocedure('private.rebuild_dashboard_cash_site(uuid,uuid)') IS NOT NULL
+      AND to_regclass('app.dashboard_cash_collectors') IS NOT NULL
+      AND to_regclass('app.dashboard_cash_daily') IS NOT NULL
+      AND to_regclass('app.dashboard_cash_site_state') IS NOT NULL AS present`;
+  return row?.present === true;
+}
+
+export async function rebuildDashboardCashProjection(admin: CustomerPostgresHarness['admin']): Promise<void> {
+  if (!(await hasDashboardCashProjection(admin))) return;
+  await admin.begin(async (sql) => {
+    await sql`SELECT private.rebuild_dashboard_cash_site(s.organization_id, s.id)
+      FROM app.sites s
+      ORDER BY s.organization_id, s.id`;
+  });
 }

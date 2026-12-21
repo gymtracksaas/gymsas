@@ -1,3 +1,5 @@
+import { Button } from "@/components/ui/button";
+import { LedgerShortcuts } from "./ledger-shortcuts";
 import { Pagination } from "@/components/pagination";
 import { Badge } from "@/components/ui/badge";
 import { Table } from "@/components/ui/table";
@@ -43,7 +45,7 @@ export default async function PaymentsPage({ searchParams }: PageParams) {
   const filters = dateIssue ? ledgerFiltersWithoutDates(params) : ledgerFilters(params);
   const rawOffset = params.offset ?? "0";
   const offset = typeof rawOffset === "string" && /^\d+$/.test(rawOffset) ? Number(rawOffset) : -1;
-  const validQuery = Boolean(filters) && Number.isSafeInteger(offset) && offset >= 0 && offset <= 100000;
+  const validQuery = Boolean(filters) && Number.isSafeInteger(offset) && offset >= 0 && (offset <= 100000 || Boolean(filters?.beforeId || filters?.afterId));
   if (typeof params.organization !== "string") {
     await selectedOrganization(undefined, PAYMENTS_PATH, request);
     return <Unavailable />;
@@ -76,7 +78,7 @@ export default async function PaymentsPage({ searchParams }: PageParams) {
               title="Caisse"
             />
 
-            <LiveFilterForm coalesceChangesMs={120} className="flex flex-wrap items-end gap-3 rounded-2xl border border-border bg-card p-4 sm:p-5">
+            <LiveFilterForm manual key={JSON.stringify([organizationId, workspace.user.id, projected?.ok ? projected.data.accessFingerprint : null, filters.siteId, selectedAuthUserId])} className="flex flex-wrap items-end gap-3 rounded-2xl border border-border bg-card p-4 sm:p-5">
               <input type="hidden" name="organization" value={organizationId} />
               <label className="flex min-w-44 flex-1 flex-col gap-1.5 text-sm font-medium sm:max-w-56" htmlFor="ledger-site">
                 Site
@@ -98,6 +100,17 @@ export default async function PaymentsPage({ searchParams }: PageParams) {
                 Au
                 <input type={ledgerDateInputType(receivedTo)} id="ledger-received-to" name="receivedTo" defaultValue={receivedTo} aria-invalid={dateIssue?.field === "receivedTo" || undefined} aria-describedby={dateIssue?.field === "receivedTo" ? "ledger-date-issue" : undefined} className="h-11 w-full rounded-lg border border-border bg-background px-3 text-foreground focus-visible:border-primary focus-visible:ring-3 focus-visible:ring-ring/50 focus-visible:outline-none aria-invalid:border-destructive" />
               </label>
+              <label className="flex flex-col gap-1.5 text-sm font-medium">
+                Statut
+                <NativeSelect name="reversal" defaultValue={filters.reversal ?? ""} className="h-11 rounded-lg border border-border bg-background px-3">
+                  <option value="">Tous les paiements</option>
+                  <option value="active">Encaissés</option>
+                  <option value="reversed">Inversés</option>
+                </NativeSelect>
+              </label>
+              <LedgerShortcuts />
+              <Button type="submit">Appliquer les filtres</Button>
+              <Link href={ledgerHref(organizationId, {})} prefetch={false} data-clear-filters>Réinitialiser</Link>
               {dateIssue ? <DateIssueMessage issue={dateIssue} /> : null}
             </LiveFilterForm>
 
@@ -131,7 +144,7 @@ function LedgerRow({ item, organizationId, siteName, timeZone, canReverse }: {
         <td className="px-4 py-3">
           <Badge className="border-warning-border bg-warning/40 px-2 py-0.5 font-medium text-warning-foreground">Inversé</Badge>
           <span className="mt-1 block max-w-[16rem] break-words text-xs text-muted-foreground">
-            {item.reversal.reason} · {formatSiteDateTime(item.reversal.reversedAt, timeZone)}
+            Motif de l’inversion — {item.reversal.reason} · {formatSiteDateTime(item.reversal.reversedAt, timeZone)}
           </span>
         </td>
       ) : (
@@ -190,7 +203,7 @@ async function SelectedCollector({ ledgerRequest, organizationId, selectedAuthUs
     const embedded = ledger?.data.selectedCollector;
     const collector = embedded === undefined ? await staffCollector(organizationId, selectedAuthUserId, request) : embedded;
     const label = collector?.authUserId.toLowerCase() === selectedAuthUserId.toLowerCase() ? collector.label : null;
-    return <LedgerCollectorCombobox key={organizationId} organizationId={organizationId} selectedAuthUserId={selectedAuthUserId} selectedLabel={label ?? "Auteur inconnu"} />;
+    return <LedgerCollectorCombobox key={selectedAuthUserId} organizationId={organizationId} selectedAuthUserId={selectedAuthUserId} selectedLabel={label ?? "Auteur inconnu"} />;
 }
 
 async function staffCollector(organizationId: string, authUserId: string, request: ReturnType<typeof createCustomerApiRequester>) {
@@ -206,7 +219,9 @@ async function LedgerRows({ ledgerRequest, organizationId, organization, filters
     }
   const canReverse = canReverseCash(organization);
   const sites = new Map(organization.sites.map(site => [site.id.toLowerCase(), site]));
-  const hasFilters = Boolean(filters.siteId || filters.recordedByAuthUserId || filters.receivedFrom || filters.receivedTo);
+  const first = ledger.data.items.at(0);
+  const last = ledger.data.items.at(-1);
+  const hasFilters = Boolean(filters.reversal || filters.siteId || filters.recordedByAuthUserId || filters.receivedFrom || filters.receivedTo);
   return <>
       {ledger.data.items.length ? (
         <Card className="gap-0 overflow-x-auto rounded-2xl p-0">
@@ -234,8 +249,8 @@ async function LedgerRows({ ledgerRequest, organizationId, organization, filters
         <Pagination
           appearance="operational"
           label="Pages de la caisse"
-          previous={offset > 0 ? ledgerHref(organizationId, filters, Math.max(0, offset - LEDGER_PAGE_SIZE)) : null}
-          next={ledger.data.hasMore && offset < 100000 ? ledgerHref(organizationId, filters, Math.min(100000, offset + LEDGER_PAGE_SIZE)) : null}
+          previous={offset > 0 ? ledgerHref(organizationId, { ...filters, afterId: undefined, beforeId: first?.id }, Math.max(0, offset - LEDGER_PAGE_SIZE)) : null}
+          next={ledger.data.hasMore && last ? ledgerHref(organizationId, { ...filters, afterId: last.id, beforeId: undefined }, offset + LEDGER_PAGE_SIZE) : null}
         />
       ) : null}
   </>;

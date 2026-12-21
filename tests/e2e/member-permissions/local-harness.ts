@@ -20,6 +20,8 @@ const traceEnvironment: Record<string, string> = process.env.GYMTRACK_PERF_JOURN
   ? { GYMTRACK_TRACE_SIGNING_KEY: randomBytes(32).toString('hex'), E2E_ENVIRONMENT: 'isolated' }
   : {};
 const APP_ROOT = process.env.GYMTRACK_E2E_APP_ROOT || process.cwd();
+export const TRACE_PROXY_HEADER_ENABLED = Boolean(traceEnvironment.GYMTRACK_TRACE_SIGNING_KEY)
+  || (process.env.GYMTRACK_TRACE_SIGNING_KEY?.trim().length ?? 0) >= 32;
 export const SERVER_TIMINGS_ENABLED = Boolean(traceEnvironment.GYMTRACK_TRACE_SIGNING_KEY);
 const serverTimingListeners = new Set<(record: Record<string, unknown>) => void>();
 
@@ -299,6 +301,7 @@ export type JourneyFixture = {
   secondarySiteId?: string;
   secondarySiteName?: string;
   secondaryStaffMembershipId?: string;
+  secondaryCustomRoleId?: string;
 };
 
 export const JOURNEY_FIXTURES = {
@@ -337,6 +340,22 @@ export const JOURNEY_FIXTURES = {
     secondarySiteId: JOURNEY_SITES.foreign.id,
     secondarySiteName: JOURNEY_SITES.foreign.name,
     secondaryStaffMembershipId: '00000000-0000-4000-8000-000000000423',
+  },
+  multiOrganizationCashier: {
+    userId: '00000000-0000-4000-8000-000000000217',
+    email: 'journey-multi-cashier@example.test',
+    organizationId: JOURNEY_ORGANIZATIONS.primary.id,
+    organizationName: JOURNEY_ORGANIZATIONS.primary.name,
+    siteId: JOURNEY_SITES.primary.id,
+    siteName: JOURNEY_SITES.primary.name,
+    staffMembershipId: '00000000-0000-4000-8000-000000000427',
+    customRoleId: '00000000-0000-4000-8000-000000000321',
+    secondaryOrganizationId: JOURNEY_ORGANIZATIONS.secondary.id,
+    secondaryOrganizationName: JOURNEY_ORGANIZATIONS.secondary.name,
+    secondarySiteId: JOURNEY_SITES.foreign.id,
+    secondarySiteName: JOURNEY_SITES.foreign.name,
+    secondaryStaffMembershipId: '00000000-0000-4000-8000-000000000428',
+    secondaryCustomRoleId: '00000000-0000-4000-8000-000000000322',
   },
   scopedStaff: {
     userId: '00000000-0000-4000-8000-000000000214',
@@ -908,11 +927,33 @@ function seedFixtures(adminDatabaseUrl: string): void {
   statements.push(`
     INSERT INTO app.staff_roles(id, organization_id, name, catalog_version) VALUES
       ('${JOURNEY_FIXTURES.scopedStaff.customRoleId}', '${JOURNEY_ORGANIZATIONS.primary.id}',
-       'Journey Front Desk', 1);
+       'Journey Front Desk', 1),
+      ('${JOURNEY_FIXTURES.multiOrganizationCashier.customRoleId}', '${JOURNEY_ORGANIZATIONS.primary.id}',
+       'Journey Cash Desk', 1),
+      ('${JOURNEY_FIXTURES.multiOrganizationCashier.secondaryCustomRoleId}', '${JOURNEY_ORGANIZATIONS.secondary.id}',
+       'Journey Cash Desk', 1);
     INSERT INTO app.staff_role_permissions(staff_role_id, permission_key) VALUES
       ('${JOURNEY_FIXTURES.scopedStaff.customRoleId}', 'members.read'),
       ('${JOURNEY_FIXTURES.scopedStaff.customRoleId}', 'memberships.read'),
-      ('${JOURNEY_FIXTURES.scopedStaff.customRoleId}', 'plans.read');
+      ('${JOURNEY_FIXTURES.scopedStaff.customRoleId}', 'plans.read'),
+      ('${JOURNEY_FIXTURES.multiOrganizationCashier.customRoleId}', 'members.read'),
+      ('${JOURNEY_FIXTURES.multiOrganizationCashier.customRoleId}', 'members.create'),
+      ('${JOURNEY_FIXTURES.multiOrganizationCashier.customRoleId}', 'memberships.read'),
+      ('${JOURNEY_FIXTURES.multiOrganizationCashier.customRoleId}', 'memberships.create'),
+      ('${JOURNEY_FIXTURES.multiOrganizationCashier.customRoleId}', 'periods.read'),
+      ('${JOURNEY_FIXTURES.multiOrganizationCashier.customRoleId}', 'periods.generate'),
+      ('${JOURNEY_FIXTURES.multiOrganizationCashier.customRoleId}', 'plans.read'),
+      ('${JOURNEY_FIXTURES.multiOrganizationCashier.customRoleId}', 'payments.collect'),
+      ('${JOURNEY_FIXTURES.multiOrganizationCashier.customRoleId}', 'payments.summary.read'),
+      ('${JOURNEY_FIXTURES.multiOrganizationCashier.secondaryCustomRoleId}', 'members.read'),
+      ('${JOURNEY_FIXTURES.multiOrganizationCashier.secondaryCustomRoleId}', 'members.create'),
+      ('${JOURNEY_FIXTURES.multiOrganizationCashier.secondaryCustomRoleId}', 'memberships.read'),
+      ('${JOURNEY_FIXTURES.multiOrganizationCashier.secondaryCustomRoleId}', 'memberships.create'),
+      ('${JOURNEY_FIXTURES.multiOrganizationCashier.secondaryCustomRoleId}', 'periods.read'),
+      ('${JOURNEY_FIXTURES.multiOrganizationCashier.secondaryCustomRoleId}', 'periods.generate'),
+      ('${JOURNEY_FIXTURES.multiOrganizationCashier.secondaryCustomRoleId}', 'plans.read'),
+      ('${JOURNEY_FIXTURES.multiOrganizationCashier.secondaryCustomRoleId}', 'payments.collect'),
+      ('${JOURNEY_FIXTURES.multiOrganizationCashier.secondaryCustomRoleId}', 'payments.summary.read');
     INSERT INTO app.staff_memberships(id, organization_id, auth_user_id, role, custom_role_id) VALUES
       ('${JOURNEY_FIXTURES.owner.staffMembershipId}', '${JOURNEY_ORGANIZATIONS.primary.id}',
        '${JOURNEY_FIXTURES.owner.userId}', 'owner', NULL),
@@ -922,6 +963,10 @@ function seedFixtures(adminDatabaseUrl: string): void {
        '${JOURNEY_FIXTURES.multiOrganization.userId}', 'manager', NULL),
       ('${JOURNEY_FIXTURES.multiOrganization.secondaryStaffMembershipId}', '${JOURNEY_ORGANIZATIONS.secondary.id}',
        '${JOURNEY_FIXTURES.multiOrganization.userId}', 'manager', NULL),
+      ('${JOURNEY_FIXTURES.multiOrganizationCashier.staffMembershipId}', '${JOURNEY_ORGANIZATIONS.primary.id}',
+       '${JOURNEY_FIXTURES.multiOrganizationCashier.userId}', NULL, '${JOURNEY_FIXTURES.multiOrganizationCashier.customRoleId}'),
+      ('${JOURNEY_FIXTURES.multiOrganizationCashier.secondaryStaffMembershipId}', '${JOURNEY_ORGANIZATIONS.secondary.id}',
+       '${JOURNEY_FIXTURES.multiOrganizationCashier.userId}', NULL, '${JOURNEY_FIXTURES.multiOrganizationCashier.secondaryCustomRoleId}'),
       ('${JOURNEY_FIXTURES.scopedStaff.staffMembershipId}', '${JOURNEY_ORGANIZATIONS.primary.id}',
        '${JOURNEY_FIXTURES.scopedStaff.userId}', NULL, '${JOURNEY_FIXTURES.scopedStaff.customRoleId}'),
       ('${JOURNEY_FIXTURES.zeroSiteManager.staffMembershipId}', '${JOURNEY_ORGANIZATIONS.primary.id}',
@@ -942,7 +987,11 @@ function seedFixtures(adminDatabaseUrl: string): void {
       ('00000000-0000-4000-8000-000000000525', '${JOURNEY_ORGANIZATIONS.primary.id}',
        '${JOURNEY_FIXTURES.scopedStaff.staffMembershipId}', '${JOURNEY_SITES.primary.id}'),
       ('00000000-0000-4000-8000-000000000526', '${JOURNEY_ORGANIZATIONS.suspended.id}',
-       '${JOURNEY_FIXTURES.suspendedOwner.staffMembershipId}', '${JOURNEY_SITES.suspended.id}');
+       '${JOURNEY_FIXTURES.suspendedOwner.staffMembershipId}', '${JOURNEY_SITES.suspended.id}'),
+      ('00000000-0000-4000-8000-000000000527', '${JOURNEY_ORGANIZATIONS.primary.id}',
+       '${JOURNEY_FIXTURES.multiOrganizationCashier.staffMembershipId}', '${JOURNEY_SITES.primary.id}'),
+      ('00000000-0000-4000-8000-000000000528', '${JOURNEY_ORGANIZATIONS.secondary.id}',
+       '${JOURNEY_FIXTURES.multiOrganizationCashier.secondaryStaffMembershipId}', '${JOURNEY_SITES.foreign.id}');
     INSERT INTO private.platform_admins(auth_user_id) VALUES ('${JOURNEY_FIXTURES.platformAdmin.userId}');
     INSERT INTO app.customers(id, organization_id, site_id, first_name, last_name, phone, status) VALUES
       ('${JOURNEY_FIXTURES.scopedStaff.memberId}', '${JOURNEY_ORGANIZATIONS.primary.id}',

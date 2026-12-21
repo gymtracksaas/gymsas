@@ -1,4 +1,5 @@
 import { deterministicId } from './perf-stats.js';
+import { rebuildDashboardCashProjection } from './perf-seed.js';
 import type { CustomerPostgresHarness } from '../support/customer-postgres-harness.js';
 
 export const CASABLANCA = 'Africa/Casablanca';
@@ -357,7 +358,7 @@ export async function seedLedgerFixtures(admin: CustomerPostgresHarness['admin']
       (id, organization_id, auth_user_id, role, custom_role_id, display_name, contact_email, revoked_at) VALUES
       (${incidentOwnerMembershipId}, ${incidentOrganizationId}, ${incidentOwnerId}, 'owner', NULL, 'Caisse Owner', 'caisse.owner@incident.test', NULL),
       (${incidentStaffMembershipId}, ${incidentOrganizationId}, ${incidentStaffId}, NULL, ${incidentStaffRoleId}, 'Caisse Staff', 'caisse.staff@incident.test', NULL),
-      (${incidentRevokedMembershipId}, ${incidentOrganizationId}, ${incidentRevokedId}, 'manager', NULL, 'Caisse Revoked', 'caisse.revoked@incident.test', now()),
+      (${incidentRevokedMembershipId}, ${incidentOrganizationId}, ${incidentRevokedId}, 'manager', NULL, 'Caisse Revoked', 'caisse.revoked@incident.test', '2026-01-01T00:00:00Z'::timestamptz),
       (${incidentOtherOwnerMembershipId}, ${incidentOtherOrganizationId}, ${incidentOtherOwnerId}, 'owner', NULL, 'Autre Owner', 'caisse.other@incident.test', NULL)`;
     await sql`INSERT INTO app.site_assignments(id, organization_id, staff_membership_id, site_id) VALUES
       (${incidentStaffAssignmentId}, ${incidentOrganizationId}, ${incidentStaffMembershipId}, ${incidentSiteCasablancaId})`;
@@ -401,4 +402,5 @@ export async function seedLedgerFixtures(admin: CustomerPostgresHarness['admin']
       }
     }
   });
+  await rebuildDashboardCashProjection(admin);
 }

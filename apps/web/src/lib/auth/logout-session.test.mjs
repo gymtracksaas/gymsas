@@ -20,3 +20,25 @@ test("actual GET and POST logout handlers rotate a shared revision and clear the
   }
   assert.notEqual(revisions[0], revisions[1]);
 });
+
+test("logout expires every auth cookie when revocation fails after a token refresh or throws", async (t) => {
+  t.after(() => { delete globalThis.logoutSignOut; });
+  const refreshThenFail = async (cookies) => {
+    cookies.setAll([{ name: "sb-synthetic-auth-token.1", value: "refreshed", options: { path: "/", maxAge: 3600 } }]);
+    return { error: new Error("revocation unavailable") };
+  };
+  const fail = async () => { throw new Error("provider unavailable"); };
+  for (const [signOut, names] of [
+    [refreshThenFail, ["sb-synthetic-auth-token.0", "sb-synthetic-auth-token.1"]],
+    [fail, ["sb-synthetic-auth-token.0"]],
+  ]) {
+    globalThis.logoutSignOut = signOut;
+    const response = await logoutResponse("https://gymtrack.example/logout", "POST",
+      { cookie: "sb-synthetic-auth-token.0=stale" });
+    assert.equal(response.status, 303);
+    for (const name of names) {
+      assert.equal(response.cookies.get(name).value, "");
+      assert.equal(response.cookies.get(name).maxAge, 0);
+    }
+  }
+});

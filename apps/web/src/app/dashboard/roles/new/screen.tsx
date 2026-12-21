@@ -46,6 +46,7 @@ export async function NewRoleScreen({
     return (
       <FormWorkspace
         organization={selection.organization}
+        workspace={selection.result.workspace}
         trail={trail}
       >
         <section
@@ -78,6 +79,7 @@ export async function NewRoleScreen({
   return (
     <FormWorkspace
       organization={selection.organization}
+      workspace={catalog.workspace}
       trail={trail}
     >
       <section aria-labelledby="create-role-heading" className="flex flex-col gap-3">

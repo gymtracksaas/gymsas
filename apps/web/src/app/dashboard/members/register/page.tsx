@@ -100,7 +100,7 @@ export default async function RegisterCollectPage({ searchParams }: { searchPara
   }
 
   const attemptScope = createHash("sha256")
-    .update(JSON.stringify([plansResult.workspace!.user.id, organization.id]))
+    .update(JSON.stringify([plansResult.identityId, organization.id]))
     .digest("hex");
   const recovery = <PendingRegistrationReceipt key={attemptScope} attemptScope={attemptScope} organizationId={organization.id} sites={organization.sites} />;
 

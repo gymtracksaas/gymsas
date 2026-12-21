@@ -283,19 +283,27 @@ test("Staff reads role options once on the first form intent and never for a lis
   expect(preHydration.filter(({ method, path }) => method === "GET" && pathOnly(path) === "/staff-roles"), "focus straight after goto still reads role options once").toHaveLength(1);
 });
 
-test("Caisse coalesces rapid date edits and keeps prior rows visible while a filter read is held", async ({ page, completions, holds }) => {
+test("Caisse applies grouped date edits on submit and keeps prior rows visible while a filter read is held", async ({ page, completions, holds }) => {
   await signIn(page, owner);
   await open(page, "/dashboard/payments?offset=25", "Caisse");
   const from = page.getByLabel("Encaissé du", { exact: true });
   await expect(from).toBeEnabled();
   await page.clock.install();
   const edits = await record(completions, async () => {
+    await page.getByRole("button", { name: "Hier", exact: true }).click();
+    await expect(from).toHaveValue(/^[0-9]{4}-[0-9]{2}-[0-9]{2}$/);
+    const until = page.getByLabel("Au", { exact: true });
+    await expect(until).toHaveValue(await from.inputValue());
+    await until.fill("");
+    await page.getByRole("combobox", { name: "Statut", exact: true }).selectOption("reversed");
     await from.fill("2026-01-01");
     await from.fill("2026-01-02");
     await from.fill("2026-01-03");
     await expect(page).toHaveURL(url => url.searchParams.get("offset") === "25" && !url.searchParams.has("receivedFrom"));
     await page.clock.runFor(300);
-    await expect(page).toHaveURL(url => url.searchParams.get("receivedFrom") === "2026-01-03" && !url.searchParams.has("offset"));
+    await expect(page).toHaveURL(url => !url.searchParams.has("receivedFrom"));
+    await page.getByRole("button", { name: "Appliquer les filtres" }).click();
+    await expect(page).toHaveURL(url => url.searchParams.get("receivedFrom") === "2026-01-03" && url.searchParams.get("reversal") === "reversed" && !url.searchParams.has("offset"));
   });
   expect(edits.filter(({ path }) => path.startsWith(CONTEXT)), "date edits never re-read context").toHaveLength(0);
   expect(edits.filter(({ method, path }) => method === "GET" && pathOnly(path) === "/payments/ledger-stream"), "three rapid date edits take one ledger read").toHaveLength(1);
@@ -303,14 +311,15 @@ test("Caisse coalesces rapid date edits and keeps prior rows visible while a fil
   const release = hold(holds, "/payments/ledger-stream");
   try {
     await page.locator("#ledger-site").selectOption(site.id);
+    await page.getByRole("button", { name: "Appliquer les filtres" }).click();
     await page.clock.runFor(150);
-    await expect(page.getByRole("status").filter({ hasText: "Updating results..." })).toBeVisible();
+    await expect(page.getByRole("status").filter({ hasText: "Actualisation des paiements…" })).toBeVisible();
     await expect(page.getByRole("heading", { level: 1, name: "Caisse", exact: true }), "prior content stays visible while the filter read is pending").toBeVisible();
   } finally {
     release();
   }
   await expect(page).toHaveURL(url => url.searchParams.get("siteId") === site.id && url.searchParams.get("receivedFrom") === "2026-01-03");
-  await expect(page.getByRole("status").filter({ hasText: "Updating results..." })).toHaveCount(0);
+  await expect(page.getByRole("status").filter({ hasText: "Actualisation des paiements…" })).toHaveCount(0);
   await page.goBack();
   await expect(page).toHaveURL(url => url.pathname === "/dashboard");
   await page.goForward();

@@ -129,9 +129,13 @@ describe('site clock safety before seeding', () => {
     expect(assessSiteClocks([])).toEqual({ safe: true });
   });
 
+  it('accepts a PostgreSQL/Node offset difference while the site-local dates agree', () => {
+    expect(assessSiteClocks([site(casablanca, '2026-12-15T12:00:00Z', '2026-12-15')])).toEqual({ safe: true });
+  });
+
   it('stops the benchmark seeding path before any write when the dates disagree', async () => {
     const { admin, begin } = fakeAdmin([site(casablanca, '2026-12-15T23:20:00Z', '2026-12-15', { since_midnight: 84_000, until_midnight: 2_400 })]);
-    await expect(seedTinyPayments(admin)).rejects.toThrow(/PostgreSQL 2026-12-15, Node 2026-12-16/);
+    await expect(seedTinyPayments(admin, new Date('2026-12-15T12:00:00Z'))).rejects.toThrow(/PostgreSQL 2026-12-15, Node 2026-12-16/);
     expect(begin).not.toHaveBeenCalled();
   });
 

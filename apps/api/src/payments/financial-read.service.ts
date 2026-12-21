@@ -1,5 +1,5 @@
-import { HttpException, Injectable } from '@nestjs/common';
-import { and, desc, eq, getTableColumns, inArray, lte, sql, type SQL } from 'drizzle-orm';
+import { Injectable } from '@nestjs/common';
+import { and, asc, desc, eq, getTableColumns, inArray, lte, sql } from 'drizzle-orm';
 import { alias, type AnyPgColumn } from 'drizzle-orm/pg-core';
 import type { AuthenticatedUser } from '../auth/auth-user.js';
 import {
@@ -25,14 +25,14 @@ import {
   assertCustomerPermission,
   isCustomerPermissionEffective,
   customerPredicate,
-  scopedSiteIdsSql,
   resolveScope,
+  resolveScopeWithWorkspace,
   type CustomerScope,
 } from '../customer-domain/scope/customer-scope.js';
 import { organizationHeader, uuid } from '../customer-domain/validation/scalars.js';
 import { CustomerDomainError } from '../customer-domain/errors/customer-domain.error.js';
 import { isRecoverableReceiptTimeout, translateCustomerDatabaseError } from '../customer-domain/errors/database-errors.js';
-import { loadSelectedWorkspace, type SelectedWorkspace } from '../me/selected-workspace.js';
+import type { SelectedWorkspace } from '../me/selected-workspace.js';
 import { bindStaffAdminScope } from '../staff/staff-scope.js';
 import { runObservedDatabaseTransaction } from '../telemetry/telemetry.database.js';
 import type { FinancialQuery, PaymentQuery, PaymentState } from './validation.js';
@@ -157,6 +157,42 @@ function periodRows(
     .where(filters(scope, query));
 }
 
+async function firstLedgerPage(tx: DatabaseTransaction, organizationId: string, limit: number): Promise<PaymentRow[]> {
+  const rows = await tx.select({
+    payment: {
+      id: sql<string>`id`,
+      organizationId: sql<string>`organization_id`,
+      membershipPeriodId: sql<string>`membership_period_id`,
+      amountMinor: sql`amount_minor`.mapWith(payments.amountMinor),
+      currency: sql<string>`currency`,
+      method: sql<'cash'>`method`,
+      receivedAt: sql`received_at`.mapWith(payments.receivedAt),
+      recordedAt: sql`recorded_at`.mapWith(payments.recordedAt),
+      recordedByAuthUserId: sql<string>`recorded_by_auth_user_id`,
+      collectedSiteId: sql<string>`collected_site_id`,
+      backdateReason: sql<string | null>`backdate_reason`,
+    },
+    siteId: sql<string>`site_id`,
+    memberId: sql<string>`member_id`,
+    membershipId: sql<string>`membership_id`,
+    state: sql<PaymentState>`period_state`,
+    reversal: {
+      id: sql<string>`reversal_id`,
+      organizationId: sql<string>`organization_id`,
+      paymentId: sql<string>`id`,
+      reversedByAuthUserId: sql<string>`reversed_by_auth_user_id`,
+      reason: sql<string>`reason`,
+      reversedAt: sql`reversed_at`.mapWith(paymentReversals.reversedAt),
+    },
+    recordedByEmail: sql<string | null>`contact_email`,
+    recordedByName: sql<string | null>`display_name`,
+    recordedByRole: sql<'owner' | 'manager' | null>`collector_role`,
+    recordedByMembershipId: sql<string | null>`collector_id`,
+  }).from(sql`private.payment_ledger_first_page(${organizationId}::uuid, ${limit}::integer)`)
+    .orderBy(sql`recorded_at DESC, id DESC`);
+  return rows.map(row => ({ ...row, reversal: row.reversal?.id ? row.reversal : null }));
+}
+
 function ledgerPage(tx: DatabaseTransaction, scope: CustomerScope, query: PaymentQuery) {
   const needsPeriodJoin =
     scope.role !== 'owner' ||
@@ -171,6 +207,12 @@ function ledgerPage(tx: DatabaseTransaction, scope: CustomerScope, query: Paymen
     scope.role !== 'owner' ||
     query.receivedFrom !== undefined ||
     query.receivedTo !== undefined;
+
+  if (query.view === 'ledger' && !needsPeriodJoin && !needsCollectionSiteJoin &&
+      !query.periodId && !query.recordedByAuthUserId && !query.reversal &&
+      !query.afterId && !query.beforeId && query.offset === 0) {
+    return firstLedgerPage(tx, scope.organizationId, query.limit + 1);
+  }
 
   const base = tx
     .select({ payment: getTableColumns(payments) })
@@ -218,9 +260,25 @@ function ledgerPage(tx: DatabaseTransaction, scope: CustomerScope, query: Paymen
         receivedDateFilters(query),
       );
 
+  const cursor = query.afterId ?? query.beforeId;
+  const anchor = alias(payments, 'ledger_anchor');
+  const direction = query.beforeId ? asc : desc;
+  const comparison = query.beforeId ? sql`>` : sql`<`;
+  const reversed = sql`exists (
+    select 1 from ${paymentReversals}
+    where ${paymentReversals.organizationId} = ${payments.organizationId}
+      and ${paymentReversals.paymentId} = ${payments.id}
+  )`;
   const rows = base
-    .where(pageFilters)
-    .orderBy(desc(payments.recordedAt), desc(payments.id))
+    .where(and(
+      pageFilters,
+      query.reversal === undefined ? undefined : query.reversal === 'reversed' ? reversed : sql`not ${reversed}`,
+      cursor === undefined ? undefined : sql`(${payments.recordedAt}, ${payments.id}) ${comparison} (
+        select ${anchor.recordedAt}, ${anchor.id} from ${payments} as ledger_anchor
+        where ${anchor.organizationId} = ${scope.organizationId} and ${anchor.id} = ${cursor}
+      )`,
+    ))
+    .orderBy(direction(payments.recordedAt), direction(payments.id))
     .limit(query.limit + 1)
     .offset(query.offset)
     .as('ledger_page');
@@ -275,7 +333,7 @@ function ledgerPage(tx: DatabaseTransaction, scope: CustomerScope, query: Paymen
       ),
     )
     .leftJoinLateral(collector, sql`true`)
-    .orderBy(desc(rows.payment.recordedAt), desc(rows.payment.id));
+    .orderBy(direction(rows.payment.recordedAt), direction(rows.payment.id));
 }
 
 function paymentCollector(tx: DatabaseTransaction, source: { organizationId: AnyPgColumn; recordedByAuthUserId: AnyPgColumn }) {
@@ -740,159 +798,159 @@ export async function summaryRows(
   `);
 }
 
-function windowTotals(period: 'day' | 'week' | 'month', column: 'today' | 'week' | 'month') {
-  const start = sql`date_trunc(${sql.raw(`'${period}'`)}, events.local_now)`;
-  const received = sql`NOT events.reversed AND events.received_day >= ${start}`;
-  const reversal = sql`events.reversal_day >= ${start}`;
-  return sql`
-    count(*) FILTER (WHERE ${received}) AS ${sql.identifier(`${column}Count`)},
-    COALESCE(sum(events.amount) FILTER (WHERE ${received}), 0) AS ${sql.identifier(`${column}Net`)},
-    count(*) FILTER (WHERE ${reversal}) AS ${sql.identifier(`${column}ReversedCount`)},
-    COALESCE(sum(events.amount) FILTER (WHERE ${reversal}), 0) AS ${sql.identifier(`${column}ReversedAmount`)}`;
+type DashboardCashProjectionRow = {
+  allReady: boolean;
+  siteId: string | null;
+  siteName: string | null;
+  authUserId: string | null;
+  email: string | null;
+  todayCount: string | null;
+  todayNet: string | null;
+  todayReversedCount: string | null;
+  todayReversedAmount: string | null;
+  weekCount: string | null;
+  weekNet: string | null;
+  weekReversedCount: string | null;
+  weekReversedAmount: string | null;
+  monthCount: string | null;
+  monthNet: string | null;
+  monthReversedCount: string | null;
+  monthReversedAmount: string | null;
+};
+
+function dashboardCashGrain(row: DashboardCashProjectionRow): SummaryGrain | null {
+  if (row.siteId === null || row.siteName === null || row.authUserId === null) return null;
+  const {
+    todayCount,
+    todayNet,
+    todayReversedCount,
+    todayReversedAmount,
+    weekCount,
+    weekNet,
+    weekReversedCount,
+    weekReversedAmount,
+    monthCount,
+    monthNet,
+    monthReversedCount,
+    monthReversedAmount,
+  } = row;
+  if (
+    todayCount === null ||
+    todayNet === null ||
+    todayReversedCount === null ||
+    todayReversedAmount === null ||
+    weekCount === null ||
+    weekNet === null ||
+    weekReversedCount === null ||
+    weekReversedAmount === null ||
+    monthCount === null ||
+    monthNet === null ||
+    monthReversedCount === null ||
+    monthReversedAmount === null
+  )
+    return null;
+  return {
+    siteId: row.siteId,
+    siteName: row.siteName,
+    authUserId: row.authUserId,
+    email: row.email,
+    todayCount,
+    todayNet,
+    todayReversedCount,
+    todayReversedAmount,
+    weekCount,
+    weekNet,
+    weekReversedCount,
+    weekReversedAmount,
+    monthCount,
+    monthNet,
+    monthReversedCount,
+    monthReversedAmount,
+  };
 }
 
-const NIL_UUID = '00000000-0000-0000-0000-000000000000';
-
-function collectorGroups(visible: ReturnType<typeof visiblePayments>, seed: 'anchored' | 'seeded') {
-  const nextGroup: SQL = sql`
-      SELECT next_group.site_id, next_group.collector${seed === 'seeded' ? sql`, false` : sql``}
-      FROM collector_groups previous
-      CROSS JOIN LATERAL (
-        SELECT ${payments.collectedSiteId} AS site_id, ${payments.recordedByAuthUserId} AS collector
-        FROM ${payments}
-        WHERE ${visible} AND ${payments.amountMinor} > 0
-          AND (${payments.collectedSiteId}, ${payments.recordedByAuthUserId}) > (previous.site_id, previous.collector)
-        ORDER BY ${payments.collectedSiteId}, ${payments.recordedByAuthUserId} LIMIT 1
-      ) next_group`;
-  if (seed === 'seeded') {
-    return sql`collector_groups(site_id, collector, seed) AS (
-      SELECT ${NIL_UUID}::uuid, ${NIL_UUID}::uuid, true
-      UNION ALL
-      ${nextGroup}
-    )`;
-  }
-  return sql`collector_groups AS (
-      (SELECT ${payments.collectedSiteId} AS site_id, ${payments.recordedByAuthUserId} AS collector
-        FROM ${payments} WHERE ${visible} AND ${payments.amountMinor} > 0
-        ORDER BY ${payments.collectedSiteId}, ${payments.recordedByAuthUserId} LIMIT 1)
-      UNION ALL
-      ${nextGroup}
-    )`;
-}
-
-async function singlePassSummaryRows(
+async function dashboardCashProjectionRows(
   tx: DatabaseTransaction,
   scope: CustomerScope,
-): Promise<SummaryGrain[]> {
-  return windowEventRows(tx, scope, 'anchored');
-}
-
-async function boundedSummaryRows(
-  tx: DatabaseTransaction,
-  scope: CustomerScope,
-): Promise<SummaryGrain[]> {
-  return windowEventRows(tx, scope, 'seeded');
-}
-
-async function windowEventRows(
-  tx: DatabaseTransaction,
-  scope: CustomerScope,
-  seed: 'anchored' | 'seeded',
-): Promise<SummaryGrain[]> {
-  const visible = visiblePayments(scope);
+): Promise<{ ready: boolean; rows: SummaryGrain[] }> {
   const siteScope = visibleSites(scope);
-  const lateReversalSource = scope.role === 'owner'
-    ? sql`NOT EXISTS (SELECT 1 FROM recent_payments WHERE recent_payments.id = ${payments.id})`
-    : sql`${payments.id} = ANY (ARRAY(
-        SELECT reversed.payment_id FROM reversed
-        WHERE reversed.reversed_at >= (SELECT window_start.since FROM window_start)
-          AND NOT EXISTS (SELECT 1 FROM recent_payments WHERE recent_payments.id = reversed.payment_id)
-      ))`;
-  return tx.execute<SummaryGrain>(sql`
-    WITH RECURSIVE ${collectorGroups(visible, seed)}, site_clock AS MATERIALIZED (
-      SELECT ${sites.id} AS site_id, ${sites.name} AS name, ${sites.timezone} AS timezone,
-        now() AT TIME ZONE ${sites.timezone} AS local_now
+  const rows = await tx.execute<DashboardCashProjectionRow>(sql`
+    WITH site_clock AS MATERIALIZED (
+      SELECT ${sites.id} AS site_id, ${sites.name} AS name,
+        date_trunc('day', now() AT TIME ZONE ${sites.timezone})::date AS day_start,
+        date_trunc('week', now() AT TIME ZONE ${sites.timezone})::date AS week_start,
+        date_trunc('month', now() AT TIME ZONE ${sites.timezone})::date AS month_start,
+        site_state.ready AS ready
       FROM ${sites}
+      LEFT JOIN app.dashboard_cash_site_state site_state
+        ON site_state.organization_id = ${sites.organizationId}
+        AND site_state.site_id = ${sites.id}
       WHERE ${siteScope}
-    ), window_start AS MATERIALIZED (
-      SELECT min(least(date_trunc('week', site_clock.local_now), date_trunc('month', site_clock.local_now))
-        AT TIME ZONE site_clock.timezone) AS since
+    ), readiness AS MATERIALIZED (
+      SELECT NOT EXISTS (
+        SELECT 1 FROM site_clock WHERE site_clock.ready IS NOT TRUE
+      ) AS all_ready
+    ), collector_totals AS MATERIALIZED (
+      SELECT site_clock.site_id, collectors.collector_auth_user_id AS collector,
+        COALESCE(sum(daily.net_count) FILTER (WHERE daily.event_day >= site_clock.day_start), 0)::text AS today_count,
+        COALESCE(sum(daily.net_amount_minor) FILTER (WHERE daily.event_day >= site_clock.day_start), 0)::text AS today_net,
+        COALESCE(sum(daily.reversed_count) FILTER (WHERE daily.event_day >= site_clock.day_start), 0)::text AS today_reversed_count,
+        COALESCE(sum(daily.reversed_amount_minor) FILTER (WHERE daily.event_day >= site_clock.day_start), 0)::text AS today_reversed_amount,
+        COALESCE(sum(daily.net_count) FILTER (WHERE daily.event_day >= site_clock.week_start), 0)::text AS week_count,
+        COALESCE(sum(daily.net_amount_minor) FILTER (WHERE daily.event_day >= site_clock.week_start), 0)::text AS week_net,
+        COALESCE(sum(daily.reversed_count) FILTER (WHERE daily.event_day >= site_clock.week_start), 0)::text AS week_reversed_count,
+        COALESCE(sum(daily.reversed_amount_minor) FILTER (WHERE daily.event_day >= site_clock.week_start), 0)::text AS week_reversed_amount,
+        COALESCE(sum(daily.net_count) FILTER (WHERE daily.event_day >= site_clock.month_start), 0)::text AS month_count,
+        COALESCE(sum(daily.net_amount_minor) FILTER (WHERE daily.event_day >= site_clock.month_start), 0)::text AS month_net,
+        COALESCE(sum(daily.reversed_count) FILTER (WHERE daily.event_day >= site_clock.month_start), 0)::text AS month_reversed_count,
+        COALESCE(sum(daily.reversed_amount_minor) FILTER (WHERE daily.event_day >= site_clock.month_start), 0)::text AS month_reversed_amount
       FROM site_clock
-    ), recent_payments AS MATERIALIZED (
-      SELECT ${payments.id} AS id, ${payments.collectedSiteId} AS site_id,
-        ${payments.recordedByAuthUserId} AS collector, ${payments.receivedAt} AS received_at,
-        ${payments.amountMinor} AS amount
-      FROM ${payments}
-      WHERE ${visible} AND ${payments.receivedAt} >= (SELECT window_start.since FROM window_start)
-    ), reversed AS MATERIALIZED (
-      SELECT ${paymentReversals.paymentId} AS payment_id, ${paymentReversals.reversedAt} AS reversed_at
-      FROM ${paymentReversals}
-      WHERE ${paymentReversals.organizationId} = ${scope.organizationId}
-        AND (${paymentReversals.reversedAt} >= (SELECT window_start.since FROM window_start)
-          OR ${paymentReversals.paymentId} = ANY (ARRAY(SELECT recent_payments.id FROM recent_payments)))
-    ), window_events AS (
-      SELECT recent_payments.site_id, recent_payments.collector, recent_payments.amount,
-        recent_payments.received_at, reversed.payment_id IS NOT NULL AS reversed,
-        CASE WHEN reversed.reversed_at >= (SELECT window_start.since FROM window_start)
-          THEN reversed.reversed_at END AS counted_reversal_at
-      FROM recent_payments
-      LEFT JOIN reversed ON reversed.payment_id = recent_payments.id
-      UNION ALL
-      SELECT ${payments.collectedSiteId}, ${payments.recordedByAuthUserId}, ${payments.amountMinor},
-        NULL::timestamptz, true, reversed.reversed_at
-      FROM ${payments}
-      JOIN reversed ON reversed.payment_id = ${payments.id}
-      WHERE ${visible}
-        AND reversed.reversed_at >= (SELECT window_start.since FROM window_start)
-        AND ${lateReversalSource}
-    ), events AS (
-      SELECT window_events.site_id, window_events.collector, window_events.amount, window_events.reversed,
-        (window_events.received_at AT TIME ZONE site_clock.timezone)::date AS received_day,
-        (window_events.counted_reversal_at AT TIME ZONE site_clock.timezone)::date AS reversal_day,
-        site_clock.local_now
-      FROM window_events
-      JOIN site_clock ON site_clock.site_id = window_events.site_id
-    ), recent_totals AS (
-      SELECT events.site_id AS recent_site, events.collector AS recent_collector,
-        ${windowTotals('day', 'today')},
-        ${windowTotals('week', 'week')},
-        ${windowTotals('month', 'month')}
-      FROM events GROUP BY events.site_id, events.collector
-    ), totals AS (
-      SELECT collector_groups.site_id, collector_groups.collector, recent_totals.*
-      FROM collector_groups
-      LEFT JOIN recent_totals ON recent_totals.recent_site = collector_groups.site_id
-        AND recent_totals.recent_collector = collector_groups.collector
-      ${seed === 'seeded' ? sql`WHERE NOT collector_groups.seed` : sql``}
+      JOIN app.dashboard_cash_collectors collectors
+        ON collectors.organization_id = ${scope.organizationId}
+        AND collectors.site_id = site_clock.site_id
+      LEFT JOIN app.dashboard_cash_daily daily
+        ON daily.organization_id = collectors.organization_id
+        AND daily.site_id = collectors.site_id
+        AND daily.collector_auth_user_id = collectors.collector_auth_user_id
+        AND daily.event_day >= least(site_clock.week_start, site_clock.month_start)
+      WHERE (SELECT r.all_ready FROM readiness AS r) IS TRUE
+      GROUP BY site_clock.site_id, collectors.collector_auth_user_id
     )
-    SELECT totals.site_id AS "siteId", site_clock.name AS "siteName", totals.collector AS "authUserId",
+    SELECT readiness.all_ready AS "allReady",
+      collector_totals.site_id AS "siteId",
+      site_clock.name AS "siteName",
+      collector_totals.collector AS "authUserId",
       ${staffMemberships.contactEmail} AS email,
-      ${periodSums('today')}, ${periodSums('week')}, ${periodSums('month')}
-    FROM totals
-    JOIN site_clock ON site_clock.site_id = totals.site_id
-    LEFT JOIN ${staffMemberships} ON ${staffMemberships.organizationId} = ${scope.organizationId}
-      AND ${staffMemberships.authUserId} = totals.collector AND ${staffMemberships.revokedAt} IS NULL
-    GROUP BY totals.site_id, site_clock.name, totals.collector, ${staffMemberships.contactEmail}
+      collector_totals.today_count AS "todayCount",
+      collector_totals.today_net AS "todayNet",
+      collector_totals.today_reversed_count AS "todayReversedCount",
+      collector_totals.today_reversed_amount AS "todayReversedAmount",
+      collector_totals.week_count AS "weekCount",
+      collector_totals.week_net AS "weekNet",
+      collector_totals.week_reversed_count AS "weekReversedCount",
+      collector_totals.week_reversed_amount AS "weekReversedAmount",
+      collector_totals.month_count AS "monthCount",
+      collector_totals.month_net AS "monthNet",
+      collector_totals.month_reversed_count AS "monthReversedCount",
+      collector_totals.month_reversed_amount AS "monthReversedAmount"
+    FROM readiness
+    LEFT JOIN collector_totals ON true
+    LEFT JOIN site_clock ON site_clock.site_id = collector_totals.site_id
+    LEFT JOIN ${staffMemberships}
+      ON ${staffMemberships.organizationId} = ${scope.organizationId}
+      AND ${staffMemberships.authUserId} = collector_totals.collector
+      AND ${staffMemberships.revokedAt} IS NULL
   `);
+  if (rows.length === 0 || rows.some((row) => row.allReady !== true)) return { ready: false, rows: [] };
+  const grains: SummaryGrain[] = [];
+  for (const row of rows) {
+    if (row.siteId === null) continue;
+    const grain = dashboardCashGrain(row);
+    if (grain === null) return { ready: false, rows: [] };
+    grains.push(grain);
+  }
+  return { ready: true, rows: grains };
 }
-
-async function invokerSummaryRows(tx: DatabaseTransaction, scope: CustomerScope): Promise<SummaryGrain[]> {
-  const rows = await tx.execute<SummaryGrain>(
-    sql`SELECT * FROM private.cash_summary_rows(${scope.organizationId}::uuid, ${scopedSiteIdsSql(scope)})`,
-  );
-  return [...rows];
-}
-
-export const summaryRowCandidates = {
-  invoker: invokerSummaryRows,
-  legacy: summaryRows,
-  single_pass: singlePassSummaryRows,
-  bounded: boundedSummaryRows,
-} as const;
-
-export type SummaryRowCandidate = keyof typeof summaryRowCandidates;
-
-const activeSummaryRowCandidate: SummaryRowCandidate = 'invoker';
 
 /**
  * Financial reads for legacy Owner/Manager staff and, since GYM-93, for custom
@@ -932,6 +990,7 @@ export class FinancialReadService {
   async periodsForRequest(
     user: AuthenticatedUser,
     input: () => { organizationId: string; query: FinancialQuery },
+    budget?: IdentityReadBudget,
   ) {
     try {
       return await this.credentialGate.withAllowedIdentityRead(user, async (tx) => {
@@ -955,11 +1014,9 @@ export class FinancialReadService {
           ).map(periodResource),
           query,
         );
-      });
+      }, budget);
     } catch (error) {
-      if (error instanceof CredentialGateReadException) {
-        throw new HttpException(error.getResponse(), error.getStatus());
-      }
+      if (error instanceof CredentialGateReadException) throw error;
       throw translateCustomerDatabaseError(error);
     }
   }
@@ -981,7 +1038,10 @@ export class FinancialReadService {
     try {
       return await this.credentialGate.withAllowedIdentityRead(user, async (tx) => {
         const { organizationId, query } = input();
-        const scope = await resolveScope(tx, user.id, organizationId);
+        const combined = emitWorkspace
+          ? await resolveScopeWithWorkspace(tx, user, organizationId, this.rbacRollout)
+          : undefined;
+        const scope = combined?.scope ?? await resolveScope(tx, user.id, organizationId);
         if ((emitWorkspace || query.view === 'ledger') && scope.role !== 'owner')
           throw new CustomerDomainError('FORBIDDEN', 'permission_denied');
         if (emitWorkspace && query.view !== 'ledger')
@@ -1012,8 +1072,7 @@ export class FinancialReadService {
           );
         }
         if (emitWorkspace) {
-          await reserveReadStatement(tx, budget);
-          const workspace = await loadSelectedWorkspace(tx, user, scope.organizationId, this.rbacRollout);
+          const workspace = combined?.workspace;
           if (!workspace || workspace.organization.role !== 'owner')
             throw new CustomerDomainError('FORBIDDEN', 'permission_denied');
           await reserveReadStatement(tx, budget);
@@ -1037,12 +1096,14 @@ export class FinancialReadService {
           return { rows, selectedCollector: fallback };
         });
         const ledger = page(rows, query);
+        if (query.beforeId) {
+          ledger.items.reverse();
+          ledger.hasMore = rows.length > 0;
+        }
         return selectedCollector === undefined ? ledger : { ...ledger, selectedCollector };
       }, budget && emitWorkspace ? { ...budget, lane: 'heavy' } : budget);
     } catch (error) {
-      if (error instanceof CredentialGateReadException) {
-        throw new HttpException(error.getResponse(), error.getStatus());
-      }
+      if (error instanceof CredentialGateReadException) throw error;
       throw translateCustomerDatabaseError(error);
     }
   }
@@ -1054,18 +1115,17 @@ export class FinancialReadService {
   async summaryForRequest(
     user: AuthenticatedUser,
     input: () => string,
+    budget?: IdentityReadBudget,
   ) {
     try {
       return await this.credentialGate.withAllowedIdentityRead(user, async (tx) => {
         const organizationId = input();
         const scope = await resolveScope(tx, user.id, organizationId);
         assertCustomerPermission(scope, cashSummaryPermission, false, this.rbacRollout);
-        return this.readSummary(tx, scope);
-      }, undefined, undefined, 'heavy');
+        return this.readDashboardCashSummary(tx, scope, () => reserveReadStatement(tx, budget));
+      }, budget, undefined, 'heavy');
     } catch (error) {
-      if (error instanceof CredentialGateReadException) {
-        throw new HttpException(error.getResponse(), error.getStatus());
-      }
+      if (error instanceof CredentialGateReadException) throw error;
       throw translateCustomerDatabaseError(error);
     }
   }
@@ -1077,8 +1137,33 @@ export class FinancialReadService {
       );
       await beforeRows?.();
     }
+    return this.readLegacySummary(tx, scope);
+  }
+
+  async readDashboardCashSummary(
+    tx: DatabaseTransaction,
+    scope: CustomerScope,
+    beforeExpensiveRead?: () => Promise<void>,
+  ) {
+    if (scope.role === 'owner') {
+      await runObservedDatabaseTransaction('staff_admin_scope_bind', async () =>
+        bindStaffAdminScope(tx, scope),
+      );
+      await beforeExpensiveRead?.();
+    }
+    const projection = await runObservedDatabaseTransaction('dashboard_cash_projection_rows', async () =>
+      dashboardCashProjectionRows(tx, scope),
+    );
+    if (!projection.ready) {
+      await beforeExpensiveRead?.();
+      return this.readLegacySummary(tx, scope);
+    }
+    return summarize(projection.rows);
+  }
+
+  private async readLegacySummary(tx: DatabaseTransaction, scope: CustomerScope) {
     const rows = await runObservedDatabaseTransaction('payments_summary_rows', async () =>
-      summaryRowCandidates[activeSummaryRowCandidate](tx, scope),
+      summaryRows(tx, scope),
     );
     return summarize(rows);
   }
@@ -1094,6 +1179,7 @@ export class FinancialReadService {
     user: AuthenticatedUser,
     input: () => { organizationId: string; id: string },
     checkout = false,
+    budget?: IdentityReadBudget,
   ) {
     try {
       return await this.credentialGate.withAllowedIdentityRead(user, async (tx) => {
@@ -1131,11 +1217,9 @@ export class FinancialReadService {
           id: payment.id, amountMinor: payment.amount.toString(),
           receivedAt: payment.receivedAt.toISOString(), reversed: payment.reversalId !== null,
         } : null };
-      });
+      }, budget);
     } catch (error) {
-      if (error instanceof CredentialGateReadException) {
-        throw new HttpException(error.getResponse(), error.getStatus());
-      }
+      if (error instanceof CredentialGateReadException) throw error;
       throw translateCustomerDatabaseError(error);
     }
   }
@@ -1147,6 +1231,7 @@ export class FinancialReadService {
   async paymentForRequest(
     user: AuthenticatedUser,
     input: () => { organizationId: string; id: string },
+    budget?: IdentityReadBudget,
   ) {
     try {
       return await this.credentialGate.withAllowedIdentityRead(user, async (tx) => {
@@ -1166,11 +1251,9 @@ export class FinancialReadService {
         );
         if (scope.role === 'owner') await bindStaffAdminScope(tx, scope);
         return readPayment(tx, scope, id);
-      });
+      }, budget);
     } catch (error) {
-      if (error instanceof CredentialGateReadException) {
-        throw new HttpException(error.getResponse(), error.getStatus());
-      }
+      if (error instanceof CredentialGateReadException) throw error;
       throw translateCustomerDatabaseError(error);
     }
   }

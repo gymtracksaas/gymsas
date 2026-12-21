@@ -13,13 +13,14 @@ import { localStatementTimeoutSql } from '../database/read-budget.js';
 import {
   deadlineMemberPermission,
   deadlinePermission,
-  dashboardDeadlinePage,
   MembershipDeadlinesService,
 } from '../membership-deadlines/membership-deadlines.service.js';
-import { firstVisibleMembership, visibleMembershipCount } from '../me/me.service.js';
+import { visibleMembershipEntrySummary } from '../me/me.service.js';
 import { cashSummaryPermission, FinancialReadService } from '../payments/financial-read.service.js';
 import { platformAdminEligibility } from '../platform-admin/platform-admin.service.js';
 import { isDatabaseTimeout, recordRequestMetric, runObservedDatabaseTransaction } from '../telemetry/telemetry.database.js';
+
+const deadlinePage = { limit: 6, offset: 0 };
 
 export const DASHBOARD_REQUEST_BUDGET_MS = 8_000;
 const DASHBOARD_CLEANUP_RESERVE_MS = 1_000;
@@ -36,10 +37,13 @@ type DashboardEntryRow = {
   organizationCount: number;
   first: { id: string; status: string; role: string | null } | null;
 };
-
-export type DeadlineReadStrategy = 'sequential' | 'pipelined';
-
-const activeDeadlineReadStrategy: DeadlineReadStrategy = 'sequential';
+type DashboardEntryProjection = {
+  platformAdmin: boolean;
+  memberships: {
+    organizationCount: number;
+    first: { id: string; status: string; role: string | null } | null;
+  } | null;
+};
 
 const sectionStatementTimeoutMs: Record<DashboardSection, number> = {
   dashboard_upcoming: 2_000,
@@ -49,8 +53,6 @@ const sectionStatementTimeoutMs: Record<DashboardSection, number> = {
 
 @Injectable()
 export class DashboardOverviewService {
-  deadlineReads: DeadlineReadStrategy = activeDeadlineReadStrategy;
-
   constructor(
     private readonly credentialGate: CredentialGateService,
     private readonly rbacRollout: RbacRolloutState,
@@ -91,17 +93,20 @@ export class DashboardOverviewService {
       delivery.push({ workspace });
       const timeout: SectionTimeoutState = { effectiveMs: initialTimeoutMs };
       if (canReadDeadlines) {
-        const readDeadlines = this.deadlineReads === 'pipelined' ? readPipelinedDeadlineSections : readDeadlineSections;
-        const expired = await readDeadlines(
+        const readPreview = (section: DatabaseTransaction, view: 'upcoming' | 'expired') =>
+          this.deadlines.readPreviewPage(section, scope, { view }, deadlinePage);
+        const deliverUpcoming = (upcoming: Awaited<ReturnType<MembershipDeadlinesService['readPreviewPage']>> | null) =>
+          delivery.push({ upcoming });
+        const expired = await readDeadlineSections(
           tx, signal, deadline, timeout,
-          (section, view) => this.deadlines.readPage(section, scope, { view }, dashboardDeadlinePage),
-          (upcoming) => delivery.push({ upcoming }),
+          readPreview,
+          deliverUpcoming,
         );
         if (!canReadCash) return { expired: expired ?? null };
         delivery.push({ expired: expired ?? null });
       }
       if (canReadCash) {
-        const summary = await readSection(tx, signal, deadline, timeout, 'dashboard_cash_summary', (section, beforeExpensiveRead) => this.financial.readSummary(section, scope, beforeExpensiveRead));
+        const summary = await readSection(tx, signal, deadline, timeout, 'dashboard_cash_summary', (section, beforeExpensiveRead) => this.financial.readDashboardCashSummary(section, scope, beforeExpensiveRead));
         return { summary: summary ?? null };
       }
     }, {
@@ -133,13 +138,16 @@ async function resolveDashboardEntry(
   user: AuthenticatedUser,
   rollout: RbacRolloutState,
 ): Promise<DashboardEntry> {
-  const [row] = await runObservedDatabaseTransaction('dashboard_entry', () => tx.execute<DashboardEntryRow>(sql`
+  const [row] = await runObservedDatabaseTransaction('dashboard_entry', () => tx.execute<DashboardEntryProjection>(sql`
     SELECT ${platformAdminEligibility(user.id)} AS "platformAdmin",
-      ${visibleMembershipCount(user.id, rollout)} AS "organizationCount",
-      ${firstVisibleMembership(user.id, rollout)} AS first
+      ${visibleMembershipEntrySummary(user.id, rollout)} AS memberships
   `));
   if (!row) throw new Error('Missing dashboard entry projection');
-  return dashboardEntryDecision(row);
+  return dashboardEntryDecision({
+    platformAdmin: row.platformAdmin === true,
+    organizationCount: Number(row.memberships?.organizationCount) || 0,
+    first: row.memberships?.first ?? null,
+  });
 }
 
 export function dashboardEntryDecision(row: DashboardEntryRow): DashboardEntry {
@@ -291,50 +299,6 @@ async function readDeadlineSections<T>(
       }
       await rearm();
       return runObservedDatabaseTransaction('dashboard_expired', () => read(section, 'expired'));
-    });
-  } catch (error) {
-    degradedSection(error, signal, timeout);
-    if (upcomingDelivered) return undefined;
-    deliverUpcoming(null);
-    return readExpiredAlone();
-  }
-  signal.throwIfAborted();
-  return expired;
-}
-
-async function readPipelinedDeadlineSections<T>(
-  tx: DatabaseTransaction,
-  signal: AbortSignal,
-  deadline: number,
-  timeout: SectionTimeoutState,
-  read: (section: DatabaseTransaction, view: 'upcoming' | 'expired') => Promise<T>,
-  deliverUpcoming: (upcoming: T | null) => void,
-): Promise<T | undefined> {
-  const readExpiredAlone = () =>
-    readSection(tx, signal, deadline, timeout, 'dashboard_expired', (section) => read(section, 'expired'));
-  if (!sectionHasBudget(signal, deadline)) {
-    deliverUpcoming(null);
-    return readExpiredAlone();
-  }
-  const ceilingMs = Math.min(
-    sectionStatementTimeoutMs.dashboard_upcoming,
-    Math.floor((deadline - performance.now()) / 2),
-  );
-  let upcomingDelivered = false;
-  let expired: T | undefined;
-  try {
-    expired = await inSavepoint(tx, signal, deadline, timeout, ceilingMs, async (section) => {
-      const upcoming = runObservedDatabaseTransaction('dashboard_upcoming', () => read(section, 'upcoming'));
-      const pending = runObservedDatabaseTransaction('dashboard_expired', () => read(section, 'expired'));
-      pending.catch(() => undefined);
-      try {
-        const rows = await upcoming;
-        upcomingDelivered = true;
-        deliverUpcoming(rows);
-      } finally {
-        await pending.catch(() => undefined);
-      }
-      return pending;
     });
   } catch (error) {
     degradedSection(error, signal, timeout);

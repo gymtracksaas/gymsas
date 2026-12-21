@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 
-import { compareReports, describeSeries, incompatibilities, median, percentile, summarize, warmRuns } from '../perf/compare-dashboard-reports.mjs';
+import { compareReports, describeSeries, incompatibilities, median, percentile, statementMismatches, summarize, warmRuns } from '../perf/compare-dashboard-reports.mjs';
 
 const captured = (value, second) => ({ ...value, provenance: { ...value.provenance, generated_at: `2026-12-16T00:00:${String(second).padStart(2, '0')}.000Z`, git_head: 'a'.repeat(40) } });
 
@@ -209,10 +209,152 @@ test('legacy captures without provenance stay comparable, are listed and keep th
   assert.deepEqual(repeated.captures.duplicates_ignored, ['base[3] duplicates base[0] (identical content)']);
 });
 
+test('workspace delivery separates from the first widget timing and reads old observations safely', () => {
+  const timed = (wall, workspace) => ({ ...observation(wall), workspace_delivery_ms: workspace });
+  const base = [30, 34, 32].map((workspace, index) => captured({
+    ...report([100 + index]),
+    dashboard: { warm: { owner: { observations: [timed(100 + index, workspace)] } } },
+  }, index + 1));
+  const candidate = [21, 24, 22].map((workspace, index) => captured({
+    ...report([100 + index]),
+    dashboard: { warm: { owner: { observations: [timed(100 + index, workspace)] } } },
+  }, index + 10));
+  const compared = compareReports(base, candidate, ['owner']).owner;
+  assert.equal(compared.first.base.median_run_p50, 10);
+  assert.equal(compared.workspace.base.median_run_p50, 32);
+  assert.equal(compared.workspace.candidate.median_run_p50, 22);
+  assert.ok(compared.workspace.change_pct.p50 < -20);
+  assert.equal(compared.workspace.base.pooled_samples, 3);
+  const oldComparison = compareReports([report([100, 110, 120])], [report([101, 111, 121])], ['owner']).owner;
+  assert.equal(oldComparison.workspace.base.runs, 0);
+  assert.equal(oldComparison.workspace.candidate.runs, 0);
+  assert.equal(oldComparison.workspace.noise_status, 'insufficient_evidence');
+  assert.equal(oldComparison.wall.base.runs, 1);
+  const legacyComparison = compareReports([legacy(100, 120, 130)], [legacy(100, 110, 120)], ['owner']).owner;
+  assert.equal(legacyComparison.workspace.base.runs, 0);
+  assert.equal(legacyComparison.wall.base.median_run_p95, 120);
+});
+
 test('a failed request never enters the success percentiles', () => {
   const series = describeSeries([warmRuns(report([100, 110], [5000, 6000]), 'owner', 'wall')]);
   assert.equal(series.failed, 2);
   assert.equal(series.pooled_samples, 2);
   assert.equal(series.absolute_max, 110);
   assert.deepEqual(series.failed_latency, { samples: 2, p50: 5000, max: 6000 });
+});
+
+test('paired observations compare deadlines pair and delivery timings without breaking legacy captures', () => {
+  const sequential = (wall) => ({
+    verdict: 'complete', wall_ms: wall, cash_ms: wall / 2, first_section_ms: 10, workspace_delivery_ms: 5,
+    upcoming_ms: 12, expired_ms: 18, deadlines_pair_ms: null, upcoming_delivery_ms: 12, expired_delivery_ms: 18,
+  });
+  const paired = (wall) => ({
+    verdict: 'complete', wall_ms: wall, cash_ms: wall / 2, first_section_ms: 10, workspace_delivery_ms: 5,
+    upcoming_ms: null, expired_ms: null, deadlines_pair_ms: 42, upcoming_delivery_ms: 24, expired_delivery_ms: 28,
+  });
+  const base = [1, 2, 3].map((second) => captured({
+    dashboard: { deadline_reads: 'sequential', warm: { owner: { observations: [sequential(100 + second)] } } },
+  }, second));
+  const candidate = [4, 5, 6].map((second, index) => captured({
+    dashboard: { deadline_reads: 'paired', warm: { owner: { observations: [paired(80 + index)] } } },
+  }, second));
+  const result = summarize(base, candidate, ['owner']);
+  assert.equal(result.comparable, true);
+  assert.deepEqual(result.captures.deadline_reads, { base: ['sequential'], candidate: ['paired'] });
+  const compared = result.comparison.owner;
+  assert.equal(compared.deadlines_pair.base.runs, 3);
+  assert.equal(compared.deadlines_pair.base.pooled_samples, 0);
+  assert.equal(compared.deadlines_pair.base.median_run_p50, null);
+  assert.equal(compared.deadlines_pair.candidate.median_run_p50, 42);
+  assert.equal(compared.upcoming_delivery.base.median_run_p50, 12);
+  assert.equal(compared.upcoming_delivery.candidate.median_run_p50, 24);
+  assert.equal(compared.expired_delivery.base.median_run_p50, 18);
+  assert.equal(compared.expired_delivery.candidate.median_run_p50, 28);
+  assert.equal(compared.wall.candidate.median_run_p50, 81);
+  const legacyComparison = compareReports([legacy(100, 120, 130)], [legacy(100, 110, 120)], ['owner']).owner;
+  assert.equal(legacyComparison.deadlines_pair.base.runs, 0);
+  assert.equal(legacyComparison.upcoming_delivery.base.runs, 0);
+  assert.equal(legacyComparison.expired_delivery.base.runs, 0);
+});
+
+test('control_upcoming uses the preserved sequential reference for paired reports', () => {
+  const row = (planning, execution = 10) => ({
+    planning_ms_per_call: planning,
+    execution_ms_per_call: execution,
+    shared_hit_per_call: 100,
+    shared_read_per_call: 1,
+    temp_blocks_written_per_call: 0,
+  });
+  const base = captured({
+    ...report([100]),
+    dashboard_statements: {
+      owner: {
+        deadline_reads: 'sequential',
+        sections: {
+          upcoming: { statements: [row(4)] },
+          summary: { statements: [row(7)] },
+        },
+      },
+    },
+  }, 1);
+  const candidate = captured({
+    ...report([100]),
+    dashboard_statements: {
+      owner: {
+        deadline_reads: 'paired',
+        sections: {
+          deadlines: { statements: [row(99)] },
+          summary: { statements: [row(8)] },
+        },
+        sequential_reference: {
+          upcoming: { statements: [row(2)] },
+        },
+      },
+    },
+  }, 2);
+  const compared = compareReports([base], [candidate], ['owner']).owner.statements;
+  assert.equal(compared.control_upcoming.planning_ms_per_call.base, 4);
+  assert.equal(compared.control_upcoming.planning_ms_per_call.candidate, 2);
+  assert.notEqual(compared.control_upcoming.planning_ms_per_call.candidate, 99);
+  const withoutReference = captured({
+    ...report([100]),
+    dashboard_statements: {
+      owner: {
+        deadline_reads: 'paired',
+        sections: { deadlines: { statements: [row(99)] } },
+      },
+    },
+  }, 3);
+  const missing = compareReports([base], [withoutReference], ['owner']).owner.statements;
+  assert.equal(missing.control_upcoming.planning_ms_per_call.candidate, null);
+});
+
+test('capture provenance recognizes deadline_reads from effective configuration', () => {
+  const base = captured({
+    ...report([100]),
+    provenance: { effective_configuration: { deadline_reads: 'sequential' } },
+  }, 1);
+  const candidate = captured({
+    ...report([100]),
+    provenance: { effective_configuration: { deadline_reads: 'paired' } },
+  }, 2);
+  const result = summarize([base], [candidate], ['owner']);
+  assert.deepEqual(result.captures.deadline_reads, { base: ['sequential'], candidate: ['paired'] });
+});
+
+test('captures with mismatched statement counts are flagged as incompatible', () => {
+  const mismatched = captured({
+    ...report([100]),
+    dashboard_statements: {
+      owner: {
+        total: { expected_per_run: 7, observed_per_run: 8, probe_per_run: 8, counts_match: false },
+        sections: {},
+      },
+    },
+  }, 2);
+  const result = summarize([captured(report([100]), 1)], [mismatched], ['owner']);
+  assert.equal(result.comparable, false);
+  assert.ok(result.incompatibilities.some((problem) => problem.includes('candidate[0] statement mismatch: owner: expected 7 observed 8 probe 8')));
+  assert.deepEqual(result.statement_mismatches.candidate, ['owner: expected 7 observed 8 probe 8']);
+  assert.deepEqual(statementMismatches([report([100])]), []);
 });

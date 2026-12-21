@@ -2,14 +2,19 @@ import { redirect } from "next/navigation";
 
 import type { CustomerApiRequester, CustomerApiResult, CustomerFailure } from "@/lib/api/customer-api";
 import { getMeContext, type MeContext, type MeContextOrganization } from "@/lib/api/me-context";
+import { SESSION_INVALIDATED_REAUTH_PATH } from "@/lib/api/workspace-bootstrap";
 
 type ContextReader = Pick<CustomerApiRequester, "getContext">;
 type SelectionFailure = { failure: CustomerFailure };
 
+function redirectUnauthenticated(code?: string): never {
+  redirect(code === "SESSION_INVALIDATED" ? SESSION_INVALIDATED_REAUTH_PATH : "/login");
+}
+
 async function readContext(request?: ContextReader): Promise<MeContext | undefined> {
   const result = await (request ? request.getContext() : getMeContext());
   if (result.ok) return result.context;
-  if (result.reason === "unauthenticated") redirect("/login");
+  if (result.reason === "unauthenticated") redirectUnauthenticated(result.code);
   if (result.reason === "forbidden") redirect("/no-access");
 }
 
@@ -70,7 +75,7 @@ export async function selectedOwnerRead<T>(
   if (!UUID_PATTERN.test(organization)) return { failure: "forbidden" };
   const result = await read(organization.toLowerCase());
   if (!result.ok) {
-    if (result.failure === "unauthenticated") redirect("/login");
+    if (result.failure === "unauthenticated") redirectUnauthenticated(result.code);
     return { failure: result.failure };
   }
   if (result.organization.role !== "owner") return { failure: "forbidden" };

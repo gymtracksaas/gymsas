@@ -15,11 +15,12 @@ const FIELD =
 export async function PrefilledMembership(props: { organizationId: string; memberId: string; siteId: string; planQ: string; request: CustomerApiRequester; inDialog?: boolean }) {
   const result = await loadPrefilledCreation(props.request, props);
   if (!result.ok) return <MembershipFailure failure={result.failure} message={await membershipRefusalMessage(result.failure, props.organizationId, "create", {}, props.request)} />;
-  const { member, organization, plans } = result;
+  const { member, organization, workspace, plans } = result;
   const selectedMember = { id: member.id, name: memberChoiceLabel(member, organization.sites) };
   const FormWorkspace = props.inDialog ? FormDialogBody : WorkspaceShell;
   return <FormWorkspace
     organization={organization}
+    workspace={workspace}
     trail={[{ label: "Memberships", href: workspaceHref("/dashboard/memberships", props.organizationId) }, { label: "Create membership" }]}
   >
     <section aria-labelledby="create-membership-heading" className="flex flex-col gap-3">

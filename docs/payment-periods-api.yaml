@@ -251,6 +251,9 @@ paths:
         - {in: query, name: state, schema: {$ref: '#/components/schemas/State'}}
         - {in: query, name: dateFrom, schema: {type: string, format: date}}
         - {in: query, name: dateTo, schema: {type: string, format: date}}
+        - {in: query, name: afterId, description: 'Ledger only. Older than this payment. Requires offset zero and no beforeId.', schema: {type: string, format: uuid}}
+        - {in: query, name: beforeId, description: 'Ledger only. Immediately newer payments in descending order. Requires offset zero and no afterId.', schema: {type: string, format: uuid}}
+        - {in: query, name: reversal, description: 'Ledger only. Omit for all payments.', schema: {type: string, enum: [active, reversed]}}
         - {in: query, name: recordedByAuthUserId, schema: {type: string, format: uuid}}
         - {in: query, name: receivedFrom, schema: {type: string, format: date}}
         - {in: query, name: receivedTo, schema: {type: string, format: date}}
@@ -314,6 +317,9 @@ paths:
         - {in: query, name: state, schema: {$ref: '#/components/schemas/State'}}
         - {in: query, name: dateFrom, schema: {type: string, format: date}}
         - {in: query, name: dateTo, schema: {type: string, format: date}}
+        - {in: query, name: afterId, description: 'Ledger only. Older than this payment. Requires offset zero and no beforeId.', schema: {type: string, format: uuid}}
+        - {in: query, name: beforeId, description: 'Ledger only. Immediately newer payments in descending order. Requires offset zero and no afterId.', schema: {type: string, format: uuid}}
+        - {in: query, name: reversal, description: 'Ledger only. Omit for all payments.', schema: {type: string, enum: [active, reversed]}}
         - {in: query, name: recordedByAuthUserId, schema: {type: string, format: uuid}}
         - {in: query, name: receivedFrom, schema: {type: string, format: date}}
         - {in: query, name: receivedTo, schema: {type: string, format: date}}
@@ -473,12 +479,14 @@ components:
         400 invalid input; 401 missing/invalid JWT; 403 no live staff rights;
         404 absent or inaccessible resource; 409 inactive organization or business conflict;
         429 temporarily locked cash code; 503 transient service failure; 500 unexpected failure.
+        A read that checks the credential gate returns the gate's code for 401, 403 and 503.
       headers: *cacheHeaders
       content:
         application/json:
           schema:
             oneOf:
               - {$ref: './customer-domain-api-contract.yaml#/components/schemas/Error'}
+              - {$ref: './customer-domain-api-contract.yaml#/components/schemas/CredentialGateError'}
               - type: object
                 required: [statusCode, error, code, message]
                 additionalProperties: false

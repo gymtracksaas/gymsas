@@ -1071,6 +1071,10 @@ export async function measureMixedConcurrency(context: FinancialContext) {
 
 type WaitSample = { wait_event_type: string; wait_event: string; state: string; query_has_payments: boolean; elapsed_ms: number };
 
+export function isLedgerActivityQuery(query: string): boolean {
+  return /ledger_page|payments/i.test(query);
+}
+
 async function pollRuntimeWait(admin: Admin, timeoutMs = 2_000): Promise<{ pid: number | null; samples: WaitSample[] }> {
   const deadline = performance.now() + timeoutMs;
   const samples: WaitSample[] = [];
@@ -1088,7 +1092,7 @@ async function pollRuntimeWait(admin: Admin, timeoutMs = 2_000): Promise<{ pid: 
         wait_event_type: row.wait_event_type,
         wait_event: row.wait_event,
         state: row.state,
-        query_has_payments: /payments/i.test(row.query),
+        query_has_payments: isLedgerActivityQuery(row.query),
         elapsed_ms: roundMs(Number(row.elapsed_ms)),
       };
       const key = `${sample.wait_event_type}:${sample.wait_event}:${sample.state}`;
@@ -1107,7 +1111,7 @@ async function waitUntilLocked(observer: Admin, timeoutMs = 2_000): Promise<numb
     const [row] = await observer<{ pid: number }[]>`
       SELECT pid FROM pg_stat_activity
       WHERE datname = current_database() AND usename = 'gymtrack_runtime' AND state = 'active'
-        AND wait_event_type = 'Lock' AND query ~* 'payments'
+        AND wait_event_type = 'Lock' AND query ~* 'ledger_page|payments'
       ORDER BY query_start LIMIT 1`;
     if (row) return row.pid;
     await delay(5);

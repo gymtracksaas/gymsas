@@ -179,6 +179,24 @@ describe('staff cash collection with the 4-digit PIN', () => {
       VALUES (${orgA}, ${collector}, ${await newVerifier('4321')})`;
   });
 
+  it('hides the caller PIN and verifier while their credential gate is closed', async () => {
+    const visible = () => harness.database.withIdentity(collector, async (tx) => {
+      const [row] = await tx.execute(sql`
+        SELECT (SELECT count(*)::int FROM private.staff_cash_pins WHERE organization_id = ${orgA}) AS pins,
+          (SELECT count(*)::int FROM private.staff_cash_pin_verifiers WHERE organization_id = ${orgA}) AS verifiers`);
+      return row;
+    });
+    expect(await visible()).toEqual({ pins: 1, verifiers: 1 });
+    await harness.admin`
+      INSERT INTO private.credential_gates(auth_user_id, generation, state, organization_id, issued_at, expires_at, invalid_before)
+      VALUES (${collector}, 1, 'change_required', ${orgA}, now(), now() + interval '72 hours', now())`;
+    try {
+      expect(await visible()).toEqual({ pins: 0, verifiers: 0 });
+    } finally {
+      await harness.admin`DELETE FROM private.credential_gates WHERE auth_user_id = ${collector}`;
+    }
+  });
+
   it('collects without a PIN while the organization toggle is off', async () => {
     const result = await api('collector', orgB)
       .post('/payments')

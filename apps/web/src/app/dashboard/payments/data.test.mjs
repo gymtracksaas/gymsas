@@ -52,6 +52,7 @@ const presentationModules = new Map([
   ["../_components/workspace-shell", "export const WorkspaceShell = ({ children }) => children"],
   ["../_components/dashboard-shell", "export const WorkspaceScopeClear = () => null"],
   ["../../_components/dashboard-shell", "export const WorkspaceScopeClear = () => null"],
+  ["./ledger-shortcuts", "export const LedgerShortcuts = () => null"],
   ["./collector-combobox", "export const LedgerCollectorCombobox = ({ selectedLabel }) => selectedLabel"],
   ["./reverse-dialog", "export const ReversePaymentController = ({ children }) => children; export const ReversePaymentTrigger = () => null"],
   ["./_components/create-staff-form", "export const CreateStaffForm = () => null"],
@@ -492,6 +493,58 @@ test("an owner fetches all three sections with one overview request", async () =
   assert.equal(dispatched("/dashboard-overview").length, 1);
   assert.equal(dispatched("/payments/summary").length, 0);
   assert.equal(dispatched("/membership-deadlines").length, 0);
+});
+
+test("the overview resolves each section as its line arrives before the stream closes", async () => {
+  const encoder = new TextEncoder();
+  const fallback = respond;
+  const streamReady = Promise.withResolvers();
+  const nextTurn = () => new Promise((resolve) => setImmediate(resolve));
+  let controller;
+  respond = ({ url }) => {
+    if (!url.endsWith("/dashboard-overview")) return fallback({ url });
+    return new Response(new ReadableStream({
+      start(stream) {
+        controller = stream;
+        streamReady.resolve();
+      },
+    }), { headers: { "content-type": "application/x-ndjson" } });
+  };
+  const result = loadDashboardOverview(ORGANIZATION_ID, id(10), { showDeadlines: true, showCash: true });
+  await streamReady.promise;
+  let opened;
+  let upcoming;
+  let expired;
+  let summary;
+  void result.workspace.then((value) => { opened = value; });
+  void result.upcoming.then((value) => { upcoming = value; });
+  void result.expired.then((value) => { expired = value; });
+  void result.summary.then((value) => { summary = value; });
+  try {
+    controller.enqueue(encoder.encode(JSON.stringify({
+      workspace: { user: { id: id(10), email: "staff@example.test" }, organization: currentOrganization, organizationCount: 1, platformAdmin: false },
+    }) + "\n"));
+    await nextTurn();
+    assert.equal(opened?.ok, true);
+    assert.equal(opened?.data.organization.id, ORGANIZATION_ID);
+
+    controller.enqueue(encoder.encode(JSON.stringify({ upcoming: { items: [], hasMore: false } }) + "\n"));
+    await nextTurn();
+    assert.deepEqual(upcoming?.items, []);
+    assert.equal(summary, undefined, "the summary stays pending while its line has not arrived");
+
+    controller.enqueue(encoder.encode(JSON.stringify({ expired: { items: [], hasMore: false } }) + "\n"));
+    await nextTurn();
+    assert.deepEqual(expired?.items, []);
+    assert.equal(summary, undefined);
+
+    controller.enqueue(encoder.encode(JSON.stringify({ summary: summaryPayload() }) + "\n"));
+    await nextTurn();
+    assert.equal(summary?.today.netAmountMinor, "30000");
+    assert.equal(dispatched("/dashboard-overview").length, 1);
+  } finally {
+    controller.close();
+  }
 });
 
 test("the overview stream supplies the selected workspace before sections are decided", async () => {

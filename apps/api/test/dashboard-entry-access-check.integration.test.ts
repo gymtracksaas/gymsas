@@ -61,9 +61,9 @@ async function fingerprint(token: string, organizationId = atlas): Promise<strin
   return response.body.accessFingerprint as string;
 }
 
-async function recordOperations<T>(work: () => PromiseLike<T>): Promise<{ result: T; operations: DatabaseOperationName[] }> {
+async function recordOperations<T>(work: () => PromiseLike<T>): Promise<{ result: T; operations: string[] }> {
   const previous = getActiveTelemetryRuntime();
-  const operations: DatabaseOperationName[] = [];
+  const operations: string[] = [];
   setActiveTelemetryRuntime({
     reportUnexpectedError: () => undefined,
     async traceDatabaseOperation(operation, run) {
@@ -211,6 +211,22 @@ describe('GET /dashboard-overview?entry=login', () => {
       await harness!.admin`UPDATE app.staff_memberships SET revoked_at = NULL WHERE id = ${managerMembership}`;
     }
     await authorized('manager', '/dashboard-overview', atlas).expect(200);
+  });
+
+  it('reuses the lightweight request, workspace and section timing operations', async () => {
+    const { result, operations } = await recordOperations(() =>
+      authorized('owner', '/dashboard-overview', atlas).expect(200));
+    expect(Object.keys(lines(result.text)[0]!)).toEqual(['workspace']);
+    expect(operations).toEqual(expect.arrayContaining([
+      'identity_read',
+      'customer_workspace',
+      'dashboard_upcoming',
+      'dashboard_expired',
+      'dashboard_cash_summary',
+    ]));
+    expect(operations.filter((operation) => operation === 'customer_workspace')).toHaveLength(1);
+    expect(operations.indexOf('customer_workspace')).toBeLessThan(operations.indexOf('dashboard_upcoming'));
+    expect(operations).not.toContain('dashboard_deadlines_pair');
   });
 
   it('keeps refusing a foreign organization on the explicit path', async () => {

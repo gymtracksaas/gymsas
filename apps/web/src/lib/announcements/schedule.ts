@@ -18,21 +18,3 @@ export function nextAnnouncementRefreshAt({
   const pollAt = synced.at + ANNOUNCEMENT_POLL_INTERVAL_MS;
   return expiresAt === null ? pollAt : Math.min(pollAt, expiresAt);
 }
-
-export function createAnnouncementRead<T>() {
-  let pending: Promise<T> | undefined;
-
-  return {
-    reset() {
-      pending = undefined;
-    },
-    read(load: () => Promise<T>) {
-      if (pending) return pending;
-      const request = load().finally(() => {
-        if (pending === request) pending = undefined;
-      });
-      pending = request;
-      return request;
-    },
-  };
-}

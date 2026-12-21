@@ -1,4 +1,4 @@
-import { Injectable, UnauthorizedException } from '@nestjs/common';
+import { Injectable, ServiceUnavailableException, UnauthorizedException } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { createRemoteJWKSet, customFetch, errors, jwtVerify, type FetchImplementation } from 'jose';
 import type { JWTPayload } from 'jose';
@@ -27,8 +27,18 @@ function expectedIssuer(supabaseUrl: string): string {
 class JwksUnavailable extends Error {}
 
 export class VerificationFailure extends UnauthorizedException {
-  constructor(readonly category: 'expired_token' | 'invalid_token' | 'jwks_unavailable' | 'verification_unavailable') {
+  constructor(readonly category: 'expired_token' | 'invalid_token') {
     super('Not authenticated');
+  }
+}
+
+export class VerificationUnavailable extends ServiceUnavailableException {
+  constructor(readonly category: 'jwks_unavailable' | 'verification_unavailable') {
+    super({
+      statusCode: 503,
+      code: 'AUTH_SERVICE_UNAVAILABLE',
+      message: 'Authentication service is unavailable',
+    });
   }
 }
 
@@ -69,14 +79,14 @@ export class SupabaseJwtService {
   async verify(token: string): Promise<AuthenticatedUser> {
     const supabaseUrl = this.configService.get<string>('SUPABASE_URL');
     if (!supabaseUrl) {
-      throw new VerificationFailure('verification_unavailable');
+      throw new VerificationUnavailable('verification_unavailable');
     }
 
     let jwksUrl: URL;
     try {
       jwksUrl = buildJwksUrl(supabaseUrl);
     } catch {
-      throw new VerificationFailure('verification_unavailable');
+      throw new VerificationUnavailable('verification_unavailable');
     }
 
     if (!this.jwks) {
@@ -95,9 +105,12 @@ export class SupabaseJwtService {
     } catch (error) {
       if (error instanceof errors.JWTExpired) throw new VerificationFailure('expired_token');
       if (error instanceof JwksUnavailable || error instanceof errors.JWKSTimeout || error instanceof errors.JWKSInvalid) {
-        throw new VerificationFailure('jwks_unavailable');
+        throw new VerificationUnavailable('jwks_unavailable');
       }
-      throw new VerificationFailure(error instanceof errors.JOSEError ? 'invalid_token' : 'verification_unavailable');
+      if (error instanceof errors.JOSEError) {
+        throw new VerificationFailure('invalid_token');
+      }
+      throw new VerificationUnavailable('verification_unavailable');
     } finally {
       recordRequestMetric('auth_jwt_ms', performance.now() - startedAt);
     }

@@ -11,18 +11,18 @@ import {
   Res,
   Optional,
   ServiceUnavailableException,
-  UseGuards,
 } from '@nestjs/common';
 import type { Request, Response } from 'express';
 import { CredentialGateExempt, CredentialGateInTransaction } from '../auth/auth.module.js';
+import { CredentialGateService } from '../auth/credential-gate.service.js';
 import { CurrentUser } from '../auth/current-user.decorator.js';
 import type { AuthenticatedUser } from '../auth/auth-user.js';
 import { CustomerDomainHttp, organizationHeader, uuid } from '../customer-domain/index.js';
 import { boundedRead } from '../database/read-budget.js';
+import { PlatformAdminDenied, PlatformAdminService } from '../platform-admin/platform-admin.service.js';
 import { StaffReadService } from './staff-read.service.js';
 import { StaffWriteService } from './staff-write.service.js';
 import { staffQuery } from './staff-scope.js';
-import { PlatformAdminGuard } from '../platform-admin/platform-admin.guard.js';
 import { StaffCredentialReissueService } from '../credentials/staff-credential-reissue.service.js';
 
 /**
@@ -41,17 +41,31 @@ export class StaffController {
     private readonly writes: StaffWriteService,
     @Optional()
     private readonly credentialReissue?: StaffCredentialReissueService,
+    @Optional()
+    private readonly credentialGate?: CredentialGateService,
+    @Optional()
+    private readonly platformAdmins?: PlatformAdminService,
   ) {}
 
+  @CredentialGateInTransaction()
   @Post('operations/:operationId/credential/reissue')
-  @UseGuards(PlatformAdminGuard)
   @HttpCode(HttpStatus.OK)
-  reissueCredential(
+  async reissueCredential(
     @CurrentUser() user: AuthenticatedUser,
     @Param('operationId') rawOperationId: unknown,
   ) {
-    if (!this.credentialReissue) throw new ServiceUnavailableException();
-    return this.credentialReissue.reissue(user, uuid(rawOperationId));
+    if (!this.credentialReissue) {
+      if (this.credentialGate && this.platformAdmins) {
+        const platformAdmins = this.platformAdmins;
+        await this.credentialGate.withAllowedIdentityRead(user, async (tx) => {
+          if (!(await platformAdmins.isEligible(tx, user.id))) {
+            throw new PlatformAdminDenied();
+          }
+        });
+      }
+      throw new ServiceUnavailableException();
+    }
+    return this.credentialReissue.reissue(user, rawOperationId);
   }
 
   @CredentialGateInTransaction()

@@ -3,7 +3,7 @@ import type { INestApplication } from '@nestjs/common';
 import { vi } from 'vitest';
 import { ConfigService } from '@nestjs/config';
 import { InMemoryLogRecordExporter } from '@opentelemetry/sdk-logs';
-import { InMemorySpanExporter } from '@opentelemetry/sdk-trace-node';
+import { InMemorySpanExporter } from '@opentelemetry/sdk-trace';
 import { AggregationTemporality, InMemoryMetricExporter } from '@opentelemetry/sdk-metrics';
 import { CredentialGateService } from '../src/auth/credential-gate.service.js';
 import { readTelemetrySettings } from '../src/telemetry/telemetry.config.js';
@@ -82,7 +82,9 @@ describe('staff roles list credential parity', () => {
       const guarded = await api('owner', 'invalid').get('/staff-roles/not-a-uuid?bad=1');
       const list = await api('owner', 'invalid').get('/staff-roles?bad=1');
       expect(guarded.status).toBe(403);
+      expect(guarded.body).toMatchObject({ code: 'FORBIDDEN' });
       expect(list.status).toBe(guarded.status);
+      expect(list.body).toMatchObject({ code: 'FORBIDDEN' });
       expect(list.body).toEqual(guarded.body);
       expect(list.headers['cache-control']).toBe(guarded.headers['cache-control']);
     } finally {

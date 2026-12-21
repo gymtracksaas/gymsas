@@ -1,16 +1,13 @@
 "use client";
 
-import type { PostHog } from "posthog-js";
 import { telemetryConfig } from "./config.ts";
 import { parseProductEvent, type ProductEvent } from "./policy.ts";
 import { currentSessionRevision } from "../auth/session-revision.ts";
 
+const POSTHOG_CAPTURE_URL = "https://eu.i.posthog.com/i/v0/e/";
 const CONSENT_KEY = "gymtrack.analytics-permission.v1";
-const SDK_CONSENT_KEY = "gymtrack.analytics-sdk-permission.v1";
 const AUTH_STORAGE_KEY = /^sb-.+-auth-token$/;
 const CHANGE_EVENT = "gymtrack:analytics-permission";
-let client: PostHog | null = null;
-let loading: Promise<void> | null = null;
 let scope: string | null = null;
 let generation = 0;
 let anonymousId: string | null = null;
@@ -60,7 +57,6 @@ export function subscribePermission(listener: () => void) {
   } catch {}
   const changed = (event: Event) => {
     if (event instanceof StorageEvent) {
-      if (event.key === SDK_CONSENT_KEY) return;
       if (event.key === CONSENT_KEY && event.oldValue !== event.newValue) stopAnalytics();
       if (event.key !== CONSENT_KEY) {
         const isClear = event.key === null;
@@ -98,12 +94,6 @@ function teardownTransport() {
   transportController?.abort();
   transportController = null;
   anonymousId = null;
-  const previous = client;
-  client = null;
-  try {
-    previous?.opt_out_capturing();
-    void previous?.shutdown().catch(() => {});
-  } catch {}
 }
 
 function stopAnalytics() {
@@ -132,98 +122,45 @@ function allowed() {
     !navigator.doNotTrack?.includes("1") && !("globalPrivacyControl" in navigator && navigator.globalPrivacyControl);
 }
 
-async function start() {
-  if (!allowed()) return;
-  if (!client) {
-    loading ??= import("posthog-js/no-external").then(({ PostHog }) => {
-      if (!allowed()) return;
-      const key = process.env.NEXT_PUBLIC_POSTHOG_KEY;
-      if (!key) return;
-      const instance = new PostHog();
-      instance.init(key, {
-        defaults: "2026-05-30",
-        api_host: "https://eu.i.posthog.com",
-        persistence: "memory",
-        disable_persistence: true,
-        consent_persistence_name: SDK_CONSENT_KEY,
-        save_referrer: false,
-        save_campaign_params: false,
-        person_profiles: "never",
-        autocapture: false,
-        capture_pageview: false,
-        capture_pageleave: false,
-        capture_dead_clicks: false,
-        rageclick: false,
-        capture_exceptions: false,
-        capture_heatmaps: false,
-        capture_performance: false,
-        disable_session_recording: true,
-        disable_surveys: true,
-        disable_external_dependency_loading: true,
-        advanced_disable_flags: true,
-        advanced_disable_feature_flags: true,
-        advanced_disable_toolbar_metrics: true,
-        opt_out_capturing_by_default: true,
-        opt_out_useragent_filter: process.env.NODE_ENV === "test",
-        request_batching: false,
-        disable_beacon: true,
-        ip: false,
-        before_send: (event) => {
-          if (!allowed() || !anonymousId) return null;
-          const parsed = parseProductEvent(event.event, event.properties);
-          if (!parsed) return null;
-          const { event: name, ...properties } = parsed;
-          const config = telemetryConfig();
-          return {
-            uuid: event.uuid,
-            event: name,
-            properties: {
-              ...properties,
-              token: key,
-              distinct_id: anonymousId,
-              $process_person_profile: false,
-              $geoip_disable: true,
-              schema_version: 1,
-              environment: config.environment,
-              release: config.release,
-            },
-          };
-        },
-      });
-      client = instance;
-    }).finally(() => { loading = null; });
-    await loading;
-  }
-  if (allowed() && client && !anonymousId) {
-    const controller = new AbortController();
-    transportController = controller;
-    const epoch = generation;
-    const fetchOptions = {
-      cache: "no-store" as const,
-      get signal() {
-        if (!allowed() || epoch !== generation) controller.abort();
-        return controller.signal;
-      },
-      referrerPolicy: "no-referrer" as const,
-      keepalive: false,
-    };
-    client.set_config({ fetch_options: fetchOptions });
-    anonymousId = crypto.randomUUID();
-    client.opt_in_capturing({ captureEventName: false });
-  }
-}
-
 export function analyticsEpoch(): number {
   allowed();
   return generation;
 }
 
 export function captureProductEvent(event: ProductEvent, epoch: number = generation) {
-  if (epoch !== generation) return;
-  void start().then(() => {
-    if (!allowed() || epoch !== generation || !client) return;
-    const { event: name, ...properties } = event;
-    client.capture(name, properties);
+  if (epoch !== generation || !allowed()) return;
+  const key = process.env.NEXT_PUBLIC_POSTHOG_KEY;
+  if (!key) return;
+  const parsed = parseProductEvent(event.event, event);
+  if (!parsed) return;
+  if (!transportController || transportController.signal.aborted) {
+    transportController = new AbortController();
+  }
+  if (!anonymousId) {
+    anonymousId = crypto.randomUUID();
+  }
+  const config = telemetryConfig();
+  const { event: name, ...properties } = parsed;
+  void fetch(POSTHOG_CAPTURE_URL, {
+    method: "POST",
+    cache: "no-store",
+    referrerPolicy: "no-referrer",
+    keepalive: false,
+    signal: transportController.signal,
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({
+      token: key,
+      event: name,
+      distinct_id: anonymousId,
+      properties: {
+        ...properties,
+        $process_person_profile: false,
+        $geoip_disable: true,
+        schema_version: 1,
+        environment: config.environment,
+        release: config.release,
+      },
+    }),
   }).catch(() => {});
 }
 

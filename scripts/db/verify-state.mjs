@@ -9,7 +9,7 @@ import { describeError } from './redact.mjs';
 
 const migrations = new URL('../../supabase/migrations/', import.meta.url);
 export const businessTables = ['organizations', 'site_assignments', 'sites', 'staff_memberships'];
-export const inspectedBusinessTables = ['announcement_sites', 'announcements', 'customers', 'membership_periods', 'membership_plans', 'memberships', 'organization_cash_settings', 'payment_reversals', 'payments', 'period_settlements', 'staff_roles', 'staff_role_permissions', ...businessTables].sort((a, b) => a.localeCompare(b));
+export const inspectedBusinessTables = ['announcement_sites', 'announcements', 'customers', 'dashboard_cash_collectors', 'dashboard_cash_daily', 'dashboard_cash_site_state', 'membership_periods', 'membership_plans', 'memberships', 'organization_cash_settings', 'payment_reversals', 'payments', 'period_settlements', 'staff_roles', 'staff_role_permissions', ...businessTables].sort((a, b) => a.localeCompare(b));
 export const expectedPolicies = JSON.parse(readFileSync(new URL('./context-policies.json', import.meta.url), 'utf8'));
 export const expectedBusinessCatalog = JSON.parse(readFileSync(new URL('./business-catalog.json', import.meta.url), 'utf8'));
 // Operator-supplied authorized read-only DEV audit captured 2026-10-01.
@@ -363,7 +363,7 @@ export async function inspectCatalog(tx, creatorContract = 'dev') {
       const [realtimeAuthSchema] = await tx`SELECT EXISTS(SELECT 1 FROM pg_namespace WHERE nspname='realtime_auth') AS present`;
       const policies = await tx`SELECT tablename, policyname, permissive, roles, cmd, qual, with_check
         FROM pg_policies WHERE schemaname IN ('public','app_private','app')
-        AND tablename = ANY(${tx.array(inspectedBusinessTables)}::text[]) ORDER BY tablename, policyname`;
+        AND tablename = ANY(${inspectedBusinessTables}::text[]) ORDER BY tablename, policyname`;
       // Grant checks follow the canonical table location derived from live
       // migration history (public -> app_private -> app). The schema and
       // qualified relation names below are bound values chosen from internal
@@ -401,32 +401,32 @@ export async function inspectCatalog(tx, creatorContract = 'dev') {
       const businessTableRows = await tx`SELECT c.relname AS name, n.nspname AS schema,
         pg_get_userbyid(c.relowner) AS owner, c.relrowsecurity AS rls, c.relforcerowsecurity AS force_rls
         FROM pg_class c JOIN pg_namespace n ON n.oid=c.relnamespace
-        WHERE n.nspname IN ('public','app','app_private') AND c.relname = ANY(${tx.array(inspectedBusinessTables)}::text[])
+        WHERE n.nspname IN ('public','app','app_private') AND c.relname = ANY(${inspectedBusinessTables}::text[])
         AND c.relkind IN ('r','p') ORDER BY c.relname`;
       const invalidConstraints = await tx`SELECT conname FROM pg_constraint
         WHERE conrelid IN (SELECT c.oid FROM pg_class c JOIN pg_namespace n ON n.oid=c.relnamespace
-          WHERE n.nspname='app' AND c.relname = ANY(${tx.array(inspectedBusinessTables)}::text[])) AND NOT convalidated`;
+          WHERE n.nspname='app' AND c.relname = ANY(${inspectedBusinessTables}::text[])) AND NOT convalidated`;
       const invalidIndexes = await tx`SELECT indexrelid FROM pg_index
         WHERE indrelid IN (SELECT c.oid FROM pg_class c JOIN pg_namespace n ON n.oid=c.relnamespace
-          WHERE n.nspname='app' AND c.relname = ANY(${tx.array(inspectedBusinessTables)}::text[])) AND (NOT indisvalid OR NOT indisready)`;
+          WHERE n.nspname='app' AND c.relname = ANY(${inspectedBusinessTables}::text[])) AND (NOT indisvalid OR NOT indisready)`;
       const businessCatalog = {
         columns: await tx`SELECT c.relname AS name, a.attnum AS position, a.attname AS column,
           format_type(a.atttypid,a.atttypmod) AS type, a.attnotnull AS required,
           pg_get_expr(d.adbin,d.adrelid) AS default FROM pg_attribute a
           JOIN pg_class c ON c.oid=a.attrelid JOIN pg_namespace n ON n.oid=c.relnamespace
           LEFT JOIN pg_attrdef d ON d.adrelid=a.attrelid AND d.adnum=a.attnum
-          WHERE n.nspname='app' AND c.relname = ANY(${tx.array(inspectedBusinessTables)}::text[])
+          WHERE n.nspname='app' AND c.relname = ANY(${inspectedBusinessTables}::text[])
           AND a.attnum>0 AND NOT a.attisdropped ORDER BY c.relname,a.attnum`,
         constraints: await tx`SELECT c.relname AS name, p.conname AS constraint_name,
           pg_get_constraintdef(p.oid) AS definition FROM pg_constraint p
           JOIN pg_class c ON c.oid=p.conrelid JOIN pg_namespace n ON n.oid=c.relnamespace
-          WHERE n.nspname='app' AND c.relname = ANY(${tx.array(inspectedBusinessTables)}::text[])
+          WHERE n.nspname='app' AND c.relname = ANY(${inspectedBusinessTables}::text[])
           ORDER BY c.relname,p.conname`,
         indexes: await tx`SELECT c.relname AS name, i.relname AS index_name,
           pg_get_indexdef(p.indexrelid) AS definition FROM pg_index p
           JOIN pg_class c ON c.oid=p.indrelid JOIN pg_class i ON i.oid=p.indexrelid
           JOIN pg_namespace n ON n.oid=c.relnamespace
-          WHERE n.nspname='app' AND c.relname = ANY(${tx.array(inspectedBusinessTables)}::text[])
+          WHERE n.nspname='app' AND c.relname = ANY(${inspectedBusinessTables}::text[])
           ORDER BY c.relname,i.relname`,
       };
       const adminCatalog = {
@@ -520,7 +520,7 @@ export async function inspectCatalog(tx, creatorContract = 'dev') {
             WHERE a.attrelid=c.oid AND a.attnum>0 AND NOT a.attisdropped
             AND has_column_privilege('gymtrack_runtime',c.oid,a.attnum,'UPDATE')), ARRAY[]::text[]) AS "updateColumns"
           FROM pg_class c JOIN pg_namespace n ON n.oid=c.relnamespace
-          WHERE n.nspname='app' AND c.relname = ANY(${tx.array(inspectedBusinessTables)}::text[]) ORDER BY c.relname`;
+          WHERE n.nspname='app' AND c.relname = ANY(${inspectedBusinessTables}::text[]) ORDER BY c.relname`;
         extras.runtimePrivatePrivileges = await tx`SELECT c.relname AS name,
           has_table_privilege('gymtrack_runtime',c.oid,'SELECT') AS select,
           has_table_privilege('gymtrack_runtime',c.oid,'INSERT') AS insert,
@@ -637,16 +637,10 @@ export async function inspectCatalog(tx, creatorContract = 'dev') {
             AND p.pronargs = 2 AND p.pronargdefaults = 0
             AND p.prorettype = 'boolean'::regtype AND p.prosecdef
             AND COALESCE(p.proconfig, ARRAY[]::text[]) = ARRAY['search_path=pg_catalog'])
-          AND NOT (${history.some(row => row.version === '20261218231509')}
-            AND p.proname = 'cash_summary_rows'
-            AND pg_get_function_identity_arguments(p.oid) = 'p_organization_id uuid, p_site_ids uuid[]'
+          AND NOT (${history.some(row => row.version === '20261219115146')}
+            AND p.proname = 'payment_ledger_first_page'
+            AND pg_get_function_identity_arguments(p.oid) = 'p_organization_id uuid, p_limit integer'
             AND p.pronargs = 2 AND p.pronargdefaults = 0 AND p.proretset
-            AND p.prorettype = 'record'::regtype AND NOT p.prosecdef AND p.provolatile = 's'
-            AND COALESCE(p.proconfig, ARRAY[]::text[]) = ARRAY['search_path=pg_catalog','plan_cache_mode=force_generic_plan'])
-          AND NOT (${history.some(row => row.version === '20261218232456')}
-            AND p.proname = 'dashboard_deadline_rows'
-            AND pg_get_function_identity_arguments(p.oid) = 'p_organization_id uuid, p_site_ids uuid[], p_expired boolean'
-            AND p.pronargs = 3 AND p.pronargdefaults = 0 AND p.proretset
             AND p.prorettype = 'record'::regtype AND NOT p.prosecdef AND p.provolatile = 's'
             AND COALESCE(p.proconfig, ARRAY[]::text[]) = ARRAY['search_path=pg_catalog','plan_cache_mode=force_generic_plan'])
           AND NOT (${history.some(row => row.version === '20261217150000')}
@@ -666,6 +660,23 @@ export async function inspectCatalog(tx, creatorContract = 'dev') {
             AND p.pronargs = 0 AND p.prorettype = 'trigger'::regtype
             AND p.prosecdef
             AND COALESCE(p.proconfig, ARRAY[]::text[]) = ARRAY['search_path=pg_catalog'])
+          AND NOT (${history.some(row => row.version === '20261219090000')}
+            AND p.proname IN (
+              'dashboard_cash_apply_payment',
+              'dashboard_cash_apply_reversal',
+              'dashboard_cash_initialize_site',
+              'dashboard_cash_rebuild_site_timezone'
+            )
+            AND pg_get_function_identity_arguments(p.oid) = ''
+            AND p.pronargs = 0 AND p.prorettype = 'trigger'::regtype
+            AND p.prosecdef
+            AND COALESCE(p.proconfig, ARRAY[]::text[]) = ARRAY['search_path=pg_catalog'])
+          AND NOT (${history.some(row => row.version === '20261219090000')}
+            AND p.proname = 'rebuild_dashboard_cash_site'
+            AND pg_get_function_identity_arguments(p.oid) = 'p_organization_id uuid, p_site_id uuid'
+            AND p.pronargs = 2 AND p.prorettype = 'void'::regtype
+            AND p.prosecdef
+            AND COALESCE(p.proconfig, ARRAY[]::text[]) = ARRAY['search_path=pg_catalog'])
           AND NOT (${history.some(row => row.version === '20261023020001')}
             AND p.proname = 'lock_staff_credential_operation_reference'
             AND p.pronargs = 0 AND p.prorettype = 'trigger'::regtype
@@ -681,7 +692,7 @@ export async function inspectCatalog(tx, creatorContract = 'dev') {
         const dangerousPrivileges = tablePrivileges.replace('SELECT,INSERT,UPDATE,DELETE,', '');
         extras.dangerousBusinessGrants = await tx`SELECT c.relname FROM pg_class c
           JOIN pg_namespace n ON n.oid=c.relnamespace
-          WHERE n.nspname='app' AND c.relname = ANY(${tx.array(inspectedBusinessTables)}::text[])
+          WHERE n.nspname='app' AND c.relname = ANY(${inspectedBusinessTables}::text[])
           AND (has_table_privilege('gymtrack_runtime',c.oid,${dangerousPrivileges})
             OR has_any_column_privilege('gymtrack_runtime',c.oid,'REFERENCES'))`;
         extras.runtimeGrants = await tx`SELECT c.relname AS name,
@@ -689,10 +700,10 @@ export async function inspectCatalog(tx, creatorContract = 'dev') {
           (has_table_privilege('gymtrack_runtime',c.oid,${writePrivileges}) OR
            has_any_column_privilege('gymtrack_runtime',c.oid,'INSERT,UPDATE,REFERENCES')) AS writes
           FROM pg_class c JOIN pg_namespace n ON n.oid=c.relnamespace
-          WHERE n.nspname='app' AND c.relname = ANY(${tx.array(inspectedBusinessTables)}::text[]) ORDER BY c.relname`;
+          WHERE n.nspname='app' AND c.relname = ANY(${inspectedBusinessTables}::text[]) ORDER BY c.relname`;
         extras.extraRuntimeGrants = await tx`SELECT c.relname FROM pg_class c JOIN pg_namespace n ON n.oid=c.relnamespace
           WHERE n.nspname IN ('app','app_private') AND c.relkind IN ('r','p','S','v','m')
-          AND c.relname <> ALL(${tx.array(inspectedBusinessTables)}::text[]) AND
+          AND c.relname <> ALL(${inspectedBusinessTables}::text[]) AND
           CASE WHEN c.relkind='S' THEN has_sequence_privilege('gymtrack_runtime',c.oid,'USAGE,SELECT,UPDATE')
           ELSE has_table_privilege('gymtrack_runtime',c.oid,${tablePrivileges}) END
           UNION ALL SELECT p.proname FROM pg_proc p JOIN pg_namespace n ON n.oid=p.pronamespace
@@ -700,18 +711,18 @@ export async function inspectCatalog(tx, creatorContract = 'dev') {
         extras.broadBusinessGrants = await tx`SELECT c.relname, a.privilege_type FROM pg_class c
           JOIN pg_namespace n ON n.oid=c.relnamespace
           CROSS JOIN LATERAL aclexplode(COALESCE(c.relacl,acldefault('r',c.relowner))) a
-          WHERE n.nspname='app' AND c.relname = ANY(${tx.array(inspectedBusinessTables)}::text[]) AND (a.grantee=0 OR a.grantee IN
+          WHERE n.nspname='app' AND c.relname = ANY(${inspectedBusinessTables}::text[]) AND (a.grantee=0 OR a.grantee IN
             (SELECT oid FROM pg_roles WHERE rolname IN ('anon','authenticated','service_role')))
           UNION ALL SELECT c.relname, a.privilege_type FROM pg_attribute at JOIN pg_class c ON c.oid=at.attrelid
           JOIN pg_namespace n ON n.oid=c.relnamespace CROSS JOIN LATERAL aclexplode(at.attacl) a
-          WHERE n.nspname='app' AND c.relname = ANY(${tx.array(inspectedBusinessTables)}::text[]) AND (a.grantee=0 OR a.grantee IN
+          WHERE n.nspname='app' AND c.relname = ANY(${inspectedBusinessTables}::text[]) AND (a.grantee=0 OR a.grantee IN
             (SELECT oid FROM pg_roles WHERE rolname IN ('anon','authenticated','service_role')))`;
         extras.businessEffectiveGrants = await tx`SELECT r.rolname, c.relname AS name,
           (has_table_privilege(r.oid,c.oid,${tablePrivileges}) OR
            has_any_column_privilege(r.oid,c.oid,'SELECT,INSERT,UPDATE,REFERENCES')) AS allowed
           FROM pg_roles r CROSS JOIN pg_class c JOIN pg_namespace n ON n.oid=c.relnamespace
           WHERE r.rolname IN ('anon','authenticated','service_role') AND n.nspname='app'
-          AND c.relname = ANY(${tx.array(inspectedBusinessTables)}::text[]) ORDER BY r.rolname, c.relname`;
+          AND c.relname = ANY(${inspectedBusinessTables}::text[]) ORDER BY r.rolname, c.relname`;
         extras.privateGrants = await tx`SELECT a.privilege_type FROM pg_namespace n
           CROSS JOIN LATERAL aclexplode(COALESCE(n.nspacl,acldefault('n',n.nspowner))) a
           WHERE n.nspname='app_private' AND (a.grantee=0 OR a.grantee IN
@@ -786,7 +797,7 @@ export async function inspectCatalog(tx, creatorContract = 'dev') {
 
 async function inspect(target) {
   const require = createRequire(new URL('../../apps/api/package.json', import.meta.url));
-  const postgres = require('postgres');
+  const postgres = require('postgres').default ?? require('postgres');
   const sql = postgres(process.env.MIGRATION_DATABASE_URL, {
     ssl: 'require', prepare: false, max: 1, connect_timeout: 15, idle_timeout: 5, onnotice: () => {},
   });

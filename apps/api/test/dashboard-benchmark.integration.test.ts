@@ -1,16 +1,35 @@
+import { createHash } from 'node:crypto';
+
 import { sql } from 'drizzle-orm';
 import { PgDialect } from 'drizzle-orm/pg-core';
 import { PostgresJsTransaction } from 'drizzle-orm/postgres-js';
 import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
 
 import { CredentialGateService } from '../src/auth/credential-gate.service.js';
+import { RbacRolloutState } from '../src/authorization/rbac-rollout.js';
 import { FinancialReadService } from '../src/payments/financial-read.service.js';
 import { MembershipDeadlinesService } from '../src/membership-deadlines/membership-deadlines.service.js';
+import { classifyUnexpectedException } from '../src/telemetry/telemetry.errors.js';
 import { boundaries, modelOracle } from './performance/dashboard-calendar.js';
 import { datasetFacts } from './performance/dashboard-dataset.js';
 import { compareSummary, loadSummaryOracle } from './performance/dashboard-oracle.js';
-import { inspectDashboard, seedDashboardActors, type ServiceFactories } from './performance/dashboard-scenarios.js';
-import { authorizationEvents, profileEvents, seedTinyPayments, siteClockVerdict, type ClockVerdict } from './performance/perf-seed.js';
+import {
+  inspectDashboard,
+  inspectDashboardEntry,
+  seedDashboardActors,
+  summarizeObservations,
+  type ServiceFactories,
+} from './performance/dashboard-scenarios.js';
+import { isLedgerActivityQuery } from './performance/ledger-benchmark.js';
+import {
+  authorizationEvents,
+  profileEvents,
+  rebuildDashboardCashProjection,
+  seedPayments,
+  seedTinyPayments,
+  siteClockVerdict,
+  type ClockVerdict,
+} from './performance/perf-seed.js';
 import {
   customerFixture,
   id,
@@ -36,9 +55,9 @@ class FaultyDeadlines extends MembershipDeadlinesService {
 class FaultyFinancial extends FinancialReadService {
   static hook: ((tx: Tx) => Promise<unknown>) | undefined;
 
-  override async readSummary(...args: Parameters<FinancialReadService['readSummary']>) {
+  override async readDashboardCashSummary(...args: Parameters<FinancialReadService['readDashboardCashSummary']>) {
     if (FaultyFinancial.hook) await FaultyFinancial.hook(args[0]);
-    return super.readSummary(...args);
+    return super.readDashboardCashSummary(...args);
   }
 }
 
@@ -48,21 +67,19 @@ const faulty: ServiceFactories = {
 };
 
 const statementTimeout = (tx: Tx) => tx.execute(sql`SET LOCAL statement_timeout = '40ms'`).then(() => tx.execute(sql`SELECT pg_sleep(2)`));
-const lockTimeout = (tx: Tx) => tx.execute(sql`SET LOCAL lock_timeout = '40ms'`).then(() => tx.execute(sql`SELECT count(*) FROM perf_lock_probe`));
-const lockUnavailable = (tx: Tx) => tx.execute(sql`LOCK TABLE public.perf_lock_probe IN ACCESS SHARE MODE NOWAIT`);
+const lockTimeout = (tx: Tx) => tx.execute(sql`SET LOCAL lock_timeout = '40ms'`).then(() => tx.execute(sql`SELECT count(*) FROM app.dashboard_cash_daily`));
+const lockUnavailable = (tx: Tx) => tx.execute(sql`LOCK TABLE app.dashboard_cash_daily IN ACCESS SHARE MODE NOWAIT`);
 
 let harness: CustomerPostgresHarness;
 let clock: ClockVerdict = { safe: true };
 
 beforeAll(async () => {
-  harness = await startCustomerPostgres({ isolation: 'template', runtimeConnections: 4 });
+  harness = await startCustomerPostgres({ isolation: 'template', runtimeConnections: 4, observer: true });
   clock = await siteClockVerdict(harness.admin);
-  await harness.admin`CREATE TABLE public.perf_lock_probe(id int PRIMARY KEY)`;
-  await harness.admin`INSERT INTO public.perf_lock_probe VALUES (1)`;
-  await harness.admin`GRANT SELECT, UPDATE ON public.perf_lock_probe TO gymtrack_runtime`;
-  await harness.admin`ALTER ROLE gymtrack_runtime SET search_path = public, app`;
-  await seedTinyPayments(harness.admin, false);
-  await seedDashboardActors(harness.admin, new Date(), false);
+  const seededAt = new Date();
+  await seedTinyPayments(harness.admin, seededAt, false);
+  await seedDashboardActors(harness.admin, seededAt, false);
+  await rebuildDashboardCashProjection(harness.admin);
 }, 60_000);
 
 afterAll(async () => {
@@ -86,7 +103,7 @@ async function holdLock() {
   let locked: () => void = () => undefined;
   const ready = new Promise<void>((resolve) => { locked = resolve; });
   const holder = harness.admin.begin(async (tx) => {
-    await tx.unsafe('LOCK TABLE public.perf_lock_probe IN ACCESS EXCLUSIVE MODE');
+    await tx.unsafe('LOCK TABLE app.dashboard_cash_daily IN ACCESS EXCLUSIVE MODE');
     locked();
     await released;
   });
@@ -96,6 +113,175 @@ async function holdLock() {
     await holder;
   };
 }
+
+describe('dashboard timing observations', () => {
+  function deferred<T>() {
+    let resolve!: (value: T) => void;
+    const promise = new Promise<T>((done) => { resolve = done; });
+    return { promise, resolve };
+  }
+
+  it('records workspace delivery before the first widget and the first widget before completion', async () => {
+    const { observation, verification } = await inspect('owner');
+    expect(verification).toMatchObject({ mismatches: [], foreign_identifiers: [], detail_identifiers: [] });
+    expect(observation).toMatchObject({ verdict: 'complete', sections_emitted: 3, sections_populated: 3 });
+    expect(observation.stream_start_ms).toEqual(expect.any(Number));
+    expect(observation.workspace_delivery_ms).toEqual(expect.any(Number));
+    expect(observation.identity_bind_ms).toEqual(expect.any(Number));
+    expect(observation.credential_gate_ms).toEqual(expect.any(Number));
+    expect(observation.dashboard_entry_ms).toBeNull();
+    expect(observation.customer_workspace_ms).toEqual(expect.any(Number));
+    expect(observation.first_section_ms).toEqual(expect.any(Number));
+    expect(observation.upcoming_ms).toEqual(expect.any(Number));
+    expect(observation.expired_ms).toEqual(expect.any(Number));
+    expect(observation.deadlines_pair_ms).toBeNull();
+    expect(observation.upcoming_delivery_ms).toEqual(expect.any(Number));
+    expect(observation.expired_delivery_ms).toEqual(expect.any(Number));
+    expect(observation.stream_start_ms!).toBeLessThanOrEqual(observation.workspace_delivery_ms!);
+    expect(observation.workspace_delivery_ms!).toBeLessThanOrEqual(observation.first_section_ms!);
+    expect(observation.first_section_ms!).toBeLessThanOrEqual(observation.wall_ms);
+    expect(observation.upcoming_delivery_ms!).toBeLessThanOrEqual(observation.expired_delivery_ms!);
+    expect(observation.expired_delivery_ms!).toBeLessThanOrEqual(observation.wall_ms);
+  });
+
+  it.each([
+    ['summary_only_role', { upcoming_ms: null, expired_ms: null, deadlines_pair_ms: null, upcoming_delivery_ms: null, expired_delivery_ms: null, sections_emitted: 1 }],
+    ['manager_deadlines_only', { cash_ms: null, deadlines_pair_ms: null, sections_emitted: 2 }],
+  ] as const)('measures the workspace and first widget timing for %s', async (actor, expected) => {
+    const { observation, verification } = await inspect(actor);
+    expect(verification).toMatchObject({ mismatches: [], foreign_identifiers: [], detail_identifiers: [] });
+    expect(observation).toMatchObject({ verdict: 'complete', ...expected });
+    expect(observation.stream_start_ms).toEqual(expect.any(Number));
+    expect(observation.workspace_delivery_ms).toEqual(expect.any(Number));
+    expect(observation.first_section_ms).toEqual(expect.any(Number));
+    expect(observation.customer_workspace_ms).toEqual(expect.any(Number));
+    expect(observation.dashboard_entry_ms).toBeNull();
+    if (actor === 'manager_deadlines_only') {
+      expect(observation.upcoming_delivery_ms).toEqual(expect.any(Number));
+      expect(observation.expired_delivery_ms).toEqual(expect.any(Number));
+      expect(observation.upcoming_delivery_ms!).toBeLessThanOrEqual(observation.expired_delivery_ms!);
+    } else {
+      expect(observation.upcoming_delivery_ms).toBeNull();
+      expect(observation.expired_delivery_ms).toBeNull();
+    }
+    expect(observation.workspace_delivery_ms!).toBeLessThanOrEqual(observation.first_section_ms!);
+    expect(observation.first_section_ms!).toBeLessThanOrEqual(observation.wall_ms);
+  });
+
+  it.each(['denied_foreign_organization', 'summary_only_foreign_organization', 'revoked_staff_membership'])(
+    'exposes no workspace timing for denied actor %s',
+    async (actor) => {
+      const { observation, sections, verification } = await inspect(actor);
+      expect(verification).toMatchObject({ mismatches: [], foreign_identifiers: [], detail_identifiers: [] });
+      expect(sections).toEqual([]);
+      expect(observation).toMatchObject({
+        verdict: 'expected_denial',
+        sections_emitted: 0,
+        workspace_delivery_ms: null,
+        stream_start_ms: null,
+        first_section_ms: null,
+        dashboard_entry_ms: null,
+        deadlines_pair_ms: null,
+        upcoming_delivery_ms: null,
+        expired_delivery_ms: null,
+      });
+    },
+  );
+
+  it.each([
+    ['direct_login_chooser', 'choose'],
+    ['direct_login_provisioning', 'start'],
+    ['direct_login_admin', 'admin'],
+  ] as const)('measures direct login separately for %s', async (actor, expectedRoute) => {
+    const { observation, route, verification } = await inspectDashboardEntry(harness.database, actor);
+    expect(route).toBe(expectedRoute);
+    expect(verification).toMatchObject({ mismatches: [], foreign_identifiers: [], detail_identifiers: [] });
+    expect(observation).toMatchObject({
+      actor,
+      verdict: 'complete',
+      sections_emitted: 0,
+      sections_populated: 0,
+      sections_degraded: [],
+      section_failures: [],
+      workspace_delivery_ms: null,
+      first_section_ms: null,
+      customer_workspace_ms: null,
+      upcoming_ms: null,
+      expired_ms: null,
+      deadlines_pair_ms: null,
+      upcoming_delivery_ms: null,
+      expired_delivery_ms: null,
+      cash_ms: null,
+    });
+    expect(observation.stream_start_ms).toEqual(expect.any(Number));
+    expect(observation.identity_bind_ms).toEqual(expect.any(Number));
+    expect(observation.credential_gate_ms).toEqual(expect.any(Number));
+    expect(observation.dashboard_entry_ms).toEqual(expect.any(Number));
+    expect(observation.dashboard_entry_ms!).toBeLessThanOrEqual(observation.stream_start_ms!);
+    expect(observation.stream_start_ms!).toBeLessThanOrEqual(observation.wall_ms);
+  });
+
+  it('reports null timing fields and zero-sample summaries when an operation is missing', async () => {
+    const explicit = await inspect('owner');
+    const denied = await inspect('denied_foreign_organization');
+    const direct = await inspectDashboardEntry(harness.database, 'direct_login_chooser');
+    expect(explicit.observation.dashboard_entry_ms).toBeNull();
+    expect(denied.observation.workspace_delivery_ms).toBeNull();
+    expect(direct.observation.workspace_delivery_ms).toBeNull();
+    expect(direct.observation.customer_workspace_ms).toBeNull();
+    const explicitSummary = summarizeObservations([explicit.observation, denied.observation]);
+    expect(explicitSummary.stream_start.samples).toBe(1);
+    expect(explicitSummary.stream_start.p50_ms).toEqual(expect.any(Number));
+    expect(explicitSummary.workspace_delivery.samples).toBe(1);
+    expect(explicitSummary.workspace_delivery.p50_ms).toEqual(expect.any(Number));
+    expect(explicitSummary.deadlines_pair).toEqual({ samples: 0, p50_ms: null, p95_ms: null, max_ms: null });
+    expect(explicitSummary.upcoming_delivery.samples).toBe(1);
+    expect(explicitSummary.expired_delivery.samples).toBe(1);
+    expect(explicitSummary.dashboard_entry).toEqual({ samples: 0, p50_ms: null, p95_ms: null, max_ms: null });
+    expect(explicitSummary.customer_workspace.samples).toBe(2);
+    expect(explicitSummary.identity_bind.samples).toBe(2);
+    expect(explicitSummary.credential_gate.samples).toBe(2);
+    const directSummary = summarizeObservations([direct.observation]);
+    expect(directSummary.dashboard_entry.samples).toBe(1);
+    expect(directSummary.dashboard_entry.p50_ms).toEqual(expect.any(Number));
+    expect(directSummary.workspace_delivery).toEqual({ samples: 0, p50_ms: null, p95_ms: null, max_ms: null });
+    expect(directSummary.customer_workspace).toEqual({ samples: 0, p50_ms: null, p95_ms: null, max_ms: null });
+    expect(directSummary.deadlines_pair).toEqual({ samples: 0, p50_ms: null, p95_ms: null, max_ms: null });
+    expect(directSummary.upcoming_delivery).toEqual({ samples: 0, p50_ms: null, p95_ms: null, max_ms: null });
+    expect(directSummary.expired_delivery).toEqual({ samples: 0, p50_ms: null, p95_ms: null, max_ms: null });
+    expect(directSummary.identity_bind.samples).toBe(1);
+    expect(directSummary.credential_gate.samples).toBe(1);
+  });
+
+  it('keeps workspace delivery ahead of an intentionally held cash summary', async () => {
+    let clock = 1_000;
+    const now = vi.spyOn(performance, 'now').mockImplementation(() => clock);
+    const entered = deferred<void>();
+    const release = deferred<void>();
+    FaultyFinancial.hook = async () => {
+      entered.resolve();
+      await release.promise;
+    };
+    try {
+      const pending = inspect('owner', faulty);
+      await entered.promise;
+      clock += 5_000;
+      release.resolve();
+      const { observation, verification } = await pending;
+      expect(observation.verdict).toBe('complete');
+      expect(verification).toMatchObject({ mismatches: [], foreign_identifiers: [], detail_identifiers: [] });
+      expect(observation.workspace_delivery_ms).toBe(0);
+      expect(observation.first_section_ms).toBe(0);
+      expect(observation.cash_ms).toEqual(expect.any(Number));
+      expect(observation.cash_ms!).toBeGreaterThanOrEqual(5_000);
+      expect(observation.wall_ms).toBeGreaterThanOrEqual(5_000);
+    } finally {
+      release.resolve();
+      FaultyFinancial.hook = undefined;
+      now.mockRestore();
+    }
+  });
+});
 
 describe('dashboard section failure attribution through the real service', () => {
   it.each([
@@ -222,6 +408,54 @@ describe('dashboard section failure attribution through the real service', () =>
   });
 });
 
+describe('ledger lock wait and cancellation probe', () => {
+  it('observes the blocked ledger query and cancels it with SQLSTATE 57014', async () => {
+    const financial = new FinancialReadService(
+      harness.database,
+      RbacRolloutState.disabled(),
+      new CredentialGateService(harness.database),
+    );
+    let locked: () => void = () => undefined;
+    const ready = new Promise<void>((resolve) => { locked = resolve; });
+    let release: () => void = () => undefined;
+    const held = new Promise<void>((resolve) => { release = resolve; });
+    const holder = harness.observer!.begin(async (tx) => {
+      await tx`LOCK TABLE app.payments IN ACCESS EXCLUSIVE MODE`;
+      locked();
+      await held;
+    });
+    await ready;
+    const request = financial.payments(
+      { id: customerFixture.atlasOwner },
+      atlas,
+      { limit: 25, offset: 0, receivedFrom: '2026-12-01' },
+    ).then(() => null, (error: unknown) => error);
+    try {
+      const waiting = await vi.waitFor(async () => {
+        const rows = await harness.admin<{ pid: number; query: string }[]>`
+          SELECT pid, query FROM pg_stat_activity
+          WHERE datname = current_database() AND usename = 'gymtrack_runtime' AND state = 'active'
+            AND wait_event_type = 'Lock' AND query ~* 'ledger_page'
+          ORDER BY query_start LIMIT 1`;
+        const row = rows[0];
+        if (!row) throw new Error('The blocked ledger query is not waiting yet');
+        return row;
+      }, { timeout: 2_000, interval: 10 });
+      expect(isLedgerActivityQuery(waiting.query)).toBe(true);
+      expect(waiting.query).toMatch(/ledger_page/i);
+      const [cancelled] = await harness.admin<{ cancelled: boolean }[]>`
+        SELECT pg_cancel_backend(${waiting.pid}) AS cancelled`;
+      expect(cancelled?.cancelled).toBe(true);
+      const error = await request;
+      expect(error).not.toBeNull();
+      expect(classifyUnexpectedException(error).pgCode).toBe('57014');
+    } finally {
+      release();
+      await holder;
+    }
+  });
+});
+
 describe('summary-only authorization through the runtime role and row-level security', () => {
   const events = [...profileEvents, ...authorizationEvents];
   const names = new Map([[atlasOne, 'Atlas One'], [atlasTwo, 'Atlas Two']]);
@@ -306,6 +540,44 @@ describe('summary-only authorization through the runtime role and row-level secu
   });
 });
 
+describe('deterministic perf seeding with an explicit anchor', () => {
+  it('produces identical facts, timestamps and digest for two preparations at the same anchor', async () => {
+    const anchor = new Date('2026-03-15T12:00:00.000Z');
+    const prepare = async () => {
+      const prepared = await startCustomerPostgres({ isolation: 'cluster' });
+      try {
+        await seedPayments(prepared.admin, anchor, { members: 2, payments: 6 }, 0.005);
+        await seedTinyPayments(prepared.admin, anchor, false);
+        await seedDashboardActors(prepared.admin, anchor, false);
+        await rebuildDashboardCashProjection(prepared.admin);
+        const facts = await datasetFacts(prepared.admin, anchor);
+        const payments = await prepared.admin<{
+          id: string; received_at: Date; recorded_at: Date; amount_minor: string;
+        }[]>`SELECT id::text, received_at, recorded_at, amount_minor::text
+          FROM app.payments ORDER BY id`;
+        const reversals = await prepared.admin<{ payment_id: string; reversed_at: Date }[]>`
+          SELECT payment_id::text, reversed_at FROM app.payment_reversals ORDER BY payment_id`;
+        const digest = createHash('sha256')
+          .update(JSON.stringify({ facts, payments, reversals }))
+          .digest('hex');
+        return { facts, payments, reversals, digest };
+      } finally {
+        await prepared.close();
+      }
+    };
+
+    const first = await prepare();
+    const second = await prepare();
+
+    expect(second.digest).toBe(first.digest);
+    expect(second.facts).toEqual(first.facts);
+    expect(second.payments).toEqual(first.payments);
+    expect(second.reversals).toEqual(first.reversals);
+    expect(first.facts.organizations[atlas]?.profile_payments).toBe(10);
+    expect(first.facts.organizations[atlas]?.profile_window_payments).toBe(6);
+  });
+});
+
 describe('reporting boundaries agree between PostgreSQL and the independent calendar model', () => {
   const references = [
     '2025-12-31T23:30:00Z', '2026-01-01T00:30:00Z', '2026-03-01T00:30:00Z', '2026-03-31T23:30:00Z', '2026-04-01T10:00:00Z',
@@ -348,6 +620,7 @@ describe('dataset facts use site-local reporting boundaries', () => {
           VALUES (${id(950 + row.key)}, ${row.organization}, ${id(900 + row.key)}, 100, ${row.at}::timestamptz, ${row.at}::timestamptz, ${customerFixture.atlasOwner}, ${row.site})`;
       }
     });
+    await rebuildDashboardCashProjection(factsHarness.admin);
   }, 60_000);
 
   afterAll(async () => {
@@ -388,6 +661,7 @@ describe('dataset facts use site-local reporting boundaries', () => {
         (${atlas}, ${id(950 + 21)}, ${customerFixture.atlasOwner}, 'historical receipt reversed in window', '2026-03-31T09:00:00Z'),
         (${atlas}, ${id(950 + 22)}, ${customerFixture.atlasOwner}, 'recent receipt reversed in window', '2026-03-31T10:00:00Z')`;
     });
+    await rebuildDashboardCashProjection(factsHarness.admin);
     const facts = await datasetFacts(factsHarness.admin, new Date('2026-04-01T10:00:00Z'));
     expect(facts.sites.find((site) => site.site_id === atlasOne)).toMatchObject({
       reversals: 2, window_reversals: 2, window_reversals_of_window_receipts: 1, window_reversals_of_historical_receipts: 1,
