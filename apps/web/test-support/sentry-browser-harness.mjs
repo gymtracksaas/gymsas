@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import { createServer } from "node:http";
 import { chromium } from "@playwright/test";
 import { bundleBrowserEntry } from "./component-browser.mjs";
+import { isExactOrigin } from "./url-match.mjs";
 
 export const SECRETS = {
   memberId: "8c1f9f0e-4b5a-4c1e-9f3e-2d7a1b6c0e55",
@@ -86,12 +87,12 @@ export async function sentryPage(t, env, { viewport = { width: 1280, height: 720
   const outgoing = [];
   const scripts = [];
   page.on("request", (request) => {
-    if (request.url().startsWith(origin) && request.resourceType() === "script") scripts.push(new URL(request.url()).pathname);
+    if (isExactOrigin(request.url(), origin) && request.resourceType() === "script") scripts.push(new URL(request.url()).pathname);
   });
   await context.route("**/*", async (route) => {
     const request = route.request();
     outgoing.push({ url: request.url(), headers: request.headers() });
-    if (request.url().startsWith(origin)) return route.continue();
+    if (isExactOrigin(request.url(), origin)) return route.continue();
     if (new URL(request.url()).hostname === "o123.ingest.de.sentry.io") {
       assert.equal(request.headers().referer, undefined);
       envelopes.push({ url: request.url(), body: request.postData() ?? "", ...parseEnvelope(request.postData() ?? "") });
