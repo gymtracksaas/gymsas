@@ -142,7 +142,7 @@ describe('Admin provisioning routes (e2e)', () => {
       .expect('Deprecation', '@1796428800')
       .expect(
         'Link',
-        '<https://gitlab.com/trackgym101/gymsas/-/blob/develop/docs/api-notes.md#deprecated-admin-organization-list>; rel="deprecation"',
+        '<https://github.com/gymtracksaas/gymsas/blob/develop/docs/api-notes.md#deprecated-admin-organization-list>; rel="deprecation"',
       )
       .expect('Cache-Control', 'private, no-store')
       .expect(200, []);

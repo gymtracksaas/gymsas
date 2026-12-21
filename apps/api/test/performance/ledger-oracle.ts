@@ -38,7 +38,7 @@ export async function loadLedgerOracle(
   admin: Admin,
   query: LedgerOracleQuery,
 ): Promise<ExpectedLedgerPage> {
-  const visible = query.visibleSiteIds === null ? null : admin.array([...query.visibleSiteIds]);
+  const visible = query.visibleSiteIds === null ? null : [...query.visibleSiteIds];
   const rows = await admin<OracleRow[]>`
     WITH period_rows AS (
       SELECT p.id, mp.membership_id, mp.site_id, p.amount_minor::text AS amount_minor,

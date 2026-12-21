@@ -1,5 +1,6 @@
 import { readFileSync } from "node:fs";
 import { expect, test, type Page } from "@playwright/test";
+import { escapeRegExp } from "./escape-regexp.ts";
 
 /**
  * The Platform Admin application review journey (GYM-77).
@@ -66,7 +67,7 @@ async function signIn(page: Page, email: string): Promise<void> {
 /** Open the detail of the application with this address. */
 async function openApplication(page: Page, email: string): Promise<void> {
   await page.goto("/admin/applications");
-  const row = page.getByRole("row", { name: new RegExp(email.replace(/\./g, "\\.")) });
+  const row = page.getByRole("row", { name: new RegExp(escapeRegExp(email)) });
   await row.getByRole("link", { name: "Review" }).click();
   await expect(page.getByRole("heading", { name: "Application", exact: true })).toBeVisible();
 }

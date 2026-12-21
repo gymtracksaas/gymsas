@@ -1,10 +1,10 @@
-# Agent workflow, execution and GitLab tasks
+# Agent workflow, execution and GitHub tasks
 
 This guide defines how Gymtrack agents execute work, communicate, verify changes, delegate reviews, and capture recurring lessons. Use the [workflow skill](../../.agents/skills/workflow/SKILL.md) as the default step-by-step playbook.
 
 ## 1. Establish the sprint slice
 
-1. Read root/app `AGENTS.md`, [CODE-STANDARDS.md](../../CODE-STANDARDS.md), [CONTEXT.md](../../CONTEXT.md), and the approved GitLab issue, acceptance criteria, and blockers. Inspect `git status`, current branch, target branch, and affected code, tests, and contracts. Use `pnpm run doctor` for offline checks.
+1. Read root/app `AGENTS.md`, [CODE-STANDARDS.md](../../CODE-STANDARDS.md), [CONTEXT.md](../../CONTEXT.md), and the approved GitHub issue, acceptance criteria, and blockers. Inspect `git status`, current branch, target branch, and affected code, tests, and contracts. Use `pnpm run doctor` for offline checks.
 2. Resume an existing authorized branch without discarding unrelated edits; start new application work from updated `develop`. Config changes belong in `trackgym101/-gymsas-config` (`main`).
 3. **Check official docs before guessing:** Whenever changing Next.js, React, NestJS, Drizzle, PostgreSQL, Supabase, Vercel, Playwright, Vitest, Sentry, or Grafana behavior—or investigating a non-obvious bug or performance issue—verify in order: (1) exact `package.json` versions, installed `.d.ts` types, and local bundled docs (`apps/web/node_modules/next/dist/docs/`), (2) connected vendor MCP `search_docs` (`supabase`, `sentry`, `grafana`), (3) domain-filtered official vendor web docs (`nextjs.org/docs`, `react.dev`, `docs.nestjs.com`, `supabase.com/docs`, `vercel.com/docs`, `postgresql.org/docs/17`, `orm.drizzle.team/docs`), or (4) Context7 MCP if installed. If an optional local tool, MCP, CLI, or `.env` file is missing on a teammate's machine, fall back automatically to the next working layer, still deliver what you found, and include a 1-line setup heads-up.
 4. Pick a lane (`Simple`, `Standard`, or `Delusional Perf`—freeze a real baseline on representative data before optimizing) and state the user-visible outcome, affected boundaries, **3-number call/query budget** (new HTTP/API calls, new DB transactions/SQL statements, and 10k/100k index, seek-cursor, or projection path), and smallest useful verification before editing. Keep CI, runner, delivery, and unrelated cleanup out of feature scope unless they directly block the outcome.
@@ -64,7 +64,7 @@ Update affected owning docs in the **same MR** (also surfaced by `node scripts/d
 | Changed paths | Owning docs to check and update |
 | --- | --- |
 | `.agents/skills/*` | [AGENTS.md](../../AGENTS.md), [docs/agents/workflow.md](workflow.md) |
-| `.circleci/config.yml`, `.gitlab-ci.yml`, `scripts/ci/*` | [docs/ci-cd.md](../ci-cd.md), [docs/production/main-release-gate.md](../production/main-release-gate.md) |
+| `.github/workflows/ci.yml`, `scripts/ci/*` | [docs/ci-cd.md](../ci-cd.md), [docs/production/main-release-gate.md](../production/main-release-gate.md) |
 | `supabase/migrations/*`, `scripts/db/*` | [docs/database-migrations.md](../database-migrations.md), [docs/production/database-release.md](../production/database-release.md), `reviewedSelectColumns` in `scripts/db/runtime-contract.mjs` |
 | `package.json` scripts or `scripts/dev/*` | [AGENTS.md](../../AGENTS.md) (`## Commands`), [docs/agents/testing.md](testing.md) |
 | `apps/api/src/**` (routes, DTOs, auth, contracts) | Matching OpenAPI in `docs/*-api*.yaml`, [docs/api-notes.md](../api-notes.md), [CONTEXT.md](../../CONTEXT.md) |
@@ -80,14 +80,14 @@ Update affected owning docs in the **same MR** (also surfaced by `node scripts/d
 - [ ] Hot-path SQL/RLS and screen-request budgets checked (no raw `current_setting(...)`, repeated RLS-table refs, correlated `EXISTS` on high-row tables, `.prepare()` / `max > 4`, `57014` → `500`, lock-order inversions, async waterfalls, N+1 loops, `setInterval` polling, `"use cache"`, `revalidatePath("/", "layout")`, deep `OFFSET`, or redundant `getContext()` calls).
 - [ ] Both self-review passes completed on the final SHA; every acceptance criterion has real observed proof (commands + non-zero counts, plus 1–2 screenshots for UI changes) or a named blocker in `## Outcome`.
 
-Run exact-head GitHub Actions validation (`pnpm ci:run --mr <iid> --watch`, only after local proof passes, the MR is Ready, and CI is authorized). With fast-forward-only (`ff`) merges into `develop`, skip redundant post-merge `develop` CI for FF-merged feature MRs (keep full unskipped `pnpm ci:run --watch` on `develop` for `develop` → `main` release candidates and any non-FF commit), verify real DEV behavior after DEV deploy, and follow review rules in [docs/ci-cd.md](../ci-cd.md#record-review-or-an-owner-exception).
+Verify the current GitHub pull request validation-gate, then check the separate post-merge push run.
 
-## 5. GitLab issues, branches and handoff
+## 5. GitHub issues, branches and handoff
 
-- **Templates:** [Agent Task](../../.gitlab/issue_templates/Agent%20Task.md), [Bug](../../.gitlab/issue_templates/Bug.md), and [MR Default](../../.gitlab/merge_request_templates/Default.md).
-- **Branches & linkage:** `<type>/<iid>-<description_with_underscores>` using the real GitLab `iid` (never invent one). Include `Refs #<iid>` in every issue MR and add the MR URL to the issue. Use `Closes #<iid>` only when merge satisfies the full completion boundary (never rely on auto-closure into `develop`). Split large initiatives into bounded, independently verifiable MRs.
-- **Shared DEV migration slot:** Coordinate the single applied-but-unmerged DEV migration slot in the GitLab issue/MR before applying SQL per [database-migrations.md](../database-migrations.md#shared-dev-coordination).
-- **Handoff:** Keep handoff state inside the GitLab issue/MR (never a parallel repo ledger) with branch/MR, exact `HEAD` SHA, status, acceptance table, exact checks run/omitted, owned processes/fixtures, and next concrete action.
+- **Templates:** [Engineering task](../../.github/ISSUE_TEMPLATE/03-task.yml), [Bug report](../../.github/ISSUE_TEMPLATE/01-bug.yml), [Feature request](../../.github/ISSUE_TEMPLATE/02-feature.yml), and [PR default](../../.github/pull_request_template.md).
+- **Branches & linkage:** `<type>/<iid>-<description_with_underscores>` using the real GitHub `iid` (never invent one). Include `Refs #<iid>` in every issue MR and add the MR URL to the issue. Use `Closes #<iid>` only when merge satisfies the full completion boundary (never rely on auto-closure into `develop`). Split large initiatives into bounded, independently verifiable MRs.
+- **Shared DEV migration slot:** Coordinate the single applied-but-unmerged DEV migration slot in the GitHub issue/MR before applying SQL per [database-migrations.md](../database-migrations.md#shared-dev-coordination).
+- **Handoff:** Keep handoff state inside the GitHub issue/MR (never a parallel repo ledger) with branch/MR, exact `HEAD` SHA, status, acceptance table, exact checks run/omitted, owned processes/fixtures, and next concrete action.
 
 ### Communication and mobile-first updates
 

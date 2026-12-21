@@ -1,6 +1,6 @@
 # SQL migration workflow
 
-This is the current, authoritative guide: the guarded manual premerge DEV procedure plus the owner-controlled PROD release. Independent exact-revision review follows [REVIEW.md](../REVIEW.md); coordinate work through the GitLab issue/MR per [agents/workflow.md](agents/workflow.md). The only schema history is the ordered SQL under [supabase/migrations](../supabase/migrations/) and its `manifest.json`; Drizzle maps and queries runtime data but owns no second history.
+This is the current, authoritative guide: the guarded manual premerge DEV procedure plus the owner-controlled PROD release. Independent exact-revision review follows [REVIEW.md](../REVIEW.md); coordinate work through the GitHub issue/PR per [agents/workflow.md](agents/workflow.md). The only schema history is the ordered SQL under [supabase/migrations](../supabase/migrations/) and its `manifest.json`; Drizzle maps and queries runtime data but owns no second history.
 
 ## Local application development
 
@@ -17,7 +17,7 @@ Local web and API use shared Supabase DEV Auth and PostgreSQL. No local PostgreS
 
 This is the routine agent path for DEV. See [PROD releases](#prod-releases-owner-controlled) for production authority.
 
-1. Read the tracker issue/MR, dependencies and active shared-DEV blockers; coordinate the single applied-but-unmerged candidate in the GitLab issue/MR per [agents/workflow.md](agents/workflow.md).
+1. Read the tracker issue/PR, dependencies and active shared-DEV blockers; coordinate the single applied-but-unmerged candidate in the GitHub issue/PR per [agents/workflow.md](agents/workflow.md).
 2. Create SQL with `pnpm db:new <name>`, write forward-only SQL plus application changes, then `pnpm db:register`. Registration updates `manifest.json` and auto-generates an unpublished catalog snapshot locally with PG 17 when available (seeding a prior catalog fallback when PG 17 is absent locally; real regeneration and CI verification remain required). Review checksums and catalog — registration does not prove correctness.
 3. Run relevant local checks, commit and push the candidate. Open/update the MR and inspect required CI. Risky changes (grants, RLS, destructive changes, heavy locks) need successful isolated database CI and SQL review before application; a new SQL/catalog revision invalidates that evidence. Use [focused checks](agents/testing.md#changed-test-runner-and-focused-checks) while editing.
 4. Preview with `pnpm db:plan:dev` (or `pnpm db:apply:dev --plan`), then apply interactively with `pnpm db:apply:dev` and enter `APPLY DEV` when prompted (auto-loads `.env.dev`, DEV-only `hlycqcypnlycidpgkkyb`, single `postgres.js` executor, secret-free `migration-dev-receipt.json`). Do not bypass confirmation with `--yes` during routine agent runs. If the plan flags a staged cutover / writer-lock migration, implicit apply refuses to cross it: retire and drain legacy writers first, then apply with an explicit `--through <version>` boundary. Under [standing authorization](../AGENTS.md#standing-authorization) an agent may apply task-required migrations to the verified DEV target and enter `APPLY DEV`; all checks and slot requirements still apply. Preserve each receipt before a later apply replaces it.
@@ -25,7 +25,7 @@ This is the routine agent path for DEV. See [PROD releases](#prod-releases-owner
 
 ### Risk policy and MR evidence
 
-Use the [standard MR template](../.gitlab/merge_request_templates/Default.md) to record migration ownership, versions/checksums, receipt and compatibility evidence. This is a team review policy; the CLI cannot infer SQL risk or enforce a remote CI approval.
+Use the [standard MR template](../.github/pull_request_template.md) to record migration ownership, versions/checksums, receipt and compatibility evidence. This is a team review policy; the CLI cannot infer SQL risk or enforce a remote CI approval.
 
 - **Routine compatible:** small additive changes reviewed to preserve supported app versions; follow steps 1–5.
 - **Risky:** grants/RLS, destructive changes, data rewrites or DDL with material locks; push a draft MR first, obtain isolated database CI and SQL review, then apply under the agreed compatibility/recovery plan. Passing CI alone does not authorize destructive shared-DEV writes.

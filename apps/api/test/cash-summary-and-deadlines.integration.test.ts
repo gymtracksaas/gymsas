@@ -2,7 +2,7 @@ import { readFileSync } from 'node:fs';
 import type { Server, ServerResponse } from 'node:http';
 import { ConfigService } from '@nestjs/config';
 import { InMemoryLogRecordExporter } from '@opentelemetry/sdk-logs';
-import { InMemorySpanExporter } from '@opentelemetry/sdk-trace-node';
+import { InMemorySpanExporter } from '@opentelemetry/sdk-trace';
 import { AggregationTemporality, InMemoryMetricExporter } from '@opentelemetry/sdk-metrics';
 import request from 'supertest';
 import { readTelemetrySettings } from '../src/telemetry/telemetry.config.js';
@@ -747,9 +747,9 @@ describe('dashboard overview', () => {
       const transactions = vi.spyOn(client, 'begin').mockImplementationOnce((mode, work) => {
         const pending = begin(mode, (connection) => {
           const unsafe = connection.unsafe.bind(connection);
-          vi.spyOn(connection, 'unsafe').mockImplementation((query, params, options) => {
+          vi.spyOn(connection, 'unsafe').mockImplementation((query, parameters) => {
             callbacks(query);
-            return unsafe(query, params, options);
+            return unsafe(query, parameters);
           });
           return work(connection);
         });

@@ -1,6 +1,6 @@
 import { ConfigService } from '@nestjs/config';
 import { InMemoryLogRecordExporter } from '@opentelemetry/sdk-logs';
-import { InMemorySpanExporter } from '@opentelemetry/sdk-trace-node';
+import { InMemorySpanExporter } from '@opentelemetry/sdk-trace';
 import { AggregationTemporality, InMemoryMetricExporter } from '@opentelemetry/sdk-metrics';
 import { readTelemetrySettings } from '../src/telemetry/telemetry.config.js';
 import { createTelemetry } from '../src/telemetry/telemetry.js';

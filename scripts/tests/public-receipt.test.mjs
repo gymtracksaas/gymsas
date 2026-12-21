@@ -64,3 +64,17 @@ test('publication drops malformed phases and omits an empty phase list', () => {
     assert.equal(Object.hasOwn(publicReceipt({ source: { sha }, phases }, sha), 'phases'), false);
   }
 });
+
+test('publication binds the workflow run when supplied and rejects malformed run IDs', () => {
+  const sha = 'a'.repeat(40);
+  const manifest = { source: { sha }, exitCode: 0, discovered: 1, summary: { selected: 1, passed: 1, failed: 0, skipped: 0, errors: [] } };
+  assert.deepEqual(publicReceipt(manifest, sha, '50837765428'), {
+    sourceSha: sha,
+    runId: '50837765428',
+    result: 'passed',
+    counts: { selected: 1, passed: 1, failed: 0, skipped: 0 },
+  });
+  for (const runId of ['', 'run-1', '123 456', 123]) {
+    assert.throws(() => publicReceipt(manifest, sha, runId), /run ID/);
+  }
+});
