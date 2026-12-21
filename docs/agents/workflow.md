@@ -84,7 +84,7 @@ Verify the current GitHub pull request validation-gate, then check the separate 
 
 ## 5. GitHub issues, branches and handoff
 
-- **Templates:** [Agent Task](../../.github/ISSUE_TEMPLATE/task.md), [Bug](../../.github/ISSUE_TEMPLATE/bug.md), and [MR Default](../../.github/pull_request_template.md).
+- **Templates:** [Engineering task](../../.github/ISSUE_TEMPLATE/03-task.yml), [Bug report](../../.github/ISSUE_TEMPLATE/01-bug.yml), [Feature request](../../.github/ISSUE_TEMPLATE/02-feature.yml), and [PR default](../../.github/pull_request_template.md).
 - **Branches & linkage:** `<type>/<iid>-<description_with_underscores>` using the real GitHub `iid` (never invent one). Include `Refs #<iid>` in every issue MR and add the MR URL to the issue. Use `Closes #<iid>` only when merge satisfies the full completion boundary (never rely on auto-closure into `develop`). Split large initiatives into bounded, independently verifiable MRs.
 - **Shared DEV migration slot:** Coordinate the single applied-but-unmerged DEV migration slot in the GitHub issue/MR before applying SQL per [database-migrations.md](../database-migrations.md#shared-dev-coordination).
 - **Handoff:** Keep handoff state inside the GitHub issue/MR (never a parallel repo ledger) with branch/MR, exact `HEAD` SHA, status, acceptance table, exact checks run/omitted, owned processes/fixtures, and next concrete action.
