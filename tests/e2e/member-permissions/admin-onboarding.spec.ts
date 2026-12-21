@@ -20,6 +20,7 @@ const test = journeyTest.extend<{}, { contextRequests: string[]; contextCompleti
   },
 });
 import { JOURNEY_FIXTURES, LOCAL_API_URL, type MemberAcceptanceHarness } from "./local-harness.ts";
+import { escapeRegExp } from "../escape-regexp.ts";
 
 // quarantine: #109 existing multi-step journey timeout override
 test.setTimeout(180_000);
@@ -100,7 +101,7 @@ async function submitDemoRequest(page: Page, applicant: Applicant, acceptance: M
 
 async function openApplication(page: Page, email: string): Promise<void> {
   await page.goto("/admin/applications");
-  const row = page.getByRole("row", { name: new RegExp(email.replace(/\./g, "\\.")) });
+  const row = page.getByRole("row", { name: new RegExp(escapeRegExp(email)) });
   await expect(row.getByText("Pending review"), "the queue lists the new request as pending").toBeVisible();
   await row.getByRole("link", { name: "Review" }).click();
   await expect(page.getByRole("heading", { name: "Application", exact: true })).toBeVisible();

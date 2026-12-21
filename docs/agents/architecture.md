@@ -125,10 +125,9 @@ the workspace today.
   [Testing](https://docs.nestjs.com/fundamentals/testing),
   [Drizzle ORM](https://orm.drizzle.team/docs/overview).
 - **PostgreSQL 17:** [EXPLAIN](https://www.postgresql.org/docs/17/using-explain.html).
-- **GitHub Actions / Blacksmith / GitLab:**
-  [GitHub Actions workflow dispatch](https://docs.github.com/en/actions/using-workflows/events-that-trigger-workflows#workflow_dispatch),
-  [Blacksmith runners](https://docs.blacksmith.sh/),
-  [External commit statuses](https://docs.gitlab.com/ci/ci_cd_for_external_repos/external_commit_statuses/).
-- **CircleCI (paused rollback):**
-  [GitLab triggers](https://circleci.com/docs/guides/orchestrate/gitlab-trigger-options/),
-  [Caching](https://circleci.com/docs/guides/optimize/caching/).
+- **GitHub Actions:**
+  [Workflow events](https://docs.github.com/en/actions/using-workflows/events-that-trigger-workflows),
+  [Environments and secrets](https://docs.github.com/en/actions/deployment/targeting-different-environments/using-environments-for-deployment),
+  [Protected branches](https://docs.github.com/en/repositories/configuring-branches-and-merges-in-your-repository/managing-protected-branches).
+- **Historical CI evidence (rehearsal only, not authoritative for shipping):**
+  retired CircleCI/GitLab collector modules under `scripts/delivery/` and `scripts/ci/circleci-*.mjs` remain as fixtures and compatibility guards only.

@@ -5,6 +5,18 @@ import { readFile } from "node:fs/promises";
 import { gunzipSync } from "node:zlib";
 import { createRequire } from "node:module";
 import { chromium } from "@playwright/test";
+import { hasExactHostname, isExactOrigin } from "./url-match.mjs";
+
+const POSTHOG_HOST = "eu.i.posthog.com";
+
+function isPostHogResponse(response, status) {
+  try {
+    const url = new URL(response.url());
+    return url.protocol === "https:" && hasExactHostname(url.href, POSTHOG_HOST) && response.status() === status;
+  } catch {
+    return false;
+  }
+}
 
 const require = createRequire(new URL("../package.json", import.meta.url));
 const ts = require("typescript");
@@ -46,13 +58,13 @@ test(`direct PostHog capture sends only approved ${environment} payloads after c
   let releaseHeld = null;
   const aborted = [];
   page.on("requestfailed", (request) => {
-    if (request.url().includes("eu.i.posthog.com")) aborted.push(request.failure()?.errorText ?? "");
+    if (hasExactHostname(request.url(), POSTHOG_HOST)) aborted.push(request.failure()?.errorText ?? "");
   });
   const outgoing = [];
   const payloads = [];
   await page.context().route("**/*", async (route) => {
     const request = route.request();
-    if (request.url().startsWith(origin)) return route.continue();
+    if (isExactOrigin(request.url(), origin)) return route.continue();
     outgoing.push(request.url());
     assert.equal(request.headers().referer, undefined);
     const url = new URL(request.url());
@@ -80,7 +92,13 @@ test(`direct PostHog capture sends only approved ${environment} payloads after c
     window.analytics.setAnalyticsPermission(true);
     window.analytics.captureProductEvent({ event: "screen_viewed", screen: "dashboard", secret: "PRIVATE" });
   });
-  await page.waitForFunction(() => performance.getEntriesByType("resource").some((r) => r.name.includes("eu.i.posthog.com")), null, { timeout: 5000 });
+  await page.waitForFunction((host) => performance.getEntriesByType("resource").some((r) => {
+    try {
+      return new URL(r.name).hostname === host;
+    } catch {
+      return false;
+    }
+  }), POSTHOG_HOST, { timeout: 5000 });
   assert.equal(payloads.length, 1);
   const first = payloads[0];
   assert.deepEqual(Object.keys(first).sort(), ["distinct_id", "event", "properties", "token"]);
@@ -109,7 +127,7 @@ test(`direct PostHog capture sends only approved ${environment} payloads after c
     window.analytics.setAnalyticsPermission(true);
     window.analytics.captureProductEvent({ event: "screen_viewed", screen: "members_list" });
   });
-  await page.waitForResponse((response) => response.url().includes("eu.i.posthog.com") && response.status() === 200);
+  await page.waitForResponse((response) => isPostHogResponse(response, 200));
   assert.equal(payloads.length, 3);
   assert.notEqual(payloads[2].distinct_id, first.distinct_id);
   const privacyPage = await page.context().newPage();

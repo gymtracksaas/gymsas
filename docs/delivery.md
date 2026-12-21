@@ -6,17 +6,13 @@ For PROD releases, use [production/rollout.md](production/rollout.md).
 
 ## Active delivery state
 
-- **Application repository:** GitLab `trackgym101/gymsas` (development targets
+- **Application repository:** GitHub `gymtracksaas/gymsas` (development targets
   `develop`; reviewed production releases target `main`).
 - **Configuration repository:** GitHub [`trackgym101/-gymsas-config`](https://github.com/trackgym101/-gymsas-config)
   (`main`), owning SOPS-encrypted values, `variables.json`, and target
   definitions ([workflow guide](https://github.com/trackgym101/-gymsas-config/blob/main/docs/WORKFLOW.md),
   [environment guide](https://github.com/trackgym101/-gymsas-config/blob/main/docs/ENVIRONMENTS.md)).
-- **CI vs. deployment:** GitHub Actions + managed runners (`pnpm ci:run`,
-  `EGA-BUILDS/gymtrack-ci-cd`) runs validation only — no CI job applies hosted
-  SQL or deploys the app. Native GitLab runner jobs are disabled and CircleCI
-  triggers are paused. Vercel Git integration builds DEV previews from `develop`
-  independently; feature branches do not deploy. GitHub Actions owns config-only
+- **CI and deployment** GitHub Actions validates PRs and both branches. Vercel builds DEV from develop. The [production job](ci-cd.md) requires explicit enablement on main. GitHub Actions owns config-only
   DEV sync gated by `CONFIG_DEV_DELIVERY_ENABLED=true`.
 - **SQL migrations:** The guarded manual premerge DEV procedure in
   [database-migrations.md](database-migrations.md) remains authoritative.
@@ -26,7 +22,7 @@ For PROD releases, use [production/rollout.md](production/rollout.md).
 
 | Change | Repository & target | Delivery consequence |
 | --- | --- | --- |
-| Web/API or SQL | App MR into `develop` | GitHub Actions + managed runners (`pnpm ci:run`) + exact-SHA review; local acceptance by agent, hosted verification by owner |
+| Web/API or SQL | App MR into `develop` | GitHub Actions (`validation-gate`) + exact-SHA review; local acceptance by agent, hosted verification by owner |
 | DEV config/vars | `pnpm config:edit dev web\|api` → config `main` | Config-only DEV sync when enabled; does not migrate SQL or prove app deployment |
 | PROD config/vars | `pnpm config:edit prod web\|api` → config `main` | Config change only; PROD app deployment stays owner-controlled |
 | PROD release | Reviewed `develop` → `main` | Follow [production/rollout.md](production/rollout.md) and [standing authorization](../AGENTS.md#standing-authorization) |
@@ -43,7 +39,7 @@ config. Browser `NEXT_PUBLIC_*` variables are public.
    MR permission does not authorize a release.
 2. **Prepare & validate:** Start from updated `develop`, run focused checks
    ([agents/testing.md](agents/testing.md)), push, fill the
-   [MR template](../.gitlab/merge_request_templates/Default.md), and verify
+   [MR template](../.github/pull_request_template.md), and verify
    exact-SHA CI ([ci-cd.md](ci-cd.md#full-github-validation)).
 3. **Apply DEV SQL (only if schema changed):** Follow
    [database-migrations.md](database-migrations.md#author-and-apply) before
@@ -53,7 +49,7 @@ config. Browser `NEXT_PUBLIC_*` variables are public.
 4. **Merge:** Recheck source SHA, target, conflicts, required CI, and review or
    authorized exception ([ci-cd.md](ci-cd.md#record-review-or-an-owner-exception)).
    Record the actual merge SHA and applied-SQL mapping.
-5. **Post-merge & handoff:** Verify full unskipped `pnpm ci:run --watch` on the
+5. **Post-merge & handoff:** Verify full unskipped `validation-gate` on the
    merged `develop` SHA (or `main`). Hand the owner
    the exact app/config/SQL tuple, CI links, receipt, and compatibility notes
    for hosted verification.
@@ -68,6 +64,8 @@ config. Browser `NEXT_PUBLIC_*` variables are public.
 | Approval, SHA, or target changes | Stop the affected phase and renew CI/review for the new identity |
 
 ## Delivery internals (MR03–MR06)
+
+Historical integration details follow. The legacy collectors are offline and must not be used to authorize releases.
 
 Offline modules under `scripts/delivery/` implement contracts, read-only
 evidence collection, trusted execution isolation, and durable state for
@@ -90,14 +88,16 @@ publishing. Verify with `pnpm test:delivery`.
   helper roots (`policyRoot`, `candidateAppRoot`, `candidateConfigRoot`,
   `privateOutputRoot`).
 
-### Evidence collection
+### Evidence collection (historical rehearsal)
 
 `scripts/delivery/evidence-http.mjs`, `circleci-collector.mjs`,
-`gitlab-collector.mjs`, and `evidence-collector.mjs` (`collectEvidence`):
+`gitlab-collector.mjs`, and `evidence-collector.mjs` (`collectEvidence`) model
+the retired CircleCI/GitLab evidence path. **Do not use them for live GitHub
+shipping** — use `gh`, GitHub Actions checks, and [ci-cd.md](ci-cd.md) instead.
 
-- GET-only bounded transport; reads CircleCI executed config and canonical job
-  sets (**8 feature / 4 `develop` / 7 `main`**, each including
-  `validation-gate`) plus GitLab MR head, approvals, and note history.
+- GET-only bounded transport; rehearsal collectors still read recorded CircleCI
+  config/job fixtures and GitLab MR fixtures (**8 feature / 4 `develop` / 7 `main`**
+  canonical job sets, each including `validation-gate`) for offline contract tests.
 - Requires all requested kinds to succeed; on denial still returns
   `observationUpdate` with `authority: 'none'` so callers can persist history
   without treating collector output as committed state.

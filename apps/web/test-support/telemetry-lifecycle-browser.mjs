@@ -7,6 +7,7 @@ import { createRequire } from "node:module";
 import { chromium } from "@playwright/test";
 import { logoutResponse } from "./logout-route-fixture.mjs";
 import { callbackResponse } from "./callback-route-fixture.mjs";
+import { hasExactHostname } from "./url-match.mjs";
 
 const require = createRequire(new URL("../package.json", import.meta.url));
 const ts = require("typescript");
@@ -226,7 +227,7 @@ test("AbortController teardown cancels in-flight capture on logout, revoke, cons
   const other = await newPage();
   const aborted = [];
   page.on("requestfailed", (request) => {
-    if (request.url().includes("eu.i.posthog.com")) aborted.push(request.failure()?.errorText ?? "");
+    if (hasExactHostname(request.url(), "eu.i.posthog.com")) aborted.push(request.failure()?.errorText ?? "");
   });
   await page.evaluate(() => {
     window.analytics.setAnalyticsScope("PRIVATE-account:/onboarding/first-site:");

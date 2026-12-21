@@ -1,0 +1,54 @@
+# Routine version updates target develop. GitHub Dependabot security updates (repo setting)
+# still open against the default branch (main) per GitHub policy—not configurable here.
+#
+# pnpm monorepos: transitive dependency bumps may require manual lockfile refresh until
+# dependabot-core resolves https://github.com/dependabot/dependabot-core/issues/15766.
+version: 2
+updates:
+  - package-ecosystem: npm
+    directory: /
+    target-branch: develop
+    schedule:
+      interval: weekly
+      day: monday
+      time: '09:00'
+      timezone: Africa/Casablanca
+    open-pull-requests-limit: 10
+    labels:
+      - dependencies
+      - npm
+    commit-message:
+      prefix: deps
+      prefix-development: deps-dev
+      include: scope
+    groups:
+      npm-runtime-patch-minor:
+        dependency-type: production
+        update-types:
+          - minor
+          - patch
+      npm-dev-patch-minor:
+        dependency-type: development
+        update-types:
+          - minor
+          - patch
+
+  - package-ecosystem: github-actions
+    directory: /
+    target-branch: develop
+    schedule:
+      interval: weekly
+      day: monday
+      time: '09:30'
+      timezone: Africa/Casablanca
+    open-pull-requests-limit: 5
+    labels:
+      - dependencies
+      - github-actions
+    commit-message:
+      prefix: ci
+      include: scope
+    groups:
+      github-actions:
+        patterns:
+          - '*'

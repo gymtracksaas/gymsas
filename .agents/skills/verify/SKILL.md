@@ -15,10 +15,9 @@ description: Select and run the right local Gymtrack checks before pushing so CI
    - **Regressions:** Run [`pnpm qa:prove`](../../../tests/e2e/README.md#prove-an-application-regression) with one test, the expected assertion, and base vs head revisions.
 5. **Protect host resources, CI minutes & know local vs hosted scope:**
    - Never run full local suites (`pnpm check`, `pnpm check:api`, `pnpm check:web`) or the full 4-shard Playwright suite locally just because implementation finished—keep full suites in CI unless diagnosing a wider failure. On simple docs/copy changes, run lint/standards/link checks and recommend going straight to CI.
-   - If a local prerequisite (Docker/PG17, Playwright, `.env.dev`) is missing on a teammate's machine, fall back to the checks that can run, report any skipped required check explicitly as `Not run locally — missing <prereq>`, and include a 1-line setup heads-up (never fake a pass).
-   - Keep work-in-progress MRs as **Draft** — draft pushes do not automatically dispatch CI. **Do not run iterative `--no-report` full CI loops on Draft MRs:** validate locally first, rebase on `develop`, finish self-review, and mark the MR **Ready** before running `pnpm ci:run --mr <iid> --watch` once (pass `--with-browser` when changing browser journeys, since feature-MR `run_browser` defaults to `false`; use `--no-report` only for an explicit standalone draft evidence need).
-   - Default to Avrea; do not pass `--provider blacksmith` while Avrea is below 80% of its monthly free allowance (switch only at/above 80% or for failover).
-   - The hosted CI planner independently classifies the full diff: Markdown under `docs/`, `.agents/`, `.agent/`, `.claude/`, and `.cursor/` skips managed runners; recognised app/test paths run their selected stages; unknown paths fail closed to the full profile.
+   - If a local prerequisite (PostgreSQL 17, Playwright, `.env.dev`) is missing on a teammate's machine, fall back to the checks that can run, report any skipped required check explicitly as `Not run locally — missing <prereq>`, and include a 1-line setup heads-up (never fake a pass).
+   - Draft pull requests also trigger GitHub Actions. Complete focused checks before pushing.
+   - GitHub Actions runs the full validation profile on every pull request and push to `develop` and `main` using standard `ubuntu-24.04` runners.
 
 ## Boundary evidence checklist
 

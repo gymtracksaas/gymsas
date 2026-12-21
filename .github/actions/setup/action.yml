@@ -1,0 +1,48 @@
+name: Setup Node and pnpm
+description: Install pinned Node.js and pnpm, restore the pnpm store, and install frozen dependencies.
+inputs:
+  install:
+    description: Install workspace dependencies with the frozen lockfile.
+    required: false
+    default: 'true'
+runs:
+  using: composite
+  steps:
+    - name: Remove unavailable Microsoft apt repository
+      shell: bash
+      run: |
+        for file in /etc/apt/sources.list.d/*.list; do
+          if [ -f "$file" ] && grep -q 'packages\.microsoft\.com' "$file"; then
+            sudo rm -f "$file"
+          fi
+        done
+    - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce
+      with:
+        node-version: 24.18.0
+    - name: Install pinned pnpm
+      shell: bash
+      run: |
+        npm install --global pnpm@11.15.0
+        test "$(node --version)" = v24.18.0
+        test "$(pnpm --version)" = 11.15.0
+    - name: Locate pnpm store
+      id: store
+      shell: bash
+      run: printf 'path=%s\n' "$(pnpm store path)" >> "$GITHUB_OUTPUT"
+    - name: Restore pnpm store
+      id: cache
+      uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9
+      with:
+        path: ${{ steps.store.outputs.path }}
+        key: pnpm-v4-${{ runner.arch }}-${{ hashFiles('pnpm-lock.yaml', 'package.json', 'pnpm-workspace.yaml') }}
+        restore-keys: pnpm-v4-${{ runner.arch }}-
+    - name: Install dependencies
+      if: inputs.install == 'true'
+      shell: bash
+      run: pnpm install --frozen-lockfile
+    - name: Save pnpm store
+      if: inputs.install == 'true' && github.event_name == 'push' && (github.ref == 'refs/heads/develop' || github.ref == 'refs/heads/main') && steps.cache.outputs.cache-hit != 'true'
+      uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9
+      with:
+        path: ${{ steps.store.outputs.path }}
+        key: ${{ steps.cache.outputs.cache-primary-key }}
