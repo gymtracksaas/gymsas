@@ -18,7 +18,7 @@ export const CAPABILITIES = Object.freeze([
   'isolatedDatabaseTests',
   'browserJourneys',
   'remoteDevMigrations',
-  'gitlabReview',
+  'githubReview',
   'sonarDiagnostics',
   'configEditing',
 ]);
@@ -41,7 +41,7 @@ const GROUPS = Object.freeze([
   { capability: 'isolatedDatabaseTests', title: 'database (disposable loopback cluster)' },
   { capability: 'browserJourneys', title: 'browser journeys (isolated Playwright)' },
   { capability: 'remoteDevMigrations', title: 'remote migrations (shared DEV)' },
-  { capability: 'gitlabReview', title: 'gitlab review evidence' },
+  { capability: 'githubReview', title: 'github review evidence' },
   { capability: 'sonarDiagnostics', title: 'sonar diagnostics' },
   { capability: 'configEditing', title: 'config editing (sibling gymsas-config)' },
 ]);
@@ -57,7 +57,7 @@ const LABELS = Object.freeze({
 
 const CREDENTIAL_NAMES = Object.freeze([
   'MIGRATION_DATABASE_URL',
-  'GITLAB_API_TOKEN',
+  'GH_TOKEN',
   'SONARQUBE_CLI_TOKEN',
   'SONARQUBE_CLI_ORG',
   'SONARQUBE_TOKEN',
@@ -87,8 +87,8 @@ const NOTES = Object.freeze({
     [STATUS.UNVERIFIED]: 'migration tooling exists but a pin or file could not be read, or credential reachability was not checked',
     [STATUS.NOT_AUTHORIZED]: 'shared DEV schema writes are not authorized from this workstation',
   },
-  gitlabReview: {
-    [STATUS.MISSING]: 'a prerequisite for reading MR review evidence is absent',
+  githubReview: {
+    [STATUS.MISSING]: 'a prerequisite for reading PR review evidence is absent',
     [STATUS.UNVERIFIED]: 'read-only tooling is present; token scope and API reachability stay unverified because the doctor never connects',
     [STATUS.READY]: 'read-only tooling is present; token scope and API reachability stay unverified because the doctor never connects',
   },
@@ -162,7 +162,7 @@ export function buildReport(deps) {
     isolatedDatabaseTests: isolatedDatabaseTests(deps),
     browserJourneys: browserJourneys(deps),
     remoteDevMigrations: remoteDevMigrations(deps, credentials),
-    gitlabReview: gitlabReview(deps, credentials),
+    githubReview: githubReview(deps, credentials),
     sonarDiagnostics: sonarDiagnostics(deps, credentials),
     configEditing: configEditing(deps),
   };
@@ -288,17 +288,16 @@ function remoteDevMigrations(deps, credentials) {
   return capability(remoteStatus(tooling), checks, 'remoteDevMigrations');
 }
 
-function gitlabReview(deps, credentials) {
+function githubReview(deps, credentials) {
   const checks = [
     gitCheckoutCheck(deps),
     toolCheck('curl', 'curl', deps.tools.curl),
     toolCheck('jq', 'jq', deps.tools.jq),
-    fileCheck('delivery coordinator', 'scripts/delivery/coordinator.mjs', deps.files.deliveryCoordinator),
-    credentials.GITLAB_API_TOKEN
-      ? check('gitlab api token', 'gitlab api token', STATUS.UNVERIFIED, 'GITLAB_API_TOKEN is present; scope and reachability are unverified because the doctor never contacts GitLab')
-      : check('gitlab api token', 'gitlab api token', STATUS.MISSING, 'GITLAB_API_TOKEN is not set; MR approval evidence cannot be read locally'),
+    credentials.GH_TOKEN
+      ? check('github api token', 'github api token', STATUS.UNVERIFIED, 'GH_TOKEN is present; scope and reachability are unverified because the doctor never contacts GitHub')
+      : check('github api token', 'github api token', STATUS.MISSING, 'GH_TOKEN is not set; CLI authentication was not checked'),
   ];
-  return capability(worstStatus(checks), checks, 'gitlabReview');
+  return capability(worstStatus(checks), checks, 'githubReview');
 }
 
 function sonarDiagnostics(deps, credentials) {
@@ -733,7 +732,6 @@ function probeFiles(repoRoot) {
     isolatedTestScript: isExecutable(join(repoRoot, 'scripts/db/test-isolated.sh')),
     supabaseWrapper: isExecutable(join(repoRoot, 'scripts/db/supabase.sh')),
     migrationRunner: isFile(join(repoRoot, 'scripts/db/run-cli.mjs')),
-    deliveryCoordinator: isFile(join(repoRoot, 'scripts/delivery/coordinator.mjs')),
     sonarDiagnosticScript: isFile(join(repoRoot, 'scripts/ci/sonar-pr-status.mjs')),
     sonarCredentialFile: hasSonarCredential(join(repoRoot, '.config/sonar/sonarqube.env')),
   };

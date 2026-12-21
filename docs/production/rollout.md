@@ -2,33 +2,25 @@
 
 Authoritative end-to-end procedure for rolling out a reviewed Gymtrack revision to production (`www.gymtrack.space`, `api.gymtrack.space`, and the single PROD Supabase project).
 
-## 1. Authorization model ("One OK" & CircleCI `main` CD)
+## 1. Authorization model ("One OK" & GitHub Actions `main` CD)
 
-Production releases start **only** when a Maintainer merges a validated `develop` revision into protected `main` (push-blocked on GitLab) or explicitly authorizes a manual operator rollout.
+Production releases start **only** when a Maintainer merges a validated `develop` revision into protected `main` (push-blocked on GitHub) or explicitly authorizes a manual operator rollout.
 
-### Automated CircleCI `main` rollout (default path)
+### Automated GitHub Actions `main` rollout (default path)
 
-Merging `develop → main` triggers CircleCI (`protected-branch-validation` in [.circleci/config.yml](../../.circleci/config.yml)) via a `main`-only GitLab webhook (`push_events_branch_filter = main`, tags/MRs disabled) and CircleCI trigger filter (`push` + `main` + empty tag):
-
-1. **Validation (`validation-gate`):** Runs unskipped `web-validation`, `api-unit-validation`, `api-e2e-validation`, `delivery-validation` (contract, `lint:tests`, `knip`, `test:delivery`, migration history), `database-validation` (isolated PG 17 RLS), and `member-browser-validation` (4 shards) with zero hosted credentials and zero caches.
-2. **Serialized rollout lock (`prod-rollout`, `serial-group: gymtrack-prod-release`):** Wraps the three production rollout jobs below in one CircleCI job group so overlapping `main` pushes queue FIFO and never interleave SQL apply, Vercel staging, or promotion.
-3. **Tag & PROD SQL (`prod-tag-and-sql`, context `gymtrack-prod-release`):** Computes/creates the next immutable `prod-vX.Y.Z` tag via [prod-rollout.mjs](../../scripts/delivery/prod-rollout.mjs), runs locked CI SQL apply via [manual-prod.mjs](../../scripts/db/manual-prod.mjs) (`--ci-apply`, which verifies target/creator/TLS/checksums and refuses destructive DDL automatically), and verifies `gymtrack_runtime` via [verify-api-runtime.mjs](../../scripts/db/verify-api-runtime.mjs).
-4. **Stage & Smoke (`prod-stage-and-smoke`):** Confirms `autoAssignCustomDomains === false` and zero deploy hooks on both Vercel projects, records baseline IDs, stages API & Web (`vercel deploy --prod --skip-domain`), and runs staged protection + public + authenticated synthetic Owner smoke before any domain moves. Deploy and promote run with stdin closed and update notifications disabled to prevent interactive prompts.
-5. **Promote & Record (`prod-promote-and-record`):** Re-checks baseline IDs, promotes API then Web sequentially, verifies both custom domain aliases (`api.gymtrack.space`, `www.gymtrack.space`), runs live public + authenticated smoke, and publishes the secret-free release record to the **GitLab Release** on `prod-vX.Y.Z`.
-
-Follow the CircleCI jobs and verify the resulting release record for the exact merged SHA. For destructive or locking SQL blocked by `--ci-apply`, or for authorized manual recovery, use the supervised operator commands below after confirming the automated rollout is no longer running.
+GitHub Actions validates the merged main SHA. Only an authorized main push with PRODUCTION_ENABLED=true can start the serialized production job. See [CI/CD](../ci-cd.md) and [the release script](../../.github/scripts/release.sh) for tagging, SQL checks, staging, smoke checks, promotion and release creation.
 
 Once authorized for a manual release, the rollout agent acts as an authorized team operator and executes **end-to-end without repeated confirmation prompts**:
 
 - Reads the approved local PROD env file as data via Node env-file support (never sources, prints, logs, or commits credentials or env values).
-- Executes merge, CI verification, tagging, PROD SQL migration, Vercel staging, staged smoke, promotion, live public + authenticated smoke, and GitLab Release recording in order.
+- Executes merge, CI verification, tagging, PROD SQL migration, Vercel staging, staged smoke, promotion, live public + authenticated smoke, and GitHub Release recording in order.
 - **Stops immediately** only on a real failure, an unexplained state mismatch, or a change to the approved candidate SHA, config SHA, or SQL scope.
 
 ### Hard gates vs. operating policy
 
 | Gate | Rule |
 |---|---|
-| Exact candidate & CI | **Hard gate.** Exact `develop` source SHA must pass unskipped full GitHub Actions validation on the approved managed runner (`pnpm ci:run --watch`). Exact merged `main` SHA must pass CircleCI `protected-branch-validation` through `validation-gate`. |
+| Exact candidate & CI | **Hard gate.** Exact `develop` source SHA must pass unskipped full GitHub Actions validation on the approved managed runner (`validation-gate`). Exact merged `main` SHA must pass GitHub Actions `protected-branch-validation` through `validation-gate`. |
 | Immutable `prod-v*` tag | **Hard gate.** Protected tag on the exact merged `main` SHA after `main` CI passes. Never move or reuse a tag. |
 | Vercel auto-assign OFF | **Hard gate before merge.** Verify automatic production domain assignment is OFF on both web and API Vercel projects before merging `develop` → `main`. |
 | Target, creator & checksums | **Hard gate.** Verified PROD Supabase target, creator contract, live baseline match, and registered SQL checksums before any DB write. |
@@ -55,16 +47,16 @@ Before mutating Git, SQL, or Vercel, observe and record the live state:
 
 ## 3. Phase 1 — Pre-merge gate and merge (`develop` → `main`)
 
-1. Verify unskipped full GitHub Actions validation succeeded for the exact `develop` source SHA (`pnpm ci:run --watch`), confirming attempt 1 and zero skipped jobs.
+1. Verify unskipped full GitHub Actions validation succeeded for the exact `develop` source SHA (`validation-gate`), confirming attempt 1 and zero skipped jobs.
 2. Confirm Vercel auto-assign is OFF on both web and API projects and no competing deploy hook or branch trigger will auto-publish `main`.
 3. Open or update the `develop` → `main` release MR, record the source SHA, config SHA, and pending SQL list, and merge into `main`.
 4. Confirm both production domains still serve their recorded baseline deployment IDs after the merge.
 
 ## 4. Phase 2 — Post-merge `main` CI and protected tag
 
-1. Verify the completed CircleCI `validation-gate` and its required jobs for the **exact merged `main` SHA** using the [main release gate](main-release-gate.md#3-merged-main-ci). The automated workflow continues into tagging and rollout after this gate. Steps 2 and 3 apply to authorized manual operation.
-2. Confirm the `prod-v*` protected tag rule is active on GitLab and triggers no CI or Vercel deployment.
-3. Verify any tag already created by CircleCI points to the exact merged `main` SHA. If no tag was created for this release, create and push the next immutable annotated tag (`prod-vX.Y.Z`) on that SHA.
+1. Verify the completed GitHub Actions `validation-gate` and its required jobs for the **exact merged `main` SHA** using the [main release gate](main-release-gate.md#3-merged-main-ci). The automated workflow continues into tagging and rollout after this gate. Steps 2 and 3 apply to authorized manual operation.
+2. Confirm the `prod-v*` protected tag rule is active on GitHub and triggers no CI or Vercel deployment.
+3. Verify any tag already created by GitHub Actions points to the exact merged `main` SHA. If no tag was created for this release, create and push the next immutable annotated tag (`prod-vX.Y.Z`) on that SHA.
 
 ## 5. Phase 3 — PROD SQL migrations (before promotion)
 
@@ -95,7 +87,7 @@ Skip apply only when the live PROD ledger already equals the tagged manifest hea
 4. Verify the **exact staged web build reaches the exact staged API build** (not the previous live API) using its release configuration (`NEXT_PUBLIC_API_URL` and server-only bypass): correlate the synthetic browser action with a request in the intended API deployment's logs without collecting credentials or request bodies.
 5. Run one synthetic owner sign-in and member create/reload check on the staged pair using owned test fixtures; inspect web and API logs for errors.
 
-For every staged and live smoke: confirm the signed-in Owner sees the expected organization and site, use a unique synthetic label with no real personal or financial data, never trigger a real settlement or outbound customer communication, keep provider credentials and app tokens out of evidence, and record deployment IDs, fixture IDs and pass/fail results in the GitLab Release description. Stop on an unexpected target, access failure, missing or duplicate write, wrong organization or unexplained service error.
+For every staged and live smoke: confirm the signed-in Owner sees the expected organization and site, use a unique synthetic label with no real personal or financial data, never trigger a real settlement or outbound customer communication, keep provider credentials and app tokens out of evidence, and record deployment IDs, fixture IDs and pass/fail results in the GitHub Release description. Stop on an unexpected target, access failure, missing or duplicate write, wrong organization or unexplained service error.
 
 ## 7. Phase 5 — Promote and run live smoke
 
@@ -127,11 +119,11 @@ Stop further mutation immediately on any unexpected result:
 | Uncertain SQL history recording | **Never replay SQL blindly.** Inspect live ledger, schema, and last committed step. Reconcile before marking history or authoring a forward fix. |
 | Data corruption or tenant isolation failure | Restrict access, stop writes, preserve evidence, and escalate to the owner before any repair or restore. |
 
-## 9. Phase 6 — GitLab-only release record
+## 9. Phase 6 — GitHub-only release record
 
-Write one secret-free release record per release directly into the **GitLab Release description** on the `prod-v*` tag (using the [release record template](release-record.md)) and post a link to it on the release MR.
+Write one secret-free release record per release directly into the **GitHub Release description** on the `prod-v*` tag (using the [release record template](release-record.md)) and post a link to it on the release MR.
 
-- **GitLab only:** Do not create or maintain a parallel `.factory/` rollout ledger or commit operational receipts into the repository.
+- **GitHub only:** Do not create or maintain a parallel `.factory/` rollout ledger or commit operational receipts into the repository.
 - Include: owner authorization note, release MR, source `develop` SHA + CI link, merged `main` SHA + protected CI link, `prod-v*` tag, config SHA, starting and ending SQL versions with checksums and receipt timestamp, before/after web & API deployment IDs, staged smoke result, live public + authenticated smoke results, and any stop/recovery actions.
 
 ## Detailed companion guides
@@ -139,4 +131,4 @@ Write one secret-free release record per release directly into the **GitLab Rele
 - [Main release gate](main-release-gate.md) — CI workflow and tag rules
 - [Database release](database-release.md) — credential separation, target/creator guards, and SQL recovery
 - [Vercel controls](vercel-controls.md) — project settings, staging, and rollback semantics
-- [Release record template](release-record.md) — fillable template for the GitLab Release description
+- [Release record template](release-record.md) — fillable template for the GitHub Release description

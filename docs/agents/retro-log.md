@@ -12,6 +12,12 @@ Rolling ledger of recent non-trivial Gymtrack tasks used by the [workflow skill]
 
 ## Entries (newest first)
 
+### 2026-12-21 — Retire legacy CI
+- Standard lane, Codex. No additional app calls or queries.
+- Removed external automation and moved the release guard to GitHub.
+- Verified both release ref checks and isolated browser deadlines locally.
+- Keep deployment evidence separate from passing validation.
+
 ### 2026-12-21 — GitHub Actions migration (base 41c710d8)
 - Standard lane, Codex. No application request changes.
 - ARM64 publication failed after image verification.

@@ -118,7 +118,7 @@ test('optional tool gaps never flip application development', () => {
     'sops and age absent': { tools: { ...baseDeps().tools, sops: absent, age: absent } },
     'config sibling absent': { config: { sibling: { path: '/workspace/gymsas-config', present: false }, ageIdentity: { present: false, source: 'SOPS_AGE_KEY_FILE' } } },
     'api dependencies absent': { files: { ...baseDeps().files, apiNodeModules: false } },
-    'gitlab token absent': {},
+    'github token absent': {},
   };
   for (const [name, overrides] of Object.entries(scenarios)) {
     const report = buildReport(baseDeps(overrides));
@@ -138,8 +138,8 @@ test('optional gaps are still reported honestly in their own capability', () => 
   const noSonar = buildReport(baseDeps({ files: { ...baseDeps().files, sonarCredentialFile: false }, credentials: {} }));
   assert.equal(statusOf(noSonar, 'sonarDiagnostics'), STATUS.MISSING);
 
-  const noGitlabToken = buildReport(baseDeps());
-  assert.equal(statusOf(noGitlabToken, 'gitlabReview'), STATUS.MISSING);
+  const noGithubToken = buildReport(baseDeps());
+  assert.equal(statusOf(noGithubToken, 'githubReview'), STATUS.MISSING);
 });
 
 test('GYMTRACK_TEST_PG_BIN overrides the default PostgreSQL binary directory', () => {
@@ -240,7 +240,7 @@ test('an absent Supabase CLI pin is missing, not assumed', () => {
   assert.match(detailOf(report, 'remoteDevMigrations', 'supabase CLI').detail, /version file is absent/);
 });
 
-test('credential presence alone never reaches READY for sonar or gitlab review', () => {
+test('credential presence alone never reaches READY for sonar or github review', () => {
   const sonar = buildReport(baseDeps({ files: { ...baseDeps().files, sonarCredentialFile: false }, credentials: { SONARQUBE_CLI_TOKEN: 'sqp_2f0a', SONARQUBE_CLI_ORG: 'trackgym101' } }));
   assert.equal(detailOf(sonar, 'sonarDiagnostics', 'sonarqube credential').status, STATUS.UNVERIFIED);
   assert.equal(statusOf(sonar, 'sonarDiagnostics'), STATUS.UNVERIFIED);
@@ -250,9 +250,9 @@ test('credential presence alone never reaches READY for sonar or gitlab review',
   const legacy = buildReport(baseDeps({ credentials: { SONARQUBE_TOKEN: 'sqp_legacy', SONARQUBE_ORG: 'trackgym101' } }));
   assert.match(detailOf(legacy, 'sonarDiagnostics', 'sonarqube credential').detail, /SONARQUBE_TOKEN/);
 
-  const gitlab = buildReport(baseDeps({ credentials: { GITLAB_API_TOKEN: 'glpat-abc123' } }));
-  assert.equal(detailOf(gitlab, 'gitlabReview', 'gitlab api token').status, STATUS.UNVERIFIED);
-  assert.equal(statusOf(gitlab, 'gitlabReview'), STATUS.UNVERIFIED);
+  const github = buildReport(baseDeps({ credentials: { GH_TOKEN: 'ghp_abc123' } }));
+  assert.equal(detailOf(github, 'githubReview', 'github api token').status, STATUS.UNVERIFIED);
+  assert.equal(statusOf(github, 'githubReview'), STATUS.UNVERIFIED);
 });
 
 test('no credential value, env file content or credentialed URL reaches either output format', () => {
@@ -261,13 +261,13 @@ test('no credential value, env file content or credentialed URL reaches either o
     localEnvFiles: [{ name: '.env', present: true, contents: 'DATABASE_URL=postgres://app:s3cr3t-pw@db.internal:5432/gymtrack' }],
     credentials: {
       MIGRATION_DATABASE_URL: 'postgres://migrator:hunter2@db.example.invalid:5432/postgres',
-      GITLAB_API_TOKEN: 'glpat-super-secret-token',
+      GH_TOKEN: 'ghp_super-secret-token',
       SONARQUBE_CLI_TOKEN: 'sqp_super_secret_sonar_token',
       SOPS_AGE_KEY: 'AGE-SECRET-KEY-1QP7XHF9ZKQTDMQ4RSKLMDEADBEEFCAFE0',
     },
   });
   const report = buildReport(deps);
-  const forbidden = ['hunter2', 'glpat-super-secret-token', 'sqp_super_secret_sonar_token', 'AGE-SECRET-KEY', 's3cr3t-pw', 'db.internal', 'db.example.invalid'];
+  const forbidden = ['hunter2', 'ghp_super-secret-token', 'sqp_super_secret_sonar_token', 'AGE-SECRET-KEY', 's3cr3t-pw', 'db.internal', 'db.example.invalid'];
   for (const output of [formatJson(report), formatText(report)]) {
     for (const secret of forbidden) assert.ok(!output.includes(secret), `output leaked ${secret}`);
     assert.doesNotMatch(output, /:\/\/[^\s/@]*@/);
@@ -289,7 +289,7 @@ test('redaction rewrites credentialed URLs and the home directory even when they
 });
 
 test('JSON output parses and exposes the declared capabilities and four statuses', () => {
-  const report = buildReport(baseDeps({ credentials: { GITLAB_API_TOKEN: 'glpat-abc', MIGRATION_DATABASE_URL: 'postgres://u:p@h/db' } }));
+  const report = buildReport(baseDeps({ credentials: { GH_TOKEN: 'ghp_abc', MIGRATION_DATABASE_URL: 'postgres://u:p@h/db' } }));
   const parsed = JSON.parse(formatJson(report));
   assert.deepEqual(Object.keys(parsed.capabilities).sort(), [...CAPABILITIES].sort());
   const allowed = new Set(Object.values(STATUS));

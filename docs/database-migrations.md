@@ -25,7 +25,7 @@ This is the routine agent path for DEV. See [PROD releases](#prod-releases-owner
 
 ### Risk policy and MR evidence
 
-Use the [standard MR template](../.gitlab/merge_request_templates/Default.md) to record migration ownership, versions/checksums, receipt and compatibility evidence. This is a team review policy; the CLI cannot infer SQL risk or enforce a remote CI approval.
+Use the [standard MR template](../.github/pull_request_template.md) to record migration ownership, versions/checksums, receipt and compatibility evidence. This is a team review policy; the CLI cannot infer SQL risk or enforce a remote CI approval.
 
 - **Routine compatible:** small additive changes reviewed to preserve supported app versions; follow steps 1–5.
 - **Risky:** grants/RLS, destructive changes, data rewrites or DDL with material locks; push a draft MR first, obtain isolated database CI and SQL review, then apply under the agreed compatibility/recovery plan. Passing CI alone does not authorize destructive shared-DEV writes.

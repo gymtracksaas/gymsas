@@ -18,7 +18,7 @@ import { buildMigrationPlan } from './cutover-plan.mjs';
 import { buildCandidate, readCandidateState } from './migration-candidate.mjs';
 import { migrationCreatorContracts, registeredMigrationVersions } from './verify-state.mjs';
 
-const releaseRemote = 'git@gitlab.com:trackgym101/gymsas.git';
+const releaseRemote = 'https://github.com/gymtracksaas/gymsas.git';
 const mainRef = 'refs/heads/main';
 const usage = 'Usage: db:apply:prod --release <prod-vTAG> --sha <full SHA> --from <empty or version> --through <version>';
 const planUsage = 'Usage: db:plan:prod --release <prod-vTAG> --sha <full SHA> [--through <version>]';
@@ -106,27 +106,6 @@ export function parseCiApplyRelease(args) {
   return { tag: filtered[1], sha: filtered[3], throughVersion, json };
 }
 
-export async function verifyReleaseRefsApi({ tag, sha, token, fetchImpl = fetch }) {
-  const headers = { 'PRIVATE-TOKEN': token, Accept: 'application/json' };
-  const base = 'https://gitlab.com/api/v4/projects/86933795/repository';
-  let branchRes;
-  let tagRes;
-  try {
-    [branchRes, tagRes] = await Promise.all([
-      fetchImpl(`${base}/branches/main`, { headers }),
-      fetchImpl(`${base}/tags/${encodeURIComponent(tag)}`, { headers }),
-    ]);
-  } catch {
-    stop('Could not verify the release refs on GitLab. Check operator Git access before retrying.');
-  }
-  if (!branchRes.ok || !tagRes.ok) {
-    stop('Could not verify the release refs on GitLab. Check operator Git access before retrying.');
-  }
-  const [branch, tagInfo] = await Promise.all([branchRes.json(), tagRes.json()]);
-  if (branch?.commit?.id !== sha || tagInfo?.commit?.id !== sha) {
-    stop('The approved SHA must match both the live GitLab main head and the release tag.');
-  }
-}
 
 export function verifyReleaseRefs({ tag, sha }, run = runTrustedProcess) {
   const tagRef = `refs/tags/${tag}`;
@@ -137,14 +116,14 @@ export function verifyReleaseRefs({ tag, sha }, run = runTrustedProcess) {
       cwd: resolve('/'), encoding: 'utf8', timeout: 15000, stdio: ['ignore', 'pipe', 'pipe'],
     });
   } catch {
-    stop('Could not verify the release refs on GitLab. Check operator Git access before retrying.');
+    stop('Could not verify the release refs on GitHub. Check operator Git access before retrying.');
   }
   const refs = new Map(output.trim().split('\n').map((line) => {
     const [commit, ref] = line.split('\t');
     return [ref, commit];
   }));
   if (refs.get(mainRef) !== sha || !refs.has(tagRef) || (refs.get(peeledRef) ?? refs.get(tagRef)) !== sha) {
-    stop('The approved SHA must match both the live GitLab main head and the release tag.');
+    stop('The approved SHA must match both the live GitHub main head and the release tag.');
   }
 }
 
@@ -340,16 +319,14 @@ export async function runCiProductionMigration(args, {
   readManifest = readProdManifest,
   readSql = readMigrationSqlFile,
 } = {}) {
-  const github = env.GITHUB_ACTIONS === 'true';
-  const authorized = github
-    ? env.GITHUB_REPOSITORY === 'gymtracksaas/gymsas' && env.GITHUB_REF === 'refs/heads/main'
-      && env.GITHUB_EVENT_NAME === 'push' && env.GITHUB_JOB === 'production' && !!env.GH_TOKEN
-    : env.CIRCLECI === 'true' && env.CIRCLE_BRANCH === 'main';
+  const authorized = env.GITHUB_ACTIONS === "true"
+    && env.GITHUB_REPOSITORY === "gymtracksaas/gymsas" && env.GITHUB_REF === "refs/heads/main"
+    && env.GITHUB_EVENT_NAME === "push" && env.GITHUB_JOB === "production" && !!env.GH_TOKEN;
   if (!authorized || env.GYMTRACK_PROD_CI_APPLY !== '1') {
-    stop('CI PROD migrations require an authorized CircleCI main or GitHub main release job.');
+    stop('CI PROD migrations require an authorized GitHub main release job.');
   }
   const candidate = parseCiApplyRelease(args);
-  if (github && env.GITHUB_SHA !== candidate.sha) stop('Release SHA differs from GitHub push.');
+  if (env.GITHUB_SHA !== candidate.sha) stop('Release SHA differs from GitHub push.');
   const migrationDatabaseUrl = env.MIGRATION_DATABASE_URL;
   let projectRef;
   try {
@@ -371,7 +348,7 @@ export async function runCiProductionMigration(args, {
   const { hostname } = new URL(migrationDatabaseUrl);
   if (verifyRefs) {
     await verifyRefs({ tag: candidate.tag, sha: candidate.sha });
-  } else if (github) {
+  } else {
     const refs = await Promise.all(['heads/main', 'tags/' + candidate.tag].map(async (ref) => {
       const response = await fetchImpl('https://api.github.com/repos/gymtracksaas/gymsas/git/ref/' + ref, {
         headers: { Authorization: 'Bearer ' + env.GH_TOKEN },
@@ -382,10 +359,6 @@ export async function runCiProductionMigration(args, {
     if (!refs.every((ref) => ref?.type === 'commit' && ref.sha === candidate.sha)) {
       stop('GitHub main and the lightweight release tag must match the approved SHA.');
     }
-  } else if (env.GITLAB_RELEASE_TOKEN) {
-    await verifyReleaseRefsApi({ tag: candidate.tag, sha: candidate.sha, token: env.GITLAB_RELEASE_TOKEN, fetchImpl });
-  } else {
-    verifyReleaseRefs({ tag: candidate.tag, sha: candidate.sha });
   }
 
   const planSql = openSql({ url: migrationDatabaseUrl, ca, hostname });
