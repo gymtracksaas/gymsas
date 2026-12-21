@@ -1,11 +1,14 @@
-import { Controller, Get, Header, Param, Post, UseGuards } from '@nestjs/common';
+import { Controller, Get, Header, Param, Post, UseFilters, UseGuards } from '@nestjs/common';
 import { CurrentUser } from '../auth/current-user.decorator.js';
 import type { AuthenticatedUser } from '../auth/auth-user.js';
+import { CredentialGateExempt } from '../auth/auth.module.js';
+import { CredentialGateReadFilter } from '../auth/credential-gate-read.filter.js';
 import { SupabaseJwtGuard } from '../auth/supabase-jwt.guard.js';
-import { PlatformAdminGuard } from '../platform-admin/platform-admin.guard.js';
 import { AdminLifecycleService } from './admin-lifecycle.service.js';
 
-@UseGuards(SupabaseJwtGuard, PlatformAdminGuard)
+@UseGuards(SupabaseJwtGuard)
+@CredentialGateExempt()
+@UseFilters(CredentialGateReadFilter)
 @Controller('v1/admin/organizations')
 export class AdminLifecycleController {
   constructor(private readonly service: AdminLifecycleService) {}
@@ -16,7 +19,7 @@ export class AdminLifecycleController {
     @CurrentUser() user: AuthenticatedUser,
     @Param('organizationId') organizationId: string,
   ) {
-    return this.service.getReadiness(user.id, organizationId);
+    return this.service.getReadiness(user, organizationId);
   }
 
   @Post(':organizationId/activate')
@@ -25,7 +28,7 @@ export class AdminLifecycleController {
     @CurrentUser() user: AuthenticatedUser,
     @Param('organizationId') organizationId: string,
   ) {
-    return this.service.activate(user.id, organizationId);
+    return this.service.activate(user, organizationId);
   }
 
   @Post(':organizationId/suspend')
@@ -34,6 +37,6 @@ export class AdminLifecycleController {
     @CurrentUser() user: AuthenticatedUser,
     @Param('organizationId') organizationId: string,
   ) {
-    return this.service.suspend(user.id, organizationId);
+    return this.service.suspend(user, organizationId);
   }
 }

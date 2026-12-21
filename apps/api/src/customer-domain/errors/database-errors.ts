@@ -127,7 +127,7 @@ export function translateCustomerDatabaseError(
     const status = error.getStatus();
     return new CustomerDomainError(
       status === 401 ? 'UNAUTHENTICATED' : status === 503 ? 'SERVICE_UNAVAILABLE' : 'FORBIDDEN',
-      status === 503 ? 'credential_gate_unavailable' : 'credential_gate_denied',
+      status === 503 ? (error.failureCategory ?? 'credential_gate_unavailable') : 'credential_gate_denied',
     );
   }
   switch (classifyCustomerDatabaseError(error)) {

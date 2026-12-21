@@ -1,6 +1,7 @@
 import { CredentialGateExempt, CredentialGateInTransaction } from '../auth/auth.module.js';
-import { BadRequestException, Body, Controller, Get, Headers, Param, Patch, Post, Req } from '@nestjs/common';
-import type { Request } from 'express';
+import { BadRequestException, Body, Controller, Get, Headers, Param, Patch, Post, Req, Res } from '@nestjs/common';
+import type { Request, Response } from 'express';
+import { boundedRead } from '../database/read-budget.js';
 import type { AuthenticatedUser } from '../auth/auth-user.js';
 import { CurrentUser } from '../auth/current-user.decorator.js';
 import { validateSiteCreate } from '../admin-provisioning/admin-provisioning.service.js';
@@ -25,8 +26,18 @@ export class SitesController {
 
   @CredentialGateExempt()
   @Get()
-  list(@CurrentUser() user: AuthenticatedUser, @Headers('x-organization-id') organization: unknown, @Req() request: Request) {
-    return this.sites.list(user, organization, () => queryRecord(rawCustomerQuery(request.originalUrl), []));
+  list(
+    @CurrentUser() user: AuthenticatedUser,
+    @Headers('x-organization-id') organization: unknown,
+    @Req() request: Request,
+    @Res({ passthrough: true }) response: Response,
+  ) {
+    return boundedRead(response, (budget) => this.sites.list(
+      user,
+      organization,
+      () => queryRecord(rawCustomerQuery(request.originalUrl), []),
+      budget,
+    ));
   }
 
   @CredentialGateInTransaction()

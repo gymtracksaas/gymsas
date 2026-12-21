@@ -39,22 +39,14 @@ function affectedRows(result: unknown): number {
   return result.count;
 }
 
+const QUOTA_CLEANUP_INTERVAL_MS = 5 * 60_000;
+
 @Injectable()
 export class DemoRequestsService {
+  private lastCleanupAtMs = 0;
+
   constructor(private readonly database: DatabaseService) {}
 
-  /**
-   * Persist one pending Book a Demo request.
-   *
-   * The whole path runs in one anonymous transaction: cross-instance quota
-   * counters, the application row and its technical receipt commit or roll
-   * back together. The application row is created first and the receipt is
-   * written in the same transaction, so a failure can never leave a receipt
-   * behind that would make a later retry look successful. No Auth user,
-   * organization, staff membership or role is created. Any unexpected database
-   * failure (including the bounded statement timeout) becomes a
-   * service-unavailable error, never a fabricated success.
-   */
   async submit(
     input: DemoRequestInput,
     idempotencyKey: string,
@@ -63,10 +55,16 @@ export class DemoRequestsService {
     const keyHash = demoRequestKeyHash(idempotencyKey);
     const fingerprint = demoRequestFingerprint(input);
     const addressBucket = `ip:${sha256Hex(clientAddress)}`;
+    const now = Date.now();
+    const shouldCleanup = now - this.lastCleanupAtMs >= QUOTA_CLEANUP_INTERVAL_MS;
+    const previousCleanupAtMs = this.lastCleanupAtMs;
+    if (shouldCleanup) this.lastCleanupAtMs = now;
 
     try {
       return await this.database.withAnonymousWrite(async (tx) => {
-        await cleanupExpiredDemoRequestQuotas(tx);
+        if (shouldCleanup) {
+          await cleanupExpiredDemoRequestQuotas(tx);
+        }
 
         const global = await consumeDemoRequestQuota(
           tx,
@@ -136,6 +134,7 @@ export class DemoRequestsService {
       });
     } catch (error) {
       if (error instanceof DemoRequestError) throw error;
+      if (shouldCleanup) this.lastCleanupAtMs = previousCleanupAtMs;
       const translated = new DemoRequestError('SERVICE_UNAVAILABLE');
       attachSanitizedErrorMetadata(translated, error);
       throw translated;

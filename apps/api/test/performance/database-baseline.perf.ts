@@ -79,9 +79,9 @@ function candidateSummaryRows(database: DatabaseService, actor: AuthenticatedUse
 }
 
 const summaryCandidateScenarios: Scenario[] = (['legacy', ...comparedSummaryRowCandidates] as const).flatMap((candidate) => [
-  { name: `summary.owner.rows.${candidate}`, note: `#214 ${candidate} summary rows for the Owner over the same gated read`,
+  { name: `summary.owner.rows.${String(candidate)}`, note: `#214 ${String(candidate)} summary rows for the Owner over the same gated read`,
     run: (_service: FinancialReadService, database: DatabaseService) => candidateSummaryRows(database, owner, candidate) },
-  { name: `summary.manager.rows.${candidate}`, note: `#214 ${candidate} summary rows for the site-assigned Manager`,
+  { name: `summary.manager.rows.${String(candidate)}`, note: `#214 ${String(candidate)} summary rows for the site-assigned Manager`,
     run: (_service: FinancialReadService, database: DatabaseService) => candidateSummaryRows(database, manager, candidate) },
 ]);
 

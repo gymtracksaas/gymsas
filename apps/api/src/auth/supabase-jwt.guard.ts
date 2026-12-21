@@ -8,9 +8,10 @@ import {
 import { Reflector } from '@nestjs/core';
 
 import { authenticationFailures } from '../telemetry/telemetry.request.js';
-import { SupabaseJwtService, VerificationFailure } from './supabase-jwt.service.js';
+import { SupabaseJwtService, VerificationFailure, VerificationUnavailable } from './supabase-jwt.service.js';
 import {
   CredentialGateService,
+  classifyCredentialGateFailure,
   credentialGateException,
 } from './credential-gate.service.js';
 import { CREDENTIAL_GATE_EXEMPT } from './credential-gate.decorator.js';
@@ -75,8 +76,13 @@ export class SupabaseJwtGuard implements CanActivate {
     try {
       request.user = await this.supabaseJwt.verify(token);
     } catch (error) {
-      authenticationFailures.set(request, error instanceof VerificationFailure ? error.category : 'verification_unavailable');
-      if (error instanceof UnauthorizedException) {
+      authenticationFailures.set(
+        request,
+        error instanceof VerificationFailure || error instanceof VerificationUnavailable
+          ? error.category
+          : 'verification_unavailable',
+      );
+      if (error instanceof UnauthorizedException || error instanceof ServiceUnavailableException) {
         throw error;
       }
       throw new UnauthorizedException('Not authenticated');
@@ -91,9 +97,8 @@ export class SupabaseJwtGuard implements CanActivate {
     let decision;
     try {
       decision = await this.credentialGate.evaluate(request.user);
-    } catch {
-      authenticationFailures.set(request, 'credential_gate_unavailable');
-      // Fail closed. An unreachable gate is not an unlocked gate.
+    } catch (error) {
+      authenticationFailures.set(request, classifyCredentialGateFailure(error));
       throw new ServiceUnavailableException({
         statusCode: 503,
         code: 'CREDENTIAL_STATUS_UNAVAILABLE',

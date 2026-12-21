@@ -13,6 +13,7 @@ import { CredentialGateReadException, CredentialGateService } from '../../auth/c
 import type {
   DatabaseService,
   DatabaseTransaction,
+  IdentityReadBudget,
 } from '../../database/database.service.js';
 import {
   organizations,
@@ -25,7 +26,9 @@ import { runObservedDatabaseTransaction } from '../../telemetry/telemetry.databa
 import type { ContextSite } from '../../me/me-context.types.js';
 import { visibleMembershipCount } from '../../me/me.service.js';
 import {
+  activeWorkspaceCapture,
   noteSelectedWorkspace,
+  noteSelectedWorkspaceLoaded,
   selectedWorkspaceFromRow,
   type SelectedWorkspace,
 } from '../../me/selected-workspace.js';
@@ -62,8 +65,8 @@ export type CustomerScope = {
   role: 'owner' | 'manager' | 'custom';
   siteIds: readonly string[];
   organizationStatus: 'active' | 'suspended' | 'provisioning';
-  /** Granted catalogue keys; non-empty only for a custom-role membership. */
   permissions: ReadonlySet<PermissionKey>;
+  membershipId?: string;
 };
 
 const NO_PERMISSIONS: ReadonlySet<PermissionKey> = new Set<PermissionKey>();
@@ -80,6 +83,17 @@ export async function resolveScope(
   authUserId: string,
   organizationId: string,
 ): Promise<CustomerScope> {
+  const capture = activeWorkspaceCapture(authUserId);
+  if (capture) {
+    const { scope, workspace } = await resolveScopeWithWorkspace(
+      tx,
+      capture.user,
+      organizationId,
+      capture.rollout,
+    );
+    noteSelectedWorkspaceLoaded(tx, authUserId, organizationId, workspace);
+    return scope;
+  }
   const [membership] = await runObservedDatabaseTransaction('customer_scope', async () => tx
     .select(scopeColumns)
     .from(staffMemberships)
@@ -91,6 +105,7 @@ export async function resolveScope(
 }
 
 type SelectedScopeWorkspaceRow = {
+  membershipId?: string;
   role: string | null;
   customRoleId: string | null;
   organizationId: string;
@@ -115,6 +130,7 @@ export async function resolveScopeWithWorkspace(
 ): Promise<{ scope: CustomerScope; workspace: SelectedWorkspace | null }> {
   const [row] = await runObservedDatabaseTransaction('customer_workspace', async () => tx.execute<SelectedScopeWorkspaceRow>(sql`
     SELECT
+      m.id AS "membershipId",
       m.role AS role,
       m.custom_role_id AS "customRoleId",
       o.id AS "organizationId",
@@ -161,6 +177,7 @@ export async function resolveScopeWithWorkspace(
   `));
   const assignedSites = row?.assignedSites ?? [];
   const scope = scopeFromMembership(row ? {
+    ...(row.membershipId ? { membershipId: row.membershipId } : {}),
     siteIds: row.role === 'owner' ? [] : assignedSites.map((site) => site.id),
     permissionKeys: row.permissionKeys,
     role: row.role,
@@ -198,6 +215,7 @@ export async function resolveScopeWithWorkspace(
 }
 
 const scopeColumns = {
+  membershipId: staffMemberships.id,
   siteIds: sql<string[]>`to_jsonb(CASE WHEN ${staffMemberships.role} = 'owner' THEN ARRAY[]::uuid[]
     ELSE ARRAY(SELECT ${siteAssignments.siteId} FROM ${siteAssignments}
       WHERE ${siteAssignments.organizationId} = ${staffMemberships.organizationId}
@@ -214,6 +232,7 @@ const scopeColumns = {
 };
 
 type ScopeMembership = {
+  membershipId?: string;
   siteIds: string[];
   permissionKeys: string[];
   role: string | null;
@@ -255,6 +274,7 @@ function scopeFromMembership(membership: ScopeMembership | undefined, organizati
     permissions,
     organizationStatus: membership.organizationStatus,
     siteIds: role === 'owner' ? [] : membership.siteIds,
+    ...(membership.membershipId === undefined ? {} : { membershipId: membership.membershipId }),
   };
 }
 
@@ -573,6 +593,7 @@ export async function withCustomerRead<T>(
   operation: CustomerOperation,
   work: (tx: DatabaseTransaction, scope: CustomerScope) => Promise<T>,
   validate?: () => void,
+  budget?: IdentityReadBudget,
 ): Promise<T> {
   if (!user) throw new CustomerDomainError('UNAUTHENTICATED');
   return new CredentialGateService(database).withAllowedIdentityRead(
@@ -581,6 +602,7 @@ export async function withCustomerRead<T>(
       validate?.();
       return readAuthorizedScope(tx, operationIdentity(user, operation), operation, work);
     },
+    budget,
   ).catch(maskGateDenial);
 }
 

@@ -1,4 +1,4 @@
-import { GoneException } from '@nestjs/common';
+import { ForbiddenException, GoneException } from '@nestjs/common';
 import { INestApplication } from '@nestjs/common';
 import { Test } from '@nestjs/testing';
 import request from 'supertest';
@@ -20,20 +20,32 @@ describe('Owner invitation routes (e2e)', () => {
     ordinary: 'ordinary-user',
   };
   const service = {
-    listPending: vi.fn().mockResolvedValue([
-      {
-        id: '00000000-0000-4000-8000-000000000001',
-        targetEmail: 'owner@example.com',
-        targetRole: 'owner',
-        expiresAt: '2026-10-05T00:00:00.000Z',
-        createdAt: '2026-10-02T00:00:00.000Z',
-      },
-    ]),
-    issueOrReplace: vi.fn().mockRejectedValue(new GoneException('Legacy issuance retired')),
-    revoke: vi.fn().mockResolvedValue({
-      id: '00000000-0000-4000-8000-000000000001',
-      revokedAt: '2026-10-02T00:00:00.000Z',
-    }),
+    listPending: vi.fn((user: { id: string }) =>
+      user.id === 'platform-admin'
+        ? Promise.resolve([
+            {
+              id: '00000000-0000-4000-8000-000000000001',
+              targetEmail: 'owner@example.com',
+              targetRole: 'owner',
+              expiresAt: '2026-10-05T00:00:00.000Z',
+              createdAt: '2026-10-02T00:00:00.000Z',
+            },
+          ])
+        : Promise.reject(new ForbiddenException('Platform Admin access required')),
+    ),
+    issueOrReplace: vi.fn((user: { id: string }) =>
+      user.id === 'platform-admin'
+        ? Promise.reject(new GoneException('Legacy issuance retired'))
+        : Promise.reject(new ForbiddenException('Platform Admin access required')),
+    ),
+    revoke: vi.fn((user: { id: string }) =>
+      user.id === 'platform-admin'
+        ? Promise.resolve({
+            id: '00000000-0000-4000-8000-000000000001',
+            revokedAt: '2026-10-02T00:00:00.000Z',
+          })
+        : Promise.reject(new ForbiddenException('Platform Admin access required')),
+    ),
   };
 
   beforeEach(async () => {

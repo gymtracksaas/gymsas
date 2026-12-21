@@ -8,10 +8,10 @@ import {
   type TelemetryRuntime,
 } from './telemetry.runtime.js';
 
-type TransactionOperation = Extract<DatabaseOperationName, 'identity_read' | 'identity_write' | 'anonymous_write'>;
+type TransactionOperation = Extract<DatabaseOperationName, 'identity_read' | 'identity_write' | 'anonymous_read' | 'anonymous_write'>;
 
 export function isTransactionOperation(operation: DatabaseOperationName): operation is TransactionOperation {
-  return operation === 'identity_read' || operation === 'identity_write' || operation === 'anonymous_write';
+  return operation === 'identity_read' || operation === 'identity_write' || operation === 'anonymous_read' || operation === 'anonymous_write';
 }
 
 export function isDatabaseTimeout(error: unknown): boolean {

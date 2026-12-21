@@ -60,6 +60,33 @@ type WorkspaceCapture = {
 
 const captures = new AsyncLocalStorage<WorkspaceCapture>();
 
+export function activeWorkspaceCapture(
+  authUserId: string,
+): { user: AuthenticatedUser; rollout: RbacRolloutState } | undefined {
+  const capture = captures.getStore();
+  if (!capture || capture.rejected || capture.loading || capture.user.id !== authUserId) return undefined;
+  return { user: capture.user, rollout: capture.rollout };
+}
+
+export function noteSelectedWorkspaceLoaded(
+  tx: DatabaseTransaction,
+  authUserId: string,
+  organizationId: string,
+  workspace: SelectedWorkspace | null,
+): void {
+  const capture = captures.getStore();
+  if (!capture || capture.rejected || capture.user.id !== authUserId) return;
+  if (capture.organizationId !== undefined) {
+    if (capture.organizationId !== organizationId) capture.rejected = true;
+    return;
+  }
+  capture.organizationId = organizationId;
+  capture.verifiedIn = tx;
+  capture.loading = true;
+  if (workspace) capture.workspace = workspace;
+  else capture.rejected = true;
+}
+
 export function noteSelectedWorkspace(
   tx: DatabaseTransaction,
   authUserId: string,

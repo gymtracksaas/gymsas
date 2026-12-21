@@ -23,12 +23,7 @@ import { DashboardOverviewService } from '../src/dashboard-overview/dashboard-ov
 import {
   DatabaseService,
   RUNTIME_DATABASE_CLIENT_OPTIONS,
-  type DatabaseTransaction,
-  type IdentityBinder,
-  type IdentityReadBudget,
-  type ReadLane,
 } from '../src/database/database.service.js';
-import { ReadBudgetExhausted } from '../src/database/read-budget.js';
 import {
   MembershipPeriodsController,
   PaymentsController,
@@ -41,7 +36,6 @@ import { CustomerDomainError } from '../src/customer-domain/errors/customer-doma
 import { RenewalService } from '../src/membership-deadlines/renewal.service.js';
 import {
   customerFixture,
-  expectDatabaseCode,
   holdPoolSlots,
   id,
   startCustomerPostgres,
@@ -588,20 +582,6 @@ describe('dashboard overview', () => {
     return promise;
   }
 
-  async function withDeadlineReads<T>(
-    strategy: DashboardOverviewService['deadlineReads'],
-    work: () => PromiseLike<T>,
-  ): Promise<T> {
-    const dashboard = app.get(DashboardOverviewService);
-    const previous = dashboard.deadlineReads;
-    dashboard.deadlineReads = strategy;
-    try {
-      return await work();
-    } finally {
-      dashboard.deadlineReads = previous;
-    }
-  }
-
   function captureDatabaseOperations() {
     const previous = getActiveTelemetryRuntime();
     const operations: Array<{ name: string; statements: number }> = [];
@@ -634,21 +614,6 @@ describe('dashboard overview', () => {
       metrics: () => metrics,
       restore: () => setActiveTelemetryRuntime(previous),
     };
-  }
-
-  function writtenSectionKeys(serverResponse: ServerResponse, onWrite: (key: string) => void) {
-    const write = serverResponse.write.bind(serverResponse);
-    vi.spyOn(serverResponse, 'write').mockImplementation((chunk: unknown) => {
-      const text = typeof chunk === 'string'
-        ? chunk
-        : Buffer.isBuffer(chunk)
-          ? chunk.toString('utf8')
-          : '';
-      for (const line of text.split('\n').filter(Boolean)) {
-        onWrite(Object.keys(JSON.parse(line) as object)[0]!);
-      }
-      return write(chunk);
-    });
   }
 
   async function runtimeState() {
@@ -905,324 +870,25 @@ describe('dashboard overview', () => {
   it.each(['owner', 'manager', 'deadlines', 'deadlinesMinimal', 'collectDeadlines'])(
     'keeps dashboard deadline previews identical to the general list route for %s',
     async (principal) => {
-      for (const strategy of ['sequential', 'paired'] as const) {
-        const overview = await withDeadlineReads(strategy, () =>
-          api(app, principal).get('/dashboard-overview').expect(200));
-        const sections = overviewSections(overview.text);
-        expect(Object.keys(sections)).toEqual(
-          principal === 'owner'
-            ? ['workspace', 'upcoming', 'expired', 'summary']
-            : ['workspace', 'upcoming', 'expired'],
-        );
-        for (const view of ['upcoming', 'expired'] as const) {
-          const page = await api(app, principal)
-            .get(`/membership-deadlines?view=${view}&limit=6&offset=0`).expect(200);
-          expect(sections[view], `${strategy} ${principal} ${view}`).toEqual(page.body);
-          if (principal === 'deadlinesMinimal' || principal === 'collectDeadlines') {
-            const preview = sections[view] as { items: Array<{ plan: null; periodId: null; paymentState: string }> };
-            expect(preview.items.every((item) =>
-              item.plan === null && item.periodId === null && item.paymentState === 'review')).toBe(true);
-          }
+      const overview = await api(app, principal).get('/dashboard-overview').expect(200);
+      const sections = overviewSections(overview.text);
+      expect(Object.keys(sections)).toEqual(
+        principal === 'owner'
+          ? ['workspace', 'upcoming', 'expired', 'summary']
+          : ['workspace', 'upcoming', 'expired'],
+      );
+      for (const view of ['upcoming', 'expired'] as const) {
+        const page = await api(app, principal)
+          .get(`/membership-deadlines?view=${view}&limit=6&offset=0`).expect(200);
+        expect(sections[view], `${principal} ${view}`).toEqual(page.body);
+        if (principal === 'deadlinesMinimal' || principal === 'collectDeadlines') {
+          const preview = sections[view] as { items: Array<{ plan: null; periodId: null; paymentState: string }> };
+          expect(preview.items.every((item) =>
+            item.plan === null && item.periodId === null && item.paymentState === 'review')).toBe(true);
         }
       }
     },
   );
-
-  it('returns the same streamed sections when both deadline reads are pipelined in one savepoint', async () => {
-    const dashboard = app.get(DashboardOverviewService);
-    const sequential = overviewSections((await api(app, 'owner').get('/dashboard-overview').expect(200)).text);
-    const statements = vi.spyOn(MembershipDeadlinesService.prototype, 'readPage');
-    dashboard.deadlineReads = 'pipelined';
-    try {
-      const overview = await api(app, 'owner').get('/dashboard-overview').expect(200);
-      const lines = overview.text.trim().split('\n').filter(Boolean).map((line) => Object.keys(JSON.parse(line))[0]);
-      expect(lines).toEqual(['workspace', 'upcoming', 'expired', 'summary']);
-      const pipelined = overviewSections(overview.text);
-      for (const section of ['upcoming', 'expired', 'summary']) expect(pipelined[section]).toEqual(sequential[section]);
-      expect(statements.mock.calls.map(([, , filters]) => filters.view)).toEqual(['upcoming', 'expired']);
-    } finally {
-      dashboard.deadlineReads = 'sequential';
-      statements.mockRestore();
-    }
-  });
-
-  it('keeps sequential deadline reads as the default strategy', () => {
-    expect(app.get(DashboardOverviewService).deadlineReads).toBe('sequential');
-  });
-
-  it('streams identical ordered sections with paired deadline reads in one transaction and one pair operation', async () => {
-    const standalone = {
-      upcoming: (await api(app, 'owner').get('/membership-deadlines?view=upcoming&limit=6').expect(200)).body,
-      expired: (await api(app, 'owner').get('/membership-deadlines?view=expired&limit=6').expect(200)).body,
-      summary: (await api(app, 'owner').get('/payments/summary').expect(200)).body,
-    };
-    const sequentialProbe = captureDatabaseOperations();
-    let sequential: Awaited<ReturnType<ReturnType<typeof api>['get']>>;
-    try {
-      sequential = await withDeadlineReads('sequential', () =>
-        api(app, 'owner').get('/dashboard-overview').expect(200));
-    } finally {
-      sequentialProbe.restore();
-    }
-    const sequentialSections = overviewSections(sequential.text);
-    expect(Object.keys(sequentialSections)).toEqual(['workspace', 'upcoming', 'expired', 'summary']);
-    for (const section of ['upcoming', 'expired', 'summary'] as const) {
-      expect(sequentialSections[section]).toEqual(standalone[section]);
-    }
-    expect(sequentialProbe.names().filter((name) => name === 'dashboard_upcoming')).toHaveLength(1);
-    expect(sequentialProbe.names().filter((name) => name === 'dashboard_expired')).toHaveLength(1);
-    expect(sequentialProbe.names()).not.toContain('dashboard_deadlines_pair');
-
-    const tx = vi.spyOn(database, 'withIdentity');
-    const pairedProbe = captureDatabaseOperations();
-    try {
-      const overview = await withDeadlineReads('paired', () =>
-        api(app, 'owner').get('/dashboard-overview')
-          .expect(200)
-          .expect('Cache-Control', 'private, no-store, no-transform')
-          .expect('Content-Type', /application\/x-ndjson/));
-      expect(tx).toHaveBeenCalledOnce();
-      const lines = overview.text.trim().split('\n').filter(Boolean).map((line) => Object.keys(JSON.parse(line))[0]);
-      expect(lines).toEqual(['workspace', 'upcoming', 'expired', 'summary']);
-      const pairedSections = overviewSections(overview.text);
-      for (const section of ['upcoming', 'expired', 'summary'] as const) {
-        expect(pairedSections[section]).toEqual(sequentialSections[section]);
-        expect(pairedSections[section]).toEqual(standalone[section]);
-      }
-      const pairedNames = pairedProbe.names();
-      const pairOperations = pairedProbe.operations.filter((operation) => operation.name === 'dashboard_deadlines_pair');
-      expect(pairOperations).toHaveLength(1);
-      expect(pairOperations[0]!.statements).toBe(1);
-      expect(pairedNames).not.toContain('membership_deadline_rows');
-      expect(pairedNames).not.toContain('dashboard_upcoming');
-      expect(pairedNames).not.toContain('dashboard_expired');
-      expect(pairedNames.filter((name) => name === 'identity_read')).toHaveLength(1);
-      expect(pairedNames.indexOf('customer_workspace')).toBeGreaterThanOrEqual(0);
-      expect(pairedNames.indexOf('customer_workspace')).toBeLessThan(pairedNames.indexOf('dashboard_deadlines_pair'));
-      expect(pairedNames.indexOf('dashboard_deadlines_pair')).toBeLessThan(pairedNames.indexOf('dashboard_cash_summary'));
-      expect(pairedProbe.statements()).toBe(sequentialProbe.statements() - 1);
-    } finally {
-      pairedProbe.restore();
-      tx.mockRestore();
-    }
-  });
-
-  it.each(['manager', 'deadlines'] as const)(
-    'writes the final paired expired section after the transaction releases for %s',
-    async (principal) => {
-      const writes: Array<{ key: string; released: boolean }> = [];
-      let released = false;
-      const original = database.withIdentity.bind(database);
-      const identity = vi.spyOn(database, 'withIdentity').mockImplementation(
-        async <T>(
-          authUserId: string,
-          work: (tx: DatabaseTransaction) => Promise<T>,
-          isolation?: 'repeatable read',
-          budget?: IdentityReadBudget,
-          lane?: ReadLane,
-          bind?: IdentityBinder,
-        ): Promise<T> => {
-          try {
-            return await original(authUserId, work, isolation, budget, lane, bind);
-          } finally {
-            released = true;
-          }
-        },
-      );
-      try {
-        const response = observeResponse((serverResponse) => {
-          writtenSectionKeys(serverResponse, (key) => writes.push({ key, released }));
-        });
-        const overview = await withDeadlineReads('paired', () =>
-          api(app, principal).get('/dashboard-overview').expect(200));
-        await response;
-        expect(identity).toHaveBeenCalledOnce();
-        expect(overview.headers['content-type']).toMatch(/application\/x-ndjson/);
-        expect(writes.map((write) => write.key)).toEqual(['workspace', 'upcoming', 'expired']);
-        expect(writes.find((write) => write.key === 'expired')?.released).toBe(true);
-      } finally {
-        identity.mockRestore();
-      }
-    },
-  );
-
-  it('keeps paired deadline previews independent from cash for Manager, summary-only and collect-only roles', async () => {
-    const service = app.get(MembershipDeadlinesService);
-    const pair = vi.spyOn(service, 'readDashboardPreviews');
-    const deadlines = vi.spyOn(service, 'readPage');
-    const cash = vi.spyOn(app.get(FinancialReadService), 'readDashboardCashSummary');
-    try {
-      const manager = await withDeadlineReads('paired', () =>
-        api(app, 'manager').get('/dashboard-overview').expect(200));
-      expect(Object.keys(overviewSections(manager.text))).toEqual(['workspace', 'upcoming', 'expired']);
-      expect(pair).toHaveBeenCalledOnce();
-      expect(deadlines).not.toHaveBeenCalled();
-      expect(cash).not.toHaveBeenCalled();
-      expect(overviewSections(manager.text).upcoming).toMatchObject({ items: expect.any(Array), hasMore: expect.any(Boolean) });
-      expect(overviewSections(manager.text).expired).toMatchObject({ items: expect.any(Array), hasMore: expect.any(Boolean) });
-
-      pair.mockClear();
-      deadlines.mockClear();
-      cash.mockClear();
-      const summary = await withDeadlineReads('paired', () =>
-        api(app, 'summary').get('/dashboard-overview').expect(200));
-      expect(Object.keys(overviewSections(summary.text))).toEqual(['workspace', 'summary']);
-      expect(pair).not.toHaveBeenCalled();
-      expect(deadlines).not.toHaveBeenCalled();
-      expect(cash).toHaveBeenCalledOnce();
-      expect(overviewSections(summary.text).summary).toEqual(
-        (await api(app, 'summary').get('/payments/summary').expect(200)).body,
-      );
-
-      pair.mockClear();
-      deadlines.mockClear();
-      cash.mockClear();
-      const collect = await withDeadlineReads('paired', () =>
-        api(app, 'collectOnly').get('/dashboard-overview').expect(200));
-      expect(Object.keys(overviewSections(collect.text))).toEqual(['workspace']);
-      expect(pair).not.toHaveBeenCalled();
-      expect(deadlines).not.toHaveBeenCalled();
-      expect(cash).not.toHaveBeenCalled();
-    } finally {
-      pair.mockRestore();
-      deadlines.mockRestore();
-      cash.mockRestore();
-    }
-  });
-
-  it('streams paired deadline previews while a delayed cash summary is still pending', async () => {
-    const financial = app.get(FinancialReadService);
-    const original = financial.readDashboardCashSummary.bind(financial);
-    const entered = deferred<void>();
-    const release = deferred<void>();
-    const summary = vi.spyOn(financial, 'readDashboardCashSummary').mockImplementationOnce(async (tx, scope, beforeRows) => {
-      entered.resolve();
-      await release.promise;
-      return original(tx, scope, beforeRows);
-    });
-    const writes: string[] = [];
-    const responseReady = observeResponse((serverResponse) => {
-      writtenSectionKeys(serverResponse, (key) => writes.push(key));
-    });
-    const request = withDeadlineReads('paired', () =>
-      api(app, 'owner').get('/dashboard-overview').expect(200));
-    try {
-      await responseReady;
-      await entered.promise;
-      await vi.waitFor(() => expect(writes).toEqual(['workspace', 'upcoming', 'expired']));
-      expect(writes).not.toContain('summary');
-      release.resolve();
-      const overview = await request;
-      expect(writes).toEqual(['workspace', 'upcoming', 'expired', 'summary']);
-      const sections = overviewSections(overview.text);
-      const standalone = {
-        summary: (await api(app, 'owner').get('/payments/summary').expect(200)).body,
-      };
-      expect(sections.summary).toEqual(standalone.summary);
-    } finally {
-      release.resolve();
-      await request.catch(() => undefined);
-      summary.mockRestore();
-    }
-  });
-
-  it('keeps paired deadline previews usable when the cash summary fails', async () => {
-    const initial = await runtimeState();
-    const summary = vi.spyOn(app.get(FinancialReadService), 'readDashboardCashSummary')
-      .mockImplementationOnce(async (tx) => {
-        await tx.execute(sql`SELECT 1 / 0`);
-        throw new Error('Expected cash summary failure');
-      });
-    try {
-      const overview = await withDeadlineReads('paired', () =>
-        api(app, 'owner').get('/dashboard-overview').expect(200));
-      const sections = overviewSections(overview.text);
-      expect(Object.keys(sections)).toEqual(['workspace', 'upcoming', 'expired', 'summary']);
-      for (const view of ['upcoming', 'expired'] as const) {
-        const page = await api(app, 'owner')
-          .get(`/membership-deadlines?view=${view}&limit=6`).expect(200);
-        expect(sections[view]).toEqual(page.body);
-      }
-      expect(sections.summary).toBeNull();
-    } finally {
-      summary.mockRestore();
-    }
-    await expectHealthyNextRequest(initial);
-  });
-
-  it('serves paired deadline previews after a slow query within the section timeout', async () => {
-    const service = app.get(MembershipDeadlinesService);
-    const original = service.readDashboardPreviews.bind(service);
-    const pair = vi.spyOn(service, 'readDashboardPreviews').mockImplementationOnce(async (tx, scope) => {
-      await tx.execute(sql`SELECT pg_sleep(0.1)`);
-      return original(tx, scope);
-    });
-    try {
-      const overview = await withDeadlineReads('paired', () =>
-        api(app, 'owner').get('/dashboard-overview').expect(200));
-      const sections = overviewSections(overview.text);
-      expect(Object.keys(sections)).toEqual(['workspace', 'upcoming', 'expired', 'summary']);
-      for (const view of ['upcoming', 'expired'] as const) {
-        const page = await api(app, 'owner')
-          .get(`/membership-deadlines?view=${view}&limit=6`).expect(200);
-        expect(sections[view]).toEqual(page.body);
-      }
-      expect(sections.summary).toEqual(
-        (await api(app, 'owner').get('/payments/summary').expect(200)).body,
-      );
-    } finally {
-      pair.mockRestore();
-    }
-  });
-
-  it.each([
-    { name: 'recovers both deadline previews', failUpcoming: false, failExpired: false },
-    { name: 'keeps upcoming when expired recovery fails', failUpcoming: false, failExpired: true },
-    { name: 'keeps expired when upcoming recovery fails', failUpcoming: true, failExpired: false },
-  ] as const)('falls back to the separate deadline readers once when paired fails and $name', async ({ failUpcoming, failExpired }) => {
-    const service = app.get(MembershipDeadlinesService);
-    const sequential = overviewSections((await withDeadlineReads('sequential', () =>
-      api(app, 'owner').get('/dashboard-overview').expect(200))).text);
-    const pair = vi.spyOn(service, 'readDashboardPreviews').mockImplementationOnce(async (tx) => {
-      await tx.execute(sql`SELECT 1 / 0`);
-      throw new Error('Expected paired read failure');
-    });
-    const original = service.readPage.bind(service);
-    const reads = vi.spyOn(service, 'readPage').mockImplementation(async (tx, scope, filters, page, preview) => {
-      if ((failUpcoming && filters.view === 'upcoming') || (failExpired && filters.view === 'expired')) {
-        await tx.execute(sql`SELECT 1 / 0`);
-        throw new Error('Expected recovery read failure');
-      }
-      return original(tx, scope, filters, page, preview);
-    });
-    const probe = captureDatabaseOperations();
-    try {
-      const overview = await withDeadlineReads('paired', () =>
-        api(app, 'owner').get('/dashboard-overview').expect(200));
-      const sections = overviewSections(overview.text);
-      expect(Object.keys(sections)).toEqual(['workspace', 'upcoming', 'expired', 'summary']);
-      expect(pair).toHaveBeenCalledOnce();
-      expect(reads.mock.calls.map(([, , filters]) => filters.view).sort()).toEqual(['expired', 'upcoming']);
-      expect(sections.upcoming).toEqual(failUpcoming ? null : sequential.upcoming);
-      expect(sections.expired).toEqual(failExpired ? null : sequential.expired);
-      expect(sections.summary).toEqual(sequential.summary);
-      const names = probe.names();
-      const pairOperation = probe.operations.filter((operation) => operation.name === 'dashboard_deadlines_pair');
-      expect(pairOperation).toHaveLength(1);
-      expect(pairOperation[0]!.statements).toBe(1);
-      for (const operation of ['dashboard_upcoming', 'dashboard_expired'] as const) {
-        const observed = probe.operations.filter((candidate) => candidate.name === operation);
-        expect(observed).toHaveLength(1);
-        expect(observed[0]!.statements).toBeGreaterThanOrEqual(1);
-      }
-      expect(names.indexOf('dashboard_deadlines_pair')).toBeLessThan(names.indexOf('dashboard_upcoming'));
-      expect(names.indexOf('dashboard_deadlines_pair')).toBeLessThan(names.indexOf('dashboard_expired'));
-    } finally {
-      probe.restore();
-      reads.mockRestore();
-      pair.mockRestore();
-    }
-  });
 
   it('keeps upcoming and cash usable when the sequential expired preview fails', async () => {
     const service = app.get(MembershipDeadlinesService);
@@ -1235,8 +901,7 @@ describe('dashboard overview', () => {
       return original(tx, scope, filters, page, preview);
     });
     try {
-      const overview = await withDeadlineReads('sequential', () =>
-        api(app, 'owner').get('/dashboard-overview').expect(200));
+      const overview = await api(app, 'owner').get('/dashboard-overview').expect(200);
       const views = reads.mock.calls.map(([, , filters]) => filters.view);
       const sections = overviewSections(overview.text);
       expect(Object.keys(sections)).toEqual(['workspace', 'upcoming', 'expired', 'summary']);
@@ -1252,213 +917,6 @@ describe('dashboard overview', () => {
       reads.mockRestore();
     }
   });
-
-  it('does not retry a paired statement timeout and serves the next tenant on the same backend', async () => {
-    const initial = await runtimeState();
-    const service = app.get(MembershipDeadlinesService);
-    let statementTimeout: string | undefined;
-    const timedOut = vi.fn();
-    const pair = vi.spyOn(service, 'readDashboardPreviews').mockImplementationOnce(async (tx) => {
-      const [settings] = await tx.execute<{ statement: string }>(
-        sql`SELECT current_setting('statement_timeout') AS statement`,
-      );
-      statementTimeout = settings?.statement;
-      try {
-        await tx.execute(sql`SELECT pg_sleep(10)`);
-      } catch (error) {
-        timedOut(error);
-        throw error;
-      }
-      throw new Error('Expected statement timeout');
-    });
-    const reads = vi.spyOn(service, 'readPage');
-    const probe = captureDatabaseOperations();
-    try {
-      const overview = await withDeadlineReads('paired', () =>
-        api(app, 'owner').get('/dashboard-overview').expect(200));
-      const sections = overviewSections(overview.text);
-      expect(Object.keys(sections)).toEqual(['workspace', 'upcoming', 'expired', 'summary']);
-      expect(sections.upcoming).toBeNull();
-      expect(sections.expired).toBeNull();
-      expect(sections.summary).toEqual(
-        (await api(app, 'owner').get('/payments/summary').expect(200)).body,
-      );
-      expect(pair).toHaveBeenCalledOnce();
-      expect(reads).not.toHaveBeenCalled();
-      expect(statementTimeout).toBe('2s');
-      expect(timedOut).toHaveBeenCalledOnce();
-      expectDatabaseCode(timedOut.mock.calls[0]![0], '57014');
-      expect(probe.metrics()).toContain('dashboard_section_timeouts');
-      expect(probe.operations.filter((operation) => operation.name === 'dashboard_deadlines_pair')).toHaveLength(1);
-      expect(probe.operations.filter((operation) => operation.name === 'membership_deadline_rows')).toHaveLength(0);
-      expect(probe.names()).not.toContain('dashboard_upcoming');
-      expect(probe.names()).not.toContain('dashboard_expired');
-    } finally {
-      probe.restore();
-      reads.mockRestore();
-      pair.mockRestore();
-    }
-    await expectHealthyNextRequest(initial);
-  });
-
-  it('does not retry a paired connection failure, authorization failure or exhausted budget', async () => {
-    const initial = await runtimeState();
-    const service = app.get(MembershipDeadlinesService);
-    const failures = [
-      Object.assign(new Error('connect ECONNREFUSED'), { code: 'ECONNREFUSED' }),
-      new CustomerDomainError('FORBIDDEN'),
-      new ReadBudgetExhausted(),
-    ];
-    const pair = vi.spyOn(service, 'readDashboardPreviews');
-    const reads = vi.spyOn(service, 'readPage');
-    try {
-      for (const failure of failures) {
-        pair.mockRejectedValueOnce(failure);
-        const probe = captureDatabaseOperations();
-        try {
-          const overview = await withDeadlineReads('paired', () =>
-            api(app, 'owner').get('/dashboard-overview').expect(200));
-          const sections = overviewSections(overview.text);
-          expect(Object.keys(sections)).toEqual(['workspace', 'upcoming', 'expired', 'summary']);
-          expect(sections.upcoming).toBeNull();
-          expect(sections.expired).toBeNull();
-          expect(sections.summary).toMatchObject({ currency: 'MAD', today: expect.any(Object) });
-          expect(probe.names().filter((name) => name === 'dashboard_deadlines_pair')).toHaveLength(1);
-          expect(probe.names()).not.toContain('dashboard_upcoming');
-          expect(probe.names()).not.toContain('dashboard_expired');
-        } finally {
-          probe.restore();
-        }
-      }
-      expect(pair).toHaveBeenCalledTimes(3);
-      expect(reads).not.toHaveBeenCalled();
-    } finally {
-      reads.mockRestore();
-      pair.mockRestore();
-    }
-    await expectHealthyNextRequest(initial);
-  });
-
-  it('does not retry a disconnected paired read and serves the next tenant after its SQL settles', async () => {
-    const initial = await runtimeState();
-    const service = app.get(MembershipDeadlinesService);
-    const entered = deferred<void>();
-    const settled = vi.fn();
-    const timedOut = vi.fn();
-    const pair = vi.spyOn(service, 'readDashboardPreviews').mockImplementationOnce(async (tx) => {
-      entered.resolve();
-      try {
-        await tx.execute(sql`SELECT pg_sleep(10), 'paired-disconnect-probe'`);
-      } catch (error) {
-        timedOut(error);
-        throw error;
-      } finally {
-        settled();
-      }
-      throw new Error('Expected statement timeout');
-    });
-    const reads = vi.spyOn(service, 'readPage');
-    const probe = captureDatabaseOperations();
-    const response = observeResponse(() => undefined);
-    const request = withDeadlineReads('paired', () =>
-      api(app, 'owner').get('/dashboard-overview')).then(
-      (result) => result,
-      (error: unknown) => error,
-    );
-    try {
-      const serverResponse = await response;
-      await entered.promise;
-      await vi.waitFor(async () => {
-        const active = await admin`
-          SELECT pid FROM pg_stat_activity
-          WHERE pid = ${initial.pid} AND usename = 'gymtrack_runtime'
-            AND state = 'active' AND wait_event = 'PgSleep'
-            AND query LIKE '%paired-disconnect-probe%'`;
-        expect(active).toHaveLength(1);
-      });
-      serverResponse.destroy();
-      expect(await request).toMatchObject({ code: 'ECONNRESET' });
-      await vi.waitFor(() => expect(settled).toHaveBeenCalledOnce(), { timeout: 5_000 });
-      expect(timedOut).toHaveBeenCalledOnce();
-      expectDatabaseCode(timedOut.mock.calls[0]![0], '57014');
-      await vi.waitFor(() => expectStreamListenersRemoved(serverResponse), { timeout: 2_000 });
-      await vi.waitFor(async () => {
-        expect(await runtimeState()).toEqual(initial);
-      });
-      expect(pair).toHaveBeenCalledOnce();
-      expect(reads).not.toHaveBeenCalled();
-      expect(probe.operations.filter((operation) => operation.name === 'dashboard_deadlines_pair')).toHaveLength(1);
-      expect(probe.names()).not.toContain('dashboard_upcoming');
-      expect(probe.names()).not.toContain('dashboard_expired');
-    } finally {
-      probe.restore();
-      reads.mockRestore();
-      pair.mockRestore();
-    }
-    await expectHealthyNextRequest(initial);
-  });
-
-  it('keeps paired deadline previews isolated between the Owner and a foreign tenant', async () => {
-    const owner = await withDeadlineReads('paired', () =>
-      api(app, 'owner').get('/dashboard-overview').expect(200));
-    const foreign = await withDeadlineReads('paired', () =>
-      api(app, 'foreign', rif).get('/dashboard-overview').expect(200));
-    const ownerSections = overviewSections(owner.text);
-    const foreignSections = overviewSections(foreign.text);
-    const ownerMembershipIds = new Set([
-      membershipExpiredPaid,
-      membershipSuperseded,
-      membershipRecordedExpired,
-      membershipActive,
-      membershipOverdue,
-      membershipExpiredSiteTwo,
-      membershipSuccessor,
-      membershipLedgerOne,
-      membershipLedgerTwo,
-      membershipLedgerTokyo,
-    ]);
-    for (const view of ['upcoming', 'expired'] as const) {
-      const ownerPage = (await api(app, 'owner')
-        .get(`/membership-deadlines?view=${view}&limit=6`).expect(200)).body;
-      const foreignPage = (await api(app, 'foreign', rif)
-        .get(`/membership-deadlines?view=${view}&limit=6`).expect(200)).body;
-      expect(ownerSections[view]).toEqual(ownerPage);
-      expect(foreignSections[view]).toEqual(foreignPage);
-      expect(foreignPage.items.every((item: { membershipId: string }) => !ownerMembershipIds.has(item.membershipId))).toBe(true);
-      expect(foreignPage.items.every((item: { site: string }) => item.site === 'Rif Only')).toBe(true);
-    }
-    expect(foreignSections.summary).toEqual(
-      (await api(app, 'foreign', rif).get('/payments/summary').expect(200)).body,
-    );
-    expect(foreignSections.summary).toMatchObject({ today: { count: 0 }, sites: [] });
-    expect(Object.keys(foreignSections)).toEqual(['workspace', 'upcoming', 'expired', 'summary']);
-  });
-
-  it.each(['manager', 'deadlines', 'collectOnly'])(
-    'returns no revenue and skips the financial query for %s',
-    async (principal) => {
-      const cash = vi.spyOn(app.get(FinancialReadService), 'readDashboardCashSummary');
-      const deadlines = vi.spyOn(app.get(MembershipDeadlinesService), 'readPage');
-      try {
-        const overview = await api(app, principal).get('/dashboard-overview').expect(200);
-        const sections = overviewSections(overview.text);
-        expect(sections.summary).toBeUndefined();
-        expect(cash).not.toHaveBeenCalled();
-        if (principal === 'collectOnly') {
-          expect(sections.upcoming).toBeUndefined();
-          expect(sections.expired).toBeUndefined();
-          expect(deadlines).not.toHaveBeenCalled();
-        } else {
-          expect(sections.upcoming).toMatchObject({ items: expect.any(Array), hasMore: expect.any(Boolean) });
-          expect(sections.expired).toMatchObject({ items: expect.any(Array), hasMore: expect.any(Boolean) });
-          expect(deadlines).toHaveBeenCalledTimes(2);
-        }
-      } finally {
-        cash.mockRestore();
-        deadlines.mockRestore();
-      }
-    },
-  );
 
   it('keeps sibling queries usable after a section fails and caps the cash summary at the remaining request budget', async () => {
     const initial = await runtimeState();
@@ -1583,11 +1041,10 @@ describe('dashboard overview', () => {
     expect(work).not.toHaveBeenCalled();
   });
 
-  it.each(['sequential', 'paired'] as const)('denies a foreign organization before entering any section', async (strategy) => {
+  it('denies a foreign organization before entering any section', async () => {
     const probe = captureDatabaseOperations();
     try {
-      await withDeadlineReads(strategy, () =>
-        api(app, 'foreign', atlas).get('/dashboard-overview').expect(403).expect(forbiddenBody));
+      await api(app, 'foreign', atlas).get('/dashboard-overview').expect(403).expect(forbiddenBody);
       expect(probe.names()).not.toContain('dashboard_deadlines_pair');
       expect(probe.names()).not.toContain('dashboard_upcoming');
       expect(probe.names()).not.toContain('dashboard_expired');

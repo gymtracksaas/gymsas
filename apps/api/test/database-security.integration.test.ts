@@ -265,8 +265,8 @@ beforeAll(async () => {
     new AdminAuditService(),
     new PlatformAdminService(),
   );
-  adminLifecycle = new AdminLifecycleService(database, new AdminAuditService());
-  ownerInvitations = new OwnerInvitationsService(database, new AdminAuditService());
+  adminLifecycle = new AdminLifecycleService(database, new AdminAuditService(), new PlatformAdminService());
+  ownerInvitations = new OwnerInvitationsService(database, new AdminAuditService(), new PlatformAdminService());
   testAuthAccounts = new Map();
   const authAccount = {
     getCurrentAccount: async (_token: string, userId: string) => {
@@ -546,7 +546,7 @@ it('rechecks live Owner membership and organization suspension through restricte
 });
 
 it('provisions organizations and sites with live RLS and atomic audit writes', async () => {
-  const organization = await adminProvisioning.createOrganization(platformAdmin, {
+  const organization = await adminProvisioning.createOrganization({ id: platformAdmin }, {
     name: 'Synthetic Admin API',
     slug: 'synthetic-admin-api',
     email: 'owner+gym@sample.co.uk',
@@ -557,26 +557,26 @@ it('provisions organizations and sites with live RLS and atomic audit writes', a
     currency: 'MAD',
     timezone: 'Africa/Casablanca',
   });
-  await expect(adminProvisioning.createSite(platformAdmin, organization.id, { name: 'Premature' }))
+  await expect(adminProvisioning.createSite({ id: platformAdmin }, organization.id, { name: 'Premature' }))
     .rejects.toThrow('The Owner must complete first-site onboarding');
   await admin`UPDATE app.organizations SET status='active' WHERE id=${organization.id}`;
-  const site = await adminProvisioning.createSite(platformAdmin, organization.id, { name: 'Defaulted site' });
+  const site = await adminProvisioning.createSite({ id: platformAdmin }, organization.id, { name: 'Defaulted site' });
   await admin`UPDATE app.organizations SET status='provisioning' WHERE id=${organization.id}`;
   expect(site).toMatchObject({ organizationId: organization.id, timezone: organization.timezone });
-  await expect(adminProvisioning.updateSite(platformAdmin, organization.id.toUpperCase(), site.id.toUpperCase(), { name: 'Canonical UUID lock' }))
+  await expect(adminProvisioning.updateSite({ id: platformAdmin }, organization.id.toUpperCase(), site.id.toUpperCase(), { name: 'Canonical UUID lock' }))
     .resolves.toMatchObject({ name: 'Canonical UUID lock' });
-  await expect(adminProvisioning.updateSite(platformAdmin, rif, site.id, { name: 'Cross tenant' }))
+  await expect(adminProvisioning.updateSite({ id: platformAdmin }, rif, site.id, { name: 'Cross tenant' }))
     .rejects.toThrow('Site not found');
-  await expect(adminProvisioning.updateOrganization(platformAdmin, organization.id, { status: 'active' }))
+  await expect(adminProvisioning.updateOrganization({ id: platformAdmin }, organization.id, { status: 'active' }))
     .rejects.toThrow('Unsupported field');
-  await expect(adminProvisioning.createOrganization(platformAdmin, { name: 'Duplicate', slug: 'synthetic-admin-api' }))
+  await expect(adminProvisioning.createOrganization({ id: platformAdmin }, { name: 'Duplicate', slug: 'synthetic-admin-api' }))
     .rejects.toThrow('Organization slug already exists');
   for (const [index, email] of ['plain', '@sample.com', 'owner@sample', 'owner name@sample.com', 'owner@.sample.com', 'owner@@sample.com'].entries()) {
-    await expect(adminProvisioning.createOrganization(platformAdmin, {
+    await expect(adminProvisioning.createOrganization({ id: platformAdmin }, {
       name: 'Invalid email', slug: `invalid-email-${index}`, email,
     })).rejects.toThrow('Invalid email');
   }
-  await expect(adminProvisioning.createOrganization(owner, { name: 'Denied', slug: 'owner-forbidden' }))
+  await expect(adminProvisioning.createOrganization({ id: owner }, { name: 'Denied', slug: 'owner-forbidden' }))
     .rejects.toThrow();
 
   const auditRows = await admin`SELECT event_type, resource_id FROM private.audit_events
@@ -593,7 +593,7 @@ it('provisions organizations and sites with live RLS and atomic audit writes', a
     CREATE TRIGGER reject_admin_audit BEFORE INSERT ON private.audit_events
     FOR EACH ROW EXECUTE FUNCTION private.reject_admin_audit()`);
   try {
-    await expect(adminProvisioning.createOrganization(platformAdmin, {
+    await expect(adminProvisioning.createOrganization({ id: platformAdmin }, {
       name: 'Rolled back', slug: 'audit-failure-rollback',
     })).rejects.toThrow();
   } finally {
@@ -621,7 +621,7 @@ it('paginates Admin summaries and limits the readiness policy to an active Admin
   }
   const first = await adminProvisioning.listOrganizationSummaries({ id: platformAdmin }, { page: '1' });
   const atlasSummary = first.items.find((item) => item.organization.id === atlas);
-  expect(atlasSummary?.readiness).toEqual(await adminLifecycle.getReadiness(platformAdmin, atlas));
+  expect(atlasSummary?.readiness).toEqual(await adminLifecycle.getReadiness({ id: platformAdmin }, atlas));
   await expect(adminProvisioning.listOrganizationSummaries({ id: platformAdmin }, { page: '0' })).rejects.toThrow('Invalid page');
   await expect(adminProvisioning.listOrganizationSummaries({ id: platformAdmin }, { page: '1.5' })).rejects.toThrow('Invalid page');
 });
@@ -629,10 +629,10 @@ it('paginates Admin summaries and limits the readiness policy to an active Admin
 it('returns the organization workspace with exact detail-read parity in one snapshot', async () => {
   const workspace = await adminProvisioning.getOrganizationWorkspace({ id: platformAdmin }, atlas);
   const [organization, sites, readiness, invitations] = await Promise.all([
-    adminProvisioning.getOrganization(platformAdmin, atlas),
-    adminProvisioning.listSites(platformAdmin, atlas),
-    adminLifecycle.getReadiness(platformAdmin, atlas),
-    ownerInvitations.listPending(platformAdmin, atlas),
+    adminProvisioning.getOrganization({ id: platformAdmin }, atlas),
+    adminProvisioning.listSites({ id: platformAdmin }, atlas),
+    adminLifecycle.getReadiness({ id: platformAdmin }, atlas),
+    ownerInvitations.listPending({ id: platformAdmin }, atlas),
   ]);
   expect(workspace).toEqual({ organization, sites, readiness, invitations });
 });
@@ -793,8 +793,8 @@ it('returns the same pending Owner invitations as the detail read, scoped to eac
     const pending = await readSummaries();
     expect(pending.atlas).toMatchObject([{ id: atlasInvite.id, targetEmail: atlasEmail }]);
     expect(pending.rif).toMatchObject([{ id: rifInvite.id, targetEmail: rifEmail }]);
-    expect(pending.atlas).toEqual(await ownerInvitations.listPending(platformAdmin, atlas));
-    expect(pending.rif).toEqual(await ownerInvitations.listPending(platformAdmin, rif));
+    expect(pending.atlas).toEqual(await ownerInvitations.listPending({ id: platformAdmin }, atlas));
+    expect(pending.rif).toEqual(await ownerInvitations.listPending({ id: platformAdmin }, rif));
 
     await admin`UPDATE private.staff_invitations SET expires_at = now() - interval '1 hour' WHERE id = ${rifInvite.id}`;
     expect(await readSummaries()).toEqual({ atlas: pending.atlas, rif: [] });
@@ -921,7 +921,7 @@ it('uses one snapshot for Admin summary authorization and readiness reads', asyn
   expect(
     baseline.items.find(({ organization }) => organization.id === atlas)
       ?.readiness,
-  ).toMatchObject(await adminLifecycle.getReadiness(platformAdmin, atlas));
+  ).toMatchObject(await adminLifecycle.getReadiness({ id: platformAdmin }, atlas));
   expect(
     baseline.items.find(({ organization }) => organization.id === atlas)
       ?.readiness.activeOwnerCount,
@@ -951,11 +951,11 @@ it('uses one snapshot for Admin summary authorization and readiness reads', asyn
 });
 
 it('counts active Owners for readiness and commits lifecycle status with audit atomically', async () => {
-  const organization = await adminProvisioning.createOrganization(platformAdmin, {
+  const organization = await adminProvisioning.createOrganization({ id: platformAdmin }, {
     name: 'Lifecycle readiness',
     slug: 'lifecycle-readiness',
   });
-  const noSite = await adminLifecycle.getReadiness(platformAdmin, organization.id);
+  const noSite = await adminLifecycle.getReadiness({ id: platformAdmin }, organization.id);
   await database.withIdentity(platformAdmin, async (tx) => {
     expect(await tx.execute(sql`SELECT id FROM app.staff_memberships WHERE organization_id = ${organization.id}`))
       .toHaveLength(0);
@@ -970,21 +970,21 @@ it('counts active Owners for readiness and commits lifecycle status with audit a
     ready: false,
     missing: ['site_required', 'active_owner_required'],
   });
-  await expect(adminLifecycle.activate(platformAdmin, organization.id)).rejects.toThrow(
+  await expect(adminLifecycle.activate({ id: platformAdmin }, organization.id)).rejects.toThrow(
     'Organization requires at least one site',
   );
-  await expect(adminProvisioning.createSite(platformAdmin, organization.id, { name: 'Ready site' }))
+  await expect(adminProvisioning.createSite({ id: platformAdmin }, organization.id, { name: 'Ready site' }))
     .rejects.toThrow('The Owner must complete first-site onboarding');
   // This lifecycle regression exercises a site that predates the cutover.
   const [site] = await admin`INSERT INTO app.sites(organization_id,name)
     VALUES (${organization.id},'Historical site') RETURNING id`;
-  await expect(adminLifecycle.activate(platformAdmin, organization.id)).rejects.toThrow(
+  await expect(adminLifecycle.activate({ id: platformAdmin }, organization.id)).rejects.toThrow(
     'Organization requires exactly one active Owner',
   );
 
   await admin`INSERT INTO app.staff_memberships (organization_id, auth_user_id, role)
     VALUES (${organization.id}, ${activationOwner}, 'owner')`;
-  expect(await adminLifecycle.getReadiness(platformAdmin, organization.id)).toEqual({
+  expect(await adminLifecycle.getReadiness({ id: platformAdmin }, organization.id)).toEqual({
     siteCount: 1,
     activeOwnerCount: 1,
     ready: true,
@@ -995,7 +995,7 @@ it('counts active Owners for readiness and commits lifecycle status with audit a
     VALUES (${organization.id}, ${secondActivationOwner}, 'owner')`).rejects.toMatchObject({
     code: '23505',
   });
-  expect(await adminLifecycle.getReadiness(platformAdmin, organization.id)).toMatchObject({
+  expect(await adminLifecycle.getReadiness({ id: platformAdmin }, organization.id)).toMatchObject({
     activeOwnerCount: 1,
     ready: true,
     missing: [],
@@ -1013,7 +1013,7 @@ it('counts active Owners for readiness and commits lifecycle status with audit a
     FOR EACH ROW WHEN (NEW.event_type IN ('organization.activated', 'organization.suspended'))
     EXECUTE FUNCTION private.reject_lifecycle_audit()`);
   try {
-    await expect(adminLifecycle.activate(platformAdmin, organization.id)).rejects.toThrow();
+    await expect(adminLifecycle.activate({ id: platformAdmin }, organization.id)).rejects.toThrow();
   } finally {
     await admin.unsafe(`DROP TRIGGER reject_lifecycle_audit ON private.audit_events;
       DROP FUNCTION private.reject_lifecycle_audit()`);
@@ -1021,21 +1021,21 @@ it('counts active Owners for readiness and commits lifecycle status with audit a
   const [stillProvisioning] = await admin`SELECT status FROM app.organizations WHERE id = ${organization.id}`;
   expect(stillProvisioning?.['status']).toBe('provisioning');
 
-  await adminLifecycle.activate(platformAdmin, organization.id);
-  await expect(adminLifecycle.activate(platformAdmin, organization.id)).rejects.toThrow(
+  await adminLifecycle.activate({ id: platformAdmin }, organization.id);
+  await expect(adminLifecycle.activate({ id: platformAdmin }, organization.id)).rejects.toThrow(
     'Only provisioning or suspended organizations can be activated',
   );
-  await adminLifecycle.suspend(platformAdmin, organization.id);
-  await adminLifecycle.activate(platformAdmin, organization.id);
+  await adminLifecycle.suspend({ id: platformAdmin }, organization.id);
+  await adminLifecycle.activate({ id: platformAdmin }, organization.id);
   await admin`UPDATE app.staff_memberships SET revoked_at = now()
     WHERE organization_id = ${organization.id} AND auth_user_id = ${activationOwner}`;
-  await adminLifecycle.suspend(platformAdmin, organization.id);
-  expect(await adminLifecycle.getReadiness(platformAdmin, organization.id)).toMatchObject({
+  await adminLifecycle.suspend({ id: platformAdmin }, organization.id);
+  expect(await adminLifecycle.getReadiness({ id: platformAdmin }, organization.id)).toMatchObject({
     activeOwnerCount: 0,
     ready: false,
     missing: ['active_owner_required'],
   });
-  await expect(adminLifecycle.activate(platformAdmin, organization.id)).rejects.toThrow(
+  await expect(adminLifecycle.activate({ id: platformAdmin }, organization.id)).rejects.toThrow(
     'Organization requires exactly one active Owner',
   );
 
@@ -1088,34 +1088,34 @@ async function seedLegacyInvitation(issuer: string, organizationId: string, inpu
 }
 
 it('retires issuance without changing outstanding history, and preserves list/revoke atomicity', async () => {
-  const target = await adminProvisioning.createOrganization(platformAdmin, {
+  const target = await adminProvisioning.createOrganization({ id: platformAdmin }, {
     name: 'Frozen invitations', slug: 'frozen-invitations',
   });
   const invitation = await seedLegacyInvitation(platformAdmin, target.id, { email: 'legacy@example.test' });
   const before = await admin`SELECT * FROM private.staff_invitations WHERE id=${invitation.id}`;
-  await expect(ownerInvitations.issueOrReplace(platformAdmin, target.id, { email: 'replacement@example.test' }))
+  await expect(ownerInvitations.issueOrReplace({ id: platformAdmin }, target.id, { email: 'replacement@example.test' }))
     .rejects.toMatchObject({ status: 410 });
   await expect(database.withIdentityWrite(platformAdmin, tx => tx.execute(sql`
     INSERT INTO private.staff_invitations(organization_id,target_email,target_role,token_hash,issued_by_auth_user_id,expires_at)
     VALUES (${target.id},'new@example.test','owner',${'f'.repeat(64)},${platformAdmin},now()+interval '1 day')
   `))).rejects.toThrow();
   expect(await admin`SELECT * FROM private.staff_invitations WHERE id=${invitation.id}`).toEqual(before);
-  expect(await ownerInvitations.listPending(platformAdmin, target.id)).toHaveLength(1);
+  expect(await ownerInvitations.listPending({ id: platformAdmin }, target.id)).toHaveLength(1);
   await admin.unsafe(`CREATE FUNCTION private.reject_owner_invitation_audit() RETURNS trigger LANGUAGE plpgsql AS $$
     BEGIN RAISE EXCEPTION 'synthetic audit failure'; END $$;
     CREATE TRIGGER reject_owner_invitation_audit BEFORE INSERT ON private.audit_events
     FOR EACH ROW WHEN (NEW.event_type LIKE 'owner_invitation.%')
     EXECUTE FUNCTION private.reject_owner_invitation_audit()`);
   try {
-    await expect(ownerInvitations.revoke(platformAdmin, invitation.id)).rejects.toThrow();
+    await expect(ownerInvitations.revoke({ id: platformAdmin }, invitation.id)).rejects.toThrow();
     expect(await admin`SELECT * FROM private.staff_invitations WHERE id=${invitation.id}`).toEqual(before);
   } finally {
     await admin.unsafe(`DROP TRIGGER reject_owner_invitation_audit ON private.audit_events;
       DROP FUNCTION private.reject_owner_invitation_audit()`);
   }
   const race = await Promise.allSettled([
-    ownerInvitations.revoke(platformAdmin, invitation.id),
-    ownerInvitations.revoke(platformAdmin, invitation.id),
+    ownerInvitations.revoke({ id: platformAdmin }, invitation.id),
+    ownerInvitations.revoke({ id: platformAdmin }, invitation.id),
   ]);
   expect(race.filter(r => r.status === 'fulfilled')).toHaveLength(1);
   expect(race.filter(r => r.status === 'rejected')).toHaveLength(1);
@@ -1123,7 +1123,7 @@ it('retires issuance without changing outstanding history, and preserves list/re
   expect(after?.expires_at).toEqual(invitation.expiresAt);
   expect(after?.consumed_at).toBeNull();
   expect(after?.revoked_at).toBeInstanceOf(Date);
-  expect(await ownerInvitations.listPending(platformAdmin, target.id)).toEqual([]);
+  expect(await ownerInvitations.listPending({ id: platformAdmin }, target.id)).toEqual([]);
   await admin`DELETE FROM private.audit_events WHERE organization_id=${target.id}`;
   await admin`DELETE FROM private.staff_invitations WHERE organization_id=${target.id}`;
   await admin`DELETE FROM app.organizations WHERE id=${target.id}`;
@@ -1138,7 +1138,7 @@ it('resolves and accepts an Owner invitation only for the confirmed invited Auth
   testAuthAccounts.set(wrongEmail, { id: wrongEmail, email: 'other@example.test', confirmed: true });
   testAuthAccounts.set(unconfirmed, { id: unconfirmed, email: 'new.owner@example.test', confirmed: false });
 
-  const organization = await adminProvisioning.createOrganization(platformAdmin, {
+  const organization = await adminProvisioning.createOrganization({ id: platformAdmin }, {
     name: 'First Owner acceptance', slug: 'first-owner-acceptance',
   });
   const invitation = await seedLegacyInvitation(platformAdmin, organization.id, {
@@ -1151,7 +1151,7 @@ it('resolves and accepts an Owner invitation only for the confirmed invited Auth
   }));
   expect(noAccess).toEqual({ organizations: [], sites: [], memberships: [] });
 
-  const unrelatedOrg = await adminProvisioning.createOrganization(platformAdmin, {
+  const unrelatedOrg = await adminProvisioning.createOrganization({ id: platformAdmin }, {
     name: 'Invitation RLS boundary', slug: 'invitation-rls-boundary',
   });
   const unrelatedInvite = await seedLegacyInvitation(platformAdmin, unrelatedOrg.id, {
@@ -1214,7 +1214,7 @@ it('resolves and accepts an Owner invitation only for the confirmed invited Auth
       AND event_type = 'owner_invitation.accepted') AS audit_count`;
   expect(state[0]).toMatchObject({ owners: 1, consumed: true, audit_count: 1 });
 
-  const existingOwnerOrg = await adminProvisioning.createOrganization(platformAdmin, {
+  const existingOwnerOrg = await adminProvisioning.createOrganization({ id: platformAdmin }, {
     name: 'Existing Owner guard', slug: 'existing-owner-invitation-guard',
   });
   const existingOwnerInvite = await seedLegacyInvitation(platformAdmin, existingOwnerOrg.id, {
@@ -1234,17 +1234,17 @@ it('resolves and accepts an Owner invitation only for the confirmed invited Auth
       AND event_type = 'owner_invitation.accepted') AS audit_count`;
   expect(existingOwnerState[0]).toMatchObject({ owners: 1, unconsumed: true, audit_count: 0 });
 
-  const revokedOrg = await adminProvisioning.createOrganization(platformAdmin, {
+  const revokedOrg = await adminProvisioning.createOrganization({ id: platformAdmin }, {
     name: 'Revoked invite', slug: 'revoked-invite-acceptance',
   });
   const revokedInvite = await seedLegacyInvitation(platformAdmin, revokedOrg.id, {
     email: 'new.owner@example.test',
   });
-  await ownerInvitations.revoke(platformAdmin, revokedInvite.id);
+  await ownerInvitations.revoke({ id: platformAdmin }, revokedInvite.id);
   await expect(ownerAcceptance.accept('synthetic-bearer', invitee, revokedInvite.token))
     .rejects.toMatchObject({ response: { code: 'INVITATION_INVALID' } });
 
-  const expiredOrg = await adminProvisioning.createOrganization(platformAdmin, {
+  const expiredOrg = await adminProvisioning.createOrganization({ id: platformAdmin }, {
     name: 'Expired invite', slug: 'expired-invite-acceptance',
   });
   const expiredInvite = await seedLegacyInvitation(platformAdmin, expiredOrg.id, {
@@ -1254,10 +1254,10 @@ it('resolves and accepts an Owner invitation only for the confirmed invited Auth
   await expect(ownerAcceptance.accept('synthetic-bearer', invitee, expiredInvite.token))
     .rejects.toMatchObject({ response: { code: 'INVITATION_INVALID' } });
 
-  const activeOrg = await adminProvisioning.createOrganization(platformAdmin, {
+  const activeOrg = await adminProvisioning.createOrganization({ id: platformAdmin }, {
     name: 'Active lifecycle guard', slug: 'active-owner-invitation-guard',
   });
-  const suspendedOrg = await adminProvisioning.createOrganization(platformAdmin, {
+  const suspendedOrg = await adminProvisioning.createOrganization({ id: platformAdmin }, {
     name: 'Suspended lifecycle guard', slug: 'suspended-owner-invitation-guard',
   });
   const activeInvite = await seedLegacyInvitation(platformAdmin, activeOrg.id, {
@@ -1301,7 +1301,7 @@ it('resolves and accepts an Owner invitation only for the confirmed invited Auth
     WHERE organization_id IN (${activeOrg.id}, ${suspendedOrg.id}) AND auth_user_id = ${invitee}`;
   expect(lifecycleGuardRows[0]?.count).toBe(0);
 
-  const rollbackOrg = await adminProvisioning.createOrganization(platformAdmin, {
+  const rollbackOrg = await adminProvisioning.createOrganization({ id: platformAdmin }, {
     name: 'Audit rollback invite', slug: 'audit-rollback-invite-acceptance',
   });
   const rollbackInvite = await seedLegacyInvitation(platformAdmin, rollbackOrg.id, {

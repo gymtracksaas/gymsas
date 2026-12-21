@@ -26,20 +26,15 @@ export class OwnerInvitationAccountService {
     const normalizedEmail = normalizeInvitationEmail(email);
     const digest = createHash('sha256').update(token).digest('hex');
     try {
-      return await this.database.db.transaction(
-        async (tx) => {
-          await tx.execute(sql`SET LOCAL statement_timeout = '5s'`);
-          const [row] = await tx.execute(sql`
+      return await this.database.withAnonymousRead(async (tx) => {
+        const [row] = await tx.execute(sql`
           SELECT private.legacy_invitation_account_eligible(${digest}, ${normalizedEmail}) AS eligible
         `);
-          if (typeof row?.['eligible'] !== 'boolean')
-            throw new Error('Invalid eligibility result');
-          return { eligible: row['eligible'] };
-        },
-        { accessMode: 'read only' },
-      );
+        if (typeof row?.['eligible'] !== 'boolean')
+          throw new Error('Invalid eligibility result');
+        return { eligible: row['eligible'] };
+      });
     } catch {
-      // Never expose query parameters or driver errors containing the digest/email.
       throw new ServiceUnavailableException(
         'Invitation service is unavailable',
       );

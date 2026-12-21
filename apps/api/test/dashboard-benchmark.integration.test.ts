@@ -43,18 +43,12 @@ type Tx = Parameters<MembershipDeadlinesService['readPage']>[0];
 
 class FaultyDeadlines extends MembershipDeadlinesService {
   static hooks: Partial<Record<'upcoming' | 'expired', (tx: Tx) => Promise<unknown>>> = {};
-  static pairedHook: ((tx: Tx) => Promise<unknown>) | undefined;
 
   override async readPage(...args: Parameters<MembershipDeadlinesService['readPage']>) {
     const [tx, , filters] = args;
     const hook = FaultyDeadlines.hooks[filters.view as 'upcoming' | 'expired'];
     if (hook) await hook(tx);
     return super.readPage(...args);
-  }
-
-  override async readDashboardPreviews(...args: Parameters<MembershipDeadlinesService['readDashboardPreviews']>) {
-    if (FaultyDeadlines.pairedHook) await FaultyDeadlines.pairedHook(args[0]);
-    return super.readDashboardPreviews(...args);
   }
 }
 
@@ -90,14 +84,12 @@ beforeAll(async () => {
 
 afterAll(async () => {
   FaultyDeadlines.hooks = {};
-  FaultyDeadlines.pairedHook = undefined;
   FaultyFinancial.hook = undefined;
   await harness?.close();
 });
 
 afterEach(() => {
   FaultyDeadlines.hooks = {};
-  FaultyDeadlines.pairedHook = undefined;
   FaultyFinancial.hook = undefined;
 });
 
@@ -174,96 +166,6 @@ describe('dashboard timing observations', () => {
     }
     expect(observation.workspace_delivery_ms!).toBeLessThanOrEqual(observation.first_section_ms!);
     expect(observation.first_section_ms!).toBeLessThanOrEqual(observation.wall_ms);
-  });
-
-  it('records the paired deadline operation and separate non-null deliveries for complete actors', async () => {
-    const previous = process.env.GYMTRACK_PERF_DEADLINE_READS;
-    process.env.GYMTRACK_PERF_DEADLINE_READS = 'paired';
-    try {
-      const owner = await inspect('owner');
-      expect(owner.verification).toMatchObject({ mismatches: [], foreign_identifiers: [], detail_identifiers: [] });
-      expect(owner.observation).toMatchObject({
-        verdict: 'complete',
-        sections_emitted: 3,
-        sections_populated: 3,
-        upcoming_ms: null,
-        expired_ms: null,
-        deadlines_pair_ms: expect.any(Number),
-        upcoming_delivery_ms: expect.any(Number),
-        expired_delivery_ms: expect.any(Number),
-        statements: 7,
-      });
-      expect(owner.observation.upcoming_delivery_ms!).toBeLessThanOrEqual(owner.observation.expired_delivery_ms!);
-      expect(owner.observation.expired_delivery_ms!).toBeLessThanOrEqual(owner.observation.wall_ms);
-      const manager = await inspect('manager_deadlines_only');
-      expect(manager.observation).toMatchObject({
-        verdict: 'complete',
-        upcoming_ms: null,
-        expired_ms: null,
-        deadlines_pair_ms: expect.any(Number),
-        upcoming_delivery_ms: expect.any(Number),
-        expired_delivery_ms: expect.any(Number),
-        statements: 4,
-      });
-      const summaryOnly = await inspect('summary_only_role');
-      expect(summaryOnly.observation).toMatchObject({
-        verdict: 'complete',
-        deadlines_pair_ms: null,
-        upcoming_delivery_ms: null,
-        expired_delivery_ms: null,
-        statements: 3,
-      });
-      const summary = summarizeObservations([owner.observation, manager.observation, summaryOnly.observation]);
-      expect(summary.deadlines_pair.samples).toBe(2);
-      expect(summary.upcoming_delivery.samples).toBe(2);
-      expect(summary.expired_delivery.samples).toBe(2);
-    } finally {
-      if (previous === undefined) delete process.env.GYMTRACK_PERF_DEADLINE_READS;
-      else process.env.GYMTRACK_PERF_DEADLINE_READS = previous;
-    }
-  });
-
-  it('records a recovered paired failure separately while an unrecovered paired timeout stays degraded', async () => {
-    const previous = process.env.GYMTRACK_PERF_DEADLINE_READS;
-    process.env.GYMTRACK_PERF_DEADLINE_READS = 'paired';
-    try {
-      FaultyDeadlines.pairedHook = (tx) => tx.execute(sql`SELECT 1 / 0`);
-      const recovered = await inspect('owner', faulty);
-      expect(recovered.verification).toMatchObject({ mismatches: [], foreign_identifiers: [], detail_identifiers: [] });
-      expect(recovered.observation).toMatchObject({
-        verdict: 'complete',
-        sections_emitted: 3,
-        sections_populated: 3,
-        sections_degraded: [],
-        section_failures: [],
-        recoveries: [{
-          section: 'deadlines',
-          operation: 'dashboard_deadlines_pair',
-          category: 'unknown_database_failure',
-          sqlstate: '22012',
-          recovered_by: ['dashboard_upcoming', 'dashboard_expired'],
-        }],
-      });
-      FaultyDeadlines.pairedHook = statementTimeout;
-      const degraded = await inspect('owner', faulty);
-      expect(degraded.observation).toMatchObject({
-        verdict: 'partial',
-        sections_emitted: 3,
-        sections_populated: 1,
-        sections_degraded: ['upcoming', 'expired'],
-        section_failures: [{
-          section: 'deadlines',
-          operation: 'dashboard_deadlines_pair',
-          category: 'statement_timeout',
-          sqlstate: '57014',
-        }],
-        recoveries: [],
-      });
-    } finally {
-      FaultyDeadlines.pairedHook = undefined;
-      if (previous === undefined) delete process.env.GYMTRACK_PERF_DEADLINE_READS;
-      else process.env.GYMTRACK_PERF_DEADLINE_READS = previous;
-    }
   });
 
   it.each(['denied_foreign_organization', 'summary_only_foreign_organization', 'revoked_staff_membership'])(

@@ -31,13 +31,21 @@ describe('signup cutover module wiring', () => {
         },
         withIdentity: async (_id: string, work: (tx: unknown) => unknown) =>
           work({ execute }),
+        withAnonymousRead: async (work: (tx: unknown) => unknown) =>
+          work({ execute }),
       })
       .overrideProvider(SupabaseJwtService)
       .useValue({
         verify: async () => ({ id: '00000000-0000-4000-8000-000000000001' }),
       })
       .overrideProvider(CredentialGateService)
-      .useValue({ evaluate: async () => ({ kind: 'allow' }) })
+      .useValue({
+        evaluate: async () => ({ kind: 'allow' }),
+        withAllowedIdentityRead: async (
+          _user: { id: string },
+          work: (tx: unknown) => unknown,
+        ) => work({ execute }),
+      })
       .overrideProvider(PlatformAdminService)
       .useValue({ isEligible: async () => true })
       .compile();
