@@ -1,0 +1,60 @@
+{
+  "issue": 81,
+  "parent": 80,
+  "legacy": "PERF-20",
+  "captured_at_utc": "2026-12-02T21:37:22Z",
+  "host": "openclaw",
+  "user": "ubuntu",
+  "git": {
+    "origin_develop_head": "a789e35a29586255da9596943c3481c679b8c187",
+    "discovery_pinned_sha": "97a5b68",
+    "discovery_sha_is_ancestor_of_develop": true,
+    "replayed_old_sha": false,
+    "worktree_branch": "t3/matched-performance-baseline",
+    "worktree_head": "06e880d7886613a8fd02d133162431d02e52ab29",
+    "repo_change_made": false
+  },
+  "grafana": {
+    "context": "gymtrack",
+    "datasource_uid": "grafanacloud-prom",
+    "environment": "development",
+    "service": "gymtrack-api",
+    "window_utc": {
+      "from": "2026-12-02T20:37:22Z",
+      "to": "2026-12-02T21:37:22Z"
+    },
+    "metrics": {
+      "http_p50_seconds": 0.2927916399160174,
+      "http_p95_seconds": 1.8329500213280245,
+      "http_route_24h_increase": {
+        "/v1/me/context": 31.411538461538463,
+        "/membership-deadlines": 3.3333333333333335,
+        "/dashboard-overview": 1.2,
+        "/payments/summary": 1.1428571428571428,
+        "/v1/admin/organizations/summary": 1.1
+      },
+      "db_transactions_24h": {
+        "identity_read/ok": 107.2051282051282
+      }
+    },
+    "blocked_signals": ["loki_logs", "tempo_traces", "pyroscope_profiles"]
+  },
+  "vercel": {
+    "cli_identity": "mortaki0",
+    "accessible_teams": ["egas-projects-4fb87621"],
+    "gym_track3_accessible": false,
+    "declared_regions": {
+      "web": "fra1",
+      "api": "fra1"
+    },
+    "usage_cli": "404 costs_not_found (verified gap)",
+    "usage_dashboard_url": "https://vercel.com/gym-track3/~/usage"
+  },
+  "ac_status": {
+    "AC1": "partial",
+    "AC2": "partial",
+    "AC3": "partial",
+    "AC4": "partial"
+  },
+  "secrets_included": false
+}

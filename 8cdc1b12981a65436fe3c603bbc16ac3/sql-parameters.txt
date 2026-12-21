@@ -1,0 +1,22 @@
+-- Unfiltered GET /payments ledger read (limit 26 -> LIMIT 27, offset 0)
+-- Parameters: $1 = organization_id (atlas) = 00000000-0000-4000-8000-000000000001
+SELECT "payments"."id" FROM "app"."payments"
+  INNER JOIN "app"."membership_periods" ON (...)
+  INNER JOIN "app"."sites" ON (...)
+  INNER JOIN "app"."sites" "collection_site" ON (...)
+  LEFT JOIN "app"."period_settlements" ON (...)
+  LEFT JOIN "app"."payment_reversals" ON (...)
+  LEFT JOIN "app"."staff_memberships" ON (...)
+  WHERE "app"."membership_periods"."organization_id" = $1
+  ORDER BY "app"."payments"."recorded_at" DESC, "app"."payments"."id" DESC
+  LIMIT 27 OFFSET 0;
+
+-- Selective variant params:
+-- $1 organization_id, $2 site_id (atlasOne), $3 recorded_by_auth_user_id (atlasOwner),
+-- $4 received_from date, $5 received_to date
+-- LIMIT 27 OFFSET 0
+
+-- Pagination variant: same SQL as unfiltered with OFFSET 1000.
+
+-- Scope binding:
+-- SELECT set_config('gymtrack.staff_admin_organization_id', $1, true)
