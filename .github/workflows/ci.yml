@@ -10,14 +10,12 @@ on:
 
 permissions:
   contents: read
-  packages: read
 
 concurrency:
   group: validation-${{ github.event.pull_request.number || github.run_id }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 env:
-  PLAYWRIGHT_BROWSERS_PATH: /opt/playwright-browsers
   PLAYWRIGHT_SKIP_BROWSER_DOWNLOAD: '1'
   NEXT_TELEMETRY_DISABLED: '1'
 
@@ -43,44 +41,21 @@ jobs:
     needs: plan
     runs-on: ubuntu-24.04
     timeout-minutes: 70
-    container:
-      image: ghcr.io/gymtracksaas/gymtrack-ci-base@sha256:54c1bcda949f3ec2cef294134ebc19072532201cd49e094aec10b656ae174b1e
-      credentials:
-        username: ${{ github.actor }}
-        password: ${{ github.token }}
-    defaults:
-      run:
-        working-directory: app-source
-        shell: bash
     steps:
-      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
-          path: app-source
           ref: ${{ needs.plan.outputs.sha }}
           persist-credentials: false
           fetch-depth: 0
-      - run: git config --global --add safe.directory "$PWD"
-      - name: Locate pnpm store
-        id: pnpm-store
-        run: printf 'path=%s\n' "$(pnpm store path)" >> "$GITHUB_OUTPUT"
-      - name: Cache pnpm packages
-        id: pnpm-cache
-        uses: actions/cache@5a3ec84eff668545956fd18022155c47e93e2684
+      - uses: ./.github/actions/setup
+      - name: Restore Next.js build cache
+        id: next-cache
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9
         with:
-          path: ${{ steps.pnpm-store.outputs.path }}
-          key: pnpm-v4-${{ runner.arch }}-${{ hashFiles('app-source/pnpm-lock.yaml', 'app-source/package.json', 'app-source/pnpm-workspace.yaml') }}
-      - name: Cache Next.js build data
-        uses: actions/cache@5a3ec84eff668545956fd18022155c47e93e2684
-        with:
-          path: app-source/apps/web/.next/cache
-          key: next-v4-refs/heads/develop-${{ runner.arch }}-${{ hashFiles('app-source/pnpm-lock.yaml', 'app-source/apps/web/**') }}
+          path: apps/web/.next/cache
+          key: next-v4-refs/heads/develop-${{ runner.arch }}-${{ hashFiles('pnpm-lock.yaml', 'apps/web/**') }}
           restore-keys: |
             next-v4-refs/heads/develop-${{ runner.arch }}-
-      - name: Install pinned dependencies
-        run: |
-          test "$(node --version)" = v24.18.0
-          test "$(pnpm --version)" = 11.15.0
-          pnpm install --frozen-lockfile
       - name: Validate web
         env:
           NEXT_PUBLIC_SUPABASE_URL: http://127.0.0.1:5599
@@ -102,51 +77,39 @@ jobs:
           tar -czf /tmp/browser-build/output.tar.gz --exclude=apps/web/.next/cache apps/web/.next apps/api/dist
           (cd /tmp/browser-build && sha256sum output.tar.gz > output.sha256)
       - name: Upload browser build
-        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
         with:
           name: browser-build-${{ github.run_attempt }}
           path: /tmp/browser-build/
           retention-days: 1
           if-no-files-found: error
+      - name: Save Next.js build cache
+        if: github.event_name == 'push' && (github.ref == 'refs/heads/develop' || github.ref == 'refs/heads/main') && steps.next-cache.outputs.cache-hit != 'true'
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9
+        with:
+          path: apps/web/.next/cache
+          key: ${{ steps.next-cache.outputs.cache-primary-key }}
 
   delivery-validation:
     needs: plan
-    runs-on: ubuntu-24.04-arm
+    runs-on: ubuntu-24.04
     timeout-minutes: 70
-    container:
-      image: ghcr.io/gymtracksaas/gymtrack-ci-base@sha256:54c1bcda949f3ec2cef294134ebc19072532201cd49e094aec10b656ae174b1e
-      credentials:
-        username: ${{ github.actor }}
-        password: ${{ github.token }}
-    defaults:
-      run:
-        working-directory: app-source
-        shell: bash
     steps:
-      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
-          path: app-source
           ref: ${{ needs.plan.outputs.sha }}
           persist-credentials: false
           fetch-depth: 0
-      - run: git config --global --add safe.directory "$PWD"
       - run: |
           git update-ref refs/ci/history/develop refs/remotes/origin/develop
           git update-ref refs/ci/history/main refs/remotes/origin/main
-      - name: Locate pnpm store
-        id: pnpm-store
-        run: printf 'path=%s\n' "$(pnpm store path)" >> "$GITHUB_OUTPUT"
-      - name: Cache pnpm packages
-        id: pnpm-cache
-        uses: actions/cache@5a3ec84eff668545956fd18022155c47e93e2684
-        with:
-          path: ${{ steps.pnpm-store.outputs.path }}
-          key: pnpm-v4-${{ runner.arch }}-${{ hashFiles('app-source/pnpm-lock.yaml', 'app-source/package.json', 'app-source/pnpm-workspace.yaml') }}
-      - name: Install pinned dependencies
+      - uses: ./.github/actions/setup
+      - name: Install Python YAML support
         run: |
-          test "$(node --version)" = v24.18.0
-          test "$(pnpm --version)" = 11.15.0
-          pnpm install --frozen-lockfile
+          if ! python3 -c 'import yaml' 2>/dev/null; then
+            sudo apt-get update
+            sudo apt-get install -y python3-yaml
+          fi
       - run: pnpm lint:standards && pnpm lint:tests
       - name: Check for unused code and exports
         run: pnpm knip
@@ -164,57 +127,46 @@ jobs:
     needs: plan
     runs-on: ubuntu-24.04
     timeout-minutes: 70
-    container:
-      image: ghcr.io/gymtracksaas/gymtrack-ci-base@sha256:54c1bcda949f3ec2cef294134ebc19072532201cd49e094aec10b656ae174b1e
-      credentials:
-        username: ${{ github.actor }}
-        password: ${{ github.token }}
-    defaults:
-      run:
-        working-directory: app-source
-        shell: bash
     steps:
-      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
-          path: app-source
           ref: ${{ needs.plan.outputs.sha }}
           persist-credentials: false
           fetch-depth: 0
-      - run: git config --global --add safe.directory "$PWD"
-      - name: Locate pnpm store
-        id: pnpm-store
-        run: printf 'path=%s\n' "$(pnpm store path)" >> "$GITHUB_OUTPUT"
-      - name: Cache pnpm packages
-        id: pnpm-cache
-        uses: actions/cache@5a3ec84eff668545956fd18022155c47e93e2684
-        with:
-          path: ${{ steps.pnpm-store.outputs.path }}
-          key: pnpm-v4-${{ runner.arch }}-${{ hashFiles('app-source/pnpm-lock.yaml', 'app-source/package.json', 'app-source/pnpm-workspace.yaml') }}
-      - name: Install pinned dependencies
+      - uses: ./.github/actions/setup
+      - name: Install PostgreSQL 17
         run: |
-          test "$(node --version)" = v24.18.0
-          test "$(pnpm --version)" = 11.15.0
-          pnpm install --frozen-lockfile
+          if ! test -x /usr/lib/postgresql/17/bin/initdb; then
+            curl -fsSLo /tmp/pgdg.asc https://www.postgresql.org/media/keys/ACCC4CF8.asc
+            sudo install -d /usr/share/postgresql-common/pgdg
+            sudo install -m 0644 /tmp/pgdg.asc /usr/share/postgresql-common/pgdg/apt.postgresql.org.asc
+            . /etc/os-release
+            printf 'deb [signed-by=/usr/share/postgresql-common/pgdg/apt.postgresql.org.asc] https://apt.postgresql.org/pub/repos/apt %s-pgdg main\n' "$VERSION_CODENAME" | sudo tee /etc/apt/sources.list.d/pgdg.list >/dev/null
+            sudo apt-get update
+            sudo apt-get install -y postgresql-17 postgresql-contrib-17
+          fi
+          test -x /usr/lib/postgresql/17/bin/initdb
+          test -f /usr/share/postgresql/17/extension/btree_gist.control
+          test -f /usr/share/postgresql/17/extension/pgcrypto.control
       - name: Validate disposable PostgreSQL
         run: pnpm test:database 2>&1 | tee /tmp/isolated-acceptance.log
       - name: Generate and verify candidate catalogs
         run: |
-          chown -R postgres:postgres "$PWD"
-          runuser -u postgres -- node scripts/db/regenerate-candidate-catalogs.mjs
-          runuser -u postgres -- git --no-pager diff --stat -- scripts/db/catalogs || true
+          node scripts/db/regenerate-candidate-catalogs.mjs
+          git --no-pager diff --stat -- scripts/db/catalogs || true
           candidate=scripts/db/catalogs/20261019200000.json
-          if runuser -u postgres -- git diff --quiet -- "$candidate" \
-            && runuser -u postgres -- git ls-files --error-unmatch -- "$candidate" >/dev/null 2>&1; then
+          if git diff --quiet -- "$candidate" \
+            && git ls-files --error-unmatch -- "$candidate" >/dev/null 2>&1; then
             printf 'The generator produced no new candidate for this version; nothing to verify.\n'
           else
-            runuser -u postgres -- node scripts/db/verify-candidate-catalog.mjs \
+            node scripts/db/verify-candidate-catalog.mjs \
               "$candidate" \
               scripts/db/catalogs/20261019180000.json \
               supabase/migrations/20261019200000_membership_permissions.sql
           fi
           candidate=scripts/db/catalogs/20261019230000.json
           if [ -f "$candidate" ]; then
-            runuser -u postgres -- node scripts/db/verify-approval-candidate-catalog.mjs \
+            node scripts/db/verify-approval-candidate-catalog.mjs \
               "$candidate" \
               scripts/db/catalogs/20261019220000.json \
               supabase/migrations/20261019230000_provisioning_operations.sql
@@ -223,26 +175,26 @@ jobs:
           fi
           candidate=scripts/db/catalogs/20261020000000.json
           if [ -f "$candidate" ]; then
-            runuser -u postgres -- node scripts/db/verify-credential-onboarding-candidate-catalog.mjs \
+            node scripts/db/verify-credential-onboarding-candidate-catalog.mjs \
               "$candidate" \
               scripts/db/catalogs/20261019230000.json \
               supabase/migrations/20261020000000_credential_onboarding.sql
           else
             printf 'The credential candidate was not generated on this branch; nothing to verify.\n'
           fi
-          runuser -u postgres -- node scripts/db/verify-owner-first-site-candidate-catalog.mjs \
+          node scripts/db/verify-owner-first-site-candidate-catalog.mjs \
             scripts/db/catalogs/20261020010000.json \
             scripts/db/catalogs/20261020000000.json
-          runuser -u postgres -- node scripts/db/verify-signup-cutover-candidate-catalog.mjs \
+          node scripts/db/verify-signup-cutover-candidate-catalog.mjs \
             scripts/db/catalogs/20261020020000.json \
             scripts/db/catalogs/20261020010000.json
-          runuser -u postgres -- node scripts/db/verify-owner-first-site-approval-candidate-catalog.mjs \
+          node scripts/db/verify-owner-first-site-approval-candidate-catalog.mjs \
             scripts/db/catalogs/20261029080543.json \
             scripts/db/catalogs/20261024000000.json \
             supabase/migrations/20261029080543_owner_first_site_approval_version.sql
           rm -rf /tmp/first-candidate-catalog
-          runuser -u postgres -- cp -R scripts/db/catalogs /tmp/first-candidate-catalog
-          runuser -u postgres -- node scripts/db/regenerate-candidate-catalogs.mjs --verify-determinism
+          cp -R scripts/db/catalogs /tmp/first-candidate-catalog
+          node scripts/db/regenerate-candidate-catalogs.mjs --verify-determinism
           for file in scripts/db/catalogs/*.json; do
             cmp "/tmp/first-candidate-catalog/$(basename "$file")" "$file"
           done
@@ -256,54 +208,57 @@ jobs:
       fail-fast: false
       matrix:
         shard: [1, 2, 3, 4]
-    container:
-      image: ghcr.io/gymtracksaas/gymtrack-ci-base@sha256:54c1bcda949f3ec2cef294134ebc19072532201cd49e094aec10b656ae174b1e
-      credentials:
-        username: ${{ github.actor }}
-        password: ${{ github.token }}
-    defaults:
-      run:
-        working-directory: app-source
-        shell: bash
     steps:
-      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
-          path: app-source
           ref: ${{ needs.plan.outputs.sha }}
           persist-credentials: false
           fetch-depth: 1
-      - run: git config --global --add safe.directory "$PWD"
-      - name: Locate pnpm store
-        id: pnpm-store
-        run: printf 'path=%s\n' "$(pnpm store path)" >> "$GITHUB_OUTPUT"
-      - name: Cache pnpm packages
-        id: pnpm-cache
-        uses: actions/cache@5a3ec84eff668545956fd18022155c47e93e2684
-        with:
-          path: ${{ steps.pnpm-store.outputs.path }}
-          key: pnpm-v4-${{ runner.arch }}-${{ hashFiles('app-source/pnpm-lock.yaml', 'app-source/package.json', 'app-source/pnpm-workspace.yaml') }}
-      - name: Install pinned dependencies
+      - uses: ./.github/actions/setup
+      - name: Install PostgreSQL 17
         run: |
-          test "$(node --version)" = v24.18.0
-          test "$(pnpm --version)" = 11.15.0
-          pnpm install --frozen-lockfile
+          if ! test -x /usr/lib/postgresql/17/bin/initdb; then
+            curl -fsSLo /tmp/pgdg.asc https://www.postgresql.org/media/keys/ACCC4CF8.asc
+            sudo install -d /usr/share/postgresql-common/pgdg
+            sudo install -m 0644 /tmp/pgdg.asc /usr/share/postgresql-common/pgdg/apt.postgresql.org.asc
+            . /etc/os-release
+            printf 'deb [signed-by=/usr/share/postgresql-common/pgdg/apt.postgresql.org.asc] https://apt.postgresql.org/pub/repos/apt %s-pgdg main\n' "$VERSION_CODENAME" | sudo tee /etc/apt/sources.list.d/pgdg.list >/dev/null
+            sudo apt-get update
+            sudo apt-get install -y postgresql-17 postgresql-contrib-17
+          fi
+          test -x /usr/lib/postgresql/17/bin/initdb
+          test -f /usr/share/postgresql/17/extension/btree_gist.control
+          test -f /usr/share/postgresql/17/extension/pgcrypto.control
+      - name: Restore Playwright browsers
+        id: playwright-cache
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9
+        with:
+          path: ~/.cache/ms-playwright
+          key: playwright-v1-${{ runner.os }}-1.64.1
+          restore-keys: playwright-v1-${{ runner.os }}-
+      - name: Install Chromium and browser dependencies
+        env:
+          PLAYWRIGHT_SKIP_BROWSER_DOWNLOAD: '0'
+        run: pnpm exec playwright install --with-deps chromium
+      - name: Save Playwright browsers
+        if: matrix.shard == 1 && github.event_name == 'push' && (github.ref == 'refs/heads/develop' || github.ref == 'refs/heads/main') && steps.playwright-cache.outputs.cache-hit != 'true'
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9
+        with:
+          path: ~/.cache/ms-playwright
+          key: ${{ steps.playwright-cache.outputs.cache-primary-key }}
       - name: Download this run's build outputs
-        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333
         with:
           name: browser-build-${{ github.run_attempt }}
           path: browser-build
       - name: Restore and verify this run's build outputs
-        working-directory: .
         env:
           SOURCE_SHA: ${{ needs.plan.outputs.sha }}
         run: |
           test "$(cat browser-build/source-sha)" = "$SOURCE_SHA"
           (cd browser-build && sha256sum --check output.sha256)
-          tar -xzf browser-build/output.tar.gz -C app-source
-          install -d -o postgres -g postgres /tmp/member-browser-home
-          chown -R postgres:postgres app-source
-          runuser -u postgres -- env -i HOME=/tmp/member-browser-home PATH="$PATH" \
-            CI=true PLAYWRIGHT_BROWSERS_PATH="$PLAYWRIGHT_BROWSERS_PATH" node app-source/.github/scripts/stamp-browser-build.mjs
+          tar -xzf browser-build/output.tar.gz -C .
+          CI=true node .github/scripts/stamp-browser-build.mjs
       - name: Validate the Member browser journey
         env:
           SHARD: ${{ matrix.shard }}
@@ -312,21 +267,17 @@ jobs:
           test -x /usr/lib/postgresql/17/bin/initdb
           test -x /usr/lib/postgresql/17/bin/pg_ctl
           test -x /usr/lib/postgresql/17/bin/psql
-          install -d -o postgres -g postgres /tmp/member-browser-home /tmp/member-browser-artifacts
-          chown -R postgres:postgres "$PWD"
+          install -d /tmp/member-browser-artifacts
           shard_args=()
           if [[ "$SHARD_TOTAL" == 2 || "$SHARD_TOTAL" == 4 ]]; then
             shard_args+=("--shard=$SHARD/$SHARD_TOTAL")
             if [[ "$SHARD" == 1 ]]; then
-              runuser -u postgres -- env HOME=/tmp/member-browser-home \
-                E2E_ENVIRONMENT=isolated E2E_ARTIFACT_ROOT=/tmp/browser-inventory \
+              E2E_ENVIRONMENT=isolated E2E_ARTIFACT_ROOT=/tmp/browser-inventory \
                 pnpm exec playwright test --list --project=chromium-member-permissions \
                 --reporter=./tests/e2e/journey-reporter.ts
             fi
           fi
-          runuser -u postgres -- env -i HOME=/tmp/member-browser-home PATH="$PATH" CI=true \
-            PLAYWRIGHT_BROWSERS_PATH="$PLAYWRIGHT_BROWSERS_PATH" \
-            E2E_ARTIFACT_ROOT=/tmp/member-browser-artifacts \
+          CI=true E2E_ARTIFACT_ROOT=/tmp/member-browser-artifacts \
             timeout --signal=TERM --kill-after=30s 45m node scripts/qa/run-journeys.mjs --reuse-build "${shard_args[@]}"
       - name: Run required Auth and API smoke
         if: matrix.shard == 3
@@ -335,14 +286,10 @@ jobs:
         run: |
           inventory="$(mktemp -d)"
           output="$(mktemp -d)"
-          chown postgres:postgres "$inventory" "$output"
           smoke_args=(--project=chromium-desktop --project=chromium-mobile --project=api authentication.spec.ts authorization.spec.ts)
-          runuser -u postgres -- env HOME=/tmp/member-browser-home \
-            E2E_ENVIRONMENT=isolated E2E_ARTIFACT_ROOT="$inventory" \
+          E2E_ENVIRONMENT=isolated E2E_ARTIFACT_ROOT="$inventory" \
             pnpm exec playwright test --list --reporter=./tests/e2e/journey-reporter.ts "${smoke_args[@]}"
-          runuser -u postgres -- env -i HOME=/tmp/member-browser-home PATH="$PATH" CI=true \
-            PLAYWRIGHT_BROWSERS_PATH="$PLAYWRIGHT_BROWSERS_PATH" \
-            timeout --signal=TERM --kill-after=30s 10m \
+          CI=true timeout --signal=TERM --kill-after=30s 10m \
             node scripts/qa/run-journeys.mjs --reuse-build --output "$output" --workers=1 --retries=0 "${smoke_args[@]}"
           mkdir /tmp/auth-api-smoke-public
           jq -se 'select(length == 1) | .[0] | map(.id) | sort' "$inventory/inventory.json" \
@@ -385,7 +332,7 @@ jobs:
           ' > /tmp/auth-api-smoke-public/receipt.json
       - name: Upload the privacy-safe Auth and API smoke receipt
         if: matrix.shard == 3
-        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
         with:
           retention-days: 1
           name: auth-api-smoke-${{ github.run_attempt }}
@@ -412,7 +359,7 @@ jobs:
           fi
       - name: Upload the privacy-safe browser receipt
         if: always()
-        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
         with:
           retention-days: 1
           name: member-browser-shard-${{ matrix.shard }}
@@ -432,11 +379,26 @@ jobs:
         env:
           NEEDS: ${{ toJSON(needs) }}
         run: jq -e 'length == 5 and all(.[]; .result == "success")' <<< "$NEEDS"
-      - name: Download browser shard receipts
-        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
+      - name: Download browser shard 1 receipt
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333
         with:
-          pattern: member-browser-shard-*
-          path: browser-receipts
+          name: member-browser-shard-1
+          path: browser-receipts/member-browser-shard-1
+      - name: Download browser shard 2 receipt
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333
+        with:
+          name: member-browser-shard-2
+          path: browser-receipts/member-browser-shard-2
+      - name: Download browser shard 3 receipt
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333
+        with:
+          name: member-browser-shard-3
+          path: browser-receipts/member-browser-shard-3
+      - name: Download browser shard 4 receipt
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333
+        with:
+          name: member-browser-shard-4
+          path: browser-receipts/member-browser-shard-4
       - name: Verify every Member browser test passed exactly once
         env:
           SHARD_TOTAL: '4'
@@ -459,21 +421,19 @@ jobs:
           count="$(jq length browser-receipts/member-browser-shard-1/expected-ids.json)"
           printf 'Verified %s distinct Member browser tests across %s shards for %s.\n' "$count" "$SHARD_TOTAL" "$SOURCE_SHA"
       - name: Download the current Auth and API smoke receipt
-        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333
         with:
-          pattern: auth-api-smoke-${{ github.run_attempt }}*
-          path: smoke-receipts
+          name: auth-api-smoke-${{ github.run_attempt }}
+          path: smoke-receipt
       - name: Require all discovered Auth and API smoke cases to pass
         env:
           SOURCE_SHA: ${{ needs.plan.outputs.sha }}
         run: |
           shopt -s nullglob dotglob
-          receipts=(smoke-receipts/*)
-          [[ "${#receipts[@]}" == 1 && "${receipts[0]}" == "smoke-receipts/auth-api-smoke-$GITHUB_RUN_ATTEMPT" ]]
-          files=("${receipts[0]}"/*)
-          [[ "${#files[@]}" == 2 && -f "${receipts[0]}/expected-ids.json" && -f "${receipts[0]}/receipt.json" ]]
+          files=(smoke-receipt/*)
+          [[ "${#files[@]}" == 2 && -f smoke-receipt/expected-ids.json && -f smoke-receipt/receipt.json ]]
           jq -se --arg sha "$SOURCE_SHA" --arg attempt "$GITHUB_RUN_ATTEMPT" \
-            --slurpfile expected "${receipts[0]}/expected-ids.json" '
+            --slurpfile expected smoke-receipt/expected-ids.json '
             length == 1 and ($expected | length) == 1 and (.[0] |
               .ids == $expected[0] and
               .sourceSha == $sha and .attempt == $attempt and .result == "passed" and .cleanup == "passed" and
@@ -489,7 +449,7 @@ jobs:
               (.projects | map(.count) | add) == .counts.selected and
               (.projects | all(.[]; .count | type == "number" and floor == .)) and
               .projects[0].count >= 31 and .projects[1].count >= 16 and .projects[2].count >= 16)
-          ' "${receipts[0]}/receipt.json" >/dev/null
+          ' smoke-receipt/receipt.json >/dev/null
 
   production:
     needs: validation-gate
@@ -508,10 +468,10 @@ jobs:
     permissions:
       contents: write
     steps:
-      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
           persist-credentials: false
-      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce
         with:
           node-version: 24.18.0
       - run: |

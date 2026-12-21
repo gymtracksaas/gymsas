@@ -101,7 +101,7 @@ const scriptCompanionTests = {
   'scripts/delivery/helper-input-contract.mjs': ['scripts/delivery/privileged-entry.test.mjs'],
   'scripts/delivery/lifecycle-contract.mjs': ['scripts/delivery/state-store.test.mjs', 'scripts/delivery/state-store-review-regression.test.mjs'],
   'scripts/ci/circleci-evidence.mjs': ['scripts/ci/circleci-inspect.test.mjs', 'scripts/delivery/circleci-collector.test.mjs', 'scripts/delivery/evidence-collector.test.mjs', 'scripts/delivery/evidence-contract.test.mjs'],
-  'scripts/ci/circleci-inspect.mjs': ['scripts/ci/circleci-inspect.test.mjs', 'scripts/ci/collect-timings.test.mjs'],
+  'scripts/ci/circleci-inspect.mjs': ['scripts/ci/circleci-inspect.test.mjs'],
   'scripts/ci/trusted-process.mjs': ['scripts/db/apply-cutover-prefix.test.mjs', 'scripts/db/manual-receipt.test.mjs', 'scripts/delivery/inputs.test.mjs', 'scripts/delivery/privileged-entry.test.mjs'],
   'scripts/ci/assert-current-head.mjs': ['scripts/db/apply-steps.test.mjs', 'scripts/db/migration-candidate.test.mjs', 'scripts/db/workflow.test.mjs', 'scripts/delivery/coordinator.test.mjs', 'scripts/delivery/inputs.test.mjs', 'scripts/tests/ci.test.mjs', 'scripts/tests/delivery.test.mjs'],
   'scripts/db/assert-current-develop.mjs': ['scripts/db/current-develop.test.mjs'],

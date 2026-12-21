@@ -28,7 +28,7 @@ Follow this exact lookup order:
 3. **Official domain-filtered web search:** Query primary vendor docs with our exact installed major version and symptom (restricting to `nextjs.org/docs`, `react.dev`, `docs.nestjs.com`, `supabase.com/docs`, `vercel.com/docs`, `postgresql.org/docs/17`, `orm.drizzle.team/docs`, `playwright.dev`, `vitest.dev`, or `oxc.rs`, plus official `llms.txt` or migration guides). Cite the official doc URL or section before changing framework/platform behavior. Never rely on outdated third-party blogs.
 4. **Optional live library docs:** If Context7 MCP is installed on the machine, use it for version-pinned library docs.
 
-**Teammate-friendly graceful fallback:** If an optional MCP, CLI (`gh`, `gcx`, `supabase`), web search tool, `.env` file, or local prerequisite (Docker/PG17, Playwright) is missing on the machine:
+**Teammate-friendly graceful fallback:** If an optional MCP, CLI (`gh`, `gcx`, `supabase`), web search tool, `.env` file, or local prerequisite (PostgreSQL 17, Playwright) is missing on the machine:
 - Never stall the task and never fake a passing check.
 - Automatically drop to the next working layer and still deliver what you found.
 - Mark any unrun required check explicitly (`Not run locally — missing <prereq>`) and include a 1-line heads-up:

@@ -77,7 +77,7 @@ inlines `NEXT_PUBLIC_*` into the browser bundle **at build time**; exporting the
 only to the later server process is not enough. With the URL or key missing at
 build time the login form throws before any provider request, and the four
 simulated provider-error cases fail with `intercepted === 0` even though the
-generic "Sign-in failed" text still renders. Historical CI QA configuration (retired with the GitLab cutover) set
+generic "Sign-in failed" text still renders. Historical CI QA configuration (retired with the GitHub cutover) set
 placeholder values before `pnpm build:web`; local runs must do the same.
 
 - `pnpm typecheck:e2e` checks the QA TypeScript configuration.
@@ -221,8 +221,8 @@ bash tests/e2e/member-permissions/run.sh
 The runner builds the API and the web application against the local origins
 the harness serves (`NEXT_PUBLIC_*` values are inlined into the browser
 bundle at build time, so the build and the harness must agree), then runs the
-`chromium-member-permissions` Playwright project. GitHub Actions + managed runners run this project in
-four shards (`member-browser-validation`), which is required by `validation-gate` in the
+`chromium-member-permissions` Playwright project. GitHub Actions runs this project in
+four shards (`member-browser-validation`) on native `ubuntu-24.04` runners, which is required by `validation-gate` in the
 full validation workflow. Hosted acceptance is separate.
 
 ### Native Windows and agent quickstart
@@ -237,7 +237,7 @@ with `pnpm install --frozen-lockfile` and Chromium with
 `pnpm exec playwright install chromium` before running.
 
 Next.js page-data collection and static generation use two build workers on
-every platform. This bounds process fan-out on small CI containers whose host
+every platform. This bounds process fan-out on small CI runners whose host
 CPU count can exceed their allocated resources. A build termination is setup
 failure, never evidence that a browser journey passed.
 
@@ -414,12 +414,12 @@ Use the existing `check-artifacts.ts` publication gate described above after an
 actual successful acceptance run; do not create synthetic passing reports during
 preparation. Missing accounts, skipped scenarios, a preflight pass and a successful
 build must each remain explicitly distinct from QA acceptance. Independent
-non-author review of the final SHA, all required GitHub Actions + managed-runner jobs, normal main
+non-author review of the final SHA, all required GitHub Actions jobs, normal main
 merge and protected postmerge validation remain parent-owned delivery gates.
 
 CI publishes only `receipt.json`: the exact source SHA, a fixed outcome and numeric counts. Raw HTML, XML, JSON test bodies, logs and media are excluded on both success and failure. The receipt does not replace local diagnostic evidence. Proof requires a literal assertion matcher and at least two attempts per side; the successful head must reach the named step. Journey children inherit only native tool and temporary-directory prerequisites, not ambient service credentials or Node injection options.
 
-GitHub Actions managed-runner shards run inside the digest-pinned GHCR base image (`ghcr.io/ega-builds/gymtrack-ci-base`) with pre-baked Playwright Chromium (`/opt/playwright-browsers`) and reuse the validated `.next` and `apps/api/dist` builds from the same run (`--reuse-build`). A real Chromium launch remains mandatory on every run; cached test outcomes are never used. Evidence-processing errors fail the journey command even after a successful Playwright exit.
+GitHub Actions browser shards run on standard `ubuntu-24.04` runners with native PostgreSQL 17 and Playwright Chromium installed in the job (browser binaries cached on protected branches), and reuse the validated `.next` and `apps/api/dist` builds from the same run (`--reuse-build`). A real Chromium launch remains mandatory on every run; cached test outcomes are never used. Evidence-processing errors fail the journey command even after a successful Playwright exit.
 
 Browser dependency installation uses `DEBIAN_FRONTEND=noninteractive` and closed
 standard input so package configuration cannot wait for an operator. The existing
