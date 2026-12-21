@@ -82,7 +82,9 @@ describe('staff roles list credential parity', () => {
       const guarded = await api('owner', 'invalid').get('/staff-roles/not-a-uuid?bad=1');
       const list = await api('owner', 'invalid').get('/staff-roles?bad=1');
       expect(guarded.status).toBe(403);
+      expect(guarded.body).toMatchObject({ code: 'FORBIDDEN' });
       expect(list.status).toBe(guarded.status);
+      expect(list.body).toMatchObject({ code: 'FORBIDDEN' });
       expect(list.body).toEqual(guarded.body);
       expect(list.headers['cache-control']).toBe(guarded.headers['cache-control']);
     } finally {
