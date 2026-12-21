@@ -9,6 +9,10 @@ about: Describe a feature or maintenance task
 
 <!-- State one observable outcome and why it matters. Title: action + component + outcome. -->
 
+## Security
+
+Never paste API keys, passwords, session tokens, JWTs, database URLs, or other credentials in this issue. Use placeholders and report suspected secret exposure through [private vulnerability reporting](https://github.com/gymtracksaas/gymsas/security/advisories/new).
+
 ## Context and evidence
 
 - Verified current behavior and references:

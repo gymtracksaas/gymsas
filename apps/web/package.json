@@ -23,7 +23,7 @@
     "cn": "^0.5.2",
     "lucide-react": "^1.70.0",
     "next": "16.4.5",
-    "posthog-js": "1.450.0",
+    "posthog-js": "1.467.3",
     "radix-ui": "^1.8.1",
     "react": "19.2.9",
     "react-dom": "19.2.9",

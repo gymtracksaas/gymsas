@@ -12,7 +12,7 @@ Require validation-gate and review on main. Keep production disabled until all r
 - Confirm protected branch and tag rules, and verify Vercel automatic domain
   assignment and competing deploy hooks are disabled.
 
-## 2. Exact MR CI
+## 2. Exact PR CI
 
 Run the [full GitHub Actions validation profile](../ci-cd.md#full-github-validation)
 from the clean, pushed `develop` candidate. Verify the first attempt, exact
@@ -33,3 +33,12 @@ in the GitHub Release. Investigate any validation failure before resuming rollou
 Rehearse failure handling with disposable candidates. Verify a failing feature
 candidate stays blocked and a failed protected validation gate prevents the
 rollout jobs from running. Preserve real status and review evidence.
+
+## 5. Rollback (GitHub Actions, Vercel, Supabase)
+
+Rollback is manual and never auto-reverses applied SQL.
+
+1. **Stop automated rollout:** Keep repository variable `PRODUCTION_ENABLED` unset or `false` so the GitHub Actions `production` job cannot start while operators investigate. A failed `production` job does not roll back Vercel or SQL automatically; inspect [release.sh](../../.github/scripts/release.sh) logs and live alias/deployment state before retrying.
+2. **Contain Vercel traffic:** Record the deployment IDs serving `www.gymtrack.space` and `api.gymtrack.space`. Promote or instant-rollback each project only to a deployment that previously served production and remains compatible with the **current** PROD schema, config SHA, and credentials. Roll back API and web as a coordinated pair when possible ([vercel-controls](vercel-controls.md)).
+3. **Verify database reality:** Read the live PROD migration ledger and run read-only `pnpm db:plan:prod` / `verify-api-runtime.mjs` against the catalog version at ledger head. Do not replay migrations blindly or downgrade SQL in place; forward-fix schema issues through a reviewed migration on `develop` when rollback cannot restore service safely ([database-release](database-release.md)).
+4. **Record evidence:** Update the GitHub Release on the affected `prod-v*` tag with rollback deployment IDs, smoke results, SQL head, containment actions, and the operator authorization note. Retries must target the same validated `main` SHA or a newly reviewed candidate with fresh CI — never a stale checkout.

@@ -88,14 +88,16 @@ publishing. Verify with `pnpm test:delivery`.
   helper roots (`policyRoot`, `candidateAppRoot`, `candidateConfigRoot`,
   `privateOutputRoot`).
 
-### Evidence collection
+### Evidence collection (historical rehearsal)
 
 `scripts/delivery/evidence-http.mjs`, `circleci-collector.mjs`,
-`gitlab-collector.mjs`, and `evidence-collector.mjs` (`collectEvidence`):
+`gitlab-collector.mjs`, and `evidence-collector.mjs` (`collectEvidence`) model
+the retired CircleCI/GitLab evidence path. **Do not use them for live GitHub
+shipping** — use `gh`, GitHub Actions checks, and [ci-cd.md](ci-cd.md) instead.
 
-- GET-only bounded transport; reads CircleCI executed config and canonical job
-  sets (**8 feature / 4 `develop` / 7 `main`**, each including
-  `validation-gate`) plus GitLab MR head, approvals, and note history.
+- GET-only bounded transport; rehearsal collectors still read recorded CircleCI
+  config/job fixtures and GitLab MR fixtures (**8 feature / 4 `develop` / 7 `main`**
+  canonical job sets, each including `validation-gate`) for offline contract tests.
 - Requires all requested kinds to succeed; on denial still returns
   `observationUpdate` with `authority: 'none'` so callers can persist history
   without treating collector output as committed state.

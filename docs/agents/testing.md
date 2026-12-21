@@ -151,8 +151,8 @@ pnpm sonar:pr <iid>
 
 Reads `SONARQUBE_CLI_TOKEN` / `SONARQUBE_CLI_ORG` (or `SONARQUBE_TOKEN` /
 `SONARQUBE_ORG`, env or ignored `.config/sonar/sonarqube.env`) and fetches
-MR-filtered issues for `trackgym101/trackgym101_gymsas`. Reports `UNVERIFIED`
-if the MR scope or exact GitLab head SHA cannot be matched.
+PR-filtered issues for `gymtracksaas/gymsas`. Reports `UNVERIFIED`
+if the PR scope or exact head SHA cannot be matched.
 
 ## Debugging quick map
 
