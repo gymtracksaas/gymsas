@@ -4,6 +4,12 @@
 
 Refs #<iid>
 
+## Security checklist
+
+- [ ] No secrets, tokens, credentials, or private config values appear in this diff, comments, or screenshots.
+- [ ] New workflow or automation changes use least-privilege `permissions`, SHA-pinned actions, and do not use `pull_request_target` with untrusted code.
+- [ ] Dependency, container, or Actions updates were reviewed for supply-chain risk (or N/A).
+
 ## Outcome
 
 <!-- GitHub currently defaults to main. An PR into develop does not automatically close its issue; close manually only after its completion boundary is met. Link the real GitHub issue. Use `Closes #<iid>` only when merging meets the issue's completion boundary. Features still awaiting required hosted acceptance must remain open. Explain the user-visible result and affected surfaces. -->

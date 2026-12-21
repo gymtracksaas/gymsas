@@ -424,6 +424,9 @@ jobs:
     needs: [plan, app-validation, delivery-validation, database-validation, member-browser-validation]
     runs-on: ubuntu-24.04
     timeout-minutes: 10
+    permissions:
+      contents: read
+      actions: read
     steps:
       - name: Require all jobs
         env:
@@ -490,7 +493,12 @@ jobs:
 
   production:
     needs: validation-gate
-    if: github.repository == 'gymtracksaas/gymsas' && github.event_name == 'push' && github.ref == 'refs/heads/main' && vars.PRODUCTION_ENABLED == 'true'
+    if: >-
+      github.repository == 'gymtracksaas/gymsas'
+      && github.event_name == 'push'
+      && github.ref == 'refs/heads/main'
+      && vars.PRODUCTION_ENABLED == 'true'
+      && github.actor != 'dependabot[bot]'
     runs-on: ubuntu-24.04
     timeout-minutes: 60
     environment: production

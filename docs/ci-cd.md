@@ -1,5 +1,28 @@
 # CI/CD, Git and shipping
 
+## Dependabot and supply-chain automation
+
+[`.github/dependabot.yml`](../.github/dependabot.yml) opens **routine version update** PRs against
+`develop` for npm (pnpm lockfile at the repo root), GitHub Actions, and the CI container under
+`.github/docker`. Grouped PRs combine patch/minor npm updates separately for runtime versus
+development dependencies; major semver bumps stay ungrouped. GitHub **Dependabot security updates**
+(repo setting) still target the **default branch** (`main`) and are not overridden by
+`target-branch` in this file.
+
+pnpm monorepos: Dependabot may not refresh every transitive edge without manual lockfile work
+([dependabot-core #15766](https://github.com/dependabot/dependabot-core/issues/15766)). Treat
+security-driven lockfile PRs as authoritative; coordinate with the parallel dependency-remediation
+workstream when routine bumps fail CI.
+
+Dependabot and fork pull requests run the same validation workflows as other PRs. They never satisfy
+the `production` job guard in [GymTrack CI](../.github/workflows/ci.yml) (`push` to `main` only,
+`PRODUCTION_ENABLED`, and not `dependabot[bot]`). Repository secrets are unavailable to fork PRs
+and are not referenced outside the production job.
+
+[Dependency review](../.github/workflows/dependency-review.yml) runs on pull requests to `develop`
+and `main` with read-only tokens. [CodeQL](../.github/workflows/codeql.yml) scans
+`javascript-typescript` on push and pull request to those branches and on a weekly schedule.
+
 ## GitHub cutover
 
 [GymTrack CI](../.github/workflows/ci.yml) validates PR merge commits and pushes to develop and main.
