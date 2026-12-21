@@ -37,7 +37,7 @@ paths:
         '403':
           description: Credential gate or live Platform Admin eligibility denied access
         '503':
-          description: Credential status unavailable
+          description: Token verification or credential status unavailable
   /admin/organizations/{organizationId}/first-owner:
     servers: [{url: /}]
     parameters: &firstOwnerParameters
