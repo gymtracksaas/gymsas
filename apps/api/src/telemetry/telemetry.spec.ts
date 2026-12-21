@@ -6,7 +6,7 @@ import {
   InMemoryMetricExporter,
 } from '@opentelemetry/sdk-metrics';
 import { InMemoryLogRecordExporter } from '@opentelemetry/sdk-logs';
-import { InMemorySpanExporter } from '@opentelemetry/sdk-trace-node';
+import { InMemorySpanExporter } from '@opentelemetry/sdk-trace';
 
 import { DatabaseService, ReadAdmission } from '../database/database.service.js';
 import { readTelemetrySettings } from './telemetry.config.js';

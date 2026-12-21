@@ -40,7 +40,6 @@ pnpm checks:changed --test tests/e2e/member-permissions/owner-journey.spec.ts --
 
 - `--test` is repeatable and replaces automatic selection; `--name` filters
   cases by regex. Missing files or zero executed tests fail validation.
-- The runner automatically selects coupled guard tests (`.circleci/config.yml`,
   `globals.css`, `package.json`/`pnpm-lock.yaml`, `docs/*-api*.yaml`, and
   colocated script tests). It also selects existing API `<name>.spec.ts` and
   web `<name>.test.mjs` siblings of changed source files.
@@ -150,9 +149,10 @@ pnpm sonar:pr <iid>
 ```
 
 Reads `SONARQUBE_CLI_TOKEN` / `SONARQUBE_CLI_ORG` (or `SONARQUBE_TOKEN` /
-`SONARQUBE_ORG`, env or ignored `.config/sonar/sonarqube.env`) and fetches
-MR-filtered issues for `trackgym101/trackgym101_gymsas`. Reports `UNVERIFIED`
-if the MR scope or exact GitLab head SHA cannot be matched.
+`SONARQUBE_ORG`, env or ignored `.config/sonar/sonarqube.env`), optionally uses
+`GITHUB_TOKEN` / `GH_TOKEN` for GitHub API rate limits, and fetches PR-filtered
+issues for `gymtracksaas/gymsas`. Reports `UNVERIFIED` if the PR scope or exact
+head SHA cannot be matched.
 
 ## Debugging quick map
 

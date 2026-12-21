@@ -12,6 +12,24 @@ Rolling ledger of recent non-trivial Gymtrack tasks used by the [workflow skill]
 
 ## Entries (newest first)
 
+### 2026-12-21 — Dependabot and GitHub security hardening
+- Simple lane, Composer. No application or database calls.
+- Added Dependabot, CODEOWNERS, SECURITY.md, dependency review, and CodeQL; documented main vs develop update targets.
+- Gitleaks history scan: 38 heuristic hits, all classified benign test/fixture/checksum content.
+- Guardrail proposal: None (one-off).
+
+### 2026-12-21 — Retire legacy CI
+- Standard lane, Codex. No additional app calls or queries.
+- Removed external automation and moved the release guard to GitHub.
+- Verified both release ref checks and isolated browser deadlines locally.
+- Keep deployment evidence separate from passing validation.
+
+### 2026-12-21 — GitHub Actions migration (base 41c710d8)
+- Standard lane, Codex. No application request changes.
+- ARM64 publication failed after image verification.
+- GHCR reported unknown blob. Retrying the failed job published the manifest.
+- Guardrail proposal: None (one-off).
+
 ### 2026-12-19 — MR !335 / #214 → #227 (`e980762c`, `20261219090000_dashboard_cash_projection.sql`)
 - **Lane & model(s):** `Delusional Perf` — multi-model
 - **Friction / mistake observed:** 3 bare `current_setting('gymtrack.auth_user_id', true)` calls slipped into the new `dashboard_cash_*` `FOR SELECT` RLS policies even after `20261217140000` fixed InitPlan across older tables.

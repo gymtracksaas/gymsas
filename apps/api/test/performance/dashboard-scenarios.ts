@@ -327,7 +327,7 @@ export async function seedDashboardActors(admin: Admin, anchor: Date, guardClock
     await sql`INSERT INTO app.staff_roles(id, organization_id, name, catalog_version)
       VALUES (${role}, ${atlas}, 'Perf dashboard desk', 1)`;
     await sql`INSERT INTO app.staff_role_permissions(staff_role_id, permission_key)
-      SELECT ${role}, key FROM unnest(${sql.array([...rollout.enabledActions])}::text[]) AS key`;
+      SELECT ${role}, key FROM unnest(${[...rollout.enabledActions]}::text[]) AS key`;
     await sql`INSERT INTO app.staff_memberships(id, organization_id, auth_user_id, role, custom_role_id, contact_email) VALUES
       (${restrictedMembership}, ${atlas}, ${restrictedUser}, NULL, ${role}, 'perf.desk@atlas.test'),
       (${rifMembership}, ${rif}, ${rifOwner}, 'owner', NULL, 'perf.owner@rif.test')`;

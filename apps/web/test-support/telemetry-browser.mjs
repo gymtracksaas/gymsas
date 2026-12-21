@@ -5,6 +5,18 @@ import { readFile } from "node:fs/promises";
 import { gunzipSync } from "node:zlib";
 import { createRequire } from "node:module";
 import { chromium } from "@playwright/test";
+import { hasExactHostname, isExactOrigin } from "./url-match.mjs";
+
+const POSTHOG_HOST = "eu.i.posthog.com";
+
+function isPostHogResponse(response, status) {
+  try {
+    const url = new URL(response.url());
+    return url.protocol === "https:" && hasExactHostname(url.href, POSTHOG_HOST) && response.status() === status;
+  } catch {
+    return false;
+  }
+}
 
 const require = createRequire(new URL("../package.json", import.meta.url));
 const ts = require("typescript");
@@ -48,7 +60,7 @@ test(`real PostHog SDK sends only approved ${environment} payloads after consent
   const payloads = [];
   await page.context().route("**/*", async (route) => {
     const request = route.request();
-    if (request.url().startsWith(origin)) return route.continue();
+    if (isExactOrigin(request.url(), origin)) return route.continue();
     outgoing.push(request.url());
     assert.equal(request.headers().referer, undefined);
     const url = new URL(request.url());
@@ -74,7 +86,13 @@ test(`real PostHog SDK sends only approved ${environment} payloads after consent
     window.analytics.setAnalyticsPermission(true);
     window.analytics.captureProductEvent({ event: "screen_viewed", screen: "dashboard", secret: "PRIVATE" });
   });
-  await page.waitForFunction(() => performance.getEntriesByType("resource").some((r) => r.name.includes("eu.i.posthog.com")), null, { timeout: 5000 });
+  await page.waitForFunction((host) => performance.getEntriesByType("resource").some((r) => {
+    try {
+      return new URL(r.name).hostname === host;
+    } catch {
+      return false;
+    }
+  }), POSTHOG_HOST, { timeout: 5000 });
   assert.equal(payloads.length, 1);
   const first = payloads[0];
   t.diagnostic(`payload shape ${Object.keys(first).join(",")}`);
@@ -91,7 +109,7 @@ test(`real PostHog SDK sends only approved ${environment} payloads after consent
   await page.clock.install();
   responseStatus = 500;
   await page.evaluate(() => window.analytics.captureProductEvent({ event: "first_site_submit_attempted" }));
-  await page.waitForResponse((response) => response.url().includes("eu.i.posthog.com") && response.status() === 500);
+  await page.waitForResponse((response) => isPostHogResponse(response, 500));
   await page.evaluate(() => new Promise((resolve) => setTimeout(resolve, 0)));
   assert.equal(payloads.length, 2);
   await page.evaluate(() => {
@@ -109,7 +127,7 @@ test(`real PostHog SDK sends only approved ${environment} payloads after consent
     window.analytics.setAnalyticsPermission(true);
     window.analytics.captureProductEvent({ event: "screen_viewed", screen: "members_list" });
   });
-  await page.waitForResponse((response) => response.url().includes("eu.i.posthog.com") && response.status() === 200);
+  await page.waitForResponse((response) => isPostHogResponse(response, 200));
   assert.equal(payloads.length, 3);
   assert.notEqual(payloads[2].batch[0].properties.distinct_id, event.properties.distinct_id);
   await page.clock.fastForward(30000);

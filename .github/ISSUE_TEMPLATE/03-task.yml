@@ -1,0 +1,111 @@
+name: Engineering task
+description: Describe a maintenance, refactor, infrastructure, or documentation task
+title: "[Task]: "
+labels: ["chore"]
+type: task
+body:
+  - type: markdown
+    attributes:
+      value: |
+        For maintenance, refactors, infrastructure, documentation, and chores. Follow `docs/agents/workflow.md`. Title format: action + component + outcome.
+
+        Never paste API keys, passwords, session tokens, JWTs, database URLs, or private member data in this issue. Use placeholders and report suspected secret exposure through [private vulnerability reporting](https://github.com/gymtracksaas/gymsas/security/advisories/new).
+
+  - type: textarea
+    id: goal
+    attributes:
+      label: Goal / scope
+      description: One observable outcome and why it matters. Include in scope, out of scope / behavior to preserve, and technical constraints.
+      placeholder: |
+        Goal:
+        In scope:
+        Out of scope / behavior to preserve:
+        Technical constraints:
+    validations:
+      required: true
+
+  - type: dropdown
+    id: area
+    attributes:
+      label: Affected area
+      options:
+        - Frontend (Web)
+        - Backend (API)
+        - Database / Supabase
+        - CI / Infrastructure
+        - Mobile / Responsive
+        - Other
+    validations:
+      required: true
+
+  - type: textarea
+    id: context
+    attributes:
+      label: Context and evidence
+      description: Verified current behavior and references, relevant files/symbols and inspected revision, unknowns or hypotheses (or None).
+    validations:
+      required: false
+
+  - type: textarea
+    id: acceptance
+    attributes:
+      label: Acceptance criteria
+      value: |
+        - [ ] AC1: Given ..., when ..., then ...
+        - [ ] AC2: Relevant edge/failure case has an explicit expected result.
+        - [ ] AC3: Relevant regression and permission boundaries remain intact.
+    validations:
+      required: true
+
+  - type: textarea
+    id: risk
+    attributes:
+      label: Risk and failure cases
+      description: Use "Not applicable" with a reason for irrelevant boundaries. Do not invent requirements.
+      placeholder: |
+        - Authorization / wrong-tenant / wrong-role behavior:
+        - Invalid input / missing dependency / partial failure:
+        - Payments / SQL / delivery impact and recovery owner/method:
+    validations:
+      required: false
+
+  - type: textarea
+    id: verification
+    attributes:
+      label: Verification / test plan
+      placeholder: |
+        - Acceptance criterion → focused test or manual scenario:
+        - Verified repository commands (or To discover):
+        - Required browser/local DEV/database/security proof, when applicable:
+        - Required hosted acceptance and owner, when applicable:
+    validations:
+      required: false
+
+  - type: textarea
+    id: ownership
+    attributes:
+      label: Ownership, dependencies and delivery
+      description: Owner, reviewer, blockers, completion boundary, and authorized actions.
+      value: |
+        - Owner:
+        - Independent reviewer:
+        - Blocking issues/PRs (or None):
+        - Completion boundary: PR ready / merged / hosted acceptance complete (specify required evidence):
+        - Authorized actions and exclusions, including merge, deployment and data changes:
+        - Branch from updated `develop` using the real issue number and repository naming convention.
+        - Open a PR targeting `develop`, include `Refs #<issue-number>` in its description, and add the PR URL to this issue.
+        - Use `Closes #<issue-number>` only when merge satisfies the entire completion boundary; do not assume automatic closure for `develop` PRs.
+        - Do not merge or release without task authorization. Hosted acceptance remains owner-owned.
+    validations:
+      required: false
+
+  - type: checkboxes
+    id: ready
+    attributes:
+      label: Ready checklist
+      options:
+        - label: Goal, owner and intended completion boundary are clear.
+        - label: Evidence is adequate; hypotheses and unknowns are labelled.
+        - label: Scope and testable acceptance criteria are explicit.
+        - label: Blocking decisions are resolved; dependencies and permissions are understood.
+        - label: Verification is feasible and scope fits one reviewable PR, or discovery is explicitly scoped.

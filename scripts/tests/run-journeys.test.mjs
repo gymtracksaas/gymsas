@@ -1,13 +1,14 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { execFileSync, spawnSync } from 'node:child_process';
-import { copyFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { copyFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { createRequire } from 'node:module';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { prepareBuild } from '../qa/build-provenance.mjs';
 import { journeyEnvironment } from '../qa/journey-environment.mjs';
+import { pnpmPath } from '../qa/pnpm-path.mjs';
 
 const require = createRequire(import.meta.url);
 const cli = require.resolve('@playwright/test/cli');
@@ -245,4 +246,20 @@ test('proof exits after base setup fails without running head attempts', t => {
   assert.equal(proof.sides.base.attempts[0].processExitCode, 23);
   assert.equal(proof.sides.head, undefined);
   assert.equal(existsSync(join(output, 'head')), false);
+});
+
+test('pnpmPath accepts the pnpm.mjs entrypoint used by npm global installs', t => {
+  const root = mkdtempSync(join(tmpdir(), 'gymtrack-pnpm-path-'));
+  t.after(() => rmSync(root, { recursive: true, force: true }));
+  const bin = join(root, 'bin');
+  mkdirSync(bin);
+  writeFileSync(join(root, 'pnpm.mjs'), "if (process.argv[2] === '--version') console.log('11.15.0');");
+  symlinkSync(join(root, 'pnpm.mjs'), join(bin, 'pnpm'));
+  const previous = { PATH: process.env.PATH, PNPM_HOME: process.env.PNPM_HOME, LOCALAPPDATA: process.env.LOCALAPPDATA, npm_execpath: process.env.npm_execpath };
+  t.after(() => Object.assign(process.env, previous));
+  process.env.PATH = bin;
+  delete process.env.PNPM_HOME;
+  delete process.env.LOCALAPPDATA;
+  delete process.env.npm_execpath;
+  assert.equal(pnpmPath(), join(root, 'pnpm.mjs'));
 });

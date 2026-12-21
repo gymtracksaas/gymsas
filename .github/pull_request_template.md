@@ -1,12 +1,18 @@
 ## Related issues
 
-<!-- Required for issue implementation: replace with the real iid, or full cross-project issue URL. Link every issue implemented and add this MR URL to each issue. Use Closes only when merge meets all required acceptance. Never invent an issue number. -->
+<!-- Required for issue implementation: replace with the real iid, or full cross-project issue URL. Link every issue implemented and add this PR URL to each issue. Use Closes only when merge meets all required acceptance. Never invent an issue number. -->
 
-Refs #<iid>
+Refs #<issue-number>
+
+## Security checklist
+
+- [ ] No secrets, tokens, credentials, or private config values appear in this diff, comments, or screenshots.
+- [ ] New workflow or automation changes use least-privilege `permissions`, SHA-pinned actions, and do not use `pull_request_target` with untrusted code.
+- [ ] Dependency or Actions updates were reviewed for supply-chain risk (or N/A).
 
 ## Outcome
 
-<!-- GitLab currently defaults to main. An MR into develop does not automatically close its issue; close manually only after its completion boundary is met. Link the real GitLab issue. Use `Closes #<iid>` only when merging meets the issue's completion boundary. Features still awaiting required hosted acceptance must remain open. Explain the user-visible result and affected surfaces. -->
+<!-- GitHub currently defaults to main. A PR into develop does not automatically close its issue; close manually only after its completion boundary is met. Link the real GitHub issue. Use `Closes #<issue-number>` only when merging meets the issue's completion boundary. Features still awaiting required hosted acceptance must remain open. Explain the user-visible result and affected surfaces. -->
 
 | Acceptance criterion | Actor / path | Observed evidence or blocker |
 |---|---|---|
@@ -17,7 +23,7 @@ Refs #<iid>
 
 ## Docs impact
 
-<!-- Update owning docs in this same MR whenever commands, workflows, CI, migrations, API contracts or user journeys change (see docs/agents/workflow.md#docs-impact-trigger-map). Write "None — <reason>" only when no documented surface changed. -->
+<!-- Update owning docs in this same PR whenever commands, workflows, CI, migrations, API contracts or user journeys change (see docs/agents/workflow.md#docs-impact-trigger-map). Write "None — <reason>" only when no documented surface changed. -->
 
 - Owning docs updated:
 - If none, why no doc update is required:
@@ -25,9 +31,8 @@ Refs #<iid>
 ## Validation and review
 
 - Final source SHA:
-- GitHub Actions (Avrea or Blacksmith) run URL, pinned workflow SHA, and GitLab status association:
-- GitLab current-head pipeline/ref association:
-- Independent reviewer and reviewed SHA, or explicit owner exception for this MR and SHA:
+- GitHub Actions run URL, commit SHA and validation-gate result:
+- Independent reviewer and reviewed SHA, or explicit owner exception for this PR and SHA:
 - 2-pass self-review completed on final SHA (Pass 1 correctness/boundaries/clarity, Pass 2 perf/standards/proof): yes / no
 - Visual / real-behavior proof (1–2 screenshots for UI changes, or N/A):
 - Local checks and checks not run:
@@ -41,7 +46,7 @@ Refs #<iid>
 
 <!-- Write "No schema change" for API/web-only work. Otherwise complete these fields. Never paste credentials. -->
 
-- Migration owner and coordinating GitLab issue:
+- Migration owner and coordinating GitHub issue:
 - Risk: routine compatible / risky (grants, RLS, destructive changes, data rewrite or potentially blocking DDL):
 - SQL reviewer and reviewed commit:
 - Ordered versions and registered checksums:
@@ -51,7 +56,7 @@ Refs #<iid>
 - Applied commit and secret-free `migration-dev-receipt.json` evidence:
 - Restricted-runtime health + affected success/denial checks:
 - Existing deployed API compatibility result:
-- Applied → final MR → merged SHA/checksum mapping:
+- Applied → final PR → merged SHA/checksum mapping:
 - Forward correction or abandonment owner if this cannot merge promptly:
 
 ## Acceptance
