@@ -59,5 +59,6 @@
   "20261219090000_dashboard_cash_projection.sql": "a410dd5d47f0addef705c4eb6aeca79ab3cdb0a993a1a332603f9cc16906c2f5",
   "20261219115146_payment_ledger_first_page.sql": "3f6d2a7ac33fba3f9aa3542fe24756c6ca85227ba2a0a3e7adbe13e01868057c",
   "20261220182648_rls_initplan_and_trigger_hardening.sql": "5be07e91685ba89c4c0d2a63fe3a9eba683794074ed59a787e8c792a23b06abb",
-  "20261220182652_hot_path_read_indexes.sql": "5ed6708ee2e53bb862c077a4b91776ba28e51ee99da4b355dbd2f0ff8e851f5b"
+  "20261220182652_hot_path_read_indexes.sql": "5ed6708ee2e53bb862c077a4b91776ba28e51ee99da4b355dbd2f0ff8e851f5b",
+  "20261221225005_platform_admin_policy_helper.sql": "6f77bf713c120b84485888ca5ab4d881f5dd5d8432bfc1aa2288124285b2810e"
 }
