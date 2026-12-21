@@ -56,7 +56,7 @@
     "lint:e2e": "node scripts/qa/check-journey-rules.mjs && node scripts/dev/check-test-hygiene.mjs tests/e2e && node apps/api/node_modules/oxlint/bin/oxlint tests/e2e playwright.config.ts"
   },
   "devDependencies": {
-    "@playwright/test": "1.64.1",
-    "knip": "^6.51.1"
+    "@playwright/test": "1.66.1",
+    "knip": "^6.56.2"
   }
 }

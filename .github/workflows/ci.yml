@@ -216,6 +216,9 @@ jobs:
           persist-credentials: false
           fetch-depth: 1
       - uses: ./.github/actions/setup
+      - name: Resolve the installed Playwright version
+        id: playwright-version
+        run: printf 'version=%s\n' "$(node -p "require('@playwright/test/package.json').version")" >> "$GITHUB_OUTPUT"
       - name: Install PostgreSQL 17
         run: |
           if ! test -x /usr/lib/postgresql/17/bin/initdb; then
@@ -235,8 +238,8 @@ jobs:
         uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9
         with:
           path: ~/.cache/ms-playwright
-          key: playwright-v1-${{ runner.os }}-1.64.1
-          restore-keys: playwright-v1-${{ runner.os }}-
+          key: playwright-v1-${{ runner.os }}-${{ runner.arch }}-${{ steps.playwright-version.outputs.version }}
+          restore-keys: playwright-v1-${{ runner.os }}-${{ runner.arch }}-
       - name: Install Chromium and browser dependencies
         env:
           PLAYWRIGHT_SKIP_BROWSER_DOWNLOAD: '0'
@@ -293,45 +296,12 @@ jobs:
             pnpm exec playwright test --list --reporter=./tests/e2e/journey-reporter.ts "${smoke_args[@]}"
           CI=true timeout --signal=TERM --kill-after=30s 10m \
             node scripts/qa/run-journeys.mjs --reuse-build --output "$output" --workers=1 --retries=0 "${smoke_args[@]}"
-          mkdir /tmp/auth-api-smoke-public
-          jq -se 'select(length == 1) | .[0] | map(.id) | sort' "$inventory/inventory.json" \
-            > /tmp/auth-api-smoke-public/expected-ids.json
-          jq -ne --arg sha "$SOURCE_SHA" --arg runId "$GITHUB_RUN_ID" \
-            --slurpfile expected /tmp/auth-api-smoke-public/expected-ids.json \
-            --slurpfile actual "$output/inventory.json" \
-            --slurpfile manifest "$output/manifest.json" --slurpfile report "$output/test-results/results.json" '
-            $manifest[0] as $run |
-            $expected[0] as $ids |
-            [$report[0].suites[] | recurse(.suites[]?) | .specs[]? |
-              . as $spec | .tests[] | {
-                id: $spec.id, file: $spec.file, projectName, status, expectedStatus, results
-              }] as $tests |
-            select(($actual[0] | map(.id) | sort) == $ids and ($tests | map(.id) | sort) == $ids and
-              $run.source.sha == $sha and $run.exitCode == 0 and $run.cleanup == "passed" and
-              $run.build.action == "reuse" and ($report[0].errors | length) == 0 and
-              all($tests[]; .status == "expected" and .expectedStatus == "passed" and
-                (.results | length) == 1 and .results[0].status == "passed")) |
-            {
-              sourceSha: $sha, runId: $runId, result: "passed", cleanup: $run.cleanup,
-              ids: $ids,
-              counts: ($run.summary | {selected, passed, failed, skipped, durationMs}),
-              projects: ($tests | group_by(.projectName) |
-                map({ project: .[0].projectName, files: (map(.file | split("/") | last) | unique), count: length }))
-            } |
-            select(
-              .counts.selected == (.ids | length) and .counts.passed == .counts.selected and
-              .counts.failed == 0 and .counts.skipped == 0 and
-              (.counts.durationMs | type == "number" and . >= 0) and
-              (.ids | type == "array" and unique == . and all(.[]; type == "string" and test("^[0-9a-f]+-[0-9a-f]+$"))) and
-              (.projects | map({project, files})) == [
-                {project: "api", files: ["authorization.spec.ts"]},
-                {project: "chromium-desktop", files: ["authentication.spec.ts"]},
-                {project: "chromium-mobile", files: ["authentication.spec.ts"]}
-              ] and
-              (.projects | map(.count) | add) == .counts.selected and
-              .projects[0].count >= 31 and .projects[1].count >= 16 and .projects[2].count >= 16
-            )
-          ' > /tmp/auth-api-smoke-public/receipt.json
+          node scripts/qa/smoke-receipt.mjs \
+            --inventory "$inventory/inventory.json" \
+            --output "$output" \
+            --public /tmp/auth-api-smoke-public \
+            --source-sha "$SOURCE_SHA" \
+            --run-id "$GITHUB_RUN_ID"
       - name: Upload the privacy-safe Auth and API smoke receipt
         if: matrix.shard == 3
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
