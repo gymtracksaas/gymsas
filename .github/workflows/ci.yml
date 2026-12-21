@@ -53,7 +53,7 @@ jobs:
         working-directory: app-source
         shell: bash
     steps:
-      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
           path: app-source
           ref: ${{ needs.plan.outputs.sha }}
@@ -65,12 +65,12 @@ jobs:
         run: printf 'path=%s\n' "$(pnpm store path)" >> "$GITHUB_OUTPUT"
       - name: Cache pnpm packages
         id: pnpm-cache
-        uses: actions/cache@5a3ec84eff668545956fd18022155c47e93e2684
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9
         with:
           path: ${{ steps.pnpm-store.outputs.path }}
           key: pnpm-v4-${{ runner.arch }}-${{ hashFiles('app-source/pnpm-lock.yaml', 'app-source/package.json', 'app-source/pnpm-workspace.yaml') }}
       - name: Cache Next.js build data
-        uses: actions/cache@5a3ec84eff668545956fd18022155c47e93e2684
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9
         with:
           path: app-source/apps/web/.next/cache
           key: next-v4-refs/heads/develop-${{ runner.arch }}-${{ hashFiles('app-source/pnpm-lock.yaml', 'app-source/apps/web/**') }}
@@ -102,7 +102,7 @@ jobs:
           tar -czf /tmp/browser-build/output.tar.gz --exclude=apps/web/.next/cache apps/web/.next apps/api/dist
           (cd /tmp/browser-build && sha256sum output.tar.gz > output.sha256)
       - name: Upload browser build
-        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
         with:
           name: browser-build-${{ github.run_attempt }}
           path: /tmp/browser-build/
@@ -123,7 +123,7 @@ jobs:
         working-directory: app-source
         shell: bash
     steps:
-      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
           path: app-source
           ref: ${{ needs.plan.outputs.sha }}
@@ -138,7 +138,7 @@ jobs:
         run: printf 'path=%s\n' "$(pnpm store path)" >> "$GITHUB_OUTPUT"
       - name: Cache pnpm packages
         id: pnpm-cache
-        uses: actions/cache@5a3ec84eff668545956fd18022155c47e93e2684
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9
         with:
           path: ${{ steps.pnpm-store.outputs.path }}
           key: pnpm-v4-${{ runner.arch }}-${{ hashFiles('app-source/pnpm-lock.yaml', 'app-source/package.json', 'app-source/pnpm-workspace.yaml') }}
@@ -174,7 +174,7 @@ jobs:
         working-directory: app-source
         shell: bash
     steps:
-      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
           path: app-source
           ref: ${{ needs.plan.outputs.sha }}
@@ -186,7 +186,7 @@ jobs:
         run: printf 'path=%s\n' "$(pnpm store path)" >> "$GITHUB_OUTPUT"
       - name: Cache pnpm packages
         id: pnpm-cache
-        uses: actions/cache@5a3ec84eff668545956fd18022155c47e93e2684
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9
         with:
           path: ${{ steps.pnpm-store.outputs.path }}
           key: pnpm-v4-${{ runner.arch }}-${{ hashFiles('app-source/pnpm-lock.yaml', 'app-source/package.json', 'app-source/pnpm-workspace.yaml') }}
@@ -266,7 +266,7 @@ jobs:
         working-directory: app-source
         shell: bash
     steps:
-      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
           path: app-source
           ref: ${{ needs.plan.outputs.sha }}
@@ -278,7 +278,7 @@ jobs:
         run: printf 'path=%s\n' "$(pnpm store path)" >> "$GITHUB_OUTPUT"
       - name: Cache pnpm packages
         id: pnpm-cache
-        uses: actions/cache@5a3ec84eff668545956fd18022155c47e93e2684
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9
         with:
           path: ${{ steps.pnpm-store.outputs.path }}
           key: pnpm-v4-${{ runner.arch }}-${{ hashFiles('app-source/pnpm-lock.yaml', 'app-source/package.json', 'app-source/pnpm-workspace.yaml') }}
@@ -288,7 +288,7 @@ jobs:
           test "$(pnpm --version)" = 11.15.0
           pnpm install --frozen-lockfile
       - name: Download this run's build outputs
-        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333
         with:
           name: browser-build-${{ github.run_attempt }}
           path: browser-build
@@ -385,7 +385,7 @@ jobs:
           ' > /tmp/auth-api-smoke-public/receipt.json
       - name: Upload the privacy-safe Auth and API smoke receipt
         if: matrix.shard == 3
-        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
         with:
           retention-days: 1
           name: auth-api-smoke-${{ github.run_attempt }}
@@ -412,7 +412,7 @@ jobs:
           fi
       - name: Upload the privacy-safe browser receipt
         if: always()
-        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
         with:
           retention-days: 1
           name: member-browser-shard-${{ matrix.shard }}
@@ -433,7 +433,7 @@ jobs:
           NEEDS: ${{ toJSON(needs) }}
         run: jq -e 'length == 5 and all(.[]; .result == "success")' <<< "$NEEDS"
       - name: Download browser shard receipts
-        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333
         with:
           pattern: member-browser-shard-*
           path: browser-receipts
@@ -459,7 +459,7 @@ jobs:
           count="$(jq length browser-receipts/member-browser-shard-1/expected-ids.json)"
           printf 'Verified %s distinct Member browser tests across %s shards for %s.\n' "$count" "$SHARD_TOTAL" "$SOURCE_SHA"
       - name: Download the current Auth and API smoke receipt
-        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333
         with:
           pattern: auth-api-smoke-${{ github.run_attempt }}*
           path: smoke-receipts
@@ -508,10 +508,10 @@ jobs:
     permissions:
       contents: write
     steps:
-      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
           persist-credentials: false
-      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce
         with:
           node-version: 24.18.0
       - run: |
