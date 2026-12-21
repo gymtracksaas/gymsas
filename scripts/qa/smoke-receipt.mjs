@@ -129,7 +129,7 @@ export function readSmokeEvidence(inventoryPath, outputDir) {
   return {
     expected: read(inventoryPath),
     inventory: read(join(outputDir, 'inventory.json')),
-    executed: read(join(outputDir, 'test-results', 'executed-tests.json')),
+    executed: read(join(outputDir, 'executed-tests.json')),
     manifest: read(join(outputDir, 'manifest.json')),
     report: read(join(outputDir, 'test-results', 'results.json')),
   };
