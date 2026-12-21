@@ -1,0 +1,40 @@
+name: Setup Node and pnpm
+description: Install pinned Node.js and pnpm, restore the pnpm store, and install frozen dependencies.
+inputs:
+  install:
+    description: Install workspace dependencies with the frozen lockfile.
+    required: false
+    default: 'true'
+runs:
+  using: composite
+  steps:
+    - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
+      with:
+        node-version: 24.18.0
+    - name: Install pinned pnpm
+      shell: bash
+      run: |
+        npm install --global pnpm@11.15.0
+        test "$(node --version)" = v24.18.0
+        test "$(pnpm --version)" = 11.15.0
+    - name: Locate pnpm store
+      id: store
+      shell: bash
+      run: printf 'path=%s\n' "$(pnpm store path)" >> "$GITHUB_OUTPUT"
+    - name: Restore pnpm store
+      id: cache
+      uses: actions/cache/restore@5a3ec84eff668545956fd18022155c47e93e2684
+      with:
+        path: ${{ steps.store.outputs.path }}
+        key: pnpm-v4-${{ runner.arch }}-${{ hashFiles('pnpm-lock.yaml', 'package.json', 'pnpm-workspace.yaml') }}
+        restore-keys: pnpm-v4-${{ runner.arch }}-
+    - name: Install dependencies
+      if: inputs.install == 'true'
+      shell: bash
+      run: pnpm install --frozen-lockfile
+    - name: Save pnpm store
+      if: inputs.install == 'true' && github.event_name == 'push' && (github.ref == 'refs/heads/develop' || github.ref == 'refs/heads/main') && steps.cache.outputs.cache-hit != 'true'
+      uses: actions/cache/save@5a3ec84eff668545956fd18022155c47e93e2684
+      with:
+        path: ${{ steps.store.outputs.path }}
+        key: ${{ steps.cache.outputs.cache-primary-key }}
