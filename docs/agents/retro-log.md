@@ -12,6 +12,12 @@ Rolling ledger of recent non-trivial Gymtrack tasks used by the [workflow skill]
 
 ## Entries (newest first)
 
+### 2026-12-21 — PRs #230, #232, #234, #233, #231 (`#227`, `#228`, `#229`)
+- **Lane & model(s):** Standard — Claude Opus lead; one Claude Sonnet 5.6 thread per PR; sequential merges.
+- **Friction / mistake observed:** Branch claims predated postgres.js 4 and Vitest 5; moving Admin checks into the transaction dropped the `platform_admin_denied` telemetry; new `lower()` search indexes cannot serve member search under RLS; #233's CI failed once on a `/proc` read race in `checks-changed.test.mjs`; the lead reported a staff-role regression that `develop`'s error filter disproved.
+- **Root cause:** Old green results were reused after dependency upgrades; behavior carried by guards was not listed before removing them; index use was not checked as the runtime role; the lead read one layer of the error path instead of the whole path.
+- **Guardrail status:** Shipped: Admin route inventory test (#234), auth failure category test (#230), race fix (#233). **Proposed, awaiting owner approval:** make CI fail when regenerated SQL catalogs differ from the committed ones, instead of only printing the diff.
+
 ### 2026-12-21 — Dependabot and GitHub security hardening
 - Simple lane, Composer. No application or database calls.
 - Added Dependabot, CODEOWNERS, SECURITY.md, dependency review, and CodeQL; documented main vs develop update targets.
