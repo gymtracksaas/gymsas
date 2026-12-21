@@ -83,11 +83,16 @@ test('the operations generator keeps admission and acquisition separate and uniq
       dashboardFile, join(directory, 'out'),
     ]);
     const dashboard = JSON.parse(readFileSync(join(directory, 'out', 'dashboard.json'), 'utf8'));
+    const databaseRefs = { dev: 'hlycqcypnlycidpgkkyb', prod: 'jxjdgoleefgdqlfpjsji' };
     for (const env of ['dev', 'prod']) {
       const rule = JSON.parse(readFileSync(join(directory, 'out', 'rules', `gymtrack-${env}-db-swap-pressure.json`), 'utf8'));
       const expression = rule.spec.expressions.A.model.expr;
       assert.match(expression, /node_vmstat_pswpin.*"signal", "swap"/);
       assert.match(expression, /node_vmstat_pgmajfault.*"signal", "fault"/);
+      assert.deepEqual(expression.match(/node_vmstat_\w+\{[^}]*\}/g), [
+        `node_vmstat_pswpin{supabase_project_ref="${databaseRefs[env]}"}`,
+        `node_vmstat_pgmajfault{supabase_project_ref="${databaseRefs[env]}"}`,
+      ]);
 
       const outageRule = JSON.parse(readFileSync(join(directory, 'out', 'rules', `gymtrack-${env}-auth-dependency-outage.json`), 'utf8'));
       const outageExpr = outageRule.spec.expressions.A.model.expr;
