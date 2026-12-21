@@ -64,20 +64,9 @@ node -e "
   fs.writeFileSync(process.env.RUNNER_TEMP + '/release-state/release.json', JSON.stringify(state, null, 2));
 " "$baseline_json" "$api_dep_json" "$web_dep_json" "$smoke_json"
 
-node -e "
-  const fs = require('node:fs');
-  const state = JSON.parse(fs.readFileSync(process.env.RUNNER_TEMP + '/release-state/release.json', 'utf8'));
-  if (!state.stagedSmoke?.passed) throw new Error('Refusing promotion without passing staged smoke.');
-"
+node scripts/delivery/release-guards.mjs assert-staged-smoke
 current_baseline="$(node scripts/delivery/prod-rollout.mjs vercel-baseline)"
-node -e "
-  const fs = require('node:fs');
-  const state = JSON.parse(fs.readFileSync(process.env.RUNNER_TEMP + '/release-state/release.json', 'utf8'));
-  const current = JSON.parse(process.argv[1]);
-  if (current.webBaselineId !== state.vercel.webBaselineId || current.apiBaselineId !== state.vercel.apiBaselineId) {
-    throw new Error('Live production domain baseline drifted before promotion.');
-  }
-" "$current_baseline"
+printf '%s' "$current_baseline" | node scripts/delivery/release-guards.mjs assert-baseline-stable
 tag="$(node -e "console.log(JSON.parse(require('node:fs').readFileSync(process.env.RUNNER_TEMP + '/release-state/release.json','utf8')).tag)")"
 staged_api_id="$(node -e "console.log(JSON.parse(require('node:fs').readFileSync(process.env.RUNNER_TEMP + '/release-state/release.json','utf8')).vercel.stagedApiId)")"
 staged_web_id="$(node -e "console.log(JSON.parse(require('node:fs').readFileSync(process.env.RUNNER_TEMP + '/release-state/release.json','utf8')).vercel.stagedWebId)")"
@@ -93,5 +82,5 @@ node -e "
   fs.writeFileSync(process.env.RUNNER_TEMP + '/release-state/release.json', JSON.stringify(state, null, 2));
 " "$live_smoke_json"
 
-jq -e '.liveSmoke.passed == true' "$RUNNER_TEMP/release-state/release.json" >/dev/null
+node scripts/delivery/release-guards.mjs assert-live-smoke
 gh release create "$tag" --verify-tag --title "GymTrack $tag" --notes "Validated production release $GITHUB_SHA. $PIPELINE_URL"

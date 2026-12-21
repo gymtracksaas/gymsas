@@ -94,6 +94,7 @@ test('CI exposes no DEV migration job and keeps local guards intact', () => {
   const release = readFileSync(new URL("../../.github/scripts/release.sh", import.meta.url), "utf8");
   assert.doesNotMatch(pipeline + release, /migrate\.sh apply|db:apply:dev/);
   assert.match(release, /manual-prod\.mjs --ci-apply/);
+  assert.match(release, /release-guards\.mjs assert-staged-smoke/);
   const cli = readFileSync(new URL('./run-cli.mjs', import.meta.url), 'utf8');
   assert.match(cli, /assertWriteContext\(target\)/);
   assert.doesNotMatch(cli, /CI_COMMIT_BRANCH === 'main'/);

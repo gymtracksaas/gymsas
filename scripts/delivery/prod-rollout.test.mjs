@@ -172,7 +172,7 @@ test("the release record includes the tag and staged deployments", () => {
   const state = {
     tag: 'prod-v1.3.0',
     sha,
-    pipelineUrl: 'https://app.circleci.com/pipelines/1',
+    pipelineUrl: 'https://github.com/gymtracksaas/gymsas/actions/runs/1',
     sql: { projectRef: 'jxjdgoleefgdqlfpjsji', from: '20261129023853', throughVersion: '20261205011137', pending: [] },
     vercel: { webBaselineId: 'dpl_w0', apiBaselineId: 'dpl_a0', stagedWebId: 'dpl_w1', stagedApiId: 'dpl_a1' },
     stagedSmoke: { passed: true, memberId: 'mem-staged' },
@@ -181,6 +181,7 @@ test("the release record includes the tag and staged deployments", () => {
 
   const record = formatReleaseRecord(state);
   assert.match(record, /prod-v1\.3\.0/);
+  assert.match(record, /GitHub Actions workflow run/);
   assert.match(record, /dpl_w1/);
   assert.match(record, /dpl_a1/);
 });

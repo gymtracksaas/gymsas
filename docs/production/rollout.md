@@ -35,7 +35,7 @@ Once authorized for a manual release, the rollout agent acts as an authorized te
 
 Before mutating Git, SQL, or Vercel, observe and record the live state:
 
-1. **Git refs & CI:** Record live `origin/develop` SHA, `origin/main` SHA, latest `prod-v*` tag, and the release MR state.
+1. **Git refs & CI:** Record live `origin/develop` SHA, `origin/main` SHA, latest `prod-v*` tag, and the `develop` → `main` release PR state.
 2. **Vercel state:** Query both Vercel projects (web and API) to confirm:
    - Automatic production domain assignment is **OFF** on `main`.
    - Currently serving deployment IDs on `www.gymtrack.space` and `api.gymtrack.space` (these are the rollback baseline).
@@ -49,7 +49,7 @@ Before mutating Git, SQL, or Vercel, observe and record the live state:
 
 1. Verify unskipped full GitHub Actions validation succeeded for the exact `develop` source SHA (`validation-gate`), confirming attempt 1 and zero skipped jobs.
 2. Confirm Vercel auto-assign is OFF on both web and API projects and no competing deploy hook or branch trigger will auto-publish `main`.
-3. Open or update the `develop` → `main` release MR, record the source SHA, config SHA, and pending SQL list, and merge into `main`.
+3. Open or update the `develop` → `main` release PR, record the source SHA, config SHA (pending [Phase 5 config-repo migration](../../AGENTS.md) on `trackgym101/-gymsas-config`), and pending SQL list, and merge into `main`.
 4. Confirm both production domains still serve their recorded baseline deployment IDs after the merge.
 
 ## 4. Phase 2 — Post-merge `main` CI and protected tag
@@ -114,17 +114,17 @@ Stop further mutation immediately on any unexpected result:
 | Failure | Required action |
 |---|---|
 | CI, build, or staged smoke fails | Stop before promotion. Confirm both live domains still serve their baseline IDs. If SQL already ran, confirm the still-served API works against the new schema. |
-| Only one domain moved or live smoke fails | Pause immediately. Record which deployment IDs actually serve traffic. Roll back (`vercel rollback`) only to a prior pair whose baked config and code remain compatible with the current schema and credentials; remember Vercel rollback does **not** undo SQL. After any rollback, recheck that auto-assign stayed OFF on both projects. |
+| Only one domain moved or live smoke fails | Pause immediately. Record which deployment IDs actually serve traffic. Roll back only through Vercel ([instant rollback](https://vercel.com/docs/instant-rollback) or `vercel promote` to a prior deployment ID) to a prior pair whose baked config and code remain compatible with the current schema and credentials; Vercel rollback does **not** undo SQL or reverse Supabase migrations. After any rollback, recheck that auto-assign stayed OFF on both projects, confirm `/health/database` and `verify-api-runtime.mjs` still match the live ledger, and record the decision in the GitHub Release. |
 | SQL fails before execution | Baseline is unchanged. Fix the cause, re-read baseline, and retry the reviewed candidate. |
 | Uncertain SQL history recording | **Never replay SQL blindly.** Inspect live ledger, schema, and last committed step. Reconcile before marking history or authoring a forward fix. |
 | Data corruption or tenant isolation failure | Restrict access, stop writes, preserve evidence, and escalate to the owner before any repair or restore. |
 
 ## 9. Phase 6 — GitHub-only release record
 
-Write one secret-free release record per release directly into the **GitHub Release description** on the `prod-v*` tag (using the [release record template](release-record.md)) and post a link to it on the release MR.
+Write one secret-free release record per release directly into the **GitHub Release description** on the `prod-v*` tag (using the [release record template](release-record.md)) and post a link to it on the release PR.
 
 - **GitHub only:** Do not create or maintain a parallel `.factory/` rollout ledger or commit operational receipts into the repository.
-- Include: owner authorization note, release MR, source `develop` SHA + CI link, merged `main` SHA + protected CI link, `prod-v*` tag, config SHA, starting and ending SQL versions with checksums and receipt timestamp, before/after web & API deployment IDs, staged smoke result, live public + authenticated smoke results, and any stop/recovery actions.
+- Include: owner authorization note, release PR link, source `develop` SHA + CI link, merged `main` SHA + protected CI link, `prod-v*` tag, config SHA, starting and ending SQL versions with checksums and receipt timestamp, before/after web & API deployment IDs, staged smoke result, live public + authenticated smoke results, and any stop/recovery actions.
 
 ## Detailed companion guides
 

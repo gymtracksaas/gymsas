@@ -1,6 +1,6 @@
 # Production release record
 
-One record per release. Copy this template into the **GitLab Release description** on the `prod-v*` tag and link it from the release MR. Do not maintain a parallel `.factory/` rollout ledger or commit operational receipts into the repository. Write `N/A` with a reason when a field does not apply. Leave no blank cells in the tables. Keep credentials, keys and tokens out of the record. This is a fillable template, not a completed release.
+One record per release. Copy this template into the **GitHub Release description** on the `prod-v*` tag and link it from the `develop` → `main` release PR. Do not maintain a parallel `.factory/` rollout ledger or commit operational receipts into the repository. Write `N/A` with a reason when a field does not apply. Leave no blank cells in the tables. Keep credentials, keys and tokens out of the record. This is a fillable template, not a completed release.
 
 The flow follows the [production rollout runbook](rollout.md). Related guides: [CI/CD architecture](../ci-cd.md), [CI and merge rules](../ci-cd.md), [migration guidance](../database-migrations.md), [delivery configuration](../delivery.md), [app environment registry](../environments.json).
 
@@ -15,7 +15,7 @@ Each section has a record to fill and a gate to decide. A gate ends in `GO`, `ST
 | Release tag (`prod-v*`) | _[fill]_ |
 | Release owner | _[fill]_ |
 | Planned window (UTC) | _[fill]_ |
-| Release MR | _[fill]_ |
+| Release PR (`develop` → `main`) | _[fill]_ |
 | Reviewer or owner rollout sign-off | _[fill]_ |
 | MR source SHA reviewed | _[fill]_ |
 | GitHub Actions full-run evidence for the source SHA | _[fill link]_ |
@@ -220,4 +220,4 @@ Quick reference for the release owner. Each item points to the section that hold
 | Stop or recovery actions | _[fill]_ |
 | Outstanding gaps | _[fill]_ |
 
-A release is complete only when both domains serve the approved pair, live public and authenticated smoke pass, and no containment action is open. A stopped or recovered release stays recorded with its evidence in the GitLab Release description.
+A release is complete only when both domains serve the approved pair, live public and authenticated smoke pass, and no containment action is open. A stopped or recovered release stays recorded with its evidence in the GitHub Release description.
