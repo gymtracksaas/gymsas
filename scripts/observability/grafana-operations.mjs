@@ -10,8 +10,8 @@ if (!dashboardFile || !output) {
 const dashboard = JSON.parse(readFileSync(dashboardFile, 'utf8'));
 const environmentVariable = dashboard.spec.templating.list.find(({ name }) => name === 'environment');
 const environments = [
-  { name: 'DEV', value: 'development', receiver: 'gymtrack-dev-email' },
-  { name: 'PROD', value: 'production' },
+  { name: 'DEV', value: 'development', databaseRef: 'hlycqcypnlycidpgkkyb', receiver: 'gymtrack-dev-email' },
+  { name: 'PROD', value: 'production', databaseRef: 'jxjdgoleefgdqlfpjsji' },
 ];
 const environmentOptions = environments.map(({ name, value }, index) => ({
   text: name,
@@ -420,7 +420,7 @@ function apiRules(environment) {
     alertRule(environment, {
       key: 'db-swap-pressure',
       title: 'Database host swap-in or major fault pressure',
-      expression: `max(label_replace(rate(node_vmstat_pswpin{deployment_environment_name="${environment.value}"}[5m]), "signal", "swap", "__name__", ".*") or label_replace(rate(node_vmstat_pgmajfault{deployment_environment_name="${environment.value}"}[5m]), "signal", "fault", "__name__", ".*"))`,
+      expression: `max(label_replace(rate(node_vmstat_pswpin{supabase_project_ref="${environment.databaseRef}"}[5m]), "signal", "swap", "__name__", ".*") or label_replace(rate(node_vmstat_pgmajfault{supabase_project_ref="${environment.databaseRef}"}[5m]), "signal", "fault", "__name__", ".*"))`,
       datasource: prometheus,
       threshold: 50,
       panelId: 23,
