@@ -17,7 +17,7 @@ if (process.exitCode === 2) {
   process.exitCode = 1;
 } else {
   const require = createRequire(new URL('../../apps/api/package.json', import.meta.url));
-  const { default: postgres } = require('postgres');
+  const postgres = require('postgres').default ?? require('postgres');
   const sql = postgres(process.env.DATABASE_URL, {
     prepare: false, max: 1, connect_timeout: 15, onnotice: () => {},
   });

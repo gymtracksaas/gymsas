@@ -458,7 +458,7 @@ export async function main({ argv = process.argv, execute = applyCutoverPrefix, 
       environment: target,
       creatorContract: target,
       throughVersion,
-      openSql: () => require('postgres').default(process.env.MIGRATION_DATABASE_URL, {
+      openSql: () => (require('postgres').default ?? require('postgres'))(process.env.MIGRATION_DATABASE_URL, {
         ssl: 'require', prepare: false, max: 1, connect_timeout: 15, idle_timeout: 0, onnotice: () => {},
       }),
     });

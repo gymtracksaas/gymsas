@@ -34,7 +34,7 @@ before(async () => {
   command('pg_ctl', ['-D', join(directory, 'data'), '-l', join(directory, 'server.log'), '-o', `-h 127.0.0.1 -k ${directory} -p ${port} -c fsync=off -c synchronous_commit=off`, '-w', 'start']);
   started = true;
   const require = createRequire(new URL('../../apps/api/package.json', import.meta.url));
-  const { default: postgres } = require('postgres');
+  const postgres = require('postgres').default ?? require('postgres');
   sql = postgres({ host: '127.0.0.1', port, database: 'postgres', user: 'postgres', max: 1, onnotice: () => {} });
   await sql.unsafe(`CREATE EXTENSION pgcrypto; CREATE ROLE anon; CREATE ROLE authenticated; CREATE ROLE service_role;
     CREATE SCHEMA auth; CREATE TABLE auth.users(id uuid PRIMARY KEY);

@@ -69,7 +69,7 @@ try {
       ? new Set(writable.size > 0 ? writable : [latestCandidateVersion(candidates)].filter(Boolean))
       : new Set();
     const require = createRequire(new URL('../../apps/api/package.json', import.meta.url));
-    const { default: postgres } = require('postgres');
+    const postgres = require('postgres').default ?? require('postgres');
     const server = createServer();
     await new Promise(resolve => server.listen(0, '127.0.0.1', resolve));
     const port = server.address().port;

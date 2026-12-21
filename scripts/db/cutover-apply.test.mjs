@@ -74,7 +74,7 @@ async function startExpandedCluster({ bootstrapUser = 'postgres', startingPrefix
   await new Promise((resolve) => server.close(resolve));
   command('pg_ctl', ['-D', join(directory, 'data'), '-l', join(directory, 'server.log'), '-o', `-h 127.0.0.1 -k ${directory} -p ${port}${tls ? " -c ssl=on" : ""}`, '-w', 'start']);
   const require = createRequire(new URL('../../apps/api/package.json', import.meta.url));
-  const { default: postgres } = require('postgres');
+  const postgres = require('postgres').default ?? require('postgres');
   if (bootstrapUser !== 'postgres') {
     const bootstrap = postgres({ host: '127.0.0.1', port, database: 'postgres', user: bootstrapUser });
     if (fresh) {
@@ -138,7 +138,7 @@ async function installExpandedSchema(sql, startingPrefix) {
  */
 async function runStaged(cluster, { throughVersion = boundary, recordVersion = recordAppliedVersion, verifyBoundary, creatorContract = localCreatorContract, release, receipt = '.cache/cutover-receipt.json' } = {}) {
   const require = createRequire(new URL('../../apps/api/package.json', import.meta.url));
-  const { default: postgres } = require('postgres');
+  const postgres = require('postgres').default ?? require('postgres');
   const client = postgres({ host: '127.0.0.1', port: cluster.port, database: 'postgres', user: 'postgres', max: 4, onnotice: () => {} });
   const applied = [];
   try {
@@ -247,7 +247,7 @@ test('the PROD rehearsal applies every registered migration to a fresh ledger', 
 test('PROD backfills existing requests and refuses filtered receipt verification', { skip }, async () => {
   const cluster = await startExpandedCluster({ bootstrapUser: 'supabase_admin', fresh: true, bypassRls: true });
   const require = createRequire(new URL('../../apps/api/package.json', import.meta.url));
-  const admin = require('postgres').default({ host: '127.0.0.1', port: cluster.port, database: 'postgres', user: 'supabase_admin' });
+  const admin = (require('postgres').default ?? require('postgres'))({ host: '127.0.0.1', port: cluster.port, database: 'postgres', user: 'supabase_admin' });
   const receipt = join(cluster.directory, 'receipt.json');
   const release = { tag: 'prod-v1.0.0', sha: 'a'.repeat(40), from: 'empty', projectRef: 'disposable' };
   const options = { receipt, creatorContract: 'dev' };
@@ -530,7 +530,7 @@ for (const [label, drift] of [
 test('production default resolves the named DEV contract on the real pre-write path', { skip }, async () => {
   const cluster = await startExpandedCluster({ bootstrapUser: 'supabase_admin' });
   const require = createRequire(new URL('../../apps/api/package.json', import.meta.url));
-  const { default: postgres } = require('postgres');
+  const postgres = require('postgres').default ?? require('postgres');
   const bootstrap = postgres({ host: '127.0.0.1', port: cluster.port, database: 'postgres', user: 'supabase_admin', onnotice: () => {} });
   try {
     await bootstrap.unsafe(`REVOKE gymtrack_runtime FROM postgres;

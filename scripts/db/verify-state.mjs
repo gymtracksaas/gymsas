@@ -797,7 +797,7 @@ export async function inspectCatalog(tx, creatorContract = 'dev') {
 
 async function inspect(target) {
   const require = createRequire(new URL('../../apps/api/package.json', import.meta.url));
-  const { default: postgres } = require('postgres');
+  const postgres = require('postgres').default ?? require('postgres');
   const sql = postgres(process.env.MIGRATION_DATABASE_URL, {
     ssl: 'require', prepare: false, max: 1, connect_timeout: 15, idle_timeout: 5, onnotice: () => {},
   });
