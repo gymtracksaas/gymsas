@@ -162,11 +162,11 @@ importers:
         specifier: ^2.120.1
         version: 2.120.1(@opentelemetry/api@1.10.0)
       '@ui-sdk/core':
-        specifier: 0.1.0-beta.14
-        version: 0.1.0-beta.14
+        specifier: 0.1.0-beta.26
+        version: 0.1.0-beta.26
       '@ui-sdk/react':
-        specifier: 0.1.0-beta.14
-        version: 0.1.0-beta.14(@types/react@19.3.4)(@ui-sdk/core@0.1.0-beta.14)(react-dom@19.3.1(react@19.3.1))(react@19.3.1)
+        specifier: 0.1.0-beta.26
+        version: 0.1.0-beta.26(@types/react@19.3.4)(@ui-sdk/core@0.1.0-beta.26)(react-dom@19.3.1(react@19.3.1))(react@19.3.1)
       class-variance-authority:
         specifier: ^0.7.1
         version: 0.7.1
@@ -3516,14 +3516,14 @@ packages:
   '@types/validate-npm-package-name@4.0.2':
     resolution: {integrity: sha512-lrpDziQipxCEeK5kWxvljWYhUvOiB2A9izZd9B2AFarYAkqZshb4lPbRs7zKEic6eGtH8V/2qJW+dPp9OtF6bw==}
 
-  '@ui-sdk/core@0.1.0-beta.14':
-    resolution: {integrity: sha512-SHm5qLYBqxT5+d3svaBeP5uoBMIQbETKBqcZ/6b+WhhXlz6YoeNqjtMfpmq4yGA329DFwzu+y7+xGJjw4fnTPQ==}
+  '@ui-sdk/core@0.1.0-beta.26':
+    resolution: {integrity: sha512-VP0AQxU2PBtFuVSXFUew4p80KVy0HuQY9rDKTgqO6C3ipRDeVSEsG7gX/nT3pJmm0Lb0ecXF6aJnURHsvcUuqw==}
 
-  '@ui-sdk/react@0.1.0-beta.14':
-    resolution: {integrity: sha512-qfriaLQEd+Iy7+PhAK6d2j3e1Hs6A4lh50+d+6rSAADoBwkQ/jf11SGzfXV5pCuYFGps3Ekz2W4RwtiR6yryjg==}
+  '@ui-sdk/react@0.1.0-beta.26':
+    resolution: {integrity: sha512-Msmdanp+He6IDc8A45BkzHRaLkXZ9yi3v4PTxl6/+0WJYcLjhPiTUlFEcYUmUFK0ixP6/TBp07ImihhbWYwuTg==}
     peerDependencies:
       '@types/react': '>=19.2.10'
-      '@ui-sdk/core': ^0.1.0-beta.14
+      '@ui-sdk/core': ^0.1.0-beta.26
       react: '>=19'
       react-dom: '>=19'
     peerDependenciesMeta:
@@ -9163,11 +9163,11 @@ snapshots:
 
   '@types/validate-npm-package-name@4.0.2': {}
 
-  '@ui-sdk/core@0.1.0-beta.14': {}
+  '@ui-sdk/core@0.1.0-beta.26': {}
 
-  '@ui-sdk/react@0.1.0-beta.14(@types/react@19.3.4)(@ui-sdk/core@0.1.0-beta.14)(react-dom@19.3.1(react@19.3.1))(react@19.3.1)':
+  '@ui-sdk/react@0.1.0-beta.26(@types/react@19.3.4)(@ui-sdk/core@0.1.0-beta.26)(react-dom@19.3.1(react@19.3.1))(react@19.3.1)':
     dependencies:
-      '@ui-sdk/core': 0.1.0-beta.14
+      '@ui-sdk/core': 0.1.0-beta.26
       react: 19.3.1
       react-dom: 19.3.1(react@19.3.1)
     optionalDependencies:
