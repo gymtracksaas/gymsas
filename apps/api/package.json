@@ -1,7 +1,7 @@
 {
   "name": "api",
   "version": "0.0.1",
-  "description": "",
+  "description": "GymTrack API deployed through the gymsas-api Vercel project.",
   "author": "",
   "private": true,
   "license": "UNLICENSED",
