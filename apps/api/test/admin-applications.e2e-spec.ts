@@ -100,7 +100,6 @@ describe('Platform Admin application review routes (e2e)', () => {
       withIdentityWrite: vi.fn((_id: string, work: (tx: object) => unknown) => work({})),
     } as unknown as DatabaseService;
     return new AdminApplicationsService(
-      db,
       {
         isEligible: vi.fn((_tx: unknown, id: string) =>
           Promise.resolve(id === 'platform-admin'),

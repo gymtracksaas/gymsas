@@ -3,7 +3,6 @@ import { CredentialGateService } from '../auth/credential-gate.service.js';
 import {
   BadRequestException,
   ConflictException,
-  ForbiddenException,
   Injectable,
   NotFoundException,
   ServiceUnavailableException,
@@ -15,7 +14,7 @@ import {
 } from '../database/database.service.js';
 import { organizations } from '../database/schema/organizations.schema.js';
 import { sites } from '../database/schema/sites.schema.js';
-import { PlatformAdminService } from '../platform-admin/platform-admin.service.js';
+import { PlatformAdminDenied, PlatformAdminService } from '../platform-admin/platform-admin.service.js';
 import { AdminAuditService } from './admin-audit.service.js';
 import { lockOrganizationForAdminWrite } from './organization-write-lock.js';
 import { organizationReadiness } from './organization-readiness.js';
@@ -140,7 +139,7 @@ export class AdminProvisioningService {
   private workspaceReadinessVerified = false;
 
   constructor(
-    private readonly database: DatabaseService,
+    database: DatabaseService,
     private readonly audit: AdminAuditService,
     private readonly platformAdmins: PlatformAdminService,
     private readonly credentialGate: CredentialGateService = new CredentialGateService(database),
@@ -149,7 +148,7 @@ export class AdminProvisioningService {
   listOrganizations(user: AuthenticatedUser) {
     return this.credentialGate.withAllowedIdentityRead(user, async (tx) => {
       if (!(await this.platformAdmins.isEligible(tx, user.id))) {
-        throw new ForbiddenException('Platform Admin access required');
+        throw new PlatformAdminDenied('Platform Admin access required');
       }
       return tx.select().from(organizations).orderBy(organizations.name);
     });
@@ -167,7 +166,7 @@ export class AdminProvisioningService {
       user,
       async (tx) => {
         if (!(await this.platformAdmins.isEligible(tx, user.id))) {
-          throw new ForbiddenException('Platform Admin access required');
+          throw new PlatformAdminDenied('Platform Admin access required');
         }
         const page =
           pageInput === undefined
@@ -334,7 +333,7 @@ export class AdminProvisioningService {
       user,
       async (tx) => {
         if (!(await this.platformAdmins.isEligible(tx, user.id))) {
-          throw new ForbiddenException('Platform Admin access required');
+          throw new PlatformAdminDenied('Platform Admin access required');
         }
         validateUuid(organizationId);
         const [organization] = await tx
@@ -407,7 +406,7 @@ export class AdminProvisioningService {
   async getOrganization(user: AuthenticatedUser, organizationId: string) {
     return this.credentialGate.withAllowedIdentityRead(user, async (tx) => {
       if (!(await this.platformAdmins.isEligible(tx, user.id))) {
-        throw new ForbiddenException('Platform Admin access required');
+        throw new PlatformAdminDenied('Platform Admin access required');
       }
       validateUuid(organizationId);
       const [row] = await tx
@@ -423,7 +422,7 @@ export class AdminProvisioningService {
     try {
       return await this.credentialGate.withAllowedIdentityWrite(user, async (tx) => {
         if (!(await this.platformAdmins.isEligible(tx, user.id))) {
-          throw new ForbiddenException('Platform Admin access required');
+          throw new PlatformAdminDenied('Platform Admin access required');
         }
         const input = validateObject(
           body,
@@ -475,7 +474,7 @@ export class AdminProvisioningService {
   ) {
     return this.credentialGate.withAllowedIdentityWrite(user, async (tx) => {
       if (!(await this.platformAdmins.isEligible(tx, user.id))) {
-        throw new ForbiddenException('Platform Admin access required');
+        throw new PlatformAdminDenied('Platform Admin access required');
       }
       const input = validateObject(body, orgPatchFields) as OrgPatch;
       validateUuid(organizationId);
@@ -506,7 +505,7 @@ export class AdminProvisioningService {
   async listSites(user: AuthenticatedUser, organizationId: string) {
     return this.credentialGate.withAllowedIdentityRead(user, async (tx) => {
       if (!(await this.platformAdmins.isEligible(tx, user.id))) {
-        throw new ForbiddenException('Platform Admin access required');
+        throw new PlatformAdminDenied('Platform Admin access required');
       }
       validateUuid(organizationId);
       const [org] = await tx
@@ -525,7 +524,7 @@ export class AdminProvisioningService {
   async getSite(user: AuthenticatedUser, organizationId: string, siteId: string) {
     return this.credentialGate.withAllowedIdentityRead(user, async (tx) => {
       if (!(await this.platformAdmins.isEligible(tx, user.id))) {
-        throw new ForbiddenException('Platform Admin access required');
+        throw new PlatformAdminDenied('Platform Admin access required');
       }
       validateUuid(organizationId);
       validateUuid(siteId);
@@ -543,7 +542,7 @@ export class AdminProvisioningService {
   async createSite(user: AuthenticatedUser, organizationId: string, body: unknown) {
     return this.credentialGate.withAllowedIdentityWrite(user, async (tx) => {
       if (!(await this.platformAdmins.isEligible(tx, user.id))) {
-        throw new ForbiddenException('Platform Admin access required');
+        throw new PlatformAdminDenied('Platform Admin access required');
       }
       const input = validateSiteCreate(body);
       validateUuid(organizationId);
@@ -578,7 +577,7 @@ export class AdminProvisioningService {
   ) {
     return this.credentialGate.withAllowedIdentityWrite(user, async (tx) => {
       if (!(await this.platformAdmins.isEligible(tx, user.id))) {
-        throw new ForbiddenException('Platform Admin access required');
+        throw new PlatformAdminDenied('Platform Admin access required');
       }
       const input = validateObject(body, sitePatchFields) as SitePatch;
       validateUuid(organizationId);

@@ -87,6 +87,8 @@ export class DemoRequestScopedExceptionFilter extends BaseExceptionFilter {
             },
             HttpStatus.SERVICE_UNAVAILABLE,
           );
+        } else if (!response.writableEnded) {
+          response.destroy();
         }
         return;
       }

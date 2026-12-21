@@ -1,7 +1,6 @@
 import {
   BadRequestException,
   ConflictException,
-  ForbiddenException,
   GoneException,
   Injectable,
   NotFoundException,
@@ -13,7 +12,7 @@ import { DatabaseService } from '../database/database.service.js';
 import { organizations } from '../database/schema/organizations.schema.js';
 import { AdminAuditService } from '../admin-provisioning/admin-audit.service.js';
 import { acquireOrganizationMutex } from '../admin-provisioning/organization-write-lock.js';
-import { PlatformAdminService } from '../platform-admin/platform-admin.service.js';
+import { PlatformAdminDenied, PlatformAdminService } from '../platform-admin/platform-admin.service.js';
 import { staffInvitations } from './owner-invitations.schema.js';
 
 
@@ -75,7 +74,7 @@ export class OwnerInvitationsService {
   async listPending(user: AuthenticatedUser, organizationId: string) {
     return this.credentialGate.withAllowedIdentityRead(user, async (tx) => {
       if (!(await this.platformAdmins.isEligible(tx, user.id))) {
-        throw new ForbiddenException('Platform Admin access required');
+        throw new PlatformAdminDenied('Platform Admin access required');
       }
       validateUuid(organizationId);
       const now = new Date();
@@ -111,7 +110,7 @@ export class OwnerInvitationsService {
   async issueOrReplace(user: AuthenticatedUser, _organizationId: string, _body: unknown) {
     await this.credentialGate.withAllowedIdentityRead(user, async (tx) => {
       if (!(await this.platformAdmins.isEligible(tx, user.id))) {
-        throw new ForbiddenException('Platform Admin access required');
+        throw new PlatformAdminDenied('Platform Admin access required');
       }
     });
     throw new GoneException({
@@ -123,7 +122,7 @@ export class OwnerInvitationsService {
   async revoke(user: AuthenticatedUser, invitationId: string) {
     return this.credentialGate.withAllowedIdentityWrite(user, async (tx) => {
       if (!(await this.platformAdmins.isEligible(tx, user.id))) {
-        throw new ForbiddenException('Platform Admin access required');
+        throw new PlatformAdminDenied('Platform Admin access required');
       }
       validateUuid(invitationId);
       const [initial] = await tx

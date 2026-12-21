@@ -7,7 +7,7 @@ import type { AuthenticatedUser } from '../auth/auth-user.js';
 import { CurrentUser } from '../auth/current-user.decorator.js';
 import { CredentialGateExempt, CredentialGateInTransaction } from '../auth/auth.module.js';
 import { CustomerDomainHttp, invalidRequest, pagination, queryRecord, rawCustomerQuery, uuid } from '../customer-domain/index.js';
-import { boundedRead } from '../database/read-budget.js';
+import { boundedRead, EXPORT_READ_LIMITS } from '../database/read-budget.js';
 import { MembershipDeadlinesService, type DeadlineFilters } from './membership-deadlines.service.js';
 
 function deadlineFilters(query: Record<string, string>): DeadlineFilters {
@@ -66,7 +66,7 @@ export class MembershipDeadlinesController {
       const query = queryRecord(rawCustomerQuery(request.originalUrl), ['view', 'siteId']);
       const filters = deadlineFilters(query);
       return { organizationId: organizationHeader(organization), filters };
-    }, { ...budget, lane: 'heavy' }));
+    }, { ...budget, lane: 'heavy' }), EXPORT_READ_LIMITS);
     return new StreamableFile(Readable.from(chunks, { objectMode: false, highWaterMark: 64 * 1024 }), {
       type: 'text/csv; charset=utf-8',
       disposition: 'attachment; filename="gymtrack-echeances.csv"',

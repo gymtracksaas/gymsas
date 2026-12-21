@@ -1,6 +1,5 @@
 import {
   Controller,
-  ForbiddenException,
   Get,
   Headers,
   Body,
@@ -20,7 +19,7 @@ import { CurrentUser } from '../auth/current-user.decorator.js';
 import type { AuthenticatedUser } from '../auth/auth-user.js';
 import { CustomerDomainHttp, organizationHeader, uuid } from '../customer-domain/index.js';
 import { boundedRead } from '../database/read-budget.js';
-import { PlatformAdminService } from '../platform-admin/platform-admin.service.js';
+import { PlatformAdminDenied, PlatformAdminService } from '../platform-admin/platform-admin.service.js';
 import { StaffReadService } from './staff-read.service.js';
 import { StaffWriteService } from './staff-write.service.js';
 import { staffQuery } from './staff-scope.js';
@@ -60,7 +59,7 @@ export class StaffController {
         const platformAdmins = this.platformAdmins;
         await this.credentialGate.withAllowedIdentityRead(user, async (tx) => {
           if (!(await platformAdmins.isEligible(tx, user.id))) {
-            throw new ForbiddenException();
+            throw new PlatformAdminDenied();
           }
         });
       }

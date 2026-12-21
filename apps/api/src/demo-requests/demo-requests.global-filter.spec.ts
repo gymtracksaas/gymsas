@@ -87,6 +87,41 @@ describe('DemoRequestScopedExceptionFilter', () => {
   });
 });
 
+describe('DemoRequestScopedExceptionFilter transient database failures', () => {
+  function filterFor(headersSent: boolean) {
+    const reply = vi.fn();
+    const response = { setHeader: vi.fn(), destroy: vi.fn(), writableEnded: false };
+    const filter = new DemoRequestScopedExceptionFilter({
+      httpAdapter: { reply, isHeadersSent: () => headersSent, end: vi.fn() },
+    } as never);
+    const host = {
+      switchToHttp: () => ({
+        getRequest: () => ({ method: 'GET', path: '/members' }),
+        getResponse: () => response,
+      }),
+    };
+    return { reply, response, catch: (error: unknown) => filter.catch(error, host as never) };
+  }
+
+  it('answers a statement timeout with an uncached 503', () => {
+    const harness = filterFor(false);
+    harness.catch(Object.assign(new Error('synthetic timeout'), { code: '57014' }));
+    expect(harness.reply).toHaveBeenCalledExactlyOnceWith(
+      harness.response,
+      { statusCode: 503, code: 'SERVICE_UNAVAILABLE', message: 'Service temporarily unavailable' },
+      503,
+    );
+    expect(harness.response.destroy).not.toHaveBeenCalled();
+  });
+
+  it('closes a response whose headers were already sent', () => {
+    const harness = filterFor(true);
+    harness.catch(Object.assign(new Error('synthetic timeout'), { code: '57014' }));
+    expect(harness.reply).not.toHaveBeenCalled();
+    expect(harness.response.destroy).toHaveBeenCalledOnce();
+  });
+});
+
 describe('DemoRequestScopedExceptionFilter telemetry', () => {
   afterEach(() => {
     setActiveTelemetryRuntime(undefined);

@@ -23,12 +23,7 @@ import { DashboardOverviewService } from '../src/dashboard-overview/dashboard-ov
 import {
   DatabaseService,
   RUNTIME_DATABASE_CLIENT_OPTIONS,
-  type DatabaseTransaction,
-  type IdentityBinder,
-  type IdentityReadBudget,
-  type ReadLane,
 } from '../src/database/database.service.js';
-import { ReadBudgetExhausted } from '../src/database/read-budget.js';
 import {
   MembershipPeriodsController,
   PaymentsController,
@@ -41,7 +36,6 @@ import { CustomerDomainError } from '../src/customer-domain/errors/customer-doma
 import { RenewalService } from '../src/membership-deadlines/renewal.service.js';
 import {
   customerFixture,
-  expectDatabaseCode,
   holdPoolSlots,
   id,
   startCustomerPostgres,
@@ -588,13 +582,6 @@ describe('dashboard overview', () => {
     return promise;
   }
 
-  async function withDeadlineReads<T>(
-    _strategy: 'sequential' | 'pipelined' | 'paired',
-    work: () => PromiseLike<T>,
-  ): Promise<T> {
-    return await work();
-  }
-
   function captureDatabaseOperations() {
     const previous = getActiveTelemetryRuntime();
     const operations: Array<{ name: string; statements: number }> = [];
@@ -627,21 +614,6 @@ describe('dashboard overview', () => {
       metrics: () => metrics,
       restore: () => setActiveTelemetryRuntime(previous),
     };
-  }
-
-  function writtenSectionKeys(serverResponse: ServerResponse, onWrite: (key: string) => void) {
-    const write = serverResponse.write.bind(serverResponse);
-    vi.spyOn(serverResponse, 'write').mockImplementation((chunk: unknown) => {
-      const text = typeof chunk === 'string'
-        ? chunk
-        : Buffer.isBuffer(chunk)
-          ? chunk.toString('utf8')
-          : '';
-      for (const line of text.split('\n').filter(Boolean)) {
-        onWrite(Object.keys(JSON.parse(line) as object)[0]!);
-      }
-      return write(chunk);
-    });
   }
 
   async function runtimeState() {
@@ -898,24 +870,21 @@ describe('dashboard overview', () => {
   it.each(['owner', 'manager', 'deadlines', 'deadlinesMinimal', 'collectDeadlines'])(
     'keeps dashboard deadline previews identical to the general list route for %s',
     async (principal) => {
-      for (const strategy of ['sequential', 'paired'] as const) {
-        const overview = await withDeadlineReads(strategy, () =>
-          api(app, principal).get('/dashboard-overview').expect(200));
-        const sections = overviewSections(overview.text);
-        expect(Object.keys(sections)).toEqual(
-          principal === 'owner'
-            ? ['workspace', 'upcoming', 'expired', 'summary']
-            : ['workspace', 'upcoming', 'expired'],
-        );
-        for (const view of ['upcoming', 'expired'] as const) {
-          const page = await api(app, principal)
-            .get(`/membership-deadlines?view=${view}&limit=6&offset=0`).expect(200);
-          expect(sections[view], `${strategy} ${principal} ${view}`).toEqual(page.body);
-          if (principal === 'deadlinesMinimal' || principal === 'collectDeadlines') {
-            const preview = sections[view] as { items: Array<{ plan: null; periodId: null; paymentState: string }> };
-            expect(preview.items.every((item) =>
-              item.plan === null && item.periodId === null && item.paymentState === 'review')).toBe(true);
-          }
+      const overview = await api(app, principal).get('/dashboard-overview').expect(200);
+      const sections = overviewSections(overview.text);
+      expect(Object.keys(sections)).toEqual(
+        principal === 'owner'
+          ? ['workspace', 'upcoming', 'expired', 'summary']
+          : ['workspace', 'upcoming', 'expired'],
+      );
+      for (const view of ['upcoming', 'expired'] as const) {
+        const page = await api(app, principal)
+          .get(`/membership-deadlines?view=${view}&limit=6&offset=0`).expect(200);
+        expect(sections[view], `${principal} ${view}`).toEqual(page.body);
+        if (principal === 'deadlinesMinimal' || principal === 'collectDeadlines') {
+          const preview = sections[view] as { items: Array<{ plan: null; periodId: null; paymentState: string }> };
+          expect(preview.items.every((item) =>
+            item.plan === null && item.periodId === null && item.paymentState === 'review')).toBe(true);
         }
       }
     },
@@ -932,8 +901,7 @@ describe('dashboard overview', () => {
       return original(tx, scope, filters, page, preview);
     });
     try {
-      const overview = await withDeadlineReads('sequential', () =>
-        api(app, 'owner').get('/dashboard-overview').expect(200));
+      const overview = await api(app, 'owner').get('/dashboard-overview').expect(200);
       const views = reads.mock.calls.map(([, , filters]) => filters.view);
       const sections = overviewSections(overview.text);
       expect(Object.keys(sections)).toEqual(['workspace', 'upcoming', 'expired', 'summary']);
@@ -1073,11 +1041,10 @@ describe('dashboard overview', () => {
     expect(work).not.toHaveBeenCalled();
   });
 
-  it.each(['sequential', 'paired'] as const)('denies a foreign organization before entering any section', async (strategy) => {
+  it('denies a foreign organization before entering any section', async () => {
     const probe = captureDatabaseOperations();
     try {
-      await withDeadlineReads(strategy, () =>
-        api(app, 'foreign', atlas).get('/dashboard-overview').expect(403).expect(forbiddenBody));
+      await api(app, 'foreign', atlas).get('/dashboard-overview').expect(403).expect(forbiddenBody);
       expect(probe.names()).not.toContain('dashboard_deadlines_pair');
       expect(probe.names()).not.toContain('dashboard_upcoming');
       expect(probe.names()).not.toContain('dashboard_expired');

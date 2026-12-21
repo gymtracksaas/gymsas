@@ -1,6 +1,5 @@
 import {
   ConflictException,
-  ForbiddenException,
   Injectable,
 } from '@nestjs/common';
 import { and, desc, eq, isNull, sql } from 'drizzle-orm';
@@ -18,7 +17,7 @@ import { lockOrganizationForAdminWrite } from '../admin-provisioning/organizatio
 import { AuthAdminService } from '../auth-admin/auth-admin.service.js';
 import { uuid } from '../customer-domain/index.js';
 import { ResendCredentialMailService } from '../mail/resend-credential-mail.service.js';
-import { PlatformAdminService } from '../platform-admin/platform-admin.service.js';
+import { PlatformAdminDenied, PlatformAdminService } from '../platform-admin/platform-admin.service.js';
 import { generateTemporaryPassword } from './temporary-password.js';
 
 const LEASE_DURATION_MS = 60_000;
@@ -40,7 +39,7 @@ export class StaffCredentialReissueService {
   ): Promise<{ status: 'sent' | 'reconciliation_required' }> {
     const prior = await this.credentialGate.withAllowedIdentityRead(admin, async (tx) => {
       if (!(await this.platformAdmins.isEligible(tx, admin.id)))
-        throw new ForbiddenException();
+        throw new PlatformAdminDenied();
       const operationId = uuid(rawOperationId);
       if (!this.authAdmin.isConfigured())
         throw new ConflictException('Credential provider is unavailable');
@@ -113,8 +112,8 @@ export class StaffCredentialReissueService {
         receipt.kind !== 'found' ||
         receipt.operationId !== operationId ||
         receipt.generation !== prior.gate.generation ||
-        prior.gate.mutationId === null ||
-        receipt.mutationId !== prior.gate.mutationId
+        (prior.gate.mutationId !== null &&
+          receipt.mutationId !== prior.gate.mutationId)
       ) {
         return { status: 'reconciliation_required' };
       }
@@ -124,7 +123,7 @@ export class StaffCredentialReissueService {
       admin.id,
       async (tx) => {
         if (!(await this.platformAdmins.isEligible(tx, admin.id)))
-          throw new ForbiddenException();
+          throw new PlatformAdminDenied();
         await lockOrganizationForAdminWrite(tx, prior.operation.organizationId);
         const [organization] = await tx
           .select()

@@ -1,14 +1,12 @@
 import {
   ConflictException,
-  ForbiddenException,
   Injectable,
   NotFoundException,
 } from '@nestjs/common';
 import { and, desc, eq, sql } from 'drizzle-orm';
 
-import { DatabaseService } from '../database/database.service.js';
 import { demoRequests } from '../database/schema/demo-requests.schema.js';
-import { PlatformAdminService } from '../platform-admin/platform-admin.service.js';
+import { PlatformAdminDenied, PlatformAdminService } from '../platform-admin/platform-admin.service.js';
 import { AdminAuditService } from '../admin-provisioning/admin-audit.service.js';
 import { CredentialGateService } from '../auth/credential-gate.service.js';
 import type { AuthenticatedUser } from '../auth/auth-user.js';
@@ -88,7 +86,6 @@ function toApplication(row: {
 @Injectable()
 export class AdminApplicationsService {
   constructor(
-    private readonly database: DatabaseService,
     private readonly platformAdmins: PlatformAdminService,
     private readonly audit: AdminAuditService,
     private readonly credentialGate: CredentialGateService,
@@ -108,7 +105,7 @@ export class AdminApplicationsService {
   ): Promise<AdminApplicationList> {
     return this.credentialGate.withAllowedIdentityRead(user, async (tx) => {
       if (!(await this.platformAdmins.isEligible(tx, user.id))) {
-        throw new ForbiddenException('Platform Admin access required');
+        throw new PlatformAdminDenied('Platform Admin access required');
       }
       const status = adminApplicationStatusFilter(query.status);
       const { limit, offset } = adminApplicationPagination(query);
@@ -136,7 +133,7 @@ export class AdminApplicationsService {
   async get(user: AuthenticatedUser, rawId: string): Promise<AdminApplication> {
     return this.credentialGate.withAllowedIdentityRead(user, async (tx) => {
       if (!(await this.platformAdmins.isEligible(tx, user.id))) {
-        throw new ForbiddenException('Platform Admin access required');
+        throw new PlatformAdminDenied('Platform Admin access required');
       }
       const id = adminApplicationId(rawId);
       const [row] = await tx
@@ -155,7 +152,7 @@ export class AdminApplicationsService {
   ): Promise<AdminApplication> {
     return this.credentialGate.withAllowedIdentityWrite(user, async (tx) => {
       if (!(await this.platformAdmins.isEligible(tx, user.id))) {
-        throw new ForbiddenException('Platform Admin access required');
+        throw new PlatformAdminDenied('Platform Admin access required');
       }
       const id = adminApplicationId(rawId);
       const expectedDecisionVersion =

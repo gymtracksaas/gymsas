@@ -57,7 +57,6 @@ describe('Platform Admin application review against real PostgreSQL', () => {
     harness = await startCustomerPostgres({ isolation: 'template', observer: true });
     demoRequests = new DemoRequestsService(harness.database);
     service = new AdminApplicationsService(
-      harness.database,
       new PlatformAdminService(),
       new AdminAuditService(),
       new CredentialGateService(harness.database),
@@ -173,7 +172,7 @@ describe('Platform Admin application review against real PostgreSQL', () => {
       checks += 1;
       return original(tx, id);
     });
-    const candidate = new AdminApplicationsService(harness.database, platformAdmins, new AdminAuditService(), new CredentialGateService(harness.database));
+    const candidate = new AdminApplicationsService(platformAdmins, new AdminAuditService(), new CredentialGateService(harness.database));
     await harness.admin`UPDATE private.platform_admins SET revoked_at = now() WHERE auth_user_id = ${user.id}`;
     try {
       await expect(service.get({ id: user.id }, '00000000-0000-4000-8000-000000000000')).rejects.toMatchObject({ status: 403 });
@@ -412,7 +411,6 @@ describe('Platform Admin application review against real PostgreSQL', () => {
       }),
     );
     const secondService = new AdminApplicationsService(
-      secondDatabase,
       new PlatformAdminService(),
       new AdminAuditService(),
       new CredentialGateService(secondDatabase),

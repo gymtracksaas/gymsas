@@ -1,6 +1,12 @@
 import { GUARDS_METADATA, METHOD_METADATA, PATH_METADATA } from '@nestjs/common/constants';
 import { RequestMethod } from '@nestjs/common';
 
+import { AdminApplicationsController } from '../admin-applications/admin-applications.controller.js';
+import { AdminApprovalController } from '../admin-approval/admin-approval.controller.js';
+import { FirstOwnerController } from '../admin-approval/first-owner.controller.js';
+import { AdminLifecycleController } from '../admin-lifecycle/admin-lifecycle.controller.js';
+import { AdminProvisioningController } from '../admin-provisioning/admin-provisioning.controller.js';
+import { OwnerInvitationsController } from '../owner-invitations/owner-invitations.controller.js';
 import { DashboardOverviewController } from '../dashboard-overview/dashboard-overview.controller.js';
 import { AccessCheckController } from '../me/access-check.controller.js';
 import { MembersController } from '../members/members.controller.js';
@@ -37,13 +43,38 @@ const writesGatedInTransaction = [
 
 const guardGated: string[] = [];
 
+const adminControllers = [
+  AdminApplicationsController, AdminApprovalController, AdminLifecycleController, AdminProvisioningController,
+  FirstOwnerController, OwnerInvitationsController,
+];
+
+const adminRoutesGatedByTheirService = [
+  'AdminApplicationsController.get', 'AdminApplicationsController.list', 'AdminApplicationsController.reject',
+  'AdminApprovalController.approve', 'AdminApprovalController.provisioning',
+  'AdminApprovalController.reissueCredential', 'AdminApprovalController.retry',
+  'AdminLifecycleController.activate', 'AdminLifecycleController.getReadiness', 'AdminLifecycleController.suspend',
+  'AdminProvisioningController.create', 'AdminProvisioningController.createSite', 'AdminProvisioningController.get',
+  'AdminProvisioningController.getSite', 'AdminProvisioningController.list', 'AdminProvisioningController.listSites',
+  'AdminProvisioningController.summary', 'AdminProvisioningController.update',
+  'AdminProvisioningController.updateSite', 'AdminProvisioningController.workspace',
+  'FirstOwnerController.create', 'FirstOwnerController.reissue', 'FirstOwnerController.retry',
+  'FirstOwnerController.status',
+  'OwnerInvitationsController.issueOrReplace', 'OwnerInvitationsController.listPending',
+  'OwnerInvitationsController.revoke',
+];
+
+function handlerNames(controller: { name: string; prototype: object }) {
+  const prototype = controller.prototype as unknown as Record<string, unknown>;
+  return Object.getOwnPropertyNames(prototype)
+    .filter((name) => name !== 'constructor' && typeof prototype[name] === 'function' && Reflect.hasMetadata(PATH_METADATA, prototype[name] as object));
+}
+
 function routes() {
   return controllers.flatMap((controller) => {
     const guards = Reflect.getMetadata(GUARDS_METADATA, controller) as unknown[] | undefined;
     expect(guards, controller.name).toContain(SupabaseJwtGuard);
     const prototype = controller.prototype as unknown as Record<string, unknown>;
-    return Object.getOwnPropertyNames(prototype)
-      .filter((name) => name !== 'constructor' && typeof prototype[name] === 'function' && Reflect.hasMetadata(PATH_METADATA, prototype[name] as object))
+    return handlerNames(controller)
       .map((name) => {
         const handler = prototype[name] as object;
         return {
@@ -64,5 +95,15 @@ describe('customer route credential gate inventory', () => {
     for (const route of all.filter((route) => route.exempt && !route.inTransaction)) {
       expect(route.method, `${route.name} reads gate inside its read transaction`).toBe(RequestMethod.GET);
     }
+  });
+
+  it('lists every class-exempt admin route, so a new one cannot skip the service gate unnoticed', () => {
+    for (const controller of adminControllers) {
+      expect(Reflect.getMetadata(GUARDS_METADATA, controller), controller.name).toContain(SupabaseJwtGuard);
+      expect(Reflect.getMetadata(CREDENTIAL_GATE_EXEMPT, controller), controller.name).toBe(true);
+    }
+    const names = adminControllers.flatMap((controller) =>
+      handlerNames(controller).map((name) => `${controller.name}.${name}`));
+    expect(names.sort()).toEqual([...adminRoutesGatedByTheirService].sort());
   });
 });

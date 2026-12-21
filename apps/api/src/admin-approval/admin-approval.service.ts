@@ -1,7 +1,6 @@
 import {
   BadRequestException,
   ConflictException,
-  ForbiddenException,
   Injectable,
   NotFoundException,
   ServiceUnavailableException,
@@ -21,7 +20,7 @@ import { sites } from '../database/schema/sites.schema.js';
 import { staffMemberships } from '../database/schema/staff-memberships.schema.js';
 import { AdminAuditService } from '../admin-provisioning/admin-audit.service.js';
 import { acquireOrganizationMutex } from '../admin-provisioning/organization-write-lock.js';
-import { PlatformAdminService } from '../platform-admin/platform-admin.service.js';
+import { PlatformAdminDenied, PlatformAdminService } from '../platform-admin/platform-admin.service.js';
 import { AuthAdminService } from '../auth-admin/auth-admin.service.js';
 import {
   CredentialIssuanceService,
@@ -319,7 +318,7 @@ export class AdminApprovalService {
   async getFirstOwner(user: AuthenticatedUser, rawOrganizationId: string) {
     return this.credentialGate.withAllowedIdentityRead(user, async (tx) => {
       if (!(await this.platformAdmins.isEligible(tx, user.id))) {
-        throw new ForbiddenException('Platform Admin access required');
+        throw new PlatformAdminDenied('Platform Admin access required');
       }
       const organizationId = adminApplicationId(rawOrganizationId);
       return this.readFirstOwnerInTx(tx, organizationId);
@@ -348,7 +347,7 @@ export class AdminApprovalService {
     const authUserId = user.id;
 
     const { organizationId, input, id, plan } = await this.credentialGate.withAllowedIdentityWrite(user, async (tx) => {
-      if (!(await this.platformAdmins.isEligible(tx, authUserId))) throw new ForbiddenException();
+      if (!(await this.platformAdmins.isEligible(tx, authUserId))) throw new PlatformAdminDenied();
       const validatedOrganizationId = adminApplicationId(rawOrganizationId);
       const validatedInput = manualOwnerInput(body);
       if (!this.authAdmin.isConfigured()) throw authUnavailable();
@@ -434,7 +433,7 @@ export class AdminApprovalService {
   async retryFirstOwner(user: AuthenticatedUser, rawOrganizationId: string) {
     const { organizationId, operation } = await this.credentialGate.withAllowedIdentityRead(user, async (tx) => {
       if (!(await this.platformAdmins.isEligible(tx, user.id))) {
-        throw new ForbiddenException('Platform Admin access required');
+        throw new PlatformAdminDenied('Platform Admin access required');
       }
       const validatedOrganizationId = adminApplicationId(rawOrganizationId);
       return {
@@ -452,7 +451,7 @@ export class AdminApprovalService {
   async reissueFirstOwner(user: AuthenticatedUser, rawOrganizationId: string) {
     const { organizationId, operation } = await this.credentialGate.withAllowedIdentityRead(user, async (tx) => {
       if (!(await this.platformAdmins.isEligible(tx, user.id))) {
-        throw new ForbiddenException('Platform Admin access required');
+        throw new PlatformAdminDenied('Platform Admin access required');
       }
       const validatedOrganizationId = adminApplicationId(rawOrganizationId);
       return {
@@ -513,7 +512,7 @@ export class AdminApprovalService {
     const authUserId = user.id;
     const step = await this.credentialGate.withAllowedIdentityWrite(user, async (tx) => {
       if (!(await this.platformAdmins.isEligible(tx, authUserId))) {
-        throw new ForbiddenException('Platform Admin access required');
+        throw new PlatformAdminDenied('Platform Admin access required');
       }
       const applicationId = adminApplicationId(rawApplicationId);
       const expectedDecisionVersion =
@@ -542,7 +541,7 @@ export class AdminApprovalService {
   ): Promise<AdminApprovalView> {
     return this.credentialGate.withAllowedIdentityRead(user, async (tx) => {
       if (!(await this.platformAdmins.isEligible(tx, user.id))) {
-        throw new ForbiddenException('Platform Admin access required');
+        throw new PlatformAdminDenied('Platform Admin access required');
       }
       const applicationId = adminApplicationId(rawApplicationId);
       const [application] = await tx
@@ -569,7 +568,7 @@ export class AdminApprovalService {
     const authUserId = user.id;
     const { applicationId, operationId, plan } = await this.credentialGate.withAllowedIdentityWrite(user, async (tx) => {
       if (!(await this.platformAdmins.isEligible(tx, authUserId))) {
-        throw new ForbiddenException('Platform Admin access required');
+        throw new PlatformAdminDenied('Platform Admin access required');
       }
       const validatedApplicationId = adminApplicationId(rawApplicationId);
       if (!this.authAdmin.isConfigured()) {
@@ -602,7 +601,7 @@ export class AdminApprovalService {
     const authUserId = user.id;
     const { applicationId, operationId } = await this.credentialGate.withAllowedIdentityRead(user, async (tx) => {
       if (!(await this.platformAdmins.isEligible(tx, authUserId))) {
-        throw new ForbiddenException('Platform Admin access required');
+        throw new PlatformAdminDenied('Platform Admin access required');
       }
       const validatedApplicationId = adminApplicationId(rawApplicationId);
       if (!this.authAdmin.isConfigured()) {
@@ -638,12 +637,6 @@ export class AdminApprovalService {
     applicationId: string,
     expectedDecisionVersion: number,
   ): Promise<ClaimOutcome> {
-    // Eligibility is re-read inside the write transaction: a revoked Admin
-    // must not decide anything even with an unchanged token.
-    if (!(await this.platformAdmins.isEligible(tx, authUserId))) {
-      throw new ForbiddenException('Platform Admin access required');
-    }
-
     const [existing] = await tx
       .select(operationProjection)
       .from(provisioningOperations)
@@ -776,7 +769,7 @@ export class AdminApprovalService {
     eligibilityVerified = false,
   ): Promise<PlanOutcome> {
     if (!eligibilityVerified && !(await this.platformAdmins.isEligible(tx, authUserId))) {
-      throw new ForbiddenException('Platform Admin access required');
+      throw new PlatformAdminDenied('Platform Admin access required');
     }
     const [current] = await tx
       .select(operationProjection)
@@ -1123,7 +1116,7 @@ export class AdminApprovalService {
     manual?: ManualOwnerInput,
   ): Promise<FinalizeOutcome> {
     if (!(await this.platformAdmins.isEligible(tx, authUserId))) {
-      throw new ForbiddenException('Platform Admin access required');
+      throw new PlatformAdminDenied('Platform Admin access required');
     }
 
     const [current] = await tx
@@ -1406,7 +1399,7 @@ export class AdminApprovalService {
         .limit(1);
       if (!application) {
         if (!(await this.platformAdmins.isEligible(tx, authUserId))) {
-          throw new ForbiddenException('Platform Admin access required');
+          throw new PlatformAdminDenied('Platform Admin access required');
         }
         throw new NotFoundException('Application not found');
       }
@@ -1429,7 +1422,7 @@ export class AdminApprovalService {
         // An application the caller may no longer read is a denial, not an
         // absence: the eligibility is re-read before the answer is chosen.
         if (!(await this.platformAdmins.isEligible(tx, authUserId))) {
-          throw new ForbiddenException('Platform Admin access required');
+          throw new PlatformAdminDenied('Platform Admin access required');
         }
         throw new NotFoundException('Application not found');
       }

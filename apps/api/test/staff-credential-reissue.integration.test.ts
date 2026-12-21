@@ -350,6 +350,25 @@ describe('Admin staff credential reissue through restricted PostgreSQL (GYM-83)'
     expect(sent).not.toHaveBeenCalled();
   });
 
+  it('reissues again after the mail outcome stayed unknown', async () => {
+    mailOutcome = 'unknown';
+    await expect(service().reissue({ id: adminUser }, operationId)).resolves.toEqual({
+      status: 'reconciliation_required',
+    });
+    const [gate] = await admin`SELECT generation, mutation_id FROM private.credential_gates
+      WHERE auth_user_id = ${staffUser}`;
+    expect(gate).toMatchObject({ generation: 2, mutation_id: null });
+
+    receipt = { kind: 'found', generation: 2, operationId, mutationId: randomUUID() };
+    mailOutcome = 'sent';
+    await expect(service().reissue({ id: adminUser }, operationId)).resolves.toEqual({
+      status: 'sent',
+    });
+    const [next] = await admin`SELECT generation, mutation_id FROM private.credential_gates
+      WHERE auth_user_id = ${staffUser}`;
+    expect(next).toMatchObject({ generation: 3, mutation_id: null });
+  });
+
   it('reissues an expired change-required gate with a fresh 72-hour window', async () => {
     await admin`DELETE FROM private.credential_delivery_intents WHERE auth_user_id = ${staffUser}`;
     await seedGate({ expired: true });

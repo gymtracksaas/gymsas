@@ -1,7 +1,6 @@
 import {
   BadRequestException,
   ConflictException,
-  ForbiddenException,
   Injectable,
   NotFoundException,
 } from '@nestjs/common';
@@ -13,7 +12,7 @@ import { organizations } from '../database/schema/organizations.schema.js';
 import { AdminAuditService } from '../admin-provisioning/admin-audit.service.js';
 import { lockOrganizationForAdminWrite } from '../admin-provisioning/organization-write-lock.js';
 import { organizationReadiness } from '../admin-provisioning/organization-readiness.js';
-import { PlatformAdminService } from '../platform-admin/platform-admin.service.js';
+import { PlatformAdminDenied, PlatformAdminService } from '../platform-admin/platform-admin.service.js';
 
 function validateUuid(value: string) {
   if (
@@ -36,7 +35,7 @@ export class AdminLifecycleService {
   async getReadiness(user: AuthenticatedUser, organizationId: string) {
     return this.credentialGate.withAllowedIdentityRead(user, async (tx) => {
       if (!(await this.platformAdmins.isEligible(tx, user.id))) {
-        throw new ForbiddenException('Platform Admin access required');
+        throw new PlatformAdminDenied('Platform Admin access required');
       }
       validateUuid(organizationId);
       const [organization] = await tx
@@ -53,7 +52,7 @@ export class AdminLifecycleService {
   async activate(user: AuthenticatedUser, organizationId: string) {
     return this.credentialGate.withAllowedIdentityWrite(user, async (tx) => {
       if (!(await this.platformAdmins.isEligible(tx, user.id))) {
-        throw new ForbiddenException('Platform Admin access required');
+        throw new PlatformAdminDenied('Platform Admin access required');
       }
       validateUuid(organizationId);
       const organization = await lockOrganizationForAdminWrite(tx, organizationId);
@@ -88,7 +87,7 @@ export class AdminLifecycleService {
   async suspend(user: AuthenticatedUser, organizationId: string) {
     return this.credentialGate.withAllowedIdentityWrite(user, async (tx) => {
       if (!(await this.platformAdmins.isEligible(tx, user.id))) {
-        throw new ForbiddenException('Platform Admin access required');
+        throw new PlatformAdminDenied('Platform Admin access required');
       }
       validateUuid(organizationId);
       const organization = await lockOrganizationForAdminWrite(tx, organizationId);

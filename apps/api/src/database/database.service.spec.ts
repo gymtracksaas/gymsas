@@ -6,7 +6,7 @@ import {
   ReadAdmission,
   RUNTIME_DATABASE_CLIENT_OPTIONS,
 } from './database.service.js';
-import { boundedRead, localStatementTimeoutSql, ReadBudgetExhausted, ReadDeadlineExceeded, ReadRequestCancelled, reserveReadStatement } from './read-budget.js';
+import { boundedRead, EXPORT_READ_LIMITS, localStatementTimeoutSql, ReadBudgetExhausted, ReadDeadlineExceeded, ReadRequestCancelled, reserveReadStatement } from './read-budget.js';
 import { EventEmitter } from 'node:events';
 import type { Response } from 'express';
 import { PgDialect } from 'drizzle-orm/pg-core';
@@ -456,6 +456,22 @@ it('aborts a bounded read on disconnect or deadline and releases its close liste
     expect(open.listenerCount('close')).toBe(0);
   } finally {
     vi.useRealTimers();
+  }
+});
+
+it('gives an export read its longer budget while keeping the default for other reads', async () => {
+  const now = vi.spyOn(performance, 'now').mockReturnValue(1_000);
+  try {
+    const open = Object.assign(new EventEmitter(), { destroyed: false, writableEnded: false });
+    const limitsOf = async (budget: { statementTimeoutMs: number; deadline?: number }) =>
+      ({ statementTimeoutMs: budget.statementTimeoutMs, deadline: budget.deadline });
+    await expect(boundedRead(open as unknown as Response, limitsOf))
+      .resolves.toEqual({ statementTimeoutMs: 5_000, deadline: 8_000 });
+    await expect(boundedRead(open as unknown as Response, limitsOf, EXPORT_READ_LIMITS))
+      .resolves.toEqual({ statementTimeoutMs: 30_000, deadline: 60_000 });
+    expect(open.listenerCount('close')).toBe(0);
+  } finally {
+    now.mockRestore();
   }
 });
 
