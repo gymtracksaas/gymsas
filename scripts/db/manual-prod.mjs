@@ -183,7 +183,7 @@ export async function runProductionMigration(args, {
     release,
     receipt,
     ...(release.throughVersion < receiptInvariantVersion && { verifyBoundary: verifyCatalogAtBoundary }),
-    openSql: () => require('postgres')(migrationDatabaseUrl, {
+    openSql: () => (require('postgres').default ?? require('postgres'))(migrationDatabaseUrl, {
       ssl: {
         ca,
         rejectUnauthorized: true,
@@ -201,7 +201,7 @@ function readProdManifest() {
 
 function defaultPlanSql({ url, ca, hostname }) {
   const require = createRequire(new URL('../../apps/api/package.json', import.meta.url));
-  return require('postgres')(url, {
+  return (require('postgres').default ?? require('postgres'))(url, {
     ssl: {
       ca,
       rejectUnauthorized: true,

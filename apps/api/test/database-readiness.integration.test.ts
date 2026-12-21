@@ -27,7 +27,7 @@ class ProtectedReadinessController {
   }
 }
 
-describe.sequential('onboarding cutover schema and API readiness compatibility', () => {
+describe('onboarding cutover schema and API readiness compatibility', () => {
   let harness: CustomerPostgresHarness | undefined;
   let app: INestApplication | undefined;
 

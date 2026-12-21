@@ -79,10 +79,11 @@ jobs:
       - name: Upload browser build
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
         with:
-          name: browser-build-${{ github.run_attempt }}
+          name: browser-build-${{ github.run_id }}
           path: /tmp/browser-build/
           retention-days: 1
           if-no-files-found: error
+          overwrite: true
       - name: Save Next.js build cache
         if: github.event_name == 'push' && (github.ref == 'refs/heads/develop' || github.ref == 'refs/heads/main') && steps.next-cache.outputs.cache-hit != 'true'
         uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9
@@ -215,6 +216,9 @@ jobs:
           persist-credentials: false
           fetch-depth: 1
       - uses: ./.github/actions/setup
+      - name: Resolve the installed Playwright version
+        id: playwright-version
+        run: printf 'version=%s\n' "$(node -p "require('@playwright/test/package.json').version")" >> "$GITHUB_OUTPUT"
       - name: Install PostgreSQL 17
         run: |
           if ! test -x /usr/lib/postgresql/17/bin/initdb; then
@@ -234,8 +238,8 @@ jobs:
         uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9
         with:
           path: ~/.cache/ms-playwright
-          key: playwright-v1-${{ runner.os }}-1.64.1
-          restore-keys: playwright-v1-${{ runner.os }}-
+          key: playwright-v1-${{ runner.os }}-${{ runner.arch }}-${{ steps.playwright-version.outputs.version }}
+          restore-keys: playwright-v1-${{ runner.os }}-${{ runner.arch }}-
       - name: Install Chromium and browser dependencies
         env:
           PLAYWRIGHT_SKIP_BROWSER_DOWNLOAD: '0'
@@ -249,7 +253,8 @@ jobs:
       - name: Download this run's build outputs
         uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333
         with:
-          name: browser-build-${{ github.run_attempt }}
+          name: browser-build-${{ github.run_id }}
+          run-id: ${{ github.run_id }}
           path: browser-build
       - name: Restore and verify this run's build outputs
         env:
@@ -291,53 +296,21 @@ jobs:
             pnpm exec playwright test --list --reporter=./tests/e2e/journey-reporter.ts "${smoke_args[@]}"
           CI=true timeout --signal=TERM --kill-after=30s 10m \
             node scripts/qa/run-journeys.mjs --reuse-build --output "$output" --workers=1 --retries=0 "${smoke_args[@]}"
-          mkdir /tmp/auth-api-smoke-public
-          jq -se 'select(length == 1) | .[0] | map(.id) | sort' "$inventory/inventory.json" \
-            > /tmp/auth-api-smoke-public/expected-ids.json
-          jq -ne --arg sha "$SOURCE_SHA" --arg attempt "$GITHUB_RUN_ATTEMPT" \
-            --slurpfile expected /tmp/auth-api-smoke-public/expected-ids.json \
-            --slurpfile actual "$output/inventory.json" \
-            --slurpfile manifest "$output/manifest.json" --slurpfile report "$output/test-results/results.json" '
-            $manifest[0] as $run |
-            $expected[0] as $ids |
-            [$report[0].suites[] | recurse(.suites[]?) | .specs[]? |
-              . as $spec | .tests[] | {
-                id: $spec.id, file: $spec.file, projectName, status, expectedStatus, results
-              }] as $tests |
-            select(($actual[0] | map(.id) | sort) == $ids and ($tests | map(.id) | sort) == $ids and
-              $run.source.sha == $sha and $run.exitCode == 0 and $run.cleanup == "passed" and
-              $run.build.action == "reuse" and ($report[0].errors | length) == 0 and
-              all($tests[]; .status == "expected" and .expectedStatus == "passed" and
-                (.results | length) == 1 and .results[0].status == "passed")) |
-            {
-              sourceSha: $sha, attempt: $attempt, result: "passed", cleanup: $run.cleanup,
-              ids: $ids,
-              counts: ($run.summary | {selected, passed, failed, skipped, durationMs}),
-              projects: ($tests | group_by(.projectName) |
-                map({ project: .[0].projectName, files: (map(.file | split("/") | last) | unique), count: length }))
-            } |
-            select(
-              .counts.selected == (.ids | length) and .counts.passed == .counts.selected and
-              .counts.failed == 0 and .counts.skipped == 0 and
-              (.counts.durationMs | type == "number" and . >= 0) and
-              (.ids | type == "array" and unique == . and all(.[]; type == "string" and test("^[0-9a-f]+-[0-9a-f]+$"))) and
-              (.projects | map({project, files})) == [
-                {project: "api", files: ["authorization.spec.ts"]},
-                {project: "chromium-desktop", files: ["authentication.spec.ts"]},
-                {project: "chromium-mobile", files: ["authentication.spec.ts"]}
-              ] and
-              (.projects | map(.count) | add) == .counts.selected and
-              .projects[0].count >= 31 and .projects[1].count >= 16 and .projects[2].count >= 16
-            )
-          ' > /tmp/auth-api-smoke-public/receipt.json
+          node scripts/qa/smoke-receipt.mjs \
+            --inventory "$inventory/inventory.json" \
+            --output "$output" \
+            --public /tmp/auth-api-smoke-public \
+            --source-sha "$SOURCE_SHA" \
+            --run-id "$GITHUB_RUN_ID"
       - name: Upload the privacy-safe Auth and API smoke receipt
         if: matrix.shard == 3
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
         with:
           retention-days: 1
-          name: auth-api-smoke-${{ github.run_attempt }}
+          name: auth-api-smoke-${{ github.run_id }}
           path: /tmp/auth-api-smoke-public/
           if-no-files-found: error
+          overwrite: true
       - name: Prepare the privacy-safe browser receipt
         if: always()
         env:
@@ -365,6 +338,7 @@ jobs:
           name: member-browser-shard-${{ matrix.shard }}
           path: /tmp/member-browser-public
           if-no-files-found: error
+          overwrite: true
 
   validation-gate:
     if: always()
@@ -383,21 +357,25 @@ jobs:
         uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333
         with:
           name: member-browser-shard-1
+          run-id: ${{ github.run_id }}
           path: browser-receipts/member-browser-shard-1
       - name: Download browser shard 2 receipt
         uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333
         with:
           name: member-browser-shard-2
+          run-id: ${{ github.run_id }}
           path: browser-receipts/member-browser-shard-2
       - name: Download browser shard 3 receipt
         uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333
         with:
           name: member-browser-shard-3
+          run-id: ${{ github.run_id }}
           path: browser-receipts/member-browser-shard-3
       - name: Download browser shard 4 receipt
         uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333
         with:
           name: member-browser-shard-4
+          run-id: ${{ github.run_id }}
           path: browser-receipts/member-browser-shard-4
       - name: Verify every Member browser test passed exactly once
         env:
@@ -407,8 +385,8 @@ jobs:
           for ((shard=1; shard<=SHARD_TOTAL; shard++)); do
             dir="browser-receipts/member-browser-shard-$shard"
             count="$(jq -e 'length | select(. > 0)' "$dir/test-ids.json")"
-            jq -e --arg sha "$SOURCE_SHA" --argjson count "$count" '
-              .sourceSha == $sha and .result == "passed" and
+            jq -e --arg sha "$SOURCE_SHA" --arg runId "$GITHUB_RUN_ID" --argjson count "$count" '
+              .sourceSha == $sha and .runId == $runId and .result == "passed" and
               .counts.selected == $count and .counts.passed == $count and
               .counts.failed == 0 and .counts.skipped == 0
             ' "$dir/receipt.json" >/dev/null
@@ -423,7 +401,8 @@ jobs:
       - name: Download the current Auth and API smoke receipt
         uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333
         with:
-          name: auth-api-smoke-${{ github.run_attempt }}
+          name: auth-api-smoke-${{ github.run_id }}
+          run-id: ${{ github.run_id }}
           path: smoke-receipt
       - name: Require all discovered Auth and API smoke cases to pass
         env:
@@ -432,11 +411,11 @@ jobs:
           shopt -s nullglob dotglob
           files=(smoke-receipt/*)
           [[ "${#files[@]}" == 2 && -f smoke-receipt/expected-ids.json && -f smoke-receipt/receipt.json ]]
-          jq -se --arg sha "$SOURCE_SHA" --arg attempt "$GITHUB_RUN_ATTEMPT" \
+          jq -se --arg sha "$SOURCE_SHA" --arg runId "$GITHUB_RUN_ID" \
             --slurpfile expected smoke-receipt/expected-ids.json '
             length == 1 and ($expected | length) == 1 and (.[0] |
               .ids == $expected[0] and
-              .sourceSha == $sha and .attempt == $attempt and .result == "passed" and .cleanup == "passed" and
+              .sourceSha == $sha and .runId == $runId and .result == "passed" and .cleanup == "passed" and
               .counts.selected == (.ids | length) and .counts.passed == .counts.selected and
               .counts.failed == 0 and .counts.skipped == 0 and
               (.counts.durationMs | type == "number" and . >= 0) and

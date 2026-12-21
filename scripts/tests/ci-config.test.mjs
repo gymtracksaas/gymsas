@@ -52,3 +52,36 @@ test('GitHub validation covers both branches and gates production on main pushes
   const releaseStep = production.steps.find((step) => step.name === 'Apply SQL, stage, smoke, promote and publish');
   assert.match(releaseStep?.run ?? '', /release-guards\.mjs assert-secrets/);
 });
+
+test('workflow artifacts are rerun-safe within one workflow run', () => {
+  const raw = readFileSync(new URL('../../.github/workflows/ci.yml', import.meta.url), 'utf8');
+  assert.doesNotMatch(raw, /run_attempt|GITHUB_RUN_ATTEMPT/);
+  const workflow = yaml('../../.github/workflows/ci.yml');
+  const steps = Object.values(workflow.jobs).flatMap((job) => job.steps ?? []);
+  const uploads = steps.filter((step) => step.uses?.startsWith('actions/upload-artifact@'));
+  assert.deepEqual(uploads.map((step) => step.with.name).sort(), [
+    'auth-api-smoke-${{ github.run_id }}',
+    'browser-build-${{ github.run_id }}',
+    'member-browser-shard-${{ matrix.shard }}',
+  ]);
+  for (const step of uploads) assert.equal(step.with.overwrite, true, `${step.name} must overwrite same-run artifacts`);
+  const downloads = steps.filter((step) => step.uses?.startsWith('actions/download-artifact@'));
+  assert.deepEqual(downloads.map((step) => step.with.name).sort(), [
+    'auth-api-smoke-${{ github.run_id }}',
+    'browser-build-${{ github.run_id }}',
+    'member-browser-shard-1',
+    'member-browser-shard-2',
+    'member-browser-shard-3',
+    'member-browser-shard-4',
+  ]);
+  for (const step of downloads) {
+    assert.equal(step.with['run-id'], '${{ github.run_id }}', `${step.name} must stay scoped to this workflow run`);
+  }
+  const gate = workflow.jobs['validation-gate'].steps;
+  const verifyBrowser = gate.find((step) => step.name === 'Verify every Member browser test passed exactly once');
+  assert.match(verifyBrowser?.run ?? '', /\.runId == \$runId/);
+  assert.match(verifyBrowser?.run ?? '', /\.sourceSha == \$sha/);
+  const verifySmoke = gate.find((step) => step.name === 'Require all discovered Auth and API smoke cases to pass');
+  assert.match(verifySmoke?.run ?? '', /\.runId == \$runId/);
+  assert.match(verifySmoke?.run ?? '', /\.sourceSha == \$sha/);
+});

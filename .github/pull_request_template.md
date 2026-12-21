@@ -2,7 +2,7 @@
 
 <!-- Required for issue implementation: replace with the real iid, or full cross-project issue URL. Link every issue implemented and add this PR URL to each issue. Use Closes only when merge meets all required acceptance. Never invent an issue number. -->
 
-Refs #<iid>
+Refs #<issue-number>
 
 ## Security checklist
 
@@ -12,7 +12,7 @@ Refs #<iid>
 
 ## Outcome
 
-<!-- GitHub currently defaults to main. An PR into develop does not automatically close its issue; close manually only after its completion boundary is met. Link the real GitHub issue. Use `Closes #<iid>` only when merging meets the issue's completion boundary. Features still awaiting required hosted acceptance must remain open. Explain the user-visible result and affected surfaces. -->
+<!-- GitHub currently defaults to main. A PR into develop does not automatically close its issue; close manually only after its completion boundary is met. Link the real GitHub issue. Use `Closes #<issue-number>` only when merging meets the issue's completion boundary. Features still awaiting required hosted acceptance must remain open. Explain the user-visible result and affected surfaces. -->
 
 | Acceptance criterion | Actor / path | Observed evidence or blocker |
 |---|---|---|

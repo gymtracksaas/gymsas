@@ -53,7 +53,7 @@ const additive = [
 
 export async function datasetFacts(admin: Admin, reference?: Date): Promise<DatasetFacts> {
   const referenceIso = reference?.toISOString() ?? null;
-  const fixtures = admin.array([...fixturePaymentIds]);
+  const fixtures = [...fixturePaymentIds];
   const rows = await admin<Row[]>`
     WITH ref AS (SELECT COALESCE(${referenceIso}::timestamptz, now()) AS t),
     site AS (
