@@ -3,6 +3,7 @@
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { createContext, useContext, useRef, type ComponentProps, type ReactNode } from "react";
+import type { MeContextOrganization, SelectedWorkspace } from "@/lib/api/me-context";
 import { Dialog, DialogClose, DialogContent, DialogTitle } from "@/components/ui/dialog";
 import { X } from "lucide-react";
 import { Button } from "@/components/ui/button";
@@ -18,7 +19,12 @@ export function FormCancelLink(props: ComponentProps<typeof Link>) {
   } : undefined} />;
 }
 
-export function FormDialogBody({ children }: { children: ReactNode }) {
+export function FormDialogBody({ children }: {
+  children: ReactNode;
+  organization?: MeContextOrganization;
+  workspace?: Pick<SelectedWorkspace, "organizationCount" | "user" | "announcementSummary" | "accessFingerprint">;
+  trail?: readonly { label: string; href?: string }[];
+}) {
   return <div className="space-y-4 [&_h1]:text-xl sm:[&_h1]:text-2xl">{children}</div>;
 }
 

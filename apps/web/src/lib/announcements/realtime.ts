@@ -2,7 +2,6 @@
 
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { currentSessionRevision, observeSessionRevision } from "@/lib/auth/session-revision";
-import { createBrowserSupabaseClient } from "@/lib/supabase/client";
 import { createAnnouncementRealtimeManager, type AnnouncementDelivery, type StatusListener } from "./realtime-manager.ts";
 
 export type { AnnouncementDelivery };
@@ -12,15 +11,20 @@ const INVALIDATION_COALESCE_MS = 250;
 const RELEASE_GRACE_MS = 1_000;
 
 let client: SupabaseClient | null | undefined;
+let loading: Promise<SupabaseClient | null> | null = null;
 
-function browserClient() {
+async function browserClient(): Promise<SupabaseClient | null> {
   if (client !== undefined) return client;
-  try {
-    client = createBrowserSupabaseClient();
-  } catch {
-    client = null;
-  }
-  return client;
+  loading ??= import("@/lib/supabase/client")
+    .then(({ createBrowserSupabaseClient }) => {
+      client = createBrowserSupabaseClient();
+      return client;
+    })
+    .catch(() => null)
+    .finally(() => {
+      loading = null;
+    });
+  return loading;
 }
 
 const defaultManager = createAnnouncementRealtimeManager({
@@ -28,6 +32,17 @@ const defaultManager = createAnnouncementRealtimeManager({
   getClient: browserClient,
   getSessionRevision: currentSessionRevision,
   observeRevision: observeSessionRevision,
+  observeResume: (onResume) => {
+    const onVisibility = () => {
+      if (document.visibilityState === "visible") onResume();
+    };
+    window.addEventListener("online", onResume);
+    document.addEventListener("visibilitychange", onVisibility);
+    return () => {
+      window.removeEventListener("online", onResume);
+      document.removeEventListener("visibilitychange", onVisibility);
+    };
+  },
   now: () => Date.now(),
   setTimer: (fn, delayMs) => window.setTimeout(fn, delayMs),
   clearTimer: (id) => window.clearTimeout(id),

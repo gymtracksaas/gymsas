@@ -1,5 +1,6 @@
 "use server";
 
+import { revalidatePath } from "next/cache";
 import { requestCustomerApi, type CustomerApiResult } from "@/lib/api/customer-api";
 import type { MeContextOrganization } from "@/lib/api/me-context";
 
@@ -26,7 +27,7 @@ function outcome<T>(result: CustomerApiResult<T>): PinOutcome<T> {
 
 export async function setCashPinPolicy(org: string, cashPinRequired: boolean) {
   if (typeof cashPinRequired !== "boolean") return invalid;
-  return outcome(await requestCustomerApi({
+  const result = outcome(await requestCustomerApi({
     organizationId: org,
     authorizeOrganization: ownerActive,
     method: "PATCH",
@@ -39,6 +40,8 @@ export async function setCashPinPolicy(org: string, cashPinRequired: boolean) {
       return { cashPinRequired: row.cashPinRequired };
     },
   }));
+  if (result.ok) revalidatePath("/dashboard/staff");
+  return result;
 }
 
 export async function resetStaffCashPin(org: string, staffMembershipId: string) {

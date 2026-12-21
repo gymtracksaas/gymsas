@@ -23,7 +23,7 @@ const ts = require("typescript");
 
 const environment = process.env.TEST_TELEMETRY_ENVIRONMENT ?? "preproduction";
 
-test(`real PostHog SDK sends only approved ${environment} payloads after consent and stops on withdrawal`, { timeout: 15000 }, async (t) => {
+test(`direct PostHog capture sends only approved ${environment} payloads after consent and aborts on withdrawal`, { timeout: 15000 }, async (t) => {
   const env = {
     NODE_ENV: "test",
     NEXT_PUBLIC_TELEMETRY_ALLOWED: "true", NEXT_PUBLIC_TELEMETRY_ENVIRONMENT: environment,
@@ -35,7 +35,6 @@ test(`real PostHog SDK sends only approved ${environment} payloads after consent
     const source = await readFile(new URL(`../src/lib/${name}.ts`, import.meta.url), "utf8");
     modules.set(`/${name.replace("telemetry/", "")}.ts`, ts.transpileModule(source, { compilerOptions: { module: ts.ModuleKind.ESNext, target: ts.ScriptTarget.ES2022 } }).outputText);
   }
-  modules.set("/sdk.js", await readFile(new URL("../node_modules/posthog-js/dist/module.no-external.js", import.meta.url), "utf8"));
   const server = createServer((req, res) => {
     res.setHeader("Referrer-Policy", "no-referrer");
     if (modules.has(req.url)) {
@@ -43,7 +42,7 @@ test(`real PostHog SDK sends only approved ${environment} payloads after consent
       res.end(modules.get(req.url));
     } else {
       res.setHeader("Content-Type", "text/html");
-      res.end(`<script>globalThis.process={env:${JSON.stringify(env)}}</script><script type="importmap">{"imports":{"posthog-js/no-external":"/sdk.js"}}</script><script type="module">import * as analytics from '/analytics.ts';window.analytics=analytics;</script>`);
+      res.end(`<script>globalThis.process={env:${JSON.stringify(env)}}</script><script type="module">import * as analytics from '/analytics.ts';window.analytics=analytics;</script>`);
     }
   });
   await new Promise((resolve) => server.listen(0, "127.0.0.1", resolve));
@@ -55,7 +54,12 @@ test(`real PostHog SDK sends only approved ${environment} payloads after consent
   const page = await context.newPage();
   page.on("console", (message) => t.diagnostic(`browser ${message.type()}: ${message.text()}`));
   page.on("pageerror", (error) => t.diagnostic(error.message));
-  let responseStatus = 200;
+  let holdNext = false;
+  let releaseHeld = null;
+  const aborted = [];
+  page.on("requestfailed", (request) => {
+    if (hasExactHostname(request.url(), POSTHOG_HOST)) aborted.push(request.failure()?.errorText ?? "");
+  });
   const outgoing = [];
   const payloads = [];
   await page.context().route("**/*", async (route) => {
@@ -64,15 +68,17 @@ test(`real PostHog SDK sends only approved ${environment} payloads after consent
     outgoing.push(request.url());
     assert.equal(request.headers().referer, undefined);
     const url = new URL(request.url());
-    t.diagnostic(`intercepted ${url.pathname} ${url.searchParams.get("compression") ?? "uncompressed"}`);
     const body = request.postDataBuffer();
-    if (/^\/(?:i\/v0\/)?e\/?$/.test(url.pathname) && body) {
+    if (url.pathname === "/i/v0/e/" && body) {
       const raw = body[0] === 0x1f && body[1] === 0x8b ? gunzipSync(body).toString() : body.toString();
-      const data = new URLSearchParams(raw).get("data");
-      const json = data ? Buffer.from(data, "base64").toString() : raw;
-      payloads.push(JSON.parse(json));
+      payloads.push(JSON.parse(raw));
     }
-    return route.fulfill({ status: responseStatus, contentType: "application/json", body: '{"status":1}' });
+    if (holdNext) {
+      holdNext = false;
+      await new Promise((resolve) => { releaseHeld = resolve; });
+      return route.fulfill({ status: 200, contentType: "application/json", body: '{"status":1}' }).catch(() => {});
+    }
+    return route.fulfill({ status: 200, contentType: "application/json", body: '{"status":1}' });
   });
   await page.goto(`${origin}/dashboard?organizationId=PRIVATE-ORG&token=PRIVATE-TOKEN`);
   await page.waitForFunction(() => !!window.analytics);
@@ -95,33 +101,27 @@ test(`real PostHog SDK sends only approved ${environment} payloads after consent
   }), POSTHOG_HOST, { timeout: 5000 });
   assert.equal(payloads.length, 1);
   const first = payloads[0];
-  t.diagnostic(`payload shape ${Object.keys(first).join(",")}`);
-  const event = first.batch?.[0] ?? (Array.isArray(first) ? first[0] : first);
-  assert.equal(event.event, "screen_viewed");
+  assert.deepEqual(Object.keys(first).sort(), ["distinct_id", "event", "properties", "token"]);
+  assert.equal(first.event, "screen_viewed");
+  assert.equal(first.token, "phc_synthetic");
   assert.equal(JSON.stringify(first).includes("PRIVATE"), false);
-  assert.equal(event.properties.token, "phc_synthetic");
-  assert.deepEqual(Object.keys(event.properties).sort(), ["$geoip_disable", "$process_person_profile", "distinct_id", "environment", "release", "schema_version", "screen", "token"].sort());
-  assert.equal(event.properties.environment, environment);
-  assert.match(event.properties.distinct_id, /^[a-f0-9-]{36}$/);
+  assert.deepEqual(Object.keys(first.properties).sort(), ["$geoip_disable", "$process_person_profile", "environment", "release", "schema_version", "screen"].sort());
+  assert.equal(first.properties.environment, environment);
+  assert.match(first.distinct_id, /^[a-f0-9-]{36}$/);
   assert.equal(await page.evaluate(() => document.cookie), "");
-  assert.deepEqual(await page.evaluate(() => Object.keys(localStorage).sort()), ["gymtrack.analytics-permission.v1", "gymtrack.analytics-sdk-permission.v1"]);
+  assert.deepEqual(await page.evaluate(() => Object.keys(localStorage).sort()), ["gymtrack.analytics-permission.v1"]);
   assert.deepEqual(await page.evaluate(() => Object.keys(sessionStorage)), []);
-  await page.clock.install();
-  responseStatus = 500;
+  holdNext = true;
   await page.evaluate(() => window.analytics.captureProductEvent({ event: "first_site_submit_attempted" }));
-  await page.waitForResponse((response) => isPostHogResponse(response, 500));
-  await page.evaluate(() => new Promise((resolve) => setTimeout(resolve, 0)));
-  assert.equal(payloads.length, 2);
+  await page.waitForTimeout(100);
   await page.evaluate(() => {
     window.analytics.setAnalyticsPermission(false);
     window.analytics.captureProductEvent({ event: "first_site_submit_attempted" });
   });
-  await page.evaluate(() => new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve))));
-  await page.evaluate(() => window.dispatchEvent(new Event("online")));
-  await page.clock.fastForward(30000);
-  await page.evaluate(() => window.dispatchEvent(new Event("pagehide")));
-  assert.equal(payloads.length, 2, "queued failures cannot send after withdrawal, including page unload");
-  responseStatus = 200;
+  await page.waitForTimeout(150);
+  releaseHeld?.();
+  assert.equal(aborted.length, 1, "withdrawal aborts in-flight fetch via AbortController");
+  assert.equal(payloads.length, 2, "no follow-up capture sends after withdrawal");
   await page.evaluate(() => {
     window.analytics.setAnalyticsScope("PRIVATE-second-account");
     window.analytics.setAnalyticsPermission(true);
@@ -129,10 +129,7 @@ test(`real PostHog SDK sends only approved ${environment} payloads after consent
   });
   await page.waitForResponse((response) => isPostHogResponse(response, 200));
   assert.equal(payloads.length, 3);
-  assert.notEqual(payloads[2].batch[0].properties.distinct_id, event.properties.distinct_id);
-  await page.clock.fastForward(30000);
-  await page.waitForTimeout(150);
-  assert.equal(payloads.length, 3, "old consent generation remains blocked after re-enabling");
+  assert.notEqual(payloads[2].distinct_id, first.distinct_id);
   const privacyPage = await page.context().newPage();
   await privacyPage.addInitScript(() => Object.defineProperty(navigator, "globalPrivacyControl", { value: true }));
   await privacyPage.goto(`${origin}/dashboard`);
@@ -144,9 +141,8 @@ test(`real PostHog SDK sends only approved ${environment} payloads after consent
   });
   await privacyPage.waitForTimeout(100);
   assert.equal(payloads.length, 3, "GPC blocks previously consented analytics");
-  assert.equal(await privacyPage.evaluate(() => performance.getEntriesByType("resource").some((r) => r.name.endsWith("/sdk.js"))), false);
   await privacyPage.close();
-  assert.ok(outgoing.every((url) => /^\/(?:i\/v0\/)?e\/?$/.test(new URL(url).pathname)), "no config, replay, flag, CDN or other product requests");
+  assert.ok(outgoing.every((url) => new URL(url).pathname === "/i/v0/e/"), "only direct capture ingest requests");
 });
 
 const { ENABLED_ENV, SECRETS, assertNoLeaks, assertNoPropagation, sentryPage, settle } = await import("./sentry-browser-harness.mjs");

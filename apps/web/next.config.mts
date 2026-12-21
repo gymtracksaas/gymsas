@@ -7,6 +7,7 @@ const release = validRelease(process.env.VERCEL_GIT_COMMIT_SHA) ?? validRelease(
 const allowed = environment !== "disabled" && release !== null;
 
 const nextConfig: NextConfig = {
+  poweredByHeader: false,
   env: {
     NEXT_PUBLIC_TELEMETRY_ALLOWED: String(allowed),
     NEXT_PUBLIC_TELEMETRY_RELEASE: release ?? "",
@@ -17,7 +18,14 @@ const nextConfig: NextConfig = {
     optimizePackageImports: ["radix-ui", "@ui-sdk/react"],
   },
   async headers() {
-    return [{ source: "/:path*", headers: [{ key: "Referrer-Policy", value: "no-referrer" }] }];
+    return [{
+      source: "/:path*",
+      headers: [
+        { key: "Referrer-Policy", value: "no-referrer" },
+        { key: "X-Frame-Options", value: "DENY" },
+        { key: "X-Content-Type-Options", value: "nosniff" },
+      ],
+    }];
   },
 };
 

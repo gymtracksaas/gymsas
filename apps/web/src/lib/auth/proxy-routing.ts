@@ -39,6 +39,37 @@ export const PROTECTED_PREFIXES = [
 /** Public routes required by the authentication flow. */
 export const PUBLIC_AUTH_ROUTES = ["/login", "/signup", "/auth/callback", "/invite"] as const;
 
+export const PROXY_PASSTHROUGH_ROUTES = [
+  "/dashboard/deadlines/checkout-read",
+  "/dashboard/memberships/member-search",
+  "/dashboard/payments/collector-search",
+  "/dashboard/deadlines/export",
+] as const;
+
+function isProxyPassthroughRoute(pathname: string): boolean {
+  return (PROXY_PASSTHROUGH_ROUTES as readonly string[]).includes(pathname);
+}
+
+export function isTransientProxyAuthError(error: unknown): boolean {
+  if (!error || typeof error !== "object") return false;
+  const candidate = error as { name?: unknown; status?: unknown; code?: unknown; message?: unknown };
+  if (candidate.name === "AuthSessionMissingError") return false;
+  if (typeof candidate.status === "number") {
+    if (candidate.status === 0 || candidate.status === 429 || candidate.status >= 500) return true;
+    if (candidate.status >= 400 && candidate.status < 500) return false;
+  }
+  if (candidate.name === "AuthRetryableFetchError" || candidate.name === "AbortError" || candidate.name === "TimeoutError") {
+    return true;
+  }
+  if (candidate.code === "ETIMEDOUT" || candidate.code === "ECONNRESET" || candidate.code === "ECONNREFUSED") {
+    return true;
+  }
+  if (typeof candidate.message === "string") {
+    return /(fetch failed|network|timeout|timed out|aborted|jwks|econnrefused|econnreset|enotfound|etimedout)/i.test(candidate.message);
+  }
+  return false;
+}
+
 export const PROXY_MATCHER = [
   "/start/:path*",
   "/dashboard/:path*",
@@ -72,8 +103,17 @@ export function decideProxyRoute(input: {
   pathname: string;
   authenticated: boolean;
   reauthenticate?: boolean;
+  authUnavailable?: boolean;
 }): ProxyDecision {
   const { pathname, authenticated } = input;
+
+  if (isProxyPassthroughRoute(pathname)) {
+    return { kind: "pass" };
+  }
+
+  if (input.authUnavailable) {
+    return { kind: "pass" };
+  }
 
   // Only redirect away from /login when authenticated, so an anonymous visitor
   // can always sign in and the hop cannot bounce.

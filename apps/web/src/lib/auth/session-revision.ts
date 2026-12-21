@@ -40,42 +40,64 @@ export function announceSessionChangeAfterNavigation() {
   if (seen !== null && seen !== current) publishSessionChange();
 }
 
-export function observeSessionRevision(check: () => void) {
-  let revision = currentSessionRevision();
-  function checkRevision() {
-    const current = currentSessionRevision();
-    if (current === revision) return;
-    revision = current;
-    check();
-  }
-  function onStorage(event: StorageEvent) {
-    if (event.key === SESSION_SIGNAL_KEY || event.key === null) checkRevision();
-  }
+const observerListeners = new Set<() => void>();
+let observedRevision: string | null = null;
+let detachSharedObserver: (() => void) | null = null;
+
+function notifyIfRevisionChanged() {
+  const current = currentSessionRevision();
+  if (current === observedRevision) return;
+  observedRevision = current;
+  for (const listener of [...observerListeners]) listener();
+}
+
+function onSharedStorage(event: StorageEvent) {
+  if (event.key === SESSION_SIGNAL_KEY || event.key === null) notifyIfRevisionChanged();
+}
+
+function attachSharedObserver() {
+  if (detachSharedObserver) return;
+  observedRevision = currentSessionRevision();
   let channel: BroadcastChannel | undefined;
   if (typeof BroadcastChannel !== "undefined") {
     try {
       channel = new BroadcastChannel(SESSION_CHANNEL);
-      channel.addEventListener("message", checkRevision);
+      channel.addEventListener("message", notifyIfRevisionChanged);
     } catch {
       channel = undefined;
     }
   }
   const cookieStore = window.cookieStore;
   const fallback = cookieStore ? undefined : window.setInterval(() => {
-    if (!document.hidden) checkRevision();
+    if (!document.hidden) notifyIfRevisionChanged();
   }, 1000);
-  cookieStore?.addEventListener("change", checkRevision);
-  window.addEventListener("storage", onStorage);
-  window.addEventListener("pageshow", checkRevision);
-  window.addEventListener("focus", checkRevision);
-  document.addEventListener("visibilitychange", checkRevision);
-  return () => {
+  cookieStore?.addEventListener("change", notifyIfRevisionChanged);
+  window.addEventListener("storage", onSharedStorage);
+  window.addEventListener("pageshow", notifyIfRevisionChanged);
+  window.addEventListener("focus", notifyIfRevisionChanged);
+  document.addEventListener("visibilitychange", notifyIfRevisionChanged);
+  detachSharedObserver = () => {
     channel?.close();
-    cookieStore?.removeEventListener("change", checkRevision);
+    cookieStore?.removeEventListener("change", notifyIfRevisionChanged);
     if (fallback !== undefined) window.clearInterval(fallback);
-    window.removeEventListener("storage", onStorage);
-    window.removeEventListener("pageshow", checkRevision);
-    window.removeEventListener("focus", checkRevision);
-    document.removeEventListener("visibilitychange", checkRevision);
+    window.removeEventListener("storage", onSharedStorage);
+    window.removeEventListener("pageshow", notifyIfRevisionChanged);
+    window.removeEventListener("focus", notifyIfRevisionChanged);
+    document.removeEventListener("visibilitychange", notifyIfRevisionChanged);
+  };
+}
+
+export function observeSessionRevision(check: () => void) {
+  attachSharedObserver();
+  observerListeners.add(check);
+  let active = true;
+  return () => {
+    if (!active) return;
+    active = false;
+    observerListeners.delete(check);
+    if (observerListeners.size === 0 && detachSharedObserver) {
+      detachSharedObserver();
+      detachSharedObserver = null;
+    }
   };
 }

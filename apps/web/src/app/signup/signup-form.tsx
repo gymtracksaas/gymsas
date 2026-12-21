@@ -11,6 +11,7 @@ import { StatusMessage } from "@/components/status";
 import { TextField } from "@/components/text-field";
 import { createBrowserSupabaseClient } from "@/lib/supabase/client";
 import { postAuthDestination } from "@/lib/auth/auth-flow";
+import { SESSION_REVISION_COOKIE, publishSessionChange } from "@/lib/auth/session-revision";
 import { submitSignup } from "@/lib/auth/signup-submit";
 import {
   hasPendingInvitation, readPendingInvitation,
@@ -58,7 +59,6 @@ export default function SignupForm({ authenticated }: { authenticated: boolean }
   useEffect(() => {
     if (!authenticated) return;
     router.replace(postAuthDestination(hasPendingInvitation()));
-    router.refresh();
   }, [authenticated, router]);
 
   async function handleSubmit(event: FormEvent<HTMLFormElement>) {
@@ -88,8 +88,10 @@ export default function SignupForm({ authenticated }: { authenticated: boolean }
         return;
       }
       if (result.kind === "session-established") {
+        const secure = window.location.protocol === "https:" ? "; secure" : "";
+        document.cookie = `${SESSION_REVISION_COOKIE}=${crypto.randomUUID()}; path=/; samesite=lax${secure}`;
+        publishSessionChange();
         router.replace(result.destination);
-        router.refresh();
         return;
       }
       setMessage(result.message);

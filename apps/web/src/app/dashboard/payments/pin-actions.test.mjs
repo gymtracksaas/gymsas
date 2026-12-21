@@ -14,12 +14,20 @@ export async function getRequestAuth() {
 }
 `;
 
+const NEXT_CACHE_STUB = `
+export function revalidatePath(path) {
+  globalThis.__pinProbe.revalidated.push(path);
+}
+`;
+
 globalThis.__pinProbe = {
   auth: { user: { id: "00000000-0000-4000-8000-000000000010", email: "owner@example.test" }, accessToken: "verified-token" },
+  revalidated: [],
 };
 
 module.registerHooks({
   resolve(specifier, context, nextResolve) {
+    if (specifier === "next/cache") return { url: "test-stub:next-cache", shortCircuit: true };
     if (specifier === "@/lib/api/customer-api") return { url: CUSTOMER_API_PATH, shortCircuit: true };
     if (specifier === "./auth.ts" && context.parentURL?.startsWith(API_LIBRARY_PATH)) {
       return { url: "test-stub:api-auth", shortCircuit: true };
@@ -27,6 +35,9 @@ module.registerHooks({
     return nextResolve(specifier, context);
   },
   load(url, context, nextLoad) {
+    if (url === "test-stub:next-cache") {
+      return { format: "module", source: NEXT_CACHE_STUB, shortCircuit: true };
+    }
     if (url === "test-stub:api-auth") {
       return { format: "module", source: API_AUTH_STUB, shortCircuit: true };
     }

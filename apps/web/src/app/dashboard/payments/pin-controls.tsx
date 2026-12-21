@@ -10,7 +10,12 @@ export function CashPinToggle({ organizationId, cashPinRequired: initialRequired
   organizationId: string;
   cashPinRequired: boolean;
 }) {
+  const [prevInitial, setPrevInitial] = useState(initialRequired);
   const [cashPinRequired, setCashPinRequired] = useState(initialRequired);
+  if (prevInitial !== initialRequired) {
+    setPrevInitial(initialRequired);
+    setCashPinRequired(initialRequired);
+  }
   const [pending, startTransition] = useTransition();
   const [notice, setNotice] = useState("");
   function toggle() {
