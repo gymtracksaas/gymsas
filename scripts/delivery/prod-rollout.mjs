@@ -1,11 +1,8 @@
 import { randomUUID } from 'node:crypto';
-import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { setTimeout as delay } from 'node:timers/promises';
 import { pathToFileURL } from 'node:url';
 
-const gitlabProjectId = '86933795';
-const gitlabApiBase = 'https://gitlab.com/api/v4';
 const vercelApiBase = 'https://api.vercel.com';
 const prodSupabaseUrl = 'https://jxjdgoleefgdqlfpjsji.supabase.co';
 const liveWebOrigin = 'https://www.gymtrack.space';
@@ -48,28 +45,6 @@ export function computeNextProdTag(tags, sha) {
   }
   const nextMinor = best.minor < 0 ? 0 : best.minor + 1;
   return { tag: `prod-v${best.major}.${nextMinor}.0`, created: true };
-}
-
-export async function ensureProdTag({ sha, env = process.env, fetchImpl = fetch }) {
-  const token = requireEnv(env, 'GITLAB_RELEASE_TOKEN');
-  const headers = { 'PRIVATE-TOKEN': token, Accept: 'application/json' };
-  const listRes = await fetchImpl(`${gitlabApiBase}/projects/${gitlabProjectId}/repository/tags?search=prod-v&per_page=100`, { headers });
-  if (!listRes.ok) throw new Error(`GitLab tags lookup failed with HTTP ${listRes.status}`);
-  const tags = await listRes.json();
-  const { tag, created } = computeNextProdTag(tags, sha);
-  if (!created) return { tag, sha, created: false };
-
-  const createRes = await fetchImpl(`${gitlabApiBase}/projects/${gitlabProjectId}/repository/tags`, {
-    method: 'POST',
-    headers: { ...headers, 'Content-Type': 'application/json' },
-    body: JSON.stringify({
-      tag_name: tag,
-      ref: sha,
-      message: `Production release ${tag} (${sha})`,
-    }),
-  });
-  if (!createRes.ok) throw new Error(`GitLab tag creation failed with HTTP ${createRes.status}`);
-  return { tag, sha, created: true };
 }
 
 async function vercelJson(path, { token, fetchImpl }) {
@@ -291,40 +266,10 @@ export function formatReleaseRecord(state) {
   ].join('\n');
 }
 
-export async function publishGitLabRelease({ stateFile, env = process.env, fetchImpl = fetch }) {
-  const token = requireEnv(env, 'GITLAB_RELEASE_TOKEN');
-  const state = JSON.parse(readFileSync(stateFile, 'utf8'));
-  const description = formatReleaseRecord(state);
-  const headers = { 'PRIVATE-TOKEN': token, 'Content-Type': 'application/json', Accept: 'application/json' };
-  const payload = JSON.stringify({
-    name: `Gymtrack production ${state.tag}`,
-    tag_name: state.tag,
-    description,
-  });
-
-  const createRes = await fetchImpl(`${gitlabApiBase}/projects/${gitlabProjectId}/releases`, {
-    method: 'POST',
-    headers,
-    body: payload,
-  });
-  if (createRes.ok) return { tag: state.tag, action: 'created' };
-  if (createRes.status === 409) {
-    const updateRes = await fetchImpl(
-      `${gitlabApiBase}/projects/${gitlabProjectId}/releases/${encodeURIComponent(state.tag)}`,
-      { method: 'PUT', headers, body: JSON.stringify({ name: `Gymtrack production ${state.tag}`, description }) },
-    );
-    if (!updateRes.ok) throw new Error(`GitLab release update failed with HTTP ${updateRes.status}`);
-    return { tag: state.tag, action: 'updated' };
-  }
-  throw new Error(`GitLab release creation failed with HTTP ${createRes.status}`);
-}
-
 export async function main(argv = process.argv.slice(2), deps = {}) {
   const [command, ...rest] = argv;
   const flags = parseFlags(rest);
   switch (command) {
-    case 'next-tag':
-      return ensureProdTag({ sha: flags.sha, ...deps });
     case 'vercel-baseline':
       return readVercelBaseline(deps);
     case 'vercel-deployment':
@@ -339,10 +284,8 @@ export async function main(argv = process.argv.slice(2), deps = {}) {
         tag: flags.tag,
         ...deps,
       });
-    case 'publish-release':
-      return publishGitLabRelease({ stateFile: flags['state-file'], ...deps });
     default:
-      throw new Error('Usage: prod-rollout.mjs <next-tag|vercel-baseline|vercel-verify-alias|smoke|publish-release> [flags]');
+      throw new Error('Usage: prod-rollout.mjs <vercel-baseline|vercel-verify-alias|smoke> [flags]');
   }
 }
 

@@ -7,7 +7,7 @@ description: Perform an exact-SHA defect review of a Gymtrack MR or branch diff.
 
 Follow [REVIEW.md](../../../REVIEW.md) and [CODE-STANDARDS.md](../../../CODE-STANDARDS.md) on the exact revision.
 
-1. **Pin exact scope:** Resolve the MR's actual target (base) SHA and source (`HEAD`) SHA, confirm `HEAD` matches the MR, and diff those exact revisions (`git diff <base-sha>...<source-sha>`) — never assume `develop...HEAD` on a `develop` -> `main` release MR. Read the linked issue acceptance criteria, affected callers, and [MR template](../../../.gitlab/merge_request_templates/Default.md).
+1. **Pin exact scope:** Resolve the MR's actual target (base) SHA and source (`HEAD`) SHA, confirm `HEAD` matches the MR, and diff those exact revisions (`git diff <base-sha>...<source-sha>`) — never assume `develop...HEAD` on a `develop` -> `main` release MR. Read the linked issue acceptance criteria, affected callers, and [MR template](../../../.github/pull_request_template.md).
 2. **Inspect for high-impact defects:**
    - **Security & tenancy (`P0`/`P1`):** Submitted org/site/role IDs treated as entitlement; DB queries escaping identity-bound `tx`; missing `gymtrack_runtime`/RLS verification; custom-role `RBAC_CUSTOM_ROLE_ACTIONS` gaps; widened public responses missing explicit allowlists; leaked secrets or raw DB/provider errors.
    - **Correctness & SQL (`P1`/`P2`):** Non-atomic multi-step writes; float math on money or site-local date vs UTC mix-ups; edited or reapplied SQL migrations; API/OpenAPI/Web contract drift; missing failure or recovery handling.
@@ -20,4 +20,4 @@ Follow [REVIEW.md](../../../REVIEW.md) and [CODE-STANDARDS.md](../../../CODE-STA
 Emit both required blocks from [REVIEW.md](../../../REVIEW.md#required-review-output-format):
 
 1. **Code Verdict (`PASS` / `HOLD`):** exact reviewed source SHA, base SHA, and substantive findings (`HOLD` on `P0`–`P2` or acceptance-blocking `P3`).
-2. **Merge Checklist (`READY` / `BLOCKED`):** for feature MRs, exact-head GitHub Actions (Avrea or Blacksmith) CI green + GitLab status association on the selected pipeline; for `develop` -> `main` release MRs, [main-release-gate.md](../../../docs/production/main-release-gate.md#2-exact-mr-ci) evidence; plus complete MR evidence and independent human review (or explicit owner exception).
+2. **Merge checklist** Verify validation-gate on the current PR, complete evidence, and independent review or an explicit owner exception.

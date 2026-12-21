@@ -28,7 +28,7 @@ Follow this exact lookup order:
 3. **Official domain-filtered web search:** Query primary vendor docs with our exact installed major version and symptom (restricting to `nextjs.org/docs`, `react.dev`, `docs.nestjs.com`, `supabase.com/docs`, `vercel.com/docs`, `postgresql.org/docs/17`, `orm.drizzle.team/docs`, `playwright.dev`, `vitest.dev`, or `oxc.rs`, plus official `llms.txt` or migration guides). Cite the official doc URL or section before changing framework/platform behavior. Never rely on outdated third-party blogs.
 4. **Optional live library docs:** If Context7 MCP is installed on the machine, use it for version-pinned library docs.
 
-**Teammate-friendly graceful fallback:** If an optional MCP, CLI (`glab`, `gcx`, `supabase`), web search tool, `.env` file, or local prerequisite (Docker/PG17, Playwright) is missing on the machine:
+**Teammate-friendly graceful fallback:** If an optional MCP, CLI (`gh`, `gcx`, `supabase`), web search tool, `.env` file, or local prerequisite (Docker/PG17, Playwright) is missing on the machine:
 - Never stall the task and never fake a passing check.
 - Automatically drop to the next working layer and still deliver what you found.
 - Mark any unrun required check explicitly (`Not run locally — missing <prereq>`) and include a 1-line heads-up:
@@ -36,7 +36,7 @@ Follow this exact lookup order:
 
 ## 3. Team environments (`.env.dev` and `.env.prod`)
 
-Agents operate as team members using local `.env.dev` and `.env.prod` **as data** (`node --env-file=.env.dev` or `.env.prod`)—never source, print, log, paste into chat/GitLab, or commit secret values:
+Agents operate as team members using local `.env.dev` and `.env.prod` **as data** (`node --env-file=.env.dev` or `.env.prod`)—never source, print, log, paste into chat/GitHub, or commit secret values:
 
 - **DEV (`.env.dev`):** Autonomous for inspecting real DEV data, operating and verifying the DEV app, checking Grafana/Sentry/Supabase health, and applying task-required migrations via [safe-migration](../safe-migration/SKILL.md).
 - **PROD (`.env.prod`):** Autonomous for read-only real-data inspection, health checks, and telemetry diagnostics (`read_only: true` for SQL). Any state-changing PROD write, migration, rollout, or provider mutation requires explicit owner authorization naming the target or SHA, and then runs end-to-end using `.env.prod` as data.
@@ -95,7 +95,7 @@ Pause after Stage 4 and send a 3–5 line mobile-first update:
 
 ### Stage 6: Ship and live reality check (authorized only)
 Stop before CI or merge unless explicitly authorized. When authorized, follow [ship](../ship/SKILL.md):
-- Open or mark the MR Ready, update the MR description with exact SHA and proof, and run `pnpm ci:run --mr <iid> --watch` **once** on the exact head (add `--with-browser` when browser journeys changed).
+- Record the PR head, merge commit, GitHub Actions run URL, validation-gate result and review before merge.
 - Apply required DEV SQL migrations via [safe-migration](../safe-migration/SKILL.md) before DEV deployment.
 - **Live reality check:** After DEV deploys, verify actual live behavior (health endpoints, affected user screen, Sentry/Grafana telemetry when available). Green CI is not victory if live DEV regresses.
 - Merge to `develop` only with explicit authorization (recording owner exception when applicable) and close issues only when their full completion boundary is met.

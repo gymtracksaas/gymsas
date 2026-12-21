@@ -292,7 +292,7 @@ test('coupled manifest, CI config and theme changes auto-select their guard test
   f.git('-c', 'user.name=Fixture', '-c', 'user.email=fixture@example.invalid', 'commit', '--quiet', '-m', 'guards');
   const base = f.git('rev-parse', 'HEAD');
   f.put('pnpm-lock.yaml', 'lockfileVersion: 9\n');
-  f.put('.circleci/config.yml', 'version: 2.1\n');
+  f.put('.github/workflows/ci.yml', 'version: 2.1\n');
   f.put('apps/web/src/app/globals.css', ':root {}\n');
   const autoPlan = makePlan(f.root, options(base));
   assert.deepEqual(autoPlan.files, [

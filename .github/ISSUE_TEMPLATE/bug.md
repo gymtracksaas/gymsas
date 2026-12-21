@@ -1,3 +1,8 @@
+---
+name: Bug report
+about: Report a reproducible defect
+---
+
 <!-- Title: Fix [component] when [failure condition]. Follow docs/agents/workflow.md. -->
 
 ## Goal
