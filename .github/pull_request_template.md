@@ -8,7 +8,7 @@ Refs #<iid>
 
 - [ ] No secrets, tokens, credentials, or private config values appear in this diff, comments, or screenshots.
 - [ ] New workflow or automation changes use least-privilege `permissions`, SHA-pinned actions, and do not use `pull_request_target` with untrusted code.
-- [ ] Dependency, container, or Actions updates were reviewed for supply-chain risk (or N/A).
+- [ ] Dependency or Actions updates were reviewed for supply-chain risk (or N/A).
 
 ## Outcome
 

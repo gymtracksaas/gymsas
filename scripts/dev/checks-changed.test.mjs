@@ -424,7 +424,7 @@ test('state-store, policy manifest and inspect scripts map to all companion test
   const cases = [
     ['scripts/delivery/state-store.mjs', ['scripts/delivery/state-store-cli.test.mjs', 'scripts/delivery/state-store-review-regression.test.mjs', 'scripts/delivery/state-store.test.mjs']],
     ['scripts/delivery/policy-installation.manifest.json', ['scripts/delivery/policy-installation.test.mjs', 'scripts/tests/ci-config.test.mjs']],
-    ['scripts/ci/circleci-inspect.mjs', ['scripts/ci/circleci-inspect.test.mjs', 'scripts/ci/collect-timings.test.mjs']],
+    ['scripts/ci/circleci-inspect.mjs', ['scripts/ci/circleci-inspect.test.mjs']],
   ];
   for (const [script, expected] of cases) {
     const f = fixture(t);

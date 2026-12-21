@@ -28,7 +28,7 @@
   "activation": "disabled",
   "ownerActionsPending": [
     "install and verify the reviewed policy revision on ops/delivery-policy",
-    "restrict CircleCI account/contexts so candidate jobs cannot obtain protected contexts",
+    "restrict GitHub Actions environments and secrets so candidate jobs cannot obtain protected contexts",
     "record approved controller SHA, lockfile digest and entry-config identity before any activation"
   ]
 }

@@ -20,7 +20,7 @@ Once authorized for a manual release, the rollout agent acts as an authorized te
 
 | Gate | Rule |
 |---|---|
-| Exact candidate & CI | **Hard gate.** Exact `develop` source SHA must pass unskipped full GitHub Actions validation on the approved managed runner (`validation-gate`). Exact merged `main` SHA must pass GitHub Actions `protected-branch-validation` through `validation-gate`. |
+| Exact candidate & CI | **Hard gate.** Exact `develop` source SHA must pass unskipped full GitHub Actions validation on standard GitHub-hosted `ubuntu-24.04` runners (`validation-gate`). Exact merged `main` SHA must pass the push `GymTrack CI` workflow through `validation-gate`. |
 | Immutable `prod-v*` tag | **Hard gate.** Protected tag on the exact merged `main` SHA after `main` CI passes. Never move or reuse a tag. |
 | Vercel auto-assign OFF | **Hard gate before merge.** Verify automatic production domain assignment is OFF on both web and API Vercel projects before merging `develop` → `main`. |
 | Target, creator & checksums | **Hard gate.** Verified PROD Supabase target, creator contract, live baseline match, and registered SQL checksums before any DB write. |
