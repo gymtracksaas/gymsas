@@ -6,6 +6,8 @@ import {
   getMeContextForAuth,
   normalizeContext,
   normalizePlatformAdmin,
+  normalizeSelectedWorkspace,
+  normalizeWorkspaceAnnouncementSummary,
 } from "./me-context.ts";
 
 const auth = {
@@ -750,4 +752,48 @@ test("context preserves only allowlisted gate codes on authentication failures",
       ok: false, reason: "forbidden",
     });
   });
+});
+
+test("workspace announcement summary is validated without rejecting the workspace", () => {
+  const important = { id: "a1", priority: "important", title: "Fermeture", body: "Vendredi", publishedAt: "2026-12-17T08:00:00+00:00" };
+  assert.deepEqual(normalizeWorkspaceAnnouncementSummary({ total: 2, importantAnnouncement: important, refreshAfterMs: 1500 }),
+    { total: 2, important, refreshAfterMs: 1500 });
+  assert.deepEqual(normalizeWorkspaceAnnouncementSummary({ total: 0, importantAnnouncement: null }),
+    { total: 0, important: null, refreshAfterMs: null });
+  assert.equal(normalizeWorkspaceAnnouncementSummary(null), null);
+  for (const invalid of [
+    undefined,
+    { total: -1, importantAnnouncement: null },
+    { total: 1.5, importantAnnouncement: null },
+    { total: 0, importantAnnouncement: important },
+    { total: 1, importantAnnouncement: { ...important, priority: "normal" } },
+    { total: 1, importantAnnouncement: { ...important, title: " " } },
+    { total: 1, importantAnnouncement: null, refreshAfterMs: 0 },
+    { total: 1 },
+  ]) {
+    assert.equal(normalizeWorkspaceAnnouncementSummary(invalid), undefined);
+  }
+
+  const organization = {
+    id: "00000000-0000-4000-8000-000000000001", name: "Atlas", role: "owner", status: "active",
+    sites: [], cashPinRequired: false, hasCashPin: true,
+  };
+  const base = { user: { id: "user-1" }, organization, organizationCount: 1, platformAdmin: false };
+  const withSummary = normalizeSelectedWorkspace({ ...base, announcementSummary: { total: 1, importantAnnouncement: null } }, auth.user, organization.id);
+  assert.deepEqual(withSummary?.announcementSummary, { total: 1, important: null, refreshAfterMs: null });
+  const withheld = normalizeSelectedWorkspace({ ...base, announcementSummary: null }, auth.user, organization.id);
+  assert.equal(withheld?.announcementSummary, null);
+  const malformed = normalizeSelectedWorkspace({ ...base, announcementSummary: { total: "1" } }, auth.user, organization.id);
+  assert.ok(malformed);
+  assert.equal("announcementSummary" in malformed, false);
+  const legacy = normalizeSelectedWorkspace(base, auth.user, organization.id);
+  assert.equal("announcementSummary" in legacy, false);
+  assert.equal("accessFingerprint" in legacy, false);
+  const fingerprint = "Ab-_".repeat(10) + "xyz";
+  assert.equal(normalizeSelectedWorkspace({ ...base, accessFingerprint: fingerprint }, auth.user, organization.id)?.accessFingerprint, fingerprint);
+  for (const invalid of ["short", fingerprint + "a", fingerprint.slice(0, 42) + "=", 43, null]) {
+    const parsed = normalizeSelectedWorkspace({ ...base, accessFingerprint: invalid }, auth.user, organization.id);
+    assert.ok(parsed, "a malformed fingerprint keeps the workspace");
+    assert.equal("accessFingerprint" in parsed, false, "and falls back to the safe reload");
+  }
 });

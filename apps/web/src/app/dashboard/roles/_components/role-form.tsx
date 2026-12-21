@@ -5,6 +5,7 @@ import Link from "next/link";
 import { useActionState, useState } from "react";
 
 import { FORM_SUBMIT_CLASS } from "@/components/actions";
+import { useInvalidatingAction } from "@/lib/view-data/view-data-context";
 import {
   EMPTY_ROLE_FORM_STATE,
   isSelectablePermission,
@@ -53,8 +54,9 @@ export function RoleForm({
   organizationId: string;
   catalog: StaffRolePermissionCatalog;
 }) {
+  const invalidatingAction = useInvalidatingAction(action, "role-changed");
   const [state, formAction, pending] = useActionState(
-    action,
+    invalidatingAction,
     EMPTY_ROLE_FORM_STATE,
   );
   const [name, setName] = useState("");

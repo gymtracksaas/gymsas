@@ -1,29 +1,63 @@
 import { randomUUID } from "node:crypto";
-import type { Frame, Page, TestInfo } from "@playwright/test";
+import type { Frame, Page, Request, TestInfo } from "@playwright/test";
 
 import { test as journeyTest, expect } from "./journey-fixtures.ts";
-import { signIn } from "./browser-steps.ts";
+import { signIn, signOut } from "./browser-steps.ts";
 import { FIXTURE_PASSWORD } from "./local-auth-server.ts";
-import { JOURNEY_FIXTURES, JOURNEY_SITES, LOCAL_WEB_URL } from "./local-harness.ts";
+import { JOURNEY_FIXTURES, JOURNEY_SITES, LOCAL_API_URL, LOCAL_WEB_URL } from "./local-harness.ts";
+import { BudgetReport, REQUEST_BUDGETS, RequestRecorder, budgetViolations, evaluateBudgets } from "./request-budget.ts";
 
 type Completion = { method: string; path: string; status: number };
 type ApiEvent = { phase: "start" | "end"; path: string };
+type Hold = { path: string; gate: Promise<void> };
+type Fault = { path: string; status: number };
 
-const test = journeyTest.extend<{}, { completions: Completion[]; events: ApiEvent[] }>({
+type ApiSink = { recorder?: RequestRecorder };
+
+const test = journeyTest.extend<{}, { completions: Completion[]; events: ApiEvent[]; holds: Hold[]; faults: Fault[]; apiSink: ApiSink }>({
   completions: [[], { scope: "worker" }],
   events: [[], { scope: "worker" }],
-  webApiResponseStatus: [async ({ events }, use) => {
-    await use(({ path }) => {
+  holds: [[], { scope: "worker" }],
+  faults: [[], { scope: "worker" }],
+  apiSink: [{}, { scope: "worker" }],
+  webApiResponseStatus: [async ({ events, holds, faults, apiSink }, use) => {
+    await use(async ({ method, path }) => {
       events.push({ phase: "start", path });
-      return undefined;
+      apiSink.recorder?.apiStarted({ method, path });
+      const held = method === "GET" ? holds.find(hold => pathOnly(path) === hold.path) : undefined;
+      if (held) await held.gate;
+      const fault = method === "GET" ? faults.findIndex(item => pathOnly(path) === item.path) : -1;
+      return fault < 0 ? undefined : faults.splice(fault, 1)[0]!.status;
     });
   }, { scope: "worker" }],
-  webApiResponseCompletion: [async ({ completions, events }, use) => {
+  webApiResponseCompletion: [async ({ completions, events, apiSink }, use) => {
     await use((completion) => {
       completions.push(completion);
       events.push({ phase: "end", path: completion.path });
+      apiSink.recorder?.apiFinished(completion);
     });
   }, { scope: "worker" }],
+  webApiRequestAborted: [async ({ apiSink }, use) => {
+    await use((request) => {
+      apiSink.recorder?.apiAborted(request);
+    });
+  }, { scope: "worker" }],
+});
+
+const budgetTest = test.extend<{ budget: { recorder: RequestRecorder; report: BudgetReport } }>({
+  budget: async ({ page, acceptance, apiSink }, use, testInfo) => {
+    const recorder = new RequestRecorder();
+    const report = new BudgetReport(recorder);
+    apiSink.recorder = recorder;
+    const stop = recorder.observe(page, acceptance.auth);
+    try {
+      await use({ recorder, report });
+    } finally {
+      stop();
+      apiSink.recorder = undefined;
+      await report.attach(testInfo);
+    }
+  },
 });
 
 // quarantine: #109 existing multi-step journey timeout override
@@ -62,14 +96,16 @@ type Measurement = { screen: string; pass: number; navigation: "document"; calls
 
 const PASSES = 3;
 
-async function measure(completions: Completion[], page: Page, path: string, heading: string | RegExp, awaitPath?: string) {
-  await settled(completions);
+async function measure(completions: Completion[], page: Page, path: string, heading: string | RegExp, ...awaitPaths: string[]) {
   const start = completions.length;
   const started = performance.now();
   await open(page, path, heading);
   const visibleMs = Math.round(performance.now() - started);
-  if (awaitPath) {
-    await expect.poll(() => completions.slice(start).some((completion) => pathOnly(completion.path) === awaitPath), { timeout: 30_000 }).toBe(true);
+  if (awaitPaths.length) {
+    await expect.poll(() => {
+      const completePaths = new Set(completions.slice(start).map(({ path }) => pathOnly(path)));
+      return awaitPaths.every(expected => completePaths.has(expected));
+    }, { timeout: 30_000 }).toBe(true);
   }
   await settled(completions);
   return { calls: completions.slice(start), visibleMs };
@@ -107,27 +143,31 @@ test("each staff screen stays inside its request budget", async ({ page, accepta
   await signIn(page, owner);
   await expect.poll(() => completions.some(({ path }) => pathOnly(path) === "/dashboard-overview"), { timeout: 30_000 }).toBe(true);
 
-  const screens: { path: string; heading: string | RegExp; budget: string[] }[] = [
+  const screens: { path: string; heading: string | RegExp; budget: string[]; bell?: 0 }[] = [
     { path: "/dashboard/members", heading: "Members", budget: ["GET /members"] },
     { path: `/dashboard/members/${memberId}`, heading: `Budget${stamp} Member`, budget: ["GET /members/:id", "GET /memberships"] },
     { path: `/dashboard/members/${memberId}/edit`, heading: "Edit member", budget: ["GET /members/:id"] },
-    { path: "/dashboard/plans", heading: "Membership plans", budget: ["GET /membership-plans"] },
+    { path: "/dashboard/members/register", heading: "Register a member & collect cash", budget: ["GET /membership-plans"] },
+    { path: "/dashboard/plans", heading: "Membership plans", budget: ["GET /membership-plans"], bell: 0 },
     { path: `/dashboard/plans/${planId}`, heading: `Budget ${stamp}`, budget: ["GET /membership-plans/:id"] },
     { path: `/dashboard/plans/${planId}/edit`, heading: "Edit membership plan", budget: ["GET /membership-plans/:id"] },
-    { path: "/dashboard/memberships", heading: "Memberships", budget: ["GET /memberships"] },
-    { path: `/dashboard/memberships/${membershipId}`, heading: "Membership details", budget: ["GET /memberships/:id"] },
-    { path: "/dashboard/payments", heading: "Caisse", budget: ["GET /payments"] },
-    { path: "/dashboard/deadlines", heading: "Échéances", budget: ["GET /membership-deadlines"] },
-    { path: "/dashboard/staff", heading: "Staff", budget: ["GET /staff", "GET /staff-roles"] },
+    { path: "/dashboard/memberships", heading: "Memberships", budget: ["GET /memberships"], bell: 0 },
+    { path: `/dashboard/memberships/${membershipId}`, heading: "Membership details", budget: ["GET /memberships/:id", "GET /membership-periods"] },
+    { path: "/dashboard/payments", heading: "Caisse", budget: ["GET /payments/ledger-stream"], bell: 0 },
+    { path: `/dashboard/payments?recordedByAuthUserId=${owner.userId}`, heading: "Caisse", budget: ["GET /payments/ledger-stream"], bell: 0 },
+    { path: `/dashboard/payments?recordedByAuthUserId=${owner.userId}&receivedFrom=2099-01-01`, heading: "Caisse", budget: ["GET /payments/ledger-stream"], bell: 0 },
+    { path: "/dashboard/deadlines", heading: "Échéances", budget: ["GET /membership-deadlines"], bell: 0 },
+    { path: "/dashboard/staff", heading: "Staff", budget: ["GET /staff"], bell: 0 },
     { path: "/dashboard/roles", heading: "Roles", budget: ["GET /staff-roles"] },
     { path: "/dashboard/roles/new", heading: "Create a role", budget: ["GET /staff-roles/permissions"] },
-    { path: "/dashboard/sites", heading: "Sites", budget: ["GET /sites"] },
+    { path: "/dashboard/sites", heading: "Sites", budget: ["GET /sites"], bell: 0 },
   ];
 
   const measurements: Measurement[] = [];
+  await settled(completions);
   for (let pass = 0; pass < PASSES; pass += 1) {
     for (const screen of screens) {
-      const { calls, visibleMs } = await measure(completions, page, screen.path, screen.heading);
+      const { calls, visibleMs } = await measure(completions, page, screen.path, screen.heading, ...screen.budget.map(label => label.split(" ", 2)[1]!));
       const labels = calls.map(({ method, path }) => `${method} ${pathOnly(path)}`);
       const contextCalls = calls.filter(({ path }) => path.startsWith(CONTEXT)).length;
       measurements.push({ screen: pathOnly(screen.path), pass, navigation: "document", calls: labels, contextCalls, elapsedMs: visibleMs });
@@ -136,16 +176,18 @@ test("each staff screen stays inside its request budget", async ({ page, accepta
       for (const expected of screen.budget) {
         expect(labels.filter((label) => label === expected), `${screen.path} reads ${expected} once`).toHaveLength(1);
       }
-      expect(labels.length, `${screen.path} stays inside its request budget: ${labels.join(", ")}`).toBeLessThanOrEqual(screen.budget.length);
+      const feedReads = labels.filter(label => label === "GET /announcements/count");
+      if (screen.bell === 0) expect(feedReads, `${screen.path} seeds the bell badge from its workspace projection`).toHaveLength(0);
+      else expect(feedReads.length, "at most one shared bell badge per document").toBeLessThanOrEqual(1);
+      expect(labels.filter(label => label === "GET /announcements"), "no idle full-feed read").toHaveLength(0);
+      expect(labels.length - feedReads.length, `${screen.path} stays inside its request budget: ${labels.join(", ")}`).toBeLessThanOrEqual(screen.budget.length);
     }
 
     const eventStart = events.length;
     const { calls: dashboardCalls, visibleMs } = await measure(completions, page, "/dashboard", owner.organizationName!, "/dashboard-overview");
     const dashboardEvents = events.slice(eventStart);
     const overviewStarted = dashboardEvents.findIndex(({ phase, path }) => phase === "start" && pathOnly(path) === "/dashboard-overview");
-    const contextEnded = dashboardEvents.findIndex(({ phase, path }) => phase === "end" && path.startsWith(CONTEXT));
     expect(overviewStarted, "the dashboard overview starts").toBeGreaterThanOrEqual(0);
-    expect(overviewStarted, "the dashboard overview starts before the context read finishes").toBeLessThan(contextEnded);
     measurements.push({
       screen: "/dashboard",
       pass,
@@ -154,11 +196,136 @@ test("each staff screen stays inside its request budget", async ({ page, accepta
       contextCalls: dashboardCalls.filter(({ path }) => path.startsWith(CONTEXT)).length,
       elapsedMs: visibleMs,
     });
-    expect(dashboardCalls.filter(({ path }) => path.startsWith(CONTEXT)), "the dashboard entry reads context once").toHaveLength(1);
+    expect(dashboardCalls.filter(({ path }) => path.startsWith(CONTEXT)), "a single-gym scoped dashboard takes its workspace from the overview stream").toHaveLength(0);
+    expect(dashboardCalls.filter(({ path }) => pathOnly(path) === "/announcements/count"), "the dashboard seeds the bell badge from the streamed workspace").toHaveLength(0);
     expect(dashboardCalls.filter(({ path }) => pathOnly(path) === "/dashboard-overview"), "the dashboard streams one overview").toHaveLength(1);
   }
 
   await attachMeasurements(testInfo, measurements);
+});
+
+async function followNavigation(page: Page, name: string): Promise<void> {
+  const menu = page.getByRole("button", { name: "Open navigation", exact: true });
+  if (await menu.isVisible()) await menu.click();
+  await page.getByRole("link", { name, exact: true }).filter({ visible: true }).first().click();
+}
+
+function hold(holds: Hold[], path: string): () => void {
+  let release!: () => void;
+  const entry: Hold = { path, gate: new Promise<void>(resolve => { release = resolve; }) };
+  holds.push(entry);
+  return () => {
+    const index = holds.indexOf(entry);
+    if (index >= 0) holds.splice(index, 1);
+    release();
+  };
+}
+
+test("held list reads show neutral loading feedback before protected content", async ({ page, holds }, testInfo) => {
+  const screens = [
+    { path: "/dashboard/payments", read: "/payments/ledger-stream", heading: "Caisse", link: "Caisse" },
+    { path: "/dashboard/members", read: "/members", heading: "Members", link: "Members" },
+    { path: "/dashboard/deadlines", read: "/membership-deadlines", heading: "Échéances", link: "Échéances" },
+    { path: "/dashboard/roles", read: "/staff-roles", heading: "Roles", link: "Roles" },
+  ];
+  const feedback: { screen: string; navigation: string; feedbackMs: number; contentMs: number }[] = [];
+  await signIn(page, owner);
+  for (const screen of screens) {
+    for (const navigation of ["document", "link"] as const) {
+      if (navigation === "link") await open(page, "/dashboard/sites", "Sites");
+      const release = hold(holds, screen.read);
+      try {
+        const started = performance.now();
+        if (navigation === "document") await page.goto(scoped(screen.path), { waitUntil: "commit" });
+        else await followNavigation(page, screen.link);
+        await expect(page.locator("main[aria-busy='true']"), `${screen.path} ${navigation} shows loading feedback`).toBeVisible();
+        const feedbackMs = Math.round(performance.now() - started);
+        await expect(page.getByRole("heading", { level: 1, name: screen.heading, exact: true }), `${screen.path} withholds content until its read settles`).toHaveCount(0);
+        await expect(page.getByRole("combobox"), `${screen.path} withholds protected controls`).toHaveCount(0);
+        release();
+        await expect(page.getByRole("heading", { level: 1, name: screen.heading, exact: true })).toBeVisible();
+        await expect(page.locator("main[aria-busy='true']")).toHaveCount(0);
+        feedback.push({ screen: screen.path, navigation, feedbackMs, contentMs: Math.round(performance.now() - started) });
+      } finally {
+        release();
+      }
+    }
+  }
+  await testInfo.attach("loading-feedback.json", { body: JSON.stringify({ project: testInfo.project.name, feedback }, null, 2), contentType: "application/json" });
+});
+
+test("Staff reads role options once on the first form intent and never for a list-only visit", async ({ page, completions }) => {
+  await signIn(page, owner);
+  const listOnly = await record(completions, async () => {
+    await open(page, "/dashboard/staff", "Staff");
+  });
+  expect(listOnly.filter(({ path }) => pathOnly(path) === "/staff-roles"), "a list-only visit reads no role options").toHaveLength(0);
+  await expect(page.getByText("Roles load when you start this form.")).toBeVisible();
+
+  const intent = await record(completions, async () => {
+    await page.getByLabel("Name", { exact: true }).focus();
+    await expect(page.getByText("Roles load when you start this form.")).toHaveCount(0);
+    await expect(page.getByText("Loading custom roles…")).toHaveCount(0);
+    await page.getByLabel("Email", { exact: true }).focus();
+    await page.getByLabel("Custom role").focus();
+  });
+  expect(intent.filter(({ method, path }) => method === "GET" && pathOnly(path) === "/staff-roles"), "the first intent reads role options once").toHaveLength(1);
+  await expect(page.getByText("Custom roles are unavailable right now.")).toHaveCount(0);
+
+  const preHydration = await record(completions, async () => {
+    await page.goto(scoped("/dashboard/staff"));
+    const name = page.getByLabel("Name", { exact: true });
+    await expect(name).toBeVisible();
+    await name.focus();
+    await expect(page.getByText("Roles load when you start this form.")).toHaveCount(0);
+    await expect(page.getByText("Loading custom roles…")).toHaveCount(0);
+  });
+  expect(preHydration.filter(({ method, path }) => method === "GET" && pathOnly(path) === "/staff-roles"), "focus straight after goto still reads role options once").toHaveLength(1);
+});
+
+test("Caisse applies grouped date edits on submit and keeps prior rows visible while a filter read is held", async ({ page, completions, holds }) => {
+  await signIn(page, owner);
+  await open(page, "/dashboard/payments?offset=25", "Caisse");
+  const from = page.getByLabel("Encaissé du", { exact: true });
+  await expect(from).toBeEnabled();
+  await page.clock.install();
+  const edits = await record(completions, async () => {
+    await page.getByRole("button", { name: "Hier", exact: true }).click();
+    await expect(from).toHaveValue(/^[0-9]{4}-[0-9]{2}-[0-9]{2}$/);
+    const until = page.getByLabel("Au", { exact: true });
+    await expect(until).toHaveValue(await from.inputValue());
+    await until.fill("");
+    await page.getByRole("combobox", { name: "Statut", exact: true }).selectOption("reversed");
+    await from.fill("2026-01-01");
+    await from.fill("2026-01-02");
+    await from.fill("2026-01-03");
+    await expect(page).toHaveURL(url => url.searchParams.get("offset") === "25" && !url.searchParams.has("receivedFrom"));
+    await page.clock.runFor(300);
+    await expect(page).toHaveURL(url => !url.searchParams.has("receivedFrom"));
+    await page.getByRole("button", { name: "Appliquer les filtres" }).click();
+    await expect(page).toHaveURL(url => url.searchParams.get("receivedFrom") === "2026-01-03" && url.searchParams.get("reversal") === "reversed" && !url.searchParams.has("offset"));
+  });
+  expect(edits.filter(({ path }) => path.startsWith(CONTEXT)), "date edits never re-read context").toHaveLength(0);
+  expect(edits.filter(({ method, path }) => method === "GET" && pathOnly(path) === "/payments/ledger-stream"), "three rapid date edits take one ledger read").toHaveLength(1);
+
+  const release = hold(holds, "/payments/ledger-stream");
+  try {
+    await page.locator("#ledger-site").selectOption(site.id);
+    await page.getByRole("button", { name: "Appliquer les filtres" }).click();
+    await page.clock.runFor(150);
+    await expect(page.getByRole("status").filter({ hasText: "Actualisation des paiements…" })).toBeVisible();
+    await expect(page.getByRole("heading", { level: 1, name: "Caisse", exact: true }), "prior content stays visible while the filter read is pending").toBeVisible();
+  } finally {
+    release();
+  }
+  await expect(page).toHaveURL(url => url.searchParams.get("siteId") === site.id && url.searchParams.get("receivedFrom") === "2026-01-03");
+  await expect(page.getByRole("status").filter({ hasText: "Actualisation des paiements…" })).toHaveCount(0);
+  await page.goBack();
+  await expect(page).toHaveURL(url => url.pathname === "/dashboard");
+  await page.goForward();
+  await expect(page).toHaveURL(url => url.pathname === "/dashboard/payments" && url.searchParams.get("siteId") === site.id && url.searchParams.get("receivedFrom") === "2026-01-03");
+  await expect(page.locator("#ledger-site")).toHaveValue(site.id);
+  await expect(from).toHaveValue("2026-01-03");
 });
 
 test("six member filter and paging actions take six business reads and no context read", async ({ page, acceptance, completions }) => {
@@ -194,6 +361,23 @@ test("six member filter and paging actions take six business reads and no contex
   expect(calls.filter(({ method, path }) => method === "GET" && pathOnly(path) === "/members"), "one business read per action").toHaveLength(6);
 });
 
+test("an unavailable member read shows its outage with no secondary context read", async ({ page, completions, faults }) => {
+  await signIn(page, owner);
+  await open(page, "/dashboard/members", "Members");
+  const search = page.getByLabel("Search members", { exact: true });
+  try {
+    const calls = await record(completions, async () => {
+      faults.push({ path: "/members", status: 503 });
+      await search.fill("Outage");
+      await expect(page.getByRole("heading", { level: 1, name: "Members are unavailable" })).toBeVisible();
+    });
+    expect(calls.filter(({ path }) => path.startsWith(CONTEXT)), "an outage never triggers a context read").toHaveLength(0);
+    expect(calls.filter(({ method, path }) => method === "GET" && pathOnly(path) === "/members").map(({ status }) => status)).toEqual([503]);
+  } finally {
+    faults.length = 0;
+  }
+});
+
 test("a member edit is one scoped PATCH with no pre-write read", async ({ page, acceptance, completions }) => {
   const { memberId } = seed(acceptance);
   await signIn(page, owner);
@@ -211,26 +395,584 @@ test("a member edit is one scoped PATCH with no pre-write read", async ({ page, 
   expect(calls.filter(({ method }) => method === "PATCH")).toHaveLength(1);
 });
 
-test("direct login lands on its workspace without a dashboard → start bounce", async ({ page, completions }) => {
+test("direct login lands on its workspace without a dashboard → start bounce", async ({ page, completions, events }) => {
   for (const [fixture, destination] of [
     [JOURNEY_FIXTURES.multiOrganization, "/select-organization"],
     [owner, "/dashboard"],
   ] as const) {
     await page.context().clearCookies();
     const visited: string[] = [];
+    const documents: string[] = [];
     const onNavigated = (frame: Frame) => {
       if (frame === page.mainFrame()) visited.push(new URL(frame.url()).pathname);
     };
+    const onRequest = (request: Request) => {
+      if (request.isNavigationRequest() && request.frame() === page.mainFrame()) documents.push(new URL(request.url()).pathname);
+    };
     page.on("framenavigated", onNavigated);
+    page.on("request", onRequest);
+    await settled(completions);
+    const started = events.length;
     const calls = await record(completions, async () => {
       await page.goto(`${LOCAL_WEB_URL}/login`);
       await page.getByLabel("Email", { exact: true }).fill(fixture.email);
       await page.getByLabel("Password", { exact: true }).fill(FIXTURE_PASSWORD);
       await page.getByRole("button", { name: "Sign in", exact: true }).click();
       await expect(page).toHaveURL((url) => url.pathname === destination && url.searchParams.get("entry") !== "login");
+      if (fixture === owner) {
+        await expect(page).toHaveURL((url) => url.searchParams.get("organization") === owner.organizationId);
+        await expect(page.locator(WIDGETS), "the owner waits for every final overview section").toHaveCount(3, { timeout: 30_000 });
+      }
     });
     page.off("framenavigated", onNavigated);
+    page.off("request", onRequest);
+    const starts = events.slice(started).filter(({ phase }) => phase === "start").map(({ path }) => pathOnly(path));
     expect(visited, `${fixture.email} never passes through /start`).not.toContain("/start");
-    expect(calls.filter(({ path }) => path.startsWith(CONTEXT)).length, `${fixture.email} context reads`).toBeLessThanOrEqual(2);
+    if (fixture === owner) {
+      expect(starts.filter(path => path === CONTEXT), "the owner starts no context read").toHaveLength(0);
+      expect(calls.filter(({ path }) => path.startsWith(CONTEXT)), "the owner completes no context read").toHaveLength(0);
+      expect(starts.filter(path => path === "/dashboard-overview"), "the owner starts one overview").toHaveLength(1);
+      expect(calls.filter(({ path }) => pathOnly(path) === "/dashboard-overview"), "the owner completes one overview").toHaveLength(1);
+      expect(starts.filter(path => path === "/announcements/count"), "the streamed workspace seeds the bell").toHaveLength(0);
+      expect(documents.filter(path => path === "/dashboard"), "URL canonicalization adds no second dashboard navigation").toHaveLength(1);
+      await page.reload();
+      await expect(page).toHaveURL((url) => url.pathname === "/dashboard" && url.searchParams.get("organization") === owner.organizationId);
+      await expect(page.getByRole("heading", { level: 1, name: owner.organizationName! })).toBeVisible();
+    } else {
+      expect(calls.filter(({ path }) => path.startsWith(CONTEXT)).length, `${fixture.email} context reads`).toBeLessThanOrEqual(1);
+    }
+  }
+});
+
+const WIDGETS = "#cash-overview-heading, #expiring-deadlines-heading, #expired-deadlines-heading";
+
+function organizationMissing(page: Page): number {
+  return new URL(page.url()).searchParams.get("organization") === owner.organizationId ? 0 : 1;
+}
+
+function setVisibility(page: Page, value: "visible" | "hidden"): Promise<void> {
+  return page.evaluate(state => {
+    Object.defineProperty(document, "visibilityState", { configurable: true, value: state });
+    document.dispatchEvent(new Event("visibilitychange"));
+  }, value);
+}
+
+async function fillCredentials(page: Page, password: string): Promise<void> {
+  await page.getByLabel("Email", { exact: true }).fill(owner.email);
+  await page.getByLabel("Password", { exact: true }).fill(password);
+}
+
+budgetTest("password login stays inside its staged request budget and a duplicated context read is caught", async ({ page, acceptance, budget: { recorder, report } }) => {
+  await page.goto(`${LOCAL_WEB_URL}/login`);
+  await fillCredentials(page, "incorrect-fixture-password");
+  await recorder.settle();
+  const failure = recorder.mark();
+  await page.getByRole("button", { name: "Sign in", exact: true }).click();
+  await expect(page.locator("#login-error"), "a rejected password reports the sign-in failure").toBeVisible();
+  await recorder.settle();
+  await expect(page).toHaveURL(url => url.pathname === "/login");
+  report.record("login.failure", failure);
+
+  await fillCredentials(page, FIXTURE_PASSWORD);
+  await recorder.settle();
+  const login = recorder.mark();
+  await page.getByRole("button", { name: "Sign in", exact: true }).click();
+  await expect(page.getByRole("heading", { level: 1, name: owner.organizationName! })).toBeVisible({ timeout: 30_000 });
+  const clickToShell = recorder.elapsed(login);
+  const authToShell = recorder.sinceFirst(login, "auth", "POST /auth/v1/token?grant_type=password");
+  await expect(page.locator(WIDGETS), "the owner sees every overview widget").toHaveCount(3, { timeout: 30_000 });
+  const clickToWidgets = recorder.elapsed(login);
+  await recorder.settleLogin();
+  const loginMetrics = { "url.organizationMissing": organizationMissing(page) };
+  report.record("login.owner", login, {
+    ...loginMetrics,
+    "ms.clickToShell": clickToShell,
+    "ms.clickToWidgets": clickToWidgets,
+    ...(authToShell === undefined ? {} : { "ms.authToShell": authToShell }),
+  });
+
+  await budgetTest.step("a deliberately duplicated context read breaks the login budget", async () => {
+    const before = recorder.metrics(login, loginMetrics)["api GET /v1/me/context"] ?? 0;
+    const status = await page.evaluate(async ({ url, token }) => {
+      const response = await fetch(url, { headers: { authorization: `Bearer ${token}` } });
+      await response.arrayBuffer();
+      return response.status;
+    }, { url: `${LOCAL_API_URL}${CONTEXT}`, token: acceptance.auth.tokenFor(owner) });
+    expect(status, "the deliberate duplicate context read is authorized").toBe(200);
+    await recorder.settle();
+    const duplicated = recorder.metrics(login, loginMetrics);
+    expect(duplicated["api GET /v1/me/context"], "the recorder counts the real duplicate context read").toBe(before + 1);
+    for (const stage of [undefined, "target"] as const) {
+      expect(
+        budgetViolations(evaluateBudgets(duplicated, REQUEST_BUDGETS["login.owner"], stage)),
+        `the ${stage ?? "active"} login ceiling matches the measured context reads, so one extra read is rejected`,
+      ).toContainEqual(expect.stringMatching(/^api GET \/v1\/me\/context: /));
+    }
+  });
+  report.assertWithinBudgets();
+});
+
+budgetTest("an idle visible tab, a short return and a long return stay inside their staged request budgets", async ({ page, budget: { recorder, report } }) => {
+  await page.clock.install();
+  await signIn(page, owner);
+  await expect(page.locator(WIDGETS)).toHaveCount(3);
+  await recorder.settleLogin();
+
+  const idle = recorder.mark();
+  for (let minute = 0; minute < 5; minute += 1) {
+    await page.clock.runFor(60_000);
+    await recorder.settle();
+  }
+  report.record("idle.visible", idle);
+
+  const shortReturn = recorder.mark();
+  await setVisibility(page, "hidden");
+  await page.clock.runFor(20_000);
+  await setVisibility(page, "visible");
+  await recorder.settle();
+  await expect(page.getByRole("heading", { level: 1, name: owner.organizationName! })).toBeVisible();
+  report.record("return.short", shortReturn);
+
+  const longReturn = recorder.mark();
+  await setVisibility(page, "hidden");
+  await page.clock.runFor(5 * 60_000);
+  await setVisibility(page, "visible");
+  await recorder.settle();
+  await expect(page.getByRole("heading", { level: 1, name: owner.organizationName! })).toBeVisible();
+  await expect(page.locator(WIDGETS), "the returned dashboard shows every overview widget").toHaveCount(3);
+  await recorder.settle();
+  report.record("return.long", longReturn, { "url.organizationMissing": organizationMissing(page) });
+  report.assertWithinBudgets();
+});
+
+budgetTest("sidebar dashboard entry, two registrations and logout stay inside their staged request budgets", async ({ page, acceptance, budget: { recorder, report } }) => {
+  const stamp = randomUUID().slice(0, 8);
+  const planId = randomUUID();
+  acceptance.harness.adminSql(`
+    INSERT INTO app.membership_plans (id, organization_id, name, duration_months, price, currency, is_active)
+    VALUES ('${planId}', '${owner.organizationId}', 'Budget ${stamp}', 1, 100, 'MAD', true);
+  `);
+  await signIn(page, owner);
+  await open(page, "/dashboard/members", "Members");
+  await recorder.settle();
+
+  const sidebar = recorder.mark();
+  await followNavigation(page, "Dashboard");
+  await expect(page.getByRole("heading", { level: 1, name: owner.organizationName! })).toBeVisible();
+  await expect(page.locator(WIDGETS)).toHaveCount(3);
+  const clickToWidgets = recorder.elapsed(sidebar);
+  await recorder.settle();
+  report.record("entry.sidebar", sidebar, { "url.organizationMissing": organizationMissing(page), "ms.clickToWidgets": clickToWidgets });
+
+  const registration = recorder.mark();
+  await open(page, "/dashboard/members/register", "Register a member & collect cash");
+  for (const lastName of ["First", "Second"]) {
+    if (lastName === "Second") await page.getByRole("button", { name: "Register another member" }).click();
+    await page.getByLabel("Site", { exact: true }).selectOption(site.id);
+    await page.getByLabel("Plan", { exact: true }).selectOption(planId);
+    await page.getByLabel("First name", { exact: true }).fill(`Budget${stamp}`);
+    await page.getByLabel("Last name", { exact: true }).fill(lastName);
+    await page.getByRole("button", { name: "Confirm Cash Received" }).click();
+    await expect(page.getByRole("link", { name: "Open the member record" }), `${lastName} registration is confirmed`).toBeVisible();
+    await recorder.settle();
+  }
+  report.record("registration.twice", registration);
+  expect(acceptance.harness.queryRows(`SELECT id FROM app.customers
+    WHERE organization_id = '${owner.organizationId}' AND first_name = 'Budget${stamp}'`), "each registration creates one distinct member").toHaveLength(2);
+
+  const logout = recorder.mark();
+  await signOut(page);
+  await expect(page).toHaveURL(url => url.pathname === "/");
+  await recorder.settle();
+  report.record("logout", logout);
+  report.assertWithinBudgets();
+});
+
+async function hiddenFor(page: Page, ms: number): Promise<{ stale: string | null; contentShown: boolean }> {
+  await setVisibility(page, "hidden");
+  await page.clock.fastForward(ms);
+  return page.evaluate(() => {
+    Object.defineProperty(document, "visibilityState", { configurable: true, value: "visible" });
+    document.dispatchEvent(new Event("visibilitychange"));
+    const content = document.querySelector("[data-gymtrack-protected-content]");
+    return {
+      stale: document.documentElement.getAttribute("data-gymtrack-session-stale"),
+      contentShown: content instanceof HTMLElement && content.checkVisibility(),
+    };
+  });
+}
+
+function apiStarts(events: ApiEvent[], from: number): string[] {
+  return events.slice(from).filter(({ phase }) => phase === "start").map(({ path }) => pathOnly(path));
+}
+
+test("an unchanged tab return resumes below 60 seconds and rechecks access once from 60 seconds without a reload", async ({ page, completions, events }) => {
+  await page.clock.install();
+  await signIn(page, owner);
+  await page.goto(scoped("/dashboard/members"));
+  const heading = page.getByRole("heading", { level: 1, name: "Members" });
+  await expect(heading).toBeVisible();
+  let documents = 0;
+  const onNavigated = (frame: Frame) => {
+    if (frame === page.mainFrame()) documents++;
+  };
+  page.on("framenavigated", onNavigated);
+  try {
+    for (const [hiddenMs, checks] of [[5_000, 0], [55_000, 0], [60_000, 1], [61_000, 1], [5 * 60_000, 1]] as const) {
+      await settled(completions);
+      const from = events.length;
+      const returned = await hiddenFor(page, hiddenMs);
+      if (checks) expect(returned, `${hiddenMs} ms masks before the check`).toEqual({ stale: "true", contentShown: false });
+      else expect(returned, `${hiddenMs} ms keeps the page`).toEqual({ stale: null, contentShown: true });
+      await expect(heading).toBeVisible();
+      await expect(page.locator("html")).not.toHaveAttribute("data-gymtrack-session-stale", "true");
+      await settled(completions);
+      const starts = apiStarts(events, from);
+      expect(starts.filter(path => path === "/access-check"), `${hiddenMs} ms access checks`).toHaveLength(checks);
+      for (const path of [CONTEXT, "/members", "/dashboard-overview", "/payments/summary"]) {
+        expect(starts.filter(started => started === path), `${hiddenMs} ms never repeats ${path}`).toHaveLength(0);
+      }
+      expect(starts.filter(path => path === "/announcements/count").length, `${hiddenMs} ms reads the count only when its schedule is due`).toBeLessThanOrEqual(1);
+      if (hiddenMs === 5_000) expect(starts, "a brief return without due work makes no request").toEqual([]);
+    }
+  } finally {
+    page.off("framenavigated", onNavigated);
+  }
+  expect(documents, "no return recreates the document").toBe(0);
+});
+
+test("an offline long return stays masked and checks access once when the connection returns", async ({ page, completions, events }) => {
+  await page.clock.install();
+  await signIn(page, owner);
+  await page.goto(scoped("/dashboard/members"));
+  const heading = page.getByRole("heading", { level: 1, name: "Members" });
+  await expect(heading).toBeVisible();
+  await settled(completions);
+  const from = events.length;
+  await page.evaluate(() => Object.defineProperty(navigator, "onLine", { configurable: true, value: false }));
+  expect(await hiddenFor(page, 61_000)).toEqual({ stale: "true", contentShown: false });
+  await expect(page.getByText("Hors connexion. Reconnectez-vous pour vérifier la session.")).toBeVisible();
+  await expect(heading).toBeHidden();
+  await settled(completions);
+  expect(apiStarts(events, from).filter(path => path === "/access-check"), "an offline return never reveals or checks").toHaveLength(0);
+  await page.evaluate(() => {
+    Object.defineProperty(navigator, "onLine", { configurable: true, value: true });
+    window.dispatchEvent(new Event("online"));
+    window.dispatchEvent(new Event("online"));
+  });
+  await expect(heading).toBeVisible();
+  await settled(completions);
+  expect(apiStarts(events, from).filter(path => path === "/access-check"), "repeated online events coalesce into one check").toHaveLength(1);
+});
+
+function announcementVisibility(page: Page, value: "visible" | "hidden"): Promise<void> {
+  return page.evaluate(state => {
+    Object.defineProperty(document, "visibilityState", { configurable: true, value: state });
+    document.dispatchEvent(new Event("visibilitychange"));
+  }, value);
+}
+
+function countStarts(events: ApiEvent[], from: number): number {
+  return events.slice(from).filter(({ phase, path }) => phase === "start" && pathOnly(path) === "/announcements/count").length;
+}
+
+test("important announcements refresh only in the visible tab and return on resume", async ({ page, acceptance, completions, events }) => {
+  await page.clock.install();
+  const title = "Important " + randomUUID();
+  await settled(completions);
+  const start = completions.length;
+  const startedFrom = events.length;
+  const reads = () => completions.slice(start).filter(({ path }) => pathOnly(path) === "/announcements/count").length;
+  const starts = () => countStarts(events, startedFrom);
+  const banner = page.getByRole("region", { name: "Annonce importante" });
+  try {
+    acceptance.harness.adminSql(`INSERT INTO app.announcements(organization_id, created_by, title, body, priority)
+      VALUES ('${owner.organizationId}', '${owner.staffMembershipId}', '${title}', 'Texte complet', 'normal')`);
+    await signIn(page, owner);
+    await expect(page.getByRole("button", { name: "Notifications (1)", exact: true })).toBeVisible();
+    await expect(banner).toHaveCount(0);
+    await settled(completions);
+    expect(starts(), "the first workspace record seeds the badge without a count").toBe(0);
+    acceptance.harness.adminSql(`UPDATE app.announcements SET priority = 'important'
+      WHERE organization_id = '${owner.organizationId}' AND title = '${title}'`);
+    await page.clock.fastForward(61000);
+    await expect(banner).toContainText(title);
+    await banner.getByText("Voir l’annonce").click();
+    await expect(banner.getByText("Texte complet")).toBeVisible();
+    await settled(completions);
+    expect(starts(), "the seeded schedule refreshes once after its interval").toBe(1);
+    expect(reads()).toBe(1);
+    let documents = 0;
+    const onNavigated = (frame: Frame) => {
+      if (frame === page.mainFrame()) documents++;
+    };
+    page.on("framenavigated", onNavigated);
+    await announcementVisibility(page, "hidden");
+    await page.clock.fastForward(125000);
+    await settled(completions);
+    expect(starts(), "a hidden tab starts no count").toBe(1);
+    acceptance.harness.adminSql(`UPDATE app.announcements SET withdrawn_at = now()
+      WHERE organization_id = '${owner.organizationId}' AND title = '${title}'`);
+    const checkedFrom = events.length;
+    await announcementVisibility(page, "visible");
+    await expect(banner).toHaveCount(0);
+    await expect(page.getByRole("button", { name: "Notifications", exact: true })).toBeVisible();
+    await settled(completions);
+    page.off("framenavigated", onNavigated);
+    expect(events.slice(checkedFrom).filter(({ phase, path }) => phase === "start" && pathOnly(path) === "/access-check"), "one access check precedes the resume").toHaveLength(1);
+    expect(starts(), "the resumed bell refreshes its overdue summary once").toBe(2);
+    expect(documents, "the long return keeps the document").toBe(0);
+  } finally {
+    acceptance.harness.adminSql(`DELETE FROM app.announcements WHERE organization_id = '${owner.organizationId}' AND title = '${title}'`);
+  }
+});
+
+test("an important announcement that lapses in a hidden tab stays hidden until one fresh count confirms it", async ({ page, acceptance, completions, events, holds }) => {
+  await page.clock.install();
+  const title = "Expiring " + randomUUID();
+  const banner = page.getByRole("region", { name: "Annonce importante" });
+  try {
+    acceptance.harness.adminSql(`INSERT INTO app.announcements(organization_id, created_by, title, body, priority, expires_at)
+      VALUES ('${owner.organizationId}', '${owner.staffMembershipId}', '${title}', 'Texte expirant', 'important', now() + interval '45 seconds')`);
+    await settled(completions);
+    const startedFrom = events.length;
+    await signIn(page, owner);
+    await expect(banner).toContainText(title);
+    await settled(completions);
+    expect(countStarts(events, startedFrom), "the seed carries the important announcement").toBe(0);
+
+    await announcementVisibility(page, "hidden");
+    acceptance.harness.adminSql(`UPDATE app.announcements SET expires_at = now()
+      WHERE organization_id = '${owner.organizationId}' AND title = '${title}'`);
+    await page.clock.fastForward(50000);
+    await settled(completions);
+    expect(countStarts(events, startedFrom), "the lapsed deadline starts nothing while hidden").toBe(0);
+
+    const release = hold(holds, "/announcements/count");
+    try {
+      await announcementVisibility(page, "visible");
+      await expect.poll(() => countStarts(events, startedFrom)).toBe(1);
+      await expect(banner, "a lapsed message is never shown while its refresh is pending").toHaveCount(0);
+    } finally {
+      release();
+    }
+    await expect(page.getByRole("button", { name: "Notifications", exact: true })).toBeVisible();
+    await expect(banner).toHaveCount(0);
+    await settled(completions);
+    expect(countStarts(events, startedFrom), "the resumed tab refreshes exactly once").toBe(1);
+  } finally {
+    acceptance.harness.adminSql(`DELETE FROM app.announcements WHERE organization_id = '${owner.organizationId}' AND title = '${title}'`);
+  }
+});
+
+test("notification bell reads active announcements once per opening", async ({ page, acceptance, completions }) => {
+  const start = completions.length;
+  const org = owner.organizationId;
+  const stamp = randomUUID();
+  acceptance.harness.adminSql(`
+    INSERT INTO app.announcements(organization_id, created_by, title, body, published_at)
+    SELECT organization_id, id, entries.title, 'Information ' || entries.title, entries.published
+    FROM app.staff_memberships CROSS JOIN (VALUES
+      ('First ${stamp}', now() - interval '1 minute'), ('Second ${stamp}', now())
+    ) AS entries(title, published)
+    WHERE organization_id = '${org}' AND auth_user_id = '${owner.userId}';
+  `);
+  try {
+    await signIn(page, owner);
+    const bell = page.getByRole("button", { name: "Notifications (2)", exact: true });
+    await expect(bell).toBeVisible();
+    await settled(completions);
+    expect(completions.slice(start).filter(({ path }) => pathOnly(path) === "/announcements"), "the badge loads without the full feed").toHaveLength(0);
+    await bell.click();
+    const panel = page.getByRole("dialog", { name: "Notifications" });
+    const titles = panel.locator("summary");
+    await expect(titles.first()).toContainText(`Second ${stamp}`);
+    await titles.first().press("Enter");
+    await expect(panel.getByText(`Information Second ${stamp}`)).toBeVisible();
+    await page.keyboard.press("Escape");
+    await expect(bell).toBeFocused();
+    await bell.click();
+    await expect(titles.first()).toContainText(`Second ${stamp}`);
+    await page.keyboard.press("Escape");
+    await settled(completions);
+    expect(completions.slice(start).filter(({ path }) => pathOnly(path) === "/announcements/count"), "the seeded badge never reads the count").toHaveLength(0);
+    acceptance.harness.adminSql(`UPDATE app.announcements SET withdrawn_at = now() WHERE organization_id = '${org}' AND title IN ('First ${stamp}', 'Second ${stamp}')`);
+    expect(completions.slice(start).filter(({ path }) => pathOnly(path) === "/announcements")).toHaveLength(2);
+    await page.reload();
+    await page.getByRole("button", { name: "Notifications", exact: true }).click();
+    await expect(page.getByText("Aucune annonce active.")).toBeVisible();
+  } finally {
+    acceptance.harness.adminSql(`DELETE FROM app.announcements WHERE organization_id = '${org}' AND title IN ('First ${stamp}', 'Second ${stamp}')`);
+  }
+});
+
+const outageTest = journeyTest.extend<{}, { outage: { pending: boolean } }>({
+  outage: [{ pending: true }, { scope: "worker" }],
+  webApiResponseStatus: [async ({ outage }, use) => {
+    await use(({ path }) => {
+      if (pathOnly(path) !== "/announcements" || !outage.pending) return undefined;
+      outage.pending = false;
+      return 503;
+    });
+  }, { scope: "worker" }],
+});
+
+outageTest("notification bell can retry without blocking the dashboard", async ({ page }) => {
+  await signIn(page, owner);
+  await page.getByRole("button", { name: "Notifications", exact: true }).click();
+  await expect(page.getByText("Notifications indisponibles.")).toBeVisible();
+  await page.getByRole("button", { name: "Réessayer" }).click();
+  await expect(page.getByText("Aucune annonce active.")).toBeVisible();
+});
+
+test("notification bell rejects a delayed response after another tab changes account", async ({ page, context, acceptance }) => {
+  const stamp = randomUUID();
+  const org = owner.organizationId;
+  acceptance.harness.adminSql(`
+    INSERT INTO app.announcements(organization_id, created_by, title, body)
+    SELECT organization_id, id, '${stamp}', 'Private message'
+    FROM app.staff_memberships WHERE organization_id = '${org}' AND auth_user_id = '${owner.userId}';
+  `);
+  const delayed = await context.newPage();
+  let release!: () => void;
+  let captured!: () => void;
+  const hold = new Promise<void>(resolve => { release = resolve; });
+  const ready = new Promise<void>(resolve => { captured = resolve; });
+  try {
+    await signIn(page, owner);
+    const bell = page.getByRole("button", { name: "Notifications (1)", exact: true });
+    await bell.click();
+    await expect(page.getByText(stamp)).toBeVisible();
+    await delayed.route("**/dashboard**", async route => {
+      if (!route.request().headers()["next-action"]) return route.continue();
+      const response = await route.fetch();
+      captured();
+      await hold;
+      await route.fulfill({ response });
+    });
+    await delayed.goto(scoped("/dashboard"));
+    await delayed.getByRole("button", { name: "Notifications (1)", exact: true }).click();
+    await ready;
+    const other = await context.newPage();
+    await other.goto(LOCAL_WEB_URL + "/logout");
+    await other.waitForURL(url => url.pathname === "/");
+    await signIn(other, JOURNEY_FIXTURES.manager);
+    const completed = delayed.waitForResponse(response => Boolean(response.request().headers()["next-action"]));
+    release();
+    await completed;
+    await delayed.bringToFront();
+    await test.step("reject the previous session feed", async () => {
+      await expect(delayed.getByRole("button", { name: /^Notifications/ }), "previous session bell must disappear").toHaveCount(0);
+      await page.bringToFront();
+      await expect(page.getByText(stamp)).toHaveCount(0);
+      await expect(bell).toHaveCount(0);
+    });
+  } finally {
+    release();
+    acceptance.harness.adminSql(`DELETE FROM app.announcements WHERE organization_id = '${org}' AND title = '${stamp}'`);
+  }
+});
+
+const publicationTest = journeyTest.extend<{}, { publication: { pending: boolean } }>({
+  publication: [{ pending: true }, { scope: "worker" }],
+  webApiResponseStatus: [async ({ publication }, use) => {
+    await use(({ method, path }) => {
+      if (!publication.pending || method !== "POST" || path !== "/announcements") return undefined;
+      publication.pending = false;
+      return 503;
+    });
+  }, { scope: "worker" }],
+});
+
+publicationTest("owner publishes an announcement for staff and preserves withdrawn history", async ({ page, browser, acceptance }) => {
+  const title = "Horaires " + randomUUID();
+  const message = "Ouverture à 9 h demain.";
+  const staff = await browser.newPage({ baseURL: LOCAL_WEB_URL });
+  const path = scoped("/dashboard/announcements");
+  try {
+    await signIn(page, owner);
+    await page.goto(path);
+    await page.getByLabel("Titre", { exact: true }).fill(title);
+    const preview = page.getByRole("button", { name: "Aperçu" });
+    await expect(preview).toBeDisabled();
+    await page.getByRole("textbox", { name: "Message", exact: true }).fill(message);
+    await preview.click();
+    const dialog = page.getByRole("dialog");
+    await expect(dialog).toContainText("Tous mes sites");
+    await dialog.getByRole("button", { name: "Annuler" }).click();
+    await page.getByRole("radio", { name: "Choisir un ou plusieurs sites" }).check();
+    await expect(preview).toBeDisabled();
+    await expect(page.getByRole("checkbox", { name: JOURNEY_SITES.foreign.name })).toHaveCount(0);
+    await page.getByRole("checkbox", { name: site.name }).check();
+    await expect(page.getByRole("radio", { name: "Normale" })).toBeChecked();
+    await page.getByRole("radio", { name: "Importante" }).check();
+    await page.getByLabel(/Expiration facultative/).fill("2099-01-10T12:00");
+    await preview.click();
+    await expect(dialog).toContainText(site.name);
+    await expect(dialog).not.toContainText(JOURNEY_SITES.secondary.name);
+    await expect(dialog).toContainText("12:00");
+    await expect(dialog).toContainText("Importante");
+    await dialog.getByRole("button", { name: "Publier" }).click();
+    await expect(dialog.getByRole("alert")).toContainText("Opération non confirmée");
+    await dialog.getByRole("button", { name: "Annuler" }).click();
+    await expect(page.getByLabel("Titre", { exact: true })).toHaveValue(title);
+    await expect(page.getByRole("textbox", { name: "Message", exact: true })).toHaveValue(message);
+    await preview.click();
+    await dialog.getByRole("button", { name: "Publier" }).click();
+    const history = page.getByRole("region", { name: "Historique des annonces" });
+    await expect(history.getByText(title)).toBeVisible();
+    await publicationTest.step("Verify Casablanca expiry", async () => {
+      const [saved] = acceptance.harness.queryRows(`SELECT expires_at AS expiry FROM app.announcements
+        WHERE organization_id = '${owner.organizationId}' AND title = '${title}'`);
+      const localTime = new Intl.DateTimeFormat("sv-SE", {
+        timeZone: "Africa/Casablanca", year: "numeric", month: "2-digit", day: "2-digit", hour: "2-digit", minute: "2-digit",
+      });
+      expect(localTime.format(new Date(String(saved?.expiry))), "saved Casablanca expiry matches preview").toBe("2099-01-10 12:00");
+    });
+    await expect(history.getByText(site.name, { exact: false })).toBeVisible();
+    await expect(page.getByLabel("Titre", { exact: true })).toHaveValue("");
+    await expect(page.getByRole("textbox", { name: "Message", exact: true })).toHaveValue("");
+    await expect(page.getByRole("button", { name: "Notifications (1)", exact: true })).toBeVisible();
+    const draftTitle = "Brouillon " + randomUUID();
+    const draftMessage = "Brouillon conservé pendant le retrait.";
+    await page.getByLabel("Titre", { exact: true }).fill(draftTitle);
+    await page.getByRole("textbox", { name: "Message", exact: true }).fill(draftMessage);
+    await signIn(staff, JOURNEY_FIXTURES.manager);
+    await staff.getByRole("button", { name: "Notifications (1)", exact: true }).click();
+    await expect(staff.getByRole("region", { name: "Annonce importante" })).toContainText(title);
+    await staff.getByRole("dialog", { name: "Notifications" }).getByText(title).click();
+    await expect(staff.getByRole("dialog", { name: "Notifications" }).getByText(message)).toBeVisible();
+    await staff.keyboard.press("Escape");
+    const moveManager = (siteId: string) => acceptance.harness.adminSql(
+      `UPDATE app.site_assignments SET site_id = '${siteId}' WHERE staff_membership_id = '${JOURNEY_FIXTURES.manager.staffMembershipId}' AND revoked_at IS NULL`,
+    );
+    try {
+      moveManager(JOURNEY_SITES.secondary.id);
+      await staff.getByRole("button", { name: /^Notifications/ }).click();
+      await expect(staff.getByText("Aucune annonce active.")).toBeVisible();
+      await expect(staff.getByText(title)).toHaveCount(0);
+      await expect(staff.getByRole("region", { name: "Annonce importante" })).toHaveCount(0);
+      await expect(staff.getByRole("button", { name: "Notifications", exact: true })).toBeVisible();
+    } finally {
+      moveManager(site.id);
+    }
+    await staff.goto(path);
+    await expect(staff.getByText("Cette page est réservée au propriétaire.")).toBeVisible();
+    await history.getByRole("button", { name: "Retirer", exact: true }).click();
+    await dialog.getByRole("button", { name: "Confirmer le retrait" }).click();
+    await expect(history.getByText(/Retirée le/)).toBeVisible();
+    await expect(history.getByText(title)).toBeVisible();
+    await expect(page).toHaveURL(path);
+    await expect(page.getByLabel("Titre", { exact: true })).toHaveValue(draftTitle);
+    await expect(page.getByRole("textbox", { name: "Message", exact: true })).toHaveValue(draftMessage);
+    await expect(page.getByRole("button", { name: "Notifications", exact: true })).toBeVisible();
+    await staff.goto(scoped("/dashboard"));
+    await staff.getByRole("button", { name: "Notifications", exact: true }).click();
+    await expect(staff.getByText("Aucune annonce active.")).toBeVisible();
+  } finally {
+    await staff.close();
+    acceptance.harness.adminSql(`DELETE FROM app.announcement_sites WHERE announcement_id IN
+      (SELECT id FROM app.announcements WHERE organization_id = '${owner.organizationId}' AND title = '${title}');
+      DELETE FROM app.announcements WHERE organization_id = '${owner.organizationId}' AND title = '${title}'`);
   }
 });

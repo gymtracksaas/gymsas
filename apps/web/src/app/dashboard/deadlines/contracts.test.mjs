@@ -1,7 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 
-import { canCollectCash, canReadCashReceipts, canReadCashSummary, canRegisterAndCollect, canRenewWithCollect, canReverseCash, canViewDeadlines, cashSetupNeeded, deadlinePage, PLAN_UNKNOWN_LABEL } from "./contracts.ts";
+import { canCollectCash, canReadCashReceipts, canReadCashSummary, canRegisterAndCollect, canRenewWithCollect, canReverseCash, canViewDeadlines, cashSetupNeeded, deadlinePage, membershipPeriodsPage, PLAN_UNKNOWN_LABEL } from "./contracts.ts";
 
 const id = (n) => `00000000-0000-4000-8000-${String(n).padStart(12, "0")}`;
 
@@ -167,4 +167,15 @@ test("a row without plans.read keeps its plan empty instead of rejecting the pag
     }],
     hasMore: false,
   }), "a non-string plan is still invalid");
+});
+
+test("membership period page keeps the membership's collectable periods and drops cancelled ones", () => {
+  const read = membershipPeriodsPage(id(5));
+  const period = (n, state, membershipId = id(5)) => ({ id: id(n), membershipId, dueDate: "2026-12-14", state, priceMinor: "25000" });
+  assert.deepEqual(read({ items: [period(6, "unpaid"), period(7, "cancelled"), period(8, "overdue")], hasMore: false }), [
+    { id: id(6), dueDate: "2026-12-14", paymentState: "unpaid" },
+    { id: id(8), dueDate: "2026-12-14", paymentState: "overdue" },
+  ]);
+  assert.throws(() => read({ items: [period(9, "unpaid", id(10))] }), "a period of another membership is rejected");
+  assert.throws(() => read({ items: [period(9, "review")] }), "an unknown period state is rejected");
 });

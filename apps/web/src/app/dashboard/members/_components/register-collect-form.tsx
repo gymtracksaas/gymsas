@@ -3,43 +3,110 @@
 import { operationalFieldClass } from "@/components/ui/field";
 import { Button } from "@/components/ui/button";
 import { NativeSelect } from "@/components/ui/select";
-import { useActionState, useEffect, useRef, useState, useTransition } from "react";
+import { startTransition, useActionState, useEffect, useEffectEvent, useMemo, useRef, useState, useSyncExternalStore, useTransition, type FormEvent } from "react";
 import Link from "next/link";
 
 import { FORM_SUBMIT_CLASS } from "@/components/actions";
-import { registerAndCollectAction, type RegisterCollectFormState } from "../actions";
+import { lookupRegistrationReceiptAction, registerAndCollectAction, type RegisterCollectFormState } from "../actions";
+import { currentSessionRevision } from "@/lib/auth/session-revision";
+import { markDashboardDataChanged } from "@/lib/view-data/route-freshness";
+import { acknowledgeRegistrationAttempt, clearRejectedRegistrationAttempt, readRegistrationAttempt, saveRegistrationAttempt } from "../register-attempt";
 import { memberDetailHref, memberListHref } from "../contracts";
-import { cashCodeSetupResolved, registerPinRequired, replayableRegistration, retryBlocked } from "../register-contract";
+import { authorizedChoice, cashCodeSetupResolved, registerPinRequired, replayableRegistration, retryBlocked } from "../register-contract";
 import { cashCodeCopy } from "../../deadlines/cash-code-copy";
 import { CodeButton } from "../../deadlines/checkout-triggers";
 import { useCheckoutWorkspace } from "../../deadlines/checkout-workspace";
 import { MOROCCO_TIME_ZONE } from "@/lib/format";
 import { membershipWindow, siteToday } from "../../deadlines/receipt";
 import { ReceiptSummaryCard } from "../../deadlines/receipt-summary";
+import type { ReceiptSummary } from "../../deadlines/receipt";
 
 const LABEL = "block text-sm font-medium text-foreground";
 const HINT = "mt-1 text-sm text-muted-foreground";
 
 export type RegisterSite = { id: string; name: string; timezone: string };
 export type RegisterPlan = { id: string; name: string; price: string; durationMonths: number };
+export type RegisterAnotherStatus = "idle" | "loading" | "failed" | "denied";
+
+const subscribeHydration = () => () => {};
 
 export function RegisterCollectForm({
+  attemptScope,
   organizationId,
   sites,
   plans,
   cashPinRequired,
   hasCashPin,
+  anotherStatus,
+  restarted,
+  onReceipt,
+  onRegisterAnother,
 }: {
+  attemptScope: string;
   organizationId: string;
   sites: RegisterSite[];
   plans: RegisterPlan[];
   cashPinRequired: boolean;
   hasCashPin: boolean;
+  anotherStatus: RegisterAnotherStatus;
+  restarted: boolean;
+  onReceipt: (receipt: ReceiptSummary) => void;
+  onRegisterAnother: () => void;
 }) {
-  const [state, formAction, pending] = useActionState<RegisterCollectFormState, FormData>(registerAndCollectAction, { message: null });
-  const [attemptKey] = useState(() => crypto.randomUUID());
+  const [freshKey] = useState(() => crypto.randomUUID());
+  const [storageFault, setStorageFault] = useState(false);
+  const [acknowledgementFailed, setAcknowledgementFailed] = useState(false);
+  const inFlight = useRef(false);
+  const submittedKey = useRef<string | null>(null);
+  const hydrated = useSyncExternalStore(subscribeHydration, () => true, () => false);
+  const recoveryKey = useMemo(() => {
+    if (!hydrated) return undefined;
+    try {
+      return readRegistrationAttempt(window.sessionStorage, attemptScope);
+    } catch {
+      return undefined;
+    }
+  }, [hydrated, attemptScope]);
+  const recovery = { ready: hydrated, key: recoveryKey };
+  const attemptKey = recovery.key ?? freshKey;
+  function clearConfirmedAttempt(key: string) {
+    try {
+      const storage = window.sessionStorage;
+      if (readRegistrationAttempt(storage, attemptScope) === null ||
+        acknowledgeRegistrationAttempt(storage, attemptScope, key)) return;
+    } catch {
+    }
+    setAcknowledgementFailed(true);
+  }
+  const [state, formAction, pending] = useActionState<RegisterCollectFormState, FormData>(async (previous, data) => {
+    const next = await registerAndCollectAction(previous, data);
+    const dataKey = data.get("idempotencyKey");
+    const key = typeof dataKey === "string" && dataKey ? dataKey : submittedKey.current ?? attemptKey;
+    if (next.receipt) {
+      clearConfirmedAttempt(key);
+      markDashboardDataChanged({ sessionRevision: currentSessionRevision(), organizationId });
+    }
+    return next;
+  }, { message: null });
+  const [uncertainKey, setUncertainKey] = useState<string>();
+  if (state.outcomeUnknown && uncertainKey !== attemptKey) setUncertainKey(attemptKey);
+  const recovering = typeof recovery.key === "string" || uncertainKey === attemptKey || state.outcomeUnknown === true;
+  const storageReady = recovery.ready && recovery.key !== undefined && !storageFault;
+
+  useEffect(() => {
+    inFlight.current = false;
+    if (!state.message || state.receipt || state.outcomeUnknown) return;
+    try {
+      clearRejectedRegistrationAttempt(window.sessionStorage, attemptScope, submittedKey.current ?? attemptKey, {
+        priorOutcomeUnknown: recovering,
+      });
+    } catch {
+    }
+  }, [state, attemptScope, attemptKey, recovering]);
   const [attempt, setAttempt] = useState<FormData | null>(null);
   const [retryPending, startRetry] = useTransition();
+  const [lookupPending, startLookup] = useTransition();
+  const [lookup, setLookup] = useState<{ key: string; result: Awaited<ReturnType<typeof lookupRegistrationReceiptAction>> }>();
 
   const [draft, setDraft] = useState(() => ({
     siteId: sites.length === 1 ? sites[0]?.id ?? "" : "",
@@ -57,7 +124,9 @@ export function RegisterCollectForm({
     setDraft((current) => ({ ...current, siteId: event.target.value, startDate: siteToday(site?.timezone ?? "") }));
   };
 
-  const plan = plans.find((item) => item.id === draft.planId);
+  const siteId = authorizedChoice(draft.siteId, sites);
+  const planId = authorizedChoice(draft.planId, plans);
+  const plan = plans.find((item) => item.id === planId);
   const free = plan?.price === "0.00";
   const preview = plan && draft.startDate ? membershipWindow(draft.startDate, plan.durationMonths) : null;
   const workspace = useCheckoutWorkspace();
@@ -98,41 +167,134 @@ export function RegisterCollectForm({
     if (activeRecovery === "invalid" || setupResolved) pinRef.current?.focus();
   }, [activeRecovery, setupResolved]);
   const retryDisabled = retryBlocked({ pending, retryPending, attemptCaptured: attempt !== null });
-  const done = Boolean(state.receipt);
-  const unresolved = Boolean(state.outcomeUnknown);
-  const memberId = state.memberId;
+  const lookupResult = lookup?.key === attemptKey ? lookup.result : undefined;
+  const receipt = state.receipt ?? (lookupResult?.status === "found" ? lookupResult.receipt : undefined);
+  const done = Boolean(receipt);
+  const unresolved = !done && Boolean(state.outcomeUnknown);
+  const memberId = receipt?.member.id;
+  useEffect(() => {
+    if (restarted) document.getElementById(sites.length === 1 ? "register-firstName" : "register-site")?.focus();
+  }, [restarted, sites.length]);
+  const reportReceipt = useEffectEvent(onReceipt);
+  useEffect(() => {
+    if (receipt) reportReceipt(receipt);
+  }, [receipt]);
+
+  function acknowledgeReceipt(): boolean {
+    try {
+      const key = submittedKey.current ?? attemptKey;
+      if (readRegistrationAttempt(window.sessionStorage, attemptScope) === null ||
+        acknowledgeRegistrationAttempt(window.sessionStorage, attemptScope, key)) return true;
+    } catch {
+    }
+    setAcknowledgementFailed(true);
+    return false;
+  }
+
+  function checkPreviousRegistration() {
+    if (done || pending || retryPending || lookupPending || inFlight.current) return;
+    inFlight.current = true;
+    startLookup(async () => {
+      try {
+        const result = await lookupRegistrationReceiptAction(organizationId, attemptKey);
+        if (result.status === "found") {
+          clearConfirmedAttempt(attemptKey);
+          markDashboardDataChanged({ sessionRevision: currentSessionRevision(), organizationId });
+        }
+        setLookup({ key: attemptKey, result });
+      } catch {
+        setLookup({ key: attemptKey, result: { status: "unavailable" } });
+      } finally {
+        inFlight.current = false;
+      }
+    });
+  }
+
+  function claimAttempt(key = attemptKey) {
+    if (!storageReady || inFlight.current) return false;
+    inFlight.current = true;
+    try {
+      if (saveRegistrationAttempt(window.sessionStorage, attemptScope, key)) return true;
+    } catch {
+    }
+    inFlight.current = false;
+    setStorageFault(true);
+    return false;
+  }
+
+  const submit = (event: FormEvent<HTMLFormElement>) => {
+    event.preventDefault();
+    if (pending || retryPending || lookupPending || unresolved || done || !claimAttempt(attemptKey)) return;
+    const data = new FormData(event.currentTarget);
+    data.set("idempotencyKey", attemptKey);
+    submittedKey.current = attemptKey;
+    if (pinRef.current) pinRef.current.value = "";
+    submittedAt.current = performance.now();
+    setAttempt(replayableRegistration(data));
+    startTransition(() => formAction(data));
+  };
 
   return (
     <form
-      action={(data: FormData) => {
-        submittedAt.current = performance.now();
-        setAttempt(replayableRegistration(data));
-        formAction(data);
-      }}
-      aria-busy={pending || retryPending}
+      method="post"
+      onSubmit={submit}
+      aria-busy={pending || retryPending || lookupPending}
       className="space-y-5"
     >
       <input name="organizationId" type="hidden" value={organizationId} />
-      <input name="idempotencyKey" type="hidden" value={attemptKey} />
+      <input name="idempotencyKey" type="hidden" value={hydrated && recovery.ready ? attemptKey : ""} />
+      {recovering && !done ? (
+        <p className="rounded-lg border border-warning-border bg-warning/50 px-4 py-3 text-sm text-warning-foreground" role="status">
+          A previous registration still needs confirmation. Re-enter the same details and enter your cash code again to recover that attempt. Do not collect cash again.
+        </p>
+      ) : null}
+      {(storageFault || (recovery.ready && recovery.key === undefined)) && !done ? (
+        <p className="rounded-lg border border-danger-border bg-danger/50 px-4 py-3 text-sm text-danger-foreground" role="alert">
+          Registration is paused because this browser cannot protect your retry. Reload with session storage enabled. If a collection was already submitted, check the member record before collecting again.
+        </p>
+      ) : null}
       {unresolved ? (
         <p aria-live="polite" className="rounded-lg border border-warning-border bg-warning/50 px-4 py-3 text-sm text-warning-foreground" role="status">
           {state.message}
         </p>
       ) : null}
-      {done && state.receipt ? <ReceiptSummaryCard className="w-full" locale="en" receipt={state.receipt} timeZone={sites.find(site => site.id === state.receipt?.site.id)?.timezone ?? MOROCCO_TIME_ZONE} /> : null}
+      {!done && recovering ? (
+        <div className="space-y-2">
+          <Button disabled={pending || retryPending || lookupPending} onClick={checkPreviousRegistration} type="button">
+            {lookupPending ? "Checking…" : "Check previous registration"}
+          </Button>
+          {lookupResult?.status === "unconfirmed" ? <p role="status">No receipt is confirmed yet. Do not collect cash again while this attempt is unconfirmed.</p> : null}
+          {lookupResult?.status === "unavailable" ? <p role="alert">The receipt could not be checked. Nothing was cleared. Try again.</p> : null}
+        </div>
+      ) : null}
+      {receipt ? <ReceiptSummaryCard className="w-full" locale="en" receipt={receipt} timeZone={sites.find(site => site.id === receipt.site.id)?.timezone ?? MOROCCO_TIME_ZONE} /> : null}
       {done && memberId ? (
         <Link
           className="inline-flex min-h-11 items-center text-sm font-semibold text-primary transition-colors hover:text-success-foreground focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-background focus-visible:outline-none"
           href={memberDetailHref(memberId, organizationId)}
+          onClick={(event) => {
+            if (event.button !== 0 || event.metaKey || event.ctrlKey || event.altKey || event.shiftKey) return;
+            if (!acknowledgeReceipt()) event.preventDefault();
+          }}
           prefetch={false}
         >
           Open the member record
         </Link>
       ) : null}
-      <fieldset className="space-y-5 disabled:opacity-70" disabled={pending || unresolved || done}>
+      {done ? (
+        <div className="space-y-2">
+          <Button disabled={anotherStatus === "loading"} onClick={() => { if (acknowledgeReceipt()) onRegisterAnother(); }} type="button" variant="outline">
+            {anotherStatus === "loading" ? "Preparing…" : "Register another member"}
+          </Button>
+          {anotherStatus === "failed" ? <p role="alert">The plan options could not be refreshed. Try again.</p> : null}
+          {anotherStatus === "denied" ? <p role="alert">Your access no longer allows registration. Reload the page.</p> : null}
+        </div>
+      ) : null}
+      {acknowledgementFailed ? <p role="alert">The receipt is confirmed, but the local retry could not be cleared. Try again.</p> : null}
+      <fieldset className="space-y-5 disabled:opacity-70" disabled={pending || lookupPending || unresolved || done}>
         <div>
           <label className={LABEL} htmlFor="register-site">Site</label>
-          <NativeSelect className={`mt-1.5 ${operationalFieldClass}`} id="register-site" name="siteId" onChange={updateSite} required value={draft.siteId}>
+          <NativeSelect className={`mt-1.5 ${operationalFieldClass}`} id="register-site" name="siteId" onChange={updateSite} required value={siteId}>
             <option disabled value="">Choose an authorized site</option>
             {sites.map((site) => <option key={site.id} value={site.id}>{site.name}</option>)}
           </NativeSelect>
@@ -158,7 +320,7 @@ export function RegisterCollectForm({
         </div>
         <div>
           <label className={LABEL} htmlFor="register-plan">Plan</label>
-          <NativeSelect className={`mt-1.5 ${operationalFieldClass}`} id="register-plan" name="planId" onChange={update("planId")} required value={draft.planId}>
+          <NativeSelect className={`mt-1.5 ${operationalFieldClass}`} id="register-plan" name="planId" onChange={update("planId")} required value={planId}>
             <option disabled value="">Choose a plan</option>
             {plans.map((item) => <option key={item.id} value={item.id}>{item.name} · {item.price} MAD</option>)}
           </NativeSelect>
@@ -186,19 +348,23 @@ export function RegisterCollectForm({
             <input aria-describedby="register-pin-hint" autoComplete="off" className={`mt-1.5 ${operationalFieldClass}`} id="register-pin" inputMode="numeric" maxLength={4} minLength={4} name="pin" pattern="[0-9]{4}" ref={pinRef} required type="password" />
           </div>
         ) : null}
-        {state.message && !unresolved && !setupResolved ? (
+        {state.message && !done && !unresolved && !setupResolved ? (
           <p aria-live="polite" className="rounded-lg border border-danger-border bg-danger/50 px-4 py-3 text-sm text-danger-foreground" role="alert">{state.message}</p>
         ) : null}
         {!done && (
-          <Button variant="unstyled" className={FORM_SUBMIT_CLASS} disabled={pending || unresolved} type="submit">
-            {pending ? "Saving…" : free ? "Confirm Free Membership" : "Confirm Cash Received"}
+          <Button variant="unstyled" className={FORM_SUBMIT_CLASS} disabled={!hydrated || !storageReady || pending || lookupPending || unresolved} type="submit">
+            {pending ? "Saving…" : recovering ? "Recover previous registration" : free ? "Confirm Free Membership" : "Confirm Cash Received"}
           </Button>
         )}
       </fieldset>
       {unresolved && attempt ? (
         <div className="flex flex-wrap gap-3">
-          <Button variant="unstyled" className={FORM_SUBMIT_CLASS} disabled={retryDisabled} onClick={() => {
-            if (retryDisabled) return;
+          <Button variant="unstyled" className={FORM_SUBMIT_CLASS} disabled={retryDisabled || lookupPending || !storageReady} onClick={() => {
+            const dataKey = attempt.get("idempotencyKey");
+            const retryKey = typeof dataKey === "string" && dataKey ? dataKey : submittedKey.current ?? attemptKey;
+            if (retryDisabled || lookupPending || !claimAttempt(retryKey)) return;
+            attempt.set("idempotencyKey", retryKey);
+            submittedKey.current = retryKey;
             submittedAt.current = performance.now();
             startRetry(() => formAction(attempt));
           }} type="button">Retry the same collection</Button>

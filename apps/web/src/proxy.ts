@@ -4,6 +4,7 @@ import type { NextRequest } from "next/server";
 
 import { decideProxyRoute } from "@/lib/auth/proxy-routing";
 import { buildSessionRedirect } from "@/lib/auth/proxy-response";
+import { coalescedJwksFetch } from "@/lib/supabase/jwks-fetch";
 
 // Next 16 Proxy convention (renamed from Middleware): refreshes the Supabase
 // session cookies on matching requests and enforces optimistic route guards.
@@ -45,6 +46,7 @@ export default async function proxy(request: NextRequest) {
   }
 
   const supabase = createServerClient(url, publishableKey, {
+    global: { fetch: coalescedJwksFetch },
     cookies: {
       getAll() {
         return request.cookies.getAll();

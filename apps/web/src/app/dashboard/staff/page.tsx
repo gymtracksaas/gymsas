@@ -2,28 +2,24 @@ import { Pagination } from "@/components/pagination";
 import { workspaceLinkClass } from "@/components/ui/link-styles";
 import Link from "next/link";
 import { randomUUID } from "node:crypto";
-import { Suspense } from "react";
+import { cookies } from "next/headers";
 
 import { EmptyState } from "@/components/empty-state";
 import { PageHeader } from "@/components/page-header";
 import { Card } from "@/components/ui/card";
-import { createCustomerApiRequester, type CustomerApiRequester } from "@/lib/api/customer-api";
-import type { MeContextOrganization } from "@/lib/api/me-context";
+import { createCustomerApiRequester } from "@/lib/api/customer-api";
+import { SESSION_REVISION_COOKIE } from "@/lib/auth/session-revision";
 import { StaffFailure } from "./_components/staff-state";
 import { CreateStaffForm } from "./_components/create-staff-form";
 import { createStaffAction } from "./actions";
 import { CashPinToggle } from "../payments/pin-controls";
 import { staffDisplayLabel, staffPageResponseValidator, staffStateLabel, type StaffPage } from "./contracts";
 import { selectedOrganization } from "@/app/dashboard/_lib/selected-organization";
-import { staffRolePageResponseValidator, type StaffRolePage } from "../roles/contracts";
 import { WorkspaceShell } from "../_components/workspace-shell";
 
 export const dynamic = "force-dynamic";
 const LIMIT = 25;
 const MAX_OFFSET = 100_000;
-
-const INLINE_LINK_CLASS =
-  "font-medium text-primary underline decoration-primary/60 underline-offset-2 transition-colors hover:text-success-foreground focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none";
 
 interface SearchParams {
   organization?: string | string[];
@@ -53,7 +49,7 @@ export default async function StaffPage({ searchParams }: { searchParams: Promis
 
   const readOnly = result.organization.status !== "active";
   const isOwner = result.organization.role === "owner";
-  const roles = isOwner && !readOnly ? loadRoleOptions(request, result.organizationId) : null;
+  const sessionRevision = isOwner && !readOnly ? (await cookies()).get(SESSION_REVISION_COOKIE)?.value ?? null : null;
   const next = result.data.hasMore && offset <= MAX_OFFSET - LIMIT
     ? `/dashboard/staff?organization=${encodeURIComponent(result.organizationId)}&offset=${offset + LIMIT}`
     : null;
@@ -78,9 +74,7 @@ export default async function StaffPage({ searchParams }: { searchParams: Promis
           <section aria-labelledby="create-staff-title" className="flex flex-col gap-3">
             <h2 className="text-lg font-semibold" id="create-staff-title">Create staff account</h2>
             <p className="text-sm leading-relaxed text-muted-foreground">Choose Caissier or an existing custom role. A staff member must change their temporary password within 72 hours. Owners cannot resend credentials themselves.</p>
-            <Suspense fallback={<p className="text-sm text-muted-foreground" role="status">Loading custom roles…</p>}>
-              {roles ? <CreateStaffRoleOptions organization={result.organization} options={roles} /> : null}
-            </Suspense>
+            <CreateStaffForm action={createStaffAction} idempotencyKey={randomUUID()} key={result.organizationId} organizationId={result.organization.id} sessionRevision={sessionRevision} sites={result.organization.sites} />
           </section>
         </Card>
       ) : null}
@@ -133,27 +127,3 @@ export default async function StaffPage({ searchParams }: { searchParams: Promis
   );
 }
 
-
-function loadRoleOptions(request: CustomerApiRequester, organizationId: string) {
-  return request<StaffRolePage>({
-    path: "/staff-roles?limit=100&offset=0",
-    organizationId,
-    validateResponse: staffRolePageResponseValidator(organizationId.toLowerCase(), 100, 0),
-    authorizeOrganization: (selected) => selected.role === "owner" && selected.status === "active",
-  });
-}
-
-async function CreateStaffRoleOptions({ organization, options }: {
-  organization: MeContextOrganization;
-  options: ReturnType<typeof loadRoleOptions>;
-}) {
-  const roles = await options;
-  if (!roles?.ok) {
-    return <p className="text-sm text-warning-foreground" role="status">Custom roles are unavailable right now; retry loading Staff to create an account.</p>;
-  }
-  const { cashierPreset } = roles.data.catalog;
-  if (roles.data.items.length === 0 && !cashierPreset) {
-    return <p className="text-sm text-muted-foreground">Create a custom role first in <Link className={INLINE_LINK_CLASS} href={`/dashboard/roles?organization=${encodeURIComponent(organization.id)}`} prefetch={false}>Roles</Link>.</p>;
-  }
-  return <CreateStaffForm action={createStaffAction} organizationId={organization.id} sites={organization.sites} catalog={roles.data.catalog} roles={roles.data.items} idempotencyKey={randomUUID()} />;
-}

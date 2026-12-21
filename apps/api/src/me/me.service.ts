@@ -1,10 +1,12 @@
 import { Injectable } from '@nestjs/common';
 import { sql } from 'drizzle-orm';
 
+import { membershipAnnouncementSummary } from '../announcements/announcement-summary.js';
 import { isGrantablePermissionKey } from '../authorization/permission-catalog.js';
 import { RbacRolloutState } from '../authorization/rbac-rollout.js';
 import type { AuthenticatedUser } from '../auth/auth-user.js';
 import { CredentialGateService } from '../auth/credential-gate.service.js';
+import type { IdentityReadBudget } from '../database/database.service.js';
 import { platformAdminEligibility } from '../platform-admin/platform-admin.service.js';
 import { runObservedDatabaseTransaction } from '../telemetry/telemetry.database.js';
 import type {
@@ -27,7 +29,7 @@ export class MeService {
     private readonly rbacRollout: RbacRolloutState = RbacRolloutState.disabled(),
   ) {}
 
-  async getContext(user: AuthenticatedUser): Promise<MeContextResponse> {
+  async getContext(user: AuthenticatedUser, budget?: IdentityReadBudget): Promise<MeContextResponse> {
     return this.credentialGate.withAllowedIdentityRead(user, async (tx) => {
       const [row] = await runObservedDatabaseTransaction('me_context', () =>
         tx.execute<ContextRow>(sql`
@@ -42,7 +44,7 @@ export class MeService {
         organizations: contextOrganizations(row.memberships, this.rbacRollout),
         platformAdmin: row.platformAdmin === true,
       };
-    });
+    }, budget);
   }
 }
 
@@ -56,9 +58,12 @@ export function membershipProjection(
   authUserId: string,
   rollout: RbacRolloutState,
   organizationId?: string,
+  withAnnouncementSummary = false,
 ) {
   return sql`COALESCE((
-              SELECT jsonb_agg(jsonb_build_object(
+              SELECT jsonb_agg(jsonb_build_object(${withAnnouncementSummary
+                ? sql`'announcementSummary', ${membershipAnnouncementSummary()},`
+                : sql``}
                 'id', o.id, 'name', o.name, 'status', o.status, 'role', m.role,
                 'customRoleId', m.custom_role_id, 'customRoleName', r.name,
                 'permissions', ARRAY(
@@ -99,10 +104,8 @@ export function membershipProjection(
             ), '[]'::jsonb)`;
 }
 
-export function visibleMembershipCount(authUserId: string, rollout: RbacRolloutState) {
-  return sql`(
-              SELECT count(*)::int
-              FROM app.staff_memberships AS m
+function visibleMemberships(authUserId: string, rollout: RbacRolloutState) {
+  return sql`FROM app.staff_memberships AS m
               JOIN app.organizations AS o ON o.id = m.organization_id
               LEFT JOIN app.staff_roles AS r ON r.id = m.custom_role_id
               WHERE m.auth_user_id = ${authUserId} AND m.revoked_at IS NULL
@@ -110,8 +113,19 @@ export function visibleMembershipCount(authUserId: string, rollout: RbacRolloutS
                 AND (m.role IN ('owner', 'manager') OR (
                   m.custom_role_id IS NOT NULL AND r.name IS NOT NULL
                   AND ${rollout.customRolesEnabled}
-                ))
-            )`;
+                ))`;
+}
+
+export function visibleMembershipCount(authUserId: string, rollout: RbacRolloutState) {
+  return sql`(SELECT count(*)::int ${visibleMemberships(authUserId, rollout)})`;
+}
+
+export function visibleMembershipEntrySummary(authUserId: string, rollout: RbacRolloutState) {
+  return sql`(SELECT jsonb_build_object(
+                'organizationCount', count(*)::int,
+                'first', (array_agg(jsonb_build_object('id', o.id, 'status', o.status, 'role', m.role) ORDER BY o.id))[1]
+              )
+              ${visibleMemberships(authUserId, rollout)})`;
 }
 
 export function contextOrganizations(
@@ -165,6 +179,7 @@ export type ContextRow = {
     sites: ContextSite[];
     cashPinRequired: boolean;
     hasCashPin: boolean;
+    announcementSummary?: unknown;
   }[];
 };
 

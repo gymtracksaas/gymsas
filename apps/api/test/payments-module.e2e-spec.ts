@@ -1018,7 +1018,6 @@ describe('cash route contract over HTTP (issue 60)', () => {
         reversal: null,
       },
     ];
-    fixture.insertedPaymentId = paymentId;
     const { app, harness } = await financialApp({ fixture });
     try {
       await request(app.getHttpServer())
@@ -1029,7 +1028,7 @@ describe('cash route contract over HTTP (issue 60)', () => {
         .send({ periodId, amountMinor: '35000' })
         .expect(201)
         .expect((response) => {
-          expect(response.body).toMatchObject({ id: paymentId });
+          expect(response.body).toMatchObject({ id: expect.stringMatching(/^[0-9a-f-]{36}$/i) });
         });
       expect(harness.writes.some((write) => write.sql?.includes('app.payments'))).toBe(true);
       expect(harness.writes.some((write) => write.sql?.includes('staff_cash_pins'))).toBe(false);

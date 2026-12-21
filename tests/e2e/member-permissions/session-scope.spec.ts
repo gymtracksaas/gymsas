@@ -75,6 +75,9 @@ test.describe("session scope isolation", () => {
     expect(allowed.headers()["content-type"]).toContain("application/x-ndjson");
     const sections = (await allowed.text()).trimEnd().split("\n").map(line => JSON.parse(line));
     expect(sections).toEqual([
+      { workspace: expect.objectContaining({
+        organization: expect.objectContaining({ id: manager.organizationId, role: "manager" }),
+      }) },
       { upcoming: expect.objectContaining({ items: expect.any(Array), hasMore: expect.any(Boolean) }) },
       { expired: expect.objectContaining({ items: expect.any(Array), hasMore: expect.any(Boolean) }) },
     ]);

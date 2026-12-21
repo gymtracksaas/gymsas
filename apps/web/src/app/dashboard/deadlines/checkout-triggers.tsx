@@ -20,18 +20,24 @@ export function RenewButton({ membership, className }: { membership: RenewalTarg
   return <Button type="button" size="operational" variant="outline" className={className} onClick={() => workspace.open({ kind: "renew", row: membership })}>Renouveler</Button>;
 }
 
+export function PeriodCashButton({ target, paymentState }: { target: Extract<CheckoutTask, { kind: "cash" }>["row"]; paymentState: Deadline["paymentState"] }) {
+  const workspace = useCheckoutWorkspace();
+  if (!workspace || !target.periodId) return null;
+  if (workspace.canCollect && (paymentState === "unpaid" || paymentState === "overdue")) {
+    return <Button type="button" size="operational" onClick={() => workspace.open({ kind: "cash", row: target })}>Encaisser</Button>;
+  }
+  if (paymentState === "paid" && workspace.canViewReceipts) {
+    return <Button type="button" size="operational" variant="outline" onClick={() => workspace.open({ kind: "cash", row: target })}>Voir le reçu</Button>;
+  }
+  return null;
+}
+
 export function RowActions({ row }: { row: Deadline }) {
   const workspace = useCheckoutWorkspace();
   if (!workspace) return null;
-  const target: Extract<CheckoutTask, { kind: "cash" }>["row"] = { membershipId: row.membershipId, periodId: row.periodId, name: row.name, memberNumber: row.memberNumber, site: row.site };
-  const collectible = workspace.canCollect && !!row.periodId && (row.paymentState === "unpaid" || row.paymentState === "overdue");
   return <div className="flex flex-wrap items-center gap-3">
-    {collectible && (
-      <Button type="button" size="operational" onClick={() => workspace.open({ kind: "cash", row: target })}>Encaisser</Button>
-    )}
-    {row.paymentState === "paid" && workspace.canViewReceipts && row.periodId && (
-      <Button type="button" size="operational" variant="outline" onClick={() => workspace.open({ kind: "cash", row: target })}>Voir le reçu</Button>
-    )}
+    <PeriodCashButton paymentState={row.paymentState}
+      target={{ membershipId: row.membershipId, periodId: row.periodId, name: row.name, memberNumber: row.memberNumber, site: row.site }} />
     {row.paymentState === "review" && <small>Période de règlement manquante</small>}
     {workspace.canRenew && <RenewButton membership={{ membershipId: row.membershipId, name: row.name, memberNumber: row.memberNumber, site: row.site }} />}
   </div>;

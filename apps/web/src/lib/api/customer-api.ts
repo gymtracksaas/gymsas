@@ -63,7 +63,6 @@ export interface CustomerApiRequest<T = unknown> {
   organizationId: string | string[] | undefined;
   method?: "GET" | "POST" | "PATCH";
   body?: unknown;
-  /** Stable key for an idempotent POST; arbitrary headers remain unavailable. */
   idempotencyKey?: string;
   validateResponse: ResponseValidator<T>;
   deadlineCsvSignal?: AbortSignal;
@@ -87,10 +86,15 @@ export type CustomerApiMutationRequest<T> =
   Omit<CustomerApiRequest<T>, "authorizeOrganization" | "deadlineCsvSignal" | "workspace" | "method"> &
   { method: "POST" | "PATCH" };
 
+export type CustomerApiLookupRequest<T> =
+  Omit<CustomerApiRequest<T>, "authorizeOrganization" | "deadlineCsvSignal" | "workspace" | "method" | "body" | "idempotencyKey" | "path"> &
+  ({ path: string; idempotencyKey?: never } | { path: "/members/register-and-collect/receipt"; idempotencyKey: string });
+
 export type CustomerApiRequester = {
   <T>(request: CustomerApiRequest<T>): Promise<CustomerApiResult<T>>;
   getContext(): Promise<MeContextResult>;
   mutate<T>(request: CustomerApiMutationRequest<T>): Promise<CustomerApiMutationResult<T>>;
+  lookup<T>(request: CustomerApiLookupRequest<T>): Promise<CustomerApiMutationResult<T>>;
 };
 
 export interface CurrentCustomerRequest {
@@ -136,7 +140,7 @@ function isCustomerPath(path: string): boolean {
   }
   const queryStart = path.indexOf("?");
   const rawPath = queryStart < 0 ? path : path.slice(0, queryStart);
-  if (!/^\/(?:members|membership-plans|memberships|staff-roles|staff|sites|membership-deadlines|payments|membership-periods)(?:\/[A-Za-z0-9_-]+)*$/.test(rawPath)) {
+  if (!/^\/(?:access-check|announcements|members|membership-plans|memberships|staff-roles|staff|sites|membership-deadlines|payments|membership-periods)(?:\/[A-Za-z0-9_-]+)*$/.test(rawPath)) {
     return false;
   }
   try {
@@ -349,7 +353,7 @@ export function createCustomerApiRequester(
         });
     };
 
-    if (authoritative && mutation && !request.deadlineCsvSignal && !request.authorizeOrganization) {
+    if (authoritative && !projectWorkspace && !request.deadlineCsvSignal && !request.authorizeOrganization) {
       return complete(undefined, await dispatch());
     }
     if (mutation || request.deadlineCsvSignal) {
@@ -392,9 +396,7 @@ export function createCustomerApiRequester(
       if (!access.ok) return access.result;
       return complete(access.organization, { ...result, data: envelope.data }, workspace);
     }
-    if (!result.ok && result.error.kind !== "unconfigured" && result.error.status >= 400 && result.error.status < 500) {
-      return complete(undefined, result);
-    }
+    if (!result.ok) return complete(undefined, result);
     const access = resolveOrganization(await getVerifiedContext());
     if (!access.ok) return access.result;
     return complete(access.organization, result);
@@ -402,6 +404,11 @@ export function createCustomerApiRequester(
   return Object.assign(<T>(request: CustomerApiRequest<T>) => requestCustomerApiWithVerifiedContext(request), {
     mutate<T>(request: CustomerApiMutationRequest<T>): Promise<CustomerApiMutationResult<T>> {
       return requestCustomerApiWithVerifiedContext(request, true);
+    },
+    lookup<T>(request: CustomerApiLookupRequest<T>): Promise<CustomerApiMutationResult<T>> {
+      if (request.idempotencyKey !== undefined && request.path !== "/members/register-and-collect/receipt")
+        return Promise.resolve(failure("validation"));
+      return requestCustomerApiWithVerifiedContext({ ...request, method: "GET", workspace: false }, true);
     },
     async getContext(): Promise<MeContextResult> {
       const verified = await getVerifiedContext();

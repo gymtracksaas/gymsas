@@ -45,5 +45,17 @@
   "20261212174312_financial_summary_collector_index.sql": "a02dedcf8ff6f91c6ad10d4b3134a1f4570040772641436b924a69fe815cae22",
   "20261212203752_period_order_index.sql": "f364727c4e4760b42951d53791c050bd87ecdcdae378184ec7e219de4e988df1",
   "20261212203753_financial_rls_initplan_and_period_order_index.sql": "df30cfa8b9e725609872417b69d601095cf5b7c4808d3962ce40cf71a05130a5",
-  "20261213133832_first_owner_existing_organization.sql": "788426a983c9d1c39b8fe2a1ea03d1215440b5d0906b27d99a3bae6d02bb64f1"
+  "20261213133832_first_owner_existing_organization.sql": "788426a983c9d1c39b8fe2a1ea03d1215440b5d0906b27d99a3bae6d02bb64f1",
+  "20261213211634_payments_insert_rls_helpers.sql": "3a439e68f0f38462562aab7a99a01bccaa92a9cc974a9c388e0eb719c0a36055",
+  "20261214085834_announcements.sql": "fb9e72c104f068d8b9f6d9828a92697844b3bd29740c0fa20509064afc8c1584",
+  "20261214102223_announcement_management.sql": "fc587686bcf53cf258af97511015f2547210a1efbe2a3b485904ad8ea57fb66d",
+  "20261216013713_payments_select_policy_uncorrelated_in.sql": "ac58f7a87d771a7e54ccb90a90a3a2ade0b34716cc1a6b91cf20c03d14a9e81f",
+  "20261216174345_membership_periods_select_policy_authorized_sets.sql": "a446262058a7ba0358d1fb894c9eec3cdce99a24e28c8377cd529315ba4d2912",
+  "20261217105023_announcement_sites.sql": "eef0d5d46d3d472ab16ffe7ba5d9cb4df35c56aa7c78f007088053ddef48899e",
+  "20261217113958_announcement_priority.sql": "17588a897729858060d89120f25978fdfbf29103a0cc81dd55c099cf6dcc7f3a",
+  "20261217140000_rls_initplan_settings.sql": "7d5b79b0b9a03bdc9357cda30fd3ef920314e5d4782fd0a50e0d976bb37f28f5",
+  "20261217150000_bootstrap_identity_read.sql": "41c73760a4f062f00e5d33c6a93a7cdc1bdc90a6fca5ad7c0766794da925f996",
+  "20261218193644_announcement_realtime_hints.sql": "042c6de9e016c680cffff4ca582c31e375ef7b13cce872eecd088e973f7b72d6",
+  "20261219090000_dashboard_cash_projection.sql": "a410dd5d47f0addef705c4eb6aeca79ab3cdb0a993a1a332603f9cc16906c2f5",
+  "20261219115146_payment_ledger_first_page.sql": "3f6d2a7ac33fba3f9aa3542fe24756c6ca85227ba2a0a3e7adbe13e01868057c"
 }

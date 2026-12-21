@@ -1,7 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 
-import { decideStartRoute, directLoginRedirect, staffWorkspacePath, toStartRoutingContext } from "./start-routing.ts";
+import { decideStartRoute, directLoginCanonicalHref, directLoginRedirect, staffWorkspacePath, toStartRoutingContext } from "./start-routing.ts";
 
 const ready = (platformAdmin, organizationCount) => ({
   status: "ready",
@@ -148,4 +148,15 @@ test("the start router skips the dashboard when a staff choice is already requir
   assert.equal(staffWorkspacePath(ready(false, 1)), "/dashboard");
   assert.equal(staffWorkspacePath(ready(false, 2)), "/select-organization");
   assert.equal(staffWorkspacePath({ status: "unavailable" }), "/dashboard");
+});
+
+test("direct login canonicalizes only its own entry address to the verified organization", () => {
+  const organization = "11111111-1111-4111-8111-111111111111";
+  const at = (href) => new URL(href, "https://gymtrack.test");
+  assert.equal(directLoginCanonicalHref(at("/dashboard?entry=login"), organization), `/dashboard?organization=${organization}`);
+  assert.equal(directLoginCanonicalHref(at("/dashboard?entry=login&view=all#top"), organization), `/dashboard?view=all&organization=${organization}#top`);
+  assert.equal(directLoginCanonicalHref(at("/dashboard"), organization), null, "an address already moved on is left alone");
+  assert.equal(directLoginCanonicalHref(at("/dashboard/members?entry=login"), organization), null);
+  assert.equal(directLoginCanonicalHref(at("/dashboard?entry=login&entry=login"), organization), null);
+  assert.equal(directLoginCanonicalHref(at(`/dashboard?entry=login&organization=${organization}`), organization), null, "an explicit selection is never rewritten");
 });

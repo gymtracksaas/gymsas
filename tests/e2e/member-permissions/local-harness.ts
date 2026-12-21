@@ -20,6 +20,35 @@ const traceEnvironment: Record<string, string> = process.env.GYMTRACK_PERF_JOURN
   ? { GYMTRACK_TRACE_SIGNING_KEY: randomBytes(32).toString('hex'), E2E_ENVIRONMENT: 'isolated' }
   : {};
 const APP_ROOT = process.env.GYMTRACK_E2E_APP_ROOT || process.cwd();
+export const TRACE_PROXY_HEADER_ENABLED = Boolean(traceEnvironment.GYMTRACK_TRACE_SIGNING_KEY)
+  || (process.env.GYMTRACK_TRACE_SIGNING_KEY?.trim().length ?? 0) >= 32;
+export const SERVER_TIMINGS_ENABLED = Boolean(traceEnvironment.GYMTRACK_TRACE_SIGNING_KEY);
+const serverTimingListeners = new Set<(record: Record<string, unknown>) => void>();
+
+export function observeServerTimings(listener: (record: Record<string, unknown>) => void): () => void {
+  serverTimingListeners.add(listener);
+  return () => {
+    serverTimingListeners.delete(listener);
+  };
+}
+
+function notifyServerTiming(line: string): void {
+  if (serverTimingListeners.size === 0) return;
+  let record: unknown;
+  try {
+    record = JSON.parse(line);
+  } catch {
+    return;
+  }
+  if (!record || typeof record !== 'object') return;
+  for (const listener of serverTimingListeners) {
+    try {
+      listener(record as Record<string, unknown>);
+    } catch {
+      serverTimingListeners.delete(listener);
+    }
+  }
+}
 
 function lifecycle(event: Record<string, unknown>, artifactRoot = process.env.E2E_ARTIFACT_ROOT): void {
   if (!artifactRoot) return;
@@ -272,6 +301,7 @@ export type JourneyFixture = {
   secondarySiteId?: string;
   secondarySiteName?: string;
   secondaryStaffMembershipId?: string;
+  secondaryCustomRoleId?: string;
 };
 
 export const JOURNEY_FIXTURES = {
@@ -310,6 +340,22 @@ export const JOURNEY_FIXTURES = {
     secondarySiteId: JOURNEY_SITES.foreign.id,
     secondarySiteName: JOURNEY_SITES.foreign.name,
     secondaryStaffMembershipId: '00000000-0000-4000-8000-000000000423',
+  },
+  multiOrganizationCashier: {
+    userId: '00000000-0000-4000-8000-000000000217',
+    email: 'journey-multi-cashier@example.test',
+    organizationId: JOURNEY_ORGANIZATIONS.primary.id,
+    organizationName: JOURNEY_ORGANIZATIONS.primary.name,
+    siteId: JOURNEY_SITES.primary.id,
+    siteName: JOURNEY_SITES.primary.name,
+    staffMembershipId: '00000000-0000-4000-8000-000000000427',
+    customRoleId: '00000000-0000-4000-8000-000000000321',
+    secondaryOrganizationId: JOURNEY_ORGANIZATIONS.secondary.id,
+    secondaryOrganizationName: JOURNEY_ORGANIZATIONS.secondary.name,
+    secondarySiteId: JOURNEY_SITES.foreign.id,
+    secondarySiteName: JOURNEY_SITES.foreign.name,
+    secondaryStaffMembershipId: '00000000-0000-4000-8000-000000000428',
+    secondaryCustomRoleId: '00000000-0000-4000-8000-000000000322',
   },
   scopedStaff: {
     userId: '00000000-0000-4000-8000-000000000214',
@@ -395,8 +441,9 @@ export type HarnessOptions = {
   withWeb?: boolean;
   webApiUrl?: string;
   templatePort?: number;
-  webApiResponseStatus?: (request: { method: string; path: string }) => number | undefined;
+  webApiResponseStatus?: (request: { method: string; path: string }) => number | undefined | Promise<number | undefined>;
   webApiResponseCompletion?: (response: { method: string; path: string; status: number }) => void;
+  webApiRequestAborted?: (request: { method: string; path: string }) => void;
   /** Test seam invoked as each resource is acquired. */
   onStage?: (stage: HarnessStage, context: HarnessStageContext) => void;
   /**
@@ -491,8 +538,8 @@ export async function startLocalMemberHarness(
 
     if (options.withWeb) {
       const proxy =
-        options.webApiResponseStatus || options.webApiResponseCompletion
-          ? await startWebApiProxy(options.webApiResponseStatus, options.webApiResponseCompletion)
+        options.webApiResponseStatus || options.webApiResponseCompletion || options.webApiRequestAborted
+          ? await startWebApiProxy(options.webApiResponseStatus, options.webApiResponseCompletion, options.webApiRequestAborted)
           : undefined;
       if (proxy) owned.own('web API proxy', proxy.close);
       const web = startWebProcess(options.webApiUrl ?? proxy?.origin);
@@ -880,11 +927,33 @@ function seedFixtures(adminDatabaseUrl: string): void {
   statements.push(`
     INSERT INTO app.staff_roles(id, organization_id, name, catalog_version) VALUES
       ('${JOURNEY_FIXTURES.scopedStaff.customRoleId}', '${JOURNEY_ORGANIZATIONS.primary.id}',
-       'Journey Front Desk', 1);
+       'Journey Front Desk', 1),
+      ('${JOURNEY_FIXTURES.multiOrganizationCashier.customRoleId}', '${JOURNEY_ORGANIZATIONS.primary.id}',
+       'Journey Cash Desk', 1),
+      ('${JOURNEY_FIXTURES.multiOrganizationCashier.secondaryCustomRoleId}', '${JOURNEY_ORGANIZATIONS.secondary.id}',
+       'Journey Cash Desk', 1);
     INSERT INTO app.staff_role_permissions(staff_role_id, permission_key) VALUES
       ('${JOURNEY_FIXTURES.scopedStaff.customRoleId}', 'members.read'),
       ('${JOURNEY_FIXTURES.scopedStaff.customRoleId}', 'memberships.read'),
-      ('${JOURNEY_FIXTURES.scopedStaff.customRoleId}', 'plans.read');
+      ('${JOURNEY_FIXTURES.scopedStaff.customRoleId}', 'plans.read'),
+      ('${JOURNEY_FIXTURES.multiOrganizationCashier.customRoleId}', 'members.read'),
+      ('${JOURNEY_FIXTURES.multiOrganizationCashier.customRoleId}', 'members.create'),
+      ('${JOURNEY_FIXTURES.multiOrganizationCashier.customRoleId}', 'memberships.read'),
+      ('${JOURNEY_FIXTURES.multiOrganizationCashier.customRoleId}', 'memberships.create'),
+      ('${JOURNEY_FIXTURES.multiOrganizationCashier.customRoleId}', 'periods.read'),
+      ('${JOURNEY_FIXTURES.multiOrganizationCashier.customRoleId}', 'periods.generate'),
+      ('${JOURNEY_FIXTURES.multiOrganizationCashier.customRoleId}', 'plans.read'),
+      ('${JOURNEY_FIXTURES.multiOrganizationCashier.customRoleId}', 'payments.collect'),
+      ('${JOURNEY_FIXTURES.multiOrganizationCashier.customRoleId}', 'payments.summary.read'),
+      ('${JOURNEY_FIXTURES.multiOrganizationCashier.secondaryCustomRoleId}', 'members.read'),
+      ('${JOURNEY_FIXTURES.multiOrganizationCashier.secondaryCustomRoleId}', 'members.create'),
+      ('${JOURNEY_FIXTURES.multiOrganizationCashier.secondaryCustomRoleId}', 'memberships.read'),
+      ('${JOURNEY_FIXTURES.multiOrganizationCashier.secondaryCustomRoleId}', 'memberships.create'),
+      ('${JOURNEY_FIXTURES.multiOrganizationCashier.secondaryCustomRoleId}', 'periods.read'),
+      ('${JOURNEY_FIXTURES.multiOrganizationCashier.secondaryCustomRoleId}', 'periods.generate'),
+      ('${JOURNEY_FIXTURES.multiOrganizationCashier.secondaryCustomRoleId}', 'plans.read'),
+      ('${JOURNEY_FIXTURES.multiOrganizationCashier.secondaryCustomRoleId}', 'payments.collect'),
+      ('${JOURNEY_FIXTURES.multiOrganizationCashier.secondaryCustomRoleId}', 'payments.summary.read');
     INSERT INTO app.staff_memberships(id, organization_id, auth_user_id, role, custom_role_id) VALUES
       ('${JOURNEY_FIXTURES.owner.staffMembershipId}', '${JOURNEY_ORGANIZATIONS.primary.id}',
        '${JOURNEY_FIXTURES.owner.userId}', 'owner', NULL),
@@ -894,6 +963,10 @@ function seedFixtures(adminDatabaseUrl: string): void {
        '${JOURNEY_FIXTURES.multiOrganization.userId}', 'manager', NULL),
       ('${JOURNEY_FIXTURES.multiOrganization.secondaryStaffMembershipId}', '${JOURNEY_ORGANIZATIONS.secondary.id}',
        '${JOURNEY_FIXTURES.multiOrganization.userId}', 'manager', NULL),
+      ('${JOURNEY_FIXTURES.multiOrganizationCashier.staffMembershipId}', '${JOURNEY_ORGANIZATIONS.primary.id}',
+       '${JOURNEY_FIXTURES.multiOrganizationCashier.userId}', NULL, '${JOURNEY_FIXTURES.multiOrganizationCashier.customRoleId}'),
+      ('${JOURNEY_FIXTURES.multiOrganizationCashier.secondaryStaffMembershipId}', '${JOURNEY_ORGANIZATIONS.secondary.id}',
+       '${JOURNEY_FIXTURES.multiOrganizationCashier.userId}', NULL, '${JOURNEY_FIXTURES.multiOrganizationCashier.secondaryCustomRoleId}'),
       ('${JOURNEY_FIXTURES.scopedStaff.staffMembershipId}', '${JOURNEY_ORGANIZATIONS.primary.id}',
        '${JOURNEY_FIXTURES.scopedStaff.userId}', NULL, '${JOURNEY_FIXTURES.scopedStaff.customRoleId}'),
       ('${JOURNEY_FIXTURES.zeroSiteManager.staffMembershipId}', '${JOURNEY_ORGANIZATIONS.primary.id}',
@@ -914,7 +987,11 @@ function seedFixtures(adminDatabaseUrl: string): void {
       ('00000000-0000-4000-8000-000000000525', '${JOURNEY_ORGANIZATIONS.primary.id}',
        '${JOURNEY_FIXTURES.scopedStaff.staffMembershipId}', '${JOURNEY_SITES.primary.id}'),
       ('00000000-0000-4000-8000-000000000526', '${JOURNEY_ORGANIZATIONS.suspended.id}',
-       '${JOURNEY_FIXTURES.suspendedOwner.staffMembershipId}', '${JOURNEY_SITES.suspended.id}');
+       '${JOURNEY_FIXTURES.suspendedOwner.staffMembershipId}', '${JOURNEY_SITES.suspended.id}'),
+      ('00000000-0000-4000-8000-000000000527', '${JOURNEY_ORGANIZATIONS.primary.id}',
+       '${JOURNEY_FIXTURES.multiOrganizationCashier.staffMembershipId}', '${JOURNEY_SITES.primary.id}'),
+      ('00000000-0000-4000-8000-000000000528', '${JOURNEY_ORGANIZATIONS.secondary.id}',
+       '${JOURNEY_FIXTURES.multiOrganizationCashier.secondaryStaffMembershipId}', '${JOURNEY_SITES.foreign.id}');
     INSERT INTO private.platform_admins(auth_user_id) VALUES ('${JOURNEY_FIXTURES.platformAdmin.userId}');
     INSERT INTO app.customers(id, organization_id, site_id, first_name, last_name, phone, status) VALUES
       ('${JOURNEY_FIXTURES.scopedStaff.memberId}', '${JOURNEY_ORGANIZATIONS.primary.id}',
@@ -1068,16 +1145,19 @@ function startLocalServer(
   lifecycle({ event: 'process-start', resource: label, pid: child.pid });
   let output = '';
   let partial = '';
-  if (traceEnvironment.GYMTRACK_TRACE_SIGNING_KEY && process.env.E2E_ARTIFACT_ROOT) {
-    const directory = resolve(process.env.E2E_ARTIFACT_ROOT, 'server-logs');
-    mkdirSync(directory, { recursive: true });
-    const profile = join(directory, `${process.pid}-${child.pid}-timings.jsonl`);
+  if (SERVER_TIMINGS_ENABLED) {
+    const artifactRoot = process.env.E2E_ARTIFACT_ROOT;
+    const profile = artifactRoot
+      ? join(resolve(artifactRoot, 'server-logs'), `${process.pid}-${child.pid}-timings.jsonl`)
+      : undefined;
+    if (artifactRoot) mkdirSync(resolve(artifactRoot, 'server-logs'), { recursive: true });
     child.stdout?.on('data', (data: Buffer) => {
       const lines = (partial + data.toString()).split('\n');
       partial = (lines.pop() ?? '').slice(-16384);
       for (const line of lines) {
         if (/^\{"event":"(?:gymtrack\.web\.(?:render|response|api\.(?:headers|body|stream))|gymtrack\.journey\.(?:database|http)|http\.server\.request\.(?:completed|db_transaction\.settled_after_close))"/.test(line)) {
-          appendFileSync(profile, line + '\n');
+          if (profile) appendFileSync(profile, line + '\n');
+          notifyServerTiming(line);
         }
       }
     });
@@ -1251,31 +1331,35 @@ function writeStartupReceipt(state: { withWeb: boolean; ephemeralPorts: boolean 
 async function startWebApiProxy(
   responseStatus?: HarnessOptions['webApiResponseStatus'],
   responseCompletion?: HarnessOptions['webApiResponseCompletion'],
+  requestAborted?: HarnessOptions['webApiRequestAborted'],
 ) {
   const server = createHttpServer((incoming, response) => {
     const method = incoming.method ?? 'GET';
     const path = incoming.url ?? '/';
-    const override = responseStatus ? responseStatus({ method, path }) : undefined;
-    const notifyCompletion = () => {
+    response.on('finish', () => {
       if (responseCompletion) responseCompletion({ method, path, status: response.statusCode ?? 0 });
+    });
+    response.on('close', () => {
+      if (requestAborted && !response.writableFinished) requestAborted({ method, path });
+    });
+    const forward = (override: number | undefined) => {
+      if (override !== undefined) {
+        response.writeHead(override, { 'content-type': 'application/json' });
+        response.end('{}');
+        return;
+      }
+      const upstream = httpRequest({ hostname: '127.0.0.1', port: LOCAL_API_PORT, method, path, headers: incoming.headers }, result => {
+        response.writeHead(result.statusCode ?? 502, result.headers);
+        result.pipe(response);
+      });
+      upstream.on('error', () => {
+        if (!response.headersSent) response.writeHead(502);
+        response.end();
+      });
+      response.on('close', () => upstream.destroy());
+      incoming.pipe(upstream);
     };
-    if (override !== undefined) {
-      response.writeHead(override, { 'content-type': 'application/json' });
-      response.on('finish', notifyCompletion);
-      response.end('{}');
-      return;
-    }
-    const upstream = httpRequest({ hostname: '127.0.0.1', port: LOCAL_API_PORT, method, path, headers: incoming.headers }, result => {
-      response.writeHead(result.statusCode ?? 502, result.headers);
-      result.pipe(response);
-      response.on('finish', notifyCompletion);
-    });
-    upstream.on('error', () => {
-      if (!response.headersSent) response.writeHead(502);
-      response.end();
-    });
-    response.on('close', () => upstream.destroy());
-    incoming.pipe(upstream);
+    void Promise.resolve(responseStatus ? responseStatus({ method, path }) : undefined).then(forward);
   });
   await new Promise<void>((resolve, reject) => {
     server.once('error', reject);

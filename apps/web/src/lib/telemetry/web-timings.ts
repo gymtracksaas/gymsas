@@ -42,5 +42,33 @@ export function subscribeWebTimings() {
       return;
     }
   });
+  channel("gymtrack.web.dashboard").subscribe((message) => {
+    try {
+      if (!message || typeof message !== "object") return;
+      const { requestId, section, outcome, durationMs } = message as Record<string, unknown>;
+      if ((section !== "upcoming" && section !== "expired" && section !== "summary") ||
+          (outcome !== "ok" && outcome !== "degraded" && outcome !== "invalid" && outcome !== "missing") ||
+          typeof durationMs !== "number" || !Number.isFinite(durationMs)) return;
+      process.stdout.write(JSON.stringify({
+        event: "gymtrack.web.dashboard.section",
+        requestId: typeof requestId === "string" && /^[0-9a-f-]{36}$/.test(requestId) ? requestId : undefined,
+        section, outcome, durationMs,
+      }) + "\n");
+    } catch {
+      return;
+    }
+  });
+  channel("gymtrack.web.auth").subscribe((message) => {
+    try {
+      if (!message || typeof message !== "object") return;
+      const { issuer, shared, outcome, durationMs, pid } = message as Record<string, unknown>;
+      if (typeof issuer !== "string" || !/^https?:\/\/[^/?#@\s]+$/.test(issuer) || typeof shared !== "boolean" ||
+          (outcome !== "ok" && outcome !== "failed") || typeof durationMs !== "number" || !Number.isFinite(durationMs) ||
+          !Number.isInteger(pid)) return;
+      process.stdout.write(JSON.stringify({ event: "gymtrack.web.auth.jwks", issuer, shared, outcome, durationMs, pid }) + "\n");
+    } catch {
+      return;
+    }
+  });
   subscribed = true;
 }

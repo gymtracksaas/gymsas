@@ -6,7 +6,7 @@ import { redirect } from "next/navigation";
 import { createCustomerApiRequester, requestCustomerApi, type CustomerApiRequester } from "@/lib/api/customer-api";
 import type { MeContextOrganization } from "@/lib/api/me-context";
 import { canCreateMemberAtSite, memberDetailHref, memberFailureMessage, memberResponseValidator, type Member } from "./contracts";
-import { registerCollectBody, registerCollectFields, registerCollectFailureMessage, registerCollectValidator, type RegisterCollectResult } from "./register-contract";
+import { registrationReceiptLookup, type RegistrationReceiptLookup, registerCollectBody, registerCollectFields, registerCollectFailureMessage, registerCollectValidator, type RegisterCollectResult } from "./register-contract";
 import { cashRecovery, type CashRecovery } from "../deadlines/checkout-recovery.ts";
 
 export interface MemberFormState {
@@ -77,6 +77,21 @@ export async function createMemberAction(state: MemberFormState, data: FormData)
   redirect(memberDetailHref(result.data.id, result.organizationId));
 }
 
+export async function lookupRegistrationReceiptAction(
+  organizationId: string,
+  key: string,
+): Promise<RegistrationReceiptLookup | { status: "unavailable" }> {
+  const validKey = typeof key === "string" && /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(key);
+  if (!validKey) return { status: "unavailable" };
+  const result = await createCustomerApiRequester().lookup({
+    path: "/members/register-and-collect/receipt",
+    organizationId,
+    idempotencyKey: key,
+    validateResponse: registrationReceiptLookup,
+  });
+  return result.ok ? result.data : { status: "unavailable" };
+}
+
 export async function registerAndCollectAction(state: RegisterCollectFormState, data: FormData): Promise<RegisterCollectFormState> {
   const fields = registerCollectFields(data);
   if (!fields) return { message: "Enter the member details, choose a site and a plan, and retry." };
@@ -100,9 +115,6 @@ export async function registerAndCollectAction(state: RegisterCollectFormState, 
       ...(result.code ? { code: result.code } : {}), ...(recovery ? { recovery } : {}) };
   }
 
-  revalidatePath("/dashboard");
-  revalidatePath("/dashboard/members");
-  revalidatePath("/dashboard/memberships");
   return {
     message: null,
     memberId: result.data.member.id,

@@ -322,11 +322,57 @@ export function normalizeContext(
   };
 }
 
+export interface WorkspaceAnnouncement {
+  id: string;
+  priority: "important";
+  title: string;
+  body: string;
+  publishedAt: string;
+}
+
+export interface WorkspaceAnnouncementSummary {
+  total: number;
+  important: WorkspaceAnnouncement | null;
+  refreshAfterMs: number | null;
+}
+
 export interface SelectedWorkspace {
   user: MeContextUser;
   organization: MeContextOrganization;
   organizationCount: number;
   platformAdmin: boolean;
+  announcementSummary?: WorkspaceAnnouncementSummary | null;
+  accessFingerprint?: string;
+}
+
+const ACCESS_FINGERPRINT_PATTERN = /^[A-Za-z0-9_-]{43}$/;
+
+export function normalizeAccessFingerprint(value: unknown): string | undefined {
+  return typeof value === "string" && ACCESS_FINGERPRINT_PATTERN.test(value) ? value : undefined;
+}
+
+function normalizeWorkspaceAnnouncement(value: unknown): WorkspaceAnnouncement | null | undefined {
+  if (value === null) return null;
+  const record = asRecord(value);
+  if (!record || record.priority !== "important" || typeof record.id !== "string"
+    || typeof record.title !== "string" || !record.title.trim()
+    || typeof record.body !== "string" || !record.body.trim()
+    || typeof record.publishedAt !== "string" || !Number.isFinite(Date.parse(record.publishedAt))) return undefined;
+  return { id: record.id, priority: "important", title: record.title, body: record.body, publishedAt: record.publishedAt };
+}
+
+export function normalizeWorkspaceAnnouncementSummary(value: unknown): WorkspaceAnnouncementSummary | null | undefined {
+  if (value === null) return null;
+  const record = asRecord(value);
+  if (!record || typeof record.total !== "number" || !Number.isSafeInteger(record.total) || record.total < 0) return undefined;
+  const important = normalizeWorkspaceAnnouncement(record.importantAnnouncement);
+  if (important === undefined || (important && record.total === 0)) return undefined;
+  let refreshAfterMs: number | null = null;
+  if ("refreshAfterMs" in record) {
+    if (typeof record.refreshAfterMs !== "number" || !Number.isSafeInteger(record.refreshAfterMs) || record.refreshAfterMs <= 0) return undefined;
+    refreshAfterMs = record.refreshAfterMs;
+  }
+  return { total: record.total, important, refreshAfterMs };
 }
 
 export function normalizeSelectedWorkspace(
@@ -348,11 +394,15 @@ export function normalizeSelectedWorkspace(
   const organizationCount = record.organizationCount;
   if (platformAdmin === null || typeof organizationCount !== "number" ||
     !Number.isSafeInteger(organizationCount) || organizationCount < 1) return null;
+  const announcementSummary = normalizeWorkspaceAnnouncementSummary(record.announcementSummary);
+  const accessFingerprint = normalizeAccessFingerprint(record.accessFingerprint);
   return {
     user: { id: fallbackUser.id, email: firstString(rawUser.email) ?? fallbackUser.email },
     organization,
     organizationCount,
     platformAdmin,
+    ...(announcementSummary === undefined ? {} : { announcementSummary }),
+    ...(accessFingerprint === undefined ? {} : { accessFingerprint }),
   };
 }
 

@@ -1,12 +1,13 @@
 import { Readable } from 'node:stream';
-import { Body, Controller, Get, Headers, Param, Post, Req, StreamableFile } from '@nestjs/common';
+import { Body, Controller, Get, Headers, Param, Post, Req, Res, StreamableFile } from '@nestjs/common';
 import { organizationHeader } from '../customer-domain/validation/scalars.js';
 import { RenewalService } from './renewal.service.js';
-import type { Request } from 'express';
+import type { Request, Response } from 'express';
 import type { AuthenticatedUser } from '../auth/auth-user.js';
 import { CurrentUser } from '../auth/current-user.decorator.js';
 import { CredentialGateExempt, CredentialGateInTransaction } from '../auth/auth.module.js';
 import { CustomerDomainHttp, invalidRequest, pagination, queryRecord, rawCustomerQuery, uuid } from '../customer-domain/index.js';
+import { boundedRead } from '../database/read-budget.js';
 import { MembershipDeadlinesService, type DeadlineFilters } from './membership-deadlines.service.js';
 
 function deadlineFilters(query: Record<string, string>): DeadlineFilters {
@@ -38,13 +39,14 @@ export class MembershipDeadlinesController {
 
   @Get()
   @CredentialGateExempt()
-  list(@CurrentUser() user: AuthenticatedUser, @Headers('x-organization-id') organization: unknown, @Req() request: Request) {
-    return this.deadlines.listForRequest(user, () => {
+  list(@CurrentUser() user: AuthenticatedUser, @Headers('x-organization-id') organization: unknown, @Req() request: Request,
+    @Res({ passthrough: true }) response: Response) {
+    return boundedRead(response, (budget) => this.deadlines.listForRequest(user, () => {
       const query = queryRecord(rawCustomerQuery(request.originalUrl), ['view', 'siteId', 'offset', 'limit']);
       const filters = deadlineFilters(query);
       const page = pagination(query);
       return { organizationId: organizationHeader(organization), filters, page };
-    });
+    }, budget));
   }
 
   @Get('export')

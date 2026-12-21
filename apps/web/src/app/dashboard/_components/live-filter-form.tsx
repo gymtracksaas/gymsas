@@ -1,18 +1,12 @@
 "use client";
 
 import { usePathname, useRouter, useSearchParams } from "next/navigation";
-import { createContext, useContext, useEffect, useRef, useSyncExternalStore, useTransition, type ComponentProps } from "react";
+import { useEffect, useRef, useState, useSyncExternalStore, useTransition, type ComponentProps } from "react";
 
 const TEXT_FILTER_DEBOUNCE_MS = 300;
 
 function subscribeToHydration() {
   return () => undefined;
-}
-
-const LiveFilterFormContext = createContext<{ commitField: (name: string, value: string) => void } | null>(null);
-
-export function useLiveFilterForm() {
-  return useContext(LiveFilterFormContext);
 }
 
 function restoreFilters(form: HTMLFormElement, params: URLSearchParams) {
@@ -32,6 +26,10 @@ function isTextInput(target: EventTarget | null): target is HTMLInputElement {
   return target.type === "" || target.type === "text" || target.type === "search";
 }
 
+function isScheduledInput(target: EventTarget | null): target is HTMLInputElement {
+  return isTextInput(target) || (target instanceof HTMLInputElement && target.type === "date");
+}
+
 function serializeForm(form: HTMLFormElement | null): string {
   if (!form) return "";
   const params = new URLSearchParams();
@@ -41,15 +39,16 @@ function serializeForm(form: HTMLFormElement | null): string {
   return params.toString();
 }
 
-export function LiveFilterForm({ children, refreshCurrentPage, ...props }: Pick<
+export function LiveFilterForm({ children, refreshCurrentPage, manual, ...props }: Pick<
   ComponentProps<"form">, "children" | "className" | "aria-labelledby"
-> & { refreshCurrentPage?: boolean }) {
+> & { refreshCurrentPage?: boolean; manual?: boolean }) {
   const router = useRouter();
   const hydrated = useSyncExternalStore(subscribeToHydration, () => true, () => false);
   const pathname = usePathname();
   const formPathname = useRef(pathname);
   const query = useSearchParams().toString();
   const form = useRef<HTMLFormElement>(null);
+  const [resetVersion, setResetVersion] = useState(0);
   const [isPending, startTransition] = useTransition();
   const requestedQuery = useRef<string | null>(null);
   const debounceTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
@@ -80,6 +79,7 @@ export function LiveFilterForm({ children, refreshCurrentPage, ...props }: Pick<
 
       cancelPending();
       if (link.hasAttribute("data-clear-filters") && form.current?.contains(link)) {
+        if (manual) setResetVersion(version => version + 1);
         restoreFilters(form.current, new URLSearchParams());
       }
     }
@@ -89,7 +89,7 @@ export function LiveFilterForm({ children, refreshCurrentPage, ...props }: Pick<
       window.removeEventListener("popstate", cancelPending);
       document.removeEventListener("click", cancelOnNavigation, true);
     };
-  }, []);
+  }, [manual]);
 
   useEffect(() => {
     return () => {
@@ -146,28 +146,17 @@ export function LiveFilterForm({ children, refreshCurrentPage, ...props }: Pick<
     apply();
   }
 
-  function commitField(name: string, value: string) {
-    if (!form.current) return;
-    const field = form.current.querySelector(`[name="${name}"]`) as
-      | HTMLInputElement
-      | HTMLSelectElement
-      | null;
-    if (field) field.value = value;
-    applyNow();
-  }
-
-  function scheduleApply() {
+  function scheduleApply(delayMs = TEXT_FILTER_DEBOUNCE_MS) {
     cancelDebounce();
     draftQuery.current = serializeForm(form.current);
     debounceTimer.current = setTimeout(() => {
       debounceTimer.current = null;
       apply();
-    }, TEXT_FILTER_DEBOUNCE_MS);
+    }, delayMs);
   }
 
   return (
-    <LiveFilterFormContext.Provider value={{ commitField }}>
-      <div>
+    <div>
       <form
         {...props}
         ref={form}
@@ -180,6 +169,7 @@ export function LiveFilterForm({ children, refreshCurrentPage, ...props }: Pick<
           cancelDebounce();
         }}
         onChange={(event) => {
+          if (manual) return;
           if (isComposing.current) return;
           if (event.nativeEvent instanceof InputEvent && event.nativeEvent.isComposing) return;
           if (!(event.target instanceof HTMLElement) || !("name" in event.target) || !event.target.getAttribute?.("name")) return;
@@ -191,7 +181,7 @@ export function LiveFilterForm({ children, refreshCurrentPage, ...props }: Pick<
             }
             compositionEndQuery.current = null;
           }
-          if (isTextInput(event.target)) {
+          if (isScheduledInput(event.target)) {
             scheduleApply();
           } else {
             applyNow();
@@ -213,6 +203,7 @@ export function LiveFilterForm({ children, refreshCurrentPage, ...props }: Pick<
         onCompositionEnd={(event) => {
           if (!(event.target instanceof HTMLElement) || !event.target.getAttribute?.("name")) return;
           isComposing.current = false;
+          if (manual) return;
           compositionEndQuery.current = serializeForm(form.current);
           applyNow();
         }}
@@ -222,14 +213,13 @@ export function LiveFilterForm({ children, refreshCurrentPage, ...props }: Pick<
           applyNow();
         }}
       >
-        <fieldset className="contents" disabled={!hydrated}>
+        <fieldset key={resetVersion} className="contents" disabled={!hydrated}>
           {children}
         </fieldset>
       </form>
       <p className="mt-1 min-h-4 text-xs text-muted-foreground" role="status">
-        {isPending ? "Updating results..." : null}
+        {isPending ? manual ? "Actualisation des paiements…" : "Updating results..." : null}
       </p>
-      </div>
-    </LiveFilterFormContext.Provider>
+    </div>
   );
 }

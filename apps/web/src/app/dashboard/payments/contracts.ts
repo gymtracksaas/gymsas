@@ -4,6 +4,7 @@ import type { MeContextOrganization } from "@/lib/api/me-context";
 export interface LedgerPayment {  id: string;
   membershipId: string;
   siteId: string;
+  collectedSiteId: string;
   amountMinor: string;
   receivedAt: string;
   recordedBy: { id: string; email: string | null; displayName: string | null; role: "owner" | "manager" | null; identified: boolean };
@@ -11,6 +12,9 @@ export interface LedgerPayment {  id: string;
 }
 
 export interface LedgerFilters {
+  afterId?: string;
+  beforeId?: string;
+  reversal?: "active" | "reversed";
   siteId?: string;
   recordedByAuthUserId?: string;
   receivedFrom?: string;
@@ -28,6 +32,10 @@ function isCalendarDate(value: string): boolean {
   return Number.isFinite(parsed.getTime()) && parsed.toISOString().slice(0, 10) === value;
 }
 
+export function ledgerDateInputType(value: string): "date" | "text" {
+  return !value || isCalendarDate(value) ? "date" : "text";
+}
+
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
 const TIMESTAMP = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d+)?Z$/;
 
@@ -35,12 +43,39 @@ function isText(value: unknown): value is string {
   return typeof value === "string";
 }
 
-export const ledgerPage: ResponseValidator<{ items: LedgerPayment[]; hasMore: boolean }> = (value) => {
+export type LedgerCollector = { authUserId: string; label: string };
+
+export interface LedgerPage {
+  items: LedgerPayment[];
+  hasMore: boolean;
+  selectedCollector?: LedgerCollector | null;
+}
+
+export function collectorLabel(member: { displayName: string | null; role: "owner" | "manager" | null }): string {
+  return member.displayName?.trim() || (member.role === "owner" ? "Owner" : "Assistant");
+}
+
+export const ledgerPage: ResponseValidator<LedgerPage> = (value) => {
   if (!value || typeof value !== "object" || Array.isArray(value)) throw new Error("Invalid ledger page");
   const record = value as Record<string, unknown>;
   if (!Array.isArray(record.items) || typeof record.hasMore !== "boolean") throw new Error("Invalid ledger page");
-  return { items: record.items.map(payment), hasMore: record.hasMore };
+  const page: LedgerPage = { items: record.items.map(payment), hasMore: record.hasMore };
+  if (record.selectedCollector !== undefined) page.selectedCollector = selectedCollector(record.selectedCollector);
+  return page;
 };
+
+function selectedCollector(value: unknown): LedgerCollector | null {
+  if (value === null) return null;
+  if (!value || typeof value !== "object" || Array.isArray(value)) throw new Error("Invalid selected collector");
+  const collector = value as Record<string, unknown>;
+  const { authUserId, displayName, role } = collector;
+  if (!isText(authUserId) || !UUID.test(authUserId) ||
+      !(displayName === null || typeof displayName === "string") ||
+      !(role === null || role === "owner" || role === "manager")) {
+    throw new Error("Invalid selected collector");
+  }
+  return { authUserId, label: collectorLabel({ displayName, role }) };
+}
 
 function payment(value: unknown): LedgerPayment {
   if (!value || typeof value !== "object" || Array.isArray(value)) throw new Error("Invalid ledger payment");
@@ -50,6 +85,7 @@ function payment(value: unknown): LedgerPayment {
   if (!isText(row.id) || !UUID.test(row.id) ||
       !isText(row.membershipId) || !UUID.test(row.membershipId) ||
       !isText(row.siteId) || !UUID.test(row.siteId) ||
+      !isText(row.collectedSiteId) || !UUID.test(row.collectedSiteId) ||
       !isText(row.amountMinor) || !MINOR.test(row.amountMinor) ||
       !isText(row.receivedAt) || !TIMESTAMP.test(row.receivedAt) ||
       !recordedBy || Array.isArray(recordedBy) ||
@@ -72,6 +108,7 @@ function payment(value: unknown): LedgerPayment {
     id: row.id,
     membershipId: row.membershipId,
     siteId: row.siteId,
+    collectedSiteId: row.collectedSiteId,
     amountMinor: row.amountMinor,
     receivedAt: row.receivedAt,
     recordedBy: { id: recordedBy.id, email: recordedBy.email,
@@ -85,6 +122,10 @@ function oneValue(value: string | string[] | undefined): string | undefined {
 }
 
 export function ledgerFilters(params: Record<string, string | string[] | undefined>): LedgerFilters | null {
+  const { afterId, beforeId, reversal } = params;
+  if (afterId !== undefined && (typeof afterId !== "string" || !UUID.test(afterId))) return null;
+  if (beforeId !== undefined && (typeof beforeId !== "string" || !UUID.test(beforeId) || afterId)) return null;
+  if (reversal !== undefined && reversal !== "" && reversal !== "active" && reversal !== "reversed") return null;
   const siteId = oneValue(params.siteId);
   const recordedByAuthUserId = oneValue(params.recordedByAuthUserId);
   const receivedFrom = oneValue(params.receivedFrom);
@@ -102,6 +143,9 @@ export function ledgerFilters(params: Record<string, string | string[] | undefin
     return null;
   }
   return {
+    ...(afterId ? { afterId } : {}),
+    ...(beforeId ? { beforeId } : {}),
+    ...(reversal ? { reversal } : {}),
     ...(siteId ? { siteId } : {}),
     ...(recordedByAuthUserId ? { recordedByAuthUserId } : {}),
     ...(receivedFrom ? { receivedFrom } : {}),
@@ -109,8 +153,36 @@ export function ledgerFilters(params: Record<string, string | string[] | undefin
   };
 }
 
+export type LedgerDateIssue = { field: "receivedFrom" | "receivedTo"; message: string };
+
+const LEDGER_DATE_INVALID_MESSAGE = "Saisissez une date valide au format AAAA-MM-JJ.";
+const LEDGER_DATE_REVERSED_MESSAGE = "La date « Au » doit être identique ou postérieure à la date « Encaissé du ».";
+
+export function ledgerDateIssue(params: LedgerSearchParams): LedgerDateIssue | null {
+  const receivedFrom = params.receivedFrom;
+  const receivedTo = params.receivedTo;
+  if (Array.isArray(receivedFrom) || Array.isArray(receivedTo)) return null;
+  if (typeof receivedFrom === "string" && receivedFrom && !isCalendarDate(receivedFrom)) {
+    return { field: "receivedFrom", message: LEDGER_DATE_INVALID_MESSAGE };
+  }
+  if (typeof receivedTo === "string" && receivedTo && !isCalendarDate(receivedTo)) {
+    return { field: "receivedTo", message: LEDGER_DATE_INVALID_MESSAGE };
+  }
+  if (typeof receivedFrom === "string" && receivedFrom && typeof receivedTo === "string" && receivedTo && receivedFrom > receivedTo) {
+    return { field: "receivedTo", message: LEDGER_DATE_REVERSED_MESSAGE };
+  }
+  return null;
+}
+
+export function ledgerFiltersWithoutDates(params: LedgerSearchParams): LedgerFilters | null {
+  return ledgerFilters({ ...params, receivedFrom: undefined, receivedTo: undefined });
+}
+
 export function ledgerQuery(filters: LedgerFilters, offset: number, limit: number): URLSearchParams {
-  const query = new URLSearchParams({ limit: String(limit), offset: String(offset) });
+  const query = new URLSearchParams({ limit: String(limit), offset: String(filters.afterId || filters.beforeId ? 0 : offset) });
+  if (filters.reversal) query.set("reversal", filters.reversal);
+  if (filters.afterId) query.set("afterId", filters.afterId);
+  if (filters.beforeId) query.set("beforeId", filters.beforeId);
   if (filters.siteId) query.set("siteId", filters.siteId);
   if (filters.recordedByAuthUserId) query.set("recordedByAuthUserId", filters.recordedByAuthUserId);
   if (filters.receivedFrom) query.set("receivedFrom", filters.receivedFrom);
@@ -121,6 +193,9 @@ export function ledgerQuery(filters: LedgerFilters, offset: number, limit: numbe
 
 export function ledgerHref(organizationId: string, filters: LedgerFilters, offset = 0): string {
   const query = new URLSearchParams();
+  if (filters.reversal) query.set("reversal", filters.reversal);
+  if (offset > 0 && filters.afterId) query.set("afterId", filters.afterId);
+  if (offset > 0 && filters.beforeId) query.set("beforeId", filters.beforeId);
   if (filters.siteId) query.set("siteId", filters.siteId);
   if (filters.recordedByAuthUserId) query.set("recordedByAuthUserId", filters.recordedByAuthUserId);
   if (filters.receivedFrom) query.set("receivedFrom", filters.receivedFrom);

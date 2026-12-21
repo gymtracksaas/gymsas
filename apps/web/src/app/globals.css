@@ -188,3 +188,10 @@
     scroll-behavior: auto !important;
   }
 }
+
+html[data-gymtrack-session-stale] [data-gymtrack-protected-content],
+html[data-gymtrack-session-stale] [role="dialog"],
+html[data-gymtrack-session-stale] [role="alertdialog"],
+html[data-gymtrack-session-stale] [data-radix-popper-content-wrapper] {
+  display: none !important;
+}

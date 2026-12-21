@@ -6,6 +6,7 @@ import { ConfigService } from '@nestjs/config';
 import { sql } from 'drizzle-orm';
 import { drizzle } from 'drizzle-orm/postgres-js';
 import postgres from 'postgres';
+import { noteStatementTimeout, recordReadFailure, remainingReadMs } from './read-budget.js';
 import { completeIdentityRead } from './read-completion.js';
 import { supabaseRoot } from './supabase-root.js';
 import * as schema from './schema/index.js';
@@ -54,6 +55,7 @@ channel('net.client.socket').subscribe((message) => {
 
 export const RUNTIME_DATABASE_CLIENT_OPTIONS = Object.freeze({
   prepare: false,
+  fetch_types: false,
   max: 4,
   idle_timeout: 25,
   connect_timeout: 10,
@@ -79,7 +81,22 @@ export type IdentityReadBudget = {
   statementTimeoutMs: number;
   lockTimeoutMs: number;
   signal: AbortSignal;
+  deadline?: number;
+  lane?: ReadLane;
 };
+
+export type ReadLane = 'light' | 'heavy';
+
+export type IdentityBinding = {
+  authUserId: string;
+  statementTimeoutMs?: number;
+  lockTimeoutMs?: number;
+};
+
+export type IdentityBinder = (tx: DatabaseTransaction, binding: IdentityBinding) => Promise<void>;
+
+const MAX_HEAVY_READS = 2;
+const MAX_QUEUED_READS = 32;
 
 @Injectable()
 export class DatabaseService implements OnModuleDestroy {
@@ -144,6 +161,8 @@ export class DatabaseService implements OnModuleDestroy {
     work: (tx: DatabaseTransaction) => Promise<T>,
     isolationLevel?: 'repeatable read',
     budget?: IdentityReadBudget,
+    lane: ReadLane = budget?.lane ?? 'light',
+    bind?: IdentityBinder,
   ): Promise<T> {
     let rejectCaller!: (reason: unknown) => void;
     const timeout = new Promise<never>((_, reject) => { rejectCaller = reject; });
@@ -152,31 +171,46 @@ export class DatabaseService implements OnModuleDestroy {
       (callback, admitted, stopWaiting) => {
         const database = isolationLevel ? this.snapshotDb : this.readDb;
         const transaction = (work: typeof callback) => this.checkout(database, work);
-        return (this.admission ??= new ReadAdmission()).run(transaction, callback, budget, admitted, (reason) => {
+        const admissionLimit = budget && admissionBudget(budget);
+        return (this.admission ??= new ReadAdmission()).run(transaction, callback, admissionLimit, admitted, (reason) => {
           stopWaiting();
           rejectCaller(reason);
-        });
+        }, lane);
       },
       async (tx) => {
         await runObservedDatabaseTransaction('identity_bind', async () => {
           if (budget) {
-            await tx.execute(sql`
-              SELECT set_config('gymtrack.auth_user_id', ${authUserId}, true),
-                set_config('jit', 'off', true),
-                set_config('statement_timeout', ${String(budget.statementTimeoutMs)}, true),
-                set_config('lock_timeout', ${String(budget.lockTimeoutMs)}, true)
-            `);
+            const statementTimeoutMs = boundedStatementTimeout(budget);
+            if (bind) {
+              await bind(tx, { authUserId, statementTimeoutMs, lockTimeoutMs: budget.lockTimeoutMs });
+            } else {
+              await tx.execute(sql`
+                SELECT set_config('gymtrack.auth_user_id', ${authUserId}, true),
+                  set_config('jit', 'off', true),
+                  set_config('statement_timeout', ${String(statementTimeoutMs)}, true),
+                  set_config('lock_timeout', ${String(budget.lockTimeoutMs)}, true)
+              `);
+            }
+            noteStatementTimeout(tx, statementTimeoutMs);
+          } else if (bind) {
+            await bind(tx, { authUserId });
           } else {
             await tx.execute(sql`SELECT set_config('gymtrack.auth_user_id', ${authUserId}, true), set_config('jit', 'off', true)`);
           }
         });
         budget?.signal.throwIfAborted();
+        if (budget?.deadline !== undefined) remainingReadMs(budget.deadline);
         const result = await work(tx);
         await completeIdentityRead(tx);
         return result;
       },
     );
-    return Promise.race([tracked, timeout]);
+    const settled = Promise.race([tracked, timeout]);
+    if (!budget) return settled;
+    return settled.catch((error: unknown) => {
+      recordReadFailure(error);
+      throw error;
+    });
   }
 
   // Writable counterpart for narrowly granted, RLS-controlled business writes.
@@ -184,15 +218,20 @@ export class DatabaseService implements OnModuleDestroy {
   async withIdentityWrite<T>(
     authUserId: string,
     work: (tx: DatabaseTransaction) => Promise<T>,
+    bind?: IdentityBinder,
   ): Promise<T> {
     return runTimedDatabaseTransaction<T, DatabaseTransaction>(
       'identity_write',
       (callback) => this.checkout(this.db, callback),
       async (tx) => {
         await runObservedDatabaseTransaction('identity_bind', async () => {
-          await tx.execute(
-            sql`SELECT set_config('gymtrack.auth_user_id', ${authUserId}, true)`,
-          );
+          if (bind) {
+            await bind(tx, { authUserId });
+          } else {
+            await tx.execute(
+              sql`SELECT set_config('gymtrack.auth_user_id', ${authUserId}, true)`,
+            );
+          }
         });
         return work(tx);
       },
@@ -256,12 +295,12 @@ export class DatabaseService implements OnModuleDestroy {
       )
       SELECT current_user, session_user, r.rolsuper, r.rolbypassrls,
         row_security_active('app.organizations'::regclass) AS organizations_rls,
-        (SELECT count(*) = 7 AND bool_and(
+        (SELECT count(*) = 8 AND bool_and(
           c.relrowsecurity AND c.relforcerowsecurity AND row_security_active(c.oid))
          FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace
          WHERE n.nspname = 'app' AND c.relname IN
            ('organizations', 'sites', 'staff_memberships', 'site_assignments',
-            'customers', 'membership_plans', 'memberships')
+            'announcements', 'customers', 'membership_plans', 'memberships')
            AND c.relkind IN ('r', 'p')) AS business_rls,
         (SELECT c.relrowsecurity AND c.relforcerowsecurity
            AND row_security_active(c.oid)
@@ -300,7 +339,7 @@ export class DatabaseService implements OnModuleDestroy {
         EXISTS (SELECT 1 FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace
           WHERE n.nspname = 'app' AND c.relname IN
             ('organizations', 'sites', 'staff_memberships', 'site_assignments',
-             'customers', 'membership_plans', 'memberships')
+             'announcements', 'customers', 'membership_plans', 'memberships')
             AND pg_has_role(current_user, c.relowner, 'MEMBER')) AS owns_business_tables,
         (SELECT count(*) FROM credential_gate_probe) AS credential_gate_probe_rows,
         (SELECT count(*) FROM role_revision_probe) AS role_revision_probe_rows,
@@ -338,13 +377,25 @@ export class DatabaseService implements OnModuleDestroy {
   }
 }
 
+function admissionBudget(budget: IdentityReadBudget): IdentityReadBudget {
+  if (budget.deadline === undefined) return budget;
+  return { ...budget, acquisitionTimeoutMs: Math.min(budget.acquisitionTimeoutMs, remainingReadMs(budget.deadline)) };
+}
+
+function boundedStatementTimeout(budget: IdentityReadBudget): number {
+  if (budget.deadline === undefined) return budget.statementTimeoutMs;
+  return Math.min(budget.statementTimeoutMs, remainingReadMs(budget.deadline));
+}
+
 export type DatabaseTransaction = Parameters<
   Parameters<DatabaseService['db']['transaction']>[0]
 >[0];
 
 export class ReadAdmission {
   private active = 0;
-  private readonly waiting = new Set<() => void>();
+  private activeHeavy = 0;
+  private readonly waitingLight = new Set<() => void>();
+  private readonly waitingHeavy = new Set<() => void>();
 
   async run<T>(
     transaction: (work: (tx: DatabaseTransaction) => Promise<T>) => Promise<T>,
@@ -352,18 +403,21 @@ export class ReadAdmission {
     budget?: IdentityReadBudget,
     admitted?: () => void,
     rejectCaller?: (reason: unknown) => void,
+    lane: ReadLane = budget?.lane ?? 'light',
   ): Promise<T> {
     const timeoutMs = budget?.acquisitionTimeoutMs ?? 5_000;
     const deadline = performance.now() + timeoutMs;
     const signal = budget?.signal;
+    const heavy = lane === 'heavy';
+    const waiting = heavy ? this.waitingHeavy : this.waitingLight;
     signal?.throwIfAborted();
     const timedOut = () => Object.assign(new Error('Read acquisition deadline exceeded'), { code: 'ETIMEDOUT' });
-    if (this.waiting.size >= 32) throw timedOut();
+    if (this.waitingLight.size + this.waitingHeavy.size >= MAX_QUEUED_READS) throw timedOut();
     return new Promise<T>((resolve, reject) => {
       const cleanup = () => {
         clearTimeout(timer);
         signal?.removeEventListener('abort', cancel);
-        this.waiting.delete(start);
+        waiting.delete(start);
       };
       let expired = false;
       let checkingOut = false;
@@ -373,17 +427,19 @@ export class ReadAdmission {
         const reason: unknown = signal?.reason ?? timedOut();
         if (checkingOut && rejectCaller) {
           markAcquisitionTimeout(reason);
+          if (signal && !signal.aborted) recordRequestMetric('read_connect_timeouts', 1);
           rejectCaller(reason);
         } else reject(reason);
       };
       const start = AsyncLocalStorage.bind(() => {
-        this.waiting.delete(start);
+        waiting.delete(start);
         if (expired || performance.now() >= deadline) {
           cancel();
           this.resume();
           return;
         }
         this.active++;
+        if (heavy) this.activeHeavy++;
         checkingOut = true;
         admitted?.();
         const run = async () => {
@@ -399,6 +455,7 @@ export class ReadAdmission {
           } finally {
             cleanup();
             this.active--;
+            if (heavy) this.activeHeavy--;
             this.resume();
           }
         };
@@ -406,12 +463,24 @@ export class ReadAdmission {
       });
       const timer = setTimeout(cancel, timeoutMs);
       signal?.addEventListener('abort', cancel, { once: true });
-      if (this.active < RUNTIME_DATABASE_CLIENT_OPTIONS.max) start();
-      else this.waiting.add(start);
+      if (this.canStart(heavy)) start();
+      else waiting.add(start);
     });
   }
 
+  private canStart(heavy: boolean): boolean {
+    if (this.active >= RUNTIME_DATABASE_CLIENT_OPTIONS.max) return false;
+    return !heavy || this.activeHeavy < MAX_HEAVY_READS;
+  }
+
   private resume() {
-    this.waiting.values().next().value?.();
+    if (this.canStart(false)) {
+      const light = this.waitingLight.values().next().value;
+      if (light) {
+        light();
+        return;
+      }
+    }
+    if (this.canStart(true)) this.waitingHeavy.values().next().value?.();
   }
 }

@@ -7,7 +7,7 @@ import {
 } from '../customer-domain/scope/customer-scope.js';
 import { CustomerDomainError } from '../customer-domain/errors/customer-domain.error.js';
 import { addCalendarDays, calendarAnniversary, conflict } from './calendar.js';
-import { payloadHash, recordCommand, replay, type CommandIdentity } from './idempotency.js';
+import { payloadHash, recordCommands, replay, type CommandIdentity, type CommandRecord } from './idempotency.js';
 import { readPeriod } from './financial-read.service.js';
 import type { CreatePeriod } from './validation.js';
 
@@ -50,10 +50,11 @@ export async function createInitialPeriod(
   membership: typeof memberships.$inferSelect,
   memberStatus: string,
   exemptReason: string | null,
+  alsoRecord: readonly CommandRecord[] = [],
 ) {
   const periodCommand = { ...command, key: membership.id, operation: 'membership-period.create' };
   const input = { membershipId: membership.id, periodIndex: 0, exemptReason };
-  return insertPeriod(tx, scope, periodCommand, input, payloadHash(input), membership, memberStatus);
+  return insertPeriod(tx, scope, periodCommand, input, payloadHash(input), membership, memberStatus, alsoRecord);
 }
 
 async function insertPeriod(
@@ -64,6 +65,7 @@ async function insertPeriod(
   hash: string,
   membership: typeof memberships.$inferSelect,
   memberStatus: string | undefined,
+  alsoRecord: readonly CommandRecord[] = [],
 ) {
   if (
     memberStatus !== 'active' ||
@@ -98,7 +100,7 @@ async function insertPeriod(
       ${zeroPrice ? 'exempt' : 'expected'},${input.exemptReason})
     RETURNING id, status, created_at AS "createdAt"
   `);
-  await recordCommand(tx, command, hash, 'membership_period', row.id);
+  await recordCommands(tx, [{ command, hash, resourceType: 'membership_period', resourceId: row.id }, ...alsoRecord]);
   return {
     id: row.id,
     status: row.status,

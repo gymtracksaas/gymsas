@@ -152,6 +152,31 @@ reviewedSelectColumns['20261213133832'] = {
     'manual_owner_name', 'manual_owner_email',
   ],
 };
+reviewedSelectColumns['20261213211634'] = reviewedSelectColumns['20261213133832'];
+reviewedSelectColumns['20261214085834'] = {
+  ...reviewedSelectColumns['20261213211634'],
+  'app.announcements': ['id', 'organization_id', 'title', 'body', 'published_at', 'withdrawn_at'],
+};
+reviewedSelectColumns['20261214102223'] = {
+  ...reviewedSelectColumns['20261214085834'],
+  'app.announcements': [...reviewedSelectColumns['20261214085834']['app.announcements'], 'created_by', 'publication_key'],
+};
+reviewedSelectColumns['20261216013713'] = reviewedSelectColumns['20261214102223'];
+reviewedSelectColumns['20261216174345'] = reviewedSelectColumns['20261216013713'];
+reviewedSelectColumns['20261217105023'] = {
+  ...reviewedSelectColumns['20261216174345'],
+  'app.announcements': [...reviewedSelectColumns['20261216174345']['app.announcements'], 'targeted', 'expires_at'],
+  'app.announcement_sites': ['organization_id', 'announcement_id', 'site_id'],
+};
+reviewedSelectColumns['20261217113958'] = {
+  ...reviewedSelectColumns['20261217105023'],
+  'app.announcements': [...reviewedSelectColumns['20261217105023']['app.announcements'], 'priority'],
+};
+reviewedSelectColumns['20261217140000'] = reviewedSelectColumns['20261217113958'];
+reviewedSelectColumns['20261217150000'] = reviewedSelectColumns['20261217140000'];
+reviewedSelectColumns['20261218193644'] = reviewedSelectColumns['20261217150000'];
+reviewedSelectColumns['20261219090000'] = reviewedSelectColumns['20261218193644'];
+reviewedSelectColumns['20261219115146'] = reviewedSelectColumns['20261219090000'];
 
 /**
  * The reviewed column-scoped SELECT pins of one catalog version.

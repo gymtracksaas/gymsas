@@ -19,15 +19,12 @@ simulated in the two recovery tests; the application routes and API are real.
 
 This suite exercises existing application behavior. For disposable full-stack
 execution and recordings, start with the [native journey quickstart](#native-windows-and-agent-quickstart).
-The full GitHub validation profile runs focused anonymous-access smoke on Member shard 3 (shard 2 in two-shard mode). Protected `main` uses the CircleCI workflow described in [CI/CD](../../docs/ci-cd.md).
-Preparation for
-[GYM-95](https://linear.app/egawilldoit/issue/GYM-95) does not run browser or
-provider acceptance; future acceptance remains GYM-88 / its operational issues.
+The full GitHub validation profile runs focused anonymous-access smoke on Member shard 3 (shard 2 in two-shard mode), and `scripts/qa/run-journeys.mjs` partitions Member spec files across shards by duration weight (offsetting the smoke/lint shard) while keeping exact `expected-ids.json` union parity. Protected `main` uses the GitHub Actions workflow described in [CI/CD](../../docs/ci-cd.md).
 
 ## Service-free preparation
 
-Run from the repository root with Node **24.18.x** and pnpm **11.15.0**
-(`package.json` is authoritative), in this order:
+Run from the repository root with the Node and pnpm versions declared in
+`package.json`, in this order:
 
 1. Inspect the candidate SHA and clean/owned checkout; preserve unrelated edits.
 2. Run `pnpm install --frozen-lockfile` only when dependencies are missing/stale.
@@ -47,7 +44,7 @@ Run from the repository root with Node **24.18.x** and pnpm **11.15.0**
    `PATH` entries only, so a relative entry cannot substitute a
    working-directory executable. Exit 1 means missing/invalid
    prerequisites; exit 2 means invalid arguments. Exit 0 means preparation only.
-6. Run `pnpm typecheck:e2e` and `pnpm lint:e2e`. Stop here for GYM-95.
+6. Run `pnpm typecheck:e2e` and `pnpm lint:e2e`.
 
 On the Linux `openclaw` VM use `/home/ubuntu/.local/bin/heavy` for each finite
 install/build/type/lint check, serialized; never put servers in that slot.
@@ -80,7 +77,7 @@ inlines `NEXT_PUBLIC_*` into the browser bundle **at build time**; exporting the
 only to the later server process is not enough. With the URL or key missing at
 build time the login form throws before any provider request, and the four
 simulated provider-error cases fail with `intercepted === 0` even though the
-generic "Sign-in failed" text still renders. The inactive GitLab QA configuration sets
+generic "Sign-in failed" text still renders. Historical CI QA configuration (retired with the GitHub cutover) set
 placeholder values before `pnpm build:web`; local runs must do the same.
 
 - `pnpm typecheck:e2e` checks the QA TypeScript configuration.
@@ -154,22 +151,10 @@ review/redaction. This is a bounded publication check, not a general PII detecto
 `--publish` copies only verified report directories to a fresh ignored `qa-publish/`
 directory; an existing publication directory is rejected to prevent stale evidence.
 
-The [GitLab QA configuration](../../.gitlab/ci/playwright-qa.yml) is deliberately
-standalone and **inactive**. Root `.gitlab-ci.yml` disables native runners;
-GitHub Actions + managed runners remains the active application/database gate. CI-owner approval of the
-dedicated configuration invocation/runner is required before using this job.
-No project settings or pipeline activation are changed here. The template:
-
-- uses pinned Node/pnpm and Chromium dependencies;
-- runs anonymous smoke against local real app processes without hosted DB/Auth;
-- restricts account mode to a protected ref and dedicated fixture variables;
-- returns nonzero on test or fixture-preflight failure;
-- publishes only privacy-checked reports, with JUnit and HTML, for seven days;
-- never uploads raw traces/screenshots or weakens existing gates.
+The [GitHub Actions workflow](../../.github/workflows/ci.yml) runs browser validation with isolated fixtures.
 
 Hosted execution/publication remains BLOCKED until CI invocation, protected variables,
 approved QA origins/personas, network access and exact deployed revisions exist.
-Do not enable this template by replacing GitHub Actions + managed runners or dropping its required jobs.
 
 Configuration/reporting choices follow the official
 [Playwright configuration](https://playwright.dev/docs/test-configuration),
@@ -221,7 +206,9 @@ project match in `playwright.config.ts` includes it in both
 
 `screen-requests.spec.ts` enforces per-screen API request budgets, covering
 selected-workspace reads, filter paging, a single-`PATCH` member edit and
-direct login without `/start`. See
+direct login without `/start` (one overview, no context or count read, the
+verified organization in the address and every final section rendered). It also runs the staged login, idle, tab-return,
+sidebar, registration and logout budgets from `request-budget.ts`. See
 [runtime monitoring](../../docs/observability/runtime-monitoring.md#screen-request-budgets-and-hosting-comparisons).
 `chromium-journey-mobile` also runs `screen-requests`, `cash-checkout`,
 `roles-staff` and `member-list` at the Pixel 7 viewport. Specs that click the
@@ -234,8 +221,8 @@ bash tests/e2e/member-permissions/run.sh
 The runner builds the API and the web application against the local origins
 the harness serves (`NEXT_PUBLIC_*` values are inlined into the browser
 bundle at build time, so the build and the harness must agree), then runs the
-`chromium-member-permissions` Playwright project. GitHub Actions + managed runners run this project in
-four shards (`member-browser-validation`), which is required by `validation-gate` in the
+`chromium-member-permissions` Playwright project. GitHub Actions runs this project in
+four shards (`member-browser-validation`) on native `ubuntu-24.04` runners, which is required by `validation-gate` in the
 full validation workflow. Hosted acceptance is separate.
 
 ### Native Windows and agent quickstart
@@ -250,7 +237,7 @@ with `pnpm install --frozen-lockfile` and Chromium with
 `pnpm exec playwright install chromium` before running.
 
 Next.js page-data collection and static generation use two build workers on
-every platform. This bounds process fan-out on small CI containers whose host
+every platform. This bounds process fan-out on small CI runners whose host
 CPU count can exceed their allocated resources. A build termination is setup
 failure, never evidence that a browser journey passed.
 
@@ -427,12 +414,12 @@ Use the existing `check-artifacts.ts` publication gate described above after an
 actual successful acceptance run; do not create synthetic passing reports during
 preparation. Missing accounts, skipped scenarios, a preflight pass and a successful
 build must each remain explicitly distinct from QA acceptance. Independent
-non-author review of the final SHA, all required GitHub Actions + managed-runner jobs, normal main
+non-author review of the final SHA, all required GitHub Actions jobs, normal main
 merge and protected postmerge validation remain parent-owned delivery gates.
 
 CI publishes only `receipt.json`: the exact source SHA, a fixed outcome and numeric counts. Raw HTML, XML, JSON test bodies, logs and media are excluded on both success and failure. The receipt does not replace local diagnostic evidence. Proof requires a literal assertion matcher and at least two attempts per side; the successful head must reach the named step. Journey children inherit only native tool and temporary-directory prerequisites, not ambient service credentials or Node injection options.
 
-GitHub Actions managed-runner shards run inside the digest-pinned GHCR base image (`ghcr.io/ega-builds/gymtrack-ci-base`) with pre-baked Playwright Chromium (`/opt/playwright-browsers`) and reuse the validated `.next` and `apps/api/dist` builds from the same run (`--reuse-build`). A real Chromium launch remains mandatory on every run; cached test outcomes are never used. Evidence-processing errors fail the journey command even after a successful Playwright exit.
+GitHub Actions browser shards run on standard `ubuntu-24.04` runners with native PostgreSQL 17 and Playwright Chromium installed in the job (browser binaries cached on protected branches), and reuse the validated `.next` and `apps/api/dist` builds from the same run (`--reuse-build`). A real Chromium launch remains mandatory on every run; cached test outcomes are never used. Evidence-processing errors fail the journey command even after a successful Playwright exit.
 
 Browser dependency installation uses `DEBIAN_FRONTEND=noninteractive` and closed
 standard input so package configuration cannot wait for an operator. The existing

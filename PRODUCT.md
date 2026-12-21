@@ -35,6 +35,7 @@ Defaults match Moroccan gym operations: `MAD` currency and `Africa/Casablanca` t
 
 ## Core Capabilities
 
+- **Internal notifications:** Owners can preview, publish and withdraw plain-text announcements for all sites or selected sites in their own organization, optionally set a Casablanca expiration time and consult their history. Managers see targeted announcements once when at least one current site assignment matches. Owners and managers can open the dashboard bell to read active organization announcements. Normal priority is the default. The dashboard home highlights the latest authorized active important message with expandable text. The bell and banner refresh together every minute in visible tabs and on return. The badge counts active announcements, with no individual read tracking.
 - **Organizations & Sites:** Multi-tenant organization isolation with site-scoped operational data, site switching, and Owner site creation/editing.
 - **Member Directory:** Live search (first name, last name, phone), authorized site and status filters, newest-first pagination (25 per page), and permission-gated creation and profile updates.
 - **Membership Plans:** Organization-scoped offers with exact decimal prices and active/inactive lifecycle.

@@ -1,9 +1,11 @@
 "use client";
 
-import { useSyncExternalStore } from "react";
+import { type ReactNode, useSyncExternalStore } from "react";
 
 import { cn } from "@/lib/utils";
 import type { DashboardNavKey, DashboardNavigation } from "./dashboard-navigation";
+import { AnnouncementBanner, NotificationBell, useNotifications } from "./notification-bell";
+import type { WorkspaceProjection } from "./dashboard-navigation-model";
 import { MobileNavSheet } from "./mobile-nav-sheet";
 import { SidebarPanel } from "./sidebar-panel";
 
@@ -45,6 +47,9 @@ function toggleSidebar() {
 }
 
 export function DashboardFrame({
+  children,
+  home,
+  notifications = null,
   activeKey = "dashboard",
   navigation,
   neutral = false,
@@ -52,6 +57,9 @@ export function DashboardFrame({
   roleLabel,
   signedInEmail,
 }: {
+  children: ReactNode;
+  home: boolean;
+  notifications?: WorkspaceProjection | null;
   activeKey?: DashboardNavKey;
   navigation: DashboardNavigation;
   /** No verified projection yet: keep the frame, show no identity or links. */
@@ -60,10 +68,13 @@ export function DashboardFrame({
   roleLabel: string;
   signedInEmail: string | null;
 }) {
+  const feed = useNotifications(notifications);
+  const bell = notifications && feed.active ? <NotificationBell key={feed.context} {...feed} /> : null;
   const collapsed = useSyncExternalStore(subscribeSidebar, sidebarCollapsed, () => false);
   return (
     <>
       <MobileNavSheet
+        bell={bell}
         activeKey={activeKey}
         navigation={navigation}
         neutral={neutral}
@@ -80,6 +91,7 @@ export function DashboardFrame({
         )}
       >
         <SidebarPanel
+          bell={bell}
           activeKey={activeKey}
           collapsed={collapsed}
           navigation={navigation}
@@ -90,6 +102,10 @@ export function DashboardFrame({
           signedInEmail={signedInEmail}
         />
       </aside>
+      <div className="min-w-0 flex-1">
+        {home && feed.important && <AnnouncementBanner key={feed.important.id} item={feed.important} />}
+        {children}
+      </div>
     </>
   );
 }

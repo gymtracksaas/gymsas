@@ -6,7 +6,7 @@ import {
   InMemoryMetricExporter,
 } from '@opentelemetry/sdk-metrics';
 import { InMemoryLogRecordExporter } from '@opentelemetry/sdk-logs';
-import { InMemorySpanExporter } from '@opentelemetry/sdk-trace-node';
+import { InMemorySpanExporter } from '@opentelemetry/sdk-trace';
 
 import { DatabaseService, ReadAdmission } from '../database/database.service.js';
 import { readTelemetrySettings } from './telemetry.config.js';
@@ -276,6 +276,19 @@ describe('telemetry request observations', () => {
       auth_jwks_refreshes: 0,
       auth_jwks_fetch_errors: 0,
       auth_jwks_fetch_ms: 0,
+      dashboard_section_timeouts: 0,
+      dashboard_section_failures: 0,
+      dashboard_section_recoveries: 0,
+      dashboard_sections_skipped: 0,
+      dashboard_sections_cancelled: 0,
+      dashboard_deadline_exceeded: 0,
+      read_deadline_exceeded: 0,
+      read_cancelled: 0,
+      read_budget_exhausted: 0,
+      read_connect_timeouts: 0,
+      read_lock_timeouts: 0,
+      read_statement_timeouts: 0,
+      read_overshoot_ms: 0,
       db_admission_rejections: 0,
       db_connect_ms: 0,
       db_connections_opened: 0,
@@ -415,6 +428,19 @@ describe('telemetry request observations', () => {
       auth_jwks_refreshes: 0,
       auth_jwks_fetch_errors: 0,
       auth_jwks_fetch_ms: 0,
+      dashboard_section_timeouts: 0,
+      dashboard_section_failures: 0,
+      dashboard_section_recoveries: 0,
+      dashboard_sections_skipped: 0,
+      dashboard_sections_cancelled: 0,
+      dashboard_deadline_exceeded: 0,
+      read_deadline_exceeded: 0,
+      read_cancelled: 0,
+      read_budget_exhausted: 0,
+      read_connect_timeouts: 0,
+      read_lock_timeouts: 0,
+      read_statement_timeouts: 0,
+      read_overshoot_ms: 0,
       db_admission_rejections: 0,
     });
     const histogram = item.metrics
@@ -630,6 +656,19 @@ describe('telemetry request observations', () => {
       auth_jwks_refreshes: 0,
       auth_jwks_fetch_errors: 0,
       auth_jwks_fetch_ms: 0,
+      dashboard_section_timeouts: 0,
+      dashboard_section_failures: 0,
+      dashboard_section_recoveries: 0,
+      dashboard_sections_skipped: 0,
+      dashboard_sections_cancelled: 0,
+      dashboard_deadline_exceeded: 0,
+      read_deadline_exceeded: 0,
+      read_cancelled: 0,
+      read_budget_exhausted: 0,
+      read_connect_timeouts: 0,
+      read_lock_timeouts: 0,
+      read_statement_timeouts: 0,
+      read_overshoot_ms: 0,
       db_admission_rejections: 0,
       db_connect_ms: 0,
       db_connections_opened: 0,
@@ -637,23 +676,93 @@ describe('telemetry request observations', () => {
       db_pool_waiting_max: 0,
     }]);
 
+    const earlyFailures = status === 503 || status === 500 ? 1 : 0;
+    const lateFacts = (transactions: number) => ({
+      db_transactions: transactions,
+      db_repeated_transactions: 1,
+      db_transactions_completed: transactions,
+      db_transaction_failures: earlyFailures + 1,
+      db_timed_out: status === 503,
+    });
     expect(events().filter(({ event }) => event === 'http.server.request.db_transaction.settled_after_close')).toEqual([
-      {
+      expect.objectContaining({
         ...completion,
+        ...lateFacts(2),
         event: 'http.server.request.db_transaction.settled_after_close',
         db_operation: 'identity_read',
         db_started_after_close: false,
         db_post_close_settlement_ms: 37,
-      },
-      {
+      }),
+      expect.objectContaining({
         ...completion,
+        ...lateFacts(3),
         event: 'http.server.request.db_transaction.settled_after_close',
         db_operation: 'identity_write',
         db_started_after_close: true,
         db_post_close_settlement_ms: 37,
-      },
+      }),
     ]);
     expect(exportedPayload(item)).not.toMatch(/private-|private@example|canceling statement/);
+  });
+
+  it.each([
+    { close: 'disconnect', status: 200, late: 'timeout' },
+    { close: 'deadline', status: 503, late: 'failure' },
+    { close: 'finish', status: 200, late: 'success' },
+    { close: 'disconnect', status: 200, late: 'cancelled' },
+  ] as const)('refreshes database facts when a transaction settles after $close with a late $late', async ({ close, status, late }) => {
+    const item = harness(0);
+    setActiveTelemetryRuntime(item.telemetry);
+    const response = fakeResponse(status);
+    const started = deferred();
+    const release = deferred();
+    let handler: Promise<void> | undefined;
+    item.telemetry.middleware?.(fakeRequest({ path: '/members/private-user-id' }) as never, response as never, () => {
+      handler = runTimedDatabaseTransaction('identity_read', (callback) => callback(null), async () => {
+        started.resolve();
+        await release.promise;
+        recordRequestMetric('dashboard_section_timeouts', late === 'timeout' ? 1 : 0);
+        recordRequestMetric('dashboard_section_failures', late === 'failure' ? 1 : 0);
+        recordRequestMetric('dashboard_sections_cancelled', late === 'cancelled' ? 1 : 0);
+        if (late === 'timeout') {
+          throw Object.assign(new Error('canceling statement due to statement timeout'), { code: '57014' });
+        }
+        if (late === 'failure') throw new Error('private-sql-parameter');
+        if (late === 'cancelled') throw new DOMException('private-sql-parameter', 'AbortError');
+      }).catch(() => {});
+    });
+    await started.promise;
+    if (close !== 'disconnect') response.finish();
+    response.close();
+    await item.telemetry.flush();
+    release.resolve();
+    await handler;
+    await item.telemetry.flush();
+
+    const events = item.logs.getFinishedLogRecords().map(({ body }) => JSON.parse(body as string));
+    const completed = events.filter(({ event }) => event === 'http.server.request.completed');
+    const settled = events.filter(({ event }) => event === 'http.server.request.db_transaction.settled_after_close');
+    expect(completed).toHaveLength(1);
+    expect(completed[0]).toMatchObject({
+      status_class: close === 'disconnect' ? 'aborted' : close === 'deadline' ? '5xx' : '2xx',
+      db_transactions_completed: 0, db_transaction_failures: 0,
+      dashboard_section_timeouts: 0, dashboard_section_failures: 0, dashboard_section_recoveries: 0, dashboard_sections_cancelled: 0,
+    });
+    expect(settled).toEqual([expect.objectContaining({
+      route: completed[0].route, method: 'GET', status_class: completed[0].status_class, outcome: completed[0].outcome,
+      db_operation: 'identity_read',
+      db_started_after_close: false,
+      db_transactions: 1,
+      db_transactions_completed: 1,
+      db_transaction_failures: late === 'success' ? 0 : 1,
+      db_timed_out: late === 'timeout',
+      dashboard_section_timeouts: late === 'timeout' ? 1 : 0,
+      dashboard_section_failures: late === 'failure' ? 1 : 0,
+      dashboard_section_recoveries: 0,
+      dashboard_sections_cancelled: late === 'cancelled' ? 1 : 0,
+    })]);
+    expect(settled[0]).not.toHaveProperty('duration_seconds');
+    expect(exportedPayload(item)).not.toMatch(/private-|canceling statement/);
   });
 
   it('does not emit an error event for an expected 4xx response', async () => {

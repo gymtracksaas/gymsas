@@ -34,7 +34,34 @@ transports. Avoid sibling-controller calls and `forwardRef` cycles.
   in issues/MRs; preserve only machine-required directives and applied SQL).
 - **Optimize from evidence:** Measure before/after with representative data;
   keep transactions short and remote I/O outside them; never weaken locks,
-  grants, or authorization for speed.
+  grants, or authorization for speed. PostgreSQL 17 expands RLS policies per
+  table reference, so planning cost grows with each repeated reference to an
+  RLS table in one query; read it once (for example in a `MATERIALIZED` CTE).
+  Row-independent policy authorization sets can use uncorrelated `IN`
+  subplans, but avoid turning a selective parent lookup into a hashed scan of
+  the whole child table; prove both selective and full-scan plans plus exact
+  visible-row parity before changing a policy. Multi-table commands such as
+  register-and-collect stay sequential statements (its cash PIN policy and
+  replay record are read as scalar subqueries of the site and plan selection,
+  which the write then reuses, and its two command records share one
+  statement): writable-CTE siblings share
+  one snapshot and command id, so `validate_membership_period`,
+  `validate_period_settlement` and `private.can_insert_payment` cannot see rows
+  inserted beside them. Policies read session settings
+  as `(SELECT current_setting(...))` (or inside a scalar `(SELECT ...)`
+  subquery) so PostgreSQL evaluates each one once per statement as an InitPlan
+  instead of once per row; new policies keep that form. Permissive policies
+  stay separate: PostgreSQL already ORs them in one plan, so merging them adds
+  no speed, and their names are load-bearing for `/health/database`, admin
+  readiness checks and `context-policies.json`. High-scale read paths use
+  pre-computed projections (`dashboard_cash_daily`, `dashboard_cash_collectors`,
+  `dashboard_cash_site_state` for dashboard cash totals, with guarded fallback
+  only when a site is not ready) and seek pagination with a reusable first-page
+  plan (`app.payments` Caisse ledger) rather than full-table scans or deep
+  `OFFSET` queries. Cross-tab and cross-device announcement freshness uses
+  private Supabase Realtime broadcast (`realtime_auth.announcement_channels` +
+  `announcement_hints_receive` on `realtime.messages`) rather than idle client
+  polling.
 
 ## Database and authorization boundary
 
@@ -43,6 +70,15 @@ transports. Avoid sibling-controller calls and `forwardRef` cycles.
   `gymtrack.auth_user_id` via `withIdentity` (reads) or `withIdentityWrite`
   (writes). Keep every protected query on the supplied `tx`; never set identity
   at session scope or treat a client-submitted org/site ID as entitlement.
+  Credential-gated reads (`withAllowedIdentityRead`) and writes
+  (`withAllowedIdentityWrite`, including every `withCustomerWrite`) bind
+  identity, read timeouts (writes pass none) and the live gate row in one
+  statement through the `SECURITY INVOKER` `private.bootstrap_identity_read`,
+  which runs with full RLS as `gymtrack_runtime`; the gate decision itself
+  stays in the API, and the organization mutex and fresh scope read remain
+  separate later statements. Apply its migration before deploying the API,
+  because a missing function fails every gated read and write closed with
+  `CREDENTIAL_STATUS_UNAVAILABLE`.
 - Drizzle/Postgres.js connects as restricted `gymtrack_runtime` (never
   superuser, table owner, `BYPASSRLS`, or privileged role member). Verify
   narrow grants, `ENABLE` + `FORCE ROW LEVEL SECURITY`, and policy predicates
@@ -53,7 +89,16 @@ transports. Avoid sibling-controller calls and `forwardRef` cycles.
 - The API uses Supavisor transaction mode (port `6543`) with `prepare: false`,
   `max: 4` for concurrent Vercel Fluid Compute requests, `idle_timeout: 25`
   to keep connections warm between requests, and `connect_timeout: 10`.
+  `fetch_types: false` skips the per-connection `pg_type` array lookup, so
+  postgres.js returns array columns from raw SQL as unparsed text: project
+  arrays as `to_jsonb(...)` (Drizzle `.array()` columns parse themselves).
   Migrations use session mode (port `5432`) for session advisory locks.
+  With only four slots, long transactions make read-pool admission waits, not
+  query time, dominate route p95 under load. `ReadAdmission` therefore admits
+  at most two heavy reads (Dashboard overview, Owner ledger, cash summary) at
+  once and wakes queued light reads first, so context, bell and list reads
+  keep a free slot while heavy reads run. Both lanes share the 32-request
+  queue cap and their acquisition deadlines.
 - Keep JWTs, auth headers, tokens, credentials, and raw PII out of logs.
 
 ## Stack ownership and official docs
@@ -80,10 +125,9 @@ the workspace today.
   [Testing](https://docs.nestjs.com/fundamentals/testing),
   [Drizzle ORM](https://orm.drizzle.team/docs/overview).
 - **PostgreSQL 17:** [EXPLAIN](https://www.postgresql.org/docs/17/using-explain.html).
-- **GitHub Actions / Blacksmith / GitLab:**
-  [GitHub Actions workflow dispatch](https://docs.github.com/en/actions/using-workflows/events-that-trigger-workflows#workflow_dispatch),
-  [Blacksmith runners](https://docs.blacksmith.sh/),
-  [External commit statuses](https://docs.gitlab.com/ci/ci_cd_for_external_repos/external_commit_statuses/).
-- **CircleCI (paused rollback):**
-  [GitLab triggers](https://circleci.com/docs/guides/orchestrate/gitlab-trigger-options/),
-  [Caching](https://circleci.com/docs/guides/optimize/caching/).
+- **GitHub Actions:**
+  [Workflow events](https://docs.github.com/en/actions/using-workflows/events-that-trigger-workflows),
+  [Environments and secrets](https://docs.github.com/en/actions/deployment/targeting-different-environments/using-environments-for-deployment),
+  [Protected branches](https://docs.github.com/en/repositories/configuring-branches-and-merges-in-your-repository/managing-protected-branches).
+- **Historical CI evidence (rehearsal only, not authoritative for shipping):**
+  retired CircleCI/GitLab collector modules under `scripts/delivery/` and `scripts/ci/circleci-*.mjs` remain as fixtures and compatibility guards only.

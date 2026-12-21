@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { resolve } from 'node:path';
-import { assertJourneyCleanup, assertJourneySelection, assertProofSources, classifyProof, completeJourney, failedJourneyExit, pairProofScreenshots, proofExit, summarize } from '../qa/journey-results.mjs';
+import { assertJourneyCleanup, assertJourneySelection, assertProofSources, classifyProof, completeJourney, failedJourneyExit, pairProofScreenshots, parseBalancedShardRequest, planBalancedShard, proofExit, summarize } from '../qa/journey-results.mjs';
 
 test('journey acceptance requires one successful cleanup per actual resource, excluding synthetic probes', () => {
   const encode = (...events) => events.map(event => JSON.stringify(event)).join('\n') + '\n';
@@ -195,4 +195,49 @@ test('proof requires stable application source per side and stable test source a
   assert.throws(() => assertProofSources('base', [first, { ...second, source: { ...source, diffHash: 'drift' } }]), /base source changed/);
   assert.throws(() => assertProofSources('head', [first, { ...second, testSource: { ...testSource, untrackedHash: 'drift' } }], testSource), /head testSource changed/);
   assert.throws(() => assertProofSources('head', [first], { ...testSource, sha: 'different' }), /between base and head/);
+});
+
+test('balanced shard parsing handles --shard forms, rejects malformed specs, and defers filtered runs', () => {
+  assert.equal(parseBalancedShardRequest(['--project=chromium-member-permissions']), null);
+  assert.deepEqual(
+    parseBalancedShardRequest(['--shard=2/4', '--project', 'chromium-member-permissions']),
+    { index: 2, total: 4, remainingArgs: ['--project', 'chromium-member-permissions'] },
+  );
+  assert.deepEqual(
+    parseBalancedShardRequest(['--shard', '1/2']),
+    { index: 1, total: 2, remainingArgs: [] },
+  );
+  assert.equal(parseBalancedShardRequest(['--shard=1/4', 'member-list.spec.ts']), null);
+  assert.equal(parseBalancedShardRequest(['--shard=1/4', '--grep', 'owner']), null);
+  assert.equal(parseBalancedShardRequest(['--shard=1/4'], ['tests/e2e/member-permissions/member-list.spec.ts']), null);
+  for (const invalid of [['--shard=0/4'], ['--shard=5/4'], ['--shard=abc'], ['--shard=1/4', '--shard=2/4']]) {
+    assert.throws(() => parseBalancedShardRequest(invalid), /shard/i, invalid.join(' '));
+  }
+});
+
+test('balanced shard planning partitions every spec file exactly once and accounts for smoke-shard overhead', () => {
+  const sampleFiles = [
+    'member-permissions/screen-requests.spec.ts',
+    'member-permissions/frontend-screens.spec.ts',
+    'member-permissions/cash-checkout.spec.ts',
+    'member-permissions/roles-staff.spec.ts',
+    'member-permissions/member-list.spec.ts',
+    'member-permissions/new-unweighted.spec.ts',
+  ];
+  const tests = sampleFiles.flatMap(file => [{ file }, { file }]);
+  const assigned = [];
+  const shard3Files = planBalancedShard(tests, 3, 4).files;
+  for (let s = 1; s <= 4; s += 1) {
+    const plan = planBalancedShard(tests, s, 4);
+    assigned.push(...plan.files);
+    for (const pattern of plan.patterns) {
+      assert.match(pattern, /^\(\?:\^\|\/\)/);
+      assert.match(pattern, /\$$/);
+    }
+  }
+  assert.deepEqual([...assigned].sort(), [...sampleFiles].sort());
+  assert.equal(new Set(assigned).size, sampleFiles.length);
+  assert.ok(!shard3Files.includes('member-permissions/screen-requests.spec.ts'));
+  assert.throws(() => planBalancedShard(tests, 0, 4), /Invalid shard/);
+  assert.throws(() => planBalancedShard(tests, 5, 4), /Invalid shard/);
 });

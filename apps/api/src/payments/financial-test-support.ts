@@ -44,7 +44,7 @@
  * PostgreSQL suite (`apps/api/test/financial-rbac.integration.test.ts`),
  * which has not been executed.
  */
-import { getTableName, sql } from 'drizzle-orm';
+import { getTableName, SQL, sql } from 'drizzle-orm';
 import { PgDialect } from 'drizzle-orm/pg-core';
 
 import type {
@@ -195,7 +195,6 @@ export type FinancialFixture = {
   plans?: FakePlan[];
   siteRows?: FakeSite[];
   customerRows?: FakeCustomerRow[];
-  insertedPaymentId?: string;
   cashPinRequired?: boolean;
   staffCashPin?: { verifier: string; failures: number; blockedUntil: Date | null } | null;
   /** A table whose insert fails, to model a failing receipt or audit write. */
@@ -277,6 +276,10 @@ function selectBuilder(
   const builder: SelectBuilder = {
     getSQL: () => sql`SELECT 1`,
     from(next) {
+      if (next instanceof SQL && dialect.sqlToQuery(next).sql.startsWith('private.payment_ledger_first_page(')) {
+        table = 'payments';
+        return builder;
+      }
       if (next && typeof next === 'object' && '__sourceTable' in next) {
         const sub = next as { __sourceTable: string | null; __sourceConditions?: unknown[] };
         table = sub.__sourceTable;
@@ -461,7 +464,16 @@ export function financialHarness(fixture: FinancialFixture): FinancialHarness {
         const rows = rowsFor(fixture, table, params);
         if (table === 'sites' && projection?.plan) {
           const plan = fixture.plans?.find(item => params.includes(item.id));
-          return rows.map(site => ({ siteName: (site as FakeSite).name, timezone: (site as FakeSite).timezone, plan }));
+          const previous = projection.previous === undefined
+            ? undefined
+            : rowsFor(fixture, 'idempotency_requests', dialect.sqlToQuery(projection.previous as never).params)[0] ?? null;
+          return rows.map(site => ({
+            ...(projection.cashPinRequired === undefined ? {} : { cashPinRequired: fixture.cashPinRequired === true }),
+            ...(previous === undefined ? {} : { previous }),
+            siteName: (site as FakeSite).name,
+            timezone: (site as FakeSite).timezone,
+            plan,
+          }));
         }
         if (table === 'memberships' && projection?.payment) {
           return (rows as FakeAgreement[]).map(membership => {
@@ -478,38 +490,37 @@ export function financialHarness(fixture: FinancialFixture): FinancialHarness {
     insert: (table: unknown) => ({
       values: (values: unknown) => {
         const name = getTableName(table as never);
-        writes.push({
-          kind: 'insert',
-          table: name,
-          sql: null,
-          values,
-        });
-        if (fixture.failInsertTable === name)
-          throw { code: 'XX000', message: 'write failed' };
-        // The receipt the command wrote is the row a later replay of the same
-        // actor, organization, operation and key reads back, so the fake serves
-        // it as the previous command of that key.
-        if (name === 'idempotency_requests') {
-          const receipt = values as {
-            idempotencyKey?: string;
-            operation?: string;
-            resourceId?: string;
-            requestHash?: string;
-          };
-          fixture.previousCommand = {
-            ...(receipt.resourceId === undefined
-              ? {}
-              : { resourceId: receipt.resourceId }),
-            requestHash: receipt.requestHash ?? '',
-          };
-          fixture.previousCommands = [...(fixture.previousCommands ?? []), {
-            key: receipt.idempotencyKey ?? '',
-            operation: receipt.operation ?? '',
-            ...(receipt.resourceId === undefined
-              ? {}
-              : { resourceId: receipt.resourceId }),
-            requestHash: receipt.requestHash ?? '',
-          }];
+        for (const row of Array.isArray(values) ? values : [values]) {
+          writes.push({
+            kind: 'insert',
+            table: name,
+            sql: null,
+            values: row,
+          });
+          if (fixture.failInsertTable === name)
+            throw { code: 'XX000', message: 'write failed' };
+          if (name === 'idempotency_requests') {
+            const receipt = row as {
+              idempotencyKey?: string;
+              operation?: string;
+              resourceId?: string;
+              requestHash?: string;
+            };
+            fixture.previousCommand = {
+              ...(receipt.resourceId === undefined
+                ? {}
+                : { resourceId: receipt.resourceId }),
+              requestHash: receipt.requestHash ?? '',
+            };
+            fixture.previousCommands = [...(fixture.previousCommands ?? []), {
+              key: receipt.idempotencyKey ?? '',
+              operation: receipt.operation ?? '',
+              ...(receipt.resourceId === undefined
+                ? {}
+                : { resourceId: receipt.resourceId }),
+              requestHash: receipt.requestHash ?? '',
+            }];
+          }
         }
         return { getSQL: () => sql`insert into ${sql.identifier(name)}` };
       },
@@ -566,12 +577,12 @@ export function financialHarness(fixture: FinancialFixture): FinancialHarness {
           return [insertedCustomer];
         }
         if (/INSERT INTO app\.payments/.test(query.sql)) {
-          if (fixture.insertedPaymentId === undefined) return [];
-          const [organizationId, periodId, amountMinor, recordedBy, siteId] = query.params as [string, string, string, string, string];
+          const [id, organizationId, periodId, amountMinor, recordedBy, siteId] =
+            query.params as [string, string, string, string, string, string];
           const instant = new Date('2026-01-15T10:00:00.000Z');
           fixture.payments.push({
             payment: {
-              id: fixture.insertedPaymentId,
+              id,
               organizationId,
               membershipPeriodId: periodId,
               amountMinor: BigInt(amountMinor),
@@ -589,12 +600,7 @@ export function financialHarness(fixture: FinancialFixture): FinancialHarness {
             state: 'unpaid',
             reversal: null,
           });
-          return [{
-            id: fixture.insertedPaymentId,
-            amountMinor,
-            receivedAt: instant,
-            recordedAt: instant,
-          }];
+          return [];
         }
         const created = fixture.insertedPeriod;
         if (/INSERT INTO app\.membership_periods/.test(query.sql) && created !== null) {

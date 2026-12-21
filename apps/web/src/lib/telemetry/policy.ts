@@ -28,6 +28,16 @@ export function telemetryEnvironment(env: NodeJS.ProcessEnv) {
   return env.NODE_ENV === "development" ? "development" : "disabled";
 }
 
+const defaultTracesSampleRate: Record<string, number> = { development: 0, preproduction: 0.2, production: 0.1 };
+
+export function tracesSampleRate(sentry: boolean, environment: string | undefined, tracing: string | undefined, override: string | undefined): number | null {
+  const fallback = environment === undefined ? undefined : defaultTracesSampleRate[environment];
+  if (!sentry || tracing !== "true" || fallback === undefined) return null;
+  const rate = override === undefined || override === "" ? fallback
+    : /^(?:0(?:\.\d+)?|1(?:\.0+)?)$/.test(override) ? Number(override) : 0;
+  return rate > 0 ? rate : null;
+}
+
 export function validRelease(value: string | undefined): string | null {
   return value && /^[a-f0-9]{40}$/.test(value) ? value : null;
 }

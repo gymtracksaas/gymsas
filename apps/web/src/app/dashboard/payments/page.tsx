@@ -1,3 +1,5 @@
+import { Button } from "@/components/ui/button";
+import { LedgerShortcuts } from "./ledger-shortcuts";
 import { Pagination } from "@/components/pagination";
 import { Badge } from "@/components/ui/badge";
 import { Table } from "@/components/ui/table";
@@ -22,9 +24,9 @@ import { LiveFilterForm } from "../_components/live-filter-form";
 import { ListRowsSkeleton } from "../_components/loading-skeletons";
 import { Skeleton } from "@/components/ui/skeleton";
 import { WorkspaceShell } from "../_components/workspace-shell";
-import { selectedOwnerRead } from "@/app/dashboard/_lib/selected-organization";
-import { ledgerFilters, ledgerHref, type LedgerFilters, type LedgerPayment, type LedgerSearchParams } from "./contracts";
-import { LEDGER_PAGE_SIZE, listPayments, PAYMENTS_PATH, resolveLedgerCollector } from "./data";
+import { selectedOrganization, selectedOwnerContext } from "@/app/dashboard/_lib/selected-organization";
+import { ledgerDateInputType, ledgerDateIssue, ledgerFilters, ledgerFiltersWithoutDates, ledgerHref, type LedgerDateIssue, type LedgerFilters, type LedgerPayment, type LedgerSearchParams } from "./contracts";
+import { LEDGER_PAGE_SIZE, openPaymentLedger, PAYMENTS_PATH, resolveLedgerCollector, type LedgerRowsResult } from "./data";
 import { LedgerCollectorCombobox } from "./collector-combobox";
 import { ReversePaymentController, ReversePaymentTrigger } from "./reverse-dialog";
 
@@ -39,26 +41,34 @@ interface PageParams {
 export default async function PaymentsPage({ searchParams }: PageParams) {
   const params = await searchParams;
   const request = createCustomerApiRequester();
-  const filters = ledgerFilters(params);
+  const dateIssue = ledgerDateIssue(params);
+  const filters = dateIssue ? ledgerFiltersWithoutDates(params) : ledgerFilters(params);
   const rawOffset = params.offset ?? "0";
   const offset = typeof rawOffset === "string" && /^\d+$/.test(rawOffset) ? Number(rawOffset) : -1;
-  const validQuery = Boolean(filters) && Number.isSafeInteger(offset) && offset >= 0 && offset <= 100000;
-  const collector: { request: ReturnType<typeof resolveLedgerCollector> | null } = { request: null };
-  const selection = await selectedOwnerRead(params.organization, PAYMENTS_PATH, request, (selectedId) => {
-    if (!validQuery || !filters) return Promise.resolve({ ok: false as const, failure: "validation" as const });
-    const ledger = listPayments(selectedId, filters, offset, request);
-    if (filters.recordedByAuthUserId) collector.request = resolveLedgerCollector(selectedId, filters.recordedByAuthUserId, request);
-    return ledger;
-  });
+  const validQuery = Boolean(filters) && Number.isSafeInteger(offset) && offset >= 0 && (offset <= 100000 || Boolean(filters?.beforeId || filters?.afterId));
+  if (typeof params.organization !== "string") {
+    await selectedOrganization(undefined, PAYMENTS_PATH, request);
+    return <Unavailable />;
+  }
+  if (!validQuery || !filters) return <Unavailable />;
+  const ledgerStream = dateIssue ? null : openPaymentLedger(params.organization, filters, offset);
+  const projected = ledgerStream ? await ledgerStream.workspace : null;
+  if (projected && !projected.ok) {
+    if (projected.failure === "unauthenticated") redirect("/login");
+    return <Unavailable denied={projected.failure === "forbidden"} />;
+  }
+  const selection = projected?.ok
+    ? { organization: projected.data.organization, organizationId: projected.data.organization.id, workspace: projected.data }
+    : await selectedOwnerContext(params.organization, PAYMENTS_PATH, request);
   if ("failure" in selection) return <Unavailable denied={selection.failure === "forbidden"} />;
-  if (!filters) return <Unavailable />;
-  const { organization, organizationId } = selection;
-  const ledgerRequest = Promise.resolve(selection.result);
-  const selectedCollectorRequest = collector.request;
+  const { organization, organizationId, workspace } = selection;
+  const ledgerRequest = ledgerStream?.ledger ?? null;
   const selectedAuthUserId = filters.recordedByAuthUserId;
+  const receivedFrom = dateIssue ? rawDate(params.receivedFrom) : filters.receivedFrom ?? "";
+  const receivedTo = dateIssue ? rawDate(params.receivedTo) : filters.receivedTo ?? "";
 
   return (
-    <WorkspaceShell organization={organization} workspace={selection.result.workspace} trail={[{ label: "Caisse" }]}>
+    <WorkspaceShell organization={organization} workspace={workspace} trail={[{ label: "Caisse" }]}>
       <CheckoutWorkspace capabilities={checkoutCapabilities(organization)} key={organizationId}>
         <ReversePaymentController organizationId={organizationId} cashPinRequired={organization.cashPinRequired} hasCashPin={organization.hasCashPin}>
           <section id="payments-region" tabIndex={-1} lang="fr-MA" aria-labelledby="payments-heading" className="flex flex-col gap-5">
@@ -68,7 +78,7 @@ export default async function PaymentsPage({ searchParams }: PageParams) {
               title="Caisse"
             />
 
-            <LiveFilterForm className="flex flex-wrap items-end gap-3 rounded-2xl border border-border bg-card p-4 sm:p-5">
+            <LiveFilterForm manual key={JSON.stringify([organizationId, workspace.user.id, projected?.ok ? projected.data.accessFingerprint : null, filters.siteId, selectedAuthUserId])} className="flex flex-wrap items-end gap-3 rounded-2xl border border-border bg-card p-4 sm:p-5">
               <input type="hidden" name="organization" value={organizationId} />
               <label className="flex min-w-44 flex-1 flex-col gap-1.5 text-sm font-medium sm:max-w-56" htmlFor="ledger-site">
                 Site
@@ -79,22 +89,36 @@ export default async function PaymentsPage({ searchParams }: PageParams) {
               </label>
               {selectedAuthUserId ? (
                 <Suspense fallback={<><input name="recordedByAuthUserId" type="hidden" value={selectedAuthUserId} /><Skeleton className="h-11 min-w-44 flex-1 sm:max-w-56" /></>}>
-                  <SelectedCollector ledgerRequest={ledgerRequest} selectedCollectorRequest={selectedCollectorRequest} organizationId={organizationId} selectedAuthUserId={selectedAuthUserId} />
+                  <SelectedCollector ledgerRequest={ledgerRequest} organizationId={organizationId} selectedAuthUserId={selectedAuthUserId} request={request} />
                 </Suspense>
               ) : <LedgerCollectorCombobox key={organizationId} organizationId={organizationId} selectedLabel="Auteur inconnu" />}
               <label className="flex min-w-44 flex-1 flex-col gap-1.5 text-sm font-medium sm:max-w-56" htmlFor="ledger-received-from">
                 Encaissé du
-                <input type="date" id="ledger-received-from" name="receivedFrom" defaultValue={filters.receivedFrom ?? ""} className="h-11 w-full rounded-lg border border-border bg-background px-3 text-foreground focus-visible:border-primary focus-visible:ring-3 focus-visible:ring-ring/50 focus-visible:outline-none" />
+                <input type={ledgerDateInputType(receivedFrom)} id="ledger-received-from" name="receivedFrom" defaultValue={receivedFrom} aria-invalid={dateIssue?.field === "receivedFrom" || undefined} aria-describedby={dateIssue?.field === "receivedFrom" ? "ledger-date-issue" : undefined} className="h-11 w-full rounded-lg border border-border bg-background px-3 text-foreground focus-visible:border-primary focus-visible:ring-3 focus-visible:ring-ring/50 focus-visible:outline-none aria-invalid:border-destructive" />
               </label>
               <label className="flex min-w-44 flex-1 flex-col gap-1.5 text-sm font-medium sm:max-w-56" htmlFor="ledger-received-to">
                 Au
-                <input type="date" id="ledger-received-to" name="receivedTo" defaultValue={filters.receivedTo ?? ""} className="h-11 w-full rounded-lg border border-border bg-background px-3 text-foreground focus-visible:border-primary focus-visible:ring-3 focus-visible:ring-ring/50 focus-visible:outline-none" />
+                <input type={ledgerDateInputType(receivedTo)} id="ledger-received-to" name="receivedTo" defaultValue={receivedTo} aria-invalid={dateIssue?.field === "receivedTo" || undefined} aria-describedby={dateIssue?.field === "receivedTo" ? "ledger-date-issue" : undefined} className="h-11 w-full rounded-lg border border-border bg-background px-3 text-foreground focus-visible:border-primary focus-visible:ring-3 focus-visible:ring-ring/50 focus-visible:outline-none aria-invalid:border-destructive" />
               </label>
+              <label className="flex flex-col gap-1.5 text-sm font-medium">
+                Statut
+                <NativeSelect name="reversal" defaultValue={filters.reversal ?? ""} className="h-11 rounded-lg border border-border bg-background px-3">
+                  <option value="">Tous les paiements</option>
+                  <option value="active">Encaissés</option>
+                  <option value="reversed">Inversés</option>
+                </NativeSelect>
+              </label>
+              <LedgerShortcuts />
+              <Button type="submit">Appliquer les filtres</Button>
+              <Link href={ledgerHref(organizationId, {})} prefetch={false} data-clear-filters>Réinitialiser</Link>
+              {dateIssue ? <DateIssueMessage issue={dateIssue} /> : null}
             </LiveFilterForm>
 
-            <Suspense fallback={<ListRowsSkeleton label="Chargement des encaissements" table />}>
-              <LedgerRows ledgerRequest={ledgerRequest} organizationId={organizationId} organization={organization} filters={filters} offset={offset} />
-            </Suspense>
+            {ledgerRequest ? (
+              <Suspense fallback={<ListRowsSkeleton label="Chargement des encaissements" table />}>
+                <LedgerRows ledgerRequest={ledgerRequest} organizationId={organizationId} organization={organization} filters={filters} offset={offset} />
+              </Suspense>
+            ) : null}
           </section>
         </ReversePaymentController>
       </CheckoutWorkspace>
@@ -120,7 +144,7 @@ function LedgerRow({ item, organizationId, siteName, timeZone, canReverse }: {
         <td className="px-4 py-3">
           <Badge className="border-warning-border bg-warning/40 px-2 py-0.5 font-medium text-warning-foreground">Inversé</Badge>
           <span className="mt-1 block max-w-[16rem] break-words text-xs text-muted-foreground">
-            {item.reversal.reason} · {formatSiteDateTime(item.reversal.reversedAt, timeZone)}
+            Motif de l’inversion — {item.reversal.reason} · {formatSiteDateTime(item.reversal.reversedAt, timeZone)}
           </span>
         </td>
       ) : (
@@ -143,6 +167,18 @@ function LedgerRow({ item, organizationId, siteName, timeZone, canReverse }: {
   );
 }
 
+function rawDate(value: string | string[] | undefined): string {
+  return typeof value === "string" ? value : "";
+}
+
+function DateIssueMessage({ issue }: { issue: LedgerDateIssue }) {
+  return (
+    <p id="ledger-date-issue" role="alert" className="basis-full text-sm font-medium text-destructive">
+      {issue.message}
+    </p>
+  );
+}
+
 function Unavailable({ embedded = false, denied = false }: { embedded?: boolean; denied?: boolean }) {
   return (
     <>
@@ -156,14 +192,26 @@ function Unavailable({ embedded = false, denied = false }: { embedded?: boolean;
   );
 }
 
-async function SelectedCollector({ ledgerRequest, selectedCollectorRequest, organizationId, selectedAuthUserId }: { ledgerRequest: ReturnType<typeof listPayments>; selectedCollectorRequest: ReturnType<typeof resolveLedgerCollector> | null; organizationId: string; selectedAuthUserId: string }) {
-    const [ledger, selectedCollector] = await Promise.all([ledgerRequest, selectedCollectorRequest]);
-    if (!ledger.ok) return null;
-    const label = selectedCollector?.ok ? selectedCollector.collector?.label : null;
-    return <LedgerCollectorCombobox key={organizationId} organizationId={organizationId} selectedAuthUserId={selectedAuthUserId} selectedLabel={label ?? "Auteur inconnu"} />;
+async function SelectedCollector({ ledgerRequest, organizationId, selectedAuthUserId, request }: { ledgerRequest: Promise<LedgerRowsResult> | null; organizationId: string; selectedAuthUserId: string; request: ReturnType<typeof createCustomerApiRequester> }) {
+    const ledger = ledgerRequest ? await ledgerRequest : null;
+    if (ledger && !ledger.ok) return (
+      <>
+        <input name="recordedByAuthUserId" type="hidden" value={selectedAuthUserId} />
+        <p className="text-sm text-muted-foreground">Filtre encaisseur conservé.</p>
+      </>
+    );
+    const embedded = ledger?.data.selectedCollector;
+    const collector = embedded === undefined ? await staffCollector(organizationId, selectedAuthUserId, request) : embedded;
+    const label = collector?.authUserId.toLowerCase() === selectedAuthUserId.toLowerCase() ? collector.label : null;
+    return <LedgerCollectorCombobox key={selectedAuthUserId} organizationId={organizationId} selectedAuthUserId={selectedAuthUserId} selectedLabel={label ?? "Auteur inconnu"} />;
 }
 
-async function LedgerRows({ ledgerRequest, organizationId, organization, filters, offset }: { ledgerRequest: ReturnType<typeof listPayments>; organizationId: string; organization: MeContextOrganization; filters: LedgerFilters; offset: number }) {
+async function staffCollector(organizationId: string, authUserId: string, request: ReturnType<typeof createCustomerApiRequester>) {
+    const result = await resolveLedgerCollector(organizationId, authUserId, request);
+    return result.ok ? result.collector : null;
+}
+
+async function LedgerRows({ ledgerRequest, organizationId, organization, filters, offset }: { ledgerRequest: Promise<LedgerRowsResult>; organizationId: string; organization: MeContextOrganization; filters: LedgerFilters; offset: number }) {
     const ledger = await ledgerRequest;
     if (!ledger.ok) {
       if (ledger.failure === "unauthenticated") redirect("/login");
@@ -171,7 +219,9 @@ async function LedgerRows({ ledgerRequest, organizationId, organization, filters
     }
   const canReverse = canReverseCash(organization);
   const sites = new Map(organization.sites.map(site => [site.id.toLowerCase(), site]));
-  const hasFilters = Boolean(filters.siteId || filters.recordedByAuthUserId || filters.receivedFrom || filters.receivedTo);
+  const first = ledger.data.items.at(0);
+  const last = ledger.data.items.at(-1);
+  const hasFilters = Boolean(filters.reversal || filters.siteId || filters.recordedByAuthUserId || filters.receivedFrom || filters.receivedTo);
   return <>
       {ledger.data.items.length ? (
         <Card className="gap-0 overflow-x-auto rounded-2xl p-0">
@@ -182,7 +232,8 @@ async function LedgerRows({ ledgerRequest, organizationId, organization, filters
             <tbody className="divide-y divide-border">
               {ledger.data.items.map(item => {
                 const site = sites.get(item.siteId.toLowerCase());
-                return <LedgerRow canReverse={canReverse} item={item} key={item.id} organizationId={organizationId} siteName={site?.name ?? item.siteId} timeZone={site?.timezone ?? MOROCCO_TIME_ZONE} />;
+                const collectionSite = sites.get(item.collectedSiteId.toLowerCase());
+                return <LedgerRow canReverse={canReverse} item={item} key={item.id} organizationId={organizationId} siteName={site?.name ?? item.siteId} timeZone={collectionSite?.timezone ?? site?.timezone ?? MOROCCO_TIME_ZONE} />;
               })}
             </tbody>
           </Table>
@@ -198,8 +249,8 @@ async function LedgerRows({ ledgerRequest, organizationId, organization, filters
         <Pagination
           appearance="operational"
           label="Pages de la caisse"
-          previous={offset > 0 ? ledgerHref(organizationId, filters, Math.max(0, offset - LEDGER_PAGE_SIZE)) : null}
-          next={ledger.data.hasMore && offset < 100000 ? ledgerHref(organizationId, filters, Math.min(100000, offset + LEDGER_PAGE_SIZE)) : null}
+          previous={offset > 0 ? ledgerHref(organizationId, { ...filters, afterId: undefined, beforeId: first?.id }, Math.max(0, offset - LEDGER_PAGE_SIZE)) : null}
+          next={ledger.data.hasMore && last ? ledgerHref(organizationId, { ...filters, afterId: last.id, beforeId: undefined }, offset + LEDGER_PAGE_SIZE) : null}
         />
       ) : null}
   </>;

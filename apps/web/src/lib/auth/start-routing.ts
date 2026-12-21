@@ -100,3 +100,11 @@ export function directLoginRedirect(context: StartRoutingContext): string | null
   }
   return "/start";
 }
+
+export function directLoginCanonicalHref(location: Pick<URL, "pathname" | "search" | "hash">, organizationId: string): string | null {
+  const query = new URLSearchParams(location.search);
+  if (location.pathname !== "/dashboard" || query.getAll("entry").join() !== "login" || query.has("organization")) return null;
+  query.delete("entry");
+  query.set("organization", organizationId);
+  return `/dashboard?${query.toString()}${location.hash}`;
+}

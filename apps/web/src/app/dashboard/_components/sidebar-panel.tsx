@@ -1,8 +1,7 @@
-import { useLinkStatus } from "next/link";
+import Link, { useLinkStatus } from "next/link";
 import { LogOut, PanelLeft, PanelLeftClose, X } from "lucide-react";
 
 import { Button } from "@/components/ui/button";
-import { IntentPrefetchLink } from "@/components/intent-prefetch-link";
 import { ThemeSwitch } from "@/components/theme-switch";
 import { cn } from "@/lib/utils";
 import {
@@ -17,6 +16,7 @@ const FOCUS_RING =
   "focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-background";
 
 export interface SidebarPanelProps {
+  bell?: React.ReactNode;
   activeKey: DashboardNavKey;
   navigation: DashboardNavigation;
   neutral: boolean;
@@ -27,6 +27,7 @@ export interface SidebarPanelProps {
 
 export function SidebarPanel({
   activeKey,
+  bell,
   collapsed,
   navigation,
   neutral,
@@ -43,11 +44,13 @@ export function SidebarPanel({
   onToggleCollapse?: () => void;
 }) {
   const initials = signedInEmail ? signedInEmail.slice(0, 2).toUpperCase() : "GT";
+  const workspaceLabel = roleLabel ? `${roleLabel} workspace` : "Staff workspace";
 
   return (
     <div className="flex h-full min-h-0 flex-col gap-6">
       <div className={cn("flex items-center", collapsed ? "flex-col gap-1" : "gap-1")}>
         {collapsed ? null : <div className="mr-auto"><DashboardBrand /></div>}
+        {collapsed ? bell : null}
         {onToggleCollapse ? <ThemeSwitch /> : null}
         {onToggleCollapse ? (
           <Button
@@ -94,23 +97,24 @@ export function SidebarPanel({
       ) : collapsed ? (
         <div className="flex justify-center rounded-xl border border-border bg-card px-2 py-2.5">
           <BuildingMark />
-          <span className="sr-only">{organizationName} — Staff workspace</span>
+          <span className="sr-only">{organizationName} — {workspaceLabel}</span>
         </div>
       ) : (
         <div className="flex min-h-14 items-center gap-2.5 rounded-xl border border-border bg-card px-3 py-2.5">
           <span className="flex size-9 shrink-0 items-center justify-center rounded-[10px] border border-border bg-muted">
             <BuildingMark />
           </span>
-          <span className="min-w-0">
+          <span className="min-w-0 flex-1">
             <span className="line-clamp-2 text-sm font-semibold break-words" title={organizationName}>
               {organizationName}
             </span>
-            <span className="mt-0.5 block text-xs text-muted-foreground">Staff workspace</span>
+            <span className="mt-0.5 block text-xs text-muted-foreground">{workspaceLabel}</span>
           </span>
+          {bell}
         </div>
       )}
 
-      <div className="flex flex-col gap-4">
+      <div className="flex min-h-0 flex-col gap-4 overflow-y-auto">
         {neutral ? (
           <div aria-hidden="true" className="flex flex-col gap-2 px-3">
             <div className="h-2.5 w-16 animate-pulse rounded bg-muted motion-reduce:animate-none" />
@@ -256,8 +260,7 @@ function SidebarLink({
   onNavigate?: () => void;
 }) {
   return (
-    <IntentPrefetchLink
-      current={active}
+    <Link
       aria-current={active ? "page" : undefined}
       className={cn(
         "relative flex min-h-11 items-center gap-3 rounded-[10px] px-3 text-sm font-medium no-underline transition-colors lg:min-h-10",
@@ -269,6 +272,7 @@ function SidebarLink({
       )}
       href={item.href}
       onClick={onNavigate}
+      prefetch={false}
       title={collapsed ? item.label : undefined}
     >
       {active ? (
@@ -283,6 +287,6 @@ function SidebarLink({
       />
       <span className={cn("truncate", collapsed && "sr-only")}>{item.label}</span>
       <LinkPendingIndicator />
-    </IntentPrefetchLink>
+    </Link>
   );
 }

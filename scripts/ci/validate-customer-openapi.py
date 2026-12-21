@@ -206,6 +206,7 @@ def validate_customer():
     paths = sorted(doc["paths"])
     expected = sorted([
         "/staff", "/members", "/members/{memberId}", "/members/register-and-collect",
+        "/announcements", "/announcements/count", "/announcements/history", "/announcements/{id}/withdraw",
         "/membership-plans", "/membership-plans/{planId}",
         "/memberships", "/memberships/{membershipId}",
         "/dashboard-overview", "/membership-deadlines", "/membership-deadlines/export",
@@ -235,7 +236,7 @@ def validate_customer():
             for required in ("400", "401", "403", "500", "503"):
                 check(required in responses, f"{label}: missing {required}")
             if method == "post":
-                success_code = "200" if path == "/staff" else "201"
+                success_code = "200" if path in ("/staff", "/announcements/{id}/withdraw") else "201"
                 check(success_code in responses, f"{label}: missing {success_code}")
             if method == "patch" or (method == "get" and "{" in path):
                 check("404" in responses, f"{label}: missing 404")
@@ -243,7 +244,7 @@ def validate_customer():
                 check("409" in responses, f"{label}: missing 409")
                 check(op["requestBody"]["required"] is True,
                       f"{label}: requestBody not required")
-    check(ops == 17, f"expected 17 operations, found {ops}")
+    check(ops == 22, f"expected 22 operations, found {ops}")
 
     # --- query allowlists --------------------------------------------------------
     def params(path, method, location="query"):
@@ -253,7 +254,7 @@ def validate_customer():
             if resolve(p)["in"] == location
         )
 
-    for projected in ("/members", "/membership-plans", "/memberships", "/membership-deadlines"):
+    for projected in ("/announcements", "/announcements/count", "/announcements/history", "/members", "/membership-plans", "/memberships", "/membership-deadlines"):
         check("X-Gymtrack-Workspace" in params(projected, "get", "header"),
               f"{projected} list must accept the workspace projection header")
 
@@ -263,16 +264,22 @@ def validate_customer():
           f"plan list query keys: {params('/membership-plans', 'get')}")
     check(params("/memberships", "get") == ["effectiveStatus", "include", "limit", "memberId", "offset", "siteId", "status"],
           f"membership list query keys: {params('/memberships', 'get')}")
-    check(params("/dashboard-overview", "get") == [], "overview accepts no query parameters")
+    check(params("/dashboard-overview", "get") == ["entry"], "overview accepts only the login entry mode")
+    overview_entry = next(resolve(p) for p in doc["paths"]["/dashboard-overview"]["get"]["parameters"] if resolve(p)["name"] == "entry")
+    check(overview_entry["schema"] == {"type": "string", "enum": ["login"]}, "overview entry mode is login only")
     media = doc["paths"]["/dashboard-overview"]["get"]["responses"]["200"]["content"]
     check(set(media) == {"application/x-ndjson"}, "overview streams NDJSON")
     overview = resolve(media["application/x-ndjson"]["x-ndjson-line-schema"])
     check(overview["minProperties"] == overview["maxProperties"] == 1,
           "each overview line carries exactly one section")
-    check(set(overview["properties"]) == {"upcoming", "expired", "summary"},
+    check(set(overview["properties"]) == {"workspace", "route", "upcoming", "expired", "summary"},
           "overview section names")
+    check(overview["properties"]["route"]["enum"] == ["start", "admin", "choose", "no-access"],
+          "overview entry routes are allowlisted")
+    check(overview["properties"]["workspace"] == {"$ref": "#/components/schemas/SelectedWorkspace"},
+          "overview workspace frame is the selected-workspace projection")
     check(not overview.get("required") and all(
-        {"type": "null"} in section["oneOf"] for section in overview["properties"].values()
+        {"type": "null"} in overview["properties"][name]["oneOf"] for name in ("upcoming", "expired", "summary")
     ), "overview sections support omission and null")
     check(params("/membership-deadlines", "get") == ["limit", "offset", "siteId", "view"],
           "deadline list query keys")

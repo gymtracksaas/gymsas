@@ -1,4 +1,4 @@
-import { randomUUID } from "node:crypto";
+import { createHash, randomUUID } from "node:crypto";
 import { captureProofScreenshot } from "../proof-screenshot.ts";
 import { expect, noCustomActionsTest as test, test as defaultActionsTest } from "./journey-fixtures.ts";
 import { signIn, signOut } from "./browser-steps.ts";
@@ -19,12 +19,18 @@ function renewalEnd(start: string) {
 }
 
 const activePlanPath = "/membership-plans?limit=100&offset=0&isActive=true";
-type RegistrationTraffic = { planRequests: string[]; registrationPosts: number; failCatalog: boolean };
+type RegistrationTraffic = { planRequests: string[]; registrationPosts: number; failCatalog: boolean; failNextRegistration: boolean };
 const registrationTest = test.extend<{}, { traffic: RegistrationTraffic }>({
-  traffic: [{ planRequests: [], registrationPosts: 0, failCatalog: false }, { scope: "worker" }],
+  traffic: [{ planRequests: [], registrationPosts: 0, failCatalog: false, failNextRegistration: false }, { scope: "worker" }],
   webApiResponseStatus: async ({ traffic }, use) => {
     await use(({ method, path }) => {
-      if (method === "POST" && path === "/members/register-and-collect") traffic.registrationPosts += 1;
+      if (method === "POST" && path === "/members/register-and-collect") {
+        traffic.registrationPosts += 1;
+        if (traffic.failNextRegistration) {
+          traffic.failNextRegistration = false;
+          return 503;
+        }
+      }
       if (method === "GET" && (path === "/membership-plans" || path.startsWith("/membership-plans?"))) {
         traffic.planRequests.push(path);
         if (path === activePlanPath && traffic.failCatalog) return 503;
@@ -172,21 +178,104 @@ cashCopyTest("Members cash actions use consistent English for Staff and Owner", 
       expect(harness.queryRows(`SELECT id FROM app.payments WHERE organization_id='${organization}'`)).toHaveLength(0);
       expect(harness.queryRows(`SELECT id FROM app.customers WHERE organization_id='${organization}'`)).toHaveLength(0);
 
+      await page.locator("#register-email").fill("cash-checkout@example.test");
+      const tomorrow = new Date(`${siteToday()}T00:00:00Z`);
+      tomorrow.setUTCDate(tomorrow.getUTCDate() + 1);
+      await page.locator("#register-startDate").fill(tomorrow.toISOString().slice(0, 10));
+      const draft = await Promise.all(["site", "plan", "firstName", "lastName", "phone", "email", "startDate"].map(async field => {
+        const input = page.locator(`#register-${field}`);
+        return { input, value: await input.inputValue() };
+      }));
+      const registrationKey = page.locator('input[name="idempotencyKey"]');
+      await expect(registrationKey).toHaveValue(/^[0-9a-f-]{36}$/i);
+      const keyBeforeRetry = await registrationKey.inputValue();
       const pinInput = page.getByLabel("Cash code (4 digits)");
       await pinInput.fill("0000");
       await page.getByRole("button", { name: "Confirm Cash Received" }).click();
       await expect(page.getByRole("alert").filter({ hasText: "Incorrect cash code. Try again." })).toBeVisible();
       await expect(pinInput).toBeFocused();
-      await expect(page.getByLabel("First name", { exact: true })).toHaveValue("Test");
-      await expect(page.getByLabel("Last name", { exact: true })).toHaveValue("Member");
+      await expect(pinInput).toHaveValue("");
+      for (const { input, value } of draft) await expect(input).toHaveValue(value);
+      await expect(registrationKey).toHaveValue(keyBeforeRetry);
+      await expect(page).toHaveURL(registerPath);
       expect(harness.queryRows(`SELECT id FROM app.payments WHERE organization_id='${organization}'`)).toHaveLength(0);
       expect(harness.queryRows(`SELECT id FROM app.customers WHERE organization_id='${organization}'`)).toHaveLength(0);
 
       await pinInput.fill("5614");
       await page.getByRole("button", { name: "Confirm Cash Received" }).click();
-      await expect(page.getByRole("link", { name: "Open the member record" })).toBeVisible();
+      const originalReceipt = page.getByRole("link", { name: "Open the member record" });
+      await expect(originalReceipt).toBeVisible();
+      await expect(page.getByText(/A previous registration still needs confirmation/)).toHaveCount(0);
+      await expect(page.getByRole("button", { name: "Check previous registration" })).toHaveCount(0);
+      const receiptHref = await originalReceipt.getAttribute("href");
+      expect(receiptHref).toBeTruthy();
       expect(harness.queryRows(`SELECT id FROM app.payments WHERE organization_id='${organization}'`)).toHaveLength(1);
       expect(harness.queryRows(`SELECT id FROM app.customers WHERE organization_id='${organization}'`)).toHaveLength(1);
+
+      const storageKey = "gymtrack-register-attempt:" + createHash("sha256")
+        .update(JSON.stringify([manager.userId, organization])).digest("hex");
+      await expect.poll(() => page.evaluate(key => sessionStorage.getItem(key), storageKey)).toBeNull();
+      await page.goto("/dashboard/members?organization=" + organization);
+      await page.goto(registerPath);
+      await expect(registrationKey).toHaveValue(/^[0-9a-f-]{36}$/i);
+      await expect(registrationKey).not.toHaveValue(keyBeforeRetry);
+      await expect(page.getByText(/A previous registration still needs confirmation/)).toHaveCount(0);
+      await expect(page.getByRole("button", { name: "Confirm Cash Received" })).toBeVisible();
+
+      await page.evaluate(({ key, attempt }) => sessionStorage.setItem(key, attempt), { key: storageKey, attempt: keyBeforeRetry });
+      await page.reload();
+      await expect(registrationKey).toHaveValue(keyBeforeRetry);
+      await expect(page.getByText(/A previous registration still needs confirmation/)).toBeVisible();
+      async function restoreDraft() {
+        for (const { input, value } of draft) {
+          if (await input.evaluate(element => element.tagName === "SELECT")) await input.selectOption(value);
+          else await input.fill(value);
+        }
+      }
+      await restoreDraft();
+      await pinInput.fill("0000");
+      await page.getByRole("button", { name: "Recover previous registration" }).click();
+      await expect(page.getByRole("alert").filter({ hasText: "Incorrect cash code. Try again." })).toBeVisible();
+      await page.reload();
+      await expect(registrationKey).toHaveValue(keyBeforeRetry);
+      expect(harness.queryRows(`SELECT id FROM app.payments WHERE organization_id='${organization}'`)).toHaveLength(1);
+      expect(harness.queryRows(`SELECT id FROM app.customers WHERE organization_id='${organization}'`)).toHaveLength(1);
+      await page.getByRole("button", { name: "Check previous registration" }).click();
+      await expect(originalReceipt).toHaveAttribute("href", receiptHref ?? "");
+      await expect(page.getByText(/A previous registration still needs confirmation/)).toHaveCount(0);
+      await expect(page.getByRole("button", { name: "Recover previous registration" })).toHaveCount(0);
+      expect(harness.queryRows(`SELECT id FROM app.payments WHERE organization_id='${organization}'`)).toHaveLength(1);
+      expect(harness.queryRows(`SELECT id FROM app.customers WHERE organization_id='${organization}'`)).toHaveLength(1);
+
+      const receiptLookup = (authActor: Parameters<typeof acceptance.auth.tokenFor>[0], scope: string, attemptKey: string) => page.request.get(
+        `${LOCAL_API_URL}/members/register-and-collect/receipt`,
+        { headers: { authorization: `Bearer ${acceptance.auth.tokenFor(authActor)}`, "x-organization-id": scope, "idempotency-key": attemptKey } },
+      );
+      const unknownReceipt = await receiptLookup(manager, organization, randomUUID());
+      expect(unknownReceipt.status()).toBe(200);
+      expect(await unknownReceipt.json()).toEqual({ status: "unconfirmed" });
+      const otherActorReceipt = await receiptLookup(owner, organization, keyBeforeRetry);
+      expect(otherActorReceipt.status()).toBe(200);
+      expect(await otherActorReceipt.json()).toEqual({ status: "unconfirmed" });
+
+      await expect.poll(() => page.evaluate(key => sessionStorage.getItem(key), storageKey)).toBeNull();
+      await page.evaluate(({ key, attempt }) => sessionStorage.setItem(key, attempt), { key: storageKey, attempt: keyBeforeRetry });
+      harness.adminSql(`UPDATE app.membership_plans SET is_active=false WHERE id='${plan}';`);
+      try {
+        await page.reload();
+        await expect(page.getByText("No active membership plans", { exact: true })).toBeVisible();
+        await page.getByRole("button", { name: "Check previous registration" }).click();
+        const acknowledge = page.getByRole("button", { name: "Acknowledge receipt and open member record" });
+        await expect(acknowledge).toBeVisible();
+        expect(harness.queryRows(`SELECT id FROM app.payments WHERE organization_id='${organization}'`)).toHaveLength(1);
+        expect(harness.queryRows(`SELECT id FROM app.customers WHERE organization_id='${organization}'`)).toHaveLength(1);
+        await acknowledge.click();
+        await expect(page).toHaveURL(receiptHref ?? "");
+        await page.goto(registerPath);
+        await expect(page.getByRole("button", { name: "Check previous registration" })).toHaveCount(0);
+      } finally {
+        harness.adminSql(`UPDATE app.membership_plans SET is_active=true WHERE id='${plan}';`);
+      }
     }
     await signOut(page);
     await expect(page).toHaveURL(/\/$/);
@@ -278,14 +367,30 @@ registrationTest("cash registration explains unavailable plans before asking for
 
   harness.adminSql(`UPDATE app.membership_plans SET is_active=true WHERE id='${plan}';`);
   await page.goto(registerPath);
+  const registrationKey = page.locator('input[name="idempotencyKey"]');
+  await expect(registrationKey).toHaveValue(/^[0-9a-f-]{36}$/i);
+  const keyBeforeUnknown = await registrationKey.inputValue();
+  const storageKey = "gymtrack-register-attempt:" + createHash("sha256")
+    .update(JSON.stringify([owner.userId, organization])).digest("hex");
   await page.getByLabel("Site", { exact: true }).selectOption(site);
   await page.getByLabel("Plan", { exact: true }).selectOption(plan);
   await page.getByLabel("First name", { exact: true }).fill("Test");
   await page.getByLabel("Last name", { exact: true }).fill("Registration");
+  traffic.failNextRegistration = true;
   await page.getByRole("button", { name: "Confirm Cash Received" }).click();
+  const retryButton = page.getByRole("button", { name: "Retry the same collection" });
+  await expect(retryButton).toBeVisible();
+  expect(await page.evaluate(key => sessionStorage.getItem(key), storageKey)).toBe(keyBeforeUnknown);
+  await retryButton.click();
   await expect(page.getByRole("link", { name: "Open the member record" })).toBeVisible();
-  expect(traffic.registrationPosts).toBe(2);
+  await expect(page.getByText(/A previous registration still needs confirmation/)).toHaveCount(0);
+  await expect.poll(() => page.evaluate(key => sessionStorage.getItem(key), storageKey)).toBeNull();
+  expect(traffic.registrationPosts).toBe(3);
   expect(harness.queryRows(`SELECT id FROM app.payments WHERE organization_id='${organization}'`)).toHaveLength(1);
+  await page.goto(registerPath);
+  await expect(registrationKey).toHaveValue(/^[0-9a-f-]{36}$/i);
+  await expect(registrationKey).not.toHaveValue(keyBeforeUnknown);
+  await expect(page.getByText(/A previous registration still needs confirmation/)).toHaveCount(0);
 });
 
 test("Owner confirms cash with a personal code, corrects a receipt and renews once", async ({ page, request, acceptance }) => {
@@ -497,6 +602,8 @@ test("ledger credits the original collector after the owner corrects the assista
   const ownerOption = page.getByRole("option", { name: /Owner/ });
   await expect(ownerOption).toBeVisible();
   await ownerOption.click();
+  await expect(page).not.toHaveURL(/recordedByAuthUserId=/);
+  await page.getByRole("button", { name: "Appliquer les filtres" }).click();
   await expect(page).toHaveURL(new RegExp(`recordedByAuthUserId=${owner.userId}`));
   await expect(page.getByRole("row").filter({ hasText: "300,00 MAD" })).toBeVisible();
   await expect(page.getByRole("row").filter({ hasText: "100,00 MAD" })).toHaveCount(0);
@@ -726,6 +833,9 @@ defaultActionsTest("cashier preset provisions two staff with one restricted role
   const roles = () => harness.queryRows(`SELECT id FROM app.staff_roles WHERE organization_id='${organization}'`);
   await signIn(page, owner);
   await page.goto(`/dashboard/staff?organization=${organization}`);
+  const name = page.getByLabel("Name", { exact: true });
+  await expect(name).toBeVisible();
+  await name.focus();
   await page.getByLabel("Custom role").selectOption("cashier");
   await expect(page.getByText(/Permet de créer la période/)).toBeVisible();
   await expect(page.getByRole("button", { name: "Create staff account" })).toBeDisabled();
@@ -799,6 +909,9 @@ test("cashier preset explains unavailable permissions and missing sites before c
   `);
   await signIn(page, owner);
   await page.goto(`/dashboard/staff?organization=${organization}`);
+  const name = page.getByLabel("Name", { exact: true });
+  await expect(name).toBeVisible();
+  await name.focus();
   await page.getByLabel("Custom role").selectOption("cashier");
   await expect(page.getByText("There are no active sites.")).toBeVisible();
   await expect(page.getByRole("listitem").filter({hasText:"Generate billing periods"})).toContainText("(unavailable)");

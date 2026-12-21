@@ -1,0 +1,384 @@
+import { readFileSync } from 'node:fs';
+import { AdminAuditService } from '../src/admin-provisioning/admin-audit.service.js';
+import { AnnouncementManagementController } from '../src/announcements/announcement-management.controller.js';
+import { announcementSummaryProjection } from '../src/announcements/announcement-summary.js';
+import { AnnouncementsController } from '../src/announcements/announcements.module.js';
+import { RbacRolloutState } from '../src/authorization/rbac-rollout.js';
+import { CredentialGateService } from '../src/auth/credential-gate.service.js';
+import { loadSelectedWorkspace } from '../src/me/selected-workspace.js';
+import { sql } from 'drizzle-orm';
+import { customerFixture, expectDatabaseCode, id, startCustomerPostgres } from './support/customer-postgres-harness.js';
+
+it('isolates active announcements through the restricted login and live customer scope', async () => {
+  const { atlas, rif, atlasOwner: owner, atlasManager: manager, revokedManager: revoked,
+    platformOnly: platformAdmin, suspendedOwner, suspendedOrg } = customerFixture;
+  const { admin, database, close } = await startCustomerPostgres();
+  onTestFinished(close);
+  await admin`INSERT INTO app.announcements(organization_id, created_by, title, body, published_at, withdrawn_at)
+    VALUES (${atlas},${id(32)},'First','A',now() - interval '1 hour',NULL),
+      (${atlas},${id(32)},'Second','B',now(),NULL),
+      (${atlas},${id(32)},'Removed','C',now(),now()),
+      (${atlas},${id(32)},'Later','D',now() + interval '1 day',NULL),
+      (${rif},${id(31)},'Private','E',now(),NULL)`;
+  const controller = new AnnouncementsController(new CredentialGateService(database));
+  for (const identity of [owner, manager]) {
+    const feed = await controller.list({ id: identity }, atlas);
+    expect(feed.total).toBe(2);
+    expect(feed.items.map(item => item.title)).toEqual(['Second', 'First']);
+    expect(await controller.count({ id: identity }, atlas)).toEqual({ total: 2, importantAnnouncement: null });
+  }
+  await expect(controller.list({ id: manager }, rif)).rejects.toThrow();
+  await expect(controller.count({ id: manager }, rif)).rejects.toThrow();
+  await expect(controller.list({ id: suspendedOwner }, suspendedOrg)).rejects.toThrow();
+  await expect(controller.count({ id: suspendedOwner }, suspendedOrg)).rejects.toThrow();
+  for (const identity of [revoked, platformAdmin]) {
+    const rows = await database.withIdentity(identity, tx => tx.execute(sql`SELECT id FROM app.announcements`));
+    expect(rows).toHaveLength(0);
+  }
+  const rows = await database.withIdentity(manager, tx => tx.execute(sql`SELECT title FROM app.announcements`));
+  expect(rows).toHaveLength(2);
+});
+
+it('publishes and withdraws once under the owner identity with atomic audit', async () => {
+  const { atlas, rif, atlasOwner, atlasManager } = customerFixture;
+  const { admin, database, runtimeDatabases, close } = await startCustomerPostgres({ runtimeConnections: 2 });
+  onTestFinished(close);
+  const second = runtimeDatabases[1];
+  if (!second) throw new Error('Missing second runtime connection');
+  const concurrent = new AnnouncementManagementController(second, new CredentialGateService(second), new AdminAuditService());
+  await admin`UPDATE app.site_assignments SET site_id = ${customerFixture.atlasTwo} WHERE id = ${id(42)}`;
+  const owner = { id: atlasOwner };
+  const manager = { id: atlasManager };
+  const gate = new CredentialGateService(database);
+  const audit = new AdminAuditService();
+  const management = new AnnouncementManagementController(database, gate, audit);
+  const feed = new AnnouncementsController(gate);
+  const input = { title: 'Test', body: 'Message', priority: 'important' };
+  const publish = () => management.publish(owner, atlas, input, id(90));
+  await expect(management.publish(manager, atlas, input, id(91))).rejects.toMatchObject({ status: 403 });
+  await expect(management.publish(owner, rif, input, id(92))).rejects.toMatchObject({ status: 403 });
+  await expect(management.publish(owner, atlas, { ...input, title: ' ' }, id(93))).rejects.toMatchObject({ status: 400 });
+  vi.spyOn(audit, 'record').mockRejectedValueOnce(new Error('Audit failed'));
+  await expect(publish()).rejects.toThrow('Audit failed');
+  expect((await feed.list(manager, atlas)).total).toBe(0);
+  const denied = await database.withIdentityWrite(atlasManager, tx =>
+    tx.execute(sql`INSERT INTO app.announcements(organization_id, created_by, title, body, publication_key)
+      VALUES (${atlas}, ${id(33)}, 'Denied', 'Private', ${id(94)})`)).catch((error: unknown) => error);
+  expectDatabaseCode(denied, '42501');
+  const [result, replay] = await Promise.all([publish(), concurrent.publish(owner, atlas, input, id(90))]);
+  expect(replay).toEqual(result);
+  expect((await feed.list(manager, atlas)).total).toBe(1);
+  expect(await feed.count(manager, atlas)).toMatchObject({ total: 1, importantAnnouncement: { ...input, id: result.id } });
+  await expect(management.publish(owner, atlas, { ...input, priority: 'normal' }, id(90))).rejects.toMatchObject({ status: 409 });
+  await expect(management.publish(owner, atlas, { ...input, priority: 'urgent' }, id(97))).rejects.toMatchObject({ status: 400 });
+  expect((await feed.list({ id: customerFixture.dualUser }, atlas)).items).toMatchObject([{ id: result.id }]);
+  expect(await database.withIdentityWrite(atlasManager, tx =>
+    tx.execute(sql`UPDATE app.announcements SET withdrawn_at = now() WHERE id = ${result.id} RETURNING id`)))
+    .toHaveLength(0);
+  await expect(management.withdraw(owner, atlas, result.id, { confirm: false })).rejects.toMatchObject({ status: 400 });
+  expect(await publish()).toEqual(result);
+  await expect(management.publish(owner, atlas, { ...input, body: 'Other' }, id(90))).rejects.toMatchObject({ status: 409 });
+  expect((await feed.list(manager, atlas)).items).toMatchObject([{ ...input, id: result.id }]);
+  await expect(management.withdraw(manager, atlas, result.id, { confirm: true })).rejects.toMatchObject({ status: 403 });
+  await expect(management.withdraw(owner, rif, result.id, { confirm: true })).rejects.toMatchObject({ status: 403 });
+  await management.withdraw(owner, atlas, result.id, { confirm: true });
+  await management.withdraw(owner, atlas, result.id, { confirm: true });
+  expect((await feed.list(manager, atlas)).total).toBe(0);
+  expect(await feed.count(manager, atlas)).toEqual({ total: 0, importantAnnouncement: null });
+  expect(await publish()).toEqual(result);
+  expect(await database.withIdentity(atlasManager, tx =>
+    tx.execute(sql`SELECT id FROM app.announcements WHERE id = ${result.id}`))).toHaveLength(0);
+  expect(await admin`SELECT withdrawn_at FROM app.announcements WHERE id = ${result.id}`)
+    .toMatchObject([{ withdrawn_at: expect.any(Date) }]);
+  expect(await admin`SELECT event_type FROM private.audit_events WHERE resource_id = ${result.id} ORDER BY event_type`)
+    .toMatchObject([{ event_type: 'announcement.published' }, { event_type: 'announcement.withdrawn' }]);
+});
+
+it('limits targeted publications to current assignments and excludes expired rows from both reads', async () => {
+  const { atlas, atlasOwner, atlasManager, atlasOne, atlasTwo, rifOnly, dualUser } = customerFixture;
+  const { admin, database, close } = await startCustomerPostgres();
+  onTestFinished(close);
+  const owner = { id: atlasOwner };
+  const manager = { id: atlasManager };
+  const gate = new CredentialGateService(database);
+  const management = new AnnouncementManagementController(database, gate, new AdminAuditService());
+  const feed = new AnnouncementsController(gate);
+  const publish = (siteIds: string[], expiresAt: string | null = null) =>
+    management.publish(owner, atlas, { title: 'Sites', body: 'Private', priority: 'important', siteIds, expiresAt }, id(94));
+  for (const ids of [[], [atlasOne, rifOnly], [atlasOne, atlasOne]]) {
+    await expect(publish(ids)).rejects.toMatchObject({ status: 400 });
+  }
+  await expect(publish([atlasOne], '2000-01-01T00:00:00.000Z')).rejects.toMatchObject({ status: 400 });
+  const expiry = '2099-01-01T00:00:00.000Z';
+  const result = await publish([atlasTwo], expiry);
+  expect(await publish([atlasTwo], expiry)).toEqual(result);
+  await expect(publish([atlasOne], expiry)).rejects.toMatchObject({ status: 409 });
+  await expect(publish([atlasTwo])).rejects.toMatchObject({ status: 409 });
+  expect((await feed.list(owner, atlas)).total).toBe(1);
+  expect((await feed.list(manager, atlas)).total).toBe(0);
+  const direct = (identity: string) => database.withIdentity(identity, tx =>
+    tx.execute(sql`SELECT id FROM app.announcements WHERE id = ${result.id}`));
+  expect((await feed.count(manager, atlas)).importantAnnouncement).toBeNull();
+  expect(await direct(dualUser)).toHaveLength(0);
+  const otherOwner = id(96);
+  await admin`INSERT INTO auth.users (id) VALUES (${otherOwner})`;
+  await admin`INSERT INTO app.staff_memberships (organization_id, auth_user_id, role)
+    VALUES (${customerFixture.rif}, ${otherOwner}, 'owner')`;
+  expect(await direct(otherOwner)).toHaveLength(0);
+  await expect(feed.list({ id: otherOwner }, atlas)).rejects.toMatchObject({ status: 403 });
+  expect((await feed.list({ id: otherOwner }, customerFixture.rif)).total).toBe(0);
+  await admin`INSERT INTO app.site_assignments(organization_id, staff_membership_id, site_id)
+    VALUES (${atlas}, ${id(33)}, ${atlasTwo})`;
+  expect((await feed.list(manager, atlas)).total).toBe(1);
+  const multi = { priority: 'important', title: 'Both', body: 'Both', siteIds: [atlasTwo, atlasOne] };
+  const both = await management.publish(owner, atlas, multi, id(95));
+  expect(await management.publish(owner, atlas, { ...multi, siteIds: [atlasOne, atlasTwo] }, id(95))).toEqual(both);
+  expect((await feed.list(manager, atlas)).total).toBe(2);
+  expect((await feed.list(manager, atlas)).importantAnnouncement).toMatchObject({ id: both.id });
+  await management.withdraw(owner, atlas, both.id, { confirm: true });
+  expect((await feed.count(manager, atlas)).importantAnnouncement).toMatchObject({ id: result.id });
+  await admin`UPDATE app.site_assignments SET revoked_at = now() WHERE site_id = ${atlasTwo}`;
+  expect(await direct(atlasManager)).toHaveLength(0);
+  expect(await feed.count(manager, atlas)).toEqual({ total: 0, importantAnnouncement: null });
+  await admin`UPDATE app.announcements SET expires_at = now()
+    WHERE id = ${result.id}`;
+  expect(await feed.count(owner, atlas)).toEqual({ total: 0, importantAnnouncement: null });
+  expect((await feed.list(owner, atlas)).items).toEqual([]);
+  expect(await direct(atlasOwner)).toHaveLength(1);
+  const older = await management.publish(owner, atlas, { title: 'Notice', body: 'Old', priority: 'important' }, id(98));
+  await admin`INSERT INTO app.announcements(organization_id, created_by, title, body)
+    SELECT ${atlas}, ${id(32)}, 'Normal', 'Recent' FROM generate_series(1, 21)`;
+  const page = await feed.list(manager, atlas);
+  expect(page.items).toHaveLength(20);
+  expect(page.items.every(item => item.priority === 'normal')).toBe(true);
+  expect(page.importantAnnouncement).toMatchObject({ id: older.id });
+  expect(await feed.count(manager, atlas)).toMatchObject({ total: 22, importantAnnouncement: { id: older.id } });
+});
+
+it('projects the same bell summary in the selected workspace as the count route', async () => {
+  const { atlas, atlasOwner, atlasManager, atlasOne, atlasTwo, suspendedOwner, suspendedOrg } = customerFixture;
+  const { admin, database, close } = await startCustomerPostgres();
+  onTestFinished(close);
+  const gate = new CredentialGateService(database);
+  const management = new AnnouncementManagementController(database, gate, new AdminAuditService());
+  const feed = new AnnouncementsController(gate);
+  const owner = { id: atlasOwner };
+  const manager = { id: atlasManager };
+  await management.publish(owner, atlas, { title: 'All', body: 'Everyone', priority: 'normal' }, id(120));
+  const targeted = await management.publish(owner, atlas,
+    { title: 'Two', body: 'Site two', priority: 'important', siteIds: [atlasTwo], expiresAt: '2099-01-01T00:00:00.000Z' }, id(121));
+  const workspace = (identity: string, organization: string) => database.withIdentity(identity, async (tx) => {
+    const loaded = await loadSelectedWorkspace(tx, { id: identity }, organization, RbacRolloutState.disabled());
+    return loaded?.announcementSummary ?? null;
+  });
+  const ownerSummary = await workspace(atlasOwner, atlas);
+  const ownerCount = await feed.count(owner, atlas);
+  expect({ ...ownerSummary, refreshAfterMs: undefined }).toEqual({ ...ownerCount, refreshAfterMs: undefined });
+  expect(Math.abs((ownerSummary?.refreshAfterMs ?? 0) - (ownerCount.refreshAfterMs ?? 0))).toBeLessThan(5_000);
+  expect(ownerSummary).toMatchObject({ total: 2, importantAnnouncement: { id: targeted.id }, refreshAfterMs: expect.any(Number) });
+  const managerSummary = await workspace(atlasManager, atlas);
+  expect(managerSummary).toEqual(await feed.count(manager, atlas));
+  expect(managerSummary).toEqual({ total: 1, importantAnnouncement: null });
+  await admin`INSERT INTO app.site_assignments(organization_id, staff_membership_id, site_id)
+    VALUES (${atlas}, ${id(33)}, ${atlasTwo})`;
+  const updatedManagerSummary = await workspace(atlasManager, atlas);
+  const updatedManagerCount = await feed.count(manager, atlas);
+  expect({ ...updatedManagerSummary, refreshAfterMs: undefined }).toEqual({ ...updatedManagerCount, refreshAfterMs: undefined });
+  expect(Math.abs((updatedManagerSummary?.refreshAfterMs ?? 0) - (updatedManagerCount.refreshAfterMs ?? 0))).toBeLessThan(5_000);
+  expect(updatedManagerSummary).toMatchObject({ total: 2, importantAnnouncement: { id: targeted.id } });
+  const customUser = id(122);
+  await admin`INSERT INTO auth.users (id) VALUES (${customUser})`;
+  await admin`INSERT INTO app.staff_roles(id, organization_id, name) VALUES (${id(123)}, ${atlas}, 'Desk')`;
+  await admin`INSERT INTO app.staff_memberships(id, organization_id, auth_user_id, role, custom_role_id)
+    VALUES (${id(124)}, ${atlas}, ${customUser}, NULL, ${id(123)})`;
+  await admin`INSERT INTO app.site_assignments(organization_id, staff_membership_id, site_id)
+    VALUES (${atlas}, ${id(124)}, ${atlasOne})`;
+  await expect(feed.count({ id: customUser }, atlas)).rejects.toMatchObject({ status: 403 });
+  const customRows = await database.withIdentity(customUser, (tx) => tx.execute(sql`
+    SELECT ${announcementSummaryProjection(customUser, atlas)} AS summary`));
+  expect(customRows[0]?.['summary']).toBeNull();
+  await expect(feed.count({ id: suspendedOwner }, suspendedOrg)).rejects.toThrow();
+  expect(await workspace(suspendedOwner, suspendedOrg)).toBeNull();
+  await admin`UPDATE app.staff_memberships SET revoked_at = now() WHERE id = ${id(33)}`;
+  const revokedRows = await database.withIdentity(atlasManager, (tx) => tx.execute(sql`
+    SELECT ${announcementSummaryProjection(atlasManager, atlas)} AS summary`));
+  expect(revokedRows[0]?.['summary']).toBeNull();
+});
+
+it('authorizes realtime announcement channels and realtime.messages without SECURITY DEFINER SELECT helpers, enforces credential generation/cutoff, and invalidates on access changes', async () => {
+  const {
+    atlas, rif, atlasOwner, atlasManager, atlasOne, atlasTwo,
+    revokedManager, platformOnly, suspendedOwner,
+  } = customerFixture;
+  const { admin, database, close } = await startCustomerPostgres();
+  onTestFinished(close);
+
+  await admin.unsafe(`
+    CREATE SCHEMA realtime;
+    CREATE TABLE realtime.messages (
+      id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
+      topic text NOT NULL,
+      extension text NOT NULL
+    );
+    ALTER TABLE realtime.messages ENABLE ROW LEVEL SECURITY;
+    ALTER TABLE realtime.messages FORCE ROW LEVEL SECURITY;
+    GRANT USAGE ON SCHEMA realtime TO authenticated;
+    GRANT SELECT ON TABLE realtime.messages TO authenticated;
+    CREATE FUNCTION realtime.topic() RETURNS text LANGUAGE sql STABLE AS $$
+      SELECT current_setting('realtime.topic', true)
+    $$;
+    GRANT EXECUTE ON FUNCTION realtime.topic() TO authenticated;
+    CREATE TABLE realtime.sent_hints (payload jsonb NOT NULL, event text NOT NULL, topic text NOT NULL, is_private boolean NOT NULL);
+    CREATE FUNCTION realtime.send(payload jsonb, event text, topic text, is_private boolean)
+    RETURNS void LANGUAGE sql SECURITY DEFINER SET search_path = pg_catalog AS $$
+      INSERT INTO realtime.sent_hints (payload, event, topic, is_private) VALUES ($1, $2, $3, $4);
+    $$;
+  `);
+
+  const migrationSql = readFileSync(
+    new URL('../../../supabase/migrations/20261218193644_announcement_realtime_hints.sql', import.meta.url),
+    'utf8',
+  );
+  const policyInstallerMatch = migrationSql.match(/DO \$\$[\s\S]*?\$\$;/);
+  if (!policyInstallerMatch) throw new Error('Missing realtime.messages policy block in migration');
+  await admin.unsafe(policyInstallerMatch[0]);
+
+  const ownerTopic = `announcements:${atlas}:${atlasOwner}`;
+  const managerTopic = `announcements:${atlas}:${atlasManager}`;
+  const foreignOrgTopic = `announcements:${rif}:${atlasOwner}`;
+
+  await admin`INSERT INTO realtime.messages (topic, extension)
+    VALUES (${ownerTopic}, 'broadcast'),
+           (${ownerTopic}, 'presence'),
+           (${managerTopic}, 'broadcast'),
+           (${foreignOrgTopic}, 'broadcast')`;
+
+  const canReceive = (
+    authUserId: string,
+    topic: string,
+    claims: { iat?: unknown; generation?: unknown } = {},
+  ) => admin.begin(async tx => {
+    const jwtClaims: Record<string, unknown> = { sub: authUserId };
+    if (claims.iat !== undefined) jwtClaims.iat = claims.iat;
+    if (claims.generation !== undefined) jwtClaims.app_metadata = { gymtrack_credential_generation: claims.generation };
+    await tx`SET LOCAL ROLE authenticated`;
+    await tx`SELECT set_config('request.jwt.claim.sub', ${authUserId}, true)`;
+    await tx`SELECT set_config('request.jwt.claims', ${JSON.stringify(jwtClaims)}, true)`;
+    await tx`SELECT set_config('realtime.topic', ${topic}, true)`;
+    return tx<{ topic: string; extension: string }[]>`
+      SELECT topic, extension FROM realtime.messages ORDER BY topic, extension`;
+  });
+
+  expect(await canReceive(atlasOwner, ownerTopic)).toEqual([{ topic: ownerTopic, extension: 'broadcast' }]);
+  expect(await canReceive(atlasManager, managerTopic)).toEqual([{ topic: managerTopic, extension: 'broadcast' }]);
+  expect(await canReceive(atlasOwner, managerTopic)).toEqual([]);
+  expect(await canReceive(atlasOwner, foreignOrgTopic)).toEqual([]);
+  expect(await canReceive(revokedManager, `announcements:${atlas}:${revokedManager}`)).toEqual([]);
+  expect(await canReceive(platformOnly, ownerTopic)).toEqual([]);
+  expect(await canReceive(suspendedOwner, ownerTopic)).toEqual([]);
+
+  const anonDenied = await admin.begin(async tx => {
+    await tx`SET LOCAL ROLE anon`;
+    await tx`SELECT topic FROM realtime_auth.announcement_channels`;
+  }).catch((error: unknown) => error);
+  expectDatabaseCode(anonDenied, '42501');
+
+  const writeDenied = await admin.begin(async tx => {
+    await tx`SET LOCAL ROLE authenticated`;
+    await tx`SELECT set_config('request.jwt.claim.sub', ${atlasOwner}, true)`;
+    await tx`INSERT INTO realtime_auth.announcement_channels (organization_id, auth_user_id) VALUES (${rif}, ${atlasOwner})`;
+  }).catch((error: unknown) => error);
+  expectDatabaseCode(writeDenied, '42501');
+
+  const runtimeDenied = await database.withIdentity(atlasOwner, tx =>
+    tx.execute(sql`SELECT topic FROM realtime_auth.announcement_channels`)).catch((error: unknown) => error);
+  expectDatabaseCode(runtimeDenied, '42501');
+
+  const mutationId = id(96);
+  const [gateRow] = await admin<{ cutoff_epoch: string }[]>`INSERT INTO private.credential_gates
+    (auth_user_id, generation, state, organization_id, issued_at, expires_at, invalid_before,
+     mutation_id, mutation_kind, mutation_status, mutation_generation)
+    VALUES (${atlasManager}, 1, 'change_required', ${atlas}, now(), now() + interval '72 hours', now(),
+            ${mutationId}, 'password_change', 'auth_updated', 1)
+    RETURNING floor(extract(epoch from invalid_before))::bigint::text AS cutoff_epoch`;
+  const cutoffEpoch = Number(gateRow?.cutoff_epoch);
+  expect(Number.isSafeInteger(cutoffEpoch)).toBe(true);
+  expect(await canReceive(atlasManager, managerTopic, { iat: cutoffEpoch + 10, generation: 1 })).toEqual([]);
+
+  await admin.begin(async tx => {
+    await tx`SELECT set_config('gymtrack.auth_user_id', ${atlasManager}, true)`;
+    await tx`SELECT set_config('gymtrack.credential_change_self', ${atlasManager}, true)`;
+    await tx`SELECT set_config('gymtrack.credential_mutation_id', ${mutationId}, true)`;
+    await tx`UPDATE private.credential_gates
+      SET state = 'completed', completed_at = now(),
+          mutation_id = NULL, mutation_kind = NULL, mutation_status = NULL, mutation_generation = NULL
+      WHERE auth_user_id = ${atlasManager} AND organization_id = ${atlas}`;
+  });
+  expect(await canReceive(atlasManager, managerTopic, { iat: cutoffEpoch + 10 })).toEqual([]);
+  expect(await canReceive(atlasManager, managerTopic, { iat: cutoffEpoch + 10, generation: 2 })).toEqual([]);
+  expect(await canReceive(atlasManager, managerTopic, { iat: cutoffEpoch + 10, generation: '1' })).toEqual([]);
+  expect(await canReceive(atlasManager, managerTopic, { iat: cutoffEpoch + 10, generation: 1.5 })).toEqual([]);
+  expect(await canReceive(atlasManager, managerTopic, { iat: cutoffEpoch + 10, generation: 2147483648 })).toEqual([]);
+  expect(await canReceive(atlasManager, managerTopic, { iat: cutoffEpoch + 10, generation: 999999999999999 })).toEqual([]);
+  expect(await canReceive(atlasManager, managerTopic, { iat: String(cutoffEpoch + 10), generation: 1 })).toEqual([]);
+  expect(await canReceive(atlasManager, managerTopic, { iat: 1e20, generation: 1 })).toEqual([]);
+  expect(await canReceive(atlasManager, managerTopic, { iat: cutoffEpoch, generation: 1 })).toEqual([]);
+  expect(await canReceive(atlasManager, managerTopic, { iat: cutoffEpoch + 1, generation: 1 })).toEqual([
+    { topic: managerTopic, extension: 'broadcast' },
+  ]);
+
+  const gate = new CredentialGateService(database);
+  const management = new AnnouncementManagementController(database, gate, new AdminAuditService());
+  const owner = { id: atlasOwner };
+
+  await admin`TRUNCATE realtime.sent_hints`;
+  await management.publish(owner, atlas, { title: 'Org wide', body: 'All staff' }, id(97));
+  const orgWideHints = await admin<{ payload: Record<string, never>; event: string; topic: string; is_private: boolean }[]>`
+    SELECT payload, event, topic, is_private FROM realtime.sent_hints ORDER BY topic`;
+  expect(orgWideHints.map(row => row.topic)).toContain(ownerTopic);
+  expect(orgWideHints.map(row => row.topic)).toContain(managerTopic);
+  expect(orgWideHints.map(row => row.topic)).not.toContain(`announcements:${atlas}:${revokedManager}`);
+  expect(orgWideHints.every(row => row.event === 'announcements.changed' && row.is_private === true && Object.keys(row.payload).length === 0)).toBe(true);
+
+  await admin`TRUNCATE realtime.sent_hints`;
+  const siteTwoOnly = await management.publish(owner, atlas, { title: 'Site 2', body: 'Only site 2', siteIds: [atlasTwo] }, id(98));
+  const siteTwoHints = await admin<{ topic: string }[]>`SELECT topic FROM realtime.sent_hints ORDER BY topic`;
+  expect(siteTwoHints.map(row => row.topic)).toContain(ownerTopic);
+  expect(siteTwoHints.map(row => row.topic)).not.toContain(managerTopic);
+
+  await admin`TRUNCATE realtime.sent_hints`;
+  await management.publish(owner, atlas, { title: 'Site 1', body: 'Site 1 and 2', siteIds: [atlasOne, atlasTwo] }, id(99));
+  const siteOneHints = await admin<{ topic: string }[]>`SELECT topic FROM realtime.sent_hints ORDER BY topic`;
+  expect(siteOneHints.map(row => row.topic)).toContain(ownerTopic);
+  expect(siteOneHints.map(row => row.topic).filter(topic => topic === managerTopic)).toHaveLength(1);
+
+  await admin`TRUNCATE realtime.sent_hints`;
+  await management.withdraw(owner, atlas, siteTwoOnly.id, { confirm: true });
+  const withdrawSiteTwoHints = await admin<{ topic: string }[]>`SELECT topic FROM realtime.sent_hints ORDER BY topic`;
+  expect(withdrawSiteTwoHints.map(row => row.topic)).toContain(ownerTopic);
+  expect(withdrawSiteTwoHints.map(row => row.topic)).not.toContain(managerTopic);
+
+  await admin`TRUNCATE realtime.sent_hints`;
+  await admin`UPDATE app.site_assignments SET revoked_at = now()
+    WHERE organization_id = ${atlas} AND staff_membership_id = ${id(33)} AND site_id = ${atlasOne}`;
+  const siteRevokeHints = await admin<{ topic: string }[]>`SELECT topic FROM realtime.sent_hints`;
+  expect(siteRevokeHints.map(row => row.topic)).toEqual([managerTopic]);
+
+  await admin`TRUNCATE realtime.sent_hints`;
+  await admin`INSERT INTO app.site_assignments (organization_id, staff_membership_id, site_id)
+    VALUES (${atlas}, ${id(33)}, ${atlasTwo})`;
+  const siteGrantHints = await admin<{ topic: string }[]>`SELECT topic FROM realtime.sent_hints`;
+  expect(siteGrantHints.map(row => row.topic)).toEqual([managerTopic]);
+
+  await admin`TRUNCATE realtime.sent_hints`;
+  await admin`UPDATE app.staff_memberships SET revoked_at = now() WHERE id = ${id(33)}`;
+  const membershipRevokeHints = await admin<{ topic: string }[]>`SELECT topic FROM realtime.sent_hints`;
+  expect(membershipRevokeHints.map(row => row.topic)).toEqual([managerTopic]);
+  expect(await canReceive(atlasManager, managerTopic, { iat: cutoffEpoch + 1, generation: 1 })).toEqual([]);
+
+  await admin`TRUNCATE realtime.sent_hints`;
+  await admin`UPDATE app.organizations SET status = 'suspended' WHERE id = ${atlas}`;
+  const orgSuspendHints = await admin<{ topic: string }[]>`SELECT topic FROM realtime.sent_hints`;
+  expect(orgSuspendHints.map(row => row.topic)).toContain(ownerTopic);
+  expect(await canReceive(atlasOwner, ownerTopic)).toEqual([]);
+});

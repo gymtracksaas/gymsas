@@ -18,6 +18,7 @@ import { MembershipDeadlinesController } from '../src/membership-deadlines/membe
 import { MembershipDeadlinesService } from '../src/membership-deadlines/membership-deadlines.service.js';
 import { RenewalService } from '../src/membership-deadlines/renewal.service.js';
 import { newVerifier } from '../src/payments/cash-code.js';
+import { getActiveTelemetryRuntime, setActiveTelemetryRuntime, type DatabaseOperationName } from '../src/telemetry/telemetry.runtime.js';
 import { realCredentialGateProvider } from './support/credential-gate-test-double.js';
 import {
   customerFixture as f,
@@ -71,6 +72,35 @@ let harness: CustomerPostgresHarness;
 let app: INestApplication;
 const api = (token = 'owner', org = orgA) => customerApiClient(app, orgA)(token, org);
 
+async function traceRegistration(register: () => Promise<unknown>) {
+  const previous = getActiveTelemetryRuntime();
+  const stack: DatabaseOperationName[] = [];
+  const started: DatabaseOperationName[] = [];
+  const statements: Record<string, number> = {};
+  setActiveTelemetryRuntime({
+    reportUnexpectedError: () => undefined,
+    countDatabaseStatement: () => {
+      const current = stack.at(-1) ?? 'untraced';
+      statements[current] = (statements[current] ?? 0) + 1;
+    },
+    async traceDatabaseOperation(operation, work) {
+      started.push(operation);
+      stack.push(operation);
+      try {
+        return await work(() => undefined);
+      } finally {
+        stack.pop();
+      }
+    },
+  });
+  try {
+    await register();
+  } finally {
+    setActiveTelemetryRuntime(previous);
+  }
+  return { started, statements };
+}
+
 async function businessRowCounts(org: string) {
   const [customers, memberships, periods, payments] = await Promise.all([
     harness.admin`SELECT count(*)::int AS n FROM app.customers WHERE organization_id = ${org}`,
@@ -83,7 +113,7 @@ async function businessRowCounts(org: string) {
 }
 
 beforeAll(async () => {
-  harness = await startCustomerPostgres({ isolation: 'template' });
+  harness = await startCustomerPostgres({ isolation: 'template', observer: true });
   await harness.admin`UPDATE app.sites SET timezone = 'America/Sao_Paulo' WHERE id = ${siteOne}`;
   await harness.admin`
     INSERT INTO auth.users VALUES (${collector}), (${limitedCollector}), (${noPlansCollector})`;
@@ -250,6 +280,101 @@ describe('AC1 atomic register-and-collect for a paid plan', () => {
     });
   });
 
+  it('reads the selection and the replay record in one statement and records both commands with the period', async () => {
+    const { started, statements } = await traceRegistration(() => api('owner')
+      .post('/members/register-and-collect')
+      .set('Idempotency-Key', 'ac1-register-statements-00001')
+      .send({ siteId: siteOne, firstName: 'Ilyas', lastName: 'Tazi', planId: paidPlan, startDate: '2026-01-31' })
+      .expect(201));
+    expect(started).toEqual([
+      'identity_write', 'identity_bind', 'credential_gate', 'organization_mutex',
+      'customer_scope', 'cash_gate_selection', 'member_insert', 'membership_insert',
+      'period_insert', 'payment_insert', 'settlement_insert',
+    ]);
+    expect(statements).toEqual({
+      credential_gate: 1, organization_mutex: 1, customer_scope: 1, cash_gate_selection: 1,
+      member_insert: 1, membership_insert: 1, period_insert: 2, payment_insert: 1, settlement_insert: 1,
+    });
+    const recorded = await harness.admin`
+      SELECT i.operation, i.resource_type, count(a.id)::int AS audits
+      FROM private.idempotency_requests i
+      LEFT JOIN private.audit_events a
+        ON a.organization_id = i.organization_id AND a.resource_id = i.resource_id AND a.event_type = i.operation
+      WHERE i.organization_id = ${orgA} AND (i.idempotency_key = 'ac1-register-statements-00001'
+        OR i.idempotency_key = (SELECT resource_id::text FROM private.idempotency_requests
+          WHERE organization_id = ${orgA} AND idempotency_key = 'ac1-register-statements-00001'))
+      GROUP BY i.operation, i.resource_type ORDER BY i.operation`;
+    expect(recorded).toEqual([
+      { operation: 'member.register', resource_type: 'membership', audits: 1 },
+      { operation: 'membership-period.create', resource_type: 'membership_period', audits: 1 },
+    ]);
+    expect(statements).not.toHaveProperty('identity_bind');
+    expect(statements).not.toHaveProperty('identity_write');
+    expect(statements).not.toHaveProperty('untraced');
+  });
+
+  it('replays a same-key registration from the selection without a replay statement or a write', async () => {
+    const send = () => api('owner')
+      .post('/members/register-and-collect')
+      .set('Idempotency-Key', 'ac1-register-replay-stmt-0001')
+      .send({ siteId: siteOne, firstName: 'Replay', lastName: 'Statements', planId: paidPlan, startDate: '2026-01-31' })
+      .expect(201);
+    const first = await send();
+    const before = await businessRowCounts(orgA);
+    const { started } = await traceRegistration(async () => {
+      const replayed = await send();
+      expect(replayed.body).toEqual(first.body);
+    });
+    expect(started).toContain('cash_gate_selection');
+    for (const absent of ['idempotency_replay', 'member_insert', 'membership_insert', 'period_insert', 'payment_insert'] as const) {
+      expect(started).not.toContain(absent);
+    }
+    expect(await businessRowCounts(orgA)).toEqual(before);
+  });
+
+  it('denies a registration whose staff membership is revoked while it waits on the organization mutex', async () => {
+    const before = await businessRowCounts(orgA);
+    let announceLocked: () => void = () => {};
+    let releaseLock: () => void = () => {};
+    const locked = new Promise<void>((resolve) => { announceLocked = resolve; });
+    const released = new Promise<void>((resolve) => { releaseLock = resolve; });
+    const revocation = harness.admin.begin(async (tx) => {
+      await tx.unsafe('SELECT pg_advisory_xact_lock(hashtextextended($1::uuid::text, 230026))', [orgA]);
+      await tx.unsafe('UPDATE app.staff_memberships SET revoked_at = now() WHERE id = $1', [membershipA]);
+      announceLocked();
+      await released;
+    });
+    try {
+      await locked;
+      const pending = api('collector')
+        .post('/members/register-and-collect')
+        .set('Idempotency-Key', 'ac1-register-revoked-wait-001')
+        .send({ siteId: siteOne, firstName: 'Revoked', lastName: 'Wait', planId: paidPlan })
+        .then((response) => response);
+      let waiting = false;
+      try {
+        for (let attempt = 0; attempt < 100; attempt += 1) {
+          const rows = await harness.observer!.unsafe("SELECT count(*)::int AS count FROM pg_stat_activity WHERE datname = current_database() AND usename = 'gymtrack_runtime' AND wait_event_type = 'Lock' AND wait_event = 'advisory'");
+          if (Number(rows[0]?.count) > 0) { waiting = true; break; }
+          // quarantine: #109 existing real-time sleep in test
+          await new Promise((resolve) => setTimeout(resolve, 50));
+        }
+      } finally {
+        releaseLock();
+      }
+      const response = await pending;
+      await revocation;
+      expect(waiting).toBe(true);
+      expect(response.status).toBe(403);
+      expect(response.body.code).toBe('FORBIDDEN');
+      expect(await businessRowCounts(orgA)).toEqual(before);
+    } finally {
+      releaseLock();
+      await revocation.catch(() => undefined);
+      await harness.admin`UPDATE app.staff_memberships SET revoked_at = NULL WHERE id = ${membershipA}`;
+    }
+  });
+
   it('isolates concurrent registrations by assigned staff using the same request key', async () => {
     const register = (token: string, firstName: string, lastName: string) => api(token)
       .post('/members/register-and-collect')
@@ -263,6 +388,108 @@ describe('AC1 atomic register-and-collect for a paid plan', () => {
     expect(manager.body.receipt).toMatchObject({ member: { firstName: 'Yasmine' }, amountMinor: '25000', exempt: false });
     expect(collector.body.receipt).toMatchObject({ member: { firstName: 'Karim' }, amountMinor: '25000', exempt: false });
     expect(manager.body.receipt.paymentId).not.toBe(collector.body.receipt.paymentId);
+  });
+});
+
+describe('registration receipt lookup', () => {
+  const receiptPath = '/members/register-and-collect/receipt';
+  const readReceipt = (token: string, key: string, org = orgA) =>
+    api(token, org).get(receiptPath).set('Idempotency-Key', key);
+  const registerReceipt = (token: string, key: string, planId: string, firstName: string) =>
+    api(token).post('/members/register-and-collect')
+      .set('Idempotency-Key', key)
+      .send({ siteId: siteOne, firstName, lastName: 'Reçu', planId }).expect(201);
+
+  it.each([
+    { kind: 'paid', planId: paidPlan, firstName: 'Amina', exempt: false },
+    { kind: 'free', planId: freePlan, firstName: 'Yasmine', exempt: true },
+  ])('returns the same $kind receipt and observes only the GET lookup', async ({ kind, planId, firstName, exempt }) => {
+    const key = `receipt-get-${kind}-0000000001`;
+    const previous = getActiveTelemetryRuntime();
+    const observed: DatabaseOperationName[] = [];
+    setActiveTelemetryRuntime({
+      reportUnexpectedError: () => undefined,
+      async traceDatabaseOperation(operation, work) {
+        observed.push(operation);
+        return work(() => undefined);
+      },
+    });
+    try {
+      const created = await registerReceipt('owner', key, planId, firstName);
+      const replayed = await registerReceipt('owner', key, planId, firstName);
+      expect(replayed.body.receipt).toEqual(created.body.receipt);
+      expect(created.body.receipt.exempt).toBe(exempt);
+      expect(observed).not.toContain('registration_receipt_lookup');
+
+      const before = await businessRowCounts(orgA);
+      const found = await readReceipt('owner', key).expect(200);
+      expect(found.body).toEqual({ status: 'found', receipt: created.body.receipt });
+      expect(observed.filter(operation => operation === 'registration_receipt_lookup')).toHaveLength(1);
+      const missing = await readReceipt('owner', 'receipt-get-unknown-00000001').expect(200);
+      expect(missing.body).toEqual({ status: 'unconfirmed' });
+      expect(observed.filter(operation => operation === 'registration_receipt_lookup')).toHaveLength(2);
+      expect(await businessRowCounts(orgA)).toEqual(before);
+    } finally {
+      setActiveTelemetryRuntime(previous);
+    }
+  });
+
+  it('returns unconfirmed for an existing paid registration with no payment', async () => {
+    const key = 'receipt-get-existing-unpaid-0001';
+    const memberId = id(8430);
+    const membershipId = id(8431);
+    const periodId = id(8432);
+    await harness.admin.begin(async tx => {
+      await tx`INSERT INTO app.customers(id, organization_id, site_id, first_name, last_name, status)
+        VALUES (${memberId}, ${orgA}, ${siteOne}, 'Membre', 'Sans paiement', 'active')`;
+      await tx`INSERT INTO app.memberships(id, organization_id, site_id, customer_id, membership_plan_id, start_date, end_date)
+        VALUES (${membershipId}, ${orgA}, ${siteOne}, ${memberId}, ${paidPlan}, '2026-01-01', '2026-01-31')`;
+      await tx`INSERT INTO app.membership_periods(id, organization_id, site_id, customer_id, membership_id,
+          starts_on, ends_on_exclusive, due_date, price_minor, status)
+        VALUES (${periodId}, ${orgA}, ${siteOne}, ${memberId}, ${membershipId},
+          '2026-01-01', '2026-02-01', '2026-01-01', 25000, 'expected')`;
+      await tx`INSERT INTO private.idempotency_requests(organization_id, actor_auth_user_id, operation,
+          idempotency_key, request_hash, resource_type, resource_id)
+        VALUES (${orgA}, ${f.atlasOwner}, 'member.register', ${key}, ${'0'.repeat(64)}, 'membership', ${membershipId})`;
+    });
+    const before = await businessRowCounts(orgA);
+    const previous = getActiveTelemetryRuntime();
+    const lookupCounts: number[] = [];
+    let statements = 0;
+    setActiveTelemetryRuntime({
+      reportUnexpectedError: () => undefined,
+      countDatabaseStatement: () => { statements += 1; },
+      async traceDatabaseOperation(operation, work) {
+        const start = statements;
+        const result = await work(() => undefined);
+        if (operation === 'registration_receipt_lookup') lookupCounts.push(statements - start);
+        return result;
+      },
+    });
+    try {
+      expect((await readReceipt('owner', key).expect(200)).body).toEqual({ status: 'unconfirmed' });
+      expect((await readReceipt('owner', 'receipt-get-unpaid-missing-0001').expect(200)).body)
+        .toEqual({ status: 'unconfirmed' });
+      expect(lookupCounts).toEqual([2, 1]);
+      expect(await businessRowCounts(orgA)).toEqual(before);
+    } finally {
+      setActiveTelemetryRuntime(previous);
+    }
+  });
+
+  it('does not disclose the receipt to another actor or after the current site is removed', async () => {
+    const key = 'receipt-get-collector-00000001';
+    const created = await registerReceipt('collector', key, paidPlan, 'Karim');
+    expect((await readReceipt('collector', key).expect(200)).body)
+      .toEqual({ status: 'found', receipt: created.body.receipt });
+    expect((await readReceipt('owner', key).expect(200)).body).toEqual({ status: 'unconfirmed' });
+    await readReceipt('collector', key, f.rif).expect(403);
+    await harness.admin`UPDATE app.site_assignments SET site_id = ${siteTwo} WHERE id = ${id(340)}`;
+    try {
+      expect((await readReceipt('collector', key).expect(200)).body).toEqual({ status: 'unconfirmed' });
+    } finally {
+      await harness.admin`UPDATE app.site_assignments SET site_id = ${siteOne} WHERE id = ${id(340)}`;
+    }
   });
 });
 
@@ -316,6 +543,21 @@ describe('AC2 the PIN gate precedes every business write', () => {
     expect(pins[0].blocked_until).toBeNull();
   });
 
+  it('reads the PIN policy with the selection and locks the PIN before replay and insert', async () => {
+    const { started, statements } = await traceRegistration(() => api('owner')
+      .post('/members/register-and-collect')
+      .set('Idempotency-Key', 'ac2-register-statements-00001')
+      .send({ siteId: siteOne, firstName: 'Nadia', lastName: 'Statements', planId: paidPlan, pin: '4321' })
+      .expect(201));
+    expect(started.slice(0, 8)).toEqual([
+      'identity_write', 'identity_bind', 'credential_gate', 'organization_mutex',
+      'customer_scope', 'cash_gate_selection', 'cash_pin_lock', 'member_insert',
+    ]);
+    expect(started).not.toContain('cash_pin_policy');
+    expect(started).not.toContain('idempotency_replay');
+    expect(statements).toMatchObject({ credential_gate: 1, cash_gate_selection: 1, cash_pin_lock: 1, period_insert: 2 });
+  });
+
   it('persists a failed PIN on an atomic renewal with zero business rows', async () => {
     const before = await businessRowCounts(orgA);
     await api('owner')
@@ -351,6 +593,99 @@ describe('AC2 the PIN gate precedes every business write', () => {
     await harness.admin`
       UPDATE private.staff_cash_pins SET failures = 0, blocked_until = NULL
       WHERE organization_id = ${orgA} AND auth_user_id = ${id(11)}`;
+  });
+});
+
+describe('register-and-collect replay and rollback on the real ledger', () => {
+  const rifPlan = id(61);
+  async function ledgerCounts(org: string) {
+    const [settlements, commands, audits] = await Promise.all([
+      harness.admin`SELECT count(*)::int AS n FROM app.period_settlements WHERE organization_id = ${org}`,
+      harness.admin`SELECT count(*)::int AS n FROM private.idempotency_requests WHERE organization_id = ${org}`,
+      harness.admin`SELECT count(*)::int AS n FROM private.audit_events WHERE organization_id = ${org}`,
+    ]);
+    return { ...await businessRowCounts(org), settlements: settlements[0].n as number,
+      commands: commands[0].n as number, audits: audits[0].n as number };
+  }
+  const oneMore = (before: Awaited<ReturnType<typeof ledgerCounts>>) => ({
+    customers: before.customers + 1, memberships: before.memberships + 1, periods: before.periods + 1,
+    payments: before.payments + 1, settlements: before.settlements + 1,
+    commands: before.commands + 2, audits: before.audits + 2,
+  });
+
+  it('replays concurrent same-key retries once, refuses a changed payload and keeps a second tenant apart', async () => {
+    const key = 'ledger-replay-concurrent-0001';
+    const atlasBefore = await ledgerCounts(orgA);
+    const rifBefore = await ledgerCounts(f.rif);
+    const retry = () => api('owner')
+      .post('/members/register-and-collect')
+      .set('Idempotency-Key', key)
+      .send({ siteId: siteOne, firstName: 'Rachid', lastName: 'Tazi', planId: paidPlan, pin: '4321' });
+    const [first, second, third, rif] = await Promise.all([
+      retry(), retry(), retry(),
+      api('dualManager', f.rif)
+        .post('/members/register-and-collect')
+        .set('Idempotency-Key', key)
+        .send({ siteId: f.rifOnly, firstName: 'Rachid', lastName: 'Tazi', planId: rifPlan }),
+    ]);
+    expect([first.status, second.status, third.status, rif.status]).toEqual([201, 201, 201, 201]);
+    expect(second.body).toEqual(first.body);
+    expect(third.body).toEqual(first.body);
+    expect(first.body.receipt).toMatchObject({ amountMinor: '25000', exempt: false, site: { id: siteOne } });
+    expect(rif.body.receipt).toMatchObject({ amountMinor: '25000', exempt: false, site: { id: f.rifOnly } });
+    expect(rif.body.receipt.paymentId).not.toBe(first.body.receipt.paymentId);
+    expect(await ledgerCounts(orgA)).toEqual(oneMore(atlasBefore));
+    expect(await ledgerCounts(f.rif)).toEqual(oneMore(rifBefore));
+
+    const changed = await api('owner')
+      .post('/members/register-and-collect')
+      .set('Idempotency-Key', key)
+      .send({ siteId: siteOne, firstName: 'Rachid', lastName: 'Tazi', planId: quarterPlan, pin: '4321' })
+      .expect(409);
+    expect(changed.body.code).toBe('BUSINESS_CONFLICT');
+    expect(await ledgerCounts(orgA)).toEqual(oneMore(atlasBefore));
+  });
+
+  it('leaves no partial registration when any write fails and lets the same key succeed once afterwards', async () => {
+    const key = 'ledger-rollback-every-write-01';
+    const body = { siteId: siteOne, firstName: 'Imane', lastName: 'Fassi', planId: paidPlan, pin: '4321' };
+    const before = await ledgerCounts(orgA);
+    await harness.admin`CREATE FUNCTION private.fail_registration_write()
+      RETURNS trigger LANGUAGE plpgsql SECURITY DEFINER SET search_path = pg_catalog AS $$
+      BEGIN
+        RAISE EXCEPTION 'injected registration failure';
+      END; $$`;
+    const writes = [
+      ['app.customers', 'true'],
+      ['app.memberships', 'true'],
+      ['app.membership_periods', 'true'],
+      ['private.idempotency_requests', `NEW.operation = 'membership-period.create'`],
+      ['app.payments', 'true'],
+      ['app.period_settlements', 'true'],
+      ['private.idempotency_requests', `NEW.operation = 'member.register'`],
+    ] as const;
+    try {
+      for (const [table, condition] of writes) {
+        await harness.admin.unsafe(`CREATE TRIGGER fail_registration_write AFTER INSERT ON ${table}
+          FOR EACH ROW WHEN (${condition}) EXECUTE FUNCTION private.fail_registration_write()`);
+        try {
+          const failed = await api('owner').post('/members/register-and-collect')
+            .set('Idempotency-Key', key).send(body).expect(500);
+          expect(failed.body.code).toBe('INTERNAL_ERROR');
+        } finally {
+          await harness.admin.unsafe(`DROP TRIGGER fail_registration_write ON ${table}`);
+        }
+        expect({ table, counts: await ledgerCounts(orgA) }).toEqual({ table, counts: before });
+      }
+    } finally {
+      await harness.admin`DROP FUNCTION private.fail_registration_write()`;
+    }
+    const recovered = await api('owner').post('/members/register-and-collect')
+      .set('Idempotency-Key', key).send(body).expect(201);
+    const replayed = await api('owner').post('/members/register-and-collect')
+      .set('Idempotency-Key', key).send(body).expect(201);
+    expect(replayed.body).toEqual(recovered.body);
+    expect(await ledgerCounts(orgA)).toEqual(oneMore(before));
   });
 });
 

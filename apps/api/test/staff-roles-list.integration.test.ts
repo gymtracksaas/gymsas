@@ -3,7 +3,7 @@ import type { INestApplication } from '@nestjs/common';
 import { vi } from 'vitest';
 import { ConfigService } from '@nestjs/config';
 import { InMemoryLogRecordExporter } from '@opentelemetry/sdk-logs';
-import { InMemorySpanExporter } from '@opentelemetry/sdk-trace-node';
+import { InMemorySpanExporter } from '@opentelemetry/sdk-trace';
 import { AggregationTemporality, InMemoryMetricExporter } from '@opentelemetry/sdk-metrics';
 import { CredentialGateService } from '../src/auth/credential-gate.service.js';
 import { readTelemetrySettings } from '../src/telemetry/telemetry.config.js';

@@ -159,6 +159,31 @@ selectedColumns['20261213133832'] = {
     'manual_owner_name', 'manual_owner_email',
   ],
 };
+selectedColumns['20261213211634'] = selectedColumns['20261213133832'];
+selectedColumns['20261214085834'] = {
+  ...selectedColumns['20261213211634'],
+  'app.announcements': ['id', 'organization_id', 'title', 'body', 'published_at', 'withdrawn_at'],
+};
+selectedColumns['20261214102223'] = {
+  ...selectedColumns['20261214085834'],
+  'app.announcements': [...selectedColumns['20261214085834']['app.announcements'], 'created_by', 'publication_key'],
+};
+selectedColumns['20261216013713'] = selectedColumns['20261214102223'];
+selectedColumns['20261216174345'] = selectedColumns['20261216013713'];
+selectedColumns['20261217105023'] = {
+  ...selectedColumns['20261216174345'],
+  'app.announcements': [...selectedColumns['20261216174345']['app.announcements'], 'targeted', 'expires_at'],
+  'app.announcement_sites': ['organization_id', 'announcement_id', 'site_id'],
+};
+selectedColumns['20261217113958'] = {
+  ...selectedColumns['20261217105023'],
+  'app.announcements': [...selectedColumns['20261217105023']['app.announcements'], 'priority'],
+};
+selectedColumns['20261217140000'] = selectedColumns['20261217113958'];
+selectedColumns['20261217150000'] = selectedColumns['20261217140000'];
+selectedColumns['20261218193644'] = selectedColumns['20261217150000'];
+selectedColumns['20261219090000'] = selectedColumns['20261218193644'];
+selectedColumns['20261219115146'] = selectedColumns['20261219090000'];
 
 test('financial indexes and policy changes retain all reviewed column grants', () => {
   const before = reviewedSelectColumnsFor('20261212095226');

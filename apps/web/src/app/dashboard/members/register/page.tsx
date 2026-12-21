@@ -1,3 +1,5 @@
+import { createHash } from "node:crypto";
+import { cookies } from "next/headers";
 import type { MeContextOrganization, SelectedWorkspace } from "@/lib/api/me-context";
 import Link from "next/link";
 import { redirect } from "next/navigation";
@@ -6,11 +8,13 @@ import { ActionLink, actionClass } from "@/components/actions";
 import { EmptyState } from "@/components/empty-state";
 import { Card } from "@/components/ui/card";
 import { createCustomerApiRequester } from "@/lib/api/customer-api";
+import { SESSION_REVISION_COOKIE } from "@/lib/auth/session-revision";
 import { validatePlanPage } from "../../memberships/contracts";
 import { canCollectCash, canRegisterAndCollect } from "../../deadlines/contracts";
 import { checkoutCapabilities } from "../../deadlines/checkout-capabilities";
 import { CheckoutWorkspace } from "../../deadlines/checkout-workspace";
-import { RegisterCollectForm } from "../_components/register-collect-form";
+import { RegisterCollectWorkspace } from "../_components/register-collect-workspace";
+import { PendingRegistrationReceipt } from "../_components/pending-registration-receipt";
 import { MemberFailure } from "../_components/member-state";
 import { MembersWorkspace } from "../_components/members-workspace";
 import { REGISTER_COLLECT_LABEL } from "../register-contract";
@@ -29,6 +33,7 @@ export default async function RegisterCollectPage({ searchParams }: { searchPara
   if (typeof selection.organizationId !== "string") return <MemberFailure failure="validation" />;
   const organizationId = selection.organizationId;
 
+  const plansFetchedAt = Date.now();
   const plansResult = await requester({
     path: `/membership-plans?limit=${PLAN_LIMIT}&offset=0&isActive=true`,
     organizationId,
@@ -94,6 +99,11 @@ export default async function RegisterCollectPage({ searchParams }: { searchPara
     return <MemberFailure failure="contract-error" />;
   }
 
+  const attemptScope = createHash("sha256")
+    .update(JSON.stringify([plansResult.workspace!.user.id, organization.id]))
+    .digest("hex");
+  const recovery = <PendingRegistrationReceipt key={attemptScope} attemptScope={attemptScope} organizationId={organization.id} sites={organization.sites} />;
+
   if (plansResult.data.items.length === 0) {
     const isOwner = organization.role === "owner";
     return (
@@ -101,6 +111,7 @@ export default async function RegisterCollectPage({ searchParams }: { searchPara
         <h1 className="text-3xl font-semibold tracking-tight break-words sm:text-4xl">
           Register a member &amp; collect cash
         </h1>
+        {recovery}
         <EmptyState
           title="No active membership plans"
           description={isOwner
@@ -138,11 +149,16 @@ export default async function RegisterCollectPage({ searchParams }: { searchPara
       </section>
 
       <Card className="max-w-2xl gap-4 rounded-2xl p-5 sm:p-7">
-        <RegisterCollectForm
+        <RegisterCollectWorkspace
+          key={attemptScope}
+          attemptScope={attemptScope}
           cashPinRequired={organization.cashPinRequired}
           hasCashPin={organization.hasCashPin}
+          listHref={listHref}
           organizationId={organization.id}
           plans={plansResult.data.items.map(({ id, name, price, durationMonths }) => ({ id, name, price, durationMonths }))}
+          plansFetchedAt={plansFetchedAt}
+          sessionRevision={(await cookies()).get(SESSION_REVISION_COOKIE)?.value ?? null}
           sites={organization.sites.map(({ id, name, timezone }) => ({ id, name, timezone }))}
         />
         <div>

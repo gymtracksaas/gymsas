@@ -65,11 +65,39 @@ The Platform Admin organization detail offers **Créer un compte propriétaire**
 - The login form announces “Signing in…” while submitting credentials and
   “Opening workspace…” during navigation. On password sign-in, the dashboard
   shows a loading shell while the browser checks for a pending staff invitation.
-  After one context request, the browser checks for a pending invitation again
-  before requesting the dashboard overview. The workspace navigation, shortcuts,
-  and member search render while the overview streams authorized sections. Both
-  deadline sections can finish while cash is loading. Each section has its own
-  loading and failure state. During
+  On the normal streamed single-organization path, the `entry=login` dashboard
+  overview supplies the workspace and permitted sections, or a route, without a
+  separate context request; provisioning, non-streamed or unavailable fallback
+  paths keep the context bootstrap. The browser renders protected content only
+  after the invitation gate and a workspace frame for the signed-in user's
+  single organization. The
+  workspace navigation, shortcuts, and member search render while the overview
+  streams authorized sections. Both
+  deadline sections can finish while cash is loading. The two deadline
+  previews render before the cash breakdown, and their loading skeletons match
+  the final card geometry so late data does not move the search or actions.
+  Each section has its own
+  loading and failure state. Server-rendered deadlines remain ordered before
+  cash; the active production deadline strategy stays sequential because the
+  measured off-by-default paired candidate delays the first deadline widget
+  (tiny API first-widget p50 102.94→132.24 ms) and loses both widgets on one
+  paired timeout. Focused local Playwright checks at clean historical candidate
+  revision `d9ff2ffe` passed 7/7 desktop and 7/7 mobile
+  delayed-cash/login/order/action/refresh/logout/switch and multi-organization
+  cashier-switch cases with one overview per organization, zero control
+  geometry delta, and local timing marks within the 100 ms click-feedback and
+  500 ms search-ready targets. With the proxy holding the previous organization's
+  delayed cash stream across the switch, releasing it dropped all old-tenant
+  content, kept focus/value and rounded control geometry stable, and added no
+  duplicate overview or dashboard document (the test does not distinguish late
+  delivery from a browser-aborted old request). The current branch adds focused
+  local browser test source for a slow expired preview that keeps upcoming,
+  search focus/value and the primary action usable while preserving geometry
+  stability, plus targeted signed-proxy/trace correlation for delayed cash
+  under `GYMTRACK_PERF_JOURNEY=1`; these new browser journeys were not executed
+  on final HEAD and paired-default browser acceptance is unverified. Hosted
+  acceptance is unverified.
+  During
   a context outage, the outage screen still detects invitations if credential
   onboarding confirms access is ungated.
 
@@ -106,6 +134,13 @@ The Platform Admin organization detail offers **Créer un compte propriétaire**
   Owner instead of asking for a code. The same applies to an Owner reversal
   whose code was reset after the ledger page loaded: the refusal, not the
   loaded page, decides whether setup is offered.
+- Membership details lists up to twelve recent payment periods under
+  Règlements for roles that can collect cash or read receipts, so a period due
+  today is collectable before Échéances shows it as overdue. Each period opens
+  the same checkout dialog as Échéances. `/dashboard/caisse` redirects to the
+  cash ledger.
+- Échéances CSV export reports an empty export instead of downloading a
+  header-only file.
 - The Staff creation form lists the Caissier preset even when there are no custom roles. Review its cashier permissions and choose at least one site before creating the account. The form identifies unavailable permissions and same-name role conflicts.
 - Staff details shows organization-wide site access for the protected Owner.
   For other staff accounts, it shows their assigned site names or No site access.
@@ -137,6 +172,8 @@ contract in the existing request path.
 The cash ledger identifies the original collector by an authorized display name
 or role, including Owners, with an unknown-author fallback. The collector filter
 uses the same labels and includes deactivated accounts.
+Returning to the first ledger page keeps the active filters and shows the
+latest matching payments, including those recorded while browsing older pages.
 
 The cash-ledger collector picker cancels a superseded search through the web
 route to the API fetch. The picker displays results for the current search and

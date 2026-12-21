@@ -1,7 +1,9 @@
+import { readFileSync } from "node:fs";
+import { acknowledgeRegistrationAttempt, readRegistrationAttempt, saveRegistrationAttempt } from "./register-attempt.ts";
 import test from "node:test";
 import assert from "node:assert/strict";
 
-import { cashCodeSetupResolved, registerPinRequired, registerCollectBody, registerCollectFailureMessage, registerCollectFields, registerCollectValidator, replayableRegistration, retryBlocked } from "./register-contract.ts";
+import { registrationReceiptLookup, authorizedChoice, cashCodeSetupResolved, registerPinRequired, registerCollectBody, registerCollectFailureMessage, registerCollectFields, registerCollectValidator, replayableRegistration, retryBlocked } from "./register-contract.ts";
 
 const id = (n) => `00000000-0000-4000-8000-${String(n).padStart(12, "0")}`;
 const ORGANIZATION_ID = id(1);
@@ -195,4 +197,55 @@ test("a retry is single-flight: an in-flight or missing attempt blocks the dispa
     "without a captured body there is nothing to replay");
   assert.equal(retryBlocked({ pending: false, retryPending: false, attemptCaptured: true }), false,
     "the idle captured attempt is the one allowed replay");
+});
+
+test("a selected site or plan survives only while it is still authorized", () => {
+  const options = [{ id: id(20) }, { id: id(21) }];
+  assert.equal(authorizedChoice(id(21), options), id(21));
+  assert.equal(authorizedChoice(id(22), options), "", "a revoked plan or site is cleared");
+  assert.equal(authorizedChoice("", options), "");
+});
+
+test("a rejected cash code keeps the registration choices and always clears the code", () => {
+  const form = readFileSync(new URL("./_components/register-collect-form.tsx", import.meta.url), "utf8");
+  assert.doesNotMatch(form, /<form[^>]*\baction=\{/, "a form action prop makes React reset the plan and site selects after each attempt");
+  assert.match(form, /onSubmit=\{submit\}/);
+  assert.match(form, /method="post"/, "a pre-hydration submit never puts the cash code in the URL");
+  assert.match(form, /event\.preventDefault\(\)/);
+  assert.match(form, /pinRef\.current\.value = ""/);
+  assert.match(form, /value=\{planId\}/);
+  assert.match(form, /value=\{siteId\}/);
+  assert.doesNotMatch(form, /localStorage|searchParams/, "the cash code is never placed in shared storage or the URL");
+  assert.match(form, /data\.set\("idempotencyKey", attemptKey\)/, "retries send the same idempotency key");
+  const page = readFileSync(new URL("./register/page.tsx", import.meta.url), "utf8");
+  assert.match(page, /<RegisterCollectWorkspace\s+key=\{attemptScope\}/, "switching actor or organization starts a different scope");
+});
+
+test("only the same opaque registration attempt may survive a reload", () => {
+  const entries = new Map();
+  const storage = {
+    getItem: key => entries.get(key) ?? null,
+    setItem: (key, value) => entries.set(key, value),
+    removeItem: key => entries.delete(key),
+  };
+  const first = "4e87ba51-4d2e-4b1c-8210-0b0dee5a930e";
+  const next = "66cbdbe5-d2ba-4b6a-92b4-d18ba91795c3";
+  assert.equal(readRegistrationAttempt(storage, "actor-org"), null);
+  assert.equal(saveRegistrationAttempt(storage, "actor-org", first), true);
+  assert.equal(saveRegistrationAttempt(storage, "actor-org", next), false);
+  assert.equal(saveRegistrationAttempt(storage, "actor-org", first), true);
+  assert.deepEqual([...entries.values()], [first]);
+  assert.equal(readRegistrationAttempt(storage, "actor-other-org"), null);
+  acknowledgeRegistrationAttempt(storage, "actor-org", next);
+  assert.equal(readRegistrationAttempt(storage, "actor-org"), first);
+  acknowledgeRegistrationAttempt(storage, "actor-org", first);
+  assert.equal(readRegistrationAttempt(storage, "actor-org"), null);
+  assert.equal(saveRegistrationAttempt({ ...storage, getItem() { throw Error("denied"); } }, "actor-org", first), false);
+  assert.equal(saveRegistrationAttempt({ ...storage, setItem() {} }, "actor-org", first), false);
+});
+
+test("receipt lookup never equates an unknown attempt with a confirmed receipt", () => {
+  assert.deepEqual(registrationReceiptLookup({ status: "unconfirmed" }), { status: "unconfirmed" });
+  assert.throws(() => registrationReceiptLookup({ status: "unconfirmed", receipt: {} }));
+  assert.throws(() => registrationReceiptLookup({ status: "found" }));
 });

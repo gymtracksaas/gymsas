@@ -4,7 +4,7 @@ import { Sheet, SheetContent, SheetTitle } from "@/components/ui/sheet";
 import { MobileHeader } from "./mobile-header";
 import { SidebarPanel, type SidebarPanelProps } from "./sidebar-panel";
 
-export function MobileNavSheet(panel: SidebarPanelProps) {
+export function MobileNavSheet({ bell, ...panel }: SidebarPanelProps) {
   const [mobileOpen, setMobileOpen] = useState(false);
 
   useEffect(() => {
@@ -19,7 +19,7 @@ export function MobileNavSheet(panel: SidebarPanelProps) {
 
   return (
     <Sheet open={mobileOpen} onOpenChange={setMobileOpen}>
-      <MobileHeader />
+      <MobileHeader bell={bell} />
       <SheetContent aria-describedby={undefined} className="p-4" onBackdropClick={closeDialog}>
         <SheetTitle className="sr-only">Navigation</SheetTitle>
         <SidebarPanel {...panel} collapsed={false} onClose={closeDialog} onNavigate={closeDialog} />

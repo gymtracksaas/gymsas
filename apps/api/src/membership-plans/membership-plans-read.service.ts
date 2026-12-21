@@ -4,7 +4,8 @@ import { Injectable } from '@nestjs/common';
 import { and, desc, eq, sql, type SQL } from 'drizzle-orm';
 import type { AuthenticatedUser } from '../auth/auth-user.js';
 import { RbacRolloutState } from '../authorization/rbac-rollout.js';
-import { DatabaseService } from '../database/database.service.js';
+import { DatabaseService, type IdentityReadBudget } from '../database/database.service.js';
+import { reserveReadStatement } from '../database/read-budget.js';
 import { membershipPlans } from '../database/schema/membership-plans.schema.js';
 import type { MembershipPlanQuery } from '../customer-domain/contracts/requests.js';
 import { type MembershipPlan, type Page, toMembershipPlan } from '../customer-domain/contracts/resources.js';
@@ -36,7 +37,7 @@ export class MembershipPlansReadService {
     private readonly gate: CredentialGateService = new CredentialGateService(database),
   ) {}
 
-  async list(user: AuthenticatedUser, header: unknown, parse: () => MembershipPlanQuery): Promise<Page<MembershipPlan>> {
+  async list(user: AuthenticatedUser, header: unknown, parse: () => MembershipPlanQuery, budget?: IdentityReadBudget): Promise<Page<MembershipPlan>> {
     return this.gate.withAllowedIdentityRead(user, (tx) => {
       const organizationId = organizationHeader(header);
       const query = parse();
@@ -44,6 +45,7 @@ export class MembershipPlansReadService {
         organizationHeader: organizationId, resource: 'membership-plans',
         permission: 'plans.read', rbacRollout: this.rbacRollout,
       }, async (tx, scope) => {
+        await reserveReadStatement(tx, budget);
         const predicates: SQL[] = [customerPredicate(scope, membershipPlans)];
         if (query.isActive !== undefined) predicates.push(eq(membershipPlans.isActive, query.isActive));
         if (query.q !== undefined) {
@@ -56,10 +58,10 @@ export class MembershipPlansReadService {
         return { items: rows.slice(0, query.limit).map(toMembershipPlan), limit: query.limit,
           offset: query.offset, hasMore: rows.length > query.limit };
       });
-    });
+    }, budget);
   }
 
-  async get(user: AuthenticatedUser, header: unknown, parse: () => string): Promise<MembershipPlan> {
+  async get(user: AuthenticatedUser, header: unknown, parse: () => string, budget?: IdentityReadBudget): Promise<MembershipPlan> {
     return this.gate.withAllowedIdentityRead(user, (tx) => {
       const organizationId = organizationHeader(header);
       const planId = parse();
@@ -67,12 +69,13 @@ export class MembershipPlansReadService {
         organizationHeader: organizationId, resource: 'membership-plans',
         permission: 'plans.read', rbacRollout: this.rbacRollout,
       }, async (tx, scope) => {
+        await reserveReadStatement(tx, budget);
         const [row] = await tx.select().from(membershipPlans).where(and(
           customerPredicate(scope, membershipPlans), eq(membershipPlans.id, planId),
         ));
         if (!row) throw new CustomerDomainError('NOT_FOUND');
         return toMembershipPlan(row);
       });
-    });
+    }, budget);
   }
 }

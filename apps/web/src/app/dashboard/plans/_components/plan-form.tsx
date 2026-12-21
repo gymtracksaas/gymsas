@@ -9,6 +9,7 @@ import { FORM_SUBMIT_CLASS } from "@/components/actions";
 import { formatMad } from "@/lib/format";
 import { MAX_PLAN_FORM_DURATION_MONTHS, PLAN_FORM_CURRENCY, parsePlanPrice, planPriceMessage, type MembershipPlan } from "../contracts";
 import type { PlanFormAction } from "../actions";
+import { useInvalidatingAction } from "@/lib/view-data/view-data-context";
 
 const INPUT_CLASS = "mt-1.5 w-full rounded-lg border border-border bg-background px-3 py-2.5 text-base text-foreground focus:border-primary focus:outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:opacity-60 sm:text-sm";
 
@@ -18,7 +19,8 @@ function SubmitButton({ editing, disabled }: { editing: boolean; disabled: boole
 }
 
 export function PlanForm({ action, organizationId, plan }: { action: PlanFormAction; organizationId: string; plan?: MembershipPlan }) {
-  const [state, formAction] = useActionState(action, { message: null });
+  const invalidatingAction = useInvalidatingAction(action, "plan-changed");
+  const [state, formAction] = useActionState(invalidatingAction, { message: null });
   const [price, setPrice] = useState(plan?.price ?? "");
   const parsedPrice = parsePlanPrice(price);
   const priceError = price.trim() && !parsedPrice.ok ? planPriceMessage(parsedPrice.reason) : null;

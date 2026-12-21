@@ -1,6 +1,6 @@
 import { AggregationTemporality, InMemoryMetricExporter } from '@opentelemetry/sdk-metrics';
 import { InMemoryLogRecordExporter } from '@opentelemetry/sdk-logs';
-import { InMemorySpanExporter } from '@opentelemetry/sdk-trace-node';
+import { InMemorySpanExporter } from '@opentelemetry/sdk-trace';
 import { createTelemetry, type Telemetry } from '../src/telemetry/telemetry.js';
 import { readTelemetrySettings } from '../src/telemetry/telemetry.config.js';
 import { type INestApplication } from '@nestjs/common';
@@ -48,6 +48,7 @@ describe('new provisioning identity HTTP boundary', () => {
     if (text.includes('AS "platformAdmin"')) return [{ platformAdmin: false, memberships: [] }];
     if (text.includes('owner_first_site'))
       return [{ result: { state: 'ready', timezone: 'Africa/Casablanca' } }];
+    if (/^SET LOCAL statement_timeout = '\d+ms'$/.test(text)) return [{}];
     throw new Error('Unexpected business query');
   });
   beforeAll(async () => {

@@ -33,6 +33,34 @@ export type Deadline = {
 
 export const PLAN_UNKNOWN_LABEL = "Formule inconnue";
 
+type MembershipPeriod = {
+  id: string;
+  dueDate: string;
+  paymentState: Exclude<keyof typeof paymentLabels, "review">;
+};
+
+const periodStates = ["paid", "unpaid", "overdue", "exempt"] as const;
+
+export function membershipPeriodsPage(membershipId: string) {
+  return (value: unknown): MembershipPeriod[] => {
+    if (!value || typeof value !== "object") throw new Error("Invalid period page");
+    const { items } = value as Record<string, unknown>;
+    if (!Array.isArray(items)) throw new Error("Invalid period page");
+    return items.flatMap((item: unknown) => {
+      if (!item || typeof item !== "object") throw new Error("Invalid period");
+      const { id, membershipId: owner, dueDate, state } = item as Record<string, unknown>;
+      if (typeof id !== "string" || typeof owner !== "string" || owner.toLowerCase() !== membershipId.toLowerCase() ||
+        typeof dueDate !== "string" || !/^\d{4}-\d{2}-\d{2}$/.test(dueDate) || typeof state !== "string") {
+        throw new Error("Invalid period");
+      }
+      if (state === "cancelled") return [];
+      const paymentState = periodStates.find(known => known === state);
+      if (!paymentState) throw new Error("Invalid period");
+      return [{ id, dueDate, paymentState }];
+    });
+  };
+}
+
 export function deadlinePage(value: unknown): { items: Deadline[]; hasMore: boolean } {
   if (!value || typeof value !== "object") throw new Error("Invalid deadline page");
   const { items, hasMore } = value as Record<string, unknown>;

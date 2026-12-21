@@ -7,6 +7,7 @@ export type AdminAuditInput = {
   eventType: string;
   organizationId?: string | null;
   resourceType:
+    | 'announcement'
     | 'organization'
     | 'site'
     | 'staff_invitation'

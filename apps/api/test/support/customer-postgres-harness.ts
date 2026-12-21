@@ -47,6 +47,28 @@ export function expectDatabaseCode(rejected: unknown, code: string): void {
   );
 }
 
+export async function holdPoolSlots(database: DatabaseService, count: number): Promise<() => Promise<void>> {
+  const releases: (() => void)[] = [];
+  const holders: Promise<void>[] = [];
+  for (let slot = 0; slot < count; slot += 1) {
+    let acquired!: () => void;
+    const ready = new Promise<void>((resolve) => { acquired = resolve; });
+    let release!: () => void;
+    const done = new Promise<void>((resolve) => { release = resolve; });
+    releases.push(release);
+    holders.push(database.db.$client.begin(async (tx) => {
+      await tx`SELECT 1`;
+      acquired();
+      await done;
+    }));
+    await ready;
+  }
+  return async () => {
+    for (const release of releases) release();
+    await Promise.allSettled(holders);
+  };
+}
+
 export type CustomerPostgresHarness = {
   admin: ReturnType<typeof postgres>;
   observer?: ReturnType<typeof postgres>;

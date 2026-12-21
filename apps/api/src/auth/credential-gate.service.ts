@@ -9,8 +9,11 @@ import { eq, sql } from 'drizzle-orm';
 import {
   DatabaseService,
   type DatabaseTransaction,
+  type IdentityBinder,
   type IdentityReadBudget,
+  type ReadLane,
 } from '../database/database.service.js';
+import { reserveReadStatement } from '../database/read-budget.js';
 import { credentialGates } from '../database/schema/credential-gates.schema.js';
 import { runObservedDatabaseTransaction } from '../telemetry/telemetry.database.js';
 import type { AuthenticatedUser } from './auth-user.js';
@@ -235,17 +238,30 @@ export class CredentialGateService {
     work: (tx: DatabaseTransaction) => Promise<T>,
     budget?: IdentityReadBudget,
     isolation?: 'repeatable read',
+    lane?: ReadLane,
   ): Promise<T> {
-    return this.gated(user, work, (read) => budget
-      ? this.database.withIdentity(user.id, read, isolation, budget)
-      : isolation ? this.database.withIdentity(user.id, read, isolation) : this.database.withIdentity(user.id, read));
+    const bounded = budget
+      ? async (tx: DatabaseTransaction) => {
+        await reserveReadStatement(tx, budget);
+        return work(tx);
+      }
+      : work;
+    const { bind, evaluate } = this.bootstrapGate(user);
+    const readBudget = budget && lane ? { ...budget, lane } : budget;
+    return this.gated(
+      user,
+      bounded,
+      (read) => this.database.withIdentity(user.id, read, isolation, readBudget, lane ?? readBudget?.lane ?? 'light', bind),
+      evaluate,
+    );
   }
 
   async withAllowedIdentityWrite<T>(
     user: AuthenticatedUser,
     work: (tx: DatabaseTransaction) => Promise<T>,
   ): Promise<T> {
-    return this.gated(user, work, (write) => this.database.withIdentityWrite(user.id, write));
+    const { bind, evaluate } = this.bootstrapGate(user);
+    return this.gated(user, work, (write) => this.database.withIdentityWrite(user.id, write, bind), evaluate);
   }
 
   async assertAllowedInTransaction(tx: DatabaseTransaction, user: AuthenticatedUser): Promise<void> {
@@ -258,15 +274,37 @@ export class CredentialGateService {
     if (decision.kind === 'deny') throw credentialGateReadDenial(decision);
   }
 
+  private bootstrapGate(user: AuthenticatedUser): {
+    bind: IdentityBinder;
+    evaluate: (tx: DatabaseTransaction) => Promise<CredentialGateDecision>;
+  } {
+    let bootstrap: { row: GateDecisionRow | undefined } | undefined;
+    const bind: IdentityBinder = async (tx, binding) => {
+      const [row] = await runObservedDatabaseTransaction('credential_gate', () => tx.execute<GateDecisionRow>(sql`
+        SELECT * FROM private.bootstrap_identity_read(
+          ${binding.authUserId}::uuid,
+          ${binding.statementTimeoutMs ?? null}::integer,
+          ${binding.lockTimeoutMs ?? null}::integer
+        )
+      `));
+      bootstrap = { row };
+    };
+    const evaluate = (tx: DatabaseTransaction) => bootstrap
+      ? Promise.resolve(decideGateRow(bootstrap.row, user))
+      : this.evaluateInTransaction(tx, user);
+    return { bind, evaluate };
+  }
+
   private async gated<T>(
     user: AuthenticatedUser,
     work: (tx: DatabaseTransaction) => Promise<T>,
     transaction: (work: (tx: DatabaseTransaction) => Promise<T>) => Promise<T>,
+    evaluate: (tx: DatabaseTransaction) => Promise<CredentialGateDecision> = (tx) => this.evaluateInTransaction(tx, user),
   ): Promise<T> {
     let gateEvaluated = false;
     try {
       return await transaction(async (tx) => {
-        const decision = await this.evaluateInTransaction(tx, user);
+        const decision = await evaluate(tx);
         gateEvaluated = true;
         if (decision.kind === 'deny') throw credentialGateReadDenial(decision);
         return work(tx);
@@ -281,25 +319,7 @@ export class CredentialGateService {
     tx: DatabaseTransaction,
     user: AuthenticatedUser,
   ): Promise<CredentialGateDecision> {
-    const [row] = await runObservedDatabaseTransaction('credential_gate', () => tx.execute<{
-      authUserId: string | null;
-      generation: number | null;
-      state: string | null;
-      organizationId: string | null;
-      operationId: string | null;
-      staffOperationId: string | null;
-      issuedAt: Date | string | null;
-      expiresAt: Date | string | null;
-      invalidBefore: Date | string | null;
-      completedAt: Date | string | null;
-      revokedAt: Date | string | null;
-      mutationId: string | null;
-      mutationKind: string | null;
-      mutationStatus: string | null;
-      mutationGeneration: number | null;
-      allowed: boolean | null;
-      organizationStatus: string | null;
-    }>(sql`
+    const [row] = await runObservedDatabaseTransaction('credential_gate', () => tx.execute<GateDecisionRow>(sql`
       SELECT
         g.auth_user_id AS "authUserId",
         g.generation,
@@ -322,21 +342,30 @@ export class CredentialGateService {
       LEFT JOIN private.credential_gates g ON g.auth_user_id = ${user.id}
       LIMIT 1
     `));
-    const decision = decideGateAccess(
-      gateFromQuery(row),
-      user.issuedAt,
-      user.credentialGeneration,
-      new Date(),
-    );
-    if (decision.kind === 'deny') return decision;
-    return row?.allowed === true &&
-      (row.organizationStatus === null ||
-        row.organizationStatus === 'active' ||
-        row.organizationStatus === 'suspended')
-      ? decision
-      : { kind: 'deny', status: 403, code: ORGANIZATION_SETUP_REQUIRED_CODE };
+    return decideGateRow(row, user);
   }
 }
+
+function decideGateRow(row: GateDecisionRow | undefined, user: AuthenticatedUser): CredentialGateDecision {
+  const decision = decideGateAccess(
+    gateFromQuery(row),
+    user.issuedAt,
+    user.credentialGeneration,
+    new Date(),
+  );
+  if (decision.kind === 'deny') return decision;
+  return row?.allowed === true &&
+    (row.organizationStatus === null ||
+      row.organizationStatus === 'active' ||
+      row.organizationStatus === 'suspended')
+    ? decision
+    : { kind: 'deny', status: 403, code: ORGANIZATION_SETUP_REQUIRED_CODE };
+}
+
+type GateDecisionRow = GateQueryRow & {
+  readonly allowed: boolean | null;
+  readonly organizationStatus: string | null;
+};
 
 type GateQueryRow = {
   readonly authUserId: string | null;

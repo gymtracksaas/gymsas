@@ -20,15 +20,14 @@ async function loadRolldown() {
   return rolldownLoader;
 }
 
-async function bundleFixture(entryPath) {
-  const absoluteEntry = resolve(webRoot, entryPath);
-  if (bundleCache.has(absoluteEntry)) return bundleCache.get(absoluteEntry);
+export async function bundleBrowserEntry(entryPath, define = {}) {
   const rolldown = await loadRolldown();
   const bundle = await rolldown({
-    input: absoluteEntry,
+    input: resolve(webRoot, entryPath),
     cwd: webRoot,
-    resolve: { alias: { "@": resolve(webRoot, "src") } },
-    transform: { define: { "process.env.NODE_ENV": '"test"' } },
+    platform: "browser",
+    resolve: { alias: { "@": resolve(webRoot, "src") }, conditionNames: ["browser", "import", "default"] },
+    transform: { define: { "process.env.NODE_ENV": '"test"', ...define } },
     onwarn(warning, warn) {
       if (warning.code === "MODULE_LEVEL_DIRECTIVE") return;
       warn(warning);
@@ -36,12 +35,16 @@ async function bundleFixture(entryPath) {
   });
   try {
     const { output } = await bundle.generate({ format: "esm" });
-    const code = output[0].code;
-    bundleCache.set(absoluteEntry, code);
-    return code;
+    return new Map(output.map((chunk) => [`/${chunk.fileName}`, chunk.code]));
   } finally {
     await bundle.close();
   }
+}
+
+async function bundleFixture(entryPath) {
+  const absoluteEntry = resolve(webRoot, entryPath);
+  if (!bundleCache.has(absoluteEntry)) bundleCache.set(absoluteEntry, [...(await bundleBrowserEntry(entryPath)).values()][0]);
+  return bundleCache.get(absoluteEntry);
 }
 
 async function getSharedBrowser() {

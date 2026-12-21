@@ -10,6 +10,7 @@ export type LocalAuthServer = {
   url: string;
   tokenFor: (identity: FixtureIdentity, expiresIn?: number) => string;
   revokeSessions: (identity: FixtureIdentity) => void;
+  observe: (listener: (request: { method: string; path: string }) => void) => () => void;
   close: () => Promise<void>;
 };
 
@@ -190,6 +191,7 @@ export async function startLocalAuthServer(
     });
   };
 
+  const observers = new Set<(request: { method: string; path: string }) => void>();
   const server: Server = createServer((request, response) => {
     response.setHeader('access-control-allow-origin', request.headers.origin ?? '*');
     response.setHeader(
@@ -205,6 +207,17 @@ export async function startLocalAuthServer(
     }
 
     const url = new URL(request.url ?? '/', LOCAL_AUTH_URL);
+    const observedGrant = url.pathname === '/auth/v1/token' ? url.searchParams.get('grant_type') : null;
+    const observedPath = observedGrant === 'password' || observedGrant === 'refresh_token'
+      ? `${url.pathname}?grant_type=${observedGrant}`
+      : url.pathname;
+    for (const listener of observers) {
+      try {
+        listener({ method: request.method ?? 'GET', path: observedPath });
+      } catch {
+        observers.delete(listener);
+      }
+    }
     if (url.pathname === '/auth/v1/.well-known/jwks.json') {
       jsonResponse(response, 200, jwks);
       return;
@@ -373,6 +386,12 @@ export async function startLocalAuthServer(
 
   return {
     url: LOCAL_AUTH_URL,
+    observe: (listener) => {
+      observers.add(listener);
+      return () => {
+        observers.delete(listener);
+      };
+    },
     revokeSessions: (identity) => {
       const user = users.get(identity.userId);
       if (!user) throw new Error('Unknown fixture identity');

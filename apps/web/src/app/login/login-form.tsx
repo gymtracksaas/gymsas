@@ -11,6 +11,7 @@ import { StatusMessage } from "@/components/status";
 import { TextField } from "@/components/text-field";
 import { createBrowserSupabaseClient } from "@/lib/supabase/client";
 import { readPendingInvitationSnapshot } from "@/lib/invitations/pending-invitation-browser";
+import { SESSION_REVISION_COOKIE, publishSessionChange } from "@/lib/auth/session-revision";
 import { AUTH_ENTRY_PATH } from "@/lib/auth/auth-flow";
 import { errorMessageFor, fieldsFor, submitLabel } from "@/lib/ui/auth";
 
@@ -43,6 +44,9 @@ export default function LoginForm() {
         setStage("idle");
         return;
       }
+      const secure = location.protocol === "https:" ? "; Secure" : "";
+      document.cookie = `${SESSION_REVISION_COOKIE}=${crypto.randomUUID()}; Path=/; SameSite=Lax${secure}`;
+      publishSessionChange();
       flushSync(() => setStage("opening-workspace"));
       window.location.replace(
         readPendingInvitationSnapshot() === "absent" ? "/dashboard?entry=login" : AUTH_ENTRY_PATH,

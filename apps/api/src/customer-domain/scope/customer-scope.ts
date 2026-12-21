@@ -1,5 +1,6 @@
 import { and, eq, inArray, isNull, sql, type SQL } from 'drizzle-orm';
 import type { PgColumn } from 'drizzle-orm/pg-core';
+import { membershipAnnouncementSummary } from '../../announcements/announcement-summary.js';
 import type { AuthenticatedUser } from '../../auth/auth-user.js';
 import {
   isPermissionAllowedForResource,
@@ -21,7 +22,14 @@ import {
   staffRoles,
 } from '../../database/schema/index.js';
 import { runObservedDatabaseTransaction } from '../../telemetry/telemetry.database.js';
-import { noteSelectedWorkspace } from '../../me/selected-workspace.js';
+import type { ContextSite } from '../../me/me-context.types.js';
+import { visibleMembershipCount } from '../../me/me.service.js';
+import {
+  noteSelectedWorkspace,
+  selectedWorkspaceFromRow,
+  type SelectedWorkspace,
+} from '../../me/selected-workspace.js';
+import { platformAdminEligibility } from '../../platform-admin/platform-admin.service.js';
 import { acquireOrganizationMutex } from '../../admin-provisioning/organization-write-lock.js';
 import { CustomerDomainError } from '../errors/customer-domain.error.js';
 import { translateCustomerDatabaseError } from '../errors/database-errors.js';
@@ -29,6 +37,7 @@ import { organizationHeader, uuid } from '../validation/scalars.js';
 
 export type CustomerResource =
   | 'members'
+  | 'announcements'
   | 'membership-plans'
   | 'memberships'
   // Owner staff administration (GYM-85) shares this live-membership scope
@@ -72,30 +81,155 @@ export async function resolveScope(
   organizationId: string,
 ): Promise<CustomerScope> {
   const [membership] = await runObservedDatabaseTransaction('customer_scope', async () => tx
-    .select({
-      siteIds: sql<string[]>`CASE WHEN ${staffMemberships.role} = 'owner' THEN ARRAY[]::uuid[]
-        ELSE ARRAY(SELECT ${siteAssignments.siteId} FROM ${siteAssignments}
-          WHERE ${siteAssignments.organizationId} = ${staffMemberships.organizationId}
-            AND ${siteAssignments.staffMembershipId} = ${staffMemberships.id}
-            AND ${siteAssignments.revokedAt} IS NULL) END`,
-      permissionKeys: sql<string[]>`CASE WHEN ${staffMemberships.customRoleId} IS NULL THEN ARRAY[]::text[]
-        ELSE ARRAY(SELECT ${staffRolePermissions.permissionKey}::text FROM ${staffRolePermissions}
-          JOIN ${staffRoles} ON ${staffRoles.id} = ${staffRolePermissions.staffRoleId}
-          WHERE ${staffRoles.organizationId} = ${staffMemberships.organizationId}
-            AND ${staffRoles.id} = ${staffMemberships.customRoleId}) END`,
-      role: staffMemberships.role,
-      customRoleId: staffMemberships.customRoleId,
-      organizationStatus: organizations.status,
-    })
+    .select(scopeColumns)
     .from(staffMemberships)
     .innerJoin(organizations, eq(organizations.id, staffMemberships.organizationId))
-    .where(
-      and(
-        eq(staffMemberships.organizationId, organizationId),
-        eq(staffMemberships.authUserId, authUserId),
-        isNull(staffMemberships.revokedAt),
-      ),
-    ));
+    .where(liveMembership(authUserId, organizationId)));
+  const scope = scopeFromMembership(membership, organizationId);
+  noteSelectedWorkspace(tx, authUserId, organizationId);
+  return scope;
+}
+
+type SelectedScopeWorkspaceRow = {
+  role: string | null;
+  customRoleId: string | null;
+  organizationId: string;
+  organizationName: string;
+  organizationStatus: CustomerScope['organizationStatus'];
+  customRoleName: string | null;
+  permissionKeys: string[];
+  assignedSites: ContextSite[] | null;
+  ownerSites: ContextSite[] | null;
+  cashPinRequired: boolean | null;
+  hasCashPin: boolean;
+  announcementSummary: unknown;
+  platformAdmin: boolean;
+  organizationCount: number;
+};
+
+export async function resolveScopeWithWorkspace(
+  tx: DatabaseTransaction,
+  user: AuthenticatedUser,
+  organizationId: string,
+  rollout: RbacRolloutState,
+): Promise<{ scope: CustomerScope; workspace: SelectedWorkspace | null }> {
+  const [row] = await runObservedDatabaseTransaction('customer_workspace', async () => tx.execute<SelectedScopeWorkspaceRow>(sql`
+    SELECT
+      m.role AS role,
+      m.custom_role_id AS "customRoleId",
+      o.id AS "organizationId",
+      o.name AS "organizationName",
+      o.status AS "organizationStatus",
+      r.name AS "customRoleName",
+      to_jsonb(CASE WHEN r.id IS NULL THEN ARRAY[]::text[]
+        ELSE ARRAY(
+          SELECT p.permission_key::text
+          FROM app.staff_role_permissions AS p
+          WHERE p.staff_role_id = r.id
+        ) END) AS "permissionKeys",
+      CASE WHEN m.role = 'owner' THEN NULL
+        ELSE (
+          SELECT jsonb_agg(jsonb_build_object('id', s.id, 'name', s.name, 'timezone', s.timezone) ORDER BY s.name)
+          FROM app.site_assignments AS a
+          JOIN app.sites AS s ON s.organization_id = a.organization_id AND s.id = a.site_id
+          WHERE a.organization_id = m.organization_id
+            AND a.staff_membership_id = m.id
+            AND a.revoked_at IS NULL
+        ) END AS "assignedSites",
+      CASE WHEN m.role = 'owner' AND o.status <> 'provisioning' THEN COALESCE((
+          SELECT jsonb_agg(jsonb_build_object('id', s.id, 'name', s.name, 'timezone', s.timezone) ORDER BY s.name)
+          FROM app.sites AS s
+          WHERE s.organization_id = o.id
+        ), '[]'::jsonb)
+        ELSE NULL END AS "ownerSites",
+      COALESCE(cs.cash_pin_required, false) AS "cashPinRequired",
+      EXISTS (
+        SELECT 1 FROM private.staff_cash_pins AS pin
+        WHERE pin.organization_id = o.id AND pin.auth_user_id = ${user.id}
+      ) AS "hasCashPin",
+      ${membershipAnnouncementSummary()} AS "announcementSummary",
+      ${platformAdminEligibility(user.id)} AS "platformAdmin",
+      ${visibleMembershipCount(user.id, rollout)} AS "organizationCount"
+    FROM app.staff_memberships AS m
+    JOIN app.organizations AS o ON o.id = m.organization_id
+    LEFT JOIN app.staff_roles AS r ON r.id = m.custom_role_id
+      AND r.organization_id = m.organization_id
+    LEFT JOIN app.organization_cash_settings AS cs ON cs.organization_id = o.id
+    WHERE m.organization_id = ${organizationId}
+      AND m.auth_user_id = ${user.id}
+      AND m.revoked_at IS NULL
+  `));
+  const assignedSites = row?.assignedSites ?? [];
+  const scope = scopeFromMembership(row ? {
+    siteIds: row.role === 'owner' ? [] : assignedSites.map((site) => site.id),
+    permissionKeys: row.permissionKeys,
+    role: row.role,
+    customRoleId: row.customRoleId,
+    organizationStatus: row.organizationStatus,
+  } : undefined, organizationId);
+  if (!row) return { scope, workspace: null };
+  const displaySites = row.role === 'owner'
+    ? row.organizationStatus === 'provisioning' ? [] : row.ownerSites ?? []
+    : row.organizationStatus === 'active' && (
+      row.role === 'manager' || (
+        (row.role === null || (row.role !== 'owner' && row.role !== 'manager'))
+        && row.customRoleName !== null
+        && rollout.customRolesEnabled
+      )
+    ) ? assignedSites : [];
+  const workspace = selectedWorkspaceFromRow({
+    platformAdmin: row.platformAdmin === true,
+    organizationCount: Number(row.organizationCount) || 0,
+    memberships: [{
+      id: row.organizationId,
+      name: row.organizationName,
+      status: row.organizationStatus,
+      role: row.role,
+      customRoleId: row.customRoleId,
+      customRoleName: row.customRoleName,
+      permissions: row.permissionKeys,
+      sites: displaySites,
+      cashPinRequired: row.cashPinRequired === true,
+      hasCashPin: row.hasCashPin === true,
+      announcementSummary: row.announcementSummary,
+    }],
+  }, user, organizationId, rollout);
+  return { scope, workspace };
+}
+
+const scopeColumns = {
+  siteIds: sql<string[]>`to_jsonb(CASE WHEN ${staffMemberships.role} = 'owner' THEN ARRAY[]::uuid[]
+    ELSE ARRAY(SELECT ${siteAssignments.siteId} FROM ${siteAssignments}
+      WHERE ${siteAssignments.organizationId} = ${staffMemberships.organizationId}
+        AND ${siteAssignments.staffMembershipId} = ${staffMemberships.id}
+        AND ${siteAssignments.revokedAt} IS NULL) END)`,
+  permissionKeys: sql<string[]>`to_jsonb(CASE WHEN ${staffMemberships.customRoleId} IS NULL THEN ARRAY[]::text[]
+    ELSE ARRAY(SELECT ${staffRolePermissions.permissionKey}::text FROM ${staffRolePermissions}
+      JOIN ${staffRoles} ON ${staffRoles.id} = ${staffRolePermissions.staffRoleId}
+      WHERE ${staffRoles.organizationId} = ${staffMemberships.organizationId}
+        AND ${staffRoles.id} = ${staffMemberships.customRoleId}) END)`,
+  role: staffMemberships.role,
+  customRoleId: staffMemberships.customRoleId,
+  organizationStatus: organizations.status,
+};
+
+type ScopeMembership = {
+  siteIds: string[];
+  permissionKeys: string[];
+  role: string | null;
+  customRoleId: string | null;
+  organizationStatus: CustomerScope['organizationStatus'];
+};
+
+function liveMembership(authUserId: string, organizationId: string): SQL | undefined {
+  return and(
+    eq(staffMemberships.organizationId, organizationId),
+    eq(staffMemberships.authUserId, authUserId),
+    isNull(staffMemberships.revokedAt),
+  );
+}
+
+function scopeFromMembership(membership: ScopeMembership | undefined, organizationId: string): CustomerScope {
   if (!membership) throw new CustomerDomainError('FORBIDDEN', 'organization_denied');
 
   let role: CustomerScope['role'];
@@ -115,7 +249,6 @@ export async function resolveScope(
     throw new CustomerDomainError('FORBIDDEN', 'permission_denied');
   }
 
-  noteSelectedWorkspace(tx, authUserId, organizationId);
   return {
     organizationId,
     role,

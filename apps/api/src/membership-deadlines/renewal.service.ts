@@ -188,7 +188,7 @@ export class RenewalService {
           const period = await createInitialPeriod(tx, scope, cmd, next, member.status,
             free ? (collectCash ? 'Free plan' : 'Formule gratuite') : null);
           const payment = collectCash && !free
-            ? await recordCashPayment(tx, scope.organizationId, period.id, period.priceMinor, user.id, next.siteId)
+            ? await recordCashPayment(tx, scope.organizationId, period.id, period.priceMinor, user.id, next.siteId, period.createdAt)
             : null;
           await recordCommand(tx, cmd, previous.hash, 'membership', next.id);
           if (request) await recordCommand(tx, requestCmd, request.hash, 'membership', next.id);

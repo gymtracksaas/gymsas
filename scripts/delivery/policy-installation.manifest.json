@@ -4,7 +4,7 @@
   "policyBranch": "ops/delivery-policy",
   "stateBranch": "ops/delivery-state",
   "node": { "version": "24.18.0", "installer": "scripts/ci/install-node.sh" },
-  "pnpm": { "version": "11.15.0", "lockfile": "pnpm-lock.yaml", "lockfileSha256": "adc4720b4a16ef73637aafe7f28da476a26a5373f3f01bd8c10a46be289a81fd" },
+  "pnpm": { "version": "11.15.0", "lockfile": "pnpm-lock.yaml", "lockfileSha256": "a2cbf0b53ad6c6887e3ed3f87cafabfeb156db88b0e2287ecbe4449e5c7b5f4c" },
   "sops": {
     "version": "v3.13.3",
     "checksums": {
@@ -28,7 +28,7 @@
   "activation": "disabled",
   "ownerActionsPending": [
     "install and verify the reviewed policy revision on ops/delivery-policy",
-    "restrict CircleCI account/contexts so candidate jobs cannot obtain protected contexts",
+    "restrict GitHub Actions environments and secrets so candidate jobs cannot obtain protected contexts",
     "record approved controller SHA, lockfile digest and entry-config identity before any activation"
   ]
 }

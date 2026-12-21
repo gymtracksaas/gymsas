@@ -9,7 +9,7 @@ Read this before writing or modifying code. These are baseline engineering rules
 - Share code only when it represents the same stable business meaning and changes for the same reason (DRY). Do not merge separate trust boundaries (request validation, persistence writes, response mapping) just because field names match.
 - Balance DRY against KISS and YAGNI using the **rule of three**: tolerate duplication twice and extract on the third real occurrence once the shared concept is clear. Prefer code a teammate can understand in one read over clever constructs, and do not add configuration, parameters or extension points without a current caller. See [balancing YAGNI, KISS and DRY](docs/agents/architecture.md#design-principles-yagni-kiss-dry).
 - Keep functions cohesive and easy to trace from entry point to persistence and response. Match local formatting and import conventions.
-- Express behavior with clear domain names, explicit types and focused functions. Mechanical comment/JSDoc/TODO and HTTP-boundary/CSS guards are enforced by `pnpm lint:standards` (`scripts/dev/check-diff-standards.mjs`) and `pnpm lint:web`; do not duplicate their rules here. Keep rationale in Markdown docs or the issue/MR. Preserve required machine directives, licenses, generated markers and applied SQL history.
+- Express behavior with clear domain names, explicit types and focused functions. Mechanical comment/JSDoc/TODO, DB/pool/RLS, low-call web and CSS guards are enforced by `pnpm lint:standards` (`scripts/dev/check-diff-standards.mjs`) and `pnpm lint:web`; do not duplicate their rules here. Keep rationale in Markdown docs or the issue/MR. Preserve required machine directives, licenses, generated markers and applied SQL history.
 - Remove dead or superseded code within the task's scope. Do not sweep unrelated files into a feature diff.
 
 ## 2. Types, boundaries and contracts
@@ -24,14 +24,31 @@ Read this before writing or modifying code. These are baseline engineering rules
 
 ## 3. Performance by default
 
-- **No N+1 loops:** Never issue per-item HTTP calls, SQL queries or sequential per-row writes inside loops. Batch reads (joins, CTEs, `IN` / `ANY` queries) and batch writes in a single statement.
-- **No unnecessary request waterfalls:** When a view needs multiple related pieces of data, parallelize independent calls or return one cohesive payload instead of chaining sequential round trips. Avoid network calls for static data that does not change at runtime.
-- **Bound every list:** Paginate or cap every collection query with deterministic ordering. Never fetch unbounded tables into memory to filter, count or slice in application code.
-- **No speculative background fetching:** Disable automatic prefetching on dynamic list rows, filter controls and pagination links so viewing a list does not trigger server renders or API calls for items the user never opens. Primary navigation (sidebar, quick-access tiles, admin sections) uses `IntentPrefetchLink`, which prefetches only after hover or focus.
-- **Immediate UI feedback and minimal client code:** Every dynamic or async route and action must render an explicit loading state immediately on transition, plus clean empty, error and denied states. Keep non-interactive rendering on the server and place client boundaries only where interactivity or browser APIs are required.
-- **Keep database transactions short and minimal:** Do not open redundant transactions for the same request, avoid repeated metadata or catalog introspection on every request, and never perform remote HTTP or external provider I/O inside an open transaction.
-- **Index hot paths:** When adding or changing a query that filters, joins or sorts on a frequent path, verify index coverage and add an additive migration when needed.
-- **Safe caching only:** Never cache authorization decisions or tenant business data across users or requests. Only deduplicate identical reads within a single request when safe.
+Optimize from evidence on every change: target **one user action → one primary API request → one short database transaction**. State the call/query/index impact before editing and keep `pnpm lint:standards` + `screen-requests.spec.ts` budgets green.
+
+### Request, caching and UI discipline
+
+- **No N+1 loops or request waterfalls:** Batch reads (joins, CTEs, `IN`/`ANY`) and writes in one statement. Start independent server reads in parallel (`Promise.all` or sibling `<Suspense>`) or return one cohesive payload; never call `GET /v1/me/context` when the primary read already returns the selected-workspace projection.
+- **No idle polling or speculative prefetching:** Never add `setInterval` polling loops in dashboard screens—seed state from the workspace record and use private Supabase Realtime broadcast for cross-tab/cross-device freshness. Keep `prefetch={false}` on dynamic rows, filters, pagination and primary navigation.
+- **Narrow revalidation, safe caching only:** Never use `revalidatePath("/", "layout")`, and never use `"use cache"` or `unstable_cache` for tenant business data (cross-tenant leak risk). Deduplicate intra-request server reads with `React.cache()`, and reuse client selector data only via the session-scoped `useViewData()` store.
+- **Bound every list & prefer seek pagination:** Cap every collection with deterministic ordering. High-volume ledgers (`app.payments`) use keyset/seek pagination (preserving the reusable first-page plan), never deep `OFFSET` scans or in-memory filtering.
+- **Immediate UI feedback:** Every dynamic route/action renders explicit loading, empty, error and denied states with minimal `"use client"` boundaries.
+
+### Database, RLS and pool discipline
+
+- **Protect the 4-slot Supavisor pipe:** Keep `RUNTIME_DATABASE_CLIENT_OPTIONS` at `max: 4`, `prepare: false`, `fetch_types: false` (never Drizzle `.prepare()` or `prepare: true` on port `6543`). Keep transactions short with zero remote HTTP inside them, route heavy reports/ledgers through `ReadAdmission` (max 2 concurrent), and map PostgreSQL statement timeouts (`57014`) to HTTP `503`, never `500`. Under `fetch_types: false`, project raw-SQL PostgreSQL arrays with `to_jsonb(...)`.
+- **Wrap every RLS session lookup in an `InitPlan`:** Always write `(SELECT current_setting('gymtrack.auth_user_id', true))` (or wrap it inside a scalar `(SELECT ...)` subquery) so PostgreSQL evaluates it once per query instead of once per row. Name explicit target roles (`TO gymtrack_runtime` / `TO authenticated`) and index every column referenced in RLS predicates (`organization_id`, `site_id`, etc.).
+  ```sql
+  -- BAD (evaluated per row)
+  WHERE m.auth_user_id = NULLIF(current_setting('gymtrack.auth_user_id', true), '')::uuid
+  -- GOOD (evaluated once per statement via InitPlan)
+  WHERE m.auth_user_id = NULLIF((SELECT current_setting('gymtrack.auth_user_id', true)), '')::uuid
+  ```
+- **Reference each RLS table once per query & avoid correlated `EXISTS` on big tables:** PostgreSQL 17 expands RLS policies per table reference. Read an RLS table once in a `MATERIALIZED` CTE (combining predicates with `OR` / `BitmapOr`) and prefer uncorrelated `IN` subplans over correlated `EXISTS` on high-row tables (`app.payments`, `app.membership_periods`), proving both selective and scan plans with `EXPLAIN (ANALYZE, BUFFERS)`.
+- **Preserve pre-computed projections:** Dashboard cash summaries read `dashboard_cash_daily` / `dashboard_cash_collectors` / `dashboard_cash_site_state` (with guarded fallback only when a site is not ready). Do not add full-table scans over `app.payments` for dashboard views.
+- **No `SECURITY DEFINER` in `SELECT` policies:** Definer helpers hide selectivity from the planner and regress scale-tier reads. Single-row `INSERT ... WITH CHECK` definer helpers are allowed only when they pin `search_path`, fail closed on a `NULL` actor and enforce `private.credential_gate_allows_business_access()` themselves.
+- **Skip `RETURNING` on RLS inserts when values are known:** `RETURNING` forces PostgreSQL to evaluate `SELECT` policies too; omit it when client UUIDs and transaction `now()` already supply the needed values.
+- **One write transaction, fixed lock order, realistic timestamps:** Never split a write into a preflight transaction plus a write transaction. Take `organization_mutex` before any `FOR UPDATE` on `private.staff_cash_pins`. Remember `now()` is transaction start time, so concurrent transactions never guarantee ordering like `reversed_at >= received_at`. Prove hot-path SQL/RLS changes at 10k/100k tiers with `pnpm perf:database`.
 
 ## 4. Security and fail-closed defaults
 

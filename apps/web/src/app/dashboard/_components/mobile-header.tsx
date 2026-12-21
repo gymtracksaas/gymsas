@@ -5,11 +5,12 @@ import { Button } from "@/components/ui/button";
 import { SheetTrigger } from "@/components/ui/sheet";
 import { DashboardBrand } from "./dashboard-brand";
 
-export function MobileHeader() {
+export function MobileHeader({ bell }: { bell?: React.ReactNode }) {
   return (
     <header className="sticky top-0 z-30 flex min-h-14 items-center justify-between gap-3 border-b border-border bg-background px-4 lg:hidden">
       <DashboardBrand />
       <div className="ml-auto flex items-center gap-1">
+        {bell}
         <ThemeSwitch />
         <SheetTrigger asChild>
           <Button

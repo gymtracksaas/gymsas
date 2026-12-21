@@ -1,14 +1,19 @@
 import "server-only";
 
+import { channel } from "node:diagnostics_channel";
+
 import { createCustomerApiRequester, type CustomerFailure } from "@/lib/api/customer-api";
 
-import { requestGymtrackDashboardOverview } from "@/lib/api/server-api";
+import { requestGymtrackDashboardOverview, requestGymtrackPaymentLedger, webRequestId, type DashboardOverviewOpening } from "@/lib/api/server-api";
+import { normalizeSelectedWorkspace, type SelectedWorkspace } from "@/lib/api/me-context";
 
 import { deadlinePage } from "../deadlines/contracts";
+import { validUuid } from "../members/contracts";
 import { staffPageResponseValidator, type StaffPage } from "../staff/contracts";
-import { canViewLedger, ledgerPage, ledgerQuery, type LedgerFilters } from "./contracts";
+import { canViewLedger, collectorLabel, ledgerPage, ledgerQuery, type LedgerCollector, type LedgerFilters } from "./contracts";
 import { COLLECTOR_SEARCH_LIMIT, COLLECTOR_SEARCH_MAX_QUERY, type CollectorSearchOption, type CollectorSearchOutcome } from "./collector-search-contract";
 import { cashSummary } from "./summary-contracts";
+import { readLedgerFrames } from "./ledger-stream";
 
 export const PAYMENTS_PATH = "/dashboard/payments";
 export const LEDGER_PAGE_SIZE = 25;
@@ -28,6 +33,42 @@ export function listPayments(
   });
 }
 
+type LedgerFailure = { ok: false; failure: CustomerFailure };
+type LedgerWorkspace = { ok: true; data: SelectedWorkspace } | LedgerFailure;
+export type LedgerRowsResult = { ok: true; data: ReturnType<typeof ledgerPage> } | LedgerFailure;
+
+export function openPaymentLedger(organizationId: string, filters: LedgerFilters, offset: number) {
+  const workspace = Promise.withResolvers<LedgerWorkspace>();
+  const ledger = (async (): Promise<LedgerRowsResult> => {
+    try {
+      const opened = await requestGymtrackPaymentLedger(organizationId, ledgerQuery(filters, offset, LEDGER_PAGE_SIZE));
+      if (opened.outcome !== "stream") {
+        const denied = { ok: false, failure: opened.outcome } as const;
+        workspace.resolve(denied);
+        return denied;
+      }
+
+      const data = await readLedgerFrames(opened.body, (value) => {
+        const selected = normalizeSelectedWorkspace(value, opened.user, organizationId);
+        if (!selected || !canViewLedger(selected.organization) || selected.organization.role !== "owner") return false;
+        workspace.resolve({ ok: true, data: selected });
+        return true;
+      }, (value) => {
+        const page = ledgerPage(value);
+        if (filters.recordedByAuthUserId && page.selectedCollector === undefined)
+          throw new Error("Missing selected ledger collector");
+        return page;
+      });
+      return { ok: true, data };
+    } catch {
+      return { ok: false, failure: "unavailable" };
+    } finally {
+      workspace.resolve({ ok: false, failure: "unavailable" });
+    }
+  })();
+  return { workspace: workspace.promise, ledger };
+}
+
 function parseSection<T>(value: unknown, parse: (value: unknown) => T): T | null {
   if (value == null) return null;
   try {
@@ -39,29 +80,99 @@ function parseSection<T>(value: unknown, parse: (value: unknown) => T): T | null
 
 export type DashboardOverviewSections = { showDeadlines: boolean; showCash: boolean };
 
+type OverviewSection = "upcoming" | "expired" | "summary";
+
+const dashboardSections = channel("gymtrack.web.dashboard");
+
+export type DashboardEntryRoute = "start" | "admin" | "choose" | "no-access";
+
+export const DASHBOARD_ENTRY_PATHS: Readonly<Record<DashboardEntryRoute, string>> = {
+  start: "/start",
+  admin: "/admin",
+  choose: "/select-organization",
+  "no-access": "/no-access",
+};
+
+export type DashboardWorkspaceResult =
+  | { ok: true; data: SelectedWorkspace }
+  | { ok: false; failure: "unauthenticated" | "forbidden" | "unsupported" | "unavailable" }
+  | { ok: false; failure: "route"; route: DashboardEntryRoute };
+
+function dashboardEntryRoute(value: unknown): DashboardEntryRoute | null {
+  return typeof value === "string" && Object.hasOwn(DASHBOARD_ENTRY_PATHS, value) ? value as DashboardEntryRoute : null;
+}
+
+function entryWorkspaceOrganization(payload: unknown): string | null {
+  if (!payload || typeof payload !== "object") return null;
+  const organization: unknown = (payload as { organization?: unknown }).organization;
+  if (!organization || typeof organization !== "object") return null;
+  const id: unknown = (organization as { id?: unknown }).id;
+  return typeof id === "string" && validUuid(id) ? id.toLowerCase() : null;
+}
+
+function entryWorkspace(payload: unknown, user: Parameters<typeof normalizeSelectedWorkspace>[1], organizationId: string | null) {
+  const expected = organizationId ?? entryWorkspaceOrganization(payload);
+  const selected = expected ? normalizeSelectedWorkspace(payload, user, expected) : null;
+  if (!selected) return null;
+  if (organizationId === null && (selected.organizationCount !== 1 || selected.platformAdmin)) return null;
+  return selected;
+}
+
 export function loadDashboardOverview(
-  organizationId: string,
-  identityId: string | Promise<string | null>,
+  organizationId: string | null,
+  identityId: string | Promise<string | null> | null,
   sections: DashboardOverviewSections | Promise<DashboardOverviewSections | null>,
 ) {
   const upcoming = Promise.withResolvers<ReturnType<typeof deadlinePage> | null>();
   const expired = Promise.withResolvers<ReturnType<typeof deadlinePage> | null>();
   const summary = Promise.withResolvers<ReturnType<typeof cashSummary> | null>();
+  const workspace = Promise.withResolvers<DashboardWorkspaceResult>();
   const controller = new AbortController();
+  const started = performance.now();
+  const requestId = dashboardSections.hasSubscribers ? webRequestId() : Promise.resolve(undefined);
+  const unsettled = new Set<OverviewSection>();
+  let wanted: DashboardOverviewSections | null | undefined;
+  const decided = Promise.resolve(sections).then((value) => {
+    wanted = value;
+    if (value?.showDeadlines) unsettled.add("upcoming").add("expired");
+    if (value?.showCash) unsettled.add("summary");
+    if (!value || (!value.showDeadlines && !value.showCash)) controller.abort();
+    return value;
+  }, () => {
+    wanted = null;
+    controller.abort();
+    return null;
+  });
+
+  function report(section: OverviewSection, outcome: "ok" | "degraded" | "invalid" | "missing") {
+    if (!unsettled.delete(section) || !dashboardSections.hasSubscribers) return;
+    const durationMs = performance.now() - started;
+    void requestId.then((id) => dashboardSections.publish({ requestId: id, section, outcome, durationMs }));
+  }
+
+  function settle<T>(section: OverviewSection, target: PromiseWithResolvers<T | null>, raw: unknown, parse: (value: unknown) => T) {
+    const value = parseSection(raw, parse);
+    report(section, raw == null ? "degraded" : value === null ? "invalid" : "ok");
+    target.resolve(value);
+  }
 
   async function read() {
-    const opening = requestGymtrackDashboardOverview(organizationId, identityId, controller.signal).catch(() => null);
+    const opening = requestGymtrackDashboardOverview(organizationId, identityId, controller.signal)
+      .catch((): DashboardOverviewOpening => ({ outcome: "failed" }));
     try {
-      const wanted = await sections;
-      if (!wanted || (!wanted.showDeadlines && !wanted.showCash)) {
-        controller.abort();
-        await (await opening)?.cancel();
+      const opened = await opening;
+      if (opened.outcome === "refused") {
+        workspace.resolve({ ok: false, failure: opened.reason ?? "forbidden" });
+        await decided;
+        unsettled.clear();
         return;
       }
-      const { showDeadlines, showCash } = wanted;
-      const body = await opening;
-      if (!body) return;
-      const reader = body.pipeThrough(new TextDecoderStream()).getReader();
+      if (opened.outcome !== "stream") return;
+      if (controller.signal.aborted) {
+        await opened.body.cancel();
+        return;
+      }
+      const reader = opened.body.pipeThrough(new TextDecoderStream()).getReader();
       try {
         let pending = "";
         while (true) {
@@ -73,9 +184,22 @@ export function loadDashboardOverview(
             const section = parseSection(line, (value) => JSON.parse(String(value)) as unknown);
             if (!section || typeof section !== "object" || Array.isArray(section)) continue;
             const data = section as Record<string, unknown>;
-            if (showDeadlines && "upcoming" in data) upcoming.resolve(parseSection(data.upcoming, deadlinePage));
-            if (showDeadlines && "expired" in data) expired.resolve(parseSection(data.expired, deadlinePage));
-            if (showCash && "summary" in data) summary.resolve(parseSection(data.summary, cashSummary));
+            if (organizationId === null && "route" in data) {
+              const route = dashboardEntryRoute(data.route);
+              workspace.resolve(route ? { ok: false, failure: "route", route } : { ok: false, failure: "unsupported" });
+              return;
+            }
+            if ("workspace" in data) {
+              const selected = entryWorkspace(data.workspace, opened.user, organizationId);
+              workspace.resolve(selected ? { ok: true, data: selected } : { ok: false, failure: "unsupported" });
+              continue;
+            }
+            workspace.resolve({ ok: false, failure: "unsupported" });
+            const current = wanted === undefined ? await decided : wanted;
+            if (!current) return;
+            if (current.showDeadlines && "upcoming" in data) settle("upcoming", upcoming, data.upcoming, deadlinePage);
+            if (current.showDeadlines && "expired" in data) settle("expired", expired, data.expired, deadlinePage);
+            if (current.showCash && "summary" in data) settle("summary", summary, data.summary, cashSummary);
           }
         }
       } finally {
@@ -84,6 +208,9 @@ export function loadDashboardOverview(
     } catch {
       return;
     } finally {
+      workspace.resolve({ ok: false, failure: "unavailable" });
+      await decided;
+      for (const section of [...unsettled]) report(section, "missing");
       upcoming.resolve(null);
       expired.resolve(null);
       summary.resolve(null);
@@ -91,18 +218,12 @@ export function loadDashboardOverview(
   }
 
   void read();
-  return { upcoming: upcoming.promise, expired: expired.promise, summary: summary.promise };
+  return { upcoming: upcoming.promise, expired: expired.promise, summary: summary.promise, workspace: workspace.promise };
 }
-
-export type LedgerCollector = { authUserId: string; label: string };
 
 export type LedgerCollectorResult =
   | { ok: true; collector: LedgerCollector | null }
   | { ok: false; failure: CustomerFailure };
-
-function collectorLabel(member: { displayName: string | null; role: "owner" | "manager" | null }): string {
-  return member.displayName?.trim() || (member.role === "owner" ? "Owner" : "Assistant");
-}
 
 export async function resolveLedgerCollector(
   organizationId: string,
@@ -129,12 +250,11 @@ export async function searchLedgerCollectors(input: unknown, signal?: AbortSigna
   const { organizationId, query, offset } = narrowed;
   const params = new URLSearchParams({ limit: String(COLLECTOR_SEARCH_LIMIT), offset: String(offset) });
   if (query) params.set("q", query);
-  const result = await createCustomerApiRequester()({
+  const result = await createCustomerApiRequester().lookup({
     path: `/staff?${params}`,
     organizationId,
     signal,
     validateResponse: staffPageResponseValidator(organizationId, COLLECTOR_SEARCH_LIMIT, offset),
-    authorizeOrganization: (organization) => organization.role === "owner",
   });
   if (!result.ok) {
     return { ok: false, message: staffFailureMessage(result.failure) };

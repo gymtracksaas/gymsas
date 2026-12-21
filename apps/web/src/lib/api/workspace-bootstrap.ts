@@ -59,3 +59,11 @@ export async function resolveWorkspaceBootstrap(
 export const getWorkspaceBootstrap = cache((checkOnboardingDuringContextOutage = false) =>
   resolveWorkspaceBootstrap(getMeContext, getCredentialOnboarding, checkOnboardingDuringContextOutage),
 );
+
+export const getWorkspaceOutageBootstrap = cache(() =>
+  resolveWorkspaceBootstrap(
+    async () => ({ ok: false, reason: "unavailable" }),
+    getCredentialOnboarding,
+    true,
+  ),
+);

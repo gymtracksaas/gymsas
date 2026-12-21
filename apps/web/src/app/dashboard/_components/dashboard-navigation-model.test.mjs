@@ -1,7 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 
-import { dashboardNavigation, matchesWorkspaceSelection, sameWorkspaceProjection } from "./dashboard-navigation-model.ts";
+import { dashboardNavigation, matchesWorkspaceSelection, receivedAnnouncementSummary, sameWorkspaceProjection } from "./dashboard-navigation-model.ts";
 
 const ORGANIZATION = "00000000-0000-4000-8000-000000000001";
 
@@ -73,10 +73,50 @@ test("same-organization re-registration can preserve the sidebar without ignorin
     { organizationName: "New name" },
     { role: "manager" },
     { customRoleName: "Desk" },
+    { sessionRevision: "new-session" },
     { signedInEmail: null },
     { organizationCount: 2 },
     { showSwitchOrganization: true },
+    { announcementSummary: null },
+    { announcementSummary: { total: 1, important: null, refreshAfterMs: null } },
+    { accessFingerprint: "A".repeat(43) },
   ]) {
     assert.equal(sameWorkspaceProjection(projection, { ...projection, ...patch }), false);
   }
+  const seeded = { ...projection, announcementSummary: { total: 1, important: null, refreshAfterMs: null } };
+  assert.equal(sameWorkspaceProjection(seeded, { ...seeded, announcementSummary: { total: 1, important: null, refreshAfterMs: 500 } }), false);
+  assert.equal(sameWorkspaceProjection(seeded, {
+    ...seeded,
+    announcementSummary: { total: 1, important: { id: "a", priority: "important", title: "T", body: "B", publishedAt: "2026-12-17T08:00:00Z" }, refreshAfterMs: null },
+  }), false);
+});
+
+test("workspace equality keeps a received expiry within tolerance and adopts a changed one", () => {
+  const projection = {
+    organizationId: ORGANIZATION,
+    organizationName: "Gym Track",
+    role: "owner",
+    customRoleName: undefined,
+    signedInEmail: "owner@example.test",
+    organizationCount: 1,
+    showSwitchOrganization: false,
+  };
+  const important = { id: "a", priority: "important", title: "T", body: "B", publishedAt: "2026-12-17T08:00:00Z" };
+  const summary = { total: 2, important, refreshAfterMs: 60_000 };
+  const first = { ...projection, announcementSummary: receivedAnnouncementSummary(summary, 1_000_000) };
+  const later = receivedAnnouncementSummary({ ...summary, refreshAfterMs: 59_600 }, 1_000_300);
+
+  assert.deepEqual(first.announcementSummary, { ...summary, receivedAt: 1_000_000, expiresAt: 1_060_000 });
+  assert.equal(sameWorkspaceProjection(first, { ...projection, announcementSummary: later }), true);
+  assert.equal(sameWorkspaceProjection(first, {
+    ...projection, announcementSummary: receivedAnnouncementSummary({ ...summary, refreshAfterMs: 5_000 }, 1_000_300),
+  }), false);
+  assert.equal(sameWorkspaceProjection(first, {
+    ...projection, announcementSummary: receivedAnnouncementSummary({ ...summary, refreshAfterMs: null }, 1_000_300),
+  }), false);
+  assert.equal(sameWorkspaceProjection(first, {
+    ...projection, announcementSummary: receivedAnnouncementSummary({ ...summary, important: { ...important, body: "Edited" } }, 1_000_000),
+  }), false);
+  assert.equal(receivedAnnouncementSummary(null, 1), null);
+  assert.equal(receivedAnnouncementSummary(undefined, 1), undefined);
 });

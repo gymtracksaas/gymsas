@@ -199,7 +199,7 @@ const readCallers = new Map([
   ["admin", "web.admin"],
 ]);
 
-const webRequestId = cache(async () => {
+export const webRequestId = cache(async () => {
   try {
     const { headers } = await import("next/headers");
     const value = (await headers()).get("x-gymtrack-web-id");
@@ -248,10 +248,13 @@ export async function timeDashboardRender<T>(render: () => Promise<T>): Promise<
   }
 }
 
+const DASHBOARD_LOGIN_ENTRY_PATH = "/dashboard-overview?entry=login";
+
 function requiresOrganization(path: string): boolean {
+  if (path === DASHBOARD_LOGIN_ENTRY_PATH) return false;
   const pathname = path.split(/[?#]/, 1)[0] ?? path;
   const normalized = pathname.startsWith("/") ? pathname : `/${pathname}`;
-  return ["/dashboard-overview", "/members", "/membership-plans", "/memberships", "/membership-deadlines", "/payments", "/membership-periods"].some(
+  return ["/announcements", "/dashboard-overview", "/members", "/membership-plans", "/memberships", "/membership-deadlines", "/payments", "/membership-periods"].some(
     (prefix) => normalized === prefix || normalized.startsWith(`${prefix}/`),
   );
 }
@@ -682,30 +685,91 @@ export async function tryRequestGymtrackDeadlineCsv(
   }
 }
 
+export type DashboardOverviewOpening =
+  | {
+    readonly outcome: "stream";
+    readonly user: NonNullable<GymtrackApiAuth["user"]>;
+    readonly body: ReadableStream<Uint8Array<ArrayBuffer>>;
+  }
+  | { readonly outcome: "refused"; readonly reason?: "unauthenticated" | "forbidden" }
+  | { readonly outcome: "failed" };
+
+const OVERVIEW_REFUSED: DashboardOverviewOpening = { outcome: "refused" };
+const OVERVIEW_FAILED: DashboardOverviewOpening = { outcome: "failed" };
+
 export async function requestGymtrackDashboardOverview(
-  organizationId: string,
-  identity: string | Promise<string | null>,
+  organizationId: string | null,
+  identity: string | Promise<string | null> | null,
   signal?: AbortSignal,
-) {
+): Promise<DashboardOverviewOpening> {
   const auth = await defaultResolveAuth();
-  const userId = auth.user?.id;
-  if (!userId || (typeof identity === "string" && userId !== identity)) return null;
+  if (auth.failure === "unavailable") return OVERVIEW_FAILED;
+  const user = auth.user;
+  const userId = user?.id;
+  if (!user || !userId || !auth.accessToken) return { outcome: "refused", reason: "unauthenticated" };
+  if (typeof identity === "string" && userId !== identity) return OVERVIEW_REFUSED;
 
   const timeout = AbortSignal.timeout(10_000);
-  const result = await fetchGymtrackApi("/dashboard-overview", {
-    organizationId,
-    resolveAuth: async () => auth,
-  }, signal ? AbortSignal.any([signal, timeout]) : timeout);
+  let result: GymtrackApiFetchResult;
+  try {
+    result = await fetchGymtrackApi(organizationId === null ? DASHBOARD_LOGIN_ENTRY_PATH : "/dashboard-overview", {
+      ...(organizationId === null ? {} : { organizationId }),
+      resolveAuth: async () => auth,
+    }, signal ? AbortSignal.any([signal, timeout]) : timeout);
+  } catch (error) {
+    if (identity !== null && typeof identity !== "string" && await identity !== userId) return OVERVIEW_REFUSED;
+    if (error instanceof GymtrackApiError && error.status === UNAUTHENTICATED_STATUS) {
+      return { outcome: "refused", reason: "unauthenticated" };
+    }
+    if (error instanceof GymtrackApiError && error.status === 403) return { outcome: "refused", reason: "forbidden" };
+    throw error;
+  }
   const { response } = result;
-  if (typeof identity !== "string" && await identity !== userId) {
+  if (identity !== null && typeof identity !== "string" && await identity !== userId) {
     result.trace?.("stream", response.status, "cancelled");
-    await response.body?.cancel();
-    return null;
+    await response.body?.cancel().catch(() => undefined);
+    return OVERVIEW_REFUSED;
   }
   if (!response.body || response.headers.get("content-type")?.split(";", 1)[0] !== "application/x-ndjson") {
     result.trace?.("stream", response.status, "failed");
     await response.body?.cancel();
-    return null;
+    return OVERVIEW_FAILED;
   }
-  return timedStream(result);
+  const body = timedStream(result);
+  return body ? { outcome: "stream", user, body } : OVERVIEW_FAILED;
+}
+
+export type PaymentLedgerOpening =
+  | { outcome: "stream"; user: NonNullable<GymtrackApiAuth["user"]>; body: ReadableStream<Uint8Array<ArrayBuffer>> }
+  | { outcome: "unauthenticated" | "forbidden" | "validation" | "unavailable" };
+
+export async function requestGymtrackPaymentLedger(
+  organizationId: string,
+  query: URLSearchParams,
+): Promise<PaymentLedgerOpening> {
+  if (!UUID_PATTERN.test(organizationId)) return { outcome: "forbidden" };
+  try {
+    const auth = await defaultResolveAuth();
+    if (auth.failure === "unavailable") return { outcome: "unavailable" };
+    if (!auth.user?.id || !auth.accessToken) return { outcome: "unauthenticated" };
+    const result = await fetchGymtrackApi(`/payments/ledger-stream?${query.toString()}`, {
+      organizationId,
+      resolveAuth: async () => auth,
+    }, AbortSignal.timeout(10_000));
+    const { response } = result;
+    if (!response.body || response.headers.get("content-type")?.split(";", 1)[0] !== "application/x-ndjson") {
+      result.trace?.("stream", response.status, "failed");
+      await response.body?.cancel().catch(() => undefined);
+      return { outcome: "unavailable" };
+    }
+    const body = timedStream(result);
+    return body ? { outcome: "stream", user: auth.user, body } : { outcome: "unavailable" };
+  } catch (error) {
+    if (error instanceof GymtrackApiError) {
+      if (error.status === 401) return { outcome: "unauthenticated" };
+      if (error.status === 403) return { outcome: "forbidden" };
+      if (error.status === 400) return { outcome: "validation" };
+    }
+    return { outcome: "unavailable" };
+  }
 }

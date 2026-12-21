@@ -15,6 +15,19 @@ export interface RegisterCollectResult {
   receipt: ReceiptSummary;
 }
 
+export type RegistrationReceiptLookup = { status: "found"; receipt: ReceiptSummary } | { status: "unconfirmed" };
+
+export function registrationReceiptLookup(value: unknown): RegistrationReceiptLookup {
+  if (!value || typeof value !== "object" || Array.isArray(value)) throw new Error("Invalid registration receipt lookup");
+  const row = value as Record<string, unknown>;
+  if (row.status === "unconfirmed" && !Object.hasOwn(row, "receipt")) return { status: row.status };
+  if (row.status === "found") {
+    const receipt = parseReceiptSummary(row.receipt);
+    if (receipt.exempt || receipt.paymentId) return { status: row.status, receipt };
+  }
+  throw new Error("Invalid registration receipt lookup");
+}
+
 export interface RegisterCollectFields {
   organizationId: string;
   siteId: string;
@@ -109,6 +122,10 @@ export function replayableRegistration(data: FormData): FormData {
     if (typeof value === "string") replay.set(key, value);
   }
   return replay;
+}
+
+export function authorizedChoice(selected: string, options: ReadonlyArray<{ id: string }>): string {
+  return options.some((option) => option.id === selected) ? selected : "";
 }
 
 export function retryBlocked(flight: { pending: boolean; retryPending: boolean; attemptCaptured: boolean }): boolean {

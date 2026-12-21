@@ -1,4 +1,4 @@
-import { randomBytes, scrypt, timingSafeEqual } from 'node:crypto';
+import { randomBytes, randomUUID, scrypt, timingSafeEqual } from 'node:crypto';
 import { promisify } from 'node:util';
 import { and, eq, sql } from 'drizzle-orm';
 import type { AuthenticatedUser } from '../auth/auth-user.js';
@@ -31,6 +31,12 @@ export async function newVerifier(pin: string) {
   const salt = randomBytes(16).toString('hex');
   const digest = await derive(pin, salt, 64) as Buffer;
   return salt + ':' + digest.toString('hex');
+}
+
+export function cashPinRequiredColumn(organizationId: string) {
+  return sql<boolean>`coalesce((
+    SELECT cash_pin_required FROM app.organization_cash_settings WHERE organization_id = ${organizationId}
+  ), false)`;
 }
 
 async function cashPinRequired(tx: DatabaseTransaction, organizationId: string): Promise<boolean> {
@@ -91,39 +97,49 @@ export type RecordedCashPayment = {
 };
 
 export async function recordCashPayment(tx: DatabaseTransaction, organizationId: string, periodId: string,
-  amountMinor: string, actorId: string, siteId: string): Promise<RecordedCashPayment> {
-  const [payment] = await runObservedDatabaseTransaction('payment_insert', () => tx.execute<{
-    id: string;
-    amountMinor: string | bigint;
-    receivedAt: Date | string;
-    recordedAt: Date | string;
-  }>(sql`INSERT INTO app.payments
-    (organization_id,membership_period_id,amount_minor,received_at,recorded_by_auth_user_id,collected_site_id)
-    VALUES (${organizationId},${periodId},${amountMinor},now(),${actorId},${siteId})
-    RETURNING id, amount_minor AS "amountMinor", received_at AS "receivedAt", recorded_at AS "recordedAt"`));
+  amountMinor: string, actorId: string, siteId: string, recordedAt: Date = new Date()): Promise<RecordedCashPayment> {
+  const id = randomUUID();
+  await runObservedDatabaseTransaction('payment_insert', () => tx.execute(sql`INSERT INTO app.payments
+    (id,organization_id,membership_period_id,amount_minor,received_at,recorded_by_auth_user_id,collected_site_id)
+    VALUES (${id},${organizationId},${periodId},${amountMinor},now(),${actorId},${siteId})`));
   await runObservedDatabaseTransaction('settlement_insert', () => tx.execute(sql`INSERT INTO app.period_settlements
-    (organization_id,membership_period_id,payment_id) VALUES (${organizationId},${periodId},${payment.id})`));
+    (organization_id,membership_period_id,payment_id) VALUES (${organizationId},${periodId},${id})`));
   return {
-    id: payment.id,
-    amountMinor: String(payment.amountMinor),
-    receivedAt: payment.receivedAt instanceof Date ? payment.receivedAt : new Date(payment.receivedAt),
-    recordedAt: payment.recordedAt instanceof Date ? payment.recordedAt : new Date(payment.recordedAt),
+    id,
+    amountMinor: String(amountMinor),
+    receivedAt: recordedAt,
+    recordedAt,
   };
+}
+
+type CashGateResult<G> = { applies: boolean; value?: G };
+type CashGate<G> =
+  | ((tx: DatabaseTransaction) => Promise<CashGateResult<G>>)
+  | { withPolicy: (tx: DatabaseTransaction) => Promise<CashGateResult<G> & { pinRequired: boolean }> };
+
+async function evaluateCashGate<G>(tx: DatabaseTransaction, organizationId: string, gate: CashGate<G>):
+  Promise<CashGateResult<G> | undefined> {
+  if (typeof gate !== 'function') {
+    const evaluated = await runObservedDatabaseTransaction('cash_gate_selection', () => gate.withPolicy(tx));
+    return { applies: evaluated.pinRequired && evaluated.applies, value: evaluated.value };
+  }
+  if (!(await cashPinRequired(tx, organizationId))) return undefined;
+  return runObservedDatabaseTransaction('cash_gate_selection', () => gate(tx));
 }
 
 export async function withCashGate<T, G>(database: DatabaseService, user: AuthenticatedUser,
   operation: CustomerOperation,
   pin: () => string | null | undefined,
-  gate: (tx: DatabaseTransaction) => Promise<{ applies: boolean; value?: G }>,
+  gate: CashGate<G>,
   work: (tx: DatabaseTransaction, scope: CustomerScope, gateValue: G | undefined) => Promise<T>,
   validate?: () => void): Promise<T> {
   const result = await withCustomerWrite(database, user, operation, async (tx, scope) => {
     const code = pin();
     let gateValue: G | undefined;
-    if (code !== undefined && await cashPinRequired(tx, scope.organizationId)) {
-      const evaluated = await runObservedDatabaseTransaction('cash_gate_selection', () => gate(tx));
-      gateValue = evaluated.value;
-      if (evaluated.applies) {
+    if (code !== undefined) {
+      const evaluated = await evaluateCashGate(tx, scope.organizationId, gate);
+      gateValue = evaluated?.value;
+      if (evaluated?.applies) {
         const error = await checkCashCode(tx, scope.organizationId, user.id, code);
         if (error) return { ok: false as const, error };
       }

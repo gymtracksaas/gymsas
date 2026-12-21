@@ -3,6 +3,8 @@ import type { CookieOptions } from "@supabase/ssr";
 import { cookies } from "next/headers";
 import { cache } from "react";
 
+import { coalescedJwksFetch } from "./jwks-fetch.ts";
+
 export interface VerifiedAuth {
   userId: string;
   email?: string;
@@ -58,7 +60,7 @@ export async function createServerSupabaseClient(adapter?: SupabaseCookieAdapter
       }
     },
   };
-  return createServerClient(url, publishableKey, { cookies: cookiesAdapter });
+  return createServerClient(url, publishableKey, { cookies: cookiesAdapter, global: { fetch: coalescedJwksFetch } });
 }
 
 function isMissingOrInvalidSession(error: { name: string; code?: string }): boolean {

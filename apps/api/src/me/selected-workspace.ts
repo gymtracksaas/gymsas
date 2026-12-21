@@ -1,7 +1,9 @@
 import { AsyncLocalStorage } from 'node:async_hooks';
+import { createHash } from 'node:crypto';
 import {
   Injectable,
   Optional,
+  SetMetadata,
   type CallHandler,
   type ExecutionContext,
   type NestInterceptor,
@@ -10,6 +12,10 @@ import { sql } from 'drizzle-orm';
 import type { Request, Response } from 'express';
 import { Observable, map } from 'rxjs';
 
+import {
+  workspaceAnnouncementSummary,
+  type AnnouncementSummary,
+} from '../announcements/announcement-summary.js';
 import type { AuthenticatedUser } from '../auth/auth-user.js';
 import { RbacRolloutState } from '../authorization/rbac-rollout.js';
 import type { DatabaseTransaction } from '../database/database.service.js';
@@ -27,13 +33,20 @@ import {
 
 const WORKSPACE_PROJECTION_HEADER = 'x-gymtrack-workspace';
 const WORKSPACE_PROJECTION_SELECTED = 'selected';
+const STREAM_WORKSPACE_PROJECTION = Symbol('stream_workspace_projection');
+
+export const StreamWorkspaceProjection = () => SetMetadata(STREAM_WORKSPACE_PROJECTION, true);
 
 export type SelectedWorkspace = {
   user: MeContextResponse['user'];
   organization: ContextOrganization;
   organizationCount: number;
   platformAdmin: boolean;
+  announcementSummary: AnnouncementSummary | null;
+  accessFingerprint: string;
 };
+
+const ACCESS_MODEL_VERSION = 1;
 
 type WorkspaceCapture = {
   user: AuthenticatedUser;
@@ -70,27 +83,72 @@ async function completeSelectedWorkspace(capture: WorkspaceCapture, tx: Database
   else capture.rejected = true;
 }
 
-async function loadSelectedWorkspace(
+type SelectedWorkspaceRow = Pick<ContextRow, 'platformAdmin' | 'memberships'> & { organizationCount: number };
+
+export async function loadSelectedWorkspace(
   tx: DatabaseTransaction,
   user: AuthenticatedUser,
   organizationId: string,
   rollout: RbacRolloutState,
+  operation: 'selected_workspace' | 'access_check' = 'selected_workspace',
 ): Promise<SelectedWorkspace | null> {
-  const [row] = await runObservedDatabaseTransaction('selected_workspace', () =>
-    tx.execute<Pick<ContextRow, 'platformAdmin' | 'memberships'> & { organizationCount: number }>(sql`
+  const withAnnouncementSummary = operation === 'selected_workspace';
+  const [row] = await runObservedDatabaseTransaction(operation, () =>
+    tx.execute<SelectedWorkspaceRow>(sql`
       SELECT ${platformAdminEligibility(user.id)} AS "platformAdmin",
         ${visibleMembershipCount(user.id, rollout)} AS "organizationCount",
-        ${membershipProjection(user.id, rollout, organizationId)} AS memberships
+        ${membershipProjection(user.id, rollout, organizationId, withAnnouncementSummary)} AS memberships
     `),
   );
+  return selectedWorkspaceFromRow(row, user, organizationId, rollout, withAnnouncementSummary);
+}
+
+export function selectedWorkspaceFromRow(
+  row: SelectedWorkspaceRow | undefined,
+  user: AuthenticatedUser,
+  organizationId: string,
+  rollout: RbacRolloutState,
+  withAnnouncementSummary = true,
+): SelectedWorkspace | null {
   const [organization] = row ? contextOrganizations(row.memberships, rollout) : [];
   if (!row || !organization || organization.id !== organizationId) return null;
+  const organizationCount = Math.max(1, Number(row.organizationCount) || 1);
+  const platformAdmin = row.platformAdmin === true;
   return {
     user: contextUser(user),
     organization,
-    organizationCount: Math.max(1, Number(row.organizationCount) || 1),
-    platformAdmin: row.platformAdmin === true,
+    organizationCount,
+    platformAdmin,
+    announcementSummary: withAnnouncementSummary
+      ? workspaceAnnouncementSummary(row.memberships[0]?.announcementSummary ?? null)
+      : null,
+    accessFingerprint: accessFingerprint(user.id, organization, organizationCount, platformAdmin, rollout),
   };
+}
+
+export function accessFingerprint(
+  authUserId: string,
+  organization: ContextOrganization,
+  organizationCount: number,
+  platformAdmin: boolean,
+  rollout: RbacRolloutState,
+): string {
+  const projection = JSON.stringify([
+    ACCESS_MODEL_VERSION,
+    authUserId,
+    rollout.enabled(),
+    platformAdmin,
+    organizationCount,
+    organization.id,
+    organization.role,
+    organization.status,
+    organization.customRole?.id ?? null,
+    organization.customRole?.permissions ?? [],
+    organization.sites.map((site) => site.id).sort(),
+    organization.cashPinRequired,
+    organization.hasCashPin,
+  ]);
+  return createHash('sha256').update(projection).digest('base64url');
 }
 
 @Injectable()
@@ -104,7 +162,8 @@ export class SelectedWorkspaceInterceptor implements NestInterceptor {
       request.method !== 'GET' ||
       request.headers[WORKSPACE_PROJECTION_HEADER] !== WORKSPACE_PROJECTION_SELECTED ||
       !request.user ||
-      !this.rollout
+      !this.rollout ||
+      Reflect.getMetadata(STREAM_WORKSPACE_PROJECTION, context.getHandler()) === true
     ) return next.handle();
 
     const response = http.getResponse<Response>();

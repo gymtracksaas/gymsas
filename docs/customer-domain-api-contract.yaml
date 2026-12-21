@@ -259,6 +259,150 @@ paths:
         "409": *conflict
         "500": *internal
         "503": *unavailable
+  /announcements:
+    parameters:
+      - $ref: "#/components/parameters/Organization"
+    get:
+      operationId: listAnnouncements
+      parameters:
+        - $ref: "#/components/parameters/WorkspaceProjection"
+      responses:
+        "200":
+          description: Latest active organization announcements for owners and managers
+          headers: *cache
+          content:
+            application/json:
+              schema:
+                oneOf:
+                  - $ref: "#/components/schemas/AnnouncementFeed"
+                  - $ref: "#/components/schemas/WorkspaceEnvelope"
+        "400": *bad
+        "401": *unauth
+        "403": *forbidden
+        "409": *conflict
+        "500": *internal
+        "503": *unavailable
+    post:
+      operationId: publishAnnouncement
+      parameters:
+        - name: Idempotency-Key
+          in: header
+          required: true
+          schema: { type: string, format: uuid }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [title, body]
+              properties:
+                title: { type: string, minLength: 1, maxLength: 150 }
+                body: { type: string, minLength: 1, maxLength: 4000 }
+                priority: { type: string, enum: [normal, important], default: normal }
+                siteIds: &announcementSites
+                  description: Omitted or null targets all sites in this organization only.
+                  type: [array, "null"]
+                  uniqueItems: true
+                  minItems: 1
+                  maxItems: 100
+                  items: { type: string, format: uuid }
+                expiresAt: { type: [string, "null"], format: date-time, description: Future UTC timestamp with milliseconds ending in Z. }
+      responses:
+        "201": &announcementResult
+          description: Announcement identifier
+          headers: *cache
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: false
+                required: [id]
+                properties:
+                  id: { type: string, format: uuid }
+        "400": *bad
+        "401": *unauth
+        "403": *forbidden
+        "409": *conflict
+        "500": *internal
+        "503": *unavailable
+  /announcements/count:
+    parameters:
+      - $ref: "#/components/parameters/Organization"
+    get:
+      operationId: countAnnouncements
+      parameters:
+        - $ref: "#/components/parameters/WorkspaceProjection"
+      responses:
+        "200":
+          description: Active organization announcement total for the owner and manager badge
+          headers: *cache
+          content:
+            application/json:
+              schema:
+                oneOf:
+                  - $ref: "#/components/schemas/AnnouncementCount"
+                  - $ref: "#/components/schemas/WorkspaceEnvelope"
+        "400": *bad
+        "401": *unauth
+        "403": *forbidden
+        "409": *conflict
+        "500": *internal
+        "503": *unavailable
+  /announcements/{id}/withdraw:
+    parameters:
+      - $ref: "#/components/parameters/Organization"
+      - name: id
+        in: path
+        required: true
+        schema: { type: string, format: uuid }
+    post:
+      operationId: withdrawAnnouncement
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [confirm]
+              properties:
+                confirm: { type: boolean, const: true }
+      responses:
+        "200": *announcementResult
+        "404": *missing
+        "400": *bad
+        "401": *unauth
+        "403": *forbidden
+        "409": *conflict
+        "500": *internal
+        "503": *unavailable
+  /announcements/history:
+    parameters:
+      - $ref: "#/components/parameters/Organization"
+    get:
+      operationId: announcementHistory
+      parameters:
+        - $ref: "#/components/parameters/WorkspaceProjection"
+        - $ref: "#/components/parameters/Limit"
+        - $ref: "#/components/parameters/Offset"
+      responses:
+        "200":
+          description: Owner history including withdrawn announcements
+          headers: *cache
+          content:
+            application/json:
+              schema:
+                oneOf:
+                  - $ref: "#/components/schemas/AnnouncementHistory"
+                  - $ref: "#/components/schemas/WorkspaceEnvelope"
+        "400": *bad
+        "401": *unauth
+        "403": *forbidden
+        "409": *conflict
+        "500": *internal
+        "503": *unavailable
   /membership-plans:
     parameters:
       - $ref: "#/components/parameters/Organization"
@@ -514,17 +658,35 @@ paths:
         "503": *unavailable
   /dashboard-overview:
     parameters:
-      - $ref: "#/components/parameters/Organization"
+      - name: X-Organization-Id
+        in: header
+        required: false
+        description: >-
+          Single requested organization UUID, validated against live staff
+          membership. Required unless entry=login, and rejected with 400 when
+          sent together with entry=login.
+        schema: { $ref: "#/components/schemas/Uuid" }
     get:
       operationId: getDashboardOverview
       description: >-
         Reads the first six upcoming and expired deadlines and the cash summary
         for the verified organization and assigned sites. Each section uses the
         permissions of its standalone route. After credential and scope checks
-        succeed, the response streams one JSON object per newline, with deadline
-        sections before summary. Unauthorized sections are omitted. A null
+        succeed, the response streams one JSON object per newline: first the
+        selected workspace (the same projection as a workspace-wrapped read),
+        then deadline sections before summary. Unauthorized sections are omitted. A null
         value indicates that the section query failed independently. The
         server may terminate an open stream if the request deadline expires.
+        With entry=login and no organization header, the server resolves the
+        entry inside the same gated transaction: one ordinary workspace streams
+        exactly as above, and every other account state streams a single route
+        line and runs no scope, workspace or section query.
+      parameters:
+        - name: entry
+          in: query
+          required: false
+          description: Login entry mode. The only accepted value is login.
+          schema: { type: string, enum: [login] }
       responses:
         "200":
           description: Dashboard sections
@@ -757,7 +919,7 @@ components:
     SelectedWorkspace:
       type: object
       additionalProperties: false
-      required: [user, organization, organizationCount, platformAdmin]
+      required: [user, organization, organizationCount, platformAdmin, accessFingerprint]
       description: Fresh selected-organization projection resolved in the read's own transaction.
       properties:
         user:
@@ -770,6 +932,21 @@ components:
         organization: { $ref: "#/components/schemas/WorkspaceOrganization" }
         organizationCount: { type: integer, minimum: 1 }
         platformAdmin: { type: boolean }
+        accessFingerprint:
+          description: >-
+            Opaque digest of the effective access projection, equal to the
+            GET /access-check value while access is unchanged. A display
+            continuity hint only, never accepted as authorization input.
+          type: string
+          pattern: "^[A-Za-z0-9_-]{43}$"
+        announcementSummary:
+          description: >-
+            Same body as GET /announcements/count, computed in the same
+            statement as the workspace. null when that route would refuse the
+            caller (custom role or organization not active).
+          oneOf:
+            - $ref: "#/components/schemas/AnnouncementCount"
+            - { type: "null" }
     WorkspaceOrganization:
       type: object
       additionalProperties: false
@@ -806,6 +983,15 @@ components:
       minProperties: 1
       maxProperties: 1
       properties:
+        workspace: { $ref: "#/components/schemas/SelectedWorkspace" }
+        route:
+          description: >-
+            Only with entry=login, as the only line. start covers a platform
+            administrator with gym access and a provisioning owner, admin a
+            platform administrator without gyms, choose several memberships and
+            no-access an account without a visible membership.
+          type: string
+          enum: [start, admin, choose, no-access]
         upcoming:
           oneOf:
             - $ref: "#/components/schemas/MembershipDeadlinePage"
@@ -1220,6 +1406,69 @@ components:
         limit: { type: integer, minimum: 1, maximum: 100 }
         offset: { type: integer, minimum: 0, maximum: 100000 }
         hasMore: { $ref: "#/components/schemas/HasMore" }
+    AnnouncementHistory:
+      type: object
+      additionalProperties: false
+      required: [items, limit, offset, hasMore]
+      properties:
+        limit: { type: integer, minimum: 1, maximum: 100 }
+        offset: { type: integer, minimum: 0, maximum: 100000 }
+        hasMore: { type: boolean }
+        items:
+          type: array
+          items:
+            type: object
+            additionalProperties: false
+            required: [id, title, body, priority, publishedAt, withdrawnAt, siteIds, expiresAt, expired]
+            properties:
+              id: { type: string, format: uuid }
+              title: { type: string, minLength: 1, maxLength: 150 }
+              body: { type: string, minLength: 1, maxLength: 4000 }
+              publishedAt: { type: string, format: date-time }
+              withdrawnAt: { type: [string, "null"], format: date-time }
+              priority: { type: string, enum: [normal, important] }
+              siteIds: *announcementSites
+              expiresAt: { type: [string, "null"], format: date-time }
+              expired: { type: boolean }
+    ImportantAnnouncement:
+      type: [object, "null"]
+      additionalProperties: false
+      required: [id, title, body, priority, publishedAt]
+      properties:
+        id: { type: string, format: uuid }
+        title: { type: string, minLength: 1, maxLength: 150 }
+        body: { type: string, minLength: 1, maxLength: 4000 }
+        priority: { type: string, enum: [important] }
+        publishedAt: { type: string, format: date-time }
+    AnnouncementCount:
+      type: object
+      additionalProperties: false
+      required: [total, importantAnnouncement]
+      properties:
+        importantAnnouncement: { $ref: "#/components/schemas/ImportantAnnouncement" }
+        total: { type: integer, minimum: 0 }
+        refreshAfterMs: { type: integer, minimum: 1 }
+    AnnouncementFeed:
+      type: object
+      additionalProperties: false
+      required: [total, items, importantAnnouncement]
+      properties:
+        importantAnnouncement: { $ref: "#/components/schemas/ImportantAnnouncement" }
+        refreshAfterMs: { type: integer, minimum: 1 }
+        total: { type: integer, minimum: 0 }
+        items:
+          type: array
+          maxItems: 20
+          items:
+            type: object
+            additionalProperties: false
+            required: [id, title, body, priority, publishedAt]
+            properties:
+              priority: { type: string, enum: [normal, important] }
+              id: { type: string, format: uuid }
+              title: { type: string, minLength: 1, maxLength: 150 }
+              body: { type: string, minLength: 1, maxLength: 4000 }
+              publishedAt: { type: string, format: date-time }
     PlanPage:
       type: object
       additionalProperties: false

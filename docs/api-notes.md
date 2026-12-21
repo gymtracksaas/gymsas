@@ -5,13 +5,21 @@ Shared customer-domain routes require a verified Supabase bearer token and
 `Cache-Control: private, no-store`. Organization selection narrows the request;
 live staff scope, site assignments, organization status, and PostgreSQL RLS
 establish access. Suspended organizations retain permitted reads; writes
-require an active organization.
+require an active organization. RLS policy shape and the decision to keep
+permissive policies separate are recorded in the
+[database performance rule](agents/architecture.md#design-principles-yagni-kiss-dry).
 
 Machine-validated OpenAPI specifications live in:
 - [customer-domain-api-contract.yaml](customer-domain-api-contract.yaml)
 - [payment-periods-api.yaml](payment-periods-api.yaml)
 - [demo-requests-api.yaml](demo-requests-api.yaml)
 - [admin-organizations-api.yaml](admin-organizations-api.yaml)
+
+## Internal announcements
+
+`GET /announcements` requires the selected organization header and an active Owner or Manager membership. Custom roles have no announcement grant. The private response contains the active total and the latest 20 titles, plain-text bodies, IDs and publication timestamps, newest first. Future, expired and withdrawn rows are excluded. Owners see all active announcements within their organization. Managers see global rows and targeted rows matching at least one current assignment, without duplicates. `GET /announcements/count` applies the same scope and returns the total for the bell badge. Both reads return `importantAnnouncement` (the newest authorized active important message, or null), and include `refreshAfterMs` when an active announcement expires, including beyond the first page. The shared dashboard bell reads the count and feed without the unused workspace projection and requests the feed on each bell opening. Every selected-workspace projection also carries `announcementSummary`, the count body computed by `announcementSummaryProjection` in the workspace statement (one `app.announcements` reference with the same Owner, Manager-assignment, active-organization and time rules; `null` where the count route would refuse). A page whose projection carries it seeds the badge and home banner without an initial count request and schedules the first refresh from its `refreshAfterMs` (at most 60 seconds in degraded delivery); a `null` summary clears the bell like a count denial, a missing or malformed summary requests the count once at mount, and pages without a projection still request the count after workspace verification. Password login and sidebar Dashboard entry both seed from the overview's workspace line, so neither makes an initial count request. Once the earliest expiry reported by `refreshAfterMs` has passed (for example while the tab was hidden), or after a local announcement change or a feed retry, the bell hides the important message until a fresh summary arrives, so an expired or withdrawn message is not shown while its refresh is pending. After a confirmed publication or withdrawal the editing tab posts an organization-only hint (type, organization ID and a per-tab sender id, never announcement text) on the `gymtrack-announcement-hints` `BroadcastChannel`. Other tabs of the same browser ignore hints from themselves, for other organizations or malformed, coalesce the rest for 250 ms (at most once every 3 seconds per tab) and treat one as a local announcement change, so a hidden tab refreshes when it becomes visible and every refresh still re-checks the session revision and server authorization; a browser without `BroadcastChannel` keeps the same-window event only. Hints grant nothing and do not remove polling. The web client can subscribe each tab, once per verified session revision and organization, to the private Realtime Broadcast topic `announcements:<organization id>:<auth user id>` with the signed-in user's access token and verified session user ID (`apps/web/src/lib/announcements/realtime.ts`), only when `NEXT_PUBLIC_ANNOUNCEMENT_REALTIME=private-broadcast`. Authorization uses a dedicated `realtime_auth.announcement_channels` projection table (with `FORCE ROW LEVEL SECURITY` scoped by `auth_user_id = JWT sub`, enforcing completed credential generation and `iat > invalid_before` token cutoff against signed JWT claims while preserving access for users without credential gates, no `SECURITY DEFINER` helper on any `SELECT` policy, and no `authenticated` grants on `app.*` or `private.*`) maintained by write triggers on `app.staff_memberships`, `app.organizations`, and `private.credential_gates`. Access changes (manager site-assignment grants/revocations, membership revocations/role changes, organization suspension, and credential-gate updates) emit an empty `{}` `announcements.changed` invalidation hint to affected channels so visible protected banners clear and reconcile immediately through the authorized API. Publication and withdrawal triggers on `app.announcements` and `app.announcement_sites` send empty `{}` `announcements.changed` hints only to eligible Owners and to Managers assigned to a targeted site (or all eligible Managers for untargeted rows), and no `INSERT` policy is granted on `realtime.messages`. Until the reviewed migration is applied and Supabase private channels are enabled, `NEXT_PUBLIC_ANNOUNCEMENT_REALTIME` remains unset and every tab stays in degraded delivery with the 60-second timer as the cross-device guarantee. In live delivery an event only triggers one authorized summary (or open-feed) read, coalesced for 250 ms; event payloads are ignored and never carry announcement text. The bell is the single owner of connection reconciliation: whenever a connection or reconnection transitions to `live` with `connectedAt` newer than the last verified sync, it invalidates the previous request generation, detaches any pre-connect in-flight count request, and performs exactly one authorized reconciliation (while coalesced manager invalidations are reserved for actual broadcast events); once live and synchronized, the bell schedules nothing while no active announcement expires and wakes only at the earliest expiry. Any subscription failure, closure or timeout, or a missing session token or user ID, returns the tab to degraded delivery. A failed read keeps retrying every 60 seconds even while live. Subscriptions are keyed by `(sessionRevision, organizationId)`, disposed immediately with zero grace period whenever the session revision changes, protected state is lost, or a logout form is submitted (cancelling pending invalidations and requiring a fresh handshake for the next identity), and retain a 1-second release grace only for ordinary remounts within the same verified session revision. In degraded delivery one visible-tab timer refreshes the summary when closed or the feed only when open every 60 seconds or at earlier expiry. The workspace projection keeps the seed's expiry as an absolute browser deadline computed when the projection is received, and two projections are the same only when total, important message content (ID, title, body, publication time) and that deadline (within one second) match, so a fresh projection with a sooner expiry or edited content replaces the kept one. A transient feed failure can fall back to the count, while an explicit authorization denial clears protected content without falling back. When the tab becomes hidden, the bell pauses its timer and keeps its data and remaining refresh deadline. A return within 60 seconds with an unchanged session resumes that deadline without an extra count request; a return after 60 seconds or more on a page whose workspace carries an `accessFingerprint` keeps the bell paused behind the shell's access check and resumes its remaining deadline only after the check confirms the same workspace, so the return itself adds only a count that was already due. Pages without a fingerprint, or a changed check, reload and the new page alone requests the summary. Closing discards the list, keeps the scheduled refresh deadline for the badge, and can reuse a count already in flight for the same workspace. Only the latest important message is retained for the dashboard home banner. Reopening shows a loading state until the API verifies current assignments, including after reassignment without page navigation. A changed browser session invalidates visible messages and pending responses, including when a tab resumes. Opening an item leaves the count unchanged.
+
+Active Owners use `POST /announcements` with a UUID Idempotency-Key and trimmed title (1–150) and body (1–4000). Replaying the same key, author, content, priority (`normal` by default or `important`), site set and expiration returns the original ID even after withdrawal. A conflicting reuse returns 409. `GET /announcements/history` accepts limit and offset and includes withdrawn and expired messages with site IDs and expiration status. On publication, omitted or null `siteIds` means all sites of the selected organization, including legacy posts. A selection requires 1–100 distinct site IDs from that organization. Optional `expiresAt` is a future UTC ISO instant with milliseconds, entered in Casablanca time. The web server resolves the local minute for preview, rejects ambiguous or missing times, and formats history using the same time zone rules. Confirmation submits the previewed instant. Expiration is exclusive. `POST /announcements/{id}/withdraw` requires `{"confirm":true}`. Repeated withdrawals preserve the initial timestamp. Each transition writes one audit event without message text in the same transaction. Staff see the change when their workspace next loads.
 
 ## First Owner provisioning
 
@@ -57,11 +65,13 @@ Full operation shapes are specified in [payment-periods-api.yaml](payment-period
 | `POST /membership-periods` | Create one complete calendar period (`{ membershipId, periodIndex }` 0–10000; optional `exemptReason` for free plans). Requires 16–200 char `Idempotency-Key`. |
 | `GET /membership-periods`, `GET /membership-periods/:id` | List/read authorized periods and derived state (`cancelled`, `exempt`, `paid`, `overdue`, `unpaid`). |
 | `GET /membership-periods/:id/checkout` | Read one scoped period and its linked receipt (ID, amount, received time and reversal flag). The receipt is null without a payment or permission to read it, or when the receipt query times out. Other errors propagate. |
-| `GET /payments`, `GET /payments/:id` | List/read immutable cash receipts (coverage filters `dateFrom`/`dateTo`; collection filters `receivedFrom`/`receivedTo`, `recordedByAuthUserId`). Collector identity fields reflect staff rows visible to the caller within the organization. `view=ledger` requests the organization ledger and is Owner-only: other roles get `403 FORBIDDEN` before any payment row is read. |
+| `GET /payments`, `GET /payments/:id` | List/read immutable cash receipts (coverage filters `dateFrom`/`dateTo`; collection filters `receivedFrom`/`receivedTo`, `recordedByAuthUserId`). Collector identity fields reflect staff rows visible to the caller within the organization. `view=ledger` requests the organization ledger and is Owner-only: other roles get `403 FORBIDDEN` before any payment row is read. A `view=ledger` read filtered by `recordedByAuthUserId` also returns `selectedCollector` (display name and role of that person's organization membership, chosen like the items' `recordedBy`, or `null` when the organization has none; never an email or membership ID) from the same transaction, taken from the first receipt when the page has one and from one bounded staff-membership lookup otherwise, so the Caisse labels its selection without a Staff list read. The JSON contract remains available to existing consumers. `receivedFrom`/`receivedTo` are inclusive calendar dates in the collection site's timezone, applied identically on the Owner date-only and the period-join paths: a constant UTC range one day wider than the requested days lets `payments_org_received_at_idx` bound the scan, and the exact collection-local date residual keeps local midnight, clock changes and cross-site collection exact. Each item carries `collectedSiteId`; the Caisse shows received and reversal times in that site's timezone and keeps the membership site label. The Caisse applies filters on submit, including optional `reversal=active|reversed`. Ledger-only `afterId` and `beforeId` seek older or newer receipts by the organization-scoped database tuple `(recorded_at, id)`. Both directions return descending order. Supply at most one anchor and offset zero. Legacy offset links remain supported. The stream resolves workspace and scope together. The unfiltered first Owner ledger page uses the bounded `private.payment_ledger_first_page` invoker plan under runtime RLS. Filtered pages keep the specialized Drizzle joins. |
 | `GET /staff` | Owner-only staff directory. Supports `limit`, `offset`, optional exact `authUserId` UUID, and optional `q` (up to 100 characters after trimming). `q` searches the first non-empty display name, contact email or UUID, and independently searches the UUID and the collector role label (`Owner` or `Assistant`). Matches are case-insensitive literal substrings and include deactivated collectors. Filters apply before pagination and `hasMore` counts matching rows. |
+| `GET /payments/ledger-stream` | Owner-only Caisse read with the same ledger filters and pagination. Requires `view=ledger`. The private newline-delimited response sends one authorized `workspace` frame, then one `ledger` frame containing the same page as the JSON route. No workspace is sent on an authorization failure. An interrupted stream does not mean an empty page. |
 | `GET /payments/summary` | Net cash summary (Today / This Week / This Month in collected site timezone; excludes reversed payments and reports reversal counts/amounts by `reversed_at`). |
 | `POST /payments/cash-code` | Create/replace the authenticated staff member's personal cash PIN after fresh same-user password verification (stored as salted scrypt verifier). |
 | `PATCH /payments/cash-pin-policy` | Toggle whether the organization requires a personal cash PIN on collection (Owner-only). |
+| `GET /members/register-and-collect/receipt` | Read a previously recorded registration receipt with the original `Idempotency-Key`. Limited to the submitting actor, organization, and current registration and site permissions. `unconfirmed` does not prove no write occurred. |
 | `POST /payments` | Collect full cash payment with `Idempotency-Key` (and cash PIN when required by organization policy). |
 | `POST /payments/:id/reversals` | Reverse a settlement with reason, `Idempotency-Key`, and cash PIN when required (Owner-only). |
 
@@ -71,7 +81,7 @@ Full operation shapes are specified in [payment-periods-api.yaml](payment-period
 | --- | --- | --- |
 | `GET /membership-periods`, `GET /membership-periods/:id` | `periods.read` | none |
 | `GET /membership-periods/:id/checkout` | `periods.read` | `payments.read` for the receipt only |
-| `GET /payments`, `GET /payments/:id` | `payments.read` | `periods.read` |
+| `GET /payments`, `GET /payments/:id`, `GET /payments/ledger-stream` | `payments.read` | `periods.read` |
 | `GET /payments/summary` | `payments.summary.read` | none |
 | `POST /membership-periods` | `periods.generate` | `periods.read`, `memberships.read`, `members.read` |
 
@@ -107,7 +117,10 @@ Returns `200 { items, hasMore }`.
   (`GT-` + 6+ digit bigint sequence), nullable `phone`, `site`, nullable `plan`,
   `planId`, `date`, `paymentState` (`paid`, `unpaid`, `overdue`, `exempt`,
   `review`). Plan name and period projections apply independent `plans.read`
-  and `periods.read` gates.
+  and `periods.read` gates. When a gate is not effective for the actor, the
+  query omits that gate's relation and emits `plan = null` or
+  `periodId = null` with constant `paymentState = review`; effective gates
+  keep the original joins, payment states and tie order.
 - **Date rules:** `today`/`upcoming` (tomorrow through +7 days) match
   recorded-active end dates in site timezone; `overdue` matches unsettled
   periods with `dueDate < site today`; `expired` matches manually expired or
@@ -115,6 +128,18 @@ Returns `200 { items, hasMore }`.
   for the same org/site/member ends today or later. Sorted by `date`,
   `membershipId` ascending (descending for `expired`), then `periodId`
   ascending.
+- **Database tracing:** `membership_deadline_rows` measures the paginated
+  read; `membership_deadline_site` measures the optional site check before
+  it. Neither span records filter values or row contents. Keep the site check:
+  a missing or inaccessible site is forbidden, but an accessible site can
+  have an empty page. Unfiltered reads do not look up a separate site row.
+- **Successor index:** A synthetic local PGlite probe (embedded PostgreSQL
+  17.5) used `memberships_customer_idx` on the expired paths. An added
+  active-only index on organization, site, customer and end date did not
+  reduce combined planning and execution time in the measured cases, despite
+  fewer shared buffer hits on expired pages. The probe used simplified
+  queries and tenant policies. Keep the current indexes until the exact
+  GymTrack query under the restricted runtime role shows a measurable gain.
 
 ### `GET /membership-deadlines/export`
 
@@ -184,6 +209,8 @@ Owner-only routes (`Cache-Control: private, no-store`):
   allowed at quota). `owner_save_site` serializes quota checks via the shared
   organization write lock and audits in-transaction.
 
+The Caisse stream sends `application/x-ndjson` with `private, no-store, no-transform`. The credential, Owner, and site checks run before the first frame in the same scoped read transaction. The stream ignores the legacy `X-Gymtrack-Workspace: selected` projection header; the workspace frame is already included. The web renders authorized filters from the first frame and checks the second frame before displaying rows. It does not retry on the legacy endpoint or fetch a second workspace. Deploy the stream-capable API before its web consumer; reverse that order on rollback.
+
 ## Staff workspace context and credential recovery
 
 - **`GET /v1/me/context`** separates workspace membership, operational sites
@@ -192,6 +219,32 @@ Owner-only routes (`Cache-Control: private, no-store`):
   Manager with zero operational sites. Recognizes Owners, Managers, and
   rollout-recognized custom roles. The live credential decision and the context
   projection run on the same read-only identity transaction.
+- **`GET /access-check`** with `X-Organization-Id` and no query revalidates a
+  kept workspace. After the in-transaction credential gate it runs one
+  `access_check` statement, the selected-workspace projection without the
+  announcement summary, and returns `{ organizationId, accessFingerprint }`
+  with `private, no-store`. It runs no context, scope, widget or financial
+  SQL. A revoked or invisible membership is `403`, credential denials keep
+  their gate status and timeouts are `503`, under the bounded read budget.
+  `accessFingerprint` is a SHA-256 digest of an access model version, the
+  actor, the activated custom-role actions, platform eligibility, the visible
+  membership count, the organization ID, role, lifecycle, custom role ID and
+  effective grants, visible site IDs and the cash PIN policy and enrollment.
+  Every selected-workspace projection carries the same value, so a page
+  compares its first workspace with a later check. Names and timezones are
+  excluded. The API never accepts a fingerprint as input: an unchanged value
+  only means display continuity, every operation still authorizes live, and a
+  changed value means the page must load a fresh authorized workspace.
+  The web dashboard shell calls it through the `checkWorkspaceAccess` server
+  action (after confirming the session revision cookie) when a tab hidden for
+  at least 60 seconds returns with an unchanged session and a registered
+  fingerprint. It masks protected content, keeps one check in flight, and
+  restores the existing view without a document reload or widget, context or
+  cash read only when the organization and fingerprint match under the same
+  session revision. A changed fingerprint, a denial, a reauthentication, a
+  session change during the check or a missing fingerprint reloads the route
+  through the existing safe path; an outage or offline return stays masked
+  with a retry, and repeated `online` events coalesce into one check.
 - Member and membership details, period reads, receipts, payment summaries,
   renewal options, deadline exports and staff directory detail reads evaluate
   credentials before input validation and reuse the same identity transaction
@@ -213,14 +266,36 @@ Owner-only routes (`Cache-Control: private, no-store`):
   transaction, and a denied read never runs it. The 200 body becomes
   `{ data, workspace }` with response header `X-Gymtrack-Workspace: selected`
   and `Vary: X-Gymtrack-Workspace`. `workspace` is
-  `{ user, organization, organizationCount, platformAdmin }`, and
+  `{ user, organization, organizationCount, platformAdmin, accessFingerprint }`, and
   `organization` matches the corresponding `/v1/me/context` entry, including
   the required cash flags. Routes that resolve no scope, or resolve two
   organizations, return the plain body without the header, and callers then
-  fall back to `/v1/me/context`. A cancelled read returns its cancellation and
-  never falls back. Writes, exports, the NDJSON overview and errors are never
+  fall back to `/v1/me/context`. A failed projected read never falls back: a
+  cancellation keeps its cancellation, a 4xx keeps its mapped refusal, and a
+  timeout, network failure, 5xx or unreadable body returns its mapped
+  unavailable result without a second context request. Writes, exports, the NDJSON overview and errors are never
   wrapped. Nothing is cached across requests. `/v1/me/context` stays the
   source for login, discovery, missing or ambiguous selection and switching.
+  On the Members list, the live scope query supplies the role, active assignment
+  IDs, grants and organization status used to authorize the list.
+  The completion query also needs site names and timezones, the custom role
+  name, cash flags, platform eligibility and the count across organizations.
+  The scope and selected-workspace evaluators share one membership relation;
+  the workspace evaluator joins the custom `staff_roles` row once on both role
+  ID and organization and resolves its permission keys through that alias,
+  keeping the live `visibleMembershipCount` assignment check.
+  It rereads membership after the business read; earlier authorization data
+  cannot substitute for that fresh snapshot. A synthetic PGlite comparison
+  (embedded PostgreSQL 17.5) shared the membership scans inside the completion
+  statement while preserving its modeled output. It reduced buffer hits but
+  increased execution time for an actor with 256 organizations, and removed
+  no round trip. Keep the current SQL until an exact Members list comparison
+  under GymTrack's runtime policies demonstrates a net benefit.
+  The interactive Caisse collector search discards the workspace, so it uses
+  the web requester's `lookup`: one plain `GET /staff` with no projection
+  header, no `selected_workspace` statement and no `/v1/me/context` call. The
+  API's staff permission check is the only grant decision, and a missing
+  session, 401, 403 or a page scoped to another organization fails closed.
 - **Dashboard overview delivery.** Sections are queued in order (at most three)
   and written without the transaction waiting on socket backpressure. The
   connection is released once the last section query finishes. A disconnect or
@@ -229,12 +304,22 @@ Owner-only routes (`Cache-Control: private, no-store`):
 - `GET /members` supports a UUID `afterId` for forward paging by creation time
   and ID. The anchor must still match the visible filtered list or the page is
   empty. With an anchor, `offset` is returned for display only.
+  The Members list uses `afterId` for Next and plain `offset` for Previous and
+  legacy links. On a 20,000-member disposable baseline, `afterId` pages stay
+  near 19 ms p95 at any depth while the deepest Previous page costs 73 ms p95
+  (14 ms on the first page), so no backward cursor is added.
 - Cash summaries group by site, collector and local event day before rolling
   up totals. Reversals use the reversal date even for older payments.
   Historical groups outside all windows still appear with zero totals.
-  Only receipts received in the last 32 days without a reversal and
-  reversals made in the last 32 days are aggregated, through the received
-  and reversed date indexes. Historical site and collector groups come from a
+  The read window starts at the earliest day, week or month boundary of the
+  visible sites, in each site's timezone. It reads `app.payments` for
+  receipts received inside the window, then `app.payment_reversals` once, for
+  reversals made inside the window plus every reversal of those receipts
+  whatever its date, so a receipt reversed before the window starts is never
+  counted as cash. Older payments are read again by primary key only when a
+  reversal inside the window names them. Each RLS-protected table reference
+  adds its nested policy subplans to planning, and the `app.payment_reversals`
+  policy embeds the `app.payments` one, so keep it to one reference. Historical site and collector groups come from a
   skip scan over `payments_summary_collector_groups_idx`, so summary cost follows
   recent activity and the number of groups instead of all payment history.
   The index is partial on `amount_minor > 0`, which the table check makes true
@@ -242,18 +327,333 @@ Owner-only routes (`Cache-Control: private, no-store`):
   planner chose the index for collector-filtered ledger pages and sorted every
   matching row instead of reading `payments_recorded_by_idx` in order. Ledger
   queries must not add that predicate. Measure with `pnpm perf:database`.
+  Production still runs `summaryRows`: `readSummary` calls
+  `summaryRowCandidates[activeSummaryRowCandidate]`, which stays `legacy` until
+  #214 evidence picks a winner, so switching is a one-line change. The #214
+  candidates are:
+  - `single_pass` (candidate C) keeps the same table references and windows but
+    folds the in-window receipts, their reversals and late reversals of older
+    payments into one event set aggregated in a single pass, instead of a
+    materialized three-branch union that joins the in-window receipts to the
+    reversals twice. A receipt with any reversal never counts as cash, and a
+    reversal counts only when made inside the window.
+  - `bounded` is `single_pass` with the historical group skip scan seeded from
+    a nil-UUID sentinel row, so the recursive walk references `app.payments`
+    once instead of twice (four RLS-protected references instead of five,
+    counting `app.payment_reversals`). It drops only a payment whose site and
+    collector are both the nil UUID, which generated site and Supabase Auth
+    user IDs never are.
+  - `invoker` (candidate B) is the unchanged `summaryRows` SQL as a static
+    `SECURITY INVOKER` PL/pgSQL function with an empty `search_path`, qualified
+    objects, `EXECUTE` revoked from `PUBLIC` and granted to `gymtrack_runtime`,
+    and the scope's organization and site IDs (no actor ID) as arguments. RLS
+    still reads the transaction-local identity. PL/pgSQL may keep the plan for
+    the life of a backend, which could remove most of the 70–120 ms planning
+    cost on reused connections, but PostgreSQL can still choose custom plans
+    and pool turnover discards the cache. It lives only in
+    `apps/api/test/performance/cash-summary-invoker-candidate.sql`, installed
+    by the parity tests and `pnpm perf:database` into disposable databases. It
+    becomes a migration only if it wins.
+  Same-snapshot parity tests compare every candidate with `summaryRows` for
+  the Owner, an assigned Manager and a site-scoped summary role, plus repeated
+  Owner and Manager invoker calls on one pooled connection. `pnpm perf:database`
+  reports `summary.owner.rows.<candidate>` and
+  `summary.manager.rows.<candidate>`. Plan capture logs top-level statements
+  only, so the invoker's inner plan needs `auto_explain.log_nested_statements`.
+  Switch the caller only on measured evidence.
+- Keep the ledger's page-local lateral collector lookup. A synthetic local
+  PGlite probe (embedded PostgreSQL 17.5) compared it with materializing
+  distinct organization and collector pairs after pagination. With 26 and 101 rows sharing five
+  collectors, PostgreSQL's `Memoize` plan already used five staff lookups
+  (21 and 96 cache hits); both shapes had the same number of shared buffer
+  hits. The distinct-pair version also saved no staff lookups on
+  unique-collector pages. Both returned the same ordered rows in the probe, including missing
+  names, revoked fallback and ties. This is planner evidence from synthetic
+  rows and a simplified organization policy, not a measurement of the full
+  GymTrack ledger or runtime RLS. Before changing the live query, compare the
+  exact emitted ledger SQL under the restricted Owner request path, including
+  the separate empty-page collector fallback, and require lower total query
+  cost without changing receipt or collector output.
+- Cash-summary cost, measured locally with the dashboard profiles of
+  `pnpm perf:database` (disposable PostgreSQL 17, 2 vCPU, service level only,
+  20 warm requests per actor, so p95 is not the maximum). The `summaryRows`
+  statement spends 98 to 121 ms planning on every profile, from 4 to 100,000
+  payments. Execution grows with the rows read through the
+  `payments_staff_select` policy: Owner 7 ms (4 payments), 24 ms (10,000, 20%
+  recent), 115 ms (100,000, 10%), 12 ms (100,000, 0.5%) and 412 ms (50,000,
+  80%); the site-restricted and summary-only actors 18 to 66 ms, 230 to 260 ms,
+  30 ms and 820 to 945 ms. Cash-summary p95 stays below 1 s except for the
+  site-restricted actor on `recent_heavy` (1,073 ms); the complete dashboard
+  stays below 1.3 s warm with a single request in flight. These are measured
+  baseline costs, not an improvement: production code and `summaryRows` are
+  unchanged, and no tested SQL shape beat it end to end (seed-row group walk,
+  single materialized relation inlined or not, grouped single pass, merged
+  window reads; one to three runs per tier).
+  With 8 concurrent requests over the pool of 4 on `recent_heavy`, the Owner
+  workload completes all 40, while the admission deadline rejects 20 of 40
+  restricted, 20 of 40 summary-only, 9 of 40 single-tenant and 1 of 40
+  mixed-tenant requests (50 of 200, observed directly as `admission_deadline`
+  with later requests on the same pool still correct). The five failures of the
+  earlier local ladder were only inferred to be admission failures; these are
+  attributed from the captured cause. Hosted statement timeouts during BIND have
+  not been reproduced locally, so planner CPU, lock waits and contention remain
+  hypotheses for them.
+  A disposable-only run that removed the `membership_periods` EXISTS conjunct
+  from the policy cut planning and execution by roughly half. That is a
+  diagnostic upper bound only: the conjunct also enforces `periods.read`
+  visibility, so removing it is not an acceptable optimization.
+- Cash-summary rebaseline after the bounded window read, with the same
+  dashboard profiles on an 8 vCPU host (PostgreSQL 17, pool of 4, 20 warm
+  requests per actor), so absolute numbers are not comparable with the 2 vCPU
+  baseline above. The `summaryRows` statement still plans in 69 to 104 ms on
+  every profile; Owner execution is 3 ms (4 payments), 13 ms (10,000, 20%
+  recent), 62 ms (100,000, 10%), 7 ms (100,000, 0.5%) and 217 ms (50,000, 80%),
+  and the site-restricted and summary-only actors 11 and 8, 17 and 14, 45 and
+  41, 13 and 10, and 127 and 118 ms. Owner first-section p95 is 45 to 64 ms and
+  cash-summary p95 120 to 293 ms; the complete warm dashboard p95 stays below
+  400 ms for every actor. The 1 to 8 concurrency ladder completes all 375
+  requests of each profile with no admission rejection, and every recovery
+  probe after it succeeds. Execution still follows the receipts inside the window, not
+  history, so the existing query is kept and no rewrite or index is added.
+- The `membership_periods_staff_select` policy now restates the caller's live
+  Owner, Manager and `periods.read`/`payments.collect` site-assignment sets as
+  uncorrelated `IN` subplans inside a single-row `EXISTS` gate. The gate keeps
+  PostgreSQL from flattening the correlated `payments` period lookup into a
+  hashed scan of every visible membership period, so selective ledger pages
+  keep primary-key probes while full scans stop repeating the nested staff,
+  role and assignment policy expansion for each row. Measured locally on
+  disposable PostgreSQL 17 with 10,000 payments and 1,000 members as
+  `gymtrack_runtime`: an Owner full payment scan moved from 56–57 ms/170,560
+  shared buffer hits to 29 ms/90,513, a Manager scan from 114–126 ms/300,646
+  to 29–31 ms/90,571, and membership-period scans from 32–85 ms/60,480–165,551
+  to 5.8–6.0 ms/446–496; `EXPLAIN` planning time stayed near 13 ms for payments
+  and 4 ms for periods. With 50,000 payments and 5,000 members, Owner and
+  Manager full payment scans fell from 274/557 ms to 135/141 ms and
+  membership-period scans from 151/413 ms to 25/24 ms. Exact visible-row
+  parity covers Owner, Manager, custom
+  `periods.read`/`payments.collect`/`payments.read`/`payments.summary.read`,
+  revoked membership and assignment, suspended, unassigned, platform-only,
+  missing and multi-tenant identities. Selective Owner ledger-page p50 stayed
+  within noise in same-cluster comparisons (2.7 ms before vs 2.4–2.8 ms after).
+  These are local measurements, not a hosted or end-to-end claim.
+- **Dashboard-only cash projection.** `GET /dashboard-overview` reads
+  `FinancialReadService.readDashboardCashSummary`, which uses one scoped query
+  over `app.dashboard_cash_collectors` and `app.dashboard_cash_daily` (plus the
+  readiness marker and current active staff label) when every visible site is
+  ready. Daily rows carry exact integer receipt and reversal counts and
+  nonnegative numeric minor-unit amounts in each site's local date. Write
+  triggers on `app.payments` and `app.payment_reversals` maintain the
+  projection atomically for the original collection site and collector:
+  receipt insertion adds the net counter on the received local day; a reversal
+  removes it from that day and adds only the reversed counters on the reversal
+  local day. All changes for one site use a deterministic advisory transaction
+  lock, and failed writes roll back the projection. The ready path never scans
+  source payment or reversal tables. The same projection statement gates
+  `collector_totals` on the readiness aggregate before scanning either
+  projection relation, so an unready or missing readiness row executes no
+  collector or daily scan loops and still returns the `allReady=false`
+  sentinel through the outer `readiness` left join. If any visible site is
+  unready (including a missing readiness row), the same request rechecks
+  cancellation and remaining deadline before calling the legacy summary once,
+  so rollback is a per-site readiness flag and an exhausted or cancelled
+  budget does not start another query. Timezone edits
+  rebuild that site's buckets from source timestamps; pre-existing sites enter
+  the migration unready and are activated through the idempotent rebuild
+  procedure in [database-migrations.md](database-migrations.md#dashboard-cash-projection-maintenance).
+  Standalone `GET /payments/summary` and `readSummary` keep using the legacy
+  query. Projection tables have FORCE RLS, the destructive credential-gate
+  policy, SELECT-only grants to `gymtrack_runtime`, and a policy admitting only
+  a live Owner or a custom role with `payments.summary.read` at a live site
+  assignment. Deadline previews use the two-phase preview query only from the
+  dashboard overview; general `GET /membership-deadlines` list routes keep the
+  original query. Direct-login entry count/first organization reuse one visible
+  membership relation, and scope+workspace reuse one selected membership
+  relation.
+
+  **Local evidence (code revision `d9ff2ffe4d08c95025b631c567f1b681939b50bd`).**
+  Controlled disposable PostgreSQL 17.11 captures used identical fixture data
+  and `GYMTRACK_PERF_ANCHOR=2026-12-19T02:30:00Z` (tiny profile: 4 profile
+  payments plus the 7 authorization fixtures = 11 payments, 3 reversals), 100
+  warm attempts per permitted performance actor, and 20 concurrency cells at
+  levels 1/2/4/8. The follow-up matched harness on `96b7582f` production
+  (harness-only commit `7a8ab485c206ab7340c0007ef9b78105c3ae157b`) and the
+  candidate (`d9ff2ffe`) both exited 0 with identical dataset facts, clean
+  provenance and dashboard/ledger acceptance. The cumulative baseline is the
+  earlier capture of original base `323bc5e8fa9646224de7400f890cd811a2c10b31`
+  plus harness-only commit `0709533477b5c85f4bb600e51b36ea3e3411965f`.
+
+  | Warm actor (`n=100`, all complete) | Original base wall p50/p95 ms | `96b7582f` wall p50/p95 ms | Candidate wall p50/p95 ms | Cumulative wall speedup | Incremental wall speedup | Candidate cash p50/p95 ms | Cash speedup cumulative / incremental |
+  | --- | --- | --- | --- | --- | --- | --- | --- |
+  | Owner | 403.24 / 422.59 | 214.61 / 253.36 | 210.41 / 227.28 | 1.92× / 1.86× | 1.02× / 1.11× | 38.36 / 41.64 | 5.29× / 1.01× |
+  | Site-restricted summary role | 419.17 / 434.20 | 223.63 / 239.03 | 218.45 / 227.04 | 1.92× / 1.91× | 1.02× / 1.05× | 40.90 / 42.49 | 5.37× / 1.02× |
+  | Summary-only role | 249.92 / 259.91 | 90.96 / 98.62 | 88.31 / 95.33 | 2.83× / 2.73× | 1.03× / 1.03× | 39.82 / 42.05 | 4.55× / 1.02× |
+  | Legacy Manager (deadlines only) | 182.35 / 190.77 | 177.20 / 187.56 | 174.48 / 191.18 | 1.05× / 1.00× | 1.02× / 0.98× | — | — |
+  | Second-tenant Owner | 399.63 / 419.30 | 212.34 / 224.69 | 209.32 / 224.27 | 1.91× / 1.87× | 1.01× / 1.00× | 38.11 / 40.65 | 5.31× / 1.01× |
+
+  Foreign-organization denial returned 100/100 expected `403
+  organization_denied` outcomes; no unexpected failures, degraded sections,
+  digest mismatches or recovery failures were recorded. Owner cold complete
+  latency was 500.48 ms at the original base, 441.50 ms at `96b7582f` and
+  310.12 ms at the candidate. In the matched follow-up, Owner workspace
+  delivery p50 moved 46.57→44.81 ms (`customer_workspace` 44.33→42.49 ms),
+  upcoming 55.59→54.77 ms, expired 67.74→67.05 ms, first widget 105.12→102.25
+  ms, cash 38.83→38.36 ms and complete p95 253.36→227.28 ms. Direct-login
+  `dashboard.entry` single observation per actor was 3.84/3.59/3.22 ms for
+  chooser/provisioning/admin with no workspace dispatch. All 375 concurrency attempts were complete or
+  expected denial (365 complete, 10 expected denials) with zero failures,
+  degraded sections, digest mismatches or recovery failures. Statement counts
+  stayed 8/7/3/5/8 for Owner/restricted/summary-only/Manager/second tenant
+  with matching section counts. Write-path triggers were unchanged in this
+  follow-up; the trigger-level write probe (using its harness connection)
+  recorded zero errors and deadlocks with per-site lock-wait samples 0/0/4/20
+  at levels 1/2/4/8, while the separate register/collect write-plan
+  measurements use the restricted runtime connection. Earlier 20-attempt Owner scale
+  checks (10,000 and 100,000 payments) measured complete p50 447.72→235.97 ms
+  and 478.44→236.35 ms after the cash projection change.
+  Focused disposable measurements of the new SQL paths showed workspace
+  p50 Owner 87.12→43.27 ms, restricted-limited 59.94→45.52 ms and Manager
+  60.88→44.18 ms; restricted-limited deadline previews fell 74.29→24.69 ms
+  upcoming and 86.44→41.23 ms expired (p95 156.30→26.10 and 222.07→44.23 ms;
+  plan nodes 608→392 and 786→570). Owner and restricted-full preview plans
+  and buffer counts stayed unchanged, and moving `membership_periods` behind
+  the page limit was rejected after identical nodes/buffers and no consistent
+  timing gain. An 8-worker concurrent preview probe (48 calls, zero failures)
+  moved query p50 305.85→180.15 ms and p95 510.54→295.81 ms, wall p50
+  755.02→370.85 ms, with pool max in-use 4, waiting max 0 and one opened
+  connection. For readiness plans, mixed/all-false/missing Owner projection
+  statements ran collector/daily actual loops 2/3 and 143–147 shared hits at
+  `96b7582f`; the candidate gate produced 0/0 loops and 42–54 hits (mixed
+  54, all-false 42, missing 50) with one legacy fallback, while all-ready and restricted-visible-ready controls kept
+  the same loops/hits and never scanned source payment or reversal tables.
+  The absolute provisional targets are met locally for complete API median
+  (210.41 ms ≤ 391 ms) and p95 (227.28 ms < 800 ms), but the controlled 10×
+  target is **not** met: Owner complete median improved 1.92× versus the
+  original base and 1.02× versus `96b7582f` (cash 5.29× cumulative). The largest
+  remaining measured spans are the sequential deadline reads (upcoming p50
+  54.77 ms, expired 67.05 ms), workspace delivery (44.81 ms) and the 38.36 ms
+  cash section; reaching 10× still needs different round-trip architecture, not
+  another local query rewrite. Local focused Playwright at clean candidate
+  `d9ff2ffe` passed 7/7 desktop and 7/7 mobile dashboard
+  delayed-cash/login/order/action/refresh/logout/switch and multi-organization
+  cashier-switch cases with one overview per organization and zero control
+  geometry delta. Desktop marks were click→pending indicator 2.4 ms (≤100 ms),
+  click→search ready 381.5 ms (≤500 ms), click→deadlines 644.8 ms,
+  click→cash pending 57.2 ms and completion 944.9 ms; mobile marks were
+  click→first mutation 13.6 ms, click→search ready/deadlines 378.5 ms,
+  click→cash pending 80.9 ms and completion 669.5 ms. With the proxy holding
+  the primary organization's cash stream across the switch to the secondary
+  cashier organization, releasing it after the secondary loaded produced no
+  old-tenant content, retained focus/value and deadline-before-cash order, and
+  added no duplicate overview or dashboard document (the test does not
+  distinguish late delivery from a browser-aborted old request). Browser timing marks are local loopback
+  without synthetic network latency; hosted/DEV acceptance remains unverified
+  and is not claimed.
+- **Paired deadline candidate evidence and local limits.** Matched disposable
+  PostgreSQL 17 tiny captures at candidate revision
+  `72b45e9a248894b6969b0c4b2583664e960fb1d5` (anchor
+  `2026-12-19T02:30:00Z`, 100 warm attempts per permitted actor, 20 concurrency
+  cells at levels 1/2/4/8, 375 attempts, clean provenance) measured sequential
+  versus paired application statements 8→7 (Owner), 7→6 (site-restricted),
+  5→4 (Manager), 8→7 (second-tenant Owner), and 3→3 (summary-only), with
+  matching section counts and zero fallback. Owner complete wall moved p50
+  211.17→173.81 ms and p95 265.59→184.33 ms, while first-widget delivery
+  regressed p50 102.94→132.24 ms and p95 122.31→142.44 ms; Owner cash p50 was
+  38.27→39.63 ms and the paired operation p50 was 84.66 ms. Restricted,
+  Manager and second-tenant complete p50s also improved (222.58→183.67,
+  173.67→139.01, 207.63→172.07 ms); summary-only stayed 87.86→87.99 ms. All
+  concurrency attempts were complete/expected denial and the paired query
+  returned the same validated digests. Sequential remains the production
+  default because the combined statement cannot release upcoming until the
+  expired bucket finishes (delaying the first widget by about 29 ms in this
+  capture) and a paired timeout loses both widgets instead of keeping one.
+  These captures are a single matched pair predating the
+  recovery-hardening/attribution commit `75a973a7` (noise assessment is
+  `insufficient_evidence`; the tiny dataset has `scale.members=0`, 4
+  payments). Counts are non-control application SQL statements excluding
+  BEGIN/COMMIT/SAVEPOINT/RELEASE/ROLLBACK, including timeout `SET LOCAL` and
+  scope-bind statements, not round trips. The paired strategy is opt-in in the
+  performance harness only and must not be described as seven production
+  statements or a 10× result. Standard 10k-member and large 100k-member
+  full-profile runs, final-HEAD browser runs, and hosted DEV/PROD acceptance
+  remain unavailable/unverified.
+- Existing dashboard cash projections (`app.dashboard_cash_collectors`,
+  `app.dashboard_cash_daily`, `app.dashboard_cash_site_state`) remain behind
+  the readiness gate: the additive migration seeds inherited sites
+  `ready=false`, each site is activated or reconciled idempotently with
+  `SELECT private.rebuild_dashboard_cash_site('<organization_id>'::uuid,
+  '<site_id>'::uuid)` outside long transactions, and a timezone edit rebuilds
+  under the per-site lock while preserving readiness. Rollback sets
+  `app.dashboard_cash_site_state.ready = false` for affected sites so the
+  ready gate skips collector/daily scans and the dashboard falls back to the
+  legacy summary until an explicit rebuild restores readiness; no applied SQL
+  is rewritten. The paired deadline candidate is application-only, off by
+  default, and adds no schema or migration change. See
+  [database migrations](database-migrations.md#dashboard-cash-projection-maintenance).
+- `payments.summary.read` alone is enough for the dashboard cash summary: the
+  second `payments_staff_select` branch grants it through a live
+  `site_assignments` row for `collected_site_id`, independent of
+  `periods.read`, `payments.read` and `payments.collect`. The benchmark's
+  summary-only role proves that no member or period details are returned.
+- PostgreSQL on the benchmark host (system tzdata) puts `Africa/Casablanca` at
+  UTC+0 from 2026-09-20, while Node's ICU data keeps UTC+1 until the 2027 Ramadan
+  window. The reporting boundaries come from PostgreSQL; the independent
+  calendar model agrees with it only outside that window, and boundary tests
+  avoid it. Check the tzdata of the database image before trusting site-local
+  dashboard dates there.
+- Cash receipts get their `id` from the API and are inserted without
+  `RETURNING`, which would add the `app.payments` SELECT policies to the
+  insert. The response uses the transaction time of the created period, which
+  equals the defaulted `received_at` and `recorded_at`. The `app.payments` and
+  `app.period_settlements` INSERT policies call `private.can_insert_payment`
+  and `private.can_insert_period_settlement`, SECURITY DEFINER helpers that
+  restate the policy predicates, so planning an insert no longer expands the
+  joined tables' SELECT policies. The restrictive credential-gate policy still
+  applies to both tables directly, and both helpers return false under a
+  blocked gate.
 - Customer-domain writes check the live credential gate inside their single
   write transaction before input validation, organization locking and permission checks. Cash PIN setup
   uses two: an authorized pre-read, then external password verification and
   hashing outside any transaction, then a freshly authorized write.
+- Registration receipt GET uses the fixed database operation
+  `registration_receipt_lookup`, after credential and organization checks. It
+  includes the actor-scoped registration query and, only after current site
+  permissions pass, the receipt query: one lookup statement when the
+  registration record is missing and two when a matching record passes current
+  site permissions and is assembled, excluding shared identity and scope setup.
+  An existing paid registration without a payment returns `unconfirmed` after
+  the second query. The span records no idempotency keys or receipt fields.
+  Registration writes and POST replay are unchanged. Keep the two reads
+  separate unless a combined query proves equivalent current-site authorization
+  before selecting receipt fields and improves measured latency.
 - Registration and renewal build a new receipt from rows returned by the
   write transaction. Idempotent retries read the existing scoped result
   without collecting cash again. The browser records `gymtrack.registration.receipt`
   from registration submission (or retry) through rendering the receipt.
   The API span `organization_mutex` includes the advisory lock round trip
   and any contention. Compare it with the full write before changing lock scope.
-- **`GET /dashboard-overview`** requires `X-Organization-Id` and accepts no query
-  parameters. It evaluates the live credential gate before resolving customer
+- Register-and-collect reads the site, plan, cash PIN policy and the same-key
+  replay record in one selection shared by the PIN gate and the write; only
+  when that selection finds no site and plan does a separate
+  `idempotency_replay` lookup keep a replay answerable. The replay decision is
+  evaluated after the PIN check and under the organization mutex. The
+  membership command record and audit row are written in the same statement as
+  the period's record, so a paid registration runs member, membership, period
+  (insert plus records), payment and settlement writes: 10 traced application
+  statements without the PIN gate, 11 with it and 8 for a free plan, down from
+  12, 13 and 10; the 5 to 7 exchange target is not reached. Payment and
+  settlement stay separate statements because their triggers and insert policy
+  must see the rows written before them. Grouping the post-PIN writes in one
+  `SECURITY INVOKER` function (a migration) and profiling the two period
+  insert statements remain open. A
+  same-key replay rereads only the stored result. The earlier disposable
+  PostgreSQL 17 profile (paid with PIN 95/101 ms, without PIN 55/58 ms, free
+  52/55 ms p50/p95) predates this change and has not been re-measured.
+  Locally, `gymtrack.registration.receipt` measured 158/178 ms p50/p95 over
+  20 paid registrations; this is not hosted evidence.
+- **`GET /dashboard-overview`** requires `X-Organization-Id` unless the only
+  query parameter is `entry=login`, which must be sent without the header;
+  any other query, a repeated or unknown entry value, or the header together
+  with `entry=login` is `400`. It evaluates the live credential gate before resolving customer
   scope in the same read-only transaction. It returns up to six upcoming and six
   expired deadlines and the existing cash summary. The API flushes each section
   as one NDJSON line, with upcoming and expired deadlines before the cash
@@ -262,12 +662,169 @@ Owner-only routes (`Cache-Control: private, no-store`):
   Unauthorized sections are omitted. A failed query produces a null section
   if the stream can continue. The API allows up to 2 seconds to acquire the
   transaction and applies transaction-local statement and lock timeouts of 5
-  and 2 seconds. The 8-second request budget also bounds drain waits. At expiry
-  or disconnect, the API stops scheduling sections and lets in-flight SQL
-  settle before releasing the transaction. If the deadline expires after
+  and 2 seconds. One monotonic deadline starts at controller entry: the
+  8-second request budget covers admission, acquisition, identity binding,
+  the credential gate, scope resolution, sections, streaming and commit.
+  The transaction statement timeout is recomputed at binding as the smaller of
+  5 seconds and the time left before a 1-second cleanup reserve (a request
+  already past it does no database work), and inside its savepoint each
+  section caps its statements at 2 seconds per deadline list and 5 seconds for
+  the cash summary, again never past the cleanup reserve, and never 0. A
+  slow deadline list therefore cannot consume the cash summary's time and the
+  connection is not held past the request budget. A section that would start
+  with no budget left is null without opening a savepoint. The reserve covers
+  rollback to savepoint, the read-completion check, commit and the final write:
+  locally they finish within 14 ms under 8 concurrent requests, while hosted
+  traces put about 65 ms on each round trip (three statements of identity
+  binding, gate and scope took about 200 ms), so four round trips fit with
+  margin. Section entry sets the timeout only if the effective value in the
+  enclosing transaction is unknown or differs from the section's target. The
+  identity binding keeps 5 seconds so scope and workspace reads are not cut at
+  the deadline-list ceiling; the deadline lists lower it to 2 seconds and the
+  cash summary raises it once. Both deadline lists run as separate statements
+  in one savepoint (savepoint, timeout, upcoming, expired, release instead of
+  seven statements): the upcoming list streams as soon as it is read, an
+  expired failure rolls the savepoint back without withdrawing it, and an
+  upcoming failure leaves the expired list to its own savepoint. That still
+  sends two business statements with a round trip each. For #215,
+  `DashboardOverviewService.deadlineReads = 'pipelined'` (off by default;
+  `activeDeadlineReadStrategy` stays `sequential`) sends both reads on the
+  transaction's connection without waiting, so they share one round trip while
+  PostgreSQL still runs them one after the other: the upcoming list still
+  streams first, failure recovery is unchanged (an upcoming failure aborts the
+  pipelined expired read, which then retries in its own savepoint), and each
+  statement's timeout is capped at half the remaining budget because no
+  timeout update runs between them. A single `UNION ALL` paired reader is now
+  implemented as an off-by-default measured candidate
+  (`DashboardOverviewService.deadlineReads = 'paired'`; the active production
+  default remains `'sequential'`). It sends one application business statement
+  for both previews in one savepoint capped at 2 seconds or remaining usable
+  request time, pushes the upcoming page once on success, and returns the
+  expired page through the existing delivery/post-release branch; cash stays
+  independent and last. Its paired failure path waits for savepoint rollback
+  and invalidates cached timeout state, never retries client cancellation,
+  expired budget, authorization/credential failure, connection failure, or
+  database timeout/user cancellation (including nested `AggregateError`
+  causes), and retries the original separate readers at most once each only
+  for a recognized internal database SQLSTATE error. A paired failure that
+  starts bounded fallback records `dashboard_section_recoveries` as an attempt
+  counter, not confirmation that both sections recovered; the performance
+  harness lists only confirmed paired recoveries under `recoveries`, while
+  partial or failed fallback remains in section failures.
+  On a paired timeout both deadline widgets are null even though cash can still
+  be delivered; sequential retains independent per-list partial success. An ad
+  hoc single-reference lateral comparison was generated in local scratch outside
+  the repository without clean Git provenance and is supplementary only, not
+  reproducible from this branch: on that disposable restricted-runtime run its
+  dynamic CASE ordering produced large Sort nodes and repeated loops, with
+  Owner query p50 170.21 ms versus 123.84 ms for the kept `UNION ALL` shape and
+  145.65 ms for sequential (restricted-full 226.64 vs 158.09 vs 184.29 ms).
+  Because the kept UNION repeats memberships references across its two
+  branches, keeping paired off by default is the measured RLS-reference
+  exception; activation would require re-evaluating a single-reference
+  materialized predicate. Switch only on measured first-widget and combined
+  latency. The cash summary keeps its own savepoint. A successful section can
+  pass its setting to the next one; after a section fails, the next section
+  sets its own timeout. PostgreSQL applies
+  `statement_timeout` to each statement separately, so the remaining budget is
+  recomputed before scope resolution and, for the Owner, after
+  staff-admin scope binding and before the cash-summary rows; another
+  `SET LOCAL statement_timeout` is sent only when that recomputed value is lower than the one
+  in force. An unready cash projection also rechecks cancellation and the
+  remaining budget before its legacy summary fallback. The API checks the
+  deadline after each timeout update and after
+  identity binding, before starting the next business query. At expiry or
+  cancellation, the API stops scheduling sections and lets in-flight SQL settle
+  before releasing the transaction. The 8-second request budget also bounds
+  drain waits. If the deadline expires after
   headers, the API terminates the stream.
   Gate denials retain their 401 or 403 code and a gate lookup failure returns
   `503 CREDENTIAL_STATUS_UNAVAILABLE`.
+  One `customer_workspace` statement resolves live scope and the stream's
+  first line, `{ workspace }`, together: it selects the exact `customer_scope`
+  columns and membership predicate plus the selected-workspace projection
+  (including `announcementSummary`) that a workspace-wrapped read returns, so
+  both come from one snapshot before any section, and the scope and workspace
+  evaluators stay separate. A scope without a workspace is refused with 403
+  before headers. Only this path combines them: scope-only reads keep
+  `customer_scope`, and workspace-wrapped reads keep loading
+  `selected_workspace` after their business read as the completion snapshot.
+  With `entry=login`, one `dashboard_entry` statement after the gate reads
+  platform eligibility, the visible membership count and the first visible
+  membership under the `/v1/me/context` recognition rules. Exactly one
+  membership that is not an Owner's provisioning organization continues as if
+  its ID had been sent, through live scope, the workspace line and the
+  permitted sections. Every other state streams one `{ route }` line and runs
+  no scope, workspace or section query: `start` for a platform administrator
+  with gyms or a provisioning Owner (`/start` keeps the onboarding and
+  first-site decisions), `admin` for a platform administrator without gyms,
+  `choose` for several memberships and `no-access` for none. Credential
+  denials keep their gate status. Nothing opens a second connection. Pending
+  invitations are browser-only, so the web keeps its invitation gate before
+  rendering protected data from this mode.
+  The web's `/dashboard?entry=login` (password login with no pending
+  invitation and no `organization` query) opens only this mode: no
+  `GET /v1/me/context` and, with an `announcementSummary` in the frame, no
+  initial `GET /announcements/count`. It accepts a workspace line only for the
+  signed-in user with exactly one organization and no platform-administrator
+  role, maps a `{ route }` line through a fixed allowlist (`start` to `/start`,
+  `admin` to `/admin`, `choose` to `/select-organization`, `no-access` to
+  `/no-access`) and streams the permitted widgets in the first render behind
+  the invitation gate: the widget sections are rendered in the server payload
+  behind the client pending-invitation gate, so nothing is shown until the
+  invitation check resolves, and the API has already authorized the session for
+  that organization. The `start` entry route (a provisioning Owner, or a
+  platform administrator with organizations) goes to `/start`, which keeps the
+  onboarding, first-site and workspace-choice decisions. Once the gate passes, the browser replaces the entry
+  address with `/dashboard?organization=<verified id>` through the router's
+  `history.replaceState`, so a hard reload keeps the selection without a
+  second navigation. An outage makes no context retry and reads credential
+  onboarding once, which keeps the session, credential and first-site redirects
+  and shows the unavailable state behind the invitation gate only when
+  onboarding was verified; a refusal or an unusable frame falls back to the
+  context bootstrap, which keeps the same redirects.
+  For a scoped `/dashboard?organization=<uuid>` the page opens only this
+  stream and renders from that frame unless it is an Owner's provisioning
+  organization, so the scoped Dashboard needs no `GET /v1/me/context` or
+  initial `GET /announcements/count`, for one or several organizations: the
+  API has already checked membership of the requested organization. An outage
+  (timeout, 5xx, network failure or a stream that ends before any frame)
+  renders the Dashboard service-unavailable screen directly without starting a
+  sequential `GET /v1/me/context`, so a database stall is not paid twice. Any
+  other result (provisioning, a 401 or 403 refusal, or an older API without a
+  valid frame) falls back to the context bootstrap, which keeps its `/no-access`,
+  `/start`, session-reauthentication, first-site and organization-selection
+  routing, reuses the open stream and its announcement summary when the
+  identity and organization match, and starts its context read only after the
+  first frame. This supersedes the earlier decision to keep
+  context and overview concurrent (local context p95 37 ms against 253 ms for
+  the overview): hosted DEV traces put about 43 ms on each statement, so the
+  separate context request (three statements plus transaction round trips) and
+  bell count cost more than the one workspace statement added to the stream.
+- **Bounded reads** (`GET /payments`, `GET /members`, `GET /members/{id}`, `GET /membership-plans`, `GET /membership-plans/{id}`, `GET /membership-deadlines`, `GET /staff`, `GET /staff/{id}`, `GET /v1/me/context`) reuse the dashboard budget through
+  `boundedRead` in `src/database/read-budget.ts`. The controller starts one
+  monotonic 8-second budget with a 1-second cleanup reserve and passes it, with
+  a client-disconnect signal, through admission, acquisition, identity binding,
+  the credential gate, scope resolution and the business query: 2 seconds at
+  most to acquire, transaction-local statement and lock timeouts of at most 5
+  and 2 seconds, never past the reserve and never 0. A request already past its
+  useful budget acquires no slot. After the gate and immediately before the
+  business query (for the Owner, after staff-admin scope binding) the remaining
+  time is recomputed; a `SET LOCAL statement_timeout` is sent only when it is lower than the
+  timeout in force, so a healthy request adds no statement, and the budget is
+  checked again after that round trip, so no business SQL starts once the
+  budget is gone or the client has disconnected. In-flight SQL is bounded by the
+  statement timeout and settles before the connection is reused. Public errors
+  keep the existing mapping: a failure before the gate decision stays
+  `503 CREDENTIAL_STATUS_UNAVAILABLE` and later failures use the customer
+  database classification, which `GET /v1/me/context` now shares through
+  `CustomerDomainExceptionFilter`: a statement timeout (`57014` with the
+  statement-timeout message, never a user cancellation), lock timeout,
+  connect timeout or exhausted read budget returns
+  `503 SERVICE_UNAVAILABLE` with `Cache-Control: private, no-store` instead of
+  an unhandled 500. Every web caller uses the 10-second server API
+  timeout, so the API budget ends first. Writes, exports and renewal keep their
+  own policies; the pool size is unchanged.
 - **`POST /v1/me/password-change/resume`** takes `{}` and returns
   `201 { changed: true }`. Verifies the provider receipt for the principal,
   matches generation/operation/mutation against the Owner or staff anchor, and

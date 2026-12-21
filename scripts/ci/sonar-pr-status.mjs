@@ -9,9 +9,8 @@ import { pathToFileURL } from 'node:url';
 export const SONAR_ORG = 'trackgym101';
 export const SONAR_PROJECT_KEY = 'trackgym101_gymsas';
 export const SONAR_SERVER = 'https://sonarcloud.io';
-export const GITLAB_PROJECT_PATH = 'trackgym101/gymsas';
-export const GITLAB_PROJECT_ID = 86933795;
-const GITLAB_API = 'https://gitlab.com/api/v4';
+export const GITHUB_REPOSITORY = 'gymtracksaas/gymsas';
+const GITHUB_API = 'https://api.github.com';
 const PAGE_SIZE = 500;
 const REQUEST_TIMEOUT_MS = 30000;
 export const UNVERIFIED = 'UNVERIFIED';
@@ -103,26 +102,27 @@ export function summarizeIssues(payload, projectKey = SONAR_PROJECT_KEY) {
 function isSha(value) { return typeof value === 'string' && /^[a-f0-9]{40}$/i.test(value); }
 
 function readLocalMrRef(iid, runner = spawnSync) {
-  const ref = `refs/remotes/origin/merge-requests/${iid}/head`;
+  const ref = `refs/pull/${iid}/head`;
   const result = runner('git', ['rev-parse', '--verify', '--quiet', ref], { encoding: 'utf8', timeout: 5000, shell: false });
   const sha = result?.status === 0 ? String(result.stdout ?? '').trim() : '';
   return isSha(sha) ? { sha: sha.toLowerCase(), verified: false, source: 'local ref (provisional; may be stale)' } : { sha: null, verified: false, source: 'unavailable' };
 }
 
-async function getGitLabHead(iid, env, fetchImpl) {
-  const token = env.GITLAB_API_TOKEN || env.GITLAB_TOKEN;
-  if (!token) return null;
+async function getGitHubHead(iid, env, fetchImpl) {
+  const token = env.GITHUB_TOKEN || env.GH_TOKEN;
+  const headers = { accept: 'application/vnd.github+json' };
+  if (token) headers.authorization = `Bearer ${token}`;
   try {
-    const url = `${(env.GITLAB_API_URL || GITLAB_API).replace(/\/+$/, '')}/projects/${encodeURIComponent(GITLAB_PROJECT_PATH)}/merge_requests/${iid}`;
-    const response = await fetchImpl(url, { headers: { 'PRIVATE-TOKEN': token, accept: 'application/json' }, signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS) });
+    const url = `${(env.GITHUB_API_URL || GITHUB_API).replace(/\/+$/, '')}/repos/${GITHUB_REPOSITORY}/pulls/${iid}`;
+    const response = await fetchImpl(url, { headers, signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS) });
     if (!response.ok) return null;
     const body = await response.json();
-    const inScope = Number(body?.iid) === iid
-      && Number(body?.target_project_id) === GITLAB_PROJECT_ID
-      && body?.state === 'opened'
-      && typeof body?.target_branch === 'string';
-    return isSha(body?.sha) && inScope
-      ? { sha: body.sha.toLowerCase(), verified: true, source: `GitLab current open MR API (target ${body.target_branch})` }
+    const inScope = Number(body?.number) === iid
+      && body?.base?.repo?.full_name === GITHUB_REPOSITORY
+      && body?.state === 'open'
+      && typeof body?.base?.ref === 'string';
+    return isSha(body?.head?.sha) && inScope
+      ? { sha: body.head.sha.toLowerCase(), verified: true, source: `GitHub current open pull request API (base ${body.base.ref})` }
       : null;
   } catch { return null; }
 }
@@ -179,7 +179,7 @@ export function buildReport({ iid, credential, head, pullRequest, findings, issu
   let limitation;
   if (!head?.verified) {
     scopeStatus = UNVERIFIED;
-    limitation = 'GitLab current MR head could not be verified; local refs are provisional';
+    limitation = 'GitHub current pull request head could not be verified; local refs are provisional';
   } else if (!pullRequest) {
     scopeStatus = 'MISSING';
     limitation = 'SonarQube Cloud has no pull-request analysis record for this MR';
@@ -188,7 +188,7 @@ export function buildReport({ iid, credential, head, pullRequest, findings, issu
     limitation = 'SonarQube pull-request record omitted commit.sha, so its revision cannot be verified';
   } else if (!sameRevision) {
     scopeStatus = 'STALE';
-    limitation = `SonarQube MR analysis is for ${pullRequest.commit.sha}, while GitLab reports ${head.sha}`;
+    limitation = `SonarQube MR analysis is for ${pullRequest.commit.sha}, while GitHub reports ${head.sha}`;
   } else {
     scopeStatus = 'VERIFIED';
     limitation = null;
@@ -230,7 +230,7 @@ export function formatReport(report) {
   const lines = [
     `SonarQube Cloud diagnostics — MR !${report.mergeRequestIid}`,
     `  organization/project  ${report.organization}/${report.projectKey}`,
-    `  current GitLab head    ${report.currentHead.sha ?? UNVERIFIED} (${report.currentHead.verified ? 'verified' : report.currentHead.source})`,
+    `  current GitHub head    ${report.currentHead.sha ?? UNVERIFIED} (${report.currentHead.verified ? 'verified' : report.currentHead.source})`,
     `  analysis               ${report.analysis.status}${report.analysis.revision ? ` — ${report.analysis.revision}` : ''}${report.analysis.date ? ` at ${report.analysis.date}` : ''}`,
     `  analysis scope         ${report.analysis.scope}`,
     `  quality gate           ${report.qualityGate.status} (${report.qualityGate.scope})`,
@@ -258,7 +258,7 @@ export async function runDiagnostic(iid, deps = {}) {
   const fetchImpl = deps.fetchImpl ?? globalThis.fetch;
   const fileValues = deps.fileValues ?? readCredentialFile(deps.repoRoot ?? process.cwd());
   const credential = resolveSonarCredential(env, fileValues);
-  const secrets = [credential.token, env.GITLAB_API_TOKEN, env.GITLAB_TOKEN];
+  const secrets = [credential.token, env.GITHUB_TOKEN, env.GH_TOKEN];
   if (!credential.token) {
     return { exitCode: 2, output: `SonarQube Cloud diagnostics — MR !${iid}\n  error  missing authentication: set SONARQUBE_CLI_TOKEN or SONARQUBE_TOKEN, or use ignored .config/sonar/sonarqube.env` };
   }
@@ -270,7 +270,7 @@ export async function runDiagnostic(iid, deps = {}) {
   let remoteHead = null;
   let pullPayload = null;
   const [headResult, pullResult] = await Promise.allSettled([
-    getGitLabHead(iid, env, fetchImpl),
+    getGitHubHead(iid, env, fetchImpl),
     sonarGet(pullRequestsUrl(), credential.token, fetchImpl),
   ]);
   if (headResult.status === 'fulfilled') remoteHead = headResult.value;

@@ -6,17 +6,28 @@ import {
   useCallback,
   useContext,
   useEffect,
+  useLayoutEffect,
   useMemo,
   useRef,
+  useSyncExternalStore,
   useState,
   type ReactNode,
 } from "react";
-import { usePathname, useSearchParams } from "next/navigation";
+import { usePathname, useRouter, useSearchParams } from "next/navigation";
+
+import { closeAnnouncementRealtime } from "@/lib/announcements/realtime";
+import { currentSessionRevision, observeSessionRevision, STALE_ATTRIBUTE } from "@/lib/auth/session-revision";
+import { accessCheckOutcome, decideResume, WORKSPACE_RESUMED_EVENT, type AccessCheckResult } from "@/lib/auth/workspace-resume";
+import { checkWorkspaceAccess } from "./check-workspace-access";
+import { ViewDataProvider } from "@/lib/view-data/view-data-context";
+import { claimDashboardHistoryRefresh, resetDashboardDataChanges } from "@/lib/view-data/route-freshness";
+import { createViewDataStore, type ViewDataScope } from "@/lib/view-data/view-data-store";
 
 import { staffRoleLabel } from "@/lib/ui/presentation";
 import { DashboardFrame } from "./dashboard-frame";
 import {
   matchesWorkspaceSelection,
+  receivedAnnouncementSummary,
   sameWorkspaceProjection,
   type WorkspaceProjection,
 } from "./dashboard-navigation-model";
@@ -49,12 +60,346 @@ const WorkspaceContext = createContext<WorkspaceRegistration | null>(null);
 
 const EMPTY_NAVIGATION: DashboardNavigation = { groups: [], utilities: [] };
 
+
+function subscribeToSessionRevision(onChange: () => void) {
+  return observeSessionRevision(onChange);
+}
+
+function unverifiedServerRevision(): undefined {
+  return undefined;
+}
+
+function SessionStaleGate({
+  renderedRevision,
+  registered,
+  contentGeneration,
+  access,
+  onProtectedStateLost,
+  children,
+}: {
+  renderedRevision: string | null;
+  registered: boolean;
+  contentGeneration: number;
+  access: Pick<WorkspaceProjection, "organizationId" | "accessFingerprint" | "sessionRevision"> | null;
+  onProtectedStateLost: () => void;
+  children: ReactNode;
+}) {
+  const router = useRouter();
+  const cookieRevision = useSyncExternalStore(
+    subscribeToSessionRevision,
+    currentSessionRevision,
+    () => renderedRevision,
+  );
+  const stale = registered && cookieRevision !== renderedRevision;
+  const renderedRevisionRef = useRef(renderedRevision);
+  const requested = useRef<string | null | undefined>(undefined);
+  const retriedOnline = useRef<string | null | undefined>(undefined);
+  const [returnPending, setReturnPending] = useState(false);
+  const [offline, setOffline] = useState(false);
+  const pendingReload = useRef(false);
+  const reloadStarted = useRef(false);
+  const hiddenSince = useRef<number | null>(null);
+  const retryReturn = useRef<(() => void) | null>(null);
+  const accessRef = useRef(access);
+  const checkPending = useRef(false);
+  const checkInFlight = useRef(false);
+  const checkGeneration = useRef(0);
+  const resumeAfterUnmask = useRef(false);
+  const leaving = useRef(false);
+  const masked = stale || returnPending;
+
+  useLayoutEffect(() => {
+    renderedRevisionRef.current = renderedRevision;
+  }, [renderedRevision]);
+
+  useLayoutEffect(() => {
+    if (accessRef.current?.accessFingerprint !== access?.accessFingerprint
+      || accessRef.current?.organizationId !== access?.organizationId) checkGeneration.current++;
+    accessRef.current = access;
+  }, [access]);
+
+  useEffect(() => {
+    if (!stale) {
+      requested.current = undefined;
+      retriedOnline.current = undefined;
+      return;
+    }
+    onProtectedStateLost();
+    if (!navigator.onLine || leaving.current) return;
+    if (requested.current === cookieRevision) return;
+    requested.current = cookieRevision;
+    router.refresh();
+  }, [stale, cookieRevision, router, onProtectedStateLost]);
+
+  useEffect(() => {
+    function onSubmit(event: SubmitEvent) {
+      const form = event.target;
+      if (!event.defaultPrevented && form instanceof HTMLFormElement && form.getAttribute("action") === "/logout") {
+        leaving.current = true;
+        closeAnnouncementRealtime();
+        resetDashboardDataChanges();
+      }
+    }
+    function onPageShow() {
+      leaving.current = false;
+    }
+    document.addEventListener("submit", onSubmit);
+    window.addEventListener("pageshow", onPageShow);
+    return () => {
+      document.removeEventListener("submit", onSubmit);
+      window.removeEventListener("pageshow", onPageShow);
+    };
+  }, []);
+
+  useEffect(() => {
+    let pending: number | undefined;
+    function onPopState() {
+      const pathname = window.location.pathname;
+      if (
+        (pathname === "/dashboard" || pathname.startsWith("/dashboard/")) &&
+        claimDashboardHistoryRefresh({
+          pathname,
+          search: window.location.search,
+          organizationId: accessRef.current?.organizationId ?? null,
+          sessionRevision: renderedRevisionRef.current,
+        })
+      ) {
+        window.clearTimeout(pending);
+        pending = window.setTimeout(() => router.refresh(), 0);
+      }
+    }
+    window.addEventListener("popstate", onPopState);
+    return () => {
+      window.clearTimeout(pending);
+      window.removeEventListener("popstate", onPopState);
+    };
+  }, [router]);
+
+  useEffect(() => {
+    if (!stale) return;
+    function onOnline() {
+      if (currentSessionRevision() !== cookieRevision || retriedOnline.current === cookieRevision) return;
+      retriedOnline.current = cookieRevision;
+      router.refresh();
+    }
+    window.addEventListener("online", onOnline);
+    return () => window.removeEventListener("online", onOnline);
+  }, [stale, cookieRevision, router]);
+
+  useLayoutEffect(() => {
+    if (!registered) return;
+    const root = document.documentElement;
+
+    function maskForReload() {
+      onProtectedStateLost();
+      resumeAfterUnmask.current = false;
+      root.setAttribute(STALE_ATTRIBUTE, "true");
+      pendingReload.current = true;
+      setReturnPending(true);
+    }
+    function reloadFresh(manual = false) {
+      checkGeneration.current++;
+      checkPending.current = false;
+      maskForReload();
+      if (!navigator.onLine) {
+        setOffline(true);
+        return;
+      }
+      setOffline(false);
+      if (reloadStarted.current && !manual) return;
+      reloadStarted.current = true;
+      window.location.reload();
+    }
+    function maskForCheck() {
+      resumeAfterUnmask.current = false;
+      root.setAttribute(STALE_ATTRIBUTE, "true");
+      checkPending.current = true;
+      setReturnPending(true);
+    }
+    function currentAccess() {
+      const current = accessRef.current;
+      return current && current.sessionRevision === renderedRevisionRef.current ? current : null;
+    }
+    async function checkAccess() {
+      const expected = currentAccess();
+      if (!expected?.accessFingerprint) {
+        reloadFresh();
+        return;
+      }
+      maskForCheck();
+      if (!navigator.onLine) {
+        setOffline(true);
+        return;
+      }
+      setOffline(false);
+      if (checkInFlight.current) return;
+      checkInFlight.current = true;
+      const generation = ++checkGeneration.current;
+      const revision = renderedRevisionRef.current;
+      let result: AccessCheckResult;
+      try {
+        result = await checkWorkspaceAccess(expected.organizationId, revision);
+      } catch {
+        result = { kind: "unavailable" };
+      } finally {
+        checkInFlight.current = false;
+      }
+      if (pendingReload.current) return;
+      if (generation !== checkGeneration.current) {
+        if (checkPending.current && retryReturn.current) void checkAccess();
+        return;
+      }
+      const sameRevision = currentSessionRevision() === revision && renderedRevisionRef.current === revision;
+      const outcome = accessCheckOutcome(
+        result,
+        { organizationId: expected.organizationId, accessFingerprint: expected.accessFingerprint },
+        sameRevision,
+      );
+      if (outcome === "retry") {
+        setOffline(!navigator.onLine);
+        return;
+      }
+      if (outcome === "reset" || document.visibilityState === "hidden") {
+        if (outcome === "reset") reloadFresh();
+        return;
+      }
+      checkPending.current = false;
+      setOffline(false);
+      resumeAfterUnmask.current = true;
+      setReturnPending(false);
+    }
+    function onVisibility() {
+      if (document.visibilityState === "hidden") {
+        hiddenSince.current ??= Date.now();
+        return;
+      }
+      const hiddenMs = hiddenSince.current === null ? 0 : Date.now() - hiddenSince.current;
+      hiddenSince.current = null;
+      const action = decideResume({
+        sameRevision: currentSessionRevision() === renderedRevisionRef.current,
+        reloadPending: pendingReload.current,
+        checkPending: checkPending.current,
+        hiddenMs,
+        accessFingerprint: currentAccess()?.accessFingerprint,
+      });
+      if (action === "reset") reloadFresh();
+      else if (action === "check") void checkAccess();
+    }
+    function onPageHide() {
+      maskForReload();
+    }
+    function onPageShow(event: PageTransitionEvent) {
+      if (event.persisted) reloadFresh();
+    }
+    function onPopState() {
+      const pathname = window.location.pathname;
+      if (
+        (pathname === "/dashboard" || pathname.startsWith("/dashboard/")) &&
+        (pendingReload.current || checkPending.current || currentSessionRevision() !== renderedRevisionRef.current)
+      ) {
+        reloadFresh();
+      }
+    }
+    function onOnline() {
+      if (document.visibilityState === "hidden") return;
+      if (pendingReload.current) reloadFresh();
+      else if (checkPending.current) void checkAccess();
+    }
+
+    retryReturn.current = () => {
+      if (!pendingReload.current && checkPending.current) void checkAccess();
+      else reloadFresh(true);
+    };
+    window.addEventListener("pagehide", onPageHide);
+    window.addEventListener("pageshow", onPageShow);
+    window.addEventListener("popstate", onPopState);
+    window.addEventListener("online", onOnline);
+    document.addEventListener("visibilitychange", onVisibility);
+    if (document.visibilityState === "hidden") hiddenSince.current ??= Date.now();
+    return () => {
+      retryReturn.current = null;
+      checkGeneration.current++;
+      window.removeEventListener("pagehide", onPageHide);
+      window.removeEventListener("pageshow", onPageShow);
+      window.removeEventListener("popstate", onPopState);
+      window.removeEventListener("online", onOnline);
+      document.removeEventListener("visibilitychange", onVisibility);
+    };
+  }, [registered, onProtectedStateLost]);
+
+  useLayoutEffect(() => {
+    const root = document.documentElement;
+    if (masked || pendingReload.current) {
+      root.setAttribute(STALE_ATTRIBUTE, "true");
+      return;
+    }
+    root.removeAttribute(STALE_ATTRIBUTE);
+    if (resumeAfterUnmask.current) {
+      resumeAfterUnmask.current = false;
+      window.dispatchEvent(new Event(WORKSPACE_RESUMED_EVENT));
+    }
+  }, [masked]);
+
+  useLayoutEffect(() => () => document.documentElement.removeAttribute(STALE_ATTRIBUTE), []);
+
+  return (
+    <>
+      {masked ? (
+        <div className="flex flex-wrap items-center gap-3 p-6 text-sm text-muted-foreground">
+          <p role="status">
+            {offline ? "Hors connexion. Reconnectez-vous pour vérifier la session." : "Vérification de la session…"}
+          </p>
+          <button type="button" className="underline" onClick={() => retryReturn.current?.()}>
+            Réessayer
+          </button>
+        </div>
+      ) : null}
+      <div
+        key={contentGeneration}
+        data-gymtrack-protected-content
+        style={masked ? { display: "none" } : undefined}
+      >
+        {children}
+      </div>
+    </>
+  );
+}
+
 export function DashboardShellProvider({ children }: { children: ReactNode }) {
   const [projection, setProjection] = useState<WorkspaceProjection | null>(null);
   const currentToken = useRef<symbol | null>(null);
+  const [renderedRevision, setRenderedRevision] = useState<string | null>(null);
+  const [registered, setRegistered] = useState(false);
+  const [contentGeneration, setContentGeneration] = useState(0);
+  const lastRenderedRevision = useRef<string | null | undefined>(undefined);
+  const [viewData] = useState(createViewDataStore);
+  const viewDataFingerprint = projection?.accessFingerprint;
+  const viewDataOrganization = projection?.organizationId;
+  const viewDataRevision = projection?.sessionRevision ?? null;
+  const viewDataScope = useMemo<ViewDataScope | null>(() => viewDataFingerprint && viewDataOrganization
+    ? { sessionRevision: viewDataRevision, organizationId: viewDataOrganization.toLowerCase(), accessFingerprint: viewDataFingerprint }
+    : null, [viewDataFingerprint, viewDataOrganization, viewDataRevision]);
+  const resetProtectedState = useCallback(() => {
+    viewData.reset();
+    closeAnnouncementRealtime();
+    resetDashboardDataChanges();
+  }, [viewData]);
+  const resetViewData = useCallback(() => viewData.reset(), [viewData]);
+  useLayoutEffect(() => {
+    resetViewData();
+  }, [resetViewData, viewDataScope]);
 
   const register = useCallback((next: WorkspaceProjection, token: symbol) => {
     currentToken.current = token;
+    const revision = next.sessionRevision ?? null;
+    if (lastRenderedRevision.current !== undefined && lastRenderedRevision.current !== revision) {
+      closeAnnouncementRealtime();
+      resetDashboardDataChanges();
+      setContentGeneration(value => value + 1);
+    }
+    lastRenderedRevision.current = revision;
+    setRenderedRevision(revision);
+    setRegistered(true);
     setProjection(previous => sameWorkspaceProjection(previous, next) ? previous : next);
   }, []);
 
@@ -79,23 +424,27 @@ export function DashboardShellProvider({ children }: { children: ReactNode }) {
   return (
     <WorkspaceContext.Provider value={contextValue}>
       <div className="min-h-screen bg-background text-foreground">
-        <div className="lg:flex">
-          <WorkspaceFrameScope projection={projection} />
-          <div className="min-w-0 flex-1">{children}</div>
-        </div>
+        <ViewDataProvider store={viewData} scope={viewDataScope}>
+          <SessionStaleGate renderedRevision={renderedRevision} registered={registered} contentGeneration={contentGeneration} access={projection} onProtectedStateLost={resetProtectedState}>
+            <div className="lg:flex">
+              <WorkspaceFrameScope projection={projection}>{children}</WorkspaceFrameScope>
+            </div>
+          </SessionStaleGate>
+        </ViewDataProvider>
       </div>
     </WorkspaceContext.Provider>
   );
 }
 
-function WorkspaceFrameScope({ projection }: { projection: WorkspaceProjection | null }) {
+function WorkspaceFrameScope({ projection, children }: { projection: WorkspaceProjection | null; children: ReactNode }) {
   const searchParams = useSearchParams();
   const verified = projection !== null && matchesWorkspaceSelection(projection, searchParams);
-  return <WorkspaceFrame projection={verified ? projection : null} />;
+  return <WorkspaceFrame projection={verified ? projection : null}>{children}</WorkspaceFrame>;
 }
 
-const WorkspaceFrame = memo(function WorkspaceFrame({ projection }: { projection: WorkspaceProjection | null }) {
-  const activeKey = activeKeyFor(usePathname());
+const WorkspaceFrame = memo(function WorkspaceFrame({ projection, children }: { projection: WorkspaceProjection | null; children: ReactNode }) {
+  const pathname = usePathname();
+  const activeKey = activeKeyFor(pathname);
   const navigation = useMemo(() => projection
     ? withOrganizationSwitch(
         dashboardNavigation({
@@ -109,13 +458,15 @@ const WorkspaceFrame = memo(function WorkspaceFrame({ projection }: { projection
 
   return (
     <DashboardFrame
+      home={pathname === "/dashboard"}
+      notifications={projection && (projection.role === "owner" || projection.role === "manager") ? projection : null}
       activeKey={activeKey}
       navigation={navigation}
       neutral={projection === null}
       organizationName={projection?.organizationName ?? ""}
       roleLabel={projection ? staffRoleLabel(projection.role, projection.customRoleName) : ""}
       signedInEmail={projection?.signedInEmail ?? null}
-    />
+    >{children}</DashboardFrame>
   );
 });
 
@@ -148,6 +499,7 @@ function activeKeyFor(pathname: string): DashboardNavKey {
   if (pathname.startsWith("/dashboard/payments")) return "payments";
   if (pathname.startsWith("/dashboard/sites")) return "sites";
   if (pathname.startsWith("/dashboard/staff")) return "staff";
+  if (pathname.startsWith("/dashboard/announcements")) return "announcements";
   if (pathname.startsWith("/dashboard/roles")) return "roles";
   return "dashboard";
 }
@@ -158,6 +510,8 @@ function activeKeyFor(pathname: string): DashboardNavKey {
  * a newer page's context during an interrupted or superseded navigation.
  */
 export function WorkspaceScope({
+  accessFingerprint,
+  announcementSummary,
   children,
   customRoleName,
   organizationCount,
@@ -167,10 +521,17 @@ export function WorkspaceScope({
   showSwitchOrganization,
   signedInEmail,
   sessionRevision,
+  siteScope,
 }: WorkspaceProjection & { children: ReactNode; sessionRevision: string | null }) {
   const registration = useContext(WorkspaceContext);
+  const browserRevision = useSyncExternalStore(
+    subscribeToSessionRevision,
+    currentSessionRevision,
+    unverifiedServerRevision,
+  );
+  const verified = browserRevision !== undefined && browserRevision === sessionRevision;
 
-  useEffect(() => {
+  useLayoutEffect(() => {
     if (!registration) return;
     const token = Symbol("workspace-scope");
     registration.register(
@@ -179,15 +540,21 @@ export function WorkspaceScope({
         organizationName,
         role,
         customRoleName,
+        sessionRevision,
+        siteScope,
         signedInEmail,
         organizationCount,
         showSwitchOrganization,
+        announcementSummary: receivedAnnouncementSummary(announcementSummary, Date.now()),
+        accessFingerprint,
       },
       token,
     );
     return () => registration.unregister(token);
   }, [
     registration,
+    sessionRevision,
+    siteScope,
     organizationId,
     organizationName,
     role,
@@ -195,9 +562,16 @@ export function WorkspaceScope({
     signedInEmail,
     organizationCount,
     showSwitchOrganization,
+    announcementSummary,
+    accessFingerprint,
   ]);
 
-  return <><TelemetryScreen context={`${organizationId}:${signedInEmail ?? ""}`} sessionRevision={sessionRevision} />{children}</>;
+  return (
+    <div data-gymtrack-protected-content hidden={!verified} style={{ display: verified ? "contents" : "none" }}>
+      {verified ? <TelemetryScreen context={`${organizationId}:${signedInEmail ?? ""}`} sessionRevision={sessionRevision} /> : null}
+      {browserRevision === undefined || verified ? children : null}
+    </div>
+  );
 }
 
 /** Clears a projection for a verified failure view with no success bridge. */

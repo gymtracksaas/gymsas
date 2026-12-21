@@ -18,9 +18,8 @@
  * stays in the model as the vocabulary of record, not as rendered-only text.
  */
 
+import Link from "next/link";
 import { usePathname } from "next/navigation";
-
-import { IntentPrefetchLink } from "@/components/intent-prefetch-link";
 
 import { ADMIN_SECTION_DESTINATIONS, resolveActiveAdminDestination } from "./admin-shell-model";
 
@@ -53,15 +52,15 @@ export function AdminNavigation() {
           const isCurrent = active !== null && active.id === destination.id;
           return (
             <li key={destination.id} className="shrink-0 lg:shrink">
-              <IntentPrefetchLink
+              <Link
                 href={destination.href}
-                current={isCurrent}
+                prefetch={false}
                 aria-current={isCurrent ? active.ariaCurrent : undefined}
                 className={itemClass(isCurrent)}
               >
                 {destination.label}
                 {isCurrent ? <span className="sr-only"> (current page)</span> : null}
-              </IntentPrefetchLink>
+              </Link>
             </li>
           );
         })}

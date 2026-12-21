@@ -13,8 +13,15 @@ import { selectedOrganization } from "@/app/dashboard/_lib/selected-organization
 import { membershipRefusalMessage } from "../refusal-message";
 import { workspaceHref } from "../navigation";
 import { MEMBERSHIP_LINK } from "../_components/membership-list";
+import { formatSiteDate } from "@/lib/format";
+import { CheckoutWorkspace } from "../../deadlines/checkout-workspace";
+import { checkoutCapabilities } from "../../deadlines/checkout-capabilities";
+import { PeriodCashButton } from "../../deadlines/checkout-triggers";
+import { canCollectCash, canReadCashReceipts, membershipPeriodsPage, paymentLabels } from "../../deadlines/contracts";
 
 export const dynamic = "force-dynamic";
+
+const PERIOD_LIMIT = 12;
 
 export default async function MembershipDetailPage({ params, searchParams }: { params: Promise<{ membershipId: string }>; searchParams: Promise<{ organization?: string | string[] }> }) {
   const [{ membershipId }, query] = await Promise.all([params, searchParams]);
@@ -23,6 +30,12 @@ export default async function MembershipDetailPage({ params, searchParams }: { p
   if ("failure" in selected) return <MembershipFailure failure={selected.failure} />;
   const organizationId = selected.organizationId;
   if (typeof organizationId !== "string" || !validUuid(organizationId) || !validUuid(membershipId)) return <MembershipFailure failure="validation" />;
+  const periodsRead = request({
+    path: `/membership-periods?membershipId=${encodeURIComponent(membershipId)}&limit=${PERIOD_LIMIT}`,
+    organizationId,
+    validateResponse: membershipPeriodsPage(membershipId),
+    authorizeOrganization: organization => canCollectCash(organization) || canReadCashReceipts(organization),
+  }).catch(() => null);
   const membershipResult = await request({ path: `/memberships/${membershipId}?include=relations`, organizationId, validateResponse: validateMembershipDetailRead });
   if (!membershipResult.ok) {
     return <MembershipFailure failure={membershipResult.failure} message={await membershipRefusalMessage(membershipResult.failure, organizationId, "read", {}, request)} />;
@@ -48,6 +61,14 @@ export default async function MembershipDetailPage({ params, searchParams }: { p
   const site = membershipResult.organization.sites.find((item) => item.id.toLowerCase() === membership.siteId.toLowerCase());
   const canWrite = canUpdateMembershipAtSite(membershipResult.organization, membership.siteId);
   const listHref = `/dashboard/memberships?organization=${encodeURIComponent(membershipResult.organizationId)}`;
+  const periodsResult = await periodsRead;
+  const periods = periodsResult?.ok && periodsResult.organizationId === membershipResult.organizationId ? periodsResult.data : null;
+  const cashTarget = {
+    membershipId: membership.id,
+    name: memberResult.ok ? `${memberResult.data.firstName} ${memberResult.data.lastName}` : "",
+    memberNumber: "",
+    site: site?.name ?? "",
+  };
 
   return <WorkspaceShell
     organization={membershipResult.organization}
@@ -75,6 +96,26 @@ export default async function MembershipDetailPage({ params, searchParams }: { p
         <Link className="inline-flex min-h-11 items-center rounded-lg border border-border px-4 no-underline font-medium transition-colors hover:bg-muted/50 focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-background focus-visible:outline-none" href={listHref} prefetch={false}>Back to memberships</Link>
       </div>
     </Card>
+
+    {periods ? (
+      <CheckoutWorkspace capabilities={checkoutCapabilities(membershipResult.organization)} key={membershipResult.organizationId}>
+        <section aria-labelledby="membership-periods-heading" lang="fr-MA" className="flex max-w-3xl flex-col gap-3">
+          <h2 className="text-base font-semibold" id="membership-periods-heading">Règlements</h2>
+          {periods.length ? (
+            <ul className="flex flex-col gap-2">
+              {periods.map(period => (
+                <li key={period.id} className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-border bg-card px-4 py-3">
+                  <span className="text-sm">
+                    Échéance <time dateTime={period.dueDate}>{formatSiteDate(period.dueDate)}</time> · {paymentLabels[period.paymentState]}
+                  </span>
+                  <PeriodCashButton paymentState={period.paymentState} target={{ ...cashTarget, periodId: period.id }} />
+                </li>
+              ))}
+            </ul>
+          ) : <p className="text-sm text-muted-foreground">Aucune période de règlement pour cet abonnement.</p>}
+        </section>
+      </CheckoutWorkspace>
+    ) : null}
   </WorkspaceShell>;
 }
 

@@ -5,6 +5,7 @@ import {
   CreditCard,
   IdCard,
   LayoutDashboard,
+  Megaphone,
   ShieldCheck,
   UserRound,
   Users,
@@ -32,6 +33,7 @@ const NAV_ICONS: Record<DashboardNavKey, LucideIcon> = {
   payments: Banknote,
   sites: Building2,
   staff: UserRound,
+  announcements: Megaphone,
   roles: ShieldCheck,
   "switch-organization": Building2,
 };

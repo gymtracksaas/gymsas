@@ -14,7 +14,7 @@ import { bashPath } from './bash-path.mjs';
 
 const root = new URL('../../', import.meta.url);
 const script = readFileSync(new URL('./migrate.sh', import.meta.url), 'utf8').replace(/\r\n/g, '\n');
-const pipeline = readFileSync(new URL('../../.gitlab-ci.yml', import.meta.url), 'utf8').replace(/\r\n/g, '\n');
+const pipeline = readFileSync(new URL('../../.github/workflows/ci.yml', import.meta.url), 'utf8').replace(/\r\n/g, '\n');
 const url = 'postgresql://postgres.hlycqcypnlycidpgkkyb:synthetic-password@aws-1-eu-west-1.pooler.supabase.com:5432/postgres';
 const registry = { dev: { verified: true, projectRef: 'hlycqcypnlycidpgkkyb', apiUrl: 'https://hlycqcypnlycidpgkkyb.supabase.co' } };
 const context = { CI: 'true', CI_PIPELINE_SOURCE: 'push', CI_COMMIT_BRANCH: 'develop', CI_COMMIT_REF_PROTECTED: 'true', CI_JOB_NAME: 'migrate_dev', MIGRATION_DATABASE_URL: url };
@@ -91,9 +91,10 @@ test('a stale initial develop head blocks entry into the application runner', ()
 
 test('CI exposes no DEV migration job and keeps local guards intact', () => {
   assert.doesNotMatch(pipeline, /migrate_dev:|deliver_dev:|deliver_prod:|prepare_prod:/);
-  const circle = readFileSync(new URL('../../.circleci/config.yml', import.meta.url), 'utf8');
-  assert.doesNotMatch(circle, /migrate\.sh apply|db:apply:dev/);
-  assert.match(circle, /manual-prod\.mjs --ci-apply/);
+  const release = readFileSync(new URL("../../.github/scripts/release.sh", import.meta.url), "utf8");
+  assert.doesNotMatch(pipeline + release, /migrate\.sh apply|db:apply:dev/);
+  assert.match(release, /manual-prod\.mjs --ci-apply/);
+  assert.match(release, /release-guards\.mjs assert-staged-smoke/);
   const cli = readFileSync(new URL('./run-cli.mjs', import.meta.url), 'utf8');
   assert.match(cli, /assertWriteContext\(target\)/);
   assert.doesNotMatch(cli, /CI_COMMIT_BRANCH === 'main'/);
@@ -151,6 +152,7 @@ const foundation = { ...before, history: [...before.history, { version: '2026092
 const after = { ...foundation, history: registeredHistory,
   policies: canonicalCatalog.policies, businessCatalog: canonicalCatalog.businessCatalog,
   adminSchema: true, adminCatalog: canonicalCatalog.adminCatalog,
+  realtimeAuthSchema: true, realtimeAuthCatalog: canonicalCatalog.realtimeAuthCatalog,
   businessTables: canonicalTables.map(name => ({ name, schema: 'app', owner: 'postgres', rls: true, force_rls: true })),
   runtimeRoles: [{ rolname: 'gymtrack_runtime', rolsuper: false, rolbypassrls: false, rolcreatedb: false, rolcreaterole: false, rolreplication: false, rolinherit: false }],
   migrationCreator: fixtureCreator,
@@ -197,6 +199,7 @@ test('the prior eight-migration catalog remains valid before the customer migrat
   const state = { ...after, history: after.history.slice(0, 8),
     policies: prior.policies, businessCatalog: prior.businessCatalog,
     adminCatalog: prior.adminCatalog,
+    realtimeAuthSchema: false, realtimeAuthCatalog: undefined,
     businessTables: after.businessTables.filter(row => businessTables.includes(row.name)),
     businessEffectiveGrants: after.businessEffectiveGrants.filter(row => businessTables.includes(row.name)),
     runtimePrivileges: prior.runtime.grants,
@@ -339,6 +342,11 @@ test('runtime catalog rejects role, grants, policy, RLS, Data API and integrity 
     { runtimePrivatePrivileges: after.runtimePrivatePrivileges.map(row => ({ ...row, delete: true })) },
     { runtimePrivateSchemaUsage: false }, { adminSchema: false },
     { adminCatalog: { ...after.adminCatalog, tables: [] } },
+    { realtimeAuthSchema: false },
+    { realtimeAuthCatalog: { ...after.realtimeAuthCatalog, tables: after.realtimeAuthCatalog.tables.map(t => ({ ...t, force_rls: false })) } },
+    { realtimeAuthCatalog: { ...after.realtimeAuthCatalog, policies: [] } },
+    { realtimeAuthCatalog: { ...after.realtimeAuthCatalog, publicGrants: [{ kind: 'table', name: 'announcement_channels', privilege_type: 'SELECT' }] } },
+    { realtimeAuthCatalog: { ...after.realtimeAuthCatalog, deniedTableAccess: after.realtimeAuthCatalog.deniedTableAccess.map(row => row.role === 'anon' ? { ...row, allowed: true } : row) } },
     { extraRuntimeGrants: [{}] }, { privateGrants: [{}] }, { dataApiExposure: [{}] },
     { dangerousBusinessGrants: [{}] },
     { broadBusinessGrants: [{}] }, { businessEffectiveGrants: [] },
@@ -386,6 +394,7 @@ test('the one-migration transitional Admin Lite state is accepted only before re
   const transitional = {
     ...after,
     history: after.history.slice(0, 4),
+    realtimeAuthSchema: false, realtimeAuthCatalog: undefined,
     businessTables: after.businessTables.filter(row => businessTables.includes(row.name)),
     businessEffectiveGrants: after.businessEffectiveGrants.filter(row => businessTables.includes(row.name)),
     policies: reconciliationCatalog.policies.filter(policy => policy.policyname.startsWith('context_')),

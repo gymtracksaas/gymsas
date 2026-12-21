@@ -234,6 +234,13 @@ paths:
         view=ledger requests the organization ledger and is Owner-only: any
         other role is refused with FORBIDDEN before a payment row is read,
         regardless of its payments.read grants.
+        A view=ledger request that also filters recordedByAuthUserId returns
+        selectedCollector in the same transaction so the Caisse page needs no
+        Staff list read to label the selection: the display name and role of
+        that person's membership in the selected organization (the same
+        membership the receipts' recordedBy reports, active first), or null
+        when the organization has no membership for them. It never carries an
+        email or membership ID, and it is omitted from every other request.
       parameters:
         - {in: query, name: limit, schema: {type: integer, minimum: 1, maximum: 100, default: 25}}
         - {in: query, name: offset, schema: {type: integer, minimum: 0, maximum: 100000, default: 0}}
@@ -244,6 +251,9 @@ paths:
         - {in: query, name: state, schema: {$ref: '#/components/schemas/State'}}
         - {in: query, name: dateFrom, schema: {type: string, format: date}}
         - {in: query, name: dateTo, schema: {type: string, format: date}}
+        - {in: query, name: afterId, description: 'Ledger only. Older than this payment. Requires offset zero and no beforeId.', schema: {type: string, format: uuid}}
+        - {in: query, name: beforeId, description: 'Ledger only. Immediately newer payments in descending order. Requires offset zero and no afterId.', schema: {type: string, format: uuid}}
+        - {in: query, name: reversal, description: 'Ledger only. Omit for all payments.', schema: {type: string, enum: [active, reversed]}}
         - {in: query, name: recordedByAuthUserId, schema: {type: string, format: uuid}}
         - {in: query, name: receivedFrom, schema: {type: string, format: date}}
         - {in: query, name: receivedTo, schema: {type: string, format: date}}
@@ -255,9 +265,7 @@ paths:
           content:
             application/json:
               schema:
-                allOf:
-                  - {$ref: '#/components/schemas/Page'}
-                  - {properties: {items: {type: array, items: {$ref: '#/components/schemas/Receipt'}}}}
+                $ref: '#/components/schemas/PaymentsPage'
         default: {$ref: '#/components/responses/Error'}
     post:
       operationId: collectCash
@@ -288,6 +296,47 @@ paths:
           headers: *cacheHeaders
           content: {application/json: {schema: {$ref: '#/components/schemas/Receipt'}}}
         default: {$ref: '#/components/responses/Error'}
+  /payments/ledger-stream:
+    parameters: [{$ref: '#/components/parameters/Organization'}]
+    get:
+      operationId: streamOwnerPaymentLedger
+      description: |
+        Owner-only ledger with the same filters, ordering and page shape as
+        the JSON route. Credential, role and site checks finish before emitting
+        the authorized workspace frame. The ledger frame follows in the same
+        scoped read, without a separate context request. The legacy selected
+        workspace header is ignored for this route. A truncated stream is not
+        an empty ledger page.
+      parameters:
+        - {in: query, name: limit, schema: {type: integer, minimum: 1, maximum: 100, default: 25}}
+        - {in: query, name: offset, schema: {type: integer, minimum: 0, maximum: 100000, default: 0}}
+        - {in: query, name: siteId, schema: {type: string, format: uuid}}
+        - {in: query, name: memberId, schema: {type: string, format: uuid}}
+        - {in: query, name: membershipId, schema: {type: string, format: uuid}}
+        - {in: query, name: periodId, schema: {type: string, format: uuid}}
+        - {in: query, name: state, schema: {$ref: '#/components/schemas/State'}}
+        - {in: query, name: dateFrom, schema: {type: string, format: date}}
+        - {in: query, name: dateTo, schema: {type: string, format: date}}
+        - {in: query, name: afterId, description: 'Ledger only. Older than this payment. Requires offset zero and no beforeId.', schema: {type: string, format: uuid}}
+        - {in: query, name: beforeId, description: 'Ledger only. Immediately newer payments in descending order. Requires offset zero and no afterId.', schema: {type: string, format: uuid}}
+        - {in: query, name: reversal, description: 'Ledger only. Omit for all payments.', schema: {type: string, enum: [active, reversed]}}
+        - {in: query, name: recordedByAuthUserId, schema: {type: string, format: uuid}}
+        - {in: query, name: receivedFrom, schema: {type: string, format: date}}
+        - {in: query, name: receivedTo, schema: {type: string, format: date}}
+        - {in: query, name: view, required: true, schema: {type: string, enum: [ledger]}}
+      responses:
+        '200':
+          description: Authorized workspace frame followed by ledger page frame.
+          headers:
+            Cache-Control:
+              schema: {type: string, example: 'private, no-store, no-transform'}
+          content:
+            application/x-ndjson:
+              schema: {type: string}
+              x-ndjson-line-schema:
+                $ref: '#/components/schemas/PaymentLedgerLine'
+        default: {$ref: '#/components/responses/Error'}
+
   /payments/summary:
     parameters: [{$ref: '#/components/parameters/Organization'}]
     get:
@@ -445,6 +494,31 @@ components:
                   code: {type: string, enum: [CASH_CODE_REQUIRED, CASH_CODE_INVALID, CASH_CODE_LOCKED, REAUTH_REQUIRED]}
                   message: {type: string}
   schemas:
+    PaymentsPage:
+      allOf:
+        - {$ref: '#/components/schemas/Page'}
+        - properties:
+            items: {type: array, items: {$ref: '#/components/schemas/Receipt'}}
+            selectedCollector:
+              type: [object, 'null']
+              additionalProperties: false
+              required: [authUserId, displayName, role]
+              properties:
+                authUserId: {type: string, format: uuid}
+                displayName: {type: [string, 'null']}
+                role: {type: [string, 'null'], enum: [owner, manager, null]}
+    PaymentLedgerLine:
+      oneOf:
+        - type: object
+          additionalProperties: false
+          required: [workspace]
+          properties:
+            workspace: {$ref: './customer-domain-api-contract.yaml#/components/schemas/SelectedWorkspace'}
+        - type: object
+          additionalProperties: false
+          required: [ledger]
+          properties:
+            ledger: {$ref: '#/components/schemas/PaymentsPage'}
     CashCode: {type: string, format: password, writeOnly: true, pattern: '^[0-9]{4}$'}
     CashSummary:
       type: object

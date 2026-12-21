@@ -10,8 +10,8 @@ export async function register() {
   if (process.env.NEXT_RUNTIME === "nodejs" || process.env.NEXT_RUNTIME === "edge") {
     try {
       const Sentry = await import("@sentry/nextjs");
-      const { sentryOptions } = await import("./lib/telemetry/sentry-options");
-      Sentry.init({ ...sentryOptions(), defaultIntegrations: false });
+      const { serverSentryOptions } = await import("./lib/telemetry/sentry-options");
+      Sentry.init(serverSentryOptions());
     } catch {}
   }
 }

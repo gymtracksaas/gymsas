@@ -8,9 +8,9 @@ Gymtrack helps Moroccan gym operators manage organizations, sites and gym member
 - **Platform administrator:** separate platform capability for narrowly defined provisioning and audit operations; no implicit customer-business access.
 - **Organization:** tenant boundary; a site belongs to exactly one organization.
 - **Site:** an Owner can consult and edit sites in their own organization and create sites until the organization has two, including the first site added during onboarding. A Platform Admin can add more through the provisioning workspace. See [Owner site management](docs/api-notes.md#owner-site-management).
-- **Demo request:** a public, unauthenticated application for review submitted through "Demander une démo". It is a private pending record, not an Auth user, organization, staff membership, role grant or scheduled appointment. Platform Admin review/rejection is GYM-77; approval/provisioning is GYM-78.
+- **Demo request:** a public, unauthenticated application for review submitted through "Demander une démo". It is a private pending record, not an Auth user, organization, staff membership, role grant or scheduled appointment. A Platform Admin reviews, rejects or approves it; approval leads to provisioning.
 - **Owner / manager:** organization staff roles conveyed by a live staff membership. A manager's site assignments can be revoked. Revoked staff have no business access.
-- **Custom staff role (GYM-81):** an organization-defined role that stores explicit catalogue permission keys. Exactly one role governs a staff membership and site assignments stay separate; `owner` and `platform_admin` are not selectable roles and staff/role administration is never grantable. An Owner can create, list and inspect role definitions (GYM-82), and preview/confirm edits to an assigned role and reassign staff (GYM-84): these are implemented operations that change stored definitions and memberships only. Enforcement is deny-by-default and **disabled until an environment explicitly activates the exact actions through `RBAC_CUSTOM_ROLE_ACTIONS`**, so custom staff have no business access in a deployment that has not done so. A stored grant, a role assignment or a route binding in `apps/api/src/authorization/implemented-actions.ts` never activates rollout; that file lists the actions implemented routes bind today (Member, Plan-read, Membership and financial bindings include the merged GYM-92–93 work).
+- **Custom staff role:** an organization-defined role that stores explicit catalogue permission keys. Exactly one role governs a staff membership and site assignments stay separate; `owner` and `platform_admin` are not selectable roles and staff/role administration is never grantable. An Owner can create, list and inspect role definitions, and preview/confirm edits to an assigned role and reassign staff: these are implemented operations that change stored definitions and memberships only. Enforcement is deny-by-default and **disabled until an environment explicitly activates the exact actions through `RBAC_CUSTOM_ROLE_ACTIONS`**, so custom staff have no business access in a deployment that has not done so. A stored grant, a role assignment or a route binding in `apps/api/src/authorization/implemented-actions.ts` never activates rollout; that file lists the actions implemented routes bind today (Member, Membership, Plan-read and financial bindings).
 - **Member:** product term for a gym customer; current SQL names the record `app.customers`. A customer need not have a Supabase Auth identity.
 - **Staff membership:** access relationship between an Auth user and an organization. **Customer membership:** commercial relationship between a customer and a plan. These are different concepts.
 - **Membership plan:** organization-scoped offer. Customers and customer memberships have site scope; a customer membership references a customer at that site and a plan in the same organization.
@@ -28,7 +28,7 @@ Three verification surfaces stay distinct. Disposable automated acceptance uses 
 |---|---|---|
 | Active owner | Read/create/update in own organization | Read/create/update in own organization |
 | Active manager | Read/create/update at unrevoked assigned sites | Read in own organization; no writes |
-| Custom-role staff (GYM-81 foundation, not activated) | Denied; per-route enforcement is GYM-90–93 | Denied; plan writes stay Owner-only and are never grantable |
+| Custom-role staff | Denied unless the action is activated through `RBAC_CUSTOM_ROLE_ACTIONS`; then the role's granted catalogue keys apply at assigned sites | Read only when `plans.read` is granted and activated; plan writes stay Owner-only and are never grantable |
 | Revoked staff or missing identity | No business access | No business access |
 | Unrelated tenant | No business access | No business access |
 | Platform admin without staff membership | No implicit customer-business access | No implicit customer-business access |
@@ -46,7 +46,12 @@ Context results are rendering hints and must be refreshed as access changes; the
 The dashboard fetches the **Dashboard Overview** for the selected organization.
 Its deadline and cash sections use their existing live permissions. The context
 and overview each check the live credential gate and run their allowed reads
-in one read-only identity transaction.
+in one read-only identity transaction. A **login entry** overview has no
+selection: the API opens the only ordinary workspace or answers with an
+allowlisted route (start, admin, chooser or no access) and no widget work.
+An **access check** (`GET /access-check`) returns the selected organization's
+access fingerprint, a continuity hint for a kept view; it never authorizes an
+operation.
 
 Public gym acquisition is the Book a Demo request flow (`POST /demo-requests`,
 unversioned and anonymous): it stores one pending request and creates no Auth

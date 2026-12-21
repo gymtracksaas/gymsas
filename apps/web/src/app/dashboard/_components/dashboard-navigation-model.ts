@@ -1,4 +1,4 @@
-import type { StaffRole } from "@/lib/api/me-context";
+import type { StaffRole, WorkspaceAnnouncement, WorkspaceAnnouncementSummary } from "@/lib/api/me-context";
 
 export type DashboardNavKey =
   | "dashboard"
@@ -9,6 +9,7 @@ export type DashboardNavKey =
   | "payments"
   | "sites"
   | "staff"
+  | "announcements"
   | "roles"
   | "switch-organization";
 
@@ -30,6 +31,8 @@ export interface DashboardNavigation {
 }
 
 export interface WorkspaceProjection {
+  readonly siteScope?: string;
+  readonly sessionRevision?: string | null;
   readonly organizationId: string;
   readonly organizationName: string;
   readonly role: StaffRole;
@@ -37,6 +40,55 @@ export interface WorkspaceProjection {
   readonly signedInEmail: string | null;
   readonly organizationCount?: number;
   readonly showSwitchOrganization: boolean;
+  readonly announcementSummary?: WorkspaceAnnouncementSummary | null;
+  readonly accessFingerprint?: string;
+}
+
+const ANNOUNCEMENT_EXPIRY_TOLERANCE_MS = 1_000;
+
+export interface ReceivedAnnouncementSummary extends WorkspaceAnnouncementSummary {
+  readonly receivedAt: number;
+  readonly expiresAt: number | null;
+}
+
+export function receivedAnnouncementSummary(
+  summary: WorkspaceAnnouncementSummary | null | undefined,
+  now: number,
+): ReceivedAnnouncementSummary | null | undefined {
+  if (!summary) return summary;
+  return { ...summary, receivedAt: now, expiresAt: summary.refreshAfterMs ? now + summary.refreshAfterMs : null };
+}
+
+function isReceivedAnnouncementSummary(summary: WorkspaceAnnouncementSummary): summary is ReceivedAnnouncementSummary {
+  return typeof (summary as Partial<ReceivedAnnouncementSummary>).receivedAt === "number";
+}
+
+export function announcementSchedule(summary: WorkspaceAnnouncementSummary, now: number) {
+  if (isReceivedAnnouncementSummary(summary)) return { receivedAt: summary.receivedAt, expiresAt: summary.expiresAt };
+  return { receivedAt: now, expiresAt: summary.refreshAfterMs ? now + summary.refreshAfterMs : null };
+}
+
+function sameImportantAnnouncement(previous: WorkspaceAnnouncement | null | undefined, next: WorkspaceAnnouncement | null | undefined) {
+  if (!previous || !next) return previous === next;
+  return previous.id === next.id && previous.title === next.title && previous.body === next.body
+    && previous.publishedAt === next.publishedAt;
+}
+
+function sameExpiry(previous: number | null, next: number | null) {
+  if (previous === null || next === null) return previous === next;
+  return Math.abs(previous - next) <= ANNOUNCEMENT_EXPIRY_TOLERANCE_MS;
+}
+
+function sameAnnouncementSummary(
+  previous: WorkspaceAnnouncementSummary | null | undefined,
+  next: WorkspaceAnnouncementSummary | null | undefined,
+): boolean {
+  if (!previous || !next) return previous === next;
+  return previous.total === next.total
+    && sameImportantAnnouncement(previous.important, next.important)
+    && (isReceivedAnnouncementSummary(previous) && isReceivedAnnouncementSummary(next)
+      ? sameExpiry(previous.expiresAt, next.expiresAt)
+      : previous.refreshAfterMs === next.refreshAfterMs);
 }
 
 export function sameWorkspaceProjection(
@@ -44,13 +96,17 @@ export function sameWorkspaceProjection(
   next: WorkspaceProjection,
 ): boolean {
   return previous !== null
+    && previous.siteScope === next.siteScope
+    && previous.sessionRevision === next.sessionRevision
     && previous.organizationId === next.organizationId
     && previous.organizationName === next.organizationName
     && previous.role === next.role
     && previous.customRoleName === next.customRoleName
     && previous.signedInEmail === next.signedInEmail
     && previous.organizationCount === next.organizationCount
-    && previous.showSwitchOrganization === next.showSwitchOrganization;
+    && previous.showSwitchOrganization === next.showSwitchOrganization
+    && previous.accessFingerprint === next.accessFingerprint
+    && sameAnnouncementSummary(previous.announcementSummary, next.announcementSummary);
 }
 
 export function matchesWorkspaceSelection(
@@ -95,6 +151,7 @@ export function dashboardNavigation({
           { key: "payments", label: "Caisse", href: href("/dashboard/payments") },
           { key: "sites", label: "Sites", href: href("/dashboard/sites") },
           { key: "staff", label: "Staff", href: href("/dashboard/staff") },
+          { key: "announcements", label: "Annonces", href: href("/dashboard/announcements") },
           { key: "roles", label: "Roles", href: href("/dashboard/roles") },
         ]
       : [];

@@ -12,18 +12,20 @@ import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
 import {
   getWorkspaceBootstrap,
+  getWorkspaceOutageBootstrap,
   isSessionInvalidated,
   SESSION_INVALIDATED_REAUTH_PATH,
+  type WorkspaceBootstrap,
 } from "@/lib/api/workspace-bootstrap";
 import { APP_EYEBROW, serviceProblemState } from "@/lib/ui/presentation";
 import { dashboardViewFor } from "@/lib/ui/staff-shell";
 import { resolveStaffOrganization } from "@/lib/ui/staff-workspace-routing";
 import { directLoginRedirect, toStartRoutingContext } from "@/lib/auth/start-routing";
 import { WorkspaceScope, WorkspaceScopeClear } from "./_components/dashboard-shell";
-import { DirectLoginInvitation, DirectLoginOverview } from "./_components/direct-login-invitation";
+import { DirectLoginCanonicalUrl, DirectLoginInvitation, DirectLoginOverview } from "./_components/direct-login-invitation";
 import DashboardLoading from "./loading";
 import { QuickAccessTile } from "./_components/overview/quick-access-tile";
-import { DASHBOARD_LINK_CLASS, dashboardWidgetLayout, dashboardWidgets, Row, WidgetSkeleton } from "./_components/overview/overview-widgets";
+import { CashWidgetSkeleton, DASHBOARD_LINK_CLASS, dashboardWidgetLayout, dashboardWidgets, Row, WidgetSkeleton } from "./_components/overview/overview-widgets";
 import { QuickMemberSearch } from "./_components/quick-member-search";
 import { checkoutCapabilities } from "./deadlines/checkout-capabilities";
 import { CheckoutWorkspace } from "./deadlines/checkout-workspace";
@@ -31,7 +33,8 @@ import { CodeButton } from "./deadlines/checkout-triggers";
 import { CashSetupPrompt } from "./deadlines/cash-setup-prompt";
 import { canCollectCash, canReadCashSummary, canRegisterAndCollect, canViewDeadlines, cashSetupNeeded } from "./deadlines/contracts";
 import { validUuid } from "./members/contracts";
-import { loadDashboardOverview, type DashboardOverviewSections } from "./payments/data";
+import { DASHBOARD_ENTRY_PATHS, loadDashboardOverview, type DashboardOverviewSections } from "./payments/data";
+import type { MeContextOrganization, SelectedWorkspace, WorkspaceAnnouncementSummary } from "@/lib/api/me-context";
 
 /** Certified outage headline. A service problem is never phrased as no access. */
 const DASHBOARD_SERVICE_PROBLEM_TITLE = "Dashboard is temporarily unavailable";
@@ -61,21 +64,103 @@ async function renderDashboard({
 }) {
   const params = await searchParams;
   const directLogin = params.entry === "login";
+  if (directLogin && params.organization === undefined) return renderDirectLogin(params);
   const requested = typeof params.organization === "string" ? params.organization : undefined;
   const earlyOrganization = !directLogin && validUuid(requested) ? requested.toLowerCase() : null;
-  const decision = Promise.withResolvers<{ identityId: string; sections: DashboardOverviewSections } | null>();
-  const early = earlyOrganization
-    ? loadDashboardOverview(
-      earlyOrganization,
-      decision.promise.then((value) => value?.identityId ?? null),
-      decision.promise.then((value) => value?.sections ?? null),
-    )
-    : null;
+  if (!earlyOrganization) return renderWorkspace(params, directLogin, null);
+  const decision = Promise.withResolvers<DashboardOverviewSections | null>();
+  const overview = loadDashboardOverview(earlyOrganization, null, decision.promise);
   try {
-    return await renderWorkspace(params, directLogin, early && earlyOrganization ? { organizationId: earlyOrganization, overview: early, decide: decision.resolve } : null);
+    const opened = await overview.workspace;
+    if (opened.ok && streamedWorkspaceIsSufficient(opened.data)) {
+      const { organization, user, organizationCount, platformAdmin, announcementSummary, accessFingerprint } = opened.data;
+      decision.resolve({ showCash: canReadCashSummary(organization), showDeadlines: canViewDeadlines(organization) });
+      return await renderReadyWorkspace({
+        organization,
+        signedInEmail: user.email,
+        organizationCount,
+        platformAdmin,
+        identityId: user.id,
+        announcementSummary,
+        accessFingerprint,
+        directLogin: false,
+        overview,
+      });
+    }
+    if (!opened.ok && opened.failure === "unavailable") return dashboardUnavailableScreen();
+    return await renderWorkspace(params, directLogin, opened.ok ? {
+      organizationId: earlyOrganization,
+      identityId: opened.data.user.id,
+      announcementSummary: opened.data.announcementSummary,
+      accessFingerprint: opened.data.accessFingerprint,
+      overview,
+      decide: decision.resolve,
+    } : null);
   } finally {
     decision.resolve(null);
   }
+}
+
+async function renderDirectLogin(params: DashboardSearchParams) {
+  const decision = Promise.withResolvers<DashboardOverviewSections | null>();
+  const overview = loadDashboardOverview(null, null, decision.promise);
+  try {
+    const opened = await overview.workspace;
+    if (opened.ok && streamedWorkspaceIsSufficient(opened.data)) {
+      const { organization, user, organizationCount, platformAdmin, announcementSummary, accessFingerprint } = opened.data;
+      decision.resolve({ showCash: canReadCashSummary(organization), showDeadlines: canViewDeadlines(organization) });
+      return await renderReadyWorkspace({
+        organization,
+        signedInEmail: user.email,
+        organizationCount,
+        platformAdmin,
+        identityId: user.id,
+        announcementSummary,
+        accessFingerprint,
+        directLogin: true,
+        overview,
+      });
+    }
+    decision.resolve(null);
+    if (!opened.ok && opened.failure === "route") redirect(DASHBOARD_ENTRY_PATHS[opened.route]);
+    if (!opened.ok && opened.failure === "unavailable") {
+      const outage = await getWorkspaceOutageBootstrap();
+      if (outage.kind !== "ready") return nonReadyWorkspace(outage, true);
+    }
+    return await renderWorkspace(params, true, null);
+  } finally {
+    decision.resolve(null);
+  }
+}
+
+function streamedWorkspaceIsSufficient(workspace: SelectedWorkspace): boolean {
+  const { organization } = workspace;
+  return workspace.organizationCount >= 1 && !(organization.role === "owner" && organization.status === "provisioning");
+}
+
+function dashboardUnavailableScreen() {
+  return (
+    <AppScreen eyebrow={APP_EYEBROW} width="wide">
+      <WorkspaceScopeClear />
+      <StateCardView
+        headingId="dashboard-state"
+        headingLevel={1}
+        state={serviceProblemState("dashboard", DASHBOARD_SERVICE_PROBLEM_TITLE)}
+      />
+    </AppScreen>
+  );
+}
+
+function nonReadyWorkspace(result: Exclude<WorkspaceBootstrap, { kind: "ready" }>, directLogin: boolean) {
+  if (isSessionInvalidated(result)) redirect(SESSION_INVALIDATED_REAUTH_PATH);
+  if (result.kind === "unauthenticated") redirect("/login");
+  if (result.kind === "denied") redirect("/no-access");
+  if (result.kind === "credential_required") redirect("/start");
+  if (result.kind === "first_site_required") redirect("/onboarding/first-site");
+  const unavailable = dashboardUnavailableScreen();
+  return directLogin && result.onboardingVerified ? (
+    <DirectLoginInvitation fallback={<DashboardLoading />}>{unavailable}</DirectLoginInvitation>
+  ) : unavailable;
 }
 
 async function renderWorkspace(
@@ -83,31 +168,15 @@ async function renderWorkspace(
   directLogin: boolean,
   early: {
     organizationId: string;
+    identityId: string;
+    announcementSummary?: WorkspaceAnnouncementSummary | null;
+    accessFingerprint?: string;
     overview: ReturnType<typeof loadDashboardOverview>;
-    decide: (value: { identityId: string; sections: DashboardOverviewSections }) => void;
+    decide: (sections: DashboardOverviewSections) => void;
   } | null,
 ) {
   const result = await getWorkspaceBootstrap(directLogin);
-  if (result.kind !== "ready") {
-    if (isSessionInvalidated(result)) redirect(SESSION_INVALIDATED_REAUTH_PATH);
-    if (result.kind === "unauthenticated") redirect("/login");
-    if (result.kind === "denied") redirect("/no-access");
-    if (result.kind === "credential_required") redirect("/start");
-    if (result.kind === "first_site_required") redirect("/onboarding/first-site");
-    const unavailable = (
-      <AppScreen eyebrow={APP_EYEBROW} width="wide">
-        <WorkspaceScopeClear />
-        <StateCardView
-          headingId="dashboard-state"
-          headingLevel={1}
-          state={serviceProblemState("dashboard", DASHBOARD_SERVICE_PROBLEM_TITLE)}
-        />
-      </AppScreen>
-    );
-    return directLogin && result.onboardingVerified ? (
-      <DirectLoginInvitation fallback={<DashboardLoading />}>{unavailable}</DirectLoginInvitation>
-    ) : unavailable;
-  }
+  if (result.kind !== "ready") return nonReadyWorkspace(result, directLogin);
 
   if (directLogin) {
     const destination = directLoginRedirect(toStartRoutingContext({ ok: true, context: result.context }));
@@ -127,15 +196,52 @@ async function renderWorkspace(
     redirect("/dashboard");
   }
   const organization = selection.organization;
+  const identityId = result.context.user.id;
+  const reusable = early && early.identityId === identityId && early.organizationId === organization.id.toLowerCase();
+  if (reusable) early.decide({ showCash: canReadCashSummary(organization), showDeadlines: canViewDeadlines(organization) });
+  return renderReadyWorkspace({
+    organization,
+    signedInEmail: result.context.user.email,
+    organizationCount: result.context.organizations.length,
+    platformAdmin: result.context.platformAdmin,
+    identityId,
+    announcementSummary: reusable ? early.announcementSummary : undefined,
+    accessFingerprint: reusable ? early.accessFingerprint : undefined,
+    directLogin,
+    overview: reusable ? early.overview : undefined,
+  });
+}
+
+async function renderReadyWorkspace({
+  organization,
+  signedInEmail,
+  organizationCount,
+  platformAdmin,
+  identityId,
+  announcementSummary,
+  accessFingerprint,
+  directLogin,
+  overview: startedOverview,
+}: {
+  organization: MeContextOrganization;
+  signedInEmail: string | null;
+  organizationCount: number;
+  platformAdmin: boolean;
+  identityId: string;
+  announcementSummary?: WorkspaceAnnouncementSummary | null;
+  accessFingerprint?: string;
+  directLogin: boolean;
+  overview?: ReturnType<typeof loadDashboardOverview>;
+}) {
   // Never redirect the whole workspace for an empty operational site list.
   // Its meaning depends on the selected organization's lifecycle and role;
   // shared staff-shell presentation describes the correct state.
 
   const view = dashboardViewFor({
     organization,
-    signedInEmail: result.context.user.email,
-    organizationCount: result.context.organizations.length,
-    platformAdmin: result.context.platformAdmin,
+    signedInEmail,
+    organizationCount,
+    platformAdmin,
   });
   const sites = view.sites;
 
@@ -150,10 +256,7 @@ async function renderWorkspace(
   const showDeadlines = canViewDeadlines(organization);
   const sessionRevision = (await cookies()).get(SESSION_REVISION_COOKIE)?.value ?? null;
   const organizationId = organization.id;
-  const identityId = result.context.user.id;
   const widgetOptions = { organizationId, identityId, showCash, showDeadlines, ledgerHref };
-  const startedOverview = early?.organizationId === organizationId.toLowerCase() ? early.overview : undefined;
-  if (startedOverview && early) early.decide({ identityId, sections: { showCash, showDeadlines } });
   async function openOverview() {
     "use server";
     return dashboardWidgets(widgetOptions);
@@ -169,6 +272,8 @@ async function renderWorkspace(
       signedInEmail={view.signedInEmail}
       organizationCount={view.organizationCount}
       showSwitchOrganization={view.organizationCount > 1}
+      announcementSummary={announcementSummary}
+      accessFingerprint={accessFingerprint}
     >
       <main className="min-w-0">
         <div className={DASHBOARD_CONTAINER}>
@@ -295,11 +400,12 @@ async function renderWorkspace(
                 <QuickMemberSearch organizationId={organization.id} />
               </Card>
 
-              {directLogin ? (
+              {directLogin ? <DirectLoginCanonicalUrl organizationId={organization.id} /> : null}
+              {directLogin && !startedOverview ? (
                 <DirectLoginOverview openOverview={openOverview} fallback={dashboardWidgetLayout(
-                  showCash ? <WidgetSkeleton title="Cash overview" /> : null,
                   showDeadlines ? <WidgetSkeleton title="Expiring soon" /> : null,
                   showDeadlines ? <WidgetSkeleton title="Expired" /> : null,
+                  showCash ? <CashWidgetSkeleton /> : null,
                 )} />
               ) : dashboardWidgets({ ...widgetOptions, overview: startedOverview })}
 

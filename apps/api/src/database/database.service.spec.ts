@@ -6,6 +6,10 @@ import {
   ReadAdmission,
   RUNTIME_DATABASE_CLIENT_OPTIONS,
 } from './database.service.js';
+import { boundedRead, localStatementTimeoutSql, ReadBudgetExhausted, ReadDeadlineExceeded, ReadRequestCancelled, reserveReadStatement } from './read-budget.js';
+import { EventEmitter } from 'node:events';
+import type { Response } from 'express';
+import { PgDialect } from 'drizzle-orm/pg-core';
 
 describe('RUNTIME_DATABASE_CLIENT_OPTIONS', () => {
   it('allows four concurrent connections per Fluid Compute instance', () => {
@@ -14,6 +18,10 @@ describe('RUNTIME_DATABASE_CLIENT_OPTIONS', () => {
 
   it('keeps prepared statements disabled for the pooler', () => {
     expect(RUNTIME_DATABASE_CLIENT_OPTIONS.prepare).toBe(false);
+  });
+
+  it('skips the per-connection array type lookup', () => {
+    expect(RUNTIME_DATABASE_CLIENT_OPTIONS.fetch_types).toBe(false);
   });
 
   it('caps pooler connection attempts at ten seconds', () => {
@@ -33,6 +41,7 @@ describe('RUNTIME_DATABASE_CLIENT_OPTIONS', () => {
     // change tested connection semantics and could contradict the URL.
     expect(Object.keys(RUNTIME_DATABASE_CLIENT_OPTIONS).sort()).toEqual([
       'connect_timeout',
+      'fetch_types',
       'idle_timeout',
       'max',
       'prepare',
@@ -180,6 +189,46 @@ it('abandons a queued identity read before binding and skips late work', async (
   }
 });
 
+it('lets a caller binder replace the default identity statement with its timeouts', async () => {
+  const service = Object.create(DatabaseService.prototype) as DatabaseService;
+  const execute = vi.fn(async () => []);
+  const tx = { execute };
+  Object.assign(service, { readDb: { transaction: async (callback: (tx: object) => Promise<unknown>) => callback(tx) } });
+  const bind = vi.fn(async () => undefined);
+  const work = vi.fn(async () => {
+    expect(execute).not.toHaveBeenCalled();
+    return 'result';
+  });
+  await expect(service.withIdentity('user', work, undefined, {
+    acquisitionTimeoutMs: 2_000, statementTimeoutMs: 2_000, lockTimeoutMs: 500, signal: new AbortController().signal,
+  }, 'light', bind)).resolves.toBe('result');
+  expect(bind).toHaveBeenCalledExactlyOnceWith(tx, { authUserId: 'user', statementTimeoutMs: 2_000, lockTimeoutMs: 500 });
+  bind.mockClear();
+  await expect(service.withIdentity('user', work, undefined, undefined, 'light', bind)).resolves.toBe('result');
+  expect(bind).toHaveBeenCalledExactlyOnceWith(tx, { authUserId: 'user' });
+});
+
+it('refuses the first query when identity binding spends the rest of the request deadline', async () => {
+  let clock = 1_000;
+  const now = vi.spyOn(performance, 'now').mockImplementation(() => clock);
+  try {
+    const service = Object.create(DatabaseService.prototype) as DatabaseService;
+    const execute = vi.fn(async () => {
+      clock += 200;
+      return [];
+    });
+    const work = vi.fn();
+    Object.assign(service, { readDb: { transaction: async (callback: (tx: object) => Promise<void>) => callback({ execute }) } });
+    await expect(service.withIdentity('user', work, undefined, {
+      acquisitionTimeoutMs: 2_000, statementTimeoutMs: 5_000, lockTimeoutMs: 2_000, signal: new AbortController().signal, deadline: 1_150,
+    })).rejects.toMatchObject({ code: 'ETIMEDOUT' });
+    expect(execute).toHaveBeenCalledOnce();
+    expect(work).not.toHaveBeenCalled();
+  } finally {
+    now.mockRestore();
+  }
+});
+
 it('expires excess multi-gym reads outside the driver and admits fresh work after recovery', async () => {
   vi.useFakeTimers();
   try {
@@ -262,4 +311,145 @@ it('recovers a queue slot immediately after disconnect and rejects overflow', as
   await Promise.all(pending);
   expect(work).toHaveBeenCalledTimes(36);
   await expect(run()).resolves.toBe(true);
+});
+
+function laneBudget(lane: 'light' | 'heavy', signal = new AbortController().signal) {
+  return { acquisitionTimeoutMs: 5_000, statementTimeoutMs: 5_000, lockTimeoutMs: 5_000, signal, lane };
+}
+
+function heldRead(admission: ReadAdmission, lane: 'light' | 'heavy', signal?: AbortSignal) {
+  let release!: () => void;
+  const held = new Promise<void>((resolve) => { release = resolve; });
+  const started = vi.fn();
+  const done = admission.run(async (callback) => callback({} as never), async () => {
+    started();
+    await held;
+    return lane;
+  }, laneBudget(lane, signal));
+  return { release, started, done };
+}
+
+it('caps heavy reads at two slots while light reads start immediately', async () => {
+  const admission = new ReadAdmission();
+  const heavy = [0, 1, 2].map(() => heldRead(admission, 'heavy'));
+  await vi.waitFor(() => expect(heavy[1].started).toHaveBeenCalled());
+  expect(heavy[2].started).not.toHaveBeenCalled();
+  const light = [0, 1].map(() => heldRead(admission, 'light'));
+  await vi.waitFor(() => expect(light[1].started).toHaveBeenCalled());
+  expect(heavy[2].started).not.toHaveBeenCalled();
+  light[0].release();
+  await light[0].done;
+  await Promise.resolve();
+  expect(heavy[2].started).not.toHaveBeenCalled();
+  heavy[0].release();
+  await vi.waitFor(() => expect(heavy[2].started).toHaveBeenCalled());
+  for (const read of [...heavy, ...light]) read.release();
+  await Promise.all([...heavy, ...light].map((read) => read.done));
+});
+
+it('wakes a queued light read before a queued heavy read', async () => {
+  const admission = new ReadAdmission();
+  const busy = [heldRead(admission, 'heavy'), heldRead(admission, 'light'), heldRead(admission, 'light'), heldRead(admission, 'light')];
+  await vi.waitFor(() => expect(busy[3].started).toHaveBeenCalled());
+  const queuedHeavy = heldRead(admission, 'heavy');
+  const queuedLight = heldRead(admission, 'light');
+  busy[1].release();
+  await vi.waitFor(() => expect(queuedLight.started).toHaveBeenCalled());
+  expect(queuedHeavy.started).not.toHaveBeenCalled();
+  busy[2].release();
+  await vi.waitFor(() => expect(queuedHeavy.started).toHaveBeenCalled());
+  for (const read of [...busy, queuedHeavy, queuedLight]) read.release();
+  await Promise.all([...busy, queuedHeavy, queuedLight].map((read) => read.done));
+});
+
+it('releases a heavy slot when a running heavy read is aborted or times out', async () => {
+  const admission = new ReadAdmission();
+  const controller = new AbortController();
+  const failing = admission.run(async (callback) => callback({} as never), async () => {
+    await new Promise<void>((_, reject) => controller.signal.addEventListener('abort', () => reject(controller.signal.reason), { once: true }));
+    return 'never';
+  }, laneBudget('heavy', controller.signal));
+  const timedOut = admission.run(async (callback) => callback({} as never), async () => {
+    throw Object.assign(new Error('statement timeout'), { code: '57014' });
+  }, laneBudget('heavy'));
+  await expect(timedOut).rejects.toMatchObject({ code: '57014' });
+  const next = heldRead(admission, 'heavy');
+  await vi.waitFor(() => expect(next.started).toHaveBeenCalled());
+  const blocked = heldRead(admission, 'heavy');
+  await Promise.resolve();
+  expect(blocked.started).not.toHaveBeenCalled();
+  controller.abort();
+  await expect(failing).rejects.toMatchObject({ name: 'AbortError' });
+  await vi.waitFor(() => expect(blocked.started).toHaveBeenCalled());
+  next.release();
+  blocked.release();
+  await Promise.all([next.done, blocked.done]);
+});
+
+it('acquires no slot for a request whose deadline already passed', async () => {
+  const now = vi.spyOn(performance, 'now').mockReturnValue(1_000);
+  try {
+    const service = Object.create(DatabaseService.prototype) as DatabaseService;
+    const transaction = vi.fn();
+    Object.assign(service, { readDb: { transaction } });
+    await expect(service.withIdentity('user', vi.fn(), undefined, {
+      acquisitionTimeoutMs: 2_000, statementTimeoutMs: 5_000, lockTimeoutMs: 2_000,
+      signal: new AbortController().signal, deadline: 1_000,
+    })).rejects.toBeInstanceOf(ReadBudgetExhausted);
+    expect(transaction).not.toHaveBeenCalled();
+  } finally {
+    now.mockRestore();
+  }
+});
+
+it('never starts the next query when a timeout update spends the last of the budget', async () => {
+  let clock = 1_000;
+  const now = vi.spyOn(performance, 'now').mockImplementation(() => clock);
+  try {
+    const execute = vi.fn(async () => {
+      clock += 100;
+      return [];
+    });
+    const budget = {
+      acquisitionTimeoutMs: 2_000, statementTimeoutMs: 5_000, lockTimeoutMs: 2_000,
+      signal: new AbortController().signal, deadline: 1_050,
+    };
+    await expect(reserveReadStatement({ execute } as never, budget)).rejects.toBeInstanceOf(ReadBudgetExhausted);
+    expect(execute).toHaveBeenCalledOnce();
+    clock = 1_050;
+    await expect(reserveReadStatement({ execute } as never, budget)).rejects.toBeInstanceOf(ReadBudgetExhausted);
+    expect(execute).toHaveBeenCalledOnce();
+  } finally {
+    now.mockRestore();
+  }
+});
+
+it('aborts a bounded read on disconnect or deadline and releases its close listener', async () => {
+  vi.useFakeTimers();
+  try {
+    const closed = Object.assign(new EventEmitter(), { destroyed: true, writableEnded: false });
+    await expect(boundedRead(closed as unknown as Response, async (budget) => {
+      budget.signal.throwIfAborted();
+    })).rejects.toBeInstanceOf(ReadRequestCancelled);
+    expect(closed.listenerCount('close')).toBe(0);
+
+    const open = Object.assign(new EventEmitter(), { destroyed: false, writableEnded: false });
+    const expired = expect(boundedRead(open as unknown as Response, (budget) => new Promise((_, reject) => {
+      budget.signal.addEventListener('abort', () => reject(budget.signal.reason));
+    }))).rejects.toBeInstanceOf(ReadDeadlineExceeded);
+    await vi.advanceTimersByTimeAsync(8_000);
+    await expired;
+    expect(open.listenerCount('close')).toBe(0);
+  } finally {
+    vi.useRealTimers();
+  }
+});
+
+test('compiles a validated integer statement timeout without bound parameters', () => {
+  const dialect = new PgDialect();
+  expect(dialect.sqlToQuery(localStatementTimeoutSql(2_000))).toEqual({ sql: "SET LOCAL statement_timeout = '2000ms'", params: [] });
+  expect(dialect.sqlToQuery(localStatementTimeoutSql(2_000.9)).sql).toBe("SET LOCAL statement_timeout = '2000ms'");
+  for (const invalid of [0, -1, 0.5, Number.NaN, Number.POSITIVE_INFINITY]) {
+    expect(() => localStatementTimeoutSql(invalid)).toThrow(RangeError);
+  }
 });

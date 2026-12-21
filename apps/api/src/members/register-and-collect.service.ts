@@ -7,7 +7,10 @@ import { CustomerDomainError } from '../customer-domain/errors/customer-domain.e
 import { translateCustomerDatabaseError } from '../customer-domain/errors/database-errors.js';
 import { memberInsert } from '../customer-domain/persistence/customer-write.js';
 import {
+  assertCustomerPermission,
+  customerPredicate,
   deferredInput,
+  withCustomerRead,
   type CustomerOperation,
   type CustomerPermissionCoGrant,
   type CustomerScope,
@@ -15,10 +18,10 @@ import {
 import { bodyRecord, required } from '../customer-domain/validation/body.js';
 import * as scalar from '../customer-domain/validation/scalars.js';
 import { DatabaseService, type DatabaseTransaction } from '../database/database.service.js';
-import { membershipPlans, sites } from '../database/schema/index.js';
-import { cashPin, recordCashPayment, withCashGate } from '../payments/cash-code.js';
+import { idempotencyRequests, membershipPlans, memberships, sites } from '../database/schema/index.js';
+import { cashPin, cashPinRequiredColumn, recordCashPayment, withCashGate } from '../payments/cash-code.js';
 import { addCalendarDays, calendarAnniversary, conflict, siteDate } from '../payments/calendar.js';
-import { recordCommand, replay } from '../payments/idempotency.js';
+import { previousRequestColumn, replay, replayDecision, type CommandIdentity } from '../payments/idempotency.js';
 import { createInitialPeriod } from '../payments/period-command.js';
 import { buildImmediateCashReceipt, readCashResult, type CashReceipt } from '../payments/receipt.js';
 import { idempotencyKey } from '../payments/validation.js';
@@ -43,6 +46,8 @@ function registerAndCollectBody(value: unknown) {
 }
 export type RegisterAndCollectInput = ReturnType<typeof registerAndCollectBody>;
 
+type RegistrationReceiptLookup = { status: 'found'; receipt: CashReceipt } | { status: 'unconfirmed' };
+
 export type RegisterAndCollectResult = {
   member: ReturnType<typeof toMember>;
   membership: ReturnType<typeof toMembership>;
@@ -59,8 +64,31 @@ const registerCoGrants: readonly CustomerPermissionCoGrant[] = [
   { resource: 'memberships', permission: 'payments.collect' },
 ];
 
-async function registerSelection(tx: DatabaseTransaction, organizationId: string, siteId: string, planId: string) {
-  const [selection] = await tx.select({ siteName: sites.name, timezone: sites.timezone, plan: membershipPlans }).from(sites)
+function registrationCommand(organizationId: string, actorAuthUserId: string, key: string): CommandIdentity {
+  return { organizationId, actorAuthUserId, key, operation: 'member.register' };
+}
+
+function registrationPayload(body: RegisterAndCollectInput) {
+  return {
+    siteId: body.siteId,
+    firstName: body.firstName,
+    lastName: body.lastName,
+    phone: body.phone,
+    email: body.email,
+    planId: body.planId,
+    startDate: body.startDate ?? null,
+  };
+}
+
+async function registerSelection(tx: DatabaseTransaction, command: CommandIdentity, siteId: string, planId: string) {
+  const { organizationId } = command;
+  const [selection] = await tx.select({
+    cashPinRequired: cashPinRequiredColumn(organizationId),
+    previous: previousRequestColumn(command),
+    siteName: sites.name,
+    timezone: sites.timezone,
+    plan: membershipPlans,
+  }).from(sites)
     .leftJoin(membershipPlans, and(eq(membershipPlans.organizationId, sites.organizationId),
       eq(membershipPlans.id, planId)))
     .where(and(eq(sites.organizationId, organizationId), eq(sites.id, siteId)));
@@ -92,33 +120,29 @@ export class RegisterAndCollectService {
     };
     try {
       return await withCashGate(this.database, user, operation, () => deferred.value().body.pin,
-        async (tx) => {
-          const { organizationId, body } = deferred.value();
-          const selection = await registerSelection(tx, organizationId, body.siteId, body.planId);
-          return { applies: selection?.plan?.isActive === true && selection.plan.price !== '0.00', value: selection ?? null };
+        {
+          withPolicy: async (tx) => {
+            const { organizationId, body, key } = deferred.value();
+            const command = registrationCommand(organizationId, user.id, key);
+            const selection = await registerSelection(tx, command, body.siteId, body.planId);
+            return {
+              pinRequired: selection?.cashPinRequired === true,
+              applies: selection?.plan?.isActive === true && selection.plan.price !== '0.00',
+              value: selection ?? null,
+            };
+          },
         },
         async (tx, scope, gateSelection) => {
           const { organizationId, body, key } = deferred.value();
-          const cmd = {
-            organizationId: scope.organizationId,
-            actorAuthUserId: user.id,
-            key,
-            operation: 'member.register',
-          };
-          const payload = {
-            siteId: body.siteId,
-            firstName: body.firstName,
-            lastName: body.lastName,
-            phone: body.phone,
-            email: body.email,
-            planId: body.planId,
-            startDate: body.startDate ?? null,
-          };
-          const previous = await runObservedDatabaseTransaction('idempotency_replay', () => replay(tx, cmd, payload));
-          if (previous.resourceId) return this.assemble(tx, scope, previous.resourceId);
+          const cmd = registrationCommand(scope.organizationId, user.id, key);
+          const payload = registrationPayload(body);
           const selection = gateSelection === undefined
-            ? await registerSelection(tx, organizationId, body.siteId, body.planId)
+            ? await registerSelection(tx, cmd, body.siteId, body.planId)
             : gateSelection;
+          const previous = selection
+            ? replayDecision(selection.previous, payload)
+            : await runObservedDatabaseTransaction('idempotency_replay', () => replay(tx, cmd, payload));
+          if (previous.resourceId) return this.assemble(tx, scope, previous.resourceId);
           if (!selection) throw new CustomerDomainError('FORBIDDEN');
           const startDate = body.startDate ?? siteDate(new Date(), selection.timezone);
           const { plan } = selection;
@@ -175,12 +199,11 @@ export class RegisterAndCollectService {
           }));
           const free = plan.price === '0.00';
           const period = await runObservedDatabaseTransaction('period_insert',
-            () => createInitialPeriod(tx, scope, cmd, membership, member.status, free ? 'Free plan' : null));
+            () => createInitialPeriod(tx, scope, cmd, membership, member.status, free ? 'Free plan' : null,
+              [{ command: cmd, hash: previous.hash, resourceType: 'membership', resourceId: membership.id }]));
           const payment = free
             ? null
-            : await recordCashPayment(tx, organizationId, period.id, period.priceMinor, user.id, body.siteId);
-          await runObservedDatabaseTransaction('idempotency_record',
-            () => recordCommand(tx, cmd, previous.hash, 'membership', membership.id));
+            : await recordCashPayment(tx, organizationId, period.id, period.priceMinor, user.id, body.siteId, period.createdAt);
           return {
             member: toMember(member),
             membership: toMembership(membership),
@@ -195,6 +218,41 @@ export class RegisterAndCollectService {
             }),
           };
         }, deferred.validate);
+    } catch (error) {
+      throw translateCustomerDatabaseError(error);
+    }
+  }
+
+  async lookupReceipt(user: AuthenticatedUser, organizationHeader: unknown, rawKey: unknown): Promise<RegistrationReceiptLookup> {
+    const deferred = deferredInput(() => idempotencyKey(rawKey));
+    const operation: CustomerOperation = {
+      organizationHeader,
+      resource: 'members',
+      permission: 'members.read',
+      alsoRequireAcross: registerCoGrants,
+      rbacRollout: this.rbacRollout,
+    };
+    try {
+      return await withCustomerRead<RegistrationReceiptLookup>(this.database, user, operation, (tx, scope) =>
+        runObservedDatabaseTransaction<RegistrationReceiptLookup>('registration_receipt_lookup', async () => {
+          const [record] = await tx.select({ id: memberships.id, siteId: memberships.siteId })
+            .from(idempotencyRequests)
+            .innerJoin(memberships, and(eq(memberships.id, idempotencyRequests.resourceId), customerPredicate(scope, memberships)))
+            .where(and(
+              eq(idempotencyRequests.organizationId, scope.organizationId),
+              eq(idempotencyRequests.actorAuthUserId, user.id),
+              eq(idempotencyRequests.operation, 'member.register'),
+              eq(idempotencyRequests.idempotencyKey, deferred.value()),
+              eq(idempotencyRequests.resourceType, 'membership'),
+            ))
+            .limit(1);
+          if (!record) return { status: 'unconfirmed' };
+          assertCustomerPermission(scope, { resource: 'members', permission: 'members.create', siteId: record.siteId }, true, this.rbacRollout);
+          assertCustomerPermission(scope, { resource: 'members', permission: 'members.read', siteId: record.siteId }, false, this.rbacRollout);
+          const { receipt } = await this.assemble(tx, scope, record.id);
+          if (!receipt.exempt && !receipt.paymentId) return { status: 'unconfirmed' };
+          return { status: 'found', receipt };
+        }), deferred.validate);
     } catch (error) {
       throw translateCustomerDatabaseError(error);
     }

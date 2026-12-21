@@ -30,9 +30,18 @@ function listCatalogPaths(ref) {
 }
 
 function catalogBytes(state) {
-  const catalog = { businessCatalog: state.businessCatalog, adminCatalog: state.adminCatalog, policies: state.policies,
-    runtime: { grants: state.runtimePrivileges, privatePrivileges: state.runtimePrivatePrivileges,
-      privateSchemaUsage: state.runtimePrivateSchemaUsage, privateSchemaCreate: state.runtimePrivateSchemaCreate } };
+  const catalog = {
+    businessCatalog: state.businessCatalog,
+    adminCatalog: state.adminCatalog,
+    policies: state.policies,
+    runtime: {
+      grants: state.runtimePrivileges,
+      privatePrivileges: state.runtimePrivatePrivileges,
+      privateSchemaUsage: state.runtimePrivateSchemaUsage,
+      privateSchemaCreate: state.runtimePrivateSchemaCreate,
+    },
+    ...(state.realtimeAuthCatalog ? { realtimeAuthCatalog: state.realtimeAuthCatalog } : {}),
+  };
   return Buffer.from(JSON.stringify(catalog, null, 2) + '\n');
 }
 
@@ -60,7 +69,7 @@ try {
       ? new Set(writable.size > 0 ? writable : [latestCandidateVersion(candidates)].filter(Boolean))
       : new Set();
     const require = createRequire(new URL('../../apps/api/package.json', import.meta.url));
-    const postgres = require('postgres');
+    const postgres = require('postgres').default ?? require('postgres');
     const server = createServer();
     await new Promise(resolve => server.listen(0, '127.0.0.1', resolve));
     const port = server.address().port;
@@ -82,7 +91,7 @@ try {
       await sql.unsafe(readFileSync(`supabase/migrations/${name}`, 'utf8'));
       await sql`INSERT INTO supabase_migrations.schema_migrations VALUES (${version})`;
       versions.push(version);
-      for (const schema of ['app', 'app_private', 'private']) {
+      for (const schema of ['app', 'app_private', 'private', 'realtime_auth']) {
         const [row] = await sql`SELECT EXISTS(SELECT FROM pg_namespace WHERE nspname=${schema}) AS present`;
         if (row.present) await sql.unsafe(`GRANT USAGE ON SCHEMA ${schema} TO gymtrack_migrator`);
       }
