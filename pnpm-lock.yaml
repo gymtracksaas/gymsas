@@ -165,8 +165,8 @@ importers:
         specifier: 0.1.0-beta.14
         version: 0.1.0-beta.14
       '@ui-sdk/react':
-        specifier: 0.1.0-beta.14
-        version: 0.1.0-beta.14(@types/react@19.3.4)(@ui-sdk/core@0.1.0-beta.14)(react-dom@19.3.1(react@19.3.1))(react@19.3.1)
+        specifier: 0.1.0-beta.26
+        version: 0.1.0-beta.26(@types/react@19.3.4)(@ui-sdk/core@0.1.0-beta.14)(react-dom@19.3.1(react@19.3.1))(react@19.3.1)
       class-variance-authority:
         specifier: ^0.7.1
         version: 0.7.1
@@ -3519,11 +3519,11 @@ packages:
   '@ui-sdk/core@0.1.0-beta.14':
     resolution: {integrity: sha512-SHm5qLYBqxT5+d3svaBeP5uoBMIQbETKBqcZ/6b+WhhXlz6YoeNqjtMfpmq4yGA329DFwzu+y7+xGJjw4fnTPQ==}
 
-  '@ui-sdk/react@0.1.0-beta.14':
-    resolution: {integrity: sha512-qfriaLQEd+Iy7+PhAK6d2j3e1Hs6A4lh50+d+6rSAADoBwkQ/jf11SGzfXV5pCuYFGps3Ekz2W4RwtiR6yryjg==}
+  '@ui-sdk/react@0.1.0-beta.26':
+    resolution: {integrity: sha512-Msmdanp+He6IDc8A45BkzHRaLkXZ9yi3v4PTxl6/+0WJYcLjhPiTUlFEcYUmUFK0ixP6/TBp07ImihhbWYwuTg==}
     peerDependencies:
       '@types/react': '>=19.2.10'
-      '@ui-sdk/core': ^0.1.0-beta.14
+      '@ui-sdk/core': ^0.1.0-beta.26
       react: '>=19'
       react-dom: '>=19'
     peerDependenciesMeta:
@@ -9199,7 +9199,7 @@ snapshots:
 
   '@ui-sdk/core@0.1.0-beta.14': {}
 
-  '@ui-sdk/react@0.1.0-beta.14(@types/react@19.3.4)(@ui-sdk/core@0.1.0-beta.14)(react-dom@19.3.1(react@19.3.1))(react@19.3.1)':
+  '@ui-sdk/react@0.1.0-beta.26(@types/react@19.3.4)(@ui-sdk/core@0.1.0-beta.14)(react-dom@19.3.1(react@19.3.1))(react@19.3.1)':
     dependencies:
       '@ui-sdk/core': 0.1.0-beta.14
       react: 19.3.1
