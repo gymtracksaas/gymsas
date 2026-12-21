@@ -44,7 +44,9 @@ type Harness = {
 
 const harnesses: Harness[] = [];
 
-function harness(traceSampleRatio = 1, backgroundFlushIntervalMillis = 0, traceSigningKey?: string): Harness {
+function harness(
+  traceSampleRatio = 1, backgroundFlushIntervalMillis = 0, traceSigningKey?: string, uptimeMillis?: () => number,
+): Harness {
   const spans = new InMemorySpanExporter();
   const metrics = new InMemoryMetricExporter(AggregationTemporality.CUMULATIVE);
   const logs = new InMemoryLogRecordExporter();
@@ -53,6 +55,7 @@ function harness(traceSampleRatio = 1, backgroundFlushIntervalMillis = 0, traceS
     exporters: { trace: spans, metric: metrics, log: logs },
     waitUntil: (promise) => scheduled.push(promise),
     backgroundFlushIntervalMillis,
+    ...(uptimeMillis ? { uptimeMillis } : {}),
   });
   const created = { telemetry, spans, metrics, logs, scheduled };
   harnesses.push(created);
@@ -222,6 +225,29 @@ describe('telemetry request observations', () => {
     expect(JSON.stringify([logs, metrics, item.spans.getFinishedSpans().map((span) => span.attributes)])).not.toContain('private');
   });
 
+  it('marks only the first request of an instance and reports the startup time measured when it became ready', async () => {
+    let uptime = 1234.6;
+    const item = harness(1, 0, undefined, () => uptime);
+    item.telemetry.markInstanceReady?.();
+    uptime = 90_000;
+    const first = fakeResponse(200);
+    const second = fakeResponse(200);
+    invoke(item.telemetry, fakeRequest({ route: { path: '/health' }, path: '/health?email=private@example.test' }), first);
+    invoke(item.telemetry, fakeRequest({ route: { path: '/members/:id' } }), second);
+    second.finish();
+    first.finish();
+    await item.telemetry.flush();
+
+    const events = item.logs.getFinishedLogRecords().map(({ body }) => JSON.parse(String(body)) as Record<string, unknown>);
+    expect(events.map(({ route, instance_first_request, instance_startup_ms }) => ({
+      route, instance_first_request, instance_startup_ms,
+    }))).toEqual([
+      { route: '/members/:id', instance_first_request: false, instance_startup_ms: undefined },
+      { route: '/health', instance_first_request: true, instance_startup_ms: 1235 },
+    ]);
+    expect(exportedPayload(item)).not.toContain('private@example.test');
+  });
+
   it('records one request duration, count, root span and completion log', async () => {
     const item = harness();
     const response = fakeResponse(200);
@@ -265,6 +291,8 @@ describe('telemetry request observations', () => {
       status_class: '2xx',
       outcome: 'success',
       duration_seconds: expect.any(Number),
+      instance_first_request: true,
+      instance_startup_ms: expect.any(Number),
       db_transactions: 0,
       db_repeated_transactions: 0,
       db_transactions_completed: 0,
@@ -645,6 +673,8 @@ describe('telemetry request observations', () => {
       ...completion,
       event: 'http.server.request.completed',
       duration_seconds: expect.any(Number),
+      instance_first_request: true,
+      instance_startup_ms: expect.any(Number),
       db_transactions: 2,
       db_repeated_transactions: 1,
       db_transactions_completed: 1,

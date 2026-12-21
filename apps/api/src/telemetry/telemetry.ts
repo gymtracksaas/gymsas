@@ -42,6 +42,7 @@ import {
 } from './telemetry.config.js';
 import { isTransactionOperation, RequestDatabaseWork } from './telemetry.database.js';
 import {
+  createInstanceStart,
   httpMethodFor,
   trustedWebTrace,
   authenticationFailures,
@@ -129,6 +130,7 @@ export type TelemetryOptions = {
   exporters?: TelemetryExporters;
   waitUntil?: (promise: Promise<unknown>) => void;
   backgroundFlushIntervalMillis?: number;
+  uptimeMillis?: () => number;
 };
 
 export type Telemetry = {
@@ -146,6 +148,7 @@ export type Telemetry = {
   recordRequestMetric?(name: RequestMetricName, value: number): void;
   countDatabaseStatement?(): void;
   markDatabaseTimeout?(): void;
+  markInstanceReady?(): void;
   flush(): Promise<boolean>;
   shutdown(): Promise<void>;
 };
@@ -170,6 +173,7 @@ type ActiveTelemetry = {
   recordRequestMetric: (name: RequestMetricName, value: number) => void;
   countDatabaseStatement: () => void;
   markDatabaseTimeout: () => void;
+  markInstanceReady: () => void;
   flush: () => Promise<boolean>;
   shutdown: () => Promise<void>;
 };
@@ -188,6 +192,7 @@ export function createTelemetry(
     recordRequestMetric: active.recordRequestMetric,
     countDatabaseStatement: active.countDatabaseStatement,
     markDatabaseTimeout: active.markDatabaseTimeout,
+    markInstanceReady: active.markInstanceReady,
     flush: active.flush,
     shutdown: active.shutdown,
   };
@@ -315,6 +320,8 @@ function buildTelemetry(
     description: 'Database transactions',
   });
   const logger = loggerProvider.getLogger(meterName);
+
+  const instanceStart = createInstanceStart(options.uptimeMillis);
 
   let flushFailureReported = false;
   let lastBackgroundFlushAt: number | undefined;
@@ -598,6 +605,7 @@ function buildTelemetry(
 
     try {
       const startedAt = process.hrtime.bigint();
+      const instance = instanceStart.observeRequest();
       const method = httpMethodFor(request.method);
       const { caller, remoteParent } = trustedWebTrace(request.headers, settings.traceSigningKey) ?? {};
       const parentContext = remoteParent
@@ -715,6 +723,7 @@ function buildTelemetry(
               ...fields,
               ...auth,
               duration_seconds: durationSeconds,
+              ...instance,
               ...snapshot,
             }),
           });
@@ -763,6 +772,7 @@ function buildTelemetry(
       const request = activeRequestDatabaseWork();
       if (request) request.timedOut = true;
     },
+    markInstanceReady: instanceStart.markReady,
     flush,
     shutdown,
   };

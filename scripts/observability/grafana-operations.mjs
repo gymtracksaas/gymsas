@@ -11,7 +11,7 @@ const dashboard = JSON.parse(readFileSync(dashboardFile, 'utf8'));
 const environmentVariable = dashboard.spec.templating.list.find(({ name }) => name === 'environment');
 const environments = [
   { name: 'DEV', value: 'development', databaseRef: 'hlycqcypnlycidpgkkyb', receiver: 'gymtrack-dev-email' },
-  { name: 'PROD', value: 'production', databaseRef: 'jxjdgoleefgdqlfpjsji' },
+  { name: 'PROD', value: 'production', databaseRef: 'jxjdgoleefgdqlfpjsji', receiver: 'gymtrack-prod-email' },
 ];
 const environmentOptions = environments.map(({ name, value }, index) => ({
   text: name,
@@ -39,6 +39,7 @@ const routeResponses = `${responses} | json route="route" | __error__="" | route
 const routeDurations = `${responses} | json route="route", duration_seconds="duration_seconds" | route!="" | unwrap duration_seconds | __error__=""`;
 const repeatedDatabaseWork = `${completed} | json route="route", method="method", db_repeated_transactions="db_repeated_transactions" | route!="" | db_repeated_transactions > 0 | __error__=""`;
 const routeField = (field) => `${completed} | json route="route", ${field}="${field}" | route!="" | unwrap ${field} | __error__=""`;
+const firstRequests = `${completed} |= \`"instance_first_request":true\``;
 const browserJob = '{job="gymtrack-${environment}-members"}';
 const percentiles = [0.5, 0.95];
 const lokiTarget = (expr, queryType, refId = 'A', legendFormat) => ({
@@ -89,8 +90,8 @@ databaseLatency.targets = percentiles.map((quantile, index) => ({
   legendFormat: `p${quantile * 100} {{db_operation_name}} ({{gymtrack_db_outcome}})`,
 }));
 connections.title = 'Supabase project metrics';
-connections.description = 'Open the project dashboard for database and pooler metrics. The feed is verified for DEV.';
-connections.options.content = '[Supabase Project dashboard](/d/d402d94e-da48-48e4-ac52-53026b96a000)\n\nDEV feed verified. PROD still needs a project-scoped integration.';
+connections.description = 'Open the project dashboard for database and pooler metrics. Both environments have a project-scoped feed.';
+connections.options.content = '[Supabase Project dashboard](/d/d402d94e-da48-48e4-ac52-53026b96a000)\n\nDEV and PROD feeds verified. The Database host pressure panel shows memory, swap and connections for the selected environment.';
 const additions = [
   {
     id: 11,
@@ -226,6 +227,68 @@ for (const [index, { id, title, description, expr, unit, type = 'bargauge' }] of
     targets: [lokiTarget(expr, type === 'logs' ? 'range' : 'instant')],
   };
   const priorIndex = panels.findIndex((existing) => existing.id === id);
+  if (priorIndex === -1) panels.push(panel);
+  else panels[priorIndex] = panel;
+}
+
+const hostMetric = (expr) => {
+  const labelled = environments.reduce(
+    (inner, { value, databaseRef }) => `label_replace(${inner}, "environment", "${value}", "supabase_project_ref", "${databaseRef}")`,
+    `max by (supabase_project_ref) (${expr})`,
+  );
+  return `${labelled} and on (environment) label_replace(vector(1), "environment", "$environment", "", "")`;
+};
+const databaseHostSelector = `supabase_project_ref=~"${environments.map(({ databaseRef }) => databaseRef).join('|')}"`;
+const hostSeries = [
+  { refId: 'A', legendFormat: 'Memory available', unit: 'bytes', expr: `node_memory_MemAvailable_bytes{${databaseHostSelector}}` },
+  {
+    refId: 'B',
+    legendFormat: 'Swap used',
+    unit: 'bytes',
+    expr: `node_memory_SwapTotal_bytes{${databaseHostSelector}} - node_memory_SwapFree_bytes{${databaseHostSelector}}`,
+  },
+  { refId: 'C', legendFormat: 'Swap-in pages/s', unit: 'short', expr: `rate(node_vmstat_pswpin{${databaseHostSelector}}[5m])` },
+  { refId: 'D', legendFormat: 'Database connections', unit: 'short', expr: `pg_stat_database_num_backends{${databaseHostSelector}}` },
+];
+const hostPanels = [
+  {
+    id: 29,
+    title: 'Database host pressure',
+    description: 'Available memory and used swap (left axis), swap-in pages per second and open database connections (right axis) for the selected environment. The swap pressure alert opens this panel.',
+    datasource: prometheus,
+    fieldConfig: {
+      defaults: { noValue: 'No data', unit: 'bytes', min: 0 },
+      overrides: hostSeries.filter(({ unit }) => unit !== 'bytes').map(({ legendFormat, unit }) => ({
+        matcher: { id: 'byName', options: legendFormat },
+        properties: [{ id: 'unit', value: unit }, { id: 'custom.axisPlacement', value: 'right' }],
+      })),
+    },
+    targets: hostSeries.map(({ refId, legendFormat, expr }) => ({ ...prometheusRange, refId, legendFormat, expr: hostMetric(expr) })),
+  },
+  {
+    id: 30,
+    title: 'API cold starts and startup time',
+    description: 'First requests served by a new API instance (right axis) and the p50 and p95 process startup time of those instances (left axis), over rolling 15-minute windows. Needs a release that reports instance_first_request.',
+    datasource: loki,
+    fieldConfig: {
+      defaults: { noValue: 'No data', unit: 'ms', min: 0 },
+      overrides: [{
+        matcher: { id: 'byName', options: 'Cold starts' },
+        properties: [{ id: 'unit', value: 'short' }, { id: 'custom.axisPlacement', value: 'right' }],
+      }],
+    },
+    targets: [
+      lokiTarget(`sum(count_over_time(${firstRequests} [15m]))`, 'range', 'A', 'Cold starts'),
+      ...percentiles.map((quantile, index) => lokiTarget(
+        `quantile_over_time(${quantile}, ${firstRequests} | json instance_startup_ms="instance_startup_ms" | unwrap instance_startup_ms | __error__="" [15m]) by ()`,
+        'range', index === 0 ? 'B' : 'C', `Startup p${quantile * 100}`,
+      )),
+    ],
+  },
+];
+for (const [index, definition] of hostPanels.entries()) {
+  const panel = { ...throughput, ...definition, gridPos: { x: index * 12, y: 101, h: 8, w: 12 } };
+  const priorIndex = panels.findIndex((existing) => existing.id === definition.id);
   if (priorIndex === -1) panels.push(panel);
   else panels[priorIndex] = panel;
 }
@@ -373,7 +436,12 @@ function alertRule({ name, value, receiver }, { key, title, expression, threshol
   };
 }
 
+const swapInLimit = 50;
+const majorFaultLimit = 500;
+
 function apiRules(environment) {
+  const hostPressure = (metric, signal, limit) =>
+    `label_replace(rate(${metric}{supabase_project_ref="${environment.databaseRef}"}[5m]) / ${limit}, "signal", "${signal}", "", "")`;
   const completed = responseEvents(environment.value);
   const total = `sum(count_over_time(${completed}[10m]))`;
   const errors = `sum(count_over_time(${completed} |= \`"status_class":"5xx"\`[10m]))`;
@@ -420,11 +488,11 @@ function apiRules(environment) {
     alertRule(environment, {
       key: 'db-swap-pressure',
       title: 'Database host swap-in or major fault pressure',
-      expression: `max(label_replace(rate(node_vmstat_pswpin{supabase_project_ref="${environment.databaseRef}"}[5m]), "signal", "swap", "__name__", ".*") or label_replace(rate(node_vmstat_pgmajfault{supabase_project_ref="${environment.databaseRef}"}[5m]), "signal", "fault", "__name__", ".*"))`,
+      expression: `max(${hostPressure('node_vmstat_pswpin', 'swap', swapInLimit)} or ${hostPressure('node_vmstat_pgmajfault', 'fault', majorFaultLimit)})`,
       datasource: prometheus,
-      threshold: 50,
-      panelId: 23,
-      summary: 'Database host swap-in or major page-fault rate exceeded 50/s for 5 minutes. Correlate with memory available, I/O wait, active backends and API p95 tails.',
+      threshold: 1,
+      panelId: 29,
+      summary: `Database host swap-in exceeded ${swapInLimit} pages/s or major page faults exceeded ${majorFaultLimit}/s for 5 minutes. The value is the ratio to the exceeded limit. Correlate with memory available, I/O wait, active backends and API p95 tails.`,
     }),
   ];
 }

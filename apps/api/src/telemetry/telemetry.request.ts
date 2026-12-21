@@ -126,3 +126,22 @@ export function statusClassFor(status: number | undefined): string {
   if (status < 100 || status > 599) return 'unknown';
   return `${Math.floor(status / 100)}xx`;
 }
+
+const maxReportedStartupMillis = 600_000;
+
+export function createInstanceStart(uptimeMillis: () => number = () => performance.now()) {
+  let startupMillis: number | undefined;
+  let served = false;
+  const markReady = (): void => {
+    startupMillis ??= Math.min(maxReportedStartupMillis, Math.max(0, Math.round(uptimeMillis())));
+  };
+  return {
+    markReady,
+    observeRequest() {
+      if (served) return { instance_first_request: false };
+      served = true;
+      markReady();
+      return { instance_first_request: true, instance_startup_ms: startupMillis };
+    },
+  };
+}
