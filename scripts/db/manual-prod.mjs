@@ -340,10 +340,16 @@ export async function runCiProductionMigration(args, {
   readManifest = readProdManifest,
   readSql = readMigrationSqlFile,
 } = {}) {
-  if (env.CIRCLECI !== 'true' || env.CIRCLE_BRANCH !== 'main' || env.GYMTRACK_PROD_CI_APPLY !== '1') {
-    stop('CI PROD migrations require an authorized CircleCI main release job.');
+  const github = env.GITHUB_ACTIONS === 'true';
+  const authorized = github
+    ? env.GITHUB_REPOSITORY === 'gymtracksaas/gymsas' && env.GITHUB_REF === 'refs/heads/main'
+      && env.GITHUB_EVENT_NAME === 'push' && env.GITHUB_JOB === 'production' && !!env.GH_TOKEN
+    : env.CIRCLECI === 'true' && env.CIRCLE_BRANCH === 'main';
+  if (!authorized || env.GYMTRACK_PROD_CI_APPLY !== '1') {
+    stop('CI PROD migrations require an authorized CircleCI main or GitHub main release job.');
   }
   const candidate = parseCiApplyRelease(args);
+  if (github && env.GITHUB_SHA !== candidate.sha) stop('Release SHA differs from GitHub push.');
   const migrationDatabaseUrl = env.MIGRATION_DATABASE_URL;
   let projectRef;
   try {
@@ -365,6 +371,17 @@ export async function runCiProductionMigration(args, {
   const { hostname } = new URL(migrationDatabaseUrl);
   if (verifyRefs) {
     await verifyRefs({ tag: candidate.tag, sha: candidate.sha });
+  } else if (github) {
+    const refs = await Promise.all(['heads/main', 'tags/' + candidate.tag].map(async (ref) => {
+      const response = await fetchImpl('https://api.github.com/repos/gymtracksaas/gymsas/git/ref/' + ref, {
+        headers: { Authorization: 'Bearer ' + env.GH_TOKEN },
+      });
+      if (!response.ok) stop('GitHub release ref lookup failed.');
+      return (await response.json()).object;
+    }));
+    if (!refs.every((ref) => ref?.type === 'commit' && ref.sha === candidate.sha)) {
+      stop('GitHub main and the lightweight release tag must match the approved SHA.');
+    }
   } else if (env.GITLAB_RELEASE_TOKEN) {
     await verifyReleaseRefsApi({ tag: candidate.tag, sha: candidate.sha, token: env.GITLAB_RELEASE_TOKEN, fetchImpl });
   } else {

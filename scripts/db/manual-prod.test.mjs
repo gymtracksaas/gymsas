@@ -313,6 +313,25 @@ test('ci-apply refuses unauthorized environments, skips when up to date, blocks 
     );
   }
 
+  const github = {
+    ...ciEnv, CIRCLECI: undefined, GITHUB_ACTIONS: 'true', GITHUB_REPOSITORY: 'gymtracksaas/gymsas',
+    GITHUB_REF: 'refs/heads/main', GITHUB_EVENT_NAME: 'push', GITHUB_JOB: 'production', GITHUB_SHA: sha, GH_TOKEN: 'fixture',
+  };
+  for (const override of [{ GITHUB_EVENT_NAME: 'pull_request' }, { GITHUB_REF: 'refs/heads/develop' },
+    { GITHUB_REPOSITORY: 'fork/gymsas' }, { GH_TOKEN: '' }, { GITHUB_SHA: 'bad' }]) {
+    await assert.rejects(runCiProductionMigration(ciArgs, planDeps(caFile, [], [], {
+      env: { ...github, ...override },
+    })), /authorized|differs from GitHub/);
+  }
+  const githubDeps = planDeps(caFile, versions, [], {
+    env: github, verifyRefs: undefined,
+    fetchImpl: async () => ({ ok: true, json: async () => ({ object: { type: 'commit', sha } }) }),
+  });
+  assert.equal((await runCiProductionMigration(ciArgs, githubDeps)).skipped, true);
+  await assert.rejects(runCiProductionMigration(ciArgs, {
+    ...githubDeps, fetchImpl: async () => ({ ok: true, json: async () => ({ object: { type: 'commit', sha: 'bad' } }) }),
+  }), /lightweight release tag/);
+
   const skipped = await runCiProductionMigration(ciArgs, planDeps(caFile, versions, [], {
     env: ciEnv,
     execute: () => assert.fail('must not execute when zero pending'),

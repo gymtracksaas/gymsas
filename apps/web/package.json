@@ -1,5 +1,6 @@
 {
   "name": "web",
+  "description": "GymTrack web frontend deployed through the gymsas-web Vercel project.",
   "version": "0.1.0",
   "private": true,
   "scripts": {

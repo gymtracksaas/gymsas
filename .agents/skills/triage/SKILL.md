@@ -10,8 +10,8 @@ Follow [GitLab task rules](../../../docs/agents/workflow.md#5-gitlab-issues-bran
 ## Gymtrack label vocabulary
 
 - **Status (pick exactly one; flag conflicts before editing):** `status::backlog`, `status::ready`, `status::in-progress`, `status::in-review`, `status::blocked`.
-- **Priority (for actionable work):** `priority::p0-blocker`, `priority::p1-high`, `priority::p2-normal`.
-- **Category / resolution:** `bug`, `enhancement`, `feat`, `documentation`, `accessibility`, `observability`, `area::ci`, `type::workflow`, `duplicate`, `invalid`, `wontfix`, `question`.
+- **Priority (for actionable work):** `priority::p0-blocker`, `priority::p1-high`, `priority::p2-normal`, `priority::p3-low`.
+- **Category / resolution:** `bug`, `enhancement`, `feat`, `performance`, `documentation`, `accessibility`, `observability`, `area::ci`, `ci`, `ci-optimization`, `release-pipeline`, `type::workflow`, `duplicate`, `invalid`, `wontfix`, `question`.
 
 ## Workflow
 
