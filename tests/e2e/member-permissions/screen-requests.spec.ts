@@ -695,7 +695,7 @@ test("important announcements refresh only in the visible tab and return on resu
     expect(starts(), "the first workspace record seeds the badge without a count").toBe(0);
     acceptance.harness.adminSql(`UPDATE app.announcements SET priority = 'important'
       WHERE organization_id = '${owner.organizationId}' AND title = '${title}'`);
-    await page.clock.fastForward(61000);
+    await page.clock.fastForward(301000);
     await expect(banner).toContainText(title);
     await banner.getByText("Voir l’annonce").click();
     await expect(banner.getByText("Texte complet")).toBeVisible();
@@ -708,7 +708,7 @@ test("important announcements refresh only in the visible tab and return on resu
     };
     page.on("framenavigated", onNavigated);
     await announcementVisibility(page, "hidden");
-    await page.clock.fastForward(125000);
+    await page.clock.fastForward(305000);
     await settled(completions);
     expect(starts(), "a hidden tab starts no count").toBe(1);
     acceptance.harness.adminSql(`UPDATE app.announcements SET withdrawn_at = now()
