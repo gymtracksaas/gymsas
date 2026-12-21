@@ -184,10 +184,18 @@ test('timeout terminates an owned descendant on Linux', { skip: process.platform
   assert.ok(existsSync(marker));
   const pid = Number(readFileSync(marker, 'utf8'));
   const proc = `/proc/${pid}/stat`;
+  const running = () => {
+    try {
+      return !/\) Z /.test(readFileSync(proc, 'utf8'));
+    } catch (error) {
+      if (error.code === 'ENOENT' || error.code === 'ESRCH') return false;
+      throw error;
+    }
+  };
   const deadline = Date.now() + 2000;
   // quarantine: #109 existing real-time sleep in test
-  while (existsSync(proc) && !/\) Z /.test(readFileSync(proc, 'utf8')) && Date.now() < deadline) await new Promise(done => setTimeout(done, 20));
-  if (existsSync(proc)) assert.match(readFileSync(proc, 'utf8'), /\) Z /);
+  while (running() && Date.now() < deadline) await new Promise(done => setTimeout(done, 20));
+  assert.equal(running(), false);
 });
 
 test('dependency preflight blocks missing dependencies even inside a pnpm script', async t => {
