@@ -1,7 +1,7 @@
 import { ConfigService } from '@nestjs/config';
 import { vi } from 'vitest';
 import { InMemoryLogRecordExporter } from '@opentelemetry/sdk-logs';
-import { InMemorySpanExporter } from '@opentelemetry/sdk-trace-node';
+import { InMemorySpanExporter } from '@opentelemetry/sdk-trace';
 import { AggregationTemporality, InMemoryMetricExporter } from '@opentelemetry/sdk-metrics';
 import request from 'supertest';
 import { RbacRolloutState } from '../src/authorization/rbac-rollout.js';

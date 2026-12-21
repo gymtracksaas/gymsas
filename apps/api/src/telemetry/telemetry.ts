@@ -3,13 +3,14 @@ import { randomUUID } from 'node:crypto';
 import {
   context,
   createContextKey,
+  SeverityNumber,
   SpanKind,
   SpanStatusCode,
   TraceFlags,
   trace,
   type Attributes,
 } from '@opentelemetry/api';
-import { SeverityNumber } from '@opentelemetry/api-logs';
+import { AsyncLocalStorageContextManager } from '@opentelemetry/context-async-hooks';
 import { OTLPLogExporter } from '@opentelemetry/exporter-logs-otlp-proto';
 import { OTLPMetricExporter } from '@opentelemetry/exporter-metrics-otlp-proto';
 import { OTLPTraceExporter } from '@opentelemetry/exporter-trace-otlp-proto';
@@ -27,11 +28,11 @@ import {
 } from '@opentelemetry/sdk-metrics';
 import {
   BatchSpanProcessor,
-  NodeTracerProvider,
   ParentBasedSampler,
   TraceIdRatioBasedSampler,
+  TracerProvider,
   type SpanExporter,
-} from '@opentelemetry/sdk-trace-node';
+} from '@opentelemetry/sdk-trace';
 import { waitUntil as vercelWaitUntil } from '@vercel/functions';
 import type { RequestHandler } from 'express';
 
@@ -232,7 +233,7 @@ function buildTelemetry(
     });
 
   const sampler = new TraceIdRatioBasedSampler(settings.traceSampleRatio);
-  const tracerProvider = new NodeTracerProvider({
+  const tracerProvider = new TracerProvider({
     resource: signalResource,
     sampler: new ParentBasedSampler({
       root: sampler,
@@ -240,7 +241,8 @@ function buildTelemetry(
       remoteParentNotSampled: sampler,
     }),
     spanProcessors: [
-      new BatchSpanProcessor(traceExporter, {
+      new BatchSpanProcessor({
+        exporter: traceExporter,
         maxQueueSize: batchMaxQueueSize,
         maxExportBatchSize: batchMaxExportBatchSize,
         scheduledDelayMillis: batchScheduledDelayMillis,
@@ -290,7 +292,8 @@ function buildTelemetry(
   });
 
   try {
-    tracerProvider.register();
+    context.setGlobalContextManager(new AsyncLocalStorageContextManager().enable());
+    trace.setGlobalTracerProvider(tracerProvider);
   } catch {}
   const tracer = tracerProvider.getTracer(meterName);
   const meter = meterProvider.getMeter(meterName);
