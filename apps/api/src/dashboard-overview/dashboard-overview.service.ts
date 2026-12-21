@@ -82,7 +82,9 @@ export class DashboardOverviewService {
         start();
         return { route: entry.route };
       }
-      const { scope, workspace } = await resolveScopeWithWorkspace(tx, user, entry.organizationId, this.rbacRollout);
+      const { scope, workspace, sectionTimeoutSet } = await resolveScopeWithWorkspace(
+        tx, user, entry.organizationId, this.rbacRollout, sectionStatementTimeoutMs.dashboard_upcoming,
+      );
       const canReadDeadlines = isCustomerPermissionEffective(scope, deadlinePermission, this.rbacRollout)
         && isCustomerPermissionEffective(scope, deadlineMemberPermission, this.rbacRollout);
       const canReadCash = isCustomerPermissionEffective(scope, cashSummaryPermission, this.rbacRollout);
@@ -91,7 +93,9 @@ export class DashboardOverviewService {
       signal.throwIfAborted();
       start();
       delivery.push({ workspace });
-      const timeout: SectionTimeoutState = { effectiveMs: initialTimeoutMs };
+      const timeout: SectionTimeoutState = {
+        effectiveMs: sectionTimeoutSet ? sectionStatementTimeoutMs.dashboard_upcoming : initialTimeoutMs,
+      };
       if (canReadDeadlines) {
         const readPreview = (section: DatabaseTransaction, view: 'upcoming' | 'expired') =>
           this.deadlines.readPreviewPage(section, scope, { view }, deadlinePage);
@@ -106,7 +110,12 @@ export class DashboardOverviewService {
         delivery.push({ expired: expired ?? null });
       }
       if (canReadCash) {
-        const summary = await readSection(tx, signal, deadline, timeout, 'dashboard_cash_summary', (section, beforeExpensiveRead) => this.financial.readDashboardCashSummary(section, scope, beforeExpensiveRead));
+        const summary = await readSection(
+          tx, signal, deadline, timeout, 'dashboard_cash_summary',
+          (section, beforeExpensiveRead, sectionTimeoutMs) =>
+            this.financial.readDashboardCashSummary(section, scope, beforeExpensiveRead, sectionTimeoutMs),
+          scope.role === 'owner',
+        );
         return { summary: summary ?? null };
       }
     }, {
@@ -198,6 +207,13 @@ function degradedSectionMetric(error: unknown, signal: AbortSignal) {
   return 'dashboard_section_failures';
 }
 
+function nextTimeoutMs(signal: AbortSignal, deadline: number, ceilingMs: number): number {
+  signal.throwIfAborted();
+  const timeoutMs = Math.min(ceilingMs, Math.floor(deadline - performance.now()));
+  if (timeoutMs < 1) throw new DashboardBudgetExhausted();
+  return timeoutMs;
+}
+
 async function boundStatementTimeout(
   tx: DatabaseTransaction,
   signal: AbortSignal,
@@ -206,9 +222,7 @@ async function boundStatementTimeout(
   configuredMs: number | undefined,
   reuse: 'at-most' | 'exact' = 'at-most',
 ): Promise<number> {
-  signal.throwIfAborted();
-  const timeoutMs = Math.min(ceilingMs, Math.floor(deadline - performance.now()));
-  if (timeoutMs < 1) throw new DashboardBudgetExhausted();
+  const timeoutMs = nextTimeoutMs(signal, deadline, ceilingMs);
   if (configuredMs !== undefined && (timeoutMs === configuredMs || (reuse === 'at-most' && configuredMs < timeoutMs))) {
     return configuredMs;
   }
@@ -234,19 +248,38 @@ function degradedSection(error: unknown, signal: AbortSignal, timeout: SectionTi
   return undefined;
 }
 
+type SectionWork<T> = (
+  section: DatabaseTransaction,
+  rearm: () => Promise<void>,
+  raisedTimeoutMs: number | undefined,
+) => Promise<T>;
+
+function raisedTimeoutMs(
+  signal: AbortSignal,
+  deadline: number,
+  ceilingMs: number,
+  effectiveMs: number | undefined,
+): number | undefined {
+  const timeoutMs = nextTimeoutMs(signal, deadline, ceilingMs);
+  return effectiveMs !== undefined && effectiveMs < timeoutMs ? timeoutMs : undefined;
+}
+
 async function inSavepoint<T>(
   tx: DatabaseTransaction,
   signal: AbortSignal,
   deadline: number,
   timeout: SectionTimeoutState,
   ceilingMs: number,
-  work: (section: DatabaseTransaction, rearm: () => Promise<void>) => Promise<T>,
+  work: SectionWork<T>,
+  bindsScopeFirst = false,
 ): Promise<T> {
   const { result, configuredMs } = await tx.transaction(async (section) => {
-    let configuredMs = await boundStatementTimeout(section, signal, deadline, ceilingMs, timeout.effectiveMs, 'exact');
+    const raisedMs = bindsScopeFirst ? raisedTimeoutMs(signal, deadline, ceilingMs, timeout.effectiveMs) : undefined;
+    let configuredMs = raisedMs
+      ?? await boundStatementTimeout(section, signal, deadline, ceilingMs, timeout.effectiveMs, 'exact');
     const result = await work(section, async () => {
       configuredMs = await boundStatementTimeout(section, signal, deadline, ceilingMs, configuredMs);
-    });
+    }, raisedMs);
     return { result, configuredMs };
   });
   timeout.effectiveMs = configuredMs;
@@ -259,12 +292,13 @@ async function readSection<T>(
   deadline: number,
   timeout: SectionTimeoutState,
   operation: DashboardSection,
-  work: (section: DatabaseTransaction, beforeExpensiveRead: () => Promise<void>) => Promise<T>,
+  work: SectionWork<T>,
+  bindsScopeFirst = false,
 ): Promise<T | undefined> {
   if (!sectionHasBudget(signal, deadline)) return undefined;
   try {
     return await runObservedDatabaseTransaction(operation, () =>
-      inSavepoint(tx, signal, deadline, timeout, sectionStatementTimeoutMs[operation], work),
+      inSavepoint(tx, signal, deadline, timeout, sectionStatementTimeoutMs[operation], work, bindsScopeFirst),
     );
   } catch (error) {
     return degradedSection(error, signal, timeout);

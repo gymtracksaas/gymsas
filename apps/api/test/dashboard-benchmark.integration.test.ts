@@ -285,9 +285,9 @@ describe('dashboard timing observations', () => {
 
 describe('dashboard section failure attribution through the real service', () => {
   it.each([
-    { path: 'success', failFirst: false, updates: 1, verdict: 'complete' },
-    { path: 'rollback', failFirst: true, updates: 2, verdict: 'partial' },
-  ])('sets the deadline timeout $updates time(s) across nested sections on $path', async ({ failFirst, updates, verdict }) => {
+    { path: 'success', failFirst: false, updates: 0, verdict: 'complete' },
+    { path: 'rollback', failFirst: true, updates: 1, verdict: 'partial' },
+  ])('sends the deadline timeout $updates extra time(s) after the workspace read set it on $path', async ({ failFirst, updates, verdict }) => {
     const dialect = new PgDialect();
     const executed = vi.spyOn(PostgresJsTransaction.prototype, 'execute');
     const monotonicClock = vi.spyOn(performance, 'now').mockReturnValue(1_000);

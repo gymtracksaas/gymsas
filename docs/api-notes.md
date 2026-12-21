@@ -647,10 +647,15 @@ The Caisse stream sends `application/x-ndjson` with `private, no-store, no-trans
   margin. Section entry sets the timeout only if the effective value in the
   enclosing transaction is unknown or differs from the section's target. The
   identity binding keeps 5 seconds so scope and workspace reads are not cut at
-  the deadline-list ceiling; the deadline lists lower it to 2 seconds and the
-  cash summary raises it once. Both deadline lists run as separate statements
-  in one savepoint (savepoint, timeout, upcoming, expired, release instead of
-  seven statements): the upcoming list streams as soon as it is read, an
+  the deadline-list ceiling. For an Owner or Manager the `customer_workspace`
+  statement also sets the 2-second limit for the deadline lists, and the Owner
+  cash section sets its 5-second limit in the staff-admin scope binding, so a
+  healthy Owner dashboard runs six statements and no separate timeout update
+  (a direct login adds `dashboard_entry`). The binding carries the limit only
+  when the limit in force is known and lower. A separate
+  `SET LOCAL statement_timeout` remains for custom roles, for less remaining
+  budget and after a failed section. Both deadline lists run as separate statements
+  in one savepoint: the upcoming list streams as soon as it is read, an
   expired failure rolls the savepoint back without withdrawing it, and an
   upcoming failure leaves the expired list to its own savepoint. That still
   sends two business statements with a round trip each. The pipelined and

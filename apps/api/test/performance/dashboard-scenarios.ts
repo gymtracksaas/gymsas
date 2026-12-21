@@ -1024,7 +1024,7 @@ export function describeStatements(changed: Map<string, Counter>, runs: number, 
   };
 }
 
-export type StatementActorShape = { sections: readonly SectionKey[]; owner: boolean };
+export type StatementActorShape = { sections: readonly SectionKey[]; owner: boolean; builtInRole: boolean };
 
 export function statementSectionsForStrategy(strategy: DeadlineReadStrategy, sections: readonly SectionKey[]): SectionName[] {
   const selected: SectionName[] = [];
@@ -1045,8 +1045,8 @@ export function expectedSectionStatements(strategy: DeadlineReadStrategy, sectio
 
 export function expectedDashboardStatements(strategy: DeadlineReadStrategy, shape: StatementActorShape): number {
   const hasDeadlines = shape.sections.includes('upcoming') || shape.sections.includes('expired');
-  const deadlines = hasDeadlines ? (strategy === 'paired' ? 2 : 3) : 0;
-  const summary = shape.sections.includes('summary') ? 1 + (shape.owner ? 1 : 0) + (hasDeadlines ? 1 : 0) : 0;
+  const deadlines = hasDeadlines ? (strategy === 'paired' ? 1 : 2) + (shape.builtInRole ? 0 : 1) : 0;
+  const summary = shape.sections.includes('summary') ? 1 + (shape.owner || hasDeadlines ? 1 : 0) : 0;
   return 2 + deadlines + summary;
 }
 
@@ -1174,6 +1174,7 @@ export async function measureDashboardStatements(admin: Admin, database: Databas
       const shape: StatementActorShape = {
         sections: actor.expectation.kind === 'permitted' ? actor.expectation.sections : [],
         owner: actor.ownerRole === true,
+        builtInRole: actor.access === undefined,
       };
       const expectedTotal = expectedDashboardStatements(strategy, shape);
       const total: StatementCountMeasurement = {

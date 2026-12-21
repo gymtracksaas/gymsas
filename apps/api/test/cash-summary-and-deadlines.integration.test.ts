@@ -14,6 +14,7 @@ import type { INestApplication } from '@nestjs/common';
 import { Test } from '@nestjs/testing';
 import { sql, type SQL } from 'drizzle-orm';
 import { PgDialect } from 'drizzle-orm/pg-core';
+import { PostgresJsTransaction } from 'drizzle-orm/postgres-js';
 
 import { RbacRolloutState } from '../src/authorization/rbac-rollout.js';
 import { SupabaseJwtGuard } from '../src/auth/supabase-jwt.guard.js';
@@ -23,6 +24,7 @@ import { DashboardOverviewService } from '../src/dashboard-overview/dashboard-ov
 import {
   DatabaseService,
   RUNTIME_DATABASE_CLIENT_OPTIONS,
+  type DatabaseTransaction,
 } from '../src/database/database.service.js';
 import {
   MembershipPeriodsController,
@@ -33,6 +35,7 @@ import { FinancialWriteService } from '../src/payments/financial-write.service.j
 import { MembershipDeadlinesController } from '../src/membership-deadlines/membership-deadlines.controller.js';
 import { MembershipDeadlinesService } from '../src/membership-deadlines/membership-deadlines.service.js';
 import { CustomerDomainError } from '../src/customer-domain/errors/customer-domain.error.js';
+import { bindStaffAdminScope } from '../src/staff/staff-scope.js';
 import { RenewalService } from '../src/membership-deadlines/renewal.service.js';
 import {
   customerFixture,
@@ -918,6 +921,40 @@ describe('dashboard overview', () => {
     }
   });
 
+  it('runs each Owner section under its own statement limit without a separate timeout statement', async () => {
+    const executed = vi.spyOn(PostgresJsTransaction.prototype, 'execute');
+    const limits: string[] = [];
+    const readLimit = async (tx: DatabaseTransaction) => {
+      const [settings] = await tx.execute<{ statement: string }>(sql`SELECT current_setting('statement_timeout') AS statement`);
+      limits.push(settings?.statement ?? 'missing');
+    };
+    const deadlineService = app.get(MembershipDeadlinesService);
+    const readPage = deadlineService.readPage.bind(deadlineService);
+    const deadlines = vi.spyOn(deadlineService, 'readPage').mockImplementation(async (tx, ...rest) => {
+      await readLimit(tx);
+      return readPage(tx, ...rest);
+    });
+    const financial = app.get(FinancialReadService);
+    const readDashboardCashSummary = financial.readDashboardCashSummary.bind(financial);
+    const summary = vi.spyOn(financial, 'readDashboardCashSummary').mockImplementationOnce(async (tx, ...rest) => {
+      const result = await readDashboardCashSummary(tx, ...rest);
+      await readLimit(tx);
+      return result;
+    });
+    try {
+      const sections = overviewSections((await api(app, 'owner').get('/dashboard-overview').expect(200)).text);
+      expect(Object.values(sections)).not.toContain(null);
+      expect(limits).toEqual(['2s', '2s', '5s']);
+      const dialect = new PgDialect();
+      const texts = executed.mock.calls.map(([query]) => (typeof query === 'string' ? query : dialect.sqlToQuery(query.getSQL()).sql));
+      expect(texts.filter((text) => text.startsWith('SET LOCAL statement_timeout'))).toEqual([]);
+    } finally {
+      executed.mockRestore();
+      deadlines.mockRestore();
+      summary.mockRestore();
+    }
+  });
+
   it('keeps sibling queries usable after a section fails and caps the cash summary at the remaining request budget', async () => {
     const initial = await runtimeState();
     const deadlineService = app.get(MembershipDeadlinesService);
@@ -933,7 +970,8 @@ describe('dashboard overview', () => {
         return readPage(tx, ...rest);
       });
     const cashTimeout = vi.fn();
-    const summary = vi.spyOn(app.get(FinancialReadService), 'readDashboardCashSummary').mockImplementationOnce(async (tx) => {
+    const summary = vi.spyOn(app.get(FinancialReadService), 'readDashboardCashSummary').mockImplementationOnce(async (tx, scope, _beforeRows, sectionTimeoutMs) => {
+      await bindStaffAdminScope(tx, scope, sectionTimeoutMs);
       const [settings] = await tx.execute<{ statement: string }>(sql`SELECT current_setting('statement_timeout') AS statement`);
       cashTimeout(Number.parseInt(settings?.statement ?? '', 10));
       await tx.execute(sql`SELECT pg_sleep(10)`);
@@ -974,7 +1012,7 @@ describe('dashboard overview', () => {
     let rowsTimeout: string | undefined;
     const financial = app.get(FinancialReadService);
     const readDashboardCashSummary = financial.readDashboardCashSummary.bind(financial);
-    const summary = vi.spyOn(financial, 'readDashboardCashSummary').mockImplementationOnce(async (tx, scope, beforeRows) => {
+    const summary = vi.spyOn(financial, 'readDashboardCashSummary').mockImplementationOnce(async (tx, scope, beforeRows, sectionTimeoutMs) => {
       const observed = new Proxy(tx, {
         get(target, key, receiver) {
           if (key !== 'execute') return Reflect.get(target, key, receiver);
@@ -992,7 +1030,7 @@ describe('dashboard overview', () => {
         if (cancel) deadline.abort(new DOMException('Dashboard deadline', 'TimeoutError'));
         clock += rearmMs;
         await pending;
-      });
+      }, sectionTimeoutMs);
       const [settings] = await tx.execute<{ statement: string }>(sql`SELECT current_setting('statement_timeout') AS statement`);
       rowsTimeout = settings?.statement;
       return result;

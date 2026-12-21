@@ -97,10 +97,10 @@ describe('dashboard statement accounting', () => {
 });
 
 describe('dashboard deadline read strategy and expected statements', () => {
-  const owner: StatementActorShape = { sections: ['upcoming', 'expired', 'summary'], owner: true };
-  const restricted: StatementActorShape = { sections: ['upcoming', 'expired', 'summary'], owner: false };
-  const manager: StatementActorShape = { sections: ['upcoming', 'expired'], owner: false };
-  const summaryOnly: StatementActorShape = { sections: ['summary'], owner: false };
+  const owner: StatementActorShape = { sections: ['upcoming', 'expired', 'summary'], owner: true, builtInRole: true };
+  const restricted: StatementActorShape = { sections: ['upcoming', 'expired', 'summary'], owner: false, builtInRole: false };
+  const manager: StatementActorShape = { sections: ['upcoming', 'expired'], owner: false, builtInRole: true };
+  const summaryOnly: StatementActorShape = { sections: ['summary'], owner: false, builtInRole: false };
 
   it('parses sequential, pipelined and paired strategies and fails closed on unknown values', () => {
     expect(parseDeadlineReads(undefined)).toBeUndefined();
@@ -113,14 +113,14 @@ describe('dashboard deadline read strategy and expected statements', () => {
   });
 
   it('expects the recorded sequential baseline and single paired deadline statement counts', () => {
-    expect(expectedDashboardStatements('sequential', owner)).toBe(8);
+    expect(expectedDashboardStatements('sequential', owner)).toBe(6);
     expect(expectedDashboardStatements('sequential', restricted)).toBe(7);
-    expect(expectedDashboardStatements('sequential', manager)).toBe(5);
+    expect(expectedDashboardStatements('sequential', manager)).toBe(4);
     expect(expectedDashboardStatements('sequential', summaryOnly)).toBe(3);
-    expect(expectedDashboardStatements('pipelined', owner)).toBe(8);
-    expect(expectedDashboardStatements('paired', owner)).toBe(7);
+    expect(expectedDashboardStatements('pipelined', owner)).toBe(6);
+    expect(expectedDashboardStatements('paired', owner)).toBe(5);
     expect(expectedDashboardStatements('paired', restricted)).toBe(6);
-    expect(expectedDashboardStatements('paired', manager)).toBe(4);
+    expect(expectedDashboardStatements('paired', manager)).toBe(3);
     expect(expectedDashboardStatements('paired', summaryOnly)).toBe(3);
   });
 
@@ -139,8 +139,8 @@ describe('dashboard deadline read strategy and expected statements', () => {
 
   it('fails the counts when paired execution reverts to two deadline reads', () => {
     const expected = expectedDashboardStatements('paired', owner);
-    expect(expected).toBe(7);
-    const reverted = statementCountStatus(expected, 8, 8);
+    expect(expected).toBe(5);
+    const reverted = statementCountStatus(expected, 6, 6);
     expect(reverted.probe_matches).toBe(false);
     expect(reverted.counts_match).toBe(false);
     const failures = statementAcceptanceFailures({
@@ -157,11 +157,11 @@ describe('dashboard deadline read strategy and expected statements', () => {
         },
       },
     });
-    expect(failures).toEqual(['statements owner: expected 7 observed 8 probe 8']);
+    expect(failures).toEqual(['statements owner: expected 5 observed 6 probe 6']);
     expect(statementAcceptanceFailures({
       owner: {
         verdicts: ['complete'],
-        total: statementCountStatus(7, 7, 7),
+        total: statementCountStatus(5, 5, 5),
         sections: {
           deadlines: statementCountStatus(1, 1, 1),
           summary: statementCountStatus(2, 2, 2),

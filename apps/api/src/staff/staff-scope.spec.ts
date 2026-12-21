@@ -49,6 +49,20 @@ describe('owner staff administration scope', () => {
     expect(query.params).toEqual([organizationId]);
   });
 
+  it('sets the section statement limit in the same transaction-local statement', async () => {
+    const execute = vi.fn(async (_query: SQL) => [] as unknown[]);
+    const tx = { execute } as unknown as DatabaseTransaction;
+    await bindStaffAdminScope(tx, ownerScope, 5_000);
+    expect(execute).toHaveBeenCalledTimes(1);
+    const query = new PgDialect().sqlToQuery(execute.mock.calls[0]![0]);
+    expect(query.sql.replace(/\s+/g, ' ')).toBe(
+      "SELECT set_config('gymtrack.staff_admin_organization_id', $1, true), set_config('statement_timeout', '5000ms', true)",
+    );
+    expect(query.params).toEqual([organizationId]);
+    await expect(bindStaffAdminScope(tx, ownerScope, 0)).rejects.toBeInstanceOf(RangeError);
+    expect(execute).toHaveBeenCalledTimes(1);
+  });
+
   it('refuses to bind the privileged scope for a non-Owner resolution', async () => {
     // The database policies authorize on the setting alone, so the single place
     // that writes it must never accept a Manager scope (GYM-85 review).
