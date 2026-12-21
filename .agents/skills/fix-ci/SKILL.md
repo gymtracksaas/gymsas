@@ -5,7 +5,7 @@ description: Diagnose and fix a failing Gymtrack CI run cleanly without over-eng
 
 # Fix a failing Gymtrack CI run
 
-1. **Read the exact failed SHA, job, and provider first:** Inspect the failing job log from the exact GitHub Actions run (or run `pnpm ci:status` and `pnpm ci:logs` for protected `main` GitHub Actions). Never guess or blindly re-dispatch CI.
+1. **Read the exact failed SHA, job, and runner first:** Inspect the failing job log from the exact GitHub Actions run (or run `pnpm ci:status` and `pnpm ci:logs` for protected `main` GitHub Actions). Never guess or blindly re-dispatch CI.
 2. **Classify the failure:**
    - **Real branch defect:** lint, typecheck, `lint:standards`, `lint:tests`, `knip`, OpenAPI contract, unit/HTTP/DB test, or browser journey failure caused by the diff.
    - **Sync mismatch:** unregistered migration catalog/checksum (`pnpm db:register`), stale lockfile, or mismatched pinned workflow SHA.
@@ -21,5 +21,5 @@ description: Diagnose and fix a failing Gymtrack CI run cleanly without over-eng
 
 ## Done when
 
-- Exact failed SHA, provider, and job error are quoted and root cause is fixed minimally.
+- Exact failed SHA, runner, and job error are quoted and root cause is fixed minimally.
 - Local reproduction passed before pushing, and the branch-appropriate fresh CI run is green on the new exact `HEAD` SHA with zero weakened checks.

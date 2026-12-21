@@ -3,9 +3,8 @@
 ## Dependabot and supply-chain automation
 
 [`.github/dependabot.yml`](../.github/dependabot.yml) opens **routine version update** PRs against
-`develop` for npm (pnpm lockfile at the repo root), GitHub Actions, and the CI container under
-`.github/docker`. Grouped PRs combine patch/minor npm updates separately for runtime versus
-development dependencies; major semver bumps stay ungrouped. GitHub **Dependabot security updates**
+`develop` for npm (pnpm lockfile at the repo root) and GitHub Actions. Grouped PRs combine patch/minor
+npm updates separately for runtime versus development dependencies; major semver bumps stay ungrouped. GitHub **Dependabot security updates**
 (repo setting) still target the **default branch** (`main`) and are not overridden by
 `target-branch` in this file.
 
@@ -25,15 +24,14 @@ and `main` with read-only tokens. [CodeQL](../.github/workflows/codeql.yml) scan
 
 ## GitHub cutover
 
-[GymTrack CI](../.github/workflows/ci.yml) validates PR merge commits and pushes to develop and main.
-The scheduled run checks develop at 06:00 UTC once the workflow reaches main.
-App, database and delivery start together. Four browser shards reuse the app build.
-Require `validation-gate` on both protected branches after a successful run. Rerun all jobs together
-because receipts and build artifacts are scoped to a run attempt. The [image publisher](../.github/workflows/ci-image.yml)
-builds both architectures on main. Review and update the manifest digest in all four jobs after image changes.
+[GymTrack CI](../.github/workflows/ci.yml) validates PR merge commits and pushes to develop and main on
+standard GitHub-hosted `ubuntu-24.04` runners without containers. The scheduled run checks develop at
+06:00 UTC once the workflow reaches main. App, database and delivery start together. Four browser shards
+reuse the app build. Require `validation-gate` on both protected branches after a successful run. Rerun
+all jobs together because receipts and build artifacts are scoped to a run attempt.
 
 Production stays off until the production environment is restricted to main, reviewers are configured,
-all secrets listed under the production job are populated, and the old production trigger is disabled.
+all secrets listed under the production job are populated, and legacy production triggers are disabled.
 Set repository variable `PRODUCTION_ENABLED=true` last. Only a validated main push can start
 [release.sh](../.github/scripts/release.sh). It tags, checks SQL, stages both services, verifies smoke
 and domain state, then promotes API and web and records a GitHub release. On failure inspect the SQL
@@ -73,13 +71,13 @@ A merge exception grants no production deployment or database authority.
 ## Production enablement checklist (Phase 4.6 readiness)
 
 Keep repository variable `PRODUCTION_ENABLED` unset until every item below is verified.
-Contributors need only `gh` and GitHub Actions evidence — no GitLab, CircleCI, or `glab` credentials.
+Contributors need only `gh` and GitHub Actions evidence.
 
 | Prerequisite | Verification |
 |---|---|
 | Protected `main` branch rules | Required `validation-gate` on pushes; production environment restricted to `main` |
 | Vercel controls | `autoAssignCustomDomains` OFF and no competing deploy hooks on web and API projects ([rollout](production/rollout.md)) |
-| Legacy production triggers | CircleCI/GitLab production pipelines and hooks disabled |
+| Legacy production triggers | No legacy production workflows, hooks or deploy triggers remain enabled |
 | Repository variable | `PRODUCTION_ENABLED=true` set **last** after secrets exist |
 
 ### GitHub `production` environment secrets

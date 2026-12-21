@@ -52,19 +52,3 @@ updates:
       github-actions:
         patterns:
           - '*'
-
-  - package-ecosystem: docker
-    directory: /.github/docker
-    target-branch: develop
-    schedule:
-      interval: weekly
-      day: monday
-      time: '10:00'
-      timezone: Africa/Casablanca
-    open-pull-requests-limit: 3
-    labels:
-      - dependencies
-      - docker
-    commit-message:
-      prefix: ci
-      include: scope
