@@ -535,9 +535,7 @@ jobs:
           VERCEL_API_PROTECTION_BYPASS_SECRET: ${{ secrets.VERCEL_API_PROTECTION_BYPASS_SECRET }}
           VERCEL_WEB_PROTECTION_BYPASS_SECRET: ${{ secrets.VERCEL_WEB_PROTECTION_BYPASS_SECRET }}
         run: |
-          for key in PROD_MIGRATION_CA_PEM_B64 PROD_MIGRATION_DATABASE_URL PROD_RUNTIME_DATABASE_URL VERCEL_TOKEN VERCEL_ORG_ID VERCEL_WEB_PROJECT_ID VERCEL_API_PROJECT_ID PROD_SMOKE_OWNER_EMAIL PROD_SMOKE_OWNER_PASSWORD PROD_SUPABASE_PUBLISHABLE_KEY VERCEL_API_PROTECTION_BYPASS_SECRET VERCEL_WEB_PROTECTION_BYPASS_SECRET; do
-            test -n "${!key}" || { echo "Missing $key"; exit 1; }
-          done
+          node scripts/delivery/release-guards.mjs assert-secrets
           if ! bash .github/scripts/release.sh >"$RUNNER_TEMP/release.log" 2>&1; then
             echo "Release failed. Inspect production state before retrying."
             exit 1

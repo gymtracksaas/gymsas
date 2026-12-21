@@ -69,3 +69,35 @@ develop and cannot substitute for the pull request check.
 
 Record reviewer, commit, evidence and any explicit owner exception in the PR.
 A merge exception grants no production deployment or database authority.
+
+## Production enablement checklist (Phase 4.6 readiness)
+
+Keep repository variable `PRODUCTION_ENABLED` unset until every item below is verified.
+Contributors need only `gh` and GitHub Actions evidence — no GitLab, CircleCI, or `glab` credentials.
+
+| Prerequisite | Verification |
+|---|---|
+| Protected `main` branch rules | Required `validation-gate` on pushes; production environment restricted to `main` |
+| Vercel controls | `autoAssignCustomDomains` OFF and no competing deploy hooks on web and API projects ([rollout](production/rollout.md)) |
+| Legacy production triggers | CircleCI/GitLab production pipelines and hooks disabled |
+| Repository variable | `PRODUCTION_ENABLED=true` set **last** after secrets exist |
+
+### GitHub `production` environment secrets
+
+Populate these in the GitHub **production** environment (names only — never commit values):
+
+- `PROD_MIGRATION_CA_PEM_B64`
+- `PROD_MIGRATION_DATABASE_URL`
+- `PROD_RUNTIME_DATABASE_URL`
+- `VERCEL_TOKEN`
+- `VERCEL_ORG_ID`
+- `VERCEL_WEB_PROJECT_ID`
+- `VERCEL_API_PROJECT_ID`
+- `PROD_SMOKE_OWNER_EMAIL`
+- `PROD_SMOKE_OWNER_PASSWORD`
+- `PROD_SUPABASE_PUBLISHABLE_KEY`
+- `VERCEL_API_PROTECTION_BYPASS_SECRET`
+- `VERCEL_WEB_PROTECTION_BYPASS_SECRET`
+
+The job also receives `GH_TOKEN` from `github.token` and a non-secret `PIPELINE_URL` for the workflow run.
+Secret presence is validated through `scripts/delivery/release-guards.mjs assert-secrets` before `release.sh` runs.

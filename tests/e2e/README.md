@@ -19,7 +19,7 @@ simulated in the two recovery tests; the application routes and API are real.
 
 This suite exercises existing application behavior. For disposable full-stack
 execution and recordings, start with the [native journey quickstart](#native-windows-and-agent-quickstart).
-The full GitHub validation profile runs focused anonymous-access smoke on Member shard 3 (shard 2 in two-shard mode), and `scripts/qa/run-journeys.mjs` partitions Member spec files across shards by duration weight (offsetting the smoke/lint shard) while keeping exact `expected-ids.json` union parity. Protected `main` uses the CircleCI workflow described in [CI/CD](../../docs/ci-cd.md).
+The full GitHub validation profile runs focused anonymous-access smoke on Member shard 3 (shard 2 in two-shard mode), and `scripts/qa/run-journeys.mjs` partitions Member spec files across shards by duration weight (offsetting the smoke/lint shard) while keeping exact `expected-ids.json` union parity. Protected `main` uses the GitHub Actions workflow described in [CI/CD](../../docs/ci-cd.md).
 
 ## Service-free preparation
 
@@ -77,7 +77,7 @@ inlines `NEXT_PUBLIC_*` into the browser bundle **at build time**; exporting the
 only to the later server process is not enough. With the URL or key missing at
 build time the login form throws before any provider request, and the four
 simulated provider-error cases fail with `intercepted === 0` even though the
-generic "Sign-in failed" text still renders. The inactive GitLab QA configuration sets
+generic "Sign-in failed" text still renders. Historical CI QA configuration (retired with the GitLab cutover) set
 placeholder values before `pnpm build:web`; local runs must do the same.
 
 - `pnpm typecheck:e2e` checks the QA TypeScript configuration.
