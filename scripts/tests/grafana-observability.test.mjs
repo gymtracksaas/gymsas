@@ -91,7 +91,7 @@ test('the operations generator keeps admission and acquisition separate and uniq
 
       const outageRule = JSON.parse(readFileSync(join(directory, 'out', 'rules', `gymtrack-${env}-auth-dependency-outage.json`), 'utf8'));
       const outageExpr = outageRule.spec.expressions.A.model.expr;
-      assert.match(outageExpr, /jwks_unavailable\|verification_unavailable\|credential_gate_unavailable/);
+      assert.match(outageExpr, /jwks_unavailable\|verification_unavailable\|credential_gate_unavailable\|read_deadline_exceeded\|read_timeout/);
       assert.doesNotMatch(outageExpr, /invalid_token|permission_denied|missing_bearer/);
       assert.equal(outageRule.spec.expressions.C.model.conditions[0].evaluator.params[0], 2);
       assert.equal(outageRule.spec.for, '5m');
@@ -143,6 +143,13 @@ test('the operations generator keeps admission and acquisition separate and uniq
     assert.match(authOutageVsDenial.targets[2].expr, /credential_gate_denied\|organization_denied\|permission_denied\|site_denied\|platform_admin_denied/);
     assert.match(authRoutesByRelease.targets[0].expr, /sum by \(auth_failure, route, release\)/);
     assert.match(authLogs.targets[0].expr, /auth_failure!=""/);
+    const grouped = authOutageVsDenial.targets.flatMap(({ expr }) => /auth_failure=~"([^"]+)"/.exec(expr)[1].split('|'));
+    assert.equal(new Set(grouped).size, grouped.length);
+    const telemetry = readFileSync(new URL('../../apps/api/src/telemetry/telemetry.request.ts', import.meta.url), 'utf8');
+    const emitted = [...telemetry.matchAll(/export type (?:AuthorizationDenial|AuthenticationFailure) =([^;]+);/g)]
+      .flatMap(([, union]) => [...union.matchAll(/'([a-z_]+)'/g)].map(([, category]) => category));
+    assert.ok(emitted.length >= 12, 'API auth failure categories were found');
+    assert.deepEqual(emitted.filter((category) => category !== 'read_cancelled' && !grouped.includes(category)), []);
     for (const { targets } of panels) {
       for (const { expr = '' } of targets) {
         assert.doesNotMatch(expr, /auth_user_id|membership_id|organization_id|site_id|user_id|sql_text|customer_email/);

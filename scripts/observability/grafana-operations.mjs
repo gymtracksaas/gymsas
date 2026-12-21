@@ -231,11 +231,15 @@ for (const [index, { id, title, description, expr, unit, type = 'bargauge' }] of
 }
 
 const authFailureEvents = `${responses} | json auth_failure="auth_failure" | auth_failure!="" | __error__=""`;
+const dependencyFailures = 'jwks_unavailable|verification_unavailable|credential_gate_unavailable|read_deadline_exceeded|read_timeout';
+const authenticationRejections = 'invalid_token|expired_token';
+const authorizationDenials = 'credential_gate_denied|organization_denied|permission_denied|site_denied|platform_admin_denied';
+const authFailuresMatching = (events, categories) => `${events} | json auth_failure="auth_failure" | auth_failure=~"${categories}" | __error__=""`;
 const authPanels = [
   {
     id: 25,
     title: 'Auth failures & authorization denials by category',
-    description: 'Completed API responses classified by auth_failure category over a rolling five-minute window, split by environment.',
+    description: 'Completed API responses classified by auth_failure category over a rolling five-minute window for the selected environment.',
     targets: [
       lokiTarget(`sum by (auth_failure) (count_over_time(${authFailureEvents}[5m]))`, 'range', 'A', '{{auth_failure}}'),
     ],
@@ -245,22 +249,22 @@ const authPanels = [
   {
     id: 26,
     title: 'Auth dependency outages vs client denials',
-    description: 'Separates operational auth/credential dependency failures (jwks_unavailable, verification_unavailable, credential_gate_unavailable) from authentication failures and expected authorization denials.',
+    description: 'Separates operational auth and credential dependency failures from authentication failures and expected authorization denials.',
     targets: [
       lokiTarget(
-        `sum(count_over_time(${responses} | json auth_failure="auth_failure" | auth_failure=~"jwks_unavailable|verification_unavailable|credential_gate_unavailable" | __error__="" [5m]))`,
+        `sum(count_over_time(${authFailuresMatching(responses, dependencyFailures)} [5m]))`,
         'range',
         'A',
         'auth_dependency_outage',
       ),
       lokiTarget(
-        `sum(count_over_time(${responses} | json auth_failure="auth_failure" | auth_failure=~"missing_bearer|malformed_bearer|invalid_token|expired_token" | __error__="" [5m]))`,
+        `sum(count_over_time(${authFailuresMatching(responses, `missing_bearer|malformed_bearer|${authenticationRejections}`)} [5m]))`,
         'range',
         'B',
         'authentication_failure',
       ),
       lokiTarget(
-        `sum(count_over_time(${responses} | json auth_failure="auth_failure" | auth_failure=~"credential_gate_denied|organization_denied|permission_denied|site_denied|platform_admin_denied" | __error__="" [5m]))`,
+        `sum(count_over_time(${authFailuresMatching(responses, authorizationDenials)} [5m]))`,
         'range',
         'C',
         'authorization_denial',
@@ -374,8 +378,8 @@ function apiRules(environment) {
   const total = `sum(count_over_time(${completed}[10m]))`;
   const errors = `sum(count_over_time(${completed} |= \`"status_class":"5xx"\`[10m]))`;
   const latency = `quantile_over_time(0.95, ${completed} | json duration_seconds="duration_seconds" | unwrap duration_seconds | __error__="" [10m]) by ()`;
-  const authOutages = `sum(count_over_time(${completed} | json auth_failure="auth_failure" | auth_failure=~"jwks_unavailable|verification_unavailable|credential_gate_unavailable" | __error__="" [10m]))`;
-  const authDenials = `sum(count_over_time(${completed} | json auth_failure="auth_failure" | auth_failure=~"invalid_token|expired_token|credential_gate_denied|organization_denied|permission_denied|site_denied|platform_admin_denied" | __error__="" [10m]))`;
+  const authOutages = `sum(count_over_time(${authFailuresMatching(completed, dependencyFailures)} [10m]))`;
+  const authDenials = `sum(count_over_time(${authFailuresMatching(completed, `${authenticationRejections}|${authorizationDenials}`)} [10m]))`;
   return [
     alertRule(environment, {
       key: 'api-5xx',
@@ -402,7 +406,7 @@ function apiRules(environment) {
       datasource: loki,
       threshold: 2,
       panelId: 26,
-      summary: 'At least 3 operational auth/credential dependency failures (jwks_unavailable, verification_unavailable, credential_gate_unavailable) in 10 minutes for 5 minutes. Excludes ordinary 401/403 denials. Runbook: docs/observability/runtime-monitoring.md#diagnose-api-authentication-failures',
+      summary: `At least 3 operational auth/credential dependency failures (${dependencyFailures.replaceAll('|', ', ')}) in 10 minutes for 5 minutes. Excludes ordinary 401/403 denials. Runbook: docs/observability/runtime-monitoring.md#diagnose-api-authentication-failures`,
     }),
     alertRule(environment, {
       key: 'auth-rejection-spike',
