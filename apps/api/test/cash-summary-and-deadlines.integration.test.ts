@@ -747,9 +747,9 @@ describe('dashboard overview', () => {
       const transactions = vi.spyOn(client, 'begin').mockImplementationOnce((mode, work) => {
         const pending = begin(mode, (connection) => {
           const unsafe = connection.unsafe.bind(connection);
-          vi.spyOn(connection, 'unsafe').mockImplementation((query, params, options) => {
+          vi.spyOn(connection, 'unsafe').mockImplementation((query, parameters) => {
             callbacks(query);
-            return unsafe(query, params, options);
+            return unsafe(query, parameters);
           });
           return work(connection);
         });
