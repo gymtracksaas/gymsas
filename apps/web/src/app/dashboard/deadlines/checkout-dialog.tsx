@@ -8,7 +8,7 @@ import Link from "next/link";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { cashCodeCopy } from "./cash-code-copy";
-import { cashRecovery, cashRecoveryMessage, cashRecoveryNext, type CashRecovery } from "./checkout-recovery";
+import { cashRecovery, cashRecoveryNext, checkoutRetryNotice, type CashRecovery } from "./checkout-recovery";
 import { collectCash, configureCode, renew, reverseCash } from "./checkout-actions";
 import type { CheckoutCapabilities, CheckoutTask } from "./checkout-capabilities";
 import { parseCheckoutRead, type CheckoutReadResult } from "./checkout-response";
@@ -56,6 +56,7 @@ export default function CheckoutDialog({ capabilities, task, dismiss, onCloseAut
   const [codeSaved, setCodeSaved] = useState(false);
   const [recovery, setRecovery] = useState<CashRecovery | null>(null);
   const pinRef = useRef<HTMLInputElement>(null);
+  const maybeRecorded = useRef(false);
   const plan = options?.plans.find(item => item.id === planId);
   const free = plan?.price === "0.00";
   const end = plan && start ? membershipWindow(start, plan.months).endDate : "";
@@ -110,6 +111,7 @@ export default function CheckoutDialog({ capabilities, task, dismiss, onCloseAut
 
   function handleFailure(fields: CheckoutMutationFields, result: { code?: string; failure?: string; message: string; uncertain?: true }) {
     if (task.kind !== "code" && result.uncertain) {
+      maybeRecorded.current = true;
       setLockedFields(fields);
       setNotice(dialogCopy.uncertain);
       return;
@@ -117,8 +119,8 @@ export default function CheckoutDialog({ capabilities, task, dismiss, onCloseAut
     setLockedFields(null);
     const kind = cashRecovery(result);
     setRecovery(kind);
-    if (!kind) return setNotice(result.message);
-    setNotice(cashRecoveryMessage(kind, "fr"));
+    setNotice(checkoutRetryNotice(result, maybeRecorded.current));
+    if (!kind) return;
     const next = cashRecoveryNext(kind);
     if (next === "configure") setPinFallback(true);
     if (next === "focus-code") pinRef.current?.focus();
@@ -148,7 +150,7 @@ export default function CheckoutDialog({ capabilities, task, dismiss, onCloseAut
             setNotice(dialogCopy.saved);
           } else {
             setCodeMode(false);
-            setNotice(cashCodeCopy.fr.resume);
+            setNotice(checkoutRetryNotice({ message: cashCodeCopy.fr.resume }, maybeRecorded.current));
           }
         } catch {
           setNotice(dialogCopy.uncertain);
@@ -204,6 +206,7 @@ export default function CheckoutDialog({ capabilities, task, dismiss, onCloseAut
         markDashboardDataChanged({ sessionRevision: currentSessionRevision(), organizationId: org });
         router.refresh();
       } catch {
+        maybeRecorded.current = true;
         setLockedFields(fields);
         setNotice(dialogCopy.uncertain);
       }

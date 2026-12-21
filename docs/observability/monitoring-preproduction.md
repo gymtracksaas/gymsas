@@ -84,6 +84,11 @@ flags disabling person profiles and geolocation. No raw URLs, query strings,
 referrers, names, email, tenant IDs, member data, payments, or form values are
 sent. A no-referrer policy protects outgoing monitoring requests.
 
+PostHog receives the sender's IP address with every request, and the request
+body cannot prevent that. Whether it is stored is a project setting: set **IP
+data capture configuration** (Settings > Project > General) to discard client IP
+data. The per-event geolocation flag only skips GeoIP enrichment.
+
 Consent keys are the only analytics browser storage. IDs reset on verified
 workspace/account changes, route/query selection changes, screen unmount, hiding
 the page, and withdrawal. Each grant stores a fresh random consent revision;
@@ -241,7 +246,7 @@ Freeze a deployed revision and UTC window and record:
 ## Focused local checks
 
 ```sh
-pnpm checks:changed --test apps/web/src/lib/telemetry/policy.test.mjs --test apps/web/src/lib/telemetry/sentry.test.mjs
+pnpm checks:changed --test apps/web/src/lib/telemetry/policy.test.mjs --test apps/web/src/lib/telemetry/sentry.test.mjs --test apps/web/src/lib/telemetry/analytics.test.mjs
 node --test apps/web/test-support/telemetry-browser.mjs
 node --test apps/web/test-support/telemetry-lifecycle-browser.mjs
 TEST_TELEMETRY_ENVIRONMENT=production node --test apps/web/test-support/telemetry-browser.mjs

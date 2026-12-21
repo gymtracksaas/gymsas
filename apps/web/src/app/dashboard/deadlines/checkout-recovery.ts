@@ -19,6 +19,12 @@ export function cashRecoveryMessage(recovery: CashRecovery, locale: CashCodeLoca
   return cashCodeCopy[locale].recovery[recovery];
 }
 
+export function checkoutRetryNotice(refusal: { code?: string; failure?: string; message: string }, maybeRecorded: boolean): string {
+  const recovery = cashRecovery(refusal);
+  const notice = recovery ? cashRecoveryMessage(recovery, "fr") : refusal.message;
+  return maybeRecorded ? `${notice} ${cashCodeCopy.fr.unconfirmed}` : notice;
+}
+
 export function cashRecoveryNext(recovery: CashRecovery): CashRecoveryNext {
   switch (recovery) {
     case "invalid": return "focus-code";
