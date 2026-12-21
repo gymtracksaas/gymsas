@@ -58,7 +58,7 @@ jobs:
           path: app-source
           ref: ${{ needs.plan.outputs.sha }}
           persist-credentials: false
-          fetch-depth: 1
+          fetch-depth: 0
       - run: git config --global --add safe.directory "$PWD"
       - name: Locate pnpm store
         id: pnpm-store
