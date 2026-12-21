@@ -68,7 +68,7 @@ async function seedWriteFixture(admin: CustomerPostgresHarness['admin']) {
         (date '2020-01-01' + make_interval(months => period.ordinality::int + 1))::date,
         (date '2020-01-01' + make_interval(months => period.ordinality::int))::date,
         25000, 'expected'
-      FROM unnest(${tx.array([...periodIds])}::uuid[]) WITH ORDINALITY AS period(id, ordinality)`;
+      FROM unnest(${[...periodIds]}::uuid[]) WITH ORDINALITY AS period(id, ordinality)`;
   });
   await rebuildDashboardCashProjection(admin);
 }

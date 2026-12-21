@@ -32,7 +32,7 @@ export async function loadSummaryOracle(
   reference?: Date,
 ): Promise<SummaryOracle> {
   const referenceIso = reference?.toISOString() ?? null;
-  const siteFilter = visibleSiteIds === null ? null : admin.array([...visibleSiteIds]);
+  const siteFilter = visibleSiteIds === null ? null : [...visibleSiteIds];
   const sites = await admin<{ id: string; name: string; today: string; week: string; month: string }[]>`
     SELECT s.id, s.name,
       to_char(date_trunc('day', COALESCE(${referenceIso}::timestamptz, now()) AT TIME ZONE s.timezone), 'YYYY-MM-DD') AS today,
@@ -44,9 +44,9 @@ export async function loadSummaryOracle(
   const groups = await admin<{ site_id: string; collector: string }[]>`
     SELECT DISTINCT p.collected_site_id AS site_id, p.recorded_by_auth_user_id AS collector
     FROM app.payments p
-    WHERE p.organization_id = ${organizationId} AND p.collected_site_id = ANY(${admin.array([...starts.keys()])}::uuid[])`;
+    WHERE p.organization_id = ${organizationId} AND p.collected_site_id = ANY(${[...starts.keys()]}::uuid[])`;
   const events = await admin<{ site_id: string; collector: string; reversed: boolean; day: string; events: string; amount: string }[]>`
-    WITH site AS (SELECT id, timezone FROM app.sites WHERE id = ANY(${admin.array([...starts.keys()])}::uuid[])),
+    WITH site AS (SELECT id, timezone FROM app.sites WHERE id = ANY(${[...starts.keys()]}::uuid[])),
     event AS (
       SELECT p.collected_site_id AS site_id, p.recorded_by_auth_user_id AS collector, false AS reversed, p.amount_minor AS amount,
         to_char(p.received_at AT TIME ZONE site.timezone, 'YYYY-MM-DD') AS day
@@ -165,8 +165,8 @@ export async function foreignIdentifiers(
   const identifiers = uuidsIn(sections);
   if (identifiers.length === 0) return [];
   const rows = await admin<{ id: string }[]>`
-    SELECT u.id FROM unnest(${admin.array(identifiers)}::uuid[]) AS u(id)
-    WHERE u.id = ANY(${admin.array([...forbiddenSiteIds])}::uuid[])
+    SELECT u.id FROM unnest(${identifiers}::uuid[]) AS u(id)
+    WHERE u.id = ANY(${[...forbiddenSiteIds]}::uuid[])
       OR EXISTS (SELECT 1 FROM app.sites x WHERE x.id = u.id AND x.organization_id <> ${organizationId})
       OR EXISTS (SELECT 1 FROM app.customers x WHERE x.id = u.id AND x.organization_id <> ${organizationId})
       OR EXISTS (SELECT 1 FROM app.memberships x WHERE x.id = u.id AND x.organization_id <> ${organizationId})
@@ -209,7 +209,7 @@ export async function detailIdentifiers(admin: Admin, sections: readonly object[
   const identifiers = uuidsIn(sections);
   if (identifiers.length === 0) return [];
   const rows = await admin<{ id: string }[]>`
-    SELECT u.id FROM unnest(${admin.array(identifiers)}::uuid[]) AS u(id)
+    SELECT u.id FROM unnest(${identifiers}::uuid[]) AS u(id)
     WHERE EXISTS (SELECT 1 FROM app.customers x WHERE x.id = u.id)
       OR EXISTS (SELECT 1 FROM app.memberships x WHERE x.id = u.id)
       OR EXISTS (SELECT 1 FROM app.membership_periods x WHERE x.id = u.id)
