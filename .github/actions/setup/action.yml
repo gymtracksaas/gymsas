@@ -8,6 +8,14 @@ inputs:
 runs:
   using: composite
   steps:
+    - name: Remove unavailable Microsoft apt repository
+      shell: bash
+      run: |
+        for file in /etc/apt/sources.list.d/*.list; do
+          if [ -f "$file" ] && grep -q 'packages\.microsoft\.com' "$file"; then
+            sudo rm -f "$file"
+          fi
+        done
     - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
       with:
         node-version: 24.18.0
