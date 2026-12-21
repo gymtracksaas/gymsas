@@ -63,13 +63,14 @@ test('two projects executing the same spec keep distinct test ids', () => {
   const evidence = fixture();
   const spec = evidence.report.suites[1].specs[0];
   spec.tests.push({ projectName: 'chromium-mobile', status: 'expected', expectedStatus: 'passed', results: [{ status: 'passed', retry: 0 }] });
-  evidence.report.suites[2].specs.shift();
   evidence.executed.push({ id: 'bbbb-cccc', project: 'chromium-mobile', file: 'authentication.spec.ts', expectedStatus: 'passed', status: 'passed', retry: 0 });
   evidence.expected.push({ id: 'bbbb-cccc', title: [], file: 'authentication.spec.ts' });
   evidence.inventory.push({ id: 'bbbb-cccc' });
   evidence.manifest.summary.selected += 1;
   evidence.manifest.summary.passed += 1;
-  assert.equal(spec.id, evidence.report.suites[1].specs[0].id);
+  assert.equal(spec.tests.length, 2);
+  assert.equal(new Set(spec.tests.map(({ projectName }) => projectName)).size, 2);
+  assert.equal(new Set(evidence.executed.map(({ id }) => id)).size, evidence.executed.length);
   assert.equal(smokeReceipt(evidence).result, 'passed');
 });
 
