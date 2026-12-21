@@ -1,5 +1,25 @@
 # CI/CD, Git and shipping
 
+## GitHub cutover
+
+[GymTrack CI](../.github/workflows/ci.yml) validates PR merge commits and pushes to develop and main.
+The scheduled run checks develop at 06:00 UTC once the workflow reaches main.
+App, database and delivery start together. Four browser shards reuse the app build.
+Require `validation-gate` on both protected branches after a successful run. Rerun all jobs together
+because receipts and build artifacts are scoped to a run attempt. The [image publisher](../.github/workflows/ci-image.yml)
+builds both architectures on main. Review and update the manifest digest in all four jobs after image changes.
+
+Production stays off until the production environment is restricted to main, reviewers are configured,
+all secrets listed under the production job are populated, and the old production trigger is disabled.
+Set repository variable `PRODUCTION_ENABLED=true` last. Only a validated main push can start
+[release.sh](../.github/scripts/release.sh). It tags, checks SQL, stages both services, verifies smoke
+and domain state, then promotes API and web and records a GitHub release. On failure inspect the SQL
+ledger, tag and both aliases before rerunning. Disabling the variable stops future releases only.
+
+## Legacy GitLab and CircleCI operation
+
+The following instructions apply to the old project during transition.
+
 GitLab hosts `trackgym101/gymsas` with **Pipelines must succeed** enabled and
 skipped pipelines disallowed. Native GitLab jobs are disabled
 ([.gitlab-ci.yml](../.gitlab-ci.yml)). Validation and release execution are split by branch:
