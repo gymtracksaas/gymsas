@@ -20,10 +20,7 @@ async function browserClient(): Promise<SupabaseClient | null> {
       client = createBrowserSupabaseClient();
       return client;
     })
-    .catch(() => {
-      client = null;
-      return null;
-    })
+    .catch(() => null)
     .finally(() => {
       loading = null;
     });

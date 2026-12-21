@@ -26,7 +26,9 @@ async function signOutAndRedirect(request: NextRequest) {
   const response = NextResponse.redirect(redirectUrl, LOGOUT_REDIRECT_STATUS);
   response.cookies.set(SESSION_REVISION_COOKIE, revision, revisionOptions);
 
-  const pendingClears = new Map<string, { value: string; options?: Parameters<typeof response.cookies.set>[2] }>();
+  const authCookieNames = new Set(
+    request.cookies.getAll().map((cookie) => cookie.name).filter((name) => name.startsWith("sb-")),
+  );
   const url = process.env.GYMTRACK_SUPABASE_URL?.trim() || process.env.NEXT_PUBLIC_SUPABASE_URL;
   const publishableKey = process.env.NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY;
 
@@ -38,28 +40,19 @@ async function signOutAndRedirect(request: NextRequest) {
         },
         setAll(cookiesToSet) {
           cookiesToSet.forEach(({ name, value, options }) => {
-            pendingClears.set(name, { value, options });
+            authCookieNames.add(name);
             cookieStore.set(name, value, options);
           });
         },
       },
     });
-    try {
-      await supabase.auth.signOut();
-    } catch {
-      pendingClears.clear();
-    }
+    await supabase.auth.signOut().catch(() => undefined);
   }
 
-  for (const [name, entry] of pendingClears) {
-    response.cookies.set(name, entry.value, entry.options);
-  }
-  for (const cookie of request.cookies.getAll()) {
-    if (cookie.name.startsWith("sb-") && !pendingClears.has(cookie.name)) {
-      const clearOptions = { path: "/", maxAge: 0, sameSite: "lax" as const, secure };
-      cookieStore.set(cookie.name, "", clearOptions);
-      response.cookies.set(cookie.name, "", clearOptions);
-    }
+  const clearOptions = { path: "/", maxAge: 0, sameSite: "lax" as const, secure };
+  for (const name of authCookieNames) {
+    cookieStore.set(name, "", clearOptions);
+    response.cookies.set(name, "", clearOptions);
   }
 
   return response;

@@ -19,6 +19,7 @@ const hooks = module.registerHooks({
       format: "module", shortCircuit: true,
       source: `export function createServerClient(url, key, { cookies }) {
         return { auth: { async signOut() {
+          if (globalThis.logoutSignOut) return globalThis.logoutSignOut(cookies);
           cookies.setAll([{ name: "sb-synthetic-auth-token", value: "", options: { path: "/", maxAge: 0 } }]);
         } } };
       }`,
@@ -30,7 +31,7 @@ let route;
 try { route = await import("../src/app/logout/route.ts"); }
 finally { hooks.deregister(); }
 
-export async function logoutResponse(url, method = "POST") {
+export async function logoutResponse(url, method = "POST", requestHeaders) {
   const headers = new Headers();
   const cookies = new ResponseCookies(headers);
   const priorUrl = process.env.NEXT_PUBLIC_SUPABASE_URL;
@@ -41,7 +42,7 @@ export async function logoutResponse(url, method = "POST") {
   try {
     response = await workAsyncStorage.run({ route: "/logout", isStaticGeneration: false }, () =>
       workUnitAsyncStorage.run({ type: "request", phase: "action", userspaceMutableCookies: cookies },
-        () => route[method](new NextRequest(url, { method }))));
+        () => route[method](new NextRequest(url, { method, headers: requestHeaders }))));
   } finally {
     if (priorUrl === undefined) delete process.env.NEXT_PUBLIC_SUPABASE_URL;
     else process.env.NEXT_PUBLIC_SUPABASE_URL = priorUrl;

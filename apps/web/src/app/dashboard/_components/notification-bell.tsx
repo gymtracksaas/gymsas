@@ -63,8 +63,6 @@ export function useNotifications(workspace: WorkspaceProjection | null) {
     let generation = 0;
     let timer: number | undefined;
     let delivery: AnnouncementDelivery = "degraded";
-    let hasConnected = false;
-    let wasDegradedAfterConnect = false;
 
     function clearTimer() {
       window.clearTimeout(timer);
@@ -199,15 +197,7 @@ export function useNotifications(workspace: WorkspaceProjection | null) {
     function onDelivery(next: AnnouncementDelivery, connectedAt: number | null) {
       delivery = next;
       const last = synced.current?.context === context ? synced.current : null;
-      if (next === "degraded") {
-        if (hasConnected) wasDegradedAfterConnect = true;
-        arm();
-        return;
-      }
-      const reconnected = wasDegradedAfterConnect;
-      hasConnected = true;
-      wasDegradedAfterConnect = false;
-      if (connectedAt !== null && reconnected && (!last || last.at < connectedAt)) {
+      if (next === "live" && connectedAt !== null && (!last || last.at < connectedAt)) {
         invalidate();
         return;
       }

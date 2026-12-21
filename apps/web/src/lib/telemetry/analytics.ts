@@ -6,7 +6,6 @@ import { currentSessionRevision } from "../auth/session-revision.ts";
 
 const POSTHOG_CAPTURE_URL = "https://eu.i.posthog.com/i/v0/e/";
 const CONSENT_KEY = "gymtrack.analytics-permission.v1";
-const SDK_CONSENT_KEY = "gymtrack.analytics-sdk-permission.v1";
 const AUTH_STORAGE_KEY = /^sb-.+-auth-token$/;
 const CHANGE_EVENT = "gymtrack:analytics-permission";
 let scope: string | null = null;
@@ -58,7 +57,6 @@ export function subscribePermission(listener: () => void) {
   } catch {}
   const changed = (event: Event) => {
     if (event instanceof StorageEvent) {
-      if (event.key === SDK_CONSENT_KEY) return;
       if (event.key === CONSENT_KEY && event.oldValue !== event.newValue) stopAnalytics();
       if (event.key !== CONSENT_KEY) {
         const isClear = event.key === null;

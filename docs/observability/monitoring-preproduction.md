@@ -63,11 +63,13 @@ variables. Replay is hard-disabled.
 
 ## Web analytics contract (PostHog)
 
-The SDK loads only after opt-in on an approved, successfully loaded screen.
+The web app uses no PostHog SDK: after opt-in on an approved, successfully
+loaded screen, `apps/web/src/lib/telemetry/analytics.ts` posts each approved
+event straight to the EU capture endpoint.
 Allow and Disable controls remain available there. Consent is a browser/device
 choice; Do Not Track and Global Privacy Control override it. No consent means
-no analytics initialization or delivery. Blocked storage or SDK failure cannot
-block a business action.
+no analytics delivery. Blocked storage or a failed request cannot block a
+business action; a failed event is dropped, not retried.
 
 | Event | Approved fields / trigger |
 | --- | --- |
@@ -94,8 +96,8 @@ marker, checked before capture/dispatch.
 
 Consequently v1 supports aggregate screen usage and within-screen setup
 outcomes; it does **not** establish cross-screen funnels, persistent retention,
-or unique owner counts. Batching and beacons are disabled; each consent period
-uses an isolated SDK instance and abortable transport.
+or unique owner counts. There is no batching, queue or beacon; withdrawal,
+hiding the page and identity changes abort the in-flight request.
 
 ## Web error contract (Sentry)
 
@@ -246,8 +248,8 @@ TEST_TELEMETRY_ENVIRONMENT=production node --test apps/web/test-support/telemetr
 pnpm --filter web typecheck
 ```
 
-The browser checks use real Chromium with the installed PostHog and Sentry SDKs
-and intercepted synthetic requests. The Sentry harness bundles the real
+The browser checks use real Chromium with the direct PostHog capture and the
+installed Sentry SDK, and intercepted synthetic requests. The Sentry harness bundles the real
 `instrumentation-client.ts` and parses every envelope for planted private
 values, item types, tags, Debug IDs, spans, and Web Vitals across the toggle
 matrix. They do not contact provider projects or prove hosted delivery,
