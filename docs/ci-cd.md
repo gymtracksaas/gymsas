@@ -1,8 +1,14 @@
 # CI/CD, Git and shipping
 
-GitLab hosts `trackgym101/gymsas` with **Pipelines must succeed** enabled and
-skipped pipelines disallowed. Native GitLab jobs are disabled
-([.gitlab-ci.yml](../.gitlab-ci.yml)). Validation and release execution are split by branch:
+GitHub hosts [gymtrack-space/gymsas](https://github.com/gymtrack-space/gymsas).
+The [session workflow](../.github/workflows/session-validation.yml) runs on
+matching feature and fix pushes. It checks web and E2E code, authentication
+tests and the desktop/mobile expiry journey using disposable credentials.
+The web runtime needs a separate `GYMTRACK_SESSION_SIGNING_KEY` per environment.
+The focused workflow does not establish full release readiness.
+
+The following external validation and release routes require revalidation
+after the repository move.
 
 - **Feature branches & `develop`:** GitHub Actions + managed runners (Avrea or Blacksmith, [full GitHub validation](#full-github-validation)) via `pnpm ci:run`. Feature branches skip Playwright browser shards by default to conserve managed-runner minutes (pass `--with-browser` to opt in on demand); protected `develop` runs stay full and unskipped.
 - **Daily `develop` browser check (06:00 UTC):** CircleCI `nightly-develop-browser-validation` ([.circleci/config.yml](../.circleci/config.yml)), triggered by a daily `ops/nightly-browser` push synced from `develop` (`member-browser-validation`, `shards: 2`).

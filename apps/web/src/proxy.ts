@@ -5,6 +5,8 @@ import type { NextRequest } from "next/server";
 import { decideProxyRoute } from "@/lib/auth/proxy-routing";
 import { buildSessionRedirect } from "@/lib/auth/proxy-response";
 import { coalescedJwksFetch } from "@/lib/supabase/jwks-fetch";
+import { sessionReturnPath } from "@/lib/auth/session-return";
+import { RETURN_COOKIE, signReturn, verifyReturn, decodeSessionTimeout, encodeSessionTimeout, SESSION_COOKIE_RETENTION_SECONDS, SESSION_TIMEOUT_COOKIE, sessionTimeoutExpired } from "@/lib/auth/session-timeout";
 
 // Next 16 Proxy convention (renamed from Middleware): refreshes the Supabase
 // session cookies on matching requests and enforces optimistic route guards.
@@ -68,6 +70,50 @@ export default async function proxy(request: NextRequest) {
 
   const authenticated =
     typeof claims?.sub === "string" && claims.sub.length > 0;
+  const sessionId = typeof claims?.session_id === "string" ? claims.session_id : null;
+  const timeoutCookie = request.cookies.get(SESSION_TIMEOUT_COOKIE)?.value;
+  const signedTimeout = decodeSessionTimeout(timeoutCookie);
+  const { pathname, search, searchParams } = request.nextUrl;
+  const login = pathname === "/login" && searchParams.get("reauth") === "1";
+  const resume = sessionReturnPath(login ? searchParams.get("resume") : pathname + search);
+  const remember = (response: NextResponse) => {
+    if (resume && claims?.sub && signedTimeout?.sessionId === sessionId) {
+      response.cookies.set(RETURN_COOKIE, signReturn(claims.sub, resume), {
+        path: "/", httpOnly: true, sameSite: "lax", secure: request.nextUrl.protocol === "https:", maxAge: 600,
+      });
+      response.headers.set("cache-control", "private, no-store");
+    }
+  };
+  if (authenticated && sessionId && (!timeoutCookie || (signedTimeout && signedTimeout.sessionId !== sessionId))) {
+    supabaseResponse.cookies.set(SESSION_TIMEOUT_COOKIE, encodeSessionTimeout({ sessionId, startedAt: Date.now(), lastActivityAt: Date.now() }), {
+      path: "/", httpOnly: true, sameSite: "lax", secure: request.nextUrl.protocol === "https:", maxAge: SESSION_COOKIE_RETENTION_SECONDS,
+    });
+  } else if (authenticated && sessionId && (!signedTimeout || sessionTimeoutExpired(signedTimeout, sessionId))) {
+    try {
+      await supabase.auth.signOut({ scope: "local" });
+    } catch {
+      for (const cookie of request.cookies.getAll()) {
+        if (cookie.name.startsWith("sb-")) supabaseResponse.cookies.set(cookie.name, "", { path: "/", maxAge: 0 });
+      }
+    }
+    supabaseResponse.cookies.set(SESSION_TIMEOUT_COOKIE, "", { path: "/", maxAge: 0 });
+    remember(supabaseResponse);
+    return applyLoopbackCookie(buildSessionRedirect(request, supabaseResponse, "/login"));
+  }
+
+  if (login) remember(supabaseResponse);
+  const pending = request.cookies.get(RETURN_COOKIE)?.value;
+  if (pending && claims?.sub && (pathname === "/start" || (pathname === "/dashboard" && searchParams.get("entry") === "login"))) {
+    supabaseResponse.cookies.delete(RETURN_COOKIE);
+    const target = sessionReturnPath(verifyReturn(claims.sub, pending));
+    if (target && pathname === "/dashboard" && request.method === "GET") {
+      const destination = new URL(target, request.url);
+      const redirect = buildSessionRedirect(request, supabaseResponse, destination.pathname);
+      redirect.headers.set("location", destination.href);
+      redirect.headers.set("cache-control", "private, no-store");
+      return applyLoopbackCookie(redirect);
+    }
+  }
 
   const decision = decideProxyRoute({
     pathname: request.nextUrl.pathname,

@@ -29,7 +29,10 @@ const hooks = module.registerHooks({
           return { auth: { async getClaims() {
             cookies.setAll([{ name: "sb-session", value: "rotated-session",
               options: { path: "/", httpOnly: true, secure: true, sameSite: "lax" } }]);
-            return { data: { claims: { sub: "owner-id" } } };
+            return { data: { claims: globalThis.__proxyClaims ?? { sub: "owner-id" } } };
+          }, async signOut() {
+            cookies.setAll([{ name: "sb-session", value: "", options: { path: "/", maxAge: 0, httpOnly: true } }]);
+            return { error: null };
           } } };
         }`,
       };
@@ -41,6 +44,7 @@ const { default: proxy, config } = await import("../../proxy.ts");
 const { buildSessionRedirect } = await import("./proxy-response.ts");
 const { NextRequest, NextResponse } = require("next/server");
 const { unstable_doesMiddlewareMatch } = require("next/dist/experimental/testing/server/middleware-testing-utils.js");
+const { encodeSessionTimeout } = await import("./session-timeout.ts");
 after(() => hooks.deregister());
 
 test("signed-out action submissions navigate without reposting to login and retain cleared cookies", () => {
@@ -85,5 +89,84 @@ test("first-site and invitation account URLs run the proxy and retain refreshed 
     else process.env.NEXT_PUBLIC_SUPABASE_URL = previousUrl;
     if (previousKey === undefined) delete process.env.NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY;
     else process.env.NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY = previousKey;
+  }
+});
+
+test("an authenticated session receives a signed timeout cookie and an expired cookie signs out", async () => {
+  const previousUrl = process.env.NEXT_PUBLIC_SUPABASE_URL;
+  const previousKey = process.env.NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY;
+  const previousSigningKey = process.env.GYMTRACK_SESSION_SIGNING_KEY;
+  process.env.NEXT_PUBLIC_SUPABASE_URL = "https://auth.stub.invalid";
+  process.env.NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY = "test-publishable-key";
+  process.env.GYMTRACK_SESSION_SIGNING_KEY = "session-timeout-proxy-test-key-with-32-bytes";
+  globalThis.__proxyClaims = { sub: "owner-id", session_id: "session-1" };
+  try {
+    const first = await proxy(new NextRequest("https://gymtrack.example/dashboard"));
+    const marker = first.cookies.get("gymtrack-session-timeout");
+    assert.ok(marker?.value);
+    assert.equal(marker.httpOnly, true);
+    assert.equal(marker.maxAge, 30 * 24 * 60 * 60);
+
+    const expired = encodeSessionTimeout({ sessionId: "session-1", startedAt: Date.now() - 8 * 60 * 60 * 1000, lastActivityAt: Date.now() });
+    const response = await proxy(new NextRequest("https://gymtrack.example/dashboard/members/abc?organization=one&site=two&q=private", {
+      headers: { cookie: `gymtrack-session-timeout=${expired}; sb-session=valid` },
+    }));
+    assert.equal(response.headers.get("location"), "https://gymtrack.example/login");
+    assert.equal(response.cookies.get("gymtrack-session-timeout").maxAge, 0);
+    assert.equal(response.cookies.get("sb-session").maxAge, 0);
+    const resume = response.cookies.get("gymtrack-session-return");
+    assert.equal(resume.httpOnly, true);
+    assert.equal(resume.maxAge, 600);
+    assert.ok(!resume.value.includes("private"));
+    const login = (value) => proxy(new NextRequest("https://gymtrack.example/dashboard?entry=login", {
+      headers: { cookie: "gymtrack-session-return=" + encodeURIComponent(value) },
+    }));
+
+    const warning = await proxy(new NextRequest("https://gymtrack.example/login?reauth=1&resume=%2Fadmin%2Fapplications", {
+      headers: { cookie: "gymtrack-session-timeout=" + expired },
+    }));
+    globalThis.__proxyClaims = { sub: "owner-id", session_id: "new-session" };
+    const admin = await login(warning.cookies.get("gymtrack-session-return").value);
+    assert.equal(admin.headers.get("location"), "https://gymtrack.example/admin/applications");
+    const restored = await login(resume.value);
+    assert.equal(restored.headers.get("location"), "https://gymtrack.example/dashboard/members/abc?organization=one&site=two");
+    assert.equal(restored.cookies.get("gymtrack-session-return").value, "");
+    assert.ok(restored.cookies.get("gymtrack-session-timeout")?.value);
+    assert.equal((await login(resume.value.replace("abc", "def"))).status, 200);
+    globalThis.__proxyClaims = { sub: "other", session_id: "another-session" };
+    assert.equal((await login(resume.value)).status, 200);
+  } finally {
+    delete globalThis.__proxyClaims;
+    if (previousUrl === undefined) delete process.env.NEXT_PUBLIC_SUPABASE_URL;
+    else process.env.NEXT_PUBLIC_SUPABASE_URL = previousUrl;
+    if (previousKey === undefined) delete process.env.NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY;
+    else process.env.NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY = previousKey;
+    if (previousSigningKey === undefined) delete process.env.GYMTRACK_SESSION_SIGNING_KEY;
+    else process.env.GYMTRACK_SESSION_SIGNING_KEY = previousSigningKey;
+  }
+});
+
+test("a modified timeout cookie is rejected instead of being silently reissued", async () => {
+  const previousUrl = process.env.NEXT_PUBLIC_SUPABASE_URL;
+  const previousKey = process.env.NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY;
+  const previousSigningKey = process.env.GYMTRACK_SESSION_SIGNING_KEY;
+  process.env.NEXT_PUBLIC_SUPABASE_URL = "https://auth.stub.invalid";
+  process.env.NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY = "test-publishable-key";
+  process.env.GYMTRACK_SESSION_SIGNING_KEY = "session-timeout-proxy-test-key-with-32-bytes";
+  globalThis.__proxyClaims = { sub: "owner-id", session_id: "session-1" };
+  try {
+    const response = await proxy(new NextRequest("https://gymtrack.example/dashboard", {
+      headers: { cookie: "gymtrack-session-timeout=forged; sb-session=valid" },
+    }));
+    assert.equal(response.headers.get("location"), "https://gymtrack.example/login");
+    assert.equal(response.cookies.get("gymtrack-session-timeout").maxAge, 0);
+  } finally {
+    delete globalThis.__proxyClaims;
+    if (previousUrl === undefined) delete process.env.NEXT_PUBLIC_SUPABASE_URL;
+    else process.env.NEXT_PUBLIC_SUPABASE_URL = previousUrl;
+    if (previousKey === undefined) delete process.env.NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY;
+    else process.env.NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY = previousKey;
+    if (previousSigningKey === undefined) delete process.env.GYMTRACK_SESSION_SIGNING_KEY;
+    else process.env.GYMTRACK_SESSION_SIGNING_KEY = previousSigningKey;
   }
 });

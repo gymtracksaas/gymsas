@@ -12,6 +12,12 @@ Rolling ledger of recent non-trivial Gymtrack tasks used by the [workflow skill]
 
 ## Entries (newest first)
 
+### 2026-12-21 - Session expiry on `feat/session_idle_timeout` (base `2f3192c4`)
+- **Lane** Web authentication, Codex.
+- **Friction** Both Chromium profiles kept showing the warning after renewal.
+- **Root cause** Next normalized the loopback hostname during the origin comparison.
+- **Guardrail** The journey checks the POST response, warning dismissal and page restoration after both timeouts.
+
 ### 2026-12-19 — MR !335 / #214 → #227 (`e980762c`, `20261219090000_dashboard_cash_projection.sql`)
 - **Lane & model(s):** `Delusional Perf` — multi-model
 - **Friction / mistake observed:** 3 bare `current_setting('gymtrack.auth_user_id', true)` calls slipped into the new `dashboard_cash_*` `FOR SELECT` RLS policies even after `20261217140000` fixed InitPlan across older tables.

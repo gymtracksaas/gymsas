@@ -16,6 +16,7 @@ export const LOCAL_API_PORT = Number(process.env.GYMTRACK_E2E_API_PORT || 5601);
 export const LOCAL_API_URL = `http://127.0.0.1:${LOCAL_API_PORT}`;
 export const LOCAL_WEB_PORT = Number(process.env.GYMTRACK_E2E_WEB_PORT || 5600);
 export const LOCAL_WEB_URL = `http://127.0.0.1:${LOCAL_WEB_PORT}`;
+export const journeySessionKey = randomBytes(32).toString('hex');
 const traceEnvironment: Record<string, string> = process.env.GYMTRACK_PERF_JOURNEY === '1'
   ? { GYMTRACK_TRACE_SIGNING_KEY: randomBytes(32).toString('hex'), E2E_ENVIRONMENT: 'isolated' }
   : {};
@@ -1386,6 +1387,7 @@ function startWebProcess(serverApiUrl = LOCAL_API_URL): OwnedChild {
     ['start', 'apps/web', '--hostname', '127.0.0.1', '--port', String(LOCAL_WEB_PORT)],
     {
       ...traceEnvironment,
+      GYMTRACK_SESSION_SIGNING_KEY: journeySessionKey,
       GYMTRACK_API_URL: serverApiUrl,
       GYMTRACK_SUPABASE_URL: LOCAL_AUTH_URL,
       NEXT_PUBLIC_API_URL: LOCAL_API_URL,

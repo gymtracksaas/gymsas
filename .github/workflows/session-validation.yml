@@ -1,0 +1,56 @@
+name: Session validation
+
+on:
+  push:
+    branches: ['feat/**', 'fix/**']
+    paths:
+      - '.github/workflows/session-validation.yml'
+      - 'apps/web/src/proxy.ts'
+      - 'apps/web/src/lib/auth/**'
+      - 'apps/web/src/app/auth/**'
+      - 'apps/web/src/app/login/**'
+      - 'apps/web/src/app/logout/**'
+      - 'tests/e2e/member-permissions/authenticated-interactions.spec.ts'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  session:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version-file: .nvmrc
+      - run: npm install --global --ignore-scripts pnpm@11.15.0
+      - run: pnpm install --frozen-lockfile
+      - name: Check web and browser code
+        run: |
+          pnpm lint:web
+          pnpm typecheck:web
+          pnpm lint:e2e
+          pnpm typecheck:e2e
+      - name: Verify authentication and redirects
+        run: |
+          node --import ./apps/web/test-support/server-only-hook.mjs --test \
+            apps/web/src/lib/auth/*session.test.mjs \
+            apps/web/src/lib/auth/session-timeout.test.mjs \
+            apps/web/src/lib/auth/proxy-routing.test.mjs
+      - name: Prepare disposable browser stack
+        run: |
+          if [ ! -x /usr/lib/postgresql/17/bin/initdb ]; then
+            sudo /usr/share/postgresql-common/pgdg/apt.postgresql.org.sh -y
+            sudo apt-get install -y postgresql-17
+          fi
+          pnpm exec playwright install --with-deps chromium
+      - name: Verify expiry and return on desktop and mobile
+        run: >-
+          pnpm qa:journeys --ephemeral-ports
+          --project=chromium-member-permissions --project=chromium-journey-mobile
+          authenticated-interactions.spec.ts -g expired.session.returns

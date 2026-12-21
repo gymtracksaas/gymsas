@@ -3,6 +3,7 @@ import { cookies } from "next/headers";
 import { NextResponse } from "next/server";
 import type { NextRequest } from "next/server";
 import { SESSION_REVISION_COOKIE } from "@/lib/auth/session-revision";
+import { RETURN_COOKIE, SESSION_TIMEOUT_COOKIE } from "@/lib/auth/session-timeout";
 
 import {
   LOGOUT_REDIRECT_STATUS,
@@ -22,6 +23,8 @@ async function signOutAndRedirect(request: NextRequest) {
     path: "/", sameSite: "lax", secure: request.nextUrl.protocol === "https:",
     httpOnly: false,
   });
+  cookieStore.set(RETURN_COOKIE, "", { path: "/", maxAge: 0, httpOnly: true, sameSite: "lax" });
+  cookieStore.set(SESSION_TIMEOUT_COOKIE, "", { path: "/", maxAge: 0, httpOnly: true, sameSite: "lax" });
   const redirectUrl = logoutRedirectDestination(request.url);
   const url = process.env.GYMTRACK_SUPABASE_URL?.trim() || process.env.NEXT_PUBLIC_SUPABASE_URL;
   const publishableKey = process.env.NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY;
