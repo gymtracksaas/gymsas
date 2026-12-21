@@ -7,6 +7,7 @@ import {
 } from '@nestjs/common';
 import type { Request, Response } from 'express';
 import { CredentialGateReadException, isCredentialGateResponse } from '../../auth/credential-gate.service.js';
+import { PlatformAdminDenied } from '../../platform-admin/platform-admin.service.js';
 import {
   CustomerDomainError,
   type CustomerErrorCode,
@@ -51,8 +52,18 @@ export class CustomerDomainExceptionFilter implements ExceptionFilter {
     if (request && safe instanceof CustomerDomainError && safe.authFailure) {
       authenticationFailures.set(request, safe.authFailure);
     }
+    if (request && error instanceof PlatformAdminDenied) {
+      authenticationFailures.set(request, 'platform_admin_denied');
+    }
     if (request && error instanceof HttpException && isCredentialGateResponse(error.getResponse())) {
-      authenticationFailures.set(request, error.getStatus() === 503 ? 'credential_gate_unavailable' : 'credential_gate_denied');
+      authenticationFailures.set(
+        request,
+        error.getStatus() === 503
+          ? (error instanceof CredentialGateReadException && error.failureCategory
+            ? error.failureCategory
+            : 'credential_gate_unavailable')
+          : 'credential_gate_denied',
+      );
     }
     if (safe.getStatus() >= 500) {
       const responseBody = safe.getResponse();

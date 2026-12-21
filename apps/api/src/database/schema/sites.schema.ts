@@ -1,5 +1,4 @@
 import {
-  index,
   pgSchema,
   timestamp,
   unique,
@@ -31,6 +30,5 @@ export const sites = app.table(
   },
   (t) => [
     unique('sites_org_id_key').on(t.organizationId, t.id),
-    index('sites_organization_id_idx').on(t.organizationId),
   ],
 );

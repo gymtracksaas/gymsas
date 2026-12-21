@@ -5,7 +5,7 @@ import type postgres from 'postgres';
 
 import type { CustomerScope } from '../../src/customer-domain/scope/customer-scope.js';
 import type { DatabaseTransaction } from '../../src/database/database.service.js';
-import { summaryRowCandidates, summaryRows } from '../../src/payments/financial-read.service.js';
+import { summaryRows } from '../../src/payments/financial-read.service.js';
 
 type SummaryRows = Awaited<ReturnType<typeof summaryRows>>;
 
@@ -28,7 +28,7 @@ export async function invokerSummaryRows(tx: DatabaseTransaction, scope: Custome
 }
 
 export const allSummaryRowCandidates = {
-  ...summaryRowCandidates,
+  legacy: summaryRows,
   invoker: invokerSummaryRows,
 } as const;
 

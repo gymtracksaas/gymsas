@@ -186,7 +186,7 @@ Filter Loki by service and environment, then use the completion event for releas
 sum by (auth_failure, status, route, release) (count_over_time({service_name="gymtrack-api",deployment_environment_name="development"} |= "http.server.request.completed" | json | event="http.server.request.completed" | auth_failure!="" | __error__="" [10m]))
 ```
 
-The OTLP counter `gymtrack.auth.failure.count` counts the same finished responses. Do not add the two totals. The environment and revision are resource attributes. Missing or malformed authorization headers (`missing_bearer`, `malformed_bearer`), rejected JWTs (`invalid_token`, including unknown keys), and verified expiration (`expired_token`) return 401. Scheduled rejection probes contribute missing headers. Check `jwks_unavailable` for key fetch failures and `verification_unavailable` for configuration or unclassified verifier failures, also 401. A failed credential gate lookup returns 503 (`credential_gate_unavailable`). These signals exclude aborted requests and direct Supabase sign-in attempts. Missing data does not establish healthy authentication.
+The OTLP counter `gymtrack.auth.failure.count` counts the same finished responses. Do not add the two totals. The environment and revision are resource attributes. Missing or malformed authorization headers (`missing_bearer`, `malformed_bearer`), rejected JWTs (`invalid_token`, including unknown keys), and verified expiration (`expired_token`) return 401. Scheduled rejection probes contribute missing headers. A signing key fetch failure (`jwks_unavailable`: timeout, non-200 or unreadable key set) and a verifier configuration or unclassified failure (`verification_unavailable`) return 503, so an Auth outage does not sign users out. The response code is `AUTH_SERVICE_UNAVAILABLE`, which customer-domain routes report as `SERVICE_UNAVAILABLE`. A failed credential gate lookup returns 503 as `read_timeout` (statement, lock, connection or acquisition timeout), `read_deadline_exceeded` (the request's read budget expired) or `credential_gate_unavailable` (any other lookup failure). `read_cancelled` records a client disconnect during the gate read and does not indicate an outage. These signals exclude direct Supabase sign-in attempts. Missing data does not establish healthy authentication.
 
 ### Authorization denials
 
@@ -194,13 +194,13 @@ Use the same query and counter above. Filter by `auth_failure` before calculatin
 
 | Category | Status | Decision |
 | --- | --- | --- |
-| `credential_gate_denied` | 401 or 403 | Session invalidation or a credential restriction at the JWT guard, customer exception filter or transaction checks on context, admin application list, organization summary and workspace reads |
+| `credential_gate_denied` | 401 or 403 | Session invalidation or a credential restriction at the JWT guard, the customer exception filter or the in-transaction checks on context, customer and Platform Admin routes |
 | `organization_denied` | 403 | No matching live staff membership in customer scope |
 | `permission_denied` | 403 | Role or action rejected by the shared customer permission checks |
 | `site_denied` | 403 | Explicit site outside the assigned scope |
 | `platform_admin_denied` | 403 | Platform admin eligibility check returned false |
 
-Keep `credential_gate_unavailable` (503) separate from these refusals. Compare by route and release. A denial alone does not identify a regression. Optional field suppression, filtered rows, unrelated 403/503 responses and lifecycle conflicts are outside this breakdown. No identity or scope IDs are exported.
+Keep the 503 categories (`jwks_unavailable`, `verification_unavailable`, `credential_gate_unavailable`, `read_timeout`, `read_deadline_exceeded`) and `read_cancelled` separate from these refusals. Compare by route and release. A denial alone does not identify a regression. Optional field suppression, filtered rows, unrelated 403/503 responses and lifecycle conflicts are outside this breakdown. No identity or scope IDs are exported.
 
 For hosted DEV acceptance, record the deployed SHA and UTC interval. With approved fixtures compare an allowed request, an unassigned site and a denied action. Verify the category and status once per rejected response. Check a controlled gate failure in an isolated environment or use existing DEV failure evidence without interrupting the shared database.
 

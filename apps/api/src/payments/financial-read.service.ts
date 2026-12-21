@@ -1,5 +1,5 @@
-import { HttpException, Injectable } from '@nestjs/common';
-import { and, asc, desc, eq, getTableColumns, inArray, lte, sql, type SQL } from 'drizzle-orm';
+import { Injectable } from '@nestjs/common';
+import { and, asc, desc, eq, getTableColumns, inArray, lte, sql } from 'drizzle-orm';
 import { alias, type AnyPgColumn } from 'drizzle-orm/pg-core';
 import type { AuthenticatedUser } from '../auth/auth-user.js';
 import {
@@ -952,152 +952,6 @@ async function dashboardCashProjectionRows(
   return { ready: true, rows: grains };
 }
 
-function windowTotals(period: 'day' | 'week' | 'month', column: 'today' | 'week' | 'month') {
-  const start = sql`date_trunc(${sql.raw(`'${period}'`)}, events.local_now)`;
-  const received = sql`NOT events.reversed AND events.received_day >= ${start}`;
-  const reversal = sql`events.reversal_day >= ${start}`;
-  return sql`
-    count(*) FILTER (WHERE ${received}) AS ${sql.identifier(`${column}Count`)},
-    COALESCE(sum(events.amount) FILTER (WHERE ${received}), 0) AS ${sql.identifier(`${column}Net`)},
-    count(*) FILTER (WHERE ${reversal}) AS ${sql.identifier(`${column}ReversedCount`)},
-    COALESCE(sum(events.amount) FILTER (WHERE ${reversal}), 0) AS ${sql.identifier(`${column}ReversedAmount`)}`;
-}
-
-const NIL_UUID = '00000000-0000-0000-0000-000000000000';
-
-function collectorGroups(visible: ReturnType<typeof visiblePayments>, seed: 'anchored' | 'seeded') {
-  const nextGroup: SQL = sql`
-      SELECT next_group.site_id, next_group.collector${seed === 'seeded' ? sql`, false` : sql``}
-      FROM collector_groups previous
-      CROSS JOIN LATERAL (
-        SELECT ${payments.collectedSiteId} AS site_id, ${payments.recordedByAuthUserId} AS collector
-        FROM ${payments}
-        WHERE ${visible} AND ${payments.amountMinor} > 0
-          AND (${payments.collectedSiteId}, ${payments.recordedByAuthUserId}) > (previous.site_id, previous.collector)
-        ORDER BY ${payments.collectedSiteId}, ${payments.recordedByAuthUserId} LIMIT 1
-      ) next_group`;
-  if (seed === 'seeded') {
-    return sql`collector_groups(site_id, collector, seed) AS (
-      SELECT ${NIL_UUID}::uuid, ${NIL_UUID}::uuid, true
-      UNION ALL
-      ${nextGroup}
-    )`;
-  }
-  return sql`collector_groups AS (
-      (SELECT ${payments.collectedSiteId} AS site_id, ${payments.recordedByAuthUserId} AS collector
-        FROM ${payments} WHERE ${visible} AND ${payments.amountMinor} > 0
-        ORDER BY ${payments.collectedSiteId}, ${payments.recordedByAuthUserId} LIMIT 1)
-      UNION ALL
-      ${nextGroup}
-    )`;
-}
-
-async function singlePassSummaryRows(
-  tx: DatabaseTransaction,
-  scope: CustomerScope,
-): Promise<SummaryGrain[]> {
-  return windowEventRows(tx, scope, 'anchored');
-}
-
-async function boundedSummaryRows(
-  tx: DatabaseTransaction,
-  scope: CustomerScope,
-): Promise<SummaryGrain[]> {
-  return windowEventRows(tx, scope, 'seeded');
-}
-
-async function windowEventRows(
-  tx: DatabaseTransaction,
-  scope: CustomerScope,
-  seed: 'anchored' | 'seeded',
-): Promise<SummaryGrain[]> {
-  const visible = visiblePayments(scope);
-  const siteScope = visibleSites(scope);
-  const lateReversalSource = scope.role === 'owner'
-    ? sql`NOT EXISTS (SELECT 1 FROM recent_payments WHERE recent_payments.id = ${payments.id})`
-    : sql`${payments.id} = ANY (ARRAY(
-        SELECT reversed.payment_id FROM reversed
-        WHERE reversed.reversed_at >= (SELECT window_start.since FROM window_start)
-          AND NOT EXISTS (SELECT 1 FROM recent_payments WHERE recent_payments.id = reversed.payment_id)
-      ))`;
-  return tx.execute<SummaryGrain>(sql`
-    WITH RECURSIVE ${collectorGroups(visible, seed)}, site_clock AS MATERIALIZED (
-      SELECT ${sites.id} AS site_id, ${sites.name} AS name, ${sites.timezone} AS timezone,
-        now() AT TIME ZONE ${sites.timezone} AS local_now
-      FROM ${sites}
-      WHERE ${siteScope}
-    ), window_start AS MATERIALIZED (
-      SELECT min(least(date_trunc('week', site_clock.local_now), date_trunc('month', site_clock.local_now))
-        AT TIME ZONE site_clock.timezone) AS since
-      FROM site_clock
-    ), recent_payments AS MATERIALIZED (
-      SELECT ${payments.id} AS id, ${payments.collectedSiteId} AS site_id,
-        ${payments.recordedByAuthUserId} AS collector, ${payments.receivedAt} AS received_at,
-        ${payments.amountMinor} AS amount
-      FROM ${payments}
-      WHERE ${visible} AND ${payments.receivedAt} >= (SELECT window_start.since FROM window_start)
-    ), reversed AS MATERIALIZED (
-      SELECT ${paymentReversals.paymentId} AS payment_id, ${paymentReversals.reversedAt} AS reversed_at
-      FROM ${paymentReversals}
-      WHERE ${paymentReversals.organizationId} = ${scope.organizationId}
-        AND (${paymentReversals.reversedAt} >= (SELECT window_start.since FROM window_start)
-          OR ${paymentReversals.paymentId} = ANY (ARRAY(SELECT recent_payments.id FROM recent_payments)))
-    ), window_events AS (
-      SELECT recent_payments.site_id, recent_payments.collector, recent_payments.amount,
-        recent_payments.received_at, reversed.payment_id IS NOT NULL AS reversed,
-        CASE WHEN reversed.reversed_at >= (SELECT window_start.since FROM window_start)
-          THEN reversed.reversed_at END AS counted_reversal_at
-      FROM recent_payments
-      LEFT JOIN reversed ON reversed.payment_id = recent_payments.id
-      UNION ALL
-      SELECT ${payments.collectedSiteId}, ${payments.recordedByAuthUserId}, ${payments.amountMinor},
-        NULL::timestamptz, true, reversed.reversed_at
-      FROM ${payments}
-      JOIN reversed ON reversed.payment_id = ${payments.id}
-      WHERE ${visible}
-        AND reversed.reversed_at >= (SELECT window_start.since FROM window_start)
-        AND ${lateReversalSource}
-    ), events AS (
-      SELECT window_events.site_id, window_events.collector, window_events.amount, window_events.reversed,
-        (window_events.received_at AT TIME ZONE site_clock.timezone)::date AS received_day,
-        (window_events.counted_reversal_at AT TIME ZONE site_clock.timezone)::date AS reversal_day,
-        site_clock.local_now
-      FROM window_events
-      JOIN site_clock ON site_clock.site_id = window_events.site_id
-    ), recent_totals AS (
-      SELECT events.site_id AS recent_site, events.collector AS recent_collector,
-        ${windowTotals('day', 'today')},
-        ${windowTotals('week', 'week')},
-        ${windowTotals('month', 'month')}
-      FROM events GROUP BY events.site_id, events.collector
-    ), totals AS (
-      SELECT collector_groups.site_id, collector_groups.collector, recent_totals.*
-      FROM collector_groups
-      LEFT JOIN recent_totals ON recent_totals.recent_site = collector_groups.site_id
-        AND recent_totals.recent_collector = collector_groups.collector
-      ${seed === 'seeded' ? sql`WHERE NOT collector_groups.seed` : sql``}
-    )
-    SELECT totals.site_id AS "siteId", site_clock.name AS "siteName", totals.collector AS "authUserId",
-      ${staffMemberships.contactEmail} AS email,
-      ${periodSums('today')}, ${periodSums('week')}, ${periodSums('month')}
-    FROM totals
-    JOIN site_clock ON site_clock.site_id = totals.site_id
-    LEFT JOIN ${staffMemberships} ON ${staffMemberships.organizationId} = ${scope.organizationId}
-      AND ${staffMemberships.authUserId} = totals.collector AND ${staffMemberships.revokedAt} IS NULL
-    GROUP BY totals.site_id, site_clock.name, totals.collector, ${staffMemberships.contactEmail}
-  `);
-}
-
-export const summaryRowCandidates = {
-  legacy: summaryRows,
-  single_pass: singlePassSummaryRows,
-  bounded: boundedSummaryRows,
-} as const;
-
-export type SummaryRowCandidate = keyof typeof summaryRowCandidates;
-
-const activeSummaryRowCandidate: SummaryRowCandidate = 'legacy';
-
 /**
  * Financial reads for legacy Owner/Manager staff and, since GYM-93, for custom
  * roles holding the exact action permission of the route.
@@ -1136,6 +990,7 @@ export class FinancialReadService {
   async periodsForRequest(
     user: AuthenticatedUser,
     input: () => { organizationId: string; query: FinancialQuery },
+    budget?: IdentityReadBudget,
   ) {
     try {
       return await this.credentialGate.withAllowedIdentityRead(user, async (tx) => {
@@ -1159,11 +1014,9 @@ export class FinancialReadService {
           ).map(periodResource),
           query,
         );
-      });
+      }, budget);
     } catch (error) {
-      if (error instanceof CredentialGateReadException) {
-        throw new HttpException(error.getResponse(), error.getStatus());
-      }
+      if (error instanceof CredentialGateReadException) throw error;
       throw translateCustomerDatabaseError(error);
     }
   }
@@ -1250,9 +1103,7 @@ export class FinancialReadService {
         return selectedCollector === undefined ? ledger : { ...ledger, selectedCollector };
       }, budget && emitWorkspace ? { ...budget, lane: 'heavy' } : budget);
     } catch (error) {
-      if (error instanceof CredentialGateReadException) {
-        throw new HttpException(error.getResponse(), error.getStatus());
-      }
+      if (error instanceof CredentialGateReadException) throw error;
       throw translateCustomerDatabaseError(error);
     }
   }
@@ -1264,18 +1115,17 @@ export class FinancialReadService {
   async summaryForRequest(
     user: AuthenticatedUser,
     input: () => string,
+    budget?: IdentityReadBudget,
   ) {
     try {
       return await this.credentialGate.withAllowedIdentityRead(user, async (tx) => {
         const organizationId = input();
         const scope = await resolveScope(tx, user.id, organizationId);
         assertCustomerPermission(scope, cashSummaryPermission, false, this.rbacRollout);
-        return this.readSummary(tx, scope);
-      }, undefined, undefined, 'heavy');
+        return this.readDashboardCashSummary(tx, scope, () => reserveReadStatement(tx, budget));
+      }, budget, undefined, 'heavy');
     } catch (error) {
-      if (error instanceof CredentialGateReadException) {
-        throw new HttpException(error.getResponse(), error.getStatus());
-      }
+      if (error instanceof CredentialGateReadException) throw error;
       throw translateCustomerDatabaseError(error);
     }
   }
@@ -1313,7 +1163,7 @@ export class FinancialReadService {
 
   private async readLegacySummary(tx: DatabaseTransaction, scope: CustomerScope) {
     const rows = await runObservedDatabaseTransaction('payments_summary_rows', async () =>
-      summaryRowCandidates[activeSummaryRowCandidate](tx, scope),
+      summaryRows(tx, scope),
     );
     return summarize(rows);
   }
@@ -1329,6 +1179,7 @@ export class FinancialReadService {
     user: AuthenticatedUser,
     input: () => { organizationId: string; id: string },
     checkout = false,
+    budget?: IdentityReadBudget,
   ) {
     try {
       return await this.credentialGate.withAllowedIdentityRead(user, async (tx) => {
@@ -1366,11 +1217,9 @@ export class FinancialReadService {
           id: payment.id, amountMinor: payment.amount.toString(),
           receivedAt: payment.receivedAt.toISOString(), reversed: payment.reversalId !== null,
         } : null };
-      });
+      }, budget);
     } catch (error) {
-      if (error instanceof CredentialGateReadException) {
-        throw new HttpException(error.getResponse(), error.getStatus());
-      }
+      if (error instanceof CredentialGateReadException) throw error;
       throw translateCustomerDatabaseError(error);
     }
   }
@@ -1382,6 +1231,7 @@ export class FinancialReadService {
   async paymentForRequest(
     user: AuthenticatedUser,
     input: () => { organizationId: string; id: string },
+    budget?: IdentityReadBudget,
   ) {
     try {
       return await this.credentialGate.withAllowedIdentityRead(user, async (tx) => {
@@ -1401,11 +1251,9 @@ export class FinancialReadService {
         );
         if (scope.role === 'owner') await bindStaffAdminScope(tx, scope);
         return readPayment(tx, scope, id);
-      });
+      }, budget);
     } catch (error) {
-      if (error instanceof CredentialGateReadException) {
-        throw new HttpException(error.getResponse(), error.getStatus());
-      }
+      if (error instanceof CredentialGateReadException) throw error;
       throw translateCustomerDatabaseError(error);
     }
   }

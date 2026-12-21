@@ -1,15 +1,18 @@
-import type { INestApplication } from '@nestjs/common';
+import { ForbiddenException, type INestApplication } from '@nestjs/common';
 import { Test } from '@nestjs/testing';
 import request from 'supertest';
 
 import { AppModule } from '../src/app.module.js';
 import { AdminApprovalService } from '../src/admin-approval/admin-approval.service.js';
 import { approvalConflict } from '../src/admin-approval/admin-approval.errors.js';
+import { AdminAuditService } from '../src/admin-provisioning/admin-audit.service.js';
+import { AuthAdminService } from '../src/auth-admin/auth-admin.service.js';
+import { CredentialIssuanceService } from '../src/credentials/credential-issuance.service.js';
 import { PlatformAdminService } from '../src/platform-admin/platform-admin.service.js';
 import { SupabaseJwtService } from '../src/auth/supabase-jwt.service.js';
 import { DatabaseService } from '../src/database/database.service.js';
 import { CredentialGateService } from '../src/auth/credential-gate.service.js';
-import { allowAllCredentialGate } from './support/credential-gate-test-double.js';
+import { allowAllCredentialGate, allowAllCredentialGateFor } from './support/credential-gate-test-double.js';
 
 /**
  * The HTTP contract of the Platform Admin approval routes (GYM-78).
@@ -55,15 +58,24 @@ describe('Platform Admin approval routes (e2e)', () => {
   };
   const view = { application, provisioning };
   const service = {
-    approve: vi.fn().mockResolvedValue(view),
-    getProvisioning: vi.fn().mockResolvedValue(view),
-    retryProvisioning: vi.fn().mockResolvedValue(view),
+    approve: vi.fn((user: { id: string }) =>
+      user.id === 'platform-admin'
+        ? Promise.resolve(view)
+        : Promise.reject(new ForbiddenException('Platform Admin access required')),
+    ),
+    getProvisioning: vi.fn((user: { id: string }) =>
+      user.id === 'platform-admin'
+        ? Promise.resolve(view)
+        : Promise.reject(new ForbiddenException('Platform Admin access required')),
+    ),
+    retryProvisioning: vi.fn((user: { id: string }) =>
+      user.id === 'platform-admin'
+        ? Promise.resolve(view)
+        : Promise.reject(new ForbiddenException('Platform Admin access required')),
+    ),
   };
 
-  beforeEach(async () => {
-    service.approve.mockClear();
-    service.getProvisioning.mockClear();
-    service.retryProvisioning.mockClear();
+  async function buildApp(approvalService: unknown = service) {
     const module = await Test.createTestingModule({ imports: [AppModule] })
       .overrideProvider(DatabaseService)
       .useValue({
@@ -88,76 +100,117 @@ describe('Platform Admin approval routes (e2e)', () => {
         ),
       })
       .overrideProvider(AdminApprovalService)
-      .useValue(service)
+      .useValue(approvalService)
       .compile();
-    app = module.createNestApplication();
-    await app.init();
+    const created = module.createNestApplication();
+    await created.init();
+    return created;
+  }
+
+  function createRealService() {
+    const db = {
+      withIdentity: vi.fn((_id: string, work: (tx: object) => unknown) => work({})),
+      withIdentityWrite: vi.fn((_id: string, work: (tx: object) => unknown) => work({})),
+    } as unknown as DatabaseService;
+    return new AdminApprovalService(
+      db,
+      {
+        isEligible: vi.fn((_tx: unknown, id: string) =>
+          Promise.resolve(id === 'platform-admin'),
+        ),
+      } as unknown as PlatformAdminService,
+      {} as AdminAuditService,
+      { isConfigured: vi.fn(() => true) } as unknown as AuthAdminService,
+      {} as CredentialIssuanceService,
+      allowAllCredentialGateFor(db) as unknown as CredentialGateService,
+    );
+  }
+
+  beforeEach(async () => {
+    service.approve.mockClear();
+    service.getProvisioning.mockClear();
+    service.retryProvisioning.mockClear();
+    app = await buildApp();
   });
 
   afterEach(async () => app.close());
 
   it('answers 401 without an identity and 403 without current Admin eligibility', async () => {
-    const cases: Array<[string, string]> = [
-      ['post', `/admin/applications/${application.id}/approve`],
-      ['get', `/admin/applications/${application.id}/provisioning`],
-      ['post', `/admin/applications/${application.id}/provisioning/retry`],
-    ];
-    for (const [method, path] of cases) {
-      await request(app.getHttpServer())[method as 'get'](path).expect(401);
-      for (const role of ['owner', 'manager', 'user', 'revokedAdmin']) {
-        await request(app.getHttpServer())[method as 'get'](path)
-          .set('Authorization', `Bearer ${role}`)
-          .send(method === 'post' ? { decisionVersion: 0 } : undefined)
-          .expect(403);
+    const realApp = await buildApp(createRealService());
+    try {
+      const cases: Array<[string, string]> = [
+        ['post', `/admin/applications/${application.id}/approve`],
+        ['get', `/admin/applications/${application.id}/provisioning`],
+        ['post', `/admin/applications/${application.id}/provisioning/retry`],
+        ['post', '/admin/applications/not-a-uuid/approve'],
+      ];
+      for (const [method, path] of cases) {
+        await request(realApp.getHttpServer())[method as 'get'](path).expect(401);
+        for (const role of ['owner', 'manager', 'user', 'revokedAdmin']) {
+          await request(realApp.getHttpServer())[method as 'get'](path)
+            .set('Authorization', `Bearer ${role}`)
+            .send(method === 'post' ? { decisionVersion: 0 } : undefined)
+            .expect(403);
+        }
       }
+    } finally {
+      await realApp.close();
     }
-    expect(service.approve).not.toHaveBeenCalled();
-    expect(service.getProvisioning).not.toHaveBeenCalled();
-    expect(service.retryProvisioning).not.toHaveBeenCalled();
   });
 
   it('accepts exactly one decision version and sends the validated value', async () => {
+    const realApp = await buildApp(createRealService());
     const path = `/admin/applications/${application.id}/approve`;
-    for (const body of [
-      {},
-      { decisionVersion: '0' },
-      { decisionVersion: -1 },
-      { decisionVersion: 1.5 },
-      { decisionVersion: null },
-      { decisionVersion: [0] },
-      { expectedDecisionVersion: 0 },
-      { decisionVersion: 0, expectedDecisionVersion: 0 },
-      { decisionVersion: 0, organizationId: '5a6b7c8d-9e0f-4a1b-8c2d-3e4f5a6b7c8d' },
-      { decisionVersion: 0, role: 'owner' },
-    ]) {
-      await request(app.getHttpServer())
-        .post(path)
-        .set('Authorization', 'Bearer admin')
-        .send(body)
-        .expect(400);
+    try {
+      for (const body of [
+        {},
+        { decisionVersion: '0' },
+        { decisionVersion: -1 },
+        { decisionVersion: 1.5 },
+        { decisionVersion: null },
+        { decisionVersion: [0] },
+        { expectedDecisionVersion: 0 },
+        { decisionVersion: 0, expectedDecisionVersion: 0 },
+        { decisionVersion: 0, organizationId: '5a6b7c8d-9e0f-4a1b-8c2d-3e4f5a6b7c8d' },
+        { decisionVersion: 0, role: 'owner' },
+      ]) {
+        await request(realApp.getHttpServer())
+          .post(path)
+          .set('Authorization', 'Bearer admin')
+          .send(body)
+          .expect(400);
+      }
+    } finally {
+      await realApp.close();
     }
-    expect(service.approve).not.toHaveBeenCalled();
 
     await request(app.getHttpServer())
       .post(path)
       .set('Authorization', 'Bearer admin')
       .send({ decisionVersion: 3 })
       .expect(201);
-    expect(service.approve).toHaveBeenCalledWith('platform-admin', application.id, 3);
+    expect(service.approve).toHaveBeenCalledWith(
+      { id: 'platform-admin' },
+      application.id,
+      { decisionVersion: 3 },
+    );
   });
 
   it('rejects a malformed application identifier', async () => {
-    await request(app.getHttpServer())
-      .post('/admin/applications/not-a-uuid/approve')
-      .set('Authorization', 'Bearer admin')
-      .send({ decisionVersion: 0 })
-      .expect(400);
-    await request(app.getHttpServer())
-      .get('/admin/applications/not-a-uuid/provisioning')
-      .set('Authorization', 'Bearer admin')
-      .expect(400);
-    expect(service.approve).not.toHaveBeenCalled();
-    expect(service.getProvisioning).not.toHaveBeenCalled();
+    const realApp = await buildApp(createRealService());
+    try {
+      await request(realApp.getHttpServer())
+        .post('/admin/applications/not-a-uuid/approve')
+        .set('Authorization', 'Bearer admin')
+        .send({ decisionVersion: 0 })
+        .expect(400);
+      await request(realApp.getHttpServer())
+        .get('/admin/applications/not-a-uuid/provisioning')
+        .set('Authorization', 'Bearer admin')
+        .expect(400);
+    } finally {
+      await realApp.close();
+    }
   });
 
   it('answers the approval with the recorded application and provisioning state', async () => {

@@ -6,8 +6,10 @@ import {
   Param,
   Post,
   Req,
+  Res,
 } from '@nestjs/common';
-import type { Request } from 'express';
+import type { Request, Response } from 'express';
+import { boundedRead } from '../database/read-budget.js';
 import { CredentialGateExempt, CredentialGateInTransaction } from '../auth/auth.module.js';
 import { CurrentUser } from '../auth/current-user.decorator.js';
 import type { AuthenticatedUser } from '../auth/auth-user.js';
@@ -45,11 +47,12 @@ export class StaffRolesController {
     @CurrentUser() user: AuthenticatedUser,
     @Headers('x-organization-id') rawOrganizationId: unknown,
     @Req() request: Request,
+    @Res({ passthrough: true }) response: Response,
   ) {
-    return this.reads.listForRequest(user, () => ({
+    return boundedRead(response, (budget) => this.reads.listForRequest(user, () => ({
       organizationId: organizationHeader(rawOrganizationId),
       query: staffRoleQuery(request.originalUrl),
-    }));
+    }), budget));
   }
 
   @Get('permissions')
@@ -57,8 +60,13 @@ export class StaffRolesController {
   permissions(
     @CurrentUser() user: AuthenticatedUser,
     @Headers('x-organization-id') rawOrganizationId: unknown,
+    @Res({ passthrough: true }) response: Response,
   ) {
-    return this.reads.permissionCatalogMetadata(user, () => organizationHeader(rawOrganizationId));
+    return boundedRead(response, (budget) => this.reads.permissionCatalogMetadata(
+      user,
+      () => organizationHeader(rawOrganizationId),
+      budget,
+    ));
   }
 
   @Get(':roleId')
@@ -67,11 +75,12 @@ export class StaffRolesController {
     @CurrentUser() user: AuthenticatedUser,
     @Headers('x-organization-id') rawOrganizationId: unknown,
     @Param('roleId') rawRoleId: unknown,
+    @Res({ passthrough: true }) response: Response,
   ) {
-    return this.reads.get(user, () => ({
+    return boundedRead(response, (budget) => this.reads.get(user, () => ({
       organizationId: organizationHeader(rawOrganizationId),
       roleId: uuid(rawRoleId),
-    }));
+    }), budget));
   }
 
   @CredentialGateInTransaction()

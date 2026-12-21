@@ -61,6 +61,8 @@ beforeAll(async () => {
   await payment(3, atlasOne, id(50), id(70), '2 minutes', atlasOwner, 3300);
   await payment(4, atlasOne, id(50), id(70), '100 days', atlasOwner, 4400, '80 days');
   await payment(5, atlasTwo, id(51), id(71), '40 days', atlasOwner, 5500);
+  await harness.admin`SELECT private.rebuild_dashboard_cash_site(s.organization_id, s.id)
+    FROM app.sites s WHERE s.organization_id = ${atlas}`;
 });
 
 afterAll(async () => {

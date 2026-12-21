@@ -1,9 +1,11 @@
 import { Controller, Get, ServiceUnavailableException } from '@nestjs/common';
 
-import { DatabaseService } from './database/database.service.js';
+import { DatabaseService, type DatabaseReadiness } from './database/database.service.js';
 
 @Controller()
 export class AppController {
+  private inFlightCheck?: Promise<{ status: 'ok'; checks: DatabaseReadiness }>;
+
   constructor(private readonly databaseService: DatabaseService) {}
 
   @Get()
@@ -17,7 +19,18 @@ export class AppController {
   }
 
   @Get('health/database')
-  async databaseHealth() {
+  databaseHealth() {
+    if (this.inFlightCheck) {
+      return this.inFlightCheck;
+    }
+    const check = this.evaluateDatabaseHealth().finally(() => {
+      this.inFlightCheck = undefined;
+    });
+    this.inFlightCheck = check;
+    return check;
+  }
+
+  private async evaluateDatabaseHealth() {
     let checks;
     try {
       checks = await this.databaseService.checkReadiness();
@@ -41,6 +54,6 @@ export class AppController {
       throw new ServiceUnavailableException('Database is not ready');
     }
 
-    return { status: 'ok', checks };
+    return { status: 'ok' as const, checks };
   }
 }
