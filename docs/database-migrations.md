@@ -31,6 +31,10 @@ Use the [standard MR template](../.gitlab/merge_request_templates/Default.md) to
 - **Risky:** grants/RLS, destructive changes, data rewrites or DDL with material locks; push a draft MR first, obtain isolated database CI and SQL review, then apply under the agreed compatibility/recovery plan. Passing CI alone does not authorize destructive shared-DEV writes.
 - **No SQL change:** API/web-only work applies no migration; business-table API changes still require database acceptance in CI.
 
+## Announcement role targeting
+
+`announcement_roles` stores an announcement's explicitly selected Owner, Manager or custom-role audience. `announcements.targeted_roles = false` preserves existing behavior by targeting all roles. Reads intersect the selected role set with current site assignments in both the API and RLS; a targeted-site announcement is not visible to its Owner sender. The migration is additive, but it must be applied before deploying the API that writes role targets. While older application instances remain during rollout, the updated RLS policy still filters role-targeted rows.
+
 ## Dashboard cash projection maintenance
 
 The additive migration `20261219090000_dashboard_cash_projection.sql` adds the dashboard-only cash projection (`app.dashboard_cash_collectors`, `app.dashboard_cash_daily`, `app.dashboard_cash_site_state`). Payments and reversals maintain it atomically through write triggers keyed by collection site; the runtime role holds SELECT only. The migration marks pre-existing sites `ready=false` without running an unbounded ledger scan, so the dashboard keeps using the legacy summary until a site is rebuilt.

@@ -268,7 +268,7 @@ paths:
         - $ref: "#/components/parameters/WorkspaceProjection"
       responses:
         "200":
-          description: Latest active organization announcements for owners and managers
+          description: Latest active announcements authorized for the selected role and current site assignments
           headers: *cache
           content:
             application/json:
@@ -308,6 +308,16 @@ paths:
                   minItems: 1
                   maxItems: 100
                   items: { type: string, format: uuid }
+                roleIds: &announcementRoles
+                  description: Omitted or null targets all organization roles; otherwise values are Owner/Manager or custom role IDs.
+                  type: [array, "null"]
+                  uniqueItems: true
+                  minItems: 1
+                  maxItems: 102
+                  items:
+                    anyOf:
+                      - { type: string, enum: [owner, manager] }
+                      - { type: string, format: uuid }
                 expiresAt: { type: [string, "null"], format: date-time, description: Future UTC timestamp with milliseconds ending in Z. }
       responses:
         "201": &announcementResult
@@ -336,7 +346,7 @@ paths:
         - $ref: "#/components/parameters/WorkspaceProjection"
       responses:
         "200":
-          description: Active organization announcement total for the owner and manager badge
+          description: Active announcement total authorized for the selected role and current site assignments
           headers: *cache
           content:
             application/json:
@@ -1325,7 +1335,7 @@ components:
     MembershipRelationsPage:
       type: object
       additionalProperties: false
-      required: [items, limit, offset, hasMore]
+      required: [items, roles, limit, offset, hasMore]
       properties:
         items:
           type: array
@@ -1414,12 +1424,22 @@ components:
         limit: { type: integer, minimum: 1, maximum: 100 }
         offset: { type: integer, minimum: 0, maximum: 100000 }
         hasMore: { type: boolean }
+        roles:
+          type: array
+          maxItems: 102
+          items:
+            type: object
+            additionalProperties: false
+            required: [id, name]
+            properties:
+              id: { type: string }
+              name: { type: string, minLength: 1, maxLength: 60 }
         items:
           type: array
           items:
             type: object
             additionalProperties: false
-            required: [id, title, body, priority, publishedAt, withdrawnAt, siteIds, expiresAt, expired]
+            required: [id, title, body, priority, publishedAt, withdrawnAt, siteIds, roleIds, expiresAt, expired]
             properties:
               id: { type: string, format: uuid }
               title: { type: string, minLength: 1, maxLength: 150 }
@@ -1428,6 +1448,7 @@ components:
               withdrawnAt: { type: [string, "null"], format: date-time }
               priority: { type: string, enum: [normal, important] }
               siteIds: *announcementSites
+              roleIds: *announcementRoles
               expiresAt: { type: [string, "null"], format: date-time }
               expired: { type: boolean }
     ImportantAnnouncement:

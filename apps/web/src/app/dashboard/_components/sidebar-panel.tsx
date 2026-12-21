@@ -16,7 +16,6 @@ const FOCUS_RING =
   "focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-background";
 
 export interface SidebarPanelProps {
-  bell?: React.ReactNode;
   activeKey: DashboardNavKey;
   navigation: DashboardNavigation;
   neutral: boolean;
@@ -27,7 +26,6 @@ export interface SidebarPanelProps {
 
 export function SidebarPanel({
   activeKey,
-  bell,
   collapsed,
   navigation,
   neutral,
@@ -50,7 +48,6 @@ export function SidebarPanel({
     <div className="flex h-full min-h-0 flex-col gap-6">
       <div className={cn("flex items-center", collapsed ? "flex-col gap-1" : "gap-1")}>
         {collapsed ? null : <div className="mr-auto"><DashboardBrand /></div>}
-        {collapsed ? bell : null}
         {onToggleCollapse ? <ThemeSwitch /> : null}
         {onToggleCollapse ? (
           <Button
@@ -110,7 +107,6 @@ export function SidebarPanel({
             </span>
             <span className="mt-0.5 block text-xs text-muted-foreground">{workspaceLabel}</span>
           </span>
-          {bell}
         </div>
       )}
 

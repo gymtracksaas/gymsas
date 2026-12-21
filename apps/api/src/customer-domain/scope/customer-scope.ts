@@ -353,6 +353,7 @@ function assertCustomRolePermission(
   write: boolean,
   rollout: RbacRolloutState,
 ): void {
+  if (request.resource === 'announcements' && !write) return;
   const permission = request.permission;
   // Unknown or undeclared action: the route has not been migrated, so a custom
   // role can never reach it.

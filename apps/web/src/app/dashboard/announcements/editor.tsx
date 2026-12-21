@@ -12,7 +12,8 @@ import { previewExpiration, submitAnnouncement } from "./actions";
 import type { historyPage } from "./contracts";
 
 type Items = ReturnType<typeof historyPage>["items"];
-export function AnnouncementEditor({ organizationId, organizationName, revision, items, sites }: {
+export function AnnouncementEditor({ organizationId, organizationName, revision, items, roles, sites }: {
+  roles: { id: string; name: string }[];
   sites: { id: string; name: string }[];
   organizationId: string; organizationName: string; revision: string | null; items: Items;
 }) {
@@ -21,12 +22,15 @@ export function AnnouncementEditor({ organizationId, organizationName, revision,
   const [body, setBody] = useState("");
   const [priority, setPriority] = useState<"normal" | "important">("normal");
   const [siteIds, setSiteIds] = useState<string[] | null>(null);
+  const [roleIds, setRoleIds] = useState<string[] | null>(null);
   const [deadline, setDeadline] = useState("");
   const [dateError, setDateError] = useState(false);
   const [expiration, setExpiration] = useState<Awaited<ReturnType<typeof previewExpiration>>>(null);
   const [previewFailed, setPreviewFailed] = useState(false);
   const siteNames = (ids: string[] | null) => ids === null ? "Tous mes sites"
     : ids.map(id => sites.find(site => site.id === id)?.name ?? "Site indisponible").join(", ");
+  const roleNames = (ids: string[] | null) => ids === null ? "Tous les rôles"
+    : ids.map(id => roles.find(role => role.id === id)?.name ?? "Rôle indisponible").join(", ");
   const [dialog, setDialog] = useState<"publish" | Items[number] | null>(null);
   const [busy, setBusy] = useState(false);
   const [failed, setFailed] = useState(false);
@@ -50,7 +54,7 @@ export function AnnouncementEditor({ organizationId, organizationName, revision,
     setFailed(false);
     const publishing = dialog === "publish";
     const ok = await submitAnnouncement(organizationId, revision, publishing
-      ? { kind: "publish", priority, title, body, siteIds, expiresAt: expiration?.iso ?? null, key: key.current ??= crypto.randomUUID() }
+      ? { kind: "publish", priority, title, body, siteIds, roleIds, expiresAt: expiration?.iso ?? null, key: key.current ??= crypto.randomUUID() }
       : { kind: "withdraw", id: dialog.id }).catch(() => false);
     if (ok) {
       if (publishing) {
@@ -59,6 +63,7 @@ export function AnnouncementEditor({ organizationId, organizationName, revision,
         setBody("");
         setPriority("normal");
         setSiteIds(null);
+        setRoleIds(null);
         setDeadline("");
         setDateError(false);
       }
@@ -79,7 +84,7 @@ export function AnnouncementEditor({ organizationId, organizationName, revision,
         <h2 className="text-lg font-semibold">Nouvelle annonce</h2>
         <form onSubmit={async event => {
           event.preventDefault();
-          if (busy || !title.trim() || !body.trim() || siteIds?.length === 0) return;
+          if (busy || !title.trim() || !body.trim() || siteIds?.length === 0 || roleIds?.length === 0) return;
           setPreviewFailed(false);
           setBusy(true);
           try {
@@ -123,6 +128,27 @@ export function AnnouncementEditor({ organizationId, organizationName, revision,
                 {!siteIds.length && <p className="text-muted-foreground">Sélectionnez au moins un site.</p>}
               </div>}
             </fieldset>
+            <fieldset className="space-y-2 text-sm" onChange={() => { key.current = null; }}>
+              <legend className="font-medium">Rôles destinataires</legend>
+              <label className="flex items-center gap-2">
+                <input type="radio" name="role-scope" checked={roleIds === null} onChange={() => setRoleIds(null)} />
+                Tous les rôles
+              </label>
+              <label className="flex items-center gap-2">
+                <input type="radio" name="role-scope" checked={roleIds !== null} onChange={() => setRoleIds([])} />
+                Choisir les rôles
+              </label>
+              {roleIds !== null ? <div className="max-h-48 space-y-2 overflow-auto rounded-lg border p-3">
+                {roles.map(role => <label key={role.id} className="flex items-center gap-2 break-words">
+                  <input type="checkbox" checked={roleIds.includes(role.id)}
+                    onChange={event => setRoleIds(event.target.checked ? [...roleIds, role.id] : roleIds.filter(id => id !== role.id))} />
+                  {role.name}
+                </label>)}
+                {!roleIds.length && <p className="text-muted-foreground">Sélectionnez au moins un rôle.</p>}
+              </div> : null}
+              <p className="text-muted-foreground">Les destinataires doivent aussi avoir accès au site sélectionné.</p>
+              <p className="text-muted-foreground">L’Owner qui publie ne reçoit pas sa propre annonce quand un site est ciblé.</p>
+            </fieldset>
             <fieldset className="space-y-2 text-sm">
               <legend className="font-medium">Priorité</legend>
               <div className="flex flex-wrap gap-5">
@@ -143,7 +169,7 @@ export function AnnouncementEditor({ organizationId, organizationName, revision,
             {dateError && <p role="alert" className="text-sm text-destructive">Choisissez une heure future valide et non ambiguë à Casablanca.</p>}
             <div className="flex items-center justify-between gap-3">
               <span className="text-sm text-muted-foreground">{body.length} / 4 000</span>
-              <Button type="submit" disabled={busy || siteIds?.length === 0 || (siteIds?.length ?? 0) > 100 || !title.trim() || !body.trim()}>Aperçu</Button>
+              <Button type="submit" disabled={busy || siteIds?.length === 0 || (siteIds?.length ?? 0) > 100 || roleIds?.length === 0 || !title.trim() || !body.trim()}>Aperçu</Button>
             </div>
             {previewFailed && <p role="alert">Aperçu indisponible. Réessayez.</p>}
           </fieldset>
@@ -161,7 +187,7 @@ export function AnnouncementEditor({ organizationId, organizationName, revision,
               </span>
             </div>
             <p className="text-sm text-muted-foreground">
-              {item.priority === "important" && <strong>Importante · </strong>}{siteNames(item.siteIds)}{item.expiresAt && " · Expiration le " + item.expirationLabel}
+              {item.priority === "important" && <strong>Importante · </strong>}{siteNames(item.siteIds)} · {roleNames(item.roleIds)}{item.expiresAt && " · Expiration le " + item.expirationLabel}
             </p>
             <h3 className="font-semibold break-words">{item.title}</h3>
             <p className="text-sm whitespace-pre-wrap break-words">{item.body}</p>
@@ -177,7 +203,7 @@ export function AnnouncementEditor({ organizationId, organizationName, revision,
         <DialogContent className="space-y-4">
           <DialogTitle className="text-xl font-semibold">{dialog === "publish" ? "Publier cette annonce ?" : "Retirer cette annonce ?"}</DialogTitle>
           <DialogDescription className="text-sm text-muted-foreground">
-            {dialog === "publish" ? organizationName + " · " + siteNames(siteIds)
+            {dialog === "publish" ? organizationName + " · " + siteNames(siteIds) + " · " + roleNames(roleIds)
               + (priority === "important" ? " · Importante" : " · Normale")
               + (expiration ? " · Expiration le " + expiration.label + " (Casablanca)" : " · Sans expiration")
               : "Cette annonce ne sera plus visible au prochain chargement. Elle restera dans votre historique."}

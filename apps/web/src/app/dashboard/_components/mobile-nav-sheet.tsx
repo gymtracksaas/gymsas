@@ -1,10 +1,10 @@
-import { useEffect, useState } from "react";
+import { useEffect, useState, type ReactNode } from "react";
 
 import { Sheet, SheetContent, SheetTitle } from "@/components/ui/sheet";
 import { MobileHeader } from "./mobile-header";
 import { SidebarPanel, type SidebarPanelProps } from "./sidebar-panel";
 
-export function MobileNavSheet({ bell, ...panel }: SidebarPanelProps) {
+export function MobileNavSheet({ bell, ...panel }: SidebarPanelProps & { bell?: ReactNode }) {
   const [mobileOpen, setMobileOpen] = useState(false);
 
   useEffect(() => {

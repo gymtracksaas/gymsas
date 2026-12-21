@@ -174,6 +174,11 @@ deletion. A persistent server-side session store is needed to close that gap.
   focus visibility and dialog focus restoration. Give icon-only buttons an
   accessible name. Use `lucide-react` icons with consistent sizing, normally
   `size-4`; decorative icons should be hidden from assistive technology.
+- Keep the workspace notification bell in the desktop top bar and the mobile
+  header, not inside the organization card or navigation sidebar.
+- The Owner announcement editor can target all roles or a selected set of
+  built-in and custom roles; role and site selections are both required for a
+  recipient to receive a targeted announcement.
 - Use confirmation dialogs for consequential destructive actions. Use inline
   feedback or toasts where appropriate; do not add a toast dependency for every
   successful interaction. Add overlays, tables or form libraries only when needed.
