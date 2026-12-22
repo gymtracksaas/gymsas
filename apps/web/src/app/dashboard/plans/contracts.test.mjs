@@ -177,8 +177,6 @@ test("custom staff are offered no Plan write control or form, and the API decide
   const edit = await readFile(new URL("./[planId]/edit/screen.tsx", import.meta.url), "utf8");
   assert.match(edit, /organization\.role !== "owner"/);
   assert.match(edit, /Only an Owner can manage membership plans/);
-  // The API owns the Owner-only rule for a submitted save: the actions send one
-  // scoped write without reading the context first.
   const actions = await readFile(new URL("./actions.ts", import.meta.url), "utf8");
   assert.equal(actions.match(/createCustomerApiRequester\(\)\.mutate<MembershipPlan>/g)?.length, 2);
   assert.doesNotMatch(actions, /authorizeOrganization|getContext|requestCustomerApi/);

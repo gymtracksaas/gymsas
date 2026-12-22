@@ -87,21 +87,6 @@ export async function createMembership(
   return { ok: true, membership: result.data, organizationId: result.organizationId };
 }
 
-/**
- * Update a membership.
- *
- * The record is read back first, so a permission revoked after the form
- * loaded is caught here with a truthful message instead of a stale optimistic
- * update. The body carries the plan only when the form changed it: a role that
- * may not change the plan gets no plan-named request, because the API would
- * refuse it and would need the `plans.read` co-grant for it.
- *
- * A refusal names its reason in the API's own order — the role's grants, then
- * the organization state, then the site scope — so a refusal in a non-active
- * organization names the organization as read-only instead of the role's
- * limits. The PATCH itself is API-authoritative: a refusal the read-back does
- * not explain is described as a change in access.
- */
 export async function updateMembership(
   request: CustomerApiRequester,
   input: { organizationId: string; membershipId: string; fields: MembershipFormFields },

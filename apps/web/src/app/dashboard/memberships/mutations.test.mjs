@@ -68,7 +68,6 @@ function requester({ organization = owner, refusal = null, contextUnavailable = 
   return { request: Object.assign(request, { mutate: (input) => mutate(request, input) }), calls };
 }
 
-/** Like the adapter's API-authoritative write: no context rule and no organization in the result. */
 async function mutate(request, input) {
   assert.equal("authorizeOrganization" in input, false, "an API-authoritative write carries no context rule");
   const { organization: _organization, ...result } = await request(input);
@@ -82,7 +81,6 @@ const savedCalls = [
   `PATCH ${API_URL}/memberships/${membershipId}`,
 ];
 
-/** The real adapter over an API that returns the selected workspace with each read. */
 function adapter(organization, patch) {
   const calls = [];
   const fetcher = async (url, init) => {
@@ -346,9 +344,6 @@ test("a PATCH the API refuses is described by what the requester can account for
     endDate: membership.endDate, status: "suspended",
   };
 
-  // The real adapter, with the workspace the API returns with the record. The
-  // read-back already shows the missing grant, so nothing is written and no
-  // separate context is read.
   await withApiEnv(async () => {
     const { request, calls } = adapter(custom(["memberships.read"]));
     const refused = await updateMembership(request, { organizationId, membershipId, fields: statusFields });
@@ -357,9 +352,6 @@ test("a PATCH the API refuses is described by what the requester can account for
     assert.deepEqual(calls, [`GET ${API_URL}/memberships/${membershipId}`]);
   });
 
-  // The access changed on the SERVER after the read-back: the write is
-  // dispatched once, the API refuses it, and the web says the access changed
-  // instead of naming a reason it cannot prove.
   await withApiEnv(async () => {
     const { request, calls } = adapter(editor, () => Response.json(
       { statusCode: 403, error: "Forbidden", code: "FORBIDDEN", message: "Access denied" }, { status: 403 },
@@ -371,7 +363,6 @@ test("a PATCH the API refuses is described by what the requester can account for
     assert.deepEqual(calls, savedCalls);
   });
 
-  // The organization was suspended after the read-back.
   await withApiEnv(async () => {
     const { request, calls } = adapter(editor, () => Response.json(
       { statusCode: 409, error: "Conflict", code: "ORGANIZATION_NOT_ACTIVE", message: "Organization is not active" }, { status: 409 },
