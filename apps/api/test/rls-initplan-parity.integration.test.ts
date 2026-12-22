@@ -238,7 +238,7 @@ describe('platform admin policy helper', () => {
       'directory, empty list', 'directory, empty']) {
       expect(visibleIds(matrix, 'platform admin', setting, 'app.staff_memberships')).toEqual([]);
     }
-    expect(visibleIds(matrix, 'platform admin', 'directory, valid', 'app.staff_memberships').sort()).toEqual([id(32), id(36)]);
+    expect(visibleIds(matrix, 'platform admin', 'directory, valid', 'app.staff_memberships').sort()).toEqual([id(32), id(36), id(825)]);
     expect(visibleIds(matrix, 'revoked platform admin', 'readiness, valid', 'app.staff_memberships')).toEqual([]);
     expect(visibleIds(matrix, 'revoked platform admin', 'directory, valid', 'app.staff_memberships')).toEqual([]);
     expect(visibleIds(matrix, 'platform admin', 'none', 'private.credential_gates', 'auth_user_id')).toHaveLength(3);
@@ -248,5 +248,123 @@ describe('platform admin policy helper', () => {
       const actor = Object.keys(parityActors).find((name) => parityActors[name] === authUserId) ?? '';
       expect(visibleIds(matrix, actor, 'none', 'private.credential_gates', 'auth_user_id')).toEqual([]);
     }
+  });
+});
+
+describe('read policies through cached actor scopes', () => {
+  const directMembershipPolicies = async (admin: AdminConnection) => {
+    const policies = await admin<{ policy: string }[]>`
+      SELECT tablename || '.' || policyname AS policy FROM pg_policies
+      WHERE schemaname = 'app' AND cmd = 'SELECT' AND qual LIKE '%app.staff_memberships%' ORDER BY 1`;
+    return policies.map((row) => row.policy);
+  };
+
+  async function liveAccess({ admin, runtimeDatabases }: CustomerPostgresHarness) {
+    const [database] = runtimeDatabases;
+    if (!database) throw new Error('The harness opened no runtime connection');
+    const desk = parityActors['custom role, members only'] ?? '';
+    const summaryDesk = parityActors['custom role, cash summary only'] ?? '';
+    const backends = new Set<number>();
+    const visible = (actor: string, relation: string, column = 'id') => database.withIdentity(actor, async (tx) => {
+      const rows = await tx.execute<{ key: string; backend: number }>(sql`
+        SELECT DISTINCT ${sql.identifier(column)}::text AS key, pg_backend_pid() AS backend
+        FROM app.${sql.identifier(relation)} ORDER BY 1`);
+      for (const row of rows) backends.add(row.backend);
+      return rows.map((row) => row.key);
+    });
+    const customers = (actor: string) => visible(actor, 'customers');
+    const cashSites = (actor: string) => visible(actor, 'dashboard_cash_daily', 'site_id');
+    const change = async <T>(apply: () => Promise<unknown>, undo: () => Promise<unknown>, read: () => Promise<T>) => {
+      await apply();
+      try {
+        return await read();
+      } finally {
+        await undo();
+      }
+    };
+    return {
+      sequence: [
+        await customers(atlasManager), await customers(parityActors['user without a gym'] ?? ''),
+        await customers(atlasOwner), await customers(''), await customers(dualUser), await customers(atlasManager),
+      ],
+      assignmentRevoked: await change(
+        () => admin`UPDATE app.site_assignments SET revoked_at = now() WHERE id = ${id(42)}`,
+        () => admin`UPDATE app.site_assignments SET revoked_at = NULL WHERE id = ${id(42)}`,
+        () => customers(atlasManager),
+      ),
+      membershipRevoked: await change(
+        () => admin`UPDATE app.staff_memberships SET revoked_at = now() WHERE id = ${id(32)}`,
+        () => admin`UPDATE app.staff_memberships SET revoked_at = NULL WHERE id = ${id(32)}`,
+        async () => [await customers(atlasOwner), await visible(atlasOwner, 'organizations')],
+      ),
+      permissionRemoved: await change(
+        () => admin`DELETE FROM app.staff_role_permissions WHERE staff_role_id = ${id(810)}`,
+        () => admin`INSERT INTO app.staff_role_permissions(staff_role_id, permission_key) VALUES (${id(810)}, 'members.read')`,
+        () => customers(desk),
+      ),
+      organizationNotOperational: await change(
+        () => admin`UPDATE app.organizations SET status = 'provisioning' WHERE id = ${atlas}`,
+        () => admin`UPDATE app.organizations SET status = 'active' WHERE id = ${atlas}`,
+        async () => [await cashSites(atlasOwner), await cashSites(summaryDesk)],
+      ),
+      restored: [
+        await customers(atlasManager), await customers(atlasOwner), await customers(desk),
+        await cashSites(atlasOwner), await cashSites(summaryDesk),
+      ],
+      backends: backends.size,
+    };
+  }
+
+  const compare = () => compareVersions(
+    '20261221225010', '20261222105720', true,
+    async (harness) => ({ live: await liveAccess(harness), direct: await directMembershipPolicies(harness.admin) }),
+  );
+  let compared: Awaited<ReturnType<typeof compare>>;
+  beforeAll(async () => {
+    compared = await compare();
+  }, 360_000);
+
+  it('keeps every visible row and write outcome', () => {
+    const { tables, previous, candidate } = compared;
+    expectCompleteEvidence(tables, previous.matrix);
+    expectWriteEvidence(previous.matrix);
+    expect(parityDifferences(previous.matrix, candidate.matrix)).toEqual([]);
+
+    const { matrix } = candidate;
+    const summaryDesk = 'custom role, cash summary only';
+    const ownerAndDesk = 'owner of one gym, custom role in another';
+    expect(visibleIds(matrix, summaryDesk, 'none', 'app.payments')).toEqual([id(851)]);
+    expect(visibleIds(matrix, summaryDesk, 'none', 'app.dashboard_cash_daily', 'site_id')).toEqual([customerFixture.atlasTwo]);
+    for (const relation of ['app.customers', 'app.memberships', 'app.membership_periods', 'app.membership_plans']) {
+      expect(visibleIds(matrix, summaryDesk, 'none', relation)).toEqual([]);
+    }
+    expect(visibleIds(matrix, ownerAndDesk, 'none', 'app.organizations').sort()).toEqual([atlas, rif].sort());
+    expect(visibleIds(matrix, ownerAndDesk, 'none', 'app.customers').sort()).toEqual([id(50), id(52)]);
+    expect(visibleIds(matrix, ownerAndDesk, 'none', 'app.memberships')).toEqual([id(72)]);
+    expect(visibleIds(matrix, 'custom role, members only', 'none', 'app.customers')).toEqual([id(50)]);
+    expect(visibleIds(matrix, 'manager', 'none', 'app.customers')).toEqual([id(50)]);
+    expect(visibleIds(matrix, 'manager of two gyms', 'none', 'app.customers').sort()).toEqual([id(50), id(52)]);
+    expect(visibleIds(matrix, 'manager with a pending password change', 'none', 'app.customers')).toEqual([]);
+  });
+
+  it('follows the caller and live access rows on one reused connection', () => {
+    const { previous, candidate } = compared;
+    const atlasCustomers = [id(50), id(51), id(54)];
+    const { atlasOne, atlasTwo } = customerFixture;
+    expect(candidate.inspected.live).toEqual(previous.inspected.live);
+    expect(candidate.inspected.live).toEqual({
+      sequence: [[id(50)], [], atlasCustomers, [], [id(50), id(52)], [id(50)]],
+      assignmentRevoked: [],
+      membershipRevoked: [[], []],
+      permissionRemoved: [],
+      organizationNotOperational: [[], []],
+      restored: [[id(50)], atlasCustomers, [id(50)], [atlasOne, atlasTwo], [atlasTwo]],
+      backends: 1,
+    });
+  });
+
+  it('keeps membership lookups out of the policies of business tables', () => {
+    expect(compared.previous.inspected.direct.length).toBeGreaterThan(10);
+    expect(compared.candidate.inspected.direct).toEqual(['site_assignments.context_assignments_select']);
   });
 });

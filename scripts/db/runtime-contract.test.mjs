@@ -188,6 +188,8 @@ selectedColumns['20261220182648'] = selectedColumns['20261219115146'];
 selectedColumns['20261220182652'] = selectedColumns['20261220182648'];
 selectedColumns['20261221225005'] = selectedColumns['20261220182652'];
 selectedColumns['20261221225010'] = selectedColumns['20261221225005'];
+selectedColumns['20261222105715'] = selectedColumns['20261221225010'];
+selectedColumns['20261222105720'] = selectedColumns['20261222105715'];
 
 test('financial indexes and policy changes retain all reviewed column grants', () => {
   const before = reviewedSelectColumnsFor('20261212095226');
