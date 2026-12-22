@@ -1,7 +1,6 @@
 BEGIN;
 
 SET LOCAL lock_timeout = '5s';
-
 SET LOCAL statement_timeout = '30s';
 
 CREATE FUNCTION private.actor_is_platform_admin() RETURNS boolean
@@ -16,7 +15,6 @@ AS $$
 $$;
 
 REVOKE ALL ON FUNCTION private.actor_is_platform_admin() FROM PUBLIC;
-
 GRANT EXECUTE ON FUNCTION private.actor_is_platform_admin() TO gymtrack_runtime;
 
 ALTER POLICY admin_organizations_select ON app.organizations

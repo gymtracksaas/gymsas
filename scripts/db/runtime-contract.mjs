@@ -179,18 +179,10 @@ reviewedSelectColumns['20261219090000'] = reviewedSelectColumns['20261218193644'
 reviewedSelectColumns['20261219115146'] = reviewedSelectColumns['20261219090000'];
 reviewedSelectColumns['20261220182648'] = reviewedSelectColumns['20261219115146'];
 reviewedSelectColumns['20261220182652'] = reviewedSelectColumns['20261220182648'];
-reviewedSelectColumns['20261221202322'] = {
-  ...reviewedSelectColumns['20261219115146'],
-  'app.announcements': [...reviewedSelectColumns['20261219115146']['app.announcements'], 'targeted_roles'],
-  'app.announcement_roles': ['organization_id', 'announcement_id', 'role', 'custom_role_id'],
-};
-reviewedSelectColumns['20261221225005'] = reviewedSelectColumns['20261221202322'];
+reviewedSelectColumns['20261221225005'] = reviewedSelectColumns['20261220182652'];
 reviewedSelectColumns['20261221225010'] = reviewedSelectColumns['20261221225005'];
 reviewedSelectColumns['20261222105715'] = reviewedSelectColumns['20261221225010'];
 reviewedSelectColumns['20261222105720'] = reviewedSelectColumns['20261222105715'];
-reviewedSelectColumns['20261222183408'] = reviewedSelectColumns['20261222105720'];
-reviewedSelectColumns['20261222183702'] = reviewedSelectColumns['20261222183408'];
-reviewedSelectColumns['20261222193649'] = reviewedSelectColumns['20261222183702'];
 
 /**
  * The reviewed column-scoped SELECT pins of one catalog version.

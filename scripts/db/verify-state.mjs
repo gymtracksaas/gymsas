@@ -9,7 +9,7 @@ import { describeError } from './redact.mjs';
 
 const migrations = new URL('../../supabase/migrations/', import.meta.url);
 export const businessTables = ['organizations', 'site_assignments', 'sites', 'staff_memberships'];
-export const inspectedBusinessTables = ['announcement_roles', 'announcement_sites', 'announcements', 'customers', 'dashboard_cash_collectors', 'dashboard_cash_daily', 'dashboard_cash_site_state', 'membership_periods', 'membership_plans', 'memberships', 'organization_cash_settings', 'payment_reversals', 'payments', 'period_settlements', 'staff_roles', 'staff_role_permissions', ...businessTables].sort((a, b) => a.localeCompare(b));
+export const inspectedBusinessTables = ['announcement_sites', 'announcements', 'customers', 'dashboard_cash_collectors', 'dashboard_cash_daily', 'dashboard_cash_site_state', 'membership_periods', 'membership_plans', 'memberships', 'organization_cash_settings', 'payment_reversals', 'payments', 'period_settlements', 'staff_roles', 'staff_role_permissions', ...businessTables].sort((a, b) => a.localeCompare(b));
 export const expectedPolicies = JSON.parse(readFileSync(new URL('./context-policies.json', import.meta.url), 'utf8'));
 export const expectedBusinessCatalog = JSON.parse(readFileSync(new URL('./business-catalog.json', import.meta.url), 'utf8'));
 // Operator-supplied authorized read-only DEV audit captured 2026-10-01.
@@ -81,7 +81,7 @@ export function verifyLocalMigrations() {
   }
 }
 
-export function expectedCatalogAt(history, load = loadCatalog) {
+export function expectedCatalogAt(history, load = version => JSON.parse(readFileSync(new URL(`./catalogs/${version}.json`, import.meta.url), 'utf8'))) {
   const version = history.at(-1);
   if (!/^\d{14}$/.test(version ?? '')) throw new Error('Invalid catalog history version.');
   return load(version);
@@ -100,13 +100,7 @@ export function normalizePolicies(policies) {
 
 export function loadCatalog(version) {
   if (!/^\d{14}$/.test(version ?? '')) throw new Error('Invalid catalog version.');
-  const published = readFileSync(new URL(`./catalogs/${version}.json`, import.meta.url), 'utf8');
-  if (version !== '20261221202322') return JSON.parse(published);
-  const corrected = readFileSync(new URL('./announcement-role-catalog.json', import.meta.url), 'utf8');
-  const digest = text => createHash('sha256').update(text.replaceAll('\r\n', '\n')).digest('hex');
-  assert.equal(digest(published), '11c9aa1c6343b1573ca7c6723ec0538787671a85f0a156ba49137fbed18f51d4');
-  assert.equal(digest(corrected), 'a22174f3bcf2c23754b99960d7d592dc38f29cc05d5f40ca56d9db934d343ff8');
-  return JSON.parse(corrected);
+  return JSON.parse(readFileSync(new URL(`./catalogs/${version}.json`, import.meta.url), 'utf8'));
 }
 
 export function latestRegisteredCatalog() {
@@ -684,42 +678,17 @@ export async function inspectCatalog(tx, creatorContract = 'dev') {
             AND p.pronargs = 3 AND p.pronargdefaults = 0 AND p.proretset
             AND p.prorettype = 'record'::regtype AND NOT p.prosecdef
             AND COALESCE(p.proconfig, ARRAY[]::text[]) = ARRAY['search_path=pg_catalog'])
-          AND NOT (${history.some(row => row.version === '20261221202322')}
-            AND p.proname = 'send_announcement_role_hints'
+          AND NOT (${history.some(row => row.version === '20261218193644')}
+            AND p.proname IN (
+              'sync_announcement_realtime_channels',
+              'send_site_assignment_announcement_hint',
+              'send_announcement_hint',
+              'send_announcement_site_hints'
+            )
             AND pg_get_function_identity_arguments(p.oid) = ''
             AND p.pronargs = 0 AND p.prorettype = 'trigger'::regtype
             AND p.prosecdef
             AND COALESCE(p.proconfig, ARRAY[]::text[]) = ARRAY['search_path=pg_catalog'])
-          AND NOT (${history.some(row => row.version === '20261221225005')}
-            AND p.proname = 'actor_is_platform_admin'
-            AND pg_get_function_identity_arguments(p.oid) = ''
-            AND p.pronargs = 0 AND p.pronargdefaults = 0 AND NOT p.proretset
-            AND p.prorettype = 'boolean'::regtype AND NOT p.prosecdef AND p.provolatile = 's'
-            AND COALESCE(p.proconfig, ARRAY[]::text[]) = ARRAY['search_path=pg_catalog'])
-          AND NOT (${history.some(row => row.version === '20261222105715')}
-            AND p.proname IN (
-              'actor_member_organization_ids',
-              'actor_operational_organization_ids',
-              'actor_owner_organization_ids',
-              'actor_manager_organization_ids',
-              'actor_manager_site_ids',
-              'actor_visible_organization_ids',
-              'actor_visible_owner_organization_ids',
-              'actor_visible_assigned_site_ids'
-            )
-            AND pg_get_function_identity_arguments(p.oid) = ''
-            AND p.pronargs = 0 AND p.pronargdefaults = 0 AND NOT p.proretset
-            AND p.prorettype = 'uuid[]'::regtype AND NOT p.prosecdef AND p.provolatile = 's'
-            AND COALESCE(p.proconfig, ARRAY[]::text[]) = ARRAY['search_path=pg_catalog'])
-          AND NOT (${history.some(row => row.version === '20261222105715')}
-            AND p.proname IN (
-              'actor_permission_organization_ids',
-              'actor_permission_site_ids'
-            )
-            AND pg_get_function_identity_arguments(p.oid) = 'p_permissions text[]'
-            AND p.pronargs = 1 AND p.pronargdefaults = 0 AND NOT p.proretset
-            AND p.prorettype = 'uuid[]'::regtype AND NOT p.prosecdef AND p.provolatile = 's'
-            AND COALESCE(p.proconfig, ARRAY[]::text[]) = ARRAY['search_path=pg_catalog','plan_cache_mode=force_generic_plan'])
           AND NOT (${history.some(row => row.version === '20261219090000')}
             AND p.proname IN (
               'dashboard_cash_apply_payment',

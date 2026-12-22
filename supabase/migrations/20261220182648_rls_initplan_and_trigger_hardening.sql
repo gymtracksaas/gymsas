@@ -1,7 +1,6 @@
 BEGIN;
 
 SET LOCAL lock_timeout = '5s';
-
 SET LOCAL statement_timeout = '30s';
 
 ALTER POLICY dashboard_cash_collectors_summary_select ON app.dashboard_cash_collectors
@@ -231,7 +230,6 @@ END
 $$;
 
 REVOKE ALL ON FUNCTION private.payment_ledger_first_page(uuid, integer) FROM PUBLIC;
-
 GRANT EXECUTE ON FUNCTION private.payment_ledger_first_page(uuid, integer) TO gymtrack_runtime;
 
 DROP TRIGGER staff_memberships_sync_announcement_realtime_channels ON app.staff_memberships;
@@ -254,9 +252,7 @@ WHEN (
 EXECUTE FUNCTION private.sync_announcement_realtime_channels();
 
 DROP INDEX IF EXISTS app.memberships_customer_idx;
-
 DROP INDEX IF EXISTS app.sites_organization_id_idx;
-
 DROP INDEX IF EXISTS private.credential_delivery_intents_identity_idx;
 
 COMMIT;

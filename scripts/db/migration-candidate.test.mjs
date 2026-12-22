@@ -40,10 +40,9 @@ function candidateFixture(t) {
   const root = mkdtempSync(join(tmpdir(), 'gymtrack-candidate-'));
   t.after(() => rmSync(root, { recursive: true, force: true }));
   const git = (...args) => execFileSync('git', args, { cwd: root, encoding: 'utf8' }).trim();
-  writeFileSync(join(root, '.gitignore'), readFileSync(new URL('../../.gitignore', import.meta.url), 'utf8').replaceAll('\r\n', '\n'));
+  writeFileSync(join(root, '.gitignore'), readFileSync(new URL('../../.gitignore', import.meta.url)));
   writeFileSync(join(root, 'README.md'), 'fixture');
   git('init', '--quiet');
-  git('config', 'core.autocrlf', 'false');
   git('add', '.');
   git('-c', 'user.name=Fixture', '-c', 'user.email=fixture@example.invalid', 'commit', '--quiet', '-m', 'base');
   return { root, git };

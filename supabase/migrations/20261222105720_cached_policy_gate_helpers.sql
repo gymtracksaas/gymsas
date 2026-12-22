@@ -1,7 +1,6 @@
 BEGIN;
 
 SET LOCAL lock_timeout = '5s';
-
 SET LOCAL statement_timeout = '30s';
 
 CREATE OR REPLACE FUNCTION private.credential_gate_allows_business_access() RETURNS boolean

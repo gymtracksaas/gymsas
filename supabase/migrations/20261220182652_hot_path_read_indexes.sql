@@ -1,7 +1,6 @@
 BEGIN;
 
 SET LOCAL lock_timeout = '5s';
-
 SET LOCAL statement_timeout = '30s';
 
 CREATE INDEX IF NOT EXISTS customers_org_lower_first_name_idx
