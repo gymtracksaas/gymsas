@@ -11,6 +11,10 @@ on:
 permissions:
   contents: read
 
+defaults:
+  run:
+    shell: bash
+
 concurrency:
   group: validation-${{ github.event.pull_request.number || github.run_id }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
@@ -150,7 +154,7 @@ jobs:
           test -f /usr/share/postgresql/17/extension/btree_gist.control
           test -f /usr/share/postgresql/17/extension/pgcrypto.control
       - name: Validate disposable PostgreSQL
-        run: pnpm test:database 2>&1 | tee /tmp/isolated-acceptance.log
+        run: pnpm test:database
       - name: Generate and verify candidate catalogs
         run: |
           node scripts/db/regenerate-candidate-catalogs.mjs

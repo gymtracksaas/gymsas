@@ -1,7 +1,10 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { readFileSync } from 'node:fs';
-import { execFileSync } from 'node:child_process';
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { execFileSync, spawnSync } from 'node:child_process';
+import { tmpdir } from 'node:os';
+import { delimiter, join } from 'node:path';
+import { bashPath } from '../db/bash-path.mjs';
 
 function yaml(path) {
   return JSON.parse(execFileSync('python3', ['-c',
@@ -61,6 +64,28 @@ test('GitHub validation covers both branches and gates production on main pushes
   );
   const releaseStep = production.steps.find((step) => step.name === 'Apply SQL, stage, smoke, promote and publish');
   assert.match(releaseStep?.run ?? '', /release-guards\.mjs assert-secrets/);
+});
+
+test('a failing database suite fails its CI step', () => {
+  const workflow = yaml('../../.github/workflows/ci.yml');
+  assert.equal(workflow.defaults?.run?.shell, 'bash');
+  for (const [name, job] of Object.entries(workflow.jobs)) {
+    assert.equal(job.defaults?.run?.shell, undefined, `${name} must keep the workflow shell`);
+    for (const step of job.steps ?? []) assert.equal(step.shell, undefined, `${name} must keep the workflow shell`);
+  }
+  const step = workflow.jobs['database-validation'].steps.find(({ run }) => run?.includes('pnpm test:database'));
+  const directory = mkdtempSync(join(tmpdir(), 'ci-step-'));
+  try {
+    for (const status of [0, 1]) {
+      writeFileSync(join(directory, 'pnpm'), `#!/bin/sh\nexit ${status}\n`, { mode: 0o755 });
+      const result = spawnSync(bashPath(), ['--noprofile', '--norc', '-eo', 'pipefail', '-c', step.run], {
+        env: { ...process.env, PATH: `${directory}${delimiter}${process.env.PATH}` },
+      });
+      assert.equal(result.status, status);
+    }
+  } finally {
+    rmSync(directory, { recursive: true, force: true });
+  }
 });
 
 test('workflow artifacts are rerun-safe within one workflow run', () => {
