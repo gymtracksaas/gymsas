@@ -32,7 +32,7 @@ so a failing command in a pipeline fails its step. Require `validation-gate` on 
 |---|---|---|
 | `app-validation` | Web and API lint, types, unit tests and builds, then a start of the built API | develop and main |
 | `delivery-validation` | Diff standards, unused code, API contracts, script tests, migration history, E2E lint and types, API HTTP tests | develop and main |
-| `database-validation` | PostgreSQL 17 acceptance on two runners: `suites` (most files and the SQL catalogs) and `policies` (policy comparison, security and release rehearsal) | develop and main |
+| `database-validation` | PostgreSQL 17 acceptance on two runners: `suites` (most files and the SQL catalogs) and `policies` (policy comparison, security and the [release rehearsal](production/database-release.md#2-rehearse-the-migration-before-touching-prod)) | develop and main |
 | `browser-tests` | Four browser shards plus the sign-in and access smoke test | main only |
 | `validation-gate` | Every job above passed. It accepts skipped browser tests only when the target is not main | develop and main |
 
