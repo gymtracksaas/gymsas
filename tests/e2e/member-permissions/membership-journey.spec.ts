@@ -272,7 +272,7 @@ test('editing recorded status and dates persists on details and history after re
     const historyLink = page.getByRole('link', { name: `View membership: ${planName}, ${startDate}`, exact: true });
     await expect(historyLink, 'member history still links the edited membership').toBeVisible();
     await expect(historyLink, 'member history link stays in scope').toHaveAttribute('href', `/dashboard/memberships/${membershipId}?organization=${organizationId}`);
-    await expect(page.getByText(`${startDate} – ${updatedEndDate} · Suspended`, { exact: true }), 'member history reflects the edited dates and status').toBeVisible();
+    await expect(page.getByRole('main').getByText(`${startDate} – ${updatedEndDate} · Suspended`, { exact: true }), 'member history reflects the edited dates and status').toBeVisible();
   });
 });
 
