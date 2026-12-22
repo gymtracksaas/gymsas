@@ -193,10 +193,13 @@ it('projects the same bell summary in the selected workspace as the count route'
     VALUES (${id(124)}, ${atlas}, ${customUser}, NULL, ${id(123)})`;
   await admin`INSERT INTO app.site_assignments(organization_id, staff_membership_id, site_id)
     VALUES (${atlas}, ${id(124)}, ${atlasOne})`;
-  await expect(feed.count({ id: customUser }, atlas)).rejects.toMatchObject({ status: 403 });
+  const customCount = await feed.count({ id: customUser }, atlas);
+  expect(customCount).toEqual({ total: 1, importantAnnouncement: null });
+  expect((await feed.list({ id: customUser }, atlas)).items.map(item => item.title)).toEqual(['All']);
+  expect(await workspace(customUser, atlas)).toEqual(customCount);
   const customRows = await database.withIdentity(customUser, (tx) => tx.execute(sql`
     SELECT ${announcementSummaryProjection(customUser, atlas)} AS summary`));
-  expect(customRows[0]?.['summary']).toBeNull();
+  expect(customRows[0]?.['summary']).toMatchObject({ total: 1, importantAnnouncement: null });
   await expect(feed.count({ id: suspendedOwner }, suspendedOrg)).rejects.toThrow();
   expect(await workspace(suspendedOwner, suspendedOrg)).toBeNull();
   await admin`UPDATE app.staff_memberships SET revoked_at = now() WHERE id = ${id(33)}`;
