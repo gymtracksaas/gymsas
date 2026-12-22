@@ -1,4 +1,5 @@
 import {
+  createInstanceStart,
   httpMethodFor,
   routeTemplateFor,
   statusClassFor,
@@ -38,5 +39,17 @@ describe('telemetry request attributes', () => {
     expect(statusClassFor(99)).toBe('unknown');
     expect(statusClassFor(undefined)).toBe('unknown');
     expect(statusClassFor(200.5)).toBe('unknown');
+  });
+
+  it('reports a bounded startup time once per instance', () => {
+    const late = createInstanceStart(() => 9_999_999);
+    expect(late.observeRequest()).toEqual({ instance_first_request: true, instance_startup_ms: 600_000 });
+    expect(late.observeRequest()).toEqual({ instance_first_request: false });
+
+    const uptimes = [812.4, 50_000];
+    const ready = createInstanceStart(() => uptimes.shift() ?? 0);
+    ready.markReady();
+    ready.markReady();
+    expect(ready.observeRequest()).toEqual({ instance_first_request: true, instance_startup_ms: 812 });
   });
 });

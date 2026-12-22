@@ -58,10 +58,18 @@ export function noteStatementTimeout(tx: object, timeoutMs: number): void {
   configuredStatementTimeouts.set(tx, timeoutMs);
 }
 
-export function localStatementTimeoutSql(timeoutMs: number) {
+function boundedTimeoutMs(timeoutMs: number): number {
   const bounded = Math.trunc(timeoutMs);
   if (!Number.isSafeInteger(bounded) || bounded < 1) throw new RangeError('Invalid statement timeout');
-  return sql.raw(`SET LOCAL statement_timeout = '${bounded}ms'`);
+  return bounded;
+}
+
+export function localStatementTimeoutSql(timeoutMs: number) {
+  return sql.raw(`SET LOCAL statement_timeout = '${boundedTimeoutMs(timeoutMs)}ms'`);
+}
+
+export function statementTimeoutConfigSql(timeoutMs: number) {
+  return sql.raw(`set_config('statement_timeout', '${boundedTimeoutMs(timeoutMs)}ms', true)`);
 }
 
 export async function reserveReadStatement(tx: DatabaseTransaction, budget: IdentityReadBudget | undefined): Promise<void> {

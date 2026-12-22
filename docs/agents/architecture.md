@@ -50,7 +50,13 @@ transports. Avoid sibling-controller calls and `forwardRef` cycles.
   inserted beside them. Policies read session settings
   as `(SELECT current_setting(...))` (or inside a scalar `(SELECT ...)`
   subquery) so PostgreSQL evaluates each one once per statement as an InitPlan
-  instead of once per row; new policies keep that form. Permissive policies
+  instead of once per row; new policies keep that form. A `SELECT` policy that
+  needs the platform-admin check calls
+  `(SELECT private.actor_is_platform_admin())` instead of repeating the
+  `private.platform_admins` subquery: most policies read
+  `app.staff_memberships`, so PostgreSQL expands every subquery in its policies
+  again for each of them. The function is `SECURITY INVOKER` and adds no
+  privilege. Permissive policies
   stay separate: PostgreSQL already ORs them in one plan, so merging them adds
   no speed, and their names are load-bearing for `/health/database`, admin
   readiness checks and `context-policies.json`. Under RLS a caller predicate

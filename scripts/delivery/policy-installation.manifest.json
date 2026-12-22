@@ -4,7 +4,7 @@
   "policyBranch": "ops/delivery-policy",
   "stateBranch": "ops/delivery-state",
   "node": { "version": "24.18.0", "installer": "scripts/ci/install-node.sh" },
-  "pnpm": { "version": "11.15.0", "lockfile": "pnpm-lock.yaml", "lockfileSha256": "66de070fd9f84108f90285eca12c3932e70b7c3853b9ce639c83ceb5b5927308" },
+  "pnpm": { "version": "11.15.0", "lockfile": "pnpm-lock.yaml", "lockfileSha256": "b523e6e15733e52df4cb7e742165baadb1b05a14c65d65ab2846e5efa830bbbf" },
   "sops": {
     "version": "v3.13.3",
     "checksums": {

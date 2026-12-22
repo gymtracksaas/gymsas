@@ -34,6 +34,7 @@ import {
 } from '../../me/selected-workspace.js';
 import { platformAdminEligibility } from '../../platform-admin/platform-admin.service.js';
 import { acquireOrganizationMutex } from '../../admin-provisioning/organization-write-lock.js';
+import { statementTimeoutConfigSql } from '../../database/read-budget.js';
 import { CustomerDomainError } from '../errors/customer-domain.error.js';
 import { translateCustomerDatabaseError } from '../errors/database-errors.js';
 import { organizationHeader, uuid } from '../validation/scalars.js';
@@ -120,6 +121,7 @@ type SelectedScopeWorkspaceRow = {
   announcementSummary: unknown;
   platformAdmin: boolean;
   organizationCount: number;
+  sectionTimeoutSet?: boolean;
 };
 
 export async function resolveScopeWithWorkspace(
@@ -127,7 +129,8 @@ export async function resolveScopeWithWorkspace(
   user: AuthenticatedUser,
   organizationId: string,
   rollout: RbacRolloutState,
-): Promise<{ scope: CustomerScope; workspace: SelectedWorkspace | null }> {
+  sectionTimeoutMs?: number,
+): Promise<{ scope: CustomerScope; workspace: SelectedWorkspace | null; sectionTimeoutSet?: boolean }> {
   const [row] = await runObservedDatabaseTransaction('customer_workspace', async () => tx.execute<SelectedScopeWorkspaceRow>(sql`
     SELECT
       m.id AS "membershipId",
@@ -166,6 +169,10 @@ export async function resolveScopeWithWorkspace(
       ${membershipAnnouncementSummary()} AS "announcementSummary",
       ${platformAdminEligibility(user.id)} AS "platformAdmin",
       ${visibleMembershipCount(user.id, rollout)} AS "organizationCount"
+      ${sectionTimeoutMs === undefined
+        ? sql``
+        : sql`, (CASE WHEN m.role IS NOT NULL THEN ${statementTimeoutConfigSql(sectionTimeoutMs)} END) IS NOT NULL AS "sectionTimeoutSet"`
+      }
     FROM app.staff_memberships AS m
     JOIN app.organizations AS o ON o.id = m.organization_id
     LEFT JOIN app.staff_roles AS r ON r.id = m.custom_role_id
@@ -211,7 +218,7 @@ export async function resolveScopeWithWorkspace(
       announcementSummary: row.announcementSummary,
     }],
   }, user, organizationId, rollout);
-  return { scope, workspace };
+  return sectionTimeoutMs === undefined ? { scope, workspace } : { scope, workspace, sectionTimeoutSet: row.sectionTimeoutSet === true };
 }
 
 const scopeColumns = {

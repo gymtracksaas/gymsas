@@ -1144,10 +1144,11 @@ export class FinancialReadService {
     tx: DatabaseTransaction,
     scope: CustomerScope,
     beforeExpensiveRead?: () => Promise<void>,
+    sectionTimeoutMs?: number,
   ) {
     if (scope.role === 'owner') {
       await runObservedDatabaseTransaction('staff_admin_scope_bind', async () =>
-        bindStaffAdminScope(tx, scope),
+        bindStaffAdminScope(tx, scope, sectionTimeoutMs),
       );
       await beforeExpensiveRead?.();
     }

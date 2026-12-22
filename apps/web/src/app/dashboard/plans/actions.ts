@@ -3,7 +3,7 @@
 import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
 
-import { requestCustomerApi } from "@/lib/api/customer-api";
+import { createCustomerApiRequester } from "@/lib/api/customer-api";
 import { parsePlanForm, validateMembershipPlan, type MembershipPlan } from "./contracts";
 
 export interface PlanFormState { message: string | null }
@@ -33,13 +33,12 @@ export async function createPlanAction(_state: PlanFormState, data: FormData): P
   const form = parsePlanForm(data);
   if (!form.ok) return { message: form.priceError ?? "Enter a valid name, duration, price, currency, and status." };
 
-  const result = await requestCustomerApi<MembershipPlan>({
+  const result = await createCustomerApiRequester().mutate<MembershipPlan>({
     path: "/membership-plans",
     organizationId,
     method: "POST",
     body: form.payload,
     validateResponse: validateMembershipPlan,
-    authorizeOrganization: (organization) => organization.role === "owner",
   });
   if (!result.ok) return { message: failureMessage(result.failure) };
   if (result.data.organizationId.toLowerCase() !== result.organizationId) {
@@ -57,13 +56,12 @@ export async function updatePlanAction(_state: PlanFormState, data: FormData): P
   if (!form.ok) return { message: form.priceError ?? "Enter valid plan details." };
   if (!planId) return { message: "Enter valid plan details." };
 
-  const result = await requestCustomerApi<MembershipPlan>({
+  const result = await createCustomerApiRequester().mutate<MembershipPlan>({
     path: `/membership-plans/${planId}`,
     organizationId,
     method: "PATCH",
     body: form.payload,
     validateResponse: validateMembershipPlan,
-    authorizeOrganization: (organization) => organization.role === "owner",
   });
   if (!result.ok) return { message: failureMessage(result.failure) };
   if (result.data.organizationId.toLowerCase() !== result.organizationId || result.data.id.toLowerCase() !== planId.toLowerCase()) {

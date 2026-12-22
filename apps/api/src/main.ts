@@ -37,5 +37,6 @@ async function bootstrap() {
   });
   const port = process.env.PORT ?? (process.env.VERCEL === '1' ? 3000 : defaultApiPort);
   await app.listen(port);
+  telemetry?.markInstanceReady?.();
 }
 void bootstrap();

@@ -347,9 +347,9 @@ async function main() {
     return;
   }
 
-  const apiEntry = join(root, 'apps/api/dist/main.js');
+  const apiEntry = join(root, 'apps/api/dist/bundle/main.mjs');
   if (!existsSync(apiEntry)) {
-    throw new Error('Missing apps/api/dist/main.js. Run `pnpm build:api` first.');
+    throw new Error('Missing apps/api/dist/bundle/main.mjs. Run `pnpm build:api` first.');
   }
 
   const memberCount = Math.max(10, Math.min(100_000, Math.trunc(Number(values.members) || 250)));

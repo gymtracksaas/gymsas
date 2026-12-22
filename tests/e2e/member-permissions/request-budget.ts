@@ -222,7 +222,7 @@ export const REQUEST_BUDGETS = {
     { metric: "next.action", baseline: 0, target: 0 },
     { metric: "url.organizationMissing", baseline: 0, target: 0 },
     { metric: "auth.total", baseline: null, target: null },
-    { metric: "sql.statements", baseline: null, target: 9 },
+    { metric: "sql.statements", baseline: null, target: 7 },
     { metric: "ms.authToShell", baseline: null, target: 500, advisory: true },
     { metric: "ms.clickToShell", baseline: null, target: null, advisory: true },
     { metric: "ms.clickToWidgets", baseline: null, target: null, advisory: true },
