@@ -23,6 +23,16 @@ test('Vercel functions run in Frankfurt next to the production Supabase project'
   }
 });
 
+test('Vercel deploys the API as the single bundle that the browser journeys start', () => {
+  const read = (path) => readFileSync(new URL(`../../${path}`, import.meta.url), 'utf8');
+  const config = JSON.parse(read('apps/api/vercel.json'));
+  const { scripts } = JSON.parse(read('apps/api/package.json'));
+  assert.equal(config.framework, null);
+  assert.equal(config.buildCommand, 'pnpm run build:vercel');
+  assert.equal(scripts['build:vercel'], `${scripts.build} --vercel`);
+  assert.match(read('tests/e2e/member-permissions/local-harness.ts'), /apps\/api\/dist\/bundle\/main\.mjs/);
+});
+
 test('GitHub validation covers both branches and gates production on main pushes', () => {
   const workflow = yaml('../../.github/workflows/ci.yml');
   const triggers = workflow.on ?? workflow.true;

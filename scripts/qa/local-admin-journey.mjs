@@ -150,7 +150,7 @@ try {
   run(process.execPath, [pnpmEntry, 'build:web'], { cwd: repo, env, stdio: ['ignore', 'pipe', 'pipe'] });
 
   // 4. The API and the web application.
-  const api = stack.trackChild(spawn(process.execPath, ['apps/api/dist/main.js'], { cwd: repo, env, stdio: 'inherit' }));
+  const api = stack.trackChild(spawn(process.execPath, ['apps/api/dist/bundle/main.mjs'], { cwd: repo, env, stdio: 'inherit' }));
   writeFileSync(apiPidFile, String(api.pid ?? ''));
   await waitForHttp(`http://127.0.0.1:${apiPort}/health`);
 

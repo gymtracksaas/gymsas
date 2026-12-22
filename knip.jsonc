@@ -36,6 +36,7 @@
     "apps/api": {
       "entry": [
         "src/main.ts",
+        "bundle.mjs",
         "src/database/schema/**/*.ts",
         "src/**/*.spec.ts",
         "test/**/*.ts",

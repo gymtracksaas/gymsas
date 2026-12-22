@@ -58,9 +58,17 @@ Record the following in the **GitHub Release description** on the `prod-v*` tag 
 - Both project identities with staged and promoted deployment IDs, and before/after domain targets.
 - Staged protection checks, live public + authenticated smoke results, partial-failure or incident actions, and final decision.
 
+## API bundle
+
+`apps/api/vercel.json` sets `framework: null` and runs `pnpm run build:vercel`. That command compiles the API, bundles it into one file with `apps/api/bundle.mjs` and writes `apps/api/.vercel/output` in the [Build Output API](https://vercel.com/docs/build-output-api) format. These two settings override the project's NestJS preset, which ignores a bundle. The function settings repeat what the preset writes, so the runtime, fetch instrumentation and source-map support stay the same. The source map sits next to the bundle inside the function and is never served.
+
+`pnpm build:api` writes the same bundle to `apps/api/dist/bundle/main.mjs`, next to the unbundled `dist/main.js`. The browser journeys and `pnpm perf:load` start the bundle, because the API test suites import the source and would miss a bundling error. Keep `splitting: false`: split chunks change the `reflect-metadata` load order and crash the API at startup.
+
+To return to the unbundled build, remove `framework` and `buildCommand` from `apps/api/vercel.json`.
+
 ## Route handler cancellation (versioned config)
 
-The versioned Vercel configuration (`apps/web/vercel.json`, `apps/api/vercel.json`) contains only region and Git deployment settings; it defines no route-cancellation, function-timeout, or request-abort option. Cancelling superseded member-search requests is therefore handled entirely in application code: `apps/web/src/app/dashboard/memberships/member-search/route.ts` forwards `request.signal` through `searchMembers` and the customer/server transport, where it is composed with the existing 10 s upstream timeout.
+The versioned Vercel configuration (`apps/web/vercel.json`, `apps/api/vercel.json`) contains region and Git deployment settings, plus the API build described in [API bundle](#api-bundle); it defines no route-cancellation, function-timeout, or request-abort option. Cancelling superseded member-search requests is therefore handled entirely in application code: `apps/web/src/app/dashboard/memberships/member-search/route.ts` forwards `request.signal` through `searchMembers` and the customer/server transport, where it is composed with the existing 10 s upstream timeout.
 
 What remains for owner authorization and preview observation (not done by this MR):
 

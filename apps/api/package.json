@@ -7,7 +7,8 @@
   "license": "UNLICENSED",
   "type": "module",
   "scripts": {
-    "build": "nest build",
+    "build": "nest build && node bundle.mjs",
+    "build:vercel": "nest build && node bundle.mjs --vercel",
     "format": "prettier --write \"src/**/*.ts\" \"test/**/*.ts\"",
     "start": "node --env-file-if-exists=.env ./node_modules/@nestjs/cli/bin/nest.js start",
     "start:dev": "node --env-file-if-exists=.env ./node_modules/@nestjs/cli/bin/nest.js start --watch",
@@ -54,6 +55,7 @@
     "@vitest/coverage-v8": "5.1.2",
     "dotenv": "^18.0.10",
     "drizzle-kit": "^0.31.11",
+    "esbuild": "0.28.2",
     "oxlint": "1.98.0",
     "oxlint-tsgolint": "7.1.2000",
     "pg": "^8.23.1",
