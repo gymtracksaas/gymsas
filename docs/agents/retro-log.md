@@ -12,6 +12,12 @@ Rolling ledger of recent non-trivial Gymtrack tasks used by the [workflow skill]
 
 ## Entries (newest first)
 
+### 2026-12-22 — Issue #633, PR #659 (announcements for all staff)
+- **Lane & model(s):** `Standard` — Claude Opus review and integration, two Claude Sonnet implementation agents at the owner's request.
+- **Friction / mistake observed:** Four unmerged migrations were applied to shared DEV, the first older than the latest `develop` migration. The branch could no longer pass the history guard, and targeted announcements stopped sending live hints to owners.
+- **Root cause:** SQL was applied to DEV before the branch was rebased and before database CI passed.
+- **Guardrail proposal:** None (one-off). `check-history.mjs` and the realtime channel test caught both problems.
+
 ### 2026-12-22 — Issues #654 and #655 (fast develop CI)
 - **Lane & model(s):** `Delusional Perf` — Claude Opus, solo.
 - **Friction / mistake observed:** The database step hid failed tests in 3 of 119 runs, and #607 was merged with two of them.

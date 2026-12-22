@@ -369,6 +369,10 @@ export function isCustomerPermissionEffective(
   }
 }
 
+function isTeamAnnouncementRead(request: CustomerPermissionRequest, write: boolean): boolean {
+  return !write && request.resource === 'announcements' && request.permission === undefined;
+}
+
 /**
  * Custom-role decision. Every failure is a denial; there is no permissive path.
  *
@@ -380,6 +384,7 @@ function assertCustomRolePermission(
   write: boolean,
   rollout: RbacRolloutState,
 ): void {
+  if (rollout.customRolesEnabled && isTeamAnnouncementRead(request, write)) return;
   const permission = request.permission;
   // Unknown or undeclared action: the route has not been migrated, so a custom
   // role can never reach it.

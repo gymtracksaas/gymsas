@@ -152,7 +152,7 @@ describe('loadSelectedWorkspace announcement summary', () => {
     expect(workspace?.announcementSummary).toEqual({ total: 1, importantAnnouncement: null });
   });
 
-  it('returns no summary when the database withholds it for a custom role or inactive organization', async () => {
+  it('returns no summary when the database withholds it for an inactive organization', async () => {
     const workspace = await loadSelectedWorkspace(txReturning(ORG_A), { id: USER }, ORG_A, RbacRolloutState.disabled());
     expect(workspace?.announcementSummary).toBeNull();
   });

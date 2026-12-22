@@ -123,7 +123,7 @@ describe('selected-workspace projection on customer reads', () => {
     { token: 'owner', organizationId: atlas, announcementSummary: { total: 0, importantAnnouncement: null } },
     { token: 'manager', organizationId: atlas, announcementSummary: { total: 0, importantAnnouncement: null } },
     { token: 'manager', organizationId: customerFixture.rif, announcementSummary: { total: 0, importantAnnouncement: null } },
-    { token: 'restricted', organizationId: atlas, announcementSummary: null },
+    { token: 'restricted', organizationId: atlas, announcementSummary: { total: 0, importantAnnouncement: null } },
     { token: 'suspendedOwner', organizationId: customerFixture.suspendedOrg, announcementSummary: null },
   ])('wraps the same $token read for $organizationId with the workspace that /v1/me/context reports', async ({ token, organizationId, announcementSummary }) => {
     const plain = await api(token, false, organizationId).get('/members?limit=5&offset=0');
@@ -408,7 +408,7 @@ describe('combined scope and workspace projection', () => {
       state: rollout,
       expected: {
         kind: 'visible', role: 'custom', permissions: ['members.read'], siteIds: [customerFixture.atlasOne],
-        organizationStatus: 'active', displaySites: [customerFixture.atlasOne], announcementSummary: null,
+        organizationStatus: 'active', displaySites: [customerFixture.atlasOne], announcementSummary: { total: 0, importantAnnouncement: null },
         customPermissions: ['members.read'],
       },
     },

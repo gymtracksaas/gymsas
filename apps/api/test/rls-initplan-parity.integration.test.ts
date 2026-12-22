@@ -368,3 +368,38 @@ describe.concurrent('read policies through cached actor scopes', () => {
     expect(compared.candidate.inspected.direct).toEqual(['site_assignments.context_assignments_select']);
   });
 });
+
+describe.concurrent('announcement reads for every active staff member', () => {
+  const compare = () => compareVersions('20261222105720', '20261222215217', true, () => Promise.resolve(null));
+  let compared: Awaited<ReturnType<typeof compare>>;
+  beforeAll(async () => {
+    compared = await compare();
+  }, 360_000);
+
+  it('adds only the custom-role reads and changes no write outcome', () => {
+    const { tables, previous, candidate } = compared;
+    expectCompleteEvidence(tables, previous.matrix);
+    expectWriteEvidence(previous.matrix);
+    const membersDesk = 'custom role, members only';
+    const fullDesk = 'custom role, every permission';
+    const summaryDesk = 'custom role, cash summary only';
+    const ownerAndDesk = 'owner of one gym, custom role in another';
+    const expected = Object.keys(paritySettings).flatMap((setting) => [
+      ...[membersDesk, fullDesk, summaryDesk, ownerAndDesk]
+        .map((actor) => `${actor} / ${setting} / app.announcements / visible`),
+      ...(setting === 'staff admin' ? [] : [`${summaryDesk} / ${setting} / app.announcement_sites / visible`]),
+    ]);
+    expect(parityDifferences(previous.matrix, candidate.matrix).sort()).toEqual(expected.sort());
+
+    const { matrix } = candidate;
+    for (const setting of Object.keys(paritySettings)) {
+      for (const actor of [membersDesk, fullDesk]) {
+        expect(visibleIds(matrix, actor, setting, 'app.announcements')).toEqual([id(880)]);
+      }
+      expect(visibleIds(matrix, ownerAndDesk, setting, 'app.announcements').sort()).toEqual([id(880), id(882)]);
+      const ownSites = setting === 'staff admin' ? [] : [id(881)];
+      expect(visibleIds(matrix, summaryDesk, setting, 'app.announcement_sites', 'announcement_id')).toEqual(ownSites);
+      expect(visibleIds(matrix, summaryDesk, setting, 'app.announcements').sort()).toEqual([id(880), ...ownSites]);
+    }
+  });
+});
