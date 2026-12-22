@@ -53,11 +53,35 @@ transports. Avoid sibling-controller calls and `forwardRef` cycles.
   instead of once per row; new policies keep that form. A `SELECT` policy that
   needs the platform-admin check calls
   `(SELECT private.actor_is_platform_admin())` instead of repeating the
-  `private.platform_admins` subquery: most policies read
-  `app.staff_memberships`, so PostgreSQL expands every subquery in its policies
-  again for each of them. The function is `SECURITY INVOKER` and adds no
-  privilege. Permissive policies
-  stay separate: PostgreSQL already ORs them in one plan, so merging them adds
+  `private.platform_admins` subquery, which PostgreSQL would plan again in
+  each policy that contains it. The function is `SECURITY INVOKER` and adds no
+  privilege. `SELECT` policies on business tables get the caller's gyms and
+  sites the same way, from the `private.actor_*_ids()` helpers:
+  `organization_id = ANY ((SELECT private.actor_owner_organization_ids())::uuid[])`.
+  A membership subquery written into a policy is planned again at every
+  reference to the table, and a connection keeps the memory of its largest
+  plan, so nested policies set the size of every pooled connection. The
+  helpers are PL/pgSQL because PostgreSQL keeps the plans of their queries for
+  the life of the connection, while a SQL-language function is planned on each
+  call. They are `SECURITY INVOKER` and `STABLE`, read live rows through the
+  policies of `app.staff_memberships`, `app.site_assignments` and
+  `app.staff_role_permissions`, and take only constant permission lists, so
+  each one runs once per statement. Rules for them:
+
+  - A matching site id is enough because every site column has a composite
+    foreign key to `app.sites (organization_id, id)`. Keep that key on a new
+    table before using a site helper in its policy.
+  - `actor_visible_*` covers the caller's own memberships plus the staff
+    administration and invitation settings. A new `SELECT` policy on
+    `app.staff_memberships` does not widen `app.organizations` or `app.sites`
+    until those helpers include it.
+  - PostgreSQL cannot see a policy loop through a function. Never read a table
+    in a helper whose own policy calls that helper.
+  - A cheaper policy can change a reusable plan elsewhere: compare the ledger
+    first page, lists and dashboard at the 100,000-member scale, and add the
+    version pair to `rls-initplan-parity.integration.test.ts`.
+
+  Permissive policies stay separate: PostgreSQL already ORs them in one plan, so merging them adds
   no speed, and their names are load-bearing for `/health/database`, admin
   readiness checks and `context-policies.json`. Under RLS a caller predicate
   can be an index condition only when its functions are leakproof: `uuid` and

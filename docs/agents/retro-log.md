@@ -12,6 +12,12 @@ Rolling ledger of recent non-trivial Gymtrack tasks used by the [workflow skill]
 
 ## Entries (newest first)
 
+### 2026-12-22 — Issue #613 (T12–T22)
+- **Lane & model(s):** `Delusional Perf` — Claude Opus, solo.
+- **Friction / mistake observed:** Cheaper read policies made the first ledger page slower at 100,000 members (37 → 425 ms) while every 10,000-member result improved. The VM rebooted during `db:register`; checksums were written, catalogs were not, and the measurement databases in `/tmp` were gone.
+- **Root cause:** A reusable plan guessed the size of a variable `LIMIT`, and the cheaper policies changed its choice of join. Work stayed uncommitted for hours.
+- **Guardrail proposal:** None (one-off). The scale comparison is now written into the [helper rules](architecture.md#design-principles-yagni-kiss-dry). Commit a registered migration as soon as its catalog exists.
+
 ### 2026-12-22 — Issue #613 (T0–T10)
 - **Lane & model(s):** `Delusional Perf` — Claude Opus, solo, with a separate reviewer thread.
 - **Friction / mistake observed:** A performance capture never started because `package.json` changed without the lockfile, and the wait loop hid it: `pgrep -f` matched its own command line. The first DEV pool workload sent bursts that overloaded DEV before its rate was reduced.
