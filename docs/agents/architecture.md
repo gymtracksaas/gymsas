@@ -53,15 +53,43 @@ transports. Avoid sibling-controller calls and `forwardRef` cycles.
   instead of once per row; new policies keep that form. A `SELECT` policy that
   needs the platform-admin check calls
   `(SELECT private.actor_is_platform_admin())` instead of repeating the
-  `private.platform_admins` subquery: most policies read
-  `app.staff_memberships`, so PostgreSQL expands every subquery in its policies
-  again for each of them. The function is `SECURITY INVOKER` and adds no
-  privilege. Permissive policies
-  stay separate: PostgreSQL already ORs them in one plan, so merging them adds
-  no speed, and their names are load-bearing for `/health/database`, admin
-  readiness checks and `context-policies.json`. Under RLS a caller predicate
-  can be an index condition only when its functions are leakproof: `uuid` and
-  `text` equality qualify, while `LIKE`, `ILIKE` and `lower()` do not. Prove a
+  `private.platform_admins` subquery in each policy. The function is
+  `SECURITY INVOKER` and adds no privilege. `SELECT` policies on business tables get the caller's gyms and
+  sites the same way, from the `private.actor_*_ids()` helpers:
+  `organization_id = ANY ((SELECT private.actor_owner_organization_ids())::uuid[])`.
+  In the PostgreSQL 17 measurements for #613, membership subqueries nested in
+  these policies made up most of the planner memory of a dashboard, and a
+  backend stayed close to the size of its largest plan. The helpers are
+  PL/pgSQL so a connection can reuse the plans of their queries; the
+  SQL-language versions were planned again on each execution there. They are
+  `SECURITY INVOKER` and `STABLE`, read live rows through the policies of
+  `app.staff_memberships`, `app.site_assignments` and
+  `app.staff_role_permissions`, and are called in an uncorrelated scalar
+  subquery with constant arguments. Rules for them:
+
+  - A site helper may replace a gym and site check only where a foreign key
+    ties the row's site to its gym. `customers`, `memberships`,
+    `site_assignments`, `payments` (`collected_site_id`),
+    `announcement_sites`, `dashboard_cash_collectors` and
+    `dashboard_cash_site_state` have a composite key to
+    `app.sites (organization_id, id)`. `membership_periods` gets it through
+    its key to `memberships`, and `dashboard_cash_daily` through its key to
+    `dashboard_cash_collectors`. Keep one of these forms on a new table.
+  - `actor_visible_*` covers the caller's own memberships plus the staff
+    administration and invitation settings. A new `SELECT` policy on
+    `app.staff_memberships` does not widen `app.organizations` or `app.sites`
+    until those helpers include it.
+  - PostgreSQL cannot see a policy loop through a function. Never read a table
+    in a helper whose own policy calls that helper.
+  - A cheaper policy can change a reusable plan elsewhere: compare the ledger
+    first page, lists and dashboard at the 100,000-member scale, and add the
+    version pair to `rls-initplan-parity.integration.test.ts`.
+
+  Permissive policies stay separate: PostgreSQL already ORs them in one plan,
+  so merging them adds no speed, and their names are load-bearing for
+  `/health/database`, admin readiness checks and `context-policies.json`.
+  Under RLS a caller predicate can be an index condition only when its
+  functions are leakproof: `uuid` and `text` equality qualify, while `LIKE`, `ILIKE` and `lower()` do not. Prove a
   new index with `EXPLAIN` as `gymtrack_runtime`, not as the table owner.
   High-scale read paths use pre-computed projections (`dashboard_cash_daily`, `dashboard_cash_collectors`,
   `dashboard_cash_site_state` for dashboard cash totals, with guarded fallback

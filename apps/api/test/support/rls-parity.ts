@@ -16,6 +16,8 @@ const noGymUser = id(803);
 const revokedPlatformAdmin = id(804);
 const gatedManager = id(805);
 const invitee = id(806);
+const summaryDeskUser = id(807);
+const ownerAndDeskUser = id(808);
 const inviteeEmail = 'invitee@example.test';
 const inviteeTokenHash = 'a'.repeat(64);
 const demoRequestKey = 'b'.repeat(64);
@@ -30,6 +32,8 @@ export const parityActors: Record<string, string> = {
   'manager with a pending password change': gatedManager,
   'custom role, members only': membersDeskUser,
   'custom role, every permission': fullDeskUser,
+  'custom role, cash summary only': summaryDeskUser,
+  'owner of one gym, custom role in another': ownerAndDeskUser,
   'revoked staff': revokedDeskUser,
   'revoked manager': revokedManager,
   'suspended organization owner': suspendedOwner,
@@ -76,13 +80,13 @@ export async function seedParityFixture(admin: CustomerPostgresAdmin) {
     await tx.unsafe(`
       SET LOCAL session_replication_role = replica;
       INSERT INTO auth.users SELECT unnest(ARRAY['${[membersDeskUser, fullDeskUser, revokedDeskUser, noGymUser,
-        revokedPlatformAdmin, gatedManager, invitee].join("','")}']::uuid[]);
+        revokedPlatformAdmin, gatedManager, invitee, summaryDeskUser, ownerAndDeskUser].join("','")}']::uuid[]);
       INSERT INTO private.platform_admins(auth_user_id, revoked_at) VALUES ('${revokedPlatformAdmin}', '2026-01-01Z');
       INSERT INTO app.staff_roles(id, organization_id, name, catalog_version) VALUES
         ('${id(810)}', '${atlas}', 'Members desk', 1), ('${id(811)}', '${atlas}', 'Full desk', 1),
-        ('${id(812)}', '${rif}', 'Rif desk', 1);
+        ('${id(812)}', '${rif}', 'Rif desk', 1), ('${id(813)}', '${atlas}', 'Summary desk', 1);
       INSERT INTO app.staff_role_permissions(staff_role_id, permission_key)
-        VALUES ('${id(810)}', 'members.read'), ('${id(812)}', 'members.read');
+        VALUES ('${id(810)}', 'members.read'), ('${id(812)}', 'members.read'), ('${id(813)}', 'payments.summary.read');
       INSERT INTO app.staff_role_permissions(staff_role_id, permission_key)
         SELECT '${id(811)}', unnest(ARRAY['members.read','members.create','members.update','plans.read','memberships.read',
           'memberships.create','memberships.update','periods.read','periods.generate','payments.read','payments.collect',
@@ -91,10 +95,17 @@ export async function seedParityFixture(admin: CustomerPostgresAdmin) {
         ('${id(820)}', '${atlas}', '${membersDeskUser}', NULL, '${id(810)}', NULL),
         ('${id(821)}', '${atlas}', '${fullDeskUser}', NULL, '${id(811)}', NULL),
         ('${id(822)}', '${atlas}', '${revokedDeskUser}', NULL, '${id(811)}', '2026-01-01Z'),
-        ('${id(823)}', '${atlas}', '${gatedManager}', 'manager', NULL, NULL);
+        ('${id(823)}', '${atlas}', '${gatedManager}', 'manager', NULL, NULL),
+        ('${id(824)}', '${atlas}', '${summaryDeskUser}', NULL, '${id(813)}', NULL),
+        ('${id(825)}', '${rif}', '${ownerAndDeskUser}', 'owner', NULL, NULL),
+        ('${id(826)}', '${atlas}', '${ownerAndDeskUser}', NULL, '${id(810)}', NULL);
       INSERT INTO app.site_assignments(id, organization_id, staff_membership_id, site_id) VALUES
         ('${id(830)}', '${atlas}', '${id(820)}', '${atlasOne}'), ('${id(831)}', '${atlas}', '${id(821)}', '${atlasOne}'),
-        ('${id(832)}', '${atlas}', '${id(823)}', '${atlasOne}');
+        ('${id(832)}', '${atlas}', '${id(823)}', '${atlasOne}'), ('${id(833)}', '${atlas}', '${id(824)}', '${atlasTwo}'),
+        ('${id(834)}', '${atlas}', '${id(826)}', '${atlasOne}');
+      INSERT INTO app.site_assignments(id, organization_id, staff_membership_id, site_id, revoked_at) VALUES
+        ('${id(835)}', '${atlas}', '${id(820)}', '${atlasTwo}', '2026-01-01Z'),
+        ('${id(836)}', '${atlas}', '${id(33)}', '${atlasTwo}', '2026-01-01Z');
       INSERT INTO app.membership_periods(id, organization_id, site_id, customer_id, membership_id, starts_on,
         ends_on_exclusive, due_date, price_minor) VALUES
         ('${id(840)}', '${atlas}', '${atlasOne}', '${id(50)}', '${id(70)}', '2026-10-01', '2026-11-01', '2026-10-01', 25000),

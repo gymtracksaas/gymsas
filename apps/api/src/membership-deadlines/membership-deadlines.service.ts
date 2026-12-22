@@ -118,7 +118,7 @@ function deadlineRows(tx: DatabaseTransaction, scope: CustomerScope, filters: De
       customerPredicate(scope, memberships),
       filters.siteId ? eq(memberships.siteId, filters.siteId) : undefined,
       overdue
-        ? and(eq(membershipPeriods.status, 'expected'), isNull(periodSettlements.id), lt(membershipPeriods.dueDate, today))
+        ? and(eq(membershipPeriods.status, 'expected'), isNull(periodSettlements.membershipPeriodId), lt(membershipPeriods.dueDate, today))
         : expired ? expiredWithoutSuccessor() : and(eq(memberships.status, 'active'), expiry),
     ))
     .orderBy(

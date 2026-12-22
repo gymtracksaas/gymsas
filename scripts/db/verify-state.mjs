@@ -649,6 +649,29 @@ export async function inspectCatalog(tx, creatorContract = 'dev') {
             AND p.pronargs = 0 AND NOT p.proretset
             AND p.prorettype = 'boolean'::regtype AND NOT p.prosecdef AND p.provolatile = 's'
             AND COALESCE(p.proconfig, ARRAY[]::text[]) = ARRAY['search_path=pg_catalog'])
+          AND NOT (${history.some(row => row.version === '20261222105715')}
+            AND p.proname IN (
+              'actor_member_organization_ids',
+              'actor_operational_organization_ids',
+              'actor_owner_organization_ids',
+              'actor_manager_organization_ids',
+              'actor_manager_site_ids',
+              'actor_visible_organization_ids',
+              'actor_visible_owner_organization_ids',
+              'actor_visible_assigned_site_ids'
+            )
+            AND pg_get_function_identity_arguments(p.oid) = ''
+            AND p.pronargs = 0 AND NOT p.proretset
+            AND p.prorettype = 'uuid[]'::regtype AND NOT p.prosecdef AND p.provolatile = 's'
+            AND p.prolang = (SELECT oid FROM pg_language WHERE lanname = 'plpgsql')
+            AND COALESCE(p.proconfig, ARRAY[]::text[]) = ARRAY['search_path=pg_catalog'])
+          AND NOT (${history.some(row => row.version === '20261222105715')}
+            AND p.proname IN ('actor_permission_organization_ids', 'actor_permission_site_ids')
+            AND pg_get_function_identity_arguments(p.oid) = 'p_permissions text[]'
+            AND p.pronargs = 1 AND p.pronargdefaults = 0 AND NOT p.proretset
+            AND p.prorettype = 'uuid[]'::regtype AND NOT p.prosecdef AND p.provolatile = 's'
+            AND p.prolang = (SELECT oid FROM pg_language WHERE lanname = 'plpgsql')
+            AND COALESCE(p.proconfig, ARRAY[]::text[]) = ARRAY['search_path=pg_catalog','plan_cache_mode=force_generic_plan'])
           AND NOT (${history.some(row => row.version === '20261217150000')}
             AND p.proname = 'bootstrap_identity_read'
             AND pg_get_function_identity_arguments(p.oid) = 'p_auth_user_id uuid, p_statement_timeout_ms integer, p_lock_timeout_ms integer'
