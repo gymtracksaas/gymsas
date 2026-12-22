@@ -184,6 +184,7 @@ reviewedSelectColumns['20261221202322'] = {
 };
 reviewedSelectColumns['20261222183408'] = reviewedSelectColumns['20261221202322'];
 reviewedSelectColumns['20261222183702'] = reviewedSelectColumns['20261222183408'];
+reviewedSelectColumns['20261222193649'] = reviewedSelectColumns['20261222183702'];
 
 /**
  * The reviewed column-scoped SELECT pins of one catalog version.

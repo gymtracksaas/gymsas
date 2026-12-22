@@ -60,5 +60,6 @@
   "20261219115146_payment_ledger_first_page.sql": "3f6d2a7ac33fba3f9aa3542fe24756c6ca85227ba2a0a3e7adbe13e01868057c",
   "20261221202322_announcement_role_targets.sql": "d1b8a5ace416108824b9d5a89d4f0dc7767d25ec12d7ddc86b9605fc8817d882",
   "20261222183408_notification_channel_refresh.sql": "9b36ed04756a39bc51592e3161d2f60ffffb40690370963742edd50023bb3531",
-  "20261222183702_notification_audience_refresh.sql": "15a5c23b456ba737e036623825e65ed80aa591efc791fc303caa4eb983049028"
+  "20261222183702_notification_audience_refresh.sql": "15a5c23b456ba737e036623825e65ed80aa591efc791fc303caa4eb983049028",
+  "20261222193649_reconcile_announcement_read_policies.sql": "a75eb6a1a63304003117e84ab67992a9e16a6b767a52bfbae3a7995b5a3e7aa1"
 }
