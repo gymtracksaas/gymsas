@@ -167,8 +167,8 @@ it('projects the same bell summary in the selected workspace as the count route'
   await management.publish(owner, atlas, { title: 'All', body: 'Everyone', priority: 'normal' }, id(120));
   const targeted = await management.publish(owner, atlas,
     { title: 'Two', body: 'Site two', priority: 'important', siteIds: [atlasTwo], expiresAt: '2099-01-01T00:00:00.000Z' }, id(121));
-  const workspace = (identity: string, organization: string) => database.withIdentity(identity, async (tx) => {
-    const loaded = await loadSelectedWorkspace(tx, { id: identity }, organization, RbacRolloutState.disabled());
+  const workspace = (identity: string, organization: string, rollout = RbacRolloutState.disabled()) => database.withIdentity(identity, async (tx) => {
+    const loaded = await loadSelectedWorkspace(tx, { id: identity }, organization, rollout);
     return loaded?.announcementSummary ?? null;
   });
   const ownerSummary = await workspace(atlasOwner, atlas);
@@ -196,7 +196,7 @@ it('projects the same bell summary in the selected workspace as the count route'
   const customCount = await feed.count({ id: customUser }, atlas);
   expect(customCount).toEqual({ total: 1, importantAnnouncement: null });
   expect((await feed.list({ id: customUser }, atlas)).items.map(item => item.title)).toEqual(['All']);
-  expect(await workspace(customUser, atlas)).toEqual(customCount);
+  expect(await workspace(customUser, atlas, new RbacRolloutState(['members.read']))).toEqual(customCount);
   const customRows = await database.withIdentity(customUser, (tx) => tx.execute(sql`
     SELECT ${announcementSummaryProjection(customUser, atlas)} AS summary`));
   expect(customRows[0]?.['summary']).toMatchObject({ total: 1, importantAnnouncement: null });
