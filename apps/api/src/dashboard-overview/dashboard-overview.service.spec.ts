@@ -2,10 +2,8 @@ import type { SQL } from 'drizzle-orm';
 import { PgDialect } from 'drizzle-orm/pg-core';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
-import { CredentialGateReadException } from '../auth/credential-gate.service.js';
 import type { CredentialGateService } from '../auth/credential-gate.service.js';
 import { RbacRolloutState } from '../authorization/rbac-rollout.js';
-import { CustomerDomainError } from '../customer-domain/errors/customer-domain.error.js';
 import * as scopeModule from '../customer-domain/scope/customer-scope.js';
 import type { DatabaseService } from '../database/database.service.js';
 import type { MembershipDeadlinesService } from '../membership-deadlines/membership-deadlines.service.js';
@@ -526,15 +524,15 @@ describe('DashboardOverviewService', () => {
   });
 
   it.each([
-    { binding: 'leaves the full ceiling', bindingMs: 100, statements: ['timeout 2000', 'timeout 5000', 'bind', 'rows'], summary: { total: 1 } },
-    { binding: 'consumes most of the budget', bindingMs: 6_000, statements: ['timeout 2000', 'timeout 5000', 'bind', 'timeout 1000', 'rows'], summary: { total: 1 } },
-    { binding: 'exhausts the budget', bindingMs: 7_000, statements: ['timeout 2000', 'timeout 5000', 'bind'], summary: null },
+    { binding: 'leaves the full ceiling', bindingMs: 100, statements: ['timeout 2000', 'bind with timeout 5000', 'rows'], summary: { total: 1 } },
+    { binding: 'consumes most of the budget', bindingMs: 6_000, statements: ['timeout 2000', 'bind with timeout 5000', 'timeout 1000', 'rows'], summary: { total: 1 } },
+    { binding: 'exhausts the budget', bindingMs: 7_000, statements: ['timeout 2000', 'bind with timeout 5000'], summary: null },
   ])('re-arms the cash-summary statement timeout when Owner binding $binding', async ({ bindingMs, statements: expected, summary }) => {
     const clock = { now: 1_000 };
     const { metrics, statements, gate } = sectionHarness(clock);
     const deadlines = { readPreviewPage: async () => ({ items: [], hasMore: false }) } as unknown as MembershipDeadlinesService;
-    const readDashboardCashSummary = async (_tx: unknown, _scope: unknown, beforeRows: () => Promise<void>) => {
-      statements.push('bind');
+    const readDashboardCashSummary = async (_tx: unknown, _scope: unknown, beforeRows: () => Promise<void>, sectionTimeoutMs?: number) => {
+      statements.push(`bind with timeout ${sectionTimeoutMs}`);
       clock.now += bindingMs;
       await beforeRows();
       statements.push('rows');
@@ -619,7 +617,7 @@ describe('DashboardOverviewService', () => {
 
   it.each([
     { during: 'the first section timeout', statement: 'timeout 2000', spendMs: 7_000, bindingMs: 0, budgetMs: 8_000, statements: ['timeout 2000'], written: [{ upcoming: null }, { expired: null }, { summary: null }], metrics: ['dashboard_sections_skipped', 'dashboard_sections_skipped', 'dashboard_sections_skipped'] },
-    { during: 'the re-arm after Owner binding', statement: 'timeout 50', spendMs: 100, bindingMs: 6_950, budgetMs: 8_000, statements: ['timeout 2000', 'timeout 5000', 'bind', 'timeout 50'], written: [{ upcoming: { items: [], hasMore: false } }, { expired: { items: [], hasMore: false } }, { summary: null }], metrics: ['dashboard_sections_skipped'] },
+    { during: 'the re-arm after Owner binding', statement: 'timeout 50', spendMs: 100, bindingMs: 6_950, budgetMs: 8_000, statements: ['timeout 2000', 'bind with timeout 5000', 'timeout 50'], written: [{ upcoming: { items: [], hasMore: false } }, { expired: { items: [], hasMore: false } }, { summary: null }], metrics: ['dashboard_sections_skipped'] },
     { during: 'the re-arm before scope resolution', statement: 'timeout 4500', spendMs: 4_500, bindingMs: 0, budgetMs: 5_500, statements: ['timeout 4500'], written: [], metrics: [] },
   ])('starts no further SQL when the budget runs out during $during', async ({ statement, spendMs, bindingMs, budgetMs, statements: expected, written: expectedWritten, metrics: expectedMetrics }) => {
     const clock = { now: 1_000 };
@@ -631,8 +629,8 @@ describe('DashboardOverviewService', () => {
       statements.push('page');
       return { items: [], hasMore: false };
     });
-    const readDashboardCashSummary = async (_tx: unknown, _scope: unknown, beforeRows: () => Promise<void>) => {
-      statements.push('bind');
+    const readDashboardCashSummary = async (_tx: unknown, _scope: unknown, beforeRows: () => Promise<void>, sectionTimeoutMs?: number) => {
+      statements.push(`bind with timeout ${sectionTimeoutMs}`);
       clock.now += bindingMs;
       await beforeRows();
       statements.push('rows');
@@ -654,12 +652,51 @@ describe('DashboardOverviewService', () => {
     }
   });
 
+  it.each([
+    { role: 'owner', set: true, remaining: 'enough', clockMs: 0, statements: ['upcoming', 'expired', 'cash with timeout 5000'] },
+    { role: 'owner', set: false, remaining: 'enough', clockMs: 0, statements: ['timeout 2000', 'upcoming', 'expired', 'cash with timeout 5000'] },
+    { role: 'owner', set: true, remaining: 'less than the deadline limit', clockMs: 5_500, statements: ['timeout 1500', 'upcoming', 'expired', 'cash with timeout undefined'] },
+    { role: 'custom', set: false, remaining: 'enough', clockMs: 0, statements: ['timeout 2000', 'upcoming', 'expired', 'timeout 5000', 'cash with timeout undefined'] },
+  ] as const)('limits every section of a $role with $remaining time when the workspace read set the deadline limit: $set', async ({ role, set, clockMs, statements: expected }) => {
+    const clock = { now: 1_000 };
+    const { statements, gate } = sectionHarness(clock);
+    vi.spyOn(scopeModule, 'resolveScopeWithWorkspace').mockImplementation(async (...args) => {
+      expect(args[4]).toBe(2_000);
+      clock.now += clockMs;
+      return {
+        scope: {
+          organizationId: ORGANIZATION, role, siteIds: [], organizationStatus: 'active',
+          permissions: new Set(['members.read', 'memberships.read', 'payments.summary.read'] as const),
+        },
+        workspace: WORKSPACE as never,
+        sectionTimeoutSet: set,
+      };
+    });
+    const readPreviewPage = async (_tx: unknown, _scope: unknown, filter: { view: string }) => {
+      statements.push(filter.view);
+      return { items: [], hasMore: false };
+    };
+    const readDashboardCashSummary = async (_tx: unknown, _scope: unknown, _rearm: unknown, sectionTimeoutMs?: number) => {
+      statements.push(`cash with timeout ${sectionTimeoutMs}`);
+      return { total: 1 };
+    };
+    const rollout = new RbacRolloutState(['members.read', 'memberships.read', 'payments.summary.read']);
+    const service = new DashboardOverviewService(gate, rollout, { readPreviewPage } as unknown as MembershipDeadlinesService, { readDashboardCashSummary } as unknown as FinancialReadService);
+    try {
+      await service.read({ id: 'user' }, ORGANIZATION, '/dashboard-overview', new AbortController().signal, () => undefined, async () => undefined, clock.now + 8_000);
+      expect(statements).toEqual(expected);
+    } finally {
+      setActiveTelemetryRuntime(undefined);
+    }
+  });
+
   it('starts no cash-summary rows when the request is cancelled while the timeout is re-armed', async () => {
     const clock = { now: 1_000 };
     const { metrics, statements, onExecute, gate } = sectionHarness(clock);
     const controller = new AbortController();
     const deadlines = { readPreviewPage: async () => ({ items: [], hasMore: false }) } as unknown as MembershipDeadlinesService;
-    const readDashboardCashSummary = async (_tx: unknown, _scope: unknown, beforeRows: () => Promise<void>) => {
+    const readDashboardCashSummary = async (_tx: unknown, _scope: unknown, beforeRows: () => Promise<void>, sectionTimeoutMs?: number) => {
+      statements.push(`bind with timeout ${sectionTimeoutMs}`);
       clock.now += 3_000;
       onExecute.hook = () => controller.abort(new DOMException('Client closed', 'AbortError'));
       await beforeRows();
@@ -669,7 +706,7 @@ describe('DashboardOverviewService', () => {
     try {
       await expect(service.read({ id: 'user' }, ORGANIZATION, '/dashboard-overview', controller.signal, () => undefined, async () => undefined, 9_000))
         .rejects.toMatchObject({ name: 'AbortError' });
-      expect(statements).toEqual(['timeout 2000', 'timeout 5000', 'timeout 4000']);
+      expect(statements).toEqual(['timeout 2000', 'bind with timeout 5000', 'timeout 4000']);
       expect(metrics).toEqual(['dashboard_sections_cancelled']);
     } finally {
       setActiveTelemetryRuntime(undefined);
@@ -741,6 +778,7 @@ describe('DashboardOverviewService', () => {
       expect.anything(),
       expect.objectContaining({ organizationId: ORGANIZATION, role: 'owner' }),
       expect.any(Function),
+      5_000,
     );
     expect(readSummary).not.toHaveBeenCalled();
     expect(written.map((section) => Object.keys(section)[0])).toEqual(['workspace', 'upcoming', 'expired', 'summary']);
@@ -770,583 +808,6 @@ describe('DashboardOverviewService', () => {
 
     expect(written).toEqual(['workspace', 'upcoming', 'expired']);
     expect(readDashboardCashSummary).not.toHaveBeenCalled();
-  });
-
-  describe('paired deadline reads', () => {
-    afterEach(() => {
-      setActiveTelemetryRuntime(undefined);
-    });
-
-    type PairedPage = { items: { id: string }[]; hasMore: boolean; view?: string };
-
-    function databaseError(message: string, code: string) {
-      return Object.assign(new Error('Failed query'), {
-        cause: Object.assign(new Error(message), { code }),
-      });
-    }
-
-    function pairedHarness(
-      clock: { now: number },
-      options: { role?: 'owner' | 'manager' | 'custom'; siteIds?: string[] } = {},
-    ) {
-      vi.spyOn(scopeModule, 'resolveScopeWithWorkspace').mockResolvedValue({
-        scope: {
-          organizationId: ORGANIZATION,
-          role: options.role ?? 'owner',
-          siteIds: options.siteIds ?? [],
-          organizationStatus: 'active',
-          permissions: new Set(),
-        },
-        workspace: WORKSPACE as never,
-      });
-      vi.spyOn(performance, 'now').mockImplementation(() => clock.now);
-      const metrics: string[] = [];
-      const operations: string[] = [];
-      const operationOutcomes: Array<{ operation: string; outcome: 'success' | 'error' }> = [];
-      setActiveTelemetryRuntime({
-        reportUnexpectedError: () => undefined,
-        traceDatabaseOperation: async (operation, work) => {
-          operations.push(operation);
-          try {
-            const result = await work(() => undefined);
-            operationOutcomes.push({ operation, outcome: 'success' });
-            return result;
-          } catch (error) {
-            operationOutcomes.push({ operation, outcome: 'error' });
-            throw error;
-          }
-        },
-        recordRequestMetric: (name) => { metrics.push(name); },
-      });
-      const dialect = new PgDialect();
-      const timeouts: string[] = [];
-      const events: string[] = [];
-      const state = {
-        savepoints: 0,
-        effectiveTimeout: undefined as string | undefined,
-        onExecute: undefined as ((timeout: string) => void) | undefined,
-        atPair: { savepoints: 0, timeout: undefined as string | undefined, timeouts: [] as string[] },
-      };
-      const execute = async (query: SQL) => {
-        const parsed = dialect.sqlToQuery(query);
-        const timeout = /^SET LOCAL statement_timeout = '(\d+)ms'$/.exec(parsed.sql);
-        if (timeout?.[1] !== undefined) {
-          timeouts.push(timeout[1]);
-          state.effectiveTimeout = timeout[1];
-          events.push(`timeout:${timeout[1]}`);
-          state.onExecute?.(timeout[1]);
-          return [];
-        }
-        events.push(parsed.sql);
-        return [];
-      };
-      const transaction = async (
-        inner: (section: { execute: typeof execute }) => Promise<unknown>,
-      ) => {
-        const id = state.savepoints + 1;
-        state.savepoints = id;
-        events.push(`savepoint:${id}`);
-        try {
-          const result = await inner({ execute });
-          events.push(`commit:${id}`);
-          return result;
-        } catch (error) {
-          events.push(`rollback:${id}`);
-          throw error;
-        }
-      };
-      const tx = { execute, transaction };
-      const gate = {
-        withAllowedIdentityRead: async (_user: unknown, work: (tx: unknown) => Promise<unknown>) => {
-          const result = await work(tx);
-          events.push('transaction-finished');
-          return result;
-        },
-      } as unknown as CredentialGateService;
-      const readPreviewPage = vi.fn(async (
-        _tx: unknown,
-        _scope: unknown,
-        filter: { view: string },
-      ): Promise<PairedPage> => {
-        events.push(`page:${filter.view}`);
-        return { items: [{ id: filter.view }], hasMore: false, view: filter.view };
-      });
-      const readDashboardPreviews = vi.fn(async (
-        _tx: unknown,
-        _scope: unknown,
-      ): Promise<{ upcoming: PairedPage; expired: PairedPage }> => {
-        events.push('pair');
-        state.atPair = {
-          savepoints: state.savepoints,
-          timeout: state.effectiveTimeout,
-          timeouts: [...timeouts],
-        };
-        return {
-          upcoming: { items: [{ id: 'upcoming' }], hasMore: false, view: 'upcoming' },
-          expired: { items: [{ id: 'expired' }], hasMore: false, view: 'expired' },
-        };
-      });
-      const readDashboardCashSummary = vi.fn(async () => {
-        events.push('cash');
-        return { total: 1 };
-      });
-      const service = new DashboardOverviewService(
-        gate,
-        RbacRolloutState.disabled(),
-        { readDashboardPreviews, readPreviewPage } as unknown as MembershipDeadlinesService,
-        { readDashboardCashSummary } as unknown as FinancialReadService,
-      );
-      service.deadlineReads = 'paired';
-      return {
-        service,
-        metrics,
-        operations,
-        operationOutcomes,
-        timeouts,
-        events,
-        state,
-        readDashboardPreviews,
-        readPreviewPage,
-        readDashboardCashSummary,
-      };
-    }
-
-    async function readPaired(
-      service: DashboardOverviewService,
-      clock: { now: number },
-      controller = new AbortController(),
-    ) {
-      const written: object[] = [];
-      await service.read(
-        { id: 'user' },
-        ORGANIZATION,
-        '/dashboard-overview',
-        controller.signal,
-        () => undefined,
-        async (section) => { written.push(section); },
-        clock.now + 8_000,
-      );
-      return written;
-    }
-
-    it('streams workspace, one paired deadline read and independent cash summary in order', async () => {
-      const clock = { now: 1_000 };
-      const harness = pairedHarness(clock);
-      try {
-        const written = await readPaired(harness.service, clock);
-        expect(written.map((section) => Object.keys(section)[0])).toEqual(
-          ['workspace', 'upcoming', 'expired', 'summary'],
-        );
-        expect(written[1]).toEqual({
-          upcoming: { items: [{ id: 'upcoming' }], hasMore: false, view: 'upcoming' },
-        });
-        expect(written[2]).toEqual({
-          expired: { items: [{ id: 'expired' }], hasMore: false, view: 'expired' },
-        });
-        expect(harness.readDashboardPreviews).toHaveBeenCalledOnce();
-        expect(harness.readPreviewPage).not.toHaveBeenCalled();
-        expect(harness.readDashboardCashSummary).toHaveBeenCalledOnce();
-        expect(harness.state.atPair).toEqual({
-          savepoints: 1,
-          timeout: '2000',
-          timeouts: ['2000'],
-        });
-        expect(Number(harness.state.atPair.timeout)).toBeLessThanOrEqual(2_000);
-        expect(harness.state.savepoints).toBe(2);
-        expect(harness.timeouts).toEqual(['2000', '5000']);
-        expect(harness.operations.filter((operation) => operation === 'dashboard_deadlines_pair'))
-          .toHaveLength(1);
-        expect(harness.operationOutcomes).toContainEqual({
-          operation: 'dashboard_deadlines_pair',
-          outcome: 'success',
-        });
-        expect(harness.operations).not.toContain('dashboard_upcoming');
-        expect(harness.operations).not.toContain('dashboard_expired');
-        expect(harness.metrics).toEqual([]);
-        expect(written.filter((section) => 'upcoming' in section)).toHaveLength(1);
-        expect(written.filter((section) => 'expired' in section)).toHaveLength(1);
-      } finally {
-        setActiveTelemetryRuntime(undefined);
-      }
-    });
-
-    it('writes the deadlines-only expired section after transaction release with one paired savepoint', async () => {
-      const clock = { now: 1_000 };
-      const harness = pairedHarness(clock, {
-        role: 'manager',
-        siteIds: ['00000000-0000-4000-8000-000000000002'],
-      });
-      try {
-        const written: string[] = [];
-        await harness.service.read(
-          { id: 'user' },
-          ORGANIZATION,
-          '/dashboard-overview',
-          new AbortController().signal,
-          () => undefined,
-          async (section) => {
-            const key = Object.keys(section)[0]!;
-            written.push(key);
-            harness.events.push(`write:${key}`);
-          },
-          clock.now + 8_000,
-        );
-        expect(written).toEqual(['workspace', 'upcoming', 'expired']);
-        expect(harness.readDashboardPreviews).toHaveBeenCalledOnce();
-        expect(harness.readPreviewPage).not.toHaveBeenCalled();
-        expect(harness.readDashboardCashSummary).not.toHaveBeenCalled();
-        expect(harness.state.savepoints).toBe(1);
-        expect(harness.timeouts).toEqual(['2000']);
-        expect(harness.events.indexOf('transaction-finished')).toBeGreaterThan(-1);
-        expect(harness.events.indexOf('write:expired')).toBeGreaterThan(
-          harness.events.indexOf('transaction-finished'),
-        );
-        expect(harness.events.at(-1)).toBe('write:expired');
-        expect(harness.metrics).toEqual([]);
-      } finally {
-        setActiveTelemetryRuntime(undefined);
-      }
-    });
-
-    it('degrades a paired database timeout without retry and invalidates cached timeout state', async () => {
-      const clock = { now: 1_000 };
-      const harness = pairedHarness(clock);
-      const timeout = databaseError('canceling statement due to statement timeout', '57014');
-      harness.readDashboardPreviews.mockImplementationOnce(async () => {
-        harness.events.push('pair');
-        harness.state.atPair = {
-          savepoints: harness.state.savepoints,
-          timeout: harness.state.effectiveTimeout,
-          timeouts: [...harness.timeouts],
-        };
-        throw timeout;
-      });
-      try {
-        const written = await readPaired(harness.service, clock);
-        expect(written).toEqual([
-          { workspace: WORKSPACE },
-          { upcoming: null },
-          { expired: null },
-          { summary: { total: 1 } },
-        ]);
-        expect(harness.readDashboardPreviews).toHaveBeenCalledOnce();
-        expect(harness.readPreviewPage).not.toHaveBeenCalled();
-        expect(harness.readDashboardCashSummary).toHaveBeenCalledOnce();
-        expect(harness.state.savepoints).toBe(2);
-        expect(harness.timeouts).toEqual(['2000', '5000']);
-        expect(harness.events.indexOf('rollback:1')).toBeGreaterThan(-1);
-        expect(harness.events.indexOf('rollback:1')).toBeLessThan(
-          harness.events.indexOf('savepoint:2'),
-        );
-        expect(harness.metrics).toEqual(['dashboard_section_timeouts']);
-        expect(harness.operationOutcomes).toContainEqual({
-          operation: 'dashboard_deadlines_pair',
-          outcome: 'error',
-        });
-        expect(harness.operations).not.toContain('dashboard_upcoming');
-        expect(harness.operations).not.toContain('dashboard_expired');
-      } finally {
-        setActiveTelemetryRuntime(undefined);
-      }
-    });
-
-    it.each(['22012', '42703'])('retries each original reader once with fresh savepoints and remaining budget after a recoverable paired %s failure', async (code) => {
-      const clock = { now: 1_000 };
-      const harness = pairedHarness(clock);
-      const failure = databaseError('internal query failure', code);
-      harness.readDashboardPreviews.mockImplementationOnce(async () => {
-        harness.events.push('pair');
-        clock.now += 6_500;
-        throw failure;
-      });
-      try {
-        const written = await readPaired(harness.service, clock);
-        expect(written.map((section) => Object.keys(section)[0])).toEqual(
-          ['workspace', 'upcoming', 'expired', 'summary'],
-        );
-        expect(written[1]).toEqual({
-          upcoming: { items: [{ id: 'upcoming' }], hasMore: false, view: 'upcoming' },
-        });
-        expect(written[2]).toEqual({
-          expired: { items: [{ id: 'expired' }], hasMore: false, view: 'expired' },
-        });
-        expect(harness.readDashboardPreviews).toHaveBeenCalledOnce();
-        expect(harness.events.filter((event) => event.startsWith('page:'))).toEqual(
-          ['page:upcoming', 'page:expired'],
-        );
-        expect(harness.state.savepoints).toBe(3);
-        expect(harness.timeouts).toEqual(['2000', '500']);
-        expect(harness.events.indexOf('rollback:1')).toBeLessThan(
-          harness.events.indexOf('savepoint:2'),
-        );
-        expect(harness.metrics).toEqual(['dashboard_section_recoveries']);
-        expect(harness.metrics).not.toContain('dashboard_section_failures');
-        expect(harness.metrics).not.toContain('dashboard_section_timeouts');
-        expect(harness.operationOutcomes).toEqual(expect.arrayContaining([
-          { operation: 'dashboard_deadlines_pair', outcome: 'error' },
-          { operation: 'dashboard_upcoming', outcome: 'success' },
-          { operation: 'dashboard_expired', outcome: 'success' },
-        ]));
-        expect(harness.operations.filter((operation) => operation === 'dashboard_upcoming'))
-          .toHaveLength(1);
-        expect(harness.operations.filter((operation) => operation === 'dashboard_expired'))
-          .toHaveLength(1);
-        expect(written.filter((section) => 'upcoming' in section)).toHaveLength(1);
-        expect(written.filter((section) => 'expired' in section)).toHaveLength(1);
-      } finally {
-        setActiveTelemetryRuntime(undefined);
-      }
-    });
-
-    it('keeps the fallback upcoming section once when the fallback expired read fails', async () => {
-      const clock = { now: 1_000 };
-      const harness = pairedHarness(clock);
-      const pairedFailure = databaseError('division by zero', '22012');
-      const expiredFailure = databaseError('undefined column', '42703');
-      harness.readDashboardPreviews.mockImplementationOnce(async () => { throw pairedFailure; });
-      harness.readPreviewPage.mockImplementation(async (_tx, _scope, filter) => {
-        harness.events.push(`page:${filter.view}`);
-        if (filter.view === 'expired') throw expiredFailure;
-        return { items: [{ id: filter.view }], hasMore: false, view: filter.view };
-      });
-      try {
-        const written = await readPaired(harness.service, clock);
-        expect(written).toEqual([
-          { workspace: WORKSPACE },
-          { upcoming: { items: [{ id: 'upcoming' }], hasMore: false, view: 'upcoming' } },
-          { expired: null },
-          { summary: { total: 1 } },
-        ]);
-        expect(harness.events.filter((event) => event.startsWith('page:'))).toEqual(
-          ['page:upcoming', 'page:expired'],
-        );
-        expect(harness.metrics).toEqual([
-          'dashboard_section_recoveries',
-          'dashboard_section_failures',
-        ]);
-        expect(harness.state.savepoints).toBe(3);
-        expect(written.filter((section) => 'upcoming' in section)).toHaveLength(1);
-        expect(written.filter((section) => 'expired' in section)).toHaveLength(1);
-      } finally {
-        setActiveTelemetryRuntime(undefined);
-      }
-    });
-
-    it.each([
-      {
-        name: 'AggregateError nested statement timeout',
-        error: new AggregateError([
-          databaseError('canceling statement due to statement timeout', '57014'),
-        ], 'statement failed'),
-        metric: 'dashboard_section_failures',
-      },
-      {
-        name: 'AggregateError nested authorization denial with database failure',
-        error: new AggregateError([
-          new CustomerDomainError('FORBIDDEN'),
-          databaseError('division by zero', '22012'),
-        ], 'mixed failure'),
-        metric: 'dashboard_section_failures',
-      },
-      {
-        name: 'statement timeout user cancellation',
-        error: databaseError('canceling statement due to user request', '57014'),
-        metric: 'dashboard_section_failures',
-      },
-      {
-        name: 'statement timeout',
-        error: databaseError('canceling statement due to statement timeout', '57014'),
-        metric: 'dashboard_section_timeouts',
-      },
-      {
-        name: 'lock timeout',
-        error: databaseError('canceling statement due to lock timeout', '55P03'),
-        metric: 'dashboard_section_timeouts',
-      },
-      {
-        name: 'connect timeout',
-        error: Object.assign(new Error('Failed query'), {
-          cause: Object.assign(new Error('timeout exceeded when trying to connect'), {
-            code: 'CONNECT_TIMEOUT',
-          }),
-        }),
-        metric: 'dashboard_section_timeouts',
-      },
-      {
-        name: 'connection failure',
-        error: Object.assign(new Error('Failed query'), {
-          cause: Object.assign(new Error('connect ECONNREFUSED'), { code: 'ECONNREFUSED' }),
-        }),
-        metric: 'dashboard_section_failures',
-      },
-      {
-        name: 'transient connectivity SQLSTATE',
-        error: databaseError('connection failure', '08006'),
-        metric: 'dashboard_section_failures',
-      },
-      {
-        name: 'insufficient privilege',
-        error: databaseError('permission denied', '42501'),
-        metric: 'dashboard_section_failures',
-      },
-      {
-        name: 'plain TypeError',
-        error: new TypeError('Cannot read properties of undefined'),
-        metric: 'dashboard_section_failures',
-      },
-      {
-        name: 'plain Error',
-        error: new Error('Savepoint rolled back'),
-        metric: 'dashboard_section_failures',
-      },
-      {
-        name: 'named AbortError',
-        error: Object.assign(new Error('aborted'), { name: 'AbortError' }),
-        metric: 'dashboard_section_failures',
-      },
-      {
-        name: 'named TimeoutError',
-        error: Object.assign(new Error('timed out'), { name: 'TimeoutError' }),
-        metric: 'dashboard_section_failures',
-      },
-      {
-        name: 'authorization denial',
-        error: new CustomerDomainError('FORBIDDEN'),
-        metric: 'dashboard_section_failures',
-      },
-      {
-        name: 'credential gate denial',
-        error: new CredentialGateReadException({
-          statusCode: 403,
-          code: 'FORBIDDEN',
-          message: 'denied',
-        }, 403),
-        metric: 'dashboard_section_failures',
-      },
-    ])('does not retry separate readers after a paired $name', async ({ error, metric }) => {
-      const clock = { now: 1_000 };
-      const harness = pairedHarness(clock);
-      harness.readDashboardPreviews.mockImplementationOnce(async () => { throw error; });
-      try {
-        const written = await readPaired(harness.service, clock);
-        expect(written).toEqual([
-          { workspace: WORKSPACE },
-          { upcoming: null },
-          { expired: null },
-          { summary: { total: 1 } },
-        ]);
-        expect(harness.readDashboardPreviews).toHaveBeenCalledOnce();
-        expect(harness.readPreviewPage).not.toHaveBeenCalled();
-        expect(harness.readDashboardCashSummary).toHaveBeenCalledOnce();
-        expect(harness.metrics).toEqual([metric]);
-        expect(harness.state.savepoints).toBe(2);
-        expect(harness.operations).not.toContain('dashboard_upcoming');
-        expect(harness.operations).not.toContain('dashboard_expired');
-        expect(harness.operationOutcomes).toContainEqual({
-          operation: 'dashboard_deadlines_pair',
-          outcome: 'error',
-        });
-      } finally {
-        setActiveTelemetryRuntime(undefined);
-      }
-    });
-
-    it('propagates client cancellation from a paired read without retrying separate readers', async () => {
-      const clock = { now: 1_000 };
-      const harness = pairedHarness(clock);
-      const controller = new AbortController();
-      const reason = new DOMException('Client closed', 'AbortError');
-      harness.readDashboardPreviews.mockImplementationOnce(async () => {
-        controller.abort(reason);
-        throw reason;
-      });
-      try {
-        const written: object[] = [];
-        await expect(harness.service.read(
-          { id: 'user' },
-          ORGANIZATION,
-          '/dashboard-overview',
-          controller.signal,
-          () => undefined,
-          async (section) => { written.push(section); },
-          clock.now + 8_000,
-        )).rejects.toBe(reason);
-        expect(written).toEqual([{ workspace: WORKSPACE }]);
-        expect(harness.readDashboardPreviews).toHaveBeenCalledOnce();
-        expect(harness.readPreviewPage).not.toHaveBeenCalled();
-        expect(harness.readDashboardCashSummary).not.toHaveBeenCalled();
-        expect(harness.metrics).toEqual(['dashboard_sections_cancelled']);
-        expect(harness.operationOutcomes).toContainEqual({
-          operation: 'dashboard_deadlines_pair',
-          outcome: 'error',
-        });
-      } finally {
-        setActiveTelemetryRuntime(undefined);
-      }
-    });
-
-    it('stops without retrying when the paired deadline setup exhausts the request budget', async () => {
-      const clock = { now: 1_000 };
-      const harness = pairedHarness(clock);
-      harness.state.onExecute = (timeout) => {
-        if (timeout === '2000') clock.now = 8_000;
-      };
-      try {
-        const written = await readPaired(harness.service, clock);
-        expect(written).toEqual([
-          { workspace: WORKSPACE },
-          { upcoming: null },
-          { expired: null },
-          { summary: null },
-        ]);
-        expect(harness.readDashboardPreviews).not.toHaveBeenCalled();
-        expect(harness.readPreviewPage).not.toHaveBeenCalled();
-        expect(harness.readDashboardCashSummary).not.toHaveBeenCalled();
-        expect(harness.state.savepoints).toBe(1);
-        expect(harness.timeouts).toEqual(['2000']);
-        expect(harness.metrics).toEqual([
-          'dashboard_sections_skipped',
-          'dashboard_sections_skipped',
-        ]);
-        expect(harness.operations).not.toContain('dashboard_deadlines_pair');
-        expect(harness.operations).not.toContain('dashboard_upcoming');
-        expect(harness.operations).not.toContain('dashboard_expired');
-      } finally {
-        setActiveTelemetryRuntime(undefined);
-      }
-    });
-
-    it('does not retry after a paired failure once the remaining request budget is exhausted', async () => {
-      const clock = { now: 1_000 };
-      const harness = pairedHarness(clock);
-      const failure = databaseError('division by zero', '22012');
-      harness.readDashboardPreviews.mockImplementationOnce(async () => {
-        clock.now += 7_000;
-        throw failure;
-      });
-      try {
-        const written = await readPaired(harness.service, clock);
-        expect(written).toEqual([
-          { workspace: WORKSPACE },
-          { upcoming: null },
-          { expired: null },
-          { summary: null },
-        ]);
-        expect(harness.readDashboardPreviews).toHaveBeenCalledOnce();
-        expect(harness.readPreviewPage).not.toHaveBeenCalled();
-        expect(harness.readDashboardCashSummary).not.toHaveBeenCalled();
-        expect(harness.state.savepoints).toBe(1);
-        expect(harness.timeouts).toEqual(['2000']);
-        expect(harness.metrics).toEqual([
-          'dashboard_section_failures',
-          'dashboard_sections_skipped',
-        ]);
-        expect(harness.operations).not.toContain('dashboard_upcoming');
-        expect(harness.operations).not.toContain('dashboard_expired');
-      } finally {
-        setActiveTelemetryRuntime(undefined);
-      }
-    });
   });
 });
 
@@ -1426,7 +887,7 @@ describe('DashboardOverviewService login entry', () => {
 
     expect(statements).toEqual(['dashboard_entry']);
     expect(resolveScope).toHaveBeenCalledOnce();
-    expect(resolveScope).toHaveBeenCalledWith(expect.anything(), { id: 'user' }, ORGANIZATION, expect.anything());
+    expect(resolveScope).toHaveBeenCalledWith(expect.anything(), { id: 'user' }, ORGANIZATION, expect.anything(), 2_000);
     expect(start).toHaveBeenCalledTimes(1);
     expect(written.map((section) => Object.keys(section)[0])).toEqual(['workspace', 'upcoming', 'expired', 'summary']);
   });

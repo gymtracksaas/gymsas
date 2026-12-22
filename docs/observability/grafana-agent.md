@@ -209,16 +209,16 @@ Update the relevant documentation or issue when requested.
 
 ## 8. Observability baseline
 
-Read-only checks on `2026-12-15` verified live access through local `mcp-grafana` (`2.7.0`), `gcx` (`1.9.1`), and the `.env.dev` / `.env.prod` `GRAFANA_TOKEN` API fallback against `https://mintkitchen2093.grafana.net`. Re-verify access and live signal presence in your own session before drawing conclusions.
+Read-only checks on `2026-12-15`, repeated for PROD, dashboards and Supabase on `2026-12-21`, verified live access through local `mcp-grafana` (`2.7.0`), `gcx` (`1.9.1`), and the `.env.dev` / `.env.prod` `GRAFANA_TOKEN` API fallback against `https://mintkitchen2093.grafana.net`. Re-verify access and live signal presence in your own session before drawing conclusions.
 
 | Area | Verdict and evidence |
 | --- | --- |
 | Agent access | **PASS.** Local `mcp-grafana` (83 tools), `gcx` (`gymtrack` context), and `GRAFANA_TOKEN` REST fallback all authenticated and listed 14 data sources. |
 | DEV API metrics, logs, and traces | **PASS.** Over a 30-day lookback ending `2026-12-15T14:50Z`, `grafanacloud-prom` had 511 `gymtrack_http_server_request_count_total` series (`service_name="gymtrack-api"`, `deployment_environment_name="development"`). `grafanacloud-logs` had structured `http.server.request.completed` logs with release SHA, DB timings, and trace IDs. `grafanacloud-traces` had live Tempo waterfalls including `db.transaction.*` and `db.operation.*` spans. Note: Loki enforces selective stream matchers (avoid catch-all `{service_name=~".+"}` and ranges > 24h). |
 | Profiles | **UNVERIFIED.** Pyroscope (`grafanacloud-profiles`) had no active profile data observed. |
-| PROD and environment separation | **BLOCKED for PROD data.** Zero Prometheus metrics, Loki logs, Tempo traces, or Supabase PROD scrape series were observed for `deployment_environment_name="production"` over the last 30 days. |
+| PROD and environment separation | **PASS.** On `2026-12-21T23:09Z`, `deployment_environment_name="production"` returned 334 `gymtrack_http_server_request_count_total` series over 7 days, completion logs carrying one release SHA over 23 hours, and Tempo traces with database spans. DEV and PROD stay separate by `deployment_environment_name` for application signals and by `supabase_project_ref` for database host metrics. |
 | Dashboards, alerts, and synthetic monitoring | **PASS for discovery; GAP for checks.** 16 dashboards (including `gymtrack-operations` and `Supabase Project`) and alert rules (`gymtrack-dev-*`, `gymtrack-prod-*`) were readable. `Gymtrack DEV - Notification Test` (`bg5dhv0iathj4e`) remained `firing`. `.env.grafana-sm` authenticated (`gcx sm probes list` worked), but `gcx sm checks list` returned 0 scheduled checks. |
-| Consumption and Supabase | **PASS for DEV.** `grafanacloud-usage` returned `grafanacloud_instance_billable_usage` and `grafanacloud-prom` showed active DEV Supabase scrape job `integrations/supabase/3800146-metrics-endpoint-gymtrack-dev`. |
+| Consumption and Supabase | **PASS.** `grafanacloud-usage` returned `grafanacloud_instance_billable_usage`. `grafanacloud-prom` showed active Supabase scrape jobs for both projects on `2026-12-21`; the PROD feed starts on `2026-12-19`, so longer PROD lookbacks are partial. |
 | Web errors and browser tracing | **Covered in Sentry.** See [Sentry Agent Operations Guide](sentry-agent.md) (`gymtrack-y2` on `de.sentry.io`). |
 | Credential hygiene | **WARNING.** `GRAFANA_TOKEN` in ignored `.env.dev` and `.env.prod` matches the `gcx` service-account token (`sa-1-agent-`) with broad write permissions (682 permission keys). Keep it out of git/app runtime, and prefer a read-only viewer token when rotating. |
 

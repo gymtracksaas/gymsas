@@ -14,6 +14,7 @@ export type UnexpectedErrorInput = {
 export type DatabaseOperationName =
   | 'identity_read'
   | 'identity_write'
+  | 'anonymous_read'
   | 'anonymous_write'
   | 'me_context'
   | 'identity_bind'

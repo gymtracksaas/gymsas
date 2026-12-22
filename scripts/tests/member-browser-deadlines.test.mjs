@@ -12,7 +12,7 @@ import { join } from 'node:path';
 // the replacement allows cleanup before the escalation. They prove nothing
 // about the browser journey itself.
 
-const configText = readFileSync(new URL('../../.circleci/config.yml', import.meta.url), 'utf8');
+const configText = readFileSync(new URL('../../.github/workflows/browser-tests.yml', import.meta.url), 'utf8');
 
 // The declared deadlines: a TERM first, a bounded grace, then the escalation.
 const declaredDeadlines = [...configText.matchAll(/timeout --signal=TERM --kill-after=(\d+s) (\d+m)/g)]
@@ -61,7 +61,7 @@ test('the declared Member deadlines use a signal and a bounded termination grace
 
   assert.deepEqual(
     declaredDeadlines.map(deadline => deadline.duration).sort(),
-    ['25m', '45m'],
+    ['10m', '45m'],
     'the prerequisite and the journey keep their total deadlines',
   );
   for (const deadline of declaredDeadlines) {

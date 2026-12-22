@@ -32,8 +32,8 @@ export class MembersController {
   @CredentialGateExempt()
   @Header('Cache-Control', 'private, no-store')
   lookupRegistrationReceipt(@CurrentUser() user: AuthenticatedUser, @Headers('x-organization-id') rawOrganizationId: unknown,
-    @Headers('idempotency-key') key: unknown) {
-    return this.registerAndCollect.lookupReceipt(user, rawOrganizationId, key);
+    @Headers('idempotency-key') key: unknown, @Res({ passthrough: true }) response: Response) {
+    return boundedRead(response, (budget) => this.registerAndCollect.lookupReceipt(user, rawOrganizationId, key, budget));
   }
 
   @Get(':memberId')

@@ -2,10 +2,9 @@ import { Injectable } from '@nestjs/common';
 import { sql } from 'drizzle-orm';
 
 import type { AuthenticatedUser } from '../auth/auth-user.js';
-import { CredentialGateReadException, CredentialGateService } from '../auth/credential-gate.service.js';
+import { CredentialGateService } from '../auth/credential-gate.service.js';
 import { RbacRolloutState } from '../authorization/rbac-rollout.js';
 import { CustomerDomainError, invalidRequest } from '../customer-domain/errors/customer-domain.error.js';
-import { classifyCustomerDatabaseError } from '../customer-domain/errors/database-errors.js';
 import { queryRecord, rawCustomerQuery } from '../customer-domain/index.js';
 import { isCustomerPermissionEffective, resolveScopeWithWorkspace } from '../customer-domain/scope/customer-scope.js';
 import { organizationHeader } from '../customer-domain/validation/scalars.js';
@@ -46,10 +45,6 @@ type DashboardEntryProjection = {
   } | null;
 };
 
-export type DeadlineReadStrategy = 'sequential' | 'pipelined' | 'paired';
-
-const activeDeadlineReadStrategy: DeadlineReadStrategy = 'sequential';
-
 const sectionStatementTimeoutMs: Record<DashboardSection, number> = {
   dashboard_upcoming: 2_000,
   dashboard_expired: 2_000,
@@ -58,8 +53,6 @@ const sectionStatementTimeoutMs: Record<DashboardSection, number> = {
 
 @Injectable()
 export class DashboardOverviewService {
-  deadlineReads: DeadlineReadStrategy = activeDeadlineReadStrategy;
-
   constructor(
     private readonly credentialGate: CredentialGateService,
     private readonly rbacRollout: RbacRolloutState,
@@ -89,7 +82,9 @@ export class DashboardOverviewService {
         start();
         return { route: entry.route };
       }
-      const { scope, workspace } = await resolveScopeWithWorkspace(tx, user, entry.organizationId, this.rbacRollout);
+      const { scope, workspace, sectionTimeoutSet } = await resolveScopeWithWorkspace(
+        tx, user, entry.organizationId, this.rbacRollout, sectionStatementTimeoutMs.dashboard_upcoming,
+      );
       const canReadDeadlines = isCustomerPermissionEffective(scope, deadlinePermission, this.rbacRollout)
         && isCustomerPermissionEffective(scope, deadlineMemberPermission, this.rbacRollout);
       const canReadCash = isCustomerPermissionEffective(scope, cashSummaryPermission, this.rbacRollout);
@@ -98,29 +93,29 @@ export class DashboardOverviewService {
       signal.throwIfAborted();
       start();
       delivery.push({ workspace });
-      const timeout: SectionTimeoutState = { effectiveMs: initialTimeoutMs };
+      const timeout: SectionTimeoutState = {
+        effectiveMs: sectionTimeoutSet ? sectionStatementTimeoutMs.dashboard_upcoming : initialTimeoutMs,
+      };
       if (canReadDeadlines) {
         const readPreview = (section: DatabaseTransaction, view: 'upcoming' | 'expired') =>
           this.deadlines.readPreviewPage(section, scope, { view }, deadlinePage);
         const deliverUpcoming = (upcoming: Awaited<ReturnType<MembershipDeadlinesService['readPreviewPage']>> | null) =>
           delivery.push({ upcoming });
-        const expired = this.deadlineReads === 'paired'
-          ? await readPairedDeadlineSections(
-            tx, signal, deadline, timeout,
-            (section) => this.deadlines.readDashboardPreviews(section, scope),
-            readPreview,
-            deliverUpcoming,
-          )
-          : await (this.deadlineReads === 'pipelined' ? readPipelinedDeadlineSections : readDeadlineSections)(
-            tx, signal, deadline, timeout,
-            readPreview,
-            deliverUpcoming,
-          );
+        const expired = await readDeadlineSections(
+          tx, signal, deadline, timeout,
+          readPreview,
+          deliverUpcoming,
+        );
         if (!canReadCash) return { expired: expired ?? null };
         delivery.push({ expired: expired ?? null });
       }
       if (canReadCash) {
-        const summary = await readSection(tx, signal, deadline, timeout, 'dashboard_cash_summary', (section, beforeExpensiveRead) => this.financial.readDashboardCashSummary(section, scope, beforeExpensiveRead));
+        const summary = await readSection(
+          tx, signal, deadline, timeout, 'dashboard_cash_summary',
+          (section, beforeExpensiveRead, sectionTimeoutMs) =>
+            this.financial.readDashboardCashSummary(section, scope, beforeExpensiveRead, sectionTimeoutMs),
+          scope.role === 'owner',
+        );
         return { summary: summary ?? null };
       }
     }, {
@@ -212,6 +207,13 @@ function degradedSectionMetric(error: unknown, signal: AbortSignal) {
   return 'dashboard_section_failures';
 }
 
+function nextTimeoutMs(signal: AbortSignal, deadline: number, ceilingMs: number): number {
+  signal.throwIfAborted();
+  const timeoutMs = Math.min(ceilingMs, Math.floor(deadline - performance.now()));
+  if (timeoutMs < 1) throw new DashboardBudgetExhausted();
+  return timeoutMs;
+}
+
 async function boundStatementTimeout(
   tx: DatabaseTransaction,
   signal: AbortSignal,
@@ -220,9 +222,7 @@ async function boundStatementTimeout(
   configuredMs: number | undefined,
   reuse: 'at-most' | 'exact' = 'at-most',
 ): Promise<number> {
-  signal.throwIfAborted();
-  const timeoutMs = Math.min(ceilingMs, Math.floor(deadline - performance.now()));
-  if (timeoutMs < 1) throw new DashboardBudgetExhausted();
+  const timeoutMs = nextTimeoutMs(signal, deadline, ceilingMs);
   if (configuredMs !== undefined && (timeoutMs === configuredMs || (reuse === 'at-most' && configuredMs < timeoutMs))) {
     return configuredMs;
   }
@@ -248,19 +248,38 @@ function degradedSection(error: unknown, signal: AbortSignal, timeout: SectionTi
   return undefined;
 }
 
+type SectionWork<T> = (
+  section: DatabaseTransaction,
+  rearm: () => Promise<void>,
+  raisedTimeoutMs: number | undefined,
+) => Promise<T>;
+
+function raisedTimeoutMs(
+  signal: AbortSignal,
+  deadline: number,
+  ceilingMs: number,
+  effectiveMs: number | undefined,
+): number | undefined {
+  const timeoutMs = nextTimeoutMs(signal, deadline, ceilingMs);
+  return effectiveMs !== undefined && effectiveMs < timeoutMs ? timeoutMs : undefined;
+}
+
 async function inSavepoint<T>(
   tx: DatabaseTransaction,
   signal: AbortSignal,
   deadline: number,
   timeout: SectionTimeoutState,
   ceilingMs: number,
-  work: (section: DatabaseTransaction, rearm: () => Promise<void>) => Promise<T>,
+  work: SectionWork<T>,
+  bindsScopeFirst = false,
 ): Promise<T> {
   const { result, configuredMs } = await tx.transaction(async (section) => {
-    let configuredMs = await boundStatementTimeout(section, signal, deadline, ceilingMs, timeout.effectiveMs, 'exact');
+    const raisedMs = bindsScopeFirst ? raisedTimeoutMs(signal, deadline, ceilingMs, timeout.effectiveMs) : undefined;
+    let configuredMs = raisedMs
+      ?? await boundStatementTimeout(section, signal, deadline, ceilingMs, timeout.effectiveMs, 'exact');
     const result = await work(section, async () => {
       configuredMs = await boundStatementTimeout(section, signal, deadline, ceilingMs, configuredMs);
-    });
+    }, raisedMs);
     return { result, configuredMs };
   });
   timeout.effectiveMs = configuredMs;
@@ -273,12 +292,13 @@ async function readSection<T>(
   deadline: number,
   timeout: SectionTimeoutState,
   operation: DashboardSection,
-  work: (section: DatabaseTransaction, beforeExpensiveRead: () => Promise<void>) => Promise<T>,
+  work: SectionWork<T>,
+  bindsScopeFirst = false,
 ): Promise<T | undefined> {
   if (!sectionHasBudget(signal, deadline)) return undefined;
   try {
     return await runObservedDatabaseTransaction(operation, () =>
-      inSavepoint(tx, signal, deadline, timeout, sectionStatementTimeoutMs[operation], work),
+      inSavepoint(tx, signal, deadline, timeout, sectionStatementTimeoutMs[operation], work, bindsScopeFirst),
     );
   } catch (error) {
     return degradedSection(error, signal, timeout);
@@ -313,158 +333,6 @@ async function readDeadlineSections<T>(
       }
       await rearm();
       return runObservedDatabaseTransaction('dashboard_expired', () => read(section, 'expired'));
-    });
-  } catch (error) {
-    degradedSection(error, signal, timeout);
-    if (upcomingDelivered) return undefined;
-    deliverUpcoming(null);
-    return readExpiredAlone();
-  }
-  signal.throwIfAborted();
-  return expired;
-}
-
-const NON_RECOVERABLE_CODES = new Set([
-  '57014',
-  '55P03',
-  '57P01',
-  '57P02',
-  '57P03',
-  '53300',
-  '40001',
-  '40P01',
-  '42501',
-  'CONNECT_TIMEOUT',
-  'ETIMEDOUT',
-  'ECONNREFUSED',
-  'ECONNRESET',
-  'EPIPE',
-  'ENOTFOUND',
-  'EMAXCONNSESSION',
-]);
-const NON_RECOVERABLE_ERROR_NAMES = new Set(['AbortError', 'TimeoutError']);
-const SQLSTATE_PATTERN = /^[0-9A-Z]{5}$/;
-const ERROR_GRAPH_MAX_DEPTH = 8;
-const ERROR_GRAPH_MAX_NODES = 64;
-
-function inspectFailureGraph(error: Error) {
-  let fatal = false;
-  let databaseSqlState = false;
-  const seen = new Set<object>();
-  const queue: Array<{ value: unknown; depth: number }> = [{ value: error, depth: 0 }];
-  let visited = 0;
-  while (queue.length > 0 && visited < ERROR_GRAPH_MAX_NODES) {
-    const next = queue.shift();
-    if (!next || next.value === null || typeof next.value !== 'object') continue;
-    const value = next.value;
-    if (seen.has(value)) continue;
-    seen.add(value);
-    visited += 1;
-    const candidate = value as {
-      name?: unknown;
-      message?: unknown;
-      code?: unknown;
-      cause?: unknown;
-      errors?: unknown;
-    };
-    if (value instanceof CustomerDomainError || value instanceof CredentialGateReadException) fatal = true;
-    if (typeof candidate.name === 'string' && NON_RECOVERABLE_ERROR_NAMES.has(candidate.name)) fatal = true;
-    if (candidate.message === 'timeout exceeded when trying to connect') fatal = true;
-    if (typeof candidate.code === 'string') {
-      const code = candidate.code;
-      if (NON_RECOVERABLE_CODES.has(code) || code.startsWith('08')) fatal = true;
-      if (SQLSTATE_PATTERN.test(code) && /\d/.test(code)) databaseSqlState = true;
-    }
-    if (next.depth >= ERROR_GRAPH_MAX_DEPTH) continue;
-    if (candidate.cause !== undefined) queue.push({ value: candidate.cause, depth: next.depth + 1 });
-    if (Array.isArray(candidate.errors)) {
-      for (const nested of candidate.errors) {
-        queue.push({ value: nested, depth: next.depth + 1 });
-      }
-    }
-  }
-  return { fatal, databaseSqlState };
-}
-
-function pairedFailureRecoverable(error: unknown, signal: AbortSignal, deadline: number): boolean {
-  if (signal.aborted) return false;
-  if (Math.floor(deadline - performance.now()) < 1) return false;
-  if (error instanceof DashboardBudgetExhausted) return false;
-  if (error instanceof CustomerDomainError || error instanceof CredentialGateReadException) return false;
-  if (!(error instanceof Error)) return false;
-  if (isDatabaseTimeout(error)) return false;
-  const graph = inspectFailureGraph(error);
-  if (graph.fatal || !graph.databaseSqlState) return false;
-  return classifyCustomerDatabaseError(error) === 'internal';
-}
-
-async function readPairedDeadlineSections<T>(
-  tx: DatabaseTransaction,
-  signal: AbortSignal,
-  deadline: number,
-  timeout: SectionTimeoutState,
-  readPair: (section: DatabaseTransaction) => Promise<{ upcoming: T; expired: T }>,
-  read: (section: DatabaseTransaction, view: 'upcoming' | 'expired') => Promise<T>,
-  deliverUpcoming: (upcoming: T | null) => void,
-): Promise<T | undefined> {
-  if (!sectionHasBudget(signal, deadline)) {
-    deliverUpcoming(null);
-    return readSection(tx, signal, deadline, timeout, 'dashboard_expired', (section) => read(section, 'expired'));
-  }
-  let pair: { upcoming: T; expired: T };
-  try {
-    pair = await inSavepoint(
-      tx, signal, deadline, timeout, sectionStatementTimeoutMs.dashboard_upcoming,
-      (section) => runObservedDatabaseTransaction('dashboard_deadlines_pair', () => readPair(section)),
-    );
-  } catch (error) {
-    timeout.effectiveMs = undefined;
-    if (pairedFailureRecoverable(error, signal, deadline)) {
-      recordRequestMetric('dashboard_section_recoveries', 1);
-      return readDeadlineSections(tx, signal, deadline, timeout, read, deliverUpcoming);
-    }
-    degradedSection(error, signal, timeout);
-    deliverUpcoming(null);
-    return undefined;
-  }
-  deliverUpcoming(pair.upcoming);
-  signal.throwIfAborted();
-  return pair.expired;
-}
-
-async function readPipelinedDeadlineSections<T>(
-  tx: DatabaseTransaction,
-  signal: AbortSignal,
-  deadline: number,
-  timeout: SectionTimeoutState,
-  read: (section: DatabaseTransaction, view: 'upcoming' | 'expired') => Promise<T>,
-  deliverUpcoming: (upcoming: T | null) => void,
-): Promise<T | undefined> {
-  const readExpiredAlone = () =>
-    readSection(tx, signal, deadline, timeout, 'dashboard_expired', (section) => read(section, 'expired'));
-  if (!sectionHasBudget(signal, deadline)) {
-    deliverUpcoming(null);
-    return readExpiredAlone();
-  }
-  const ceilingMs = Math.min(
-    sectionStatementTimeoutMs.dashboard_upcoming,
-    Math.floor((deadline - performance.now()) / 2),
-  );
-  let upcomingDelivered = false;
-  let expired: T | undefined;
-  try {
-    expired = await inSavepoint(tx, signal, deadline, timeout, ceilingMs, async (section) => {
-      const upcoming = runObservedDatabaseTransaction('dashboard_upcoming', () => read(section, 'upcoming'));
-      const pending = runObservedDatabaseTransaction('dashboard_expired', () => read(section, 'expired'));
-      pending.catch(() => undefined);
-      try {
-        const rows = await upcoming;
-        upcomingDelivered = true;
-        deliverUpcoming(rows);
-      } finally {
-        await pending.catch(() => undefined);
-      }
-      return pending;
     });
   } catch (error) {
     degradedSection(error, signal, timeout);

@@ -2,7 +2,7 @@ import { createServerClient } from "@supabase/ssr";
 import { NextResponse } from "next/server";
 import type { NextRequest } from "next/server";
 
-import { decideProxyRoute } from "@/lib/auth/proxy-routing";
+import { decideProxyRoute, isTransientProxyAuthError } from "@/lib/auth/proxy-routing";
 import { buildSessionRedirect } from "@/lib/auth/proxy-response";
 import { coalescedJwksFetch } from "@/lib/supabase/jwks-fetch";
 import { sessionReturnPath } from "@/lib/auth/session-return";
@@ -65,20 +65,31 @@ export default async function proxy(request: NextRequest) {
     },
   });
 
-  const { data } = await supabase.auth.getClaims();
-  const claims = data?.claims;
+  let authenticated = false;
+  let authUnavailable = false;
+  let claims: Record<string, unknown> | undefined;
+  try {
+    const { data, error } = await supabase.auth.getClaims();
+    if (error && isTransientProxyAuthError(error)) {
+      authUnavailable = true;
+    } else {
+      claims = data?.claims as Record<string, unknown> | undefined;
+      authenticated = typeof claims?.sub === "string" && claims.sub.length > 0;
+    }
+  } catch {
+    authUnavailable = true;
+  }
 
-  const authenticated =
-    typeof claims?.sub === "string" && claims.sub.length > 0;
   const sessionId = typeof claims?.session_id === "string" ? claims.session_id : null;
   const timeoutCookie = request.cookies.get(SESSION_TIMEOUT_COOKIE)?.value;
   const signedTimeout = decodeSessionTimeout(timeoutCookie);
   const { pathname, search, searchParams } = request.nextUrl;
   const login = pathname === "/login" && searchParams.get("reauth") === "1";
   const resume = sessionReturnPath(login ? searchParams.get("resume") : pathname + search);
+  const claimsSub = typeof claims?.sub === "string" ? claims.sub : null;
   const remember = (response: NextResponse) => {
-    if (resume && claims?.sub && signedTimeout?.sessionId === sessionId) {
-      response.cookies.set(RETURN_COOKIE, signReturn(claims.sub, resume), {
+    if (resume && claimsSub && signedTimeout?.sessionId === sessionId) {
+      response.cookies.set(RETURN_COOKIE, signReturn(claimsSub, resume), {
         path: "/", httpOnly: true, sameSite: "lax", secure: request.nextUrl.protocol === "https:", maxAge: 600,
       });
       response.headers.set("cache-control", "private, no-store");
@@ -103,9 +114,9 @@ export default async function proxy(request: NextRequest) {
 
   if (login) remember(supabaseResponse);
   const pending = request.cookies.get(RETURN_COOKIE)?.value;
-  if (pending && claims?.sub && (pathname === "/start" || (pathname === "/dashboard" && searchParams.get("entry") === "login"))) {
+  if (pending && claimsSub && (pathname === "/start" || (pathname === "/dashboard" && searchParams.get("entry") === "login"))) {
     supabaseResponse.cookies.delete(RETURN_COOKIE);
-    const target = sessionReturnPath(verifyReturn(claims.sub, pending));
+    const target = sessionReturnPath(verifyReturn(claimsSub, pending));
     if (target && pathname === "/dashboard" && request.method === "GET") {
       const destination = new URL(target, request.url);
       const redirect = buildSessionRedirect(request, supabaseResponse, destination.pathname);
@@ -119,6 +130,7 @@ export default async function proxy(request: NextRequest) {
     pathname: request.nextUrl.pathname,
     authenticated,
     reauthenticate: request.nextUrl.searchParams.get("reauth") === "1",
+    authUnavailable,
   });
 
   if (decision.kind === "redirect") {

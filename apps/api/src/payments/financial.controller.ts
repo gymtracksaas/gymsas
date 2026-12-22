@@ -42,11 +42,12 @@ export class MembershipPeriodsController {
     @CurrentUser() user: AuthenticatedUser,
     @Headers('x-organization-id') org: unknown,
     @Req() request: Request,
+    @Res({ passthrough: true }) response: Response,
   ) {
-    return this.reads.periodsForRequest(user, () => ({
+    return boundedRead(response, (budget) => this.reads.periodsForRequest(user, () => ({
       organizationId: organizationHeader(org),
       query: financialQuery(rawCustomerQuery(request.originalUrl)),
-    }));
+    }), budget));
   }
 
   @Get(':id')
@@ -55,11 +56,12 @@ export class MembershipPeriodsController {
     @CurrentUser() user: AuthenticatedUser,
     @Headers('x-organization-id') org: unknown,
     @Param('id') id: unknown,
+    @Res({ passthrough: true }) response: Response,
   ) {
-    return this.reads.periodForRequest(user, () => ({
+    return boundedRead(response, (budget) => this.reads.periodForRequest(user, () => ({
       organizationId: organizationHeader(org),
       id: uuid(id),
-    }));
+    }), false, budget));
   }
 
   @Get(':id/checkout')
@@ -68,11 +70,12 @@ export class MembershipPeriodsController {
     @CurrentUser() user: AuthenticatedUser,
     @Headers('x-organization-id') org: unknown,
     @Param('id') id: unknown,
+    @Res({ passthrough: true }) response: Response,
   ) {
-    return this.reads.periodForRequest(user, () => ({
+    return boundedRead(response, (budget) => this.reads.periodForRequest(user, () => ({
       organizationId: organizationHeader(org),
       id: uuid(id),
-    }), true);
+    }), true, budget));
   }
 
   @CredentialGateInTransaction()
@@ -158,11 +161,12 @@ export class PaymentsController {
     @CurrentUser() user: AuthenticatedUser,
     @Headers('x-organization-id') org: unknown,
     @Req() request: Request,
+    @Res({ passthrough: true }) response: Response,
   ) {
-    return this.reads.summaryForRequest(user, () => {
+    return boundedRead(response, (budget) => this.reads.summaryForRequest(user, () => {
       queryRecord(rawCustomerQuery(request.originalUrl), []);
       return organizationHeader(org);
-    });
+    }, { ...budget, lane: 'heavy' }));
   }
 
   @Get(':id')
@@ -171,10 +175,11 @@ export class PaymentsController {
     @CurrentUser() user: AuthenticatedUser,
     @Headers('x-organization-id') org: unknown,
     @Param('id') id: unknown,
+    @Res({ passthrough: true }) response: Response,
   ) {
-    return this.reads.paymentForRequest(user, () => ({
+    return boundedRead(response, (budget) => this.reads.paymentForRequest(user, () => ({
       organizationId: organizationHeader(org),
       id: uuid(id),
-    }));
+    }), budget));
   }
 }

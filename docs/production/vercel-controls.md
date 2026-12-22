@@ -2,13 +2,13 @@
 
 Gymtrack has two separate Vercel projects — the **web** app and the **API** — and one PROD Supabase project. Start from the [production rollout runbook](rollout.md) for the end-to-end execution order; this guide owns the Vercel project controls, staging/promotion rules, and rollback limits.
 
-This is a procedure, not hosted evidence. Nothing here proves a live provider setting, a deployment identity or an accepted production journey. Release operators verify and record those facts in the GitLab Release description for each `prod-v*` tag. Provider changes, deployments, promotions and hosted acceptance are manual and owner-controlled by default. An agent may execute the full rollout end-to-end under [explicit authorization for the specific release](../../AGENTS.md#standing-authorization) and after satisfying the applicable release gates.
+This is a procedure, not hosted evidence. Nothing here proves a live provider setting, a deployment identity or an accepted production journey. Release operators verify and record those facts in the GitHub Release description for each `prod-v*` tag. Provider changes, deployments, promotions and hosted acceptance are manual and owner-controlled by default. An agent may execute the full rollout end-to-end under [explicit authorization for the specific release](../../AGENTS.md#standing-authorization) and after satisfying the applicable release gates.
 
 ## Identify the targets before any action
 
 - Verify the actual Vercel team and **both** projects (web and API) plus the PROD Supabase project from live target evidence and the [app environment registry](../environments.json). The app registry records the Supabase database target. Verify the hosted configuration and both deployment targets separately. Never infer a target from a project name, an environment label, an alias or a submitted ID. A client-supplied ID is a requested target, not entitlement.
 - Pin the app revision (the merged `main` SHA and its `prod-v*` tag), the config repository SHA and the SQL state **together**. Record them in the issue/MR without credentials or secret values. Branch names, aliases and preview URLs rotate and are not release identity.
-- Variable values live in the active GitHub config repository [`trackgym101/-gymsas-config`](https://github.com/trackgym101/-gymsas-config), as SOPS ciphertext plus `variables.json`, edited with `config:edit prod web` and `config:edit prod api` under its own reviewed [workflow](https://github.com/trackgym101/-gymsas-config/blob/main/docs/WORKFLOW.md). Pin and record that config SHA. Config validation has no decryption identity and does not deploy the app; a config job is not proof of the running app or its values.
+- Variable values live in the active GitHub config repository [`trackgym101/-gymsas-config`](https://github.com/trackgym101/-gymsas-config) (**Phase 5** may relocate this repo after owner authorization; until then treat it as the config source of truth), as SOPS ciphertext plus `variables.json`, edited with `config:edit prod web` and `config:edit prod api` under its own reviewed [workflow](https://github.com/trackgym101/-gymsas-config/blob/main/docs/WORKFLOW.md). Pin and record that config SHA. Config validation has no decryption identity and does not deploy the app; a config job is not proof of the running app or its values.
 - Runtime database access uses the restricted `gymtrack_runtime` role. `MIGRATION_DATABASE_URL` belongs only to the authorized migration operator process from the approved secret channel; a service-role key or migration credential is never app runtime config. See [delivery](../delivery.md).
 
 ## Access and automatic publication
@@ -50,7 +50,7 @@ Production controls must not disturb the shared DEV environment:
 
 ## Release record
 
-Record the following in the **GitLab Release description** on the `prod-v*` tag (linked from the release MR; do not keep a parallel `.factory/` rollout ledger):
+Record the following in the **GitHub Release description** on the `prod-v*` tag (linked from the release PR; do not keep a parallel `.factory/` rollout ledger):
 
 - Approved merged `main` SHA and `prod-v*` tag, release operator and review/owner sign-off.
 - App/config/SQL tuple with config SHA and SQL versions/checksums/receipt summary; no credentials or secret values.
@@ -58,9 +58,17 @@ Record the following in the **GitLab Release description** on the `prod-v*` tag 
 - Both project identities with staged and promoted deployment IDs, and before/after domain targets.
 - Staged protection checks, live public + authenticated smoke results, partial-failure or incident actions, and final decision.
 
+## API bundle
+
+`apps/api/vercel.json` sets `framework: null` and runs `pnpm run build:vercel`. That command compiles the API, bundles it into one file with `apps/api/bundle.mjs` and writes `apps/api/.vercel/output` in the [Build Output API](https://vercel.com/docs/build-output-api) format. These two settings override the project's NestJS preset, which ignores a bundle. The function settings repeat what the preset writes, so the runtime, fetch instrumentation and source-map support stay the same. The source map sits next to the bundle inside the function and is never served.
+
+`pnpm build:api` writes the same bundle to `apps/api/dist/bundle/main.mjs`, next to the unbundled `dist/main.js`. CI, the browser journeys and `pnpm perf:load` start the bundle, because the API test suites import the source and would miss a bundling error. Keep `splitting: false`: split chunks change the `reflect-metadata` load order and crash the API at startup.
+
+To return to the unbundled build, remove `framework` and `buildCommand` from `apps/api/vercel.json`.
+
 ## Route handler cancellation (versioned config)
 
-The versioned Vercel configuration (`apps/web/vercel.json`, `apps/api/vercel.json`) contains only region and Git deployment settings; it defines no route-cancellation, function-timeout, or request-abort option. Cancelling superseded member-search requests is therefore handled entirely in application code: `apps/web/src/app/dashboard/memberships/member-search/route.ts` forwards `request.signal` through `searchMembers` and the customer/server transport, where it is composed with the existing 10 s upstream timeout.
+The versioned Vercel configuration (`apps/web/vercel.json`, `apps/api/vercel.json`) contains region and Git deployment settings, plus the API build described in [API bundle](#api-bundle); it defines no route-cancellation, function-timeout, or request-abort option. Cancelling superseded member-search requests is therefore handled entirely in application code: `apps/web/src/app/dashboard/memberships/member-search/route.ts` forwards `request.signal` through `searchMembers` and the customer/server transport, where it is composed with the existing 10 s upstream timeout.
 
 What remains for owner authorization and preview observation (not done by this MR):
 
@@ -71,4 +79,4 @@ What remains for owner authorization and preview observation (not done by this M
 ## References
 
 - [Simple delivery / active routes](../delivery.md) · [Git/CI shipping](../ci-cd.md) · [Config environment guide](https://github.com/trackgym101/-gymsas-config/blob/main/docs/ENVIRONMENTS.md) · [Database migrations](../database-migrations.md) · [Preproduction monitoring](../observability/monitoring-preproduction.md) · [Supervised agent delivery](../delivery.md)
-- [Vercel: promoting deployments](https://vercel.com/docs/deployments/promoting-a-deployment) · [Vercel CLI: staged production builds](https://vercel.com/docs/cli/deploying-from-cli#deploying-a-staged-production-build) · [Vercel for GitLab](https://vercel.com/docs/git/vercel-for-gitlab) · [Deployment Checks](https://vercel.com/docs/deployment-checks)
+- [Vercel: promoting deployments](https://vercel.com/docs/deployments/promoting-a-deployment) · [Vercel CLI: staged production builds](https://vercel.com/docs/cli/deploying-from-cli#deploying-a-staged-production-build) · [Vercel for GitHub](https://vercel.com/docs/git/vercel-for-github) · [Deployment Checks](https://vercel.com/docs/deployment-checks)

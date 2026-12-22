@@ -47,7 +47,7 @@ export async function EditMembershipScreen({ params, searchParams, inDialog = fa
   // read-only screen instead of a plan request the API would deny anyway, and
   // the update Server Action re-checks the live context again before writing.
   if (!canUpdateMembershipAtSite(membershipResult.organization, membership.siteId)) {
-    return <FormWorkspace organization={membershipResult.organization} trail={trail}>
+    return <FormWorkspace organization={membershipResult.organization} workspace={membershipResult.workspace} trail={trail}>
       <section aria-labelledby="edit-membership-state-heading" className="flex flex-col gap-3">
         <h1 className="text-3xl font-semibold tracking-tight break-words sm:text-4xl" id="edit-membership-state-heading">Edit membership</h1>
         <p className="max-w-3xl text-[15px] leading-relaxed text-muted-foreground">Memberships at this organization or site are read-only.</p>
@@ -93,7 +93,7 @@ export async function EditMembershipScreen({ params, searchParams, inDialog = fa
   }
   if (membership.organizationId.toLowerCase() !== membershipResult.organizationId || plans.some((plan) => plan.organizationId.toLowerCase() !== membershipResult.organizationId)) return <MembershipFailure failure="contract-error" />;
   plans = membershipPlanOptions(plans, membership.planId);
-  return <FormWorkspace organization={membershipResult.organization} trail={trail}>
+  return <FormWorkspace organization={membershipResult.organization} workspace={membershipResult.workspace} trail={trail}>
     <section aria-labelledby="edit-membership-heading" className="flex flex-col gap-3">
       <h1 className="text-3xl font-semibold tracking-tight break-words sm:text-4xl" id="edit-membership-heading">Edit membership</h1>
       <p className="max-w-3xl text-[15px] leading-relaxed text-muted-foreground">Member, site, and organization are fixed. Dates remain exact calendar dates, and plan duration does not change them.</p>

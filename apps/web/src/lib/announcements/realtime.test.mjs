@@ -9,17 +9,28 @@ function createHarness() {
   let token = "token-a";
   let clock = 10_000;
   const revisionListeners = new Set();
+  const resumeListeners = new Set();
   const createdChannels = [];
   const removedChannels = [];
+  const setAuthTokens = [];
+  let authChangeCallback = null;
+  let shouldFailSetAuth = false;
   const timers = new Map();
   let nextTimerId = 1;
 
   const supabase = {
     auth: {
       getSession: async () => ({ data: { session: token && userId ? { access_token: token, user: { id: userId } } : null } }),
+      onAuthStateChange(cb) {
+        authChangeCallback = cb;
+        return { data: { subscription: { unsubscribe() { authChangeCallback = null; } } } };
+      },
     },
     realtime: {
-      setAuth: async () => {},
+      setAuth: async (nextToken) => {
+        if (shouldFailSetAuth) throw new Error("setAuth failed");
+        setAuthTokens.push(nextToken);
+      },
     },
     channel(topic, options) {
       const record = { topic, options, onBroadcast: null, onStatus: null };
@@ -50,6 +61,10 @@ function createHarness() {
     observeRevision: (cb) => {
       revisionListeners.add(cb);
       return () => revisionListeners.delete(cb);
+    },
+    observeResume: (cb) => {
+      resumeListeners.add(cb);
+      return () => resumeListeners.delete(cb);
     },
     now: () => clock,
     setTimer: (fn, delay) => {
@@ -86,11 +101,15 @@ function createHarness() {
     manager,
     createdChannels,
     removedChannels,
+    setAuthTokens,
     timers,
     switchSession,
     flushTimers,
     flushMicrotasks,
     advance: (ms) => { clock += ms; },
+    failSetAuth: (value) => { shouldFailSetAuth = value; },
+    emitAuthChange: (event, nextToken) => { authChangeCallback?.(event, nextToken ? { access_token: nextToken } : null); },
+    emitResume: () => { for (const cb of [...resumeListeners]) cb(); },
   };
 }
 
@@ -148,16 +167,51 @@ test("keeps release grace period for same-session remounts and delegates reconne
   h.advance(5_000);
   h.createdChannels[0].onStatus("CLOSED");
   assert.deepEqual(statuses.at(-1), ["degraded", 10_000]);
-  h.createdChannels[0].onStatus("SUBSCRIBED");
-  assert.deepEqual(statuses.at(-1), ["live", 15_000], "reconnect advances connectedAt for single bell reconciliation");
+  assert.equal(h.manager.activeCount(), 1, "transient disconnect keeps subscription alive for automatic reconnect");
+  assert.equal(h.removedChannels.length, 1, "failed channel is removed before backoff reconnect");
+  assert.deepEqual([...h.timers.values()].map((t) => t.delay), [2_000], "first reconnect uses 2s backoff");
+
+  h.flushTimers();
+  await h.flushMicrotasks();
+  assert.equal(h.createdChannels.length, 2, "backoff timer opens a fresh channel without manual resubscribe");
+
+  h.createdChannels[1].onStatus("CHANNEL_ERROR");
+  assert.deepEqual([...h.timers.values()].map((t) => t.delay), [4_000], "second reconnect doubles backoff to 4s");
+
+  h.emitResume();
+  await h.flushMicrotasks();
+  assert.equal(h.createdChannels.length, 3, "online/visibility resume reconnects immediately");
+  assert.equal(h.timers.size, 0, "resume cancels pending backoff timer");
+
+  h.createdChannels[2].onStatus("SUBSCRIBED");
+  assert.deepEqual(statuses.at(-1), ["live", 15_000], "automatic reconnect advances connectedAt for single bell reconciliation");
   h.flushTimers();
   assert.equal(invalidations, 0, "reconnect does not schedule a duplicate coalesced invalidation");
 
-  h.createdChannels[0].onBroadcast();
+  h.createdChannels[2].onBroadcast();
   h.flushTimers();
   assert.equal(invalidations, 1, "broadcast events still trigger coalesced invalidation");
 
   stop2();
   h.flushTimers();
-  assert.equal(h.removedChannels.length, 1, "channel released after grace timer expires");
+  assert.equal(h.removedChannels.length, 3, "channel released after grace timer expires");
+  assert.equal(h.manager.activeCount(), 0);
+});
+
+test("refreshes realtime auth token on TOKEN_REFRESHED and evicts failed setAuth attempts", async () => {
+  const h = createHarness();
+  h.failSetAuth(true);
+  const stop1 = h.manager.subscribe("ORG-1", "rev-a", () => {}, () => {});
+  await h.flushMicrotasks();
+  assert.equal(h.manager.activeCount(), 0);
+  stop1();
+
+  h.failSetAuth(false);
+  const stop2 = h.manager.subscribe("ORG-1", "rev-a", () => {}, () => {});
+  await h.flushMicrotasks();
+  assert.equal(h.manager.activeCount(), 1);
+  h.emitAuthChange("TOKEN_REFRESHED", "refreshed-token");
+  assert.deepEqual(h.setAuthTokens, ["token-a", "refreshed-token"]);
+  stop2();
+  h.manager.closeAll();
 });

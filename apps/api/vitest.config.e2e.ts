@@ -15,6 +15,7 @@ export default defineConfig({
   },
   test: {
     globals: true,
+    isolate: false,
     root: './',
     include: ['**/*.e2e-spec.ts'],
     env: {

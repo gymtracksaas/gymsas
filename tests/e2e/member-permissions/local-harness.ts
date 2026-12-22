@@ -1218,7 +1218,7 @@ function startApiProcess(
   activatedActions: readonly string[],
   mailUrl: string,
 ): OwnedChild {
-  const entry = join(APP_ROOT, 'apps/api/dist/main.js');
+  const entry = join(APP_ROOT, 'apps/api/dist/bundle/main.mjs');
   if (!existsSync(entry)) {
     throw new Error(
       'The API build is missing. Run `pnpm build:api` before the browser acceptance run.',

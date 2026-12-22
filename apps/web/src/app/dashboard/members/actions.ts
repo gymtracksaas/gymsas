@@ -3,7 +3,7 @@
 import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
 
-import { createCustomerApiRequester, requestCustomerApi, type CustomerApiRequester } from "@/lib/api/customer-api";
+import { createCustomerApiRequester, type CustomerApiRequester } from "@/lib/api/customer-api";
 import type { MeContextOrganization } from "@/lib/api/me-context";
 import { canCreateMemberAtSite, memberDetailHref, memberFailureMessage, memberResponseValidator, type Member } from "./contracts";
 import { registrationReceiptLookup, type RegistrationReceiptLookup, registerCollectBody, registerCollectFields, registerCollectFailureMessage, registerCollectValidator, type RegisterCollectResult } from "./register-contract";
@@ -57,13 +57,12 @@ export async function createMemberAction(state: MemberFormState, data: FormData)
   const payload = fields(data);
   if (!payload || !siteId) return { message: "Enter a first and last name and choose a site." };
 
-  const result = await requestCustomerApi<Member>({
+  const result = await createCustomerApiRequester().mutate<Member>({
     path: "/members",
     organizationId,
     method: "POST",
     body: { siteId, ...payload },
     validateResponse: memberResponseValidator(organizationId, undefined, siteId),
-    authorizeOrganization: (organization) => canCreateMemberAtSite(organization, siteId),
   });
   if (!result.ok) {
     if (result.failure === "uncertain-mutation") {

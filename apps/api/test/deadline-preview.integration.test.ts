@@ -466,18 +466,14 @@ describe('dashboard deadline previews', () => {
             return typeof value === 'function' ? value.bind(target) : value;
           },
         });
-        executes = 0;
-        const paired = await service.readDashboardPreviews(capture, scope);
-        expect(executes).toBe(1);
-        const previewUpcoming = await service.readPreviewPage(tx, scope, { view: 'upcoming' }, { limit: 6, offset: 0 });
-        const previewExpired = await service.readPreviewPage(tx, scope, { view: 'expired' }, { limit: 6, offset: 0 });
+        const previewUpcoming = await service.readPreviewPage(capture, scope, { view: 'upcoming' }, { limit: 6, offset: 0 });
+        const previewExpired = await service.readPreviewPage(capture, scope, { view: 'expired' }, { limit: 6, offset: 0 });
+        expect(executes).toBe(2);
         const listUpcoming = await service.readPage(tx, scope, { view: 'upcoming' }, { limit: 6, offset: 0 });
         const listExpired = await service.readPage(tx, scope, { view: 'expired' }, { limit: 6, offset: 0 });
-        expect(paired.upcoming).toEqual(previewUpcoming);
-        expect(paired.expired).toEqual(previewExpired);
         expect(listUpcoming).toEqual(previewUpcoming);
         expect(listExpired).toEqual(previewExpired);
-        return { paired };
+        return { paired: { upcoming: previewUpcoming, expired: previewExpired } };
       });
 
       for (let index = 0; index < scenarioDefs.length; index += 1) {
@@ -674,18 +670,14 @@ describe('dashboard deadline previews', () => {
             return typeof value === 'function' ? value.bind(target) : value;
           },
         });
-        executes = 0;
-        const paired = await service.readDashboardPreviews(capture, scope);
-        expect(executes).toBe(1);
-        const previewUpcoming = await service.readPreviewPage(tx, scope, { view: 'upcoming' }, { limit: 6, offset: 0 });
-        const previewExpired = await service.readPreviewPage(tx, scope, { view: 'expired' }, { limit: 6, offset: 0 });
+        const previewUpcoming = await service.readPreviewPage(capture, scope, { view: 'upcoming' }, { limit: 6, offset: 0 });
+        const previewExpired = await service.readPreviewPage(capture, scope, { view: 'expired' }, { limit: 6, offset: 0 });
+        expect(executes).toBe(2);
         const listUpcoming = await service.readPage(tx, scope, { view: 'upcoming' }, { limit: 6, offset: 0 });
         const listExpired = await service.readPage(tx, scope, { view: 'expired' }, { limit: 6, offset: 0 });
-        expect(paired.upcoming).toEqual(previewUpcoming);
-        expect(paired.expired).toEqual(previewExpired);
         expect(listUpcoming).toEqual(previewUpcoming);
         expect(listExpired).toEqual(previewExpired);
-        return { paired, sqlText };
+        return { paired: { upcoming: previewUpcoming, expired: previewExpired }, sqlText };
       });
 
       const actors = [

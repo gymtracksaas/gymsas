@@ -1,7 +1,9 @@
-import { Injectable } from '@nestjs/common';
+import { ForbiddenException, Injectable } from '@nestjs/common';
 import { sql } from 'drizzle-orm';
 
 import type { DatabaseTransaction } from '../database/database.service.js';
+
+export class PlatformAdminDenied extends ForbiddenException {}
 
 @Injectable()
 export class PlatformAdminService {

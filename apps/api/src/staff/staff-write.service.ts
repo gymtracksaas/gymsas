@@ -475,12 +475,14 @@ export class StaffWriteService {
             'pending', 1)
         `);
         const deliveryIntentId = randomUUID();
+        const leaseExpiresAt = new Date(now.getTime() + 60_000);
         await tx.execute(sql`
           INSERT INTO private.credential_delivery_intents
             (id, auth_user_id, generation, organization_id, staff_operation_id,
-             status, attempt, fence)
+             status, attempt, fence, lease_expires_at)
           VALUES (${deliveryIntentId}, ${current.reservedPrincipalId}, 1,
-            ${scope.organizationId}, ${current.id}, 'pending', 0, 0)
+            ${scope.organizationId}, ${current.id}, 'pending', 0, 0,
+            ${leaseExpiresAt.toISOString()}::timestamptz)
         `);
         await tx
           .update(staffProvisioningOperations)
@@ -521,6 +523,40 @@ export class StaffWriteService {
       record.id,
       mutationId,
     );
+    if (authOutcome.kind === 'updated') {
+      await withCustomerWrite(
+        this.database,
+        user,
+        { organizationHeader: organizationId, resource: 'staff' },
+        async (tx, scope) => {
+          await bindStaffAdminScope(tx, scope);
+          await tx.execute(
+            sql`SELECT set_config('gymtrack.credential_mutation_id', ${mutationId}, true)`,
+          );
+          const now = new Date();
+          await tx
+            .update(credentialGates)
+            .set({ mutationStatus: 'auth_updated', updatedAt: now })
+            .where(
+              and(
+                eq(credentialGates.authUserId, record.reservedPrincipalId),
+                eq(credentialGates.mutationId, mutationId),
+                eq(credentialGates.mutationStatus, 'pending'),
+              ),
+            );
+          await tx
+            .update(credentialDeliveryIntents)
+            .set({ credentialsIssuedAt: now, updatedAt: now })
+            .where(
+              and(
+                eq(credentialDeliveryIntents.id, finalized.deliveryIntentId),
+                eq(credentialDeliveryIntents.generation, 1),
+                eq(credentialDeliveryIntents.status, 'pending'),
+              ),
+            );
+        },
+      );
+    }
     const outcome =
       authOutcome.kind === 'updated'
         ? await mail.sendCredential({
@@ -531,7 +567,7 @@ export class StaffWriteService {
             generation: 1,
           })
         : null;
-    await withCustomerWrite(
+    return withCustomerWrite(
       this.database,
       user,
       { organizationHeader: organizationId, resource: 'staff' },
@@ -550,22 +586,17 @@ export class StaffWriteService {
                 : outcome?.kind === 'unavailable'
                   ? 'MAIL_UNAVAILABLE'
                   : 'MAIL_REJECTED';
+        const deliveryStatus = sent
+          ? 'sent'
+          : failureCode === 'AUTH_UPDATE_UNKNOWN' ||
+              failureCode === 'MAIL_OUTCOME_UNKNOWN'
+            ? 'unknown'
+            : 'failed';
+        const now = new Date();
         if (credentialsIssued) {
           await tx.execute(
             sql`SELECT set_config('gymtrack.credential_mutation_id', ${mutationId}, true)`,
           );
-          await tx
-            .update(credentialGates)
-            .set({ mutationStatus: 'auth_updated', updatedAt: new Date() })
-            .where(
-              and(
-                eq(
-                  credentialGates.authUserId,
-                  record.reservedPrincipalId,
-                ),
-                eq(credentialGates.mutationId, mutationId),
-              ),
-            );
           await tx
             .update(credentialGates)
             .set({
@@ -573,15 +604,13 @@ export class StaffWriteService {
               mutationKind: null,
               mutationStatus: null,
               mutationGeneration: null,
-              updatedAt: new Date(),
+              updatedAt: now,
             })
             .where(
               and(
-                eq(
-                  credentialGates.authUserId,
-                  record.reservedPrincipalId,
-                ),
+                eq(credentialGates.authUserId, record.reservedPrincipalId),
                 eq(credentialGates.mutationId, mutationId),
+                eq(credentialGates.mutationStatus, 'auth_updated'),
               ),
             );
         } else {
@@ -590,35 +619,24 @@ export class StaffWriteService {
             .set({
               mutationStatus:
                 authOutcome.kind === 'unknown' ? 'unknown' : 'rejected',
-              updatedAt: new Date(),
+              updatedAt: now,
             })
             .where(
               and(
-                eq(
-                  credentialGates.authUserId,
-                  record.reservedPrincipalId,
-                ),
+                eq(credentialGates.authUserId, record.reservedPrincipalId),
                 eq(credentialGates.mutationId, mutationId),
               ),
             );
         }
-        // Fence this write to the intent this request created. A concurrent
-        // Admin reissue may have superseded generation 1; the superseded row
-        // must not be written, and the response must reflect the latest
-        // authoritative delivery state instead of this request's stale one.
-        await tx
+        const [updatedIntent] = await tx
           .update(credentialDeliveryIntents)
           .set({
-            status: sent
-              ? 'sent'
-              : failureCode === 'AUTH_UPDATE_UNKNOWN' ||
-                  failureCode === 'MAIL_OUTCOME_UNKNOWN'
-                ? 'unknown'
-                : 'failed',
+            status: deliveryStatus,
             failureCode,
-            credentialsIssuedAt: credentialsIssued ? new Date() : null,
-            sentAt: sent ? new Date() : null,
-            updatedAt: new Date(),
+            leaseExpiresAt: null,
+            credentialsIssuedAt: credentialsIssued ? now : null,
+            sentAt: sent ? now : null,
+            updatedAt: now,
           })
           .where(
             and(
@@ -626,10 +644,57 @@ export class StaffWriteService {
               eq(credentialDeliveryIntents.generation, 1),
               eq(credentialDeliveryIntents.status, 'pending'),
             ),
-          );
+          )
+          .returning({ id: credentialDeliveryIntents.id });
+        if (updatedIntent) {
+          await audit.record(tx, {
+            actorAuthUserId: user.id,
+            eventType: 'credential.delivery_recorded',
+            organizationId: scope.organizationId,
+            resourceType: 'credential_delivery',
+            resourceId: finalized.deliveryIntentId,
+            metadata: {
+              generation: 1,
+              status: deliveryStatus,
+              ...(failureCode ? { failureCode } : {}),
+            },
+          });
+        }
+        const [current] = await tx
+          .select({ id: staffProvisioningOperations.id, status: staffProvisioningOperations.status })
+          .from(staffProvisioningOperations)
+          .where(
+            and(
+              eq(staffProvisioningOperations.id, record.id),
+              eq(staffProvisioningOperations.organizationId, scope.organizationId),
+              eq(staffProvisioningOperations.actorAuthUserId, user.id),
+            ),
+          )
+          .limit(1);
+        if (!current) throw new CustomerDomainError('NOT_FOUND');
+        if (current.status !== 'finalized') {
+          return { operationId: current.id, status: 'reconciliation_required' as const };
+        }
+        if (updatedIntent) {
+          return {
+            operationId: current.id,
+            status: sent ? ('provisioned' as const) : ('reconciliation_required' as const),
+          };
+        }
+        const [latestDelivery] = await tx
+          .select({ status: credentialDeliveryIntents.status })
+          .from(credentialDeliveryIntents)
+          .where(eq(credentialDeliveryIntents.staffOperationId, current.id))
+          .orderBy(desc(credentialDeliveryIntents.generation))
+          .limit(1);
+        return {
+          operationId: current.id,
+          status: latestDelivery?.status === 'sent'
+            ? ('provisioned' as const)
+            : ('reconciliation_required' as const),
+        };
       },
     );
-    return authoritativeOperationResult();
   }
 
   async resetCashPin(

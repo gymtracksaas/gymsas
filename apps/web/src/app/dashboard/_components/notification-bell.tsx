@@ -31,6 +31,8 @@ export function useNotifications(workspace: WorkspaceProjection | null) {
   const synced = useRef<Synced | null>(null);
   const expiry = useRef<{ context: string; at: number } | null>(null);
   const countRequest = useRef<{ context: string; pending: Promise<Count> } | null>(null);
+  const requestedRef = useRef(false);
+  const triggerRefreshRef = useRef<((immediate?: boolean) => void) | null>(null);
   const seed = workspace?.announcementSummary;
   const seedKey = seed === undefined ? undefined : JSON.stringify([context, seed]);
   const [seenSeed, setSeenSeed] = useState(seedKey);
@@ -38,6 +40,9 @@ export function useNotifications(workspace: WorkspaceProjection | null) {
   const initialSummary = useEffectEvent(() => ({ key: seedKey, summary: seed }));
   const active = invalidated !== context && seed !== null;
   const requested = active && opened === context;
+  useEffect(() => {
+    requestedRef.current = requested;
+  }, [requested]);
   if (seedKey !== seenSeed) {
     setSeenSeed(seedKey);
     if (seed) {
@@ -129,7 +134,7 @@ export function useNotifications(workspace: WorkspaceProjection | null) {
       if (!usable() || !authorized()) return;
       markLapsed();
       const token = ++generation;
-      if (requested) {
+      if (requestedRef.current) {
         const feed = await loadNotifications(id, revision).catch(() => null);
         if (!current(token)) return;
         if (feed === undefined) {
@@ -203,23 +208,29 @@ export function useNotifications(workspace: WorkspaceProjection | null) {
       cancel();
       if (!usable() || !authorized()) return;
       markLapsed();
-      arm(requested || (synced.current?.context === context && synced.current.failed));
+      arm(requestedRef.current || (synced.current?.context === context && synced.current.failed));
     }
 
     const initial = initialSummary();
-    if (!requested && initial.summary && initial.key !== seeded.current) {
+    if (!requestedRef.current && initial.summary && initial.key !== seeded.current) {
       seeded.current = initial.key;
       const { receivedAt, expiresAt } = announcementSchedule(initial.summary, Date.now());
       synced.current = { context, at: receivedAt, failed: false };
       expiry.current = expiresAt === null ? null : { context, at: expiresAt };
     }
+    triggerRefreshRef.current = (immediate = true) => {
+      cancel();
+      if (!usable() || !authorized()) return;
+      arm(immediate);
+    };
     const stopSession = observeSessionRevision(authorized);
     const stopChanges = subscribeAnnouncementChanges(id, restart);
     const stopRealtime = subscribeAnnouncementRealtime(id, revision, invalidate, onDelivery);
     document.addEventListener("visibilitychange", resume);
     window.addEventListener(WORKSPACE_RESUMED_EVENT, resume);
-    if (usable()) arm(requested);
+    if (usable()) arm(requestedRef.current);
     return () => {
+      triggerRefreshRef.current = null;
       cancel();
       stopSession();
       stopChanges();
@@ -227,7 +238,24 @@ export function useNotifications(workspace: WorkspaceProjection | null) {
       document.removeEventListener("visibilitychange", resume);
       window.removeEventListener(WORKSPACE_RESUMED_EVENT, resume);
     };
-  }, [organizationId, revision, context, active, requested, attempt, seedKey]);
+  }, [organizationId, revision, context, active, seedKey]);
+
+  const handledTriggerRef = useRef({ context, requested, attempt });
+
+  useEffect(() => {
+    if (!organizationId || !active) return;
+    const prev = handledTriggerRef.current;
+    const contextChanged = prev.context !== context;
+    const requestedOpened = requested && (contextChanged || !prev.requested);
+    const requestedClosed = !requested && !contextChanged && prev.requested;
+    const attemptIncremented = attempt > 0 && (contextChanged ? attempt !== prev.attempt : attempt > prev.attempt);
+    handledTriggerRef.current = { context, requested, attempt };
+    if (requestedOpened || attemptIncremented) {
+      triggerRefreshRef.current?.(true);
+    } else if (requestedClosed) {
+      triggerRefreshRef.current?.(false);
+    }
+  }, [organizationId, revision, context, active, requested, attempt]);
 
   const current = active && result?.context === context ? result : undefined;
   const summary = current ? current.summary : active ? seed : undefined;

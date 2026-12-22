@@ -28,7 +28,7 @@ Follow this exact lookup order:
 3. **Official domain-filtered web search:** Query primary vendor docs with our exact installed major version and symptom (restricting to `nextjs.org/docs`, `react.dev`, `docs.nestjs.com`, `supabase.com/docs`, `vercel.com/docs`, `postgresql.org/docs/17`, `orm.drizzle.team/docs`, `playwright.dev`, `vitest.dev`, or `oxc.rs`, plus official `llms.txt` or migration guides). Cite the official doc URL or section before changing framework/platform behavior. Never rely on outdated third-party blogs.
 4. **Optional live library docs:** If Context7 MCP is installed on the machine, use it for version-pinned library docs.
 
-**Teammate-friendly graceful fallback:** If an optional MCP, CLI (`glab`, `gcx`, `supabase`), web search tool, `.env` file, or local prerequisite (Docker/PG17, Playwright) is missing on the machine:
+**Teammate-friendly graceful fallback:** If an optional MCP, CLI (`gh`, `gcx`, `supabase`), web search tool, `.env` file, or local prerequisite (PostgreSQL 17, Playwright) is missing on the machine:
 - Never stall the task and never fake a passing check.
 - Automatically drop to the next working layer and still deliver what you found.
 - Mark any unrun required check explicitly (`Not run locally — missing <prereq>`) and include a 1-line heads-up:
@@ -36,7 +36,7 @@ Follow this exact lookup order:
 
 ## 3. Team environments (`.env.dev` and `.env.prod`)
 
-Agents operate as team members using local `.env.dev` and `.env.prod` **as data** (`node --env-file=.env.dev` or `.env.prod`)—never source, print, log, paste into chat/GitLab, or commit secret values:
+Agents operate as team members using local `.env.dev` and `.env.prod` **as data** (`node --env-file=.env.dev` or `.env.prod`)—never source, print, log, paste into chat/GitHub, or commit secret values:
 
 - **DEV (`.env.dev`):** Autonomous for inspecting real DEV data, operating and verifying the DEV app, checking Grafana/Sentry/Supabase health, and applying task-required migrations via [safe-migration](../safe-migration/SKILL.md).
 - **PROD (`.env.prod`):** Autonomous for read-only real-data inspection, health checks, and telemetry diagnostics (`read_only: true` for SQL). Any state-changing PROD write, migration, rollout, or provider mutation requires explicit owner authorization naming the target or SHA, and then runs end-to-end using `.env.prod` as data.
@@ -66,7 +66,7 @@ Before asking for external review or CI, run **two separate passes** over the fu
    - Review user-facing copy and updated docs for clear, concise, accurate English and proper placement in owning files.
    - Fix all findings before starting Pass 2.
 2. **Pass 2 — Performance, standards, and proof hygiene:**
-   - Run `pnpm lint:standards --full`, `pnpm lint:tests`, and affected lint/typecheck commands (plus `pnpm knip` when refactoring/deleting exports).
+   - Run one [smart verification](../../../docs/agents/testing.md#changed-test-runner-and-focused-checks) pass covering affected tests and static checks (plus `pnpm knip` when refactoring/deleting exports).
    - Verify the 3-number DB/API budget, hot-path SQL/RLS rules, and [docs impact trigger map](../../../docs/agents/workflow.md#docs-impact-trigger-map).
    - Confirm zero stale tests, zero explanatory code comments, and zero read-only verification claims.
    - Fix all findings and re-check on the exact final commit.
@@ -76,8 +76,8 @@ Never run full local CI (`pnpm check`, `pnpm check:api`, `pnpm check:web`) or th
 
 | Change tier | Minimum local proof before checkpoint |
 |---|---|
-| **`Simple` (docs/copy/config)** | `pnpm lint:standards --full`, Markdown link/anchor check, and `git diff --check` (attach 1 screenshot if visible UI copy changed) → recommend going straight to CI. |
-| **Logic / API / Web unit** | `pnpm checks:changed --with-lint` (cite exact non-zero test count). |
+| **`Simple` (docs/copy/config)** | Applicable smart checks, Markdown link/anchor check, and `git diff --check` (attach 1 screenshot if visible UI copy changed) → recommend going straight to CI. |
+| **Logic / API / Web unit** | `pnpm verify:smart --final` (cite exact non-zero test count). |
 | **SQL / RLS / Auth / Migrations** | Targeted unit tests + isolated PostgreSQL 17 (`pnpm test:database`, plus paired `pnpm perf:database` on hot-path SQL after a 500-row smoke check). |
 | **UI / Visual / User journey** | Targeted unit/lint checks + **1 focused journey** (`pnpm qa:journeys --ephemeral-ports ...`) or local dev preview with **1–2 real screenshots** of the changed screen (desktop/mobile) attached as visual proof. |
 
@@ -95,7 +95,7 @@ Pause after Stage 4 and send a 3–5 line mobile-first update:
 
 ### Stage 6: Ship and live reality check (authorized only)
 Stop before CI or merge unless explicitly authorized. When authorized, follow [ship](../ship/SKILL.md):
-- Open or mark the MR Ready, update the MR description with exact SHA and proof, and run `pnpm ci:run --mr <iid> --watch` **once** on the exact head (add `--with-browser` when browser journeys changed).
+- Record the PR head, merge commit, GitHub Actions run URL, validation-gate result and review before merge.
 - Apply required DEV SQL migrations via [safe-migration](../safe-migration/SKILL.md) before DEV deployment.
 - **Live reality check:** After DEV deploys, verify actual live behavior (health endpoints, affected user screen, Sentry/Grafana telemetry when available). Green CI is not victory if live DEV regresses.
 - Merge to `develop` only with explicit authorization (recording owner exception when applicable) and close issues only when their full completion boundary is met.

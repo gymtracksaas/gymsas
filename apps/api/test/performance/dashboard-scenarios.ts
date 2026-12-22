@@ -327,7 +327,7 @@ export async function seedDashboardActors(admin: Admin, anchor: Date, guardClock
     await sql`INSERT INTO app.staff_roles(id, organization_id, name, catalog_version)
       VALUES (${role}, ${atlas}, 'Perf dashboard desk', 1)`;
     await sql`INSERT INTO app.staff_role_permissions(staff_role_id, permission_key)
-      SELECT ${role}, key FROM unnest(${sql.array([...rollout.enabledActions])}::text[]) AS key`;
+      SELECT ${role}, key FROM unnest(${[...rollout.enabledActions]}::text[]) AS key`;
     await sql`INSERT INTO app.staff_memberships(id, organization_id, auth_user_id, role, custom_role_id, contact_email) VALUES
       (${restrictedMembership}, ${atlas}, ${restrictedUser}, NULL, ${role}, 'perf.desk@atlas.test'),
       (${rifMembership}, ${rif}, ${rifOwner}, 'owner', NULL, 'perf.owner@rif.test')`;
@@ -390,20 +390,17 @@ export function parseDeadlineReads(raw: string | undefined): DeadlineReadStrateg
   throw new Error('GYMTRACK_PERF_DEADLINE_READS must be sequential, pipelined or paired');
 }
 
-export function deadlineReadsOf(dashboard: { deadlineReads?: unknown }): DeadlineReadStrategy {
-  const value = dashboard.deadlineReads;
-  if (value === 'sequential' || value === 'pipelined' || value === 'paired') return value;
+export function deadlineReadsOf(dashboard: object): DeadlineReadStrategy {
+  const value = 'deadlineReads' in dashboard ? dashboard.deadlineReads : undefined;
+  if (value === undefined || value === 'sequential') return 'sequential';
+  if (value === 'pipelined' || value === 'paired') return value;
   throw new Error('Dashboard deadline reads must be sequential, pipelined or paired');
 }
 
-type DeadlineReadConfigurable = { deadlineReads: DeadlineReadStrategy };
-
 function configureDeadlineReads(dashboard: DashboardOverviewService, raw: string | undefined): DeadlineReadStrategy {
   const strategy = parseDeadlineReads(raw);
-  if (strategy === undefined) return deadlineReadsOf(dashboard);
-  const target: DeadlineReadConfigurable = dashboard;
-  target.deadlineReads = strategy;
-  return strategy;
+  if (strategy === undefined || strategy === 'sequential') return deadlineReadsOf(dashboard);
+  throw new Error(`Unsupported deadline read strategy: ${strategy}`);
 }
 
 function dashboardFor(database: DatabaseService, factories: ServiceFactories = {}) {
@@ -1027,7 +1024,7 @@ export function describeStatements(changed: Map<string, Counter>, runs: number, 
   };
 }
 
-export type StatementActorShape = { sections: readonly SectionKey[]; owner: boolean };
+export type StatementActorShape = { sections: readonly SectionKey[]; owner: boolean; builtInRole: boolean };
 
 export function statementSectionsForStrategy(strategy: DeadlineReadStrategy, sections: readonly SectionKey[]): SectionName[] {
   const selected: SectionName[] = [];
@@ -1048,8 +1045,8 @@ export function expectedSectionStatements(strategy: DeadlineReadStrategy, sectio
 
 export function expectedDashboardStatements(strategy: DeadlineReadStrategy, shape: StatementActorShape): number {
   const hasDeadlines = shape.sections.includes('upcoming') || shape.sections.includes('expired');
-  const deadlines = hasDeadlines ? (strategy === 'paired' ? 2 : 3) : 0;
-  const summary = shape.sections.includes('summary') ? 1 + (shape.owner ? 1 : 0) + (hasDeadlines ? 1 : 0) : 0;
+  const deadlines = hasDeadlines ? (strategy === 'paired' ? 1 : 2) + (shape.builtInRole ? 0 : 1) : 0;
+  const summary = shape.sections.includes('summary') ? 1 + (shape.owner || hasDeadlines ? 1 : 0) : 0;
   return 2 + deadlines + summary;
 }
 
@@ -1177,6 +1174,7 @@ export async function measureDashboardStatements(admin: Admin, database: Databas
       const shape: StatementActorShape = {
         sections: actor.expectation.kind === 'permitted' ? actor.expectation.sections : [],
         owner: actor.ownerRole === true,
+        builtInRole: actor.access === undefined,
       };
       const expectedTotal = expectedDashboardStatements(strategy, shape);
       const total: StatementCountMeasurement = {

@@ -235,6 +235,7 @@ function seedLoadFixtures(adminDatabaseUrl, memberCount) {
       '+2126' || lpad((10000000 + g)::text, 8, '0'),
       'active'
     FROM generate_series(1, ${memberCount}) AS g;
+    ANALYZE app.customers;
   `;
   runPsql([adminDatabaseUrl, '-c', sql]);
 }
@@ -346,9 +347,9 @@ async function main() {
     return;
   }
 
-  const apiEntry = join(root, 'apps/api/dist/main.js');
+  const apiEntry = join(root, 'apps/api/dist/bundle/main.mjs');
   if (!existsSync(apiEntry)) {
-    throw new Error('Missing apps/api/dist/main.js. Run `pnpm build:api` first.');
+    throw new Error('Missing apps/api/dist/bundle/main.mjs. Run `pnpm build:api` first.');
   }
 
   const memberCount = Math.max(10, Math.min(100_000, Math.trunc(Number(values.members) || 250)));

@@ -1,13 +1,8 @@
 import assert from 'node:assert/strict';
-import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
-import { tmpdir } from 'node:os';
-import { join } from 'node:path';
 import test from 'node:test';
 import {
   computeNextProdTag,
-  ensureProdTag,
   formatReleaseRecord,
-  publishGitLabRelease,
   readVercelBaseline,
   resolveVercelDeployment,
   runProdSmoke,
@@ -33,23 +28,6 @@ test('computeNextProdTag increments minor version and stays idempotent for an al
     { tag: 'prod-v1.3.0', created: false },
   );
   assert.throws(() => computeNextProdTag([], 'short'), /40-character/);
-});
-
-test('ensureProdTag creates annotated tag via GitLab API when not already tagged', async () => {
-  const requests = [];
-  const fetchImpl = async (url, init = {}) => {
-    requests.push({ url, method: init.method ?? 'GET', body: init.body ? JSON.parse(init.body) : null });
-    if ((init.method ?? 'GET') === 'GET') {
-      return Response.json([{ name: 'prod-v1.2.0', commit: { id: 'b'.repeat(40) } }]);
-    }
-    return Response.json({ name: 'prod-v1.3.0' }, { status: 201 });
-  };
-  const result = await ensureProdTag({ sha, env: { GITLAB_RELEASE_TOKEN: 'tok' }, fetchImpl });
-  assert.deepEqual(result, { tag: 'prod-v1.3.0', sha, created: true });
-  assert.equal(requests.length, 2);
-  assert.equal(requests[1].method, 'POST');
-  assert.equal(requests[1].body.tag_name, 'prod-v1.3.0');
-  assert.equal(requests[1].body.ref, sha);
 });
 
 test('readVercelBaseline enforces autoAssignCustomDomains OFF and zero deploy hooks', async () => {
@@ -190,40 +168,20 @@ test('runProdSmoke verifies staged protection, public boundaries, and synthetic 
   assert.equal(result.siteId, 'site-1');
 });
 
-test('publishGitLabRelease creates or updates the GitLab Release with a secret-free record', async (t) => {
-  const dir = mkdtempSync(join(tmpdir(), 'gymtrack-rel-'));
-  t.after(() => rmSync(dir, { recursive: true, force: true }));
-  const stateFile = join(dir, 'release.json');
+test("the release record includes the tag and staged deployments", () => {
   const state = {
     tag: 'prod-v1.3.0',
     sha,
-    pipelineUrl: 'https://app.circleci.com/pipelines/1',
+    pipelineUrl: 'https://github.com/gymtracksaas/gymsas/actions/runs/1',
     sql: { projectRef: 'jxjdgoleefgdqlfpjsji', from: '20261129023853', throughVersion: '20261205011137', pending: [] },
     vercel: { webBaselineId: 'dpl_w0', apiBaselineId: 'dpl_a0', stagedWebId: 'dpl_w1', stagedApiId: 'dpl_a1' },
     stagedSmoke: { passed: true, memberId: 'mem-staged' },
     liveSmoke: { passed: true, memberId: 'mem-live' },
   };
-  writeFileSync(stateFile, JSON.stringify(state));
 
   const record = formatReleaseRecord(state);
   assert.match(record, /prod-v1\.3\.0/);
+  assert.match(record, /GitHub Actions workflow run/);
   assert.match(record, /dpl_w1/);
   assert.match(record, /dpl_a1/);
-
-  const created = await publishGitLabRelease({
-    stateFile,
-    env: { GITLAB_RELEASE_TOKEN: 'tok' },
-    fetchImpl: async () => Response.json({ tag_name: 'prod-v1.3.0' }, { status: 201 }),
-  });
-  assert.deepEqual(created, { tag: 'prod-v1.3.0', action: 'created' });
-
-  const updated = await publishGitLabRelease({
-    stateFile,
-    env: { GITLAB_RELEASE_TOKEN: 'tok' },
-    fetchImpl: async (_url, init) => {
-      if (init.method === 'POST') return new Response('', { status: 409 });
-      return Response.json({ tag_name: 'prod-v1.3.0' }, { status: 200 });
-    },
-  });
-  assert.deepEqual(updated, { tag: 'prod-v1.3.0', action: 'updated' });
 });

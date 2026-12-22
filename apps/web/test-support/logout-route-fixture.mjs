@@ -18,8 +18,8 @@ const hooks = module.registerHooks({
     if (url === "test-stub:logout-auth") return {
       format: "module", shortCircuit: true,
       source: `export function createServerClient(url, key, { cookies }) {
-        return { auth: { async signOut() {
-          cookies.setAll([{ name: "sb-synthetic-auth-token", value: "", options: { path: "/", maxAge: 0 } }]);
+        return { auth: { async signOut(options) {
+          return globalThis.logoutSignOut ? globalThis.logoutSignOut(cookies, options) : { error: null };
         } } };
       }`,
     };
@@ -30,7 +30,12 @@ let route;
 try { route = await import("../src/app/logout/route.ts"); }
 finally { hooks.deregister(); }
 
-export async function logoutResponse(url, method = "POST") {
+export async function logoutResponse(url, method, requestHeaders) {
+  return (await logoutRequest(url, method, requestHeaders)).response;
+}
+
+export async function logoutRequest(url, method = "POST", requestHeaders) {
+  const scheduled = [];
   const headers = new Headers();
   const cookies = new ResponseCookies(headers);
   const priorUrl = process.env.NEXT_PUBLIC_SUPABASE_URL;
@@ -39,9 +44,9 @@ export async function logoutResponse(url, method = "POST") {
   process.env.NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY = "synthetic-key";
   let response;
   try {
-    response = await workAsyncStorage.run({ route: "/logout", isStaticGeneration: false }, () =>
+    response = await workAsyncStorage.run({ route: "/logout", isStaticGeneration: false, afterContext: { after: (task) => scheduled.push(task) } }, () =>
       workUnitAsyncStorage.run({ type: "request", phase: "action", userspaceMutableCookies: cookies },
-        () => route[method](new NextRequest(url, { method }))));
+        () => route[method](new NextRequest(url, { method, headers: requestHeaders }))));
   } finally {
     if (priorUrl === undefined) delete process.env.NEXT_PUBLIC_SUPABASE_URL;
     else process.env.NEXT_PUBLIC_SUPABASE_URL = priorUrl;
@@ -49,5 +54,5 @@ export async function logoutResponse(url, method = "POST") {
     else process.env.NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY = priorKey;
   }
   for (const cookie of cookies.getAll()) response.cookies.set(cookie);
-  return response;
+  return { response, scheduled };
 }

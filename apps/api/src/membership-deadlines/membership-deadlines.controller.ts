@@ -7,7 +7,7 @@ import type { AuthenticatedUser } from '../auth/auth-user.js';
 import { CurrentUser } from '../auth/current-user.decorator.js';
 import { CredentialGateExempt, CredentialGateInTransaction } from '../auth/auth.module.js';
 import { CustomerDomainHttp, invalidRequest, pagination, queryRecord, rawCustomerQuery, uuid } from '../customer-domain/index.js';
-import { boundedRead } from '../database/read-budget.js';
+import { boundedRead, EXPORT_READ_LIMITS } from '../database/read-budget.js';
 import { MembershipDeadlinesService, type DeadlineFilters } from './membership-deadlines.service.js';
 
 function deadlineFilters(query: Record<string, string>): DeadlineFilters {
@@ -23,11 +23,16 @@ export class MembershipDeadlinesController {
 
   @Get(':id/renewal')
   @CredentialGateExempt()
-  options(@CurrentUser() user: AuthenticatedUser, @Headers('x-organization-id') org: unknown, @Param('id') id: unknown) {
-    return this.renewals.optionsForRequest(user, () => ({
+  options(
+    @CurrentUser() user: AuthenticatedUser,
+    @Headers('x-organization-id') org: unknown,
+    @Param('id') id: unknown,
+    @Res({ passthrough: true }) response: Response,
+  ) {
+    return boundedRead(response, (budget) => this.renewals.optionsForRequest(user, () => ({
       organizationId: organizationHeader(org),
       id: uuid(id),
-    }));
+    }), budget));
   }
 
   @CredentialGateInTransaction()
@@ -51,12 +56,17 @@ export class MembershipDeadlinesController {
 
   @Get('export')
   @CredentialGateExempt()
-  async export(@CurrentUser() user: AuthenticatedUser, @Headers('x-organization-id') organization: unknown, @Req() request: Request) {
-    const chunks = await this.deadlines.exportForRequest(user, () => {
+  async export(
+    @CurrentUser() user: AuthenticatedUser,
+    @Headers('x-organization-id') organization: unknown,
+    @Req() request: Request,
+    @Res({ passthrough: true }) response: Response,
+  ) {
+    const chunks = await boundedRead(response, (budget) => this.deadlines.exportForRequest(user, () => {
       const query = queryRecord(rawCustomerQuery(request.originalUrl), ['view', 'siteId']);
       const filters = deadlineFilters(query);
       return { organizationId: organizationHeader(organization), filters };
-    });
+    }, { ...budget, lane: 'heavy' }), EXPORT_READ_LIMITS);
     return new StreamableFile(Readable.from(chunks, { objectMode: false, highWaterMark: 64 * 1024 }), {
       type: 'text/csv; charset=utf-8',
       disposition: 'attachment; filename="gymtrack-echeances.csv"',

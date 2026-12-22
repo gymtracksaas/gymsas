@@ -22,26 +22,36 @@ export function customerTemplateEndpoint() {
   return { name, socket, port };
 }
 
+export async function applyCustomerMigrations(
+  admin: ReturnType<typeof postgres>,
+  { afterVersion, throughVersion }: { afterVersion?: string; throughVersion?: string },
+) {
+  const sqlFiles = readdirSync(migrationDirectory).filter(name => name.endsWith('.sql')).sort();
+  if (sqlFiles.length === 0) throw new Error('No isolated migrations were found');
+  for (const name of sqlFiles) {
+    if (!migrationFile.test(name)) throw new Error(`Unexpected migration filename: ${name}`);
+  }
+  for (const boundary of [afterVersion, throughVersion]) {
+    if (boundary !== undefined && !sqlFiles.some(name => name.slice(0, 14) === boundary)) {
+      throw new Error('Unknown isolated migration boundary');
+    }
+  }
+  for (const name of sqlFiles) {
+    const version = name.slice(0, 14);
+    if (afterVersion !== undefined && version <= afterVersion) continue;
+    if (throughVersion !== undefined && version > throughVersion) break;
+    await admin.unsafe(readFileSync(join(migrationDirectory, name), 'utf8'));
+    await admin`INSERT INTO supabase_migrations.schema_migrations VALUES (${version})`;
+  }
+}
+
 export async function prepareCustomerDatabase(admin: ReturnType<typeof postgres>, throughVersion?: string) {
   await admin.unsafe(`CREATE ROLE anon; CREATE ROLE authenticated; CREATE ROLE service_role;
     CREATE SCHEMA auth; CREATE TABLE auth.users(id uuid PRIMARY KEY);
     CREATE SCHEMA supabase_migrations;
     CREATE TABLE supabase_migrations.schema_migrations(version text PRIMARY KEY);`);
 
-  const sqlFiles = readdirSync(migrationDirectory).filter(name => name.endsWith('.sql')).sort();
-  if (sqlFiles.length === 0) throw new Error('No isolated migrations were found');
-  for (const name of sqlFiles) {
-    if (!migrationFile.test(name)) throw new Error(`Unexpected migration filename: ${name}`);
-  }
-  if (throughVersion !== undefined && !sqlFiles.some(name => name.slice(0, 14) === throughVersion)) {
-    throw new Error('Unknown isolated migration boundary');
-  }
-  for (const name of sqlFiles) {
-    const version = name.slice(0, 14);
-    if (throughVersion !== undefined && version > throughVersion) break;
-    await admin.unsafe(readFileSync(join(migrationDirectory, name), 'utf8'));
-    await admin`INSERT INTO supabase_migrations.schema_migrations VALUES (${version})`;
-  }
+  await applyCustomerMigrations(admin, { throughVersion });
   await admin`ALTER ROLE gymtrack_runtime LOGIN`;
 }
 

@@ -27,7 +27,7 @@ import { createAcceptanceStack, startOwnedPostgres } from './acceptance-stack.mj
 
 const repo = new URL('../../', import.meta.url).pathname;
 const require = createRequire(new URL('../../apps/api/package.json', import.meta.url));
-const postgres = require('postgres');
+const postgres = require('postgres').default ?? require('postgres');
 const { startLocalAuthProvider } = await import(
   new URL('../../tests/e2e/support/local-auth-provider.ts', import.meta.url).href
 );
@@ -150,7 +150,7 @@ try {
   run(process.execPath, [pnpmEntry, 'build:web'], { cwd: repo, env, stdio: ['ignore', 'pipe', 'pipe'] });
 
   // 4. The API and the web application.
-  const api = stack.trackChild(spawn(process.execPath, ['apps/api/dist/main.js'], { cwd: repo, env, stdio: 'inherit' }));
+  const api = stack.trackChild(spawn(process.execPath, ['apps/api/dist/bundle/main.mjs'], { cwd: repo, env, stdio: 'inherit' }));
   writeFileSync(apiPidFile, String(api.pid ?? ''));
   await waitForHttp(`http://127.0.0.1:${apiPort}/health`);
 

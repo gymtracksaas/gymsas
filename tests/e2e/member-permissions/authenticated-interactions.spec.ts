@@ -1050,15 +1050,21 @@ for (const [role, fixture] of [
   });
 }
 
-test("Owner dashboard isolates a failed cash widget and the ledger still loads", async ({ page, traffic }) => {
-  await signIn(page, JOURNEY_FIXTURES.owner);
+test("Owner dashboard isolates a failed cash widget and the ledger still loads", async ({ page, request, traffic, acceptance }) => {
+  const owner = JOURNEY_FIXTURES.owner;
+  const healthy = await request.get(`${LOCAL_API_URL}/dashboard-overview`, {
+    headers: { Authorization: `Bearer ${acceptance.auth.tokenFor(owner)}`, "X-Organization-Id": owner.organizationId },
+  });
+  const [workspaceLine] = (await healthy.text()).split("\n");
+  expect(JSON.parse(workspaceLine!)).toHaveProperty("workspace");
+  await signIn(page, owner);
   await expect(page.getByRole("link", { name: "Open the cash ledger" })).toBeVisible();
   const overviewBefore = traffic.count(watchedPaths.overview);
   const ledgerBefore = traffic.count(watchedPaths.ledger);
   const deadlinePage = { items: [], hasMore: false };
   traffic.responses.set(watchedPaths.overview, {
     status: 200,
-    body: [JSON.stringify({ upcoming: deadlinePage }), JSON.stringify({ expired: deadlinePage }), JSON.stringify({ summary: null }), ""].join("\n"),
+    body: [workspaceLine, JSON.stringify({ upcoming: deadlinePage }), JSON.stringify({ expired: deadlinePage }), JSON.stringify({ summary: null }), ""].join("\n"),
   });
   try {
     await page.goto("/dashboard");
@@ -1564,6 +1570,47 @@ test("an expired access token refreshes across tabs and revoked refresh cannot s
   } finally {
     await second.close();
     acceptance.harness.adminSql(`DELETE FROM app.customers WHERE organization_id = '${owner.organizationId}' AND first_name = '${firstName}'`);
+  }
+});
+
+test("logout ends only the current device and its old session cannot be reused", async ({ page, context, browser, acceptance }) => {
+  const owner = JOURNEY_FIXTURES.owner;
+  const otherDevice = await browser.newContext({ baseURL: LOCAL_WEB_URL });
+  const revocations: string[] = [];
+  const stop = acceptance.auth.observe(({ path }) => {
+    if (path === "/auth/v1/logout") revocations.push(path);
+  });
+  try {
+    const other = await otherDevice.newPage();
+    await signIn(page, owner);
+    await signIn(other, owner);
+    const copied = (await context.cookies()).filter(({ name }) => name.startsWith("sb-"));
+    expect(copied.length, "the first device holds a session").toBeGreaterThan(0);
+
+    await page.goto(membersUrl(owner.organizationId));
+    await signOut(page);
+    await expect(page).toHaveURL(url => url.pathname === "/");
+    expect((await context.cookies()).filter(({ name }) => name.startsWith("sb-")), "logout leaves no session cookie").toEqual([]);
+    await expect.poll(() => revocations.length, { message: "the session is revoked after the redirect" }).toBe(1);
+    await page.goto(membersUrl(owner.organizationId));
+    await expect(page).toHaveURL(/\/login(?:\?|$)/);
+
+    await test.step("a session copied before logout cannot be refreshed", async () => {
+      await context.addCookies(copied);
+      await replaceAccessToken(context, acceptance.auth.tokenFor(owner, -60));
+      await page.goto(membersUrl(owner.organizationId));
+      await expect(page).toHaveURL(/\/login(?:\?|$)/);
+    });
+
+    await test.step("the second device still refreshes and stays signed in", async () => {
+      await replaceAccessToken(otherDevice, acceptance.auth.tokenFor(owner, -60));
+      await other.goto(membersUrl(owner.organizationId));
+      await expect(other.getByRole("heading", { name: "Members", exact: true })).toBeVisible();
+    });
+    expect(revocations, "one logout sends one revocation").toHaveLength(1);
+  } finally {
+    stop();
+    await otherDevice.close();
   }
 });
 

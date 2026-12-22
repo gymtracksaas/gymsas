@@ -28,7 +28,7 @@ export default async function AnnouncementsPage({ searchParams }: {
       <WorkspaceScopeClear />
       <AppScreen title="Annonces indisponibles" eyebrow="GymTrack"
         lead={selection.failure === "forbidden" ? "Cette page est réservée au propriétaire." : "Veuillez réessayer plus tard."}>
-        <Link href="/dashboard">Retour au tableau de bord</Link>
+        <Link href="/dashboard" prefetch={false}>Retour au tableau de bord</Link>
       </AppScreen>
     </>
   );

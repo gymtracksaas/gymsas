@@ -876,13 +876,18 @@ components:
         application/json:
           schema: { $ref: "#/components/schemas/Error" }
     Unauthenticated:
-      description: 401 UNAUTHENTICATED
+      description: 401 UNAUTHENTICATED, or SESSION_INVALIDATED from a read that checks the credential gate
       headers: *cache
-      content: *errorContent
+      content: &gateErrorContent
+        application/json:
+          schema:
+            oneOf:
+              - $ref: "#/components/schemas/Error"
+              - $ref: "#/components/schemas/CredentialGateError"
     Forbidden:
-      description: 403 FORBIDDEN
+      description: 403 FORBIDDEN, or the credential restriction code from a read that checks the credential gate
       headers: *cache
-      content: *errorContent
+      content: *gateErrorContent
     NotFound:
       description: 404 NOT_FOUND; scoped resource or related resource not found, including foreign-tenant IDs
       headers: *cache
@@ -911,9 +916,11 @@ components:
         503 SERVICE_UNAVAILABLE for recognized database connectivity, pool and
         concurrency failures: SQLSTATE class 08, 40001, 40P01, 55P03, 53300,
         57P01, 57P02 and 57P03. An RLS or column-grant denial (42501) is 403
-        FORBIDDEN, not 503.
+        FORBIDDEN, not 503. Also returned when token signing keys, verifier
+        configuration or the credential gate lookup are unavailable. A read whose
+        own gate lookup fails answers CREDENTIAL_STATUS_UNAVAILABLE.
       headers: *cache
-      content: *errorContent
+      content: *gateErrorContent
   schemas:
     WorkspaceEnvelope:
       type: object

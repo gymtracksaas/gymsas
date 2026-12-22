@@ -1,6 +1,7 @@
-import { Body, Controller, Get, Headers, HttpCode, Param, Post, Req } from '@nestjs/common';
+import { Body, Controller, Get, Headers, HttpCode, Param, Post, Req, Res } from '@nestjs/common';
 import { and, desc, eq, inArray, isNull, sql } from 'drizzle-orm';
-import type { Request } from 'express';
+import type { Request, Response } from 'express';
+import { boundedRead } from '../database/read-budget.js';
 import { AdminAuditService } from '../admin-provisioning/admin-audit.service.js';
 import type { AuthenticatedUser } from '../auth/auth-user.js';
 import { CredentialGateExempt, CredentialGateInTransaction } from '../auth/auth.module.js';
@@ -74,9 +75,13 @@ export class AnnouncementManagementController {
 
   @CredentialGateExempt()
   @Get('history')
-  history(@CurrentUser() user: AuthenticatedUser, @Headers('x-organization-id') organizationHeader: unknown,
-    @Req() request: Request) {
-    return this.gate.withAllowedIdentityRead(user, tx =>
+  history(
+    @CurrentUser() user: AuthenticatedUser,
+    @Headers('x-organization-id') organizationHeader: unknown,
+    @Req() request: Request,
+    @Res({ passthrough: true }) response: Response,
+  ) {
+    return boundedRead(response, (budget) => this.gate.withAllowedIdentityRead(user, tx =>
       readCustomerScope(tx, user, { organizationHeader, resource: 'announcements' }, async (db, scope) => {
         requireOwner(scope);
         const { offset, limit } = pagination(queryRecord(rawCustomerQuery(request.originalUrl), ['limit', 'offset']));
@@ -91,7 +96,7 @@ export class AnnouncementManagementController {
         return { items: rows.slice(0, limit).map(row => ({
           ...row, expiresAt: row.expiresAt?.toISOString() ?? null, publishedAt: row.publishedAt.toISOString(), withdrawnAt: row.withdrawnAt?.toISOString() ?? null,
         })), roles: [{ id: 'owner', name: 'Owner' }, { id: 'manager', name: 'Manager' }, ...customRoles], limit, offset, hasMore: rows.length > limit };
-      }));
+      }), budget));
   }
 
   @CredentialGateInTransaction()
@@ -103,17 +108,17 @@ export class AnnouncementManagementController {
       requireOwner(scope);
       const { organizationId } = scope;
       const values = input.value();
-      const [actor] = await tx.select({ id: staffMemberships.id }).from(staffMemberships).where(and(
+      const actorId = scope.membershipId ?? (await tx.select({ id: staffMemberships.id }).from(staffMemberships).where(and(
         eq(staffMemberships.organizationId, organizationId), eq(staffMemberships.authUserId, user.id),
         eq(staffMemberships.role, 'owner'), isNull(staffMemberships.customRoleId),
         isNull(staffMemberships.revokedAt),
-      ));
-      if (!actor) throw new CustomerDomainError('FORBIDDEN');
+      )))[0]?.id;
+      if (!actorId) throw new CustomerDomainError('FORBIDDEN');
       const [previous] = await tx.select({ id: announcements.id, createdBy: announcements.createdBy, title: announcements.title, body: announcements.body, priority: announcements.priority, ...audience }).from(announcements).where(and(
         eq(announcements.organizationId, organizationId), eq(announcements.publicationKey, values.publicationKey),
       ));
       if (previous) {
-        if (previous.createdBy !== actor.id || previous.title !== values.title || previous.body !== values.body
+        if (previous.createdBy !== actorId || previous.title !== values.title || previous.body !== values.body
           || previous.priority !== values.priority
           || (previous.expiresAt?.toISOString() ?? null) !== values.expiresAt
           || JSON.stringify(previous.siteIds) !== JSON.stringify(values.siteIds)
@@ -137,7 +142,7 @@ export class AnnouncementManagementController {
       }
       const [inserted] = await tx.execute(sql`
         INSERT INTO app.announcements (organization_id, created_by, title, body, priority, publication_key, targeted, targeted_roles, expires_at)
-        SELECT ${organizationId}, ${actor.id}, ${values.title}, ${values.body}, ${values.priority}, ${values.publicationKey}, ${siteIds !== null}, ${roleIds !== null}, ${expiresAt}::timestamptz
+        SELECT ${organizationId}, ${actorId}, ${values.title}, ${values.body}, ${values.priority}, ${values.publicationKey}, ${siteIds !== null}, ${roleIds !== null}, ${expiresAt}::timestamptz
         WHERE ${expiresAt}::timestamptz IS NULL OR ${expiresAt}::timestamptz > now()
         RETURNING id
       `);

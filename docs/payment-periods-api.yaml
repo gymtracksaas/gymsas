@@ -479,12 +479,14 @@ components:
         400 invalid input; 401 missing/invalid JWT; 403 no live staff rights;
         404 absent or inaccessible resource; 409 inactive organization or business conflict;
         429 temporarily locked cash code; 503 transient service failure; 500 unexpected failure.
+        A read that checks the credential gate returns the gate's code for 401, 403 and 503.
       headers: *cacheHeaders
       content:
         application/json:
           schema:
             oneOf:
               - {$ref: './customer-domain-api-contract.yaml#/components/schemas/Error'}
+              - {$ref: './customer-domain-api-contract.yaml#/components/schemas/CredentialGateError'}
               - type: object
                 required: [statusCode, error, code, message]
                 additionalProperties: false

@@ -59,7 +59,7 @@ export async function createRoleAction(
 }
 
 export async function previewRoleEditAction(input: { organizationId: string; roleId: string; permissions: string[] }): Promise<{ ok: true; unknown: false; message: null; preview: StaffRoleEditPreview } | { ok: false; unknown: boolean; message: string; preview: null }> {
-  const response = await createCustomerApiRequester()<StaffRoleEditPreview>({
+  const response = await createCustomerApiRequester().mutate<StaffRoleEditPreview>({
     path: `/staff-roles/${input.roleId}/permission-edits`, organizationId: input.organizationId,
     method: "POST", body: { permissions: input.permissions },
     validateResponse: (value) => validateStaffRoleEditPreview(value, input.organizationId, input.roleId),
@@ -69,7 +69,7 @@ export async function previewRoleEditAction(input: { organizationId: string; rol
 }
 
 export async function confirmRoleEditAction(input: { organizationId: string; roleId: string; intent: string }): Promise<{ ok: true; unknown: false; message: string; role: StaffRoleDefinition } | { ok: false; unknown: boolean; message: string; role: null }> {
-  const response = await createCustomerApiRequester()<StaffRoleDefinition>({
+  const response = await createCustomerApiRequester().mutate<StaffRoleDefinition>({
     path: `/staff-roles/${input.roleId}/permission-edits/confirm`, organizationId: input.organizationId,
     method: "POST", body: { intent: input.intent }, validateResponse: staffRoleResponseValidator(input.organizationId, input.roleId),
   });

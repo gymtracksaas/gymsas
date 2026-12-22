@@ -1,7 +1,10 @@
 import { Table } from "@/components/ui/table";
 import type { Metadata } from "next";
 import Link from "next/link";
+import { redirect } from "next/navigation";
 import { ArrowRight } from "lucide-react";
+
+import { SESSION_INVALIDATED_REAUTH_PATH } from "@/lib/api/workspace-bootstrap";
 
 import {
   APPLICATION_PAGE_SIZE,
@@ -55,6 +58,10 @@ export default async function ApplicationsPage({
   const status = resolveStatusFilter(params.status);
   const offset = resolveOffset(params.offset);
   const load = await loadApplicationQueue(status, APPLICATION_PAGE_SIZE, offset);
+
+  if (load.kind === "unauthenticated") {
+    redirect(load.code === "SESSION_INVALIDATED" ? SESSION_INVALIDATED_REAUTH_PATH : "/login");
+  }
 
   if (load.kind === "denied") {
     return (

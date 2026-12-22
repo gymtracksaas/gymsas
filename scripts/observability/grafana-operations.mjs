@@ -10,8 +10,8 @@ if (!dashboardFile || !output) {
 const dashboard = JSON.parse(readFileSync(dashboardFile, 'utf8'));
 const environmentVariable = dashboard.spec.templating.list.find(({ name }) => name === 'environment');
 const environments = [
-  { name: 'DEV', value: 'development', receiver: 'gymtrack-dev-email' },
-  { name: 'PROD', value: 'production' },
+  { name: 'DEV', value: 'development', databaseRef: 'hlycqcypnlycidpgkkyb', receiver: 'gymtrack-dev-email' },
+  { name: 'PROD', value: 'production', databaseRef: 'jxjdgoleefgdqlfpjsji', receiver: 'gymtrack-prod-email' },
 ];
 const environmentOptions = environments.map(({ name, value }, index) => ({
   text: name,
@@ -39,6 +39,7 @@ const routeResponses = `${responses} | json route="route" | __error__="" | route
 const routeDurations = `${responses} | json route="route", duration_seconds="duration_seconds" | route!="" | unwrap duration_seconds | __error__=""`;
 const repeatedDatabaseWork = `${completed} | json route="route", method="method", db_repeated_transactions="db_repeated_transactions" | route!="" | db_repeated_transactions > 0 | __error__=""`;
 const routeField = (field) => `${completed} | json route="route", ${field}="${field}" | route!="" | unwrap ${field} | __error__=""`;
+const firstRequests = `${completed} |= \`"instance_first_request":true\``;
 const browserJob = '{job="gymtrack-${environment}-members"}';
 const percentiles = [0.5, 0.95];
 const lokiTarget = (expr, queryType, refId = 'A', legendFormat) => ({
@@ -89,8 +90,8 @@ databaseLatency.targets = percentiles.map((quantile, index) => ({
   legendFormat: `p${quantile * 100} {{db_operation_name}} ({{gymtrack_db_outcome}})`,
 }));
 connections.title = 'Supabase project metrics';
-connections.description = 'Open the project dashboard for database and pooler metrics. The feed is verified for DEV.';
-connections.options.content = '[Supabase Project dashboard](/d/d402d94e-da48-48e4-ac52-53026b96a000)\n\nDEV feed verified. PROD still needs a project-scoped integration.';
+connections.description = 'Open the project dashboard for database and pooler metrics. Both environments have a project-scoped feed.';
+connections.options.content = '[Supabase Project dashboard](/d/d402d94e-da48-48e4-ac52-53026b96a000)\n\nDEV and PROD feeds verified. The Database host pressure panel shows memory, swap and connections for the selected environment.';
 const additions = [
   {
     id: 11,
@@ -230,6 +231,158 @@ for (const [index, { id, title, description, expr, unit, type = 'bargauge' }] of
   else panels[priorIndex] = panel;
 }
 
+const hostMetric = (expr) => {
+  const labelled = environments.reduce(
+    (inner, { value, databaseRef }) => `label_replace(${inner}, "environment", "${value}", "supabase_project_ref", "${databaseRef}")`,
+    `max by (supabase_project_ref) (${expr})`,
+  );
+  return `${labelled} and on (environment) label_replace(vector(1), "environment", "$environment", "", "")`;
+};
+const databaseHostSelector = `supabase_project_ref=~"${environments.map(({ databaseRef }) => databaseRef).join('|')}"`;
+const hostSeries = [
+  { refId: 'A', legendFormat: 'Memory available', unit: 'bytes', expr: `node_memory_MemAvailable_bytes{${databaseHostSelector}}` },
+  {
+    refId: 'B',
+    legendFormat: 'Swap used',
+    unit: 'bytes',
+    expr: `node_memory_SwapTotal_bytes{${databaseHostSelector}} - node_memory_SwapFree_bytes{${databaseHostSelector}}`,
+  },
+  { refId: 'C', legendFormat: 'Swap-in pages/s', unit: 'short', expr: `rate(node_vmstat_pswpin{${databaseHostSelector}}[5m])` },
+  { refId: 'D', legendFormat: 'Database connections', unit: 'short', expr: `pg_stat_database_num_backends{${databaseHostSelector}}` },
+];
+const hostPanels = [
+  {
+    id: 29,
+    title: 'Database host pressure',
+    description: 'Available memory and used swap (left axis), swap-in pages per second and open database connections (right axis) for the selected environment. The swap pressure alert opens this panel.',
+    datasource: prometheus,
+    fieldConfig: {
+      defaults: { noValue: 'No data', unit: 'bytes', min: 0 },
+      overrides: hostSeries.filter(({ unit }) => unit !== 'bytes').map(({ legendFormat, unit }) => ({
+        matcher: { id: 'byName', options: legendFormat },
+        properties: [{ id: 'unit', value: unit }, { id: 'custom.axisPlacement', value: 'right' }],
+      })),
+    },
+    targets: hostSeries.map(({ refId, legendFormat, expr }) => ({ ...prometheusRange, refId, legendFormat, expr: hostMetric(expr) })),
+  },
+  {
+    id: 30,
+    title: 'API cold starts and startup time',
+    description: 'First requests served by a new API instance (right axis) and the p50 and p95 process startup time of those instances (left axis), over rolling 15-minute windows. Needs a release that reports instance_first_request.',
+    datasource: loki,
+    fieldConfig: {
+      defaults: { noValue: 'No data', unit: 'ms', min: 0 },
+      overrides: [{
+        matcher: { id: 'byName', options: 'Cold starts' },
+        properties: [{ id: 'unit', value: 'short' }, { id: 'custom.axisPlacement', value: 'right' }],
+      }],
+    },
+    targets: [
+      lokiTarget(`sum(count_over_time(${firstRequests} [15m]))`, 'range', 'A', 'Cold starts'),
+      ...percentiles.map((quantile, index) => lokiTarget(
+        `quantile_over_time(${quantile}, ${firstRequests} | json instance_startup_ms="instance_startup_ms" | unwrap instance_startup_ms | __error__="" [15m]) by ()`,
+        'range', index === 0 ? 'B' : 'C', `Startup p${quantile * 100}`,
+      )),
+    ],
+  },
+];
+for (const [index, definition] of hostPanels.entries()) {
+  const panel = { ...throughput, ...definition, gridPos: { x: index * 12, y: 101, h: 8, w: 12 } };
+  const priorIndex = panels.findIndex((existing) => existing.id === definition.id);
+  if (priorIndex === -1) panels.push(panel);
+  else panels[priorIndex] = panel;
+}
+
+const authFailureEvents = `${responses} | json auth_failure="auth_failure" | auth_failure!="" | __error__=""`;
+const dependencyFailures = 'jwks_unavailable|verification_unavailable|credential_gate_unavailable|read_deadline_exceeded|read_timeout';
+const authenticationRejections = 'invalid_token|expired_token';
+const authorizationDenials = 'credential_gate_denied|organization_denied|permission_denied|site_denied|platform_admin_denied';
+const authFailuresMatching = (events, categories) => `${events} | json auth_failure="auth_failure" | auth_failure=~"${categories}" | __error__=""`;
+const authPanels = [
+  {
+    id: 25,
+    title: 'Auth failures & authorization denials by category',
+    description: 'Completed API responses classified by auth_failure category over a rolling five-minute window for the selected environment.',
+    targets: [
+      lokiTarget(`sum by (auth_failure) (count_over_time(${authFailureEvents}[5m]))`, 'range', 'A', '{{auth_failure}}'),
+    ],
+    unit: 'short',
+    type: 'timeseries',
+  },
+  {
+    id: 26,
+    title: 'Auth dependency outages vs client denials',
+    description: 'Separates operational auth and credential dependency failures from authentication failures and expected authorization denials.',
+    targets: [
+      lokiTarget(
+        `sum(count_over_time(${authFailuresMatching(responses, dependencyFailures)} [5m]))`,
+        'range',
+        'A',
+        'auth_dependency_outage',
+      ),
+      lokiTarget(
+        `sum(count_over_time(${authFailuresMatching(responses, `missing_bearer|malformed_bearer|${authenticationRejections}`)} [5m]))`,
+        'range',
+        'B',
+        'authentication_failure',
+      ),
+      lokiTarget(
+        `sum(count_over_time(${authFailuresMatching(responses, authorizationDenials)} [5m]))`,
+        'range',
+        'C',
+        'authorization_denial',
+      ),
+    ],
+    unit: 'short',
+    type: 'timeseries',
+  },
+  {
+    id: 27,
+    title: 'Top routes with auth rejections by release',
+    description: 'Completed requests with an auth_failure category over the selected range, grouped by category, bounded route template, and release SHA.',
+    targets: [
+      lokiTarget(
+        `topk(10, sum by (auth_failure, route, release) (count_over_time(${responses} | json auth_failure="auth_failure", route="route", release="release" | auth_failure!="" | route!="" | __error__="" [$__range])))`,
+        'instant',
+      ),
+    ],
+    unit: 'short',
+    type: 'bargauge',
+  },
+  {
+    id: 28,
+    title: 'Recent auth & authorization failure events',
+    description: 'Sanitized completion events with an auth_failure category, HTTP status, bounded route template, release SHA, and sampled trace ID.',
+    targets: [
+      lokiTarget(
+        `${responses} | json auth_failure="auth_failure", status="status", route="route", release="release" | auth_failure!="" | __error__=""`,
+        'range',
+      ),
+    ],
+    type: 'logs',
+  },
+];
+for (const [index, { id, title, description, targets: panelTargets, unit, type }] of authPanels.entries()) {
+  const template = type === 'logs'
+    ? panels.find((panel) => panel.id === 10)
+    : type === 'timeseries'
+      ? throughput
+      : slowestRoutes;
+  const panel = {
+    ...template,
+    id,
+    title,
+    description,
+    datasource: loki,
+    gridPos: { x: (index % 2) * 12, y: 85 + Math.floor(index / 2) * 8, h: 8, w: 12 },
+    ...(unit ? { fieldConfig: { defaults: { noValue: 'No data', unit }, overrides: [] } } : {}),
+    targets: panelTargets,
+  };
+  const priorIndex = panels.findIndex((existing) => existing.id === id);
+  if (priorIndex === -1) panels.push(panel);
+  else panels[priorIndex] = panel;
+}
+
 function alertRule({ name, value, receiver }, { key, title, expression, threshold, summary, panelId, datasource = prometheus }) {
   const env = name.toLowerCase();
   return {
@@ -283,11 +436,18 @@ function alertRule({ name, value, receiver }, { key, title, expression, threshol
   };
 }
 
+const swapInLimit = 200;
+const majorFaultLimit = 500;
+
 function apiRules(environment) {
+  const hostPressure = (metric, signal, limit) =>
+    `label_replace(rate(${metric}{supabase_project_ref="${environment.databaseRef}"}[5m]) / ${limit}, "signal", "${signal}", "", "")`;
   const completed = responseEvents(environment.value);
   const total = `sum(count_over_time(${completed}[10m]))`;
   const errors = `sum(count_over_time(${completed} |= \`"status_class":"5xx"\`[10m]))`;
   const latency = `quantile_over_time(0.95, ${completed} | json duration_seconds="duration_seconds" | unwrap duration_seconds | __error__="" [10m]) by ()`;
+  const authOutages = `sum(count_over_time(${authFailuresMatching(completed, dependencyFailures)} [10m]))`;
+  const authDenials = `sum(count_over_time(${authFailuresMatching(completed, `${authenticationRejections}|${authorizationDenials}`)} [10m]))`;
   return [
     alertRule(environment, {
       key: 'api-5xx',
@@ -308,13 +468,31 @@ function apiRules(environment) {
       summary: 'API p95 exceeded 1 second for 5 minutes, with at least 20 completed requests per 10-minute window.',
     }),
     alertRule(environment, {
+      key: 'auth-dependency-outage',
+      title: 'Auth provider or credential gate outage',
+      expression: authOutages,
+      datasource: loki,
+      threshold: 2,
+      panelId: 26,
+      summary: `At least 3 operational auth/credential dependency failures (${dependencyFailures.replaceAll('|', ', ')}) in 10 minutes for 5 minutes. Excludes ordinary 401/403 denials. Runbook: docs/observability/runtime-monitoring.md#diagnose-api-authentication-failures`,
+    }),
+    alertRule(environment, {
+      key: 'auth-rejection-spike',
+      title: 'Elevated API auth or authorization rejection rate',
+      expression: `(100 * (${authDenials} or vector(0))) / (${total} >= 20)`,
+      datasource: loki,
+      threshold: 25,
+      panelId: 25,
+      summary: 'More than 25% of completed API requests were rejected for token or authorization failures (excluding missing/malformed bearer probes) for 5 minutes, with at least 20 completed requests per 10-minute window. Runbook: docs/observability/runtime-monitoring.md#diagnose-api-authentication-failures',
+    }),
+    alertRule(environment, {
       key: 'db-swap-pressure',
       title: 'Database host swap-in or major fault pressure',
-      expression: `max(label_replace(rate(node_vmstat_pswpin{deployment_environment_name="${environment.value}"}[5m]), "signal", "swap", "__name__", ".*") or label_replace(rate(node_vmstat_pgmajfault{deployment_environment_name="${environment.value}"}[5m]), "signal", "fault", "__name__", ".*"))`,
+      expression: `max(${hostPressure('node_vmstat_pswpin', 'swap', swapInLimit)} or ${hostPressure('node_vmstat_pgmajfault', 'fault', majorFaultLimit)})`,
       datasource: prometheus,
-      threshold: 50,
-      panelId: 23,
-      summary: 'Database host swap-in or major page-fault rate exceeded 50/s for 5 minutes. Correlate with memory available, I/O wait, active backends and API p95 tails.',
+      threshold: 1,
+      panelId: 29,
+      summary: `Database host swap-in exceeded ${swapInLimit} pages/s or major page faults exceeded ${majorFaultLimit}/s for 5 minutes. The value is the ratio to the exceeded limit. Correlate with memory available, I/O wait, active backends and API p95 tails.`,
     }),
   ];
 }

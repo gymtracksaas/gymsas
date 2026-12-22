@@ -1,7 +1,7 @@
 "use server";
 
 import { revalidatePath } from "next/cache";
-import { requestCustomerApi } from "@/lib/api/customer-api";
+import { createCustomerApiRequester } from "@/lib/api/customer-api";
 import { SITE_LIMIT_MESSAGE, siteResponse, type SiteFormState } from "./contracts";
 
 export async function saveSiteAction(
@@ -16,13 +16,12 @@ export async function saveSiteAction(
     name.length > 150 || !timezone.trim() || timezone.length > 50) {
     return { status: "error", message: "Enter a site name and a valid time zone." };
   }
-  const result = await requestCustomerApi({
+  const result = await createCustomerApiRequester().mutate({
     path: siteId ? `/sites/${encodeURIComponent(siteId)}` : "/sites",
     organizationId,
     method: siteId ? "PATCH" : "POST",
     body: { name: name.trim(), timezone: timezone.trim() },
     validateResponse: siteResponse(organizationId, siteId ?? undefined),
-    authorizeOrganization: (organization) => organization.role === "owner",
   });
   if (!result.ok) {
     if (result.code === "SITE_LIMIT_REACHED") {

@@ -165,7 +165,7 @@ test("a Plan read denial names the real reason and never an outage", () => {
   assert.doesNotMatch(planFailureMessage("unavailable"), /permission/);
 });
 
-test("custom staff are offered no Plan write control, form or server action", async () => {
+test("custom staff are offered no Plan write control or form, and the API decides submitted saves", async () => {
   // The list page offers Add plan only to an active Owner.
   const list = await readFile(new URL("./page.tsx", import.meta.url), "utf8");
   assert.match(list, /const canWrite = organization\.role === "owner"/);
@@ -177,7 +177,7 @@ test("custom staff are offered no Plan write control, form or server action", as
   const edit = await readFile(new URL("./[planId]/edit/screen.tsx", import.meta.url), "utf8");
   assert.match(edit, /organization\.role !== "owner"/);
   assert.match(edit, /Only an Owner can manage membership plans/);
-  // The server actions enforce the same Owner-only rule.
   const actions = await readFile(new URL("./actions.ts", import.meta.url), "utf8");
-  assert.match(actions, /authorizeOrganization: \(organization\) => organization\.role === "owner"/);
+  assert.equal(actions.match(/createCustomerApiRequester\(\)\.mutate<MembershipPlan>/g)?.length, 2);
+  assert.doesNotMatch(actions, /authorizeOrganization|getContext|requestCustomerApi/);
 });

@@ -89,7 +89,7 @@ deletion. A persistent server-side session store is needed to close that gap.
 - The login form announces “Signing in…” while submitting credentials and
   “Opening workspace…” during navigation. On password sign-in, the dashboard
   shows a loading shell while the browser checks for a pending staff invitation.
-  On the normal streamed single-organization path, the `entry=login` dashboard
+  On the normal streamed single-organization path, the login or bare dashboard
   overview supplies the workspace and permitted sections, or a route, without a
   separate context request; provisioning, non-streamed or unavailable fallback
   paths keep the context bootstrap. The browser renders protected content only

@@ -24,22 +24,32 @@ export class MembershipPlansWriteService {
       }, async (tx, scope) => {
         const input: CreateMembershipPlan = deferred.value();
         const values = membershipPlanInsert(scope.organizationId, input);
-        // Runtime INSERT is column-limited; let PostgreSQL supply id and timestamps.
-        const [inserted] = await tx.execute(sql`
+        const [row] = await tx.execute<typeof membershipPlans.$inferSelect>(sql`
           INSERT INTO app.membership_plans (
             organization_id, name, description, duration_months, price, currency, is_active
           ) VALUES (
             ${values.organizationId}, ${values.name}, ${values.description},
             ${values.durationMonths}, ${values.price}, ${values.currency}, ${values.isActive}
-          ) RETURNING id
+          )
+          RETURNING
+            id,
+            organization_id AS "organizationId",
+            name,
+            description,
+            duration_months AS "durationMonths",
+            price,
+            currency,
+            is_active AS "isActive",
+            calendar_rule_id AS "calendarRuleId",
+            created_at AS "createdAt",
+            updated_at AS "updatedAt"
         `);
-        const planId = inserted?.['id'];
-        if (typeof planId !== 'string') throw new CustomerDomainError('INTERNAL_ERROR');
-        const [row] = await tx.select().from(membershipPlans).where(and(
-          customerPredicate(scope, membershipPlans), eq(membershipPlans.id, planId),
-        ));
         if (!row) throw new CustomerDomainError('INTERNAL_ERROR');
-        return toMembershipPlan(row);
+        return toMembershipPlan({
+          ...row,
+          createdAt: new Date(row.createdAt),
+          updatedAt: new Date(row.updatedAt),
+        });
       }, deferred.validate);
     } catch (error) {
       throw translateCustomerDatabaseError(error);

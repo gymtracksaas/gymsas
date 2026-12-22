@@ -264,7 +264,7 @@ describe('the approval provisioning flow against real PostgreSQL', () => {
     const actor = customerFixture.platformOnly;
     await harness.admin`INSERT INTO app.organizations (id, name, slug, status)
       VALUES (${organizationId}, 'Manual gym', ${'manual-' + organizationId}, 'provisioning')`;
-    await expect(service.createFirstOwner(customerFixture.atlasOwner, organizationId, input)).rejects.toMatchObject({ status: 403 });
+    await expect(service.createFirstOwner({ id: customerFixture.atlasOwner }, organizationId, input)).rejects.toMatchObject({ status: 403 });
 
     let entered!: () => void;
     let release!: () => void;
@@ -278,10 +278,10 @@ describe('the approval provisioning flow against real PostgreSQL', () => {
       return { kind: 'unknown' };
     };
     provider.lookupOutcome = () => ({ kind: 'absent' });
-    const first = service.createFirstOwner(actor, organizationId, input);
+    const first = service.createFirstOwner({ id: actor }, organizationId, input);
     try {
       await Promise.race([started, first]);
-      const concurrent = await service.createFirstOwner(actor, organizationId, input);
+      const concurrent = await service.createFirstOwner({ id: actor }, organizationId, input);
       expect(concurrent.status).toBe('claimed');
       expect(provider.created).toHaveLength(1);
     } finally {
@@ -290,18 +290,18 @@ describe('the approval provisioning flow against real PostgreSQL', () => {
     await expect(first).resolves.toMatchObject({ status: 'reconciliation_required' });
     expect(await harness.admin`SELECT id FROM app.staff_memberships WHERE organization_id = ${organizationId}`).toEqual([]);
     provider.lookupOutcome = undefined;
-    await expect(service.retryFirstOwner(actor, organizationId)).resolves.toMatchObject({ status: 'finalized', deliveryStatus: 'sent' });
+    await expect(service.retryFirstOwner({ id: actor }, organizationId)).resolves.toMatchObject({ status: 'finalized', deliveryStatus: 'sent' });
     expect(provider.created).toHaveLength(1);
     expect(mail.sent).toHaveLength(1);
     expect(await harness.admin`SELECT auth_user_id, role FROM app.staff_memberships WHERE organization_id = ${organizationId}`)
       .toEqual([{ auth_user_id: provider.created[0], role: 'owner' }]);
-    await expect(service.createFirstOwner(actor, organizationId, { ...input, email: INPUT.email })).rejects.toMatchObject({ status: 409 });
+    await expect(service.createFirstOwner({ id: actor }, organizationId, { ...input, email: INPUT.email })).rejects.toMatchObject({ status: 409 });
   });
 
   it('provisions exactly one organization, one protected Owner and zero sites', async () => {
     const applicationId = await createApplication();
 
-    const view = await service.approve(customerFixture.platformOnly, applicationId, 0);
+    const view = await service.approve({ id: customerFixture.platformOnly }, applicationId, 0);
 
     expect(view.application).toMatchObject({
       id: applicationId,
@@ -406,13 +406,13 @@ describe('the approval provisioning flow against real PostgreSQL', () => {
     const applicationId = await createApplication();
     const operationId = provisioningOperationId(applicationId);
 
-    const view = await service.approve(customerFixture.platformOnly, applicationId, 0);
+    const view = await service.approve({ id: customerFixture.platformOnly }, applicationId, 0);
     expect(view.provisioning).toMatchObject({ status: 'finalized', attempt: 1, fence: 1 });
     expect(provider.created).toHaveLength(1);
 
-    const replay = await service.approve(customerFixture.platformOnly, applicationId, 0);
+    const replay = await service.approve({ id: customerFixture.platformOnly }, applicationId, 0);
     expect(replay.provisioning?.operationId).toBe(operationId);
-    const resumed = await service.retryProvisioning(customerFixture.platformOnly, applicationId);
+    const resumed = await service.retryProvisioning({ id: customerFixture.platformOnly }, applicationId);
     expect(resumed.provisioning?.operationId).toBe(operationId);
     expect(provider.created).toHaveLength(1);
 
@@ -493,7 +493,7 @@ describe('the approval provisioning flow against real PostgreSQL', () => {
     async ({ outcome, expectedStatus }) => {
       mail.outcome = outcome;
       const applicationId = await createApplication();
-      await service.approve(customerFixture.platformOnly, applicationId, 0);
+      await service.approve({ id: customerFixture.platformOnly }, applicationId, 0);
 
       const ownerId = reservedPrincipalId(applicationId);
       const [gate] =
@@ -524,7 +524,7 @@ describe('the approval provisioning flow against real PostgreSQL', () => {
   it('does not retry an unknown Auth update or release its gate without a trusted receipt', async () => {
     provider.passwordOutcome = 'unknown';
     const applicationId = await createApplication();
-    await service.approve(customerFixture.platformOnly, applicationId, 0);
+    await service.approve({ id: customerFixture.platformOnly }, applicationId, 0);
     const operationId = provisioningOperationId(applicationId);
     const ownerId = reservedPrincipalId(applicationId);
 
@@ -554,7 +554,7 @@ describe('the approval provisioning flow against real PostgreSQL', () => {
 
   it('rotates an expired credential only through explicit Admin reissue without duplicating the Owner or organization', async () => {
     const applicationId = await createApplication();
-    await service.approve(customerFixture.platformOnly, applicationId, 0);
+    await service.approve({ id: customerFixture.platformOnly }, applicationId, 0);
     const operationId = provisioningOperationId(applicationId);
     const organizationId = provisioningOrganizationId(applicationId);
     const ownerId = reservedPrincipalId(applicationId);
@@ -648,7 +648,7 @@ describe('the approval provisioning flow against real PostgreSQL', () => {
 
   it('completes a trusted first change after atomic provider revocation and denies stale or wrong-generation JWTs', async () => {
     const applicationId = await createApplication();
-    await service.approve(customerFixture.platformOnly, applicationId, 0);
+    await service.approve({ id: customerFixture.platformOnly }, applicationId, 0);
     const ownerId = reservedPrincipalId(applicationId);
     const operationId = provisioningOperationId(applicationId);
     const gates = new CredentialGateService(harness.database);
@@ -745,7 +745,7 @@ describe('the approval provisioning flow against real PostgreSQL', () => {
 
   async function pendingOwner(status: 'pending' | 'unknown' | 'auth_updated' = 'auth_updated') {
     const applicationId = await createApplication();
-    await service.approve(customerFixture.platformOnly, applicationId, 0);
+    await service.approve({ id: customerFixture.platformOnly }, applicationId, 0);
     const user = { id: reservedPrincipalId(applicationId), issuedAt: Math.floor(Date.now() / 1000) - 60, credentialGeneration: 1 };
     const mutationId = randomUUID();
     // The claim and receipt transitions use the same restricted-role scopes as
@@ -819,7 +819,7 @@ describe('the approval provisioning flow against real PostgreSQL', () => {
 
   it('rolls completion, cutoff and audit back together and then resumes the same update', async () => {
     const applicationId = await createApplication();
-    await service.approve(customerFixture.platformOnly, applicationId, 0);
+    await service.approve({ id: customerFixture.platformOnly }, applicationId, 0);
     const user = { id: reservedPrincipalId(applicationId), credentialGeneration: 1 };
     const [before] = await harness.admin`SELECT invalid_before FROM private.credential_gates WHERE auth_user_id = ${user.id}`;
     const failingAudit = { record: async () => { throw new Error('synthetic audit interruption'); } } as unknown as AdminAuditService;
@@ -905,8 +905,8 @@ describe('the approval provisioning flow against real PostgreSQL', () => {
 
   it('answers a replayed approval with the recorded outcome and never provisions twice', async () => {
     const applicationId = await createApplication();
-    const first = await service.approve(customerFixture.platformOnly, applicationId, 0);
-    const replay = await service.approve(customerFixture.platformOnly, applicationId, 1);
+    const first = await service.approve({ id: customerFixture.platformOnly }, applicationId, 0);
+    const replay = await service.approve({ id: customerFixture.platformOnly }, applicationId, 1);
 
     expect(replay.provisioning).toMatchObject({
       operationId: first.provisioning?.operationId,
@@ -925,7 +925,7 @@ describe('the approval provisioning flow against real PostgreSQL', () => {
   it('refuses a stale decision version with the sanitized conflict code', async () => {
     const applicationId = await createApplication();
     await expect(
-      service.approve(customerFixture.platformOnly, applicationId, 3),
+      service.approve({ id: customerFixture.platformOnly }, applicationId, 3),
     ).rejects.toMatchObject({ response: { code: 'APPLICATION_DECISION_STALE' } });
     const [row] = await harness.admin`SELECT status FROM private.demo_requests WHERE id = ${applicationId}`;
     expect(row.status).toBe('pending');
@@ -934,7 +934,7 @@ describe('the approval provisioning flow against real PostgreSQL', () => {
   it('denies a caller without current Platform Admin eligibility', async () => {
     const applicationId = await createApplication();
     await expect(
-      service.approve(customerFixture.atlasOwner, applicationId, 0),
+      service.approve({ id: customerFixture.atlasOwner }, applicationId, 0),
     ).rejects.toMatchObject({ status: 403 });
     expect(provider.created).toHaveLength(0);
   });
@@ -965,8 +965,8 @@ describe('the approval provisioning flow against real PostgreSQL', () => {
     );
     try {
       const results = await Promise.allSettled([
-        service.approve(customerFixture.platformOnly, applicationId, 0),
-        secondService.approve(second, applicationId, 0),
+        service.approve({ id: customerFixture.platformOnly }, applicationId, 0),
+        secondService.approve({ id: second }, applicationId, 0),
       ]);
       // The loser is told the truth: the recorded outcome of the same
       // operation, never a second decision and never an error.
@@ -997,7 +997,7 @@ describe('the approval provisioning flow against real PostgreSQL', () => {
     const applicationId = await createApplication();
     provider.createOutcome = () => ({ kind: 'email_exists' });
 
-    const view = await service.approve(customerFixture.platformOnly, applicationId, 0);
+    const view = await service.approve({ id: customerFixture.platformOnly }, applicationId, 0);
 
     expect(view.provisioning).toMatchObject({
       status: 'failed',
@@ -1013,7 +1013,7 @@ describe('the approval provisioning flow against real PostgreSQL', () => {
     expect(provider.created).toHaveLength(1);
     // The attempt is terminal: a retry reports it and never calls the
     // provider again.
-    const retry = await service.retryProvisioning(customerFixture.platformOnly, applicationId);
+    const retry = await service.retryProvisioning({ id: customerFixture.platformOnly }, applicationId);
     expect(retry.provisioning).toMatchObject({ status: 'failed', failureCode: 'AUTH_EMAIL_EXISTS' });
     expect(provider.created).toHaveLength(1);
   });
@@ -1024,7 +1024,7 @@ describe('the approval provisioning flow against real PostgreSQL', () => {
     await harness.admin`INSERT INTO app.organizations (id, name, slug, status)
       VALUES (${organizationId}, 'Foreign gym', 'foreign-reserved-id', 'provisioning')`;
 
-    const view = await service.approve(customerFixture.platformOnly, applicationId, 0);
+    const view = await service.approve({ id: customerFixture.platformOnly }, applicationId, 0);
 
     expect(view.provisioning).toMatchObject({
       status: 'failed',
@@ -1045,7 +1045,7 @@ describe('the approval provisioning flow against real PostgreSQL', () => {
     await harness.admin`INSERT INTO app.organizations (name, slug, status)
       VALUES ('Foreign gym', ${slug}, 'provisioning')`;
 
-    const view = await service.approve(customerFixture.platformOnly, applicationId, 0);
+    const view = await service.approve({ id: customerFixture.platformOnly }, applicationId, 0);
 
     expect(view.provisioning).toMatchObject({
       status: 'failed',
@@ -1066,7 +1066,7 @@ describe('the approval provisioning flow against real PostgreSQL', () => {
     // A principal that exists but carries no correlation from this operation.
     await harness.admin`INSERT INTO auth.users VALUES (${reservedPrincipalId(applicationId)})`;
 
-    const view = await service.approve(customerFixture.platformOnly, applicationId, 0);
+    const view = await service.approve({ id: customerFixture.platformOnly }, applicationId, 0);
 
     expect(view.provisioning).toMatchObject({
       status: 'reconciliation_required',
@@ -1078,7 +1078,7 @@ describe('the approval provisioning flow against real PostgreSQL', () => {
 
     // A reconciliation-required operation is never resumed automatically.
     await expect(
-      service.retryProvisioning(customerFixture.platformOnly, applicationId),
+      service.retryProvisioning({ id: customerFixture.platformOnly }, applicationId),
     ).rejects.toMatchObject({
       response: { code: 'APPROVAL_RECONCILIATION_REQUIRED' },
     });
@@ -1096,7 +1096,7 @@ describe('the approval provisioning flow against real PostgreSQL', () => {
       provider.correlation.set(input.principalId, input.operationId);
     };
 
-    const view = await service.approve(customerFixture.platformOnly, applicationId, 0);
+    const view = await service.approve({ id: customerFixture.platformOnly }, applicationId, 0);
 
     expect(view.provisioning).toMatchObject({
       status: 'finalized',
@@ -1110,22 +1110,22 @@ describe('the approval provisioning flow against real PostgreSQL', () => {
 
   it('never calls the provider twice for one operation', async () => {
     const applicationId = await createApplication();
-    await service.approve(customerFixture.platformOnly, applicationId, 0);
-    await service.retryProvisioning(customerFixture.platformOnly, applicationId);
-    await service.retryProvisioning(customerFixture.platformOnly, applicationId);
+    await service.approve({ id: customerFixture.platformOnly }, applicationId, 0);
+    await service.retryProvisioning({ id: customerFixture.platformOnly }, applicationId);
+    await service.retryProvisioning({ id: customerFixture.platformOnly }, applicationId);
     expect(provider.created).toHaveLength(1);
   });
 
   it('refuses to act while another worker holds a live lease', async () => {
     const applicationId = await createApplication();
-    await service.approve(customerFixture.platformOnly, applicationId, 0);
+    await service.approve({ id: customerFixture.platformOnly }, applicationId, 0);
     await harness.admin`UPDATE private.provisioning_operations
       SET status = 'claimed', stage = 'claimed', attempt = 1,
           lease_expires_at = now() + interval '10 minutes'
       WHERE application_id = ${applicationId}`;
 
     await expect(
-      service.retryProvisioning(customerFixture.platformOnly, applicationId),
+      service.retryProvisioning({ id: customerFixture.platformOnly }, applicationId),
     ).rejects.toMatchObject({ response: { code: 'APPROVAL_IN_PROGRESS' } });
     expect(provider.created).toHaveLength(1);
   });
@@ -1137,14 +1137,14 @@ describe('the approval provisioning flow against real PostgreSQL', () => {
         SET status = 'held', held_at = now() WHERE id = ${input.operationId}`;
     };
 
-    const view = await service.approve(customerFixture.platformOnly, applicationId, 0);
+    const view = await service.approve({ id: customerFixture.platformOnly }, applicationId, 0);
 
     expect(view.provisioning).toMatchObject({ status: 'held' });
     const [organizationCount] = await harness.admin`SELECT count(*)::int AS count
       FROM app.organizations WHERE id = ${provisioningOrganizationId(applicationId)}`;
     expect(Number(organizationCount.count)).toBe(0);
     await expect(
-      service.retryProvisioning(customerFixture.platformOnly, applicationId),
+      service.retryProvisioning({ id: customerFixture.platformOnly }, applicationId),
     ).rejects.toMatchObject({ response: { code: 'APPROVAL_HELD' } });
   });
 
@@ -1156,7 +1156,7 @@ describe('the approval provisioning flow against real PostgreSQL', () => {
     };
 
     await expect(
-      service.approve(customerFixture.platformOnly, applicationId, 0),
+      service.approve({ id: customerFixture.platformOnly }, applicationId, 0),
     ).rejects.toMatchObject({ status: 403 });
 
     // The provider already ran, but the principal was never recorded, so the
@@ -1177,7 +1177,7 @@ describe('the approval provisioning flow against real PostgreSQL', () => {
       WHERE application_id = ${applicationId}`;
     await harness.admin`UPDATE private.platform_admins SET revoked_at = NULL
       WHERE auth_user_id = ${customerFixture.platformOnly}`;
-    const view = await service.retryProvisioning(customerFixture.platformOnly, applicationId);
+    const view = await service.retryProvisioning({ id: customerFixture.platformOnly }, applicationId);
     expect(view.provisioning).toMatchObject({ status: 'finalized' });
     expect(provider.created).toHaveLength(1);
     expect(provider.lookups).toEqual([reservedPrincipalId(applicationId)]);
@@ -1207,7 +1207,7 @@ describe('the approval provisioning flow against real PostgreSQL', () => {
         WHERE auth_user_id = ${customerFixture.platformOnly}`;
     };
     await expect(
-      service.approve(customerFixture.platformOnly, applicationId, 0),
+      service.approve({ id: customerFixture.platformOnly }, applicationId, 0),
     ).rejects.toMatchObject({ status: 403 });
 
     const claimed = await operationRow(applicationId);
@@ -1251,7 +1251,7 @@ describe('the approval provisioning flow against real PostgreSQL', () => {
     await harness.admin`UPDATE private.provisioning_operations
       SET lease_expires_at = now() - interval '1 minute'
       WHERE application_id = ${applicationId}`;
-    const view = await service.retryProvisioning(customerFixture.platformOnly, applicationId);
+    const view = await service.retryProvisioning({ id: customerFixture.platformOnly }, applicationId);
     expect(view.provisioning).toMatchObject({ status: 'finalized', ownerCreated: true });
 
     const owners = await harness.admin`SELECT auth_user_id FROM app.staff_memberships
@@ -1279,7 +1279,7 @@ describe('the approval provisioning flow against real PostgreSQL', () => {
     await harness.admin`REVOKE INSERT ON private.audit_events FROM gymtrack_runtime`;
     try {
       await expect(
-        service.approve(customerFixture.platformOnly, applicationId, 0),
+        service.approve({ id: customerFixture.platformOnly }, applicationId, 0),
       ).rejects.toThrow();
       const [row] = await harness.admin`SELECT status, decision_version FROM private.demo_requests
         WHERE id = ${applicationId}`;
@@ -1319,7 +1319,7 @@ describe('the approval provisioning flow against real PostgreSQL', () => {
     });
     try {
       await expect(
-        service.approve(customerFixture.platformOnly, applicationId, 0),
+        service.approve({ id: customerFixture.platformOnly }, applicationId, 0),
       ).rejects.toThrow();
       expect(reports).toHaveLength(0);
       const [organizationCount] = await harness.admin`SELECT count(*)::int AS count
@@ -1342,7 +1342,7 @@ describe('the approval provisioning flow against real PostgreSQL', () => {
     }
 
     // The retry resumes the same operation without a second provider call.
-    const view = await service.retryProvisioning(customerFixture.platformOnly, applicationId);
+    const view = await service.retryProvisioning({ id: customerFixture.platformOnly }, applicationId);
     expect(view.provisioning).toMatchObject({ status: 'finalized' });
     expect(provider.created).toHaveLength(1);
   });
@@ -1370,7 +1370,7 @@ describe('the approval provisioning flow against real PostgreSQL', () => {
     });
     try {
       await expect(
-        service.approve(customerFixture.platformOnly, applicationId, 0),
+        service.approve({ id: customerFixture.platformOnly }, applicationId, 0),
       ).rejects.toThrow();
       expect(reports).toEqual([
         {
@@ -1404,7 +1404,7 @@ describe('the approval provisioning flow against real PostgreSQL', () => {
     try {
       await harness.admin`UPDATE private.provisioning_operations
         SET lease_expires_at = now() - interval '1 second' WHERE id = ${operationId}`;
-      const view = await service.retryProvisioning(customerFixture.platformOnly, applicationId);
+      const view = await service.retryProvisioning({ id: customerFixture.platformOnly }, applicationId);
       expect(view.provisioning).toMatchObject({ status: 'finalized' });
       expect(provider.created).toHaveLength(1);
       expect(reports).toHaveLength(1);
@@ -1438,7 +1438,7 @@ describe('the approval provisioning flow against real PostgreSQL', () => {
 
   it('binds the principal once and keeps the anchor out of reach', async () => {
     const applicationId = await createApplication();
-    await service.approve(customerFixture.platformOnly, applicationId, 0);
+    await service.approve({ id: customerFixture.platformOnly }, applicationId, 0);
     const operationId = provisioningOperationId(applicationId);
 
     // A second principal binding is refused by the trigger.
@@ -1475,7 +1475,7 @@ describe('the approval provisioning flow against real PostgreSQL', () => {
 
   it('never exposes the operation ledger to a non-Admin runtime transaction', async () => {
     const applicationId = await createApplication();
-    await service.approve(customerFixture.platformOnly, applicationId, 0);
+    await service.approve({ id: customerFixture.platformOnly }, applicationId, 0);
     const rows = await runtime.begin(async (tx) => {
       await tx`SELECT set_config('gymtrack.auth_user_id', ${customerFixture.atlasOwner}, true)`;
       return tx`SELECT id FROM private.provisioning_operations`;

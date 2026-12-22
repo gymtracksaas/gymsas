@@ -23,13 +23,14 @@
     "test:api": "pnpm --filter api test",
     "test:e2e:api": "pnpm --filter api test:e2e",
     "build:api": "pnpm --filter api build",
+    "verify:smart": "node scripts/dev/checks-changed.mjs --smart",
     "checks:changed": "node scripts/dev/checks-changed.mjs",
     "doctor": "node scripts/dev/doctor.mjs",
     "sonar:pr": "node scripts/ci/sonar-pr-status.mjs",
-    "ci:status": "node scripts/ci/circleci-inspect.mjs status",
-    "ci:logs": "node scripts/ci/circleci-inspect.mjs logs",
-    "ci:evidence": "node scripts/ci/circleci-inspect.mjs evidence",
-    "ci:run": "node scripts/ci/github-run.mjs",
+    "ci:status": "gh run list --repo gymtracksaas/gymsas --workflow ci.yml",
+    "ci:logs": "gh run view --repo gymtracksaas/gymsas --log-failed",
+    "ci:evidence": "gh run view --repo gymtracksaas/gymsas",
+    "ci:run": "gh workflow run ci.yml --repo gymtracksaas/gymsas --ref develop",
     "check:contract": "python3 scripts/ci/validate-customer-openapi.py docs/customer-domain-api-contract.yaml docs/payment-periods-api.yaml docs/demo-requests-api.yaml docs/admin-organizations-api.yaml",
     "test:delivery": "node scripts/dev/require-test-files.mjs \"scripts/tests/*.test.mjs\" \"scripts/db/*.test.mjs\" \"scripts/delivery/*.test.mjs\" \"scripts/ci/*.test.mjs\" \"scripts/dev/*.test.mjs\" && node --test \"scripts/tests/*.test.mjs\" \"scripts/db/*.test.mjs\" \"scripts/delivery/*.test.mjs\" \"scripts/ci/*.test.mjs\" \"scripts/dev/*.test.mjs\"",
     "check:web": "pnpm run lint:web && pnpm run typecheck:web && pnpm run test:web && pnpm run build:web",
@@ -56,7 +57,7 @@
     "lint:e2e": "node scripts/qa/check-journey-rules.mjs && node scripts/dev/check-test-hygiene.mjs tests/e2e && node apps/api/node_modules/oxlint/bin/oxlint tests/e2e playwright.config.ts"
   },
   "devDependencies": {
-    "@playwright/test": "1.64.1",
-    "knip": "^6.51.1"
+    "@playwright/test": "1.66.1",
+    "knip": "^6.56.2"
   }
 }

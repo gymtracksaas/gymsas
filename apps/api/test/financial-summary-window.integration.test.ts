@@ -162,6 +162,8 @@ beforeAll(async () => {
   await seedAroundBoundaries(atlasOne, id(50), id(70), AHEAD);
   await seedAroundBoundaries(atlasTwo, id(51), id(71), BEHIND);
   straddling = await seedStraddlingReversal(atlasOne, id(50), id(70));
+  await harness.admin`SELECT private.rebuild_dashboard_cash_site(s.organization_id, s.id)
+    FROM app.sites s WHERE s.organization_id = ${atlas}`;
 });
 
 afterAll(async () => {

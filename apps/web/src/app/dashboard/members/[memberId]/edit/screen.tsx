@@ -37,7 +37,7 @@ export async function EditMemberScreen({ params, searchParams, inDialog = false 
   const listHref = `/dashboard/members?organization=${encodeURIComponent(current.organizationId)}`;
   const trail = [{ label: "Members", href: listHref }, { label: `${member.firstName} ${member.lastName}`, href: memberHref }, { label: "Edit member" }];
 
-  if (!canEdit) return <FormWorkspace organization={organization} trail={trail}>
+  if (!canEdit) return <FormWorkspace organization={organization} workspace={current.workspace} trail={trail}>
     <section aria-labelledby="edit-member-state-heading" className="flex flex-col gap-3">
       <h1 className="text-3xl font-semibold tracking-tight break-words sm:text-4xl" id="edit-member-state-heading">Member is read-only</h1>
       <p className="max-w-3xl text-[15px] leading-relaxed text-muted-foreground">Your current organization or site access does not allow editing this member.</p>
@@ -49,7 +49,7 @@ export async function EditMemberScreen({ params, searchParams, inDialog = false 
 
   const sites = organization.sites;
 
-  return <FormWorkspace organization={organization} trail={trail}>
+  return <FormWorkspace organization={organization} workspace={current.workspace} trail={trail}>
     <section aria-labelledby="edit-member-heading" className="flex flex-col gap-3">
       <h1 className="text-3xl font-semibold tracking-tight break-words sm:text-4xl" id="edit-member-heading">Edit member</h1>
       <p className="max-w-3xl text-[15px] leading-relaxed text-muted-foreground">The organization and site stay unchanged. Empty contact fields clear their saved values.</p>

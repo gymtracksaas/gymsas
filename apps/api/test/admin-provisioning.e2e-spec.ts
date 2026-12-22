@@ -20,40 +20,42 @@ describe('Admin provisioning routes (e2e)', () => {
     user: 'ordinary-user',
     revokedAdmin: 'revoked-platform-admin',
   };
+  const adminOnly = <T>(value: T) =>
+    vi.fn(({ id: userId }: { id: string }) =>
+      userId === 'platform-admin'
+        ? Promise.resolve(value)
+        : Promise.reject(new ForbiddenException('Platform Admin access required')),
+    );
   const service = {
-    listOrganizations: vi.fn().mockResolvedValue([]),
+    listOrganizations: adminOnly([]),
     listOrganizationSummaries: vi.fn(({ id: userId }: { id: string }, { page }: { page?: string }) =>
       userId === 'platform-admin'
         ? Promise.resolve({ page: Number(page ?? 1), hasMore: false, items: [] })
         : Promise.reject(new ForbiddenException('Platform Admin access required')),
     ),
-    getOrganizationWorkspace: vi.fn(({ id: userId }: { id: string }) =>
-      userId === 'platform-admin'
-        ? Promise.resolve({
-            organization: { id: 'org' },
-            sites: [],
-            readiness: {
-              siteCount: 0,
-              activeOwnerCount: 0,
-              ready: false,
-              missing: ['site_required', 'active_owner_required'],
-            },
-            invitations: [],
-          })
-        : Promise.reject(new ForbiddenException('Platform Admin access required')),
-    ),
-    createOrganization: vi.fn().mockResolvedValue({ id: 'org' }),
-    getOrganization: vi.fn().mockResolvedValue({ id: 'org' }),
-    updateOrganization: vi.fn().mockResolvedValue({ id: 'org' }),
-    listSites: vi.fn().mockResolvedValue([]),
-    createSite: vi.fn().mockResolvedValue({ id: 'site' }),
-    getSite: vi.fn().mockResolvedValue({ id: 'site' }),
-    updateSite: vi.fn().mockResolvedValue({ id: 'site' }),
+    getOrganizationWorkspace: adminOnly({
+      organization: { id: 'org' },
+      sites: [],
+      readiness: {
+        siteCount: 0,
+        activeOwnerCount: 0,
+        ready: false,
+        missing: ['site_required', 'active_owner_required'],
+      },
+      invitations: [],
+    }),
+    createOrganization: adminOnly({ id: 'org' }),
+    getOrganization: adminOnly({ id: 'org' }),
+    updateOrganization: adminOnly({ id: 'org' }),
+    listSites: adminOnly([]),
+    createSite: adminOnly({ id: 'site' }),
+    getSite: adminOnly({ id: 'site' }),
+    updateSite: adminOnly({ id: 'site' }),
   };
   const lifecycleService = {
-    getReadiness: vi.fn().mockResolvedValue({ siteCount: 1, activeOwnerCount: 1, ready: true, missing: [] }),
-    activate: vi.fn().mockResolvedValue({ id: 'org', status: 'active' }),
-    suspend: vi.fn().mockResolvedValue({ id: 'org', status: 'suspended' }),
+    getReadiness: adminOnly({ siteCount: 1, activeOwnerCount: 1, ready: true, missing: [] }),
+    activate: adminOnly({ id: 'org', status: 'active' }),
+    suspend: adminOnly({ id: 'org', status: 'suspended' }),
   };
 
   async function buildApp(
@@ -142,12 +144,12 @@ describe('Admin provisioning routes (e2e)', () => {
       .expect('Deprecation', '@1796428800')
       .expect(
         'Link',
-        '<https://gitlab.com/trackgym101/gymsas/-/blob/develop/docs/api-notes.md#deprecated-admin-organization-list>; rel="deprecation"',
+        '<https://github.com/gymtracksaas/gymsas/blob/develop/docs/api-notes.md#deprecated-admin-organization-list>; rel="deprecation"',
       )
       .expect('Cache-Control', 'private, no-store')
       .expect(200, []);
     expect(service.listOrganizations).toHaveBeenCalledExactlyOnceWith(
-      'platform-admin',
+      { id: 'platform-admin' },
     );
   });
 
@@ -299,7 +301,7 @@ describe('Admin provisioning routes (e2e)', () => {
           code: 'PASSWORD_CHANGE_REQUIRED',
         });
       }
-      expect(gate.withAllowedIdentityRead).toHaveBeenCalledTimes(2);
+      expect(gate.withAllowedIdentityRead).toHaveBeenCalledTimes(3);
       expect(isEligible).not.toHaveBeenCalled();
     } finally {
       await gated.close();

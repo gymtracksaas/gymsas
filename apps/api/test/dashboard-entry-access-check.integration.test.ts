@@ -28,6 +28,7 @@ const customRole = id(9102);
 const customMembership = id(9103);
 const managerMembership = id(33);
 const gatedUser = id(9120);
+const platformManager = id(9130);
 
 const jwtUsers: Record<string, string> = {
   owner: customerFixture.atlasOwner,
@@ -37,7 +38,9 @@ const jwtUsers: Record<string, string> = {
   revoked: customerFixture.revokedManager,
   provisioning: customerFixture.provisioningOwner,
   custom: customUser,
+  suspended: customerFixture.suspendedOwner,
   gated: gatedUser,
+  platformManager,
 };
 
 let harness: CustomerPostgresHarness | undefined;
@@ -93,6 +96,10 @@ beforeAll(async () => {
     await tx`INSERT INTO auth.users VALUES (${gatedUser})`;
     await tx`INSERT INTO app.staff_memberships(id, organization_id, auth_user_id, role)
       VALUES (${id(9121)}, ${atlas}, ${gatedUser}, 'manager')`;
+    await tx`INSERT INTO auth.users VALUES (${platformManager})`;
+    await tx`INSERT INTO app.staff_memberships(id, organization_id, auth_user_id, role)
+      VALUES (${id(9131)}, ${atlas}, ${platformManager}, 'manager')`;
+    await tx`INSERT INTO private.platform_admins(auth_user_id) VALUES (${platformManager})`;
     const issued = new Date(Date.now() - 60_000);
     await tx`INSERT INTO private.credential_gates
       (auth_user_id, generation, state, organization_id, issued_at, expires_at, invalid_before)
@@ -143,10 +150,28 @@ describe('GET /dashboard-overview?entry=login', () => {
   });
 
   it.each([
+    ['manager', 'manager', ['workspace', 'upcoming', 'expired']],
+    ['custom', 'custom', ['workspace']],
+    ['suspended', 'owner', ['workspace', 'upcoming', 'expired', 'summary']],
+  ])('opens the only workspace of the %s caller with the sections of that role', async (token, role, sections) => {
+    const records = lines((await authorized(token, '/dashboard-overview?entry=login').expect(200)).text);
+    expect(records[0]!.workspace).toMatchObject({
+      user: { id: jwtUsers[token] }, organization: { role }, organizationCount: 1, platformAdmin: false,
+    });
+    expect(records.map((record) => Object.keys(record)[0])).toEqual(sections);
+  });
+
+  it('refuses the entry without a verified session', async () => {
+    await request(app.getHttpServer()).get('/dashboard-overview?entry=login').expect(401);
+    await authorized('expired', '/dashboard-overview?entry=login').expect(401);
+  });
+
+  it.each([
     ['dual', 'choose'],
     ['platformOnly', 'admin'],
     ['revoked', 'no-access'],
     ['provisioning', 'start'],
+    ['platformManager', 'start'],
   ])('routes %s to %s with no workspace or widget work', async (token, route) => {
     const { result, operations } = await recordOperations(() => authorized(token, '/dashboard-overview?entry=login').expect(200));
     expect(lines(result.text)).toEqual([{ route }]);
@@ -227,62 +252,6 @@ describe('GET /dashboard-overview?entry=login', () => {
     expect(operations.filter((operation) => operation === 'customer_workspace')).toHaveLength(1);
     expect(operations.indexOf('customer_workspace')).toBeLessThan(operations.indexOf('dashboard_upcoming'));
     expect(operations).not.toContain('dashboard_deadlines_pair');
-  });
-
-  it('uses one paired deadline read after workspace and before cash for entry and explicit selection', async () => {
-    const dashboard = app.get(DashboardOverviewService);
-    expect(dashboard.deadlineReads).toBe('sequential');
-    for (const [path, organizationId] of [
-      ['/dashboard-overview?entry=login', undefined],
-      ['/dashboard-overview', atlas],
-    ] as const) {
-      const previous = dashboard.deadlineReads;
-      dashboard.deadlineReads = 'paired';
-      try {
-        const { result, operations } = await recordOperations(() =>
-          authorized('owner', path, organizationId).expect(200));
-        expect(lines(result.text).map((record) => Object.keys(record)[0])).toEqual([
-          'workspace', 'upcoming', 'expired', 'summary',
-        ]);
-        expect(operations.filter((operation) => operation === 'dashboard_deadlines_pair')).toHaveLength(1);
-        expect(operations).not.toContain('membership_deadline_rows');
-        expect(operations).not.toContain('dashboard_upcoming');
-        expect(operations).not.toContain('dashboard_expired');
-        expect(operations.filter((operation) => operation === 'customer_workspace')).toHaveLength(1);
-        expect(operations.filter((operation) => operation === 'identity_read')).toHaveLength(1);
-        expect(operations).not.toContain('customer_scope');
-        expect(operations).not.toContain('selected_workspace');
-        expect(operations.indexOf('customer_workspace')).toBeLessThan(operations.indexOf('dashboard_deadlines_pair'));
-        expect(operations.indexOf('dashboard_deadlines_pair')).toBeLessThan(operations.indexOf('dashboard_cash_summary'));
-      } finally {
-        dashboard.deadlineReads = previous;
-      }
-    }
-  });
-
-  it('keeps authorization, denial and credential gate ahead of a paired deadline read', async () => {
-    const dashboard = app.get(DashboardOverviewService);
-    const previous = dashboard.deadlineReads;
-    dashboard.deadlineReads = 'paired';
-    try {
-      for (const scenario of [
-        { token: 'owner', path: '/dashboard-overview', organizationId: rif, code: 'FORBIDDEN' },
-        { token: 'platformOnly', path: '/dashboard-overview', organizationId: atlas, code: 'FORBIDDEN' },
-        { token: 'revoked', path: '/dashboard-overview', organizationId: atlas, code: 'FORBIDDEN' },
-        { token: 'gated', path: '/dashboard-overview?entry=login', organizationId: undefined, code: 'PASSWORD_CHANGE_REQUIRED' },
-      ] as const) {
-        const { result, operations } = await recordOperations(() =>
-          authorized(scenario.token, scenario.path, scenario.organizationId).expect(403));
-        expect(result.body).toMatchObject({ code: scenario.code });
-        expect(operations).not.toContain('dashboard_entry');
-        expect(operations).not.toContain('dashboard_deadlines_pair');
-        expect(operations).not.toContain('dashboard_upcoming');
-        expect(operations).not.toContain('dashboard_expired');
-        expect(operations).not.toContain('dashboard_cash_summary');
-      }
-    } finally {
-      dashboard.deadlineReads = previous;
-    }
   });
 
   it('keeps refusing a foreign organization on the explicit path', async () => {

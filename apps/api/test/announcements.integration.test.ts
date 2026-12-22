@@ -386,6 +386,14 @@ it('authorizes realtime announcement channels and realtime.messages without SECU
   const siteGrantHints = await admin<{ topic: string }[]>`SELECT topic FROM realtime.sent_hints`;
   expect(siteGrantHints.map(row => row.topic)).toEqual([managerTopic]);
 
+  await admin`INSERT INTO app.staff_roles (id, organization_id, name) VALUES (${id(95)}, ${atlas}, 'Desk')`;
+  await admin`UPDATE app.staff_memberships SET role = NULL, custom_role_id = ${id(95)} WHERE id = ${id(33)}`;
+  expect(await canReceive(atlasManager, managerTopic, { iat: cutoffEpoch + 1, generation: 1 })).toEqual([]);
+  await admin`UPDATE app.staff_memberships SET role = 'manager', custom_role_id = NULL WHERE id = ${id(33)}`;
+  expect(await canReceive(atlasManager, managerTopic, { iat: cutoffEpoch + 1, generation: 1 })).toEqual([
+    { topic: managerTopic, extension: 'broadcast' },
+  ]);
+
   await admin`TRUNCATE realtime.sent_hints`;
   await admin`UPDATE app.staff_memberships SET revoked_at = now() WHERE id = ${id(33)}`;
   const membershipRevokeHints = await admin<{ topic: string }[]>`SELECT topic FROM realtime.sent_hints`;

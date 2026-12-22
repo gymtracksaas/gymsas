@@ -1,9 +1,9 @@
 import type { CustomerApiRequester, CustomerApiResult, CustomerFailure } from "@/lib/api/customer-api";
-import type { MeContextOrganization } from "@/lib/api/me-context";
+import type { MeContextOrganization, SelectedWorkspace } from "@/lib/api/me-context";
 import { memberResponseValidator, type Member } from "../members/contracts.ts";
 import { canCreateMembership, canCreateMembershipAtSite, validatePlanPage, type Plan } from "./contracts.ts";
 
-type CreationResult = { ok: true; member: Member; plans: Plan[]; hasMore: boolean; organization: MeContextOrganization } |
+type CreationResult = { ok: true; member: Member; plans: Plan[]; hasMore: boolean; organization: MeContextOrganization; workspace?: SelectedWorkspace } |
   { ok: false; failure: CustomerFailure };
 
 function creationAccess(result: CustomerApiResult<Member>, expectedSiteId: string): CustomerFailure | null {
@@ -39,5 +39,5 @@ export async function loadPrefilledCreation(
   if (plans.data.items.some((plan) => plan.organizationId.toLowerCase() !== input.organizationId.toLowerCase() || !plan.isActive)) {
     return { ok: false, failure: "contract-error" };
   }
-  return { ok: true, member: member.data, organization: member.organization, plans: plans.data.items, hasMore: plans.data.hasMore };
+  return { ok: true, member: member.data, organization: member.organization, workspace: member.workspace, plans: plans.data.items, hasMore: plans.data.hasMore };
 }

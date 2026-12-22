@@ -34,7 +34,7 @@ before(async () => {
   command('pg_ctl', ['-D', join(directory, 'data'), '-l', join(directory, 'server.log'), '-o', `-h 127.0.0.1 -k ${directory} -p ${port} -c fsync=off -c synchronous_commit=off`, '-w', 'start']);
   started = true;
   const require = createRequire(new URL('../../apps/api/package.json', import.meta.url));
-  const postgres = require('postgres');
+  const postgres = require('postgres').default ?? require('postgres');
   sql = postgres({ host: '127.0.0.1', port, database: 'postgres', user: 'postgres', max: 1, onnotice: () => {} });
   await sql.unsafe(`CREATE EXTENSION pgcrypto; CREATE ROLE anon; CREATE ROLE authenticated; CREATE ROLE service_role;
     CREATE SCHEMA auth; CREATE TABLE auth.users(id uuid PRIMARY KEY);
@@ -122,7 +122,7 @@ check('catalog preserves customer policies and restricts credential-gated access
       roles: ['gymtrack_runtime'],
       cmd: 'ALL',
       qual: '( SELECT private.credential_gate_allows_business_access() AS credential_gate_allows_business_access)',
-      with_check: 'private.credential_gate_allows_business_access()',
+      with_check: '( SELECT private.credential_gate_allows_business_access() AS credential_gate_allows_business_access)',
     });
     const grants = snapshot.runtimePrivileges.find(row => row.name === name);
     assert.equal(grants.delete, false);

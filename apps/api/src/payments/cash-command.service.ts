@@ -104,15 +104,15 @@ export class CashCommandService {
     });
     return this.authorize(user, ownerScope(organizationHeader), async (tx, scope) => {
       const { cashPinRequired } = deferred.value();
-      const [row] = await tx.execute<{ cashPinRequired: boolean }>(sql`
+      await tx.execute(sql`
         INSERT INTO app.organization_cash_settings (organization_id, cash_pin_required, updated_by_auth_user_id)
         VALUES (${scope.organizationId}, ${cashPinRequired}, ${user.id})
         ON CONFLICT (organization_id) DO UPDATE SET
           cash_pin_required = excluded.cash_pin_required,
           updated_at = now(),
           updated_by_auth_user_id = excluded.updated_by_auth_user_id
-        RETURNING cash_pin_required AS "cashPinRequired"`);
-      return { cashPinRequired: row?.cashPinRequired === true };
+      `);
+      return { cashPinRequired };
     }, undefined, deferred.validate);
   }
 

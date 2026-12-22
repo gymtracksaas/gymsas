@@ -99,8 +99,6 @@ const id = (n) => `00000000-0000-4000-8000-${String(n).padStart(12, "0")}`;
 const ORGANIZATION_ID = id(1);
 const SITE_ID = id(2);
 const MEMBER_ID = id(3);
-const OTHER_SITE_ID = id(4);
-const USER_ID = id(10);
 
 const member = {
   id: MEMBER_ID,
@@ -113,14 +111,6 @@ const member = {
   status: "active",
   createdAt: "2026-10-01T00:00:00.000Z",
   updatedAt: "2026-10-01T00:00:00.000Z",
-};
-
-const owner = {
-  id: ORGANIZATION_ID,
-  name: "Gym",
-  role: "owner",
-  status: "active",
-  sites: [{ id: SITE_ID, name: "Centre", timezone: "Africa/Casablanca" }],
 };
 
 /** Every outbound call the transport made, in order. */
@@ -137,27 +127,12 @@ globalThis.fetch = async (url, init = {}) => {
   return respond({ method, url: target, body: init.body });
 };
 
-/** The context the fresh-context pre-check reads. */
-let contextOrganizations = [owner];
-
 beforeEach(() => {
   calls.length = 0;
   probe.revalidated = [];
   probe.redirects = [];
-  contextOrganizations = [owner];
-  respond = ({ url }) => {
-    if (url.endsWith("/v1/me/context")) return contextResponse();
-    return Response.json(member);
-  };
+  respond = () => Response.json(member);
 });
-
-function contextResponse() {
-  return Response.json({
-    user: { id: USER_ID, email: "staff@example.test" },
-    organizations: contextOrganizations,
-    platformAdmin: false,
-  });
-}
 
 function serverError() {
   return Response.json(
@@ -205,8 +180,7 @@ async function captureRedirect(run) {
 }
 
 test("a creation the API could not confirm is dispatched once and never again", async () => {
-  respond = ({ method, url }) => {
-    if (url.endsWith("/v1/me/context")) return contextResponse();
+  respond = ({ method }) => {
     if (method === "POST") return serverError();
     return Response.json(member);
   };
@@ -215,6 +189,7 @@ test("a creation the API could not confirm is dispatched once and never again", 
   const second = await createMemberAction(first, createForm());
 
   assert.equal(writes("POST").length, 1, "the unresolved creation is dispatched once, not twice");
+  assert.equal(calls.length, 1, "the API-authoritative creation makes no pre-write context call");
   assert.equal(first.outcomeUnknown, true, "the dispatched write is reported as unresolved");
   assert.match(first.message, /could not confirm/);
   assert.doesNotMatch(
@@ -228,8 +203,7 @@ test("a creation the API could not confirm is dispatched once and never again", 
 });
 
 test("an update the API could not confirm dispatches one PATCH and never again", async () => {
-  respond = ({ method, url }) => {
-    if (url.endsWith("/v1/me/context")) return contextResponse();
+  respond = ({ method }) => {
     if (method === "PATCH") return serverError();
     return Response.json(member);
   };
@@ -249,8 +223,7 @@ test("an update the API could not confirm dispatches one PATCH and never again",
 
 test("a rejected creation can be corrected and submitted again", async () => {
   let attempts = 0;
-  respond = ({ method, url }) => {
-    if (url.endsWith("/v1/me/context")) return contextResponse();
+  respond = ({ method }) => {
     if (method === "POST") {
       attempts += 1;
       return attempts === 1 ? clientError(400, "VALIDATION_FAILED") : Response.json(member);
@@ -273,8 +246,7 @@ test("a rejected creation can be corrected and submitted again", async () => {
 
 test("a rejected update can be corrected and submitted again", async () => {
   let patches = 0;
-  respond = ({ method, url }) => {
-    if (url.endsWith("/v1/me/context")) return contextResponse();
+  respond = ({ method }) => {
     if (method === "PATCH") {
       patches += 1;
       return patches === 1 ? clientError(400, "VALIDATION_FAILED") : Response.json(member);
@@ -292,23 +264,38 @@ test("a rejected update can be corrected and submitted again", async () => {
   assert.equal(writes("PATCH").length, 2, "a definite rejection may be corrected and submitted again");
 });
 
-test("an update is one scoped PATCH whose refusals stay definite and correctable", async () => {
-  for (const [status, code, message] of [
-    [403, "FORBIDDEN", "You do not have access to this organization or site."],
-    [404, "NOT_FOUND", "This member is unavailable in the selected organization."],
-    [409, "ORGANIZATION_NOT_ACTIVE", "This organization is read-only while it is inactive."],
-    [401, "UNAUTHENTICATED", "Your session has ended. Sign in again."],
-  ]) {
-    calls.length = 0;
-    respond = ({ method }) => method === "PATCH" ? clientError(status, code) : serverError();
-    const state = await updateMemberAction({ message: null }, updateForm());
-    assert.equal(state.outcomeUnknown, undefined, `${code} is not an unresolved write`);
-    assert.equal(state.message, message);
-    assert.deepEqual(calls.map(({ method }) => method), ["PATCH"], `${code}: one PATCH, no read or context`);
-    assert.deepEqual(probe.redirects, []);
-    assert.deepEqual(probe.revalidated, []);
-  }
-});
+for (const [method, action, form] of [
+  ["POST", createMemberAction, createForm],
+  ["PATCH", updateMemberAction, updateForm],
+]) {
+  test(`${method} is one scoped write whose API refusals stay definite and correctable`, async () => {
+    for (const [status, code, message] of [
+      [403, "FORBIDDEN", "You do not have access to this organization or site."],
+      [404, "NOT_FOUND", "This member is unavailable in the selected organization."],
+      [409, "ORGANIZATION_NOT_ACTIVE", "This organization is read-only while it is inactive."],
+      [401, "UNAUTHENTICATED", "Your session has ended. Sign in again."],
+    ]) {
+      calls.length = 0;
+      respond = ({ method: requestMethod }) => requestMethod === method ? clientError(status, code) : serverError();
+      const state = await action({ message: null }, form());
+      assert.equal(state.outcomeUnknown, undefined, `${code} is not an unresolved write`);
+      assert.equal(state.message, message);
+      assert.deepEqual(calls.map(({ method: requestMethod }) => requestMethod), [method], `${code}: one ${method}, no read or context`);
+      assert.deepEqual(probe.redirects, []);
+      assert.deepEqual(probe.revalidated, []);
+    }
+  });
+
+  test(`${method} reports an outage during the save as unconfirmed, never as unavailable`, async () => {
+    respond = () => { throw new TypeError("fetch failed"); };
+    const state = await action({ message: null }, form());
+    assert.equal(state.outcomeUnknown, true);
+    assert.match(state.message, /could not confirm/);
+    assert.doesNotMatch(state.message, /unavailable/);
+    assert.deepEqual(await action(state, form()), state);
+    assert.deepEqual(calls.map(({ method: requestMethod }) => requestMethod), [method], "the save is dispatched once");
+  });
+}
 
 test("a forged member or organization id is refused before dispatch", async () => {
   const forgedMember = await updateMemberAction({ message: null }, updateForm({ memberId: "../staff" }));
@@ -336,8 +323,7 @@ test("an incomplete form dispatches no write at all", async () => {
 });
 
 test("a forbidden write stays a definite refusal, distinct from an unknown outcome", async () => {
-  respond = ({ method, url }) => {
-    if (url.endsWith("/v1/me/context")) return contextResponse();
+  respond = ({ method }) => {
     if (method === "POST") return clientError(403, "FORBIDDEN");
     return Response.json(member);
   };
@@ -351,8 +337,7 @@ test("a forbidden write stays a definite refusal, distinct from an unknown outco
 });
 
 test("a response the member contract rejects is an unresolved write, not a success", async () => {
-  respond = ({ method, url }) => {
-    if (url.endsWith("/v1/me/context")) return contextResponse();
+  respond = ({ method }) => {
     if (method === "POST") return Response.json({ ...member, id: "not-a-member-id" });
     return Response.json(member);
   };
@@ -365,26 +350,8 @@ test("a response the member contract rejects is an unresolved write, not a succe
   assert.deepEqual(probe.revalidated, [], "an unresolved write never revalidates");
 });
 
-test("the fresh authorization check still refuses a write before it is dispatched", async () => {
-  contextOrganizations = [{ ...owner, sites: [{ id: OTHER_SITE_ID, name: "Elsewhere", timezone: "Africa/Casablanca" }] }];
-  respond = ({ url }) => {
-    if (url.endsWith("/v1/me/context")) return contextResponse();
-    return Response.json(member);
-  };
-
-  const state = await createMemberAction({ message: null }, createForm());
-  assert.equal(state.message, "You do not have access to this organization or site.");
-  assert.equal(state.outcomeUnknown, undefined);
-  assert.equal(writes("POST").length, 0, "the write never left the browser");
-  assert.deepEqual(probe.redirects, []);
-  assert.deepEqual(probe.revalidated, []);
-});
-
 test("a confirmed creation keeps the scoped redirect and revalidation", async () => {
-  respond = ({ url }) => {
-    if (url.endsWith("/v1/me/context")) return contextResponse();
-    return Response.json(member);
-  };
+  respond = () => Response.json(member);
 
   const destination = await captureRedirect(() => createMemberAction({ message: null }, createForm()));
   assert.equal(destination, `/dashboard/members/${MEMBER_ID}?organization=${ORGANIZATION_ID}`);
@@ -396,10 +363,7 @@ test("a confirmed creation keeps the scoped redirect and revalidation", async ()
 });
 
 test("a confirmed update keeps the scoped redirect and revalidation", async () => {
-  respond = ({ url }) => {
-    if (url.endsWith("/v1/me/context")) return contextResponse();
-    return Response.json(member);
-  };
+  respond = () => Response.json(member);
 
   const destination = await captureRedirect(() => updateMemberAction({ message: null }, updateForm()));
   assert.equal(destination, `/dashboard/members/${MEMBER_ID}?organization=${ORGANIZATION_ID}`);
@@ -424,8 +388,7 @@ for (const [code, guidance] of [
   ]) {
     test(`${method} preserves safe ${code} guidance and permits correction`, async () => {
       let rejected = false;
-      respond = ({ method: requestMethod, url }) => {
-        if (url.endsWith("/v1/me/context")) return contextResponse();
+      respond = ({ method: requestMethod }) => {
         if (requestMethod === method && !rejected) {
           rejected = true;
           return Response.json({ code, message: "private submitted contact must not reach UI" }, { status: 400 });

@@ -5,6 +5,7 @@ import { test } from "node:test";
 const mocks = new Map([
   ["next/navigation", "export function redirect(path) { throw new Error(path); }"],
   ["@/lib/api/me-context", "export function getMeContext() { throw new Error('Unexpected fallback context'); }"],
+  ["@/lib/api/workspace-bootstrap", "export const SESSION_INVALIDATED_REAUTH_PATH = '/login?reauth=1';"],
 ]);
 const hooks = registerHooks({
   resolve(specifier, context, nextResolve) {
@@ -39,8 +40,9 @@ test("missing hints route according to the live organization count", async () =>
 });
 
 test("access failures redirect and outages remain renderable", async () => {
-  const result = (reason) => ({ getContext: async () => ({ ok: false, reason }) });
+  const result = (reason, code) => ({ getContext: async () => ({ ok: false, reason, ...(code ? { code } : {}) }) });
   await assert.rejects(selectedOrganization(undefined, path, result("unauthenticated")), { message: "/login" });
+  await assert.rejects(selectedOrganization(undefined, path, result("unauthenticated", "SESSION_INVALIDATED")), { message: "/login?reauth=1" });
   await assert.rejects(selectedOrganization(undefined, path, result("forbidden")), { message: "/no-access" });
   assert.deepEqual(await selectedOrganization(undefined, path, result("unavailable")), { failure: "unavailable" });
 });

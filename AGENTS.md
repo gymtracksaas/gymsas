@@ -1,6 +1,6 @@
 # Gymtrack engineering guidance
 
-Gymtrack helps Moroccan gym operators manage organizations, sites, members, plans and memberships. [CONTEXT.md](CONTEXT.md) owns domain terms and implemented scope. This is the application and SQL repository, `trackgym101/gymsas`: application MRs target `develop`, and `main` is the reviewed production release branch.
+Gymtrack helps Moroccan gym operators manage organizations, sites, members, plans and memberships. [CONTEXT.md](CONTEXT.md) owns domain terms and implemented scope. This is the application and SQL repository, `gymtracksaas/gymsas`: application MRs target `develop`, and `main` is the reviewed production release branch.
 
 ## Start here
 
@@ -17,12 +17,12 @@ Shared skills live only in `.agents/skills/` (auto-discovered by most agents; ro
 | Skill | Use when |
 |---|---|
 | [workflow](.agents/skills/workflow/SKILL.md) | Default end-to-end task loop: intake, docs-first lookup, 2-pass self-review, tiered proof, T3 review, and mini-retro |
-| [triage](.agents/skills/triage/SKILL.md) | Triaging GitLab issues, detecting duplicates, setting labels/priorities and grooming ready briefs |
+| [triage](.agents/skills/triage/SKILL.md) | Triaging GitHub issues, detecting duplicates, setting labels/priorities and grooming ready briefs |
 | [implement](.agents/skills/implement/SKILL.md) | Starting a feature, enhancement or code change without over-engineering |
 | [fix-bug](.agents/skills/fix-bug/SKILL.md) | Diagnosing a defect, proving root cause on the real boundary and fixing it |
 | [verify](.agents/skills/verify/SKILL.md) | Running the right local checks before pushing to protect CI minutes |
 | [review-mr](.agents/skills/review-mr/SKILL.md) | Performing an exact-SHA defect review or pre-MR self-review |
-| [fix-ci](.agents/skills/fix-ci/SKILL.md) | Fixing a failing GitHub Actions, Blacksmith or CircleCI run cleanly |
+| [fix-ci](.agents/skills/fix-ci/SKILL.md) | Fixing a failing GitHub Actions run cleanly |
 | [ship](.agents/skills/ship/SKILL.md) | Opening/updating an MR, running exact-head CI and shipping to `develop` |
 | [safe-migration](.agents/skills/safe-migration/SKILL.md) | Authoring, testing or applying SQL, RLS, grant or index migrations |
 
@@ -30,9 +30,7 @@ Optional on-demand external skills (never required or committed to git; never ov
 
 ## CI validation and runner rules
 
-- Feature and `develop` validation runs on GitHub Actions with Avrea or Blacksmith managed runners. Consolidated jobs: `app-validation` (`2-vcpu`), `database-validation` (Avrea `1-vcpu` or Blacksmith `2-vcpu`), `delivery-validation` (`ubuntu-24.04-arm`, including `lint:e2e`/`typecheck:e2e`), and `member-browser-validation` (4 shards on `2-vcpu`; `run_browser` defaults to `false` on feature MRs—pass `--with-browser` when changing browser journeys—and stays `true` on `develop`/`main`).
-- Do not run iterative `--no-report` full CI loops on Draft MRs: validate locally first, rebase on `develop`, finish self-review, and mark the MR Ready before running `pnpm ci:run --mr <iid> --watch` once (when an exact-SHA passing `--no-report` run has a live `plan-policy-1` artifact, `pnpm ci:run --mr <iid> --watch` automatically publishes its verified status via `publish-verified-status.yml` without re-running CI).
-- Do not pass `--provider blacksmith` while Avrea is below 80% of its monthly free allowance; default to Avrea and switch only at/above 80% or for failover.
+- GitHub Actions runs automatically on pull requests and pushes to develop and main. Verify validation-gate and the separate merged commit run. See [CI](docs/ci-cd.md).
 
 ## Observability (Grafana, Sentry, and Supabase)
 
@@ -47,7 +45,7 @@ Routine code work never needs Grafana, Sentry, or hosted Supabase diagnostics. R
 
 ## Notion knowledge and evidence layer
 
-Product requirements, ADRs, research, benchmarks, security audits, release evidence and retrospectives live in the `Gymtrack HQ` Notion teamspace—start from the [GymTrack — Agent Operating Guide](https://app.notion.com/p/432c6ef1cf9881869e80f12520b00f7d) (`teamspace_id`: `432c6ef1-cf98-81f8-b433-0042f5d81196`). **This repository (`AGENTS.md`, `.agents/skills/`, and CI) is authoritative for coding rules, executable procedures, and current behavior**; never duplicate coding rules in Notion, and keep routine tracking and handoffs in GitLab. Check Notion only when the task needs or updates shared project documentation.
+Product requirements, ADRs, research, benchmarks, security audits, release evidence and retrospectives live in the `Gymtrack HQ` Notion teamspace—start from the [GymTrack — Agent Operating Guide](https://app.notion.com/p/432c6ef1cf9881869e80f12520b00f7d) (`teamspace_id`: `432c6ef1-cf98-81f8-b433-0042f5d81196`). **This repository (`AGENTS.md`, `.agents/skills/`, and CI) is authoritative for coding rules, executable procedures, and current behavior**; never duplicate coding rules in Notion, and keep routine tracking and handoffs in GitHub. Check Notion only when the task needs or updates shared project documentation.
 
 ## Delegation
 
@@ -60,8 +58,9 @@ Run from the repository root with the Node and pnpm versions declared in `packag
 | Purpose | Command |
 |---|---|
 | Install dependencies | `pnpm install --frozen-lockfile` |
-| Preview selected checks (no install/run) | `node scripts/dev/checks-changed.mjs --plan` |
-| Run changed or targeted tests | `pnpm checks:changed` *(supports `--test <path>`, `--name "<regex>"`, `--with-lint`)* |
+| Preview selected checks (no install/run) | `node scripts/dev/checks-changed.mjs --smart --plan` |
+| Default local verification | `pnpm verify:smart --plan` → `--quick` while editing → `--final` once before handoff |
+| Targeted diagnostics | `pnpm checks:changed` *(supports `--test <path>`, `--name "<regex>"`, `--with-lint`)* |
 | Diff standards check (add `--full` to force web CSS/UI guards locally) | `pnpm lint:standards` |
 | Test-hygiene lint rules (flake-killing checks) | `pnpm lint:tests` |
 | Test-delta advisory (Keep Bar check against base) | `pnpm test:delta` |
@@ -80,10 +79,10 @@ Run from the repository root with the Node and pnpm versions declared in `packag
 | Diagnose local prerequisites (offline) | `pnpm run doctor` |
 | Full app or repo pipelines (CI or justified diagnosis) | `pnpm check:api` / `pnpm check:web` / `pnpm check` |
 | Delivery and script tests | `pnpm test:delivery` |
-| Dispatch GitHub Actions CI (ready MR / `develop`) | `pnpm ci:run` (`--mr <iid> --watch`, `--provider avrea\|blacksmith`, `--dry-run`) |
-| Inspect protected `main` CircleCI validation | `pnpm ci:status` / `pnpm ci:logs` / `pnpm ci:evidence` |
+| Inspect GitHub Actions | `pnpm ci:status` and `pnpm ci:evidence <run-id>` |
+| Inspect protected `main` GitHub Actions validation | `pnpm ci:status` / `pnpm ci:logs` / `pnpm ci:evidence` |
 
-Pick your verification path from the [verification decision table](docs/agents/testing.md#choose-your-verification-path). Routine local testing uses the [changed-test runner](docs/agents/testing.md#changed-test-runner-and-focused-checks) (`--plan` previews; execution runs only selected tests, so run lint/typecheck separately or pass `--with-lint`). Full suites stay in CI.
+Use the [smart runner](docs/agents/testing.md#changed-test-runner-and-focused-checks) and [verify skill](.agents/skills/verify/SKILL.md). Reuse a successful final run across self-review and shipping only for identical inputs. Resolve every REVIEW item and required boundary check. Never count zero tests as behavior proof. Full suites stay in CI.
 
 ## Task map
 
@@ -99,7 +98,7 @@ Pick your verification path from the [verification decision table](docs/agents/t
 | SQL migrations (DEV and PROD) | [docs/database-migrations.md](docs/database-migrations.md) |
 | Verification paths, focused tests and debugging | [docs/agents/testing.md](docs/agents/testing.md) |
 | Testing Keep Bar, Sacred Keep List and test hygiene | [docs/TESTING.md](docs/TESTING.md) |
-| Workflow, delegation, shells, GitLab tasks, and retro log | [docs/agents/workflow.md](docs/agents/workflow.md), [docs/agents/retro-log.md](docs/agents/retro-log.md) |
+| Workflow, delegation, shells, GitHub tasks, and retro log | [docs/agents/workflow.md](docs/agents/workflow.md), [docs/agents/retro-log.md](docs/agents/retro-log.md) |
 | Review format and defect reporting | [REVIEW.md](REVIEW.md) |
 | CI/CD, evidence and merge gates | [docs/ci-cd.md](docs/ci-cd.md) |
 | Delivery, DEV coordination and internals | [docs/delivery.md](docs/delivery.md) |
@@ -111,7 +110,7 @@ Pick your verification path from the [verification decision table](docs/agents/t
 
 - **Team environments (`.env.dev` and `.env.prod`):** Agents operate as team members using local `.env.dev` and `.env.prod` as data via Node env-file support (`node --env-file=...`) without repeated prompts—never source, print, log, or commit credentials or env values. On DEV (`.env.dev`), agents may inspect real data, operate and verify the app, and check telemetry autonomously. On PROD (`.env.prod`), agents may run read-only real-data, health, and telemetry checks autonomously (`read_only: true` for SQL); state-changing PROD writes, migrations, rollouts, or provider mutations require explicit owner authorization naming the target or SHA. If `.env.dev` or `.env.prod` is missing on a teammate's machine, fall back cleanly to local checks with a 1-line heads-up.
 - Agents may apply task-required migrations to the designated DEV database without asking again after verifying the target and completing the [migration procedure](docs/database-migrations.md#author-and-apply), including interactive `APPLY DEV` confirmation. This does not cover shared DEV resets, provider configuration, merges or deployments.
-- **Owner-authorized autonomous PROD rollouts:** Each production release needs explicit owner authorization naming the MR, `develop` SHA or `main` SHA. With it, act as an authorized operator and run the [production rollout runbook](docs/production/rollout.md) end-to-end without repeated prompts: read the PROD env file as data only, satisfy every hard gate in the runbook, record the release only in the GitLab Release description, and stop immediately on any failure, state mismatch or candidate change.
+- **Owner-authorized autonomous PROD rollouts:** Each production release needs explicit owner authorization naming the MR, `develop` SHA or `main` SHA. With it, act as an authorized operator and run the [production rollout runbook](docs/production/rollout.md) end-to-end without repeated prompts: read the PROD env file as data only, satisfy every hard gate in the runbook, record the release only in the GitHub Release description, and stop immediately on any failure, state mismatch or candidate change.
 - Continue reversible implementation, focused checks and authorized local acceptance without repeated confirmation. Stop only when a missing product decision, uncertain target, conflicting migration ownership or missing authority prevents safe progress.
 - **Owner-authorized autonomous `develop` merges:** When the user explicitly authorizes autonomous execution and merging in the conversation, merge `develop` MRs after exact-head CI and the fail-closed self-review pass, without an external review, following the [autonomous merge policy](docs/ci-cd.md#record-review-or-an-owner-exception) (including its post-merge CI rule). Record the authorization and exact source SHA in the MR review field; never fabricate human approval. Never applies to `main`, production releases or unapproved provider operations.
 
@@ -123,4 +122,4 @@ Pick your verification path from the [verification decision table](docs/agents/t
 
 ## Reviewable changes
 
-Do not add explanatory code comments or JSDoc; keep durable rationale in existing owning Markdown docs, recurring self-improvement entries in the rolling 20-entry [retro-log.md](docs/agents/retro-log.md), and task history/evidence in the GitLab issue/MR (never create one-off plan, audit, or ticket-report files under `docs/`). Review and prune stale doc sections whenever touched behavior changes. Branch convention: `<type>/<iid>-<description_with_underscores>` using the real GitLab issue number (never invent one). Every MR implementing an issue must include `Refs #<iid>`, and the agent adds the MR URL to the issue. Use `Closes #<iid>` only when merge satisfies the full completion boundary. Ownership: `README` setup, `PRODUCT` product scope, `DESIGN` visual design system, `CONTEXT` domain, `CODE-STANDARDS` coding rules, `AGENTS` routing, `REVIEW` defects; `CLAUDE.md` files stay untouched 1-line imports of adjacent `AGENTS.md`. Preserve Next.js-managed markers. Markdown guides behavior; executable checks enforce gates.
+Do not add explanatory code comments or JSDoc; keep durable rationale in existing owning Markdown docs, recurring self-improvement entries in the rolling 20-entry [retro-log.md](docs/agents/retro-log.md), and task history/evidence in the GitHub issue/MR (never create one-off plan, audit, or ticket-report files under `docs/`). Review and prune stale doc sections whenever touched behavior changes. Branch convention: `<type>/<iid>-<description_with_underscores>` using the real GitHub issue number (never invent one). Every MR implementing an issue must include `Refs #<iid>`, and the agent adds the MR URL to the issue. Use `Closes #<iid>` only when merge satisfies the full completion boundary. Ownership: `README` setup, `PRODUCT` product scope, `DESIGN` visual design system, `CONTEXT` domain, `CODE-STANDARDS` coding rules, `AGENTS` routing, `REVIEW` defects; `CLAUDE.md` files stay untouched 1-line imports of adjacent `AGENTS.md`. Preserve Next.js-managed markers. Markdown guides behavior; executable checks enforce gates.

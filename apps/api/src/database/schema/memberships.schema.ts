@@ -102,11 +102,6 @@ export const memberships = pgSchema('app').table(
       t.siteId,
       t.status,
     ),
-    index('memberships_customer_idx').on(
-      t.organizationId,
-      t.siteId,
-      t.customerId,
-    ),
     index('memberships_plan_idx').on(t.organizationId, t.membershipPlanId),
     index('memberships_org_deadline_idx')
       .on(t.organizationId, t.endDate.desc(), t.id.desc())

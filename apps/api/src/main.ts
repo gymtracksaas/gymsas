@@ -9,11 +9,24 @@ import { createAppTelemetry } from './telemetry/telemetry.bootstrap.js';
 async function bootstrap() {
   const telemetry = await createAppTelemetry(process.env);
   const app = await NestFactory.create<NestExpressApplication>(AppModule, observeFactoryOptions);
+  app.disable('x-powered-by');
   if (telemetry?.middleware) app.use(telemetry.middleware);
-  // Registered before listen()/init() installs the JSON parser, so the public
-  // route's size bound applies before Nest buffers an unverifiable body.
   applyDemoRequestBodySizeGuard(app);
-  app.enableShutdownHooks();
+  let shuttingDown = false;
+  const shutdown = async () => {
+    if (shuttingDown) return;
+    shuttingDown = true;
+    const results = await Promise.allSettled([app.close()]);
+    if (telemetry) await telemetry.shutdown().catch(() => undefined);
+    if (results.some((result) => result.status === 'rejected')) process.exit(1);
+    process.exit(0);
+  };
+  process.once('SIGINT', () => {
+    void shutdown();
+  });
+  process.once('SIGTERM', () => {
+    void shutdown();
+  });
   const allowedOrigins = corsOriginsFrom(process.env.CORS_ALLOWED_ORIGINS);
   app.enableCors({
     origin: (
@@ -24,5 +37,6 @@ async function bootstrap() {
   });
   const port = process.env.PORT ?? (process.env.VERCEL === '1' ? 3000 : defaultApiPort);
   await app.listen(port);
+  telemetry?.markInstanceReady?.();
 }
 void bootstrap();
