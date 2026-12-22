@@ -234,8 +234,8 @@ export const REQUEST_BUDGETS = {
     { metric: "auth POST /auth/v1/token?grant_type=password", baseline: 1, target: 1, minimum: 1 },
   ],
   "idle.visible": [
-    { metric: "api.total", baseline: 5, target: 0 },
-    { metric: "api GET /announcements/count", baseline: 5, target: 0 },
+    { metric: "api.total", baseline: 1, target: 0 },
+    { metric: "api GET /announcements/count", baseline: 1, target: 0 },
     { metric: "api GET /v1/me/context", baseline: 0, target: 0 },
     { metric: "api GET /dashboard-overview", baseline: 0, target: 0 },
     { metric: "next.document", baseline: 0, target: 0 },
