@@ -33,7 +33,9 @@ Use the [standard MR template](../.gitlab/merge_request_templates/Default.md) to
 
 ## Announcement role targeting
 
-`announcement_roles` stores an announcement's explicitly selected Owner, Manager or custom-role audience. `announcements.targeted_roles = false` preserves existing behavior by targeting all roles. Reads intersect the selected role set with current site assignments in both the API and RLS; a targeted-site announcement is not visible to its Owner sender. The migration is additive, but it must be applied before deploying the API that writes role targets. While older application instances remain during rollout, the updated RLS policy still filters role-targeted rows.
+The frozen catalog for `20261221202322` duplicates the preceding snapshot. For this version only, `loadCatalog` verifies the hashes of both the frozen copy and the [corrected PostgreSQL 17 snapshot](../scripts/db/announcement-role-catalog.json) before comparing the database with the corrected snapshot. The published migration and catalog remain unchanged.
+
+`announcement_roles` stores an announcement's explicitly selected Owner, Manager or custom-role audience. `announcements.targeted_roles = false` preserves existing behavior by targeting all roles. Reads intersect the selected role set with current site assignments in both the API and RLS; a targeted-site announcement is not visible to its Owner sender. Apply the role-target migration before deploying the API that writes role targets. The channel refresh trigger reads role changes only on staff membership updates. Withdrawal hints follow the same role and site restrictions as the bell. While older application instances remain during rollout, the updated RLS policy still filters role-targeted rows.
 
 ## Dashboard cash projection maintenance
 

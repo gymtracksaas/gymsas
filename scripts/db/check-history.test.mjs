@@ -36,7 +36,7 @@ function setup(dir, { base = ['20261120120000_base.sql'], develop = [], feature 
   for (const name of base) writeMigration(remote, name, `base ${name}\n`);
   writeCatalog(remote, '20261120120000');
   commitAll(remote, 'base');
-  git(dir, 'clone', remote, checkout);
+  git(dir, 'clone', '--config', 'core.autocrlf=false', remote, checkout);
   for (const cwd of [checkout]) {
     git(cwd, 'config', 'user.name', 'Migration test');
     git(cwd, 'config', 'user.email', 'migration-test@example.invalid');

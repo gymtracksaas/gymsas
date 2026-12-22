@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
 import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { basename, dirname, join } from 'node:path';
+import { basename, delimiter, dirname, join, posix } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { bashPath } from './bash-path.mjs';
 
@@ -156,8 +156,8 @@ function writeStub(path, body) {
 }
 
 function createFixture() {
-  const root = mkdtempSync(join(tmpdir(), 'gymtrack-isolated-fixture-'));
-  const bin = join(root, 'bin');
+  const root = mkdtempSync(join(tmpdir(), 'gymtrack-isolated-fixture-')).replaceAll('\\', '/');
+  const bin = posix.join(root, 'bin');
   const state = join(root, 'state');
   const tmp = join(root, 'tmp');
   for (const directory of [bin, state, tmp]) mkdirSync(directory, { recursive: true });
@@ -200,7 +200,7 @@ function runRunner(fixture, identity, overrides = {}, args = ['test/member-api.i
   resetFixtureLogs(fixture);
   const env = {
     ...process.env,
-    PATH: `${fixture.bin}:${process.env.PATH}`,
+    PATH: `${fixture.bin}${delimiter}${process.env.PATH}`,
     TMPDIR: fixture.tmp,
     GYMTRACK_TEST_PG_BIN: fixture.bin,
     FIXTURE_STATE_DIR: fixture.state,
@@ -208,7 +208,10 @@ function runRunner(fixture, identity, overrides = {}, args = ['test/member-api.i
     FIXTURE_SIMULATED_UID: identity.uid,
     ...overrides,
   };
-  const result = spawnSync(bashPath(), [scriptPath, ...args], {
+  const command = process.platform === 'win32'
+    ? ['-c', 'export PATH="$(cygpath -u "$FIXTURE_ROOT/bin"):$PATH" TMPDIR="$FIXTURE_ROOT/tmp" && source "$0"', scriptPath, ...args]
+    : [scriptPath, ...args];
+  const result = spawnSync(bashPath(), command, {
     cwd: repoRoot,
     env,
     encoding: 'utf8',
@@ -230,7 +233,7 @@ function clusterDirectory(fixture, result) {
     existsSync(recorded),
     `the fixture initdb recorded no data directory (runner exit ${result?.status ?? 'unknown'}): ${result?.stderr ?? ''}`,
   );
-  return dirname(readFileSync(recorded, 'utf8'));
+  return posix.dirname(readFileSync(recorded, 'utf8'));
 }
 
 function fixtureRequests(fixture) {
@@ -435,7 +438,8 @@ test('a failure before the fixture initdb exposes the runner diagnostic', t => {
     withFixture(fixture => {
       // The runner refuses to start without its binaries, so the fixture
       // initdb never records a data directory.
-      chmodSync(join(fixture.bin, 'initdb'), 0o644);
+      if (process.platform === 'win32') rmSync(join(fixture.bin, 'initdb'));
+      else chmodSync(join(fixture.bin, 'initdb'), 0o644);
       const result = runRunner(fixture, identity);
       assert.notEqual(result.status, 0, 'the unavailable binaries must fail the runner');
       assert.throws(

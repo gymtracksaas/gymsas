@@ -81,7 +81,7 @@ export function verifyLocalMigrations() {
   }
 }
 
-export function expectedCatalogAt(history, load = version => JSON.parse(readFileSync(new URL(`./catalogs/${version}.json`, import.meta.url), 'utf8'))) {
+export function expectedCatalogAt(history, load = loadCatalog) {
   const version = history.at(-1);
   if (!/^\d{14}$/.test(version ?? '')) throw new Error('Invalid catalog history version.');
   return load(version);
@@ -100,7 +100,13 @@ export function normalizePolicies(policies) {
 
 export function loadCatalog(version) {
   if (!/^\d{14}$/.test(version ?? '')) throw new Error('Invalid catalog version.');
-  return JSON.parse(readFileSync(new URL(`./catalogs/${version}.json`, import.meta.url), 'utf8'));
+  const published = readFileSync(new URL(`./catalogs/${version}.json`, import.meta.url), 'utf8');
+  if (version !== '20261221202322') return JSON.parse(published);
+  const corrected = readFileSync(new URL('./announcement-role-catalog.json', import.meta.url), 'utf8');
+  const digest = text => createHash('sha256').update(text.replaceAll('\r\n', '\n')).digest('hex');
+  assert.equal(digest(published), '11c9aa1c6343b1573ca7c6723ec0538787671a85f0a156ba49137fbed18f51d4');
+  assert.equal(digest(corrected), '5e792f85374cddb0626a4711d0c05d1148d6ad02938131c5a4c2f86cb3f5b894');
+  return JSON.parse(corrected);
 }
 
 export function latestRegisteredCatalog() {
@@ -649,13 +655,8 @@ export async function inspectCatalog(tx, creatorContract = 'dev') {
             AND p.pronargs = 3 AND p.pronargdefaults = 0 AND p.proretset
             AND p.prorettype = 'record'::regtype AND NOT p.prosecdef
             AND COALESCE(p.proconfig, ARRAY[]::text[]) = ARRAY['search_path=pg_catalog'])
-          AND NOT (${history.some(row => row.version === '20261218193644')}
-            AND p.proname IN (
-              'sync_announcement_realtime_channels',
-              'send_site_assignment_announcement_hint',
-              'send_announcement_hint',
-              'send_announcement_site_hints'
-            )
+          AND NOT (${history.some(row => row.version === '20261221202322')}
+            AND p.proname = 'send_announcement_role_hints'
             AND pg_get_function_identity_arguments(p.oid) = ''
             AND p.pronargs = 0 AND p.prorettype = 'trigger'::regtype
             AND p.prosecdef

@@ -13,7 +13,7 @@ import { bodyRecord } from '../customer-domain/validation/body.js';
 import { pagination, queryRecord, rawCustomerQuery } from '../customer-domain/validation/query.js';
 import { trimmedText, uuid } from '../customer-domain/validation/scalars.js';
 import { DatabaseService } from '../database/database.service.js';
-import { announcementRoles, announcements } from '../database/schema/announcements.schema.js';
+import { announcements } from '../database/schema/announcements.schema.js';
 import { sites, staffMemberships, staffRoles } from '../database/schema/index.js';
 
 function requireOwner(scope: CustomerScope) {
@@ -25,12 +25,12 @@ const audience = {
   expiresAt: announcements.expiresAt,
   siteIds: sql<string[] | null>`CASE WHEN ${announcements.targeted} THEN to_jsonb(ARRAY(
     SELECT s.site_id FROM app.announcement_sites s
-    WHERE s.organization_id = ${announcements.organizationId} AND s.announcement_id = ${announcements.id}
+    WHERE s.organization_id = announcements.organization_id AND s.announcement_id = announcements.id
     ORDER BY s.site_id
   )) END`,
   roleIds: sql<string[] | null>`CASE WHEN ${announcements.targetedRoles} THEN to_jsonb(ARRAY(
     SELECT coalesce(r.role, r.custom_role_id::text) FROM app.announcement_roles r
-    WHERE r.organization_id = ${announcements.organizationId} AND r.announcement_id = ${announcements.id}
+    WHERE r.organization_id = announcements.organization_id AND r.announcement_id = announcements.id
     ORDER BY coalesce(r.role, r.custom_role_id::text)
   )) END`,
 };
@@ -105,6 +105,7 @@ export class AnnouncementManagementController {
       const values = input.value();
       const [actor] = await tx.select({ id: staffMemberships.id }).from(staffMemberships).where(and(
         eq(staffMemberships.organizationId, organizationId), eq(staffMemberships.authUserId, user.id),
+        eq(staffMemberships.role, 'owner'), isNull(staffMemberships.customRoleId),
         isNull(staffMemberships.revokedAt),
       ));
       if (!actor) throw new CustomerDomainError('FORBIDDEN');
@@ -148,10 +149,12 @@ export class AnnouncementManagementController {
           VALUES ${sql.join(siteIds.map(siteId => sql`(${organizationId}, ${id}, ${siteId})`), sql`, `)}`);
       }
       if (roleIds) {
-        await tx.insert(announcementRoles).values(roleIds.map(roleId => {
-          const role: 'owner' | 'manager' | null = roleId === 'owner' ? 'owner' : roleId === 'manager' ? 'manager' : null;
-          return { organizationId, announcementId: id, role, customRoleId: role === null ? roleId : null };
-        }));
+        const targets = roleIds.map(roleId => {
+          const role = roleId === 'owner' || roleId === 'manager' ? roleId : null;
+          return sql`(${organizationId}, ${id}, ${role}, ${role === null ? roleId : null})`;
+        });
+        await tx.execute(sql`INSERT INTO app.announcement_roles (organization_id, announcement_id, role, custom_role_id)
+          VALUES ${sql.join(targets, sql`, `)}`);
       }
       await this.audit.record(tx, { actorAuthUserId: user.id, organizationId, resourceType: 'announcement',
         resourceId: id, eventType: 'announcement.published' });

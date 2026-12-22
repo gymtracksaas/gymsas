@@ -12,6 +12,12 @@ Rolling ledger of recent non-trivial Gymtrack tasks used by the [workflow skill]
 
 ## Entries (newest first)
 
+### 2026-12-22 - Owner publication and staff notifications (#138, base `75e470ea`)
+- **Lane** Standard, API and PostgreSQL.
+- **Friction** The role-target catalog failed replay and the DEV plan rejected six unknown versions.
+- **Root cause** The published snapshot repeated its predecessor and DEV had advanced on another branch.
+- **Guardrail** Replay against PostgreSQL 17 and compare DEV history before reserving the shared migration slot.
+
 ### 2026-12-21 - Session expiry on `feat/session_idle_timeout` (base `2f3192c4`)
 - **Lane** Web authentication, Codex.
 - **Friction** Both Chromium profiles kept showing the warning after renewal.

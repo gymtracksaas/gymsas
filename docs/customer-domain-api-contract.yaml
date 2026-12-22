@@ -953,7 +953,7 @@ components:
           description: >-
             Same body as GET /announcements/count, computed in the same
             statement as the workspace. null when that route would refuse the
-            caller (custom role or organization not active).
+            caller (inactive organization). Active custom-role members receive the same scoped summary as other staff.
           oneOf:
             - $ref: "#/components/schemas/AnnouncementCount"
             - { type: "null" }
@@ -1335,7 +1335,7 @@ components:
     MembershipRelationsPage:
       type: object
       additionalProperties: false
-      required: [items, roles, limit, offset, hasMore]
+      required: [items, limit, offset, hasMore]
       properties:
         items:
           type: array
@@ -1419,7 +1419,7 @@ components:
     AnnouncementHistory:
       type: object
       additionalProperties: false
-      required: [items, limit, offset, hasMore]
+      required: [items, roles, limit, offset, hasMore]
       properties:
         limit: { type: integer, minimum: 1, maximum: 100 }
         offset: { type: integer, minimum: 0, maximum: 100000 }

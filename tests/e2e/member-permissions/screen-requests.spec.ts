@@ -765,6 +765,33 @@ test("an important announcement that lapses in a hidden tab stays hidden until o
   }
 });
 
+test("notification bell lets custom staff read their role's announcements", async ({ page, acceptance }) => {
+  const staff = JOURNEY_FIXTURES.scopedStaff;
+  const id = randomUUID();
+  const excluded = randomUUID();
+  acceptance.harness.adminSql(`
+    INSERT INTO app.announcements(id, organization_id, created_by, title, body, targeted_roles)
+    VALUES ('${id}', '${staff.organizationId}', '${owner.staffMembershipId}', 'Accueil', 'Message accueil', true),
+           ('${excluded}', '${staff.organizationId}', '${owner.staffMembershipId}', 'Direction', 'Message direction', true);
+    INSERT INTO app.announcement_roles(organization_id, announcement_id, role, custom_role_id)
+    VALUES ('${staff.organizationId}', '${id}', NULL, '${staff.customRoleId}'),
+           ('${staff.organizationId}', '${excluded}', 'manager', NULL);
+  `);
+  try {
+    await signIn(page, staff);
+    await page.getByRole("button", { name: "Notifications (1)", exact: true }).click();
+    const panel = page.getByRole("dialog", { name: "Notifications" });
+    await panel.locator("summary").filter({ hasText: "Accueil" }).click();
+    await expect(panel.getByText("Message accueil")).toBeVisible();
+    await expect(panel.getByText("Direction")).toHaveCount(0);
+  } finally {
+    acceptance.harness.adminSql(`
+      DELETE FROM app.announcement_roles WHERE announcement_id IN ('${id}', '${excluded}');
+      DELETE FROM app.announcements WHERE id IN ('${id}', '${excluded}');
+    `);
+  }
+});
+
 test("notification bell reads active announcements once per opening", async ({ page, acceptance, completions }) => {
   const start = completions.length;
   const org = owner.organizationId;
@@ -932,7 +959,7 @@ publicationTest("owner publishes an announcement for staff and preserves withdra
     await expect(history.getByText(site.name, { exact: false })).toBeVisible();
     await expect(page.getByLabel("Titre", { exact: true })).toHaveValue("");
     await expect(page.getByRole("textbox", { name: "Message", exact: true })).toHaveValue("");
-    await expect(page.getByRole("button", { name: "Notifications (1)", exact: true })).toBeVisible();
+    await expect(page.getByRole("button", { name: "Notifications", exact: true })).toBeVisible();
     const draftTitle = "Brouillon " + randomUUID();
     const draftMessage = "Brouillon conservé pendant le retrait.";
     await page.getByLabel("Titre", { exact: true }).fill(draftTitle);

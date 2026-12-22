@@ -58,5 +58,7 @@
   "20261218193644_announcement_realtime_hints.sql": "042c6de9e016c680cffff4ca582c31e375ef7b13cce872eecd088e973f7b72d6",
   "20261219090000_dashboard_cash_projection.sql": "a410dd5d47f0addef705c4eb6aeca79ab3cdb0a993a1a332603f9cc16906c2f5",
   "20261219115146_payment_ledger_first_page.sql": "3f6d2a7ac33fba3f9aa3542fe24756c6ca85227ba2a0a3e7adbe13e01868057c",
-  "20261221202322_announcement_role_targets.sql": "d1b8a5ace416108824b9d5a89d4f0dc7767d25ec12d7ddc86b9605fc8817d882"
+  "20261221202322_announcement_role_targets.sql": "d1b8a5ace416108824b9d5a89d4f0dc7767d25ec12d7ddc86b9605fc8817d882",
+  "20261222183408_notification_channel_refresh.sql": "9b36ed04756a39bc51592e3161d2f60ffffb40690370963742edd50023bb3531",
+  "20261222183702_notification_audience_refresh.sql": "15a5c23b456ba737e036623825e65ed80aa591efc791fc303caa4eb983049028"
 }
