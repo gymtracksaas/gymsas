@@ -1050,15 +1050,21 @@ for (const [role, fixture] of [
   });
 }
 
-test("Owner dashboard isolates a failed cash widget and the ledger still loads", async ({ page, traffic }) => {
-  await signIn(page, JOURNEY_FIXTURES.owner);
+test("Owner dashboard isolates a failed cash widget and the ledger still loads", async ({ page, request, traffic, acceptance }) => {
+  const owner = JOURNEY_FIXTURES.owner;
+  const healthy = await request.get(`${LOCAL_API_URL}/dashboard-overview`, {
+    headers: { Authorization: `Bearer ${acceptance.auth.tokenFor(owner)}`, "X-Organization-Id": owner.organizationId },
+  });
+  const [workspaceLine] = (await healthy.text()).split("\n");
+  expect(JSON.parse(workspaceLine!)).toHaveProperty("workspace");
+  await signIn(page, owner);
   await expect(page.getByRole("link", { name: "Open the cash ledger" })).toBeVisible();
   const overviewBefore = traffic.count(watchedPaths.overview);
   const ledgerBefore = traffic.count(watchedPaths.ledger);
   const deadlinePage = { items: [], hasMore: false };
   traffic.responses.set(watchedPaths.overview, {
     status: 200,
-    body: [JSON.stringify({ upcoming: deadlinePage }), JSON.stringify({ expired: deadlinePage }), JSON.stringify({ summary: null }), ""].join("\n"),
+    body: [workspaceLine, JSON.stringify({ upcoming: deadlinePage }), JSON.stringify({ expired: deadlinePage }), JSON.stringify({ summary: null }), ""].join("\n"),
   });
   try {
     await page.goto("/dashboard");
