@@ -184,12 +184,18 @@ selectedColumns['20261217150000'] = selectedColumns['20261217140000'];
 selectedColumns['20261218193644'] = selectedColumns['20261217150000'];
 selectedColumns['20261219090000'] = selectedColumns['20261218193644'];
 selectedColumns['20261219115146'] = selectedColumns['20261219090000'];
+selectedColumns['20261220182648'] = selectedColumns['20261219115146'];
+selectedColumns['20261220182652'] = selectedColumns['20261220182648'];
 selectedColumns['20261221202322'] = {
   ...selectedColumns['20261219115146'],
   'app.announcements': [...selectedColumns['20261219115146']['app.announcements'], 'targeted_roles'],
   'app.announcement_roles': ['organization_id', 'announcement_id', 'role', 'custom_role_id'],
 };
-selectedColumns['20261222183408'] = selectedColumns['20261221202322'];
+selectedColumns['20261221225005'] = selectedColumns['20261221202322'];
+selectedColumns['20261221225010'] = selectedColumns['20261221225005'];
+selectedColumns['20261222105715'] = selectedColumns['20261221225010'];
+selectedColumns['20261222105720'] = selectedColumns['20261222105715'];
+selectedColumns['20261222183408'] = selectedColumns['20261222105720'];
 selectedColumns['20261222183702'] = selectedColumns['20261222183408'];
 selectedColumns['20261222193649'] = selectedColumns['20261222183702'];
 

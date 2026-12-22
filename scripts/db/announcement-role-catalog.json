@@ -1806,6 +1806,11 @@
       },
       {
         "name": "announcement_sites",
+        "index_name": "announcement_sites_org_site_idx",
+        "definition": "CREATE INDEX announcement_sites_org_site_idx ON app.announcement_sites USING btree (organization_id, site_id, announcement_id)"
+      },
+      {
+        "name": "announcement_sites",
         "index_name": "announcement_sites_pkey",
         "definition": "CREATE UNIQUE INDEX announcement_sites_pkey ON app.announcement_sites USING btree (organization_id, announcement_id, site_id)"
       },
@@ -1848,6 +1853,21 @@
         "name": "customers",
         "index_name": "customers_org_created_at_idx",
         "definition": "CREATE INDEX customers_org_created_at_idx ON app.customers USING btree (organization_id, created_at DESC, id DESC)"
+      },
+      {
+        "name": "customers",
+        "index_name": "customers_org_lower_first_name_idx",
+        "definition": "CREATE INDEX customers_org_lower_first_name_idx ON app.customers USING btree (organization_id, lower((first_name)::text) text_pattern_ops)"
+      },
+      {
+        "name": "customers",
+        "index_name": "customers_org_lower_last_name_idx",
+        "definition": "CREATE INDEX customers_org_lower_last_name_idx ON app.customers USING btree (organization_id, lower((last_name)::text) text_pattern_ops)"
+      },
+      {
+        "name": "customers",
+        "index_name": "customers_org_lower_phone_idx",
+        "definition": "CREATE INDEX customers_org_lower_phone_idx ON app.customers USING btree (organization_id, lower((phone)::text) text_pattern_ops) WHERE (phone IS NOT NULL)"
       },
       {
         "name": "customers",
@@ -1923,11 +1943,6 @@
         "name": "membership_plans",
         "index_name": "membership_plans_pkey",
         "definition": "CREATE UNIQUE INDEX membership_plans_pkey ON app.membership_plans USING btree (id)"
-      },
-      {
-        "name": "memberships",
-        "index_name": "memberships_customer_idx",
-        "definition": "CREATE INDEX memberships_customer_idx ON app.memberships USING btree (organization_id, site_id, customer_id)"
       },
       {
         "name": "memberships",
@@ -2086,11 +2101,6 @@
       },
       {
         "name": "sites",
-        "index_name": "sites_organization_id_idx",
-        "definition": "CREATE INDEX sites_organization_id_idx ON app.sites USING btree (organization_id)"
-      },
-      {
-        "name": "sites",
         "index_name": "sites_pkey",
         "definition": "CREATE UNIQUE INDEX sites_pkey ON app.sites USING btree (id)"
       },
@@ -2113,6 +2123,11 @@
         "name": "staff_memberships",
         "index_name": "staff_memberships_org_id_key",
         "definition": "CREATE UNIQUE INDEX staff_memberships_org_id_key ON app.staff_memberships USING btree (organization_id, id)"
+      },
+      {
+        "name": "staff_memberships",
+        "index_name": "staff_memberships_org_user_created_idx",
+        "definition": "CREATE INDEX staff_memberships_org_user_created_idx ON app.staff_memberships USING btree (organization_id, auth_user_id, created_at DESC)"
       },
       {
         "name": "staff_memberships",
@@ -4169,11 +4184,6 @@
       },
       {
         "name": "credential_delivery_intents",
-        "index_name": "credential_delivery_intents_identity_idx",
-        "definition": "CREATE INDEX credential_delivery_intents_identity_idx ON private.credential_delivery_intents USING btree (auth_user_id, generation DESC)"
-      },
-      {
-        "name": "credential_delivery_intents",
         "index_name": "credential_delivery_intents_pkey",
         "definition": "CREATE UNIQUE INDEX credential_delivery_intents_pkey ON private.credential_delivery_intents USING btree (id)"
       },
@@ -4576,7 +4586,7 @@
         "name": "payment_ledger_first_page",
         "arguments": "p_organization_id uuid, p_limit integer",
         "returns": "TABLE(id uuid, organization_id uuid, membership_period_id uuid, amount_minor bigint, currency text, method text, received_at timestamp with time zone, recorded_at timestamp with time zone, recorded_by_auth_user_id uuid, collected_site_id uuid, backdate_reason text, site_id uuid, member_id uuid, membership_id uuid, period_state text, reversal_id uuid, reversed_by_auth_user_id uuid, reason text, reversed_at timestamp with time zone, contact_email text, display_name text, collector_role text, collector_id uuid)",
-        "source": "\nBEGIN\n  IF p_limit IS NULL OR p_limit NOT BETWEEN 1 AND 101 OR NOT EXISTS (\n    SELECT 1 FROM app.staff_memberships AS sm\n    WHERE sm.organization_id = p_organization_id\n      AND sm.auth_user_id = nullif(current_setting('gymtrack.auth_user_id', true), '')::uuid\n      AND sm.revoked_at IS NULL AND sm.role = 'owner'\n  ) THEN\n    RETURN;\n  END IF;\n\n  RETURN QUERY\n  SELECT p.id, p.organization_id, p.membership_period_id, p.amount_minor,\n    p.currency::text, p.method::text, p.received_at, p.recorded_at,\n    p.recorded_by_auth_user_id, p.collected_site_id, p.backdate_reason,\n    mp.site_id, mp.customer_id, mp.membership_id,\n    CASE WHEN mp.status = 'cancelled' THEN 'cancelled'\n      WHEN mp.status = 'exempt' THEN 'exempt'\n      WHEN ps.id IS NOT NULL THEN 'paid'\n      WHEN mp.due_date < (now() AT TIME ZONE s.timezone)::date THEN 'overdue'\n      ELSE 'unpaid' END,\n    r.id, r.reversed_by_auth_user_id, r.reason, r.reversed_at,\n    c.contact_email::text, c.display_name::text, c.role::text, c.id\n  FROM (\n    SELECT t.id, t.organization_id, t.membership_period_id, t.amount_minor,\n      t.currency, t.method, t.received_at, t.recorded_at,\n      t.recorded_by_auth_user_id, t.collected_site_id, t.backdate_reason\n    FROM app.payments AS t\n    WHERE t.organization_id = p_organization_id\n    ORDER BY t.recorded_at DESC, t.id DESC LIMIT p_limit\n  ) AS p\n  JOIN app.membership_periods AS mp ON mp.organization_id = p.organization_id AND mp.id = p.membership_period_id\n  JOIN app.sites AS s ON s.organization_id = mp.organization_id AND s.id = mp.site_id\n  JOIN app.sites AS cs ON cs.organization_id = p.organization_id AND cs.id = p.collected_site_id\n  LEFT JOIN app.period_settlements AS ps ON ps.organization_id = mp.organization_id AND ps.membership_period_id = mp.id\n  LEFT JOIN app.payment_reversals AS r ON r.organization_id = p.organization_id AND r.payment_id = p.id\n  LEFT JOIN LATERAL (\n    SELECT sm.id, sm.contact_email, sm.display_name, sm.role\n    FROM app.staff_memberships AS sm\n    WHERE sm.organization_id = p.organization_id AND sm.auth_user_id = p.recorded_by_auth_user_id\n    ORDER BY (sm.revoked_at IS NULL) DESC, sm.created_at DESC, sm.id DESC LIMIT 1\n  ) AS c ON true\n  ORDER BY p.recorded_at DESC, p.id DESC;\nEND\n",
+        "source": "\nBEGIN\n  IF p_limit IS NULL OR p_limit NOT BETWEEN 1 AND 101 OR NOT EXISTS (\n    SELECT 1 FROM app.staff_memberships AS sm\n    WHERE sm.organization_id = p_organization_id\n      AND sm.auth_user_id = nullif((SELECT current_setting('gymtrack.auth_user_id', true)), '')::uuid\n      AND sm.revoked_at IS NULL AND sm.role = 'owner'\n  ) THEN\n    RETURN;\n  END IF;\n\n  RETURN QUERY\n  SELECT p.id, p.organization_id, p.membership_period_id, p.amount_minor,\n    p.currency::text, p.method::text, p.received_at, p.recorded_at,\n    p.recorded_by_auth_user_id, p.collected_site_id, p.backdate_reason,\n    mp.site_id, mp.customer_id, mp.membership_id,\n    CASE WHEN mp.status = 'cancelled' THEN 'cancelled'\n      WHEN mp.status = 'exempt' THEN 'exempt'\n      WHEN ps.id IS NOT NULL THEN 'paid'\n      WHEN mp.due_date < (now() AT TIME ZONE s.timezone)::date THEN 'overdue'\n      ELSE 'unpaid' END,\n    r.id, r.reversed_by_auth_user_id, r.reason, r.reversed_at,\n    c.contact_email::text, c.display_name::text, c.role::text, c.id\n  FROM (\n    SELECT t.id, t.organization_id, t.membership_period_id, t.amount_minor,\n      t.currency, t.method, t.received_at, t.recorded_at,\n      t.recorded_by_auth_user_id, t.collected_site_id, t.backdate_reason\n    FROM app.payments AS t\n    WHERE t.organization_id = p_organization_id\n    ORDER BY t.recorded_at DESC, t.id DESC LIMIT p_limit\n  ) AS p\n  JOIN app.membership_periods AS mp ON mp.organization_id = p.organization_id AND mp.id = p.membership_period_id\n  JOIN app.sites AS s ON s.organization_id = mp.organization_id AND s.id = mp.site_id\n  LEFT JOIN app.period_settlements AS ps ON ps.organization_id = mp.organization_id AND ps.membership_period_id = mp.id\n  LEFT JOIN app.payment_reversals AS r ON r.organization_id = p.organization_id AND r.payment_id = p.id\n  LEFT JOIN LATERAL (\n    SELECT sm.id, sm.contact_email, sm.display_name, sm.role\n    FROM app.staff_memberships AS sm\n    WHERE sm.organization_id = p.organization_id AND sm.auth_user_id = p.recorded_by_auth_user_id\n    ORDER BY (sm.revoked_at IS NULL) DESC, sm.created_at DESC, sm.id DESC LIMIT 1\n  ) AS c ON true\n  ORDER BY p.recorded_at DESC, p.id DESC;\nEND\n",
         "language": "plpgsql",
         "security_definer": false,
         "configuration": [
@@ -5050,13 +5060,24 @@
       {
         "schema": "app",
         "table": "staff_memberships",
-        "name": "staff_memberships_sync_announcement_realtime_channels",
+        "name": "staff_memberships_sync_announcement_realtime_channels_ins_del",
         "function": "sync_announcement_realtime_channels",
         "before": false,
         "row_level": true,
         "on_insert": true,
         "enabled": "O",
-        "definition": "CREATE TRIGGER staff_memberships_sync_announcement_realtime_channels AFTER INSERT OR DELETE OR UPDATE ON app.staff_memberships FOR EACH ROW EXECUTE FUNCTION private.sync_announcement_realtime_channels()"
+        "definition": "CREATE TRIGGER staff_memberships_sync_announcement_realtime_channels_ins_del AFTER INSERT OR DELETE ON app.staff_memberships FOR EACH ROW EXECUTE FUNCTION private.sync_announcement_realtime_channels()"
+      },
+      {
+        "schema": "app",
+        "table": "staff_memberships",
+        "name": "staff_memberships_sync_announcement_realtime_channels_update",
+        "function": "sync_announcement_realtime_channels",
+        "before": false,
+        "row_level": true,
+        "on_insert": false,
+        "enabled": "O",
+        "definition": "CREATE TRIGGER staff_memberships_sync_announcement_realtime_channels_update AFTER UPDATE ON app.staff_memberships FOR EACH ROW WHEN (((old.role IS DISTINCT FROM new.role) OR (old.custom_role_id IS DISTINCT FROM new.custom_role_id) OR (old.revoked_at IS DISTINCT FROM new.revoked_at) OR (old.auth_user_id IS DISTINCT FROM new.auth_user_id) OR (old.organization_id IS DISTINCT FROM new.organization_id))) EXECUTE FUNCTION private.sync_announcement_realtime_channels()"
       }
     ],
     "policies": [
@@ -5425,6 +5446,17 @@
       },
       {
         "tablename": "staff_cash_pin_verifiers",
+        "policyname": "credential_gate_business_access",
+        "permissive": "RESTRICTIVE",
+        "roles": [
+          "gymtrack_runtime"
+        ],
+        "cmd": "ALL",
+        "qual": "( SELECT private.credential_gate_allows_business_access() AS credential_gate_allows_business_access)",
+        "with_check": "( SELECT private.credential_gate_allows_business_access() AS credential_gate_allows_business_access)"
+      },
+      {
+        "tablename": "staff_cash_pin_verifiers",
         "policyname": "staff_cash_pin_verifiers_self",
         "permissive": "PERMISSIVE",
         "roles": [
@@ -5455,6 +5487,17 @@
         "cmd": "UPDATE",
         "qual": "(auth_user_id = (NULLIF(( SELECT current_setting('gymtrack.auth_user_id'::text, true) AS current_setting), ''::text))::uuid)",
         "with_check": "((auth_user_id = (NULLIF(( SELECT current_setting('gymtrack.auth_user_id'::text, true) AS current_setting), ''::text))::uuid) AND (EXISTS ( SELECT 1\n   FROM (app.staff_memberships m\n     JOIN app.organizations o ON ((o.id = staff_cash_pin_verifiers.organization_id)))\n  WHERE ((m.organization_id = staff_cash_pin_verifiers.organization_id) AND (m.auth_user_id = staff_cash_pin_verifiers.auth_user_id) AND (m.auth_user_id = (NULLIF(( SELECT current_setting('gymtrack.auth_user_id'::text, true) AS current_setting), ''::text))::uuid) AND (m.revoked_at IS NULL) AND ((o.status)::text = 'active'::text) AND ((m.role = ANY (ARRAY['owner'::text, 'manager'::text])) OR ((m.custom_role_id IS NOT NULL) AND (EXISTS ( SELECT 1\n           FROM app.staff_role_permissions p\n          WHERE ((p.staff_role_id = m.custom_role_id) AND (p.permission_key = 'payments.collect'::text))))))))))"
+      },
+      {
+        "tablename": "staff_cash_pins",
+        "policyname": "credential_gate_business_access",
+        "permissive": "RESTRICTIVE",
+        "roles": [
+          "gymtrack_runtime"
+        ],
+        "cmd": "ALL",
+        "qual": "( SELECT private.credential_gate_allows_business_access() AS credential_gate_allows_business_access)",
+        "with_check": "( SELECT private.credential_gate_allows_business_access() AS credential_gate_allows_business_access)"
       },
       {
         "tablename": "staff_cash_pins",
@@ -5710,7 +5753,7 @@
       ],
       "cmd": "ALL",
       "qual": "( SELECT private.credential_gate_allows_business_access() AS credential_gate_allows_business_access)",
-      "with_check": "private.credential_gate_allows_business_access()"
+      "with_check": "( SELECT private.credential_gate_allows_business_access() AS credential_gate_allows_business_access)"
     },
     {
       "tablename": "customers",
@@ -5764,7 +5807,7 @@
         "gymtrack_runtime"
       ],
       "cmd": "SELECT",
-      "qual": "(EXISTS ( SELECT 1\n   FROM (app.staff_memberships m\n     JOIN app.organizations o ON ((o.id = m.organization_id)))\n  WHERE ((m.organization_id = dashboard_cash_collectors.organization_id) AND (m.auth_user_id = (NULLIF(current_setting('gymtrack.auth_user_id'::text, true), ''::text))::uuid) AND (m.revoked_at IS NULL) AND ((o.status)::text = ANY ((ARRAY['active'::character varying, 'suspended'::character varying])::text[])) AND (((m.role = 'owner'::text) AND (m.custom_role_id IS NULL)) OR ((m.custom_role_id IS NOT NULL) AND (EXISTS ( SELECT 1\n           FROM app.staff_role_permissions p\n          WHERE ((p.staff_role_id = m.custom_role_id) AND (p.permission_key = 'payments.summary.read'::text)))) AND (EXISTS ( SELECT 1\n           FROM app.site_assignments a\n          WHERE ((a.organization_id = dashboard_cash_collectors.organization_id) AND (a.staff_membership_id = m.id) AND (a.site_id = dashboard_cash_collectors.site_id) AND (a.revoked_at IS NULL)))))))))",
+      "qual": "(EXISTS ( SELECT 1\n   FROM (app.staff_memberships m\n     JOIN app.organizations o ON ((o.id = m.organization_id)))\n  WHERE ((m.organization_id = dashboard_cash_collectors.organization_id) AND (m.auth_user_id = (NULLIF(( SELECT current_setting('gymtrack.auth_user_id'::text, true) AS current_setting), ''::text))::uuid) AND (m.revoked_at IS NULL) AND ((o.status)::text = ANY ((ARRAY['active'::character varying, 'suspended'::character varying])::text[])) AND (((m.role = 'owner'::text) AND (m.custom_role_id IS NULL)) OR ((m.custom_role_id IS NOT NULL) AND (EXISTS ( SELECT 1\n           FROM app.staff_role_permissions p\n          WHERE ((p.staff_role_id = m.custom_role_id) AND (p.permission_key = 'payments.summary.read'::text)))) AND (EXISTS ( SELECT 1\n           FROM app.site_assignments a\n          WHERE ((a.organization_id = dashboard_cash_collectors.organization_id) AND (a.staff_membership_id = m.id) AND (a.site_id = dashboard_cash_collectors.site_id) AND (a.revoked_at IS NULL)))))))))",
       "with_check": null
     },
     {
@@ -5786,7 +5829,7 @@
         "gymtrack_runtime"
       ],
       "cmd": "SELECT",
-      "qual": "(EXISTS ( SELECT 1\n   FROM (app.staff_memberships m\n     JOIN app.organizations o ON ((o.id = m.organization_id)))\n  WHERE ((m.organization_id = dashboard_cash_daily.organization_id) AND (m.auth_user_id = (NULLIF(current_setting('gymtrack.auth_user_id'::text, true), ''::text))::uuid) AND (m.revoked_at IS NULL) AND ((o.status)::text = ANY ((ARRAY['active'::character varying, 'suspended'::character varying])::text[])) AND (((m.role = 'owner'::text) AND (m.custom_role_id IS NULL)) OR ((m.custom_role_id IS NOT NULL) AND (EXISTS ( SELECT 1\n           FROM app.staff_role_permissions p\n          WHERE ((p.staff_role_id = m.custom_role_id) AND (p.permission_key = 'payments.summary.read'::text)))) AND (EXISTS ( SELECT 1\n           FROM app.site_assignments a\n          WHERE ((a.organization_id = dashboard_cash_daily.organization_id) AND (a.staff_membership_id = m.id) AND (a.site_id = dashboard_cash_daily.site_id) AND (a.revoked_at IS NULL)))))))))",
+      "qual": "(EXISTS ( SELECT 1\n   FROM (app.staff_memberships m\n     JOIN app.organizations o ON ((o.id = m.organization_id)))\n  WHERE ((m.organization_id = dashboard_cash_daily.organization_id) AND (m.auth_user_id = (NULLIF(( SELECT current_setting('gymtrack.auth_user_id'::text, true) AS current_setting), ''::text))::uuid) AND (m.revoked_at IS NULL) AND ((o.status)::text = ANY ((ARRAY['active'::character varying, 'suspended'::character varying])::text[])) AND (((m.role = 'owner'::text) AND (m.custom_role_id IS NULL)) OR ((m.custom_role_id IS NOT NULL) AND (EXISTS ( SELECT 1\n           FROM app.staff_role_permissions p\n          WHERE ((p.staff_role_id = m.custom_role_id) AND (p.permission_key = 'payments.summary.read'::text)))) AND (EXISTS ( SELECT 1\n           FROM app.site_assignments a\n          WHERE ((a.organization_id = dashboard_cash_daily.organization_id) AND (a.staff_membership_id = m.id) AND (a.site_id = dashboard_cash_daily.site_id) AND (a.revoked_at IS NULL)))))))))",
       "with_check": null
     },
     {
@@ -5808,7 +5851,7 @@
         "gymtrack_runtime"
       ],
       "cmd": "SELECT",
-      "qual": "(EXISTS ( SELECT 1\n   FROM (app.staff_memberships m\n     JOIN app.organizations o ON ((o.id = m.organization_id)))\n  WHERE ((m.organization_id = dashboard_cash_site_state.organization_id) AND (m.auth_user_id = (NULLIF(current_setting('gymtrack.auth_user_id'::text, true), ''::text))::uuid) AND (m.revoked_at IS NULL) AND ((o.status)::text = ANY ((ARRAY['active'::character varying, 'suspended'::character varying])::text[])) AND (((m.role = 'owner'::text) AND (m.custom_role_id IS NULL)) OR ((m.custom_role_id IS NOT NULL) AND (EXISTS ( SELECT 1\n           FROM app.staff_role_permissions p\n          WHERE ((p.staff_role_id = m.custom_role_id) AND (p.permission_key = 'payments.summary.read'::text)))) AND (EXISTS ( SELECT 1\n           FROM app.site_assignments a\n          WHERE ((a.organization_id = dashboard_cash_site_state.organization_id) AND (a.staff_membership_id = m.id) AND (a.site_id = dashboard_cash_site_state.site_id) AND (a.revoked_at IS NULL)))))))))",
+      "qual": "(EXISTS ( SELECT 1\n   FROM (app.staff_memberships m\n     JOIN app.organizations o ON ((o.id = m.organization_id)))\n  WHERE ((m.organization_id = dashboard_cash_site_state.organization_id) AND (m.auth_user_id = (NULLIF(( SELECT current_setting('gymtrack.auth_user_id'::text, true) AS current_setting), ''::text))::uuid) AND (m.revoked_at IS NULL) AND ((o.status)::text = ANY ((ARRAY['active'::character varying, 'suspended'::character varying])::text[])) AND (((m.role = 'owner'::text) AND (m.custom_role_id IS NULL)) OR ((m.custom_role_id IS NOT NULL) AND (EXISTS ( SELECT 1\n           FROM app.staff_role_permissions p\n          WHERE ((p.staff_role_id = m.custom_role_id) AND (p.permission_key = 'payments.summary.read'::text)))) AND (EXISTS ( SELECT 1\n           FROM app.site_assignments a\n          WHERE ((a.organization_id = dashboard_cash_site_state.organization_id) AND (a.staff_membership_id = m.id) AND (a.site_id = dashboard_cash_site_state.site_id) AND (a.revoked_at IS NULL)))))))))",
       "with_check": null
     },
     {
@@ -5820,7 +5863,7 @@
       ],
       "cmd": "ALL",
       "qual": "( SELECT private.credential_gate_allows_business_access() AS credential_gate_allows_business_access)",
-      "with_check": "private.credential_gate_allows_business_access()"
+      "with_check": "( SELECT private.credential_gate_allows_business_access() AS credential_gate_allows_business_access)"
     },
     {
       "tablename": "membership_periods",
@@ -5853,7 +5896,7 @@
       ],
       "cmd": "ALL",
       "qual": "( SELECT private.credential_gate_allows_business_access() AS credential_gate_allows_business_access)",
-      "with_check": "private.credential_gate_allows_business_access()"
+      "with_check": "( SELECT private.credential_gate_allows_business_access() AS credential_gate_allows_business_access)"
     },
     {
       "tablename": "membership_plans",
@@ -5897,7 +5940,7 @@
       ],
       "cmd": "ALL",
       "qual": "( SELECT private.credential_gate_allows_business_access() AS credential_gate_allows_business_access)",
-      "with_check": "private.credential_gate_allows_business_access()"
+      "with_check": "( SELECT private.credential_gate_allows_business_access() AS credential_gate_allows_business_access)"
     },
     {
       "tablename": "memberships",
@@ -5931,6 +5974,17 @@
       "cmd": "UPDATE",
       "qual": "(((EXISTS ( SELECT 1\n   FROM app.staff_memberships m\n  WHERE ((m.organization_id = memberships.organization_id) AND (m.auth_user_id = (NULLIF(( SELECT current_setting('gymtrack.auth_user_id'::text, true) AS current_setting), ''::text))::uuid) AND (m.revoked_at IS NULL) AND ((m.role = 'owner'::text) OR ((m.role = 'manager'::text) AND (EXISTS ( SELECT 1\n           FROM app.site_assignments a\n          WHERE ((a.organization_id = memberships.organization_id) AND (a.staff_membership_id = m.id) AND (a.site_id = memberships.site_id) AND (a.revoked_at IS NULL))))))))) AND (EXISTS ( SELECT 1\n   FROM app.organizations o\n  WHERE ((o.id = memberships.organization_id) AND ((o.status)::text = 'active'::text))))) OR ((EXISTS ( SELECT 1\n   FROM app.staff_memberships m\n  WHERE ((m.organization_id = memberships.organization_id) AND (m.auth_user_id = (NULLIF(( SELECT current_setting('gymtrack.auth_user_id'::text, true) AS current_setting), ''::text))::uuid) AND (m.revoked_at IS NULL) AND (m.custom_role_id IS NOT NULL) AND (EXISTS ( SELECT 1\n           FROM app.site_assignments a\n          WHERE ((a.organization_id = memberships.organization_id) AND (a.staff_membership_id = m.id) AND (a.site_id = memberships.site_id) AND (a.revoked_at IS NULL)))) AND (EXISTS ( SELECT 1\n           FROM app.staff_role_permissions p\n          WHERE ((p.staff_role_id = m.custom_role_id) AND (p.permission_key = 'memberships.update'::text))))))) AND (EXISTS ( SELECT 1\n   FROM app.organizations o\n  WHERE ((o.id = memberships.organization_id) AND ((o.status)::text = 'active'::text))))))",
       "with_check": "(((EXISTS ( SELECT 1\n   FROM app.staff_memberships m\n  WHERE ((m.organization_id = memberships.organization_id) AND (m.auth_user_id = (NULLIF(( SELECT current_setting('gymtrack.auth_user_id'::text, true) AS current_setting), ''::text))::uuid) AND (m.revoked_at IS NULL) AND ((m.role = 'owner'::text) OR ((m.role = 'manager'::text) AND (EXISTS ( SELECT 1\n           FROM app.site_assignments a\n          WHERE ((a.organization_id = memberships.organization_id) AND (a.staff_membership_id = m.id) AND (a.site_id = memberships.site_id) AND (a.revoked_at IS NULL))))))))) AND (EXISTS ( SELECT 1\n   FROM app.organizations o\n  WHERE ((o.id = memberships.organization_id) AND ((o.status)::text = 'active'::text))))) OR ((EXISTS ( SELECT 1\n   FROM app.staff_memberships m\n  WHERE ((m.organization_id = memberships.organization_id) AND (m.auth_user_id = (NULLIF(( SELECT current_setting('gymtrack.auth_user_id'::text, true) AS current_setting), ''::text))::uuid) AND (m.revoked_at IS NULL) AND (m.custom_role_id IS NOT NULL) AND (EXISTS ( SELECT 1\n           FROM app.site_assignments a\n          WHERE ((a.organization_id = memberships.organization_id) AND (a.staff_membership_id = m.id) AND (a.site_id = memberships.site_id) AND (a.revoked_at IS NULL)))) AND (EXISTS ( SELECT 1\n           FROM app.staff_role_permissions p\n          WHERE ((p.staff_role_id = m.custom_role_id) AND (p.permission_key = 'memberships.update'::text))))))) AND (EXISTS ( SELECT 1\n   FROM app.organizations o\n  WHERE ((o.id = memberships.organization_id) AND ((o.status)::text = 'active'::text))))))"
+    },
+    {
+      "tablename": "organization_cash_settings",
+      "policyname": "credential_gate_business_access",
+      "permissive": "RESTRICTIVE",
+      "roles": [
+        "gymtrack_runtime"
+      ],
+      "cmd": "ALL",
+      "qual": "( SELECT private.credential_gate_allows_business_access() AS credential_gate_allows_business_access)",
+      "with_check": "( SELECT private.credential_gate_allows_business_access() AS credential_gate_allows_business_access)"
     },
     {
       "tablename": "organization_cash_settings",
@@ -6018,7 +6072,7 @@
       ],
       "cmd": "ALL",
       "qual": "( SELECT private.credential_gate_allows_business_access() AS credential_gate_allows_business_access)",
-      "with_check": "private.credential_gate_allows_business_access()"
+      "with_check": "( SELECT private.credential_gate_allows_business_access() AS credential_gate_allows_business_access)"
     },
     {
       "tablename": "organizations",
@@ -6040,7 +6094,7 @@
       ],
       "cmd": "ALL",
       "qual": "( SELECT private.credential_gate_allows_business_access() AS credential_gate_allows_business_access)",
-      "with_check": "private.credential_gate_allows_business_access()"
+      "with_check": "( SELECT private.credential_gate_allows_business_access() AS credential_gate_allows_business_access)"
     },
     {
       "tablename": "payment_reversals",
@@ -6073,7 +6127,7 @@
       ],
       "cmd": "ALL",
       "qual": "( SELECT private.credential_gate_allows_business_access() AS credential_gate_allows_business_access)",
-      "with_check": "private.credential_gate_allows_business_access()"
+      "with_check": "( SELECT private.credential_gate_allows_business_access() AS credential_gate_allows_business_access)"
     },
     {
       "tablename": "payments",
@@ -6106,7 +6160,7 @@
       ],
       "cmd": "ALL",
       "qual": "( SELECT private.credential_gate_allows_business_access() AS credential_gate_allows_business_access)",
-      "with_check": "private.credential_gate_allows_business_access()"
+      "with_check": "( SELECT private.credential_gate_allows_business_access() AS credential_gate_allows_business_access)"
     },
     {
       "tablename": "period_settlements",
@@ -6150,7 +6204,7 @@
       ],
       "cmd": "ALL",
       "qual": "( SELECT private.credential_gate_allows_business_access() AS credential_gate_allows_business_access)",
-      "with_check": "private.credential_gate_allows_business_access()"
+      "with_check": "( SELECT private.credential_gate_allows_business_access() AS credential_gate_allows_business_access)"
     },
     {
       "tablename": "site_assignments",
@@ -6238,7 +6292,7 @@
       ],
       "cmd": "ALL",
       "qual": "( SELECT private.credential_gate_allows_business_access() AS credential_gate_allows_business_access)",
-      "with_check": "private.credential_gate_allows_business_access()"
+      "with_check": "( SELECT private.credential_gate_allows_business_access() AS credential_gate_allows_business_access)"
     },
     {
       "tablename": "sites",
@@ -6315,7 +6369,7 @@
       ],
       "cmd": "ALL",
       "qual": "( SELECT private.credential_gate_allows_business_access() AS credential_gate_allows_business_access)",
-      "with_check": "private.credential_gate_allows_business_access()"
+      "with_check": "( SELECT private.credential_gate_allows_business_access() AS credential_gate_allows_business_access)"
     },
     {
       "tablename": "staff_memberships",
@@ -6403,7 +6457,7 @@
       ],
       "cmd": "ALL",
       "qual": "( SELECT private.credential_gate_allows_business_access() AS credential_gate_allows_business_access)",
-      "with_check": "private.credential_gate_allows_business_access()"
+      "with_check": "( SELECT private.credential_gate_allows_business_access() AS credential_gate_allows_business_access)"
     },
     {
       "tablename": "staff_role_permissions",
@@ -6458,7 +6512,7 @@
       ],
       "cmd": "ALL",
       "qual": "( SELECT private.credential_gate_allows_business_access() AS credential_gate_allows_business_access)",
-      "with_check": "private.credential_gate_allows_business_access()"
+      "with_check": "( SELECT private.credential_gate_allows_business_access() AS credential_gate_allows_business_access)"
     },
     {
       "tablename": "staff_roles",

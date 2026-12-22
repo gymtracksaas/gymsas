@@ -105,7 +105,7 @@ export function loadCatalog(version) {
   const corrected = readFileSync(new URL('./announcement-role-catalog.json', import.meta.url), 'utf8');
   const digest = text => createHash('sha256').update(text.replaceAll('\r\n', '\n')).digest('hex');
   assert.equal(digest(published), '11c9aa1c6343b1573ca7c6723ec0538787671a85f0a156ba49137fbed18f51d4');
-  assert.equal(digest(corrected), '5e792f85374cddb0626a4711d0c05d1148d6ad02938131c5a4c2f86cb3f5b894');
+  assert.equal(digest(corrected), 'a22174f3bcf2c23754b99960d7d592dc38f29cc05d5f40ca56d9db934d343ff8');
   return JSON.parse(corrected);
 }
 
@@ -661,6 +661,36 @@ export async function inspectCatalog(tx, creatorContract = 'dev') {
             AND p.pronargs = 0 AND p.prorettype = 'trigger'::regtype
             AND p.prosecdef
             AND COALESCE(p.proconfig, ARRAY[]::text[]) = ARRAY['search_path=pg_catalog'])
+          AND NOT (${history.some(row => row.version === '20261221225005')}
+            AND p.proname = 'actor_is_platform_admin'
+            AND pg_get_function_identity_arguments(p.oid) = ''
+            AND p.pronargs = 0 AND p.pronargdefaults = 0 AND NOT p.proretset
+            AND p.prorettype = 'boolean'::regtype AND NOT p.prosecdef AND p.provolatile = 's'
+            AND COALESCE(p.proconfig, ARRAY[]::text[]) = ARRAY['search_path=pg_catalog'])
+          AND NOT (${history.some(row => row.version === '20261222105715')}
+            AND p.proname IN (
+              'actor_member_organization_ids',
+              'actor_operational_organization_ids',
+              'actor_owner_organization_ids',
+              'actor_manager_organization_ids',
+              'actor_manager_site_ids',
+              'actor_visible_organization_ids',
+              'actor_visible_owner_organization_ids',
+              'actor_visible_assigned_site_ids'
+            )
+            AND pg_get_function_identity_arguments(p.oid) = ''
+            AND p.pronargs = 0 AND p.pronargdefaults = 0 AND NOT p.proretset
+            AND p.prorettype = 'uuid[]'::regtype AND NOT p.prosecdef AND p.provolatile = 's'
+            AND COALESCE(p.proconfig, ARRAY[]::text[]) = ARRAY['search_path=pg_catalog'])
+          AND NOT (${history.some(row => row.version === '20261222105715')}
+            AND p.proname IN (
+              'actor_permission_organization_ids',
+              'actor_permission_site_ids'
+            )
+            AND pg_get_function_identity_arguments(p.oid) = 'p_permissions text[]'
+            AND p.pronargs = 1 AND p.pronargdefaults = 0 AND NOT p.proretset
+            AND p.prorettype = 'uuid[]'::regtype AND NOT p.prosecdef AND p.provolatile = 's'
+            AND COALESCE(p.proconfig, ARRAY[]::text[]) = ARRAY['search_path=pg_catalog','plan_cache_mode=force_generic_plan'])
           AND NOT (${history.some(row => row.version === '20261219090000')}
             AND p.proname IN (
               'dashboard_cash_apply_payment',

@@ -1,3 +1,4 @@
+import { createHash } from 'node:crypto';
 import { runTrustedProcess } from '../ci/trusted-process.mjs';
 import { readFileSync, readdirSync } from 'node:fs';
 import { join } from 'node:path';
@@ -6,6 +7,10 @@ import { pathToFileURL } from 'node:url';
 const MIGRATION_NAME = /^\d{14}_[a-z0-9_]+\.sql$/;
 const CATALOG_NAME = /^scripts\/db\/catalogs\/\d{14}\.json$/;
 const VERSION = /^(\d{14})_/;
+const RECONCILED_DEV_MIGRATIONS = new Map([
+  ['20261220182648', { name: '20261220182648_rls_initplan_and_trigger_hardening.sql', sha256: 'c5298a22d446cf1134755c89b235b9c08beab316ce4ce7c401ee1f5167d4ec7d' }],
+  ['20261220182652', { name: '20261220182652_hot_path_read_indexes.sql', sha256: '4bb6d88352d5e05ec0956214f75465d13a485ea5299745bc7ff9f84956fe8a65' }],
+]);
 
 export const migrationVersion = (name) => VERSION.exec(name)?.[1] ?? null;
 
@@ -30,7 +35,11 @@ export function assertTargetOrdering(targetMigrations, headMigrations) {
       }
       continue;
     }
-    if (latestTarget && version <= latestTarget) {
+    const reconciled = RECONCILED_DEV_MIGRATIONS.get(version);
+    const matchesReconciled = reconciled
+      && reconciled.name === head.name
+      && createHash('sha256').update(head.bytes).digest('hex') === reconciled.sha256;
+    if (latestTarget && version <= latestTarget && !matchesReconciled) {
       throw new Error(`Out-of-order migration timestamp: ${head.name} (version ${version}) is not newer than the target branch's latest migration ${latestTarget}. Rebase and renumber your unapplied migration with a timestamp strictly greater than ${latestTarget}.`);
     }
   }
