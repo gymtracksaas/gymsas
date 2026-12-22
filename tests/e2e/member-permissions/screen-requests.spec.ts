@@ -395,6 +395,59 @@ test("a member edit is one scoped PATCH with no pre-write read", async ({ page, 
   expect(calls.filter(({ method }) => method === "PATCH")).toHaveLength(1);
 });
 
+test("each staff save is authorized by its own write without a context read", async ({ page, acceptance, completions }) => {
+  const { memberId, planId, membershipId, stamp } = seed(acceptance);
+  await signIn(page, owner);
+  const saves = [
+    {
+      path: "/dashboard/members/new", heading: "Add a member", submit: "Create member", expected: ["POST /members"],
+      saved: `Saved${stamp} Member`,
+      fill: async () => {
+        await page.getByLabel("Site", { exact: true }).selectOption(site.id);
+        await page.getByLabel("First name", { exact: true }).fill(`Saved${stamp}`);
+        await page.getByLabel("Last name", { exact: true }).fill("Member");
+      },
+    },
+    {
+      path: "/dashboard/plans/new", heading: "Add plan", submit: "Create plan", expected: ["POST /membership-plans"],
+      saved: `Saved ${stamp}`,
+      fill: async () => {
+        await page.getByLabel("Plan name", { exact: true }).fill(`Saved ${stamp}`);
+        await page.getByLabel("Duration (months)", { exact: true }).fill("1");
+        await page.getByLabel("Price", { exact: true }).fill("100");
+      },
+    },
+    {
+      path: `/dashboard/plans/${planId}/edit`, heading: "Edit membership plan", submit: "Save plan", expected: ["PATCH /membership-plans/:id"],
+      saved: `Edited ${stamp}`,
+      fill: () => page.getByLabel("Plan name", { exact: true }).fill(`Edited ${stamp}`),
+    },
+    {
+      path: `/dashboard/memberships/${membershipId}/edit`, heading: "Edit membership", submit: "Save membership",
+      expected: ["GET /memberships/:id", "PATCH /memberships/:id"], saved: "Membership details",
+      fill: () => page.getByLabel("Recorded status", { exact: true }).selectOption("suspended"),
+    },
+  ];
+  for (const { path, heading, submit, expected, saved, fill } of saves) {
+    await open(page, path, heading);
+    await fill();
+    const calls = await record(completions, async () => {
+      await page.getByRole("button", { name: submit, exact: true }).click();
+      await expect(page.getByRole("heading", { level: 1, name: saved, exact: true }), `${submit} opens the saved record`).toBeVisible({ timeout: 30_000 });
+    });
+    const write = calls.findIndex(({ method }) => method !== "GET");
+    expect(calls.slice(0, write + 1).map(({ method, path: called }) => `${method} ${pathOnly(called)}`), `${submit} sends only its write`).toEqual(expected);
+    expect(calls.filter(({ method }) => method !== "GET"), `${submit} writes once`).toHaveLength(1);
+    expect(calls.filter(({ path: called }) => pathOnly(called) === CONTEXT), `${submit} reads no context`).toHaveLength(0);
+  }
+  expect(acceptance.harness.queryRows(`SELECT id FROM app.customers WHERE first_name = 'Saved${stamp}'`), "one member is created").toHaveLength(1);
+  expect(acceptance.harness.queryRows(`SELECT id FROM app.membership_plans WHERE name = 'Saved ${stamp}'`), "one plan is created").toHaveLength(1);
+  expect(acceptance.harness.queryRows(`SELECT status::text AS status FROM app.memberships WHERE id = '${membershipId}'`), "the membership is updated").toEqual([{ status: "suspended" }]);
+  expect(acceptance.harness.queryRows(`SELECT id FROM app.customers WHERE id = '${memberId}'`)).toHaveLength(1);
+});
+
+);
+
 test("direct login lands on its workspace without a dashboard → start bounce", async ({ page, completions, events }) => {
   for (const [fixture, destination] of [
     [JOURNEY_FIXTURES.multiOrganization, "/select-organization"],
