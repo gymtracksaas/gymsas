@@ -12,15 +12,18 @@ const root = resolve(dirname(fileURLToPath(import.meta.url)), '../..');
 const DEV_PROJECT_REF = 'hlycqcypnlycidpgkkyb';
 const GRAFANA_QUERY = 'https://mintkitchen2093.grafana.net/api/datasources/proxy/uid/grafanacloud-prom/api/v1/query_range';
 const INSTANCES = 3;
-const ROUND_MS = 15_000;
-const INSTANCE_OFFSET_MS = 1_250;
 const METRICS_DELAY_MS = 90_000;
+const QUIET_SWAP_IN_PAGES = 20;
+const QUIET_CONNECTION_MARGIN = 2;
+const RECOVERY_LIMIT_MS = 15 * 60_000;
+const RECOVERY_POLL_MS = 30_000;
 
 const { values } = parseArgs({
   options: {
     setups: { type: 'string', default: '4:2' },
     runs: { type: 'string', default: '1' },
     minutes: { type: 'string', default: '5' },
+    'round-seconds': { type: 'string', default: '15' },
     dist: { type: 'string', default: 'apps/api/dist' },
     'password-file': { type: 'string' },
     output: { type: 'string' },
@@ -48,6 +51,8 @@ const setups = values.setups.split(',').map((entry) => {
 });
 const runs = positiveInteger('runs', values.runs, 10);
 const minutes = positiveInteger('minutes', values.minutes, 15);
+const roundMs = positiveInteger('round-seconds', values['round-seconds'], 120) * 1_000;
+const instanceOffsetMs = roundMs / 12;
 if (!values['password-file']) throw new Error('--password-file is required');
 const supabaseUrl = required('SUPABASE_URL');
 if (new URL(supabaseUrl).hostname !== `${DEV_PROJECT_REF}.supabase.co` || !required('DATABASE_URL').includes(DEV_PROJECT_REF)) {
@@ -167,7 +172,7 @@ async function send(url, { name, path, token, organization, body }) {
   }
 }
 
-function requestsFor(accounts, memberId) {
+function requestsFor(accounts) {
   const { owner, staff } = accounts;
   const forOwner = { token: owner.token, organization: owner.organization };
   return [
@@ -181,10 +186,7 @@ function requestsFor(accounts, memberId) {
       { name: 'dashboard', path: '/dashboard-overview', token: staff.token, organization: staff.organization },
       { name: 'plans', path: '/membership-plans?limit=25&offset=0', ...forOwner },
     ],
-    [
-      { name: 'memberships', path: '/memberships?limit=25&offset=0', ...forOwner },
-      ...(memberId ? [{ name: 'member', path: `/members/${memberId}`, ...forOwner }] : []),
-    ],
+    [{ name: 'memberships', path: '/memberships?limit=25&offset=0', ...forOwner }],
   ];
 }
 
@@ -213,6 +215,32 @@ async function hostMetrics(from, to) {
   return result;
 }
 
+const quietSignals = async () => {
+  const selector = `supabase_project_ref="${DEV_PROJECT_REF}"`;
+  const read = async (query) => {
+    const parameters = new URLSearchParams({ query, start: String(Date.now() / 1000 - 30), end: String(Date.now() / 1000), step: '30' });
+    const response = await fetch(`${GRAFANA_QUERY}?${parameters}`, { headers: { authorization: `Bearer ${grafanaToken}` } });
+    const value = response.ok ? (await response.json()).data.result[0]?.values.at(-1)?.[1] : undefined;
+    return value === undefined ? Number.POSITIVE_INFINITY : Number(value);
+  };
+  return {
+    swapIn: await read(`max(rate(node_vmstat_pswpin{${selector}}[3m]))`),
+    connections: await read(`sum(pg_stat_database_num_backends{${selector}})`),
+  };
+};
+
+async function waitUntilQuiet(connectionLimit) {
+  const startedAt = Date.now();
+  for (;;) {
+    const { swapIn, connections } = await quietSignals();
+    if (swapIn < QUIET_SWAP_IN_PAGES && connections <= connectionLimit) return { connections, waitedMs: Date.now() - startedAt };
+    if (Date.now() - startedAt > RECOVERY_LIMIT_MS) {
+      throw new Error(`DEV did not recover in 15 minutes: swap-in ${Math.round(swapIn)} pages/s, ${connections} connections`);
+    }
+    await delay(RECOVERY_POLL_MS);
+  }
+}
+
 async function measure(setup, build, run) {
   const accounts = {};
   for (const [name, variable] of [['owner', 'GYMTRACK_DEV_OWNER_EMAIL'], ['staff', 'GYMTRACK_DEV_STAFF_EMAIL']]) {
@@ -229,18 +257,16 @@ async function measure(setup, build, run) {
       account.organization = JSON.parse(context.text ?? '{}').organizations?.[0]?.id;
       if (!account.organization) throw new Error(`A DEV test account has no gym (${context.status})`);
     }
-    const members = await send(started[0].url, { name: 'members', path: '/members?limit=1&offset=0', ...accounts.owner });
-    const memberId = JSON.parse(members.text).items?.[0]?.id;
     const before = await hostMetrics(Date.now() - 300_000, Date.now());
     completions.length = 0;
     const samples = [];
     const pending = new Set();
     const startedAt = Date.now();
-    const rounds = Math.floor((minutes * 60_000) / ROUND_MS);
+    const rounds = Math.floor((minutes * 60_000) / roundMs);
     for (let round = 0; round < rounds; round += 1) {
       for (const [position, { url }] of started.entries()) {
-        for (const [slot, requests] of requestsFor(accounts, memberId).entries()) {
-          const wait = position * INSTANCE_OFFSET_MS + slot * (ROUND_MS / 4);
+        for (const [slot, requests] of requestsFor(accounts).entries()) {
+          const wait = position * instanceOffsetMs + slot * (roundMs / 4);
           for (const request of requests) {
             const work = delay(wait).then(() => send(url, request)).then((sample) => {
               delete sample.text;
@@ -251,7 +277,7 @@ async function measure(setup, build, run) {
           }
         }
       }
-      await delay(Math.max(0, startedAt + (round + 1) * ROUND_MS - Date.now()));
+      await delay(Math.max(0, startedAt + (round + 1) * roundMs - Date.now()));
     }
     await Promise.all(pending);
     const finishedAt = Date.now();
@@ -278,6 +304,7 @@ async function measure(setup, build, run) {
     return {
       setup: setup.name,
       run,
+      round_seconds: roundMs / 1_000,
       window: { from: new Date(startedAt).toISOString(), to: new Date(finishedAt).toISOString() },
       host_before: before,
       host: await hostMetrics(startedAt, finishedAt + 30_000),
@@ -294,9 +321,11 @@ async function measure(setup, build, run) {
 const builds = new Map(setups.map((setup) => [setup.name, prepareBuild(setup)]));
 const results = [];
 try {
+  const { connections: quietConnections } = await waitUntilQuiet(Number.MAX_SAFE_INTEGER);
   for (let run = 1; run <= runs; run += 1) {
     for (const setup of run % 2 ? setups : [...setups].reverse()) {
-      const result = await measure(setup, builds.get(setup.name), run);
+      const { waitedMs } = await waitUntilQuiet(quietConnections + QUIET_CONNECTION_MARGIN);
+      const result = { ...await measure(setup, builds.get(setup.name), run), recovery_wait_s: Math.round(waitedMs / 1_000) };
       results.push(result);
       console.log(JSON.stringify(result));
       if (values.output) writeFileSync(values.output, `${JSON.stringify(results, null, 2)}\n`);
