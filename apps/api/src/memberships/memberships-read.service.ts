@@ -1,7 +1,8 @@
 import { Injectable } from '@nestjs/common';
 import { CredentialGateReadException, CredentialGateService } from '../auth/credential-gate.service.js';
 import { translateCustomerDatabaseError } from '../customer-domain/errors/database-errors.js';
-import { and, desc, eq, sql, type SQL } from 'drizzle-orm';
+import { and, desc, eq, inArray, sql, type SQL } from 'drizzle-orm';
+import { QueryBuilder } from 'drizzle-orm/pg-core';
 
 import type { AuthenticatedUser } from '../auth/auth-user.js';
 import { RbacRolloutState } from '../authorization/rbac-rollout.js';
@@ -205,6 +206,14 @@ export class MembershipsReadService {
     evaluatedAt: Date,
   ): Promise<Page<MembershipRead & MembershipWithRelations>> {
     const { memberOn, planOn } = this.relationJoins(scope);
+    const siteOn = and(eq(sites.id, memberships.siteId), eq(sites.organizationId, memberships.organizationId));
+    const pageIds = new QueryBuilder().select({ id: memberships.id })
+      .from(memberships)
+      .innerJoin(sites, siteOn)
+      .where(and(...predicates))
+      .orderBy(desc(memberships.createdAt), desc(memberships.id))
+      .limit(query.limit + 1)
+      .offset(query.offset);
     const rows = await tx.select({
       membership: memberships,
       validity: membershipValiditySelection(evaluatedAt),
@@ -212,13 +221,11 @@ export class MembershipsReadService {
       plan: { id: membershipPlans.id, name: membershipPlans.name },
     })
       .from(memberships)
-      .innerJoin(sites, and(eq(sites.id, memberships.siteId), eq(sites.organizationId, memberships.organizationId)))
+      .innerJoin(sites, siteOn)
       .leftJoin(customers, memberOn)
       .leftJoin(membershipPlans, planOn)
-      .where(and(...predicates))
-      .orderBy(desc(memberships.createdAt), desc(memberships.id))
-      .limit(query.limit + 1)
-      .offset(query.offset);
+      .where(and(customerPredicate(scope, memberships), inArray(memberships.id, pageIds)))
+      .orderBy(desc(memberships.createdAt), desc(memberships.id));
 
     return {
       items: rows.slice(0, query.limit).map(({ membership, validity, member, plan }) => ({

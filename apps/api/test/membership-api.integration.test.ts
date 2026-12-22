@@ -775,6 +775,19 @@ describe('Membership HTTP API through restricted PostgreSQL role', () => {
     });
   });
 
+  it('returns the same rows in the same order when expanded pages are read one by one', async () => {
+    const plain = await api().get('/memberships?limit=100').expect(200);
+    const ids = plain.body.items.map((item: { id: string }) => item.id);
+    expect(ids.length).toBeGreaterThan(3);
+    const paged: string[] = [];
+    for (let offset = 0; offset < ids.length; offset += 2) {
+      const page = await api().get(`/memberships?include=relations&limit=2&offset=${offset}`).expect(200);
+      expect(page.body.hasMore).toBe(offset + 2 < ids.length);
+      paged.push(...page.body.items.map((item: { id: string }) => item.id));
+    }
+    expect(paged).toEqual(ids);
+  });
+
   it('rejects malformed membership IDs', async () => {
     const response = await api()
       .get('/memberships/not-a-uuid')
