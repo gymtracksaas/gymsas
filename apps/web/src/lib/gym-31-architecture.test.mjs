@@ -831,10 +831,12 @@ test(
 
     assert.equal(
       code.includes(
-        "supabase.auth.signOut()",
+        'supabase.auth.signOut({ scope: "local" })',
       ),
       true,
     );
+    assert.match(code, /after\(\(\) => revokeAfterLogout\(/);
+    assert.doesNotMatch(code, /signOut\(\)|scope: "(?:global|others)"/);
 
     assert.equal(
       code.includes(
