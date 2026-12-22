@@ -54,6 +54,7 @@ it('publishes and withdraws once under the owner identity with atomic audit', as
   const audit = new AdminAuditService();
   const management = new AnnouncementManagementController(database, gate, audit);
   const feed = new AnnouncementsController(gate);
+  const staffFeed = new AnnouncementsController(gate, new RbacRolloutState(['members.read']));
   const input = { title: 'Test', body: 'Message', priority: 'important' };
   const publish = () => management.publish(owner, atlas, input, id(90));
   await expect(management.publish(manager, atlas, input, id(91))).rejects.toMatchObject({ status: 403 });
@@ -85,7 +86,7 @@ it('publishes and withdraws once under the owner identity with atomic audit', as
   expect(await database.withIdentityWrite(atlasManager, tx =>
     tx.execute(sql`UPDATE app.announcements SET withdrawn_at = now() WHERE id = ${result.id} RETURNING id`)))
     .toHaveLength(0);
-  expect((await feed.list(desk, atlas)).items).toMatchObject([{ id: result.id }]);
+  expect((await staffFeed.list(desk, atlas)).items).toMatchObject([{ id: result.id }]);
   expect(await database.withIdentityWrite(desk.id, tx =>
     tx.execute(sql`UPDATE app.announcements SET withdrawn_at = now() WHERE id = ${result.id} RETURNING id`)))
     .toHaveLength(0);
@@ -181,6 +182,7 @@ it('projects the same bell summary in the selected workspace as the count route'
   const gate = new CredentialGateService(database);
   const management = new AnnouncementManagementController(database, gate, new AdminAuditService());
   const feed = new AnnouncementsController(gate);
+  const staffFeed = new AnnouncementsController(gate, new RbacRolloutState(['members.read']));
   const owner = { id: atlasOwner };
   const manager = { id: atlasManager };
   await management.publish(owner, atlas, { title: 'All', body: 'Everyone', priority: 'normal' }, id(120));
@@ -212,25 +214,29 @@ it('projects the same bell summary in the selected workspace as the count route'
     VALUES (${id(124)}, ${atlas}, ${customUser}, NULL, ${id(123)})`;
   await admin`INSERT INTO app.site_assignments(organization_id, staff_membership_id, site_id)
     VALUES (${atlas}, ${id(124)}, ${atlasOne})`;
-  const customCount = await feed.count({ id: customUser }, atlas);
+  await expect(feed.count({ id: customUser }, atlas)).rejects.toMatchObject({ status: 403 });
+  await expect(feed.list({ id: customUser }, atlas)).rejects.toMatchObject({ status: 403 });
+  const customCount = await staffFeed.count({ id: customUser }, atlas);
   expect(customCount).toEqual({ total: 1, importantAnnouncement: null });
-  expect((await feed.list({ id: customUser }, atlas)).items.map(item => item.title)).toEqual(['All']);
+  expect((await staffFeed.list({ id: customUser }, atlas)).items.map(item => item.title)).toEqual(['All']);
   expect(await workspace(customUser, atlas, new RbacRolloutState(['members.read']))).toEqual(customCount);
   const customRows = await database.withIdentity(customUser, (tx) => tx.execute(sql`
     SELECT ${announcementSummaryProjection(customUser, atlas)} AS summary`));
   expect(customRows[0]?.['summary']).toMatchObject({ total: 1, importantAnnouncement: null });
   const mine = await management.publish(owner, atlas,
     { title: 'One', body: 'Site one', priority: 'important', siteIds: [atlasOne] }, id(125));
-  const ownSite = await feed.count({ id: customUser }, atlas);
+  const ownSite = await staffFeed.count({ id: customUser }, atlas);
   expect(ownSite).toMatchObject({ total: 2, importantAnnouncement: { id: mine.id } });
-  expect((await feed.list({ id: customUser }, atlas)).items.map(item => item.title)).toEqual(['One', 'All']);
+  expect((await staffFeed.list({ id: customUser }, atlas)).items.map(item => item.title)).toEqual(['One', 'All']);
   expect(await workspace(customUser, atlas, new RbacRolloutState(['members.read']))).toEqual(ownSite);
   const readable = async (identity: string) => (await database.withIdentity(identity, (tx) =>
     tx.execute(sql`SELECT title FROM app.announcements ORDER BY title`))).map(row => row['title']);
   expect(await readable(customUser)).toEqual(['All', 'One']);
   await admin`UPDATE app.site_assignments SET revoked_at = now() WHERE staff_membership_id = ${id(124)}`;
   expect(await readable(customUser)).toEqual(['All']);
-  expect(await feed.count({ id: customUser }, atlas)).toEqual({ total: 1, importantAnnouncement: null });
+  expect(await staffFeed.count({ id: customUser }, atlas)).toEqual({ total: 1, importantAnnouncement: null });
+  expect((await staffFeed.list({ id: customUser }, atlas)).items.map(item => item.title)).toEqual(['All']);
+  await expect(staffFeed.count({ id: customUser }, rif)).rejects.toMatchObject({ status: 403 });
   const otherGymUser = id(126);
   await admin`INSERT INTO auth.users (id) VALUES (${otherGymUser})`;
   await admin`INSERT INTO app.staff_roles(id, organization_id, name) VALUES (${id(127)}, ${rif}, 'Desk')`;
@@ -239,10 +245,11 @@ it('projects the same bell summary in the selected workspace as the count route'
   await admin`INSERT INTO app.site_assignments(organization_id, staff_membership_id, site_id)
     VALUES (${rif}, ${id(128)}, ${rifOnly})`;
   expect(await readable(otherGymUser)).toEqual([]);
-  await expect(feed.count({ id: otherGymUser }, atlas)).rejects.toMatchObject({ status: 403 });
+  await expect(staffFeed.count({ id: otherGymUser }, atlas)).rejects.toMatchObject({ status: 403 });
+  await expect(staffFeed.list({ id: otherGymUser }, atlas)).rejects.toMatchObject({ status: 403 });
   await admin`UPDATE app.staff_memberships SET revoked_at = now() WHERE id = ${id(124)}`;
   expect(await readable(customUser)).toEqual([]);
-  await expect(feed.list({ id: customUser }, atlas)).rejects.toMatchObject({ status: 403 });
+  await expect(staffFeed.list({ id: customUser }, atlas)).rejects.toMatchObject({ status: 403 });
   await expect(feed.count({ id: suspendedOwner }, suspendedOrg)).rejects.toThrow();
   expect(await workspace(suspendedOwner, suspendedOrg)).toBeNull();
   await admin`UPDATE app.staff_memberships SET revoked_at = now() WHERE id = ${id(33)}`;
