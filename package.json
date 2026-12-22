@@ -7,8 +7,10 @@
     "node": "24.18.x"
   },
   "scripts": {
-    "dev:web": "pnpm --filter web dev",
-    "dev:api": "pnpm --filter api start:dev",
+    "agent:setup": "pnpm install --frozen-lockfile && pnpm exec playwright install chromium && pnpm env:check",
+    "env:check": "node scripts/dev/infisical.mjs check",
+    "dev:web": "node scripts/dev/infisical.mjs web",
+    "dev:api": "node scripts/dev/infisical.mjs api",
     "lint:web": "pnpm --filter web lint",
     "lint:standards": "node scripts/dev/check-diff-standards.mjs",
     "lint:tests": "node scripts/dev/check-test-hygiene.mjs",

@@ -1,18 +1,46 @@
 # Gymtrack
 
-The application repository is [GitHub `gymtracksaas/gymsas`](https://github.com/gymtracksaas/gymsas), with `develop` as its development target. It contains a Next.js web app and NestJS API in one pnpm workspace. The API uses Supabase Auth identities and PostgreSQL/Drizzle with restricted runtime access and RLS; the web app manages sessions and calls the API. SQL migrations live here. Encrypted environment values and sync tooling live in the active [GitHub `trackgym101/-gymsas-config`](https://github.com/trackgym101/-gymsas-config) repository, targeting `main`.
+The application repository is [GitHub `gymtracksaas/gymsas`](https://github.com/gymtracksaas/gymsas), with `develop` as its development target. It contains a Next.js web app and NestJS API in one pnpm workspace. The API uses Supabase Auth identities and PostgreSQL/Drizzle with restricted runtime access and RLS; the web app manages sessions and calls the API. SQL migrations live here. Local development reads Infisical. Hosted configuration and sync tooling live in the active [GitHub `trackgym101/-gymsas-config`](https://github.com/trackgym101/-gymsas-config) repository, targeting `main`.
 
 ## Develop locally
 
-Use Node `24.18.0` and pnpm `11.15.0` as declared by the repository. Install and consult `apps/api/.env.example` and `apps/web/.env.example` for variable names. Put approved DEV runtime values in ignored `apps/api/.env` and `apps/web/.env.local`, using the config team's [SOPS local process recipe](https://github.com/trackgym101/-gymsas-config/blob/main/docs/WORKFLOW.md) or approved secret channel. The ordinary API runtime file contains only restricted `gymtrack_runtime` `DATABASE_URL` and Auth settings; migration credentials are separate and never belong in runtime env. Never commit populated env files.
+Use Node `24.18.0`, pnpm `11.15.0` and the [Infisical CLI](https://infisical.com/docs/cli/reference) (tested with 0.46.4). On a personal machine, run `infisical login` and select the GymTrack organization. Copy the **project ID** from GymTrack project settings. The project ID can be reused across worktrees. On a shared machine use a short-lived `INFISICAL_TOKEN` from a scoped machine identity in the current session. Keep credentials out of Git, shell history and profiles.
 
 ```sh
 corepack enable
 corepack prepare pnpm@11.15.0 --activate
 pnpm install --frozen-lockfile
+export INFISICAL_PROJECT_ID='<GymTrack project ID>'
+pnpm env:check
 ```
 
-Start `pnpm dev:api` and `pnpm dev:web` in separate terminals. API is `http://localhost:3001`; web is `http://localhost:3000`. Set web `NEXT_PUBLIC_API_URL` to the local API URL, API `CORS_ALLOWED_ORIGINS` to the local web origin, and allow `http://localhost:3000/auth/callback` in the existing DEV Supabase Auth redirect configuration. Both apps use shared Supabase DEV Auth; API uses shared DEV PostgreSQL through `gymtrack_runtime`. No local PostgreSQL, local Supabase or Docker is required. Coordinate shared data changes and use owned synthetic fixtures. See [local setup and migration workflow](docs/database-migrations.md#local-application-development). Get the DEV publishable Auth key through the approved configuration process.
+Run `pnpm dev:api` and `pnpm dev:web` in separate terminals with the same project ID and authentication. Open [web](http://localhost:3000/login) and check [API health](http://localhost:3001/health) and [database readiness](http://localhost:3001/health/database).
+
+- Each start fetches only its own GymTrack Development folder (`/api` or `/web`) from US Cloud. Edit values in Infisical and restart the affected app. No Git hooks, uploads, generated env files or offline fallback. `pnpm env:check` validates both folders and compares the publishable keys without printing values.
+- Use a clean worktree or move existing app-level `.env`, `.env.local`, `.env.development` and `.env.development.local` files or symlinks outside the checkout first. Preserve their targets. [Next.js loads local files automatically](https://nextjs.org/docs/app/guides/environment-variables). The launcher refuses to mix sources.
+- Keep keys aligned with each app’s `.env.example`. Web accepts public settings and the server-only demo relay and trace settings. API requires the DEV `gymtrack_runtime` pooler on port 6543 with `?sslmode=require`. Hosted Observe keys are dropped. Local Observe needs both `OBSERVE_LOCAL_APP_KEY` and `OBSERVE_LOCAL_APP_SECRET`, otherwise it stays off. Keep migration, CI and operations credentials separate.
+- Set `NEXT_PUBLIC_API_URL=http://localhost:3001`, include `http://localhost:3000` in `CORS_ALLOWED_ORIGINS` and allow `http://localhost:3000/auth/callback` in DEV Auth. Both apps use shared Supabase DEV. Coordinate changes and use owned synthetic fixtures. See [local setup and migration workflow](docs/database-migrations.md#local-application-development).
+
+### Run from an agent's own machine
+
+A cloud agent such as Grok gets no `.env` file. Store these in the agent's private environment settings, never in Git, a prompt or an issue:
+
+| Setting | Value |
+|---|---|
+| `INFISICAL_UNIVERSAL_AUTH_CLIENT_ID` | Client ID of the agent's own machine identity |
+| `INFISICAL_UNIVERSAL_AUTH_CLIENT_SECRET` | Client secret of that identity |
+| `INFISICAL_PROJECT_ID` | ID of the agents project described below |
+
+```sh
+npm install -g @infisical/cli@0.46.4
+pnpm agent:setup
+```
+
+`agent:setup` installs dependencies and Chromium, signs in and validates DEV. On a fresh Linux machine also run `pnpm exec playwright install-deps chromium`. Then start `pnpm dev:api` and `pnpm dev:web`. Each start signs in for a new short-lived token, and neither app receives the Infisical credentials.
+
+- **Default to `pnpm qa:journeys`.** It uses a disposable database and synthetic accounts, needs no Infisical access and requires [PostgreSQL 17 binaries](docs/agents/testing.md#choose-your-verification-path). Use shared DEV only when the change needs real Supabase Auth or DEV data, with a dedicated test account.
+- **Give agents a separate Infisical project** that holds only the Development `/api` and `/web` folders, and give the identity the **Viewer** role there. [Custom roles need a paid plan](https://infisical.com/docs/documentation/platform/access-controls/role-based-access-controls), and built-in roles can read every environment in their project. Never add an agent to a project that holds migration, CI, operations or production values.
+- Values in the agents project are copies. Update them when the main DEV values change. To remove an agent, delete its machine identity and rotate the DEV values it could read.
 
 DEV is shared by local development, previews and acceptance; PROD has separate targets. Find target mappings in the [app environment registry](docs/environments.json) and the [config environment guide](https://github.com/trackgym101/-gymsas-config/blob/main/docs/ENVIRONMENTS.md).
 

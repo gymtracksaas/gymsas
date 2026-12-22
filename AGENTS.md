@@ -75,7 +75,8 @@ Run from the repository root with the Node and pnpm versions declared in `packag
 | Disposable local k6 API load testing | `pnpm perf:load` ([options](docs/agents/testing.md#api-load-testing)) |
 | Disposable local browser journeys | `pnpm qa:journeys` |
 | Base-vs-head browser regression proof | `pnpm qa:prove` with the [required arguments](tests/e2e/README.md#prove-an-application-regression) |
-| Local API / web dev servers | `pnpm dev:api` / `pnpm dev:web` |
+| Prepare an [agent's own machine](README.md#run-from-an-agents-own-machine) (needs Infisical machine credentials) | `pnpm agent:setup` |
+| Local API / web dev servers ([Infisical setup](README.md#develop-locally), `pnpm env:check`) | `pnpm dev:api` / `pnpm dev:web` |
 | Diagnose local prerequisites (offline) | `pnpm run doctor` |
 | Full app or repo pipelines (CI or justified diagnosis) | `pnpm check:api` / `pnpm check:web` / `pnpm check` |
 | Delivery and script tests | `pnpm test:delivery` |

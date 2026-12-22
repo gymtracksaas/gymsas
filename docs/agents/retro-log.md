@@ -12,6 +12,12 @@ Rolling ledger of recent non-trivial Gymtrack tasks used by the [workflow skill]
 
 ## Entries (newest first)
 
+### 2026-12-22 — Issue #193 (Infisical DEV settings and agent setup)
+- **Lane & model(s):** Standard — Codex, then Claude Opus.
+- **Friction / mistake observed:** API startup rejected hosted Observe credentials. The work started from the retired GitLab `develop`, 120 commits behind GitHub.
+- **Root cause:** The local API expects a separate Observe application. The checkout's `origin` still points to GitLab.
+- **Guardrail status:** Tests require hosted Observe keys to be dropped and local telemetry to have its own pair.
+
 ### 2026-12-22 — Issues #654 and #655 (fast develop CI)
 - **Lane & model(s):** `Delusional Perf` — Claude Opus, solo.
 - **Friction / mistake observed:** The database step hid failed tests in 3 of 119 runs, and #607 was merged with two of them.

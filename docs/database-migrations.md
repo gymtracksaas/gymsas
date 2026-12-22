@@ -7,8 +7,7 @@ This is the current, authoritative guide: the guarded manual premerge DEV proced
 Local web and API use shared Supabase DEV Auth and PostgreSQL. No local PostgreSQL, Supabase stack or Docker is required. API runs at `http://localhost:3001`; web at `http://localhost:3000`.
 
 - Install with the pinned Node/pnpm versions and `pnpm install --frozen-lockfile`; follow [agent execution](agents/workflow.md). Do not reinstall before every check or mutate another task's dependency tree.
-- Populate `apps/api/.env` from `apps/api/.env.example`: DEV `SUPABASE_URL`, `SUPABASE_PUBLISHABLE_KEY`, restricted `gymtrack_runtime` `DATABASE_URL`, `PORT=3001`, `CORS_ALLOWED_ORIGINS=http://localhost:3000`.
-- Populate `apps/web/.env.local` from `apps/web/.env.example`: same DEV Supabase URL/publishable key and `NEXT_PUBLIC_API_URL=http://localhost:3001`.
+- Follow the [Infisical setup](../README.md#develop-locally) and run `pnpm env:check`. The API and web read their respective DEV folders at startup. Use the same DEV Auth URL and publishable key in both.
 - Allow `http://localhost:3000` and `http://localhost:3000/auth/callback` in the existing DEV Auth URL configuration; ask the environment owner if the entry is missing.
 - Start `pnpm dev:api` and `pnpm dev:web`; sign in through DEV Auth and make a protected request through web/API. Never call business tables from the browser.
 - Approved DEV env files may be read as data with Node `--env-file`; never source, print or commit them. The API-only `DATABASE_URL` uses transaction mode (port `6543`). `MIGRATION_DATABASE_URL` uses session mode (port `5432`) for advisory locks and stays out of `.env`, `.env.local`, web config and persistent shell profiles.
@@ -64,7 +63,7 @@ PROD SQL migrations, provider operations, deployments and promotions, merges to 
 
 ## Local tooling
 
-- Running the app needs only the workspace and ignored app env files (`apps/api/.env`, `apps/web/.env.local`) with hosted DEV values; no local PostgreSQL, Supabase CLI or Docker.
+- Running the app needs only the workspace and authenticated Infisical CLI with DEV access; no local PostgreSQL, Supabase CLI or Docker.
 - Migration scripts read `MIGRATION_DATABASE_URL` from the process environment and reject it when it equals runtime `DATABASE_URL`.
 - The pinned CLI is invoked by `scripts/db/supabase.sh` (`pnpm dlx supabase@<.supabase-cli-version>`, currently 2.118.0); no global install or local stack is required.
 - `pnpm test:database` is separate disposable PostgreSQL 17 acceptance (`scripts/db/test-isolated.sh` discovers PostgreSQL 17 on PATH or in standard install locations, with `GYMTRACK_TEST_PG_BIN` as an override); it never connects to hosted DEV/PROD. Full app/repository suites and `pnpm check` are CI gates, not default local handoff requirements.
