@@ -121,6 +121,20 @@ A separate untimed loopback pass counts PostgreSQL frontend frames on a fresh co
 
 Options: `--profile=smoke|load|stress` (default `smoke`), `--members=<count>` (default `250`, clamped `10..100000`), `--env-file=<path>` (default `.env.loadtest`), and `--target=<url>` (optional isolated VM target). Target URLs are restricted to loopback and private IPv4 ranges unless explicitly matched by `GYMTRACK_LOAD_ALLOW_HOST`; hosted `.vercel.app` and `.supabase.co` hosts are always rejected.
 
+## API startup and DEV pool comparison
+
+`node scripts/perf/measure-api-startup.mjs --runs=15` starts the bundled API repeatedly and reports the time from process start to the first `/health` answer. It needs no database. Pass `--entry=apps/api/dist/main.js` to time the unbundled build. Telemetry stays off, so hosted cold starts are longer; read those from the cold-start panel.
+
+`scripts/perf/compare-dev-pool.mjs` compares database pool settings on DEV. It starts three local API processes on the DEV database, signs in with two DEV test accounts and sends the same 24 read-only requests every 15 seconds, about nine working staff, then reports status codes, p50/p95 per route, statements, transactions, admission and acquisition per route, and the lowest memory, highest swap, swap-in rate and connections of the DEV host from Grafana. It refuses any other project. Use it when nobody else uses DEV; only the comparison is valid because network time differs from Vercel.
+
+```sh
+GYMTRACK_DEV_OWNER_EMAIL=<owner> GYMTRACK_DEV_STAFF_EMAIL=<staff> \
+  node --env-file=.env.dev scripts/perf/compare-dev-pool.mjs \
+  --setups=4:2,2:1 --runs=3 --password-file=<file> --output=<file>
+```
+
+Each setup is `max:MAX_HEAVY_READS` and the order alternates between runs. One run of one setup takes about 7 minutes.
+
 Each run exports a self-contained HTML dashboard to `.cache/perf/<timestamp>-<profile>/report.html`. To stream both API OTLP traces/metrics and k6 Prometheus Remote Write metrics to Grafana Cloud, copy `.env.loadtest.example` to gitignored `.env.loadtest` and supply dedicated local `GRAFANA_LOCAL_OTLP_*` credentials plus `K6_PROMETHEUS_RW_*` credentials. Never reuse hosted DEV or PROD Grafana tokens or run load tests against hosted deployments.
 
 ## Browser performance captures
