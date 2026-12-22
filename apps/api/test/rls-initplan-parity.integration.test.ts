@@ -97,15 +97,21 @@ function expectWriteEvidence(matrix: ParityMatrix) {
 }
 
 describe('RLS settings wrapped in initplans', () => {
-  it('keeps every visible row', async () => {
-    const { tables, previous, candidate } = await compareVersions(
-      '20261217113958', '20261217140000', false, ({ admin }) => unwrappedSettings(admin),
-    );
+  const compare = () => compareVersions(
+    '20261217113958', '20261217140000', false, ({ admin }) => unwrappedSettings(admin),
+  );
+  let compared: Awaited<ReturnType<typeof compare>>;
+  beforeAll(async () => {
+    compared = await compare();
+  }, 360_000);
+
+  it('keeps every visible row', () => {
+    const { tables, previous, candidate } = compared;
     expectCompleteEvidence(tables, previous.matrix);
     expect(parityDifferences(previous.matrix, candidate.matrix)).toEqual([]);
     expect(previous.inspected.length).toBeGreaterThan(0);
     expect(candidate.inspected).toEqual([]);
-  }, 360_000);
+  });
 });
 
 describe('platform admin policy helper', () => {
@@ -188,11 +194,17 @@ describe('platform admin policy helper', () => {
     return answers;
   }
 
-  it('keeps every visible row, write outcome and invitation step', async () => {
-    const { tables, previous, candidate } = await compareVersions(
-      '20261220182652', '20261221225005', true,
-      async (harness) => ({ flow: await invitationFlow(harness), answers: await helperAnswers(harness) }),
-    );
+  const compare = () => compareVersions(
+    '20261220182652', '20261221225005', true,
+    async (harness) => ({ flow: await invitationFlow(harness), answers: await helperAnswers(harness) }),
+  );
+  let compared: Awaited<ReturnType<typeof compare>>;
+  beforeAll(async () => {
+    compared = await compare();
+  }, 360_000);
+
+  it('keeps every visible row, write outcome and invitation step', () => {
+    const { tables, previous, candidate } = compared;
     expectCompleteEvidence(tables, previous.matrix);
     expectWriteEvidence(previous.matrix);
     expect(parityDifferences(previous.matrix, candidate.matrix)).toEqual([]);
@@ -236,5 +248,5 @@ describe('platform admin policy helper', () => {
       const actor = Object.keys(parityActors).find((name) => parityActors[name] === authUserId) ?? '';
       expect(visibleIds(matrix, actor, 'none', 'private.credential_gates', 'auth_user_id')).toEqual([]);
     }
-  }, 360_000);
+  });
 });
