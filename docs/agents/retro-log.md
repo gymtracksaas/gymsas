@@ -12,6 +12,12 @@ Rolling ledger of recent non-trivial Gymtrack tasks used by the [workflow skill]
 
 ## Entries (newest first)
 
+### 2026-12-22 — Issue #193 (Infisical DEV settings and agent setup)
+- **Lane & model(s):** Standard — Codex, then Claude Opus.
+- **Friction / mistake observed:** API startup rejected hosted Observe credentials. A new Infisical variable would have stopped every branch that did not list it. The work started from the retired GitLab `develop`, 120 commits behind GitHub.
+- **Root cause:** The local API expects a separate Observe application. The launcher treated the shared store as if it matched one branch. The checkout's `origin` still points to GitLab.
+- **Guardrail status:** Tests require hosted Observe keys to be dropped and local telemetry to have its own pair, and unlisted variables to be skipped by name.
+
 ### 2026-12-22 — Issue #633, PR #659 (announcements for all staff)
 - **Lane & model(s):** `Standard` — Claude Opus review and integration, two Claude Sonnet implementation agents at the owner's request.
 - **Friction / mistake observed:** Four unmerged migrations were applied to shared DEV, the first older than the latest `develop` migration. The branch could no longer pass the history guard, and targeted announcements stopped sending live hints to owners.

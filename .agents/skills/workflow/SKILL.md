@@ -40,7 +40,8 @@ Agents operate as team members using local `.env.dev` and `.env.prod` **as data*
 
 - **DEV (`.env.dev`):** Autonomous for inspecting real DEV data, operating and verifying the DEV app, checking Grafana/Sentry/Supabase health, and applying task-required migrations via [safe-migration](../safe-migration/SKILL.md).
 - **PROD (`.env.prod`):** Autonomous for read-only real-data inspection, health checks, and telemetry diagnostics (`read_only: true` for SQL). Any state-changing PROD write, migration, rollout, or provider mutation requires explicit owner authorization naming the target or SHA, and then runs end-to-end using `.env.prod` as data.
-- **Missing local env files:** Fall back cleanly to local disposable DB/tests and post the 1-line teammate heads-up.
+- **Missing `.env.dev`:** [Inject the DEV key from Infisical](../../../README.md#use-a-key-the-apps-do-not-load). The apps never need `.env.dev`.
+- **No env file and no Infisical access:** Fall back cleanly to local disposable DB/tests and post the 1-line teammate heads-up.
 
 ## 4. The 7-stage operating loop
 
