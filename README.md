@@ -29,7 +29,7 @@ A cloud agent such as Grok gets no `.env` file. Store these in the agent's priva
 |---|---|
 | `INFISICAL_UNIVERSAL_AUTH_CLIENT_ID` | Client ID of the agent's own machine identity |
 | `INFISICAL_UNIVERSAL_AUTH_CLIENT_SECRET` | Client secret of that identity |
-| `INFISICAL_PROJECT_ID` | ID of the agents project described below |
+| `INFISICAL_PROJECT_ID` | GymTrack project ID |
 
 ```sh
 npm install -g @infisical/cli@0.46.4
@@ -39,8 +39,9 @@ pnpm agent:setup
 `agent:setup` installs dependencies and Chromium, signs in and validates DEV. On a fresh Linux machine also run `pnpm exec playwright install-deps chromium`. Then start `pnpm dev:api` and `pnpm dev:web`. Each start signs in for a new short-lived token, and neither app receives the Infisical credentials.
 
 - **Default to `pnpm qa:journeys`.** It uses a disposable database and synthetic accounts, needs no Infisical access and requires [PostgreSQL 17 binaries](docs/agents/testing.md#choose-your-verification-path). Use shared DEV only when the change needs real Supabase Auth or DEV data, with a dedicated test account.
-- **Give agents a separate Infisical project** that holds only the Development `/api` and `/web` folders, and give the identity the **Viewer** role there. [Custom roles need a paid plan](https://infisical.com/docs/documentation/platform/access-controls/role-based-access-controls), and built-in roles can read every environment in their project. Never add an agent to a project that holds migration, CI, operations or production values.
-- Values in the agents project are copies. Update them when the main DEV values change. To remove an agent, delete its machine identity and rotate the DEV values it could read.
+- Agents use the same GymTrack project as developers. Give each agent its own machine identity with the project **Viewer** role, never Admin.
+- Viewer can read every folder and environment in the project, including migration, CI and operations values, because [custom roles need a paid plan](https://infisical.com/docs/documentation/platform/access-controls/role-based-access-controls). The launcher loads only DEV `/api` and `/web`, but that does not restrict the identity itself. Keep production values out of this project while agents have access.
+- To remove an agent, delete its machine identity and rotate the values it could read.
 
 DEV is shared by local development, previews and acceptance; PROD has separate targets. Find target mappings in the [app environment registry](docs/environments.json) and the [config environment guide](https://github.com/trackgym101/-gymsas-config/blob/main/docs/ENVIRONMENTS.md).
 
