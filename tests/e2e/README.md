@@ -19,7 +19,7 @@ simulated in the two recovery tests; the application routes and API are real.
 
 This suite exercises existing application behavior. For disposable full-stack
 execution and recordings, start with the [native journey quickstart](#native-windows-and-agent-quickstart).
-The full GitHub validation profile runs focused anonymous-access smoke on Member shard 3 (shard 2 in two-shard mode), and `scripts/qa/run-journeys.mjs` partitions Member spec files across shards by duration weight (offsetting the smoke/lint shard) while keeping exact `expected-ids.json` union parity. Protected `main` uses the GitHub Actions workflow described in [CI/CD](../../docs/ci-cd.md).
+The browser tests workflow runs focused anonymous-access smoke on Member shard 3 (shard 2 in two-shard mode), and `scripts/qa/run-journeys.mjs` partitions Member spec files across shards by duration weight (offsetting the smoke/lint shard) while keeping exact `expected-ids.json` union parity. Protected `main` uses the GitHub Actions workflow described in [CI/CD](../../docs/ci-cd.md).
 
 ## Service-free preparation
 
@@ -151,7 +151,7 @@ review/redaction. This is a bounded publication check, not a general PII detecto
 `--publish` copies only verified report directories to a fresh ignored `qa-publish/`
 directory; an existing publication directory is rejected to prevent stale evidence.
 
-The [GitHub Actions workflow](../../.github/workflows/ci.yml) runs browser validation with isolated fixtures.
+The [browser tests workflow](../../.github/workflows/browser-tests.yml) runs browser validation with isolated fixtures.
 
 Hosted execution/publication remains BLOCKED until CI invocation, protected variables,
 approved QA origins/personas, network access and exact deployed revisions exist.
@@ -225,8 +225,8 @@ The runner builds the API and the web application against the local origins
 the harness serves (`NEXT_PUBLIC_*` values are inlined into the browser
 bundle at build time, so the build and the harness must agree), then runs the
 `chromium-member-permissions` Playwright project. GitHub Actions runs this project in
-four shards (`member-browser-validation`) on native `ubuntu-24.04` runners, which is required by `validation-gate` in the
-full validation workflow. Hosted acceptance is separate.
+four shards (`member-browser-validation`) on native `ubuntu-24.04` runners every day and for `main`, not for pull requests
+to `develop` ([CI/CD](../../docs/ci-cd.md#browser-tests)). Hosted acceptance is separate.
 
 ### Native Windows and agent quickstart
 
@@ -422,7 +422,7 @@ merge and protected postmerge validation remain parent-owned delivery gates.
 
 CI publishes only `receipt.json`: the exact source SHA, a fixed outcome and numeric counts. Raw HTML, XML, JSON test bodies, logs and media are excluded on both success and failure. The receipt does not replace local diagnostic evidence. Proof requires a literal assertion matcher and at least two attempts per side; the successful head must reach the named step. Journey children inherit only native tool and temporary-directory prerequisites, not ambient service credentials or Node injection options.
 
-GitHub Actions browser shards run on standard `ubuntu-24.04` runners with native PostgreSQL 17 and Playwright Chromium installed in the job (browser binaries cached on protected branches), and reuse the validated `.next` and `apps/api/dist` builds from the same run (`--reuse-build`). A real Chromium launch remains mandatory on every run; cached test outcomes are never used. Evidence-processing errors fail the journey command even after a successful Playwright exit.
+GitHub Actions browser shards run on standard `ubuntu-24.04` runners with native PostgreSQL 17 and Playwright Chromium installed in the job (browser binaries cached on protected branches), and reuse the `.next` and `apps/api/dist` builds from the same run (`--reuse-build`). A real Chromium launch remains mandatory on every run; cached test outcomes are never used. Evidence-processing errors fail the journey command even after a successful Playwright exit.
 
 Browser dependency installation uses `DEBIAN_FRONTEND=noninteractive` and closed
 standard input so package configuration cannot wait for an operator. The existing

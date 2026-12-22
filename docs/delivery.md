@@ -49,8 +49,8 @@ config. Browser `NEXT_PUBLIC_*` variables are public.
 4. **Merge:** Recheck source SHA, target, conflicts, required CI, and review or
    authorized exception ([ci-cd.md](ci-cd.md#record-review-or-an-owner-exception)).
    Record the actual merge SHA and applied-SQL mapping.
-5. **Post-merge & handoff:** Verify full unskipped `validation-gate` on the
-   merged `develop` SHA (or `main`). Hand the owner
+5. **Post-merge & handoff:** Verify `validation-gate` on the merged `develop`
+   SHA (or `main`, where `browser-tests` must run too). Hand the owner
    the exact app/config/SQL tuple, CI links, receipt, and compatibility notes
    for hosted verification.
 

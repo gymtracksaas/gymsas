@@ -12,6 +12,12 @@ Rolling ledger of recent non-trivial Gymtrack tasks used by the [workflow skill]
 
 ## Entries (newest first)
 
+### 2026-12-22 — Issues #654 and #655 (fast develop CI)
+- **Lane & model(s):** `Delusional Perf` — Claude Opus, solo.
+- **Friction / mistake observed:** The database step hid failed tests in 3 of 119 runs, and #607 was merged with two of them.
+- **Root cause:** The move from containers to native runners changed the default shell, and `bash -e` without `pipefail` reports only the last command of a pipeline.
+- **Guardrail status:** Shipped with the fix: `ci-config.test.mjs` runs the real step text against a failing command and requires `bash` for every workflow step.
+
 ### 2026-12-22 — Local verification (base `8280b61b`)
 - **Lane & model(s)** Standard, Codex solo.
 - **Friction** Web lint and the focused runner both scheduled diff standards.

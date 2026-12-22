@@ -96,7 +96,7 @@ function expectWriteEvidence(matrix: ParityMatrix) {
   }
 }
 
-describe('RLS settings wrapped in initplans', () => {
+describe.concurrent('RLS settings wrapped in initplans', () => {
   const compare = () => compareVersions(
     '20261217113958', '20261217140000', false, ({ admin }) => unwrappedSettings(admin),
   );
@@ -114,7 +114,7 @@ describe('RLS settings wrapped in initplans', () => {
   });
 });
 
-describe('platform admin policy helper', () => {
+describe.concurrent('platform admin policy helper', () => {
   async function invitationFlow({ admin, database }: CustomerPostgresHarness) {
     const audit = new AdminAuditService();
     const administration = new OwnerInvitationsService(database, audit, new PlatformAdminService());
@@ -251,7 +251,7 @@ describe('platform admin policy helper', () => {
   });
 });
 
-describe('read policies through cached actor scopes', () => {
+describe.concurrent('read policies through cached actor scopes', () => {
   const directMembershipPolicies = async (admin: AdminConnection) => {
     const policies = await admin<{ policy: string }[]>`
       SELECT tablename || '.' || policyname AS policy FROM pg_policies
