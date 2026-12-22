@@ -26,7 +26,8 @@ and `main` with read-only tokens. [CodeQL](../.github/workflows/codeql.yml) scan
 
 [GymTrack CI](../.github/workflows/ci.yml) validates PR merge commits and pushes to develop and main on
 standard GitHub-hosted `ubuntu-24.04` runners without containers. The scheduled run checks develop at
-06:00 UTC once the workflow reaches main. App, database and delivery start together. Four browser shards
+06:00 UTC once the workflow reaches main. Every step uses `bash` with `pipefail`, so a failing command
+in a pipeline fails its step. App, database and delivery start together. Four browser shards
 reuse the app build. Require `validation-gate` on both protected branches after a successful run. Build
 and receipt artifacts are named by workflow run ID and overwritten on rerun, while receipts bind the exact
 source SHA and run ID. You can rerun all jobs, failed jobs or one job without cross-run reuse or duplicate
