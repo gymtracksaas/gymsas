@@ -996,6 +996,87 @@ outageTest("notification bell can retry without blocking the dashboard", async (
   await expect(page.getByText("Aucune annonce active.")).toBeVisible();
 });
 
+test("a cashier's bell and banner carry only their own site's announcements", async ({ page, acceptance, completions, holds, faults }) => {
+  const { scopedStaff } = JOURNEY_FIXTURES;
+  const org = owner.organizationId;
+  const stamp = randomUUID();
+  const [own, later, other] = [`Own site ${stamp}`, `Own site again ${stamp}`, `Other site ${stamp}`];
+  const publish = (title: string, siteId: string) => acceptance.harness.adminSql(`
+    INSERT INTO app.announcements(organization_id, created_by, title, body, priority, targeted)
+    VALUES ('${org}', '${owner.staffMembershipId}', '${title}', 'Texte complet', 'important', true);
+    INSERT INTO app.announcement_sites(organization_id, announcement_id, site_id, published_at)
+    SELECT organization_id, id, '${siteId}', published_at FROM app.announcements
+    WHERE organization_id = '${org}' AND title = '${title}';
+  `);
+  const changed = () => page.evaluate(() => window.dispatchEvent(new Event("gymtrack:announcements-changed")));
+  const banner = page.getByRole("region", { name: "Annonce importante" });
+  const anyBell = page.getByRole("button", { name: /^Notifications/ });
+  const oneBell = page.getByRole("button", { name: "Notifications (1)", exact: true });
+  const emptyBell = page.getByRole("button", { name: "Notifications", exact: true });
+  const panel = page.getByRole("dialog", { name: "Notifications" });
+  try {
+    publish(own, site.id);
+    publish(other, JOURNEY_SITES.secondary.id);
+    await settled(completions);
+    const start = completions.length;
+    const reads = () => completions.slice(start).map(({ path }) => pathOnly(path)).filter(path => path.startsWith("/announcements"));
+    await signIn(page, scopedStaff);
+    await expect(banner).toContainText(own);
+    await expect(banner).not.toContainText(other);
+    await expect(oneBell).toBeVisible();
+    await settled(completions);
+    expect(reads(), "the workspace seeds a cashier's bell without a request").toEqual([]);
+
+    const release = hold(holds, "/announcements");
+    try {
+      await oneBell.click();
+      await expect(panel.getByRole("status")).toHaveText("Chargement…");
+    } finally {
+      release();
+    }
+    await expect(panel.locator("summary")).toHaveCount(1);
+    await expect(panel.locator("summary")).toContainText(own);
+    await expect(panel).not.toContainText(other);
+    await settled(completions);
+    expect(reads(), "one opening takes one feed read").toEqual(["/announcements"]);
+    await page.keyboard.press("Escape");
+
+    acceptance.harness.adminSql(`UPDATE app.announcements SET withdrawn_at = now() WHERE organization_id = '${org}' AND title = '${own}'`);
+    await changed();
+    await expect(emptyBell).toBeVisible();
+    await expect(banner).toHaveCount(0);
+    await emptyBell.click();
+    await expect(panel.getByText("Aucune annonce active.")).toBeVisible();
+    await expect(panel).not.toContainText(other);
+    await page.keyboard.press("Escape");
+
+    await settled(completions);
+    faults.push({ path: "/announcements", status: 503 });
+    await emptyBell.click();
+    await expect(panel.getByText("Notifications indisponibles.")).toBeVisible();
+    await panel.getByRole("button", { name: "Réessayer" }).click();
+    await expect(panel.getByText("Aucune annonce active.")).toBeVisible();
+    await page.keyboard.press("Escape");
+
+    publish(later, site.id);
+    await changed();
+    await expect(banner).toContainText(later);
+    await expect(oneBell).toBeVisible();
+    acceptance.harness.adminSql(`UPDATE app.staff_memberships SET revoked_at = now() WHERE id = '${scopedStaff.staffMembershipId}'`);
+    await changed();
+    await expect(anyBell).toHaveCount(0);
+    await expect(banner).toHaveCount(0);
+  } finally {
+    faults.length = 0;
+    acceptance.harness.adminSql(`
+      UPDATE app.staff_memberships SET revoked_at = NULL WHERE id = '${scopedStaff.staffMembershipId}';
+      DELETE FROM app.announcement_sites WHERE organization_id = '${org}'
+        AND announcement_id IN (SELECT id FROM app.announcements WHERE title IN ('${own}', '${later}', '${other}'));
+      DELETE FROM app.announcements WHERE organization_id = '${org}' AND title IN ('${own}', '${later}', '${other}');
+    `);
+  }
+});
+
 test("notification bell rejects a delayed response after another tab changes account", async ({ page, context, acceptance }) => {
   const stamp = randomUUID();
   const org = owner.organizationId;

@@ -22,7 +22,6 @@ test('DEV runtimes receive only their folder and minimal process settings', () =
   for (const [app, values] of Object.entries({ api, web })) {
     const env = runtimeEnv(app, rows(values), { PATH: '/bin', INFISICAL_TOKEN: 'fixture', MIGRATION_DATABASE_URL: 'fixture', DATABASE_URL: 'fixture', SENTRY_AUTH_TOKEN: 'fixture' });
     assert.deepEqual(env, { PATH: '/bin', ...values });
-    assert.throws(() => runtimeEnv(app, rows({ ...values, VERCEL_TOKEN: 'fixture' }), {}));
     assert.throws(() => runtimeEnv(app, [], {}));
   }
 });
@@ -41,12 +40,19 @@ test('hosted Observe secrets never reach local apps and local telemetry needs it
   assert.deepEqual(runtimeEnv('api', rows({ ...hosted, ...local }), {}), { ...api, ...local, OBSERVE_ENABLED: 'true' });
 });
 
-test('rejects duplicate, hidden and cross-app values without printing them', () => {
+test('a name this branch does not list is skipped without stopping startup or printing its value', (context) => {
+  const warn = context.mock.method(console, 'warn', () => {});
+  const extra = { NEXT_PUBLIC_NEW_FLAG: 'private-marker', DATABASE_URL: 'private-marker', NODE_OPTIONS: 'private-marker' };
+  assert.deepEqual(runtimeEnv('web', rows({ ...web, ...extra }), {}), web);
+  const message = warn.mock.calls.map((call) => call.arguments.join(' ')).join(' ');
+  for (const name of Object.keys(extra)) assert.match(message, new RegExp(name));
+  assert.doesNotMatch(message, /private-marker/);
+});
+
+test('rejects duplicate and hidden values without printing them', () => {
   for (const entry of [
     { key: 'NEXT_PUBLIC_API_URL' },
     { key: 'NEXT_PUBLIC_POSTHOG_KEY', secretValueHidden: true },
-    { key: 'DATABASE_URL' },
-    { key: 'NODE_OPTIONS' },
   ]) {
     assert.throws(() => runtimeEnv('web', [...rows(web), { ...entry, value: 'private-marker' }], {}),
       (error) => !error.message.includes('private-marker'));

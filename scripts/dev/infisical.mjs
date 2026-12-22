@@ -23,9 +23,12 @@ export function runtimeEnv(app, rows, parent) {
     app === 'web' ? key.startsWith('NEXT_PUBLIC_') || ['DEMO_REQUEST_RELAY_SECRET', 'DEMO_REQUEST_TRUSTED_PROXY_HOPS', 'GYMTRACK_TRACE_SIGNING_KEY'].includes(key) : !key.startsWith('GRAFANA_PROD_')));
   const env = Object.fromEntries(system.filter((key) => parent[key] !== undefined).map((key) => [key, parent[key]]));
   if (!Array.isArray(rows)) throw new Error('Invalid DEV export');
-  for (const row of rows) {
-    if (!allowed.delete(row?.key) || typeof row.value !== 'string' || row.secretValueHidden || row.value.includes('\0')) {
-      throw new Error(`Unexpected, duplicate or unreadable entry in DEV /${app}`);
+  const listed = rows.filter((row) => allowed.has(row?.key));
+  const skipped = rows.filter((row) => !listed.includes(row)).map((row) => String(row?.key).replace(/\W/g, '?'));
+  if (skipped.length) console.warn(`Skipped DEV /${app} names missing from apps/${app}/.env.example: ${skipped.join(', ')}`);
+  for (const row of listed) {
+    if (!allowed.delete(row.key) || typeof row.value !== 'string' || row.secretValueHidden || row.value.includes('\0')) {
+      throw new Error(`Duplicate or unreadable entry in DEV /${app}: ${row.key}`);
     }
     env[row.key] = row.value;
   }

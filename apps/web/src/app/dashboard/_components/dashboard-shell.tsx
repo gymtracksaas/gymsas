@@ -459,7 +459,7 @@ const WorkspaceFrame = memo(function WorkspaceFrame({ projection, children }: { 
   return (
     <DashboardFrame
       home={pathname === "/dashboard"}
-      notifications={projection && (projection.role === "owner" || projection.role === "manager") ? projection : null}
+      notifications={projection}
       activeKey={activeKey}
       navigation={navigation}
       neutral={projection === null}
