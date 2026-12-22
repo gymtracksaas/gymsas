@@ -719,6 +719,13 @@ The Caisse stream sends `application/x-ndjson` with `private, no-store, no-trans
   and shows the unavailable state behind the invitation gate only when
   onboarding was verified; a refusal or an unusable frame falls back to the
   context bootstrap, which keeps the same redirects.
+  A bare `/dashboard` (no `entry` and no `organization` query) also opens this
+  mode. A workspace line renders directly, so a user with one gym makes one API
+  request. A `{ route }` line or a refusal goes to the context bootstrap, which
+  picks the destination it always picked (`/select-organization`, `/no-access`,
+  `/onboarding/first-site`, `/start` or `/login`), so those users make one more
+  request than before. An outage renders the service-unavailable screen without
+  a context read, as it does for a scoped address.
   For a scoped `/dashboard?organization=<uuid>` the page opens only this
   stream and renders from that frame unless it is an Owner's provisioning
   organization, so the scoped Dashboard needs no `GET /v1/me/context` or

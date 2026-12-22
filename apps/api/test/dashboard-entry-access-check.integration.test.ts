@@ -28,6 +28,7 @@ const customRole = id(9102);
 const customMembership = id(9103);
 const managerMembership = id(33);
 const gatedUser = id(9120);
+const platformManager = id(9130);
 
 const jwtUsers: Record<string, string> = {
   owner: customerFixture.atlasOwner,
@@ -37,7 +38,9 @@ const jwtUsers: Record<string, string> = {
   revoked: customerFixture.revokedManager,
   provisioning: customerFixture.provisioningOwner,
   custom: customUser,
+  suspended: customerFixture.suspendedOwner,
   gated: gatedUser,
+  platformManager,
 };
 
 let harness: CustomerPostgresHarness | undefined;
@@ -93,6 +96,10 @@ beforeAll(async () => {
     await tx`INSERT INTO auth.users VALUES (${gatedUser})`;
     await tx`INSERT INTO app.staff_memberships(id, organization_id, auth_user_id, role)
       VALUES (${id(9121)}, ${atlas}, ${gatedUser}, 'manager')`;
+    await tx`INSERT INTO auth.users VALUES (${platformManager})`;
+    await tx`INSERT INTO app.staff_memberships(id, organization_id, auth_user_id, role)
+      VALUES (${id(9131)}, ${atlas}, ${platformManager}, 'manager')`;
+    await tx`INSERT INTO private.platform_admins(auth_user_id) VALUES (${platformManager})`;
     const issued = new Date(Date.now() - 60_000);
     await tx`INSERT INTO private.credential_gates
       (auth_user_id, generation, state, organization_id, issued_at, expires_at, invalid_before)
@@ -143,10 +150,28 @@ describe('GET /dashboard-overview?entry=login', () => {
   });
 
   it.each([
+    ['manager', 'manager', ['workspace', 'upcoming', 'expired']],
+    ['custom', 'custom', ['workspace']],
+    ['suspended', 'owner', ['workspace', 'upcoming', 'expired', 'summary']],
+  ])('opens the only workspace of the %s caller with the sections of that role', async (token, role, sections) => {
+    const records = lines((await authorized(token, '/dashboard-overview?entry=login').expect(200)).text);
+    expect(records[0]!.workspace).toMatchObject({
+      user: { id: jwtUsers[token] }, organization: { role }, organizationCount: 1, platformAdmin: false,
+    });
+    expect(records.map((record) => Object.keys(record)[0])).toEqual(sections);
+  });
+
+  it('refuses the entry without a verified session', async () => {
+    await request(app.getHttpServer()).get('/dashboard-overview?entry=login').expect(401);
+    await authorized('expired', '/dashboard-overview?entry=login').expect(401);
+  });
+
+  it.each([
     ['dual', 'choose'],
     ['platformOnly', 'admin'],
     ['revoked', 'no-access'],
     ['provisioning', 'start'],
+    ['platformManager', 'start'],
   ])('routes %s to %s with no workspace or widget work', async (token, route) => {
     const { result, operations } = await recordOperations(() => authorized(token, '/dashboard-overview?entry=login').expect(200));
     expect(lines(result.text)).toEqual([{ route }]);

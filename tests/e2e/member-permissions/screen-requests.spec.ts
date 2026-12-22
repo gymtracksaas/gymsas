@@ -3,7 +3,7 @@ import type { Frame, Page, Request, TestInfo } from "@playwright/test";
 
 import { test as journeyTest, expect } from "./journey-fixtures.ts";
 import { signIn, signOut } from "./browser-steps.ts";
-import { FIXTURE_PASSWORD } from "./local-auth-server.ts";
+import { FIXTURE_PASSWORD, LOCAL_ADMIN_KEY, LOCAL_AUTH_URL } from "./local-auth-server.ts";
 import { JOURNEY_FIXTURES, JOURNEY_SITES, LOCAL_API_URL, LOCAL_WEB_URL } from "./local-harness.ts";
 import { BudgetReport, REQUEST_BUDGETS, RequestRecorder, budgetViolations, evaluateBudgets } from "./request-budget.ts";
 
@@ -446,7 +446,125 @@ test("each staff save is authorized by its own write without a context read", as
   expect(acceptance.harness.queryRows(`SELECT id FROM app.customers WHERE id = '${memberId}'`)).toHaveLength(1);
 });
 
-);
+type BareDashboardCase = {
+  who: string;
+  fixture: { userId: string; email: string };
+  destination: string;
+  heading: string | RegExp;
+  calls: string[];
+  arrange?: string;
+  restore?: string;
+  before?: () => Promise<void>;
+  credentialGeneration?: number;
+};
+
+test("the bare dashboard address opens one gym with one call and sends everyone else where the context does", async ({ page, acceptance, completions, faults }, testInfo) => {
+  const { manager, scopedStaff, multiOrganization, platformAdmin } = JOURNEY_FIXTURES;
+  const overview = "GET /dashboard-overview";
+  const context = `GET ${CONTEXT}`;
+  const provisioning = randomUUID();
+  const gate = (state: string, organizationId: string) => `INSERT INTO private.credential_gates
+    (auth_user_id, generation, state, organization_id, issued_at, expires_at, invalid_before, completed_at)
+    SELECT '${scopedStaff.userId}', 1, '${state}', '${organizationId}', issued, issued + interval '72 hours', issued,
+      CASE WHEN '${state}' = 'completed' THEN issued END
+    FROM (SELECT now() - interval '5 minutes' AS issued) gate;`;
+  const revoke = `UPDATE app.staff_memberships SET revoked_at = now() WHERE id = '${scopedStaff.staffMembershipId}';`;
+  const reinstate = `UPDATE app.staff_memberships SET revoked_at = NULL WHERE id = '${scopedStaff.staffMembershipId}';`;
+  const setCredentialGeneration = async (userId: string, generation: number | null) => {
+    const response = await fetch(`${LOCAL_AUTH_URL}/auth/v1/admin/users/${userId}`, {
+      method: "PUT",
+      headers: { apikey: LOCAL_ADMIN_KEY, authorization: `Bearer ${LOCAL_ADMIN_KEY}`, "content-type": "application/json" },
+      body: JSON.stringify({ app_metadata: { gymtrack_credential_generation: generation } }),
+    });
+    expect(response.ok, "the local provider stores the credential generation").toBe(true);
+  };
+  const cases: BareDashboardCase[] = [
+    { who: "owner", fixture: owner, destination: "/dashboard", heading: owner.organizationName, calls: [overview] },
+    { who: "manager", fixture: manager, destination: "/dashboard", heading: manager.organizationName, calls: [overview] },
+    { who: "custom role", fixture: scopedStaff, destination: "/dashboard", heading: scopedStaff.organizationName, calls: [overview] },
+    { who: "several gyms", fixture: multiOrganization, destination: "/select-organization", heading: /./, calls: [overview, context] },
+    { who: "platform admin without a gym", fixture: platformAdmin, destination: "/no-access", heading: /./, calls: [overview, context] },
+    {
+      who: "platform admin with a gym", fixture: manager, destination: "/dashboard", heading: manager.organizationName, calls: [overview, context, overview, "GET /announcements/count"],
+      arrange: `INSERT INTO private.platform_admins(auth_user_id) VALUES ('${manager.userId}');`,
+      restore: `DELETE FROM private.platform_admins WHERE auth_user_id = '${manager.userId}';`,
+    },
+    { who: "no gym", fixture: scopedStaff, destination: "/no-access", heading: /./, calls: [overview, context], arrange: revoke, restore: reinstate },
+    {
+      who: "owner without a first site", fixture: scopedStaff, destination: "/onboarding/first-site", heading: /./, calls: [overview, context],
+      credentialGeneration: 1,
+      arrange: `${revoke}
+        INSERT INTO app.organizations(id, name, slug, status) VALUES ('${provisioning}', 'Bare setup', 'bare-${provisioning}', 'provisioning');
+        INSERT INTO app.staff_memberships(id, organization_id, auth_user_id, role) VALUES ('${provisioning}', '${provisioning}', '${scopedStaff.userId}', 'owner');
+        ${gate("completed", provisioning)}`,
+      restore: `DELETE FROM private.credential_gates WHERE auth_user_id = '${scopedStaff.userId}';
+        DELETE FROM app.staff_memberships WHERE organization_id = '${provisioning}';
+        DELETE FROM app.organizations WHERE id = '${provisioning}';
+        ${reinstate}`,
+    },
+    {
+      who: "required password change", fixture: scopedStaff, destination: "/start", heading: /./, calls: [overview, context],
+      arrange: gate("change_required", owner.organizationId),
+      restore: `DELETE FROM private.credential_gates WHERE auth_user_id = '${scopedStaff.userId}';`,
+    },
+    {
+      who: "expired session", fixture: owner, destination: "/login", heading: "Sign in", calls: [],
+      before: async () => {
+        acceptance.auth.revokeSessions(owner);
+        await page.context().clearCookies();
+      },
+    },
+    {
+      who: "API outage", fixture: owner, destination: "/dashboard", heading: "Dashboard is temporarily unavailable", calls: [overview],
+      before: async () => {
+        for (const path of ["/dashboard-overview", CONTEXT, CONTEXT, CONTEXT]) faults.push({ path, status: 503 });
+      },
+    },
+  ];
+  const measured: { who: string; calls: string[]; visited: string[] }[] = [];
+  for (const { who, fixture, destination, heading, calls: expected, arrange, restore, before, credentialGeneration } of cases) {
+    await test.step(who, async () => {
+      await page.context().clearCookies();
+      const visited: string[] = [];
+      let bareDocuments = 0;
+      const onNavigated = (frame: Frame) => {
+        const pathname = new URL(frame.url()).pathname;
+        if (frame === page.mainFrame() && visited.at(-1) !== pathname) visited.push(pathname);
+      };
+      const onRequest = (request: Request) => {
+        if (request.isNavigationRequest() && new URL(request.url()).pathname === "/dashboard") bareDocuments += 1;
+      };
+      try {
+        if (credentialGeneration) await setCredentialGeneration(fixture.userId, credentialGeneration);
+        await signIn(page, fixture);
+        await settled(completions);
+        if (arrange) acceptance.harness.adminSql(arrange);
+        await before?.();
+        page.on("framenavigated", onNavigated);
+        page.on("request", onRequest);
+        const calls = await record(completions, async () => {
+          await page.goto(`${LOCAL_WEB_URL}/dashboard`);
+          await expect(page).toHaveURL((url) => url.pathname === destination);
+          await expect(page.getByRole("heading", { level: 1, name: heading }).first()).toBeVisible({ timeout: 30_000 });
+        });
+        const names = calls.map(({ method, path }) => `${method} ${pathOnly(path)}`);
+        measured.push({ who, calls: names, visited });
+        expect.soft(names.slice(0, 2), `${who} opens the bare address with its first calls`).toEqual(expected.slice(0, 2));
+        if (destination === "/dashboard") expect.soft([...names].sort(), `${who} makes no further call`).toEqual([...expected].sort());
+        expect.soft(visited.at(-1), `${who} ends at one destination`).toBe(destination);
+        expect.soft(new Set(visited).size, `${who} never returns to a page it left`).toBe(visited.length);
+        expect.soft(bareDocuments, `${who} loads the bare address once`).toBe(1);
+      } finally {
+        page.off("framenavigated", onNavigated);
+        page.off("request", onRequest);
+        faults.length = 0;
+        if (restore) acceptance.harness.adminSql(restore);
+        if (credentialGeneration) await setCredentialGeneration(fixture.userId, null);
+      }
+    });
+  }
+  await testInfo.attach("bare-dashboard-calls.json", { body: JSON.stringify(measured, null, 2), contentType: "application/json" });
+});
 
 test("direct login lands on its workspace without a dashboard → start bounce", async ({ page, completions, events }) => {
   for (const [fixture, destination] of [

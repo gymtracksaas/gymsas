@@ -208,7 +208,9 @@ project match in `playwright.config.ts` includes it in both
 selected-workspace reads, filter paging, a single-`PATCH` member edit and
 direct login without `/start` (one overview, no context or count read, the
 verified organization in the address and every final section rendered). It checks
-that member, plan and membership saves make one API call. It also runs the staged login, idle, tab-return,
+that a bare `/dashboard` opens one gym with one overview and sends every other
+kind of user where the context does, and that member, plan and membership saves
+make one API call. It also runs the staged login, idle, tab-return,
 sidebar, registration and logout budgets from `request-budget.ts`. See
 [runtime monitoring](../../docs/observability/runtime-monitoring.md#screen-request-budgets-and-hosting-comparisons).
 `chromium-journey-mobile` also runs `screen-requests`, `cash-checkout`,
