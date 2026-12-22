@@ -144,7 +144,7 @@ gcx --context gymtrack logs query -d grafanacloud-logs --since 10m --limit 5 \
   "{service_name=\"gymtrack-api\",deployment_environment_name=\"$deployment_environment\"} |= \"http.server.request.completed\" | json | event=\"http.server.request.completed\" | release=\"$RELEASE_SHA\" | route=\"/health\""
 ```
 
-Keep the existing rules until the matching environment reports completion events from the approved deployment. Review the queries in both matching manifests, then apply each file with `gcx --context gymtrack resources push alertrules -p <file>`. Read back the dashboard and confirm `health=ok` after the rules evaluate. The DEV rules use the `gymtrack-dev-email` contact point and the PROD rules use `gymtrack-prod-email`. Create the PROD contact point in Grafana before you push a PROD rule, keep its address out of the repository, and test delivery in both environments.
+Keep the existing rules until the matching environment reports completion events from the approved deployment. Review the queries in both matching manifests, then apply each file with `gcx --context gymtrack resources push alertrules -p <file>`. Read back the dashboard and confirm `health=ok` after the rules evaluate. The DEV rules use the `gymtrack-dev-email` contact point and the PROD rules use `gymtrack-prod-email`. Create the PROD contact point in Grafana before you push a PROD rule, keep its address out of the repository, and test delivery in both environments. This Grafana plan sends alert email only to members of the Grafana organization, so the recipient must be a member first.
 
 ## Schedule and verify external checks
 
