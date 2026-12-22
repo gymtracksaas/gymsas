@@ -20,15 +20,9 @@ export function announcement(item: unknown) {
 export function historyPage(value: unknown, offset: number) {
   if (!value || typeof value !== "object" || !("offset" in value) || value.offset !== offset
     || !("limit" in value) || value.limit !== pageSize || !("hasMore" in value) || typeof value.hasMore !== "boolean"
-    || !("items" in value) || !Array.isArray(value.items) || value.items.length > pageSize
-    || !("roles" in value) || !Array.isArray(value.roles)) {
+    || !("items" in value) || !Array.isArray(value.items) || value.items.length > pageSize) {
     throw new Error("Invalid announcement history");
   }
-  const roles = value.roles.map((role: unknown) => {
-    if (!role || typeof role !== "object" || !("id" in role) || typeof role.id !== "string"
-      || !("name" in role) || typeof role.name !== "string" || !role.name.trim()) throw new Error("Invalid announcement role");
-    return { id: role.id, name: role.name };
-  });
   const items = value.items.map((item: unknown) => {
     if (!item || typeof item !== "object" || !("withdrawnAt" in item)
       || (item.withdrawnAt !== null && (typeof item.withdrawnAt !== "string" || !Number.isFinite(Date.parse(item.withdrawnAt))))) {
@@ -37,9 +31,7 @@ export function historyPage(value: unknown, offset: number) {
     if (!("expired" in item) || typeof item.expired !== "boolean" || !("expiresAt" in item)
       || (item.expiresAt !== null && (typeof item.expiresAt !== "string" || !Number.isFinite(Date.parse(item.expiresAt))))
       || !("siteIds" in item) || (item.siteIds !== null && (!Array.isArray(item.siteIds) || !item.siteIds.length
-        || !item.siteIds.every((id: unknown): id is string => typeof id === "string")))
-      || !("roleIds" in item) || (item.roleIds !== null && (!Array.isArray(item.roleIds) || !item.roleIds.length
-        || !item.roleIds.every((id: unknown): id is string => typeof id === "string")))) {
+        || !item.siteIds.every((id: unknown): id is string => typeof id === "string")))) {
       throw new Error("Invalid announcement audience or expiry");
     }
     const message = announcement(item);
@@ -47,7 +39,7 @@ export function historyPage(value: unknown, offset: number) {
       publishedLabel: dateFormat.format(new Date(message.publishedAt)),
       withdrawnLabel: item.withdrawnAt && dateFormat.format(new Date(item.withdrawnAt)),
       expirationLabel: item.expiresAt && dateFormat.format(new Date(item.expiresAt)),
-      expiresAt: item.expiresAt, siteIds: item.siteIds, roleIds: item.roleIds };
+      expiresAt: item.expiresAt, siteIds: item.siteIds };
   });
-  return { items, roles, hasMore: value.hasMore };
+  return { items, hasMore: value.hasMore };
 }

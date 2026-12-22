@@ -32,7 +32,6 @@ import {
   type WorkspaceProjection,
 } from "./dashboard-navigation-model";
 import { TelemetryScreen } from "@/app/_components/telemetry-screen";
-import { SessionTimeoutMonitor } from "@/lib/auth/session-timeout-monitor";
 import {
   dashboardNavigation,
   type DashboardNavKey,
@@ -431,7 +430,6 @@ export function DashboardShellProvider({ children }: { children: ReactNode }) {
               <WorkspaceFrameScope projection={projection}>{children}</WorkspaceFrameScope>
             </div>
           </SessionStaleGate>
-          <SessionTimeoutMonitor />
         </ViewDataProvider>
       </div>
     </WorkspaceContext.Provider>

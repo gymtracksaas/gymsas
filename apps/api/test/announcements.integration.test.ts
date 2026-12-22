@@ -55,10 +55,7 @@ it('publishes and withdraws once under the owner identity with atomic audit', as
   const feed = new AnnouncementsController(gate);
   const input = { title: 'Test', body: 'Message', priority: 'important' };
   const publish = () => management.publish(owner, atlas, input, id(90));
-  for (const identity of [manager, { id: customerFixture.platformOnly }, { id: customerFixture.revokedManager }]) {
-    await expect(management.publish(identity, atlas, input, id(91))).rejects.toMatchObject({ status: 403 });
-  }
-  expect(await admin`SELECT id FROM app.announcements WHERE organization_id = ${atlas}`).toHaveLength(0);
+  await expect(management.publish(manager, atlas, input, id(91))).rejects.toMatchObject({ status: 403 });
   await expect(management.publish(owner, rif, input, id(92))).rejects.toMatchObject({ status: 403 });
   await expect(management.publish(owner, atlas, { ...input, title: ' ' }, id(93))).rejects.toMatchObject({ status: 400 });
   vi.spyOn(audit, 'record').mockRejectedValueOnce(new Error('Audit failed'));
@@ -117,7 +114,7 @@ it('limits targeted publications to current assignments and excludes expired row
   expect(await publish([atlasTwo], expiry)).toEqual(result);
   await expect(publish([atlasOne], expiry)).rejects.toMatchObject({ status: 409 });
   await expect(publish([atlasTwo])).rejects.toMatchObject({ status: 409 });
-  expect((await feed.list(owner, atlas)).total).toBe(0);
+  expect((await feed.list(owner, atlas)).total).toBe(1);
   expect((await feed.list(manager, atlas)).total).toBe(0);
   const direct = (identity: string) => database.withIdentity(identity, tx =>
     tx.execute(sql`SELECT id FROM app.announcements WHERE id = ${result.id}`));
@@ -176,8 +173,9 @@ it('projects the same bell summary in the selected workspace as the count route'
   });
   const ownerSummary = await workspace(atlasOwner, atlas);
   const ownerCount = await feed.count(owner, atlas);
-  expect(ownerSummary).toEqual(ownerCount);
-  expect(ownerSummary).toEqual({ total: 1, importantAnnouncement: null });
+  expect({ ...ownerSummary, refreshAfterMs: undefined }).toEqual({ ...ownerCount, refreshAfterMs: undefined });
+  expect(Math.abs((ownerSummary?.refreshAfterMs ?? 0) - (ownerCount.refreshAfterMs ?? 0))).toBeLessThan(5_000);
+  expect(ownerSummary).toMatchObject({ total: 2, importantAnnouncement: { id: targeted.id }, refreshAfterMs: expect.any(Number) });
   const managerSummary = await workspace(atlasManager, atlas);
   expect(managerSummary).toEqual(await feed.count(manager, atlas));
   expect(managerSummary).toEqual({ total: 1, importantAnnouncement: null });
@@ -195,24 +193,10 @@ it('projects the same bell summary in the selected workspace as the count route'
     VALUES (${id(124)}, ${atlas}, ${customUser}, NULL, ${id(123)})`;
   await admin`INSERT INTO app.site_assignments(organization_id, staff_membership_id, site_id)
     VALUES (${atlas}, ${id(124)}, ${atlasOne})`;
-  const desk = { id: customUser };
-  const notice = await management.publish(owner, atlas, {
-    title: 'Desk', body: 'Reception', roleIds: [id(123)], siteIds: [atlasOne], priority: 'important',
-  }, id(125));
-  const summary = await feed.count(desk, atlas);
-  expect(summary).toMatchObject({ total: 2, importantAnnouncement: { id: notice.id } });
-  expect((await feed.list(desk, atlas)).items.map(item => item.title)).toEqual(['Desk', 'All']);
-  const selected = await database.withIdentity(customUser, tx =>
-    loadSelectedWorkspace(tx, desk, atlas, new RbacRolloutState(['members.read'])));
-  expect(selected?.announcementSummary).toEqual(summary);
-  expect((await feed.list(manager, atlas)).items.map(item => item.id)).not.toContain(notice.id);
-  await expect(management.publish(desk, atlas, { title: 'Denied', body: 'Denied' }, id(126)))
-    .rejects.toMatchObject({ status: 403 });
-  const forged = await database.withIdentityWrite(customUser, tx =>
-    tx.execute(sql`INSERT INTO app.announcements(organization_id, created_by, title, body, publication_key)
-      VALUES (${atlas}, ${id(32)}, 'Denied', 'Denied', ${id(126)})`)).catch((error: unknown) => error);
-  expectDatabaseCode(forged, '42501');
-  expect(await admin`SELECT id FROM app.announcements WHERE publication_key = ${id(126)}`).toHaveLength(0);
+  await expect(feed.count({ id: customUser }, atlas)).rejects.toMatchObject({ status: 403 });
+  const customRows = await database.withIdentity(customUser, (tx) => tx.execute(sql`
+    SELECT ${announcementSummaryProjection(customUser, atlas)} AS summary`));
+  expect(customRows[0]?.['summary']).toBeNull();
   await expect(feed.count({ id: suspendedOwner }, suspendedOrg)).rejects.toThrow();
   expect(await workspace(suspendedOwner, suspendedOrg)).toBeNull();
   await admin`UPDATE app.staff_memberships SET revoked_at = now() WHERE id = ${id(33)}`;
@@ -359,19 +343,19 @@ it('authorizes realtime announcement channels and realtime.messages without SECU
   await admin`TRUNCATE realtime.sent_hints`;
   const siteTwoOnly = await management.publish(owner, atlas, { title: 'Site 2', body: 'Only site 2', siteIds: [atlasTwo] }, id(98));
   const siteTwoHints = await admin<{ topic: string }[]>`SELECT topic FROM realtime.sent_hints ORDER BY topic`;
-  expect(siteTwoHints.map(row => row.topic)).not.toContain(ownerTopic);
+  expect(siteTwoHints.map(row => row.topic)).toContain(ownerTopic);
   expect(siteTwoHints.map(row => row.topic)).not.toContain(managerTopic);
 
   await admin`TRUNCATE realtime.sent_hints`;
   await management.publish(owner, atlas, { title: 'Site 1', body: 'Site 1 and 2', siteIds: [atlasOne, atlasTwo] }, id(99));
   const siteOneHints = await admin<{ topic: string }[]>`SELECT topic FROM realtime.sent_hints ORDER BY topic`;
-  expect(siteOneHints.map(row => row.topic)).not.toContain(ownerTopic);
+  expect(siteOneHints.map(row => row.topic)).toContain(ownerTopic);
   expect(siteOneHints.map(row => row.topic).filter(topic => topic === managerTopic)).toHaveLength(1);
 
   await admin`TRUNCATE realtime.sent_hints`;
   await management.withdraw(owner, atlas, siteTwoOnly.id, { confirm: true });
   const withdrawSiteTwoHints = await admin<{ topic: string }[]>`SELECT topic FROM realtime.sent_hints ORDER BY topic`;
-  expect(withdrawSiteTwoHints.map(row => row.topic)).not.toContain(ownerTopic);
+  expect(withdrawSiteTwoHints.map(row => row.topic)).toContain(ownerTopic);
   expect(withdrawSiteTwoHints.map(row => row.topic)).not.toContain(managerTopic);
 
   await admin`TRUNCATE realtime.sent_hints`;

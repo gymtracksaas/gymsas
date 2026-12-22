@@ -9,7 +9,6 @@ import {
 } from "@/lib/api/workspace-bootstrap";
 import { AdminShell, AdminUnavailableState } from "./_components/admin-shell";
 import { adminShellState } from "./_components/admin-shell-model";
-import { SessionTimeoutMonitor } from "@/lib/auth/session-timeout-monitor";
 
 /**
  * Admin Lite shell (GYM-32).
@@ -75,6 +74,6 @@ export default async function AdminLayout({ children }: LayoutProps<"/admin">) {
   return state.kind === "unavailable" ? (
     <AdminUnavailableState />
   ) : (
-    <AdminShell>{children}<SessionTimeoutMonitor /></AdminShell>
+    <AdminShell>{children}</AdminShell>
   );
 }

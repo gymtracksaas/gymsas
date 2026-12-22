@@ -23,30 +23,16 @@ const summaryFields = {
     ) END) OVER (ORDER BY (${announcements.priority} = 'important') DESC, ${announcements.publishedAt} DESC, ${announcements.id} DESC)`,
 };
 
-function activeIn(scope: CustomerScope, authUserId: string) {
+function activeIn(scope: CustomerScope) {
   const assigned = scope.siteIds.length ? sql`EXISTS (
     SELECT 1 FROM app.announcement_sites s
     WHERE s.organization_id = ${announcements.organizationId} AND s.announcement_id = ${announcements.id}
       AND s.site_id IN ${scope.siteIds}
   )` : sql`false`;
-  const matchingRole = sql`EXISTS (
-    SELECT 1 FROM app.announcement_roles r
-    WHERE r.organization_id = ${announcements.organizationId} AND r.announcement_id = ${announcements.id}
-      AND ((r.role = ${scope.role} AND r.custom_role_id IS NULL) OR (r.custom_role_id = (
-        SELECT m.custom_role_id FROM app.staff_memberships m
-        WHERE m.organization_id = ${scope.organizationId} AND m.auth_user_id = ${authUserId} AND m.revoked_at IS NULL
-      )))
-  )`;
-  const senderIsOwner = scope.role === 'owner' ? sql`NOT (${announcements.targeted} AND ${announcements.createdBy} = (
-    SELECT m.id FROM app.staff_memberships m
-    WHERE m.organization_id = ${scope.organizationId} AND m.auth_user_id = ${authUserId}
-      AND m.revoked_at IS NULL AND m.role = 'owner'
-  ))` : undefined;
   return and(eq(announcements.organizationId, scope.organizationId), isNull(announcements.withdrawnAt),
     lte(announcements.publishedAt, sql`now()`),
     sql`(${announcements.expiresAt} IS NULL OR ${announcements.expiresAt} > now())`,
-    sql`(NOT ${announcements.targetedRoles} OR ${matchingRole})`,
-    scope.role === 'owner' ? undefined : sql`(NOT ${announcements.targeted} OR ${assigned})`, senderIsOwner);
+    scope.role === 'owner' ? undefined : sql`(NOT ${announcements.targeted} OR ${assigned})`);
 }
 
 @CustomerDomainHttp()
@@ -60,7 +46,7 @@ export class AnnouncementsController {
     return this.gate.withAllowedIdentityRead(user, (tx) =>
       readCustomerScope(tx, user, { organizationHeader, resource: 'announcements' }, async (db, scope) => {
         if (scope.organizationStatus !== 'active') throw new CustomerDomainError('ORGANIZATION_NOT_ACTIVE');
-        const [row] = await db.select(summaryFields).from(announcements).where(activeIn(scope, user.id)).limit(1);
+        const [row] = await db.select(summaryFields).from(announcements).where(activeIn(scope)).limit(1);
         return announcementSummary(row);
       }));
   }
@@ -74,7 +60,7 @@ export class AnnouncementsController {
         const { id, title, body, publishedAt, priority } = announcements;
         const rows = await db.select({ id, title, body, publishedAt, priority, ...summaryFields })
           .from(announcements)
-          .where(activeIn(scope, user.id))
+          .where(activeIn(scope))
           .orderBy(desc(publishedAt), desc(id)).limit(20);
         return {
           ...announcementSummary(rows[0]),

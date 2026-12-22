@@ -91,6 +91,7 @@ export function DashboardFrame({
         )}
       >
         <SidebarPanel
+          bell={bell}
           activeKey={activeKey}
           collapsed={collapsed}
           navigation={navigation}
@@ -102,11 +103,6 @@ export function DashboardFrame({
         />
       </aside>
       <div className="min-w-0 flex-1">
-        {bell ? (
-          <header className="hidden min-h-14 items-center justify-end border-b border-border bg-background px-6 lg:flex lg:px-8">
-            {bell}
-          </header>
-        ) : null}
         {home && feed.important && <AnnouncementBanner key={feed.important.id} item={feed.important} />}
         {children}
       </div>

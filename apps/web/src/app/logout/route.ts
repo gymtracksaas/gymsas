@@ -3,7 +3,6 @@ import { cookies } from "next/headers";
 import { after, NextResponse } from "next/server";
 import type { NextRequest } from "next/server";
 import { SESSION_REVISION_COOKIE } from "@/lib/auth/session-revision";
-import { RETURN_COOKIE, SESSION_TIMEOUT_COOKIE } from "@/lib/auth/session-timeout";
 
 import {
   LOGOUT_REDIRECT_STATUS,
@@ -49,10 +48,6 @@ async function signOutAndRedirect(request: NextRequest) {
   cookieStore.set(SESSION_REVISION_COOKIE, revision, revisionOptions);
   const response = NextResponse.redirect(logoutRedirectDestination(request.url), LOGOUT_REDIRECT_STATUS);
   response.cookies.set(SESSION_REVISION_COOKIE, revision, revisionOptions);
-  cookieStore.set(RETURN_COOKIE, "", { path: "/", maxAge: 0, expires: new Date(0), httpOnly: true, sameSite: "lax", secure });
-  cookieStore.set(SESSION_TIMEOUT_COOKIE, "", { path: "/", maxAge: 0, expires: new Date(0), httpOnly: true, sameSite: "lax", secure });
-  response.cookies.set(RETURN_COOKIE, "", { path: "/", maxAge: 0, expires: new Date(0), httpOnly: true, sameSite: "lax", secure });
-  response.cookies.set(SESSION_TIMEOUT_COOKIE, "", { path: "/", maxAge: 0, expires: new Date(0), httpOnly: true, sameSite: "lax", secure });
 
   const sessionCookies = request.cookies.getAll()
     .filter(({ name }) => name.startsWith("sb-"))

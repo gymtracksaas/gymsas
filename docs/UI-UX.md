@@ -62,30 +62,6 @@ The Platform Admin organization detail offers **Créer un compte propriétaire**
 
 ## Visual and interaction rules
 
-### Session timeout
-
-The web session expires after 60 minutes without browser interaction and after
-8 hours from the first authenticated request. The Next.js server signs an
-HttpOnly cookie retained for 30 days and enforces both deadlines in the proxy;
-pointer, keyboard, touch, and input events renew only the idle deadline through
-the authenticated session route. Background requests and token refresh do not
-renew activity. A warning appears five minutes before either deadline. The absolute deadline
-cannot be extended by the warning action.
-
-After timeout, password sign-in within ten minutes resumes the Dashboard or
-Admin page for the same account. The signed HttpOnly return cookie retains
-only the path and organization/site selection. Search text, fragments and
-unsaved fields are discarded. Pending invitations take priority. A different
-account or an invalid or expired destination follows normal login routing.
-The destination checks current access and never replays a submission.
-
-This stateless design has a known limit: a browser can delete the signed cookie,
-or let its 30-day retention expire, and the server cannot remember its prior
-creation time without external storage. The next authenticated request
-initializes a new cookie, so repeated deletion or expiry can reset the absolute
-deadline. Signature verification prevents forging timestamps, but not cookie
-deletion. A persistent server-side session store is needed to close that gap.
-
 - The login form announces “Signing in…” while submitting credentials and
   “Opening workspace…” during navigation. On password sign-in, the dashboard
   shows a loading shell while the browser checks for a pending staff invitation.
@@ -174,11 +150,6 @@ deletion. A persistent server-side session store is needed to close that gap.
   focus visibility and dialog focus restoration. Give icon-only buttons an
   accessible name. Use `lucide-react` icons with consistent sizing, normally
   `size-4`; decorative icons should be hidden from assistive technology.
-- Keep the workspace notification bell in the desktop top bar and the mobile
-  header, not inside the organization card or navigation sidebar.
-- The Owner announcement editor can target all roles or a selected set of
-  built-in and custom roles; role and site selections are both required for a
-  recipient to receive a targeted announcement.
 - Use confirmation dialogs for consequential destructive actions. Use inline
   feedback or toasts where appropriate; do not add a toast dependency for every
   successful interaction. Add overlays, tables or form libraries only when needed.

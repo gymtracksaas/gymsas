@@ -13,7 +13,7 @@ export function pnpmPath() {
     ]),
   ];
   for (const path of candidates) {
-    if (!path || !/pnpm\.[cm]?js$/.test(path) || !existsSync(path)) continue;
+    if (!path || !/pnpm\.(?:c?js|mjs)$/.test(path) || !existsSync(path)) continue;
     if (execFileSync(process.execPath, [path, '--version'], { encoding: 'utf8' }).trim() === '11.15.0') return path;
   }
   throw new Error('Install pnpm 11.15.0 and run through pnpm qa:journeys or pnpm qa:prove.');

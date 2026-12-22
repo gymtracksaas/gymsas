@@ -18,7 +18,6 @@ test("actual GET and POST logout handlers rotate a shared revision and clear the
     assert.equal(cookie.sameSite, "lax");
     assert.equal(response.cookies.get("sb-synthetic-auth-token").value, "");
     assert.equal(response.cookies.get("sb-synthetic-auth-token").maxAge, 0);
-    assert.equal(response.cookies.get("gymtrack-session-return").maxAge, 0);
     revisions.push(cookie.value);
   }
   assert.notEqual(revisions[0], revisions[1]);

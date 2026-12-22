@@ -15,7 +15,7 @@ import { pagination, queryRecord, rawCustomerQuery } from '../customer-domain/va
 import { trimmedText, uuid } from '../customer-domain/validation/scalars.js';
 import { DatabaseService } from '../database/database.service.js';
 import { announcements } from '../database/schema/announcements.schema.js';
-import { sites, staffMemberships, staffRoles } from '../database/schema/index.js';
+import { sites, staffMemberships } from '../database/schema/index.js';
 
 function requireOwner(scope: CustomerScope) {
   if (scope.role !== 'owner') throw new CustomerDomainError('FORBIDDEN', 'permission_denied');
@@ -26,13 +26,8 @@ const audience = {
   expiresAt: announcements.expiresAt,
   siteIds: sql<string[] | null>`CASE WHEN ${announcements.targeted} THEN to_jsonb(ARRAY(
     SELECT s.site_id FROM app.announcement_sites s
-    WHERE s.organization_id = announcements.organization_id AND s.announcement_id = announcements.id
+    WHERE s.organization_id = ${announcements.organizationId} AND s.announcement_id = ${announcements.id}
     ORDER BY s.site_id
-  )) END`,
-  roleIds: sql<string[] | null>`CASE WHEN ${announcements.targetedRoles} THEN to_jsonb(ARRAY(
-    SELECT coalesce(r.role, r.custom_role_id::text) FROM app.announcement_roles r
-    WHERE r.organization_id = announcements.organization_id AND r.announcement_id = announcements.id
-    ORDER BY coalesce(r.role, r.custom_role_id::text)
   )) END`,
 };
 
@@ -44,7 +39,7 @@ function expiration(value: unknown) {
 }
 
 function publication(raw: unknown, key: unknown) {
-  const input = bodyRecord(raw, ['title', 'body', 'siteIds', 'roleIds', 'expiresAt', 'priority']);
+  const input = bodyRecord(raw, ['title', 'body', 'siteIds', 'expiresAt', 'priority']);
   const title = trimmedText(input.title, 150);
   const body = trimmedText(input.body, 4000);
   if (title.includes('\0') || body.includes('\0')) invalidRequest();
@@ -54,14 +49,7 @@ function publication(raw: unknown, key: unknown) {
   if (ids != null && (!Array.isArray(ids) || !ids.length || ids.length > 100)) invalidRequest();
   const siteIds = ids == null ? null : ids.map(uuid).sort();
   if (siteIds && new Set(siteIds).size !== siteIds.length) invalidRequest();
-  const rawRoleIds = input.roleIds;
-  if (rawRoleIds != null && (!Array.isArray(rawRoleIds) || !rawRoleIds.length)) invalidRequest();
-  const roleIds: string[] | null = rawRoleIds == null ? null : rawRoleIds.map((value: unknown): string => {
-    if (value === 'owner' || value === 'manager') return value;
-    return uuid(value);
-  }).sort((left, right) => left.localeCompare(right));
-  if (roleIds && new Set(roleIds).size !== roleIds.length) invalidRequest();
-  return { title, body, priority, siteIds, roleIds, expiresAt: expiration(input.expiresAt), publicationKey: uuid(key) };
+  return { title, body, priority, siteIds, expiresAt: expiration(input.expiresAt), publicationKey: uuid(key) };
 }
 
 @CustomerDomainHttp()
@@ -91,11 +79,9 @@ export class AnnouncementManagementController {
         }).from(announcements)
           .where(eq(announcements.organizationId, scope.organizationId))
           .orderBy(desc(publishedAt), desc(id)).limit(limit + 1).offset(offset);
-        const customRoles = await db.select({ id: staffRoles.id, name: staffRoles.name }).from(staffRoles)
-          .where(eq(staffRoles.organizationId, scope.organizationId)).orderBy(staffRoles.name, staffRoles.id);
         return { items: rows.slice(0, limit).map(row => ({
           ...row, expiresAt: row.expiresAt?.toISOString() ?? null, publishedAt: row.publishedAt.toISOString(), withdrawnAt: row.withdrawnAt?.toISOString() ?? null,
-        })), roles: [{ id: 'owner', name: 'Owner' }, { id: 'manager', name: 'Manager' }, ...customRoles], limit, offset, hasMore: rows.length > limit };
+        })), limit, offset, hasMore: rows.length > limit };
       }), budget));
   }
 
@@ -110,7 +96,6 @@ export class AnnouncementManagementController {
       const values = input.value();
       const actorId = scope.membershipId ?? (await tx.select({ id: staffMemberships.id }).from(staffMemberships).where(and(
         eq(staffMemberships.organizationId, organizationId), eq(staffMemberships.authUserId, user.id),
-        eq(staffMemberships.role, 'owner'), isNull(staffMemberships.customRoleId),
         isNull(staffMemberships.revokedAt),
       )))[0]?.id;
       if (!actorId) throw new CustomerDomainError('FORBIDDEN');
@@ -121,28 +106,19 @@ export class AnnouncementManagementController {
         if (previous.createdBy !== actorId || previous.title !== values.title || previous.body !== values.body
           || previous.priority !== values.priority
           || (previous.expiresAt?.toISOString() ?? null) !== values.expiresAt
-          || JSON.stringify(previous.siteIds) !== JSON.stringify(values.siteIds)
-          || JSON.stringify(previous.roleIds) !== JSON.stringify(values.roleIds))
+          || JSON.stringify(previous.siteIds) !== JSON.stringify(values.siteIds))
           throw new CustomerDomainError('BUSINESS_CONFLICT');
         return { id: previous.id };
       }
-      const { siteIds, roleIds, expiresAt } = values;
+      const { siteIds, expiresAt } = values;
       if (siteIds) {
         const selected = await tx.select({ id: sites.id }).from(sites)
           .where(and(eq(sites.organizationId, organizationId), inArray(sites.id, siteIds)));
         if (selected.length !== siteIds.length) invalidRequest();
       }
-      if (roleIds) {
-        const customRoleIds = roleIds.filter((id): id is string => id !== 'owner' && id !== 'manager');
-        if (customRoleIds.length) {
-          const selected = await tx.select({ id: staffRoles.id }).from(staffRoles)
-            .where(and(eq(staffRoles.organizationId, organizationId), inArray(staffRoles.id, customRoleIds)));
-          if (selected.length !== customRoleIds.length) invalidRequest();
-        }
-      }
       const [inserted] = await tx.execute(sql`
-        INSERT INTO app.announcements (organization_id, created_by, title, body, priority, publication_key, targeted, targeted_roles, expires_at)
-        SELECT ${organizationId}, ${actorId}, ${values.title}, ${values.body}, ${values.priority}, ${values.publicationKey}, ${siteIds !== null}, ${roleIds !== null}, ${expiresAt}::timestamptz
+        INSERT INTO app.announcements (organization_id, created_by, title, body, priority, publication_key, targeted, expires_at)
+        SELECT ${organizationId}, ${actorId}, ${values.title}, ${values.body}, ${values.priority}, ${values.publicationKey}, ${siteIds !== null}, ${expiresAt}::timestamptz
         WHERE ${expiresAt}::timestamptz IS NULL OR ${expiresAt}::timestamptz > now()
         RETURNING id
       `);
@@ -152,14 +128,6 @@ export class AnnouncementManagementController {
       if (siteIds) {
         await tx.execute(sql`INSERT INTO app.announcement_sites (organization_id, announcement_id, site_id)
           VALUES ${sql.join(siteIds.map(siteId => sql`(${organizationId}, ${id}, ${siteId})`), sql`, `)}`);
-      }
-      if (roleIds) {
-        const targets = roleIds.map(roleId => {
-          const role = roleId === 'owner' || roleId === 'manager' ? roleId : null;
-          return sql`(${organizationId}, ${id}, ${role}, ${role === null ? roleId : null})`;
-        });
-        await tx.execute(sql`INSERT INTO app.announcement_roles (organization_id, announcement_id, role, custom_role_id)
-          VALUES ${sql.join(targets, sql`, `)}`);
       }
       await this.audit.record(tx, { actorAuthUserId: user.id, organizationId, resourceType: 'announcement',
         resourceId: id, eventType: 'announcement.published' });

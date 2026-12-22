@@ -1,10 +1,10 @@
 import { spawn } from "node:child_process";
 import { createServer, request as sendHttp } from "node:http";
 import { once } from "node:events";
-import { createHmac, randomUUID } from "node:crypto";
+import { randomUUID } from "node:crypto";
 import { test as baseTest, expect, type BrowserContext, type Frame } from "@playwright/test";
 import { addMemberControl, membersUrl, signIn, signOut } from "./browser-steps.ts";
-import { journeySessionKey, JOURNEY_FIXTURES, JOURNEY_SITES, LOCAL_API_URL, LOCAL_WEB_URL, TRACE_PROXY_HEADER_ENABLED, SERVER_TIMINGS_ENABLED, journeyTemplatePort, observeServerTimings, pgProgram, startMemberAcceptanceHarness, type MemberAcceptanceHarness } from "./local-harness.ts";
+import { JOURNEY_FIXTURES, JOURNEY_SITES, LOCAL_API_URL, LOCAL_WEB_URL, TRACE_PROXY_HEADER_ENABLED, SERVER_TIMINGS_ENABLED, journeyTemplatePort, observeServerTimings, pgProgram, startMemberAcceptanceHarness, type MemberAcceptanceHarness } from "./local-harness.ts";
 import { FIXTURE_PASSWORD } from "./local-auth-server.ts";
 
 const watchedPaths = {
@@ -2113,47 +2113,4 @@ test("WP04 a long tab return rechecks access and reloads with current page permi
     acceptance.harness.adminSql(`INSERT INTO app.staff_role_permissions(staff_role_id, permission_key)
       VALUES ('${actor.customRoleId}', 'members.read') ON CONFLICT DO NOTHING`);
   }
-});
-
-test("expired session returns to Members after password sign-in", async ({ page }, info) => {
-  const owner = JOURNEY_FIXTURES.owner;
-  const target = membersUrl(owner.organizationId);
-  await signIn(page, owner);
-  await page.goto(target);
-  await expect(addMemberControl(page)).toBeVisible();
-  const marker = (await page.context().cookies()).find(cookie => cookie.name === "gymtrack-session-timeout");
-  if (!marker) throw new Error("Missing timeout cookie");
-  const { sessionId } = JSON.parse(Buffer.from(marker.value.split(".")[0]!, "base64url").toString());
-  async function ageSession(minutes: number, idleMinutes = minutes) {
-    const time = Date.now() - minutes * 60_000;
-    const payload = Buffer.from(JSON.stringify({ sessionId, startedAt: time, lastActivityAt: Date.now() - idleMinutes * 60_000 })).toString("base64url");
-    const mac = createHmac("sha256", journeySessionKey).update(payload).digest("base64url");
-    await page.context().addCookies([{ ...marker!, value: payload + "." + mac }]);
-  }
-  await ageSession(56);
-  await page.reload();
-  const renew = page.getByRole("button", { name: "Stay signed in" });
-  await expect(renew).toBeVisible();
-  await page.screenshot({ path: ".cache/" + info.project.name + "-warning.png" });
-  const renewal = page.waitForResponse(response => response.url().endsWith("/auth/session") && response.request().method() === "POST");
-  await renew.click();
-  expect((await renewal).status()).toBe(200);
-  await expect(renew).toBeHidden();
-  await ageSession(61);
-  await page.reload();
-  await expect(page).toHaveURL(new URL("/login", LOCAL_WEB_URL).href);
-  await page.getByLabel("Email", { exact: true }).fill(owner.email);
-  await page.getByLabel("Password", { exact: true }).fill(FIXTURE_PASSWORD);
-  await page.getByRole("button", { name: "Sign in", exact: true }).click();
-  await expect(page).toHaveURL(target);
-  await expect(addMemberControl(page)).toBeVisible();
-  await page.screenshot({ path: ".cache/" + info.project.name + "-restored.png" });
-  await ageSession(481, 1);
-  await page.keyboard.press("Tab");
-  await expect(page).toHaveURL(new URL("/login", LOCAL_WEB_URL).href);
-  await page.getByLabel("Email", { exact: true }).fill(owner.email);
-  await page.getByLabel("Password", { exact: true }).fill(FIXTURE_PASSWORD);
-  await page.getByRole("button", { name: "Sign in", exact: true }).click();
-  await expect(page).toHaveURL(target);
-  await expect(addMemberControl(page)).toBeVisible();
 });

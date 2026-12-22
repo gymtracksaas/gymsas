@@ -37,13 +37,6 @@ export function membershipAnnouncementSummary() {
         AND a.withdrawn_at IS NULL
         AND a.published_at <= now()
         AND (a.expires_at IS NULL OR a.expires_at > now())
-        AND (NOT a.targeted_roles OR EXISTS (
-          SELECT 1 FROM app.announcement_roles ar
-          WHERE ar.organization_id = a.organization_id AND ar.announcement_id = a.id
-            AND ((ar.role IS NOT NULL AND ar.role = m.role)
-              OR (ar.custom_role_id IS NOT NULL AND ar.custom_role_id = m.custom_role_id))
-        ))
-        AND (NOT a.targeted OR a.created_by <> m.id OR m.role <> 'owner')
         AND (m.role = 'owner' OR NOT a.targeted OR EXISTS (
           SELECT 1 FROM app.announcement_sites AS s
           JOIN app.site_assignments AS sa
