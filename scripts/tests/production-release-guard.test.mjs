@@ -28,9 +28,7 @@ test('production job stays behind validation-gate and matches the GitHub-only gu
 
 test('workflow triggers do not run production from pull_request, schedule, or workflow_dispatch', () => {
   const triggers = workflow.on ?? workflow.true;
-  for (const event of ['pull_request', 'schedule', 'workflow_dispatch']) {
-    assert.ok(Object.hasOwn(triggers, event), event);
-  }
+  assert.deepEqual(Object.keys(triggers).sort(), ['pull_request', 'push', 'workflow_dispatch']);
   assert.equal(productionJobWouldRun({ eventName: 'pull_request', ref: 'refs/pull/1/merge' }), false);
   assert.equal(productionJobWouldRun({ eventName: 'schedule', ref: 'refs/heads/main' }), false);
   assert.equal(productionJobWouldRun({ eventName: 'workflow_dispatch', ref: 'refs/heads/main' }), false);
