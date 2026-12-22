@@ -87,8 +87,9 @@ test('the operations generator keeps admission and acquisition separate and uniq
     for (const env of ['dev', 'prod']) {
       const rule = JSON.parse(readFileSync(join(directory, 'out', 'rules', `gymtrack-${env}-db-swap-pressure.json`), 'utf8'));
       const expression = rule.spec.expressions.A.model.expr;
-      assert.match(expression, /node_vmstat_pswpin.*"signal", "swap"/);
-      assert.match(expression, /node_vmstat_pgmajfault.*"signal", "fault"/);
+      assert.match(expression, /node_vmstat_pswpin\{[^}]*\}\[5m\]\) \/ 200, "signal", "swap"/);
+      assert.match(expression, /node_vmstat_pgmajfault\{[^}]*\}\[5m\]\) \/ 500, "signal", "fault"/);
+      assert.equal(rule.spec.expressions.C.model.conditions[0].evaluator.params[0], 1);
       assert.deepEqual(expression.match(/node_vmstat_\w+\{[^}]*\}/g), [
         `node_vmstat_pswpin{supabase_project_ref="${databaseRefs[env]}"}`,
         `node_vmstat_pgmajfault{supabase_project_ref="${databaseRefs[env]}"}`,

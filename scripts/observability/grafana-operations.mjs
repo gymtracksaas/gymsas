@@ -436,7 +436,7 @@ function alertRule({ name, value, receiver }, { key, title, expression, threshol
   };
 }
 
-const swapInLimit = 50;
+const swapInLimit = 200;
 const majorFaultLimit = 500;
 
 function apiRules(environment) {
