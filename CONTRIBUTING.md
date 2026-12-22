@@ -23,13 +23,13 @@ Thanks for contributing. This guide is a short overview; the full engineering ru
 Run from the repository root with the Node and pnpm versions declared in `package.json`:
 
 ```bash
-pnpm install --frozen-lockfile
-pnpm run doctor        # offline prerequisite check
-pnpm checks:changed    # changed or targeted tests
-pnpm lint:standards    # diff standards check
+pnpm install --frozen-lockfile  # only for absent or stale dependencies
+pnpm verify:smart --plan
+pnpm verify:smart --quick       # while editing
+pnpm verify:smart --final       # once before handoff
 ```
 
-Run the broader `pnpm check:web`, `pnpm check:api`, or `pnpm check` pipelines when the change warrants it. See the command table in [AGENTS.md](AGENTS.md).
+Complete applicable boundary checks. Leave full suites to CI unless diagnosing a wider failure. See the command table in [AGENTS.md](AGENTS.md).
 
 ## Pull requests, review, and CI
 
