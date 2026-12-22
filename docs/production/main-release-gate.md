@@ -15,7 +15,8 @@ Require validation-gate and review on main. Keep production disabled until all r
 ## 2. Exact PR CI
 
 Run the [full GitHub Actions validation profile](../ci-cd.md#full-github-validation)
-from the clean, pushed `develop` candidate. Verify the first attempt, exact
+on the `develop` to `main` pull request. Runs on `develop` skip the browser tests, so
+they cannot certify a release. Verify the first attempt, exact
 source SHA, unskipped jobs and browser receipts. Record the run URL and merge commit. A preview or earlier revision cannot certify the candidate.
 
 ## 3. Merged-main CI

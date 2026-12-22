@@ -135,7 +135,7 @@ function siblingTestPath(path) {
 function autoSelectedTests(paths) {
   const selected = [];
   if (paths.some(path => /(^|\/)(?:package\.json|pnpm-lock\.yaml|pnpm-workspace\.yaml)$/.test(path))) selected.push('scripts/delivery/policy-installation.test.mjs');
-  if (paths.some(path => path === '.github/workflows/ci.yml' || path === 'scripts/delivery/policy-installation.manifest.json')) selected.push('scripts/tests/ci-config.test.mjs');
+  if (paths.some(path => /^\.github\/(?:workflows|actions)\//.test(path) || path === 'scripts/delivery/policy-installation.manifest.json')) selected.push('scripts/tests/ci-config.test.mjs');
   if (paths.includes('apps/web/src/app/globals.css')) selected.push('tests/e2e/member-permissions/theme.spec.ts');
   for (const path of paths) {
     if (testKind(path)) continue;

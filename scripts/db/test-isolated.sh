@@ -1,5 +1,15 @@
 #!/usr/bin/env bash
 set -euo pipefail
+part=all
+if [[ "${1:-}" == --part=* ]]; then
+  part="${1#--part=}"
+  shift
+  if [[ "$part" != suites && "$part" != policies ]] || (( $# > 0 )); then
+    printf '%s\n' 'Usage: test-isolated.sh [--part=suites|--part=policies | <test files and Vitest options>]' >&2
+    exit 1
+  fi
+fi
+
 is_pg17_bin() {
   local directory="$1" program version
   for program in initdb pg_ctl; do
@@ -159,7 +169,7 @@ run_phase() (
     if [[ "$phase" == template ]]; then phase_options=(--exclude "**/$security_file"); fi
     pnpm --filter api exec node ../../scripts/dev/run-vitest-files.mjs run --config vitest.config.database.ts "${phase_options[@]}" "$@"
   else
-    pnpm --filter api exec vitest run --config vitest.config.database.ts --exclude "**/$security_file"
+    pnpm --filter api exec vitest run --config vitest.config.database.ts "${suite_excludes[@]}"
   fi
 
   if [[ "$phase" == template ]]; then
@@ -169,11 +179,20 @@ run_phase() (
 
 export GYMTRACK_TEST_PG_BIN="$pg_bin"
 security_file=database-security.integration.test.ts
+policy_comparison_file=rls-initplan-parity.integration.test.ts
+suite_excludes=(--exclude "**/$security_file")
+if [[ "$part" == suites ]]; then suite_excludes+=(--exclude "**/$policy_comparison_file"); fi
 if (( $# == 0 )); then
-  run_phase template
-  run_phase security "test/$security_file"
-  GYMTRACK_CUSTOMER_TEST_PG_BIN="$pg_bin" node --test scripts/db/customer-database.test.mjs
-  GYMTRACK_CUSTOMER_TEST_PG_BIN="$pg_bin" node --test --test-name-pattern "^the PROD (rehearsal|runner)|^a history row that cannot be written" scripts/db/cutover-apply.test.mjs
+  if [[ "$part" == policies ]]; then
+    run_phase template "test/$policy_comparison_file"
+  else
+    run_phase template
+  fi
+  if [[ "$part" != suites ]]; then
+    run_phase security "test/$security_file"
+    GYMTRACK_CUSTOMER_TEST_PG_BIN="$pg_bin" node --test scripts/db/customer-database.test.mjs
+    GYMTRACK_CUSTOMER_TEST_PG_BIN="$pg_bin" node --test --test-name-pattern "^the PROD (rehearsal|runner)|^a history row that cannot be written" scripts/db/cutover-apply.test.mjs
+  fi
 else
   template_files=()
   security_files=()

@@ -25,13 +25,35 @@ and `main` with read-only tokens. [CodeQL](../.github/workflows/codeql.yml) scan
 ## GitHub cutover
 
 [GymTrack CI](../.github/workflows/ci.yml) validates PR merge commits and pushes to develop and main on
-standard GitHub-hosted `ubuntu-24.04` runners without containers. The scheduled run checks develop at
-06:00 UTC once the workflow reaches main. Every step uses `bash` with `pipefail`, so a failing command
-in a pipeline fails its step. App, database and delivery start together. Four browser shards
-reuse the app build. Require `validation-gate` on both protected branches after a successful run. Build
-and receipt artifacts are named by workflow run ID and overwritten on rerun, while receipts bind the exact
-source SHA and run ID. You can rerun all jobs, failed jobs or one job without cross-run reuse or duplicate
-artifact conflicts; rerun `validation-gate` after rerunning a browser shard or the smoke job.
+standard GitHub-hosted `ubuntu-24.04` runners without containers. Every step uses `bash` with `pipefail`,
+so a failing command in a pipeline fails its step. Require `validation-gate` on both protected branches.
+
+| Job | Checks | Runs for |
+|---|---|---|
+| `app-validation` | Web and API lint, types, unit tests and builds, then a start of the built API | develop and main |
+| `delivery-validation` | Diff standards, unused code, API contracts, script tests, migration history, E2E lint and types, API HTTP tests | develop and main |
+| `database-validation` | PostgreSQL 17 acceptance on two runners: `suites` (most files and the SQL catalogs) and `policies` (policy comparison, security and release rehearsal) | develop and main |
+| `browser-tests` | Four browser shards plus the sign-in and access smoke test | main only |
+| `validation-gate` | Every job above passed. It accepts skipped browser tests only when the target is not main | develop and main |
+
+### Browser tests
+
+[Browser tests](../.github/workflows/browser-tests.yml) is a reusable workflow. It builds its own web and
+API output, runs four shards and checks the receipts: every selected test must pass exactly once. Two
+workflows call it:
+
+- GymTrack CI, for pull requests to main and pushes to main.
+- [Daily browser tests](../.github/workflows/daily-browser-tests.yml), every day at 06:07 UTC against the
+  latest develop commit. A failed scheduled run opens the issue `Daily browser tests are failing on develop`
+  or comments on the open one. Close it once a later run passes.
+
+GitHub starts schedules and manual runs only from workflow files on main, and it can start a scheduled run
+hours late. To test a branch before merge, run `gh workflow run daily-browser-tests.yml --ref <branch>`
+or the affected journey locally.
+
+Build and receipt artifacts are named by workflow run ID and overwritten on rerun, while receipts bind the
+exact source SHA and run ID. You can rerun all jobs, failed jobs or one job; rerun `receipts` after
+rerunning a browser shard.
 
 Production stays off until the production environment is restricted to main, reviewers are configured,
 all secrets listed under the production job are populated, and legacy production triggers are disabled.
@@ -59,7 +81,8 @@ paired PROD staging procedure. See [Vercel Git configuration](https://vercel.com
 
 Open a pull request to develop or a release pull request from develop to main.
 GitHub Actions automatically validates the merge commit. Check the current head,
-base and workflow run together. Inspect all four browser shards and validation-gate.
+base and workflow run together, and require validation-gate. A pull request to develop
+skips `browser-tests`; a release pull request to main must pass it.
 After merge, verify the separate push run on the resulting SHA.
 
 Use `pnpm ci:status` for recent runs, `pnpm ci:evidence <run-id>` for details

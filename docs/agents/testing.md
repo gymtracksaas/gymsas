@@ -85,6 +85,11 @@ evidence, see [docs/ci-cd.md](../ci-cd.md#full-github-validation).
 - Assert observable behavior and side effects (exact response keys, no write
   after denial, preserved values on failure). Never add arbitrary sleeps or
   weaken assertions/grants to make a gate green.
+- API unit, HTTP and database test files share worker processes (`isolate: false`).
+  Restore every global, environment value, timer and mock a file changes. Await
+  `ConfigModule.forRoot` before restoring the environment, because it writes
+  `process.env` late. Find an order-dependent test with
+  `pnpm --filter api exec vitest run --maxWorkers=1 --sequence.shuffle.files --sequence.seed=<n>`.
 - For isolated PostgreSQL acceptance, reuse
   `apps/api/test/support/customer-postgres-harness.ts` and
   `customer-test-fixtures.ts`. Prove both allowed and denied paths under
@@ -113,7 +118,7 @@ A hard driver-comparison failure stops the run in either mode. When `GYMTRACK_PE
 
 `plan-cost.perf.ts` runs in the same command and writes `$GYMTRACK_PERF_OUTPUT.plan-cost.json`. It captures the SQL each screen's services send, then runs `EXPLAIN (GENERIC_PLAN, MEMORY, SUMMARY)` as `gymtrack_runtime` on a warm connection for the dashboard statements, members, member details, memberships, membership plans and register-and-collect, and reports planner memory, planning time and plan line count per statement. It also reads the resident and private memory of one backend from `/proc` after connecting, after one dashboard and after ten. To run it alone, use `pnpm --filter api exec vitest run --config vitest.config.performance.ts test/performance/plan-cost.perf.ts`.
 
-`rls-initplan-parity.integration.test.ts` is the acceptance test for a migration that rewrites RLS expressions without changing access. It seeds one disposable cluster at the previous version, records every readable row and every rolled-back insert, update and delete outcome for each actor, session setting and table, applies the candidate migration in place and requires identical results. Tables come from the catalog, so a new runtime grant joins the comparison; seed at least one row for it in `test/support/rls-parity.ts`. Add a version pair to the test when a migration changes a policy expression.
+`rls-initplan-parity.integration.test.ts` is the acceptance test for a migration that rewrites RLS expressions without changing access. It seeds one disposable cluster at the previous version, records every readable row and every rolled-back insert, update and delete outcome for each actor, session setting and table, applies the candidate migration in place and requires identical results. Tables come from the catalog, so a new runtime grant joins the comparison; seed at least one row for it in `test/support/rls-parity.ts`. Add a version pair to the test when a migration changes a policy expression. Keep each pair in its own `describe.concurrent` block, so they run side by side. CI runs this file on its own runner with `pnpm test:database --part=policies`; the other files run with `--part=suites`.
 
 The membership-period visibility matrix compares the immediately preceding and candidate migration boundaries in separate standalone disposable clusters using the same fixture and restricted runtime role. The identity cleanup assertion checks two actors and the following unbound read on the same PostgreSQL backend PID.
 
