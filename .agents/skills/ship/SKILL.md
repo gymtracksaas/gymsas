@@ -9,7 +9,7 @@ Follow [docs/ci-cd.md](../../../docs/ci-cd.md) and [workflow.md](../../../docs/a
 
 1. **Pre-flight before pushing:**
    - Confirm clean `git status`, valid branch name (`<type>/<iid>-<description_with_underscores>` using a real GitHub issue IID; never invent one), and focused commits.
-   - Complete the [verify skill](../verify/SKILL.md) locally (`pnpm checks:changed --with-lint` plus applicable boundary checks) and pass the [fail-closed pre-MR self-check](../../../docs/agents/workflow.md#fail-closed-pre-mr-self-check).
+   - Reuse current successful evidence for identical inputs. Complete outstanding steps in the [verify skill](../verify/SKILL.md) locally (`pnpm verify:smart --final` plus applicable boundary checks) and pass the [fail-closed pre-MR self-check](../../../docs/agents/workflow.md#fail-closed-pre-mr-self-check).
 2. **Open or update the GitHub MR targeting `develop`:**
    - Complete [Default.md](../../../.github/pull_request_template.md): `Refs #<iid>` (use `Closes #<iid>` only when merge satisfies the full completion boundary), `## Outcome` evidence table, `## Docs impact`, exact `HEAD` SHA, local checks/screenshots, and the 5-line `## Mini-retro` (plus 1 compact entry in [retro-log.md](../../../docs/agents/retro-log.md) on non-trivial tasks). Add the MR URL to the linked issue.
    - GitHub runs validation automatically. Verify the current merge commit and validation-gate before merging.

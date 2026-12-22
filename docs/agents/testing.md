@@ -8,7 +8,7 @@ Always record the exact command, environment, role/path, and outcome.
 
 | Path | Command(s) | Prerequisites & target | What it proves | What it does **not** prove |
 | --- | --- | --- | --- | --- |
-| **1. Focused unit, HTTP & standards** | `node scripts/dev/checks-changed.mjs --plan`, `pnpm checks:changed` (`--test`, `--name`, `--with-lint`), `pnpm lint:standards`, `pnpm lint:web` / `typecheck:web`, `pnpm lint:api` / `typecheck:api`, `pnpm check:contract` | Pinned Node/pnpm; no hosted server/DB | Fast proof of changed logic, validators, mappers, HTTP routing, diff standards | Real PostgreSQL RLS/constraints, rendered browser UX, hosted deployment |
+| **1. Focused unit, HTTP & standards** | `pnpm verify:smart`, `pnpm checks:changed` (`--test`, `--name`, `--with-lint`), `pnpm lint:standards`, `pnpm lint:web` / `typecheck:web`, `pnpm lint:api` / `typecheck:api`, `pnpm check:contract` | Pinned Node/pnpm; no hosted server/DB | Fast proof of changed logic, validators, mappers, HTTP routing, diff standards | Real PostgreSQL RLS/constraints, rendered browser UX, hosted deployment |
 | **2. Disposable PostgreSQL 17 acceptance** | `pnpm test:database` or `pnpm checks:changed --test apps/api/test/<file>.integration.test.ts` | Local PostgreSQL 17 binaries (loopback-only) | Real SQL migrations, grants, constraints, and RLS under `gymtrack_runtime` | Hosted DEV/PROD state or browser integration |
 | **3. Disposable browser journeys *(default local acceptance)*** | `pnpm qa:journeys` (`--record` for video), or `pnpm checks:changed --test tests/e2e/<file>.spec.ts --project <proj>` | Local web + API + disposable PG 17 + synthetic auth ([tests/e2e/README.md](../../tests/e2e/README.md)) | Rendered controls, desktop/mobile UI, focus, custom-role activation (`RBAC_CUSTOM_ROLE_ACTIONS`), persistence | Hosted Supabase Auth, Vercel routing, provider config |
 | **4. Shared Supabase DEV *(currently blocked)*** | `pnpm dev:api` + `pnpm dev:web` | Verified DEV credentials in `.env`/`.env.local`; owned synthetic fixtures | Real DEV Auth & `gymtrack_runtime` once unblocked | Hosted deployment or hosted acceptance |
@@ -26,22 +26,26 @@ Always record the exact command, environment, role/path, and outcome.
 
 ## Changed-test runner and focused checks
 
-Preview with `node scripts/dev/checks-changed.mjs --plan` before installing
+Preview with `node scripts/dev/checks-changed.mjs --smart --plan` before installing
 dependencies or running expensive checks. Routine local testing runs changed or
 targeted tests; full app/repo suites (`check:web`, `check:api`, `check`) stay
 in CI unless diagnosing a broader failure or explicitly requested.
 
 ```sh
-node scripts/dev/checks-changed.mjs --plan
-pnpm checks:changed
+pnpm verify:smart --plan
+pnpm verify:smart --quick
+pnpm verify:smart --final
 pnpm checks:changed --test apps/api/src/auth/supabase-jwt.spec.ts --name "case"
 pnpm checks:changed --test tests/e2e/member-permissions/owner-journey.spec.ts --project chromium-member-permissions
 ```
 
-- `--test` is repeatable and replaces automatic selection; `--name` filters
+- Smart defaults to `--final`. Run focused tests before static checks and selected database, Playwright and server-boundary builds. Review recommendations separately. Web lint includes diff standards. Smart local lint reuses passing hygiene results keyed by path, contents, checker, Node and TypeScript in `.cache/focused-checks/hygiene.json`. Reported savings are prior parsing time, not wall-clock speedup. CI ignores this cache.
+- `--quick` defers static checks, manifest verification and those expensive jobs. Web unit files can use two workers when CPU and memory allow. Script tests can still launch subprocesses. Inspect `--quick --plan` for heavy work.
+- Final `--test` adds to discovery. Case and project filters are for diagnostics. Quick exits nonzero for an empty selection. Final requires a test from each changed API or web source scope (TS, TSX or MJS), or a Playwright journey. A tooling test cannot satisfy that requirement. A nonzero count alone cannot establish coverage. Verify affected callers, docs, and applicable [boundary evidence](../../.agents/skills/verify/SKILL.md#boundary-evidence-checklist).
+- For `checks:changed` and quick mode, `--test` is repeatable and replaces automatic selection; `--name` filters
   cases by regex. Missing files or zero executed tests fail validation.
-  `globals.css`, `package.json`/`pnpm-lock.yaml`, `docs/*-api*.yaml`, and
-  colocated script tests). It also selects existing API `<name>.spec.ts` and
+  Automatic selection includes related tests for `globals.css`, `package.json`/`pnpm-lock.yaml`, `docs/*-api*.yaml`, and
+  colocated script tests. It also selects existing API `<name>.spec.ts` and
   web `<name>.test.mjs` siblings of changed source files.
 - `--with-lint` runs recommended lint/typecheck, standards for code, hygiene for
   test changes, and contract checks for changed API YAML. Otherwise those

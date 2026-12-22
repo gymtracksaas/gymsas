@@ -16,7 +16,7 @@ description: Diagnose and fix a failing Gymtrack CI run cleanly without over-eng
    - Never weaken DB grants, constraints, or RLS policies to pass database validation.
    - Never rewrite `.github/workflows/ci.yml` or CI scripts to mask an application defect.
 5. **Re-verify locally, then route re-validation by branch:**
-   - Re-run the exact failed check plus `pnpm checks:changed --with-lint` before pushing. Every new push invalidates prior CI and review evidence.
+   - Run `pnpm verify:smart --final` before pushing. Run the exact failed check separately if the plan does not cover it with equivalent scope and flags. Every new push invalidates prior CI and review evidence.
    - Verify the automatic pull request run and the separate push run after merge. Route main fixes through the authorized release process.
 
 ## Done when

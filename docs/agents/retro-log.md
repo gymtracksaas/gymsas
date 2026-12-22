@@ -12,6 +12,12 @@ Rolling ledger of recent non-trivial Gymtrack tasks used by the [workflow skill]
 
 ## Entries (newest first)
 
+### 2026-12-22 — Local verification (base `8280b61b`)
+- **Lane & model(s)** Standard, Codex solo.
+- **Friction** Web lint and the focused runner both scheduled diff standards.
+- **Root cause** Agent instructions and package scripts described overlapping checks.
+- **Guardrail** Smart final plans include standards through web lint once. A regression fixture checks discovery and deferred work.
+
 ### 2026-12-22 — Issue #613 (T12–T22)
 - **Lane & model(s):** `Delusional Perf` — Claude Opus, solo.
 - **Friction / mistake observed:** Cheaper read policies made the first ledger page slower at 100,000 members (37 → 425 ms) while every 10,000-member result improved. The VM rebooted during `db:register`; checksums were written, catalogs were not, and the measurement databases in `/tmp` were gone.

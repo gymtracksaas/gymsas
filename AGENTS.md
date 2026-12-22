@@ -58,8 +58,9 @@ Run from the repository root with the Node and pnpm versions declared in `packag
 | Purpose | Command |
 |---|---|
 | Install dependencies | `pnpm install --frozen-lockfile` |
-| Preview selected checks (no install/run) | `node scripts/dev/checks-changed.mjs --plan` |
-| Run changed or targeted tests | `pnpm checks:changed` *(supports `--test <path>`, `--name "<regex>"`, `--with-lint`)* |
+| Preview selected checks (no install/run) | `node scripts/dev/checks-changed.mjs --smart --plan` |
+| Default local verification | `pnpm verify:smart --plan` → `--quick` while editing → `--final` once before handoff |
+| Targeted diagnostics | `pnpm checks:changed` *(supports `--test <path>`, `--name "<regex>"`, `--with-lint`)* |
 | Diff standards check (add `--full` to force web CSS/UI guards locally) | `pnpm lint:standards` |
 | Test-hygiene lint rules (flake-killing checks) | `pnpm lint:tests` |
 | Test-delta advisory (Keep Bar check against base) | `pnpm test:delta` |
@@ -81,7 +82,7 @@ Run from the repository root with the Node and pnpm versions declared in `packag
 | Inspect GitHub Actions | `pnpm ci:status` and `pnpm ci:evidence <run-id>` |
 | Inspect protected `main` GitHub Actions validation | `pnpm ci:status` / `pnpm ci:logs` / `pnpm ci:evidence` |
 
-Pick your verification path from the [verification decision table](docs/agents/testing.md#choose-your-verification-path). Routine local testing uses the [changed-test runner](docs/agents/testing.md#changed-test-runner-and-focused-checks) (`--plan` previews; execution runs only selected tests, so run lint/typecheck separately or pass `--with-lint`). Full suites stay in CI.
+Use the [smart runner](docs/agents/testing.md#changed-test-runner-and-focused-checks) and [verify skill](.agents/skills/verify/SKILL.md). Reuse a successful final run across self-review and shipping only for identical inputs. Resolve every REVIEW item and required boundary check. Never count zero tests as behavior proof. Full suites stay in CI.
 
 ## Task map
 
