@@ -69,7 +69,7 @@ export function TimezoneField({
         {children}
       </label>
       {error ? (
-        <p className="mt-1 text-xs font-medium text-danger-foreground" id={errorId}>
+        <p role="alert" className="mt-1 text-xs font-medium text-danger-foreground" id={errorId}>
           {error}
         </p>
       ) : null}
@@ -77,7 +77,7 @@ export function TimezoneField({
         {...input}
         aria-describedby={error ? errorId : undefined}
         aria-invalid={error ? true : undefined}
-        className={`${inputClass} aria-invalid:border-danger-foreground`}
+        className={`${inputClass} focus-visible:ring-2 focus-visible:ring-ring aria-invalid:border-danger-foreground`}
         id={id}
         maxLength={50}
         name="timezone"

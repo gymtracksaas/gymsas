@@ -694,6 +694,7 @@ test("a refused zone is linked to its field and marks it invalid", () => {
   assert.ok(refused.includes(`id="${errorId}">${createFields.TIMEZONE_ERROR_MESSAGE}</p>`));
   assert.ok(refused.includes(`for="${inputId}"`));
   assert.match(refused, /aria-invalid="true"/);
+  assert.match(refused, /<p role="alert"/);
   assert.doesNotMatch(render({ error: null }), /aria-invalid=|aria-describedby=|<p/);
 });
 
