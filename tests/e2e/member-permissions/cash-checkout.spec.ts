@@ -922,3 +922,154 @@ test("cashier preset explains unavailable permissions and missing sites before c
   await expect(page.getByRole("listitem").filter({hasText:"Generate billing periods"})).toContainText("(unavailable)");
   await expect(page.getByRole("button",{name:"Create staff account"})).toBeDisabled();
 });
+
+test("Register & collect cash asks before leaving unsaved entries, handles refresh, receipt popup and full-page dialog forms", async ({ page, acceptance }) => {
+  const owner = JOURNEY_FIXTURES.owner;
+  const orgId = JOURNEY_ORGANIZATIONS.primary.id;
+  const registerPath = `/dashboard/members/register?organization=${encodeURIComponent(orgId)}`;
+  const membersPath = `/dashboard/members?organization=${encodeURIComponent(orgId)}`;
+  const plansNewPath = `/dashboard/plans/new?organization=${encodeURIComponent(orgId)}`;
+  const stamp = randomUUID().slice(0, 8);
+  const planId = randomUUID();
+  acceptance.harness.adminSql(`
+    INSERT INTO app.membership_plans(id, organization_id, name, duration_months, price)
+    VALUES ('${planId}', '${orgId}', 'Unsaved 628 Plan ${stamp}', 1, 250)
+  `);
+  const clickMenuLink = async (name: string) => {
+    const toggle = page.getByRole("button", { name: "Open navigation" });
+    if (await toggle.isVisible()) {
+      await toggle.click();
+      await expect(page.getByRole("dialog", { name: "Navigation" })).toBeVisible();
+    }
+    const drawer = page.getByRole("dialog", { name: "Navigation" });
+    const nav = (await drawer.isVisible()) ? drawer : page.getByRole("complementary", { name: "Workspace sidebar" });
+    await nav.getByRole("link", { name, exact: true }).click();
+  };
+
+  await signIn(page, owner);
+  await page.goto(registerPath);
+  await expect(page.getByLabel("First name")).toBeVisible();
+
+  await page.getByRole("link", { name: "Cancel", exact: true }).click();
+  await expect(page).toHaveURL(membersPath);
+
+  await page.goto(registerPath);
+  await page.getByLabel("First name").fill("Salma");
+  await page.getByLabel("Phone").fill("0612345678");
+
+  await page.getByRole("link", { name: "Cancel", exact: true }).click();
+  const discardDialog = page.getByRole("alertdialog", { name: "Discard your changes?" });
+  await expect(discardDialog).toBeVisible();
+  await expect(discardDialog.getByRole("button", { name: "Keep editing" })).toBeFocused();
+  await discardDialog.getByRole("button", { name: "Keep editing" }).click();
+  await expect(discardDialog).toHaveCount(0);
+  await expect(page.getByLabel("First name")).toHaveValue("Salma");
+  await expect(page.getByLabel("Phone")).toHaveValue("0612345678");
+
+  await clickMenuLink("Members");
+  await expect(page.getByRole("dialog", { name: "Navigation" })).toHaveCount(0);
+  await expect(discardDialog).toBeVisible();
+  await discardDialog.getByRole("button", { name: "Keep editing" }).click();
+  await expect(discardDialog).toHaveCount(0);
+  await expect(page.getByLabel("First name")).toHaveValue("Salma");
+
+  const beforeUnload = page.waitForEvent("dialog", (dialog) => dialog.type() === "beforeunload");
+  await page.evaluate(() => { setTimeout(() => window.location.reload(), 0); });
+  const unloadDialog = await beforeUnload;
+  await unloadDialog.dismiss();
+  await expect(page.getByLabel("First name")).toHaveValue("Salma");
+
+  await page.getByLabel("First name").fill("");
+  await page.getByLabel("Phone").fill("");
+  let revertedUnload = 0;
+  const onReverted = async (dialog: import("@playwright/test").Dialog) => {
+    if (dialog.type() === "beforeunload") {
+      revertedUnload++;
+      await dialog.accept();
+    }
+  };
+  page.on("dialog", onReverted);
+  await page.reload();
+  expect(revertedUnload, "reverted form triggers no beforeunload warning").toBe(0);
+  page.off("dialog", onReverted);
+
+  await page.getByLabel("Site").selectOption(JOURNEY_SITES.primary.id);
+  await page.getByLabel("First name").fill("Nadia");
+  await page.getByLabel("Last name").fill(`Unsaved628-${stamp}`);
+  await page.getByLabel("Plan").selectOption(planId);
+  await page.getByRole("button", { name: /Confirm/ }).click();
+  const receiptDialog = page.getByRole("dialog", { name: "Member registered" });
+  await expect(receiptDialog).toBeVisible({ timeout: 20_000 });
+  await receiptDialog.getByRole("button", { name: "Register another member" }).click();
+  await expect(receiptDialog).toHaveCount(0);
+  await expect(page.getByLabel("First name")).toHaveValue("");
+  await clickMenuLink("Members");
+  await expect(discardDialog).toHaveCount(0);
+  await expect(page).toHaveURL(membersPath);
+
+  await page.goto(plansNewPath);
+  await expect(page.getByRole("heading", { name: "Add plan" })).toBeVisible();
+  await page.getByLabel("Plan name").fill("Full Page Plan");
+  await clickMenuLink("Members");
+  await expect(discardDialog).toBeVisible();
+  await discardDialog.getByRole("button", { name: "Discard changes" }).click();
+  await expect(page).toHaveURL(membersPath);
+});
+
+test("Register & collect cash never blocks logout, session changes or browser Back", async ({ page, acceptance }) => {
+  const owner = JOURNEY_FIXTURES.owner;
+  const orgId = JOURNEY_ORGANIZATIONS.primary.id;
+  const registerPath = `/dashboard/members/register?organization=${encodeURIComponent(orgId)}`;
+  const membersPath = `/dashboard/members?organization=${encodeURIComponent(orgId)}`;
+  const stamp = randomUUID().slice(0, 8);
+  const planId = randomUUID();
+  acceptance.harness.adminSql(`
+    INSERT INTO app.membership_plans(id, organization_id, name, duration_months, price)
+    VALUES ('${planId}', '${orgId}', 'Unsaved 628 Logout Plan ${stamp}', 1, 250)
+  `);
+  const openMenuIfMobile = async () => {
+    const toggle = page.getByRole("button", { name: "Open navigation" });
+    if (await toggle.isVisible()) {
+      await toggle.click();
+      await expect(page.getByRole("dialog", { name: "Navigation" })).toBeVisible();
+    }
+  };
+
+  await signIn(page, owner);
+  await page.goto(membersPath);
+  await page.goto(registerPath);
+  await page.getByLabel("First name").fill("BackTest");
+  await page.goBack();
+  await expect(page).toHaveURL(membersPath);
+  await expect(page.getByRole("alertdialog", { name: "Discard your changes?" })).toHaveCount(0);
+
+  await page.goto(registerPath);
+  await page.getByLabel("First name").fill("LogoutTest");
+  let unexpectedUnload = 0;
+  const onUnexpected = async (dialog: import("@playwright/test").Dialog) => {
+    if (dialog.type() === "beforeunload") {
+      unexpectedUnload++;
+      await dialog.accept();
+    }
+  };
+  page.on("dialog", onUnexpected);
+  await openMenuIfMobile();
+  const drawer = page.getByRole("dialog", { name: "Navigation" });
+  const nav = (await drawer.isVisible()) ? drawer : page.getByRole("complementary", { name: "Workspace sidebar" });
+  await nav.getByRole("button", { name: "Log out" }).click();
+  await expect(page).not.toHaveURL(/\/dashboard/);
+  expect(unexpectedUnload, "logout never triggers beforeunload").toBe(0);
+  page.off("dialog", onUnexpected);
+
+  await signIn(page, owner);
+  await page.goto(registerPath);
+  await page.getByLabel("First name").fill("OtherTabSession");
+  page.on("dialog", onUnexpected);
+  const secondPage = await page.context().newPage();
+  await secondPage.goto("/logout");
+  await signIn(secondPage, JOURNEY_FIXTURES.manager);
+  await secondPage.close();
+  await expect(page.getByLabel("First name")).toHaveCount(0, { timeout: 20_000 });
+  expect(unexpectedUnload, "session change reload never triggers beforeunload").toBe(0);
+  page.off("dialog", onUnexpected);
+});

@@ -965,4 +965,59 @@ test.describe("Owner role and staff journeys govern member access", () => {
 
 
   });
+
+  test("Create staff account asks before leaving unsaved entries and clears after creation", async ({ page }) => {
+    const stamp = randomUUID().slice(0, 8);
+    const staffEmail = `unsaved-staff-${stamp}@example.test`;
+    const openMenuIfMobile = async () => {
+      const toggle = page.getByRole("button", { name: "Open navigation" });
+      if (await toggle.isVisible()) {
+        await toggle.click();
+        await expect(page.getByRole("dialog", { name: "Navigation" })).toBeVisible();
+      }
+    };
+    const clickMenuLink = async (name: string) => {
+      await openMenuIfMobile();
+      const drawer = page.getByRole("dialog", { name: "Navigation" });
+      const nav = (await drawer.isVisible()) ? drawer : page.getByRole("complementary", { name: "Workspace sidebar" });
+      await nav.getByRole("link", { name, exact: true }).click();
+    };
+
+    await signInWithPassword(page, JOURNEY_FIXTURES.owner.email, FIXTURE_PASSWORD);
+    await page.goto(staffUrl());
+    await expect(page.getByLabel("Name", { exact: true })).toBeVisible();
+
+    await clickMenuLink("Members");
+    await expect(page).toHaveURL(membersUrl(organizationId));
+
+    await page.goto(staffUrl());
+    await page.getByLabel("Name", { exact: true }).fill("Karim Draft");
+    await clickMenuLink("Staff");
+    const discardDialog = page.getByRole("alertdialog", { name: "Discard your changes?" });
+    await expect(discardDialog).toHaveCount(0);
+    await expect(page.getByLabel("Name", { exact: true })).toHaveValue("Karim Draft");
+
+    await clickMenuLink("Members");
+    await expect(discardDialog).toBeVisible();
+    await discardDialog.getByRole("button", { name: "Keep editing" }).click();
+    await expect(discardDialog).toHaveCount(0);
+    await expect(page.getByLabel("Name", { exact: true })).toHaveValue("Karim Draft");
+
+    await page.getByLabel("Email", { exact: true }).fill(staffEmail);
+    const roleSelect = page.locator('select[name="customRoleId"]');
+    await expect(roleSelect.locator("option:not([disabled])")).not.toHaveCount(0, { timeout: 15_000 });
+    const firstRole = await roleSelect.locator("option:not([disabled]):not([value='cashier'])").first().getAttribute("value");
+    expect(firstRole).toBeTruthy();
+    await roleSelect.selectOption(firstRole!);
+    await page.getByLabel(primarySite.name, { exact: true }).check();
+    await page.getByRole("button", { name: "Create staff account", exact: true }).click();
+    const createdDialog = page.getByRole("dialog", { name: "Staff account created" });
+    await expect(createdDialog).toBeVisible({ timeout: 30_000 });
+    await createdDialog.getByRole("button", { name: "Create another" }).click();
+    await expect(createdDialog).toHaveCount(0);
+
+    await clickMenuLink("Members");
+    await expect(discardDialog).toHaveCount(0);
+    await expect(page).toHaveURL(membersUrl(organizationId));
+  });
 });

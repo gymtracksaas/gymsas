@@ -242,3 +242,36 @@ test("deactivation keeps its confirmation and styles its result", async () => {
   await expect(refused.page.getByRole("alert").filter({ hasText: "temporarily unavailable" })).toBeVisible();
   await refused.close();
 });
+
+test("successful creation via state.created is not treated as unsaved, including create another and reset", async () => {
+  const screen = await mount("?view=create");
+  const { page } = screen;
+  await fillCreation(page);
+  await page.getByRole("button", { name: "Create staff account" }).click();
+  const createdDialog = page.getByRole("dialog", { name: "Staff account created" });
+  await expect(createdDialog).toBeVisible();
+  await createdDialog.getByRole("button", { name: "Create another" }).click();
+  await expect(createdDialog).toHaveCount(0);
+  await expect(page.getByLabel("Name", { exact: true })).toBeFocused();
+
+  await page.getByRole("button", { name: "Cancel", exact: true }).click();
+  await expect(page.getByRole("alertdialog", { name: "Discard your changes?" })).toHaveCount(0);
+
+  await page.getByLabel("Name", { exact: true }).fill("Second Draft");
+  await page.getByRole("button", { name: "Cancel", exact: true }).click();
+  const discardDialog = page.getByRole("alertdialog", { name: "Discard your changes?" });
+  await expect(discardDialog).toBeVisible();
+  await discardDialog.getByRole("button", { name: "Keep editing" }).click();
+  await expect(discardDialog).toHaveCount(0);
+  await expect(page.getByLabel("Name", { exact: true })).toHaveValue("Second Draft");
+
+  await page.getByRole("button", { name: "Cancel", exact: true }).click();
+  await expect(discardDialog).toBeVisible();
+  await discardDialog.getByRole("button", { name: "Discard changes" }).click();
+  await expect(discardDialog).toHaveCount(0);
+  await expect(page.getByLabel("Name", { exact: true })).toHaveValue("");
+  await page.getByRole("button", { name: "Cancel", exact: true }).click();
+  await expect(discardDialog).toHaveCount(0);
+  assert.deepEqual(screen.errors, []);
+  await screen.close();
+});

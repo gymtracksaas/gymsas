@@ -36,11 +36,26 @@ The Platform Admin organization detail offers **Créer un compte propriétaire**
   `UnsavedChangesScope` adds one when none surrounds them and `UnsavedEntry`
   tracks a field that sits outside the form element. A form has changed when a
   named, non-hidden control differs from its value when it appeared, compared
-  when the user leaves, so keep every user-entered value in such a control. A
-  submitted change still asks after a refused or uncertain save. Cancel, the
-  close button and Escape ask; clicking outside does nothing; a save, a session
-  change and log out are never blocked. Browser Back, Android Back, refresh and
-  tab close discard without asking: browser history is not rewritten.
+  when the user leaves, so keep every user-entered value in such a control (with
+  distinct `value` attributes on radio and checkbox inputs). A submitted change
+  still asks after a refused or uncertain save, and the question never claims
+  that nothing was saved. Dialog forms ask on Cancel, the close button and
+  Escape, while clicking outside does nothing. Full-page workspace forms
+  (**Register & collect cash**, **Create staff account**, **Annonces**, and the
+  six dialog forms when opened directly as a page) share the workspace-shell
+  guard (`useUnsavedChanges({ beforeUnload: true })`): internal links
+  (sidebar, organization switch, breadcrumbs, and Register Cancel) ask before
+  leaving (closing the mobile navigation sheet first), modified/new-tab clicks
+  and clicks on the already open page never ask, and `beforeunload` is armed
+  on the first edit (zero work per keystroke, removed on save, discard, leave
+  or unmount) so browser refresh and tab close show the browser's native
+  warning where supported. **Annonces** passes `locale: "fr"` to show the
+  French copy (*Abandonner vos modifications ?*, *Ce que vous avez saisi sera
+  perdu.*, *Continuer la saisie*, *Abandonner*). A save, log out, session change
+  and automatic workspace reload are never blocked (`bypass()` disarms
+  `beforeunload` and closes any open discard dialog). **Accepted limit:**
+  Browser Back and the Android Back gesture leave without asking; browser
+  history is never modified or intercepted.
 - Use AsyncCombobox for searchable options. Keep permissions, endpoint queries,
   result validation and option labels in the feature that owns the data.
 - Use 32px controls in dense rows, 40px controls for standard forms and 44px

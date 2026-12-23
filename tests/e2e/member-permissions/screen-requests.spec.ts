@@ -1231,3 +1231,69 @@ publicationTest("owner publishes an announcement for staff and preserves withdra
       DELETE FROM app.announcements WHERE organization_id = '${owner.organizationId}' AND title = '${title}'`);
   }
 });
+
+journeyTest("Annonces asks in French before leaving unsaved entries and never asks after publishing", async ({ page, acceptance }) => {
+  const path = scoped("/dashboard/announcements");
+  const membersPath = scoped("/dashboard/members");
+  const title = "Annonce unsaved " + randomUUID().slice(0, 8);
+  const message = "Horaires exceptionnels demain.";
+  const openMenuIfMobile = async () => {
+    const toggle = page.getByRole("button", { name: "Open navigation" });
+    if (await toggle.isVisible()) {
+      await toggle.click();
+      await expect(page.getByRole("dialog", { name: "Navigation" })).toBeVisible();
+    }
+  };
+  const clickMenuLink = async (name: string) => {
+    await openMenuIfMobile();
+    const drawer = page.getByRole("dialog", { name: "Navigation" });
+    const nav = (await drawer.isVisible()) ? drawer : page.getByRole("complementary", { name: "Workspace sidebar" });
+    await nav.getByRole("link", { name, exact: true }).click();
+  };
+
+  try {
+    await signIn(page, owner);
+    await page.goto(path);
+    await expect(page.getByLabel("Titre", { exact: true })).toBeVisible();
+
+    await clickMenuLink("Members");
+    await expect(page).toHaveURL(membersPath);
+
+    await page.goto(path);
+    await page.getByLabel("Titre", { exact: true }).fill(title);
+    await page.getByRole("textbox", { name: "Message", exact: true }).fill(message);
+
+    await clickMenuLink("Members");
+    const frDialog = page.getByRole("alertdialog", { name: "Abandonner vos modifications ?" });
+    await expect(frDialog).toBeVisible();
+    await expect(frDialog).toContainText("Ce que vous avez saisi sera perdu.");
+    await expect(frDialog.getByRole("button", { name: "Continuer la saisie" })).toBeFocused();
+    await frDialog.getByRole("button", { name: "Continuer la saisie" }).click();
+    await expect(frDialog).toHaveCount(0);
+    await expect(page.getByLabel("Titre", { exact: true })).toHaveValue(title);
+    await expect(page.getByRole("textbox", { name: "Message", exact: true })).toHaveValue(message);
+
+    await clickMenuLink("Members");
+    await expect(frDialog).toBeVisible();
+    await frDialog.getByRole("button", { name: "Abandonner", exact: true }).click();
+    await expect(page).toHaveURL(membersPath);
+
+    await page.goto(path);
+    await page.getByLabel("Titre", { exact: true }).fill(title);
+    await page.getByRole("textbox", { name: "Message", exact: true }).fill(message);
+    await page.getByRole("button", { name: "Aperçu" }).click();
+    const previewDialog = page.getByRole("dialog");
+    await expect(previewDialog).toBeVisible();
+    await previewDialog.getByRole("button", { name: "Publier" }).click();
+    await expect(previewDialog).toHaveCount(0, { timeout: 30_000 });
+    await expect(page.getByLabel("Titre", { exact: true })).toHaveValue("");
+
+    await clickMenuLink("Members");
+    await expect(frDialog).toHaveCount(0);
+    await expect(page).toHaveURL(membersPath);
+  } finally {
+    acceptance.harness.adminSql(`DELETE FROM app.announcement_sites WHERE announcement_id IN
+      (SELECT id FROM app.announcements WHERE organization_id = '${owner.organizationId}' AND title = '${title}');
+      DELETE FROM app.announcements WHERE organization_id = '${owner.organizationId}' AND title = '${title}'`);
+  }
+});
