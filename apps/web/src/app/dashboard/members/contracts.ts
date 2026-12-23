@@ -5,6 +5,7 @@ export interface Member {
   id: string;
   organizationId: string;
   siteId: string;
+  memberNumber: string | null;
   firstName: string;
   lastName: string;
   phone: string | null;
@@ -22,14 +23,17 @@ export interface MemberPage {
 }
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
+const MEMBER_NUMBER = /^GT-\d{6,}$/;
 const text = (value: unknown): value is string => typeof value === "string";
 const nullableText = (value: unknown): value is string | null => value === null || text(value);
 
 export const validateMember: ResponseValidator<Member> = (value) => {
   if (!value || typeof value !== "object" || Array.isArray(value)) throw new Error("Invalid member");
   const record = value as Record<string, unknown>;
+  const memberNumber = record.memberNumber ?? null;
   if (!text(record.id) || !UUID.test(record.id) || !text(record.organizationId) || !UUID.test(record.organizationId) ||
-      !text(record.siteId) || !UUID.test(record.siteId) || !text(record.firstName) || !text(record.lastName) ||
+      !text(record.siteId) || !UUID.test(record.siteId) ||
+      (memberNumber !== null && (!text(memberNumber) || !MEMBER_NUMBER.test(memberNumber))) || !text(record.firstName) || !text(record.lastName) ||
       !nullableText(record.phone) || !nullableText(record.email) ||
       (record.status !== "active" && record.status !== "inactive") ||
       !validTimestamp(record.createdAt) || !validTimestamp(record.updatedAt)) {
@@ -39,6 +43,7 @@ export const validateMember: ResponseValidator<Member> = (value) => {
     id: record.id,
     organizationId: record.organizationId,
     siteId: record.siteId,
+    memberNumber,
     firstName: record.firstName,
     lastName: record.lastName,
     phone: record.phone,
@@ -132,6 +137,10 @@ function memberNavigationQuery(organizationId: string, filters: MemberListFilter
 
 export function memberListHref(organizationId: string, filters: MemberListFilters = {}): string {
   return `/dashboard/members?${memberNavigationQuery(organizationId, filters)}`;
+}
+
+export function memberSiteName(organization: MeContextOrganization, siteId: string): string {
+  return organization.sites.find((site) => site.id.toLowerCase() === siteId.toLowerCase())?.name ?? "Authorized historical site";
 }
 
 export function memberDetailHref(

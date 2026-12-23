@@ -1218,6 +1218,7 @@ components:
           id,
           organizationId,
           siteId,
+          memberNumber,
           firstName,
           lastName,
           phone,
@@ -1228,6 +1229,7 @@ components:
         ]
       properties:
         siteId: { $ref: "#/components/schemas/Uuid" }
+        memberNumber: { type: string, pattern: '^GT-[0-9]{6,}$' }
         firstName: { $ref: "#/components/schemas/Name" }
         lastName: { $ref: "#/components/schemas/Name" }
         phone: { $ref: "#/components/schemas/Phone" }

@@ -169,6 +169,10 @@ The Platform Admin organization detail offers **Créer un compte propriétaire**
   restores the search, site, status and page carried from the Members list.
   Dashboard and Members search accept the displayed member number as well as
   names and phone numbers.
+  A Members row shows the name and number, then the phone (or **No phone**) and
+  the site, then the status. The member page shows the number beside the name and
+  keeps the email. A site outside the reader's authorized sites is
+  **Authorized historical site** on both pages.
   A profile opened directly returns to the default Members view.
 - In the Members action row, Set my cash code opens personal code setup.
   Register & collect cash opens registration. The registration form uses the

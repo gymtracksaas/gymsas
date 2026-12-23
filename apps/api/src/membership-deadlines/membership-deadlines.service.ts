@@ -3,7 +3,7 @@ import { and, asc, desc, eq, gt, isNull, lt, lte, ne, sql } from 'drizzle-orm';
 import type { AuthenticatedUser } from '../auth/auth-user.js';
 import { CredentialGateReadException, CredentialGateService } from '../auth/credential-gate.service.js';
 import { RbacRolloutState } from '../authorization/rbac-rollout.js';
-import { CustomerDomainError, type Pagination } from '../customer-domain/index.js';
+import { CustomerDomainError, memberNumberSql, type Pagination } from '../customer-domain/index.js';
 import { assertCustomerCoGrant, assertCustomerPermission, customerPredicate, isCustomerPermissionEffective, readCustomerScope, resolveScope, type CustomerScope } from '../customer-domain/scope/customer-scope.js';
 import { translateCustomerDatabaseError } from '../customer-domain/errors/database-errors.js';
 import { DatabaseService, type DatabaseTransaction, type IdentityReadBudget } from '../database/database.service.js';
@@ -81,7 +81,7 @@ function deadlineRows(tx: DatabaseTransaction, scope: CustomerScope, filters: De
     membershipId: memberships.id,
     periodId: membershipPeriods.id,
     name: sql<string>`${customers.firstName} || ' ' || ${customers.lastName}`,
-    memberNumber: sql<string>`'GT-' || lpad(${customers.memberNumber}::text, greatest(6, length(${customers.memberNumber}::text)), '0')`,
+    memberNumber: memberNumberSql,
     phone: customers.phone,
     site: sites.name,
     plan: membershipPlans.name,
@@ -267,7 +267,7 @@ function previewDetails(planEffective: boolean, periodEffective: boolean) {
       page.membership_id AS "membershipId",
       ${periodSelect},
       ${customers.firstName} || ' ' || ${customers.lastName} AS name,
-      'GT-' || lpad(${customers.memberNumber}::text, greatest(6, length(${customers.memberNumber}::text)), '0') AS "memberNumber",
+      ${memberNumberSql} AS "memberNumber",
       ${customers.phone} AS phone,
       page.site_name AS site,
       ${planSelect},
