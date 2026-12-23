@@ -1,7 +1,7 @@
 "use client";
 
 import { AlertDialog } from "radix-ui";
-import { createContext, useContext, useMemo, useState, type ReactNode } from "react";
+import { createContext, useContext, useLayoutEffect, useMemo, useState, type ReactNode } from "react";
 
 import { Button } from "@/components/ui/button";
 import { enteredValues, hasChanged, type EnteredValues } from "@/lib/unsaved-changes";
@@ -115,6 +115,19 @@ export function UnsavedChangesProvider({ guard, children }: { guard: UnsavedChan
 }
 
 export function DiscardChangesDialog({ guard }: { guard: UnsavedChanges }) {
+  const { asking, keep } = guard;
+  useLayoutEffect(() => {
+    if (!asking) return;
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (event.key !== "Escape" || event.isComposing) return;
+      event.preventDefault();
+      event.stopImmediatePropagation();
+      keep();
+    };
+    document.addEventListener("keydown", onKeyDown, { capture: true });
+    return () => document.removeEventListener("keydown", onKeyDown, { capture: true });
+  }, [asking, keep]);
+
   return (
     <AlertDialog.Root open={guard.asking} onOpenChange={(open) => { if (!open) guard.keep(); }}>
       <AlertDialog.Portal>
