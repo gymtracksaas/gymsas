@@ -61,7 +61,7 @@ test('legacy Owner completes plan, member and membership creation with rollout d
       ({ pathname, searchParams }) => pathname === '/dashboard/plans' && searchParams.get('organization') === organizationId,
       { timeout: 30_000 },
     );
-    const confirmation = page.getByRole('status');
+    const confirmation = page.getByRole('status').filter({ hasText: 'Plan created:' });
     await expect(confirmation, 'plans list confirms the created plan by name').toHaveText(`Plan created: ${planName}`);
     await expect(confirmation, 'focus moves to the confirmation banner').toBeFocused();
     await expect(page, 'created query parameter is removed from the address bar').toHaveURL(
@@ -74,7 +74,7 @@ test('legacy Owner completes plan, member and membership creation with rollout d
     await page.goBack();
     await expect(page.getByRole('dialog', { name: 'Add plan' }), 'browser Back never reopens the finished form').toHaveCount(0);
     await page.goto(`${LOCAL_WEB_URL}/dashboard/plans?organization=${encodeURIComponent(organizationId)}`);
-    await expect(page.getByRole('status'), 'reloading the plans list does not repeat the confirmation').toHaveCount(0);
+    await expect(page.getByRole('status').filter({ hasText: 'Plan created:' }), 'reloading the plans list does not repeat the confirmation').toHaveCount(0);
   });
 
   let planId = '';

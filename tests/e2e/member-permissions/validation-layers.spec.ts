@@ -162,7 +162,7 @@ test.describe("form validation layers", () => {
           { timeout: 30_000 },
         );
         await expect(
-          page.getByRole("status"),
+          page.getByRole("status").filter({ hasText: "Plan created:" }),
           "the plans list confirms the created plan",
         ).toHaveText(`Plan created: ${planName}`);
         const createdRow = page.locator("li", { hasText: planName }).first();

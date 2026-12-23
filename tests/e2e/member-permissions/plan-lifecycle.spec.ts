@@ -146,7 +146,7 @@ test('Owner plan price keeps a typed or pasted decimal comma as the exact saved 
     await page.getByRole('button', { name: 'Create plan', exact: true }).click();
     await expect(page).toHaveURL(({ pathname, searchParams }) =>
       pathname === '/dashboard/plans' && searchParams.get('organization') === owner.organizationId);
-    await expect(page.getByRole('status')).toHaveText(`Plan created: ${planName}`);
+    await expect(page.getByRole('status').filter({ hasText: 'Plan created:' })).toHaveText(`Plan created: ${planName}`);
     await expect(page.locator('li', { hasText: planName }).first()).toContainText('300.00 MAD');
     const [created] = acceptance.harness.queryRows(
       `SELECT id::text, price::text FROM app.membership_plans WHERE organization_id = '${owner.organizationId}' AND name = '${planName}'`);

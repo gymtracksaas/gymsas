@@ -435,7 +435,7 @@ test("each staff save is authorized by its own write without a context read", as
       await page.getByRole("button", { name: submit, exact: true }).click();
       await expect(page.getByRole("heading", { level: 1, name: saved, exact: true }), `${submit} opens the expected destination`).toBeVisible({ timeout: 30_000 });
       if (statusText) {
-        await expect(page.getByRole("status"), `${submit} confirms the created record`).toHaveText(statusText);
+        await expect(page.getByRole("status").filter({ hasText: statusText }), `${submit} confirms the created record`).toHaveText(statusText);
       }
     });
     const write = calls.findIndex(({ method }) => method !== "GET");
