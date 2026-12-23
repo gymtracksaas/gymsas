@@ -43,6 +43,7 @@ const presentationModules = new Map([
   ["../deadlines/checkout-triggers", "export const CodeButton = () => null"],
   ["./checkout-workspace", "export const CheckoutWorkspace = ({ children }) => children"],
   ["./checkout-triggers", "export const CodeButton = () => null; export const RowActions = () => null"],
+  ["./action-cells", "export const ActionCells = ({ reminder, actions }) => [reminder, actions]"],
   ["./deadline-export", "export const DeadlineExport = () => null"],
   ["./reminder-buttons", "export const ReminderButtons = () => null"],
   ["./_components/add-member-dialog", "export const AddMemberDialog = () => null"],

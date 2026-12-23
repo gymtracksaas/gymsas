@@ -9,7 +9,7 @@ import type { Deadline } from "./contracts";
 export function CodeButton() {
   const workspace = useCheckoutWorkspace();
   if (!workspace?.canCollect) return null;
-  return <Button className="max-sm:h-11" size="standard" type="button" variant="outline" onClick={() => workspace.open({ kind: "code" })}>
+  return <Button className="max-sm:h-11" size="standard" type="button" variant="outline" onClick={event => workspace.open({ kind: "code" }, event.currentTarget)}>
     {cashCodeCopy[workspace.cashCodeLocale].title}
   </Button>;
 }
@@ -17,17 +17,17 @@ export function CodeButton() {
 export function RenewButton({ membership, className }: { membership: RenewalTarget; className?: string }) {
   const workspace = useCheckoutWorkspace();
   if (!workspace?.canRenew) return null;
-  return <Button type="button" size="operational" variant="outline" className={className} onClick={() => workspace.open({ kind: "renew", row: membership })}>Renouveler</Button>;
+  return <Button type="button" size="operational" variant="outline" className={className} onClick={event => workspace.open({ kind: "renew", row: membership }, event.currentTarget)}>Renouveler</Button>;
 }
 
 export function PeriodCashButton({ target, paymentState }: { target: Extract<CheckoutTask, { kind: "cash" }>["row"]; paymentState: Deadline["paymentState"] }) {
   const workspace = useCheckoutWorkspace();
   if (!workspace || !target.periodId) return null;
   if (workspace.canCollect && (paymentState === "unpaid" || paymentState === "overdue")) {
-    return <Button type="button" size="operational" onClick={() => workspace.open({ kind: "cash", row: target })}>Encaisser</Button>;
+    return <Button type="button" size="operational" onClick={event => workspace.open({ kind: "cash", row: target }, event.currentTarget)}>Encaisser</Button>;
   }
   if (paymentState === "paid" && workspace.canViewReceipts) {
-    return <Button type="button" size="operational" variant="outline" onClick={() => workspace.open({ kind: "cash", row: target })}>Voir le reçu</Button>;
+    return <Button type="button" size="operational" variant="outline" onClick={event => workspace.open({ kind: "cash", row: target }, event.currentTarget)}>Voir le reçu</Button>;
   }
   return null;
 }

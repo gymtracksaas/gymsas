@@ -12,6 +12,12 @@ Rolling ledger of recent non-trivial Gymtrack tasks used by the [workflow skill]
 
 ## Entries (newest first)
 
+### 2026-12-23 — Issue #644 (Échéances and Caisse on a phone)
+- **Lane & model(s):** Standard — Claude Opus, solo.
+- **Friction / mistake observed:** The checkout remembered the focused element to return to, but Safari on iPhone does not focus a button that is touched, so closing the dialog could not return to the row.
+- **Root cause:** The opener was read from `document.activeElement` instead of the event.
+- **Guardrail:** None (one-off). `CheckoutWorkspace.open` now requires the button, and the journey checks the focus after closing.
+
 ### 2026-12-23 — Issue #640 (Clear filters only when a filter is active)
 - **Lane & model(s):** Simple — Claude Opus, solo.
 - **Friction / mistake observed:** The Caisse reset rebuilt its fields inside the click, before the link could navigate, so the browser could reload the whole page. The issue also expects filters to work without JavaScript, but the fields stay disabled until the page is ready.
@@ -123,8 +129,3 @@ Rolling ledger of recent non-trivial Gymtrack tasks used by the [workflow skill]
 - **Friction / mistake observed:** Initial `read` with a line limit truncated two long API files (`admin-approval.service.ts`, `customer-scope.ts`) before writing them back; caught immediately by `tsc --noEmit`.
 - **Root cause:** Reading a file for full-content replacement without passing a limit exceeding `totalLines`.
 - **Guardrail proposal:** None (one-off). Always check `totalLines` before writing back a read buffer.
-### 2026-12-23 — Issue #620 (distinguish payment due dates from membership end dates)
-- **Lane & model(s):** `Standard` — solo implementation.
-- **Friction / mistake observed:** None. Grepping all `getByText(*Date)` assertions across E2E specs before finishing caught three additional ISO-date assertions on Membership details in `membership-journey.spec.ts` beyond the four specs named in the issue.
-- **Root cause:** Membership details switched from ISO `YYYY-MM-DD` to `DD/MM/YYYY` to unify date formatting with its payment periods list.
-- **Guardrail proposal:** None (one-off).

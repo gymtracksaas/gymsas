@@ -24,6 +24,7 @@ import { WorkspaceScopeClear } from "../_components/dashboard-shell";
 import { LiveFilterForm } from "../_components/live-filter-form";
 import { hasAppliedFilter } from "../_lib/applied-filters";
 import { ListRowsSkeleton } from "../_components/loading-skeletons";
+import { phoneRows } from "../_components/phone-rows";
 import { Skeleton } from "@/components/ui/skeleton";
 import { WorkspaceShell } from "../_components/workspace-shell";
 import { WorkspaceRefusal, resolveRefusedWorkspace } from "../_components/workspace-refusal";
@@ -159,25 +160,25 @@ function LedgerRow({ item, organizationId, siteName, timeZone, canReverse }: {
 }) {
   const received = formatSiteDateTime(item.receivedAt, timeZone);
   return (
-    <tr>
-      <td className="whitespace-nowrap px-4 py-3"><time dateTime={item.receivedAt}>{received}</time></td>
-      <td className="whitespace-nowrap px-4 py-3 font-medium">{formatMad(item.amountMinor)}</td>
-      <td className="px-4 py-3">{siteName}</td>
-      <td className="px-4 py-3">{item.recordedBy.displayName?.trim() || (item.recordedBy.role === "owner" ? "Owner" : item.recordedBy.identified ? "Assistant" : "Auteur inconnu")}</td>
+    <tr role="row" aria-label={`${formatMad(item.amountMinor)} · ${received}`} className={phoneRows.row}>
+      <td role="cell" className={`${phoneRows.cell} ${phoneRows.wide} sm:whitespace-nowrap`}><time dateTime={item.receivedAt}>{received}</time></td>
+      <td role="cell" className={`${phoneRows.cell} font-medium max-sm:order-first max-sm:text-base sm:whitespace-nowrap`}>{formatMad(item.amountMinor)}</td>
+      <td role="cell" className={`${phoneRows.cell} ${phoneRows.wide}`}>{siteName}</td>
+      <td role="cell" className={`${phoneRows.cell} ${phoneRows.wide}`}><span className={phoneRows.label}>Encaissé par </span>{item.recordedBy.displayName?.trim() || (item.recordedBy.role === "owner" ? "Owner" : item.recordedBy.identified ? "Assistant" : "Auteur inconnu")}</td>
       {item.reversal ? (
-        <td className="px-4 py-3">
+        <td role="cell" className={`${phoneRows.cell} ${phoneRows.wide} max-sm:order-first`}>
           <Badge className="border-warning-border bg-warning/40 px-2 py-0.5 font-medium text-warning-foreground">Inversé</Badge>
-          <span className="mt-1 block max-w-[16rem] break-words text-xs text-muted-foreground">
+          <span className="mt-1 block break-words text-xs text-muted-foreground">
             Motif de l’inversion — {item.reversal.reason} · {formatSiteDateTime(item.reversal.reversedAt, timeZone)}
           </span>
         </td>
       ) : (
-        <td className="whitespace-nowrap px-4 py-3">Encaissé</td>
+        <td role="cell" className={`${phoneRows.cell} whitespace-nowrap max-sm:order-first`}>Encaissé</td>
       )}
       {canReverse && (
-        <td className="px-4 py-3">
+        <td role="cell" className={`${phoneRows.cell} ${phoneRows.actions}`}>
           {item.reversal ? null : (
-            <div className="flex min-w-0 flex-wrap gap-2">
+            <div className="flex min-w-0 flex-wrap gap-2 max-sm:gap-3">
               <ReversePaymentTrigger amountMinor={item.amountMinor} paymentId={item.id} />
               <Link className="inline-flex min-h-9 items-center rounded-lg border border-border px-3 text-sm font-medium no-underline transition-colors hover:bg-muted/50 focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-background focus-visible:outline-none max-sm:min-h-11"
                 href={`/dashboard/memberships/${item.membershipId}?organization=${organizationId}`} prefetch={false}>
@@ -252,12 +253,12 @@ async function LedgerRows({ ledgerRequest, organizationId, organization, filters
   return <>
       <p className="text-sm font-medium text-foreground">Période affichée : {period}</p>
       {ledger.data.items.length ? (
-        <Card className="gap-0 overflow-x-auto rounded-2xl p-0">
-          <Table className="w-full min-w-[48rem] text-left text-sm">
-            <thead className="border-b border-border bg-muted/50 text-muted-foreground">
+        <Card className={phoneRows.frame}>
+          <Table role="table" className={`${phoneRows.table} sm:min-w-[48rem]`}>
+            <thead className={phoneRows.head}>
               <tr>{[...columns, ...(canReverse ? ["Actions"] : [])].map(column => <th key={column} scope="col" className="px-4 py-3 font-medium">{column}</th>)}</tr>
             </thead>
-            <tbody className="divide-y divide-border">
+            <tbody role="rowgroup" className={phoneRows.body}>
               {ledger.data.items.map(item => {
                 const site = sites.get(item.siteId.toLowerCase());
                 const collectionSite = sites.get(item.collectedSiteId.toLowerCase());

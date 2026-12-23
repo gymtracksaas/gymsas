@@ -1,6 +1,7 @@
 import type { ReactNode } from "react";
 
 import { Skeleton } from "@/components/ui/skeleton";
+import { phoneRows } from "./phone-rows";
 
 /**
  * Content-only loading placeholders for converted staff screens.
@@ -279,12 +280,13 @@ export function OperationalListSkeleton({ label, filterCount = 0, action, descri
 export function ListRowsSkeleton({ label, table = false }: { label: string; table?: boolean }) {
   return <div aria-busy="true">
     <p className="sr-only" role="status">{label}</p>
-    <div className="divide-y divide-border rounded-2xl border border-border bg-card">
-      {table && <div className="bg-muted/50 px-4 py-3"><Skeleton className="h-5 w-32" /></div>}
+    <div className={table ? `${phoneRows.body} sm:rounded-2xl sm:border sm:border-border sm:bg-card` : "divide-y divide-border rounded-2xl border border-border bg-card"}>
+      {table && <div className="bg-muted/50 px-4 py-3 max-sm:hidden"><Skeleton className="h-5 w-32" /></div>}
       {Array.from({ length: 4 }, (_, index) => (
-        <div className="flex items-center justify-between gap-3 px-4 py-3.5" key={index}>
+        <div className={`flex items-center justify-between gap-3 px-4 py-3.5 ${table ? phoneRows.row : ""}`} key={index}>
           <Skeleton className="h-6 w-36 max-w-full" />
           <Skeleton className="h-6 w-20" />
+          {table && <div className="col-span-2 flex flex-col gap-3 sm:hidden"><Skeleton className="h-10 w-48 max-w-full" /><Skeleton className="h-11 w-full rounded-lg" /></div>}
         </div>
       ))}
     </div>
