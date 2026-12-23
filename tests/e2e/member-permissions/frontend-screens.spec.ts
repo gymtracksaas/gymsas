@@ -668,8 +668,8 @@ test("dialog forms and their full pages ask before discarding typed values", asy
     for (const form of forms) {
       const cancelRole = form.cancelRole ?? "link";
       const cancelName = form.cancelName ?? "Cancel";
-      const chooseSite = async (value: string) => {
-        if (form.chooseSite) await page.getByRole("combobox", { name: "Site", exact: true }).selectOption(value);
+      const chooseSite = async (scope: Page | Locator, value: string) => {
+        if (form.chooseSite) await scope.getByRole("combobox", { name: "Site", exact: true }).selectOption(value);
       };
 
       await test.step(`${form.title} in its dialog`, async () => {
@@ -686,7 +686,7 @@ test("dialog forms and their full pages ask before discarding typed values", asy
         await expect(dialog, "an untouched form closes at once").toBeHidden();
 
         await opener.click();
-        await chooseSite(site.id);
+        await chooseSite(dialog, site.id);
         const start = await field.inputValue();
         await field.fill(form.typed);
         await page.keyboard.press("Escape");
@@ -713,11 +713,11 @@ test("dialog forms and their full pages ask before discarding typed values", asy
         await expect(dialog, "discarding closes the form").toBeHidden();
 
         await opener.click();
-        await chooseSite(site.id);
+        await chooseSite(dialog, site.id);
         await expect(field, "a discarded value is not kept").toHaveValue(start);
         await field.fill(form.typed);
         await field.fill(start);
-        await chooseSite("");
+        await chooseSite(dialog, "");
         if (form.chooseSite) await expect(field).toHaveCount(0);
         await cancel.click();
         await expect(dialog, "a form put back to its starting values closes at once").toBeHidden();
@@ -735,7 +735,7 @@ test("dialog forms and their full pages ask before discarding typed values", asy
         await expect(page, "an untouched page is left at once").toHaveURL(left);
 
         await page.goto(dashboard(fullPage));
-        await chooseSite(site.id);
+        await chooseSite(page, site.id);
         await field.fill(form.typed);
         await cancel.click();
         await expect(keep).toBeFocused();
@@ -762,7 +762,8 @@ test("dialog forms and their full pages ask before discarding typed values", asy
     await test.step("Escape with a list open closes only the list", async () => {
       await page.goto(dashboard("/dashboard/memberships"));
       await page.getByRole("link", { name: "Add membership", exact: true }).click();
-      await page.getByRole("combobox", { name: "Site", exact: true }).selectOption(site.id);
+      const dialog = page.getByRole("dialog", { name: "Create membership", exact: true });
+      await dialog.getByRole("combobox", { name: "Site", exact: true }).selectOption(site.id);
       const picker = membershipMemberPicker(page);
       await picker.fill(`Discard${stamp}`);
       const list = page.getByRole("listbox", { name: "Active member", exact: true });
