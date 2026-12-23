@@ -12,6 +12,12 @@ Rolling ledger of recent non-trivial Gymtrack tasks used by the [workflow skill]
 
 ## Entries (newest first)
 
+### 2026-12-23 — Issue #642 (announcement button and confirmation)
+- **Lane & model(s):** Simple — Claude Opus, solo.
+- **Friction / mistake observed:** Cancelling the review or a withdrawal also lost the keyboard focus, although the issue described this only after publishing.
+- **Root cause:** A Radix dialog opened without `DialogTrigger` cancels its own focus return and has no trigger to focus.
+- **Guardrail:** None (one-off). The publication journey checks the focus after each way of closing. Give a dialog without a trigger its own `onCloseAutoFocus`.
+
 ### 2026-12-23 — Issue #638 (plain words on staff and role pages)
 - **Lane & model(s):** Simple — Claude Opus, solo.
 - **Friction / mistake observed:** The issue named the detail pages, but the role edit preview on the same page also listed staff and site identifiers, permission keys and a machine date.
@@ -122,9 +128,3 @@ Rolling ledger of recent non-trivial Gymtrack tasks used by the [workflow skill]
 - **Friction / mistake observed:** Four unmerged migrations were applied to shared DEV, the first older than the latest `develop` migration. The branch could no longer pass the history guard, and targeted announcements stopped sending live hints to owners.
 - **Root cause:** SQL was applied to DEV before the branch was rebased and before database CI passed.
 - **Guardrail proposal:** None (one-off). `check-history.mjs` and the realtime channel test caught both problems.
-
-### 2026-12-22 — Issues #654 and #655 (fast develop CI)
-- **Lane & model(s):** `Delusional Perf` — Claude Opus, solo.
-- **Friction / mistake observed:** The database step hid failed tests in 3 of 119 runs, and #607 was merged with two of them.
-- **Root cause:** The move from containers to native runners changed the default shell, and `bash -e` without `pipefail` reports only the last command of a pipeline.
-- **Guardrail status:** Shipped with the fix: `ci-config.test.mjs` runs the real step text against a failing command and requires `bash` for every workflow step.
