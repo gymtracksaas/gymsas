@@ -154,7 +154,13 @@ test('the daily run tests develop and reports a failure in one issue', () => {
   assert.equal(daily.jobs['browser-tests'].uses, './.github/workflows/browser-tests.yml');
   assert.equal(daily.jobs['browser-tests'].with.sha, '${{ needs.source.outputs.sha }}');
   const [source] = daily.jobs.source.steps;
-  assert.match(source.run, /GITHUB_EVENT_NAME" == schedule[\s\S]+commits\/develop/);
+  const [own, develop] = ['a'.repeat(40), 'b'.repeat(40)];
+  const sourceFor = (ref) => runStep(source.run.replaceAll('$GITHUB_OUTPUT', '$CALLS'), {
+    env: { GITHUB_REF: ref, GITHUB_SHA: own, GITHUB_REPOSITORY: 'gymtracksaas/gymsas', DEVELOP: develop },
+    commands: { gh: '[[ "$2" == repos/gymtracksaas/gymsas/commits/develop ]] && printf "%s\\n" "$DEVELOP"' },
+  }).calls.trim();
+  assert.equal(sourceFor('refs/heads/main'), `sha=${develop}`);
+  assert.equal(sourceFor('refs/heads/develop'), `sha=${own}`);
 
   const report = daily.jobs['report-failure'];
   assert.deepEqual(report.needs, ['source', 'browser-tests']);
