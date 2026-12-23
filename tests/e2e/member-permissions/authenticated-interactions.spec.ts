@@ -1470,16 +1470,23 @@ test("a truncated Caisse response preserves an active collector for the next fil
 test("Caisse clears a pending collector before applying another filter", async ({ page }) => {
   const owner = JOURNEY_FIXTURES.owner;
   await signIn(page, owner);
+  const reset = page.getByRole("link", { name: "Réinitialiser", exact: true });
   await page.goto(`/dashboard/payments?organization=${owner.organizationId}`);
+  await expect(page.locator("#ledger-site")).toBeEnabled();
+  await expect(reset).toHaveCount(0);
+  await page.goto(`/dashboard/payments?organization=${owner.organizationId}&reversal=active`);
   await page.getByRole("button", { name: "Afficher les encaisseurs", exact: true }).click();
   await page.getByRole("option", { name: new RegExp(JOURNEY_FIXTURES.manager.userId) }).click();
   const collector = page.locator('input[name="recordedByAuthUserId"]');
   await expect(collector).toHaveValue(JOURNEY_FIXTURES.manager.userId);
   await expect(page.getByText("Les filtres ont changé. La liste affiche encore les filtres précédents.")).toBeVisible();
-  await page.getByRole("link", { name: "Réinitialiser", exact: true }).click();
+  await reset.click();
   await test.step("clear pending collector", async () => {
     await expect(collector, "pending collector must be cleared").toHaveValue("");
   });
+  await expect(page).toHaveURL(url => !url.searchParams.has("reversal"));
+  await expect(reset).toHaveCount(0);
+  await expect(page.locator("#ledger-site")).toBeFocused();
   await page.locator("#ledger-site").selectOption(JOURNEY_SITES.primary.id);
   await page.getByRole("button", { name: "Appliquer les filtres" }).click();
   await expect(page).toHaveURL(url => url.searchParams.get("siteId") === JOURNEY_SITES.primary.id &&

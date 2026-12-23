@@ -174,6 +174,11 @@ The Platform Admin organization detail offers **Créer un compte propriétaire**
   keeps the email. A site outside the reader's authorized sites is
   **Authorized historical site** on both pages.
   A profile opened directly returns to the default Members view.
+- Members, Memberships, Plans and Caisse show **Clear filters** (**Réinitialiser**)
+  only while the address holds a filter or a search (`_lib/applied-filters.ts`).
+  An unavailable list or an invalid filter keeps the action. Clearing shows the
+  complete list and moves the focus to the first filter field. The fields never
+  move when the action appears.
 - In the Members action row, Set my cash code opens personal code setup.
   Register & collect cash opens registration. The registration form uses the
   same English setup label when it asks for a cash code.

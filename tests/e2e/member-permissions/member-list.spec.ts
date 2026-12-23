@@ -107,8 +107,18 @@ test('member search, site and status filters survive pagination and can be clear
         ('${secondaryId}', '${owner.organizationId}', '${secondary.id}', '${prefix}', 'Secondary', 'active', now()),
         ('${foreignId}', '${foreign.organizationId}', '${foreign.id}', '${prefix}', 'Foreign', 'active', now());`);
 
+      const clear = filters.getByRole('link', { name: 'Clear filters', exact: true });
+      const search = filters.getByLabel('Search members', { exact: true });
+      const status = filters.getByLabel('Status', { exact: true });
       await page.goto(membersUrl(owner.organizationId));
-      await filters.getByLabel('Search members', { exact: true }).fill(prefix);
+      await expect(search).toBeEnabled();
+      await expect(clear).toHaveCount(0);
+      const before = [await search.boundingBox(), await status.boundingBox()];
+      await search.fill('   ');
+      await expect(clear).toHaveCount(0);
+      await search.fill(prefix);
+      await expect(clear).toBeVisible();
+      expect([await search.boundingBox(), await status.boundingBox()], 'the fields stay in place').toEqual(before);
       await filters.getByLabel('Site', { exact: true }).selectOption({ label: primary.name });
       await filters.getByLabel('Status', { exact: true }).selectOption({ label: 'Active' });
       await expect(page).toHaveURL((url) => url.searchParams.get('q') === prefix && url.searchParams.get('status') === 'active');
@@ -305,6 +315,8 @@ test('member search, site and status filters survive pagination and can be clear
       await expect(filters.getByLabel('Status', { exact: true }), 'status is cleared').toHaveValue('');
       await expect(page.getByRole('heading', { name: 'No matching members', exact: true }), 'the list recovers from its empty state').toHaveCount(0);
       await expect(links, 'the cleared list contains records again').toHaveCount(25);
+      await expect(clearFilters, 'the action leaves with the filters').toHaveCount(0);
+      await expect(filters.getByLabel('Search members', { exact: true })).toBeFocused();
     });
 
     await test.step('keep Staff site scope and profile membership pagination independent', async () => {
@@ -349,6 +361,8 @@ test('member search, site and status filters survive pagination and can be clear
           await back.click();
           await expect(staffPage.getByText('You do not have access to this organization or site.')).toBeVisible();
           await expect(staffPage.getByRole('link', { name: 'View member', exact: true })).toHaveCount(0);
+          await staffPage.getByRole('link', { name: 'Clear filters', exact: true }).click();
+          await expect(staffPage).toHaveURL(membersUrl(owner.organizationId));
         }
       } finally {
         await staffContext.close();

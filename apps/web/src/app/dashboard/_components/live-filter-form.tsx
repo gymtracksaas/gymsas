@@ -3,7 +3,10 @@
 import { usePathname, useRouter, useSearchParams } from "next/navigation";
 import { useEffect, useRef, useState, useSyncExternalStore, useTransition, type ComponentProps } from "react";
 
+import { hasAppliedFilter } from "../_lib/applied-filters";
+
 const TEXT_FILTER_DEBOUNCE_MS = 300;
+let clearedPathname: string | null = null;
 
 function subscribeToHydration() {
   return () => undefined;
@@ -17,6 +20,15 @@ function restoreFilters(form: HTMLFormElement, params: URLSearchParams) {
     }
     if (field instanceof HTMLInputElement && field.type === "hidden" && field.dataset.liveFilter === "true") {
       field.value = params.get(field.name) ?? "";
+    }
+  }
+}
+
+function focusFirstFilter(form: HTMLFormElement) {
+  for (const field of form.elements) {
+    if (field instanceof HTMLSelectElement || (field instanceof HTMLInputElement && field.type !== "hidden")) {
+      field.focus();
+      return;
     }
   }
 }
@@ -67,6 +79,7 @@ export function LiveFilterForm({ children, refreshCurrentPage, manual, ...props 
 
   useEffect(() => {
     function cancelPending() {
+      clearedPathname = null;
       requestedQuery.current = null;
       draftQuery.current = null;
       compositionEndQuery.current = null;
@@ -82,7 +95,8 @@ export function LiveFilterForm({ children, refreshCurrentPage, manual, ...props 
 
       cancelPending();
       if (link.hasAttribute("data-clear-filters") && form.current?.contains(link)) {
-        if (manual) setResetVersion(version => version + 1);
+        clearedPathname = window.location.pathname;
+        if (manual) setTimeout(() => setResetVersion(version => version + 1));
         restoreFilters(form.current, new URLSearchParams());
       }
     }
@@ -121,6 +135,12 @@ export function LiveFilterForm({ children, refreshCurrentPage, manual, ...props 
     }
     if (form.current) restoreFilters(form.current, new URLSearchParams(query));
   }, [isPending, manual, pathname, query]);
+
+  useEffect(() => {
+    if (clearedPathname !== pathname || hasAppliedFilter(Object.fromEntries(new URLSearchParams(query)))) return;
+    clearedPathname = null;
+    if (form.current && !document.activeElement?.matches("a, button, input, select, textarea")) focusFirstFilter(form.current);
+  }, [pathname, query]);
 
   function updateUnappliedChanges() {
     if (!manual || !form.current) return;

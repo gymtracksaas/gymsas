@@ -3,6 +3,7 @@ import { LedgerShortcuts } from "./ledger-shortcuts";
 import { Pagination } from "@/components/pagination";
 import { Badge } from "@/components/ui/badge";
 import { Table } from "@/components/ui/table";
+import { workspaceLinkClass } from "@/components/ui/link-styles";
 import { NativeSelect } from "@/components/ui/select";
 import type { MeContextOrganization } from "@/lib/api/me-context";
 import { Suspense } from "react";
@@ -21,6 +22,7 @@ import { CheckoutWorkspace } from "../deadlines/checkout-workspace";
 import { formatMad, formatSiteDateTime, MOROCCO_TIME_ZONE } from "@/lib/format";
 import { WorkspaceScopeClear } from "../_components/dashboard-shell";
 import { LiveFilterForm } from "../_components/live-filter-form";
+import { hasAppliedFilter } from "../_lib/applied-filters";
 import { ListRowsSkeleton } from "../_components/loading-skeletons";
 import { Skeleton } from "@/components/ui/skeleton";
 import { WorkspaceShell } from "../_components/workspace-shell";
@@ -53,7 +55,8 @@ export default async function PaymentsPage({ searchParams }: PageParams) {
     await selectedOrganization(undefined, PAYMENTS_PATH, request);
     return <Unavailable />;
   }
-  if (!validQuery || !filters) return <Unavailable />;
+  const clearHref = hasAppliedFilter(params) ? ledgerHref(params.organization, {}) : undefined;
+  if (!validQuery || !filters) return <Unavailable clearHref={clearHref} />;
   const ledgerStream = dateIssue ? null : openPaymentLedger(params.organization, filters, offset);
   const projected = ledgerStream ? await ledgerStream.workspace : null;
   if (projected && !projected.ok) {
@@ -64,7 +67,7 @@ export default async function PaymentsPage({ searchParams }: PageParams) {
         return <WorkspaceRefusal organization={refused.organization} workspace={refused.workspace} page="payments" title="Accès refusé" lang="fr-MA" />;
       }
     }
-    return <Unavailable denied={projected.failure === "forbidden"} retry={projected.failure !== "forbidden"} />;
+    return <Unavailable clearHref={clearHref} denied={projected.failure === "forbidden"} retry={projected.failure !== "forbidden"} />;
   }
   const selection = projected?.ok
     ? { organization: projected.data.organization, organizationId: projected.data.organization.id, workspace: projected.data }
@@ -76,7 +79,7 @@ export default async function PaymentsPage({ searchParams }: PageParams) {
         return <WorkspaceRefusal organization={refused.organization} workspace={refused.workspace} page="payments" title="Accès refusé" lang="fr-MA" />;
       }
     }
-    return <Unavailable denied={selection.failure === "forbidden"} retry={selection.failure !== "forbidden"} />;
+    return <Unavailable clearHref={clearHref} denied={selection.failure === "forbidden"} retry={selection.failure !== "forbidden"} />;
   }
   const { organization, organizationId, workspace } = selection;
   const ledgerRequest = ledgerStream?.ledger ?? null;
@@ -127,7 +130,11 @@ export default async function PaymentsPage({ searchParams }: PageParams) {
               </label>
               <LedgerShortcuts appliedFrom={filters.receivedFrom ?? ""} appliedTo={filters.receivedTo ?? ""} />
               <Button type="submit">Appliquer les filtres</Button>
-              <Link href={ledgerHref(organizationId, {})} prefetch={false} data-clear-filters>Réinitialiser</Link>
+              {clearHref ? (
+                <div className="basis-full">
+                  <Link className={workspaceLinkClass} href={clearHref} prefetch={false} data-clear-filters>Réinitialiser</Link>
+                </div>
+              ) : null}
               {dateIssue ? <DateIssueMessage issue={dateIssue} /> : null}
             </LiveFilterForm>
 
@@ -196,7 +203,7 @@ function DateIssueMessage({ issue }: { issue: LedgerDateIssue }) {
   );
 }
 
-function Unavailable({ embedded = false, denied = false, retry = false }: { embedded?: boolean; denied?: boolean; retry?: boolean }) {
+function Unavailable({ clearHref, embedded = false, denied = false, retry = false }: { clearHref?: string; embedded?: boolean; denied?: boolean; retry?: boolean }) {
   return (
     <>
       <WorkspaceScopeClear />
@@ -204,6 +211,7 @@ function Unavailable({ embedded = false, denied = false, retry = false }: { embe
         lead={denied ? "Seul le propriétaire de l’organisation peut consulter la caisse." : retry ? "La liste des paiements n’a pas pu être chargée. Vos filtres sont conservés." : "Vérifiez les filtres ou réessayez depuis le tableau de bord."}
         width="wide">
         {retry ? <RetryLedger /> : null}
+        {clearHref ? <ActionLink emphasis="secondary" href={clearHref}>Réinitialiser</ActionLink> : null}
         <ActionLink emphasis="primary" href="/dashboard">Retour au tableau de bord</ActionLink>
       </AppScreen>
     </>

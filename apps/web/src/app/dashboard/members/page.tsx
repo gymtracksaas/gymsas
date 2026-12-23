@@ -17,6 +17,7 @@ import { MemberForm } from "./_components/member-form";
 import { MemberFailure } from "./_components/member-state";
 import { WorkspaceRefusal, resolveRefusedWorkspace } from "../_components/workspace-refusal";
 import { canReadMembers, pageRefusalMessage } from "../_lib/page-access";
+import { hasAppliedFilter } from "../_lib/applied-filters";
 import { MembersWorkspace } from "./_components/members-workspace";
 import { canRegisterAndCollect } from "../deadlines/contracts";
 import { checkoutCapabilities } from "../deadlines/checkout-capabilities";
@@ -43,6 +44,7 @@ export default async function MembersPage({ searchParams }: { searchParams: Prom
   if ("failure" in selection) return <MemberFailure failure={selection.failure} />;
   if (typeof selection.organizationId !== "string" || !validUuid(selection.organizationId)) return <MemberFailure failure="validation" />;
 
+  const clearHref = hasAppliedFilter(params) ? memberListHref(selection.organizationId) : undefined;
   const q = typeof params.q === "string" ? params.q.trim() : "";
   const siteId = typeof params.siteId === "string" ? params.siteId : "";
   const status = typeof params.status === "string" ? params.status : "";
@@ -53,7 +55,7 @@ export default async function MembersPage({ searchParams }: { searchParams: Prom
       q.length > 100 || (siteId && !validUuid(siteId)) || (status && status !== "active" && status !== "inactive") ||
       (params.afterId !== undefined && (typeof params.afterId !== "string" || !validUuid(params.afterId))) ||
       !Number.isSafeInteger(offset) || offset < 0 || offset > MAX_OFFSET) {
-    return <MemberFailure failure="validation" />;
+    return <MemberFailure clearHref={clearHref} failure="validation" />;
   }
 
   const query = new URLSearchParams({ limit: String(LIMIT), offset: String(offset) });
@@ -75,7 +77,7 @@ export default async function MembersPage({ searchParams }: { searchParams: Prom
         return <WorkspaceRefusal organization={refused.organization} workspace={refused.workspace} page="members" title="Members are unavailable" message={pageRefusalMessage("members", refused.organization)} />;
       }
     }
-    return <MemberFailure failure={result.failure} />;
+    return <MemberFailure clearHref={clearHref} failure={result.failure} />;
   }
   const organization = result.organization;
   const organizationId = organization.id;
@@ -174,15 +176,13 @@ export default async function MembersPage({ searchParams }: { searchParams: Prom
               <option value="inactive">Inactive</option>
             </NativeSelect>
           </div>
-          <div className="flex flex-wrap items-center gap-x-5 gap-y-2 sm:col-span-2 lg:col-span-4">
-            <Link data-clear-filters
-              className={workspaceLinkClass}
-              href={memberListHref(organizationId)}
-              prefetch={false}
-            >
-              Clear filters
-            </Link>
-          </div>
+          {clearHref ? (
+            <div className="flex flex-wrap items-center gap-x-5 gap-y-2 sm:col-span-2 lg:col-span-4">
+              <Link data-clear-filters className={workspaceLinkClass} href={clearHref} prefetch={false}>
+                Clear filters
+              </Link>
+            </div>
+          ) : null}
         </LiveFilterForm>
       </Card>
 
