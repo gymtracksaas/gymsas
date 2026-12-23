@@ -10,7 +10,8 @@ import { Card } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { createCustomerApiRequester } from "@/lib/api/customer-api";
-import { canReadPlans, planReadDeniedMessage, validateMembershipPlanPage, validPlanUuid, type MembershipPlanPage } from "./contracts";
+import { canReadPlans, findCreatedPlan, planReadDeniedMessage, validateMembershipPlanPage, validPlanUuid, type MembershipPlanPage } from "./contracts";
+import { PlanCreatedBanner } from "./_components/plan-created-banner";
 import { PlanFailure } from "./_components/plan-state";
 import { selectedOrganization } from "@/app/dashboard/_lib/selected-organization";
 import { planWorkspace } from "./plan-access";
@@ -28,6 +29,7 @@ interface SearchParams {
   q?: string | string[];
   status?: string | string[];
   offset?: string | string[];
+  created?: string | string[];
 }
 
 export default async function PlansPage({ searchParams }: { searchParams: Promise<SearchParams> }) {
@@ -67,6 +69,7 @@ export default async function PlansPage({ searchParams }: { searchParams: Promis
   }
   const { organization } = result;
   const canWrite = organization.role === "owner" && organization.status === "active";
+  const createdPlan = findCreatedPlan(result.data.items, params.created, result.organizationId);
 
   return (
     <WorkspaceShell organization={organization} workspace={result.workspace} trail={[{ label: "Plans" }]}>
@@ -86,6 +89,8 @@ export default async function PlansPage({ searchParams }: { searchParams: Promis
         headingId="plans-heading"
         title="Membership plans"
       />
+
+      {createdPlan ? <PlanCreatedBanner key={createdPlan.id} planId={createdPlan.id} planName={createdPlan.name} /> : null}
 
       <Card className="gap-4 rounded-2xl p-5">
         <h2 className="sr-only" id="plan-filters-heading">
