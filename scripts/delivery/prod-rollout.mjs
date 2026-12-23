@@ -265,6 +265,7 @@ export function formatReleaseRecord(state) {
     `| Verified PROD project | \`${state.sql?.projectRef ?? 'jxjdgoleefgdqlfpjsji'}\` |`,
     `| Starting ledger head | \`${state.sql?.from ?? 'unknown'}\` |`,
     `| Applied boundary | \`${state.sql?.throughVersion ?? 'unknown'}\` |`,
+    `| Backup before SQL | ${state.backup ? `${state.backup.tables} tables restored and compared in ${state.backup.restoreSeconds} s, SHA-256 \`${state.backup.sha256}\`` : 'NOT RECORDED'} |`,
     `| Pending SQL applied | ${pendingSummary} |`,
     `| Receipt | \`${state.sql?.receipt ?? 'N/A (0 pending)'}\` |`,
     `| Restricted runtime verification | Passed (\`verify-api-runtime.mjs --catalog-version=${state.sql?.throughVersion ?? ''}\`) |`,

@@ -13,6 +13,7 @@ export const PRODUCTION_SECRET_NAMES = Object.freeze([
   'VERCEL_WEB_PROTECTION_BYPASS_SECRET',
   'OPS_REPOSITORY',
   'OPS_TOKEN',
+  'BACKUP_PUBLIC_KEY',
 ]);
 
 export function assertProductionSecretsPresent(env, names = PRODUCTION_SECRET_NAMES) {

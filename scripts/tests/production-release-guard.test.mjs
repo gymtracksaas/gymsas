@@ -42,9 +42,9 @@ test('one production job runs the release phases in order behind one approval', 
   assert.equal(production.environment, 'production');
   assert.deepEqual(production.concurrency, { group: 'gymtrack-production', 'cancel-in-progress': false });
   assert.deepEqual(phaseSteps.map(phaseOf), [
-    'check', 'stage', 'migrate', 'test-staged', 'promote', 'test-live', 'publish', 'restore', 'report',
+    'check', 'stage', 'backup', 'migrate', 'test-staged', 'promote', 'test-live', 'publish', 'restore', 'report',
   ]);
-  for (const name of ['stage', 'migrate', 'test-staged', 'promote']) {
+  for (const name of ['stage', 'backup', 'migrate', 'test-staged', 'promote']) {
     assert.equal(phaseStep(name).if, "steps.check.outputs.live != 'true'", name);
   }
   for (const name of ['check', 'test-live', 'publish']) assert.equal(phaseStep(name).if, undefined, name);
@@ -65,7 +65,7 @@ test('each step receives only the secrets it needs and the first step checks all
   }
   assert.deepEqual(Object.keys(production.env), ['PIPELINE_URL']);
   const holders = (secret) => phaseSteps.filter((step) => secretsOf(step).includes(secret)).map(phaseOf);
-  assert.deepEqual(holders('PROD_MIGRATION_DATABASE_URL'), ['check', 'migrate']);
-  assert.deepEqual(holders('OPS_TOKEN'), ['check', 'report']);
+  assert.deepEqual(holders('PROD_MIGRATION_DATABASE_URL'), ['check', 'backup', 'migrate']);
+  assert.deepEqual(holders('OPS_TOKEN'), ['check', 'backup', 'report']);
   assert.deepEqual(holders('VERCEL_TOKEN'), ['check', 'stage', 'promote', 'test-live', 'restore']);
 });
