@@ -1,6 +1,6 @@
 import { Pagination } from "@/components/pagination";
 import { workspaceLinkClass } from "@/components/ui/link-styles";
-import Link from "next/link";
+import { WorkspaceLink as Link } from "@/components/unsaved-changes";
 import { randomUUID } from "node:crypto";
 import { cookies } from "next/headers";
 

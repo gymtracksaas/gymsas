@@ -2,7 +2,7 @@
 
 import { Button } from "@/components/ui/button";
 import { NativeSelect } from "@/components/ui/select";
-import Link from "next/link";
+import { WorkspaceLink as Link } from "@/components/unsaved-changes";
 import { useActionState, useCallback, useEffect, useEffectEvent, useRef, useState } from "react";
 import type { CreateStaffAction, CreateStaffState } from "../actions";
 import { loadStaffRoleOptions } from "../role-options";

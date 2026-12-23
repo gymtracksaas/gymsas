@@ -184,6 +184,7 @@ function createUnsavedChanges(
       disarmBeforeUnload();
       keep();
       leave?.();
+      for (const entry of mounted.values()) entry.rearm();
     },
     saved() {
       disarmBeforeUnload();

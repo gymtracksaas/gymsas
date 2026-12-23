@@ -44,7 +44,9 @@ The Platform Admin organization detail offers **Créer un compte propriétaire**
   (**Register & collect cash**, **Create staff account**, **Annonces**, and the
   six dialog forms when opened directly as a page) share the workspace-shell
   guard (`useUnsavedChanges({ beforeUnload: true })`): internal links
-  (sidebar, organization switch, breadcrumbs, and Register Cancel) ask before
+  (sidebar, organization switch, breadcrumbs, Register Cancel, the Staff list's
+  **View staff** links, the **Roles** link shown when no custom role exists, and
+  **Check the member list** during an uncertain registration) ask before
   leaving (closing the mobile navigation sheet first), modified/new-tab clicks
   and clicks on the already open page never ask, and `beforeunload` is armed
   on the first edit (zero work per keystroke, removed on save, discard, leave
@@ -55,7 +57,8 @@ The Platform Admin organization detail offers **Créer un compte propriétaire**
   and automatic workspace reload are never blocked (`bypass()` disarms
   `beforeunload` and closes any open discard dialog). **Accepted limit:**
   Browser Back and the Android Back gesture leave without asking; browser
-  history is never modified or intercepted.
+  history is never modified or intercepted. Staff list pagination
+  (**Previous page** / **Next page**) is not guarded and leaves without asking.
 - Use AsyncCombobox for searchable options. Keep permissions, endpoint queries,
   result validation and option labels in the feature that owns the data.
 - Use 32px controls in dense rows, 40px controls for standard forms and 44px

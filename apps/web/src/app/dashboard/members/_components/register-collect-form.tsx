@@ -441,7 +441,17 @@ export function RegisterCollectForm({
             submittedAt.current = performance.now();
             startRetry(() => formAction(attempt));
           }} type="button">Retry the same collection</Button>
-          <Link className="inline-flex min-h-11 items-center text-sm font-semibold text-primary underline" href={memberListHref(organizationId)} prefetch={false}>
+          <Link
+            className="inline-flex min-h-11 items-center text-sm font-semibold text-primary underline"
+            href={memberListHref(organizationId)}
+            onNavigate={(event) => {
+              if (guard.isChanged()) {
+                event.preventDefault();
+                guard.run(() => router.push(memberListHref(organizationId)));
+              }
+            }}
+            prefetch={false}
+          >
             Check the member list
           </Link>
         </div>

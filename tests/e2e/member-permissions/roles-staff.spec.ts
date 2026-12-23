@@ -1020,4 +1020,79 @@ test.describe("Owner role and staff journeys govern member access", () => {
     await expect(discardDialog).toHaveCount(0);
     await expect(page).toHaveURL(membersUrl(organizationId));
   });
+
+  test("Create staff account warns on reload for entries typed after a confirmed Cancel discard", async ({ page }) => {
+    await signInWithPassword(page, JOURNEY_FIXTURES.owner.email, FIXTURE_PASSWORD);
+    await page.goto(staffUrl());
+    const name = page.getByLabel("Name", { exact: true });
+    await expect(name).toBeVisible();
+    await name.fill("First Draft");
+    await page.getByRole("button", { name: "Cancel", exact: true }).click();
+    const discardDialog = page.getByRole("alertdialog", { name: "Discard your changes?" });
+    await expect(discardDialog).toBeVisible();
+    await discardDialog.getByRole("button", { name: "Discard changes", exact: true }).click();
+    await expect(discardDialog).toHaveCount(0);
+    await expect(name).toHaveValue("");
+
+    let cleanUnload = 0;
+    const countUnload = async (dialog: import("@playwright/test").Dialog) => {
+      if (dialog.type() === "beforeunload") {
+        cleanUnload++;
+        await dialog.accept();
+      }
+    };
+    page.on("dialog", countUnload);
+    await page.reload();
+    await expect(name).toBeVisible();
+    expect(cleanUnload, "a clean form after discard triggers no beforeunload warning").toBe(0);
+    page.off("dialog", countUnload);
+
+    await name.fill("First Draft");
+    await page.getByRole("button", { name: "Cancel", exact: true }).click();
+    await expect(discardDialog).toBeVisible();
+    await discardDialog.getByRole("button", { name: "Discard changes", exact: true }).click();
+    await expect(discardDialog).toHaveCount(0);
+    await expect(name).toHaveValue("");
+
+    await name.fill("Second Draft");
+    let warning: import("@playwright/test").Dialog | null = null;
+    const captureWarning = (dialog: import("@playwright/test").Dialog) => {
+      if (dialog.type() === "beforeunload" && !warning) warning = dialog;
+    };
+    page.on("dialog", captureWarning);
+    await page.evaluate(() => { setTimeout(() => window.location.reload(), 0); });
+    await expect.poll(() => warning !== null, { message: "reload warns after typing again following a confirmed Cancel discard", timeout: 10_000 }).toBe(true);
+    page.off("dialog", captureWarning);
+    await warning!.dismiss();
+    await expect(name).toHaveValue("Second Draft");
+  });
+
+  test("Create staff account asks before a View staff link leaves unsaved entries", async ({ page }) => {
+    await signInWithPassword(page, JOURNEY_FIXTURES.owner.email, FIXTURE_PASSWORD);
+    await page.goto(staffUrl());
+    const name = page.getByLabel("Name", { exact: true });
+    await expect(name).toBeVisible();
+    const viewStaff = page.getByRole("link", { name: "View staff" }).first();
+    await expect(viewStaff).toBeVisible();
+    const detailHref = await viewStaff.getAttribute("href");
+    expect(detailHref).toBeTruthy();
+
+    await viewStaff.click();
+    await expect(page).toHaveURL(new URL(detailHref!, page.url()).href);
+
+    await page.goto(staffUrl());
+    await name.fill("View Staff Draft");
+    await page.getByRole("link", { name: "View staff" }).first().click();
+    const discardDialog = page.getByRole("alertdialog", { name: "Discard your changes?" });
+    await expect(discardDialog).toBeVisible();
+    await discardDialog.getByRole("button", { name: "Keep editing" }).click();
+    await expect(discardDialog).toHaveCount(0);
+    await expect(page).toHaveURL(staffUrl());
+    await expect(name).toHaveValue("View Staff Draft");
+
+    await page.getByRole("link", { name: "View staff" }).first().click();
+    await expect(discardDialog).toBeVisible();
+    await discardDialog.getByRole("button", { name: "Discard changes", exact: true }).click();
+    await expect(page).toHaveURL(new URL(detailHref!, page.url()).href);
+  });
 });

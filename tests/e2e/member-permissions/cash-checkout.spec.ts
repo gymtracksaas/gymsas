@@ -1057,7 +1057,9 @@ test("Register & collect cash never blocks logout, session changes or browser Ba
   const drawer = page.getByRole("dialog", { name: "Navigation" });
   const nav = (await drawer.isVisible()) ? drawer : page.getByRole("complementary", { name: "Workspace sidebar" });
   await nav.getByRole("button", { name: "Log out" }).click();
-  await expect(page).not.toHaveURL(/\/dashboard/);
+  await expect(page).toHaveURL(new URL("/", page.url()).href);
+  await expect(page.getByRole("heading", { level: 1 })).toContainText("Votre salle");
+  await expect(page.getByRole("link", { name: "Demander une démo" }).first()).toBeVisible();
   expect(unexpectedUnload, "logout never triggers beforeunload").toBe(0);
   page.off("dialog", onUnexpected);
 
@@ -1072,4 +1074,52 @@ test("Register & collect cash never blocks logout, session changes or browser Ba
   await expect(page.getByLabel("First name")).toHaveCount(0, { timeout: 20_000 });
   expect(unexpectedUnload, "session change reload never triggers beforeunload").toBe(0);
   page.off("dialog", onUnexpected);
+});
+
+registrationTest("an uncertain registration asks before Check the member list leaves and keeps the same-checkout retry", async ({ page, acceptance, traffic }) => {
+  const { harness } = acceptance;
+  const owner = JOURNEY_FIXTURES.owner;
+  const organization = randomUUID();
+  const site = randomUUID();
+  const plan = randomUUID();
+  const registerPath = `/dashboard/members/register?organization=${organization}`;
+  const membersPath = `/dashboard/members?organization=${organization}`;
+  harness.adminSql(`
+    INSERT INTO app.organizations(id, name, slug, status) VALUES ('${organization}', 'Uncertain link test', 'uncertain-${organization}', 'active');
+    INSERT INTO app.staff_memberships(organization_id, auth_user_id, role) VALUES ('${organization}', '${owner.userId}', 'owner');
+    INSERT INTO app.sites(id, organization_id, name, timezone) VALUES ('${site}', '${organization}', 'Uncertain site', 'Africa/Casablanca');
+    INSERT INTO app.membership_plans(id, organization_id, name, duration_months, price) VALUES ('${plan}', '${organization}', 'Monthly', 1, 300);
+  `);
+  await signIn(page, owner);
+  await page.goto(registerPath);
+  const registrationKey = page.locator('input[name="idempotencyKey"]');
+  await expect(registrationKey).toHaveValue(/^[0-9a-f-]{36}$/i);
+  const keyBeforeUnknown = await registrationKey.inputValue();
+  await page.getByLabel("Site", { exact: true }).selectOption(site);
+  await page.getByLabel("Plan", { exact: true }).selectOption(plan);
+  await page.getByLabel("First name", { exact: true }).fill("Uncertain");
+  await page.getByLabel("Last name", { exact: true }).fill("Link");
+  const postsBefore = traffic.registrationPosts;
+  traffic.failNextRegistration = true;
+  await page.getByRole("button", { name: "Confirm Cash Received" }).click();
+  const retryButton = page.getByRole("button", { name: "Retry the same collection" });
+  await expect(retryButton).toBeVisible();
+  const checkList = page.getByRole("link", { name: "Check the member list" });
+  await expect(checkList).toBeVisible();
+
+  await checkList.click();
+  const discardDialog = page.getByRole("alertdialog", { name: "Discard your changes?" });
+  await expect(discardDialog).toBeVisible();
+  await expect(discardDialog).toContainText("What you entered in this form will be lost.");
+  await discardDialog.getByRole("button", { name: "Keep editing" }).click();
+  await expect(discardDialog).toHaveCount(0);
+  await expect(page).toHaveURL(registerPath);
+  await expect(retryButton).toBeVisible();
+  await expect(registrationKey).toHaveValue(keyBeforeUnknown);
+  await expect(page.getByLabel("First name", { exact: true })).toHaveValue("Uncertain");
+
+  await retryButton.click();
+  await expect(page.getByRole("dialog", { name: "Member registered" })).toBeVisible();
+  expect(traffic.registrationPosts - postsBefore).toBe(2);
+  expect(harness.queryRows(`SELECT id FROM app.payments WHERE organization_id='${organization}'`)).toHaveLength(1);
 });
