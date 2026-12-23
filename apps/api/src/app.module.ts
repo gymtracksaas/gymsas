@@ -23,6 +23,7 @@ import { SitesModule } from './sites/sites.module.js';
 import { StaffModule } from './staff/staff.module.js';
 import { StaffRolesModule } from './staff-roles/staff-roles.module.js';
 import { DemoRequestsModule } from './demo-requests/demo-requests.module.js';
+import { PasswordRecoveryModule } from './password-recovery/password-recovery.module.js';
 import { AdminApplicationsModule } from './admin-applications/admin-applications.module.js';
 import { AdminApprovalModule } from './admin-approval/admin-approval.module.js';
 import { CredentialsModule } from './credentials/credentials.module.js';
@@ -48,6 +49,7 @@ import { DemoRequestScopedExceptionFilter } from './demo-requests/demo-requests.
     SitesModule,
     StaffRolesModule,
     DemoRequestsModule,
+    PasswordRecoveryModule,
     AdminApplicationsModule,
     AdminApprovalModule,
     CredentialsModule,

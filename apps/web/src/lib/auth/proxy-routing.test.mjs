@@ -50,7 +50,10 @@ test("first-site setup requires authentication without matching neighboring rout
 });
 
 test("the auth-flow routes stay public so /invite is reachable unauthenticated", () => {
-  assert.deepEqual([...PUBLIC_AUTH_ROUTES], ["/login", "/signup", "/auth/callback", "/invite"]);
+  assert.deepEqual(
+    [...PUBLIC_AUTH_ROUTES],
+    ["/login", "/signup", "/auth/callback", "/invite", "/forgot-password", "/reset-password"],
+  );
   for (const route of PUBLIC_AUTH_ROUTES) {
     assert.equal(isProtectedPath(route), false, `${route} must remain public`);
   }
