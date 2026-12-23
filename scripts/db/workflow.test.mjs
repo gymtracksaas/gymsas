@@ -361,6 +361,26 @@ test('runtime catalog rejects role, grants, policy, RLS, Data API and integrity 
 });
 
 
+test('a reviewed rule is accepted as PostgreSQL reprints it after an upgrade, and no other text is', () => {
+  const rules = JSON.parse(readFileSync(new URL('./reprinted-rules.json', import.meta.url), 'utf8'));
+  const reprint = value => rules.find(({ reviewed }) => reviewed === value)?.reprinted ?? value;
+  const upgraded = change => ({
+    ...after,
+    businessCatalog: { ...canonicalCatalog.businessCatalog,
+      constraints: canonicalCatalog.businessCatalog.constraints.map(row => ({ ...row, definition: change(row.definition) })) },
+    adminCatalog: { ...after.adminCatalog,
+      constraints: after.adminCatalog.constraints.map(row => ({ ...row, definition: change(row.definition) })) },
+  });
+  const definitions = snapshot => [...snapshot.businessCatalog.constraints, ...snapshot.adminCatalog.constraints].map(row => row.definition);
+  const changed = definitions(upgraded(reprint)).filter((value, index) => value !== definitions(after)[index]);
+  assert.equal(changed.length, 4);
+  verifyFixtureSnapshot('after', upgraded(reprint));
+  for (const definition of changed) {
+    const weaker = value => reprint(value) === definition ? definition.replace(/'active'|120|150|255/, "'x'") : reprint(value);
+    assert.throws(() => verifyFixtureSnapshot('after', upgraded(weaker)), { code: 'ERR_ASSERTION' });
+  }
+});
+
 test('NULL policy qualifiers normalize without crashing yet stay rejected as drift', () => {
   // INSERT policies carry qual = NULL (their predicate lives in with_check),
   // which previously crashed policy.qual.replace(...). Normalization must keep

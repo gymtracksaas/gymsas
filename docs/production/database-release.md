@@ -66,7 +66,7 @@ The automated release runs [release-backup.mjs](../../scripts/db/release-backup.
 
 1. Checks that the PROD schema matches its reviewed version, then reads the roles, all schemas and the row counts from one read-only snapshot.
 2. Restores them into a disposable PostgreSQL 17 on the runner and compares every table. Tables in `app` and `private` must also have the same content. Only the hosted `supabase_vault` extension may be missing.
-3. Runs the waiting migrations on that copy through the production executor. No table may lose rows. The schema text is not compared here, because PostgreSQL prints some rules in another form after a restore (`IN` lists and `BETWEEN`).
+3. Runs the waiting migrations on that copy through the production executor. No table may lose rows. The schema must match its reviewed version before and after.
 4. Encrypts the dump, the roles and the table list with [age](https://github.com/FiloSottile/age), and stores them as a release in the private `OPS_REPOSITORY`.
 5. Downloads the stored file, compares it and decrypts it with a key that exists only during the job.
 
@@ -81,7 +81,13 @@ gh release download "$BACKUP_NAME" --repo "$OPS_REPOSITORY"
 age -d -i gymtrack-backup.key "$BACKUP_NAME.tar.age" | tar -x
 ```
 
-This gives `database.dump` for `pg_restore`, `roles.sql` and `contents.json` with the expected rows for each table. Restoring PROD is always a separate owner decision: see [Recover safely](#5-recover-safely). For the reason in step 3, the strict schema check refuses the next migration on a database restored this way. Review those differences first. Never skip the check.
+This gives `database.dump` for `pg_restore`, `roles.sql` and `contents.json` with the expected rows for each table. Restoring PROD is always a separate owner decision: see [Recover safely](#5-recover-safely).
+
+### After a PostgreSQL upgrade or a restore
+
+A Supabase upgrade and `pg_restore` rebuild the schema, and PostgreSQL then prints some rules in another form with the same meaning (`IN` lists and `BETWEEN`). The strict schema check compares text, so it accepts the exact pairs in [reprinted-rules.json](../../scripts/db/reprinted-rules.json) and nothing else.
+
+If the check refuses a database right after an upgrade, compare its rules with the reviewed catalog. Add a pair only when both texts mean the same. `release-backup.test.mjs` makes PostgreSQL reprint every pair, so a wrong pair fails CI. Never skip the check.
 
 ## 3. Keep credentials separate
 

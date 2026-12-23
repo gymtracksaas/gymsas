@@ -5,7 +5,7 @@ import { createRequire } from 'node:module';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
-import { applyCutoverPrefix, readAppliedHistory, verifyCutoverBoundary, verifyLivePreconditions } from './apply-cutover-prefix.mjs';
+import { applyCutoverPrefix, readAppliedHistory, verifyLivePreconditions } from './apply-cutover-prefix.mjs';
 import { registeredMigrationVersions } from './verify-state.mjs';
 
 const defaultBinaries = '/usr/lib/postgresql/17/bin';
@@ -124,16 +124,15 @@ const readCopy = async (copy) => {
   }
 };
 
-async function rehearse({ copy, directory, release, head, contents, readCandidate }) {
+async function rehearse({ copy, directory, release, head, contents, creatorContract, readCandidate }) {
   const versions = registeredMigrationVersions();
   await applyCutoverPrefix({
     environment: 'prod',
+    creatorContract,
     throughVersion: versions.at(-1),
     release: { ...release, from: head, projectRef: 'restored-copy' },
     receipt: join(directory, 'rehearsal.json'),
     openSql: copy.openSql,
-    verifyPreconditions: async () => {},
-    verifyBoundary: (options) => verifyCutoverBoundary({ ...options, verifyCatalog: async () => {} }),
     ...(readCandidate && { readCandidate }),
   });
   const after = await readCopy(copy);
@@ -185,7 +184,7 @@ export async function backUpProduction({
     const different = compareContents(contents, await readCopy(copy));
     if (different.length > 0) throw new Error(`The restored copy differs from production in: ${different.join(', ')}.`);
     const restoreSeconds = Math.round((now() - restoreStarted) / 1000);
-    const rehearsed = await rehearse({ copy, directory, release, head, contents, readCandidate });
+    const rehearsed = await rehearse({ copy, directory, release, head, contents, creatorContract, readCandidate });
     const { bundle, encrypted, identity } = await encrypt({ directory, recipient });
     const name = `backup-${release.tag}-${startedAt.toISOString().replace(/[-:]|\.\d+/g, '')}`;
     const stored = await store.upload({ name, content: readFileSync(encrypted) });
