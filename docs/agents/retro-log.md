@@ -12,11 +12,18 @@ Rolling ledger of recent non-trivial Gymtrack tasks used by the [workflow skill]
 
 ## Entries (newest first)
 
+### 2026-12-23 — Issue #628 (warn before leaving full-page forms with unsaved entries)
+- **Lane & model(s):** Standard — Grok Bot executor.
+- **Friction / mistake observed:** `announcements/editor.tsx` inputs had no `name` attributes and its radio buttons had no distinct `value` attributes, which would have made `enteredValues()` ignore every field. Also, `loading-boundaries.test.mjs` matches `<Link...prefetch={false}>` statically up to the first `>`, so placing arrow-function props before `prefetch={false}` tripped the static check.
+- **Root cause:** Controlled React forms do not require `name`/`value` for their own state, whereas the shared DOM-level `enteredValues()` comparison relies on named controls.
+- **Guardrail proposal:** None (one-off). Documented named-control and distinct radio/checkbox `value` requirements in `docs/UI-UX.md` and covered Annonces, Register & collect cash, and Create staff account in desktop + mobile E2E journeys.
+
 ### 2026-12-23 — Issue #623 (Clear staff creation and access-change feedback)
 - **Lane & model(s):** Standard — Grok Bot
 - **Friction / mistake observed:** A refused creation kept the typed name and email but reset the controlled role and site choices to the first option, which the old neutral message hid. A browser fixture rendered nothing until `process` was defined by a side-effect module imported before React.
 - **Root cause:** React 19 resets the form after an action, and controlled fields whose state does not change are not re-synced. Imports run before inline statements in the same module.
 - **Guardrail proposal:** None (one-off). The refused-creation browser test now asserts the role and sites stay selected.
+
 ### 2026-12-23 — Issue #622 (Fixed plan currency & return to plans list after creation)
 - **Lane & model(s):** Fast — Grok Bot
 - **Observed friction:** None
@@ -118,9 +125,3 @@ Rolling ledger of recent non-trivial Gymtrack tasks used by the [workflow skill]
 - **Friction / mistake observed:** 3 bare `current_setting('gymtrack.auth_user_id', true)` calls slipped into the new `dashboard_cash_*` `FOR SELECT` RLS policies even after `20261217140000` fixed InitPlan across older tables.
 - **Root cause:** The RLS InitPlan rule existed only as prose in docs/skills with no automated diff check on new SQL migrations.
 - **Guardrail status:** **Approved & shipped in MR !340 (`#226`)** — added `sqlMigrationGuardViolations` in [check-diff-standards.mjs](../../scripts/dev/check-diff-standards.mjs); opened forward-only follow-up `#227`.
-
-### 2026-12-19 — Branch `perf/214` (`4855686a`, `#214` / `#215`)
-- **Lane & model(s):** `Delusional Perf` — OpenCode multi-subagent (`I1`–`I4`, `R1`–`R4`)
-- **Friction / mistake observed:** Unbounded 8-subagent fan-out grew to 1,402 items / 58 runs, contended on the shared host heavy slot, and required manual interruption (`"ONCE THE IMPLIMENTATIO NAD VERIFICATION FINISH TELL ME / AND STOP"`).
-- **Root cause:** Subagents and heavy browser/DB captures ran without a hard solo default, explicit user quota approval, or a fast 500-row smoke check before full benchmarks.
-- **Guardrail status:** **Approved & shipped in MR !340 (`#226`)** — enforced solo-by-default with user confirmation before spawning threads, no blind local heavy runs, and 500-row benchmark smoke checks.

@@ -24,6 +24,7 @@ import { claimDashboardHistoryRefresh, resetDashboardDataChanges } from "@/lib/v
 import { createViewDataStore, type ViewDataScope } from "@/lib/view-data/view-data-store";
 
 import { staffRoleLabel } from "@/lib/ui/presentation";
+import { DiscardChangesDialog, UnsavedChangesProvider, useUnsavedChanges } from "@/components/unsaved-changes";
 import { DashboardFrame } from "./dashboard-frame";
 import {
   matchesWorkspaceSelection,
@@ -75,6 +76,7 @@ function SessionStaleGate({
   contentGeneration,
   access,
   onProtectedStateLost,
+  onLogout,
   children,
 }: {
   renderedRevision: string | null;
@@ -82,6 +84,7 @@ function SessionStaleGate({
   contentGeneration: number;
   access: Pick<WorkspaceProjection, "organizationId" | "accessFingerprint" | "sessionRevision"> | null;
   onProtectedStateLost: () => void;
+  onLogout: () => void;
   children: ReactNode;
 }) {
   const router = useRouter();
@@ -136,6 +139,7 @@ function SessionStaleGate({
       const form = event.target;
       if (!event.defaultPrevented && form instanceof HTMLFormElement && form.getAttribute("action") === "/logout") {
         leaving.current = true;
+        onLogout();
         closeAnnouncementRealtime();
         resetDashboardDataChanges();
       }
@@ -149,7 +153,7 @@ function SessionStaleGate({
       document.removeEventListener("submit", onSubmit);
       window.removeEventListener("pageshow", onPageShow);
     };
-  }, []);
+  }, [onLogout]);
 
   useEffect(() => {
     let pending: number | undefined;
@@ -373,6 +377,8 @@ export function DashboardShellProvider({ children }: { children: ReactNode }) {
   const [contentGeneration, setContentGeneration] = useState(0);
   const lastRenderedRevision = useRef<string | null | undefined>(undefined);
   const [viewData] = useState(createViewDataStore);
+  const pageUnsaved = useUnsavedChanges({ beforeUnload: true });
+  const bypassUnsaved = pageUnsaved.bypass;
   const viewDataFingerprint = projection?.accessFingerprint;
   const viewDataOrganization = projection?.organizationId;
   const viewDataRevision = projection?.sessionRevision ?? null;
@@ -380,10 +386,11 @@ export function DashboardShellProvider({ children }: { children: ReactNode }) {
     ? { sessionRevision: viewDataRevision, organizationId: viewDataOrganization.toLowerCase(), accessFingerprint: viewDataFingerprint }
     : null, [viewDataFingerprint, viewDataOrganization, viewDataRevision]);
   const resetProtectedState = useCallback(() => {
+    bypassUnsaved();
     viewData.reset();
     closeAnnouncementRealtime();
     resetDashboardDataChanges();
-  }, [viewData]);
+  }, [bypassUnsaved, viewData]);
   const resetViewData = useCallback(() => viewData.reset(), [viewData]);
   useLayoutEffect(() => {
     resetViewData();
@@ -425,10 +432,13 @@ export function DashboardShellProvider({ children }: { children: ReactNode }) {
     <WorkspaceContext.Provider value={contextValue}>
       <div className="min-h-screen bg-background text-foreground">
         <ViewDataProvider store={viewData} scope={viewDataScope}>
-          <SessionStaleGate renderedRevision={renderedRevision} registered={registered} contentGeneration={contentGeneration} access={projection} onProtectedStateLost={resetProtectedState}>
-            <div className="lg:flex">
-              <WorkspaceFrameScope projection={projection}>{children}</WorkspaceFrameScope>
-            </div>
+          <SessionStaleGate renderedRevision={renderedRevision} registered={registered} contentGeneration={contentGeneration} access={projection} onProtectedStateLost={resetProtectedState} onLogout={bypassUnsaved}>
+            <UnsavedChangesProvider guard={pageUnsaved}>
+              <div className="lg:flex">
+                <WorkspaceFrameScope projection={projection}>{children}</WorkspaceFrameScope>
+              </div>
+              <DiscardChangesDialog guard={pageUnsaved} />
+            </UnsavedChangesProvider>
           </SessionStaleGate>
         </ViewDataProvider>
       </div>
