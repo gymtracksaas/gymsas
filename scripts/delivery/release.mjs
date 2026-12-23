@@ -19,7 +19,8 @@ import {
   verifyVercelAlias,
 } from './prod-rollout.mjs';
 import { assertProductionSecretsPresent, assertPromotionBaselineStable } from './release-guards.mjs';
-import { runCommand, runJourneys } from './release-journeys.ts';
+import { runCommand, runJourneys } from './release-journeys.mts';
+import { formatReadiness, readReadiness } from './release-readiness.mjs';
 
 const repository = 'gymtracksaas/gymsas';
 const githubApi = 'https://api.github.com';
@@ -96,7 +97,13 @@ async function check(context) {
   state.previousRevision = web.revision;
   state.alreadyLive = web.revision === state.sha;
   context.output('live', String(state.alreadyLive));
-  return state.alreadyLive ? `${state.tag} is already live. Only the last checks and the record remain.` : `${state.tag} can start.`;
+  if (state.alreadyLive) return `${state.tag} is already live. Only the last checks and the record remain.`;
+  const readiness = await context.checkReadiness({ env, fetchImpl, run: context.run });
+  context.log(formatReadiness(readiness));
+  if (!readiness.ready) {
+    throw new Error(`Not ready: ${readiness.rows.filter(({ passed }) => !passed).map(({ name, detail }) => `${name}: ${detail}`).join(' ')}`);
+  }
+  return `${state.tag} can start. All ${readiness.rows.length} readiness checks passed.`;
 }
 
 async function build(context, app, args = []) {
@@ -323,6 +330,7 @@ const phases = { check, stage, backup, migrate, 'test-staged': testStaged, promo
 
 export async function runPhase(name, {
   env = process.env, run = runCommand, fetchImpl = fetch, sleep = delay, log = console.log, backUp = backUpProduction,
+  checkReadiness = readReadiness,
 } = {}) {
   if (name !== 'report' && !Object.hasOwn(phases, name)) {
     throw new Error(`Usage: release.mjs <${[...Object.keys(phases), 'report'].join('|')}>`);
@@ -341,7 +349,7 @@ export async function runPhase(name, {
   const output = (key, value) => {
     if (env.GITHUB_OUTPUT) appendFileSync(env.GITHUB_OUTPUT, `${key}=${value}\n`);
   };
-  const context = { env, run, fetchImpl, sleep, log, backUp, state, save, output, directory };
+  const context = { env, run, fetchImpl, sleep, log, backUp, checkReadiness, state, save, output, directory };
   if (name === 'report') return report(context);
   const step = { name, status: 'interrupted' };
   state.steps.push(step);

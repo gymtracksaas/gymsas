@@ -37,7 +37,7 @@ The `production` job of the [release workflow](../../.github/workflows/release.y
 
 | Step | What it does | If it fails |
 |---|---|---|
-| `check` | Every secret exists, main has not moved, auto-assign is OFF, the live web and API come from one commit | Nothing changed |
+| `check` | Main has not moved, then every [readiness check](#readiness-check) | Nothing changed |
 | `stage` | Builds API and web on Vercel without a domain, plus a test web build that calls the staged API | Nothing changed |
 | `backup` | [Backs up the database](database-release.md#automatic-backup), restores the copy, compares it and runs the waiting migrations on it | Nothing changed |
 | `migrate` | Applies [reviewed SQL](database-release.md#review-risky-sql), checks the runtime role and clock, then tests the version users still have on the new schema | Users keep the previous version. SQL stays |
@@ -55,6 +55,23 @@ The `production` job of the [release workflow](../../.github/workflows/release.y
 - **Why a third build:** the web build that goes live calls `api.gymtrack.space`, which still serves the previous API before the promotion. The test build is the same commit with `GYMTRACK_API_URL` set to the staged API. It never gets a domain.
 - Vercel turns auto-assign back ON when it promotes after a rollback. Each promotion and restore turns it OFF again.
 
+### Readiness check
+
+[release-readiness.mjs](../../scripts/delivery/release-readiness.mjs) is the first thing the approved job runs. It lists every problem at once, so one run shows all that is missing. It changes nothing: it reads, and it signs in with the two test accounts.
+
+| Check | Passes when |
+|---|---|
+| Vercel projects | Auto-assign is OFF, no deploy hook exists, the live web and API come from one commit |
+| Vercel settings, email settings | Every required variable name exists for production. Values are never read |
+| Vercel protection | Deployment addresses are closed to visitors and open with both secrets |
+| Live app | Web, API and database health answer `200` |
+| Database and migrations | TLS is verified, the schema matches its reviewed version, waiting migrations are known and all risky SQL is reviewed |
+| API database role and clock | The API connects with its limited role, and the database uses current Morocco time |
+| Test gym | [Both accounts](#browser-tests-in-a-release) sign in with exactly the expected access |
+| Alerts and backup store | The repository is private and readable, and the backup key is a public key |
+
+It does not send an email and cannot prove write access to the private repository. The `backup` step proves that access before any SQL. To run it by hand, put the same names as the [GitHub secrets](../ci-cd.md#github-production-environment-secrets) in a private env file: `node --env-file="$READINESS_ENV_FILE" scripts/delivery/release-readiness.mjs`.
+
 ### Browser tests in a release
 
 [tests/e2e/release](../../tests/e2e/release/journey.ts) holds one short test for each account. The pull request and the daily run execute the same files against the local test gym, so a changed screen fails there first.
@@ -64,7 +81,7 @@ The `production` job of the [release workflow](../../.github/workflows/release.y
 | Owner | Signs in, registers a member with a cash payment, finds the member, the membership and the payment again, signs out and loses access |
 | Staff | Signs in and reads members, cannot collect cash, cannot open the cash list |
 
-Both accounts belong to one synthetic PROD gym that no customer uses. It needs exactly one site, one paid plan and no required cash code. The staff account needs a custom role with only `members.read`, on that site. All checks of one release add about five members there. A failure names only the step. The page content and the browser output are never printed.
+Both accounts belong to one synthetic PROD gym that no customer uses. It needs exactly one site, exactly one active plan with a price, and no required cash code. The staff account needs a custom role on that site that can only read members, memberships and plans. All checks of one release add about five members there. A failure names only the step. The page content and the browser output are never printed.
 
 ## 2. Phase 0 — State-first reconciliation (mandatory before any write)
 

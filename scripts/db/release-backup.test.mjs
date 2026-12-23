@@ -5,6 +5,7 @@ import { createRequire } from 'node:module';
 import { join } from 'node:path';
 import test from 'node:test';
 
+import { readReadiness } from '../delivery/release-readiness.mjs';
 import { applyCutoverPrefix } from './apply-cutover-prefix.mjs';
 import { backUpProduction, compareContents, githubStore, restoredExceptVault, startCopy } from './release-backup.mjs';
 import { manifestVersions, readReleasedManifest } from './release-migrations.mjs';
@@ -82,10 +83,31 @@ test('a backup is restored, upgraded with the waiting migrations, encrypted and 
     await assert.rejects(backUpProduction({ ...options, store: memoryStore({ corrupt: true }) }), /stored backup differs/);
   });
 
+  const readDatabaseRows = async () => {
+    const { prod } = JSON.parse(readFileSync(new URL('../../docs/environments.json', import.meta.url), 'utf8'));
+    const { rows } = await readReadiness({
+      env: {
+        PROD_MIGRATION_DATABASE_URL: `postgresql://postgres.jxjdgoleefgdqlfpjsji:fixture@${prod.poolerHost}:5432/postgres`,
+        PROD_MIGRATION_CA_PEM_B64: 'fixture', PROD_RUNTIME_DATABASE_URL: 'fixture',
+      },
+      openSql: source.openSql, creatorContract: 'dev', fetchImpl: async () => new Response('', { status: 503 }), run: async () => ({ code: 0 }),
+    });
+    return rows.filter(({ name }) => /database/i.test(name));
+  };
+
+  await t.test('the readiness check reads the waiting migrations and the schema', async () => {
+    const rows = await readDatabaseRows();
+    assert.deepEqual(rows.map(({ passed }) => passed), [true, true]);
+    assert.match(rows[0].detail, new RegExp(`at ${head}, ${versions.length - versions.indexOf(head) - 1} migrations waiting`));
+  });
+
   await t.test('a schema that drifted from the reviewed one stops before anything is stored', async () => {
     const store = memoryStore();
     await admin.unsafe('ALTER TABLE app.organizations DISABLE ROW LEVEL SECURITY');
     await assert.rejects(backUpProduction({ ...options, store }), /does not match the recorded migration history/);
+    const rows = await readDatabaseRows();
+    assert.deepEqual(rows.map(({ passed }) => passed), [false, false]);
+    assert.match(rows[0].detail, /does not match the recorded migration history/);
     assert.equal(store.files.size, 0);
   });
 });

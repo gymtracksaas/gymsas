@@ -11,7 +11,7 @@ import { registeredMigrationVersions } from './verify-state.mjs';
 const defaultBinaries = '/usr/lib/postgresql/17/bin';
 const bootstrapUser = 'supabase_admin';
 const hostedOnlyExtension = 'supabase_vault';
-const recipientPattern = /^age1[0-9a-z]{58}$/;
+export const isBackupKey = (value) => /^age1[0-9a-z]{58}$/.test(value ?? '');
 
 function command(program, args, { env = {}, input } = {}) {
   return new Promise((done) => {
@@ -170,7 +170,7 @@ async function verifyStored({ store, stored, directory, bundle, encrypted, ident
 export async function backUpProduction({
   source, store, recipient, release, binaries = defaultBinaries, creatorContract = 'prod', readCandidate, now = () => new Date(),
 }) {
-  if (!recipientPattern.test(recipient ?? '')) throw new Error('BACKUP_PUBLIC_KEY must be one age public key (age1...).');
+  if (!isBackupKey(recipient)) throw new Error('BACKUP_PUBLIC_KEY must be one age public key (age1...).');
   await store.assertPrivate();
   const directory = mkdtempSync(join(tmpdir(), 'gymtrack-backup-'));
   const startedAt = now();
