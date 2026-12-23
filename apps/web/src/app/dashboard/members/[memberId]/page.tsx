@@ -3,7 +3,7 @@ import { Suspense } from "react";
 
 import { Card } from "@/components/ui/card";
 import { createCustomerApiRequester } from "@/lib/api/customer-api";
-import { canEditMemberSite, memberResponseValidator, memberEditHref, memberListHref, validUuid, type Member, type MemberListFilters } from "../contracts";
+import { canEditMemberSite, memberResponseValidator, memberEditHref, memberListHref, memberSiteName, validUuid, type Member, type MemberListFilters } from "../contracts";
 import { MemberFailure } from "../_components/member-state";
 import { WorkspaceRefusal, resolveRefusedWorkspace } from "../../_components/workspace-refusal";
 import { canReadMembers, pageRefusalMessage } from "../../_lib/page-access";
@@ -65,9 +65,10 @@ export default async function MemberDetailPage({ params, searchParams }: {
     <CheckoutWorkspace capabilities={checkoutCapabilities(organization)}>
     <section aria-labelledby="member-heading" className="flex flex-col gap-3">
       <div className="flex flex-wrap items-center gap-x-3.5 gap-y-2">
-        <h1 className="text-3xl font-semibold tracking-tight break-words sm:text-4xl" id="member-heading">
+        <h1 className="min-w-0 text-3xl font-semibold tracking-tight break-words sm:text-4xl" id="member-heading">
           {memberName}
         </h1>
+        {member.memberNumber ? <span className="text-base text-muted-foreground tabular-nums">{member.memberNumber}</span> : null}
         <span className="inline-flex items-center rounded-full border border-border bg-card px-2.5 py-1 text-xs font-semibold tracking-wide text-foreground uppercase">
           {member.status}
         </span>
@@ -83,7 +84,7 @@ export default async function MemberDetailPage({ params, searchParams }: {
         <Detail label="Last name" value={member.lastName} />
         <Detail label="Phone" value={member.phone ?? "Not provided"} />
         <Detail label="Email" value={member.email ?? "Not provided"} />
-        <Detail label="Site" value={site?.name ?? "Authorized historical site"} />
+        <Detail label="Site" value={memberSiteName(organization, member.siteId)} />
       </dl>
       {organization.status !== "active" ? <p className="rounded-lg border border-warning-border bg-warning/40 p-4 text-sm text-warning-foreground">This organization is read-only. You can view this member but cannot change it.</p> : null}
       <div className="flex flex-wrap gap-3">
@@ -114,7 +115,7 @@ export default async function MemberDetailPage({ params, searchParams }: {
                   membership={{
                     membershipId: membership.id,
                     name: memberName,
-                    memberNumber: null,
+                    memberNumber: member.memberNumber,
                     site: site?.name ?? "",
                   }}
                 />
@@ -128,5 +129,5 @@ export default async function MemberDetailPage({ params, searchParams }: {
 }
 
 function Detail({ label, value }: { label: string; value: string }) {
-  return <div><dt className="text-[11px] font-semibold tracking-[0.1em] text-muted-foreground uppercase">{label}</dt><dd className="mt-1 break-words text-sm text-foreground">{value}</dd></div>;
+  return <div className="min-w-0"><dt className="text-[11px] font-semibold tracking-[0.1em] text-muted-foreground uppercase">{label}</dt><dd className="mt-1 break-words text-sm text-foreground">{value}</dd></div>;
 }

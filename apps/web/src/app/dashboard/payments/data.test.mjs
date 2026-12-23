@@ -26,6 +26,7 @@ const presentationModules = new Map([
   ["next/link", "export default ({ children }) => children"],
   ["@/components/pagination", "export const Pagination = () => null"],
   ["@/components/ui/skeleton", "export const Skeleton = () => null"],
+  ["@/components/status", "export const StatusPill = ({ label }) => label"],
   ["@/components/ui/badge", "export const Badge = ({ children }) => children"],
   ["@/components/ui/select", "export const NativeSelect = ({ children }) => children"],
   ["@/components/ui/table", "export const Table = ({ children }) => children"],

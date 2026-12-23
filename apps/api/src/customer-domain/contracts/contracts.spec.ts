@@ -2,6 +2,8 @@ import { describe, expect, it } from 'vitest';
 import type { customers } from '../../database/schema/index.js';
 import type { Membership, MembershipPlan, Member, Page } from './resources.js';
 import { toMember } from './resources.js';
+import { formatMemberNumber } from './member-number.js';
+import { displayedMemberNumber } from '../validation/query.js';
 
 /**
  * Compile-time proof of the frozen list envelope.
@@ -17,7 +19,7 @@ const hasMoreIsRequired: HasHasMore = true;
 const totalIsAbsent: HasTotal = false;
 
 /**
- * Compile-time proof that the public Member type carries exactly the ten
+ * Compile-time proof that the public Member type carries exactly the eleven
  * published keys. `ExactKeys` is `true` only when `T` has no key outside `K`
  * and no key of `K` is missing from `T`.
  */
@@ -30,6 +32,7 @@ type PublicMemberKey =
   | 'id'
   | 'organizationId'
   | 'siteId'
+  | 'memberNumber'
   | 'firstName'
   | 'lastName'
   | 'phone'
@@ -111,7 +114,7 @@ describe('frozen list envelope', () => {
 });
 
 describe('member public projection', () => {
-  it('publishes exactly the ten public keys and drops unknown row properties', () => {
+  it('publishes exactly the eleven public keys and drops unknown row properties', () => {
     const member = toMember(rowWithInternalField);
     expect(Object.keys(member).sort()).toEqual([
       'createdAt',
@@ -119,6 +122,7 @@ describe('member public projection', () => {
       'firstName',
       'id',
       'lastName',
+      'memberNumber',
       'organizationId',
       'phone',
       'siteId',
@@ -127,6 +131,18 @@ describe('member public projection', () => {
     ]);
     expect(member).not.toHaveProperty('internalOnly');
     expect(memberKeysAreExact).toBe(true);
+  });
+
+  it.each([
+    [1n, 'GT-000001'],
+    [123456n, 'GT-123456'],
+    [1234567n, 'GT-1234567'],
+    [9223372036854775807n, 'GT-9223372036854775807'],
+  ])('publishes member number %s in the displayed form that search accepts', (memberNumber, displayed) => {
+    const member = toMember({ ...memberRow, memberNumber });
+    expect(member.memberNumber).toBe(displayed);
+    expect(displayedMemberNumber(member.memberNumber)).toBe(memberNumber);
+    expect(formatMemberNumber(member.memberNumber)).toBe(displayed);
   });
 
   it('keeps nullable contacts null and converts timestamps to ISO strings', () => {
@@ -154,6 +170,7 @@ describe('member public projection', () => {
       'firstName',
       'id',
       'lastName',
+      'memberNumber',
       'organizationId',
       'phone',
       'siteId',

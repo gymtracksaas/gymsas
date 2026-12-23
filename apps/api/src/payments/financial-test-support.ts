@@ -482,7 +482,7 @@ export function financialHarness(fixture: FinancialFixture): FinancialHarness {
             const plan = fixture.plans?.find(item => item.id === membership.membershipPlanId);
             const period = fixture.periods.find(item => item.period.membershipId === membership.id)?.period;
             const payment = fixture.payments.find(item => item.payment.membershipPeriodId === period?.id)?.payment;
-            return { membership, member, memberNumber: member?.memberNumber, site, plan, period, payment };
+            return { membership, member, site, plan, period, payment };
           });
         }
         return rows;

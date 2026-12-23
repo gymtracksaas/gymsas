@@ -47,6 +47,8 @@ An Owner can submit `rolePreset: "cashier"` in place of `customRoleId` to `POST 
 
 Member search accepts an exact displayed member number, case-insensitively, alongside the existing name and phone prefix search. The organization and site scope still applies.
 
+Every member response (list, detail, create, update and registration) carries `memberNumber` in the same `GT-000123` form as receipts and Échéances. `contracts/member-number.ts` owns this form. The value comes from the member row already read, so it adds no statement.
+
 ## Admin application review queue
 
 `GET /admin/applications` sets `Cache-Control: private, no-store` on successful responses and errors raised after its authentication guard. The legacy list route did not set this header. The authentication guard runs before the route header is set, so its denials have no route-level cache header. The existing application detail and reject routes do not set this header; their guards and error responses are unchanged.

@@ -365,7 +365,7 @@ describe('Member HTTP API through real restricted-role PostgreSQL', () => {
     expect(ownerIds).toContain(id(51));
     expect(ownerIds).not.toContain(id(52));
     expect(Object.keys(owner.body.items[0]).sort()).toEqual([
-      'createdAt', 'email', 'firstName', 'id', 'lastName', 'organizationId',
+      'createdAt', 'email', 'firstName', 'id', 'lastName', 'memberNumber', 'organizationId',
       'phone', 'siteId', 'status', 'updatedAt',
     ]);
 
@@ -378,7 +378,7 @@ describe('Member HTTP API through real restricted-role PostgreSQL', () => {
   it('returns the same generic 404 for foreign-site, foreign-organization, and missing detail IDs', async () => {
     const detail = await api().get('/members/' + id(50)).expect(200);
     expect(Object.keys(detail.body).sort()).toEqual([
-      'createdAt', 'email', 'firstName', 'id', 'lastName', 'organizationId',
+      'createdAt', 'email', 'firstName', 'id', 'lastName', 'memberNumber', 'organizationId',
       'phone', 'siteId', 'status', 'updatedAt',
     ]);
     const foreignSite = await api('manager', id(1)).get('/members/' + id(51)).expect(404);
@@ -450,7 +450,9 @@ describe('Member HTTP API through real restricted-role PostgreSQL', () => {
     };
     const visible = memberNumber(id(50));
     const response = await api().get('/members').query({ q: '  ' + visible.toLowerCase() + '  ' }).expect(200);
-    expect(response.body.items.map((member: { id: string }) => member.id)).toEqual([id(50)]);
+    expect(response.body.items.map((member: { id: string; memberNumber: string }) => [member.id, member.memberNumber]))
+      .toEqual([[id(50), visible]]);
+    expect((await api().get('/members/' + id(50)).expect(200)).body.memberNumber).toBe(visible);
     expect((await api().get('/members').query({ q: 'GT-9999999999999999999' }).expect(200)).body.items).toEqual([]);
     expect((await api().get('/members').query({ q: visible, status: 'inactive' }).expect(200)).body.items).toEqual([]);
     expect((await api('manager').get('/members').query({ q: memberNumber(id(51)) }).expect(200)).body.items).toEqual([]);
@@ -496,10 +498,11 @@ describe('Member HTTP API through real restricted-role PostgreSQL', () => {
       phone: '+212612345678', email: 'Member@example.test', status: 'active',
     });
     expect(Object.keys(first.body).sort()).toEqual([
-      'createdAt', 'email', 'firstName', 'id', 'lastName', 'organizationId',
+      'createdAt', 'email', 'firstName', 'id', 'lastName', 'memberNumber', 'organizationId',
       'phone', 'siteId', 'status', 'updatedAt',
     ]);
     expect(typeof first.body.createdAt).toBe('string');
+    expect(first.body.memberNumber).toMatch(/^GT-\d{6,}$/);
     const second = await api().post('/members').send({
       siteId: id(20), firstName: '  Same  ', lastName: ' Member ', phone: '0612345678',
       email: ' Member@Example.TEST ',
@@ -576,9 +579,10 @@ describe('Member HTTP API through real restricted-role PostgreSQL', () => {
     expect(updated.body.email).toBeNull();
     expect(updated.body.status).toBe('inactive');
     expect(Object.keys(updated.body).sort()).toEqual([
-      'createdAt', 'email', 'firstName', 'id', 'lastName', 'organizationId',
+      'createdAt', 'email', 'firstName', 'id', 'lastName', 'memberNumber', 'organizationId',
       'phone', 'siteId', 'status', 'updatedAt',
     ]);
+    expect(updated.body.memberNumber).toBe(before.body.memberNumber);
     expect(updated.body.createdAt).toBe(before.body.createdAt);
     expect(Date.parse(updated.body.updatedAt)).toBeGreaterThan(Date.parse('2020-01-01T00:00:00Z'));
     const ownerUpdate = await api().patch('/members/' + id(50)).send({ lastName: 'Owner Updated' }).expect(200);

@@ -6,6 +6,7 @@ import Link from "next/link";
 
 import { EmptyState } from "@/components/empty-state";
 import { PageHeader } from "@/components/page-header";
+import { StatusPill } from "@/components/status";
 import { Card } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
@@ -21,8 +22,9 @@ import { canRegisterAndCollect } from "../deadlines/contracts";
 import { checkoutCapabilities } from "../deadlines/checkout-capabilities";
 import { CheckoutWorkspace } from "../deadlines/checkout-workspace";
 import { CodeButton } from "../deadlines/checkout-triggers";
-import { canCreateMember, canFilterBySite, memberDetailHref, memberListHref, memberPageResponseValidator, validUuid, type MemberListFilters, type MemberPage } from "./contracts";
+import { canCreateMember, canFilterBySite, memberDetailHref, memberListHref, memberPageResponseValidator, memberSiteName, validUuid, type MemberListFilters, type MemberPage } from "./contracts";
 import { REGISTER_COLLECT_LABEL } from "./register-contract";
+import type { MeContextOrganization } from "@/lib/api/me-context";
 import { selectedOrganization } from "@/app/dashboard/_lib/selected-organization";
 
 export const dynamic = "force-dynamic";
@@ -184,13 +186,14 @@ export default async function MembersPage({ searchParams }: { searchParams: Prom
         </LiveFilterForm>
       </Card>
 
-      <MemberRows page={result.data} organizationId={organizationId} canCreate={canCreate} filters={filters} offset={offset} />
+      <MemberRows page={result.data} organization={organization} canCreate={canCreate} filters={filters} offset={offset} />
       </CheckoutWorkspace>
     </MembersWorkspace>
   );
 }
 
-function MemberRows({ page, organizationId, canCreate, filters, offset }: { page: MemberPage; organizationId: string; canCreate: boolean; filters: MemberListFilters; offset: number }) {
+function MemberRows({ page, organization, canCreate, filters, offset }: { page: MemberPage; organization: MeContextOrganization; canCreate: boolean; filters: MemberListFilters; offset: number }) {
+  const organizationId = organization.id;
   const last = page.items.at(-1);
   const next = last && page.hasMore && offset <= MAX_OFFSET - LIMIT
     ? `${memberListHref(organizationId, { ...filters, offset: String(offset + LIMIT) })}&afterId=${encodeURIComponent(last.id)}`
@@ -215,24 +218,38 @@ function MemberRows({ page, organizationId, canCreate, filters, offset }: { page
         <ul className="divide-y divide-border">
           {page.items.map((member) => (
             <li
-              className="flex flex-wrap items-center justify-between gap-3 px-5 py-4"
+              className="flex flex-wrap items-center justify-between gap-x-4 gap-y-3 px-5 py-4"
               key={member.id}
             >
               <div className="min-w-0">
-                <p className="font-medium break-words">
-                  {member.firstName} {member.lastName}
+                <p className="break-words">
+                  <span className="font-medium">
+                    {member.firstName} {member.lastName}
+                  </span>
+                  {member.memberNumber ? (
+                    <>
+                      {" "}
+                      <span className="text-sm whitespace-nowrap text-muted-foreground tabular-nums">{member.memberNumber}</span>
+                    </>
+                  ) : null}
                 </p>
                 <p className="mt-1 text-sm break-words text-muted-foreground">
-                  {member.email ?? member.phone ?? "No contact details"} · {member.status}
+                  {member.phone ?? "No phone"} · {memberSiteName(organization, member.siteId)}
                 </p>
               </div>
-              <Link
-                className={workspaceLinkClass}
-                href={memberDetailHref(member.id, organizationId, profileFilters)}
-                prefetch={false}
-              >
-                View member
-              </Link>
+              <div className="flex items-center gap-4">
+                <StatusPill
+                  label={member.status === "active" ? "Active" : "Inactive"}
+                  tone={member.status === "active" ? "positive" : "neutral"}
+                />
+                <Link
+                  className={workspaceLinkClass}
+                  href={memberDetailHref(member.id, organizationId, profileFilters)}
+                  prefetch={false}
+                >
+                  View member
+                </Link>
+              </div>
             </li>
           ))}
         </ul>
