@@ -582,7 +582,8 @@ function operatorCommand(cluster, extra = '') {
   return spawnSync(process.execPath, ['--input-type=module', '-e', `
     import { createRequire } from 'node:module';
     import { main, applyCutoverPrefix } from './scripts/db/apply-cutover-prefix.mjs';
-    const postgres = createRequire(new URL('./apps/api/package.json', import.meta.url))('postgres');
+    const driver = createRequire(new URL('./apps/api/package.json', import.meta.url))('postgres');
+    const postgres = driver.default ?? driver;
     await main({ argv: ['node', 'apply', 'dev', '${boundary}'], authorize() {}, verifyTarget() {},
       execute: options => applyCutoverPrefix({ ...options,
         openSql: () => postgres({ host: '127.0.0.1', port: ${cluster.port}, database: 'postgres', user: 'postgres', onnotice() {} }),
