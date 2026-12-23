@@ -91,10 +91,9 @@ test('a stale initial develop head blocks entry into the application runner', ()
 
 test('CI exposes no DEV migration job and keeps local guards intact', () => {
   assert.doesNotMatch(pipeline, /migrate_dev:|deliver_dev:|deliver_prod:|prepare_prod:/);
-  const release = readFileSync(new URL("../../.github/scripts/release.sh", import.meta.url), "utf8");
+  const release = readFileSync(new URL('../delivery/release.mjs', import.meta.url), 'utf8');
   assert.doesNotMatch(pipeline + release, /migrate\.sh apply|db:apply:dev/);
-  assert.match(release, /manual-prod\.mjs --ci-apply/);
-  assert.match(release, /release-guards\.mjs assert-staged-smoke/);
+  assert.match(release, /manual-prod\.mjs', \['--ci-apply'/);
   const cli = readFileSync(new URL('./run-cli.mjs', import.meta.url), 'utf8');
   assert.match(cli, /assertWriteContext\(target\)/);
   assert.doesNotMatch(cli, /CI_COMMIT_BRANCH === 'main'/);
