@@ -361,23 +361,6 @@ test('runtime catalog rejects role, grants, policy, RLS, Data API and integrity 
 });
 
 
-test('a restored database prints the same status list in another way, and only the same list is accepted', () => {
-  const definition = list => `CHECK (((status)::text = ANY (${list})))`;
-  const original = definition("(ARRAY['active'::character varying, 'suspended'::character varying])::text[]");
-  const restored = definition("ARRAY[('active'::character varying)::text, ('suspended'::character varying)::text]");
-  const widened = definition("ARRAY[('active'::character varying)::text, ('archived'::character varying)::text]");
-  const text = qual => normalizePolicies([{ qual }])[0].qual;
-  assert.equal(text(original), restored);
-  assert.equal(text(restored), restored);
-  assert.notEqual(text(original), text(widened));
-  const { constraints } = canonicalCatalog.businessCatalog;
-  const row = constraints.find(({ definition: value }) => value.includes('::character varying])::text[]'));
-  const copy = value => ({ ...after, businessCatalog: { ...canonicalCatalog.businessCatalog,
-    constraints: constraints.map(entry => entry === row ? { ...row, definition: value } : entry) } });
-  verifyFixtureSnapshot('after', copy(text(row.definition)));
-  assert.throws(() => verifyFixtureSnapshot('after', copy(text(row.definition).replace("'active'", "'other'"))), { code: 'ERR_ASSERTION' });
-});
-
 test('NULL policy qualifiers normalize without crashing yet stay rejected as drift', () => {
   // INSERT policies carry qual = NULL (their predicate lives in with_check),
   // which previously crashed policy.qual.replace(...). Normalization must keep

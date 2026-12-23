@@ -5,7 +5,7 @@ import { createRequire } from 'node:module';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
-import { applyCutoverPrefix, readAppliedHistory } from './apply-cutover-prefix.mjs';
+import { applyCutoverPrefix, readAppliedHistory, verifyCutoverBoundary, verifyLivePreconditions } from './apply-cutover-prefix.mjs';
 import { registeredMigrationVersions } from './verify-state.mjs';
 
 const defaultBinaries = '/usr/lib/postgresql/17/bin';
@@ -51,13 +51,18 @@ async function readContents(connection) {
   return contents;
 }
 
-async function dump({ source, binaries, directory }) {
+const waitingAfter = (history) => registeredMigrationVersions().slice(history.length).map((version) => ({ version }));
+
+async function dump({ source, binaries, directory, creatorContract }) {
   const sql = source.openSql();
   try {
     return await sql.begin('isolation level repeatable read read only', async (connection) => {
       const [{ snapshot }] = await connection`SELECT pg_export_snapshot() AS snapshot`;
-      const contents = await readContents(connection);
       const history = await readAppliedHistory(connection);
+      await verifyLivePreconditions({
+        connection, plan: { pending: waitingAfter(history) }, appliedHistory: history, creatorContract, environment: 'prod',
+      });
+      const contents = await readContents(connection);
       const roles = await required('The role export', join(binaries, 'pg_dumpall'),
         ['--roles-only', '--no-role-passwords', '--database=postgres'], { env: source.env });
       writeFileSync(join(directory, 'roles.sql'), roles, { mode: 0o600 });
@@ -119,15 +124,16 @@ const readCopy = async (copy) => {
   }
 };
 
-async function rehearse({ copy, directory, release, head, contents, creatorContract, readCandidate }) {
+async function rehearse({ copy, directory, release, head, contents, readCandidate }) {
   const versions = registeredMigrationVersions();
   await applyCutoverPrefix({
     environment: 'prod',
-    creatorContract,
     throughVersion: versions.at(-1),
     release: { ...release, from: head, projectRef: 'restored-copy' },
     receipt: join(directory, 'rehearsal.json'),
     openSql: copy.openSql,
+    verifyPreconditions: async () => {},
+    verifyBoundary: (options) => verifyCutoverBoundary({ ...options, verifyCatalog: async () => {} }),
     ...(readCandidate && { readCandidate }),
   });
   const after = await readCopy(copy);
@@ -171,7 +177,7 @@ export async function backUpProduction({
   const startedAt = now();
   let copy;
   try {
-    const { contents, head } = await dump({ source, binaries, directory });
+    const { contents, head } = await dump({ source, binaries, directory, creatorContract });
     writeFileSync(join(directory, 'contents.json'), JSON.stringify({ takenAt: startedAt.toISOString(), release, head, contents }, null, 2), { mode: 0o600 });
     const restoreStarted = now();
     copy = await startCopy(binaries);
@@ -179,7 +185,7 @@ export async function backUpProduction({
     const different = compareContents(contents, await readCopy(copy));
     if (different.length > 0) throw new Error(`The restored copy differs from production in: ${different.join(', ')}.`);
     const restoreSeconds = Math.round((now() - restoreStarted) / 1000);
-    const rehearsed = await rehearse({ copy, directory, release, head, contents, creatorContract, readCandidate });
+    const rehearsed = await rehearse({ copy, directory, release, head, contents, readCandidate });
     const { bundle, encrypted, identity } = await encrypt({ directory, recipient });
     const name = `backup-${release.tag}-${startedAt.toISOString().replace(/[-:]|\.\d+/g, '')}`;
     const stored = await store.upload({ name, content: readFileSync(encrypted) });

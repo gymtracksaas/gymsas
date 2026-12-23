@@ -64,9 +64,9 @@ The automatic production job refuses a pending migration that drops an object, t
 
 The automated release runs [release-backup.mjs](../../scripts/db/release-backup.mjs) before any SQL. Each part must pass, or no migration runs:
 
-1. Reads the roles, all schemas and the row counts of PROD from one read-only snapshot.
+1. Checks that the PROD schema matches its reviewed version, then reads the roles, all schemas and the row counts from one read-only snapshot.
 2. Restores them into a disposable PostgreSQL 17 on the runner and compares every table. Tables in `app` and `private` must also have the same content. Only the hosted `supabase_vault` extension may be missing.
-3. Runs the waiting migrations on that copy through the production executor. No table may lose rows.
+3. Runs the waiting migrations on that copy through the production executor. No table may lose rows. The schema text is not compared here, because PostgreSQL prints some rules in another form after a restore (`IN` lists and `BETWEEN`).
 4. Encrypts the dump, the roles and the table list with [age](https://github.com/FiloSottile/age), and stores them as a release in the private `OPS_REPOSITORY`.
 5. Downloads the stored file, compares it and decrypts it with a key that exists only during the job.
 
@@ -81,7 +81,7 @@ gh release download "$BACKUP_NAME" --repo "$OPS_REPOSITORY"
 age -d -i gymtrack-backup.key "$BACKUP_NAME.tar.age" | tar -x
 ```
 
-This gives `database.dump` for `pg_restore`, `roles.sql` and `contents.json` with the expected rows for each table. Restoring PROD is always a separate owner decision: see [Recover safely](#5-recover-safely).
+This gives `database.dump` for `pg_restore`, `roles.sql` and `contents.json` with the expected rows for each table. Restoring PROD is always a separate owner decision: see [Recover safely](#5-recover-safely). For the reason in step 3, the strict schema check refuses the next migration on a database restored this way. Review those differences first. Never skip the check.
 
 ## 3. Keep credentials separate
 
