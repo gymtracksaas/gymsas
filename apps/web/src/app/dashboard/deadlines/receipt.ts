@@ -129,6 +129,7 @@ export type ReceiptLocale = "fr" | "en";
 export const receiptLabels = {
   fr: {
     title: "Reçu d’encaissement",
+    freeTitle: "Reçu d’inscription",
     member: "Membre",
     site: "Site",
     plan: "Formule",
@@ -143,10 +144,12 @@ export const receiptLabels = {
     copied: "Reçu copié.",
     copyFailed: "Copie impossible. Sélectionnez le texte du reçu.",
     recorded: "Encaissé le",
+    recordedFree: "Enregistré le",
     exempt: "Exonéré",
   },
   en: {
     title: "Cash receipt",
+    freeTitle: "Free plan receipt",
     member: "Member",
     site: "Site",
     plan: "Plan",
@@ -161,6 +164,7 @@ export const receiptLabels = {
     copied: "Receipt copied.",
     copyFailed: "Copy failed. Select the receipt text instead.",
     recorded: "Collected on",
+    recordedFree: "Recorded on",
     exempt: "Exempt",
   },
 } as const;
@@ -176,16 +180,18 @@ export function receiptText(receipt: ReceiptSummary, locale: ReceiptLocale, time
   const plan = `${receipt.plan.name} · ${receipt.plan.durationMonths} ${locale === "fr" ? "mois" : "month(s)"}`;
   const period = `${formatSiteDate(receipt.startDate)} – ${formatSiteDate(receipt.endDate)}`;
   const recorded = formatSiteDateTime(receipt.recordedAt, timeZone, locale === "fr" ? "fr-MA" : "en-GB");
+  const title = receipt.exempt ? copy.freeTitle : copy.title;
+  const recordedLabel = receipt.exempt ? copy.recordedFree : copy.recorded;
   const reference = receipt.paymentId
     ? `${copy.receipt} ${receipt.paymentId}`
-    : `${copy.exempt} · ${copy.cash}`;
+    : `${copy.exempt} · ${receipt.exempt ? copy.free : copy.cash}`;
   return [
-    `${copy.title} — ${receipt.site.name}`,
+    `${title} — ${receipt.site.name}`,
     `${copy.member} : ${member}`,
     `${copy.plan} : ${plan}`,
     `${copy.period} : ${period}`,
     `${copy.nextPayment} : ${formatSiteDate(receipt.nextPaymentDate)}`,
     `${copy.amount} : ${receiptAmountLine(receipt, locale)}`,
-    `${reference} · ${copy.recorded} ${recorded}`,
+    `${reference} · ${recordedLabel} ${recorded}`,
   ].join("\n");
 }

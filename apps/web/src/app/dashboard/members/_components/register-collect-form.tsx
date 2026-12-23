@@ -18,8 +18,8 @@ import { CodeButton } from "../../deadlines/checkout-triggers";
 import { useCheckoutWorkspace } from "../../deadlines/checkout-workspace";
 import { MOROCCO_TIME_ZONE } from "@/lib/format";
 import { membershipWindow, siteToday } from "../../deadlines/receipt";
-import { ReceiptSummaryCard } from "../../deadlines/receipt-summary";
 import type { ReceiptSummary } from "../../deadlines/receipt";
+import { formatRegisteredMemberLabel, RegistrationReceiptDialog } from "./registration-receipt-dialog";
 
 const LABEL = "block text-sm font-medium text-foreground";
 const HINT = "mt-1 text-sm text-muted-foreground";
@@ -33,6 +33,7 @@ const subscribeHydration = () => () => {};
 export function RegisterCollectForm({
   attemptScope,
   organizationId,
+  listHref,
   sites,
   plans,
   cashPinRequired,
@@ -44,6 +45,7 @@ export function RegisterCollectForm({
 }: {
   attemptScope: string;
   organizationId: string;
+  listHref: string;
   sites: RegisterSite[];
   plans: RegisterPlan[];
   cashPinRequired: boolean;
@@ -58,6 +60,8 @@ export function RegisterCollectForm({
   const [acknowledgementFailed, setAcknowledgementFailed] = useState(false);
   const inFlight = useRef(false);
   const submittedKey = useRef<string | null>(null);
+  const viewReceiptRef = useRef<HTMLButtonElement>(null);
+  const restartingRef = useRef(false);
   const hydrated = useSyncExternalStore(subscribeHydration, () => true, () => false);
   const recoveryKey = useMemo(() => {
     if (!hydrated) return undefined;
@@ -172,6 +176,18 @@ export function RegisterCollectForm({
   const done = Boolean(receipt);
   const unresolved = !done && Boolean(state.outcomeUnknown);
   const memberId = receipt?.member.id;
+
+  const [openedForReceipt, setOpenedForReceipt] = useState<ReceiptSummary | null>(null);
+  const [receiptOpen, setReceiptOpen] = useState(false);
+  if (receipt && openedForReceipt !== receipt) {
+    setOpenedForReceipt(receipt);
+    setReceiptOpen(true);
+  }
+
+  useEffect(() => {
+    if (anotherStatus === "failed" || anotherStatus === "denied") restartingRef.current = false;
+  }, [anotherStatus]);
+
   useEffect(() => {
     if (restarted) document.getElementById(sites.length === 1 ? "register-firstName" : "register-site")?.focus();
   }, [restarted, sites.length]);
@@ -189,6 +205,12 @@ export function RegisterCollectForm({
     }
     setAcknowledgementFailed(true);
     return false;
+  }
+
+  function handleRegisterAnother() {
+    if (!acknowledgeReceipt()) return;
+    restartingRef.current = true;
+    onRegisterAnother();
   }
 
   function checkPreviousRegistration() {
@@ -234,43 +256,17 @@ export function RegisterCollectForm({
     startTransition(() => formAction(data));
   };
 
-  return (
-    <form
-      method="post"
-      onSubmit={submit}
-      aria-busy={pending || retryPending || lookupPending}
-      className="space-y-5"
-    >
-      <input name="organizationId" type="hidden" value={organizationId} />
-      <input name="idempotencyKey" type="hidden" value={hydrated && recovery.ready ? attemptKey : ""} />
-      {recovering && !done ? (
-        <p className="rounded-lg border border-warning-border bg-warning/50 px-4 py-3 text-sm text-warning-foreground" role="status">
-          A previous registration still needs confirmation. Re-enter the same details and enter your cash code again to recover that attempt. Do not collect cash again.
-        </p>
-      ) : null}
-      {(storageFault || (recovery.ready && recovery.key === undefined)) && !done ? (
-        <p className="rounded-lg border border-danger-border bg-danger/50 px-4 py-3 text-sm text-danger-foreground" role="alert">
-          Registration is paused because this browser cannot protect your retry. Reload with session storage enabled. If a collection was already submitted, check the member record before collecting again.
-        </p>
-      ) : null}
-      {unresolved ? (
-        <p aria-live="polite" className="rounded-lg border border-warning-border bg-warning/50 px-4 py-3 text-sm text-warning-foreground" role="status">
-          {state.message}
-        </p>
-      ) : null}
-      {!done && recovering ? (
-        <div className="space-y-2">
-          <Button disabled={pending || retryPending || lookupPending} onClick={checkPreviousRegistration} type="button">
-            {lookupPending ? "Checking…" : "Check previous registration"}
-          </Button>
-          {lookupResult?.status === "unconfirmed" ? <p role="status">No receipt is confirmed yet. Do not collect cash again while this attempt is unconfirmed.</p> : null}
-          {lookupResult?.status === "unavailable" ? <p role="alert">The receipt could not be checked. Nothing was cleared. Try again.</p> : null}
-        </div>
-      ) : null}
-      {receipt ? <ReceiptSummaryCard className="w-full" locale="en" receipt={receipt} timeZone={sites.find(site => site.id === receipt.site.id)?.timezone ?? MOROCCO_TIME_ZONE} /> : null}
-      {done && memberId ? (
+  if (done && receipt) {
+    const memberLabel = formatRegisteredMemberLabel(receipt);
+    const timeZone = sites.find((site) => site.id === receipt.site.id)?.timezone ?? MOROCCO_TIME_ZONE;
+    const registerAnotherButton = (
+      <Button disabled={anotherStatus === "loading"} onClick={handleRegisterAnother} size="operational" type="button" variant="outline">
+        {anotherStatus === "loading" ? "Preparing…" : "Register another member"}
+      </Button>
+    );
+    const memberRecordLink = memberId ? (
+      <Button asChild size="operational" variant="outline">
         <Link
-          className="inline-flex min-h-11 items-center text-sm font-semibold text-primary transition-colors hover:text-success-foreground focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-background focus-visible:outline-none"
           href={memberDetailHref(memberId, organizationId)}
           onClick={(event) => {
             if (event.button !== 0 || event.metaKey || event.ctrlKey || event.altKey || event.shiftKey) return;
@@ -280,18 +276,86 @@ export function RegisterCollectForm({
         >
           Open the member record
         </Link>
+      </Button>
+    ) : null;
+    const confirmationAlerts = (anotherStatus === "failed" || anotherStatus === "denied" || acknowledgementFailed) ? (
+      <>
+        {anotherStatus === "failed" ? <p className="text-sm text-danger-foreground" role="alert">The plan options could not be refreshed. Try again.</p> : null}
+        {anotherStatus === "denied" ? <p className="text-sm text-danger-foreground" role="alert">Your access no longer allows registration. Reload the page.</p> : null}
+        {acknowledgementFailed ? <p className="text-sm text-danger-foreground" role="alert">The receipt is confirmed, but the local retry could not be cleared. Try again.</p> : null}
+      </>
+    ) : null;
+
+    return (
+      <>
+        <section aria-label="Registration confirmed" className="space-y-4">
+          <p className="text-base font-semibold text-foreground break-words" role="status">
+            Member registered: {memberLabel}
+          </p>
+          <div className="flex flex-col gap-2 sm:flex-row sm:flex-wrap sm:items-center">
+            <Button onClick={() => setReceiptOpen(true)} ref={viewReceiptRef} size="operational" type="button">
+              View receipt
+            </Button>
+            {registerAnotherButton}
+            {memberRecordLink}
+          </div>
+          {confirmationAlerts ? <div className="space-y-2">{confirmationAlerts}</div> : null}
+        </section>
+
+        <RegistrationReceiptDialog
+          actions={(
+            <>
+              {registerAnotherButton}
+              {memberRecordLink}
+            </>
+          )}
+          alerts={confirmationAlerts}
+          onOpenChange={setReceiptOpen}
+          onReturnFocus={() => {
+            if (!restartingRef.current) viewReceiptRef.current?.focus();
+          }}
+          open={receiptOpen}
+          receipt={receipt}
+          timeZone={timeZone}
+        />
+      </>
+    );
+  }
+
+  return (
+    <form
+      method="post"
+      onSubmit={submit}
+      aria-busy={pending || retryPending || lookupPending}
+      className="space-y-5"
+    >
+      <input name="organizationId" type="hidden" value={organizationId} />
+      <input name="idempotencyKey" type="hidden" value={hydrated && recovery.ready ? attemptKey : ""} />
+      {recovering ? (
+        <p className="rounded-lg border border-warning-border bg-warning/50 px-4 py-3 text-sm text-warning-foreground" role="status">
+          A previous registration still needs confirmation. Re-enter the same details and enter your cash code again to recover that attempt. Do not collect cash again.
+        </p>
       ) : null}
-      {done ? (
+      {storageFault || (recovery.ready && recovery.key === undefined) ? (
+        <p className="rounded-lg border border-danger-border bg-danger/50 px-4 py-3 text-sm text-danger-foreground" role="alert">
+          Registration is paused because this browser cannot protect your retry. Reload with session storage enabled. If a collection was already submitted, check the member record before collecting again.
+        </p>
+      ) : null}
+      {unresolved ? (
+        <p aria-live="polite" className="rounded-lg border border-warning-border bg-warning/50 px-4 py-3 text-sm text-warning-foreground" role="status">
+          {state.message}
+        </p>
+      ) : null}
+      {recovering ? (
         <div className="space-y-2">
-          <Button disabled={anotherStatus === "loading"} onClick={() => { if (acknowledgeReceipt()) onRegisterAnother(); }} type="button" variant="outline">
-            {anotherStatus === "loading" ? "Preparing…" : "Register another member"}
+          <Button disabled={pending || retryPending || lookupPending} onClick={checkPreviousRegistration} size="operational" type="button">
+            {lookupPending ? "Checking…" : "Check previous registration"}
           </Button>
-          {anotherStatus === "failed" ? <p role="alert">The plan options could not be refreshed. Try again.</p> : null}
-          {anotherStatus === "denied" ? <p role="alert">Your access no longer allows registration. Reload the page.</p> : null}
+          {lookupResult?.status === "unconfirmed" ? <p role="status">No receipt is confirmed yet. Do not collect cash again while this attempt is unconfirmed.</p> : null}
+          {lookupResult?.status === "unavailable" ? <p role="alert">The receipt could not be checked. Nothing was cleared. Try again.</p> : null}
         </div>
       ) : null}
-      {acknowledgementFailed ? <p role="alert">The receipt is confirmed, but the local retry could not be cleared. Try again.</p> : null}
-      <fieldset className="space-y-5 disabled:opacity-70" disabled={pending || lookupPending || unresolved || done}>
+      <fieldset className="space-y-5 disabled:opacity-70" disabled={pending || lookupPending || unresolved}>
         <div>
           <label className={LABEL} htmlFor="register-site">Site</label>
           <NativeSelect className={`mt-1.5 ${operationalFieldClass}`} id="register-site" name="siteId" onChange={updateSite} required value={siteId}>
@@ -348,14 +412,12 @@ export function RegisterCollectForm({
             <input aria-describedby="register-pin-hint" autoComplete="off" className={`mt-1.5 ${operationalFieldClass}`} id="register-pin" inputMode="numeric" maxLength={4} minLength={4} name="pin" pattern="[0-9]{4}" ref={pinRef} required type="password" />
           </div>
         ) : null}
-        {state.message && !done && !unresolved && !setupResolved ? (
+        {state.message && !unresolved && !setupResolved ? (
           <p aria-live="polite" className="rounded-lg border border-danger-border bg-danger/50 px-4 py-3 text-sm text-danger-foreground" role="alert">{state.message}</p>
         ) : null}
-        {!done && (
-          <Button variant="unstyled" className={FORM_SUBMIT_CLASS} disabled={!hydrated || !storageReady || pending || lookupPending || unresolved} type="submit">
-            {pending ? "Saving…" : recovering ? "Recover previous registration" : free ? "Confirm Free Membership" : "Confirm Cash Received"}
-          </Button>
-        )}
+        <Button variant="unstyled" className={FORM_SUBMIT_CLASS} disabled={!hydrated || !storageReady || pending || lookupPending || unresolved} type="submit">
+          {pending ? "Saving…" : recovering ? "Recover previous registration" : free ? "Confirm Free Membership" : "Confirm Cash Received"}
+        </Button>
       </fieldset>
       {unresolved && attempt ? (
         <div className="flex flex-wrap gap-3">
@@ -373,6 +435,15 @@ export function RegisterCollectForm({
           </Link>
         </div>
       ) : null}
+      <div>
+        <Link
+          className="inline-flex min-h-11 items-center text-sm font-semibold text-primary transition-colors hover:text-success-foreground focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-background focus-visible:outline-none"
+          href={listHref}
+          prefetch={false}
+        >
+          Cancel
+        </Link>
+      </div>
     </form>
   );
 }

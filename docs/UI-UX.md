@@ -23,7 +23,10 @@ The Platform Admin organization detail offers **Créer un compte propriétaire**
   Intercepted forms show a dialog skeleton only after 300 ms of pending
   content. The same dialog stays mounted as pending content is replaced by the
   form, preserving its backdrop and focus. Escape cancels the form even before
-  the dialog appears. Ordinary navigation uses page loading.
+  the dialog appears. Ordinary navigation uses page loading. Confirmed member registration receipts
+  (including recovery via **Check previous registration**) open immediately in
+  the shared Dialog, replacing the submitted form and Cancel link with a short
+  confirmation and **View receipt** trigger that receives focus when closed.
 - Use AsyncCombobox for searchable options. Keep permissions, endpoint queries,
   result validation and option labels in the feature that owns the data.
 - Use 32px controls in dense rows, 40px controls for standard forms and 44px
