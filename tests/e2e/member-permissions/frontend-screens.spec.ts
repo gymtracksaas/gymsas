@@ -599,3 +599,12 @@ test("intercepted member edit keeps the record, restores focus and falls back to
     expect(
       acceptance.harness.queryRows(`SELECT first_name FROM app.customers WHERE id = '${memberId}'`),
       "saving the intercepted edit persists",
+    ).toEqual([{ first_name: `Saved${stamp}` }]);
+
+    await page.goto(dashboard(`/dashboard/members/${memberId}/edit`));
+    await expect(page.getByRole("heading", { level: 1, name: "Edit member", exact: true })).toBeVisible();
+    await expect(page.getByRole("dialog")).toHaveCount(0);
+  } finally {
+    acceptance.harness.adminSql(`DELETE FROM app.customers WHERE id = '${memberId}';`);
+  }
+});

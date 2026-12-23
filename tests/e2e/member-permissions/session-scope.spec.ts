@@ -299,3 +299,263 @@ test.describe("session scope isolation", () => {
           "the members workspace still renders",
         ).toBeVisible();
         await expect(
+          page.getByText(
+            "No site access is available in the current context for member creation. Existing members can still be viewed when authorized.",
+          ),
+          "zero sites explain the missing creation control",
+        ).toBeVisible();
+        await expect(
+          page.getByRole("button", { name: "Add member", exact: true }),
+          "no create button is offered without a site",
+        ).toHaveCount(0);
+        await expect(
+          page.getByRole("link", { name: "Add member" }),
+          "no create link is offered without a site",
+        ).toHaveCount(0);
+        await expect(
+          page.getByText("Members are unavailable"),
+          "the no-site state is not a workspace denial",
+        ).toHaveCount(0);
+      });
+      await test.step("plan list and detail reads stay organization-wide", async () => {
+        await page.goto(plansUrl(organization.id));
+        await expect(
+          page.getByRole("heading", { name: "Membership plans" }),
+          "the plans workspace still renders",
+        ).toBeVisible();
+        await expect(
+          page.getByText("Your role does not include permission to view membership plans."),
+          "plan reads are not denied for zero sites",
+        ).toHaveCount(0);
+        const planRow = page.getByRole("listitem").filter({ hasText: planName });
+        const viewPlan = planRow.getByRole("link", { name: "View plan" });
+        await expect(
+          viewPlan,
+          "the distinct organization plan appears with a readable detail link",
+        ).toHaveAttribute(
+          "href",
+          `/dashboard/plans/${planId}?organization=${organization.id}`,
+        );
+        await expect(
+          page.getByRole("link", { name: "Add plan" }),
+          "a manager receives no Owner plan creation control",
+        ).toHaveCount(0);
+        await viewPlan.click();
+        await expect(
+          page.getByRole("heading", { name: planName, exact: true }),
+          "the selected plan detail loads",
+        ).toBeVisible();
+        await expect(page.getByText("137.25 MAD", { exact: true }), "the plan price is readable").toBeVisible();
+        await expect(page.getByText("3 months", { exact: true }), "the plan duration is readable").toBeVisible();
+        await expect(page.getByText("Active", { exact: true }), "the plan status is readable").toBeVisible();
+        await expect(page.getByText("No description", { exact: true }), "the plan description state is readable").toBeVisible();
+        await expect(
+          page.getByRole("link", { name: "Edit plan" }),
+          "a manager receives no Owner plan edit control",
+        ).toHaveCount(0);
+      });
+    } finally {
+      acceptance.harness.adminSql(
+        `DELETE FROM app.membership_plans WHERE id = '${planId}' AND organization_id = '${organization.id}';`,
+      );
+    }
+  });
+
+  test("a suspended manager sees assigned history without site filters or writes", async ({
+    acceptance,
+    page,
+  }) => {
+    const { id: organizationId } = JOURNEY_ORGANIZATIONS.primary;
+    const assignedSite = JOURNEY_SITES.primary.id;
+    const otherSite = JOURNEY_SITES.secondary.id;
+    const assignedMember = randomUUID();
+    const otherMember = randomUUID();
+    const plan = randomUUID();
+    try {
+      acceptance.harness.adminSql(`
+        BEGIN;
+        INSERT INTO app.customers (id, organization_id, site_id, first_name, last_name, status)
+          VALUES ('${assignedMember}', '${organizationId}', '${assignedSite}', 'Assigned', 'History', 'active'),
+                 ('${otherMember}', '${organizationId}', '${otherSite}', 'Unassigned', 'History', 'active');
+        INSERT INTO app.membership_plans (id, organization_id, name, duration_months, price)
+          VALUES ('${plan}', '${organizationId}', 'Historical Plan', 1, 200.00);
+        INSERT INTO app.memberships
+          (organization_id, site_id, customer_id, membership_plan_id, start_date, end_date, status)
+          VALUES ('${organizationId}', '${assignedSite}', '${assignedMember}', '${plan}', '2025-01-01', '2025-02-01', 'active'),
+                 ('${organizationId}', '${otherSite}', '${otherMember}', '${plan}', '2025-01-01', '2025-02-01', 'active');
+        UPDATE app.organizations SET status = 'suspended' WHERE id = '${organizationId}';
+        COMMIT;
+      `);
+      await signIn(page, JOURNEY_FIXTURES.manager);
+
+      await page.goto(membersUrl(organizationId));
+      await expect(page.getByText("Assigned History", { exact: true })).toBeVisible();
+      await expect(page.getByText("Unassigned History", { exact: true })).toHaveCount(0);
+      await expect(page.locator("select[name=siteId]")).toHaveCount(0);
+      await expect(addMemberControl(page)).toHaveCount(0);
+
+      await page.goto(`${LOCAL_WEB_URL}/dashboard/memberships?organization=${organizationId}`);
+      await expect(page.getByText("Assigned History", { exact: true })).toBeVisible();
+      await expect(page.getByText("Unassigned History", { exact: true })).toHaveCount(0);
+      await expect(page.locator("select[name=siteId]")).toHaveCount(0);
+      await expect(page.getByRole("link", { name: "Add membership", exact: true })).toHaveCount(0);
+
+      await page.goto(editMemberUrl(assignedMember, organizationId));
+      await expect(page.getByText("Member is read-only")).toBeVisible();
+    } finally {
+      acceptance.harness.adminSql(`
+        BEGIN;
+        UPDATE app.organizations SET status = 'active' WHERE id = '${organizationId}';
+        DELETE FROM app.memberships WHERE membership_plan_id = '${plan}';
+        DELETE FROM app.membership_plans WHERE id = '${plan}';
+        DELETE FROM app.customers WHERE id IN ('${assignedMember}', '${otherMember}');
+        COMMIT;
+      `);
+    }
+  });
+
+  test("a suspended owner reads history without write controls", async ({
+    acceptance,
+    page,
+  }) => {
+    const suspended = JOURNEY_ORGANIZATIONS.suspended;
+    const members = acceptance.harness.queryRows(
+      `SELECT id, first_name, last_name FROM app.customers WHERE organization_id = '${suspended.id}'`,
+    );
+    expect(members.length, "the suspended organization keeps readable history").toBeGreaterThanOrEqual(1);
+    const firstMember = members[0];
+    if (firstMember === undefined) {
+      throw new Error("Expected at least one suspended member row");
+    }
+    const memberId = requiredText(firstMember, "id");
+    const memberName = `${requiredText(firstMember, "first_name")} ${requiredText(firstMember, "last_name")}`;
+    await signIn(page, JOURNEY_FIXTURES.suspendedOwner);
+    await test.step("the historical member stays readable without edits", async () => {
+      await page.goto(memberUrl(memberId, suspended.id));
+      await expect(
+        page.getByRole("heading", { name: memberName }),
+        "the suspended record remains visible",
+      ).toBeVisible();
+      await expect(
+        page.getByText("This organization is read-only. You can view this member but cannot change it."),
+        "the suspended detail names its read-only state",
+      ).toBeVisible();
+      await expect(
+        page.getByRole("link", { name: "Edit member" }),
+        "the suspended detail offers no edit control",
+      ).toHaveCount(0);
+    });
+    await test.step("direct edit navigation stays read-only", async () => {
+      await page.goto(editMemberUrl(memberId, suspended.id));
+      await expect(
+        page.getByText("Member is read-only"),
+        "direct edit navigation names its read-only state",
+      ).toBeVisible();
+      await expect(
+        page.getByText("Your current organization or site access does not allow editing this member."),
+        "the direct edit states the reason",
+      ).toBeVisible();
+      await expect(
+        page.getByRole("button", { name: "Save member" }),
+        "the read-only edit offers no save control",
+      ).toHaveCount(0);
+    });
+    await test.step("lists offer no write controls in the suspended organization", async () => {
+      await page.goto(membersUrl(suspended.id));
+      await expect(
+        page.getByText("This organization is read-only. You can still view members allowed by your current access."),
+        "the suspended list names its read-only state",
+      ).toBeVisible();
+      await expect(
+        page.getByRole("button", { name: "Add member", exact: true }),
+        "the suspended list offers no creation control",
+      ).toHaveCount(0);
+      await page.goto(plansUrl(suspended.id));
+      await expect(
+        page.getByText("This organization is read-only. You can view plans allowed by your current access."),
+        "the suspended plans list names its read-only state",
+      ).toBeVisible();
+      await expect(
+        page.getByRole("link", { name: "Add plan" }),
+        "the suspended plans list offers no creation control",
+      ).toHaveCount(0);
+    });
+  });
+
+  test("a site access revoked while the edit form is open denies the next write", async ({
+    acceptance,
+    page,
+  }) => {
+    const stamp = randomUUID();
+    const firstName = `Stale${stamp}`;
+    const changedName = `Revoked${stamp}`;
+    const manager = JOURNEY_FIXTURES.manager;
+    let memberId = "";
+    let before: Array<Record<string, unknown>> = [];
+    const rows = acceptance.harness.queryRows(
+      `SELECT id, organization_id, site_id FROM app.site_assignments WHERE staff_membership_id = '${manager.staffMembershipId}' AND revoked_at IS NULL`,
+    );
+    expect(rows.length, "the manager starts with a site assignment").toBeGreaterThanOrEqual(1);
+    const firstRow = rows[0];
+    if (firstRow === undefined) {
+      throw new Error("Expected at least one site assignment row");
+    }
+    const organizationId = requiredText(firstRow, "organization_id");
+    const siteId = requiredText(firstRow, "site_id");
+    const restoreValues = rows
+      .map(
+        (row) =>
+          `('${requiredText(row, "id")}', '${requiredText(row, "organization_id")}', '${manager.staffMembershipId}', '${requiredText(row, "site_id")}')`,
+      )
+      .join(", ");
+    try {
+      await signIn(page, manager);
+      await test.step("open the edit form with an unsaved change", async () => {
+        await createMemberAtSite(page, organizationId, siteId, firstName);
+        memberId = memberIdFromDetailUrl(page.url());
+        before = acceptance.harness.queryRows(
+          `SELECT * FROM app.customers WHERE id = '${memberId}' AND organization_id = '${organizationId}'`,
+        );
+        expect(before, "the editable row exists before site revocation").toHaveLength(1);
+        await page.goto(editMemberUrl(memberId, organizationId));
+        await expect(
+          page.getByRole("button", { name: "Save member" }),
+          "the edit form is writable before revocation",
+        ).toBeVisible();
+        await page.getByLabel("First name", { exact: true }).fill(changedName);
+      });
+      acceptance.harness.adminSql(
+        `DELETE FROM app.site_assignments WHERE staff_membership_id = '${manager.staffMembershipId}' AND revoked_at IS NULL;`,
+      );
+      await test.step("the next dispatched write is denied live", async () => {
+        await page.getByRole("button", { name: "Save member" }).click();
+        await expect(
+          page.getByRole("main").getByRole("alert"),
+          "the live site check denies the dispatched write",
+        ).toHaveText("This member is unavailable in the selected organization.", { timeout: 30_000 });
+        await expect(
+          page.getByRole("button", { name: "Save member" }),
+          "the denied form stays open for recovery",
+        ).toBeVisible();
+      });
+      await test.step("a reload denies too and the stored row is unchanged", async () => {
+        await page.reload();
+        await expect(
+          page.getByText("This member is unavailable in the selected organization."),
+          "the reload repeats the denial instead of the form",
+        ).toBeVisible();
+        const stored = acceptance.harness.queryRows(
+          `SELECT * FROM app.customers WHERE id = '${memberId}' AND organization_id = '${organizationId}'`,
+        );
+        expect(stored, "the denied write preserves every stored member field").toEqual(before);
+      });
+    } finally {
+      acceptance.harness.adminSql(
+        `INSERT INTO app.site_assignments(id, organization_id, staff_membership_id, site_id) VALUES ${restoreValues} ON CONFLICT (id) DO NOTHING;`,
+      );
+      acceptance.harness.adminSql(
+        `DELETE FROM app.customers WHERE organization_id = '${organizationId}' AND first_name IN ('${firstName}', '${changedName}');`,
+      );
+    }
+  });
+});
