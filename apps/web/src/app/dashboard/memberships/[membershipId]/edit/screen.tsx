@@ -3,16 +3,17 @@ import { FormCancelLink, FormDialogBody } from "@/app/dashboard/_components/dash
 
 import { ActionLink } from "@/components/actions";
 import { Card } from "@/components/ui/card";
+import { UnsavedChangesScope } from "@/components/unsaved-changes";
 import { createCustomerApiRequester } from "@/lib/api/customer-api";
 import { WorkspaceShell } from "../../../_components/workspace-shell";
+import { WorkspaceRefusal, resolveRefusedWorkspace } from "../../../_components/workspace-refusal";
 import { MembershipFailure } from "../../_components/membership-state";
 import { MembershipForm } from "../../_components/membership-form";
 import { updateMembershipAction } from "../../actions";
-import { canChangeMembershipPlan, canUpdateMembershipAtSite, membershipPlanOptions, validatePlan, validatePlanPage, validUuid, type Page, type Plan } from "../../contracts";
+import { canChangeMembershipPlan, canUpdateMembershipAtSite, membershipFailureMessage, membershipPlanOptions, validatePlan, validatePlanPage, validUuid, type Page, type Plan } from "../../contracts";
 import { validateMembershipRead } from "../../validity";
 import { MembershipValidityView } from "../../_components/membership-validity";
 import { selectedOrganization } from "@/app/dashboard/_lib/selected-organization";
-import { membershipRefusalMessage } from "../../refusal-message";
 import { searchText } from "../../navigation";
 
 const LIMIT = 100;
@@ -31,7 +32,13 @@ export async function EditMembershipScreen({ params, searchParams, inDialog = fa
 
   const membershipResult = await request({ path: `/memberships/${membershipId}`, organizationId, validateResponse: validateMembershipRead });
   if (!membershipResult.ok) {
-    return <MembershipFailure failure={membershipResult.failure} message={await membershipRefusalMessage(membershipResult.failure, organizationId, "update", {}, request)} />;
+    if (membershipResult.failure === "forbidden") {
+      const refused = await resolveRefusedWorkspace(organizationId, request, membershipResult);
+      if (refused) {
+        return <WorkspaceRefusal organization={refused.organization} workspace={refused.workspace} page="memberships" title="Memberships unavailable" message={membershipFailureMessage("forbidden", { organization: refused.organization, capability: "update" })} inDialog={inDialog} />;
+      }
+    }
+    return <MembershipFailure failure={membershipResult.failure} code={membershipResult.code} />;
   }
   if (membershipResult.data.id.toLowerCase() !== membershipId.toLowerCase()) return <MembershipFailure failure="contract-error" />;
   const membership = membershipResult.data;
@@ -102,18 +109,20 @@ export async function EditMembershipScreen({ params, searchParams, inDialog = fa
     <Card className="max-w-2xl gap-4 rounded-2xl p-5">
       <MembershipValidityView membership={membership} />
     </Card>
-    <Card className="max-w-2xl gap-4 rounded-2xl p-5 sm:p-7">
-      <MembershipForm action={updateMembershipAction} organizationId={membershipResult.organizationId} membership={membership} agreementLocked={agreementLocked} plans={plans.map((plan) => ({ id: plan.id, name: plan.name, price: plan.price, currency: plan.currency, isActive: plan.isActive }))} />
-    </Card>
-    {agreementLocked ? null : <Card className="max-w-2xl rounded-2xl p-5">
-      <LiveFilterForm refreshCurrentPage={!inDialog} className="grid gap-3 sm:grid-cols-[1fr_auto] sm:items-end">
-        <input name="organization" type="hidden" value={membershipResult.organizationId} />
-        <label className="text-sm font-medium text-foreground" htmlFor="planQ">Find another plan<input className="mt-1.5 w-full rounded-lg border border-border bg-background px-3 py-2.5 text-base text-foreground focus:border-primary focus:outline-none focus-visible:ring-2 focus-visible:ring-ring sm:text-sm" defaultValue={planQ} id="planQ" maxLength={100} name="planQ" /></label>
-      </LiveFilterForm>
-    </Card>}
-    {morePlans ? <p className="text-sm text-muted-foreground">More than 100 plans match. Search to find additional plans.</p> : null}
-    <div>
-      <FormCancelLink className="inline-flex min-h-11 items-center text-sm font-semibold text-primary transition-colors hover:text-success-foreground focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-background focus-visible:outline-none" href={membershipHref}>Cancel</FormCancelLink>
-    </div>
+    <UnsavedChangesScope>
+      <Card className="max-w-2xl gap-4 rounded-2xl p-5 sm:p-7">
+        <MembershipForm action={updateMembershipAction} organizationId={membershipResult.organizationId} membership={membership} agreementLocked={agreementLocked} plans={plans.map((plan) => ({ id: plan.id, name: plan.name, price: plan.price, currency: plan.currency, isActive: plan.isActive }))} />
+      </Card>
+      {agreementLocked ? null : <Card className="max-w-2xl rounded-2xl p-5">
+        <LiveFilterForm refreshCurrentPage={!inDialog} className="grid gap-3 sm:grid-cols-[1fr_auto] sm:items-end">
+          <input name="organization" type="hidden" value={membershipResult.organizationId} />
+          <label className="text-sm font-medium text-foreground" htmlFor="planQ">Find another plan<input className="mt-1.5 w-full rounded-lg border border-border bg-background px-3 py-2.5 text-base text-foreground focus:border-primary focus:outline-none focus-visible:ring-2 focus-visible:ring-ring sm:text-sm" defaultValue={planQ} id="planQ" maxLength={100} name="planQ" /></label>
+        </LiveFilterForm>
+      </Card>}
+      {morePlans ? <p className="text-sm text-muted-foreground">More than 100 plans match. Search to find additional plans.</p> : null}
+      <div>
+        <FormCancelLink className="inline-flex min-h-11 items-center text-sm font-semibold text-primary transition-colors hover:text-success-foreground focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-background focus-visible:outline-none" href={membershipHref}>Cancel</FormCancelLink>
+      </div>
+    </UnsavedChangesScope>
   </FormWorkspace>;
 }

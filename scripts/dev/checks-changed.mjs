@@ -92,8 +92,8 @@ const scriptCompanionTests = {
   'scripts/db/manual-dev.mjs': ['scripts/db/manual-dev.test.mjs', 'scripts/db/manual-receipt.test.mjs'],
   'scripts/db/manual-prod.mjs': ['scripts/db/manual-prod.test.mjs', 'scripts/db/manual-receipt.test.mjs', 'scripts/db/cutover-apply.test.mjs'],
   'scripts/delivery/release-guards.mjs': ['scripts/delivery/release-guards.test.mjs', 'scripts/tests/production-release-guard.test.mjs'],
-  'scripts/delivery/prod-rollout.mjs': ['scripts/delivery/prod-rollout.test.mjs'],
-  '.github/scripts/release.sh': ['scripts/delivery/release-guards.test.mjs', 'scripts/tests/production-release-guard.test.mjs', 'scripts/db/workflow.test.mjs'],
+  'scripts/delivery/prod-rollout.mjs': ['scripts/delivery/prod-rollout.test.mjs', 'scripts/delivery/release.test.mjs'],
+  'scripts/delivery/release.mjs': ['scripts/delivery/release.test.mjs', 'scripts/db/workflow.test.mjs'],
 
   'scripts/db/catalog-guard.mjs': ['scripts/db/catalog-guard.test.mjs', 'scripts/db/catalog-selection.test.mjs'],
   'scripts/db/catalog-version.mjs': ['scripts/db/catalog-guard.test.mjs', 'scripts/db/catalog-selection.test.mjs'],
@@ -120,7 +120,8 @@ const scriptCompanionTests = {
   'scripts/db/run-cli.mjs': ['scripts/db/redact.test.mjs', 'scripts/db/workflow.test.mjs'],
   'scripts/db/sql-statements.mjs': ['scripts/db/cutover-apply.test.mjs'],
   'scripts/db/local-catalog-generation.mjs': ['scripts/db/catalog-selection.test.mjs'],
-  'scripts/db/verify-api-runtime.mjs': ['scripts/db/catalog-selection.test.mjs'],
+  'scripts/db/verify-api-runtime.mjs': ['scripts/db/catalog-selection.test.mjs', 'scripts/db/morocco-clock.test.mjs'],
+  'scripts/db/morocco-clock.json': ['scripts/db/morocco-clock.test.mjs'],
   'scripts/dev/run-vitest-files.mjs': ['scripts/dev/checks-changed.test.mjs'],
   'scripts/qa/pnpm-path.mjs': ['scripts/dev/checks-changed.test.mjs'],
 };
@@ -402,7 +403,7 @@ export async function main(argv) {
     console.log('No checks executed.');
     return 0;
   }
-  if (!/^v24\.18\./.test(process.version)) throw new Error('Use the Node 24.18.x toolchain declared in package.json');
+  if (!/^v24\.24\./.test(process.version)) throw new Error('Use the Node 24.24.x toolchain declared in package.json');
   const outputRoot = resolve(root, '.cache/focused-checks');
   mkdirSync(outputRoot, { recursive: true, mode: 0o700 });
   const output = mkdtempSync(resolve(outputRoot, 'run-'));

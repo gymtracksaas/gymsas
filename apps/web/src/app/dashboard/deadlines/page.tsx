@@ -24,12 +24,11 @@ import { checkoutCapabilities } from "./checkout-capabilities";
 import { CheckoutWorkspace } from "./checkout-workspace";
 import { CodeButton, RowActions } from "./checkout-triggers";
 import { ReminderButtons } from "./reminder-buttons";
-import { canCollectCash, canReadCashReceipts, canRenewWithCollect, paymentLabels, PLAN_UNKNOWN_LABEL, views } from "./contracts";
+import { canCollectCash, canReadCashReceipts, canRenewWithCollect, deadlineDateLabels, paymentLabels, PLAN_UNKNOWN_LABEL, views } from "./contracts";
 import { DEADLINE_PAGE_SIZE, DEADLINES_PATH, deadlineExportHref, deadlineFilters, deadlinesHref, listDeadlines, type DeadlineSearch } from "./data";
 
 export const dynamic = "force-dynamic";
 
-const columns = ["Nom complet", "Matricule", "Site", "Formule", "Échéance", "Règlement", "Rappel"];
 
 export default async function DeadlinesPage({ searchParams }: { searchParams: Promise<DeadlineSearch> }) {
   const params = await searchParams;
@@ -114,6 +113,7 @@ function Unavailable({ denied = false }: { denied?: boolean }) {
 
 function DeadlineRows({ result, organizationId, filters, offset, canOperate, reminderKind }: { result: Extract<Awaited<ReturnType<typeof listDeadlines>>, { ok: true }>; organizationId: string; filters: NonNullable<ReturnType<typeof deadlineFilters>>; offset: number; canOperate: boolean; reminderKind: "expired" | "overdue" | "expiring" }) {
     const { data } = result;
+  const columns = ["Nom complet", "Matricule", "Site", "Formule", deadlineDateLabels[filters.view], "Règlement", "Rappel"];
   return <>
       {data.items.length ? (
         <Card className="gap-0 overflow-x-auto rounded-2xl p-0">

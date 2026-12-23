@@ -555,8 +555,10 @@ describe('dashboard cash projection read', () => {
     organizationStatus: 'active',
     permissions: new Set(),
   };
+  const viewerId = '77777777-7777-4777-8777-777777777777';
   const customSummaryScope: CustomerScope = {
     organizationId,
+    authUserId: viewerId,
     role: 'custom',
     siteIds: [siteId],
     organizationStatus: 'active',
@@ -570,7 +572,11 @@ describe('dashboard cash projection read', () => {
       siteId,
       siteName: 'Atlas One',
       authUserId: collectorId,
+      displayName: 'Salma Collector',
       email: 'collector@atlas.test',
+      role: 'manager',
+      deactivated: false,
+      collectorFound: true,
       todayCount: '2',
       todayNet: '3500',
       todayReversedCount: '1',
@@ -664,6 +670,14 @@ describe('dashboard cash projection read', () => {
       week: { count: 2, netAmountMinor: '3500', reversedCount: 1, reversedAmountMinor: '500' },
       month: { count: 2, netAmountMinor: '3500', reversedCount: 1, reversedAmountMinor: '500' },
       sites: [{ siteId, siteName: 'Atlas One' }],
+      collectors: [{
+        kind: 'staff',
+        collectorId,
+        displayName: 'Salma Collector',
+        email: 'collector@atlas.test',
+        role: 'manager',
+        deactivated: false,
+      }],
       assistants: [{ authUserId: collectorId, email: 'collector@atlas.test' }],
     });
     const projectionSql = statements[1]?.sql ?? '';
@@ -915,6 +929,7 @@ describe('dashboard cash projection read', () => {
       week: zeroBucket(),
       month: zeroBucket(),
       sites: [],
+      collectors: [],
       assistants: [],
     });
   });
@@ -937,7 +952,82 @@ describe('dashboard cash projection read', () => {
     expect(operations).toEqual(['staff_admin_scope_bind', 'payments_summary_rows']);
     expect(events).toEqual(['bind', 'rearm', 'legacy']);
     expect(statements.map((statement) => statement.kind)).toEqual(['bind', 'legacy']);
-    expect(result).toMatchObject({ currency: 'MAD', sites: [], assistants: [] });
+    expect(result).toMatchObject({ currency: 'MAD', sites: [], collectors: [], assistants: [] });
+  });
+
+  it('returns privacy-preserving viewer/others breakdown with exact keys and empty assistants for staff', async () => {
+    const colleagueA = '88888888-8888-4888-8888-888888888888';
+    const colleagueB = '99999999-9999-4999-8999-999999999999';
+    const { tx, statements } = projectionHarness({
+      projection: [
+        projectionRow({ authUserId: viewerId, todayCount: '1', todayNet: '120000', todayReversedCount: '0', todayReversedAmount: '0', weekCount: '1', weekNet: '120000', weekReversedCount: '0', weekReversedAmount: '0', monthCount: '1', monthNet: '120000', monthReversedCount: '0', monthReversedAmount: '0' }),
+        projectionRow({ authUserId: colleagueA, todayCount: '1', todayNet: '100000', todayReversedCount: '0', todayReversedAmount: '0', weekCount: '1', weekNet: '100000', weekReversedCount: '0', weekReversedAmount: '0', monthCount: '1', monthNet: '100000', monthReversedCount: '0', monthReversedAmount: '0' }),
+        projectionRow({ authUserId: colleagueB, todayCount: '1', todayNet: '60000', todayReversedCount: '0', todayReversedAmount: '0', weekCount: '1', weekNet: '60000', weekReversedCount: '0', weekReversedAmount: '0', monthCount: '1', monthNet: '60000', monthReversedCount: '0', monthReversedAmount: '0' }),
+      ],
+    });
+    const { service } = readService(customFixture(['payments.summary.read'], [siteId]), summaryRollout);
+
+    const result = await service.readDashboardCashSummary(tx, customSummaryScope);
+
+    expect(statements[0]?.sql).not.toContain('staff_memberships');
+    expect(result.assistants).toEqual([]);
+    expect(result.today.netAmountMinor).toBe('280000');
+    expect(result.collectors).toEqual([
+      {
+        kind: 'viewer',
+        today: { count: 1, netAmountMinor: '120000', reversedCount: 0, reversedAmountMinor: '0' },
+        week: { count: 1, netAmountMinor: '120000', reversedCount: 0, reversedAmountMinor: '0' },
+        month: { count: 1, netAmountMinor: '120000', reversedCount: 0, reversedAmountMinor: '0' },
+      },
+      {
+        kind: 'others',
+        today: { count: 2, netAmountMinor: '160000', reversedCount: 0, reversedAmountMinor: '0' },
+        week: { count: 2, netAmountMinor: '160000', reversedCount: 0, reversedAmountMinor: '0' },
+        month: { count: 2, netAmountMinor: '160000', reversedCount: 0, reversedAmountMinor: '0' },
+      },
+    ]);
+    for (const entry of result.collectors) {
+      expect(Object.keys(entry).sort()).toEqual(['kind', 'month', 'today', 'week']);
+    }
+  });
+
+  it('returns zeroed viewer row when staff collected nothing and zeroed others row when only viewer collected', async () => {
+    const { tx: txNone } = projectionHarness({
+      projection: [projectionRow({ authUserId: collectorId })],
+    });
+    const { service } = readService(customFixture(['payments.summary.read'], [siteId]), summaryRollout);
+    const none = await service.readDashboardCashSummary(txNone, customSummaryScope);
+    expect(none.collectors[0]).toEqual({ kind: 'viewer', today: zeroBucket(), week: zeroBucket(), month: zeroBucket() });
+    expect(none.collectors[1]).toMatchObject({ kind: 'others', today: { netAmountMinor: '3500' } });
+
+    const { tx: txOnlySelf } = projectionHarness({
+      projection: [projectionRow({ authUserId: viewerId })],
+    });
+    const onlySelf = await service.readDashboardCashSummary(txOnlySelf, customSummaryScope);
+    expect(onlySelf.collectors[0]).toMatchObject({ kind: 'viewer', today: { netAmountMinor: '3500' } });
+    expect(onlySelf.collectors[1]).toEqual({ kind: 'others', today: zeroBucket(), week: zeroBucket(), month: zeroBucket() });
+  });
+
+  it('returns distinct staff, deactivated, and unknown collector rows for the Owner', async () => {
+    const ownerCollectorId = 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa';
+    const formerId = 'bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb';
+    const unknownId = 'cccccccc-cccc-4ccc-8ccc-cccccccccccc';
+    const { tx } = projectionHarness({
+      projection: [
+        projectionRow({ authUserId: ownerCollectorId, displayName: null, email: null, role: 'owner', deactivated: false, collectorFound: true }),
+        projectionRow({ authUserId: formerId, displayName: 'Former Cashier', email: 'former@atlas.test', role: null, deactivated: true, collectorFound: true }),
+        projectionRow({ authUserId: unknownId, displayName: null, email: null, role: null, deactivated: false, collectorFound: false }),
+      ],
+    });
+    const { service } = readService(legacyFixture('owner'), summaryRollout);
+
+    const result = await service.readDashboardCashSummary(tx, ownerScope);
+
+    expect(result.collectors).toEqual([
+      expect.objectContaining({ kind: 'staff', collectorId: formerId, displayName: 'Former Cashier', email: 'former@atlas.test', role: null, deactivated: true }),
+      expect.objectContaining({ kind: 'staff', collectorId: ownerCollectorId, displayName: null, email: null, role: 'owner', deactivated: false }),
+      expect.objectContaining({ kind: 'unknown', collectorId: unknownId }),
+    ]);
   });
 });
 

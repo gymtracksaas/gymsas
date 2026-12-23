@@ -37,6 +37,7 @@ const presentationModules = new Map([
   ["@/components/ui/label", "export const Label = ({ children }) => children"],
   ["@/components/ui/button", "export const Button = ({ children }) => children"],
   ["@/components/ui/card", "export const Card = ({ children }) => children"],
+  ["@/components/unsaved-changes", "export const WorkspaceLink = ({ children }) => children"],
   ["../deadlines/checkout-workspace", "export const CheckoutWorkspace = ({ children }) => children"],
   ["../deadlines/checkout-triggers", "export const CodeButton = () => null"],
   ["./checkout-workspace", "export const CheckoutWorkspace = ({ children }) => children"],
@@ -52,9 +53,11 @@ const presentationModules = new Map([
   ["@/app/dashboard/_components/live-filter-form", "export const LiveFilterForm = ({ children }) => children"],
   ["../_components/workspace-shell", "export const WorkspaceShell = ({ children }) => children"],
   ["./workspace-shell", "export const WorkspaceShell = ({ children }) => children"],
+  ["./dashboard-form-dialog", "export const FormDialogBody = ({ children }) => children"],
   ["../_components/dashboard-shell", "export const WorkspaceScopeClear = () => null"],
   ["../../_components/dashboard-shell", "export const WorkspaceScopeClear = () => null"],
   ["./ledger-shortcuts", "export const LedgerShortcuts = () => null"],
+  ["./ledger-retry", "export const RetryLedger = () => 'Réessayer'"],
   ["./collector-combobox", "export const LedgerCollectorCombobox = ({ selectedLabel }) => selectedLabel"],
   ["./reverse-dialog", "export const ReversePaymentController = ({ children }) => children; export const ReversePaymentTrigger = () => null"],
   ["./_components/create-staff-form", "export const CreateStaffForm = () => null"],
@@ -379,6 +382,7 @@ test("Payments ledger failures never render the selected collector", async () =>
       const html = await render;
       assert.match(html, new RegExp(expected));
       assert.doesNotMatch(html, /Assistant 21/);
+      if (status === 503) assert.match(html, /Vos filtres sont conservés/);
     }
   }
 });

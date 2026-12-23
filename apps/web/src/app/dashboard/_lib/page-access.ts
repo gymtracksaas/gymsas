@@ -119,6 +119,9 @@ export function pageRefusalMessage(
   if (page === "deadlines" && canViewDeadlines(organization)) {
     return "You do not have access to this Échéances view or site.";
   }
+  if (canOpenWorkspacePage(organization, page)) {
+    return `Your access to ${WORKSPACE_PAGE_LABELS[page]} changed. Reload the page and try again.`;
+  }
   return pageAccessDeniedMessage(page, organization);
 }
 

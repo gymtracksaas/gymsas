@@ -3,6 +3,7 @@ import Link from "next/link";
 import { Card } from "@/components/ui/card";
 import { createCustomerApiRequester } from "@/lib/api/customer-api";
 import { WorkspaceShell } from "../../_components/workspace-shell";
+import { WorkspaceRefusal, resolveRefusedWorkspace } from "../../_components/workspace-refusal";
 import { RolesFailure } from "../_components/role-state";
 import { RoleEditForm } from "../_components/role-edit-form";
 import {
@@ -40,7 +41,15 @@ export default async function RoleDetailPage({
       validateResponse: staffRoleDetailResponseValidator(organizationId, roleId),
     }) : Promise.resolve({ ok: false as const, failure: "not-found" as const }),
   );
-  if ("failure" in selection) return <RolesFailure failure={selection.failure} />;
+  if ("failure" in selection) {
+    if (selection.failure === "forbidden") {
+      const refused = await resolveRefusedWorkspace(query.organization, request, selection);
+      if (refused) {
+        return <WorkspaceRefusal organization={refused.organization} workspace={refused.workspace} page="roles" title="Roles are unavailable" />;
+      }
+    }
+    return <RolesFailure failure={selection.failure} />;
+  }
   const role = selection.result;
 
   const byKey = new Map(role.data.catalog.items.map((entry) => [entry.key, entry]));

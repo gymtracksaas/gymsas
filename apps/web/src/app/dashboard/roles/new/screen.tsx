@@ -4,7 +4,9 @@ import { FormCancelLink, FormDialogBody } from "@/app/dashboard/_components/dash
 
 import { ActionLink } from "@/components/actions";
 import { Card } from "@/components/ui/card";
+import { UnsavedChangesScope } from "@/components/unsaved-changes";
 import { WorkspaceShell } from "../../_components/workspace-shell";
+import { WorkspaceRefusal, resolveRefusedWorkspace } from "../../_components/workspace-refusal";
 import { createRoleAction } from "../actions";
 import { RoleForm } from "../_components/role-form";
 import { RolesFailure } from "../_components/role-state";
@@ -29,7 +31,15 @@ export async function NewRoleScreen({
     request,
     (organizationId) => loadRoleCatalog(organizationId, request),
   );
-  if ("failure" in selection) return <RolesFailure failure={selection.failure} />;
+  if ("failure" in selection) {
+    if (selection.failure === "forbidden") {
+      const refused = await resolveRefusedWorkspace(params.organization, request, selection);
+      if (refused) {
+        return <WorkspaceRefusal organization={refused.organization} workspace={refused.workspace} page="roles" title="Roles are unavailable" inDialog={inDialog} />;
+      }
+    }
+    return <RolesFailure failure={selection.failure} />;
+  }
 
   const rolesHref = roleListHref(selection.organizationId);
   const trail = [{ label: "Roles", href: rolesHref }, { label: "Create role" }];
@@ -91,16 +101,18 @@ export async function NewRoleScreen({
         </h1>
       </section>
       <Card className="max-w-2xl gap-4 rounded-2xl p-5 sm:p-7">
-        <RoleForm
-          action={createRoleAction}
-          catalog={catalog.data}
-          organizationId={selection.organizationId}
-        />
-        <div>
-          <FormCancelLink className={workspaceLinkClass} href={rolesHref}>
-            Cancel
-          </FormCancelLink>
-        </div>
+        <UnsavedChangesScope>
+          <RoleForm
+            action={createRoleAction}
+            catalog={catalog.data}
+            organizationId={selection.organizationId}
+          />
+          <div>
+            <FormCancelLink className={workspaceLinkClass} href={rolesHref}>
+              Cancel
+            </FormCancelLink>
+          </div>
+        </UnsavedChangesScope>
       </Card>
     </FormWorkspace>
   );

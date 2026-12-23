@@ -3,7 +3,7 @@
   "description": "Pinned tool/dependency closure for the future ops/delivery-policy installation. scripts/delivery/policy-installation.test.mjs re-derives the recorded versions and digests from the repository; verifying them inside the policy-installation context remains an owner action. This file authorizes no live use.",
   "policyBranch": "ops/delivery-policy",
   "stateBranch": "ops/delivery-state",
-  "node": { "version": "24.18.0", "installer": "scripts/ci/install-node.sh" },
+  "node": { "version": "24.24.0", "installer": "scripts/ci/install-node.sh" },
   "pnpm": { "version": "11.15.0", "lockfile": "pnpm-lock.yaml", "lockfileSha256": "b523e6e15733e52df4cb7e742165baadb1b05a14c65d65ab2846e5efa830bbbf" },
   "sops": {
     "version": "v3.13.3",

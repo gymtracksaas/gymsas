@@ -2,12 +2,15 @@
 
 import { Button } from "@/components/ui/button";
 import { NativeSelect } from "@/components/ui/select";
-import Link from "next/link";
-import { useActionState, useEffect, useEffectEvent, useRef, useState } from "react";
+import { WorkspaceLink as Link } from "@/components/unsaved-changes";
+import { useActionState, useCallback, useEffect, useEffectEvent, useRef, useState } from "react";
 import type { CreateStaffAction, CreateStaffState } from "../actions";
 import { loadStaffRoleOptions } from "../role-options";
 import type { StaffRolePage } from "../../roles/contracts";
 import { SECONDARY_ACTION_CLASS } from "@/components/actions";
+import { DiscardChangesDialog, useSurroundingUnsavedChanges, useUnsavedChanges } from "@/components/unsaved-changes";
+import { StaffCreatedDialog, type CreatedStaffSummary } from "./staff-created-dialog";
+import { StaffResultMessage } from "./staff-result-message";
 import { useInvalidatingAction, useViewData } from "@/lib/view-data/view-data-context";
 
 const initial: CreateStaffState = { message: null };
@@ -28,7 +31,7 @@ function isStaffRolePage(value: unknown): value is StaffRolePage {
 }
 
 const shouldInvalidateStaffRoles = (result: CreateStaffState) =>
-  (Boolean(result.message) && result.displayName === undefined) || result.outcomeUnknown === true;
+  Boolean(result.created) || result.outcomeUnknown === true;
 
 export function CreateStaffForm({
   action, organizationId, sites, idempotencyKey, sessionRevision,
@@ -46,6 +49,14 @@ export function CreateStaffForm({
   const requested = useRef(false);
   const request = useRef<AbortController | null>(null);
   const formRef = useRef<HTMLFormElement>(null);
+  const surrounding = useSurroundingUnsavedChanges();
+  const own = useUnsavedChanges();
+  const guard = surrounding ?? own;
+  const { track, saved } = guard;
+  const attachForm = useCallback((form: HTMLFormElement | null) => {
+    formRef.current = form;
+    return track(form);
+  }, [track]);
   useEffect(() => () => request.current?.abort(), []);
 
   function loadRoles(quiet = false) {
@@ -73,17 +84,71 @@ export function CreateStaffForm({
       setRoleOptions({ status: "failed", denied: error instanceof Error && error.message === "denied" });
     });
   }
-  const created = Boolean(state.message) && state.displayName === undefined && !state.outcomeUnknown;
-  const refreshRoles = useEffectEvent(() => loadRoles(true));
-  useEffect(() => {
-    if (created && requested.current) refreshRoles();
-  }, [state, created]);
-  const roles = roleOptions.status === "ready" ? roleOptions.page.items : [];
-  const catalog = roleOptions.status === "ready" ? roleOptions.page.catalog : null;
-  const name = state.displayName ?? "";
-  const email = state.email ?? "";
   const [roleId, setRoleId] = useState("");
   const [selectedSites, setSelectedSites] = useState<string[]>([]);
+  const [popup, setPopup] = useState<CreatedStaffSummary | null>(null);
+  const handledResult = useRef<CreateStaffState | null>(null);
+  const [seenResult, setSeenResult] = useState(state);
+  const [resultCount, setResultCount] = useState(0);
+  if (seenResult !== state) {
+    setSeenResult(state);
+    setResultCount(resultCount + 1);
+  }
+  const submitted = useRef<{ customRoleId: string; roleName: string; siteNames: string[] } | null>(null);
+  const nameRef = useRef<HTMLInputElement>(null);
+  const roles = roleOptions.status === "ready" ? roleOptions.page.items : [];
+  const catalog = roleOptions.status === "ready" ? roleOptions.page.catalog : null;
+  const restoreSelection = useEffectEvent(() => {
+    const customRoleId = roleId;
+    const siteIds = selectedSites;
+    const form = formRef.current;
+    const select = form?.querySelector<HTMLSelectElement>('select[name="customRoleId"]');
+    if (select) select.value = customRoleId;
+    for (const box of form?.querySelectorAll<HTMLInputElement>('input[name="siteIds"]') ?? []) {
+      box.checked = siteIds.includes(box.value);
+    }
+  });
+
+  const refreshRoles = useEffectEvent(() => loadRoles(true));
+  const showCreated = useEffectEvent((result: NonNullable<CreateStaffState["created"]>) => {
+    const snapshot = submitted.current;
+    const roleName = snapshot?.customRoleId === result.customRoleId && snapshot.roleName
+      ? snapshot.roleName
+      : roles.find((role) => role.id === result.customRoleId)?.name ?? catalog?.cashierPreset?.name ?? "Selected role";
+    const siteNames = snapshot?.customRoleId === result.customRoleId
+      ? snapshot.siteNames
+      : result.siteIds.map((id) => sites.find((site) => site.id === id)?.name ?? "Unavailable site");
+    setPopup({ displayName: result.displayName, email: result.email, roleName, siteNames });
+    setRoleId("");
+    setSelectedSites([]);
+  });
+  useEffect(() => {
+    if (handledResult.current === state) return;
+    handledResult.current = state;
+    if (!state.created) {
+      if (state.customRoleId !== undefined) restoreSelection();
+      return;
+    }
+    saved();
+    showCreated(state.created);
+    if (requested.current) refreshRoles();
+  }, [state, saved]);
+
+  const closePopup = () => {
+    setPopup(null);
+    requestAnimationFrame(() => nameRef.current?.focus());
+  };
+  const clearForm = () => {
+    const form = formRef.current;
+    form?.reset();
+    for (const field of form?.querySelectorAll<HTMLInputElement>('input[name="displayName"], input[name="email"]') ?? []) {
+      field.value = "";
+    }
+    setRoleId("");
+    setSelectedSites([]);
+  };
+  const name = state.displayName ?? "";
+  const email = state.email ?? "";
   const preset = roleId === "cashier" ? catalog?.cashierPreset : undefined;
   const permissions = preset?.permissionKeys.map(key => catalog?.items.find(item => item.key === key));
   const existing = preset && roles.find(role => role.name.trim().toLowerCase() === preset.name.toLowerCase());
@@ -102,11 +167,32 @@ export function CreateStaffForm({
   }, []);
 
   return (
-    <form ref={formRef} action={formAction} aria-busy={pending} className="grid gap-4 sm:grid-cols-2" onFocusCapture={ensureRoles} onPointerDownCapture={ensureRoles}>
+    <>
+    <form
+      ref={attachForm}
+      action={formAction}
+      aria-busy={pending}
+      className="grid gap-4 sm:grid-cols-2"
+      onFocusCapture={ensureRoles}
+      onPointerDownCapture={ensureRoles}
+      onSubmit={(event) => {
+        if (pending) {
+          event.preventDefault();
+          return;
+        }
+        const select = formRef.current?.querySelector<HTMLSelectElement>('select[name="customRoleId"]');
+        const roleName = (select?.selectedOptions[0]?.textContent ?? "").replace(/ \(preset\)$/, "");
+        submitted.current = {
+          customRoleId: roleId,
+          roleName,
+          siteNames: sites.filter((site) => selectedSites.includes(site.id)).map((site) => site.name),
+        };
+      }}
+    >
       <input name="organizationId" type="hidden" value={organizationId} />
       <input name="idempotencyKey" type="hidden" value={state.idempotencyKey ?? idempotencyKey} />
       <label className="grid gap-1 text-sm">Name
-        <input autoComplete="name" className="rounded-lg border border-border bg-background px-3 py-2" defaultValue={name} maxLength={120} name="displayName" required />
+        <input ref={nameRef} autoComplete="name" className="rounded-lg border border-border bg-background px-3 py-2" defaultValue={name} maxLength={120} name="displayName" required />
       </label>
       <label className="grid gap-1 text-sm">Email
         <input autoComplete="email" className="rounded-lg border border-border bg-background px-3 py-2" defaultValue={email} name="email" type="email" required />
@@ -154,10 +240,28 @@ export function CreateStaffForm({
         <Button variant="unstyled" className={SECONDARY_ACTION_CLASS} disabled={pending || !roleId || Boolean(preset && (unavailable || conflict || !selectedSites.length))} type="submit">
           {pending ? "Creating…" : state.outcomeUnknown ? "Retry reconciliation safely" : "Create staff account"}
         </Button>
-        <Button type="reset" variant="outline" disabled={pending} onClick={() => { setRoleId(""); setSelectedSites([]); }}>Cancel</Button>
+        <Button type="button" variant="outline" disabled={pending} onClick={() => guard.run(clearForm)}>Cancel</Button>
         <p className="text-xs text-muted-foreground">A temporary credential is sent through the approved delivery flow and is never shown here.</p>
       </div>
-      {state.message ? <p aria-live="polite" className="sm:col-span-2 rounded-lg border border-border bg-card p-3 text-sm" role={state.outcomeUnknown ? "alert" : "status"}>{state.message}</p> : null}
+      {state.message ? (
+        <StaffResultMessage
+          className="sm:col-span-2"
+          focusOnMount
+          key={resultCount}
+          message={state.message}
+          tone={state.outcomeUnknown ? "warning" : "error"}
+        />
+      ) : null}
     </form>
+    {popup ? (
+      <StaffCreatedDialog
+        created={popup}
+        onClose={closePopup}
+        onCreateAnother={closePopup}
+        open
+      />
+    ) : null}
+    {surrounding ? null : <DiscardChangesDialog guard={own} />}
+    </>
   );
 }

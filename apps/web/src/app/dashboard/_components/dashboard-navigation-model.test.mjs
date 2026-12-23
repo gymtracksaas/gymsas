@@ -10,7 +10,7 @@ const keysOf = (navigation) =>
   navigation.groups.flatMap((group) => group.items.map((item) => item.key));
 
 test("the owner navigation carries the Caisse ledger entry with the selected organization", () => {
-  const navigation = dashboardNavigation({ organizationId: ORGANIZATION, role: "owner", organizationCount: 1, allowedPages: allowedWorkspacePages({ role: "owner", status: "active" }) });
+  const navigation = dashboardNavigation({ organizationId: ORGANIZATION, role: "owner", allowedPages: allowedWorkspacePages({ role: "owner", status: "active" }) });
   const organizationGroup = navigation.groups.find((group) => group.id === "organization");
   const payments = organizationGroup?.items.find((item) => item.key === "payments");
   assert.ok(payments, "the Owner sidebar has a Caisse entry");
@@ -21,7 +21,7 @@ test("the owner navigation carries the Caisse ledger entry with the selected org
 
 test("non-owner roles have no Caisse entry and no organization group", () => {
   for (const role of ["manager", "custom"]) {
-    const navigation = dashboardNavigation({ organizationId: ORGANIZATION, role, organizationCount: 1, allowedPages: allowedWorkspacePages({ role, status: "active" }) });
+    const navigation = dashboardNavigation({ organizationId: ORGANIZATION, role, allowedPages: allowedWorkspacePages({ role, status: "active" }) });
     assert.equal(
       keysOf(navigation).includes("payments"),
       false,
@@ -36,7 +36,7 @@ test("non-owner roles have no Caisse entry and no organization group", () => {
 
 test("the deadlines entry stays available to every staff role", () => {
   for (const role of ["owner", "manager", "custom"]) {
-    const navigation = dashboardNavigation({ organizationId: ORGANIZATION, role, organizationCount: 1, allowedPages: allowedWorkspacePages({ role, status: "active", customRole: { id: "r", name: "Caissier", permissions: ["members.read", "memberships.read"] } }) });
+    const navigation = dashboardNavigation({ organizationId: ORGANIZATION, role, allowedPages: allowedWorkspacePages({ role, status: "active", customRole: { id: "r", name: "Caissier", permissions: ["members.read", "memberships.read"] } }) });
     assert.equal(keysOf(navigation).includes("deadlines"), true, role);
   }
 });
@@ -136,7 +136,6 @@ test("allowedPages filters navigation to only pages the role can open and omits 
   const accountsNav = dashboardNavigation({
     organizationId: ORGANIZATION,
     role: "custom",
-    organizationCount: 1,
     allowedPages: allowedWorkspacePages(accountsRole),
   });
   assert.deepEqual(keysOf(accountsNav), ["dashboard"]);
@@ -149,7 +148,6 @@ test("allowedPages filters navigation to only pages the role can open and omits 
   const partialNav = dashboardNavigation({
     organizationId: ORGANIZATION,
     role: "custom",
-    organizationCount: 1,
     allowedPages: allowedWorkspacePages(membersAndPlans),
   });
   assert.deepEqual(keysOf(partialNav), ["dashboard", "members", "plans"]);
@@ -181,7 +179,6 @@ test("menu navigation and page predicates stay aligned for every role and permis
     const navKeys = keysOf(dashboardNavigation({
       organizationId: ORGANIZATION,
       role: org.role,
-      organizationCount: 1,
       allowedPages: allowedWorkspacePages(org),
     }));
     assert.equal(navKeys.includes("members"), canReadMembers(org));
@@ -210,7 +207,7 @@ test("sameWorkspaceProjection detects allowedPages permission changes", () => {
 
 test("an omitted allowedPages list fails closed to the Dashboard only", () => {
   for (const role of ["owner", "manager", "custom"]) {
-    const navigation = dashboardNavigation({ organizationId: ORGANIZATION, role, organizationCount: 2 });
+    const navigation = dashboardNavigation({ organizationId: ORGANIZATION, role });
     assert.deepEqual(keysOf(navigation), ["dashboard"], role);
   }
 });

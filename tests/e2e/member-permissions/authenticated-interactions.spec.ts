@@ -828,7 +828,8 @@ test("dashboard organization switch replaces the previous organization with one 
   await expect(page.getByRole("searchbox", { name: "Find a member" })).toBeVisible();
   await expect(page.locator("html")).not.toHaveAttribute("data-gymtrack-session-stale", "true");
 
-  await followDashboardNavigation(page, /^Switch organization/);
+  await page.getByRole("button", { name: "Account menu", exact: true }).click();
+  await page.getByRole("menuitem", { name: /^Switch organization/ }).click();
   await expect(page).toHaveURL(url => url.pathname === "/select-organization");
   const overviewBeforeSwitch = traffic.count(watchedPaths.overview);
   await page.getByRole("link", { name: multi.secondaryOrganizationName! }).click();
@@ -883,7 +884,8 @@ test("dashboard delayed cash multi-organization cashier switch drops held previo
     expect(traffic.count(watchedPaths.overview) - delayed.overviewBefore, "primary delayed dashboard opens one overview").toBe(1);
 
     const documentsBeforeSwitch = dashboardDocuments.length;
-    await followDashboardNavigation(page, /^Switch organization/);
+    await page.getByRole("button", { name: "Account menu", exact: true }).click();
+    await page.getByRole("menuitem", { name: /^Switch organization/ }).click();
     await expect(page).toHaveURL(url => url.pathname === "/select-organization");
     const overviewBeforeSecondary = traffic.count(watchedPaths.overview);
     await page.getByRole("link", { name: secondary.name }).click();
@@ -1445,6 +1447,7 @@ test("Caisse clears a pending collector before applying another filter", async (
   await page.getByRole("option", { name: new RegExp(JOURNEY_FIXTURES.manager.userId) }).click();
   const collector = page.locator('input[name="recordedByAuthUserId"]');
   await expect(collector).toHaveValue(JOURNEY_FIXTURES.manager.userId);
+  await expect(page.getByText("Les filtres ont changé. La liste affiche encore les filtres précédents.")).toBeVisible();
   await page.getByRole("link", { name: "Réinitialiser", exact: true }).click();
   await test.step("clear pending collector", async () => {
     await expect(collector, "pending collector must be cleared").toHaveValue("");
@@ -2106,7 +2109,7 @@ test("WP04 a long tab return rechecks access and reloads with current page permi
       releaseRequest();
     }
     await response;
-    await expect(page.getByText("You do not have access to this organization or site.", { exact: true })).toBeVisible();
+    await expect(page.getByText("Your role does not include access to Members.", { exact: true })).toBeVisible();
     await expect(page.getByRole("heading", { name: "Members", exact: true })).toHaveCount(0);
     await expect(member).toHaveCount(0);
   } finally {

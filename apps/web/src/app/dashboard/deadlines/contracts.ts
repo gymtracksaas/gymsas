@@ -11,6 +11,26 @@ export const views = [
 
 export type DeadlineView = typeof views[number]["key"];
 
+export const dateMeaningLabels = {
+  en: {
+    membershipEnds: "Membership ends",
+    renewalFrom: "Renewal from",
+    paymentDueOn: "Payment due on",
+  },
+  fr: {
+    membershipEnds: "Fin d'abonnement",
+    renewalFrom: "Renouvellement à partir du",
+    paymentDueOn: "Paiement dû le",
+  },
+} as const;
+
+export const deadlineDateLabels = {
+  today: dateMeaningLabels.fr.membershipEnds,
+  upcoming: dateMeaningLabels.fr.membershipEnds,
+  expired: dateMeaningLabels.fr.membershipEnds,
+  overdue: dateMeaningLabels.fr.paymentDueOn,
+} as const satisfies Record<DeadlineView, string>;
+
 export const paymentLabels = {
   paid: "Payé",
   unpaid: "À payer",
@@ -18,6 +38,14 @@ export const paymentLabels = {
   exempt: "Exonéré",
   review: "À vérifier",
 } as const;
+
+export const dashboardPaymentLabels = {
+  paid: "Payment complete",
+  unpaid: "Payment due",
+  overdue: "Payment overdue",
+  exempt: "No payment required",
+  review: "Payment to check",
+} as const satisfies Record<keyof typeof paymentLabels, string>;
 
 export type Deadline = {
   membershipId: string;

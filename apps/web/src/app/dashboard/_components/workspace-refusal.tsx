@@ -7,9 +7,10 @@ import { SESSION_INVALIDATED_REAUTH_PATH } from "@/lib/api/workspace-bootstrap";
 import {
   WORKSPACE_PAGE_LABELS,
   dashboardReturnHref,
-  pageAccessDeniedMessage,
+  pageRefusalMessage,
   type WorkspacePageKey,
 } from "../_lib/page-access";
+import { FormDialogBody } from "./dashboard-form-dialog";
 import { WorkspaceShell } from "./workspace-shell";
 
 export type RefusedWorkspace = {
@@ -69,6 +70,7 @@ export async function WorkspaceRefusal({
   title,
   message,
   lang,
+  inDialog = false,
 }: {
   organization: MeContextOrganization;
   workspace?: Pick<
@@ -79,14 +81,16 @@ export async function WorkspaceRefusal({
   title: string;
   message?: string;
   lang?: string;
+  inDialog?: boolean;
 }) {
   const isFrench = lang === "fr-MA";
   const label = WORKSPACE_PAGE_LABELS[page];
+  const RefusalFrame = inDialog ? FormDialogBody : WorkspaceShell;
   const backHref = dashboardReturnHref(organization.id);
   const showSwitch = workspace ? workspace.organizationCount > 1 : false;
 
   return (
-    <WorkspaceShell
+    <RefusalFrame
       organization={organization}
       workspace={workspace}
       trail={[{ label }]}
@@ -103,8 +107,8 @@ export async function WorkspaceRefusal({
         >
           {title}
         </h1>
-        <p className="mt-2 text-sm leading-relaxed text-muted-foreground">
-          {message ?? pageAccessDeniedMessage(page, organization)}
+        <p lang={lang ? "en" : undefined} className="mt-2 text-sm leading-relaxed text-muted-foreground">
+          {message ?? pageRefusalMessage(page, organization)}
         </p>
         <div className="mt-5 flex flex-col gap-3 sm:flex-row">
           <ActionLink emphasis="primary" href={backHref}>
@@ -117,6 +121,6 @@ export async function WorkspaceRefusal({
           ) : null}
         </div>
       </section>
-    </WorkspaceShell>
+    </RefusalFrame>
   );
 }

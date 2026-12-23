@@ -23,6 +23,14 @@ export interface CreateStaffState {
   customRoleId?: string;
   siteIds?: string[];
   idempotencyKey?: string;
+  created?: CreatedStaffResult;
+}
+
+export interface CreatedStaffResult {
+  displayName: string;
+  email: string;
+  customRoleId: string;
+  siteIds: string[];
 }
 export type CreateStaffAction = (state: CreateStaffState, data: FormData) => Promise<CreateStaffState>;
 
@@ -64,11 +72,12 @@ export async function createStaffAction(_state: CreateStaffState, data: FormData
   if (result.data.status === "reconciliation_required") {
     return { ...preserved, outcomeUnknown: true, message: "The request needs reconciliation. Retry with the same details; the operation key prevents duplicate accounts." };
   }
-  return { message: "Staff account created. The staff member must set a new password at first sign-in. No password is displayed here." };
+  return { message: null, created: { displayName, email, customRoleId, siteIds } };
 }
 
 export interface DeactivateStaffState {
   message: string | null;
+  outcome?: "success" | "error";
 }
 
 export type DeactivateStaffAction = (
@@ -97,10 +106,10 @@ export async function deactivateStaffAction(
   const organizationId = value(data, "organizationId");
   const staffMembershipId = value(data, "staffMembershipId");
   if (!organizationId || !staffMembershipId) {
-    return { message: "Choose a staff member to deactivate." };
+    return { message: "Choose a staff member to deactivate.", outcome: "error" };
   }
   if (value(data, "confirm") !== CONFIRM_VALUE) {
-    return { message: "Confirm the deactivation before continuing." };
+    return { message: "Confirm the deactivation before continuing.", outcome: "error" };
   }
 
   const result = await createCustomerApiRequester().mutate<DeactivateStaffOutcome>({
@@ -109,7 +118,7 @@ export async function deactivateStaffAction(
     method: "POST",
     validateResponse: deactivateStaffResponseValidator(organizationId, staffMembershipId),
   });
-  if (!result.ok) return { message: staffFailureMessage(result.failure) };
+  if (!result.ok) return { message: staffFailureMessage(result.failure), outcome: "error" };
 
   revalidatePath("/dashboard");
   revalidatePath("/dashboard/staff");
@@ -118,6 +127,7 @@ export async function deactivateStaffAction(
     message: result.data.changed
       ? "Access to this gym is revoked. The account keeps its sign-in and any other gym memberships."
       : "This staff member was already deactivated.",
+    outcome: "success",
   };
 }
 

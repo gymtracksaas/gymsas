@@ -1,12 +1,22 @@
 # Gymtrack engineering guidance
 
-Gymtrack helps Moroccan gym operators manage organizations, sites, members, plans and memberships. [CONTEXT.md](CONTEXT.md) owns domain terms and implemented scope. This is the application and SQL repository, `gymtracksaas/gymsas`: application MRs target `develop`, and `main` is the reviewed production release branch.
+Gymtrack helps Moroccan gym operators manage organizations, sites, members, plans and memberships. [CONTEXT.md](CONTEXT.md) owns domain terms and implemented scope. This is the application and SQL repository, `gymtracksaas/gymsas`: application MRs target `develop`, and `main` is the reviewed production release branch. A merge into it can deploy production.
+
+## Release or resume production
+
+**A merge into `main` can deploy production on its own.** Follow the [automated release](docs/production/rollout.md#automated-release), under [standing authorization](#standing-authorization).
+
+- **Assess:** read only. Write nothing remote, and report what you could not verify.
+- **Prepare:** assemble the candidate and its text. Open or change a draft only if asked. Never turn on production or merge.
+- **Ship:** needs the owner's current authority for the named pull request or SHA. Then continue until every check, the tag and the record are verified.
+- **Resume:** read the live state, then use the [resume table](docs/production/rollout.md#resume-an-interrupted-release). Without current authority for that SHA, stay read-only.
+- Permission to merge into `develop`, or an exception from an earlier release, never carries over.
 
 ## Start here
 
 1. **Deliver one sprint slice at a time:** Follow the [workflow skill](.agents/skills/workflow/SKILL.md) and [task workflow](docs/agents/workflow.md). Inspect git status, current branch, and head. Read the approved sprint issue, acceptance criteria, dependencies, and blockers. State the user-visible outcome, task lane (`Simple`, `Standard`, or `Delusional Perf`), 3-number call/DB budget, and smallest complete vertical slice. Keep CI, runner, delivery, and unrelated cleanup out of feature scope unless they directly block that outcome or have their own approved issue. Preserve unrelated edits; resume the authorized branch or start new work from updated `develop`.
 2. **Trace and check official docs before editing:** Read [CODE-STANDARDS.md](CODE-STANDARDS.md) and the relevant app `AGENTS.md`. Trace the existing caller, contract, implementation, and tests. Never guess framework or platform behavior—check installed versions and local bundled docs (`apps/web/node_modules/next/dist/docs/`), connected vendor MCP `search_docs`, or domain-filtered official vendor docs first (falling back gracefully with a 1-line setup heads-up if a local tool is missing). Extend the nearest established helper instead of creating a parallel path; report any conflict with a security boundary or explicit rule rather than copying it.
-3. **Verify honestly, communicate concisely, and hand off cleanly:** Run the 2-pass self-review and tiered local proof (never blind full local suites; attach 1–2 real screenshots for UI changes). Lead updates and handoffs with a 3–5 line mobile-first block (**Status / Proof / Next**), put details in compact tables below, and keep quick Q&As to 5 lines or fewer. **Keep `docs/` accurate and minimal on every task:** check the [path-to-doc trigger map](docs/agents/workflow.md#docs-impact-trigger-map), update affected owning docs in the same MR, prune stale sections instead of adding one-off ticket/plan files, and verify links/anchors. Use [REVIEW.md](REVIEW.md) for review, [CI/CD](docs/ci-cd.md) for the merge gate, [delivery](docs/delivery.md) for DEV coordination, and [rollout](docs/production/rollout.md) for PROD. Record a 5-line mini-retro in the MR and [retro-log.md](docs/agents/retro-log.md) on non-trivial tasks. Complete authorized work without repeated confirmation; stop only for a missing product decision or authority. Merge readiness alone authorizes no merge or release outside [standing authorization](#standing-authorization).
+3. **Verify honestly, communicate concisely, and hand off cleanly:** Run the 2-pass self-review and tiered local proof (never blind full local suites; attach 1–2 real screenshots for UI changes). Lead updates and handoffs with a 3–5 line mobile-first block (**Status / Proof / Next**), put details in compact tables below, and keep quick Q&As to 5 lines or fewer. **Keep `docs/` accurate and minimal on every task:** check the [path-to-doc trigger map](docs/agents/workflow.md#docs-impact-trigger-map), update affected owning docs in the same MR, prune stale sections instead of adding one-off ticket/plan files, and verify links/anchors. Use [REVIEW.md](REVIEW.md) for review, [CI/CD](docs/ci-cd.md) for the merge gate, [delivery](docs/delivery.md) for DEV coordination, and the [automated release](docs/production/rollout.md#automated-release) for PROD. Record a 5-line mini-retro in the MR and [retro-log.md](docs/agents/retro-log.md) on non-trivial tasks. Complete authorized work without repeated confirmation; stop only for a missing product decision or authority. Merge readiness alone authorizes no merge or release outside [standing authorization](#standing-authorization).
 
 Use the local Factory skill when installed, and use the shared repo skills below for Gymtrack workflows.
 
@@ -30,7 +40,7 @@ Optional on-demand external skills (never required or committed to git; never ov
 
 ## CI validation and runner rules
 
-- GitHub Actions runs automatically on pull requests and pushes to develop and main. Verify validation-gate and the separate merged commit run. See [CI](docs/ci-cd.md).
+- GitHub Actions runs automatically on pull requests and pushes to develop and main. Verify validation-gate on develop, release-gate on main, and the separate merged commit run. See [CI](docs/ci-cd.md).
 
 ## Observability (Grafana, Sentry, and Supabase)
 
@@ -94,7 +104,7 @@ Use the [smart runner](docs/agents/testing.md#changed-test-runner-and-focused-ch
 | Web journeys, session and API callers | [apps/web/AGENTS.md](apps/web/AGENTS.md) |
 | UI components, styling and accessibility | [docs/UI-UX.md](docs/UI-UX.md) |
 | API operations, auth and transactions | [apps/api/AGENTS.md](apps/api/AGENTS.md) |
-| Domain API notes and OpenAPI contracts | [docs/api-notes.md](docs/api-notes.md), [customer-domain-api-contract.yaml](docs/customer-domain-api-contract.yaml), [payment-periods-api.yaml](docs/payment-periods-api.yaml), [demo-requests-api.yaml](docs/demo-requests-api.yaml), [admin-organizations-api.yaml](docs/admin-organizations-api.yaml) |
+| Domain API notes and OpenAPI contracts | [docs/api-notes.md](docs/api-notes.md), [customer-domain-api-contract.yaml](docs/customer-domain-api-contract.yaml), [payment-periods-api.yaml](docs/payment-periods-api.yaml), [demo-requests-api.yaml](docs/demo-requests-api.yaml), [admin-organizations-api.yaml](docs/admin-organizations-api.yaml), [password-recovery-api.yaml](docs/password-recovery-api.yaml) |
 | Architecture, DB security/RLS and stack docs | [docs/agents/architecture.md](docs/agents/architecture.md) |
 | SQL migrations (DEV and PROD) | [docs/database-migrations.md](docs/database-migrations.md) |
 | Verification paths, focused tests and debugging | [docs/agents/testing.md](docs/agents/testing.md) |
@@ -103,7 +113,7 @@ Use the [smart runner](docs/agents/testing.md#changed-test-runner-and-focused-ch
 | Review format and defect reporting | [REVIEW.md](REVIEW.md) |
 | CI/CD, evidence and merge gates | [docs/ci-cd.md](docs/ci-cd.md) |
 | Delivery, DEV coordination and internals | [docs/delivery.md](docs/delivery.md) |
-| Production rollout (one-approval operator runbook) | [docs/production/rollout.md](docs/production/rollout.md) |
+| Production release: automated path, resume, recovery, manual path | [docs/production/rollout.md](docs/production/rollout.md) |
 | Observability (Grafana, Sentry, Supabase, runtime & web monitoring) | [docs/observability/grafana-agent.md](docs/observability/grafana-agent.md), [docs/observability/sentry-agent.md](docs/observability/sentry-agent.md), [docs/observability/supabase-agent.md](docs/observability/supabase-agent.md), [docs/observability/runtime-monitoring.md](docs/observability/runtime-monitoring.md), [docs/observability/monitoring-preproduction.md](docs/observability/monitoring-preproduction.md) |
 | Local and agent setup, Infisical keys and startup errors | [README](README.md#develop-locally) |
 | Hosted environment configuration | [GitHub config repo](https://github.com/trackgym101/-gymsas-config) (`main`), [config workflow](https://github.com/trackgym101/-gymsas-config/blob/main/docs/WORKFLOW.md) |
@@ -112,7 +122,7 @@ Use the [smart runner](docs/agents/testing.md#changed-test-runner-and-focused-ch
 
 - **Team environments (`.env.dev` and `.env.prod`):** Agents operate as team members using local `.env.dev` and `.env.prod` as data via Node env-file support (`node --env-file=...`) without repeated prompts—never source, print, log, or commit credentials or env values. On DEV (`.env.dev`), agents may inspect real data, operate and verify the app, and check telemetry autonomously. On PROD (`.env.prod`), agents may run read-only real-data, health, and telemetry checks autonomously (`read_only: true` for SQL); state-changing PROD writes, migrations, rollouts, or provider mutations require explicit owner authorization naming the target or SHA. If `.env.dev` is missing, [inject the key from Infisical](README.md#use-a-key-the-apps-do-not-load). If `.env.prod` is missing or Infisical is unavailable, fall back cleanly to local checks with a 1-line heads-up.
 - Agents may apply task-required migrations to the designated DEV database without asking again after verifying the target and completing the [migration procedure](docs/database-migrations.md#author-and-apply), including interactive `APPLY DEV` confirmation. This does not cover shared DEV resets, provider configuration, merges or deployments.
-- **Owner-authorized autonomous PROD rollouts:** Each production release needs explicit owner authorization naming the MR, `develop` SHA or `main` SHA. With it, act as an authorized operator and run the [production rollout runbook](docs/production/rollout.md) end-to-end without repeated prompts: read the PROD env file as data only, satisfy every hard gate in the runbook, record the release only in the GitHub Release description, and stop immediately on any failure, state mismatch or candidate change.
+- **Owner-authorized autonomous PROD rollouts:** Each production release needs explicit owner authorization naming the MR, `develop` SHA or `main` SHA. With it, run the [automated release](docs/production/rollout.md#automated-release) end-to-end without repeated prompts: merge, follow the `production` job, verify and complete the GitHub Release. Read the PROD env file as data only, satisfy every hard gate, and stop immediately on any failure, state mismatch or candidate change. The [manual release](docs/production/rollout.md#manual-release) needs the owner to ask for it by name. A review that GitHub requires still blocks the merge, unless the owner grants an exception for that pull request and GitHub permits it.
 - Continue reversible implementation, focused checks and authorized local acceptance without repeated confirmation. Stop only when a missing product decision, uncertain target, conflicting migration ownership or missing authority prevents safe progress.
 - **Owner-authorized autonomous `develop` merges:** When the user explicitly authorizes autonomous execution and merging in the conversation, merge `develop` MRs after exact-head CI and the fail-closed self-review pass, without an external review, following the [autonomous merge policy](docs/ci-cd.md#record-review-or-an-owner-exception) (including its post-merge CI rule). Record the authorization and exact source SHA in the MR review field; never fabricate human approval. Never applies to `main`, production releases or unapproved provider operations.
 

@@ -734,6 +734,7 @@ describe('cash summary and receipt filters over HTTP (issue 62)', () => {
           week: { count: 0, netAmountMinor: '0', reversedCount: 0, reversedAmountMinor: '0' },
           month: { count: 0, netAmountMinor: '0', reversedCount: 0, reversedAmountMinor: '0' },
           sites: [],
+          collectors: [],
           assistants: [],
         });
     } finally {

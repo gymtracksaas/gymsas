@@ -1,6 +1,4 @@
 import Link from "next/link";
-import { cookies } from "next/headers";
-import { SESSION_REVISION_COOKIE } from "@/lib/auth/session-revision";
 import { redirect } from "next/navigation";
 import { timeDashboardRender } from "@/lib/api/server-api";
 import { MapPin } from "lucide-react";
@@ -21,8 +19,9 @@ import { APP_EYEBROW, serviceProblemState } from "@/lib/ui/presentation";
 import { dashboardViewFor } from "@/lib/ui/staff-shell";
 import { resolveStaffOrganization } from "@/lib/ui/staff-workspace-routing";
 import { directLoginRedirect, toStartRoutingContext } from "@/lib/auth/start-routing";
-import { WorkspaceScope, WorkspaceScopeClear } from "./_components/dashboard-shell";
-import { allowedWorkspacePages, canOpenWorkspacePage } from "./_lib/page-access";
+import { WorkspaceScopeClear } from "./_components/dashboard-shell";
+import { WorkspaceShell } from "./_components/workspace-shell";
+import { canOpenWorkspacePage } from "./_lib/page-access";
 import { DirectLoginCanonicalUrl, DirectLoginInvitation, DirectLoginOverview } from "./_components/direct-login-invitation";
 import DashboardLoading from "./loading";
 import { QuickAccessTile } from "./_components/overview/quick-access-tile";
@@ -40,11 +39,8 @@ import type { MeContextOrganization, SelectedWorkspace, WorkspaceAnnouncementSum
 /** Certified outage headline. A service problem is never phrased as no access. */
 const DASHBOARD_SERVICE_PROBLEM_TITLE = "Dashboard is temporarily unavailable";
 
-/** One horizontal box for the top bar and the page content. */
-const DASHBOARD_CONTAINER = "max-w-[90rem]";
 
 
-const DASHBOARD_PADDING = "px-4 sm:px-6 lg:px-8";
 
 export const dynamic = "force-dynamic";
 
@@ -248,7 +244,6 @@ async function renderReadyWorkspace({
   });
   const sites = view.sites;
 
-  const singleSite = sites.kind === "list" && sites.sites.length === 1 ? sites.sites[0] : null;
   const isOwner = organization.role === "owner";
   const organizationQuery = encodeURIComponent(organization.id);
   const registerHref = canRegisterAndCollect(organization)
@@ -257,7 +252,6 @@ async function renderReadyWorkspace({
   const ledgerHref = isOwner ? `/dashboard/payments?organization=${organizationQuery}` : null;
   const showCash = canReadCashSummary(organization);
   const showDeadlines = canViewDeadlines(organization);
-  const sessionRevision = (await cookies()).get(SESSION_REVISION_COOKIE)?.value ?? null;
   const organizationId = organization.id;
   const widgetOptions = { organizationId, identityId, showCash, showDeadlines, ledgerHref };
   async function openOverview() {
@@ -266,55 +260,16 @@ async function renderReadyWorkspace({
   }
 
   const workspace = (
-    <WorkspaceScope
-      sessionRevision={sessionRevision}
-      organizationId={organization.id}
-      organizationName={view.organizationName}
-      role={organization.role}
-      customRoleName={organization.customRole?.name}
-      signedInEmail={view.signedInEmail}
-      organizationCount={view.organizationCount}
-      showSwitchOrganization={view.organizationCount > 1}
-      announcementSummary={announcementSummary}
-      accessFingerprint={accessFingerprint}
-      allowedPages={allowedWorkspacePages(organization)}
+    <WorkspaceShell
+      organization={organization}
+      workspace={{
+        organizationCount: view.organizationCount,
+        user: { id: identityId, email: view.signedInEmail },
+        announcementSummary,
+        accessFingerprint,
+      }}
+      trail={[{ label: "Dashboard" }]}
     >
-      <main className="min-w-0">
-        <div className={DASHBOARD_CONTAINER}>
-            <div
-              className={`flex flex-wrap items-center justify-between gap-3 pt-5 lg:min-h-[72px] lg:border-b lg:border-border lg:py-4 ${DASHBOARD_PADDING}`}
-            >
-              <nav aria-label="Breadcrumb" className="min-w-0 text-[13px] text-muted-foreground">
-                <ol className="flex min-w-0 flex-wrap items-center gap-1.5">
-                  <li>Gymtrack</li>
-                  <li aria-hidden="true">/</li>
-                  <li className="max-w-[14rem] truncate" title={view.organizationName}>
-                    {view.organizationName}
-                  </li>
-                  <li aria-hidden="true">/</li>
-                  <li aria-current="page" className="font-medium text-foreground">
-                    Dashboard
-                  </li>
-                </ol>
-              </nav>
-
-              {/* The context has no dashboard-level site selection, so this is a
-                  factual label only: one operational site can be named, several
-                  are reported as a count, and none renders nothing. */}
-              {singleSite ? (
-                <div className="inline-flex h-9 max-w-full items-center gap-2 rounded-lg border border-border bg-card px-3 text-sm">
-                  <span aria-hidden="true" className="size-1.5 shrink-0 rounded-full bg-primary" />
-                  <span className="truncate font-medium">{singleSite.name}</span>
-                  <span className="truncate text-muted-foreground">{singleSite.timezone}</span>
-                </div>
-              ) : sites.kind === "list" ? (
-                <div className="inline-flex h-9 max-w-full items-center rounded-lg border border-border bg-card px-3 text-sm font-medium">
-                  {sites.summary}
-                </div>
-              ) : null}
-            </div>
-
-            <div className={`flex flex-col gap-4 pt-6 pb-10 ${DASHBOARD_PADDING}`}>
               <CheckoutWorkspace capabilities={checkoutCapabilities(organization)} key={organization.id}>
               <section aria-labelledby="dashboard-heading" className="flex flex-col gap-3">
                 <div className="flex flex-wrap items-center gap-x-3.5 gap-y-2">
@@ -551,10 +506,7 @@ async function renderReadyWorkspace({
                 </div>
               </div>
               </CheckoutWorkspace>
-            </div>
-        </div>
-      </main>
-    </WorkspaceScope>
+    </WorkspaceShell>
   );
   return directLogin ? (
     <DirectLoginInvitation fallback={<DashboardLoading />}>{workspace}</DirectLoginInvitation>

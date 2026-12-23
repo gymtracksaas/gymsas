@@ -1,10 +1,12 @@
-import { useEffect, useState } from "react";
+import { useEffect, useState, type ReactNode } from "react";
 
 import { Sheet, SheetContent, SheetTitle } from "@/components/ui/sheet";
-import { MobileHeader } from "./mobile-header";
 import { SidebarPanel, type SidebarPanelProps } from "./sidebar-panel";
 
-export function MobileNavSheet({ bell, ...panel }: SidebarPanelProps) {
+export function MobileNavSheet({
+  children,
+  ...panel
+}: SidebarPanelProps & { children: ReactNode }) {
   const [mobileOpen, setMobileOpen] = useState(false);
 
   useEffect(() => {
@@ -19,7 +21,7 @@ export function MobileNavSheet({ bell, ...panel }: SidebarPanelProps) {
 
   return (
     <Sheet open={mobileOpen} onOpenChange={setMobileOpen}>
-      <MobileHeader bell={bell} />
+      {children}
       <SheetContent aria-describedby={undefined} className="p-4" onBackdropClick={closeDialog}>
         <SheetTitle className="sr-only">Navigation</SheetTitle>
         <SidebarPanel {...panel} collapsed={false} onClose={closeDialog} onNavigate={closeDialog} />

@@ -77,6 +77,7 @@ planTest('Add membership explains empty plan results and keeps the dialog contex
   expect(planTraffic.requests.slice(beforeSite), 'site selection needs only its normal active plan request').toEqual([activePlanPath]);
 
   await dialog.getByRole('link', { name: 'Back to memberships' }).click();
+  await page.getByRole('button', { name: 'Discard changes', exact: true }).click();
   await expect(dialog).toBeHidden();
   await signOut(page);
   await expect(page).toHaveURL(/\/$/);
@@ -258,10 +259,11 @@ test('editing recorded status and dates persists on details and history after re
 
   await test.step('confirm the persisted detail, reload and member history', async () => {
     await expect(page.getByText('Recorded status: Suspended.', { exact: true }), 'detail shows the edited recorded status').toBeVisible();
-    await expect(page.getByText(updatedEndDate, { exact: true }), 'detail shows the edited end date').toBeVisible();
+    const displayUpdatedEndDate = updatedEndDate.split('-').reverse().join('/');
+    await expect(page.getByText(displayUpdatedEndDate, { exact: true }), 'detail shows the edited end date').toBeVisible();
     await page.reload();
     await expect(page.getByText('Recorded status: Suspended.', { exact: true }), 'edited recorded status persists across reload').toBeVisible();
-    await expect(page.getByText(updatedEndDate, { exact: true }), 'edited end date persists across reload').toBeVisible();
+    await expect(page.getByText(displayUpdatedEndDate, { exact: true }), 'edited end date persists across reload').toBeVisible();
     const rows = acceptance.harness.queryRows(`SELECT status::text AS status, end_date::text AS end_date, membership_plan_id::text AS membership_plan_id, customer_id::text AS customer_id FROM app.memberships WHERE id = '${membershipId}'`);
     expect(rows, 'the arranged membership row still exists once').toHaveLength(1);
     expect(columnText(rows[0], 'status'), 'stored row keeps the edited recorded status').toBe('suspended');
@@ -272,7 +274,7 @@ test('editing recorded status and dates persists on details and history after re
     const historyLink = page.getByRole('link', { name: `View membership: ${planName}, ${startDate}`, exact: true });
     await expect(historyLink, 'member history still links the edited membership').toBeVisible();
     await expect(historyLink, 'member history link stays in scope').toHaveAttribute('href', `/dashboard/memberships/${membershipId}?organization=${organizationId}`);
-    await expect(page.getByText(`${startDate} – ${updatedEndDate} · Suspended`, { exact: true }), 'member history reflects the edited dates and status').toBeVisible();
+    await expect(page.getByRole('main').getByText(`${startDate} – ${updatedEndDate} · Suspended`, { exact: true }), 'member history reflects the edited dates and status').toBeVisible();
   });
 });
 
@@ -310,12 +312,13 @@ test('cancelling an edit and leaving creation preserves the existing membership 
     await page.getByLabel('Recorded status', { exact: true }).selectOption('cancelled');
     await page.getByLabel('End date', { exact: true }).fill(dayOffset(10));
     await page.getByRole('link', { name: 'Cancel', exact: true }).click();
+    await page.getByRole('button', { name: 'Discard changes', exact: true }).click();
     await expect(page, 'Cancel returns to the membership detail page').toHaveURL(new RegExp(`/dashboard/memberships/${membershipId}(\\?|$)`));
   });
 
   await test.step('confirm the existing membership is unchanged', async () => {
     await expect(page.getByText('Recorded status: Active.', { exact: true }), 'cancelled edit leaves the recorded status').toBeVisible();
-    await expect(page.getByText(endDate, { exact: true }), 'cancelled edit leaves the end date').toBeVisible();
+    await expect(page.getByText(endDate.split('-').reverse().join('/'), { exact: true }), 'cancelled edit leaves the end date').toBeVisible();
     const rows = acceptance.harness.queryRows(membershipQuery);
     expect(rows, 'cancelled edit preserves the observed membership').toEqual(before);
     expect(rows, 'cancelled edit stores no additional row').toHaveLength(1);
@@ -332,6 +335,7 @@ test('cancelling an edit and leaving creation preserves the existing membership 
     await page.getByLabel('Start date', { exact: true }).fill(startDate);
     await page.getByLabel('End date', { exact: true }).fill(endDate);
     await page.getByRole('link', { name: 'Back to memberships', exact: true }).click();
+    await page.getByRole('button', { name: 'Discard changes', exact: true }).click();
     await expect(page, 'back navigation returns to the memberships list').toHaveURL(/\/dashboard\/memberships\?/);
   });
 

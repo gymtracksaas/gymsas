@@ -11,8 +11,7 @@ export type DashboardNavKey =
   | "sites"
   | "staff"
   | "announcements"
-  | "roles"
-  | "switch-organization";
+  | "roles";
 
 export interface DashboardNavItem {
   readonly key: DashboardNavKey;
@@ -28,7 +27,6 @@ export interface DashboardNavGroup {
 
 export interface DashboardNavigation {
   readonly groups: readonly DashboardNavGroup[];
-  readonly utilities: readonly DashboardNavItem[];
 }
 
 export interface WorkspaceProjection {
@@ -137,12 +135,10 @@ function dashboardHref(organizationId: string): string {
 export function dashboardNavigation({
   organizationId,
   role,
-  organizationCount,
   allowedPages,
 }: {
   organizationId: string;
   role: StaffRole;
-  organizationCount: number;
   allowedPages: readonly WorkspacePageKey[];
 }): DashboardNavigation {
   const href = (path: string) =>
@@ -174,15 +170,6 @@ export function dashboardNavigation({
       : [];
   const organization = organizationAll.filter((item) => allowed.has(item.key));
 
-  const utilities: DashboardNavItem[] = [];
-  if (organizationCount > 1) {
-    utilities.push({
-      key: "switch-organization",
-      label: `Switch organization (${organizationCount})`,
-      href: "/select-organization",
-    });
-  }
-
   return {
     groups: [
       { id: "workspace", label: "Workspace", items: workspace },
@@ -193,6 +180,5 @@ export function dashboardNavigation({
         ? [{ id: "organization" as const, label: "Organization", items: organization }]
         : []),
     ],
-    utilities,
   };
 }
