@@ -142,7 +142,7 @@ Never rewrite applied SQL, bypass history with dashboard edits, reset the databa
 
 ## How PROD SQL is triggered
 
-`pnpm db:apply:prod` invokes the same supervised command. GitHub Actions validates the candidate and runs the disposable database rehearsal. The authorized release operator applies PROD separately. The command requires verified database target and creator records. Recheck the live baseline and recovery evidence for each release.
+The approved `production` job applies PROD SQL after its [backup](#automatic-backup), as one step of the [automated release](rollout.md#automated-release). While `PRODUCTION_ENABLED` is unset, the release operator runs `pnpm db:apply:prod` by hand. Both use the same executor, target check and creator check.
 
 ## Completion evidence
 
