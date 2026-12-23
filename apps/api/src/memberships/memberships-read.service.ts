@@ -1,7 +1,8 @@
-import { HttpException, Injectable } from '@nestjs/common';
+import { Injectable } from '@nestjs/common';
 import { CredentialGateReadException, CredentialGateService } from '../auth/credential-gate.service.js';
 import { translateCustomerDatabaseError } from '../customer-domain/errors/database-errors.js';
-import { and, desc, eq, sql, type SQL } from 'drizzle-orm';
+import { and, desc, eq, inArray, sql, type SQL } from 'drizzle-orm';
+import { QueryBuilder } from 'drizzle-orm/pg-core';
 
 import type { AuthenticatedUser } from '../auth/auth-user.js';
 import { RbacRolloutState } from '../authorization/rbac-rollout.js';
@@ -24,7 +25,7 @@ import {
   isCustomerPermissionEffective,
 } from '../customer-domain/scope/customer-scope.js';
 import { organizationHeader, uuid } from '../customer-domain/validation/scalars.js';
-import { DatabaseService, type DatabaseTransaction } from '../database/database.service.js';
+import { DatabaseService, type DatabaseTransaction, type IdentityReadBudget } from '../database/database.service.js';
 import {
   customers,
   membershipPlans,
@@ -68,6 +69,7 @@ export class MembershipsReadService {
   async listForRequest(
     user: AuthenticatedUser,
     input: () => { organizationId: string; query: MembershipQuery },
+    budget?: IdentityReadBudget,
   ): Promise<Page<MembershipListRead>> {
     try {
       return await this.credentialGate.withAllowedIdentityRead(user, async (tx) => {
@@ -149,11 +151,9 @@ export class MembershipsReadService {
           offset: query.offset,
           hasMore: rows.length > query.limit,
         };
-      });
+      }, budget);
     } catch (error) {
-      if (error instanceof CredentialGateReadException) {
-        throw new HttpException(error.getResponse(), error.getStatus());
-      }
+      if (error instanceof CredentialGateReadException) throw error;
       throw translateCustomerDatabaseError(error);
     }
   }
@@ -206,6 +206,14 @@ export class MembershipsReadService {
     evaluatedAt: Date,
   ): Promise<Page<MembershipRead & MembershipWithRelations>> {
     const { memberOn, planOn } = this.relationJoins(scope);
+    const siteOn = and(eq(sites.id, memberships.siteId), eq(sites.organizationId, memberships.organizationId));
+    const pageIds = new QueryBuilder().select({ id: memberships.id })
+      .from(memberships)
+      .innerJoin(sites, siteOn)
+      .where(and(...predicates))
+      .orderBy(desc(memberships.createdAt), desc(memberships.id))
+      .limit(query.limit + 1)
+      .offset(query.offset);
     const rows = await tx.select({
       membership: memberships,
       validity: membershipValiditySelection(evaluatedAt),
@@ -213,13 +221,11 @@ export class MembershipsReadService {
       plan: { id: membershipPlans.id, name: membershipPlans.name },
     })
       .from(memberships)
-      .innerJoin(sites, and(eq(sites.id, memberships.siteId), eq(sites.organizationId, memberships.organizationId)))
+      .innerJoin(sites, siteOn)
       .leftJoin(customers, memberOn)
       .leftJoin(membershipPlans, planOn)
-      .where(and(...predicates))
-      .orderBy(desc(memberships.createdAt), desc(memberships.id))
-      .limit(query.limit + 1)
-      .offset(query.offset);
+      .where(and(customerPredicate(scope, memberships), inArray(memberships.id, pageIds)))
+      .orderBy(desc(memberships.createdAt), desc(memberships.id));
 
     return {
       items: rows.slice(0, query.limit).map(({ membership, validity, member, plan }) => ({
@@ -247,6 +253,7 @@ export class MembershipsReadService {
   async getForRequest(
     user: AuthenticatedUser,
     input: () => { organizationId: string; membershipId: string; query: MembershipDetailQuery },
+    budget?: IdentityReadBudget,
   ): Promise<MembershipRead | MembershipDetailRead> {
     try {
       return await this.credentialGate.withAllowedIdentityRead(user, async (tx) => {
@@ -314,11 +321,9 @@ export class MembershipsReadService {
               : { access: 'missing' };
           return { ...membership, relations: { member, plan } };
         });
-      });
+      }, budget);
     } catch (error) {
-      if (error instanceof CredentialGateReadException) {
-        throw new HttpException(error.getResponse(), error.getStatus());
-      }
+      if (error instanceof CredentialGateReadException) throw error;
       throw translateCustomerDatabaseError(error);
     }
   }

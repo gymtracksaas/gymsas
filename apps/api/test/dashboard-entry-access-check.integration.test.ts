@@ -22,12 +22,18 @@ import {
 } from './support/customer-postgres-harness.js';
 
 const { atlas, rif, atlasOne, atlasTwo } = customerFixture;
-const rollout = new RbacRolloutState(['members.read', 'memberships.read', 'plans.read']);
+const rollout = new RbacRolloutState(['members.read', 'memberships.read', 'plans.read', 'payments.summary.read']);
 const customUser = id(9101);
 const customRole = id(9102);
 const customMembership = id(9103);
 const managerMembership = id(33);
 const gatedUser = id(9120);
+const platformManager = id(9130);
+const supervisorUser = id(9140);
+const supervisorRole = id(9141);
+const supervisorMembership = id(9142);
+const supervisorAtlasOne = id(9143);
+const supervisorAtlasTwo = id(9144);
 
 const jwtUsers: Record<string, string> = {
   owner: customerFixture.atlasOwner,
@@ -37,7 +43,10 @@ const jwtUsers: Record<string, string> = {
   revoked: customerFixture.revokedManager,
   provisioning: customerFixture.provisioningOwner,
   custom: customUser,
+  suspended: customerFixture.suspendedOwner,
   gated: gatedUser,
+  platformManager,
+  supervisor: supervisorUser,
 };
 
 let harness: CustomerPostgresHarness | undefined;
@@ -93,11 +102,36 @@ beforeAll(async () => {
     await tx`INSERT INTO auth.users VALUES (${gatedUser})`;
     await tx`INSERT INTO app.staff_memberships(id, organization_id, auth_user_id, role)
       VALUES (${id(9121)}, ${atlas}, ${gatedUser}, 'manager')`;
+    await tx`INSERT INTO auth.users VALUES (${platformManager})`;
+    await tx`INSERT INTO app.staff_memberships(id, organization_id, auth_user_id, role)
+      VALUES (${id(9131)}, ${atlas}, ${platformManager}, 'manager')`;
+    await tx`INSERT INTO private.platform_admins(auth_user_id) VALUES (${platformManager})`;
     const issued = new Date(Date.now() - 60_000);
     await tx`INSERT INTO private.credential_gates
       (auth_user_id, generation, state, organization_id, issued_at, expires_at, invalid_before)
       VALUES (${gatedUser}, 1, 'change_required', ${atlas}, ${issued},
         ${new Date(issued.getTime() + 72 * 3_600_000)}, ${issued})`;
+    await tx`INSERT INTO auth.users VALUES (${supervisorUser})`;
+    await tx`INSERT INTO app.staff_roles(id, organization_id, name, catalog_version)
+      VALUES (${supervisorRole}, ${atlas}, 'Cash supervisor', 1)`;
+    await tx`INSERT INTO app.staff_role_permissions(staff_role_id, permission_key) VALUES
+      (${supervisorRole}, 'payments.summary.read'),
+      (${supervisorRole}, 'memberships.read'),
+      (${supervisorRole}, 'members.read')`;
+    await tx`INSERT INTO app.staff_memberships(id, organization_id, auth_user_id, role, custom_role_id)
+      VALUES (${supervisorMembership}, ${atlas}, ${supervisorUser}, NULL, ${supervisorRole})`;
+    await tx`INSERT INTO app.site_assignments(id, organization_id, staff_membership_id, site_id) VALUES
+      (${supervisorAtlasOne}, ${atlas}, ${supervisorMembership}, ${atlasOne}),
+      (${supervisorAtlasTwo}, ${atlas}, ${supervisorMembership}, ${atlasTwo})`;
+    await tx`INSERT INTO app.membership_periods(id, organization_id, site_id, customer_id, membership_id,
+        starts_on, ends_on_exclusive, due_date, price_minor, status) VALUES
+      (${id(9150)}, ${atlas}, ${atlasOne}, ${id(50)}, ${id(70)}, '2026-10-01', '2026-11-01', '2026-10-01', 25000, 'expected'),
+      (${id(9151)}, ${atlas}, ${atlasTwo}, ${id(51)}, ${id(71)}, '2026-10-01', '2026-11-01', '2026-10-01', 25000, 'expected')`;
+    await tx`INSERT INTO app.payments(id, organization_id, membership_period_id, amount_minor, received_at,
+        recorded_by_auth_user_id, collected_site_id) VALUES
+      (${id(9160)}, ${atlas}, ${id(9150)}, 30000, now(), ${customerFixture.atlasOwner}, ${atlasOne}),
+      (${id(9161)}, ${atlas}, ${id(9151)}, 7000, now(), ${customerFixture.atlasOwner}, ${atlasOne}),
+      (${id(9162)}, ${atlas}, ${id(9151)}, 50000, now(), ${customerFixture.atlasOwner}, ${atlasTwo})`;
   });
   database = harness.database;
   const gate = new CredentialGateService(database);
@@ -143,10 +177,28 @@ describe('GET /dashboard-overview?entry=login', () => {
   });
 
   it.each([
+    ['manager', 'manager', ['workspace', 'upcoming', 'expired']],
+    ['custom', 'custom', ['workspace']],
+    ['suspended', 'owner', ['workspace', 'upcoming', 'expired', 'summary']],
+  ])('opens the only workspace of the %s caller with the sections of that role', async (token, role, sections) => {
+    const records = lines((await authorized(token, '/dashboard-overview?entry=login').expect(200)).text);
+    expect(records[0]!.workspace).toMatchObject({
+      user: { id: jwtUsers[token] }, organization: { role }, organizationCount: 1, platformAdmin: false,
+    });
+    expect(records.map((record) => Object.keys(record)[0])).toEqual(sections);
+  });
+
+  it('refuses the entry without a verified session', async () => {
+    await request(app.getHttpServer()).get('/dashboard-overview?entry=login').expect(401);
+    await authorized('expired', '/dashboard-overview?entry=login').expect(401);
+  });
+
+  it.each([
     ['dual', 'choose'],
     ['platformOnly', 'admin'],
     ['revoked', 'no-access'],
     ['provisioning', 'start'],
+    ['platformManager', 'start'],
   ])('routes %s to %s with no workspace or widget work', async (token, route) => {
     const { result, operations } = await recordOperations(() => authorized(token, '/dashboard-overview?entry=login').expect(200));
     expect(lines(result.text)).toEqual([{ route }]);
@@ -229,64 +281,84 @@ describe('GET /dashboard-overview?entry=login', () => {
     expect(operations).not.toContain('dashboard_deadlines_pair');
   });
 
-  it('uses one paired deadline read after workspace and before cash for entry and explicit selection', async () => {
-    const dashboard = app.get(DashboardOverviewService);
-    expect(dashboard.deadlineReads).toBe('sequential');
-    for (const [path, organizationId] of [
-      ['/dashboard-overview?entry=login', undefined],
-      ['/dashboard-overview', atlas],
-    ] as const) {
-      const previous = dashboard.deadlineReads;
-      dashboard.deadlineReads = 'paired';
-      try {
-        const { result, operations } = await recordOperations(() =>
-          authorized('owner', path, organizationId).expect(200));
-        expect(lines(result.text).map((record) => Object.keys(record)[0])).toEqual([
-          'workspace', 'upcoming', 'expired', 'summary',
-        ]);
-        expect(operations.filter((operation) => operation === 'dashboard_deadlines_pair')).toHaveLength(1);
-        expect(operations).not.toContain('membership_deadline_rows');
-        expect(operations).not.toContain('dashboard_upcoming');
-        expect(operations).not.toContain('dashboard_expired');
-        expect(operations.filter((operation) => operation === 'customer_workspace')).toHaveLength(1);
-        expect(operations.filter((operation) => operation === 'identity_read')).toHaveLength(1);
-        expect(operations).not.toContain('customer_scope');
-        expect(operations).not.toContain('selected_workspace');
-        expect(operations.indexOf('customer_workspace')).toBeLessThan(operations.indexOf('dashboard_deadlines_pair'));
-        expect(operations.indexOf('dashboard_deadlines_pair')).toBeLessThan(operations.indexOf('dashboard_cash_summary'));
-      } finally {
-        dashboard.deadlineReads = previous;
-      }
-    }
-  });
-
-  it('keeps authorization, denial and credential gate ahead of a paired deadline read', async () => {
-    const dashboard = app.get(DashboardOverviewService);
-    const previous = dashboard.deadlineReads;
-    dashboard.deadlineReads = 'paired';
-    try {
-      for (const scenario of [
-        { token: 'owner', path: '/dashboard-overview', organizationId: rif, code: 'FORBIDDEN' },
-        { token: 'platformOnly', path: '/dashboard-overview', organizationId: atlas, code: 'FORBIDDEN' },
-        { token: 'revoked', path: '/dashboard-overview', organizationId: atlas, code: 'FORBIDDEN' },
-        { token: 'gated', path: '/dashboard-overview?entry=login', organizationId: undefined, code: 'PASSWORD_CHANGE_REQUIRED' },
-      ] as const) {
-        const { result, operations } = await recordOperations(() =>
-          authorized(scenario.token, scenario.path, scenario.organizationId).expect(403));
-        expect(result.body).toMatchObject({ code: scenario.code });
-        expect(operations).not.toContain('dashboard_entry');
-        expect(operations).not.toContain('dashboard_deadlines_pair');
-        expect(operations).not.toContain('dashboard_upcoming');
-        expect(operations).not.toContain('dashboard_expired');
-        expect(operations).not.toContain('dashboard_cash_summary');
-      }
-    } finally {
-      dashboard.deadlineReads = previous;
-    }
-  });
-
   it('keeps refusing a foreign organization on the explicit path', async () => {
     const response = await authorized('owner', '/dashboard-overview', rif).expect(403);
+    expect(response.body).toMatchObject({ code: 'FORBIDDEN' });
+  });
+});
+
+describe('GET /dashboard-overview cash section follows the next request', () => {
+  const bucket = (count: number, netAmountMinor: string) =>
+    ({ count, netAmountMinor, reversedCount: 0, reversedAmountMinor: '0' });
+  const one = { siteId: atlasOne, siteName: 'Atlas One', month: bucket(2, '37000') };
+  const two = { siteId: atlasTwo, siteName: 'Atlas Two', month: bucket(1, '50000') };
+  const bothSites = { month: bucket(3, '87000'), sites: [one, two] };
+
+  type CashSection = {
+    today: object;
+    week: object;
+    month: object;
+    sites: Array<{ siteId: string; siteName: string; month: object }>;
+  };
+
+  async function supervisorSections() {
+    const response = await authorized('supervisor', '/dashboard-overview', atlas).expect(200);
+    return Object.assign({}, ...lines(response.text)) as { upcoming?: object | null; expired?: object | null; summary?: CashSection };
+  }
+
+  async function supervisorMonth() {
+    const { summary } = await supervisorSections();
+    return {
+      month: summary?.month,
+      sites: summary?.sites.map(({ siteId, siteName, month }) => ({ siteId, siteName, month })),
+    };
+  }
+
+  const removeSites = (assignments: string[]) =>
+    harness!.admin`UPDATE app.site_assignments SET revoked_at = now() WHERE id IN ${harness!.admin(assignments)}`;
+  const restoreSites = () =>
+    harness!.admin`UPDATE app.site_assignments SET revoked_at = NULL WHERE staff_membership_id = ${supervisorMembership}`;
+
+  it('drops a removed site and its total from the next request', async () => {
+    expect(await supervisorMonth()).toEqual(bothSites);
+    try {
+      await removeSites([supervisorAtlasOne]);
+      expect(await supervisorMonth()).toEqual({ month: two.month, sites: [two] });
+    } finally {
+      await restoreSites();
+    }
+    expect(await supervisorMonth()).toEqual(bothSites);
+  });
+
+  it('shows no site and zero totals after the last site is removed', async () => {
+    expect(await supervisorMonth()).toEqual(bothSites);
+    try {
+      await removeSites([supervisorAtlasOne, supervisorAtlasTwo]);
+      const zero = bucket(0, '0');
+      expect((await supervisorSections()).summary).toMatchObject({ today: zero, week: zero, month: zero, sites: [] });
+    } finally {
+      await restoreSites();
+    }
+  });
+
+  it('keeps loading without a cash section after the permission leaves the role', async () => {
+    expect(await supervisorMonth()).toEqual(bothSites);
+    try {
+      await harness!.admin`DELETE FROM app.staff_role_permissions
+        WHERE staff_role_id = ${supervisorRole} AND permission_key = 'payments.summary.read'`;
+      const after = await supervisorSections();
+      expect(after).not.toHaveProperty('summary');
+      expect(after.upcoming).toMatchObject({ items: expect.any(Array) });
+      expect(after.expired).toMatchObject({ items: expect.any(Array) });
+    } finally {
+      await harness!.admin`INSERT INTO app.staff_role_permissions(staff_role_id, permission_key)
+        VALUES (${supervisorRole}, 'payments.summary.read') ON CONFLICT DO NOTHING`;
+    }
+    expect(await supervisorMonth()).toEqual(bothSites);
+  });
+
+  it('refuses a platform administrator without a membership', async () => {
+    const response = await authorized('platformOnly', '/dashboard-overview', atlas).expect(403);
     expect(response.body).toMatchObject({ code: 'FORBIDDEN' });
   });
 });

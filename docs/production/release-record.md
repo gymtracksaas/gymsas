@@ -20,7 +20,7 @@ Each section has a record to fill and a gate to decide. A gate ends in `GO`, `ST
 | MR source SHA reviewed | _[fill]_ |
 | GitHub Actions full-run evidence for the source SHA | _[fill link]_ |
 | Merged `main` SHA | _[fill]_ |
-| Protected `main` CI (`GymTrack CI` / `validation-gate`) result for the `main` SHA | _[fill link]_ |
+| Protected `main` CI (`GymTrack release` / `release-gate`) result for the `main` SHA | _[fill link]_ |
 | Protected tag and tagged SHA | _[fill]_ |
 | Config revision SHA | _[fill]_ |
 | App commit SHA built into both deployments | _[fill]_ |

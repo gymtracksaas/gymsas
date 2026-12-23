@@ -7,8 +7,10 @@ import { fileURLToPath } from "node:url";
 import {
   decideProxyRoute,
   isProtectedPath,
+  isTransientProxyAuthError,
   planProxyRedirect,
   PROXY_MATCHER,
+  PROXY_PASSTHROUGH_ROUTES,
   PROTECTED_PREFIXES,
   PUBLIC_AUTH_ROUTES,
 } from "./proxy-routing.ts";
@@ -48,7 +50,10 @@ test("first-site setup requires authentication without matching neighboring rout
 });
 
 test("the auth-flow routes stay public so /invite is reachable unauthenticated", () => {
-  assert.deepEqual([...PUBLIC_AUTH_ROUTES], ["/login", "/signup", "/auth/callback", "/invite"]);
+  assert.deepEqual(
+    [...PUBLIC_AUTH_ROUTES],
+    ["/login", "/signup", "/auth/callback", "/invite", "/forgot-password", "/reset-password"],
+  );
   for (const route of PUBLIC_AUTH_ROUTES) {
     assert.equal(isProtectedPath(route), false, `${route} must remain public`);
   }
@@ -220,4 +225,28 @@ test("an invalidated API session can reach reauthentication with a signed cookie
     authenticated: true,
     reauthenticate: true,
   }), { kind: "pass" });
+});
+
+test("JSON and CSV dashboard route handlers bypass proxy redirects", () => {
+  for (const pathname of PROXY_PASSTHROUGH_ROUTES) {
+    assert.deepEqual(
+      decideProxyRoute({ pathname, authenticated: false }),
+      { kind: "pass" },
+      pathname,
+    );
+  }
+});
+
+test("transient auth outages pass through instead of redirecting active users to login", () => {
+  assert.deepEqual(
+    decideProxyRoute({ pathname: "/dashboard", authenticated: false, authUnavailable: true }),
+    { kind: "pass" },
+  );
+  assert.equal(isTransientProxyAuthError({ name: "AuthRetryableFetchError", status: 0 }), true);
+  assert.equal(isTransientProxyAuthError({ name: "TimeoutError" }), true);
+  assert.equal(isTransientProxyAuthError({ status: 503, message: "service unavailable" }), true);
+  assert.equal(isTransientProxyAuthError({ message: "Failed to fetch JWKS" }), true);
+  assert.equal(isTransientProxyAuthError({ name: "AuthSessionMissingError", status: 400 }), false);
+  assert.equal(isTransientProxyAuthError({ name: "AuthApiError", status: 401 }), false);
+  assert.equal(isTransientProxyAuthError({ name: "AuthApiError", status: 403 }), false);
 });

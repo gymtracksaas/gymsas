@@ -14,7 +14,7 @@ import { bashPath } from './bash-path.mjs';
 
 const root = new URL('../../', import.meta.url);
 const script = readFileSync(new URL('./migrate.sh', import.meta.url), 'utf8').replace(/\r\n/g, '\n');
-const pipeline = readFileSync(new URL('../../.github/workflows/ci.yml', import.meta.url), 'utf8').replace(/\r\n/g, '\n');
+const pipeline = readFileSync(new URL('../../.github/workflows/release.yml', import.meta.url), 'utf8').replace(/\r\n/g, '\n');
 const url = 'postgresql://postgres.hlycqcypnlycidpgkkyb:synthetic-password@aws-1-eu-west-1.pooler.supabase.com:5432/postgres';
 const registry = { dev: { verified: true, projectRef: 'hlycqcypnlycidpgkkyb', apiUrl: 'https://hlycqcypnlycidpgkkyb.supabase.co' } };
 const context = { CI: 'true', CI_PIPELINE_SOURCE: 'push', CI_COMMIT_BRANCH: 'develop', CI_COMMIT_REF_PROTECTED: 'true', CI_JOB_NAME: 'migrate_dev', MIGRATION_DATABASE_URL: url };
@@ -91,10 +91,9 @@ test('a stale initial develop head blocks entry into the application runner', ()
 
 test('CI exposes no DEV migration job and keeps local guards intact', () => {
   assert.doesNotMatch(pipeline, /migrate_dev:|deliver_dev:|deliver_prod:|prepare_prod:/);
-  const release = readFileSync(new URL("../../.github/scripts/release.sh", import.meta.url), "utf8");
+  const release = readFileSync(new URL('../delivery/release.mjs', import.meta.url), 'utf8');
   assert.doesNotMatch(pipeline + release, /migrate\.sh apply|db:apply:dev/);
-  assert.match(release, /manual-prod\.mjs --ci-apply/);
-  assert.match(release, /release-guards\.mjs assert-staged-smoke/);
+  assert.match(release, /manual-prod\.mjs', \['--ci-apply'/);
   const cli = readFileSync(new URL('./run-cli.mjs', import.meta.url), 'utf8');
   assert.match(cli, /assertWriteContext\(target\)/);
   assert.doesNotMatch(cli, /CI_COMMIT_BRANCH === 'main'/);
@@ -361,6 +360,26 @@ test('runtime catalog rejects role, grants, policy, RLS, Data API and integrity 
   ]) assert.throws(() => verifyFixtureSnapshot('after', { ...after, ...patch }));
 });
 
+
+test('a reviewed rule is accepted as PostgreSQL reprints it after an upgrade, and no other text is', () => {
+  const rules = JSON.parse(readFileSync(new URL('./reprinted-rules.json', import.meta.url), 'utf8'));
+  const reprint = value => rules.find(({ reviewed }) => reviewed === value)?.reprinted ?? value;
+  const upgraded = change => ({
+    ...after,
+    businessCatalog: { ...canonicalCatalog.businessCatalog,
+      constraints: canonicalCatalog.businessCatalog.constraints.map(row => ({ ...row, definition: change(row.definition) })) },
+    adminCatalog: { ...after.adminCatalog,
+      constraints: after.adminCatalog.constraints.map(row => ({ ...row, definition: change(row.definition) })) },
+  });
+  const definitions = snapshot => [...snapshot.businessCatalog.constraints, ...snapshot.adminCatalog.constraints].map(row => row.definition);
+  const changed = definitions(upgraded(reprint)).filter((value, index) => value !== definitions(after)[index]);
+  assert.equal(changed.length, 4);
+  verifyFixtureSnapshot('after', upgraded(reprint));
+  for (const definition of changed) {
+    const weaker = value => reprint(value) === definition ? definition.replace(/'active'|120|150|255/, "'x'") : reprint(value);
+    assert.throws(() => verifyFixtureSnapshot('after', upgraded(weaker)), { code: 'ERR_ASSERTION' });
+  }
+});
 
 test('NULL policy qualifiers normalize without crashing yet stay rejected as drift', () => {
   // INSERT policies carry qual = NULL (their predicate lives in with_check),

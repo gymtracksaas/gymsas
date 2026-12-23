@@ -37,7 +37,136 @@ paths:
         '403':
           description: Credential gate or live Platform Admin eligibility denied access
         '503':
-          description: Credential status unavailable
+          description: Token verification or credential status unavailable
+    post:
+      operationId: createAdminOrganization
+      description: >
+        Platform Admin only. A missing timezone takes Africa/Casablanca.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [name, slug]
+              properties:
+                name: {type: string, minLength: 1, maxLength: 150}
+                slug: {type: string, pattern: '^[a-z0-9]+(?:-[a-z0-9]+)*$', maxLength: 100}
+                phone: {type: [string, 'null'], maxLength: 30}
+                email: {type: [string, 'null'], maxLength: 255}
+                currency: {type: string, pattern: '^[A-Z]{3}$'}
+                timezone: {$ref: '#/components/schemas/TimeZoneName'}
+      responses:
+        '201':
+          description: Created organization
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/Organization'}
+        '400': {$ref: '#/components/responses/InvalidAdminWrite'}
+        '401': {description: Authentication required}
+        '403': {description: Platform Admin access required}
+        '409': {description: Organization slug already exists}
+  /admin/organizations/{organizationId}:
+    patch:
+      operationId: updateAdminOrganization
+      description: >
+        Platform Admin only. Send at least one field. A missing timezone keeps
+        the stored one.
+      parameters:
+        - &organizationIdParameter
+          name: organizationId
+          in: path
+          required: true
+          schema: {type: string, format: uuid}
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              minProperties: 1
+              properties:
+                name: {type: string, minLength: 1, maxLength: 150}
+                phone: {type: [string, 'null'], maxLength: 30}
+                email: {type: [string, 'null'], maxLength: 255}
+                currency: {type: string, pattern: '^[A-Z]{3}$'}
+                timezone: {$ref: '#/components/schemas/TimeZoneName'}
+      responses:
+        '200':
+          description: Updated organization
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/Organization'}
+        '400': {$ref: '#/components/responses/InvalidAdminWrite'}
+        '401': {description: Authentication required}
+        '403': {description: Platform Admin access required}
+        '404': {description: Organization not found}
+  /admin/organizations/{organizationId}/sites:
+    post:
+      operationId: createAdminSite
+      description: >
+        Platform Admin only. A missing timezone takes the organization's. That
+        inherited value follows the same rule and is refused, not copied, when
+        it breaks it.
+      parameters:
+        - *organizationIdParameter
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [name]
+              properties:
+                name: {type: string, minLength: 1, maxLength: 150}
+                timezone: {$ref: '#/components/schemas/TimeZoneName'}
+      responses:
+        '201':
+          description: Created site
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/Site'}
+        '400': {$ref: '#/components/responses/InvalidAdminWrite'}
+        '401': {description: Authentication required}
+        '403': {description: Platform Admin access required}
+        '404': {description: Organization not found}
+        '409': {description: The Owner must complete first-site onboarding}
+  /admin/organizations/{organizationId}/sites/{siteId}:
+    patch:
+      operationId: updateAdminSite
+      description: >
+        Platform Admin only. Send at least one field. A missing timezone keeps
+        the stored one.
+      parameters:
+        - *organizationIdParameter
+        - name: siteId
+          in: path
+          required: true
+          schema: {type: string, format: uuid}
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              minProperties: 1
+              properties:
+                name: {type: string, minLength: 1, maxLength: 150}
+                timezone: {$ref: '#/components/schemas/TimeZoneName'}
+      responses:
+        '200':
+          description: Updated site
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/Site'}
+        '400': {$ref: '#/components/responses/InvalidAdminWrite'}
+        '401': {description: Authentication required}
+        '403': {description: Platform Admin access required}
+        '404': {description: Organization or site not found}
   /admin/organizations/{organizationId}/first-owner:
     servers: [{url: /}]
     parameters: &firstOwnerParameters
@@ -101,7 +230,30 @@ components:
       type: http
       scheme: bearer
       bearerFormat: JWT
+  responses:
+    InvalidAdminWrite:
+      description: >
+        Invalid request. A refused time zone answers with code INVALID_TIMEZONE.
+        Nothing is stored and no audit event is written.
+      content:
+        application/json:
+          schema:
+            type: object
+            required: [statusCode, error, message]
+            properties:
+              statusCode: {type: integer, const: 400}
+              error: {type: string}
+              message: {type: string}
+              code: {type: string, const: INVALID_TIMEZONE}
   schemas:
+    TimeZoneName:
+      type: string
+      maxLength: 50
+      description: >
+        A name the API runtime accepts that is also spelled exactly as in the
+        database time zone list, for example Africa/Casablanca, Europe/Paris or
+        UTC. Offsets such as +01:00, other capitalisation, empty text and
+        surrounding spaces are refused.
     FirstOwnerStatus:
       type: object
       required: [status, failureCode, deliveryStatus]
@@ -121,5 +273,15 @@ components:
         currency: {type: string}
         timezone: {type: string}
         status: {type: string, enum: [provisioning, active, suspended]}
+        createdAt: {type: string, format: date-time}
+        updatedAt: {type: string, format: date-time}
+    Site:
+      type: object
+      required: [id, organizationId, name, timezone, createdAt, updatedAt]
+      properties:
+        id: {type: string, format: uuid}
+        organizationId: {type: string, format: uuid}
+        name: {type: string}
+        timezone: {type: string}
         createdAt: {type: string, format: date-time}
         updatedAt: {type: string, format: date-time}

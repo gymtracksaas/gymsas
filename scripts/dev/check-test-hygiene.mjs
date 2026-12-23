@@ -1,4 +1,5 @@
-import { existsSync, readFileSync, readdirSync, statSync } from 'node:fs';
+import { createHash, randomUUID } from 'node:crypto';
+import { mkdirSync, renameSync, writeFileSync, existsSync, readFileSync, readdirSync, statSync } from 'node:fs';
 import { createRequire } from 'node:module';
 import { join, relative, resolve, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -239,11 +240,44 @@ function main(argv = process.argv.slice(2), cwd = process.cwd()) {
       })
     : ['apps', 'scripts', 'tests'].flatMap((dir) => walkTestFiles(resolve(root, dir), root));
 
+  const cache = !process.env.CI && process.env.GYMTRACK_HYGIENE_CACHE === '1';
+  const directory = resolve(root, '.cache/focused-checks');
+  const receipt = join(directory, 'hygiene.json');
+  const rules = cache && createHash('sha256').update(process.version).update(readFileSync(import.meta.filename)).update(readFileSync(require.resolve('typescript'))).digest('hex');
+  let previous = {};
+  if (cache && existsSync(receipt)) {
+    try {
+      previous = JSON.parse(readFileSync(receipt, 'utf8')) ?? {};
+    } catch (error) {
+      console.warn('Ignoring unreadable hygiene cache:', error.message);
+    }
+  }
+  const next = argv.length ? { ...previous } : {};
+  let reused = 0;
+  let saved = 0;
   const failures = [];
   for (const file of [...new Set(targets)].sort()) {
     if (!isTestFile(file)) continue;
     const source = readFileSync(resolve(root, file), 'utf8');
-    failures.push(...testHygieneViolations(source, file));
+    const digest = cache && createHash('sha256').update(JSON.stringify([rules, file, source])).digest('hex');
+    const entry = previous[file];
+    if (cache && entry?.digest === digest && Number.isFinite(entry.ms)) {
+      next[file] = entry;
+      reused++;
+      saved += entry.ms;
+      continue;
+    }
+    const started = performance.now();
+    const violations = testHygieneViolations(source, file);
+    failures.push(...violations);
+    if (cache && !violations.length) next[file] = { digest, ms: performance.now() - started };
+  }
+  if (cache && !failures.length) {
+    mkdirSync(directory, { recursive: true, mode: 0o700 });
+    const temporary = join(directory, randomUUID());
+    writeFileSync(temporary, JSON.stringify(next), { mode: 0o600, flag: 'wx' });
+    renameSync(temporary, receipt);
+    console.log(`Hygiene reused ${reused} files (~${Math.round(saved)} ms of prior analysis).`);
   }
   for (const failure of failures) console.error(failure);
   return failures.length ? 1 : 0;

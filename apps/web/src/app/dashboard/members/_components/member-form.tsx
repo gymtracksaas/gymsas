@@ -7,6 +7,7 @@ import { useActionState, useEffect, useRef, useState } from "react";
 import Link from "next/link";
 
 import { FORM_SUBMIT_CLASS } from "@/components/actions";
+import { useSurroundingUnsavedChanges } from "@/components/unsaved-changes";
 import type { MemberFormAction } from "../actions";
 import { memberDetailHref, memberListHref, type Member } from "../contracts";
 
@@ -27,6 +28,7 @@ export function MemberForm({
   member?: Member;
 }) {
   const [state, formAction, pending] = useActionState(action, { message: null });
+  const track = useSurroundingUnsavedChanges()?.track;
 
   const errorSummary = useRef<HTMLParagraphElement>(null);
   useEffect(() => {
@@ -53,7 +55,7 @@ export function MemberForm({
     : memberListHref(organizationId);
   const recoveryLabel = member ? "Open the member record" : "Open the member list";
   return (
-    <form action={formAction} aria-busy={pending} className="space-y-5">
+    <form ref={track} action={formAction} aria-busy={pending} className="space-y-5">
       <input name="organizationId" type="hidden" value={organizationId} />
       {member ? <input name="memberId" type="hidden" value={member.id} /> : null}
       {unresolved ? (

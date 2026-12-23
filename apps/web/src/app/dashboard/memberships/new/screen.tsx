@@ -7,8 +7,9 @@ import Link from "next/link";
 import { FormCancelLink, FormDialogBody } from "@/app/dashboard/_components/dashboard-form-dialog";
 import { actionClass } from "@/components/actions";
 import { EmptyState } from "@/components/empty-state";
+import { UnsavedChangesScope, UnsavedEntry } from "@/components/unsaved-changes";
 import { createCustomerApiRequester, type CustomerApiRequester } from "@/lib/api/customer-api";
-import type { MeContextOrganization } from "@/lib/api/me-context";
+import type { MeContextOrganization, SelectedWorkspace } from "@/lib/api/me-context";
 import { WorkspaceShell } from "../../_components/workspace-shell";
 import { MembershipFailure } from "../_components/membership-state";
 import { MembershipMemberSearch } from "../_components/member-combobox";
@@ -48,12 +49,13 @@ export async function NewMembershipScreen({ searchParams, inDialog = false }: { 
  * Page chrome for the creation screen. Rendered only after the caller has a
  * verified organization from live context; presentation only.
  */
-function CreationWorkspace({ organization, organizationId, children, inDialog }: {
-  organization: MeContextOrganization; organizationId: string; children: ReactNode; inDialog: boolean;
+function CreationWorkspace({ organization, workspace, organizationId, children, inDialog }: {
+  organization: MeContextOrganization; workspace?: SelectedWorkspace; organizationId: string; children: ReactNode; inDialog: boolean;
 }) {
   const FormWorkspace = inDialog ? FormDialogBody : WorkspaceShell;
   return <FormWorkspace
     organization={organization}
+    workspace={workspace}
     trail={[{ label: "Memberships", href: workspaceHref("/dashboard/memberships", organizationId) }, { label: "Create membership" }]}
   >
     <section aria-labelledby="membership-creation-heading" className="flex flex-col gap-3">
@@ -71,33 +73,45 @@ async function StandardCreation({ organizationId, filters, inDialog, request }: 
     validateResponse: (value) => validatePlanPage(value, { limit: LIMIT, offset: 0 }),
   });
   let contextOrganization: MeContextOrganization;
-  if (plansResult.ok) contextOrganization = plansResult.organization;
+  let workspace: SelectedWorkspace | undefined;
+  if (plansResult.ok) {
+    contextOrganization = plansResult.organization;
+    workspace = plansResult.workspace;
+  }
   else if (plansResult.failure !== "forbidden") return <MembershipFailure failure={plansResult.failure} />;
   else {
     const context = await request.getContext();
     if (!context.ok) {
-      return <MembershipFailure failure={context.reason === "unauthenticated" ? "unauthenticated" : context.reason === "forbidden" ? "forbidden" : "unavailable"} />;
+      return <MembershipFailure failure={context.reason === "unauthenticated" ? "unauthenticated" : context.reason === "forbidden" ? "forbidden" : "unavailable"} code={context.code} />;
     }
     const found = context.context.organizations.find((item) => item.id.toLowerCase() === organizationId);
     if (!found) return <MembershipFailure failure="forbidden" />;
     contextOrganization = found;
+    workspace = {
+      user: context.context.user,
+      organization: found,
+      organizationCount: context.context.organizations.length,
+      platformAdmin: context.context.platformAdmin,
+    };
   }
   if (!canCreateMembership(contextOrganization)) {
-    return <CreationWorkspace inDialog={inDialog} organization={contextOrganization} organizationId={organizationId}><p className="rounded-lg border border-warning-border bg-warning/40 p-4 text-sm text-warning-foreground">{contextOrganization.status !== "active" ? `This organization is read-only while it is in the ${contextOrganization.status} state.` : contextOrganization.role === "custom" ? "This role does not include membership creation." : "No active authorized site is available for membership creation."}</p></CreationWorkspace>;
+    return <CreationWorkspace inDialog={inDialog} organization={contextOrganization} workspace={workspace} organizationId={organizationId}><p className="rounded-lg border border-warning-border bg-warning/40 p-4 text-sm text-warning-foreground">{contextOrganization.status !== "active" ? `This organization is read-only while it is in the ${contextOrganization.status} state.` : contextOrganization.role === "custom" ? "This role does not include membership creation." : "No active authorized site is available for membership creation."}</p></CreationWorkspace>;
   }
   if (!plansResult.ok) return <MembershipFailure failure={plansResult.failure} />;
   const wrongPlans = plansResult.data.items.some((item) => item.organizationId.toLowerCase() !== organizationId || !item.isActive);
   if (wrongPlans) return <MembershipFailure failure="contract-error" />;
   const organization = plansResult.organization;
-  if (organization.status !== "active") return <CreationWorkspace inDialog={inDialog} organization={organization} organizationId={organizationId}><p className="rounded-lg border border-warning-border bg-warning/40 p-4 text-sm text-warning-foreground">This organization is read-only while it is in the {organization.status} state.</p></CreationWorkspace>;
-  return <CreationWorkspace inDialog={inDialog} organization={organization} organizationId={organizationId}>
-    <ChoiceFilters organization={organization} filters={filters} inDialog={inDialog} />
-    <MembershipMemberSearch key={`${organization.id}:${filters.siteId}`} initialQuery={filters.memberQ}>
-      <CreationForm organization={organization} filters={filters} plans={plansResult.data.items} />
-    </MembershipMemberSearch>
-    <div>
-      <FormCancelLink className={workspaceLinkClass} href={workspaceHref("/dashboard/memberships", organizationId)}>Back to memberships</FormCancelLink>
-    </div>
+  if (organization.status !== "active") return <CreationWorkspace inDialog={inDialog} organization={organization} workspace={workspace} organizationId={organizationId}><p className="rounded-lg border border-warning-border bg-warning/40 p-4 text-sm text-warning-foreground">This organization is read-only while it is in the {organization.status} state.</p></CreationWorkspace>;
+  return <CreationWorkspace inDialog={inDialog} organization={organization} workspace={workspace} organizationId={organizationId}>
+    <UnsavedChangesScope>
+      <ChoiceFilters organization={organization} filters={filters} inDialog={inDialog} />
+      <MembershipMemberSearch key={`${organization.id}:${filters.siteId}`} initialQuery={filters.memberQ}>
+        <CreationForm organization={organization} filters={filters} plans={plansResult.data.items} />
+      </MembershipMemberSearch>
+      <div>
+        <FormCancelLink className={workspaceLinkClass} href={workspaceHref("/dashboard/memberships", organizationId)}>Back to memberships</FormCancelLink>
+      </div>
+    </UnsavedChangesScope>
     {plansResult.data.hasMore ? <p className="text-sm text-muted-foreground">More than 100 plans match. Refine the plan search to find additional choices.</p> : null}
   </CreationWorkspace>;
 }
@@ -106,7 +120,7 @@ function ChoiceFilters({ organization, filters, inDialog }: { organization: MeCo
   return <LiveFilterForm refreshCurrentPage={!inDialog} className="grid gap-4 rounded-2xl border border-border bg-card p-5 sm:grid-cols-2 sm:p-6">
     <input name="organization" type="hidden" value={organization.id} />
     <input name="memberQ" type="hidden" value={filters.memberQ} />
-    <label className="flex flex-col gap-1.5 text-sm font-medium text-foreground" htmlFor="membership-create-siteId">Site<NativeSelect className={operationalFieldClass} defaultValue={filters.siteId} id="membership-create-siteId" name="siteId"><option value="">Choose a site</option>{organization.sites.map((site) => <option key={site.id} value={site.id}>{site.name}</option>)}</NativeSelect></label>
+    <UnsavedEntry><label className="flex flex-col gap-1.5 text-sm font-medium text-foreground" htmlFor="membership-create-siteId">Site<NativeSelect className={operationalFieldClass} defaultValue={filters.siteId} id="membership-create-siteId" name="siteId"><option value="">Choose a site</option>{organization.sites.map((site) => <option key={site.id} value={site.id}>{site.name}</option>)}</NativeSelect></label></UnsavedEntry>
     <label className="flex flex-col gap-1.5 text-sm font-medium text-foreground" htmlFor="membership-create-planQ">Find plan<input className={operationalFieldClass} defaultValue={filters.planQ} id="membership-create-planQ" maxLength={100} name="planQ" /></label>
   </LiveFilterForm>;
 }

@@ -5,7 +5,7 @@ import type postgres from 'postgres';
 
 import type { CustomerScope } from '../../src/customer-domain/scope/customer-scope.js';
 import type { DatabaseTransaction } from '../../src/database/database.service.js';
-import { summaryRowCandidates, summaryRows } from '../../src/payments/financial-read.service.js';
+import { summaryRows } from '../../src/payments/financial-read.service.js';
 
 type SummaryRows = Awaited<ReturnType<typeof summaryRows>>;
 
@@ -28,7 +28,7 @@ export async function invokerSummaryRows(tx: DatabaseTransaction, scope: Custome
 }
 
 export const allSummaryRowCandidates = {
-  ...summaryRowCandidates,
+  legacy: summaryRows,
   invoker: invokerSummaryRows,
 } as const;
 
@@ -37,7 +37,15 @@ export type AnySummaryRowCandidate = keyof typeof allSummaryRowCandidates;
 export const comparedSummaryRowCandidates = (Object.keys(allSummaryRowCandidates) as AnySummaryRowCandidate[])
   .filter((name) => name !== 'legacy');
 
-export function orderSummaryRows(rows: SummaryRows): SummaryRows {
-  return [...rows].sort((left, right) =>
-    `${left.siteId}:${left.authUserId}`.localeCompare(`${right.siteId}:${right.authUserId}`));
+export function orderSummaryRows(rows: SummaryRows) {
+  return [...rows]
+    .map(({
+      displayName: _displayName,
+      role: _role,
+      deactivated: _deactivated,
+      collectorFound: _collectorFound,
+      ...common
+    }) => common)
+    .sort((left, right) =>
+      `${left.siteId}:${left.authUserId}`.localeCompare(`${right.siteId}:${right.authUserId}`));
 }

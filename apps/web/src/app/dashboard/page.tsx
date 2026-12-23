@@ -67,7 +67,8 @@ async function renderDashboard({
   if (directLogin && params.organization === undefined) return renderDirectLogin(params);
   const requested = typeof params.organization === "string" ? params.organization : undefined;
   const earlyOrganization = !directLogin && validUuid(requested) ? requested.toLowerCase() : null;
-  if (!earlyOrganization) return renderWorkspace(params, directLogin, null);
+  const implicitOrganization = !directLogin && params.organization === undefined;
+  if (!earlyOrganization && !implicitOrganization) return renderWorkspace(params, directLogin, null);
   const decision = Promise.withResolvers<DashboardOverviewSections | null>();
   const overview = loadDashboardOverview(earlyOrganization, null, decision.promise);
   try {
@@ -87,9 +88,10 @@ async function renderDashboard({
         overview,
       });
     }
+    if (!opened.ok) decision.resolve(null);
     if (!opened.ok && opened.failure === "unavailable") return dashboardUnavailableScreen();
     return await renderWorkspace(params, directLogin, opened.ok ? {
-      organizationId: earlyOrganization,
+      organizationId: opened.data.organization.id.toLowerCase(),
       identityId: opened.data.user.id,
       announcementSummary: opened.data.announcementSummary,
       accessFingerprint: opened.data.accessFingerprint,

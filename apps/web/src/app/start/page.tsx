@@ -44,15 +44,14 @@ export default async function StartPage() {
       >
         {state === "change_required" && (status.canChangePassword || reconcile) ? (
           <div className="rounded-2xl border border-border bg-card p-5 sm:p-6">
-            <p className="text-[15px] leading-relaxed text-muted-foreground">
-              {reconcile
-                ? "An earlier password update is awaiting confirmation. Confirming checks that update without setting another password. If you signed out, use your current credential to sign in; contact a Platform Admin if it is uncertain."
-                : `Change the password before ${expiredAt ?? "the 72-hour window ends"}.`}
-
-            </p>
-            <div className="mt-6">
-              <PasswordChangeForm mode={reconcile ? "resume" : "change"} />
-            </div>
+            <PasswordChangeForm
+              intro={
+                reconcile
+                  ? "An earlier password update is awaiting confirmation. Confirming checks that update without setting another password. If you signed out, use your current credential to sign in; contact a Platform Admin if it is uncertain."
+                  : `Change the password before ${expiredAt ?? "the 72-hour window ends"}.`
+              }
+              mode={reconcile ? "resume" : "change"}
+            />
           </div>
         ) : (
           <div

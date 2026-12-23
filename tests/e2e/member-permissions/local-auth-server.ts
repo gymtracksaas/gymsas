@@ -1,4 +1,4 @@
-import { createSign, createVerify, generateKeyPairSync, randomUUID, type KeyObject } from 'node:crypto';
+import { createSign, createVerify, generateKeyPairSync, randomBytes, randomUUID, type KeyObject } from 'node:crypto';
 import { createServer, type IncomingMessage, type Server, type ServerResponse } from 'node:http';
 
 export type FixtureIdentity = {
@@ -103,7 +103,11 @@ export async function startLocalAuthServer(
     updated_at: new Date().toISOString(),
   });
 
-  const sign = (user: StoredUser, expiresIn = 3600): string => {
+  const revokedSessions = new Set<string>();
+  const recoveryTokens = new Map<string, string>();
+  const recoverySessions = new Set<string>();
+
+  const sign = (user: StoredUser, expiresIn = 3600, sessionId = 'local-fixture-session'): string => {
     const header = base64Url(JSON.stringify({ alg: 'RS256', typ: 'JWT', kid: KEY_ID }));
     const body = base64Url(
       JSON.stringify({
@@ -114,7 +118,8 @@ export async function startLocalAuthServer(
         iss: `${LOCAL_AUTH_URL}/auth/v1`,
         iat: Math.floor(Date.now() / 1000),
         exp: Math.floor(Date.now() / 1000) + expiresIn,
-        session_id: 'local-fixture-session',
+        session_id: sessionId,
+        amr: [{ method: recoverySessions.has(sessionId) ? 'otp' : 'password' }],
         app_metadata: { ...user.appMetadata },
       }),
     );
@@ -124,8 +129,8 @@ export async function startLocalAuthServer(
     return `${header}.${body}.${base64Url(signer.sign(privateKey))}`;
   };
 
-  const refreshTokenFor = (user: StoredUser): string =>
-    `local-refresh-${user.userId}-${user.sessionEpoch}`;
+  const refreshTokenFor = (user: StoredUser, sessionId: string): string =>
+    `local-refresh.${user.userId}.${user.sessionEpoch}.${sessionId}`;
 
   const verifySignature = (publicKeyValue: KeyObject, signingInput: string, signature: string): boolean => {
     try {
@@ -138,7 +143,7 @@ export async function startLocalAuthServer(
     }
   };
 
-  const bearerUser = (request: IncomingMessage): StoredUser | null => {
+  const bearerSession = (request: IncomingMessage): { user: StoredUser; sessionId: string } | null => {
     const header = request.headers.authorization;
     if (!header || !header.startsWith('Bearer ')) return null;
     const parts = header.slice('Bearer '.length).split('.');
@@ -154,32 +159,31 @@ export async function startLocalAuthServer(
     if (payload['aud'] !== 'authenticated' || payload['role'] !== 'authenticated') return null;
     if (payload['iss'] !== `${LOCAL_AUTH_URL}/auth/v1`) return null;
     if (typeof payload['exp'] !== 'number' || payload['exp'] * 1000 <= Date.now()) return null;
-    if (typeof payload['sub'] !== 'string') return null;
-    return users.get(payload['sub']) ?? null;
+    if (typeof payload['sub'] !== 'string' || typeof payload['session_id'] !== 'string') return null;
+    const user = users.get(payload['sub']);
+    return user ? { user, sessionId: payload['session_id'] } : null;
   };
 
-  const refreshUser = (value: unknown): StoredUser | null => {
+  const bearerUser = (request: IncomingMessage): StoredUser | null => bearerSession(request)?.user ?? null;
+
+  const refreshSession = (value: unknown): { user: StoredUser; sessionId: string } | null => {
     if (typeof value !== 'string') return null;
-    const prefix = 'local-refresh-';
-    if (!value.startsWith(prefix)) return null;
-    const rest = value.slice(prefix.length);
-    const dash = rest.lastIndexOf('-');
-    if (dash < 0) return null;
-    const user = users.get(rest.slice(0, dash));
-    const epoch = Number(rest.slice(dash + 1));
-    if (!user || !Number.isSafeInteger(epoch) || epoch !== user.sessionEpoch) return null;
-    return user;
+    const [prefix, userId, epoch, sessionId, ...rest] = value.split('.');
+    if (prefix !== 'local-refresh' || !userId || !sessionId || rest.length > 0) return null;
+    const user = users.get(userId);
+    if (!user || Number(epoch) !== user.sessionEpoch || revokedSessions.has(sessionId)) return null;
+    return { user, sessionId };
   };
 
-  const sessionFor = (user: StoredUser): Record<string, unknown> => {
-    const accessToken = sign(user);
+  const sessionFor = (user: StoredUser, sessionId: string = randomUUID()): Record<string, unknown> => {
+    const accessToken = sign(user, 3600, sessionId);
     const expiresAt = Math.floor(Date.now() / 1000) + 3600;
     return {
       access_token: accessToken,
       token_type: 'bearer',
       expires_in: 3600,
       expires_at: expiresAt,
-      refresh_token: refreshTokenFor(user),
+      refresh_token: refreshTokenFor(user, sessionId),
       user: recordFor(user),
     };
   };
@@ -237,8 +241,8 @@ export async function startLocalAuthServer(
           return;
         }
         if (grant === 'refresh_token') {
-          const user = refreshUser(parsed.body['refresh_token']);
-          if (!user) {
+          const session = refreshSession(parsed.body['refresh_token']);
+          if (!session) {
             jsonResponse(response, 400, {
               error: 'invalid_grant',
               error_code: 'refresh_token_not_found',
@@ -246,7 +250,7 @@ export async function startLocalAuthServer(
             });
             return;
           }
-          jsonResponse(response, 200, sessionFor(user));
+          jsonResponse(response, 200, sessionFor(session.user, session.sessionId));
           return;
         }
         const email = parsed.body['email'];
@@ -271,16 +275,80 @@ export async function startLocalAuthServer(
         jsonResponse(response, 401, { error: 'unauthorized' });
         return;
       }
+      if (request.method === 'PUT') {
+        void readJson(request).then((parsed) => {
+          const password = parsed.ok && isRecord(parsed.body) ? parsed.body['password'] : undefined;
+          if (typeof password !== 'string') {
+            jsonResponse(response, 400, { error: 'invalid_request' });
+            return;
+          }
+          if (password === user.password) {
+            jsonResponse(response, 422, { error_code: 'same_password', msg: 'Same password' });
+            return;
+          }
+          user.password = password;
+          jsonResponse(response, 200, recordFor(user));
+        });
+        return;
+      }
       jsonResponse(response, 200, recordFor(user));
       return;
     }
-    if (url.pathname === '/auth/v1/logout') {
-      const user = bearerUser(request);
-      if (!user) {
+    if (
+      request.method === 'POST' &&
+      (url.pathname === '/auth/v1/admin/generate_link' || url.pathname === '/auth/v1/verify')
+    ) {
+      if (request.headers['apikey'] !== LOCAL_ADMIN_KEY) {
         jsonResponse(response, 401, { error: 'unauthorized' });
         return;
       }
-      if (url.searchParams.get('scope') === 'global') user.sessionEpoch += 1;
+      void readJson(request).then((parsed) => {
+        if (!parsed.ok || !isRecord(parsed.body) || parsed.body['type'] !== 'recovery') {
+          jsonResponse(response, 400, { error: 'invalid_request' });
+          return;
+        }
+        if (url.pathname === '/auth/v1/verify') {
+          const tokenHash = parsed.body['token_hash'];
+          const owner = typeof tokenHash === 'string' ? recoveryTokens.get(tokenHash) : undefined;
+          const user = owner ? users.get(owner) : undefined;
+          if (typeof tokenHash !== 'string' || !user) {
+            jsonResponse(response, 403, { error_code: 'otp_expired', msg: 'Token has expired or is invalid' });
+            return;
+          }
+          recoveryTokens.delete(tokenHash);
+          const sessionId = randomUUID();
+          recoverySessions.add(sessionId);
+          jsonResponse(response, 200, sessionFor(user, sessionId));
+          return;
+        }
+        const email = parsed.body['email'];
+        const userId = typeof email === 'string' ? byEmail.get(email.toLowerCase()) : undefined;
+        const user = userId ? users.get(userId) : undefined;
+        if (!user) {
+          jsonResponse(response, 404, { error_code: 'user_not_found', msg: 'User with this email not found' });
+          return;
+        }
+        for (const [tokenHash, owner] of recoveryTokens) {
+          if (owner === user.userId) recoveryTokens.delete(tokenHash);
+        }
+        const hashedToken = randomBytes(28).toString('hex');
+        recoveryTokens.set(hashedToken, user.userId);
+        jsonResponse(response, 200, {
+          ...recordFor(user),
+          hashed_token: hashedToken,
+          verification_type: 'recovery',
+        });
+      });
+      return;
+    }
+    if (url.pathname === '/auth/v1/logout') {
+      const session = bearerSession(request);
+      if (!session) {
+        jsonResponse(response, 401, { error: 'unauthorized' });
+        return;
+      }
+      if (url.searchParams.get('scope') === 'local') revokedSessions.add(session.sessionId);
+      else session.user.sessionEpoch += 1;
       jsonResponse(response, 200, {});
       return;
     }

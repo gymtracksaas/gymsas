@@ -87,20 +87,6 @@ export async function createMembership(
   return { ok: true, membership: result.data, organizationId: result.organizationId };
 }
 
-/**
- * Update a membership.
- *
- * The record is read back first, so a permission revoked after the form
- * loaded is caught here with a truthful message instead of a stale optimistic
- * update. The body carries the plan only when the form changed it: a role that
- * may not change the plan gets no plan-named request, because the API would
- * refuse it and would need the `plans.read` co-grant for it.
- *
- * A refusal names its reason in the API's own order — the role's grants, then
- * the organization state, then the site scope — so a refusal in a non-active
- * organization names the organization as read-only instead of the role's
- * limits.
- */
 export async function updateMembership(
   request: CustomerApiRequester,
   input: { organizationId: string; membershipId: string; fields: MembershipFormFields },
@@ -128,34 +114,18 @@ export async function updateMembership(
     return { ok: false, message: membershipForbiddenMessage(current.organization, "update") };
   }
 
-  // The requester holds ONE verified context snapshot for the page load, so
-  // the pre-read and the write see the SAME context. A permission revoked on
-  // the server AFTER that snapshot is therefore not visible here: the write is
-  // still dispatched, the server refuses it, and the refusal cannot be
-  // attributed from the snapshot. The context is captured here so that a
-  // refusal the snapshot DOES explain - the role no longer holds the grant,
-  // the organization is read-only, the site is not assigned - is named with
-  // the reason, instead of every refusal being described the same way.
-  let effective: MeContextOrganization | undefined;
-  const result = await request<Membership>({
+  const result = await request.mutate<Membership>({
     path: `/memberships/${input.membershipId}`,
     organizationId: current.organizationId,
     method: "PATCH",
     body,
     validateResponse: validateMembership,
-    authorizeOrganization: (organization) => {
-      effective = organization;
-      return canUpdateMembershipAtSite(organization, current.data.siteId);
-    },
   });
   if (!result.ok) {
     return {
       ok: false,
-      // A permission denial is described by the context the requester holds.
-      // Any other failure keeps its own wording, so an outage stays an outage
-      // and is never presented as a permission problem.
       message: result.failure === "forbidden"
-        ? membershipUpdateForbiddenMessage(effective, current.data.siteId)
+        ? membershipUpdateForbiddenMessage(current.organization, current.data.siteId)
         : membershipFailureMessage(result.failure),
       ...(result.failure === "uncertain-mutation" ? { outcomeUnknown: true } : {}),
     };

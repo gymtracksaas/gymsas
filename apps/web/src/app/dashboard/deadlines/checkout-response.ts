@@ -1,4 +1,6 @@
 import type { CustomerApiResult, CustomerFailure } from "@/lib/api/customer-api";
+import type { MeContextOrganization } from "@/lib/api/me-context";
+import { formatSiteDateTime } from "../../../lib/format.ts";
 import { cashCodeCopy } from "./cash-code-copy.ts";
 import { cashRecovery } from "./checkout-recovery.ts";
 import { parseRenewalOptions } from "./renewal-contract";
@@ -36,13 +38,31 @@ export function message<T>(result: CustomerApiResult<T>): CheckoutOutcome<T> {
     ...(result.code ? { code: result.code } : {}) };
 }
 
-export function receipt(value: unknown) {
+function receipt(value: unknown) {
   const row = record(value);
   return receiptFields(row, row.reversal !== null);
 }
 
 function receiptFields(row: Record<string, unknown>, reversed: boolean) {
   return { id: string(row.id), amount: string(row.amountMinor), receivedAt: string(row.receivedAt), reversed };
+}
+
+export type PaymentReceipt = ReturnType<typeof receiptFields> & { receivedAtText?: string };
+
+export function sitedReceipt(value: unknown) {
+  const row = record(value);
+  return { data: receipt(value), siteId: row.collectedSiteId ?? row.siteId };
+}
+
+export function siteTimeZone(organization: MeContextOrganization, siteId: unknown) {
+  return typeof siteId === "string"
+    ? organization.sites.find(site => site.id.toLowerCase() === siteId.toLowerCase())?.timezone
+    : undefined;
+}
+
+export function withReceivedAtText(data: ReturnType<typeof receiptFields>, timeZone: string | undefined): PaymentReceipt {
+  const receivedAtText = timeZone ? formatSiteDateTime(data.receivedAt, timeZone) : "";
+  return receivedAtText ? { ...data, receivedAtText } : data;
 }
 
 export function linkedReceipt(value: unknown, paymentId: string) {
@@ -70,9 +90,11 @@ function checkoutReceipt(value: unknown) {
   if (row.ok !== true) throw Error("Invalid receipt status");
   const data = record(row.data);
   if (typeof data.reversed !== "boolean") throw Error("Invalid receipt reversal status");
-  return { ok: true as const, data: {
+  const saved: PaymentReceipt = {
     id: string(data.id), amount: string(data.amount), receivedAt: string(data.receivedAt), reversed: data.reversed,
-  } };
+    ...(typeof data.receivedAtText === "string" ? { receivedAtText: data.receivedAtText } : {}),
+  };
+  return { ok: true as const, data: saved };
 }
 
 export function parseCheckoutRead(value: unknown) {

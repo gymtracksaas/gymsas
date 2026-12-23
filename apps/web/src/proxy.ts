@@ -2,7 +2,7 @@ import { createServerClient } from "@supabase/ssr";
 import { NextResponse } from "next/server";
 import type { NextRequest } from "next/server";
 
-import { decideProxyRoute } from "@/lib/auth/proxy-routing";
+import { decideProxyRoute, isTransientProxyAuthError } from "@/lib/auth/proxy-routing";
 import { buildSessionRedirect } from "@/lib/auth/proxy-response";
 import { coalescedJwksFetch } from "@/lib/supabase/jwks-fetch";
 
@@ -63,16 +63,25 @@ export default async function proxy(request: NextRequest) {
     },
   });
 
-  const { data } = await supabase.auth.getClaims();
-  const claims = data?.claims;
-
-  const authenticated =
-    typeof claims?.sub === "string" && claims.sub.length > 0;
+  let authenticated = false;
+  let authUnavailable = false;
+  try {
+    const { data, error } = await supabase.auth.getClaims();
+    if (error && isTransientProxyAuthError(error)) {
+      authUnavailable = true;
+    } else {
+      const claims = data?.claims;
+      authenticated = typeof claims?.sub === "string" && claims.sub.length > 0;
+    }
+  } catch {
+    authUnavailable = true;
+  }
 
   const decision = decideProxyRoute({
     pathname: request.nextUrl.pathname,
     authenticated,
     reauthenticate: request.nextUrl.searchParams.get("reauth") === "1",
+    authUnavailable,
   });
 
   if (decision.kind === "redirect") {

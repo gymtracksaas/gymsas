@@ -16,6 +16,7 @@ import {
 import { verifyMigrationTarget } from './assert-target.mjs';
 import { buildMigrationPlan } from './cutover-plan.mjs';
 import { buildCandidate, readCandidateState } from './migration-candidate.mjs';
+import { unreviewedRisks } from './reviewed-migrations.mjs';
 import { migrationCreatorContracts, registeredMigrationVersions } from './verify-state.mjs';
 
 const releaseRemote = 'https://github.com/gymtracksaas/gymsas.git';
@@ -23,33 +24,6 @@ const mainRef = 'refs/heads/main';
 const usage = 'Usage: db:apply:prod --release <prod-vTAG> --sha <full SHA> --from <empty or version> --through <version>';
 const planUsage = 'Usage: db:plan:prod --release <prod-vTAG> --sha <full SHA> [--through <version>]';
 const ciApplyUsage = 'Usage: manual-prod.mjs --ci-apply --release <prod-vTAG> --sha <full SHA> [--through <version>] [--json]';
-
-const destructiveSqlPatterns = [
-  { label: 'DROP TABLE/COLUMN/SCHEMA/DATABASE/FUNCTION/TRIGGER/CONSTRAINT', regex: /\bDROP\s+(?:TABLE|COLUMN|SCHEMA|DATABASE|FUNCTION|TRIGGER|CONSTRAINT)\b/i },
-  { label: 'TRUNCATE', regex: /\bTRUNCATE\b/i },
-  { label: 'ALTER COLUMN TYPE', regex: /\bALTER\s+TABLE\b[\s\S]{0,120}\bALTER\s+COLUMN\b[\s\S]{0,80}\bTYPE\b/i },
-];
-
-function stripSqlComments(sql) {
-  return sql.replace(/\/\*[\s\S]*?\*\//g, ' ').replace(/--[^\n]*/g, ' ');
-}
-
-function readMigrationSqlFile(name) {
-  return readFileSync(new URL(`../../supabase/migrations/${name}`, import.meta.url), 'utf8');
-}
-
-export function detectDestructiveSql(pendingEntries, readSql = readMigrationSqlFile) {
-  const findings = [];
-  for (const entry of pendingEntries) {
-    const cleaned = stripSqlComments(readSql(entry.name));
-    for (const pattern of destructiveSqlPatterns) {
-      if (pattern.regex.test(cleaned)) {
-        findings.push({ name: entry.name, pattern: pattern.label });
-      }
-    }
-  }
-  return findings;
-}
 
 function stop(message) {
   throw Object.assign(new Error(message), { operatorMessage: message });
@@ -199,7 +173,7 @@ function readProdManifest() {
   return JSON.parse(readFileSync(new URL('../../supabase/migrations/manifest.json', import.meta.url), 'utf8'));
 }
 
-function defaultPlanSql({ url, ca, hostname }) {
+export function connectWithCa({ url, ca, hostname = new URL(url).hostname }) {
   const require = createRequire(new URL('../../apps/api/package.json', import.meta.url));
   return (require('postgres').default ?? require('postgres'))(url, {
     ssl: {
@@ -255,7 +229,7 @@ export async function runProductionPlan(args, {
   creatorContract = migrationCreatorContracts.prod,
   readCandidate = readCandidateState,
   verifyRefs = verifyReleaseRefs,
-  openSql = defaultPlanSql,
+  openSql = connectWithCa,
   readManifest = readProdManifest,
 } = {}) {
   if (env.CI || env.CIRCLECI || env.GITLAB_CI) {
@@ -315,9 +289,10 @@ export async function runCiProductionMigration(args, {
   readCandidate = readCandidateState,
   verifyRefs = null,
   fetchImpl = fetch,
-  openSql = defaultPlanSql,
+  openSql = connectWithCa,
   readManifest = readProdManifest,
-  readSql = readMigrationSqlFile,
+  readSql,
+  reviews,
 } = {}) {
   const authorized = env.GITHUB_ACTIONS === "true"
     && env.GITHUB_REPOSITORY === "gymtracksaas/gymsas" && env.GITHUB_REF === "refs/heads/main"
@@ -349,16 +324,17 @@ export async function runCiProductionMigration(args, {
   if (verifyRefs) {
     await verifyRefs({ tag: candidate.tag, sha: candidate.sha });
   } else {
-    const refs = await Promise.all(['heads/main', 'tags/' + candidate.tag].map(async (ref) => {
+    const readRef = async (ref) => {
       const response = await fetchImpl('https://api.github.com/repos/gymtracksaas/gymsas/git/ref/' + ref, {
         headers: { Authorization: 'Bearer ' + env.GH_TOKEN },
       });
+      if (response.status === 404) return null;
       if (!response.ok) stop('GitHub release ref lookup failed.');
       return (await response.json()).object;
-    }));
-    if (!refs.every((ref) => ref?.type === 'commit' && ref.sha === candidate.sha)) {
-      stop('GitHub main and the lightweight release tag must match the approved SHA.');
-    }
+    };
+    const [main, tag] = await Promise.all([readRef('heads/main'), readRef('tags/' + candidate.tag)]);
+    if (main?.sha !== candidate.sha) stop('GitHub main must still be the approved SHA.');
+    if (tag && tag.sha !== candidate.sha) stop('The release tag already points to another commit.');
   }
 
   const planSql = openSql({ url: migrationDatabaseUrl, ca, hostname });
@@ -393,12 +369,10 @@ export async function runCiProductionMigration(args, {
     };
   }
 
-  if (env.GYMTRACK_ALLOW_DESTRUCTIVE_SQL !== '1') {
-    const destructive = detectDestructiveSql(plan.pending, readSql);
-    if (destructive.length > 0) {
-      const detail = destructive.map((item) => `${item.name} (${item.pattern})`).join(', ');
-      stop(`Refusing automatic CI apply for destructive or locking SQL: ${detail}. Take a pg_dump backup and run manual db:apply:prod.`);
-    }
+  const refused = unreviewedRisks(plan.pending, { readSql, reviews });
+  if (refused.length > 0) {
+    const detail = refused.map(({ name, label }) => `${name} (${label})`).join(', ');
+    stop(`Refusing automatic CI apply for unreviewed SQL: ${detail}. Review them in scripts/db/reviewed-migrations.json first.`);
   }
 
   const release = {

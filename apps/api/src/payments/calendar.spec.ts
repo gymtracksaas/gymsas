@@ -34,6 +34,15 @@ describe('calendar anniversary coverage', () => {
   });
 });
 
+describe('site-local dates', () => {
+  it('reads the Casablanca day at 23:30 and 00:30 and keeps earlier offsets', () => {
+    expect(siteDate(new Date('2026-12-31T23:30:00Z'), 'Africa/Casablanca')).toBe('2026-12-31');
+    expect(siteDate(new Date('2027-01-01T00:30:00Z'), 'Africa/Casablanca')).toBe('2027-01-01');
+    expect(siteDate(new Date('2026-07-01T23:30:00Z'), 'Africa/Casablanca')).toBe('2026-07-02');
+    expect(siteDate(new Date('2026-12-31T23:30:00Z'), 'Europe/Paris')).toBe('2027-01-01');
+  });
+});
+
 describe('financial command validation', () => {
   const periodId = '00000000-0000-4000-8000-000000000070';
   it('keeps integer money exact up to PostgreSQL bigint, rejects numeric JSON and fractions', () => {

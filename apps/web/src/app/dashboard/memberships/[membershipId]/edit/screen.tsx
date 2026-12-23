@@ -3,6 +3,7 @@ import { FormCancelLink, FormDialogBody } from "@/app/dashboard/_components/dash
 
 import { ActionLink } from "@/components/actions";
 import { Card } from "@/components/ui/card";
+import { UnsavedChangesScope } from "@/components/unsaved-changes";
 import { createCustomerApiRequester } from "@/lib/api/customer-api";
 import { WorkspaceShell } from "../../../_components/workspace-shell";
 import { MembershipFailure } from "../../_components/membership-state";
@@ -47,7 +48,7 @@ export async function EditMembershipScreen({ params, searchParams, inDialog = fa
   // read-only screen instead of a plan request the API would deny anyway, and
   // the update Server Action re-checks the live context again before writing.
   if (!canUpdateMembershipAtSite(membershipResult.organization, membership.siteId)) {
-    return <FormWorkspace organization={membershipResult.organization} trail={trail}>
+    return <FormWorkspace organization={membershipResult.organization} workspace={membershipResult.workspace} trail={trail}>
       <section aria-labelledby="edit-membership-state-heading" className="flex flex-col gap-3">
         <h1 className="text-3xl font-semibold tracking-tight break-words sm:text-4xl" id="edit-membership-state-heading">Edit membership</h1>
         <p className="max-w-3xl text-[15px] leading-relaxed text-muted-foreground">Memberships at this organization or site are read-only.</p>
@@ -93,7 +94,7 @@ export async function EditMembershipScreen({ params, searchParams, inDialog = fa
   }
   if (membership.organizationId.toLowerCase() !== membershipResult.organizationId || plans.some((plan) => plan.organizationId.toLowerCase() !== membershipResult.organizationId)) return <MembershipFailure failure="contract-error" />;
   plans = membershipPlanOptions(plans, membership.planId);
-  return <FormWorkspace organization={membershipResult.organization} trail={trail}>
+  return <FormWorkspace organization={membershipResult.organization} workspace={membershipResult.workspace} trail={trail}>
     <section aria-labelledby="edit-membership-heading" className="flex flex-col gap-3">
       <h1 className="text-3xl font-semibold tracking-tight break-words sm:text-4xl" id="edit-membership-heading">Edit membership</h1>
       <p className="max-w-3xl text-[15px] leading-relaxed text-muted-foreground">Member, site, and organization are fixed. Dates remain exact calendar dates, and plan duration does not change them.</p>
@@ -102,18 +103,20 @@ export async function EditMembershipScreen({ params, searchParams, inDialog = fa
     <Card className="max-w-2xl gap-4 rounded-2xl p-5">
       <MembershipValidityView membership={membership} />
     </Card>
-    <Card className="max-w-2xl gap-4 rounded-2xl p-5 sm:p-7">
-      <MembershipForm action={updateMembershipAction} organizationId={membershipResult.organizationId} membership={membership} agreementLocked={agreementLocked} plans={plans.map((plan) => ({ id: plan.id, name: plan.name, price: plan.price, currency: plan.currency, isActive: plan.isActive }))} />
-    </Card>
-    {agreementLocked ? null : <Card className="max-w-2xl rounded-2xl p-5">
-      <LiveFilterForm refreshCurrentPage={!inDialog} className="grid gap-3 sm:grid-cols-[1fr_auto] sm:items-end">
-        <input name="organization" type="hidden" value={membershipResult.organizationId} />
-        <label className="text-sm font-medium text-foreground" htmlFor="planQ">Find another plan<input className="mt-1.5 w-full rounded-lg border border-border bg-background px-3 py-2.5 text-base text-foreground focus:border-primary focus:outline-none focus-visible:ring-2 focus-visible:ring-ring sm:text-sm" defaultValue={planQ} id="planQ" maxLength={100} name="planQ" /></label>
-      </LiveFilterForm>
-    </Card>}
-    {morePlans ? <p className="text-sm text-muted-foreground">More than 100 plans match. Search to find additional plans.</p> : null}
-    <div>
-      <FormCancelLink className="inline-flex min-h-11 items-center text-sm font-semibold text-primary transition-colors hover:text-success-foreground focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-background focus-visible:outline-none" href={membershipHref}>Cancel</FormCancelLink>
-    </div>
+    <UnsavedChangesScope>
+      <Card className="max-w-2xl gap-4 rounded-2xl p-5 sm:p-7">
+        <MembershipForm action={updateMembershipAction} organizationId={membershipResult.organizationId} membership={membership} agreementLocked={agreementLocked} plans={plans.map((plan) => ({ id: plan.id, name: plan.name, price: plan.price, currency: plan.currency, isActive: plan.isActive }))} />
+      </Card>
+      {agreementLocked ? null : <Card className="max-w-2xl rounded-2xl p-5">
+        <LiveFilterForm refreshCurrentPage={!inDialog} className="grid gap-3 sm:grid-cols-[1fr_auto] sm:items-end">
+          <input name="organization" type="hidden" value={membershipResult.organizationId} />
+          <label className="text-sm font-medium text-foreground" htmlFor="planQ">Find another plan<input className="mt-1.5 w-full rounded-lg border border-border bg-background px-3 py-2.5 text-base text-foreground focus:border-primary focus:outline-none focus-visible:ring-2 focus-visible:ring-ring sm:text-sm" defaultValue={planQ} id="planQ" maxLength={100} name="planQ" /></label>
+        </LiveFilterForm>
+      </Card>}
+      {morePlans ? <p className="text-sm text-muted-foreground">More than 100 plans match. Search to find additional plans.</p> : null}
+      <div>
+        <FormCancelLink className="inline-flex min-h-11 items-center text-sm font-semibold text-primary transition-colors hover:text-success-foreground focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-background focus-visible:outline-none" href={membershipHref}>Cancel</FormCancelLink>
+      </div>
+    </UnsavedChangesScope>
   </FormWorkspace>;
 }

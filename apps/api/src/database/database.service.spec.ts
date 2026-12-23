@@ -6,7 +6,7 @@ import {
   ReadAdmission,
   RUNTIME_DATABASE_CLIENT_OPTIONS,
 } from './database.service.js';
-import { boundedRead, localStatementTimeoutSql, ReadBudgetExhausted, ReadDeadlineExceeded, ReadRequestCancelled, reserveReadStatement } from './read-budget.js';
+import { boundedRead, EXPORT_READ_LIMITS, localStatementTimeoutSql, ReadBudgetExhausted, ReadDeadlineExceeded, ReadRequestCancelled, reserveReadStatement } from './read-budget.js';
 import { EventEmitter } from 'node:events';
 import type { Response } from 'express';
 import { PgDialect } from 'drizzle-orm/pg-core';
@@ -37,15 +37,15 @@ describe('RUNTIME_DATABASE_CLIENT_OPTIONS', () => {
   });
 
   it('does not pin its own ssl option or any credential in application code', () => {
-    // The verified DATABASE_URL already carries sslmode. Forcing ssl here would
-    // change tested connection semantics and could contradict the URL.
     expect(Object.keys(RUNTIME_DATABASE_CLIENT_OPTIONS).sort()).toEqual([
       'connect_timeout',
       'fetch_types',
       'idle_timeout',
       'max',
+      'max_lifetime',
       'prepare',
     ]);
+    expect(RUNTIME_DATABASE_CLIENT_OPTIONS.max_lifetime).toBe(1800);
     expect('ssl' in RUNTIME_DATABASE_CLIENT_OPTIONS).toBe(false);
   });
 });
@@ -80,15 +80,21 @@ describe('DatabaseService.checkReadiness', () => {
     assignment_intent_probe_rows: 0,
   };
 
-  function createService(client: ReturnType<typeof vi.fn>) {
+  function createService(query: ReturnType<typeof vi.fn<(...args: TemplateStringsArray[]) => Promise<unknown[]>>>) {
     const service = Object.create(DatabaseService.prototype) as DatabaseService;
-    (service as unknown as { client: unknown }).client = client;
-    return service;
+    const tx = vi.fn(async (strings: TemplateStringsArray, ..._values: unknown[]) => {
+      const text = strings.join(' ');
+      if (text.includes("set_config('statement_timeout'")) return [];
+      return query(strings);
+    });
+    const begin = vi.fn(async (_mode: string, work: (t: typeof tx) => Promise<unknown>) => work(tx));
+    (service as unknown as { client: unknown }).client = Object.assign(query, { begin });
+    return { service, tx, begin };
   }
 
   it('runs every schema probe in one batched statement on one client call', async () => {
     const client = vi.fn(async (..._args: TemplateStringsArray[]) => [readyRow]);
-    const service = createService(client);
+    const { service, tx, begin } = createService(client);
 
     await expect(service.checkReadiness()).resolves.toEqual({
       connection: 'available',
@@ -104,8 +110,16 @@ describe('DatabaseService.checkReadiness', () => {
       staffCreationSchemaReady: true,
       assignmentEditSchemaReady: true,
     });
+    expect(begin).toHaveBeenCalledTimes(1);
+    expect(begin).toHaveBeenCalledWith('read only', expect.any(Function));
+    expect(tx).toHaveBeenCalledTimes(2);
     expect(client).toHaveBeenCalledTimes(1);
+    const timeoutSql = String(tx.mock.calls[0]?.[0]?.join(' '));
+    expect(timeoutSql).toContain("set_config('statement_timeout', '5000', true)");
+    expect(timeoutSql).toContain("set_config('lock_timeout', '2000', true)");
     const statement = String(client.mock.calls[0]?.[0]?.join(' '));
+    expect(statement).toContain("'announcements'");
+    expect(statement).toContain("WHERE n.nspname = 'app' AND c.relkind IN ('r', 'p')");
     expect(statement).toContain('MATERIALIZED');
     expect(statement).toContain('private.credential_gates');
     expect(statement).toContain('mutation_generation');
@@ -123,7 +137,7 @@ describe('DatabaseService.checkReadiness', () => {
     const client = vi.fn(async () => [
       { ...readyRow, onboarding_cutover_allowed: false },
     ]);
-    const service = createService(client);
+    const { service } = createService(client);
 
     await expect(service.checkReadiness()).rejects.toThrow(
       'Onboarding cutover schema is unavailable',
@@ -135,7 +149,7 @@ describe('DatabaseService.checkReadiness', () => {
     const client = vi.fn(async () => [
       { ...readyRow, staff_creation_rls: false },
     ]);
-    const service = createService(client);
+    const { service } = createService(client);
 
     await expect(service.checkReadiness()).resolves.toMatchObject({
       staffCreationSchemaReady: false,
@@ -144,7 +158,7 @@ describe('DatabaseService.checkReadiness', () => {
 
   it('fails closed when the batched statement returns no role row', async () => {
     const client = vi.fn(async () => []);
-    const service = createService(client);
+    const { service } = createService(client);
 
     await expect(service.checkReadiness()).rejects.toThrow(
       'Database readiness query returned no role',
@@ -155,7 +169,7 @@ describe('DatabaseService.checkReadiness', () => {
     const client = vi.fn(async () => {
       throw new Error('permission denied for column mutation_generation');
     });
-    const service = createService(client);
+    const { service } = createService(client);
 
     await expect(service.checkReadiness()).rejects.toThrow(
       'permission denied for column mutation_generation',
@@ -445,11 +459,92 @@ it('aborts a bounded read on disconnect or deadline and releases its close liste
   }
 });
 
+it('gives an export read its longer budget while keeping the default for other reads', async () => {
+  const now = vi.spyOn(performance, 'now').mockReturnValue(1_000);
+  try {
+    const open = Object.assign(new EventEmitter(), { destroyed: false, writableEnded: false });
+    const limitsOf = async (budget: { statementTimeoutMs: number; deadline?: number }) =>
+      ({ statementTimeoutMs: budget.statementTimeoutMs, deadline: budget.deadline });
+    await expect(boundedRead(open as unknown as Response, limitsOf))
+      .resolves.toEqual({ statementTimeoutMs: 5_000, deadline: 8_000 });
+    await expect(boundedRead(open as unknown as Response, limitsOf, EXPORT_READ_LIMITS))
+      .resolves.toEqual({ statementTimeoutMs: 30_000, deadline: 60_000 });
+    expect(open.listenerCount('close')).toBe(0);
+  } finally {
+    now.mockRestore();
+  }
+});
+
 test('compiles a validated integer statement timeout without bound parameters', () => {
   const dialect = new PgDialect();
   expect(dialect.sqlToQuery(localStatementTimeoutSql(2_000))).toEqual({ sql: "SET LOCAL statement_timeout = '2000ms'", params: [] });
   expect(dialect.sqlToQuery(localStatementTimeoutSql(2_000.9)).sql).toBe("SET LOCAL statement_timeout = '2000ms'");
   for (const invalid of [0, -1, 0.5, Number.NaN, Number.POSITIVE_INFINITY]) {
     expect(() => localStatementTimeoutSql(invalid)).toThrow(RangeError);
+  }
+});
+
+it('passes bounded write timeouts to the binder and sets them in the fallback path', async () => {
+  const service = Object.create(DatabaseService.prototype) as DatabaseService;
+  const execute = vi.fn<(query: unknown) => Promise<unknown[]>>(async () => []);
+  const tx = { execute };
+  Object.assign(service, { db: { transaction: async (callback: (tx: object) => Promise<unknown>) => callback(tx) } });
+  const bind = vi.fn(async () => undefined);
+  await expect(service.withIdentityWrite('user', async () => 'ok', bind)).resolves.toBe('ok');
+  expect(bind).toHaveBeenCalledExactlyOnceWith(tx, {
+    authUserId: 'user',
+    statementTimeoutMs: 10_000,
+    lockTimeoutMs: 3_000,
+  });
+  await expect(service.withIdentityWrite('user', async () => 'fallback')).resolves.toBe('fallback');
+  expect(execute).toHaveBeenCalledOnce();
+  const query = new PgDialect().sqlToQuery(execute.mock.calls[0]?.[0] as never);
+  expect(query.sql).toContain("set_config('jit', 'off', true)");
+  expect(query.sql).toContain("set_config('statement_timeout'");
+  expect(query.sql).toContain("set_config('lock_timeout'");
+  expect(query.params).toEqual(['user', '10000', '3000']);
+});
+
+it('limits concurrent anonymous read and write calls to one slot with merged timeouts', async () => {
+  vi.useFakeTimers();
+  try {
+    const service = Object.create(DatabaseService.prototype) as DatabaseService;
+    let release!: () => void;
+    const held = new Promise<void>((resolve) => { release = resolve; });
+    let active = 0;
+    let peak = 0;
+    const execute = vi.fn<(query: unknown) => Promise<unknown[]>>(async () => []);
+    const tx = { execute };
+    const transaction = vi.fn(async (callback: (tx: object) => Promise<unknown>) => {
+      active += 1;
+      peak = Math.max(peak, active);
+      try {
+        await held;
+        return await callback(tx);
+      } finally {
+        active -= 1;
+      }
+    });
+    Object.assign(service, { db: { transaction }, readDb: { transaction } });
+
+    const first = service.withAnonymousWrite(async () => 'write');
+    const second = expect(service.withAnonymousRead(async () => 'read')).rejects.toMatchObject({ code: 'ETIMEDOUT' });
+    await vi.advanceTimersByTimeAsync(0);
+    expect(peak).toBe(1);
+    expect(transaction).toHaveBeenCalledTimes(1);
+
+    const third = expect(service.withAnonymousRead(async () => 'timeout')).rejects.toMatchObject({ code: 'ETIMEDOUT' });
+    await vi.advanceTimersByTimeAsync(1_000);
+    await third;
+    await second;
+
+    release();
+    await expect(first).resolves.toBe('write');
+    expect(execute).toHaveBeenCalledOnce();
+    const query = new PgDialect().sqlToQuery(execute.mock.calls[0]?.[0] as never);
+    expect(query.sql).toContain("set_config('statement_timeout', '5000', true)");
+    expect(query.sql).toContain("set_config('lock_timeout', '2000', true)");
+  } finally {
+    vi.useRealTimers();
   }
 });

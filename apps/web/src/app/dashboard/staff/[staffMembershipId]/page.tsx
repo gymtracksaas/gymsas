@@ -4,7 +4,7 @@ import { Card } from "@/components/ui/card";
 import { createCustomerApiRequester } from "@/lib/api/customer-api";
 import { WorkspaceShell } from "../../_components/workspace-shell";
 import { StaffFailure } from "../_components/staff-state";
-import { DeactivateStaffForm } from "../_components/deactivate-staff";
+import { DeactivateStaffSection } from "../_components/deactivate-staff";
 import { AssignStaffForm } from "../_components/assign-staff";
 import { ResetCashPinButton } from "../../payments/pin-controls";
 import { deactivateStaffAction } from "../actions";
@@ -131,8 +131,10 @@ export default async function StaffDetailPage({ params, searchParams }: {
                   currentSiteIds={staff.siteIds}
                   organizationId={result.organizationId}
                   roles={rolesResult.data.items}
+                  permissions={rolesResult.data.catalog.items}
                   sites={organization.sites}
                   staffMembershipId={staff.id}
+                  staffName={staffDisplayLabel(staff)}
                 />
               ) : null}
             </div>
@@ -140,24 +142,13 @@ export default async function StaffDetailPage({ params, searchParams }: {
         </section>
       ) : null}
 
-      {canDeactivateStaff(organization, staff) ? (
-        <section aria-labelledby="deactivate-staff-title">
-          <Card className="max-w-3xl gap-4 rounded-2xl p-5 sm:p-7">
-            <h2 className="text-lg font-semibold" id="deactivate-staff-title">Deactivate staff access</h2>
-            <p className="text-sm leading-relaxed text-muted-foreground">
-              The staff member loses access to this gym immediately, including
-              with an access token that is still valid. Their sign-in and any
-              other gym membership are unchanged, and their history is retained.
-            </p>
-            <div>
-              <DeactivateStaffForm
-                action={deactivateStaffAction}
-                organizationId={result.organizationId}
-                staffMembershipId={staff.id}
-              />
-            </div>
-          </Card>
-        </section>
+      {organization.role === "owner" && organization.status === "active" && staff.role !== "owner" ? (
+        <DeactivateStaffSection
+          action={deactivateStaffAction}
+          canDeactivate={canDeactivateStaff(organization, staff)}
+          organizationId={result.organizationId}
+          staffMembershipId={staff.id}
+        />
       ) : null}
 
       {canDeactivateStaff(organization, staff) ? (

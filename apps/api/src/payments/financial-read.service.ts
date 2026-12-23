@@ -1,5 +1,5 @@
-import { HttpException, Injectable } from '@nestjs/common';
-import { and, asc, desc, eq, getTableColumns, inArray, lte, sql, type SQL } from 'drizzle-orm';
+import { Injectable } from '@nestjs/common';
+import { and, asc, desc, eq, getTableColumns, inArray, lte, sql } from 'drizzle-orm';
 import { alias, type AnyPgColumn } from 'drizzle-orm/pg-core';
 import type { AuthenticatedUser } from '../auth/auth-user.js';
 import {
@@ -544,7 +544,11 @@ type SummaryGrain = {
   siteId: string;
   siteName: string;
   authUserId: string;
+  displayName: string | null;
   email: string | null;
+  role: 'owner' | 'manager' | null;
+  deactivated: boolean;
+  collectorFound: boolean;
   todayCount: string;
   todayNet: string;
   todayReversedCount: string;
@@ -607,13 +611,75 @@ function serializeSummary(summary: MutableSummary) {
   };
 }
 
-function summarize(rows: SummaryGrain[]) {
+type CollectorSummaryEntry =
+  | {
+      kind: 'staff';
+      collectorId: string;
+      displayName: string | null;
+      email: string | null;
+      role: 'owner' | 'manager' | null;
+      deactivated: boolean;
+      today: SummaryBucket;
+      week: SummaryBucket;
+      month: SummaryBucket;
+    }
+  | {
+      kind: 'unknown';
+      collectorId: string;
+      today: SummaryBucket;
+      week: SummaryBucket;
+      month: SummaryBucket;
+    }
+  | {
+      kind: 'viewer';
+      today: SummaryBucket;
+      week: SummaryBucket;
+      month: SummaryBucket;
+    }
+  | {
+      kind: 'others';
+      today: SummaryBucket;
+      week: SummaryBucket;
+      month: SummaryBucket;
+    };
+
+function collectorSortKey(entry: {
+  displayName: string | null;
+  email: string | null;
+  role: 'owner' | 'manager' | null;
+  collectorFound: boolean;
+}): string {
+  const name = entry.displayName?.trim();
+  if (name) return name.toLowerCase();
+  const email = entry.email?.trim();
+  if (email) return email.toLowerCase();
+  if (entry.collectorFound) {
+    if (entry.role === 'owner') return 'owner';
+    if (entry.role === 'manager') return 'manager';
+    return 'staff';
+  }
+  return '~';
+}
+
+function summarize(rows: SummaryGrain[], scope: CustomerScope) {
   const organization = emptySummary();
   const siteEntries = new Map<string, { siteId: string; siteName: string; summary: MutableSummary }>();
+  const isOwner = scope.role === 'owner';
   const assistantEntries = new Map<
     string,
-    { authUserId: string; email: string | null; summary: MutableSummary }
+    {
+      authUserId: string;
+      displayName: string | null;
+      email: string | null;
+      role: 'owner' | 'manager' | null;
+      deactivated: boolean;
+      collectorFound: boolean;
+      summary: MutableSummary;
+    }
   >();
+  const viewerSummary = emptySummary();
+  const othersSummary = emptySummary();
+
   for (const grain of rows) {
     const targets: MutableSummary[] = [organization];
     let site = siteEntries.get(grain.siteId);
@@ -622,18 +688,63 @@ function summarize(rows: SummaryGrain[]) {
       siteEntries.set(grain.siteId, site);
     }
     targets.push(site.summary);
-    let assistant = assistantEntries.get(grain.authUserId);
-    if (assistant === undefined) {
-      assistant = { authUserId: grain.authUserId, email: grain.email, summary: emptySummary() };
-      assistantEntries.set(grain.authUserId, assistant);
+    if (isOwner) {
+      let assistant = assistantEntries.get(grain.authUserId);
+      if (assistant === undefined) {
+        assistant = {
+          authUserId: grain.authUserId,
+          displayName: grain.displayName ?? null,
+          email: grain.email ?? null,
+          role: grain.role ?? null,
+          deactivated: Boolean(grain.deactivated),
+          collectorFound: Boolean(grain.collectorFound),
+          summary: emptySummary(),
+        };
+        assistantEntries.set(grain.authUserId, assistant);
+      }
+      targets.push(assistant.summary);
+    } else if (grain.authUserId === scope.authUserId) {
+      targets.push(viewerSummary);
+    } else {
+      targets.push(othersSummary);
     }
-    targets.push(assistant.summary);
     for (const target of targets) {
       addTo(target.today, grain, 'today');
       addTo(target.week, grain, 'week');
       addTo(target.month, grain, 'month');
     }
   }
+
+  const collectors: CollectorSummaryEntry[] = isOwner
+    ? [...assistantEntries.values()]
+        .sort(
+          (left, right) =>
+            compareStrings(collectorSortKey(left), collectorSortKey(right)) ||
+            compareStrings(left.email ?? '~', right.email ?? '~') ||
+            compareStrings(left.authUserId, right.authUserId),
+        )
+        .map((entry): CollectorSummaryEntry =>
+          entry.collectorFound
+            ? {
+                kind: 'staff',
+                collectorId: entry.authUserId,
+                displayName: entry.displayName,
+                email: entry.email,
+                role: entry.role,
+                deactivated: entry.deactivated,
+                ...serializeSummary(entry.summary),
+              }
+            : {
+                kind: 'unknown',
+                collectorId: entry.authUserId,
+                ...serializeSummary(entry.summary),
+              },
+        )
+    : [
+        { kind: 'viewer', ...serializeSummary(viewerSummary) },
+        { kind: 'others', ...serializeSummary(othersSummary) },
+      ];
+
   return {
     currency: 'MAD' as const,
     ...serializeSummary(organization),
@@ -648,17 +759,20 @@ function summarize(rows: SummaryGrain[]) {
         siteName: entry.siteName,
         ...serializeSummary(entry.summary),
       })),
-    assistants: [...assistantEntries.values()]
-      .sort(
-        (left, right) =>
-          compareStrings(left.email ?? '~', right.email ?? '~') ||
-          compareStrings(left.authUserId, right.authUserId),
-      )
-      .map((entry) => ({
-        authUserId: entry.authUserId,
-        email: entry.email,
-        ...serializeSummary(entry.summary),
-      })),
+    collectors,
+    assistants: isOwner
+      ? [...assistantEntries.values()]
+          .sort(
+            (left, right) =>
+              compareStrings(left.email ?? '~', right.email ?? '~') ||
+              compareStrings(left.authUserId, right.authUserId),
+          )
+          .map((entry) => ({
+            authUserId: entry.authUserId,
+            email: entry.email,
+            ...serializeSummary(entry.summary),
+          }))
+      : [],
   };
 }
 
@@ -788,13 +902,40 @@ export async function summaryRows(
         AND recent_totals.recent_collector = collector_groups.collector
     )
     SELECT totals.site_id AS "siteId", site_clock.name AS "siteName", totals.collector AS "authUserId",
-      ${staffMemberships.contactEmail} AS email,
+      ${scope.role === 'owner'
+        ? sql`collector_member.display_name AS "displayName",
+      collector_member.contact_email AS email,
+      collector_member.role AS role,
+      COALESCE(collector_member.deactivated, false) AS deactivated,
+      COALESCE(collector_member.matched, false) AS "collectorFound"`
+        : sql`NULL::text AS "displayName",
+      NULL::text AS email,
+      NULL::text AS role,
+      false AS deactivated,
+      false AS "collectorFound"`},
       ${periodSums('today')}, ${periodSums('week')}, ${periodSums('month')}
     FROM totals
     JOIN site_clock ON site_clock.site_id = totals.site_id
-    LEFT JOIN ${staffMemberships} ON ${staffMemberships.organizationId} = ${scope.organizationId}
-      AND ${staffMemberships.authUserId} = totals.collector AND ${staffMemberships.revokedAt} IS NULL
-    GROUP BY totals.site_id, site_clock.name, totals.collector, ${staffMemberships.contactEmail}
+    ${scope.role === 'owner'
+      ? sql`LEFT JOIN LATERAL (
+      SELECT
+        ${staffMemberships.displayName} AS display_name,
+        ${staffMemberships.contactEmail} AS contact_email,
+        ${staffMemberships.role} AS role,
+        (${staffMemberships.revokedAt} IS NOT NULL) AS deactivated,
+        true AS matched
+      FROM ${staffMemberships}
+      WHERE ${staffMemberships.organizationId} = ${scope.organizationId}
+        AND ${staffMemberships.authUserId} = totals.collector
+      ORDER BY (${staffMemberships.revokedAt} IS NULL) DESC,
+        ${staffMemberships.createdAt} DESC,
+        ${staffMemberships.id} DESC
+      LIMIT 1
+    ) collector_member ON true
+    GROUP BY totals.site_id, site_clock.name, totals.collector,
+      collector_member.display_name, collector_member.contact_email,
+      collector_member.role, collector_member.deactivated, collector_member.matched`
+      : sql`GROUP BY totals.site_id, site_clock.name, totals.collector`}
   `);
 }
 
@@ -803,7 +944,11 @@ type DashboardCashProjectionRow = {
   siteId: string | null;
   siteName: string | null;
   authUserId: string | null;
+  displayName?: string | null;
   email: string | null;
+  role?: 'owner' | 'manager' | null;
+  deactivated?: boolean | null;
+  collectorFound?: boolean | null;
   todayCount: string | null;
   todayNet: string | null;
   todayReversedCount: string | null;
@@ -853,7 +998,11 @@ function dashboardCashGrain(row: DashboardCashProjectionRow): SummaryGrain | nul
     siteId: row.siteId,
     siteName: row.siteName,
     authUserId: row.authUserId,
+    displayName: row.displayName ?? null,
     email: row.email,
+    role: row.role ?? null,
+    deactivated: row.deactivated === true,
+    collectorFound: row.collectorFound === true,
     todayCount,
     todayNet,
     todayReversedCount,
@@ -920,7 +1069,17 @@ async function dashboardCashProjectionRows(
       collector_totals.site_id AS "siteId",
       site_clock.name AS "siteName",
       collector_totals.collector AS "authUserId",
-      ${staffMemberships.contactEmail} AS email,
+      ${scope.role === 'owner'
+        ? sql`collector_member.display_name AS "displayName",
+      collector_member.contact_email AS email,
+      collector_member.role AS role,
+      COALESCE(collector_member.deactivated, false) AS deactivated,
+      COALESCE(collector_member.matched, false) AS "collectorFound"`
+        : sql`NULL::text AS "displayName",
+      NULL::text AS email,
+      NULL::text AS role,
+      false AS deactivated,
+      false AS "collectorFound"`},
       collector_totals.today_count AS "todayCount",
       collector_totals.today_net AS "todayNet",
       collector_totals.today_reversed_count AS "todayReversedCount",
@@ -936,10 +1095,23 @@ async function dashboardCashProjectionRows(
     FROM readiness
     LEFT JOIN collector_totals ON true
     LEFT JOIN site_clock ON site_clock.site_id = collector_totals.site_id
-    LEFT JOIN ${staffMemberships}
-      ON ${staffMemberships.organizationId} = ${scope.organizationId}
-      AND ${staffMemberships.authUserId} = collector_totals.collector
-      AND ${staffMemberships.revokedAt} IS NULL
+    ${scope.role === 'owner'
+      ? sql`LEFT JOIN LATERAL (
+      SELECT
+        ${staffMemberships.displayName} AS display_name,
+        ${staffMemberships.contactEmail} AS contact_email,
+        ${staffMemberships.role} AS role,
+        (${staffMemberships.revokedAt} IS NOT NULL) AS deactivated,
+        true AS matched
+      FROM ${staffMemberships}
+      WHERE ${staffMemberships.organizationId} = ${scope.organizationId}
+        AND ${staffMemberships.authUserId} = collector_totals.collector
+      ORDER BY (${staffMemberships.revokedAt} IS NULL) DESC,
+        ${staffMemberships.createdAt} DESC,
+        ${staffMemberships.id} DESC
+      LIMIT 1
+    ) collector_member ON true`
+      : sql``}
   `);
   if (rows.length === 0 || rows.some((row) => row.allReady !== true)) return { ready: false, rows: [] };
   const grains: SummaryGrain[] = [];
@@ -951,152 +1123,6 @@ async function dashboardCashProjectionRows(
   }
   return { ready: true, rows: grains };
 }
-
-function windowTotals(period: 'day' | 'week' | 'month', column: 'today' | 'week' | 'month') {
-  const start = sql`date_trunc(${sql.raw(`'${period}'`)}, events.local_now)`;
-  const received = sql`NOT events.reversed AND events.received_day >= ${start}`;
-  const reversal = sql`events.reversal_day >= ${start}`;
-  return sql`
-    count(*) FILTER (WHERE ${received}) AS ${sql.identifier(`${column}Count`)},
-    COALESCE(sum(events.amount) FILTER (WHERE ${received}), 0) AS ${sql.identifier(`${column}Net`)},
-    count(*) FILTER (WHERE ${reversal}) AS ${sql.identifier(`${column}ReversedCount`)},
-    COALESCE(sum(events.amount) FILTER (WHERE ${reversal}), 0) AS ${sql.identifier(`${column}ReversedAmount`)}`;
-}
-
-const NIL_UUID = '00000000-0000-0000-0000-000000000000';
-
-function collectorGroups(visible: ReturnType<typeof visiblePayments>, seed: 'anchored' | 'seeded') {
-  const nextGroup: SQL = sql`
-      SELECT next_group.site_id, next_group.collector${seed === 'seeded' ? sql`, false` : sql``}
-      FROM collector_groups previous
-      CROSS JOIN LATERAL (
-        SELECT ${payments.collectedSiteId} AS site_id, ${payments.recordedByAuthUserId} AS collector
-        FROM ${payments}
-        WHERE ${visible} AND ${payments.amountMinor} > 0
-          AND (${payments.collectedSiteId}, ${payments.recordedByAuthUserId}) > (previous.site_id, previous.collector)
-        ORDER BY ${payments.collectedSiteId}, ${payments.recordedByAuthUserId} LIMIT 1
-      ) next_group`;
-  if (seed === 'seeded') {
-    return sql`collector_groups(site_id, collector, seed) AS (
-      SELECT ${NIL_UUID}::uuid, ${NIL_UUID}::uuid, true
-      UNION ALL
-      ${nextGroup}
-    )`;
-  }
-  return sql`collector_groups AS (
-      (SELECT ${payments.collectedSiteId} AS site_id, ${payments.recordedByAuthUserId} AS collector
-        FROM ${payments} WHERE ${visible} AND ${payments.amountMinor} > 0
-        ORDER BY ${payments.collectedSiteId}, ${payments.recordedByAuthUserId} LIMIT 1)
-      UNION ALL
-      ${nextGroup}
-    )`;
-}
-
-async function singlePassSummaryRows(
-  tx: DatabaseTransaction,
-  scope: CustomerScope,
-): Promise<SummaryGrain[]> {
-  return windowEventRows(tx, scope, 'anchored');
-}
-
-async function boundedSummaryRows(
-  tx: DatabaseTransaction,
-  scope: CustomerScope,
-): Promise<SummaryGrain[]> {
-  return windowEventRows(tx, scope, 'seeded');
-}
-
-async function windowEventRows(
-  tx: DatabaseTransaction,
-  scope: CustomerScope,
-  seed: 'anchored' | 'seeded',
-): Promise<SummaryGrain[]> {
-  const visible = visiblePayments(scope);
-  const siteScope = visibleSites(scope);
-  const lateReversalSource = scope.role === 'owner'
-    ? sql`NOT EXISTS (SELECT 1 FROM recent_payments WHERE recent_payments.id = ${payments.id})`
-    : sql`${payments.id} = ANY (ARRAY(
-        SELECT reversed.payment_id FROM reversed
-        WHERE reversed.reversed_at >= (SELECT window_start.since FROM window_start)
-          AND NOT EXISTS (SELECT 1 FROM recent_payments WHERE recent_payments.id = reversed.payment_id)
-      ))`;
-  return tx.execute<SummaryGrain>(sql`
-    WITH RECURSIVE ${collectorGroups(visible, seed)}, site_clock AS MATERIALIZED (
-      SELECT ${sites.id} AS site_id, ${sites.name} AS name, ${sites.timezone} AS timezone,
-        now() AT TIME ZONE ${sites.timezone} AS local_now
-      FROM ${sites}
-      WHERE ${siteScope}
-    ), window_start AS MATERIALIZED (
-      SELECT min(least(date_trunc('week', site_clock.local_now), date_trunc('month', site_clock.local_now))
-        AT TIME ZONE site_clock.timezone) AS since
-      FROM site_clock
-    ), recent_payments AS MATERIALIZED (
-      SELECT ${payments.id} AS id, ${payments.collectedSiteId} AS site_id,
-        ${payments.recordedByAuthUserId} AS collector, ${payments.receivedAt} AS received_at,
-        ${payments.amountMinor} AS amount
-      FROM ${payments}
-      WHERE ${visible} AND ${payments.receivedAt} >= (SELECT window_start.since FROM window_start)
-    ), reversed AS MATERIALIZED (
-      SELECT ${paymentReversals.paymentId} AS payment_id, ${paymentReversals.reversedAt} AS reversed_at
-      FROM ${paymentReversals}
-      WHERE ${paymentReversals.organizationId} = ${scope.organizationId}
-        AND (${paymentReversals.reversedAt} >= (SELECT window_start.since FROM window_start)
-          OR ${paymentReversals.paymentId} = ANY (ARRAY(SELECT recent_payments.id FROM recent_payments)))
-    ), window_events AS (
-      SELECT recent_payments.site_id, recent_payments.collector, recent_payments.amount,
-        recent_payments.received_at, reversed.payment_id IS NOT NULL AS reversed,
-        CASE WHEN reversed.reversed_at >= (SELECT window_start.since FROM window_start)
-          THEN reversed.reversed_at END AS counted_reversal_at
-      FROM recent_payments
-      LEFT JOIN reversed ON reversed.payment_id = recent_payments.id
-      UNION ALL
-      SELECT ${payments.collectedSiteId}, ${payments.recordedByAuthUserId}, ${payments.amountMinor},
-        NULL::timestamptz, true, reversed.reversed_at
-      FROM ${payments}
-      JOIN reversed ON reversed.payment_id = ${payments.id}
-      WHERE ${visible}
-        AND reversed.reversed_at >= (SELECT window_start.since FROM window_start)
-        AND ${lateReversalSource}
-    ), events AS (
-      SELECT window_events.site_id, window_events.collector, window_events.amount, window_events.reversed,
-        (window_events.received_at AT TIME ZONE site_clock.timezone)::date AS received_day,
-        (window_events.counted_reversal_at AT TIME ZONE site_clock.timezone)::date AS reversal_day,
-        site_clock.local_now
-      FROM window_events
-      JOIN site_clock ON site_clock.site_id = window_events.site_id
-    ), recent_totals AS (
-      SELECT events.site_id AS recent_site, events.collector AS recent_collector,
-        ${windowTotals('day', 'today')},
-        ${windowTotals('week', 'week')},
-        ${windowTotals('month', 'month')}
-      FROM events GROUP BY events.site_id, events.collector
-    ), totals AS (
-      SELECT collector_groups.site_id, collector_groups.collector, recent_totals.*
-      FROM collector_groups
-      LEFT JOIN recent_totals ON recent_totals.recent_site = collector_groups.site_id
-        AND recent_totals.recent_collector = collector_groups.collector
-      ${seed === 'seeded' ? sql`WHERE NOT collector_groups.seed` : sql``}
-    )
-    SELECT totals.site_id AS "siteId", site_clock.name AS "siteName", totals.collector AS "authUserId",
-      ${staffMemberships.contactEmail} AS email,
-      ${periodSums('today')}, ${periodSums('week')}, ${periodSums('month')}
-    FROM totals
-    JOIN site_clock ON site_clock.site_id = totals.site_id
-    LEFT JOIN ${staffMemberships} ON ${staffMemberships.organizationId} = ${scope.organizationId}
-      AND ${staffMemberships.authUserId} = totals.collector AND ${staffMemberships.revokedAt} IS NULL
-    GROUP BY totals.site_id, site_clock.name, totals.collector, ${staffMemberships.contactEmail}
-  `);
-}
-
-export const summaryRowCandidates = {
-  legacy: summaryRows,
-  single_pass: singlePassSummaryRows,
-  bounded: boundedSummaryRows,
-} as const;
-
-export type SummaryRowCandidate = keyof typeof summaryRowCandidates;
-
-const activeSummaryRowCandidate: SummaryRowCandidate = 'legacy';
 
 /**
  * Financial reads for legacy Owner/Manager staff and, since GYM-93, for custom
@@ -1136,6 +1162,7 @@ export class FinancialReadService {
   async periodsForRequest(
     user: AuthenticatedUser,
     input: () => { organizationId: string; query: FinancialQuery },
+    budget?: IdentityReadBudget,
   ) {
     try {
       return await this.credentialGate.withAllowedIdentityRead(user, async (tx) => {
@@ -1159,11 +1186,9 @@ export class FinancialReadService {
           ).map(periodResource),
           query,
         );
-      });
+      }, budget);
     } catch (error) {
-      if (error instanceof CredentialGateReadException) {
-        throw new HttpException(error.getResponse(), error.getStatus());
-      }
+      if (error instanceof CredentialGateReadException) throw error;
       throw translateCustomerDatabaseError(error);
     }
   }
@@ -1250,9 +1275,7 @@ export class FinancialReadService {
         return selectedCollector === undefined ? ledger : { ...ledger, selectedCollector };
       }, budget && emitWorkspace ? { ...budget, lane: 'heavy' } : budget);
     } catch (error) {
-      if (error instanceof CredentialGateReadException) {
-        throw new HttpException(error.getResponse(), error.getStatus());
-      }
+      if (error instanceof CredentialGateReadException) throw error;
       throw translateCustomerDatabaseError(error);
     }
   }
@@ -1264,18 +1287,17 @@ export class FinancialReadService {
   async summaryForRequest(
     user: AuthenticatedUser,
     input: () => string,
+    budget?: IdentityReadBudget,
   ) {
     try {
       return await this.credentialGate.withAllowedIdentityRead(user, async (tx) => {
         const organizationId = input();
         const scope = await resolveScope(tx, user.id, organizationId);
         assertCustomerPermission(scope, cashSummaryPermission, false, this.rbacRollout);
-        return this.readSummary(tx, scope);
-      }, undefined, undefined, 'heavy');
+        return this.readDashboardCashSummary(tx, scope, () => reserveReadStatement(tx, budget));
+      }, budget, undefined, 'heavy');
     } catch (error) {
-      if (error instanceof CredentialGateReadException) {
-        throw new HttpException(error.getResponse(), error.getStatus());
-      }
+      if (error instanceof CredentialGateReadException) throw error;
       throw translateCustomerDatabaseError(error);
     }
   }
@@ -1294,10 +1316,11 @@ export class FinancialReadService {
     tx: DatabaseTransaction,
     scope: CustomerScope,
     beforeExpensiveRead?: () => Promise<void>,
+    sectionTimeoutMs?: number,
   ) {
     if (scope.role === 'owner') {
       await runObservedDatabaseTransaction('staff_admin_scope_bind', async () =>
-        bindStaffAdminScope(tx, scope),
+        bindStaffAdminScope(tx, scope, sectionTimeoutMs),
       );
       await beforeExpensiveRead?.();
     }
@@ -1308,14 +1331,14 @@ export class FinancialReadService {
       await beforeExpensiveRead?.();
       return this.readLegacySummary(tx, scope);
     }
-    return summarize(projection.rows);
+    return summarize(projection.rows, scope);
   }
 
   private async readLegacySummary(tx: DatabaseTransaction, scope: CustomerScope) {
     const rows = await runObservedDatabaseTransaction('payments_summary_rows', async () =>
-      summaryRowCandidates[activeSummaryRowCandidate](tx, scope),
+      summaryRows(tx, scope),
     );
-    return summarize(rows);
+    return summarize(rows, scope);
   }
 
   async period(user: AuthenticatedUser, organizationId: string, id: string) {
@@ -1329,6 +1352,7 @@ export class FinancialReadService {
     user: AuthenticatedUser,
     input: () => { organizationId: string; id: string },
     checkout = false,
+    budget?: IdentityReadBudget,
   ) {
     try {
       return await this.credentialGate.withAllowedIdentityRead(user, async (tx) => {
@@ -1366,11 +1390,9 @@ export class FinancialReadService {
           id: payment.id, amountMinor: payment.amount.toString(),
           receivedAt: payment.receivedAt.toISOString(), reversed: payment.reversalId !== null,
         } : null };
-      });
+      }, budget);
     } catch (error) {
-      if (error instanceof CredentialGateReadException) {
-        throw new HttpException(error.getResponse(), error.getStatus());
-      }
+      if (error instanceof CredentialGateReadException) throw error;
       throw translateCustomerDatabaseError(error);
     }
   }
@@ -1382,6 +1404,7 @@ export class FinancialReadService {
   async paymentForRequest(
     user: AuthenticatedUser,
     input: () => { organizationId: string; id: string },
+    budget?: IdentityReadBudget,
   ) {
     try {
       return await this.credentialGate.withAllowedIdentityRead(user, async (tx) => {
@@ -1401,11 +1424,9 @@ export class FinancialReadService {
         );
         if (scope.role === 'owner') await bindStaffAdminScope(tx, scope);
         return readPayment(tx, scope, id);
-      });
+      }, budget);
     } catch (error) {
-      if (error instanceof CredentialGateReadException) {
-        throw new HttpException(error.getResponse(), error.getStatus());
-      }
+      if (error instanceof CredentialGateReadException) throw error;
       throw translateCustomerDatabaseError(error);
     }
   }

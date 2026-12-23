@@ -93,9 +93,24 @@ export function expectedCatalogAt(history, load = version => JSON.parse(readFile
 export function normalizePolicies(policies) {
   return policies.map(policy => ({
     ...policy,
-    qual: policy.qual == null ? policy.qual : policy.qual.replace(/\s+/g, ' ').trim(),
-    with_check: policy.with_check == null ? policy.with_check : policy.with_check.replace(/\s+/g, ' ').trim(),
+    qual: policy.qual == null ? policy.qual : asReprinted(policy.qual.replace(/\s+/g, ' ').trim()),
+    with_check: policy.with_check == null ? policy.with_check : asReprinted(policy.with_check.replace(/\s+/g, ' ').trim()),
   }));
+}
+
+const reprintedRules = new Map(JSON.parse(readFileSync(new URL('./reprinted-rules.json', import.meta.url), 'utf8'))
+  .map(({ reviewed, reprinted }) => [reviewed, reprinted]));
+
+function asReprinted(rule) {
+  return reprintedRules.get(rule) ?? rule;
+}
+
+function normalizeConstraints(constraints) {
+  return constraints?.map(row => ({ ...row, definition: asReprinted(row.definition) }));
+}
+
+function normalizeBusinessCatalog(catalog) {
+  return { ...catalog, constraints: normalizeConstraints(catalog.constraints) };
 }
 
 export function loadCatalog(version) {
@@ -113,7 +128,7 @@ export function normalizeAdminCatalog(catalog) {
   return {
     tables: catalog?.tables ?? [],
     columns: catalog?.columns ?? [],
-    constraints: catalog?.constraints ?? [],
+    constraints: normalizeConstraints(catalog?.constraints) ?? [],
     indexes: catalog?.indexes ?? [],
     functions: catalog?.functions ?? [],
     triggers: catalog?.triggers ?? [],
@@ -146,7 +161,7 @@ function matchesTransitionalState(state, canonical) {
   try {
     assert.deepEqual(normalizePolicies(state.policies),
       normalizePolicies(canonical.policies.filter(policy => policy.policyname.startsWith('context_'))));
-    assert.deepEqual(state.businessCatalog, canonical.businessCatalog);
+    assert.deepEqual(normalizeBusinessCatalog(state.businessCatalog), normalizeBusinessCatalog(canonical.businessCatalog));
     assert.deepEqual(normalizeAdminCatalog(state.adminCatalog), normalizeAdminCatalog(canonical.adminCatalog));
     assert.deepEqual(normalizeRuntimeInsertColumns(state.runtimePrivileges, state.businessCatalog),
       normalizeRuntimeInsertColumns(canonical.runtime.grants, canonical.businessCatalog));
@@ -243,7 +258,7 @@ export function verifySnapshot(phase, state, creatorContract = 'dev', expectedVe
       name, schema: 'app', owner: 'postgres', rls: name === 'organizations' || runtimeApplied,
       force_rls: name === 'organizations' || runtimeApplied,
     })));
-    assert.deepEqual(state.businessCatalog, expected.businessCatalog);
+    assert.deepEqual(normalizeBusinessCatalog(state.businessCatalog), normalizeBusinessCatalog(expected.businessCatalog));
     assert.equal(state.invalidConstraints.length, 0);
     assert.equal(state.invalidIndexes.length, 0);
   }
@@ -642,6 +657,35 @@ export async function inspectCatalog(tx, creatorContract = 'dev') {
             AND pg_get_function_identity_arguments(p.oid) = 'p_organization_id uuid, p_limit integer'
             AND p.pronargs = 2 AND p.pronargdefaults = 0 AND p.proretset
             AND p.prorettype = 'record'::regtype AND NOT p.prosecdef AND p.provolatile = 's'
+            AND COALESCE(p.proconfig, ARRAY[]::text[]) = ARRAY['search_path=pg_catalog','plan_cache_mode=force_generic_plan'])
+          AND NOT (${history.some(row => row.version === '20261221225005')}
+            AND p.proname = 'actor_is_platform_admin'
+            AND pg_get_function_identity_arguments(p.oid) = ''
+            AND p.pronargs = 0 AND NOT p.proretset
+            AND p.prorettype = 'boolean'::regtype AND NOT p.prosecdef AND p.provolatile = 's'
+            AND COALESCE(p.proconfig, ARRAY[]::text[]) = ARRAY['search_path=pg_catalog'])
+          AND NOT (${history.some(row => row.version === '20261222105715')}
+            AND p.proname IN (
+              'actor_member_organization_ids',
+              'actor_operational_organization_ids',
+              'actor_owner_organization_ids',
+              'actor_manager_organization_ids',
+              'actor_manager_site_ids',
+              'actor_visible_organization_ids',
+              'actor_visible_owner_organization_ids',
+              'actor_visible_assigned_site_ids'
+            )
+            AND pg_get_function_identity_arguments(p.oid) = ''
+            AND p.pronargs = 0 AND NOT p.proretset
+            AND p.prorettype = 'uuid[]'::regtype AND NOT p.prosecdef AND p.provolatile = 's'
+            AND p.prolang = (SELECT oid FROM pg_language WHERE lanname = 'plpgsql')
+            AND COALESCE(p.proconfig, ARRAY[]::text[]) = ARRAY['search_path=pg_catalog'])
+          AND NOT (${history.some(row => row.version === '20261222105715')}
+            AND p.proname IN ('actor_permission_organization_ids', 'actor_permission_site_ids')
+            AND pg_get_function_identity_arguments(p.oid) = 'p_permissions text[]'
+            AND p.pronargs = 1 AND p.pronargdefaults = 0 AND NOT p.proretset
+            AND p.prorettype = 'uuid[]'::regtype AND NOT p.prosecdef AND p.provolatile = 's'
+            AND p.prolang = (SELECT oid FROM pg_language WHERE lanname = 'plpgsql')
             AND COALESCE(p.proconfig, ARRAY[]::text[]) = ARRAY['search_path=pg_catalog','plan_cache_mode=force_generic_plan'])
           AND NOT (${history.some(row => row.version === '20261217150000')}
             AND p.proname = 'bootstrap_identity_read'

@@ -18,12 +18,9 @@ overrides:
   zod@4.6.5: 4.6.7
 
 allowBuilds:
-  core-js: false
   esbuild: false
   sharp: false
   unrs-resolver: false
 
 minimumReleaseAgeExclude:
-  - '@posthog/core@1.74.1'
-  - posthog-js@1.467.3
   - minimatch@11.0.20

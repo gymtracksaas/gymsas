@@ -3,6 +3,7 @@ import type { DatabaseTransaction } from '../database/database.service.js';
 import { CustomerDomainError, invalidRequest } from '../customer-domain/errors/customer-domain.error.js';
 import { pagination, queryRecord, rawCustomerQuery } from '../customer-domain/index.js';
 import { uuid } from '../customer-domain/validation/scalars.js';
+import { statementTimeoutConfigSql } from '../database/read-budget.js';
 import type { CustomerScope } from '../customer-domain/scope/customer-scope.js';
 import type { Pagination } from '../customer-domain/validation/query.js';
 
@@ -58,9 +59,11 @@ export function staffQuery(originalUrl: string): StaffQuery {
 export async function bindStaffAdminScope(
   tx: DatabaseTransaction,
   scope: CustomerScope,
+  statementTimeoutMs?: number,
 ): Promise<void> {
   if (scope.role !== 'owner') throw new CustomerDomainError('FORBIDDEN');
-  await tx.execute(
-    sql`SELECT set_config('gymtrack.staff_admin_organization_id', ${scope.organizationId}, true)`,
-  );
+  await tx.execute(statementTimeoutMs === undefined
+    ? sql`SELECT set_config('gymtrack.staff_admin_organization_id', ${scope.organizationId}, true)`
+    : sql`SELECT set_config('gymtrack.staff_admin_organization_id', ${scope.organizationId}, true),
+        ${statementTimeoutConfigSql(statementTimeoutMs)}`);
 }

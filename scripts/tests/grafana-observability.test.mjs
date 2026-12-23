@@ -83,11 +83,36 @@ test('the operations generator keeps admission and acquisition separate and uniq
       dashboardFile, join(directory, 'out'),
     ]);
     const dashboard = JSON.parse(readFileSync(join(directory, 'out', 'dashboard.json'), 'utf8'));
+    const databaseRefs = { dev: 'hlycqcypnlycidpgkkyb', prod: 'jxjdgoleefgdqlfpjsji' };
     for (const env of ['dev', 'prod']) {
       const rule = JSON.parse(readFileSync(join(directory, 'out', 'rules', `gymtrack-${env}-db-swap-pressure.json`), 'utf8'));
       const expression = rule.spec.expressions.A.model.expr;
-      assert.match(expression, /node_vmstat_pswpin.*"signal", "swap"/);
-      assert.match(expression, /node_vmstat_pgmajfault.*"signal", "fault"/);
+      assert.match(expression, /node_vmstat_pswpin\{[^}]*\}\[5m\]\) \/ 200, "signal", "swap"/);
+      assert.match(expression, /node_vmstat_pgmajfault\{[^}]*\}\[5m\]\) \/ 500, "signal", "fault"/);
+      assert.equal(rule.spec.expressions.C.model.conditions[0].evaluator.params[0], 1);
+      assert.deepEqual(expression.match(/node_vmstat_\w+\{[^}]*\}/g), [
+        `node_vmstat_pswpin{supabase_project_ref="${databaseRefs[env]}"}`,
+        `node_vmstat_pgmajfault{supabase_project_ref="${databaseRefs[env]}"}`,
+      ]);
+
+      const outageRule = JSON.parse(readFileSync(join(directory, 'out', 'rules', `gymtrack-${env}-auth-dependency-outage.json`), 'utf8'));
+      const outageExpr = outageRule.spec.expressions.A.model.expr;
+      assert.match(outageExpr, /jwks_unavailable\|verification_unavailable\|credential_gate_unavailable\|read_deadline_exceeded\|read_timeout/);
+      assert.doesNotMatch(outageExpr, /invalid_token|permission_denied|missing_bearer/);
+      assert.equal(outageRule.spec.expressions.C.model.conditions[0].evaluator.params[0], 2);
+      assert.equal(outageRule.spec.for, '5m');
+      assert.equal(outageRule.spec.noDataState, 'Ok');
+      assert.match(outageRule.spec.annotations.summary, /docs\/observability\/runtime-monitoring\.md#diagnose-api-authentication-failures/);
+
+      const rejectionRule = JSON.parse(readFileSync(join(directory, 'out', 'rules', `gymtrack-${env}-auth-rejection-spike.json`), 'utf8'));
+      const rejectionExpr = rejectionRule.spec.expressions.A.model.expr;
+      assert.match(rejectionExpr, /invalid_token\|expired_token\|credential_gate_denied\|organization_denied\|permission_denied\|site_denied\|platform_admin_denied/);
+      assert.doesNotMatch(rejectionExpr, /missing_bearer|malformed_bearer/);
+      assert.match(rejectionExpr, />= 20/);
+      assert.equal(rejectionRule.spec.expressions.C.model.conditions[0].evaluator.params[0], 25);
+      assert.equal(rejectionRule.spec.for, '5m');
+      assert.equal(rejectionRule.spec.noDataState, 'Ok');
+      assert.match(rejectionRule.spec.annotations.summary, /docs\/observability\/runtime-monitoring\.md#diagnose-api-authentication-failures/);
     }
     const panels = dashboard.spec.panels;
     const ids = panels.map(({ id }) => id);
@@ -112,9 +137,28 @@ test('the operations generator keeps admission and acquisition separate and uniq
     assert.match(rejections.targets[0].expr, /db_admission_rejections/);
     assert.match(acquisition.description, /contains the admission panel/);
     assert.match(admission.description, /rejection/);
+    const authByCategory = panel(25);
+    const authOutageVsDenial = panel(26);
+    const authRoutesByRelease = panel(27);
+    const authLogs = panel(28);
+    assert.ok(authByCategory && authOutageVsDenial && authRoutesByRelease && authLogs, 'auth panels exist');
+    assert.match(authByCategory.targets[0].expr, /sum by \(auth_failure\)/);
+    assert.equal(authOutageVsDenial.targets.length, 3);
+    assert.match(authOutageVsDenial.targets[0].expr, /jwks_unavailable\|verification_unavailable\|credential_gate_unavailable/);
+    assert.match(authOutageVsDenial.targets[1].expr, /missing_bearer\|malformed_bearer\|invalid_token\|expired_token/);
+    assert.match(authOutageVsDenial.targets[2].expr, /credential_gate_denied\|organization_denied\|permission_denied\|site_denied\|platform_admin_denied/);
+    assert.match(authRoutesByRelease.targets[0].expr, /sum by \(auth_failure, route, release\)/);
+    assert.match(authLogs.targets[0].expr, /auth_failure!=""/);
+    const grouped = authOutageVsDenial.targets.flatMap(({ expr }) => /auth_failure=~"([^"]+)"/.exec(expr)[1].split('|'));
+    assert.equal(new Set(grouped).size, grouped.length);
+    const telemetry = readFileSync(new URL('../../apps/api/src/telemetry/telemetry.request.ts', import.meta.url), 'utf8');
+    const emitted = [...telemetry.matchAll(/export type (?:AuthorizationDenial|AuthenticationFailure) =([^;]+);/g)]
+      .flatMap(([, union]) => [...union.matchAll(/'([a-z_]+)'/g)].map(([, category]) => category));
+    assert.ok(emitted.length >= 12, 'API auth failure categories were found');
+    assert.deepEqual(emitted.filter((category) => category !== 'read_cancelled' && !grouped.includes(category)), []);
     for (const { targets } of panels) {
       for (const { expr = '' } of targets) {
-        assert.doesNotMatch(expr, /auth_user_id|membership_id|sql_text|customer_email/);
+        assert.doesNotMatch(expr, /auth_user_id|membership_id|organization_id|site_id|user_id|sql_text|customer_email/);
       }
     }
   } finally {

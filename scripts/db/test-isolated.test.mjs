@@ -462,6 +462,7 @@ test('an explicit database test selection is forwarded without the extra custome
     assert.equal(full.status, 0, full.stderr);
     assert.match(nodeCalls(), /customer-database\.test\.mjs/);
     assert.match(nodeCalls(), /cutover-apply\.test\.mjs/);
+    assert.doesNotMatch(nodeCalls(), /--test-name-pattern/);
     assert.match(readFileSync(join(fixture.state, 'pnpm.log'), 'utf8'), /--exclude \*\*\/database-security\.integration\.test\.ts/);
     const phases = readFileSync(join(fixture.state, 'phases.log'), 'utf8').trim().split('\n').map(line => line.split('|'));
     assert.equal(phases.length, 2);
@@ -470,6 +471,37 @@ test('an explicit database test selection is forwarded without the extra custome
     assert.match(phases[1][0], /^\/tmp\/gymtrack-rls\./);
     assert.notEqual(phases[0][0], phases[1][0]);
     for (const [directory] of phases) assert.equal(existsSync(directory), false);
+  });
+});
+
+test('the two CI parts together run everything the full run does', () => {
+  withFixture(fixture => {
+    const run = args => {
+      const result = runRunner(fixture, { uid: '1000' }, {}, args);
+      assert.equal(result.status, 0, result.stderr);
+      const lines = name => readFileSync(join(fixture.state, name), 'utf8').trim().split('\n');
+      const suites = lines('pnpm.log').filter(line => line.includes(' vitest run '));
+      return {
+        suites: suites.length,
+        excluded: suites.flatMap(line => [...line.matchAll(/--exclude \*\*\/(\S+)/g)].map(match => match[1])).sort(),
+        selected: lines('pnpm.log').flatMap(line => [...line.matchAll(/ test\/(\S+)/g)].map(match => match[1])).sort(),
+        nodeTests: lines('node.log').filter(line => line.startsWith('--test ')),
+      };
+    };
+    const security = 'database-security.integration.test.ts';
+    const full = run([]);
+    const suites = run(['--part=suites']);
+    const policies = run(['--part=policies']);
+    assert.deepEqual([full.suites, full.excluded, full.selected], [1, [security], [security]]);
+    assert.equal(full.nodeTests.length, 2);
+    assert.deepEqual([suites.suites, suites.selected, suites.nodeTests], [1, [], []]);
+    assert.deepEqual(suites.excluded, [security, 'rls-initplan-parity.integration.test.ts']);
+    assert.deepEqual([policies.suites, policies.selected, policies.nodeTests], [0, suites.excluded, full.nodeTests]);
+    for (const args of [['--part=other'], ['--part='], ['--part=suites', 'test/member-api.integration.test.ts']]) {
+      const refused = runRunner(fixture, { uid: '1000' }, {}, args);
+      assert.equal(refused.status, 1);
+      assert.match(refused.stderr, /^Usage: /);
+    }
   });
 });
 

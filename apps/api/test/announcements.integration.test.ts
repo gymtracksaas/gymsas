@@ -1,3 +1,4 @@
+import type { Request, Response } from 'express';
 import { readFileSync } from 'node:fs';
 import { AdminAuditService } from '../src/admin-provisioning/admin-audit.service.js';
 import { AnnouncementManagementController } from '../src/announcements/announcement-management.controller.js';
@@ -53,6 +54,7 @@ it('publishes and withdraws once under the owner identity with atomic audit', as
   const audit = new AdminAuditService();
   const management = new AnnouncementManagementController(database, gate, audit);
   const feed = new AnnouncementsController(gate);
+  const staffFeed = new AnnouncementsController(gate, new RbacRolloutState(['members.read']));
   const input = { title: 'Test', body: 'Message', priority: 'important' };
   const publish = () => management.publish(owner, atlas, input, id(90));
   await expect(management.publish(manager, atlas, input, id(91))).rejects.toMatchObject({ status: 403 });
@@ -65,6 +67,15 @@ it('publishes and withdraws once under the owner identity with atomic audit', as
     tx.execute(sql`INSERT INTO app.announcements(organization_id, created_by, title, body, publication_key)
       VALUES (${atlas}, ${id(33)}, 'Denied', 'Private', ${id(94)})`)).catch((error: unknown) => error);
   expectDatabaseCode(denied, '42501');
+  const desk = { id: id(100) };
+  await admin`INSERT INTO auth.users (id) VALUES (${desk.id})`;
+  await admin`INSERT INTO app.staff_roles(id, organization_id, name) VALUES (${id(101)}, ${atlas}, 'Desk')`;
+  await admin`INSERT INTO app.staff_memberships(id, organization_id, auth_user_id, custom_role_id)
+    VALUES (${id(102)}, ${atlas}, ${desk.id}, ${id(101)})`;
+  await expect(management.publish(desk, atlas, input, id(103))).rejects.toMatchObject({ status: 403 });
+  expectDatabaseCode(await database.withIdentityWrite(desk.id, tx =>
+    tx.execute(sql`INSERT INTO app.announcements(organization_id, created_by, title, body, publication_key)
+      VALUES (${atlas}, ${id(102)}, 'Denied', 'Private', ${id(104)})`)).catch((error: unknown) => error), '42501');
   const [result, replay] = await Promise.all([publish(), concurrent.publish(owner, atlas, input, id(90))]);
   expect(replay).toEqual(result);
   expect((await feed.list(manager, atlas)).total).toBe(1);
@@ -75,6 +86,14 @@ it('publishes and withdraws once under the owner identity with atomic audit', as
   expect(await database.withIdentityWrite(atlasManager, tx =>
     tx.execute(sql`UPDATE app.announcements SET withdrawn_at = now() WHERE id = ${result.id} RETURNING id`)))
     .toHaveLength(0);
+  expect((await staffFeed.list(desk, atlas)).items).toMatchObject([{ id: result.id }]);
+  expect(await database.withIdentityWrite(desk.id, tx =>
+    tx.execute(sql`UPDATE app.announcements SET withdrawn_at = now() WHERE id = ${result.id} RETURNING id`)))
+    .toHaveLength(0);
+  await expect(management.withdraw(desk, atlas, result.id, { confirm: true })).rejects.toMatchObject({ status: 403 });
+  const request = { originalUrl: '/announcements/history' } as Request;
+  const response = { on: () => response, off: () => response, destroyed: false, writableEnded: false } as unknown as Response;
+  await expect(management.history(desk, atlas, request, response)).rejects.toMatchObject({ status: 403 });
   await expect(management.withdraw(owner, atlas, result.id, { confirm: false })).rejects.toMatchObject({ status: 400 });
   expect(await publish()).toEqual(result);
   await expect(management.publish(owner, atlas, { ...input, body: 'Other' }, id(90))).rejects.toMatchObject({ status: 409 });
@@ -85,6 +104,7 @@ it('publishes and withdraws once under the owner identity with atomic audit', as
   await management.withdraw(owner, atlas, result.id, { confirm: true });
   expect((await feed.list(manager, atlas)).total).toBe(0);
   expect(await feed.count(manager, atlas)).toEqual({ total: 0, importantAnnouncement: null });
+  expect(await database.withIdentity(desk.id, tx => tx.execute(sql`SELECT id FROM app.announcements`))).toHaveLength(0);
   expect(await publish()).toEqual(result);
   expect(await database.withIdentity(atlasManager, tx =>
     tx.execute(sql`SELECT id FROM app.announcements WHERE id = ${result.id}`))).toHaveLength(0);
@@ -156,19 +176,20 @@ it('limits targeted publications to current assignments and excludes expired row
 });
 
 it('projects the same bell summary in the selected workspace as the count route', async () => {
-  const { atlas, atlasOwner, atlasManager, atlasOne, atlasTwo, suspendedOwner, suspendedOrg } = customerFixture;
+  const { atlas, rif, atlasOwner, atlasManager, atlasOne, atlasTwo, rifOnly, suspendedOwner, suspendedOrg } = customerFixture;
   const { admin, database, close } = await startCustomerPostgres();
   onTestFinished(close);
   const gate = new CredentialGateService(database);
   const management = new AnnouncementManagementController(database, gate, new AdminAuditService());
   const feed = new AnnouncementsController(gate);
+  const staffFeed = new AnnouncementsController(gate, new RbacRolloutState(['members.read']));
   const owner = { id: atlasOwner };
   const manager = { id: atlasManager };
   await management.publish(owner, atlas, { title: 'All', body: 'Everyone', priority: 'normal' }, id(120));
   const targeted = await management.publish(owner, atlas,
     { title: 'Two', body: 'Site two', priority: 'important', siteIds: [atlasTwo], expiresAt: '2099-01-01T00:00:00.000Z' }, id(121));
-  const workspace = (identity: string, organization: string) => database.withIdentity(identity, async (tx) => {
-    const loaded = await loadSelectedWorkspace(tx, { id: identity }, organization, RbacRolloutState.disabled());
+  const workspace = (identity: string, organization: string, rollout = RbacRolloutState.disabled()) => database.withIdentity(identity, async (tx) => {
+    const loaded = await loadSelectedWorkspace(tx, { id: identity }, organization, rollout);
     return loaded?.announcementSummary ?? null;
   });
   const ownerSummary = await workspace(atlasOwner, atlas);
@@ -194,9 +215,41 @@ it('projects the same bell summary in the selected workspace as the count route'
   await admin`INSERT INTO app.site_assignments(organization_id, staff_membership_id, site_id)
     VALUES (${atlas}, ${id(124)}, ${atlasOne})`;
   await expect(feed.count({ id: customUser }, atlas)).rejects.toMatchObject({ status: 403 });
+  await expect(feed.list({ id: customUser }, atlas)).rejects.toMatchObject({ status: 403 });
+  const customCount = await staffFeed.count({ id: customUser }, atlas);
+  expect(customCount).toEqual({ total: 1, importantAnnouncement: null });
+  expect((await staffFeed.list({ id: customUser }, atlas)).items.map(item => item.title)).toEqual(['All']);
+  expect(await workspace(customUser, atlas, new RbacRolloutState(['members.read']))).toEqual(customCount);
   const customRows = await database.withIdentity(customUser, (tx) => tx.execute(sql`
     SELECT ${announcementSummaryProjection(customUser, atlas)} AS summary`));
-  expect(customRows[0]?.['summary']).toBeNull();
+  expect(customRows[0]?.['summary']).toMatchObject({ total: 1, importantAnnouncement: null });
+  const mine = await management.publish(owner, atlas,
+    { title: 'One', body: 'Site one', priority: 'important', siteIds: [atlasOne] }, id(125));
+  const ownSite = await staffFeed.count({ id: customUser }, atlas);
+  expect(ownSite).toMatchObject({ total: 2, importantAnnouncement: { id: mine.id } });
+  expect((await staffFeed.list({ id: customUser }, atlas)).items.map(item => item.title)).toEqual(['One', 'All']);
+  expect(await workspace(customUser, atlas, new RbacRolloutState(['members.read']))).toEqual(ownSite);
+  const readable = async (identity: string) => (await database.withIdentity(identity, (tx) =>
+    tx.execute(sql`SELECT title FROM app.announcements ORDER BY title`))).map(row => row['title']);
+  expect(await readable(customUser)).toEqual(['All', 'One']);
+  await admin`UPDATE app.site_assignments SET revoked_at = now() WHERE staff_membership_id = ${id(124)}`;
+  expect(await readable(customUser)).toEqual(['All']);
+  expect(await staffFeed.count({ id: customUser }, atlas)).toEqual({ total: 1, importantAnnouncement: null });
+  expect((await staffFeed.list({ id: customUser }, atlas)).items.map(item => item.title)).toEqual(['All']);
+  await expect(staffFeed.count({ id: customUser }, rif)).rejects.toMatchObject({ status: 403 });
+  const otherGymUser = id(126);
+  await admin`INSERT INTO auth.users (id) VALUES (${otherGymUser})`;
+  await admin`INSERT INTO app.staff_roles(id, organization_id, name) VALUES (${id(127)}, ${rif}, 'Desk')`;
+  await admin`INSERT INTO app.staff_memberships(id, organization_id, auth_user_id, custom_role_id)
+    VALUES (${id(128)}, ${rif}, ${otherGymUser}, ${id(127)})`;
+  await admin`INSERT INTO app.site_assignments(organization_id, staff_membership_id, site_id)
+    VALUES (${rif}, ${id(128)}, ${rifOnly})`;
+  expect(await readable(otherGymUser)).toEqual([]);
+  await expect(staffFeed.count({ id: otherGymUser }, atlas)).rejects.toMatchObject({ status: 403 });
+  await expect(staffFeed.list({ id: otherGymUser }, atlas)).rejects.toMatchObject({ status: 403 });
+  await admin`UPDATE app.staff_memberships SET revoked_at = now() WHERE id = ${id(124)}`;
+  expect(await readable(customUser)).toEqual([]);
+  await expect(staffFeed.list({ id: customUser }, atlas)).rejects.toMatchObject({ status: 403 });
   await expect(feed.count({ id: suspendedOwner }, suspendedOrg)).rejects.toThrow();
   expect(await workspace(suspendedOwner, suspendedOrg)).toBeNull();
   await admin`UPDATE app.staff_memberships SET revoked_at = now() WHERE id = ${id(33)}`;
@@ -246,12 +299,15 @@ it('authorizes realtime announcement channels and realtime.messages without SECU
   const ownerTopic = `announcements:${atlas}:${atlasOwner}`;
   const managerTopic = `announcements:${atlas}:${atlasManager}`;
   const foreignOrgTopic = `announcements:${rif}:${atlasOwner}`;
+  const desk = id(130);
+  const deskTopic = `announcements:${atlas}:${desk}`;
 
   await admin`INSERT INTO realtime.messages (topic, extension)
     VALUES (${ownerTopic}, 'broadcast'),
            (${ownerTopic}, 'presence'),
            (${managerTopic}, 'broadcast'),
-           (${foreignOrgTopic}, 'broadcast')`;
+           (${foreignOrgTopic}, 'broadcast'),
+           (${deskTopic}, 'broadcast')`;
 
   const canReceive = (
     authUserId: string,
@@ -331,12 +387,27 @@ it('authorizes realtime announcement channels and realtime.messages without SECU
   const management = new AnnouncementManagementController(database, gate, new AdminAuditService());
   const owner = { id: atlasOwner };
 
+  const channels = async (authUserId: string) => (await admin`
+    SELECT topic FROM realtime_auth.announcement_channels WHERE auth_user_id = ${authUserId}`).length;
+  const sentTopics = async () => (await admin<{ topic: string }[]>`SELECT topic FROM realtime.sent_hints`)
+    .map(row => row.topic).sort();
+  await admin`INSERT INTO auth.users (id) VALUES (${desk})`;
+  await admin`INSERT INTO app.staff_roles (id, organization_id, name) VALUES (${id(95)}, ${atlas}, 'Desk')`;
+  await admin`INSERT INTO app.staff_memberships (id, organization_id, auth_user_id, custom_role_id)
+    VALUES (${id(131)}, ${atlas}, ${desk}, ${id(95)})`;
+  expect(await canReceive(desk, deskTopic)).toEqual([{ topic: deskTopic, extension: 'broadcast' }]);
+  await admin`TRUNCATE realtime.sent_hints`;
+  await admin`INSERT INTO app.site_assignments (organization_id, staff_membership_id, site_id)
+    VALUES (${atlas}, ${id(131)}, ${atlasOne})`;
+  expect(await sentTopics()).toEqual([deskTopic]);
+
   await admin`TRUNCATE realtime.sent_hints`;
   await management.publish(owner, atlas, { title: 'Org wide', body: 'All staff' }, id(97));
   const orgWideHints = await admin<{ payload: Record<string, never>; event: string; topic: string; is_private: boolean }[]>`
     SELECT payload, event, topic, is_private FROM realtime.sent_hints ORDER BY topic`;
   expect(orgWideHints.map(row => row.topic)).toContain(ownerTopic);
   expect(orgWideHints.map(row => row.topic)).toContain(managerTopic);
+  expect(orgWideHints.map(row => row.topic)).toContain(deskTopic);
   expect(orgWideHints.map(row => row.topic)).not.toContain(`announcements:${atlas}:${revokedManager}`);
   expect(orgWideHints.every(row => row.event === 'announcements.changed' && row.is_private === true && Object.keys(row.payload).length === 0)).toBe(true);
 
@@ -345,18 +416,27 @@ it('authorizes realtime announcement channels and realtime.messages without SECU
   const siteTwoHints = await admin<{ topic: string }[]>`SELECT topic FROM realtime.sent_hints ORDER BY topic`;
   expect(siteTwoHints.map(row => row.topic)).toContain(ownerTopic);
   expect(siteTwoHints.map(row => row.topic)).not.toContain(managerTopic);
+  expect(siteTwoHints.map(row => row.topic)).not.toContain(deskTopic);
 
   await admin`TRUNCATE realtime.sent_hints`;
-  await management.publish(owner, atlas, { title: 'Site 1', body: 'Site 1 and 2', siteIds: [atlasOne, atlasTwo] }, id(99));
+  const bothSites = await management.publish(owner, atlas, { title: 'Site 1', body: 'Site 1 and 2', siteIds: [atlasOne, atlasTwo] }, id(99));
   const siteOneHints = await admin<{ topic: string }[]>`SELECT topic FROM realtime.sent_hints ORDER BY topic`;
   expect(siteOneHints.map(row => row.topic)).toContain(ownerTopic);
   expect(siteOneHints.map(row => row.topic).filter(topic => topic === managerTopic)).toHaveLength(1);
+  expect(siteOneHints.map(row => row.topic).filter(topic => topic === deskTopic)).toHaveLength(1);
 
   await admin`TRUNCATE realtime.sent_hints`;
   await management.withdraw(owner, atlas, siteTwoOnly.id, { confirm: true });
   const withdrawSiteTwoHints = await admin<{ topic: string }[]>`SELECT topic FROM realtime.sent_hints ORDER BY topic`;
   expect(withdrawSiteTwoHints.map(row => row.topic)).toContain(ownerTopic);
   expect(withdrawSiteTwoHints.map(row => row.topic)).not.toContain(managerTopic);
+  expect(withdrawSiteTwoHints.map(row => row.topic)).not.toContain(deskTopic);
+
+  await admin`TRUNCATE realtime.sent_hints`;
+  await management.withdraw(owner, atlas, bothSites.id, { confirm: true });
+  expect(await sentTopics()).toEqual(
+    [deskTopic, managerTopic, ownerTopic, `announcements:${atlas}:${customerFixture.dualUser}`].sort(),
+  );
 
   await admin`TRUNCATE realtime.sent_hints`;
   await admin`UPDATE app.site_assignments SET revoked_at = now()
@@ -369,6 +449,35 @@ it('authorizes realtime announcement channels and realtime.messages without SECU
     VALUES (${atlas}, ${id(33)}, ${atlasTwo})`;
   const siteGrantHints = await admin<{ topic: string }[]>`SELECT topic FROM realtime.sent_hints`;
   expect(siteGrantHints.map(row => row.topic)).toEqual([managerTopic]);
+
+  await admin`TRUNCATE realtime.sent_hints`;
+  await admin`UPDATE app.staff_memberships SET role = NULL, custom_role_id = ${id(95)} WHERE id = ${id(33)}`;
+  expect(await sentTopics()).toEqual([managerTopic]);
+  expect(await channels(atlasManager)).toBe(1);
+  expect(await canReceive(atlasManager, managerTopic, { iat: cutoffEpoch + 1, generation: 1 })).toEqual([
+    { topic: managerTopic, extension: 'broadcast' },
+  ]);
+  await admin`UPDATE app.staff_memberships SET role = 'manager', custom_role_id = NULL WHERE id = ${id(33)}`;
+  expect(await channels(atlasManager)).toBe(1);
+
+  const issuedAt = new Date();
+  await admin`INSERT INTO private.credential_gates
+    (auth_user_id, generation, state, organization_id, issued_at, expires_at, invalid_before)
+    VALUES (${desk}, 1, 'change_required', ${atlas}, ${issuedAt},
+      ${new Date(issuedAt.getTime() + 72 * 60 * 60 * 1000)}, ${issuedAt})`;
+  expect(await channels(desk)).toBe(0);
+  expect(await database.withIdentity(desk, tx => tx.execute(sql`SELECT id FROM app.announcements`))).toHaveLength(0);
+  await admin`DELETE FROM private.credential_gates WHERE auth_user_id = ${desk}`;
+  expect(await channels(desk)).toBe(1);
+
+  await admin`TRUNCATE realtime.sent_hints`;
+  await admin`UPDATE app.site_assignments SET revoked_at = now() WHERE staff_membership_id = ${id(131)}`;
+  expect(await sentTopics()).toEqual([deskTopic]);
+  await admin`TRUNCATE realtime.sent_hints`;
+  await admin`UPDATE app.staff_memberships SET revoked_at = now() WHERE id = ${id(131)}`;
+  expect(await sentTopics()).toEqual([deskTopic]);
+  expect(await channels(desk)).toBe(0);
+  expect(await canReceive(desk, deskTopic)).toEqual([]);
 
   await admin`TRUNCATE realtime.sent_hints`;
   await admin`UPDATE app.staff_memberships SET revoked_at = now() WHERE id = ${id(33)}`;

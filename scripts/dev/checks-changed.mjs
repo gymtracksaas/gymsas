@@ -1,5 +1,6 @@
 import { execFileSync, spawn } from 'node:child_process';
 import { appendFileSync, existsSync, lstatSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, statSync } from 'node:fs';
+import { availableParallelism } from 'node:os';
 import { isAbsolute, relative, resolve, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { parseArgs } from 'node:util';
@@ -11,10 +12,11 @@ const require = createRequire(import.meta.url);
 
 const root = resolve(import.meta.dirname, '../..');
 const usage = `node scripts/dev/checks-changed.mjs [--plan] [--json] [--base origin/develop]
-  [--with-lint] [--test repo/relative/test-file]... [--name test-name-regex]
+  [--smart [--quick | --final]] [--with-lint] [--test repo/relative/test-file]... [--name test-name-regex]
   [--project playwright-project] [--reuse-build | --rebuild] [--ephemeral-ports] [--parallel-builds]
   [--timeout-ms 600000]
 Runs changed and related focused tests, or explicit --test selections. Full suites stay in CI.
+Smart defaults to final verification. --quick defers lint, manifest, DB, browser and fixture builds.
 --name narrows cases within the selected files. --plan never installs or runs checks.`;
 
 function git(cwd, args) {
@@ -90,8 +92,8 @@ const scriptCompanionTests = {
   'scripts/db/manual-dev.mjs': ['scripts/db/manual-dev.test.mjs', 'scripts/db/manual-receipt.test.mjs'],
   'scripts/db/manual-prod.mjs': ['scripts/db/manual-prod.test.mjs', 'scripts/db/manual-receipt.test.mjs', 'scripts/db/cutover-apply.test.mjs'],
   'scripts/delivery/release-guards.mjs': ['scripts/delivery/release-guards.test.mjs', 'scripts/tests/production-release-guard.test.mjs'],
-  'scripts/delivery/prod-rollout.mjs': ['scripts/delivery/prod-rollout.test.mjs'],
-  '.github/scripts/release.sh': ['scripts/delivery/release-guards.test.mjs', 'scripts/tests/production-release-guard.test.mjs', 'scripts/db/workflow.test.mjs'],
+  'scripts/delivery/prod-rollout.mjs': ['scripts/delivery/prod-rollout.test.mjs', 'scripts/delivery/release.test.mjs'],
+  'scripts/delivery/release.mjs': ['scripts/delivery/release.test.mjs', 'scripts/db/workflow.test.mjs'],
 
   'scripts/db/catalog-guard.mjs': ['scripts/db/catalog-guard.test.mjs', 'scripts/db/catalog-selection.test.mjs'],
   'scripts/db/catalog-version.mjs': ['scripts/db/catalog-guard.test.mjs', 'scripts/db/catalog-selection.test.mjs'],
@@ -118,7 +120,8 @@ const scriptCompanionTests = {
   'scripts/db/run-cli.mjs': ['scripts/db/redact.test.mjs', 'scripts/db/workflow.test.mjs'],
   'scripts/db/sql-statements.mjs': ['scripts/db/cutover-apply.test.mjs'],
   'scripts/db/local-catalog-generation.mjs': ['scripts/db/catalog-selection.test.mjs'],
-  'scripts/db/verify-api-runtime.mjs': ['scripts/db/catalog-selection.test.mjs'],
+  'scripts/db/verify-api-runtime.mjs': ['scripts/db/catalog-selection.test.mjs', 'scripts/db/morocco-clock.test.mjs'],
+  'scripts/db/morocco-clock.json': ['scripts/db/morocco-clock.test.mjs'],
   'scripts/dev/run-vitest-files.mjs': ['scripts/dev/checks-changed.test.mjs'],
   'scripts/qa/pnpm-path.mjs': ['scripts/dev/checks-changed.test.mjs'],
 };
@@ -133,7 +136,7 @@ function siblingTestPath(path) {
 function autoSelectedTests(paths) {
   const selected = [];
   if (paths.some(path => /(^|\/)(?:package\.json|pnpm-lock\.yaml|pnpm-workspace\.yaml)$/.test(path))) selected.push('scripts/delivery/policy-installation.test.mjs');
-  if (paths.some(path => path === '.github/workflows/ci.yml' || path === 'scripts/delivery/policy-installation.manifest.json')) selected.push('scripts/tests/ci-config.test.mjs');
+  if (paths.some(path => /^\.github\/(?:workflows|actions)\//.test(path) || path === 'scripts/delivery/policy-installation.manifest.json')) selected.push('scripts/tests/ci-config.test.mjs');
   if (paths.includes('apps/web/src/app/globals.css')) selected.push('tests/e2e/member-permissions/theme.spec.ts');
   for (const path of paths) {
     if (testKind(path)) continue;
@@ -147,13 +150,21 @@ function autoSelectedTests(paths) {
 
 export function makePlan(cwd, options) {
   const changes = changedPaths(cwd, options.base);
-  const candidates = (options.test.length ? options.test : changes.paths.filter(path => testKind(path) && existsSync(resolve(cwd, path)))).map(path => explicitPath(cwd, path));
-  if (!options.test.length) {
+  const final = options.smart && !options.quick;
+  if (final && (options.name || options.project)) throw new Error('Use --quick or checks:changed for case/project filters. Final verification cannot narrow discovery.');
+  const candidates = options.test.map(path => explicitPath(cwd, path));
+  if (final || !options.test.length) {
+    for (const path of changes.paths) {
+      if (testKind(path) && existsSync(resolve(cwd, path))) candidates.push(explicitPath(cwd, path));
+    }
     for (const file of autoSelectedTests(changes.paths)) {
       if (existsSync(resolve(cwd, file))) candidates.push(file);
     }
   }
-  const files = [...new Set(candidates)].sort();
+  const selectedFiles = [...new Set(candidates)].sort();
+  const deferred = options.quick ? selectedFiles.filter(path => path === serverBoundaryTest || ['database', 'playwright'].includes(testKind(path))) : [];
+  if (deferred.length && options.test.length) throw new Error('Use checks:changed for explicit database, browser or fixture builds.');
+  const files = selectedFiles.filter(path => !deferred.includes(path));
   const groups = new Map();
   for (const file of files) {
     const kind = testKind(file);
@@ -169,7 +180,8 @@ export function makePlan(cwd, options) {
     let program = 'pnpm';
     if (kind === 'node' || kind === 'web') {
       program = 'node';
-      args = ['--experimental-strip-types', ...(kind === 'web' ? ['--import', './apps/web/test-support/server-only-hook.mjs'] : []), '--test', '--test-concurrency=1', '--test-reporter', resolve(root, 'scripts/dev/focused-test-reporter.mjs'), ...(options.name ? ['--test-name-pattern', options.name] : []), ...selected.map(file => file.replace(/[\[\]*?{}]/g, character => `[${character}]`))];
+      const workers = options.quick && kind === 'web' && selected.length > 1 && availableParallelism() > 1 && process.availableMemory() > 2 ** 31 ? 2 : 1;
+      args = ['--experimental-strip-types', ...(kind === 'web' ? ['--import', './apps/web/test-support/server-only-hook.mjs'] : []), '--test', `--test-concurrency=${workers}`, '--test-reporter', resolve(root, 'scripts/dev/focused-test-reporter.mjs'), ...(options.name ? ['--test-name-pattern', options.name] : []), ...selected.map(file => file.replace(/[\[\]*?{}]/g, character => `[${character}]`))];
     } else if (kind === 'playwright') {
       program = 'node';
       args = ['scripts/qa/run-journeys.mjs', ...(options['reuse-build'] ? ['--reuse-build'] : options.rebuild ? ['--rebuild'] : []), ...['ephemeral-ports', 'parallel-builds'].filter(flag => options[flag]).map(flag => `--${flag}`), ...selected.flatMap(file => ['--selected-file', file]), ...selected.map(file => file.split('/').map(part => part.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')).join('[/\\\\]') + '$'), ...(options.project ? ['--project', options.project] : []), ...(options.name ? ['--grep', options.name] : [])];
@@ -183,11 +195,27 @@ export function makePlan(cwd, options) {
     jobs.push({ files: selected, kind, program, cwd: directory, args });
   }
   const warnings = [];
-  if (!options.test.length && !files.length) warnings.push('No runnable tests selected. Use --test for an existing regression test.');
+  if (!options.test.length && !files.length && !deferred.length) warnings.push('No runnable tests selected. Use --test for an existing regression test.');
   if (changes.paths.some(path => !testKind(path) && !path.endsWith('.md'))) warnings.push('Non-test inputs changed. This selection does not prove caller coverage, compilation, browser behavior or database security. Record required focused acceptance separately; full suites stay in CI.');
   const removed = changes.paths.filter(path => testKind(path) && !existsSync(resolve(cwd, path)));
   if (removed.length) warnings.push(`Deleted test files are not runnable: ${removed.join(', ')}`);
-  return { planOnly: Boolean(options.plan), base: options.base, mergeBase: changes.mergeBase, changed: changes.paths, files, jobs, decisions: commandDecisions(changes.paths, files, options), warnings, fullSuites: 'CI only', automaticInstall: false };
+  const decisions = commandDecisions(changes.paths, files, { ...options, 'with-lint': final || options['with-lint'] });
+  if (options.quick) {
+    for (const decision of decisions) {
+      if (decision.scope === 'dependencies' && decision.status === 'RUN') decision.status = 'DEFER';
+    }
+    if (deferred.length) decisions.push({ scope: 'acceptance files', status: 'DEFER', reason: 'Selected by final verification.', commands: deferred });
+  }
+  if (final && decisions.some(d => d.scope === 'web lint/types' && d.status === 'RUN')) {
+    const standards = decisions.find(d => d.scope === 'diff standards');
+    if (standards) Object.assign(standards, { status: 'INCLUDED', reason: 'Already run by pnpm lint:web with the same base.', commands: [] });
+  }
+  const missingScopes = final ? ['api', 'web'].filter(scope =>
+    changes.paths.some(path => path.startsWith(`apps/${scope}/src/`) && /\.(?:ts|tsx|mjs)$/.test(path) && !testKind(path)) &&
+    !files.some(path => path.startsWith(`apps/${scope}/`) || testKind(path) === 'playwright')
+  ) : [];
+  if (missingScopes.length) warnings.push(`No tests selected for ${missingScopes.join(', ')}. Add a relevant --test <path> before final verification.`);
+  return { missingScopes, planOnly: Boolean(options.plan), base: options.base, mergeBase: changes.mergeBase, changed: changes.paths, files, jobs, decisions, warnings, fullSuites: 'CI only', automaticInstall: false };
 }
 
 export const browserJourneys = [
@@ -320,6 +348,7 @@ export function runCommand(command, args, { cwd, timeout = 600000, env = process
 export async function main(argv) {
   const { values } = parseArgs({ args: argv, options: {
     plan: { type: 'boolean' }, json: { type: 'boolean' }, help: { type: 'boolean' },
+    smart: { type: 'boolean' }, quick: { type: 'boolean' }, final: { type: 'boolean' },
     'with-lint': { type: 'boolean' },
     base: { type: 'string', default: 'origin/develop' }, test: { type: 'string', multiple: true, default: [] },
     name: { type: 'string' }, project: { type: 'string' }, 'reuse-build': { type: 'boolean' }, rebuild: { type: 'boolean' },
@@ -327,6 +356,8 @@ export async function main(argv) {
     'timeout-ms': { type: 'string', default: '600000' },
   } });
   if (values.help) { console.log(usage); return 0; }
+  if ((values.quick || values.final) && !values.smart) throw new Error('Use pnpm verify:smart for --quick or --final');
+  if (values.quick && (values.final || values['with-lint'])) throw new Error('--quick cannot run with --final or --with-lint');
   if (values.json && !values.plan) throw new Error('--json requires --plan');
   if (values['reuse-build'] && values.rebuild) throw new Error('--reuse-build and --rebuild are mutually exclusive');
   const timeout = Number(values['timeout-ms']);
@@ -340,7 +371,7 @@ export async function main(argv) {
     for (const decision of plan.decisions) console.log(`${decision.status} ${decision.scope}: ${decision.reason}${decision.commands.length ? ` Commands: ${decision.commands.join(' ; ')}` : ''}`);
     for (const job of plan.jobs) console.log(JSON.stringify(job));
     for (const warning of plan.warnings) console.log(`NOTICE: ${warning}`);
-    if (plan.files.length > 0 && existsSync(resolve(root, 'scripts/test-delta.cjs'))) {
+    if (!values.quick && plan.files.length > 0 && existsSync(resolve(root, 'scripts/test-delta.cjs'))) {
       try {
         const { classifyTestFile, parseTestDelta, formatAdvisory } = require(resolve(root, 'scripts/test-delta.cjs'));
         const range = `${plan.mergeBase} to working tree`;
@@ -363,11 +394,16 @@ export async function main(argv) {
   const lintCommands = [...new Set(plan.decisions.filter((decision) => decision.status === 'RUN' && decision.scope !== 'dependencies').flatMap((decision) => decision.commands))];
   const verifyManifests = plan.decisions.some(decision => decision.scope === 'dependencies' && decision.status === 'RUN');
   if (values.plan) return 0;
+  if (plan.missingScopes.length) return 1;
+  if (values.quick && !plan.files.length) {
+    console.error('No quick tests selected. Choose a focused --test or review the final plan.');
+    return 1;
+  }
   if (!plan.jobs.length && !lintCommands.length && !verifyManifests) {
     console.log('No checks executed.');
     return 0;
   }
-  if (!/^v24\.18\./.test(process.version)) throw new Error('Use the Node 24.18.x toolchain declared in package.json');
+  if (!/^v24\.24\./.test(process.version)) throw new Error('Use the Node 24.24.x toolchain declared in package.json');
   const outputRoot = resolve(root, '.cache/focused-checks');
   mkdirSync(outputRoot, { recursive: true, mode: 0o700 });
   const output = mkdtempSync(resolve(outputRoot, 'run-'));
@@ -389,15 +425,17 @@ export async function main(argv) {
       return code;
     }
   }
-  if (lintCommands.length) {
+  async function runLint() {
     if (!pnpm) pnpm = pnpmPath();
     for (const command of lintCommands) {
+      const started = performance.now();
       const parts = command.trim().split(/\s+/);
-      const code = await runCommand(process.execPath, [pnpm, ...parts.slice(1)], { cwd: root, timeout, env: { ...process.env, GYMTRACK_DIFF_BASE: values.base }, log: resolve(output, 'with-lint.log') });
+      const code = await runCommand(process.execPath, [pnpm, ...parts.slice(1)], { cwd: root, timeout, env: { ...process.env, ...(values.smart && { GYMTRACK_HYGIENE_CACHE: '1' }), GYMTRACK_DIFF_BASE: values.base }, log: resolve(output, 'with-lint.log') });
+      console.log(`${command}: exit ${code}, ${Math.round(performance.now() - started)} ms`);
       if (code) return code;
     }
   }
-  for (const job of plan.jobs) {
+  async function runJob(job) {
     const started = performance.now();
     const command = job.program === 'pnpm' ? process.execPath : job.program === 'bash' ? bashPath() : process.execPath;
     const resultPath = resolve(output, `${plan.jobs.indexOf(job)}.json`);
@@ -412,7 +450,21 @@ export async function main(argv) {
     console.log(`${job.files.join(', ')}: exit ${code}, ${Math.round(performance.now() - started)} ms`);
     if (code) return code;
   }
-  console.log('Selected commands passed. Full CI and any separately required acceptance remain outstanding.');
+  const early = values.smart ? plan.jobs.filter(job => !['database', 'playwright'].includes(job.kind) && !job.files.includes(serverBoundaryTest)) : [];
+  for (const job of early) {
+    const code = await runJob(job);
+    if (code) return code;
+  }
+  if (lintCommands.length) {
+    const code = await runLint();
+    if (code) return code;
+  }
+  for (const job of plan.jobs) {
+    if (early.includes(job)) continue;
+    const code = await runJob(job);
+    if (code) return code;
+  }
+  console.log(values.quick ? 'Quick checks passed. Final verification and boundary checks remain outstanding.' : 'Selected commands passed. Full CI and any separately required acceptance remain outstanding.');
   return 0;
 }
 

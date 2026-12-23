@@ -375,6 +375,7 @@ export interface AdminOrganizationOverview {
 
 export type AdminOverviewState =
   | { readonly kind: "loaded"; readonly overviews: readonly AdminOrganizationOverview[]; readonly page: number; readonly hasMore: boolean }
+  | { readonly kind: "unauthenticated"; readonly code?: string }
   | { readonly kind: "unavailable"; readonly message: string };
 
 export type AdminWorkspaceState =
@@ -383,12 +384,14 @@ export type AdminWorkspaceState =
       readonly workspace: AdminOrganizationWorkspace;
     }
   | { readonly kind: "not_found" }
+  | { readonly kind: "unauthenticated"; readonly code?: string }
   | { readonly kind: "unavailable"; readonly message: string };
 
 type CapturedFailure = {
   readonly ok: false;
   readonly message: string;
   readonly status: number;
+  readonly code?: string;
 };
 
 type Captured<T> = { readonly ok: true; readonly value: T } | CapturedFailure;
@@ -401,6 +404,7 @@ async function capture<T>(run: () => Promise<T>): Promise<Captured<T>> {
       ok: false,
       message: adminApiErrorMessage(error),
       status: error instanceof AdminApiError ? error.status : 0,
+      ...(error instanceof AdminApiError && error.code ? { code: error.code } : {}),
     };
   }
 }
@@ -427,7 +431,9 @@ export async function loadAdminOrganizationOverviews(
     });
     return { kind: "loaded" as const, page: actualPage, hasMore: data["hasMore"], overviews };
   });
-  return response.ok ? response.value : { kind: "unavailable", message: response.message };
+  if (response.ok) return response.value;
+  if (response.status === 401) return { kind: "unauthenticated", ...(response.code ? { code: response.code } : {}) };
+  return { kind: "unavailable", message: response.message };
 }
 
 export async function loadAdminOrganizationWorkspace(
@@ -439,6 +445,9 @@ export async function loadAdminOrganizationWorkspace(
   );
 
   if (!workspace.ok) {
+    if (workspace.status === 401) {
+      return { kind: "unauthenticated", ...(workspace.code ? { code: workspace.code } : {}) };
+    }
     if (isMissingOrganizationStatus(workspace.status)) {
       return { kind: "not_found" };
     }

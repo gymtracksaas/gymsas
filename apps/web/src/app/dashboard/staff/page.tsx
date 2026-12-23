@@ -1,6 +1,6 @@
 import { Pagination } from "@/components/pagination";
 import { workspaceLinkClass } from "@/components/ui/link-styles";
-import Link from "next/link";
+import { WorkspaceLink as Link } from "@/components/unsaved-changes";
 import { randomUUID } from "node:crypto";
 import { cookies } from "next/headers";
 
@@ -13,7 +13,7 @@ import { StaffFailure } from "./_components/staff-state";
 import { CreateStaffForm } from "./_components/create-staff-form";
 import { createStaffAction } from "./actions";
 import { CashPinToggle } from "../payments/pin-controls";
-import { staffDisplayLabel, staffPageResponseValidator, staffStateLabel, type StaffPage } from "./contracts";
+import { staffDisplayLabel, staffPageResponseValidator, staffSiteAccessLabel, staffStateLabel, type StaffPage } from "./contracts";
 import { selectedOrganization } from "@/app/dashboard/_lib/selected-organization";
 import { WorkspaceShell } from "../_components/workspace-shell";
 
@@ -83,7 +83,7 @@ export default async function StaffPage({ searchParams }: { searchParams: Promis
         <Card className="gap-3 rounded-2xl p-5">
           <section aria-labelledby="cash-pin-heading" className="flex flex-col gap-3">
             <h2 className="text-lg font-semibold" id="cash-pin-heading">Payment PIN</h2>
-            <CashPinToggle key={`${result.organizationId}:${randomUUID()}`} cashPinRequired={result.organization.cashPinRequired} organizationId={result.organizationId} />
+            <CashPinToggle key={result.organizationId} cashPinRequired={result.organization.cashPinRequired} organizationId={result.organizationId} />
           </section>
         </Card>
       ) : null}
@@ -104,7 +104,7 @@ export default async function StaffPage({ searchParams }: { searchParams: Promis
                   </p>
                   <p className="mt-1 text-sm break-words text-muted-foreground">
                     {staff.contactEmail ?? "Email unavailable"} · {staffStateLabel(staff)} ·{" "}
-                    {staff.siteIds.length === 0 ? "No site access" : `${staff.siteIds.length} site(s)`}
+                    {staffSiteAccessLabel(staff)}
                   </p>
                 </div>
                 <Link

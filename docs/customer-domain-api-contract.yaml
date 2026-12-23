@@ -268,7 +268,7 @@ paths:
         - $ref: "#/components/parameters/WorkspaceProjection"
       responses:
         "200":
-          description: Latest active organization announcements for owners and managers
+          description: Latest active announcements visible to the caller. Every active staff member reads all-sites announcements; chosen-site announcements reach Owners and staff assigned to one of those sites.
           headers: *cache
           content:
             application/json:
@@ -284,6 +284,7 @@ paths:
         "503": *unavailable
     post:
       operationId: publishAnnouncement
+      description: Owner only.
       parameters:
         - name: Idempotency-Key
           in: header
@@ -336,7 +337,7 @@ paths:
         - $ref: "#/components/parameters/WorkspaceProjection"
       responses:
         "200":
-          description: Active organization announcement total for the owner and manager badge
+          description: Active announcement total for the caller's bell badge, with the same site rule as the feed
           headers: *cache
           content:
             application/json:
@@ -359,6 +360,7 @@ paths:
         schema: { type: string, format: uuid }
     post:
       operationId: withdrawAnnouncement
+      description: Owner only.
       requestBody:
         required: true
         content:
@@ -866,13 +868,18 @@ components:
         application/json:
           schema: { $ref: "#/components/schemas/Error" }
     Unauthenticated:
-      description: 401 UNAUTHENTICATED
+      description: 401 UNAUTHENTICATED, or SESSION_INVALIDATED from a read that checks the credential gate
       headers: *cache
-      content: *errorContent
+      content: &gateErrorContent
+        application/json:
+          schema:
+            oneOf:
+              - $ref: "#/components/schemas/Error"
+              - $ref: "#/components/schemas/CredentialGateError"
     Forbidden:
-      description: 403 FORBIDDEN
+      description: 403 FORBIDDEN, or the credential restriction code from a read that checks the credential gate
       headers: *cache
-      content: *errorContent
+      content: *gateErrorContent
     NotFound:
       description: 404 NOT_FOUND; scoped resource or related resource not found, including foreign-tenant IDs
       headers: *cache
@@ -901,9 +908,11 @@ components:
         503 SERVICE_UNAVAILABLE for recognized database connectivity, pool and
         concurrency failures: SQLSTATE class 08, 40001, 40P01, 55P03, 53300,
         57P01, 57P02 and 57P03. An RLS or column-grant denial (42501) is 403
-        FORBIDDEN, not 503.
+        FORBIDDEN, not 503. Also returned when token signing keys, verifier
+        configuration or the credential gate lookup are unavailable. A read whose
+        own gate lookup fails answers CREDENTIAL_STATUS_UNAVAILABLE.
       headers: *cache
-      content: *errorContent
+      content: *gateErrorContent
   schemas:
     WorkspaceEnvelope:
       type: object
@@ -943,7 +952,7 @@ components:
           description: >-
             Same body as GET /announcements/count, computed in the same
             statement as the workspace. null when that route would refuse the
-            caller (custom role or organization not active).
+            caller (organization not active).
           oneOf:
             - $ref: "#/components/schemas/AnnouncementCount"
             - { type: "null" }

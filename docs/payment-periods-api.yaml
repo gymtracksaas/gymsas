@@ -479,12 +479,14 @@ components:
         400 invalid input; 401 missing/invalid JWT; 403 no live staff rights;
         404 absent or inaccessible resource; 409 inactive organization or business conflict;
         429 temporarily locked cash code; 503 transient service failure; 500 unexpected failure.
+        A read that checks the credential gate returns the gate's code for 401, 403 and 503.
       headers: *cacheHeaders
       content:
         application/json:
           schema:
             oneOf:
               - {$ref: './customer-domain-api-contract.yaml#/components/schemas/Error'}
+              - {$ref: './customer-domain-api-contract.yaml#/components/schemas/CredentialGateError'}
               - type: object
                 required: [statusCode, error, code, message]
                 additionalProperties: false
@@ -523,7 +525,7 @@ components:
     CashSummary:
       type: object
       additionalProperties: false
-      required: [currency, today, week, month, sites, assistants]
+      required: [currency, today, week, month, sites, collectors, assistants]
       properties:
         currency: {type: string, const: MAD}
         today: {$ref: '#/components/schemas/CashBucket'}
@@ -541,9 +543,44 @@ components:
               today: {$ref: '#/components/schemas/CashBucket'}
               week: {$ref: '#/components/schemas/CashBucket'}
               month: {$ref: '#/components/schemas/CashBucket'}
+        collectors:
+          type: array
+          description: Viewer-scoped collector breakdown. Owners receive one staff or unknown row per collector; non-owner staff with payments.summary.read receive exactly two rows (viewer and others) with no colleague names, emails, roles, identifiers, or headcount.
+          items:
+            oneOf:
+              - type: object
+                additionalProperties: false
+                required: [kind, collectorId, displayName, email, role, deactivated, today, week, month]
+                properties:
+                  kind: {type: string, const: staff}
+                  collectorId: {type: string, format: uuid}
+                  displayName: {type: [string, 'null']}
+                  email: {type: [string, 'null']}
+                  role: {type: [string, 'null'], enum: [owner, manager, null]}
+                  deactivated: {type: boolean}
+                  today: {$ref: '#/components/schemas/CashBucket'}
+                  week: {$ref: '#/components/schemas/CashBucket'}
+                  month: {$ref: '#/components/schemas/CashBucket'}
+              - type: object
+                additionalProperties: false
+                required: [kind, collectorId, today, week, month]
+                properties:
+                  kind: {type: string, const: unknown}
+                  collectorId: {type: string, format: uuid}
+                  today: {$ref: '#/components/schemas/CashBucket'}
+                  week: {$ref: '#/components/schemas/CashBucket'}
+                  month: {$ref: '#/components/schemas/CashBucket'}
+              - type: object
+                additionalProperties: false
+                required: [kind, today, week, month]
+                properties:
+                  kind: {type: string, enum: [viewer, others]}
+                  today: {$ref: '#/components/schemas/CashBucket'}
+                  week: {$ref: '#/components/schemas/CashBucket'}
+                  month: {$ref: '#/components/schemas/CashBucket'}
         assistants:
           type: array
-          description: The staff email of an assistant is reported only when the caller can read that staff directory row; otherwise it is null.
+          description: Legacy compatibility list populated only for Owners and empty ([]) for non-owner staff so older web builds never receive colleague identifiers.
           items:
             type: object
             additionalProperties: false
@@ -720,7 +757,14 @@ components:
             durationMonths: {type: integer, minimum: 1}
         startDate: {type: string, format: date}
         endDate: {type: string, format: date}
-        nextPaymentDate: {type: string, format: date}
+        nextPaymentDate:
+          type: string
+          format: date
+          description: >
+            Legacy copy of endDate kept for backward compatibility while web and
+            API deploy independently. Clients should display endDate as
+            "Membership ends" / "Fin d'abonnement" and derive conditional
+            "Renewal from" / "Renouvellement à partir du" from endDate + 1 day.
         amountMinor: {$ref: '#/components/schemas/MinorUnits'}
         currency: {type: string, const: MAD}
         recordedAt: {type: string, format: date-time}

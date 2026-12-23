@@ -14,7 +14,7 @@ security-driven lockfile PRs as authoritative; coordinate with the parallel depe
 workstream when routine bumps fail CI.
 
 Dependabot and fork pull requests run the same validation workflows as other PRs. They never satisfy
-the `production` job guard in [GymTrack CI](../.github/workflows/ci.yml) (`push` to `main` only,
+the `production` job guard in [GymTrack release](../.github/workflows/release.yml) (`push` to `main` only,
 `PRODUCTION_ENABLED`, and not `dependabot[bot]`). Repository secrets are unavailable to fork PRs
 and are not referenced outside the production job.
 
@@ -24,20 +24,70 @@ and `main` with read-only tokens. [CodeQL](../.github/workflows/codeql.yml) scan
 
 ## GitHub cutover
 
-[GymTrack CI](../.github/workflows/ci.yml) validates PR merge commits and pushes to develop and main on
-standard GitHub-hosted `ubuntu-24.04` runners without containers. The scheduled run checks develop at
-06:00 UTC once the workflow reaches main. App, database and delivery start together. Four browser shards
-reuse the app build. Require `validation-gate` on both protected branches after a successful run. Build
-and receipt artifacts are named by workflow run ID and overwritten on rerun, while receipts bind the exact
-source SHA and run ID. You can rerun all jobs, failed jobs or one job without cross-run reuse or duplicate
-artifact conflicts; rerun `validation-gate` after rerunning a browser shard or the smoke job.
+Two workflows validate PR merge commits and pushes on standard GitHub-hosted `ubuntu-24.04` runners without
+containers: [GymTrack CI](../.github/workflows/ci.yml) for develop and
+[GymTrack release](../.github/workflows/release.yml) for main. Both call the shared
+[validation jobs](../.github/workflows/validation.yml). Every step uses `bash` with `pipefail`, so a failing
+command in a pipeline fails its step.
 
-Production stays off until the production environment is restricted to main, reviewers are configured,
+| Job | Checks | Runs for |
+|---|---|---|
+| `validation / app-validation` | Web and API lint, types, unit tests and builds, then a start of the built API | develop and main |
+| `validation / delivery-validation` | Diff standards, unused code, API contracts, script tests, migration history, E2E lint and types, API HTTP tests | develop and main |
+| `validation / database-validation` | PostgreSQL 17 acceptance on two runners: `suites` (most files and the SQL catalogs) and `policies` (policy comparison, security and the [release rehearsal](production/database-release.md#2-rehearse-the-migration-before-touching-prod)) | develop and main |
+| `candidate` | main receives a merge commit of develop, with exactly the files of that develop commit | main |
+| `browser-tests` | Four browser shards plus the sign-in and access smoke test | main |
+| `previous-app` | The app that main serves today passes its own browser journeys on a database with the new migrations | main |
+| `validation-gate` | Every job above that applies to the branch passed | develop and main |
+| `release-gate` | Every job above passed. Only the release workflow reports it | main |
+
+### Required checks
+
+Require `validation-gate` on develop and `release-gate` on main. A pull request from develop to main has the
+same head commit as the last push to develop, and GitHub matches a required check by name only. That push has
+already reported `validation-gate` without browser tests, so on main this name proves nothing. The release
+workflow still reports it, so that main accepts merges until its rule names `release-gate`. The `production`
+job needs `release-gate` whatever the rule says.
+
+### Browser tests
+
+[Browser tests](../.github/workflows/browser-tests.yml) is a reusable workflow. It builds its own web and
+API output, runs four shards and checks the receipts: every selected test must pass exactly once. Two
+workflows call it:
+
+- GymTrack release, for pull requests to main and pushes to main.
+- [Daily browser tests](../.github/workflows/daily-browser-tests.yml), every day at 06:07 UTC against the
+  latest develop commit. A failed scheduled run opens the issue `Daily browser tests are failing on develop`
+  or comments on the open one. Close it once a later run passes.
+
+The daily run never tests main: started from main, by the schedule or by hand, it takes the latest develop
+commit. To test a branch before merge, run `gh workflow run daily-browser-tests.yml --ref <branch>` or the
+affected journey locally. GitHub reads the schedule only from the default branch, `main`, and it can start a
+scheduled run hours late. To start a full daily run on time from elsewhere, run
+`gh workflow run daily-browser-tests.yml --ref develop -f daily=true`. It reports failures and prepares the
+release like the scheduled run.
+
+### Release pull request
+
+[Release pull request](../.github/workflows/release-pr.yml) prepares `develop` → `main` with
+[release-pr.mjs](../scripts/delivery/release-pr.mjs): the next version, the merged pull requests, the waiting
+migrations and the risks found in the changed files. It never merges.
+
+- A passing daily run opens it, and so does **Run workflow** on that page. Every push to develop updates an open one.
+- Only the text between its two `release` markers is replaced. Notes outside them stay.
+- Opening needs the repository setting **Allow GitHub Actions to create and approve pull requests**. Without it,
+  the job shows a link and the text, a person opens it once, and later runs update it.
+- GitHub holds the checks of a pull request opened by Actions until a person selects **Approve workflows to run**.
+- While it is open, every push to develop also runs the full release gate.
+
+Build and receipt artifacts are named by workflow run ID and overwritten on rerun, while receipts bind the
+exact source SHA and run ID. You can rerun all jobs, failed jobs or one job; rerun `receipts` after
+rerunning a browser shard.
+
+Production stays off until the production environment is restricted to main,
 all secrets listed under the production job are populated, and legacy production triggers are disabled.
-Set repository variable `PRODUCTION_ENABLED=true` last. Only a validated main push can start
-[release.sh](../.github/scripts/release.sh). It tags, checks SQL, stages both services, verifies smoke
-and domain state, then promotes API and web and records a GitHub release. On failure inspect the SQL
-ledger, tag and both aliases before rerunning. Disabling the variable stops future releases only.
+Set repository variable `PRODUCTION_ENABLED=true` last. Only a validated main push can start the
+[automated release](production/rollout.md#automated-release). Disabling the variable stops future releases only.
 
 ## Vercel Git deployments
 
@@ -58,7 +108,9 @@ paired PROD staging procedure. See [Vercel Git configuration](https://vercel.com
 
 Open a pull request to develop or a release pull request from develop to main.
 GitHub Actions automatically validates the merge commit. Check the current head,
-base and workflow run together. Inspect all four browser shards and validation-gate.
+base and workflow run together, and require validation-gate on develop or release-gate on main.
+Only develop can be released to main, and only with a merge commit: a fix for production goes through
+develop first.
 After merge, verify the separate push run on the resulting SHA.
 
 Use `pnpm ci:status` for recent runs, `pnpm ci:evidence <run-id>` for details
@@ -77,7 +129,7 @@ Contributors need only `gh` and GitHub Actions evidence.
 
 | Prerequisite | Verification |
 |---|---|
-| Protected `main` branch rules | Required `validation-gate` on pushes; production environment restricted to `main` |
+| Protected `main` branch rules | Required `release-gate`; production environment restricted to `main` |
 | Vercel controls | `autoAssignCustomDomains` OFF and no competing deploy hooks on web and API projects ([rollout](production/rollout.md)) |
 | Legacy production triggers | No legacy production workflows, hooks or deploy triggers remain enabled |
 | Repository variable | `PRODUCTION_ENABLED=true` set **last** after secrets exist |
@@ -93,11 +145,6 @@ Populate these in the GitHub **production** environment (names only — never co
 - `VERCEL_ORG_ID`
 - `VERCEL_WEB_PROJECT_ID`
 - `VERCEL_API_PROJECT_ID`
-- `PROD_SMOKE_OWNER_EMAIL`
-- `PROD_SMOKE_OWNER_PASSWORD`
-- `PROD_SUPABASE_PUBLISHABLE_KEY`
-- `VERCEL_API_PROTECTION_BYPASS_SECRET`
-- `VERCEL_WEB_PROTECTION_BYPASS_SECRET`
 
 The job also receives `GH_TOKEN` from `github.token` and a non-secret `PIPELINE_URL` for the workflow run.
-Secret presence is validated through `scripts/delivery/release-guards.mjs assert-secrets` before `release.sh` runs.
+Its first step stops when a secret is missing. Each later step receives only the secrets it needs.

@@ -367,7 +367,7 @@ describe('restricted-runtime Owner first-site command', () => {
       new PlatformAdminService(),
     );
     const site = await admin.createSite(
-      customerFixture.platformOnly,
+      { id: customerFixture.platformOnly },
       customerFixture.atlas,
       { name: 'Admin addition' },
     );

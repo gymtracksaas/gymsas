@@ -8,7 +8,7 @@ Production releases start **only** when a Maintainer merges a validated `develop
 
 ### Automated GitHub Actions `main` rollout (default path)
 
-GitHub Actions validates the merged main SHA. Only an authorized main push with PRODUCTION_ENABLED=true can start the serialized production job. See [CI/CD](../ci-cd.md) and [the release script](../../.github/scripts/release.sh) for tagging, SQL checks, staging, smoke checks, promotion and release creation.
+GitHub Actions validates the merged main SHA. Only an authorized main push with PRODUCTION_ENABLED=true can start the serialized production job. Follow [Automated release](#automated-release). The phases below it are the manual procedure.
 
 Once authorized for a manual release, the rollout agent acts as an authorized team operator and executes **end-to-end without repeated confirmation prompts**:
 
@@ -20,16 +20,58 @@ Once authorized for a manual release, the rollout agent acts as an authorized te
 
 | Gate | Rule |
 |---|---|
-| Exact candidate & CI | **Hard gate.** Exact `develop` source SHA must pass unskipped full GitHub Actions validation on standard GitHub-hosted `ubuntu-24.04` runners (`validation-gate`). Exact merged `main` SHA must pass the push `GymTrack CI` workflow through `validation-gate`. |
+| Exact candidate & CI | **Hard gate.** The `develop` → `main` pull request must pass unskipped full GitHub Actions validation for the exact `develop` source SHA, including `browser-tests`, on standard GitHub-hosted `ubuntu-24.04` runners (`release-gate`). Exact merged `main` SHA must pass the push `GymTrack release` workflow through `release-gate`. |
 | Immutable `prod-v*` tag | **Hard gate.** Protected tag on the exact merged `main` SHA after `main` CI passes. Never move or reuse a tag. |
 | Vercel auto-assign OFF | **Hard gate before merge.** Verify automatic production domain assignment is OFF on both web and API Vercel projects before merging `develop` → `main`. |
 | Target, creator & checksums | **Hard gate.** Verified PROD Supabase target, creator contract, live baseline match, and registered SQL checksums before any DB write. |
 | Runtime privilege contract | **Hard gate.** Verify restricted `gymtrack_runtime` via `verify-api-runtime.mjs --catalog-version=<boundary>` after SQL apply. |
-| Staged web → staged API | **Hard gate.** Before promotion, prove the exact staged web deployment talks to the exact staged API deployment. |
-| Live public + authenticated smoke | **Hard gate for completion.** Verify both served deployment IDs, public health/auth boundaries, and one authenticated synthetic member journey after promotion. |
+| Staged web → staged API | **Hard gate for a manual rollout.** Before promotion, prove the exact staged web deployment talks to the exact staged API deployment. The automated release checks both build IDs and their commit instead. |
+| Live checks | **Hard gate for completion.** Verify both served deployment IDs and the public health and access checks after promotion. A manual rollout also runs one authenticated synthetic member journey. |
 | Owner review sign-off | **Operating policy.** When working solo, the owner's explicit rollout authorization in the conversation serves as release sign-off; record it in the release record without fabricating a separate human reviewer. |
-| Supabase Free Tier backup policy | **Operating policy.** PROD runs on Supabase Free Tier (no managed PITR). Routine compatible migrations rely on DEV Supabase validation plus isolated PostgreSQL 17 CI (`pnpm test:database`). For destructive, locking, or high-risk SQL, take a local `pg_dump` to a private operator directory before applying. |
+| Supabase Free Tier backup policy | **Operating policy.** PROD runs on Supabase Free Tier (no managed PITR). The automated release takes no backup for now. A manual rollout takes a local `pg_dump` to a private operator directory before destructive, locking, or high-risk SQL. |
 | Public custom domains | **Operating policy.** `www.gymtrack.space` and `api.gymtrack.space` are intentionally public. Staged candidate URLs stay protected; production custom domains are verified for public `200` on `/` and `/health*` plus application auth enforcement (`401` / `307`). |
+
+### Automated release
+
+The merge into `main` is the approval. The `production` job of the [release workflow](../../.github/workflows/release.yml) then runs [release.mjs](../../scripts/delivery/release.mjs) without another question. Each row is a visible step, and a failed step stops every step after it, so a failed release never gets a tag.
+
+| Step | What it does | If it fails |
+|---|---|---|
+| `check` | Main has not moved, then every [readiness check](#readiness-check). Prints the build IDs that are live now | Nothing changed |
+| `stage` | Builds API and web as production builds without a domain | Nothing changed |
+| `migrate` | Applies [reviewed SQL](database-release.md#review-risky-sql), checks the runtime role and clock, then checks that the version users still have answers | Users keep the previous version. SQL stays |
+| `promote` | Moves the API domain, then the web domain | One domain may have moved: [bring back the previous pair](#bring-back-the-previous-pair) |
+| `test-live` | Login page `200`, signed-out members page sends to login, API health and database health `200`, API without a login `401`. Both domains must serve the new builds | Both domains moved: decide between a fix and the previous pair |
+| `publish` | Creates the `prod-v*` tag and the GitHub Release | The release is live. Run the failed job again |
+
+- **Not included, on purpose:** a database backup or restore test, tests with a signed-in account, automatic rollback, alerts and a second approval. The owner accepted this on 2026-12-23 while GymTrack has no customers. Add a verified backup before real customer data exists: the earlier implementation is in the history of `develop` (#696).
+- **After the release, by hand:** sign in on the live site and look at members, payments and permissions.
+- **SQL is never reversed.** The previous version must work with the new schema. `previous-app` proves that before the merge.
+- **Retry:** use **Re-run failed jobs** on the same run. Applied migrations are not repeated. When both domains already serve this commit, a retry only repeats the live checks and publishes. When only one domain moved, bring back the previous pair first: `check` refuses a mixed pair.
+- **Public logs:** the repository is public. Steps print fixed messages without command output. Vercel build logs stay in Vercel.
+- Vercel can turn auto-assign back ON when it promotes. Each promotion turns it OFF again.
+
+### Bring back the previous pair
+
+The `check` step and the job summary name both previous build IDs. In Vercel, open each project, then **Deployments**, find that ID and select **Promote** (or run `vercel promote <id>` for each project). Web first, then API. In a project where the Promote action is missing, use [Instant Rollback](https://vercel.com/docs/instant-rollback). Then:
+
+1. Check that both domains serve the two previous IDs, and that auto-assign is OFF on both projects.
+2. Check `/login`, `/health` and `/health/database`.
+3. Leave the database as it is.
+
+### Readiness check
+
+[release-readiness.mjs](../../scripts/delivery/release-readiness.mjs) is the first thing the job runs. It lists every problem at once and only reads.
+
+| Check | Passes when |
+|---|---|
+| Vercel projects | Auto-assign is OFF, no deploy hook exists, the live web and API come from one commit |
+| Vercel settings | Every required variable name, email included, exists for production. Values are never read |
+| Live app | The same checks as `test-live` pass on the current version |
+| Database and migrations | TLS is verified, the schema matches its reviewed version, waiting migrations are known and all risky SQL is reviewed |
+| API database role and clock | The API connects with its limited role, and the database uses current Morocco time |
+
+To run it by hand, put the same names as the [GitHub secrets](../ci-cd.md#github-production-environment-secrets) in a private env file: `node --env-file="$READINESS_ENV_FILE" scripts/delivery/release-readiness.mjs`.
 
 ## 2. Phase 0 — State-first reconciliation (mandatory before any write)
 
@@ -47,14 +89,14 @@ Before mutating Git, SQL, or Vercel, observe and record the live state:
 
 ## 3. Phase 1 — Pre-merge gate and merge (`develop` → `main`)
 
-1. Verify unskipped full GitHub Actions validation succeeded for the exact `develop` source SHA (`validation-gate`), confirming attempt 1 and zero skipped jobs.
+1. Use the [prepared release pull request](../ci-cd.md#release-pull-request) from `develop` to `main` and verify that unskipped full GitHub Actions validation succeeded on it for the exact `develop` source SHA (`release-gate`), including `browser-tests`, confirming attempt 1. Only the `production` job may be skipped.
 2. Confirm Vercel auto-assign is OFF on both web and API projects and no competing deploy hook or branch trigger will auto-publish `main`.
-3. Open or update the `develop` → `main` release PR, record the source SHA, config SHA (pending [Phase 5 config-repo migration](../../AGENTS.md) on `trackgym101/-gymsas-config`), and pending SQL list, and merge into `main`.
+3. Record in the release PR the source SHA, config SHA (pending [Phase 5 config-repo migration](../../AGENTS.md) on `trackgym101/-gymsas-config`), and pending SQL list, and merge into `main`.
 4. Confirm both production domains still serve their recorded baseline deployment IDs after the merge.
 
 ## 4. Phase 2 — Post-merge `main` CI and protected tag
 
-1. Verify the completed GitHub Actions `validation-gate` and its required jobs for the **exact merged `main` SHA** using the [main release gate](main-release-gate.md#3-merged-main-ci). The automated workflow continues into tagging and rollout after this gate. Steps 2 and 3 apply to authorized manual operation.
+1. Verify the completed GitHub Actions `release-gate` and its required jobs for the **exact merged `main` SHA** using the [main release gate](main-release-gate.md#3-merged-main-ci). The automated workflow continues into tagging and rollout after this gate. Steps 2 and 3 apply to authorized manual operation.
 2. Confirm the `prod-v*` protected tag rule is active on GitHub and triggers no CI or Vercel deployment.
 3. Verify any tag already created by GitHub Actions points to the exact merged `main` SHA. If no tag was created for this release, create and push the next immutable annotated tag (`prod-vX.Y.Z`) on that SHA.
 
@@ -77,7 +119,7 @@ Skip apply only when the live PROD ledger already equals the tagged manifest hea
    node --env-file="$RUNTIME_ENV_FILE" scripts/db/verify-api-runtime.mjs \
      --catalog-version="$APPROVED_BOUNDARY"
    ```
-   Confirm non-superuser, no `BYPASSRLS`, forced/effective RLS across all business/private tables, and exact column-scoped `SELECT` contract.
+   Confirm non-superuser, no `BYPASSRLS`, forced/effective RLS across all business/private tables, and exact column-scoped `SELECT` contract. The same command reports the [database clock data](#clock-data-checks).
 
 ## 6. Phase 4 — Stage and verify the web/API pair
 
@@ -88,6 +130,16 @@ Skip apply only when the live PROD ledger already equals the tagged manifest hea
 5. Run one synthetic owner sign-in and member create/reload check on the staged pair using owned test fixtures; inspect web and API logs for errors.
 
 For every staged and live smoke: confirm the signed-in Owner sees the expected organization and site, use a unique synthetic label with no real personal or financial data, never trigger a real settlement or outbound customer communication, keep provider credentials and app tokens out of evidence, and record deployment IDs, fixture IDs and pass/fail results in the GitHub Release description. Stop on an unexpected target, access failure, missing or duplicate write, wrong organization or unexplained service error.
+
+### Clock data checks
+
+Run both checks during each release, and after a DEV deployment or database upgrade.
+
+- **Database:** `verify-api-runtime.mjs` compares the [shared clock table](../../scripts/db/morocco-clock.json) inside its read-only transaction and prints one `Morocco clock check` line, also added to the GitHub job summary. Before PostgreSQL 17.11 a difference is only reported. From `server_version_num` 170011 it fails the command, which stops the release before any Vercel deployment. Upgrading an environment therefore makes the check blocking there without a setting to change.
+- **Hosted Node.js:** each web and API server logs its versions once at start-up, as `gymtrack.web.runtime.versions` and `gymtrack.api.runtime.versions` in the Vercel runtime logs. Require `node` 24.20.0 or later and `tz` 2026c or later on both, and record them in the release record. Nothing is exposed on a public address. No script reads these logs, so this is an operator check:
+  - Manual rollout: read the staged deployments' logs after the staged smoke and do not promote an older version.
+  - Automated `main` rollout: the [automated release](#automated-release) promotes without pausing. Read the logs right after deployment and, on an older version, roll back as in [failure and containment](#8-failure-and-containment). That restores the previous release; it does not correct its times.
+  - Vercel chooses the minor version: redeploy once it offers a corrected one.
 
 ## 7. Phase 5 — Promote and run live smoke
 

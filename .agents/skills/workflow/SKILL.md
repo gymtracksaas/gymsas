@@ -40,7 +40,8 @@ Agents operate as team members using local `.env.dev` and `.env.prod` **as data*
 
 - **DEV (`.env.dev`):** Autonomous for inspecting real DEV data, operating and verifying the DEV app, checking Grafana/Sentry/Supabase health, and applying task-required migrations via [safe-migration](../safe-migration/SKILL.md).
 - **PROD (`.env.prod`):** Autonomous for read-only real-data inspection, health checks, and telemetry diagnostics (`read_only: true` for SQL). Any state-changing PROD write, migration, rollout, or provider mutation requires explicit owner authorization naming the target or SHA, and then runs end-to-end using `.env.prod` as data.
-- **Missing local env files:** Fall back cleanly to local disposable DB/tests and post the 1-line teammate heads-up.
+- **Missing `.env.dev`:** [Inject the DEV key from Infisical](../../../README.md#use-a-key-the-apps-do-not-load). The apps never need `.env.dev`.
+- **No env file and no Infisical access:** Fall back cleanly to local disposable DB/tests and post the 1-line teammate heads-up.
 
 ## 4. The 7-stage operating loop
 
@@ -66,7 +67,7 @@ Before asking for external review or CI, run **two separate passes** over the fu
    - Review user-facing copy and updated docs for clear, concise, accurate English and proper placement in owning files.
    - Fix all findings before starting Pass 2.
 2. **Pass 2 — Performance, standards, and proof hygiene:**
-   - Run `pnpm lint:standards --full`, `pnpm lint:tests`, and affected lint/typecheck commands (plus `pnpm knip` when refactoring/deleting exports).
+   - Run one [smart verification](../../../docs/agents/testing.md#changed-test-runner-and-focused-checks) pass covering affected tests and static checks (plus `pnpm knip` when refactoring/deleting exports).
    - Verify the 3-number DB/API budget, hot-path SQL/RLS rules, and [docs impact trigger map](../../../docs/agents/workflow.md#docs-impact-trigger-map).
    - Confirm zero stale tests, zero explanatory code comments, and zero read-only verification claims.
    - Fix all findings and re-check on the exact final commit.
@@ -76,8 +77,8 @@ Never run full local CI (`pnpm check`, `pnpm check:api`, `pnpm check:web`) or th
 
 | Change tier | Minimum local proof before checkpoint |
 |---|---|
-| **`Simple` (docs/copy/config)** | `pnpm lint:standards --full`, Markdown link/anchor check, and `git diff --check` (attach 1 screenshot if visible UI copy changed) → recommend going straight to CI. |
-| **Logic / API / Web unit** | `pnpm checks:changed --with-lint` (cite exact non-zero test count). |
+| **`Simple` (docs/copy/config)** | Applicable smart checks, Markdown link/anchor check, and `git diff --check` (attach 1 screenshot if visible UI copy changed) → recommend going straight to CI. |
+| **Logic / API / Web unit** | `pnpm verify:smart --final` (cite exact non-zero test count). |
 | **SQL / RLS / Auth / Migrations** | Targeted unit tests + isolated PostgreSQL 17 (`pnpm test:database`, plus paired `pnpm perf:database` on hot-path SQL after a 500-row smoke check). |
 | **UI / Visual / User journey** | Targeted unit/lint checks + **1 focused journey** (`pnpm qa:journeys --ephemeral-ports ...`) or local dev preview with **1–2 real screenshots** of the changed screen (desktop/mobile) attached as visual proof. |
 

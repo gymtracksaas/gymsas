@@ -15,6 +15,9 @@ export const allowAllCredentialGate = {
   withAllowedIdentityRead: async (): Promise<never> => {
     throw new Error('A transaction-aware credential gate double is required');
   },
+  withAllowedIdentityWrite: async (): Promise<never> => {
+    throw new Error('A transaction-aware credential gate double is required');
+  },
 };
 
 export function allowAllCredentialGateFor(database: DatabaseService) {
@@ -25,6 +28,10 @@ export function allowAllCredentialGateFor(database: DatabaseService) {
       user: { id: string },
       work: (tx: DatabaseTransaction) => Promise<T>,
     ): Promise<T> => database.withIdentity(user.id, work),
+    withAllowedIdentityWrite: async <T>(
+      user: { id: string },
+      work: (tx: DatabaseTransaction) => Promise<T>,
+    ): Promise<T> => database.withIdentityWrite(user.id, work),
   };
 }
 

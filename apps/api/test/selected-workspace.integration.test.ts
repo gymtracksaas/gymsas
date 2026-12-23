@@ -123,7 +123,7 @@ describe('selected-workspace projection on customer reads', () => {
     { token: 'owner', organizationId: atlas, announcementSummary: { total: 0, importantAnnouncement: null } },
     { token: 'manager', organizationId: atlas, announcementSummary: { total: 0, importantAnnouncement: null } },
     { token: 'manager', organizationId: customerFixture.rif, announcementSummary: { total: 0, importantAnnouncement: null } },
-    { token: 'restricted', organizationId: atlas, announcementSummary: null },
+    { token: 'restricted', organizationId: atlas, announcementSummary: { total: 0, importantAnnouncement: null } },
     { token: 'suspendedOwner', organizationId: customerFixture.suspendedOrg, announcementSummary: null },
   ])('wraps the same $token read for $organizationId with the workspace that /v1/me/context reports', async ({ token, organizationId, announcementSummary }) => {
     const plain = await api(token, false, organizationId).get('/members?limit=5&offset=0');
@@ -165,7 +165,7 @@ describe('selected-workspace projection on customer reads', () => {
       },
     });
     const scope = { operation: 'customer_scope', statements: 1 };
-    const projection = { operation: 'selected_workspace', statements: 1 };
+    const workspace = { operation: 'customer_workspace', statements: 1 };
     try {
       await api('manager', false).get('/members?limit=5&offset=0').expect(200);
       expect(relevant.splice(0)).toEqual([scope]);
@@ -174,37 +174,36 @@ describe('selected-workspace projection on customer reads', () => {
         const result = await api('manager', true, organizationId).get('/members?limit=5&offset=0').expect(200);
         expect(result.body.workspace.organization.id).toBe(organizationId);
         expect(result.body.workspace.organizationCount).toBe(2);
-        expect(relevant.splice(0)).toEqual([scope, projection]);
+        expect(relevant.splice(0)).toEqual([workspace]);
       }
 
       await api('revokedManager', true).get('/members?limit=5&offset=0').expect(403);
-      expect(relevant).toEqual([scope]);
+      expect(relevant).toEqual([workspace]);
     } finally {
       setActiveTelemetryRuntime(previous);
     }
   });
 
-  it('does not project the workspace if membership is revoked before the completion query', async () => {
+  it('denies the workspace request if membership is revoked before the workspace query', async () => {
     const admin = harness!.admin;
     const previous = getActiveTelemetryRuntime();
     const membershipId = id(30);
-    let reachedProjection = false;
+    let reachedWorkspace = false;
     setActiveTelemetryRuntime({
       reportUnexpectedError: () => undefined,
       async traceDatabaseOperation(operation, work) {
-        if (operation === 'selected_workspace') {
-          reachedProjection = true;
+        if (operation === 'customer_workspace') {
+          reachedWorkspace = true;
           await admin`UPDATE app.staff_memberships SET revoked_at = now() WHERE id = ${membershipId}`;
         }
         return work(() => undefined);
       },
     });
     try {
-      const result = await api('manager', true).get('/members?limit=5&offset=0').expect(200);
-      expect(reachedProjection).toBe(true);
+      const result = await api('manager', true).get('/members?limit=5&offset=0').expect(403);
+      expect(reachedWorkspace).toBe(true);
       expect(result.headers['x-gymtrack-workspace']).toBeUndefined();
       expect(result.body.workspace).toBeUndefined();
-      expect(Array.isArray(result.body.items)).toBe(true);
     } finally {
       setActiveTelemetryRuntime(previous);
       await admin`UPDATE app.staff_memberships SET revoked_at = NULL WHERE id = ${membershipId}`;
@@ -409,7 +408,7 @@ describe('combined scope and workspace projection', () => {
       state: rollout,
       expected: {
         kind: 'visible', role: 'custom', permissions: ['members.read'], siteIds: [customerFixture.atlasOne],
-        organizationStatus: 'active', displaySites: [customerFixture.atlasOne], announcementSummary: null,
+        organizationStatus: 'active', displaySites: [customerFixture.atlasOne], announcementSummary: { total: 0, importantAnnouncement: null },
         customPermissions: ['members.read'],
       },
     },

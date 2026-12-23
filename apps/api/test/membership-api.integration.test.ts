@@ -374,7 +374,14 @@ describe('Membership HTTP API through restricted PostgreSQL role', () => {
     const original = database.withIdentity.bind(database);
     const statements: Array<{ selects: number; executes: number }> = [];
     const identity = vi.spyOn(database, 'withIdentity').mockImplementation(
-      async <T>(authUserId: string, work: (tx: DatabaseTransaction) => Promise<T>): Promise<T> =>
+      async <T>(
+        authUserId: string,
+        work: (tx: DatabaseTransaction) => Promise<T>,
+        isolationLevel?: 'repeatable read',
+        budget?: Parameters<DatabaseService['withIdentity']>[3],
+        lane?: Parameters<DatabaseService['withIdentity']>[4],
+        bind?: Parameters<DatabaseService['withIdentity']>[5],
+      ): Promise<T> =>
         original(authUserId, async (tx) => {
           const select = vi.spyOn(tx, 'select');
           const execute = vi.spyOn(tx, 'execute');
@@ -384,7 +391,7 @@ describe('Membership HTTP API through restricted PostgreSQL role', () => {
             select.mockRestore();
             execute.mockRestore();
           }
-        }),
+        }, isolationLevel, budget, lane, bind),
     );
     try {
       const small = await api('manager').get('/memberships?include=relations&limit=1').expect(200);
@@ -392,8 +399,8 @@ describe('Membership HTTP API through restricted PostgreSQL role', () => {
       expect(small.body.items).toHaveLength(1);
       expect(large.body.items.length).toBeGreaterThan(1);
       expect(statements).toEqual([
-        { selects: 2, executes: 1 },
-        { selects: 2, executes: 1 },
+        { selects: 2, executes: 0 },
+        { selects: 2, executes: 0 },
       ]);
     } finally { identity.mockRestore(); }
   });
@@ -766,6 +773,19 @@ describe('Membership HTTP API through restricted PostgreSQL role', () => {
       offset: 100000,
       hasMore: false,
     });
+  });
+
+  it('returns the same rows in the same order when expanded pages are read one by one', async () => {
+    const plain = await api().get('/memberships?limit=100').expect(200);
+    const ids = plain.body.items.map((item: { id: string }) => item.id);
+    expect(ids.length).toBeGreaterThan(3);
+    const paged: string[] = [];
+    for (let offset = 0; offset < ids.length; offset += 2) {
+      const page = await api().get(`/memberships?include=relations&limit=2&offset=${offset}`).expect(200);
+      expect(page.body.hasMore).toBe(offset + 2 < ids.length);
+      paged.push(...page.body.items.map((item: { id: string }) => item.id));
+    }
+    expect(paged).toEqual(ids);
   });
 
   it('rejects malformed membership IDs', async () => {

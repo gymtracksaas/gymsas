@@ -11,6 +11,15 @@ const READ_ACQUISITION_TIMEOUT_MS = 2_000;
 const READ_STATEMENT_TIMEOUT_MS = 5_000;
 const READ_LOCK_TIMEOUT_MS = 2_000;
 
+export const EXPORT_READ_LIMITS = { requestBudgetMs: 60_000, statementTimeoutMs: 30_000 } as const;
+
+type ReadLimits = { requestBudgetMs: number; statementTimeoutMs: number };
+
+const DEFAULT_READ_LIMITS: ReadLimits = {
+  requestBudgetMs: READ_REQUEST_BUDGET_MS,
+  statementTimeoutMs: READ_STATEMENT_TIMEOUT_MS,
+};
+
 export class ReadBudgetExhausted extends Error {
   readonly code = 'ETIMEDOUT';
 
@@ -49,10 +58,18 @@ export function noteStatementTimeout(tx: object, timeoutMs: number): void {
   configuredStatementTimeouts.set(tx, timeoutMs);
 }
 
-export function localStatementTimeoutSql(timeoutMs: number) {
+function boundedTimeoutMs(timeoutMs: number): number {
   const bounded = Math.trunc(timeoutMs);
   if (!Number.isSafeInteger(bounded) || bounded < 1) throw new RangeError('Invalid statement timeout');
-  return sql.raw(`SET LOCAL statement_timeout = '${bounded}ms'`);
+  return bounded;
+}
+
+export function localStatementTimeoutSql(timeoutMs: number) {
+  return sql.raw(`SET LOCAL statement_timeout = '${boundedTimeoutMs(timeoutMs)}ms'`);
+}
+
+export function statementTimeoutConfigSql(timeoutMs: number) {
+  return sql.raw(`set_config('statement_timeout', '${boundedTimeoutMs(timeoutMs)}ms', true)`);
 }
 
 export async function reserveReadStatement(tx: DatabaseTransaction, budget: IdentityReadBudget | undefined): Promise<void> {
@@ -84,11 +101,15 @@ export function recordReadFailure(error: unknown): void {
   if (metric) recordRequestMetric(metric, 1);
 }
 
-export async function boundedRead<T>(response: ClosableResponse, work: (budget: IdentityReadBudget) => Promise<T>): Promise<T> {
+export async function boundedRead<T>(
+  response: ClosableResponse,
+  work: (budget: IdentityReadBudget) => Promise<T>,
+  limits: ReadLimits = DEFAULT_READ_LIMITS,
+): Promise<T> {
   const startedAt = performance.now();
   const expiry = new AbortController();
   const disconnect = new AbortController();
-  const timer = setTimeout(() => expiry.abort(new ReadDeadlineExceeded()), READ_REQUEST_BUDGET_MS);
+  const timer = setTimeout(() => expiry.abort(new ReadDeadlineExceeded()), limits.requestBudgetMs);
   const onClose = () => {
     if (!response.writableEnded) disconnect.abort(new ReadRequestCancelled());
   };
@@ -97,10 +118,10 @@ export async function boundedRead<T>(response: ClosableResponse, work: (budget: 
   try {
     return await work({
       acquisitionTimeoutMs: READ_ACQUISITION_TIMEOUT_MS,
-      statementTimeoutMs: READ_STATEMENT_TIMEOUT_MS,
+      statementTimeoutMs: limits.statementTimeoutMs,
       lockTimeoutMs: READ_LOCK_TIMEOUT_MS,
       signal: AbortSignal.any([disconnect.signal, expiry.signal]),
-      deadline: startedAt + READ_REQUEST_BUDGET_MS - READ_CLEANUP_RESERVE_MS,
+      deadline: startedAt + limits.requestBudgetMs - READ_CLEANUP_RESERVE_MS,
     });
   } catch (error) {
     if (expiry.signal.aborted) recordRequestMetric('read_deadline_exceeded', 1);
@@ -109,6 +130,6 @@ export async function boundedRead<T>(response: ClosableResponse, work: (budget: 
   } finally {
     clearTimeout(timer);
     response.off('close', onClose);
-    recordRequestMetric('read_overshoot_ms', Math.max(0, performance.now() - startedAt - READ_REQUEST_BUDGET_MS));
+    recordRequestMetric('read_overshoot_ms', Math.max(0, performance.now() - startedAt - limits.requestBudgetMs));
   }
 }

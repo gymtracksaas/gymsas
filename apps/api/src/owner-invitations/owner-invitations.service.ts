@@ -6,10 +6,13 @@ import {
   NotFoundException,
 } from '@nestjs/common';
 import { and, eq, gt, isNull } from 'drizzle-orm';
+import type { AuthenticatedUser } from '../auth/auth-user.js';
+import { CredentialGateService } from '../auth/credential-gate.service.js';
 import { DatabaseService } from '../database/database.service.js';
 import { organizations } from '../database/schema/organizations.schema.js';
 import { AdminAuditService } from '../admin-provisioning/admin-audit.service.js';
 import { acquireOrganizationMutex } from '../admin-provisioning/organization-write-lock.js';
+import { PlatformAdminDenied, PlatformAdminService } from '../platform-admin/platform-admin.service.js';
 import { staffInvitations } from './owner-invitations.schema.js';
 
 
@@ -62,13 +65,18 @@ export function isPendingInvitation(row: {
 @Injectable()
 export class OwnerInvitationsService {
   constructor(
-    private readonly database: DatabaseService,
+    database: DatabaseService,
     private readonly audit: AdminAuditService,
+    private readonly platformAdmins: PlatformAdminService,
+    private readonly credentialGate: CredentialGateService = new CredentialGateService(database),
   ) {}
 
-  async listPending(authUserId: string, organizationId: string) {
-    validateUuid(organizationId);
-    return this.database.withIdentity(authUserId, async (tx) => {
+  async listPending(user: AuthenticatedUser, organizationId: string) {
+    return this.credentialGate.withAllowedIdentityRead(user, async (tx) => {
+      if (!(await this.platformAdmins.isEligible(tx, user.id))) {
+        throw new PlatformAdminDenied('Platform Admin access required');
+      }
+      validateUuid(organizationId);
       const now = new Date();
       const [organization] = await tx
         .select({ id: organizations.id })
@@ -99,16 +107,24 @@ export class OwnerInvitationsService {
     });
   }
 
-  async issueOrReplace(_authUserId: string, _organizationId: string, _body: unknown) {
+  async issueOrReplace(user: AuthenticatedUser, _organizationId: string, _body: unknown) {
+    await this.credentialGate.withAllowedIdentityRead(user, async (tx) => {
+      if (!(await this.platformAdmins.isEligible(tx, user.id))) {
+        throw new PlatformAdminDenied('Platform Admin access required');
+      }
+    });
     throw new GoneException({
       code: 'LEGACY_INVITATION_ISSUANCE_RETIRED',
       message: 'Use approved application provisioning to onboard an Owner',
     });
   }
 
-  async revoke(authUserId: string, invitationId: string) {
-    validateUuid(invitationId);
-    return this.database.withIdentityWrite(authUserId, async (tx) => {
+  async revoke(user: AuthenticatedUser, invitationId: string) {
+    return this.credentialGate.withAllowedIdentityWrite(user, async (tx) => {
+      if (!(await this.platformAdmins.isEligible(tx, user.id))) {
+        throw new PlatformAdminDenied('Platform Admin access required');
+      }
+      validateUuid(invitationId);
       const [initial] = await tx
         .select({
           id: staffInvitations.id,
@@ -136,7 +152,7 @@ export class OwnerInvitationsService {
         .set({ revokedAt: now, updatedAt: now })
         .where(eq(staffInvitations.id, invitationId));
       await this.audit.record(tx, {
-        actorAuthUserId: authUserId,
+        actorAuthUserId: user.id,
         eventType: 'owner_invitation.revoked',
         organizationId: row.organizationId,
         resourceType: 'staff_invitation',

@@ -1,10 +1,11 @@
-import type { MeContextOrganization } from "@/lib/api/me-context";
+import type { MeContextOrganization, SelectedWorkspace } from "@/lib/api/me-context";
 import { workspaceLinkClass } from "@/components/ui/link-styles";
 import { FormCancelLink, FormDialogBody } from "@/app/dashboard/_components/dashboard-form-dialog";
 import { redirect } from "next/navigation";
 
 import { ActionLink } from "@/components/actions";
 import { Card } from "@/components/ui/card";
+import { UnsavedChangesScope } from "@/components/unsaved-changes";
 import { createCustomerApiRequester } from "@/lib/api/customer-api";
 import { WorkspaceShell } from "../../../_components/workspace-shell";
 import { updatePlanAction } from "../../actions";
@@ -12,7 +13,6 @@ import { validateMembershipPlan, validPlanUuid } from "../../contracts";
 import { PlanForm } from "../../_components/plan-form";
 import { PlanFailure } from "../../_components/plan-state";
 import { selectedOrganization } from "@/app/dashboard/_lib/selected-organization";
-import { planWorkspace } from "../../plan-access";
 
 
 function planTrail(organizationId: string, planId: string) {
@@ -35,21 +35,34 @@ export async function EditPlanScreen({ params, searchParams, inDialog = false }:
   if ("failure" in selection) return <PlanFailure failure={selection.failure} />;
   if (typeof query.organization !== "string" || !validPlanUuid(query.organization) || !validPlanUuid(planId)) return <PlanFailure failure="validation" />;
 
+  const orgId = query.organization.toLowerCase();
   const result = await request({
     path: `/membership-plans/${planId}`,
     organizationId: query.organization,
     validateResponse: validateMembershipPlan,
   });
   let organization: MeContextOrganization;
-  if (result.ok) organization = result.organization;
+  let workspace: SelectedWorkspace | undefined;
+  if (result.ok) {
+    organization = result.organization;
+    workspace = result.workspace;
+  }
   else {
     if (result.failure !== "forbidden") return <PlanFailure failure={result.failure} />;
-    const workspace = await planWorkspace(query.organization, request);
-    if ("failure" in workspace) return <PlanFailure failure={workspace.failure} />;
-    organization = workspace.organization;
+    const context = await request.getContext();
+    if (!context.ok) return <PlanFailure failure={context.reason === "unauthenticated" ? "unauthenticated" : context.reason === "forbidden" ? "forbidden" : "unavailable"} />;
+    const found = context.context.organizations.find((item) => item.id.toLowerCase() === orgId);
+    if (!found) return <PlanFailure failure="forbidden" />;
+    organization = found;
+    workspace = {
+      user: context.context.user,
+      organization: found,
+      organizationCount: context.context.organizations.length,
+      platformAdmin: context.context.platformAdmin,
+    };
     if (organization.role === "owner") return <PlanFailure failure="forbidden" />;
   }
-  if (organization.role !== "owner") return <FormWorkspace organization={organization} trail={planTrail(organization.id, planId)}>
+  if (organization.role !== "owner") return <FormWorkspace organization={organization} workspace={workspace} trail={planTrail(organization.id, planId)}>
     <section aria-labelledby="edit-plan-state-heading" className="flex flex-col gap-3">
       <h1 className="text-3xl font-semibold tracking-tight break-words sm:text-4xl" id="edit-plan-state-heading">Plan editing is unavailable</h1>
       <p className="max-w-3xl text-[15px] leading-relaxed text-muted-foreground">Only an Owner can manage membership plans.</p>
@@ -64,14 +77,16 @@ export async function EditPlanScreen({ params, searchParams, inDialog = false }:
     return <PlanFailure failure="contract-error" />;
   }
 
-  return <FormWorkspace organization={result.organization} trail={planTrail(result.organizationId, planId)}>
+  return <FormWorkspace organization={result.organization} workspace={result.workspace} trail={planTrail(result.organizationId, planId)}>
     <section aria-labelledby="edit-plan-heading" className="flex flex-col gap-3">
       <h1 className="text-3xl font-semibold tracking-tight break-words sm:text-4xl" id="edit-plan-heading">Edit membership plan</h1>
     </section>
     <Card className="max-w-2xl gap-4 rounded-2xl p-5 sm:p-7">
       <p className="text-sm leading-relaxed text-muted-foreground">Changes apply to the plan record. Existing memberships keep their recorded dates.</p>
-      <PlanForm action={updatePlanAction} organizationId={result.organizationId} plan={result.data} />
-      <div><FormCancelLink className={workspaceLinkClass} href={`/dashboard/plans/${encodeURIComponent(planId)}?organization=${encodeURIComponent(result.organizationId)}`}>Cancel</FormCancelLink></div>
+      <UnsavedChangesScope>
+        <PlanForm action={updatePlanAction} organizationId={result.organizationId} plan={result.data} />
+        <div><FormCancelLink className={workspaceLinkClass} href={`/dashboard/plans/${encodeURIComponent(planId)}?organization=${encodeURIComponent(result.organizationId)}`}>Cancel</FormCancelLink></div>
+      </UnsavedChangesScope>
     </Card>
   </FormWorkspace>;
 }

@@ -136,7 +136,7 @@ describe('AdminProvisioningService organization workspace round trips', () => {
     expect(statements[2]).not.toContain('app.sites');
   });
 
-  it('verifies the workspace policy on every request', async () => {
+  it('verifies the workspace policy once per process, not on every request', async () => {
     const { service, execute } = createService();
 
     await service.getOrganizationWorkspace({ id: 'platform-admin' }, '11111111-1111-4111-8111-111111111111');
@@ -145,8 +145,8 @@ describe('AdminProvisioningService organization workspace round trips', () => {
     const statements = execute.mock.calls.map(([statement]) => statementText(statement));
     expect(
       statements.filter((statement) => statement.includes('pg_catalog.pg_policies')),
-    ).toHaveLength(2);
-    expect(execute).toHaveBeenCalledTimes(6);
+    ).toHaveLength(1);
+    expect(execute).toHaveBeenCalledTimes(5);
   });
 
   it('returns no invitation when the pending owner invitation is absent', async () => {

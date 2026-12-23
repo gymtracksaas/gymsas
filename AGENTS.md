@@ -30,7 +30,7 @@ Optional on-demand external skills (never required or committed to git; never ov
 
 ## CI validation and runner rules
 
-- GitHub Actions runs automatically on pull requests and pushes to develop and main. Verify validation-gate and the separate merged commit run. See [CI](docs/ci-cd.md).
+- GitHub Actions runs automatically on pull requests and pushes to develop and main. Verify validation-gate on develop, release-gate on main, and the separate merged commit run. See [CI](docs/ci-cd.md).
 
 ## Observability (Grafana, Sentry, and Supabase)
 
@@ -38,7 +38,7 @@ For tasks that request Grafana, Sentry, or Supabase diagnostics—or investigate
 
 1. **MCP server** (`grafana`, `sentry`, or read-only `supabase` MCP tools) if connected in the current session.
 2. **Local CLI** (`gcx --context gymtrack` for Grafana; authenticated `sentry-mcp` for Sentry; authenticated `supabase` CLI for read-only DB inspection).
-3. **Local env fallback** (`node --env-file=.env.dev` or `.env.prod` using `GRAFANA_TOKEN`, `SENTRY_API_TOKEN`, or `SUPABASE_ACCESS_TOKEN` with `read_only: true` for read-only API calls—never source or print credentials, never use CI-only `SENTRY_AUTH_TOKEN` for Sentry queries, and never use `MIGRATION_DATABASE_URL` for routine read-only debugging).
+3. **Local env fallback** (`node --env-file=.env.dev` or `.env.prod`, or [keys from Infisical](README.md#use-a-key-the-apps-do-not-load), using `GRAFANA_TOKEN`, `SENTRY_API_TOKEN`, or `SUPABASE_ACCESS_TOKEN` with `read_only: true` for read-only API calls—never source or print credentials, never use CI-only `SENTRY_AUTH_TOKEN` for Sentry queries, and never use `MIGRATION_DATABASE_URL` for routine read-only debugging).
 4. **Graceful fallback:** If none of these are configured or accessible on the machine (e.g. a teammate without MCP/CLI/tokens), state clearly that live telemetry/DB diagnostics are unavailable (`BLOCKED` for live checks only) and continue all independent code, test, or local reproduction work.
 
 Routine code work never needs Grafana, Sentry, or hosted Supabase diagnostics. Read-only investigations may run autonomously once access is verified; mutating changes (dashboards, alerts, issue triage, projects, DSNs, or database changes) need explicit authorization—and schema/SQL migrations always follow [safe-migration](.agents/skills/safe-migration/SKILL.md), never MCP shortcuts.
@@ -58,8 +58,9 @@ Run from the repository root with the Node and pnpm versions declared in `packag
 | Purpose | Command |
 |---|---|
 | Install dependencies | `pnpm install --frozen-lockfile` |
-| Preview selected checks (no install/run) | `node scripts/dev/checks-changed.mjs --plan` |
-| Run changed or targeted tests | `pnpm checks:changed` *(supports `--test <path>`, `--name "<regex>"`, `--with-lint`)* |
+| Preview selected checks (no install/run) | `node scripts/dev/checks-changed.mjs --smart --plan` |
+| Default local verification | `pnpm verify:smart --plan` → `--quick` while editing → `--final` once before handoff |
+| Targeted diagnostics | `pnpm checks:changed` *(supports `--test <path>`, `--name "<regex>"`, `--with-lint`)* |
 | Diff standards check (add `--full` to force web CSS/UI guards locally) | `pnpm lint:standards` |
 | Test-hygiene lint rules (flake-killing checks) | `pnpm lint:tests` |
 | Test-delta advisory (Keep Bar check against base) | `pnpm test:delta` |
@@ -74,14 +75,15 @@ Run from the repository root with the Node and pnpm versions declared in `packag
 | Disposable local k6 API load testing | `pnpm perf:load` ([options](docs/agents/testing.md#api-load-testing)) |
 | Disposable local browser journeys | `pnpm qa:journeys` |
 | Base-vs-head browser regression proof | `pnpm qa:prove` with the [required arguments](tests/e2e/README.md#prove-an-application-regression) |
-| Local API / web dev servers | `pnpm dev:api` / `pnpm dev:web` |
+| Prepare an [agent's own machine](README.md#run-from-an-agents-own-machine) (needs Infisical machine credentials) | `pnpm agent:setup` |
+| Local API / web dev servers ([Infisical setup](README.md#develop-locally), `pnpm env:check`) | `pnpm dev:api` / `pnpm dev:web` |
 | Diagnose local prerequisites (offline) | `pnpm run doctor` |
 | Full app or repo pipelines (CI or justified diagnosis) | `pnpm check:api` / `pnpm check:web` / `pnpm check` |
 | Delivery and script tests | `pnpm test:delivery` |
 | Inspect GitHub Actions | `pnpm ci:status` and `pnpm ci:evidence <run-id>` |
 | Inspect protected `main` GitHub Actions validation | `pnpm ci:status` / `pnpm ci:logs` / `pnpm ci:evidence` |
 
-Pick your verification path from the [verification decision table](docs/agents/testing.md#choose-your-verification-path). Routine local testing uses the [changed-test runner](docs/agents/testing.md#changed-test-runner-and-focused-checks) (`--plan` previews; execution runs only selected tests, so run lint/typecheck separately or pass `--with-lint`). Full suites stay in CI.
+Use the [smart runner](docs/agents/testing.md#changed-test-runner-and-focused-checks) and [verify skill](.agents/skills/verify/SKILL.md). Reuse a successful final run across self-review and shipping only for identical inputs. Resolve every REVIEW item and required boundary check. Never count zero tests as behavior proof. Full suites stay in CI.
 
 ## Task map
 
@@ -92,7 +94,7 @@ Pick your verification path from the [verification decision table](docs/agents/t
 | Web journeys, session and API callers | [apps/web/AGENTS.md](apps/web/AGENTS.md) |
 | UI components, styling and accessibility | [docs/UI-UX.md](docs/UI-UX.md) |
 | API operations, auth and transactions | [apps/api/AGENTS.md](apps/api/AGENTS.md) |
-| Domain API notes and OpenAPI contracts | [docs/api-notes.md](docs/api-notes.md), [customer-domain-api-contract.yaml](docs/customer-domain-api-contract.yaml), [payment-periods-api.yaml](docs/payment-periods-api.yaml), [demo-requests-api.yaml](docs/demo-requests-api.yaml), [admin-organizations-api.yaml](docs/admin-organizations-api.yaml) |
+| Domain API notes and OpenAPI contracts | [docs/api-notes.md](docs/api-notes.md), [customer-domain-api-contract.yaml](docs/customer-domain-api-contract.yaml), [payment-periods-api.yaml](docs/payment-periods-api.yaml), [demo-requests-api.yaml](docs/demo-requests-api.yaml), [admin-organizations-api.yaml](docs/admin-organizations-api.yaml), [password-recovery-api.yaml](docs/password-recovery-api.yaml) |
 | Architecture, DB security/RLS and stack docs | [docs/agents/architecture.md](docs/agents/architecture.md) |
 | SQL migrations (DEV and PROD) | [docs/database-migrations.md](docs/database-migrations.md) |
 | Verification paths, focused tests and debugging | [docs/agents/testing.md](docs/agents/testing.md) |
@@ -103,11 +105,12 @@ Pick your verification path from the [verification decision table](docs/agents/t
 | Delivery, DEV coordination and internals | [docs/delivery.md](docs/delivery.md) |
 | Production rollout (one-approval operator runbook) | [docs/production/rollout.md](docs/production/rollout.md) |
 | Observability (Grafana, Sentry, Supabase, runtime & web monitoring) | [docs/observability/grafana-agent.md](docs/observability/grafana-agent.md), [docs/observability/sentry-agent.md](docs/observability/sentry-agent.md), [docs/observability/supabase-agent.md](docs/observability/supabase-agent.md), [docs/observability/runtime-monitoring.md](docs/observability/runtime-monitoring.md), [docs/observability/monitoring-preproduction.md](docs/observability/monitoring-preproduction.md) |
-| Environment configuration | [GitHub config repo](https://github.com/trackgym101/-gymsas-config) (`main`), [config workflow](https://github.com/trackgym101/-gymsas-config/blob/main/docs/WORKFLOW.md) |
+| Local and agent setup, Infisical keys and startup errors | [README](README.md#develop-locally) |
+| Hosted environment configuration | [GitHub config repo](https://github.com/trackgym101/-gymsas-config) (`main`), [config workflow](https://github.com/trackgym101/-gymsas-config/blob/main/docs/WORKFLOW.md) |
 
 ## Standing authorization
 
-- **Team environments (`.env.dev` and `.env.prod`):** Agents operate as team members using local `.env.dev` and `.env.prod` as data via Node env-file support (`node --env-file=...`) without repeated prompts—never source, print, log, or commit credentials or env values. On DEV (`.env.dev`), agents may inspect real data, operate and verify the app, and check telemetry autonomously. On PROD (`.env.prod`), agents may run read-only real-data, health, and telemetry checks autonomously (`read_only: true` for SQL); state-changing PROD writes, migrations, rollouts, or provider mutations require explicit owner authorization naming the target or SHA. If `.env.dev` or `.env.prod` is missing on a teammate's machine, fall back cleanly to local checks with a 1-line heads-up.
+- **Team environments (`.env.dev` and `.env.prod`):** Agents operate as team members using local `.env.dev` and `.env.prod` as data via Node env-file support (`node --env-file=...`) without repeated prompts—never source, print, log, or commit credentials or env values. On DEV (`.env.dev`), agents may inspect real data, operate and verify the app, and check telemetry autonomously. On PROD (`.env.prod`), agents may run read-only real-data, health, and telemetry checks autonomously (`read_only: true` for SQL); state-changing PROD writes, migrations, rollouts, or provider mutations require explicit owner authorization naming the target or SHA. If `.env.dev` is missing, [inject the key from Infisical](README.md#use-a-key-the-apps-do-not-load). If `.env.prod` is missing or Infisical is unavailable, fall back cleanly to local checks with a 1-line heads-up.
 - Agents may apply task-required migrations to the designated DEV database without asking again after verifying the target and completing the [migration procedure](docs/database-migrations.md#author-and-apply), including interactive `APPLY DEV` confirmation. This does not cover shared DEV resets, provider configuration, merges or deployments.
 - **Owner-authorized autonomous PROD rollouts:** Each production release needs explicit owner authorization naming the MR, `develop` SHA or `main` SHA. With it, act as an authorized operator and run the [production rollout runbook](docs/production/rollout.md) end-to-end without repeated prompts: read the PROD env file as data only, satisfy every hard gate in the runbook, record the release only in the GitHub Release description, and stop immediately on any failure, state mismatch or candidate change.
 - Continue reversible implementation, focused checks and authorized local acceptance without repeated confirmation. Stop only when a missing product decision, uncertain target, conflicting migration ownership or missing authority prevents safe progress.

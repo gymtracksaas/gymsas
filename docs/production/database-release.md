@@ -13,7 +13,7 @@ Stop before step 1 if any row is false. Record the evidence, not just the assert
 | Gate | Evidence |
 |---|---|
 | DEV accepted and release record open | Issue/MR record naming the release owner, reviewed `main` SHA, protected tag, config revision and previous published tuple |
-| Protected validation of the exact merged SHA | Full unskipped GitHub Actions validation (`validation-gate`), attempt 1, and exact `main` SHA per [Git/CI shipping](../ci-cd.md) |
+| Protected validation of the exact merged SHA | Full unskipped GitHub Actions validation (`release-gate`), attempt 1, and exact `main` SHA per [Git/CI shipping](../ci-cd.md) |
 | Independent review or owner sign-off | Reviewer and reviewed SHA per [REVIEW.md](../../REVIEW.md), or the owner's explicit rollout authorization in the conversation when working solo |
 | Target identity verified | PROD entry in [environment registry](../environments.json) matches the active config repository and the live project |
 | Creator contract verified | Authorized read-only identity, role attributes, PostgreSQL major version and grantor observed and recorded in `scripts/db/prod-creator.json` |
@@ -52,9 +52,19 @@ Prepare migration artifacts on the feature branch before freezing the release SH
 4. Rehearse recovery: interrupt a migration before SQL, simulate uncertain history recording after SQL, and simulate a failed verification. Use the provider-supported path to restore an actual PROD backup or recovery point into an authorized isolated target. Record the restore duration, estimated data-loss window and any differences from recovering PROD in place. Verify RLS, tenant isolation and saved-and-reloaded fixtures on the isolated target. Record the disposable SQL rehearsal and the backup restore as separate evidence.
 5. Record the rehearsal environment, exact SQL/checksums, catalog artifacts, results and the recovery timings in the release record. A DEV rehearsal or a historical receipt does not satisfy this step.
 
-The disposable suite includes a fresh-target rehearsal through the same locked executor used by the operator command. The fixture models the checked fresh PROD state with PostgreSQL 17, Supabase Auth prerequisites, a non-superuser `postgres` creator with the existing full row visibility needed for receipt backfills, and an absent Gymtrack ledger, schema and runtime role. Record its result separately from live target confirmation and hosted restore evidence.
+The disposable suite rehearses a fresh target, and an upgrade from the migrations on `main` to the candidate, through the same locked executor used by the operator command. The upgrade starts without business rows, so it does not prove a data rewrite. The same job runs every refusal, retry and recovery test of that executor. The `database-validation (policies)` job summary lists the migrations waiting for `main`; on a pull request to `main` it fails while a risky migration has no [review](#review-risky-sql). The fixture models the checked fresh PROD state with PostgreSQL 17, Supabase Auth prerequisites, a non-superuser `postgres` creator with the existing full row visibility needed for receipt backfills, and an absent Gymtrack ledger, schema and runtime role. Record its result separately from live target confirmation and hosted restore evidence.
 
 **Exit gate:** rehearsal passes on the exact candidate bytes, and the release record states the compatibility boundary, writer-retirement condition and measured recovery numbers.
+
+### Review risky SQL
+
+The automatic production job refuses a pending migration that drops an object, truncates, changes a column type or rewrites rows, unless [reviewed-migrations.json](../../scripts/db/reviewed-migrations.json) names it. An entry records the file's registered checksum, the exact risks it accepts and why they are safe. It covers no other file and no other risk, and there is no setting that skips the check. Read the full SQL, confirm the previous app still works with the result, then add the entry in the pull request that adds the migration.
+
+### After a PostgreSQL upgrade or a restore
+
+A Supabase upgrade and `pg_restore` rebuild the schema, and PostgreSQL then prints some rules in another form with the same meaning (`IN` lists and `BETWEEN`). The strict schema check compares text, so it accepts the exact pairs in [reprinted-rules.json](../../scripts/db/reprinted-rules.json) and nothing else.
+
+If the check refuses a database right after an upgrade, compare its rules with the reviewed catalog. Add a pair only when both texts mean the same. `cutover-apply.test.mjs` makes PostgreSQL reprint every pair, so a wrong pair fails CI. Never skip the check.
 
 ## 3. Keep credentials separate
 
@@ -109,7 +119,7 @@ Never rewrite applied SQL, bypass history with dashboard edits, reset the databa
 
 ## How PROD SQL is triggered
 
-`pnpm db:apply:prod` invokes the same supervised command. GitHub Actions validates the candidate and runs the disposable database rehearsal. The authorized release operator applies PROD separately. The command requires verified database target and creator records. Recheck the live baseline and recovery evidence for each release.
+The approved `production` job applies PROD SQL after both builds are ready, as one step of the [automated release](rollout.md#automated-release). While `PRODUCTION_ENABLED` is unset, the release operator runs `pnpm db:apply:prod` by hand. Both use the same executor, target check and creator check.
 
 ## Completion evidence
 

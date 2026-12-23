@@ -88,6 +88,10 @@ test.describe("form validation layers", () => {
     await expect(page.getByRole("button", { name: "Create plan" })).toBeDisabled();
     await expect(page.getByLabel("Currency")).toHaveValue("MAD");
     await expect(page.getByLabel("Currency")).not.toBeEditable();
+    await expect(page.getByText("All prices are in Moroccan dirhams (MAD).", { exact: true })).toBeVisible();
+    await price.focus();
+    await page.keyboard.press("Tab");
+    await expect(page.getByLabel("Status", { exact: true }), "Tab skips fixed Currency and focuses Status").toBeFocused();
     await expect(page).toHaveURL(newPlanUrl(JOURNEY_ORGANIZATIONS.primary.id));
     await expect(page.getByRole("main").getByRole("alert")).toHaveCount(0);
     const stored = acceptance.harness.queryRows(
@@ -152,14 +156,19 @@ test.describe("form validation layers", () => {
         await page.getByRole("button", { name: "Create plan" }).click();
         await expect(
           page,
-          "the corrected create lands on its detail page",
-        ).toHaveURL(/\/dashboard\/plans\/[0-9a-f-]{36}/, { timeout: 30_000 });
+          "the corrected create returns to the plans list",
+        ).toHaveURL(
+          ({ pathname, searchParams }) => pathname === "/dashboard/plans" && searchParams.get("organization") === primary.id,
+          { timeout: 30_000 },
+        );
         await expect(
-          page.getByRole("heading", { name: planName }),
-          "the corrected create stored its record",
-        ).toBeVisible();
-        await expect(page.getByText("200.00 MAD", { exact: true })).toBeVisible();
-        await expect(page.getByText("24 months", { exact: true })).toBeVisible();
+          page.getByRole("status").filter({ hasText: "Plan created:" }),
+          "the plans list confirms the created plan",
+        ).toHaveText(`Plan created: ${planName}`);
+        const createdRow = page.locator("li", { hasText: planName }).first();
+        await expect(createdRow, "the corrected create stored its record").toBeVisible();
+        await expect(createdRow).toContainText("200.00 MAD");
+        await expect(createdRow).toContainText("24 months");
         expect(acceptance.harness.queryRows(
           `SELECT price::text FROM app.membership_plans WHERE organization_id = '${primary.id}' AND name = '${planName}'`,
         )).toEqual([{ price: "200.00" }]);

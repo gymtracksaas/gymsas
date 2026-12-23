@@ -1,0 +1,78 @@
+name: Daily browser tests
+on:
+  schedule:
+    - cron: '7 6 * * *'
+  workflow_dispatch:
+    inputs:
+      daily:
+        description: Act like the scheduled run. Report a failure in an issue and prepare the release after a success.
+        required: false
+        default: false
+        type: boolean
+
+permissions:
+  contents: read
+
+defaults:
+  run:
+    shell: bash
+
+jobs:
+  source:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    outputs:
+      sha: ${{ steps.source.outputs.sha }}
+    steps:
+      - name: Resolve the commit to test
+        id: source
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          sha=$GITHUB_SHA
+          if [[ "$GITHUB_REF" == refs/heads/main ]]; then
+            sha=$(gh api "repos/$GITHUB_REPOSITORY/commits/develop" --jq .sha)
+          fi
+          [[ "$sha" =~ ^[0-9a-f]{40}$ ]]
+          echo "sha=$sha" >> "$GITHUB_OUTPUT"
+
+  browser-tests:
+    needs: source
+    uses: ./.github/workflows/browser-tests.yml
+    with:
+      sha: ${{ needs.source.outputs.sha }}
+
+  prepare-release:
+    if: ${{ github.event_name == 'schedule' || inputs.daily }}
+    needs: browser-tests
+    permissions:
+      contents: read
+      pull-requests: write
+    uses: ./.github/workflows/release-pr.yml
+    with:
+      create: true
+
+  report-failure:
+    if: ${{ !cancelled() && (github.event_name == 'schedule' || inputs.daily) && needs.browser-tests.result != 'success' }}
+    needs: [source, browser-tests]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions:
+      issues: write
+    steps:
+      - name: Open or update the failure issue
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          TITLE: Daily browser tests are failing on develop
+          SOURCE_SHA: ${{ needs.source.outputs.sha }}
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+        run: |
+          body="The daily browser tests failed on develop at ${SOURCE_SHA:-an unknown commit}: $RUN_URL"
+          issue=$(gh issue list --state open --label area:ci --limit 200 --json number,title |
+            jq -r --arg title "$TITLE" 'map(select(.title == $title)) | min_by(.number) | .number // empty')
+          if [[ -n "$issue" ]]; then
+            gh issue comment "$issue" --body "$body"
+          else
+            gh issue create --title "$TITLE" --body "$body" --label area:ci --label bug
+          fi

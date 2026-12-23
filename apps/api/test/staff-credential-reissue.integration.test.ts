@@ -180,9 +180,10 @@ describe('Admin staff credential reissue through restricted PostgreSQL (GYM-83)'
   }
 
   it('completes a real staff gate anchored only by staff_operation_id', async () => {
-    await expect(onboarding().changePassword({ id: staffUser, credentialGeneration: 1 }, 'synthetic', { newPassword: 'Staff-Changed-48!' })).resolves.toEqual({ changed: true });
-    const [gate] = await admin`SELECT state, operation_id, staff_operation_id FROM private.credential_gates WHERE auth_user_id = ${staffUser}`;
-    expect(gate).toEqual({ state: 'completed', operation_id: null, staff_operation_id: operationId });
+    const changed = await onboarding().changePassword({ id: staffUser, credentialGeneration: 1 }, 'synthetic', { newPassword: 'Staff-Changed-48!' });
+    const [gate] = await admin`SELECT state, operation_id, staff_operation_id, invalid_before FROM private.credential_gates WHERE auth_user_id = ${staffUser}`;
+    expect(changed).toEqual({ changed: true, sessionValidAfter: Math.floor(gate.invalid_before.getTime() / 1000) });
+    expect(gate).toMatchObject({ state: 'completed', operation_id: null, staff_operation_id: operationId });
   });
 
   it('resumes staff completion after an audit rollback using its staff receipt', async () => {
@@ -190,7 +191,7 @@ describe('Admin staff credential reissue through restricted PostgreSQL (GYM-83)'
     const user = { id: staffUser, credentialGeneration: 1 };
     await expect(onboarding(interrupted).changePassword(user, 'synthetic', { newPassword: 'Staff-Changed-48!' })).rejects.toThrow('synthetic staff audit interruption');
     receiptMode = 'dynamic';
-    await expect(onboarding().resumePasswordChange(user)).resolves.toEqual({ changed: true });
+    await expect(onboarding().resumePasswordChange(user)).resolves.toEqual({ changed: true, sessionValidAfter: expect.any(Number) });
   });
 
   it('denies an expired staff gate before provider or recovery work', async () => {
@@ -247,10 +248,13 @@ describe('Admin staff credential reissue through restricted PostgreSQL (GYM-83)'
       generation: 2,
     });
     const audits = await admin`SELECT event_type, metadata FROM private.audit_events
-      WHERE resource_id = ${intents[1]?.id ?? ''}`;
-    expect(audits).toHaveLength(1);
-    expect(audits[0]?.event_type).toBe('credential.staff_reissued');
-    expect(JSON.stringify(audits[0]?.metadata)).toContain(operationId);
+      WHERE resource_id = ${intents[1]?.id ?? ''}
+      ORDER BY event_type`;
+    expect(audits.map((row) => row.event_type)).toEqual([
+      'credential.delivery_recorded',
+      'credential.staff_reissued',
+    ]);
+    expect(JSON.stringify(audits[1]?.metadata)).toContain(operationId);
   });
 
   it('denies direct writes that exceed the column-level insert grant', async () => {
@@ -347,6 +351,25 @@ describe('Admin staff credential reissue through restricted PostgreSQL (GYM-83)'
     expect(sent).not.toHaveBeenCalled();
   });
 
+  it('reissues again after the mail outcome stayed unknown', async () => {
+    mailOutcome = 'unknown';
+    await expect(service().reissue({ id: adminUser }, operationId)).resolves.toEqual({
+      status: 'reconciliation_required',
+    });
+    const [gate] = await admin`SELECT generation, mutation_id FROM private.credential_gates
+      WHERE auth_user_id = ${staffUser}`;
+    expect(gate).toMatchObject({ generation: 2, mutation_id: null });
+
+    receipt = { kind: 'found', generation: 2, operationId, mutationId: randomUUID() };
+    mailOutcome = 'sent';
+    await expect(service().reissue({ id: adminUser }, operationId)).resolves.toEqual({
+      status: 'sent',
+    });
+    const [next] = await admin`SELECT generation, mutation_id FROM private.credential_gates
+      WHERE auth_user_id = ${staffUser}`;
+    expect(next).toMatchObject({ generation: 3, mutation_id: null });
+  });
+
   it('reissues an expired change-required gate with a fresh 72-hour window', async () => {
     await admin`DELETE FROM private.credential_delivery_intents WHERE auth_user_id = ${staffUser}`;
     await seedGate({ expired: true });
@@ -413,6 +436,12 @@ describe('Admin staff credential reissue through restricted PostgreSQL (GYM-83)'
 
     const firstPromise = first.reissue({ id: adminUser }, operationId);
     await entered.promise;
+    await expect(second.reissue({ id: adminUser }, operationId)).rejects.toMatchObject({
+      status: 409,
+    });
+    await admin`UPDATE private.credential_delivery_intents
+      SET lease_expires_at = now() - interval '1 second'
+      WHERE auth_user_id = ${staffUser} AND generation = 2`;
     const secondResult = await second.reissue({ id: adminUser }, operationId);
     expect(secondResult).toEqual({ status: 'sent' });
     release.resolve();
@@ -483,6 +512,12 @@ describe('Admin staff credential reissue through restricted PostgreSQL (GYM-83)'
             const [operation] = await admin`SELECT id FROM private.staff_provisioning_operations
               WHERE organization_id = ${atlas} AND contact_email = ${email}`;
             expect(operation?.id).toBeDefined();
+            await expect(
+              service().reissue({ id: adminUser }, operation!.id as string),
+            ).rejects.toMatchObject({ status: 409 });
+            await admin`UPDATE private.credential_delivery_intents
+              SET lease_expires_at = now() - interval '1 second'
+              WHERE staff_operation_id = ${operation!.id as string}`;
             const result = await service().reissue({ id: adminUser }, operation!.id as string);
             expect(result).toEqual({ status: 'sent' });
           } finally {

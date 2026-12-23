@@ -3,6 +3,7 @@ import { AnnouncementManagementController } from './announcement-management.cont
 import { Controller, Get, Headers, Module } from '@nestjs/common';
 import { and, desc, eq, isNull, lte, sql } from 'drizzle-orm';
 import { AuthorizationModule } from '../authorization/authorization.module.js';
+import { RbacRolloutState } from '../authorization/rbac-rollout.js';
 import { AuthModule, CredentialGateExempt } from '../auth/auth.module.js';
 import type { AuthenticatedUser } from '../auth/auth-user.js';
 import { CredentialGateService } from '../auth/credential-gate.service.js';
@@ -38,13 +39,16 @@ function activeIn(scope: CustomerScope) {
 @CustomerDomainHttp()
 @Controller('announcements')
 export class AnnouncementsController {
-  constructor(private readonly gate: CredentialGateService) {}
+  constructor(
+    private readonly gate: CredentialGateService,
+    private readonly rbacRollout: RbacRolloutState = RbacRolloutState.disabled(),
+  ) {}
 
   @CredentialGateExempt()
   @Get('count')
   count(@CurrentUser() user: AuthenticatedUser, @Headers('x-organization-id') organizationHeader: unknown) {
     return this.gate.withAllowedIdentityRead(user, (tx) =>
-      readCustomerScope(tx, user, { organizationHeader, resource: 'announcements' }, async (db, scope) => {
+      readCustomerScope(tx, user, { organizationHeader, resource: 'announcements', rbacRollout: this.rbacRollout }, async (db, scope) => {
         if (scope.organizationStatus !== 'active') throw new CustomerDomainError('ORGANIZATION_NOT_ACTIVE');
         const [row] = await db.select(summaryFields).from(announcements).where(activeIn(scope)).limit(1);
         return announcementSummary(row);
@@ -55,7 +59,7 @@ export class AnnouncementsController {
   @Get()
   list(@CurrentUser() user: AuthenticatedUser, @Headers('x-organization-id') organizationHeader: unknown) {
     return this.gate.withAllowedIdentityRead(user, (tx) =>
-      readCustomerScope(tx, user, { organizationHeader, resource: 'announcements' }, async (db, scope) => {
+      readCustomerScope(tx, user, { organizationHeader, resource: 'announcements', rbacRollout: this.rbacRollout }, async (db, scope) => {
         if (scope.organizationStatus !== 'active') throw new CustomerDomainError('ORGANIZATION_NOT_ACTIVE');
         const { id, title, body, publishedAt, priority } = announcements;
         const rows = await db.select({ id, title, body, publishedAt, priority, ...summaryFields })

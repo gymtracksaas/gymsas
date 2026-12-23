@@ -1,7 +1,7 @@
 import { authenticationFailures } from '../telemetry/telemetry.request.js';
 import { createServer } from 'node:http';
 import type { AddressInfo } from 'node:net';
-import { UnauthorizedException } from '@nestjs/common';
+import { ServiceUnavailableException, UnauthorizedException } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import type { Reflector } from '@nestjs/core';
 import { SignJWT, exportJWK, generateKeyPair } from 'jose';
@@ -205,6 +205,19 @@ describe('Supabase JWT authorization boundary', () => {
     expect(user.credentialGeneration).toBe(expected);
   });
 
+  it.each([
+    { amr: [{ method: 'password', timestamp: 1 }], expected: undefined },
+    { amr: [{ method: 'otp' }, { method: 'password' }], expected: undefined },
+    { amr: ['password'], expected: undefined },
+    { amr: undefined, expected: undefined },
+    { amr: [{ method: 'otp', timestamp: 1 }], expected: true },
+    { amr: [{ method: 'recovery' }], expected: true },
+  ])('marks a session that was opened without a password ($amr)', async ({ amr, expected }) => {
+    const token = await sign({ aud: 'authenticated', role: 'authenticated', sub: 'user-1', amr });
+    const user = await service.verify(token);
+    expect(user.withoutPasswordSignIn).toBe(expected);
+  });
+
   it('F: rejects a validly signed token whose role is not authenticated (401)', async () => {
     const token = await sign({
       aud: 'authenticated',
@@ -337,9 +350,31 @@ describe('JWKS fetch instrumentation', () => {
     const { port } = failingServer.address() as AddressInfo;
     try {
       const failing = new SupabaseJwtService(stubConfigService(`http://127.0.0.1:${port}`));
-      await expect(failing.verify(await signToken('user-1'))).rejects.toMatchObject({ category: 'jwks_unavailable', status: 401 });
+      await expect(failing.verify(await signToken('user-1'))).rejects.toMatchObject({ category: 'jwks_unavailable', status: 503 });
       expect(totals['auth_jwks_fetch_errors']).toBe(1);
       expect(totals['auth_jwks_refreshes'] ?? 0).toBe(0);
+    } finally {
+      await new Promise<void>((resolve) => failingServer.close(() => resolve()));
+    }
+  });
+
+  it('throws 503 in the guard on JWKS outage and preserves jwks_unavailable category', async () => {
+    const failingServer = createServer((_req, res) => {
+      res.writeHead(503, { 'content-type': 'text/plain' });
+      res.end('down');
+    });
+    await new Promise<void>((resolve) => failingServer.listen(0, '127.0.0.1', resolve));
+    const { port } = failingServer.address() as AddressInfo;
+    try {
+      const failingService = new SupabaseJwtService(stubConfigService(`http://127.0.0.1:${port}`));
+      const failingGuard = new SupabaseJwtGuard(
+        failingService,
+        { evaluate: async () => ({ kind: 'allow' }) } as unknown as CredentialGateService,
+        { getAllAndOverride: () => undefined } as unknown as Reflector,
+      );
+      const req = requestWithAuthorization(`Bearer ${await signToken('user-1')}`);
+      await expect(failingGuard.canActivate(executionContextFor(req))).rejects.toBeInstanceOf(ServiceUnavailableException);
+      expect(authenticationFailures.get(req)).toBe('jwks_unavailable');
     } finally {
       await new Promise<void>((resolve) => failingServer.close(() => resolve()));
     }

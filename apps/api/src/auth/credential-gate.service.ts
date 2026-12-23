@@ -13,9 +13,14 @@ import {
   type IdentityReadBudget,
   type ReadLane,
 } from '../database/database.service.js';
-import { reserveReadStatement } from '../database/read-budget.js';
+import {
+  ReadDeadlineExceeded,
+  ReadRequestCancelled,
+  reserveReadStatement,
+} from '../database/read-budget.js';
 import { credentialGates } from '../database/schema/credential-gates.schema.js';
-import { runObservedDatabaseTransaction } from '../telemetry/telemetry.database.js';
+import { isDatabaseTimeout, runObservedDatabaseTransaction } from '../telemetry/telemetry.database.js';
+import { attachSanitizedErrorMetadata } from '../telemetry/telemetry.errors.js';
 import type { AuthenticatedUser } from './auth-user.js';
 
 /**
@@ -153,8 +158,33 @@ export function isCredentialGateResponse(body: string | object): boolean {
   return typeof body === 'object' && credentialGateResponses.has(body);
 }
 
+export type CredentialGateFailureCategory =
+  | 'read_cancelled'
+  | 'read_deadline_exceeded'
+  | 'read_timeout'
+  | 'credential_gate_unavailable';
+
+export function classifyCredentialGateFailure(error: unknown): CredentialGateFailureCategory {
+  if (error instanceof CredentialGateReadException && error.failureCategory) {
+    return error.failureCategory;
+  }
+  let current: unknown = error;
+  for (let depth = 0; depth < 8 && current instanceof Error; depth += 1) {
+    if (current instanceof ReadRequestCancelled) return 'read_cancelled';
+    if (current instanceof ReadDeadlineExceeded) return 'read_deadline_exceeded';
+    if ('code' in current && current.code === 'ETIMEDOUT') return 'read_timeout';
+    current = current.cause;
+  }
+  if (isDatabaseTimeout(error)) return 'read_timeout';
+  return 'credential_gate_unavailable';
+}
+
 export class CredentialGateReadException extends HttpException {
-  constructor(response: string | object, status: number) {
+  constructor(
+    response: string | object,
+    status: number,
+    readonly failureCategory?: CredentialGateFailureCategory,
+  ) {
     super(response, status);
     if (typeof response === 'object') credentialGateResponses.add(response);
   }
@@ -165,12 +195,17 @@ export function credentialGateReadDenial(denial: CredentialGateDenial): Credenti
   return new CredentialGateReadException(exception.getResponse(), exception.getStatus());
 }
 
-export function credentialStatusUnavailable(): CredentialGateReadException {
-  return new CredentialGateReadException({
+export function credentialStatusUnavailable(sourceError?: unknown): CredentialGateReadException {
+  const failureCategory = sourceError !== undefined
+    ? classifyCredentialGateFailure(sourceError)
+    : 'credential_gate_unavailable';
+  const exception = new CredentialGateReadException({
     statusCode: 503,
     code: 'CREDENTIAL_STATUS_UNAVAILABLE',
     message: 'Credential status is unavailable',
-  }, 503);
+  }, 503, failureCategory);
+  if (sourceError !== undefined) attachSanitizedErrorMetadata(exception, sourceError);
+  return exception;
 }
 
 export const credentialGateProjection = {
@@ -268,8 +303,8 @@ export class CredentialGateService {
     let decision: CredentialGateDecision;
     try {
       decision = await this.evaluateInTransaction(tx, user);
-    } catch {
-      throw credentialStatusUnavailable();
+    } catch (error) {
+      throw credentialStatusUnavailable(error);
     }
     if (decision.kind === 'deny') throw credentialGateReadDenial(decision);
   }
@@ -311,7 +346,7 @@ export class CredentialGateService {
       });
     } catch (error) {
       if (gateEvaluated) throw error;
-      throw credentialStatusUnavailable();
+      throw credentialStatusUnavailable(error);
     }
   }
 

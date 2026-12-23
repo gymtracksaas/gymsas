@@ -35,10 +35,10 @@ function applyEnvironment(overrides: EnvironmentOverrides): () => void {
  * Builds the real configuration module with the production validator
  * registered, exactly as the application module registers it.
  */
-function configModuleFor(overrides: EnvironmentOverrides) {
+async function configModuleFor(overrides: EnvironmentOverrides) {
   const restore = applyEnvironment(overrides);
   try {
-    return ConfigModule.forRoot({
+    return await ConfigModule.forRoot({
       isGlobal: false,
       ignoreEnvFile: true,
       validate: validateRuntimeConfig,

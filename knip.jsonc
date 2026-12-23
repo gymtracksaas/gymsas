@@ -6,6 +6,7 @@
     "enumMembers": "off"
   },
   "ignoreBinaries": [
+    "infisical",
     "k6",
     "openssl",
     "taskkill.exe"
@@ -13,7 +14,15 @@
   "workspaces": {
     ".": {
       "entry": [
-        "scripts/**/*.{mjs,cjs,ts}",
+        "scripts/ci/**/*.{mjs,cjs,ts}",
+        "scripts/delivery/**/*.{mjs,cjs,ts}",
+        "scripts/dev/**/*.{mjs,cjs,ts}",
+        "scripts/observability/**/*.{mjs,cjs,ts}",
+        "scripts/perf/**/*.{mjs,cjs,ts}",
+        "scripts/qa/**/*.{mjs,cjs,ts}",
+        "scripts/tests/**/*.{mjs,cjs,ts}",
+        "scripts/db/*.test.mjs",
+        "scripts/db/{apply-cutover-prefix,apply-migrations,apply-steps,assert-current-develop,check-history,manual-dev,manual-prod,new-migration,regenerate-candidate-catalogs,register-migrations,run-cli,verify-api-runtime,verify-approval-candidate-catalog,verify-owner-first-site-approval-candidate-catalog,verify-owner-first-site-candidate-catalog,verify-signup-cutover-candidate-catalog,verify-state,write-context}.mjs",
         "tests/e2e/**/*.ts"
       ],
       "project": [

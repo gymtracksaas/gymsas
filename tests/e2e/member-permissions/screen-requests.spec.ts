@@ -3,7 +3,7 @@ import type { Frame, Page, Request, TestInfo } from "@playwright/test";
 
 import { test as journeyTest, expect } from "./journey-fixtures.ts";
 import { signIn, signOut } from "./browser-steps.ts";
-import { FIXTURE_PASSWORD } from "./local-auth-server.ts";
+import { FIXTURE_PASSWORD, LOCAL_ADMIN_KEY, LOCAL_AUTH_URL } from "./local-auth-server.ts";
 import { JOURNEY_FIXTURES, JOURNEY_SITES, LOCAL_API_URL, LOCAL_WEB_URL } from "./local-harness.ts";
 import { BudgetReport, REQUEST_BUDGETS, RequestRecorder, budgetViolations, evaluateBudgets } from "./request-budget.ts";
 
@@ -283,25 +283,40 @@ test("Staff reads role options once on the first form intent and never for a lis
   expect(preHydration.filter(({ method, path }) => method === "GET" && pathOnly(path) === "/staff-roles"), "focus straight after goto still reads role options once").toHaveLength(1);
 });
 
-test("Caisse applies grouped date edits on submit and keeps prior rows visible while a filter read is held", async ({ page, completions, holds }) => {
+test("Caisse applies a shortcut at once, groups manual edits and keeps prior rows visible while a filter read is held", async ({ page, completions, holds }) => {
   await signIn(page, owner);
   await open(page, "/dashboard/payments?offset=25", "Caisse");
   const from = page.getByLabel("Encaissé du", { exact: true });
   await expect(from).toBeEnabled();
   await page.clock.install();
-  const edits = await record(completions, async () => {
+  const shortcut = await record(completions, async () => {
     await page.getByRole("button", { name: "Hier", exact: true }).click();
     await expect(from).toHaveValue(/^[0-9]{4}-[0-9]{2}-[0-9]{2}$/);
     const until = page.getByLabel("Au", { exact: true });
-    await expect(until).toHaveValue(await from.inputValue());
+    const yesterday = await from.inputValue();
+    await expect(until).toHaveValue(yesterday);
+    await expect(page).toHaveURL(url => url.searchParams.get("receivedFrom") === yesterday && url.searchParams.get("receivedTo") === yesterday && !url.searchParams.has("offset"));
+    await expect(page.getByRole("button", { name: "Hier", exact: true })).toHaveAttribute("aria-pressed", "true");
+    await expect(page.getByText(`Période affichée : ${yesterday.split("-").reverse().join("/")}`)).toBeVisible();
+  });
+  expect(shortcut.filter(({ path }) => path.startsWith(CONTEXT)), "shortcut never re-reads context").toHaveLength(0);
+  expect(shortcut.filter(({ method, path }) => method === "GET" && pathOnly(path) === "/payments/ledger-stream"), "shortcut takes one ledger read").toHaveLength(1);
+  const repeated = await record(completions, async () => {
+    await page.getByRole("button", { name: "Hier", exact: true }).click();
+  });
+  expect(repeated.filter(({ method, path }) => method === "GET" && pathOnly(path) === "/payments/ledger-stream"), "reselecting an applied shortcut takes no read").toHaveLength(0);
+
+  const edits = await record(completions, async () => {
+    const until = page.getByLabel("Au", { exact: true });
     await until.fill("");
     await page.getByRole("combobox", { name: "Statut", exact: true }).selectOption("reversed");
     await from.fill("2026-01-01");
     await from.fill("2026-01-02");
     await from.fill("2026-01-03");
-    await expect(page).toHaveURL(url => url.searchParams.get("offset") === "25" && !url.searchParams.has("receivedFrom"));
+    await expect(page).toHaveURL(url => url.searchParams.has("receivedFrom") && !url.searchParams.has("offset"));
+    await expect(page.getByText("Les filtres ont changé. La liste affiche encore les filtres précédents.")).toBeVisible();
     await page.clock.runFor(300);
-    await expect(page).toHaveURL(url => !url.searchParams.has("receivedFrom"));
+    await expect(page).toHaveURL(url => url.searchParams.has("receivedFrom") && !url.searchParams.has("reversal"));
     await page.getByRole("button", { name: "Appliquer les filtres" }).click();
     await expect(page).toHaveURL(url => url.searchParams.get("receivedFrom") === "2026-01-03" && url.searchParams.get("reversal") === "reversed" && !url.searchParams.has("offset"));
   });
@@ -326,6 +341,13 @@ test("Caisse applies grouped date edits on submit and keeps prior rows visible w
   await expect(page).toHaveURL(url => url.pathname === "/dashboard/payments" && url.searchParams.get("siteId") === site.id && url.searchParams.get("receivedFrom") === "2026-01-03");
   await expect(page.locator("#ledger-site")).toHaveValue(site.id);
   await expect(from).toHaveValue("2026-01-03");
+  const combined = await record(completions, async () => {
+    await page.getByRole("combobox", { name: "Statut", exact: true }).selectOption("active");
+    await page.getByRole("button", { name: "Ce mois", exact: true }).click();
+    await expect(page).toHaveURL(url => url.searchParams.get("reversal") === "active" && url.searchParams.has("receivedFrom") && url.searchParams.has("receivedTo"));
+  });
+  expect(combined.filter(({ path }) => path.startsWith(CONTEXT)), "shortcut with pending edits never re-reads context").toHaveLength(0);
+  expect(combined.filter(({ method, path }) => method === "GET" && pathOnly(path) === "/payments/ledger-stream"), "shortcut applies other pending edits in one read").toHaveLength(1);
 });
 
 test("six member filter and paging actions take six business reads and no context read", async ({ page, acceptance, completions }) => {
@@ -393,6 +415,180 @@ test("a member edit is one scoped PATCH with no pre-write read", async ({ page, 
   const submission = calls.slice(0, calls.findIndex(({ method }) => method === "PATCH") + 1);
   expect(submission.map(({ method, path }) => `${method} ${pathOnly(path)}`)).toEqual(["PATCH /members/:id"]);
   expect(calls.filter(({ method }) => method === "PATCH")).toHaveLength(1);
+});
+
+test("each staff save is authorized by its own write without a context read", async ({ page, acceptance, completions }) => {
+  const { memberId, planId, membershipId, stamp } = seed(acceptance);
+  await signIn(page, owner);
+  const saves = [
+    {
+      path: "/dashboard/members/new", heading: "Add a member", submit: "Create member", expected: ["POST /members"],
+      saved: `Saved${stamp} Member`,
+      fill: async () => {
+        await page.getByLabel("Site", { exact: true }).selectOption(site.id);
+        await page.getByLabel("First name", { exact: true }).fill(`Saved${stamp}`);
+        await page.getByLabel("Last name", { exact: true }).fill("Member");
+      },
+    },
+    {
+      path: "/dashboard/plans/new", heading: "Add plan", submit: "Create plan", expected: ["POST /membership-plans"],
+      saved: "Membership plans", statusText: `Plan created: Saved ${stamp}`,
+      fill: async () => {
+        await page.getByLabel("Plan name", { exact: true }).fill(`Saved ${stamp}`);
+        await page.getByLabel("Duration (months)", { exact: true }).fill("1");
+        await page.getByLabel("Price", { exact: true }).fill("100");
+      },
+    },
+    {
+      path: `/dashboard/plans/${planId}/edit`, heading: "Edit membership plan", submit: "Save plan", expected: ["PATCH /membership-plans/:id"],
+      saved: `Edited ${stamp}`,
+      fill: () => page.getByLabel("Plan name", { exact: true }).fill(`Edited ${stamp}`),
+    },
+    {
+      path: `/dashboard/memberships/${membershipId}/edit`, heading: "Edit membership", submit: "Save membership",
+      expected: ["GET /memberships/:id", "PATCH /memberships/:id"], saved: "Membership details",
+      fill: () => page.getByLabel("Recorded status", { exact: true }).selectOption("suspended"),
+    },
+  ];
+  for (const { path, heading, submit, expected, saved, statusText, fill } of saves) {
+    await open(page, path, heading);
+    await fill();
+    const calls = await record(completions, async () => {
+      await page.getByRole("button", { name: submit, exact: true }).click();
+      await expect(page.getByRole("heading", { level: 1, name: saved, exact: true }), `${submit} opens the expected destination`).toBeVisible({ timeout: 30_000 });
+      if (statusText) {
+        await expect(page.getByRole("status").filter({ hasText: statusText }), `${submit} confirms the created record`).toHaveText(statusText);
+      }
+    });
+    const write = calls.findIndex(({ method }) => method !== "GET");
+    expect(calls.slice(0, write + 1).map(({ method, path: called }) => `${method} ${pathOnly(called)}`), `${submit} sends only its write`).toEqual(expected);
+    expect(calls.filter(({ method }) => method !== "GET"), `${submit} writes once`).toHaveLength(1);
+    expect(calls.filter(({ path: called }) => pathOnly(called) === CONTEXT), `${submit} reads no context`).toHaveLength(0);
+  }
+  expect(acceptance.harness.queryRows(`SELECT id FROM app.customers WHERE first_name = 'Saved${stamp}'`), "one member is created").toHaveLength(1);
+  expect(acceptance.harness.queryRows(`SELECT id FROM app.membership_plans WHERE name = 'Saved ${stamp}'`), "one plan is created").toHaveLength(1);
+  expect(acceptance.harness.queryRows(`SELECT status::text AS status FROM app.memberships WHERE id = '${membershipId}'`), "the membership is updated").toEqual([{ status: "suspended" }]);
+  expect(acceptance.harness.queryRows(`SELECT id FROM app.customers WHERE id = '${memberId}'`)).toHaveLength(1);
+});
+
+type BareDashboardCase = {
+  who: string;
+  fixture: { userId: string; email: string };
+  destination: string;
+  heading: string | RegExp;
+  calls: string[];
+  arrange?: string;
+  restore?: string;
+  before?: () => Promise<void>;
+  credentialGeneration?: number;
+};
+
+test("the bare dashboard address opens one gym with one call and sends everyone else where the context does", async ({ page, acceptance, completions, faults }, testInfo) => {
+  const { manager, scopedStaff, multiOrganization, platformAdmin } = JOURNEY_FIXTURES;
+  const overview = "GET /dashboard-overview";
+  const context = `GET ${CONTEXT}`;
+  const provisioning = randomUUID();
+  const gate = (state: string, organizationId: string) => `INSERT INTO private.credential_gates
+    (auth_user_id, generation, state, organization_id, issued_at, expires_at, invalid_before, completed_at)
+    SELECT '${scopedStaff.userId}', 1, '${state}', '${organizationId}', issued, issued + interval '72 hours', issued,
+      CASE WHEN '${state}' = 'completed' THEN issued END
+    FROM (SELECT now() - interval '5 minutes' AS issued) gate;`;
+  const revoke = `UPDATE app.staff_memberships SET revoked_at = now() WHERE id = '${scopedStaff.staffMembershipId}';`;
+  const reinstate = `UPDATE app.staff_memberships SET revoked_at = NULL WHERE id = '${scopedStaff.staffMembershipId}';`;
+  const setCredentialGeneration = async (userId: string, generation: number | null) => {
+    const response = await fetch(`${LOCAL_AUTH_URL}/auth/v1/admin/users/${userId}`, {
+      method: "PUT",
+      headers: { apikey: LOCAL_ADMIN_KEY, authorization: `Bearer ${LOCAL_ADMIN_KEY}`, "content-type": "application/json" },
+      body: JSON.stringify({ app_metadata: { gymtrack_credential_generation: generation } }),
+    });
+    expect(response.ok, "the local provider stores the credential generation").toBe(true);
+  };
+  const cases: BareDashboardCase[] = [
+    { who: "owner", fixture: owner, destination: "/dashboard", heading: owner.organizationName, calls: [overview] },
+    { who: "manager", fixture: manager, destination: "/dashboard", heading: manager.organizationName, calls: [overview] },
+    { who: "custom role", fixture: scopedStaff, destination: "/dashboard", heading: scopedStaff.organizationName, calls: [overview] },
+    { who: "several gyms", fixture: multiOrganization, destination: "/select-organization", heading: /./, calls: [overview, context] },
+    { who: "platform admin without a gym", fixture: platformAdmin, destination: "/no-access", heading: /./, calls: [overview, context] },
+    {
+      who: "platform admin with a gym", fixture: manager, destination: "/dashboard", heading: manager.organizationName, calls: [overview, context, overview, "GET /announcements/count"],
+      arrange: `INSERT INTO private.platform_admins(auth_user_id) VALUES ('${manager.userId}');`,
+      restore: `DELETE FROM private.platform_admins WHERE auth_user_id = '${manager.userId}';`,
+    },
+    { who: "no gym", fixture: scopedStaff, destination: "/no-access", heading: /./, calls: [overview, context], arrange: revoke, restore: reinstate },
+    {
+      who: "owner without a first site", fixture: scopedStaff, destination: "/onboarding/first-site", heading: /./, calls: [overview, context],
+      credentialGeneration: 1,
+      arrange: `${revoke}
+        INSERT INTO app.organizations(id, name, slug, status) VALUES ('${provisioning}', 'Bare setup', 'bare-${provisioning}', 'provisioning');
+        INSERT INTO app.staff_memberships(id, organization_id, auth_user_id, role) VALUES ('${provisioning}', '${provisioning}', '${scopedStaff.userId}', 'owner');
+        ${gate("completed", provisioning)}`,
+      restore: `DELETE FROM private.credential_gates WHERE auth_user_id = '${scopedStaff.userId}';
+        DELETE FROM app.staff_memberships WHERE organization_id = '${provisioning}';
+        DELETE FROM app.organizations WHERE id = '${provisioning}';
+        ${reinstate}`,
+    },
+    {
+      who: "required password change", fixture: scopedStaff, destination: "/start", heading: /./, calls: [overview, context],
+      arrange: gate("change_required", owner.organizationId),
+      restore: `DELETE FROM private.credential_gates WHERE auth_user_id = '${scopedStaff.userId}';`,
+    },
+    {
+      who: "expired session", fixture: owner, destination: "/login", heading: "Sign in", calls: [],
+      before: async () => {
+        acceptance.auth.revokeSessions(owner);
+        await page.context().clearCookies();
+      },
+    },
+    {
+      who: "API outage", fixture: owner, destination: "/dashboard", heading: "Dashboard is temporarily unavailable", calls: [overview],
+      before: async () => {
+        for (const path of ["/dashboard-overview", CONTEXT, CONTEXT, CONTEXT]) faults.push({ path, status: 503 });
+      },
+    },
+  ];
+  const measured: { who: string; calls: string[]; visited: string[] }[] = [];
+  for (const { who, fixture, destination, heading, calls: expected, arrange, restore, before, credentialGeneration } of cases) {
+    await test.step(who, async () => {
+      await page.context().clearCookies();
+      const visited: string[] = [];
+      let bareDocuments = 0;
+      const onNavigated = (frame: Frame) => {
+        const pathname = new URL(frame.url()).pathname;
+        if (frame === page.mainFrame() && visited.at(-1) !== pathname) visited.push(pathname);
+      };
+      const onRequest = (request: Request) => {
+        if (request.isNavigationRequest() && new URL(request.url()).pathname === "/dashboard") bareDocuments += 1;
+      };
+      try {
+        if (credentialGeneration) await setCredentialGeneration(fixture.userId, credentialGeneration);
+        await signIn(page, fixture);
+        await settled(completions);
+        if (arrange) acceptance.harness.adminSql(arrange);
+        await before?.();
+        page.on("framenavigated", onNavigated);
+        page.on("request", onRequest);
+        const calls = await record(completions, async () => {
+          await page.goto(`${LOCAL_WEB_URL}/dashboard`);
+          await expect(page).toHaveURL((url) => url.pathname === destination);
+          await expect(page.getByRole("heading", { level: 1, name: heading }).first()).toBeVisible({ timeout: 30_000 });
+        });
+        const names = calls.map(({ method, path }) => `${method} ${pathOnly(path)}`);
+        measured.push({ who, calls: names, visited });
+        expect.soft(names.slice(0, 2), `${who} opens the bare address with its first calls`).toEqual(expected.slice(0, 2));
+        if (destination === "/dashboard") expect.soft([...names].sort(), `${who} makes no further call`).toEqual([...expected].sort());
+        expect.soft(visited.at(-1), `${who} ends at one destination`).toBe(destination);
+        expect.soft(new Set(visited).size, `${who} never returns to a page it left`).toBe(visited.length);
+        expect.soft(bareDocuments, `${who} loads the bare address once`).toBe(1);
+      } finally {
+        page.off("framenavigated", onNavigated);
+        page.off("request", onRequest);
+        faults.length = 0;
+        if (restore) acceptance.harness.adminSql(restore);
+        if (credentialGeneration) await setCredentialGeneration(fixture.userId, null);
+      }
+    });
+  }
+  await testInfo.attach("bare-dashboard-calls.json", { body: JSON.stringify(measured, null, 2), contentType: "application/json" });
 });
 
 test("direct login lands on its workspace without a dashboard → start bounce", async ({ page, completions, events }) => {
@@ -576,6 +772,9 @@ budgetTest("sidebar dashboard entry, two registrations and logout stay inside th
     await expect(page.getByRole("link", { name: "Open the member record" }), `${lastName} registration is confirmed`).toBeVisible();
     await recorder.settle();
   }
+  await page.getByRole("button", { name: "Close" }).click();
+  await expect(page.getByRole("button", { name: "View receipt" })).toBeVisible();
+  await recorder.settle();
   report.record("registration.twice", registration);
   expect(acceptance.harness.queryRows(`SELECT id FROM app.customers
     WHERE organization_id = '${owner.organizationId}' AND first_name = 'Budget${stamp}'`), "each registration creates one distinct member").toHaveLength(2);
@@ -695,7 +894,7 @@ test("important announcements refresh only in the visible tab and return on resu
     expect(starts(), "the first workspace record seeds the badge without a count").toBe(0);
     acceptance.harness.adminSql(`UPDATE app.announcements SET priority = 'important'
       WHERE organization_id = '${owner.organizationId}' AND title = '${title}'`);
-    await page.clock.fastForward(61000);
+    await page.clock.fastForward(301000);
     await expect(banner).toContainText(title);
     await banner.getByText("Voir l’annonce").click();
     await expect(banner.getByText("Texte complet")).toBeVisible();
@@ -708,7 +907,7 @@ test("important announcements refresh only in the visible tab and return on resu
     };
     page.on("framenavigated", onNavigated);
     await announcementVisibility(page, "hidden");
-    await page.clock.fastForward(125000);
+    await page.clock.fastForward(305000);
     await settled(completions);
     expect(starts(), "a hidden tab starts no count").toBe(1);
     acceptance.harness.adminSql(`UPDATE app.announcements SET withdrawn_at = now()
@@ -823,6 +1022,87 @@ outageTest("notification bell can retry without blocking the dashboard", async (
   await expect(page.getByText("Notifications indisponibles.")).toBeVisible();
   await page.getByRole("button", { name: "Réessayer" }).click();
   await expect(page.getByText("Aucune annonce active.")).toBeVisible();
+});
+
+test("a cashier's bell and banner carry only their own site's announcements", async ({ page, acceptance, completions, holds, faults }) => {
+  const { scopedStaff } = JOURNEY_FIXTURES;
+  const org = owner.organizationId;
+  const stamp = randomUUID();
+  const [own, later, other] = [`Own site ${stamp}`, `Own site again ${stamp}`, `Other site ${stamp}`];
+  const publish = (title: string, siteId: string) => acceptance.harness.adminSql(`
+    INSERT INTO app.announcements(organization_id, created_by, title, body, priority, targeted)
+    VALUES ('${org}', '${owner.staffMembershipId}', '${title}', 'Texte complet', 'important', true);
+    INSERT INTO app.announcement_sites(organization_id, announcement_id, site_id, published_at)
+    SELECT organization_id, id, '${siteId}', published_at FROM app.announcements
+    WHERE organization_id = '${org}' AND title = '${title}';
+  `);
+  const changed = () => page.evaluate(() => window.dispatchEvent(new Event("gymtrack:announcements-changed")));
+  const banner = page.getByRole("region", { name: "Annonce importante" });
+  const anyBell = page.getByRole("button", { name: /^Notifications/ });
+  const oneBell = page.getByRole("button", { name: "Notifications (1)", exact: true });
+  const emptyBell = page.getByRole("button", { name: "Notifications", exact: true });
+  const panel = page.getByRole("dialog", { name: "Notifications" });
+  try {
+    publish(own, site.id);
+    publish(other, JOURNEY_SITES.secondary.id);
+    await settled(completions);
+    const start = completions.length;
+    const reads = () => completions.slice(start).map(({ path }) => pathOnly(path)).filter(path => path.startsWith("/announcements"));
+    await signIn(page, scopedStaff);
+    await expect(banner).toContainText(own);
+    await expect(banner).not.toContainText(other);
+    await expect(oneBell).toBeVisible();
+    await settled(completions);
+    expect(reads(), "the workspace seeds a cashier's bell without a request").toEqual([]);
+
+    const release = hold(holds, "/announcements");
+    try {
+      await oneBell.click();
+      await expect(panel.getByRole("status")).toHaveText("Chargement…");
+    } finally {
+      release();
+    }
+    await expect(panel.locator("summary")).toHaveCount(1);
+    await expect(panel.locator("summary")).toContainText(own);
+    await expect(panel).not.toContainText(other);
+    await settled(completions);
+    expect(reads(), "one opening takes one feed read").toEqual(["/announcements"]);
+    await page.keyboard.press("Escape");
+
+    acceptance.harness.adminSql(`UPDATE app.announcements SET withdrawn_at = now() WHERE organization_id = '${org}' AND title = '${own}'`);
+    await changed();
+    await expect(emptyBell).toBeVisible();
+    await expect(banner).toHaveCount(0);
+    await emptyBell.click();
+    await expect(panel.getByText("Aucune annonce active.")).toBeVisible();
+    await expect(panel).not.toContainText(other);
+    await page.keyboard.press("Escape");
+
+    await settled(completions);
+    faults.push({ path: "/announcements", status: 503 });
+    await emptyBell.click();
+    await expect(panel.getByText("Notifications indisponibles.")).toBeVisible();
+    await panel.getByRole("button", { name: "Réessayer" }).click();
+    await expect(panel.getByText("Aucune annonce active.")).toBeVisible();
+    await page.keyboard.press("Escape");
+
+    publish(later, site.id);
+    await changed();
+    await expect(banner).toContainText(later);
+    await expect(oneBell).toBeVisible();
+    acceptance.harness.adminSql(`UPDATE app.staff_memberships SET revoked_at = now() WHERE id = '${scopedStaff.staffMembershipId}'`);
+    await changed();
+    await expect(anyBell).toHaveCount(0);
+    await expect(banner).toHaveCount(0);
+  } finally {
+    faults.length = 0;
+    acceptance.harness.adminSql(`
+      UPDATE app.staff_memberships SET revoked_at = NULL WHERE id = '${scopedStaff.staffMembershipId}';
+      DELETE FROM app.announcement_sites WHERE organization_id = '${org}'
+        AND announcement_id IN (SELECT id FROM app.announcements WHERE title IN ('${own}', '${later}', '${other}'));
+      DELETE FROM app.announcements WHERE organization_id = '${org}' AND title IN ('${own}', '${later}', '${other}');
+    `);
+  }
 });
 
 test("notification bell rejects a delayed response after another tab changes account", async ({ page, context, acceptance }) => {
@@ -971,6 +1251,72 @@ publicationTest("owner publishes an announcement for staff and preserves withdra
     await expect(staff.getByText("Aucune annonce active.")).toBeVisible();
   } finally {
     await staff.close();
+    acceptance.harness.adminSql(`DELETE FROM app.announcement_sites WHERE announcement_id IN
+      (SELECT id FROM app.announcements WHERE organization_id = '${owner.organizationId}' AND title = '${title}');
+      DELETE FROM app.announcements WHERE organization_id = '${owner.organizationId}' AND title = '${title}'`);
+  }
+});
+
+journeyTest("Annonces asks in French before leaving unsaved entries and never asks after publishing", async ({ page, acceptance }) => {
+  const path = scoped("/dashboard/announcements");
+  const membersPath = scoped("/dashboard/members");
+  const title = "Annonce unsaved " + randomUUID().slice(0, 8);
+  const message = "Horaires exceptionnels demain.";
+  const openMenuIfMobile = async () => {
+    const toggle = page.getByRole("button", { name: "Open navigation" });
+    if (await toggle.isVisible()) {
+      await toggle.click();
+      await expect(page.getByRole("dialog", { name: "Navigation" })).toBeVisible();
+    }
+  };
+  const clickMenuLink = async (name: string) => {
+    await openMenuIfMobile();
+    const drawer = page.getByRole("dialog", { name: "Navigation" });
+    const nav = (await drawer.isVisible()) ? drawer : page.getByRole("complementary", { name: "Workspace sidebar" });
+    await nav.getByRole("link", { name, exact: true }).click();
+  };
+
+  try {
+    await signIn(page, owner);
+    await page.goto(path);
+    await expect(page.getByLabel("Titre", { exact: true })).toBeVisible();
+
+    await clickMenuLink("Members");
+    await expect(page).toHaveURL(membersPath);
+
+    await page.goto(path);
+    await page.getByLabel("Titre", { exact: true }).fill(title);
+    await page.getByRole("textbox", { name: "Message", exact: true }).fill(message);
+
+    await clickMenuLink("Members");
+    const frDialog = page.getByRole("alertdialog", { name: "Abandonner vos modifications ?" });
+    await expect(frDialog).toBeVisible();
+    await expect(frDialog).toContainText("Ce que vous avez saisi sera perdu.");
+    await expect(frDialog.getByRole("button", { name: "Continuer la saisie" })).toBeFocused();
+    await frDialog.getByRole("button", { name: "Continuer la saisie" }).click();
+    await expect(frDialog).toHaveCount(0);
+    await expect(page.getByLabel("Titre", { exact: true })).toHaveValue(title);
+    await expect(page.getByRole("textbox", { name: "Message", exact: true })).toHaveValue(message);
+
+    await clickMenuLink("Members");
+    await expect(frDialog).toBeVisible();
+    await frDialog.getByRole("button", { name: "Abandonner", exact: true }).click();
+    await expect(page).toHaveURL(membersPath);
+
+    await page.goto(path);
+    await page.getByLabel("Titre", { exact: true }).fill(title);
+    await page.getByRole("textbox", { name: "Message", exact: true }).fill(message);
+    await page.getByRole("button", { name: "Aperçu" }).click();
+    const previewDialog = page.getByRole("dialog");
+    await expect(previewDialog).toBeVisible();
+    await previewDialog.getByRole("button", { name: "Publier" }).click();
+    await expect(previewDialog).toHaveCount(0, { timeout: 30_000 });
+    await expect(page.getByLabel("Titre", { exact: true })).toHaveValue("");
+
+    await clickMenuLink("Members");
+    await expect(frDialog).toHaveCount(0);
+    await expect(page).toHaveURL(membersPath);
+  } finally {
     acceptance.harness.adminSql(`DELETE FROM app.announcement_sites WHERE announcement_id IN
       (SELECT id FROM app.announcements WHERE organization_id = '${owner.organizationId}' AND title = '${title}');
       DELETE FROM app.announcements WHERE organization_id = '${owner.organizationId}' AND title = '${title}'`);

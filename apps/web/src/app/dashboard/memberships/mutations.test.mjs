@@ -65,10 +65,47 @@ function requester({ organization = owner, refusal = null, contextUnavailable = 
       return { ok: false, failure: "contract-error" };
     }
   };
-  return { request, calls };
+  return { request: Object.assign(request, { mutate: (input) => mutate(request, input) }), calls };
+}
+
+async function mutate(request, input) {
+  assert.equal("authorizeOrganization" in input, false, "an API-authoritative write carries no context rule");
+  const { organization: _organization, ...result } = await request(input);
+  return result;
 }
 
 const fields = { planId, startDate: membership.startDate, endDate: membership.endDate, status: "active" };
+
+const savedCalls = [
+  `GET ${API_URL}/memberships/${membershipId}`,
+  `PATCH ${API_URL}/memberships/${membershipId}`,
+];
+
+function adapter(organization, patch) {
+  const calls = [];
+  const fetcher = async (url, init) => {
+    const method = init.method ?? "GET";
+    calls.push(`${method} ${url}`);
+    if (method === "PATCH") return patch();
+    return Response.json(
+      {
+        data: membership,
+        workspace: {
+          user: { id: userId, email: "staff@example.test" },
+          organization: { ...organization, cashPinRequired: false, hasCashPin: false },
+          organizationCount: 1,
+          platformAdmin: false,
+        },
+      },
+      { headers: { "x-gymtrack-workspace": "selected" } },
+    );
+  };
+  const request = createCustomerApiRequester({
+    resolveAuth: async () => ({ user: { id: userId, email: "staff@example.test" }, accessToken: "verified-token" }),
+    fetcher,
+  });
+  return { request, calls };
+}
 
 async function withApiEnv(fn) {
   const previous = process.env.NEXT_PUBLIC_API_URL;
@@ -307,81 +344,32 @@ test("a PATCH the API refuses is described by what the requester can account for
     endDate: membership.endDate, status: "suspended",
   };
 
-  // The permission is ALREADY missing in the context the requester holds: the
-  // write is refused before it is dispatched, and the refusal names the
-  // capability the role does not have.
   await withApiEnv(async () => {
-    const calls = [];
-    const fetcher = async (url, init) => {
-      calls.push(`${init.method ?? "GET"} ${url}`);
-      if (url.endsWith("/v1/me/context")) {
-        return Response.json({
-          user: { id: userId, email: "staff@example.test" },
-          organizations: [custom(["memberships.read"])],
-          platformAdmin: false,
-        });
-      }
-      return Response.json(membership);
-    };
-    const request = createCustomerApiRequester({
-      resolveAuth: async () => ({ user: { id: userId, email: "staff@example.test" }, accessToken: "verified-token" }),
-      fetcher,
-    });
+    const { request, calls } = adapter(custom(["memberships.read"]));
     const refused = await updateMembership(request, { organizationId, membershipId, fields: statusFields });
     assert.equal(refused.ok, false);
     assert.equal(refused.message, "Your role cannot edit memberships in this organization.");
-    assert.deepEqual(
-      calls.filter((call) => call.startsWith("PATCH")),
-      [],
-      "the write is never dispatched",
-    );
-    assert.deepEqual(
-      [...calls].sort(),
-      [
-        `GET ${API_URL}/memberships/${membershipId}`,
-        `GET ${API_URL}/v1/me/context`,
-      ],
-      "the context and the read-back race; both are reads",
-    );
+    assert.deepEqual(calls, [`GET ${API_URL}/memberships/${membershipId}`]);
   });
 
-  // The permission was revoked on the SERVER after the context snapshot the
-  // requester holds: the web cannot see it, the write is dispatched, and the
-  // server refuses it. The web cannot attribute that refusal from the
-  // snapshot, so it says the access changed. It must not claim the role can
-  // change the recorded status only - the request it just made was a status
-  // change, and it was refused. The write is attempted exactly once and is
-  // never resubmitted.
   await withApiEnv(async () => {
-    const calls = [];
-    const fetcher = async (url, init) => {
-      calls.push(`${init.method ?? "GET"} ${url}`);
-      if (url.endsWith("/v1/me/context")) {
-        return Response.json({
-          user: { id: userId, email: "staff@example.test" },
-          organizations: [editor],
-          platformAdmin: false,
-        });
-      }
-      if ((init.method ?? "GET") === "PATCH") {
-        return Response.json(
-          { statusCode: 403, error: "Forbidden", code: "FORBIDDEN", message: "Access denied" },
-          { status: 403 },
-        );
-      }
-      return Response.json(membership);
-    };
-    const request = createCustomerApiRequester({
-      resolveAuth: async () => ({ user: { id: userId, email: "staff@example.test" }, accessToken: "verified-token" }),
-      fetcher,
-    });
+    const { request, calls } = adapter(editor, () => Response.json(
+      { statusCode: 403, error: "Forbidden", code: "FORBIDDEN", message: "Access denied" }, { status: 403 },
+    ));
     const unexplained = await updateMembership(request, { organizationId, membershipId, fields: statusFields });
     assert.equal(unexplained.ok, false);
     assert.match(unexplained.message, /access to memberships changed/);
     assert.doesNotMatch(unexplained.message, /recorded status only/);
-    assert.deepEqual(calls.filter((call) => call.startsWith("PATCH")), [
-      `PATCH ${API_URL}/memberships/${membershipId}`,
-    ], "the write is attempted exactly once and never resubmitted");
+    assert.deepEqual(calls, savedCalls);
+  });
+
+  await withApiEnv(async () => {
+    const { request, calls } = adapter(editor, () => Response.json(
+      { statusCode: 409, error: "Conflict", code: "ORGANIZATION_NOT_ACTIVE", message: "Organization is not active" }, { status: 409 },
+    ));
+    const suspended = await updateMembership(request, { organizationId, membershipId, fields: statusFields });
+    assert.deepEqual(suspended, { ok: false, message: "This organization is read-only while it is inactive." });
+    assert.deepEqual(calls, savedCalls);
   });
 
   // A legacy role is refused the same way: the context it holds still allows
@@ -394,6 +382,23 @@ test("a PATCH the API refuses is described by what the requester can account for
   assert.equal(legacyRefusal.ok, false);
   assert.match(legacyRefusal.message, /access to memberships changed/);
   assert.equal(legacy.calls.length, 2, "the write is attempted exactly once and never resubmitted");
+});
+
+test("a membership save is one read-back and one PATCH, and a lost answer is never sent twice", async () => {
+  await withApiEnv(async () => {
+    const submitted = { ...fields, status: "suspended" };
+    const saved = adapter(editor, () => Response.json({ ...membership, status: "suspended" }));
+    const outcome = await updateMembership(saved.request, { organizationId, membershipId, fields: submitted });
+    assert.equal(outcome.ok, true);
+    assert.deepEqual(saved.calls, savedCalls, "no separate context read");
+
+    const lost = adapter(editor, () => { throw new TypeError("fetch failed"); });
+    const unknown = await updateMembership(lost.request, { organizationId, membershipId, fields: submitted });
+    assert.equal(unknown.ok, false);
+    assert.equal(unknown.outcomeUnknown, true);
+    assert.match(unknown.message, /could not confirm/);
+    assert.deepEqual(lost.calls, savedCalls);
+  });
 });
 
 /**

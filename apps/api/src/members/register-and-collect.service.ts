@@ -17,7 +17,7 @@ import {
 } from '../customer-domain/scope/customer-scope.js';
 import { bodyRecord, required } from '../customer-domain/validation/body.js';
 import * as scalar from '../customer-domain/validation/scalars.js';
-import { DatabaseService, type DatabaseTransaction } from '../database/database.service.js';
+import { DatabaseService, type DatabaseTransaction, type IdentityReadBudget } from '../database/database.service.js';
 import { idempotencyRequests, membershipPlans, memberships, sites } from '../database/schema/index.js';
 import { cashPin, cashPinRequiredColumn, recordCashPayment, withCashGate } from '../payments/cash-code.js';
 import { addCalendarDays, calendarAnniversary, conflict, siteDate } from '../payments/calendar.js';
@@ -223,7 +223,12 @@ export class RegisterAndCollectService {
     }
   }
 
-  async lookupReceipt(user: AuthenticatedUser, organizationHeader: unknown, rawKey: unknown): Promise<RegistrationReceiptLookup> {
+  async lookupReceipt(
+    user: AuthenticatedUser,
+    organizationHeader: unknown,
+    rawKey: unknown,
+    budget?: IdentityReadBudget,
+  ): Promise<RegistrationReceiptLookup> {
     const deferred = deferredInput(() => idempotencyKey(rawKey));
     const operation: CustomerOperation = {
       organizationHeader,
@@ -252,7 +257,7 @@ export class RegisterAndCollectService {
           const { receipt } = await this.assemble(tx, scope, record.id);
           if (!receipt.exempt && !receipt.paymentId) return { status: 'unconfirmed' };
           return { status: 'found', receipt };
-        }), deferred.validate);
+        }), deferred.validate, budget);
     } catch (error) {
       throw translateCustomerDatabaseError(error);
     }

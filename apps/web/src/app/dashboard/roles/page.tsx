@@ -1,6 +1,5 @@
 import { Pagination } from "@/components/pagination";
 import { workspaceLinkClass } from "@/components/ui/link-styles";
-import { Suspense } from "react";
 import Link from "next/link";
 
 import { ActionLink } from "@/components/actions";
@@ -20,7 +19,6 @@ import {
   type StaffRolePage,
 } from "./contracts";
 import { selectedOwnerRead } from "@/app/dashboard/_lib/selected-organization";
-import { ListRowsSkeleton } from "../_components/loading-skeletons";
 import { WorkspaceShell } from "../_components/workspace-shell";
 
 export const dynamic = "force-dynamic";
@@ -84,9 +82,7 @@ export default async function RolesPage({
         title="Roles"
       />
 
-      <Suspense fallback={<ListRowsSkeleton label="Loading roles" />}>
-        <RoleRows roles={selection.result} organizationId={selection.organizationId} offset={offset} />
-      </Suspense>
+      <RoleRows roles={selection.result} organizationId={selection.organizationId} offset={offset} />
     </WorkspaceShell>
   );
 }

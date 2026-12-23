@@ -1,12 +1,14 @@
 "use client";
 
 import { Info, X } from "lucide-react";
-import { createContext, useActionState, useCallback, useContext, useEffect, useId, useState, type ReactNode } from "react";
+import { createContext, useActionState, useCallback, useContext, useEffect, useId, useRef, useState, type ReactNode } from "react";
 import { useRouter } from "next/navigation";
 import { Dialog, DialogClose, DialogContent, DialogDescription, DialogTitle, DialogTrigger } from "@/components/ui/dialog";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
+import { TimeZoneCombobox } from "@/components/time-zone-combobox";
+import { DiscardChangesDialog, UnsavedChangesProvider, useSurroundingUnsavedChanges, useUnsavedChanges } from "@/components/unsaved-changes";
 import { saveSiteAction } from "./actions";
 import { SITE_LIMIT_MESSAGE, type Site, type SiteFormState } from "./contracts";
 
@@ -18,6 +20,11 @@ function SiteDialogContent({ title, description, children, onCloseAutoFocus }: {
         if (firstInput) {
           event.preventDefault();
           firstInput.focus();
+        }
+      }}
+      onEscapeKeyDown={(event) => {
+        if (document.querySelector('[role="combobox"][aria-expanded="true"]')) {
+          event.preventDefault();
         }
       }}
       onCloseAutoFocus={onCloseAutoFocus}
@@ -58,23 +65,27 @@ const OpenSiteForm = createContext<((selection: SiteSelection) => void) | null>(
 export function SiteFormController({ organizationId, children }: { organizationId: string; children: ReactNode }) {
   const [selection, setSelection] = useState<SiteSelection | null>(null);
   const close = useCallback(() => setSelection(null), []);
+  const guard = useUnsavedChanges();
   return (
     <OpenSiteForm.Provider value={setSelection}>
       {children}
       {selection && (
-        <Dialog open onOpenChange={open => { if (!open) close(); }}>
-          <SiteDialogContent
-            title={selection.site ? "Edit site" : "Add site"}
-            description="Set the site name and local time zone."
-            onCloseAutoFocus={event => {
-              event.preventDefault();
-              const { trigger } = selection;
-              (trigger.isConnected && !trigger.disabled ? trigger : document.getElementById("sites-region"))?.focus();
-            }}
-          >
-            <SiteForm organizationId={organizationId} site={selection.site} defaultTimezone={selection.defaultTimezone} onClose={close} />
-          </SiteDialogContent>
-        </Dialog>
+        <UnsavedChangesProvider guard={guard}>
+          <Dialog open onOpenChange={open => { if (!open) guard.run(close); }}>
+            <SiteDialogContent
+              title={selection.site ? "Edit site" : "Add site"}
+              description="Set the site name and local time zone."
+              onCloseAutoFocus={event => {
+                event.preventDefault();
+                const { trigger } = selection;
+                (trigger.isConnected && !trigger.disabled ? trigger : document.getElementById("sites-region"))?.focus();
+              }}
+            >
+              <SiteForm organizationId={organizationId} site={selection.site} defaultTimezone={selection.defaultTimezone} onClose={close} />
+              <DiscardChangesDialog guard={guard} />
+            </SiteDialogContent>
+          </Dialog>
+        </UnsavedChangesProvider>
       )}
     </OpenSiteForm.Provider>
   );
@@ -106,30 +117,64 @@ function SiteForm({ organizationId, site, defaultTimezone, onClose }: {
   onClose: () => void;
 }) {
   const nameId = useId();
-  const timezoneId = useId();
+  const nameErrorId = `${nameId}-error`;
+  const nameRef = useRef<HTMLInputElement | null>(null);
+  const timezoneRef = useRef<HTMLInputElement | null>(null);
   const router = useRouter();
+  const track = useSurroundingUnsavedChanges()?.track;
   const [name, setName] = useState(site?.name ?? "");
   const [timezone, setTimezone] = useState(site?.timezone ?? defaultTimezone);
+  const [errorKey, setErrorKey] = useState(0);
   const [state, submit, pending] = useActionState(saveSiteAction.bind(null, organizationId, site?.id ?? null), INITIAL);
   const needsRefresh = state.status === "error" && state.refresh;
+  const nameError = state.status === "error" && state.field === "name" ? state.message : null;
+  const timezoneError = state.status === "error" && state.field === "timezone" ? state.message : null;
+  const formError = state.status === "error" && !state.field ? state.message : null;
 
   useEffect(() => {
-    if (state.status === "saved") onClose();
-  }, [state.status, onClose]);
+    if (state.status === "saved") {
+      onClose();
+      return;
+    }
+    if (state.status === "error") {
+      if (state.field === "name") nameRef.current?.focus();
+      else if (state.field === "timezone") timezoneRef.current?.focus();
+    }
+  }, [state, onClose]);
 
   return (
-    <form action={submit} className="mt-5 space-y-5">
+    <form action={submit} onSubmit={() => setErrorKey((count) => count + 1)} className="mt-5 space-y-5" noValidate ref={track}>
       <fieldset className="space-y-4" disabled={pending || needsRefresh}>
         <div className="space-y-2">
           <Label htmlFor={nameId}>Site name</Label>
-          <Input className="h-11" id={nameId} maxLength={150} name="name" onChange={(event) => setName(event.target.value)} value={name} required />
+          <Input
+            aria-describedby={nameError ? nameErrorId : undefined}
+            aria-invalid={nameError ? true : undefined}
+            className="h-11 aria-invalid:border-danger-foreground"
+            id={nameId}
+            maxLength={150}
+            name="name"
+            onChange={(event) => setName(event.target.value)}
+            ref={nameRef}
+            required
+            value={name}
+          />
+          {nameError ? (
+            <p key={errorKey} className="text-xs font-medium text-danger-foreground" id={nameErrorId} role="alert">
+              {nameError}
+            </p>
+          ) : null}
         </div>
-        <div className="space-y-2">
-          <Label htmlFor={timezoneId}>Time zone</Label>
-          <Input className="h-11" id={timezoneId} maxLength={50} name="timezone" onChange={(event) => setTimezone(event.target.value)} value={timezone} required />
-        </div>
+        <TimeZoneCombobox
+          value={timezone}
+          onValueChange={setTimezone}
+          disabled={pending || needsRefresh}
+          error={timezoneError}
+          errorKey={errorKey}
+          inputRef={timezoneRef}
+        />
       </fieldset>
-      {state.status === "error" ? <p className="text-sm text-destructive" role="alert">{state.message}</p> : null}
+      {formError ? <p key={errorKey} className="text-sm text-destructive" role="alert">{formError}</p> : null}
       <div className="flex flex-wrap justify-end gap-2">
         <DialogClose asChild>
           <Button className="h-11 px-4" type="button" variant="outline">Cancel</Button>

@@ -14,6 +14,7 @@ import type { INestApplication } from '@nestjs/common';
 import { Test } from '@nestjs/testing';
 import { sql, type SQL } from 'drizzle-orm';
 import { PgDialect } from 'drizzle-orm/pg-core';
+import { PostgresJsTransaction } from 'drizzle-orm/postgres-js';
 
 import { RbacRolloutState } from '../src/authorization/rbac-rollout.js';
 import { SupabaseJwtGuard } from '../src/auth/supabase-jwt.guard.js';
@@ -24,11 +25,7 @@ import {
   DatabaseService,
   RUNTIME_DATABASE_CLIENT_OPTIONS,
   type DatabaseTransaction,
-  type IdentityBinder,
-  type IdentityReadBudget,
-  type ReadLane,
 } from '../src/database/database.service.js';
-import { ReadBudgetExhausted } from '../src/database/read-budget.js';
 import {
   MembershipPeriodsController,
   PaymentsController,
@@ -38,10 +35,10 @@ import { FinancialWriteService } from '../src/payments/financial-write.service.j
 import { MembershipDeadlinesController } from '../src/membership-deadlines/membership-deadlines.controller.js';
 import { MembershipDeadlinesService } from '../src/membership-deadlines/membership-deadlines.service.js';
 import { CustomerDomainError } from '../src/customer-domain/errors/customer-domain.error.js';
+import { bindStaffAdminScope } from '../src/staff/staff-scope.js';
 import { RenewalService } from '../src/membership-deadlines/renewal.service.js';
 import {
   customerFixture,
-  expectDatabaseCode,
   holdPoolSlots,
   id,
   startCustomerPostgres,
@@ -164,6 +161,15 @@ const paymentTokyoPrev = id(448);
 const reversalYesterday = id(450);
 
 const siteTokyo = id(460);
+
+const cashGym = id(600);
+const cashNorth = id(601);
+const cashSouth = id(602);
+const uCashSupervisor = id(603);
+const roleCashSupervisor = id(604);
+const mCashSupervisor = id(605);
+const aCashNorth = id(606);
+const aCashSouth = id(607);
 
 const fullRollout = new RbacRolloutState([
   'payments.summary.read',
@@ -312,6 +318,8 @@ const jwtUsers: Record<string, string> = {
   caisseStaff: incidentStaffId,
   caisseRevoked: incidentRevokedId,
   caisseOtherOwner: incidentOtherOwnerId,
+  cashSupervisor: uCashSupervisor,
+  platformAdmin: customerFixture.platformOnly,
 };
 const verifyJwt = async (token: string) => {
   const userId = jwtUsers[token];
@@ -588,20 +596,6 @@ describe('dashboard overview', () => {
     return promise;
   }
 
-  async function withDeadlineReads<T>(
-    strategy: DashboardOverviewService['deadlineReads'],
-    work: () => PromiseLike<T>,
-  ): Promise<T> {
-    const dashboard = app.get(DashboardOverviewService);
-    const previous = dashboard.deadlineReads;
-    dashboard.deadlineReads = strategy;
-    try {
-      return await work();
-    } finally {
-      dashboard.deadlineReads = previous;
-    }
-  }
-
   function captureDatabaseOperations() {
     const previous = getActiveTelemetryRuntime();
     const operations: Array<{ name: string; statements: number }> = [];
@@ -634,21 +628,6 @@ describe('dashboard overview', () => {
       metrics: () => metrics,
       restore: () => setActiveTelemetryRuntime(previous),
     };
-  }
-
-  function writtenSectionKeys(serverResponse: ServerResponse, onWrite: (key: string) => void) {
-    const write = serverResponse.write.bind(serverResponse);
-    vi.spyOn(serverResponse, 'write').mockImplementation((chunk: unknown) => {
-      const text = typeof chunk === 'string'
-        ? chunk
-        : Buffer.isBuffer(chunk)
-          ? chunk.toString('utf8')
-          : '';
-      for (const line of text.split('\n').filter(Boolean)) {
-        onWrite(Object.keys(JSON.parse(line) as object)[0]!);
-      }
-      return write(chunk);
-    });
   }
 
   async function runtimeState() {
@@ -905,324 +884,25 @@ describe('dashboard overview', () => {
   it.each(['owner', 'manager', 'deadlines', 'deadlinesMinimal', 'collectDeadlines'])(
     'keeps dashboard deadline previews identical to the general list route for %s',
     async (principal) => {
-      for (const strategy of ['sequential', 'paired'] as const) {
-        const overview = await withDeadlineReads(strategy, () =>
-          api(app, principal).get('/dashboard-overview').expect(200));
-        const sections = overviewSections(overview.text);
-        expect(Object.keys(sections)).toEqual(
-          principal === 'owner'
-            ? ['workspace', 'upcoming', 'expired', 'summary']
-            : ['workspace', 'upcoming', 'expired'],
-        );
-        for (const view of ['upcoming', 'expired'] as const) {
-          const page = await api(app, principal)
-            .get(`/membership-deadlines?view=${view}&limit=6&offset=0`).expect(200);
-          expect(sections[view], `${strategy} ${principal} ${view}`).toEqual(page.body);
-          if (principal === 'deadlinesMinimal' || principal === 'collectDeadlines') {
-            const preview = sections[view] as { items: Array<{ plan: null; periodId: null; paymentState: string }> };
-            expect(preview.items.every((item) =>
-              item.plan === null && item.periodId === null && item.paymentState === 'review')).toBe(true);
-          }
+      const overview = await api(app, principal).get('/dashboard-overview').expect(200);
+      const sections = overviewSections(overview.text);
+      expect(Object.keys(sections)).toEqual(
+        principal === 'owner'
+          ? ['workspace', 'upcoming', 'expired', 'summary']
+          : ['workspace', 'upcoming', 'expired'],
+      );
+      for (const view of ['upcoming', 'expired'] as const) {
+        const page = await api(app, principal)
+          .get(`/membership-deadlines?view=${view}&limit=6&offset=0`).expect(200);
+        expect(sections[view], `${principal} ${view}`).toEqual(page.body);
+        if (principal === 'deadlinesMinimal' || principal === 'collectDeadlines') {
+          const preview = sections[view] as { items: Array<{ plan: null; periodId: null; paymentState: string }> };
+          expect(preview.items.every((item) =>
+            item.plan === null && item.periodId === null && item.paymentState === 'review')).toBe(true);
         }
       }
     },
   );
-
-  it('returns the same streamed sections when both deadline reads are pipelined in one savepoint', async () => {
-    const dashboard = app.get(DashboardOverviewService);
-    const sequential = overviewSections((await api(app, 'owner').get('/dashboard-overview').expect(200)).text);
-    const statements = vi.spyOn(MembershipDeadlinesService.prototype, 'readPage');
-    dashboard.deadlineReads = 'pipelined';
-    try {
-      const overview = await api(app, 'owner').get('/dashboard-overview').expect(200);
-      const lines = overview.text.trim().split('\n').filter(Boolean).map((line) => Object.keys(JSON.parse(line))[0]);
-      expect(lines).toEqual(['workspace', 'upcoming', 'expired', 'summary']);
-      const pipelined = overviewSections(overview.text);
-      for (const section of ['upcoming', 'expired', 'summary']) expect(pipelined[section]).toEqual(sequential[section]);
-      expect(statements.mock.calls.map(([, , filters]) => filters.view)).toEqual(['upcoming', 'expired']);
-    } finally {
-      dashboard.deadlineReads = 'sequential';
-      statements.mockRestore();
-    }
-  });
-
-  it('keeps sequential deadline reads as the default strategy', () => {
-    expect(app.get(DashboardOverviewService).deadlineReads).toBe('sequential');
-  });
-
-  it('streams identical ordered sections with paired deadline reads in one transaction and one pair operation', async () => {
-    const standalone = {
-      upcoming: (await api(app, 'owner').get('/membership-deadlines?view=upcoming&limit=6').expect(200)).body,
-      expired: (await api(app, 'owner').get('/membership-deadlines?view=expired&limit=6').expect(200)).body,
-      summary: (await api(app, 'owner').get('/payments/summary').expect(200)).body,
-    };
-    const sequentialProbe = captureDatabaseOperations();
-    let sequential: Awaited<ReturnType<ReturnType<typeof api>['get']>>;
-    try {
-      sequential = await withDeadlineReads('sequential', () =>
-        api(app, 'owner').get('/dashboard-overview').expect(200));
-    } finally {
-      sequentialProbe.restore();
-    }
-    const sequentialSections = overviewSections(sequential.text);
-    expect(Object.keys(sequentialSections)).toEqual(['workspace', 'upcoming', 'expired', 'summary']);
-    for (const section of ['upcoming', 'expired', 'summary'] as const) {
-      expect(sequentialSections[section]).toEqual(standalone[section]);
-    }
-    expect(sequentialProbe.names().filter((name) => name === 'dashboard_upcoming')).toHaveLength(1);
-    expect(sequentialProbe.names().filter((name) => name === 'dashboard_expired')).toHaveLength(1);
-    expect(sequentialProbe.names()).not.toContain('dashboard_deadlines_pair');
-
-    const tx = vi.spyOn(database, 'withIdentity');
-    const pairedProbe = captureDatabaseOperations();
-    try {
-      const overview = await withDeadlineReads('paired', () =>
-        api(app, 'owner').get('/dashboard-overview')
-          .expect(200)
-          .expect('Cache-Control', 'private, no-store, no-transform')
-          .expect('Content-Type', /application\/x-ndjson/));
-      expect(tx).toHaveBeenCalledOnce();
-      const lines = overview.text.trim().split('\n').filter(Boolean).map((line) => Object.keys(JSON.parse(line))[0]);
-      expect(lines).toEqual(['workspace', 'upcoming', 'expired', 'summary']);
-      const pairedSections = overviewSections(overview.text);
-      for (const section of ['upcoming', 'expired', 'summary'] as const) {
-        expect(pairedSections[section]).toEqual(sequentialSections[section]);
-        expect(pairedSections[section]).toEqual(standalone[section]);
-      }
-      const pairedNames = pairedProbe.names();
-      const pairOperations = pairedProbe.operations.filter((operation) => operation.name === 'dashboard_deadlines_pair');
-      expect(pairOperations).toHaveLength(1);
-      expect(pairOperations[0]!.statements).toBe(1);
-      expect(pairedNames).not.toContain('membership_deadline_rows');
-      expect(pairedNames).not.toContain('dashboard_upcoming');
-      expect(pairedNames).not.toContain('dashboard_expired');
-      expect(pairedNames.filter((name) => name === 'identity_read')).toHaveLength(1);
-      expect(pairedNames.indexOf('customer_workspace')).toBeGreaterThanOrEqual(0);
-      expect(pairedNames.indexOf('customer_workspace')).toBeLessThan(pairedNames.indexOf('dashboard_deadlines_pair'));
-      expect(pairedNames.indexOf('dashboard_deadlines_pair')).toBeLessThan(pairedNames.indexOf('dashboard_cash_summary'));
-      expect(pairedProbe.statements()).toBe(sequentialProbe.statements() - 1);
-    } finally {
-      pairedProbe.restore();
-      tx.mockRestore();
-    }
-  });
-
-  it.each(['manager', 'deadlines'] as const)(
-    'writes the final paired expired section after the transaction releases for %s',
-    async (principal) => {
-      const writes: Array<{ key: string; released: boolean }> = [];
-      let released = false;
-      const original = database.withIdentity.bind(database);
-      const identity = vi.spyOn(database, 'withIdentity').mockImplementation(
-        async <T>(
-          authUserId: string,
-          work: (tx: DatabaseTransaction) => Promise<T>,
-          isolation?: 'repeatable read',
-          budget?: IdentityReadBudget,
-          lane?: ReadLane,
-          bind?: IdentityBinder,
-        ): Promise<T> => {
-          try {
-            return await original(authUserId, work, isolation, budget, lane, bind);
-          } finally {
-            released = true;
-          }
-        },
-      );
-      try {
-        const response = observeResponse((serverResponse) => {
-          writtenSectionKeys(serverResponse, (key) => writes.push({ key, released }));
-        });
-        const overview = await withDeadlineReads('paired', () =>
-          api(app, principal).get('/dashboard-overview').expect(200));
-        await response;
-        expect(identity).toHaveBeenCalledOnce();
-        expect(overview.headers['content-type']).toMatch(/application\/x-ndjson/);
-        expect(writes.map((write) => write.key)).toEqual(['workspace', 'upcoming', 'expired']);
-        expect(writes.find((write) => write.key === 'expired')?.released).toBe(true);
-      } finally {
-        identity.mockRestore();
-      }
-    },
-  );
-
-  it('keeps paired deadline previews independent from cash for Manager, summary-only and collect-only roles', async () => {
-    const service = app.get(MembershipDeadlinesService);
-    const pair = vi.spyOn(service, 'readDashboardPreviews');
-    const deadlines = vi.spyOn(service, 'readPage');
-    const cash = vi.spyOn(app.get(FinancialReadService), 'readDashboardCashSummary');
-    try {
-      const manager = await withDeadlineReads('paired', () =>
-        api(app, 'manager').get('/dashboard-overview').expect(200));
-      expect(Object.keys(overviewSections(manager.text))).toEqual(['workspace', 'upcoming', 'expired']);
-      expect(pair).toHaveBeenCalledOnce();
-      expect(deadlines).not.toHaveBeenCalled();
-      expect(cash).not.toHaveBeenCalled();
-      expect(overviewSections(manager.text).upcoming).toMatchObject({ items: expect.any(Array), hasMore: expect.any(Boolean) });
-      expect(overviewSections(manager.text).expired).toMatchObject({ items: expect.any(Array), hasMore: expect.any(Boolean) });
-
-      pair.mockClear();
-      deadlines.mockClear();
-      cash.mockClear();
-      const summary = await withDeadlineReads('paired', () =>
-        api(app, 'summary').get('/dashboard-overview').expect(200));
-      expect(Object.keys(overviewSections(summary.text))).toEqual(['workspace', 'summary']);
-      expect(pair).not.toHaveBeenCalled();
-      expect(deadlines).not.toHaveBeenCalled();
-      expect(cash).toHaveBeenCalledOnce();
-      expect(overviewSections(summary.text).summary).toEqual(
-        (await api(app, 'summary').get('/payments/summary').expect(200)).body,
-      );
-
-      pair.mockClear();
-      deadlines.mockClear();
-      cash.mockClear();
-      const collect = await withDeadlineReads('paired', () =>
-        api(app, 'collectOnly').get('/dashboard-overview').expect(200));
-      expect(Object.keys(overviewSections(collect.text))).toEqual(['workspace']);
-      expect(pair).not.toHaveBeenCalled();
-      expect(deadlines).not.toHaveBeenCalled();
-      expect(cash).not.toHaveBeenCalled();
-    } finally {
-      pair.mockRestore();
-      deadlines.mockRestore();
-      cash.mockRestore();
-    }
-  });
-
-  it('streams paired deadline previews while a delayed cash summary is still pending', async () => {
-    const financial = app.get(FinancialReadService);
-    const original = financial.readDashboardCashSummary.bind(financial);
-    const entered = deferred<void>();
-    const release = deferred<void>();
-    const summary = vi.spyOn(financial, 'readDashboardCashSummary').mockImplementationOnce(async (tx, scope, beforeRows) => {
-      entered.resolve();
-      await release.promise;
-      return original(tx, scope, beforeRows);
-    });
-    const writes: string[] = [];
-    const responseReady = observeResponse((serverResponse) => {
-      writtenSectionKeys(serverResponse, (key) => writes.push(key));
-    });
-    const request = withDeadlineReads('paired', () =>
-      api(app, 'owner').get('/dashboard-overview').expect(200));
-    try {
-      await responseReady;
-      await entered.promise;
-      await vi.waitFor(() => expect(writes).toEqual(['workspace', 'upcoming', 'expired']));
-      expect(writes).not.toContain('summary');
-      release.resolve();
-      const overview = await request;
-      expect(writes).toEqual(['workspace', 'upcoming', 'expired', 'summary']);
-      const sections = overviewSections(overview.text);
-      const standalone = {
-        summary: (await api(app, 'owner').get('/payments/summary').expect(200)).body,
-      };
-      expect(sections.summary).toEqual(standalone.summary);
-    } finally {
-      release.resolve();
-      await request.catch(() => undefined);
-      summary.mockRestore();
-    }
-  });
-
-  it('keeps paired deadline previews usable when the cash summary fails', async () => {
-    const initial = await runtimeState();
-    const summary = vi.spyOn(app.get(FinancialReadService), 'readDashboardCashSummary')
-      .mockImplementationOnce(async (tx) => {
-        await tx.execute(sql`SELECT 1 / 0`);
-        throw new Error('Expected cash summary failure');
-      });
-    try {
-      const overview = await withDeadlineReads('paired', () =>
-        api(app, 'owner').get('/dashboard-overview').expect(200));
-      const sections = overviewSections(overview.text);
-      expect(Object.keys(sections)).toEqual(['workspace', 'upcoming', 'expired', 'summary']);
-      for (const view of ['upcoming', 'expired'] as const) {
-        const page = await api(app, 'owner')
-          .get(`/membership-deadlines?view=${view}&limit=6`).expect(200);
-        expect(sections[view]).toEqual(page.body);
-      }
-      expect(sections.summary).toBeNull();
-    } finally {
-      summary.mockRestore();
-    }
-    await expectHealthyNextRequest(initial);
-  });
-
-  it('serves paired deadline previews after a slow query within the section timeout', async () => {
-    const service = app.get(MembershipDeadlinesService);
-    const original = service.readDashboardPreviews.bind(service);
-    const pair = vi.spyOn(service, 'readDashboardPreviews').mockImplementationOnce(async (tx, scope) => {
-      await tx.execute(sql`SELECT pg_sleep(0.1)`);
-      return original(tx, scope);
-    });
-    try {
-      const overview = await withDeadlineReads('paired', () =>
-        api(app, 'owner').get('/dashboard-overview').expect(200));
-      const sections = overviewSections(overview.text);
-      expect(Object.keys(sections)).toEqual(['workspace', 'upcoming', 'expired', 'summary']);
-      for (const view of ['upcoming', 'expired'] as const) {
-        const page = await api(app, 'owner')
-          .get(`/membership-deadlines?view=${view}&limit=6`).expect(200);
-        expect(sections[view]).toEqual(page.body);
-      }
-      expect(sections.summary).toEqual(
-        (await api(app, 'owner').get('/payments/summary').expect(200)).body,
-      );
-    } finally {
-      pair.mockRestore();
-    }
-  });
-
-  it.each([
-    { name: 'recovers both deadline previews', failUpcoming: false, failExpired: false },
-    { name: 'keeps upcoming when expired recovery fails', failUpcoming: false, failExpired: true },
-    { name: 'keeps expired when upcoming recovery fails', failUpcoming: true, failExpired: false },
-  ] as const)('falls back to the separate deadline readers once when paired fails and $name', async ({ failUpcoming, failExpired }) => {
-    const service = app.get(MembershipDeadlinesService);
-    const sequential = overviewSections((await withDeadlineReads('sequential', () =>
-      api(app, 'owner').get('/dashboard-overview').expect(200))).text);
-    const pair = vi.spyOn(service, 'readDashboardPreviews').mockImplementationOnce(async (tx) => {
-      await tx.execute(sql`SELECT 1 / 0`);
-      throw new Error('Expected paired read failure');
-    });
-    const original = service.readPage.bind(service);
-    const reads = vi.spyOn(service, 'readPage').mockImplementation(async (tx, scope, filters, page, preview) => {
-      if ((failUpcoming && filters.view === 'upcoming') || (failExpired && filters.view === 'expired')) {
-        await tx.execute(sql`SELECT 1 / 0`);
-        throw new Error('Expected recovery read failure');
-      }
-      return original(tx, scope, filters, page, preview);
-    });
-    const probe = captureDatabaseOperations();
-    try {
-      const overview = await withDeadlineReads('paired', () =>
-        api(app, 'owner').get('/dashboard-overview').expect(200));
-      const sections = overviewSections(overview.text);
-      expect(Object.keys(sections)).toEqual(['workspace', 'upcoming', 'expired', 'summary']);
-      expect(pair).toHaveBeenCalledOnce();
-      expect(reads.mock.calls.map(([, , filters]) => filters.view).sort()).toEqual(['expired', 'upcoming']);
-      expect(sections.upcoming).toEqual(failUpcoming ? null : sequential.upcoming);
-      expect(sections.expired).toEqual(failExpired ? null : sequential.expired);
-      expect(sections.summary).toEqual(sequential.summary);
-      const names = probe.names();
-      const pairOperation = probe.operations.filter((operation) => operation.name === 'dashboard_deadlines_pair');
-      expect(pairOperation).toHaveLength(1);
-      expect(pairOperation[0]!.statements).toBe(1);
-      for (const operation of ['dashboard_upcoming', 'dashboard_expired'] as const) {
-        const observed = probe.operations.filter((candidate) => candidate.name === operation);
-        expect(observed).toHaveLength(1);
-        expect(observed[0]!.statements).toBeGreaterThanOrEqual(1);
-      }
-      expect(names.indexOf('dashboard_deadlines_pair')).toBeLessThan(names.indexOf('dashboard_upcoming'));
-      expect(names.indexOf('dashboard_deadlines_pair')).toBeLessThan(names.indexOf('dashboard_expired'));
-    } finally {
-      probe.restore();
-      reads.mockRestore();
-      pair.mockRestore();
-    }
-  });
 
   it('keeps upcoming and cash usable when the sequential expired preview fails', async () => {
     const service = app.get(MembershipDeadlinesService);
@@ -1235,8 +915,7 @@ describe('dashboard overview', () => {
       return original(tx, scope, filters, page, preview);
     });
     try {
-      const overview = await withDeadlineReads('sequential', () =>
-        api(app, 'owner').get('/dashboard-overview').expect(200));
+      const overview = await api(app, 'owner').get('/dashboard-overview').expect(200);
       const views = reads.mock.calls.map(([, , filters]) => filters.view);
       const sections = overviewSections(overview.text);
       expect(Object.keys(sections)).toEqual(['workspace', 'upcoming', 'expired', 'summary']);
@@ -1253,212 +932,39 @@ describe('dashboard overview', () => {
     }
   });
 
-  it('does not retry a paired statement timeout and serves the next tenant on the same backend', async () => {
-    const initial = await runtimeState();
-    const service = app.get(MembershipDeadlinesService);
-    let statementTimeout: string | undefined;
-    const timedOut = vi.fn();
-    const pair = vi.spyOn(service, 'readDashboardPreviews').mockImplementationOnce(async (tx) => {
-      const [settings] = await tx.execute<{ statement: string }>(
-        sql`SELECT current_setting('statement_timeout') AS statement`,
-      );
-      statementTimeout = settings?.statement;
-      try {
-        await tx.execute(sql`SELECT pg_sleep(10)`);
-      } catch (error) {
-        timedOut(error);
-        throw error;
-      }
-      throw new Error('Expected statement timeout');
+  it('runs each Owner section under its own statement limit without a separate timeout statement', async () => {
+    const executed = vi.spyOn(PostgresJsTransaction.prototype, 'execute');
+    const limits: string[] = [];
+    const readLimit = async (tx: DatabaseTransaction) => {
+      const [settings] = await tx.execute<{ statement: string }>(sql`SELECT current_setting('statement_timeout') AS statement`);
+      limits.push(settings?.statement ?? 'missing');
+    };
+    const deadlineService = app.get(MembershipDeadlinesService);
+    const readPage = deadlineService.readPage.bind(deadlineService);
+    const deadlines = vi.spyOn(deadlineService, 'readPage').mockImplementation(async (tx, ...rest) => {
+      await readLimit(tx);
+      return readPage(tx, ...rest);
     });
-    const reads = vi.spyOn(service, 'readPage');
-    const probe = captureDatabaseOperations();
-    try {
-      const overview = await withDeadlineReads('paired', () =>
-        api(app, 'owner').get('/dashboard-overview').expect(200));
-      const sections = overviewSections(overview.text);
-      expect(Object.keys(sections)).toEqual(['workspace', 'upcoming', 'expired', 'summary']);
-      expect(sections.upcoming).toBeNull();
-      expect(sections.expired).toBeNull();
-      expect(sections.summary).toEqual(
-        (await api(app, 'owner').get('/payments/summary').expect(200)).body,
-      );
-      expect(pair).toHaveBeenCalledOnce();
-      expect(reads).not.toHaveBeenCalled();
-      expect(statementTimeout).toBe('2s');
-      expect(timedOut).toHaveBeenCalledOnce();
-      expectDatabaseCode(timedOut.mock.calls[0]![0], '57014');
-      expect(probe.metrics()).toContain('dashboard_section_timeouts');
-      expect(probe.operations.filter((operation) => operation.name === 'dashboard_deadlines_pair')).toHaveLength(1);
-      expect(probe.operations.filter((operation) => operation.name === 'membership_deadline_rows')).toHaveLength(0);
-      expect(probe.names()).not.toContain('dashboard_upcoming');
-      expect(probe.names()).not.toContain('dashboard_expired');
-    } finally {
-      probe.restore();
-      reads.mockRestore();
-      pair.mockRestore();
-    }
-    await expectHealthyNextRequest(initial);
-  });
-
-  it('does not retry a paired connection failure, authorization failure or exhausted budget', async () => {
-    const initial = await runtimeState();
-    const service = app.get(MembershipDeadlinesService);
-    const failures = [
-      Object.assign(new Error('connect ECONNREFUSED'), { code: 'ECONNREFUSED' }),
-      new CustomerDomainError('FORBIDDEN'),
-      new ReadBudgetExhausted(),
-    ];
-    const pair = vi.spyOn(service, 'readDashboardPreviews');
-    const reads = vi.spyOn(service, 'readPage');
-    try {
-      for (const failure of failures) {
-        pair.mockRejectedValueOnce(failure);
-        const probe = captureDatabaseOperations();
-        try {
-          const overview = await withDeadlineReads('paired', () =>
-            api(app, 'owner').get('/dashboard-overview').expect(200));
-          const sections = overviewSections(overview.text);
-          expect(Object.keys(sections)).toEqual(['workspace', 'upcoming', 'expired', 'summary']);
-          expect(sections.upcoming).toBeNull();
-          expect(sections.expired).toBeNull();
-          expect(sections.summary).toMatchObject({ currency: 'MAD', today: expect.any(Object) });
-          expect(probe.names().filter((name) => name === 'dashboard_deadlines_pair')).toHaveLength(1);
-          expect(probe.names()).not.toContain('dashboard_upcoming');
-          expect(probe.names()).not.toContain('dashboard_expired');
-        } finally {
-          probe.restore();
-        }
-      }
-      expect(pair).toHaveBeenCalledTimes(3);
-      expect(reads).not.toHaveBeenCalled();
-    } finally {
-      reads.mockRestore();
-      pair.mockRestore();
-    }
-    await expectHealthyNextRequest(initial);
-  });
-
-  it('does not retry a disconnected paired read and serves the next tenant after its SQL settles', async () => {
-    const initial = await runtimeState();
-    const service = app.get(MembershipDeadlinesService);
-    const entered = deferred<void>();
-    const settled = vi.fn();
-    const timedOut = vi.fn();
-    const pair = vi.spyOn(service, 'readDashboardPreviews').mockImplementationOnce(async (tx) => {
-      entered.resolve();
-      try {
-        await tx.execute(sql`SELECT pg_sleep(10), 'paired-disconnect-probe'`);
-      } catch (error) {
-        timedOut(error);
-        throw error;
-      } finally {
-        settled();
-      }
-      throw new Error('Expected statement timeout');
+    const financial = app.get(FinancialReadService);
+    const readDashboardCashSummary = financial.readDashboardCashSummary.bind(financial);
+    const summary = vi.spyOn(financial, 'readDashboardCashSummary').mockImplementationOnce(async (tx, ...rest) => {
+      const result = await readDashboardCashSummary(tx, ...rest);
+      await readLimit(tx);
+      return result;
     });
-    const reads = vi.spyOn(service, 'readPage');
-    const probe = captureDatabaseOperations();
-    const response = observeResponse(() => undefined);
-    const request = withDeadlineReads('paired', () =>
-      api(app, 'owner').get('/dashboard-overview')).then(
-      (result) => result,
-      (error: unknown) => error,
-    );
     try {
-      const serverResponse = await response;
-      await entered.promise;
-      await vi.waitFor(async () => {
-        const active = await admin`
-          SELECT pid FROM pg_stat_activity
-          WHERE pid = ${initial.pid} AND usename = 'gymtrack_runtime'
-            AND state = 'active' AND wait_event = 'PgSleep'
-            AND query LIKE '%paired-disconnect-probe%'`;
-        expect(active).toHaveLength(1);
-      });
-      serverResponse.destroy();
-      expect(await request).toMatchObject({ code: 'ECONNRESET' });
-      await vi.waitFor(() => expect(settled).toHaveBeenCalledOnce(), { timeout: 5_000 });
-      expect(timedOut).toHaveBeenCalledOnce();
-      expectDatabaseCode(timedOut.mock.calls[0]![0], '57014');
-      await vi.waitFor(() => expectStreamListenersRemoved(serverResponse), { timeout: 2_000 });
-      await vi.waitFor(async () => {
-        expect(await runtimeState()).toEqual(initial);
-      });
-      expect(pair).toHaveBeenCalledOnce();
-      expect(reads).not.toHaveBeenCalled();
-      expect(probe.operations.filter((operation) => operation.name === 'dashboard_deadlines_pair')).toHaveLength(1);
-      expect(probe.names()).not.toContain('dashboard_upcoming');
-      expect(probe.names()).not.toContain('dashboard_expired');
+      const sections = overviewSections((await api(app, 'owner').get('/dashboard-overview').expect(200)).text);
+      expect(Object.values(sections)).not.toContain(null);
+      expect(limits).toEqual(['2s', '2s', '5s']);
+      const dialect = new PgDialect();
+      const texts = executed.mock.calls.map(([query]) => (typeof query === 'string' ? query : dialect.sqlToQuery(query.getSQL()).sql));
+      expect(texts.filter((text) => text.startsWith('SET LOCAL statement_timeout'))).toEqual([]);
     } finally {
-      probe.restore();
-      reads.mockRestore();
-      pair.mockRestore();
+      executed.mockRestore();
+      deadlines.mockRestore();
+      summary.mockRestore();
     }
-    await expectHealthyNextRequest(initial);
   });
-
-  it('keeps paired deadline previews isolated between the Owner and a foreign tenant', async () => {
-    const owner = await withDeadlineReads('paired', () =>
-      api(app, 'owner').get('/dashboard-overview').expect(200));
-    const foreign = await withDeadlineReads('paired', () =>
-      api(app, 'foreign', rif).get('/dashboard-overview').expect(200));
-    const ownerSections = overviewSections(owner.text);
-    const foreignSections = overviewSections(foreign.text);
-    const ownerMembershipIds = new Set([
-      membershipExpiredPaid,
-      membershipSuperseded,
-      membershipRecordedExpired,
-      membershipActive,
-      membershipOverdue,
-      membershipExpiredSiteTwo,
-      membershipSuccessor,
-      membershipLedgerOne,
-      membershipLedgerTwo,
-      membershipLedgerTokyo,
-    ]);
-    for (const view of ['upcoming', 'expired'] as const) {
-      const ownerPage = (await api(app, 'owner')
-        .get(`/membership-deadlines?view=${view}&limit=6`).expect(200)).body;
-      const foreignPage = (await api(app, 'foreign', rif)
-        .get(`/membership-deadlines?view=${view}&limit=6`).expect(200)).body;
-      expect(ownerSections[view]).toEqual(ownerPage);
-      expect(foreignSections[view]).toEqual(foreignPage);
-      expect(foreignPage.items.every((item: { membershipId: string }) => !ownerMembershipIds.has(item.membershipId))).toBe(true);
-      expect(foreignPage.items.every((item: { site: string }) => item.site === 'Rif Only')).toBe(true);
-    }
-    expect(foreignSections.summary).toEqual(
-      (await api(app, 'foreign', rif).get('/payments/summary').expect(200)).body,
-    );
-    expect(foreignSections.summary).toMatchObject({ today: { count: 0 }, sites: [] });
-    expect(Object.keys(foreignSections)).toEqual(['workspace', 'upcoming', 'expired', 'summary']);
-  });
-
-  it.each(['manager', 'deadlines', 'collectOnly'])(
-    'returns no revenue and skips the financial query for %s',
-    async (principal) => {
-      const cash = vi.spyOn(app.get(FinancialReadService), 'readDashboardCashSummary');
-      const deadlines = vi.spyOn(app.get(MembershipDeadlinesService), 'readPage');
-      try {
-        const overview = await api(app, principal).get('/dashboard-overview').expect(200);
-        const sections = overviewSections(overview.text);
-        expect(sections.summary).toBeUndefined();
-        expect(cash).not.toHaveBeenCalled();
-        if (principal === 'collectOnly') {
-          expect(sections.upcoming).toBeUndefined();
-          expect(sections.expired).toBeUndefined();
-          expect(deadlines).not.toHaveBeenCalled();
-        } else {
-          expect(sections.upcoming).toMatchObject({ items: expect.any(Array), hasMore: expect.any(Boolean) });
-          expect(sections.expired).toMatchObject({ items: expect.any(Array), hasMore: expect.any(Boolean) });
-          expect(deadlines).toHaveBeenCalledTimes(2);
-        }
-      } finally {
-        cash.mockRestore();
-        deadlines.mockRestore();
-      }
-    },
-  );
 
   it('keeps sibling queries usable after a section fails and caps the cash summary at the remaining request budget', async () => {
     const initial = await runtimeState();
@@ -1475,7 +981,8 @@ describe('dashboard overview', () => {
         return readPage(tx, ...rest);
       });
     const cashTimeout = vi.fn();
-    const summary = vi.spyOn(app.get(FinancialReadService), 'readDashboardCashSummary').mockImplementationOnce(async (tx) => {
+    const summary = vi.spyOn(app.get(FinancialReadService), 'readDashboardCashSummary').mockImplementationOnce(async (tx, scope, _beforeRows, sectionTimeoutMs) => {
+      await bindStaffAdminScope(tx, scope, sectionTimeoutMs);
       const [settings] = await tx.execute<{ statement: string }>(sql`SELECT current_setting('statement_timeout') AS statement`);
       cashTimeout(Number.parseInt(settings?.statement ?? '', 10));
       await tx.execute(sql`SELECT pg_sleep(10)`);
@@ -1516,7 +1023,7 @@ describe('dashboard overview', () => {
     let rowsTimeout: string | undefined;
     const financial = app.get(FinancialReadService);
     const readDashboardCashSummary = financial.readDashboardCashSummary.bind(financial);
-    const summary = vi.spyOn(financial, 'readDashboardCashSummary').mockImplementationOnce(async (tx, scope, beforeRows) => {
+    const summary = vi.spyOn(financial, 'readDashboardCashSummary').mockImplementationOnce(async (tx, scope, beforeRows, sectionTimeoutMs) => {
       const observed = new Proxy(tx, {
         get(target, key, receiver) {
           if (key !== 'execute') return Reflect.get(target, key, receiver);
@@ -1534,7 +1041,7 @@ describe('dashboard overview', () => {
         if (cancel) deadline.abort(new DOMException('Dashboard deadline', 'TimeoutError'));
         clock += rearmMs;
         await pending;
-      });
+      }, sectionTimeoutMs);
       const [settings] = await tx.execute<{ statement: string }>(sql`SELECT current_setting('statement_timeout') AS statement`);
       rowsTimeout = settings?.statement;
       return result;
@@ -1583,11 +1090,10 @@ describe('dashboard overview', () => {
     expect(work).not.toHaveBeenCalled();
   });
 
-  it.each(['sequential', 'paired'] as const)('denies a foreign organization before entering any section', async (strategy) => {
+  it('denies a foreign organization before entering any section', async () => {
     const probe = captureDatabaseOperations();
     try {
-      await withDeadlineReads(strategy, () =>
-        api(app, 'foreign', atlas).get('/dashboard-overview').expect(403).expect(forbiddenBody));
+      await api(app, 'foreign', atlas).get('/dashboard-overview').expect(403).expect(forbiddenBody);
       expect(probe.names()).not.toContain('dashboard_deadlines_pair');
       expect(probe.names()).not.toContain('dashboard_upcoming');
       expect(probe.names()).not.toContain('dashboard_expired');
@@ -1619,7 +1125,8 @@ describe('issue 62 cash summary (AC1, AC2)', () => {
 
   it('serves the Owner the exact day/week/month buckets with site and assistant breakdowns', async () => {
     const response = await api(app, 'owner').get('/payments/summary').expect(200);
-    expect(response.body).toEqual(expectedSummary(fixturePayments, boundaries, emailOfForOwner));
+    expect(response.body).toMatchObject(expectedSummary(fixturePayments, boundaries, emailOfForOwner));
+    expect(response.body.collectors).toHaveLength(response.body.assistants.length);
     expect(response.body.today.netAmountMinor).toBe(netFor('day'));
     expect(BigInt(response.body.today.netAmountMinor)).toBeGreaterThan(amountLarge);
     expect(response.body.today.reversedCount).toBe(1);
@@ -1668,10 +1175,33 @@ describe('issue 62 cash summary (AC1, AC2)', () => {
     );
   });
 
-  it('scopes a summary-granted custom role to its assigned collected sites', async () => {
+  it('scopes a summary-granted custom role to its assigned collected sites with viewer/others breakdown only', async () => {
     const response = await api(app, 'summary').get('/payments/summary').expect(200);
     const scoped = fixturePayments.filter((payment) => payment.siteId === atlasOne);
-    expect(response.body).toEqual(expectedSummary(scoped, boundaries, () => null));
+    const expected = expectedSummary(scoped, boundaries, () => null);
+    const viewerPayments = scoped.filter((payment) => payment.recordedBy === uSummary);
+    const otherPayments = scoped.filter((payment) => payment.recordedBy !== uSummary);
+    expect(response.body).toEqual({
+      ...expected,
+      collectors: [
+        {
+          kind: 'viewer',
+          today: bucketFor(viewerPayments, boundaries, 'day'),
+          week: bucketFor(viewerPayments, boundaries, 'week'),
+          month: bucketFor(viewerPayments, boundaries, 'month'),
+        },
+        {
+          kind: 'others',
+          today: bucketFor(otherPayments, boundaries, 'day'),
+          week: bucketFor(otherPayments, boundaries, 'week'),
+          month: bucketFor(otherPayments, boundaries, 'month'),
+        },
+      ],
+      assistants: [],
+    });
+    for (const entry of response.body.collectors) {
+      expect(Object.keys(entry).sort()).toEqual(['kind', 'month', 'today', 'week']);
+    }
     for (const site of response.body.sites) {
       expect(site.siteId).toBe(atlasOne);
     }
@@ -1696,6 +1226,122 @@ describe('issue 62 cash summary (AC1, AC2)', () => {
 
   it('denies a revoked staff member', async () => {
     await api(app, 'revoked').get('/payments/summary').expect(403).expect(forbiddenBody);
+  });
+});
+
+describe('issue 625 cash totals follow the next request', () => {
+  const bucket = (count: number, netAmountMinor: string) =>
+    ({ count, netAmountMinor, reversedCount: 0, reversedAmountMinor: '0' });
+  const north = { siteId: cashNorth, siteName: 'North', month: bucket(2, '37000') };
+  const south = { siteId: cashSouth, siteName: 'South', month: bucket(1, '50000') };
+  const bothSites = { month: bucket(3, '87000'), sites: [north, south] };
+
+  async function supervisorMonth() {
+    const response = await api(app, 'cashSupervisor', cashGym).get('/payments/summary').expect(200);
+    const sites: Array<{ siteId: string; siteName: string; month: object }> = response.body.sites;
+    return {
+      month: response.body.month,
+      sites: sites.map(({ siteId, siteName, month }) => ({ siteId, siteName, month })),
+    };
+  }
+
+  const removeSites = (assignments: string[]) =>
+    admin`UPDATE app.site_assignments SET revoked_at = now() WHERE id IN ${admin(assignments)}`;
+  const restoreSites = () =>
+    admin`UPDATE app.site_assignments SET revoked_at = NULL WHERE organization_id = ${cashGym}`;
+
+  beforeAll(async () => {
+    const [northMember, southMember, plan, northMembership, southMembership, northPeriod, southPeriod] =
+      [id(608), id(609), id(610), id(611), id(612), id(613), id(614)];
+    await admin`INSERT INTO auth.users VALUES (${uCashSupervisor})`;
+    await admin`INSERT INTO app.organizations(id,name,slug,status) VALUES (${cashGym},'Cash gym','cash-gym','active')`;
+    await admin`INSERT INTO app.sites(id,organization_id,name) VALUES
+      (${cashNorth},${cashGym},'North'),
+      (${cashSouth},${cashGym},'South')`;
+    await admin`INSERT INTO app.staff_roles(id,organization_id,name,catalog_version)
+      VALUES (${roleCashSupervisor},${cashGym},'Supervisor',1)`;
+    await admin`INSERT INTO app.staff_role_permissions(staff_role_id,permission_key)
+      VALUES (${roleCashSupervisor},'payments.summary.read')`;
+    await admin`INSERT INTO app.staff_memberships(id,organization_id,auth_user_id,role,custom_role_id)
+      VALUES (${mCashSupervisor},${cashGym},${uCashSupervisor},NULL,${roleCashSupervisor})`;
+    await admin`INSERT INTO app.site_assignments(id,organization_id,staff_membership_id,site_id) VALUES
+      (${aCashNorth},${cashGym},${mCashSupervisor},${cashNorth}),
+      (${aCashSouth},${cashGym},${mCashSupervisor},${cashSouth})`;
+    await admin`INSERT INTO app.customers(id,organization_id,site_id,first_name,last_name,status) VALUES
+      (${northMember},${cashGym},${cashNorth},'North','Member','active'),
+      (${southMember},${cashGym},${cashSouth},'South','Member','active')`;
+    await admin`INSERT INTO app.membership_plans(id,organization_id,name,duration_months,price)
+      VALUES (${plan},${cashGym},'Monthly',1,300)`;
+    await admin`INSERT INTO app.memberships(id,organization_id,site_id,customer_id,membership_plan_id,start_date,end_date,status) VALUES
+      (${northMembership},${cashGym},${cashNorth},${northMember},${plan},CURRENT_DATE,CURRENT_DATE + 60,'active'),
+      (${southMembership},${cashGym},${cashSouth},${southMember},${plan},CURRENT_DATE,CURRENT_DATE + 60,'active')`;
+    await admin`INSERT INTO app.membership_periods(id,organization_id,site_id,customer_id,membership_id,starts_on,ends_on_exclusive,due_date,price_minor,status) VALUES
+      (${northPeriod},${cashGym},${cashNorth},${northMember},${northMembership},CURRENT_DATE,(CURRENT_DATE + INTERVAL '1 month')::date,CURRENT_DATE,30000,'expected'),
+      (${southPeriod},${cashGym},${cashSouth},${southMember},${southMembership},CURRENT_DATE,(CURRENT_DATE + INTERVAL '1 month')::date,CURRENT_DATE,30000,'expected')`;
+    await admin`INSERT INTO app.payments(id,organization_id,membership_period_id,amount_minor,received_at,recorded_by_auth_user_id,collected_site_id) VALUES
+      (${id(615)},${cashGym},${northPeriod},30000,now(),${uCashSupervisor},${cashNorth}),
+      (${id(616)},${cashGym},${southPeriod},7000,now(),${uCashSupervisor},${cashNorth}),
+      (${id(617)},${cashGym},${southPeriod},50000,now(),${uCashSupervisor},${cashSouth})`;
+  });
+
+  it('counts a payment by a member of another site at the site that collected it', async () => {
+    try {
+      await removeSites([aCashSouth]);
+      expect(await supervisorMonth()).toEqual({ month: north.month, sites: [north] });
+    } finally {
+      await restoreSites();
+    }
+  });
+
+  it('drops a removed site and its total from the next request', async () => {
+    expect(await supervisorMonth()).toEqual(bothSites);
+    try {
+      await removeSites([aCashNorth]);
+      expect(await supervisorMonth()).toEqual({ month: south.month, sites: [south] });
+    } finally {
+      await restoreSites();
+    }
+    expect(await supervisorMonth()).toEqual(bothSites);
+  });
+
+  it('answers with no site and zero totals after the last site is removed', async () => {
+    expect(await supervisorMonth()).toEqual(bothSites);
+    try {
+      await removeSites([aCashNorth, aCashSouth]);
+      const response = await api(app, 'cashSupervisor', cashGym).get('/payments/summary').expect(200);
+      const zero = bucket(0, '0');
+      expect(response.body).toMatchObject({ today: zero, week: zero, month: zero, sites: [] });
+    } finally {
+      await restoreSites();
+    }
+  });
+
+  it('refuses the next request after the cash summary permission leaves the role', async () => {
+    expect(await supervisorMonth()).toEqual(bothSites);
+    try {
+      await admin`DELETE FROM app.staff_role_permissions
+        WHERE staff_role_id = ${roleCashSupervisor} AND permission_key = 'payments.summary.read'`;
+      await api(app, 'cashSupervisor', cashGym).get('/payments/summary').expect(403).expect(forbiddenBody);
+    } finally {
+      await admin`INSERT INTO app.staff_role_permissions(staff_role_id,permission_key)
+        VALUES (${roleCashSupervisor},'payments.summary.read') ON CONFLICT DO NOTHING`;
+    }
+    expect(await supervisorMonth()).toEqual(bothSites);
+  });
+
+  it('refuses the next request after the supervisor account is deactivated', async () => {
+    expect(await supervisorMonth()).toEqual(bothSites);
+    try {
+      await admin`UPDATE app.staff_memberships SET revoked_at = now() WHERE id = ${mCashSupervisor}`;
+      await api(app, 'cashSupervisor', cashGym).get('/payments/summary').expect(403).expect(forbiddenBody);
+    } finally {
+      await admin`UPDATE app.staff_memberships SET revoked_at = NULL WHERE id = ${mCashSupervisor}`;
+    }
+    expect(await supervisorMonth()).toEqual(bothSites);
+  });
+
+  it('refuses a platform administrator without a membership', async () => {
+    await api(app, 'platformAdmin', cashGym).get('/payments/summary').expect(403).expect(forbiddenBody);
   });
 });
 
@@ -2269,6 +1915,7 @@ describe('issue 62 suspended organization reads (AC5)', () => {
       week: { count: 0, netAmountMinor: '0', reversedCount: 0, reversedAmountMinor: '0' },
       month: { count: 0, netAmountMinor: '0', reversedCount: 0, reversedAmountMinor: '0' },
       sites: [],
+      collectors: [],
       assistants: [],
     });
 

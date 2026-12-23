@@ -96,12 +96,6 @@ export function createPayment(value: unknown) {
 }
 export type CreatePayment = ReturnType<typeof createPayment>;
 
-function reversePayment(value: unknown) {
-  const body = bodyRecord(value, ['reason']);
-  required(body, ['reason']);
-  return { reason: trimmedText(body.reason, 500) };
-}
-
 const financialQueryKeys = [
   'limit',
   'offset',

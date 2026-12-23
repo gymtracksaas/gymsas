@@ -184,10 +184,18 @@ test('timeout terminates an owned descendant on Linux', { skip: process.platform
   assert.ok(existsSync(marker));
   const pid = Number(readFileSync(marker, 'utf8'));
   const proc = `/proc/${pid}/stat`;
+  const running = () => {
+    try {
+      return !/\) Z /.test(readFileSync(proc, 'utf8'));
+    } catch (error) {
+      if (error.code === 'ENOENT' || error.code === 'ESRCH') return false;
+      throw error;
+    }
+  };
   const deadline = Date.now() + 2000;
   // quarantine: #109 existing real-time sleep in test
-  while (existsSync(proc) && !/\) Z /.test(readFileSync(proc, 'utf8')) && Date.now() < deadline) await new Promise(done => setTimeout(done, 20));
-  if (existsSync(proc)) assert.match(readFileSync(proc, 'utf8'), /\) Z /);
+  while (running() && Date.now() < deadline) await new Promise(done => setTimeout(done, 20));
+  assert.equal(running(), false);
 });
 
 test('dependency preflight blocks missing dependencies even inside a pnpm script', async t => {
@@ -292,7 +300,7 @@ test('coupled manifest, CI config and theme changes auto-select their guard test
   f.git('-c', 'user.name=Fixture', '-c', 'user.email=fixture@example.invalid', 'commit', '--quiet', '-m', 'guards');
   const base = f.git('rev-parse', 'HEAD');
   f.put('pnpm-lock.yaml', 'lockfileVersion: 9\n');
-  f.put('.github/workflows/ci.yml', 'version: 2.1\n');
+  f.put('.github/workflows/browser-tests.yml', 'version: 2.1\n');
   f.put('apps/web/src/app/globals.css', ':root {}\n');
   const autoPlan = makePlan(f.root, options(base));
   assert.deepEqual(autoPlan.files, [
@@ -681,4 +689,41 @@ test('working-tree test additions enter the Keep Bar advisory and focused lint p
       assert.equal(plan.decisions.find(decision => decision.commands.includes(`pnpm ${command}`)).status, flags.length ? 'RUN' : 'SEPARATE');
     }
   }
+});
+
+test('smart quick defers expensive acceptance and final restores discovery alongside explicit tests', t => {
+  const f = fixture(t);
+  const unit = 'apps/web/src/card.test.mjs';
+  const extra = 'scripts/dev/extra.test.mjs';
+  f.put(extra);
+  f.git('add', '.');
+  f.git('-c', 'user.name=Fixture', '-c', 'user.email=fixture@example.invalid', 'commit', '-qm', 'extra');
+  const base = f.git('rev-parse', 'HEAD');
+  const heavy = ['apps/api/test/a.integration.test.ts', 'tests/e2e/a.spec.ts', 'apps/web/test-support/server-boundary.test.mjs'];
+  for (const path of [unit, ...heavy, 'package.json']) f.put(path);
+  const quick = makePlan(f.root, { ...options(base), smart: true, quick: true });
+  assert.throws(() => makePlan(f.root, { base, smart: true, test: [], name: 'one' }), /cannot narrow/);
+  assert.throws(() => makePlan(f.root, { base, smart: true, quick: true, test: heavy }), /explicit database/);
+  assert.deepEqual(quick.files, [unit]);
+  assert.deepEqual(quick.decisions.filter(d => d.status === 'RUN').map(d => d.scope), ['tests']);
+  assert.deepEqual(quick.decisions.filter(d => d.status === 'DEFER').flatMap(d => d.commands).filter(c => heavy.includes(c)).sort(), heavy.sort());
+  const final = makePlan(f.root, { base, smart: true, test: [extra] });
+  for (const path of [unit, extra, ...heavy]) assert.ok(final.files.includes(path));
+  const commands = final.decisions.filter(d => d.status === 'RUN').flatMap(d => d.commands);
+  assert.ok(commands.includes('pnpm lint:web'));
+  assert.ok(!commands.includes('pnpm lint:standards'));
+  assert.ok(commands.includes('pnpm lint:tests'));
+  assert.ok(commands.includes('pnpm typecheck:api'));
+});
+
+test('smart final flags missing app tests even when unrelated checks run', t => {
+  const f = fixture(t);
+  f.put('apps/api/src/handler.ts');
+  f.put('apps/web/src/card.tsx');
+  f.put('apps/web/src/card.test.mjs');
+  f.put('scripts/dev/checks.test.mjs');
+  const plan = () => makePlan(f.root, { ...options(f.base), smart: true });
+  assert.deepEqual(plan().missingScopes, ['api']);
+  f.put('apps/api/test/handler.e2e-spec.ts');
+  assert.deepEqual(plan().missingScopes, []);
 });
