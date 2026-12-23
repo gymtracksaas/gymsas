@@ -1,7 +1,7 @@
 import type { INestApplication } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { Test } from '@nestjs/testing';
-import { beforeAll, afterAll, describe, expect, it } from 'vitest';
+import { beforeAll, afterAll, describe, expect, it, vi } from 'vitest';
 
 import { RbacRolloutState } from '../src/authorization/rbac-rollout.js';
 import { SupabaseJwtGuard } from '../src/auth/supabase-jwt.guard.js';
@@ -1050,6 +1050,70 @@ describe('AC5 conflicts, denials and clean rollbacks', () => {
       .get(`/membership-deadlines/${denialAgreement}/renewal`)
       .expect(403);
     expect(await businessRowCounts(orgA)).toEqual(before);
+  });
+});
+
+describe('registration default start date', () => {
+  it('starts a Casablanca membership on the current day at 23:30, not the next one', async () => {
+    await harness.admin`UPDATE app.sites SET timezone = 'Africa/Casablanca' WHERE id = ${siteOne}`;
+    vi.useFakeTimers({ toFake: ['Date'] });
+    vi.setSystemTime('2026-12-31T23:30:00.000Z');
+    try {
+      const result = await api('owner')
+        .post('/members/register-and-collect')
+        .set('Idempotency-Key', 'clock-register-free-00000001')
+        .send({ siteId: siteOne, firstName: 'Minuit', lastName: 'Membre', planId: freePlan })
+        .expect(201);
+      expect(result.body.membership.startDate).toBe('2026-12-31');
+    } finally {
+      vi.useRealTimers();
+      await harness.admin`UPDATE app.sites SET timezone = 'America/Sao_Paulo' WHERE id = ${siteOne}`;
+    }
+  });
+});
+
+describe('deadline lateness at the site local midnight', () => {
+  it('lists an amount as late only once its due date has ended, in the list and in the CSV export', async () => {
+    const [site, customer, membership, period] = [id(9600), id(9601), id(9602), id(9603)];
+    const [{ minutes }] = await harness.admin<{ minutes: number }[]>`
+      SELECT (extract(hour FROM now() AT TIME ZONE 'UTC') * 60
+        + extract(minute FROM now() AT TIME ZONE 'UTC'))::int AS minutes`;
+    const zone = (offset: number) => `TST${offset < 0 ? '+' : '-'}${[Math.floor(Math.abs(offset) / 60), Math.abs(offset) % 60]
+      .map((part) => String(part).padStart(2, '0')).join(':')}`;
+    const beforeOffset = ((1435 - minutes + 720) % 1440) - 720;
+    const beforeMidnight = zone(beforeOffset);
+    const afterMidnight = zone(beforeOffset + 10);
+    const localClock = async (timezone: string) => (await harness.admin<{ day: string; time: string }[]>`
+      SELECT (now() AT TIME ZONE ${timezone})::date::text AS day,
+        to_char(now() AT TIME ZONE ${timezone}, 'HH24:MI') AS time`)[0];
+    const dueClock = await localClock(beforeMidnight);
+    expect(dueClock.time).toMatch(/^23:5/);
+    expect((await localClock(afterMidnight)).time).toMatch(/^00:0/);
+
+    await harness.admin`INSERT INTO app.sites(id, organization_id, name, timezone)
+      VALUES (${site}, ${orgA}, 'Minuit', ${beforeMidnight})`;
+    await harness.admin`INSERT INTO app.customers(id, organization_id, site_id, first_name, last_name, status)
+      VALUES (${customer}, ${orgA}, ${site}, 'Minuit', 'Echeance', 'active')`;
+    await harness.admin`INSERT INTO app.memberships(id, organization_id, site_id, customer_id, membership_plan_id, start_date, end_date)
+      VALUES (${membership}, ${orgA}, ${site}, ${customer}, ${paidPlan}, ${dueClock.day}::date,
+        (${dueClock.day}::date + interval '1 month' - interval '1 day')::date)`;
+    await harness.admin`INSERT INTO app.membership_periods(id, organization_id, site_id, customer_id, membership_id,
+        starts_on, ends_on_exclusive, due_date, price_minor)
+      VALUES (${period}, ${orgA}, ${site}, ${customer}, ${membership}, ${dueClock.day}::date,
+        (${dueClock.day}::date + interval '1 month')::date, ${dueClock.day}::date, 25000)`;
+    const overdue = () => api('owner').get(`/membership-deadlines?view=overdue&siteId=${site}`).expect(200);
+    const exported = () => api('owner').get(`/membership-deadlines/export?view=overdue&siteId=${site}`).expect(200);
+
+    expect((await overdue()).body.items).toEqual([]);
+    expect((await exported()).text).not.toContain('Minuit Echeance');
+
+    await harness.admin`UPDATE app.sites SET timezone = ${afterMidnight} WHERE id = ${site}`;
+    expect((await overdue()).body.items).toEqual([
+      expect.objectContaining({ periodId: period, date: dueClock.day, paymentState: 'overdue' }),
+    ]);
+    const csv = (await exported()).text;
+    expect(csv).toContain('"Minuit Echeance"');
+    expect(csv).toContain(`"${dueClock.day}";"En retard"`);
   });
 });
 

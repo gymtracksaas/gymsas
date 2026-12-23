@@ -8,6 +8,7 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { TimeZoneCombobox } from "@/components/time-zone-combobox";
+import { DiscardChangesDialog, UnsavedChangesProvider, useSurroundingUnsavedChanges, useUnsavedChanges } from "@/components/unsaved-changes";
 import { saveSiteAction } from "./actions";
 import { SITE_LIMIT_MESSAGE, type Site, type SiteFormState } from "./contracts";
 
@@ -64,23 +65,27 @@ const OpenSiteForm = createContext<((selection: SiteSelection) => void) | null>(
 export function SiteFormController({ organizationId, children }: { organizationId: string; children: ReactNode }) {
   const [selection, setSelection] = useState<SiteSelection | null>(null);
   const close = useCallback(() => setSelection(null), []);
+  const guard = useUnsavedChanges();
   return (
     <OpenSiteForm.Provider value={setSelection}>
       {children}
       {selection && (
-        <Dialog open onOpenChange={open => { if (!open) close(); }}>
-          <SiteDialogContent
-            title={selection.site ? "Edit site" : "Add site"}
-            description="Set the site name and local time zone."
-            onCloseAutoFocus={event => {
-              event.preventDefault();
-              const { trigger } = selection;
-              (trigger.isConnected && !trigger.disabled ? trigger : document.getElementById("sites-region"))?.focus();
-            }}
-          >
-            <SiteForm organizationId={organizationId} site={selection.site} defaultTimezone={selection.defaultTimezone} onClose={close} />
-          </SiteDialogContent>
-        </Dialog>
+        <UnsavedChangesProvider guard={guard}>
+          <Dialog open onOpenChange={open => { if (!open) guard.run(close); }}>
+            <SiteDialogContent
+              title={selection.site ? "Edit site" : "Add site"}
+              description="Set the site name and local time zone."
+              onCloseAutoFocus={event => {
+                event.preventDefault();
+                const { trigger } = selection;
+                (trigger.isConnected && !trigger.disabled ? trigger : document.getElementById("sites-region"))?.focus();
+              }}
+            >
+              <SiteForm organizationId={organizationId} site={selection.site} defaultTimezone={selection.defaultTimezone} onClose={close} />
+              <DiscardChangesDialog guard={guard} />
+            </SiteDialogContent>
+          </Dialog>
+        </UnsavedChangesProvider>
       )}
     </OpenSiteForm.Provider>
   );
@@ -116,6 +121,7 @@ function SiteForm({ organizationId, site, defaultTimezone, onClose }: {
   const nameRef = useRef<HTMLInputElement | null>(null);
   const timezoneRef = useRef<HTMLInputElement | null>(null);
   const router = useRouter();
+  const track = useSurroundingUnsavedChanges()?.track;
   const [name, setName] = useState(site?.name ?? "");
   const [timezone, setTimezone] = useState(site?.timezone ?? defaultTimezone);
   const [errorKey, setErrorKey] = useState(0);
@@ -137,7 +143,7 @@ function SiteForm({ organizationId, site, defaultTimezone, onClose }: {
   }, [state, onClose]);
 
   return (
-    <form action={submit} onSubmit={() => setErrorKey((count) => count + 1)} className="mt-5 space-y-5" noValidate>
+    <form action={submit} onSubmit={() => setErrorKey((count) => count + 1)} className="mt-5 space-y-5" noValidate ref={track}>
       <fieldset className="space-y-4" disabled={pending || needsRefresh}>
         <div className="space-y-2">
           <Label htmlFor={nameId}>Site name</Label>

@@ -63,6 +63,14 @@ const MALFORMED_RESPONSE_STATUS = 502;
 /** The only path the public (identity-free) transport may call. */
 export const PUBLIC_DEMO_REQUEST_PATH = "/demo-requests";
 export const PUBLIC_INVITATION_ACCOUNT_PATH = "/staff-invitations/account-eligibility";
+export const PUBLIC_PASSWORD_RECOVERY_PATH = "/password-recovery";
+export const PUBLIC_PASSWORD_RECOVERY_COMPLETE_PATH = "/password-recovery/complete";
+const PUBLIC_PATHS: ReadonlySet<string> = new Set([
+  PUBLIC_DEMO_REQUEST_PATH,
+  PUBLIC_INVITATION_ACCOUNT_PATH,
+  PUBLIC_PASSWORD_RECOVERY_PATH,
+  PUBLIC_PASSWORD_RECOVERY_COMPLETE_PATH,
+]);
 
 export type GymtrackApiFailureKind =
   /** No verified Supabase session, or the API answered 401. */
@@ -545,7 +553,7 @@ export async function requestGymtrackPublicApi(
   path: string,
   init: PublicGymtrackApiRequestInit,
 ): Promise<PublicGymtrackApiResult> {
-  if (path !== PUBLIC_DEMO_REQUEST_PATH && path !== PUBLIC_INVITATION_ACCOUNT_PATH) {
+  if (!PUBLIC_PATHS.has(path)) {
     throw new GymtrackApiError("validation", "Unsupported public API path.", {
       status: 400,
       code: "UNSUPPORTED_PUBLIC_PATH",

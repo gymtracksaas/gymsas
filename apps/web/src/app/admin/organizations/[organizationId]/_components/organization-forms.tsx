@@ -3,10 +3,9 @@
 import { useActionState, useState } from "react";
 
 import { Button } from "@/components/ui/button";
-import { TimeZoneCombobox } from "@/components/time-zone-combobox";
 import { setOrganizationLifecycleAction, updateOrganizationAction } from "../../../actions";
 import { initialAdminActionState } from "../../../action-state";
-import { ActionError, buttonClass, ConfirmationPrompt, dangerButtonClass, inputClass, labelClass, useDestructiveConfirmation } from "./form-controls";
+import { ActionError, buttonClass, ConfirmationPrompt, dangerButtonClass, inputClass, labelClass, AdminTimeZoneField, submitKeepingEntries, useDestructiveConfirmation } from "./form-controls";
 
 export function UpdateOrganizationForm({
   organization,
@@ -21,13 +20,13 @@ export function UpdateOrganizationForm({
     readonly timezone: string;
   };
 }) {
-  const update = updateOrganizationAction.bind(null, organization.id);
+  const update = updateOrganizationAction.bind(null, organization.id, organization.timezone);
   const [state, action, pending] = useActionState(update, initialAdminActionState);
   const [attempt, setAttempt] = useState(0);
 
 
   return (
-    <form action={action} onSubmit={() => setAttempt((count) => count + 1)} className="space-y-4">
+    <form action={action} onSubmit={submitKeepingEntries(action, () => setAttempt((count) => count + 1))} className="space-y-4">
       <ActionError message={state.error} attempt={attempt} />
       <label className={labelClass}>
         Organization name
@@ -39,7 +38,7 @@ export function UpdateOrganizationForm({
           defaultValue={organization.name}
         />
       </label>
-      <div className="grid gap-4 sm:grid-cols-2">
+      <div className="grid gap-4 sm:grid-cols-2 sm:items-end">
         <label className={labelClass}>
           Contact phone{" "}
           <span className="font-normal text-muted-foreground">(clear to remove)</span>
@@ -73,10 +72,13 @@ export function UpdateOrganizationForm({
             defaultValue={organization.currency}
           />
         </label>
-        <TimeZoneCombobox
+        <AdminTimeZoneField
           defaultValue={organization.timezone}
           disabled={pending}
+          error={state.timezoneError}
+          errorKey={attempt}
           required
+          state={state}
         />
       </div>
       <Button variant="unstyled" className={buttonClass} type="submit" disabled={pending}>

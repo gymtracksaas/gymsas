@@ -1,6 +1,16 @@
-import { useEffect, useId, useRef, useState, type RefObject } from "react";
+import {
+  startTransition,
+  useEffect,
+  useId,
+  useRef,
+  useState,
+  type FormEvent,
+  type RefObject,
+} from "react";
 
 import { Button } from "@/components/ui/button";
+import { TimeZoneCombobox } from "@/components/time-zone-combobox";
+import type { AdminActionState } from "../../../action-state";
 
 export const inputClass =
   "mt-1 w-full rounded-lg border border-border bg-background px-3 py-2 text-foreground placeholder:text-muted-foreground focus:border-primary focus:outline-none";
@@ -23,6 +33,51 @@ export function ActionError({ message, attempt }: { message: string | null; atte
     >
       {message}
     </p>
+  );
+}
+
+export function submitKeepingEntries(
+  action: (formData: FormData) => void,
+  onSubmit?: () => void,
+) {
+  return (event: FormEvent<HTMLFormElement>) => {
+    event.preventDefault();
+    onSubmit?.();
+    const formData = new FormData(event.currentTarget);
+    startTransition(() => action(formData));
+  };
+}
+
+export function AdminTimeZoneField({
+  state,
+  defaultValue,
+  disabled,
+  error,
+  errorKey,
+  required,
+}: {
+  state: AdminActionState;
+  defaultValue: string;
+  disabled?: boolean;
+  error?: string | null;
+  errorKey?: number;
+  required?: boolean;
+}) {
+  const inputRef = useRef<HTMLInputElement | null>(null);
+
+  useEffect(() => {
+    if (state.timezoneError) inputRef.current?.focus();
+  }, [state]);
+
+  return (
+    <TimeZoneCombobox
+      defaultValue={defaultValue}
+      disabled={disabled}
+      error={error}
+      errorKey={errorKey}
+      inputRef={inputRef}
+      required={required}
+    />
   );
 }
 

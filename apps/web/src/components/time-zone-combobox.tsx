@@ -77,7 +77,7 @@ export function TimeZoneCombobox({
 
   return (
     <div>
-      {name ? <input type="hidden" name={name} value={selected} readOnly /> : null}
+      {name ? <input aria-hidden="true" className="hidden" name={name} readOnly tabIndex={-1} type="text" value={selected} /> : null}
       <AsyncCombobox
         id={id}
         inputRef={inputRef}

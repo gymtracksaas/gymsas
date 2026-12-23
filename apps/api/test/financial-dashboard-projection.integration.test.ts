@@ -531,9 +531,29 @@ describe.skipIf(!hasProjectionMigration)('dashboard cash projection read', () =>
     expect(owner.assistants.find((assistant) => assistant.authUserId === activeCollector)?.email)
       .toBe('collector.active@atlas.test');
     expect(owner.assistants.find((assistant) => assistant.authUserId === revokedCollector)?.email)
-      .toBeNull();
+      .toBe('collector.revoked@atlas.test');
     expect(owner.assistants.find((assistant) => assistant.authUserId === historicalCollector)).toMatchObject({
       email: null,
+      today: zero,
+      week: zero,
+      month: zero,
+    });
+    expect(owner.collectors.find((c) => 'collectorId' in c && c.collectorId === activeCollector)).toMatchObject({
+      kind: 'staff',
+      collectorId: activeCollector,
+      email: 'collector.active@atlas.test',
+      deactivated: false,
+    });
+    expect(owner.collectors.find((c) => 'collectorId' in c && c.collectorId === revokedCollector)).toMatchObject({
+      kind: 'staff',
+      collectorId: revokedCollector,
+      email: 'collector.revoked@atlas.test',
+      role: 'manager',
+      deactivated: true,
+    });
+    expect(owner.collectors.find((c) => 'collectorId' in c && c.collectorId === historicalCollector)).toMatchObject({
+      kind: 'unknown',
+      collectorId: historicalCollector,
       today: zero,
       week: zero,
       month: zero,
@@ -541,8 +561,15 @@ describe.skipIf(!hasProjectionMigration)('dashboard cash projection read', () =>
 
     const restricted = await readFor(customUser);
     expect(restricted.sites.map((site) => site.siteId)).toEqual([atlasOne]);
+    expect(restricted.assistants).toEqual([]);
+    expect(restricted.collectors.map((c) => c.kind)).toEqual(['viewer', 'others']);
+    for (const entry of restricted.collectors) {
+      expect(Object.keys(entry).sort()).toEqual(['kind', 'month', 'today', 'week']);
+    }
     const allSites = await readFor(summaryAllUser);
     expect(allSites.sites.map((site) => site.siteId).sort()).toEqual([atlasOne, atlasTwo].sort());
+    expect(allSites.assistants).toEqual([]);
+    expect(allSites.collectors.map((c) => c.kind)).toEqual(['viewer', 'others']);
   });
 
   it('matches the legacy summary for an organization with no payment history', async () => {
@@ -554,6 +581,7 @@ describe.skipIf(!hasProjectionMigration)('dashboard cash projection read', () =>
       week: zero,
       month: zero,
       sites: [],
+      collectors: [],
       assistants: [],
     });
   });
@@ -787,6 +815,7 @@ describe.skipIf(!hasProjectionMigration)('dashboard cash projection read', () =>
             week: zero,
             month: zero,
             sites: [],
+            collectors: [],
             assistants: [],
           });
         }

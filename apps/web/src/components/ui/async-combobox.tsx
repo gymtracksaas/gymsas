@@ -181,11 +181,10 @@ export function AsyncCombobox({
             maxLength={maxLength}
             onFocus={name ? startInitialSearch : undefined}
             onKeyDown={(event) => {
-              if (event.key === "Escape" && open) {
+              if (event.key === "Escape" && (open || event.defaultPrevented)) {
                 setOpen(false);
               }
             }}
-
             ref={(node) => {
               input.current = node;
               assignRef(inputRef, node);

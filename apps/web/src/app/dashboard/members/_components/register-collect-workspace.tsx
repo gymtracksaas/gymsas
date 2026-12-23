@@ -123,6 +123,7 @@ export function RegisterCollectWorkspace({
       attemptScope={attemptScope}
       cashPinRequired={cashPinRequired}
       hasCashPin={hasCashPin}
+      listHref={listHref}
       onReceipt={checkReceipt}
       onRegisterAnother={registerAnother}
       organizationId={organizationId}

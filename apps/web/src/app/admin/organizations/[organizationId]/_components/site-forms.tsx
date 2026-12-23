@@ -3,10 +3,9 @@
 import { useActionState, useState } from "react";
 
 import { Button } from "@/components/ui/button";
-import { TimeZoneCombobox } from "@/components/time-zone-combobox";
 import { createSiteAction, updateSiteAction } from "../../../actions";
 import { initialAdminActionState } from "../../../action-state";
-import { ActionError, buttonClass, ghostButtonClass, inputClass, labelClass } from "./form-controls";
+import { ActionError, buttonClass, ghostButtonClass, inputClass, labelClass, AdminTimeZoneField, submitKeepingEntries } from "./form-controls";
 
 export function CreateSiteForm({
   organizationId,
@@ -23,7 +22,7 @@ export function CreateSiteForm({
   return (
     <form
       action={action}
-      onSubmit={() => setAttempt((count) => count + 1)}
+      onSubmit={submitKeepingEntries(action, () => setAttempt((count) => count + 1))}
       className="grid gap-3 rounded-xl border border-border bg-card p-4 sm:grid-cols-[minmax(0,1fr)_minmax(0,1fr)_auto] sm:items-start"
     >
       <div className="sm:col-span-3">
@@ -33,10 +32,13 @@ export function CreateSiteForm({
         Site name
         <input className={inputClass} name="name" required maxLength={150} />
       </label>
-      <TimeZoneCombobox
+      <AdminTimeZoneField
         defaultValue={defaultTimezone}
         disabled={pending}
+        error={state.timezoneError}
+        errorKey={attempt}
         required
+        state={state}
       />
       <Button variant="unstyled" className={`${buttonClass} sm:mt-6`} type="submit" disabled={pending}>
         {pending ? "Adding…" : "Add site"}
@@ -52,7 +54,7 @@ export function UpdateSiteForm({
   organizationId: string;
   site: { readonly id: string; readonly name: string; readonly timezone: string };
 }) {
-  const update = updateSiteAction.bind(null, organizationId, site.id);
+  const update = updateSiteAction.bind(null, organizationId, site.id, site.timezone);
   const [state, action, pending] = useActionState(update, initialAdminActionState);
   const [attempt, setAttempt] = useState(0);
 
@@ -60,7 +62,7 @@ export function UpdateSiteForm({
   return (
     <form
       action={action}
-      onSubmit={() => setAttempt((count) => count + 1)}
+      onSubmit={submitKeepingEntries(action, () => setAttempt((count) => count + 1))}
       className="grid flex-1 gap-3 sm:grid-cols-[minmax(0,1fr)_minmax(0,1fr)_auto] sm:items-start"
     >
       <div className="sm:col-span-3">
@@ -76,10 +78,13 @@ export function UpdateSiteForm({
           defaultValue={site.name}
         />
       </label>
-      <TimeZoneCombobox
+      <AdminTimeZoneField
         defaultValue={site.timezone}
         disabled={pending}
+        error={state.timezoneError}
+        errorKey={attempt}
         required
+        state={state}
       />
       <Button variant="unstyled" className={`${ghostButtonClass} sm:mt-6`} type="submit" disabled={pending}>
         {pending ? "Saving…" : "Save"}

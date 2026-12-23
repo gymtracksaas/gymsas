@@ -1,4 +1,4 @@
-import { createSign, createVerify, generateKeyPairSync, randomUUID, type KeyObject } from 'node:crypto';
+import { createSign, createVerify, generateKeyPairSync, randomBytes, randomUUID, type KeyObject } from 'node:crypto';
 import { createServer, type IncomingMessage, type Server, type ServerResponse } from 'node:http';
 
 export type FixtureIdentity = {
@@ -104,6 +104,8 @@ export async function startLocalAuthServer(
   });
 
   const revokedSessions = new Set<string>();
+  const recoveryTokens = new Map<string, string>();
+  const recoverySessions = new Set<string>();
 
   const sign = (user: StoredUser, expiresIn = 3600, sessionId = 'local-fixture-session'): string => {
     const header = base64Url(JSON.stringify({ alg: 'RS256', typ: 'JWT', kid: KEY_ID }));
@@ -117,6 +119,7 @@ export async function startLocalAuthServer(
         iat: Math.floor(Date.now() / 1000),
         exp: Math.floor(Date.now() / 1000) + expiresIn,
         session_id: sessionId,
+        amr: [{ method: recoverySessions.has(sessionId) ? 'otp' : 'password' }],
         app_metadata: { ...user.appMetadata },
       }),
     );
@@ -272,7 +275,70 @@ export async function startLocalAuthServer(
         jsonResponse(response, 401, { error: 'unauthorized' });
         return;
       }
+      if (request.method === 'PUT') {
+        void readJson(request).then((parsed) => {
+          const password = parsed.ok && isRecord(parsed.body) ? parsed.body['password'] : undefined;
+          if (typeof password !== 'string') {
+            jsonResponse(response, 400, { error: 'invalid_request' });
+            return;
+          }
+          if (password === user.password) {
+            jsonResponse(response, 422, { error_code: 'same_password', msg: 'Same password' });
+            return;
+          }
+          user.password = password;
+          jsonResponse(response, 200, recordFor(user));
+        });
+        return;
+      }
       jsonResponse(response, 200, recordFor(user));
+      return;
+    }
+    if (
+      request.method === 'POST' &&
+      (url.pathname === '/auth/v1/admin/generate_link' || url.pathname === '/auth/v1/verify')
+    ) {
+      if (request.headers['apikey'] !== LOCAL_ADMIN_KEY) {
+        jsonResponse(response, 401, { error: 'unauthorized' });
+        return;
+      }
+      void readJson(request).then((parsed) => {
+        if (!parsed.ok || !isRecord(parsed.body) || parsed.body['type'] !== 'recovery') {
+          jsonResponse(response, 400, { error: 'invalid_request' });
+          return;
+        }
+        if (url.pathname === '/auth/v1/verify') {
+          const tokenHash = parsed.body['token_hash'];
+          const owner = typeof tokenHash === 'string' ? recoveryTokens.get(tokenHash) : undefined;
+          const user = owner ? users.get(owner) : undefined;
+          if (typeof tokenHash !== 'string' || !user) {
+            jsonResponse(response, 403, { error_code: 'otp_expired', msg: 'Token has expired or is invalid' });
+            return;
+          }
+          recoveryTokens.delete(tokenHash);
+          const sessionId = randomUUID();
+          recoverySessions.add(sessionId);
+          jsonResponse(response, 200, sessionFor(user, sessionId));
+          return;
+        }
+        const email = parsed.body['email'];
+        const userId = typeof email === 'string' ? byEmail.get(email.toLowerCase()) : undefined;
+        const user = userId ? users.get(userId) : undefined;
+        if (!user) {
+          jsonResponse(response, 404, { error_code: 'user_not_found', msg: 'User with this email not found' });
+          return;
+        }
+        for (const [tokenHash, owner] of recoveryTokens) {
+          if (owner === user.userId) recoveryTokens.delete(tokenHash);
+        }
+        const hashedToken = randomBytes(28).toString('hex');
+        recoveryTokens.set(hashedToken, user.userId);
+        jsonResponse(response, 200, {
+          ...recordFor(user),
+          hashed_token: hashedToken,
+          verification_type: 'recovery',
+        });
+      });
       return;
     }
     if (url.pathname === '/auth/v1/logout') {
