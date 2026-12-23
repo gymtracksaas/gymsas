@@ -12,6 +12,12 @@ Rolling ledger of recent non-trivial Gymtrack tasks used by the [workflow skill]
 
 ## Entries (newest first)
 
+### 2026-12-23 — Issue #623 (Clear staff creation and access-change feedback)
+- **Lane & model(s):** Standard — Grok Bot
+- **Friction / mistake observed:** A refused creation kept the typed name and email but reset the controlled role and site choices to the first option, which the old neutral message hid. A browser fixture rendered nothing until `process` was defined by a side-effect module imported before React.
+- **Root cause:** React 19 resets the form after an action, and controlled fields whose state does not change are not re-synced. Imports run before inline statements in the same module.
+- **Guardrail proposal:** None (one-off). The refused-creation browser test now asserts the role and sites stay selected.
+
 ### 2026-12-23 — Issue #618 (confirmed registration receipt popup)
 - **Lane & model(s):** Standard — Grok Bot executor.
 - **Friction / mistake observed:** None.
