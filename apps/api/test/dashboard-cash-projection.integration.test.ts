@@ -1,6 +1,8 @@
 import { readFileSync } from 'node:fs';
 import { sql, type SQL } from 'drizzle-orm';
+import { RbacRolloutState } from '../src/authorization/rbac-rollout.js';
 import { DatabaseService, type DatabaseTransaction } from '../src/database/database.service.js';
+import { FinancialReadService } from '../src/payments/financial-read.service.js';
 import {
   customerFixture,
   expectDatabaseCode,
@@ -1389,4 +1391,157 @@ it('enforces summary-read RLS and SELECT-only grants under the restricted runtim
     ).then(() => undefined, (error: unknown) => error);
     expectDatabaseCode(rejected, '42501');
   }
+});
+
+async function netCountsByDay(siteId: string) {
+  return (await projectionDaily(mechanicsOrg, siteId)).map(row => [row.eventDay, row.netCount]);
+}
+
+async function seedInstants(siteId: string, instants: string[]) {
+  const collector = newId();
+  const paymentIds: string[] = [];
+  for (const instant of instants) {
+    const { paymentId } = await seedPayment({
+      organizationId: mechanicsOrg, siteId, collectorAuthUserId: collector,
+      amountMinor: 10000n, receivedLocal: instant, timezone: 'UTC',
+    });
+    paymentIds.push(paymentId);
+  }
+  return paymentIds;
+}
+
+it('runs on PostgreSQL time zone data with the current, earlier and unaffected rules', async () => {
+  const clock = await import(new URL('../../../scripts/db/morocco-clock.mjs', import.meta.url).href);
+  expect(clock.clockMismatches(await clock.postgresLocalTimes(admin))).toEqual([]);
+});
+
+it('counts each Casablanca payment on its own day around midnight in stored totals and the Caisse filter', async () => {
+  const site = newId();
+  await createSite(mechanicsOrg, site);
+  await seedInstants(site, [
+    '2026-11-30 23:30:00', '2026-12-01 00:30:00',
+    '2026-12-13 23:30:00', '2026-12-14 00:30:00',
+    '2026-12-21 22:59:00', '2026-12-21 23:00:00', '2026-12-21 23:59:00',
+    '2026-12-22 00:00:00', '2026-12-22 00:59:00',
+    '2026-12-31 23:30:00', '2027-01-01 00:30:00',
+  ]);
+
+  expect(await netCountsByDay(site)).toEqual([
+    ['2026-11-30', '1'], ['2026-12-01', '1'],
+    ['2026-12-13', '1'], ['2026-12-14', '1'],
+    ['2026-12-21', '3'], ['2026-12-22', '2'],
+    ['2026-12-31', '1'], ['2027-01-01', '1'],
+  ]);
+  const caisse = new FinancialReadService(database, RbacRolloutState.disabled());
+  for (const [day, count] of [['2026-12-21', 3], ['2026-12-31', 1], ['2027-01-01', 1]] as const) {
+    const ledger = await caisse.payments({ id: mechanicsOwner }, mechanicsOrg, {
+      limit: 20, offset: 0, siteId: site, receivedFrom: day, receivedTo: day,
+    });
+    expect(ledger.items).toHaveLength(count);
+  }
+});
+
+it('moves the Dashboard week and month at Casablanca midnight, not an hour earlier', async () => {
+  const [weekSite, monthSite] = [newId(), newId()];
+  await createSite(mechanicsOrg, weekSite);
+  await createSite(mechanicsOrg, monthSite);
+  const [edge] = await admin<{ week: string; weekBefore: string; month: string; monthBefore: string }[]>`
+    SELECT to_char(week, 'YYYY-MM-DD HH24:MI:SS') AS week,
+      to_char(week - interval '30 minutes', 'YYYY-MM-DD HH24:MI:SS') AS "weekBefore",
+      to_char(month, 'YYYY-MM-DD HH24:MI:SS') AS month,
+      to_char(month - interval '30 minutes', 'YYYY-MM-DD HH24:MI:SS') AS "monthBefore"
+    FROM (SELECT date_trunc('week', now() AT TIME ZONE 'UTC') AS week,
+      date_trunc('month', now() AT TIME ZONE 'UTC') AS month) AS starts`;
+  await seedInstants(weekSite, [edge.weekBefore, edge.week]);
+  await seedInstants(monthSite, [edge.monthBefore, edge.month]);
+
+  const summary = await new FinancialReadService(database, RbacRolloutState.disabled())
+    .summary({ id: mechanicsOwner }, mechanicsOrg);
+  const totals = (siteId: string) => summary.sites.find(site => site.siteId === siteId);
+  expect(totals(weekSite)?.week.count).toBe(1);
+  expect(totals(monthSite)?.month.count).toBe(1);
+});
+
+it('keeps historical days and the order of the hour repeated on 20 September 2026', async () => {
+  const site = newId();
+  await createSite(mechanicsOrg, site);
+  const seeded = await seedInstants(site, [
+    '2018-01-15 23:30:00', '2018-07-15 23:30:00', '2026-02-20 23:30:00', '2026-07-01 23:30:00',
+    '2026-09-19 22:59:00', '2026-09-19 23:00:00',
+    '2026-09-20 00:30:00', '2026-09-20 01:30:00', '2026-09-20 02:30:00',
+  ]);
+
+  expect(await netCountsByDay(site)).toEqual([
+    ['2018-01-15', '1'], ['2018-07-16', '1'], ['2026-02-20', '1'], ['2026-07-02', '1'],
+    ['2026-09-19', '1'], ['2026-09-20', '4'],
+  ]);
+  const local = await admin`
+    SELECT id, to_char(received_at AT TIME ZONE ${CASABLANCA}, 'HH24:MI') AS time
+    FROM app.payments
+    WHERE organization_id = ${mechanicsOrg} AND collected_site_id = ${site}
+      AND received_at >= '2026-09-20T00:00:00Z'
+    ORDER BY received_at`;
+  const repeated = seeded.slice(-3);
+  expect(local.map(row => [row.id, row.time]))
+    .toEqual([[repeated[0], '01:30'], [repeated[1], '01:30'], [repeated[2], '02:30']]);
+  const caisse = new FinancialReadService(database, RbacRolloutState.disabled());
+  const ledger = await caisse.payments({ id: mechanicsOwner }, mechanicsOrg, {
+    limit: 20, offset: 0, siteId: site, receivedFrom: '2026-09-20', receivedTo: '2026-09-20',
+  });
+  expect(ledger.items.slice(0, 3).map(item => item.id)).toEqual(repeated.toReversed());
+});
+
+it('counts a next-day reversal on its own day and gives each site its own day', async () => {
+  const casablancaSite = newId();
+  const parisSite = newId();
+  const collector = newId();
+  await createSite(mechanicsOrg, casablancaSite);
+  await createSite(mechanicsOrg, parisSite, 'Europe/Paris');
+
+  const monday = await seedPayment({
+    organizationId: mechanicsOrg, siteId: casablancaSite, collectorAuthUserId: collector,
+    amountMinor: 30000n, receivedLocal: '2026-12-14 23:30:00', timezone: 'UTC',
+  });
+  await reversePayment({
+    organizationId: mechanicsOrg, payment: monday, reversedByAuthUserId: collector,
+    reversedLocal: '2026-12-15 23:30:00', timezone: 'UTC',
+  });
+  await seedInstants(casablancaSite, ['2026-12-31 23:30:00']);
+  await seedInstants(parisSite, ['2026-12-31 23:30:00']);
+
+  expect((await projectionDaily(mechanicsOrg, casablancaSite))
+    .map(row => [row.eventDay, row.netCount, row.reversedCount])).toEqual([
+    ['2026-12-14', '0', '0'], ['2026-12-15', '0', '1'], ['2026-12-31', '1', '0'],
+  ]);
+  expect(await netCountsByDay(parisSite)).toEqual([['2027-01-01', '1']]);
+});
+
+it('finds a late payment stored on the next day, rebuilds its site and then accepts the reversal', async () => {
+  const site = newId();
+  const collector = newId();
+  await createSite(mechanicsOrg, site);
+  const late = await seedPayment({
+    organizationId: mechanicsOrg, siteId: site, collectorAuthUserId: collector,
+    amountMinor: 30000n, receivedLocal: '2026-12-21 23:30:00', timezone: 'UTC',
+  });
+  await admin`UPDATE app.dashboard_cash_daily SET event_day = '2026-12-22'
+    WHERE organization_id = ${mechanicsOrg} AND site_id = ${site}`;
+  expect(await projectionDaily(mechanicsOrg, site)).not.toEqual(await expectedProjectionFromSource(mechanicsOrg, site));
+
+  await admin`INSERT INTO app.period_settlements(organization_id, membership_period_id, payment_id)
+    VALUES (${mechanicsOrg}, ${late.periodId}, ${late.paymentId})`;
+  const reverse = () => admin`INSERT INTO app.payment_reversals(
+      organization_id, payment_id, reversed_by_auth_user_id, reason, reversed_at
+    ) VALUES (
+      ${mechanicsOrg}, ${late.paymentId}, ${collector}, 'Late evening correction', '2026-12-22T10:00:00Z'
+    )`;
+  expectDatabaseCode(await reverse().then(() => undefined, (error: unknown) => error), '23514');
+
+  await admin`SELECT private.rebuild_dashboard_cash_site(${mechanicsOrg}, ${site})`;
+  expect(await projectionDaily(mechanicsOrg, site)).toEqual(await expectedProjectionFromSource(mechanicsOrg, site));
+  await reverse();
+  expect((await projectionDaily(mechanicsOrg, site))
+    .map(row => [row.eventDay, row.netCount, row.reversedCount])).toEqual([
+    ['2026-12-21', '0', '0'], ['2026-12-22', '0', '1'],
+  ]);
 });

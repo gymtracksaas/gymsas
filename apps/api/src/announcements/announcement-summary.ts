@@ -23,7 +23,7 @@ export function announcementSummary(row?: { total: number; delay: number | null;
 }
 
 export function membershipAnnouncementSummary() {
-  return sql`CASE WHEN m.custom_role_id IS NULL AND m.role IN ('owner', 'manager') AND o.status = 'active' THEN (
+  return sql`CASE WHEN o.status = 'active' THEN (
       SELECT jsonb_build_object(
         'total', count(*),
         'delay', extract(epoch from (min(a.expires_at) - now())) * 1000,

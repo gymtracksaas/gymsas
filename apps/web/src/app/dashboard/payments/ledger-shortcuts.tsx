@@ -1,25 +1,29 @@
 "use client";
 
 import { Button } from "@/components/ui/button";
-import { MOROCCO_TIME_ZONE } from "@/lib/format";
+import { useState } from "react";
+import { ledgerRangeDates, ledgerRanges, type LedgerRange } from "./ledger-date-period";
 
-function applyRange(form: HTMLFormElement | null, range: string) {
+function applyRange(form: HTMLFormElement | null, range: LedgerRange) {
   const from = form?.elements.namedItem("receivedFrom");
   const to = form?.elements.namedItem("receivedTo");
   if (!(from instanceof HTMLInputElement) || !(to instanceof HTMLInputElement)) return;
-  const today = new Intl.DateTimeFormat("sv-SE", { timeZone: MOROCCO_TIME_ZONE }).format(new Date());
-  const start = new Date(today + "T00:00:00Z");
-  if (range === "Hier") start.setUTCDate(start.getUTCDate() - 1);
-  if (range === "Cette semaine") start.setUTCDate(start.getUTCDate() - (start.getUTCDay() + 6) % 7);
-  if (range === "Ce mois") start.setUTCDate(1);
-  from.value = start.toISOString().slice(0, 10);
-  to.value = range === "Hier" ? from.value : today;
+  const dates = ledgerRangeDates(range);
+  from.value = dates.from;
+  to.value = dates.to;
+  form?.requestSubmit();
 }
 
-export function LedgerShortcuts() {
+export function LedgerShortcuts({ appliedFrom, appliedTo }: { appliedFrom: string; appliedTo: string }) {
+  const [lastSelected, setLastSelected] = useState<LedgerRange | null>(null);
+  const matches = (range: LedgerRange) => {
+    const dates = ledgerRangeDates(range);
+    return appliedFrom === dates.from && appliedTo === dates.to;
+  };
+  const active = lastSelected && matches(lastSelected) ? lastSelected : ledgerRanges.find(matches);
   return <div className="flex flex-wrap gap-2">
-    {["Aujourd’hui", "Hier", "Cette semaine", "Ce mois"].map(range => (
-      <Button key={range} type="button" variant="outline" onClick={event => applyRange(event.currentTarget.form, range)}>
+    {ledgerRanges.map(range => (
+      <Button key={range} type="button" variant={active === range ? "secondary" : "outline"} aria-pressed={active === range} onClick={event => { setLastSelected(range); applyRange(event.currentTarget.form, range); }}>
         {range}
       </Button>
     ))}

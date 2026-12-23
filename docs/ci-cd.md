@@ -47,9 +47,10 @@ workflows call it:
   latest develop commit. A failed scheduled run opens the issue `Daily browser tests are failing on develop`
   or comments on the open one. Close it once a later run passes.
 
-GitHub starts schedules and manual runs only from workflow files on main, and it can start a scheduled run
-hours late. To test a branch before merge, run `gh workflow run daily-browser-tests.yml --ref <branch>`
-or the affected journey locally.
+The daily run never tests main: started from main, by the schedule or by hand, it takes the latest develop
+commit. To test a branch before merge, run `gh workflow run daily-browser-tests.yml --ref <branch>` or the
+affected journey locally. GitHub reads the schedule only from the default branch, and it can start a
+scheduled run hours late.
 
 Build and receipt artifacts are named by workflow run ID and overwritten on rerun, while receipts bind the
 exact source SHA and run ID. You can rerun all jobs, failed jobs or one job; rerun `receipts` after

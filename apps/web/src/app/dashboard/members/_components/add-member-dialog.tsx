@@ -1,10 +1,11 @@
 "use client";
 
-import { useRef, type ReactNode } from "react";
+import { useRef, useState, type ReactNode } from "react";
 import { Dialog, DialogClose, DialogContent, DialogDescription, DialogTitle, DialogTrigger } from "@/components/ui/dialog";
 import { X } from "lucide-react";
 
 import { Button } from "@/components/ui/button";
+import { DiscardChangesDialog, UnsavedChangesProvider, useUnsavedChanges } from "@/components/unsaved-changes";
 import { cn } from "@/lib/utils";
 
 const FOCUS_RING =
@@ -32,58 +33,63 @@ export function AddMemberDialog({
   children: ReactNode;
 }) {
   const contentRef = useRef<HTMLDivElement>(null);
+  const [open, setOpen] = useState(false);
+  const guard = useUnsavedChanges();
 
   return (
-    <Dialog>
-      <DialogTrigger asChild>
-        <Button
-          className={cn(
-            "h-11 w-full bg-primary px-4 text-primary-foreground hover:bg-primary/90 focus-visible:ring-ring sm:w-auto",
-            FOCUS_RING,
-          )}
-          type="button"
+    <UnsavedChangesProvider guard={guard}>
+      <Dialog open={open} onOpenChange={(next) => { if (next) setOpen(true); else guard.run(() => setOpen(false)); }}>
+        <DialogTrigger asChild>
+          <Button
+            className={cn(
+              "h-11 w-full bg-primary px-4 text-primary-foreground hover:bg-primary/90 focus-visible:ring-ring sm:w-auto",
+              FOCUS_RING,
+            )}
+            type="button"
+          >
+            Add member
+          </Button>
+        </DialogTrigger>
+        <DialogContent
+          onFocusOutside={(event) => event.preventDefault()}
+          onOpenAutoFocus={(event) => {
+            const firstField = contentRef.current?.querySelector<HTMLElement>("select, input:not([type='hidden'])");
+            if (firstField) {
+              event.preventDefault();
+              firstField.focus();
+            }
+          }}
+          onPointerDownOutside={(event) => event.preventDefault()}
+          ref={contentRef}
         >
-          Add member
-        </Button>
-      </DialogTrigger>
-      <DialogContent
-        onFocusOutside={(event) => event.preventDefault()}
-        onOpenAutoFocus={(event) => {
-          const firstField = contentRef.current?.querySelector<HTMLElement>("select, input:not([type='hidden'])");
-          if (firstField) {
-            event.preventDefault();
-            firstField.focus();
-          }
-        }}
-        onPointerDownOutside={(event) => event.preventDefault()}
-        ref={contentRef}
-      >
-        <div className="flex items-start justify-between gap-4">
-          <div className="min-w-0">
-            <DialogTitle className="text-xl font-semibold tracking-tight">
-              Add member
-            </DialogTitle>
-            <DialogDescription className="mt-1 text-sm leading-relaxed text-muted-foreground">
-              Create a member in {organizationName} at one of your authorized sites.
-            </DialogDescription>
+          <div className="flex items-start justify-between gap-4">
+            <div className="min-w-0">
+              <DialogTitle className="text-xl font-semibold tracking-tight">
+                Add member
+              </DialogTitle>
+              <DialogDescription className="mt-1 text-sm leading-relaxed text-muted-foreground">
+                Create a member in {organizationName} at one of your authorized sites.
+              </DialogDescription>
+            </div>
+            <DialogClose asChild>
+              <Button aria-label="Close add member dialog" size="icon-operational" type="button" variant="ghost">
+                <X aria-hidden="true" />
+              </Button>
+            </DialogClose>
           </div>
-          <DialogClose asChild>
-            <Button aria-label="Close add member dialog" size="icon-operational" type="button" variant="ghost">
-              <X aria-hidden="true" />
-            </Button>
-          </DialogClose>
-        </div>
 
-        <div className="mt-5">{children}</div>
+          <div className="mt-5">{children}</div>
 
-        <div className="mt-4 flex justify-end">
-          <DialogClose asChild>
-            <Button className="h-11 px-4" type="button" variant="outline">
-              Cancel
-            </Button>
-          </DialogClose>
-        </div>
-      </DialogContent>
-    </Dialog>
+          <div className="mt-4 flex justify-end">
+            <DialogClose asChild>
+              <Button className="h-11 px-4" type="button" variant="outline">
+                Cancel
+              </Button>
+            </DialogClose>
+          </div>
+          <DiscardChangesDialog guard={guard} />
+        </DialogContent>
+      </Dialog>
+    </UnsavedChangesProvider>
   );
 }

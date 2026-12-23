@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { deadlinesCsvChunks } from './deadlines-csv.js';
-import type { DeadlineRow } from './membership-deadlines.service.js';
+import type { DeadlineFilters, DeadlineRow } from './membership-deadlines.service.js';
 
 const row: DeadlineRow = {
   membershipId: 'membership',
@@ -15,8 +15,8 @@ const row: DeadlineRow = {
   paymentState: 'review',
 };
 
-function deadlinesCsv(rows: DeadlineRow[]) {
-  return [...deadlinesCsvChunks(rows)].join('');
+function deadlinesCsv(rows: DeadlineRow[], view: DeadlineFilters['view'] = 'upcoming') {
+  return [...deadlinesCsvChunks(rows, view)].join('');
 }
 
 describe('deadlines CSV', () => {
@@ -37,9 +37,20 @@ describe('deadlines CSV', () => {
     expect(deadlinesCsv([{ ...row, paymentState }])).toContain(`;"${label}"\r\n`);
   });
 
+  it.each([
+    ['today', "Fin d'abonnement"],
+    ['upcoming', "Fin d'abonnement"],
+    ['expired', "Fin d'abonnement"],
+    ['overdue', 'Paiement dû le'],
+  ] as const)('uses the view-specific date header for %s (non-empty and empty)', (view, dateHeader) => {
+    const expectedHeader = `\uFEFF"Nom complet";"Matricule";"Site";"Formule";"${dateHeader}";"Règlement"\r\n`;
+    expect(deadlinesCsv([], view)).toBe(expectedHeader);
+    expect(deadlinesCsv([row], view).startsWith(expectedHeader)).toBe(true);
+  });
+
   it('quotes embedded delimiters, quotes and line breaks and exports only display columns', () => {
-    expect(deadlinesCsv([{ ...row, name: 'Équipe; "A"\nB' }])).toBe(
-      '\uFEFF"Nom complet";"Matricule";"Site";"Formule";"Échéance";"Règlement"\r\n' +
+    expect(deadlinesCsv([{ ...row, name: 'Équipe; "A"\nB' }], 'upcoming')).toBe(
+      '\uFEFF"Nom complet";"Matricule";"Site";"Formule";"Fin d\'abonnement";"Règlement"\r\n' +
       '"Équipe; ""A""\nB";"GT-000123";"Site";"Formule";"2026-11-23";"À vérifier"\r\n',
     );
   });

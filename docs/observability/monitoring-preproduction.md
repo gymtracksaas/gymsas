@@ -55,7 +55,7 @@ require a rebuild. Source-map uploads run only for an allowed Sentry-enabled
 build with the private auth token, delete maps after upload, and require both a
 valid SHA and the upload credential.
 
-Locally, the ignored root `.env.dev` supplies the existing app env symlinks.
+Locally, the web app reads these from [Infisical DEV `/web`](../../README.md#develop-locally).
 Use a current full `git rev-parse HEAD` for `NEXT_PUBLIC_TELEMETRY_RELEASE` when
 explicitly testing local telemetry. Keep the enable switches false otherwise.
 Do not commit env values or expose `SENTRY_AUTH_TOKEN` through browser
@@ -226,8 +226,9 @@ credentials. The SDK is opt-in:
 | Disposable E2E | Disabled; the runner removes ambient credentials |
 
 Hosted values use the encrypted configuration workflow; local values go in
-ignored `apps/api/.env`, which is never sourced into a shell. An explicit
-enablement with missing credentials fails startup in an eligible environment.
+[Infisical DEV `/api`](../../README.md#develop-locally). `pnpm dev:api` turns Observe off when
+the local pair is missing. Elsewhere, an explicit enablement with missing
+credentials fails startup in an eligible environment.
 Trace sampling stays at 10%. Production enablement requires a separately
 approved change.
 Disposable local E2E proves application behavior, not hosted telemetry delivery.

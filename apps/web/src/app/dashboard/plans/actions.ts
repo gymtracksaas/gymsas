@@ -1,7 +1,7 @@
 "use server";
 
 import { revalidatePath } from "next/cache";
-import { redirect } from "next/navigation";
+import { redirect, RedirectType } from "next/navigation";
 
 import { createCustomerApiRequester } from "@/lib/api/customer-api";
 import { parsePlanForm, validateMembershipPlan, type MembershipPlan } from "./contracts";
@@ -46,7 +46,7 @@ export async function createPlanAction(_state: PlanFormState, data: FormData): P
   }
 
   revalidatePath("/dashboard/plans");
-  redirect(`/dashboard/plans/${encodeURIComponent(result.data.id)}?organization=${encodeURIComponent(result.organizationId)}`);
+  redirect(`/dashboard/plans?organization=${encodeURIComponent(result.organizationId)}&created=${encodeURIComponent(result.data.id)}`, RedirectType.replace);
 }
 
 export async function updatePlanAction(_state: PlanFormState, data: FormData): Promise<PlanFormState> {

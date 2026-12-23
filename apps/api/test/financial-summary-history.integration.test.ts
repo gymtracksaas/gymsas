@@ -37,6 +37,9 @@ async function payment(
   const paymentId = id(950 + key);
   await harness.admin.begin(async (sql) => {
     await sql`SET LOCAL session_replication_role = replica`;
+    const ago = (interval: string) => sql`greatest(now() - ${interval}::interval,
+      CASE WHEN ${interval}::interval < interval '1 day'
+        THEN date_trunc('day', now(), (SELECT timezone FROM app.sites WHERE id = ${siteId})) END)`;
     await sql`INSERT INTO app.membership_periods(id, organization_id, site_id, customer_id, membership_id,
         starts_on, ends_on_exclusive, due_date, price_minor, status)
       VALUES (${periodId}, ${atlas}, ${siteId}, ${customerId}, ${membershipId},
@@ -44,11 +47,11 @@ async function payment(
         ${amountMinor}, 'expected')`;
     await sql`INSERT INTO app.payments(id, organization_id, membership_period_id, amount_minor, received_at,
         recorded_at, recorded_by_auth_user_id, collected_site_id)
-      VALUES (${paymentId}, ${atlas}, ${periodId}, ${amountMinor}, now() - ${receivedAgo}::interval,
-        now() - ${receivedAgo}::interval, ${collector}, ${siteId})`;
+      VALUES (${paymentId}, ${atlas}, ${periodId}, ${amountMinor}, ${ago(receivedAgo)},
+        ${ago(receivedAgo)}, ${collector}, ${siteId})`;
     if (reversedAgo !== undefined) {
       await sql`INSERT INTO app.payment_reversals(organization_id, payment_id, reversed_by_auth_user_id, reason, reversed_at)
-        VALUES (${atlas}, ${paymentId}, ${atlasOwner}, 'history fixture', now() - ${reversedAgo}::interval)`;
+        VALUES (${atlas}, ${paymentId}, ${atlasOwner}, 'history fixture', ${ago(reversedAgo)})`;
     }
   });
 }

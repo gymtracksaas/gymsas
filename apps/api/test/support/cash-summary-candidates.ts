@@ -37,7 +37,15 @@ export type AnySummaryRowCandidate = keyof typeof allSummaryRowCandidates;
 export const comparedSummaryRowCandidates = (Object.keys(allSummaryRowCandidates) as AnySummaryRowCandidate[])
   .filter((name) => name !== 'legacy');
 
-export function orderSummaryRows(rows: SummaryRows): SummaryRows {
-  return [...rows].sort((left, right) =>
-    `${left.siteId}:${left.authUserId}`.localeCompare(`${right.siteId}:${right.authUserId}`));
+export function orderSummaryRows(rows: SummaryRows) {
+  return [...rows]
+    .map(({
+      displayName: _displayName,
+      role: _role,
+      deactivated: _deactivated,
+      collectorFound: _collectorFound,
+      ...common
+    }) => common)
+    .sort((left, right) =>
+      `${left.siteId}:${left.authUserId}`.localeCompare(`${right.siteId}:${right.authUserId}`));
 }
