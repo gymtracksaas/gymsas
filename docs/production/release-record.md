@@ -1,14 +1,61 @@
 # Production release record
 
-One record per release. Copy this template into the **GitHub Release description** on the `prod-v*` tag and link it from the `develop` → `main` release PR. Do not maintain a parallel `.factory/` rollout ledger or commit operational receipts into the repository. Write `N/A` with a reason when a field does not apply. Leave no blank cells in the tables. Keep credentials, keys and tokens out of the record. This is a fillable template, not a completed release.
+One record per release, in the **GitHub Release description** on its `prod-v*` tag, linked from the `develop` → `main` pull request. Keep credentials, keys and tokens out of it, and keep no second copy in the repository.
 
-The flow follows the [production rollout runbook](rollout.md). Related guides: [CI/CD architecture](../ci-cd.md), [CI and merge rules](../ci-cd.md), [migration guidance](../database-migrations.md), [delivery configuration](../delivery.md), [app environment registry](../environments.json).
+## Automated release
 
-## How to use the decision gates
+The `publish` step writes the record from what its own attempt did. After a retry it can look complete and still be wrong. Editing it is a release write: without authority, report the corrections instead. Do not fill in the template below.
+
+1. **List every attempt** of the `main` run and what each one did ([command](rollout.md#read-only-commands)). For a release that finished on its first attempt, comparing the record with that log and the [completion checklist](rollout.md#completion-checklist) is enough.
+2. **Correct the generated tables** where a retry changed their meaning:
+
+   | Field | What a retry can print | Correct value |
+   |---|---|---|
+   | Web and API baseline | The new builds | The builds that served before any domain moved, from the earliest `check` line that lists them. Never the baseline of an already-live retry |
+   | Staged and promoted IDs | `unknown` | The IDs from the `promote` line of the attempt that moved the domains. If that step failed after the move, the line does not exist: use the `stage` line and [prove the builds](rollout.md#prove-the-live-builds) |
+   | Verified PROD project | The PROD project, even when this attempt checked no database | Keep it only if a `migrate` line or an `OK` for "Database and migrations" in a readiness check proves the target. Otherwise "not verified" |
+   | Starting ledger head | `unknown`, or the version after the first attempt | The ledger version in the readiness table of the first attempt |
+   | Applied boundary | `unknown` | The version in the `migrate` line, confirmed by a new readiness check |
+   | Pending SQL applied | "None (already at boundary)" | Everything the whole release applied: the manifest entries after the starting head, up to the boundary. Their checksums are the reviewed ones, not proof of what ran |
+   | Receipt | "N/A (0 pending)" | The logs do not show the receipt name. If an earlier attempt applied SQL, write "not available" |
+   | Runtime verification | "Passed", even with an empty catalog version | Passed only if a `migrate` line or a new readiness check proves it for that boundary. Otherwise "not verified" |
+
+   "None" is correct only when no attempt applied SQL. Never invent a receipt, a checksum or a result. Keep the generated change notes.
+3. **Add** a section below the generated text:
+
+   ```markdown
+   ## Operator notes
+
+   - Authorized by, date and scope:
+   - Release pull request, tested develop SHA and its run:
+   - Review, or the exact exception and who granted it:
+   - Attempts, what each one did, the step that failed, and recovery:
+   - Source of each live and previous build ID (attempt and line, or Vercel):
+   - Corrected fields, and items that stay unverified:
+   - Independent live checks and time (UTC):
+   - Node.js and time zone data versions, web and API:
+   - Not tested: signed-in use, email delivery, backup restore
+   ```
+
+   ```bash
+   gh release view <tag> --repo gymtracksaas/gymsas --json body --jq .body > notes.md
+   # edit notes.md, then:
+   gh release edit <tag> --repo gymtracksaas/gymsas --notes-file notes.md
+   ```
+
+4. **Link** the GitHub Release in a comment on the release pull request.
+
+If the tag exists without a GitHub Release, pass the [already-live check](rollout.md#already-live-check) first, then [publish only](rollout.md#before-any-rerun). A record that you create yourself follows the same rules.
+
+## Manual release template
+
+Only for a [manual release](rollout.md#manual-release). Copy everything below into the GitHub Release. Write `N/A` with a reason when a field does not apply, and leave no blank cells. Related guides: [CI and merge rules](../ci-cd.md), [migration guidance](../database-migrations.md), [delivery configuration](../delivery.md), [app environment registry](../environments.json).
+
+### How to use the decision gates
 
 Each section has a record to fill and a gate to decide. A gate ends in `GO`, `STOP`, or a named branch. Work top to bottom. If a gate is `STOP`, do not continue to promotion. Record the reason and the action taken. Blast radius and configuration/database compatibility are the two gates that decide whether a release can reach customers at all.
 
-## 1. Release identity
+### 1. Release identity
 
 | Field | Value |
 |---|---|
@@ -31,7 +78,7 @@ Each section has a record to fill and a gate to decide. A gate ends in `GO`, `ST
 
 Gate: `GO` to section 2 only when all three boxes are checked.
 
-## 2. Blast radius
+### 2. Blast radius
 
 Record what this release touches. Production custom domains (`www.gymtrack.space`, `api.gymtrack.space`) are public; staged candidate URLs remain protected.
 
@@ -53,9 +100,9 @@ Record what this release touches. Production custom domains (`www.gymtrack.space
 
 Gate: `GO` when the recorded blast radius matches the approved scope and auto-assign is OFF on both projects. `STOP` if a surface is unverified or auto-assign is enabled.
 
-## 3. Configuration and database compatibility
+### 3. Configuration and database compatibility
 
-### Configuration
+#### Configuration
 
 | Field | Value |
 |---|---|
@@ -69,7 +116,7 @@ Gate: `GO` when the recorded blast radius matches the approved scope and auto-as
 - [ ] DEV and PROD targets are distinct, and callbacks, API origin and CORS match the release domains.
 - [ ] The database runtime role is restricted. Migration credentials and the bypass are absent from browser code and from this record.
 
-### Database
+#### Database
 
 | Field | Value |
 |---|---|
@@ -87,7 +134,7 @@ Gate: `GO` when the recorded blast radius matches the approved scope and auto-as
 - [ ] Routine compatible migrations passed DEV Supabase + disposable PostgreSQL 17 CI (`pnpm test:database`); any destructive/locking SQL had a local `pg_dump` taken beforehand.
 - [ ] Private deployments pointed at PROD used only team test data. Destructive tests were rehearsed outside PROD.
 
-### Compatibility decision
+#### Compatibility decision
 
 - [ ] First release. No version serves customers, so no old-client compatibility window is needed.
 - [ ] A version already serves customers. The existing API works with the changed schema and with rows the candidate writes.
@@ -96,7 +143,7 @@ Gate: `GO` when the recorded blast radius matches the approved scope and auto-as
 
 Gate: `GO` to staging when config matches, DEV + disposable PG validation passed (with local `pg_dump` for any destructive/locking SQL), and the observed schema is suitable for the candidate. If migrations are required, complete authorized execution and verify the resulting schema, history, and `verify-api-runtime.mjs` before dependent smoke. `STOP` if the state drifted or a breaking schema change has no containment plan.
 
-## 4. Dual deployment IDs
+### 4. Dual deployment IDs
 
 Web and API are separate Vercel projects. Each is staged as a Production deployment from the approved SHA and config, with the production domains left unassigned on the candidates. Record both deployment IDs separately. Promotion moves them one at a time.
 
@@ -117,7 +164,7 @@ Web and API are separate Vercel projects. Each is staged as a Production deploym
 
 Gate: `GO` when the exact pair passes with the intended routing before either domain moves. `STOP` if the smoke reaches the previous API or depends on a differently configured web build.
 
-## 5. First release with no prior build
+### 5. First release with no prior build
 
 - [ ] An eligible previous web and API build exists. Record the rollback IDs and their config and schema compatibility below.
 - [ ] No eligible previous build exists. Treat this as the first-release case.
@@ -138,7 +185,7 @@ If a prior build exists:
 
 Gate: `GO` to promotion only when a containment path is recorded. `STOP` when no rollback target exists and the team-only access or maintenance path is not verified.
 
-## 6. Promotion and partial promotion
+### 6. Promotion and partial promotion
 
 Record the domain targets before promotion. Web and API move separately.
 
@@ -162,7 +209,7 @@ Partial promotion or failed live smoke:
 
 Gate: `GO` only when both domains serve the approved pair. `STOP` on a partial move, a failed smoke, or a mismatch between served ID and record.
 
-## 7. Containment
+### 7. Containment
 
 Stop conditions: a failed CI or staged smoke, a partial promotion, a failed live smoke, an uncertain migration result, data corruption, or a tenant isolation failure.
 
@@ -178,7 +225,7 @@ Stop conditions: a failed CI or staged smoke, a partial promotion, a failed live
 
 Gate: containment is complete when access is restricted, writes are stopped where needed, and evidence is preserved. Do not retry promotion until the cause is understood.
 
-## 8. Verification and acceptance
+### 8. Verification and acceptance
 
 - [ ] Both production domains serve the approved deployment IDs recorded in section 4.
 - [ ] Live public checks passed (`/` 200, `/health` 200, `/health/database` 200, `/v1/me/context` 401, `/dashboard/members` 307 to `/login`).
@@ -196,7 +243,7 @@ Gate: containment is complete when access is restricted, writes are stopped wher
 | Authenticated team sign-in and synthetic smoke | _[fill]_ | _[ ]_ |
 | Error inspection | _[fill]_ | _[ ]_ |
 
-## Operator decision checklist
+### Operator decision checklist
 
 Quick reference for the release owner. Each item points to the section that holds its evidence.
 
@@ -210,7 +257,7 @@ Quick reference for the release owner. Each item points to the section that hold
 - [ ] Live smoke, access checks and error inspection pass (8). Otherwise contain and record.
 - [ ] Final decision recorded with owner, time and evidence.
 
-## Final decision
+### Final decision
 
 | Field | Value |
 |---|---|
