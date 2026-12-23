@@ -1,4 +1,3 @@
-import { execFile } from 'node:child_process';
 import { appendFileSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
 import { setTimeout as delay } from 'node:timers/promises';
@@ -20,6 +19,7 @@ import {
   verifyVercelAlias,
 } from './prod-rollout.mjs';
 import { assertProductionSecretsPresent, assertPromotionBaselineStable } from './release-guards.mjs';
+import { runCommand, runJourneys } from './release-journeys.ts';
 
 const repository = 'gymtracksaas/gymsas';
 const githubApi = 'https://api.github.com';
@@ -28,23 +28,14 @@ const watchMinutes = 5;
 const watchIntervalMs = 15_000;
 const settleMs = 30_000;
 const apps = {
-  api: { domain: 'api.gymtrack.space', project: 'VERCEL_API_PROJECT_ID', baseline: 'apiBaselineId', staged: 'stagedApiId', url: 'stagedApiUrl' },
-  web: { domain: 'www.gymtrack.space', project: 'VERCEL_WEB_PROJECT_ID', baseline: 'webBaselineId', staged: 'stagedWebId', url: 'stagedWebUrl' },
+  api: { domain: 'api.gymtrack.space', project: 'VERCEL_API_PROJECT_ID', baseline: 'apiBaselineId', staged: 'stagedApiId' },
+  web: { domain: 'www.gymtrack.space', project: 'VERCEL_WEB_PROJECT_ID', baseline: 'webBaselineId', staged: 'stagedWebId' },
 };
 const watchedUrls = [
   'https://www.gymtrack.space/',
   'https://api.gymtrack.space/health',
   'https://api.gymtrack.space/health/database',
 ];
-
-function runCommand(command, args, { env = {}, input } = {}) {
-  return new Promise((done) => {
-    const child = execFile(command, args, {
-      encoding: 'utf8', maxBuffer: 64 * 1024 * 1024, env: { ...process.env, NO_UPDATE_NOTIFIER: '1', ...env },
-    }, (error, stdout, stderr) => done({ code: error ? (typeof error.code === 'number' ? error.code : 1) : 0, stdout, stderr }));
-    child.stdin.end(input);
-  });
-}
 
 function safeMessage(error, env) {
   const text = redactSecrets(error?.message ?? 'Unknown failure.', env).replace(/\s+/g, ' ').trim();
@@ -108,22 +99,26 @@ async function check(context) {
   return state.alreadyLive ? `${state.tag} is already live. Only the last checks and the record remain.` : `${state.tag} can start.`;
 }
 
-async function stageApp(context, app) {
+async function build(context, app, args = []) {
   const { env, fetchImpl, state } = context;
-  const output = await vercel(context, app, ['deploy', '--prod', '--skip-domain', '--meta', `releaseSha=${state.sha}`]);
+  const output = await vercel(context, app, ['deploy', '--prod', '--skip-domain', '--meta', `releaseSha=${state.sha}`, ...args]);
   const url = output.trim().split('\n').at(-1);
   const deployment = await resolveVercelDeployment({ url, env, fetchImpl });
   if (deployment.readyState !== 'READY' || deployment.target !== 'production' || deployment.revision !== state.sha) {
     throw new Error(`The staged ${app} build is not a ready production build of ${state.sha}.`);
   }
-  state.vercel[apps[app].staged] = deployment.id;
-  state.vercel[apps[app].url] = deployment.url;
+  return deployment;
 }
 
 async function stage(context) {
-  await stageApp(context, 'api');
-  await stageApp(context, 'web');
-  return 'Both builds are ready. No domain moved.';
+  const { vercel: target } = context.state;
+  const api = await build(context, 'api');
+  const pair = await build(context, 'web', ['--env', `GYMTRACK_API_URL=${api.url}`]);
+  const web = await build(context, 'web');
+  Object.assign(target, {
+    stagedApiId: api.id, stagedApiUrl: api.url, pairWebUrl: pair.url, stagedWebId: web.id, stagedWebUrl: web.url,
+  });
+  return 'Both builds are ready, with a test web build that calls the staged API. No domain moved.';
 }
 
 async function withCaFile({ env, directory }, use) {
@@ -170,11 +165,14 @@ async function migrate(context) {
 }
 
 async function testStaged(context) {
-  const { env, fetchImpl, state } = context;
+  const { env, fetchImpl, run, directory, state } = context;
   state.stagedSmoke = await runProdSmoke({
     mode: 'staged', webUrl: state.vercel.stagedWebUrl, apiUrl: state.vercel.stagedApiUrl, tag: state.tag, env, fetchImpl,
   });
-  return 'Both staged builds passed.';
+  state.stagedJourneys = await runJourneys({
+    webUrl: state.vercel.pairWebUrl, bypass: env.VERCEL_WEB_PROTECTION_BYPASS_SECRET, output: join(directory, 'browser'), run,
+  });
+  return 'Both staged builds passed. In a browser, the owner and the staff account passed on the staged web and API together.';
 }
 
 async function promoteApp(context, app) {
@@ -189,7 +187,7 @@ async function promoteApp(context, app) {
 
 async function promote(context) {
   const { env, fetchImpl, state } = context;
-  if (!state.stagedSmoke?.passed) throw new Error('Refusing promotion without passing staged smoke.');
+  if (!state.stagedSmoke?.passed || !state.stagedJourneys?.passed) throw new Error('Refusing promotion without passing staged tests.');
   assertPromotionBaselineStable(state, await readVercelBaseline({ env, fetchImpl }));
   state.promotion = { requested: [] };
   await promoteApp(context, 'api');
@@ -212,15 +210,16 @@ async function watch({ fetchImpl, sleep }) {
 }
 
 async function testLive(context) {
-  const { env, fetchImpl, sleep, state } = context;
+  const { env, fetchImpl, run, sleep, directory, state } = context;
   state.liveSmoke = await runProdSmoke({ mode: 'live', tag: state.tag, env, fetchImpl });
+  state.liveJourneys = await runJourneys({ webUrl: `https://${apps.web.domain}`, output: join(directory, 'browser'), run });
   state.watch = await watch({ fetchImpl, sleep });
   for (const { domain, baseline, staged } of Object.values(apps)) {
     const expected = state.alreadyLive ? state.vercel[baseline] : state.vercel[staged];
     if (await readServedDeployment({ domain, env, fetchImpl }) !== expected) throw new Error(`${domain} moved during the watch.`);
   }
   state.live = true;
-  return `Live checks passed and production stayed healthy for ${watchMinutes} minutes.`;
+  return `Live checks and browser tests passed, and production stayed healthy for ${watchMinutes} minutes.`;
 }
 
 async function publish(context) {

@@ -281,6 +281,7 @@ export function formatReleaseRecord(state) {
     '',
     `- Staged smoke: ${state.stagedSmoke?.passed ? `PASSED (member \`${state.stagedSmoke.memberId}\`)` : 'NOT RECORDED'}`,
     `- Live public & authenticated smoke: ${state.liveSmoke?.passed ? `PASSED (member \`${state.liveSmoke.memberId}\`)` : 'NOT RECORDED'}`,
+    `- Browser tests as owner and staff: staged ${state.stagedJourneys?.passed ? 'PASSED' : 'NOT RECORDED'}, live ${state.liveJourneys?.passed ? 'PASSED' : 'NOT RECORDED'}`,
     `- Production watched after promotion: ${state.watch ? `${state.watch.minutes} minutes, ${state.watch.rounds} rounds` : 'NOT RECORDED'}`,
     `- Decision: **complete** (${new Date().toISOString()})`,
   ].join('\n');

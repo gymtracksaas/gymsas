@@ -67,5 +67,6 @@ test('each step receives only the secrets it needs and the first step checks all
   const holders = (secret) => phaseSteps.filter((step) => secretsOf(step).includes(secret)).map(phaseOf);
   assert.deepEqual(holders('PROD_MIGRATION_DATABASE_URL'), ['check', 'backup', 'migrate']);
   assert.deepEqual(holders('OPS_TOKEN'), ['check', 'backup', 'report']);
+  assert.deepEqual(holders('PROD_SMOKE_STAFF_PASSWORD'), ['check', 'test-staged', 'test-live']);
   assert.deepEqual(holders('VERCEL_TOKEN'), ['check', 'stage', 'promote', 'test-live', 'restore']);
 });

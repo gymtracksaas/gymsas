@@ -38,12 +38,12 @@ The `production` job of the [release workflow](../../.github/workflows/release.y
 | Step | What it does | If it fails |
 |---|---|---|
 | `check` | Every secret exists, main has not moved, auto-assign is OFF, the live web and API come from one commit | Nothing changed |
-| `stage` | Builds API and web on Vercel without a domain | Nothing changed |
+| `stage` | Builds API and web on Vercel without a domain, plus a test web build that calls the staged API | Nothing changed |
 | `backup` | [Backs up the database](database-release.md#automatic-backup), restores the copy, compares it and runs the waiting migrations on it | Nothing changed |
 | `migrate` | Applies [reviewed SQL](database-release.md#review-risky-sql), checks the runtime role and clock, then tests the version users still have on the new schema | Users keep the previous version. SQL stays |
-| `test-staged` | Tests both staged builds | Users keep the previous version. SQL stays |
+| `test-staged` | Tests both staged builds, then runs the [browser tests](#browser-tests-in-a-release) on the staged web and API together | Users keep the previous version. SQL stays |
 | `promote` | Moves the API domain, then the web domain | Previous version restored |
-| `test-live` | Tests both domains, then watches them for 5 minutes. Two failed rounds in a row for one address fail the step | Previous version restored |
+| `test-live` | Tests both domains, runs the same browser tests on them, then watches them for 5 minutes. Two failed rounds in a row for one address fail the step | Previous version restored |
 | `publish` | Creates the `prod-v*` tag and the GitHub Release | The release stays live. Run the failed job again |
 | `restore` | After a failure only: puts the previous web back, then the previous API, and tests them | Urgent alert: restore both apps in Vercel by hand |
 | `report` | Writes the job summary, and opens an issue in the private alert repository after a failure | The job fails without an alert |
@@ -52,7 +52,19 @@ The `production` job of the [release workflow](../../.github/workflows/release.y
 - **Retry:** use **Re-run failed jobs** on the same run. A retry finds the applied migrations and does not repeat them. When both domains already serve this commit, it only repeats the live checks and publishes. The version tag is created last, so a failed attempt uses no version number.
 - **Not restored automatically:** a runner that disappears between `promote` and `restore`. Check both domains when a run ends without a report.
 - **Public logs:** the repository is public. Steps print fixed messages without command output. Vercel build logs stay in Vercel.
+- **Why a third build:** the web build that goes live calls `api.gymtrack.space`, which still serves the previous API before the promotion. The test build is the same commit with `GYMTRACK_API_URL` set to the staged API. It never gets a domain.
 - Vercel turns auto-assign back ON when it promotes after a rollback. Each promotion and restore turns it OFF again.
+
+### Browser tests in a release
+
+[tests/e2e/release](../../tests/e2e/release/journey.ts) holds one short test for each account. The pull request and the daily run execute the same files against the local test gym, so a changed screen fails there first.
+
+| Account | What it proves |
+|---|---|
+| Owner | Signs in, registers a member with a cash payment, finds the member, the membership and the payment again, signs out and loses access |
+| Staff | Signs in and reads members, cannot collect cash, cannot open the cash list |
+
+Both accounts belong to one synthetic PROD gym that no customer uses. It needs exactly one site, one paid plan and no required cash code. The staff account needs a custom role with only `members.read`, on that site. All checks of one release add about five members there. A failure names only the step. The page content and the browser output are never printed.
 
 ## 2. Phase 0 — State-first reconciliation (mandatory before any write)
 

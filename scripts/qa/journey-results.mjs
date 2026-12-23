@@ -171,6 +171,7 @@ const knownShardWeights = {
   'membership-deadlines.spec.ts': 10,
   'owner-journey.spec.ts': 8,
   'membership-permissions.spec.ts': 7,
+  'release-journey.spec.ts': 9,
   'membership-recovery.spec.ts': 5,
   'membership-validity.spec.ts': 4,
   'site-management.spec.ts': 3,
