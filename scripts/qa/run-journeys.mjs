@@ -39,7 +39,7 @@ if (reuse && rebuild) throw new Error('--reuse-build and --rebuild are mutually 
 const selectedFiles = [];
 while (args.includes('--selected-file')) selectedFiles.push(resolve(root, option('--selected-file')));
 const pnpm = pnpmPath();
-if (!/^v24\.24\./.test(process.version)) throw new Error('Use Node 24.24.x.');
+if (!/^v24\.18\./.test(process.version)) throw new Error('Use Node 24.18.x.');
 function sourceIdentity(directory) {
   const git = (...values) => execFileSync('git', ['-C', directory, ...values], { maxBuffer: 32 * 1024 * 1024 });
   const paths = ['--', '.', ':(exclude,glob)**/.env*'];

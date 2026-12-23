@@ -4,7 +4,7 @@
   "private": true,
   "packageManager": "pnpm@11.15.0",
   "engines": {
-    "node": "24.24.x"
+    "node": "24.18.x"
   },
   "scripts": {
     "agent:setup": "pnpm install --frozen-lockfile && pnpm exec playwright install chromium && pnpm env:check",

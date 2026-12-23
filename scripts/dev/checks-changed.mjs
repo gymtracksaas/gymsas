@@ -403,7 +403,7 @@ export async function main(argv) {
     console.log('No checks executed.');
     return 0;
   }
-  if (!/^v24\.24\./.test(process.version)) throw new Error('Use the Node 24.24.x toolchain declared in package.json');
+  if (!/^v24\.18\./.test(process.version)) throw new Error('Use the Node 24.18.x toolchain declared in package.json');
   const outputRoot = resolve(root, '.cache/focused-checks');
   mkdirSync(outputRoot, { recursive: true, mode: 0o700 });
   const output = mkdtempSync(resolve(outputRoot, 'run-'));
