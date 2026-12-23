@@ -14,7 +14,7 @@ export function CashSetupPrompt() {
       <section aria-labelledby="cash-setup-heading" className="flex flex-col gap-3">
         <h2 className="text-lg font-semibold" id="cash-setup-heading">{copy.setupTitle}</h2>
         <p className="max-w-3xl text-sm leading-relaxed text-muted-foreground">{copy.setupDescription}</p>
-        <Button className="min-h-11 self-start" type="button" variant="outline" onClick={() => workspace.open({ kind: "code" })}>
+        <Button className="min-h-11 self-start" type="button" variant="outline" onClick={event => workspace.open({ kind: "code" }, event.currentTarget)}>
           {copy.setupTitle}
         </Button>
       </section>

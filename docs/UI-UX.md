@@ -179,6 +179,10 @@ The Platform Admin organization detail offers **Créer un compte propriétaire**
   An unavailable list or an invalid filter keeps the action. Clearing shows the
   complete list and moves the focus to the first filter field. The fields never
   move when the action appears.
+- Under 640 px, Échéances and Caisse show each table row as a card with its
+  actions (`_components/phone-rows.ts`). The same elements are restyled, so a row
+  and its actions exist once. A row carries explicit table roles and a name: the
+  member and number, or the amount and date.
 - In the Members action row, Set my cash code opens personal code setup.
   Register & collect cash opens registration. The registration form uses the
   same English setup label when it asks for a cash code.
