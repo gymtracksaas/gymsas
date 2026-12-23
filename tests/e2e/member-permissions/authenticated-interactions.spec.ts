@@ -3,7 +3,7 @@ import { createServer, request as sendHttp } from "node:http";
 import { once } from "node:events";
 import { randomUUID } from "node:crypto";
 import { test as baseTest, expect, type BrowserContext, type Frame } from "@playwright/test";
-import { addMemberControl, membersUrl, signIn, signOut } from "./browser-steps.ts";
+import { addMemberControl, expectSignedInAs, membersUrl, openAccountMenuAs, signIn, signOut } from "./browser-steps.ts";
 import { JOURNEY_FIXTURES, JOURNEY_SITES, LOCAL_API_URL, LOCAL_WEB_URL, TRACE_PROXY_HEADER_ENABLED, SERVER_TIMINGS_ENABLED, journeyTemplatePort, observeServerTimings, pgProgram, startMemberAcceptanceHarness, type MemberAcceptanceHarness } from "./local-harness.ts";
 import { FIXTURE_PASSWORD } from "./local-auth-server.ts";
 
@@ -810,7 +810,7 @@ test("dashboard delayed cash logout revocation hides protected content before na
     await signInWithLoadedDashboard(page);
     const delayed = await visitDelayedDashboardViaSidebar(page, traffic);
     hold = delayed.hold;
-    await expect(page.getByText(owner.email, { exact: true }).filter({ visible: true }).first()).toBeVisible();
+    await openAccountMenuAs(page, owner.email);
     const other = await logoutInOtherTab(context);
     try {
       await expect(page).toHaveURL(/\/login(?:\?|$)/);
@@ -1792,6 +1792,7 @@ test("WP04 owner logout hides the other tab before navigation", async ({ page, c
   await signIn(page, owner);
   await page.goto(`/dashboard?organization=${owner.organizationId}`);
   await expect(page.getByRole("heading", { name: "Cash overview" })).toBeVisible();
+  await openAccountMenuAs(page, owner.email);
   const other = await logoutInOtherTab(context);
   await expect(page).toHaveURL(/\/login(?:\?|$)/);
   await expectNoOwnerDashboard(page);
@@ -1809,8 +1810,7 @@ test("WP04 owner switching to staff replaces the other tab", async ({ page, cont
   await signIn(other, JOURNEY_FIXTURES.manager);
   await expect(page.getByText(owner.email, { exact: true })).toHaveCount(0);
   await page.goto(`/dashboard?organization=${owner.organizationId}`);
-  await expect(page.getByText(JOURNEY_FIXTURES.manager.email, { exact: true }).filter({ visible: true }).first()).toBeVisible();
-  await expect(page.getByText(owner.email, { exact: true })).toHaveCount(0);
+  await expectSignedInAs(page, JOURNEY_FIXTURES.manager.email, owner.email);
   await other.close();
 });
 
@@ -1818,14 +1818,13 @@ test("WP04 staff switching to owner replaces the other tab", async ({ page, cont
   const manager = JOURNEY_FIXTURES.manager;
   await signIn(page, manager);
   await page.goto(`/dashboard?organization=${manager.organizationId}`);
-  await expect(page.getByText(manager.email, { exact: true }).filter({ visible: true }).first()).toBeVisible();
+  await openAccountMenuAs(page, manager.email);
   const other = await logoutInOtherTab(context);
   await expect(page).toHaveURL(/\/login(?:\?|$)/);
   await expect(page.getByText(manager.email, { exact: true })).toHaveCount(0);
   await signIn(other, JOURNEY_FIXTURES.owner);
   await page.goto(`/dashboard?organization=${JOURNEY_FIXTURES.owner.organizationId}`);
-  await expect(page.getByText(JOURNEY_FIXTURES.owner.email, { exact: true }).filter({ visible: true }).first()).toBeVisible();
-  await expect(page.getByText(manager.email, { exact: true })).toHaveCount(0);
+  await expectSignedInAs(page, JOURNEY_FIXTURES.owner.email, manager.email);
   await other.close();
 });
 
@@ -1877,8 +1876,7 @@ test("WP04 a delayed previous-identity response cannot restore owner content", a
   await expect(page.getByRole("heading", { name: "Cash overview" })).toBeHidden();
   await expect(page.getByText("Journey Reader", { exact: true })).toBeHidden();
   await page.goto(`/dashboard?organization=${JOURNEY_FIXTURES.manager.organizationId}`);
-  await expect(page.getByText(JOURNEY_FIXTURES.manager.email, { exact: true }).filter({ visible: true }).first()).toBeVisible();
-  await expect(page.getByText(owner.email, { exact: true })).toHaveCount(0);
+  await expectSignedInAs(page, JOURNEY_FIXTURES.manager.email, owner.email);
   await page.unrouteAll({ behavior: "ignoreErrors" });
   await other.close();
 });
@@ -1896,8 +1894,7 @@ test("WP04 back after logout does not restore owner content", async ({ page, con
   await signIn(other, JOURNEY_FIXTURES.manager);
   await page.goForward().catch(() => undefined);
   await page.goto(`/dashboard?organization=${owner.organizationId}`);
-  await expect(page.getByText(JOURNEY_FIXTURES.manager.email, { exact: true }).filter({ visible: true }).first()).toBeVisible();
-  await expect(page.getByText(owner.email, { exact: true })).toHaveCount(0);
+  await expectSignedInAs(page, JOURNEY_FIXTURES.manager.email, owner.email);
   await other.close();
 });
 
@@ -1906,6 +1903,7 @@ test("WP04 a frozen tab drops owner content when it resumes", async ({ page, con
   await signIn(page, owner);
   await page.goto(`/dashboard?organization=${owner.organizationId}`);
   await expect(page.getByRole("heading", { name: "Cash overview" })).toBeVisible();
+  await openAccountMenuAs(page, owner.email);
   const cdp = await context.newCDPSession(page);
   await cdp.send("Page.setWebLifecycleState", { state: "frozen" });
   const other = await logoutInOtherTab(context);
@@ -1919,8 +1917,7 @@ test("WP04 a frozen tab drops owner content when it resumes", async ({ page, con
   await expect(page.getByRole("heading", { name: "Cash overview" })).toBeHidden();
   await expect(page.getByText(owner.email, { exact: true }).filter({ visible: true })).toHaveCount(0);
   await page.goto(`/dashboard?organization=${owner.organizationId}`);
-  await expect(page.getByText(JOURNEY_FIXTURES.manager.email, { exact: true }).filter({ visible: true }).first()).toBeVisible();
-  await expect(page.getByText(owner.email, { exact: true })).toHaveCount(0);
+  await expectSignedInAs(page, JOURNEY_FIXTURES.manager.email, owner.email);
   await other.close();
 });
 
@@ -1955,8 +1952,7 @@ test("WP04 storage fallback works when BroadcastChannel is unavailable", async (
   await expect(tab.getByText(owner.email, { exact: true })).toBeHidden();
   await signIn(other, JOURNEY_FIXTURES.manager);
   await tab.goto(`/dashboard?organization=${owner.organizationId}`);
-  await expect(tab.getByText(JOURNEY_FIXTURES.manager.email, { exact: true }).filter({ visible: true }).first()).toBeVisible();
-  await expect(tab.getByText(owner.email, { exact: true })).toHaveCount(0);
+  await expectSignedInAs(tab, JOURNEY_FIXTURES.manager.email, owner.email);
   await tab.close();
   await other.close();
 });
@@ -1992,15 +1988,15 @@ test("WP04 repeated logout and login never leaves the previous identity visible"
   const manager = JOURNEY_FIXTURES.manager;
   await signIn(page, owner);
   await page.goto(`/dashboard?organization=${owner.organizationId}`);
-  await expect(page.getByText(owner.email, { exact: true }).filter({ visible: true }).first()).toBeVisible();
+  await openAccountMenuAs(page, owner.email);
   for (const next of [manager, owner, manager]) {
     const other = await logoutInOtherTab(context);
     await expect(page).toHaveURL(/\/login(?:\?|$)/);
     await signIn(other, next);
     await page.goto(`/dashboard?organization=${next.organizationId}`);
-      await expect(page.getByText(next.email, { exact: true }).filter({ visible: true }).first()).toBeVisible();
     const previous = next.email === owner.email ? manager.email : owner.email;
-    await expect(page.getByText(previous, { exact: true })).toHaveCount(0);
+    await expectSignedInAs(page, next.email, previous);
+    await openAccountMenuAs(page, next.email);
     await other.close();
   }
 });
@@ -2038,6 +2034,7 @@ test("WP04 an offline tab restored later does not show the previous owner", asyn
   await signIn(page, owner);
   await page.goto(`/dashboard?organization=${owner.organizationId}`);
   await expect(page.getByRole("heading", { name: "Cash overview" })).toBeVisible();
+  await openAccountMenuAs(page, owner.email);
   const cdp = await context.newCDPSession(page);
   await cdp.send("Network.enable");
   await cdp.send("Network.emulateNetworkConditions", {
@@ -2058,8 +2055,7 @@ test("WP04 an offline tab restored later does not show the previous owner", asyn
   });
   await page.evaluate(() => window.dispatchEvent(new Event("online")));
   await expect(page).toHaveURL(url => url.pathname === "/dashboard" && url.searchParams.get("organization") === owner.organizationId);
-  await expect(page.getByText(JOURNEY_FIXTURES.manager.email, { exact: true }).filter({ visible: true }).first()).toBeVisible();
-  await expect(page.getByText(owner.email, { exact: true })).toHaveCount(0);
+  await expectSignedInAs(page, JOURNEY_FIXTURES.manager.email, owner.email);
   await other.close();
 });
 

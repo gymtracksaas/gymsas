@@ -33,6 +33,18 @@ export async function signOut(page: Page): Promise<void> {
   await logOut.click();
 }
 
+export async function openAccountMenuAs(page: Page, email: string): Promise<void> {
+  await page.getByRole("button", { name: "Account menu", exact: true }).click();
+  await expect(page.getByRole("menu").getByText(email, { exact: true })).toBeVisible();
+}
+
+export async function expectSignedInAs(page: Page, email: string, previousEmail: string): Promise<void> {
+  await openAccountMenuAs(page, email);
+  await expect(page.getByText(previousEmail, { exact: true })).toHaveCount(0);
+  await page.keyboard.press("Escape");
+  await expect(page.getByRole("menu")).toHaveCount(0);
+}
+
 /** The Members list for an organization. */
 export function membersUrl(organizationId: string): string {
   return `${LOCAL_WEB_URL}/dashboard/members?organization=${organizationId}`;
