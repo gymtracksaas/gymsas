@@ -121,7 +121,7 @@ jobs:
         run: PLAYWRIGHT_SKIP_BROWSER_DOWNLOAD=0 pnpm exec playwright install --with-deps --only-shell chromium
       - name: Check that the release can start
         id: check
-        timeout-minutes: 5
+        timeout-minutes: 10
         env:
           GH_TOKEN: ${{ github.token }}
           PROD_MIGRATION_CA_PEM_B64: ${{ secrets.PROD_MIGRATION_CA_PEM_B64 }}

@@ -159,12 +159,17 @@ function startProduction(t, overrides = {}) {
     return { verified: true, name: 'backup-1', tables: 3, restoreSeconds: 4, rehearsed: world.pending.length, sha256: 'd'.repeat(64) };
   };
 
+  const checkReadiness = async () => {
+    const passed = !world.fail.readiness;
+    return { ready: passed, rows: [{ name: 'Test gym', passed, detail: passed ? 'fine' : 'The test gym must not require a cash code.' }] };
+  };
+
   let runs = 0;
   const release = async () => {
     runs += 1;
     const runnerTemp = join(directory, String(runs));
     const lines = [];
-    const options = { env: { ...env, RUNNER_TEMP: runnerTemp }, run, fetchImpl, sleep: async () => {}, log: (line) => lines.push(line), backUp };
+    const options = { env: { ...env, RUNNER_TEMP: runnerTemp }, run, fetchImpl, sleep: async () => {}, log: (line) => lines.push(line), backUp, checkReadiness };
     const statePath = join(runnerTemp, 'release-state/release.json');
     let error;
     for (const step of releaseSteps) {
@@ -212,6 +217,7 @@ for (const [title, overrides, expected] of [
   ['the API build fails', { fail: { 'build api': true } }, /staged api build is not a ready/],
   ['the web build fails', { fail: { 'vercel deploy prj_web': {} } }, /vercel deploy failed for the web/],
   ['the backup cannot be verified', { fail: { backup: true } }, /restored copy differs from production/],
+  ['production is not ready', { fail: { readiness: true } }, /Not ready: Test gym: The test gym must not require a cash code/],
   ['main moved', { main: oldSha }, /main moved/],
   ['the live pair is mixed', { deployments: { dpl_Api0: { app: 'api', revision: sha }, dpl_Web0: { app: 'web', revision: oldSha } } }, /different commits/],
 ]) {

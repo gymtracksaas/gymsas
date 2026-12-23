@@ -72,6 +72,12 @@ export async function readVercelBaseline({ env = process.env, fetchImpl = fetch 
   };
 }
 
+export async function readProductionVariables({ projectId, env = process.env, fetchImpl = fetch }) {
+  const token = requireEnv(env, 'VERCEL_TOKEN');
+  const { envs = [] } = await vercelJson(`/v9/projects/${projectId}/env?teamId=${requireEnv(env, 'VERCEL_ORG_ID')}`, { token, fetchImpl });
+  return envs.filter(({ target }) => [target].flat().includes('production')).map(({ key }) => key);
+}
+
 export async function resolveVercelDeployment({ id, url, env = process.env, fetchImpl = fetch }) {
   const token = requireEnv(env, 'VERCEL_TOKEN');
   const teamId = requireEnv(env, 'VERCEL_ORG_ID');
@@ -147,6 +153,18 @@ async function assertHttpStatus(fetchImpl, url, expected, headers = {}) {
   return res;
 }
 
+export async function signInToProduction({ email, password, env = process.env, fetchImpl = fetch }) {
+  const response = await fetchImpl(`${prodSupabaseUrl}/auth/v1/token?grant_type=password`, {
+    method: 'POST',
+    headers: { apikey: requireEnv(env, 'PROD_SUPABASE_PUBLISHABLE_KEY'), 'Content-Type': 'application/json' },
+    body: JSON.stringify({ email, password }),
+  });
+  if (!response.ok) throw new Error(`PROD smoke sign-in failed with HTTP ${response.status}.`);
+  const { access_token: accessToken } = await response.json();
+  if (!accessToken) throw new Error('PROD smoke sign-in returned no access token.');
+  return accessToken;
+}
+
 export async function runProdSmoke({
   mode,
   webUrl,
@@ -160,7 +178,6 @@ export async function runProdSmoke({
   }
   const email = requireEnv(env, 'PROD_SMOKE_OWNER_EMAIL');
   const password = requireEnv(env, 'PROD_SMOKE_OWNER_PASSWORD');
-  const supabaseKey = requireEnv(env, 'PROD_SUPABASE_PUBLISHABLE_KEY');
   const resolvedWeb = (mode === 'live' ? liveWebOrigin : webUrl ?? '').replace(/\/$/, '');
   const resolvedApi = (mode === 'live' ? liveApiOrigin : apiUrl ?? '').replace(/\/$/, '');
   if (!resolvedWeb || !resolvedApi) throw new Error('Staged smoke requires --web-url and --api-url.');
@@ -184,15 +201,7 @@ export async function runProdSmoke({
   await assertHttpStatus(fetchImpl, `${resolvedApi}/health/database`, [200], apiHeaders);
   await assertHttpStatus(fetchImpl, `${resolvedApi}/v1/me/context`, [401], apiHeaders);
 
-  const authRes = await fetchImpl(`${prodSupabaseUrl}/auth/v1/token?grant_type=password`, {
-    method: 'POST',
-    headers: { apikey: supabaseKey, 'Content-Type': 'application/json' },
-    body: JSON.stringify({ email, password }),
-  });
-  if (!authRes.ok) throw new Error(`PROD smoke owner sign-in failed with HTTP ${authRes.status}.`);
-  const authBody = await authRes.json();
-  const accessToken = authBody.access_token;
-  if (!accessToken) throw new Error('PROD smoke owner sign-in returned no access token.');
+  const accessToken = await signInToProduction({ email, password, env, fetchImpl });
 
   const authHeaders = { ...apiHeaders, Authorization: `Bearer ${accessToken}` };
   const ctxRes = await fetchImpl(`${resolvedApi}/v1/me/context`, { headers: authHeaders });
