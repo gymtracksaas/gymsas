@@ -4,10 +4,22 @@ One record per release, in the **GitHub Release description** on its `prod-v*` t
 
 ## Automated release
 
-The `publish` step writes the record: version, `main` SHA, run, migrations with checksums, build IDs and the live check result. Verify it and add what the job cannot know. Do not fill in the template below, and keep the generated text.
+The `publish` step writes the record from what its own attempt did. After a retry it can look complete and still be wrong. Editing it is a release write: without authority, report the corrections instead. Do not fill in the template below.
 
-1. **Compare** the tag, SHA, ledger versions and build IDs with the [completion checklist](rollout.md#completion-checklist).
-2. **Repair `unknown` values.** When a rerun only had to publish, the job no longer knows the starting ledger, the migrations or the staged builds, and it lists the new builds as the baseline. Take the real values from the log of the attempt that deployed: `gh run view <run> --attempt <n> --log`.
+1. **List every attempt** of the `main` run and what each one did ([command](rollout.md#read-only-commands)). For a release that finished on its first attempt, comparing the record with that log and the [completion checklist](rollout.md#completion-checklist) is enough.
+2. **Correct the generated tables** where a retry changed their meaning:
+
+   | Field | What a retry can print | Correct value |
+   |---|---|---|
+   | Web and API baseline | The new builds | The builds that served before the first attempt, from its `check` line |
+   | Staged and promoted IDs | `unknown` | The IDs from the `promote` line of the attempt that moved the domains |
+   | Starting ledger head | `unknown`, or the version after the first attempt | The ledger version in the readiness table of the first attempt |
+   | Applied boundary | `unknown` | The version in the `migrate` line, confirmed by a new readiness check |
+   | Pending SQL applied | "None (already at boundary)" | Everything the whole release applied: the manifest entries after the starting head, up to the boundary. Their checksums are the reviewed ones, not proof of what ran |
+   | Receipt | "N/A (0 pending)" | The logs do not show the receipt name. If an earlier attempt applied SQL, write "not available" |
+   | Runtime verification | "Passed", even with an empty catalog version | Passed only if a `migrate` line or a new readiness check proves it for that boundary. Otherwise "not verified" |
+
+   "None" is correct only when no attempt applied SQL. Never invent a receipt, a checksum or a result. Keep the generated change notes.
 3. **Add** a section below the generated text:
 
    ```markdown
@@ -16,7 +28,8 @@ The `publish` step writes the record: version, `main` SHA, run, migrations with 
    - Authorized by, date and scope:
    - Release pull request, tested develop SHA and its run:
    - Review, or the exact exception and who granted it:
-   - Reruns, failures and recovery:
+   - Attempts, what each one did, and recovery:
+   - Corrected fields, and items that stay unverified:
    - Independent live checks and time (UTC):
    - Node.js and time zone data versions, web and API:
    - Not tested: signed-in use, email delivery, backup restore
@@ -30,7 +43,7 @@ The `publish` step writes the record: version, `main` SHA, run, migrations with 
 
 4. **Link** the GitHub Release in a comment on the release pull request.
 
-If the tag exists without a GitHub Release, use the [resume table](rollout.md#resume-an-interrupted-release) first. Once GitHub no longer allows a rerun, create the record with `gh release create <tag> --verify-tag` and the values from the log.
+If the tag exists without a GitHub Release, start with [publish only](rollout.md#before-any-rerun). A record that you create yourself follows the same rules.
 
 ## Manual release template
 

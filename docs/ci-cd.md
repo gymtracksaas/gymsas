@@ -79,7 +79,7 @@ migrations and the risks found in the changed files. It never merges.
   the job shows a link and the text, a person opens it once, and later runs update it.
 - GitHub holds the checks of a pull request opened by Actions until a person selects **Approve workflows to run**.
 - While it is open, every push to develop also runs the full release gate.
-- Merging it deploys production. Follow the [automated release](production/rollout.md#automated-release).
+- Opening it runs the full gate, and merging it can deploy production on its own. Follow the [automated release](production/rollout.md#automated-release).
 
 Build and receipt artifacts are named by workflow run ID and overwritten on rerun, while receipts bind the
 exact source SHA and run ID. You can rerun all jobs, failed jobs or one job; rerun `receipts` after

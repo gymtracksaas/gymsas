@@ -47,7 +47,7 @@ The additive migration `20261219090000_dashboard_cash_projection.sql` adds the d
 
 ## PROD releases (owner-controlled)
 
-The owner authorizes each production release ([standing authorization](../AGENTS.md#standing-authorization)). A merge of `develop` into `main` then applies the waiting reviewed migrations as one step of the [automated release](production/rollout.md#automated-release). Nobody runs PROD SQL by hand next to it. Gates, rehearsal and recovery are in [production/database-release.md](production/database-release.md).
+The owner authorizes each production release ([standing authorization](../AGENTS.md#standing-authorization)). An authorized merge of `develop` into `main` can then apply the waiting reviewed migrations, as one step of the [automated release](production/rollout.md#automated-release). Nobody runs PROD SQL by hand next to it. Gates, rehearsal and recovery are in [production/database-release.md](production/database-release.md).
 
 - SQL must stay backward-compatible with the live app. Use Expand -> Deploy -> Contract for renames and drops.
 - Risky SQL needs a [review entry](production/database-release.md#review-risky-sql) in the pull request that adds it.

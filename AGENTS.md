@@ -1,14 +1,15 @@
 # Gymtrack engineering guidance
 
-Gymtrack helps Moroccan gym operators manage organizations, sites, members, plans and memberships. [CONTEXT.md](CONTEXT.md) owns domain terms and implemented scope. This is the application and SQL repository, `gymtracksaas/gymsas`: application MRs target `develop`, and `main` is the reviewed production release branch. A merge into it deploys.
+Gymtrack helps Moroccan gym operators manage organizations, sites, members, plans and memberships. [CONTEXT.md](CONTEXT.md) owns domain terms and implemented scope. This is the application and SQL repository, `gymtracksaas/gymsas`: application MRs target `develop`, and `main` is the reviewed production release branch. A merge into it can deploy production.
 
 ## Release or resume production
 
-**Merging into `main` deploys production.** Follow the [automated release](docs/production/rollout.md#automated-release), under [standing authorization](#standing-authorization).
+**A merge into `main` can deploy production on its own.** Follow the [automated release](docs/production/rollout.md#automated-release), under [standing authorization](#standing-authorization).
 
-- **Assess** or **prepare:** report the state or get the pull request ready, then stop before the merge.
-- **Ship:** the owner names the release pull request or SHA. Continue until the live checks, tag and release record are verified.
-- **Resume:** read the live state first, then use the [resume table](docs/production/rollout.md#resume-an-interrupted-release). Never repeat a step blindly.
+- **Assess:** read only. Write nothing remote, and report what you could not verify.
+- **Prepare:** assemble the candidate and its text. Open or change a draft only if asked. Never turn on production or merge.
+- **Ship:** needs the owner's current authority for the named pull request or SHA. Then continue until every check, the tag and the record are verified.
+- **Resume:** read the live state, then use the [resume table](docs/production/rollout.md#resume-an-interrupted-release). Without current authority for that SHA, stay read-only.
 - Permission to merge into `develop`, or an exception from an earlier release, never carries over.
 
 ## Start here
