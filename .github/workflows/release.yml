@@ -95,7 +95,7 @@ jobs:
       && vars.PRODUCTION_ENABLED == 'true'
       && github.actor != 'dependabot[bot]'
     runs-on: ubuntu-24.04
-    timeout-minutes: 140
+    timeout-minutes: 170
     environment: production
     concurrency:
       group: gymtrack-production
@@ -113,10 +113,12 @@ jobs:
           node-version: 24.24.0
       - run: |
           corepack enable
-          pnpm install --frozen-lockfile --filter api...
+          pnpm install --frozen-lockfile --filter gymsas --filter api...
           npm install -g vercel@59.17.0
       - uses: ./.github/actions/postgres
       - uses: ./.github/actions/age
+      - name: Install the browser
+        run: PLAYWRIGHT_SKIP_BROWSER_DOWNLOAD=0 pnpm exec playwright install --with-deps --only-shell chromium
       - name: Check that the release can start
         id: check
         timeout-minutes: 5
@@ -134,13 +136,15 @@ jobs:
           PROD_SUPABASE_PUBLISHABLE_KEY: ${{ secrets.PROD_SUPABASE_PUBLISHABLE_KEY }}
           VERCEL_API_PROTECTION_BYPASS_SECRET: ${{ secrets.VERCEL_API_PROTECTION_BYPASS_SECRET }}
           VERCEL_WEB_PROTECTION_BYPASS_SECRET: ${{ secrets.VERCEL_WEB_PROTECTION_BYPASS_SECRET }}
+          PROD_SMOKE_STAFF_EMAIL: ${{ secrets.PROD_SMOKE_STAFF_EMAIL }}
+          PROD_SMOKE_STAFF_PASSWORD: ${{ secrets.PROD_SMOKE_STAFF_PASSWORD }}
           OPS_REPOSITORY: ${{ secrets.OPS_REPOSITORY }}
           OPS_TOKEN: ${{ secrets.OPS_TOKEN }}
           BACKUP_PUBLIC_KEY: ${{ secrets.BACKUP_PUBLIC_KEY }}
         run: node scripts/delivery/release.mjs check
       - name: Build both apps without moving a domain
         if: steps.check.outputs.live != 'true'
-        timeout-minutes: 30
+        timeout-minutes: 40
         env:
           VERCEL_TOKEN: ${{ secrets.VERCEL_TOKEN }}
           VERCEL_ORG_ID: ${{ secrets.VERCEL_ORG_ID }}
@@ -173,13 +177,15 @@ jobs:
         run: node scripts/delivery/release.mjs migrate
       - name: Test both staged builds
         if: steps.check.outputs.live != 'true'
-        timeout-minutes: 10
+        timeout-minutes: 15
         env:
           PROD_SMOKE_OWNER_EMAIL: ${{ secrets.PROD_SMOKE_OWNER_EMAIL }}
           PROD_SMOKE_OWNER_PASSWORD: ${{ secrets.PROD_SMOKE_OWNER_PASSWORD }}
           PROD_SUPABASE_PUBLISHABLE_KEY: ${{ secrets.PROD_SUPABASE_PUBLISHABLE_KEY }}
           VERCEL_API_PROTECTION_BYPASS_SECRET: ${{ secrets.VERCEL_API_PROTECTION_BYPASS_SECRET }}
           VERCEL_WEB_PROTECTION_BYPASS_SECRET: ${{ secrets.VERCEL_WEB_PROTECTION_BYPASS_SECRET }}
+          PROD_SMOKE_STAFF_EMAIL: ${{ secrets.PROD_SMOKE_STAFF_EMAIL }}
+          PROD_SMOKE_STAFF_PASSWORD: ${{ secrets.PROD_SMOKE_STAFF_PASSWORD }}
         run: node scripts/delivery/release.mjs test-staged
       - name: Move the API domain, then the web domain
         if: steps.check.outputs.live != 'true'
@@ -191,7 +197,7 @@ jobs:
           VERCEL_API_PROJECT_ID: ${{ secrets.VERCEL_API_PROJECT_ID }}
         run: node scripts/delivery/release.mjs promote
       - name: Test and watch production
-        timeout-minutes: 15
+        timeout-minutes: 20
         env:
           VERCEL_TOKEN: ${{ secrets.VERCEL_TOKEN }}
           VERCEL_ORG_ID: ${{ secrets.VERCEL_ORG_ID }}
@@ -202,6 +208,8 @@ jobs:
           PROD_SUPABASE_PUBLISHABLE_KEY: ${{ secrets.PROD_SUPABASE_PUBLISHABLE_KEY }}
           VERCEL_API_PROTECTION_BYPASS_SECRET: ${{ secrets.VERCEL_API_PROTECTION_BYPASS_SECRET }}
           VERCEL_WEB_PROTECTION_BYPASS_SECRET: ${{ secrets.VERCEL_WEB_PROTECTION_BYPASS_SECRET }}
+          PROD_SMOKE_STAFF_EMAIL: ${{ secrets.PROD_SMOKE_STAFF_EMAIL }}
+          PROD_SMOKE_STAFF_PASSWORD: ${{ secrets.PROD_SMOKE_STAFF_PASSWORD }}
         run: node scripts/delivery/release.mjs test-live
       - name: Create the version tag and the release record
         timeout-minutes: 5

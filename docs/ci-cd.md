@@ -132,6 +132,9 @@ Populate these in the GitHub **production** environment (names only — never co
 - `VERCEL_API_PROJECT_ID`
 - `PROD_SMOKE_OWNER_EMAIL`
 - `PROD_SMOKE_OWNER_PASSWORD`
+- `PROD_SMOKE_STAFF_EMAIL`
+- `PROD_SMOKE_STAFF_PASSWORD`
+  ([the synthetic gym and its two accounts](production/rollout.md#browser-tests-in-a-release))
 - `PROD_SUPABASE_PUBLISHABLE_KEY`
 - `VERCEL_API_PROTECTION_BYPASS_SECRET`
 - `VERCEL_WEB_PROTECTION_BYPASS_SECRET`

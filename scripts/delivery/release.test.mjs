@@ -27,7 +27,7 @@ function startProduction(t, overrides = {}) {
     },
     pending: [{ name: `${throughVersion}_repair.sql`, checksum: 'c'.repeat(64) }],
     tags: [{ name: 'prod-v1.7.0', sha: oldSha }],
-    releases: [], issues: [], commands: [], down: new Set(), opsPrivate: true, fail: {},
+    releases: [], issues: [], commands: [], browsed: [], down: new Set(), opsPrivate: true, fail: {},
     ...overrides,
   };
   const env = {
@@ -51,13 +51,26 @@ function startProduction(t, overrides = {}) {
     if (command === 'vercel') {
       const app = extra.VERCEL_PROJECT_ID.slice(4);
       if (args[0] === 'deploy') {
-        const id = `dpl_${app}_New`;
-        world.deployments[id] = { app, revision: args[args.indexOf('--meta') + 1].split('=')[1] };
-        return { code: 0, stdout: `building\nhttps://${app}-staged.vercel.app\n`, stderr: '' };
+        const api = args.includes('--env') && args[args.indexOf('--env') + 1];
+        const label = api ? 'pair' : app;
+        if (api) assert.equal(api, 'GYMTRACK_API_URL=https://api-staged.vercel.app');
+        world.deployments[`dpl_${label}_New`] = { app, revision: args[args.indexOf('--meta') + 1].split('=')[1] };
+        return { code: 0, stdout: `building\nhttps://${label}-staged.vercel.app\n`, stderr: '' };
       }
       world.live[app] = args[1];
       if (args[0] === 'promote') world.autoAssign[app] = true;
       return { code: 0, stdout: '', stderr: '' };
+    }
+    if (args[0].endsWith('playwright/test/cli.js')) {
+      const { host } = new URL(extra.RELEASE_WEB_URL);
+      world.browsed.push([host, extra.RELEASE_WEB_BYPASS]);
+      const broken = world.fail[`browser ${host}`];
+      const steps = [{ title: 'staff signs in' }, { title: 'staff cannot collect cash', error: { message: `fill("${env.PROD_SMOKE_STAFF_PASSWORD}")` } }];
+      const specs = [
+        { title: 'owner', tests: [{ results: [{ status: 'passed', steps: [] }] }] },
+        { title: 'staff', tests: [{ results: [{ status: broken ? 'failed' : 'passed', steps: broken ? steps : [] }] }] },
+      ];
+      return { code: broken ? 1 : 0, stdout: broken === 'crash' ? '' : JSON.stringify({ suites: [{ specs }] }), stderr: '' };
     }
     if (args[0].endsWith('manual-prod.mjs')) {
       const { pending } = world;
@@ -108,7 +121,7 @@ function startProduction(t, overrides = {}) {
     const id = key.startsWith('dpl_') ? key : `dpl_${key.split('-')[0]}_New`;
     const { app, revision } = world.deployments[id];
     return Response.json({
-      id, url: `${app}-staged.vercel.app`, readyState: world.fail[`build ${app}`] ? 'ERROR' : 'READY', target: 'production',
+      id, url: `${id.split('_')[1].toLowerCase()}-staged.vercel.app`, readyState: world.fail[`build ${app}`] ? 'ERROR' : 'READY', target: 'production',
       meta: { releaseSha: revision },
     });
   };
@@ -172,18 +185,20 @@ function startProduction(t, overrides = {}) {
 }
 
 const previousPair = { api: 'dpl_Api0', web: 'dpl_Web0' };
+const browserCommand = 'node node_modules/@playwright/test/cli.js';
 const newPair = { api: 'dpl_api_New', web: 'dpl_web_New' };
 
 test('a release builds first, backs up, migrates, moves the API then the web, and tags last', async (t) => {
-  const { world, release } = startProduction(t);
+  const { world, env, release } = startProduction(t);
   const { error, state, caFileLeft } = await release();
   assert.equal(error, undefined);
   assert.deepEqual(world.commands, [
     'git rev-parse',
-    'vercel deploy prj_api', 'vercel deploy prj_web', 'backup',
-    'node scripts/db/manual-prod.mjs', 'node scripts/db/verify-api-runtime.mjs',
-    'vercel promote prj_api', 'vercel promote prj_web',
+    'vercel deploy prj_api', 'vercel deploy prj_web', 'vercel deploy prj_web', 'backup',
+    'node scripts/db/manual-prod.mjs', 'node scripts/db/verify-api-runtime.mjs', browserCommand,
+    'vercel promote prj_api', 'vercel promote prj_web', browserCommand,
   ]);
+  assert.deepEqual(world.browsed, [['pair-staged.vercel.app', env.VERCEL_WEB_PROTECTION_BYPASS_SECRET], [domains.web, '']]);
   assert.deepEqual(world.live, newPair);
   assert.deepEqual(world.autoAssign, { api: false, web: false });
   assert.deepEqual(world.tags.at(-1), { name: 'prod-v1.8.0', sha });
@@ -244,6 +259,24 @@ test('a staged failure promotes nothing', async (t) => {
   const { error } = await release();
   assert.match(error.message, /returned HTTP 500/);
   assert.ok(!world.commands.some((command) => command.startsWith('vercel promote')));
+});
+
+for (const [failure, expected] of [['step', /browser test as staff failed at: staff cannot collect cash\.$/], ['crash', /browser tests did not start/]]) {
+  test(`a staged browser failure (${failure}) promotes nothing and publishes no browser output`, async (t) => {
+    const { world, env, release } = startProduction(t, { fail: { 'browser pair-staged.vercel.app': failure } });
+    const { error, output } = await release();
+    assert.match(error.message, expected);
+    assert.deepEqual(world.live, previousPair);
+    assert.ok(!(output + JSON.stringify(world.issues)).includes(env.PROD_SMOKE_STAFF_PASSWORD));
+  });
+}
+
+test('a browser failure on the live domains restores the previous pair', async (t) => {
+  const { world, release } = startProduction(t, { fail: { [`browser ${domains.web}`]: 'step' } });
+  const { state } = await release();
+  assert.deepEqual(world.live, previousPair);
+  assert.equal(state.restore.passed, true);
+  assert.equal(world.tags.length, 1);
 });
 
 for (const [title, overrides, rolledBack] of [
@@ -322,7 +355,7 @@ test('a failed record leaves the live release alone and a retry only publishes',
   const { error, state } = await release();
   assert.equal(error, undefined);
   assert.equal(state.alreadyLive, true);
-  assert.deepEqual(world.commands.slice(before), ['git rev-parse']);
+  assert.deepEqual(world.commands.slice(before), ['git rev-parse', browserCommand]);
   assert.equal(world.releases.length, 1);
   assert.equal(world.tags.length, 2);
 });
