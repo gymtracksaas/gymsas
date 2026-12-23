@@ -548,12 +548,23 @@ test("dashboard delayed cash sidebar return keeps keyboard search focus, stable 
     expect(dashboardDocuments.length - documentsBefore, "sidebar return keeps the document").toBe(0);
     const before = await dashboardGeometry(page);
     expect(before.expiredBeforeCash, "deadline previews precede the pending cash section").toBe(true);
+    expect(before.searchBeforeLists, "member search precedes the deadline previews").toBe(true);
+    expect(before.listsBeforeShortcutsAndAccess, "shortcuts and Your access follow the cash section").toBe(true);
 
     hold.release();
     await expect(cash).not.toHaveAttribute("aria-busy", "true");
     await expect(page.getByRole("link", { name: "Open the cash ledger" })).toBeVisible();
     const after = await dashboardGeometry(page);
     expect(after.expiredBeforeCash, "deadline previews remain before the cash breakdown").toBe(true);
+    expect(after.searchBeforeLists, "member search still precedes the deadline previews").toBe(true);
+    expect(after.listsBeforeShortcutsAndAccess, "shortcuts and Your access still follow the cash section").toBe(true);
+    const access = page.locator("details").filter({ has: page.locator("summary", { hasText: "Your access" }) });
+    await expect(access, "Your access starts closed").not.toHaveAttribute("open", "");
+    await access.locator("summary").focus();
+    await page.keyboard.press("Enter");
+    await expect(access, "Your access opens from the keyboard").toHaveAttribute("open", "");
+    await expect(access.getByRole("heading", { name: "Sites", exact: true })).toBeVisible();
+    await expect(access.getByRole("heading", { name: "Organization and access", exact: true })).toBeVisible();
     assertStableDashboardGeometry(before, after);
     await expect(search).toBeFocused();
     await expect(search).toHaveValue("streaming-search-probe");
@@ -1375,6 +1386,17 @@ async function dashboardGeometry(page: import("@playwright/test").Page) {
       upcomingBeforeExpired,
       expiredBeforeCash: Boolean(expiredElement.compareDocumentPosition(cashElement) & Node.DOCUMENT_POSITION_FOLLOWING)
         && cashBox.top + 1 >= expiredBox.bottom,
+      searchBeforeLists: (() => {
+        const searchElement = document.querySelector("#dashboard-member-search");
+        return Boolean(searchElement && (searchElement.compareDocumentPosition(upcomingElement) & Node.DOCUMENT_POSITION_FOLLOWING));
+      })(),
+      listsBeforeShortcutsAndAccess: (() => {
+        const shortcuts = document.querySelector('nav[aria-label="Quick access"]');
+        const access = [...document.querySelectorAll("details")].find((node) => node.querySelector("summary")?.textContent?.trim() === "Your access") ?? null;
+        const follows = (first: Element, second: Element | null) =>
+          Boolean(second && (first.compareDocumentPosition(second) & Node.DOCUMENT_POSITION_FOLLOWING));
+        return follows(cashElement, shortcuts) && follows(shortcuts ?? cashElement, access);
+      })(),
       expiredPending: expiredElement.getAttribute("aria-busy") === "true",
     };
   });
