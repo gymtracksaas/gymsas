@@ -22,12 +22,12 @@ runs:
         done
     - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce
       with:
-        node-version: 24.18.0
+        node-version: 24.24.0
     - name: Install pinned pnpm
       shell: bash
       run: |
         npm install --global pnpm@11.15.0
-        test "$(node --version)" = v24.18.0
+        test "$(node --version)" = v24.24.0
         test "$(pnpm --version)" = 11.15.0
     - name: Locate pnpm store
       id: store

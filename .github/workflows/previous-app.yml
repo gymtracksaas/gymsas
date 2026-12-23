@@ -1,0 +1,60 @@
+name: Previous app
+on:
+  workflow_call:
+    inputs:
+      previous:
+        description: Commit that main served before this release.
+        required: true
+        type: string
+      candidate:
+        description: Commit whose migrations the previous app must accept.
+        required: true
+        type: string
+
+permissions:
+  contents: read
+
+defaults:
+  run:
+    shell: bash
+
+env:
+  PLAYWRIGHT_SKIP_BROWSER_DOWNLOAD: '1'
+  NEXT_TELEMETRY_DISABLED: '1'
+
+jobs:
+  journeys:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [1, 2, 3, 4]
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          ref: ${{ inputs.previous }}
+          persist-credentials: false
+          fetch-depth: 0
+      - uses: ./.github/actions/setup
+      - name: Install the candidate migrations under the previous app
+        env:
+          PREVIOUS: ${{ inputs.previous }}
+          CANDIDATE: ${{ inputs.candidate }}
+        run: |
+          git fetch --no-tags origin "$CANDIDATE"
+          test "$(git rev-parse HEAD)" = "$PREVIOUS"
+          git checkout "$CANDIDATE" -- supabase/migrations .github/actions/postgres
+          test -z "$(git diff --cached --name-only --diff-filter=DR HEAD -- supabase/migrations)"
+          git diff --cached --name-only HEAD -- supabase/migrations
+      - uses: ./.github/actions/postgres
+      - name: Install Chromium and browser dependencies
+        env:
+          PLAYWRIGHT_SKIP_BROWSER_DOWNLOAD: '0'
+        run: pnpm exec playwright install --with-deps chromium
+      - name: Run the previous journeys on the upgraded database
+        env:
+          SHARD: ${{ matrix.shard }}
+        run: |
+          CI=true timeout --signal=TERM --kill-after=30s 25m \
+            node scripts/qa/run-journeys.mjs --parallel-builds --output /tmp/previous-app "--shard=$SHARD/4"

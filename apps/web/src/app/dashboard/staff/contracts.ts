@@ -278,6 +278,12 @@ export function staffStateLabel(staff: StaffMember): string {
   return staff.status === "deactivated" ? "Deactivated" : "Active";
 }
 
+export function staffSiteAccessLabel(staff: StaffMember): string {
+  if (staff.role === "owner" && staff.status === "active") return "All sites · Owner";
+  if (staff.siteIds.length === 0) return "No site access";
+  return `${staff.siteIds.length} site(s)`;
+}
+
 export function staffFailureMessage(failure: CustomerFailure): string {
   switch (failure) {
     case "unauthenticated": return "Your session has ended. Sign in again.";

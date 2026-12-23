@@ -1,9 +1,23 @@
 import { randomUUID } from 'node:crypto';
+import { readFileSync } from 'node:fs';
+import { join } from 'node:path';
 import { ownerFunctionalTest as test, expect } from './journey-fixtures.ts';
 import { JOURNEY_FIXTURES, JOURNEY_SITES, LOCAL_WEB_URL } from './local-harness.ts';
 
 // quarantine: #109 existing multi-step journey timeout override
 test.setTimeout(120_000);
+
+test('the test browser applies the current, earlier and unaffected Morocco clock rules', async ({ page }) => {
+  const table = JSON.parse(readFileSync(join(process.cwd(), 'scripts/db/morocco-clock.json'), 'utf8')) as Array<{ zone: string; instant: string; local: string }>;
+  const answers = await page.evaluate(rows => rows.map(({ instant, zone }) => {
+    const parts = Object.fromEntries(new Intl.DateTimeFormat('en-CA', {
+      timeZone: zone, hourCycle: 'h23', year: 'numeric', month: '2-digit', day: '2-digit',
+      hour: '2-digit', minute: '2-digit', second: '2-digit',
+    }).formatToParts(new Date(instant)).map(part => [part.type, part.value]));
+    return `${parts.year}-${parts.month}-${parts.day} ${parts.hour}:${parts.minute}:${parts.second}`;
+  }), table);
+  expect(answers).toEqual(table.map(row => row.local));
+});
 
 for (const scenario of [
   { label: 'Upcoming', startDays: 30, endDays: 90 },
@@ -41,8 +55,8 @@ for (const scenario of [
         await expect(page.getByText(scenario.label, { exact: true }), 'computed validity reflects the date interval').toBeVisible();
         await expect(page.getByText('Recorded status: Active.', { exact: true }), 'the recorded status remains separately explained').toBeVisible();
         await expect(page.getByText(/As of .*Africa\/Casablanca\. The end date is included\./), 'the display explains its local-date basis').toBeVisible();
-        await expect(page.getByText(startDate, { exact: true }), 'start date is visible').toBeVisible();
-        await expect(page.getByText(endDate, { exact: true }), 'end date is visible').toBeVisible();
+        await expect(page.getByText(startDate.split('-').reverse().join('/'), { exact: true }), 'start date is visible').toBeVisible();
+        await expect(page.getByText(endDate.split('-').reverse().join('/'), { exact: true }), 'end date is visible').toBeVisible();
         await page.reload();
         await expect(page.getByText(scenario.label, { exact: true }), 'computed validity survives reload').toBeVisible();
       });

@@ -1,11 +1,11 @@
 "use client";
 
 import { useRef } from "react";
-import Link from "next/link";
 import { Building2, LogOut } from "lucide-react";
 import { DropdownMenu } from "radix-ui";
 
 import { Button } from "@/components/ui/button";
+import { WorkspaceLink as Link } from "@/components/unsaved-changes";
 import { accountInitials, type WorkspaceHeaderState } from "./workspace-header-model";
 
 const MENU_ITEM_CLASS =

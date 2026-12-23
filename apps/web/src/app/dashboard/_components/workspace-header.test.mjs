@@ -37,6 +37,16 @@ const stubs = new Map([
      export default ({ href, children, ...props }) => createElement("a", { href, ...props }, children);`,
   ],
   [
+    "next/navigation",
+    `export const useRouter = () => ({ push: () => {} });`,
+  ],
+  [
+    "@/components/unsaved-changes",
+    `import { createElement } from ${JSON.stringify(REACT_URL)};
+     export const useSurroundingUnsavedChanges = () => null;
+     export const WorkspaceLink = ({ href, children, prefetch, ...props }) => createElement("a", { href, "data-unsaved-guard": "true", ...props }, children);`,
+  ],
+  [
     "lucide-react",
     `import { createElement } from ${JSON.stringify(REACT_URL)};
      const Icon = (name) => (props) => createElement("svg", { "data-icon": name, ...props });
@@ -149,6 +159,7 @@ module.registerHooks({
 
 const {
   accountInitials,
+  headerMetaForPath,
   sameWorkspaceHeaderMeta,
   workspaceSiteLabel,
 } = await import("./workspace-header-model.ts");
@@ -215,6 +226,7 @@ test("accountInitials and sameWorkspaceHeaderMeta handle edge cases", () => {
   assert.equal(accountInitials(""), "GT");
 
   const meta = {
+    pathname: "/dashboard/members/m1",
     trail: [{ label: "Members", href: "/dashboard/members" }, { label: "Ali" }],
     siteLabel: { kind: "count", summary: "2 sites" },
   };
@@ -224,6 +236,60 @@ test("accountInitials and sameWorkspaceHeaderMeta handle edge cases", () => {
     sameWorkspaceHeaderMeta(meta, { ...meta, siteLabel: { kind: "count", summary: "3 sites" } }),
     false,
   );
+  assert.equal(sameWorkspaceHeaderMeta(meta, { ...meta, pathname: "/dashboard/members/m2" }), false);
+});
+
+test("the page path never names the previous page while another one loads or fails", () => {
+  const meta = {
+    pathname: "/dashboard/members",
+    trail: [{ label: "Members" }],
+    siteLabel: { kind: "count", summary: "2 sites" },
+  };
+  assert.equal(headerMetaForPath(meta, "/dashboard/members"), meta);
+  assert.deepEqual(headerMetaForPath(meta, "/dashboard/plans"), {
+    pathname: "/dashboard/plans",
+    trail: [],
+    siteLabel: { kind: "count", summary: "2 sites" },
+  });
+  assert.equal(headerMetaForPath(null, "/dashboard/plans"), null);
+});
+
+test("header links to another page keep the unsaved changes warning", () => {
+  const html = renderToStaticMarkup(
+    createElement(WorkspaceHeader, {
+      state: "verified",
+      headerMeta: {
+        pathname: "/dashboard/members/register",
+        trail: [{ label: "Members", href: "/dashboard/members" }, { label: "Register & collect cash" }],
+        siteLabel: null,
+      },
+      organizationName: "Atlas Gym",
+      roleLabel: "Owner",
+      signedInEmail: "owner@atlas.ma",
+      showSwitchOrganization: true,
+      organizationCount: 2,
+      showMobileMenu: true,
+    }),
+  );
+  assert.match(html, /<a href="\/dashboard\/members" data-unsaved-guard="true"/);
+  assert.match(html, /<a href="\/select-organization" data-unsaved-guard="true"/);
+  for (const [tag] of html.matchAll(/<a [^>]*>/g)) assert.match(tag, /data-unsaved-guard="true"/);
+});
+
+test("a form dialog that changes the address does not register the announcements again", () => {
+  const shell = readFileSync(new URL("./dashboard-shell.tsx", import.meta.url), "utf8");
+  const scope = shell.slice(shell.indexOf("export function WorkspaceScope("));
+  const register = scope.slice(scope.indexOf("registration.register("), scope.indexOf("registration.describe("));
+  assert.match(register, /announcementSummary/);
+  assert.doesNotMatch(register.slice(0, register.lastIndexOf("useLayoutEffect")), /pathname|trail|siteLabel/);
+});
+
+test("a page that fails before access is verified still offers Log out", () => {
+  const shell = readFileSync(new URL("./dashboard-shell.tsx", import.meta.url), "utf8");
+  const boundary = readFileSync(new URL("../error.tsx", import.meta.url), "utf8");
+  assert.match(boundary, /<WorkspaceScopeFailed \/>/);
+  assert.match(shell, /const fail = useCallback\(\(\) => setCleared\(true\), \[\]\)/);
+  assert.match(shell, /verified \? "verified" : cleared \? "cleared" : "checking"/);
 });
 
 test("AC-07: checking state hides email, role, gym, and bell while showing a neutral account placeholder", () => {
@@ -326,7 +392,6 @@ test("AC-05: sidebar contains navigation only — no bell, theme, account card, 
   const navigation = dashboardNavigation({
     organizationId: ORG_ID,
     role: "owner",
-    organizationCount: 3,
   });
 
   for (const collapsed of [false, true]) {

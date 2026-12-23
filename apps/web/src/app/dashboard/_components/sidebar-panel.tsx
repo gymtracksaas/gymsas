@@ -1,4 +1,7 @@
 import Link, { useLinkStatus } from "next/link";
+import { useRouter } from "next/navigation";
+import { useSurroundingUnsavedChanges } from "@/components/unsaved-changes";
+import { isSamePageNavigation } from "@/lib/unsaved-changes";
 import { PanelLeft, PanelLeftClose, X } from "lucide-react";
 
 import { Button } from "@/components/ui/button";
@@ -184,6 +187,8 @@ function SidebarLink({
   item: DashboardNavItem;
   onNavigate?: () => void;
 }) {
+  const guard = useSurroundingUnsavedChanges();
+  const router = useRouter();
   return (
     <Link
       aria-current={active ? "page" : undefined}
@@ -196,8 +201,19 @@ function SidebarLink({
         collapsed && "justify-center px-0",
       )}
       href={item.href}
-      onClick={onNavigate}
       prefetch={false}
+      onClick={(event) => {
+        if (event.button === 0 && !event.metaKey && !event.ctrlKey && !event.shiftKey && !event.altKey) {
+          onNavigate?.();
+        }
+      }}
+      onNavigate={(event) => {
+        onNavigate?.();
+        if (guard && !isSamePageNavigation(item.href, window.location.href) && guard.isChanged()) {
+          event.preventDefault();
+          guard.run(() => router.push(item.href));
+        }
+      }}
       title={collapsed ? item.label : undefined}
     >
       {active ? (

@@ -2,6 +2,8 @@
 
 Gymtrack has two separate Vercel projects — the **web** app and the **API** — and one PROD Supabase project. Start from the [production rollout runbook](rollout.md) for the end-to-end execution order; this guide owns the Vercel project controls, staging/promotion rules, and rollback limits.
 
+The [automated release](rollout.md#automated-release) stages, promotes and checks both projects itself, and tags last. For it, use this guide for the project settings and rollback limits. The tagging, staging, smoke and promotion steps below belong to the [manual release](rollout.md#manual-release): never run them next to the automated one.
+
 This is a procedure, not hosted evidence. Nothing here proves a live provider setting, a deployment identity or an accepted production journey. Release operators verify and record those facts in the GitHub Release description for each `prod-v*` tag. Provider changes, deployments, promotions and hosted acceptance are manual and owner-controlled by default. An agent may execute the full rollout end-to-end under [explicit authorization for the specific release](../../AGENTS.md#standing-authorization) and after satisfying the applicable release gates.
 
 ## Identify the targets before any action

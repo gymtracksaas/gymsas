@@ -4,7 +4,7 @@
   "private": true,
   "packageManager": "pnpm@11.15.0",
   "engines": {
-    "node": "24.18.x"
+    "node": "24.24.x"
   },
   "scripts": {
     "agent:setup": "pnpm install --frozen-lockfile && pnpm exec playwright install chromium && pnpm env:check",
@@ -29,11 +29,11 @@
     "checks:changed": "node scripts/dev/checks-changed.mjs",
     "doctor": "node scripts/dev/doctor.mjs",
     "sonar:pr": "node scripts/ci/sonar-pr-status.mjs",
-    "ci:status": "gh run list --repo gymtracksaas/gymsas --workflow ci.yml",
+    "ci:status": "gh run list --repo gymtracksaas/gymsas",
     "ci:logs": "gh run view --repo gymtracksaas/gymsas --log-failed",
     "ci:evidence": "gh run view --repo gymtracksaas/gymsas",
     "ci:run": "gh workflow run ci.yml --repo gymtracksaas/gymsas --ref develop",
-    "check:contract": "python3 scripts/ci/validate-customer-openapi.py docs/customer-domain-api-contract.yaml docs/payment-periods-api.yaml docs/demo-requests-api.yaml docs/admin-organizations-api.yaml",
+    "check:contract": "python3 scripts/ci/validate-customer-openapi.py docs/customer-domain-api-contract.yaml docs/payment-periods-api.yaml docs/demo-requests-api.yaml docs/admin-organizations-api.yaml docs/password-recovery-api.yaml",
     "test:delivery": "node scripts/dev/require-test-files.mjs \"scripts/tests/*.test.mjs\" \"scripts/db/*.test.mjs\" \"scripts/delivery/*.test.mjs\" \"scripts/ci/*.test.mjs\" \"scripts/dev/*.test.mjs\" && node --test \"scripts/tests/*.test.mjs\" \"scripts/db/*.test.mjs\" \"scripts/delivery/*.test.mjs\" \"scripts/ci/*.test.mjs\" \"scripts/dev/*.test.mjs\"",
     "check:web": "pnpm run lint:web && pnpm run typecheck:web && pnpm run test:web && pnpm run build:web",
     "check:api": "pnpm run lint:api && pnpm run typecheck:api && pnpm run test:api && pnpm run test:e2e:api && pnpm run build:api",

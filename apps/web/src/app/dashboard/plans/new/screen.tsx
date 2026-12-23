@@ -5,6 +5,7 @@ import { FormCancelLink, FormDialogBody } from "@/app/dashboard/_components/dash
 
 import { ActionLink } from "@/components/actions";
 import { Card } from "@/components/ui/card";
+import { UnsavedChangesScope } from "@/components/unsaved-changes";
 import { createPlanAction } from "../actions";
 import { PlanForm } from "../_components/plan-form";
 import { PlanFailure } from "../_components/plan-state";
@@ -53,10 +54,12 @@ export async function NewPlanScreen({ searchParams, inDialog = false }: { inDial
       <p className="max-w-3xl text-[15px] leading-relaxed text-muted-foreground">Prices are saved to two decimal places without rounding. Duration does not calculate membership dates.</p>
     </section>
     <Card className="max-w-2xl gap-4 rounded-2xl p-5 sm:p-7">
-      <PlanForm action={createPlanAction} organizationId={organization.id} />
-      <div>
-        <FormCancelLink className={workspaceLinkClass} href={plansHref}>Cancel</FormCancelLink>
-      </div>
+      <UnsavedChangesScope>
+        <PlanForm action={createPlanAction} organizationId={organization.id} />
+        <div>
+          <FormCancelLink className={workspaceLinkClass} href={plansHref}>Cancel</FormCancelLink>
+        </div>
+      </UnsavedChangesScope>
     </Card>
   </FormWorkspace>;
 }

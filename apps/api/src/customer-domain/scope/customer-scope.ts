@@ -63,6 +63,7 @@ export type CustomerResource =
  */
 export type CustomerScope = {
   organizationId: string;
+  authUserId?: string;
   role: 'owner' | 'manager' | 'custom';
   siteIds: readonly string[];
   organizationStatus: 'active' | 'suspended' | 'provisioning';
@@ -100,7 +101,7 @@ export async function resolveScope(
     .from(staffMemberships)
     .innerJoin(organizations, eq(organizations.id, staffMemberships.organizationId))
     .where(liveMembership(authUserId, organizationId)));
-  const scope = scopeFromMembership(membership, organizationId);
+  const scope = scopeFromMembership(membership, organizationId, authUserId);
   noteSelectedWorkspace(tx, authUserId, organizationId);
   return scope;
 }
@@ -190,7 +191,7 @@ export async function resolveScopeWithWorkspace(
     role: row.role,
     customRoleId: row.customRoleId,
     organizationStatus: row.organizationStatus,
-  } : undefined, organizationId);
+  } : undefined, organizationId, user.id);
   if (!row) return { scope, workspace: null };
   const displaySites = row.role === 'owner'
     ? row.organizationStatus === 'provisioning' ? [] : row.ownerSites ?? []
@@ -255,7 +256,7 @@ function liveMembership(authUserId: string, organizationId: string): SQL | undef
   );
 }
 
-function scopeFromMembership(membership: ScopeMembership | undefined, organizationId: string): CustomerScope {
+function scopeFromMembership(membership: ScopeMembership | undefined, organizationId: string, authUserId?: string): CustomerScope {
   if (!membership) throw new CustomerDomainError('FORBIDDEN', 'organization_denied');
 
   let role: CustomerScope['role'];
@@ -277,6 +278,7 @@ function scopeFromMembership(membership: ScopeMembership | undefined, organizati
 
   return {
     organizationId,
+    ...(authUserId ? { authUserId } : {}),
     role,
     permissions,
     organizationStatus: membership.organizationStatus,

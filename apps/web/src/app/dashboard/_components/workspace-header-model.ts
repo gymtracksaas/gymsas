@@ -18,6 +18,7 @@ export type WorkspaceSiteLabel =
     };
 
 export interface WorkspaceHeaderMeta {
+  readonly pathname: string;
   readonly trail: readonly WorkspaceBreadcrumbItem[];
   readonly siteLabel: WorkspaceSiteLabel | null;
 }
@@ -35,6 +36,14 @@ export function workspaceSiteLabel(
     return { kind: "single", name: site.name, timezone: site.timezone };
   }
   return { kind: "count", summary: formatCount(organization.sites.length, "site") };
+}
+
+export function headerMetaForPath(
+  headerMeta: WorkspaceHeaderMeta | null,
+  pathname: string,
+): WorkspaceHeaderMeta | null {
+  if (!headerMeta || headerMeta.pathname === pathname) return headerMeta;
+  return { ...headerMeta, pathname, trail: [] };
 }
 
 export function accountInitials(signedInEmail: string | null): string {
@@ -62,7 +71,7 @@ export function sameWorkspaceHeaderMeta(
   previous: WorkspaceHeaderMeta | null,
   next: WorkspaceHeaderMeta,
 ): boolean {
-  if (!previous) return false;
+  if (!previous || previous.pathname !== next.pathname) return false;
   if (!sameSiteLabel(previous.siteLabel, next.siteLabel)) return false;
   if (previous.trail.length !== next.trail.length) return false;
   return previous.trail.every(

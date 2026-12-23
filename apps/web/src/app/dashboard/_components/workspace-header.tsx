@@ -1,12 +1,12 @@
 "use client";
 
 import { Fragment, type ReactNode } from "react";
-import Link from "next/link";
 import { Menu } from "lucide-react";
 
 import { ThemeSwitch } from "@/components/theme-switch";
 import { Button } from "@/components/ui/button";
 import { SheetTrigger } from "@/components/ui/sheet";
+import { WorkspaceLink as Link } from "@/components/unsaved-changes";
 import { AccountMenu } from "./account-menu";
 import { DashboardBrand } from "./dashboard-brand";
 import type {

@@ -42,6 +42,12 @@ export class VerificationUnavailable extends ServiceUnavailableException {
   }
 }
 
+function isPasswordMethod(entry: unknown): boolean {
+  if (typeof entry === 'string') return entry === 'password';
+  return typeof entry === 'object' && entry !== null && 'method' in entry &&
+    entry.method === 'password';
+}
+
 const observedJwksFetch: FetchImplementation = async (url, options) => {
   const startedAt = performance.now();
   try {
@@ -141,6 +147,10 @@ export class SupabaseJwtService {
       if (typeof generation === 'number' && Number.isSafeInteger(generation) && generation > 0) {
         user.credentialGeneration = generation;
       }
+    }
+    const methods: unknown = payload['amr'];
+    if (Array.isArray(methods) && !methods.some(isPasswordMethod)) {
+      user.withoutPasswordSignIn = true;
     }
     return user;
   }

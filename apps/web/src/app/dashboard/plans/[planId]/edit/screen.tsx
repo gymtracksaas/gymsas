@@ -5,6 +5,7 @@ import { redirect } from "next/navigation";
 
 import { ActionLink } from "@/components/actions";
 import { Card } from "@/components/ui/card";
+import { UnsavedChangesScope } from "@/components/unsaved-changes";
 import { createCustomerApiRequester } from "@/lib/api/customer-api";
 import { WorkspaceShell } from "../../../_components/workspace-shell";
 import { updatePlanAction } from "../../actions";
@@ -82,8 +83,10 @@ export async function EditPlanScreen({ params, searchParams, inDialog = false }:
     </section>
     <Card className="max-w-2xl gap-4 rounded-2xl p-5 sm:p-7">
       <p className="text-sm leading-relaxed text-muted-foreground">Changes apply to the plan record. Existing memberships keep their recorded dates.</p>
-      <PlanForm action={updatePlanAction} organizationId={result.organizationId} plan={result.data} />
-      <div><FormCancelLink className={workspaceLinkClass} href={`/dashboard/plans/${encodeURIComponent(planId)}?organization=${encodeURIComponent(result.organizationId)}`}>Cancel</FormCancelLink></div>
+      <UnsavedChangesScope>
+        <PlanForm action={updatePlanAction} organizationId={result.organizationId} plan={result.data} />
+        <div><FormCancelLink className={workspaceLinkClass} href={`/dashboard/plans/${encodeURIComponent(planId)}?organization=${encodeURIComponent(result.organizationId)}`}>Cancel</FormCancelLink></div>
+      </UnsavedChangesScope>
     </Card>
   </FormWorkspace>;
 }

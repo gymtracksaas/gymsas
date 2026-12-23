@@ -15,7 +15,7 @@ DEV settings live in one Infisical project, **GymTrack**. The apps read them at 
 ### First-time setup
 
 1. Ask the project owner to invite you to GymTrack in Infisical.
-2. Install Node `24.18.0`, pnpm `11.15.0` and the [Infisical CLI](https://infisical.com/docs/cli/install) (tested with 0.46.4).
+2. Install Node `24.24.0`, pnpm `11.15.0` and the [Infisical CLI](https://infisical.com/docs/cli/install) (tested with 0.46.4).
 3. If you worked here before, move `.env`, `.env.local`, `.env.development` and `.env.development.local` out of `apps/api` and `apps/web`. The apps refuse to start while one is there. Keep the root `.env.dev` if you have it.
 4. Copy the project ID from **GymTrack → Settings** in Infisical, then run:
 

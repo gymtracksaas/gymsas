@@ -1,6 +1,7 @@
 import {
   BadRequestException,
   ConflictException,
+  ForbiddenException,
   Injectable,
   ServiceUnavailableException,
 } from '@nestjs/common';
@@ -55,6 +56,7 @@ export interface OnboardingStatus {
 
 export interface PasswordChangeView {
   readonly changed: true;
+  readonly sessionValidAfter: number;
 }
 
 function passwordChangeBody(body: unknown): { newPassword: string } {
@@ -81,6 +83,16 @@ function passwordChangeBody(body: unknown): { newPassword: string } {
     });
   }
   return { newPassword: record['newPassword'] };
+}
+
+function requirePasswordSignIn(user: AuthenticatedUser): void {
+  if (user.withoutPasswordSignIn) {
+    throw new ForbiddenException({
+      statusCode: 403,
+      code: 'PASSWORD_SIGN_IN_REQUIRED',
+      message: 'Sign in with your temporary password to continue',
+    });
+  }
 }
 
 function conflict(code: string, message: string): ConflictException {
@@ -181,6 +193,7 @@ export class CredentialOnboardingService {
     accessToken: string | null,
     body: unknown,
   ): Promise<PasswordChangeView> {
+    requirePasswordSignIn(user);
     const { newPassword } = passwordChangeBody(body);
     if (accessToken === null) {
       throw new ServiceUnavailableException({
@@ -275,6 +288,7 @@ export class CredentialOnboardingService {
 
   /** Reconcile this identity's existing password mutation without any Auth write. */
   async resumePasswordChange(user: AuthenticatedUser): Promise<PasswordChangeView> {
+    requirePasswordSignIn(user);
     const gate = await this.database.withIdentity(user.id, (tx) => this.gates.read(tx, user.id));
     this.assertResumable(user, gate);
     const operationId = this.operationAnchor(gate);
@@ -313,7 +327,7 @@ export class CredentialOnboardingService {
   }
 
   private async completePasswordChange(user: AuthenticatedUser, expected: CredentialGateRow, mutationId: string): Promise<PasswordChangeView> {
-    const completed = await this.database.withIdentityWrite(user.id, async (tx) => {
+    const sessionValidAfter = await this.database.withIdentityWrite(user.id, async (tx) => {
       const live = await this.gates.read(tx, user.id, true);
       this.assertResumable(user, live);
       if (live.generation !== expected.generation || live.organizationId !== expected.organizationId ||
@@ -324,7 +338,7 @@ export class CredentialOnboardingService {
       const [eligibility] = await tx.execute<{ status: string }>(sql`
         SELECT private.credential_membership_eligibility(${user.id}::uuid, ${expected.organizationId}::uuid) AS status
       `);
-      if (eligibility?.status !== 'eligible') return false;
+      if (eligibility?.status !== 'eligible') return null;
       await tx.execute(sql`SELECT set_config('gymtrack.credential_change_self', ${user.id}, true)`);
       await tx.execute(sql`SELECT set_config('gymtrack.credential_mutation_id', ${mutationId}, true)`);
       if (live.mutationStatus !== 'auth_updated') {
@@ -356,8 +370,11 @@ export class CredentialOnboardingService {
             sql`${credentialGates.expiresAt} > now()`,
           ),
         )
-        .returning({ generation: credentialGates.generation });
-      if (!updated) return false;
+        .returning({
+          generation: credentialGates.generation,
+          invalidBefore: credentialGates.invalidBefore,
+        });
+      if (!updated) return null;
 
       await this.audit.record(tx, {
         actorAuthUserId: user.id,
@@ -367,10 +384,11 @@ export class CredentialOnboardingService {
         resourceId: user.id,
         metadata: { generation: expected.generation, operationId: this.operationAnchor(expected), mutationId },
       });
-      return true;
+      const cutoff = updated.invalidBefore instanceof Date ? updated.invalidBefore : now;
+      return Math.floor(cutoff.getTime() / 1000);
     });
 
-    if (!completed) {
+    if (sessionValidAfter === null) {
       // A concurrent change or an expiry won the race. The provider password
       // is set, so the caller re-reads the live state rather than assuming
       // success.
@@ -380,6 +398,6 @@ export class CredentialOnboardingService {
       );
     }
 
-    return { changed: true };
+    return { changed: true, sessionValidAfter };
   }
 }

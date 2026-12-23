@@ -20,6 +20,7 @@ export function LedgerCollectorCombobox({
   selectedLabel: string;
 }) {
   const [draft, setDraft] = useState(selectedAuthUserId ?? "");
+  const input = useRef<HTMLInputElement>(null);
   const results = useRef(new Map<string, { expires: number; items: CollectorSearchOption[]; hasMore: boolean }>());
   const load = useCallback(
     async (query: string, { signal, page }: { signal: AbortSignal; page: number }) => {
@@ -53,7 +54,7 @@ export function LedgerCollectorCombobox({
 
   return (
     <div className="flex min-w-44 flex-1 flex-col gap-1.5 text-sm font-medium sm:max-w-56">
-      <input type="hidden" name="recordedByAuthUserId" value={draft} readOnly />
+      <input ref={input} type="hidden" name="recordedByAuthUserId" value={draft} readOnly />
       <AsyncCombobox
         value={draft}
         label="Encaissé par"
@@ -67,7 +68,14 @@ export function LedgerCollectorCombobox({
         emptyLabel={(query) => query ? `Aucun encaisseur ne correspond à « ${query} ».` : "Aucun encaisseur disponible."}
         load={load}
         pinnedOptions={pinnedOptions}
-        onValueChange={(value) => setDraft(value ?? "")}
+        onValueChange={(value) => {
+          const next = value ?? "";
+          setDraft(next);
+          if (input.current) {
+            input.current.value = next;
+            input.current.form?.dispatchEvent(new Event("input", { bubbles: true }));
+          }
+        }}
       />
     </div>
   );

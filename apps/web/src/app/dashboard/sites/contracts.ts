@@ -8,7 +8,7 @@ export type Site = {
 export type SiteFormState =
   | { status: "idle" }
   | { status: "saved" }
-  | { status: "error"; message: string; refresh?: boolean };
+  | { status: "error"; message: string; field?: "name" | "timezone"; refresh?: boolean };
 
 export const SITE_LIMIT_MESSAGE =
   "Vous avez atteint la limite de sites. Contactez les administrateurs de la plateforme pour ajouter un site.";
