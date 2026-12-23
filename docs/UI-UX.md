@@ -217,6 +217,12 @@ The Platform Admin organization detail offers **Créer un compte propriétaire**
   dark modes and stores the choice in browser local storage, synchronized across
   tabs. Use the semantic surface, foreground and status tokens in
   `globals.css` so forms, dialogs and feedback adapt to both modes.
+- The Dashboard starts with the daily actions: gym name and **New member &
+  cash**, cash-code or gym-status messages, member search, the deadline lists,
+  the cash totals, then shortcuts and the closed **Your access** section. The
+  shortcuts repeat the menu, so they show only below 1024 px, where the sidebar
+  is hidden. A new daily list goes beside the deadline lists, never above the
+  search.
 - Every `/dashboard` workspace page shares one `WorkspaceHeader` holding the
   breadcrumb trail, factual site label, notification bell (with badge text
   hidden from screen readers so the button's accessible name matches WCAG 2.2

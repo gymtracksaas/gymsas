@@ -126,14 +126,20 @@ test("dashboard loading skeleton mirrors the final deadline-before-cash order an
   const cash = html.indexOf("Cash overview");
   assert.ok(upcoming >= 0 && expired > upcoming && cash > expired, "loading renders both deadline skeletons before cash");
 
-  assert.match(html, /grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-5/);
-  assert.match(html, /<div class="h-\[60px\] rounded-2xl"><\/div>/);
-  assert.match(html, /min-w-44 flex-1 flex-col gap-1\.5 sm:max-w-md/);
+  assert.match(html, /grid grid-cols-2 gap-2 sm:grid-cols-3 lg:hidden/);
+  assert.match(html, /<div class="h-11 rounded-2xl"><\/div>/);
+  assert.match(html, /min-w-0 flex-1 flex-col gap-1\.5 sm:min-w-44 sm:max-w-md/);
+  assert.match(html, /flex min-w-0 flex-col items-stretch gap-3 sm:flex-row sm:flex-wrap sm:items-end/);
   assert.match(html, /grid gap-4 lg:grid-cols-2 lg:items-start/);
   assert.match(html, /grid gap-3 sm:grid-cols-3/);
   assert.ok(html.indexOf('<div class="h-11 w-14"></div>') < cash, "deadline header reserves the View all action row");
   assert.ok(html.includes("By site") && html.includes("By assistant"));
-  assert.match(html, /lg:grid-cols-\[minmax\(0,7fr\)_minmax\(0,5fr\)\]/);
+  assert.doesNotMatch(html, /lg:grid-cols-\[minmax\(0,7fr\)_minmax\(0,5fr\)\]/);
+  const search = html.indexOf("h-11 w-24 rounded-lg");
+  const shortcuts = html.indexOf("grid grid-cols-2 gap-2 sm:grid-cols-3 lg:hidden");
+  const access = html.lastIndexOf("h-5 w-28");
+  assert.ok(search >= 0 && search < upcoming, "loading renders the search before the deadline skeletons");
+  assert.ok(shortcuts > cash && access > shortcuts, "loading renders phone shortcuts after cash and the closed Your access row last");
 });
 
 test("DirectLogin fallback builds deadline skeletons before the cash skeleton", () => {
@@ -156,6 +162,34 @@ test("dashboard workspace keeps search and primary actions ahead of the suspende
   const search = page.indexOf("<QuickMemberSearch organizationId={organization.id} />", scope);
   const widgets = page.indexOf("dashboardWidgets({ ...widgetOptions, overview: startedOverview })", scope);
   assert.ok(workspace > 0 && scope > workspace && registerAction > scope && frontDesk > registerAction && search > frontDesk && widgets > search);
+  const cashSetup = page.indexOf("{cashSetupNeeded(organization) ? <CashSetupPrompt /> : null}", scope);
+  const gymStatus = page.indexOf('id="workspace-state-heading"', scope);
+  const shortcuts = page.indexOf('aria-label="Quick access"', scope);
+  const access = page.indexOf("<details ", scope);
+  assert.ok(cashSetup > registerAction && gymStatus > cashSetup && frontDesk > gymStatus,
+    "cash-code and gym-status messages stay between the header and the search");
+  assert.ok(shortcuts > widgets && access > shortcuts, "phone shortcuts follow the lists and cash, and Your access closes the page");
+  assert.equal(page.indexOf('id="workspace-state-heading"', gymStatus + 1), -1, "the gym-status message renders once");
+  assert.equal(page.indexOf("<QuickMemberSearch", search + 1), -1, "the member search renders once");
+});
+
+test("dashboard shortcuts are hidden from the permanent sidebar width and Your access is one closed native section", () => {
+  const page = readFileSync(new URL("./page.tsx", import.meta.url), "utf8");
+  assert.match(page, /aria-label="Quick access"\s+className="grid grid-cols-2 gap-2 sm:grid-cols-3 lg:hidden"/);
+  const details = page.slice(page.indexOf("<details "), page.indexOf("</details>"));
+  assert.doesNotMatch(details.slice(0, details.indexOf(">") + 1), /\sopen[\s>]/, "Your access starts closed");
+  assert.match(details, /<summary[^>]*>\s*Your access/);
+  for (const id of ["sites-heading", "role-heading", "lifecycle-heading", "access-heading"]) {
+    assert.ok(details.includes(`id="${id}"`), `${id} stays inside Your access`);
+  }
+  assert.ok(details.includes("site.timezone"), "sites keep their time zone inside Your access");
+  assert.ok(details.includes('href="/select-organization"'), "the organization switch link stays inside Your access");
+});
+
+test("member search stacks its button below the field on phones", () => {
+  const search = readFileSync(new URL("./_components/quick-member-search.tsx", import.meta.url), "utf8");
+  assert.match(search, /flex min-w-0 flex-col items-stretch gap-3 sm:flex-row/);
+  assert.match(search, /placeholder="Name, phone or member number"/);
 });
 
 test("loading and widget skeletons keep the same card shells", () => {

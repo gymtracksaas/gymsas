@@ -548,17 +548,28 @@ test("dashboard delayed cash sidebar return keeps keyboard search focus, stable 
     expect(dashboardDocuments.length - documentsBefore, "sidebar return keeps the document").toBe(0);
     const before = await dashboardGeometry(page);
     expect(before.expiredBeforeCash, "deadline previews precede the pending cash section").toBe(true);
+    expect(before.searchBeforeLists, "member search precedes the deadline previews").toBe(true);
+    expect(before.listsBeforeShortcutsAndAccess, "shortcuts and Your access follow the cash section").toBe(true);
 
     hold.release();
     await expect(cash).not.toHaveAttribute("aria-busy", "true");
     await expect(page.getByRole("link", { name: "Open the cash ledger" })).toBeVisible();
     const after = await dashboardGeometry(page);
     expect(after.expiredBeforeCash, "deadline previews remain before the cash breakdown").toBe(true);
+    expect(after.searchBeforeLists, "member search still precedes the deadline previews").toBe(true);
+    expect(after.listsBeforeShortcutsAndAccess, "shortcuts and Your access still follow the cash section").toBe(true);
     assertStableDashboardGeometry(before, after);
     await expect(search).toBeFocused();
     await expect(search).toHaveValue("streaming-search-probe");
     expect(traffic.count(watchedPaths.overview) - delayed.overviewBefore, "releasing cash opens no second overview").toBe(1);
     expect(dashboardDocuments.length - documentsBefore, "releasing cash adds no second document").toBe(0);
+    const access = page.locator("details").filter({ has: page.locator("summary", { hasText: "Your access" }) });
+    await expect(access, "Your access starts closed").not.toHaveAttribute("open", "");
+    await access.locator("summary").focus();
+    await page.keyboard.press("Enter");
+    await expect(access, "Your access opens from the keyboard").toHaveAttribute("open", "");
+    await expect(access.getByRole("heading", { name: "Sites", exact: true })).toBeVisible();
+    await expect(access.getByRole("heading", { name: "Organization and access", exact: true })).toBeVisible();
     const rawMarks = await page.evaluate(() => {
       const target = window as unknown as {
         __dashboardMarks?: {
@@ -1360,7 +1371,6 @@ async function dashboardGeometry(page: import("@playwright/test").Page) {
       header: rect("#dashboard-heading"),
       search: rect("#dashboard-member-search"),
       primary: rect('a[href^="/dashboard/members/register?"]'),
-      quickAccess: rect('nav[aria-label="Quick access"]'),
       frontDesk: rect("#front-desk-heading"),
       upcoming: rect(upcomingSelector),
       expired: rect(expiredSelector),
@@ -1375,6 +1385,17 @@ async function dashboardGeometry(page: import("@playwright/test").Page) {
       upcomingBeforeExpired,
       expiredBeforeCash: Boolean(expiredElement.compareDocumentPosition(cashElement) & Node.DOCUMENT_POSITION_FOLLOWING)
         && cashBox.top + 1 >= expiredBox.bottom,
+      searchBeforeLists: (() => {
+        const searchElement = document.querySelector("#dashboard-member-search");
+        return Boolean(searchElement && (searchElement.compareDocumentPosition(upcomingElement) & Node.DOCUMENT_POSITION_FOLLOWING));
+      })(),
+      listsBeforeShortcutsAndAccess: (() => {
+        const shortcuts = document.querySelector('nav[aria-label="Quick access"]');
+        const access = [...document.querySelectorAll("details")].find((node) => node.querySelector("summary")?.textContent?.trim() === "Your access") ?? null;
+        const follows = (first: Element, second: Element | null) =>
+          Boolean(second && (first.compareDocumentPosition(second) & Node.DOCUMENT_POSITION_FOLLOWING));
+        return follows(cashElement, shortcuts) && follows(shortcuts ?? cashElement, access);
+      })(),
       expiredPending: expiredElement.getAttribute("aria-busy") === "true",
     };
   });
@@ -1384,7 +1405,7 @@ function assertStableDashboardGeometry(
   before: Awaited<ReturnType<typeof dashboardGeometry>>,
   after: Awaited<ReturnType<typeof dashboardGeometry>>,
 ) {
-  for (const key of ["header", "search", "primary", "quickAccess", "frontDesk", "upcoming", "expired"] as const) {
+  for (const key of ["header", "search", "primary", "frontDesk", "upcoming", "expired"] as const) {
     if (key === "expired" && (before.expiredPending || after.expiredPending)) continue;
     for (const edge of ["left", "top", "right", "bottom", "width", "height"] as const) {
       expect(Math.abs(before[key][edge] - after[key][edge]), `${key}.${edge} stays stable while the dashboard settles`).toBeLessThanOrEqual(1);

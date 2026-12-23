@@ -12,6 +12,12 @@ Rolling ledger of recent non-trivial Gymtrack tasks used by the [workflow skill]
 
 ## Entries (newest first)
 
+### 2026-12-23 — Issue #634, PR #687 (Dashboard starts with the daily actions)
+- **Lane & model(s):** Standard — Grok Bot executor; integration and review by Claude Opus.
+- **Friction / mistake observed:** A browser journey moved the focus to **Your access** and then expected it still in the search. It could only fail, but nobody had run it, and required CI does not run journeys.
+- **Root cause:** The order of the page was checked by reading the source text, not by rendering it.
+- **Guardrail:** Shipped: `dashboard-page.test.mjs` renders the Dashboard for five roles and states and checks the order, the shortcuts and the single request.
+
 ### 2026-12-23 — Issue #635, PR #669 (role-filtered navigation and refusal screens)
 - **Lane & model(s):** Standard — Grok Bot executor; integration and review by Claude Opus.
 - **Friction / mistake observed:** The list pages kept the menu on a refusal, but six detail and form pages still emptied it. A new optional field also broke a client contract test, because a synthetic error code was added to a refusal that was never sent.
@@ -122,9 +128,3 @@ Rolling ledger of recent non-trivial Gymtrack tasks used by the [workflow skill]
 - **Friction / mistake observed:** Cheaper read policies made the first ledger page slower at 100,000 members (37 → 425 ms) while every 10,000-member result improved. The VM rebooted during `db:register`; checksums were written, catalogs were not, and the measurement databases in `/tmp` were gone.
 - **Root cause:** A reusable plan guessed the size of a variable `LIMIT`, and the cheaper policies changed its choice of join. Work stayed uncommitted for hours.
 - **Guardrail proposal:** None (one-off). The scale comparison is now written into the [helper rules](architecture.md#design-principles-yagni-kiss-dry). Commit a registered migration as soon as its catalog exists.
-
-### 2026-12-22 — Issue #613 (T0–T10)
-- **Lane & model(s):** `Delusional Perf` — Claude Opus, solo, with a separate reviewer thread.
-- **Friction / mistake observed:** A performance capture never started because `package.json` changed without the lockfile, and the wait loop hid it: `pgrep -f` matched its own command line. The first DEV pool workload sent bursts that overloaded DEV before its rate was reduced.
-- **Root cause:** The exit code of a background job was not read before waiting for its result, and the workload was not tried at a low rate first.
-- **Guardrail proposal:** None (one-off). Wait on a saved PID or a background task and read its exit code; try a DEV workload with one round first.

@@ -95,7 +95,7 @@ test("every staff page renders for an Owner with its own heading and control", a
       {
         path: "/dashboard",
         heading: JOURNEY_ORGANIZATIONS.primary.name,
-        probe: (p) => p.getByRole("navigation", { name: "Quick access" }),
+        probe: (p) => p.getByRole("searchbox", { name: "Find a member", exact: true }),
       },
       {
         path: "/dashboard/members",

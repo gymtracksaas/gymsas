@@ -1,7 +1,7 @@
 import Link from "next/link";
 import { redirect } from "next/navigation";
 import { timeDashboardRender } from "@/lib/api/server-api";
-import { MapPin } from "lucide-react";
+import { ChevronDown, MapPin } from "lucide-react";
 
 import { AppScreen } from "@/components/app-screen";
 import { StateCardView } from "@/components/state-card";
@@ -252,6 +252,8 @@ async function renderReadyWorkspace({
   const ledgerHref = isOwner ? `/dashboard/payments?organization=${organizationQuery}` : null;
   const showCash = canReadCashSummary(organization);
   const showDeadlines = canViewDeadlines(organization);
+  const shortcuts = (["members", "memberships", "plans", "staff", "roles"] as const)
+    .filter((shortcut) => canOpenWorkspacePage(organization, shortcut));
   const organizationId = organization.id;
   const widgetOptions = { organizationId, identityId, showCash, showDeadlines, ledgerHref };
   async function openOverview() {
@@ -299,62 +301,6 @@ async function renderReadyWorkspace({
 
               {cashSetupNeeded(organization) ? <CashSetupPrompt /> : null}
 
-              {(() => {
-                const showMembers = canOpenWorkspacePage(organization, "members");
-                const showMemberships = canOpenWorkspacePage(organization, "memberships");
-                const showPlans = canOpenWorkspacePage(organization, "plans");
-                const showStaff = canOpenWorkspacePage(organization, "staff");
-                const showRoles = canOpenWorkspacePage(organization, "roles");
-                const quickAccessCount = [showMembers, showMemberships, showPlans, showStaff, showRoles].filter(Boolean).length;
-                if (quickAccessCount === 0) return null;
-                return (
-                  <nav
-                    aria-label="Quick access"
-                    className={
-                      quickAccessCount > 3
-                        ? "grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-5"
-                        : "grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-3"
-                    }
-                  >
-                    {showMembers ? (
-                      <QuickAccessTile
-                        href={`/dashboard/members?organization=${encodeURIComponent(organization.id)}`}
-                        label="Members"
-                        navKey="members"
-                      />
-                    ) : null}
-                    {showMemberships ? (
-                      <QuickAccessTile
-                        href={`/dashboard/memberships?organization=${encodeURIComponent(organization.id)}`}
-                        label="Memberships"
-                        navKey="memberships"
-                      />
-                    ) : null}
-                    {showPlans ? (
-                      <QuickAccessTile
-                        href={`/dashboard/plans?organization=${encodeURIComponent(organization.id)}`}
-                        label="Plans"
-                        navKey="plans"
-                      />
-                    ) : null}
-                    {showStaff ? (
-                      <QuickAccessTile
-                        href={`/dashboard/staff?organization=${encodeURIComponent(organization.id)}`}
-                        label="Staff"
-                        navKey="staff"
-                      />
-                    ) : null}
-                    {showRoles ? (
-                      <QuickAccessTile
-                        href={`/dashboard/roles?organization=${encodeURIComponent(organization.id)}`}
-                        label="Roles"
-                        navKey="roles"
-                      />
-                    ) : null}
-                  </nav>
-                );
-              })()}
-
               {view.workspace.mode !== "operational" ? (
                 <section
                   aria-labelledby="workspace-state-heading"
@@ -370,12 +316,12 @@ async function renderReadyWorkspace({
               ) : null}
 
               {canOpenWorkspacePage(organization, "members") ? (
-              <Card aria-labelledby="front-desk-heading" className="gap-4 rounded-2xl p-5">
-                <h2 className="text-base font-semibold" id="front-desk-heading">
-                  Front desk
-                </h2>
-                <QuickMemberSearch organizationId={organization.id} />
-              </Card>
+                <Card aria-labelledby="front-desk-heading" className="gap-4 rounded-2xl p-5">
+                  <h2 className="text-base font-semibold" id="front-desk-heading">
+                    Front desk
+                  </h2>
+                  <QuickMemberSearch organizationId={organization.id} />
+                </Card>
               ) : null}
 
               {directLogin ? <DirectLoginCanonicalUrl organizationId={organization.id} /> : null}
@@ -387,124 +333,173 @@ async function renderReadyWorkspace({
                 )} />
               ) : dashboardWidgets({ ...widgetOptions, overview: startedOverview })}
 
-              <div className="grid gap-4 lg:grid-cols-[minmax(0,7fr)_minmax(0,5fr)] lg:items-start">
-                <Card aria-labelledby="sites-heading" className="gap-4 rounded-2xl p-5">
-                  <div className="flex items-center gap-2">
-                    <h2 className="text-base font-semibold" id="sites-heading">
-                      Sites
-                    </h2>
-                    {sites.kind === "list" ? (
+              {shortcuts.length ? (
+                <nav
+                  aria-label="Quick access"
+                  className="grid grid-cols-2 gap-2 sm:grid-cols-3 lg:hidden"
+                >
+                  {shortcuts.includes("members") ? (
+                    <QuickAccessTile
+                      href={`/dashboard/members?organization=${encodeURIComponent(organization.id)}`}
+                      label="Members"
+                      navKey="members"
+                    />
+                  ) : null}
+                  {shortcuts.includes("memberships") ? (
+                    <QuickAccessTile
+                      href={`/dashboard/memberships?organization=${encodeURIComponent(organization.id)}`}
+                      label="Memberships"
+                      navKey="memberships"
+                    />
+                  ) : null}
+                  {shortcuts.includes("plans") ? (
+                    <QuickAccessTile
+                      href={`/dashboard/plans?organization=${encodeURIComponent(organization.id)}`}
+                      label="Plans"
+                      navKey="plans"
+                    />
+                  ) : null}
+                  {shortcuts.includes("staff") ? (
+                    <QuickAccessTile
+                      href={`/dashboard/staff?organization=${encodeURIComponent(organization.id)}`}
+                      label="Staff"
+                      navKey="staff"
+                    />
+                  ) : null}
+                  {shortcuts.includes("roles") ? (
+                    <QuickAccessTile
+                      href={`/dashboard/roles?organization=${encodeURIComponent(organization.id)}`}
+                      label="Roles"
+                      navKey="roles"
+                    />
+                  ) : null}
+                </nav>
+              ) : null}
+
+              <details className="group rounded-2xl border border-border bg-card">
+                <summary className="flex min-h-11 cursor-pointer list-none items-center justify-between gap-3 rounded-2xl px-5 py-3 text-base font-semibold focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-background focus-visible:outline-none [&::-webkit-details-marker]:hidden">
+                  Your access
+                  <ChevronDown aria-hidden="true" className="size-4 shrink-0 text-muted-foreground transition-transform group-open:rotate-180" />
+                </summary>
+                <div className="grid gap-4 border-t border-border p-5 lg:grid-cols-[minmax(0,7fr)_minmax(0,5fr)] lg:items-start">
+                  <Card aria-labelledby="sites-heading" className="gap-4 rounded-2xl p-5">
+                    <div className="flex items-center gap-2">
+                      <h2 className="text-base font-semibold" id="sites-heading">
+                        Sites
+                      </h2>
+                      {sites.kind === "list" ? (
+                        <>
+                          <span aria-hidden="true" className="text-[13px] text-muted-foreground tabular-nums">
+                            {sites.sites.length}
+                          </span>
+                          <span className="sr-only">{sites.summary}</span>
+                        </>
+                      ) : null}
+                    </div>
+
+                    {sites.kind === "empty" ? (
                       <>
-                        <span aria-hidden="true" className="text-[13px] text-muted-foreground tabular-nums">
-                          {sites.sites.length}
-                        </span>
-                        <span className="sr-only">{sites.summary}</span>
+                        <p className="rounded-xl border border-border bg-background px-4 py-3 text-sm leading-relaxed">
+                          {sites.summary}
+                        </p>
+                        <p className="text-sm leading-relaxed text-muted-foreground">
+                          {sites.explanation}
+                        </p>
                       </>
-                    ) : null}
-                  </div>
-
-                  {sites.kind === "empty" ? (
-                    <>
-                      <p className="rounded-xl border border-border bg-background px-4 py-3 text-sm leading-relaxed">
-                        {sites.summary}
-                      </p>
-                      <p className="text-sm leading-relaxed text-muted-foreground">
-                        {sites.explanation}
-                      </p>
-                    </>
-                  ) : (
-                    <>
-                      <ul className="flex flex-col gap-2">
-                        {sites.sites.map((site) => (
-                          <li
-                            className="flex items-center gap-3.5 rounded-xl border border-border bg-background px-3.5 py-3.5"
-                            key={site.id}
-                          >
-                            <span className="flex size-9 shrink-0 items-center justify-center rounded-xl border border-border bg-card text-primary">
-                              <MapPin aria-hidden="true" className="size-[18px]" />
-                            </span>
-                            <span className="min-w-0 flex-1">
-                              <span className="block text-sm font-semibold break-words">
-                                {site.name}
+                    ) : (
+                      <>
+                        <ul className="flex flex-col gap-2">
+                          {sites.sites.map((site) => (
+                            <li
+                              className="flex items-center gap-3.5 rounded-xl border border-border bg-background px-3.5 py-3.5"
+                              key={site.id}
+                            >
+                              <span className="flex size-9 shrink-0 items-center justify-center rounded-xl border border-border bg-card text-primary">
+                                <MapPin aria-hidden="true" className="size-[18px]" />
                               </span>
-                              <span className="mt-1 block text-xs tracking-[0.04em] text-muted-foreground uppercase">
-                                {sites.siteCaption} · {site.timezone}
+                              <span className="min-w-0 flex-1">
+                                <span className="block text-sm font-semibold break-words">
+                                  {site.name}
+                                </span>
+                                <span className="mt-1 block text-xs tracking-[0.04em] text-muted-foreground uppercase">
+                                  {sites.siteCaption} · {site.timezone}
+                                </span>
                               </span>
-                            </span>
-                          </li>
-                        ))}
-                      </ul>
-                      <p className="text-sm leading-relaxed text-muted-foreground">
-                        {sites.explanation}
-                      </p>
-                    </>
-                  )}
-                </Card>
-
-                <div className="flex flex-col gap-4">
-                  <div className="grid gap-4 sm:grid-cols-2">
-                    <Card aria-labelledby="role-heading" className="gap-2 rounded-2xl p-5">
-                      <h2
-                        className="text-[11px] font-semibold tracking-[0.1em] text-muted-foreground uppercase"
-                        id="role-heading"
-                      >
-                        Role
-                      </h2>
-                      <p className="text-2xl font-semibold tracking-tight break-words">
-                        {view.role.label}
-                      </p>
-                      <p className="text-sm leading-relaxed text-muted-foreground">
-                        {view.role.description}
-                      </p>
-                    </Card>
-
-                    <Card aria-labelledby="lifecycle-heading" className="gap-2 rounded-2xl p-5">
-                      <h2
-                        className="text-[11px] font-semibold tracking-[0.1em] text-muted-foreground uppercase"
-                        id="lifecycle-heading"
-                      >
-                        Lifecycle
-                      </h2>
-                      <p className="text-2xl font-semibold tracking-tight break-words">
-                        {view.lifecycle.label}
-                      </p>
-                      <p className="text-sm leading-relaxed text-muted-foreground">
-                        {view.lifecycle.description}
-                      </p>
-                    </Card>
-                  </div>
-
-                  <Card aria-labelledby="access-heading" className="gap-4 rounded-2xl p-5">
-                    <h2 className="text-base font-semibold" id="access-heading">
-                      Organization and access
-                    </h2>
-                    <dl className="flex flex-col divide-y divide-border">
-                      <Row label="Signed in as">
-                        {view.signedInEmail ?? "This Gymtrack account"}
-                      </Row>
-                      <Row label="Organizations">
-                        {view.organizationCount === 1
-                          ? "This is the only organization on your account."
-                          : `Staff in ${view.organizationCount} organizations.`}
-                      </Row>
-                    </dl>
-                    {view.organizationCount > 1 || view.platformAdmin ? (
-                      <div className="flex flex-wrap items-center gap-x-5 gap-y-1">
-                        {view.organizationCount > 1 ? (
-                          <Link className={DASHBOARD_LINK_CLASS} href="/select-organization" prefetch={false}>
-                            Choose another organization
-                          </Link>
-                        ) : null}
-                        {view.platformAdmin ? (
-                          <Link className={DASHBOARD_LINK_CLASS} href="/admin" prefetch={false}>
-                            Platform administration
-                          </Link>
-                        ) : null}
-                      </div>
-                    ) : null}
+                            </li>
+                          ))}
+                        </ul>
+                        <p className="text-sm leading-relaxed text-muted-foreground">
+                          {sites.explanation}
+                        </p>
+                      </>
+                    )}
                   </Card>
+
+                  <div className="flex flex-col gap-4">
+                    <div className="grid gap-4 sm:grid-cols-2">
+                      <Card aria-labelledby="role-heading" className="gap-2 rounded-2xl p-5">
+                        <h2
+                          className="text-[11px] font-semibold tracking-[0.1em] text-muted-foreground uppercase"
+                          id="role-heading"
+                        >
+                          Role
+                        </h2>
+                        <p className="text-2xl font-semibold tracking-tight break-words">
+                          {view.role.label}
+                        </p>
+                        <p className="text-sm leading-relaxed text-muted-foreground">
+                          {view.role.description}
+                        </p>
+                      </Card>
+
+                      <Card aria-labelledby="lifecycle-heading" className="gap-2 rounded-2xl p-5">
+                        <h2
+                          className="text-[11px] font-semibold tracking-[0.1em] text-muted-foreground uppercase"
+                          id="lifecycle-heading"
+                        >
+                          Lifecycle
+                        </h2>
+                        <p className="text-2xl font-semibold tracking-tight break-words">
+                          {view.lifecycle.label}
+                        </p>
+                        <p className="text-sm leading-relaxed text-muted-foreground">
+                          {view.lifecycle.description}
+                        </p>
+                      </Card>
+                    </div>
+
+                    <Card aria-labelledby="access-heading" className="gap-4 rounded-2xl p-5">
+                      <h2 className="text-base font-semibold" id="access-heading">
+                        Organization and access
+                      </h2>
+                      <dl className="flex flex-col divide-y divide-border">
+                        <Row label="Signed in as">
+                          {view.signedInEmail ?? "This Gymtrack account"}
+                        </Row>
+                        <Row label="Organizations">
+                          {view.organizationCount === 1
+                            ? "This is the only organization on your account."
+                            : `Staff in ${view.organizationCount} organizations.`}
+                        </Row>
+                      </dl>
+                      {view.organizationCount > 1 || view.platformAdmin ? (
+                        <div className="flex flex-wrap items-center gap-x-5 gap-y-1">
+                          {view.organizationCount > 1 ? (
+                            <Link className={DASHBOARD_LINK_CLASS} href="/select-organization" prefetch={false}>
+                              Choose another organization
+                            </Link>
+                          ) : null}
+                          {view.platformAdmin ? (
+                            <Link className={DASHBOARD_LINK_CLASS} href="/admin" prefetch={false}>
+                              Platform administration
+                            </Link>
+                          ) : null}
+                        </div>
+                      ) : null}
+                    </Card>
+                  </div>
                 </div>
-              </div>
+              </details>
               </CheckoutWorkspace>
     </WorkspaceShell>
   );
