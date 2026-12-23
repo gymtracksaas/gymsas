@@ -47,12 +47,11 @@ The additive migration `20261219090000_dashboard_cash_projection.sql` adds the d
 
 ## PROD releases (owner-controlled)
 
-PROD SQL migrations, provider operations, deployments and promotions, merges to `main`, and hosted acceptance are never automatic and remain owner-controlled by default. An agent may execute reviewed PROD steps only under explicit per-release user authorization in the conversation, as defined in [standing authorization](../AGENTS.md#standing-authorization). Full gates, rehearsal and evidence requirements are in [production/database-release.md](production/database-release.md).
+The owner authorizes each production release ([standing authorization](../AGENTS.md#standing-authorization)). An authorized merge of `develop` into `main` can then apply the waiting reviewed migrations, as one step of the [automated release](production/rollout.md#automated-release). Nobody runs PROD SQL by hand next to it. Gates, rehearsal and recovery are in [production/database-release.md](production/database-release.md).
 
-1. Merge `develop` -> `main` (`vercel.json` disables auto-deploy on `main`).
-2. Wait for `main` CI green and tag `prod-vX.Y.Z`.
-3. Run `pnpm db:plan:prod --release <tag> --sha <sha>` -> `pnpm db:apply:prod ...`. SQL must stay backward-compatible with the live API; use Expand -> Deploy -> Contract for renames/drops.
-4. Stage Vercel API + Web, verify `/health/database` and smoke test, then promote API then Web.
+- SQL must stay backward-compatible with the live app. Use Expand -> Deploy -> Contract for renames and drops.
+- Risky SQL needs a [review entry](production/database-release.md#review-risky-sql) in the pull request that adds it.
+- `pnpm db:plan:prod` and `pnpm db:apply:prod` belong to the [manual release](production/rollout.md#manual-release). Both need a tag on the live `main` SHA, so they cannot plan an automated release before it is published.
 
 ## Shared DEV coordination
 
@@ -80,6 +79,6 @@ Historical Oct 2026 cutover notes (`GYM-77`, `GYM-78/79`, `GYM-90/91`) are prese
 - Never weaken tests, grants or policies to obtain a pass; never reset shared DEV or replay a migration blindly.
 - Stop and inspect live history/catalog on any uncertain or failed result — a failed post-apply check can follow a successful write. A deployment rollback does not undo SQL.
 - Keep one applied-but-unmerged candidate. The advisory lock serializes execution, not compatibility decisions; abandoning a branch does not remove its SQL.
-- PROD automation stays disabled. Follow the [production release authority](../AGENTS.md#standing-authorization) for every PROD step. Keep credentials and values out of logs and reports.
+- PROD SQL runs only inside an authorized release. Follow the [production release authority](../AGENTS.md#standing-authorization) for every PROD step. Keep credentials and values out of logs and reports.
 
 See [security](agents/architecture.md#database-and-authorization-boundary) and [delivery](delivery.md). Verify the live PostgreSQL version, creator and target at execution time; CI's PostgreSQL version does not establish the hosted version.

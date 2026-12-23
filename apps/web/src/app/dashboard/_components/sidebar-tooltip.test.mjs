@@ -39,6 +39,14 @@ const stubs = new Map([
      export default ({ href, children, ...props }) => createElement("a", { href, ...props }, children);`,
   ],
   [
+    "next/navigation",
+    `export const useRouter = () => ({ push: () => {} });`,
+  ],
+  [
+    "@/components/unsaved-changes",
+    `export const useSurroundingUnsavedChanges = () => null;`,
+  ],
+  [
     "lucide-react",
     `import { createElement } from ${JSON.stringify(REACT_URL)};
      const Icon = (name) => (props) => createElement("svg", { "data-icon": name, ...props });
@@ -79,6 +87,7 @@ const stubs = new Map([
        Portal: Pass,
        Content: Box("div"),
      };
+     export const Slot = { Root: Pass };
      export const Popover = {
        Root: Pass,
        Trigger: Box("button"),
@@ -179,7 +188,7 @@ function render(navigation, collapsed, extra = {}) {
   );
 }
 
-const ownerNav = dashboardNavigation({ organizationId: ORG_ID, role: "owner", organizationCount: 1 });
+const ownerNav = dashboardNavigation({ organizationId: ORG_ID, role: "owner" });
 
 test("#636 AC-05: no native title tooltip remains on sidebar links", () => {
   assert.doesNotMatch(source, /title={collapsed/);
@@ -230,5 +239,5 @@ test("#636 AC-02/AC-06: tooltip content is portaled, hidden from AT, right of th
   assert.doesNotMatch(tooltip, /animate-/);
   assert.match(source, /<TooltipContent aria-hidden="true" side="right">/);
   assert.match(source, /delayDuration=\{0\}/);
-  assert.match(source, /removeAttribute\("aria-describedby"\)/);
+  assert.match(source, /aria-describedby=\{undefined\}/);
 });

@@ -522,10 +522,15 @@ test("first-site completion uses a fresh document for dashboard content", () => 
 test("password login uses a fresh document and keeps invitations on /start", () => {
   const form = readCode("app/login/login-form.tsx");
   assert.match(form, /signInWithPassword/);
-  assert.match(form, /window\.location\.replace\(/);
-  assert.match(form, /readPendingInvitationSnapshot\(\) === "absent"/);
-  assert.match(form, /"\/dashboard\?entry=login"/);
-  assert.match(form, /AUTH_ENTRY_PATH/);
+  assert.match(form, /completeBrowserSignIn\(/);
+  const passwordChangeForm = readCode("app/start/password-change-form.tsx");
+  assert.match(passwordChangeForm, /signInAfterPasswordChange\(/);
+  assert.match(passwordChangeForm, /completeBrowserSignIn\(/);
+  const postSignIn = readCode("lib/auth/post-sign-in.ts");
+  assert.match(postSignIn, /window\.location\.replace\(/);
+  assert.match(postSignIn, /readPendingInvitationSnapshot\(\) === "absent"/);
+  assert.match(postSignIn, /"\/dashboard\?entry=login"/);
+  assert.match(postSignIn, /AUTH_ENTRY_PATH/);
   const landing = readCode("app/dashboard/_components/direct-login-invitation.tsx");
   assert.match(landing, /invitation === "unknown"\) return/);
   assert.match(landing, /router\.replace\("\/invite"\)/);
@@ -548,7 +553,9 @@ test("a pending invitation never outlives its document, so direct-login exits ca
   assert.doesNotMatch(pending, /storage: window\.(?:local|session)Storage/);
   assert.match(pending, /captureInvitationFragment\(/);
   const login = readCode("app/login/login-form.tsx");
-  assert.match(login, /readPendingInvitationSnapshot\(\) === "absent"/);
+  assert.match(login, /completeBrowserSignIn\(/);
+  const postSignIn = readCode("lib/auth/post-sign-in.ts");
+  assert.match(postSignIn, /readPendingInvitationSnapshot\(\) === "absent"/);
 });
 
 test(

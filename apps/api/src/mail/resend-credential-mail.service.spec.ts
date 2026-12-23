@@ -85,6 +85,25 @@ describe('the application credential mail adapter', () => {
     expect(JSON.stringify(outcome)).not.toContain('raw provider detail');
   });
 
+  it('links recovery to the configured origin with the secret in the fragment only', async () => {
+    const fetchMock = vi.fn(async () => new Response('{}', { status: 200 }));
+    vi.stubGlobal('fetch', fetchMock);
+
+    await expect(configured().sendPasswordRecovery({
+      to: 'salma@example.ma',
+      tokenHash: 'synthetic-recovery-secret',
+    })).resolves.toEqual({ kind: 'sent' });
+
+    const [, init] = fetchMock.mock.calls[0] as unknown as [URL, RequestInit];
+    const headers = init.headers as Record<string, string>;
+    expect(headers['idempotency-key']).toMatch(/^gymtrack-password-recovery\/[0-9a-f]{64}$/);
+    const body = JSON.parse(init.body as string) as Record<string, string>;
+    expect(body['text']).toContain('https://app.example.ma/reset-password#synthetic-recovery-secret');
+    expect(body['html']).toContain('href="https://app.example.ma/reset-password#synthetic-recovery-secret"');
+    expect(body['text']).toContain('This link is valid for 1 hour and works once.');
+    expect(body['text']).toContain('If you did not ask for this, ignore this email.');
+  });
+
   it('escapes gym text in the html body', () => {
     const content = buildCredentialMailContent({
       gymName: '<script>alert(1)</script>',

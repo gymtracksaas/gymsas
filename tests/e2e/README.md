@@ -230,7 +230,7 @@ to `develop` ([CI/CD](../../docs/ci-cd.md#browser-tests)). Hosted acceptance is 
 
 ### Native Windows and agent quickstart
 
-Use native PowerShell with Node **24.18.0**, pnpm **11.15.0** and PostgreSQL 17
+Use native PowerShell with Node **24.24.0**, pnpm **11.15.0** and PostgreSQL 17
 (`initdb.exe`, `pg_ctl.exe`, `psql.exe`). Set `GYMTRACK_TEST_PG_BIN` for a portable
 installation; the Windows default is `C:\Program Files\PostgreSQL\17\bin`.
 WSL is not a supported execution route and must not be invoked. Docker, hosted

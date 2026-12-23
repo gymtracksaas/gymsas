@@ -2,7 +2,7 @@ import { createHash, randomUUID } from "node:crypto";
 import type { Locator, Page } from "@playwright/test";
 
 import { test, expect } from "./journey-fixtures.ts";
-import { expectContainedViewport, signIn } from "./browser-steps.ts";
+import { expectContainedViewport, membershipMemberPicker, signIn } from "./browser-steps.ts";
 import {
   JOURNEY_FIXTURES,
   JOURNEY_ORGANIZATIONS,
@@ -20,6 +20,29 @@ const organizationQuery = `organization=${encodeURIComponent(owner.organizationI
 
 function dashboard(path: string): string {
   return `${LOCAL_WEB_URL}${path}${path.includes("?") ? "&" : "?"}${organizationQuery}`;
+}
+
+function discardQuestion(page: Page) {
+  const question = page.getByRole("alertdialog", { name: "Discard your changes?", exact: true });
+  return {
+    question,
+    keep: question.getByRole("button", { name: "Keep editing", exact: true }),
+    discard: question.getByRole("button", { name: "Discard changes", exact: true }),
+  };
+}
+
+interface DiscardCase {
+  readonly title: string;
+  readonly from: string;
+  readonly opener: "button" | "link";
+  readonly openerName: string;
+  readonly field: string;
+  readonly typed: string;
+  readonly closeName?: string;
+  readonly cancelRole?: "button";
+  readonly cancelName?: string;
+  readonly fullPage?: string;
+  readonly chooseSite?: true;
 }
 
 interface ScreenExpectation {
@@ -581,6 +604,7 @@ test("intercepted member edit keeps the record, restores focus and falls back to
 
     await firstNameField.fill(`Changed${stamp}`);
     await page.keyboard.press("Escape");
+    await discardQuestion(page).discard.click();
     await expect(dialog).toBeHidden();
     await expect(page).toHaveURL((url) => url.pathname === `/dashboard/members/${memberId}`);
     await expect(edit).toBeFocused();
@@ -606,5 +630,185 @@ test("intercepted member edit keeps the record, restores focus and falls back to
     await expect(page.getByRole("dialog")).toHaveCount(0);
   } finally {
     acceptance.harness.adminSql(`DELETE FROM app.customers WHERE id = '${memberId}';`);
+  }
+});
+
+test("dialog forms and their full pages ask before discarding typed values", async ({ page, acceptance }) => {
+  const stamp = randomUUID().slice(0, 8);
+  const memberId = randomUUID();
+  const planId = randomUUID();
+  const membershipId = randomUUID();
+  const records = `SELECT c.first_name, p.name, m.end_date::text AS end_date FROM app.memberships m
+    JOIN app.customers c ON c.id = m.customer_id JOIN app.membership_plans p ON p.id = m.membership_plan_id
+    WHERE m.id = '${membershipId}'`;
+
+  acceptance.harness.adminSql(`
+    INSERT INTO app.customers (id, organization_id, site_id, first_name, last_name, status)
+    VALUES ('${memberId}', '${owner.organizationId}', '${site.id}', 'Discard${stamp}', 'Member', 'active');
+    INSERT INTO app.membership_plans (id, organization_id, name, duration_months, price, currency, is_active)
+    VALUES ('${planId}', '${owner.organizationId}', 'Discard ${stamp}', 1, 100, 'MAD', true);
+    INSERT INTO app.memberships (id, organization_id, site_id, customer_id, membership_plan_id, start_date, end_date, status)
+    VALUES ('${membershipId}', '${owner.organizationId}', '${site.id}', '${memberId}', '${planId}', CURRENT_DATE - 1, CURRENT_DATE + 30, 'active');
+  `);
+
+  const forms: DiscardCase[] = [
+    { title: "Add member", from: "/dashboard/members", opener: "button", openerName: "Add member", field: "First name", typed: "Typed", closeName: "Close add member dialog", cancelRole: "button" },
+    { title: "Edit member", from: `/dashboard/members/${memberId}`, opener: "link", openerName: "Edit member", field: "First name", typed: "Typed", fullPage: `/dashboard/members/${memberId}/edit` },
+    { title: "Add plan", from: "/dashboard/plans", opener: "link", openerName: "Add plan", field: "Plan name", typed: "Typed", fullPage: "/dashboard/plans/new" },
+    { title: "Edit membership plan", from: `/dashboard/plans/${planId}`, opener: "link", openerName: "Edit plan", field: "Plan name", typed: "Typed", fullPage: `/dashboard/plans/${planId}/edit` },
+    { title: "Create membership", from: "/dashboard/memberships", opener: "link", openerName: "Add membership", field: "Start date", typed: "2031-01-05", cancelName: "Back to memberships", fullPage: "/dashboard/memberships/new", chooseSite: true },
+    { title: "Edit membership", from: `/dashboard/memberships/${membershipId}`, opener: "link", openerName: "Edit membership", field: "End date", typed: "2031-01-05", fullPage: `/dashboard/memberships/${membershipId}/edit` },
+    { title: "Create a role", from: "/dashboard/roles", opener: "link", openerName: "Create role", field: "Role name", typed: "Typed", fullPage: "/dashboard/roles/new" },
+  ];
+
+  try {
+    const stored = acceptance.harness.queryRows(records);
+    await signIn(page, owner);
+    const { question, keep, discard } = discardQuestion(page);
+
+    for (const form of forms) {
+      const cancelRole = form.cancelRole ?? "link";
+      const cancelName = form.cancelName ?? "Cancel";
+      const chooseSite = async (scope: Page | Locator, value: string) => {
+        if (form.chooseSite) await scope.getByRole("combobox", { name: "Site", exact: true }).selectOption(value);
+      };
+
+      await test.step(`${form.title} in its dialog`, async () => {
+        await page.goto(dashboard(form.from));
+        const opener = page.getByRole(form.opener, { name: form.openerName, exact: true });
+        const dialog = page.getByRole("dialog", { name: form.title, exact: true });
+        const field = dialog.getByLabel(form.field, { exact: true });
+        const close = dialog.getByRole("button", { name: form.closeName ?? "Close dialog", exact: true });
+        const cancel = dialog.getByRole(cancelRole, { name: cancelName, exact: true });
+
+        await opener.click();
+        await expect(cancel).toBeVisible();
+        await page.keyboard.press("Escape");
+        await expect(dialog, "an untouched form closes at once").toBeHidden();
+
+        await opener.click();
+        await chooseSite(dialog, site.id);
+        const start = await field.inputValue();
+        await field.fill(form.typed);
+        await page.keyboard.press("Escape");
+        await expect(keep, "the safe choice is focused").toBeFocused();
+        await expect(question).toHaveAccessibleDescription("What you entered in this form will be lost.");
+        await page.keyboard.press("Tab");
+        await expect(discard).toBeFocused();
+        await page.keyboard.press("Tab");
+        await expect(keep, "focus stays inside the question").toBeFocused();
+        await page.keyboard.press("Escape");
+        await expect(question, "a second Escape keeps editing").toHaveCount(0);
+        await expect(field, "focus returns to the field in use").toBeFocused();
+        await expect(field).toHaveValue(form.typed);
+        await page.mouse.click(2, 2);
+        await expect(question, "clicking outside the form does nothing").toHaveCount(0);
+        await close.click();
+        await expect(keep).toHaveCSS("height", "44px");
+        await expect(discard).toHaveCSS("height", "44px");
+        await page.mouse.click(2, 2);
+        await expect(keep, "clicking outside the question does nothing").toBeVisible();
+        await keep.click();
+        await cancel.click();
+        await discard.click();
+        await expect(dialog, "discarding closes the form").toBeHidden();
+
+        await opener.click();
+        await chooseSite(dialog, site.id);
+        await expect(field, "a discarded value is not kept").toHaveValue(start);
+        await field.fill(form.typed);
+        await field.fill(start);
+        await chooseSite(dialog, "");
+        if (form.chooseSite) await expect(field).toHaveCount(0);
+        await cancel.click();
+        await expect(dialog, "a form put back to its starting values closes at once").toBeHidden();
+        await expect(question).toHaveCount(0);
+      });
+
+      const fullPage = form.fullPage;
+      if (fullPage) await test.step(`${form.title} as a full page`, async () => {
+        const field = page.getByLabel(form.field, { exact: true });
+        const cancel = page.getByRole(cancelRole, { name: cancelName, exact: true });
+        const left = (url: URL) => url.pathname === form.from;
+
+        await page.goto(dashboard(fullPage));
+        await cancel.click();
+        await expect(page, "an untouched page is left at once").toHaveURL(left);
+
+        await page.goto(dashboard(fullPage));
+        await chooseSite(page, site.id);
+        await field.fill(form.typed);
+        await cancel.click();
+        await expect(keep).toBeFocused();
+        await keep.click();
+        await expect(field).toHaveValue(form.typed);
+        await cancel.click();
+        await discard.click();
+        await expect(page).toHaveURL(left);
+      });
+    }
+
+    await test.step("a refused save still asks", async () => {
+      await page.goto(dashboard(`/dashboard/memberships/${membershipId}`));
+      await page.getByRole("link", { name: "Edit membership", exact: true }).click();
+      const dialog = page.getByRole("dialog", { name: "Edit membership", exact: true });
+      await dialog.getByLabel("End date", { exact: true }).fill("2000-01-01");
+      await dialog.getByRole("button", { name: "Save membership", exact: true }).click();
+      await expect(dialog.getByRole("alert")).toContainText("Check the membership details");
+      await dialog.getByRole("link", { name: "Cancel", exact: true }).click();
+      await discard.click();
+      await expect(dialog).toBeHidden();
+    });
+
+    await test.step("Escape with a list open closes only the list", async () => {
+      await page.goto(dashboard("/dashboard/memberships"));
+      await page.getByRole("link", { name: "Add membership", exact: true }).click();
+      const dialog = page.getByRole("dialog", { name: "Create membership", exact: true });
+      await dialog.getByRole("combobox", { name: "Site", exact: true }).selectOption(site.id);
+      const picker = membershipMemberPicker(page);
+      await picker.fill(`Discard${stamp}`);
+      const list = page.getByRole("listbox", { name: "Active member", exact: true });
+      await expect(list).toBeVisible();
+      await page.keyboard.press("Escape");
+      await expect(list).toBeHidden();
+      await expect(picker).toBeVisible();
+      await expect(question).toHaveCount(0);
+      await page.keyboard.press("Escape");
+      await expect(keep).toBeFocused();
+    });
+
+    await test.step("Cancel in Create staff account", async () => {
+      await page.goto(dashboard("/dashboard/staff"));
+      const form = page.locator("form").filter({ has: page.getByRole("button", { name: "Create staff account", exact: true }) });
+      const name = form.getByLabel("Name", { exact: true });
+      const email = form.getByLabel("Email", { exact: true });
+      const access = form.getByRole("checkbox", { name: site.name, exact: true });
+      const cancel = form.getByRole("button", { name: "Cancel", exact: true });
+
+      await cancel.click();
+      await expect(question, "an untouched form is not questioned").toHaveCount(0);
+      await name.fill("Typed staff");
+      await email.fill(`typed-${stamp}@example.test`);
+      await access.check();
+      await cancel.click();
+      await expect(keep).toBeFocused();
+      await keep.click();
+      await expect(name).toHaveValue("Typed staff");
+      await expect(access).toBeChecked();
+      await cancel.click();
+      await discard.click();
+      await expect(name).toHaveValue("");
+      await expect(email).toHaveValue("");
+      await expect(access).not.toBeChecked();
+      await expect(form.locator(":focus"), "focus returns to the form").toHaveCount(1);
+    });
+
+    expect(acceptance.harness.queryRows(records), "discarding saved nothing").toEqual(stored);
+  } finally {
+    acceptance.harness.adminSql(`
+      DELETE FROM app.memberships WHERE id = '${membershipId}';
+      DELETE FROM app.customers WHERE id = '${memberId}';
+      DELETE FROM app.membership_plans WHERE id = '${planId}';
+    `);
   }
 });

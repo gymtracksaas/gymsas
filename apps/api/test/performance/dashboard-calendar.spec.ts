@@ -8,15 +8,25 @@ const casablanca = 'Africa/Casablanca';
 
 describe('site-local reporting boundaries', () => {
   it('uses the site-local date, not the UTC date', () => {
-    expect(localDate(new Date('2026-12-31T23:30:00Z'), casablanca)).toBe('2027-01-01');
+    expect(localDate(new Date('2026-12-31T23:30:00Z'), 'Europe/Paris')).toBe('2027-01-01');
+    expect(localDate(new Date('2026-12-31T23:30:00Z'), casablanca)).toBe('2026-12-31');
     expect(localDate(new Date('2026-12-31T23:30:00Z'), 'UTC')).toBe('2026-12-31');
     expect(localDate(new Date('2027-01-01T00:30:00Z'), 'America/Los_Angeles')).toBe('2026-12-31');
   });
 
-  it('follows the Morocco offset change during Ramadan', () => {
-    expect(localDate(new Date('2027-02-07T23:30:00Z'), casablanca)).toBe('2027-02-07');
-    expect(localDate(new Date('2027-02-07T23:30:00Z'), casablanca)).not.toBe(localDate(new Date('2027-02-07T23:30:00Z'), 'Europe/Paris'));
-    expect(localDate(new Date('2026-11-30T23:10:00Z'), casablanca)).toBe('2026-12-01');
+  it('keeps the earlier Morocco offsets and stays at UTC from 20 September 2026', () => {
+    expect(localDate(new Date('2026-02-14T23:30:00Z'), casablanca)).toBe('2026-02-15');
+    expect(localDate(new Date('2026-02-15T23:30:00Z'), casablanca)).toBe('2026-02-15');
+    expect(localDate(new Date('2026-07-01T23:30:00Z'), casablanca)).toBe('2026-07-02');
+    expect(localDate(new Date('2026-11-30T23:10:00Z'), casablanca)).toBe('2026-11-30');
+    expect(localDate(new Date('2027-07-01T23:30:00Z'), casablanca)).toBe('2027-07-01');
+  });
+
+  it('moves the day, week and month at Casablanca midnight, not an hour earlier', () => {
+    expect(boundaries(new Date('2026-12-13T23:30:00Z'), casablanca)).toEqual({ today: '2026-12-13', week: '2026-12-07', month: '2026-12-01' });
+    expect(boundaries(new Date('2026-12-14T00:30:00Z'), casablanca)).toEqual({ today: '2026-12-14', week: '2026-12-14', month: '2026-12-01' });
+    expect(boundaries(new Date('2026-11-30T23:30:00Z'), casablanca)).toEqual({ today: '2026-11-30', week: '2026-11-30', month: '2026-11-01' });
+    expect(boundaries(new Date('2026-12-01T00:30:00Z'), casablanca)).toEqual({ today: '2026-12-01', week: '2026-11-30', month: '2026-12-01' });
   });
 
   it('starts weeks on Monday, including across a month boundary', () => {
@@ -29,7 +39,9 @@ describe('site-local reporting boundaries', () => {
 
   it('handles the first day of a month and year', () => {
     expect(monthStart('2027-01-01')).toBe('2027-01-01');
-    expect(boundaries(new Date('2026-12-31T23:30:00Z'), casablanca)).toEqual({ today: '2027-01-01', week: '2026-12-28', month: '2027-01-01' });
+    expect(boundaries(new Date('2026-12-31T23:30:00Z'), casablanca)).toEqual({ today: '2026-12-31', week: '2026-12-28', month: '2026-12-01' });
+    expect(boundaries(new Date('2027-01-01T00:30:00Z'), casablanca)).toEqual({ today: '2027-01-01', week: '2026-12-28', month: '2027-01-01' });
+    expect(boundaries(new Date('2026-12-31T23:30:00Z'), 'Europe/Paris')).toEqual({ today: '2027-01-01', week: '2026-12-28', month: '2027-01-01' });
     expect(addDays('2027-01-01', -1)).toBe('2026-12-31');
     expect(addDays('2026-02-28', 1)).toBe('2026-03-01');
   });
@@ -97,9 +109,9 @@ describe('site clock safety before seeding', () => {
   });
 
   it('refuses when the databases disagree on the Casablanca offset and names both dates', () => {
-    const verdict = assessSiteClocks([site(casablanca, '2026-12-15T23:30:00Z', '2026-12-15', { since_midnight: 84_600, until_midnight: 1_800 })]);
+    const verdict = assessSiteClocks([site(casablanca, '2026-12-15T23:30:00Z', '2026-12-16', { since_midnight: 84_600, until_midnight: 1_800 })]);
     expect(verdict.safe).toBe(false);
-    expect(verdict.safe ? '' : verdict.reason).toContain('Africa/Casablanca: PostgreSQL 2026-12-15, Node 2026-12-16');
+    expect(verdict.safe ? '' : verdict.reason).toContain('Africa/Casablanca: PostgreSQL 2026-12-16, Node 2026-12-15');
     expect(verdict.safe ? undefined : verdict.retryInSeconds).toBeUndefined();
   });
 
@@ -134,8 +146,8 @@ describe('site clock safety before seeding', () => {
   });
 
   it('stops the benchmark seeding path before any write when the dates disagree', async () => {
-    const { admin, begin } = fakeAdmin([site(casablanca, '2026-12-15T23:20:00Z', '2026-12-15', { since_midnight: 84_000, until_midnight: 2_400 })]);
-    await expect(seedTinyPayments(admin, new Date('2026-12-15T12:00:00Z'))).rejects.toThrow(/PostgreSQL 2026-12-15, Node 2026-12-16/);
+    const { admin, begin } = fakeAdmin([site(casablanca, '2026-12-15T23:20:00Z', '2026-12-16', { since_midnight: 84_000, until_midnight: 2_400 })]);
+    await expect(seedTinyPayments(admin, new Date('2026-12-15T12:00:00Z'))).rejects.toThrow(/PostgreSQL 2026-12-16, Node 2026-12-15/);
     expect(begin).not.toHaveBeenCalled();
   });
 

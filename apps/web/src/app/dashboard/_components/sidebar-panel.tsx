@@ -1,11 +1,10 @@
 import Link, { useLinkStatus } from "next/link";
-import {
-  useLayoutEffect,
-  useRef,
-  type ReactElement,
-  type Ref,
-} from "react";
+import { useState, type ComponentProps, type ReactNode } from "react";
+import { useRouter } from "next/navigation";
+import { useSurroundingUnsavedChanges } from "@/components/unsaved-changes";
+import { isSamePageNavigation } from "@/lib/unsaved-changes";
 import { PanelLeft, PanelLeftClose, X } from "lucide-react";
+import { Slot } from "radix-ui";
 
 import { Button } from "@/components/ui/button";
 import {
@@ -200,6 +199,8 @@ function SidebarLink({
   item: DashboardNavItem;
   onNavigate?: () => void;
 }) {
+  const guard = useSurroundingUnsavedChanges();
+  const router = useRouter();
   return (
     <CollapsedName enabled={collapsed} label={item.label}>
     <Link
@@ -213,8 +214,19 @@ function SidebarLink({
         collapsed && "justify-center px-0",
       )}
       href={item.href}
-      onClick={onNavigate}
       prefetch={false}
+      onClick={(event) => {
+        if (event.button === 0 && !event.metaKey && !event.ctrlKey && !event.shiftKey && !event.altKey) {
+          onNavigate?.();
+        }
+      }}
+      onNavigate={(event) => {
+        onNavigate?.();
+        if (guard && !isSamePageNavigation(item.href, window.location.href) && guard.isChanged()) {
+          event.preventDefault();
+          guard.run(() => router.push(item.href));
+        }
+      }}
     >
       {active ? (
         <span
@@ -233,36 +245,30 @@ function SidebarLink({
   );
 }
 
+function Undescribed(props: ComponentProps<typeof Slot.Root>) {
+  return <Slot.Root {...props} aria-describedby={undefined} />;
+}
+
 function CollapsedName({
   children,
   enabled,
   label,
 }: {
-  children: ReactElement<{ ref?: Ref<HTMLElement> }>;
+  children: ReactNode;
   enabled: boolean;
   label: string;
 }) {
-  const ref = useRef<HTMLElement | null>(null);
-  useLayoutEffect(() => {
-    const node = ref.current;
-    if (!enabled || !node) return;
-    const clear = () => {
-      if (node.hasAttribute("aria-describedby")) node.removeAttribute("aria-describedby");
-    };
-    clear();
-    const observer = new MutationObserver(clear);
-    observer.observe(node, { attributeFilter: ["aria-describedby"], attributes: true });
-    return () => observer.disconnect();
-  }, [enabled]);
-  if (!enabled) return children;
+  const [open, setOpen] = useState(false);
   return (
-    <Tooltip>
-      <TooltipTrigger asChild ref={ref as Ref<HTMLButtonElement>}>
-        {children}
+    <Tooltip onOpenChange={setOpen} open={enabled && open}>
+      <TooltipTrigger asChild>
+        <Undescribed>{children}</Undescribed>
       </TooltipTrigger>
-      <TooltipContent aria-hidden="true" side="right">
-        {label}
-      </TooltipContent>
+      {enabled ? (
+        <TooltipContent aria-hidden="true" side="right">
+          {label}
+        </TooltipContent>
+      ) : null}
     </Tooltip>
   );
 }

@@ -283,25 +283,40 @@ test("Staff reads role options once on the first form intent and never for a lis
   expect(preHydration.filter(({ method, path }) => method === "GET" && pathOnly(path) === "/staff-roles"), "focus straight after goto still reads role options once").toHaveLength(1);
 });
 
-test("Caisse applies grouped date edits on submit and keeps prior rows visible while a filter read is held", async ({ page, completions, holds }) => {
+test("Caisse applies a shortcut at once, groups manual edits and keeps prior rows visible while a filter read is held", async ({ page, completions, holds }) => {
   await signIn(page, owner);
   await open(page, "/dashboard/payments?offset=25", "Caisse");
   const from = page.getByLabel("Encaissé du", { exact: true });
   await expect(from).toBeEnabled();
   await page.clock.install();
-  const edits = await record(completions, async () => {
+  const shortcut = await record(completions, async () => {
     await page.getByRole("button", { name: "Hier", exact: true }).click();
     await expect(from).toHaveValue(/^[0-9]{4}-[0-9]{2}-[0-9]{2}$/);
     const until = page.getByLabel("Au", { exact: true });
-    await expect(until).toHaveValue(await from.inputValue());
+    const yesterday = await from.inputValue();
+    await expect(until).toHaveValue(yesterday);
+    await expect(page).toHaveURL(url => url.searchParams.get("receivedFrom") === yesterday && url.searchParams.get("receivedTo") === yesterday && !url.searchParams.has("offset"));
+    await expect(page.getByRole("button", { name: "Hier", exact: true })).toHaveAttribute("aria-pressed", "true");
+    await expect(page.getByText(`Période affichée : ${yesterday.split("-").reverse().join("/")}`)).toBeVisible();
+  });
+  expect(shortcut.filter(({ path }) => path.startsWith(CONTEXT)), "shortcut never re-reads context").toHaveLength(0);
+  expect(shortcut.filter(({ method, path }) => method === "GET" && pathOnly(path) === "/payments/ledger-stream"), "shortcut takes one ledger read").toHaveLength(1);
+  const repeated = await record(completions, async () => {
+    await page.getByRole("button", { name: "Hier", exact: true }).click();
+  });
+  expect(repeated.filter(({ method, path }) => method === "GET" && pathOnly(path) === "/payments/ledger-stream"), "reselecting an applied shortcut takes no read").toHaveLength(0);
+
+  const edits = await record(completions, async () => {
+    const until = page.getByLabel("Au", { exact: true });
     await until.fill("");
     await page.getByRole("combobox", { name: "Statut", exact: true }).selectOption("reversed");
     await from.fill("2026-01-01");
     await from.fill("2026-01-02");
     await from.fill("2026-01-03");
-    await expect(page).toHaveURL(url => url.searchParams.get("offset") === "25" && !url.searchParams.has("receivedFrom"));
+    await expect(page).toHaveURL(url => url.searchParams.has("receivedFrom") && !url.searchParams.has("offset"));
+    await expect(page.getByText("Les filtres ont changé. La liste affiche encore les filtres précédents.")).toBeVisible();
     await page.clock.runFor(300);
-    await expect(page).toHaveURL(url => !url.searchParams.has("receivedFrom"));
+    await expect(page).toHaveURL(url => url.searchParams.has("receivedFrom") && !url.searchParams.has("reversal"));
     await page.getByRole("button", { name: "Appliquer les filtres" }).click();
     await expect(page).toHaveURL(url => url.searchParams.get("receivedFrom") === "2026-01-03" && url.searchParams.get("reversal") === "reversed" && !url.searchParams.has("offset"));
   });
@@ -326,6 +341,13 @@ test("Caisse applies grouped date edits on submit and keeps prior rows visible w
   await expect(page).toHaveURL(url => url.pathname === "/dashboard/payments" && url.searchParams.get("siteId") === site.id && url.searchParams.get("receivedFrom") === "2026-01-03");
   await expect(page.locator("#ledger-site")).toHaveValue(site.id);
   await expect(from).toHaveValue("2026-01-03");
+  const combined = await record(completions, async () => {
+    await page.getByRole("combobox", { name: "Statut", exact: true }).selectOption("active");
+    await page.getByRole("button", { name: "Ce mois", exact: true }).click();
+    await expect(page).toHaveURL(url => url.searchParams.get("reversal") === "active" && url.searchParams.has("receivedFrom") && url.searchParams.has("receivedTo"));
+  });
+  expect(combined.filter(({ path }) => path.startsWith(CONTEXT)), "shortcut with pending edits never re-reads context").toHaveLength(0);
+  expect(combined.filter(({ method, path }) => method === "GET" && pathOnly(path) === "/payments/ledger-stream"), "shortcut applies other pending edits in one read").toHaveLength(1);
 });
 
 test("six member filter and paging actions take six business reads and no context read", async ({ page, acceptance, completions }) => {
@@ -410,7 +432,7 @@ test("each staff save is authorized by its own write without a context read", as
     },
     {
       path: "/dashboard/plans/new", heading: "Add plan", submit: "Create plan", expected: ["POST /membership-plans"],
-      saved: `Saved ${stamp}`,
+      saved: "Membership plans", statusText: `Plan created: Saved ${stamp}`,
       fill: async () => {
         await page.getByLabel("Plan name", { exact: true }).fill(`Saved ${stamp}`);
         await page.getByLabel("Duration (months)", { exact: true }).fill("1");
@@ -428,12 +450,15 @@ test("each staff save is authorized by its own write without a context read", as
       fill: () => page.getByLabel("Recorded status", { exact: true }).selectOption("suspended"),
     },
   ];
-  for (const { path, heading, submit, expected, saved, fill } of saves) {
+  for (const { path, heading, submit, expected, saved, statusText, fill } of saves) {
     await open(page, path, heading);
     await fill();
     const calls = await record(completions, async () => {
       await page.getByRole("button", { name: submit, exact: true }).click();
-      await expect(page.getByRole("heading", { level: 1, name: saved, exact: true }), `${submit} opens the saved record`).toBeVisible({ timeout: 30_000 });
+      await expect(page.getByRole("heading", { level: 1, name: saved, exact: true }), `${submit} opens the expected destination`).toBeVisible({ timeout: 30_000 });
+      if (statusText) {
+        await expect(page.getByRole("status").filter({ hasText: statusText }), `${submit} confirms the created record`).toHaveText(statusText);
+      }
     });
     const write = calls.findIndex(({ method }) => method !== "GET");
     expect(calls.slice(0, write + 1).map(({ method, path: called }) => `${method} ${pathOnly(called)}`), `${submit} sends only its write`).toEqual(expected);
@@ -747,6 +772,9 @@ budgetTest("sidebar dashboard entry, two registrations and logout stay inside th
     await expect(page.getByRole("link", { name: "Open the member record" }), `${lastName} registration is confirmed`).toBeVisible();
     await recorder.settle();
   }
+  await page.getByRole("button", { name: "Close" }).click();
+  await expect(page.getByRole("button", { name: "View receipt" })).toBeVisible();
+  await recorder.settle();
   report.record("registration.twice", registration);
   expect(acceptance.harness.queryRows(`SELECT id FROM app.customers
     WHERE organization_id = '${owner.organizationId}' AND first_name = 'Budget${stamp}'`), "each registration creates one distinct member").toHaveLength(2);
@@ -1223,6 +1251,72 @@ publicationTest("owner publishes an announcement for staff and preserves withdra
     await expect(staff.getByText("Aucune annonce active.")).toBeVisible();
   } finally {
     await staff.close();
+    acceptance.harness.adminSql(`DELETE FROM app.announcement_sites WHERE announcement_id IN
+      (SELECT id FROM app.announcements WHERE organization_id = '${owner.organizationId}' AND title = '${title}');
+      DELETE FROM app.announcements WHERE organization_id = '${owner.organizationId}' AND title = '${title}'`);
+  }
+});
+
+journeyTest("Annonces asks in French before leaving unsaved entries and never asks after publishing", async ({ page, acceptance }) => {
+  const path = scoped("/dashboard/announcements");
+  const membersPath = scoped("/dashboard/members");
+  const title = "Annonce unsaved " + randomUUID().slice(0, 8);
+  const message = "Horaires exceptionnels demain.";
+  const openMenuIfMobile = async () => {
+    const toggle = page.getByRole("button", { name: "Open navigation" });
+    if (await toggle.isVisible()) {
+      await toggle.click();
+      await expect(page.getByRole("dialog", { name: "Navigation" })).toBeVisible();
+    }
+  };
+  const clickMenuLink = async (name: string) => {
+    await openMenuIfMobile();
+    const drawer = page.getByRole("dialog", { name: "Navigation" });
+    const nav = (await drawer.isVisible()) ? drawer : page.getByRole("complementary", { name: "Workspace sidebar" });
+    await nav.getByRole("link", { name, exact: true }).click();
+  };
+
+  try {
+    await signIn(page, owner);
+    await page.goto(path);
+    await expect(page.getByLabel("Titre", { exact: true })).toBeVisible();
+
+    await clickMenuLink("Members");
+    await expect(page).toHaveURL(membersPath);
+
+    await page.goto(path);
+    await page.getByLabel("Titre", { exact: true }).fill(title);
+    await page.getByRole("textbox", { name: "Message", exact: true }).fill(message);
+
+    await clickMenuLink("Members");
+    const frDialog = page.getByRole("alertdialog", { name: "Abandonner vos modifications ?" });
+    await expect(frDialog).toBeVisible();
+    await expect(frDialog).toContainText("Ce que vous avez saisi sera perdu.");
+    await expect(frDialog.getByRole("button", { name: "Continuer la saisie" })).toBeFocused();
+    await frDialog.getByRole("button", { name: "Continuer la saisie" }).click();
+    await expect(frDialog).toHaveCount(0);
+    await expect(page.getByLabel("Titre", { exact: true })).toHaveValue(title);
+    await expect(page.getByRole("textbox", { name: "Message", exact: true })).toHaveValue(message);
+
+    await clickMenuLink("Members");
+    await expect(frDialog).toBeVisible();
+    await frDialog.getByRole("button", { name: "Abandonner", exact: true }).click();
+    await expect(page).toHaveURL(membersPath);
+
+    await page.goto(path);
+    await page.getByLabel("Titre", { exact: true }).fill(title);
+    await page.getByRole("textbox", { name: "Message", exact: true }).fill(message);
+    await page.getByRole("button", { name: "Aperçu" }).click();
+    const previewDialog = page.getByRole("dialog");
+    await expect(previewDialog).toBeVisible();
+    await previewDialog.getByRole("button", { name: "Publier" }).click();
+    await expect(previewDialog).toHaveCount(0, { timeout: 30_000 });
+    await expect(page.getByLabel("Titre", { exact: true })).toHaveValue("");
+
+    await clickMenuLink("Members");
+    await expect(frDialog).toHaveCount(0);
+    await expect(page).toHaveURL(membersPath);
+  } finally {
     acceptance.harness.adminSql(`DELETE FROM app.announcement_sites WHERE announcement_id IN
       (SELECT id FROM app.announcements WHERE organization_id = '${owner.organizationId}' AND title = '${title}');
       DELETE FROM app.announcements WHERE organization_id = '${owner.organizationId}' AND title = '${title}'`);

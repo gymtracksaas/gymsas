@@ -462,6 +462,7 @@ test('an explicit database test selection is forwarded without the extra custome
     assert.equal(full.status, 0, full.stderr);
     assert.match(nodeCalls(), /customer-database\.test\.mjs/);
     assert.match(nodeCalls(), /cutover-apply\.test\.mjs/);
+    assert.doesNotMatch(nodeCalls(), /--test-name-pattern/);
     assert.match(readFileSync(join(fixture.state, 'pnpm.log'), 'utf8'), /--exclude \*\*\/database-security\.integration\.test\.ts/);
     const phases = readFileSync(join(fixture.state, 'phases.log'), 'utf8').trim().split('\n').map(line => line.split('|'));
     assert.equal(phases.length, 2);

@@ -49,3 +49,26 @@ for (const [status, code, kind] of [
     throw new GymtrackApiError("unavailable", "upstream", { status, code });
   }), { kind, status, code });
 });
+
+test("propagates a valid sessionValidAfter cutoff and omits missing or malformed values", async () => {
+  assert.deepEqual(
+    await submitPasswordChange("change", "Synthetic-Pass-48!", async () => ({
+      changed: true,
+      sessionValidAfter: 1798000000,
+    })),
+    { kind: "changed", sessionValidAfter: 1798000000 },
+  );
+  assert.deepEqual(
+    await submitPasswordChange("change", "Synthetic-Pass-48!", async () => ({ changed: true })),
+    { kind: "changed" },
+  );
+  for (const invalid of [null, "1798000000", 0, -5, 1798000000.5, Number.NaN, Number.POSITIVE_INFINITY]) {
+    assert.deepEqual(
+      await submitPasswordChange("change", "Synthetic-Pass-48!", async () => ({
+        changed: true,
+        sessionValidAfter: invalid,
+      })),
+      { kind: "changed" },
+    );
+  }
+});

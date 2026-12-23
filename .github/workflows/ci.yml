@@ -1,9 +1,9 @@
 name: GymTrack CI
 on:
   pull_request:
-    branches: [develop, main]
+    branches: [develop]
   push:
-    branches: [develop, main]
+    branches: [develop]
   workflow_dispatch:
 
 permissions:
@@ -17,220 +17,21 @@ concurrency:
   group: validation-${{ github.event.pull_request.number || github.run_id }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
-env:
-  PLAYWRIGHT_SKIP_BROWSER_DOWNLOAD: '1'
-  NEXT_TELEMETRY_DISABLED: '1'
-
 jobs:
-  app-validation:
-    runs-on: ubuntu-24.04
-    timeout-minutes: 15
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
-        with:
-          persist-credentials: false
-          fetch-depth: 0
-      - uses: ./.github/actions/setup
-        with:
-          save-cache: 'true'
-      - name: Restore Next.js build cache
-        id: next-cache
-        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9
-        with:
-          path: apps/web/.next/cache
-          key: next-v4-refs/heads/develop-${{ runner.arch }}-${{ hashFiles('pnpm-lock.yaml', 'apps/web/**') }}
-          restore-keys: |
-            next-v4-refs/heads/develop-${{ runner.arch }}-
-      - name: Validate web
-        env:
-          NEXT_PUBLIC_SUPABASE_URL: http://127.0.0.1:5599
-          NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY: local-fixture-publishable-key
-          NEXT_PUBLIC_API_URL: http://127.0.0.1:5601
-        run: pnpm check:web
-      - name: Validate API units and build
-        run: |
-          pnpm lint:api
-          pnpm typecheck:api
-          pnpm test:api
-          pnpm build:api
-      - name: Start the built API
-        run: node scripts/perf/measure-api-startup.mjs --runs=1
-      - name: Save Next.js build cache
-        if: github.event_name == 'push' && (github.ref == 'refs/heads/develop' || github.ref == 'refs/heads/main') && steps.next-cache.outputs.cache-hit != 'true'
-        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9
-        with:
-          path: apps/web/.next/cache
-          key: ${{ steps.next-cache.outputs.cache-primary-key }}
-
-  delivery-validation:
-    runs-on: ubuntu-24.04
-    timeout-minutes: 15
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
-        with:
-          persist-credentials: false
-          fetch-depth: 0
-      - run: |
-          git update-ref refs/ci/history/develop refs/remotes/origin/develop
-          git update-ref refs/ci/history/main refs/remotes/origin/main
-      - uses: ./.github/actions/setup
-      - name: Install Python YAML support
-        run: |
-          if ! python3 -c 'import yaml' 2>/dev/null; then
-            sudo apt-get update
-            sudo apt-get install -y python3-yaml
-          fi
-      - run: pnpm lint:standards && pnpm lint:tests
-      - name: Check for unused code and exports
-        run: pnpm knip
-      - name: Validate delivery scripts and migration history
-        run: |
-          pnpm check:contract
-          pnpm test:delivery
-          node scripts/db/check-history.mjs --prefetched develop main
-      - name: Validate E2E lint and types
-        run: pnpm lint:e2e && pnpm typecheck:e2e
-      - name: Validate API HTTP
-        run: pnpm test:e2e:api
-
-  database-validation:
-    runs-on: ubuntu-24.04
-    timeout-minutes: 15
-    strategy:
-      fail-fast: false
-      matrix:
-        part: [suites, policies]
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
-        with:
-          persist-credentials: false
-          fetch-depth: 0
-      - uses: ./.github/actions/setup
-      - uses: ./.github/actions/postgres
-      - name: Validate disposable PostgreSQL
-        env:
-          DATABASE_PART: ${{ matrix.part }}
-        run: pnpm test:database "--part=$DATABASE_PART"
-      - name: Generate and verify candidate catalogs
-        if: matrix.part == 'suites'
-        run: |
-          node scripts/db/regenerate-candidate-catalogs.mjs
-          git --no-pager diff --stat -- scripts/db/catalogs || true
-          candidate=scripts/db/catalogs/20261019200000.json
-          if git diff --quiet -- "$candidate" \
-            && git ls-files --error-unmatch -- "$candidate" >/dev/null 2>&1; then
-            printf 'The generator produced no new candidate for this version; nothing to verify.\n'
-          else
-            node scripts/db/verify-candidate-catalog.mjs \
-              "$candidate" \
-              scripts/db/catalogs/20261019180000.json \
-              supabase/migrations/20261019200000_membership_permissions.sql
-          fi
-          candidate=scripts/db/catalogs/20261019230000.json
-          if [ -f "$candidate" ]; then
-            node scripts/db/verify-approval-candidate-catalog.mjs \
-              "$candidate" \
-              scripts/db/catalogs/20261019220000.json \
-              supabase/migrations/20261019230000_provisioning_operations.sql
-          else
-            printf 'The approval candidate was not generated on this branch; nothing to verify.\n'
-          fi
-          candidate=scripts/db/catalogs/20261020000000.json
-          if [ -f "$candidate" ]; then
-            node scripts/db/verify-credential-onboarding-candidate-catalog.mjs \
-              "$candidate" \
-              scripts/db/catalogs/20261019230000.json \
-              supabase/migrations/20261020000000_credential_onboarding.sql
-          else
-            printf 'The credential candidate was not generated on this branch; nothing to verify.\n'
-          fi
-          node scripts/db/verify-owner-first-site-candidate-catalog.mjs \
-            scripts/db/catalogs/20261020010000.json \
-            scripts/db/catalogs/20261020000000.json
-          node scripts/db/verify-signup-cutover-candidate-catalog.mjs \
-            scripts/db/catalogs/20261020020000.json \
-            scripts/db/catalogs/20261020010000.json
-          node scripts/db/verify-owner-first-site-approval-candidate-catalog.mjs \
-            scripts/db/catalogs/20261029080543.json \
-            scripts/db/catalogs/20261024000000.json \
-            supabase/migrations/20261029080543_owner_first_site_approval_version.sql
-          rm -rf /tmp/first-candidate-catalog
-          cp -R scripts/db/catalogs /tmp/first-candidate-catalog
-          node scripts/db/regenerate-candidate-catalogs.mjs --verify-determinism
-          for file in scripts/db/catalogs/*.json; do
-            cmp "/tmp/first-candidate-catalog/$(basename "$file")" "$file"
-          done
-          printf 'Two generations produced identical bytes for every catalog.\n'
-
-  browser-tests:
-    if: github.base_ref == 'main' || github.ref == 'refs/heads/main'
-    uses: ./.github/workflows/browser-tests.yml
-    with:
-      sha: ${{ github.sha }}
+  validation:
+    uses: ./.github/workflows/validation.yml
 
   validation-gate:
     if: always()
-    needs: [app-validation, delivery-validation, database-validation, browser-tests]
+    needs: [validation]
     runs-on: ubuntu-24.04
-    timeout-minutes: 10
+    timeout-minutes: 5
     steps:
       - name: Require every job
         env:
           NEEDS: ${{ toJSON(needs) }}
-          BROWSER_REQUIRED: ${{ github.base_ref == 'main' || github.ref == 'refs/heads/main' }}
+          REQUIRED: validation
         run: |
-          jq -e --argjson browserRequired "$BROWSER_REQUIRED" '
-            length == 4 and (to_entries | all(.[];
-              .value.result == "success" or
-              (.key == "browser-tests" and .value.result == "skipped" and ($browserRequired | not))))
+          jq -e --arg required "$REQUIRED" '
+            (keys == ($required | split(" ") | sort)) and all(.[]; .result == "success")
           ' <<< "$NEEDS"
-
-  production:
-    needs: validation-gate
-    if: >-
-      github.repository == 'gymtracksaas/gymsas'
-      && github.event_name == 'push'
-      && github.ref == 'refs/heads/main'
-      && vars.PRODUCTION_ENABLED == 'true'
-      && github.actor != 'dependabot[bot]'
-    runs-on: ubuntu-24.04
-    timeout-minutes: 60
-    environment: production
-    concurrency:
-      group: gymtrack-production
-      cancel-in-progress: false
-    permissions:
-      contents: write
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
-        with:
-          persist-credentials: false
-      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce
-        with:
-          node-version: 24.18.0
-      - run: |
-          corepack enable
-          pnpm install --frozen-lockfile --filter api...
-          npm install -g vercel@59.17.0
-      - name: Apply SQL, stage, smoke, promote and publish
-        env:
-          GH_TOKEN: ${{ github.token }}
-          PIPELINE_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
-          PROD_MIGRATION_CA_PEM_B64: ${{ secrets.PROD_MIGRATION_CA_PEM_B64 }}
-          PROD_MIGRATION_DATABASE_URL: ${{ secrets.PROD_MIGRATION_DATABASE_URL }}
-          PROD_RUNTIME_DATABASE_URL: ${{ secrets.PROD_RUNTIME_DATABASE_URL }}
-          VERCEL_TOKEN: ${{ secrets.VERCEL_TOKEN }}
-          VERCEL_ORG_ID: ${{ secrets.VERCEL_ORG_ID }}
-          VERCEL_WEB_PROJECT_ID: ${{ secrets.VERCEL_WEB_PROJECT_ID }}
-          VERCEL_API_PROJECT_ID: ${{ secrets.VERCEL_API_PROJECT_ID }}
-          PROD_SMOKE_OWNER_EMAIL: ${{ secrets.PROD_SMOKE_OWNER_EMAIL }}
-          PROD_SMOKE_OWNER_PASSWORD: ${{ secrets.PROD_SMOKE_OWNER_PASSWORD }}
-          PROD_SUPABASE_PUBLISHABLE_KEY: ${{ secrets.PROD_SUPABASE_PUBLISHABLE_KEY }}
-          VERCEL_API_PROTECTION_BYPASS_SECRET: ${{ secrets.VERCEL_API_PROTECTION_BYPASS_SECRET }}
-          VERCEL_WEB_PROTECTION_BYPASS_SECRET: ${{ secrets.VERCEL_WEB_PROTECTION_BYPASS_SECRET }}
-        run: |
-          node scripts/delivery/release-guards.mjs assert-secrets
-          if ! bash .github/scripts/release.sh >"$RUNNER_TEMP/release.log" 2>&1; then
-            echo "Release failed. Inspect production state before retrying."
-            exit 1
-          fi

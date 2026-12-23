@@ -77,8 +77,8 @@ test('a stale plan selection shows a recoverable conflict and refreshed choices 
       await expect(page.getByRole('heading', { name: 'Membership details', exact: true }), 'the recovered result survives refresh').toBeVisible();
       await expect(page.getByRole('link', { name: memberName, exact: true }), 'the result belongs to the intended member').toHaveAttribute('href', `/dashboard/members/${memberId}?organization=${owner.organizationId}`);
       await expect(page.getByRole('link', { name: currentPlanName, exact: true }), 'the result uses the corrected plan').toHaveAttribute('href', `/dashboard/plans/${currentPlanId}?organization=${owner.organizationId}`);
-      await expect(page.getByText(startDate, { exact: true }), 'the recovered result retains the chosen start date').toBeVisible();
-      await expect(page.getByText(endDate, { exact: true }), 'the recovered result retains the chosen end date').toBeVisible();
+      await expect(page.getByText(startDate.split('-').reverse().join('/'), { exact: true }), 'the recovered result retains the chosen start date').toBeVisible();
+      await expect(page.getByText(endDate.split('-').reverse().join('/'), { exact: true }), 'the recovered result retains the chosen end date').toBeVisible();
       expect(rows(), 'only the successful corrected submission creates a row').toEqual([{
         customer_id: memberId, membership_plan_id: currentPlanId, start_date: startDate, end_date: endDate, status: 'active',
       }]);

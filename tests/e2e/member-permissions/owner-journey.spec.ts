@@ -57,11 +57,31 @@ test('legacy Owner completes plan, member and membership creation with rollout d
     await page.getByLabel('Plan name', { exact: true }).fill(planName);
     await page.getByLabel('Price', { exact: true }).fill('300.00');
     await page.getByRole('button', { name: 'Create plan', exact: true }).click();
-    await expect(page, 'plan creation lands on the new plan detail page').toHaveURL(/\/dashboard\/plans\/[0-9a-f-]{36}/, { timeout: 30_000 });
+    await expect(page, 'plan creation returns to the plans list of the same gym').toHaveURL(
+      ({ pathname, searchParams }) => pathname === '/dashboard/plans' && searchParams.get('organization') === organizationId,
+      { timeout: 30_000 },
+    );
+    const confirmation = page.getByRole('status').filter({ hasText: 'Plan created:' });
+    await expect(confirmation, 'plans list confirms the created plan by name').toHaveText(`Plan created: ${planName}`);
+    await expect(confirmation, 'focus moves to the confirmation banner').toBeFocused();
+    await expect(page, 'created query parameter is removed from the address bar').toHaveURL(
+      ({ pathname, searchParams }) => pathname === '/dashboard/plans' && searchParams.get('organization') === organizationId && !searchParams.has('created'),
+    );
+    await expect(page.getByLabel('Search plans'), 'returning after creation clears previous filters').toHaveValue('');
+    const createdRow = page.locator('li', { hasText: planName }).first();
+    await expect(createdRow, 'new plan is visible in the list even after a prior search').toBeVisible();
+    await expect(createdRow, 'list row shows the saved price and currency').toContainText('300.00 MAD');
+    await page.goBack();
+    await expect(page.getByRole('dialog', { name: 'Add plan' }), 'browser Back never reopens the finished form').toHaveCount(0);
+    await page.goto(`${LOCAL_WEB_URL}/dashboard/plans?organization=${encodeURIComponent(organizationId)}`);
+    await expect(page.getByRole('status').filter({ hasText: 'Plan created:' }), 'reloading the plans list does not repeat the confirmation').toHaveCount(0);
   });
 
   let planId = '';
   await test.step('confirm the saved plan detail and its organization scope', async () => {
+    const createdRow = page.locator('li', { hasText: planName }).first();
+    await createdRow.getByRole('link', { name: 'View plan', exact: true }).click();
+    await expect(page, 'opening View plan lands on the plan detail page').toHaveURL(/\/dashboard\/plans\/[0-9a-f-]{36}/, { timeout: 30_000 });
     expect(organizationOf(page.url()), 'plan detail stays scoped to the Owner organization').toBe(organizationId);
     planId = recordId(page.url());
     await expect(page.getByRole('heading', { name: planName, exact: true }), 'detail heading shows the created plan name').toBeVisible();
@@ -139,8 +159,8 @@ test('legacy Owner completes plan, member and membership creation with rollout d
     const validity = page.locator('dl > div').filter({ has: page.getByText('Current status', { exact: true }) }).locator('dd');
     await expect(validity.getByText('Active', { exact: true }), 'current validity is active within the chosen dates').toBeVisible();
     await expect(validity, 'validity explains the organization timezone and inclusive end date').toContainText('Africa/Casablanca. The end date is included.');
-    await expect(page.getByText(startDate, { exact: true }), 'detail shows the chosen start date').toBeVisible();
-    await expect(page.getByText(endDate, { exact: true }), 'detail shows the chosen end date').toBeVisible();
+    await expect(page.getByText(startDate.split('-').reverse().join('/'), { exact: true }), 'detail shows the chosen start date').toBeVisible();
+    await expect(page.getByText(endDate.split('-').reverse().join('/'), { exact: true }), 'detail shows the chosen end date').toBeVisible();
     await expect(page.getByText('Recorded status: Active.', { exact: true }), 'detail shows the recorded status').toBeVisible();
     await page.reload();
     await expect(page.getByRole('heading', { name: 'Membership details', exact: true }), 'membership detail persists across reload').toBeVisible();
