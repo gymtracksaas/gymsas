@@ -71,10 +71,8 @@ rerunning a browser shard.
 
 Production stays off until the production environment is restricted to main, reviewers are configured,
 all secrets listed under the production job are populated, and legacy production triggers are disabled.
-Set repository variable `PRODUCTION_ENABLED=true` last. Only a validated main push can start
-[release.sh](../.github/scripts/release.sh). It tags, checks SQL, stages both services, verifies smoke
-and domain state, then promotes API and web and records a GitHub release. On failure inspect the SQL
-ledger, tag and both aliases before rerunning. Disabling the variable stops future releases only.
+Set repository variable `PRODUCTION_ENABLED=true` last. Only a validated main push can start the
+[automated release](production/rollout.md#automated-release). Disabling the variable stops future releases only.
 
 ## Vercel Git deployments
 
@@ -137,6 +135,8 @@ Populate these in the GitHub **production** environment (names only — never co
 - `PROD_SUPABASE_PUBLISHABLE_KEY`
 - `VERCEL_API_PROTECTION_BYPASS_SECRET`
 - `VERCEL_WEB_PROTECTION_BYPASS_SECRET`
+- `OPS_REPOSITORY`: `owner/name` of a **private** repository that receives failure alerts as issues
+- `OPS_TOKEN`: a fine-grained token for that repository only, with read and write access to issues
 
 The job also receives `GH_TOKEN` from `github.token` and a non-secret `PIPELINE_URL` for the workflow run.
-Secret presence is validated through `scripts/delivery/release-guards.mjs assert-secrets` before `release.sh` runs.
+Its first step stops when a secret is missing. Each later step receives only the secrets it needs.

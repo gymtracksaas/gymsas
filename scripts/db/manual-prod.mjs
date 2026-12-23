@@ -324,16 +324,17 @@ export async function runCiProductionMigration(args, {
   if (verifyRefs) {
     await verifyRefs({ tag: candidate.tag, sha: candidate.sha });
   } else {
-    const refs = await Promise.all(['heads/main', 'tags/' + candidate.tag].map(async (ref) => {
+    const readRef = async (ref) => {
       const response = await fetchImpl('https://api.github.com/repos/gymtracksaas/gymsas/git/ref/' + ref, {
         headers: { Authorization: 'Bearer ' + env.GH_TOKEN },
       });
+      if (response.status === 404) return null;
       if (!response.ok) stop('GitHub release ref lookup failed.');
       return (await response.json()).object;
-    }));
-    if (!refs.every((ref) => ref?.type === 'commit' && ref.sha === candidate.sha)) {
-      stop('GitHub main and the lightweight release tag must match the approved SHA.');
-    }
+    };
+    const [main, tag] = await Promise.all([readRef('heads/main'), readRef('tags/' + candidate.tag)]);
+    if (main?.sha !== candidate.sha) stop('GitHub main must still be the approved SHA.');
+    if (tag && tag.sha !== candidate.sha) stop('The release tag already points to another commit.');
   }
 
   const planSql = openSql({ url: migrationDatabaseUrl, ca, hostname });

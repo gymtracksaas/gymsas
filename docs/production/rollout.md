@@ -8,7 +8,7 @@ Production releases start **only** when a Maintainer merges a validated `develop
 
 ### Automated GitHub Actions `main` rollout (default path)
 
-GitHub Actions validates the merged main SHA. Only an authorized main push with PRODUCTION_ENABLED=true can start the serialized production job. See [CI/CD](../ci-cd.md) and [the release script](../../.github/scripts/release.sh) for tagging, SQL checks, staging, smoke checks, promotion and release creation.
+GitHub Actions validates the merged main SHA. Only an authorized main push with PRODUCTION_ENABLED=true can start the serialized production job. Follow [Automated release](#automated-release). The phases below it are the manual procedure.
 
 Once authorized for a manual release, the rollout agent acts as an authorized team operator and executes **end-to-end without repeated confirmation prompts**:
 
@@ -30,6 +30,28 @@ Once authorized for a manual release, the rollout agent acts as an authorized te
 | Owner review sign-off | **Operating policy.** When working solo, the owner's explicit rollout authorization in the conversation serves as release sign-off; record it in the release record without fabricating a separate human reviewer. |
 | Supabase Free Tier backup policy | **Operating policy.** PROD runs on Supabase Free Tier (no managed PITR). Routine compatible migrations rely on DEV Supabase validation plus isolated PostgreSQL 17 CI (`pnpm test:database`). For destructive, locking, or high-risk SQL, take a local `pg_dump` to a private operator directory before applying. |
 | Public custom domains | **Operating policy.** `www.gymtrack.space` and `api.gymtrack.space` are intentionally public. Staged candidate URLs stay protected; production custom domains are verified for public `200` on `/` and `/health*` plus application auth enforcement (`401` / `307`). |
+
+### Automated release
+
+The `production` job of the [release workflow](../../.github/workflows/release.yml) waits for one approval, then runs [release.mjs](../../scripts/delivery/release.mjs). Each row is a visible step, and a failed step stops the ones after it.
+
+| Step | What it does | If it fails |
+|---|---|---|
+| `check` | Every secret exists, main has not moved, auto-assign is OFF, the live web and API come from one commit | Nothing changed |
+| `stage` | Builds API and web on Vercel without a domain | Nothing changed |
+| `migrate` | Applies [reviewed SQL](database-release.md#review-risky-sql), checks the runtime role and clock, then tests the version users still have on the new schema | Users keep the previous version. SQL stays |
+| `test-staged` | Tests both staged builds | Users keep the previous version. SQL stays |
+| `promote` | Moves the API domain, then the web domain | Previous version restored |
+| `test-live` | Tests both domains, then watches them for 5 minutes. Two failed rounds in a row for one address fail the step | Previous version restored |
+| `publish` | Creates the `prod-v*` tag and the GitHub Release | The release stays live. Run the failed job again |
+| `restore` | After a failure only: puts the previous web back, then the previous API, and tests them | Urgent alert: restore both apps in Vercel by hand |
+| `report` | Writes the job summary, and opens an issue in the private alert repository after a failure | The job fails without an alert |
+
+- **SQL is never reversed.** The previous version must work with the new schema. `previous-app` proves that before the merge, and `migrate` checks it again in production.
+- **Retry:** use **Re-run failed jobs** on the same run. A retry finds the applied migrations and does not repeat them. When both domains already serve this commit, it only repeats the live checks and publishes. The version tag is created last, so a failed attempt uses no version number.
+- **Not restored automatically:** a runner that disappears between `promote` and `restore`. Check both domains when a run ends without a report.
+- **Public logs:** the repository is public. Steps print fixed messages without command output. Vercel build logs stay in Vercel.
+- Vercel turns auto-assign back ON when it promotes after a rollback. Each promotion and restore turns it OFF again.
 
 ## 2. Phase 0 — State-first reconciliation (mandatory before any write)
 
@@ -96,7 +118,7 @@ Run both checks during each release, and after a DEV deployment or database upgr
 - **Database:** `verify-api-runtime.mjs` compares the [shared clock table](../../scripts/db/morocco-clock.json) inside its read-only transaction and prints one `Morocco clock check` line, also added to the GitHub job summary. Before PostgreSQL 17.11 a difference is only reported. From `server_version_num` 170011 it fails the command, which stops the release before any Vercel deployment. Upgrading an environment therefore makes the check blocking there without a setting to change.
 - **Hosted Node.js:** each web and API server logs its versions once at start-up, as `gymtrack.web.runtime.versions` and `gymtrack.api.runtime.versions` in the Vercel runtime logs. Require `node` 24.20.0 or later and `tz` 2026c or later on both, and record them in the release record. Nothing is exposed on a public address. No script reads these logs, so this is an operator check:
   - Manual rollout: read the staged deployments' logs after the staged smoke and do not promote an older version.
-  - Automated `main` rollout: [the release script](../../.github/scripts/release.sh) promotes without pausing. Read the logs right after deployment and, on an older version, roll back as in [failure and containment](#8-failure-and-containment). That restores the previous release; it does not correct its times.
+  - Automated `main` rollout: the [automated release](#automated-release) promotes without pausing. Read the logs right after deployment and, on an older version, roll back as in [failure and containment](#8-failure-and-containment). That restores the previous release; it does not correct its times.
   - Vercel chooses the minor version: redeploy once it offers a corrected one.
 
 ## 7. Phase 5 — Promote and run live smoke

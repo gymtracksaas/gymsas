@@ -310,14 +310,17 @@ test('ci-apply refuses unauthorized environments, skips when up to date, blocks 
       env: { ...github, ...override },
     })), /authorized|differs from GitHub/);
   }
-  const githubDeps = planDeps(caFile, versions, [], {
+  const withRefs = (refs) => planDeps(caFile, versions, [], {
     env: github, verifyRefs: undefined,
-    fetchImpl: async () => ({ ok: true, json: async () => ({ object: { type: 'commit', sha } }) }),
+    fetchImpl: async (url) => {
+      const commit = refs[url.split('/ref/')[1].split('/')[0]];
+      return commit ? Response.json({ object: { type: 'commit', sha: commit } }) : new Response('', { status: 404 });
+    },
   });
-  assert.equal((await runCiProductionMigration(ciArgs, githubDeps)).skipped, true);
-  await assert.rejects(runCiProductionMigration(ciArgs, {
-    ...githubDeps, fetchImpl: async () => ({ ok: true, json: async () => ({ object: { type: 'commit', sha: 'bad' } }) }),
-  }), /lightweight release tag/);
+  assert.equal((await runCiProductionMigration(ciArgs, withRefs({ heads: sha }))).skipped, true);
+  assert.equal((await runCiProductionMigration(ciArgs, withRefs({ heads: sha, tags: sha }))).skipped, true);
+  await assert.rejects(runCiProductionMigration(ciArgs, withRefs({ heads: 'bad' })), /main must still be the approved SHA/);
+  await assert.rejects(runCiProductionMigration(ciArgs, withRefs({ heads: sha, tags: 'bad' })), /tag already points to another commit/);
 
   const skipped = await runCiProductionMigration(ciArgs, planDeps(caFile, versions, [], {
     env: github,

@@ -1,7 +1,5 @@
 import { randomUUID } from 'node:crypto';
-import { resolve } from 'node:path';
 import { setTimeout as delay } from 'node:timers/promises';
-import { pathToFileURL } from 'node:url';
 
 const vercelApiBase = 'https://api.vercel.com';
 const prodSupabaseUrl = 'https://jxjdgoleefgdqlfpjsji.supabase.co';
@@ -12,19 +10,6 @@ function requireEnv(env, name) {
   const value = env[name]?.trim();
   if (!value) throw new Error(`Missing required environment variable: ${name}`);
   return value;
-}
-
-function parseFlags(args) {
-  const flags = {};
-  for (let i = 0; i < args.length; i += 1) {
-    const key = args[i];
-    if (!key.startsWith('--')) throw new Error(`Unexpected argument: ${key}`);
-    const value = args[i + 1];
-    if (value === undefined || value.startsWith('--')) throw new Error(`Missing value for ${key}`);
-    flags[key.slice(2)] = value;
-    i += 1;
-  }
-  return flags;
 }
 
 export function computeNextProdTag(tags, sha) {
@@ -47,9 +32,11 @@ export function computeNextProdTag(tags, sha) {
   return { tag: `prod-v${best.major}.${nextMinor}.0`, created: true };
 }
 
-async function vercelJson(path, { token, fetchImpl }) {
+async function vercelJson(path, { token, fetchImpl, method = 'GET', body }) {
   const res = await fetchImpl(`${vercelApiBase}${path}`, {
-    headers: { Authorization: `Bearer ${token}`, Accept: 'application/json' },
+    method,
+    headers: { Authorization: `Bearer ${token}`, Accept: 'application/json', ...(body && { 'Content-Type': 'application/json' }) },
+    ...(body && { body: JSON.stringify(body) }),
   });
   if (!res.ok) throw new Error(`Vercel API ${path} failed with HTTP ${res.status}`);
   return res.json();
@@ -85,17 +72,40 @@ export async function readVercelBaseline({ env = process.env, fetchImpl = fetch 
   };
 }
 
-export async function resolveVercelDeployment({ url, env = process.env, fetchImpl = fetch }) {
+export async function resolveVercelDeployment({ id, url, env = process.env, fetchImpl = fetch }) {
   const token = requireEnv(env, 'VERCEL_TOKEN');
   const teamId = requireEnv(env, 'VERCEL_ORG_ID');
-  const host = new URL(url.startsWith('http') ? url : `https://${url}`).host;
+  const host = id ?? new URL(url.startsWith('http') ? url : `https://${url}`).host;
   const deployment = await vercelJson(`/v13/deployments/${encodeURIComponent(host)}?teamId=${teamId}`, { token, fetchImpl });
   if (!deployment.id) throw new Error(`Vercel deployment lookup for ${host} returned no id.`);
   return {
     id: deployment.id,
     url: `https://${deployment.url ?? host}`,
     readyState: deployment.readyState ?? null,
+    target: deployment.target ?? null,
+    revision: deploymentRevision(deployment.meta),
   };
+}
+
+function deploymentRevision(meta = {}) {
+  return meta.releaseSha ?? meta.githubCommitSha ?? meta.gitlabCommitSha ?? null;
+}
+
+export async function readServedDeployment({ domain, env = process.env, fetchImpl = fetch }) {
+  const token = requireEnv(env, 'VERCEL_TOKEN');
+  const teamId = requireEnv(env, 'VERCEL_ORG_ID');
+  const alias = await vercelJson(`/v4/aliases/${encodeURIComponent(domain)}?teamId=${teamId}`, { token, fetchImpl });
+  return alias.deploymentId ?? null;
+}
+
+export async function keepManualPromotion({ projectId, env = process.env, fetchImpl = fetch }) {
+  const token = requireEnv(env, 'VERCEL_TOKEN');
+  const path = `/v9/projects/${projectId}?teamId=${requireEnv(env, 'VERCEL_ORG_ID')}`;
+  const project = await vercelJson(path, { token, fetchImpl });
+  if (project.autoAssignCustomDomains === false) return false;
+  const updated = await vercelJson(path, { token, fetchImpl, method: 'PATCH', body: { autoAssignCustomDomains: false } });
+  if (updated.autoAssignCustomDomains !== false) throw new Error('Vercel kept automatic production domain assignment ON.');
+  return true;
 }
 
 export async function verifyVercelAlias({
@@ -119,6 +129,14 @@ export async function verifyVercelAlias({
     if (attempt < maxAttempts) await sleep(delayMs);
   }
   throw new Error(`Domain ${domain} serves ${lastId ?? 'none'} instead of expected ${expectedId}.`);
+}
+
+export async function readHttpStatus({ url, fetchImpl = fetch, timeoutMs = 10_000 }) {
+  try {
+    return (await fetchImpl(url, { redirect: 'manual', signal: AbortSignal.timeout(timeoutMs) })).status;
+  } catch {
+    return 0;
+  }
 }
 
 async function assertHttpStatus(fetchImpl, url, expected, headers = {}) {
@@ -262,39 +280,7 @@ export function formatReleaseRecord(state) {
     '',
     `- Staged smoke: ${state.stagedSmoke?.passed ? `PASSED (member \`${state.stagedSmoke.memberId}\`)` : 'NOT RECORDED'}`,
     `- Live public & authenticated smoke: ${state.liveSmoke?.passed ? `PASSED (member \`${state.liveSmoke.memberId}\`)` : 'NOT RECORDED'}`,
+    `- Production watched after promotion: ${state.watch ? `${state.watch.minutes} minutes, ${state.watch.rounds} rounds` : 'NOT RECORDED'}`,
     `- Decision: **complete** (${new Date().toISOString()})`,
   ].join('\n');
-}
-
-export async function main(argv = process.argv.slice(2), deps = {}) {
-  const [command, ...rest] = argv;
-  const flags = parseFlags(rest);
-  switch (command) {
-    case 'vercel-baseline':
-      return readVercelBaseline(deps);
-    case 'vercel-deployment':
-      return resolveVercelDeployment({ url: flags.url, ...deps });
-    case 'vercel-verify-alias':
-      return verifyVercelAlias({ domain: flags.domain, expectedId: flags['expected-id'], ...deps });
-    case 'smoke':
-      return runProdSmoke({
-        mode: flags.mode,
-        webUrl: flags['web-url'],
-        apiUrl: flags['api-url'],
-        tag: flags.tag,
-        ...deps,
-      });
-    default:
-      throw new Error('Usage: prod-rollout.mjs <vercel-baseline|vercel-verify-alias|smoke> [flags]');
-  }
-}
-
-if (process.argv[1] && import.meta.url === pathToFileURL(resolve(process.argv[1])).href) {
-  try {
-    const result = await main();
-    console.log(JSON.stringify(result));
-  } catch (error) {
-    console.error(error?.message ?? 'Production rollout step failed.');
-    process.exitCode = 1;
-  }
 }

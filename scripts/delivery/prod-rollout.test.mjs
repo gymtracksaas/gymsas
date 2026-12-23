@@ -3,6 +3,7 @@ import test from 'node:test';
 import {
   computeNextProdTag,
   formatReleaseRecord,
+  keepManualPromotion,
   readVercelBaseline,
   resolveVercelDeployment,
   runProdSmoke,
@@ -69,13 +70,36 @@ test('resolveVercelDeployment extracts deployment id and normalized URL', async 
   const result = await resolveVercelDeployment({
     url: 'https://staged-api-123.vercel.app',
     env: { VERCEL_TOKEN: 'vtok', VERCEL_ORG_ID: 'team_1' },
-    fetchImpl: async () => Response.json({ id: 'dpl_api_123', url: 'staged-api-123.vercel.app', readyState: 'READY' }),
+    fetchImpl: async () => Response.json({
+      id: 'dpl_api_123', url: 'staged-api-123.vercel.app', readyState: 'READY', target: 'production', meta: { gitlabCommitSha: sha },
+    }),
   });
   assert.deepEqual(result, {
     id: 'dpl_api_123',
     url: 'https://staged-api-123.vercel.app',
     readyState: 'READY',
+    target: 'production',
+    revision: sha,
   });
+});
+
+test('keepManualPromotion turns automatic domain assignment OFF again and fails when Vercel keeps it ON', async () => {
+  const env = { VERCEL_TOKEN: 'vtok', VERCEL_ORG_ID: 'team_1' };
+  const project = (current, updated) => {
+    const methods = [];
+    const fetchImpl = async (_url, { method }) => {
+      methods.push(method);
+      return Response.json({ autoAssignCustomDomains: method === 'PATCH' ? updated : current });
+    };
+    return { methods, result: keepManualPromotion({ projectId: 'prj_api', env, fetchImpl }) };
+  };
+  const off = project(false);
+  assert.equal(await off.result, false);
+  assert.deepEqual(off.methods, ['GET']);
+  const on = project(true, false);
+  assert.equal(await on.result, true);
+  assert.deepEqual(on.methods, ['GET', 'PATCH']);
+  await assert.rejects(project(true, true).result, /kept automatic production domain assignment ON/);
 });
 
 test('verifyVercelAlias retries until expected deployment serves domain and fails closed on mismatch', async () => {

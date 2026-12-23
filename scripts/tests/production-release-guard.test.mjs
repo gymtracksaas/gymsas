@@ -14,9 +14,11 @@ function yaml(path) {
 }
 
 const workflow = yaml('../../.github/workflows/release.yml');
-const releaseScript = readFileSync(new URL('../../.github/scripts/release.sh', import.meta.url), 'utf8')
-  .replace(/\r\n/g, '\n');
-const productionIf = workflow.jobs.production.if;
+const production = workflow.jobs.production;
+const productionIf = production.if;
+const phaseSteps = production.steps.filter(({ run }) => run?.startsWith('node scripts/delivery/release.mjs '));
+const phaseOf = ({ run }) => run.split(' ').at(-1);
+const phaseStep = (name) => phaseSteps.find((step) => phaseOf(step) === name);
 
 test('production job stays behind release-gate and matches the GitHub-only guard expression', () => {
   assert.equal(workflow.jobs.production.needs, 'release-gate');
@@ -36,28 +38,34 @@ test('workflow triggers do not run production from pull_request, schedule, or wo
   assert.equal(productionJobWouldRun({ repository: 'evil/gymsas' }), false);
 });
 
-test('release.sh pins checkout SHA to GitHub main and delegates promotion guards to release-guards.mjs', () => {
-  assert.match(releaseScript, /^test "\$\(git rev-parse HEAD\)" = "\$GITHUB_SHA"/m);
-  assert.match(releaseScript, /gh api repos\/gymtracksaas\/gymsas\/commits\/main --jq \.sha/);
-  assert.match(releaseScript, /release-guards\.mjs assert-staged-smoke/);
-  assert.match(releaseScript, /release-guards\.mjs assert-baseline-stable/);
-  assert.match(releaseScript, /release-guards\.mjs assert-live-smoke/);
-  assert.match(releaseScript, /manual-prod\.mjs --ci-apply/);
-  assert.doesNotMatch(releaseScript, /CircleCI/);
+test('one production job runs the release phases in order behind one approval', () => {
+  assert.equal(production.environment, 'production');
+  assert.deepEqual(production.concurrency, { group: 'gymtrack-production', 'cancel-in-progress': false });
+  assert.deepEqual(phaseSteps.map(phaseOf), [
+    'check', 'stage', 'migrate', 'test-staged', 'promote', 'test-live', 'publish', 'restore', 'report',
+  ]);
+  for (const name of ['stage', 'migrate', 'test-staged', 'promote']) {
+    assert.equal(phaseStep(name).if, "steps.check.outputs.live != 'true'", name);
+  }
+  for (const name of ['check', 'test-live', 'publish']) assert.equal(phaseStep(name).if, undefined, name);
+  assert.equal(phaseStep('restore').if, '${{ !success() }}');
+  assert.equal(phaseStep('report').if, 'always()');
+  const minutes = phaseSteps.reduce((total, step) => total + step['timeout-minutes'], 0);
+  assert.ok(minutes <= production['timeout-minutes'], 'a slow step must leave time to restore and report');
 });
 
-test('production workflow step validates secret presence through release-guards without printing values', () => {
-  const step = workflow.jobs.production.steps.find((entry) => entry.name === 'Apply SQL, stage, smoke, promote and publish');
-  assert.ok(step?.run?.includes('release-guards.mjs assert-secrets'));
-  assert.doesNotMatch(step?.run ?? '', /\becho\b.*secret|print.*TOKEN/i);
-  const envKeys = Object.keys(step.env).sort();
-  assert.deepEqual(envKeys, [
-    'GH_TOKEN', 'PIPELINE_URL', 'PROD_MIGRATION_CA_PEM_B64', 'PROD_MIGRATION_DATABASE_URL', 'PROD_RUNTIME_DATABASE_URL',
-    'PROD_SMOKE_OWNER_EMAIL', 'PROD_SMOKE_OWNER_PASSWORD', 'PROD_SUPABASE_PUBLISHABLE_KEY', 'VERCEL_API_PROJECT_ID',
-    'VERCEL_API_PROTECTION_BYPASS_SECRET', 'VERCEL_ORG_ID', 'VERCEL_TOKEN', 'VERCEL_WEB_PROJECT_ID',
-    'VERCEL_WEB_PROTECTION_BYPASS_SECRET',
-  ]);
-  for (const name of PRODUCTION_SECRET_NAMES) {
-    assert.ok(envKeys.includes(name), name);
+test('each step receives only the secrets it needs and the first step checks all of them', () => {
+  const secretsOf = (step) => Object.keys(step.env ?? {}).filter((name) => name !== 'GH_TOKEN');
+  assert.deepEqual(secretsOf(phaseStep('check')).sort(), [...PRODUCTION_SECRET_NAMES].sort());
+  for (const step of production.steps) {
+    for (const [name, value] of Object.entries(step.env ?? {})) {
+      assert.equal(value, name === 'GH_TOKEN' ? '${{ github.token }}' : `\${{ secrets.${name} }}`, step.name);
+    }
+    if (!phaseSteps.includes(step)) assert.deepEqual(secretsOf(step), []);
   }
+  assert.deepEqual(Object.keys(production.env), ['PIPELINE_URL']);
+  const holders = (secret) => phaseSteps.filter((step) => secretsOf(step).includes(secret)).map(phaseOf);
+  assert.deepEqual(holders('PROD_MIGRATION_DATABASE_URL'), ['check', 'migrate']);
+  assert.deepEqual(holders('OPS_TOKEN'), ['check', 'report']);
+  assert.deepEqual(holders('VERCEL_TOKEN'), ['check', 'stage', 'promote', 'test-live', 'restore']);
 });
