@@ -1,5 +1,5 @@
 import { createCustomerApiRequester } from "@/lib/api/customer-api";
-import { checkoutPeriod, invalid, message, linkedReceipt, record, safeId } from "../checkout-response";
+import { checkoutPeriod, invalid, message, linkedReceipt, record, safeId, siteTimeZone, withReceivedAtText } from "../checkout-response";
 import { canCollectCash, canReadCashReceipts, canRenewWithCollect } from "../contracts";
 import { parseRenewalOptions } from "../renewal-contract";
 
@@ -37,7 +37,9 @@ async function readCheckout(input: unknown, signal: AbortSignal) {
       saved = { ok: false as const, message: "Reçu indisponible. Rouvrez la fiche pour réessayer." };
     } else {
       try {
-        saved = { ok: true as const, data: linkedReceipt(period.data.receipt, paymentId) };
+        const linked = linkedReceipt(period.data.receipt, paymentId);
+        const timeZone = siteTimeZone(period.organization, record(period.data.receipt).collectedSiteId) ?? period.data.period.timeZone;
+        saved = { ok: true as const, data: withReceivedAtText(linked, timeZone) };
       } catch {
         saved = message({ ok: false, failure: "contract-error" });
       }

@@ -1,7 +1,7 @@
 import type { INestApplication } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { Test } from '@nestjs/testing';
-import { beforeAll, afterAll, describe, expect, it } from 'vitest';
+import { beforeAll, afterAll, describe, expect, it, vi } from 'vitest';
 
 import { RbacRolloutState } from '../src/authorization/rbac-rollout.js';
 import { SupabaseJwtGuard } from '../src/auth/supabase-jwt.guard.js';
@@ -1103,5 +1103,24 @@ describe('stored but unactivated plans.read on the renewal routes', () => {
       .get(`/membership-deadlines/${denialAgreement}/renewal`)
       .expect(403);
     expect(await businessRowCounts(orgA)).toEqual(before);
+  });
+});
+
+describe('registration default start date', () => {
+  it('starts a Casablanca membership on the current day at 23:30, not the next one', async () => {
+    await harness.admin`UPDATE app.sites SET timezone = 'Africa/Casablanca' WHERE id = ${siteOne}`;
+    vi.useFakeTimers({ toFake: ['Date'] });
+    vi.setSystemTime('2026-12-31T23:30:00.000Z');
+    try {
+      const result = await api('owner')
+        .post('/members/register-and-collect')
+        .set('Idempotency-Key', 'clock-register-free-00000001')
+        .send({ siteId: siteOne, firstName: 'Minuit', lastName: 'Membre', planId: freePlan })
+        .expect(201);
+      expect(result.body.membership.startDate).toBe('2026-12-31');
+    } finally {
+      vi.useRealTimers();
+      await harness.admin`UPDATE app.sites SET timezone = 'America/Sao_Paulo' WHERE id = ${siteOne}`;
+    }
   });
 });
