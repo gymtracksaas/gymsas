@@ -160,7 +160,7 @@ apiTrackingTest("Staff details shows the viewed account's effective site access"
     const staffPage = await staffContext.newPage();
     await signIn(staffPage, manager);
     await staffPage.goto(staffDetailUrl(owner.staffMembershipId));
-    await expect(staffPage.getByText("Only the gym Owner can manage staff.")).toBeVisible();
+    await expect(staffPage.getByText("Your role does not include access to Staff.")).toBeVisible();
   } finally {
     await staffContext.close();
   }
@@ -210,7 +210,7 @@ apiTrackingTest("Create role explains permission prerequisites in the same panel
 
   await signIn(page, manager);
   await page.goto(createRoleUrl);
-  await expect(page.getByText("Only the gym Owner can manage roles.")).toBeVisible();
+  await expect(page.getByText("Your role does not include access to Roles.")).toBeVisible();
   await expect(page.getByRole("checkbox")).toHaveCount(0);
 
   await signInWithPassword(page, owner.email, FIXTURE_PASSWORD);

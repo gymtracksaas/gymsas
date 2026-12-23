@@ -80,6 +80,7 @@ test.describe("session scope isolation", () => {
       }) },
       { upcoming: expect.objectContaining({ items: expect.any(Array), hasMore: expect.any(Boolean) }) },
       { expired: expect.objectContaining({ items: expect.any(Array), hasMore: expect.any(Boolean) }) },
+      { overdue: expect.objectContaining({ items: expect.any(Array), hasMore: expect.any(Boolean) }) },
     ]);
     const foreign = await overview(JOURNEY_ORGANIZATIONS.secondary.id);
     expect(foreign.status()).toBe(403);
