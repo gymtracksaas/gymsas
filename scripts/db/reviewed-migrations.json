@@ -1,0 +1,16 @@
+{
+  "20261220182648_rls_initplan_and_trigger_hardening.sql": {
+    "checksum": "5be07e91685ba89c4c0d2a63fe3a9eba683794074ed59a787e8c792a23b06abb",
+    "risks": [
+      "DROP"
+    ],
+    "reason": "Replaces one trigger on app.staff_memberships with two narrower triggers in the same transaction. No rows or columns are removed."
+  },
+  "20261223014539_repair_owner_membership_identity.sql": {
+    "checksum": "13faa2cdf547d967939338856898a0ef516614b1094ea0ca34892f69e4c579b4",
+    "risks": [
+      "data rewrite"
+    ],
+    "reason": "Fills only empty Owner names and emails, from the one application that created the same membership. Never overwrites a value, and a second run changes nothing."
+  }
+}

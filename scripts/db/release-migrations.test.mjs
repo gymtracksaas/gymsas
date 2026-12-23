@@ -11,30 +11,38 @@ const second = '20260102000000_second.sql';
 const third = '20260103000000_third.sql';
 const readSql = (name) => (name === third ? 'DROP TRIGGER sync ON app.sites;' : 'CREATE INDEX sites_idx ON app.sites (id);');
 
-test('a release plan lists what main lacks and what the production job refuses', () => {
-  const plan = planReleaseMigrations({ released: manifest(first), candidate: manifest(first, second, third), readSql });
-  assert.equal(plan.from, '20260101000000');
-  assert.deepEqual(plan.pending.map(({ name }) => name), [second, third]);
-  assert.deepEqual(plan.refused.map(({ name }) => name), [third]);
+test('a release plan lists what main lacks and what still needs a review', () => {
+  const plan = (reviews) => planReleaseMigrations({
+    released: manifest(first), candidate: manifest(first, second, third), readSql, reviews,
+  });
+  const unreviewed = plan({});
+  assert.equal(unreviewed.from, '20260101000000');
+  assert.deepEqual(unreviewed.pending.map(({ name }) => name), [second, third]);
+  assert.deepEqual(unreviewed.refused.map(({ name }) => name), [third]);
+  const reviewed = plan({ [third]: { checksum, risks: ['DROP'], reason: 'Replaced in the same file.' } });
+  assert.deepEqual(reviewed.risky.map(({ name }) => name), [third]);
+  assert.deepEqual(reviewed.refused, []);
 });
 
 test('a release plan refuses a candidate that lacks a migration from main', () => {
   assert.throws(
-    () => planReleaseMigrations({ released: manifest(first, second), candidate: manifest(first, third), readSql }),
+    () => planReleaseMigrations({ released: manifest(first, second), candidate: manifest(first, third), readSql, reviews: {} }),
     /is not registered/,
   );
 });
 
-test('only a pull request to main warns about SQL that needs the manual procedure', () => {
+test('only a pull request to main fails on SQL that nobody reviewed', () => {
   const versions = registeredMigrationVersions();
   const released = manifest(...versions.slice(0, -1).map((version) => `${version}_released.sql`));
   assert.deepEqual(manifestVersions(released), versions.slice(0, -1));
-  const outputFor = (base, sql) => {
+  const runFor = (base, sql) => {
     const lines = [];
-    main({ env: { GITHUB_BASE_REF: base }, log: (line) => lines.push(line), released, readSql: () => sql });
-    return lines.join('\n');
+    const passed = main({ env: { GITHUB_BASE_REF: base }, log: (line) => lines.push(line), released, readSql: () => sql, reviews: {} });
+    return { passed, output: lines.join('\n') };
   };
-  assert.match(outputFor('main', 'DROP TABLE app.sites;'), new RegExp(`1 waiting[\\s\\S]+::warning .*${versions.at(-1)}_`));
-  assert.doesNotMatch(outputFor('develop', 'DROP TABLE app.sites;'), /::warning/);
-  assert.doesNotMatch(outputFor('main', 'SELECT 1;'), /::warning/);
+  const refused = runFor('main', 'DROP TABLE app.sites;');
+  assert.equal(refused.passed, false);
+  assert.match(refused.output, new RegExp(`1 waiting[\\s\\S]+::error .*${versions.at(-1)}_`));
+  assert.equal(runFor('develop', 'DROP TABLE app.sites;').passed, true);
+  assert.equal(runFor('main', 'SELECT 1;').passed, true);
 });
