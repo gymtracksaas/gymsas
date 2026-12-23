@@ -30,7 +30,7 @@ const HIGH_CARDINALITY_LINKS = [
   ["dashboard/deadlines/checkout-dialog.tsx", 'href="/dashboard"'],
   ["dashboard/plans/page.tsx", "/dashboard/plans/${encodeURIComponent(plan.id)}"],
   ["dashboard/roles/page.tsx", "roleDetailHref"],
-  ["dashboard/staff/page.tsx", "dashboard/staff/"],
+  ["dashboard/staff/page.tsx", "staffDetailHref("],
   ["dashboard/memberships/_components/membership-list.tsx", "workspaceHref"],
   ["select-organization/page.tsx", "href={option.href}"],
 ];

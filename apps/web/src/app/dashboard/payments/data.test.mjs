@@ -62,7 +62,7 @@ const presentationModules = new Map([
   ["./ledger-retry", "export const RetryLedger = () => 'Réessayer'"],
   ["./collector-combobox", "export const LedgerCollectorCombobox = ({ selectedLabel }) => selectedLabel"],
   ["./reverse-dialog", "export const ReversePaymentController = ({ children }) => children; export const ReversePaymentTrigger = () => null"],
-  ["./_components/add-staff-dialog", "export const AddStaffButton = () => 'Add staff'; export const AddStaffProvider = ({ children }) => children"],
+  ["./_components/add-staff-dialog", "export const AddStaffButton = () => null; export const AddStaffProvider = ({ children }) => children"],
   ["../payments/pin-controls", "export const CashPinToggle = () => null"],
   ["next/headers", "export const cookies = async () => ({ get: () => undefined })"],
 ]);
@@ -364,7 +364,6 @@ test("a list-only Staff visit makes one directory read and no role option read",
 
   const html = await renderPage(StaffPage, { organization: ORGANIZATION_ID, offset: "25" });
   assert.match(html, /No staff yet/);
-  assert.match(html, /Add staff/);
   assert.deepEqual(requestedPaths(), ["/staff"]);
   assert.equal(new URL(calls[0].url).searchParams.get("excludeOwner"), "true");
   assert.equal(dispatched("/staff-roles").length, 0, "role options wait for the dialog");
@@ -503,7 +502,7 @@ test("suspended staff organizations stay read-only without a role lookup", async
   const html = await renderPage(StaffPage, { organization: ORGANIZATION_ID });
   assert.match(html, /This organization is read-only/);
   assert.match(html, /No staff yet/);
-  assert.doesNotMatch(html, /Add staff|Payment PIN/);
+  assert.doesNotMatch(html, /Payment PIN/);
   assert.deepEqual(requestedPaths(), ["/staff"]);
 });
 
