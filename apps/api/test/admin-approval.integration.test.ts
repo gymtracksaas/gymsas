@@ -331,13 +331,15 @@ describe('the approval provisioning flow against real PostgreSQL', () => {
     // The slug is derived from the name and carries a stable discriminator.
     expect(String(organization.slug)).toMatch(/^atlas-gym-[0-9a-f]{12}$/);
 
-    const owners = await harness.admin`SELECT organization_id, auth_user_id, role, revoked_at
+    const owners = await harness.admin`SELECT organization_id, auth_user_id, role, display_name, contact_email, revoked_at
       FROM app.staff_memberships WHERE organization_id = ${organizationId}`;
     expect(owners).toHaveLength(1);
     expect(owners[0]).toMatchObject({
       organization_id: organizationId,
       auth_user_id: reservedPrincipalId(applicationId),
       role: 'owner',
+      display_name: INPUT.fullName,
+      contact_email: INPUT.email.toLowerCase(),
       revoked_at: null,
     });
 

@@ -12,6 +12,7 @@ import {
   staffMemberResponseValidator,
   staffPageResponseValidator,
   staffRoleDetailLabel,
+  staffSiteAccessLabel,
   staffStateLabel,
   validateCreateStaffOutcome,
   validateStaffAssignmentPreview,
@@ -213,4 +214,16 @@ test("reassignment outcome must carry the same employee and a boolean change fla
 test("staff destinations carry only organization context", () => {
   assert.equal(staffListHref(ORG), `/dashboard/staff?organization=${ORG}`);
   assert.equal(staffDetailHref(STAFF.id, ORG), `/dashboard/staff/${STAFF.id}?organization=${ORG}`);
+});
+
+test("staffSiteAccessLabel shows All sites · Owner for active owners and truthful site access otherwise", () => {
+  const activeOwner = { ...STAFF, role: "owner", status: "active", siteIds: [] };
+  const deactivatedOwner = { ...DEACTIVATED, role: "owner", status: "deactivated", siteIds: [] };
+  const noSitesStaff = { ...STAFF, role: null, siteIds: [] };
+  const twoSitesStaff = { ...STAFF, siteIds: [SITE_A, "00000000-0000-4000-8000-000000000022"] };
+
+  assert.equal(staffSiteAccessLabel(activeOwner), "All sites · Owner");
+  assert.equal(staffSiteAccessLabel(deactivatedOwner), "No site access");
+  assert.equal(staffSiteAccessLabel(noSitesStaff), "No site access");
+  assert.equal(staffSiteAccessLabel(twoSitesStaff), "2 site(s)");
 });

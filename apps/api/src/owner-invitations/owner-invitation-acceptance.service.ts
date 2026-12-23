@@ -188,9 +188,10 @@ export class OwnerInvitationAcceptanceService {
         if (activeOwner) throw invalidInvitation();
 
         const now = new Date();
+        const verifiedEmail = normalizeInvitationEmail(account.email);
         const [membership] = await tx.execute(sql`
-          INSERT INTO app.staff_memberships (organization_id, auth_user_id, role)
-          VALUES (${invitation.organizationId}, ${authUserId}, 'owner')
+          INSERT INTO app.staff_memberships (organization_id, auth_user_id, role, contact_email)
+          VALUES (${invitation.organizationId}, ${authUserId}, 'owner', ${verifiedEmail})
           RETURNING id, organization_id AS "organizationId"
         `) as unknown as Array<{ id: string; organizationId: string }>;
         if (!membership) throw invalidInvitation();
