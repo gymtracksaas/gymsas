@@ -13,7 +13,9 @@ import { localStatementTimeoutSql } from '../database/read-budget.js';
 import {
   deadlineMemberPermission,
   deadlinePermission,
+  type DeadlinePreviewPage,
   MembershipDeadlinesService,
+  periodsPermission,
 } from '../membership-deadlines/membership-deadlines.service.js';
 import { visibleMembershipEntrySummary } from '../me/me.service.js';
 import { cashSummaryPermission, FinancialReadService } from '../payments/financial-read.service.js';
@@ -48,7 +50,7 @@ type DashboardEntryProjection = {
 const sectionStatementTimeoutMs: Record<DashboardSection, number> = {
   dashboard_upcoming: 2_000,
   dashboard_expired: 2_000,
-  dashboard_overdue: 2_000,
+  dashboard_overdue: 1_000,
   dashboard_cash_summary: 5_000,
 };
 
@@ -89,10 +91,7 @@ export class DashboardOverviewService {
       const canReadDeadlines = isCustomerPermissionEffective(scope, deadlinePermission, this.rbacRollout)
         && isCustomerPermissionEffective(scope, deadlineMemberPermission, this.rbacRollout);
       const canReadCash = isCustomerPermissionEffective(scope, cashSummaryPermission, this.rbacRollout);
-      const canReadPeriods = isCustomerPermissionEffective(
-        scope, { resource: 'memberships', permission: 'periods.read' }, this.rbacRollout,
-      );
-      const showOverdue = canReadDeadlines && canReadPeriods;
+      const canReadPeriods = isCustomerPermissionEffective(scope, periodsPermission, this.rbacRollout);
       if (!workspace) throw new CustomerDomainError('FORBIDDEN', 'organization_denied');
 
       signal.throwIfAborted();
@@ -102,30 +101,18 @@ export class DashboardOverviewService {
         effectiveMs: sectionTimeoutSet ? sectionStatementTimeoutMs.dashboard_upcoming : initialTimeoutMs,
       };
       if (canReadDeadlines) {
-        const readPreview = (section: DatabaseTransaction, view: 'upcoming' | 'expired') =>
-          this.deadlines.readPreviewPage(section, scope, { view }, deadlinePage);
-        const deliverUpcoming = (upcoming: Awaited<ReturnType<MembershipDeadlinesService['readPreviewPage']>> | null) =>
-          delivery.push({ upcoming });
-        const expired = await readDeadlineSections(
-          tx, signal, deadline, timeout,
-          readPreview,
-          deliverUpcoming,
-        );
-        if (showOverdue) {
-          delivery.push({ expired: expired ?? null });
-          const overdue = await readSection(tx, signal, deadline, timeout, 'dashboard_overdue', (section) =>
-            this.deadlines.readOverduePreviewPage(section, scope, deadlinePage));
-          if (!canReadCash) return { overdue: overdue ?? null };
-          delivery.push({ overdue: overdue ?? null });
-        } else {
-          if (!canReadCash) return { expired: expired ?? null };
-          delivery.push({ expired: expired ?? null });
+        const late = await readDeadlineSections(tx, signal, deadline, timeout, {
+          view: (section, view) => this.deadlines.readPreviewPage(section, scope, { view }, deadlinePage),
+          late: canReadPeriods ? (section) => this.deadlines.readLatePreviewPages(section, scope, deadlinePage) : undefined,
+        }, (upcoming) => delivery.push({ upcoming }));
+        const expired = { expired: late.expired ?? null };
+        if (!canReadPeriods && !canReadCash) return expired;
+        delivery.push(expired);
+        if (canReadPeriods) {
+          const overdue = { overdue: late.overdue ?? null };
+          if (!canReadCash) return overdue;
+          delivery.push(overdue);
         }
-      } else if (showOverdue) {
-        const overdue = await readSection(tx, signal, deadline, timeout, 'dashboard_overdue', (section) =>
-          this.deadlines.readOverduePreviewPage(section, scope, deadlinePage));
-        if (!canReadCash) return { overdue: overdue ?? null };
-        delivery.push({ overdue: overdue ?? null });
       }
       if (canReadCash) {
         const summary = await readSection(
@@ -323,41 +310,54 @@ async function readSection<T>(
   }
 }
 
-async function readDeadlineSections<T>(
+type LateLists = { expired?: DeadlinePreviewPage; overdue?: DeadlinePreviewPage };
+type DeadlineReads = {
+  view: (section: DatabaseTransaction, view: 'upcoming' | 'expired' | 'overdue') => Promise<DeadlinePreviewPage>;
+  late: ((section: DatabaseTransaction) => Promise<LateLists>) | undefined;
+};
+
+async function readDeadlineSections(
   tx: DatabaseTransaction,
   signal: AbortSignal,
   deadline: number,
   timeout: SectionTimeoutState,
-  read: (section: DatabaseTransaction, view: 'upcoming' | 'expired') => Promise<T>,
-  deliverUpcoming: (upcoming: T | null) => void,
-): Promise<T | undefined> {
-  const readExpiredAlone = () =>
-    readSection(tx, signal, deadline, timeout, 'dashboard_expired', (section) => read(section, 'expired'));
+  reads: DeadlineReads,
+  deliverUpcoming: (upcoming: DeadlinePreviewPage | null) => void,
+): Promise<LateLists> {
+  const readLate = reads.late;
+  const readAlone = (operation: 'dashboard_expired' | 'dashboard_overdue', view: 'expired' | 'overdue') =>
+    readSection(tx, signal, deadline, timeout, operation, (section) => reads.view(section, view));
+  const readLateAlone = async (): Promise<LateLists> => {
+    const expired = await readAlone('dashboard_expired', 'expired');
+    return readLate ? { expired, overdue: await readAlone('dashboard_overdue', 'overdue') } : { expired };
+  };
   if (!sectionHasBudget(signal, deadline)) {
     deliverUpcoming(null);
-    return readExpiredAlone();
+    return readLateAlone();
   }
   let upcomingDelivered = false;
-  let expired: T | undefined;
+  let late: LateLists;
   try {
-    expired = await inSavepoint(tx, signal, deadline, timeout, sectionStatementTimeoutMs.dashboard_upcoming, async (section, rearm) => {
-      const upcoming = await runObservedDatabaseTransaction('dashboard_upcoming', () => read(section, 'upcoming'));
+    late = await inSavepoint(tx, signal, deadline, timeout, sectionStatementTimeoutMs.dashboard_upcoming, async (section, rearm) => {
+      const upcoming = await runObservedDatabaseTransaction('dashboard_upcoming', () => reads.view(section, 'upcoming'));
       upcomingDelivered = true;
       deliverUpcoming(upcoming);
-      if (signal.aborted) return undefined;
+      if (signal.aborted) return {};
       if (Math.floor(deadline - performance.now()) < 1) {
         recordRequestMetric('dashboard_sections_skipped', 1);
-        return undefined;
+        return {};
       }
       await rearm();
-      return runObservedDatabaseTransaction('dashboard_expired', () => read(section, 'expired'));
+      return readLate
+        ? runObservedDatabaseTransaction('dashboard_expired_overdue', () => readLate(section))
+        : { expired: await runObservedDatabaseTransaction('dashboard_expired', () => reads.view(section, 'expired')) };
     });
   } catch (error) {
     degradedSection(error, signal, timeout);
-    if (upcomingDelivered) return undefined;
-    deliverUpcoming(null);
-    return readExpiredAlone();
+    if (upcomingDelivered && !readLate) return {};
+    if (!upcomingDelivered) deliverUpcoming(null);
+    return readLateAlone();
   }
   signal.throwIfAborted();
-  return expired;
+  return late;
 }

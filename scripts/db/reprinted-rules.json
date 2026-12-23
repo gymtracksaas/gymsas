@@ -1,0 +1,44 @@
+[
+  {
+    "table": "app.dashboard_cash_collectors",
+    "kind": "policy",
+    "reviewed": "(EXISTS ( SELECT 1 FROM (app.staff_memberships m JOIN app.organizations o ON ((o.id = m.organization_id))) WHERE ((m.organization_id = dashboard_cash_collectors.organization_id) AND (m.auth_user_id = (NULLIF(current_setting('gymtrack.auth_user_id'::text, true), ''::text))::uuid) AND (m.revoked_at IS NULL) AND ((o.status)::text = ANY ((ARRAY['active'::character varying, 'suspended'::character varying])::text[])) AND (((m.role = 'owner'::text) AND (m.custom_role_id IS NULL)) OR ((m.custom_role_id IS NOT NULL) AND (EXISTS ( SELECT 1 FROM app.staff_role_permissions p WHERE ((p.staff_role_id = m.custom_role_id) AND (p.permission_key = 'payments.summary.read'::text)))) AND (EXISTS ( SELECT 1 FROM app.site_assignments a WHERE ((a.organization_id = dashboard_cash_collectors.organization_id) AND (a.staff_membership_id = m.id) AND (a.site_id = dashboard_cash_collectors.site_id) AND (a.revoked_at IS NULL)))))))))",
+    "reprinted": "(EXISTS ( SELECT 1 FROM (app.staff_memberships m JOIN app.organizations o ON ((o.id = m.organization_id))) WHERE ((m.organization_id = dashboard_cash_collectors.organization_id) AND (m.auth_user_id = (NULLIF(current_setting('gymtrack.auth_user_id'::text, true), ''::text))::uuid) AND (m.revoked_at IS NULL) AND ((o.status)::text = ANY (ARRAY[('active'::character varying)::text, ('suspended'::character varying)::text])) AND (((m.role = 'owner'::text) AND (m.custom_role_id IS NULL)) OR ((m.custom_role_id IS NOT NULL) AND (EXISTS ( SELECT 1 FROM app.staff_role_permissions p WHERE ((p.staff_role_id = m.custom_role_id) AND (p.permission_key = 'payments.summary.read'::text)))) AND (EXISTS ( SELECT 1 FROM app.site_assignments a WHERE ((a.organization_id = dashboard_cash_collectors.organization_id) AND (a.staff_membership_id = m.id) AND (a.site_id = dashboard_cash_collectors.site_id) AND (a.revoked_at IS NULL)))))))))"
+  },
+  {
+    "table": "app.dashboard_cash_daily",
+    "kind": "policy",
+    "reviewed": "(EXISTS ( SELECT 1 FROM (app.staff_memberships m JOIN app.organizations o ON ((o.id = m.organization_id))) WHERE ((m.organization_id = dashboard_cash_daily.organization_id) AND (m.auth_user_id = (NULLIF(current_setting('gymtrack.auth_user_id'::text, true), ''::text))::uuid) AND (m.revoked_at IS NULL) AND ((o.status)::text = ANY ((ARRAY['active'::character varying, 'suspended'::character varying])::text[])) AND (((m.role = 'owner'::text) AND (m.custom_role_id IS NULL)) OR ((m.custom_role_id IS NOT NULL) AND (EXISTS ( SELECT 1 FROM app.staff_role_permissions p WHERE ((p.staff_role_id = m.custom_role_id) AND (p.permission_key = 'payments.summary.read'::text)))) AND (EXISTS ( SELECT 1 FROM app.site_assignments a WHERE ((a.organization_id = dashboard_cash_daily.organization_id) AND (a.staff_membership_id = m.id) AND (a.site_id = dashboard_cash_daily.site_id) AND (a.revoked_at IS NULL)))))))))",
+    "reprinted": "(EXISTS ( SELECT 1 FROM (app.staff_memberships m JOIN app.organizations o ON ((o.id = m.organization_id))) WHERE ((m.organization_id = dashboard_cash_daily.organization_id) AND (m.auth_user_id = (NULLIF(current_setting('gymtrack.auth_user_id'::text, true), ''::text))::uuid) AND (m.revoked_at IS NULL) AND ((o.status)::text = ANY (ARRAY[('active'::character varying)::text, ('suspended'::character varying)::text])) AND (((m.role = 'owner'::text) AND (m.custom_role_id IS NULL)) OR ((m.custom_role_id IS NOT NULL) AND (EXISTS ( SELECT 1 FROM app.staff_role_permissions p WHERE ((p.staff_role_id = m.custom_role_id) AND (p.permission_key = 'payments.summary.read'::text)))) AND (EXISTS ( SELECT 1 FROM app.site_assignments a WHERE ((a.organization_id = dashboard_cash_daily.organization_id) AND (a.staff_membership_id = m.id) AND (a.site_id = dashboard_cash_daily.site_id) AND (a.revoked_at IS NULL)))))))))"
+  },
+  {
+    "table": "app.dashboard_cash_site_state",
+    "kind": "policy",
+    "reviewed": "(EXISTS ( SELECT 1 FROM (app.staff_memberships m JOIN app.organizations o ON ((o.id = m.organization_id))) WHERE ((m.organization_id = dashboard_cash_site_state.organization_id) AND (m.auth_user_id = (NULLIF(current_setting('gymtrack.auth_user_id'::text, true), ''::text))::uuid) AND (m.revoked_at IS NULL) AND ((o.status)::text = ANY ((ARRAY['active'::character varying, 'suspended'::character varying])::text[])) AND (((m.role = 'owner'::text) AND (m.custom_role_id IS NULL)) OR ((m.custom_role_id IS NOT NULL) AND (EXISTS ( SELECT 1 FROM app.staff_role_permissions p WHERE ((p.staff_role_id = m.custom_role_id) AND (p.permission_key = 'payments.summary.read'::text)))) AND (EXISTS ( SELECT 1 FROM app.site_assignments a WHERE ((a.organization_id = dashboard_cash_site_state.organization_id) AND (a.staff_membership_id = m.id) AND (a.site_id = dashboard_cash_site_state.site_id) AND (a.revoked_at IS NULL)))))))))",
+    "reprinted": "(EXISTS ( SELECT 1 FROM (app.staff_memberships m JOIN app.organizations o ON ((o.id = m.organization_id))) WHERE ((m.organization_id = dashboard_cash_site_state.organization_id) AND (m.auth_user_id = (NULLIF(current_setting('gymtrack.auth_user_id'::text, true), ''::text))::uuid) AND (m.revoked_at IS NULL) AND ((o.status)::text = ANY (ARRAY[('active'::character varying)::text, ('suspended'::character varying)::text])) AND (((m.role = 'owner'::text) AND (m.custom_role_id IS NULL)) OR ((m.custom_role_id IS NOT NULL) AND (EXISTS ( SELECT 1 FROM app.staff_role_permissions p WHERE ((p.staff_role_id = m.custom_role_id) AND (p.permission_key = 'payments.summary.read'::text)))) AND (EXISTS ( SELECT 1 FROM app.site_assignments a WHERE ((a.organization_id = dashboard_cash_site_state.organization_id) AND (a.staff_membership_id = m.id) AND (a.site_id = dashboard_cash_site_state.site_id) AND (a.revoked_at IS NULL)))))))))"
+  },
+  {
+    "table": "app.organizations",
+    "kind": "constraint",
+    "reviewed": "CHECK (((status)::text = ANY ((ARRAY['provisioning'::character varying, 'active'::character varying, 'suspended'::character varying])::text[])))",
+    "reprinted": "CHECK (((status)::text = ANY (ARRAY[('provisioning'::character varying)::text, ('active'::character varying)::text, ('suspended'::character varying)::text])))"
+  },
+  {
+    "table": "private.demo_requests",
+    "kind": "constraint",
+    "reviewed": "CHECK ((((char_length(email) >= 3) AND (char_length(email) <= 255)) AND (POSITION(('@'::text) IN (email)) > 1)))",
+    "reprinted": "CHECK (((char_length(email) >= 3) AND (char_length(email) <= 255) AND (POSITION(('@'::text) IN (email)) > 1)))"
+  },
+  {
+    "table": "private.demo_requests",
+    "kind": "constraint",
+    "reviewed": "CHECK ((((char_length(full_name) >= 1) AND (char_length(full_name) <= 120)) AND (full_name = btrim(full_name))))",
+    "reprinted": "CHECK (((char_length(full_name) >= 1) AND (char_length(full_name) <= 120) AND (full_name = btrim(full_name))))"
+  },
+  {
+    "table": "private.demo_requests",
+    "kind": "constraint",
+    "reviewed": "CHECK ((((char_length(gym_name) >= 1) AND (char_length(gym_name) <= 150)) AND (gym_name = btrim(gym_name))))",
+    "reprinted": "CHECK (((char_length(gym_name) >= 1) AND (char_length(gym_name) <= 150) AND (gym_name = btrim(gym_name))))"
+  }
+]

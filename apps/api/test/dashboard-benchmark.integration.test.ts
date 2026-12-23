@@ -42,13 +42,19 @@ const { atlas, atlasOne, atlasTwo } = customerFixture;
 type Tx = Parameters<MembershipDeadlinesService['readPage']>[0];
 
 class FaultyDeadlines extends MembershipDeadlinesService {
-  static hooks: Partial<Record<'upcoming' | 'expired', (tx: Tx) => Promise<unknown>>> = {};
+  static hooks: Partial<Record<'upcoming' | 'expired' | 'overdue', (tx: Tx) => Promise<unknown>>> = {};
 
   override async readPage(...args: Parameters<MembershipDeadlinesService['readPage']>) {
     const [tx, , filters] = args;
-    const hook = FaultyDeadlines.hooks[filters.view as 'upcoming' | 'expired'];
+    const hook = FaultyDeadlines.hooks[filters.view as 'upcoming' | 'expired' | 'overdue'];
     if (hook) await hook(tx);
     return super.readPage(...args);
+  }
+
+  override async readLatePreviewPages(...args: Parameters<MembershipDeadlinesService['readLatePreviewPages']>) {
+    const hook = FaultyDeadlines.hooks.expired ?? FaultyDeadlines.hooks.overdue;
+    if (hook) await hook(args[0]);
+    return super.readLatePreviewPages(...args);
   }
 }
 
@@ -124,7 +130,7 @@ describe('dashboard timing observations', () => {
   it('records workspace delivery before the first widget and the first widget before completion', async () => {
     const { observation, verification } = await inspect('owner');
     expect(verification).toMatchObject({ mismatches: [], foreign_identifiers: [], detail_identifiers: [] });
-    expect(observation).toMatchObject({ verdict: 'complete', sections_emitted: 3, sections_populated: 3 });
+    expect(observation).toMatchObject({ verdict: 'complete', sections_emitted: 4, sections_populated: 4 });
     expect(observation.stream_start_ms).toEqual(expect.any(Number));
     expect(observation.workspace_delivery_ms).toEqual(expect.any(Number));
     expect(observation.identity_bind_ms).toEqual(expect.any(Number));
@@ -146,7 +152,7 @@ describe('dashboard timing observations', () => {
 
   it.each([
     ['summary_only_role', { upcoming_ms: null, expired_ms: null, deadlines_pair_ms: null, upcoming_delivery_ms: null, expired_delivery_ms: null, sections_emitted: 1 }],
-    ['manager_deadlines_only', { cash_ms: null, deadlines_pair_ms: null, sections_emitted: 2 }],
+    ['manager_deadlines_only', { cash_ms: null, deadlines_pair_ms: null, sections_emitted: 3 }],
   ] as const)('measures the workspace and first widget timing for %s', async (actor, expected) => {
     const { observation, verification } = await inspect(actor);
     expect(verification).toMatchObject({ mismatches: [], foreign_identifiers: [], detail_identifiers: [] });
@@ -309,27 +315,28 @@ describe('dashboard section failure attribution through the real service', () =>
 
   it('records a request with zero database failures as complete', async () => {
     const { observation } = await inspect('owner');
-    expect(observation).toMatchObject({ verdict: 'complete', sections_emitted: 3, sections_populated: 3, sections_degraded: [], section_failures: [] });
+    expect(observation).toMatchObject({ verdict: 'complete', sections_emitted: 4, sections_populated: 4, sections_degraded: [], section_failures: [] });
   });
 
   it.each([
-    ['upcoming', 'upcoming', 'dashboard_upcoming'],
-    ['expired', 'expired', 'dashboard_expired'],
-  ] as const)('attributes a %s statement timeout while the other sections still succeed', async (_name, view, operation) => {
+    ['upcoming', 'dashboard_upcoming', []],
+    ['expired', 'dashboard_expired', [{ section: 'deadlines', operation: 'dashboard_expired_overdue', category: 'statement_timeout', sqlstate: '57014' }]],
+    ['overdue', 'dashboard_overdue', [{ section: 'deadlines', operation: 'dashboard_expired_overdue', category: 'statement_timeout', sqlstate: '57014' }]],
+  ] as const)('attributes a %s statement timeout while the other sections still succeed', async (view, operation, combined) => {
     FaultyDeadlines.hooks[view] = statementTimeout;
     const { observation, sections } = await inspect('owner', faulty);
     expect(observation.verdict).toBe('partial');
-    expect(observation.section_failures).toEqual([{ section: view, operation, category: 'statement_timeout', sqlstate: '57014' }]);
-    expect(observation).toMatchObject({ sections_emitted: 3, sections_populated: 2, sections_degraded: [view] });
+    expect(observation.section_failures).toEqual([...combined, { section: view, operation, category: 'statement_timeout', sqlstate: '57014' }]);
+    expect(observation).toMatchObject({ sections_emitted: 4, sections_populated: 3, sections_degraded: [view] });
     expect(JSON.stringify(observation)).not.toContain('pg_sleep');
-    expect(sections).toHaveLength(3);
+    expect(sections).toHaveLength(4);
   });
 
   it('attributes a cash-summary timeout after successful deadline sections', async () => {
     FaultyFinancial.hook = statementTimeout;
     const { observation } = await inspect('owner', faulty);
     expect(observation.section_failures).toEqual([{ section: 'summary', operation: 'dashboard_cash_summary', category: 'statement_timeout', sqlstate: '57014' }]);
-    expect(observation).toMatchObject({ verdict: 'partial', sections_populated: 2, sections_degraded: ['summary'] });
+    expect(observation).toMatchObject({ verdict: 'partial', sections_populated: 3, sections_degraded: ['summary'] });
   });
 
   it('keeps every degraded section of one request', async () => {
@@ -339,7 +346,7 @@ describe('dashboard section failure attribution through the real service', () =>
     try {
       const { observation } = await inspect('owner', faulty);
       expect(observation.section_failures.map((failure) => `${failure.section}:${failure.category}`)).toEqual(['upcoming:statement_timeout', 'summary:lock_timeout']);
-      expect(observation).toMatchObject({ verdict: 'partial', sections_populated: 1, sections_degraded: ['upcoming', 'summary'] });
+      expect(observation).toMatchObject({ verdict: 'partial', sections_populated: 2, sections_degraded: ['upcoming', 'summary'] });
     } finally {
       await release();
     }
@@ -374,7 +381,7 @@ describe('dashboard section failure attribution through the real service', () =>
     expect((await inspect('owner', faulty)).observation.verdict).toBe('partial');
     FaultyDeadlines.hooks = {};
     const next = await inspect('owner');
-    expect(next.observation).toMatchObject({ verdict: 'complete', section_failures: [], sections_populated: 3 });
+    expect(next.observation).toMatchObject({ verdict: 'complete', section_failures: [], sections_populated: 4 });
     expect(next.verification).toMatchObject({ mismatches: [], foreign_identifiers: [] });
   });
 

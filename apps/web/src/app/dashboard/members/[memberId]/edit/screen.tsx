@@ -3,10 +3,11 @@ import { FormCancelLink, FormDialogBody } from "@/app/dashboard/_components/dash
 import { ActionLink } from "@/components/actions";
 import { Card } from "@/components/ui/card";
 import { UnsavedChangesScope } from "@/components/unsaved-changes";
-import { requestCustomerApi } from "@/lib/api/customer-api";
+import { createCustomerApiRequester } from "@/lib/api/customer-api";
 import { updateMemberAction } from "../../actions";
 import { MemberForm } from "../../_components/member-form";
 import { MemberFailure } from "../../_components/member-state";
+import { WorkspaceRefusal, resolveRefusedWorkspace } from "../../../_components/workspace-refusal";
 import { MembersWorkspace } from "../../_components/members-workspace";
 import { canEditMemberSite, memberResponseValidator, validUuid, type Member } from "../../contracts";
 import { selectedOrganization } from "@/app/dashboard/_lib/selected-organization";
@@ -22,12 +23,21 @@ export async function EditMemberScreen({ params, searchParams, inDialog = false 
   if ("failure" in selection) return <MemberFailure failure={selection.failure} />;
   if (typeof selection.organizationId !== "string" || !validUuid(memberId)) return <MemberFailure failure="validation" />;
 
-  const current = await requestCustomerApi<Member>({
+  const request = createCustomerApiRequester();
+  const current = await request<Member>({
     path: `/members/${memberId.toLowerCase()}`,
     organizationId: selection.organizationId,
     validateResponse: memberResponseValidator(selection.organizationId, memberId),
   });
-  if (!current.ok) return <MemberFailure failure={current.failure} />;
+  if (!current.ok) {
+    if (current.failure === "forbidden") {
+      const refused = await resolveRefusedWorkspace(selection.organizationId, request, current);
+      if (refused) {
+        return <WorkspaceRefusal organization={refused.organization} workspace={refused.workspace} page="members" title="Members are unavailable" inDialog={inDialog} />;
+      }
+    }
+    return <MemberFailure failure={current.failure} />;
+  }
   const member = current.data;
   const organization = current.organization;
   // Direct-URL guard with the same capability the API enforces: a permission

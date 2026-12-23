@@ -78,7 +78,7 @@ function parseSection<T>(value: unknown, parse: (value: unknown) => T): T | null
   }
 }
 
-export type DashboardOverviewSections = { showDeadlines: boolean; showCash: boolean; showOverdue?: boolean };
+export type DashboardOverviewSections = { showDeadlines: boolean; showCash: boolean; showOverdue: boolean };
 
 type OverviewSection = "upcoming" | "expired" | "overdue" | "summary";
 

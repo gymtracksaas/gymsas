@@ -140,7 +140,8 @@ test.describe("session scope isolation", () => {
       });
       await test.step("the organization switch shows only the secondary record", async () => {
         await page.goto(membersUrl(primary.id));
-        await page.getByRole("link", { name: "Switch organization" }).click();
+        await page.getByRole("button", { name: "Account menu", exact: true }).click();
+        await page.getByRole("menuitem", { name: /^Switch organization/ }).click();
         await expect(page, "the switcher opens").toHaveURL(/\/select-organization/);
         await page.getByRole("link", { name: secondary.name }).click();
         await expect(page, "the secondary workspace opens").toHaveURL(

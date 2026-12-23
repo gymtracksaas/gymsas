@@ -8,6 +8,7 @@ import { PageHeader } from "@/components/page-header";
 import { Card } from "@/components/ui/card";
 import { createCustomerApiRequester } from "@/lib/api/customer-api";
 import { RolesFailure } from "./_components/role-state";
+import { WorkspaceRefusal, resolveRefusedWorkspace } from "../_components/workspace-refusal";
 import {
   canCreateRole,
   permissionAvailability,
@@ -55,7 +56,15 @@ export default async function RolesPage({
       validateResponse: staffRolePageResponseValidator(organizationId, LIMIT, offset),
     }) : Promise.resolve({ ok: false as const, failure: "validation" as const }),
   );
-  if ("failure" in selection) return <RolesFailure failure={selection.failure} />;
+  if ("failure" in selection) {
+    if (selection.failure === "forbidden") {
+      const refused = await resolveRefusedWorkspace(params.organization, request, selection);
+      if (refused) {
+        return <WorkspaceRefusal organization={refused.organization} workspace={refused.workspace} page="roles" title="Roles are unavailable" />;
+      }
+    }
+    return <RolesFailure failure={selection.failure} />;
+  }
 
   const readOnly = !canCreateRole(selection.organization);
 

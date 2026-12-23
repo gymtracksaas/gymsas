@@ -17,7 +17,7 @@ description: Diagnose and fix a failing Gymtrack CI run cleanly without over-eng
    - Never rewrite `.github/workflows/ci.yml` or CI scripts to mask an application defect.
 5. **Re-verify locally, then route re-validation by branch:**
    - Run `pnpm verify:smart --final` before pushing. Run the exact failed check separately if the plan does not cover it with equivalent scope and flags. Every new push invalidates prior CI and review evidence.
-   - Verify the automatic pull request run and the separate push run after merge. Route main fixes through the authorized release process.
+   - Verify the automatic pull request run and the separate push run after merge. For a failed run on `main` or a stopped `production` job, use the [resume table](../../../docs/production/rollout.md#resume-an-interrupted-release) before any rerun.
 
 ## Done when
 

@@ -191,7 +191,7 @@ if (( $# == 0 )); then
   if [[ "$part" != suites ]]; then
     run_phase security "test/$security_file"
     GYMTRACK_CUSTOMER_TEST_PG_BIN="$pg_bin" node --test scripts/db/customer-database.test.mjs
-    GYMTRACK_CUSTOMER_TEST_PG_BIN="$pg_bin" node --test --test-name-pattern "^the PROD (rehearsal|runner)|^a history row that cannot be written" scripts/db/cutover-apply.test.mjs
+    GYMTRACK_CUSTOMER_TEST_PG_BIN="$pg_bin" node --test scripts/db/cutover-apply.test.mjs
   fi
 else
   template_files=()

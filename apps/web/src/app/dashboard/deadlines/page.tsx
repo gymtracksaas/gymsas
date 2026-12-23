@@ -13,6 +13,8 @@ import { PageHeader } from "@/components/page-header";
 import { Card } from "@/components/ui/card";
 import { formatSiteDate } from "@/lib/format";
 import { WorkspaceScopeClear } from "../_components/dashboard-shell";
+import { WorkspaceRefusal, resolveRefusedWorkspace } from "../_components/workspace-refusal";
+import { pageRefusalMessage } from "../_lib/page-access";
 import { LiveFilterForm } from "../_components/live-filter-form";
 import { WorkspaceShell } from "../_components/workspace-shell";
 import { selectedOrganization } from "@/app/dashboard/_lib/selected-organization";
@@ -45,6 +47,12 @@ export default async function DeadlinesPage({ searchParams }: { searchParams: Pr
   if (!result.ok) {
     if (result.failure === "unauthenticated") {
       redirect(result.code === "SESSION_INVALIDATED" ? SESSION_INVALIDATED_REAUTH_PATH : "/login");
+    }
+    if (result.failure === "forbidden") {
+      const refused = await resolveRefusedWorkspace(selectedId, request, result);
+      if (refused) {
+        return <WorkspaceRefusal organization={refused.organization} workspace={refused.workspace} page="deadlines" title="Accès refusé" lang="fr-MA" message={pageRefusalMessage("deadlines", refused.organization)} />;
+      }
     }
     return <Unavailable denied={result.failure === "forbidden"} />;
   }

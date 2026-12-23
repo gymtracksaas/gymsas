@@ -10,17 +10,18 @@ import { Card } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { createCustomerApiRequester } from "@/lib/api/customer-api";
-import type { MeContextOrganization } from "@/lib/api/me-context";
 import { createMemberAction } from "./actions";
 import { AddMemberDialog } from "./_components/add-member-dialog";
 import { MemberForm } from "./_components/member-form";
 import { MemberFailure } from "./_components/member-state";
+import { WorkspaceRefusal, resolveRefusedWorkspace } from "../_components/workspace-refusal";
+import { canReadMembers, pageRefusalMessage } from "../_lib/page-access";
 import { MembersWorkspace } from "./_components/members-workspace";
 import { canRegisterAndCollect } from "../deadlines/contracts";
 import { checkoutCapabilities } from "../deadlines/checkout-capabilities";
 import { CheckoutWorkspace } from "../deadlines/checkout-workspace";
 import { CodeButton } from "../deadlines/checkout-triggers";
-import { canCreateMember, canFilterBySite, customGrantedPermissions, memberDetailHref, memberListHref, memberPageResponseValidator, validUuid, type MemberListFilters, type MemberPage } from "./contracts";
+import { canCreateMember, canFilterBySite, memberDetailHref, memberListHref, memberPageResponseValidator, validUuid, type MemberListFilters, type MemberPage } from "./contracts";
 import { REGISTER_COLLECT_LABEL } from "./register-contract";
 import { selectedOrganization } from "@/app/dashboard/_lib/selected-organization";
 
@@ -31,12 +32,6 @@ const MAX_OFFSET = 100_000;
 interface SearchParams extends MemberListFilters {
   afterId?: string | string[];
   organization?: string | string[];
-}
-
-function canReadMembers(organization: MeContextOrganization): boolean {
-  return organization.role === "custom"
-    ? customGrantedPermissions(organization).includes("members.read")
-    : true;
 }
 
 export default async function MembersPage({ searchParams }: { searchParams: Promise<SearchParams> }) {
@@ -71,7 +66,15 @@ export default async function MembersPage({ searchParams }: { searchParams: Prom
     validateResponse: memberPageResponseValidator(selectedId, LIMIT, offset),
     authorizeOrganization: canReadMembers,
   });
-  if (!result.ok) return <MemberFailure failure={result.failure} />;
+  if (!result.ok) {
+    if (result.failure === "forbidden") {
+      const refused = await resolveRefusedWorkspace(selectedId, request, result);
+      if (refused) {
+        return <WorkspaceRefusal organization={refused.organization} workspace={refused.workspace} page="members" title="Members are unavailable" message={pageRefusalMessage("members", refused.organization)} />;
+      }
+    }
+    return <MemberFailure failure={result.failure} />;
+  }
   const organization = result.organization;
   const organizationId = organization.id;
 

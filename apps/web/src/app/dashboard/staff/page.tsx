@@ -1,6 +1,6 @@
 import { Pagination } from "@/components/pagination";
 import { workspaceLinkClass } from "@/components/ui/link-styles";
-import Link from "next/link";
+import { WorkspaceLink as Link } from "@/components/unsaved-changes";
 import { randomUUID } from "node:crypto";
 import { cookies } from "next/headers";
 
@@ -10,6 +10,7 @@ import { Card } from "@/components/ui/card";
 import { createCustomerApiRequester } from "@/lib/api/customer-api";
 import { SESSION_REVISION_COOKIE } from "@/lib/auth/session-revision";
 import { StaffFailure } from "./_components/staff-state";
+import { WorkspaceRefusal, resolveRefusedWorkspace } from "../_components/workspace-refusal";
 import { CreateStaffForm } from "./_components/create-staff-form";
 import { createStaffAction } from "./actions";
 import { CashPinToggle } from "../payments/pin-controls";
@@ -45,7 +46,15 @@ export default async function StaffPage({ searchParams }: { searchParams: Promis
     organizationId: selection.organizationId,
     validateResponse: staffPageResponseValidator(selection.organizationId, LIMIT, offset),
   });
-  if (!result.ok) return <StaffFailure failure={result.failure} />;
+  if (!result.ok) {
+    if (result.failure === "forbidden") {
+      const refused = await resolveRefusedWorkspace(selection.organizationId, request, result);
+      if (refused) {
+        return <WorkspaceRefusal organization={refused.organization} workspace={refused.workspace} page="staff" title="Staff are unavailable" />;
+      }
+    }
+    return <StaffFailure failure={result.failure} />;
+  }
 
   const readOnly = result.organization.status !== "active";
   const isOwner = result.organization.role === "owner";

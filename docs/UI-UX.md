@@ -36,11 +36,29 @@ The Platform Admin organization detail offers **Créer un compte propriétaire**
   `UnsavedChangesScope` adds one when none surrounds them and `UnsavedEntry`
   tracks a field that sits outside the form element. A form has changed when a
   named, non-hidden control differs from its value when it appeared, compared
-  when the user leaves, so keep every user-entered value in such a control. A
-  submitted change still asks after a refused or uncertain save. Cancel, the
-  close button and Escape ask; clicking outside does nothing; a save, a session
-  change and log out are never blocked. Browser Back, Android Back, refresh and
-  tab close discard without asking: browser history is not rewritten.
+  when the user leaves, so keep every user-entered value in such a control (with
+  distinct `value` attributes on radio and checkbox inputs). A submitted change
+  still asks after a refused or uncertain save, and the question never claims
+  that nothing was saved. Dialog forms ask on Cancel, the close button and
+  Escape, while clicking outside does nothing. Full-page workspace forms
+  (**Register & collect cash**, **Create staff account**, **Annonces**, and the
+  six dialog forms when opened directly as a page) share the workspace-shell
+  guard (`useUnsavedChanges({ beforeUnload: true })`): internal links
+  (sidebar, organization switch, breadcrumbs, Register Cancel, the Staff list's
+  **View staff** links, the **Roles** link shown when no custom role exists, and
+  **Check the member list** during an uncertain registration) ask before
+  leaving (closing the mobile navigation sheet first), modified/new-tab clicks
+  and clicks on the already open page never ask, and `beforeunload` is armed
+  on the first edit (zero work per keystroke, removed on save, discard, leave
+  or unmount) so browser refresh and tab close show the browser's native
+  warning where supported. **Annonces** passes `locale: "fr"` to show the
+  French copy (*Abandonner vos modifications ?*, *Ce que vous avez saisi sera
+  perdu.*, *Continuer la saisie*, *Abandonner*). A save, log out, session change
+  and automatic workspace reload are never blocked (`bypass()` disarms
+  `beforeunload` and closes any open discard dialog). **Accepted limit:**
+  Browser Back and the Android Back gesture leave without asking; browser
+  history is never modified or intercepted. Staff list pagination
+  (**Previous page** / **Next page**) is not guarded and leaves without asking.
 - Use AsyncCombobox for searchable options. Keep permissions, endpoint queries,
   result validation and option labels in the feature that owns the data.
 - Use `TimeZoneCombobox` (`apps/web/src/components/time-zone-combobox.tsx`) for
@@ -183,6 +201,8 @@ The Platform Admin organization detail offers **Créer un compte propriétaire**
 - The Staff creation form lists the Caissier preset even when there are no custom roles. Review its cashier permissions and choose at least one site before creating the account. The form identifies unavailable permissions and same-name role conflicts.
 - Staff details shows organization-wide site access for the protected Owner.
   For other staff accounts, it shows their assigned site names or No site access.
+- After a confirmed staff creation, a success dialog titled "Staff account created" shows the person's name, email, role and sites, with the next step "They must sign in with the temporary password and change it within 72 hours." It never shows a password. Closing it or choosing Create another account leaves the whole form empty, including role and sites, and moves focus to Name. A refused or uncertain creation shows no dialog, keeps the entered name, email, role and sites, and shows its message with an error or warning style and icon. The role and site choices are restored after React resets the form, because they are controlled fields.
+- Preview exact change opens a dialog "Change access for <name>?" with the role before and after, sites removed, sites added, then Can no longer (danger tokens, icon) before Can now (success tokens, icon). Permission keys are shown with the role editor's catalog labels, and the key only when no label exists. The proposal ID and expiry time are not shown. Removing the last site adds "<name> will not see any site until you assign one." An unchanged selection shows "Nothing to change." without a confirm button. Cancel, Close or Escape keeps the selection and returns focus to Preview exact change. Confirming sends only the reviewed proposal once; success changes the dialog to "Access updated" and leaves a success message on the page. A conflict or expired review closes the dialog and asks for a new preview; an unknown result stays in the dialog without a confirm button and blocks another preview until reload. Deactivation keeps its warning and confirmation steps; its result uses the same success or error style.
 - Create role displays catalog task names, availability and prerequisites together.
   Requirements are explained beside the checkbox and never selected automatically.
 - Preserve component accessibility props, ARIA relationships, keyboard handling,
@@ -197,6 +217,25 @@ The Platform Admin organization detail offers **Créer un compte propriétaire**
   dark modes and stores the choice in browser local storage, synchronized across
   tabs. Use the semantic surface, foreground and status tokens in
   `globals.css` so forms, dialogs and feedback adapt to both modes.
+- The Dashboard starts with the daily actions: gym name and **New member &
+  cash**, cash-code or gym-status messages, member search, **Overdue payments**,
+  the two membership-end lists, the cash totals, then shortcuts and the closed **Your access** section. The
+  shortcuts repeat the menu, so they show only below 1024 px, where the sidebar
+  is hidden. A new daily list goes beside the deadline lists, never above the
+  search. **Overdue payments** has one card per unpaid period with its payment
+  due date, a reminder and a link to the membership, and no collection action.
+  It is absent for a role that cannot read billing periods.
+- Every `/dashboard` workspace page shares one `WorkspaceHeader` holding the
+  breadcrumb trail, factual site label, notification bell (with badge text
+  hidden from screen readers so the button's accessible name matches WCAG 2.2
+  Label in Name), `ThemeSwitch`, and keyboard-accessible `AccountMenu` (with
+  `Switch organization` only when the user belongs to multiple organizations,
+  and `POST /logout` closing announcement realtime). The sidebar and mobile
+  drawer hold navigation only.
+- When the desktop sidebar is collapsed, each icon shows its page name beside
+  it on pointer hover and keyboard focus (dismissed by `Escape`, leaving or
+  selecting). Screen readers hear the name once; the expanded sidebar and the
+  phone menu are unchanged.
 
 ## Vercel UI SDK pilot
 
@@ -213,6 +252,10 @@ or role, including Owners, with an unknown-author fallback. The collector filter
 uses the same labels and includes deactivated accounts.
 Returning to the first ledger page keeps the active filters and shows the
 latest matching payments, including those recorded while browsing older pages.
+The Caisse date shortcuts apply the complete filter row immediately and mark the
+applied period. Dates entered by hand and other filter edits wait for **Appliquer
+les filtres**; a message makes that pending state clear. The period above the
+ledger and its empty state describe the applied dates, including on a shared URL.
 
 The cash-ledger collector picker cancels a superseded search through the web
 route to the API fetch. The picker displays results for the current search and
@@ -222,6 +265,18 @@ In Add membership, a blank plan search with no active results prompts the Owner
 to manage plans and asks other staff to contact an Owner. A search with no matches
 offers Clear search, which keeps the dialog, selected site and member search.
 A plan load failure uses the membership error state.
+
+In Add and Edit plan, Currency is rendered as a fixed disabled MAD field with a
+muted dashed surface, full-contrast text in both themes, Tab skipping from Price
+to Status, and the explanation "All prices are in Moroccan dirhams (MAD)." The
+server ignores any submitted currency and always saves MAD. Creating a plan
+redirects with `RedirectType.replace` to the unfiltered plans list of the same
+organization (`?organization=…&created=…`) so Browser Back never reopens the
+finished form. When `created` matches a plan in the loaded organization list, a
+focused `role="status"` confirmation banner (`Alert` with semantic success
+tokens) is shown above the filters and `created` is removed from the address
+with `window.history.replaceState` so a refresh does not repeat it. Editing a
+plan still returns to its details page.
 
 ## Design context and optional Impeccable workflow
 

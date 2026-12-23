@@ -92,8 +92,8 @@ const scriptCompanionTests = {
   'scripts/db/manual-dev.mjs': ['scripts/db/manual-dev.test.mjs', 'scripts/db/manual-receipt.test.mjs'],
   'scripts/db/manual-prod.mjs': ['scripts/db/manual-prod.test.mjs', 'scripts/db/manual-receipt.test.mjs', 'scripts/db/cutover-apply.test.mjs'],
   'scripts/delivery/release-guards.mjs': ['scripts/delivery/release-guards.test.mjs', 'scripts/tests/production-release-guard.test.mjs'],
-  'scripts/delivery/prod-rollout.mjs': ['scripts/delivery/prod-rollout.test.mjs'],
-  '.github/scripts/release.sh': ['scripts/delivery/release-guards.test.mjs', 'scripts/tests/production-release-guard.test.mjs', 'scripts/db/workflow.test.mjs'],
+  'scripts/delivery/prod-rollout.mjs': ['scripts/delivery/prod-rollout.test.mjs', 'scripts/delivery/release.test.mjs'],
+  'scripts/delivery/release.mjs': ['scripts/delivery/release.test.mjs', 'scripts/db/workflow.test.mjs'],
 
   'scripts/db/catalog-guard.mjs': ['scripts/db/catalog-guard.test.mjs', 'scripts/db/catalog-selection.test.mjs'],
   'scripts/db/catalog-version.mjs': ['scripts/db/catalog-guard.test.mjs', 'scripts/db/catalog-selection.test.mjs'],
