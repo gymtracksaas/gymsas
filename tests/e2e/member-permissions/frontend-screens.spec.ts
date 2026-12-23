@@ -160,7 +160,7 @@ test("every staff page renders for an Owner with its own heading and control", a
       {
         path: "/dashboard/staff",
         heading: "Staff",
-        probe: (p) => p.getByRole("heading", { name: "Create staff account", exact: true }),
+        probe: (p) => p.getByRole("button", { name: "Add staff", exact: true }),
       },
       {
         path: `/dashboard/staff/${staff.staffMembershipId}`,
@@ -777,16 +777,20 @@ test("dialog forms and their full pages ask before discarding typed values", asy
       await expect(keep).toBeFocused();
     });
 
-    await test.step("Cancel in Create staff account", async () => {
+    await test.step("Cancel in Add staff", async () => {
       await page.goto(dashboard("/dashboard/staff"));
-      const form = page.locator("form").filter({ has: page.getByRole("button", { name: "Create staff account", exact: true }) });
+      const addStaff = page.getByRole("button", { name: "Add staff", exact: true });
+      const form = page.getByRole("dialog", { name: "Add staff", exact: true });
       const name = form.getByLabel("Name", { exact: true });
       const email = form.getByLabel("Email", { exact: true });
       const access = form.getByRole("checkbox", { name: site.name, exact: true });
       const cancel = form.getByRole("button", { name: "Cancel", exact: true });
 
+      await addStaff.click();
       await cancel.click();
       await expect(question, "an untouched form is not questioned").toHaveCount(0);
+      await expect(form).toHaveCount(0);
+      await addStaff.click();
       await name.fill("Typed staff");
       await email.fill(`typed-${stamp}@example.test`);
       await access.check();
@@ -797,10 +801,12 @@ test("dialog forms and their full pages ask before discarding typed values", asy
       await expect(access).toBeChecked();
       await cancel.click();
       await discard.click();
+      await expect(form).toHaveCount(0);
+      await expect(addStaff, "focus returns to Add staff").toBeFocused();
+      await addStaff.click();
       await expect(name).toHaveValue("");
       await expect(email).toHaveValue("");
       await expect(access).not.toBeChecked();
-      await expect(form.locator(":focus"), "focus returns to the form").toHaveCount(1);
     });
 
     expect(acceptance.harness.queryRows(records), "discarding saved nothing").toEqual(stored);

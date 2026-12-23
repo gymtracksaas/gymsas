@@ -55,6 +55,7 @@ export class StaffReadService {
               eq(staffMemberships.organizationId, scope.organizationId),
               query.authUserId ? eq(staffMemberships.authUserId, query.authUserId) : undefined,
               query.search ? staffSearchPredicate(query.search) : undefined,
+              query.excludeOwner ? sql`${staffMemberships.role} is distinct from 'owner'` : undefined,
             ),
           )
           .orderBy(asc(staffMemberships.createdAt), asc(staffMemberships.id))

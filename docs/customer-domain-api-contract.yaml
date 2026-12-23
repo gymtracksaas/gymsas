@@ -23,6 +23,7 @@ info:
     PostgreSQL RLS is the final guard. No physical deletion is supported.
     Staff directory reads used for ledger collector resolution accept an optional
     exact authUserId filter under the same Owner authority and tenant checks.
+    The Staff page adds excludeOwner=true; the default keeps the Owner.
     Core customer-domain list responses are {items, limit, offset, hasMore} (the
     membership-deadlines list in docs/api-notes.md returns {items, hasMore}).
     There is no total: hasMore is computed by fetching one extra authorized row.

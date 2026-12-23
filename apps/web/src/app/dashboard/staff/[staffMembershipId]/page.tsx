@@ -10,7 +10,7 @@ import { DeactivateStaffSection } from "../_components/deactivate-staff";
 import { AssignStaffForm } from "../_components/assign-staff";
 import { ResetCashPinButton } from "../../payments/pin-controls";
 import { deactivateStaffAction } from "../actions";
-import { canDeactivateStaff, staffAccountRoleLabel, staffDisplayLabel, staffListHref, staffMemberResponseValidator, staffRoleDetailLabel, staffStateLabel, validUuid, type StaffMember } from "../contracts";
+import { canDeactivateStaff, staffAccountRoleLabel, staffDisplayLabel, staffListHref, staffMemberResponseValidator, staffRoleDetailLabel, staffSiteAccessLabel, staffStateLabel, validUuid, type StaffMember } from "../contracts";
 import { staffRolePageResponseValidator, type StaffRolePage } from "../../roles/contracts";
 import { selectedOrganization } from "@/app/dashboard/_lib/selected-organization";
 
@@ -52,13 +52,8 @@ export default async function StaffDetailPage({ params, searchParams }: {
     validateResponse: staffRolePageResponseValidator(result.organizationId, 100, 0),
     authorizeOrganization: (viewed) => viewed.role === "owner",
   }) : null;
-  const activeSites = staff.siteIds
-    .map((siteId) => organization.sites.find((site) => site.id.toLowerCase() === siteId.toLowerCase())?.name)
-    .filter((name): name is string => typeof name === "string");
   const deactivated = staff.status === "deactivated";
-  const siteAccess = staff.role === "owner" && !deactivated
-    ? "All sites · Owner"
-    : activeSites.join(", ") || "No site access";
+  const siteAccess = staffSiteAccessLabel(staff, organization.sites);
   const listHref = staffListHref(result.organizationId);
 
   return (

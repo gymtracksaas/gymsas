@@ -254,33 +254,31 @@ test("held list reads show neutral loading feedback before protected content", a
   await testInfo.attach("loading-feedback.json", { body: JSON.stringify({ project: testInfo.project.name, feedback }, null, 2), contentType: "application/json" });
 });
 
-test("Staff reads role options once on the first form intent and never for a list-only visit", async ({ page, completions }) => {
+test("Staff reads role options once when Add staff opens and never for a list-only visit", async ({ page, completions }) => {
   await signIn(page, owner);
   const listOnly = await record(completions, async () => {
     await open(page, "/dashboard/staff", "Staff");
   });
   expect(listOnly.filter(({ path }) => pathOnly(path) === "/staff-roles"), "a list-only visit reads no role options").toHaveLength(0);
-  await expect(page.getByText("Roles load when you start this form.")).toBeVisible();
 
-  const intent = await record(completions, async () => {
-    await page.getByLabel("Name", { exact: true }).focus();
-    await expect(page.getByText("Roles load when you start this form.")).toHaveCount(0);
-    await expect(page.getByText("Loading custom roles…")).toHaveCount(0);
-    await page.getByLabel("Email", { exact: true }).focus();
-    await page.getByLabel("Custom role").focus();
+  const dialog = page.getByRole("dialog", { name: "Add staff", exact: true });
+  const opened = await record(completions, async () => {
+    await page.getByRole("button", { name: "Add staff", exact: true }).click();
+    await expect(dialog).toBeVisible();
+    await expect(dialog.getByText("Loading custom roles…")).toHaveCount(0);
+    await dialog.getByLabel("Email", { exact: true }).focus();
+    await dialog.getByLabel("Custom role").focus();
   });
-  expect(intent.filter(({ method, path }) => method === "GET" && pathOnly(path) === "/staff-roles"), "the first intent reads role options once").toHaveLength(1);
-  await expect(page.getByText("Custom roles are unavailable right now.")).toHaveCount(0);
+  expect(opened.filter(({ method, path }) => method === "GET" && pathOnly(path) === "/staff-roles"), "opening the dialog reads role options once").toHaveLength(1);
+  await expect(dialog.getByText("Custom roles are unavailable right now.")).toHaveCount(0);
 
-  const preHydration = await record(completions, async () => {
-    await page.goto(scoped("/dashboard/staff"));
-    const name = page.getByLabel("Name", { exact: true });
-    await expect(name).toBeVisible();
-    await name.focus();
-    await expect(page.getByText("Roles load when you start this form.")).toHaveCount(0);
-    await expect(page.getByText("Loading custom roles…")).toHaveCount(0);
+  const reopened = await record(completions, async () => {
+    await page.keyboard.press("Escape");
+    await expect(dialog).toHaveCount(0);
+    await page.getByRole("button", { name: "Add staff", exact: true }).click();
+    await expect(dialog.getByText("Loading custom roles…")).toHaveCount(0);
   });
-  expect(preHydration.filter(({ method, path }) => method === "GET" && pathOnly(path) === "/staff-roles"), "focus straight after goto still reads role options once").toHaveLength(1);
+  expect(reopened.filter(({ path }) => pathOnly(path) === "/staff-roles"), "a second opening reuses the fresh role options").toHaveLength(0);
 });
 
 test("Caisse applies a shortcut at once, groups manual edits and keeps prior rows visible while a filter read is held", async ({ page, completions, holds }) => {
