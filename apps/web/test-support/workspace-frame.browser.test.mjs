@@ -83,3 +83,67 @@ test("Switch organization and the page path ask before unsaved entries are lost"
     await screen.dispose();
   }
 });
+
+test("each collapsed icon shows its name at once on pointer and focus, one at a time and announced once", async () => {
+  const screen = await open("?sidebar=collapsed");
+  const { page } = screen;
+  try {
+    const sidebar = page.getByRole("complementary", { name: "Workspace sidebar" });
+    const names = page.locator("[data-radix-popper-content-wrapper]");
+    const links = await sidebar.getByRole("link").all();
+    assert.equal(links.length, 10);
+    for (const link of links) {
+      const name = (await link.innerText()).trim();
+      await link.hover();
+      await expect(names).toHaveCount(1);
+      await expect(names).toContainText(name);
+      await expect(link).not.toHaveAttribute("aria-describedby");
+      await expect(link).not.toHaveAttribute("title");
+      await expect(link).toHaveAccessibleName(name);
+      assert.equal(await names.evaluate((node) => node.parentElement === document.body), true);
+    }
+    await page.mouse.move(900, 600);
+    await expect(names).toHaveCount(0);
+
+    const plans = sidebar.getByRole("link", { name: "Plans", exact: true });
+    await plans.focus();
+    await expect(names).toContainText("Plans");
+    await expect(plans).not.toHaveAttribute("aria-describedby");
+    await expect(page.getByRole("tooltip")).toHaveCount(0);
+    await page.keyboard.press("Escape");
+    await expect(names).toHaveCount(0);
+    await expect(plans).toBeFocused();
+    await page.keyboard.press("Tab");
+    await expect(names).toContainText("Échéances");
+    await sidebar.getByRole("link", { name: "Members", exact: true }).click();
+    await expect(names).toHaveCount(0);
+    assert.deepEqual(await screen.events(), ["push /dashboard/members?organization=00000000-0000-4000-8000-000000000001"]);
+    assert.deepEqual(screen.pageErrors, []);
+  } finally {
+    await screen.dispose();
+  }
+});
+
+test("opening and closing the sidebar keeps the keyboard focus and adds no name when it is open", async () => {
+  const screen = await open("?sidebar=collapsed");
+  const { page } = screen;
+  try {
+    const sidebar = page.getByRole("complementary", { name: "Workspace sidebar" });
+    const names = page.locator("[data-radix-popper-content-wrapper]");
+    const expand = sidebar.getByRole("button", { name: "Expand sidebar", exact: true });
+    await expand.focus();
+    await expect(names).toContainText("Expand sidebar");
+    await page.keyboard.press("Enter");
+    const collapse = sidebar.getByRole("button", { name: "Collapse sidebar", exact: true });
+    await expect(collapse).toBeFocused();
+    await expect(names).toHaveCount(0);
+    await sidebar.getByRole("link", { name: "Plans", exact: true }).hover();
+    await sidebar.getByRole("link", { name: "Plans", exact: true }).focus();
+    await expect(names).toHaveCount(0);
+    await collapse.focus();
+    await page.keyboard.press("Enter");
+    await expect(expand).toBeFocused();
+  } finally {
+    await screen.dispose();
+  }
+});

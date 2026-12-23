@@ -80,6 +80,7 @@ const stubs = new Map([
        Separator: () => createElement("hr"),
        Item: ({ children, asChild, onSelect, ...props }) => asChild ? children : createElement("div", { role: "menuitem", ...props }, children),
      };
+     export const Slot = { Root: Pass };
      export const Popover = {
        Root: Pass,
        Trigger: Box("button"),
@@ -93,6 +94,14 @@ const stubs = new Map([
     `import { createElement } from ${JSON.stringify(REACT_URL)};
      export const Button = ({ children, asChild, size, variant, ...props }) =>
        asChild ? children : createElement("button", { "data-size": size, "data-variant": variant, ...props }, children);`,
+  ],
+  [
+    "@/components/ui/tooltip",
+    `const Pass = ({ children }) => children;
+     export const TooltipProvider = Pass;
+     export const Tooltip = Pass;
+     export const TooltipTrigger = Pass;
+     export const TooltipContent = () => null;`,
   ],
   [
     "@/components/ui/sheet",

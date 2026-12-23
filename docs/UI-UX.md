@@ -224,6 +224,10 @@ The Platform Admin organization detail offers **Créer un compte propriétaire**
   `Switch organization` only when the user belongs to multiple organizations,
   and `POST /logout` closing announcement realtime). The sidebar and mobile
   drawer hold navigation only.
+- When the desktop sidebar is collapsed, each icon shows its page name beside
+  it on pointer hover and keyboard focus (dismissed by `Escape`, leaving or
+  selecting). Screen readers hear the name once; the expanded sidebar and the
+  phone menu are unchanged.
 
 ## Vercel UI SDK pilot
 

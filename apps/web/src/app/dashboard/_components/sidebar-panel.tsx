@@ -1,10 +1,18 @@
 import Link, { useLinkStatus } from "next/link";
+import { useState, type ComponentProps, type ReactNode } from "react";
 import { useRouter } from "next/navigation";
 import { useSurroundingUnsavedChanges } from "@/components/unsaved-changes";
 import { isSamePageNavigation } from "@/lib/unsaved-changes";
 import { PanelLeft, PanelLeftClose, X } from "lucide-react";
+import { Slot } from "radix-ui";
 
 import { Button } from "@/components/ui/button";
+import {
+  Tooltip,
+  TooltipContent,
+  TooltipProvider,
+  TooltipTrigger,
+} from "@/components/ui/tooltip";
 import { cn } from "@/lib/utils";
 import {
   DashboardNavIcon,
@@ -44,10 +52,12 @@ export function SidebarPanel({
   const workspaceLabel = roleLabel ? `${roleLabel} workspace` : "Staff workspace";
 
   return (
+    <TooltipProvider delayDuration={0} disableHoverableContent skipDelayDuration={0}>
     <div className="flex h-full min-h-0 flex-col gap-6">
       <div className={cn("flex items-center", collapsed ? "justify-center" : "gap-1")}>
         {collapsed ? null : <div className="mr-auto"><DashboardBrand /></div>}
         {onToggleCollapse ? (
+          <CollapsedName enabled={collapsed} label="Expand sidebar">
           <Button
             aria-expanded={!collapsed}
             aria-label={collapsed ? "Expand sidebar" : "Collapse sidebar"}
@@ -63,6 +73,7 @@ export function SidebarPanel({
               <PanelLeftClose aria-hidden="true" />
             )}
           </Button>
+          </CollapsedName>
         ) : null}
         {onClose ? (
           <Button
@@ -142,6 +153,7 @@ export function SidebarPanel({
         ))}
       </div>
     </div>
+    </TooltipProvider>
   );
 }
 
@@ -190,6 +202,7 @@ function SidebarLink({
   const guard = useSurroundingUnsavedChanges();
   const router = useRouter();
   return (
+    <CollapsedName enabled={collapsed} label={item.label}>
     <Link
       aria-current={active ? "page" : undefined}
       className={cn(
@@ -214,7 +227,6 @@ function SidebarLink({
           guard.run(() => router.push(item.href));
         }
       }}
-      title={collapsed ? item.label : undefined}
     >
       {active ? (
         <span
@@ -229,5 +241,34 @@ function SidebarLink({
       <span className={cn("truncate", collapsed && "sr-only")}>{item.label}</span>
       <LinkPendingIndicator />
     </Link>
+    </CollapsedName>
+  );
+}
+
+function Undescribed(props: ComponentProps<typeof Slot.Root>) {
+  return <Slot.Root {...props} aria-describedby={undefined} />;
+}
+
+function CollapsedName({
+  children,
+  enabled,
+  label,
+}: {
+  children: ReactNode;
+  enabled: boolean;
+  label: string;
+}) {
+  const [open, setOpen] = useState(false);
+  return (
+    <Tooltip onOpenChange={setOpen} open={enabled && open}>
+      <TooltipTrigger asChild>
+        <Undescribed>{children}</Undescribed>
+      </TooltipTrigger>
+      {enabled ? (
+        <TooltipContent aria-hidden="true" side="right">
+          {label}
+        </TooltipContent>
+      ) : null}
+    </Tooltip>
   );
 }

@@ -147,6 +147,7 @@ Base token `--radius: 0.625rem` (`10px`):
 - **Spacing Scale:** Standard 4px Tailwind scale (`gap-2`, `gap-3`, `gap-4`, `p-4`, `py-6`).
 - **App Shell (`WorkspaceShell` & `WorkspaceHeader`):**
   - Persistent navigation sidebar lives in the dashboard layout (`--sidebar` surface) and contains navigation only.
+  - Collapsed desktop sidebar: pointing at or keyboard-focusing an icon (page links and **Expand sidebar**) shows its name to the right in a portaled Radix tooltip (`bg-popover`, no delay, no animation, `Escape` dismisses). The tooltip is `aria-hidden` and the trigger gets no `aria-describedby`, so the name already on the link is announced once. No `title`. Nothing is added when expanded or in the mobile sheet; names come from the navigation passed to `SidebarPanel`.
   - Unified sticky `WorkspaceHeader` sits above all `/dashboard` pages with the shared page path (breadcrumb), factual site label (not a selector), notification bell (for all active staff), `ThemeSwitch`, and `AccountMenu` (Radix DropdownMenu with email, role, organization, conditional `Switch organization`, and `POST /logout`).
   - Before access is verified, `WorkspaceHeader` renders a neutral account placeholder with no identity or bell; on refused/unavailable pages (`WorkspaceScopeClear`), `ThemeSwitch` and `Log out` remain usable.
   - At `360px`, the mobile top bar keeps brand, bell, theme, account, and navigation drawer trigger on one line with `>= 44px` targets and the breadcrumb/site label below.
