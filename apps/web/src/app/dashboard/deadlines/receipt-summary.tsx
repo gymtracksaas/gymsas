@@ -1,10 +1,10 @@
 "use client";
 
 import { useState } from "react";
-import { formatSiteDate, formatSiteDateTime } from "@/lib/format";
+import { formatSiteDate } from "@/lib/format";
 import { Button } from "@/components/ui/button";
 
-import { receiptAmountLine, receiptLabels, receiptText, whatsappHref, type ReceiptLocale, type ReceiptSummary } from "./receipt";
+import { receiptAmountLine, receiptLabels, receiptRecordedAt, receiptText, whatsappHref, type ReceiptLocale, type ReceiptSummary } from "./receipt";
 
 const labels = receiptLabels;
 
@@ -42,7 +42,7 @@ export function ReceiptSummaryCard({ receipt, locale, timeZone, className }: {
         <dd className="break-all text-right font-medium">{value}</dd>
       </div>)}
     </dl>
-    <p className="mt-2 text-xs text-muted-foreground">{labels[locale].cash} · {formatSiteDateTime(receipt.recordedAt, timeZone, locale === "fr" ? "fr-MA" : "en-GB")}</p>
+    <p className="mt-2 text-xs text-muted-foreground">{labels[locale].cash} · {receiptRecordedAt(receipt, locale, timeZone)}</p>
     <div className="mt-3 flex flex-wrap gap-2">
       {whatsapp ? <Button asChild size="operational"><a href={whatsapp} rel="noreferrer" target="_blank">{labels[locale].whatsapp}</a></Button> : null}
       <Button type="button" variant="outline" size="operational" onClick={copy}>{labels[locale].copy}</Button>

@@ -5,6 +5,7 @@ import { NativeSelect } from "@/components/ui/select";
 import { useActionState, useState, type ChangeEvent } from "react";
 import { useFormStatus } from "react-dom";
 import { FORM_SUBMIT_CLASS } from "@/components/actions";
+import { useSurroundingUnsavedChanges } from "@/components/unsaved-changes";
 import Link from "next/link";
 import type { MembershipFormAction } from "../actions";
 import type { Membership } from "../contracts";
@@ -38,7 +39,8 @@ export function MembershipForm({ action, organizationId, siteId, sites, memberPi
 }) {
   const [state, formAction] = useActionState(action, { message: null });
   const planChoice = useAvailableChoice(plans, membership?.planId);
-  return <form action={formAction} className="space-y-5">
+  const track = useSurroundingUnsavedChanges()?.track;
+  return <form ref={track} action={formAction} className="space-y-5">
     {state.outcomeUnknown ? <p aria-live="polite" className="rounded-lg border border-warning-border bg-warning/50 px-4 py-3 text-sm text-warning-foreground" role="status">{state.message} Check the membership record before trying again.</p> : null}
     <fieldset className="space-y-5" disabled={Boolean(state.outcomeUnknown)}>
     <input name="organizationId" type="hidden" value={organizationId} />

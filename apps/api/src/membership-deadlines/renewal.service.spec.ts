@@ -1,7 +1,7 @@
 import type { CredentialGateService } from '../auth/credential-gate.service.js';
 import { allowAllCredentialGateFor } from '../../test/support/credential-gate-test-double.js';
 import { createHash } from 'node:crypto';
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 
 import { RbacRolloutState } from '../authorization/rbac-rollout.js';
 import { newVerifier } from '../payments/cash-code.js';
@@ -158,6 +158,19 @@ describe('renewal options', () => {
     ]);
     expect(selects.filter((table) => table === 'membership_plans')).toHaveLength(1);
     expect(selects.filter((table) => table === 'sites')).toHaveLength(0);
+  });
+
+  it('proposes the current Casablanca day at 23:30, not the next one', async () => {
+    vi.useFakeTimers({ toFake: ['Date'] });
+    vi.setSystemTime('2026-12-31T23:30:00.000Z');
+    try {
+      const { options } = setup(baseFixture({ agreement: agreement() }));
+      const result = await options() as Record<string, unknown>;
+      expect(result.todayStart).toBe('2026-12-31');
+      expect(result.defaultStart).toBe('2026-12-31');
+    } finally {
+      vi.useRealTimers();
+    }
   });
 
   it('reports an early renewal from the day after coverage with no expiry', async () => {

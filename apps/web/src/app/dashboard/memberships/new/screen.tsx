@@ -7,6 +7,7 @@ import Link from "next/link";
 import { FormCancelLink, FormDialogBody } from "@/app/dashboard/_components/dashboard-form-dialog";
 import { actionClass } from "@/components/actions";
 import { EmptyState } from "@/components/empty-state";
+import { UnsavedChangesScope, UnsavedEntry } from "@/components/unsaved-changes";
 import { createCustomerApiRequester, type CustomerApiRequester } from "@/lib/api/customer-api";
 import type { MeContextOrganization, SelectedWorkspace } from "@/lib/api/me-context";
 import { WorkspaceShell } from "../../_components/workspace-shell";
@@ -102,13 +103,15 @@ async function StandardCreation({ organizationId, filters, inDialog, request }: 
   const organization = plansResult.organization;
   if (organization.status !== "active") return <CreationWorkspace inDialog={inDialog} organization={organization} workspace={workspace} organizationId={organizationId}><p className="rounded-lg border border-warning-border bg-warning/40 p-4 text-sm text-warning-foreground">This organization is read-only while it is in the {organization.status} state.</p></CreationWorkspace>;
   return <CreationWorkspace inDialog={inDialog} organization={organization} workspace={workspace} organizationId={organizationId}>
-    <ChoiceFilters organization={organization} filters={filters} inDialog={inDialog} />
-    <MembershipMemberSearch key={`${organization.id}:${filters.siteId}`} initialQuery={filters.memberQ}>
-      <CreationForm organization={organization} filters={filters} plans={plansResult.data.items} />
-    </MembershipMemberSearch>
-    <div>
-      <FormCancelLink className={workspaceLinkClass} href={workspaceHref("/dashboard/memberships", organizationId)}>Back to memberships</FormCancelLink>
-    </div>
+    <UnsavedChangesScope>
+      <ChoiceFilters organization={organization} filters={filters} inDialog={inDialog} />
+      <MembershipMemberSearch key={`${organization.id}:${filters.siteId}`} initialQuery={filters.memberQ}>
+        <CreationForm organization={organization} filters={filters} plans={plansResult.data.items} />
+      </MembershipMemberSearch>
+      <div>
+        <FormCancelLink className={workspaceLinkClass} href={workspaceHref("/dashboard/memberships", organizationId)}>Back to memberships</FormCancelLink>
+      </div>
+    </UnsavedChangesScope>
     {plansResult.data.hasMore ? <p className="text-sm text-muted-foreground">More than 100 plans match. Refine the plan search to find additional choices.</p> : null}
   </CreationWorkspace>;
 }
@@ -117,7 +120,7 @@ function ChoiceFilters({ organization, filters, inDialog }: { organization: MeCo
   return <LiveFilterForm refreshCurrentPage={!inDialog} className="grid gap-4 rounded-2xl border border-border bg-card p-5 sm:grid-cols-2 sm:p-6">
     <input name="organization" type="hidden" value={organization.id} />
     <input name="memberQ" type="hidden" value={filters.memberQ} />
-    <label className="flex flex-col gap-1.5 text-sm font-medium text-foreground" htmlFor="membership-create-siteId">Site<NativeSelect className={operationalFieldClass} defaultValue={filters.siteId} id="membership-create-siteId" name="siteId"><option value="">Choose a site</option>{organization.sites.map((site) => <option key={site.id} value={site.id}>{site.name}</option>)}</NativeSelect></label>
+    <UnsavedEntry><label className="flex flex-col gap-1.5 text-sm font-medium text-foreground" htmlFor="membership-create-siteId">Site<NativeSelect className={operationalFieldClass} defaultValue={filters.siteId} id="membership-create-siteId" name="siteId"><option value="">Choose a site</option>{organization.sites.map((site) => <option key={site.id} value={site.id}>{site.name}</option>)}</NativeSelect></label></UnsavedEntry>
     <label className="flex flex-col gap-1.5 text-sm font-medium text-foreground" htmlFor="membership-create-planQ">Find plan<input className={operationalFieldClass} defaultValue={filters.planQ} id="membership-create-planQ" maxLength={100} name="planQ" /></label>
   </LiveFilterForm>;
 }

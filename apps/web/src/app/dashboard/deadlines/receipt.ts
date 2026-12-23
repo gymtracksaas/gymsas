@@ -13,6 +13,7 @@ export interface ReceiptSummary {
   amountMinor: string;
   currency: "MAD";
   recordedAt: string;
+  recordedAtText?: string;
 }
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
@@ -170,12 +171,25 @@ export function receiptAmountLine(receipt: ReceiptSummary, locale: ReceiptLocale
   return receipt.exempt ? `${amount} (${receiptLabels[locale].free})` : amount;
 }
 
+function formatRecordedAt(receipt: ReceiptSummary, locale: ReceiptLocale, timeZone: string): string {
+  return formatSiteDateTime(receipt.recordedAt, timeZone, locale === "fr" ? "fr-MA" : "en-GB");
+}
+
+export function receiptRecordedAt(receipt: ReceiptSummary, locale: ReceiptLocale, timeZone: string): string {
+  return receipt.recordedAtText || formatRecordedAt(receipt, locale, timeZone);
+}
+
+export function withRecordedAtText(receipt: ReceiptSummary, locale: ReceiptLocale, timeZone: unknown): ReceiptSummary {
+  const recordedAtText = typeof timeZone === "string" && timeZone ? formatRecordedAt(receipt, locale, timeZone) : "";
+  return recordedAtText ? { ...receipt, recordedAtText } : receipt;
+}
+
 export function receiptText(receipt: ReceiptSummary, locale: ReceiptLocale, timeZone = MOROCCO_TIME_ZONE): string {
   const copy = receiptLabels[locale];
   const member = `${receipt.member.firstName} ${receipt.member.lastName} (${receipt.member.memberNumber})`;
   const plan = `${receipt.plan.name} · ${receipt.plan.durationMonths} ${locale === "fr" ? "mois" : "month(s)"}`;
   const period = `${formatSiteDate(receipt.startDate)} – ${formatSiteDate(receipt.endDate)}`;
-  const recorded = formatSiteDateTime(receipt.recordedAt, timeZone, locale === "fr" ? "fr-MA" : "en-GB");
+  const recorded = receiptRecordedAt(receipt, locale, timeZone);
   const reference = receipt.paymentId
     ? `${copy.receipt} ${receipt.paymentId}`
     : `${copy.exempt} · ${copy.cash}`;

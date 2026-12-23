@@ -77,6 +77,7 @@ planTest('Add membership explains empty plan results and keeps the dialog contex
   expect(planTraffic.requests.slice(beforeSite), 'site selection needs only its normal active plan request').toEqual([activePlanPath]);
 
   await dialog.getByRole('link', { name: 'Back to memberships' }).click();
+  await page.getByRole('button', { name: 'Discard changes', exact: true }).click();
   await expect(dialog).toBeHidden();
   await signOut(page);
   await expect(page).toHaveURL(/\/$/);
@@ -310,6 +311,7 @@ test('cancelling an edit and leaving creation preserves the existing membership 
     await page.getByLabel('Recorded status', { exact: true }).selectOption('cancelled');
     await page.getByLabel('End date', { exact: true }).fill(dayOffset(10));
     await page.getByRole('link', { name: 'Cancel', exact: true }).click();
+    await page.getByRole('button', { name: 'Discard changes', exact: true }).click();
     await expect(page, 'Cancel returns to the membership detail page').toHaveURL(new RegExp(`/dashboard/memberships/${membershipId}(\\?|$)`));
   });
 
@@ -332,6 +334,7 @@ test('cancelling an edit and leaving creation preserves the existing membership 
     await page.getByLabel('Start date', { exact: true }).fill(startDate);
     await page.getByLabel('End date', { exact: true }).fill(endDate);
     await page.getByRole('link', { name: 'Back to memberships', exact: true }).click();
+    await page.getByRole('button', { name: 'Discard changes', exact: true }).click();
     await expect(page, 'back navigation returns to the memberships list').toHaveURL(/\/dashboard\/memberships\?/);
   });
 

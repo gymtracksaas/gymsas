@@ -148,18 +148,18 @@ describe('the credential onboarding routes (e2e)', () => {
   };
   const onboarding = {
     getStatus: vi.fn(async () => status),
-    changePassword: vi.fn(async () => ({ changed: true })),
-    resumePasswordChange: vi.fn(async () => ({ changed: true })),
+    changePassword: vi.fn(async () => ({ changed: true, sessionValidAfter: 1_800_000_000 })),
+    resumePasswordChange: vi.fn(async () => ({ changed: true, sessionValidAfter: 1_800_000_000 })),
   };
 
   beforeEach(async () => {
     evaluate.mockReset();
     evaluate.mockResolvedValue({ kind: 'allow' });
     onboarding.resumePasswordChange.mockReset();
-    onboarding.resumePasswordChange.mockResolvedValue({ changed: true });
+    onboarding.resumePasswordChange.mockResolvedValue({ changed: true, sessionValidAfter: 1_800_000_000 });
     onboarding.getStatus.mockClear();
     onboarding.changePassword.mockClear();
-    onboarding.changePassword.mockResolvedValue({ changed: true });
+    onboarding.changePassword.mockResolvedValue({ changed: true, sessionValidAfter: 1_800_000_000 });
     const module = await Test.createTestingModule({
       controllers: [CredentialsController],
       providers: [
@@ -203,7 +203,7 @@ describe('the credential onboarding routes (e2e)', () => {
       .post('/v1/me/password-change')
       .set('Authorization', 'Bearer synthetic')
       .send({ newPassword: 'a-new-long-password' })
-      .expect(201, { changed: true });
+      .expect(201, { changed: true, sessionValidAfter: 1_800_000_000 });
     expect(onboarding.changePassword).toHaveBeenCalledWith(
       USER,
       'synthetic',
@@ -219,7 +219,7 @@ describe('the credential onboarding routes (e2e)', () => {
     }
     expect(onboarding.resumePasswordChange).not.toHaveBeenCalled();
     await request(app.getHttpServer()).post('/v1/me/password-change/resume')
-      .set('Authorization', 'Bearer synthetic').send({}).expect(201, { changed: true })
+      .set('Authorization', 'Bearer synthetic').send({}).expect(201, { changed: true, sessionValidAfter: 1_800_000_000 })
       .expect('Cache-Control', 'private, no-store');
     expect(onboarding.resumePasswordChange).toHaveBeenCalledWith(USER);
     expect(evaluate).not.toHaveBeenCalled();

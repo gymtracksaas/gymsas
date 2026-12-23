@@ -162,6 +162,15 @@ const reversalYesterday = id(450);
 
 const siteTokyo = id(460);
 
+const cashGym = id(600);
+const cashNorth = id(601);
+const cashSouth = id(602);
+const uCashSupervisor = id(603);
+const roleCashSupervisor = id(604);
+const mCashSupervisor = id(605);
+const aCashNorth = id(606);
+const aCashSouth = id(607);
+
 const fullRollout = new RbacRolloutState([
   'payments.summary.read',
   'payments.collect',
@@ -309,6 +318,8 @@ const jwtUsers: Record<string, string> = {
   caisseStaff: incidentStaffId,
   caisseRevoked: incidentRevokedId,
   caisseOtherOwner: incidentOtherOwnerId,
+  cashSupervisor: uCashSupervisor,
+  platformAdmin: customerFixture.platformOnly,
 };
 const verifyJwt = async (token: string) => {
   const userId = jwtUsers[token];
@@ -1215,6 +1226,122 @@ describe('issue 62 cash summary (AC1, AC2)', () => {
 
   it('denies a revoked staff member', async () => {
     await api(app, 'revoked').get('/payments/summary').expect(403).expect(forbiddenBody);
+  });
+});
+
+describe('issue 625 cash totals follow the next request', () => {
+  const bucket = (count: number, netAmountMinor: string) =>
+    ({ count, netAmountMinor, reversedCount: 0, reversedAmountMinor: '0' });
+  const north = { siteId: cashNorth, siteName: 'North', month: bucket(2, '37000') };
+  const south = { siteId: cashSouth, siteName: 'South', month: bucket(1, '50000') };
+  const bothSites = { month: bucket(3, '87000'), sites: [north, south] };
+
+  async function supervisorMonth() {
+    const response = await api(app, 'cashSupervisor', cashGym).get('/payments/summary').expect(200);
+    const sites: Array<{ siteId: string; siteName: string; month: object }> = response.body.sites;
+    return {
+      month: response.body.month,
+      sites: sites.map(({ siteId, siteName, month }) => ({ siteId, siteName, month })),
+    };
+  }
+
+  const removeSites = (assignments: string[]) =>
+    admin`UPDATE app.site_assignments SET revoked_at = now() WHERE id IN ${admin(assignments)}`;
+  const restoreSites = () =>
+    admin`UPDATE app.site_assignments SET revoked_at = NULL WHERE organization_id = ${cashGym}`;
+
+  beforeAll(async () => {
+    const [northMember, southMember, plan, northMembership, southMembership, northPeriod, southPeriod] =
+      [id(608), id(609), id(610), id(611), id(612), id(613), id(614)];
+    await admin`INSERT INTO auth.users VALUES (${uCashSupervisor})`;
+    await admin`INSERT INTO app.organizations(id,name,slug,status) VALUES (${cashGym},'Cash gym','cash-gym','active')`;
+    await admin`INSERT INTO app.sites(id,organization_id,name) VALUES
+      (${cashNorth},${cashGym},'North'),
+      (${cashSouth},${cashGym},'South')`;
+    await admin`INSERT INTO app.staff_roles(id,organization_id,name,catalog_version)
+      VALUES (${roleCashSupervisor},${cashGym},'Supervisor',1)`;
+    await admin`INSERT INTO app.staff_role_permissions(staff_role_id,permission_key)
+      VALUES (${roleCashSupervisor},'payments.summary.read')`;
+    await admin`INSERT INTO app.staff_memberships(id,organization_id,auth_user_id,role,custom_role_id)
+      VALUES (${mCashSupervisor},${cashGym},${uCashSupervisor},NULL,${roleCashSupervisor})`;
+    await admin`INSERT INTO app.site_assignments(id,organization_id,staff_membership_id,site_id) VALUES
+      (${aCashNorth},${cashGym},${mCashSupervisor},${cashNorth}),
+      (${aCashSouth},${cashGym},${mCashSupervisor},${cashSouth})`;
+    await admin`INSERT INTO app.customers(id,organization_id,site_id,first_name,last_name,status) VALUES
+      (${northMember},${cashGym},${cashNorth},'North','Member','active'),
+      (${southMember},${cashGym},${cashSouth},'South','Member','active')`;
+    await admin`INSERT INTO app.membership_plans(id,organization_id,name,duration_months,price)
+      VALUES (${plan},${cashGym},'Monthly',1,300)`;
+    await admin`INSERT INTO app.memberships(id,organization_id,site_id,customer_id,membership_plan_id,start_date,end_date,status) VALUES
+      (${northMembership},${cashGym},${cashNorth},${northMember},${plan},CURRENT_DATE,CURRENT_DATE + 60,'active'),
+      (${southMembership},${cashGym},${cashSouth},${southMember},${plan},CURRENT_DATE,CURRENT_DATE + 60,'active')`;
+    await admin`INSERT INTO app.membership_periods(id,organization_id,site_id,customer_id,membership_id,starts_on,ends_on_exclusive,due_date,price_minor,status) VALUES
+      (${northPeriod},${cashGym},${cashNorth},${northMember},${northMembership},CURRENT_DATE,(CURRENT_DATE + INTERVAL '1 month')::date,CURRENT_DATE,30000,'expected'),
+      (${southPeriod},${cashGym},${cashSouth},${southMember},${southMembership},CURRENT_DATE,(CURRENT_DATE + INTERVAL '1 month')::date,CURRENT_DATE,30000,'expected')`;
+    await admin`INSERT INTO app.payments(id,organization_id,membership_period_id,amount_minor,received_at,recorded_by_auth_user_id,collected_site_id) VALUES
+      (${id(615)},${cashGym},${northPeriod},30000,now(),${uCashSupervisor},${cashNorth}),
+      (${id(616)},${cashGym},${southPeriod},7000,now(),${uCashSupervisor},${cashNorth}),
+      (${id(617)},${cashGym},${southPeriod},50000,now(),${uCashSupervisor},${cashSouth})`;
+  });
+
+  it('counts a payment by a member of another site at the site that collected it', async () => {
+    try {
+      await removeSites([aCashSouth]);
+      expect(await supervisorMonth()).toEqual({ month: north.month, sites: [north] });
+    } finally {
+      await restoreSites();
+    }
+  });
+
+  it('drops a removed site and its total from the next request', async () => {
+    expect(await supervisorMonth()).toEqual(bothSites);
+    try {
+      await removeSites([aCashNorth]);
+      expect(await supervisorMonth()).toEqual({ month: south.month, sites: [south] });
+    } finally {
+      await restoreSites();
+    }
+    expect(await supervisorMonth()).toEqual(bothSites);
+  });
+
+  it('answers with no site and zero totals after the last site is removed', async () => {
+    expect(await supervisorMonth()).toEqual(bothSites);
+    try {
+      await removeSites([aCashNorth, aCashSouth]);
+      const response = await api(app, 'cashSupervisor', cashGym).get('/payments/summary').expect(200);
+      const zero = bucket(0, '0');
+      expect(response.body).toMatchObject({ today: zero, week: zero, month: zero, sites: [] });
+    } finally {
+      await restoreSites();
+    }
+  });
+
+  it('refuses the next request after the cash summary permission leaves the role', async () => {
+    expect(await supervisorMonth()).toEqual(bothSites);
+    try {
+      await admin`DELETE FROM app.staff_role_permissions
+        WHERE staff_role_id = ${roleCashSupervisor} AND permission_key = 'payments.summary.read'`;
+      await api(app, 'cashSupervisor', cashGym).get('/payments/summary').expect(403).expect(forbiddenBody);
+    } finally {
+      await admin`INSERT INTO app.staff_role_permissions(staff_role_id,permission_key)
+        VALUES (${roleCashSupervisor},'payments.summary.read') ON CONFLICT DO NOTHING`;
+    }
+    expect(await supervisorMonth()).toEqual(bothSites);
+  });
+
+  it('refuses the next request after the supervisor account is deactivated', async () => {
+    expect(await supervisorMonth()).toEqual(bothSites);
+    try {
+      await admin`UPDATE app.staff_memberships SET revoked_at = now() WHERE id = ${mCashSupervisor}`;
+      await api(app, 'cashSupervisor', cashGym).get('/payments/summary').expect(403).expect(forbiddenBody);
+    } finally {
+      await admin`UPDATE app.staff_memberships SET revoked_at = NULL WHERE id = ${mCashSupervisor}`;
+    }
+    expect(await supervisorMonth()).toEqual(bothSites);
+  });
+
+  it('refuses a platform administrator without a membership', async () => {
+    await api(app, 'platformAdmin', cashGym).get('/payments/summary').expect(403).expect(forbiddenBody);
   });
 });
 

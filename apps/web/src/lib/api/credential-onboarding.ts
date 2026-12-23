@@ -53,7 +53,7 @@ export async function getCredentialOnboarding(): Promise<CredentialOnboardingRes
 }
 
 export type PasswordChangeActionResult =
-  | { readonly kind: "changed" }
+  | { readonly kind: "changed"; readonly sessionValidAfter?: number }
   | { readonly kind: "expired" | "rejected" | "reconciliation_required" | "sign_in" | "blocked" | "unavailable"; readonly code: string | null; readonly status: number | null };
 
 const SAFE_CODES = new Set([
@@ -75,10 +75,21 @@ export async function submitPasswordChange(
     return { kind: "rejected", code: "PASSWORD_POLICY_REJECTED", status: 400 };
   }
   try {
-    const result = await send<{ changed?: unknown }>(mode === "resume" ? PASSWORD_CHANGE_RESUME_PATH : PASSWORD_CHANGE_PATH, {
+    const result = await send<{ changed?: unknown; sessionValidAfter?: unknown }>(mode === "resume" ? PASSWORD_CHANGE_RESUME_PATH : PASSWORD_CHANGE_PATH, {
       method: "POST", body: mode === "resume" ? {} : { newPassword },
     });
-    return result?.changed === true ? { kind: "changed" } : { kind: "unavailable", code: "MALFORMED_RESPONSE", status: 502 };
+    if (result?.changed !== true) {
+      return { kind: "unavailable", code: "MALFORMED_RESPONSE", status: 502 };
+    }
+    const sessionValidAfter =
+      typeof result.sessionValidAfter === "number" &&
+      Number.isSafeInteger(result.sessionValidAfter) &&
+      result.sessionValidAfter > 0
+        ? result.sessionValidAfter
+        : undefined;
+    return sessionValidAfter !== undefined
+      ? { kind: "changed", sessionValidAfter }
+      : { kind: "changed" };
   } catch (error) {
     const code = error instanceof GymtrackApiError && SAFE_CODES.has(error.code ?? "") ? error.code! : null;
     const status = error instanceof GymtrackApiError ? error.status : null;
