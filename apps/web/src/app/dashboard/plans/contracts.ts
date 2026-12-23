@@ -120,10 +120,8 @@ export function customGrantedPermissions(
  * Presentation only: the API enforces the live grant again on every request,
  * so a grant removed after this page was rendered is still denied.
  */
-export function canReadPlans(organization: MeContextOrganization): boolean {
-  if (organization.role !== "custom") return true;
-  return customGrantedPermissions(organization).includes("plans.read");
-}
+import { canReadPlans } from "../_lib/page-access.ts";
+export { canReadPlans };
 
 /**
  * The message shown when a Plan read was denied.

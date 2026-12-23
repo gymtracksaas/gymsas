@@ -5,6 +5,7 @@ import { cookies } from "next/headers";
 import { SESSION_REVISION_COOKIE } from "@/lib/auth/session-revision";
 
 import type { MeContextOrganization, SelectedWorkspace } from "@/lib/api/me-context";
+import { allowedWorkspacePages } from "../_lib/page-access";
 import { WorkspaceScope } from "./dashboard-shell";
 
 /**
@@ -39,6 +40,7 @@ export async function WorkspaceShell({
       showSwitchOrganization={workspace ? workspace.organizationCount > 1 : true}
       announcementSummary={workspace?.announcementSummary}
       accessFingerprint={workspace?.accessFingerprint}
+      allowedPages={allowedWorkspacePages(organization)}
     >
       <main className="min-w-0">
         <div className="max-w-[90rem]">

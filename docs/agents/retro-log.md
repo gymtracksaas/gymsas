@@ -12,6 +12,12 @@ Rolling ledger of recent non-trivial Gymtrack tasks used by the [workflow skill]
 
 ## Entries (newest first)
 
+### 2026-12-23 — Issue #635 (role-filtered navigation and refusal screens)
+- **Lane & model(s):** `Standard` — Grok Bot autonomous executor.
+- **Friction / mistake observed:** Adding a synthetic `code` on pre-dispatch `authorizeOrganization` refusals broke the existing contract that pre-dispatch denials carry no API error code, and refactoring Dashboard quick-access links into a dynamic array broke a static source check in `staff-surfaces.test.mjs`.
+- **Root cause:** `customer-api.ts` distinguishes verified-org role refusals cleanly via the optional `organization` field without inventing an API error code, and `staff-surfaces.test.mjs` matches literal `href` templates on `dashboard/page.tsx`.
+- **Guardrail status:** Existing `customer-api.test.mjs`, `staff-surfaces.test.mjs`, and new `page-access.test.mjs` + `dashboard-navigation-model.test.mjs` tests lock all invariants.
+
 ### 2026-12-22 — Issue #193 (Infisical DEV settings and agent setup)
 - **Lane & model(s):** Standard — Codex, then Claude Opus.
 - **Friction / mistake observed:** API startup rejected hosted Observe credentials. A new Infisical variable would have stopped every branch that did not list it. The work started from the retired GitLab `develop`, 120 commits behind GitHub.

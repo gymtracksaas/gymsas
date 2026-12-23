@@ -1,11 +1,15 @@
 import { redirect } from "next/navigation";
 
 import type { CustomerApiRequester, CustomerApiResult, CustomerFailure } from "@/lib/api/customer-api";
-import { getMeContext, type MeContext, type MeContextOrganization } from "@/lib/api/me-context";
+import { getMeContext, type MeContext, type MeContextOrganization, type SelectedWorkspace } from "@/lib/api/me-context";
 import { SESSION_INVALIDATED_REAUTH_PATH } from "@/lib/api/workspace-bootstrap";
 
 type ContextReader = Pick<CustomerApiRequester, "getContext">;
-type SelectionFailure = { failure: CustomerFailure };
+type SelectionFailure = {
+  failure: CustomerFailure;
+  organization?: MeContextOrganization;
+  workspace?: Pick<SelectedWorkspace, "organizationCount" | "user" | "announcementSummary" | "accessFingerprint">;
+};
 
 function redirectUnauthenticated(code?: string): never {
   redirect(code === "SESSION_INVALIDATED" ? SESSION_INVALIDATED_REAUTH_PATH : "/login");
@@ -76,9 +80,19 @@ export async function selectedOwnerRead<T>(
   const result = await read(organization.toLowerCase());
   if (!result.ok) {
     if (result.failure === "unauthenticated") redirectUnauthenticated(result.code);
-    return { failure: result.failure };
+    return {
+      failure: result.failure,
+      ...(result.organization ? { organization: result.organization } : {}),
+      ...(result.workspace ? { workspace: result.workspace } : {}),
+    };
   }
-  if (result.organization.role !== "owner") return { failure: "forbidden" };
+  if (result.organization.role !== "owner") {
+    return {
+      failure: "forbidden",
+      organization: result.organization,
+      ...(result.workspace ? { workspace: result.workspace } : {}),
+    };
+  }
   return { organizationId: result.organization.id, organization: result.organization, result };
 }
 
@@ -96,7 +110,14 @@ export async function selectedOwnerContext(
   if (typeof organization !== "string") redirectToSelection(path, context.organizations);
   if (!UUID_PATTERN.test(organization)) return { failure: "forbidden" };
   const found = findOrganization(context.organizations, organization);
-  if (!found || found.role !== "owner") return { failure: "forbidden" };
+  if (!found) return { failure: "forbidden" };
+  if (found.role !== "owner") {
+    return {
+      failure: "forbidden",
+      organization: found,
+      workspace: { user: context.user, organizationCount: context.organizations.length },
+    };
+  }
   return {
     organizationId: found.id,
     organization: found,

@@ -181,10 +181,7 @@ export function validUuid(value: string | undefined): value is string {
  * `memberships.read` grant. Presentation only: the API re-resolves the grant
  * on every request.
  */
-export function canReadMemberships(organization: MeContextOrganization): boolean {
-  if (organization.role !== "custom") return true;
-  return customRoleHolds(organization, ["memberships.read"]);
-}
+export { canReadMemberships } from "../_lib/page-access.ts";
 
 /**
  * Whether the selected organization's context permits Membership creation.

@@ -20,6 +20,7 @@ const pageModules = new Set([
   new URL("../members/_components/member-state.tsx", import.meta.url).href,
   new URL("../staff/page.tsx", import.meta.url).href,
   new URL("../staff/_components/staff-state.tsx", import.meta.url).href,
+  new URL("../_components/workspace-refusal.tsx", import.meta.url).href,
 ]);
 const presentationModules = new Map([
   ["next/link", "export default ({ children }) => children"],
@@ -50,6 +51,7 @@ const presentationModules = new Map([
   ["../_components/live-filter-form", "export const LiveFilterForm = ({ children }) => children"],
   ["@/app/dashboard/_components/live-filter-form", "export const LiveFilterForm = ({ children }) => children"],
   ["../_components/workspace-shell", "export const WorkspaceShell = ({ children }) => children"],
+  ["./workspace-shell", "export const WorkspaceShell = ({ children }) => children"],
   ["../_components/dashboard-shell", "export const WorkspaceScopeClear = () => null"],
   ["../../_components/dashboard-shell", "export const WorkspaceScopeClear = () => null"],
   ["./ledger-shortcuts", "export const LedgerShortcuts = () => null"],
@@ -81,6 +83,7 @@ module.registerHooks({
     if (specifier === "next/navigation") return nextResolve("next/dist/client/components/redirect.js", context);
     if (specifier === "./_components/staff-state") return nextResolve("./_components/staff-state.tsx", context);
     if (specifier === "./_components/member-state") return nextResolve("./_components/member-state.tsx", context);
+    if (specifier === "../_components/workspace-refusal") return nextResolve("../_components/workspace-refusal.tsx", context);
     if (specifier === "@/lib/api/server-api") return nextResolve(new URL("server-api.ts", API_LIBRARY_PATH).href, context);
     if (specifier === "@/lib/api/customer-api") return { url: CUSTOMER_API_PATH, shortCircuit: true };
     if (specifier === "./auth.ts" && context.parentURL?.startsWith(API_LIBRARY_PATH)) {
@@ -251,7 +254,7 @@ const contextResponse = (organizations) => Response.json({
 });
 
 for (const [Page, route, listPath, denied, empty] of [
-  [MembersPage, "/dashboard/members", "/members", "You do not have access", "No members yet"],
+  [MembersPage, "/dashboard/members", "/members", "Your role does not include access to Members.", "No members yet"],
   [DeadlinesPage, "/dashboard/deadlines", "/membership-deadlines", "Accès refusé", "Aucune échéance"],
 ]) {
   test(`${route} renders from one projected list read with no context call`, async () => {
@@ -462,7 +465,7 @@ test("invalid filters and foreign organizations retain the existing page errors"
   assert.match(await renderPage(PaymentsPage, { organization: ORGANIZATION_ID, offset: "invalid" }), /Caisse indisponible/);
   assert.deepEqual(requestedPaths(), [], "an invalid query dispatches nothing");
   assert.match(await renderPage(PaymentsPage, { organization: id(99) }), /Accès refusé/);
-  assert.deepEqual(requestedPaths(), [ledgerPath]);
+  assert.deepEqual(requestedPaths(), [ledgerPath, "/v1/me/context"]);
 
   calls.length = 0;
   assert.match(await renderPage(StaffPage, { organization: ["invalid"] }), /Check the staff details/);

@@ -96,12 +96,7 @@ function activeStaff(organization: MeContextOrganization): boolean {
   return organization.status === "active" && organization.role !== "custom";
 }
 
-export function canViewDeadlines(organization: MeContextOrganization): boolean {
-  if (organization.role === "owner") return true;
-  if (organization.status !== "active") return false;
-  return organization.role === "manager" ||
-    customRoleHolds(organization, ["memberships.read", "members.read"]);
-}
+export { canViewDeadlines } from "../_lib/page-access.ts";
 
 export function canReadCashSummary(organization: MeContextOrganization): boolean {
   return organization.role === "owner" ||

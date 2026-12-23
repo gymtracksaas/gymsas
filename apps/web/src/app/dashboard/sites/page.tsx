@@ -9,6 +9,7 @@ import { SESSION_INVALIDATED_REAUTH_PATH } from "@/lib/api/workspace-bootstrap";
 import { DASHBOARD_EYEBROW } from "@/lib/ui/staff-shell";
 import { WorkspaceScopeClear } from "../_components/dashboard-shell";
 import { WorkspaceShell } from "../_components/workspace-shell";
+import { WorkspaceRefusal, resolveRefusedWorkspace } from "../_components/workspace-refusal";
 import { selectedOrganization } from "@/app/dashboard/_lib/selected-organization";
 import { sitesResponse } from "./contracts";
 import { SiteFormController, SiteFormTrigger, SiteLimitDialog } from "./site-dialogs";
@@ -37,6 +38,12 @@ export default async function SitesPage({ searchParams }: {
   if (!result.ok) {
     if (result.failure === "unauthenticated") {
       redirect(result.code === "SESSION_INVALIDATED" ? SESSION_INVALIDATED_REAUTH_PATH : "/login");
+    }
+    if (result.failure === "forbidden") {
+      const refused = await resolveRefusedWorkspace(requestedId, request, result);
+      if (refused) {
+        return <WorkspaceRefusal organization={refused.organization} workspace={refused.workspace} page="sites" title="Sites are unavailable" />;
+      }
     }
     return <SitesUnavailable denied={result.failure === "forbidden"} />;
   }

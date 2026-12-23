@@ -451,6 +451,7 @@ const WorkspaceFrame = memo(function WorkspaceFrame({ projection, children }: { 
           organizationId: projection.organizationId,
           role: projection.role,
           organizationCount: projection.organizationCount ?? 1,
+          allowedPages: projection.allowedPages,
         }),
         projection,
       )
@@ -511,6 +512,7 @@ function activeKeyFor(pathname: string): DashboardNavKey {
  */
 export function WorkspaceScope({
   accessFingerprint,
+  allowedPages,
   announcementSummary,
   children,
   customRoleName,
@@ -547,6 +549,7 @@ export function WorkspaceScope({
         showSwitchOrganization,
         announcementSummary: receivedAnnouncementSummary(announcementSummary, Date.now()),
         accessFingerprint,
+        allowedPages,
       },
       token,
     );
@@ -564,6 +567,7 @@ export function WorkspaceScope({
     showSwitchOrganization,
     announcementSummary,
     accessFingerprint,
+    allowedPages,
   ]);
 
   return (

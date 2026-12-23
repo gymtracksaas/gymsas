@@ -24,6 +24,7 @@ import { LiveFilterForm } from "../_components/live-filter-form";
 import { ListRowsSkeleton } from "../_components/loading-skeletons";
 import { Skeleton } from "@/components/ui/skeleton";
 import { WorkspaceShell } from "../_components/workspace-shell";
+import { WorkspaceRefusal, resolveRefusedWorkspace } from "../_components/workspace-refusal";
 import { selectedOrganization, selectedOwnerContext } from "@/app/dashboard/_lib/selected-organization";
 import { ledgerDateInputType, ledgerDateIssue, ledgerFilters, ledgerFiltersWithoutDates, ledgerHref, type LedgerDateIssue, type LedgerFilters, type LedgerPayment, type LedgerSearchParams } from "./contracts";
 import { LEDGER_PAGE_SIZE, openPaymentLedger, PAYMENTS_PATH, resolveLedgerCollector, type LedgerRowsResult } from "./data";
@@ -55,12 +56,26 @@ export default async function PaymentsPage({ searchParams }: PageParams) {
   const projected = ledgerStream ? await ledgerStream.workspace : null;
   if (projected && !projected.ok) {
     if (projected.failure === "unauthenticated") redirect("/login");
+    if (projected.failure === "forbidden") {
+      const refused = await resolveRefusedWorkspace(params.organization, request);
+      if (refused) {
+        return <WorkspaceRefusal organization={refused.organization} workspace={refused.workspace} page="payments" title="Accès refusé" lang="fr-MA" />;
+      }
+    }
     return <Unavailable denied={projected.failure === "forbidden"} />;
   }
   const selection = projected?.ok
     ? { organization: projected.data.organization, organizationId: projected.data.organization.id, workspace: projected.data }
     : await selectedOwnerContext(params.organization, PAYMENTS_PATH, request);
-  if ("failure" in selection) return <Unavailable denied={selection.failure === "forbidden"} />;
+  if ("failure" in selection) {
+    if (selection.failure === "forbidden") {
+      const refused = await resolveRefusedWorkspace(params.organization, request, selection);
+      if (refused) {
+        return <WorkspaceRefusal organization={refused.organization} workspace={refused.workspace} page="payments" title="Accès refusé" lang="fr-MA" />;
+      }
+    }
+    return <Unavailable denied={selection.failure === "forbidden"} />;
+  }
   const { organization, organizationId, workspace } = selection;
   const ledgerRequest = ledgerStream?.ledger ?? null;
   const selectedAuthUserId = filters.recordedByAuthUserId;
