@@ -12,6 +12,12 @@ Rolling ledger of recent non-trivial Gymtrack tasks used by the [workflow skill]
 
 ## Entries (newest first)
 
+### 2026-12-23 — PR feat/636-collapsed_sidebar_tooltips (`#636`, stacked on `#632`)
+- **Lane & model(s):** Grok Bot executor (`feat/636-collapsed_sidebar_tooltips`)
+- **Friction / mistake observed:** Radix Tooltip adds `aria-describedby` pointing at tooltip text that repeats the link name, which would announce each page twice; a source-text test also matched the unrelated organization `title`.
+- **Root cause:** Radix follows the APG description pattern, which duplicates names when the trigger is already named by the same text; assertions were not scoped to the element under test.
+- **Guardrail status:** One-off (tooltip content marked `aria-hidden` and `aria-describedby` removed from the trigger; browser check asserts no `aria-describedby`/`title`).
+
 ### 2026-12-22 — Issue #193 (Infisical DEV settings and agent setup)
 - **Lane & model(s):** Standard — Codex, then Claude Opus.
 - **Friction / mistake observed:** API startup rejected hosted Observe credentials. A new Infisical variable would have stopped every branch that did not list it. The work started from the retired GitLab `develop`, 120 commits behind GitHub.

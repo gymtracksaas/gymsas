@@ -1,7 +1,19 @@
 import Link, { useLinkStatus } from "next/link";
+import {
+  useLayoutEffect,
+  useRef,
+  type ReactElement,
+  type Ref,
+} from "react";
 import { PanelLeft, PanelLeftClose, X } from "lucide-react";
 
 import { Button } from "@/components/ui/button";
+import {
+  Tooltip,
+  TooltipContent,
+  TooltipProvider,
+  TooltipTrigger,
+} from "@/components/ui/tooltip";
 import { cn } from "@/lib/utils";
 import {
   DashboardNavIcon,
@@ -41,10 +53,12 @@ export function SidebarPanel({
   const workspaceLabel = roleLabel ? `${roleLabel} workspace` : "Staff workspace";
 
   return (
+    <TooltipProvider delayDuration={0} disableHoverableContent skipDelayDuration={0}>
     <div className="flex h-full min-h-0 flex-col gap-6">
       <div className={cn("flex items-center", collapsed ? "justify-center" : "gap-1")}>
         {collapsed ? null : <div className="mr-auto"><DashboardBrand /></div>}
         {onToggleCollapse ? (
+          <CollapsedName enabled={collapsed} label="Expand sidebar">
           <Button
             aria-expanded={!collapsed}
             aria-label={collapsed ? "Expand sidebar" : "Collapse sidebar"}
@@ -60,6 +74,7 @@ export function SidebarPanel({
               <PanelLeftClose aria-hidden="true" />
             )}
           </Button>
+          </CollapsedName>
         ) : null}
         {onClose ? (
           <Button
@@ -139,6 +154,7 @@ export function SidebarPanel({
         ))}
       </div>
     </div>
+    </TooltipProvider>
   );
 }
 
@@ -185,6 +201,7 @@ function SidebarLink({
   onNavigate?: () => void;
 }) {
   return (
+    <CollapsedName enabled={collapsed} label={item.label}>
     <Link
       aria-current={active ? "page" : undefined}
       className={cn(
@@ -198,7 +215,6 @@ function SidebarLink({
       href={item.href}
       onClick={onNavigate}
       prefetch={false}
-      title={collapsed ? item.label : undefined}
     >
       {active ? (
         <span
@@ -213,5 +229,40 @@ function SidebarLink({
       <span className={cn("truncate", collapsed && "sr-only")}>{item.label}</span>
       <LinkPendingIndicator />
     </Link>
+    </CollapsedName>
+  );
+}
+
+function CollapsedName({
+  children,
+  enabled,
+  label,
+}: {
+  children: ReactElement<{ ref?: Ref<HTMLElement> }>;
+  enabled: boolean;
+  label: string;
+}) {
+  const ref = useRef<HTMLElement | null>(null);
+  useLayoutEffect(() => {
+    const node = ref.current;
+    if (!enabled || !node) return;
+    const clear = () => {
+      if (node.hasAttribute("aria-describedby")) node.removeAttribute("aria-describedby");
+    };
+    clear();
+    const observer = new MutationObserver(clear);
+    observer.observe(node, { attributeFilter: ["aria-describedby"], attributes: true });
+    return () => observer.disconnect();
+  }, [enabled]);
+  if (!enabled) return children;
+  return (
+    <Tooltip>
+      <TooltipTrigger asChild ref={ref as Ref<HTMLButtonElement>}>
+        {children}
+      </TooltipTrigger>
+      <TooltipContent aria-hidden="true" side="right">
+        {label}
+      </TooltipContent>
+    </Tooltip>
   );
 }

@@ -85,6 +85,14 @@ const stubs = new Map([
        asChild ? children : createElement("button", { "data-size": size, "data-variant": variant, ...props }, children);`,
   ],
   [
+    "@/components/ui/tooltip",
+    `const Pass = ({ children }) => children;
+     export const TooltipProvider = Pass;
+     export const Tooltip = Pass;
+     export const TooltipTrigger = Pass;
+     export const TooltipContent = () => null;`,
+  ],
+  [
     "@/components/ui/sheet",
     `import { createElement } from ${JSON.stringify(REACT_URL)};
      export const SheetTrigger = ({ children, asChild }) => asChild ? children : createElement("button", null, children);`,
