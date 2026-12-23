@@ -12,7 +12,7 @@ For PROD releases, use [production/rollout.md](production/rollout.md).
   (`main`), owning SOPS-encrypted values, `variables.json`, and target
   definitions ([workflow guide](https://github.com/trackgym101/-gymsas-config/blob/main/docs/WORKFLOW.md),
   [environment guide](https://github.com/trackgym101/-gymsas-config/blob/main/docs/ENVIRONMENTS.md)).
-- **CI and deployment** GitHub Actions validates PRs and both branches. Vercel builds DEV from develop. The [production job](ci-cd.md) requires explicit enablement on main. GitHub Actions owns config-only
+- **CI and deployment** GitHub Actions validates PRs and both branches. Vercel builds DEV from develop. A merge into `main` starts the [automated release](production/rollout.md#automated-release). GitHub Actions owns config-only
   DEV sync gated by `CONFIG_DEV_DELIVERY_ENABLED=true`.
 - **SQL migrations:** The guarded manual premerge DEV procedure in
   [database-migrations.md](database-migrations.md) remains authoritative.
@@ -25,7 +25,7 @@ For PROD releases, use [production/rollout.md](production/rollout.md).
 | Web/API or SQL | App MR into `develop` | GitHub Actions (`validation-gate`) + exact-SHA review; local acceptance by agent, hosted verification by owner |
 | DEV config/vars | `pnpm config:edit dev web\|api` → config `main` | Config-only DEV sync when enabled; does not migrate SQL or prove app deployment |
 | PROD config/vars | `pnpm config:edit prod web\|api` → config `main` | Config change only; PROD app deployment stays owner-controlled |
-| PROD release | Reviewed `develop` → `main` | Follow [production/rollout.md](production/rollout.md) and [standing authorization](../AGENTS.md#standing-authorization) |
+| PROD release | Reviewed `develop` → `main` | The merge deploys PROD. Follow the [automated release](production/rollout.md#automated-release) and [standing authorization](../AGENTS.md#standing-authorization) |
 
 `DATABASE_URL` is API-only runtime config (`gymtrack_runtime`).
 `MIGRATION_DATABASE_URL`, SOPS keys, and provider tokens stay out of runtime

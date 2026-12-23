@@ -47,7 +47,7 @@ Require `validation-gate` on develop and `release-gate` on main. A pull request 
 same head commit as the last push to develop, and GitHub matches a required check by name only. That push has
 already reported `validation-gate` without browser tests, so on main this name proves nothing. The release
 workflow still reports it, so that main accepts merges until its rule names `release-gate`. The `production`
-job needs `release-gate` whatever the rule says.
+job needs `release-gate` whatever the rule says. [How to check it](production/main-release-gate.md) before a release.
 
 ### Browser tests
 
@@ -79,15 +79,11 @@ migrations and the risks found in the changed files. It never merges.
   the job shows a link and the text, a person opens it once, and later runs update it.
 - GitHub holds the checks of a pull request opened by Actions until a person selects **Approve workflows to run**.
 - While it is open, every push to develop also runs the full release gate.
+- Merging it deploys production. Follow the [automated release](production/rollout.md#automated-release).
 
 Build and receipt artifacts are named by workflow run ID and overwritten on rerun, while receipts bind the
 exact source SHA and run ID. You can rerun all jobs, failed jobs or one job; rerun `receipts` after
 rerunning a browser shard.
-
-Production stays off until the production environment is restricted to main,
-all secrets listed under the production job are populated, and legacy production triggers are disabled.
-Set repository variable `PRODUCTION_ENABLED=true` last. Only a validated main push can start the
-[automated release](production/rollout.md#automated-release). Disabling the variable stops future releases only.
 
 ## Vercel Git deployments
 
@@ -101,8 +97,8 @@ After rollout, verify that a new feature revision creates no failing web or API
 Vercel deployment check and that both projects deploy the resulting merged
 `develop` SHA. The policy is versioned configuration, not proof of hosted behavior.
 To restore the prior branch policy, revert the configuration change on both
-projects through a reviewed MR; retain `main` Git suppression and the manual
-paired PROD staging procedure. See [Vercel Git configuration](https://vercel.com/docs/project-configuration/git-configuration).
+projects through a reviewed MR; retain `main` Git suppression, because only the
+[automated release](production/rollout.md#automated-release) may deploy `main`. See [Vercel Git configuration](https://vercel.com/docs/project-configuration/git-configuration).
 
 ## Full GitHub validation
 
@@ -122,17 +118,17 @@ develop and cannot substitute for the pull request check.
 Record reviewer, commit, evidence and any explicit owner exception in the PR.
 A merge exception grants no production deployment or database authority.
 
-## Production enablement checklist (Phase 4.6 readiness)
+## One-time production setup
 
-Keep repository variable `PRODUCTION_ENABLED` unset until every item below is verified.
-Contributors need only `gh` and GitHub Actions evidence.
+Set these up once. Read their live values before each release, and change them only with the owner's authorization. The steps of a routine release are in the [automated release](production/rollout.md#automated-release).
 
-| Prerequisite | Verification |
-|---|---|
-| Protected `main` branch rules | Required `release-gate`; production environment restricted to `main` |
-| Vercel controls | `autoAssignCustomDomains` OFF and no competing deploy hooks on web and API projects ([rollout](production/rollout.md)) |
-| Legacy production triggers | No legacy production workflows, hooks or deploy triggers remain enabled |
-| Repository variable | `PRODUCTION_ENABLED=true` set **last** after secrets exist |
+| Setting | Expected | Where to look |
+|---|---|---|
+| `production` environment | Accepts only `main` and holds the secrets below | GitHub **Settings → Environments** |
+| `main` branch rules | Require `release-gate` and one review. If the rule names another check, follow the [gate policy](production/main-release-gate.md#1-policy-and-the-github-rule) and report it | GitHub **Settings → Rules** |
+| Vercel projects | Automatic production domains are OFF and there are no deploy hooks, for web and API | The [readiness check](production/rollout.md#readiness-check) tests both |
+| Other triggers | Nothing else deploys `main`: `git.deploymentEnabled` in both `vercel.json` files turns it off | [Vercel Git deployments](#vercel-git-deployments) |
+| `PRODUCTION_ENABLED` | `true`. Set it last when you set up a new repository. Turning it off stops future releases, not a running one | `gh variable get PRODUCTION_ENABLED` |
 
 ### GitHub `production` environment secrets
 

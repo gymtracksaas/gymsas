@@ -19,6 +19,7 @@ Rolling ledger of recent non-trivial Gymtrack tasks used by the [workflow skill]
 - **Guardrail:** Shipped: the readiness check runs the strict schema check first, and CI restores a dump and checks it. After any database upgrade, run the readiness check.
 - **Second finding:** CI selected 5 of 25 migration runner tests by name, so 20 failure tests never ran while the job stayed green. The filter is gone, and a test rejects a new one. Read the skipped counts before trusting a green job.
 - **Third finding:** The first pipeline needed 17 secrets, a private repository and a test gym before one release had ever run. The owner cut it to 6 steps and 7 secrets. Ship the shortest safe path first and add protection when real customer data needs it.
+- **Fourth finding:** After v1.8.0 the guides still described two release procedures with opposite tag timing, and one said production automation was off. The rollout runbook now has one entry point. When a procedure changes, search every guide for the old one in the same pull request.
 
 ### 2026-12-23 — Issue #641, PR #686 (Caisse date shortcuts)
 - **Lane & source:** Standard, solo implementation from `develop` `af62d630`, implementation commit `754e50ae`.
