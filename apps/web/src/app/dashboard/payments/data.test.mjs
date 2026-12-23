@@ -36,6 +36,7 @@ const presentationModules = new Map([
   ["@/components/ui/label", "export const Label = ({ children }) => children"],
   ["@/components/ui/button", "export const Button = ({ children }) => children"],
   ["@/components/ui/card", "export const Card = ({ children }) => children"],
+  ["@/components/unsaved-changes", "export const WorkspaceLink = ({ children }) => children"],
   ["../deadlines/checkout-workspace", "export const CheckoutWorkspace = ({ children }) => children"],
   ["../deadlines/checkout-triggers", "export const CodeButton = () => null"],
   ["./checkout-workspace", "export const CheckoutWorkspace = ({ children }) => children"],

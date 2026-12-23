@@ -1,4 +1,7 @@
 import Link, { useLinkStatus } from "next/link";
+import { useRouter } from "next/navigation";
+import { useSurroundingUnsavedChanges } from "@/components/unsaved-changes";
+import { isSamePageNavigation } from "@/lib/unsaved-changes";
 import { LogOut, PanelLeft, PanelLeftClose, X } from "lucide-react";
 
 import { Button } from "@/components/ui/button";
@@ -43,6 +46,7 @@ export function SidebarPanel({
   onNavigate?: () => void;
   onToggleCollapse?: () => void;
 }) {
+  const unsaved = useSurroundingUnsavedChanges();
   const initials = signedInEmail ? signedInEmail.slice(0, 2).toUpperCase() : "GT";
   const workspaceLabel = roleLabel ? `${roleLabel} workspace` : "Staff workspace";
 
@@ -198,7 +202,7 @@ export function SidebarPanel({
               onNavigate={onNavigate}
             />
           ))}
-          <form action="/logout" method="POST">
+          <form action="/logout" method="POST" onSubmit={() => unsaved?.bypass()}>
             <Button variant="unstyled"
               className={cn(
                 "flex min-h-11 w-full items-center gap-3 rounded-[10px] px-3 text-sm font-medium text-muted-foreground transition-colors hover:bg-muted/50 hover:text-foreground lg:min-h-10",
@@ -259,6 +263,8 @@ function SidebarLink({
   item: DashboardNavItem;
   onNavigate?: () => void;
 }) {
+  const guard = useSurroundingUnsavedChanges();
+  const router = useRouter();
   return (
     <Link
       aria-current={active ? "page" : undefined}
@@ -271,8 +277,19 @@ function SidebarLink({
         collapsed && "justify-center px-0",
       )}
       href={item.href}
-      onClick={onNavigate}
       prefetch={false}
+      onClick={(event) => {
+        if (event.button === 0 && !event.metaKey && !event.ctrlKey && !event.shiftKey && !event.altKey) {
+          onNavigate?.();
+        }
+      }}
+      onNavigate={(event) => {
+        onNavigate?.();
+        if (guard && !isSamePageNavigation(item.href, window.location.href) && guard.isChanged()) {
+          event.preventDefault();
+          guard.run(() => router.push(item.href));
+        }
+      }}
       title={collapsed ? item.label : undefined}
     >
       {active ? (

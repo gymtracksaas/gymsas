@@ -2,15 +2,15 @@
 
 import { Button } from "@/components/ui/button";
 import { NativeSelect } from "@/components/ui/select";
-import Link from "next/link";
+import { WorkspaceLink as Link } from "@/components/unsaved-changes";
 import { useActionState, useCallback, useEffect, useEffectEvent, useRef, useState } from "react";
 import type { CreateStaffAction, CreateStaffState } from "../actions";
 import { loadStaffRoleOptions } from "../role-options";
 import type { StaffRolePage } from "../../roles/contracts";
 import { SECONDARY_ACTION_CLASS } from "@/components/actions";
+import { DiscardChangesDialog, useSurroundingUnsavedChanges, useUnsavedChanges } from "@/components/unsaved-changes";
 import { StaffCreatedDialog, type CreatedStaffSummary } from "./staff-created-dialog";
 import { StaffResultMessage } from "./staff-result-message";
-import { DiscardChangesDialog, useUnsavedChanges } from "@/components/unsaved-changes";
 import { useInvalidatingAction, useViewData } from "@/lib/view-data/view-data-context";
 
 const initial: CreateStaffState = { message: null };
@@ -49,7 +49,9 @@ export function CreateStaffForm({
   const requested = useRef(false);
   const request = useRef<AbortController | null>(null);
   const formRef = useRef<HTMLFormElement>(null);
-  const guard = useUnsavedChanges();
+  const surrounding = useSurroundingUnsavedChanges();
+  const own = useUnsavedChanges();
+  const guard = surrounding ?? own;
   const { track, saved } = guard;
   const attachForm = useCallback((form: HTMLFormElement | null) => {
     formRef.current = form;
@@ -82,10 +84,6 @@ export function CreateStaffForm({
       setRoleOptions({ status: "failed", denied: error instanceof Error && error.message === "denied" });
     });
   }
-  const created = Boolean(state.created);
-  useEffect(() => {
-    if (created) saved();
-  }, [state, created, saved]);
   const [roleId, setRoleId] = useState("");
   const [selectedSites, setSelectedSites] = useState<string[]>([]);
   const [popup, setPopup] = useState<CreatedStaffSummary | null>(null);
@@ -131,13 +129,23 @@ export function CreateStaffForm({
       if (state.customRoleId !== undefined) restoreSelection();
       return;
     }
+    saved();
     showCreated(state.created);
     if (requested.current) refreshRoles();
-  }, [state]);
+  }, [state, saved]);
 
   const closePopup = () => {
     setPopup(null);
     requestAnimationFrame(() => nameRef.current?.focus());
+  };
+  const clearForm = () => {
+    const form = formRef.current;
+    form?.reset();
+    for (const field of form?.querySelectorAll<HTMLInputElement>('input[name="displayName"], input[name="email"]') ?? []) {
+      field.value = "";
+    }
+    setRoleId("");
+    setSelectedSites([]);
   };
   const name = state.displayName ?? "";
   const email = state.email ?? "";
@@ -147,12 +155,6 @@ export function CreateStaffForm({
   const conflict = existing && preset && (existing.permissions.length !== preset.permissionKeys.length ||
     preset.permissionKeys.some(key => !existing.permissions.includes(key)));
   const unavailable = permissions?.some(item => !item?.grantable || !item.activated || !item.implemented);
-
-  const clearForm = () => {
-    for (const field of formRef.current?.querySelectorAll<HTMLInputElement>('[name="displayName"], [name="email"]') ?? []) field.value = "";
-    setRoleId("");
-    setSelectedSites([]);
-  };
 
   const ensureRoles = () => {
     if (!requested.current) loadRoles();
@@ -259,7 +261,7 @@ export function CreateStaffForm({
         open
       />
     ) : null}
-    <DiscardChangesDialog guard={guard} />
+    {surrounding ? null : <DiscardChangesDialog guard={own} />}
     </>
   );
 }

@@ -12,17 +12,18 @@ Rolling ledger of recent non-trivial Gymtrack tasks used by the [workflow skill]
 
 ## Entries (newest first)
 
-### 2026-12-23 — Issue #193 (Infisical first, local env otherwise)
-- **Lane & model(s):** Standard — Claude Opus, solo.
-- **Friction / mistake observed:** After the first Infisical change, `pnpm dev:api` and `pnpm dev:web` refused machines that still used local env files, and several guides still named `.env.dev` as the only source.
-- **Root cause:** The launcher treated Infisical as mandatory, and the first docs pass updated setup pages without searching every env mention.
-- **Guardrail status:** Tests cover machines with Infisical, local files or neither, and run real `git pull` and `git push` with a broken check script.
+### 2026-12-23 — Issue #628 (warn before leaving full-page forms with unsaved entries)
+- **Lane & model(s):** Standard — Grok Bot executor.
+- **Friction / mistake observed:** `announcements/editor.tsx` inputs had no `name` attributes and its radio buttons had no distinct `value` attributes, which would have made `enteredValues()` ignore every field. Also, `loading-boundaries.test.mjs` matches `<Link...prefetch={false}>` statically up to the first `>`, so placing arrow-function props before `prefetch={false}` tripped the static check.
+- **Root cause:** Controlled React forms do not require `name`/`value` for their own state, whereas the shared DOM-level `enteredValues()` comparison relies on named controls.
+- **Guardrail proposal:** None (one-off). Documented named-control and distinct radio/checkbox `value` requirements in `docs/UI-UX.md` and covered Annonces, Register & collect cash, and Create staff account in desktop + mobile E2E journeys.
 
 ### 2026-12-23 — Issue #623 (Clear staff creation and access-change feedback)
 - **Lane & model(s):** Standard — Grok Bot
 - **Friction / mistake observed:** A refused creation kept the typed name and email but reset the controlled role and site choices to the first option, which the old neutral message hid. A browser fixture rendered nothing until `process` was defined by a side-effect module imported before React.
 - **Root cause:** React 19 resets the form after an action, and controlled fields whose state does not change are not re-synced. Imports run before inline statements in the same module.
 - **Guardrail proposal:** None (one-off). The refused-creation browser test now asserts the role and sites stay selected.
+
 ### 2026-12-23 — Issue #622 (Fixed plan currency & return to plans list after creation)
 - **Lane & model(s):** Fast — Grok Bot
 - **Observed friction:** None
@@ -58,6 +59,12 @@ Rolling ledger of recent non-trivial Gymtrack tasks used by the [workflow skill]
 - **Friction / mistake observed:** None. Grepping all `getByText(*Date)` assertions across E2E specs before finishing caught three additional ISO-date assertions on Membership details in `membership-journey.spec.ts` beyond the four specs named in the issue.
 - **Root cause:** Membership details switched from ISO `YYYY-MM-DD` to `DD/MM/YYYY` to unify date formatting with its payment periods list.
 - **Guardrail proposal:** None (one-off).
+
+### 2026-12-23 — Issue #193 (Infisical first, local env otherwise)
+- **Lane & model(s):** Standard — Claude Opus, solo.
+- **Friction / mistake observed:** After the first Infisical change, `pnpm dev:api` and `pnpm dev:web` refused machines that still used local env files, and several guides still named `.env.dev` as the only source.
+- **Root cause:** The launcher treated Infisical as mandatory, and the first docs pass updated setup pages without searching every env mention.
+- **Guardrail status:** Tests cover machines with Infisical, local files or neither, and run real `git pull` and `git push` with a broken check script.
 
 ### 2026-12-22 — Issue #193 (Infisical DEV settings and agent setup)
 - **Lane & model(s):** Standard — Codex, then Claude Opus.
@@ -118,9 +125,3 @@ Rolling ledger of recent non-trivial Gymtrack tasks used by the [workflow skill]
 - ARM64 publication failed after image verification.
 - GHCR reported unknown blob. Retrying the failed job published the manifest.
 - Guardrail proposal: None (one-off).
-
-### 2026-12-19 — MR !335 / #214 → #227 (`e980762c`, `20261219090000_dashboard_cash_projection.sql`)
-- **Lane & model(s):** `Delusional Perf` — multi-model
-- **Friction / mistake observed:** 3 bare `current_setting('gymtrack.auth_user_id', true)` calls slipped into the new `dashboard_cash_*` `FOR SELECT` RLS policies even after `20261217140000` fixed InitPlan across older tables.
-- **Root cause:** The RLS InitPlan rule existed only as prose in docs/skills with no automated diff check on new SQL migrations.
-- **Guardrail status:** **Approved & shipped in MR !340 (`#226`)** — added `sqlMigrationGuardViolations` in [check-diff-standards.mjs](../../scripts/dev/check-diff-standards.mjs); opened forward-only follow-up `#227`.
