@@ -63,7 +63,14 @@ The Platform Admin organization detail offers **Créer un compte propriétaire**
 ## Visual and interaction rules
 
 - The login form announces “Signing in…” while submitting credentials and
-  “Opening workspace…” during navigation. On password sign-in, the dashboard
+  “Opening workspace…” during navigation. After the first-time password change
+  on `/start`, the browser clears the form and deadline copy, announces
+  “Password changed. Opening your workspace…” while signing in with the new
+  password against the API’s `sessionValidAfter` cutoff (retrying at most once
+  when the first token falls in the cutoff second), and enters first-site setup
+  or the Dashboard via the same post-sign-in handoff; if automatic sign-in
+  fails or the cutoff is absent, it announces “Password changed. Sign in with
+  your new password.” with a link to `/login`. On password sign-in, the dashboard
   shows a loading shell while the browser checks for a pending staff invitation.
   On the normal streamed single-organization path, the login or bare dashboard
   overview supplies the workspace and permitted sections, or a route, without a

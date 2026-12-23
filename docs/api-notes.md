@@ -772,8 +772,10 @@ The Caisse stream sends `application/x-ndjson` with `private, no-store, no-trans
   ledger view, the payment summary and the dashboard overview wait in the heavy
   read lane, which admits two at a time per API instance. Writes keep their own policy (statement
   timeout 10 seconds, lock timeout 3 seconds); the pool size is unchanged.
-- **`POST /v1/me/password-change/resume`** takes `{}` and returns
-  `201 { changed: true }`. Verifies the provider receipt for the principal,
+- **`POST /v1/me/password-change`** and **`POST /v1/me/password-change/resume`** return
+  `201 { changed: true, sessionValidAfter: <unix_seconds> }` where `sessionValidAfter`
+  is the persisted `invalid_before` cutoff second (`Math.floor(invalidBefore / 1000)`)
+  returned from the same `UPDATE ... RETURNING` statement (zero extra SQL). `resume` takes `{}` and Verifies the provider receipt for the principal,
   matches generation/operation/mutation against the Owner or staff anchor, and
   atomically completes the gate, sets the cutoff, clears the marker, and audits
   without issuing a second provider password write.

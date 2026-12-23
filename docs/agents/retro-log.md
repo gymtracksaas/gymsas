@@ -12,6 +12,12 @@ Rolling ledger of recent non-trivial Gymtrack tasks used by the [workflow skill]
 
 ## Entries (newest first)
 
+### 2026-12-23 — Issue #617 (Open workspace automatically after first-time password change)
+- **Lane & model(s):** Standard — Grok Bot.
+- **Observed friction:** Initial `read` with a 1000-line limit truncated two >1000-line API integration tests during bulk edits, caught immediately by `oxlint`; structural tests (`staff-surfaces.test.mjs` and `gym-31-architecture.test.mjs`) also pinned raw `login-form.tsx` post-sign-in expressions before extraction to `post-sign-in.ts`.
+- **Root cause:** Large integration test files exceeded single-window read limits; existing source-scan tests asserted inline implementation rather than the shared post-sign-in helper.
+- **Guardrail proposal:** None (one-off).
+
 ### 2026-12-22 — Issue #193 (Infisical DEV settings and agent setup)
 - **Lane & model(s):** Standard — Codex, then Claude Opus.
 - **Friction / mistake observed:** API startup rejected hosted Observe credentials. A new Infisical variable would have stopped every branch that did not list it. The work started from the retired GitLab `develop`, 120 commits behind GitHub.

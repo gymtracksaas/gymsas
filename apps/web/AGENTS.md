@@ -1,6 +1,6 @@
 <!-- BEGIN:nextjs-agent-rules -->
 
-# This is NOT the Next.js you know
+## This is NOT the Next.js you know
 
 This version has breaking changes — APIs, conventions, and file structure may all differ from your training data. Read the relevant guide in `node_modules/next/dist/docs/` (resolved from this file's directory; in monorepos the `next` package may not be visible from the repo root) before writing any code. Heed deprecation notices.
 
@@ -59,3 +59,11 @@ The web unit tests are `*.test.mjs` using Node's test runner and type stripping;
 For changed user-visible UI or critical journeys, run an integrated browser pass checking direct navigation and refresh, desktop and mobile layout, keyboard/focus behavior, Owner/Manager/Custom-role (`RBAC_CUSTOM_ROLE_ACTIONS`)/site states, stale responses and denied/error paths. Record whether evidence came from unit checks, disposable browser runs or shared DEV; none establishes hosted acceptance. The owner controls provider deployment and hosted endpoint checks by default. Agents may execute reviewed PROD steps only under [standing authorization](../../AGENTS.md#standing-authorization) for an explicitly authorized production release. Hosted DEV and preview checks stay with the owner. Report what remains unverified and follow the [task workflow](../../docs/agents/workflow.md) for CI/review.
 
 For module boundaries, new patterns or a performance task, use [architecture and design](../../docs/agents/architecture.md); record the actual constraint before adding abstractions or scaling infrastructure.
+
+<!-- BEGIN:nextjs-agent-upgrade -->
+
+## Next.js upgrade reminders
+
+Upgrade reminders emitted by this project's installed Next.js CLI during `next dev` or `next build` are part of the `experimental.agentUpgrade` workflow. Follow these reminders' instructions while respecting user instructions declining upgrades.
+
+<!-- END:nextjs-agent-upgrade -->

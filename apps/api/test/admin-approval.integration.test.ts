@@ -797,10 +797,11 @@ describe('the approval provisioning flow against real PostgreSQL', () => {
       const { user, mutationId, operationId, organizationId } = await pendingOwner(status);
       const writes = provider.passwordUpdates.length;
       expect(await onboarding().getStatus(user)).toMatchObject({ canChangePassword: false, nextStep: 'reconcile_password_change' });
-      await expect(onboarding().resumePasswordChange(user)).resolves.toEqual({ changed: true });
+      const resumed = await onboarding().resumePasswordChange(user);
       expect(provider.passwordUpdates).toHaveLength(writes);
       expect(provider.signOuts).toEqual([]);
       const [gate] = await harness.admin`SELECT state, invalid_before, completed_at, mutation_id FROM private.credential_gates WHERE auth_user_id = ${user.id}`;
+      expect(resumed).toEqual({ changed: true, sessionValidAfter: Math.floor(gate.invalid_before.getTime() / 1000) });
       expect(gate).toMatchObject({ state: 'completed', mutation_id: null });
       expect(gate.invalid_before).toEqual(gate.completed_at);
       const events = await harness.admin`SELECT metadata FROM private.audit_events WHERE resource_id = ${user.id} AND event_type = 'credential.change_completed'`;
@@ -829,7 +830,7 @@ describe('the approval provisioning flow against real PostgreSQL', () => {
     expect(await harness.admin`SELECT id FROM private.audit_events WHERE resource_id = ${user.id} AND event_type = 'credential.change_completed'`).toHaveLength(0);
     const update = provider.passwordUpdates.at(-1)!;
     provider.credentialGenerationOutcome = { kind: 'found', generation: update.generation, operationId: update.operationId, mutationId: update.mutationId };
-    await expect(onboarding().resumePasswordChange(user)).resolves.toEqual({ changed: true });
+    await expect(onboarding().resumePasswordChange(user)).resolves.toEqual({ changed: true, sessionValidAfter: expect.any(Number) });
     expect(provider.passwordUpdates).toHaveLength(2);
   });
 
