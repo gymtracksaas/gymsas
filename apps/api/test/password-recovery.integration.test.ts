@@ -113,6 +113,7 @@ describe('password recovery against real PostgreSQL', () => {
   let runtime: ReturnType<typeof postgres>;
   let apps: INestApplication[];
   let services: PasswordRecoveryService[];
+  let deliverSpies: { mock: { results: { value?: unknown }[] } }[] = [];
   let provider: ReturnType<typeof createFakeProvider>;
 
   const emails = {
@@ -182,9 +183,7 @@ describe('password recovery against real PostgreSQL', () => {
 
   const delivered = () =>
     Promise.all(
-      services.flatMap((service) =>
-        vi.mocked(service.deliver).mock.results.map((result) => result.value),
-      ),
+      deliverSpies.flatMap((spy) => spy.mock.results.map((result) => result.value)),
     );
 
   async function mailedSecret(email: string): Promise<string> {
@@ -243,16 +242,20 @@ describe('password recovery against real PostgreSQL', () => {
     const disabled = provider.accounts.get(emails.disabled);
     if (disabled) disabled.bannedUntil = '2999-01-01T00:00:00Z';
     vi.stubGlobal('fetch', provider.handle);
-    for (const service of services) vi.spyOn(service, 'deliver');
+    deliverSpies = services.map((service) => vi.spyOn(service, 'deliver'));
     await harness.admin`DELETE FROM private.demo_request_rate_limits`;
   });
 
   it('gives every account the same answer and mails only the allowed ones', async () => {
-    const answers = [];
+    const answers: { body: unknown; headers: Record<string, string | undefined> }[] = [];
     for (const email of Object.values(emails)) {
       await harness.admin`DELETE FROM private.demo_request_rate_limits`;
       const response = await ask(email).expect(202);
-      answers.push({ body: response.body, headers: { ...response.headers, date: undefined } });
+      const headers: Record<string, string | undefined> = {
+        ...response.headers,
+        date: undefined,
+      };
+      answers.push({ body: response.body, headers });
       await delivered();
     }
     for (const answer of answers) expect(answer).toEqual(answers[0]);
