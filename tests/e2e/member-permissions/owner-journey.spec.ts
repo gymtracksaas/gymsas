@@ -159,8 +159,8 @@ test('legacy Owner completes plan, member and membership creation with rollout d
     const validity = page.locator('dl > div').filter({ has: page.getByText('Current status', { exact: true }) }).locator('dd');
     await expect(validity.getByText('Active', { exact: true }), 'current validity is active within the chosen dates').toBeVisible();
     await expect(validity, 'validity explains the organization timezone and inclusive end date').toContainText('Africa/Casablanca. The end date is included.');
-    await expect(page.getByText(startDate, { exact: true }), 'detail shows the chosen start date').toBeVisible();
-    await expect(page.getByText(endDate, { exact: true }), 'detail shows the chosen end date').toBeVisible();
+    await expect(page.getByText(startDate.split('-').reverse().join('/'), { exact: true }), 'detail shows the chosen start date').toBeVisible();
+    await expect(page.getByText(endDate.split('-').reverse().join('/'), { exact: true }), 'detail shows the chosen end date').toBeVisible();
     await expect(page.getByText('Recorded status: Active.', { exact: true }), 'detail shows the recorded status').toBeVisible();
     await page.reload();
     await expect(page.getByRole('heading', { name: 'Membership details', exact: true }), 'membership detail persists across reload').toBeVisible();

@@ -841,6 +841,7 @@ defaultActionsTest("cashier preset provisions two staff with one restricted role
   await expect(page.getByRole("button", { name: "Create staff account" })).toBeDisabled();
   await page.getByLabel("Site A", {exact:true}).check();
   await page.getByRole("button", {name:"Cancel",exact:true}).click();
+  await page.getByRole("alertdialog", {name:"Discard your changes?",exact:true}).getByRole("button", {name:"Discard changes",exact:true}).click();
   expect(roles()).toEqual([]);
   const own = { authorization: `Bearer ${auth.tokenFor(owner)}`, "x-organization-id": organization };
   const create = (email: string, siteIds = [siteA]) => request.post(`${LOCAL_API_URL}/staff`, {
@@ -871,9 +872,7 @@ defaultActionsTest("cashier preset provisions two staff with one restricted role
   await page.getByLabel("New password",{exact:true}).fill(replacement);
   await page.getByLabel("Confirm new password").fill(replacement);
   await page.getByRole("button",{name:"Change password"}).click();
-  await expect(page.getByText("Password changed. Sign in again with your new password.")).toBeVisible();
-  const [gate] = harness.queryRows(`SELECT floor(extract(epoch FROM invalid_before)) AS cutoff FROM private.credential_gates WHERE auth_user_id='${identity.userId}'`);
-  await expect.poll(() => Math.floor(Date.now()/1000)).toBeGreaterThan(Number(gate?.cutoff));
+  await expect(page).toHaveURL(/\/dashboard/, { timeout: 30_000 });
   const headers = {authorization:`Bearer ${auth.tokenFor(identity)}`, "x-organization-id": organization};
   const post = (path:string, data:Record<string,unknown>) => request.post(LOCAL_API_URL+path,{headers:{...headers,"idempotency-key":randomUUID()},data});
   expect((await post("/staff",{email,displayName:"Denied",rolePreset:"cashier",siteIds:[siteB]})).status()).toBe(403);

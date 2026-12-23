@@ -30,6 +30,7 @@ describe('cash summary without payment history', () => {
     expect(summary.week).toEqual(zero);
     expect(summary.month).toEqual(zero);
     expect(summary.sites).toEqual([]);
+    expect(summary.collectors).toEqual([]);
     expect(summary.assistants).toEqual([]);
   });
 });

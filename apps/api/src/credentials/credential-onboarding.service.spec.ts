@@ -73,7 +73,7 @@ function serializedDatabase(
                 (state.gate.state === 'change_required' && state.gate.mutationStatus === 'auth_updated');
               const applies = mayClaim && mayRecord && eligibleCompletion;
               if (applies) state.gate = { ...state.gate, ...values };
-              const rows = applies ? [{ generation: state.gate.generation, authUserId: state.gate.authUserId }] : [];
+              const rows = applies ? [{ generation: state.gate.generation, authUserId: state.gate.authUserId, invalidBefore: state.gate.invalidBefore }] : [];
               return Object.assign(Promise.resolve(undefined), { returning: async () => rows });
             },
           }),
@@ -126,13 +126,35 @@ describe('CredentialOnboardingService provider mutation ownership', () => {
       { record: vi.fn(async () => {}) } as never,
     );
 
-    await expect(service.changePassword(
+    const staffResult = await service.changePassword(
       { id: STAFF_ID, issuedAt: 1_800_000_000, credentialGeneration: 2 },
       'access-token',
       { newPassword: 'Staff-new-pass-48!' },
-    )).resolves.toEqual({ changed: true });
+    );
+    expect(staffResult).toEqual({
+      changed: true,
+      sessionValidAfter: Math.floor(state.gate.invalidBefore.getTime() / 1000),
+    });
     expect(authAdmin.setInitialCredential).toHaveBeenCalledTimes(1);
     expect(state.gate.state).toBe('completed');
+  });
+
+  it('refuses a first password change from a session opened without a password', async () => {
+    const state = { gate: gate() };
+    const read = vi.fn(async () => ({ ...state.gate }));
+    const authAdmin = { setInitialCredential: vi.fn(), findCredentialGeneration: vi.fn() };
+    const service = new CredentialOnboardingService(
+      serializedDatabase(state) as never,
+      { read } as never,
+      authAdmin as never,
+      { record: vi.fn() } as never,
+    );
+    const recovered: AuthenticatedUser = { ...owner(), withoutPasswordSignIn: true };
+
+    await expectCode(service.changePassword(recovered, 'access-token', { newPassword: 'Recovered-new-pass-48!' }), 'PASSWORD_SIGN_IN_REQUIRED');
+    await expectCode(service.resumePasswordChange(recovered), 'PASSWORD_SIGN_IN_REQUIRED');
+    expect(read).not.toHaveBeenCalled();
+    expect(authAdmin.setInitialCredential).not.toHaveBeenCalled();
   });
 
   it('serializes overlapping changes and does not let a losing Auth write overwrite the winner', async () => {
@@ -180,7 +202,11 @@ describe('CredentialOnboardingService provider mutation ownership', () => {
     expect(adminTx.execute).not.toHaveBeenCalled();
 
     authResult.resolve({ kind: 'updated' });
-    await expect(first).resolves.toEqual({ changed: true });
+    const firstResult = await first;
+    expect(firstResult).toEqual({
+      changed: true,
+      sessionValidAfter: Math.floor(state.gate.invalidBefore.getTime() / 1000),
+    });
     expect(authAdmin.setInitialCredential).toHaveBeenCalledTimes(1);
     expect(state.gate.state).toBe('completed');
     expect(state.gate.mutationId).toBeNull();
@@ -325,7 +351,11 @@ describe('minimal credential onboarding status', () => {
       { read: async () => ({ ...state.gate }) } as never,
       authAdmin as never, { record: vi.fn(async () => {}) } as never,
     );
-    await expect(service.resumePasswordChange(owner())).resolves.toEqual({ changed: true });
+    const resumed = await service.resumePasswordChange(owner());
+    expect(resumed).toEqual({
+      changed: true,
+      sessionValidAfter: Math.floor(state.gate.invalidBefore.getTime() / 1000),
+    });
     expect(state.gate.state).toBe('completed');
     expect(authAdmin.setInitialCredential).not.toHaveBeenCalled();
     expect(authAdmin.signOutGlobal).not.toHaveBeenCalled();

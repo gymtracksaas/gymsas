@@ -10,7 +10,7 @@ export const DialogClose = Primitive.Close;
 export const DialogTitle = Primitive.Title;
 export const DialogDescription = Primitive.Description;
 
-export function DialogContent({ className, size = "default", ...props }: ComponentProps<typeof Primitive.Content> & {
+export function DialogContent({ className, size = "default", onEscapeKeyDown, ...props }: ComponentProps<typeof Primitive.Content> & {
   size?: "default" | "wide";
 }) {
   return (
@@ -23,6 +23,13 @@ export function DialogContent({ className, size = "default", ...props }: Compone
           size === "wide" ? "sm:max-w-3xl" : "sm:max-w-lg",
           className,
         )}
+        onEscapeKeyDown={(event) => {
+          if (document.querySelector('[role="combobox"][aria-expanded="true"]')) {
+            event.preventDefault();
+            return;
+          }
+          onEscapeKeyDown?.(event);
+        }}
         {...props}
       />
     </Primitive.Portal>

@@ -180,9 +180,10 @@ describe('Admin staff credential reissue through restricted PostgreSQL (GYM-83)'
   }
 
   it('completes a real staff gate anchored only by staff_operation_id', async () => {
-    await expect(onboarding().changePassword({ id: staffUser, credentialGeneration: 1 }, 'synthetic', { newPassword: 'Staff-Changed-48!' })).resolves.toEqual({ changed: true });
-    const [gate] = await admin`SELECT state, operation_id, staff_operation_id FROM private.credential_gates WHERE auth_user_id = ${staffUser}`;
-    expect(gate).toEqual({ state: 'completed', operation_id: null, staff_operation_id: operationId });
+    const changed = await onboarding().changePassword({ id: staffUser, credentialGeneration: 1 }, 'synthetic', { newPassword: 'Staff-Changed-48!' });
+    const [gate] = await admin`SELECT state, operation_id, staff_operation_id, invalid_before FROM private.credential_gates WHERE auth_user_id = ${staffUser}`;
+    expect(changed).toEqual({ changed: true, sessionValidAfter: Math.floor(gate.invalid_before.getTime() / 1000) });
+    expect(gate).toMatchObject({ state: 'completed', operation_id: null, staff_operation_id: operationId });
   });
 
   it('resumes staff completion after an audit rollback using its staff receipt', async () => {
@@ -190,7 +191,7 @@ describe('Admin staff credential reissue through restricted PostgreSQL (GYM-83)'
     const user = { id: staffUser, credentialGeneration: 1 };
     await expect(onboarding(interrupted).changePassword(user, 'synthetic', { newPassword: 'Staff-Changed-48!' })).rejects.toThrow('synthetic staff audit interruption');
     receiptMode = 'dynamic';
-    await expect(onboarding().resumePasswordChange(user)).resolves.toEqual({ changed: true });
+    await expect(onboarding().resumePasswordChange(user)).resolves.toEqual({ changed: true, sessionValidAfter: expect.any(Number) });
   });
 
   it('denies an expired staff gate before provider or recovery work', async () => {
