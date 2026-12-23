@@ -62,8 +62,23 @@ workflows call it:
 
 The daily run never tests main: started from main, by the schedule or by hand, it takes the latest develop
 commit. To test a branch before merge, run `gh workflow run daily-browser-tests.yml --ref <branch>` or the
-affected journey locally. GitHub reads the schedule only from the default branch, and it can start a
-scheduled run hours late.
+affected journey locally. GitHub reads the schedule only from the default branch, `main`, and it can start a
+scheduled run hours late. To start a full daily run on time from elsewhere, run
+`gh workflow run daily-browser-tests.yml --ref develop -f daily=true`. It reports failures and prepares the
+release like the scheduled run.
+
+### Release pull request
+
+[Release pull request](../.github/workflows/release-pr.yml) prepares `develop` → `main` with
+[release-pr.mjs](../scripts/delivery/release-pr.mjs): the next version, the merged pull requests, the waiting
+migrations and the risks found in the changed files. It never merges.
+
+- A passing daily run opens it, and so does **Run workflow** on that page. Every push to develop updates an open one.
+- Only the text between its two `release` markers is replaced. Notes outside them stay.
+- Opening needs the repository setting **Allow GitHub Actions to create and approve pull requests**. Without it,
+  the job shows a link and the text, a person opens it once, and later runs update it.
+- GitHub holds the checks of a pull request opened by Actions until a person selects **Approve workflows to run**.
+- While it is open, every push to develop also runs the full release gate.
 
 Build and receipt artifacts are named by workflow run ID and overwritten on rerun, while receipts bind the
 exact source SHA and run ID. You can rerun all jobs, failed jobs or one job; rerun `receipts` after

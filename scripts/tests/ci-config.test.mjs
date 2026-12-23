@@ -42,7 +42,10 @@ const release = yaml('../../.github/workflows/release.yml');
 const previousApp = yaml('../../.github/workflows/previous-app.yml');
 const browser = yaml('../../.github/workflows/browser-tests.yml');
 const daily = yaml('../../.github/workflows/daily-browser-tests.yml');
-const workflows = { ci, validation, release, 'previous-app': previousApp, 'browser-tests': browser, 'daily-browser-tests': daily };
+const releasePull = yaml('../../.github/workflows/release-pr.yml');
+const workflows = {
+  ci, validation, release, 'previous-app': previousApp, 'browser-tests': browser, 'daily-browser-tests': daily, 'release-pr': releasePull,
+};
 const triggersOf = (workflow) => workflow.on ?? workflow.true;
 
 function runStep(script, { env = {}, commands = {} } = {}) {
@@ -189,7 +192,7 @@ test('the daily run tests develop and reports a failure in one issue', () => {
   const report = daily.jobs['report-failure'];
   assert.deepEqual(report.needs, ['source', 'browser-tests']);
   assert.deepEqual(report.permissions, { issues: 'write' });
-  assert.match(report.if, /!cancelled\(\) && github\.event_name == 'schedule' && needs\.browser-tests\.result != 'success'/);
+  assert.match(report.if, /!cancelled\(\) && \(github\.event_name == 'schedule' \|\| inputs\.daily\) && needs\.browser-tests\.result != 'success'/);
   const [step] = report.steps;
   const reportWith = (issues) => runStep(step.run, {
     env: { TITLE: step.env.TITLE, SOURCE_SHA: 'a'.repeat(40), RUN_URL: 'https://example.test/run', ISSUES: JSON.stringify(issues) },
@@ -202,6 +205,19 @@ test('the daily run tests develop and reports a failure in one issue', () => {
   assert.equal(updated.status, 0);
   assert.match(updated.calls, /^issue comment 7 --body /);
   assert.equal(updated.calls.trim().split('\n').length, 1);
+});
+
+test('the release pull request opens only after passing daily tests or by hand, and cannot merge or start production', () => {
+  const prepare = daily.jobs['prepare-release'];
+  assert.equal(prepare.needs, 'browser-tests');
+  assert.equal(prepare.if, "${{ github.event_name == 'schedule' || inputs.daily }}");
+  assert.deepEqual(prepare.with, { create: true });
+  assert.deepEqual(triggersOf(releasePull).push, { branches: ['develop'] });
+  const job = releasePull.jobs['pull-request'];
+  assert.deepEqual(job.permissions, { contents: 'read', 'pull-requests': 'write' });
+  assert.equal(job.environment, undefined);
+  assert.doesNotMatch(JSON.stringify(releasePull), /secrets\./);
+  assert.equal(job.steps.at(-1).env.CREATE, "${{ inputs.create || github.event_name == 'workflow_dispatch' }}");
 });
 
 test('workflow artifacts are rerun-safe within one workflow run', () => {

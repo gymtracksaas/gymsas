@@ -12,6 +12,12 @@ Rolling ledger of recent non-trivial Gymtrack tasks used by the [workflow skill]
 
 ## Entries (newest first)
 
+### 2026-12-23 — Issue #663 (complete the release pipeline)
+- **Lane & model(s):** Standard — Claude Opus, solo; PRs #693 to #700.
+- **Friction / mistake observed:** The strict schema check refused both hosted databases after their PostgreSQL upgrade, and nothing noticed for hours. A rebuilt schema prints some rules in another form. The release would have stopped at its first migration step.
+- **Root cause:** The upgrade was verified with app checks and row counts, not with the check that migrations depend on.
+- **Guardrail:** Shipped: the readiness check runs the strict schema check first, and CI restores a dump and checks it. After any database upgrade, run the readiness check.
+
 ### 2026-12-23 — Issue #641, PR #686 (Caisse date shortcuts)
 - **Lane & source:** Standard, solo implementation from `develop` `af62d630`, implementation commit `754e50ae`.
 - **Observed friction:** The Windows smart runner rejected its absolute test-reporter path; the disposable browser journey lacked PostgreSQL 17 and a running Docker engine.
@@ -119,9 +125,3 @@ Rolling ledger of recent non-trivial Gymtrack tasks used by the [workflow skill]
 - Removed external automation and moved the release guard to GitHub.
 - Verified both release ref checks and isolated browser deadlines locally.
 - Keep deployment evidence separate from passing validation.
-
-### 2026-12-21 — GitHub Actions migration (base 41c710d8)
-- Standard lane, Codex. No application request changes.
-- ARM64 publication failed after image verification.
-- GHCR reported unknown blob. Retrying the failed job published the manifest.
-- Guardrail proposal: None (one-off).
