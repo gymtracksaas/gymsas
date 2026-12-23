@@ -14,7 +14,7 @@ Postgres.js). Keep new domain features in Nest modules, not separate services.
 | Domain operation | Permission-aware services; pure rules (`apps/api/src/payments/calendar.ts`) |
 | Database unit of work | Identity transaction, live scope, locking (`apps/api/src/database/database.service.ts`, `customer-scope.ts`) |
 | Durable integrity | Versioned SQL (`supabase/migrations/`), grants, constraints, RLS, idempotency |
-| Environment & release | Encrypted config repo (`trackgym101/-gymsas-config`), [delivery](../delivery.md), [rollout](../production/rollout.md) |
+| Environment & release | Local DEV: [Infisical or local env files](../../AGENTS.md#env-variables). Hosted: encrypted config repo (`trackgym101/-gymsas-config`), [delivery](../delivery.md), [rollout](../production/rollout.md) |
 
 The API never imports web code; browser code never imports database or server
 transports. Avoid sibling-controller calls and `forwardRef` cycles.

@@ -16,7 +16,7 @@ description: Select and run the right local Gymtrack checks before pushing so CI
    - **Regressions:** Run [`pnpm qa:prove`](../../../tests/e2e/README.md#prove-an-application-regression) with one test, the expected assertion, and base vs head revisions.
 5. **Protect host resources, CI minutes & know local vs hosted scope:**
    - Never run full local suites (`pnpm check`, `pnpm check:api`, `pnpm check:web`) or the full 4-shard Playwright suite locally just because implementation finished—keep full suites in CI unless diagnosing a wider failure. On simple docs/copy changes, run applicable smart and link checks and recommend going straight to CI.
-   - If a local prerequisite (PostgreSQL 17, Playwright, `.env.dev`) is missing on a teammate's machine, fall back to the checks that can run, report any skipped required check explicitly as `Not run locally — missing <prereq>`, and include a 1-line setup heads-up (never fake a pass).
+   - If a local prerequisite (PostgreSQL 17, Playwright, or a DEV key from [Infisical or `.env.dev`](../../../AGENTS.md#env-variables)) is missing on a teammate's machine, fall back to the checks that can run, report any skipped required check explicitly as `Not run locally — missing <prereq>`, and include a 1-line setup heads-up (never fake a pass).
    - Draft pull requests also trigger GitHub Actions. Complete focused checks before pushing.
    - GitHub Actions validates every pull request and push to `develop` and `main` on standard `ubuntu-24.04` runners. Browser tests run only for `main` and once a day on `develop`, so a UI or session change needs its local browser journey before merge.
 

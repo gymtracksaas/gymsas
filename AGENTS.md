@@ -10,6 +10,15 @@ Gymtrack helps Moroccan gym operators manage organizations, sites, members, plan
 
 Use the local Factory skill when installed, and use the shared repo skills below for Gymtrack workflows.
 
+## Env variables
+
+1. **Use Infisical when this machine has it.** `pnpm env:check` shows which source the apps use. `pnpm dev:api` and `pnpm dev:web` choose by themselves.
+2. **Otherwise stay on the local env files already here.** A missing Infisical setup is normal, not a blocker. Do not stop, ask for credentials or tell the user to migrate.
+3. **For any other DEV key, run `pnpm env:run NAME <command>`.** It works on both kinds of machine. If the key is missing, skip only that step and continue.
+4. **Never print, commit, upload, overwrite or delete an env file or value.** The check on `git pull` and `git push` only reports; it never blocks or changes anything.
+
+`.env.prod` is separate and never comes from Infisical. Setup and messages: [README](README.md#develop-locally). Permissions: [standing authorization](#standing-authorization).
+
 ## Shared repo skills
 
 Shared skills live only in `.agents/skills/` (auto-discovered by most agents; routed here and via `CLAUDE.md`). Before side effects, confirm the authorized worktree, scope and target, preserve unrelated edits, and get explicit authority before expanding scope or taking irreversible actions outside [standing authorization](#standing-authorization).
@@ -38,7 +47,7 @@ For tasks that request Grafana, Sentry, or Supabase diagnostics—or investigate
 
 1. **MCP server** (`grafana`, `sentry`, or read-only `supabase` MCP tools) if connected in the current session.
 2. **Local CLI** (`gcx --context gymtrack` for Grafana; authenticated `sentry-mcp` for Sentry; authenticated `supabase` CLI for read-only DB inspection).
-3. **Local env fallback** (`node --env-file=.env.dev` or `.env.prod`, or [keys from Infisical](README.md#use-a-key-the-apps-do-not-load), using `GRAFANA_TOKEN`, `SENTRY_API_TOKEN`, or `SUPABASE_ACCESS_TOKEN` with `read_only: true` for read-only API calls—never source or print credentials, never use CI-only `SENTRY_AUTH_TOKEN` for Sentry queries, and never use `MIGRATION_DATABASE_URL` for routine read-only debugging).
+3. **Key fallback** ([`pnpm env:run NAME <command>`](README.md#use-a-key-the-apps-do-not-load) for DEV keys, `node --env-file=.env.prod` for PROD, using `GRAFANA_TOKEN`, `SENTRY_API_TOKEN`, or `SUPABASE_ACCESS_TOKEN` with `read_only: true` for read-only API calls—never source or print credentials, never use CI-only `SENTRY_AUTH_TOKEN` for Sentry queries, and never use `MIGRATION_DATABASE_URL` for routine read-only debugging).
 4. **Graceful fallback:** If none of these are configured or accessible on the machine (e.g. a teammate without MCP/CLI/tokens), state clearly that live telemetry/DB diagnostics are unavailable (`BLOCKED` for live checks only) and continue all independent code, test, or local reproduction work.
 
 Routine code work never needs Grafana, Sentry, or hosted Supabase diagnostics. Read-only investigations may run autonomously once access is verified; mutating changes (dashboards, alerts, issue triage, projects, DSNs, or database changes) need explicit authorization—and schema/SQL migrations always follow [safe-migration](.agents/skills/safe-migration/SKILL.md), never MCP shortcuts.
@@ -75,8 +84,9 @@ Run from the repository root with the Node and pnpm versions declared in `packag
 | Disposable local k6 API load testing | `pnpm perf:load` ([options](docs/agents/testing.md#api-load-testing)) |
 | Disposable local browser journeys | `pnpm qa:journeys` |
 | Base-vs-head browser regression proof | `pnpm qa:prove` with the [required arguments](tests/e2e/README.md#prove-an-application-regression) |
-| Prepare an [agent's own machine](README.md#run-from-an-agents-own-machine) (needs Infisical machine credentials) | `pnpm agent:setup` |
-| Local API / web dev servers ([Infisical setup](README.md#develop-locally), `pnpm env:check`) | `pnpm dev:api` / `pnpm dev:web` |
+| Prepare an [agent's own machine](README.md#run-from-an-agents-own-machine) (Infisical optional) | `pnpm agent:setup` |
+| Local API / web dev servers ([Infisical or local env](#env-variables)) | `pnpm dev:api` / `pnpm dev:web` |
+| Show the DEV env source / run a command with a named DEV key | `pnpm env:check` / `pnpm env:run NAME <command>` |
 | Diagnose local prerequisites (offline) | `pnpm run doctor` |
 | Full app or repo pipelines (CI or justified diagnosis) | `pnpm check:api` / `pnpm check:web` / `pnpm check` |
 | Delivery and script tests | `pnpm test:delivery` |
@@ -110,7 +120,7 @@ Use the [smart runner](docs/agents/testing.md#changed-test-runner-and-focused-ch
 
 ## Standing authorization
 
-- **Team environments (`.env.dev` and `.env.prod`):** Agents operate as team members using local `.env.dev` and `.env.prod` as data via Node env-file support (`node --env-file=...`) without repeated prompts—never source, print, log, or commit credentials or env values. On DEV (`.env.dev`), agents may inspect real data, operate and verify the app, and check telemetry autonomously. On PROD (`.env.prod`), agents may run read-only real-data, health, and telemetry checks autonomously (`read_only: true` for SQL); state-changing PROD writes, migrations, rollouts, or provider mutations require explicit owner authorization naming the target or SHA. If `.env.dev` is missing, [inject the key from Infisical](README.md#use-a-key-the-apps-do-not-load). If `.env.prod` is missing or Infisical is unavailable, fall back cleanly to local checks with a 1-line heads-up.
+- **Team environments (DEV and PROD):** Agents operate as team members using DEV keys from [Infisical or local env files](#env-variables), and `.env.prod` as data via Node env-file support (`node --env-file=...`), without repeated prompts—never source, print, log, or commit credentials or env values. On DEV, agents may inspect real data, operate and verify the app, and check telemetry autonomously. On PROD (`.env.prod`), agents may run read-only real-data, health, and telemetry checks autonomously (`read_only: true` for SQL); state-changing PROD writes, migrations, rollouts, or provider mutations require explicit owner authorization naming the target or SHA. If a DEV key or `.env.prod` is missing, fall back cleanly to local checks with a 1-line heads-up.
 - Agents may apply task-required migrations to the designated DEV database without asking again after verifying the target and completing the [migration procedure](docs/database-migrations.md#author-and-apply), including interactive `APPLY DEV` confirmation. This does not cover shared DEV resets, provider configuration, merges or deployments.
 - **Owner-authorized autonomous PROD rollouts:** Each production release needs explicit owner authorization naming the MR, `develop` SHA or `main` SHA. With it, act as an authorized operator and run the [production rollout runbook](docs/production/rollout.md) end-to-end without repeated prompts: read the PROD env file as data only, satisfy every hard gate in the runbook, record the release only in the GitHub Release description, and stop immediately on any failure, state mismatch or candidate change.
 - Continue reversible implementation, focused checks and authorized local acceptance without repeated confirmation. Stop only when a missing product decision, uncertain target, conflicting migration ownership or missing authority prevents safe progress.

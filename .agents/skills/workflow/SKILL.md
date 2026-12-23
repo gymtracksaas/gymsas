@@ -34,14 +34,14 @@ Follow this exact lookup order:
 - Mark any unrun required check explicitly (`Not run locally — missing <prereq>`) and include a 1-line heads-up:
   > *"Heads up: `<tool/env>` is not configured on this machine, so I used `<fallback>` instead. Optional setup: `<command or doc link>`."*
 
-## 3. Team environments (`.env.dev` and `.env.prod`)
+## 3. Team environments (DEV and PROD)
 
-Agents operate as team members using local `.env.dev` and `.env.prod` **as data** (`node --env-file=.env.dev` or `.env.prod`)—never source, print, log, paste into chat/GitHub, or commit secret values:
+Follow [Env variables](../../../AGENTS.md#env-variables): use Infisical for DEV when this machine has it, otherwise the local env files already here. Use both **as data**—never source, print, log, paste into chat/GitHub, or commit secret values:
 
-- **DEV (`.env.dev`):** Autonomous for inspecting real DEV data, operating and verifying the DEV app, checking Grafana/Sentry/Supabase health, and applying task-required migrations via [safe-migration](../safe-migration/SKILL.md).
+- **DEV (`pnpm env:run NAME <command>`):** Autonomous for inspecting real DEV data, operating and verifying the DEV app, checking Grafana/Sentry/Supabase health, and applying task-required migrations via [safe-migration](../safe-migration/SKILL.md).
 - **PROD (`.env.prod`):** Autonomous for read-only real-data inspection, health checks, and telemetry diagnostics (`read_only: true` for SQL). Any state-changing PROD write, migration, rollout, or provider mutation requires explicit owner authorization naming the target or SHA, and then runs end-to-end using `.env.prod` as data.
-- **Missing `.env.dev`:** [Inject the DEV key from Infisical](../../../README.md#use-a-key-the-apps-do-not-load). The apps never need `.env.dev`.
-- **No env file and no Infisical access:** Fall back cleanly to local disposable DB/tests and post the 1-line teammate heads-up.
+- **No Infisical:** Normal. Stay on the local env files, without an error or a request to migrate.
+- **Neither Infisical nor env files:** Fall back cleanly to local disposable DB/tests and post the 1-line teammate heads-up.
 
 ## 4. The 7-stage operating loop
 

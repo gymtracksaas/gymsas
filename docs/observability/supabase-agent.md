@@ -14,8 +14,8 @@ Use the first available path on the machine:
    If the session exposes `supabase` MCP tools (`list_projects`, `get_advisors`, `execute_sql`, `query_logs`, `list_tables`, `list_migrations`, `list_extensions`, etc.), use them directly. The local MCP server enforces PostgreSQL read-only transactions (`ERROR 25006` on any write attempt).
 2. **Local Supabase CLI (`supabase`):**
    If `supabase` CLI is installed and authenticated (`supabase projects list`), use read-only inspection commands (`supabase inspect db outliers`, `blocking`, `seq-scans`, `index-usage`, `unused-indexes`, `bloat`, `vacuum-stats`, `table-sizes`) only after verifying the exact linked project ref. Check `supabase --version` and `--help` first because CLI v2 and v3 flags differ.
-3. **Local `.env.dev` / `.env.prod` API fallback (machines without MCP or CLI):**
-   When neither MCP nor CLI is configured on the machine, check whether gitignored `.env.dev` (or `.env.prod`) defines `SUPABASE_ACCESS_TOKEN` (`sbp_...`) and query the Supabase Management API (`https://api.supabase.com/v1`) via `node --env-file=.env.dev` (never source the file or print tokens).
+3. **`SUPABASE_ACCESS_TOKEN` API fallback (machines without MCP or CLI):**
+   When neither MCP nor CLI is configured on the machine, query the Supabase Management API (`https://api.supabase.com/v1`) with `SUPABASE_ACCESS_TOKEN` (`sbp_...`). [`pnpm env:run`](../../README.md#use-a-key-the-apps-do-not-load) takes it from Infisical or `.env.dev`; with only `.env.prod`, use `node --env-file=.env.prod` instead (never source the file or print tokens).
    - **Always pass `"read_only": true`** on `POST /v1/projects/<ref>/database/query` so PostgreSQL rejects any accidental write at the transaction boundary.
    - **Do not use `MIGRATION_DATABASE_URL` (`postgres`)** for routine read-only debugging unless explicitly authorized; it carries DDL/write privileges.
 4. **Graceful fallback when no Supabase access exists:**
@@ -69,14 +69,14 @@ ORDER BY elapsed DESC
 LIMIT 20;
 ```
 
-### Via Node `--env-file` Management API fallback (no MCP/CLI)
+### Via the Management API fallback (no MCP/CLI)
 
-Never source `.env.dev` into a shell or print `SUPABASE_ACCESS_TOKEN`. Always include `"read_only": true`:
+Never source an env file into a shell or print `SUPABASE_ACCESS_TOKEN`. Always include `"read_only": true`:
 
 ```bash
-node --env-file=.env.dev --input-type=module -e '
+pnpm env:run SUPABASE_ACCESS_TOKEN node --input-type=module -e '
 const token = process.env.SUPABASE_ACCESS_TOKEN;
-if (!token) { console.error("SUPABASE_ACCESS_TOKEN missing in .env.dev"); process.exit(2); }
+if (!token) { console.error("SUPABASE_ACCESS_TOKEN missing"); process.exit(2); }
 const ref = "hlycqcypnlycidpgkkyb"; // DEV; use jxjdgoleefgdqlfpjsji for PROD
 const base = "https://api.supabase.com/v1";
 const headers = { Authorization: `Bearer ${token}`, "Content-Type": "application/json" };

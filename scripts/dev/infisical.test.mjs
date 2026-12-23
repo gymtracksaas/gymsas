@@ -1,6 +1,11 @@
 import assert from 'node:assert/strict';
+import { spawnSync } from 'node:child_process';
+import { chmodSync, cpSync, mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { delimiter, dirname, join } from 'node:path';
 import { test } from 'node:test';
-import { cliEnv, runtimeEnv } from './infisical.mjs';
+import { fileURLToPath, pathToFileURL } from 'node:url';
+import { cliEnv, connect, describeMachine, load, pickKeys, runtimeEnv } from './infisical.mjs';
 import targets from '../../docs/environments.json' with { type: 'json' };
 const { dev } = targets;
 
@@ -80,4 +85,133 @@ test('an existing token or personal login skips machine sign-in and a refused on
     assert.throws(() => cliEnv(machine, () => result),
       (error) => /sign-in failed/.test(error.message) && !error.message.includes('machine-secret'));
   }
+});
+
+const repository = fileURLToPath(new URL('../../', import.meta.url));
+const dotenv = (values) => Object.entries(values).map(([key, value]) => `${key}='${value}'\n`).join('');
+
+function machine(context, files = {}) {
+  const directory = mkdtempSync(join(tmpdir(), 'gymtrack-env-'));
+  context.after(() => rmSync(directory, { recursive: true, force: true }));
+  for (const [file, text] of Object.entries(files)) {
+    mkdirSync(dirname(join(directory, file)), { recursive: true });
+    writeFileSync(join(directory, file), text);
+  }
+  return { directory, base: pathToFileURL(`${directory}/`) };
+}
+
+test('a machine without Infisical starts on its own env files and never calls the CLI', (context) => {
+  const warn = context.mock.method(console, 'warn', () => {});
+  const run = () => assert.fail('unexpected CLI call');
+  const parent = { PATH: '/bin', INFISICAL_UNIVERSAL_AUTH_CLIENT_SECRET: 'private-marker' };
+  const shared = machine(context, { '.env.dev': dotenv({ ...api, ...web, MIGRATION_DATABASE_URL: 'private-marker' }) });
+  assert.deepEqual(load('api', parent, connect(parent, run), { ...shared, run }).env, { PATH: '/bin', ...api });
+  assert.deepEqual(load('web', parent, connect(parent, run), { ...shared, run }).env, { PATH: '/bin', ...web });
+  const own = machine(context, { 'apps/api/.env': dotenv({ DATABASE_URL: 'postgresql://localhost/mine', PORT: '3001' }) });
+  assert.deepEqual(load('api', { ...parent, PORT: '4001' }, connect(parent, run), { ...own, run }).env,
+    { DATABASE_URL: 'postgresql://localhost/mine', PORT: '4001', PATH: '/bin' });
+  assert.doesNotMatch(JSON.stringify(warn.mock.calls.map((call) => call.arguments)), /private-marker/);
+});
+
+test('Infisical wins when it works and any failure falls back to the local file', (context) => {
+  const warn = context.mock.method(console, 'warn', () => {});
+  context.mock.method(console, 'log', () => {});
+  const parent = { INFISICAL_PROJECT_ID: 'project', INFISICAL_TOKEN: 'given' };
+  const both = machine(context, { 'apps/web/.env.local': 'NEXT_PUBLIC_API_URL=local' });
+  const answer = (result) => load('web', parent, connect(parent), { ...both, run: () => result });
+  const working = answer({ status: 0, stdout: JSON.stringify(rows(web)) });
+  assert.equal(working.source, 'Infisical');
+  assert.deepEqual(working.env, web);
+  assert.match(warn.mock.calls.at(-1).arguments[0], /Infisical values win/);
+  for (const result of [{ status: 1, stdout: '' }, { status: null, stdout: null }, { status: 0, stdout: '{}' }, { status: 0, stdout: '[]' }]) {
+    const fallback = answer(result);
+    assert.equal(fallback.source, 'apps/web/.env.local');
+    assert.deepEqual(fallback.env, {});
+  }
+  const empty = machine(context);
+  assert.throws(() => load('web', {}, connect({}), empty), /not set up on this machine.*No local env file.*README/);
+});
+
+test('a key is found by name in Infisical, then in .env.dev, and a missing one is named without values', (context) => {
+  const files = machine(context, { '.env.dev': dotenv({ GRAFANA_TOKEN: 'local', SENTRY_API_TOKEN: 'local', VERCEL_TOKEN: 'private-marker' }) });
+  const secret = (secretKey, secretValue) => ({ secretKey, secretValue });
+  const access = { session: { INFISICAL_PROJECT_ID: 'project' } };
+  const run = () => ({ status: 0, stdout: JSON.stringify([secret('GRAFANA_TOKEN', 'cloud'), secret('PORT', '1'), secret('PORT', '2')]) });
+  assert.deepEqual(pickKeys(['GRAFANA_TOKEN', 'SENTRY_API_TOKEN'], {}, access, { ...files, run }), { GRAFANA_TOKEN: 'cloud', SENTRY_API_TOKEN: 'local' });
+  assert.deepEqual(pickKeys(['GRAFANA_TOKEN'], {}, connect({}), files), { GRAFANA_TOKEN: 'local' });
+  assert.deepEqual(pickKeys(['GRAFANA_TOKEN'], { GRAFANA_TOKEN: 'given' }, access, { ...files, run: () => assert.fail('unexpected CLI call') }), { GRAFANA_TOKEN: 'given' });
+  assert.throws(() => pickKeys(['PORT'], {}, access, { ...files, run }), /PORT has different values/);
+  assert.throws(() => pickKeys(['MISSING_KEY'], {}, connect({}), files),
+    (error) => /MISSING_KEY/.test(error.message) && !error.message.includes('private-marker'));
+});
+
+test('the machine check separates Infisical, local files and nothing', (context) => {
+  const bin = machine(context, { infisical: '' });
+  const local = machine(context, { '.env.dev': '' });
+  const empty = machine(context);
+  const ready = { INFISICAL_PROJECT_ID: 'project', PATH: ['/missing', bin.directory].join(delimiter) };
+  assert.match(describeMachine(ready, local.base), /^using Infisical/);
+  assert.match(describeMachine({ ...ready, PATH: '/missing' }, local.base), /^using your local env files/);
+  assert.match(describeMachine({}, local.base), /^using your local env files/);
+  assert.match(describeMachine({}, empty.base), /^not set up/);
+});
+
+test('pull and push report new names, never start the CLI, never block and leave env files alone', { skip: process.platform === 'win32' }, (context) => {
+  const { directory } = machine(context, { 'remote/.keep': '', 'bin/infisical': '#!/bin/sh\ntouch "$CALLED"\nexit 1\n', '.gitconfig': '[user]\nname=t\nemail=t@example.org\n' });
+  chmodSync(join(directory, 'bin/infisical'), 0o755);
+  symlinkSync(process.execPath, join(directory, 'bin/node'));
+  const called = join(directory, 'called');
+  const env = { HOME: directory, PATH: `${join(directory, 'bin')}${delimiter}/usr/bin${delimiter}/bin`, GIT_CONFIG_NOSYSTEM: '1', INFISICAL_PROJECT_ID: 'project', CALLED: called };
+  const run = (cwd, command, ...args) => {
+    const result = spawnSync(command, args, { cwd, env, encoding: 'utf8' });
+    assert.equal(result.status, 0, result.stderr);
+    return result.stdout + result.stderr;
+  };
+  const [remote, author, teammate] = ['remote', 'author', 'teammate'].map((name) => join(directory, name));
+  run(remote, 'git', 'init', '-q', '--bare', '-b', 'develop');
+  run(directory, 'git', 'clone', '-q', remote, author);
+  run(author, 'git', 'switch', '-q', '-c', 'develop');
+  for (const file of ['.githooks', 'scripts/dev/infisical.mjs', 'scripts/dev/install-hooks.mjs', 'docs/environments.json', 'apps/api/.env.example', 'apps/web/.env.example']) {
+    cpSync(join(repository, file), join(author, file), { recursive: true });
+  }
+  writeFileSync(join(author, '.gitignore'), '.env.dev\n');
+  const commit = () => { run(author, 'git', 'add', '-A'); run(author, 'git', 'commit', '-qm', 'change'); };
+  commit();
+  run(author, 'git', 'push', '-q', 'origin', 'develop');
+  run(directory, 'git', 'clone', '-q', remote, teammate);
+  for (const clone of [author, teammate]) run(clone, 'node', 'scripts/dev/install-hooks.mjs');
+  assert.equal(run(author, 'git', 'config', 'core.hooksPath').trim(), '.githooks');
+  writeFileSync(join(teammate, '.env.dev'), 'NEXT_PUBLIC_NEW_FLAG=private-marker\n');
+
+  writeFileSync(join(author, 'apps/web/.env.example'), `${readFileSync(join(author, 'apps/web/.env.example'), 'utf8')}\nNEXT_PUBLIC_NEW_FLAG=\n`);
+  commit();
+  assert.match(run(author, 'git', 'push', 'origin', 'develop'), /using Infisical[\s\S]*new for apps\/web: NEXT_PUBLIC_NEW_FLAG/);
+  delete env.INFISICAL_PROJECT_ID;
+  const pulled = run(teammate, 'git', 'pull', 'origin', 'develop');
+  assert.match(pulled, /using your local env files[\s\S]*new for apps\/web: NEXT_PUBLIC_NEW_FLAG/);
+  assert.doesNotMatch(pulled, /private-marker/);
+  assert.equal(readFileSync(join(teammate, '.env.dev'), 'utf8'), 'NEXT_PUBLIC_NEW_FLAG=private-marker\n');
+
+  writeFileSync(join(author, 'scripts/dev/infisical.mjs'), 'broken(');
+  commit();
+  run(author, 'git', 'push', '-q', 'origin', 'develop');
+  run(teammate, 'git', 'pull', '-q', 'origin', 'develop');
+  assert.throws(() => readFileSync(called), { code: 'ENOENT' });
+});
+
+test('hook installation keeps an existing hook setup and skips CI', { skip: process.platform === 'win32' }, (context) => {
+  const installer = join(repository, 'scripts/dev/install-hooks.mjs');
+  const install = (files, extra = {}, setup = []) => {
+    const { directory } = machine(context, files);
+    const env = { HOME: directory, PATH: process.env.PATH, GIT_CONFIG_NOSYSTEM: '1', ...extra };
+    const git = (...args) => spawnSync('git', args, { cwd: directory, env, encoding: 'utf8' }).stdout.trim();
+    git('init', '-q');
+    if (setup.length) git(...setup);
+    assert.equal(spawnSync(process.execPath, [installer], { cwd: directory, env }).status, 0);
+    return git('config', '--get', 'core.hooksPath');
+  };
+  assert.equal(install(), '.githooks');
+  assert.equal(install({}, { CI: 'true' }), '');
+  assert.equal(install({}, {}, ['config', 'core.hooksPath', 'mine']), 'mine');
+  assert.equal(install({ '.git/hooks/pre-push': '#!/bin/sh\n' }), '');
 });
