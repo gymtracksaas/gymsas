@@ -44,13 +44,13 @@ async function render(file, responses) {
     return Response.json({
       data: responses[pathname],
       workspace: { user, organization, organizationCount: 1, platformAdmin: false },
-    });
+    }, { headers: { "x-gymtrack-workspace": "selected" } });
   };
   const html = await renderDashboardFile(file, "default", {
     params: Promise.resolve({ roleId: role.id, staffMembershipId: staff.id }),
     searchParams: Promise.resolve({ organization: organization.id }),
   });
-  const text = html.replace(/<!--.*?-->/g, "").replace(/<[^>]+>/g, " ").replace(/\s+/g, " ");
+  const text = html.split("<").map((part) => part.slice(part.indexOf(">") + 1)).join(" ").replace(/\s+/g, " ");
   assert.doesNotMatch(text, /[0-9a-f]{8}-[0-9a-f]{4}-|\bmembers\.[a-z]|catalogue|access token|live assignment|\d{4}-\d{2}-\d{2}T/i);
   return { text, paths };
 }
