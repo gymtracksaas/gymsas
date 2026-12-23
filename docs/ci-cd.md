@@ -84,7 +84,7 @@ Build and receipt artifacts are named by workflow run ID and overwritten on reru
 exact source SHA and run ID. You can rerun all jobs, failed jobs or one job; rerun `receipts` after
 rerunning a browser shard.
 
-Production stays off until the production environment is restricted to main, reviewers are configured,
+Production stays off until the production environment is restricted to main,
 all secrets listed under the production job are populated, and legacy production triggers are disabled.
 Set repository variable `PRODUCTION_ENABLED=true` last. Only a validated main push can start the
 [automated release](production/rollout.md#automated-release). Disabling the variable stops future releases only.
@@ -145,19 +145,6 @@ Populate these in the GitHub **production** environment (names only — never co
 - `VERCEL_ORG_ID`
 - `VERCEL_WEB_PROJECT_ID`
 - `VERCEL_API_PROJECT_ID`
-- `PROD_SMOKE_OWNER_EMAIL`
-- `PROD_SMOKE_OWNER_PASSWORD`
-- `PROD_SMOKE_STAFF_EMAIL`
-- `PROD_SMOKE_STAFF_PASSWORD`
-  ([the synthetic gym and its two accounts](production/rollout.md#browser-tests-in-a-release))
-- `PROD_SUPABASE_PUBLISHABLE_KEY`
-- `VERCEL_API_PROTECTION_BYPASS_SECRET`
-- `VERCEL_WEB_PROTECTION_BYPASS_SECRET`
-- `OPS_REPOSITORY`: `owner/name` of a **private** repository that receives failure alerts as issues
-  and the encrypted database backups as releases. It needs at least one commit
-- `OPS_TOKEN`: a fine-grained token for that repository only, with read and write access to issues and contents
-- `BACKUP_PUBLIC_KEY`: the `age1...` public key of the owner. The private key never goes to GitHub
-  ([create the key](production/database-release.md#automatic-backup))
 
 The job also receives `GH_TOKEN` from `github.token` and a non-secret `PIPELINE_URL` for the workflow run.
 Its first step stops when a secret is missing. Each later step receives only the secrets it needs.

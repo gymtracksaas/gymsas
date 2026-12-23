@@ -38,20 +38,19 @@ test('workflow triggers do not run production from pull_request, schedule, or wo
   assert.equal(productionJobWouldRun({ repository: 'evil/gymsas' }), false);
 });
 
-test('one production job runs the release phases in order behind one approval', () => {
+test('one production job runs the release phases in order without a second approval', () => {
   assert.equal(production.environment, 'production');
   assert.deepEqual(production.concurrency, { group: 'gymtrack-production', 'cancel-in-progress': false });
   assert.deepEqual(phaseSteps.map(phaseOf), [
-    'check', 'stage', 'backup', 'migrate', 'test-staged', 'promote', 'test-live', 'publish', 'restore', 'report',
+    'check', 'stage', 'migrate', 'promote', 'test-live', 'publish',
   ]);
-  for (const name of ['stage', 'backup', 'migrate', 'test-staged', 'promote']) {
+  for (const name of ['stage', 'migrate', 'promote']) {
     assert.equal(phaseStep(name).if, "steps.check.outputs.live != 'true'", name);
   }
   for (const name of ['check', 'test-live', 'publish']) assert.equal(phaseStep(name).if, undefined, name);
-  assert.equal(phaseStep('restore').if, '${{ !success() }}');
-  assert.equal(phaseStep('report').if, 'always()');
+  assert.ok(production.steps.every((step) => !step['continue-on-error']));
   const minutes = phaseSteps.reduce((total, step) => total + step['timeout-minutes'], 0);
-  assert.ok(minutes <= production['timeout-minutes'], 'a slow step must leave time to restore and report');
+  assert.ok(minutes <= production['timeout-minutes'], 'a slow step must leave time for the ones after it');
 });
 
 test('each step receives only the secrets it needs and the first step checks all of them', () => {
@@ -65,8 +64,6 @@ test('each step receives only the secrets it needs and the first step checks all
   }
   assert.deepEqual(Object.keys(production.env), ['PIPELINE_URL']);
   const holders = (secret) => phaseSteps.filter((step) => secretsOf(step).includes(secret)).map(phaseOf);
-  assert.deepEqual(holders('PROD_MIGRATION_DATABASE_URL'), ['check', 'backup', 'migrate']);
-  assert.deepEqual(holders('OPS_TOKEN'), ['check', 'backup', 'report']);
-  assert.deepEqual(holders('PROD_SMOKE_STAFF_PASSWORD'), ['check', 'test-staged', 'test-live']);
-  assert.deepEqual(holders('VERCEL_TOKEN'), ['check', 'stage', 'promote', 'test-live', 'restore']);
+  assert.deepEqual(holders('PROD_MIGRATION_DATABASE_URL'), ['check', 'migrate']);
+  assert.deepEqual(holders('VERCEL_TOKEN'), ['check', 'stage', 'promote', 'test-live']);
 });

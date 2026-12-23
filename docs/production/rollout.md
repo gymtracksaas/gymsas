@@ -25,63 +25,53 @@ Once authorized for a manual release, the rollout agent acts as an authorized te
 | Vercel auto-assign OFF | **Hard gate before merge.** Verify automatic production domain assignment is OFF on both web and API Vercel projects before merging `develop` → `main`. |
 | Target, creator & checksums | **Hard gate.** Verified PROD Supabase target, creator contract, live baseline match, and registered SQL checksums before any DB write. |
 | Runtime privilege contract | **Hard gate.** Verify restricted `gymtrack_runtime` via `verify-api-runtime.mjs --catalog-version=<boundary>` after SQL apply. |
-| Staged web → staged API | **Hard gate.** Before promotion, prove the exact staged web deployment talks to the exact staged API deployment. |
-| Live public + authenticated smoke | **Hard gate for completion.** Verify both served deployment IDs, public health/auth boundaries, and one authenticated synthetic member journey after promotion. |
+| Staged web → staged API | **Hard gate for a manual rollout.** Before promotion, prove the exact staged web deployment talks to the exact staged API deployment. The automated release checks both build IDs and their commit instead. |
+| Live checks | **Hard gate for completion.** Verify both served deployment IDs and the public health and access checks after promotion. A manual rollout also runs one authenticated synthetic member journey. |
 | Owner review sign-off | **Operating policy.** When working solo, the owner's explicit rollout authorization in the conversation serves as release sign-off; record it in the release record without fabricating a separate human reviewer. |
-| Supabase Free Tier backup policy | **Operating policy.** PROD runs on Supabase Free Tier (no managed PITR). The automated release takes and proves an [encrypted backup](database-release.md#automatic-backup) before any SQL. A manual rollout takes a local `pg_dump` to a private operator directory before destructive, locking, or high-risk SQL. |
+| Supabase Free Tier backup policy | **Operating policy.** PROD runs on Supabase Free Tier (no managed PITR). The automated release takes no backup for now. A manual rollout takes a local `pg_dump` to a private operator directory before destructive, locking, or high-risk SQL. |
 | Public custom domains | **Operating policy.** `www.gymtrack.space` and `api.gymtrack.space` are intentionally public. Staged candidate URLs stay protected; production custom domains are verified for public `200` on `/` and `/health*` plus application auth enforcement (`401` / `307`). |
 
 ### Automated release
 
-The `production` job of the [release workflow](../../.github/workflows/release.yml) waits for one approval, then runs [release.mjs](../../scripts/delivery/release.mjs). Each row is a visible step, and a failed step stops the ones after it.
+The merge into `main` is the approval. The `production` job of the [release workflow](../../.github/workflows/release.yml) then runs [release.mjs](../../scripts/delivery/release.mjs) without another question. Each row is a visible step, and a failed step stops every step after it, so a failed release never gets a tag.
 
 | Step | What it does | If it fails |
 |---|---|---|
-| `check` | Main has not moved, then every [readiness check](#readiness-check) | Nothing changed |
-| `stage` | Builds API and web on Vercel without a domain, plus a test web build that calls the staged API | Nothing changed |
-| `backup` | [Backs up the database](database-release.md#automatic-backup), restores the copy, compares it and runs the waiting migrations on it | Nothing changed |
-| `migrate` | Applies [reviewed SQL](database-release.md#review-risky-sql), checks the runtime role and clock, then tests the version users still have on the new schema | Users keep the previous version. SQL stays |
-| `test-staged` | Tests both staged builds, then runs the [browser tests](#browser-tests-in-a-release) on the staged web and API together | Users keep the previous version. SQL stays |
-| `promote` | Moves the API domain, then the web domain | Previous version restored |
-| `test-live` | Tests both domains, runs the same browser tests on them, then watches them for 5 minutes. Two failed rounds in a row for one address fail the step | Previous version restored |
-| `publish` | Creates the `prod-v*` tag and the GitHub Release | The release stays live. Run the failed job again |
-| `restore` | After a failure only: puts the previous web back, then the previous API, and tests them | Urgent alert: restore both apps in Vercel by hand |
-| `report` | Writes the job summary, and opens an issue in the private alert repository after a failure | The job fails without an alert |
+| `check` | Main has not moved, then every [readiness check](#readiness-check). Prints the build IDs that are live now | Nothing changed |
+| `stage` | Builds API and web as production builds without a domain | Nothing changed |
+| `migrate` | Applies [reviewed SQL](database-release.md#review-risky-sql), checks the runtime role and clock, then checks that the version users still have answers | Users keep the previous version. SQL stays |
+| `promote` | Moves the API domain, then the web domain | One domain may have moved: [bring back the previous pair](#bring-back-the-previous-pair) |
+| `test-live` | Login page `200`, signed-out members page sends to login, API health and database health `200`, API without a login `401`. Both domains must serve the new builds | Both domains moved: decide between a fix and the previous pair |
+| `publish` | Creates the `prod-v*` tag and the GitHub Release | The release is live. Run the failed job again |
 
-- **SQL is never reversed.** The previous version must work with the new schema. `previous-app` proves that before the merge, and `migrate` checks it again in production.
-- **Retry:** use **Re-run failed jobs** on the same run. A retry finds the applied migrations and does not repeat them. When both domains already serve this commit, it only repeats the live checks and publishes. The version tag is created last, so a failed attempt uses no version number.
-- **Not restored automatically:** a runner that disappears between `promote` and `restore`. Check both domains when a run ends without a report.
+- **Not included, on purpose:** a database backup or restore test, tests with a signed-in account, automatic rollback, alerts and a second approval. The owner accepted this on 2026-12-23 while GymTrack has no customers. Add a verified backup before real customer data exists: the earlier implementation is in the history of `develop` (#696).
+- **After the release, by hand:** sign in on the live site and look at members, payments and permissions.
+- **SQL is never reversed.** The previous version must work with the new schema. `previous-app` proves that before the merge.
+- **Retry:** use **Re-run failed jobs** on the same run. Applied migrations are not repeated. When both domains already serve this commit, a retry only repeats the live checks and publishes. When only one domain moved, bring back the previous pair first: `check` refuses a mixed pair.
 - **Public logs:** the repository is public. Steps print fixed messages without command output. Vercel build logs stay in Vercel.
-- **Why a third build:** the web build that goes live calls `api.gymtrack.space`, which still serves the previous API before the promotion. The test build is the same commit with `GYMTRACK_API_URL` set to the staged API. It never gets a domain.
-- Vercel turns auto-assign back ON when it promotes after a rollback. Each promotion and restore turns it OFF again.
+- Vercel can turn auto-assign back ON when it promotes. Each promotion turns it OFF again.
+
+### Bring back the previous pair
+
+The `check` step and the job summary name both previous build IDs. In Vercel, open each project, then **Deployments**, find that ID and select **Promote** (or run `vercel promote <id>` for each project). Web first, then API. In a project where the Promote action is missing, use [Instant Rollback](https://vercel.com/docs/instant-rollback). Then:
+
+1. Check that both domains serve the two previous IDs, and that auto-assign is OFF on both projects.
+2. Check `/login`, `/health` and `/health/database`.
+3. Leave the database as it is.
 
 ### Readiness check
 
-[release-readiness.mjs](../../scripts/delivery/release-readiness.mjs) is the first thing the approved job runs. It lists every problem at once, so one run shows all that is missing. It changes nothing: it reads, and it signs in with the two test accounts.
+[release-readiness.mjs](../../scripts/delivery/release-readiness.mjs) is the first thing the job runs. It lists every problem at once and only reads.
 
 | Check | Passes when |
 |---|---|
 | Vercel projects | Auto-assign is OFF, no deploy hook exists, the live web and API come from one commit |
-| Vercel settings, email settings | Every required variable name exists for production. Values are never read |
-| Vercel protection | Deployment addresses are closed to visitors and open with both secrets |
-| Live app | Web, API and database health answer `200` |
+| Vercel settings | Every required variable name, email included, exists for production. Values are never read |
+| Live app | The same checks as `test-live` pass on the current version |
 | Database and migrations | TLS is verified, the schema matches its reviewed version, waiting migrations are known and all risky SQL is reviewed |
 | API database role and clock | The API connects with its limited role, and the database uses current Morocco time |
-| Test gym | [Both accounts](#browser-tests-in-a-release) sign in with exactly the expected access |
-| Alerts and backup store | The repository is private and readable, and the backup key is a public key |
 
-It does not send an email and cannot prove write access to the private repository. The `backup` step proves that access before any SQL. To run it by hand, put the same names as the [GitHub secrets](../ci-cd.md#github-production-environment-secrets) in a private env file: `node --env-file="$READINESS_ENV_FILE" scripts/delivery/release-readiness.mjs`.
-
-### Browser tests in a release
-
-[tests/e2e/release](../../tests/e2e/release/journey.ts) holds one short test for each account. The pull request and the daily run execute the same files against the local test gym, so a changed screen fails there first.
-
-| Account | What it proves |
-|---|---|
-| Owner | Signs in, registers a member with a cash payment, finds the member, the membership and the payment again, signs out and loses access |
-| Staff | Signs in and reads members, cannot collect cash, cannot open the cash list |
-
-Both accounts belong to one synthetic PROD gym that no customer uses. It needs exactly one site, exactly one active plan with a price, and no required cash code. The staff account needs a custom role on that site that can only read members, memberships and plans. All checks of one release add about five members there. A failure names only the step. The page content and the browser output are never printed.
+To run it by hand, put the same names as the [GitHub secrets](../ci-cd.md#github-production-environment-secrets) in a private env file: `node --env-file="$READINESS_ENV_FILE" scripts/delivery/release-readiness.mjs`.
 
 ## 2. Phase 0 — State-first reconciliation (mandatory before any write)
 

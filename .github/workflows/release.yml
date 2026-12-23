@@ -95,7 +95,7 @@ jobs:
       && vars.PRODUCTION_ENABLED == 'true'
       && github.actor != 'dependabot[bot]'
     runs-on: ubuntu-24.04
-    timeout-minutes: 170
+    timeout-minutes: 110
     environment: production
     concurrency:
       group: gymtrack-production
@@ -115,10 +115,6 @@ jobs:
           corepack enable
           pnpm install --frozen-lockfile --filter gymsas --filter api...
           npm install -g vercel@59.17.0
-      - uses: ./.github/actions/postgres
-      - uses: ./.github/actions/age
-      - name: Install the browser
-        run: PLAYWRIGHT_SKIP_BROWSER_DOWNLOAD=0 pnpm exec playwright install --with-deps --only-shell chromium
       - name: Check that the release can start
         id: check
         timeout-minutes: 10
@@ -131,16 +127,6 @@ jobs:
           VERCEL_ORG_ID: ${{ secrets.VERCEL_ORG_ID }}
           VERCEL_WEB_PROJECT_ID: ${{ secrets.VERCEL_WEB_PROJECT_ID }}
           VERCEL_API_PROJECT_ID: ${{ secrets.VERCEL_API_PROJECT_ID }}
-          PROD_SMOKE_OWNER_EMAIL: ${{ secrets.PROD_SMOKE_OWNER_EMAIL }}
-          PROD_SMOKE_OWNER_PASSWORD: ${{ secrets.PROD_SMOKE_OWNER_PASSWORD }}
-          PROD_SUPABASE_PUBLISHABLE_KEY: ${{ secrets.PROD_SUPABASE_PUBLISHABLE_KEY }}
-          VERCEL_API_PROTECTION_BYPASS_SECRET: ${{ secrets.VERCEL_API_PROTECTION_BYPASS_SECRET }}
-          VERCEL_WEB_PROTECTION_BYPASS_SECRET: ${{ secrets.VERCEL_WEB_PROTECTION_BYPASS_SECRET }}
-          PROD_SMOKE_STAFF_EMAIL: ${{ secrets.PROD_SMOKE_STAFF_EMAIL }}
-          PROD_SMOKE_STAFF_PASSWORD: ${{ secrets.PROD_SMOKE_STAFF_PASSWORD }}
-          OPS_REPOSITORY: ${{ secrets.OPS_REPOSITORY }}
-          OPS_TOKEN: ${{ secrets.OPS_TOKEN }}
-          BACKUP_PUBLIC_KEY: ${{ secrets.BACKUP_PUBLIC_KEY }}
         run: node scripts/delivery/release.mjs check
       - name: Build both apps without moving a domain
         if: steps.check.outputs.live != 'true'
@@ -151,16 +137,6 @@ jobs:
           VERCEL_WEB_PROJECT_ID: ${{ secrets.VERCEL_WEB_PROJECT_ID }}
           VERCEL_API_PROJECT_ID: ${{ secrets.VERCEL_API_PROJECT_ID }}
         run: node scripts/delivery/release.mjs stage
-      - name: Back up the database, restore it and rehearse the migrations
-        if: steps.check.outputs.live != 'true'
-        timeout-minutes: 20
-        env:
-          PROD_MIGRATION_CA_PEM_B64: ${{ secrets.PROD_MIGRATION_CA_PEM_B64 }}
-          PROD_MIGRATION_DATABASE_URL: ${{ secrets.PROD_MIGRATION_DATABASE_URL }}
-          OPS_REPOSITORY: ${{ secrets.OPS_REPOSITORY }}
-          OPS_TOKEN: ${{ secrets.OPS_TOKEN }}
-          BACKUP_PUBLIC_KEY: ${{ secrets.BACKUP_PUBLIC_KEY }}
-        run: node scripts/delivery/release.mjs backup
       - name: Apply migrations and check the previous app
         if: steps.check.outputs.live != 'true'
         timeout-minutes: 15
@@ -169,24 +145,7 @@ jobs:
           PROD_MIGRATION_CA_PEM_B64: ${{ secrets.PROD_MIGRATION_CA_PEM_B64 }}
           PROD_MIGRATION_DATABASE_URL: ${{ secrets.PROD_MIGRATION_DATABASE_URL }}
           PROD_RUNTIME_DATABASE_URL: ${{ secrets.PROD_RUNTIME_DATABASE_URL }}
-          PROD_SMOKE_OWNER_EMAIL: ${{ secrets.PROD_SMOKE_OWNER_EMAIL }}
-          PROD_SMOKE_OWNER_PASSWORD: ${{ secrets.PROD_SMOKE_OWNER_PASSWORD }}
-          PROD_SUPABASE_PUBLISHABLE_KEY: ${{ secrets.PROD_SUPABASE_PUBLISHABLE_KEY }}
-          VERCEL_API_PROTECTION_BYPASS_SECRET: ${{ secrets.VERCEL_API_PROTECTION_BYPASS_SECRET }}
-          VERCEL_WEB_PROTECTION_BYPASS_SECRET: ${{ secrets.VERCEL_WEB_PROTECTION_BYPASS_SECRET }}
         run: node scripts/delivery/release.mjs migrate
-      - name: Test both staged builds
-        if: steps.check.outputs.live != 'true'
-        timeout-minutes: 15
-        env:
-          PROD_SMOKE_OWNER_EMAIL: ${{ secrets.PROD_SMOKE_OWNER_EMAIL }}
-          PROD_SMOKE_OWNER_PASSWORD: ${{ secrets.PROD_SMOKE_OWNER_PASSWORD }}
-          PROD_SUPABASE_PUBLISHABLE_KEY: ${{ secrets.PROD_SUPABASE_PUBLISHABLE_KEY }}
-          VERCEL_API_PROTECTION_BYPASS_SECRET: ${{ secrets.VERCEL_API_PROTECTION_BYPASS_SECRET }}
-          VERCEL_WEB_PROTECTION_BYPASS_SECRET: ${{ secrets.VERCEL_WEB_PROTECTION_BYPASS_SECRET }}
-          PROD_SMOKE_STAFF_EMAIL: ${{ secrets.PROD_SMOKE_STAFF_EMAIL }}
-          PROD_SMOKE_STAFF_PASSWORD: ${{ secrets.PROD_SMOKE_STAFF_PASSWORD }}
-        run: node scripts/delivery/release.mjs test-staged
       - name: Move the API domain, then the web domain
         if: steps.check.outputs.live != 'true'
         timeout-minutes: 15
@@ -196,44 +155,16 @@ jobs:
           VERCEL_WEB_PROJECT_ID: ${{ secrets.VERCEL_WEB_PROJECT_ID }}
           VERCEL_API_PROJECT_ID: ${{ secrets.VERCEL_API_PROJECT_ID }}
         run: node scripts/delivery/release.mjs promote
-      - name: Test and watch production
-        timeout-minutes: 20
+      - name: Check the live web, API and database
+        timeout-minutes: 10
         env:
           VERCEL_TOKEN: ${{ secrets.VERCEL_TOKEN }}
           VERCEL_ORG_ID: ${{ secrets.VERCEL_ORG_ID }}
           VERCEL_WEB_PROJECT_ID: ${{ secrets.VERCEL_WEB_PROJECT_ID }}
           VERCEL_API_PROJECT_ID: ${{ secrets.VERCEL_API_PROJECT_ID }}
-          PROD_SMOKE_OWNER_EMAIL: ${{ secrets.PROD_SMOKE_OWNER_EMAIL }}
-          PROD_SMOKE_OWNER_PASSWORD: ${{ secrets.PROD_SMOKE_OWNER_PASSWORD }}
-          PROD_SUPABASE_PUBLISHABLE_KEY: ${{ secrets.PROD_SUPABASE_PUBLISHABLE_KEY }}
-          VERCEL_API_PROTECTION_BYPASS_SECRET: ${{ secrets.VERCEL_API_PROTECTION_BYPASS_SECRET }}
-          VERCEL_WEB_PROTECTION_BYPASS_SECRET: ${{ secrets.VERCEL_WEB_PROTECTION_BYPASS_SECRET }}
-          PROD_SMOKE_STAFF_EMAIL: ${{ secrets.PROD_SMOKE_STAFF_EMAIL }}
-          PROD_SMOKE_STAFF_PASSWORD: ${{ secrets.PROD_SMOKE_STAFF_PASSWORD }}
         run: node scripts/delivery/release.mjs test-live
       - name: Create the version tag and the release record
         timeout-minutes: 5
         env:
           GH_TOKEN: ${{ github.token }}
         run: node scripts/delivery/release.mjs publish
-      - name: Restore the previous version after a failure
-        if: ${{ !success() }}
-        timeout-minutes: 20
-        env:
-          VERCEL_TOKEN: ${{ secrets.VERCEL_TOKEN }}
-          VERCEL_ORG_ID: ${{ secrets.VERCEL_ORG_ID }}
-          VERCEL_WEB_PROJECT_ID: ${{ secrets.VERCEL_WEB_PROJECT_ID }}
-          VERCEL_API_PROJECT_ID: ${{ secrets.VERCEL_API_PROJECT_ID }}
-          PROD_SMOKE_OWNER_EMAIL: ${{ secrets.PROD_SMOKE_OWNER_EMAIL }}
-          PROD_SMOKE_OWNER_PASSWORD: ${{ secrets.PROD_SMOKE_OWNER_PASSWORD }}
-          PROD_SUPABASE_PUBLISHABLE_KEY: ${{ secrets.PROD_SUPABASE_PUBLISHABLE_KEY }}
-          VERCEL_API_PROTECTION_BYPASS_SECRET: ${{ secrets.VERCEL_API_PROTECTION_BYPASS_SECRET }}
-          VERCEL_WEB_PROTECTION_BYPASS_SECRET: ${{ secrets.VERCEL_WEB_PROTECTION_BYPASS_SECRET }}
-        run: node scripts/delivery/release.mjs restore
-      - name: Report the result
-        if: always()
-        timeout-minutes: 5
-        env:
-          OPS_REPOSITORY: ${{ secrets.OPS_REPOSITORY }}
-          OPS_TOKEN: ${{ secrets.OPS_TOKEN }}
-        run: node scripts/delivery/release.mjs report

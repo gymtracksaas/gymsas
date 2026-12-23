@@ -30,7 +30,7 @@ export function violations(source, name = 'journey.ts') {
 }
 
 if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
-  const directories = ['tests/e2e', 'tests/e2e/member-permissions', 'tests/e2e/release'];
+  const directories = ['tests/e2e', 'tests/e2e/member-permissions'];
   const failures = directories.flatMap(directory => readdirSync(directory, { withFileTypes: true })
     .filter(entry => entry.isFile() && entry.name.endsWith('.ts'))
     .flatMap(entry => {

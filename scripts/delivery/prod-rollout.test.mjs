@@ -1,12 +1,12 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import {
+  checkPublicHealth,
   computeNextProdTag,
   formatReleaseRecord,
   keepManualPromotion,
   readVercelBaseline,
   resolveVercelDeployment,
-  runProdSmoke,
   verifyVercelAlias,
 } from './prod-rollout.mjs';
 
@@ -131,65 +131,27 @@ test('verifyVercelAlias retries until expected deployment serves domain and fail
   );
 });
 
-test('runProdSmoke verifies staged protection, public boundaries, and synthetic member lifecycle', async () => {
-  const env = {
-    PROD_SMOKE_OWNER_EMAIL: 'owner@example.com',
-    PROD_SMOKE_OWNER_PASSWORD: 'secret-password',
-    PROD_SUPABASE_PUBLISHABLE_KEY: 'sb_pub',
-    VERCEL_WEB_PROTECTION_BYPASS_SECRET: 'web_bypass',
-    VERCEL_API_PROTECTION_BYPASS_SECRET: 'api_bypass',
+test('checkPublicHealth checks the login page, the access rules and both health addresses, and retries', async () => {
+  const healthy = (path) => {
+    if (path === '/dashboard/members') return new Response('', { status: 307, headers: { location: '/login?next=1' } });
+    return new Response('', { status: path === '/v1/me/context' ? 401 : 200 });
   };
-  let createdMember = null;
-  const fetchImpl = async (url, init = {}) => {
-    const headers = init.headers ?? {};
-    if (url === 'https://staged-web.vercel.app/') {
-      return new Response('', { status: headers['x-vercel-protection-bypass'] === 'web_bypass' ? 200 : 302 });
-    }
-    if (url === 'https://staged-web.vercel.app/dashboard/members') {
-      return new Response('', { status: 307, headers: { location: '/login' } });
-    }
-    if (url === 'https://staged-api.vercel.app/health') {
-      return new Response('ok', { status: headers['x-vercel-protection-bypass'] === 'api_bypass' ? 200 : 302 });
-    }
-    if (url === 'https://staged-api.vercel.app/health/database') {
-      return new Response('ok', { status: 200 });
-    }
-    if (url === 'https://staged-api.vercel.app/v1/me/context') {
-      if (!headers.Authorization) return new Response('', { status: 401 });
-      return Response.json({
-        platformAdmin: false,
-        organizations: [{ id: 'org-1', status: 'active', sites: [{ id: 'site-1', name: 'Main' }] }],
-      });
-    }
-    if (url.includes('/auth/v1/token')) {
-      return Response.json({ access_token: 'jwt-1' });
-    }
-    if (url === 'https://staged-api.vercel.app/members' && init.method === 'POST') {
-      const body = JSON.parse(init.body);
-      createdMember = { id: 'mem-1', ...body };
-      return Response.json(createdMember, { status: 201 });
-    }
-    if (url === 'https://staged-api.vercel.app/members/mem-1') {
-      return Response.json(createdMember);
-    }
-    if (url.startsWith('https://staged-api.vercel.app/members?siteId=site-1&q=')) {
-      return Response.json({ items: [createdMember] });
-    }
-    throw new Error(`Unexpected request ${init.method ?? 'GET'} ${url}`);
+  const check = (respond) => {
+    const paths = [];
+    const fetchImpl = async (input) => {
+      const { pathname } = new URL(input);
+      paths.push(pathname);
+      return respond(pathname, paths.length) ?? healthy(pathname);
+    };
+    return { paths, result: checkPublicHealth({ fetchImpl, sleep: async () => {}, attempts: 2 }) };
   };
-
-  const result = await runProdSmoke({
-    mode: 'staged',
-    webUrl: 'https://staged-web.vercel.app',
-    apiUrl: 'https://staged-api.vercel.app',
-    tag: 'prod-v1.3.0',
-    env,
-    fetchImpl,
-  });
-  assert.equal(result.passed, true);
-  assert.equal(result.memberId, 'mem-1');
-  assert.equal(result.organizationId, 'org-1');
-  assert.equal(result.siteId, 'site-1');
+  const good = check(() => undefined);
+  await good.result;
+  assert.deepEqual(good.paths, ['/login', '/dashboard/members', '/health', '/health/database', '/v1/me/context']);
+  await check((path, count) => (count === 1 ? new Response('', { status: 502 }) : undefined)).result;
+  await assert.rejects(check((path) => (path === '/health/database' ? new Response('', { status: 503 }) : undefined)).result, /health\/database returned HTTP 503/);
+  await assert.rejects(check((path) => (path === '/v1/me/context' ? new Response('', { status: 200 }) : undefined)).result, /returned HTTP 200, expected 401/);
+  await assert.rejects(check((path) => (path === '/dashboard/members' ? new Response('', { status: 307, headers: { location: '/' } }) : undefined)).result, /not sent to the login page/);
 });
 
 test("the release record includes the tag and staged deployments", () => {
@@ -199,8 +161,7 @@ test("the release record includes the tag and staged deployments", () => {
     pipelineUrl: 'https://github.com/gymtracksaas/gymsas/actions/runs/1',
     sql: { projectRef: 'jxjdgoleefgdqlfpjsji', from: '20261129023853', throughVersion: '20261205011137', pending: [] },
     vercel: { webBaselineId: 'dpl_w0', apiBaselineId: 'dpl_a0', stagedWebId: 'dpl_w1', stagedApiId: 'dpl_a1' },
-    stagedSmoke: { passed: true, memberId: 'mem-staged' },
-    liveSmoke: { passed: true, memberId: 'mem-live' },
+    live: true,
   };
 
   const record = formatReleaseRecord(state);

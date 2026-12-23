@@ -6,7 +6,6 @@
     "enumMembers": "off"
   },
   "ignoreBinaries": [
-    "age-keygen",
     "infisical",
     "k6",
     "openssl",
