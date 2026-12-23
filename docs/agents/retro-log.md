@@ -12,6 +12,12 @@ Rolling ledger of recent non-trivial Gymtrack tasks used by the [workflow skill]
 
 ## Entries (newest first)
 
+### 2026-12-23 — Issue #641, PR #686 (Caisse date shortcuts)
+- **Lane & source:** Standard, solo implementation from `develop` `af62d630`, implementation commit `754e50ae`.
+- **Observed friction:** The Windows smart runner rejected its absolute test-reporter path; the disposable browser journey lacked PostgreSQL 17 and a running Docker engine.
+- **Root cause:** Local toolchain and host prerequisites, independent of the Caisse code.
+- **Resolution:** Ran 2 date tests and 49 Caisse data tests directly with Node 24.24.0, plus focused lint and type checks; kept browser proof explicitly pending in the draft PR.
+- **Guardrail proposal:** None (one-off).
 ### 2026-12-23 — Issue #628 (warn before leaving full-page forms with unsaved entries)
 - **Lane & model(s):** Standard — Grok Bot executor.
 - **Friction / mistake observed:** `announcements/editor.tsx` inputs had no `name` attributes and its radio buttons had no distinct `value` attributes, which would have made `enteredValues()` ignore every field. Also, `loading-boundaries.test.mjs` matches `<Link...prefetch={false}>` statically up to the first `>`, so placing arrow-function props before `prefetch={false}` tripped the static check.
@@ -119,9 +125,3 @@ Rolling ledger of recent non-trivial Gymtrack tasks used by the [workflow skill]
 - ARM64 publication failed after image verification.
 - GHCR reported unknown blob. Retrying the failed job published the manifest.
 - Guardrail proposal: None (one-off).
-
-### 2026-12-19 — MR !335 / #214 → #227 (`e980762c`, `20261219090000_dashboard_cash_projection.sql`)
-- **Lane & model(s):** `Delusional Perf` — multi-model
-- **Friction / mistake observed:** 3 bare `current_setting('gymtrack.auth_user_id', true)` calls slipped into the new `dashboard_cash_*` `FOR SELECT` RLS policies even after `20261217140000` fixed InitPlan across older tables.
-- **Root cause:** The RLS InitPlan rule existed only as prose in docs/skills with no automated diff check on new SQL migrations.
-- **Guardrail status:** **Approved & shipped in MR !340 (`#226`)** — added `sqlMigrationGuardViolations` in [check-diff-standards.mjs](../../scripts/dev/check-diff-standards.mjs); opened forward-only follow-up `#227`.
