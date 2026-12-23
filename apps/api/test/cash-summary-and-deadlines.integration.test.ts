@@ -1305,6 +1305,17 @@ describe('issue 625 cash totals follow the next request', () => {
     expect(await supervisorMonth()).toEqual(bothSites);
   });
 
+  it('refuses the next request after the supervisor account is deactivated', async () => {
+    expect(await supervisorMonth()).toEqual(bothSites);
+    try {
+      await admin`UPDATE app.staff_memberships SET revoked_at = now() WHERE id = ${mCashSupervisor}`;
+      await api(app, 'cashSupervisor', cashGym).get('/payments/summary').expect(403).expect(forbiddenBody);
+    } finally {
+      await admin`UPDATE app.staff_memberships SET revoked_at = NULL WHERE id = ${mCashSupervisor}`;
+    }
+    expect(await supervisorMonth()).toEqual(bothSites);
+  });
+
   it('refuses a platform administrator without a membership', async () => {
     await api(app, 'platformAdmin', cashGym).get('/payments/summary').expect(403).expect(forbiddenBody);
   });
