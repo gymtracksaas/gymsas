@@ -183,6 +183,8 @@ The Platform Admin organization detail offers **Créer un compte propriétaire**
 - The Staff creation form lists the Caissier preset even when there are no custom roles. Review its cashier permissions and choose at least one site before creating the account. The form identifies unavailable permissions and same-name role conflicts.
 - Staff details shows organization-wide site access for the protected Owner.
   For other staff accounts, it shows their assigned site names or No site access.
+- After a confirmed staff creation, a success dialog titled "Staff account created" shows the person's name, email, role and sites, with the next step "They must sign in with the temporary password and change it within 72 hours." It never shows a password. Closing it or choosing Create another account leaves the whole form empty, including role and sites, and moves focus to Name. A refused or uncertain creation shows no dialog, keeps the entered name, email, role and sites, and shows its message with an error or warning style and icon. The role and site choices are restored after React resets the form, because they are controlled fields.
+- Preview exact change opens a dialog "Change access for <name>?" with the role before and after, sites removed, sites added, then Can no longer (danger tokens, icon) before Can now (success tokens, icon). Permission keys are shown with the role editor's catalog labels, and the key only when no label exists. The proposal ID and expiry time are not shown. Removing the last site adds "<name> will not see any site until you assign one." An unchanged selection shows "Nothing to change." without a confirm button. Cancel, Close or Escape keeps the selection and returns focus to Preview exact change. Confirming sends only the reviewed proposal once; success changes the dialog to "Access updated" and leaves a success message on the page. A conflict or expired review closes the dialog and asks for a new preview; an unknown result stays in the dialog without a confirm button and blocks another preview until reload. Deactivation keeps its warning and confirmation steps; its result uses the same success or error style.
 - Create role displays catalog task names, availability and prerequisites together.
   Requirements are explained beside the checkbox and never selected automatically.
 - Preserve component accessibility props, ARIA relationships, keyboard handling,
@@ -222,6 +224,18 @@ In Add membership, a blank plan search with no active results prompts the Owner
 to manage plans and asks other staff to contact an Owner. A search with no matches
 offers Clear search, which keeps the dialog, selected site and member search.
 A plan load failure uses the membership error state.
+
+In Add and Edit plan, Currency is rendered as a fixed disabled MAD field with a
+muted dashed surface, full-contrast text in both themes, Tab skipping from Price
+to Status, and the explanation "All prices are in Moroccan dirhams (MAD)." The
+server ignores any submitted currency and always saves MAD. Creating a plan
+redirects with `RedirectType.replace` to the unfiltered plans list of the same
+organization (`?organization=…&created=…`) so Browser Back never reopens the
+finished form. When `created` matches a plan in the loaded organization list, a
+focused `role="status"` confirmation banner (`Alert` with semantic success
+tokens) is shown above the filters and `created` is removed from the address
+with `window.history.replaceState` so a refresh does not repeat it. Editing a
+plan still returns to its details page.
 
 ## Design context and optional Impeccable workflow
 

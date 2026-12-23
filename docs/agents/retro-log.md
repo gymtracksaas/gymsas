@@ -18,6 +18,16 @@ Rolling ledger of recent non-trivial Gymtrack tasks used by the [workflow skill]
 - **Root cause:** The launcher treated Infisical as mandatory, and the first docs pass updated setup pages without searching every env mention.
 - **Guardrail status:** Tests cover machines with Infisical, local files or neither, and run real `git pull` and `git push` with a broken check script.
 
+### 2026-12-23 — Issue #623 (Clear staff creation and access-change feedback)
+- **Lane & model(s):** Standard — Grok Bot
+- **Friction / mistake observed:** A refused creation kept the typed name and email but reset the controlled role and site choices to the first option, which the old neutral message hid. A browser fixture rendered nothing until `process` was defined by a side-effect module imported before React.
+- **Root cause:** React 19 resets the form after an action, and controlled fields whose state does not change are not re-synced. Imports run before inline statements in the same module.
+- **Guardrail proposal:** None (one-off). The refused-creation browser test now asserts the role and sites stay selected.
+### 2026-12-23 — Issue #622 (Fixed plan currency & return to plans list after creation)
+- **Lane & model(s):** Fast — Grok Bot
+- **Observed friction:** None
+- **Root cause:** N/A (read-only currency input looked editable and remained in Tab order; default Next.js `redirect` pushed history in a Server Action so Browser Back reopened the finished form).
+- **Guardrail proposal:** None (one-off)
 ### 2026-12-23 — Issue #619 (searchable time zone selection)
 - **Lane & model(s):** `Standard` — Grok Bot, solo.
 - **Friction / mistake observed:** Passing `defaultQuery=""` to `@ui-sdk/react` `Combobox` suppressed `itemToLabel(value)` on initial mount, and `event.stopPropagation()` on `Escape` inside Radix `Dialog` blocked `@ui-sdk/core` from closing the popup.
@@ -114,15 +124,3 @@ Rolling ledger of recent non-trivial Gymtrack tasks used by the [workflow skill]
 - **Friction / mistake observed:** 3 bare `current_setting('gymtrack.auth_user_id', true)` calls slipped into the new `dashboard_cash_*` `FOR SELECT` RLS policies even after `20261217140000` fixed InitPlan across older tables.
 - **Root cause:** The RLS InitPlan rule existed only as prose in docs/skills with no automated diff check on new SQL migrations.
 - **Guardrail status:** **Approved & shipped in MR !340 (`#226`)** — added `sqlMigrationGuardViolations` in [check-diff-standards.mjs](../../scripts/dev/check-diff-standards.mjs); opened forward-only follow-up `#227`.
-
-### 2026-12-19 — Branch `perf/214` (`4855686a`, `#214` / `#215`)
-- **Lane & model(s):** `Delusional Perf` — OpenCode multi-subagent (`I1`–`I4`, `R1`–`R4`)
-- **Friction / mistake observed:** Unbounded 8-subagent fan-out grew to 1,402 items / 58 runs, contended on the shared host heavy slot, and required manual interruption (`"ONCE THE IMPLIMENTATIO NAD VERIFICATION FINISH TELL ME / AND STOP"`).
-- **Root cause:** Subagents and heavy browser/DB captures ran without a hard solo default, explicit user quota approval, or a fast 500-row smoke check before full benchmarks.
-- **Guardrail status:** **Approved & shipped in MR !340 (`#226`)** — enforced solo-by-default with user confirmation before spawning threads, no blind local heavy runs, and 500-row benchmark smoke checks.
-
-### 2026-12-18 — MR !333 (`323bc5e8`, `#206` / `#207`–`#222`)
-- **Lane & model(s):** `Standard` / `Delusional Perf` — Claude Opus + Antigravity Gemini + Codex review
-- **Friction / mistake observed:** Required 4 rounds of independent review HOLDs (`F-01`–`F-18`); an internal self-review reported `APPROVED` by reading code without running tests; the owner had to manually copy-paste findings and merge prompts between threads on mobile.
-- **Root cause:** Same-model self-review lacked two distinct checklists and real execution proof, and the workflow had no T3-native cross-model review handoff.
-- **Guardrail status:** **Approved & shipped in MR !340 (`#226`)** — added 2-pass self-review, banned read-only verification claims, and added auto-suggested T3 cross-model review threads with `t3_thread_read` verdict pickup.

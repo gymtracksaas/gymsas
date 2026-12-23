@@ -860,7 +860,11 @@ defaultActionsTest("cashier preset provisions two staff with one restricted role
   await page.getByLabel("Custom role").selectOption("cashier");
   await page.getByLabel("Site A", {exact:true}).check();
   await page.getByRole("button", {name:"Create staff account"}).click();
-  await expect(page.getByText(/Staff account created/)).toBeVisible();
+  const cashierDialog = page.getByRole("dialog", { name: "Staff account created" });
+  await expect(cashierDialog).toBeVisible();
+  await expect(cashierDialog).toContainText("Third cashier");
+  await cashierDialog.getByRole("button", { name: "Close", exact: true }).click();
+  await expect(cashierDialog).toHaveCount(0);
   expect(roles()).toHaveLength(1);
   const [row] = harness.queryRows(`SELECT auth_user_id FROM private.staff_provisioning_operations WHERE organization_id='${organization}' AND contact_email='${email}'`);
   const identity = {email, userId:String(row?.auth_user_id)};
