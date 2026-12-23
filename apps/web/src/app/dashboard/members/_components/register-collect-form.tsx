@@ -196,7 +196,8 @@ export function RegisterCollectForm({
     inFlight.current = true;
     startLookup(async () => {
       try {
-        const result = await lookupRegistrationReceiptAction(organizationId, attemptKey);
+        const result = await lookupRegistrationReceiptAction(organizationId, attemptKey,
+          Object.fromEntries(sites.map((site) => [site.id, site.timezone])));
         if (result.status === "found") {
           clearConfirmedAttempt(attemptKey);
           markDashboardDataChanged({ sessionRevision: currentSessionRevision(), organizationId });
@@ -243,6 +244,7 @@ export function RegisterCollectForm({
     >
       <input name="organizationId" type="hidden" value={organizationId} />
       <input name="idempotencyKey" type="hidden" value={hydrated && recovery.ready ? attemptKey : ""} />
+      {sites.map((site) => <input key={site.id} name={`siteTimeZone:${site.id}`} type="hidden" value={site.timezone} />)}
       {recovering && !done ? (
         <p className="rounded-lg border border-warning-border bg-warning/50 px-4 py-3 text-sm text-warning-foreground" role="status">
           A previous registration still needs confirmation. Re-enter the same details and enter your cash code again to recover that attempt. Do not collect cash again.

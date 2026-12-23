@@ -565,12 +565,23 @@ The Caisse stream sends `application/x-ndjson` with `private, no-store, no-trans
   `site_assignments` row for `collected_site_id`, independent of
   `periods.read`, `payments.read` and `payments.collect`. The benchmark's
   summary-only role proves that no member or period details are returned.
-- PostgreSQL on the benchmark host (system tzdata) puts `Africa/Casablanca` at
-  UTC+0 from 2026-09-20, while Node's ICU data keeps UTC+1 until the 2027 Ramadan
-  window. The reporting boundaries come from PostgreSQL; the independent
-  calendar model agrees with it only outside that window, and boundary tests
-  avoid it. Check the tzdata of the database image before trusting site-local
-  dashboard dates there.
+- Morocco has kept UTC+0 since 2026-09-20 (IANA 2026c). Each layer has its own
+  copy of the rules: PostgreSQL computes stored cash days and reporting
+  boundaries from its tzdata, while Node.js and the browser compute default
+  dates and displayed times from theirs.
+  [The shared clock table](../scripts/db/morocco-clock.json) of instants and
+  expected local times, historical and unaffected zones included, is checked in
+  Node.js (`pnpm test:delivery`), PostgreSQL (database acceptance), Chromium
+  (browser journeys) and on a hosted database by
+  [`verify-api-runtime.mjs`](production/rollout.md#clock-data-checks). Sites keep
+  the zone name; never replace it with a fixed offset.
+- The web server formats receipt times, so the receipt, its copied text and the
+  Caisse agree even on a device with old time zone data. Collect, reverse, renew
+  and register confirmations use the zone of the site their response names. A
+  checkout reload uses the period's site zone, because its linked receipt names
+  no collection site. Every current payment writer records the period's site as
+  the collection site; a writer that differs must add it to that response. The
+  browser formats the time only when the server has no usable zone.
 - Cash receipts get their `id` from the API and are inserted without
   `RETURNING`, which would add the `app.payments` SELECT policies to the
   insert. The response uses the transaction time of the created period, which

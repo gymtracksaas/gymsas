@@ -8,12 +8,18 @@ test("the configured site zone controls the displayed day across host timezones"
     for (const hostZone of ["UTC", "Pacific/Honolulu", "Asia/Tokyo"]) {
       process.env.TZ = hostZone;
       assert.match(formatSiteDateTime("2026-11-01T00:30:00Z", "America/New_York", "en-GB"), /^31\/10\/2026.*20:30:00/);
-      assert.match(formatSiteDateTime("2026-11-01T00:30:00Z", "Africa/Casablanca", "en-GB"), /^01\/11\/2026.*01:30:00/);
+      assert.match(formatSiteDateTime("2026-11-01T00:30:00Z", "Africa/Casablanca", "en-GB"), /^01\/11\/2026.*00:30:00/);
+      assert.match(formatSiteDateTime("2026-07-01T00:30:00Z", "Africa/Casablanca", "en-GB"), /^01\/07\/2026.*01:30:00/);
     }
   } finally {
     if (previous === undefined) delete process.env.TZ;
     else process.env.TZ = previous;
   }
+});
+
+test("Casablanca repeats the hour from 01:00 on 20 September 2026", () => {
+  assert.match(formatSiteDateTime("2026-09-20T00:30:00Z", "Africa/Casablanca", "en-GB"), /^20\/09\/2026.*01:30:00/);
+  assert.match(formatSiteDateTime("2026-09-20T01:30:00Z", "Africa/Casablanca", "en-GB"), /^20\/09\/2026.*01:30:00/);
 });
 
 test("calendar dates and minor units format without timezone conversion or precision loss", () => {
