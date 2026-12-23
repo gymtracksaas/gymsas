@@ -209,3 +209,18 @@ test("the receipt text names Membership ends and conditional Renewal from in bot
   assert.match(endedEarlier, /Membership ends : 30\/09\/2026/);
   assert.doesNotMatch(endedEarlier, /Renewal from/);
 });
+
+test("free-plan receipt text omits cash-received wording in both English and French", () => {
+  const free = parseReceiptSummary({ ...receipt, paymentId: null, exempt: true, amountMinor: "0" });
+  const en = receiptText(free, "en", "Africa/Casablanca");
+  assert.match(en, /Free plan receipt — Downtown/);
+  assert.match(en, /0\.00 MAD \(Free plan\)/);
+  assert.match(en, /Exempt · Free plan · Recorded on/);
+  assert.doesNotMatch(en, /\bCash\b|Collected on/i, "free-plan English receipt never claims cash was collected");
+
+  const fr = receiptText(free, "fr", "Africa/Casablanca");
+  assert.match(fr, /Reçu d’inscription — Downtown/);
+  assert.match(fr, /0,00 MAD \(Formule gratuite\)/);
+  assert.match(fr, /Exonéré · Formule gratuite · Enregistré le/);
+  assert.doesNotMatch(fr, /Espèces|Encaissé le|Reçu d’encaissement/i, "free-plan French receipt never claims cash was collected");
+});

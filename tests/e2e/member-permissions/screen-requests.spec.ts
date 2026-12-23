@@ -747,6 +747,9 @@ budgetTest("sidebar dashboard entry, two registrations and logout stay inside th
     await expect(page.getByRole("link", { name: "Open the member record" }), `${lastName} registration is confirmed`).toBeVisible();
     await recorder.settle();
   }
+  await page.getByRole("button", { name: "Close" }).click();
+  await expect(page.getByRole("button", { name: "View receipt" })).toBeVisible();
+  await recorder.settle();
   report.record("registration.twice", registration);
   expect(acceptance.harness.queryRows(`SELECT id FROM app.customers
     WHERE organization_id = '${owner.organizationId}' AND first_name = 'Budget${stamp}'`), "each registration creates one distinct member").toHaveLength(2);
