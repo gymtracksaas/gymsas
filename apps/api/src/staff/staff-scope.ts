@@ -2,15 +2,15 @@ import { sql } from 'drizzle-orm';
 import type { DatabaseTransaction } from '../database/database.service.js';
 import { CustomerDomainError, invalidRequest } from '../customer-domain/errors/customer-domain.error.js';
 import { pagination, queryRecord, rawCustomerQuery } from '../customer-domain/index.js';
-import { uuid } from '../customer-domain/validation/scalars.js';
+import { enumValue, uuid } from '../customer-domain/validation/scalars.js';
 import { statementTimeoutConfigSql } from '../database/read-budget.js';
 import type { CustomerScope } from '../customer-domain/scope/customer-scope.js';
 import type { Pagination } from '../customer-domain/validation/query.js';
 
-export type StaffQuery = Pagination & { authUserId?: string; search?: string };
+export type StaffQuery = Pagination & { authUserId?: string; search?: string; excludeOwner?: boolean };
 
 export function staffQuery(originalUrl: string): StaffQuery {
-  const record = queryRecord(rawCustomerQuery(originalUrl), ['limit', 'offset', 'authUserId', 'q']);
+  const record = queryRecord(rawCustomerQuery(originalUrl), ['limit', 'offset', 'authUserId', 'q', 'excludeOwner']);
   const search = typeof record.q === 'string' ? record.q.trim() : undefined;
   if (search !== undefined && (search.length > 100 || search.includes('\0'))) {
     invalidRequest();
@@ -19,6 +19,9 @@ export function staffQuery(originalUrl: string): StaffQuery {
     ...pagination(record),
     authUserId: record.authUserId === undefined ? undefined : uuid(record.authUserId),
     search,
+    excludeOwner: record.excludeOwner === undefined
+      ? undefined
+      : enumValue(['true', 'false'] as const)(record.excludeOwner) === 'true',
   };
 }
 

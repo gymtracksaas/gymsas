@@ -865,9 +865,10 @@ defaultActionsTest("cashier preset provisions two staff with one restricted role
   const roles = () => harness.queryRows(`SELECT id FROM app.staff_roles WHERE organization_id='${organization}'`);
   await signIn(page, owner);
   await page.goto(`/dashboard/staff?organization=${organization}`);
-  const name = page.getByLabel("Name", { exact: true });
-  await expect(name).toBeVisible();
-  await name.focus();
+  await expect(page.getByText("No staff yet", { exact: true })).toBeVisible();
+  const addStaff = page.getByRole("button", { name: "Add staff", exact: true });
+  await expect(addStaff, "the header and the empty team both offer Add staff").toHaveCount(2);
+  await addStaff.last().click();
   await page.getByLabel("Custom role").selectOption("cashier");
   await expect(page.getByText(/Permet de créer la période/)).toBeVisible();
   await expect(page.getByRole("button", { name: "Create staff account" })).toBeDisabled();
@@ -887,6 +888,7 @@ defaultActionsTest("cashier preset provisions two staff with one restricted role
   const results = await Promise.all([create(email), create(`second-${randomUUID()}@example.test`)]);
   for (const response of results) expect(await response.json()).toMatchObject({status:"provisioned"});
   expect(roles()).toHaveLength(1);
+  await addStaff.last().click();
   await page.getByLabel("Name", {exact:true}).fill("Third cashier");
   await page.getByLabel("Email", {exact:true}).fill(`third-${randomUUID()}@example.test`);
   await page.getByLabel("Custom role").selectOption("cashier");
@@ -897,6 +899,8 @@ defaultActionsTest("cashier preset provisions two staff with one restricted role
   await expect(cashierDialog).toContainText("Third cashier");
   await cashierDialog.getByRole("button", { name: "Close", exact: true }).click();
   await expect(cashierDialog).toHaveCount(0);
+  await expect(page.getByRole("list", { name: "Staff members" }).getByRole("link", { name: /Third cashier/ })).toBeVisible();
+  await expect(addStaff, "focus returns to the remaining button").toBeFocused();
   expect(roles()).toHaveLength(1);
   const [row] = harness.queryRows(`SELECT auth_user_id FROM private.staff_provisioning_operations WHERE organization_id='${organization}' AND contact_email='${email}'`);
   const identity = {email, userId:String(row?.auth_user_id)};
@@ -944,9 +948,7 @@ test("cashier preset explains unavailable permissions and missing sites before c
   `);
   await signIn(page, owner);
   await page.goto(`/dashboard/staff?organization=${organization}`);
-  const name = page.getByLabel("Name", { exact: true });
-  await expect(name).toBeVisible();
-  await name.focus();
+  await page.getByRole("button", { name: "Add staff", exact: true }).first().click();
   await page.getByLabel("Custom role").selectOption("cashier");
   await expect(page.getByText("There are no active sites.")).toBeVisible();
   await expect(page.getByRole("listitem").filter({hasText:"Generate billing periods"})).toContainText("(unavailable)");

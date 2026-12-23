@@ -62,7 +62,7 @@ const presentationModules = new Map([
   ["./ledger-retry", "export const RetryLedger = () => 'Réessayer'"],
   ["./collector-combobox", "export const LedgerCollectorCombobox = ({ selectedLabel }) => selectedLabel"],
   ["./reverse-dialog", "export const ReversePaymentController = ({ children }) => children; export const ReversePaymentTrigger = () => null"],
-  ["./_components/create-staff-form", "export const CreateStaffForm = () => null"],
+  ["./_components/add-staff-dialog", "export const AddStaffButton = () => null; export const AddStaffProvider = ({ children }) => children"],
   ["../payments/pin-controls", "export const CashPinToggle = () => null"],
   ["next/headers", "export const cookies = async () => ({ get: () => undefined })"],
 ]);
@@ -365,7 +365,8 @@ test("a list-only Staff visit makes one directory read and no role option read",
   const html = await renderPage(StaffPage, { organization: ORGANIZATION_ID, offset: "25" });
   assert.match(html, /No staff yet/);
   assert.deepEqual(requestedPaths(), ["/staff"]);
-  assert.equal(dispatched("/staff-roles").length, 0, "role options wait for the first form intent");
+  assert.equal(new URL(calls[0].url).searchParams.get("excludeOwner"), "true");
+  assert.equal(dispatched("/staff-roles").length, 0, "role options wait for the dialog");
 });
 
 test("Payments ledger failures never render the selected collector", async () => {
@@ -500,6 +501,8 @@ test("suspended staff organizations stay read-only without a role lookup", async
 
   const html = await renderPage(StaffPage, { organization: ORGANIZATION_ID });
   assert.match(html, /This organization is read-only/);
+  assert.match(html, /No staff yet/);
+  assert.doesNotMatch(html, /Payment PIN/);
   assert.deepEqual(requestedPaths(), ["/staff"]);
 });
 
@@ -1131,6 +1134,7 @@ test("one collector lookup issues one authorized staff request with no context o
   assert.equal(calls.length, 1);
   const [call] = calls;
   assert.equal(new URL(call.url).pathname, "/staff");
+  assert.equal(new URL(call.url).searchParams.has("excludeOwner"), false, "Caisse still names cash the Owner collected");
   const headers = Object.fromEntries(Object.entries(call.headers ?? {}).map(([name, value]) => [name.toLowerCase(), value]));
   assert.equal(headers["x-organization-id"], ORGANIZATION_ID);
   assert.equal(headers.authorization, "Bearer verified-token");

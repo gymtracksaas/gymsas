@@ -12,6 +12,12 @@ Rolling ledger of recent non-trivial Gymtrack tasks used by the [workflow skill]
 
 ## Entries (newest first)
 
+### 2026-12-23 — Issue #637 (the team first on Staff)
+- **Lane & model(s):** Standard — Claude Opus, solo.
+- **Friction / mistake observed:** The first design put one **Add staff** dialog in the header and one in the empty list. The first creation fills the list, so the dialog of the empty list would disappear before it could confirm the result.
+- **Root cause:** The state of a dialog lived beside a button that its own success removes.
+- **Guardrail:** None (one-off). One provider around the page owns the dialog, and the cashier journey creates from the empty list and checks the confirmation and the focus.
+
 ### 2026-12-23 — Issue #644 (Échéances and Caisse on a phone)
 - **Lane & model(s):** Standard — Claude Opus, solo.
 - **Friction / mistake observed:** The checkout remembered the focused element to return to, but Safari on iPhone does not focus a button that is touched, so closing the dialog could not return to the row.
@@ -124,8 +130,3 @@ Rolling ledger of recent non-trivial Gymtrack tasks used by the [workflow skill]
 - **Observed friction:** Initial `read` with a 1000-line limit truncated two >1000-line API integration tests during bulk edits, caught immediately by `oxlint`; structural tests (`staff-surfaces.test.mjs` and `gym-31-architecture.test.mjs`) also pinned raw `login-form.tsx` post-sign-in expressions before extraction to `post-sign-in.ts`.
 - **Root cause:** Large integration test files exceeded single-window read limits; existing source-scan tests asserted inline implementation rather than the shared post-sign-in helper.
 - **Guardrail proposal:** None (one-off).
-### 2026-12-23 — Issue #615 (owner & collector attribution, safe repair preview)
-- **Lane & model(s):** `Standard` — executor solo. No additional Dashboard requests or SQL statements (same statement count; non-owner staff summary skips `app.staff_memberships` entirely).
-- **Friction / mistake observed:** Initial `read` with a line limit truncated two long API files (`admin-approval.service.ts`, `customer-scope.ts`) before writing them back; caught immediately by `tsc --noEmit`.
-- **Root cause:** Reading a file for full-content replacement without passing a limit exceeding `totalLines`.
-- **Guardrail proposal:** None (one-off). Always check `totalLines` before writing back a read buffer.

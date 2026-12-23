@@ -12,6 +12,8 @@ import {
   staffMemberResponseValidator,
   staffPageResponseValidator,
   staffRoleDetailLabel,
+  staffRowRoleLabel,
+  staffRows,
   staffSiteAccessLabel,
   staffStateLabel,
   validateCreateStaffOutcome,
@@ -216,14 +218,40 @@ test("staff destinations carry only organization context", () => {
   assert.equal(staffDetailHref(STAFF.id, ORG), `/dashboard/staff/${STAFF.id}?organization=${ORG}`);
 });
 
-test("staffSiteAccessLabel shows All sites · Owner for active owners and truthful site access otherwise", () => {
+test("staffSiteAccessLabel shows All sites · Owner for active owners and truthful site names otherwise", () => {
+  const siteId = (n) => `00000000-0000-4000-8000-0000000000${20 + n}`;
+  const sites = [1, 2, 3, 4].map((n) => ({ id: siteId(n), name: `Site ${n}` }));
   const activeOwner = { ...STAFF, role: "owner", status: "active", siteIds: [] };
   const deactivatedOwner = { ...DEACTIVATED, role: "owner", status: "deactivated", siteIds: [] };
-  const noSitesStaff = { ...STAFF, role: null, siteIds: [] };
-  const twoSitesStaff = { ...STAFF, siteIds: [SITE_A, "00000000-0000-4000-8000-000000000022"] };
+  const at = (...siteIds) => ({ ...STAFF, role: null, siteIds });
 
-  assert.equal(staffSiteAccessLabel(activeOwner), "All sites · Owner");
-  assert.equal(staffSiteAccessLabel(deactivatedOwner), "No site access");
-  assert.equal(staffSiteAccessLabel(noSitesStaff), "No site access");
-  assert.equal(staffSiteAccessLabel(twoSitesStaff), "2 site(s)");
+  assert.equal(staffSiteAccessLabel(activeOwner, sites), "All sites · Owner");
+  assert.equal(staffSiteAccessLabel(deactivatedOwner, sites), "No site access");
+  assert.equal(staffSiteAccessLabel(at(), sites), "No site access");
+  assert.equal(staffSiteAccessLabel(at(siteId(2).toUpperCase(), siteId(1)), sites, 2), "Site 2, Site 1");
+  assert.equal(staffSiteAccessLabel(at(...sites.map(({ id }) => id)), sites, 2), "Site 1, Site 2 +2");
+  assert.equal(staffSiteAccessLabel(at(...sites.map(({ id }) => id)), sites), "Site 1, Site 2, Site 3, Site 4");
+  assert.equal(staffSiteAccessLabel(at(siteId(9), siteId(1)), sites, 2), "Site 1", "a site outside the active list is not counted");
+  assert.equal(staffSiteAccessLabel(at(siteId(9)), sites, 2), "No site access");
+});
+
+test("a list row names the role and adds the email only when the name does not identify the person", () => {
+  assert.equal(staffRowRoleLabel(STAFF), "Manager");
+  assert.equal(staffRowRoleLabel({ ...STAFF, role: null, customRoleName: "Front desk" }), "Front desk");
+  assert.equal(staffRowRoleLabel({ ...STAFF, role: null, customRoleName: null }), "Custom role");
+  assert.equal(staffRowRoleLabel({ ...STAFF, role: "owner" }), "Owner");
+
+  const person = (displayName, contactEmail) => ({ ...STAFF, displayName, contactEmail });
+  const rows = staffRows([
+    person("Sara Demo", "sara.one@example.test"),
+    person("Karim Demo", "karim@example.test"),
+    person(" sara demo ", null),
+    person(null, "unnamed@example.test"),
+  ]);
+  assert.deepEqual(rows.map(({ name, email }) => [name, email]), [
+    ["Sara Demo", "sara.one@example.test"],
+    ["Karim Demo", null],
+    ["sara demo", "Email unavailable"],
+    ["Name unavailable", "unnamed@example.test"],
+  ]);
 });

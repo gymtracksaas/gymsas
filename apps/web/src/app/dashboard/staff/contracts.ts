@@ -278,11 +278,42 @@ export function staffStateLabel(staff: StaffMember): string {
   return staff.status === "deactivated" ? "Deactivated" : "Active";
 }
 
-export function staffSiteAccessLabel(staff: StaffMember): string {
-  if (staff.role === "owner" && staff.status === "active") return "All sites · Owner";
-  if (staff.siteIds.length === 0) return "No site access";
-  return `${staff.siteIds.length} site(s)`;
+export function staffRowRoleLabel(staff: StaffMember): string {
+  if (staff.role === "owner") return "Owner";
+  if (staff.role === "manager") return "Manager";
+  return staff.customRoleName?.trim() || "Custom role";
 }
+
+export function staffSiteAccessLabel(
+  staff: StaffMember,
+  sites: readonly { id: string; name: string }[],
+  shown = Number.POSITIVE_INFINITY,
+): string {
+  if (staff.role === "owner" && staff.status === "active") return "All sites · Owner";
+  const names = staff.siteIds
+    .map((siteId) => sites.find((site) => site.id.toLowerCase() === siteId.toLowerCase())?.name)
+    .filter((name): name is string => typeof name === "string");
+  if (names.length === 0) return "No site access";
+  const hidden = names.length - shown;
+  return hidden > 0 ? `${names.slice(0, shown).join(", ")} +${hidden}` : names.join(", ");
+}
+
+export function staffRows(items: readonly StaffMember[]): { staff: StaffMember; name: string; email: string | null }[] {
+  const label = (staff: StaffMember) => staff.displayName?.trim() || "Name unavailable";
+  const counts = new Map<string, number>();
+  for (const staff of items) {
+    const key = label(staff).toLowerCase();
+    counts.set(key, (counts.get(key) ?? 0) + 1);
+  }
+  return items.map((staff) => {
+    const name = label(staff);
+    const ambiguous = !staff.displayName?.trim() || (counts.get(name.toLowerCase()) ?? 0) > 1;
+    return { staff, name, email: ambiguous ? staff.contactEmail?.trim() || "Email unavailable" : null };
+  });
+}
+
+export const STAFF_CREATION_UNKNOWN_MESSAGE =
+  "The result is unknown. Retry reconciliation with the same details to safely resolve this request.";
 
 export function staffFailureMessage(failure: CustomerFailure): string {
   switch (failure) {

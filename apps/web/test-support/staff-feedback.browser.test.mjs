@@ -85,14 +85,23 @@ after(async () => {
   if (browserPromise) await (await browserPromise).close();
 });
 
+async function openCreation(page) {
+  await page.getByRole("button", { name: "Add staff", exact: true }).click();
+  const form = page.getByRole("dialog", { name: "Add staff", exact: true });
+  await expect(form).toBeVisible();
+  await expect(page.getByLabel("Name", { exact: true })).toBeFocused();
+  return form;
+}
+
 async function fillCreation(page) {
+  await openCreation(page);
   await page.getByLabel("Name", { exact: true }).fill("Sara Demo");
   await page.getByLabel("Email", { exact: true }).fill("sara.demo@example.test");
   await page.getByLabel("Custom role").selectOption("00000000-0000-4000-8000-000000000202");
   await page.getByRole("checkbox", { name: "North site", exact: true }).check();
 }
 
-test("confirmed creation opens a success popup with the person, role, sites and next step, then clears the form", async () => {
+test("confirmed creation opens a success popup with the person, role, sites and next step, then returns to Add staff", async () => {
   const screen = await mount("?view=create");
   const { page } = screen;
   await fillCreation(page);
@@ -106,13 +115,15 @@ test("confirmed creation opens a success popup with the person, role, sites and 
   await expect(dialog).toContainText("They must sign in with the temporary password and change it within 72 hours.");
   await expect(dialog).not.toContainText("password:");
   assert.notEqual(await page.evaluate(() => document.activeElement === document.body), true, "focus moves into the popup");
+  await expect(page.getByLabel("Name", { exact: true }), "the form dialog closed").toHaveCount(0);
   await page.keyboard.press("Escape");
   await expect(dialog).toHaveCount(0);
+  await expect(page.getByRole("button", { name: "Add staff", exact: true })).toBeFocused();
+  await openCreation(page);
   await expect(page.getByLabel("Name", { exact: true })).toHaveValue("");
   await expect(page.getByLabel("Email", { exact: true })).toHaveValue("");
   await expect(page.getByLabel("Custom role")).toHaveValue("");
   await expect(page.getByRole("checkbox", { name: "North site", exact: true })).not.toBeChecked();
-  await expect(page.getByLabel("Name", { exact: true })).toBeFocused();
   assert.deepEqual(await screen.calls(), ["POST /staff"]);
   assert.deepEqual(screen.errors, []);
   await screen.close();
@@ -125,7 +136,8 @@ test("refused and uncertain creations show no popup and keep the entry", async (
     await fillCreation(page);
     await page.getByRole("button", { name: "Create staff account" }).click();
     await expect(page.getByRole("alert")).toBeVisible();
-    await expect(page.getByRole("dialog")).toHaveCount(0);
+    await expect(page.getByRole("dialog", { name: "Staff account created" })).toHaveCount(0);
+    await expect(page.getByRole("dialog", { name: "Add staff", exact: true })).toBeVisible();
     await expect(page.getByLabel("Name", { exact: true })).toHaveValue("Sara Demo");
     await expect(page.getByLabel("Email", { exact: true })).toHaveValue("sara.demo@example.test");
     await expect(page.getByLabel("Custom role")).toHaveValue("00000000-0000-4000-8000-000000000202");
@@ -144,12 +156,55 @@ test("refused and uncertain creations show no popup and keep the entry", async (
   }
 });
 
+test("a refused field keeps every value and takes the focus", async () => {
+  const screen = await mount("?view=create&mode=field");
+  const { page } = screen;
+  await fillCreation(page);
+  await page.getByRole("button", { name: "Create staff account" }).click();
+  const email = page.getByLabel("Email", { exact: true });
+  await expect(page.getByRole("alert")).toContainText("Enter a complete email address");
+  await expect(email).toBeFocused();
+  await expect(email).toHaveAttribute("aria-invalid", "true");
+  await expect(email).toHaveAccessibleDescription(/Enter a complete email address/);
+  await expect(page.getByLabel("Name", { exact: true })).toHaveValue("Sara Demo");
+  await expect(email).toHaveValue("sara.demo@example.test");
+  await expect(page.getByLabel("Custom role")).toHaveValue("00000000-0000-4000-8000-000000000202");
+  await expect(page.getByRole("checkbox", { name: "North site", exact: true })).toBeChecked();
+  await screen.close();
+});
+
+test("a lost connection offers a safe retry with the same key, and the next person gets a new one", async () => {
+  const screen = await mount("?view=create&mode=lost");
+  const { page } = screen;
+  await fillCreation(page);
+  await page.getByRole("button", { name: "Create staff account" }).click();
+  await expect(page.getByRole("alert")).toContainText("The result is unknown.");
+  await expect(page.getByLabel("Email", { exact: true })).toHaveValue("sara.demo@example.test");
+  await page.getByRole("button", { name: "Retry reconciliation safely" }).click();
+  const created = page.getByRole("dialog", { name: "Staff account created" });
+  await expect(created).toBeVisible();
+  await created.getByRole("button", { name: "Close", exact: true }).click();
+  await fillCreation(page);
+  await page.getByRole("button", { name: "Create staff account" }).click();
+  await expect(created).toBeVisible();
+  const [first, retry, next, ...rest] = await page.evaluate(() => window.staffKeys);
+  assert.deepEqual(rest, []);
+  assert.match(first, /^[0-9a-f-]{36}$/);
+  assert.equal(retry, first);
+  assert.notEqual(next, first);
+  assert.deepEqual(screen.errors, []);
+  await screen.close();
+});
+
 test("double click creates one account", async () => {
   const screen = await mount("?view=create&mode=slow");
   const { page } = screen;
   await fillCreation(page);
   const button = page.getByRole("button", { name: "Create staff account" });
   await button.dblclick();
+  await expect(page.getByRole("button", { name: "Close add staff dialog" }), "the dialog stays until the result is known").toBeDisabled();
+  await page.keyboard.press("Escape");
+  await expect(page.getByRole("dialog", { name: "Add staff", exact: true })).toBeVisible();
   await expect(page.getByRole("dialog", { name: "Staff account created" })).toBeVisible();
   assert.deepEqual(await screen.calls(), ["POST /staff"]);
   await screen.close();
@@ -267,7 +322,7 @@ test("deactivation keeps its confirmation and styles its result", async () => {
   await refused.close();
 });
 
-test("successful creation via state.created is not treated as unsaved, including create another and reset", async () => {
+test("a created account is not unsaved, and closing the dialog asks only about typed values", async () => {
   const screen = await mount("?view=create");
   const { page } = screen;
   await fillCreation(page);
@@ -276,26 +331,39 @@ test("successful creation via state.created is not treated as unsaved, including
   await expect(createdDialog).toBeVisible();
   await createdDialog.getByRole("button", { name: "Create another" }).click();
   await expect(createdDialog).toHaveCount(0);
-  await expect(page.getByLabel("Name", { exact: true })).toBeFocused();
+  const form = page.getByRole("dialog", { name: "Add staff", exact: true });
+  const name = page.getByLabel("Name", { exact: true });
+  await expect(name).toBeFocused();
+  await expect(name).toHaveValue("");
 
-  await page.getByRole("button", { name: "Cancel", exact: true }).click();
-  await expect(page.getByRole("alertdialog", { name: "Discard your changes?" })).toHaveCount(0);
-
-  await page.getByLabel("Name", { exact: true }).fill("Second Draft");
-  await page.getByRole("button", { name: "Cancel", exact: true }).click();
+  const addStaff = page.getByRole("button", { name: "Add staff", exact: true });
   const discardDialog = page.getByRole("alertdialog", { name: "Discard your changes?" });
-  await expect(discardDialog).toBeVisible();
-  await discardDialog.getByRole("button", { name: "Keep editing" }).click();
-  await expect(discardDialog).toHaveCount(0);
-  await expect(page.getByLabel("Name", { exact: true })).toHaveValue("Second Draft");
+  for (const leave of [
+    () => page.getByRole("button", { name: "Cancel", exact: true }).click(),
+    () => page.getByRole("button", { name: "Close add staff dialog" }).click(),
+    () => page.keyboard.press("Escape"),
+  ]) {
+    await leave();
+    await expect(discardDialog).toHaveCount(0);
+    await expect(form).toHaveCount(0);
+    await expect(addStaff).toBeFocused();
 
-  await page.getByRole("button", { name: "Cancel", exact: true }).click();
-  await expect(discardDialog).toBeVisible();
-  await discardDialog.getByRole("button", { name: "Discard changes" }).click();
-  await expect(discardDialog).toHaveCount(0);
-  await expect(page.getByLabel("Name", { exact: true })).toHaveValue("");
-  await page.getByRole("button", { name: "Cancel", exact: true }).click();
-  await expect(discardDialog).toHaveCount(0);
+    await openCreation(page);
+    await name.fill("Second Draft");
+    await leave();
+    await expect(discardDialog).toBeVisible();
+    await discardDialog.getByRole("button", { name: "Keep editing" }).click();
+    await expect(discardDialog).toHaveCount(0);
+    await expect(name).toHaveValue("Second Draft");
+    await expect(name).toBeFocused();
+
+    await leave();
+    await discardDialog.getByRole("button", { name: "Discard changes" }).click();
+    await expect(form).toHaveCount(0);
+    await expect(addStaff).toBeFocused();
+    await openCreation(page);
+    await expect(name).toHaveValue("");
+  }
   assert.deepEqual(screen.errors, []);
   await screen.close();
 });

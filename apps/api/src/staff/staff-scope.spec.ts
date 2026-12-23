@@ -29,11 +29,21 @@ describe('owner staff administration scope', () => {
       '/staff?offset=100001',
       '/staff?limit=1&limit=2',
       '/staff?unknown=1',
+      '/staff?excludeOwner=',
+      '/staff?excludeOwner=1',
+      '/staff?excludeOwner=TRUE',
+      '/staff?excludeOwner=true&excludeOwner=true',
     ]) {
       expect(() => staffQuery(url)).toThrowError(
         expect.objectContaining({ status: 400 }),
       );
     }
+  });
+
+  it('leaves the Owner out only when the caller asks for it', () => {
+    expect(staffQuery('/staff').excludeOwner).toBeUndefined();
+    expect(staffQuery('/staff?excludeOwner=false').excludeOwner).toBe(false);
+    expect(staffQuery('/staff?excludeOwner=true&limit=25')).toEqual({ limit: 25, offset: 0, excludeOwner: true });
   });
 
   it('binds the transaction-local organization for the reviewed RLS policies', async () => {
