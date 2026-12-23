@@ -81,10 +81,10 @@ describe('owner identity repair migration and former+current collector attributi
       (${memSecond}, ${orgSecond}, ${userExact}, 'manager', NULL, NULL)`;
 
     await admin`INSERT INTO private.demo_requests
-      (id, full_name, email, phone, gym_name, status, decision_version, idempotency_key_hash, request_fingerprint) VALUES
-      (${appExact}, '  Amina Owner  ', 'Amina.Owner@Example.Test', '+212600000615', 'Exact Repair Gym', 'approved', 1, 'hash-615-exact', 'fp-615-exact'),
-      (${appPartialFill}, 'Different App Name', 'partial.owner@example.test', '+212600000616', 'Partial Fill Gym', 'approved', 1, 'hash-615-partial', 'fp-615-partial'),
-      (${appAmbig}, 'Ambiguous Owner', 'ambig.owner@example.test', '+212600000617', 'Ambiguous Gym', 'approved', 1, 'hash-615-ambig', 'fp-615-ambig')`;
+      (id, full_name, email, phone, gym_name, status, decision_version, decided_at, decided_by_auth_user_id, idempotency_key_hash, request_fingerprint) VALUES
+      (${appExact}, '  Amina Owner  ', 'Amina.Owner@Example.Test', '+212600000615', 'Exact Repair Gym', 'approved', 1, now(), ${customerFixture.platformOnly}, 'hash-615-exact', 'fp-615-exact'),
+      (${appPartialFill}, 'Different App Name', 'partial.owner@example.test', '+212600000616', 'Partial Fill Gym', 'approved', 1, now(), ${customerFixture.platformOnly}, 'hash-615-partial', 'fp-615-partial'),
+      (${appAmbig}, 'Ambiguous Owner', 'ambig.owner@example.test', '+212600000617', 'Ambiguous Gym', 'approved', 1, now(), ${customerFixture.platformOnly}, 'hash-615-ambig', 'fp-615-ambig')`;
 
     await admin`INSERT INTO private.provisioning_operations
       (id, application_id, claimed_decision_version, organization_id, reserved_principal_id, auth_user_id, membership_id, status, stage, attempt, fence) VALUES
@@ -135,7 +135,7 @@ describe('owner identity repair migration and former+current collector attributi
     const rehireUser = id(601);
     const revokedMem = id(602);
     const activeMem = id(603);
-    const memberId = id(604);
+    const customerId = id(604);
     const planId = id(605);
     const membershipId = id(606);
     const periodId = id(607);
@@ -147,16 +147,16 @@ describe('owner identity repair migration and former+current collector attributi
       (${revokedMem}, ${atlas}, ${rehireUser}, 'manager', 'Old Name', 'old.rehire@atlas.test', now() - interval '30 days', now() - interval '10 days'),
       (${activeMem}, ${atlas}, ${rehireUser}, 'manager', 'Current Name', 'current.rehire@atlas.test', now() - interval '1 day', NULL)`;
 
-    await admin`INSERT INTO app.members (id, organization_id, member_number, full_name, phone)
-      VALUES (${memberId}, ${atlas}, 'MEM-615-REHIRE', 'Test Member', '+212600000699')`;
-    await admin`INSERT INTO app.membership_plans (id, organization_id, name, duration_months, price_minor, currency)
-      VALUES (${planId}, ${atlas}, 'Plan 615', 1, 50000, 'MAD')`;
-    await admin`INSERT INTO app.memberships (id, organization_id, member_id, plan_id, home_site_id, start_date, end_date, status)
-      VALUES (${membershipId}, ${atlas}, ${memberId}, ${planId}, ${atlasOne}, current_date, current_date + 30, 'active')`;
-    await admin`INSERT INTO app.membership_periods (id, organization_id, membership_id, site_id, period_index, period_start, period_end, amount_due_minor)
-      VALUES (${periodId}, ${atlas}, ${membershipId}, ${atlasOne}, 0, current_date, current_date + 30, 50000)`;
-    await admin`INSERT INTO app.payments (id, organization_id, membership_period_id, collected_site_id, amount_minor, currency, payment_method, recorded_by_auth_user_id, received_at, recorded_at)
-      VALUES (${paymentId}, ${atlas}, ${periodId}, ${atlasOne}, 50000, 'MAD', 'cash', ${rehireUser}, now(), now())`;
+    await admin`INSERT INTO app.customers (id, organization_id, site_id, first_name, last_name, status)
+      VALUES (${customerId}, ${atlas}, ${atlasOne}, 'Rehire', 'Member', 'active')`;
+    await admin`INSERT INTO app.membership_plans (id, organization_id, name, interval_months, price_minor, currency, status)
+      VALUES (${planId}, ${atlas}, 'Plan 615', 1, 50000, 'MAD', 'active')`;
+    await admin`INSERT INTO app.memberships (id, organization_id, site_id, customer_id, membership_plan_id, start_date, end_date, status, price_minor, interval_months, currency, calendar_rule_id)
+      VALUES (${membershipId}, ${atlas}, ${atlasOne}, ${customerId}, ${planId}, '2026-01-01', '2030-01-01', 'active', 50000, 1, 'MAD', 'calendar_anniversary_v1')`;
+    await admin`INSERT INTO app.membership_periods (id, organization_id, site_id, customer_id, membership_id, starts_on, ends_on_exclusive, due_date, price_minor, status)
+      VALUES (${periodId}, ${atlas}, ${atlasOne}, ${customerId}, ${membershipId}, current_date, current_date + 30, current_date, 50000, 'expected')`;
+    await admin`INSERT INTO app.payments (id, organization_id, membership_period_id, collected_site_id, amount_minor, recorded_by_auth_user_id, received_at, recorded_at)
+      VALUES (${paymentId}, ${atlas}, ${periodId}, ${atlasOne}, 50000, ${rehireUser}, now(), now())`;
 
     const summary = await new FinancialReadService(harness.database, RbacRolloutState.disabled())
       .summary({ id: atlasOwner }, atlas);

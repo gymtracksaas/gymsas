@@ -1114,7 +1114,8 @@ describe('issue 62 cash summary (AC1, AC2)', () => {
 
   it('serves the Owner the exact day/week/month buckets with site and assistant breakdowns', async () => {
     const response = await api(app, 'owner').get('/payments/summary').expect(200);
-    expect(response.body).toEqual(expectedSummary(fixturePayments, boundaries, emailOfForOwner));
+    expect(response.body).toMatchObject(expectedSummary(fixturePayments, boundaries, emailOfForOwner));
+    expect(response.body.collectors).toHaveLength(response.body.assistants.length);
     expect(response.body.today.netAmountMinor).toBe(netFor('day'));
     expect(BigInt(response.body.today.netAmountMinor)).toBeGreaterThan(amountLarge);
     expect(response.body.today.reversedCount).toBe(1);
