@@ -12,6 +12,12 @@ Rolling ledger of recent non-trivial Gymtrack tasks used by the [workflow skill]
 
 ## Entries (newest first)
 
+### 2026-12-23 — Issue #640 (Clear filters only when a filter is active)
+- **Lane & model(s):** Simple — Claude Opus, solo.
+- **Friction / mistake observed:** The Caisse reset rebuilt its fields inside the click, before the link could navigate, so the browser could reload the whole page. The issue also expects filters to work without JavaScript, but the fields stay disabled until the page is ready.
+- **Root cause:** React applies a state change from a document listener before the event reaches the link.
+- **Guardrail:** None (one-off). The Caisse journey now checks the address, the focus and the removed action after a reset.
+
 ### 2026-12-23 — Issue #639 (member number, phone and site)
 - **Lane & model(s):** Standard — Claude Opus, solo.
 - **Friction / mistake observed:** The `GT-` form was written three times in SQL and once in TypeScript, although the receipt query already read the complete member row.
@@ -122,9 +128,3 @@ Rolling ledger of recent non-trivial Gymtrack tasks used by the [workflow skill]
 - **Friction / mistake observed:** None. Grepping all `getByText(*Date)` assertions across E2E specs before finishing caught three additional ISO-date assertions on Membership details in `membership-journey.spec.ts` beyond the four specs named in the issue.
 - **Root cause:** Membership details switched from ISO `YYYY-MM-DD` to `DD/MM/YYYY` to unify date formatting with its payment periods list.
 - **Guardrail proposal:** None (one-off).
-
-### 2026-12-22 — Issue #193 (Infisical DEV settings and agent setup)
-- **Lane & model(s):** Standard — Codex, then Claude Opus.
-- **Friction / mistake observed:** API startup rejected hosted Observe credentials. A new Infisical variable would have stopped every branch that did not list it. The work started from the retired GitLab `develop`, 120 commits behind GitHub.
-- **Root cause:** The local API expects a separate Observe application. The launcher treated the shared store as if it matched one branch. The checkout's `origin` still points to GitLab.
-- **Guardrail status:** Tests require hosted Observe keys to be dropped and local telemetry to have its own pair, and unlisted variables to be skipped by name.

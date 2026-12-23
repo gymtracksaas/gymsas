@@ -14,6 +14,7 @@ import { canReadPlans, findCreatedPlan, planReadDeniedMessage, validateMembershi
 import { PlanCreatedBanner } from "./_components/plan-created-banner";
 import { PlanFailure } from "./_components/plan-state";
 import { selectedOrganization } from "@/app/dashboard/_lib/selected-organization";
+import { hasAppliedFilter } from "../_lib/applied-filters";
 import { WorkspaceShell } from "../_components/workspace-shell";
 import { WorkspaceRefusal, resolveRefusedWorkspace } from "../_components/workspace-refusal";
 
@@ -39,6 +40,9 @@ export default async function PlansPage({ searchParams }: { searchParams: Promis
   if ("failure" in selection) return <PlanFailure failure={selection.failure} />;
 
   const organizationId = params.organization;
+  const clearHref = hasAppliedFilter(params) && typeof organizationId === "string" && validPlanUuid(organizationId)
+    ? `/dashboard/plans?organization=${encodeURIComponent(organizationId)}`
+    : undefined;
   const q = typeof params.q === "string" ? params.q.trim() : "";
   const status = typeof params.status === "string" ? params.status : "";
   const offsetRaw = typeof params.offset === "string" ? params.offset : "0";
@@ -49,7 +53,7 @@ export default async function PlansPage({ searchParams }: { searchParams: Promis
       (params.offset !== undefined && typeof params.offset !== "string") || q.length > 100 ||
       (status !== "" && status !== "active" && status !== "inactive") ||
       !Number.isSafeInteger(offset) || offset < 0 || offset > MAX_OFFSET) {
-    return <PlanFailure failure="validation" />;
+    return <PlanFailure clearHref={clearHref} failure="validation" />;
   }
 
   const query = new URLSearchParams({ limit: String(LIMIT), offset: String(offset) });
@@ -68,7 +72,7 @@ export default async function PlansPage({ searchParams }: { searchParams: Promis
         return <WorkspaceRefusal organization={refused.organization} workspace={refused.workspace} page="plans" title="Plans are unavailable" message={planReadDeniedMessage(refused.organization)} />;
       }
     }
-    return <PlanFailure failure={result.failure} />;
+    return <PlanFailure clearHref={clearHref} failure={result.failure} />;
   }
   const { organization } = result;
   const canWrite = organization.role === "owner" && organization.status === "active";
@@ -122,15 +126,13 @@ export default async function PlansPage({ searchParams }: { searchParams: Promis
               <option value="inactive">Inactive</option>
             </NativeSelect>
           </div>
-          <div className="flex flex-wrap items-center gap-x-5 gap-y-2 sm:col-span-2">
-            <Link data-clear-filters
-              className={workspaceLinkClass}
-              href={`/dashboard/plans?organization=${encodeURIComponent(organizationId)}`}
-              prefetch={false}
-            >
-              Clear filters
-            </Link>
-          </div>
+          {clearHref ? (
+            <div className="flex flex-wrap items-center gap-x-5 gap-y-2 sm:col-span-2">
+              <Link data-clear-filters className={workspaceLinkClass} href={clearHref} prefetch={false}>
+                Clear filters
+              </Link>
+            </div>
+          ) : null}
         </LiveFilterForm>
       </Card>
 

@@ -136,7 +136,7 @@ Base token `--radius: 0.625rem` (`10px`):
   - `StateCardView`: Whole-screen denied, outage, or no-access states.
 
 - **Operational Patterns:**
-  - `LiveFilterForm` (`dashboard/_components/live-filter-form.tsx`): URL-synced GET filter bar with hydration-safe fieldset gating, selects applied immediately while text and date edits coalesce into one scheduled navigation (IME composition preserved, superseded drafts cancelled on navigation), transition pending announcement (`role="status"` `"Updating results..."`), and clear-filters reset.
+  - `LiveFilterForm` (`dashboard/_components/live-filter-form.tsx`): URL-synced GET filter bar with hydration-safe fieldset gating, selects applied immediately while text and date edits coalesce into one scheduled navigation (IME composition preserved, superseded drafts cancelled on navigation), transition pending announcement (`role="status"` `"Updating results..."`), and clear-filters reset that returns the focus to the first field.
   - `MemberCombobox` (`dashboard/memberships/_components/member-combobox.tsx`): Headless `@ui-sdk/react` async combobox styled exclusively with Gymtrack tokens. Do not import `@ui-sdk`'s global stylesheet.
   - Skeletons (`dashboard/_components/loading-skeletons.tsx`): Route-level loading geometry matching final layout to prevent layout shift.
 

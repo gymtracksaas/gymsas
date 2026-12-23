@@ -403,6 +403,15 @@ test("both pages redirect revoked or denied unscoped sessions to no access", asy
   }
 });
 
+test("Caisse offers Réinitialiser only for a filter in the address, including an invalid date", async () => {
+  const page = (params) => renderPage(PaymentsPage, { organization: ORGANIZATION_ID, ...params });
+  assert.doesNotMatch(await page({}), /Réinitialiser/);
+  assert.doesNotMatch(await page({ siteId: "", receivedFrom: "" }), /Réinitialiser/);
+  for (const params of [{ reversal: "active" }, { siteId: id(2) }, { receivedFrom: "2026-11-01" }, { receivedFrom: "2026-02-31" }]) {
+    assert.equal((await page(params)).match(/Réinitialiser/g)?.length, 1, JSON.stringify(params));
+  }
+});
+
 test("a reversed or invalid date range shows an inline error and sends no ledger request", async () => {
   for (const [params, field] of [
     [{ receivedFrom: "2026-11-30", receivedTo: "2026-11-01" }, "ledger-received-to"],
