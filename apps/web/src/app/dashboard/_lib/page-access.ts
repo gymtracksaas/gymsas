@@ -109,6 +109,19 @@ export function pageAccessDeniedMessage(
   return `Your role does not include access to ${WORKSPACE_PAGE_LABELS[page]}.`;
 }
 
+export function pageRefusalMessage(
+  page: WorkspacePageKey,
+  organization: MeContextOrganization,
+): string {
+  if (page === "members" && canReadMembers(organization)) {
+    return "You do not have access to this organization or site.";
+  }
+  if (page === "deadlines" && canViewDeadlines(organization)) {
+    return "You do not have access to this Échéances view or site.";
+  }
+  return pageAccessDeniedMessage(page, organization);
+}
+
 export function dashboardReturnHref(organizationId: string | null | undefined): string {
   if (typeof organizationId === "string" && UUID_PATTERN.test(organizationId)) {
     return `/dashboard?organization=${encodeURIComponent(organizationId.toLowerCase())}`;

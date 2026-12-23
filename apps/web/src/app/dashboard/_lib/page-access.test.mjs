@@ -11,8 +11,8 @@ import {
   canViewDeadlines,
   dashboardReturnHref,
   pageAccessDeniedMessage,
+  pageRefusalMessage,
 } from "./page-access.ts";
-import { dashboardNavigation } from "../_components/dashboard-navigation-model.ts";
 
 const ORG_ID = "00000000-0000-4000-8000-000000000001";
 
@@ -129,4 +129,27 @@ test("dashboardReturnHref preserves a valid selected organization and falls back
   );
   assert.equal(dashboardReturnHref(undefined), "/dashboard");
   assert.equal(dashboardReturnHref("not-a-uuid"), "/dashboard");
+});
+
+test("a backend 403 on a page the role can open names site, view or changed access instead of a missing role grant", () => {
+  const memberReader = custom(["members.read"]);
+  assert.equal(canReadMembers(memberReader), true);
+  assert.equal(pageRefusalMessage("members", memberReader), "You do not have access to this organization or site.");
+  assert.equal(pageRefusalMessage("members", org({ role: "manager" })), "You do not have access to this organization or site.");
+
+  const deadlineReader = custom(["members.read", "memberships.read"]);
+  assert.equal(canViewDeadlines(deadlineReader), true);
+  assert.equal(pageRefusalMessage("deadlines", deadlineReader), "You do not have access to this Échéances view or site.");
+  assert.equal(pageRefusalMessage("deadlines", org({ role: "manager" })), "You do not have access to this Échéances view or site.");
+});
+
+test("a refusal on a page the role cannot open still names the missing role access", () => {
+  const accounts = custom(["payments.summary.read"]);
+  assert.equal(pageRefusalMessage("members", accounts), "Your role does not include access to Members.");
+  assert.equal(pageRefusalMessage("deadlines", accounts), "Your role does not include access to Échéances.");
+  assert.equal(pageRefusalMessage("deadlines", custom(["members.read"])), "Your role does not include access to Échéances.");
+  assert.equal(
+    pageRefusalMessage("deadlines", custom(["members.read", "memberships.read"], "suspended")),
+    "Échéances is unavailable while this organization is inactive.",
+  );
 });

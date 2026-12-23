@@ -15,7 +15,7 @@ import { AddMemberDialog } from "./_components/add-member-dialog";
 import { MemberForm } from "./_components/member-form";
 import { MemberFailure } from "./_components/member-state";
 import { WorkspaceRefusal, resolveRefusedWorkspace } from "../_components/workspace-refusal";
-import { canReadMembers } from "../_lib/page-access";
+import { canReadMembers, pageRefusalMessage } from "../_lib/page-access";
 import { MembersWorkspace } from "./_components/members-workspace";
 import { canRegisterAndCollect } from "../deadlines/contracts";
 import { checkoutCapabilities } from "../deadlines/checkout-capabilities";
@@ -70,7 +70,7 @@ export default async function MembersPage({ searchParams }: { searchParams: Prom
     if (result.failure === "forbidden") {
       const refused = await resolveRefusedWorkspace(selectedId, request, result);
       if (refused) {
-        return <WorkspaceRefusal organization={refused.organization} workspace={refused.workspace} page="members" title="Members are unavailable" />;
+        return <WorkspaceRefusal organization={refused.organization} workspace={refused.workspace} page="members" title="Members are unavailable" message={pageRefusalMessage("members", refused.organization)} />;
       }
     }
     return <MemberFailure failure={result.failure} />;

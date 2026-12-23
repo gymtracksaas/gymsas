@@ -451,7 +451,7 @@ const WorkspaceFrame = memo(function WorkspaceFrame({ projection, children }: { 
           organizationId: projection.organizationId,
           role: projection.role,
           organizationCount: projection.organizationCount ?? 1,
-          allowedPages: projection.allowedPages,
+          allowedPages: projection.allowedPages ?? ["dashboard"],
         }),
         projection,
       )

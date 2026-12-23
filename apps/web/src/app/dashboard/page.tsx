@@ -414,12 +414,14 @@ async function renderReadyWorkspace({
                 </section>
               ) : null}
 
+              {canOpenWorkspacePage(organization, "members") ? (
               <Card aria-labelledby="front-desk-heading" className="gap-4 rounded-2xl p-5">
                 <h2 className="text-base font-semibold" id="front-desk-heading">
                   Front desk
                 </h2>
                 <QuickMemberSearch organizationId={organization.id} />
               </Card>
+              ) : null}
 
               {directLogin ? <DirectLoginCanonicalUrl organizationId={organization.id} /> : null}
               {directLogin && !startedOverview ? (

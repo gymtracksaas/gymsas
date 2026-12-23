@@ -143,7 +143,7 @@ export function dashboardNavigation({
   organizationId: string;
   role: StaffRole;
   organizationCount: number;
-  allowedPages?: readonly WorkspacePageKey[];
+  allowedPages: readonly WorkspacePageKey[];
 }): DashboardNavigation {
   const href = (path: string) =>
     `${path}?organization=${encodeURIComponent(organizationId)}`;
@@ -152,7 +152,7 @@ export function dashboardNavigation({
     { key: "dashboard", label: "Dashboard", href: dashboardHref(organizationId) },
   ];
 
-  const allowed = allowedPages ? new Set<DashboardNavKey>(allowedPages) : null;
+  const allowed = new Set<DashboardNavKey>(allowedPages ?? ["dashboard"]);
 
   const manageAll: DashboardNavItem[] = [
     { key: "members", label: "Members", href: href("/dashboard/members") },
@@ -160,7 +160,7 @@ export function dashboardNavigation({
     { key: "plans", label: "Plans", href: href("/dashboard/plans") },
     { key: "deadlines", label: "Échéances", href: href("/dashboard/deadlines") },
   ];
-  const manage = allowed ? manageAll.filter((item) => allowed.has(item.key)) : manageAll;
+  const manage = manageAll.filter((item) => allowed.has(item.key));
 
   const organizationAll: DashboardNavItem[] =
     role === "owner"
@@ -172,9 +172,7 @@ export function dashboardNavigation({
           { key: "roles", label: "Roles", href: href("/dashboard/roles") },
         ]
       : [];
-  const organization = allowed
-    ? organizationAll.filter((item) => allowed.has(item.key))
-    : organizationAll;
+  const organization = organizationAll.filter((item) => allowed.has(item.key));
 
   const utilities: DashboardNavItem[] = [];
   if (organizationCount > 1) {
