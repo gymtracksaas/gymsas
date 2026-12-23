@@ -395,11 +395,12 @@ test("navigation and button-style links stay un-underlined in both themes", asyn
 
   const active = page.getByRole("navigation", { name: "Workspace", exact: true }).getByRole("link", { name: "Dashboard", exact: true });
   await expect(active).toHaveCSS("text-decoration-line", "none");
-  const account = page.getByRole("navigation", { name: "Account", exact: true });
-  const switchOrganization = account.getByRole("link", { name: /Switch organization/ });
+  await page.getByRole("button", { name: "Account menu", exact: true }).click();
+  const switchOrganization = page.getByRole("menuitem", { name: /Switch organization/ });
   if (await switchOrganization.count()) {
     await expect(switchOrganization).toHaveCSS("text-decoration-line", "none");
   }
+  await page.keyboard.press("Escape");
 
   await page.goto(dashboard("/dashboard/memberships"));
   const addMembership = page.getByRole("link", { name: "Add membership", exact: true });
@@ -598,12 +599,3 @@ test("intercepted member edit keeps the record, restores focus and falls back to
     expect(
       acceptance.harness.queryRows(`SELECT first_name FROM app.customers WHERE id = '${memberId}'`),
       "saving the intercepted edit persists",
-    ).toEqual([{ first_name: `Saved${stamp}` }]);
-
-    await page.goto(dashboard(`/dashboard/members/${memberId}/edit`));
-    await expect(page.getByRole("heading", { level: 1, name: "Edit member", exact: true })).toBeVisible();
-    await expect(page.getByRole("dialog")).toHaveCount(0);
-  } finally {
-    acceptance.harness.adminSql(`DELETE FROM app.customers WHERE id = '${memberId}';`);
-  }
-});

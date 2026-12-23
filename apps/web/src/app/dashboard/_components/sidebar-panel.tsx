@@ -1,8 +1,7 @@
 import Link, { useLinkStatus } from "next/link";
-import { LogOut, PanelLeft, PanelLeftClose, X } from "lucide-react";
+import { PanelLeft, PanelLeftClose, X } from "lucide-react";
 
 import { Button } from "@/components/ui/button";
-import { ThemeSwitch } from "@/components/theme-switch";
 import { cn } from "@/lib/utils";
 import {
   DashboardNavIcon,
@@ -16,18 +15,15 @@ const FOCUS_RING =
   "focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-background";
 
 export interface SidebarPanelProps {
-  bell?: React.ReactNode;
   activeKey: DashboardNavKey;
   navigation: DashboardNavigation;
   neutral: boolean;
   organizationName: string;
   roleLabel: string;
-  signedInEmail: string | null;
 }
 
 export function SidebarPanel({
   activeKey,
-  bell,
   collapsed,
   navigation,
   neutral,
@@ -36,22 +32,18 @@ export function SidebarPanel({
   onToggleCollapse,
   organizationName,
   roleLabel,
-  signedInEmail,
 }: SidebarPanelProps & {
   collapsed: boolean;
   onClose?: () => void;
   onNavigate?: () => void;
   onToggleCollapse?: () => void;
 }) {
-  const initials = signedInEmail ? signedInEmail.slice(0, 2).toUpperCase() : "GT";
   const workspaceLabel = roleLabel ? `${roleLabel} workspace` : "Staff workspace";
 
   return (
     <div className="flex h-full min-h-0 flex-col gap-6">
-      <div className={cn("flex items-center", collapsed ? "flex-col gap-1" : "gap-1")}>
+      <div className={cn("flex items-center", collapsed ? "justify-center" : "gap-1")}>
         {collapsed ? null : <div className="mr-auto"><DashboardBrand /></div>}
-        {collapsed ? bell : null}
-        {onToggleCollapse ? <ThemeSwitch /> : null}
         {onToggleCollapse ? (
           <Button
             aria-expanded={!collapsed}
@@ -89,7 +81,7 @@ export function SidebarPanel({
           className="flex min-h-14 items-center gap-2.5 rounded-xl border border-border bg-card px-3 py-2.5"
         >
           <div className="size-9 shrink-0 animate-pulse rounded-[10px] bg-muted motion-reduce:animate-none" />
-          <div className="flex min-w-0 flex-1 flex-col gap-2">
+          <div className={cn("flex min-w-0 flex-1 flex-col gap-2", collapsed && "hidden")}>
             <div className="h-3 w-28 max-w-full animate-pulse rounded bg-muted motion-reduce:animate-none" />
             <div className="h-2.5 w-20 animate-pulse rounded bg-muted motion-reduce:animate-none" />
           </div>
@@ -110,11 +102,10 @@ export function SidebarPanel({
             </span>
             <span className="mt-0.5 block text-xs text-muted-foreground">{workspaceLabel}</span>
           </span>
-          {bell}
         </div>
       )}
 
-      <div className="flex min-h-0 flex-col gap-4 overflow-y-auto">
+      <div className="flex min-h-0 flex-1 flex-col gap-4 overflow-y-auto">
         {neutral ? (
           <div aria-hidden="true" className="flex flex-col gap-2 px-3">
             <div className="h-2.5 w-16 animate-pulse rounded bg-muted motion-reduce:animate-none" />
@@ -146,72 +137,6 @@ export function SidebarPanel({
             </nav>
           </div>
         ))}
-      </div>
-
-      <div className="mt-auto flex flex-col gap-2">
-        {neutral ? (
-          <div
-            aria-hidden="true"
-            className={cn(
-              "flex items-center gap-2.5 rounded-xl border border-border bg-card p-2.5",
-              collapsed && "justify-center p-1.5",
-            )}
-          >
-            <div className="size-[34px] shrink-0 animate-pulse rounded-full bg-muted motion-reduce:animate-none" />
-            <div className={cn("flex min-w-0 flex-1 flex-col gap-2", collapsed && "sr-only")}>
-              <div className="h-3 w-28 max-w-full animate-pulse rounded bg-muted motion-reduce:animate-none" />
-              <div className="h-2.5 w-16 animate-pulse rounded bg-muted motion-reduce:animate-none" />
-            </div>
-          </div>
-        ) : (
-          <div
-            className={cn(
-              "flex items-center gap-2.5 rounded-xl border border-border bg-card p-2.5",
-              collapsed && "justify-center p-1.5",
-            )}
-          >
-            <span
-              aria-hidden="true"
-              className="flex size-[34px] shrink-0 items-center justify-center rounded-full bg-success text-xs font-bold text-primary"
-            >
-              {initials}
-            </span>
-            <span className={cn("min-w-0", collapsed && "sr-only")}>
-              <span
-                className="block truncate text-[13px] font-semibold"
-                title={signedInEmail ?? undefined}
-              >
-                {signedInEmail ?? "This Gymtrack account"}
-              </span>
-              <span className="block text-xs text-muted-foreground">{roleLabel}</span>
-            </span>
-          </div>
-        )}
-
-        <nav aria-label="Account" className="flex flex-col gap-0.5">
-          {navigation.utilities.map((item) => (
-            <SidebarLink
-              active={false}
-              collapsed={collapsed}
-              item={item}
-              key={item.key}
-              onNavigate={onNavigate}
-            />
-          ))}
-          <form action="/logout" method="POST">
-            <Button variant="unstyled"
-              className={cn(
-                "flex min-h-11 w-full items-center gap-3 rounded-[10px] px-3 text-sm font-medium text-muted-foreground transition-colors hover:bg-muted/50 hover:text-foreground lg:min-h-10",
-                FOCUS_RING,
-                collapsed && "justify-center px-0",
-              )}
-              type="submit"
-            >
-              <LogOut aria-hidden="true" className="size-[19px] shrink-0" />
-              <span className={cn(collapsed && "sr-only")}>Log out</span>
-            </Button>
-          </form>
-        </nav>
       </div>
     </div>
   );

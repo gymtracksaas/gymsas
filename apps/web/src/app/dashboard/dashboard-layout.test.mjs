@@ -150,7 +150,7 @@ test("DirectLogin fallback builds deadline skeletons before the cash skeleton", 
 test("dashboard workspace keeps search and primary actions ahead of the suspended widgets", () => {
   const page = readFileSync(new URL("./page.tsx", import.meta.url), "utf8");
   const workspace = page.indexOf("const workspace = (");
-  const scope = page.indexOf("<WorkspaceScope", workspace);
+  const scope = page.indexOf("<WorkspaceShell", workspace);
   const registerAction = page.indexOf("New member &amp; cash", scope);
   const frontDesk = page.indexOf('id="front-desk-heading"', scope);
   const search = page.indexOf("<QuickMemberSearch organizationId={organization.id} />", scope);

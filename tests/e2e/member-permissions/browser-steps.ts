@@ -22,8 +22,12 @@ export async function signIn(
 }
 
 export async function signOut(page: Page): Promise<void> {
-  const navigation = page.getByRole("button", { name: "Open navigation", exact: true });
-  if (await navigation.isVisible()) await navigation.click();
+  const accountMenu = page.getByRole("button", { name: "Account menu", exact: true });
+  if (await accountMenu.isVisible()) {
+    await accountMenu.click();
+    await page.getByRole("menuitem", { name: "Log out", exact: true }).click();
+    return;
+  }
   await page.getByRole("button", { name: "Log out", exact: true }).click();
 }
 

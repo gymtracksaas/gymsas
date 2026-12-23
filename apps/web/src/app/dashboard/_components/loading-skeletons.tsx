@@ -27,12 +27,6 @@ export function WorkspaceLoading({
         {label}
       </p>
       <div className="max-w-[90rem]">
-        <div
-          aria-hidden="true"
-          className="flex items-center px-4 pt-5 sm:px-6 lg:min-h-[72px] lg:border-b lg:border-border lg:px-8 lg:py-4"
-        >
-          <div className="h-3 w-56 max-w-full animate-pulse rounded bg-muted/60 motion-reduce:animate-none" />
-        </div>
         <div className="flex flex-col gap-4 px-4 pt-6 pb-10 sm:px-6 lg:px-8">
           {children}
         </div>
