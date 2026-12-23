@@ -494,3 +494,51 @@ test('does not silently inherit a pin for an unknown future version', () => {
     ],
   );
 });
+
+test('pins the GYM-79 private reads without table-wide SELECT', () => {
+  const pin = reviewedSelectColumnsFor('20261020000000');
+  assert.deepEqual(pin['private.credential_gates'], [
+    'auth_user_id', 'generation', 'state', 'organization_id', 'operation_id',
+    'issued_at', 'expires_at', 'invalid_before', 'completed_at', 'revoked_at',
+    'mutation_id', 'mutation_kind', 'mutation_status', 'mutation_generation',
+    'created_at', 'updated_at',
+  ]);
+  assert.deepEqual(pin['private.credential_delivery_intents'], [
+    'id', 'auth_user_id', 'generation', 'organization_id', 'operation_id',
+    'status', 'attempt', 'fence', 'lease_expires_at', 'failure_code',
+    'credentials_issued_at', 'sent_at', 'created_at', 'updated_at',
+  ]);
+});
+
+test('keeps the role, ownership, RLS and schema privilege checks enforced at the financial boundary', () => {
+  const realistic = () => proof(financialVersion, { [financialVersion]: independentFinancialColumns });
+  for (const key of ['rolsuper', 'rolbypassrls', 'rolcreatedb', 'rolcreaterole', 'rolreplication']) {
+    const state = realistic();
+    state.identity[key] = true;
+    assert.throws(() => verifyRuntimeProof(state, financialVersion), new RegExp(key));
+  }
+  for (const patch of [{ owner: 'gymtrack_runtime' }, { ownsTable: true }, { rls: false },
+    { forceRls: false }, { effectiveRls: false }]) {
+    const state = realistic();
+    mutateTable(state, 'app', 'organizations', patch);
+    assert.throws(() => verifyRuntimeProof(state, financialVersion));
+  }
+  for (const name of ['app', 'private']) {
+    const state = realistic();
+    state.schemas.find(row => row.name === name).create = true;
+    assert.throws(() => verifyRuntimeProof(state, financialVersion));
+  }
+});
+
+test('every registered catalog version from 20261019170000 onward has an explicit column-SELECT pin', () => {
+  const manifest = JSON.parse(readFileSync(new URL('../../supabase/migrations/manifest.json', import.meta.url), 'utf8'));
+  const versions = Object.keys(manifest)
+    .map(name => name.slice(0, 14))
+    .filter(version => version >= restrictedVersion)
+    .sort((a, b) => a.localeCompare(b));
+  assert.ok(versions.length > 0);
+  for (const version of versions) {
+    assert.notEqual(reviewedSelectColumnsFor(version), undefined, `missing reviewedSelectColumns pin for ${version}`);
+    assert.equal(verifyRuntimeProof(proof(version), version), true, version);
+  }
+});
