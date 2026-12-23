@@ -23,7 +23,10 @@ The Platform Admin organization detail offers **Créer un compte propriétaire**
   Intercepted forms show a dialog skeleton only after 300 ms of pending
   content. The same dialog stays mounted as pending content is replaced by the
   form, preserving its backdrop and focus. Escape cancels the form even before
-  the dialog appears. Ordinary navigation uses page loading.
+  the dialog appears. Ordinary navigation uses page loading. Confirmed member registration receipts
+  (including recovery via **Check previous registration**) open immediately in
+  the shared Dialog, replacing the submitted form and Cancel link with a short
+  confirmation and **View receipt** trigger that receives focus when closed.
 - Forms ask before discarding typed values, through
   `apps/web/src/components/unsaved-changes.tsx`. `useUnsavedChanges()` returns a
   guard: put its `track` ref on the element that holds the fields, send every
