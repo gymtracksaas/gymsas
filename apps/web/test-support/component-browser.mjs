@@ -20,13 +20,13 @@ async function loadRolldown() {
   return rolldownLoader;
 }
 
-export async function bundleBrowserEntry(entryPath, define = {}) {
+export async function bundleBrowserEntry(entryPath, define = {}, alias = {}) {
   const rolldown = await loadRolldown();
   const bundle = await rolldown({
     input: resolve(webRoot, entryPath),
     cwd: webRoot,
     platform: "browser",
-    resolve: { alias: { "@": resolve(webRoot, "src") }, conditionNames: ["browser", "import", "default"] },
+    resolve: { alias: { "@": resolve(webRoot, "src"), ...alias }, conditionNames: ["browser", "import", "default"] },
     transform: { define: { "process.env.NODE_ENV": '"test"', ...define } },
     onwarn(warning, warn) {
       if (warning.code === "MODULE_LEVEL_DIRECTIVE") return;
@@ -41,10 +41,10 @@ export async function bundleBrowserEntry(entryPath, define = {}) {
   }
 }
 
-async function bundleFixture(entryPath) {
-  const absoluteEntry = resolve(webRoot, entryPath);
-  if (!bundleCache.has(absoluteEntry)) bundleCache.set(absoluteEntry, [...(await bundleBrowserEntry(entryPath)).values()][0]);
-  return bundleCache.get(absoluteEntry);
+async function bundleFixture(entryPath, alias) {
+  const key = JSON.stringify([resolve(webRoot, entryPath), alias]);
+  if (!bundleCache.has(key)) bundleCache.set(key, [...(await bundleBrowserEntry(entryPath, {}, alias)).values()][0]);
+  return bundleCache.get(key);
 }
 
 async function getSharedBrowser() {
@@ -63,8 +63,8 @@ export async function closeSharedBrowser() {
 }
 
 export async function mountComponent(entryPath, options = {}) {
-  const { viewport = { width: 1280, height: 720 }, htmlClass = "" } = options;
-  const code = await bundleFixture(entryPath);
+  const { viewport = { width: 1280, height: 720 }, htmlClass = "", alias = {} } = options;
+  const code = await bundleFixture(entryPath, alias);
   const server = createServer((req, res) => {
     if (req.url === "/bundle.js") {
       res.setHeader("Content-Type", "text/javascript; charset=utf-8");

@@ -37,8 +37,15 @@ test('Vercel deploys the API as the single bundle that the browser journeys star
 });
 
 const ci = yaml('../../.github/workflows/ci.yml');
+const validation = yaml('../../.github/workflows/validation.yml');
+const release = yaml('../../.github/workflows/release.yml');
+const previousApp = yaml('../../.github/workflows/previous-app.yml');
 const browser = yaml('../../.github/workflows/browser-tests.yml');
 const daily = yaml('../../.github/workflows/daily-browser-tests.yml');
+const releasePull = yaml('../../.github/workflows/release-pr.yml');
+const workflows = {
+  ci, validation, release, 'previous-app': previousApp, 'browser-tests': browser, 'daily-browser-tests': daily, 'release-pr': releasePull,
+};
 const triggersOf = (workflow) => workflow.on ?? workflow.true;
 
 function runStep(script, { env = {}, commands = {} } = {}) {
@@ -58,34 +65,26 @@ function runStep(script, { env = {}, commands = {} } = {}) {
   }
 }
 
-test('GitHub validation covers both branches and gates production on main pushes', () => {
+test('develop and main have separate workflows on standard runners', () => {
   assert.deepEqual(Object.keys(triggersOf(ci)).sort(), ['pull_request', 'push', 'workflow_dispatch']);
+  assert.deepEqual(Object.keys(triggersOf(release)).sort(), ['pull_request', 'push']);
   for (const event of ['pull_request', 'push']) {
-    assert.deepEqual(triggersOf(ci)[event].branches, ['develop', 'main']);
+    assert.deepEqual(triggersOf(ci)[event].branches, ['develop']);
+    assert.deepEqual(triggersOf(release)[event].branches, ['main']);
   }
-  for (const workflow of [ci, browser, daily]) {
-    assert.deepEqual(workflow.permissions, { contents: 'read' });
+  for (const [file, workflow] of Object.entries(workflows)) {
+    assert.deepEqual(workflow.permissions, { contents: 'read' }, file);
+    assert.equal(workflow.env?.PLAYWRIGHT_BROWSERS_PATH, undefined);
     for (const [name, job] of Object.entries(workflow.jobs)) {
       if (job.uses) continue;
       assert.equal(job.container, undefined, `${name} must run natively without a container`);
       assert.equal(job['runs-on'], 'ubuntu-24.04', `${name} must use the standard Ubuntu runner`);
     }
   }
-  assert.equal(ci.env.PLAYWRIGHT_BROWSERS_PATH, undefined);
-  assert.equal(browser.env.PLAYWRIGHT_BROWSERS_PATH, undefined);
-  const production = ci.jobs.production;
-  assert.equal(production.needs, 'validation-gate');
-  assert.equal(production.environment, 'production');
-  assert.equal(
-    production.if,
-    "github.repository == 'gymtracksaas/gymsas' && github.event_name == 'push' && github.ref == 'refs/heads/main' && vars.PRODUCTION_ENABLED == 'true' && github.actor != 'dependabot[bot]'",
-  );
-  const releaseStep = production.steps.find((step) => step.name === 'Apply SQL, stage, smoke, promote and publish');
-  assert.match(releaseStep?.run ?? '', /release-guards\.mjs assert-secrets/);
 });
 
 test('every workflow step uses bash with pipefail', () => {
-  for (const workflow of [ci, browser, daily]) {
+  for (const workflow of Object.values(workflows)) {
     assert.equal(workflow.defaults?.run?.shell, 'bash');
     for (const [name, job] of Object.entries(workflow.jobs)) {
       assert.equal(job.defaults?.run?.shell, undefined, `${name} must keep the workflow shell`);
@@ -95,7 +94,7 @@ test('every workflow step uses bash with pipefail', () => {
 });
 
 test('a failing database suite fails its CI step', () => {
-  const job = ci.jobs['database-validation'];
+  const job = validation.jobs['database-validation'];
   assert.deepEqual(job.strategy, { 'fail-fast': false, matrix: { part: ['suites', 'policies'] } });
   const step = job.steps.find(({ run }) => run?.includes('pnpm test:database'));
   assert.equal(step.env.DATABASE_PART, '${{ matrix.part }}');
@@ -106,45 +105,73 @@ test('a failing database suite fails its CI step', () => {
 });
 
 test('CI starts the built API after building it', () => {
-  const commands = ci.jobs['app-validation'].steps.map(({ run }) => run ?? '');
+  const commands = validation.jobs['app-validation'].steps.map(({ run }) => run ?? '');
   const build = commands.findIndex((run) => run.includes('pnpm build:api'));
   const start = commands.findIndex((run) => run.includes('scripts/perf/measure-api-startup.mjs'));
   assert.ok(build >= 0 && start > build);
 });
 
-test('browser tests are required for main and stay out of develop validation', () => {
-  const forMain = "github.base_ref == 'main' || github.ref == 'refs/heads/main'";
-  assert.equal(ci.jobs['browser-tests'].if, forMain);
-  assert.equal(ci.jobs['browser-tests'].uses, './.github/workflows/browser-tests.yml');
-  assert.equal(ci.jobs['browser-tests'].with.sha, '${{ github.sha }}');
-  assert.deepEqual(Object.keys(triggersOf(browser)), ['workflow_call']);
-  for (const [name, job] of Object.entries(ci.jobs)) {
-    assert.doesNotMatch(JSON.stringify(job.steps ?? []), /playwright|run-journeys/i, `${name} must not run browser tests`);
-  }
-
-  const gate = ci.jobs['validation-gate'];
-  assert.equal(gate.if, 'always()');
-  assert.deepEqual(gate.needs, ['app-validation', 'delivery-validation', 'database-validation', 'browser-tests']);
+function gatePasses(gate, results) {
   const [step] = gate.steps;
-  assert.equal(step.env.BROWSER_REQUIRED, `\${{ ${forMain} }}`);
-  const passes = (browserRequired, overrides = {}) => {
-    const results = Object.fromEntries(gate.needs.map((name) => [name, { result: 'success', outputs: {} }]));
-    for (const [name, result] of Object.entries(overrides)) results[name] = { result, outputs: {} };
-    return runStep(step.run, {
-      env: { NEEDS: JSON.stringify(results), BROWSER_REQUIRED: String(browserRequired) },
-    }).status === 0;
-  };
-  assert.equal(passes(true), true);
-  assert.equal(passes(false, { 'browser-tests': 'skipped' }), true);
-  assert.equal(passes(true, { 'browser-tests': 'skipped' }), false);
-  for (const required of [true, false]) {
-    for (const result of ['failure', 'cancelled']) {
-      for (const name of gate.needs) assert.equal(passes(required, { [name]: result }), false, `${name} ${result}`);
-    }
-    for (const name of gate.needs.filter((entry) => entry !== 'browser-tests')) {
-      assert.equal(passes(required, { [name]: 'skipped', 'browser-tests': required ? 'success' : 'skipped' }), false, name);
+  const needs = Object.fromEntries(Object.entries(results).map(([name, result]) => [name, { result, outputs: {} }]));
+  return runStep(step.run, { env: { NEEDS: JSON.stringify(needs), REQUIRED: step.env.REQUIRED } }).status === 0;
+}
+
+test('each gate needs every job of its workflow and accepts success only', () => {
+  const gates = [
+    [ci.jobs['validation-gate'], ['validation']],
+    [release.jobs['release-gate'], ['candidate', 'validation', 'browser-tests', 'previous-app']],
+  ];
+  for (const [gate, jobs] of gates) {
+    assert.equal(gate.if, 'always()');
+    assert.deepEqual(gate.needs, jobs);
+    assert.equal(gate.steps[0].env.REQUIRED, jobs.join(' '));
+    const passed = Object.fromEntries(jobs.map((name) => [name, 'success']));
+    assert.equal(gatePasses(gate, passed), true);
+    for (const name of jobs) {
+      for (const result of ['failure', 'cancelled', 'skipped']) {
+        assert.equal(gatePasses(gate, { ...passed, [name]: result }), false, `${name} ${result}`);
+      }
+      assert.equal(gatePasses(gate, Object.fromEntries(jobs.filter((job) => job !== name).map((job) => [job, 'success']))), false, name);
     }
   }
+});
+
+test('a develop run can never report the check that main requires', () => {
+  for (const [file, workflow] of Object.entries(workflows)) {
+    if (workflow === release) continue;
+    assert.ok(!Object.hasOwn(workflow.jobs, 'release-gate'), `${file} must not report release-gate`);
+  }
+  const alias = release.jobs['validation-gate'];
+  assert.equal(alias.if, 'always()');
+  assert.equal(alias.needs, 'release-gate');
+  assert.equal(alias.steps[0].env.RELEASE_GATE, '${{ needs.release-gate.result }}');
+  for (const [result, status] of [['success', 0], ['failure', 1], ['skipped', 1], ['cancelled', 1]]) {
+    assert.equal(runStep(alias.steps[0].run, { env: { RELEASE_GATE: result } }).status, status, result);
+  }
+});
+
+test('browser tests are required for main and stay out of develop validation', () => {
+  assert.equal(release.jobs['browser-tests'].uses, './.github/workflows/browser-tests.yml');
+  assert.equal(release.jobs['browser-tests'].with.sha, '${{ github.sha }}');
+  for (const name of ['validation', 'browser-tests', 'previous-app']) assert.equal(release.jobs[name].if, undefined, name);
+  for (const workflow of [ci, release]) assert.equal(workflow.jobs.validation.uses, './.github/workflows/validation.yml');
+  assert.deepEqual(Object.keys(ci.jobs), ['validation', 'validation-gate']);
+  for (const workflow of [validation, browser, previousApp]) assert.deepEqual(Object.keys(triggersOf(workflow)), ['workflow_call']);
+  assert.doesNotMatch(JSON.stringify(validation.jobs), /playwright|run-journeys/i);
+});
+
+test('the previous app runs its own journeys with only the candidate migrations changed', () => {
+  assert.deepEqual(release.jobs['previous-app'].with, {
+    previous: '${{ needs.candidate.outputs.previous }}', candidate: '${{ github.sha }}',
+  });
+  const { steps, strategy } = previousApp.jobs.journeys;
+  assert.equal(steps[0].with.ref, '${{ inputs.previous }}');
+  const install = steps.find(({ name }) => name === 'Install the candidate migrations under the previous app').run;
+  assert.match(install, /^git checkout "\$CANDIDATE" -- supabase\/migrations \.github\/actions\/postgres$/m);
+  const journeys = steps.at(-1).run;
+  assert.match(journeys, new RegExp(`--shard=\\$SHARD/${strategy.matrix.shard.length}"`));
+  assert.doesNotMatch(journeys, /--grep-invert|\|\| true/);
 });
 
 test('the daily run tests develop and reports a failure in one issue', () => {
@@ -154,12 +181,18 @@ test('the daily run tests develop and reports a failure in one issue', () => {
   assert.equal(daily.jobs['browser-tests'].uses, './.github/workflows/browser-tests.yml');
   assert.equal(daily.jobs['browser-tests'].with.sha, '${{ needs.source.outputs.sha }}');
   const [source] = daily.jobs.source.steps;
-  assert.match(source.run, /GITHUB_EVENT_NAME" == schedule[\s\S]+commits\/develop/);
+  const [own, develop] = ['a'.repeat(40), 'b'.repeat(40)];
+  const sourceFor = (ref) => runStep(source.run.replaceAll('$GITHUB_OUTPUT', '$CALLS'), {
+    env: { GITHUB_REF: ref, GITHUB_SHA: own, GITHUB_REPOSITORY: 'gymtracksaas/gymsas', DEVELOP: develop },
+    commands: { gh: '[[ "$2" == repos/gymtracksaas/gymsas/commits/develop ]] && printf "%s\\n" "$DEVELOP"' },
+  }).calls.trim();
+  assert.equal(sourceFor('refs/heads/main'), `sha=${develop}`);
+  assert.equal(sourceFor('refs/heads/develop'), `sha=${own}`);
 
   const report = daily.jobs['report-failure'];
   assert.deepEqual(report.needs, ['source', 'browser-tests']);
   assert.deepEqual(report.permissions, { issues: 'write' });
-  assert.match(report.if, /!cancelled\(\) && github\.event_name == 'schedule' && needs\.browser-tests\.result != 'success'/);
+  assert.match(report.if, /!cancelled\(\) && \(github\.event_name == 'schedule' \|\| inputs\.daily\) && needs\.browser-tests\.result != 'success'/);
   const [step] = report.steps;
   const reportWith = (issues) => runStep(step.run, {
     env: { TITLE: step.env.TITLE, SOURCE_SHA: 'a'.repeat(40), RUN_URL: 'https://example.test/run', ISSUES: JSON.stringify(issues) },
@@ -174,8 +207,21 @@ test('the daily run tests develop and reports a failure in one issue', () => {
   assert.equal(updated.calls.trim().split('\n').length, 1);
 });
 
+test('the release pull request opens only after passing daily tests or by hand, and cannot merge or start production', () => {
+  const prepare = daily.jobs['prepare-release'];
+  assert.equal(prepare.needs, 'browser-tests');
+  assert.equal(prepare.if, "${{ github.event_name == 'schedule' || inputs.daily }}");
+  assert.deepEqual(prepare.with, { create: true });
+  assert.deepEqual(triggersOf(releasePull).push, { branches: ['develop'] });
+  const job = releasePull.jobs['pull-request'];
+  assert.deepEqual(job.permissions, { contents: 'read', 'pull-requests': 'write' });
+  assert.equal(job.environment, undefined);
+  assert.doesNotMatch(JSON.stringify(releasePull), /secrets\./);
+  assert.equal(job.steps.at(-1).env.CREATE, "${{ inputs.create || github.event_name == 'workflow_dispatch' }}");
+});
+
 test('workflow artifacts are rerun-safe within one workflow run', () => {
-  for (const name of ['ci', 'browser-tests', 'daily-browser-tests']) {
+  for (const name of Object.keys(workflows)) {
     const raw = readFileSync(new URL(`../../.github/workflows/${name}.yml`, import.meta.url), 'utf8');
     assert.doesNotMatch(raw, /run_attempt|GITHUB_RUN_ATTEMPT/);
   }

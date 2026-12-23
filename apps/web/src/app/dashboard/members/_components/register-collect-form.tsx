@@ -5,6 +5,8 @@ import { Button } from "@/components/ui/button";
 import { NativeSelect } from "@/components/ui/select";
 import { startTransition, useActionState, useEffect, useEffectEvent, useMemo, useRef, useState, useSyncExternalStore, useTransition, type FormEvent } from "react";
 import Link from "next/link";
+import { useRouter } from "next/navigation";
+import { DiscardChangesDialog, useSurroundingUnsavedChanges, useUnsavedChanges } from "@/components/unsaved-changes";
 
 import { FORM_SUBMIT_CLASS } from "@/components/actions";
 import { lookupRegistrationReceiptAction, registerAndCollectAction, type RegisterCollectFormState } from "../actions";
@@ -55,6 +57,11 @@ export function RegisterCollectForm({
   onReceipt: (receipt: ReceiptSummary) => void;
   onRegisterAnother: () => void;
 }) {
+  const router = useRouter();
+  const surrounding = useSurroundingUnsavedChanges();
+  const own = useUnsavedChanges();
+  const guard = surrounding ?? own;
+  const { track, saved } = guard;
   const [freshKey] = useState(() => crypto.randomUUID());
   const [storageFault, setStorageFault] = useState(false);
   const [acknowledgementFailed, setAcknowledgementFailed] = useState(false);
@@ -196,8 +203,10 @@ export function RegisterCollectForm({
   }, [restarted, sites.length]);
   const reportReceipt = useEffectEvent(onReceipt);
   useEffect(() => {
-    if (receipt) reportReceipt(receipt);
-  }, [receipt]);
+    if (!receipt) return;
+    saved();
+    reportReceipt(receipt);
+  }, [receipt, saved]);
 
   function acknowledgeReceipt(): boolean {
     try {
@@ -327,7 +336,9 @@ export function RegisterCollectForm({
   }
 
   return (
+    <>
     <form
+      ref={track}
       method="post"
       onSubmit={submit}
       aria-busy={pending || retryPending || lookupPending}
@@ -435,7 +446,17 @@ export function RegisterCollectForm({
             submittedAt.current = performance.now();
             startRetry(() => formAction(attempt));
           }} type="button">Retry the same collection</Button>
-          <Link className="inline-flex min-h-11 items-center text-sm font-semibold text-primary underline" href={memberListHref(organizationId)} prefetch={false}>
+          <Link
+            className="inline-flex min-h-11 items-center text-sm font-semibold text-primary underline"
+            href={memberListHref(organizationId)}
+            onNavigate={(event) => {
+              if (guard.isChanged()) {
+                event.preventDefault();
+                guard.run(() => router.push(memberListHref(organizationId)));
+              }
+            }}
+            prefetch={false}
+          >
             Check the member list
           </Link>
         </div>
@@ -444,11 +465,19 @@ export function RegisterCollectForm({
         <Link
           className="inline-flex min-h-11 items-center text-sm font-semibold text-primary transition-colors hover:text-success-foreground focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-background focus-visible:outline-none"
           href={listHref}
+          onNavigate={(event) => {
+            if (guard.isChanged()) {
+              event.preventDefault();
+              guard.run(() => router.push(listHref));
+            }
+          }}
           prefetch={false}
         >
           Cancel
         </Link>
       </div>
     </form>
+    {surrounding ? null : <DiscardChangesDialog guard={own} />}
+    </>
   );
 }

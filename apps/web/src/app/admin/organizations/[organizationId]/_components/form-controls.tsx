@@ -5,11 +5,11 @@ import {
   useRef,
   useState,
   type FormEvent,
-  type ReactNode,
   type RefObject,
 } from "react";
 
 import { Button } from "@/components/ui/button";
+import { TimeZoneCombobox } from "@/components/time-zone-combobox";
 import type { AdminActionState } from "../../../action-state";
 
 export const inputClass =
@@ -23,10 +23,11 @@ export const ghostButtonClass =
 export const dangerButtonClass =
   "rounded-lg border border-danger-border px-4 py-2 font-semibold text-danger-foreground transition hover:bg-danger disabled:cursor-wait disabled:opacity-60";
 
-export function ActionError({ message }: { message: string | null }) {
+export function ActionError({ message, attempt }: { message: string | null; attempt?: number }) {
   if (!message) return null;
   return (
     <p
+      key={attempt}
       role="alert"
       className="rounded-lg border border-danger-border bg-danger/60 px-3 py-2 text-sm text-danger-foreground"
     >
@@ -35,55 +36,48 @@ export function ActionError({ message }: { message: string | null }) {
   );
 }
 
-export function submitKeepingEntries(action: (formData: FormData) => void) {
+export function submitKeepingEntries(
+  action: (formData: FormData) => void,
+  onSubmit?: () => void,
+) {
   return (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
+    onSubmit?.();
     const formData = new FormData(event.currentTarget);
     startTransition(() => action(formData));
   };
 }
 
-export function TimezoneField({
+export function AdminTimeZoneField({
   state,
-  children,
-  ...input
+  defaultValue,
+  disabled,
+  error,
+  errorKey,
+  required,
 }: {
   state: AdminActionState;
-  children: ReactNode;
-  defaultValue?: string;
-  placeholder?: string;
+  defaultValue: string;
+  disabled?: boolean;
+  error?: string | null;
+  errorKey?: number;
   required?: boolean;
 }) {
-  const id = useId();
-  const errorId = `${id}-error`;
   const inputRef = useRef<HTMLInputElement | null>(null);
-  const error = state.timezoneError;
 
   useEffect(() => {
     if (state.timezoneError) inputRef.current?.focus();
   }, [state]);
 
   return (
-    <div>
-      <label className={labelClass} htmlFor={id}>
-        {children}
-      </label>
-      {error ? (
-        <p role="alert" className="mt-1 text-xs font-medium text-danger-foreground" id={errorId}>
-          {error}
-        </p>
-      ) : null}
-      <input
-        {...input}
-        aria-describedby={error ? errorId : undefined}
-        aria-invalid={error ? true : undefined}
-        className={`${inputClass} focus-visible:ring-2 focus-visible:ring-ring aria-invalid:border-danger-foreground`}
-        id={id}
-        maxLength={50}
-        name="timezone"
-        ref={inputRef}
-      />
-    </div>
+    <TimeZoneCombobox
+      defaultValue={defaultValue}
+      disabled={disabled}
+      error={error}
+      errorKey={errorKey}
+      inputRef={inputRef}
+      required={required}
+    />
   );
 }
 

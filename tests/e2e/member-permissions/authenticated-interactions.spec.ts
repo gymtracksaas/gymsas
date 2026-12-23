@@ -558,6 +558,11 @@ test("dashboard delayed cash sidebar return keeps keyboard search focus, stable 
     expect(after.expiredBeforeCash, "deadline previews remain before the cash breakdown").toBe(true);
     expect(after.searchBeforeLists, "member search still precedes the deadline previews").toBe(true);
     expect(after.listsBeforeShortcutsAndAccess, "shortcuts and Your access still follow the cash section").toBe(true);
+    assertStableDashboardGeometry(before, after);
+    await expect(search).toBeFocused();
+    await expect(search).toHaveValue("streaming-search-probe");
+    expect(traffic.count(watchedPaths.overview) - delayed.overviewBefore, "releasing cash opens no second overview").toBe(1);
+    expect(dashboardDocuments.length - documentsBefore, "releasing cash adds no second document").toBe(0);
     const access = page.locator("details").filter({ has: page.locator("summary", { hasText: "Your access" }) });
     await expect(access, "Your access starts closed").not.toHaveAttribute("open", "");
     await access.locator("summary").focus();
@@ -565,11 +570,6 @@ test("dashboard delayed cash sidebar return keeps keyboard search focus, stable 
     await expect(access, "Your access opens from the keyboard").toHaveAttribute("open", "");
     await expect(access.getByRole("heading", { name: "Sites", exact: true })).toBeVisible();
     await expect(access.getByRole("heading", { name: "Organization and access", exact: true })).toBeVisible();
-    assertStableDashboardGeometry(before, after);
-    await expect(search).toBeFocused();
-    await expect(search).toHaveValue("streaming-search-probe");
-    expect(traffic.count(watchedPaths.overview) - delayed.overviewBefore, "releasing cash opens no second overview").toBe(1);
-    expect(dashboardDocuments.length - documentsBefore, "releasing cash adds no second document").toBe(0);
     const rawMarks = await page.evaluate(() => {
       const target = window as unknown as {
         __dashboardMarks?: {
@@ -896,7 +896,7 @@ test("dashboard delayed cash multi-organization cashier switch drops held previo
 
     const documentsBeforeSwitch = dashboardDocuments.length;
     await page.getByRole("button", { name: "Account menu", exact: true }).click();
-  await page.getByRole("menuitem", { name: /^Switch organization/ }).click();
+    await page.getByRole("menuitem", { name: /^Switch organization/ }).click();
     await expect(page).toHaveURL(url => url.pathname === "/select-organization");
     const overviewBeforeSecondary = traffic.count(watchedPaths.overview);
     await page.getByRole("link", { name: secondary.name }).click();
@@ -1371,7 +1371,6 @@ async function dashboardGeometry(page: import("@playwright/test").Page) {
       header: rect("#dashboard-heading"),
       search: rect("#dashboard-member-search"),
       primary: rect('a[href^="/dashboard/members/register?"]'),
-      quickAccess: rect('nav[aria-label="Quick access"]'),
       frontDesk: rect("#front-desk-heading"),
       upcoming: rect(upcomingSelector),
       expired: rect(expiredSelector),
@@ -1406,7 +1405,7 @@ function assertStableDashboardGeometry(
   before: Awaited<ReturnType<typeof dashboardGeometry>>,
   after: Awaited<ReturnType<typeof dashboardGeometry>>,
 ) {
-  for (const key of ["header", "search", "primary", "quickAccess", "frontDesk", "upcoming", "expired"] as const) {
+  for (const key of ["header", "search", "primary", "frontDesk", "upcoming", "expired"] as const) {
     if (key === "expired" && (before.expiredPending || after.expiredPending)) continue;
     for (const edge of ["left", "top", "right", "bottom", "width", "height"] as const) {
       expect(Math.abs(before[key][edge] - after[key][edge]), `${key}.${edge} stays stable while the dashboard settles`).toBeLessThanOrEqual(1);
@@ -1469,6 +1468,7 @@ test("Caisse clears a pending collector before applying another filter", async (
   await page.getByRole("option", { name: new RegExp(JOURNEY_FIXTURES.manager.userId) }).click();
   const collector = page.locator('input[name="recordedByAuthUserId"]');
   await expect(collector).toHaveValue(JOURNEY_FIXTURES.manager.userId);
+  await expect(page.getByText("Les filtres ont changé. La liste affiche encore les filtres précédents.")).toBeVisible();
   await page.getByRole("link", { name: "Réinitialiser", exact: true }).click();
   await test.step("clear pending collector", async () => {
     await expect(collector, "pending collector must be cleared").toHaveValue("");
@@ -2130,7 +2130,7 @@ test("WP04 a long tab return rechecks access and reloads with current page permi
       releaseRequest();
     }
     await response;
-    await expect(page.getByText("You do not have access to this organization or site.", { exact: true })).toBeVisible();
+    await expect(page.getByText("Your role does not include access to Members.", { exact: true })).toBeVisible();
     await expect(page.getByRole("heading", { name: "Members", exact: true })).toHaveCount(0);
     await expect(member).toHaveCount(0);
   } finally {

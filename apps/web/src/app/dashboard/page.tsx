@@ -21,6 +21,7 @@ import { resolveStaffOrganization } from "@/lib/ui/staff-workspace-routing";
 import { directLoginRedirect, toStartRoutingContext } from "@/lib/auth/start-routing";
 import { WorkspaceScopeClear } from "./_components/dashboard-shell";
 import { WorkspaceShell } from "./_components/workspace-shell";
+import { canOpenWorkspacePage } from "./_lib/page-access";
 import { DirectLoginCanonicalUrl, DirectLoginInvitation, DirectLoginOverview } from "./_components/direct-login-invitation";
 import DashboardLoading from "./loading";
 import { QuickAccessTile } from "./_components/overview/quick-access-tile";
@@ -251,6 +252,8 @@ async function renderReadyWorkspace({
   const ledgerHref = isOwner ? `/dashboard/payments?organization=${organizationQuery}` : null;
   const showCash = canReadCashSummary(organization);
   const showDeadlines = canViewDeadlines(organization);
+  const shortcuts = (["members", "memberships", "plans", "staff", "roles"] as const)
+    .filter((shortcut) => canOpenWorkspacePage(organization, shortcut));
   const organizationId = organization.id;
   const widgetOptions = { organizationId, identityId, showCash, showDeadlines, ledgerHref };
   async function openOverview() {
@@ -312,12 +315,14 @@ async function renderReadyWorkspace({
                 </section>
               ) : null}
 
-              <Card aria-labelledby="front-desk-heading" className="gap-4 rounded-2xl p-5">
-                <h2 className="text-base font-semibold" id="front-desk-heading">
-                  Front desk
-                </h2>
-                <QuickMemberSearch organizationId={organization.id} />
-              </Card>
+              {canOpenWorkspacePage(organization, "members") ? (
+                <Card aria-labelledby="front-desk-heading" className="gap-4 rounded-2xl p-5">
+                  <h2 className="text-base font-semibold" id="front-desk-heading">
+                    Front desk
+                  </h2>
+                  <QuickMemberSearch organizationId={organization.id} />
+                </Card>
+              ) : null}
 
               {directLogin ? <DirectLoginCanonicalUrl organizationId={organization.id} /> : null}
               {directLogin && !startedOverview ? (
@@ -328,45 +333,48 @@ async function renderReadyWorkspace({
                 )} />
               ) : dashboardWidgets({ ...widgetOptions, overview: startedOverview })}
 
-              <nav
-                aria-label="Quick access"
-                className="grid grid-cols-2 gap-2 sm:grid-cols-3 lg:hidden"
-              >
-                <QuickAccessTile
-                  compact
-                  href={`/dashboard/members?organization=${encodeURIComponent(organization.id)}`}
-                  label="Members"
-                  navKey="members"
-                />
-                <QuickAccessTile
-                  compact
-                  href={`/dashboard/memberships?organization=${encodeURIComponent(organization.id)}`}
-                  label="Memberships"
-                  navKey="memberships"
-                />
-                <QuickAccessTile
-                  compact
-                  href={`/dashboard/plans?organization=${encodeURIComponent(organization.id)}`}
-                  label="Plans"
-                  navKey="plans"
-                />
-                {isOwner ? (
-                  <>
+              {shortcuts.length ? (
+                <nav
+                  aria-label="Quick access"
+                  className="grid grid-cols-2 gap-2 sm:grid-cols-3 lg:hidden"
+                >
+                  {shortcuts.includes("members") ? (
                     <QuickAccessTile
-                  compact
+                      href={`/dashboard/members?organization=${encodeURIComponent(organization.id)}`}
+                      label="Members"
+                      navKey="members"
+                    />
+                  ) : null}
+                  {shortcuts.includes("memberships") ? (
+                    <QuickAccessTile
+                      href={`/dashboard/memberships?organization=${encodeURIComponent(organization.id)}`}
+                      label="Memberships"
+                      navKey="memberships"
+                    />
+                  ) : null}
+                  {shortcuts.includes("plans") ? (
+                    <QuickAccessTile
+                      href={`/dashboard/plans?organization=${encodeURIComponent(organization.id)}`}
+                      label="Plans"
+                      navKey="plans"
+                    />
+                  ) : null}
+                  {shortcuts.includes("staff") ? (
+                    <QuickAccessTile
                       href={`/dashboard/staff?organization=${encodeURIComponent(organization.id)}`}
                       label="Staff"
                       navKey="staff"
                     />
+                  ) : null}
+                  {shortcuts.includes("roles") ? (
                     <QuickAccessTile
-                  compact
                       href={`/dashboard/roles?organization=${encodeURIComponent(organization.id)}`}
                       label="Roles"
                       navKey="roles"
                     />
-                  </>
-                ) : null}
-              </nav>
+                  ) : null}
+                </nav>
+              ) : null}
 
               <details className="group rounded-2xl border border-border bg-card">
                 <summary className="flex min-h-11 cursor-pointer list-none items-center justify-between gap-3 rounded-2xl px-5 py-3 text-base font-semibold focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-background focus-visible:outline-none [&::-webkit-details-marker]:hidden">
@@ -374,7 +382,6 @@ async function renderReadyWorkspace({
                   <ChevronDown aria-hidden="true" className="size-4 shrink-0 text-muted-foreground transition-transform group-open:rotate-180" />
                 </summary>
                 <div className="grid gap-4 border-t border-border p-5 lg:grid-cols-[minmax(0,7fr)_minmax(0,5fr)] lg:items-start">
-
                   <Card aria-labelledby="sites-heading" className="gap-4 rounded-2xl p-5">
                     <div className="flex items-center gap-2">
                       <h2 className="text-base font-semibold" id="sites-heading">
@@ -493,7 +500,6 @@ async function renderReadyWorkspace({
                   </div>
                 </div>
               </details>
-
               </CheckoutWorkspace>
     </WorkspaceShell>
   );

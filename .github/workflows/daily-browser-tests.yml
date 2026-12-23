@@ -3,6 +3,12 @@ on:
   schedule:
     - cron: '7 6 * * *'
   workflow_dispatch:
+    inputs:
+      daily:
+        description: Act like the scheduled run. Report a failure in an issue and prepare the release after a success.
+        required: false
+        default: false
+        type: boolean
 
 permissions:
   contents: read
@@ -24,7 +30,7 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           sha=$GITHUB_SHA
-          if [[ "$GITHUB_EVENT_NAME" == schedule ]]; then
+          if [[ "$GITHUB_REF" == refs/heads/main ]]; then
             sha=$(gh api "repos/$GITHUB_REPOSITORY/commits/develop" --jq .sha)
           fi
           [[ "$sha" =~ ^[0-9a-f]{40}$ ]]
@@ -36,8 +42,18 @@ jobs:
     with:
       sha: ${{ needs.source.outputs.sha }}
 
+  prepare-release:
+    if: ${{ github.event_name == 'schedule' || inputs.daily }}
+    needs: browser-tests
+    permissions:
+      contents: read
+      pull-requests: write
+    uses: ./.github/workflows/release-pr.yml
+    with:
+      create: true
+
   report-failure:
-    if: ${{ !cancelled() && github.event_name == 'schedule' && needs.browser-tests.result != 'success' }}
+    if: ${{ !cancelled() && (github.event_name == 'schedule' || inputs.daily) && needs.browser-tests.result != 'success' }}
     needs: [source, browser-tests]
     runs-on: ubuntu-24.04
     timeout-minutes: 5

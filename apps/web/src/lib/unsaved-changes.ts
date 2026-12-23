@@ -25,3 +25,13 @@ export function hasChanged(start: EnteredValues, current: EnteredValues): boolea
   }
   return false;
 }
+
+export function isSamePageNavigation(href: string, currentHref: string): boolean {
+  try {
+    const target = new URL(href, currentHref);
+    const current = new URL(currentHref);
+    return target.origin === current.origin && target.pathname === current.pathname && target.search === current.search;
+  } catch {
+    return false;
+  }
+}

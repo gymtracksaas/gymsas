@@ -23,12 +23,14 @@ export async function signIn(
 
 export async function signOut(page: Page): Promise<void> {
   const accountMenu = page.getByRole("button", { name: "Account menu", exact: true });
+  const logOut = page.getByRole("button", { name: "Log out", exact: true });
+  await expect(accountMenu.or(logOut)).toBeVisible();
   if (await accountMenu.isVisible()) {
     await accountMenu.click();
     await page.getByRole("menuitem", { name: "Log out", exact: true }).click();
     return;
   }
-  await page.getByRole("button", { name: "Log out", exact: true }).click();
+  await logOut.click();
 }
 
 /** The Members list for an organization. */

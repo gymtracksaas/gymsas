@@ -24,6 +24,7 @@ import { claimDashboardHistoryRefresh, resetDashboardDataChanges } from "@/lib/v
 import { createViewDataStore, type ViewDataScope } from "@/lib/view-data/view-data-store";
 
 import { staffRoleLabel } from "@/lib/ui/presentation";
+import { DiscardChangesDialog, UnsavedChangesProvider, useUnsavedChanges } from "@/components/unsaved-changes";
 import { DashboardFrame } from "./dashboard-frame";
 import {
   matchesWorkspaceSelection,
@@ -38,6 +39,7 @@ import {
   type DashboardNavigation,
 } from "./dashboard-navigation";
 import {
+  headerMetaForPath,
   sameWorkspaceHeaderMeta,
   type WorkspaceBreadcrumbItem,
   type WorkspaceHeaderMeta,
@@ -58,14 +60,16 @@ import {
  */
 
 interface WorkspaceRegistration {
-  register: (projection: WorkspaceProjection, headerMeta: WorkspaceHeaderMeta, token: symbol) => void;
+  register: (projection: WorkspaceProjection, token: symbol) => void;
+  describe: (headerMeta: WorkspaceHeaderMeta) => void;
   unregister: (token: symbol) => void;
   clear: () => void;
+  fail: () => void;
 }
 
 const WorkspaceContext = createContext<WorkspaceRegistration | null>(null);
 
-const EMPTY_NAVIGATION: DashboardNavigation = { groups: [], utilities: [] };
+const EMPTY_NAVIGATION: DashboardNavigation = { groups: [] };
 
 
 function subscribeToSessionRevision(onChange: () => void) {
@@ -82,6 +86,7 @@ function SessionStaleGate({
   contentGeneration,
   access,
   onProtectedStateLost,
+  onLogout,
   children,
 }: {
   renderedRevision: string | null;
@@ -89,6 +94,7 @@ function SessionStaleGate({
   contentGeneration: number;
   access: Pick<WorkspaceProjection, "organizationId" | "accessFingerprint" | "sessionRevision"> | null;
   onProtectedStateLost: () => void;
+  onLogout: () => void;
   children: ReactNode;
 }) {
   const router = useRouter();
@@ -143,6 +149,7 @@ function SessionStaleGate({
       const form = event.target;
       if (!event.defaultPrevented && form instanceof HTMLFormElement && form.getAttribute("action") === "/logout") {
         leaving.current = true;
+        onLogout();
         closeAnnouncementRealtime();
         resetDashboardDataChanges();
       }
@@ -156,7 +163,7 @@ function SessionStaleGate({
       document.removeEventListener("submit", onSubmit);
       window.removeEventListener("pageshow", onPageShow);
     };
-  }, []);
+  }, [onLogout]);
 
   useEffect(() => {
     let pending: number | undefined;
@@ -382,6 +389,8 @@ export function DashboardShellProvider({ children }: { children: ReactNode }) {
   const [contentGeneration, setContentGeneration] = useState(0);
   const lastRenderedRevision = useRef<string | null | undefined>(undefined);
   const [viewData] = useState(createViewDataStore);
+  const pageUnsaved = useUnsavedChanges({ beforeUnload: true });
+  const bypassUnsaved = pageUnsaved.bypass;
   const viewDataFingerprint = projection?.accessFingerprint;
   const viewDataOrganization = projection?.organizationId;
   const viewDataRevision = projection?.sessionRevision ?? null;
@@ -389,16 +398,17 @@ export function DashboardShellProvider({ children }: { children: ReactNode }) {
     ? { sessionRevision: viewDataRevision, organizationId: viewDataOrganization.toLowerCase(), accessFingerprint: viewDataFingerprint }
     : null, [viewDataFingerprint, viewDataOrganization, viewDataRevision]);
   const resetProtectedState = useCallback(() => {
+    bypassUnsaved();
     viewData.reset();
     closeAnnouncementRealtime();
     resetDashboardDataChanges();
-  }, [viewData]);
+  }, [bypassUnsaved, viewData]);
   const resetViewData = useCallback(() => viewData.reset(), [viewData]);
   useLayoutEffect(() => {
     resetViewData();
   }, [resetViewData, viewDataScope]);
 
-  const register = useCallback((next: WorkspaceProjection, nextHeader: WorkspaceHeaderMeta, token: symbol) => {
+  const register = useCallback((next: WorkspaceProjection, token: symbol) => {
     currentToken.current = token;
     const revision = next.sessionRevision ?? null;
     if (lastRenderedRevision.current !== undefined && lastRenderedRevision.current !== revision) {
@@ -411,7 +421,10 @@ export function DashboardShellProvider({ children }: { children: ReactNode }) {
     setRegistered(true);
     setCleared(false);
     setProjection(previous => sameWorkspaceProjection(previous, next) ? previous : next);
-    setHeaderMeta(previous => sameWorkspaceHeaderMeta(previous, nextHeader) ? previous : nextHeader);
+  }, []);
+
+  const describe = useCallback((next: WorkspaceHeaderMeta) => {
+    setHeaderMeta(previous => sameWorkspaceHeaderMeta(previous, next) ? previous : next);
   }, []);
 
   const unregister = useCallback((token: symbol) => {
@@ -429,19 +442,24 @@ export function DashboardShellProvider({ children }: { children: ReactNode }) {
     setCleared(true);
   }, []);
 
+  const fail = useCallback(() => setCleared(true), []);
+
   const contextValue = useMemo(
-    () => ({ register, unregister, clear }),
-    [register, unregister, clear],
+    () => ({ register, describe, unregister, clear, fail }),
+    [register, describe, unregister, clear, fail],
   );
 
   return (
     <WorkspaceContext.Provider value={contextValue}>
       <div className="min-h-screen bg-background text-foreground">
         <ViewDataProvider store={viewData} scope={viewDataScope}>
-          <SessionStaleGate renderedRevision={renderedRevision} registered={registered} contentGeneration={contentGeneration} access={projection} onProtectedStateLost={resetProtectedState}>
-            <div className="lg:flex">
-              <WorkspaceFrameScope cleared={cleared} headerMeta={headerMeta} projection={projection}>{children}</WorkspaceFrameScope>
-            </div>
+          <SessionStaleGate renderedRevision={renderedRevision} registered={registered} contentGeneration={contentGeneration} access={projection} onProtectedStateLost={resetProtectedState} onLogout={bypassUnsaved}>
+            <UnsavedChangesProvider guard={pageUnsaved}>
+              <div className="lg:flex">
+                <WorkspaceFrameScope cleared={cleared} headerMeta={headerMeta} projection={projection}>{children}</WorkspaceFrameScope>
+              </div>
+              <DiscardChangesDialog guard={pageUnsaved} />
+            </UnsavedChangesProvider>
           </SessionStaleGate>
         </ViewDataProvider>
       </div>
@@ -491,7 +509,7 @@ const WorkspaceFrame = memo(function WorkspaceFrame({
     ? dashboardNavigation({
         organizationId: projection.organizationId,
         role: projection.role,
-        organizationCount: projection.organizationCount ?? 1,
+        allowedPages: projection.allowedPages ?? ["dashboard"],
       })
     : EMPTY_NAVIGATION, [projection]);
 
@@ -502,7 +520,7 @@ const WorkspaceFrame = memo(function WorkspaceFrame({
       activeKey={activeKey}
       navigation={navigation}
       headerState={headerState}
-      headerMeta={headerMeta}
+      headerMeta={headerMetaForPath(headerMeta, pathname)}
       organizationName={projection?.organizationName ?? ""}
       roleLabel={projection ? staffRoleLabel(projection.role, projection.customRoleName) : ""}
       signedInEmail={projection?.signedInEmail ?? null}
@@ -533,6 +551,7 @@ function activeKeyFor(pathname: string): DashboardNavKey {
  */
 export function WorkspaceScope({
   accessFingerprint,
+  allowedPages,
   announcementSummary,
   children,
   customRoleName,
@@ -553,6 +572,7 @@ export function WorkspaceScope({
   siteLabel?: WorkspaceSiteLabel | null;
 }) {
   const registration = useContext(WorkspaceContext);
+  const pathname = usePathname();
   const browserRevision = useSyncExternalStore(
     subscribeToSessionRevision,
     currentSessionRevision,
@@ -576,10 +596,7 @@ export function WorkspaceScope({
         showSwitchOrganization,
         announcementSummary: receivedAnnouncementSummary(announcementSummary, Date.now()),
         accessFingerprint,
-      },
-      {
-        trail: trail ?? [],
-        siteLabel: siteLabel ?? null,
+        allowedPages,
       },
       token,
     );
@@ -597,9 +614,13 @@ export function WorkspaceScope({
     showSwitchOrganization,
     announcementSummary,
     accessFingerprint,
-    trail,
-    siteLabel,
+    allowedPages,
   ]);
+
+  useLayoutEffect(() => {
+    if (!registration || !verified) return;
+    registration.describe({ pathname, trail: trail ?? [], siteLabel: siteLabel ?? null });
+  }, [registration, verified, pathname, trail, siteLabel]);
 
   return (
     <div data-gymtrack-protected-content hidden={!verified} style={{ display: verified ? "contents" : "none" }}>
@@ -614,6 +635,14 @@ export function WorkspaceScopeClear() {
   const registration = useContext(WorkspaceContext);
   useEffect(() => {
     registration?.clear();
+  }, [registration]);
+  return null;
+}
+
+export function WorkspaceScopeFailed() {
+  const registration = useContext(WorkspaceContext);
+  useEffect(() => {
+    registration?.fail();
   }, [registration]);
   return null;
 }

@@ -35,7 +35,6 @@ const NAV_ICONS: Record<DashboardNavKey, LucideIcon> = {
   staff: UserRound,
   announcements: Megaphone,
   roles: ShieldCheck,
-  "switch-organization": Building2,
 };
 
 export function DashboardNavIcon({
