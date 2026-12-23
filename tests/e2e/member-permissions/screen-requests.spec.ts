@@ -1173,13 +1173,15 @@ publicationTest("owner publishes an announcement for staff and preserves withdra
     await signIn(page, owner);
     await page.goto(path);
     await page.getByLabel("Titre", { exact: true }).fill(title);
-    const preview = page.getByRole("button", { name: "Aperçu" });
+    const preview = page.getByRole("button", { name: "Vérifier avant de publier", exact: true });
     await expect(preview).toBeDisabled();
     await page.getByRole("textbox", { name: "Message", exact: true }).fill(message);
     await preview.click();
     const dialog = page.getByRole("dialog");
     await expect(dialog).toContainText("Tous mes sites");
     await dialog.getByRole("button", { name: "Annuler" }).click();
+    await expect(preview, "cancelling returns the focus to the button").toBeFocused();
+    await expect(page.getByLabel("Titre", { exact: true })).toHaveValue(title);
     await page.getByRole("radio", { name: "Choisir un ou plusieurs sites" }).check();
     await expect(preview).toBeDisabled();
     await expect(page.getByRole("checkbox", { name: JOURNEY_SITES.foreign.name })).toHaveCount(0);
@@ -1194,16 +1196,25 @@ publicationTest("owner publishes an announcement for staff and preserves withdra
     await expect(dialog).toContainText("Importante");
     await dialog.getByRole("button", { name: "Publier" }).click();
     await expect(dialog.getByRole("alert")).toContainText("Opération non confirmée");
+    await expect(page.getByText(/Annonce publiée/), "an unconfirmed result is never shown as published").toHaveCount(0);
     await dialog.getByRole("button", { name: "Annuler" }).click();
     await expect(page.getByLabel("Titre", { exact: true })).toHaveValue(title);
     await expect(page.getByRole("textbox", { name: "Message", exact: true })).toHaveValue(message);
     await preview.click();
+    const desktop = page.viewportSize();
+    await page.setViewportSize({ width: 390, height: 844 });
     await dialog.getByRole("button", { name: "Publier" }).click();
+    const published = page.getByRole("status").filter({ hasText: "Annonce publiée : " + title });
+    await expect(published).toBeFocused();
+    await expect(published, "the message is visible on a phone without scrolling").toBeInViewport({ ratio: 1 });
+    if (desktop) await page.setViewportSize(desktop);
     const history = page.getByRole("region", { name: "Historique des annonces" });
     await expect(history.getByText(title)).toBeVisible();
     await publicationTest.step("Verify Casablanca expiry", async () => {
-      const [saved] = acceptance.harness.queryRows(`SELECT expires_at AS expiry FROM app.announcements
+      const rows = acceptance.harness.queryRows(`SELECT expires_at AS expiry FROM app.announcements
         WHERE organization_id = '${owner.organizationId}' AND title = '${title}'`);
+      expect(rows, "the retry published once").toHaveLength(1);
+      const [saved] = rows;
       const localTime = new Intl.DateTimeFormat("sv-SE", {
         timeZone: "Africa/Casablanca", year: "numeric", month: "2-digit", day: "2-digit", hour: "2-digit", minute: "2-digit",
       });
@@ -1216,6 +1227,7 @@ publicationTest("owner publishes an announcement for staff and preserves withdra
     const draftTitle = "Brouillon " + randomUUID();
     const draftMessage = "Brouillon conservé pendant le retrait.";
     await page.getByLabel("Titre", { exact: true }).fill(draftTitle);
+    await expect(published, "a new announcement clears the previous message").toHaveCount(0);
     await page.getByRole("textbox", { name: "Message", exact: true }).fill(draftMessage);
     await signIn(staff, JOURNEY_FIXTURES.manager);
     await staff.getByRole("button", { name: "Notifications (1)", exact: true }).click();
@@ -1238,8 +1250,13 @@ publicationTest("owner publishes an announcement for staff and preserves withdra
     }
     await staff.goto(path);
     await expect(staff.getByText("Your role does not include access to Annonces.")).toBeVisible();
-    await history.getByRole("button", { name: "Retirer", exact: true }).click();
+    const withdraw = history.getByRole("button", { name: "Retirer", exact: true });
+    await withdraw.click();
+    await dialog.getByRole("button", { name: "Annuler" }).click();
+    await expect(withdraw, "cancelling a withdrawal returns the focus to its button").toBeFocused();
+    await withdraw.click();
     await dialog.getByRole("button", { name: "Confirmer le retrait" }).click();
+    await expect(page.getByRole("status").filter({ hasText: "Annonce retirée : " + title })).toBeFocused();
     await expect(history.getByText(/Retirée le/)).toBeVisible();
     await expect(history.getByText(title)).toBeVisible();
     await expect(page).toHaveURL(path);
@@ -1306,7 +1323,7 @@ journeyTest("Annonces asks in French before leaving unsaved entries and never as
     await page.goto(path);
     await page.getByLabel("Titre", { exact: true }).fill(title);
     await page.getByRole("textbox", { name: "Message", exact: true }).fill(message);
-    await page.getByRole("button", { name: "Aperçu" }).click();
+    await page.getByRole("button", { name: "Vérifier avant de publier", exact: true }).click();
     const previewDialog = page.getByRole("dialog");
     await expect(previewDialog).toBeVisible();
     await previewDialog.getByRole("button", { name: "Publier" }).click();
