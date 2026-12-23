@@ -255,12 +255,13 @@ test('one failed request on the live domains does not stop the release', async (
   let requests = 0;
   const { world, release } = startProduction(t);
   world.onRequest = (url) => {
-    if (world.live.web !== newPair.web || url.pathname !== '/health/database') return;
-    requests += 1;
-    world.down = new Set(requests === 1 ? [`api ${sha}`] : []);
+    if (world.live.web !== newPair.web) return;
+    if (url.pathname === '/health/database') requests += 1;
+    world.down = new Set(url.pathname === '/health/database' && requests === 1 ? [`api ${sha}`] : []);
   };
   const { error } = await release();
   assert.equal(error, undefined);
+  assert.equal(requests, 2);
   assert.deepEqual(world.live, newPair);
 });
 
