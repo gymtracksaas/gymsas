@@ -6,7 +6,7 @@ The application repository is [GitHub `gymtracksaas/gymsas`](https://github.com/
 
 DEV settings live in one Infisical project, **GymTrack**. The apps read them each time they start, so there is no `.env` file to copy, share or commit.
 
-**No Infisical on this machine?** Keep the env files you already have. `pnpm dev:api` and `pnpm dev:web` use them and say so. They look in the app folder first (`apps/api/.env`, `apps/web/.env.local`), then in the root `.env.dev`. Infisical wins when both exist.
+**No Infisical on this machine?** Keep the env files you already have. `pnpm dev:api` and `pnpm dev:web` use them and say so. They look in the app folder first (`apps/api/.env`, `apps/web/.env.local`), then in the root `.env.dev`. A linked worktree uses the `.env.dev` of its main checkout. Infisical wins when both exist. Local apps refuse to start with PROD settings.
 
 Pick your path:
 
@@ -20,7 +20,7 @@ Pick your path:
 ### First-time setup
 
 1. Ask the project owner to invite you to GymTrack in Infisical.
-2. Install Node `24.24.0`, pnpm `11.15.0` and the [Infisical CLI](https://infisical.com/docs/cli/install) (tested with 0.46.4).
+2. Install Node `24.24.0`, pnpm `11.15.0` and the [Infisical CLI](https://infisical.com/docs/cli/install) (tested with 0.46.4). On Windows use `winget install infisical` instead of the npm command below.
 3. Copy the project ID from **GymTrack → Settings** in Infisical, then run:
 
 ```sh
@@ -53,7 +53,7 @@ npm install -g @infisical/cli@0.46.4
 pnpm agent:setup
 ```
 
-`agent:setup` installs dependencies and Chromium, then checks the DEV settings this machine can use. On a fresh Linux machine also run `pnpm exec playwright install-deps chromium`. Then start `pnpm dev:api` and `pnpm dev:web`. The apps never receive the Infisical credentials.
+`agent:setup` installs dependencies and Chromium, then checks the DEV settings this machine can use. If that last check finds neither Infisical nor local env files, the installation is still complete; use `pnpm qa:journeys`. On a fresh Linux machine also run `pnpm exec playwright install-deps chromium`. Then start `pnpm dev:api` and `pnpm dev:web`. The apps never receive the Infisical credentials.
 
 - **Default to `pnpm qa:journeys`.** It uses a disposable database and synthetic accounts and needs PostgreSQL 17. Use shared DEV only when the change needs real Supabase Auth or DEV data.
 - **Viewer can read every folder and environment in the project**, including migration, CI and operations keys, because [custom roles need a paid plan](https://infisical.com/docs/documentation/platform/access-controls/role-based-access-controls). Holding a key is not permission to use it: [standing authorization](AGENTS.md#standing-authorization) still applies. Keep production values out of this project.
@@ -72,12 +72,12 @@ pnpm env:run GRAFANA_TOKEN,SENTRY_API_TOKEN node my-script.mjs
 
 ### Pull and push
 
-`pnpm install` turns on a small check after `git pull` and before `git push`. It says whether this machine uses Infisical or local env files, and names any new variable. It works offline, never signs in, never changes or uploads an env file, and never stops the pull or push. It stays off in CI and when you already have your own Git hooks. Turn it off with `git config core.hooksPath /dev/null`.
+`pnpm install` turns on a small check after `git pull` and before `git push`. It says whether this machine uses Infisical or local env files, and names any new variable. It works offline, never signs in, never changes or uploads an env file, and never stops the pull or push. It stays off in CI and when you already have your own Git hooks. Like `pnpm install`, it runs code from the branch you have checked out, so review an outside contributor's branch first. Turn it off with `git config core.hooksPath /dev/null`.
 
 ### Add or change a variable
 
 1. **Change a value:** edit it in Infisical, then restart the app. Everyone gets it on their next start.
-2. **Add a variable:** add its name to `apps/api/.env.example` or `apps/web/.env.example` in your PR, and its value to `/api` or `/web` in Infisical. Branches without the name skip it with a warning.
+2. **Add a variable:** add its name to `apps/api/.env.example` or `apps/web/.env.example` in your PR, and its value to `/api` or `/web` in Infisical. Viewer access cannot add values, so ask the owner. If you use local env files, add the value there too. Branches without the name skip it with a warning.
 3. Hosted DEV and PROD do not read Infisical. Update them through the [config repository](https://github.com/trackgym101/-gymsas-config/blob/main/docs/WORKFLOW.md).
 
 ### If startup fails
@@ -89,6 +89,7 @@ pnpm env:run GRAFANA_TOKEN,SENTRY_API_TOKEN node my-script.mjs
 | `Infisical machine sign-in failed` | The client secret is wrong or expired, or the CLI is missing. Create a new secret and update the agent's settings. |
 | `Cannot read DEV` | Install the CLI, run `infisical login` again, and check your access to GymTrack. |
 | `Missing or unsafe DEV … settings` | Fix the value in Infisical or `.env.dev`. See the rules below. |
+| `… points to PROD` | Replace the PROD values in that file with DEV values. |
 | `No local env file was found` | This machine has neither source. Set up Infisical, or use `pnpm qa:journeys`. |
 | `… also exists. Infisical values win` | Nothing is broken. Move that file away when you no longer need it. |
 | `Skipped DEV … names` | Nothing is broken. Update your branch if you need that variable. |

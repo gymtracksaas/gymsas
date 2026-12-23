@@ -12,7 +12,7 @@ Use the local Factory skill when installed, and use the shared repo skills below
 
 ## Env variables
 
-1. **Use Infisical when this machine has it.** `pnpm env:check` shows which source the apps use. `pnpm dev:api` and `pnpm dev:web` choose by themselves.
+1. **Use Infisical when this machine has it.** `pnpm env:check` shows which source the apps use. `pnpm dev:api` and `pnpm dev:web` choose by themselves. In a linked worktree they also find the main checkout's `.env.dev`.
 2. **Otherwise stay on the local env files already here.** A missing Infisical setup is normal, not a blocker. Do not stop, ask for credentials or tell the user to migrate.
 3. **For any other DEV key, run `pnpm env:run NAME <command>`.** It works on both kinds of machine. If the key is missing, skip only that step and continue.
 4. **Never print, commit, upload, overwrite or delete an env file or value.** The check on `git pull` and `git push` only reports; it never blocks or changes anything.
@@ -84,7 +84,7 @@ Run from the repository root with the Node and pnpm versions declared in `packag
 | Disposable local k6 API load testing | `pnpm perf:load` ([options](docs/agents/testing.md#api-load-testing)) |
 | Disposable local browser journeys | `pnpm qa:journeys` |
 | Base-vs-head browser regression proof | `pnpm qa:prove` with the [required arguments](tests/e2e/README.md#prove-an-application-regression) |
-| Prepare an [agent's own machine](README.md#run-from-an-agents-own-machine) (Infisical optional) | `pnpm agent:setup` |
+| Prepare an [agent's own machine](README.md#run-from-an-agents-own-machine) (Infisical or local env files) | `pnpm agent:setup` |
 | Local API / web dev servers ([Infisical or local env](#env-variables)) | `pnpm dev:api` / `pnpm dev:web` |
 | Show the DEV env source / run a command with a named DEV key | `pnpm env:check` / `pnpm env:run NAME <command>` |
 | Diagnose local prerequisites (offline) | `pnpm run doctor` |

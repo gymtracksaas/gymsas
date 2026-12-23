@@ -1,11 +1,11 @@
 import { spawnSync, spawn } from 'node:child_process';
 import { existsSync, readFileSync, realpathSync } from 'node:fs';
-import { delimiter, join } from 'node:path';
-import { fileURLToPath } from 'node:url';
+import { basename, delimiter, dirname, join } from 'node:path';
+import { fileURLToPath, pathToFileURL } from 'node:url';
 import { parseEnv } from 'node:util';
 import targets from '../../docs/environments.json' with { type: 'json' };
 
-const { dev } = targets;
+const { dev, prod } = targets;
 const cloud = ['--domain=https://app.infisical.com/api', '--silent', '--telemetry=false'];
 const system = ['PATH', 'HOME', 'USER', 'LANG', 'TERM', 'TMPDIR', 'TEMP', 'TMP', 'SystemRoot', 'USERPROFILE', 'LOCALAPPDATA'];
 const root = new URL('../../', import.meta.url);
@@ -13,6 +13,21 @@ const appDir = (app) => new URL(`apps/${app}/`, root);
 const localFiles = { api: ['.env'], web: ['.env.development.local', '.env.local', '.env.development', '.env'] };
 const readEnv = (url) => parseEnv(readFileSync(url, 'utf8'));
 const withoutInfisical = (env) => Object.fromEntries(Object.entries(env).filter(([key]) => !key.startsWith('INFISICAL_')));
+
+function sharedFile(base) {
+  const here = new URL('.env.dev', base);
+  if (existsSync(here)) return here;
+  const { stdout } = spawnSync('git', ['rev-parse', '--path-format=absolute', '--git-common-dir'], { cwd: fileURLToPath(base), encoding: 'utf8', timeout: 2000 });
+  const common = stdout?.trim();
+  const primary = common && basename(common) === '.git' && pathToFileURL(join(dirname(common), '.env.dev'));
+  return primary && existsSync(primary) ? primary : null;
+}
+
+function localObserve(env) {
+  if (env.OBSERVE_ENABLED !== 'true' || (env.OBSERVE_LOCAL_APP_KEY?.trim() && env.OBSERVE_LOCAL_APP_SECRET?.trim())) return env;
+  console.warn('Observe disabled for local DEV. Local credentials are missing.');
+  return { ...env, OBSERVE_ENABLED: 'false' };
+}
 
 function allowedNames(app, example = readFileSync(new URL('.env.example', appDir(app)), 'utf8')) {
   return new Set(Object.keys(parseEnv(example)).filter((key) =>
@@ -50,10 +65,7 @@ export function runtimeEnv(app, rows, parent) {
   if (app === 'api') {
     delete env.OBSERVE_APP_KEY;
     delete env.OBSERVE_APP_SECRET;
-    if (env.OBSERVE_ENABLED === 'true' && !(env.OBSERVE_LOCAL_APP_KEY?.trim() && env.OBSERVE_LOCAL_APP_SECRET?.trim())) {
-      env.OBSERVE_ENABLED = 'false';
-      console.warn('Observe disabled for local DEV. Local credentials are missing.');
-    }
+    return localObserve(env);
   }
   return env;
 }
@@ -95,16 +107,22 @@ const readFolder = (app, session, run) => readRows(session, ['export', `--path=/
 
 export function localEnv(app, parent, base = root) {
   const directory = new URL(`apps/${app}/`, base);
-  const file = localFiles[app].find((name) => existsSync(new URL(name, directory)));
-  if (file) {
-    const values = app === 'api' ? readEnv(new URL(file, directory)) : {};
-    return { env: { ...values, ...withoutInfisical(parent) }, source: `apps/${app}/${file}` };
+  const files = localFiles[app].filter((name) => existsSync(new URL(name, directory)));
+  if (files.length) {
+    const values = Object.assign({}, ...files.map((name) => readEnv(new URL(name, directory))).reverse(), withoutInfisical(parent));
+    const targets = ['DATABASE_URL', 'SUPABASE_URL', 'NEXT_PUBLIC_SUPABASE_URL'].map((name) => values[name] ?? '');
+    if (targets.some((value) => value.includes(prod.projectRef))) throw new Error(`apps/${app}/${files[0]} points to PROD. Local apps never start against PROD.`);
+    return { env: app === 'api' ? localObserve(values) : withoutInfisical(parent), source: `apps/${app}/${files[0]}` };
   }
-  const shared = new URL('.env.dev', base);
-  if (!existsSync(shared)) return null;
+  const shared = sharedFile(base);
+  if (!shared) return null;
   const names = allowedNames(app);
   const rows = Object.entries(readEnv(shared)).filter(([key]) => names.has(key)).map(([key, value]) => ({ key, value }));
-  return { env: runtimeEnv(app, rows, parent), source: '.env.dev' };
+  try {
+    return { env: runtimeEnv(app, rows, parent), source: '.env.dev' };
+  } catch (error) {
+    throw new Error(`Your local .env.dev cannot run apps/${app}. ${error.message}`, { cause: error });
+  }
 }
 
 export function load(app, parent, { session, reason } = connect(parent), { base = root, run = spawnSync } = {}) {
@@ -114,13 +132,19 @@ export function load(app, parent, { session, reason } = connect(parent), { base 
       const env = runtimeEnv(app, rows, session);
       console.log(`Validated DEV /${app} (${rows.length} variables)`);
       const leftover = localFiles[app].find((name) => existsSync(new URL(`apps/${app}/${name}`, base)));
-      if (leftover) console.warn(`apps/${app}/${leftover} also exists. Infisical values win, but its extra names still load. Move it away when you no longer need it.`);
-      return { env, source: 'Infisical' };
+      if (!leftover) return { env, source: 'Infisical' };
+      console.warn(`apps/${app}/${leftover} also exists. Infisical values win, but its extra names still load. Move it away when you no longer need it.`);
+      return { env: app === 'api' ? { OBSERVE_ENABLED: 'false', ...env } : env, source: 'Infisical' };
     } catch (error) {
       reason = error.message;
     }
   }
-  const local = localEnv(app, parent, base);
+  let local;
+  try {
+    local = localEnv(app, parent, base);
+  } catch (error) {
+    throw new Error(`${reason} ${error.message}`, { cause: error });
+  }
   if (!local) throw new Error(`${reason} No local env file was found for apps/${app} either. See README.md#develop-locally.`);
   console.warn(`${reason} Using your local ${local.source} for apps/${app}.`);
   return local;
@@ -141,8 +165,8 @@ export function pickKeys(names, parent, { session, reason } = connect(parent), {
       reason = error.message;
     }
   }
-  const shared = new URL('.env.dev', base);
-  if (missing().length && existsSync(shared)) {
+  const shared = missing().length && sharedFile(base);
+  if (shared) {
     const values = readEnv(shared);
     for (const name of missing()) if (values[name]) found[name] = values[name];
   }
@@ -154,12 +178,12 @@ export function pickKeys(names, parent, { session, reason } = connect(parent), {
 
 export function describeMachine(parent, base = root) {
   const cli = (parent.PATH ?? '').split(delimiter).some((directory) => directory
-    && ['infisical', 'infisical.exe', 'infisical.cmd'].some((name) => existsSync(join(directory, name))));
+    && ['infisical', 'infisical.exe'].some((name) => existsSync(join(directory, name))));
   if (parent.INFISICAL_PROJECT_ID && cli) return 'using Infisical. The apps read the latest DEV values each time they start.';
-  const local = existsSync(new URL('.env.dev', base))
+  const local = sharedFile(base)
     || Object.entries(localFiles).some(([app, names]) => names.some((name) => existsSync(new URL(`apps/${app}/${name}`, base))));
   return local
-    ? 'using your local env files. Infisical is not set up here, and nothing was changed.'
+    ? 'using your local env files. Infisical is not set up here.'
     : 'not set up on this machine yet. See README.md#develop-locally.';
 }
 

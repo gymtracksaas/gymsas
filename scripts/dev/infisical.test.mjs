@@ -113,6 +113,41 @@ test('a machine without Infisical starts on its own env files and never calls th
   assert.doesNotMatch(JSON.stringify(warn.mock.calls.map((call) => call.arguments)), /private-marker/);
 });
 
+test('local files with hosted Observe settings still start and PROD targets never do', (context) => {
+  context.mock.method(console, 'warn', () => {});
+  context.mock.method(console, 'log', () => {});
+  const hosted = { ...api, OBSERVE_ENABLED: 'true', OBSERVE_APP_KEY: 'hosted', OBSERVE_APP_SECRET: 'hosted' };
+  const start = (app, files, parent = {}) => load(app, parent, connect(parent), machine(context, files)).env;
+  assert.equal(start('api', { 'apps/api/.env': dotenv(hosted) }).OBSERVE_ENABLED, 'false');
+  assert.equal(start('api', { '.env.dev': dotenv(hosted) }).OBSERVE_ENABLED, 'false');
+  const pair = { OBSERVE_LOCAL_APP_KEY: 'local', OBSERVE_LOCAL_APP_SECRET: 'local' };
+  assert.equal(start('api', { 'apps/api/.env': dotenv({ ...hosted, ...pair }) }).OBSERVE_ENABLED, 'true');
+  const parent = { INFISICAL_PROJECT_ID: 'project', INFISICAL_TOKEN: 'given' };
+  const both = { ...machine(context, { 'apps/api/.env': dotenv(hosted) }), run: () => ({ status: 0, stdout: JSON.stringify(rows(api)) }) };
+  assert.equal(load('api', parent, connect(parent), both).env.OBSERVE_ENABLED, 'false');
+  const production = targets.prod.apiUrl;
+  for (const [app, files] of [
+    ['api', { 'apps/api/.env': `SUPABASE_URL=${production}` }],
+    ['web', { 'apps/web/.env.local': 'NEXT_PUBLIC_API_URL=local', 'apps/web/.env': `NEXT_PUBLIC_SUPABASE_URL=${production}` }],
+  ]) assert.throws(() => start(app, files), /points to PROD/);
+  assert.throws(() => start('api', { '.env.dev': 'PORT=3001' }), /not set up on this machine.*\.env\.dev cannot run apps\/api/);
+});
+
+test('a linked worktree uses the .env.dev of its main checkout', (context) => {
+  context.mock.method(console, 'warn', () => {});
+  const { directory } = machine(context, { 'main/.env.dev': dotenv({ ...api, GRAFANA_TOKEN: 'main' }) });
+  const main = join(directory, 'main');
+  const env = { PATH: process.env.PATH, HOME: directory, GIT_CONFIG_NOSYSTEM: '1' };
+  for (const args of [['init', '-q'], ['-c', 'user.name=t', '-c', 'user.email=t@example.org', 'commit', '-qm', 'first', '--allow-empty'], ['worktree', 'add', '-q', '../linked']]) {
+    const result = spawnSync('git', args, { cwd: main, env, encoding: 'utf8' });
+    assert.equal(result.status, 0, result.stderr);
+  }
+  const linked = { base: pathToFileURL(`${join(directory, 'linked')}/`) };
+  assert.equal(load('api', {}, connect({}), linked).source, '.env.dev');
+  assert.deepEqual(pickKeys(['GRAFANA_TOKEN'], {}, connect({}), linked), { GRAFANA_TOKEN: 'main' });
+  assert.match(describeMachine({}, linked.base), /^using your local env files/);
+});
+
 test('Infisical wins when it works and any failure falls back to the local file', (context) => {
   const warn = context.mock.method(console, 'warn', () => {});
   context.mock.method(console, 'log', () => {});

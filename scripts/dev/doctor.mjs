@@ -5,6 +5,7 @@ import { homedir, tmpdir } from 'node:os';
 import { delimiter, dirname, isAbsolute, join, relative, resolve, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { bashPath } from '../db/bash-path.mjs';
+import { describeMachine } from './infisical.mjs';
 
 export const STATUS = Object.freeze({
   READY: 'READY',
@@ -173,6 +174,7 @@ export function buildReport(deps) {
     repoRoot: deps.repoRoot,
     requirements: deps.requirements,
     runtime: { node: deps.runtime.node.version, pnpm: deps.runtime.pnpm.version ?? null },
+    devSettings: deps.devSettings ?? null,
     localEnvFiles: (deps.localEnvFiles ?? []).map(file => ({ name: file.name, present: Boolean(file.present), kind: file.kind ?? (file.present ? 'file' : 'missing') })),
     capabilities,
     result: {
@@ -197,6 +199,7 @@ export function formatText(report) {
     if (capability.status !== STATUS.READY) lines.push(`  ${pad('', 28)}${capability.note}`);
   }
   lines.push('');
+  if (report.devSettings) lines.push(`DEV settings: ${report.devSettings}`);
   lines.push(`local environment files: ${describeEnvFiles(report.localEnvFiles)}`);
   lines.push('');
   lines.push('RESULT');
@@ -496,6 +499,7 @@ function collectDeps() {
     postgres: probePostgres(env),
     paths: { tmpDir: probeDirectory(tmpdir()) },
     files: probeFiles(repoRoot),
+    devSettings: describeMachine(env),
     localEnvFiles: localEnvironmentFilePresence(repoRoot),
     credentials: {
       ...Object.fromEntries(CREDENTIAL_NAMES.map(name => [name, env[name] ?? null])),

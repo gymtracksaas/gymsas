@@ -70,7 +70,7 @@ Rolling ledger of recent non-trivial Gymtrack tasks used by the [workflow skill]
 - **Lane & model(s):** Standard — Claude Opus, solo.
 - **Friction / mistake observed:** After the first Infisical change, `pnpm dev:api` and `pnpm dev:web` refused machines that still used local env files, and several guides still named `.env.dev` as the only source.
 - **Root cause:** The launcher treated Infisical as mandatory, and the first docs pass updated setup pages without searching every env mention.
-- **Guardrail status:** Tests cover machines with Infisical, local files or neither, and run real `git pull` and `git push` with a broken check script.
+- **Guardrail status:** Tests cover machines with Infisical, local files or neither, linked worktrees, hosted Observe settings and PROD targets, and run real `git pull` and `git push` with a broken check script.
 
 ### 2026-12-22 — Issue #193 (Infisical DEV settings and agent setup)
 - **Lane & model(s):** Standard — Codex, then Claude Opus.
@@ -125,9 +125,3 @@ Rolling ledger of recent non-trivial Gymtrack tasks used by the [workflow skill]
 - Removed external automation and moved the release guard to GitHub.
 - Verified both release ref checks and isolated browser deadlines locally.
 - Keep deployment evidence separate from passing validation.
-
-### 2026-12-21 — GitHub Actions migration (base 41c710d8)
-- Standard lane, Codex. No application request changes.
-- ARM64 publication failed after image verification.
-- GHCR reported unknown blob. Retrying the failed job published the manifest.
-- Guardrail proposal: None (one-off).
