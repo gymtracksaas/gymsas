@@ -12,6 +12,11 @@ Rolling ledger of recent non-trivial Gymtrack tasks used by the [workflow skill]
 
 ## Entries (newest first)
 
+### 2026-12-23 — Issue #684 (Sonar scan on every PR into develop)
+- **Lane & model(s):** `Simple` — Claude Opus, solo.
+- **Friction / mistake observed:** The first answer said a paid plan was needed to scan PRs into `develop`; the vendor docs allow renaming the project's main branch on the Free plan.
+- **Root cause:** The plan table was read without checking how Sonar defines its main branch.
+- **Guardrail proposal:** None (one-off).
 ### 2026-12-23 — Issue #616, PR #674 (password reset by email with Resend)
 - **Lane & model(s):** `Standard` — takeover and verification on `feat/616-password_reset_by_email`.
 - **Friction / mistake observed:** Draft PR #674 was pushed without local execution and failed `app-validation` on `tsc --noEmit` (`Property 'cache-control' does not exist` in `password-recovery.integration.test.ts`) plus an `unbound-method` lint warning on `vi.mocked(service.deliver)`.

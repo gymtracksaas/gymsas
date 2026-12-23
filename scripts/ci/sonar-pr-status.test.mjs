@@ -35,12 +35,12 @@ function response(status, body) {
 
 function invoke(routes = {}, opts = {}) {
   const mocks = fetchSequence(routes, opts);
-  return main([String(iid)], { env: { SONARQUBE_CLI_TOKEN: TOKEN, SONARQUBE_CLI_ORG: 'trackgym101', GITHUB_TOKEN: 'ghp_test_token' }, fileValues: {}, ...mocks });
+  return main([String(iid)], { env: { SONARQUBE_CLI_TOKEN: TOKEN, SONARQUBE_CLI_ORG: 'gymtracksaas', GITHUB_TOKEN: 'ghp_test_token' }, fileValues: {}, ...mocks });
 }
 
 test('same-SHA project gate OK cannot override the MR record ERROR', async () => {
   const mocks = fetchSequence({});
-  const result = await main([String(iid)], { env: { SONARQUBE_CLI_TOKEN: TOKEN, SONARQUBE_CLI_ORG: 'trackgym101', GITHUB_TOKEN: 'ghp_test_token' }, fileValues: {}, ...mocks });
+  const result = await main([String(iid)], { env: { SONARQUBE_CLI_TOKEN: TOKEN, SONARQUBE_CLI_ORG: 'gymtracksaas', GITHUB_TOKEN: 'ghp_test_token' }, fileValues: {}, ...mocks });
   assert.equal(result.report.verdict, 'FAIL');
   assert.equal(result.report.analysis.status, 'VERIFIED');
   assert.equal(result.report.qualityGate.scope, 'MR_RECORD');
@@ -50,13 +50,13 @@ test('same-SHA project gate OK cannot override the MR record ERROR', async () =>
 });
 
 test('credential file parses data only, environment takes precedence, and aliases remain supported', () => {
-  const values = parseCredentialFile('SONARQUBE_CLI_TOKEN="file-token"\nSONARQUBE_CLI_ORG=trackgym101\nexport SONARQUBE_ORG=legacy-org\n$(touch /tmp/nope)\n');
+  const values = parseCredentialFile('SONARQUBE_CLI_TOKEN="file-token"\nSONARQUBE_CLI_ORG=gymtracksaas\nexport SONARQUBE_ORG=legacy-org\n$(touch /tmp/nope)\n');
   assert.equal(values.SONARQUBE_CLI_TOKEN, 'file-token');
   assert.equal(values.SONARQUBE_ORG, 'legacy-org');
   assert.equal(resolveSonarCredential({ SONARQUBE_TOKEN: 'env-token' }, values).token, 'env-token');
   assert.equal(resolveSonarCredential({ SONARQUBE_ORG: 'env-org' }, values).org, 'env-org');
   assert.equal(resolveSonarCredential({}, values).token, 'file-token');
-  assert.equal(resolveSonarCredential({}, { SONARQUBE_TOKEN: 'legacy-token', SONARQUBE_ORG: 'trackgym101' }).token, 'legacy-token');
+  assert.equal(resolveSonarCredential({}, { SONARQUBE_TOKEN: 'legacy-token', SONARQUBE_ORG: 'gymtracksaas' }).token, 'legacy-token');
 });
 
 test('missing credentials fail clearly without making requests', async () => {
@@ -113,7 +113,7 @@ test('all pages use complete project/MR scope and component metadata for readabl
   const issueRequests = mocks.calls.filter(call => call.url.pathname.endsWith('/api/issues/search'));
   assert.equal(issueRequests.length, 2);
   for (const call of issueRequests) {
-    assert.equal(call.url.searchParams.get('organization'), 'trackgym101');
+    assert.equal(call.url.searchParams.get('organization'), 'gymtracksaas');
     assert.equal(call.url.searchParams.get('componentKeys'), SONAR_PROJECT_KEY);
     assert.equal(call.url.searchParams.get('pullRequest'), '64');
     assert.equal(call.url.searchParams.get('ps'), '500');
@@ -144,7 +144,7 @@ test('GitHub API response for another target repository cannot establish authori
 
 test('documented issue 401/403 is an error and output contains no secrets or authorization headers', async () => {
   const mocks = fetchSequence({ issueStatus: 403 });
-  const result = await main(['64'], { env: { SONARQUBE_TOKEN: TOKEN, SONARQUBE_ORG: 'trackgym101', GITHUB_TOKEN: 'ghp_test_token' }, fileValues: {}, ...mocks });
+  const result = await main(['64'], { env: { SONARQUBE_TOKEN: TOKEN, SONARQUBE_ORG: 'gymtracksaas', GITHUB_TOKEN: 'ghp_test_token' }, fileValues: {}, ...mocks });
   assert.match(result.report.issues.error, /HTTP 403/);
   assert.ok(!result.output.includes(TOKEN));
   assert.ok(!result.output.includes('ghp_test_token'));

@@ -22,6 +22,13 @@ and are not referenced outside the production job.
 and `main` with read-only tokens. [CodeQL](../.github/workflows/codeql.yml) scans
 `javascript-typescript` on push and pull request to those branches and on a weekly schedule.
 
+[Sonar](../.github/workflows/sonar.yml) scans same-repository pull requests into `develop` on every
+push, and `develop` after each merge. Fork and Dependabot pull requests are skipped. The result is
+advisory: `validation-gate` stays the only required check. [sonar-project.properties](../sonar-project.properties)
+owns the scan scope. The job signs in through GitHub OIDC, so no Sonar token is stored. It depends on
+three SonarQube Cloud settings: automatic analysis off, the project's main branch named `develop`
+(the Free plan only analyses pull requests into that branch), and secretless analysis on for GitHub Actions.
+
 ## GitHub cutover
 
 [GymTrack CI](../.github/workflows/ci.yml) validates PR merge commits and pushes to develop and main on

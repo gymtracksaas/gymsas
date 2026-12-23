@@ -169,7 +169,8 @@ in the browser journey.
 
 ## Local Sonar review
 
-SonarQube Cloud is an optional local diagnostic (not a CI gate):
+[CI scans pull requests into `develop`](../ci-cd.md#dependabot-and-supply-chain-automation) with SonarQube
+Cloud as an advisory check. Read one pull request's result locally with:
 
 ```sh
 pnpm sonar:pr <iid>

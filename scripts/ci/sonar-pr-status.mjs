@@ -6,8 +6,8 @@ import { readFileSync } from 'node:fs';
 import { spawnSync } from 'node:child_process';
 import { pathToFileURL } from 'node:url';
 
-export const SONAR_ORG = 'trackgym101';
-export const SONAR_PROJECT_KEY = 'trackgym101_gymsas';
+export const SONAR_ORG = 'gymtracksaas';
+export const SONAR_PROJECT_KEY = 'gymtracksaas_gymsas';
 export const SONAR_SERVER = 'https://sonarcloud.io';
 export const GITHUB_REPOSITORY = 'gymtracksaas/gymsas';
 const GITHUB_API = 'https://api.github.com';
