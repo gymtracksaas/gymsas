@@ -12,7 +12,7 @@ import {
   previewAssignmentAction,
   type AssignmentPreviewResult,
 } from "../actions";
-import type { StaffRoleDefinition, StaffRolePermission } from "../../roles/contracts";
+import { UNKNOWN_PERMISSION_LABEL, type StaffRoleDefinition, type StaffRolePermission } from "../../roles/contracts";
 import type { StaffAssignmentPreview } from "../contracts";
 import { StaffResultMessage } from "./staff-result-message";
 
@@ -57,7 +57,7 @@ export function AssignStaffForm({
   const siteName = (id: string) =>
     sites.find((site) => site.id.toLowerCase() === id.toLowerCase())?.name ?? "Unavailable site";
   const permissionName = (key: string) =>
-    permissions.find((permission) => permission.key === key)?.label ?? key;
+    permissions.find((permission) => permission.key === key)?.label ?? UNKNOWN_PERMISSION_LABEL;
 
   function toggleSite(id: string) {
     setSiteIds((current) =>

@@ -358,12 +358,19 @@ export function permissionAvailabilityLabel(
     case "owner-only":
       return "Owner only — cannot be assigned to a custom role.";
     case "unavailable":
-      return "Not available yet — no implemented operation uses this permission.";
+      return "Not available yet. It cannot be given to a role.";
     case "not-activated":
-      return "Implemented but not activated. Storing it does not enable access yet.";
+      return "Not available yet. It gives no access for now.";
     case "active":
-      return "Available and activated for custom staff.";
+      return "Available";
   }
+}
+
+export const UNKNOWN_PERMISSION_LABEL = "This permission is no longer available";
+
+export function permissionCountLabel(count: number): string {
+  if (count === 0) return "This role gives no access.";
+  return count === 1 ? "1 permission" : `${count} permissions`;
 }
 
 /**
@@ -377,10 +384,9 @@ export function permissionAvailabilityLabel(
  */
 export function permissionRequirementLabel(
   permission: StaffRolePermission,
-  labels?: ReadonlyMap<string, string>,
+  labels: ReadonlyMap<string, string>,
 ): string | null {
   if (permission.requires.length === 0) return null;
-  if (!labels) return `Also needs: ${permission.requires.join(", ")}`;
   const requirements = permission.requires.map(
     (key) => labels.get(key) ?? "another permission that isn’t listed",
   );

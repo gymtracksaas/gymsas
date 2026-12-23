@@ -341,15 +341,19 @@ test.describe("Owner role and staff journeys govern member access", () => {
             "creation redirects to the new role detail",
           ).toBeVisible({ timeout: 30_000 });
           roleOneId = idFromDetailUrl(page.url());
-          const storedSection = page.getByRole("region", { name: "Stored permissions", exact: true });
+          const storedSection = page.getByRole("region", { name: "Permissions", exact: true });
           await expect(
-            storedSection.getByText("members.read", { exact: true }),
+            storedSection.getByText("View members", { exact: true }),
             "stored read grant is listed on the new role",
           ).toBeVisible();
           await expect(
-            storedSection.getByText("members.create"),
+            storedSection.getByText("Add members", { exact: true }),
             "stored create grant is listed on the new role",
           ).toBeVisible();
+          await expect(
+            page.getByRole("main").getByText(new RegExp(`${roleOneId}|members\\.(?:read|create)|catalogue|no staff member`, "i")),
+            "the role page shows no identifier, key, version or claim about its staff",
+          ).toHaveCount(0);
         });
 
         await test.step("Owner creates the read and update role", async () => {
@@ -561,7 +565,7 @@ test.describe("Owner role and staff journeys govern member access", () => {
           await membersGroup.getByRole("checkbox", { name: "Edit members" }).check();
           await page.getByRole("button", { name: "Preview change" }).click();
           await expect(
-            page.getByRole("heading", { name: "Preview · 1 affected employees" }),
+            page.getByRole("heading", { name: "Preview · 1 affected employee", exact: true }),
             "preview reports the single affected employee",
           ).toBeVisible({ timeout: 30_000 });
           await expect(
@@ -569,7 +573,7 @@ test.describe("Owner role and staff journeys govern member access", () => {
             "added section renders",
           ).toBeVisible();
           await expect(
-            page.getByText("members.update"),
+            page.getByText("Edit members · Available"),
             "added update grant is named in the preview",
           ).toBeVisible();
           await expect(
@@ -577,9 +581,13 @@ test.describe("Owner role and staff journeys govern member access", () => {
             "removed section renders",
           ).toBeVisible();
           await expect(
-            page.getByText(`Staff membership ${staffId}`, { exact: false }),
-            "preview names the affected staff membership",
-          ).toBeVisible();
+            page.getByRole("link", { name: /^Staff member 1/ }),
+            "preview links to the affected staff member",
+          ).toHaveAttribute("href", staffDetailUrl(staffId));
+          await expect(
+            page.getByRole("main").getByText(new RegExp(`${staffId}|${primarySite.id}|members\\.update`)),
+            "preview shows no identifier or permission key",
+          ).toHaveCount(0);
         });
 
         await test.step("changing the selection clears the stale preview", async () => {
@@ -596,7 +604,7 @@ test.describe("Owner role and staff journeys govern member access", () => {
           await membersGroup.getByRole("checkbox", { name: "Edit members" }).check();
           await page.getByRole("button", { name: "Preview change" }).click();
           await expect(
-            page.getByRole("heading", { name: "Preview · 1 affected employees" }),
+            page.getByRole("heading", { name: "Preview · 1 affected employee", exact: true }),
             "second preview renders before cancel",
           ).toBeVisible({ timeout: 30_000 });
           await page.getByRole("button", { name: "Cancel", exact: true }).click();
@@ -615,7 +623,7 @@ test.describe("Owner role and staff journeys govern member access", () => {
           await membersGroup.getByRole("checkbox", { name: "Edit members" }).check();
           await page.getByRole("button", { name: "Preview change" }).click();
           await expect(
-            page.getByRole("heading", { name: "Preview · 1 affected employees" }),
+            page.getByRole("heading", { name: "Preview · 1 affected employee", exact: true }),
             "third preview renders before confirm",
           ).toBeVisible({ timeout: 30_000 });
           await page.getByRole("button", { name: "Confirm permission change" }).click();
@@ -628,9 +636,9 @@ test.describe("Owner role and staff journeys govern member access", () => {
             "members.read",
             "members.update",
           ]);
-          const storedSection = page.getByRole("region", { name: "Stored permissions", exact: true });
+          const storedSection = page.getByRole("region", { name: "Permissions", exact: true });
           await expect(
-            storedSection.getByText("members.update"),
+            storedSection.getByText("Edit members", { exact: true }),
             "stored section lists the confirmed grant",
           ).toBeVisible();
           await staffPage.reload();
@@ -822,7 +830,7 @@ test.describe("Owner role and staff journeys govern member access", () => {
           expect(before.status, "staff access is active before deactivation is offered").toBe("active");
           await page.getByRole("button", { name: "Deactivate staff" }).click();
           await expect(
-            page.getByText("Deactivating revokes this account's access to this gym"),
+            page.getByText("This person will lose access to this gym immediately."),
             "confirmation explains the immediate revocation",
           ).toBeVisible();
         });
@@ -847,9 +855,9 @@ test.describe("Owner role and staff journeys govern member access", () => {
           await page.getByRole("button", { name: "Deactivate staff" }).click();
           await page.getByRole("button", { name: "Confirm deactivation" }).click();
           await expect(
-            page.getByRole("main").getByRole("status").filter({ hasText: "This staff account is deactivated." }),
+            page.getByRole("main").getByRole("status").filter({ hasText: "This person is deactivated." }),
             "deactivation confirms the revocation",
-          ).toHaveText("This staff account is deactivated. Its access to this gym is revoked immediately, including with an access token that is still valid. Its sign-in and any other gym membership are unchanged. Reactivation is not available in this release.", { timeout: 30_000 });
+          ).toHaveText("This person is deactivated. Their access to this gym ended immediately. Their account, their access to other gyms and their history are kept. You cannot reactivate this person.", { timeout: 30_000 });
           const rows = queryRows(
             `SELECT CASE WHEN revoked_at IS NULL THEN 'active' ELSE 'deactivated' END AS status, revoked_at
              FROM app.staff_memberships WHERE id = '${staffId}'`,
