@@ -75,7 +75,7 @@ test("Switch organization and the page path ask before unsaved entries are lost"
     await expect(page.locator("body")).not.toHaveCSS("pointer-events", "none");
     assert.deepEqual(await screen.events(), []);
 
-    await page.getByRole("banner").getByRole("link", { name: "Members", exact: true }).first().click();
+    await page.getByRole("banner").getByRole("link", { name: "Members", exact: true }).click();
     await expect(discard).toBeVisible();
     await discard.getByRole("button", { name: "Discard changes" }).click();
     await expect.poll(screen.events).toEqual(["push /dashboard/members"]);

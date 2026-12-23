@@ -41,7 +41,7 @@ function Frame() {
           roleLabel="Owner"
         >
           <WorkspaceHeader
-            headerMeta={{ pathname: "/", trail: [{ label: "Members", href: "/dashboard/members" }, { label: "Register" }], siteLabel: null }}
+            headerMeta={{ pathname: "/", trail: [{ label: "Members", href: "/dashboard/members" }, { label: "Register" }], siteLabel: { kind: "single", name: "Casablanca Anfa Centre", timezone: "Africa/Casablanca" } }}
             organizationCount={2}
             organizationName="Atlas Gym"
             roleLabel="Owner"

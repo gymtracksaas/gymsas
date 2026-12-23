@@ -358,7 +358,8 @@ test("AC-01, AC-03, AC-04: verified header renders breadcrumb, site label, bell,
     }),
   );
 
-  assert.match(html, /aria-label="Breadcrumb"/);
+  assert.equal(html.match(/aria-label="Breadcrumb"/g)?.length, 1);
+  assert.equal(html.match(/Anfa Club<\/span>/g)?.length, 1);
   assert.match(html, /Atlas Gym/);
   assert.match(html, /Members/);
   assert.match(html, /Anfa Club/);

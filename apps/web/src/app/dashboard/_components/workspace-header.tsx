@@ -77,7 +77,7 @@ function SiteLabelPill({ siteLabel }: { siteLabel: WorkspaceSiteLabel }) {
   if (siteLabel.kind === "single") {
     return (
       <div
-        className="inline-flex h-9 max-w-full items-center gap-2 rounded-lg border border-border bg-card px-3 text-sm"
+        className="inline-flex h-9 max-w-full items-center gap-2 rounded-lg border border-border bg-card px-3 text-sm lg:shrink-0"
         title={`${siteLabel.name} (${siteLabel.timezone})`}
       >
         <span aria-hidden="true" className="size-1.5 shrink-0 rounded-full bg-primary" />
@@ -90,7 +90,7 @@ function SiteLabelPill({ siteLabel }: { siteLabel: WorkspaceSiteLabel }) {
   }
   return (
     <div
-      className="inline-flex h-9 max-w-full items-center rounded-lg border border-border bg-card px-3 text-sm font-medium"
+      className="inline-flex h-9 max-w-full items-center rounded-lg border border-border bg-card px-3 text-sm font-medium lg:shrink-0"
       title={siteLabel.summary}
     >
       <span className="truncate">{siteLabel.summary}</span>
@@ -115,28 +115,28 @@ export function WorkspaceHeader({
 
   return (
     <header className="sticky top-0 z-30 border-b border-border bg-background">
-      <div className="flex min-h-14 max-w-[90rem] items-center justify-between gap-2 px-3 sm:px-6 lg:min-h-[72px] lg:gap-4 lg:px-8 lg:py-3">
-        <div className="min-w-0 shrink-0 lg:hidden">
+      <div className="flex max-w-[90rem] flex-wrap items-center gap-x-2 px-3 sm:px-6 lg:min-h-[72px] lg:flex-nowrap lg:gap-4 lg:px-8 lg:py-3">
+        <div className="flex min-h-14 min-w-0 shrink-0 items-center lg:hidden">
           <DashboardBrand />
         </div>
 
-        <div className="hidden min-w-0 flex-1 lg:block">
-          {verified ? (
-            <BreadcrumbTrail organizationName={organizationName} trail={trail} />
-          ) : state === "checking" ? (
-            <div
-              aria-hidden="true"
-              className="h-3 w-56 max-w-full animate-pulse rounded bg-muted/60 motion-reduce:animate-none"
-            />
-          ) : null}
-        </div>
+        {state === "cleared" ? null : (
+          <div className="order-last -mx-3 flex min-w-0 shrink-0 basis-[calc(100%+1.5rem)] flex-wrap items-center justify-between gap-2 border-t border-border/60 px-4 py-2.5 sm:-mx-6 sm:basis-[calc(100%+3rem)] sm:px-6 lg:order-none lg:mx-0 lg:flex-1 lg:flex-nowrap lg:border-t-0 lg:p-0">
+            {verified ? (
+              <>
+                <BreadcrumbTrail organizationName={organizationName} trail={trail} />
+                {siteLabel ? <SiteLabelPill siteLabel={siteLabel} /> : null}
+              </>
+            ) : (
+              <div
+                aria-hidden="true"
+                className="h-3 w-48 max-w-full animate-pulse rounded bg-muted/60 motion-reduce:animate-none"
+              />
+            )}
+          </div>
+        )}
 
-        <div className="ml-auto flex shrink-0 items-center gap-1 lg:gap-2">
-          {siteLabel ? (
-            <div className="hidden min-w-0 lg:flex">
-              <SiteLabelPill siteLabel={siteLabel} />
-            </div>
-          ) : null}
+        <div className="ml-auto flex min-h-14 shrink-0 items-center gap-1 lg:min-h-0 lg:gap-2">
           {verified ? bell : null}
           <ThemeSwitch />
           <AccountMenu
@@ -164,22 +164,6 @@ export function WorkspaceHeader({
           ) : null}
         </div>
       </div>
-
-      {verified || state === "checking" ? (
-        <div className="flex flex-wrap items-center justify-between gap-2 border-t border-border/60 px-4 py-2.5 sm:px-6 lg:hidden">
-          {verified ? (
-            <>
-              <BreadcrumbTrail organizationName={organizationName} trail={trail} />
-              {siteLabel ? <SiteLabelPill siteLabel={siteLabel} /> : null}
-            </>
-          ) : (
-            <div
-              aria-hidden="true"
-              className="h-3 w-48 max-w-full animate-pulse rounded bg-muted/60 motion-reduce:animate-none"
-            />
-          )}
-        </div>
-      ) : null}
     </header>
   );
 }
