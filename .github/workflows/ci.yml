@@ -107,6 +107,9 @@ jobs:
           fetch-depth: 0
       - uses: ./.github/actions/setup
       - uses: ./.github/actions/postgres
+      - name: Report the migrations waiting for main
+        if: matrix.part == 'policies'
+        run: node scripts/db/release-migrations.mjs
       - name: Validate disposable PostgreSQL
         env:
           DATABASE_PART: ${{ matrix.part }}

@@ -15,6 +15,7 @@ import {
   verifyLivePreconditions,
 } from './apply-cutover-prefix.mjs';
 import { runProductionMigration } from './manual-prod.mjs';
+import { manifestVersions, readReleasedManifest } from './release-migrations.mjs';
 import { splitMigrationStatements } from './sql-statements.mjs';
 import { registeredMigrationVersions } from './verify-state.mjs';
 
@@ -241,6 +242,26 @@ test('the PROD rehearsal applies every registered migration to a fresh ledger', 
       /differs from the approved starting boundary/);
     assert.deepEqual(await runStaged(cluster, { ...options, release: { ...release, from: throughVersion } }), []);
     assert.deepEqual(JSON.parse(readFileSync(receipt, 'utf8')).installedVersions, []);
+  } finally { await cluster.stop(); }
+});
+
+test('the PROD rehearsal upgrades the version on main to this candidate', { skip }, async () => {
+  const versions = registeredMigrationVersions();
+  const released = manifestVersions(readReleasedManifest());
+  assert.deepEqual(versions.slice(0, released.length), released);
+  const cluster = await startExpandedCluster({ bootstrapUser: 'supabase_admin', fresh: true, bypassRls: true });
+  const receipt = join(cluster.directory, 'receipt.json');
+  const release = { tag: 'prod-v1.0.0', sha: 'a'.repeat(40), from: 'empty', projectRef: 'disposable' };
+  const options = { receipt, creatorContract: 'dev' };
+  try {
+    assert.deepEqual(await runStaged(cluster, { ...options, throughVersion: released.at(-1), release }), released);
+    const pending = await runStaged(cluster, {
+      ...options, throughVersion: versions.at(-1), release: { ...release, from: released.at(-1) },
+    });
+    assert.deepEqual(pending, versions.slice(released.length));
+    const upgraded = JSON.parse(readFileSync(receipt, 'utf8'));
+    assert.equal(upgraded.previousHead, released.at(-1));
+    assert.deepEqual(upgraded.installedVersions, pending);
   } finally { await cluster.stop(); }
 });
 
