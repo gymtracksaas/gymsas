@@ -13,7 +13,7 @@ import { StaffFailure } from "./_components/staff-state";
 import { CreateStaffForm } from "./_components/create-staff-form";
 import { createStaffAction } from "./actions";
 import { CashPinToggle } from "../payments/pin-controls";
-import { staffDisplayLabel, staffPageResponseValidator, staffStateLabel, type StaffPage } from "./contracts";
+import { staffDisplayLabel, staffPageResponseValidator, staffSiteAccessLabel, staffStateLabel, type StaffPage } from "./contracts";
 import { selectedOrganization } from "@/app/dashboard/_lib/selected-organization";
 import { WorkspaceShell } from "../_components/workspace-shell";
 
@@ -104,7 +104,7 @@ export default async function StaffPage({ searchParams }: { searchParams: Promis
                   </p>
                   <p className="mt-1 text-sm break-words text-muted-foreground">
                     {staff.contactEmail ?? "Email unavailable"} · {staffStateLabel(staff)} ·{" "}
-                    {staff.siteIds.length === 0 ? "No site access" : `${staff.siteIds.length} site(s)`}
+                    {staffSiteAccessLabel(staff)}
                   </p>
                 </div>
                 <Link

@@ -22,6 +22,11 @@ Rolling ledger of recent non-trivial Gymtrack tasks used by the [workflow skill]
 - **Observed friction:** Initial `read` with a 1000-line limit truncated two >1000-line API integration tests during bulk edits, caught immediately by `oxlint`; structural tests (`staff-surfaces.test.mjs` and `gym-31-architecture.test.mjs`) also pinned raw `login-form.tsx` post-sign-in expressions before extraction to `post-sign-in.ts`.
 - **Root cause:** Large integration test files exceeded single-window read limits; existing source-scan tests asserted inline implementation rather than the shared post-sign-in helper.
 - **Guardrail proposal:** None (one-off).
+### 2026-12-23 — Issue #615 (owner & collector attribution, safe repair preview)
+- **Lane & model(s):** `Standard` — executor solo. No additional Dashboard requests or SQL statements (same statement count; non-owner staff summary skips `app.staff_memberships` entirely).
+- **Friction / mistake observed:** Initial `read` with a line limit truncated two long API files (`admin-approval.service.ts`, `customer-scope.ts`) before writing them back; caught immediately by `tsc --noEmit`.
+- **Root cause:** Reading a file for full-content replacement without passing a limit exceeding `totalLines`.
+- **Guardrail proposal:** None (one-off). Always check `totalLines` before writing back a read buffer.
 
 ### 2026-12-22 — Issue #193 (Infisical DEV settings and agent setup)
 - **Lane & model(s):** Standard — Codex, then Claude Opus.

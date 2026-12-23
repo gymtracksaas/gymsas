@@ -1125,7 +1125,8 @@ describe('issue 62 cash summary (AC1, AC2)', () => {
 
   it('serves the Owner the exact day/week/month buckets with site and assistant breakdowns', async () => {
     const response = await api(app, 'owner').get('/payments/summary').expect(200);
-    expect(response.body).toEqual(expectedSummary(fixturePayments, boundaries, emailOfForOwner));
+    expect(response.body).toMatchObject(expectedSummary(fixturePayments, boundaries, emailOfForOwner));
+    expect(response.body.collectors).toHaveLength(response.body.assistants.length);
     expect(response.body.today.netAmountMinor).toBe(netFor('day'));
     expect(BigInt(response.body.today.netAmountMinor)).toBeGreaterThan(amountLarge);
     expect(response.body.today.reversedCount).toBe(1);
@@ -1174,10 +1175,33 @@ describe('issue 62 cash summary (AC1, AC2)', () => {
     );
   });
 
-  it('scopes a summary-granted custom role to its assigned collected sites', async () => {
+  it('scopes a summary-granted custom role to its assigned collected sites with viewer/others breakdown only', async () => {
     const response = await api(app, 'summary').get('/payments/summary').expect(200);
     const scoped = fixturePayments.filter((payment) => payment.siteId === atlasOne);
-    expect(response.body).toEqual(expectedSummary(scoped, boundaries, () => null));
+    const expected = expectedSummary(scoped, boundaries, () => null);
+    const viewerPayments = scoped.filter((payment) => payment.recordedBy === uSummary);
+    const otherPayments = scoped.filter((payment) => payment.recordedBy !== uSummary);
+    expect(response.body).toEqual({
+      ...expected,
+      collectors: [
+        {
+          kind: 'viewer',
+          today: bucketFor(viewerPayments, boundaries, 'day'),
+          week: bucketFor(viewerPayments, boundaries, 'week'),
+          month: bucketFor(viewerPayments, boundaries, 'month'),
+        },
+        {
+          kind: 'others',
+          today: bucketFor(otherPayments, boundaries, 'day'),
+          week: bucketFor(otherPayments, boundaries, 'week'),
+          month: bucketFor(otherPayments, boundaries, 'month'),
+        },
+      ],
+      assistants: [],
+    });
+    for (const entry of response.body.collectors) {
+      expect(Object.keys(entry).sort()).toEqual(['kind', 'month', 'today', 'week']);
+    }
     for (const site of response.body.sites) {
       expect(site.siteId).toBe(atlasOne);
     }
@@ -1891,6 +1915,7 @@ describe('issue 62 suspended organization reads (AC5)', () => {
       week: { count: 0, netAmountMinor: '0', reversedCount: 0, reversedAmountMinor: '0' },
       month: { count: 0, netAmountMinor: '0', reversedCount: 0, reversedAmountMinor: '0' },
       sites: [],
+      collectors: [],
       assistants: [],
     });
 
