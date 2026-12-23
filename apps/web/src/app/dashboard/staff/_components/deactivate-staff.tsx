@@ -5,6 +5,7 @@ import { useActionState, useState } from "react";
 
 import { DESTRUCTIVE_ACTION_CLASS, SECONDARY_ACTION_CLASS } from "@/components/actions";
 import type { DeactivateStaffAction } from "../actions";
+import { StaffResultMessage } from "./staff-result-message";
 
 /**
  * Two-step deactivation: the destructive submit only exists after the Owner
@@ -64,13 +65,11 @@ export function DeactivateStaffForm({
         </Button>
       )}
       {state.message ? (
-        <p
-          aria-live="polite"
-          className="rounded-lg border border-border bg-card px-4 py-3 text-sm text-foreground"
-          role="status"
-        >
-          {state.message}
-        </p>
+        <StaffResultMessage
+          message={state.message}
+          title={state.outcome === "success" ? "Staff access deactivated" : undefined}
+          tone={state.outcome === "success" ? "success" : "error"}
+        />
       ) : null}
     </form>
   );

@@ -1,0 +1,93 @@
+import "./staff-feedback-stubs/process-shim.ts";
+import { createRoot } from "react-dom/client";
+
+import { AssignStaffForm } from "@/app/dashboard/staff/_components/assign-staff";
+import { CreateStaffForm } from "@/app/dashboard/staff/_components/create-staff-form";
+import { DeactivateStaffForm } from "@/app/dashboard/staff/_components/deactivate-staff";
+import type { CreateStaffAction, DeactivateStaffAction } from "@/app/dashboard/staff/actions";
+import type { StaffRoleDefinition, StaffRolePermission } from "@/app/dashboard/roles/contracts";
+import { ViewDataProvider } from "@/lib/view-data/view-data-context";
+import { createViewDataStore } from "@/lib/view-data/view-data-store";
+
+const ORG = "00000000-0000-4000-8000-000000000001";
+const STAFF = "00000000-0000-4000-8000-000000000101";
+const ROLE_A = "00000000-0000-4000-8000-000000000201";
+const ROLE_B = "00000000-0000-4000-8000-000000000202";
+const NORTH = "00000000-0000-4000-8000-000000000301";
+const SOUTH = "00000000-0000-4000-8000-000000000302";
+const sites = [{ id: NORTH, name: "North site" }, { id: SOUTH, name: "South site" }];
+const roles: StaffRoleDefinition[] = [
+  { id: ROLE_A, organizationId: ORG, name: "Caissier", catalogVersion: 1, permissions: ["payments.collect"], createdAt: "2026-10-01T00:00:00.000Z" },
+  { id: ROLE_B, organizationId: ORG, name: "Reception", catalogVersion: 1, permissions: ["members.update"], createdAt: "2026-10-01T00:00:00.000Z" },
+];
+const permission = (key: string, label: string): StaffRolePermission => ({
+  key, label, grantable: true, activated: true, implemented: true, requires: [], limitation: null, group: "members", boundary: "site",
+} as unknown as StaffRolePermission);
+const permissions = [permission("payments.collect", "Collect cash payments"), permission("members.update", "Edit members"), permission("members.create", "Create members")];
+
+const calls: string[] = [];
+(window as unknown as { staffCalls: string[] }).staffCalls = calls;
+
+const params = new URLSearchParams(window.location.search);
+const view = params.get("view") ?? "create";
+const mode = params.get("mode") ?? "success";
+const wait = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
+
+const createAction: CreateStaffAction = async (_state, data) => {
+  calls.push("POST /staff");
+  if (mode === "slow") await wait(1500);
+  const displayName = String(data.get("displayName") ?? "");
+  const email = String(data.get("email") ?? "");
+  const customRoleId = String(data.get("customRoleId") ?? "");
+  const siteIds = data.getAll("siteIds").map(String);
+  if (mode === "refused") return { message: "Creation conflict. Check for an existing account, a Caissier role with different rights, or a disabled permission.", displayName, email, customRoleId, siteIds };
+  if (mode === "uncertain") return { message: "The result is unknown. Retry reconciliation with the same details to safely resolve this request.", outcomeUnknown: true, displayName, email, customRoleId, siteIds };
+  return { message: null, created: { displayName, email, customRoleId, siteIds } };
+};
+
+const deactivateAction: DeactivateStaffAction = async (_state, data) => {
+  calls.push("POST /staff/deactivate");
+  if (data.get("confirm") !== "confirmed") return { message: "Confirm the deactivation before continuing.", outcome: "error" };
+  if (mode === "refused") return { message: "Staff administration is temporarily unavailable. Try again shortly.", outcome: "error" };
+  return { message: "Access to this gym is revoked. The account keeps its sign-in and any other gym memberships.", outcome: "success" };
+};
+
+const store = createViewDataStore();
+
+function Harness() {
+  if (view === "assign") {
+    return (
+      <main className="p-4">
+        <h1 className="text-2xl font-semibold">Sara Demo</h1>
+        <AssignStaffForm
+          currentRoleId={ROLE_A}
+          currentSiteIds={mode === "lastsite" ? [NORTH] : [NORTH]}
+          organizationId={ORG}
+          permissions={permissions}
+          roles={roles}
+          sites={sites}
+          staffMembershipId={STAFF}
+          staffName="Sara Demo"
+        />
+      </main>
+    );
+  }
+  if (view === "deactivate") {
+    return (
+      <main className="p-4">
+        <DeactivateStaffForm action={deactivateAction} organizationId={ORG} staffMembershipId={STAFF} />
+      </main>
+    );
+  }
+  return (
+    <ViewDataProvider scope={{ sessionRevision: null, organizationId: ORG, accessFingerprint: "fixture" }} store={store}>
+      <main className="p-4">
+        <h2>Create staff account</h2>
+        <CreateStaffForm action={createAction} idempotencyKey="fixture-idempotency-key-0001" organizationId={ORG} sessionRevision={null} sites={sites} />
+      </main>
+    </ViewDataProvider>
+  );
+}
+
+const rootElement = document.getElementById("root");
+if (rootElement) createRoot(rootElement).render(<Harness />);

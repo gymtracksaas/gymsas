@@ -393,12 +393,29 @@ test.describe("Owner role and staff journeys govern member access", () => {
             .getByRole("checkbox", { name: primarySite.name, exact: true })
             .check();
           await page.getByRole("button", { name: "Create staff account" }).click();
+          const createdDialog = page.getByRole("dialog", { name: "Staff account created", exact: true });
           await expect(
-            page.getByText(
-              "Staff account created. The staff member must set a new password at first sign-in. No password is displayed here.",
-            ),
-            "creation confirms without ever displaying the credential",
+            createdDialog,
+            "a confirmed creation opens the success popup",
           ).toBeVisible({ timeout: 30_000 });
+          await expect(createdDialog, "the popup names the created person and email").toContainText(displayName);
+          await expect(createdDialog, "the popup names the created person and email").toContainText(staffEmail);
+          await expect(createdDialog, "the popup names the chosen role").toContainText(roleOneName);
+          await expect(createdDialog, "the popup names the chosen site").toContainText(primarySite.name);
+          await expect(
+            createdDialog.getByText("They must sign in with the temporary password and change it within 72 hours."),
+            "the popup explains the next step",
+          ).toBeVisible();
+          await expect(page.locator("body"), "creation never displays the credential").not.toContainText("password:");
+          await createdDialog.getByRole("button", { name: "Close", exact: true }).click();
+          await expect(createdDialog, "closing the popup returns to the form").toHaveCount(0);
+          await expect(page.getByLabel("Name", { exact: true }), "name is cleared after closing").toHaveValue("");
+          await expect(page.getByLabel("Email", { exact: true }), "email is cleared after closing").toHaveValue("");
+          await expect(page.getByLabel("Custom role"), "role is cleared after closing").toHaveValue("");
+          await expect(
+            page.getByRole("checkbox", { name: primarySite.name, exact: true }),
+            "sites are cleared after closing",
+          ).not.toBeChecked();
           await expect(
             page.getByText("A temporary credential is sent through the approved delivery flow"),
             "delivery note stays visible instead of the credential",
@@ -653,39 +670,47 @@ test.describe("Owner role and staff journeys govern member access", () => {
           await page.getByRole("checkbox", { name: secondarySite.name, exact: true }).check();
           await page.getByRole("button", { name: "Preview exact change" }).click();
           await expect(
-            page.getByText("Review before confirming"),
-            "preview acknowledgement renders",
+            page.getByRole("dialog", { name: /^Change access for .+\?$/ }),
+            "preview opens the access review dialog",
           ).toBeVisible({ timeout: 30_000 });
           await expect(
-            page.getByText(
+            page.getByRole("dialog").getByText(
               new RegExp(
-                `Role:.*${escapeRegExp(roleOneName)}.*${escapeRegExp(roleTwoName)}`,
+                `${escapeRegExp(roleOneName)}.*changes to.*${escapeRegExp(roleTwoName)}`,
               ),
             ),
             "preview names the current and proposed roles",
           ).toBeVisible();
           await expect(
-            page.getByText(`Sites added: ${secondarySite.name}`, { exact: true }),
+            page.getByRole("dialog").locator("div", { has: page.getByText("Sites added", { exact: true }) }).last().getByText(secondarySite.name, { exact: true }),
             "preview names the added site",
           ).toBeVisible();
           await expect(
-            page.getByText(`Sites removed: ${primarySite.name}`, { exact: true }),
+            page.getByRole("dialog").locator("div", { has: page.getByText("Sites removed", { exact: true }) }).last().getByText(primarySite.name, { exact: true }),
             "preview names the removed site",
           ).toBeVisible();
           await expect(
-            page.getByText("Effective access added: none", { exact: true }),
+            page.getByRole("dialog").getByText("Can now", { exact: true }),
             "the earlier role edit already grants update, so no additional grant is added",
-          ).toBeVisible();
+          ).toHaveCount(0);
           await expect(
-            page.getByText("Effective access removed: members.create", { exact: true }),
-            "preview names the effective removed grant",
+            page.getByRole("dialog").getByText(/Proposal|expires/),
+            "the review shows no proposal ID or UTC expiry",
+          ).toHaveCount(0);
+          await expect(
+            page.getByRole("dialog").getByText("members.create", { exact: false }),
+            "the review shows readable permission names, not codes",
+          ).toHaveCount(0);
+          await expect(
+            page.getByRole("dialog").locator("div", { has: page.getByText("Can no longer", { exact: true }) }).last().getByRole("listitem"),
+            "preview names the effective removed grant with a readable name",
           ).toBeVisible();
         });
 
         await test.step("cancel leaves role, sites and revision untouched", async () => {
-          await page.getByRole("button", { name: "Cancel", exact: true }).click();
+          await page.getByRole("dialog").getByRole("button", { name: "Cancel", exact: true }).click();
           await expect(
-            page.getByRole("button", { name: "Confirm reassignment" }),
+            page.getByRole("dialog"),
             "cancel discards the assignment preview",
           ).toHaveCount(0);
           const cancelled = readStaffRow(queryRows, staffId);
@@ -695,13 +720,18 @@ test.describe("Owner role and staff journeys govern member access", () => {
         await test.step("confirm applies role, sites and revision atomically", async () => {
           await page.getByRole("button", { name: "Preview exact change" }).click();
           await expect(
-            page.getByText("Review before confirming"),
+            page.getByRole("dialog", { name: /^Change access for .+\?$/ }),
             "second preview renders before confirm",
           ).toBeVisible({ timeout: 30_000 });
-          await page.getByRole("button", { name: "Confirm reassignment" }).click();
+          await page.getByRole("dialog").getByRole("button", { name: "Confirm change", exact: true }).click();
           await expect(
-            page.getByText("Role and site access updated. New requests use the new grants immediately."),
+            page.getByRole("dialog", { name: "Access updated", exact: true }),
             "confirmation acknowledges the applied change",
+          ).toBeVisible({ timeout: 30_000 });
+          await page.getByRole("dialog").getByRole("button", { name: "Close", exact: true }).click();
+          await expect(
+            page.getByRole("status").filter({ hasText: "Access updated" }),
+            "the page keeps a clear success after the dialog closes",
           ).toBeVisible({ timeout: 30_000 });
           await expect(page.locator("dd").getByText(`Custom role: ${roleTwoName}`, { exact: true })).toBeVisible();
           const after = readStaffRow(queryRows, staffId);

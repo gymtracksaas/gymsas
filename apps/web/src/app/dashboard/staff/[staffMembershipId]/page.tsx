@@ -131,8 +131,10 @@ export default async function StaffDetailPage({ params, searchParams }: {
                   currentSiteIds={staff.siteIds}
                   organizationId={result.organizationId}
                   roles={rolesResult.data.items}
+                  permissions={rolesResult.data.catalog.items}
                   sites={organization.sites}
                   staffMembershipId={staff.id}
+                  staffName={staffDisplayLabel(staff)}
                 />
               ) : null}
             </div>
