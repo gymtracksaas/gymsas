@@ -11,8 +11,9 @@ The `publish` step writes the record from what its own attempt did. After a retr
 
    | Field | What a retry can print | Correct value |
    |---|---|---|
-   | Web and API baseline | The new builds | The builds that served before the first attempt, from its `check` line |
-   | Staged and promoted IDs | `unknown` | The IDs from the `promote` line of the attempt that moved the domains |
+   | Web and API baseline | The new builds | The builds that served before any domain moved, from the earliest `check` line that lists them. Never the baseline of an already-live retry |
+   | Staged and promoted IDs | `unknown` | The IDs from the `promote` line of the attempt that moved the domains. If that step failed after the move, the line does not exist: use the `stage` line and [prove the builds](rollout.md#prove-the-live-builds) |
+   | Verified PROD project | The PROD project, even when this attempt checked no database | Keep it only if a `migrate` line or an `OK` for "Database and migrations" in a readiness check proves the target. Otherwise "not verified" |
    | Starting ledger head | `unknown`, or the version after the first attempt | The ledger version in the readiness table of the first attempt |
    | Applied boundary | `unknown` | The version in the `migrate` line, confirmed by a new readiness check |
    | Pending SQL applied | "None (already at boundary)" | Everything the whole release applied: the manifest entries after the starting head, up to the boundary. Their checksums are the reviewed ones, not proof of what ran |
@@ -28,7 +29,8 @@ The `publish` step writes the record from what its own attempt did. After a retr
    - Authorized by, date and scope:
    - Release pull request, tested develop SHA and its run:
    - Review, or the exact exception and who granted it:
-   - Attempts, what each one did, and recovery:
+   - Attempts, what each one did, the step that failed, and recovery:
+   - Source of each live and previous build ID (attempt and line, or Vercel):
    - Corrected fields, and items that stay unverified:
    - Independent live checks and time (UTC):
    - Node.js and time zone data versions, web and API:
@@ -43,7 +45,7 @@ The `publish` step writes the record from what its own attempt did. After a retr
 
 4. **Link** the GitHub Release in a comment on the release pull request.
 
-If the tag exists without a GitHub Release, start with [publish only](rollout.md#before-any-rerun). A record that you create yourself follows the same rules.
+If the tag exists without a GitHub Release, pass the [already-live check](rollout.md#already-live-check) first, then [publish only](rollout.md#before-any-rerun). A record that you create yourself follows the same rules.
 
 ## Manual release template
 
