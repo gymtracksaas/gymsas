@@ -20,7 +20,7 @@ const postgres = () => {
   return require('postgres').default ?? require('postgres');
 };
 
-async function startProduction(t) {
+async function startProduction(t, head = manifestVersions(readReleasedManifest()).at(-1)) {
   const cluster = await startCopy(binaries);
   t.after(() => cluster.stop());
   const admin = postgres()({ host: cluster.directory, port: 5432, database: 'postgres', user: 'supabase_admin', max: 1, onnotice: () => {} });
@@ -34,7 +34,6 @@ async function startProduction(t) {
     GRANT USAGE ON SCHEMA auth TO postgres;
     GRANT REFERENCES ON auth.users TO postgres;
   `);
-  const head = manifestVersions(readReleasedManifest()).at(-1);
   await applyCutoverPrefix({
     environment: 'prod', creatorContract: 'dev', throughVersion: head, readCandidate, openSql: cluster.openSql,
     release: { ...release, from: 'empty', projectRef: 'fixture' }, receipt: join(cluster.directory, 'receipt.json'),
@@ -111,6 +110,30 @@ test('a backup is restored, upgraded with the waiting migrations, encrypted and 
     assert.match(rows[0].detail, /does not match the recorded migration history/);
     assert.equal(store.files.size, 0);
   });
+});
+
+test('PostgreSQL itself reprints every listed rule, and a restored newest schema still passes the strict check', { skip }, async (t) => {
+  const { admin, head, source } = await startProduction(t, registeredMigrationVersions().at(-1));
+  const rules = JSON.parse(readFileSync(new URL('./reprinted-rules.json', import.meta.url), 'utf8'));
+  const oneLine = (text) => text.replace(/\s+/g, ' ').trim();
+  for (const [index, { table, kind, reviewed, reprinted }] of rules.entries()) {
+    const name = `reprint_${index}`;
+    if (kind === 'policy') {
+      await admin.unsafe(`CREATE POLICY ${name} ON ${table} USING (${reviewed})`);
+      const [{ qual }] = await admin`SELECT qual FROM pg_policies WHERE policyname = ${name}`;
+      assert.equal(oneLine(qual), reprinted);
+      await admin.unsafe(`DROP POLICY ${name} ON ${table}`);
+    } else {
+      await admin.unsafe(`ALTER TABLE ${table} ADD CONSTRAINT ${name} ${reviewed}`);
+      const [{ definition }] = await admin`SELECT pg_get_constraintdef(oid) AS definition FROM pg_constraint WHERE conname = ${name}`;
+      assert.equal(oneLine(definition), reprinted);
+      await admin.unsafe(`ALTER TABLE ${table} DROP CONSTRAINT ${name}`);
+    }
+  }
+  const recipient = /age1[0-9a-z]+/.exec(execFileSync('age-keygen', { encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'] }))[0];
+  const backup = await backUpProduction({ source, recipient, release, binaries, creatorContract: 'dev', readCandidate, store: memoryStore() });
+  assert.equal(backup.head, head);
+  assert.equal(backup.rehearsed, 0);
 });
 
 test('a public store or a wrong key stops before production is read', async () => {
