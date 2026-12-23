@@ -24,6 +24,20 @@ The Platform Admin organization detail offers **Créer un compte propriétaire**
   content. The same dialog stays mounted as pending content is replaced by the
   form, preserving its backdrop and focus. Escape cancels the form even before
   the dialog appears. Ordinary navigation uses page loading.
+- Forms ask before discarding typed values, through
+  `apps/web/src/components/unsaved-changes.tsx`. `useUnsavedChanges()` returns a
+  guard: put its `track` ref on the element that holds the fields, send every
+  way of leaving through `run(leave)`, render `DiscardChangesDialog`, and call
+  `saved()` when a save succeeds without leaving the form. Forms inside a shared
+  surface read the guard with `useSurroundingUnsavedChanges()`;
+  `UnsavedChangesScope` adds one when none surrounds them and `UnsavedEntry`
+  tracks a field that sits outside the form element. A form has changed when a
+  named, non-hidden control differs from its value when it appeared, compared
+  when the user leaves, so keep every user-entered value in such a control. A
+  submitted change still asks after a refused or uncertain save. Cancel, the
+  close button and Escape ask; clicking outside does nothing; a save, a session
+  change and log out are never blocked. Browser Back, Android Back, refresh and
+  tab close discard without asking: browser history is not rewritten.
 - Use AsyncCombobox for searchable options. Keep permissions, endpoint queries,
   result validation and option labels in the feature that owns the data.
 - Use 32px controls in dense rows, 40px controls for standard forms and 44px
