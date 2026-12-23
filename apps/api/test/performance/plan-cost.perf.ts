@@ -40,7 +40,7 @@ async function loadDashboard(database: DatabaseService) {
     for (const [name, value] of Object.entries(section)) if (value !== null) sections.push(name);
     return Promise.resolve();
   });
-  expect(sections).toEqual(['workspace', 'upcoming', 'expired', 'summary']);
+  expect(sections).toEqual(['workspace', 'upcoming', 'expired', 'overdue', 'summary']);
 }
 
 const routes: Route[] = [
@@ -95,6 +95,7 @@ async function explain(database: DatabaseService, statement: string) {
 function statementLabel(statement: string): string {
   const compact = statement.replace(/\s+/g, ' ').trim();
   if (compact.includes('AS "organizationCount"')) return 'workspace';
+  if (compact.includes('WITH expired_page AS MATERIALIZED')) return 'expired and overdue';
   if (compact.includes('WITH page AS MATERIALIZED')) return compact.includes('successor') ? 'expired' : 'upcoming';
   if (compact.includes('dashboard_cash_daily')) return 'cash summary';
   return compact.slice(0, 110);

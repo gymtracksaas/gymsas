@@ -173,13 +173,13 @@ describe('GET /dashboard-overview?entry=login', () => {
       organizationCount: 1,
       accessFingerprint: await fingerprint('owner'),
     });
-    expect(records.map((record) => Object.keys(record)[0])).toEqual(['workspace', 'upcoming', 'expired', 'summary']);
+    expect(records.map((record) => Object.keys(record)[0])).toEqual(['workspace', 'upcoming', 'expired', 'overdue', 'summary']);
   });
 
   it.each([
-    ['manager', 'manager', ['workspace', 'upcoming', 'expired']],
+    ['manager', 'manager', ['workspace', 'upcoming', 'expired', 'overdue']],
     ['custom', 'custom', ['workspace']],
-    ['suspended', 'owner', ['workspace', 'upcoming', 'expired', 'summary']],
+    ['suspended', 'owner', ['workspace', 'upcoming', 'expired', 'overdue', 'summary']],
   ])('opens the only workspace of the %s caller with the sections of that role', async (token, role, sections) => {
     const records = lines((await authorized(token, '/dashboard-overview?entry=login').expect(200)).text);
     expect(records[0]!.workspace).toMatchObject({
@@ -203,7 +203,7 @@ describe('GET /dashboard-overview?entry=login', () => {
     const { result, operations } = await recordOperations(() => authorized(token, '/dashboard-overview?entry=login').expect(200));
     expect(lines(result.text)).toEqual([{ route }]);
     expect(operations).toContain('dashboard_entry');
-    for (const unauthorized of ['customer_scope', 'customer_workspace', 'selected_workspace', 'dashboard_upcoming', 'dashboard_expired', 'dashboard_cash_summary', 'payments_summary_rows'] as const) {
+    for (const unauthorized of ['customer_scope', 'customer_workspace', 'selected_workspace', 'dashboard_upcoming', 'dashboard_expired', 'dashboard_expired_overdue', 'dashboard_cash_summary', 'payments_summary_rows'] as const) {
       expect(operations).not.toContain(unauthorized);
     }
   });
@@ -255,7 +255,7 @@ describe('GET /dashboard-overview?entry=login', () => {
       const denied = await authorized('manager', '/dashboard-overview', atlas).expect(403);
       expect(denied.body).toMatchObject({ code: 'FORBIDDEN' });
       expect(denied.headers['content-type']).toMatch(/application\/json/);
-      for (const unexpected of ['dashboard_upcoming', 'dashboard_expired', 'dashboard_cash_summary'] as const) {
+      for (const unexpected of ['dashboard_upcoming', 'dashboard_expired', 'dashboard_expired_overdue', 'dashboard_cash_summary'] as const) {
         expect(operations).not.toContain(unexpected);
       }
     } finally {
@@ -273,12 +273,15 @@ describe('GET /dashboard-overview?entry=login', () => {
       'identity_read',
       'customer_workspace',
       'dashboard_upcoming',
-      'dashboard_expired',
+      'dashboard_expired_overdue',
       'dashboard_cash_summary',
     ]));
     expect(operations.filter((operation) => operation === 'customer_workspace')).toHaveLength(1);
     expect(operations.indexOf('customer_workspace')).toBeLessThan(operations.indexOf('dashboard_upcoming'));
     expect(operations).not.toContain('dashboard_deadlines_pair');
+    expect(operations).not.toContain('dashboard_expired');
+    expect(operations).not.toContain('dashboard_overdue');
+    expect(operations.filter((operation) => operation === 'membership_deadline_rows')).toHaveLength(2);
   });
 
   it('keeps refusing a foreign organization on the explicit path', async () => {
@@ -371,7 +374,7 @@ describe('GET /access-check', () => {
     const { result, operations } = await recordOperations(() => fingerprint('manager'));
     expect(result).toBe(initial);
     expect(operations.filter((operation) => operation === 'access_check')).toHaveLength(1);
-    for (const unexpected of ['me_context', 'customer_scope', 'customer_workspace', 'selected_workspace', 'dashboard_upcoming', 'dashboard_expired', 'dashboard_cash_summary', 'payments_summary_rows'] as const) {
+    for (const unexpected of ['me_context', 'customer_scope', 'customer_workspace', 'selected_workspace', 'dashboard_upcoming', 'dashboard_expired', 'dashboard_expired_overdue', 'dashboard_cash_summary', 'payments_summary_rows'] as const) {
       expect(operations).not.toContain(unexpected);
     }
     expect(await fingerprint('manager')).toBe(initial);

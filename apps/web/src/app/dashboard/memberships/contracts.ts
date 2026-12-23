@@ -172,19 +172,7 @@ export function validUuid(value: string | undefined): value is string {
   return value !== undefined && UUID.test(value);
 }
 
-/**
- * Whether the selected organization's context permits a Membership read.
- *
- * Legacy Owner/Manager staff keep their existing rule (a read is allowed at
- * the sites their live membership grants, including a suspended organization's
- * historical rows). A custom role additionally needs the effective
- * `memberships.read` grant. Presentation only: the API re-resolves the grant
- * on every request.
- */
-export function canReadMemberships(organization: MeContextOrganization): boolean {
-  if (organization.role !== "custom") return true;
-  return customRoleHolds(organization, ["memberships.read"]);
-}
+export { canReadMemberships } from "../_lib/page-access.ts";
 
 /**
  * Whether the selected organization's context permits Membership creation.

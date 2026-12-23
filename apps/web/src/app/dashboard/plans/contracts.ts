@@ -1,5 +1,6 @@
 import type { CustomerFailure, ResponseValidator } from "@/lib/api/customer-api";
 import type { MeContextOrganization } from "@/lib/api/me-context";
+import { canReadPlans } from "../_lib/page-access.ts";
 
 export interface MembershipPlan {
   id: string;
@@ -109,21 +110,7 @@ export function customGrantedPermissions(
   return organization.customRole?.permissions ?? [];
 }
 
-/**
- * Whether the selected organization may read Plans.
- *
- * Legacy Owner and Manager staff keep their existing behaviour: Plan reads are
- * organization-wide and always permitted for them. A custom role additionally
- * needs the effective `plans.read` grant, because the API denies every Plan
- * read for a custom role that does not hold it.
- *
- * Presentation only: the API enforces the live grant again on every request,
- * so a grant removed after this page was rendered is still denied.
- */
-export function canReadPlans(organization: MeContextOrganization): boolean {
-  if (organization.role !== "custom") return true;
-  return customGrantedPermissions(organization).includes("plans.read");
-}
+export { canReadPlans };
 
 /**
  * The message shown when a Plan read was denied.

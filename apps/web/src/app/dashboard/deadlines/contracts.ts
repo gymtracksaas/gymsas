@@ -1,5 +1,6 @@
 import type { MeContextOrganization } from "@/lib/api/me-context";
 
+import { canViewDeadlines } from "../_lib/page-access.ts";
 import { customGrantedPermissions } from "../members/contracts.ts";
 
 export const views = [
@@ -124,11 +125,10 @@ function activeStaff(organization: MeContextOrganization): boolean {
   return organization.status === "active" && organization.role !== "custom";
 }
 
-export function canViewDeadlines(organization: MeContextOrganization): boolean {
-  if (organization.role === "owner") return true;
-  if (organization.status !== "active") return false;
-  return organization.role === "manager" ||
-    customRoleHolds(organization, ["memberships.read", "members.read"]);
+export { canViewDeadlines };
+
+export function canViewOverduePayments(organization: MeContextOrganization): boolean {
+  return canViewDeadlines(organization) && (organization.role !== "custom" || customRoleHolds(organization, ["periods.read"]));
 }
 
 export function canReadCashSummary(organization: MeContextOrganization): boolean {

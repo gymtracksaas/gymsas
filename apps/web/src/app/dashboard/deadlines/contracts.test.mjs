@@ -1,7 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 
-import { canCollectCash, canReadCashReceipts, canReadCashSummary, canRegisterAndCollect, canRenewWithCollect, canReverseCash, canViewDeadlines, cashSetupNeeded, deadlinePage, membershipPeriodsPage, PLAN_UNKNOWN_LABEL } from "./contracts.ts";
+import { canCollectCash, canReadCashReceipts, canReadCashSummary, canRegisterAndCollect, canRenewWithCollect, canReverseCash, canViewDeadlines, canViewOverduePayments, cashSetupNeeded, deadlinePage, membershipPeriodsPage, PLAN_UNKNOWN_LABEL } from "./contracts.ts";
 
 const id = (n) => `00000000-0000-4000-8000-${String(n).padStart(12, "0")}`;
 
@@ -29,6 +29,15 @@ test("legacy owner and manager staff keep full cash capabilities while active", 
     assert.equal(canReadCashReceipts(org), true);
     assert.equal(canRenewWithCollect(org), true);
     assert.equal(canRegisterAndCollect(org), true);
+  }
+});
+
+test("overdue payments need the billing periods on top of the deadline lists", () => {
+  for (const role of ["owner", "manager"]) assert.equal(canViewOverduePayments(organization({ role })), true);
+  assert.equal(canViewOverduePayments(custom(["members.read", "memberships.read", "periods.read"])), true);
+  for (const missing of ["members.read", "memberships.read", "periods.read"]) {
+    const permissions = ["members.read", "memberships.read", "periods.read"].filter((permission) => permission !== missing);
+    assert.equal(canViewOverduePayments(custom(permissions)), false, `${missing} missing`);
   }
 });
 

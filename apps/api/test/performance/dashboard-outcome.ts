@@ -1,7 +1,7 @@
 import { CredentialGateReadException } from '../../src/auth/credential-gate.service.js';
 import { CustomerDomainError } from '../../src/customer-domain/errors/customer-domain.error.js';
 
-export type SectionKey = 'upcoming' | 'expired' | 'summary';
+export type SectionKey = 'upcoming' | 'expired' | 'overdue' | 'summary';
 
 export type FailureCategory =
   | 'organization_denied'
@@ -154,6 +154,8 @@ export function resolvePairedFailure(
 const sectionOfOperation: Record<string, FailureSection> = {
   dashboard_upcoming: 'upcoming',
   dashboard_expired: 'expired',
+  dashboard_overdue: 'overdue',
+  dashboard_expired_overdue: 'deadlines',
   dashboard_deadlines_pair: 'deadlines',
   dashboard_cash_summary: 'summary',
   identity_read: 'transaction',

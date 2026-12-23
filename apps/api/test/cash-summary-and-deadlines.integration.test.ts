@@ -777,6 +777,7 @@ describe('dashboard overview', () => {
     async (outcome) => {
       const initial = await runtimeState();
       const deadlines = vi.spyOn(app.get(MembershipDeadlinesService), 'readPage');
+      const late = vi.spyOn(app.get(MembershipDeadlinesService), 'readLatePreviewPages');
       const summary = vi.spyOn(app.get(FinancialReadService), 'readDashboardCashSummary');
       const timeout = AbortSignal.timeout.bind(AbortSignal);
       const timeouts = vi.spyOn(AbortSignal, 'timeout').mockImplementation((ms) =>
@@ -800,7 +801,8 @@ describe('dashboard overview', () => {
         await firstWrite.promise;
         expect(serverResponse.listenerCount('drain')).toBe(1);
         await vi.waitFor(() => {
-          expect(deadlines).toHaveBeenCalledTimes(2);
+          expect(deadlines).toHaveBeenCalledOnce();
+          expect(late).toHaveBeenCalledOnce();
           expect(summary).toHaveBeenCalledOnce();
         });
         summary.mockRestore();
@@ -810,7 +812,7 @@ describe('dashboard overview', () => {
           serverResponse.emit('drain');
           const result = await request as { status: number; text: string };
           expect(result).toMatchObject({ status: 200 });
-          expect(Object.keys(overviewSections(result.text))).toEqual(['workspace', 'upcoming', 'expired', 'summary']);
+          expect(Object.keys(overviewSections(result.text))).toEqual(['workspace', 'upcoming', 'expired', 'overdue', 'summary']);
         } else {
           if (outcome === 'disconnect') serverResponse.destroy();
           expect(await request).toMatchObject({ code: 'ECONNRESET' });
@@ -819,6 +821,7 @@ describe('dashboard overview', () => {
         expectStreamListenersRemoved(serverResponse);
       } finally {
         deadlines.mockRestore();
+        late.mockRestore();
         summary.mockRestore();
         timeouts.mockRestore();
       }
@@ -868,9 +871,9 @@ describe('dashboard overview', () => {
     try {
       const overview = await api(app, 'owner').get('/dashboard-overview').expect(200).expect('Content-Type', /application\/x-ndjson/);
       const sections = overviewSections(overview.text);
-      expect(Object.keys(sections)).toEqual(['workspace', 'upcoming', 'expired', 'summary']);
+      expect(Object.keys(sections)).toEqual(['workspace', 'upcoming', 'expired', 'overdue', 'summary']);
       expect(tx).toHaveBeenCalledOnce();
-      for (const view of ['upcoming', 'expired'] as const) {
+      for (const view of ['upcoming', 'expired', 'overdue'] as const) {
         const page = await api(app, 'owner').get(`/membership-deadlines?view=${view}&limit=6`).expect(200);
         expect(sections[view]).toEqual(page.body);
       }
@@ -886,16 +889,22 @@ describe('dashboard overview', () => {
     async (principal) => {
       const overview = await api(app, principal).get('/dashboard-overview').expect(200);
       const sections = overviewSections(overview.text);
+      const seesPeriods = principal !== 'deadlinesMinimal' && principal !== 'collectDeadlines';
       expect(Object.keys(sections)).toEqual(
         principal === 'owner'
-          ? ['workspace', 'upcoming', 'expired', 'summary']
-          : ['workspace', 'upcoming', 'expired'],
+          ? ['workspace', 'upcoming', 'expired', 'overdue', 'summary']
+          : ['workspace', 'upcoming', 'expired', ...(seesPeriods ? ['overdue'] : [])],
       );
-      for (const view of ['upcoming', 'expired'] as const) {
+      if (seesPeriods) {
+        const overdue = sections.overdue as { items: Array<{ periodId: string; paymentState: string }> };
+        expect(overdue.items.map((item) => item.periodId)).toContain(periodOverdue);
+        expect(overdue.items.every((item) => item.paymentState === 'overdue')).toBe(true);
+      }
+      for (const view of ['upcoming', 'expired', ...(seesPeriods ? ['overdue'] : [])]) {
         const page = await api(app, principal)
           .get(`/membership-deadlines?view=${view}&limit=6&offset=0`).expect(200);
         expect(sections[view], `${principal} ${view}`).toEqual(page.body);
-        if (principal === 'deadlinesMinimal' || principal === 'collectDeadlines') {
+        if (!seesPeriods) {
           const preview = sections[view] as { items: Array<{ plan: null; periodId: null; paymentState: string }> };
           expect(preview.items.every((item) =>
             item.plan === null && item.periodId === null && item.paymentState === 'review')).toBe(true);
@@ -904,7 +913,7 @@ describe('dashboard overview', () => {
     },
   );
 
-  it('keeps upcoming and cash usable when the sequential expired preview fails', async () => {
+  it('keeps every other section usable when the expired preview fails', async () => {
     const service = app.get(MembershipDeadlinesService);
     const original = service.readPage.bind(service);
     const reads = vi.spyOn(service, 'readPage').mockImplementation(async (tx, scope, filters, page, preview) => {
@@ -914,20 +923,28 @@ describe('dashboard overview', () => {
       }
       return original(tx, scope, filters, page, preview);
     });
+    const late = vi.spyOn(service, 'readLatePreviewPages').mockImplementation(async (tx) => {
+      await tx.execute(sql`SELECT 1 / 0`);
+      throw new Error('Expected combined read failure');
+    });
     try {
       const overview = await api(app, 'owner').get('/dashboard-overview').expect(200);
       const views = reads.mock.calls.map(([, , filters]) => filters.view);
       const sections = overviewSections(overview.text);
-      expect(Object.keys(sections)).toEqual(['workspace', 'upcoming', 'expired', 'summary']);
+      expect(Object.keys(sections)).toEqual(['workspace', 'upcoming', 'expired', 'overdue', 'summary']);
       expect(sections.upcoming).toEqual(
         (await api(app, 'owner').get('/membership-deadlines?view=upcoming&limit=6').expect(200)).body,
       );
       expect(sections.expired).toBeNull();
+      expect(sections.overdue).toEqual(
+        (await api(app, 'owner').get('/membership-deadlines?view=overdue&limit=6').expect(200)).body,
+      );
       expect(sections.summary).toEqual(
         (await api(app, 'owner').get('/payments/summary').expect(200)).body,
       );
-      expect(views).toEqual(['upcoming', 'expired']);
+      expect(views).toEqual(['upcoming', 'expired', 'overdue']);
     } finally {
+      late.mockRestore();
       reads.mockRestore();
     }
   });
@@ -944,6 +961,11 @@ describe('dashboard overview', () => {
     const deadlines = vi.spyOn(deadlineService, 'readPage').mockImplementation(async (tx, ...rest) => {
       await readLimit(tx);
       return readPage(tx, ...rest);
+    });
+    const readLatePreviewPages = deadlineService.readLatePreviewPages.bind(deadlineService);
+    const late = vi.spyOn(deadlineService, 'readLatePreviewPages').mockImplementation(async (tx, ...rest) => {
+      await readLimit(tx);
+      return readLatePreviewPages(tx, ...rest);
     });
     const financial = app.get(FinancialReadService);
     const readDashboardCashSummary = financial.readDashboardCashSummary.bind(financial);
@@ -962,6 +984,7 @@ describe('dashboard overview', () => {
     } finally {
       executed.mockRestore();
       deadlines.mockRestore();
+      late.mockRestore();
       summary.mockRestore();
     }
   });
@@ -993,6 +1016,7 @@ describe('dashboard overview', () => {
       const sections = overviewSections(overview.text);
       expect(sections.upcoming).toBeNull();
       expect(sections.expired).toMatchObject({ items: expect.any(Array), hasMore: expect.any(Boolean) });
+      expect(sections.overdue).toMatchObject({ items: expect.any(Array), hasMore: expect.any(Boolean) });
       expect(sections.summary).toBeNull();
       const [cashMs] = cashTimeout.mock.calls[0] as [number];
       expect(cashMs).toBeGreaterThan(3_000);
@@ -1056,7 +1080,7 @@ describe('dashboard overview', () => {
         expect(statements).toEqual(['bind']);
       } else {
         const sections = overviewSections((overview as { text: string }).text);
-        for (const view of ['upcoming', 'expired'] as const) {
+        for (const view of ['upcoming', 'expired', 'overdue'] as const) {
           const page = await api(app, 'owner').get(`/membership-deadlines?view=${view}&limit=6`).expect(200);
           expect(sections[view]).toEqual(page.body);
         }
@@ -1097,6 +1121,8 @@ describe('dashboard overview', () => {
       expect(probe.names()).not.toContain('dashboard_deadlines_pair');
       expect(probe.names()).not.toContain('dashboard_upcoming');
       expect(probe.names()).not.toContain('dashboard_expired');
+      expect(probe.names()).not.toContain('dashboard_expired_overdue');
+      expect(probe.names()).not.toContain('dashboard_overdue');
       expect(probe.names()).not.toContain('dashboard_cash_summary');
     } finally {
       probe.restore();

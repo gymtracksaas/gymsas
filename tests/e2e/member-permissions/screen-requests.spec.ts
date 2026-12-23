@@ -1237,7 +1237,7 @@ publicationTest("owner publishes an announcement for staff and preserves withdra
       moveManager(site.id);
     }
     await staff.goto(path);
-    await expect(staff.getByText("Cette page est réservée au propriétaire.")).toBeVisible();
+    await expect(staff.getByText("Your role does not include access to Annonces.")).toBeVisible();
     await history.getByRole("button", { name: "Retirer", exact: true }).click();
     await dialog.getByRole("button", { name: "Confirmer le retrait" }).click();
     await expect(history.getByText(/Retirée le/)).toBeVisible();

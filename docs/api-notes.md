@@ -368,7 +368,7 @@ move a cut-off.
   header, no `selected_workspace` statement and no `/v1/me/context` call. The
   API's staff permission check is the only grant decision, and a missing
   session, 401, 403 or a page scoped to another organization fails closed.
-- **Dashboard overview delivery.** Sections are queued in order (at most three)
+- **Dashboard overview delivery.** Sections are queued in order (at most four)
   and written without the transaction waiting on socket backpressure. The
   connection is released once the last section query finishes. A disconnect or
   the eight-second deadline aborts remaining section work and destroys the
@@ -695,10 +695,10 @@ move a cut-off.
   query parameter is `entry=login`, which must be sent without the header;
   any other query, a repeated or unknown entry value, or the header together
   with `entry=login` is `400`. It evaluates the live credential gate before resolving customer
-  scope in the same read-only transaction. It returns up to six upcoming and six
-  expired deadlines and the existing cash summary. The API flushes each section
-  as one NDJSON line, with upcoming and expired deadlines before the cash
-  summary. The final write runs after the transaction releases its connection.
+  scope in the same read-only transaction. It returns up to six upcoming, six
+  expired and six overdue deadlines and the existing cash summary. The API
+  flushes each section as one NDJSON line: upcoming, expired, overdue, then the
+  cash summary. The final write runs after the transaction releases its connection.
   Each section requires the permissions of its standalone route.
   Unauthorized sections are omitted. A failed query produces a null section
   if the stream can continue. The API allows up to 2 seconds to acquire the
@@ -728,11 +728,17 @@ move a cut-off.
   (a direct login adds `dashboard_entry`). The binding carries the limit only
   when the limit in force is known and lower. A separate
   `SET LOCAL statement_timeout` remains for custom roles, for less remaining
-  budget and after a failed section. Both deadline lists run as separate statements
-  in one savepoint: the upcoming list streams as soon as it is read, an
-  expired failure rolls the savepoint back without withdrawing it, and an
-  upcoming failure leaves the expired list to its own savepoint. That still
-  sends two business statements with a round trip each. The pipelined and
+  budget and after a failed section. The deadline lists run as two statements in
+  one savepoint. The upcoming list streams as soon as it is read. Expired and
+  overdue then share one statement (`readLatePreviewPages`), so the overdue list
+  adds no statement and no round trip, but the expired list waits for it. If the
+  shared statement fails, the upcoming list stays delivered and expired and
+  overdue are each read again in their own savepoint. A role without the
+  effective `periods.read` action runs the expired statement alone and receives
+  no `overdue` line. The overdue page follows the rule and order of
+  `view=overdue`: it joins the unpaid due periods of the visible sites with the
+  organization's settlements as sets and keeps seven rows before it reads any
+  member, so its cost grows with the number of billing periods. The pipelined and
   paired `UNION ALL` alternatives measured for #215 were never the production
   default and are removed. The cash summary keeps its own savepoint. A successful section can
   pass its setting to the next one; after a section fails, the next section

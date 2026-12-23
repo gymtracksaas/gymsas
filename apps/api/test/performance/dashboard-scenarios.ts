@@ -161,7 +161,7 @@ const rollout = new RbacRolloutState([
   'payments.summary.read', 'memberships.read', 'members.read', 'plans.read', 'periods.read',
 ]);
 
-const allSections = ['upcoming', 'expired', 'summary'] as const;
+const allSections = ['upcoming', 'expired', 'overdue', 'summary'] as const;
 
 const summaryOnlyPermissions = ['payments.summary.read'] as const;
 const deskPermissions = [...rollout.enabledActions].sort();
@@ -183,7 +183,7 @@ export const dashboardActors: readonly Actor[] = [
   },
   {
     name: 'manager_deadlines_only', kind: 'performance', user: { id: atlasManager }, organization: atlas,
-    expectation: { kind: 'permitted', sections: ['upcoming', 'expired'] }, visibleSites: null, forbiddenSites: [],
+    expectation: { kind: 'permitted', sections: ['upcoming', 'expired', 'overdue'] }, visibleSites: null, forbiddenSites: [],
   },
   {
     name: 'rif_owner', kind: 'performance', ownerRole: true, user: { id: rifOwner }, organization: rif,
@@ -535,7 +535,7 @@ export function runDashboardEntry(
           const keys = Object.keys(delivered);
           const hasRoute = 'route' in delivered;
           const hasWorkspace = 'workspace' in delivered;
-          const hasWidget = keys.some((key) => key === 'upcoming' || key === 'expired' || key === 'summary');
+          const hasWidget = keys.some((key) => ['upcoming', 'expired', 'overdue', 'summary'].includes(key));
           if (hasWorkspace) {
             workspaceMs ??= elapsed;
             protocolViolation = true;
@@ -614,7 +614,7 @@ function observe(actor: Pick<Actor, 'name' | 'expectation'>, run: Run, meta: Pic
     customer_workspace_ms: op('customer_workspace'),
     first_section_ms: run.sectionMs[0] === undefined ? null : roundMs(run.sectionMs[0]),
     upcoming_ms: op('dashboard_upcoming'),
-    expired_ms: op('dashboard_expired'),
+    expired_ms: op('dashboard_expired_overdue') ?? op('dashboard_expired'),
     deadlines_pair_ms: op('dashboard_deadlines_pair'),
     upcoming_delivery_ms: run.upcomingDeliveryMs === undefined ? null : roundMs(run.upcomingDeliveryMs),
     expired_delivery_ms: run.expiredDeliveryMs === undefined ? null : roundMs(run.expiredDeliveryMs),
@@ -703,7 +703,7 @@ async function verifyRun(admin: Admin, actor: Actor, run: Run): Promise<Verifica
   if (run.verdict !== 'complete') return { actor: actor.name, checked: false, mismatches: [`verdict ${run.verdict}`], foreign_identifiers: [], detail_identifiers: [] };
   const mismatches: string[] = [];
   const delivered: Record<string, unknown> = Object.assign({}, ...run.sections);
-  for (const key of ['upcoming', 'expired'] as const) {
+  for (const key of ['upcoming', 'expired', 'overdue'] as const) {
     if (!expectation.sections.includes(key)) continue;
     const section = delivered[key];
     if (typeof section !== 'object' || section === null || !('items' in section) || !Array.isArray(section.items)) {
@@ -1102,6 +1102,7 @@ export function fallbackRecoveryOperations(counts: Record<string, number>, strat
     if (
       /(?:fallback|recovery|retry)/i.test(name)
       || name === 'payments_summary_rows'
+      || name === 'dashboard_overdue'
       || (strategy === 'paired' && pairedRecoveryOperations.has(name))
     ) selected[name] = calls;
   }
@@ -1132,7 +1133,13 @@ async function isolatedRequest(database: DatabaseService, actor: Actor, section:
   await probes.run(probe, () => gate.withAllowedIdentityRead(actor.user, async (tx) => {
     const scope = await resolveScope(tx, actor.user.id, actor.organization);
     if (section === 'upcoming') await tx.transaction((inner) => previewRead(inner, scope, { view: 'upcoming' }, { limit: 6, offset: 0 }));
-    if (section === 'expired') await tx.transaction((inner) => previewRead(inner, scope, { view: 'expired' }, { limit: 6, offset: 0 }));
+    if (section === 'expired') {
+      const page = { limit: 6, offset: 0 };
+      const sendsOverdue = actor.expectation.kind === 'permitted' && actor.expectation.sections.includes('overdue');
+      await tx.transaction<unknown>((inner) => sendsOverdue
+        ? deadlines.readLatePreviewPages(inner, scope, page)
+        : previewRead(inner, scope, { view: 'expired' }, page));
+    }
     if (section === 'deadlines') {
       if (!pairedRead) throw new Error('Paired dashboard deadline read is unavailable');
       await tx.transaction((inner) => runObservedDatabaseTransaction('dashboard_deadlines_pair', () => pairedRead(inner, scope)));

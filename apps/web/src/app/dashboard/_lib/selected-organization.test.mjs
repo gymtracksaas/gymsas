@@ -71,7 +71,7 @@ test("Owner reads take their organization from the single projected read", async
 
 test("Owner reads refuse non-owners, malformed selections and failed reads without data", async () => {
   const read = (result) => async () => result;
-  assert.deepEqual(await selectedOwnerRead(ORG, path, noContext, read({ ok: true, data: 1, organization: { id: ORG, role: "manager" } })), { failure: "forbidden" });
+  assert.deepEqual(await selectedOwnerRead(ORG, path, noContext, read({ ok: true, data: 1, organization: { id: ORG, role: "manager" } })), { failure: "forbidden", organization: { id: ORG, role: "manager" } });
   assert.deepEqual(await selectedOwnerRead(ORG, path, noContext, read({ ok: false, failure: "forbidden" })), { failure: "forbidden" });
   assert.deepEqual(await selectedOwnerRead(ORG, path, noContext, read({ ok: false, failure: "unavailable" })), { failure: "unavailable" });
   assert.deepEqual(await selectedOwnerRead("not-a-uuid", path, noContext, () => { throw new Error("dispatched"); }), { failure: "forbidden" });

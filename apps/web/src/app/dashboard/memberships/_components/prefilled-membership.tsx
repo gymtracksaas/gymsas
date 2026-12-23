@@ -4,18 +4,27 @@ import { UnsavedChangesScope } from "@/components/unsaved-changes";
 import { FormCancelLink, FormDialogBody } from "../../_components/dashboard-form-dialog";
 import type { CustomerApiRequester } from "@/lib/api/customer-api";
 import { WorkspaceShell } from "../../_components/workspace-shell";
+import { WorkspaceRefusal, resolveRefusedWorkspace } from "../../_components/workspace-refusal";
 import { createMembershipAction } from "../actions";
 import { loadPrefilledCreation } from "../prefilled-creation";
 import { memberChoiceLabel, workspaceHref } from "../navigation";
 import { MembershipFailure } from "./membership-state";
 import { MembershipForm } from "./membership-form";
-import { membershipRefusalMessage } from "../refusal-message";
+import { membershipFailureMessage } from "../contracts";
 
 const FIELD =
   "h-11 w-full rounded-lg border border-border bg-background px-3 text-base text-foreground focus:border-primary focus:outline-none focus-visible:ring-3 focus-visible:ring-ring/50 sm:text-sm";
 export async function PrefilledMembership(props: { organizationId: string; memberId: string; siteId: string; planQ: string; request: CustomerApiRequester; inDialog?: boolean }) {
   const result = await loadPrefilledCreation(props.request, props);
-  if (!result.ok) return <MembershipFailure failure={result.failure} message={await membershipRefusalMessage(result.failure, props.organizationId, "create", {}, props.request)} />;
+  if (!result.ok) {
+    if (result.failure === "forbidden") {
+      const refused = await resolveRefusedWorkspace(props.organizationId, props.request);
+      if (refused) {
+        return <WorkspaceRefusal organization={refused.organization} workspace={refused.workspace} page="memberships" title="Memberships unavailable" message={membershipFailureMessage("forbidden", { organization: refused.organization, capability: "create" })} inDialog={props.inDialog} />;
+      }
+    }
+    return <MembershipFailure failure={result.failure} />;
+  }
   const { member, organization, workspace, plans } = result;
   const selectedMember = { id: member.id, name: memberChoiceLabel(member, organization.sites) };
   const FormWorkspace = props.inDialog ? FormDialogBody : WorkspaceShell;

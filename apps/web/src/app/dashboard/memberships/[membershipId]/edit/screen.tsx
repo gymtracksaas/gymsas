@@ -6,14 +6,14 @@ import { Card } from "@/components/ui/card";
 import { UnsavedChangesScope } from "@/components/unsaved-changes";
 import { createCustomerApiRequester } from "@/lib/api/customer-api";
 import { WorkspaceShell } from "../../../_components/workspace-shell";
+import { WorkspaceRefusal, resolveRefusedWorkspace } from "../../../_components/workspace-refusal";
 import { MembershipFailure } from "../../_components/membership-state";
 import { MembershipForm } from "../../_components/membership-form";
 import { updateMembershipAction } from "../../actions";
-import { canChangeMembershipPlan, canUpdateMembershipAtSite, membershipPlanOptions, validatePlan, validatePlanPage, validUuid, type Page, type Plan } from "../../contracts";
+import { canChangeMembershipPlan, canUpdateMembershipAtSite, membershipFailureMessage, membershipPlanOptions, validatePlan, validatePlanPage, validUuid, type Page, type Plan } from "../../contracts";
 import { validateMembershipRead } from "../../validity";
 import { MembershipValidityView } from "../../_components/membership-validity";
 import { selectedOrganization } from "@/app/dashboard/_lib/selected-organization";
-import { membershipRefusalMessage } from "../../refusal-message";
 import { searchText } from "../../navigation";
 
 const LIMIT = 100;
@@ -32,7 +32,13 @@ export async function EditMembershipScreen({ params, searchParams, inDialog = fa
 
   const membershipResult = await request({ path: `/memberships/${membershipId}`, organizationId, validateResponse: validateMembershipRead });
   if (!membershipResult.ok) {
-    return <MembershipFailure failure={membershipResult.failure} message={await membershipRefusalMessage(membershipResult.failure, organizationId, "update", {}, request)} />;
+    if (membershipResult.failure === "forbidden") {
+      const refused = await resolveRefusedWorkspace(organizationId, request, membershipResult);
+      if (refused) {
+        return <WorkspaceRefusal organization={refused.organization} workspace={refused.workspace} page="memberships" title="Memberships unavailable" message={membershipFailureMessage("forbidden", { organization: refused.organization, capability: "update" })} inDialog={inDialog} />;
+      }
+    }
+    return <MembershipFailure failure={membershipResult.failure} code={membershipResult.code} />;
   }
   if (membershipResult.data.id.toLowerCase() !== membershipId.toLowerCase()) return <MembershipFailure failure="contract-error" />;
   const membership = membershipResult.data;

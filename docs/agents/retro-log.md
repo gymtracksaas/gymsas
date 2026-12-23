@@ -12,6 +12,36 @@ Rolling ledger of recent non-trivial Gymtrack tasks used by the [workflow skill]
 
 ## Entries (newest first)
 
+### 2026-12-23 — Issue #627, PR #688 (overdue payments on the Dashboard)
+- **Lane & model(s):** Delusional Perf — Grok Bot executor; integration and review by Claude Opus.
+- **Friction / mistake observed:** The draft added a seventh Owner statement and left 40 tests red. Its query looked fast on sample data with old debts, and took 0.4 s with 100,000 payments when nobody owed anything.
+- **Root cause:** The query stopped at the seventh unpaid row, so the healthy gym was the slow case, and only the easy case had been measured.
+- **Guardrail:** None (one-off). Measure a limited list with no match, recent matches and old matches before choosing its query.
+
+### 2026-12-23 — Issue #634, PR #687 (Dashboard starts with the daily actions)
+- **Lane & model(s):** Standard — Grok Bot executor; integration and review by Claude Opus.
+- **Friction / mistake observed:** A browser journey moved the focus to **Your access** and then expected it still in the search. It could only fail, but nobody had run it, and required CI does not run journeys.
+- **Root cause:** The order of the page was checked by reading the source text, not by rendering it.
+- **Guardrail:** Shipped: `dashboard-page.test.mjs` renders the Dashboard for five roles and states and checks the order, the shortcuts and the single request.
+
+### 2026-12-23 — Issue #635, PR #669 (role-filtered navigation and refusal screens)
+- **Lane & model(s):** Standard — Grok Bot executor; integration and review by Claude Opus.
+- **Friction / mistake observed:** The list pages kept the menu on a refusal, but six detail and form pages still emptied it. A new optional field also broke a client contract test, because a synthetic error code was added to a refusal that was never sent.
+- **Root cause:** Every page builds its own refusal, and the first version covered only the pages named in the issue.
+- **Guardrail:** Shipped: `workspace-refusal.test.mjs` renders 18 workspace pages as a refused role, after lost access and during an outage. Add a new page to its list.
+
+### 2026-12-23 — Issue #636, PR #671 (names beside the collapsed sidebar icons)
+- **Lane & model(s):** Standard — Grok Bot executor; integration and review by Claude Opus.
+- **Friction / mistake observed:** Radix Tooltip describes the trigger with the same text as its name, so each page would be announced twice. Wrapping the button only when the sidebar is collapsed also remounted it, so a keyboard user lost the focus on every toggle.
+- **Root cause:** Radix follows the APG description pattern, and React remounts a child whose parent element changes.
+- **Guardrail proposal:** None (one-off). `workspace-frame.browser.test.mjs` checks the description, Escape and the kept focus.
+
+### 2026-12-23 — Issue #632, PR #668 (one workspace header)
+- **Lane & model(s):** Standard — Grok Bot executor; integration and review by Claude Opus.
+- **Friction / mistake observed:** Both branches passed CI alone, but together the new breadcrumb and **Switch organization** links skipped the unsaved-changes warning that #628 had added to the links they replaced. One browser journey still looked for Log out in the sidebar, and required CI does not run it.
+- **Root cause:** Controls moved to new files while another change was protecting the old ones, so Git showed the conflict only on the deleted side.
+- **Guardrail proposal:** None (one-off). `workspace-header.test.mjs` now checks that both links use `WorkspaceLink`.
+
 ### 2026-12-23 — Issue #663 (complete the release pipeline)
 - **Lane & model(s):** Standard — Claude Opus, solo; PRs #693 to #700.
 - **Friction / mistake observed:** The strict schema check refused both hosted databases after their PostgreSQL upgrade, and nothing noticed for hours. A rebuilt schema prints some rules in another form. The release would have stopped at its first migration step.
@@ -19,6 +49,7 @@ Rolling ledger of recent non-trivial Gymtrack tasks used by the [workflow skill]
 - **Guardrail:** Shipped: the readiness check runs the strict schema check first, and CI restores a dump and checks it. After any database upgrade, run the readiness check.
 - **Second finding:** CI selected 5 of 25 migration runner tests by name, so 20 failure tests never ran while the job stayed green. The filter is gone, and a test rejects a new one. Read the skipped counts before trusting a green job.
 - **Third finding:** The first pipeline needed 17 secrets, a private repository and a test gym before one release had ever run. The owner cut it to 6 steps and 7 secrets. Ship the shortest safe path first and add protection when real customer data needs it.
+- **Fourth finding:** After v1.8.0 the guides still described two release procedures with opposite tag timing, and one said production automation was off. The rollout runbook now has one entry point. When a procedure changes, search every guide for the old one in the same pull request. A review then found recovery states that the new text missed. Check a recovery guide against the order of operations in the script, including a stop between two of them.
 
 ### 2026-12-23 — Issue #641, PR #686 (Caisse date shortcuts)
 - **Lane & source:** Standard, solo implementation from `develop` `af62d630`, implementation commit `754e50ae`.
@@ -97,33 +128,3 @@ Rolling ledger of recent non-trivial Gymtrack tasks used by the [workflow skill]
 - **Friction** Web lint and the focused runner both scheduled diff standards.
 - **Root cause** Agent instructions and package scripts described overlapping checks.
 - **Guardrail** Smart final plans include standards through web lint once. A regression fixture checks discovery and deferred work.
-
-### 2026-12-22 — Issue #613 (T12–T22)
-- **Lane & model(s):** `Delusional Perf` — Claude Opus, solo.
-- **Friction / mistake observed:** Cheaper read policies made the first ledger page slower at 100,000 members (37 → 425 ms) while every 10,000-member result improved. The VM rebooted during `db:register`; checksums were written, catalogs were not, and the measurement databases in `/tmp` were gone.
-- **Root cause:** A reusable plan guessed the size of a variable `LIMIT`, and the cheaper policies changed its choice of join. Work stayed uncommitted for hours.
-- **Guardrail proposal:** None (one-off). The scale comparison is now written into the [helper rules](architecture.md#design-principles-yagni-kiss-dry). Commit a registered migration as soon as its catalog exists.
-
-### 2026-12-22 — Issue #613 (T0–T10)
-- **Lane & model(s):** `Delusional Perf` — Claude Opus, solo, with a separate reviewer thread.
-- **Friction / mistake observed:** A performance capture never started because `package.json` changed without the lockfile, and the wait loop hid it: `pgrep -f` matched its own command line. The first DEV pool workload sent bursts that overloaded DEV before its rate was reduced.
-- **Root cause:** The exit code of a background job was not read before waiting for its result, and the workload was not tried at a low rate first.
-- **Guardrail proposal:** None (one-off). Wait on a saved PID or a background task and read its exit code; try a DEV workload with one round first.
-
-### 2026-12-21 — PRs #230, #232, #234, #233, #231 (`#227`, `#228`, `#229`)
-- **Lane & model(s):** Standard — Claude Opus lead; one Claude Sonnet 5.6 thread per PR; sequential merges.
-- **Friction / mistake observed:** Branch claims predated postgres.js 4 and Vitest 5; moving Admin checks into the transaction dropped the `platform_admin_denied` telemetry; new `lower()` search indexes cannot serve member search under RLS; #233's CI failed once on a `/proc` read race in `checks-changed.test.mjs`; the lead reported a staff-role regression that `develop`'s error filter disproved.
-- **Root cause:** Old green results were reused after dependency upgrades; behavior carried by guards was not listed before removing them; index use was not checked as the runtime role; the lead read one layer of the error path instead of the whole path.
-- **Guardrail status:** Shipped: Admin route inventory test (#234), auth failure category test (#230), race fix (#233). **Proposed, awaiting owner approval:** make CI fail when regenerated SQL catalogs differ from the committed ones, instead of only printing the diff.
-
-### 2026-12-21 — Dependabot and GitHub security hardening
-- Simple lane, Composer. No application or database calls.
-- Added Dependabot, CODEOWNERS, SECURITY.md, dependency review, and CodeQL; documented main vs develop update targets.
-- Gitleaks history scan: 38 heuristic hits, all classified benign test/fixture/checksum content.
-- Guardrail proposal: None (one-off).
-
-### 2026-12-21 — Retire legacy CI
-- Standard lane, Codex. No additional app calls or queries.
-- Removed external automation and moved the release guard to GitHub.
-- Verified both release ref checks and isolated browser deadlines locally.
-- Keep deployment evidence separate from passing validation.

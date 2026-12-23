@@ -671,12 +671,13 @@ paths:
     get:
       operationId: getDashboardOverview
       description: >-
-        Reads the first six upcoming and expired deadlines and the cash summary
-        for the verified organization and assigned sites. Each section uses the
-        permissions of its standalone route. After credential and scope checks
+        Reads the first six upcoming, expired and overdue deadlines and the cash
+        summary for the verified organization and assigned sites. Each section
+        uses the permissions of its standalone route, so overdue also needs the
+        effective periods.read action. After credential and scope checks
         succeed, the response streams one JSON object per newline: first the
         selected workspace (the same projection as a workspace-wrapped read),
-        then deadline sections before summary. Unauthorized sections are omitted. A null
+        then upcoming, expired and overdue before summary. Unauthorized sections are omitted. A null
         value indicates that the section query failed independently. The
         server may terminate an open stream if the request deadline expires.
         With entry=login and no organization header, the server resolves the
@@ -1006,6 +1007,10 @@ components:
             - $ref: "#/components/schemas/MembershipDeadlinePage"
             - { type: "null" }
         expired:
+          oneOf:
+            - $ref: "#/components/schemas/MembershipDeadlinePage"
+            - { type: "null" }
+        overdue:
           oneOf:
             - $ref: "#/components/schemas/MembershipDeadlinePage"
             - { type: "null" }

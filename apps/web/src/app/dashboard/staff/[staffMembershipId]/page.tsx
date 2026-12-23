@@ -3,6 +3,7 @@ import Link from "next/link";
 import { Card } from "@/components/ui/card";
 import { createCustomerApiRequester } from "@/lib/api/customer-api";
 import { WorkspaceShell } from "../../_components/workspace-shell";
+import { WorkspaceRefusal, resolveRefusedWorkspace } from "../../_components/workspace-refusal";
 import { StaffFailure } from "../_components/staff-state";
 import { DeactivateStaffSection } from "../_components/deactivate-staff";
 import { AssignStaffForm } from "../_components/assign-staff";
@@ -30,7 +31,15 @@ export default async function StaffDetailPage({ params, searchParams }: {
     organizationId: selection.organizationId,
     validateResponse: staffMemberResponseValidator(selection.organizationId, staffMembershipId),
   });
-  if (!result.ok) return <StaffFailure failure={result.failure} />;
+  if (!result.ok) {
+    if (result.failure === "forbidden") {
+      const refused = await resolveRefusedWorkspace(selection.organizationId, request, result);
+      if (refused) {
+        return <WorkspaceRefusal organization={refused.organization} workspace={refused.workspace} page="staff" title="Staff are unavailable" />;
+      }
+    }
+    return <StaffFailure failure={result.failure} />;
+  }
 
   const staff = result.data;
   const organization = result.organization;

@@ -103,7 +103,8 @@ test("AUTH-05 application logout prevents dashboard re-entry", async ({
   await page.goto(
     `/dashboard?organization=${process.env.E2E_OWNER_ORGANIZATION_ID}`,
   );
-  await page.getByRole("button", { name: "Log out", exact: true }).click();
+  await page.getByRole("button", { name: "Account menu", exact: true }).click();
+  await page.getByRole("menuitem", { name: "Log out", exact: true }).click();
   await page.goto("/dashboard");
   await expect(page).toHaveURL(/\/login$/);
 });
