@@ -1,11 +1,11 @@
 "use client";
 
-import { useActionState } from "react";
+import { useActionState, useState } from "react";
 
 import { Button } from "@/components/ui/button";
 import { setOrganizationLifecycleAction, updateOrganizationAction } from "../../../actions";
 import { initialAdminActionState } from "../../../action-state";
-import { ActionError, buttonClass, ConfirmationPrompt, dangerButtonClass, inputClass, labelClass, submitKeepingEntries, TimezoneField, useDestructiveConfirmation } from "./form-controls";
+import { ActionError, buttonClass, ConfirmationPrompt, dangerButtonClass, inputClass, labelClass, AdminTimeZoneField, submitKeepingEntries, useDestructiveConfirmation } from "./form-controls";
 
 export function UpdateOrganizationForm({
   organization,
@@ -22,9 +22,12 @@ export function UpdateOrganizationForm({
 }) {
   const update = updateOrganizationAction.bind(null, organization.id, organization.timezone);
   const [state, action, pending] = useActionState(update, initialAdminActionState);
+  const [attempt, setAttempt] = useState(0);
+
+
   return (
-    <form action={action} onSubmit={submitKeepingEntries(action)} className="space-y-4">
-      <ActionError message={state.error} />
+    <form action={action} onSubmit={submitKeepingEntries(action, () => setAttempt((count) => count + 1))} className="space-y-4">
+      <ActionError message={state.error} attempt={attempt} />
       <label className={labelClass}>
         Organization name
         <input
@@ -69,9 +72,14 @@ export function UpdateOrganizationForm({
             defaultValue={organization.currency}
           />
         </label>
-        <TimezoneField state={state} required defaultValue={organization.timezone}>
-          Timezone
-        </TimezoneField>
+        <AdminTimeZoneField
+          defaultValue={organization.timezone}
+          disabled={pending}
+          error={state.timezoneError}
+          errorKey={attempt}
+          required
+          state={state}
+        />
       </div>
       <Button variant="unstyled" className={buttonClass} type="submit" disabled={pending}>
         {pending ? "Saving…" : "Save organization details"}
@@ -91,12 +99,15 @@ export function LifecycleCommandForm({
 }) {
   const run = setOrganizationLifecycleAction.bind(null, organizationId, command);
   const [state, action, pending] = useActionState(run, initialAdminActionState);
+  const [attempt, setAttempt] = useState(0);
   const confirmation = useDestructiveConfirmation();
   const { confirming, confirmRef, triggerRef } = confirmation;
   const isSuspend = command === "suspend";
+
+
   return (
-    <form action={action} className="space-y-3">
-      <ActionError message={state.error} />
+    <form action={action} onSubmit={() => setAttempt((count) => count + 1)} className="space-y-3">
+      <ActionError message={state.error} attempt={attempt} />
       {!isSuspend ? (
         <Button variant="unstyled" className={buttonClass} type="submit" disabled={pending || disabled}>
           {pending ? "Saving…" : "Activate organization"}

@@ -12,6 +12,11 @@ Rolling ledger of recent non-trivial Gymtrack tasks used by the [workflow skill]
 
 ## Entries (newest first)
 
+### 2026-12-23 — Issue #619 (searchable time zone selection)
+- **Lane & model(s):** `Standard` — Grok Bot, solo.
+- **Friction / mistake observed:** Passing `defaultQuery=""` to `@ui-sdk/react` `Combobox` suppressed `itemToLabel(value)` on initial mount, and `event.stopPropagation()` on `Escape` inside Radix `Dialog` blocked `@ui-sdk/core` from closing the popup.
+- **Root cause:** Controlled `AsyncCombobox` defaulted `defaultQuery` to `""` instead of `undefined`, and Radix `Dialog` prevented the native Escape event before `@ui-sdk/core` handled it.
+- **Guardrail proposal:** None (one-off). Covered by `apps/web/test-support/time-zone-combobox.browser.test.mjs` across desktop/mobile and light/dark themes.
 ### 2026-12-23 — Issue #618 (confirmed registration receipt popup)
 - **Lane & model(s):** Standard — Grok Bot executor.
 - **Friction / mistake observed:** None.

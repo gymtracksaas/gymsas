@@ -163,24 +163,33 @@ const TIMEZONE_ERROR = "Enter a valid time zone name, for example Africa/Casabla
 
 async function expectRefusedTimezone(
   page: Page,
-  form: { scope: Locator; zone: Locator; submit: Locator; kept: Locator; keptValue: string; description: string | RegExp },
+  form: { scope: Locator; zone: Locator; submit: Locator; kept: Locator; keptValue: string; selected: string },
 ): Promise<void> {
   const attempts = [
     { viewport: { width: 1280, height: 720 }, zone: "Africa/casablanca" },
     { viewport: { width: 412, height: 915 }, zone: "+01:00" },
   ];
+  const submitted = form.scope.locator('input[name="timezone"]');
   for (const { viewport, zone } of attempts) {
     await page.setViewportSize(viewport);
     await form.zone.fill(zone);
+    await expect(page.getByText(/No time zone matches/).first(), `${zone} is not offered by the list`).toBeVisible();
+    await form.zone.press("Escape");
+    await expect(form.zone, "unknown text keeps the selected zone").toHaveValue(form.selected);
+    await submitted.evaluate((input: HTMLInputElement, value) => { input.value = value; }, zone);
     await form.submit.click();
     await expect(form.zone, `${zone} moves focus to the time zone field`).toBeFocused();
     await expect(form.zone).toHaveAttribute("aria-invalid", "true");
-    await expect(form.zone).toHaveAccessibleDescription(form.description);
+    await expect(form.zone).toHaveAccessibleDescription(new RegExp(escapeRegExp(TIMEZONE_ERROR)));
     await expect(form.scope.getByText(TIMEZONE_ERROR, { exact: true })).toBeVisible();
-    await expect(form.zone, "the refused entry is kept").toHaveValue(zone);
     await expect(form.kept, "the other entry is kept").toHaveValue(form.keptValue);
   }
   await page.setViewportSize(attempts[0].viewport);
+}
+
+async function chooseTimeZone(page: Page, zone: Locator, query: string, option: RegExp): Promise<void> {
+  await zone.fill(query);
+  await page.getByRole("option", { name: option }).click();
 }
 
 test.describe("admin onboarding from public demo request to owner workspace", () => {
@@ -669,7 +678,7 @@ test.describe("admin onboarding from public demo request to owner workspace", ()
     const organizationId = await test.step("refuse, then create the organization", async () => {
       await page.goto("/admin/organizations/new");
       const name = page.getByRole("textbox", { name: "Organization name", exact: true });
-      const zone = page.getByRole("textbox", { name: "Timezone", exact: true });
+      const zone = page.getByRole("combobox", { name: "Time zone", exact: true });
       const submit = page.getByRole("button", { name: "Create organization", exact: true });
       await name.fill(gymName);
       await page.getByRole("textbox", { name: "Slug", exact: true }).fill(slug);
@@ -679,11 +688,11 @@ test.describe("admin onboarding from public demo request to owner workspace", ()
         submit,
         kept: name,
         keptValue: gymName,
-        description: new RegExp(escapeRegExp(TIMEZONE_ERROR)),
+        selected: "Africa/Casablanca",
       });
       expect(acceptance.harness.queryRows(`SELECT id FROM app.organizations WHERE slug = '${slug}'`), "a refused zone creates nothing").toEqual([]);
 
-      await zone.fill("Europe/Paris");
+      await chooseTimeZone(page, zone, "paris", /Europe\/Paris/);
       await submit.click();
       await expect(page).toHaveURL(/\/admin\/organizations\/[0-9a-f-]{36}$/);
       await expect(page.getByRole("heading", { level: 1, name: gymName, exact: true })).toBeVisible();
@@ -707,17 +716,17 @@ test.describe("admin onboarding from public demo request to owner workspace", ()
 
     await test.step("refuse, then save the organization details", async () => {
       const name = details.getByRole("textbox", { name: "Organization name", exact: true });
-      const zone = details.getByRole("textbox", { name: "Timezone", exact: true });
+      const zone = details.getByRole("combobox", { name: "Time zone", exact: true });
       const submit = details.getByRole("button", { name: "Save organization details", exact: true });
       await name.fill(renamed);
-      await expectRefusedTimezone(page, { scope: details, zone, submit, kept: name, keptValue: renamed, description: TIMEZONE_ERROR });
+      await expectRefusedTimezone(page, { scope: details, zone, submit, kept: name, keptValue: renamed, selected: "Europe/Paris" });
       await page.reload();
       await expect(name).toHaveValue(gymName);
       await expect(zone).toHaveValue("Europe/Paris");
       expect(storedOrganization(organizationId)).toEqual([{ name: gymName, timezone: "Europe/Paris" }]);
 
       await name.fill(renamed);
-      await zone.fill("UTC");
+      await chooseTimeZone(page, zone, "UTC", /^UTC/);
       await submit.click();
       await expect(page.getByRole("heading", { level: 1, name: renamed, exact: true })).toBeVisible();
       expect(storedOrganization(organizationId)).toEqual([{ name: renamed, timezone: "UTC" }]);
@@ -727,17 +736,17 @@ test.describe("admin onboarding from public demo request to owner workspace", ()
     await test.step("refuse, then save the site", async () => {
       await expect(siteRows).toHaveCount(1);
       const name = siteRows.getByRole("textbox", { name: "Site name", exact: true });
-      const zone = siteRows.getByRole("textbox", { name: "Timezone", exact: true });
+      const zone = siteRows.getByRole("combobox", { name: "Time zone", exact: true });
       const submit = siteRows.getByRole("button", { name: "Save", exact: true });
       await name.fill("Front desk");
-      await expectRefusedTimezone(page, { scope: siteRows, zone, submit, kept: name, keptValue: "Front desk", description: TIMEZONE_ERROR });
+      await expectRefusedTimezone(page, { scope: siteRows, zone, submit, kept: name, keptValue: "Front desk", selected: "Europe/Paris" });
       await page.reload();
       await expect(name).toHaveValue("Main site");
       await expect(zone).toHaveValue("Europe/Paris");
       expect(storedSites(organizationId)).toEqual([{ name: "Main site", timezone: "Europe/Paris" }]);
 
       await name.fill("Front desk");
-      await zone.fill("Africa/Casablanca");
+      await chooseTimeZone(page, zone, "maroc", /Africa\/Casablanca/);
       await submit.click();
       await expect.poll(() => storedSites(organizationId)).toEqual([{ name: "Front desk", timezone: "Africa/Casablanca" }]);
       await page.reload();
@@ -746,19 +755,19 @@ test.describe("admin onboarding from public demo request to owner workspace", ()
     });
 
     await test.step("refuse, then add exactly one site and empty the form", async () => {
-      const form = sites.locator("form").filter({ hasText: "blank uses" });
+      const form = sites.locator("form").filter({ has: page.getByRole("button", { name: "Add site", exact: true }) });
       const name = form.getByRole("textbox", { name: "Site name", exact: true });
-      const zone = form.getByRole("textbox", { name: /^Timezone/ });
+      const zone = form.getByRole("combobox", { name: "Time zone", exact: true });
       const submit = form.getByRole("button", { name: "Add site", exact: true });
       await name.fill("Second site");
-      await expectRefusedTimezone(page, { scope: form, zone, submit, kept: name, keptValue: "Second site", description: TIMEZONE_ERROR });
+      await expectRefusedTimezone(page, { scope: form, zone, submit, kept: name, keptValue: "Second site", selected: "UTC" });
       expect(storedSites(organizationId), "a refused zone adds no site").toHaveLength(1);
 
-      await zone.fill("");
+      await expect(zone, "Add site starts on the organization zone").toHaveValue("UTC");
       await submit.click();
       await expect(siteRows).toHaveCount(2);
       await expect(name, "a successful add empties the form").toHaveValue("");
-      await expect(zone).toHaveValue("");
+      await expect(zone, "a successful add returns to the organization zone").toHaveValue("UTC");
       await expect(form.getByText(TIMEZONE_ERROR, { exact: true })).toHaveCount(0);
       expect(storedSites(organizationId)).toEqual([
         { name: "Front desk", timezone: "Africa/Casablanca" },

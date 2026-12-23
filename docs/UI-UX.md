@@ -43,6 +43,12 @@ The Platform Admin organization detail offers **Créer un compte propriétaire**
   tab close discard without asking: browser history is not rewritten.
 - Use AsyncCombobox for searchable options. Keep permissions, endpoint queries,
   result validation and option labels in the feature that owns the data.
+- Use `TimeZoneCombobox` (`apps/web/src/components/time-zone-combobox.tsx`) for
+  all organization and site time zone fields. It wraps `AsyncCombobox` over
+  `Intl.supportedValuesOf("timeZone")`, omits UTC offsets from labels, supports
+  case-insensitive and `Morocco`/`Maroc` search, pins the current value even
+  when absent from the browser list (e.g. `UTC`), and submits the exact IANA
+  identifier.
 - Use 32px controls in dense rows, 40px controls for standard forms and 44px
   controls for primary operational or touch actions. Use tabular numbers for
   amounts, counts, dates and member numbers in tables and overview widgets.
