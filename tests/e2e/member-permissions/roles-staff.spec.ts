@@ -454,18 +454,9 @@ test.describe("Owner role and staff journeys govern member access", () => {
           await freshPage.getByLabel("Confirm new password").fill(changedPassword);
           await freshPage.getByRole("button", { name: "Change password" }).click();
           await expect(
-            freshPage.getByText("Password changed. Sign in again with your new password."),
-            "password change confirms",
-          ).toBeVisible({ timeout: 30_000 });
-          const gates = acceptance.harness.queryRows(`SELECT floor(extract(epoch FROM invalid_before)) AS cutoff FROM private.credential_gates WHERE auth_user_id = '${staffAuthUserId}'`);
-          expect(gates, "the staff identity has one credential cutoff").toHaveLength(1);
-          const cutoff = Number(gates[0]?.cutoff);
-          expect(Number.isFinite(cutoff), "the stored cutoff is a timestamp").toBe(true);
-          await expect.poll(() => Math.floor(Date.now() / 1000), {
-            message: "the replacement session is issued after the password-change second",
-          }).toBeGreaterThan(cutoff);
-          await freshPage.getByRole("link", { name: "Go to sign in" }).click();
-          await signInWithPassword(freshPage, staffEmail, changedPassword);
+            freshPage,
+            "staff password change enters the dashboard automatically",
+          ).toHaveURL(/\/dashboard/, { timeout: 30_000 });
         });
 
         const activeStaffPage = staffPage;

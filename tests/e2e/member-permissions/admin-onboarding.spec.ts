@@ -341,33 +341,18 @@ test.describe("admin onboarding from public demo request to owner workspace", ()
       };
       await verifyHotReadDenials(403, "PASSWORD_CHANGE_REQUIRED");
 
-      await test.step("change the temporary password", async () => {
+      await test.step("change the temporary password and continue automatically to first-site setup", async () => {
         await ownerPage.getByLabel("Current temporary password").fill(temporaryPassword);
         await ownerPage.getByLabel("New password", { exact: true }).fill(replacementPassword);
         await ownerPage.getByLabel("Confirm new password").fill(replacementPassword);
         await ownerPage.getByRole("button", { name: "Change password" }).click();
-        await expect(
-          ownerPage.getByText("Password changed. Sign in again with your new password."),
-        ).toBeVisible({ timeout: 30_000 });
-        const gates = acceptance.harness.queryRows(`SELECT state FROM private.credential_gates WHERE organization_id = '${organizationId}'`);
-        expect(gates, "the Owner has one credential gate").toHaveLength(1);
-        expect(rowField(gates[0], "state"), "password change completes the credential gate").toBe("completed");
-      });
-
-      await test.step("re-sign in with the replacement password", async () => {
-        // JWT iat has second precision. The gate deliberately rejects the
-        // entire password-change second, including a very fast new sign-in.
-        const gates = acceptance.harness.queryRows(`SELECT floor(extract(epoch FROM invalid_before)) AS cutoff FROM private.credential_gates WHERE organization_id = '${organizationId}'`);
-        const cutoff = asInt(rowField(gates[0], "cutoff"), "cutoff");
-        await expect.poll(() => Math.floor(Date.now() / 1000), {
-          message: "a new sign-in must be issued after the credential cutoff",
-        }).toBeGreaterThan(cutoff);
-        await ownerPage.getByRole("link", { name: "Go to sign in" }).click();
-        await signIn(ownerPage, applicant.email, replacementPassword);
-        await expect(ownerPage, "onboarding continues at first-site setup").toHaveURL(
+        await expect(ownerPage, "onboarding continues automatically at first-site setup").toHaveURL(
           /\/onboarding\/first-site/,
           { timeout: 30_000 },
         );
+        const gates = acceptance.harness.queryRows(`SELECT state FROM private.credential_gates WHERE organization_id = '${organizationId}'`);
+        expect(gates, "the Owner has one credential gate").toHaveLength(1);
+        expect(rowField(gates[0], "state"), "password change completes the credential gate").toBe("completed");
       });
 
       await test.step("an invalidated session offers recovery without a redirect loop", async () => {
@@ -642,15 +627,7 @@ test.describe("admin onboarding from public demo request to owner workspace", ()
       await ownerPage.getByLabel("New password", { exact: true }).fill(replacement);
       await ownerPage.getByLabel("Confirm new password").fill(replacement);
       await ownerPage.getByRole("button", { name: "Change password" }).click();
-      await expect(ownerPage.getByText("Password changed. Sign in again with your new password.")).toBeVisible();
-      const [gate] = acceptance.harness.queryRows(`
-        SELECT floor(extract(epoch FROM invalid_before)) AS cutoff
-        FROM private.credential_gates WHERE organization_id = '${organizationId}'
-      `);
-      await expect.poll(() => Math.floor(Date.now() / 1000)).toBeGreaterThan(asInt(rowField(gate, "cutoff"), "cutoff"));
-      await ownerPage.getByRole("link", { name: "Go to sign in" }).click();
-      await signIn(ownerPage, applicant.email, replacement);
-      await expect(ownerPage.getByRole("heading", { name: "Create your first site" })).toBeVisible();
+      await expect(ownerPage.getByRole("heading", { name: "Create your first site" })).toBeVisible({ timeout: 30_000 });
       await ownerPage.getByLabel("Site name").fill("Atlas First Site");
       await ownerPage.getByRole("button", { name: "Create first site" }).click();
       await expect(ownerPage.locator("#dashboard-heading")).toContainText(gymName);
