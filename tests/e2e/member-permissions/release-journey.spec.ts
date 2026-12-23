@@ -3,7 +3,7 @@ import { mkdtempSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
-import { runJourneys } from "../../../scripts/delivery/release-journeys.ts";
+import { runJourneys } from "../../../scripts/delivery/release-journeys.mts";
 import { expect, test as defaultTest, type JourneyWorkerFixtures } from "./journey-fixtures.ts";
 import { FIXTURE_PASSWORD } from "./local-auth-server.ts";
 import { JOURNEY_FIXTURES, LOCAL_WEB_URL } from "./local-harness.ts";

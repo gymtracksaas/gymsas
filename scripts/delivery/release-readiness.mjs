@@ -11,8 +11,7 @@ import { isBackupKey } from '../db/release-backup.mjs';
 import { unreviewedRisks } from '../db/reviewed-migrations.mjs';
 import { registeredMigrationVersions } from '../db/verify-state.mjs';
 import { readHttpStatus, readProductionVariables, readVercelBaseline, resolveVercelDeployment, signInToProduction } from './prod-rollout.mjs';
-import { assertProductionSecretsPresent } from './release-guards.mjs';
-import { runCommand } from './release-journeys.ts';
+import { runCommand } from './release-journeys.mts';
 
 const liveWeb = 'https://www.gymtrack.space';
 const liveApi = 'https://api.gymtrack.space';
@@ -135,7 +134,8 @@ export async function readReadiness({
   const found = {};
   const check = async (name, secrets, action) => {
     try {
-      assertProductionSecretsPresent(env, secrets);
+      const missing = secrets.filter((secret) => !env[secret]?.trim());
+      need(missing.length === 0, `Not set: ${missing.join(', ')}.`);
       rows.push({ name, passed: true, detail: await action() });
     } catch (error) {
       const text = redactSecrets(error.operatorMessage ?? error.message ?? 'Unknown failure.', env).replace(/\s+/g, ' ');

@@ -19,7 +19,7 @@ import {
   verifyVercelAlias,
 } from './prod-rollout.mjs';
 import { assertProductionSecretsPresent, assertPromotionBaselineStable } from './release-guards.mjs';
-import { runCommand, runJourneys } from './release-journeys.ts';
+import { runCommand, runJourneys } from './release-journeys.mts';
 import { formatReadiness, readReadiness } from './release-readiness.mjs';
 
 const repository = 'gymtracksaas/gymsas';
