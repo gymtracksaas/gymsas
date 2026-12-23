@@ -12,6 +12,12 @@ Rolling ledger of recent non-trivial Gymtrack tasks used by the [workflow skill]
 
 ## Entries (newest first)
 
+### 2026-12-23 — Issue #641, PR #686 (Caisse date shortcuts)
+- **Lane & source:** Standard, solo implementation from `develop` `af62d630`, implementation commit `754e50ae`.
+- **Observed friction:** The Windows smart runner rejected its absolute test-reporter path; the disposable browser journey lacked PostgreSQL 17 and a running Docker engine.
+- **Root cause:** Local toolchain and host prerequisites, independent of the Caisse code.
+- **Resolution:** Ran 2 date tests and 49 Caisse data tests directly with Node 24.24.0, plus focused lint and type checks; kept browser proof explicitly pending in the draft PR.
+- **Guardrail proposal:** None (one-off).
 ### 2026-12-23 — Issue #628 (warn before leaving full-page forms with unsaved entries)
 - **Lane & model(s):** Standard — Grok Bot executor.
 - **Friction / mistake observed:** `announcements/editor.tsx` inputs had no `name` attributes and its radio buttons had no distinct `value` attributes, which would have made `enteredValues()` ignore every field. Also, `loading-boundaries.test.mjs` matches `<Link...prefetch={false}>` statically up to the first `>`, so placing arrow-function props before `prefetch={false}` tripped the static check.

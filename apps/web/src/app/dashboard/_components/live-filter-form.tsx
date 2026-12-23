@@ -49,6 +49,8 @@ export function LiveFilterForm({ children, refreshCurrentPage, manual, ...props 
   const query = useSearchParams().toString();
   const form = useRef<HTMLFormElement>(null);
   const [resetVersion, setResetVersion] = useState(0);
+  const [unappliedEdit, setUnappliedEdit] = useState<{ query: string; changed: boolean } | null>(null);
+  const hasUnappliedChanges = unappliedEdit?.query === query && unappliedEdit.changed;
   const [isPending, startTransition] = useTransition();
   const requestedQuery = useRef<string | null>(null);
   const debounceTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
@@ -70,6 +72,7 @@ export function LiveFilterForm({ children, refreshCurrentPage, manual, ...props 
       compositionEndQuery.current = null;
       cancelDebounce();
       isComposing.current = false;
+      setUnappliedEdit(null);
     }
 
     function cancelOnNavigation(event: MouseEvent) {
@@ -117,7 +120,14 @@ export function LiveFilterForm({ children, refreshCurrentPage, manual, ...props 
       requestedQuery.current = null;
     }
     if (form.current) restoreFilters(form.current, new URLSearchParams(query));
-  }, [isPending, pathname, query]);
+  }, [isPending, manual, pathname, query]);
+
+  function updateUnappliedChanges() {
+    if (!manual || !form.current) return;
+    const applied = new URLSearchParams(window.location.search);
+    setUnappliedEdit({ query, changed: Array.from(new FormData(form.current)).some(([name, value]) =>
+      typeof value === "string" && value !== (applied.get(name) ?? "")) });
+  }
 
   function apply() {
     if (!form.current) return;
@@ -125,10 +135,12 @@ export function LiveFilterForm({ children, refreshCurrentPage, manual, ...props 
     const committedQuery = new URLSearchParams(window.location.search).toString();
     if (next === (requestedQuery.current ?? committedQuery)) {
       draftQuery.current = null;
+      if (manual) setUnappliedEdit(null);
       return;
     }
 
     draftQuery.current = null;
+    if (manual) setUnappliedEdit(null);
     requestedQuery.current = next;
     const href = window.location.pathname + "?" + next;
     startTransition(() => {
@@ -161,6 +173,7 @@ export function LiveFilterForm({ children, refreshCurrentPage, manual, ...props 
         {...props}
         ref={form}
         method="get"
+        onInput={updateUnappliedChanges}
         onCompositionStart={(event) => {
           if (!(event.target instanceof HTMLElement) || !event.target.getAttribute?.("name")) return;
           isComposing.current = true;
@@ -169,7 +182,10 @@ export function LiveFilterForm({ children, refreshCurrentPage, manual, ...props 
           cancelDebounce();
         }}
         onChange={(event) => {
-          if (manual) return;
+          if (manual) {
+            updateUnappliedChanges();
+            return;
+          }
           if (isComposing.current) return;
           if (event.nativeEvent instanceof InputEvent && event.nativeEvent.isComposing) return;
           if (!(event.target instanceof HTMLElement) || !("name" in event.target) || !event.target.getAttribute?.("name")) return;
@@ -216,6 +232,7 @@ export function LiveFilterForm({ children, refreshCurrentPage, manual, ...props 
         <fieldset key={resetVersion} className="contents" disabled={!hydrated}>
           {children}
         </fieldset>
+        {manual && hasUnappliedChanges ? <p className="basis-full text-sm text-muted-foreground" role="status">Les filtres ont changé. La liste affiche encore les filtres précédents.</p> : null}
       </form>
       <p className="mt-1 min-h-4 text-xs text-muted-foreground" role="status">
         {isPending ? manual ? "Actualisation des paiements…" : "Updating results..." : null}

@@ -233,6 +233,10 @@ or role, including Owners, with an unknown-author fallback. The collector filter
 uses the same labels and includes deactivated accounts.
 Returning to the first ledger page keeps the active filters and shows the
 latest matching payments, including those recorded while browsing older pages.
+The Caisse date shortcuts apply the complete filter row immediately and mark the
+applied period. Dates entered by hand and other filter edits wait for **Appliquer
+les filtres**; a message makes that pending state clear. The period above the
+ledger and its empty state describe the applied dates, including on a shared URL.
 
 The cash-ledger collector picker cancels a superseded search through the web
 route to the API fetch. The picker displays results for the current search and

@@ -54,6 +54,7 @@ const presentationModules = new Map([
   ["../_components/dashboard-shell", "export const WorkspaceScopeClear = () => null"],
   ["../../_components/dashboard-shell", "export const WorkspaceScopeClear = () => null"],
   ["./ledger-shortcuts", "export const LedgerShortcuts = () => null"],
+  ["./ledger-retry", "export const RetryLedger = () => 'Réessayer'"],
   ["./collector-combobox", "export const LedgerCollectorCombobox = ({ selectedLabel }) => selectedLabel"],
   ["./reverse-dialog", "export const ReversePaymentController = ({ children }) => children; export const ReversePaymentTrigger = () => null"],
   ["./_components/create-staff-form", "export const CreateStaffForm = () => null"],
@@ -377,6 +378,7 @@ test("Payments ledger failures never render the selected collector", async () =>
       const html = await render;
       assert.match(html, new RegExp(expected));
       assert.doesNotMatch(html, /Assistant 21/);
+      if (status === 503) assert.match(html, /Vos filtres sont conservés/);
     }
   }
 });
