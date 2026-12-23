@@ -79,6 +79,7 @@ const batchMaxExportBatchSize = 64;
 const durationInstrument = 'http.server.request.duration';
 const countInstrument = 'gymtrack.http.server.request.count';
 const errorEvent = 'http.server.error';
+const slowRequestSeconds = 1;
 const failureCodePattern = /^[A-Z][A-Z0-9_]{0,63}$/;
 const operationIdPattern =
   /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
@@ -137,6 +138,7 @@ export type Telemetry = {
   readonly enabled: boolean;
   readonly middleware: RequestHandler | undefined;
   reportUnexpectedError(input: UnexpectedErrorInput): void;
+  reportMailFailure?(outcome: 'rejected' | 'unknown' | 'unavailable'): void;
   traceDatabaseOperation<T>(
     operation: DatabaseOperationName,
     work: (recordTiming: DatabaseTimingRecorder) => Promise<T>,
@@ -162,6 +164,7 @@ type TelemetryResponseShape = {
 type ActiveTelemetry = {
   middleware: RequestHandler;
   reportUnexpectedError: (input: UnexpectedErrorInput) => void;
+  reportMailFailure: (outcome: 'rejected' | 'unknown' | 'unavailable') => void;
   traceDatabaseOperation: <T>(
     operation: DatabaseOperationName,
     work: (recordTiming: DatabaseTimingRecorder) => Promise<T>,
@@ -187,6 +190,7 @@ export function createTelemetry(
     enabled: true,
     middleware: active.middleware,
     reportUnexpectedError: active.reportUnexpectedError,
+    reportMailFailure: active.reportMailFailure,
     traceDatabaseOperation: active.traceDatabaseOperation,
     traceInternalOperation: active.traceInternalOperation,
     recordRequestMetric: active.recordRequestMetric,
@@ -436,6 +440,17 @@ function buildTelemetry(
       severityText: 'ERROR',
       body: JSON.stringify(payload),
     });
+  };
+
+  const reportMailFailure = (outcome: 'rejected' | 'unknown' | 'unavailable'): void => {
+    try {
+      logger.emit({
+        severityNumber: SeverityNumber.WARN,
+        severityText: 'WARN',
+        body: JSON.stringify({ event: 'mail.delivery.failed', release: settings.release, outcome }),
+      });
+      scheduleFlush(true);
+    } catch {}
   };
 
   const traceDatabaseWork = async <T>(
@@ -714,9 +729,11 @@ function buildTelemetry(
             markRequestErrorReported(request);
           }
 
+          const warning = durationSeconds >= slowRequestSeconds || fields.outcome === 'timeout' ||
+            Boolean(auth && category !== 'read_cancelled' && !category?.endsWith('_denied'));
           logger.emit({
-            severityNumber: SeverityNumber.INFO,
-            severityText: 'INFO',
+            severityNumber: warning ? SeverityNumber.WARN : SeverityNumber.INFO,
+            severityText: warning ? 'WARN' : 'INFO',
             body: JSON.stringify({
               event: 'http.server.request.completed',
               release: settings.release,
@@ -764,6 +781,7 @@ function buildTelemetry(
   const telemetryInstance: ActiveTelemetry = {
     middleware,
     reportUnexpectedError,
+    reportMailFailure,
     traceDatabaseOperation,
     traceInternalOperation,
     recordRequestMetric,

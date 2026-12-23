@@ -12,6 +12,13 @@ Rolling ledger of recent non-trivial Gymtrack tasks used by the [workflow skill]
 
 ## Entries (newest first)
 
+### 2026-12-23 — Issue #652 (API warning levels)
+- **Lane & source:** Standard, solo implementation from `develop` `76d8a569`.
+- **Observed friction:** None.
+- **Root cause:** Completion logs always used INFO, and the mail adapter returned failures without a log event.
+- **Resolution:** Select WARN for unusual request completions and emit one sanitized warning for each failed mail send; cover both boundaries with focused tests.
+- **Guardrail proposal:** None (one-off).
+
 ### 2026-12-23 — Issue #641, PR #686 (Caisse date shortcuts)
 - **Lane & source:** Standard, solo implementation from `develop` `af62d630`, implementation commit `754e50ae`.
 - **Observed friction:** The Windows smart runner rejected its absolute test-reporter path; the disposable browser journey lacked PostgreSQL 17 and a running Docker engine.
@@ -119,9 +126,3 @@ Rolling ledger of recent non-trivial Gymtrack tasks used by the [workflow skill]
 - Removed external automation and moved the release guard to GitHub.
 - Verified both release ref checks and isolated browser deadlines locally.
 - Keep deployment evidence separate from passing validation.
-
-### 2026-12-21 — GitHub Actions migration (base 41c710d8)
-- Standard lane, Codex. No application request changes.
-- ARM64 publication failed after image verification.
-- GHCR reported unknown blob. Retrying the failed job published the manifest.
-- Guardrail proposal: None (one-off).

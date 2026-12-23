@@ -138,6 +138,8 @@ Each completed response or observed connection close emits one `http.server.requ
 
 For an existing dashboard, apply the response-query filters from the generated dashboard and API alert rules before rolling out close telemetry. Those filters preserve the HTTP response latency and 5xx rate populations. The request volume and repeated DB work panels include observed connection closes.
 
+Completion logs remain one line per request. Their severity is `WARN` for a rejected or unavailable sign-in check, an HTTP timeout, or a request lasting at least one second; other completions stay `INFO`, including role denials, missing routes, validation errors and short client disconnects. A 5xx keeps its separate `ERROR` event. The event names and fields used by existing panels and alerts are unchanged. Failed credential, recovery and pending-notice emails add one `mail.delivery.failed` record at `WARN` with only the delivery outcome (`rejected`, `unknown` or `unavailable`), never an address, message content or provider response. Successful sends add no log.
+
 ```bash
 deployment_environment=development # Use production for PROD.
 gcx --context gymtrack logs query -d grafanacloud-logs --since 10m --limit 5 \
