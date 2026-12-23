@@ -1,9 +1,10 @@
 import "./staff-feedback-stubs/process-shim.ts";
 import { createRoot } from "react-dom/client";
+import { useEffect, useState } from "react";
 
 import { AssignStaffForm } from "@/app/dashboard/staff/_components/assign-staff";
 import { CreateStaffForm } from "@/app/dashboard/staff/_components/create-staff-form";
-import { DeactivateStaffForm } from "@/app/dashboard/staff/_components/deactivate-staff";
+import { DeactivateStaffSection } from "@/app/dashboard/staff/_components/deactivate-staff";
 import type { CreateStaffAction, DeactivateStaffAction } from "@/app/dashboard/staff/actions";
 import type { StaffRoleDefinition, StaffRolePermission } from "@/app/dashboard/roles/contracts";
 import { ViewDataProvider } from "@/lib/view-data/view-data-context";
@@ -49,6 +50,7 @@ const deactivateAction: DeactivateStaffAction = async (_state, data) => {
   calls.push("POST /staff/deactivate");
   if (data.get("confirm") !== "confirmed") return { message: "Confirm the deactivation before continuing.", outcome: "error" };
   if (mode === "refused") return { message: "Staff administration is temporarily unavailable. Try again shortly.", outcome: "error" };
+  setTimeout(() => window.dispatchEvent(new Event("staff-deactivated")), 0);
   return { message: "Access to this gym is revoked. The account keeps its sign-in and any other gym memberships.", outcome: "success" };
 };
 
@@ -72,13 +74,8 @@ function Harness() {
       </main>
     );
   }
-  if (view === "deactivate") {
-    return (
-      <main className="p-4">
-        <DeactivateStaffForm action={deactivateAction} organizationId={ORG} staffMembershipId={STAFF} />
-      </main>
-    );
-  }
+  if (view === "deactivate") return <DeactivatePage />;
+
   return (
     <ViewDataProvider scope={{ sessionRevision: null, organizationId: ORG, accessFingerprint: "fixture" }} store={store}>
       <main className="p-4">
@@ -86,6 +83,21 @@ function Harness() {
         <CreateStaffForm action={createAction} idempotencyKey="fixture-idempotency-key-0001" organizationId={ORG} sessionRevision={null} sites={sites} />
       </main>
     </ViewDataProvider>
+  );
+}
+
+function DeactivatePage() {
+  const [deactivated, setDeactivated] = useState(false);
+  useEffect(() => {
+    const mark = () => setDeactivated(true);
+    window.addEventListener("staff-deactivated", mark);
+    return () => window.removeEventListener("staff-deactivated", mark);
+  }, []);
+  return (
+    <main className="p-4">
+      {deactivated ? <p role="status">This staff account is deactivated.</p> : null}
+      <DeactivateStaffSection action={deactivateAction} canDeactivate={!deactivated} organizationId={ORG} staffMembershipId={STAFF} />
+    </main>
   );
 }
 
