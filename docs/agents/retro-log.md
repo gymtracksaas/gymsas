@@ -12,6 +12,12 @@ Rolling ledger of recent non-trivial Gymtrack tasks used by the [workflow skill]
 
 ## Entries (newest first)
 
+### 2026-12-23 — Issue #638 (plain words on staff and role pages)
+- **Lane & model(s):** Simple — Claude Opus, solo.
+- **Friction / mistake observed:** The issue named the detail pages, but the role edit preview on the same page also listed staff and site identifiers, permission keys and a machine date.
+- **Root cause:** The requirement label had an optional name map, so a caller that forgot it printed raw keys.
+- **Guardrail:** Shipped: the name map is required, and `access-pages.test.mjs` searches the rendered text of four pages for identifiers and keys.
+
 ### 2026-12-23 — Issue #627, PR #688 (overdue payments on the Dashboard)
 - **Lane & model(s):** Delusional Perf — Grok Bot executor; integration and review by Claude Opus.
 - **Friction / mistake observed:** The draft added a seventh Owner statement and left 40 tests red. Its query looked fast on sample data with old debts, and took 0.4 s with 100,000 payments when nobody owed anything.
@@ -122,9 +128,3 @@ Rolling ledger of recent non-trivial Gymtrack tasks used by the [workflow skill]
 - **Friction / mistake observed:** The database step hid failed tests in 3 of 119 runs, and #607 was merged with two of them.
 - **Root cause:** The move from containers to native runners changed the default shell, and `bash -e` without `pipefail` reports only the last command of a pipeline.
 - **Guardrail status:** Shipped with the fix: `ci-config.test.mjs` runs the real step text against a failing command and requires `bash` for every workflow step.
-
-### 2026-12-22 — Local verification (base `8280b61b`)
-- **Lane & model(s)** Standard, Codex solo.
-- **Friction** Web lint and the focused runner both scheduled diff standards.
-- **Root cause** Agent instructions and package scripts described overlapping checks.
-- **Guardrail** Smart final plans include standards through web lint once. A regression fixture checks discovery and deferred work.

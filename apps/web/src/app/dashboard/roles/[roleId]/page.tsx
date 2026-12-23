@@ -2,6 +2,7 @@ import Link from "next/link";
 
 import { Card } from "@/components/ui/card";
 import { createCustomerApiRequester } from "@/lib/api/customer-api";
+import { formatSiteDateTime, MOROCCO_TIME_ZONE } from "@/lib/format";
 import { WorkspaceShell } from "../../_components/workspace-shell";
 import { WorkspaceRefusal, resolveRefusedWorkspace } from "../../_components/workspace-refusal";
 import { RolesFailure } from "../_components/role-state";
@@ -9,9 +10,11 @@ import { RoleEditForm } from "../_components/role-edit-form";
 import {
   permissionAvailability,
   permissionAvailabilityLabel,
+  permissionCountLabel,
   permissionRequirementLabel,
   roleListHref,
   staffRoleDetailResponseValidator,
+  UNKNOWN_PERMISSION_LABEL,
   validUuid,
   type StaffRoleDetail,
 } from "../contracts";
@@ -53,6 +56,8 @@ export default async function RoleDetailPage({
   const role = selection.result;
 
   const byKey = new Map(role.data.catalog.items.map((entry) => [entry.key, entry]));
+  const labels = new Map(role.data.catalog.items.map(({ key, label }) => [key, label]));
+  const created = formatSiteDateTime(role.data.createdAt, selection.organization.sites[0]?.timezone ?? MOROCCO_TIME_ZONE);
   const rolesHref = roleListHref(role.data.organizationId);
 
   return (
@@ -76,21 +81,19 @@ export default async function RoleDetailPage({
       <Card className="max-w-3xl gap-5 rounded-2xl p-5 sm:p-7">
         <dl className="grid gap-4 sm:grid-cols-2">
           <Detail label="Name" value={role.data.name} />
-          <Detail label="Catalogue version" value={`v${role.data.catalogVersion}`} />
-          <Detail label="Role id" value={role.data.id} />
-          <Detail label="Created" value={role.data.createdAt} />
+          <Detail label="Created" value={created} />
         </dl>
 
-        <section aria-labelledby="stored-permissions-heading" className="flex flex-col gap-3">
+        <section aria-labelledby="role-permissions-heading" className="flex flex-col gap-3">
           <h2
             className="text-lg font-semibold"
-            id="stored-permissions-heading"
+            id="role-permissions-heading"
           >
-            Stored permissions
+            Permissions
           </h2>
           {role.data.permissions.length === 0 ? (
             <p className="text-sm leading-relaxed text-muted-foreground">
-              This role stores no permission. It grants nothing.
+              {permissionCountLabel(0)}
             </p>
           ) : (
             <ul className="space-y-3">
@@ -100,7 +103,7 @@ export default async function RoleDetailPage({
                   ? permissionAvailability(permission)
                   : null;
                 const requirement = permission
-                  ? permissionRequirementLabel(permission)
+                  ? permissionRequirementLabel(permission, labels)
                   : null;
                 return (
                   <li
@@ -108,15 +111,12 @@ export default async function RoleDetailPage({
                     key={key}
                   >
                     <p className="font-medium text-foreground">
-                      {permission?.label ?? key}
-                    </p>
-                    <p className="mt-1 break-all text-xs text-muted-foreground">
-                      {key}
+                      {permission?.label ?? UNKNOWN_PERMISSION_LABEL}
                     </p>
                     <p className="mt-2 text-sm leading-relaxed text-muted-foreground">
                       {availability
                         ? permissionAvailabilityLabel(availability)
-                        : "This key is not part of the current permission catalogue."}
+                        : "It gives no access."}
                     </p>
                     {requirement ? (
                       <p className="mt-1 text-sm leading-relaxed text-muted-foreground">
@@ -135,15 +135,6 @@ export default async function RoleDetailPage({
           )}
         </section>
 
-        <p
-          className="rounded-lg border border-warning-border bg-warning/40 p-4 text-sm text-warning-foreground"
-          role="status"
-        >
-          A stored permission is a definition, not an active access grant. It only
-          grants access once its operation is implemented and activated for this
-          deployment, and no staff member is assigned to this role here.
-        </p>
-
         <div>
           <Link className={BACK_LINK_CLASS} href={rolesHref} prefetch={false}>
             Back to Roles
@@ -156,6 +147,7 @@ export default async function RoleDetailPage({
         roleId={role.data.id}
         initialPermissions={role.data.permissions}
         catalog={role.data.catalog}
+        sites={selection.organization.sites}
       />
     </WorkspaceShell>
   );

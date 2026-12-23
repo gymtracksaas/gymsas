@@ -6,7 +6,7 @@ import { WorkspaceLink as Link } from "@/components/unsaved-changes";
 import { useActionState, useCallback, useEffect, useEffectEvent, useRef, useState } from "react";
 import type { CreateStaffAction, CreateStaffState } from "../actions";
 import { loadStaffRoleOptions } from "../role-options";
-import type { StaffRolePage } from "../../roles/contracts";
+import { UNKNOWN_PERMISSION_LABEL, type StaffRolePage } from "../../roles/contracts";
 import { SECONDARY_ACTION_CLASS } from "@/components/actions";
 import { DiscardChangesDialog, useSurroundingUnsavedChanges, useUnsavedChanges } from "@/components/unsaved-changes";
 import { StaffCreatedDialog, type CreatedStaffSummary } from "./staff-created-dialog";
@@ -221,7 +221,7 @@ export function CreateStaffForm({
         <p>Register and renew memberships, collect cash and issue receipts at assigned sites.</p>
         <ul>{preset.permissionKeys.map((key, index) => {
           const item = permissions?.[index];
-          return <li key={key}>{item?.label ?? key}{key === "periods.generate" && " — Permet de créer la période à régler lors d’une inscription ou d’un renouvellement."}
+          return <li key={key}>{item?.label ?? UNKNOWN_PERMISSION_LABEL}{key === "periods.generate" && " — Permet de créer la période à régler lors d’une inscription ou d’un renouvellement."}
             {(!item?.grantable || !item.activated || !item.implemented) && " (unavailable)"}</li>;
         })}</ul>
         {conflict && <p role="alert">An existing Caissier role has different permissions.</p>}

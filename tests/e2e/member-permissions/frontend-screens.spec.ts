@@ -175,7 +175,7 @@ test("every staff page renders for an Owner with its own heading and control", a
       {
         path: `/dashboard/roles/${staff.customRoleId}`,
         heading: "Journey Front Desk",
-        probe: (p) => p.getByRole("heading", { name: "Stored permissions", exact: true }),
+        probe: (p) => p.getByRole("heading", { name: "Permissions", exact: true }),
       },
       {
         path: "/dashboard/roles/new",

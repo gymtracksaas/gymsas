@@ -95,7 +95,7 @@ function DeactivatePage() {
   }, []);
   return (
     <main className="p-4">
-      {deactivated ? <p role="status">This staff account is deactivated.</p> : null}
+      {deactivated ? <p role="status">This person is deactivated.</p> : null}
       <DeactivateStaffSection action={deactivateAction} canDeactivate={!deactivated} organizationId={ORG} staffMembershipId={STAFF} />
     </main>
   );

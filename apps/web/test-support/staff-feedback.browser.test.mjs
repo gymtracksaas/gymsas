@@ -251,10 +251,10 @@ test("deactivation keeps its confirmation and styles its result", async () => {
   const screen = await mount("?view=deactivate");
   const { page } = screen;
   await page.getByRole("button", { name: "Deactivate staff" }).click();
-  await expect(page.getByRole("alert")).toContainText("Deactivating revokes this account's access");
+  await expect(page.getByRole("alert")).toContainText("This person will lose access to this gym immediately.");
   await page.getByRole("button", { name: "Confirm deactivation" }).click();
   const deactivatedResult = page.getByRole("status").filter({ hasText: "Staff access deactivated" });
-  await expect(page.getByText("This staff account is deactivated.")).toBeVisible();
+  await expect(page.getByText("This person is deactivated.")).toBeVisible();
   await expect(deactivatedResult, "the success result stays visible after the page shows the deactivated view").toBeVisible();
   await expect(page.getByRole("button", { name: "Deactivate staff" })).toHaveCount(0);
   await expect(deactivatedResult, "focus moves to the deactivation result instead of body").toBeFocused();
