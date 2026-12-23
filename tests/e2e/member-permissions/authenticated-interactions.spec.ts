@@ -1445,6 +1445,7 @@ test("Caisse clears a pending collector before applying another filter", async (
   await page.getByRole("option", { name: new RegExp(JOURNEY_FIXTURES.manager.userId) }).click();
   const collector = page.locator('input[name="recordedByAuthUserId"]');
   await expect(collector).toHaveValue(JOURNEY_FIXTURES.manager.userId);
+  await expect(page.getByText("Les filtres ont changé. La liste affiche encore les filtres précédents.")).toBeVisible();
   await page.getByRole("link", { name: "Réinitialiser", exact: true }).click();
   await test.step("clear pending collector", async () => {
     await expect(collector, "pending collector must be cleared").toHaveValue("");

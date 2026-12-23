@@ -283,25 +283,40 @@ test("Staff reads role options once on the first form intent and never for a lis
   expect(preHydration.filter(({ method, path }) => method === "GET" && pathOnly(path) === "/staff-roles"), "focus straight after goto still reads role options once").toHaveLength(1);
 });
 
-test("Caisse applies grouped date edits on submit and keeps prior rows visible while a filter read is held", async ({ page, completions, holds }) => {
+test("Caisse applies a shortcut at once, groups manual edits and keeps prior rows visible while a filter read is held", async ({ page, completions, holds }) => {
   await signIn(page, owner);
   await open(page, "/dashboard/payments?offset=25", "Caisse");
   const from = page.getByLabel("Encaissé du", { exact: true });
   await expect(from).toBeEnabled();
   await page.clock.install();
-  const edits = await record(completions, async () => {
+  const shortcut = await record(completions, async () => {
     await page.getByRole("button", { name: "Hier", exact: true }).click();
     await expect(from).toHaveValue(/^[0-9]{4}-[0-9]{2}-[0-9]{2}$/);
     const until = page.getByLabel("Au", { exact: true });
-    await expect(until).toHaveValue(await from.inputValue());
+    const yesterday = await from.inputValue();
+    await expect(until).toHaveValue(yesterday);
+    await expect(page).toHaveURL(url => url.searchParams.get("receivedFrom") === yesterday && url.searchParams.get("receivedTo") === yesterday && !url.searchParams.has("offset"));
+    await expect(page.getByRole("button", { name: "Hier", exact: true })).toHaveAttribute("aria-pressed", "true");
+    await expect(page.getByText(`Période affichée : ${yesterday.split("-").reverse().join("/")}`)).toBeVisible();
+  });
+  expect(shortcut.filter(({ path }) => path.startsWith(CONTEXT)), "shortcut never re-reads context").toHaveLength(0);
+  expect(shortcut.filter(({ method, path }) => method === "GET" && pathOnly(path) === "/payments/ledger-stream"), "shortcut takes one ledger read").toHaveLength(1);
+  const repeated = await record(completions, async () => {
+    await page.getByRole("button", { name: "Hier", exact: true }).click();
+  });
+  expect(repeated.filter(({ method, path }) => method === "GET" && pathOnly(path) === "/payments/ledger-stream"), "reselecting an applied shortcut takes no read").toHaveLength(0);
+
+  const edits = await record(completions, async () => {
+    const until = page.getByLabel("Au", { exact: true });
     await until.fill("");
     await page.getByRole("combobox", { name: "Statut", exact: true }).selectOption("reversed");
     await from.fill("2026-01-01");
     await from.fill("2026-01-02");
     await from.fill("2026-01-03");
-    await expect(page).toHaveURL(url => url.searchParams.get("offset") === "25" && !url.searchParams.has("receivedFrom"));
+    await expect(page).toHaveURL(url => url.searchParams.has("receivedFrom") && !url.searchParams.has("offset"));
+    await expect(page.getByText("Les filtres ont changé. La liste affiche encore les filtres précédents.")).toBeVisible();
     await page.clock.runFor(300);
-    await expect(page).toHaveURL(url => !url.searchParams.has("receivedFrom"));
+    await expect(page).toHaveURL(url => url.searchParams.has("receivedFrom") && !url.searchParams.has("reversal"));
     await page.getByRole("button", { name: "Appliquer les filtres" }).click();
     await expect(page).toHaveURL(url => url.searchParams.get("receivedFrom") === "2026-01-03" && url.searchParams.get("reversal") === "reversed" && !url.searchParams.has("offset"));
   });
@@ -326,6 +341,13 @@ test("Caisse applies grouped date edits on submit and keeps prior rows visible w
   await expect(page).toHaveURL(url => url.pathname === "/dashboard/payments" && url.searchParams.get("siteId") === site.id && url.searchParams.get("receivedFrom") === "2026-01-03");
   await expect(page.locator("#ledger-site")).toHaveValue(site.id);
   await expect(from).toHaveValue("2026-01-03");
+  const combined = await record(completions, async () => {
+    await page.getByRole("combobox", { name: "Statut", exact: true }).selectOption("active");
+    await page.getByRole("button", { name: "Ce mois", exact: true }).click();
+    await expect(page).toHaveURL(url => url.searchParams.get("reversal") === "active" && url.searchParams.has("receivedFrom") && url.searchParams.has("receivedTo"));
+  });
+  expect(combined.filter(({ path }) => path.startsWith(CONTEXT)), "shortcut with pending edits never re-reads context").toHaveLength(0);
+  expect(combined.filter(({ method, path }) => method === "GET" && pathOnly(path) === "/payments/ledger-stream"), "shortcut applies other pending edits in one read").toHaveLength(1);
 });
 
 test("six member filter and paging actions take six business reads and no context read", async ({ page, acceptance, completions }) => {
