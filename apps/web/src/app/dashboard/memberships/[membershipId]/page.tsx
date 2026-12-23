@@ -5,12 +5,12 @@ import { ActionLink } from "@/components/actions";
 import { Card } from "@/components/ui/card";
 import { createCustomerApiRequester } from "@/lib/api/customer-api";
 import { WorkspaceShell } from "../../_components/workspace-shell";
+import { WorkspaceRefusal, resolveRefusedWorkspace } from "../../_components/workspace-refusal";
 import { MembershipFailure } from "../_components/membership-state";
-import { canUpdateMembershipAtSite, membershipRelationLabel, membershipRelationsVerdict, validUuid, type MembershipMemberSummary, type MembershipPlanSummary, type MembershipRelationResult } from "../contracts";
+import { canReadMemberships, canUpdateMembershipAtSite, membershipFailureMessage, membershipRelationLabel, membershipRelationsVerdict, validUuid, type MembershipMemberSummary, type MembershipPlanSummary, type MembershipRelationResult } from "../contracts";
 import { validateMembershipDetailRead } from "../validity";
 import { MembershipValidityView } from "../_components/membership-validity";
 import { selectedOrganization } from "@/app/dashboard/_lib/selected-organization";
-import { membershipRefusalMessage } from "../refusal-message";
 import { workspaceHref } from "../navigation";
 import { MEMBERSHIP_LINK } from "../_components/membership-list";
 import { formatSiteDate } from "@/lib/format";
@@ -36,9 +36,15 @@ export default async function MembershipDetailPage({ params, searchParams }: { p
     validateResponse: membershipPeriodsPage(membershipId),
     authorizeOrganization: organization => canCollectCash(organization) || canReadCashReceipts(organization),
   }).catch(() => null);
-  const membershipResult = await request({ path: `/memberships/${membershipId}?include=relations`, organizationId, validateResponse: validateMembershipDetailRead });
+  const membershipResult = await request({ path: `/memberships/${membershipId}?include=relations`, organizationId, authorizeOrganization: canReadMemberships, validateResponse: validateMembershipDetailRead });
   if (!membershipResult.ok) {
-    return <MembershipFailure failure={membershipResult.failure} message={await membershipRefusalMessage(membershipResult.failure, organizationId, "read", {}, request)} />;
+    if (membershipResult.failure === "forbidden") {
+      const refused = await resolveRefusedWorkspace(organizationId, request, membershipResult);
+      if (refused) {
+        return <WorkspaceRefusal organization={refused.organization} workspace={refused.workspace} page="memberships" title="Memberships unavailable" message={membershipFailureMessage("forbidden", { organization: refused.organization, capability: "read" })} />;
+      }
+    }
+    return <MembershipFailure failure={membershipResult.failure} code={membershipResult.code} />;
   }
   if (membershipResult.data.id.toLowerCase() !== membershipId.toLowerCase()) return <MembershipFailure failure="contract-error" />;
   const membership = membershipResult.data;

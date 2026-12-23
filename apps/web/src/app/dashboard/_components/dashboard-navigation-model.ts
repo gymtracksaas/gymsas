@@ -1,4 +1,5 @@
 import type { StaffRole, WorkspaceAnnouncement, WorkspaceAnnouncementSummary } from "@/lib/api/me-context";
+import type { WorkspacePageKey } from "../_lib/page-access";
 
 export type DashboardNavKey =
   | "dashboard"
@@ -40,6 +41,7 @@ export interface WorkspaceProjection {
   readonly showSwitchOrganization: boolean;
   readonly announcementSummary?: WorkspaceAnnouncementSummary | null;
   readonly accessFingerprint?: string;
+  readonly allowedPages?: readonly WorkspacePageKey[];
 }
 
 const ANNOUNCEMENT_EXPIRY_TOLERANCE_MS = 1_000;
@@ -89,6 +91,15 @@ function sameAnnouncementSummary(
       : previous.refreshAfterMs === next.refreshAfterMs);
 }
 
+function sameAllowedPages(
+  previous: readonly WorkspacePageKey[] | undefined,
+  next: readonly WorkspacePageKey[] | undefined,
+): boolean {
+  if (!previous || !next) return previous === next;
+  if (previous.length !== next.length) return false;
+  return previous.every((page, index) => page === next[index]);
+}
+
 export function sameWorkspaceProjection(
   previous: WorkspaceProjection | null,
   next: WorkspaceProjection,
@@ -104,6 +115,7 @@ export function sameWorkspaceProjection(
     && previous.organizationCount === next.organizationCount
     && previous.showSwitchOrganization === next.showSwitchOrganization
     && previous.accessFingerprint === next.accessFingerprint
+    && sameAllowedPages(previous.allowedPages, next.allowedPages)
     && sameAnnouncementSummary(previous.announcementSummary, next.announcementSummary);
 }
 
@@ -123,9 +135,11 @@ function dashboardHref(organizationId: string): string {
 export function dashboardNavigation({
   organizationId,
   role,
+  allowedPages,
 }: {
   organizationId: string;
   role: StaffRole;
+  allowedPages: readonly WorkspacePageKey[];
 }): DashboardNavigation {
   const href = (path: string) =>
     `${path}?organization=${encodeURIComponent(organizationId)}`;
@@ -134,14 +148,17 @@ export function dashboardNavigation({
     { key: "dashboard", label: "Dashboard", href: dashboardHref(organizationId) },
   ];
 
-  const manage: DashboardNavItem[] = [
+  const allowed = new Set<DashboardNavKey>(allowedPages ?? ["dashboard"]);
+
+  const manageAll: DashboardNavItem[] = [
     { key: "members", label: "Members", href: href("/dashboard/members") },
     { key: "memberships", label: "Memberships", href: href("/dashboard/memberships") },
     { key: "plans", label: "Plans", href: href("/dashboard/plans") },
     { key: "deadlines", label: "Échéances", href: href("/dashboard/deadlines") },
   ];
+  const manage = manageAll.filter((item) => allowed.has(item.key));
 
-  const organization: DashboardNavItem[] =
+  const organizationAll: DashboardNavItem[] =
     role === "owner"
       ? [
           { key: "payments", label: "Caisse", href: href("/dashboard/payments") },
@@ -151,11 +168,14 @@ export function dashboardNavigation({
           { key: "roles", label: "Roles", href: href("/dashboard/roles") },
         ]
       : [];
+  const organization = organizationAll.filter((item) => allowed.has(item.key));
 
   return {
     groups: [
       { id: "workspace", label: "Workspace", items: workspace },
-      { id: "manage", label: "Manage", items: manage },
+      ...(manage.length
+        ? [{ id: "manage" as const, label: "Manage", items: manage }]
+        : []),
       ...(organization.length
         ? [{ id: "organization" as const, label: "Organization", items: organization }]
         : []),

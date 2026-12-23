@@ -8,12 +8,13 @@ import { dashboardNavigation } from "@/app/dashboard/_components/dashboard-navig
 import { MobileNavSheet } from "@/app/dashboard/_components/mobile-nav-sheet";
 import { SidebarPanel } from "@/app/dashboard/_components/sidebar-panel";
 import { WorkspaceHeader } from "@/app/dashboard/_components/workspace-header";
+import { WORKSPACE_PAGE_KEYS } from "@/app/dashboard/_lib/page-access";
 
 const events: string[] = [];
 Object.assign(window, { workspaceEvents: events });
 
 const params = new URLSearchParams(window.location.search);
-const navigation = dashboardNavigation({ organizationId: "00000000-0000-4000-8000-000000000001", role: "owner" });
+const navigation = dashboardNavigation({ organizationId: "00000000-0000-4000-8000-000000000001", role: "owner", allowedPages: WORKSPACE_PAGE_KEYS });
 const router = {
   push: (href: string) => events.push(`push ${href}`),
   replace: (href: string) => events.push(`replace ${href}`),

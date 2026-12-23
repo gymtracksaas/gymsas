@@ -169,6 +169,7 @@ module.registerHooks({
 
 const { SidebarPanel } = await import("./sidebar-panel.tsx");
 const { dashboardNavigation } = await import("./dashboard-navigation-model.ts");
+const { WORKSPACE_PAGE_KEYS } = await import("../_lib/page-access.ts");
 
 const ORG_ID = "00000000-0000-4000-8000-000000000001";
 const source = readFileSync(new URL("./sidebar-panel.tsx", import.meta.url), "utf8");
@@ -188,7 +189,7 @@ function render(navigation, collapsed, extra = {}) {
   );
 }
 
-const ownerNav = dashboardNavigation({ organizationId: ORG_ID, role: "owner" });
+const ownerNav = dashboardNavigation({ organizationId: ORG_ID, role: "owner", allowedPages: WORKSPACE_PAGE_KEYS });
 
 test("#636 AC-05: no native title tooltip remains on sidebar links", () => {
   assert.doesNotMatch(source, /title={collapsed/);

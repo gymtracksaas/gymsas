@@ -176,6 +176,7 @@ const { WorkspaceHeader } = await import("./workspace-header.tsx");
 const { SidebarPanel } = await import("./sidebar-panel.tsx");
 const { NotificationBell } = await import("./notification-bell.tsx");
 const { dashboardNavigation } = await import("./dashboard-navigation-model.ts");
+const { WORKSPACE_PAGE_KEYS } = await import("../_lib/page-access.ts");
 
 const ORG_ID = "00000000-0000-4000-8000-000000000001";
 
@@ -402,6 +403,7 @@ test("AC-05: sidebar contains navigation only — no bell, theme, account card, 
   const navigation = dashboardNavigation({
     organizationId: ORG_ID,
     role: "owner",
+    allowedPages: WORKSPACE_PAGE_KEYS,
   });
 
   for (const collapsed of [false, true]) {

@@ -19,6 +19,7 @@ import { MemberFailure } from "../_components/member-state";
 import { MembersWorkspace } from "../_components/members-workspace";
 import { REGISTER_COLLECT_LABEL } from "../register-contract";
 import { selectedOrganization } from "@/app/dashboard/_lib/selected-organization";
+import { dashboardReturnHref } from "@/app/dashboard/_lib/page-access";
 
 export const dynamic = "force-dynamic";
 
@@ -87,7 +88,7 @@ export default async function RegisterCollectPage({ searchParams }: { searchPara
         <Card className="gap-4 rounded-2xl p-5">
           <div className="flex flex-wrap gap-3">
             <ActionLink emphasis="secondary" href={listHref}>Back to Members</ActionLink>
-            <ActionLink emphasis="secondary" href="/dashboard">Back to dashboard</ActionLink>
+            <ActionLink emphasis="secondary" href={dashboardReturnHref(organization.id)}>Back to dashboard</ActionLink>
           </div>
         </Card>
       </MembersWorkspace>

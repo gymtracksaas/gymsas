@@ -3,6 +3,7 @@ import { cookies } from "next/headers";
 import { SESSION_REVISION_COOKIE } from "@/lib/auth/session-revision";
 
 import type { MeContextOrganization, SelectedWorkspace } from "@/lib/api/me-context";
+import { allowedWorkspacePages } from "../_lib/page-access";
 import { WorkspaceScope } from "./dashboard-shell";
 import { workspaceSiteLabel, type WorkspaceBreadcrumbItem } from "./workspace-header-model";
 
@@ -32,6 +33,7 @@ export async function WorkspaceShell({
       showSwitchOrganization={workspace ? workspace.organizationCount > 1 : true}
       announcementSummary={workspace?.announcementSummary}
       accessFingerprint={workspace?.accessFingerprint}
+      allowedPages={allowedWorkspacePages(organization)}
       trail={trail}
       siteLabel={siteLabel}
     >

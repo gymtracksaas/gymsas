@@ -2109,7 +2109,7 @@ test("WP04 a long tab return rechecks access and reloads with current page permi
       releaseRequest();
     }
     await response;
-    await expect(page.getByText("You do not have access to this organization or site.", { exact: true })).toBeVisible();
+    await expect(page.getByText("Your role does not include access to Members.", { exact: true })).toBeVisible();
     await expect(page.getByRole("heading", { name: "Members", exact: true })).toHaveCount(0);
     await expect(member).toHaveCount(0);
   } finally {

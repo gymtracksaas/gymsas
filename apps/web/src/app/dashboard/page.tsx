@@ -21,6 +21,7 @@ import { resolveStaffOrganization } from "@/lib/ui/staff-workspace-routing";
 import { directLoginRedirect, toStartRoutingContext } from "@/lib/auth/start-routing";
 import { WorkspaceScopeClear } from "./_components/dashboard-shell";
 import { WorkspaceShell } from "./_components/workspace-shell";
+import { canOpenWorkspacePage } from "./_lib/page-access";
 import { DirectLoginCanonicalUrl, DirectLoginInvitation, DirectLoginOverview } from "./_components/direct-login-invitation";
 import DashboardLoading from "./loading";
 import { QuickAccessTile } from "./_components/overview/quick-access-tile";
@@ -298,44 +299,61 @@ async function renderReadyWorkspace({
 
               {cashSetupNeeded(organization) ? <CashSetupPrompt /> : null}
 
-              <nav
-                aria-label="Quick access"
-                className={
-                  isOwner
-                    ? "grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-5"
-                    : "grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-3"
-                }
-              >
-                <QuickAccessTile
-                  href={`/dashboard/members?organization=${encodeURIComponent(organization.id)}`}
-                  label="Members"
-                  navKey="members"
-                />
-                <QuickAccessTile
-                  href={`/dashboard/memberships?organization=${encodeURIComponent(organization.id)}`}
-                  label="Memberships"
-                  navKey="memberships"
-                />
-                <QuickAccessTile
-                  href={`/dashboard/plans?organization=${encodeURIComponent(organization.id)}`}
-                  label="Plans"
-                  navKey="plans"
-                />
-                {isOwner ? (
-                  <>
-                    <QuickAccessTile
-                      href={`/dashboard/staff?organization=${encodeURIComponent(organization.id)}`}
-                      label="Staff"
-                      navKey="staff"
-                    />
-                    <QuickAccessTile
-                      href={`/dashboard/roles?organization=${encodeURIComponent(organization.id)}`}
-                      label="Roles"
-                      navKey="roles"
-                    />
-                  </>
-                ) : null}
-              </nav>
+              {(() => {
+                const showMembers = canOpenWorkspacePage(organization, "members");
+                const showMemberships = canOpenWorkspacePage(organization, "memberships");
+                const showPlans = canOpenWorkspacePage(organization, "plans");
+                const showStaff = canOpenWorkspacePage(organization, "staff");
+                const showRoles = canOpenWorkspacePage(organization, "roles");
+                const quickAccessCount = [showMembers, showMemberships, showPlans, showStaff, showRoles].filter(Boolean).length;
+                if (quickAccessCount === 0) return null;
+                return (
+                  <nav
+                    aria-label="Quick access"
+                    className={
+                      quickAccessCount > 3
+                        ? "grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-5"
+                        : "grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-3"
+                    }
+                  >
+                    {showMembers ? (
+                      <QuickAccessTile
+                        href={`/dashboard/members?organization=${encodeURIComponent(organization.id)}`}
+                        label="Members"
+                        navKey="members"
+                      />
+                    ) : null}
+                    {showMemberships ? (
+                      <QuickAccessTile
+                        href={`/dashboard/memberships?organization=${encodeURIComponent(organization.id)}`}
+                        label="Memberships"
+                        navKey="memberships"
+                      />
+                    ) : null}
+                    {showPlans ? (
+                      <QuickAccessTile
+                        href={`/dashboard/plans?organization=${encodeURIComponent(organization.id)}`}
+                        label="Plans"
+                        navKey="plans"
+                      />
+                    ) : null}
+                    {showStaff ? (
+                      <QuickAccessTile
+                        href={`/dashboard/staff?organization=${encodeURIComponent(organization.id)}`}
+                        label="Staff"
+                        navKey="staff"
+                      />
+                    ) : null}
+                    {showRoles ? (
+                      <QuickAccessTile
+                        href={`/dashboard/roles?organization=${encodeURIComponent(organization.id)}`}
+                        label="Roles"
+                        navKey="roles"
+                      />
+                    ) : null}
+                  </nav>
+                );
+              })()}
 
               {view.workspace.mode !== "operational" ? (
                 <section
@@ -351,12 +369,14 @@ async function renderReadyWorkspace({
                 </section>
               ) : null}
 
+              {canOpenWorkspacePage(organization, "members") ? (
               <Card aria-labelledby="front-desk-heading" className="gap-4 rounded-2xl p-5">
                 <h2 className="text-base font-semibold" id="front-desk-heading">
                   Front desk
                 </h2>
                 <QuickMemberSearch organizationId={organization.id} />
               </Card>
+              ) : null}
 
               {directLogin ? <DirectLoginCanonicalUrl organizationId={organization.id} /> : null}
               {directLogin && !startedOverview ? (
