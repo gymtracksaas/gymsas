@@ -13,13 +13,13 @@ function yaml(path) {
   ], { input: readFileSync(new URL(path, import.meta.url), 'utf8'), encoding: 'utf8' }));
 }
 
-const workflow = yaml('../../.github/workflows/ci.yml');
+const workflow = yaml('../../.github/workflows/release.yml');
 const releaseScript = readFileSync(new URL('../../.github/scripts/release.sh', import.meta.url), 'utf8')
   .replace(/\r\n/g, '\n');
 const productionIf = workflow.jobs.production.if;
 
-test('production job stays behind validation-gate and matches the GitHub-only guard expression', () => {
-  assert.equal(workflow.jobs.production.needs, 'validation-gate');
+test('production job stays behind release-gate and matches the GitHub-only guard expression', () => {
+  assert.equal(workflow.jobs.production.needs, 'release-gate');
   assert.equal(
     productionIf,
     "github.repository == 'gymtracksaas/gymsas' && github.event_name == 'push' && github.ref == 'refs/heads/main' && vars.PRODUCTION_ENABLED == 'true' && github.actor != 'dependabot[bot]'",
@@ -28,7 +28,7 @@ test('production job stays behind validation-gate and matches the GitHub-only gu
 
 test('workflow triggers do not run production from pull_request, schedule, or workflow_dispatch', () => {
   const triggers = workflow.on ?? workflow.true;
-  assert.deepEqual(Object.keys(triggers).sort(), ['pull_request', 'push', 'workflow_dispatch']);
+  assert.deepEqual(Object.keys(triggers).sort(), ['pull_request', 'push']);
   assert.equal(productionJobWouldRun({ eventName: 'pull_request', ref: 'refs/pull/1/merge' }), false);
   assert.equal(productionJobWouldRun({ eventName: 'schedule', ref: 'refs/heads/main' }), false);
   assert.equal(productionJobWouldRun({ eventName: 'workflow_dispatch', ref: 'refs/heads/main' }), false);

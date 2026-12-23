@@ -30,7 +30,7 @@ Optional on-demand external skills (never required or committed to git; never ov
 
 ## CI validation and runner rules
 
-- GitHub Actions runs automatically on pull requests and pushes to develop and main. Verify validation-gate and the separate merged commit run. See [CI](docs/ci-cd.md).
+- GitHub Actions runs automatically on pull requests and pushes to develop and main. Verify validation-gate on develop, release-gate on main, and the separate merged commit run. See [CI](docs/ci-cd.md).
 
 ## Observability (Grafana, Sentry, and Supabase)
 

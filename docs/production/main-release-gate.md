@@ -2,7 +2,7 @@
 
 Use the [production rollout runbook](rollout.md) for execution and the
 [standing authorization](../../AGENTS.md#standing-authorization) for approval.
-Require validation-gate and review on main. Keep production disabled until all release prerequisites are verified.
+Require [release-gate](../ci-cd.md#required-checks) and review on main. Keep production disabled until all release prerequisites are verified.
 
 ## 1. Preconditions
 
@@ -15,8 +15,8 @@ Require validation-gate and review on main. Keep production disabled until all r
 ## 2. Exact PR CI
 
 Run the [full GitHub Actions validation profile](../ci-cd.md#full-github-validation)
-on the `develop` to `main` pull request. Runs on `develop` skip the browser tests, so
-they cannot certify a release. Verify the first attempt, exact
+on the `develop` to `main` pull request. Runs on `develop` skip the browser tests and the previous-app
+check, so they cannot certify a release. Verify the first attempt, exact
 source SHA, unskipped jobs and browser receipts. Record the run URL and merge commit. A preview or earlier revision cannot certify the candidate.
 
 ## 3. Merged-main CI
