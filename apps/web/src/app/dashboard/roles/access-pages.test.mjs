@@ -32,7 +32,7 @@ const role = {
 };
 const staff = {
   id: id(30), organizationId: organization.id, authUserId: id(31), displayName: "Salma", contactEmail: "salma@example.test",
-  customRoleId: role.id, customRoleName: role.name, role: null, status: "active", revokedAt: null, siteIds: [id(2)],
+  customRoleId: role.id, customRoleName: role.name, role: null, status: "active", revokedAt: null, siteIds: [id(2)], assignmentRevision: 1,
   createdAt: "2026-10-12T12:00:00.000Z",
 };
 
