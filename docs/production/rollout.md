@@ -20,7 +20,7 @@ Once authorized for a manual release, the rollout agent acts as an authorized te
 
 | Gate | Rule |
 |---|---|
-| Exact candidate & CI | **Hard gate.** The `develop` → `main` pull request must pass unskipped full GitHub Actions validation for the exact `develop` source SHA, including `browser-tests`, on standard GitHub-hosted `ubuntu-24.04` runners (`validation-gate`). Exact merged `main` SHA must pass the push `GymTrack CI` workflow through `validation-gate`. |
+| Exact candidate & CI | **Hard gate.** The `develop` → `main` pull request must pass unskipped full GitHub Actions validation for the exact `develop` source SHA, including `browser-tests`, on standard GitHub-hosted `ubuntu-24.04` runners (`release-gate`). Exact merged `main` SHA must pass the push `GymTrack release` workflow through `release-gate`. |
 | Immutable `prod-v*` tag | **Hard gate.** Protected tag on the exact merged `main` SHA after `main` CI passes. Never move or reuse a tag. |
 | Vercel auto-assign OFF | **Hard gate before merge.** Verify automatic production domain assignment is OFF on both web and API Vercel projects before merging `develop` → `main`. |
 | Target, creator & checksums | **Hard gate.** Verified PROD Supabase target, creator contract, live baseline match, and registered SQL checksums before any DB write. |
@@ -47,14 +47,14 @@ Before mutating Git, SQL, or Vercel, observe and record the live state:
 
 ## 3. Phase 1 — Pre-merge gate and merge (`develop` → `main`)
 
-1. Open or update the `develop` → `main` release PR and verify that unskipped full GitHub Actions validation succeeded on it for the exact `develop` source SHA (`validation-gate`), including `browser-tests`, confirming attempt 1. Only the `production` job may be skipped.
+1. Open or update the `develop` → `main` release PR and verify that unskipped full GitHub Actions validation succeeded on it for the exact `develop` source SHA (`release-gate`), including `browser-tests`, confirming attempt 1. Only the `production` job may be skipped.
 2. Confirm Vercel auto-assign is OFF on both web and API projects and no competing deploy hook or branch trigger will auto-publish `main`.
 3. Record in the release PR the source SHA, config SHA (pending [Phase 5 config-repo migration](../../AGENTS.md) on `trackgym101/-gymsas-config`), and pending SQL list, and merge into `main`.
 4. Confirm both production domains still serve their recorded baseline deployment IDs after the merge.
 
 ## 4. Phase 2 — Post-merge `main` CI and protected tag
 
-1. Verify the completed GitHub Actions `validation-gate` and its required jobs for the **exact merged `main` SHA** using the [main release gate](main-release-gate.md#3-merged-main-ci). The automated workflow continues into tagging and rollout after this gate. Steps 2 and 3 apply to authorized manual operation.
+1. Verify the completed GitHub Actions `release-gate` and its required jobs for the **exact merged `main` SHA** using the [main release gate](main-release-gate.md#3-merged-main-ci). The automated workflow continues into tagging and rollout after this gate. Steps 2 and 3 apply to authorized manual operation.
 2. Confirm the `prod-v*` protected tag rule is active on GitHub and triggers no CI or Vercel deployment.
 3. Verify any tag already created by GitHub Actions points to the exact merged `main` SHA. If no tag was created for this release, create and push the next immutable annotated tag (`prod-vX.Y.Z`) on that SHA.
 

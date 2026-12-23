@@ -13,7 +13,7 @@ Stop before step 1 if any row is false. Record the evidence, not just the assert
 | Gate | Evidence |
 |---|---|
 | DEV accepted and release record open | Issue/MR record naming the release owner, reviewed `main` SHA, protected tag, config revision and previous published tuple |
-| Protected validation of the exact merged SHA | Full unskipped GitHub Actions validation (`validation-gate`), attempt 1, and exact `main` SHA per [Git/CI shipping](../ci-cd.md) |
+| Protected validation of the exact merged SHA | Full unskipped GitHub Actions validation (`release-gate`), attempt 1, and exact `main` SHA per [Git/CI shipping](../ci-cd.md) |
 | Independent review or owner sign-off | Reviewer and reviewed SHA per [REVIEW.md](../../REVIEW.md), or the owner's explicit rollout authorization in the conversation when working solo |
 | Target identity verified | PROD entry in [environment registry](../environments.json) matches the active config repository and the live project |
 | Creator contract verified | Authorized read-only identity, role attributes, PostgreSQL major version and grantor observed and recorded in `scripts/db/prod-creator.json` |

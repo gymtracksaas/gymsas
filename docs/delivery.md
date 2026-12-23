@@ -50,7 +50,7 @@ config. Browser `NEXT_PUBLIC_*` variables are public.
    authorized exception ([ci-cd.md](ci-cd.md#record-review-or-an-owner-exception)).
    Record the actual merge SHA and applied-SQL mapping.
 5. **Post-merge & handoff:** Verify `validation-gate` on the merged `develop`
-   SHA (or `main`, where `browser-tests` must run too). Hand the owner
+   SHA, or `release-gate` on `main`. Hand the owner
    the exact app/config/SQL tuple, CI links, receipt, and compatibility notes
    for hosted verification. After the DEV deployment, run the
    [clock data checks](production/rollout.md#clock-data-checks) with the DEV

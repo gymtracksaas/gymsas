@@ -29,7 +29,7 @@
     "checks:changed": "node scripts/dev/checks-changed.mjs",
     "doctor": "node scripts/dev/doctor.mjs",
     "sonar:pr": "node scripts/ci/sonar-pr-status.mjs",
-    "ci:status": "gh run list --repo gymtracksaas/gymsas --workflow ci.yml",
+    "ci:status": "gh run list --repo gymtracksaas/gymsas",
     "ci:logs": "gh run view --repo gymtracksaas/gymsas --log-failed",
     "ci:evidence": "gh run view --repo gymtracksaas/gymsas",
     "ci:run": "gh workflow run ci.yml --repo gymtracksaas/gymsas --ref develop",
