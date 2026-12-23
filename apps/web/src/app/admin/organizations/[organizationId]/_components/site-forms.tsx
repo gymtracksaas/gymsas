@@ -5,7 +5,7 @@ import { useActionState } from "react";
 import { Button } from "@/components/ui/button";
 import { createSiteAction, updateSiteAction } from "../../../actions";
 import { initialAdminActionState } from "../../../action-state";
-import { ActionError, buttonClass, ghostButtonClass, inputClass, labelClass } from "./form-controls";
+import { ActionError, buttonClass, ghostButtonClass, inputClass, labelClass, submitKeepingEntries, TimezoneField } from "./form-controls";
 
 export function CreateSiteForm({
   organizationId,
@@ -19,6 +19,7 @@ export function CreateSiteForm({
   return (
     <form
       action={action}
+      onSubmit={submitKeepingEntries(action)}
       className="grid gap-3 rounded-xl border border-border bg-card p-4 sm:grid-cols-[minmax(0,1fr)_minmax(0,1fr)_auto] sm:items-end"
     >
       <ActionError message={state.error} />
@@ -26,18 +27,12 @@ export function CreateSiteForm({
         Site name
         <input className={inputClass} name="name" required maxLength={150} />
       </label>
-      <label className={labelClass}>
+      <TimezoneField state={state} placeholder={defaultTimezone}>
         Timezone{" "}
         <span className="font-normal text-muted-foreground">
           (blank uses {defaultTimezone})
         </span>
-        <input
-          className={inputClass}
-          name="timezone"
-          maxLength={50}
-          placeholder={defaultTimezone}
-        />
-      </label>
+      </TimezoneField>
       <Button variant="unstyled" className={buttonClass} type="submit" disabled={pending}>
         {pending ? "Adding…" : "Add site"}
       </Button>
@@ -52,11 +47,12 @@ export function UpdateSiteForm({
   organizationId: string;
   site: { readonly id: string; readonly name: string; readonly timezone: string };
 }) {
-  const update = updateSiteAction.bind(null, organizationId, site.id);
+  const update = updateSiteAction.bind(null, organizationId, site.id, site.timezone);
   const [state, action, pending] = useActionState(update, initialAdminActionState);
   return (
     <form
       action={action}
+      onSubmit={submitKeepingEntries(action)}
       className="grid flex-1 gap-3 sm:grid-cols-[minmax(0,1fr)_minmax(0,1fr)_auto] sm:items-end"
     >
       <ActionError message={state.error} />
@@ -70,16 +66,9 @@ export function UpdateSiteForm({
           defaultValue={site.name}
         />
       </label>
-      <label className={labelClass}>
+      <TimezoneField state={state} required defaultValue={site.timezone}>
         Timezone
-        <input
-          className={inputClass}
-          name="timezone"
-          required
-          maxLength={50}
-          defaultValue={site.timezone}
-        />
-      </label>
+      </TimezoneField>
       <Button variant="unstyled" className={ghostButtonClass} type="submit" disabled={pending}>
         {pending ? "Saving…" : "Save"}
       </Button>

@@ -5,7 +5,7 @@ import { useActionState } from "react";
 import { Button } from "@/components/ui/button";
 import { setOrganizationLifecycleAction, updateOrganizationAction } from "../../../actions";
 import { initialAdminActionState } from "../../../action-state";
-import { ActionError, buttonClass, ConfirmationPrompt, dangerButtonClass, inputClass, labelClass, useDestructiveConfirmation } from "./form-controls";
+import { ActionError, buttonClass, ConfirmationPrompt, dangerButtonClass, inputClass, labelClass, submitKeepingEntries, TimezoneField, useDestructiveConfirmation } from "./form-controls";
 
 export function UpdateOrganizationForm({
   organization,
@@ -20,10 +20,10 @@ export function UpdateOrganizationForm({
     readonly timezone: string;
   };
 }) {
-  const update = updateOrganizationAction.bind(null, organization.id);
+  const update = updateOrganizationAction.bind(null, organization.id, organization.timezone);
   const [state, action, pending] = useActionState(update, initialAdminActionState);
   return (
-    <form action={action} className="space-y-4">
+    <form action={action} onSubmit={submitKeepingEntries(action)} className="space-y-4">
       <ActionError message={state.error} />
       <label className={labelClass}>
         Organization name
@@ -35,7 +35,7 @@ export function UpdateOrganizationForm({
           defaultValue={organization.name}
         />
       </label>
-      <div className="grid gap-4 sm:grid-cols-2">
+      <div className="grid gap-4 sm:grid-cols-2 sm:items-end">
         <label className={labelClass}>
           Contact phone{" "}
           <span className="font-normal text-muted-foreground">(clear to remove)</span>
@@ -69,16 +69,9 @@ export function UpdateOrganizationForm({
             defaultValue={organization.currency}
           />
         </label>
-        <label className={labelClass}>
+        <TimezoneField state={state} required defaultValue={organization.timezone}>
           Timezone
-          <input
-            className={inputClass}
-            name="timezone"
-            required
-            maxLength={50}
-            defaultValue={organization.timezone}
-          />
-        </label>
+        </TimezoneField>
       </div>
       <Button variant="unstyled" className={buttonClass} type="submit" disabled={pending}>
         {pending ? "Saving…" : "Save organization details"}

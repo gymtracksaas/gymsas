@@ -3,6 +3,7 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { createRequire } from "node:module";
 import * as admin from "./admin.ts";
+import * as createFields from "../../app/admin/organizations/_components/create-organization-fields.ts";
 
 import {
   WORKSPACE_SECTIONS,
@@ -612,6 +613,88 @@ test("the site forms use shrinkable tracks, so they stay usable on mobile", () =
   );
   // Text that can be long must be allowed to wrap rather than widen the card.
   assert.match(code("page.tsx"), /break-all font-medium/);
+});
+
+function loadAdminModule(path, modules) {
+  const require = createRequire(new URL("../../../package.json", import.meta.url));
+  const ts = require("typescript");
+  const source = ts.transpileModule(readFileSync(new URL(path, DETAIL_DIR), "utf8"), {
+    compilerOptions: { module: ts.ModuleKind.CommonJS, jsx: ts.JsxEmit.ReactJSX, target: ts.ScriptTarget.ES2022 },
+  }).outputText;
+  const exports = {};
+  new Function("require", "exports", source)((name) => {
+    if (name === "react" || name === "react/jsx-runtime") return require(name);
+    if (Object.hasOwn(modules, name)) return modules[name];
+    throw new Error(`Unexpected dependency: ${name}`);
+  }, exports);
+  return exports;
+}
+
+test("administrator saves send a zone only when it changed and report a refusal on its field", async () => {
+  const sent = [];
+  let failure = null;
+  const save = async (...args) => {
+    sent.push(args.at(-1));
+    if (failure) throw failure;
+  };
+  const actions = loadAdminModule("../../actions.ts", {
+    "next/cache": { revalidatePath: () => {} },
+    "next/navigation": { redirect: (path) => { throw new Error(`redirect:${path}`); } },
+    "@/lib/api/admin": { ...admin, updateAdminOrganization: save, updateAdminSite: save, createAdminSite: save },
+    "./organizations/_components/organization-directory.ts": { organizationDetailHref: (id) => `/admin/organizations/${id}` },
+    "./organizations/_components/create-organization-fields.ts": createFields,
+  });
+  const form = (timezone) => {
+    const data = new FormData();
+    data.set("name", "North");
+    data.set("timezone", timezone);
+    return data;
+  };
+  const state = { error: null };
+  const onField = { error: null, timezoneError: createFields.TIMEZONE_ERROR_MESSAGE };
+  const editSite = (current, next) => actions.updateSiteAction("org", "site", current, state, form(next));
+  const editOrganization = (current, next) => actions.updateOrganizationAction("org", current, state, form(next));
+  const addSite = (next) => actions.createSiteAction("org", state, form(next));
+
+  await assert.rejects(editSite("+01:00", "+01:00"), /redirect:/);
+  await assert.rejects(editOrganization("Africa/casablanca", "Africa/casablanca"), /redirect:/);
+  await assert.rejects(editSite("+01:00", "Africa/Casablanca"), /redirect:/);
+  await assert.rejects(addSite(""), /redirect:/);
+  assert.deepEqual(sent.map((body) => body.timezone), [undefined, undefined, "Africa/Casablanca", undefined]);
+
+  sent.length = 0;
+  assert.deepEqual(await editSite("Africa/Casablanca", "+01:00"), onField);
+  assert.deepEqual(await editOrganization("Africa/Casablanca", "  "), onField);
+  assert.deepEqual(await addSite("+0100"), onField);
+  assert.equal(sent.length, 0, "a zone refused by the form never reaches the API");
+
+  failure = new admin.AdminApiError("refused", 400, createFields.TIMEZONE_ERROR_CODE);
+  assert.deepEqual(await editSite("Africa/Casablanca", "Africa/casablanca"), onField);
+  assert.deepEqual(await editOrganization("Africa/Casablanca", "Africa/casablanca"), onField);
+  assert.deepEqual(await addSite(""), onField);
+
+  failure = new admin.AdminApiError("refused", 400);
+  assert.deepEqual(await addSite("Europe/Paris"), { error: admin.adminApiErrorMessage(failure) });
+});
+
+test("a refused zone is linked to its field and marks it invalid", () => {
+  const require = createRequire(new URL("../../../package.json", import.meta.url));
+  const React = require("react");
+  const { renderToStaticMarkup } = require("react-dom/server");
+  const { TimezoneField } = loadAdminModule("_components/form-controls.tsx", {
+    "@/components/ui/button": { Button: "button" },
+  });
+  const render = (state) => renderToStaticMarkup(
+    React.createElement(TimezoneField, { state, defaultValue: "+01:00" }, "Timezone"),
+  );
+
+  const refused = render({ error: null, timezoneError: createFields.TIMEZONE_ERROR_MESSAGE });
+  const [, errorId] = refused.match(/aria-describedby="([^"]+)"/);
+  const [, inputId] = refused.match(/<input[^>]* id="([^"]+)"/);
+  assert.ok(refused.includes(`id="${errorId}">${createFields.TIMEZONE_ERROR_MESSAGE}</p>`));
+  assert.ok(refused.includes(`for="${inputId}"`));
+  assert.match(refused, /aria-invalid="true"/);
+  assert.doesNotMatch(render({ error: null }), /aria-invalid|aria-describedby|<p/);
 });
 
 test("the page never rebuilds transport, auth or header logic", () => {
