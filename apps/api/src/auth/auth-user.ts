@@ -10,6 +10,7 @@ export type AuthenticatedUser = {
   issuedAt?: number;
   /** Provider-signed credential generation used to reject superseded credentials. */
   credentialGeneration?: number;
+  withoutPasswordSignIn?: true;
 };
 
 export type AuthUser = AuthenticatedUser;

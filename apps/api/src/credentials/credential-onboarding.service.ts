@@ -1,6 +1,7 @@
 import {
   BadRequestException,
   ConflictException,
+  ForbiddenException,
   Injectable,
   ServiceUnavailableException,
 } from '@nestjs/common';
@@ -81,6 +82,16 @@ function passwordChangeBody(body: unknown): { newPassword: string } {
     });
   }
   return { newPassword: record['newPassword'] };
+}
+
+function requirePasswordSignIn(user: AuthenticatedUser): void {
+  if (user.withoutPasswordSignIn) {
+    throw new ForbiddenException({
+      statusCode: 403,
+      code: 'PASSWORD_SIGN_IN_REQUIRED',
+      message: 'Sign in with your temporary password to continue',
+    });
+  }
 }
 
 function conflict(code: string, message: string): ConflictException {
@@ -181,6 +192,7 @@ export class CredentialOnboardingService {
     accessToken: string | null,
     body: unknown,
   ): Promise<PasswordChangeView> {
+    requirePasswordSignIn(user);
     const { newPassword } = passwordChangeBody(body);
     if (accessToken === null) {
       throw new ServiceUnavailableException({
@@ -275,6 +287,7 @@ export class CredentialOnboardingService {
 
   /** Reconcile this identity's existing password mutation without any Auth write. */
   async resumePasswordChange(user: AuthenticatedUser): Promise<PasswordChangeView> {
+    requirePasswordSignIn(user);
     const gate = await this.database.withIdentity(user.id, (tx) => this.gates.read(tx, user.id));
     this.assertResumable(user, gate);
     const operationId = this.operationAnchor(gate);

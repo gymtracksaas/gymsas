@@ -20,6 +20,7 @@ export const routeTemplates = [
   "/dashboard/roles/[roleId]", "/dashboard/sites", "/dashboard/staff", "/dashboard/staff/[staffMembershipId]",
   "/invite", "/invite/accept", "/invite/account", "/invite/account/eligibility", "/invite/resolve", "/login", "/logout",
   "/no-access", "/no-sites", "/onboarding/first-site", "/select-organization", "/signup", "/start",
+  "/forgot-password", "/forgot-password/submit", "/reset-password", "/reset-password/submit",
 ] as const;
 
 const knownRouteNames = new Set<string>([...routeTemplates, "unknown_route", "external_request"]);

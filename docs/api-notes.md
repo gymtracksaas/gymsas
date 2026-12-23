@@ -221,6 +221,63 @@ Owner-only routes (`Cache-Control: private, no-store`):
 
 The Caisse stream sends `application/x-ndjson` with `private, no-store, no-transform`. The credential, Owner, and site checks run before the first frame in the same scoped read transaction. The stream ignores the legacy `X-Gymtrack-Workspace: selected` projection header; the workspace frame is already included. The web renders authorized filters from the first frame and checks the second frame before displaying rows. It does not retry on the legacy endpoint or fetch a second workspace. Deploy the stream-capable API before its web consumer; reverse that order on rollback.
 
+## Password recovery by email
+
+Owners, staff and Platform Admins recover a password through two public routes
+([contract](password-recovery-api.yaml)). The web screens are `/forgot-password`
+and `/reset-password`; each posts to its own `…/submit` relay, so the browser
+never calls the API or the provider and never receives a session.
+
+`POST /password-recovery` answers `202` for every address before it looks the
+account up. The work after the answer runs under `waitUntil` and is not retried:
+
+| Account | Email |
+| --- | --- |
+| Active | Reset link |
+| Temporary password pending or expired | Notice to ask the gym owner or Gymtrack for a new one, without a link |
+| Access revoked everywhere, disabled at the provider, unknown or without Gymtrack access | None |
+
+The link is `<origin of MAIL_LOGIN_URL>/reset-password#<secret>`; the request's
+host is never used. The secret is in the URL fragment, the page removes it from
+the address bar, and opening the page calls nothing. The provider keeps only the
+newest link for an account and accepts it once.
+
+`POST /password-recovery/complete` checks the password rule, spends the secret,
+checks the account again, sets the password at the provider, moves the stored
+session cut-off of a completed first sign-in and then ends all provider
+sessions. The recovery session stays inside the API.
+
+- A refused or unchanged password after the secret was spent says that a new
+  link is needed. An unconfirmed provider write or cut-off write answers
+  `OUTCOME_UNKNOWN`, never success.
+- Moving the cut-off is the only change a completed credential gate accepts from
+  its own account: a later `invalid_before`, with every other column unchanged,
+  inside a transaction that sets `gymtrack.credential_recovery_self`. Access
+  tokens issued before it are refused on their next request.
+- An account without a stored cut-off (no credential gate) keeps an already
+  issued access token until it expires, at most one hour. Its refresh tokens stop
+  at once.
+- A password reset done directly at the provider does not move the cut-off.
+  Both first-password-change routes refuse a session that was not signed in with
+  a password (`403 PASSWORD_SIGN_IN_REQUIRED`).
+
+Limits per email, per network address and in total are shared by all API
+instances through `private.demo_request_rate_limits` under `password-recovery:`
+buckets. Reaching the total limit logs and reports `TOTAL_LIMIT_REACHED`.
+Delivery problems are reported as `LINK_NOT_ISSUED`, `MAIL_REJECTED`,
+`MAIL_UNKNOWN`, `MAIL_UNAVAILABLE` or `DELIVERY_FAILED`, and completion problems
+as `CUTOFF_NOT_MOVED` or `SESSIONS_NOT_ENDED`, all under the error category
+`password_recovery`.
+
+The API needs `SUPABASE_URL`, `SUPABASE_SECRET_KEY`, `RESEND_API_KEY`,
+`MAIL_FROM` and `MAIL_LOGIN_URL`; without them recovery answers `503`. The
+per-address limit sees the visitor only when `DEMO_REQUEST_RELAY_SECRET` matches
+in the API and web deployments; otherwise all visitors share the web server's
+address. `DEMO_REQUEST_TRUSTED_PROXY_HOPS` applies as it does to demo requests.
+Apply the migration, then deploy the API, then the web; reverse the order on
+rollback. An API without the migration answers `OUTCOME_UNKNOWN` when it cannot
+move a cut-off.
+
 ## Staff workspace context and credential recovery
 
 - **`GET /v1/me/context`** separates workspace membership, operational sites
