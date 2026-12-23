@@ -130,6 +130,16 @@ test("refused and uncertain creations show no popup and keep the entry", async (
     await expect(page.getByLabel("Email", { exact: true })).toHaveValue("sara.demo@example.test");
     await expect(page.getByLabel("Custom role")).toHaveValue("00000000-0000-4000-8000-000000000202");
     await expect(page.getByRole("checkbox", { name: "North site", exact: true })).toBeChecked();
+    const result = page.getByRole("alert");
+    await expect(result, mode + ": focus moves to the result instead of body").toBeFocused();
+    assert.notEqual(await page.evaluate(() => document.activeElement === document.body), true, mode + ": focus is not left on body");
+
+    await page.getByLabel("Name", { exact: true }).click();
+    await page.getByRole("button", { name: mode === "uncertain" ? "Retry reconciliation safely" : "Create staff account" }).click();
+    await expect(page.getByRole("button", { name: mode === "uncertain" ? "Retry reconciliation safely" : "Create staff account" })).toBeEnabled();
+    await expect(result, mode + ": focus moves to the result again after a second refusal").toBeFocused();
+    assert.notEqual(await page.evaluate(() => document.activeElement === document.body), true, mode + ": focus is not left on body after a second refusal");
+    assert.deepEqual(await screen.calls(), ["POST /staff", "POST /staff"]);
     await screen.close();
   }
 });
@@ -200,6 +210,20 @@ test("removing the last site warns, and an unchanged selection cannot be confirm
   await openReview(page, { role: "00000000-0000-4000-8000-000000000201", north: true, south: false });
   await expect(dialog.getByText("Nothing to change.")).toBeVisible();
   await expect(dialog.getByRole("button", { name: "Confirm change" })).toHaveCount(0);
+  await screen.close();
+});
+
+test("a refused preview moves focus to the page error instead of body", async () => {
+  const screen = await mount("?view=assign&mode=preview-refused");
+  const { page } = screen;
+  assert.equal(await page.evaluate(() => document.activeElement === document.body), true, "nothing is focused on first render");
+  await openReview(page);
+  const error = page.getByRole("alert");
+  await expect(error).toContainText("temporarily unavailable");
+  await expect(page.getByRole("dialog")).toHaveCount(0);
+  await expect(error, "focus moves to the refused preview error instead of body").toBeFocused();
+  assert.notEqual(await page.evaluate(() => document.activeElement === document.body), true, "focus is not left on body");
+  assert.deepEqual(screen.errors, []);
   await screen.close();
 });
 

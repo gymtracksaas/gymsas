@@ -51,7 +51,6 @@ export function AssignStaffForm({
   const [unknown, setUnknown] = useState(false);
   const [pending, startTransition] = useTransition();
   const previewButton = useRef<HTMLButtonElement>(null);
-  const resultRef = useRef<HTMLDivElement>(null);
   const appliedHeading = useRef<HTMLHeadingElement>(null);
   const [applying, setApplying] = useState(false);
 
@@ -183,9 +182,7 @@ export function AssignStaffForm({
         </Button>
       </div>
       {result ? (
-        <div ref={resultRef}>
-          <StaffResultMessage message={result.message} title={result.title} tone={result.tone} />
-        </div>
+        <StaffResultMessage focusOnMount={result.tone !== "success"} message={result.message} title={result.title} tone={result.tone} />
       ) : null}
 
       <Dialog

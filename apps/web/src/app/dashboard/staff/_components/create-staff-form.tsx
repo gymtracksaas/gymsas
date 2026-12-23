@@ -90,6 +90,12 @@ export function CreateStaffForm({
   const [selectedSites, setSelectedSites] = useState<string[]>([]);
   const [popup, setPopup] = useState<CreatedStaffSummary | null>(null);
   const handledResult = useRef<CreateStaffState | null>(null);
+  const [seenResult, setSeenResult] = useState(state);
+  const [resultCount, setResultCount] = useState(0);
+  if (seenResult !== state) {
+    setSeenResult(state);
+    setResultCount(resultCount + 1);
+  }
   const submitted = useRef<{ customRoleId: string; roleName: string; siteNames: string[] } | null>(null);
   const nameRef = useRef<HTMLInputElement>(null);
   const roles = roleOptions.status === "ready" ? roleOptions.page.items : [];
@@ -238,6 +244,8 @@ export function CreateStaffForm({
       {state.message ? (
         <StaffResultMessage
           className="sm:col-span-2"
+          focusOnMount
+          key={resultCount}
           message={state.message}
           tone={state.outcomeUnknown ? "warning" : "error"}
         />
