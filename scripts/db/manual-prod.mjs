@@ -173,7 +173,7 @@ function readProdManifest() {
   return JSON.parse(readFileSync(new URL('../../supabase/migrations/manifest.json', import.meta.url), 'utf8'));
 }
 
-function defaultPlanSql({ url, ca, hostname }) {
+export function connectWithCa({ url, ca, hostname = new URL(url).hostname }) {
   const require = createRequire(new URL('../../apps/api/package.json', import.meta.url));
   return (require('postgres').default ?? require('postgres'))(url, {
     ssl: {
@@ -229,7 +229,7 @@ export async function runProductionPlan(args, {
   creatorContract = migrationCreatorContracts.prod,
   readCandidate = readCandidateState,
   verifyRefs = verifyReleaseRefs,
-  openSql = defaultPlanSql,
+  openSql = connectWithCa,
   readManifest = readProdManifest,
 } = {}) {
   if (env.CI || env.CIRCLECI || env.GITLAB_CI) {
@@ -289,7 +289,7 @@ export async function runCiProductionMigration(args, {
   readCandidate = readCandidateState,
   verifyRefs = null,
   fetchImpl = fetch,
-  openSql = defaultPlanSql,
+  openSql = connectWithCa,
   readManifest = readProdManifest,
   readSql,
   reviews,

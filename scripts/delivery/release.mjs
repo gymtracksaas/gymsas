@@ -4,7 +4,10 @@ import { dirname, join, resolve } from 'node:path';
 import { setTimeout as delay } from 'node:timers/promises';
 import { pathToFileURL } from 'node:url';
 
+import { verifyMigrationTarget } from '../db/assert-target.mjs';
+import { connectWithCa } from '../db/manual-prod.mjs';
 import { redactSecrets } from '../db/redact.mjs';
+import { backUpProduction, githubStore, productionSource } from '../db/release-backup.mjs';
 import {
   computeNextProdTag,
   formatReleaseRecord,
@@ -123,11 +126,34 @@ async function stage(context) {
   return 'Both builds are ready. No domain moved.';
 }
 
-async function migrate(context) {
-  const { env, fetchImpl, state } = context;
-  const caFile = join(context.directory, 'prod-ca.pem');
+async function withCaFile({ env, directory }, use) {
+  const caFile = join(directory, 'prod-ca.pem');
   writeFileSync(caFile, Buffer.from(env.PROD_MIGRATION_CA_PEM_B64, 'base64'), { mode: 0o600 });
   try {
+    return await use(caFile);
+  } finally {
+    rmSync(caFile, { force: true });
+  }
+}
+
+async function backup(context) {
+  const { env, fetchImpl, state } = context;
+  const url = env.PROD_MIGRATION_DATABASE_URL;
+  verifyMigrationTarget('prod', { targetEnv: 'prod', migrationDatabaseUrl: url });
+  state.backup = await withCaFile(context, (caFile) => context.backUp({
+    source: productionSource({ url, caFile, openSql: () => connectWithCa({ url, ca: readFileSync(caFile, 'utf8') }) }),
+    store: githubStore({ repository: env.OPS_REPOSITORY, token: env.OPS_TOKEN, fetchImpl }),
+    recipient: env.BACKUP_PUBLIC_KEY,
+    release: { tag: state.tag, sha: state.sha },
+  }));
+  const { name, tables, restoreSeconds, rehearsed } = state.backup;
+  return `${name}: ${tables} tables restored and compared in ${restoreSeconds} s, ${rehearsed} migrations rehearsed on the copy, stored encrypted.`;
+}
+
+async function migrate(context) {
+  const { env, fetchImpl, state } = context;
+  if (!state.backup?.verified) throw new Error('Refusing migrations without a verified backup.');
+  await withCaFile(context, async (caFile) => {
     state.migrationStarted = true;
     context.save();
     const output = await script(context, 'scripts/db/manual-prod.mjs', ['--ci-apply', '--release', state.tag, '--sha', state.sha, '--json'], {
@@ -135,9 +161,7 @@ async function migrate(context) {
     });
     state.sql = JSON.parse(output.trim().split('\n').at(-1));
     context.save();
-  } finally {
-    rmSync(caFile, { force: true });
-  }
+  });
   await script(context, 'scripts/db/verify-api-runtime.mjs', [`--catalog-version=${state.sql.throughVersion}`], {
     DATABASE_URL: env.PROD_RUNTIME_DATABASE_URL,
   });
@@ -296,10 +320,10 @@ async function report(context) {
   });
 }
 
-const phases = { check, stage, migrate, 'test-staged': testStaged, promote, 'test-live': testLive, publish, restore };
+const phases = { check, stage, backup, migrate, 'test-staged': testStaged, promote, 'test-live': testLive, publish, restore };
 
 export async function runPhase(name, {
-  env = process.env, run = runCommand, fetchImpl = fetch, sleep = delay, log = console.log,
+  env = process.env, run = runCommand, fetchImpl = fetch, sleep = delay, log = console.log, backUp = backUpProduction,
 } = {}) {
   if (name !== 'report' && !Object.hasOwn(phases, name)) {
     throw new Error(`Usage: release.mjs <${[...Object.keys(phases), 'report'].join('|')}>`);
@@ -318,7 +342,7 @@ export async function runPhase(name, {
   const output = (key, value) => {
     if (env.GITHUB_OUTPUT) appendFileSync(env.GITHUB_OUTPUT, `${key}=${value}\n`);
   };
-  const context = { env, run, fetchImpl, sleep, log, state, save, output, directory };
+  const context = { env, run, fetchImpl, sleep, log, backUp, state, save, output, directory };
   if (name === 'report') return report(context);
   const step = { name, status: 'interrupted' };
   state.steps.push(step);

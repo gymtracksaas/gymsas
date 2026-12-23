@@ -136,7 +136,10 @@ Populate these in the GitHub **production** environment (names only — never co
 - `VERCEL_API_PROTECTION_BYPASS_SECRET`
 - `VERCEL_WEB_PROTECTION_BYPASS_SECRET`
 - `OPS_REPOSITORY`: `owner/name` of a **private** repository that receives failure alerts as issues
-- `OPS_TOKEN`: a fine-grained token for that repository only, with read and write access to issues
+  and the encrypted database backups as releases. It needs at least one commit
+- `OPS_TOKEN`: a fine-grained token for that repository only, with read and write access to issues and contents
+- `BACKUP_PUBLIC_KEY`: the `age1...` public key of the owner. The private key never goes to GitHub
+  ([create the key](production/database-release.md#automatic-backup))
 
 The job also receives `GH_TOKEN` from `github.token` and a non-secret `PIPELINE_URL` for the workflow run.
 Its first step stops when a secret is missing. Each later step receives only the secrets it needs.

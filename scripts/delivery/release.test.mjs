@@ -7,10 +7,11 @@ import test from 'node:test';
 import { PRODUCTION_SECRET_NAMES } from './release-guards.mjs';
 import { runPhase } from './release.mjs';
 
+const registry = JSON.parse(readFileSync(new URL('../../docs/environments.json', import.meta.url), 'utf8'));
 const sha = 'a'.repeat(40);
 const oldSha = 'b'.repeat(40);
-const releaseSteps = ['check', 'stage', 'migrate', 'test-staged', 'promote', 'test-live', 'publish'];
-const onlyForNewCode = new Set(['stage', 'migrate', 'test-staged', 'promote']);
+const releaseSteps = ['check', 'stage', 'backup', 'migrate', 'test-staged', 'promote', 'test-live', 'publish'];
+const onlyForNewCode = new Set(['stage', 'backup', 'migrate', 'test-staged', 'promote']);
 const domains = { api: 'api.gymtrack.space', web: 'www.gymtrack.space' };
 const throughVersion = '20261223014539';
 
@@ -32,6 +33,7 @@ function startProduction(t, overrides = {}) {
   const env = {
     ...Object.fromEntries(PRODUCTION_SECRET_NAMES.map((name) => [name, `${name}-value`])),
     VERCEL_API_PROJECT_ID: 'prj_api', VERCEL_WEB_PROJECT_ID: 'prj_web', VERCEL_ORG_ID: 'team_1',
+    PROD_MIGRATION_DATABASE_URL: `postgresql://postgres.jxjdgoleefgdqlfpjsji:migration-password@${registry.prod.poolerHost}:5432/postgres`,
     OPS_REPOSITORY: 'gymtracksaas/ops', GH_TOKEN: 'gh', GITHUB_SHA: sha, PIPELINE_URL: 'https://example.test/run',
   };
   const revisionOf = (app) => world.deployments[world.live[app]].revision;
@@ -136,12 +138,20 @@ function startProduction(t, overrides = {}) {
     return application(url, init);
   };
 
+  const backUp = async ({ release, recipient }) => {
+    world.commands.push('backup');
+    assert.deepEqual(release, { tag: 'prod-v1.8.0', sha });
+    assert.equal(recipient, env.BACKUP_PUBLIC_KEY);
+    if (world.fail.backup) throw new Error('The restored copy differs from production in: app.payments.');
+    return { verified: true, name: 'backup-1', tables: 3, restoreSeconds: 4, rehearsed: world.pending.length, sha256: 'd'.repeat(64) };
+  };
+
   let runs = 0;
   const release = async () => {
     runs += 1;
     const runnerTemp = join(directory, String(runs));
     const lines = [];
-    const options = { env: { ...env, RUNNER_TEMP: runnerTemp }, run, fetchImpl, sleep: async () => {}, log: (line) => lines.push(line) };
+    const options = { env: { ...env, RUNNER_TEMP: runnerTemp }, run, fetchImpl, sleep: async () => {}, log: (line) => lines.push(line), backUp };
     const statePath = join(runnerTemp, 'release-state/release.json');
     let error;
     for (const step of releaseSteps) {
@@ -164,13 +174,13 @@ function startProduction(t, overrides = {}) {
 const previousPair = { api: 'dpl_Api0', web: 'dpl_Web0' };
 const newPair = { api: 'dpl_api_New', web: 'dpl_web_New' };
 
-test('a release builds first, migrates, moves the API then the web, and tags last', async (t) => {
+test('a release builds first, backs up, migrates, moves the API then the web, and tags last', async (t) => {
   const { world, release } = startProduction(t);
   const { error, state, caFileLeft } = await release();
   assert.equal(error, undefined);
   assert.deepEqual(world.commands, [
     'git rev-parse',
-    'vercel deploy prj_api', 'vercel deploy prj_web',
+    'vercel deploy prj_api', 'vercel deploy prj_web', 'backup',
     'node scripts/db/manual-prod.mjs', 'node scripts/db/verify-api-runtime.mjs',
     'vercel promote prj_api', 'vercel promote prj_web',
   ]);
@@ -186,6 +196,7 @@ test('a release builds first, migrates, moves the API then the web, and tags las
 for (const [title, overrides, expected] of [
   ['the API build fails', { fail: { 'build api': true } }, /staged api build is not a ready/],
   ['the web build fails', { fail: { 'vercel deploy prj_web': {} } }, /vercel deploy failed for the web/],
+  ['the backup cannot be verified', { fail: { backup: true } }, /restored copy differs from production/],
   ['main moved', { main: oldSha }, /main moved/],
   ['the live pair is mixed', { deployments: { dpl_Api0: { app: 'api', revision: sha }, dpl_Web0: { app: 'web', revision: oldSha } } }, /different commits/],
 ]) {
@@ -210,7 +221,7 @@ test('a migration failure moves no domain, warns about the ledger and leaks no c
   assert.deepEqual(world.live, previousPair);
   assert.match(world.issues[0].body, /Read the live ledger before any retry/);
   const published = output + error.message + JSON.stringify(world.issues);
-  assert.doesNotMatch(published, /hunter2/);
+  assert.doesNotMatch(published, /hunter2|migration-password/);
   for (const name of PRODUCTION_SECRET_NAMES.filter((secret) => /TOKEN|PASSWORD|SECRET|URL/.test(secret))) {
     assert.ok(!published.includes(env[name]), name);
   }

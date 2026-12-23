@@ -28,7 +28,7 @@ Once authorized for a manual release, the rollout agent acts as an authorized te
 | Staged web → staged API | **Hard gate.** Before promotion, prove the exact staged web deployment talks to the exact staged API deployment. |
 | Live public + authenticated smoke | **Hard gate for completion.** Verify both served deployment IDs, public health/auth boundaries, and one authenticated synthetic member journey after promotion. |
 | Owner review sign-off | **Operating policy.** When working solo, the owner's explicit rollout authorization in the conversation serves as release sign-off; record it in the release record without fabricating a separate human reviewer. |
-| Supabase Free Tier backup policy | **Operating policy.** PROD runs on Supabase Free Tier (no managed PITR). Routine compatible migrations rely on DEV Supabase validation plus isolated PostgreSQL 17 CI (`pnpm test:database`). For destructive, locking, or high-risk SQL, take a local `pg_dump` to a private operator directory before applying. |
+| Supabase Free Tier backup policy | **Operating policy.** PROD runs on Supabase Free Tier (no managed PITR). The automated release takes and proves an [encrypted backup](database-release.md#automatic-backup) before any SQL. A manual rollout takes a local `pg_dump` to a private operator directory before destructive, locking, or high-risk SQL. |
 | Public custom domains | **Operating policy.** `www.gymtrack.space` and `api.gymtrack.space` are intentionally public. Staged candidate URLs stay protected; production custom domains are verified for public `200` on `/` and `/health*` plus application auth enforcement (`401` / `307`). |
 
 ### Automated release
@@ -39,6 +39,7 @@ The `production` job of the [release workflow](../../.github/workflows/release.y
 |---|---|---|
 | `check` | Every secret exists, main has not moved, auto-assign is OFF, the live web and API come from one commit | Nothing changed |
 | `stage` | Builds API and web on Vercel without a domain | Nothing changed |
+| `backup` | [Backs up the database](database-release.md#automatic-backup), restores the copy, compares it and runs the waiting migrations on it | Nothing changed |
 | `migrate` | Applies [reviewed SQL](database-release.md#review-risky-sql), checks the runtime role and clock, then tests the version users still have on the new schema | Users keep the previous version. SQL stays |
 | `test-staged` | Tests both staged builds | Users keep the previous version. SQL stays |
 | `promote` | Moves the API domain, then the web domain | Previous version restored |

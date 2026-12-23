@@ -95,7 +95,7 @@ jobs:
       && vars.PRODUCTION_ENABLED == 'true'
       && github.actor != 'dependabot[bot]'
     runs-on: ubuntu-24.04
-    timeout-minutes: 120
+    timeout-minutes: 140
     environment: production
     concurrency:
       group: gymtrack-production
@@ -115,6 +115,8 @@ jobs:
           corepack enable
           pnpm install --frozen-lockfile --filter api...
           npm install -g vercel@59.17.0
+      - uses: ./.github/actions/postgres
+      - uses: ./.github/actions/age
       - name: Check that the release can start
         id: check
         timeout-minutes: 5
@@ -134,6 +136,7 @@ jobs:
           VERCEL_WEB_PROTECTION_BYPASS_SECRET: ${{ secrets.VERCEL_WEB_PROTECTION_BYPASS_SECRET }}
           OPS_REPOSITORY: ${{ secrets.OPS_REPOSITORY }}
           OPS_TOKEN: ${{ secrets.OPS_TOKEN }}
+          BACKUP_PUBLIC_KEY: ${{ secrets.BACKUP_PUBLIC_KEY }}
         run: node scripts/delivery/release.mjs check
       - name: Build both apps without moving a domain
         if: steps.check.outputs.live != 'true'
@@ -144,6 +147,16 @@ jobs:
           VERCEL_WEB_PROJECT_ID: ${{ secrets.VERCEL_WEB_PROJECT_ID }}
           VERCEL_API_PROJECT_ID: ${{ secrets.VERCEL_API_PROJECT_ID }}
         run: node scripts/delivery/release.mjs stage
+      - name: Back up the database, restore it and rehearse the migrations
+        if: steps.check.outputs.live != 'true'
+        timeout-minutes: 20
+        env:
+          PROD_MIGRATION_CA_PEM_B64: ${{ secrets.PROD_MIGRATION_CA_PEM_B64 }}
+          PROD_MIGRATION_DATABASE_URL: ${{ secrets.PROD_MIGRATION_DATABASE_URL }}
+          OPS_REPOSITORY: ${{ secrets.OPS_REPOSITORY }}
+          OPS_TOKEN: ${{ secrets.OPS_TOKEN }}
+          BACKUP_PUBLIC_KEY: ${{ secrets.BACKUP_PUBLIC_KEY }}
+        run: node scripts/delivery/release.mjs backup
       - name: Apply migrations and check the previous app
         if: steps.check.outputs.live != 'true'
         timeout-minutes: 15

@@ -60,6 +60,29 @@ The disposable suite rehearses a fresh target, and an upgrade from the migration
 
 The automatic production job refuses a pending migration that drops an object, truncates, changes a column type or rewrites rows, unless [reviewed-migrations.json](../../scripts/db/reviewed-migrations.json) names it. An entry records the file's registered checksum, the exact risks it accepts and why they are safe. It covers no other file and no other risk, and there is no setting that skips the check. Read the full SQL, confirm the previous app still works with the result, then add the entry in the pull request that adds the migration.
 
+### Automatic backup
+
+The automated release runs [release-backup.mjs](../../scripts/db/release-backup.mjs) before any SQL. Each part must pass, or no migration runs:
+
+1. Checks that the PROD schema matches its reviewed version, then reads the roles, all schemas and the row counts from one read-only snapshot.
+2. Restores them into a disposable PostgreSQL 17 on the runner and compares every table. Tables in `app` and `private` must also have the same content. Only the hosted `supabase_vault` extension may be missing.
+3. Runs the waiting migrations on that copy through the production executor. No table may lose rows. The schema text is not compared here, because PostgreSQL prints some rules in another form after a restore (`IN` lists and `BETWEEN`).
+4. Encrypts the dump, the roles and the table list with [age](https://github.com/FiloSottile/age), and stores them as a release in the private `OPS_REPOSITORY`.
+5. Downloads the stored file, compares it and decrypts it with a key that exists only during the job.
+
+The copy and the readable files are deleted when the step ends. The backup does not contain passwords of database roles, Vercel settings or files in Supabase Storage. Backups are not deleted automatically: they hold customer data, so remove old ones when they are no longer needed.
+
+**Create the key once**, on the owner's own machine: `age-keygen -o gymtrack-backup.key`. Put the printed `age1...` value in `BACKUP_PUBLIC_KEY`. Keep the file in a password manager and in one other safe place. Without it, no backup can be opened.
+
+**Open a backup:**
+
+```bash
+gh release download "$BACKUP_NAME" --repo "$OPS_REPOSITORY"
+age -d -i gymtrack-backup.key "$BACKUP_NAME.tar.age" | tar -x
+```
+
+This gives `database.dump` for `pg_restore`, `roles.sql` and `contents.json` with the expected rows for each table. Restoring PROD is always a separate owner decision: see [Recover safely](#5-recover-safely). For the reason in step 3, the strict schema check refuses the next migration on a database restored this way. Review those differences first. Never skip the check.
+
 ## 3. Keep credentials separate
 
 | Identity | Scope and rule |
