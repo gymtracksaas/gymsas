@@ -12,6 +12,11 @@ Rolling ledger of recent non-trivial Gymtrack tasks used by the [workflow skill]
 
 ## Entries (newest first)
 
+### 2026-12-23 — Issue #622 (Fixed plan currency & return to plans list after creation)
+- **Lane & model(s):** Fast — Grok Bot
+- **Observed friction:** None
+- **Root cause:** N/A (read-only currency input looked editable and remained in Tab order; default Next.js `redirect` pushed history in a Server Action so Browser Back reopened the finished form).
+- **Guardrail proposal:** None (one-off)
 ### 2026-12-23 — Issue #619 (searchable time zone selection)
 - **Lane & model(s):** `Standard` — Grok Bot, solo.
 - **Friction / mistake observed:** Passing `defaultQuery=""` to `@ui-sdk/react` `Combobox` suppressed `itemToLabel(value)` on initial mount, and `event.stopPropagation()` on `Escape` inside Radix `Dialog` blocked `@ui-sdk/core` from closing the popup.
@@ -120,9 +125,3 @@ Rolling ledger of recent non-trivial Gymtrack tasks used by the [workflow skill]
 - **Friction / mistake observed:** Required 4 rounds of independent review HOLDs (`F-01`–`F-18`); an internal self-review reported `APPROVED` by reading code without running tests; the owner had to manually copy-paste findings and merge prompts between threads on mobile.
 - **Root cause:** Same-model self-review lacked two distinct checklists and real execution proof, and the workflow had no T3-native cross-model review handoff.
 - **Guardrail status:** **Approved & shipped in MR !340 (`#226`)** — added 2-pass self-review, banned read-only verification claims, and added auto-suggested T3 cross-model review threads with `t3_thread_read` verdict pickup.
-
-### 2026-12-17 — MR !331 & MR !332 (`d0a6229c` → `392517e4`, `#190`)
-- **Lane & model(s):** `Delusional Perf` — Antigravity Gemini + Claude Opus
-- **Friction / mistake observed:** Right after MR `!331` merged with green CI, live DEV hit tab-switch page reloads and Supabase Nano (`432 MB` RAM) swap thrashing (`715 MB` swap, 33 s stalls); MR `!332` first CI run also bounced on 3 stale tests not run locally.
-- **Root cause:** Green isolated CI masked live DEV connection/pooling pressure and real browser tab-return behavior, and affected tests were not re-checked before pushing.
-- **Guardrail status:** **Approved & shipped in MR !340 (`#226`)** — codified 4-slot Supavisor pool + no `setInterval` + no `prepare: true` in docs and `check-diff-standards.mjs`, and added mandatory Stage 6 live DEV reality checks.
