@@ -571,9 +571,13 @@ The Caisse stream sends `application/x-ndjson` with `private, no-store, no-trans
   (browser journeys) and on a hosted database by
   [`verify-api-runtime.mjs`](production/rollout.md#clock-data-checks). Sites keep
   the zone name; never replace it with a fixed offset.
-- The web server formats receipt times in the collecting site's zone, so the
-  receipt, its copied text and the Caisse agree even on a device with old time
-  zone data. The browser formats them only when that zone is unavailable.
+- The web server formats receipt times, so the receipt, its copied text and the
+  Caisse agree even on a device with old time zone data. Collect, reverse, renew
+  and register confirmations use the zone of the site their response names. A
+  checkout reload uses the period's site zone, because its linked receipt names
+  no collection site. Every current payment writer records the period's site as
+  the collection site; a writer that differs must add it to that response. The
+  browser formats the time only when the server has no usable zone.
 - Cash receipts get their `id` from the API and are inserted without
   `RETURNING`, which would add the `app.payments` SELECT policies to the
   insert. The response uses the transaction time of the created period, which

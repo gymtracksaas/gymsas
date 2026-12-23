@@ -1399,12 +1399,15 @@ async function netCountsByDay(siteId: string) {
 
 async function seedInstants(siteId: string, instants: string[]) {
   const collector = newId();
+  const paymentIds: string[] = [];
   for (const instant of instants) {
-    await seedPayment({
+    const { paymentId } = await seedPayment({
       organizationId: mechanicsOrg, siteId, collectorAuthUserId: collector,
       amountMinor: 10000n, receivedLocal: instant, timezone: 'UTC',
     });
+    paymentIds.push(paymentId);
   }
+  return paymentIds;
 }
 
 it('runs on PostgreSQL time zone data with the current, earlier and unaffected rules', async () => {
@@ -1438,10 +1441,31 @@ it('counts each Casablanca payment on its own day around midnight in stored tota
   }
 });
 
+it('moves the Dashboard week and month at Casablanca midnight, not an hour earlier', async () => {
+  const [weekSite, monthSite] = [newId(), newId()];
+  await createSite(mechanicsOrg, weekSite);
+  await createSite(mechanicsOrg, monthSite);
+  const [edge] = await admin<{ week: string; weekBefore: string; month: string; monthBefore: string }[]>`
+    SELECT to_char(week, 'YYYY-MM-DD HH24:MI:SS') AS week,
+      to_char(week - interval '30 minutes', 'YYYY-MM-DD HH24:MI:SS') AS "weekBefore",
+      to_char(month, 'YYYY-MM-DD HH24:MI:SS') AS month,
+      to_char(month - interval '30 minutes', 'YYYY-MM-DD HH24:MI:SS') AS "monthBefore"
+    FROM (SELECT date_trunc('week', now() AT TIME ZONE 'UTC') AS week,
+      date_trunc('month', now() AT TIME ZONE 'UTC') AS month) AS starts`;
+  await seedInstants(weekSite, [edge.weekBefore, edge.week]);
+  await seedInstants(monthSite, [edge.monthBefore, edge.month]);
+
+  const summary = await new FinancialReadService(database, RbacRolloutState.disabled())
+    .summary({ id: mechanicsOwner }, mechanicsOrg);
+  const totals = (siteId: string) => summary.sites.find(site => site.siteId === siteId);
+  expect(totals(weekSite)?.week.count).toBe(1);
+  expect(totals(monthSite)?.month.count).toBe(1);
+});
+
 it('keeps historical days and the order of the hour repeated on 20 September 2026', async () => {
   const site = newId();
   await createSite(mechanicsOrg, site);
-  await seedInstants(site, [
+  const seeded = await seedInstants(site, [
     '2018-01-15 23:30:00', '2018-07-15 23:30:00', '2026-02-20 23:30:00', '2026-07-01 23:30:00',
     '2026-09-19 22:59:00', '2026-09-19 23:00:00',
     '2026-09-20 00:30:00', '2026-09-20 01:30:00', '2026-09-20 02:30:00',
@@ -1452,12 +1476,19 @@ it('keeps historical days and the order of the hour repeated on 20 September 202
     ['2026-09-19', '1'], ['2026-09-20', '4'],
   ]);
   const local = await admin`
-    SELECT to_char(received_at AT TIME ZONE ${CASABLANCA}, 'HH24:MI') AS time
+    SELECT id, to_char(received_at AT TIME ZONE ${CASABLANCA}, 'HH24:MI') AS time
     FROM app.payments
     WHERE organization_id = ${mechanicsOrg} AND collected_site_id = ${site}
       AND received_at >= '2026-09-20T00:00:00Z'
     ORDER BY received_at`;
-  expect(local.map(row => row.time)).toEqual(['01:30', '01:30', '02:30']);
+  const repeated = seeded.slice(-3);
+  expect(local.map(row => [row.id, row.time]))
+    .toEqual([[repeated[0], '01:30'], [repeated[1], '01:30'], [repeated[2], '02:30']]);
+  const caisse = new FinancialReadService(database, RbacRolloutState.disabled());
+  const ledger = await caisse.payments({ id: mechanicsOwner }, mechanicsOrg, {
+    limit: 20, offset: 0, siteId: site, receivedFrom: '2026-09-20', receivedTo: '2026-09-20',
+  });
+  expect(ledger.items.slice(0, 3).map(item => item.id)).toEqual(repeated.toReversed());
 });
 
 it('counts a next-day reversal on its own day and gives each site its own day', async () => {
