@@ -16,6 +16,7 @@ import {
 } from './apply-cutover-prefix.mjs';
 import { runProductionMigration } from './manual-prod.mjs';
 import { manifestVersions, readReleasedManifest } from './release-migrations.mjs';
+import { readReadiness } from '../delivery/release-readiness.mjs';
 import { splitMigrationStatements } from './sql-statements.mjs';
 import { registeredMigrationVersions } from './verify-state.mjs';
 
@@ -106,6 +107,12 @@ async function startExpandedCluster({ bootstrapUser = 'postgres', startingPrefix
       rmSync(directory, { recursive: true, force: true });
     },
   };
+}
+
+function openDatabase(cluster, database = 'postgres') {
+  const require = createRequire(new URL('../../apps/api/package.json', import.meta.url));
+  const postgres = require('postgres').default ?? require('postgres');
+  return postgres({ host: '127.0.0.1', port: cluster.port, database, user: 'postgres', max: 1, onnotice: () => {} });
 }
 
 async function installExpandedSchema(sql, startingPrefix) {
@@ -262,6 +269,77 @@ test('the PROD rehearsal upgrades the version on main to this candidate', { skip
     const upgraded = JSON.parse(readFileSync(receipt, 'utf8'));
     assert.equal(upgraded.previousHead, released.at(-1));
     assert.deepEqual(upgraded.installedVersions, pending);
+  } finally { await cluster.stop(); }
+});
+
+test('the readiness check accepts the schema of main with its waiting migrations and refuses a drifted one', { skip }, async () => {
+  const cluster = await startExpandedCluster({ bootstrapUser: 'supabase_admin', fresh: true, bypassRls: true });
+  const versions = registeredMigrationVersions();
+  const head = manifestVersions(readReleasedManifest()).at(-1);
+  const { prod } = JSON.parse(readFileSync('docs/environments.json', 'utf8'));
+  const readRows = async () => {
+    const { rows } = await readReadiness({
+      env: {
+        PROD_MIGRATION_DATABASE_URL: `postgresql://postgres.${prod.projectRef}:fixture@${prod.poolerHost}:5432/postgres`,
+        PROD_MIGRATION_CA_PEM_B64: 'fixture', PROD_RUNTIME_DATABASE_URL: 'fixture',
+      },
+      openSql: () => openDatabase(cluster), creatorContract: 'dev',
+      fetchImpl: async () => new Response('', { status: 503 }), run: async () => ({ code: 0 }),
+    });
+    return rows.filter(({ name }) => /database/i.test(name));
+  };
+  try {
+    await runStaged(cluster, {
+      throughVersion: head, creatorContract: 'dev', receipt: join(cluster.directory, 'receipt.json'),
+      release: { tag: 'prod-v1.0.0', sha: 'a'.repeat(40), from: 'empty', projectRef: 'disposable' },
+    });
+    const ready = await readRows();
+    assert.deepEqual(ready.map(({ passed }) => passed), [true, true], ready[0].detail);
+    assert.match(ready[0].detail, new RegExp(`at ${head}, ${versions.length - versions.indexOf(head) - 1} migrations waiting`));
+    await cluster.sql.unsafe('ALTER TABLE app.organizations DISABLE ROW LEVEL SECURITY');
+    const drifted = await readRows();
+    assert.deepEqual(drifted.map(({ passed }) => passed), [false, false]);
+    assert.match(drifted[0].detail, /does not match the recorded migration history/);
+  } finally { await cluster.stop(); }
+});
+
+test('PostgreSQL itself reprints every listed rule, and a restored newest schema still passes the strict check', { skip }, async () => {
+  const cluster = await startExpandedCluster({ bootstrapUser: 'supabase_admin', fresh: true, bypassRls: true });
+  const versions = registeredMigrationVersions();
+  const oneLine = (text) => text.replace(/\s+/g, ' ').trim();
+  try {
+    await runStaged(cluster, {
+      throughVersion: versions.at(-1), creatorContract: 'dev', receipt: join(cluster.directory, 'receipt.json'),
+      release: { tag: 'prod-v1.0.0', sha: 'a'.repeat(40), from: 'empty', projectRef: 'disposable' },
+    });
+    const rules = JSON.parse(readFileSync('scripts/db/reprinted-rules.json', 'utf8'));
+    for (const [index, { table, kind, reviewed, reprinted }] of rules.entries()) {
+      const name = `reprint_${index}`;
+      if (kind === 'policy') {
+        await cluster.sql.unsafe(`CREATE POLICY ${name} ON ${table} USING (${reviewed})`);
+        const [{ qual }] = await cluster.sql`SELECT qual FROM pg_policies WHERE policyname = ${name}`;
+        assert.equal(oneLine(qual), reprinted);
+        await cluster.sql.unsafe(`DROP POLICY ${name} ON ${table}`);
+      } else {
+        await cluster.sql.unsafe(`ALTER TABLE ${table} ADD CONSTRAINT ${name} ${reviewed}`);
+        const [{ definition }] = await cluster.sql`SELECT pg_get_constraintdef(oid) AS definition FROM pg_constraint WHERE conname = ${name}`;
+        assert.equal(oneLine(definition), reprinted);
+        await cluster.sql.unsafe(`ALTER TABLE ${table} DROP CONSTRAINT ${name}`);
+      }
+    }
+    const admin = ['-h', '127.0.0.1', '-p', String(cluster.port), '-U', 'supabase_admin'];
+    const dump = join(cluster.directory, 'schema.dump');
+    command('createdb', [...admin, '-O', 'postgres', 'restored']);
+    command('pg_dump', [...admin, '--format=custom', `--file=${dump}`, 'postgres']);
+    command('pg_restore', [...admin, '--exit-on-error', '--dbname=restored', dump]);
+    const restored = openDatabase(cluster, 'restored');
+    try {
+      await verifyLivePreconditions({
+        connection: restored, plan: { pending: [] }, appliedHistory: versions, creatorContract: 'dev', environment: 'prod',
+      });
+    } finally {
+      await restored.end();
+    }
   } finally { await cluster.stop(); }
 });
 

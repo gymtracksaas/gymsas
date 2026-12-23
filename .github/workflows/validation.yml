@@ -106,13 +106,6 @@ jobs:
         env:
           DATABASE_PART: ${{ matrix.part }}
         run: pnpm test:database "--part=$DATABASE_PART"
-      - uses: ./.github/actions/age
-        if: matrix.part == 'suites'
-      - name: Back up, restore and upgrade a disposable copy
-        if: matrix.part == 'suites'
-        env:
-          GYMTRACK_BACKUP_TEST_PG_BIN: /usr/lib/postgresql/17/bin
-        run: node --test scripts/db/release-backup.test.mjs
       - name: Generate and verify candidate catalogs
         if: matrix.part == 'suites'
         run: |

@@ -37,7 +37,7 @@ rollout jobs from running. Preserve real status and review evidence.
 
 ## 5. Rollback (GitHub Actions, Vercel, Supabase)
 
-The [automated release](rollout.md#automated-release) restores the previous deployments itself when a step fails after a domain moved. Use this procedure when it reports that the restore failed, or for a problem found later. Neither path reverses applied SQL.
+The [automated release](rollout.md#automated-release) does not move a domain back. When it fails after a domain moved, its summary names both previous builds. Neither path reverses applied SQL.
 
 1. **Stop automated rollout:** Keep repository variable `PRODUCTION_ENABLED` unset or `false` so the GitHub Actions `production` job cannot start while operators investigate. Read the job summary and the live alias/deployment state before retrying.
 2. **Contain Vercel traffic:** Record the deployment IDs serving `www.gymtrack.space` and `api.gymtrack.space`. Promote or instant-rollback each project only to a deployment that previously served production and remains compatible with the **current** PROD schema, config SHA, and credentials. Roll back API and web as a coordinated pair when possible ([vercel-controls](vercel-controls.md)).
