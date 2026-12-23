@@ -12,11 +12,18 @@ Rolling ledger of recent non-trivial Gymtrack tasks used by the [workflow skill]
 
 ## Entries (newest first)
 
+### 2026-12-23 — Issue #619 (searchable time zone selection)
+- **Lane & model(s):** `Standard` — Grok Bot, solo.
+- **Friction / mistake observed:** Passing `defaultQuery=""` to `@ui-sdk/react` `Combobox` suppressed `itemToLabel(value)` on initial mount, and `event.stopPropagation()` on `Escape` inside Radix `Dialog` blocked `@ui-sdk/core` from closing the popup.
+- **Root cause:** Controlled `AsyncCombobox` defaulted `defaultQuery` to `""` instead of `undefined`, and Radix `Dialog` prevented the native Escape event before `@ui-sdk/core` handled it.
+- **Guardrail proposal:** None (one-off). Covered by `apps/web/test-support/time-zone-combobox.browser.test.mjs` across desktop/mobile and light/dark themes.
+
 ### 2026-12-22 — Issue #193 (Infisical DEV settings and agent setup)
 - **Lane & model(s):** Standard — Codex, then Claude Opus.
 - **Friction / mistake observed:** API startup rejected hosted Observe credentials. A new Infisical variable would have stopped every branch that did not list it. The work started from the retired GitLab `develop`, 120 commits behind GitHub.
 - **Root cause:** The local API expects a separate Observe application. The launcher treated the shared store as if it matched one branch. The checkout's `origin` still points to GitLab.
 - **Guardrail status:** Tests require hosted Observe keys to be dropped and local telemetry to have its own pair, and unlisted variables to be skipped by name.
+
 
 ### 2026-12-22 — Issue #633, PR #659 (announcements for all staff)
 - **Lane & model(s):** `Standard` — Claude Opus review and integration, two Claude Sonnet implementation agents at the owner's request.
@@ -24,11 +31,13 @@ Rolling ledger of recent non-trivial Gymtrack tasks used by the [workflow skill]
 - **Root cause:** SQL was applied to DEV before the branch was rebased and before database CI passed.
 - **Guardrail proposal:** None (one-off). `check-history.mjs` and the realtime channel test caught both problems.
 
+
 ### 2026-12-22 — Issues #654 and #655 (fast develop CI)
 - **Lane & model(s):** `Delusional Perf` — Claude Opus, solo.
 - **Friction / mistake observed:** The database step hid failed tests in 3 of 119 runs, and #607 was merged with two of them.
 - **Root cause:** The move from containers to native runners changed the default shell, and `bash -e` without `pipefail` reports only the last command of a pipeline.
 - **Guardrail status:** Shipped with the fix: `ci-config.test.mjs` runs the real step text against a failing command and requires `bash` for every workflow step.
+
 
 ### 2026-12-22 — Local verification (base `8280b61b`)
 - **Lane & model(s)** Standard, Codex solo.
@@ -36,11 +45,13 @@ Rolling ledger of recent non-trivial Gymtrack tasks used by the [workflow skill]
 - **Root cause** Agent instructions and package scripts described overlapping checks.
 - **Guardrail** Smart final plans include standards through web lint once. A regression fixture checks discovery and deferred work.
 
+
 ### 2026-12-22 — Issue #613 (T12–T22)
 - **Lane & model(s):** `Delusional Perf` — Claude Opus, solo.
 - **Friction / mistake observed:** Cheaper read policies made the first ledger page slower at 100,000 members (37 → 425 ms) while every 10,000-member result improved. The VM rebooted during `db:register`; checksums were written, catalogs were not, and the measurement databases in `/tmp` were gone.
 - **Root cause:** A reusable plan guessed the size of a variable `LIMIT`, and the cheaper policies changed its choice of join. Work stayed uncommitted for hours.
 - **Guardrail proposal:** None (one-off). The scale comparison is now written into the [helper rules](architecture.md#design-principles-yagni-kiss-dry). Commit a registered migration as soon as its catalog exists.
+
 
 ### 2026-12-22 — Issue #613 (T0–T10)
 - **Lane & model(s):** `Delusional Perf` — Claude Opus, solo, with a separate reviewer thread.
@@ -48,11 +59,13 @@ Rolling ledger of recent non-trivial Gymtrack tasks used by the [workflow skill]
 - **Root cause:** The exit code of a background job was not read before waiting for its result, and the workload was not tried at a low rate first.
 - **Guardrail proposal:** None (one-off). Wait on a saved PID or a background task and read its exit code; try a DEV workload with one round first.
 
+
 ### 2026-12-21 — PRs #230, #232, #234, #233, #231 (`#227`, `#228`, `#229`)
 - **Lane & model(s):** Standard — Claude Opus lead; one Claude Sonnet 5.6 thread per PR; sequential merges.
 - **Friction / mistake observed:** Branch claims predated postgres.js 4 and Vitest 5; moving Admin checks into the transaction dropped the `platform_admin_denied` telemetry; new `lower()` search indexes cannot serve member search under RLS; #233's CI failed once on a `/proc` read race in `checks-changed.test.mjs`; the lead reported a staff-role regression that `develop`'s error filter disproved.
 - **Root cause:** Old green results were reused after dependency upgrades; behavior carried by guards was not listed before removing them; index use was not checked as the runtime role; the lead read one layer of the error path instead of the whole path.
 - **Guardrail status:** Shipped: Admin route inventory test (#234), auth failure category test (#230), race fix (#233). **Proposed, awaiting owner approval:** make CI fail when regenerated SQL catalogs differ from the committed ones, instead of only printing the diff.
+
 
 ### 2026-12-21 — Dependabot and GitHub security hardening
 - Simple lane, Composer. No application or database calls.
@@ -60,11 +73,13 @@ Rolling ledger of recent non-trivial Gymtrack tasks used by the [workflow skill]
 - Gitleaks history scan: 38 heuristic hits, all classified benign test/fixture/checksum content.
 - Guardrail proposal: None (one-off).
 
+
 ### 2026-12-21 — Retire legacy CI
 - Standard lane, Codex. No additional app calls or queries.
 - Removed external automation and moved the release guard to GitHub.
 - Verified both release ref checks and isolated browser deadlines locally.
 - Keep deployment evidence separate from passing validation.
+
 
 ### 2026-12-21 — GitHub Actions migration (base 41c710d8)
 - Standard lane, Codex. No application request changes.
@@ -72,11 +87,13 @@ Rolling ledger of recent non-trivial Gymtrack tasks used by the [workflow skill]
 - GHCR reported unknown blob. Retrying the failed job published the manifest.
 - Guardrail proposal: None (one-off).
 
+
 ### 2026-12-19 — MR !335 / #214 → #227 (`e980762c`, `20261219090000_dashboard_cash_projection.sql`)
 - **Lane & model(s):** `Delusional Perf` — multi-model
 - **Friction / mistake observed:** 3 bare `current_setting('gymtrack.auth_user_id', true)` calls slipped into the new `dashboard_cash_*` `FOR SELECT` RLS policies even after `20261217140000` fixed InitPlan across older tables.
 - **Root cause:** The RLS InitPlan rule existed only as prose in docs/skills with no automated diff check on new SQL migrations.
 - **Guardrail status:** **Approved & shipped in MR !340 (`#226`)** — added `sqlMigrationGuardViolations` in [check-diff-standards.mjs](../../scripts/dev/check-diff-standards.mjs); opened forward-only follow-up `#227`.
+
 
 ### 2026-12-19 — Branch `perf/214` (`4855686a`, `#214` / `#215`)
 - **Lane & model(s):** `Delusional Perf` — OpenCode multi-subagent (`I1`–`I4`, `R1`–`R4`)
@@ -84,14 +101,17 @@ Rolling ledger of recent non-trivial Gymtrack tasks used by the [workflow skill]
 - **Root cause:** Subagents and heavy browser/DB captures ran without a hard solo default, explicit user quota approval, or a fast 500-row smoke check before full benchmarks.
 - **Guardrail status:** **Approved & shipped in MR !340 (`#226`)** — enforced solo-by-default with user confirmation before spawning threads, no blind local heavy runs, and 500-row benchmark smoke checks.
 
+
 ### 2026-12-18 — MR !333 (`323bc5e8`, `#206` / `#207`–`#222`)
 - **Lane & model(s):** `Standard` / `Delusional Perf` — Claude Opus + Antigravity Gemini + Codex review
 - **Friction / mistake observed:** Required 4 rounds of independent review HOLDs (`F-01`–`F-18`); an internal self-review reported `APPROVED` by reading code without running tests; the owner had to manually copy-paste findings and merge prompts between threads on mobile.
 - **Root cause:** Same-model self-review lacked two distinct checklists and real execution proof, and the workflow had no T3-native cross-model review handoff.
 - **Guardrail status:** **Approved & shipped in MR !340 (`#226`)** — added 2-pass self-review, banned read-only verification claims, and added auto-suggested T3 cross-model review threads with `t3_thread_read` verdict pickup.
 
+
 ### 2026-12-17 — MR !331 & MR !332 (`d0a6229c` → `392517e4`, `#190`)
 - **Lane & model(s):** `Delusional Perf` — Antigravity Gemini + Claude Opus
 - **Friction / mistake observed:** Right after MR `!331` merged with green CI, live DEV hit tab-switch page reloads and Supabase Nano (`432 MB` RAM) swap thrashing (`715 MB` swap, 33 s stalls); MR `!332` first CI run also bounced on 3 stale tests not run locally.
 - **Root cause:** Green isolated CI masked live DEV connection/pooling pressure and real browser tab-return behavior, and affected tests were not re-checked before pushing.
 - **Guardrail status:** **Approved & shipped in MR !340 (`#226`)** — codified 4-slot Supavisor pool + no `setInterval` + no `prepare: true` in docs and `check-diff-standards.mjs`, and added mandatory Stage 6 live DEV reality checks.
+

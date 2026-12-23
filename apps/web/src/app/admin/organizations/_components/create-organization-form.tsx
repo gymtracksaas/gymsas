@@ -1,7 +1,8 @@
 "use client";
 
 import { Button } from "@/components/ui/button";
-import { useActionState, useEffect, useRef } from "react";
+import { TimeZoneCombobox } from "@/components/time-zone-combobox";
+import { useActionState, useEffect, useRef, useState } from "react";
 
 import { createOrganizationAction } from "../_actions/create-organization.ts";
 import {
@@ -17,22 +18,11 @@ import {
   initialCreateOrganizationState,
 } from "./create-organization-form-state.ts";
 
-/**
- * Create-organization form (GYM-32).
- *
- * Client-side shape checks are UX only: Gymtrack's Admin API re-validates every
- * field and owns the rules that matter, including slug uniqueness. The local
- * rules live in `create-organization-fields.ts` so the form and the Server
- * Action agree on them.
- *
- * Nothing here chooses a lifecycle status, because there is no such input: a new
- * organization is always created in `provisioning` by the API.
- */
 const controlClass =
-  "mt-1 w-full rounded-lg border border-border bg-background px-3 py-2 text-foreground placeholder:text-muted-foreground focus:border-primary focus:outline-none";
+  "mt-1 h-11 w-full rounded-lg border border-border bg-background px-3 py-2 text-foreground placeholder:text-muted-foreground focus:border-primary focus:outline-none";
 
 const buttonClass =
-  "rounded-lg bg-primary px-4 py-2 font-semibold text-primary-foreground transition hover:bg-primary/90 disabled:cursor-wait disabled:opacity-60";
+  "min-h-11 rounded-lg bg-primary px-4 py-2 font-semibold text-primary-foreground transition hover:bg-primary/90 disabled:cursor-wait disabled:opacity-60";
 
 function fieldId(name: CreateOrganizationFieldName): string {
   return `create-organization-${name}`;
@@ -51,9 +41,12 @@ export function CreateOrganizationForm() {
     createOrganizationAction,
     initialCreateOrganizationState,
   );
+  const [timezone, setTimezone] = useState(state.values.timezone);
+  const [errorKey, setErrorKey] = useState(0);
   const fieldRefs = useRef<
     Partial<Record<CreateOrganizationFieldName, HTMLInputElement | null>>
   >({});
+
 
   // Send focus to the first field Gymtrack would not accept, so a keyboard Admin
   // is not left at the top of a long form after a rejected submit.
@@ -65,11 +58,13 @@ export function CreateOrganizationForm() {
 
   const submit = describeCreateOrganizationSubmit(pending);
   const tone = describeCreateOrganizationPanelTone(state.outcome);
+  const timezoneError = findFieldError(state.fieldErrors, "timezone");
 
   return (
-    <form action={action} className="space-y-6">
+    <form action={action} onSubmit={() => setErrorKey((count) => count + 1)} className="space-y-6">
       {state.message ? (
         <p
+          key={errorKey}
           className={
             tone === "alert"
               ? "rounded-lg border border-danger-border bg-danger/60 px-4 py-3 text-sm text-danger-foreground"
@@ -84,6 +79,7 @@ export function CreateOrganizationForm() {
       <OrganizationField
         descriptor={organizationField("name")}
         error={findFieldError(state.fieldErrors, "name")}
+        errorKey={errorKey}
         inputRef={(element) => {
           fieldRefs.current.name = element;
         }}
@@ -94,13 +90,12 @@ export function CreateOrganizationForm() {
         <OrganizationField
           descriptor={organizationField("slug")}
           error={findFieldError(state.fieldErrors, "slug")}
+          errorKey={errorKey}
           inputRef={(element) => {
             fieldRefs.current.slug = element;
           }}
           value={state.values.slug}
         />
-        {/* Reads the name straight from the input rather than from the action
-            state, which only catches up after a submit. */}
         <Button variant="unstyled"
           className="mt-2 text-xs font-semibold text-primary underline underline-offset-4 hover:text-success-foreground disabled:cursor-not-allowed disabled:opacity-50"
           disabled={pending}
@@ -123,6 +118,7 @@ export function CreateOrganizationForm() {
         <OrganizationField
           descriptor={organizationField("phone")}
           error={findFieldError(state.fieldErrors, "phone")}
+          errorKey={errorKey}
           inputRef={(element) => {
             fieldRefs.current.phone = element;
           }}
@@ -131,6 +127,7 @@ export function CreateOrganizationForm() {
         <OrganizationField
           descriptor={organizationField("email")}
           error={findFieldError(state.fieldErrors, "email")}
+          errorKey={errorKey}
           inputRef={(element) => {
             fieldRefs.current.email = element;
           }}
@@ -138,13 +135,19 @@ export function CreateOrganizationForm() {
         />
       </div>
 
-      <OrganizationField
-        descriptor={organizationField("timezone")}
-        error={findFieldError(state.fieldErrors, "timezone")}
+      <TimeZoneCombobox
+        id={fieldId("timezone")}
+        value={timezone}
+        onValueChange={setTimezone}
+        label="Time zone"
+        hint="Used for cash totals, due dates and membership expiry at this site. Sites created for this organization inherit it."
+        error={timezoneError?.message}
+        errorKey={errorKey}
+        disabled={pending}
         inputRef={(element) => {
           fieldRefs.current.timezone = element;
         }}
-        value={state.values.timezone}
+        required
       />
 
       <p className="rounded-lg border border-border bg-background/60 px-4 py-3 text-sm text-foreground/80">
@@ -171,11 +174,13 @@ function findFieldError(
 function OrganizationField({
   descriptor,
   error,
+  errorKey,
   inputRef,
   value,
 }: {
   descriptor: CreateOrganizationFieldDescriptor;
   error: CreateOrganizationFieldError | undefined;
+  errorKey: number;
   inputRef: (element: HTMLInputElement | null) => void;
   value: string;
 }) {
@@ -212,7 +217,7 @@ function OrganizationField({
         {descriptor.hint}
       </p>
       {error ? (
-        <p className="mt-1 text-xs font-medium text-danger-foreground" id={errorId(descriptor.name)}>
+        <p key={errorKey} className="mt-1 text-xs font-medium text-danger-foreground" id={errorId(descriptor.name)} role="alert">
           {error.message}
         </p>
       ) : null}

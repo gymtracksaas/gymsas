@@ -31,7 +31,7 @@ test("Owner adds and edits their sites in place and sees the quota dialog", asyn
   await add.click();
   const create = page.getByRole("dialog", { name: "Add site" });
   await expect(create.getByLabel("Site name")).toBeFocused();
-  await expect(create.getByLabel("Time zone")).toHaveValue("Africa/Casablanca");
+  await expect(create.getByRole("combobox", { name: "Time zone" })).toHaveValue("Africa/Casablanca");
   await create.getByLabel("Site name").fill("Cancelled site");
   await create.getByRole("button", { name: "Cancel" }).click();
   await expect(create).toHaveCount(0);
@@ -40,11 +40,13 @@ test("Owner adds and edits their sites in place and sees the quota dialog", asyn
 
   await add.click();
   await create.getByLabel("Site name").fill("Second site");
-  await create.getByLabel("Time zone").fill("Invalid/TimeZone");
-  await create.getByRole("button", { name: "Create site" }).click();
-  await expect(create.getByRole("alert")).toContainText("valid time zone");
+  await create.getByRole("combobox", { name: "Time zone" }).fill("Invalid/TimeZone");
+  await expect(page.getByText(/No time zone matches/i).first()).toBeVisible();
+  await create.getByRole("combobox", { name: "Time zone" }).press("Escape");
+  await expect(create).toBeVisible();
   await expect(create.getByLabel("Site name")).toHaveValue("Second site");
-  await create.getByLabel("Time zone").fill("Africa/Casablanca");
+  await create.getByRole("combobox", { name: "Time zone" }).fill("maroc");
+  await page.getByRole("option", { name: /Africa\/Casablanca/ }).click();
   await create.getByRole("button", { name: "Create site" }).click();
   await expect(create).toHaveCount(0);
   await expect(page).toHaveURL(sitesUrl(organizationId));
@@ -60,7 +62,8 @@ test("Owner adds and edits their sites in place and sees the quota dialog", asyn
   const edit = page.getByRole("dialog", { name: "Edit site" });
   await expect(edit.getByLabel("Site name")).toHaveValue("Second site");
   await edit.getByLabel("Site name").fill("Renamed site");
-  await edit.getByLabel("Time zone").fill("Europe/Paris");
+  await edit.getByRole("combobox", { name: "Time zone" }).fill("paris");
+  await page.getByRole("option", { name: /Europe\/Paris/ }).click();
   await edit.getByRole("button", { name: "Save site" }).click();
   await expect(edit).toHaveCount(0);
 
@@ -108,6 +111,10 @@ test("Site API enforces owner scope and the quota across concurrent requests", a
   await expectStatus(request.post(sites, {
     headers: own,
     data: { ...input, organizationId: foreign.organizationId },
+  }), 400);
+  await expectStatus(request.post(sites, {
+    headers: own,
+    data: { name: "Bad zone site", timezone: "Invalid/TimeZone" },
   }), 400);
 
   const outcomes = await Promise.all([
