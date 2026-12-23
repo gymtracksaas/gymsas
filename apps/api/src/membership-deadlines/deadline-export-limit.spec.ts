@@ -15,7 +15,7 @@ describe('deadline export row limit', () => {
       remaining -= size;
       return Array<DeadlineRow>(size).fill(row);
     });
-    const result = boundedDeadlineExport(fetchBatch);
+    const result = boundedDeadlineExport(fetchBatch, 'upcoming');
     if (count <= DEADLINE_EXPORT_MAX_ROWS) {
       const csv = Buffer.concat(await result).toString();
       expect(csv.split('\r\n')).toHaveLength(count + 2);

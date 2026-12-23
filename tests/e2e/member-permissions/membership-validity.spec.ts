@@ -41,8 +41,8 @@ for (const scenario of [
         await expect(page.getByText(scenario.label, { exact: true }), 'computed validity reflects the date interval').toBeVisible();
         await expect(page.getByText('Recorded status: Active.', { exact: true }), 'the recorded status remains separately explained').toBeVisible();
         await expect(page.getByText(/As of .*Africa\/Casablanca\. The end date is included\./), 'the display explains its local-date basis').toBeVisible();
-        await expect(page.getByText(startDate, { exact: true }), 'start date is visible').toBeVisible();
-        await expect(page.getByText(endDate, { exact: true }), 'end date is visible').toBeVisible();
+        await expect(page.getByText(startDate.split('-').reverse().join('/'), { exact: true }), 'start date is visible').toBeVisible();
+        await expect(page.getByText(endDate.split('-').reverse().join('/'), { exact: true }), 'end date is visible').toBeVisible();
         await page.reload();
         await expect(page.getByText(scenario.label, { exact: true }), 'computed validity survives reload').toBeVisible();
       });

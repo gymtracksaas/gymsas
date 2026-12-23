@@ -12,6 +12,12 @@ Rolling ledger of recent non-trivial Gymtrack tasks used by the [workflow skill]
 
 ## Entries (newest first)
 
+### 2026-12-23 — Issue #620 (distinguish payment due dates from membership end dates)
+- **Lane & model(s):** `Standard` — solo implementation.
+- **Friction / mistake observed:** None. Grepping all `getByText(*Date)` assertions across E2E specs before finishing caught three additional ISO-date assertions on Membership details in `membership-journey.spec.ts` beyond the four specs named in the issue.
+- **Root cause:** Membership details switched from ISO `YYYY-MM-DD` to `DD/MM/YYYY` to unify date formatting with its payment periods list.
+- **Guardrail proposal:** None (one-off).
+
 ### 2026-12-22 — Issue #193 (Infisical DEV settings and agent setup)
 - **Lane & model(s):** Standard — Codex, then Claude Opus.
 - **Friction / mistake observed:** API startup rejected hosted Observe credentials. A new Infisical variable would have stopped every branch that did not list it. The work started from the retired GitLab `develop`, 120 commits behind GitHub.

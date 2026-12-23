@@ -154,7 +154,9 @@ Returns `200 { items, hasMore }`.
 ### `GET /membership-deadlines/export`
 
 Owner-only. Accepts `view` and optional `siteId`. Streams `text/csv; charset=utf-8`
-with attachment filename, six French display columns, UTF-8 BOM, semicolon
+with attachment filename, six French display columns (the date column header
+matches the requested view: `Fin d'abonnement` for `today`, `upcoming`, and
+`expired`, or `Paiement dû le` for `overdue`), UTF-8 BOM, semicolon
 delimiters, and formula neutralization (omits `phone`, internal IDs, and
 amounts). The API fetches up to 2,000 rows at a time and buffers the encoded
 CSV until it verifies the 60,000-row limit. Overflow fails before download starts.

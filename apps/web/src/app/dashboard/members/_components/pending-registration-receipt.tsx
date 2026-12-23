@@ -51,7 +51,7 @@ export function PendingRegistrationReceipt({ attemptScope, organizationId, sites
     <section className="space-y-3 rounded-xl border border-border p-4" aria-label="Previous registration">
       {receipt ? (
         <>
-          <ReceiptSummaryCard locale="en" receipt={receipt} timeZone={sites.find(site => site.id === receipt.site.id)?.timezone ?? "Africa/Casablanca"} />
+          <ReceiptSummaryCard locale="en" operation="registration" receipt={receipt} timeZone={sites.find(site => site.id === receipt.site.id)?.timezone ?? "Africa/Casablanca"} />
           <Button type="button" onClick={acknowledge}>Acknowledge receipt and open member record</Button>
         </>
       ) : (

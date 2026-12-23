@@ -722,7 +722,14 @@ components:
             durationMonths: {type: integer, minimum: 1}
         startDate: {type: string, format: date}
         endDate: {type: string, format: date}
-        nextPaymentDate: {type: string, format: date}
+        nextPaymentDate:
+          type: string
+          format: date
+          description: >
+            Legacy copy of endDate kept for backward compatibility while web and
+            API deploy independently. Clients should display endDate as
+            "Membership ends" / "Fin d'abonnement" and derive conditional
+            "Renewal from" / "Renouvellement à partir du" from endDate + 1 day.
         amountMinor: {$ref: '#/components/schemas/MinorUnits'}
         currency: {type: string, const: MAD}
         recordedAt: {type: string, format: date-time}
