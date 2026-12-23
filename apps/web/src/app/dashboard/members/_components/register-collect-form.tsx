@@ -18,7 +18,7 @@ import { authorizedChoice, cashCodeSetupResolved, registerPinRequired, replayabl
 import { cashCodeCopy } from "../../deadlines/cash-code-copy";
 import { CodeButton } from "../../deadlines/checkout-triggers";
 import { useCheckoutWorkspace } from "../../deadlines/checkout-workspace";
-import { MOROCCO_TIME_ZONE } from "@/lib/format";
+import { formatSiteDate, MOROCCO_TIME_ZONE } from "@/lib/format";
 import { membershipWindow, siteToday } from "../../deadlines/receipt";
 import type { ReceiptSummary } from "../../deadlines/receipt";
 import { formatRegisteredMemberLabel, RegistrationReceiptDialog } from "./registration-receipt-dialog";
@@ -139,7 +139,10 @@ export function RegisterCollectForm({
   const planId = authorizedChoice(draft.planId, plans);
   const plan = plans.find((item) => item.id === planId);
   const free = plan?.price === "0.00";
+  const selectedSite = sites.find((item) => item.id === siteId);
   const preview = plan && draft.startDate ? membershipWindow(draft.startDate, plan.durationMonths) : null;
+  const previewToday = siteToday(selectedSite?.timezone ?? MOROCCO_TIME_ZONE);
+  const previewRenewalFrom = preview && preview.renewalFrom && previewToday && preview.renewalFrom >= previewToday ? preview.renewalFrom : "";
   const workspace = useCheckoutWorkspace();
   const codeSavedVersion = workspace?.codeSavedVersion ?? 0;
   const effectiveHasCashPin = workspace?.hasCashPin ?? hasCashPin;
@@ -227,7 +230,8 @@ export function RegisterCollectForm({
     inFlight.current = true;
     startLookup(async () => {
       try {
-        const result = await lookupRegistrationReceiptAction(organizationId, attemptKey);
+        const result = await lookupRegistrationReceiptAction(organizationId, attemptKey,
+          Object.fromEntries(sites.map((site) => [site.id, site.timezone])));
         if (result.status === "found") {
           clearConfirmedAttempt(attemptKey);
           markDashboardDataChanged({ sessionRevision: currentSessionRevision(), organizationId });
@@ -342,6 +346,7 @@ export function RegisterCollectForm({
     >
       <input name="organizationId" type="hidden" value={organizationId} />
       <input name="idempotencyKey" type="hidden" value={hydrated && recovery.ready ? attemptKey : ""} />
+      {sites.map((site) => <input key={site.id} name={`siteTimeZone:${site.id}`} type="hidden" value={site.timezone} />)}
       {recovering ? (
         <p className="rounded-lg border border-warning-border bg-warning/50 px-4 py-3 text-sm text-warning-foreground" role="status">
           A previous registration still needs confirmation. Re-enter the same details and enter your cash code again to recover that attempt. Do not collect cash again.
@@ -404,10 +409,10 @@ export function RegisterCollectForm({
           <label className={LABEL} htmlFor="register-startDate">Start date</label>
           <input className={`mt-1.5 ${operationalFieldClass}`} id="register-startDate" name="startDate" onChange={update("startDate")} required type="date" value={draft.startDate} />
         </div>
-        {preview ? (
-          <div aria-live="polite" className="rounded-xl border border-border bg-background px-4 py-3 text-sm" data-testid="register-preview">
-            <p>End date: <strong>{preview.endDate.split("-").reverse().join("/")}</strong></p>
-            <p>Next payment date: <strong>{preview.nextPaymentDate.split("-").reverse().join("/")}</strong></p>
+        {preview?.endDate ? (
+          <div aria-live="polite" className="rounded-xl border border-border bg-background px-4 py-3 text-sm tabular-nums" data-testid="register-preview">
+            <p>Membership ends: <strong>{formatSiteDate(preview.endDate)}</strong></p>
+            {previewRenewalFrom ? <p>Renewal from: <strong>{formatSiteDate(previewRenewalFrom)}</strong></p> : null}
             <p>Amount: <strong>{free ? "0.00 MAD (Free plan)" : `${plan?.price} MAD`}</strong></p>
           </div>
         ) : null}

@@ -259,10 +259,11 @@ test('editing recorded status and dates persists on details and history after re
 
   await test.step('confirm the persisted detail, reload and member history', async () => {
     await expect(page.getByText('Recorded status: Suspended.', { exact: true }), 'detail shows the edited recorded status').toBeVisible();
-    await expect(page.getByText(updatedEndDate, { exact: true }), 'detail shows the edited end date').toBeVisible();
+    const displayUpdatedEndDate = updatedEndDate.split('-').reverse().join('/');
+    await expect(page.getByText(displayUpdatedEndDate, { exact: true }), 'detail shows the edited end date').toBeVisible();
     await page.reload();
     await expect(page.getByText('Recorded status: Suspended.', { exact: true }), 'edited recorded status persists across reload').toBeVisible();
-    await expect(page.getByText(updatedEndDate, { exact: true }), 'edited end date persists across reload').toBeVisible();
+    await expect(page.getByText(displayUpdatedEndDate, { exact: true }), 'edited end date persists across reload').toBeVisible();
     const rows = acceptance.harness.queryRows(`SELECT status::text AS status, end_date::text AS end_date, membership_plan_id::text AS membership_plan_id, customer_id::text AS customer_id FROM app.memberships WHERE id = '${membershipId}'`);
     expect(rows, 'the arranged membership row still exists once').toHaveLength(1);
     expect(columnText(rows[0], 'status'), 'stored row keeps the edited recorded status').toBe('suspended');
@@ -317,7 +318,7 @@ test('cancelling an edit and leaving creation preserves the existing membership 
 
   await test.step('confirm the existing membership is unchanged', async () => {
     await expect(page.getByText('Recorded status: Active.', { exact: true }), 'cancelled edit leaves the recorded status').toBeVisible();
-    await expect(page.getByText(endDate, { exact: true }), 'cancelled edit leaves the end date').toBeVisible();
+    await expect(page.getByText(endDate.split('-').reverse().join('/'), { exact: true }), 'cancelled edit leaves the end date').toBeVisible();
     const rows = acceptance.harness.queryRows(membershipQuery);
     expect(rows, 'cancelled edit preserves the observed membership').toEqual(before);
     expect(rows, 'cancelled edit stores no additional row').toHaveLength(1);

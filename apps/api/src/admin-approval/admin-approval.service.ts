@@ -1186,18 +1186,14 @@ export class AdminApprovalService {
       }
     }
 
-    const membershipRows = manual
-      ? await tx.execute(sql`
-          INSERT INTO app.staff_memberships
-            (organization_id, auth_user_id, role, display_name, contact_email)
-          VALUES (${organizationId}, ${current.authUserId}, 'owner', ${manual.name}, ${manual.email})
-          RETURNING id
-        `)
-      : await tx.execute(sql`
-          INSERT INTO app.staff_memberships (organization_id, auth_user_id, role)
-          VALUES (${organizationId}, ${current.authUserId}, 'owner')
-          RETURNING id
-        `);
+    const ownerName = manual ? manual.name : (application?.fullName.trim() || null);
+    const ownerEmail = manual ? manual.email : (application?.email.trim().toLowerCase() || null);
+    const membershipRows = await tx.execute(sql`
+      INSERT INTO app.staff_memberships
+        (organization_id, auth_user_id, role, display_name, contact_email)
+      VALUES (${organizationId}, ${current.authUserId}, 'owner', ${ownerName}, ${ownerEmail})
+      RETURNING id
+    `);
     const membershipId = membershipRows[0]?.id;
     if (typeof membershipId !== 'string') throw new Error('Missing Owner membership');
 

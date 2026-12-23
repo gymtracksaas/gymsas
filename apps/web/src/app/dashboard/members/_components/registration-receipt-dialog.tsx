@@ -52,7 +52,7 @@ export function RegistrationReceiptDialog({
           </DialogClose>
         </div>
 
-        <ReceiptSummaryCard className="mt-4 w-full" locale="en" receipt={receipt} timeZone={timeZone} />
+        <ReceiptSummaryCard className="mt-4 w-full" locale="en" operation="registration" receipt={receipt} timeZone={timeZone} />
 
         <div className="mt-4 flex flex-col gap-2 sm:flex-row sm:flex-wrap sm:items-center">
           {actions}

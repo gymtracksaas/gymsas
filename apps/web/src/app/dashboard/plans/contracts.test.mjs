@@ -5,6 +5,7 @@ import test from "node:test";
 import {
   canReadPlans,
   customGrantedPermissions,
+  findCreatedPlan,
   parsePlanForm,
   parsePlanPrice,
   planFailureMessage,
@@ -180,4 +181,18 @@ test("custom staff are offered no Plan write control or form, and the API decide
   const actions = await readFile(new URL("./actions.ts", import.meta.url), "utf8");
   assert.equal(actions.match(/createCustomerApiRequester\(\)\.mutate<MembershipPlan>/g)?.length, 2);
   assert.doesNotMatch(actions, /authorizeOrganization|getContext|requestCustomerApi/);
+});
+
+test("findCreatedPlan resolves only a matching plan in the loaded organization list", () => {
+  const duplicateNamePlan = { ...plan, id: "00000000-0000-4000-8000-000000000055" };
+  const foreignOrgPlan = { ...plan, id: "00000000-0000-4000-8000-000000000066", organizationId: "00000000-0000-4000-8000-000000000099" };
+  const items = [duplicateNamePlan, plan, foreignOrgPlan];
+
+  assert.equal(findCreatedPlan(items, plan.id.toUpperCase(), plan.organizationId), plan);
+  assert.equal(findCreatedPlan(items, duplicateNamePlan.id, plan.organizationId), duplicateNamePlan);
+  assert.equal(findCreatedPlan(items, foreignOrgPlan.id, plan.organizationId), null);
+  assert.equal(findCreatedPlan(items, "00000000-0000-4000-8000-000000000077", plan.organizationId), null);
+  assert.equal(findCreatedPlan(items, "not-a-uuid", plan.organizationId), null);
+  assert.equal(findCreatedPlan(items, [plan.id], plan.organizationId), null);
+  assert.equal(findCreatedPlan(items, undefined, plan.organizationId), null);
 });

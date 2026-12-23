@@ -88,7 +88,8 @@ export function PendingRegistrationReceipt({ attemptScope, organizationId, sites
             <Button type="button" size="operational" disabled={pending} onClick={() => {
               startTransition(async () => {
                 try {
-                  setResult(await lookupRegistrationReceiptAction(organizationId, attemptKey));
+                  setResult(await lookupRegistrationReceiptAction(organizationId, attemptKey,
+                    Object.fromEntries(sites.map(site => [site.id, site.timezone]))));
                 } catch {
                   setResult({ status: "unavailable" });
                 }

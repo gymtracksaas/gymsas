@@ -1,6 +1,8 @@
+import { appendFileSync } from 'node:fs';
 import { createRequire } from 'node:module';
 import { verifyRuntimeProof } from './runtime-contract.mjs';
 import { latestRegisteredVersion, resolveCatalogVersion } from './catalog-version.mjs';
+import { hostedClockVerdict, postgresLocalTimes } from './morocco-clock.mjs';
 
 const requestedCatalogVersion = resolveCatalogVersion(process.argv.slice(2), latestRegisteredVersion());
 if (!requestedCatalogVersion) {
@@ -22,7 +24,7 @@ if (process.exitCode === 2) {
     prepare: false, max: 1, connect_timeout: 15, onnotice: () => {},
   });
   try {
-    const proof = await sql.begin('read only', async tx => {
+    const { clock, ...proof } = await sql.begin('read only', async tx => {
       const [identity] = await tx`SELECT current_user, session_user, rolsuper, rolbypassrls,
         rolcreatedb, rolcreaterole, rolreplication FROM pg_roles WHERE rolname=current_user`;
       const schemas = await tx`SELECT n.nspname AS name,
@@ -56,7 +58,9 @@ if (process.exitCode === 2) {
         FROM pg_class c JOIN pg_namespace n ON n.oid=c.relnamespace
         WHERE n.nspname IN ('app','private') AND c.relkind IN ('r','p')
         ORDER BY n.nspname,c.relname`;
-      return { identity, schemas, tables };
+      const [server] = await tx`SELECT current_setting('server_version_num')::int AS version`;
+      const clock = hostedClockVerdict(server.version, await postgresLocalTimes(tx));
+      return { identity, schemas, tables, clock };
     });
     process.stdout.write(`API connection observation ${new Date().toISOString()}: ${JSON.stringify(proof)}\n`);
     try {
@@ -65,6 +69,9 @@ if (process.exitCode === 2) {
       process.stderr.write(`API connection privilege contract mismatch: ${error.message}\n`);
       process.exitCode = 1;
     }
+    (clock.failed ? process.stderr : process.stdout).write(`${clock.message}\n`);
+    if (process.env.GITHUB_STEP_SUMMARY) appendFileSync(process.env.GITHUB_STEP_SUMMARY, `${clock.message}\n`);
+    if (clock.failed) process.exitCode = 1;
   } catch {
     process.stderr.write('API connection verification failed; connection details suppressed.\n');
     process.exitCode = 1;

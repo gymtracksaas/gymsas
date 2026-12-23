@@ -143,9 +143,11 @@ test("the invite screen never renders or transports a token in a URL", () => {
 test("sign-in and sign-up keep their certified authentication behaviour", () => {
   const login = code("app/login/login-form.tsx");
   assert.match(login, /signInWithPassword/);
-  assert.match(login, /AUTH_ENTRY_PATH/);
-  assert.match(login, /window\.location\.replace\(/);
-  assert.match(login, /readPendingInvitationSnapshot\(\) === "absent" \? "\/dashboard\?entry=login" : AUTH_ENTRY_PATH/);
+  assert.match(login, /completeBrowserSignIn\(/);
+  const postSignIn = code("lib/auth/post-sign-in.ts");
+  assert.match(postSignIn, /AUTH_ENTRY_PATH/);
+  assert.match(postSignIn, /window\.location\.replace\(/);
+  assert.match(postSignIn, /readPendingInvitationSnapshot\(\) === "absent"[\s\S]*?"\/dashboard\?entry=login"[\s\S]*?: AUTH_ENTRY_PATH/);
 
   const signup = code("app/signup/signup-form.tsx");
   assert.match(signup, /createBrowserSupabaseClient/);

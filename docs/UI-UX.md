@@ -61,6 +61,12 @@ The Platform Admin organization detail offers **Créer un compte propriétaire**
   (**Previous page** / **Next page**) is not guarded and leaves without asking.
 - Use AsyncCombobox for searchable options. Keep permissions, endpoint queries,
   result validation and option labels in the feature that owns the data.
+- Use `TimeZoneCombobox` (`apps/web/src/components/time-zone-combobox.tsx`) for
+  all organization and site time zone fields. It wraps `AsyncCombobox` over
+  `Intl.supportedValuesOf("timeZone")`, omits UTC offsets from labels, supports
+  case-insensitive and `Morocco`/`Maroc` search, pins the current value even
+  when absent from the browser list (e.g. `UTC`), and submits the exact IANA
+  identifier.
 - Use 32px controls in dense rows, 40px controls for standard forms and 44px
   controls for primary operational or touch actions. Use tabular numbers for
   amounts, counts, dates and member numbers in tables and overview widgets.
@@ -98,7 +104,14 @@ The Platform Admin organization detail offers **Créer un compte propriétaire**
 ## Visual and interaction rules
 
 - The login form announces “Signing in…” while submitting credentials and
-  “Opening workspace…” during navigation. On password sign-in, the dashboard
+  “Opening workspace…” during navigation. After the first-time password change
+  on `/start`, the browser clears the form and deadline copy, announces
+  “Password changed. Opening your workspace…” while signing in with the new
+  password against the API’s `sessionValidAfter` cutoff (retrying at most once
+  when the first token falls in the cutoff second), and enters first-site setup
+  or the Dashboard via the same post-sign-in handoff; if automatic sign-in
+  fails or the cutoff is absent, it announces “Password changed. Sign in with
+  your new password.” with a link to `/login`. On password sign-in, the dashboard
   shows a loading shell while the browser checks for a pending staff invitation.
   On the normal streamed single-organization path, the login or bare dashboard
   overview supplies the workspace and permitted sections, or a route, without a
@@ -176,6 +189,15 @@ The Platform Admin organization detail offers **Créer un compte propriétaire**
   cash ledger.
 - Échéances CSV export reports an empty export instead of downloading a
   header-only file.
+- Date labels use one shared vocabulary across Dashboard, Échéances, CSV export,
+  Membership details, registration preview, cash receipts, and shared receipt
+  text: **Membership ends** / **Fin d'abonnement** (last included day),
+  **Renewal from** / **Renouvellement à partir du** (first day a renewal can
+  start, shown on registration/renewal receipts only when on or after the site
+  collection day and never on late-payment receipts), and **Payment due on** /
+  **Paiement dû le** (day a period should have been paid). Dashboard deadline
+  cards use English payment statuses (**Payment complete**, **Payment due**,
+  **Payment overdue**, **No payment required**, **Payment to check**).
 - The Staff creation form lists the Caissier preset even when there are no custom roles. Review its cashier permissions and choose at least one site before creating the account. The form identifies unavailable permissions and same-name role conflicts.
 - Staff details shows organization-wide site access for the protected Owner.
   For other staff accounts, it shows their assigned site names or No site access.
@@ -220,6 +242,18 @@ In Add membership, a blank plan search with no active results prompts the Owner
 to manage plans and asks other staff to contact an Owner. A search with no matches
 offers Clear search, which keeps the dialog, selected site and member search.
 A plan load failure uses the membership error state.
+
+In Add and Edit plan, Currency is rendered as a fixed disabled MAD field with a
+muted dashed surface, full-contrast text in both themes, Tab skipping from Price
+to Status, and the explanation "All prices are in Moroccan dirhams (MAD)." The
+server ignores any submitted currency and always saves MAD. Creating a plan
+redirects with `RedirectType.replace` to the unfiltered plans list of the same
+organization (`?organization=…&created=…`) so Browser Back never reopens the
+finished form. When `created` matches a plan in the loaded organization list, a
+focused `role="status"` confirmation banner (`Alert` with semantic success
+tokens) is shown above the filters and `created` is removed from the address
+with `window.history.replaceState` so a refresh does not repeat it. Editing a
+plan still returns to its details page.
 
 ## Design context and optional Impeccable workflow
 

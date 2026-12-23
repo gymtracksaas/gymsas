@@ -21,6 +21,7 @@ TRACKED = {
     "customer-domain-api-contract.yaml",
     "payment-periods-api.yaml",
     "demo-requests-api.yaml",
+    "password-recovery-api.yaml",
 }
 HTTP_METHODS = {"get", "post", "patch", "put", "delete", "head", "options", "trace"}
 

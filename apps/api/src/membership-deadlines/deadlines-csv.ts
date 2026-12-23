@@ -1,4 +1,4 @@
-import type { DeadlineRow } from './membership-deadlines.service.js';
+import type { DeadlineFilters, DeadlineRow } from './membership-deadlines.service.js';
 
 const statusLabels: Record<DeadlineRow['paymentState'], string> = {
   paid: 'Pay\u00e9',
@@ -8,6 +8,13 @@ const statusLabels: Record<DeadlineRow['paymentState'], string> = {
   review: '\u00c0 v\u00e9rifier',
 };
 
+const deadlineCsvDateHeaders = {
+  today: "Fin d'abonnement",
+  upcoming: "Fin d'abonnement",
+  expired: "Fin d'abonnement",
+  overdue: 'Paiement d\u00fb le',
+} as const satisfies Record<DeadlineFilters['view'], string>;
+
 function cell(value: string) {
   const safe = /^[\s\p{Cf}]*[=+\-@\t\r\n\uff1d\uff0b\uff0d\uff20]/u.test(value) ? "'" + value : value;
   return '"' + safe.replaceAll('"', '""') + '"';
@@ -15,8 +22,8 @@ function cell(value: string) {
 
 export type CsvRow = Pick<DeadlineRow, 'name' | 'memberNumber' | 'site' | 'plan' | 'date' | 'paymentState'>;
 
-export function* deadlinesCsvChunks(rows: Iterable<CsvRow>, header = true) {
-  const columns = ['Nom complet', 'Matricule', 'Site', 'Formule', '\u00c9ch\u00e9ance', 'R\u00e8glement'];
+export function* deadlinesCsvChunks(rows: Iterable<CsvRow>, view: DeadlineFilters['view'], header = true) {
+  const columns = ['Nom complet', 'Matricule', 'Site', 'Formule', deadlineCsvDateHeaders[view], 'R\u00e8glement'];
   if (header) yield '\uFEFF' + columns.map(cell).join(';') + '\r\n';
   let chunk = '';
   let bytes = 0;
