@@ -18,11 +18,6 @@ type HasTotal = HasKey<Page<unknown>, 'total'>;
 const hasMoreIsRequired: HasHasMore = true;
 const totalIsAbsent: HasTotal = false;
 
-/**
- * Compile-time proof that the public Member type carries exactly the eleven
- * published keys. `ExactKeys` is `true` only when `T` has no key outside `K`
- * and no key of `K` is missing from `T`.
- */
 type ExactKeys<T, K extends PropertyKey> = Exclude<keyof T, K> extends never
   ? Exclude<K, keyof T> extends never
     ? true
