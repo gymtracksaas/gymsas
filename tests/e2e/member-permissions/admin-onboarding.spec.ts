@@ -166,14 +166,22 @@ async function expectRefusedTimezone(
   form: { scope: Locator; zone: Locator; submit: Locator; kept: Locator; keptValue: string; selected: string },
 ): Promise<void> {
   const attempts = [
-    { viewport: { width: 1280, height: 720 }, zone: "Africa/casablanca" },
-    { viewport: { width: 412, height: 915 }, zone: "+01:00" },
+    {
+      viewport: { width: 1280, height: 720 },
+      zone: "Africa/casablanca",
+      listed: page.getByRole("option", { name: /^Africa\/Casablanca/ }),
+    },
+    {
+      viewport: { width: 412, height: 915 },
+      zone: "+01:00",
+      listed: page.getByText(/No time zone matches/).first(),
+    },
   ];
   const submitted = form.scope.locator('input[name="timezone"]');
-  for (const { viewport, zone } of attempts) {
+  for (const { viewport, zone, listed } of attempts) {
     await page.setViewportSize(viewport);
     await form.zone.fill(zone);
-    await expect(page.getByText(/No time zone matches/).first(), `${zone} is not offered by the list`).toBeVisible();
+    await expect(listed, `${zone} leads only to the valid zone or to no match`).toBeVisible();
     await form.zone.press("Escape");
     await expect(form.zone, "unknown text keeps the selected zone").toHaveValue(form.selected);
     await submitted.evaluate((input: HTMLInputElement, value) => { input.value = value; }, zone);
