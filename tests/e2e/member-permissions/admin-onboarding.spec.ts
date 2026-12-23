@@ -734,10 +734,10 @@ test.describe("admin onboarding from public demo request to owner workspace", ()
       expect(storedOrganization(organizationId)).toEqual([{ name: gymName, timezone: "Europe/Paris" }]);
 
       await name.fill(renamed);
-      await chooseTimeZone(page, zone, "UTC", /^UTC/);
+      await chooseTimeZone(page, zone, "london", /Europe\/London/);
       await submit.click();
       await expect(page.getByRole("heading", { level: 1, name: renamed, exact: true })).toBeVisible();
-      expect(storedOrganization(organizationId)).toEqual([{ name: renamed, timezone: "UTC" }]);
+      expect(storedOrganization(organizationId)).toEqual([{ name: renamed, timezone: "Europe/London" }]);
       await page.reload();
     });
 
@@ -768,18 +768,18 @@ test.describe("admin onboarding from public demo request to owner workspace", ()
       const zone = form.getByRole("combobox", { name: "Time zone", exact: true });
       const submit = form.getByRole("button", { name: "Add site", exact: true });
       await name.fill("Second site");
-      await expectRefusedTimezone(page, { scope: form, zone, submit, kept: name, keptValue: "Second site", selected: "UTC" });
+      await expectRefusedTimezone(page, { scope: form, zone, submit, kept: name, keptValue: "Second site", selected: "Europe/London" });
       expect(storedSites(organizationId), "a refused zone adds no site").toHaveLength(1);
 
-      await expect(zone, "Add site starts on the organization zone").toHaveValue("UTC");
+      await expect(zone, "Add site starts on the organization zone").toHaveValue("Europe/London");
       await submit.click();
       await expect(siteRows).toHaveCount(2);
       await expect(name, "a successful add empties the form").toHaveValue("");
-      await expect(zone, "a successful add returns to the organization zone").toHaveValue("UTC");
+      await expect(zone, "a successful add returns to the organization zone").toHaveValue("Europe/London");
       await expect(form.getByText(TIMEZONE_ERROR, { exact: true })).toHaveCount(0);
       expect(storedSites(organizationId)).toEqual([
         { name: "Front desk", timezone: "Africa/Casablanca" },
-        { name: "Second site", timezone: "UTC" },
+        { name: "Second site", timezone: "Europe/London" },
       ]);
     });
 
