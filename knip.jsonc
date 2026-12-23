@@ -6,6 +6,7 @@
     "enumMembers": "off"
   },
   "ignoreBinaries": [
+    "infisical",
     "k6",
     "openssl",
     "taskkill.exe"

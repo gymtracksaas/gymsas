@@ -12,9 +12,11 @@ export async function saveSiteAction(
 ): Promise<SiteFormState> {
   const name = formData.get("name");
   const timezone = formData.get("timezone");
-  if (typeof name !== "string" || typeof timezone !== "string" || !name.trim() ||
-    name.length > 150 || !timezone.trim() || timezone.length > 50) {
-    return { status: "error", message: "Enter a site name and a valid time zone." };
+  if (typeof name !== "string" || !name.trim() || name.length > 150) {
+    return { status: "error", field: "name", message: "Enter a site name." };
+  }
+  if (typeof timezone !== "string" || !timezone.trim() || timezone.length > 50) {
+    return { status: "error", field: "timezone", message: "Choose a valid time zone." };
   }
   const result = await createCustomerApiRequester().mutate({
     path: siteId ? `/sites/${encodeURIComponent(siteId)}` : "/sites",
@@ -31,7 +33,7 @@ export async function saveSiteAction(
       return { status: "error", message: "The save could not be confirmed. Refresh Sites to check the result.", refresh: true };
     }
     if (result.failure === "validation") {
-      return { status: "error", message: "Enter a site name and a valid time zone." };
+      return { status: "error", field: "timezone", message: "Choose a valid time zone." };
     }
     return { status: "error", message: "The site could not be saved. Check your access and try again." };
   }

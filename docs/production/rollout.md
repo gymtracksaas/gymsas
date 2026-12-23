@@ -77,7 +77,7 @@ Skip apply only when the live PROD ledger already equals the tagged manifest hea
    node --env-file="$RUNTIME_ENV_FILE" scripts/db/verify-api-runtime.mjs \
      --catalog-version="$APPROVED_BOUNDARY"
    ```
-   Confirm non-superuser, no `BYPASSRLS`, forced/effective RLS across all business/private tables, and exact column-scoped `SELECT` contract.
+   Confirm non-superuser, no `BYPASSRLS`, forced/effective RLS across all business/private tables, and exact column-scoped `SELECT` contract. The same command reports the [database clock data](#clock-data-checks).
 
 ## 6. Phase 4 — Stage and verify the web/API pair
 
@@ -88,6 +88,16 @@ Skip apply only when the live PROD ledger already equals the tagged manifest hea
 5. Run one synthetic owner sign-in and member create/reload check on the staged pair using owned test fixtures; inspect web and API logs for errors.
 
 For every staged and live smoke: confirm the signed-in Owner sees the expected organization and site, use a unique synthetic label with no real personal or financial data, never trigger a real settlement or outbound customer communication, keep provider credentials and app tokens out of evidence, and record deployment IDs, fixture IDs and pass/fail results in the GitHub Release description. Stop on an unexpected target, access failure, missing or duplicate write, wrong organization or unexplained service error.
+
+### Clock data checks
+
+Run both checks during each release, and after a DEV deployment or database upgrade.
+
+- **Database:** `verify-api-runtime.mjs` compares the [shared clock table](../../scripts/db/morocco-clock.json) inside its read-only transaction and prints one `Morocco clock check` line, also added to the GitHub job summary. Before PostgreSQL 17.11 a difference is only reported. From `server_version_num` 170011 it fails the command, which stops the release before any Vercel deployment. Upgrading an environment therefore makes the check blocking there without a setting to change.
+- **Hosted Node.js:** each web and API server logs its versions once at start-up, as `gymtrack.web.runtime.versions` and `gymtrack.api.runtime.versions` in the Vercel runtime logs. Require `node` 24.20.0 or later and `tz` 2026c or later on both, and record them in the release record. Nothing is exposed on a public address. No script reads these logs, so this is an operator check:
+  - Manual rollout: read the staged deployments' logs after the staged smoke and do not promote an older version.
+  - Automated `main` rollout: [the release script](../../.github/scripts/release.sh) promotes without pausing. Read the logs right after deployment and, on an older version, roll back as in [failure and containment](#8-failure-and-containment). That restores the previous release; it does not correct its times.
+  - Vercel chooses the minor version: redeploy once it offers a corrected one.
 
 ## 7. Phase 5 — Promote and run live smoke
 

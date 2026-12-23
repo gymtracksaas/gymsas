@@ -455,6 +455,29 @@ describe('custom-role action authorization (the GYM-81 decision surface)', () =>
     }
   });
 
+  it('lets a custom role read announcements only, never write them, and only while rollout is on', () => {
+    const scope = customMember([]);
+    expect(() =>
+      assertCustomerPermission(scope, { resource: 'announcements' }, false, membersReadEnabled),
+    ).not.toThrow();
+    for (const [resource, write, rollout] of [
+      ['announcements', false, RbacRolloutState.disabled()],
+      ['announcements', true, membersReadEnabled],
+      ['members', false, membersReadEnabled],
+      ['memberships', false, membersReadEnabled],
+      ['membership-plans', false, membersReadEnabled],
+      ['membership-deadlines', false, membersReadEnabled],
+      ['payments-summary', false, membersReadEnabled],
+      ['sites', false, membersReadEnabled],
+      ['staff', false, membersReadEnabled],
+    ] as const) {
+      expect(
+        () => assertCustomerPermission(scope, { resource }, write, rollout),
+        `${resource} write=${write}`,
+      ).toThrowError(expect.objectContaining({ status: 403 }));
+    }
+  });
+
   it('requires an active organization for a custom-role write', () => {
     expect(() =>
       assertCustomerPermission(

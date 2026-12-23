@@ -7,16 +7,29 @@ import type { MeContextOrganization, SelectedWorkspace } from "@/lib/api/me-cont
 import { Dialog, DialogClose, DialogContent, DialogTitle } from "@/components/ui/dialog";
 import { X } from "lucide-react";
 import { Button } from "@/components/ui/button";
+import { DiscardChangesDialog, UnsavedChangesProvider, useSurroundingUnsavedChanges, useUnsavedChanges } from "@/components/unsaved-changes";
 import { DeferredFormDialog } from "./deferred-form-dialog";
 
 const DismissContext = createContext<(() => void) | null>(null);
 
-export function FormCancelLink(props: ComponentProps<typeof Link>) {
+export function FormCancelLink({ href, ...props }: Omit<ComponentProps<typeof Link>, "href"> & { href: string }) {
   const dismiss = useContext(DismissContext);
-  return <Link prefetch={false} {...props} onNavigate={dismiss ? (event) => {
-    event.preventDefault();
-    dismiss();
-  } : undefined} />;
+  const guard = useSurroundingUnsavedChanges();
+  const router = useRouter();
+  return <Link prefetch={false} {...props} href={href} onNavigate={(event) => {
+    if (dismiss) {
+      event.preventDefault();
+      dismiss();
+    } else if (guard?.isChanged()) {
+      event.preventDefault();
+      guard.run(() => router.push(href));
+    }
+  }} />;
+}
+
+function keepDialogWhileListIsOpen(event: KeyboardEvent) {
+  const field = event.target;
+  if (field instanceof Element && field.matches('[role="combobox"][aria-expanded="true"]')) event.preventDefault();
 }
 
 export function FormDialogBody({ children }: {
@@ -36,44 +49,51 @@ export function DashboardFormDialog({ title, wide, children }: {
   const router = useRouter();
   const opener = useRef<HTMLElement | null>(null);
   const dismissRequested = useRef(false);
+  const guard = useUnsavedChanges();
 
   function dismiss() {
     if (dismissRequested.current) return;
-    dismissRequested.current = true;
-    router.back();
+    guard.run(() => {
+      dismissRequested.current = true;
+      router.back();
+    });
   }
 
   return (
     <DismissContext.Provider value={dismiss}>
-      <DeferredFormDialog onDismiss={dismiss} renderDialog={(open, content) => (
-        <Dialog open={open} onOpenChange={(open) => { if (!open) dismiss(); }}>
-          <DialogContent
-            aria-describedby={undefined}
-            size={wide ? "wide" : "default"}
-            className="p-4 sm:p-6"
-            onOpenAutoFocus={() => {
-              const focusedElement = document.activeElement;
-              const destination = window.location.href;
-              opener.current = focusedElement instanceof HTMLAnchorElement && focusedElement.href === destination
-                ? focusedElement
-                : Array.from(document.links).find(link => link.href === destination && !link.closest('[role="dialog"]')) ?? null;
-            }}
-            onCloseAutoFocus={(event) => {
-              event.preventDefault();
-              if (dismissRequested.current && opener.current?.isConnected) opener.current.focus({ preventScroll: true });
-            }}
-            onPointerDownOutside={(event) => event.preventDefault()}
-          >
-            <DialogTitle asChild><span className="sr-only">{title}</span></DialogTitle>
-            <DialogClose asChild>
-              <Button aria-label="Close dialog" className="sticky top-0 z-10 ml-auto flex bg-card" size="icon-operational" type="button" variant="ghost">
-                <X aria-hidden="true" />
-              </Button>
-            </DialogClose>
-            {content}
-          </DialogContent>
-        </Dialog>
-      )}>{children}</DeferredFormDialog>
+      <UnsavedChangesProvider guard={guard}>
+        <DeferredFormDialog onDismiss={dismiss} renderDialog={(open, content) => (
+          <Dialog open={open} onOpenChange={(open) => { if (!open) dismiss(); }}>
+            <DialogContent
+              aria-describedby={undefined}
+              size={wide ? "wide" : "default"}
+              className="p-4 sm:p-6"
+              onOpenAutoFocus={() => {
+                const focusedElement = document.activeElement;
+                const destination = window.location.href;
+                opener.current = focusedElement instanceof HTMLAnchorElement && focusedElement.href === destination
+                  ? focusedElement
+                  : Array.from(document.links).find(link => link.href === destination && !link.closest('[role="dialog"]')) ?? null;
+              }}
+              onCloseAutoFocus={(event) => {
+                event.preventDefault();
+                if (dismissRequested.current && opener.current?.isConnected) opener.current.focus({ preventScroll: true });
+              }}
+              onPointerDownOutside={(event) => event.preventDefault()}
+              onEscapeKeyDown={keepDialogWhileListIsOpen}
+            >
+              <DialogTitle asChild><span className="sr-only">{title}</span></DialogTitle>
+              <DialogClose asChild>
+                <Button aria-label="Close dialog" className="sticky top-0 z-10 ml-auto flex bg-card" size="icon-operational" type="button" variant="ghost">
+                  <X aria-hidden="true" />
+                </Button>
+              </DialogClose>
+              {content}
+              <DiscardChangesDialog guard={guard} />
+            </DialogContent>
+          </Dialog>
+        )}>{children}</DeferredFormDialog>
+      </UnsavedChangesProvider>
     </DismissContext.Provider>
   );
 }

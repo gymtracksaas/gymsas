@@ -22,13 +22,18 @@ import {
 } from './support/customer-postgres-harness.js';
 
 const { atlas, rif, atlasOne, atlasTwo } = customerFixture;
-const rollout = new RbacRolloutState(['members.read', 'memberships.read', 'plans.read']);
+const rollout = new RbacRolloutState(['members.read', 'memberships.read', 'plans.read', 'payments.summary.read']);
 const customUser = id(9101);
 const customRole = id(9102);
 const customMembership = id(9103);
 const managerMembership = id(33);
 const gatedUser = id(9120);
 const platformManager = id(9130);
+const supervisorUser = id(9140);
+const supervisorRole = id(9141);
+const supervisorMembership = id(9142);
+const supervisorAtlasOne = id(9143);
+const supervisorAtlasTwo = id(9144);
 
 const jwtUsers: Record<string, string> = {
   owner: customerFixture.atlasOwner,
@@ -41,6 +46,7 @@ const jwtUsers: Record<string, string> = {
   suspended: customerFixture.suspendedOwner,
   gated: gatedUser,
   platformManager,
+  supervisor: supervisorUser,
 };
 
 let harness: CustomerPostgresHarness | undefined;
@@ -105,6 +111,27 @@ beforeAll(async () => {
       (auth_user_id, generation, state, organization_id, issued_at, expires_at, invalid_before)
       VALUES (${gatedUser}, 1, 'change_required', ${atlas}, ${issued},
         ${new Date(issued.getTime() + 72 * 3_600_000)}, ${issued})`;
+    await tx`INSERT INTO auth.users VALUES (${supervisorUser})`;
+    await tx`INSERT INTO app.staff_roles(id, organization_id, name, catalog_version)
+      VALUES (${supervisorRole}, ${atlas}, 'Cash supervisor', 1)`;
+    await tx`INSERT INTO app.staff_role_permissions(staff_role_id, permission_key) VALUES
+      (${supervisorRole}, 'payments.summary.read'),
+      (${supervisorRole}, 'memberships.read'),
+      (${supervisorRole}, 'members.read')`;
+    await tx`INSERT INTO app.staff_memberships(id, organization_id, auth_user_id, role, custom_role_id)
+      VALUES (${supervisorMembership}, ${atlas}, ${supervisorUser}, NULL, ${supervisorRole})`;
+    await tx`INSERT INTO app.site_assignments(id, organization_id, staff_membership_id, site_id) VALUES
+      (${supervisorAtlasOne}, ${atlas}, ${supervisorMembership}, ${atlasOne}),
+      (${supervisorAtlasTwo}, ${atlas}, ${supervisorMembership}, ${atlasTwo})`;
+    await tx`INSERT INTO app.membership_periods(id, organization_id, site_id, customer_id, membership_id,
+        starts_on, ends_on_exclusive, due_date, price_minor, status) VALUES
+      (${id(9150)}, ${atlas}, ${atlasOne}, ${id(50)}, ${id(70)}, '2026-10-01', '2026-11-01', '2026-10-01', 25000, 'expected'),
+      (${id(9151)}, ${atlas}, ${atlasTwo}, ${id(51)}, ${id(71)}, '2026-10-01', '2026-11-01', '2026-10-01', 25000, 'expected')`;
+    await tx`INSERT INTO app.payments(id, organization_id, membership_period_id, amount_minor, received_at,
+        recorded_by_auth_user_id, collected_site_id) VALUES
+      (${id(9160)}, ${atlas}, ${id(9150)}, 30000, now(), ${customerFixture.atlasOwner}, ${atlasOne}),
+      (${id(9161)}, ${atlas}, ${id(9151)}, 7000, now(), ${customerFixture.atlasOwner}, ${atlasOne}),
+      (${id(9162)}, ${atlas}, ${id(9151)}, 50000, now(), ${customerFixture.atlasOwner}, ${atlasTwo})`;
   });
   database = harness.database;
   const gate = new CredentialGateService(database);
@@ -256,6 +283,82 @@ describe('GET /dashboard-overview?entry=login', () => {
 
   it('keeps refusing a foreign organization on the explicit path', async () => {
     const response = await authorized('owner', '/dashboard-overview', rif).expect(403);
+    expect(response.body).toMatchObject({ code: 'FORBIDDEN' });
+  });
+});
+
+describe('GET /dashboard-overview cash section follows the next request', () => {
+  const bucket = (count: number, netAmountMinor: string) =>
+    ({ count, netAmountMinor, reversedCount: 0, reversedAmountMinor: '0' });
+  const one = { siteId: atlasOne, siteName: 'Atlas One', month: bucket(2, '37000') };
+  const two = { siteId: atlasTwo, siteName: 'Atlas Two', month: bucket(1, '50000') };
+  const bothSites = { month: bucket(3, '87000'), sites: [one, two] };
+
+  type CashSection = {
+    today: object;
+    week: object;
+    month: object;
+    sites: Array<{ siteId: string; siteName: string; month: object }>;
+  };
+
+  async function supervisorSections() {
+    const response = await authorized('supervisor', '/dashboard-overview', atlas).expect(200);
+    return Object.assign({}, ...lines(response.text)) as { upcoming?: object | null; expired?: object | null; summary?: CashSection };
+  }
+
+  async function supervisorMonth() {
+    const { summary } = await supervisorSections();
+    return {
+      month: summary?.month,
+      sites: summary?.sites.map(({ siteId, siteName, month }) => ({ siteId, siteName, month })),
+    };
+  }
+
+  const removeSites = (assignments: string[]) =>
+    harness!.admin`UPDATE app.site_assignments SET revoked_at = now() WHERE id IN ${harness!.admin(assignments)}`;
+  const restoreSites = () =>
+    harness!.admin`UPDATE app.site_assignments SET revoked_at = NULL WHERE staff_membership_id = ${supervisorMembership}`;
+
+  it('drops a removed site and its total from the next request', async () => {
+    expect(await supervisorMonth()).toEqual(bothSites);
+    try {
+      await removeSites([supervisorAtlasOne]);
+      expect(await supervisorMonth()).toEqual({ month: two.month, sites: [two] });
+    } finally {
+      await restoreSites();
+    }
+    expect(await supervisorMonth()).toEqual(bothSites);
+  });
+
+  it('shows no site and zero totals after the last site is removed', async () => {
+    expect(await supervisorMonth()).toEqual(bothSites);
+    try {
+      await removeSites([supervisorAtlasOne, supervisorAtlasTwo]);
+      const zero = bucket(0, '0');
+      expect((await supervisorSections()).summary).toMatchObject({ today: zero, week: zero, month: zero, sites: [] });
+    } finally {
+      await restoreSites();
+    }
+  });
+
+  it('keeps loading without a cash section after the permission leaves the role', async () => {
+    expect(await supervisorMonth()).toEqual(bothSites);
+    try {
+      await harness!.admin`DELETE FROM app.staff_role_permissions
+        WHERE staff_role_id = ${supervisorRole} AND permission_key = 'payments.summary.read'`;
+      const after = await supervisorSections();
+      expect(after).not.toHaveProperty('summary');
+      expect(after.upcoming).toMatchObject({ items: expect.any(Array) });
+      expect(after.expired).toMatchObject({ items: expect.any(Array) });
+    } finally {
+      await harness!.admin`INSERT INTO app.staff_role_permissions(staff_role_id, permission_key)
+        VALUES (${supervisorRole}, 'payments.summary.read') ON CONFLICT DO NOTHING`;
+    }
+    expect(await supervisorMonth()).toEqual(bothSites);
+  });
+
+  it('refuses a platform administrator without a membership', async () => {
+    const response = await authorized('platformOnly', '/dashboard-overview', atlas).expect(403);
     expect(response.body).toMatchObject({ code: 'FORBIDDEN' });
   });
 });

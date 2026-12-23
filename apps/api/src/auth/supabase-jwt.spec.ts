@@ -205,6 +205,19 @@ describe('Supabase JWT authorization boundary', () => {
     expect(user.credentialGeneration).toBe(expected);
   });
 
+  it.each([
+    { amr: [{ method: 'password', timestamp: 1 }], expected: undefined },
+    { amr: [{ method: 'otp' }, { method: 'password' }], expected: undefined },
+    { amr: ['password'], expected: undefined },
+    { amr: undefined, expected: undefined },
+    { amr: [{ method: 'otp', timestamp: 1 }], expected: true },
+    { amr: [{ method: 'recovery' }], expected: true },
+  ])('marks a session that was opened without a password ($amr)', async ({ amr, expected }) => {
+    const token = await sign({ aud: 'authenticated', role: 'authenticated', sub: 'user-1', amr });
+    const user = await service.verify(token);
+    expect(user.withoutPasswordSignIn).toBe(expected);
+  });
+
   it('F: rejects a validly signed token whose role is not authenticated (401)', async () => {
     const token = await sign({
       aud: 'authenticated',

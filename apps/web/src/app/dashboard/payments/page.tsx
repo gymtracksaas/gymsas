@@ -28,6 +28,8 @@ import { selectedOrganization, selectedOwnerContext } from "@/app/dashboard/_lib
 import { ledgerDateInputType, ledgerDateIssue, ledgerFilters, ledgerFiltersWithoutDates, ledgerHref, type LedgerDateIssue, type LedgerFilters, type LedgerPayment, type LedgerSearchParams } from "./contracts";
 import { LEDGER_PAGE_SIZE, openPaymentLedger, PAYMENTS_PATH, resolveLedgerCollector, type LedgerRowsResult } from "./data";
 import { LedgerCollectorCombobox } from "./collector-combobox";
+import { ledgerPeriod } from "./ledger-date-period";
+import { RetryLedger } from "./ledger-retry";
 import { ReversePaymentController, ReversePaymentTrigger } from "./reverse-dialog";
 
 export const dynamic = "force-dynamic";
@@ -55,12 +57,12 @@ export default async function PaymentsPage({ searchParams }: PageParams) {
   const projected = ledgerStream ? await ledgerStream.workspace : null;
   if (projected && !projected.ok) {
     if (projected.failure === "unauthenticated") redirect("/login");
-    return <Unavailable denied={projected.failure === "forbidden"} />;
+    return <Unavailable denied={projected.failure === "forbidden"} retry={projected.failure !== "forbidden"} />;
   }
   const selection = projected?.ok
     ? { organization: projected.data.organization, organizationId: projected.data.organization.id, workspace: projected.data }
     : await selectedOwnerContext(params.organization, PAYMENTS_PATH, request);
-  if ("failure" in selection) return <Unavailable denied={selection.failure === "forbidden"} />;
+  if ("failure" in selection) return <Unavailable denied={selection.failure === "forbidden"} retry={selection.failure !== "forbidden"} />;
   const { organization, organizationId, workspace } = selection;
   const ledgerRequest = ledgerStream?.ledger ?? null;
   const selectedAuthUserId = filters.recordedByAuthUserId;
@@ -108,7 +110,7 @@ export default async function PaymentsPage({ searchParams }: PageParams) {
                   <option value="reversed">Inversés</option>
                 </NativeSelect>
               </label>
-              <LedgerShortcuts />
+              <LedgerShortcuts appliedFrom={filters.receivedFrom ?? ""} appliedTo={filters.receivedTo ?? ""} />
               <Button type="submit">Appliquer les filtres</Button>
               <Link href={ledgerHref(organizationId, {})} prefetch={false} data-clear-filters>Réinitialiser</Link>
               {dateIssue ? <DateIssueMessage issue={dateIssue} /> : null}
@@ -179,13 +181,14 @@ function DateIssueMessage({ issue }: { issue: LedgerDateIssue }) {
   );
 }
 
-function Unavailable({ embedded = false, denied = false }: { embedded?: boolean; denied?: boolean }) {
+function Unavailable({ embedded = false, denied = false, retry = false }: { embedded?: boolean; denied?: boolean; retry?: boolean }) {
   return (
     <>
       <WorkspaceScopeClear />
       <AppScreen lang="fr-MA" embedded={embedded} eyebrow="Gymtrack · Espace de travail" title={denied ? "Accès refusé" : "Caisse indisponible"}
-        lead={denied ? "Seul le propriétaire de l’organisation peut consulter la caisse." : "Vérifiez les filtres ou réessayez depuis le tableau de bord."}
+        lead={denied ? "Seul le propriétaire de l’organisation peut consulter la caisse." : retry ? "La liste des paiements n’a pas pu être chargée. Vos filtres sont conservés." : "Vérifiez les filtres ou réessayez depuis le tableau de bord."}
         width="wide">
+        {retry ? <RetryLedger /> : null}
         <ActionLink emphasis="primary" href="/dashboard">Retour au tableau de bord</ActionLink>
       </AppScreen>
     </>
@@ -215,14 +218,16 @@ async function LedgerRows({ ledgerRequest, organizationId, organization, filters
     const ledger = await ledgerRequest;
     if (!ledger.ok) {
       if (ledger.failure === "unauthenticated") redirect("/login");
-      return <Unavailable embedded denied={ledger.failure === "forbidden"} />;
+      return <Unavailable embedded denied={ledger.failure === "forbidden"} retry={ledger.failure !== "forbidden"} />;
     }
   const canReverse = canReverseCash(organization);
   const sites = new Map(organization.sites.map(site => [site.id.toLowerCase(), site]));
   const first = ledger.data.items.at(0);
   const last = ledger.data.items.at(-1);
   const hasFilters = Boolean(filters.reversal || filters.siteId || filters.recordedByAuthUserId || filters.receivedFrom || filters.receivedTo);
+  const period = ledgerPeriod(filters.receivedFrom, filters.receivedTo);
   return <>
+      <p className="text-sm font-medium text-foreground">Période affichée : {period}</p>
       {ledger.data.items.length ? (
         <Card className="gap-0 overflow-x-auto rounded-2xl p-0">
           <Table className="w-full min-w-[48rem] text-left text-sm">
@@ -240,7 +245,7 @@ async function LedgerRows({ ledgerRequest, organizationId, organization, filters
         </Card>
       ) : (
         <EmptyState
-          description={hasFilters ? "Aucun encaissement ne correspond aux filtres sélectionnés." : "Les encaissements apparaîtront ici après la première collecte."}
+          description={filters.receivedFrom || filters.receivedTo ? `Aucun encaissement pour la période « ${period} ». Modifiez la période ou les filtres pour réessayer.` : hasFilters ? "Aucun encaissement ne correspond aux filtres sélectionnés." : "Les encaissements apparaîtront ici après la première collecte."}
           title="Aucun encaissement"
         />
       )}

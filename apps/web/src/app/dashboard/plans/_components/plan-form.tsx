@@ -10,8 +10,10 @@ import { formatMad } from "@/lib/format";
 import { MAX_PLAN_FORM_DURATION_MONTHS, PLAN_FORM_CURRENCY, parsePlanPrice, planPriceMessage, type MembershipPlan } from "../contracts";
 import type { PlanFormAction } from "../actions";
 import { useInvalidatingAction } from "@/lib/view-data/view-data-context";
+import { useSurroundingUnsavedChanges } from "@/components/unsaved-changes";
 
 const INPUT_CLASS = "mt-1.5 w-full rounded-lg border border-border bg-background px-3 py-2.5 text-base text-foreground focus:border-primary focus:outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:opacity-60 sm:text-sm";
+const FIXED_INPUT_CLASS = "mt-1.5 w-full cursor-not-allowed rounded-lg border border-dashed border-border bg-muted px-3 py-2.5 text-base font-medium text-foreground select-none disabled:opacity-100 sm:text-sm";
 
 function SubmitButton({ editing, disabled }: { editing: boolean; disabled: boolean }) {
   const { pending } = useFormStatus();
@@ -20,28 +22,50 @@ function SubmitButton({ editing, disabled }: { editing: boolean; disabled: boole
 
 export function PlanForm({ action, organizationId, plan }: { action: PlanFormAction; organizationId: string; plan?: MembershipPlan }) {
   const invalidatingAction = useInvalidatingAction(action, "plan-changed");
-  const [state, formAction] = useActionState(invalidatingAction, { message: null });
+  const [state, formAction, isPending] = useActionState(invalidatingAction, { message: null });
+  const [name, setName] = useState(plan?.name ?? "");
+  const [description, setDescription] = useState(plan?.description ?? "");
+  const [durationMonths, setDurationMonths] = useState(String(plan?.durationMonths ?? 1));
   const [price, setPrice] = useState(plan?.price ?? "");
+  const [isActive, setIsActive] = useState(plan?.isActive === false ? "false" : "true");
+  const track = useSurroundingUnsavedChanges()?.track;
   const parsedPrice = parsePlanPrice(price);
   const priceError = price.trim() && !parsedPrice.ok ? planPriceMessage(parsedPrice.reason) : null;
   const pricePreview = parsedPrice.ok ? formatMad(parsedPrice.price.replace(".", "")) : null;
   return (
     <form
+      ref={track}
       action={formAction}
       className="space-y-5"
       onSubmit={(event) => {
-        if (!parsedPrice.ok) event.preventDefault();
+        if (!parsedPrice.ok || isPending) event.preventDefault();
       }}
     >
       <input name="organizationId" type="hidden" value={organizationId} />
       {plan ? <input name="planId" type="hidden" value={plan.id} /> : null}
       <div>
         <label className="block text-sm font-medium text-foreground" htmlFor="name">Plan name</label>
-        <input className={INPUT_CLASS} defaultValue={plan?.name ?? ""} id="name" maxLength={150} name="name" required />
+        <input
+          className={INPUT_CLASS}
+          id="name"
+          maxLength={150}
+          name="name"
+          onChange={({ currentTarget }) => setName(currentTarget.value)}
+          required
+          value={name}
+        />
       </div>
       <div>
         <label className="block text-sm font-medium text-foreground" htmlFor="description">Description</label>
-        <textarea className={INPUT_CLASS} defaultValue={plan?.description ?? ""} id="description" maxLength={2000} name="description" rows={3} />
+        <textarea
+          className={INPUT_CLASS}
+          id="description"
+          maxLength={2000}
+          name="description"
+          onChange={({ currentTarget }) => setDescription(currentTarget.value)}
+          rows={3}
+          value={description}
+        />
       </div>
       <div className="grid gap-5 sm:grid-cols-2">
         <div>
@@ -49,19 +73,20 @@ export function PlanForm({ action, organizationId, plan }: { action: PlanFormAct
           <input
             aria-describedby="duration-help"
             className={INPUT_CLASS}
-            defaultValue={plan?.durationMonths ?? 1}
             id="durationMonths"
             max={MAX_PLAN_FORM_DURATION_MONTHS}
             min="1"
             name="durationMonths"
-            onInput={({ currentTarget }) => {
-              if (currentTarget.valueAsNumber > MAX_PLAN_FORM_DURATION_MONTHS) {
-                currentTarget.value = String(MAX_PLAN_FORM_DURATION_MONTHS);
-              }
+            onChange={({ currentTarget }) => {
+              const nextValue = currentTarget.valueAsNumber > MAX_PLAN_FORM_DURATION_MONTHS
+                ? String(MAX_PLAN_FORM_DURATION_MONTHS)
+                : currentTarget.value;
+              setDurationMonths(nextValue);
             }}
             required
             step="1"
             type="number"
+            value={durationMonths}
           />
           <p className="mt-1 text-xs text-muted-foreground" id="duration-help">Maximum: 2 years.</p>
         </div>
@@ -92,18 +117,31 @@ export function PlanForm({ action, organizationId, plan }: { action: PlanFormAct
       <div className="grid gap-5 sm:grid-cols-2">
         <div>
           <label className="block text-sm font-medium text-foreground" htmlFor="currency">Currency</label>
-          <input className={INPUT_CLASS} id="currency" readOnly value={PLAN_FORM_CURRENCY} />
+          <input
+            aria-describedby="currency-help"
+            className={FIXED_INPUT_CLASS}
+            disabled
+            id="currency"
+            value={PLAN_FORM_CURRENCY}
+          />
+          <p className="mt-1 text-xs text-muted-foreground" id="currency-help">All prices are in Moroccan dirhams (MAD).</p>
         </div>
         <div>
           <label className="block text-sm font-medium text-foreground" htmlFor="isActive">Status</label>
-          <NativeSelect className={INPUT_CLASS} defaultValue={plan?.isActive === false ? "false" : "true"} id="isActive" name="isActive">
+          <NativeSelect
+            className={INPUT_CLASS}
+            id="isActive"
+            name="isActive"
+            onChange={({ currentTarget }) => setIsActive(currentTarget.value)}
+            value={isActive}
+          >
             <option value="true">Active</option>
             <option value="false">Inactive</option>
           </NativeSelect>
         </div>
       </div>
       {state.message ? <p aria-live="polite" className="rounded-lg border border-danger-border bg-danger/50 px-4 py-3 text-sm text-danger-foreground" role="alert">{state.message}</p> : null}
-      <SubmitButton disabled={!parsedPrice.ok} editing={Boolean(plan)} />
+      <SubmitButton disabled={!parsedPrice.ok || isPending} editing={Boolean(plan)} />
     </form>
   );
 }

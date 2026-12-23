@@ -215,3 +215,14 @@ function stringField(data: FormData, name: string): string {
   const value = data.get(name);
   return typeof value === "string" ? value : "";
 }
+
+export function findCreatedPlan(
+  items: readonly MembershipPlan[],
+  createdParam: string | string[] | undefined,
+  organizationId: string,
+): MembershipPlan | null {
+  if (typeof createdParam !== "string" || !validPlanUuid(createdParam)) return null;
+  const createdId = createdParam.toLowerCase();
+  const orgId = organizationId.toLowerCase();
+  return items.find((plan) => plan.id.toLowerCase() === createdId && plan.organizationId.toLowerCase() === orgId) ?? null;
+}

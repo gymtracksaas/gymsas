@@ -8,6 +8,7 @@ import type { MeContextOrganization } from "@/lib/api/me-context";
 import { canCreateMemberAtSite, memberDetailHref, memberFailureMessage, memberResponseValidator, type Member } from "./contracts";
 import { registrationReceiptLookup, type RegistrationReceiptLookup, registerCollectBody, registerCollectFields, registerCollectFailureMessage, registerCollectValidator, type RegisterCollectResult } from "./register-contract";
 import { cashRecovery, type CashRecovery } from "../deadlines/checkout-recovery.ts";
+import { withRecordedAtText } from "../deadlines/receipt.ts";
 
 export interface MemberFormState {
   message: string | null;
@@ -79,6 +80,7 @@ export async function createMemberAction(state: MemberFormState, data: FormData)
 export async function lookupRegistrationReceiptAction(
   organizationId: string,
   key: string,
+  siteTimeZones?: Record<string, string>,
 ): Promise<RegistrationReceiptLookup | { status: "unavailable" }> {
   const validKey = typeof key === "string" && /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(key);
   if (!validKey) return { status: "unavailable" };
@@ -88,7 +90,10 @@ export async function lookupRegistrationReceiptAction(
     idempotencyKey: key,
     validateResponse: registrationReceiptLookup,
   });
-  return result.ok ? result.data : { status: "unavailable" };
+  if (!result.ok) return { status: "unavailable" };
+  if (result.data.status !== "found") return result.data;
+  const { receipt } = result.data;
+  return { status: "found", receipt: withRecordedAtText(receipt, "en", siteTimeZones?.[receipt.site.id]) };
 }
 
 export async function registerAndCollectAction(state: RegisterCollectFormState, data: FormData): Promise<RegisterCollectFormState> {
@@ -117,7 +122,7 @@ export async function registerAndCollectAction(state: RegisterCollectFormState, 
   return {
     message: null,
     memberId: result.data.member.id,
-    receipt: result.data.receipt,
+    receipt: withRecordedAtText(result.data.receipt, "en", value(data, "siteTimeZone:" + fields.siteId)),
   };
 }
 

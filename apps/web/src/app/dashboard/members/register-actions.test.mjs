@@ -354,6 +354,16 @@ after(() => {
   globalThis.fetch = realFetch;
 });
 
+test("the registration and recovered receipts carry the time formatted by the web server", async () => {
+  const state = await registerAndCollectAction({ message: null },
+    registrationForm({ ["siteTimeZone:" + SITE_ID]: "Africa/Casablanca" }));
+  assert.match(state.receipt.recordedAtText, /01\/11\/2026.*10:30:00/);
+
+  respond = () => Response.json({ status: "found", receipt });
+  const found = await lookupRegistrationReceiptAction(ORGANIZATION_ID, ATTEMPT_KEY, { [SITE_ID]: "Africa/Casablanca" });
+  assert.equal(found.receipt.recordedAtText, state.receipt.recordedAtText);
+});
+
 test("receipt recovery dispatches only the scoped read and never separately fetches context", async () => {
   respond = ({ url }) => url.endsWith("/v1/me/context")
     ? contextResponse()

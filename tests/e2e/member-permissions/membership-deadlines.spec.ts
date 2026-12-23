@@ -173,6 +173,7 @@ test("Owner views local membership deadlines, exports all matching rows and sees
     page.off("pageerror", recordPageError);
 
     await view.selectOption("upcoming");
+    await expect(table.getByRole("columnheader", { name: "Fin d'abonnement", exact: true })).toBeVisible();
     await expect(table.getByRole("row")).toHaveCount(5);
     await expect(table.getByText(/Tomorrow/)).toBeVisible();
     await expect(table.getByText(/Day seven/)).toBeVisible();
@@ -184,6 +185,7 @@ test("Owner views local membership deadlines, exports all matching rows and sees
     await expect(table.getByText(/Day eight/)).toHaveCount(0);
 
     await view.selectOption("overdue");
+    await expect(table.getByRole("columnheader", { name: "Paiement dû le", exact: true })).toBeVisible();
     await expect(table.getByRole("row")).toHaveCount(2);
     await expect(table.getByText(/Overdue fixture/)).toBeVisible();
     await expect(table.getByText(/Paid fixture|Due today fixture/)).toHaveCount(0);
@@ -206,7 +208,10 @@ test("Owner views local membership deadlines, exports all matching rows and sees
     expect((await request.get(`${api}/export?siteId=${JOURNEY_SITES.foreign.id}`, { headers })).status()).toBe(403);
     const emptyExport = await request.get(`${api}/export?siteId=${otherSiteId}&view=upcoming`, { headers });
     expect(emptyExport.status()).toBe(200);
-    expect(await emptyExport.text()).toBe('\uFEFF"Nom complet";"Matricule";"Site";"Formule";"Échéance";"Règlement"\r\n');
+    expect(await emptyExport.text()).toBe('\uFEFF"Nom complet";"Matricule";"Site";"Formule";"Fin d\'abonnement";"Règlement"\r\n');
+    const emptyOverdueExport = await request.get(`${api}/export?siteId=${otherSiteId}&view=overdue`, { headers });
+    expect(emptyOverdueExport.status()).toBe(200);
+    expect(await emptyOverdueExport.text()).toBe('\uFEFF"Nom complet";"Matricule";"Site";"Formule";"Paiement dû le";"Règlement"\r\n');
     const foreignExport = await page.request.get(`/dashboard/deadlines/export?organization=${organizationId}&siteId=${JOURNEY_SITES.foreign.id}`);
     expect(foreignExport.status()).toBe(403);
     const suspendedOwner = JOURNEY_FIXTURES.suspendedOwner;
@@ -310,7 +315,7 @@ test("Owner views local membership deadlines, exports all matching rows and sees
     expect(large).toMatchObject({
       status: 200,
       type: "text/csv; charset=utf-8",
-      header: '\uFEFF"Nom complet";"Matricule";"Site";"Formule";"Échéance";"Règlement"',
+      header: '\uFEFF"Nom complet";"Matricule";"Site";"Formule";"Fin d\'abonnement";"Règlement"',
       rows: 50_001,
       safeRows: 50_000,
     });

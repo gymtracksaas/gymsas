@@ -69,8 +69,8 @@ test('Owner plan edits persist and deactivation preserves history while removing
       await page.goto(membershipUrl);
       await expect(page.getByRole('heading', { name: 'Membership details', exact: true }), 'existing membership remains readable').toBeVisible();
       await expect(page.getByRole('link', { name: updatedName, exact: true }), 'history still links the same inactive plan').toHaveAttribute('href', `/dashboard/plans/${planId}?organization=${owner.organizationId}`);
-      await expect(page.getByText(startDate, { exact: true }), 'the original start date remains visible').toBeVisible();
-      await expect(page.getByText(endDate, { exact: true }), 'the original end date remains visible').toBeVisible();
+      await expect(page.getByText(startDate.split('-').reverse().join('/'), { exact: true }), 'the original start date remains visible').toBeVisible();
+      await expect(page.getByText(endDate.split('-').reverse().join('/'), { exact: true }), 'the original end date remains visible').toBeVisible();
       expect(acceptance.harness.queryRows(`SELECT membership_plan_id::text, start_date::text, end_date::text, status FROM app.memberships WHERE id = '${membershipId}'`),
         'plan edits preserve recorded membership dates and status').toEqual([{ membership_plan_id: planId, start_date: startDate, end_date: endDate, status: 'active' }]);
     });
@@ -145,8 +145,9 @@ test('Owner plan price keeps a typed or pasted decimal comma as the exact saved 
     await expect(page.getByText('Amount to confirm: 300,00 MAD', { exact: true })).toBeVisible();
     await page.getByRole('button', { name: 'Create plan', exact: true }).click();
     await expect(page).toHaveURL(({ pathname, searchParams }) =>
-      /^\/dashboard\/plans\/[0-9a-f-]{36}$/.test(pathname) && searchParams.get('organization') === owner.organizationId);
-    await expect(page.getByText('300.00 MAD', { exact: true })).toBeVisible();
+      pathname === '/dashboard/plans' && searchParams.get('organization') === owner.organizationId);
+    await expect(page.getByRole('status').filter({ hasText: 'Plan created:' })).toHaveText(`Plan created: ${planName}`);
+    await expect(page.locator('li', { hasText: planName }).first()).toContainText('300.00 MAD');
     const [created] = acceptance.harness.queryRows(
       `SELECT id::text, price::text FROM app.membership_plans WHERE organization_id = '${owner.organizationId}' AND name = '${planName}'`);
     if (!created) throw new Error('the created plan was not found');
