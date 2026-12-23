@@ -1,6 +1,6 @@
 import type { ReactNode } from "react";
 import { Fragment } from "react";
-import Link from "next/link";
+import { WorkspaceLink as Link } from "@/components/unsaved-changes";
 import { cookies } from "next/headers";
 import { SESSION_REVISION_COOKIE } from "@/lib/auth/session-revision";
 

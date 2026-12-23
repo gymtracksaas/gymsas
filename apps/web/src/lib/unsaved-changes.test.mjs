@@ -1,9 +1,10 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { enteredValues, hasChanged } from "./unsaved-changes.ts";
+import { enteredValues, hasChanged, isSamePageNavigation } from "./unsaved-changes.ts";
 
 const field = (name, value, type = "text") => ({ name, type, value });
 const checkbox = (value, checked) => ({ name: "siteIds", type: "checkbox", value, checked });
+const radio = (name, value, checked) => ({ name, type: "radio", value, checked });
 
 function form({ name = "", plan = "monthly", sites = [false, false], startDate = "2026-12-23", attempt = "first" } = {}) {
   return enteredValues([
@@ -39,4 +40,20 @@ test("a field that appears empty later is not a change until it holds a value", 
   const start = enteredValues([field("planId", "", "select-one")]);
   assert.equal(hasChanged(start, enteredValues([field("planId", "", "select-one"), field("memberId", "", "textarea")])), false);
   assert.equal(hasChanged(start, enteredValues([field("planId", "", "select-one"), field("memberId", "member-1", "textarea")])), true);
+});
+
+test("distinct radio values detect switching and reverting", () => {
+  const start = enteredValues([radio("priority", "normal", true), radio("priority", "important", false)]);
+  assert.equal(hasChanged(start, enteredValues([radio("priority", "normal", true), radio("priority", "important", false)])), false);
+  assert.equal(hasChanged(start, enteredValues([radio("priority", "normal", false), radio("priority", "important", true)])), true);
+  assert.equal(hasChanged(start, enteredValues([radio("priority", "normal", true), radio("priority", "important", false)])), false);
+});
+
+test("isSamePageNavigation detects clicking the already open page", () => {
+  const here = "https://gymtrack.example/dashboard/staff?organization=org-1";
+  assert.equal(isSamePageNavigation("/dashboard/staff?organization=org-1", here), true);
+  assert.equal(isSamePageNavigation("/dashboard/staff?organization=org-1#top", here), true);
+  assert.equal(isSamePageNavigation("/dashboard/members?organization=org-1", here), false);
+  assert.equal(isSamePageNavigation("/dashboard/staff?organization=org-2", here), false);
+  assert.equal(isSamePageNavigation("/select-organization", here), false);
 });

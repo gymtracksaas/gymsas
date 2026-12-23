@@ -8,7 +8,7 @@ import type { CreateStaffAction, CreateStaffState } from "../actions";
 import { loadStaffRoleOptions } from "../role-options";
 import type { StaffRolePage } from "../../roles/contracts";
 import { SECONDARY_ACTION_CLASS } from "@/components/actions";
-import { DiscardChangesDialog, useUnsavedChanges } from "@/components/unsaved-changes";
+import { DiscardChangesDialog, useSurroundingUnsavedChanges, useUnsavedChanges } from "@/components/unsaved-changes";
 import { StaffCreatedDialog, type CreatedStaffSummary } from "./staff-created-dialog";
 import { StaffResultMessage } from "./staff-result-message";
 import { useInvalidatingAction, useViewData } from "@/lib/view-data/view-data-context";
@@ -49,7 +49,9 @@ export function CreateStaffForm({
   const requested = useRef(false);
   const request = useRef<AbortController | null>(null);
   const formRef = useRef<HTMLFormElement>(null);
-  const guard = useUnsavedChanges();
+  const surrounding = useSurroundingUnsavedChanges();
+  const own = useUnsavedChanges();
+  const guard = surrounding ?? own;
   const { track, saved } = guard;
   const attachForm = useCallback((form: HTMLFormElement | null) => {
     formRef.current = form;
@@ -131,7 +133,11 @@ export function CreateStaffForm({
     requestAnimationFrame(() => nameRef.current?.focus());
   };
   const clearForm = () => {
-    formRef.current?.reset();
+    const form = formRef.current;
+    form?.reset();
+    for (const field of form?.querySelectorAll<HTMLInputElement>('input[name="displayName"], input[name="email"]') ?? []) {
+      field.value = "";
+    }
     setRoleId("");
     setSelectedSites([]);
   };
@@ -247,7 +253,7 @@ export function CreateStaffForm({
         open
       />
     ) : null}
-    <DiscardChangesDialog guard={guard} />
+    {surrounding ? null : <DiscardChangesDialog guard={own} />}
     </>
   );
 }

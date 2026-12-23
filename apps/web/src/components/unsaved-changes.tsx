@@ -1,15 +1,50 @@
 "use client";
 
+import Link from "next/link";
+import { useRouter } from "next/navigation";
 import { AlertDialog } from "radix-ui";
-import { createContext, useContext, useLayoutEffect, useMemo, useState, type ReactNode } from "react";
+import {
+  createContext,
+  useContext,
+  useEffect,
+  useLayoutEffect,
+  useMemo,
+  useState,
+  type ComponentProps,
+  type ReactNode,
+} from "react";
 
 import { Button } from "@/components/ui/button";
-import { enteredValues, hasChanged, type EnteredValues } from "@/lib/unsaved-changes";
+import { enteredValues, hasChanged, isSamePageNavigation, type EnteredValues } from "@/lib/unsaved-changes";
+
+export type UnsavedChangesLocale = "en" | "fr";
+
+interface TrackOptions {
+  locale?: UnsavedChangesLocale;
+  markSubmittedOnSubmit?: boolean;
+}
 
 interface TrackedEntry {
   start: EnteredValues | null;
   submitted: boolean;
+  locale: UnsavedChangesLocale;
+  rearm: () => void;
 }
+
+const COPY: Record<UnsavedChangesLocale, { title: string; description: string; keep: string; discard: string }> = {
+  en: {
+    title: "Discard your changes?",
+    description: "What you entered in this form will be lost.",
+    keep: "Keep editing",
+    discard: "Discard changes",
+  },
+  fr: {
+    title: "Abandonner vos modifications ?",
+    description: "Ce que vous avez saisi sera perdu.",
+    keep: "Continuer la saisie",
+    discard: "Abandonner",
+  },
+};
 
 const FIELDS = "input, select, textarea";
 
@@ -18,15 +53,45 @@ const read = (root: HTMLElement) =>
 
 const differs = (root: HTMLElement, entry: TrackedEntry) => entry.start !== null && hasChanged(entry.start, read(root));
 
-function createUnsavedChanges(setAsking: (asking: boolean) => void) {
+function createUnsavedChanges(
+  setAsking: (asking: UnsavedChangesLocale | false) => void,
+  beforeUnload: boolean,
+) {
   const mounted = new Map<HTMLElement, TrackedEntry>();
   const known = new WeakMap<HTMLElement, TrackedEntry>();
   let pendingLeave: (() => void) | null = null;
   let returnTargets: (Element | null)[] = [];
   let lastField: Element | null = null;
+  let beforeUnloadArmed = false;
+  let bypassed = false;
+
+  function findChanged(): TrackedEntry | null {
+    for (const [root, entry] of mounted) {
+      if (entry.submitted || differs(root, entry)) return entry;
+    }
+    return null;
+  }
 
   function isChanged() {
-    return [...mounted].some(([root, entry]) => entry.submitted || differs(root, entry));
+    return findChanged() !== null;
+  }
+
+  function onBeforeUnload(event: BeforeUnloadEvent) {
+    if (bypassed || !isChanged()) return;
+    event.preventDefault();
+    event.returnValue = "";
+  }
+
+  function armBeforeUnload() {
+    if (!beforeUnload || bypassed || beforeUnloadArmed || typeof window === "undefined") return;
+    beforeUnloadArmed = true;
+    window.addEventListener("beforeunload", onBeforeUnload);
+  }
+
+  function disarmBeforeUnload() {
+    if (!beforeUnloadArmed || typeof window === "undefined") return;
+    beforeUnloadArmed = false;
+    window.removeEventListener("beforeunload", onBeforeUnload);
   }
 
   function keep() {
@@ -34,9 +99,33 @@ function createUnsavedChanges(setAsking: (asking: boolean) => void) {
     setAsking(false);
   }
 
-  function track(root: HTMLElement | null) {
+  function track(root: HTMLElement | null, options?: TrackOptions) {
     if (!root) return;
-    const entry = known.get(root) ?? { start: read(root), submitted: false };
+    bypassed = false;
+    const locale = options?.locale ?? "en";
+    const markSubmitted = options?.markSubmittedOnSubmit ?? true;
+    const existing = known.get(root);
+    let armListenersAttached = false;
+
+    const arm = () => {
+      if (armListenersAttached) {
+        armListenersAttached = false;
+        root.removeEventListener("input", arm, true);
+        root.removeEventListener("change", arm, true);
+      }
+      armBeforeUnload();
+    };
+
+    const rearm = () => {
+      if (!beforeUnload || armListenersAttached) return;
+      armListenersAttached = true;
+      root.addEventListener("input", arm, true);
+      root.addEventListener("change", arm, true);
+    };
+
+    const entry: TrackedEntry = existing
+      ? { ...existing, locale, rearm }
+      : { start: read(root), submitted: false, locale, rearm };
     known.set(root, entry);
     mounted.set(root, entry);
 
@@ -45,19 +134,32 @@ function createUnsavedChanges(setAsking: (asking: boolean) => void) {
       remember();
       if (event.target instanceof Element && event.target.matches(FIELDS)) lastField = event.target;
     };
-    const submitted = () => { entry.submitted ||= differs(root, entry); };
+    const submitted = () => {
+      if (!markSubmitted) return;
+      entry.submitted ||= differs(root, entry);
+      if (entry.submitted) armBeforeUnload();
+    };
 
     root.addEventListener("focusin", focused);
     root.addEventListener("pointerdown", remember, true);
     root.addEventListener("keydown", remember, true);
     root.addEventListener("submit", submitted);
+    rearm();
     return () => {
       root.removeEventListener("focusin", focused);
       root.removeEventListener("pointerdown", remember, true);
       root.removeEventListener("keydown", remember, true);
       root.removeEventListener("submit", submitted);
+      if (armListenersAttached) {
+        armListenersAttached = false;
+        root.removeEventListener("input", arm, true);
+        root.removeEventListener("change", arm, true);
+      }
       mounted.delete(root);
-      if (!mounted.size) keep();
+      if (!mounted.size) {
+        disarmBeforeUnload();
+        keep();
+      }
     };
   }
 
@@ -67,26 +169,41 @@ function createUnsavedChanges(setAsking: (asking: boolean) => void) {
     keep,
     run(leave: () => void) {
       if (pendingLeave) return;
-      if (!isChanged()) {
+      const changed = findChanged();
+      if (!changed) {
         leave();
         return;
       }
       pendingLeave = leave;
       returnTargets = [lastField, document.activeElement];
-      setAsking(true);
+      setAsking(changed.locale);
     },
     discard() {
       const leave = pendingLeave;
       for (const entry of mounted.values()) entry.submitted = false;
+      disarmBeforeUnload();
       keep();
       leave?.();
     },
     saved() {
+      disarmBeforeUnload();
       for (const entry of mounted.values()) {
         entry.start = null;
         entry.submitted = false;
+        entry.rearm();
       }
       keep();
+    },
+    bypass() {
+      bypassed = true;
+      disarmBeforeUnload();
+      keep();
+    },
+    resume() {
+      bypassed = false;
+    },
+    dispose() {
+      disarmBeforeUnload();
     },
     restoreFocus() {
       const target = returnTargets.find((element) => element instanceof HTMLElement && element.isConnected && !element.matches(":disabled"));
@@ -96,26 +213,90 @@ function createUnsavedChanges(setAsking: (asking: boolean) => void) {
   };
 }
 
-export function useUnsavedChanges() {
-  const [asking, setAsking] = useState(false);
-  const [actions] = useState(() => createUnsavedChanges(setAsking));
+export function useUnsavedChanges(options?: { beforeUnload?: boolean }) {
+  const beforeUnload = options?.beforeUnload === true;
+  const [asking, setAsking] = useState<UnsavedChangesLocale | false>(false);
+  const [actions] = useState(() => createUnsavedChanges(setAsking, beforeUnload));
+
+  useEffect(() => {
+    if (!beforeUnload) return;
+    const onPageShow = () => actions.resume();
+    window.addEventListener("pageshow", onPageShow);
+    return () => {
+      window.removeEventListener("pageshow", onPageShow);
+      actions.dispose();
+    };
+  }, [actions, beforeUnload]);
+
   return useMemo(() => ({ ...actions, asking }), [actions, asking]);
 }
 
 export type UnsavedChanges = ReturnType<typeof useUnsavedChanges>;
+type UnsavedChangesActions = Omit<UnsavedChanges, "asking">;
 
-const UnsavedChangesContext = createContext<UnsavedChanges | null>(null);
+const UnsavedChangesContext = createContext<UnsavedChangesActions | null>(null);
 
 export function useSurroundingUnsavedChanges() {
   return useContext(UnsavedChangesContext);
 }
 
 export function UnsavedChangesProvider({ guard, children }: { guard: UnsavedChanges; children: ReactNode }) {
-  return <UnsavedChangesContext.Provider value={guard}>{children}</UnsavedChangesContext.Provider>;
+  const stable = useMemo<UnsavedChangesActions>(() => ({
+    track: guard.track,
+    isChanged: guard.isChanged,
+    keep: guard.keep,
+    run: guard.run,
+    discard: guard.discard,
+    saved: guard.saved,
+    bypass: guard.bypass,
+    resume: guard.resume,
+    dispose: guard.dispose,
+    restoreFocus: guard.restoreFocus,
+  }), [
+    guard.track,
+    guard.isChanged,
+    guard.keep,
+    guard.run,
+    guard.discard,
+    guard.saved,
+    guard.bypass,
+    guard.resume,
+    guard.dispose,
+    guard.restoreFocus,
+  ]);
+  return <UnsavedChangesContext.Provider value={stable}>{children}</UnsavedChangesContext.Provider>;
+}
+
+export function WorkspaceLink({
+  href,
+  onNavigate,
+  ...props
+}: Omit<ComponentProps<typeof Link>, "href" | "onNavigate"> & {
+  href: string;
+  onNavigate?: () => void;
+}) {
+  const guard = useSurroundingUnsavedChanges();
+  const router = useRouter();
+  return (
+    <Link
+      prefetch={false}
+      {...props}
+      href={href}
+      onNavigate={(event) => {
+        onNavigate?.();
+        if (guard && !isSamePageNavigation(href, window.location.href) && guard.isChanged()) {
+          event.preventDefault();
+          guard.run(() => router.push(href));
+        }
+      }}
+    />
+  );
 }
 
 export function DiscardChangesDialog({ guard }: { guard: UnsavedChanges }) {
   const { asking, keep } = guard;
+  const copy = COPY[asking || "en"];
+
   useLayoutEffect(() => {
     if (!asking) return;
     const onKeyDown = (event: KeyboardEvent) => {
@@ -129,7 +310,7 @@ export function DiscardChangesDialog({ guard }: { guard: UnsavedChanges }) {
   }, [asking, keep]);
 
   return (
-    <AlertDialog.Root open={guard.asking} onOpenChange={(open) => { if (!open) guard.keep(); }}>
+    <AlertDialog.Root open={Boolean(asking)} onOpenChange={(open) => { if (!open) guard.keep(); }}>
       <AlertDialog.Portal>
         <AlertDialog.Overlay className="fixed inset-0 z-50 bg-black/70 motion-safe:animate-in motion-safe:fade-in-0" />
         <AlertDialog.Content
@@ -139,13 +320,13 @@ export function DiscardChangesDialog({ guard }: { guard: UnsavedChanges }) {
             guard.restoreFocus();
           }}
         >
-          <AlertDialog.Title className="text-xl font-semibold tracking-tight">Discard your changes?</AlertDialog.Title>
-          <AlertDialog.Description className="mt-2 text-sm leading-relaxed text-muted-foreground">What you entered in this form will be lost.</AlertDialog.Description>
+          <AlertDialog.Title className="text-xl font-semibold tracking-tight">{copy.title}</AlertDialog.Title>
+          <AlertDialog.Description className="mt-2 text-sm leading-relaxed text-muted-foreground">{copy.description}</AlertDialog.Description>
           <div className="mt-5 flex flex-col gap-2 sm:flex-row-reverse">
             <AlertDialog.Cancel asChild>
-              <Button size="operational" type="button" variant="outline">Keep editing</Button>
+              <Button size="operational" type="button" variant="outline">{copy.keep}</Button>
             </AlertDialog.Cancel>
-            <Button size="operational" type="button" variant="destructive" onClick={guard.discard}>Discard changes</Button>
+            <Button size="operational" type="button" variant="destructive" onClick={guard.discard}>{copy.discard}</Button>
           </div>
         </AlertDialog.Content>
       </AlertDialog.Portal>

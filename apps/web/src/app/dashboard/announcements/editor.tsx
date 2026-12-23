@@ -1,11 +1,12 @@
 "use client";
 
-import { useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
 import { Dialog, DialogContent, DialogDescription, DialogTitle } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
+import { DiscardChangesDialog, useSurroundingUnsavedChanges, useUnsavedChanges } from "@/components/unsaved-changes";
 import { notifyAnnouncementChange } from "@/lib/announcements/refresh";
 import { currentSessionRevision, observeSessionRevision } from "@/lib/auth/session-revision";
 import { previewExpiration, submitAnnouncement } from "./actions";
@@ -17,6 +18,11 @@ export function AnnouncementEditor({ organizationId, organizationName, revision,
   organizationId: string; organizationName: string; revision: string | null; items: Items;
 }) {
   const router = useRouter();
+  const surrounding = useSurroundingUnsavedChanges();
+  const own = useUnsavedChanges();
+  const guard = surrounding ?? own;
+  const { track, saved } = guard;
+  const attachForm = useCallback((form: HTMLFormElement | null) => track(form, { locale: "fr", markSubmittedOnSubmit: false }), [track]);
   const [title, setTitle] = useState("");
   const [body, setBody] = useState("");
   const [priority, setPriority] = useState<"normal" | "important">("normal");
@@ -61,6 +67,7 @@ export function AnnouncementEditor({ organizationId, organizationName, revision,
         setSiteIds(null);
         setDeadline("");
         setDateError(false);
+        saved();
       }
       setFailed(false);
       setBusy(false);
@@ -77,7 +84,7 @@ export function AnnouncementEditor({ organizationId, organizationName, revision,
     <div className="grid items-start gap-6 xl:grid-cols-2">
       <Card className="gap-4 p-5">
         <h2 className="text-lg font-semibold">Nouvelle annonce</h2>
-        <form onSubmit={async event => {
+        <form ref={attachForm} onSubmit={async event => {
           event.preventDefault();
           if (busy || !title.trim() || !body.trim() || siteIds?.length === 0) return;
           setPreviewFailed(false);
@@ -95,27 +102,27 @@ export function AnnouncementEditor({ organizationId, organizationName, revision,
         }}>
           <fieldset disabled={busy} className="min-w-0 space-y-4">
             <label className="grid gap-2 text-sm font-medium">Titre
-              <Input required maxLength={150} value={title} placeholder="Ex. Horaires de Ramadan"
+              <Input name="title" required maxLength={150} value={title} placeholder="Ex. Horaires de Ramadan"
                 onChange={event => { key.current = null; setTitle(event.target.value); }} />
             </label>
             <label className="grid gap-2 text-sm font-medium">Message
-              <textarea required maxLength={4000} rows={6} value={body}
+              <textarea name="body" required maxLength={4000} rows={6} value={body}
                 className="resize-y rounded-lg border border-input bg-background p-3 font-normal focus-visible:ring-2 focus-visible:ring-ring"
                 onChange={event => { key.current = null; setBody(event.target.value); }} />
             </label>
             <fieldset className="space-y-2 text-sm" onChange={() => { key.current = null; }}>
               <legend className="font-medium">Destinataires · {organizationName}</legend>
               <label className="flex items-center gap-2">
-                <input type="radio" name="scope" checked={siteIds === null} onChange={() => setSiteIds(null)} />
+                <input type="radio" name="scope" value="all" checked={siteIds === null} onChange={() => setSiteIds(null)} />
                 Tous mes sites
               </label>
               <label className="flex items-center gap-2">
-                <input type="radio" name="scope" checked={siteIds !== null} onChange={() => setSiteIds([])} />
+                <input type="radio" name="scope" value="selected" checked={siteIds !== null} onChange={() => setSiteIds([])} />
                 Choisir un ou plusieurs sites
               </label>
               {siteIds && <div className="max-h-48 space-y-2 overflow-auto rounded-lg border p-3">
                 {sites.map(site => <label key={site.id} className="flex items-center gap-2 break-words">
-                  <input type="checkbox" checked={siteIds.includes(site.id)}
+                  <input type="checkbox" name="siteIds" value={site.id} checked={siteIds.includes(site.id)}
                     onChange={event => setSiteIds(event.target.checked ? [...siteIds, site.id] : siteIds.filter(id => id !== site.id))} />
                   {site.name}
                 </label>)}
@@ -128,7 +135,7 @@ export function AnnouncementEditor({ organizationId, organizationName, revision,
               <div className="flex flex-wrap gap-5">
                 {(["normal", "important"] as const).map(value => (
                   <label key={value} className="flex items-center gap-2">
-                    <input type="radio" name="priority" checked={priority === value}
+                    <input type="radio" name="priority" value={value} checked={priority === value}
                       onChange={() => { key.current = null; setPriority(value); }} />
                     {value === "normal" ? "Normale" : "Importante"}
                   </label>
@@ -137,7 +144,7 @@ export function AnnouncementEditor({ organizationId, organizationName, revision,
               <p className="text-muted-foreground">La dernière annonce importante active apparaît aussi sur l’accueil des destinataires.</p>
             </fieldset>
             <label className="grid gap-2 text-sm font-medium">Expiration facultative (heure de Casablanca)
-              <Input type="datetime-local" value={deadline} aria-invalid={dateError}
+              <Input name="deadline" type="datetime-local" value={deadline} aria-invalid={dateError}
                 onChange={event => { key.current = null; setDateError(false); setDeadline(event.target.value); }} />
             </label>
             {dateError && <p role="alert" className="text-sm text-destructive">Choisissez une heure future valide et non ambiguë à Casablanca.</p>}
