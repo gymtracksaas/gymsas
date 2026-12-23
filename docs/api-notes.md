@@ -31,6 +31,10 @@ Machine-validated OpenAPI specifications live in:
 
 Publishing, withdrawing and reading history are Owner-only; every other role gets 403. Active Owners use `POST /announcements` with a UUID Idempotency-Key and trimmed title (1–150) and body (1–4000). Replaying the same key, author, content, priority (`normal` by default or `important`), site set and expiration returns the original ID even after withdrawal. A conflicting reuse returns 409. `GET /announcements/history` accepts limit and offset and includes withdrawn and expired messages with site IDs and expiration status. On publication, omitted or null `siteIds` means all sites of the selected organization, including legacy posts. A selection requires 1–100 distinct site IDs from that organization. Optional `expiresAt` is a future UTC ISO instant with milliseconds, entered in Casablanca time. The web server resolves the local minute for preview, rejects ambiguous or missing times, and formats history using the same time zone rules. Confirmation submits the previewed instant. Expiration is exclusive. `POST /announcements/{id}/withdraw` requires `{"confirm":true}`. Repeated withdrawals preserve the initial timestamp. Each transition writes one audit event without message text in the same transaction. Staff see the change when their workspace next loads.
 
+## Administrator organization and site writes
+
+`POST`/`PATCH` on `/v1/admin/organizations` and on its `sites` accept a time zone only when the API runtime can read it and `pg_timezone_names` holds the exact name, the same rule `private.owner_save_site` applies to Owners. The check runs after authorization, inside the write transaction and before any write, only when a zone is sent; a site created without one inherits the organization's zone, which is checked too and refused rather than copied. A refusal is `400` with code `INVALID_TIMEZONE`, which the admin forms show on the time zone field. The edit forms send a zone only when it changed, so other edits leave a stored value alone and an Administrator can still correct a bad one. See [the contract](admin-organizations-api.yaml).
+
 ## First Owner provisioning
 
 Platform Admins use `/admin/organizations/{organizationId}/first-owner` to read or start the first Owner operation for an existing organization in setup. Creation accepts a name and email and reserves the operation before calling Auth. Retry reuses its reserved principal and verifies provenance on recovery. Reissue uses the credential delivery gate after the Owner has been created. An email collision never attaches an existing principal.
@@ -220,6 +224,63 @@ Owner-only routes (`Cache-Control: private, no-store`):
   organization write lock and audits in-transaction.
 
 The Caisse stream sends `application/x-ndjson` with `private, no-store, no-transform`. The credential, Owner, and site checks run before the first frame in the same scoped read transaction. The stream ignores the legacy `X-Gymtrack-Workspace: selected` projection header; the workspace frame is already included. The web renders authorized filters from the first frame and checks the second frame before displaying rows. It does not retry on the legacy endpoint or fetch a second workspace. Deploy the stream-capable API before its web consumer; reverse that order on rollback.
+
+## Password recovery by email
+
+Owners, staff and Platform Admins recover a password through two public routes
+([contract](password-recovery-api.yaml)). The web screens are `/forgot-password`
+and `/reset-password`; each posts to its own `…/submit` relay, so the browser
+never calls the API or the provider and never receives a session.
+
+`POST /password-recovery` answers `202` for every address before it looks the
+account up. The work after the answer runs under `waitUntil` and is not retried:
+
+| Account | Email |
+| --- | --- |
+| Active | Reset link |
+| Temporary password pending or expired | Notice to ask the gym owner or Gymtrack for a new one, without a link |
+| Access revoked everywhere, disabled at the provider, unknown or without Gymtrack access | None |
+
+The link is `<origin of MAIL_LOGIN_URL>/reset-password#<secret>`; the request's
+host is never used. The secret is in the URL fragment, the page removes it from
+the address bar, and opening the page calls nothing. The provider keeps only the
+newest link for an account and accepts it once.
+
+`POST /password-recovery/complete` checks the password rule, spends the secret,
+checks the account again, sets the password at the provider, moves the stored
+session cut-off of a completed first sign-in and then ends all provider
+sessions. The recovery session stays inside the API.
+
+- A refused or unchanged password after the secret was spent says that a new
+  link is needed. An unconfirmed provider write or cut-off write answers
+  `OUTCOME_UNKNOWN`, never success.
+- Moving the cut-off is the only change a completed credential gate accepts from
+  its own account: a later `invalid_before`, with every other column unchanged,
+  inside a transaction that sets `gymtrack.credential_recovery_self`. Access
+  tokens issued before it are refused on their next request.
+- An account without a stored cut-off (no credential gate) keeps an already
+  issued access token until it expires, at most one hour. Its refresh tokens stop
+  at once.
+- A password reset done directly at the provider does not move the cut-off.
+  Both first-password-change routes refuse a session that was not signed in with
+  a password (`403 PASSWORD_SIGN_IN_REQUIRED`).
+
+Limits per email, per network address and in total are shared by all API
+instances through `private.demo_request_rate_limits` under `password-recovery:`
+buckets. Reaching the total limit logs and reports `TOTAL_LIMIT_REACHED`.
+Delivery problems are reported as `LINK_NOT_ISSUED`, `MAIL_REJECTED`,
+`MAIL_UNKNOWN`, `MAIL_UNAVAILABLE` or `DELIVERY_FAILED`, and completion problems
+as `CUTOFF_NOT_MOVED` or `SESSIONS_NOT_ENDED`, all under the error category
+`password_recovery`.
+
+The API needs `SUPABASE_URL`, `SUPABASE_SECRET_KEY`, `RESEND_API_KEY`,
+`MAIL_FROM` and `MAIL_LOGIN_URL`; without them recovery answers `503`. The
+per-address limit sees the visitor only when `DEMO_REQUEST_RELAY_SECRET` matches
+in the API and web deployments; otherwise all visitors share the web server's
+address. `DEMO_REQUEST_TRUSTED_PROXY_HOPS` applies as it does to demo requests.
+Apply the migration, then deploy the API, then the web; reverse the order on
+rollback. An API without the migration answers `OUTCOME_UNKNOWN` when it cannot
+move a cut-off.
 
 ## Staff workspace context and credential recovery
 
@@ -561,12 +622,23 @@ The Caisse stream sends `application/x-ndjson` with `private, no-store, no-trans
   `site_assignments` row for `collected_site_id`, independent of
   `periods.read`, `payments.read` and `payments.collect`. The benchmark's
   summary-only role proves that no member or period details are returned.
-- PostgreSQL on the benchmark host (system tzdata) puts `Africa/Casablanca` at
-  UTC+0 from 2026-09-20, while Node's ICU data keeps UTC+1 until the 2027 Ramadan
-  window. The reporting boundaries come from PostgreSQL; the independent
-  calendar model agrees with it only outside that window, and boundary tests
-  avoid it. Check the tzdata of the database image before trusting site-local
-  dashboard dates there.
+- Morocco has kept UTC+0 since 2026-09-20 (IANA 2026c). Each layer has its own
+  copy of the rules: PostgreSQL computes stored cash days and reporting
+  boundaries from its tzdata, while Node.js and the browser compute default
+  dates and displayed times from theirs.
+  [The shared clock table](../scripts/db/morocco-clock.json) of instants and
+  expected local times, historical and unaffected zones included, is checked in
+  Node.js (`pnpm test:delivery`), PostgreSQL (database acceptance), Chromium
+  (browser journeys) and on a hosted database by
+  [`verify-api-runtime.mjs`](production/rollout.md#clock-data-checks). Sites keep
+  the zone name; never replace it with a fixed offset.
+- The web server formats receipt times, so the receipt, its copied text and the
+  Caisse agree even on a device with old time zone data. Collect, reverse, renew
+  and register confirmations use the zone of the site their response names. A
+  checkout reload uses the period's site zone, because its linked receipt names
+  no collection site. Every current payment writer records the period's site as
+  the collection site; a writer that differs must add it to that response. The
+  browser formats the time only when the server has no usable zone.
 - Cash receipts get their `id` from the API and are inserted without
   `RETURNING`, which would add the `app.payments` SELECT policies to the
   insert. The response uses the transaction time of the created period, which

@@ -35,6 +35,15 @@ type SitePatch = Partial<
   Pick<typeof sites.$inferInsert, (typeof sitePatchFields)[number]>
 >;
 
+function invalidTimezone() {
+  return new BadRequestException({
+    statusCode: 400,
+    error: 'Bad Request',
+    code: 'INVALID_TIMEZONE',
+    message: 'Invalid timezone',
+  });
+}
+
 function validateObject(
   value: unknown,
   allowed: readonly string[],
@@ -55,7 +64,9 @@ function validateObject(
       if (item !== null && typeof item !== 'string')
         throw new BadRequestException(`Invalid ${key}`);
     } else if (typeof item !== 'string' || item.trim().length === 0) {
-      throw new BadRequestException(`Invalid ${key}`);
+      throw key === 'timezone'
+        ? invalidTimezone()
+        : new BadRequestException(`Invalid ${key}`);
     }
   }
   return input;
@@ -74,13 +85,21 @@ function validateTextLimits(
 
 function validateTimezone(value: unknown) {
   if (value === undefined) return;
-  if (typeof value !== 'string' || value.length > 50)
-    throw new BadRequestException('Invalid timezone');
+  if (typeof value !== 'string' || value.length > 50) throw invalidTimezone();
   try {
     new Intl.DateTimeFormat('en', { timeZone: value });
   } catch {
-    throw new BadRequestException('Invalid timezone');
+    throw invalidTimezone();
   }
+}
+
+async function assertSupportedTimezone(tx: DatabaseTransaction, zone: unknown) {
+  if (zone === undefined) return;
+  validateTimezone(zone);
+  const match = await tx.execute(
+    sql`SELECT 1 FROM pg_catalog.pg_timezone_names WHERE name = ${zone}`,
+  );
+  if (match.length === 0) throw invalidTimezone();
 }
 
 export function validateSiteCreate(body: unknown): {
@@ -437,7 +456,7 @@ export class AdminProvisioningService {
           throw new BadRequestException('Invalid slug');
         validateTextLimits(input, { name: 150, phone: 30, email: 255 });
         validateCurrency(input.currency);
-        validateTimezone(input.timezone);
+        await assertSupportedTimezone(tx, input.timezone);
         if (typeof input.email === 'string' && !isValidEmail(input.email))
           throw new BadRequestException('Invalid email');
         const [row] = await tx
@@ -480,7 +499,7 @@ export class AdminProvisioningService {
       validateUuid(organizationId);
       validateTextLimits(input, { name: 150, phone: 30, email: 255 });
       validateCurrency(input.currency);
-      validateTimezone(input.timezone);
+      await assertSupportedTimezone(tx, input.timezone);
       if (typeof input.email === 'string' && !isValidEmail(input.email))
         throw new BadRequestException('Invalid email');
       const current = await lockOrganizationForAdminWrite(tx, organizationId);
@@ -550,12 +569,14 @@ export class AdminProvisioningService {
       if (!org) throw new NotFoundException('Organization not found');
       if (org.status === 'provisioning')
         throw new ConflictException('The Owner must complete first-site onboarding');
+      const timezone = input.timezone ?? org.timezone;
+      await assertSupportedTimezone(tx, timezone);
       const [row] = await tx
         .insert(sites)
         .values({
           organizationId,
-          name: input.name as string,
-          timezone: (input.timezone as string | undefined) ?? org.timezone,
+          name: input.name,
+          timezone,
         })
         .returning();
       await this.audit.record(tx, {
@@ -583,7 +604,7 @@ export class AdminProvisioningService {
       validateUuid(organizationId);
       validateUuid(siteId);
       validateTextLimits(input, { name: 150 });
-      validateTimezone(input.timezone);
+      await assertSupportedTimezone(tx, input.timezone);
       const org = await lockOrganizationForAdminWrite(tx, organizationId);
       if (!org) throw new NotFoundException('Organization not found');
       const [row] = await tx

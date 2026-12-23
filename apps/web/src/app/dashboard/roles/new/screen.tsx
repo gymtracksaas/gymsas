@@ -4,6 +4,7 @@ import { FormCancelLink, FormDialogBody } from "@/app/dashboard/_components/dash
 
 import { ActionLink } from "@/components/actions";
 import { Card } from "@/components/ui/card";
+import { UnsavedChangesScope } from "@/components/unsaved-changes";
 import { WorkspaceShell } from "../../_components/workspace-shell";
 import { createRoleAction } from "../actions";
 import { RoleForm } from "../_components/role-form";
@@ -91,16 +92,18 @@ export async function NewRoleScreen({
         </h1>
       </section>
       <Card className="max-w-2xl gap-4 rounded-2xl p-5 sm:p-7">
-        <RoleForm
-          action={createRoleAction}
-          catalog={catalog.data}
-          organizationId={selection.organizationId}
-        />
-        <div>
-          <FormCancelLink className={workspaceLinkClass} href={rolesHref}>
-            Cancel
-          </FormCancelLink>
-        </div>
+        <UnsavedChangesScope>
+          <RoleForm
+            action={createRoleAction}
+            catalog={catalog.data}
+            organizationId={selection.organizationId}
+          />
+          <div>
+            <FormCancelLink className={workspaceLinkClass} href={rolesHref}>
+              Cancel
+            </FormCancelLink>
+          </div>
+        </UnsavedChangesScope>
       </Card>
     </FormWorkspace>
   );

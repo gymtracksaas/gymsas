@@ -59,6 +59,10 @@ const CREATE_ORGANIZATION_TIMEZONE_HINT =
  */
 export const CREATE_ORGANIZATION_DEFAULT_TIMEZONE = "Africa/Casablanca";
 
+export const TIMEZONE_ERROR_CODE = "INVALID_TIMEZONE";
+export const TIMEZONE_ERROR_MESSAGE =
+  "Enter a valid time zone name, for example Africa/Casablanca.";
+
 export interface CreateOrganizationFieldDescriptor {
   readonly name: CreateOrganizationFieldName;
   readonly label: string;
@@ -168,11 +172,11 @@ function text(value: unknown): string {
   return typeof value === "string" ? value.trim() : "";
 }
 
-/** IANA check, matching how the API accepts a timezone. */
 export function isSupportedTimezone(value: string): boolean {
   if (value.length === 0 || value.length > CREATE_ORGANIZATION_TIMEZONE_MAX_LENGTH) {
     return false;
   }
+  if (/^[+-]/.test(value)) return false;
   try {
     new Intl.DateTimeFormat("en", { timeZone: value });
     return true;
@@ -270,10 +274,7 @@ export function parseCreateOrganizationForm(raw: Record<string, unknown>): Creat
   if (values.timezone.length === 0) {
     fieldErrors.push({ name: "timezone", message: "Timezone is required." });
   } else if (!isSupportedTimezone(values.timezone)) {
-    fieldErrors.push({
-      name: "timezone",
-      message: "Timezone must be an IANA name, for example Africa/Casablanca.",
-    });
+    fieldErrors.push({ name: "timezone", message: TIMEZONE_ERROR_MESSAGE });
   }
 
   return { values, fieldErrors, isValid: fieldErrors.length === 0 };

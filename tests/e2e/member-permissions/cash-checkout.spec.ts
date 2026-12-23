@@ -841,6 +841,7 @@ defaultActionsTest("cashier preset provisions two staff with one restricted role
   await expect(page.getByRole("button", { name: "Create staff account" })).toBeDisabled();
   await page.getByLabel("Site A", {exact:true}).check();
   await page.getByRole("button", {name:"Cancel",exact:true}).click();
+  await page.getByRole("alertdialog", {name:"Discard your changes?",exact:true}).getByRole("button", {name:"Discard changes",exact:true}).click();
   expect(roles()).toEqual([]);
   const own = { authorization: `Bearer ${auth.tokenFor(owner)}`, "x-organization-id": organization };
   const create = (email: string, siteIds = [siteA]) => request.post(`${LOCAL_API_URL}/staff`, {

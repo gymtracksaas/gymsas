@@ -41,6 +41,7 @@ module.registerHooks({
 const { collectCash, configureCode, renew, reverseCash } = await import("./checkout-actions.ts");
 const { POST: readCheckout } = await import("./checkout-read/route.ts");
 const { captureRenewalAttempt } = await import("./renewal-attempt.ts");
+const { parseCheckoutRead } = await import("./checkout-response.ts");
 
 const API_URL = "https://api.example.test";
 process.env.NEXT_PUBLIC_API_URL = API_URL;
@@ -199,6 +200,29 @@ test("a renewal retry under the same key replays the captured operation exactly"
   });
 });
 
+test("cash confirmations and renewal receipts carry the time formatted by the web server", async () => {
+  respond = ({ url }) => url.endsWith("/v1/me/context")
+    ? contextFor(organization)
+    : Response.json({ id: id(40), amountMinor: "30000", receivedAt: "2026-12-31T23:30:00.000Z", collectedSiteId: SITE_ID, reversal: null });
+  const collected = await collectCash(ORGANIZATION_ID, KEY, id(50), "30000", null);
+  assert.equal(collected.ok, true);
+  assert.match(collected.data.receivedAtText, /31\/12\/2026.*23:30:00/);
+
+  respond = ({ url }) => url.endsWith("/v1/me/context")
+    ? contextFor(organization)
+    : Response.json({ id: id(70), periodId: id(71), receipt: {
+      paymentId: id(41), exempt: false,
+      member: { id: id(3), firstName: "Amina", lastName: "Idrissi", phone: null, memberNumber: "GT-000123" },
+      site: { id: SITE_ID, name: "Centre" }, plan: { id: id(60), name: "Mensuel", durationMonths: 1 },
+      startDate: "2026-12-31", endDate: "2027-01-30", nextPaymentDate: "2027-01-30",
+      amountMinor: "30000", currency: "MAD", recordedAt: "2026-12-31T23:30:00.000Z",
+    } });
+  const attempt = captureRenewalAttempt({ id: id(60), price: "300.00", months: 1 }, "2026-12-31");
+  const renewed = await renew(ORGANIZATION_ID, KEY, id(70), attempt, null);
+  assert.equal(renewed.ok, true);
+  assert.equal(renewed.data.receipt.recordedAtText, collected.data.receivedAtText);
+});
+
 after(() => {
   globalThis.fetch = realFetch;
 });
@@ -228,6 +252,8 @@ test("a checkout read returns period and receipt privately from one verified con
   assert.equal(read.period.paymentId, paymentId);
   assert.equal(read.period.timeZone, "America/New_York");
   assert.equal(read.receipt.data.id, paymentId);
+  assert.match(read.receipt.data.receivedAtText, /01\/12\/2026.*06:00:00/);
+  assert.equal(parseCheckoutRead(read).receipt.data.receivedAtText, read.receipt.data.receivedAtText);
   assert.equal(calls.filter(({ url }) => url.endsWith("/v1/me/context")).length, 1);
   assert.ok(calls.every(({ method }) => method === "GET"));
 

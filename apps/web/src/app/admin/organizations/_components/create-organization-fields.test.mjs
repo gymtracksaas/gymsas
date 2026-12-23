@@ -20,6 +20,7 @@ import {
   parseCreateOrganizationForm,
   readCreateOrganizationFields,
   slugifyOrganizationName,
+  TIMEZONE_ERROR_MESSAGE,
 } from "./create-organization-fields.ts";
 import {
   describeCreateOrganizationPanelTone,
@@ -182,16 +183,18 @@ test("a malformed contact email is rejected, and a blank one is not", () => {
 });
 
 test("a timezone Gymtrack would reject is caught before the submit", () => {
-  for (const timezone of ["Casablanca", "Africa/Nope", "GMT+5"]) {
+  for (const timezone of ["Casablanca", "Africa/Nope", "GMT+5", "+01:00", "+0100", "-01:00"]) {
     const result = parseCreateOrganizationForm({ ...VALID, timezone });
     assert.equal(result.isValid, false, `"${timezone}" must be rejected`);
     assert.equal(
       result.fieldErrors.find((error) => error.name === "timezone").message,
-      "Timezone must be an IANA name, for example Africa/Casablanca.",
+      TIMEZONE_ERROR_MESSAGE,
     );
   }
   assert.equal(isSupportedTimezone("Africa/Casablanca"), true);
   assert.equal(isSupportedTimezone("UTC"), true);
+  assert.equal(isSupportedTimezone("Africa/casablanca"), true, "exact capital letters are the API's decision");
+  assert.equal(TIMEZONE_ERROR_MESSAGE, "Enter a valid time zone name, for example Africa/Casablanca.");
   assert.equal(isSupportedTimezone(""), false);
   assert.equal(isSupportedTimezone("t".repeat(CREATE_ORGANIZATION_TIMEZONE_MAX_LENGTH + 1)), false);
 });

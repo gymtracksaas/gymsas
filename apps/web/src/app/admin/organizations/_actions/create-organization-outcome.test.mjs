@@ -212,15 +212,17 @@ test("success refreshes the list and lands on the new organization's detail page
   assert.equal(/redirect\("\/admin\/organiza/.test(action), false);
 });
 
-test("a recoverable failure returns the typed values and invents no field error", () => {
+test("a recoverable failure returns the typed values and blames a field only when the API names it", () => {
   const action = stripComments(readSource("create-organization.ts"));
 
   // Both failure returns echo the values, so a rejected submit keeps the input.
   assert.equal((action.match(/values: parsed\.values/g) ?? []).length, 2);
-  // The API's rejection is not attributed to a field the Admin may not have
-  // touched: only the local check can produce a field error.
   assert.match(
     action,
-    /const outcome = describeCreateOrganizationFailure\(\{[\s\S]*?values: parsed\.values,\s*fieldErrors: \[\]/,
+    /const refusedTimezone = error instanceof AdminApiError && error\.code === TIMEZONE_ERROR_CODE;/,
+  );
+  assert.match(
+    action,
+    /values: parsed\.values,\s*fieldErrors: refusedTimezone \? \[\{ name: "timezone", message: TIMEZONE_ERROR_MESSAGE \}\] : \[\]/,
   );
 });

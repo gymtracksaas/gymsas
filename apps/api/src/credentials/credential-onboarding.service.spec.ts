@@ -139,6 +139,24 @@ describe('CredentialOnboardingService provider mutation ownership', () => {
     expect(state.gate.state).toBe('completed');
   });
 
+  it('refuses a first password change from a session opened without a password', async () => {
+    const state = { gate: gate() };
+    const read = vi.fn(async () => ({ ...state.gate }));
+    const authAdmin = { setInitialCredential: vi.fn(), findCredentialGeneration: vi.fn() };
+    const service = new CredentialOnboardingService(
+      serializedDatabase(state) as never,
+      { read } as never,
+      authAdmin as never,
+      { record: vi.fn() } as never,
+    );
+    const recovered: AuthenticatedUser = { ...owner(), withoutPasswordSignIn: true };
+
+    await expectCode(service.changePassword(recovered, 'access-token', { newPassword: 'Recovered-new-pass-48!' }), 'PASSWORD_SIGN_IN_REQUIRED');
+    await expectCode(service.resumePasswordChange(recovered), 'PASSWORD_SIGN_IN_REQUIRED');
+    expect(read).not.toHaveBeenCalled();
+    expect(authAdmin.setInitialCredential).not.toHaveBeenCalled();
+  });
+
   it('serializes overlapping changes and does not let a losing Auth write overwrite the winner', async () => {
     const state = { gate: gate() };
     const database = serializedDatabase(state);
