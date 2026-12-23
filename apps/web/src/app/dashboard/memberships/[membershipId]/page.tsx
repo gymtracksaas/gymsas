@@ -17,7 +17,7 @@ import { formatSiteDate } from "@/lib/format";
 import { CheckoutWorkspace } from "../../deadlines/checkout-workspace";
 import { checkoutCapabilities } from "../../deadlines/checkout-capabilities";
 import { PeriodCashButton } from "../../deadlines/checkout-triggers";
-import { canCollectCash, canReadCashReceipts, membershipPeriodsPage, paymentLabels } from "../../deadlines/contracts";
+import { canCollectCash, canReadCashReceipts, dateMeaningLabels, membershipPeriodsPage, paymentLabels } from "../../deadlines/contracts";
 
 export const dynamic = "force-dynamic";
 
@@ -88,7 +88,7 @@ export default async function MembershipDetailPage({ params, searchParams }: { p
         <Detail label="Plan">{planResult.ok ? <><Link className={MEMBERSHIP_LINK} href={workspaceHref(`/dashboard/plans/${membership.planId}`, membershipResult.organizationId)} prefetch={false}>{planResult.data.name}</Link> · {planResult.data.price} {planResult.data.currency}</> : <span className="text-muted-foreground">{membershipRelationLabel(planResult.failure, "plan")}</span>}</Detail>
         <Detail label="Site">{site?.name ?? "Authorized site"}</Detail>
         <Detail label="Current status"><MembershipValidityView membership={membership} /></Detail>
-        <Detail label="Start date">{membership.startDate}</Detail><Detail label="End date">{membership.endDate}</Detail>
+        <Detail label="Start date"><time dateTime={membership.startDate}>{formatSiteDate(membership.startDate)}</time></Detail><Detail label={dateMeaningLabels.en.membershipEnds}><time dateTime={membership.endDate}>{formatSiteDate(membership.endDate)}</time></Detail>
         <Detail label="Duration">{planResult.ok ? <>{planResult.data.durationMonths} {planResult.data.durationMonths === 1 ? "month" : "months"} (display only)</> : <span className="text-muted-foreground">{membershipRelationLabel(planResult.failure, "duration")}</span>}</Detail>
       </dl>
       <div className="flex flex-wrap gap-3">
@@ -106,7 +106,7 @@ export default async function MembershipDetailPage({ params, searchParams }: { p
               {periods.map(period => (
                 <li key={period.id} className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-border bg-card px-4 py-3">
                   <span className="text-sm">
-                    Échéance <time dateTime={period.dueDate}>{formatSiteDate(period.dueDate)}</time> · {paymentLabels[period.paymentState]}
+                    {dateMeaningLabels.fr.paymentDueOn} <time dateTime={period.dueDate}>{formatSiteDate(period.dueDate)}</time> · {paymentLabels[period.paymentState]}
                   </span>
                   <PeriodCashButton paymentState={period.paymentState} target={{ ...cashTarget, periodId: period.id }} />
                 </li>

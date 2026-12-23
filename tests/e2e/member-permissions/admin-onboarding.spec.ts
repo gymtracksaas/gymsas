@@ -1,6 +1,6 @@
 import { identityContextOptions } from "./evidence.ts";
 import { randomUUID } from "node:crypto";
-import type { BrowserContext, Page } from "@playwright/test";
+import type { BrowserContext, Locator, Page } from "@playwright/test";
 
 import { expect, test as journeyTest } from "./journey-fixtures.ts";
 
@@ -157,6 +157,39 @@ async function siteCountFor(
     `SELECT count(*) AS "count" FROM app.sites WHERE organization_id = '${organizationId}'`,
   );
   return asInt(rowField(rows[0], "count"), "count");
+}
+
+const TIMEZONE_ERROR = "Enter a valid time zone name, for example Africa/Casablanca.";
+
+async function expectRefusedTimezone(
+  page: Page,
+  form: { scope: Locator; zone: Locator; submit: Locator; kept: Locator; keptValue: string; selected: string },
+): Promise<void> {
+  const attempts = [
+    { viewport: { width: 1280, height: 720 }, zone: "Africa/casablanca" },
+    { viewport: { width: 412, height: 915 }, zone: "+01:00" },
+  ];
+  const submitted = form.scope.locator('input[name="timezone"]');
+  for (const { viewport, zone } of attempts) {
+    await page.setViewportSize(viewport);
+    await form.zone.fill(zone);
+    await expect(page.getByText(/No time zone matches/).first(), `${zone} is not offered by the list`).toBeVisible();
+    await form.zone.press("Escape");
+    await expect(form.zone, "unknown text keeps the selected zone").toHaveValue(form.selected);
+    await submitted.evaluate((input: HTMLInputElement, value) => { input.value = value; }, zone);
+    await form.submit.click();
+    await expect(form.zone, `${zone} moves focus to the time zone field`).toBeFocused();
+    await expect(form.zone).toHaveAttribute("aria-invalid", "true");
+    await expect(form.zone).toHaveAccessibleDescription(new RegExp(escapeRegExp(TIMEZONE_ERROR)));
+    await expect(form.scope.getByText(TIMEZONE_ERROR, { exact: true })).toBeVisible();
+    await expect(form.kept, "the other entry is kept").toHaveValue(form.keptValue);
+  }
+  await page.setViewportSize(attempts[0].viewport);
+}
+
+async function chooseTimeZone(page: Page, zone: Locator, query: string, option: RegExp): Promise<void> {
+  await zone.fill(query);
+  await page.getByRole("option", { name: option }).click();
 }
 
 test.describe("admin onboarding from public demo request to owner workspace", () => {
@@ -317,33 +350,18 @@ test.describe("admin onboarding from public demo request to owner workspace", ()
       };
       await verifyHotReadDenials(403, "PASSWORD_CHANGE_REQUIRED");
 
-      await test.step("change the temporary password", async () => {
+      await test.step("change the temporary password and continue automatically to first-site setup", async () => {
         await ownerPage.getByLabel("Current temporary password").fill(temporaryPassword);
         await ownerPage.getByLabel("New password", { exact: true }).fill(replacementPassword);
         await ownerPage.getByLabel("Confirm new password").fill(replacementPassword);
         await ownerPage.getByRole("button", { name: "Change password" }).click();
-        await expect(
-          ownerPage.getByText("Password changed. Sign in again with your new password."),
-        ).toBeVisible({ timeout: 30_000 });
-        const gates = acceptance.harness.queryRows(`SELECT state FROM private.credential_gates WHERE organization_id = '${organizationId}'`);
-        expect(gates, "the Owner has one credential gate").toHaveLength(1);
-        expect(rowField(gates[0], "state"), "password change completes the credential gate").toBe("completed");
-      });
-
-      await test.step("re-sign in with the replacement password", async () => {
-        // JWT iat has second precision. The gate deliberately rejects the
-        // entire password-change second, including a very fast new sign-in.
-        const gates = acceptance.harness.queryRows(`SELECT floor(extract(epoch FROM invalid_before)) AS cutoff FROM private.credential_gates WHERE organization_id = '${organizationId}'`);
-        const cutoff = asInt(rowField(gates[0], "cutoff"), "cutoff");
-        await expect.poll(() => Math.floor(Date.now() / 1000), {
-          message: "a new sign-in must be issued after the credential cutoff",
-        }).toBeGreaterThan(cutoff);
-        await ownerPage.getByRole("link", { name: "Go to sign in" }).click();
-        await signIn(ownerPage, applicant.email, replacementPassword);
-        await expect(ownerPage, "onboarding continues at first-site setup").toHaveURL(
+        await expect(ownerPage, "onboarding continues automatically at first-site setup").toHaveURL(
           /\/onboarding\/first-site/,
           { timeout: 30_000 },
         );
+        const gates = acceptance.harness.queryRows(`SELECT state FROM private.credential_gates WHERE organization_id = '${organizationId}'`);
+        expect(gates, "the Owner has one credential gate").toHaveLength(1);
+        expect(rowField(gates[0], "state"), "password change completes the credential gate").toBe("completed");
       });
 
       await test.step("an invalidated session offers recovery without a redirect loop", async () => {
@@ -618,15 +636,7 @@ test.describe("admin onboarding from public demo request to owner workspace", ()
       await ownerPage.getByLabel("New password", { exact: true }).fill(replacement);
       await ownerPage.getByLabel("Confirm new password").fill(replacement);
       await ownerPage.getByRole("button", { name: "Change password" }).click();
-      await expect(ownerPage.getByText("Password changed. Sign in again with your new password.")).toBeVisible();
-      const [gate] = acceptance.harness.queryRows(`
-        SELECT floor(extract(epoch FROM invalid_before)) AS cutoff
-        FROM private.credential_gates WHERE organization_id = '${organizationId}'
-      `);
-      await expect.poll(() => Math.floor(Date.now() / 1000)).toBeGreaterThan(asInt(rowField(gate, "cutoff"), "cutoff"));
-      await ownerPage.getByRole("link", { name: "Go to sign in" }).click();
-      await signIn(ownerPage, applicant.email, replacement);
-      await expect(ownerPage.getByRole("heading", { name: "Create your first site" })).toBeVisible();
+      await expect(ownerPage.getByRole("heading", { name: "Create your first site" })).toBeVisible({ timeout: 30_000 });
       await ownerPage.getByLabel("Site name").fill("Atlas First Site");
       await ownerPage.getByRole("button", { name: "Create first site" }).click();
       await expect(ownerPage.locator("#dashboard-heading")).toContainText(gymName);
@@ -648,6 +658,133 @@ test.describe("admin onboarding from public demo request to owner workspace", ()
       await expect(
         page.getByText("You do not have access to this organization or site."),
       ).toBeVisible();
+    });
+  });
+
+  test("a refused time zone stays on its field in every administrator form and locks no gym out", async ({ page, browser, acceptance }) => {
+    const tag = randomUUID();
+    const gymName = `Atlas zones ${tag}`;
+    const renamed = `Atlas zones renamed ${tag}`;
+    const slug = `zones-${tag}`;
+    const owner = JOURNEY_FIXTURES.multiOrganization;
+    const storedSites = (organizationId: string) => acceptance.harness.queryRows(
+      `SELECT name, timezone FROM app.sites WHERE organization_id = '${organizationId}' ORDER BY name`,
+    );
+    const storedOrganization = (organizationId: string) => acceptance.harness.queryRows(
+      `SELECT name, timezone FROM app.organizations WHERE id = '${organizationId}'`,
+    );
+    await signInAsPlatformAdmin(page);
+
+    const organizationId = await test.step("refuse, then create the organization", async () => {
+      await page.goto("/admin/organizations/new");
+      const name = page.getByRole("textbox", { name: "Organization name", exact: true });
+      const zone = page.getByRole("combobox", { name: "Time zone", exact: true });
+      const submit = page.getByRole("button", { name: "Create organization", exact: true });
+      await name.fill(gymName);
+      await page.getByRole("textbox", { name: "Slug", exact: true }).fill(slug);
+      await expectRefusedTimezone(page, {
+        scope: page.locator("body"),
+        zone,
+        submit,
+        kept: name,
+        keptValue: gymName,
+        selected: "Africa/Casablanca",
+      });
+      expect(acceptance.harness.queryRows(`SELECT id FROM app.organizations WHERE slug = '${slug}'`), "a refused zone creates nothing").toEqual([]);
+
+      await chooseTimeZone(page, zone, "paris", /Europe\/Paris/);
+      await submit.click();
+      await expect(page).toHaveURL(/\/admin\/organizations\/[0-9a-f-]{36}$/);
+      await expect(page.getByRole("heading", { level: 1, name: gymName, exact: true })).toBeVisible();
+      const rows = acceptance.harness.queryRows(`SELECT id FROM app.organizations WHERE slug = '${slug}'`);
+      expect(rows, "the valid submit creates one organization").toHaveLength(1);
+      return asString(rowField(rows[0], "id"), "id");
+    });
+
+    acceptance.harness.adminSql(`
+      UPDATE app.organizations SET status = 'active' WHERE id = '${organizationId}';
+      INSERT INTO app.sites (id, organization_id, name, timezone)
+        VALUES ('${randomUUID()}', '${organizationId}', 'Main site', 'Europe/Paris');
+      INSERT INTO app.staff_memberships (id, organization_id, auth_user_id, role)
+        VALUES ('${randomUUID()}', '${organizationId}', '${owner.userId}', 'owner');
+    `);
+    await page.reload();
+
+    const details = page.getByRole("region", { name: "Organization details", exact: true });
+    const sites = page.getByRole("region", { name: "Sites", exact: true });
+    const siteRows = sites.getByRole("listitem");
+
+    await test.step("refuse, then save the organization details", async () => {
+      const name = details.getByRole("textbox", { name: "Organization name", exact: true });
+      const zone = details.getByRole("combobox", { name: "Time zone", exact: true });
+      const submit = details.getByRole("button", { name: "Save organization details", exact: true });
+      await name.fill(renamed);
+      await expectRefusedTimezone(page, { scope: details, zone, submit, kept: name, keptValue: renamed, selected: "Europe/Paris" });
+      await page.reload();
+      await expect(name).toHaveValue(gymName);
+      await expect(zone).toHaveValue("Europe/Paris");
+      expect(storedOrganization(organizationId)).toEqual([{ name: gymName, timezone: "Europe/Paris" }]);
+
+      await name.fill(renamed);
+      await chooseTimeZone(page, zone, "UTC", /^UTC/);
+      await submit.click();
+      await expect(page.getByRole("heading", { level: 1, name: renamed, exact: true })).toBeVisible();
+      expect(storedOrganization(organizationId)).toEqual([{ name: renamed, timezone: "UTC" }]);
+      await page.reload();
+    });
+
+    await test.step("refuse, then save the site", async () => {
+      await expect(siteRows).toHaveCount(1);
+      const name = siteRows.getByRole("textbox", { name: "Site name", exact: true });
+      const zone = siteRows.getByRole("combobox", { name: "Time zone", exact: true });
+      const submit = siteRows.getByRole("button", { name: "Save", exact: true });
+      await name.fill("Front desk");
+      await expectRefusedTimezone(page, { scope: siteRows, zone, submit, kept: name, keptValue: "Front desk", selected: "Europe/Paris" });
+      await page.reload();
+      await expect(name).toHaveValue("Main site");
+      await expect(zone).toHaveValue("Europe/Paris");
+      expect(storedSites(organizationId)).toEqual([{ name: "Main site", timezone: "Europe/Paris" }]);
+
+      await name.fill("Front desk");
+      await chooseTimeZone(page, zone, "maroc", /Africa\/Casablanca/);
+      await submit.click();
+      await expect.poll(() => storedSites(organizationId)).toEqual([{ name: "Front desk", timezone: "Africa/Casablanca" }]);
+      await page.reload();
+      await expect(name).toHaveValue("Front desk");
+      await expect(zone).toHaveValue("Africa/Casablanca");
+    });
+
+    await test.step("refuse, then add exactly one site and empty the form", async () => {
+      const form = sites.locator("form").filter({ has: page.getByRole("button", { name: "Add site", exact: true }) });
+      const name = form.getByRole("textbox", { name: "Site name", exact: true });
+      const zone = form.getByRole("combobox", { name: "Time zone", exact: true });
+      const submit = form.getByRole("button", { name: "Add site", exact: true });
+      await name.fill("Second site");
+      await expectRefusedTimezone(page, { scope: form, zone, submit, kept: name, keptValue: "Second site", selected: "UTC" });
+      expect(storedSites(organizationId), "a refused zone adds no site").toHaveLength(1);
+
+      await expect(zone, "Add site starts on the organization zone").toHaveValue("UTC");
+      await submit.click();
+      await expect(siteRows).toHaveCount(2);
+      await expect(name, "a successful add empties the form").toHaveValue("");
+      await expect(zone, "a successful add returns to the organization zone").toHaveValue("UTC");
+      await expect(form.getByText(TIMEZONE_ERROR, { exact: true })).toHaveCount(0);
+      expect(storedSites(organizationId)).toEqual([
+        { name: "Front desk", timezone: "Africa/Casablanca" },
+        { name: "Second site", timezone: "UTC" },
+      ]);
+    });
+
+    await test.step("the Owner of the gym still opens its workspace", async () => {
+      const ownerContext = await browser.newContext(identityContextOptions());
+      try {
+        const ownerPage = await ownerContext.newPage();
+        await signIn(ownerPage, owner.email, FIXTURE_PASSWORD);
+        await ownerPage.goto(`/dashboard?organization=${organizationId}`);
+        await expect(ownerPage.locator("#dashboard-heading")).toContainText(renamed);
+      } finally {
+        await ownerContext.close();
+      }
     });
   });
 });

@@ -3,13 +3,14 @@
 import { Button } from "@/components/ui/button";
 import { NativeSelect } from "@/components/ui/select";
 import Link from "next/link";
-import { useActionState, useEffect, useEffectEvent, useRef, useState } from "react";
+import { useActionState, useCallback, useEffect, useEffectEvent, useRef, useState } from "react";
 import type { CreateStaffAction, CreateStaffState } from "../actions";
 import { loadStaffRoleOptions } from "../role-options";
 import type { StaffRolePage } from "../../roles/contracts";
 import { SECONDARY_ACTION_CLASS } from "@/components/actions";
 import { StaffCreatedDialog, type CreatedStaffSummary } from "./staff-created-dialog";
 import { StaffResultMessage } from "./staff-result-message";
+import { DiscardChangesDialog, useUnsavedChanges } from "@/components/unsaved-changes";
 import { useInvalidatingAction, useViewData } from "@/lib/view-data/view-data-context";
 
 const initial: CreateStaffState = { message: null };
@@ -48,6 +49,12 @@ export function CreateStaffForm({
   const requested = useRef(false);
   const request = useRef<AbortController | null>(null);
   const formRef = useRef<HTMLFormElement>(null);
+  const guard = useUnsavedChanges();
+  const { track, saved } = guard;
+  const attachForm = useCallback((form: HTMLFormElement | null) => {
+    formRef.current = form;
+    return track(form);
+  }, [track]);
   useEffect(() => () => request.current?.abort(), []);
 
   function loadRoles(quiet = false) {
@@ -75,6 +82,10 @@ export function CreateStaffForm({
       setRoleOptions({ status: "failed", denied: error instanceof Error && error.message === "denied" });
     });
   }
+  const created = Boolean(state.created);
+  useEffect(() => {
+    if (created) saved();
+  }, [state, created, saved]);
   const [roleId, setRoleId] = useState("");
   const [selectedSites, setSelectedSites] = useState<string[]>([]);
   const [popup, setPopup] = useState<CreatedStaffSummary | null>(null);
@@ -131,6 +142,12 @@ export function CreateStaffForm({
     preset.permissionKeys.some(key => !existing.permissions.includes(key)));
   const unavailable = permissions?.some(item => !item?.grantable || !item.activated || !item.implemented);
 
+  const clearForm = () => {
+    for (const field of formRef.current?.querySelectorAll<HTMLInputElement>('[name="displayName"], [name="email"]') ?? []) field.value = "";
+    setRoleId("");
+    setSelectedSites([]);
+  };
+
   const ensureRoles = () => {
     if (!requested.current) loadRoles();
   };
@@ -144,7 +161,7 @@ export function CreateStaffForm({
   return (
     <>
     <form
-      ref={formRef}
+      ref={attachForm}
       action={formAction}
       aria-busy={pending}
       className="grid gap-4 sm:grid-cols-2"
@@ -215,7 +232,7 @@ export function CreateStaffForm({
         <Button variant="unstyled" className={SECONDARY_ACTION_CLASS} disabled={pending || !roleId || Boolean(preset && (unavailable || conflict || !selectedSites.length))} type="submit">
           {pending ? "Creating…" : state.outcomeUnknown ? "Retry reconciliation safely" : "Create staff account"}
         </Button>
-        <Button type="reset" variant="outline" disabled={pending} onClick={() => { setRoleId(""); setSelectedSites([]); }}>Cancel</Button>
+        <Button type="button" variant="outline" disabled={pending} onClick={() => guard.run(clearForm)}>Cancel</Button>
         <p className="text-xs text-muted-foreground">A temporary credential is sent through the approved delivery flow and is never shown here.</p>
       </div>
       {state.message ? (
@@ -234,6 +251,7 @@ export function CreateStaffForm({
         open
       />
     ) : null}
+    <DiscardChangesDialog guard={guard} />
     </>
   );
 }

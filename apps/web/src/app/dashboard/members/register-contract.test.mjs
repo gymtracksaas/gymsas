@@ -249,3 +249,27 @@ test("receipt lookup never equates an unknown attempt with a confirmed receipt",
   assert.throws(() => registrationReceiptLookup({ status: "unconfirmed", receipt: {} }));
   assert.throws(() => registrationReceiptLookup({ status: "found" }));
 });
+
+test("confirmed registration receipt opens in a dialog outside the form and replaces the form and Cancel", () => {
+  const form = readFileSync(new URL("./_components/register-collect-form.tsx", import.meta.url), "utf8");
+  const page = readFileSync(new URL("./register/page.tsx", import.meta.url), "utf8");
+  const pending = readFileSync(new URL("./_components/pending-registration-receipt.tsx", import.meta.url), "utf8");
+  const dialog = readFileSync(new URL("./_components/registration-receipt-dialog.tsx", import.meta.url), "utf8");
+
+  assert.match(dialog, /DialogTitle[^>]*>Member registered</, "popup announces Member registered");
+  assert.match(dialog, /DialogDescription/, "popup announces the registered member");
+  assert.match(dialog, /DialogClose/, "popup offers a visible close button");
+  assert.match(dialog, /onCloseAutoFocus/, "closing the popup returns focus instead of dropping to body");
+  assert.match(dialog, /ReceiptSummaryCard/, "popup reuses ReceiptSummaryCard");
+  assert.match(dialog, /size="icon-operational"/, "close control meets 44 px touch target");
+
+  assert.match(form, /<RegistrationReceiptDialog/, "registration form opens the shared receipt popup");
+  assert.match(form, /Member registered:/, "closed popup shows who was registered on the page");
+  assert.match(form, /View receipt/, "closed popup offers View receipt to reopen without extra requests");
+  assert.match(form, /Cancel/, "Cancel lives inside the unsaved form so it disappears once saved");
+  assert.doesNotMatch(page, />\s*Cancel\s*<\/Link>/, "register page does not leave a stale Cancel link outside the form");
+
+  assert.match(pending, /<RegistrationReceiptDialog/, "pending recovery opens the same receipt popup");
+  assert.match(pending, /View receipt/, "pending recovery lets the user reopen the receipt popup");
+  assert.match(pending, /Acknowledge receipt and open member record/, "pending recovery keeps the acknowledge action");
+});

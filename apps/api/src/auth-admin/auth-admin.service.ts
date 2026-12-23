@@ -89,6 +89,29 @@ export type AuthAdminSignOutOutcome =
   | { readonly kind: 'rejected' }
   | { readonly kind: 'unknown' };
 
+export type AuthAdminRecoveryLinkOutcome =
+  | {
+      readonly kind: 'issued';
+      readonly userId: string;
+      readonly tokenHash: string;
+      readonly disabled: boolean;
+    }
+  | { readonly kind: 'absent' }
+  | { readonly kind: 'unknown' };
+
+export type AuthAdminRecoveryVerification =
+  | { readonly kind: 'verified'; readonly userId: string; readonly accessToken: string }
+  | { readonly kind: 'invalid' }
+  | { readonly kind: 'unknown' };
+
+export type AuthAdminRecoveryPasswordOutcome =
+  | { readonly kind: 'updated' }
+  | { readonly kind: 'same_password' }
+  | { readonly kind: 'refused' }
+  | { readonly kind: 'unknown' };
+
+const REFUSED_LINK_STATUSES = new Set([400, 403, 404, 422]);
+
 /** The correlation the adapter writes into the principal's server metadata. */
 const AUTH_ADMIN_OPERATION_METADATA_KEY = 'gymtrack_provisioning_operation_id';
 const AUTH_ADMIN_CREDENTIAL_GENERATION_METADATA_KEY = 'gymtrack_credential_generation';
@@ -382,20 +405,114 @@ export class AuthAdminService {
    * onboarding must not log out the session that transaction just removed.
    */
   async signOutGlobal(accessToken: string): Promise<AuthAdminSignOutOutcome> {
+    return this.signOut(accessToken, 'global');
+  }
+
+  async signOutLocal(accessToken: string): Promise<AuthAdminSignOutOutcome> {
+    return this.signOut(accessToken, 'local');
+  }
+
+  async generateRecoveryLink(email: string): Promise<AuthAdminRecoveryLinkOutcome> {
+    const endpoint = this.adminEndpoint('/generate_link');
+    if (!endpoint) return { kind: 'unknown' };
+
+    let response: Response;
+    try {
+      response = await fetch(endpoint, {
+        method: 'POST',
+        headers: this.adminHeaders(),
+        body: JSON.stringify({ type: 'recovery', email }),
+        signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS),
+      });
+    } catch {
+      return { kind: 'unknown' };
+    }
+
+    const body = await this.readJson(response);
+    if (response.status === 404 && body?.['error_code'] === 'user_not_found') {
+      return { kind: 'absent' };
+    }
+    if (!response.ok || !body) return { kind: 'unknown' };
+    const userId = body['id'];
+    const tokenHash = body['hashed_token'];
+    if (typeof userId !== 'string' || typeof tokenHash !== 'string' || !userId || !tokenHash) {
+      return { kind: 'unknown' };
+    }
+    const bannedUntil = body['banned_until'];
+    const disabled =
+      (typeof bannedUntil === 'string' && !(Date.parse(bannedUntil) <= Date.now())) ||
+      typeof body['deleted_at'] === 'string';
+    return { kind: 'issued', userId, tokenHash, disabled };
+  }
+
+  async verifyRecoveryToken(tokenHash: string): Promise<AuthAdminRecoveryVerification> {
+    const base = this.baseUrl();
+    if (!base || !this.secret()) return { kind: 'unknown' };
+
+    let response: Response;
+    try {
+      response = await fetch(new URL('/auth/v1/verify', base), {
+        method: 'POST',
+        headers: this.adminHeaders(),
+        body: JSON.stringify({ type: 'recovery', token_hash: tokenHash }),
+        signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS),
+      });
+    } catch {
+      return { kind: 'unknown' };
+    }
+
+    if (REFUSED_LINK_STATUSES.has(response.status)) return { kind: 'invalid' };
+    if (!response.ok) return { kind: 'unknown' };
+    const body = await this.readJson(response);
+    const accessToken = body?.['access_token'];
+    const user = body?.['user'];
+    const userId = isJsonRecord(user) ? user['id'] : undefined;
+    return typeof accessToken === 'string' && accessToken && typeof userId === 'string' && userId
+      ? { kind: 'verified', userId, accessToken }
+      : { kind: 'unknown' };
+  }
+
+  async updateRecoveryPassword(
+    accessToken: string,
+    password: string,
+  ): Promise<AuthAdminRecoveryPasswordOutcome> {
     const base = this.baseUrl();
     const secret = this.secret();
     if (!base || !secret) return { kind: 'unknown' };
 
     let response: Response;
     try {
-      response = await fetch(new URL('/auth/v1/logout?scope=global', base), {
+      response = await fetch(new URL('/auth/v1/user', base), {
+        method: 'PUT',
+        headers: this.userHeaders(secret, accessToken),
+        body: JSON.stringify({ password }),
+        signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS),
+      });
+    } catch {
+      return { kind: 'unknown' };
+    }
+
+    if (response.ok) return { kind: 'updated' };
+    if (response.status >= 500) return { kind: 'unknown' };
+    const body = await this.readJson(response);
+    return body?.['error_code'] === 'same_password'
+      ? { kind: 'same_password' }
+      : { kind: 'refused' };
+  }
+
+  private async signOut(
+    accessToken: string,
+    scope: 'global' | 'local',
+  ): Promise<AuthAdminSignOutOutcome> {
+    const base = this.baseUrl();
+    const secret = this.secret();
+    if (!base || !secret) return { kind: 'unknown' };
+
+    let response: Response;
+    try {
+      response = await fetch(new URL(`/auth/v1/logout?scope=${scope}`, base), {
         method: 'POST',
-        headers: {
-          apikey: secret,
-          authorization: `Bearer ${accessToken}`,
-          accept: 'application/json',
-          'content-type': 'application/json',
-        },
+        headers: this.userHeaders(secret, accessToken),
         signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS),
       });
     } catch {
@@ -441,6 +558,15 @@ export class AuthAdminService {
       headers.authorization = `Bearer ${secret}`;
     }
     return headers;
+  }
+
+  private userHeaders(secret: string, accessToken: string): Record<string, string> {
+    return {
+      apikey: secret,
+      authorization: `Bearer ${accessToken}`,
+      accept: 'application/json',
+      'content-type': 'application/json',
+    };
   }
 
   private isModernSecretKey(secret: string): boolean {

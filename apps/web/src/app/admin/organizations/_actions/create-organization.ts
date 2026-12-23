@@ -13,6 +13,8 @@ import {
 import {
   parseCreateOrganizationForm,
   readCreateOrganizationFields,
+  TIMEZONE_ERROR_CODE,
+  TIMEZONE_ERROR_MESSAGE,
 } from "../_components/create-organization-fields.ts";
 import type { CreateOrganizationActionState } from "../_components/create-organization-form-state.ts";
 import { organizationDetailHref } from "../_components/organization-directory.ts";
@@ -73,15 +75,16 @@ export async function createOrganizationAction(
     // safe here — this is inside the `catch`, not a `try`.
     if (isAdminSessionFailure(error)) redirect("/login");
 
+    const refusedTimezone = error instanceof AdminApiError && error.code === TIMEZONE_ERROR_CODE;
     const outcome = describeCreateOrganizationFailure({
       status: error instanceof AdminApiError ? error.status : 0,
-      safeMessage: adminApiErrorMessage(error),
+      safeMessage: refusedTimezone ? CREATE_ORGANIZATION_INVALID_MESSAGE : adminApiErrorMessage(error),
     });
     return {
       message: outcome.message,
       outcome: outcome.kind,
       values: parsed.values,
-      fieldErrors: [],
+      fieldErrors: refusedTimezone ? [{ name: "timezone", message: TIMEZONE_ERROR_MESSAGE }] : [],
     };
   }
 

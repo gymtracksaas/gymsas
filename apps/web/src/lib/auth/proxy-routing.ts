@@ -37,7 +37,14 @@ export const PROTECTED_PREFIXES = [
 ] as const;
 
 /** Public routes required by the authentication flow. */
-export const PUBLIC_AUTH_ROUTES = ["/login", "/signup", "/auth/callback", "/invite"] as const;
+export const PUBLIC_AUTH_ROUTES = [
+  "/login",
+  "/signup",
+  "/auth/callback",
+  "/invite",
+  "/forgot-password",
+  "/reset-password",
+] as const;
 
 export const PROXY_PASSTHROUGH_ROUTES = [
   "/dashboard/deadlines/checkout-read",

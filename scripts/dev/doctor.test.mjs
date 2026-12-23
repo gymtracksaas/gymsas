@@ -356,9 +356,9 @@ test('the collectDeps path reports this repository without depending on runner s
   assert.ok(code === 0 || code === 1, 'core prerequisites must resolve to exit 0 or 1');
   assert.equal(parsed.result.exitCode, code);
   assert.deepEqual(Object.keys(parsed.capabilities).sort(), [...CAPABILITIES].sort());
-  assert.equal(parsed.requirements.nvmrc, '24.18.0');
+  assert.equal(parsed.requirements.nvmrc, '24.24.0');
   assert.equal(parsed.requirements.supabaseCliPin, '2.118.0');
-  assert.match(parsed.requirements.nodeEngine, /^24\.18/);
+  assert.match(parsed.requirements.nodeEngine, /^24\.24/);
   assert.match(parsed.requirements.pnpmPin, /^11\./);
   assert.equal(Object.hasOwn(parsed.requirements, 'sonarqubeCliPin'), false);
   for (const file of parsed.localEnvFiles) assert.deepEqual(Object.keys(file).sort(), ['kind', 'name', 'present']);

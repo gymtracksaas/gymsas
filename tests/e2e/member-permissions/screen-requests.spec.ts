@@ -410,7 +410,7 @@ test("each staff save is authorized by its own write without a context read", as
     },
     {
       path: "/dashboard/plans/new", heading: "Add plan", submit: "Create plan", expected: ["POST /membership-plans"],
-      saved: `Saved ${stamp}`,
+      saved: "Membership plans", statusText: `Plan created: Saved ${stamp}`,
       fill: async () => {
         await page.getByLabel("Plan name", { exact: true }).fill(`Saved ${stamp}`);
         await page.getByLabel("Duration (months)", { exact: true }).fill("1");
@@ -428,12 +428,15 @@ test("each staff save is authorized by its own write without a context read", as
       fill: () => page.getByLabel("Recorded status", { exact: true }).selectOption("suspended"),
     },
   ];
-  for (const { path, heading, submit, expected, saved, fill } of saves) {
+  for (const { path, heading, submit, expected, saved, statusText, fill } of saves) {
     await open(page, path, heading);
     await fill();
     const calls = await record(completions, async () => {
       await page.getByRole("button", { name: submit, exact: true }).click();
-      await expect(page.getByRole("heading", { level: 1, name: saved, exact: true }), `${submit} opens the saved record`).toBeVisible({ timeout: 30_000 });
+      await expect(page.getByRole("heading", { level: 1, name: saved, exact: true }), `${submit} opens the expected destination`).toBeVisible({ timeout: 30_000 });
+      if (statusText) {
+        await expect(page.getByRole("status").filter({ hasText: statusText }), `${submit} confirms the created record`).toHaveText(statusText);
+      }
     });
     const write = calls.findIndex(({ method }) => method !== "GET");
     expect(calls.slice(0, write + 1).map(({ method, path: called }) => `${method} ${pathOnly(called)}`), `${submit} sends only its write`).toEqual(expected);
@@ -747,6 +750,9 @@ budgetTest("sidebar dashboard entry, two registrations and logout stay inside th
     await expect(page.getByRole("link", { name: "Open the member record" }), `${lastName} registration is confirmed`).toBeVisible();
     await recorder.settle();
   }
+  await page.getByRole("button", { name: "Close" }).click();
+  await expect(page.getByRole("button", { name: "View receipt" })).toBeVisible();
+  await recorder.settle();
   report.record("registration.twice", registration);
   expect(acceptance.harness.queryRows(`SELECT id FROM app.customers
     WHERE organization_id = '${owner.organizationId}' AND first_name = 'Budget${stamp}'`), "each registration creates one distinct member").toHaveLength(2);
