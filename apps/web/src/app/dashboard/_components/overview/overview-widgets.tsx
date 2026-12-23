@@ -7,7 +7,7 @@ import { formatMad, formatSiteDate } from "@/lib/format";
 import { loadDashboardOverview } from "../../payments/data";
 import { collectorBreakdownRows, type CashBucket, type CashSummary, type CollectorBreakdownRow } from "../../payments/summary-contracts";
 import { RenewButton } from "../../deadlines/checkout-triggers";
-import { paymentLabels, PLAN_UNKNOWN_LABEL } from "../../deadlines/contracts";
+import { dashboardPaymentLabels, dateMeaningLabels, PLAN_UNKNOWN_LABEL } from "../../deadlines/contracts";
 
 type OverviewRequest = ReturnType<typeof loadDashboardOverview>;
 
@@ -205,12 +205,15 @@ function DeadlineList({
                 >
                   {item.name}
                 </Link>
-                <time className="whitespace-nowrap text-sm text-muted-foreground tabular-nums" dateTime={item.date}>
-                  {formatSiteDate(item.date)}
-                </time>
+                <span className="text-sm text-muted-foreground tabular-nums">
+                  {dateMeaningLabels.en.membershipEnds}{" "}
+                  <time className="whitespace-nowrap" dateTime={item.date}>
+                    {formatSiteDate(item.date)}
+                  </time>
+                </span>
               </div>
               <p className="min-w-0 text-xs break-words text-muted-foreground tabular-nums">
-                {item.memberNumber} · {item.site} · {item.plan ?? PLAN_UNKNOWN_LABEL} · {paymentLabels[item.paymentState]}
+                {item.memberNumber} · {item.site} · {item.plan ?? PLAN_UNKNOWN_LABEL} · {dashboardPaymentLabels[item.paymentState]}
               </p>
               <div className="flex min-w-0 flex-wrap items-center gap-2">
                 <RenewButton

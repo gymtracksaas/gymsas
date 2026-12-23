@@ -162,6 +162,15 @@ The Platform Admin organization detail offers **Créer un compte propriétaire**
   cash ledger.
 - Échéances CSV export reports an empty export instead of downloading a
   header-only file.
+- Date labels use one shared vocabulary across Dashboard, Échéances, CSV export,
+  Membership details, registration preview, cash receipts, and shared receipt
+  text: **Membership ends** / **Fin d'abonnement** (last included day),
+  **Renewal from** / **Renouvellement à partir du** (first day a renewal can
+  start, shown on registration/renewal receipts only when on or after the site
+  collection day and never on late-payment receipts), and **Payment due on** /
+  **Paiement dû le** (day a period should have been paid). Dashboard deadline
+  cards use English payment statuses (**Payment complete**, **Payment due**,
+  **Payment overdue**, **No payment required**, **Payment to check**).
 - The Staff creation form lists the Caissier preset even when there are no custom roles. Review its cashier permissions and choose at least one site before creating the account. The form identifies unavailable permissions and same-name role conflicts.
 - Staff details shows organization-wide site access for the protected Owner.
   For other staff accounts, it shows their assigned site names or No site access.

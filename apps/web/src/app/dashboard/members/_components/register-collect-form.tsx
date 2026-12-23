@@ -16,7 +16,7 @@ import { authorizedChoice, cashCodeSetupResolved, registerPinRequired, replayabl
 import { cashCodeCopy } from "../../deadlines/cash-code-copy";
 import { CodeButton } from "../../deadlines/checkout-triggers";
 import { useCheckoutWorkspace } from "../../deadlines/checkout-workspace";
-import { MOROCCO_TIME_ZONE } from "@/lib/format";
+import { formatSiteDate, MOROCCO_TIME_ZONE } from "@/lib/format";
 import { membershipWindow, siteToday } from "../../deadlines/receipt";
 import { ReceiptSummaryCard } from "../../deadlines/receipt-summary";
 import type { ReceiptSummary } from "../../deadlines/receipt";
@@ -128,7 +128,10 @@ export function RegisterCollectForm({
   const planId = authorizedChoice(draft.planId, plans);
   const plan = plans.find((item) => item.id === planId);
   const free = plan?.price === "0.00";
+  const selectedSite = sites.find((item) => item.id === siteId);
   const preview = plan && draft.startDate ? membershipWindow(draft.startDate, plan.durationMonths) : null;
+  const previewToday = siteToday(selectedSite?.timezone ?? MOROCCO_TIME_ZONE);
+  const previewRenewalFrom = preview && preview.renewalFrom && previewToday && preview.renewalFrom >= previewToday ? preview.renewalFrom : "";
   const workspace = useCheckoutWorkspace();
   const codeSavedVersion = workspace?.codeSavedVersion ?? 0;
   const effectiveHasCashPin = workspace?.hasCashPin ?? hasCashPin;
@@ -269,7 +272,7 @@ export function RegisterCollectForm({
           {lookupResult?.status === "unavailable" ? <p role="alert">The receipt could not be checked. Nothing was cleared. Try again.</p> : null}
         </div>
       ) : null}
-      {receipt ? <ReceiptSummaryCard className="w-full" locale="en" receipt={receipt} timeZone={sites.find(site => site.id === receipt.site.id)?.timezone ?? MOROCCO_TIME_ZONE} /> : null}
+      {receipt ? <ReceiptSummaryCard className="w-full" locale="en" operation="registration" receipt={receipt} timeZone={sites.find(site => site.id === receipt.site.id)?.timezone ?? MOROCCO_TIME_ZONE} /> : null}
       {done && memberId ? (
         <Link
           className="inline-flex min-h-11 items-center text-sm font-semibold text-primary transition-colors hover:text-success-foreground focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-background focus-visible:outline-none"
@@ -331,10 +334,10 @@ export function RegisterCollectForm({
           <label className={LABEL} htmlFor="register-startDate">Start date</label>
           <input className={`mt-1.5 ${operationalFieldClass}`} id="register-startDate" name="startDate" onChange={update("startDate")} required type="date" value={draft.startDate} />
         </div>
-        {preview ? (
-          <div aria-live="polite" className="rounded-xl border border-border bg-background px-4 py-3 text-sm" data-testid="register-preview">
-            <p>End date: <strong>{preview.endDate.split("-").reverse().join("/")}</strong></p>
-            <p>Next payment date: <strong>{preview.nextPaymentDate.split("-").reverse().join("/")}</strong></p>
+        {preview?.endDate ? (
+          <div aria-live="polite" className="rounded-xl border border-border bg-background px-4 py-3 text-sm tabular-nums" data-testid="register-preview">
+            <p>Membership ends: <strong>{formatSiteDate(preview.endDate)}</strong></p>
+            {previewRenewalFrom ? <p>Renewal from: <strong>{formatSiteDate(previewRenewalFrom)}</strong></p> : null}
             <p>Amount: <strong>{free ? "0.00 MAD (Free plan)" : `${plan?.price} MAD`}</strong></p>
           </div>
         ) : null}

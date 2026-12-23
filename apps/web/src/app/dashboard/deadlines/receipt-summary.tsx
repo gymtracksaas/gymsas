@@ -4,25 +4,28 @@ import { useState } from "react";
 import { formatSiteDate } from "@/lib/format";
 import { Button } from "@/components/ui/button";
 
-import { receiptAmountLine, receiptLabels, receiptRecordedAt, receiptText, whatsappHref, type ReceiptLocale, type ReceiptSummary } from "./receipt";
+import { receiptAmountLine, receiptLabels, receiptRecordedAt, receiptRenewalFrom, receiptText, whatsappHref, type ReceiptLocale, type ReceiptOperation, type ReceiptSummary } from "./receipt";
 
 const labels = receiptLabels;
 
-export function ReceiptSummaryCard({ receipt, locale, timeZone, className }: {
+export function ReceiptSummaryCard({ receipt, locale, operation, timeZone, className }: {
   receipt: ReceiptSummary;
   locale: ReceiptLocale;
+  operation: ReceiptOperation;
   timeZone: string;
   className?: string;
 }) {
   const [copyState, setCopyState] = useState<"idle" | "copied" | "failed">("idle");
-  const text = receiptText(receipt, locale, timeZone);
+  const renewalFrom = receiptRenewalFrom(receipt, operation, timeZone);
+  const text = receiptText(receipt, locale, timeZone, operation);
   const whatsapp = receipt.member.phone ? whatsappHref(receipt.member.phone, text) : "";
   const rows: Array<[string, string]> = [
     [labels[locale].member, `${receipt.member.firstName} ${receipt.member.lastName} · ${receipt.member.memberNumber}`],
     [labels[locale].site, receipt.site.name],
     [labels[locale].plan, `${receipt.plan.name} · ${receipt.plan.durationMonths} ${locale === "fr" ? "mois" : "month(s)"}`],
     [labels[locale].period, `${formatSiteDate(receipt.startDate)} – ${formatSiteDate(receipt.endDate)}`],
-    [labels[locale].nextPayment, formatSiteDate(receipt.nextPaymentDate)],
+    [labels[locale].membershipEnds, formatSiteDate(receipt.endDate)],
+    ...(renewalFrom ? [[labels[locale].renewalFrom, formatSiteDate(renewalFrom)] as [string, string]] : []),
     [labels[locale].amount, receiptAmountLine(receipt, locale)],
     [labels[locale].receipt, receipt.paymentId ?? labels[locale].exempt],
   ];

@@ -27,6 +27,11 @@ Rolling ledger of recent non-trivial Gymtrack tasks used by the [workflow skill]
 - **Friction / mistake observed:** Initial `read` with a line limit truncated two long API files (`admin-approval.service.ts`, `customer-scope.ts`) before writing them back; caught immediately by `tsc --noEmit`.
 - **Root cause:** Reading a file for full-content replacement without passing a limit exceeding `totalLines`.
 - **Guardrail proposal:** None (one-off). Always check `totalLines` before writing back a read buffer.
+### 2026-12-23 — Issue #620 (distinguish payment due dates from membership end dates)
+- **Lane & model(s):** `Standard` — solo implementation.
+- **Friction / mistake observed:** None. Grepping all `getByText(*Date)` assertions across E2E specs before finishing caught three additional ISO-date assertions on Membership details in `membership-journey.spec.ts` beyond the four specs named in the issue.
+- **Root cause:** Membership details switched from ISO `YYYY-MM-DD` to `DD/MM/YYYY` to unify date formatting with its payment periods list.
+- **Guardrail proposal:** None (one-off).
 
 ### 2026-12-22 — Issue #193 (Infisical DEV settings and agent setup)
 - **Lane & model(s):** Standard — Codex, then Claude Opus.
