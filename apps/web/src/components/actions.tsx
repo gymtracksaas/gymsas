@@ -26,6 +26,8 @@ export const WARNING_ACTION_CLASS = `${BUTTON_BASE} w-full ${WARNING_SURFACE} ${
 
 export const FORM_SUBMIT_CLASS = `${BUTTON_BASE} w-full ${PRIMARY_SURFACE} ${FOCUS_RING}`;
 
+export const TEXT_LINK_CLASS = `inline-flex min-h-11 items-center justify-center rounded-md text-sm font-semibold text-primary underline underline-offset-4 ${FOCUS_RING}`;
+
 export function actionClass(emphasis: ActionEmphasis): string {
   return emphasis === "primary" ? PRIMARY_ACTION_CLASS : SECONDARY_ACTION_CLASS;
 }

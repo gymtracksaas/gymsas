@@ -7,6 +7,7 @@ import { corsOriginsFrom, defaultApiPort, isCorsOriginAllowed } from './runtime-
 import { createAppTelemetry } from './telemetry/telemetry.bootstrap.js';
 
 async function bootstrap() {
+  console.log(JSON.stringify({ event: 'gymtrack.api.runtime.versions', node: process.versions.node, tz: process.versions.tz }));
   const telemetry = await createAppTelemetry(process.env);
   const app = await NestFactory.create<NestExpressApplication>(AppModule, observeFactoryOptions);
   app.disable('x-powered-by');

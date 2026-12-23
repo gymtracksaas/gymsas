@@ -1,5 +1,6 @@
 import { Injectable } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
+import { createHash, randomUUID } from 'node:crypto';
 
 /**
  * The application-owned credential mail adapter (GYM-79).
@@ -41,6 +42,9 @@ export type CredentialMail = {
 
 const REQUEST_TIMEOUT_MS = 10_000;
 const DEFAULT_RESEND_URL = 'https://api.resend.com';
+const RECOVERY_PAGE_PATH = '/reset-password';
+
+type MailContent = { readonly subject: string; readonly text: string; readonly html: string };
 
 function escapeHtml(value: string): string {
   return value
@@ -80,6 +84,42 @@ export function buildCredentialMailContent(input: {
   return { subject, text, html };
 }
 
+function buildPasswordRecoveryContent(recoveryUrl: string): MailContent {
+  const subject = 'Reset your Gymtrack password';
+  const text = [
+    'Reset your Gymtrack password.',
+    '',
+    `Choose a new password: ${recoveryUrl}`,
+    '',
+    'This link is valid for 1 hour and works once.',
+    'If you did not ask for this, ignore this email.',
+  ].join('\n');
+  const html = [
+    '<p>Reset your <strong>Gymtrack</strong> password.</p>',
+    `<p><a href="${escapeHtml(recoveryUrl)}" style="display:inline-block;padding:12px 20px;border-radius:8px;background:#111111;color:#ffffff;text-decoration:none">Choose a new password</a></p>`,
+    '<p>This link is valid for 1 hour and works once.</p>',
+    '<p>If you did not ask for this, ignore this email.</p>',
+  ].join('\n');
+  return { subject, text, html };
+}
+
+function buildPendingCredentialNoticeContent(): MailContent {
+  const subject = 'Your Gymtrack password reset request';
+  const text = [
+    'Your Gymtrack account still uses a temporary password.',
+    '',
+    'Ask your gym owner or Gymtrack for a new temporary password.',
+    '',
+    'If you did not ask for this, ignore this email.',
+  ].join('\n');
+  const html = [
+    '<p>Your <strong>Gymtrack</strong> account still uses a temporary password.</p>',
+    '<p>Ask your gym owner or Gymtrack for a new temporary password.</p>',
+    '<p>If you did not ask for this, ignore this email.</p>',
+  ].join('\n');
+  return { subject, text, html };
+}
+
 @Injectable()
 export class ResendCredentialMailService {
   constructor(private readonly config: ConfigService) {}
@@ -90,6 +130,46 @@ export class ResendCredentialMailService {
   }
 
   async sendCredential(mail: CredentialMail): Promise<MailDeliveryOutcome> {
+    return this.send(
+      mail.to,
+      (loginUrl) =>
+        buildCredentialMailContent({
+          gymName: mail.gymName,
+          temporaryPassword: mail.temporaryPassword,
+          loginUrl,
+        }),
+      `gymtrack-initial-credential/${mail.authUserId}/${mail.generation}`,
+    );
+  }
+
+  async sendPasswordRecovery(mail: {
+    readonly to: string;
+    readonly tokenHash: string;
+  }): Promise<MailDeliveryOutcome> {
+    return this.send(
+      mail.to,
+      (loginUrl) => {
+        const recoveryUrl = new URL(RECOVERY_PAGE_PATH, loginUrl);
+        recoveryUrl.hash = mail.tokenHash;
+        return buildPasswordRecoveryContent(recoveryUrl.toString());
+      },
+      `gymtrack-password-recovery/${createHash('sha256').update(mail.tokenHash).digest('hex')}`,
+    );
+  }
+
+  async sendPendingCredentialNotice(mail: { readonly to: string }): Promise<MailDeliveryOutcome> {
+    return this.send(
+      mail.to,
+      () => buildPendingCredentialNoticeContent(),
+      `gymtrack-pending-credential-notice/${randomUUID()}`,
+    );
+  }
+
+  private async send(
+    to: string,
+    build: (loginUrl: string) => MailContent,
+    idempotencyKey: string,
+  ): Promise<MailDeliveryOutcome> {
     const apiKey = this.apiKey();
     const sender = this.sender();
     const loginUrl = this.loginUrl();
@@ -99,11 +179,7 @@ export class ResendCredentialMailService {
       return { kind: 'unavailable' };
     }
 
-    const content = buildCredentialMailContent({
-      gymName: mail.gymName,
-      temporaryPassword: mail.temporaryPassword,
-      loginUrl,
-    });
+    const content = build(loginUrl);
 
     let response: Response;
     try {
@@ -112,12 +188,11 @@ export class ResendCredentialMailService {
         headers: {
           authorization: `Bearer ${apiKey}`,
           'content-type': 'application/json',
-          // Unique per (identity, generation). A rotation issues a new key.
-          'idempotency-key': `gymtrack-initial-credential/${mail.authUserId}/${mail.generation}`,
+          'idempotency-key': idempotencyKey,
         },
         body: JSON.stringify({
           from: sender,
-          to: [mail.to],
+          to: [to],
           subject: content.subject,
           text: content.text,
           html: content.html,

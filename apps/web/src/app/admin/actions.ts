@@ -5,6 +5,7 @@ import { redirect } from "next/navigation";
 
 import {
   activateAdminOrganization,
+  AdminApiError,
   adminApiErrorMessage,
   createAdminSite,
   isAdminSessionFailure,
@@ -13,6 +14,11 @@ import {
   updateAdminOrganization,
   updateAdminSite,
 } from "@/lib/api/admin";
+import {
+  isSupportedTimezone,
+  TIMEZONE_ERROR_CODE,
+  TIMEZONE_ERROR_MESSAGE,
+} from "./organizations/_components/create-organization-fields.ts";
 import { organizationDetailHref } from "./organizations/_components/organization-directory.ts";
 import type { AdminActionState } from "./action-state";
 
@@ -59,22 +65,35 @@ function redirectOnSessionFailure(error: unknown): void {
   if (isAdminSessionFailure(error)) redirect("/login");
 }
 
+function timezoneRefused(): AdminActionState {
+  return { error: null, timezoneError: TIMEZONE_ERROR_MESSAGE };
+}
+
+function saveFailure(error: unknown): AdminActionState {
+  redirectOnSessionFailure(error);
+  if (error instanceof AdminApiError && error.code === TIMEZONE_ERROR_CODE) return timezoneRefused();
+  return { error: adminApiErrorMessage(error) };
+}
+
 export async function updateOrganizationAction(
   organizationId: string,
+  currentTimezone: string,
   _previousState: AdminActionState,
   formData: FormData,
 ): Promise<AdminActionState> {
+  const submitted = field(formData, "timezone");
+  const timezone = submitted === currentTimezone ? undefined : submitted;
+  if (timezone !== undefined && !isSupportedTimezone(timezone)) return timezoneRefused();
   try {
     await updateAdminOrganization(organizationId, {
       name: optionalField(formData, "name"),
       phone: field(formData, "phone"),
       email: field(formData, "email"),
       currency: optionalField(formData, "currency"),
-      timezone: optionalField(formData, "timezone"),
+      timezone,
     });
   } catch (error) {
-    redirectOnSessionFailure(error);
-    return { error: adminApiErrorMessage(error) };
+    return saveFailure(error);
   }
 
   refreshOrganization(organizationId);
@@ -86,15 +105,15 @@ export async function createSiteAction(
   _previousState: AdminActionState,
   formData: FormData,
 ): Promise<AdminActionState> {
+  const timezone = optionalField(formData, "timezone");
+  if (timezone !== undefined && !isSupportedTimezone(timezone)) return timezoneRefused();
   try {
     await createAdminSite(organizationId, {
       name: field(formData, "name"),
-      // Blank timezone is omitted so the API inherits the organization timezone.
-      timezone: optionalField(formData, "timezone"),
+      timezone,
     });
   } catch (error) {
-    redirectOnSessionFailure(error);
-    return { error: adminApiErrorMessage(error) };
+    return saveFailure(error);
   }
 
   refreshOrganization(organizationId);
@@ -104,17 +123,20 @@ export async function createSiteAction(
 export async function updateSiteAction(
   organizationId: string,
   siteId: string,
+  currentTimezone: string,
   _previousState: AdminActionState,
   formData: FormData,
 ): Promise<AdminActionState> {
+  const submitted = field(formData, "timezone");
+  const timezone = submitted === currentTimezone ? undefined : submitted;
+  if (timezone !== undefined && !isSupportedTimezone(timezone)) return timezoneRefused();
   try {
     await updateAdminSite(organizationId, siteId, {
       name: optionalField(formData, "name"),
-      timezone: optionalField(formData, "timezone"),
+      timezone,
     });
   } catch (error) {
-    redirectOnSessionFailure(error);
-    return { error: adminApiErrorMessage(error) };
+    return saveFailure(error);
   }
 
   refreshOrganization(organizationId);

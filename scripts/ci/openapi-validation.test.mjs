@@ -13,6 +13,7 @@ const specs = [
   "docs/payment-periods-api.yaml",
   "docs/demo-requests-api.yaml",
   "docs/admin-organizations-api.yaml",
+  "docs/password-recovery-api.yaml",
 ];
 
 function run(files) {

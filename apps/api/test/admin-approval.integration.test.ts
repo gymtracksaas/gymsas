@@ -331,13 +331,15 @@ describe('the approval provisioning flow against real PostgreSQL', () => {
     // The slug is derived from the name and carries a stable discriminator.
     expect(String(organization.slug)).toMatch(/^atlas-gym-[0-9a-f]{12}$/);
 
-    const owners = await harness.admin`SELECT organization_id, auth_user_id, role, revoked_at
+    const owners = await harness.admin`SELECT organization_id, auth_user_id, role, display_name, contact_email, revoked_at
       FROM app.staff_memberships WHERE organization_id = ${organizationId}`;
     expect(owners).toHaveLength(1);
     expect(owners[0]).toMatchObject({
       organization_id: organizationId,
       auth_user_id: reservedPrincipalId(applicationId),
       role: 'owner',
+      display_name: INPUT.fullName,
+      contact_email: INPUT.email.toLowerCase(),
       revoked_at: null,
     });
 
@@ -797,10 +799,11 @@ describe('the approval provisioning flow against real PostgreSQL', () => {
       const { user, mutationId, operationId, organizationId } = await pendingOwner(status);
       const writes = provider.passwordUpdates.length;
       expect(await onboarding().getStatus(user)).toMatchObject({ canChangePassword: false, nextStep: 'reconcile_password_change' });
-      await expect(onboarding().resumePasswordChange(user)).resolves.toEqual({ changed: true });
+      const resumed = await onboarding().resumePasswordChange(user);
       expect(provider.passwordUpdates).toHaveLength(writes);
       expect(provider.signOuts).toEqual([]);
       const [gate] = await harness.admin`SELECT state, invalid_before, completed_at, mutation_id FROM private.credential_gates WHERE auth_user_id = ${user.id}`;
+      expect(resumed).toEqual({ changed: true, sessionValidAfter: Math.floor(gate.invalid_before.getTime() / 1000) });
       expect(gate).toMatchObject({ state: 'completed', mutation_id: null });
       expect(gate.invalid_before).toEqual(gate.completed_at);
       const events = await harness.admin`SELECT metadata FROM private.audit_events WHERE resource_id = ${user.id} AND event_type = 'credential.change_completed'`;
@@ -829,7 +832,7 @@ describe('the approval provisioning flow against real PostgreSQL', () => {
     expect(await harness.admin`SELECT id FROM private.audit_events WHERE resource_id = ${user.id} AND event_type = 'credential.change_completed'`).toHaveLength(0);
     const update = provider.passwordUpdates.at(-1)!;
     provider.credentialGenerationOutcome = { kind: 'found', generation: update.generation, operationId: update.operationId, mutationId: update.mutationId };
-    await expect(onboarding().resumePasswordChange(user)).resolves.toEqual({ changed: true });
+    await expect(onboarding().resumePasswordChange(user)).resolves.toEqual({ changed: true, sessionValidAfter: expect.any(Number) });
     expect(provider.passwordUpdates).toHaveLength(2);
   });
 

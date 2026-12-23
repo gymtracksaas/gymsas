@@ -13,6 +13,7 @@ export interface ReceiptSummary {
   amountMinor: string;
   currency: "MAD";
   recordedAt: string;
+  recordedAtText?: string;
 }
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
@@ -98,8 +99,16 @@ export function whatsappHref(phone: string, message: string): string {
   return "https://wa.me/" + digits + "?text=" + encodeURIComponent(message);
 }
 
-export function membershipWindow(start: string, months: number): { endDate: string; nextPaymentDate: string } {
-  if (!DATE.test(start) || !Number.isSafeInteger(months) || months < 1) return { endDate: "", nextPaymentDate: "" };
+export function dayAfter(isoDate: string): string {
+  if (!DATE.test(isoDate)) return "";
+  const next = new Date(isoDate + "T00:00:00.000Z");
+  if (!Number.isFinite(next.getTime())) return "";
+  next.setUTCDate(next.getUTCDate() + 1);
+  return next.toISOString().slice(0, 10);
+}
+
+export function membershipWindow(start: string, months: number): { endDate: string; renewalFrom: string } {
+  if (!DATE.test(start) || !Number.isSafeInteger(months) || months < 1) return { endDate: "", renewalFrom: "" };
   const source = new Date(start + "T00:00:00.000Z");
   const target = source.getUTCFullYear() * 12 + source.getUTCMonth() + months;
   const boundary = new Date(0);
@@ -109,7 +118,7 @@ export function membershipWindow(start: string, months: number): { endDate: stri
   const last = new Date(anniversary + "T00:00:00.000Z");
   last.setUTCDate(last.getUTCDate() - 1);
   const endDate = last.toISOString().slice(0, 10);
-  return { endDate, nextPaymentDate: endDate };
+  return { endDate, renewalFrom: dayAfter(endDate) };
 }
 
 export function siteToday(timezone: string, instant: Date = new Date()): string {
@@ -125,6 +134,22 @@ export function siteToday(timezone: string, instant: Date = new Date()): string 
 }
 
 export type ReceiptLocale = "fr" | "en";
+export type ReceiptOperation = "registration" | "renewal" | "late-payment";
+
+export function receiptRenewalFrom(
+  receipt: Pick<ReceiptSummary, "endDate" | "recordedAt">,
+  operation: ReceiptOperation,
+  timeZone = MOROCCO_TIME_ZONE,
+): string | undefined {
+  if (operation === "late-payment") return undefined;
+  const candidate = dayAfter(receipt.endDate);
+  if (!candidate) return undefined;
+  const recordedInstant = new Date(receipt.recordedAt);
+  if (!Number.isFinite(recordedInstant.getTime())) return undefined;
+  const collectionDay = siteToday(timeZone, recordedInstant);
+  if (!collectionDay) return undefined;
+  return candidate >= collectionDay ? candidate : undefined;
+}
 
 export const receiptLabels = {
   fr: {
@@ -134,7 +159,8 @@ export const receiptLabels = {
     site: "Site",
     plan: "Formule",
     period: "Période",
-    nextPayment: "Prochain paiement",
+    membershipEnds: "Fin d'abonnement",
+    renewalFrom: "Renouvellement à partir du",
     amount: "Montant",
     receipt: "Reçu",
     free: "Formule gratuite",
@@ -154,7 +180,8 @@ export const receiptLabels = {
     site: "Site",
     plan: "Plan",
     period: "Period",
-    nextPayment: "Next payment",
+    membershipEnds: "Membership ends",
+    renewalFrom: "Renewal from",
     amount: "Amount",
     receipt: "Receipt",
     free: "Free plan",
@@ -174,12 +201,31 @@ export function receiptAmountLine(receipt: ReceiptSummary, locale: ReceiptLocale
   return receipt.exempt ? `${amount} (${receiptLabels[locale].free})` : amount;
 }
 
-export function receiptText(receipt: ReceiptSummary, locale: ReceiptLocale, timeZone = MOROCCO_TIME_ZONE): string {
+function formatRecordedAt(receipt: ReceiptSummary, locale: ReceiptLocale, timeZone: string): string {
+  return formatSiteDateTime(receipt.recordedAt, timeZone, locale === "fr" ? "fr-MA" : "en-GB");
+}
+
+export function receiptRecordedAt(receipt: ReceiptSummary, locale: ReceiptLocale, timeZone: string): string {
+  return receipt.recordedAtText || formatRecordedAt(receipt, locale, timeZone);
+}
+
+export function withRecordedAtText(receipt: ReceiptSummary, locale: ReceiptLocale, timeZone: unknown): ReceiptSummary {
+  const recordedAtText = typeof timeZone === "string" && timeZone ? formatRecordedAt(receipt, locale, timeZone) : "";
+  return recordedAtText ? { ...receipt, recordedAtText } : receipt;
+}
+
+export function receiptText(
+  receipt: ReceiptSummary,
+  locale: ReceiptLocale,
+  timeZone = MOROCCO_TIME_ZONE,
+  operation: ReceiptOperation = "registration",
+): string {
   const copy = receiptLabels[locale];
   const member = `${receipt.member.firstName} ${receipt.member.lastName} (${receipt.member.memberNumber})`;
   const plan = `${receipt.plan.name} · ${receipt.plan.durationMonths} ${locale === "fr" ? "mois" : "month(s)"}`;
   const period = `${formatSiteDate(receipt.startDate)} – ${formatSiteDate(receipt.endDate)}`;
-  const recorded = formatSiteDateTime(receipt.recordedAt, timeZone, locale === "fr" ? "fr-MA" : "en-GB");
+  const renewalFrom = receiptRenewalFrom(receipt, operation, timeZone);
+  const recorded = receiptRecordedAt(receipt, locale, timeZone);
   const title = receipt.exempt ? copy.freeTitle : copy.title;
   const recordedLabel = receipt.exempt ? copy.recordedFree : copy.recorded;
   const reference = receipt.paymentId
@@ -190,7 +236,8 @@ export function receiptText(receipt: ReceiptSummary, locale: ReceiptLocale, time
     `${copy.member} : ${member}`,
     `${copy.plan} : ${plan}`,
     `${copy.period} : ${period}`,
-    `${copy.nextPayment} : ${formatSiteDate(receipt.nextPaymentDate)}`,
+    `${copy.membershipEnds} : ${formatSiteDate(receipt.endDate)}`,
+    ...(renewalFrom ? [`${copy.renewalFrom} : ${formatSiteDate(renewalFrom)}`] : []),
     `${copy.amount} : ${receiptAmountLine(receipt, locale)}`,
     `${reference} · ${recordedLabel} ${recorded}`,
   ].join("\n");

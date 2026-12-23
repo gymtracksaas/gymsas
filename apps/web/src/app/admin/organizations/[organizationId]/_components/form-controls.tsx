@@ -1,6 +1,16 @@
-import { useEffect, useId, useRef, useState, type RefObject } from "react";
+import {
+  startTransition,
+  useEffect,
+  useId,
+  useRef,
+  useState,
+  type FormEvent,
+  type ReactNode,
+  type RefObject,
+} from "react";
 
 import { Button } from "@/components/ui/button";
+import type { AdminActionState } from "../../../action-state";
 
 export const inputClass =
   "mt-1 w-full rounded-lg border border-border bg-background px-3 py-2 text-foreground placeholder:text-muted-foreground focus:border-primary focus:outline-none";
@@ -22,6 +32,58 @@ export function ActionError({ message }: { message: string | null }) {
     >
       {message}
     </p>
+  );
+}
+
+export function submitKeepingEntries(action: (formData: FormData) => void) {
+  return (event: FormEvent<HTMLFormElement>) => {
+    event.preventDefault();
+    const formData = new FormData(event.currentTarget);
+    startTransition(() => action(formData));
+  };
+}
+
+export function TimezoneField({
+  state,
+  children,
+  ...input
+}: {
+  state: AdminActionState;
+  children: ReactNode;
+  defaultValue?: string;
+  placeholder?: string;
+  required?: boolean;
+}) {
+  const id = useId();
+  const errorId = `${id}-error`;
+  const inputRef = useRef<HTMLInputElement | null>(null);
+  const error = state.timezoneError;
+
+  useEffect(() => {
+    if (state.timezoneError) inputRef.current?.focus();
+  }, [state]);
+
+  return (
+    <div>
+      <label className={labelClass} htmlFor={id}>
+        {children}
+      </label>
+      {error ? (
+        <p role="alert" className="mt-1 text-xs font-medium text-danger-foreground" id={errorId}>
+          {error}
+        </p>
+      ) : null}
+      <input
+        {...input}
+        aria-describedby={error ? errorId : undefined}
+        aria-invalid={error ? true : undefined}
+        className={`${inputClass} focus-visible:ring-2 focus-visible:ring-ring aria-invalid:border-danger-foreground`}
+        id={id}
+        maxLength={50}
+        name="timezone"
+        ref={inputRef}
+      />
+    </div>
   );
 }
 

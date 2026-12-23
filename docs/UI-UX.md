@@ -27,6 +27,20 @@ The Platform Admin organization detail offers **Créer un compte propriétaire**
   (including recovery via **Check previous registration**) open immediately in
   the shared Dialog, replacing the submitted form and Cancel link with a short
   confirmation and **View receipt** trigger that receives focus when closed.
+- Forms ask before discarding typed values, through
+  `apps/web/src/components/unsaved-changes.tsx`. `useUnsavedChanges()` returns a
+  guard: put its `track` ref on the element that holds the fields, send every
+  way of leaving through `run(leave)`, render `DiscardChangesDialog`, and call
+  `saved()` when a save succeeds without leaving the form. Forms inside a shared
+  surface read the guard with `useSurroundingUnsavedChanges()`;
+  `UnsavedChangesScope` adds one when none surrounds them and `UnsavedEntry`
+  tracks a field that sits outside the form element. A form has changed when a
+  named, non-hidden control differs from its value when it appeared, compared
+  when the user leaves, so keep every user-entered value in such a control. A
+  submitted change still asks after a refused or uncertain save. Cancel, the
+  close button and Escape ask; clicking outside does nothing; a save, a session
+  change and log out are never blocked. Browser Back, Android Back, refresh and
+  tab close discard without asking: browser history is not rewritten.
 - Use AsyncCombobox for searchable options. Keep permissions, endpoint queries,
   result validation and option labels in the feature that owns the data.
 - Use 32px controls in dense rows, 40px controls for standard forms and 44px
@@ -66,7 +80,14 @@ The Platform Admin organization detail offers **Créer un compte propriétaire**
 ## Visual and interaction rules
 
 - The login form announces “Signing in…” while submitting credentials and
-  “Opening workspace…” during navigation. On password sign-in, the dashboard
+  “Opening workspace…” during navigation. After the first-time password change
+  on `/start`, the browser clears the form and deadline copy, announces
+  “Password changed. Opening your workspace…” while signing in with the new
+  password against the API’s `sessionValidAfter` cutoff (retrying at most once
+  when the first token falls in the cutoff second), and enters first-site setup
+  or the Dashboard via the same post-sign-in handoff; if automatic sign-in
+  fails or the cutoff is absent, it announces “Password changed. Sign in with
+  your new password.” with a link to `/login`. On password sign-in, the dashboard
   shows a loading shell while the browser checks for a pending staff invitation.
   On the normal streamed single-organization path, the login or bare dashboard
   overview supplies the workspace and permitted sections, or a route, without a
@@ -144,6 +165,15 @@ The Platform Admin organization detail offers **Créer un compte propriétaire**
   cash ledger.
 - Échéances CSV export reports an empty export instead of downloading a
   header-only file.
+- Date labels use one shared vocabulary across Dashboard, Échéances, CSV export,
+  Membership details, registration preview, cash receipts, and shared receipt
+  text: **Membership ends** / **Fin d'abonnement** (last included day),
+  **Renewal from** / **Renouvellement à partir du** (first day a renewal can
+  start, shown on registration/renewal receipts only when on or after the site
+  collection day and never on late-payment receipts), and **Payment due on** /
+  **Paiement dû le** (day a period should have been paid). Dashboard deadline
+  cards use English payment statuses (**Payment complete**, **Payment due**,
+  **Payment overdue**, **No payment required**, **Payment to check**).
 - The Staff creation form lists the Caissier preset even when there are no custom roles. Review its cashier permissions and choose at least one site before creating the account. The form identifies unavailable permissions and same-name role conflicts.
 - Staff details shows organization-wide site access for the protected Owner.
   For other staff accounts, it shows their assigned site names or No site access.

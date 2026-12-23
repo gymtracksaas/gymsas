@@ -5,6 +5,7 @@ import Link from "next/link";
 import { useActionState, useState } from "react";
 
 import { FORM_SUBMIT_CLASS } from "@/components/actions";
+import { useSurroundingUnsavedChanges } from "@/components/unsaved-changes";
 import { useInvalidatingAction } from "@/lib/view-data/view-data-context";
 import {
   EMPTY_ROLE_FORM_STATE,
@@ -60,6 +61,7 @@ export function RoleForm({
     EMPTY_ROLE_FORM_STATE,
   );
   const [name, setName] = useState("");
+  const track = useSurroundingUnsavedChanges()?.track;
   const [selected, setSelected] = useState<string[]>([]);
   const groups = permissionGroupsOf(catalog);
   const labels = new Map(catalog.items.map(({ key, label }) => [key, label]));
@@ -86,7 +88,7 @@ export function RoleForm({
   };
 
   return (
-    <form action={formAction} aria-busy={pending} className="space-y-6">
+    <form ref={track} action={formAction} aria-busy={pending} className="space-y-6">
       <input name="organizationId" type="hidden" value={organizationId} />
       <div>
         <label className="block text-sm font-medium text-foreground" htmlFor="name">

@@ -112,12 +112,17 @@ function describeResponse(bucket: ResponseBucket | undefined) {
   return bucket ? `${String(bucket.count)}/${String(bucket.netAmountMinor)}/${String(bucket.reversedCount)}/${String(bucket.reversedAmountMinor)}` : 'missing';
 }
 
+type CollectorResponse =
+  | ({ kind: 'staff' | 'unknown'; collectorId: string } & Record<(typeof periods)[number], ResponseBucket>)
+  | ({ kind: 'viewer' | 'others' } & Record<(typeof periods)[number], ResponseBucket>);
+
 type SummaryResponse = {
   currency?: unknown;
   today: ResponseBucket;
   week: ResponseBucket;
   month: ResponseBucket;
   sites: ({ siteId: string; siteName: string } & Record<(typeof periods)[number], ResponseBucket>)[];
+  collectors?: CollectorResponse[];
   assistants: ({ authUserId: string } & Record<(typeof periods)[number], ResponseBucket>)[];
 };
 
@@ -141,17 +146,36 @@ export function compareSummary(response: SummaryResponse, oracle: SummaryOracle)
     if (site.siteName !== oracle.siteNames.get(site.siteId)) mismatches.push(`site ${site.siteId} name differs`);
     for (const period of periods) check(`site ${site.siteId}.${period}`, expected[period], site[period]);
   }
-  const collectorIds = response.assistants.map((assistant) => assistant.authUserId);
-  if ([...collectorIds].sort().join() !== [...oracle.collectors.keys()].sort().join()) {
-    mismatches.push(`collectors: expected ${oracle.collectors.size} got ${collectorIds.length}`);
-  }
-  for (const assistant of response.assistants) {
-    const expected = oracle.collectors.get(assistant.authUserId);
-    if (!expected) {
-      mismatches.push(`collector ${assistant.authUserId} is not expected`);
-      continue;
+  const viewerEntry = response.collectors?.find((entry) => entry.kind === 'viewer');
+  const othersEntry = response.collectors?.find((entry) => entry.kind === 'others');
+  if (viewerEntry && othersEntry) {
+    if (response.assistants.length !== 0) {
+      mismatches.push(`staff assistants must be empty, got ${response.assistants.length}`);
     }
-    for (const period of periods) check(`collector ${assistant.authUserId}.${period}`, expected[period], assistant[period]);
+    for (const period of periods) {
+      const combined: Bucket = {
+        count: Number(viewerEntry[period].count) + Number(othersEntry[period].count),
+        net: BigInt(String(viewerEntry[period].netAmountMinor)) + BigInt(String(othersEntry[period].netAmountMinor)),
+        reversedCount: Number(viewerEntry[period].reversedCount) + Number(othersEntry[period].reversedCount),
+        reversedAmount: BigInt(String(viewerEntry[period].reversedAmountMinor)) + BigInt(String(othersEntry[period].reversedAmountMinor)),
+      };
+      if (describe(oracle.organization[period]) !== describe(combined)) {
+        mismatches.push(`staff collectors.${period}: expected ${describe(oracle.organization[period])} got ${describe(combined)}`);
+      }
+    }
+  } else {
+    const collectorIds = response.assistants.map((assistant) => assistant.authUserId);
+    if ([...collectorIds].sort().join() !== [...oracle.collectors.keys()].sort().join()) {
+      mismatches.push(`collectors: expected ${oracle.collectors.size} got ${collectorIds.length}`);
+    }
+    for (const assistant of response.assistants) {
+      const expected = oracle.collectors.get(assistant.authUserId);
+      if (!expected) {
+        mismatches.push(`collector ${assistant.authUserId} is not expected`);
+        continue;
+      }
+      for (const period of periods) check(`collector ${assistant.authUserId}.${period}`, expected[period], assistant[period]);
+    }
   }
   return mismatches;
 }

@@ -94,7 +94,7 @@ Use the [smart runner](docs/agents/testing.md#changed-test-runner-and-focused-ch
 | Web journeys, session and API callers | [apps/web/AGENTS.md](apps/web/AGENTS.md) |
 | UI components, styling and accessibility | [docs/UI-UX.md](docs/UI-UX.md) |
 | API operations, auth and transactions | [apps/api/AGENTS.md](apps/api/AGENTS.md) |
-| Domain API notes and OpenAPI contracts | [docs/api-notes.md](docs/api-notes.md), [customer-domain-api-contract.yaml](docs/customer-domain-api-contract.yaml), [payment-periods-api.yaml](docs/payment-periods-api.yaml), [demo-requests-api.yaml](docs/demo-requests-api.yaml), [admin-organizations-api.yaml](docs/admin-organizations-api.yaml) |
+| Domain API notes and OpenAPI contracts | [docs/api-notes.md](docs/api-notes.md), [customer-domain-api-contract.yaml](docs/customer-domain-api-contract.yaml), [payment-periods-api.yaml](docs/payment-periods-api.yaml), [demo-requests-api.yaml](docs/demo-requests-api.yaml), [admin-organizations-api.yaml](docs/admin-organizations-api.yaml), [password-recovery-api.yaml](docs/password-recovery-api.yaml) |
 | Architecture, DB security/RLS and stack docs | [docs/agents/architecture.md](docs/agents/architecture.md) |
 | SQL migrations (DEV and PROD) | [docs/database-migrations.md](docs/database-migrations.md) |
 | Verification paths, focused tests and debugging | [docs/agents/testing.md](docs/agents/testing.md) |

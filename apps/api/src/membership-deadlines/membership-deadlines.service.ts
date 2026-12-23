@@ -251,13 +251,13 @@ function deadlinePreviewRows(
 
 export const DEADLINE_EXPORT_MAX_ROWS = 60_000;
 
-export async function boundedDeadlineExport(fetchBatch: () => Promise<CsvRow[]>) {
+export async function boundedDeadlineExport(fetchBatch: () => Promise<CsvRow[]>, view: DeadlineFilters['view']) {
   const chunks: Buffer[] = [];
   let count = 0;
   for (;;) {
     const rows = await fetchBatch();
     if (count + rows.length > DEADLINE_EXPORT_MAX_ROWS) throw new CustomerDomainError('DEADLINE_EXPORT_TOO_LARGE');
-    for (const chunk of deadlinesCsvChunks(rows, count === 0)) chunks.push(Buffer.from(chunk));
+    for (const chunk of deadlinesCsvChunks(rows, view, count === 0)) chunks.push(Buffer.from(chunk));
     count += rows.length;
     if (rows.length < 2_000) return chunks;
   }
@@ -350,7 +350,7 @@ export class MembershipDeadlinesService {
           return boundedDeadlineExport(async () => {
             await reserveReadStatement(tx, budget);
             return tx.execute<CsvRow>(sql`FETCH FORWARD 2000 FROM deadline_export`);
-          });
+          }, filters.view);
         });
       }, budget, undefined, 'heavy');
     } catch (error) {

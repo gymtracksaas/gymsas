@@ -3,13 +3,16 @@ import test from "node:test";
 import assert from "node:assert/strict";
 
 import {
+  dayAfter,
   membershipWindow,
   parseReceiptSummary,
   receiptAmountLine,
+  receiptRenewalFrom,
   receiptText,
   siteToday,
   whatsappDigits,
   whatsappHref,
+  withRecordedAtText,
 } from "./receipt.ts";
 
 const receipt = {
@@ -35,6 +38,15 @@ const receipt = {
 test("a well-formed receipt summary parses with its exact public fields", () => {
   const parsed = parseReceiptSummary(receipt);
   assert.deepEqual(parsed, receipt);
+});
+
+test("the copied receipt keeps the server-formatted time when the browser would compute another one", () => {
+  const served = withRecordedAtText(receipt, "fr", "Africa/Casablanca");
+  assert.match(served.recordedAtText, /01\/11\/2026.*10:30:00/);
+  assert.ok(receiptText(served, "fr", "Etc/GMT-1").endsWith(served.recordedAtText));
+  assert.match(receiptText(receipt, "fr", "Etc/GMT-1"), /11:30:00$/);
+  assert.equal(withRecordedAtText(receipt, "fr", undefined), receipt);
+  assert.equal(withRecordedAtText(receipt, "fr", "Mars/Olympus"), receipt);
 });
 
 test("a malformed receipt summary is rejected instead of partially shown", () => {
@@ -63,6 +75,11 @@ test("a free-plan receipt parses with a null payment id and zero amount", () => 
   assert.equal(free.exempt, true);
   assert.equal(receiptAmountLine(free, "fr"), "0,00 MAD (Formule gratuite)");
   assert.equal(receiptAmountLine(free, "en"), "0.00 MAD (Free plan)");
+  const en = receiptText(free, "en", "Africa/Casablanca", "registration");
+  assert.match(en, /Membership ends : 30\/11\/2026/);
+  assert.match(en, /Renewal from : 01\/12\/2026/);
+  assert.match(en, /Amount : 0\.00 MAD \(Free plan\)/);
+  assert.doesNotMatch(en, /Next payment|Prochain paiement/i);
 });
 
 test("Moroccan local numbers normalize to wa.me digits", () => {
@@ -88,7 +105,7 @@ test("missing or invalid numbers yield no WhatsApp link", () => {
 });
 
 test("the wa.me link carries the digits and the encoded receipt text", () => {
-  const message = receiptText(receipt, "fr");
+  const message = receiptText(receipt, "fr", "Africa/Casablanca", "renewal");
   assert.equal(
     whatsappHref("06 12 34 56 78", message),
     "https://wa.me/212612345678?text=" + encodeURIComponent(message),
@@ -104,15 +121,24 @@ test("minor units render as exact MAD amounts", () => {
   assert.equal(formatMad("12x"), "");
 });
 
-test("membership windows match the server calendar for 1, 3 and 12 months", () => {
-  assert.deepEqual(membershipWindow("2026-11-01", 1), { endDate: "2026-11-30", nextPaymentDate: "2026-11-30" });
-  assert.deepEqual(membershipWindow("2026-11-01", 3), { endDate: "2027-01-31", nextPaymentDate: "2027-01-31" });
-  assert.deepEqual(membershipWindow("2026-02-28", 12), { endDate: "2027-02-27", nextPaymentDate: "2027-02-27" });
-  assert.deepEqual(membershipWindow("2024-01-31", 1), { endDate: "2024-02-28", nextPaymentDate: "2024-02-28" });
-  assert.deepEqual(membershipWindow("2023-01-31", 1), { endDate: "2023-02-27", nextPaymentDate: "2023-02-27" });
-  assert.deepEqual(membershipWindow("2026-12-31", 1), { endDate: "2027-01-30", nextPaymentDate: "2027-01-30" });
-  assert.deepEqual(membershipWindow("bad", 1), { endDate: "", nextPaymentDate: "" });
-  assert.deepEqual(membershipWindow("2026-11-01", 0), { endDate: "", nextPaymentDate: "" });
+test("dayAfter handles month-end, leap year and year-end calendar rollovers", () => {
+  assert.equal(dayAfter("2027-02-27"), "2027-02-28");
+  assert.equal(dayAfter("2028-02-28"), "2028-02-29");
+  assert.equal(dayAfter("2026-12-31"), "2027-01-01");
+  assert.equal(dayAfter("bad"), "");
+});
+
+test("membership windows match the server calendar for 1, 3 and 12 months and expose renewalFrom", () => {
+  assert.deepEqual(membershipWindow("2026-11-01", 1), { endDate: "2026-11-30", renewalFrom: "2026-12-01" });
+  assert.deepEqual(membershipWindow("2026-11-01", 3), { endDate: "2027-01-31", renewalFrom: "2027-02-01" });
+  assert.deepEqual(membershipWindow("2026-02-28", 12), { endDate: "2027-02-27", renewalFrom: "2027-02-28" });
+  assert.deepEqual(membershipWindow("2027-01-31", 1), { endDate: "2027-02-27", renewalFrom: "2027-02-28" });
+  assert.deepEqual(membershipWindow("2028-01-31", 1), { endDate: "2028-02-28", renewalFrom: "2028-02-29" });
+  assert.deepEqual(membershipWindow("2024-01-31", 1), { endDate: "2024-02-28", renewalFrom: "2024-02-29" });
+  assert.deepEqual(membershipWindow("2023-01-31", 1), { endDate: "2023-02-27", renewalFrom: "2023-02-28" });
+  assert.deepEqual(membershipWindow("2026-12-31", 1), { endDate: "2027-01-30", renewalFrom: "2027-01-31" });
+  assert.deepEqual(membershipWindow("bad", 1), { endDate: "", renewalFrom: "" });
+  assert.deepEqual(membershipWindow("2026-11-01", 0), { endDate: "", renewalFrom: "" });
 });
 
 test("site-local today follows the site timezone, not the browser clock", () => {
@@ -124,17 +150,64 @@ test("site-local today follows the site timezone, not the browser clock", () => 
   assert.equal(siteToday("Mars/Olympus", fixed), "");
 });
 
-test("the receipt text names the member, plan, dates and amount for each locale", () => {
-  const fr = receiptText(receipt, "fr");
+test("receiptRenewalFrom follows site collection day and hides renewal on past-ended and late-payment receipts", () => {
+  assert.equal(
+    receiptRenewalFrom({ endDate: "2027-01-21", recordedAt: "2026-12-22T12:00:00.000Z" }, "registration", "Africa/Casablanca"),
+    "2027-01-22",
+  );
+  assert.equal(
+    receiptRenewalFrom({ endDate: "2026-12-21", recordedAt: "2026-12-22T12:00:00.000Z" }, "renewal", "Africa/Casablanca"),
+    "2026-12-22",
+  );
+  assert.equal(
+    receiptRenewalFrom({ endDate: "2026-12-20", recordedAt: "2026-12-22T12:00:00.000Z" }, "registration", "Africa/Casablanca"),
+    undefined,
+  );
+  assert.equal(
+    receiptRenewalFrom({ endDate: "2027-01-21", recordedAt: "2026-12-22T12:00:00.000Z" }, "late-payment", "Africa/Casablanca"),
+    undefined,
+  );
+  assert.equal(
+    receiptRenewalFrom({ endDate: "2026-10-30", recordedAt: "2026-11-01T00:30:00.000Z" }, "registration", "America/New_York"),
+    "2026-10-31",
+  );
+  assert.equal(
+    receiptRenewalFrom({ endDate: "2026-10-30", recordedAt: "2026-11-01T00:30:00.000Z" }, "registration", "UTC"),
+    undefined,
+  );
+});
+
+test("the receipt text names Membership ends and conditional Renewal from in both locales without Next payment", () => {
+  const fr = receiptText(receipt, "fr", "Africa/Casablanca", "renewal");
   assert.match(fr, /Reçu d’encaissement — Downtown/);
   assert.match(fr, /Membre : Amina Idrissi \(GT-000123\)/);
   assert.match(fr, /Formule : Mensuel · 1 mois/);
   assert.match(fr, /Période : 01\/11\/2026 – 30\/11\/2026/);
+  assert.match(fr, /Fin d'abonnement : 30\/11\/2026/);
+  assert.match(fr, /Renouvellement à partir du : 01\/12\/2026/);
   assert.match(fr, /Montant : 300,00 MAD/);
+  assert.doesNotMatch(fr, /Prochain paiement|Next payment/i);
 
-  const en = receiptText(receipt, "en");
+  const en = receiptText(receipt, "en", "Africa/Casablanca", "registration");
   assert.match(en, /Member : Amina Idrissi/);
+  assert.match(en, /Membership ends : 30\/11\/2026/);
+  assert.match(en, /Renewal from : 01\/12\/2026/);
   assert.match(en, /Amount : 300\.00 MAD/);
+  assert.doesNotMatch(en, /Next payment|Prochain paiement/i);
+
+  const lateFr = receiptText(receipt, "fr", "Africa/Casablanca", "late-payment");
+  assert.match(lateFr, /Fin d'abonnement : 30\/11\/2026/);
+  assert.doesNotMatch(lateFr, /Renouvellement à partir du/);
+  assert.doesNotMatch(lateFr, /Prochain paiement/i);
+
+  const endedEarlier = receiptText(
+    { ...receipt, startDate: "2026-09-01", endDate: "2026-09-30", recordedAt: "2026-11-01T10:30:00.000Z" },
+    "en",
+    "Africa/Casablanca",
+    "registration",
+  );
+  assert.match(endedEarlier, /Membership ends : 30\/09\/2026/);
+  assert.doesNotMatch(endedEarlier, /Renewal from/);
 });
 
 test("free-plan receipt text omits cash-received wording in both English and French", () => {

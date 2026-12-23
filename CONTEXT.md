@@ -68,6 +68,10 @@ issuance is retired in the API and runtime database. Existing invitations retain
 their existing expiry, acceptance, replay protection and Admin revocation.
 Provider signup settings remain an environment-owner action; direct provider
 identity creation does not grant organization entitlement.
+Owners, staff and Platform Admins with an active account can reset a forgotten
+password by email. Recovery never replaces a pending or expired temporary
+password and never restores revoked access. See
+[password recovery](docs/api-notes.md#password-recovery-by-email).
 
 ## Product choices requiring decisions
 
