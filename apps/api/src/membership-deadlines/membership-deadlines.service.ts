@@ -249,6 +249,66 @@ function deadlinePreviewRows(
   `);
 }
 
+function overduePreviewRows(
+  tx: DatabaseTransaction,
+  scope: CustomerScope,
+  rbacRollout: RbacRolloutState,
+  page: Pagination,
+) {
+  const today = sql`(now() AT TIME ZONE ${sites.timezone})::date`;
+  const planEffective = isCustomerPermissionEffective(
+    scope,
+    { resource: 'membership-plans', permission: 'plans.read' },
+    rbacRollout,
+  );
+  return tx.execute<DeadlineRow>(sql`
+    WITH page AS MATERIALIZED (
+      SELECT
+        ${memberships.id} AS membership_id,
+        ${memberships.organizationId} AS organization_id,
+        ${memberships.siteId} AS site_id,
+        ${memberships.customerId} AS customer_id,
+        ${memberships.membershipPlanId} AS membership_plan_id,
+        ${membershipPeriods.id} AS period_id,
+        ${membershipPeriods.dueDate} AS date,
+        ${sites.name} AS site_name
+      FROM app.membership_periods
+      JOIN app.memberships ON ${memberships.organizationId} = ${membershipPeriods.organizationId}
+        AND ${memberships.id} = ${membershipPeriods.membershipId}
+      JOIN app.sites ON ${sites.organizationId} = ${memberships.organizationId}
+        AND ${sites.id} = ${memberships.siteId}
+      LEFT JOIN app.period_settlements ON ${periodSettlements.organizationId} = ${membershipPeriods.organizationId}
+        AND ${periodSettlements.membershipPeriodId} = ${membershipPeriods.id}
+      WHERE ${and(
+        customerPredicate(scope, memberships),
+        eq(membershipPeriods.status, 'expected'),
+        isNull(periodSettlements.membershipPeriodId),
+        lt(membershipPeriods.dueDate, today),
+      )}
+      ORDER BY ${membershipPeriods.dueDate} ASC, ${memberships.id} ASC, ${membershipPeriods.id} ASC
+      LIMIT ${page.limit + 1} OFFSET ${page.offset}
+    )
+    SELECT
+      page.membership_id AS "membershipId",
+      page.period_id AS "periodId",
+      ${customers.firstName} || ' ' || ${customers.lastName} AS name,
+      'GT-' || lpad(${customers.memberNumber}::text, greatest(6, length(${customers.memberNumber}::text)), '0') AS "memberNumber",
+      ${customers.phone} AS phone,
+      page.site_name AS site,
+      ${planEffective ? sql`${membershipPlans.name}` : sql`NULL::text`} AS plan,
+      page.membership_plan_id AS "planId",
+      page.date::text AS date,
+      'overdue'::text AS "paymentState"
+    FROM page
+    JOIN app.customers ON ${customers.organizationId} = page.organization_id
+      AND ${customers.siteId} = page.site_id
+      AND ${customers.id} = page.customer_id
+    ${planEffective ? sql`LEFT JOIN app.membership_plans ON ${membershipPlans.organizationId} = page.organization_id
+      AND ${membershipPlans.id} = page.membership_plan_id` : sql``}
+    ORDER BY page.date ASC, page.membership_id ASC, page.period_id ASC
+  `);
+}
+
 export const DEADLINE_EXPORT_MAX_ROWS = 60_000;
 
 export async function boundedDeadlineExport(fetchBatch: () => Promise<CsvRow[]>, view: DeadlineFilters['view']) {
@@ -304,6 +364,12 @@ export class MembershipDeadlinesService {
     page: Pagination,
   ) {
     return this.readPage(tx, scope, filters, page, true);
+  }
+
+  async readOverduePreviewPage(tx: DatabaseTransaction, scope: CustomerScope, page: Pagination) {
+    const items: DeadlineRow[] = await runObservedDatabaseTransaction('membership_deadline_rows', () =>
+      overduePreviewRows(tx, scope, this.rbacRollout, page));
+    return { items: items.slice(0, page.limit), hasMore: items.length > page.limit };
   }
 
   async readPage(

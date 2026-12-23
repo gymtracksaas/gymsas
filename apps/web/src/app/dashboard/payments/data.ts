@@ -78,9 +78,9 @@ function parseSection<T>(value: unknown, parse: (value: unknown) => T): T | null
   }
 }
 
-export type DashboardOverviewSections = { showDeadlines: boolean; showCash: boolean };
+export type DashboardOverviewSections = { showDeadlines: boolean; showCash: boolean; showOverdue?: boolean };
 
-type OverviewSection = "upcoming" | "expired" | "summary";
+type OverviewSection = "upcoming" | "expired" | "overdue" | "summary";
 
 const dashboardSections = channel("gymtrack.web.dashboard");
 
@@ -126,6 +126,7 @@ export function loadDashboardOverview(
   const upcoming = Promise.withResolvers<ReturnType<typeof deadlinePage> | null>();
   const expired = Promise.withResolvers<ReturnType<typeof deadlinePage> | null>();
   const summary = Promise.withResolvers<ReturnType<typeof cashSummary> | null>();
+  const overdue = Promise.withResolvers<ReturnType<typeof deadlinePage> | null>();
   const workspace = Promise.withResolvers<DashboardWorkspaceResult>();
   const controller = new AbortController();
   const started = performance.now();
@@ -136,7 +137,8 @@ export function loadDashboardOverview(
     wanted = value;
     if (value?.showDeadlines) unsettled.add("upcoming").add("expired");
     if (value?.showCash) unsettled.add("summary");
-    if (!value || (!value.showDeadlines && !value.showCash)) controller.abort();
+    if (value?.showOverdue) unsettled.add("overdue");
+    if (!value || (!value.showDeadlines && !value.showCash && !value.showOverdue)) controller.abort();
     return value;
   }, () => {
     wanted = null;
@@ -200,6 +202,7 @@ export function loadDashboardOverview(
             if (current.showDeadlines && "upcoming" in data) settle("upcoming", upcoming, data.upcoming, deadlinePage);
             if (current.showDeadlines && "expired" in data) settle("expired", expired, data.expired, deadlinePage);
             if (current.showCash && "summary" in data) settle("summary", summary, data.summary, cashSummary);
+            if (current.showOverdue && "overdue" in data) settle("overdue", overdue, data.overdue, deadlinePage);
           }
         }
       } finally {
@@ -214,11 +217,12 @@ export function loadDashboardOverview(
       upcoming.resolve(null);
       expired.resolve(null);
       summary.resolve(null);
+      overdue.resolve(null);
     }
   }
 
   void read();
-  return { upcoming: upcoming.promise, expired: expired.promise, summary: summary.promise, workspace: workspace.promise };
+  return { upcoming: upcoming.promise, expired: expired.promise, overdue: overdue.promise, summary: summary.promise, workspace: workspace.promise };
 }
 
 export type LedgerCollectorResult =

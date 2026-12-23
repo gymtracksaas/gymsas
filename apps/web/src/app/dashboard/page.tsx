@@ -31,7 +31,7 @@ import { checkoutCapabilities } from "./deadlines/checkout-capabilities";
 import { CheckoutWorkspace } from "./deadlines/checkout-workspace";
 import { CodeButton } from "./deadlines/checkout-triggers";
 import { CashSetupPrompt } from "./deadlines/cash-setup-prompt";
-import { canCollectCash, canReadCashSummary, canRegisterAndCollect, canViewDeadlines, cashSetupNeeded } from "./deadlines/contracts";
+import { canCollectCash, canReadCashSummary, canRegisterAndCollect, canViewDeadlines, canViewOverduePayments, cashSetupNeeded } from "./deadlines/contracts";
 import { validUuid } from "./members/contracts";
 import { DASHBOARD_ENTRY_PATHS, loadDashboardOverview, type DashboardOverviewSections } from "./payments/data";
 import type { MeContextOrganization, SelectedWorkspace, WorkspaceAnnouncementSummary } from "@/lib/api/me-context";
@@ -75,7 +75,7 @@ async function renderDashboard({
     const opened = await overview.workspace;
     if (opened.ok && streamedWorkspaceIsSufficient(opened.data)) {
       const { organization, user, organizationCount, platformAdmin, announcementSummary, accessFingerprint } = opened.data;
-      decision.resolve({ showCash: canReadCashSummary(organization), showDeadlines: canViewDeadlines(organization) });
+      decision.resolve({ showCash: canReadCashSummary(organization), showDeadlines: canViewDeadlines(organization), showOverdue: canViewOverduePayments(organization) });
       return await renderReadyWorkspace({
         organization,
         signedInEmail: user.email,
@@ -110,7 +110,7 @@ async function renderDirectLogin(params: DashboardSearchParams) {
     const opened = await overview.workspace;
     if (opened.ok && streamedWorkspaceIsSufficient(opened.data)) {
       const { organization, user, organizationCount, platformAdmin, announcementSummary, accessFingerprint } = opened.data;
-      decision.resolve({ showCash: canReadCashSummary(organization), showDeadlines: canViewDeadlines(organization) });
+      decision.resolve({ showCash: canReadCashSummary(organization), showDeadlines: canViewDeadlines(organization), showOverdue: canViewOverduePayments(organization) });
       return await renderReadyWorkspace({
         organization,
         signedInEmail: user.email,
@@ -200,7 +200,7 @@ async function renderWorkspace(
   const organization = selection.organization;
   const identityId = result.context.user.id;
   const reusable = early && early.identityId === identityId && early.organizationId === organization.id.toLowerCase();
-  if (reusable) early.decide({ showCash: canReadCashSummary(organization), showDeadlines: canViewDeadlines(organization) });
+  if (reusable) early.decide({ showCash: canReadCashSummary(organization), showDeadlines: canViewDeadlines(organization), showOverdue: canViewOverduePayments(organization) });
   return renderReadyWorkspace({
     organization,
     signedInEmail: result.context.user.email,
@@ -258,7 +258,8 @@ async function renderReadyWorkspace({
   const showDeadlines = canViewDeadlines(organization);
   const sessionRevision = (await cookies()).get(SESSION_REVISION_COOKIE)?.value ?? null;
   const organizationId = organization.id;
-  const widgetOptions = { organizationId, identityId, showCash, showDeadlines, ledgerHref };
+  const showOverdue = canViewOverduePayments(organization);
+  const widgetOptions = { organizationId, identityId, showCash, showDeadlines, showOverdue, ledgerHref };
   async function openOverview() {
     "use server";
     return dashboardWidgets(widgetOptions);
@@ -408,6 +409,7 @@ async function renderReadyWorkspace({
                   showDeadlines ? <WidgetSkeleton title="Expiring soon" /> : null,
                   showDeadlines ? <WidgetSkeleton title="Expired" /> : null,
                   showCash ? <CashWidgetSkeleton /> : null,
+                  showOverdue ? <WidgetSkeleton title="Overdue payments" /> : null,
                 )} />
               ) : dashboardWidgets({ ...widgetOptions, overview: startedOverview })}
 

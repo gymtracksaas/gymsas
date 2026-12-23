@@ -16,9 +16,10 @@ export const DASHBOARD_LINK_CLASS =
 
 const DASHBOARD_LIST_NOTICE = "This list is temporarily unavailable. Try again from the dashboard.";
 
-export function dashboardWidgetLayout(upcoming: ReactNode, expired: ReactNode, cash: ReactNode) {
+export function dashboardWidgetLayout(upcoming: ReactNode, expired: ReactNode, cash: ReactNode, overdue: ReactNode = null) {
   return (
     <>
+      {overdue}
       {upcoming || expired ? (
         <div className="grid gap-4 lg:grid-cols-2 lg:items-start">
           {upcoming}
@@ -30,16 +31,17 @@ export function dashboardWidgetLayout(upcoming: ReactNode, expired: ReactNode, c
   );
 }
 
-export function dashboardWidgets({ organizationId, identityId, showCash, showDeadlines, ledgerHref, overview: started }: {
+export function dashboardWidgets({ organizationId, identityId, showCash, showDeadlines, showOverdue, ledgerHref, overview: started }: {
   organizationId: string;
   identityId: string;
   showCash: boolean;
   showDeadlines: boolean;
+  showOverdue: boolean;
   ledgerHref: string | null;
   overview?: OverviewRequest;
 }) {
-  if (!showCash && !showDeadlines) return null;
-  const overview = started ?? loadDashboardOverview(organizationId, identityId, { showCash, showDeadlines });
+  if (!showCash && !showDeadlines && !showOverdue) return null;
+  const overview = started ?? loadDashboardOverview(organizationId, identityId, { showCash, showDeadlines, showOverdue });
   return dashboardWidgetLayout(
     showDeadlines ? (
       <Suspense fallback={<WidgetSkeleton title="Expiring soon" />}>
@@ -56,6 +58,24 @@ export function dashboardWidgets({ organizationId, identityId, showCash, showDea
         <CashWidget ledgerHref={ledgerHref} overview={overview} />
       </Suspense>
     ) : null,
+    showOverdue ? (
+      <Suspense fallback={<WidgetSkeleton title="Overdue payments" />}>
+        <OverdueWidget organizationId={organizationId} overview={overview} />
+      </Suspense>
+    ) : null,
+  );
+}
+
+async function OverdueWidget({ organizationId, overview }: { organizationId: string; overview: OverviewRequest }) {
+  const list = await overview.overdue;
+  return (
+    <DeadlineList
+      empty="No overdue payment."
+      kind="overdue"
+      list={list}
+      organizationId={organizationId}
+      title="Overdue payments"
+    />
   );
 }
 
@@ -165,7 +185,7 @@ function DeadlineList({
   list: Awaited<OverviewRequest["upcoming"]>;
   title: string;
   empty: string;
-  kind: "expiring" | "expired";
+  kind: "expiring" | "expired" | "overdue";
   organizationId: string;
 }) {
   return (
@@ -176,7 +196,8 @@ function DeadlineList({
         </h2>
         <Link
           className={DASHBOARD_LINK_CLASS}
-          href={`/dashboard/deadlines?organization=${encodeURIComponent(organizationId)}&view=${kind === "expired" ? "expired" : "upcoming"}`}
+          aria-label={kind === "overdue" ? "View all overdue payments" : kind === "expired" ? "View all expired memberships" : "View all memberships expiring soon"}
+          href={`/dashboard/deadlines?organization=${encodeURIComponent(organizationId)}&view=${kind === "expired" ? "expired" : kind === "overdue" ? "overdue" : "upcoming"}`}
           prefetch={false}
         >
           View all
@@ -195,7 +216,7 @@ function DeadlineList({
           {list.items.map((item) => (
             <li
               className="flex min-w-0 flex-col gap-2 rounded-xl border border-border bg-background px-3.5 py-3"
-              key={item.membershipId}
+              key={kind === "overdue" && item.periodId ? item.periodId : item.membershipId}
             >
               <div className="flex min-w-0 flex-wrap items-baseline justify-between gap-x-4 gap-y-1">
                 <Link
@@ -206,7 +227,7 @@ function DeadlineList({
                   {item.name}
                 </Link>
                 <span className="text-sm text-muted-foreground tabular-nums">
-                  {dateMeaningLabels.en.membershipEnds}{" "}
+                  {kind === "overdue" ? dateMeaningLabels.en.paymentDueOn : dateMeaningLabels.en.membershipEnds}{" "}
                   <time className="whitespace-nowrap" dateTime={item.date}>
                     {formatSiteDate(item.date)}
                   </time>
@@ -216,14 +237,16 @@ function DeadlineList({
                 {item.memberNumber} · {item.site} · {item.plan ?? PLAN_UNKNOWN_LABEL} · {dashboardPaymentLabels[item.paymentState]}
               </p>
               <div className="flex min-w-0 flex-wrap items-center gap-2">
-                <RenewButton
-                  membership={{
-                    membershipId: item.membershipId,
-                    name: item.name,
-                    memberNumber: item.memberNumber,
-                    site: item.site,
-                  }}
-                />
+                {kind === "overdue" ? null : (
+                  <RenewButton
+                    membership={{
+                      membershipId: item.membershipId,
+                      name: item.name,
+                      memberNumber: item.memberNumber,
+                      site: item.site,
+                    }}
+                  />
+                )}
                 <ReminderButtons date={item.date} kind={kind} name={item.name} phone={item.phone} />
               </div>
             </li>

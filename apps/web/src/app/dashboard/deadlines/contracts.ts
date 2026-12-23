@@ -131,6 +131,10 @@ export function canViewDeadlines(organization: MeContextOrganization): boolean {
     customRoleHolds(organization, ["memberships.read", "members.read"]);
 }
 
+export function canViewOverduePayments(organization: MeContextOrganization): boolean {
+  return canViewDeadlines(organization) && (organization.role !== "custom" || customRoleHolds(organization, ["periods.read"]));
+}
+
 export function canReadCashSummary(organization: MeContextOrganization): boolean {
   return organization.role === "owner" ||
     (organization.role === "custom" && customRoleHolds(organization, ["payments.summary.read"]));

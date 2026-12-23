@@ -25,7 +25,7 @@ const deadlinePage = { limit: 6, offset: 0 };
 export const DASHBOARD_REQUEST_BUDGET_MS = 8_000;
 const DASHBOARD_CLEANUP_RESERVE_MS = 1_000;
 
-type DashboardSection = 'dashboard_upcoming' | 'dashboard_expired' | 'dashboard_cash_summary';
+type DashboardSection = 'dashboard_upcoming' | 'dashboard_expired' | 'dashboard_overdue' | 'dashboard_cash_summary';
 type SectionTimeoutState = { effectiveMs: number | undefined };
 
 const identityStatementTimeoutMs = 5_000;
@@ -48,6 +48,7 @@ type DashboardEntryProjection = {
 const sectionStatementTimeoutMs: Record<DashboardSection, number> = {
   dashboard_upcoming: 2_000,
   dashboard_expired: 2_000,
+  dashboard_overdue: 2_000,
   dashboard_cash_summary: 5_000,
 };
 
@@ -88,6 +89,10 @@ export class DashboardOverviewService {
       const canReadDeadlines = isCustomerPermissionEffective(scope, deadlinePermission, this.rbacRollout)
         && isCustomerPermissionEffective(scope, deadlineMemberPermission, this.rbacRollout);
       const canReadCash = isCustomerPermissionEffective(scope, cashSummaryPermission, this.rbacRollout);
+      const canReadPeriods = isCustomerPermissionEffective(
+        scope, { resource: 'memberships', permission: 'periods.read' }, this.rbacRollout,
+      );
+      const showOverdue = canReadDeadlines && canReadPeriods;
       if (!workspace) throw new CustomerDomainError('FORBIDDEN', 'organization_denied');
 
       signal.throwIfAborted();
@@ -106,8 +111,21 @@ export class DashboardOverviewService {
           readPreview,
           deliverUpcoming,
         );
-        if (!canReadCash) return { expired: expired ?? null };
-        delivery.push({ expired: expired ?? null });
+        if (showOverdue) {
+          delivery.push({ expired: expired ?? null });
+          const overdue = await readSection(tx, signal, deadline, timeout, 'dashboard_overdue', (section) =>
+            this.deadlines.readOverduePreviewPage(section, scope, deadlinePage));
+          if (!canReadCash) return { overdue: overdue ?? null };
+          delivery.push({ overdue: overdue ?? null });
+        } else {
+          if (!canReadCash) return { expired: expired ?? null };
+          delivery.push({ expired: expired ?? null });
+        }
+      } else if (showOverdue) {
+        const overdue = await readSection(tx, signal, deadline, timeout, 'dashboard_overdue', (section) =>
+          this.deadlines.readOverduePreviewPage(section, scope, deadlinePage));
+        if (!canReadCash) return { overdue: overdue ?? null };
+        delivery.push({ overdue: overdue ?? null });
       }
       if (canReadCash) {
         const summary = await readSection(

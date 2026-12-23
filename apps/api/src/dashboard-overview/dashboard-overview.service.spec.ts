@@ -65,7 +65,7 @@ describe('DashboardOverviewService', () => {
       withAllowedIdentityRead: async (_user: unknown, work: (tx: unknown) => Promise<unknown>) =>
         work({ transaction: (inner: (section: unknown) => Promise<unknown>) => inner({ execute: async () => [] }) }),
     } as unknown as CredentialGateService;
-    const deadlines = { readPreviewPage: async () => ({ items: [], hasMore: false }) } as unknown as MembershipDeadlinesService;
+    const deadlines = { readPreviewPage: async () => ({ items: [], hasMore: false }), readOverduePreviewPage: async () => ({ items: [], hasMore: false }) } as unknown as MembershipDeadlinesService;
     const financial = { readDashboardCashSummary: async () => ({ total: 1 }) } as unknown as FinancialReadService;
     const service = new DashboardOverviewService(gate, RbacRolloutState.disabled(), deadlines, financial);
     const written: object[] = [];
@@ -126,6 +126,7 @@ describe('DashboardOverviewService', () => {
         if (error) throw error;
         return { items: [], hasMore: false };
       },
+      readOverduePreviewPage: async () => ({ items: [], hasMore: false }),
     } as unknown as MembershipDeadlinesService;
     const readDashboardCashSummary = vi.fn(async () => ({ total: 1 }));
     const service = new DashboardOverviewService(gate, RbacRolloutState.disabled(), deadlines, { readDashboardCashSummary } as unknown as FinancialReadService);
@@ -295,6 +296,7 @@ describe('DashboardOverviewService', () => {
     } as unknown as CredentialGateService;
     const deadlines = {
       readPreviewPage: async () => ({ items: [], hasMore: false }),
+    readOverduePreviewPage: async () => ({ items: [], hasMore: false }),
     } as unknown as MembershipDeadlinesService;
     const financial = new FinancialReadService(
       {} as DatabaseService,
@@ -474,7 +476,7 @@ describe('DashboardOverviewService', () => {
       observed.push(effective);
       return { total: 1 };
     };
-    const service = new DashboardOverviewService(gate, RbacRolloutState.disabled(), { readPreviewPage } as unknown as MembershipDeadlinesService, { readDashboardCashSummary } as unknown as FinancialReadService);
+    const service = new DashboardOverviewService(gate, RbacRolloutState.disabled(), { readPreviewPage, readOverduePreviewPage: readPreviewPage } as unknown as MembershipDeadlinesService, { readDashboardCashSummary } as unknown as FinancialReadService);
     const written: object[] = [];
     try {
       await service.read({ id: 'user' }, ORGANIZATION, '/dashboard-overview', new AbortController().signal, () => undefined, async (part) => {
@@ -510,7 +512,7 @@ describe('DashboardOverviewService', () => {
       if (filter.view === failing) throw new Error('division by zero');
       return { view: filter.view };
     };
-    const service = new DashboardOverviewService(gate, RbacRolloutState.disabled(), { readPreviewPage } as unknown as MembershipDeadlinesService, { readDashboardCashSummary: async () => ({ total: 1 }) } as unknown as FinancialReadService);
+    const service = new DashboardOverviewService(gate, RbacRolloutState.disabled(), { readPreviewPage, readOverduePreviewPage: readPreviewPage } as unknown as MembershipDeadlinesService, { readDashboardCashSummary: async () => ({ total: 1 }) } as unknown as FinancialReadService);
     try {
       await service.read({ id: 'user' }, ORGANIZATION, '/dashboard-overview', new AbortController().signal, () => undefined, async (part) => {
         written.push(part);
@@ -530,7 +532,7 @@ describe('DashboardOverviewService', () => {
   ])('re-arms the cash-summary statement timeout when Owner binding $binding', async ({ bindingMs, statements: expected, summary }) => {
     const clock = { now: 1_000 };
     const { metrics, statements, gate } = sectionHarness(clock);
-    const deadlines = { readPreviewPage: async () => ({ items: [], hasMore: false }) } as unknown as MembershipDeadlinesService;
+    const deadlines = { readPreviewPage: async () => ({ items: [], hasMore: false }), readOverduePreviewPage: async () => ({ items: [], hasMore: false }) } as unknown as MembershipDeadlinesService;
     const readDashboardCashSummary = async (_tx: unknown, _scope: unknown, beforeRows: () => Promise<void>, sectionTimeoutMs?: number) => {
       statements.push(`bind with timeout ${sectionTimeoutMs}`);
       clock.now += bindingMs;
@@ -636,7 +638,7 @@ describe('DashboardOverviewService', () => {
       statements.push('rows');
       return { total: 1 };
     };
-    const service = new DashboardOverviewService(gate, RbacRolloutState.disabled(), { readPreviewPage } as unknown as MembershipDeadlinesService, { readDashboardCashSummary } as unknown as FinancialReadService);
+    const service = new DashboardOverviewService(gate, RbacRolloutState.disabled(), { readPreviewPage, readOverduePreviewPage: readPreviewPage } as unknown as MembershipDeadlinesService, { readDashboardCashSummary } as unknown as FinancialReadService);
     const written: object[] = [];
     try {
       const read = service.read({ id: 'user' }, ORGANIZATION, '/dashboard-overview', new AbortController().signal, () => undefined, async (part) => {
@@ -681,7 +683,7 @@ describe('DashboardOverviewService', () => {
       return { total: 1 };
     };
     const rollout = new RbacRolloutState(['members.read', 'memberships.read', 'payments.summary.read']);
-    const service = new DashboardOverviewService(gate, rollout, { readPreviewPage } as unknown as MembershipDeadlinesService, { readDashboardCashSummary } as unknown as FinancialReadService);
+    const service = new DashboardOverviewService(gate, rollout, { readPreviewPage, readOverduePreviewPage: readPreviewPage } as unknown as MembershipDeadlinesService, { readDashboardCashSummary } as unknown as FinancialReadService);
     try {
       await service.read({ id: 'user' }, ORGANIZATION, '/dashboard-overview', new AbortController().signal, () => undefined, async () => undefined, clock.now + 8_000);
       expect(statements).toEqual(expected);
@@ -694,7 +696,7 @@ describe('DashboardOverviewService', () => {
     const clock = { now: 1_000 };
     const { metrics, statements, onExecute, gate } = sectionHarness(clock);
     const controller = new AbortController();
-    const deadlines = { readPreviewPage: async () => ({ items: [], hasMore: false }) } as unknown as MembershipDeadlinesService;
+    const deadlines = { readPreviewPage: async () => ({ items: [], hasMore: false }), readOverduePreviewPage: async () => ({ items: [], hasMore: false }) } as unknown as MembershipDeadlinesService;
     const readDashboardCashSummary = async (_tx: unknown, _scope: unknown, beforeRows: () => Promise<void>, sectionTimeoutMs?: number) => {
       statements.push(`bind with timeout ${sectionTimeoutMs}`);
       clock.now += 3_000;
@@ -756,7 +758,7 @@ describe('DashboardOverviewService', () => {
       withAllowedIdentityRead: async (_user: unknown, work: (tx: unknown) => Promise<unknown>) =>
         work({ transaction: (inner: (section: unknown) => Promise<unknown>) => inner({ execute: async () => [] }) }),
     } as unknown as CredentialGateService;
-    const deadlines = { readPreviewPage: async () => ({ items: [], hasMore: false }) } as unknown as MembershipDeadlinesService;
+    const deadlines = { readPreviewPage: async () => ({ items: [], hasMore: false }), readOverduePreviewPage: async () => ({ items: [], hasMore: false }) } as unknown as MembershipDeadlinesService;
     const fallback = { currency: 'MAD', today: { count: 2, netAmountMinor: '500' }, fallback: true };
     const readDashboardCashSummary = vi.fn(async (_tx: unknown, _scope: unknown, rearm?: () => Promise<void>) => {
       await rearm?.();
@@ -796,6 +798,7 @@ describe('DashboardOverviewService', () => {
     } as unknown as CredentialGateService;
     const deadlines = {
       readPreviewPage: async () => ({ items: [], hasMore: false }),
+    readOverduePreviewPage: async () => ({ items: [], hasMore: false }),
     } as unknown as MembershipDeadlinesService;
     const readDashboardCashSummary = vi.fn(async () => ({ total: 1 }));
     const financial = { readDashboardCashSummary } as unknown as FinancialReadService;
@@ -861,7 +864,7 @@ describe('DashboardOverviewService login entry', () => {
     const readDashboardCashSummary = vi.fn(async () => ({ total: 1 }));
     const service = new DashboardOverviewService(
       gate, RbacRolloutState.disabled(),
-      { readPreviewPage } as unknown as MembershipDeadlinesService,
+      { readPreviewPage, readOverduePreviewPage: readPreviewPage } as unknown as MembershipDeadlinesService,
       { readDashboardCashSummary } as unknown as FinancialReadService,
     );
     return { service, statements, queries, readPreviewPage, readDashboardCashSummary };
