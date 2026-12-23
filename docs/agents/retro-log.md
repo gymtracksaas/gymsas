@@ -121,3 +121,9 @@ Rolling ledger of recent non-trivial Gymtrack tasks used by the [workflow skill]
 - **Friction / mistake observed:** Right after MR `!331` merged with green CI, live DEV hit tab-switch page reloads and Supabase Nano (`432 MB` RAM) swap thrashing (`715 MB` swap, 33 s stalls); MR `!332` first CI run also bounced on 3 stale tests not run locally.
 - **Root cause:** Green isolated CI masked live DEV connection/pooling pressure and real browser tab-return behavior, and affected tests were not re-checked before pushing.
 - **Guardrail status:** **Approved & shipped in MR !340 (`#226`)** — codified 4-slot Supavisor pool + no `setInterval` + no `prepare: true` in docs and `check-diff-standards.mjs`, and added mandatory Stage 6 live DEV reality checks.
+
+## 2026-12-23 — PR feat/632-workspace_header (`#632`)
+- **Lane & model(s):** Grok Bot executor (`feat/632-workspace_header`)
+- **Friction / mistake observed:** Initial `loading-skeletons.tsx` edit truncated the file because `read` used a 200-line limit, and `loading-boundaries.test.mjs` + `check-diff-standards.mjs` caught the moved breadcrumb link assertion and two explanatory comments.
+- **Root cause:** Editing a >200-line file without checking `totalLines` first, and adding JSDoc comments that trip `check-diff-standards.mjs`.
+- **Guardrail status:** One-off (existing local `typecheck`, `test`, and `lint` caught all three immediately before build/push).

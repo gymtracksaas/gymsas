@@ -23,7 +23,7 @@ const HIGH_CARDINALITY_LINKS = [
   ["admin/_components/admin-breadcrumbs.tsx", "href={item.href}"],
   ["admin/_components/admin-shell.tsx", "href={SWITCH_WORKSPACE_PATH}"],
   ["admin/_components/admin-shell.tsx", "href={ADMIN_LANDING_PATH}"],
-  ["dashboard/_components/workspace-shell.tsx", "href={item.href}"],
+  ["dashboard/_components/workspace-header.tsx", "href={item.href}"],
   ["dashboard/members/page.tsx", "memberDetailHref"],
   ["dashboard/payments/page.tsx", "/dashboard/memberships/"],
   ["dashboard/deadlines/page.tsx", "/dashboard/memberships/"],
@@ -50,6 +50,7 @@ test("dynamic row and pagination links do not speculatively prefetch server rend
 test("primary navigation never prefetches so clicks always show the route loading state", () => {
   for (const path of [
     "dashboard/_components/sidebar-panel.tsx",
+    "dashboard/_components/account-menu.tsx",
     "dashboard/_components/overview/quick-access-tile.tsx",
     "admin/_components/admin-navigation.tsx",
   ]) {

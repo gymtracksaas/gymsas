@@ -418,11 +418,12 @@ test("navigation and button-style links stay un-underlined in both themes", asyn
 
   const active = page.getByRole("navigation", { name: "Workspace", exact: true }).getByRole("link", { name: "Dashboard", exact: true });
   await expect(active).toHaveCSS("text-decoration-line", "none");
-  const account = page.getByRole("navigation", { name: "Account", exact: true });
-  const switchOrganization = account.getByRole("link", { name: /Switch organization/ });
+  await page.getByRole("button", { name: "Account menu", exact: true }).click();
+  const switchOrganization = page.getByRole("menuitem", { name: /Switch organization/ });
   if (await switchOrganization.count()) {
     await expect(switchOrganization).toHaveCSS("text-decoration-line", "none");
   }
+  await page.keyboard.press("Escape");
 
   await page.goto(dashboard("/dashboard/memberships"));
   const addMembership = page.getByRole("link", { name: "Add membership", exact: true });

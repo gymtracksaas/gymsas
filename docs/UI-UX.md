@@ -191,6 +191,13 @@ The Platform Admin organization detail offers **Créer un compte propriétaire**
   dark modes and stores the choice in browser local storage, synchronized across
   tabs. Use the semantic surface, foreground and status tokens in
   `globals.css` so forms, dialogs and feedback adapt to both modes.
+- Every `/dashboard` workspace page shares one `WorkspaceHeader` holding the
+  breadcrumb trail, factual site label, notification bell (with badge text
+  hidden from screen readers so the button's accessible name matches WCAG 2.2
+  Label in Name), `ThemeSwitch`, and keyboard-accessible `AccountMenu` (with
+  `Switch organization` only when the user belongs to multiple organizations,
+  and `POST /logout` closing announcement realtime). The sidebar and mobile
+  drawer hold navigation only.
 
 ## Vercel UI SDK pilot
 

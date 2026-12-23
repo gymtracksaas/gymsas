@@ -302,11 +302,14 @@ export function NotificationBell({ feed, total, onOpenChange, retry }: ReturnTyp
   return (
     <Popover.Root onOpenChange={onOpenChange}>
       <Popover.Trigger asChild>
-        <Button variant="ghost" size="icon-operational" className="relative size-9 shrink-0"
+        <Button variant="ghost" size="icon-operational" className="relative shrink-0"
           aria-label={total ? `Notifications (${total})` : "Notifications"}>
           <Bell aria-hidden="true" />
           {total ? (
-            <span className="absolute -top-1 -right-1 min-w-4 rounded-full bg-primary px-1 text-xs font-semibold text-primary-foreground">
+            <span
+              aria-hidden="true"
+              className="pointer-events-none absolute top-1 right-1 min-w-4 rounded-full bg-primary px-1 text-xs leading-4 font-semibold text-primary-foreground"
+            >
               {total > 99 ? "99+" : total}
             </span>
           ) : null}

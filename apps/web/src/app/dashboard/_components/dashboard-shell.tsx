@@ -37,6 +37,13 @@ import {
   type DashboardNavKey,
   type DashboardNavigation,
 } from "./dashboard-navigation";
+import {
+  sameWorkspaceHeaderMeta,
+  type WorkspaceBreadcrumbItem,
+  type WorkspaceHeaderMeta,
+  type WorkspaceHeaderState,
+  type WorkspaceSiteLabel,
+} from "./workspace-header-model";
 
 /**
  * Persistent staff workspace shell.
@@ -51,7 +58,7 @@ import {
  */
 
 interface WorkspaceRegistration {
-  register: (projection: WorkspaceProjection, token: symbol) => void;
+  register: (projection: WorkspaceProjection, headerMeta: WorkspaceHeaderMeta, token: symbol) => void;
   unregister: (token: symbol) => void;
   clear: () => void;
 }
@@ -367,6 +374,8 @@ function SessionStaleGate({
 
 export function DashboardShellProvider({ children }: { children: ReactNode }) {
   const [projection, setProjection] = useState<WorkspaceProjection | null>(null);
+  const [headerMeta, setHeaderMeta] = useState<WorkspaceHeaderMeta | null>(null);
+  const [cleared, setCleared] = useState(false);
   const currentToken = useRef<symbol | null>(null);
   const [renderedRevision, setRenderedRevision] = useState<string | null>(null);
   const [registered, setRegistered] = useState(false);
@@ -389,7 +398,7 @@ export function DashboardShellProvider({ children }: { children: ReactNode }) {
     resetViewData();
   }, [resetViewData, viewDataScope]);
 
-  const register = useCallback((next: WorkspaceProjection, token: symbol) => {
+  const register = useCallback((next: WorkspaceProjection, nextHeader: WorkspaceHeaderMeta, token: symbol) => {
     currentToken.current = token;
     const revision = next.sessionRevision ?? null;
     if (lastRenderedRevision.current !== undefined && lastRenderedRevision.current !== revision) {
@@ -400,7 +409,9 @@ export function DashboardShellProvider({ children }: { children: ReactNode }) {
     lastRenderedRevision.current = revision;
     setRenderedRevision(revision);
     setRegistered(true);
+    setCleared(false);
     setProjection(previous => sameWorkspaceProjection(previous, next) ? previous : next);
+    setHeaderMeta(previous => sameWorkspaceHeaderMeta(previous, nextHeader) ? previous : nextHeader);
   }, []);
 
   const unregister = useCallback((token: symbol) => {
@@ -414,6 +425,8 @@ export function DashboardShellProvider({ children }: { children: ReactNode }) {
   const clear = useCallback(() => {
     currentToken.current = null;
     setProjection(null);
+    setHeaderMeta(null);
+    setCleared(true);
   }, []);
 
   const contextValue = useMemo(
@@ -427,7 +440,7 @@ export function DashboardShellProvider({ children }: { children: ReactNode }) {
         <ViewDataProvider store={viewData} scope={viewDataScope}>
           <SessionStaleGate renderedRevision={renderedRevision} registered={registered} contentGeneration={contentGeneration} access={projection} onProtectedStateLost={resetProtectedState}>
             <div className="lg:flex">
-              <WorkspaceFrameScope projection={projection}>{children}</WorkspaceFrameScope>
+              <WorkspaceFrameScope cleared={cleared} headerMeta={headerMeta} projection={projection}>{children}</WorkspaceFrameScope>
             </div>
           </SessionStaleGate>
         </ViewDataProvider>
@@ -436,24 +449,50 @@ export function DashboardShellProvider({ children }: { children: ReactNode }) {
   );
 }
 
-function WorkspaceFrameScope({ projection, children }: { projection: WorkspaceProjection | null; children: ReactNode }) {
+function WorkspaceFrameScope({
+  cleared,
+  headerMeta,
+  projection,
+  children,
+}: {
+  cleared: boolean;
+  headerMeta: WorkspaceHeaderMeta | null;
+  projection: WorkspaceProjection | null;
+  children: ReactNode;
+}) {
   const searchParams = useSearchParams();
   const verified = projection !== null && matchesWorkspaceSelection(projection, searchParams);
-  return <WorkspaceFrame projection={verified ? projection : null}>{children}</WorkspaceFrame>;
+  const headerState: WorkspaceHeaderState = verified ? "verified" : cleared ? "cleared" : "checking";
+  return (
+    <WorkspaceFrame
+      headerMeta={verified ? headerMeta : null}
+      headerState={headerState}
+      projection={verified ? projection : null}
+    >
+      {children}
+    </WorkspaceFrame>
+  );
 }
 
-const WorkspaceFrame = memo(function WorkspaceFrame({ projection, children }: { projection: WorkspaceProjection | null; children: ReactNode }) {
+const WorkspaceFrame = memo(function WorkspaceFrame({
+  headerMeta,
+  headerState,
+  projection,
+  children,
+}: {
+  headerMeta: WorkspaceHeaderMeta | null;
+  headerState: WorkspaceHeaderState;
+  projection: WorkspaceProjection | null;
+  children: ReactNode;
+}) {
   const pathname = usePathname();
   const activeKey = activeKeyFor(pathname);
   const navigation = useMemo(() => projection
-    ? withOrganizationSwitch(
-        dashboardNavigation({
-          organizationId: projection.organizationId,
-          role: projection.role,
-          organizationCount: projection.organizationCount ?? 1,
-        }),
-        projection,
-      )
+    ? dashboardNavigation({
+        organizationId: projection.organizationId,
+        role: projection.role,
+        organizationCount: projection.organizationCount ?? 1,
+      })
     : EMPTY_NAVIGATION, [projection]);
 
   return (
@@ -462,33 +501,16 @@ const WorkspaceFrame = memo(function WorkspaceFrame({ projection, children }: { 
       notifications={projection}
       activeKey={activeKey}
       navigation={navigation}
-      neutral={projection === null}
+      headerState={headerState}
+      headerMeta={headerMeta}
       organizationName={projection?.organizationName ?? ""}
       roleLabel={projection ? staffRoleLabel(projection.role, projection.customRoleName) : ""}
       signedInEmail={projection?.signedInEmail ?? null}
+      showSwitchOrganization={projection?.showSwitchOrganization ?? false}
+      organizationCount={projection?.organizationCount}
     >{children}</DashboardFrame>
   );
 });
-
-function withOrganizationSwitch(
-  navigation: DashboardNavigation,
-  projection: WorkspaceProjection,
-): DashboardNavigation {
-  if (!projection.showSwitchOrganization) return navigation;
-  return {
-    ...navigation,
-    utilities: [
-      {
-        key: "switch-organization",
-        label:
-          projection.organizationCount && projection.organizationCount > 1
-            ? `Switch organization (${projection.organizationCount})`
-            : "Switch organization",
-        href: "/select-organization",
-      },
-    ],
-  };
-}
 
 function activeKeyFor(pathname: string): DashboardNavKey {
   if (pathname === "/dashboard") return "dashboard";
@@ -522,7 +544,14 @@ export function WorkspaceScope({
   signedInEmail,
   sessionRevision,
   siteScope,
-}: WorkspaceProjection & { children: ReactNode; sessionRevision: string | null }) {
+  trail,
+  siteLabel,
+}: WorkspaceProjection & {
+  children: ReactNode;
+  sessionRevision: string | null;
+  trail?: readonly WorkspaceBreadcrumbItem[];
+  siteLabel?: WorkspaceSiteLabel | null;
+}) {
   const registration = useContext(WorkspaceContext);
   const browserRevision = useSyncExternalStore(
     subscribeToSessionRevision,
@@ -548,6 +577,10 @@ export function WorkspaceScope({
         announcementSummary: receivedAnnouncementSummary(announcementSummary, Date.now()),
         accessFingerprint,
       },
+      {
+        trail: trail ?? [],
+        siteLabel: siteLabel ?? null,
+      },
       token,
     );
     return () => registration.unregister(token);
@@ -564,6 +597,8 @@ export function WorkspaceScope({
     showSwitchOrganization,
     announcementSummary,
     accessFingerprint,
+    trail,
+    siteLabel,
   ]);
 
   return (
