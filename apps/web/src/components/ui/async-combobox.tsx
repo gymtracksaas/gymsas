@@ -228,7 +228,7 @@ export function AsyncCombobox({
           {() => {
             if (options.status === "error") return null;
             if (options.status === "loading") return loadingLabel;
-            return items.length === 0 && !options.hasMore
+            return activePinned && items.length === 0 && !options.hasMore
               ? emptyLabel(options.query)
               : countLabel(items.length);
           }}
