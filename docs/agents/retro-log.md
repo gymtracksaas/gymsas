@@ -12,6 +12,12 @@ Rolling ledger of recent non-trivial Gymtrack tasks used by the [workflow skill]
 
 ## Entries (newest first)
 
+### 2026-12-23 — Issue #627, PR #688 (overdue payments on the Dashboard)
+- **Lane & model(s):** Delusional Perf — Grok Bot executor; integration and review by Claude Opus.
+- **Friction / mistake observed:** The draft added a seventh Owner statement and left 40 tests red. Its query looked fast on sample data with old debts, and took 0.4 s with 100,000 payments when nobody owed anything.
+- **Root cause:** The query stopped at the seventh unpaid row, so the healthy gym was the slow case, and only the easy case had been measured.
+- **Guardrail:** None (one-off). Measure a limited list with no match, recent matches and old matches before choosing its query.
+
 ### 2026-12-23 — Issue #634, PR #687 (Dashboard starts with the daily actions)
 - **Lane & model(s):** Standard — Grok Bot executor; integration and review by Claude Opus.
 - **Friction / mistake observed:** A browser journey moved the focus to **Your access** and then expected it still in the search. It could only fail, but nobody had run it, and required CI does not run journeys.
@@ -122,9 +128,3 @@ Rolling ledger of recent non-trivial Gymtrack tasks used by the [workflow skill]
 - **Friction** Web lint and the focused runner both scheduled diff standards.
 - **Root cause** Agent instructions and package scripts described overlapping checks.
 - **Guardrail** Smart final plans include standards through web lint once. A regression fixture checks discovery and deferred work.
-
-### 2026-12-22 — Issue #613 (T12–T22)
-- **Lane & model(s):** `Delusional Perf` — Claude Opus, solo.
-- **Friction / mistake observed:** Cheaper read policies made the first ledger page slower at 100,000 members (37 → 425 ms) while every 10,000-member result improved. The VM rebooted during `db:register`; checksums were written, catalogs were not, and the measurement databases in `/tmp` were gone.
-- **Root cause:** A reusable plan guessed the size of a variable `LIMIT`, and the cheaper policies changed its choice of join. Work stayed uncommitted for hours.
-- **Guardrail proposal:** None (one-off). The scale comparison is now written into the [helper rules](architecture.md#design-principles-yagni-kiss-dry). Commit a registered migration as soon as its catalog exists.

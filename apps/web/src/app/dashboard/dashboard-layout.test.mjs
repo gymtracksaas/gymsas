@@ -53,25 +53,27 @@ const { default: DashboardLoading } = await import("./loading.tsx");
 const ORGANIZATION_ID = "00000000-0000-4000-8000-000000000001";
 const IDENTITY_ID = "00000000-0000-4000-8000-000000000010";
 
-test("dashboardWidgetLayout renders upcoming then expired deadlines before cash", () => {
+test("dashboardWidgetLayout renders overdue payments, then upcoming and expired deadlines, before cash", () => {
   const html = renderToStaticMarkup(dashboardWidgetLayout(
     createElement("p", null, "UPCOMING"),
     createElement("p", null, "EXPIRED"),
     createElement("p", null, "CASH"),
+    createElement("p", null, "OVERDUE"),
   ));
   assert.ok(html.indexOf("UPCOMING") < html.indexOf("EXPIRED"));
   assert.ok(html.indexOf("EXPIRED") < html.indexOf("CASH"));
-  assert.match(html, /^<div class="grid gap-4 lg:grid-cols-2 lg:items-start"><p>UPCOMING<\/p><p>EXPIRED<\/p><\/div><p>CASH<\/p>$/);
+  assert.match(html, /^<p>OVERDUE<\/p><div class="grid gap-4 lg:grid-cols-2 lg:items-start"><p>UPCOMING<\/p><p>EXPIRED<\/p><\/div><p>CASH<\/p>$/);
 
-  const cashOnly = renderToStaticMarkup(dashboardWidgetLayout(null, null, createElement("p", null, "CASH")));
+  const cashOnly = renderToStaticMarkup(dashboardWidgetLayout(null, null, createElement("p", null, "CASH"), null));
   assert.equal(cashOnly, "<p>CASH</p>");
 
   const deadlinesOnly = renderToStaticMarkup(dashboardWidgetLayout(
     createElement("p", null, "UPCOMING"),
     createElement("p", null, "EXPIRED"),
     null,
+    null,
   ));
-  assert.doesNotMatch(deadlinesOnly, /CASH/);
+  assert.doesNotMatch(deadlinesOnly, /CASH|OVERDUE/);
 });
 
 test("dashboardWidgets keeps independent deadline and cash Suspense fallbacks in final order", () => {
@@ -79,6 +81,7 @@ test("dashboardWidgets keeps independent deadline and cash Suspense fallbacks in
   const overview = {
     upcoming: pending,
     expired: pending,
+    overdue: pending,
     summary: pending,
     workspace: pending,
   };
@@ -87,13 +90,15 @@ test("dashboardWidgets keeps independent deadline and cash Suspense fallbacks in
     identityId: IDENTITY_ID,
     showCash: true,
     showDeadlines: true,
+    showOverdue: true,
     ledgerHref: `/dashboard/payments?organization=${ORGANIZATION_ID}`,
     overview,
   }));
+  const overdue = html.indexOf('aria-label="Overdue payments"');
   const upcoming = html.indexOf('aria-label="Expiring soon"');
   const expired = html.indexOf('aria-label="Expired"');
   const cash = html.indexOf('aria-label="Cash overview"');
-  assert.ok(upcoming >= 0 && expired > upcoming && cash > expired);
+  assert.ok(overdue >= 0 && upcoming > overdue && expired > upcoming && cash > expired);
   assert.match(html, /Loading cash overview/);
 
   const deadlinesOnly = renderToStaticMarkup(dashboardWidgets({
@@ -101,30 +106,33 @@ test("dashboardWidgets keeps independent deadline and cash Suspense fallbacks in
     identityId: IDENTITY_ID,
     showCash: false,
     showDeadlines: true,
+    showOverdue: false,
     ledgerHref: null,
     overview,
   }));
   assert.ok(deadlinesOnly.indexOf('aria-label="Expiring soon"') < deadlinesOnly.indexOf('aria-label="Expired"'));
-  assert.doesNotMatch(deadlinesOnly, /Cash overview/);
+  assert.doesNotMatch(deadlinesOnly, /Cash overview|Overdue payments/);
 
   const cashOnly = renderToStaticMarkup(dashboardWidgets({
     organizationId: ORGANIZATION_ID,
     identityId: IDENTITY_ID,
     showCash: true,
     showDeadlines: false,
+    showOverdue: false,
     ledgerHref: null,
     overview,
   }));
   assert.match(cashOnly, /aria-label="Cash overview"/);
-  assert.doesNotMatch(cashOnly, /Expiring soon|Expired/);
+  assert.doesNotMatch(cashOnly, /Expiring soon|Expired|Overdue payments/);
 });
 
 test("dashboard loading skeleton mirrors the final deadline-before-cash order and geometry", () => {
   const html = renderToStaticMarkup(createElement(DashboardLoading));
+  const overdue = html.indexOf("Overdue payments");
   const upcoming = html.indexOf("Expiring soon");
   const expired = html.indexOf("Expired");
   const cash = html.indexOf("Cash overview");
-  assert.ok(upcoming >= 0 && expired > upcoming && cash > expired, "loading renders both deadline skeletons before cash");
+  assert.ok(overdue >= 0 && upcoming > overdue && expired > upcoming && cash > expired, "loading renders every deadline skeleton before cash");
 
   assert.match(html, /grid grid-cols-2 gap-2 sm:grid-cols-3 lg:hidden/);
   assert.match(html, /<div class="h-11 rounded-2xl"><\/div>/);
@@ -138,17 +146,18 @@ test("dashboard loading skeleton mirrors the final deadline-before-cash order an
   const search = html.indexOf("h-11 w-24 rounded-lg");
   const shortcuts = html.indexOf("grid grid-cols-2 gap-2 sm:grid-cols-3 lg:hidden");
   const access = html.lastIndexOf("h-5 w-28");
-  assert.ok(search >= 0 && search < upcoming, "loading renders the search before the deadline skeletons");
+  assert.ok(search >= 0 && search < overdue, "loading renders the search before the deadline skeletons");
   assert.ok(shortcuts > cash && access > shortcuts, "loading renders phone shortcuts after cash and the closed Your access row last");
 });
 
 test("DirectLogin fallback builds deadline skeletons before the cash skeleton", () => {
   const page = readFileSync(new URL("./page.tsx", import.meta.url), "utf8");
   const fallback = page.slice(page.indexOf("fallback={dashboardWidgetLayout("), page.indexOf(")} />", page.indexOf("fallback={dashboardWidgetLayout(")));
+  const overdue = fallback.indexOf('WidgetSkeleton title="Overdue payments"');
   const upcoming = fallback.indexOf('WidgetSkeleton title="Expiring soon"');
   const expired = fallback.indexOf('WidgetSkeleton title="Expired"');
   const cash = fallback.indexOf("CashWidgetSkeleton");
-  assert.ok(upcoming >= 0 && expired > upcoming && cash > expired, fallback);
+  assert.ok(upcoming >= 0 && expired > upcoming && cash > expired && overdue > cash, fallback);
   const widgets = page.indexOf("dashboardWidgets({ ...widgetOptions, overview: startedOverview })");
   assert.ok(widgets > 0, "normal workspace path reuses the started overview");
 });

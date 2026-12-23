@@ -422,7 +422,7 @@ test("login waits for hydration, announces progress, and loads the dashboard onc
     await expect(page).toHaveURL(url => url.pathname === "/dashboard" && url.search === `?organization=${JOURNEY_FIXTURES.owner.organizationId}`);
     expect(await page.evaluate(() => sessionStorage.getItem("observed-login-handoff"))).toBe("Opening workspace…");
     await expect(page.getByRole("link", { name: "Open the cash ledger" })).toBeVisible();
-    for (const title of ["Expiring soon", "Expired"]) {
+    for (const title of ["Overdue payments", "Expiring soon", "Expired"]) {
       await expect(page.getByRole("region", { name: title, exact: true })
         .getByRole("link", { name: "View all" })).toBeVisible();
     }
@@ -478,7 +478,7 @@ test("both deadline cards render during Owner login while cash is blocked", asyn
     await expect(page).toHaveURL(url => url.pathname === "/dashboard" && url.searchParams.get("organization") === JOURNEY_FIXTURES.owner.organizationId);
     await expect(page.getByRole("link", { name: "New member & cash" })).toBeVisible();
     await expect(page.getByLabel("Find a member")).toBeVisible();
-    for (const title of ["Expiring soon", "Expired"]) {
+    for (const title of ["Overdue payments", "Expiring soon", "Expired"]) {
       const deadline = page.getByRole("region", { name: title, exact: true });
       await expect(deadline.getByRole("link", { name: "View all" })).toBeVisible();
       await expect(deadline.getByText(/temporarily unavailable/)).toHaveCount(0);
@@ -1077,14 +1077,18 @@ test("Owner dashboard isolates a failed cash widget and the ledger still loads",
   const deadlinePage = { items: [], hasMore: false };
   traffic.responses.set(watchedPaths.overview, {
     status: 200,
-    body: [workspaceLine, JSON.stringify({ upcoming: deadlinePage }), JSON.stringify({ expired: deadlinePage }), JSON.stringify({ summary: null }), ""].join("\n"),
+    body: [workspaceLine, JSON.stringify({ upcoming: deadlinePage }), JSON.stringify({ expired: deadlinePage }), JSON.stringify({ overdue: deadlinePage }), JSON.stringify({ summary: null }), ""].join("\n"),
   });
   try {
     await page.goto("/dashboard");
     await expect(page.getByRole("region", { name: "Cash overview" }).getByRole("status"))
       .toContainText("temporarily unavailable");
     expect(traffic.count(watchedPaths.overview)).toBe(overviewBefore + 1);
-    for (const title of ["Expiring soon", "Expired"]) {
+    const overdue = page.getByRole("region", { name: "Overdue payments", exact: true });
+    await expect(overdue.getByText("No overdue payment.", { exact: true })).toBeVisible();
+    await expect(overdue.getByRole("link", { name: "View all overdue payments", exact: true }))
+      .toHaveAttribute("href", `/dashboard/deadlines?organization=${owner.organizationId}&view=overdue`);
+    for (const title of ["Overdue payments", "Expiring soon", "Expired"]) {
       const sibling = page.getByRole("region", { name: title, exact: true });
       await expect(sibling.getByRole("link", { name: "View all" })).toBeVisible();
       await expect(sibling.getByText(/temporarily unavailable/)).toHaveCount(0);
@@ -1322,7 +1326,7 @@ async function visitDelayedDashboardViaSidebar(
 }
 
 async function expectDashboardDeadlinesVisible(page: import("@playwright/test").Page) {
-  for (const title of ["Expiring soon", "Expired"]) {
+  for (const title of ["Overdue payments", "Expiring soon", "Expired"]) {
     await expect(page.getByRole("region", { name: title, exact: true }).getByRole("link", { name: "View all" })).toBeVisible();
   }
 }
@@ -1397,6 +1401,7 @@ async function dashboardGeometry(page: import("@playwright/test").Page) {
         return follows(cashElement, shortcuts) && follows(shortcuts ?? cashElement, access);
       })(),
       expiredPending: expiredElement.getAttribute("aria-busy") === "true",
+      overduePending: Boolean(document.querySelector('section[aria-label="Overdue payments"][aria-busy="true"]')),
     };
   });
 }
@@ -1407,7 +1412,9 @@ function assertStableDashboardGeometry(
 ) {
   for (const key of ["header", "search", "primary", "frontDesk", "upcoming", "expired"] as const) {
     if (key === "expired" && (before.expiredPending || after.expiredPending)) continue;
+    const belowSettledOverdue = (key === "upcoming" || key === "expired") && before.overduePending !== after.overduePending;
     for (const edge of ["left", "top", "right", "bottom", "width", "height"] as const) {
+      if (belowSettledOverdue && (edge === "top" || edge === "bottom")) continue;
       expect(Math.abs(before[key][edge] - after[key][edge]), `${key}.${edge} stays stable while the dashboard settles`).toBeLessThanOrEqual(1);
     }
   }

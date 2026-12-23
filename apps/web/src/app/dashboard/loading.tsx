@@ -31,6 +31,7 @@ export default function DashboardLoading() {
         <WidgetSkeleton title="Expiring soon" />,
         <WidgetSkeleton title="Expired" />,
         <CashWidgetSkeleton />,
+        <WidgetSkeleton title="Overdue payments" />,
       )}
       <div className="grid grid-cols-2 gap-2 sm:grid-cols-3 lg:hidden">
         {Array.from({ length: 5 }, (_, index) => (

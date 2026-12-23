@@ -493,7 +493,7 @@ test("suspended staff organizations stay read-only without a role lookup", async
 });
 
 test("an owner fetches all three sections with one overview request", async () => {
-  const result = loadDashboardOverview(ORGANIZATION_ID, id(10), { showDeadlines: true, showCash: true });
+  const result = loadDashboardOverview(ORGANIZATION_ID, id(10), { showDeadlines: true, showCash: true, showOverdue: false });
   assert.equal((await result.summary).today.netAmountMinor, "30000");
   assert.deepEqual((await result.upcoming).items, []);
   assert.deepEqual((await result.expired).items, []);
@@ -517,7 +517,7 @@ test("the overview resolves each section as its line arrives before the stream c
       },
     }), { headers: { "content-type": "application/x-ndjson" } });
   };
-  const result = loadDashboardOverview(ORGANIZATION_ID, id(10), { showDeadlines: true, showCash: true });
+  const result = loadDashboardOverview(ORGANIZATION_ID, id(10), { showDeadlines: true, showCash: true, showOverdue: false });
   await streamReady.promise;
   let opened;
   let upcoming;
@@ -571,7 +571,7 @@ test("the overview stream supplies the selected workspace before sections are de
   assert.equal(opened.ok, true);
   assert.equal(opened.data.organization.id, ORGANIZATION_ID);
   assert.deepEqual(opened.data.announcementSummary, { total: 2, important: null, refreshAfterMs: 5000 });
-  decision.resolve({ showDeadlines: true, showCash: true });
+  decision.resolve({ showDeadlines: true, showCash: true, showOverdue: false });
   assert.deepEqual((await result.upcoming).items, []);
   assert.equal((await result.summary).today.netAmountMinor, "30000");
   assert.equal(dispatched("/dashboard-overview").length, 1);
@@ -618,7 +618,7 @@ test("a login entry overview sends no organization header and adopts only a sing
   assert.equal(opened.ok, true);
   assert.equal(opened.data.organization.id, ORGANIZATION_ID);
   assert.deepEqual(opened.data.announcementSummary, { total: 0, important: null, refreshAfterMs: 5000 });
-  decision.resolve({ showDeadlines: true, showCash: true });
+  decision.resolve({ showDeadlines: true, showCash: true, showOverdue: false });
   assert.equal((await result.summary).today.netAmountMinor, "30000");
   const [call] = dispatched("/dashboard-overview");
   assert.equal(new URL(call.url).search, "?entry=login");
@@ -689,7 +689,7 @@ test("an overview with a malformed workspace frame resolves as unsupported", asy
   const decision = Promise.withResolvers();
   const result = loadDashboardOverview(ORGANIZATION_ID, null, decision.promise);
   assert.deepEqual(await result.workspace, { ok: false, failure: "unsupported" });
-  decision.resolve({ showDeadlines: true, showCash: false });
+  decision.resolve({ showDeadlines: true, showCash: false, showOverdue: false });
   assert.equal(await result.summary, null);
 });
 
@@ -700,7 +700,7 @@ test("Manager and custom non-revenue roles discard summary fields", async () => 
   ]) {
     currentOrganization = role;
     assert.equal(canReadCashSummary(role), false);
-    const result = loadDashboardOverview(ORGANIZATION_ID, id(10), { showDeadlines: true, showCash: canReadCashSummary(role) });
+    const result = loadDashboardOverview(ORGANIZATION_ID, id(10), { showDeadlines: true, showCash: canReadCashSummary(role), showOverdue: false });
     assert.deepEqual((await result.upcoming).items, []);
     assert.equal(await result.summary, null);
   }
@@ -732,7 +732,7 @@ test("an invalid, degraded or omitted section leaves valid sibling data availabl
     ? overviewResponse({ upcoming: { items: [], hasMore: false } }, { expired: null }, { summary: {} })
     : fallback({ url });
   const { values: [upcoming, expired, summary], outcomes } = await attributedSections(
-    () => loadDashboardOverview(ORGANIZATION_ID, id(10), { showDeadlines: true, showCash: true }),
+    () => loadDashboardOverview(ORGANIZATION_ID, id(10), { showDeadlines: true, showCash: true, showOverdue: false }),
   );
   assert.deepEqual(upcoming.items, []);
   assert.equal(expired, null);
@@ -743,7 +743,7 @@ test("an invalid, degraded or omitted section leaves valid sibling data availabl
     ? overviewResponse({ upcoming: { items: [], hasMore: false } })
     : fallback({ url });
   const omitted = await attributedSections(
-    () => loadDashboardOverview(ORGANIZATION_ID, id(10), { showDeadlines: true, showCash: false }),
+    () => loadDashboardOverview(ORGANIZATION_ID, id(10), { showDeadlines: true, showCash: false, showOverdue: false }),
   );
   assert.deepEqual(omitted.outcomes, { upcoming: "ok", expired: "missing" });
 });
@@ -755,14 +755,14 @@ test("refused overviews carry no data and emit no section telemetry", async () =
       ? Response.json({ code: status === 401 ? "SESSION_INVALIDATED" : "FORBIDDEN", message: "refused" }, { status })
       : fallback({ url });
     const { values, records } = await attributedSections(
-      () => loadDashboardOverview(ORGANIZATION_ID, id(10), { showDeadlines: true, showCash: true }),
+      () => loadDashboardOverview(ORGANIZATION_ID, id(10), { showDeadlines: true, showCash: true, showOverdue: false }),
     );
     assert.deepEqual(values, [null, null, null]);
     assert.deepEqual(records, [], status + " is a refusal, not a missing section");
   }
   respond = fallback;
   const mismatch = await attributedSections(
-    () => loadDashboardOverview(ORGANIZATION_ID, id(11), { showDeadlines: true, showCash: true }),
+    () => loadDashboardOverview(ORGANIZATION_ID, id(11), { showDeadlines: true, showCash: true, showOverdue: false }),
   );
   assert.deepEqual(mismatch.values, [null, null, null]);
   assert.deepEqual(mismatch.records, []);
@@ -770,7 +770,7 @@ test("refused overviews carry no data and emit no section telemetry", async () =
   globalThis.__ledgerProbe.auth = { user: null, accessToken: null };
   try {
     const signedOut = await attributedSections(
-      () => loadDashboardOverview(ORGANIZATION_ID, id(10), { showDeadlines: true, showCash: true }),
+      () => loadDashboardOverview(ORGANIZATION_ID, id(10), { showDeadlines: true, showCash: true, showOverdue: false }),
     );
     assert.deepEqual(signedOut.values, [null, null, null]);
     assert.deepEqual(signedOut.records, []);
@@ -786,7 +786,7 @@ test("an authorized overview that fails or is interrupted reports each unread se
     ? Response.json({ code: "SERVICE_UNAVAILABLE", message: "unavailable" }, { status: 503 })
     : fallback({ url });
   const failed = await attributedSections(
-    () => loadDashboardOverview(ORGANIZATION_ID, id(10), { showDeadlines: true, showCash: true }),
+    () => loadDashboardOverview(ORGANIZATION_ID, id(10), { showDeadlines: true, showCash: true, showOverdue: false }),
   );
   assert.deepEqual(failed.values, [null, null, null]);
   assert.deepEqual(failed.outcomes, { upcoming: "missing", expired: "missing", summary: "missing" });
@@ -808,7 +808,7 @@ test("an authorized overview that fails or is interrupted reports each unread se
     }, { highWaterMark: 0 }), { headers: { "content-type": "application/x-ndjson" } })
     : fallback({ url });
   const interrupted = await attributedSections(
-    () => loadDashboardOverview(ORGANIZATION_ID, id(10), { showDeadlines: true, showCash: true }),
+    () => loadDashboardOverview(ORGANIZATION_ID, id(10), { showDeadlines: true, showCash: true, showOverdue: false }),
   );
   assert.deepEqual(interrupted.values[0].items, []);
   assert.deepEqual(interrupted.values[1].items, []);
@@ -832,7 +832,7 @@ test("a deferred overview starts before its decision and keeps only the granted 
   );
   await started.promise;
   assert.equal(dispatched("/dashboard-overview").length, 1, "the overview is in flight before its decision");
-  decision.resolve({ identityId: id(10), sections: { showDeadlines: true, showCash: false } });
+  decision.resolve({ identityId: id(10), sections: { showDeadlines: true, showCash: false, showOverdue: false } });
   assert.deepEqual((await result.upcoming).items, []);
   assert.equal(await result.summary, null, "an ungranted section is discarded");
 });
@@ -840,7 +840,7 @@ test("a deferred overview starts before its decision and keeps only the granted 
 test("a refused or foreign deferred decision aborts the overview without data", async () => {
   let signal;
   const fallback = respond;
-  const foreign = { identityId: id(11), sections: { showDeadlines: true, showCash: true } };
+  const foreign = { identityId: id(11), sections: { showDeadlines: true, showCash: true, showOverdue: false } };
   for (const [value, unavailable] of [[null, false], [foreign, false], [foreign, true]]) {
     respond = (request) => {
       if (!request.url.endsWith("/dashboard-overview")) return fallback(request);
@@ -881,7 +881,7 @@ test("a deferred identity mismatch stays refused when cancelling an errored over
         decision.promise.then((next) => next?.identityId ?? null),
         decision.promise.then((next) => next?.sections ?? null),
       );
-      decision.resolve({ identityId: id(11), sections: { showDeadlines: true, showCash: true } });
+      decision.resolve({ identityId: id(11), sections: { showDeadlines: true, showCash: true, showOverdue: false } });
       return result;
     });
     assert.deepEqual(values, [null, null, null]);
@@ -1204,4 +1204,32 @@ test("resolveLedgerCollector keeps a held old-organization lookup from shadowing
 
 after(() => {
   globalThis.fetch = realFetch;
+});
+
+test("the overdue section is delivered, attributed and kept apart from its siblings", async () => {
+  const fallback = respond;
+  const overdueRow = {
+    membershipId: id(70), periodId: id(71), name: "Late Member", memberNumber: "GT-000123", phone: null,
+    site: "Centre", plan: null, date: "2026-11-22", paymentState: "overdue",
+  };
+  const page = { items: [], hasMore: false };
+  const read = async (overdue, showOverdue = true) => {
+    respond = ({ url }) => url.endsWith("/dashboard-overview")
+      ? overviewResponse({ upcoming: page }, { expired: page }, ...(overdue === undefined ? [] : [{ overdue }]))
+      : fallback({ url });
+    let list;
+    const { values: [upcoming, expired], outcomes } = await attributedSections(() => {
+      const overview = loadDashboardOverview(ORGANIZATION_ID, id(10), { showDeadlines: true, showCash: false, showOverdue });
+      list = overview.overdue;
+      return overview;
+    });
+    assert.deepEqual([upcoming.items, expired.items], [[], []]);
+    return { list: await list, outcome: outcomes.overdue };
+  };
+  const delivered = await read({ items: [overdueRow], hasMore: true });
+  assert.deepEqual(delivered, { list: { items: [overdueRow], hasMore: true }, outcome: "ok" });
+  assert.deepEqual(await read(null), { list: null, outcome: "degraded" });
+  assert.deepEqual(await read({ items: "none" }), { list: null, outcome: "invalid" });
+  assert.deepEqual(await read(undefined), { list: null, outcome: "missing" });
+  assert.deepEqual(await read({ items: [overdueRow], hasMore: false }, false), { list: null, outcome: undefined });
 });

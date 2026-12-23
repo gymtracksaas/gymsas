@@ -97,9 +97,9 @@ describe('dashboard statement accounting', () => {
 });
 
 describe('dashboard deadline read strategy and expected statements', () => {
-  const owner: StatementActorShape = { sections: ['upcoming', 'expired', 'summary'], owner: true, builtInRole: true };
-  const restricted: StatementActorShape = { sections: ['upcoming', 'expired', 'summary'], owner: false, builtInRole: false };
-  const manager: StatementActorShape = { sections: ['upcoming', 'expired'], owner: false, builtInRole: true };
+  const owner: StatementActorShape = { sections: ['upcoming', 'expired', 'overdue', 'summary'], owner: true, builtInRole: true };
+  const restricted: StatementActorShape = { sections: ['upcoming', 'expired', 'overdue', 'summary'], owner: false, builtInRole: false };
+  const manager: StatementActorShape = { sections: ['upcoming', 'expired', 'overdue'], owner: false, builtInRole: true };
   const summaryOnly: StatementActorShape = { sections: ['summary'], owner: false, builtInRole: false };
 
   it('parses sequential, pipelined and paired strategies and fails closed on unknown values', () => {
@@ -122,6 +122,16 @@ describe('dashboard deadline read strategy and expected statements', () => {
     expect(expectedDashboardStatements('paired', restricted)).toBe(6);
     expect(expectedDashboardStatements('paired', manager)).toBe(3);
     expect(expectedDashboardStatements('paired', summaryOnly)).toBe(3);
+  });
+
+  it('expects no extra statement for the overdue section', () => {
+    for (const shape of [owner, restricted, manager]) {
+      const withoutOverdue = { ...shape, sections: shape.sections.filter((section) => section !== 'overdue') };
+      expect(expectedDashboardStatements('sequential', shape)).toBe(expectedDashboardStatements('sequential', withoutOverdue));
+      expect(statementSectionsForStrategy('sequential', shape.sections)).not.toContain('overdue');
+    }
+    expect(fallbackRecoveryOperations({ dashboard_upcoming: 1, dashboard_expired_overdue: 1 }, 'sequential')).toEqual({});
+    expect(fallbackRecoveryOperations({ dashboard_expired: 1, dashboard_overdue: 1 }, 'sequential')).toEqual({ dashboard_overdue: 1 });
   });
 
   it('attributes paired execution once and preserves the sequential section reference', () => {

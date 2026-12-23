@@ -26,7 +26,12 @@ const cashier = custom(["members.read", "members.create", "memberships.read", "m
 const bucket = { count: 1, netAmountMinor: "30000", reversedCount: 0, reversedAmountMinor: "0" };
 const empty = { items: [], hasMore: false };
 
-async function dashboard(organization, workspace = {}) {
+const lateRow = (n, overrides = {}) => ({
+  membershipId: id(70), periodId: id(80 + n), name: "Late Member", memberNumber: "GT-000123", phone: "+212600000001",
+  site: "Centre", plan: "Quarterly", date: `2026-11-${10 + n}`, paymentState: "overdue", ...overrides,
+});
+
+async function dashboard(organization, workspace = {}, overdue = empty) {
   const paths = [];
   globalThis.fetch = async (url) => {
     paths.push(new URL(String(url)).pathname);
@@ -34,6 +39,7 @@ async function dashboard(organization, workspace = {}) {
       { workspace: { user, organization, organizationCount: 1, platformAdmin: false, ...workspace } },
       { upcoming: empty },
       { expired: empty },
+      { overdue },
       { summary: { currency: "MAD", today: bucket, week: bucket, month: bucket, sites: [], assistants: [] } },
     ].map((section) => JSON.stringify(section) + "\n").join(""), { headers: { "content-type": "application/x-ndjson" } });
   };
@@ -59,7 +65,7 @@ function assertOrder(html, landmarks) {
 test("an Owner starts with the member search and ends with the account details, in one request", async () => {
   const { html, paths } = await dashboard(owner, { organizationCount: 2 });
   assertOrder(html, [
-    'id="dashboard-heading"', "New member &amp; cash", 'id="dashboard-member-search"', 'id="expiring-deadlines-heading"',
+    'id="dashboard-heading"', "New member &amp; cash", 'id="dashboard-member-search"', 'id="overdue-deadlines-heading"', 'id="expiring-deadlines-heading"',
     'id="expired-deadlines-heading"', 'id="cash-overview-heading"', 'aria-label="Quick access"', "<details", 'id="sites-heading"',
     'id="role-heading"', 'id="lifecycle-heading"', 'id="access-heading"', 'href="/select-organization"',
   ]);
@@ -71,7 +77,7 @@ test("an Owner starts with the member search and ends with the account details, 
 
 test("a cashier without a cash code reads the message above the search", async () => {
   const { html } = await dashboard({ ...cashier, cashPinRequired: true });
-  assertOrder(html, ["New member &amp; cash", 'id="cash-setup-heading"', 'id="dashboard-member-search"', 'id="expiring-deadlines-heading"']);
+  assertOrder(html, ["New member &amp; cash", 'id="cash-setup-heading"', 'id="dashboard-member-search"', 'id="overdue-deadlines-heading"', 'id="expiring-deadlines-heading"']);
   assert.deepEqual(shortcuts(html), ["members", "memberships", "plans"]);
   assert.doesNotMatch(html, /id="cash-overview-heading"/);
 });
@@ -90,4 +96,35 @@ test("a role that only reads cash totals gets the totals and Your access, with n
 
 test("a role with one page gets one shortcut", async () => {
   assert.deepEqual(shortcuts((await dashboard(custom(["plans.read"]))).html), ["plans"]);
+});
+
+const overdueSection = (html) => html.match(/<section aria-labelledby="overdue-deadlines-heading".*?<\/section>/)?.[0];
+
+test("the overdue list shows one card per unpaid period with its due date and opens the same list in Échéances", async () => {
+  const { html, paths } = await dashboard(owner, {}, { items: [lateRow(1), lateRow(2)], hasMore: true });
+  const section = overdueSection(html);
+  assert.equal(section.match(/<li/g).length, 2);
+  assert.ok(section.indexOf('dateTime="2026-11-11"') < section.indexOf('dateTime="2026-11-12"'));
+  assert.match(section, /Payment due/);
+  assert.match(section, /Late Member/);
+  assert.match(section.replaceAll("<!-- -->", ""), /GT-000123 · Centre · Quarterly · [A-Z][a-z]+/);
+  assert.match(section, new RegExp(`aria-label="View all overdue payments"[^>]*href="/dashboard/deadlines\\?organization=${owner.id}&amp;view=overdue"`));
+  assert.match(section, new RegExp(`href="/dashboard/memberships/${id(70)}\\?organization=${owner.id}"`));
+  assert.doesNotMatch(section, /Renew|Collect/);
+  assert.deepEqual(paths, ["/dashboard-overview"]);
+});
+
+test("the overdue list says when nobody is late and when it cannot load, without hiding the other lists", async () => {
+  assert.match(overdueSection((await dashboard(owner)).html), /No overdue payment\./);
+  const { html } = await dashboard(owner, {}, null);
+  assert.match(overdueSection(html), /This list is temporarily unavailable/);
+  assert.doesNotMatch(overdueSection(html), /No overdue payment/);
+  assert.match(html, /No membership expires in the next 7 days/);
+  assert.match(html, /id="cash-overview-heading"/);
+});
+
+test("a role without billing periods has no overdue section, even if the response carried one", async () => {
+  const { html } = await dashboard(custom(["members.read", "memberships.read"]), {}, { items: [lateRow(1)], hasMore: false });
+  assert.match(html, /id="expiring-deadlines-heading"/);
+  assert.doesNotMatch(html, /overdue-deadlines-heading|Overdue payments|Late Member/);
 });

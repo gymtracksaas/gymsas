@@ -14,7 +14,7 @@ const stubs = new Map([
   ["next/cache", "export const revalidatePath = () => undefined; export const refresh = () => undefined;"],
   ["next/dynamic", "export default () => () => null;"],
   ["next/link", `import { createElement } from ${JSON.stringify(import.meta.resolve("react"))};
-    export default ({ children, className, href }) => createElement("a", { className, href }, children);`],
+    export default ({ children, className, href, "aria-label": label }) => createElement("a", { "aria-label": label, className, href }, children);`],
   ["next/form", `import { createElement } from ${JSON.stringify(import.meta.resolve("react"))};
     export default ({ children, className, action }) => createElement("form", { action, className }, children);`],
   ["workspace-shell", `import { createElement } from ${JSON.stringify(import.meta.resolve("react"))};

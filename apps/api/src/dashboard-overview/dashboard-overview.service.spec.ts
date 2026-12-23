@@ -21,6 +21,18 @@ function statementTimeoutMs(dialect: PgDialect, query: SQL): string {
 
 const ORGANIZATION = '00000000-0000-4000-8000-000000000001';
 
+type PreviewRead = (tx: unknown, scope: unknown, filter: { view: string }) => Promise<unknown>;
+
+function deadlineReads(readPreviewPage: PreviewRead): MembershipDeadlinesService {
+  return {
+    readPreviewPage,
+    readLatePreviewPages: async (tx: unknown, scope: unknown) => {
+      const page = await readPreviewPage(tx, scope, { view: 'late' });
+      return { expired: page, overdue: page };
+    },
+  } as unknown as MembershipDeadlinesService;
+}
+
 function deferred() {
   let resolve!: () => void;
   const promise = new Promise<void>((done) => { resolve = done; });
@@ -65,7 +77,7 @@ describe('DashboardOverviewService', () => {
       withAllowedIdentityRead: async (_user: unknown, work: (tx: unknown) => Promise<unknown>) =>
         work({ transaction: (inner: (section: unknown) => Promise<unknown>) => inner({ execute: async () => [] }) }),
     } as unknown as CredentialGateService;
-    const deadlines = { readPreviewPage: async () => ({ items: [], hasMore: false }) } as unknown as MembershipDeadlinesService;
+    const deadlines = deadlineReads(async () => ({ items: [], hasMore: false }));
     const financial = { readDashboardCashSummary: async () => ({ total: 1 }) } as unknown as FinancialReadService;
     const service = new DashboardOverviewService(gate, RbacRolloutState.disabled(), deadlines, financial);
     const written: object[] = [];
@@ -74,7 +86,7 @@ describe('DashboardOverviewService', () => {
       written.push(section);
     });
     expect(written[0]).toEqual({ workspace: WORKSPACE });
-    expect(written.map((section) => Object.keys(section)[0])).toEqual(['workspace', 'upcoming', 'expired', 'summary']);
+    expect(written.map((section) => Object.keys(section)[0])).toEqual(['workspace', 'upcoming', 'expired', 'overdue', 'summary']);
 
     vi.mocked(scopeModule.resolveScopeWithWorkspace).mockResolvedValueOnce({
       scope: { organizationId: ORGANIZATION, role: 'owner', siteIds: [], organizationStatus: 'active', permissions: new Set() },
@@ -117,16 +129,14 @@ describe('DashboardOverviewService', () => {
         return work({ transaction: (inner: (tx: unknown) => Promise<unknown>) => { savepoints += 1; return inner(section); } });
       },
     } as unknown as CredentialGateService;
-    const advance: Record<string, number> = { upcoming: 3_000, expired: 3_250 };
+    const advance: Record<string, number> = { upcoming: 3_000, late: 3_250 };
     const failure: Record<string, Error | undefined> = {};
-    const deadlines = {
-      readPreviewPage: async (_tx: unknown, _scope: unknown, filter: { view: string }) => {
+    const deadlines = deadlineReads(async (_tx: unknown, _scope: unknown, filter: { view: string }) => {
         clock += advance[filter.view] ?? 0;
         const error = failure[filter.view];
         if (error) throw error;
         return { items: [], hasMore: false };
-      },
-    } as unknown as MembershipDeadlinesService;
+      });
     const readDashboardCashSummary = vi.fn(async () => ({ total: 1 }));
     const service = new DashboardOverviewService(gate, RbacRolloutState.disabled(), deadlines, { readDashboardCashSummary } as unknown as FinancialReadService);
     const read = async () => {
@@ -152,10 +162,10 @@ describe('DashboardOverviewService', () => {
       advance.expired = 5_000;
       savepoints = 0;
       const degraded = await read();
-      expect(degraded).toEqual([{ workspace: WORKSPACE }, { upcoming: null }, { expired: null }, { summary: null }]);
+      expect(degraded).toEqual([{ workspace: WORKSPACE }, { upcoming: null }, { expired: null }, { overdue: null }, { summary: null }]);
       expect(savepoints).toBe(2);
       expect(readDashboardCashSummary).toHaveBeenCalledOnce();
-      expect(metrics).toEqual(['dashboard_section_timeouts', 'dashboard_section_failures', 'dashboard_sections_skipped']);
+      expect(metrics).toEqual(['dashboard_section_timeouts', 'dashboard_section_failures', 'dashboard_sections_skipped', 'dashboard_sections_skipped']);
     } finally {
       setActiveTelemetryRuntime(undefined);
     }
@@ -293,9 +303,7 @@ describe('DashboardOverviewService', () => {
       withAllowedIdentityRead: async (_user: unknown, work: (inner: unknown) => Promise<unknown>) =>
         work(tx),
     } as unknown as CredentialGateService;
-    const deadlines = {
-      readPreviewPage: async () => ({ items: [], hasMore: false }),
-    } as unknown as MembershipDeadlinesService;
+    const deadlines = deadlineReads(async () => ({ items: [], hasMore: false }));
     const financial = new FinancialReadService(
       {} as DatabaseService,
       RbacRolloutState.disabled(),
@@ -332,7 +340,7 @@ describe('DashboardOverviewService', () => {
       state.onProjection = () => { clock.now = 8_000; };
       const { written } = await readWith(service, clock, new AbortController());
       expect(written.map((section) => Object.keys(section)[0])).toEqual(
-        ['workspace', 'upcoming', 'expired', 'summary'],
+        ['workspace', 'upcoming', 'expired', 'overdue', 'summary'],
       );
       expect(written.at(-1)).toEqual({ summary: null });
       expect(events.some((event) => event.kind === 'legacy')).toBe(false);
@@ -350,7 +358,7 @@ describe('DashboardOverviewService', () => {
       events.length = 0;
       const recovered = await readWith(service, clock, new AbortController());
       expect(recovered.written.map((section) => Object.keys(section)[0])).toEqual(
-        ['workspace', 'upcoming', 'expired', 'summary'],
+        ['workspace', 'upcoming', 'expired', 'overdue', 'summary'],
       );
       expect(recovered.written.at(-1)).toEqual({
         summary: expect.objectContaining({
@@ -413,7 +421,7 @@ describe('DashboardOverviewService', () => {
         9_000,
       )).rejects.toBe(reason);
       expect(written.map((section) => Object.keys(section)[0])).toEqual(
-        ['workspace', 'upcoming', 'expired'],
+        ['workspace', 'upcoming', 'expired', 'overdue'],
       );
       expect(events.some((event) => event.kind === 'legacy')).toBe(false);
       expect(metrics).toEqual(['dashboard_sections_cancelled']);
@@ -470,19 +478,19 @@ describe('DashboardOverviewService', () => {
       observed.push(effective);
       return { items: [], hasMore: false };
     };
-    const readDashboardCashSummary = async () => {
-      observed.push(effective);
+    const readDashboardCashSummary = async (_tx: unknown, _scope: unknown, _rearm: unknown, sectionTimeoutMs?: number) => {
+      observed.push(sectionTimeoutMs === undefined ? effective : `bound with ${sectionTimeoutMs}`);
       return { total: 1 };
     };
-    const service = new DashboardOverviewService(gate, RbacRolloutState.disabled(), { readPreviewPage } as unknown as MembershipDeadlinesService, { readDashboardCashSummary } as unknown as FinancialReadService);
+    const service = new DashboardOverviewService(gate, RbacRolloutState.disabled(), deadlineReads(readPreviewPage), { readDashboardCashSummary } as unknown as FinancialReadService);
     const written: object[] = [];
     try {
       await service.read({ id: 'user' }, ORGANIZATION, '/dashboard-overview', new AbortController().signal, () => undefined, async (part) => {
         written.push(part);
       }, 9_000);
-      expect(observed).toEqual(['2000', '2000', '5000']);
-      expect(statements).toEqual(['timeout 2000', 'timeout 5000']);
-      expect(written).toEqual([{ workspace: WORKSPACE }, { upcoming: { items: [], hasMore: false } }, { expired: null }, { summary: { total: 1 } }]);
+      expect(observed).toEqual(['2000', '2000', '2000', '1000', 'bound with 5000']);
+      expect(statements).toEqual(['timeout 2000', 'timeout 2000', 'timeout 1000']);
+      expect(written).toEqual([{ workspace: WORKSPACE }, { upcoming: { items: [], hasMore: false } }, { expired: { items: [], hasMore: false } }, { overdue: { items: [], hasMore: false } }, { summary: { total: 1 } }]);
       expect(metrics).toEqual(['dashboard_section_failures']);
     } finally {
       setActiveTelemetryRuntime(undefined);
@@ -490,10 +498,12 @@ describe('DashboardOverviewService', () => {
   });
 
   it.each([
-    { failing: undefined, events: ['savepoint', 'upcoming', 'expired', 'savepoint'], written: [{ upcoming: { view: 'upcoming' } }, { expired: { view: 'expired' } }], metrics: [] },
-    { failing: 'expired', events: ['savepoint', 'upcoming', 'expired', 'savepoint'], written: [{ upcoming: { view: 'upcoming' } }, { expired: null }], metrics: ['dashboard_section_failures'] },
-    { failing: 'upcoming', events: ['savepoint', 'upcoming', 'savepoint', 'expired', 'savepoint'], written: [{ upcoming: null }, { expired: { view: 'expired' } }], metrics: ['dashboard_section_failures'] },
-  ])('reads both deadline lists in one savepoint and recovers independently when $failing fails', async ({ failing, events: expectedEvents, written: expectedWritten, metrics: expectedMetrics }) => {
+    { failing: [], events: ['savepoint', 'upcoming', 'late', 'savepoint'], written: [{ upcoming: { view: 'upcoming' } }, { expired: { view: 'late' } }, { overdue: { view: 'late' } }] },
+    { failing: ['late'], events: ['savepoint', 'upcoming', 'late', 'savepoint', 'expired', 'savepoint', 'overdue', 'savepoint'], written: [{ upcoming: { view: 'upcoming' } }, { expired: { view: 'expired' } }, { overdue: { view: 'overdue' } }] },
+    { failing: ['late', 'overdue'], events: ['savepoint', 'upcoming', 'late', 'savepoint', 'expired', 'savepoint', 'overdue', 'savepoint'], written: [{ upcoming: { view: 'upcoming' } }, { expired: { view: 'expired' } }, { overdue: null }] },
+    { failing: ['late', 'expired'], events: ['savepoint', 'upcoming', 'late', 'savepoint', 'expired', 'savepoint', 'overdue', 'savepoint'], written: [{ upcoming: { view: 'upcoming' } }, { expired: null }, { overdue: { view: 'overdue' } }] },
+    { failing: ['upcoming'], events: ['savepoint', 'upcoming', 'savepoint', 'expired', 'savepoint', 'overdue', 'savepoint'], written: [{ upcoming: null }, { expired: { view: 'expired' } }, { overdue: { view: 'overdue' } }] },
+  ])('reads the deadline lists in one savepoint and recovers each list alone when $failing fail', async ({ failing, events: expectedEvents, written: expectedWritten }) => {
     const { metrics } = sectionHarness({ now: 1_000 });
     const events: string[] = [];
     const written: object[] = [];
@@ -504,20 +514,20 @@ describe('DashboardOverviewService', () => {
     } as unknown as CredentialGateService;
     const readPreviewPage = async (_tx: unknown, _scope: unknown, filter: { view: string }) => {
       events.push(filter.view);
-      if (filter.view === 'expired' && failing !== 'upcoming') {
+      if (filter.view === 'late') {
         await vi.waitFor(() => expect(written).toContainEqual({ upcoming: { view: 'upcoming' } }));
       }
-      if (filter.view === failing) throw new Error('division by zero');
+      if (failing.includes(filter.view)) throw new Error('division by zero');
       return { view: filter.view };
     };
-    const service = new DashboardOverviewService(gate, RbacRolloutState.disabled(), { readPreviewPage } as unknown as MembershipDeadlinesService, { readDashboardCashSummary: async () => ({ total: 1 }) } as unknown as FinancialReadService);
+    const service = new DashboardOverviewService(gate, RbacRolloutState.disabled(), deadlineReads(readPreviewPage), { readDashboardCashSummary: async () => ({ total: 1 }) } as unknown as FinancialReadService);
     try {
       await service.read({ id: 'user' }, ORGANIZATION, '/dashboard-overview', new AbortController().signal, () => undefined, async (part) => {
         written.push(part);
       }, 9_000);
       expect(events).toEqual(expectedEvents);
       expect(written).toEqual([{ workspace: WORKSPACE }, ...expectedWritten, { summary: { total: 1 } }]);
-      expect(metrics).toEqual(expectedMetrics);
+      expect(metrics).toEqual(failing.map(() => 'dashboard_section_failures'));
     } finally {
       setActiveTelemetryRuntime(undefined);
     }
@@ -530,7 +540,7 @@ describe('DashboardOverviewService', () => {
   ])('re-arms the cash-summary statement timeout when Owner binding $binding', async ({ bindingMs, statements: expected, summary }) => {
     const clock = { now: 1_000 };
     const { metrics, statements, gate } = sectionHarness(clock);
-    const deadlines = { readPreviewPage: async () => ({ items: [], hasMore: false }) } as unknown as MembershipDeadlinesService;
+    const deadlines = deadlineReads(async () => ({ items: [], hasMore: false }));
     const readDashboardCashSummary = async (_tx: unknown, _scope: unknown, beforeRows: () => Promise<void>, sectionTimeoutMs?: number) => {
       statements.push(`bind with timeout ${sectionTimeoutMs}`);
       clock.now += bindingMs;
@@ -545,7 +555,7 @@ describe('DashboardOverviewService', () => {
         written.push(part);
       }, clock.now + 8_000);
       expect(statements).toEqual(expected);
-      expect(written).toEqual([{ workspace: WORKSPACE }, { upcoming: { items: [], hasMore: false } }, { expired: { items: [], hasMore: false } }, { summary }]);
+      expect(written).toEqual([{ workspace: WORKSPACE }, { upcoming: { items: [], hasMore: false } }, { expired: { items: [], hasMore: false } }, { overdue: { items: [], hasMore: false } }, { summary }]);
       expect(metrics).toEqual(summary ? [] : ['dashboard_sections_skipped']);
     } finally {
       setActiveTelemetryRuntime(undefined);
@@ -569,13 +579,11 @@ describe('DashboardOverviewService', () => {
   ])('records $name before propagating the cancellation', async ({ reason, error, metric }) => {
     const { metrics, gate } = sectionHarness({ now: 1_000 });
     const controller = new AbortController();
-    const deadlines = {
-      readPreviewPage: async (_tx: unknown, _scope: unknown, filter: { view: string }) => {
+    const deadlines = deadlineReads(async (_tx: unknown, _scope: unknown, filter: { view: string }) => {
         if (filter.view === 'upcoming') return { items: [], hasMore: false };
         controller.abort(reason);
         throw error ?? controller.signal.reason;
-      },
-    } as unknown as MembershipDeadlinesService;
+      });
     const readDashboardCashSummary = vi.fn();
     const service = new DashboardOverviewService(gate, RbacRolloutState.disabled(), deadlines, { readDashboardCashSummary } as unknown as FinancialReadService);
     const written: object[] = [];
@@ -616,8 +624,8 @@ describe('DashboardOverviewService', () => {
   });
 
   it.each([
-    { during: 'the first section timeout', statement: 'timeout 2000', spendMs: 7_000, bindingMs: 0, budgetMs: 8_000, statements: ['timeout 2000'], written: [{ upcoming: null }, { expired: null }, { summary: null }], metrics: ['dashboard_sections_skipped', 'dashboard_sections_skipped', 'dashboard_sections_skipped'] },
-    { during: 'the re-arm after Owner binding', statement: 'timeout 50', spendMs: 100, bindingMs: 6_950, budgetMs: 8_000, statements: ['timeout 2000', 'bind with timeout 5000', 'timeout 50'], written: [{ upcoming: { items: [], hasMore: false } }, { expired: { items: [], hasMore: false } }, { summary: null }], metrics: ['dashboard_sections_skipped'] },
+    { during: 'the first section timeout', statement: 'timeout 2000', spendMs: 7_000, bindingMs: 0, budgetMs: 8_000, statements: ['timeout 2000'], written: [{ upcoming: null }, { expired: null }, { overdue: null }, { summary: null }], metrics: ['dashboard_sections_skipped', 'dashboard_sections_skipped', 'dashboard_sections_skipped', 'dashboard_sections_skipped'] },
+    { during: 'the re-arm after Owner binding', statement: 'timeout 50', spendMs: 100, bindingMs: 6_950, budgetMs: 8_000, statements: ['timeout 2000', 'bind with timeout 5000', 'timeout 50'], written: [{ upcoming: { items: [], hasMore: false } }, { expired: { items: [], hasMore: false } }, { overdue: { items: [], hasMore: false } }, { summary: null }], metrics: ['dashboard_sections_skipped'] },
     { during: 'the re-arm before scope resolution', statement: 'timeout 4500', spendMs: 4_500, bindingMs: 0, budgetMs: 5_500, statements: ['timeout 4500'], written: [], metrics: [] },
   ])('starts no further SQL when the budget runs out during $during', async ({ statement, spendMs, bindingMs, budgetMs, statements: expected, written: expectedWritten, metrics: expectedMetrics }) => {
     const clock = { now: 1_000 };
@@ -636,7 +644,7 @@ describe('DashboardOverviewService', () => {
       statements.push('rows');
       return { total: 1 };
     };
-    const service = new DashboardOverviewService(gate, RbacRolloutState.disabled(), { readPreviewPage } as unknown as MembershipDeadlinesService, { readDashboardCashSummary } as unknown as FinancialReadService);
+    const service = new DashboardOverviewService(gate, RbacRolloutState.disabled(), deadlineReads(readPreviewPage), { readDashboardCashSummary } as unknown as FinancialReadService);
     const written: object[] = [];
     try {
       const read = service.read({ id: 'user' }, ORGANIZATION, '/dashboard-overview', new AbortController().signal, () => undefined, async (part) => {
@@ -653,9 +661,9 @@ describe('DashboardOverviewService', () => {
   });
 
   it.each([
-    { role: 'owner', set: true, remaining: 'enough', clockMs: 0, statements: ['upcoming', 'expired', 'cash with timeout 5000'] },
-    { role: 'owner', set: false, remaining: 'enough', clockMs: 0, statements: ['timeout 2000', 'upcoming', 'expired', 'cash with timeout 5000'] },
-    { role: 'owner', set: true, remaining: 'less than the deadline limit', clockMs: 5_500, statements: ['timeout 1500', 'upcoming', 'expired', 'cash with timeout undefined'] },
+    { role: 'owner', set: true, remaining: 'enough', clockMs: 0, statements: ['upcoming', 'late', 'cash with timeout 5000'] },
+    { role: 'owner', set: false, remaining: 'enough', clockMs: 0, statements: ['timeout 2000', 'upcoming', 'late', 'cash with timeout 5000'] },
+    { role: 'owner', set: true, remaining: 'less than the deadline limit', clockMs: 5_500, statements: ['timeout 1500', 'upcoming', 'late', 'cash with timeout undefined'] },
     { role: 'custom', set: false, remaining: 'enough', clockMs: 0, statements: ['timeout 2000', 'upcoming', 'expired', 'timeout 5000', 'cash with timeout undefined'] },
   ] as const)('limits every section of a $role with $remaining time when the workspace read set the deadline limit: $set', async ({ role, set, clockMs, statements: expected }) => {
     const clock = { now: 1_000 };
@@ -681,10 +689,41 @@ describe('DashboardOverviewService', () => {
       return { total: 1 };
     };
     const rollout = new RbacRolloutState(['members.read', 'memberships.read', 'payments.summary.read']);
-    const service = new DashboardOverviewService(gate, rollout, { readPreviewPage } as unknown as MembershipDeadlinesService, { readDashboardCashSummary } as unknown as FinancialReadService);
+    const service = new DashboardOverviewService(gate, rollout, deadlineReads(readPreviewPage), { readDashboardCashSummary } as unknown as FinancialReadService);
     try {
       await service.read({ id: 'user' }, ORGANIZATION, '/dashboard-overview', new AbortController().signal, () => undefined, async () => undefined, clock.now + 8_000);
       expect(statements).toEqual(expected);
+    } finally {
+      setActiveTelemetryRuntime(undefined);
+    }
+  });
+
+  it.each([
+    { granted: ['members.read', 'memberships.read', 'periods.read'], reads: ['upcoming', 'late'], sections: ['workspace', 'upcoming', 'expired', 'overdue'] },
+    { granted: ['members.read', 'memberships.read'], reads: ['upcoming', 'expired'], sections: ['workspace', 'upcoming', 'expired'] },
+    { granted: ['members.read', 'periods.read'], reads: [], sections: ['workspace'] },
+    { granted: ['memberships.read', 'periods.read'], reads: [], sections: ['workspace'] },
+    { granted: ['periods.read'], reads: [], sections: ['workspace'] },
+  ] as const)('reads and sends unpaid periods only to a role that may see them: $granted', async ({ granted, reads: expectedReads, sections }) => {
+    const { gate } = sectionHarness({ now: 1_000 });
+    vi.mocked(scopeModule.resolveScopeWithWorkspace).mockResolvedValue({
+      scope: { organizationId: ORGANIZATION, role: 'custom', siteIds: [], organizationStatus: 'active', permissions: new Set(granted) },
+      workspace: WORKSPACE as never,
+    });
+    const reads: string[] = [];
+    const deadlines = deadlineReads(async (_tx, _scope, filter) => {
+      reads.push(filter.view);
+      return { items: [], hasMore: false };
+    });
+    const rollout = new RbacRolloutState(['members.read', 'memberships.read', 'periods.read']);
+    const service = new DashboardOverviewService(gate, rollout, deadlines, {} as FinancialReadService);
+    const written: object[] = [];
+    try {
+      await service.read({ id: 'user' }, ORGANIZATION, '/dashboard-overview', new AbortController().signal, () => undefined, async (part) => {
+        written.push(part);
+      }, 9_000);
+      expect(reads).toEqual(expectedReads);
+      expect(written.map((part) => Object.keys(part)[0])).toEqual(sections);
     } finally {
       setActiveTelemetryRuntime(undefined);
     }
@@ -694,7 +733,7 @@ describe('DashboardOverviewService', () => {
     const clock = { now: 1_000 };
     const { metrics, statements, onExecute, gate } = sectionHarness(clock);
     const controller = new AbortController();
-    const deadlines = { readPreviewPage: async () => ({ items: [], hasMore: false }) } as unknown as MembershipDeadlinesService;
+    const deadlines = deadlineReads(async () => ({ items: [], hasMore: false }));
     const readDashboardCashSummary = async (_tx: unknown, _scope: unknown, beforeRows: () => Promise<void>, sectionTimeoutMs?: number) => {
       statements.push(`bind with timeout ${sectionTimeoutMs}`);
       clock.now += 3_000;
@@ -727,9 +766,7 @@ describe('DashboardOverviewService', () => {
         return result;
       },
     } as unknown as CredentialGateService;
-    const deadlines = {
-      readPreviewPage: async (_tx: unknown, _scope: unknown, filter: { view: string }) => ({ items: [], hasMore: false, view: filter.view }),
-    } as unknown as MembershipDeadlinesService;
+    const deadlines = deadlineReads(async (_tx: unknown, _scope: unknown, filter: { view: string }) => ({ items: [], hasMore: false, view: filter.view }));
     const financial = { readDashboardCashSummary: async () => ({ total: 1 }) } as unknown as FinancialReadService;
     const service = new DashboardOverviewService(gate, RbacRolloutState.disabled(), deadlines, financial);
 
@@ -745,7 +782,7 @@ describe('DashboardOverviewService', () => {
     expect(written).toEqual(['workspace']);
     slowReader.resolve();
     await reading;
-    expect(written).toEqual(['workspace', 'upcoming', 'expired', 'summary']);
+    expect(written).toEqual(['workspace', 'upcoming', 'expired', 'overdue', 'summary']);
   });
   it('delegates the cash projection and delivers its legacy fallback unchanged without calling readSummary', async () => {
     vi.spyOn(scopeModule, 'resolveScopeWithWorkspace').mockResolvedValue({
@@ -756,7 +793,7 @@ describe('DashboardOverviewService', () => {
       withAllowedIdentityRead: async (_user: unknown, work: (tx: unknown) => Promise<unknown>) =>
         work({ transaction: (inner: (section: unknown) => Promise<unknown>) => inner({ execute: async () => [] }) }),
     } as unknown as CredentialGateService;
-    const deadlines = { readPreviewPage: async () => ({ items: [], hasMore: false }) } as unknown as MembershipDeadlinesService;
+    const deadlines = deadlineReads(async () => ({ items: [], hasMore: false }));
     const fallback = { currency: 'MAD', today: { count: 2, netAmountMinor: '500' }, fallback: true };
     const readDashboardCashSummary = vi.fn(async (_tx: unknown, _scope: unknown, rearm?: () => Promise<void>) => {
       await rearm?.();
@@ -781,7 +818,7 @@ describe('DashboardOverviewService', () => {
       5_000,
     );
     expect(readSummary).not.toHaveBeenCalled();
-    expect(written.map((section) => Object.keys(section)[0])).toEqual(['workspace', 'upcoming', 'expired', 'summary']);
+    expect(written.map((section) => Object.keys(section)[0])).toEqual(['workspace', 'upcoming', 'expired', 'overdue', 'summary']);
     expect(written.at(-1)).toEqual({ summary: fallback });
   });
 
@@ -794,9 +831,7 @@ describe('DashboardOverviewService', () => {
       withAllowedIdentityRead: async (_user: unknown, work: (tx: unknown) => Promise<unknown>) =>
         work({ transaction: (inner: (section: unknown) => Promise<unknown>) => inner({ execute: async () => [] }) }),
     } as unknown as CredentialGateService;
-    const deadlines = {
-      readPreviewPage: async () => ({ items: [], hasMore: false }),
-    } as unknown as MembershipDeadlinesService;
+    const deadlines = deadlineReads(async () => ({ items: [], hasMore: false }));
     const readDashboardCashSummary = vi.fn(async () => ({ total: 1 }));
     const financial = { readDashboardCashSummary } as unknown as FinancialReadService;
     const service = new DashboardOverviewService(gate, RbacRolloutState.disabled(), deadlines, financial);
@@ -806,7 +841,7 @@ describe('DashboardOverviewService', () => {
       written.push(Object.keys(section)[0]!);
     });
 
-    expect(written).toEqual(['workspace', 'upcoming', 'expired']);
+    expect(written).toEqual(['workspace', 'upcoming', 'expired', 'overdue']);
     expect(readDashboardCashSummary).not.toHaveBeenCalled();
   });
 });
@@ -861,7 +896,7 @@ describe('DashboardOverviewService login entry', () => {
     const readDashboardCashSummary = vi.fn(async () => ({ total: 1 }));
     const service = new DashboardOverviewService(
       gate, RbacRolloutState.disabled(),
-      { readPreviewPage } as unknown as MembershipDeadlinesService,
+      deadlineReads(readPreviewPage),
       { readDashboardCashSummary } as unknown as FinancialReadService,
     );
     return { service, statements, queries, readPreviewPage, readDashboardCashSummary };
@@ -889,7 +924,7 @@ describe('DashboardOverviewService login entry', () => {
     expect(resolveScope).toHaveBeenCalledOnce();
     expect(resolveScope).toHaveBeenCalledWith(expect.anything(), { id: 'user' }, ORGANIZATION, expect.anything(), 2_000);
     expect(start).toHaveBeenCalledTimes(1);
-    expect(written.map((section) => Object.keys(section)[0])).toEqual(['workspace', 'upcoming', 'expired', 'summary']);
+    expect(written.map((section) => Object.keys(section)[0])).toEqual(['workspace', 'upcoming', 'expired', 'overdue', 'summary']);
   });
 
   it.each([
