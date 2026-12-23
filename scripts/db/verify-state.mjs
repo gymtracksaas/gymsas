@@ -93,9 +93,21 @@ export function expectedCatalogAt(history, load = version => JSON.parse(readFile
 export function normalizePolicies(policies) {
   return policies.map(policy => ({
     ...policy,
-    qual: policy.qual == null ? policy.qual : policy.qual.replace(/\s+/g, ' ').trim(),
-    with_check: policy.with_check == null ? policy.with_check : policy.with_check.replace(/\s+/g, ' ').trim(),
+    qual: policy.qual == null ? policy.qual : normalizeTextLists(policy.qual.replace(/\s+/g, ' ').trim()),
+    with_check: policy.with_check == null ? policy.with_check : normalizeTextLists(policy.with_check.replace(/\s+/g, ' ').trim()),
   }));
+}
+
+function normalizeTextLists(expression) {
+  return expression.replace(/\(ARRAY\[('[^']*'::character varying(?:, '[^']*'::character varying)*)\]\)::text\[\]/g,
+    (_, items) => `ARRAY[${items.replace(/'[^']*'::character varying/g, '($&)::text')}]`);
+}
+
+function normalizeBusinessCatalog(catalog) {
+  return {
+    ...catalog,
+    constraints: catalog.constraints?.map(row => ({ ...row, definition: normalizeTextLists(row.definition) })),
+  };
 }
 
 export function loadCatalog(version) {
@@ -146,7 +158,7 @@ function matchesTransitionalState(state, canonical) {
   try {
     assert.deepEqual(normalizePolicies(state.policies),
       normalizePolicies(canonical.policies.filter(policy => policy.policyname.startsWith('context_'))));
-    assert.deepEqual(state.businessCatalog, canonical.businessCatalog);
+    assert.deepEqual(normalizeBusinessCatalog(state.businessCatalog), normalizeBusinessCatalog(canonical.businessCatalog));
     assert.deepEqual(normalizeAdminCatalog(state.adminCatalog), normalizeAdminCatalog(canonical.adminCatalog));
     assert.deepEqual(normalizeRuntimeInsertColumns(state.runtimePrivileges, state.businessCatalog),
       normalizeRuntimeInsertColumns(canonical.runtime.grants, canonical.businessCatalog));
@@ -243,7 +255,7 @@ export function verifySnapshot(phase, state, creatorContract = 'dev', expectedVe
       name, schema: 'app', owner: 'postgres', rls: name === 'organizations' || runtimeApplied,
       force_rls: name === 'organizations' || runtimeApplied,
     })));
-    assert.deepEqual(state.businessCatalog, expected.businessCatalog);
+    assert.deepEqual(normalizeBusinessCatalog(state.businessCatalog), normalizeBusinessCatalog(expected.businessCatalog));
     assert.equal(state.invalidConstraints.length, 0);
     assert.equal(state.invalidIndexes.length, 0);
   }

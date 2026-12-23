@@ -36,7 +36,7 @@ function openPostgres(options) {
   return (require('postgres').default ?? require('postgres'))({ max: 1, prepare: false, onnotice: () => {}, ...options });
 }
 
-export async function readContents(connection) {
+async function readContents(connection) {
   await connection.unsafe("SET LOCAL row_security = off; SET LOCAL timezone = 'UTC'");
   const tables = await connection`SELECT format('%I.%I', n.nspname, c.relname) AS name, n.nspname IN ('app', 'private') AS business
     FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace
