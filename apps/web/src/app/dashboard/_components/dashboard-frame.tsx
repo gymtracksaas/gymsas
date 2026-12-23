@@ -8,6 +8,8 @@ import { AnnouncementBanner, NotificationBell, useNotifications } from "./notifi
 import type { WorkspaceProjection } from "./dashboard-navigation-model";
 import { MobileNavSheet } from "./mobile-nav-sheet";
 import { SidebarPanel } from "./sidebar-panel";
+import { WorkspaceHeader } from "./workspace-header";
+import type { WorkspaceHeaderMeta, WorkspaceHeaderState } from "./workspace-header-model";
 
 const SIDEBAR_STORAGE_KEY = "gymtrack-sidebar-collapsed";
 const SIDEBAR_CHANGE_EVENT = "gymtrack-sidebar-change";
@@ -52,37 +54,40 @@ export function DashboardFrame({
   notifications = null,
   activeKey = "dashboard",
   navigation,
-  neutral = false,
+  headerState,
+  headerMeta,
   organizationName,
   roleLabel,
   signedInEmail,
+  showSwitchOrganization,
+  organizationCount,
 }: {
   children: ReactNode;
   home: boolean;
   notifications?: WorkspaceProjection | null;
   activeKey?: DashboardNavKey;
   navigation: DashboardNavigation;
-  /** No verified projection yet: keep the frame, show no identity or links. */
-  neutral?: boolean;
+  headerState: WorkspaceHeaderState;
+  headerMeta: WorkspaceHeaderMeta | null;
   organizationName: string;
   roleLabel: string;
   signedInEmail: string | null;
+  showSwitchOrganization: boolean;
+  organizationCount?: number;
 }) {
   const feed = useNotifications(notifications);
   const bell = notifications && feed.active ? <NotificationBell key={feed.context} {...feed} /> : null;
   const collapsed = useSyncExternalStore(subscribeSidebar, sidebarCollapsed, () => false);
-  return (
-    <>
-      <MobileNavSheet
-        bell={bell}
-        activeKey={activeKey}
-        navigation={navigation}
-        neutral={neutral}
-        organizationName={organizationName}
-        roleLabel={roleLabel}
-        signedInEmail={signedInEmail}
-      />
+  const neutral = headerState !== "verified";
 
+  return (
+    <MobileNavSheet
+      activeKey={activeKey}
+      navigation={navigation}
+      neutral={neutral}
+      organizationName={organizationName}
+      roleLabel={roleLabel}
+    >
       <aside
         aria-label="Workspace sidebar"
         className={cn(
@@ -91,7 +96,6 @@ export function DashboardFrame({
         )}
       >
         <SidebarPanel
-          bell={bell}
           activeKey={activeKey}
           collapsed={collapsed}
           navigation={navigation}
@@ -99,13 +103,23 @@ export function DashboardFrame({
           onToggleCollapse={toggleSidebar}
           organizationName={organizationName}
           roleLabel={roleLabel}
-          signedInEmail={signedInEmail}
         />
       </aside>
       <div className="min-w-0 flex-1">
+        <WorkspaceHeader
+          bell={bell}
+          headerMeta={headerMeta}
+          organizationCount={organizationCount}
+          organizationName={organizationName}
+          roleLabel={roleLabel}
+          showMobileMenu={headerState !== "cleared"}
+          showSwitchOrganization={showSwitchOrganization}
+          signedInEmail={signedInEmail}
+          state={headerState}
+        />
         {home && feed.important && <AnnouncementBanner key={feed.important.id} item={feed.important} />}
         {children}
       </div>
-    </>
+    </MobileNavSheet>
   );
 }

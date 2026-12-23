@@ -12,6 +12,12 @@ Rolling ledger of recent non-trivial Gymtrack tasks used by the [workflow skill]
 
 ## Entries (newest first)
 
+### 2026-12-23 — Issue #632, PR #668 (one workspace header)
+- **Lane & model(s):** Standard — Grok Bot executor; integration and review by Claude Opus.
+- **Friction / mistake observed:** Both branches passed CI alone, but together the new breadcrumb and **Switch organization** links skipped the unsaved-changes warning that #628 had added to the links they replaced. One browser journey still looked for Log out in the sidebar, and required CI does not run it.
+- **Root cause:** Controls moved to new files while another change was protecting the old ones, so Git showed the conflict only on the deleted side.
+- **Guardrail proposal:** None (one-off). `workspace-header.test.mjs` now checks that both links use `WorkspaceLink`.
+
 ### 2026-12-23 — Issue #663 (complete the release pipeline)
 - **Lane & model(s):** Standard — Claude Opus, solo; PRs #693 to #700.
 - **Friction / mistake observed:** The strict schema check refused both hosted databases after their PostgreSQL upgrade, and nothing noticed for hours. A rebuilt schema prints some rules in another form. The release would have stopped at its first migration step.
@@ -122,9 +128,3 @@ Rolling ledger of recent non-trivial Gymtrack tasks used by the [workflow skill]
 - Added Dependabot, CODEOWNERS, SECURITY.md, dependency review, and CodeQL; documented main vs develop update targets.
 - Gitleaks history scan: 38 heuristic hits, all classified benign test/fixture/checksum content.
 - Guardrail proposal: None (one-off).
-
-### 2026-12-21 — Retire legacy CI
-- Standard lane, Codex. No additional app calls or queries.
-- Removed external automation and moved the release guard to GitHub.
-- Verified both release ref checks and isolated browser deadlines locally.
-- Keep deployment evidence separate from passing validation.

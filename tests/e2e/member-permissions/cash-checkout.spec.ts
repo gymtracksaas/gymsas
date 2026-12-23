@@ -1025,13 +1025,6 @@ test("Register & collect cash never blocks logout, session changes or browser Ba
     INSERT INTO app.membership_plans(id, organization_id, name, duration_months, price)
     VALUES ('${planId}', '${orgId}', 'Unsaved 628 Logout Plan ${stamp}', 1, 250)
   `);
-  const openMenuIfMobile = async () => {
-    const toggle = page.getByRole("button", { name: "Open navigation" });
-    if (await toggle.isVisible()) {
-      await toggle.click();
-      await expect(page.getByRole("dialog", { name: "Navigation" })).toBeVisible();
-    }
-  };
 
   await signIn(page, owner);
   await page.goto(membersPath);
@@ -1051,10 +1044,7 @@ test("Register & collect cash never blocks logout, session changes or browser Ba
     }
   };
   page.on("dialog", onUnexpected);
-  await openMenuIfMobile();
-  const drawer = page.getByRole("dialog", { name: "Navigation" });
-  const nav = (await drawer.isVisible()) ? drawer : page.getByRole("complementary", { name: "Workspace sidebar" });
-  await nav.getByRole("button", { name: "Log out" }).click();
+  await signOut(page);
   await expect(page).toHaveURL(new URL("/", page.url()).href);
   await expect(page.getByRole("heading", { level: 1 })).toContainText("Votre salle");
   await expect(page.getByRole("link", { name: "Demander une démo" }).first()).toBeVisible();

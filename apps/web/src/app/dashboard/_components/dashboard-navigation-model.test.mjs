@@ -9,7 +9,7 @@ const keysOf = (navigation) =>
   navigation.groups.flatMap((group) => group.items.map((item) => item.key));
 
 test("the owner navigation carries the Caisse ledger entry with the selected organization", () => {
-  const navigation = dashboardNavigation({ organizationId: ORGANIZATION, role: "owner", organizationCount: 1 });
+  const navigation = dashboardNavigation({ organizationId: ORGANIZATION, role: "owner" });
   const organizationGroup = navigation.groups.find((group) => group.id === "organization");
   const payments = organizationGroup?.items.find((item) => item.key === "payments");
   assert.ok(payments, "the Owner sidebar has a Caisse entry");
@@ -20,7 +20,7 @@ test("the owner navigation carries the Caisse ledger entry with the selected org
 
 test("non-owner roles have no Caisse entry and no organization group", () => {
   for (const role of ["manager", "custom"]) {
-    const navigation = dashboardNavigation({ organizationId: ORGANIZATION, role, organizationCount: 1 });
+    const navigation = dashboardNavigation({ organizationId: ORGANIZATION, role });
     assert.equal(
       keysOf(navigation).includes("payments"),
       false,
@@ -35,7 +35,7 @@ test("non-owner roles have no Caisse entry and no organization group", () => {
 
 test("the deadlines entry stays available to every staff role", () => {
   for (const role of ["owner", "manager", "custom"]) {
-    const navigation = dashboardNavigation({ organizationId: ORGANIZATION, role, organizationCount: 1 });
+    const navigation = dashboardNavigation({ organizationId: ORGANIZATION, role });
     assert.equal(keysOf(navigation).includes("deadlines"), true, role);
   }
 });

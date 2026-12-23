@@ -828,7 +828,8 @@ test("dashboard organization switch replaces the previous organization with one 
   await expect(page.getByRole("searchbox", { name: "Find a member" })).toBeVisible();
   await expect(page.locator("html")).not.toHaveAttribute("data-gymtrack-session-stale", "true");
 
-  await followDashboardNavigation(page, /^Switch organization/);
+  await page.getByRole("button", { name: "Account menu", exact: true }).click();
+  await page.getByRole("menuitem", { name: /^Switch organization/ }).click();
   await expect(page).toHaveURL(url => url.pathname === "/select-organization");
   const overviewBeforeSwitch = traffic.count(watchedPaths.overview);
   await page.getByRole("link", { name: multi.secondaryOrganizationName! }).click();
@@ -883,7 +884,8 @@ test("dashboard delayed cash multi-organization cashier switch drops held previo
     expect(traffic.count(watchedPaths.overview) - delayed.overviewBefore, "primary delayed dashboard opens one overview").toBe(1);
 
     const documentsBeforeSwitch = dashboardDocuments.length;
-    await followDashboardNavigation(page, /^Switch organization/);
+    await page.getByRole("button", { name: "Account menu", exact: true }).click();
+    await page.getByRole("menuitem", { name: /^Switch organization/ }).click();
     await expect(page).toHaveURL(url => url.pathname === "/select-organization");
     const overviewBeforeSecondary = traffic.count(watchedPaths.overview);
     await page.getByRole("link", { name: secondary.name }).click();

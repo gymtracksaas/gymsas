@@ -145,11 +145,12 @@ Base token `--radius: 0.625rem` (`10px`):
 ## 5. Layout Principles
 
 - **Spacing Scale:** Standard 4px Tailwind scale (`gap-2`, `gap-3`, `gap-4`, `p-4`, `py-6`).
-- **App Shell (`WorkspaceShell`):**
-  - Persistent navigation sidebar lives in the dashboard layout (`--sidebar` surface).
-  - Content column caps at `max-w-[90rem]` (`1440px`) with `min-w-0` to prevent horizontal overflow.
-  - Top breadcrumb bar: `px-4 pt-5 sm:px-6 lg:min-h-[72px] lg:border-b lg:border-border lg:px-8 lg:py-4`.
-  - Main content stack: `flex flex-col gap-4 px-4 pt-6 pb-10 sm:px-6 lg:px-8`.
+- **App Shell (`WorkspaceShell` & `WorkspaceHeader`):**
+  - Persistent navigation sidebar lives in the dashboard layout (`--sidebar` surface) and contains navigation only.
+  - Unified sticky `WorkspaceHeader` sits above all `/dashboard` pages with the shared page path (breadcrumb), factual site label (not a selector), notification bell (for all active staff), `ThemeSwitch`, and `AccountMenu` (Radix DropdownMenu with email, role, organization, conditional `Switch organization`, and `POST /logout`).
+  - Before access is verified, `WorkspaceHeader` renders a neutral account placeholder with no identity or bell; on refused/unavailable pages (`WorkspaceScopeClear`), `ThemeSwitch` and `Log out` remain usable.
+  - At `360px`, the mobile top bar keeps brand, bell, theme, account, and navigation drawer trigger on one line with `>= 44px` targets and the breadcrumb/site label below.
+  - Content column caps at `max-w-[90rem]` (`1440px`) with `min-w-0` to prevent horizontal overflow; main content stack uses `flex flex-col gap-4 px-4 pt-6 pb-10 sm:px-6 lg:px-8`.
 - **Scan Order for Operational Lists (Members, Memberships, Deadlines):**
   1. Identity first (full name, stable `#` reference when disambiguation matters).
   2. Scope & status second (site name, clear `StatusPill` distinguishing member vs. membership vs. payment state).
