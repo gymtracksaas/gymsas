@@ -10,6 +10,7 @@ import { formatMad } from "@/lib/format";
 import { MAX_PLAN_FORM_DURATION_MONTHS, PLAN_FORM_CURRENCY, parsePlanPrice, planPriceMessage, type MembershipPlan } from "../contracts";
 import type { PlanFormAction } from "../actions";
 import { useInvalidatingAction } from "@/lib/view-data/view-data-context";
+import { useSurroundingUnsavedChanges } from "@/components/unsaved-changes";
 
 const INPUT_CLASS = "mt-1.5 w-full rounded-lg border border-border bg-background px-3 py-2.5 text-base text-foreground focus:border-primary focus:outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:opacity-60 sm:text-sm";
 
@@ -22,11 +23,13 @@ export function PlanForm({ action, organizationId, plan }: { action: PlanFormAct
   const invalidatingAction = useInvalidatingAction(action, "plan-changed");
   const [state, formAction] = useActionState(invalidatingAction, { message: null });
   const [price, setPrice] = useState(plan?.price ?? "");
+  const track = useSurroundingUnsavedChanges()?.track;
   const parsedPrice = parsePlanPrice(price);
   const priceError = price.trim() && !parsedPrice.ok ? planPriceMessage(parsedPrice.reason) : null;
   const pricePreview = parsedPrice.ok ? formatMad(parsedPrice.price.replace(".", "")) : null;
   return (
     <form
+      ref={track}
       action={formAction}
       className="space-y-5"
       onSubmit={(event) => {

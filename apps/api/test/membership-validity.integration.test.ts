@@ -117,6 +117,21 @@ describe('membership validity under restricted PostgreSQL', () => {
     expect(utc.body.validity).toMatchObject({ timezone: 'UTC', localDate: '2026-03-22', status: 'active' });
   });
 
+  it('keeps a Casablanca membership active until midnight on its last day', async () => {
+    await harness.admin`UPDATE app.sites SET timezone = 'Africa/Casablanca' WHERE id = ${atlasOne}`;
+    await harness.admin`UPDATE app.memberships SET start_date = '2026-12-01', end_date = '2026-12-31' WHERE id = ${id(70)}`;
+    for (const [instant, localDate, status] of [
+      ['2026-12-31T23:30:00.000Z', '2026-12-31', 'active'],
+      ['2027-01-01T00:00:00.000Z', '2027-01-01', 'expired'],
+    ] as const) {
+      vi.setSystemTime(instant);
+      const detail = await api().get(`/memberships/${id(70)}`).expect(200);
+      expect(detail.body.validity).toMatchObject({ localDate, status });
+      const list = await api().get(`/memberships?effectiveStatus=${status}&memberId=${id(50)}`).expect(200);
+      expect(list.body.items).toHaveLength(1);
+    }
+  });
+
   it('recomputes after explicit date edits while preserving stored manual status', async () => {
     vi.setSystemTime('2026-12-01T12:00:00.000Z');
     const before = await api().get(`/memberships/${id(70)}`).expect(200);

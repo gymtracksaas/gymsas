@@ -5,7 +5,7 @@ import { Skeleton } from "@/components/ui/skeleton";
 import { ReminderButtons } from "../../deadlines/reminder-buttons";
 import { formatMad, formatSiteDate } from "@/lib/format";
 import { loadDashboardOverview } from "../../payments/data";
-import type { CashBucket, CashSummary } from "../../payments/summary-contracts";
+import { collectorBreakdownRows, type CashBucket, type CashSummary, type CollectorBreakdownRow } from "../../payments/summary-contracts";
 import { RenewButton } from "../../deadlines/checkout-triggers";
 import { dashboardPaymentLabels, dateMeaningLabels, PLAN_UNKNOWN_LABEL } from "../../deadlines/contracts";
 
@@ -250,14 +250,13 @@ function BucketCard({ title, bucket }: { title: string; bucket: CashBucket }) {
 }
 
 function CashOverview({ summary, ledgerHref }: { summary: CashSummary; ledgerHref: string | null }) {
-  const breakdownRows = (
-    entries: Array<{ label: string; today: CashBucket; week: CashBucket; month: CashBucket }>,
-  ) => (
+  const collectorRows = collectorBreakdownRows(summary);
+  const breakdownRows = (entries: CollectorBreakdownRow[]) => (
     <ul className="flex flex-col divide-y divide-border">
       {entries.map((entry) => (
-        <li className="flex min-w-0 flex-wrap items-baseline justify-between gap-x-4 gap-y-1 py-2.5" key={entry.label}>
-          <span className="min-w-0 break-words text-sm font-medium">{entry.label}</span>
-          <span className="min-w-0 text-sm break-words text-muted-foreground tabular-nums">
+        <li className="flex min-w-0 flex-wrap items-baseline justify-between gap-x-4 gap-y-1 py-2.5" key={entry.key}>
+          <span className={`min-w-0 break-words text-sm ${entry.emphasized ? "font-semibold text-foreground" : "font-medium"}`}>{entry.label}</span>
+          <span className={`min-w-0 text-sm break-words tabular-nums ${entry.emphasized ? "font-semibold text-foreground" : "text-muted-foreground"}`}>
             Today {formatMad(entry.today.netAmountMinor)} · This week {formatMad(entry.week.netAmountMinor)} · This month {formatMad(entry.month.netAmountMinor)}
           </span>
         </li>
@@ -287,20 +286,15 @@ function CashOverview({ summary, ledgerHref }: { summary: CashSummary; ledgerHre
             By site
           </h3>
           {summary.sites.length
-            ? breakdownRows(summary.sites.map((site) => ({ label: site.siteName, ...site })))
+            ? breakdownRows(summary.sites.map((site) => ({ key: site.siteId, label: site.siteName, ...site })))
             : <p className="text-sm text-muted-foreground">No collections yet.</p>}
         </Card>
         <Card aria-labelledby="cash-assistants-heading" className="gap-2 rounded-2xl p-5">
           <h3 className="text-[11px] font-semibold tracking-[0.1em] text-muted-foreground uppercase" id="cash-assistants-heading">
             By assistant
           </h3>
-          {summary.assistants.length
-            ? breakdownRows(summary.assistants.map((assistant) => ({
-                label: assistant.email ?? "Unknown assistant",
-                today: assistant.today,
-                week: assistant.week,
-                month: assistant.month,
-              })))
+          {collectorRows.length
+            ? breakdownRows(collectorRows)
             : <p className="text-sm text-muted-foreground">No collections yet.</p>}
         </Card>
       </div>

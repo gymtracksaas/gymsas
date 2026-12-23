@@ -1209,10 +1209,12 @@ it('resolves and accepts an Owner invitation only for the confirmed invited Auth
   const state = await admin`SELECT
     (SELECT count(*)::int FROM app.staff_memberships WHERE organization_id = ${organization.id}
       AND auth_user_id = ${invitee} AND role = 'owner' AND revoked_at IS NULL) AS owners,
+    (SELECT contact_email FROM app.staff_memberships WHERE organization_id = ${organization.id}
+      AND auth_user_id = ${invitee} AND role = 'owner' AND revoked_at IS NULL) AS contact_email,
     (SELECT consumed_at IS NOT NULL FROM private.staff_invitations WHERE id = ${invitation.id}) AS consumed,
     (SELECT count(*)::int FROM private.audit_events WHERE organization_id = ${organization.id}
       AND event_type = 'owner_invitation.accepted') AS audit_count`;
-  expect(state[0]).toMatchObject({ owners: 1, consumed: true, audit_count: 1 });
+  expect(state[0]).toMatchObject({ owners: 1, contact_email: 'new.owner@example.test', consumed: true, audit_count: 1 });
 
   const existingOwnerOrg = await adminProvisioning.createOrganization({ id: platformAdmin }, {
     name: 'Existing Owner guard', slug: 'existing-owner-invitation-guard',

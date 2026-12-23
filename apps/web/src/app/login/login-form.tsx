@@ -5,15 +5,15 @@ import { useState, useSyncExternalStore } from "react";
 import type { FormEvent } from "react";
 import { flushSync } from "react-dom";
 import { ArrowRight } from "lucide-react";
+import Link from "next/link";
 
-import { FORM_SUBMIT_CLASS } from "@/components/actions";
+import { FORM_SUBMIT_CLASS, TEXT_LINK_CLASS } from "@/components/actions";
 import { StatusMessage } from "@/components/status";
 import { TextField } from "@/components/text-field";
 import { createBrowserSupabaseClient } from "@/lib/supabase/client";
-import { readPendingInvitationSnapshot } from "@/lib/invitations/pending-invitation-browser";
-import { SESSION_REVISION_COOKIE, publishSessionChange } from "@/lib/auth/session-revision";
-import { AUTH_ENTRY_PATH } from "@/lib/auth/auth-flow";
+import { completeBrowserSignIn } from "@/lib/auth/post-sign-in";
 import { errorMessageFor, fieldsFor, submitLabel } from "@/lib/ui/auth";
+import { rememberRecoveryEmail } from "@/lib/auth/password-recovery";
 
 function subscribeToHydration() {
   return () => undefined;
@@ -44,13 +44,9 @@ export default function LoginForm() {
         setStage("idle");
         return;
       }
-      const secure = location.protocol === "https:" ? "; Secure" : "";
-      document.cookie = `${SESSION_REVISION_COOKIE}=${crypto.randomUUID()}; Path=/; SameSite=Lax${secure}`;
-      publishSessionChange();
-      flushSync(() => setStage("opening-workspace"));
-      window.location.replace(
-        readPendingInvitationSnapshot() === "absent" ? "/dashboard?entry=login" : AUTH_ENTRY_PATH,
-      );
+      completeBrowserSignIn({
+        beforeNavigate: () => flushSync(() => setStage("opening-workspace")),
+      });
     } catch {
       setError(errorMessageFor("login"));
       setStage("idle");
@@ -95,6 +91,14 @@ export default function LoginForm() {
       <p aria-live="polite" className="sr-only" role="status">
         {pending ? label : ""}
       </p>
+      <Link
+        className={`${TEXT_LINK_CLASS} w-full`}
+        href="/forgot-password"
+        onClick={() => rememberRecoveryEmail(values.email ?? "")}
+        prefetch={false}
+      >
+        Forgot password?
+      </Link>
     </form>
   );
 }

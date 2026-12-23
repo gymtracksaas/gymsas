@@ -12,6 +12,7 @@ import {
   siteToday,
   whatsappDigits,
   whatsappHref,
+  withRecordedAtText,
 } from "./receipt.ts";
 
 const receipt = {
@@ -37,6 +38,15 @@ const receipt = {
 test("a well-formed receipt summary parses with its exact public fields", () => {
   const parsed = parseReceiptSummary(receipt);
   assert.deepEqual(parsed, receipt);
+});
+
+test("the copied receipt keeps the server-formatted time when the browser would compute another one", () => {
+  const served = withRecordedAtText(receipt, "fr", "Africa/Casablanca");
+  assert.match(served.recordedAtText, /01\/11\/2026.*10:30:00/);
+  assert.ok(receiptText(served, "fr", "Etc/GMT-1").endsWith(served.recordedAtText));
+  assert.match(receiptText(receipt, "fr", "Etc/GMT-1"), /11:30:00$/);
+  assert.equal(withRecordedAtText(receipt, "fr", undefined), receipt);
+  assert.equal(withRecordedAtText(receipt, "fr", "Mars/Olympus"), receipt);
 });
 
 test("a malformed receipt summary is rejected instead of partially shown", () => {
