@@ -82,9 +82,9 @@ describe('owner identity repair migration and former+current collector attributi
 
     await admin`INSERT INTO private.demo_requests
       (id, full_name, email, phone, gym_name, status, decision_version, decided_at, decided_by_auth_user_id, idempotency_key_hash, request_fingerprint) VALUES
-      (${appExact}, 'Amina Owner', 'amina.owner@example.test', '+212600000615', 'Exact Repair Gym', 'approved', 1, now(), ${customerFixture.platformOnly}, 'hash-615-exact', 'fp-615-exact'),
-      (${appPartialFill}, 'Different App Name', 'partial.owner@example.test', '+212600000616', 'Partial Fill Gym', 'approved', 1, now(), ${customerFixture.platformOnly}, 'hash-615-partial', 'fp-615-partial'),
-      (${appAmbig}, 'Ambiguous Owner', 'ambig.owner@example.test', '+212600000617', 'Ambiguous Gym', 'approved', 1, now(), ${customerFixture.platformOnly}, 'hash-615-ambig', 'fp-615-ambig')`;
+      (${appExact}, 'Amina Owner', 'amina.owner@example.test', '+212600000615', 'Exact Repair Gym', 'approved', 1, now(), ${customerFixture.platformOnly}, '1111111111111111111111111111111111111111111111111111111111111111', 'aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa'),
+      (${appPartialFill}, 'Different App Name', 'partial.owner@example.test', '+212600000616', 'Partial Fill Gym', 'approved', 1, now(), ${customerFixture.platformOnly}, '2222222222222222222222222222222222222222222222222222222222222222', 'bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb'),
+      (${appAmbig}, 'Ambiguous Owner', 'ambig.owner@example.test', '+212600000617', 'Ambiguous Gym', 'approved', 1, now(), ${customerFixture.platformOnly}, '3333333333333333333333333333333333333333333333333333333333333333', 'cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc')`;
 
     await admin`INSERT INTO private.provisioning_operations
       (id, application_id, claimed_decision_version, organization_id, reserved_principal_id, auth_user_id, membership_id, status, stage, attempt, fence) VALUES
@@ -154,7 +154,7 @@ describe('owner identity repair migration and former+current collector attributi
     await admin`INSERT INTO app.memberships (id, organization_id, site_id, customer_id, membership_plan_id, start_date, end_date, status, price_minor, interval_months, currency, calendar_rule_id)
       VALUES (${membershipId}, ${atlas}, ${atlasOne}, ${customerId}, ${planId}, '2026-01-01', '2030-01-01', 'active', 50000, 1, 'MAD', 'calendar_anniversary_v1')`;
     await admin`INSERT INTO app.membership_periods (id, organization_id, site_id, customer_id, membership_id, starts_on, ends_on_exclusive, due_date, price_minor, status)
-      VALUES (${periodId}, ${atlas}, ${atlasOne}, ${customerId}, ${membershipId}, current_date, current_date + 30, current_date, 50000, 'expected')`;
+      VALUES (${periodId}, ${atlas}, ${atlasOne}, ${customerId}, ${membershipId}, '2026-01-01', '2026-02-01', '2026-01-01', 50000, 'expected')`;
     await admin`INSERT INTO app.payments (id, organization_id, membership_period_id, collected_site_id, amount_minor, recorded_by_auth_user_id, received_at, recorded_at)
       VALUES (${paymentId}, ${atlas}, ${periodId}, ${atlasOne}, 50000, ${rehireUser}, now(), now())`;
 
