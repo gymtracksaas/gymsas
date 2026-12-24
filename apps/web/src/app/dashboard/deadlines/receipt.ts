@@ -197,7 +197,7 @@ export const receiptLabels = {
 } as const;
 
 export function receiptAmountLine(receipt: ReceiptSummary, locale: ReceiptLocale): string {
-  const amount = formatMad(receipt.amountMinor, locale === "fr" ? "," : ".");
+  const amount = formatMad(receipt.amountMinor, locale);
   return receipt.exempt ? `${amount} (${receiptLabels[locale].free})` : amount;
 }
 

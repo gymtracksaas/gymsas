@@ -12,6 +12,12 @@ Rolling ledger of recent non-trivial Gymtrack tasks used by the [workflow skill]
 
 ## Entries (newest first)
 
+### 2026-12-24 — Issue #646 (one amount format)
+- **Lane & model(s):** Standard — Claude Opus, solo.
+- **Friction / mistake observed:** The shared format and the rule to use it already existed, but seven places printed the raw price beside it.
+- **Root cause:** Payments arrive in minor units and plan prices as decimal text. The shared helper only accepted the first, so the second was printed as received.
+- **Guardrail:** `formatPrice` accepts the plan price, and `pnpm lint:standards` refuses a raw price in a workspace screen (requested by the issue).
+
 ### 2026-12-24 — Issue #643 (announcements for roles and people)
 - **Lane & model(s):** Standard — Claude Opus, solo.
 - **Friction / mistake observed:** The feed, the count and the workspace summary each had their own copy of the "who receives it" SQL. A third and fourth audience kind would have made six copies, plus the recipient count.
@@ -128,8 +134,3 @@ Rolling ledger of recent non-trivial Gymtrack tasks used by the [workflow skill]
 - **Friction / mistake observed:** None.
 - **Root cause:** Free-plan receipts previously shared the paid `Cash receipt` / `Cash` / `Collected on` labels in `ReceiptSummaryCard` and `receiptText`, and `Cancel` lived in `register/page.tsx` outside `RegisterCollectForm`.
 - **Guardrail proposal:** None (one-off). Covered by `receipt.test.mjs`, `register-contract.test.mjs`, and Playwright desktop/mobile verification.
-### 2026-12-23 — Issue #616, PR #674 (password reset by email with Resend)
-- **Lane & model(s):** `Standard` — takeover and verification on `feat/616-password_reset_by_email`.
-- **Friction / mistake observed:** Draft PR #674 was pushed without local execution and failed `app-validation` on `tsc --noEmit` (`Property 'cache-control' does not exist` in `password-recovery.integration.test.ts`) plus an `unbound-method` lint warning on `vi.mocked(service.deliver)`.
-- **Root cause:** Spreading untyped supertest `response.headers` alongside `date: undefined` narrowed the inferred object literal type to `{ date: undefined }` under strict TypeScript.
-- **Guardrail status:** Fixed in `password-recovery.integration.test.ts` with explicit `Record<string, string | undefined>` typing and stored `vi.spyOn` handles; verified locally with `pnpm run check`, isolated PostgreSQL 17 integration suite, and Playwright across desktop/mobile and light/dark themes.

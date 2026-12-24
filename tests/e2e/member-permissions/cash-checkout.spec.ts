@@ -495,6 +495,7 @@ test("Owner confirms cash with a personal code, corrects a receipt and renews on
     const startInput = dialog.getByLabel("Date de début");
     const start = await startInput.inputValue();
     expect(start).toBe(siteToday());
+    await expect(dialog.getByLabel("Formule").locator("option:checked")).toHaveText("Mensuel · 300,00 MAD");
     await dialog.getByLabel("Code de caisse", { exact: true }).fill(pin);
     await dialog.getByRole("button", { name: "Confirmer le renouvellement" }).click();
     await expect(dialog.getByText(/Abonnement renouvelé du/)).toBeVisible();
@@ -965,7 +966,7 @@ test("Register & collect cash asks before leaving unsaved entries, handles refre
   const planId = randomUUID();
   acceptance.harness.adminSql(`
     INSERT INTO app.membership_plans(id, organization_id, name, duration_months, price)
-    VALUES ('${planId}', '${orgId}', 'Unsaved 628 Plan ${stamp}', 1, 250)
+    VALUES ('${planId}', '${orgId}', 'Unsaved 628 Plan ${stamp}', 1, 1250)
   `);
   const clickMenuLink = async (name: string) => {
     const toggle = page.getByRole("button", { name: "Open navigation" });
@@ -1029,9 +1030,12 @@ test("Register & collect cash asks before leaving unsaved entries, handles refre
   await page.getByLabel("First name").fill("Nadia");
   await page.getByLabel("Last name").fill(`Unsaved628-${stamp}`);
   await page.getByLabel("Plan").selectOption(planId);
+  await expect(page.getByLabel("Plan").locator("option:checked")).toHaveText(`Unsaved 628 Plan ${stamp} · 1 250,00 MAD`);
+  await expect(page.getByTestId("register-preview")).toContainText("Amount: 1 250,00 MAD");
   await page.getByRole("button", { name: /Confirm/ }).click();
   const receiptDialog = page.getByRole("dialog", { name: "Member registered" });
   await expect(receiptDialog).toBeVisible({ timeout: 20_000 });
+  await expect(receiptDialog).toContainText("1,250.00 MAD");
   await receiptDialog.getByRole("button", { name: "Register another member" }).click();
   await expect(receiptDialog).toHaveCount(0);
   await expect(page.getByLabel("First name")).toHaveValue("");

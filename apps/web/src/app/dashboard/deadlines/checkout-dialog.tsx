@@ -14,7 +14,7 @@ import type { CheckoutCapabilities, CheckoutTask } from "./checkout-capabilities
 import { parseCheckoutRead, type CheckoutReadResult } from "./checkout-response";
 import { checkoutMutationFields, checkoutOperation, type CheckoutMutationFields } from "./checkout-flow";
 import { captureRenewalAttempt, type RenewalAttempt } from "./renewal-attempt";
-import { formatMad, formatSiteDate, formatSiteDateTime, MOROCCO_TIME_ZONE } from "@/lib/format";
+import { formatMad, formatPrice, formatSiteDate, formatSiteDateTime, MOROCCO_TIME_ZONE } from "@/lib/format";
 import { membershipWindow } from "./receipt";
 import { ReceiptSummaryCard } from "./receipt-summary";
 import { currentSessionRevision } from "@/lib/auth/session-revision";
@@ -252,7 +252,7 @@ export default function CheckoutDialog({ capabilities, task, dismiss, onCloseAut
             </Button>
           </div>}
           <label className="block">Formule<NativeSelect required className={selectClass} value={planId} disabled={frozen} onChange={e => setPlan(e.target.value)}>
-            <option value="">Choisir une formule</option>{options.plans.map(p => <option key={p.id} value={p.id}>{p.name} · {p.price} MAD</option>)}</NativeSelect></label>
+            <option value="">Choisir une formule</option>{options.plans.map(p => <option key={p.id} value={p.id}>{p.name} · {formatPrice(p.price)}</option>)}</NativeSelect></label>
           <label className="block">Date de début<Input type="date" min={options.contiguousStart} required value={start} disabled={frozen} onChange={e=>setStart(e.target.value)} /></label>
           {end && <p>Fin de validité le <strong>{formatSiteDate(end)}</strong></p>}
         </>}

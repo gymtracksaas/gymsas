@@ -167,7 +167,7 @@ test.describe("form validation layers", () => {
         ).toHaveText(`Plan created: ${planName}`);
         const createdRow = page.locator("li", { hasText: planName }).first();
         await expect(createdRow, "the corrected create stored its record").toBeVisible();
-        await expect(createdRow).toContainText("200.00 MAD");
+        await expect(createdRow).toContainText("200,00 MAD");
         await expect(createdRow).toContainText("24 months");
         expect(acceptance.harness.queryRows(
           `SELECT price::text FROM app.membership_plans WHERE organization_id = '${primary.id}' AND name = '${planName}'`,

@@ -18,7 +18,7 @@ import { authorizedChoice, cashCodeSetupResolved, registerPinRequired, replayabl
 import { cashCodeCopy } from "../../deadlines/cash-code-copy";
 import { CodeButton } from "../../deadlines/checkout-triggers";
 import { useCheckoutWorkspace } from "../../deadlines/checkout-workspace";
-import { formatSiteDate, MOROCCO_TIME_ZONE } from "@/lib/format";
+import { formatPrice, formatSiteDate, MOROCCO_TIME_ZONE } from "@/lib/format";
 import { membershipWindow, siteToday } from "../../deadlines/receipt";
 import type { ReceiptSummary } from "../../deadlines/receipt";
 import { formatRegisteredMemberLabel, RegistrationReceiptDialog } from "./registration-receipt-dialog";
@@ -402,7 +402,7 @@ export function RegisterCollectForm({
           <label className={LABEL} htmlFor="register-plan">Plan</label>
           <NativeSelect className={`mt-1.5 ${operationalFieldClass}`} id="register-plan" name="planId" onChange={update("planId")} required value={planId}>
             <option disabled value="">Choose a plan</option>
-            {plans.map((item) => <option key={item.id} value={item.id}>{item.name} · {item.price} MAD</option>)}
+            {plans.map((item) => <option key={item.id} value={item.id}>{item.name} · {formatPrice(item.price)}</option>)}
           </NativeSelect>
         </div>
         <div>
@@ -413,7 +413,7 @@ export function RegisterCollectForm({
           <div aria-live="polite" className="rounded-xl border border-border bg-background px-4 py-3 text-sm tabular-nums" data-testid="register-preview">
             <p>Membership ends: <strong>{formatSiteDate(preview.endDate)}</strong></p>
             {previewRenewalFrom ? <p>Renewal from: <strong>{formatSiteDate(previewRenewalFrom)}</strong></p> : null}
-            <p>Amount: <strong>{free ? "0.00 MAD (Free plan)" : `${plan?.price} MAD`}</strong></p>
+            <p>Amount: <strong>{plan ? formatPrice(plan.price) : ""}{free ? " (Free plan)" : ""}</strong></p>
           </div>
         ) : null}
         {pinRequired ? (

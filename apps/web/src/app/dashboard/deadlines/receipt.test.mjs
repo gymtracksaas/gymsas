@@ -73,12 +73,12 @@ test("a free-plan receipt parses with a null payment id and zero amount", () => 
   const free = parseReceiptSummary({ ...receipt, paymentId: null, exempt: true, amountMinor: "0" });
   assert.equal(free.paymentId, null);
   assert.equal(free.exempt, true);
-  assert.equal(receiptAmountLine(free, "fr"), "0,00 MAD (Formule gratuite)");
-  assert.equal(receiptAmountLine(free, "en"), "0.00 MAD (Free plan)");
+  assert.equal(receiptAmountLine(free, "fr"), "0,00\u00a0MAD (Formule gratuite)");
+  assert.equal(receiptAmountLine(free, "en"), "0.00\u00a0MAD (Free plan)");
   const en = receiptText(free, "en", "Africa/Casablanca", "registration");
   assert.match(en, /Membership ends : 30\/11\/2026/);
   assert.match(en, /Renewal from : 01\/12\/2026/);
-  assert.match(en, /Amount : 0\.00 MAD \(Free plan\)/);
+  assert.match(en, /Amount : 0\.00\u00a0MAD \(Free plan\)/);
   assert.doesNotMatch(en, /Next payment|Prochain paiement/i);
 });
 
@@ -114,10 +114,10 @@ test("the wa.me link carries the digits and the encoded receipt text", () => {
 });
 
 test("minor units render as exact MAD amounts", () => {
-  assert.equal(formatMad("30000"), "300,00 MAD");
-  assert.equal(formatMad("0"), "0,00 MAD");
-  assert.equal(formatMad("50"), "0,50 MAD");
-  assert.equal(formatMad("30000", "."), "300.00 MAD");
+  assert.equal(formatMad("30000"), "300,00\u00a0MAD");
+  assert.equal(formatMad("0"), "0,00\u00a0MAD");
+  assert.equal(formatMad("50"), "0,50\u00a0MAD");
+  assert.equal(formatMad("30000", "en"), "300.00\u00a0MAD");
   assert.equal(formatMad("12x"), "");
 });
 
@@ -185,14 +185,14 @@ test("the receipt text names Membership ends and conditional Renewal from in bot
   assert.match(fr, /Période : 01\/11\/2026 – 30\/11\/2026/);
   assert.match(fr, /Fin d'abonnement : 30\/11\/2026/);
   assert.match(fr, /Renouvellement à partir du : 01\/12\/2026/);
-  assert.match(fr, /Montant : 300,00 MAD/);
+  assert.match(fr, /Montant : 300,00\u00a0MAD/);
   assert.doesNotMatch(fr, /Prochain paiement|Next payment/i);
 
   const en = receiptText(receipt, "en", "Africa/Casablanca", "registration");
   assert.match(en, /Member : Amina Idrissi/);
   assert.match(en, /Membership ends : 30\/11\/2026/);
   assert.match(en, /Renewal from : 01\/12\/2026/);
-  assert.match(en, /Amount : 300\.00 MAD/);
+  assert.match(en, /Amount : 300\.00\u00a0MAD/);
   assert.doesNotMatch(en, /Next payment|Prochain paiement/i);
 
   const lateFr = receiptText(receipt, "fr", "Africa/Casablanca", "late-payment");
@@ -210,17 +210,27 @@ test("the receipt text names Membership ends and conditional Renewal from in bot
   assert.doesNotMatch(endedEarlier, /Renewal from/);
 });
 
+test("each receipt language writes thousands in one form on the card, in the copied text and in the WhatsApp link", () => {
+  const large = parseReceiptSummary({ ...receipt, amountMinor: "125000" });
+  for (const [locale, amount] of [["fr", "1\u00a0250,00\u00a0MAD"], ["en", "1,250.00\u00a0MAD"]]) {
+    const text = receiptText(large, locale, "Africa/Casablanca");
+    assert.equal(receiptAmountLine(large, locale), amount);
+    assert.equal(text.split(" : ").filter((part) => part.startsWith(amount)).length, 1);
+    assert.equal(new URL(whatsappHref("0612345678", text)).searchParams.get("text"), text);
+  }
+});
+
 test("free-plan receipt text omits cash-received wording in both English and French", () => {
   const free = parseReceiptSummary({ ...receipt, paymentId: null, exempt: true, amountMinor: "0" });
   const en = receiptText(free, "en", "Africa/Casablanca");
   assert.match(en, /Free plan receipt — Downtown/);
-  assert.match(en, /0\.00 MAD \(Free plan\)/);
+  assert.match(en, /0\.00\u00a0MAD \(Free plan\)/);
   assert.match(en, /Exempt · Free plan · Recorded on/);
   assert.doesNotMatch(en, /\bCash\b|Collected on/i, "free-plan English receipt never claims cash was collected");
 
   const fr = receiptText(free, "fr", "Africa/Casablanca");
   assert.match(fr, /Reçu d’inscription — Downtown/);
-  assert.match(fr, /0,00 MAD \(Formule gratuite\)/);
+  assert.match(fr, /0,00\u00a0MAD \(Formule gratuite\)/);
   assert.match(fr, /Exonéré · Formule gratuite · Enregistré le/);
   assert.doesNotMatch(fr, /Espèces|Encaissé le|Reçu d’encaissement/i, "free-plan French receipt never claims cash was collected");
 });

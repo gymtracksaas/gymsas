@@ -22,6 +22,21 @@ function dashboard(path: string): string {
   return `${LOCAL_WEB_URL}${path}${path.includes("?") ? "&" : "?"}${organizationQuery}`;
 }
 
+function amountLines(page: Page, amount: string): Promise<number> {
+  return page.getByRole("main").evaluate((main, text) => {
+    const walker = document.createTreeWalker(main, NodeFilter.SHOW_TEXT);
+    for (let node = walker.nextNode(); node; node = walker.nextNode()) {
+      const start = (node.nodeValue ?? "").indexOf(text);
+      if (start < 0) continue;
+      const range = document.createRange();
+      range.setStart(node, start);
+      range.setEnd(node, start + text.length);
+      return new Set(Array.from(range.getClientRects(), (rect) => Math.round(rect.top))).size;
+    }
+    return 0;
+  }, amount);
+}
+
 function discardQuestion(page: Page) {
   const question = page.getByRole("alertdialog", { name: "Discard your changes?", exact: true });
   return {
@@ -479,13 +494,13 @@ test("staff routes do not overflow the document at mobile and desktop widths", a
     INSERT INTO app.customers (id, organization_id, site_id, first_name, last_name, status)
     VALUES ('${memberId}', '${organizationId}', '${siteId}', 'Overflow${stamp}', 'Member', 'active');
     INSERT INTO app.membership_plans (id, organization_id, name, duration_months, price, currency, is_active)
-    VALUES ('${planId}', '${organizationId}', 'Overflow ${stamp}', 1, 300, 'MAD', true);
+    VALUES ('${planId}', '${organizationId}', 'Overflow ${stamp}', 1, 12000, 'MAD', true);
     INSERT INTO app.memberships (id, organization_id, site_id, customer_id, membership_plan_id, start_date, end_date, status)
     VALUES ('${membershipId}', '${organizationId}', '${siteId}', '${memberId}', '${planId}', '2020-01-01', '2020-01-31', 'active');
     INSERT INTO app.membership_periods (id, organization_id, site_id, customer_id, membership_id, starts_on, ends_on_exclusive, due_date, price_minor)
-    VALUES ('${periodId}', '${organizationId}', '${siteId}', '${memberId}', '${membershipId}', '2020-01-01', '2020-02-01', '2020-01-01', 30000);
+    VALUES ('${periodId}', '${organizationId}', '${siteId}', '${memberId}', '${membershipId}', '2020-01-01', '2020-02-01', '2020-01-01', 1200000);
     INSERT INTO app.payments (id, organization_id, membership_period_id, amount_minor, currency, method, received_at, recorded_by_auth_user_id, collected_site_id)
-    VALUES ('${paymentId}', '${organizationId}', '${periodId}', 30000, 'MAD', 'cash', now(), '${owner.userId}', '${siteId}');
+    VALUES ('${paymentId}', '${organizationId}', '${periodId}', 1200000, 'MAD', 'cash', now(), '${owner.userId}', '${siteId}');
   `);
 
   await signIn(page, owner);
@@ -535,6 +550,15 @@ test("staff routes do not overflow the document at mobile and desktop widths", a
         .toBe(true);
       await dialog.getByRole("button", { name: "Annuler", exact: true }).click();
       await expect(dialog).toHaveCount(0);
+    });
+  }
+  await page.setViewportSize({ width: 320, height: 844 });
+  for (const path of ["/dashboard/plans", "/dashboard/payments"]) {
+    await test.step(`${path} keeps an amount on one line at 320px`, async () => {
+      await page.goto(`${LOCAL_WEB_URL}${path}?organization=${organizationId}`);
+      await expect
+        .poll(() => amountLines(page, "12\u00a0000,00\u00a0MAD"), { message: `${path} must not split the amount` })
+        .toBe(1);
     });
   }
 });
