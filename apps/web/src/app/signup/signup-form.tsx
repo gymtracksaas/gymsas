@@ -79,7 +79,7 @@ export default function SignupForm({ authenticated }: { authenticated: boolean }
           const pendingInvitation = readPendingInvitation();
           if (pendingInvitation.status !== "pending") return "invalid";
           const status = await checkInvitationAccount(pendingInvitation.invitation.token, email);
-          if (status === "unavailable") setError("Invitation service is unavailable. Retry shortly; your invitation is preserved.");
+          if (status === "unavailable") setError("Le service d’invitation est indisponible. Réessayez dans un instant ; votre invitation est conservée.");
           return status;
         },
       });
@@ -104,7 +104,7 @@ export default function SignupForm({ authenticated }: { authenticated: boolean }
 
   if (authenticated) {
     return (
-      <StatusMessage label="Already signed in" tone="info">
+      <StatusMessage label="Déjà connecté" tone="info">
         {signedInNotice()}
       </StatusMessage>
     );
@@ -112,10 +112,10 @@ export default function SignupForm({ authenticated }: { authenticated: boolean }
 
   if (invitation !== "present") {
     return <StateCardView headingId="invitation-required" state={{
-      status: "Invitation required", tone: "info", title: "Open your invitation link",
-      description: "Account creation requires a valid outstanding invitation. To start a new gym, request a demo.",
-      actions: [{ href: "/book-demo", label: "Request a demo", emphasis: "primary" },
-        { href: "/login", label: "Sign in", emphasis: "secondary" }],
+      status: "Invitation nécessaire", tone: "info", title: "Ouvrez votre lien d’invitation",
+      description: "La création d’un compte demande une invitation valable et encore en attente. Pour ouvrir une nouvelle salle, demandez une démo.",
+      actions: [{ href: "/book-demo", label: "Demander une démo", emphasis: "primary" },
+        { href: "/login", label: "Se connecter", emphasis: "secondary" }],
     }} />;
   }
 
@@ -130,7 +130,7 @@ export default function SignupForm({ authenticated }: { authenticated: boolean }
           title: confirmation.heading,
           description: confirmation.description,
           steps: confirmation.steps,
-          actions: [{ href: "/login", label: "Sign in instead", emphasis: "secondary" }],
+          actions: [{ href: "/login", label: "Se connecter", emphasis: "secondary" }],
         }}
       >
         <Button variant="unstyled"
@@ -138,7 +138,7 @@ export default function SignupForm({ authenticated }: { authenticated: boolean }
           type="button"
           onClick={() => setMessage(null)}
         >
-          Use a different email address
+          Utiliser une autre adresse e-mail
         </Button>
       </StateCardView>
     );
@@ -147,7 +147,7 @@ export default function SignupForm({ authenticated }: { authenticated: boolean }
   return (
     <form className="space-y-5" onSubmit={handleSubmit}>
       {error ? (
-        <StatusMessage id="signup-error" label="Account not created" tone="critical">
+        <StatusMessage id="signup-error" label="Compte non créé" tone="critical">
           {error}
         </StatusMessage>
       ) : null}

@@ -4,7 +4,7 @@ import { NewRoleScreen } from "@/app/dashboard/roles/new/screen";
 
 export default function NewRolePage(props: Omit<ComponentProps<typeof NewRoleScreen>, "inDialog">) {
   return (
-    <DashboardFormDialog title="Create a role" wide>
+    <DashboardFormDialog title="Créer un rôle" wide>
       <NewRoleScreen {...props} inDialog />
     </DashboardFormDialog>
   );

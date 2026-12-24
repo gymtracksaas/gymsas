@@ -222,7 +222,7 @@ test("multi-word queries are explicit, rapid typing and delayed responses stay s
 
     await test.step("a genuine full-name query explains the supported prefix behavior", async () => {
       await picker.fill(`${firstName} Picker`);
-      await expect(page.getByText("No active members match", { exact: false })).toBeVisible();
+      await expect(page.getByText("Aucun membre actif ne correspond à", { exact: false })).toBeVisible();
       await expect(listbox.getByRole("option")).toHaveCount(0);
     });
 

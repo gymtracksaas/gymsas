@@ -44,6 +44,10 @@ The Owner approved the first nine words on 2026-12-24 (#647). The others are alr
 | Active, inactive, suspended | Actif, Inactif, Suspendu (agree with the noun) |
 | Overdue, due, expired | En retard, À payer, Expiré |
 | Clear filters | Réinitialiser |
+| Permission | Autorisation |
+| Billing period | Période de règlement |
+| Sign in, log out | Se connecter, Se déconnecter |
+| Temporary password | Mot de passe temporaire |
 | Save, cancel, close, retry | Enregistrer, Annuler, Fermer, Réessayer |
 
 Never translate what a gym typed, such as a role, plan or site name. Addresses, API fields, error codes and stored values stay in English.

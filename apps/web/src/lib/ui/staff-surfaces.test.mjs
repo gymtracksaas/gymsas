@@ -170,7 +170,7 @@ test("the workspace chooser renders both workspaces explicitly", () => {
   assert.ok(router.includes("router.replace(staffWorkspacePath(context))"), "missing staff workspace redirect");
   // An outage and a refusal stay separate states.
   assert.match(router, /serviceProblemState\(\s*"workspaces"/);
-  assert.match(router, /status: "Access denied"/);
+  assert.match(router, /status: "Accès refusé"/);
 });
 
 test("the dashboard keeps failure mapping and never denies an entire workspace for no sites", () => {

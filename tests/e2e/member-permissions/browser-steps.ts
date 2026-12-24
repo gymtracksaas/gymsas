@@ -9,11 +9,11 @@ export async function signIn(
   password: string = FIXTURE_PASSWORD,
 ): Promise<void> {
   await page.goto(`${LOCAL_WEB_URL}/login`);
-  await page.getByLabel("Email", { exact: true }).fill(fixture.email);
-  await page.getByLabel("Password", { exact: true }).fill(password);
-  await page.getByRole("button", { name: "Sign in", exact: true }).click();
+  await page.getByLabel("E-mail", { exact: true }).fill(fixture.email);
+  await page.getByLabel("Mot de passe", { exact: true }).fill(password);
+  await page.getByRole("button", { name: "Se connecter", exact: true }).click();
   await expect(page.getByRole("heading", { level: 1 }).filter({
-    hasNotText: /^(Sign in|Choosing your workspace)$/,
+    hasNotText: /^(Se connecter|Choix de votre espace)$/,
   }).first()).toBeVisible({ timeout: 30_000 });
   await expect(page).toHaveURL(url =>
     /^\/(dashboard|select-organization|admin|no-access|start)(?:\/|$)/.test(url.pathname) &&

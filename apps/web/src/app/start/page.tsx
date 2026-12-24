@@ -34,21 +34,21 @@ export default async function StartPage() {
     const state = status.credentialState;
     const reconcile = status.nextStep === "reconcile_password_change";
     const expiredAt = status.expiresAt
-      ? new Date(status.expiresAt).toLocaleString("en", { dateStyle: "medium", timeStyle: "short", timeZone: "UTC" })
+      ? new Date(status.expiresAt).toLocaleString("fr-MA", { dateStyle: "medium", timeStyle: "short", timeZone: "UTC" })
       : null;
     return (
       <StartFrame
         eyebrow={APP_EYEBROW}
-        lead="This account must complete credential onboarding before opening any Gymtrack workspace."
-        title={state === "change_required" ? reconcile ? "Confirm your password change" : "Credential onboarding" : state === "expired" ? "Temporary password expired" : state === "superseded" ? "Credential replaced" : "Credential access revoked"}
+        lead="Terminez cette étape avant d’ouvrir un espace Gymtrack."
+        title={state === "change_required" ? reconcile ? "Confirmez le changement de votre mot de passe" : "Choisissez votre mot de passe" : state === "expired" ? "Mot de passe temporaire expiré" : state === "superseded" ? "Mot de passe temporaire remplacé" : "Accès révoqué"}
       >
         {state === "change_required" && (status.canChangePassword || reconcile) ? (
           <div className="rounded-2xl border border-border bg-card p-5 sm:p-6">
             <PasswordChangeForm
               intro={
                 reconcile
-                  ? "An earlier password update is awaiting confirmation. Confirming checks that update without setting another password. If you signed out, use your current credential to sign in; contact a Platform Admin if it is uncertain."
-                  : `Change the password before ${expiredAt ?? "the 72-hour window ends"}.`
+                  ? "Un changement de mot de passe attend une confirmation. La confirmation vérifie ce changement sans définir un autre mot de passe. Si vous vous êtes déconnecté, utilisez votre mot de passe actuel ; en cas de doute, contactez un administrateur de la plateforme."
+                  : `Changez le mot de passe avant ${expiredAt ? `le ${expiredAt} UTC` : "la fin du délai de 72 heures"}.`
               }
               mode={reconcile ? "resume" : "change"}
             />
@@ -61,13 +61,13 @@ export default async function StartPage() {
           >
             <p className="text-[15px] leading-relaxed text-muted-foreground">
               {state === "expired"
-                ? `This credential expired${expiredAt ? ` on ${expiredAt} UTC` : ""}. Business access stays locked until a Platform Admin explicitly reissues it.`
+                ? `Ce mot de passe temporaire a expiré${expiredAt ? ` le ${expiredAt} UTC` : ""}. L’accès reste bloqué tant qu’un administrateur de la plateforme n’en a pas envoyé un nouveau.`
                 : state === "superseded"
-                  ? "This credential was replaced while a delivery or recovery was being reconciled. A Platform Admin must issue a current credential before access can continue."
-                  : "A Platform Admin must review and reissue this credential before access can continue."}
+                  ? "Ce mot de passe temporaire a été remplacé pendant la vérification d’un envoi ou d’une récupération. Un administrateur de la plateforme doit en envoyer un nouveau avant que vous puissiez continuer."
+                  : "Un administrateur de la plateforme doit vérifier ce mot de passe temporaire et en envoyer un nouveau avant que vous puissiez continuer."}
             </p>
             <div className="mt-6">
-              <LogoutForm label="Sign out" />
+              <LogoutForm label="Se déconnecter" />
             </div>
           </div>
         )}
@@ -78,16 +78,16 @@ export default async function StartPage() {
     return (
       <StartFrame
         eyebrow={APP_EYEBROW}
-        lead="Gymtrack could not verify credential status."
-        title="Workspace unavailable"
+        lead="Gymtrack n’a pas pu vérifier l’état de votre mot de passe."
+        title="Espace indisponible"
       >
         <div className="rounded-2xl border border-warning-border/70 bg-card p-5 sm:p-6">
           <p className="text-[15px] leading-relaxed text-muted-foreground">
-            Try again in a moment. No workspace decision was made.
+            Réessayez dans un instant. Aucun espace n’a été choisi.
           </p>
           <ActionRow>
             <ActionLink emphasis="primary" href="/start">
-              Try again
+              Réessayer
             </ActionLink>
           </ActionRow>
         </div>
@@ -105,8 +105,8 @@ export default async function StartPage() {
   return (
     <StartFrame
       eyebrow={APP_EYEBROW}
-      lead="Gymtrack decides which workspace to open from this account and this browser."
-      title="Choosing your workspace"
+      lead="Gymtrack choisit l’espace à ouvrir selon ce compte et ce navigateur."
+      title="Choix de votre espace"
     >
       <StartRouter context={context} />
     </StartFrame>

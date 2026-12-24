@@ -38,20 +38,20 @@ export const LOGIN_FIELDS: readonly AuthFieldSpec[] = [
   {
     id: "email",
     name: "email",
-    label: "Email",
+    label: "E-mail",
     type: "email",
     autoComplete: "email",
     inputMode: "email",
-    placeholder: "you@example.com",
+    placeholder: "vous@exemple.com",
     required: true,
   },
   {
     id: "password",
     name: "password",
-    label: "Password",
+    label: "Mot de passe",
     type: "password",
     autoComplete: "current-password",
-    placeholder: "Your password",
+    placeholder: "Votre mot de passe",
     required: true,
   },
 ];
@@ -60,22 +60,22 @@ export const SIGNUP_FIELDS: readonly AuthFieldSpec[] = [
   {
     id: "signup-email",
     name: "email",
-    label: "Invited email address",
+    label: "Adresse e-mail invitée",
     type: "email",
     autoComplete: "email",
     inputMode: "email",
-    placeholder: "you@example.com",
-    hint: "Use the address your Gymtrack invitation was sent to.",
+    placeholder: "vous@exemple.com",
+    hint: "Utilisez l’adresse qui a reçu votre invitation Gymtrack.",
     required: true,
   },
   {
     id: "signup-password",
     name: "password",
-    label: "Password",
+    label: "Mot de passe",
     type: "password",
     autoComplete: "new-password",
-    placeholder: "Choose a password",
-    hint: "At least 8 characters.",
+    placeholder: "Choisissez un mot de passe",
+    hint: "Au moins 8 caractères.",
     minLength: 8,
     required: true,
   },
@@ -88,23 +88,23 @@ export function fieldsFor(screen: AuthScreen): readonly AuthFieldSpec[] {
 export function pageCopyFor(screen: AuthScreen): PageCopy {
   return screen === "login"
     ? {
-        eyebrow: "Gymtrack Space",
-        title: "Sign in",
-        lead: "Sign in with the email address and password for your Gymtrack account.",
-        note: "Gymtrack accounts are created from an invitation, so the address you use must be one an organization invited.",
+        eyebrow: "Espace Gymtrack",
+        title: "Se connecter",
+        lead: "Connectez-vous avec l’adresse e-mail et le mot de passe de votre compte Gymtrack.",
+        note: "Les comptes Gymtrack sont créés à partir d’une invitation : utilisez l’adresse invitée par une salle.",
       }
     : {
-        eyebrow: "Gymtrack Space",
-        title: "Create account",
-        lead: "Use the email address your Gymtrack invitation was sent to.",
-        note: "Public gym signup is closed. This page only creates the account tied to your invitation; accept the invitation from the same browser. To bring a new gym to Gymtrack, request a demo instead.",
+        eyebrow: "Espace Gymtrack",
+        title: "Créer un compte",
+        lead: "Utilisez l’adresse e-mail qui a reçu votre invitation Gymtrack.",
+        note: "L’inscription publique d’une salle est fermée. Cette page crée seulement le compte lié à votre invitation ; acceptez l’invitation depuis le même navigateur. Pour ajouter une nouvelle salle à Gymtrack, demandez une démo.",
       };
 }
 
 /** One pending wording per screen, so a submit in flight never stutters. */
 export function submitLabel(screen: AuthScreen, pending: boolean): string {
-  if (!pending) return screen === "login" ? "Sign in" : "Create account";
-  return screen === "login" ? "Signing in…" : "Creating account…";
+  if (!pending) return screen === "login" ? "Se connecter" : "Créer un compte";
+  return screen === "login" ? "Connexion…" : "Création du compte…";
 }
 
 /**
@@ -113,7 +113,7 @@ export function submitLabel(screen: AuthScreen, pending: boolean): string {
  * provider-error oracle.
  */
 export function errorMessageFor(screen: AuthScreen): string {
-  return screen === "login" ? "Invalid email or password." : SIGNUP_GENERIC_ERROR;
+  return screen === "login" ? "Adresse e-mail ou mot de passe incorrect." : SIGNUP_GENERIC_ERROR;
 }
 
 /** The confirmation-required state, which replaces the form after a submit. */
@@ -126,13 +126,13 @@ export function confirmationState(message: string): {
 } {
   return {
     tone: "positive",
-    label: "Confirmation required",
-    heading: "Check your email to continue",
+    label: "Confirmation nécessaire",
+    heading: "Consultez votre e-mail pour continuer",
     description: message || SIGNUP_CONFIRMATION_MESSAGE,
     steps: [
-      "Open the confirmation email sent to the address you just used.",
-      "Follow the link in that email to confirm your account.",
-      "Gymtrack returns you to your invitation automatically afterwards.",
+      "Ouvrez l’e-mail de confirmation envoyé à l’adresse que vous venez d’utiliser.",
+      "Suivez le lien de cet e-mail pour confirmer votre compte.",
+      "Gymtrack vous ramène ensuite automatiquement à votre invitation.",
     ],
   };
 }
@@ -144,22 +144,22 @@ export function crossNavigation(screen: AuthScreen): {
 } {
   return screen === "login"
     ? {
-        prompt: "Starting a gym, or already invited?",
+        prompt: "Vous ouvrez une salle ou vous êtes déjà invité ?",
         actions: [
-          linkAction("/book-demo", "Request a demo", "primary"),
-          linkAction("/invite", "I have an invitation link"),
+          linkAction("/book-demo", "Demander une démo", "primary"),
+          linkAction("/invite", "J’ai un lien d’invitation"),
         ],
       }
     : {
-        prompt: "Already have a Gymtrack account?",
+        prompt: "Vous avez déjà un compte Gymtrack ?",
         actions: [
-          linkAction("/login", "Sign in", "primary"),
-          linkAction("/book-demo", "Request a demo"),
+          linkAction("/login", "Se connecter", "primary"),
+          linkAction("/book-demo", "Demander une démo"),
         ],
       };
 }
 
 /** Where a signed-in visitor lands, mirrored only for the redirect notice. */
 export function signedInNotice(): string {
-  return "You are already signed in. Taking you to your workspace…";
+  return "Vous êtes déjà connecté. Ouverture de votre espace…";
 }

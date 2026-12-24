@@ -27,8 +27,8 @@ export interface WorkspaceChoice {
   readonly emphasis: "primary" | "secondary";
 }
 
-export const PLATFORM_ADMIN_CHOICE_TITLE = "Platform administration";
-export const STAFF_CHOICE_TITLE = "Staff workspace";
+export const PLATFORM_ADMIN_CHOICE_TITLE = "Administration de la plateforme";
+export const STAFF_CHOICE_TITLE = "Espace de la salle";
 
 /**
  * Offered destinations for a routing projection. The chooser decision itself is
@@ -45,7 +45,7 @@ export function workspaceChoices(context: StartRoutingContext): WorkspaceChoice[
       href: "/admin",
       title: PLATFORM_ADMIN_CHOICE_TITLE,
       description:
-        "Set up and manage Gymtrack organizations, their sites, and the Owner invitations that staff access depends on.",
+        "Créez et gérez les salles Gymtrack, leurs sites et les invitations des propriétaires dont dépend l’accès de l’équipe.",
       emphasis: context.organizationCount > 0 ? "primary" : "secondary",
     });
   }
@@ -54,7 +54,7 @@ export function workspaceChoices(context: StartRoutingContext): WorkspaceChoice[
       id: "staff",
       href: "/dashboard",
       title: STAFF_CHOICE_TITLE,
-      description: `Work inside the ${formatCount(context.organizationCount, "organization")} where you are an Owner or a Manager, and open the sites assigned to you.`,
+      description: `Travaillez dans ${formatCount(context.organizationCount, "salle")} où vous êtes propriétaire ou Manager, et ouvrez les sites qui vous sont attribués.`,
       emphasis: context.platformAdmin ? "secondary" : "primary",
     });
   }
@@ -64,9 +64,9 @@ export function workspaceChoices(context: StartRoutingContext): WorkspaceChoice[
 /** Explains why a chooser is being shown, and the difference between the two. */
 export function chooserIntro(context: StartRoutingContext): string {
   if (context.status !== "ready" || !context.platformAdmin) {
-    return "Gymtrack is opening your workspace.";
+    return "Gymtrack ouvre votre espace.";
   }
   return context.organizationCount > 0
-    ? "This account has both Platform administration access and staff access. These are separate workspaces: choose one now, and switch at any time."
-    : "This account has Platform administration access. It is not staff in any organization yet.";
+    ? "Ce compte a accès à l’administration de la plateforme et à une salle. Ce sont deux espaces séparés : choisissez-en un maintenant, vous pourrez changer à tout moment."
+    : "Ce compte a accès à l’administration de la plateforme. Il ne fait encore partie d’aucune équipe.";
 }

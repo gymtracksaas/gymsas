@@ -363,7 +363,7 @@ test("a list-only Staff visit makes one directory read and no role option read",
   };
 
   const html = await renderPage(StaffPage, { organization: ORGANIZATION_ID, offset: "25" });
-  assert.match(html, /No staff yet/);
+  assert.match(html, /Aucune personne dans l’équipe/);
   assert.deepEqual(requestedPaths(), ["/staff"]);
   assert.equal(new URL(calls[0].url).searchParams.get("excludeOwner"), "true");
   assert.equal(dispatched("/staff-roles").length, 0, "role options wait for the dialog");
@@ -484,11 +484,11 @@ test("invalid filters and foreign organizations retain the existing page errors"
   assert.deepEqual(requestedPaths(), [ledgerPath, "/v1/me/context"]);
 
   calls.length = 0;
-  assert.match(await renderPage(StaffPage, { organization: ["invalid"] }), /Check the staff details/);
-  assert.match(await renderPage(StaffPage, { organization: "invalid" }), /Check the staff details/);
+  assert.match(await renderPage(StaffPage, { organization: ["invalid"] }), /Vérifiez les informations de la personne/);
+  assert.match(await renderPage(StaffPage, { organization: "invalid" }), /Vérifiez les informations de la personne/);
   assert.deepEqual(requestedPaths(), []);
 
-  assert.match(await renderPage(StaffPage, { organization: id(99) }), /Only the gym Owner/);
+  assert.match(await renderPage(StaffPage, { organization: id(99) }), /Seul un propriétaire/);
   assert.equal(dispatched("/staff-roles").length, 0);
 });
 
@@ -500,9 +500,9 @@ test("suspended staff organizations stay read-only without a role lookup", async
     : fallback(request);
 
   const html = await renderPage(StaffPage, { organization: ORGANIZATION_ID });
-  assert.match(html, /This organization is read-only/);
-  assert.match(html, /No staff yet/);
-  assert.doesNotMatch(html, /Payment PIN/);
+  assert.match(html, /Cette salle est en lecture seule/);
+  assert.match(html, /Aucune personne dans l’équipe/);
+  assert.doesNotMatch(html, /Code de caisse/);
   assert.deepEqual(requestedPaths(), ["/staff"]);
 });
 

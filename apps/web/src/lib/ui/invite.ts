@@ -61,7 +61,7 @@ export function invitationDetails(lines: readonly string[]): InvitationDetail[] 
     const separator = line.indexOf(": ");
     if (separator <= 0) continue;
     const label = line.slice(0, separator);
-    if (label.toLowerCase().includes("token")) continue;
+    if (/token|jeton/i.test(label)) continue;
     details.push({ label, value: line.slice(separator + 2) });
   }
   return details;
@@ -74,16 +74,16 @@ export function invitationDetails(lines: readonly string[]): InvitationDetail[] 
  * reinterpreted.
  */
 function describeInvitationValue(label: string, value: string): string {
-  if (label === "Role") {
+  if (label === "Rôle") {
     const lowered = value.toLowerCase();
-    if (lowered === "owner") return "Owner";
+    if (lowered === "owner") return "Propriétaire";
     if (lowered === "manager") return "Manager";
   }
-  if (label === "Organization status") {
+  if (label === "État de la salle") {
     const lowered = value.toLowerCase();
-    if (lowered === "provisioning") return "Provisioning";
+    if (lowered === "provisioning") return "En préparation";
     if (lowered === "active") return "Active";
-    if (lowered === "suspended") return "Suspended";
+    if (lowered === "suspended") return "Suspendue";
   }
   return value;
 }
@@ -110,121 +110,121 @@ export function inviteViewFor(
     case "loading":
       return {
         kind: "loading",
-        status: "Checking",
+        status: "Vérification",
         tone: "neutral",
-        heading: "Checking your invitation",
+        heading: "Vérification de votre invitation",
         description:
-          "Reading the invitation saved in this browser and confirming it with Gymtrack.",
+          "Lecture de l’invitation enregistrée dans ce navigateur et vérification avec Gymtrack.",
         actions: [],
       };
 
     case "no-invitation":
       return {
         kind: "no-invitation",
-        status: "Nothing saved",
+        status: "Rien d’enregistré",
         tone: "neutral",
-        heading: "No invitation is saved in this browser",
+        heading: "Aucune invitation n’est enregistrée dans ce navigateur",
         description:
-          "Gymtrack keeps a pending invitation in the browser that opened it, so it cannot be copied from one device to another. Open the invitation link again on this device, or sign in with the account it was addressed to.",
-        actions: links(linkAction("/login", "Sign in", "primary"), linkAction("/", "Back to home")),
+          "Gymtrack garde une invitation en attente dans le navigateur qui l’a ouverte : elle ne passe pas d’un appareil à l’autre. Ouvrez de nouveau le lien d’invitation sur cet appareil, ou connectez-vous avec le compte invité.",
+        actions: links(linkAction("/login", "Se connecter", "primary"), linkAction("/", "Retour à l’accueil")),
       };
 
     case "sign-in-required":
       return {
         kind: "sign-in-required",
-        status: "Invitation saved",
+        status: "Invitation enregistrée",
         tone: "info",
-        heading: "Sign in to accept this invitation",
+        heading: "Connectez-vous pour accepter cette invitation",
         description:
-          "Your invitation is saved in this browser. Sign in with the address the invitation was sent to — or create that account if you do not have it yet — and you will come straight back here.",
+          "Votre invitation est enregistrée dans ce navigateur. Connectez-vous avec l’adresse qui a reçu l’invitation, ou créez ce compte si vous ne l’avez pas encore : vous reviendrez directement ici.",
         actions: links(
-          linkAction("/login", "Sign in", "primary"),
-          linkAction("/invite/account", "Create account"),
+          linkAction("/login", "Se connecter", "primary"),
+          linkAction("/invite/account", "Créer un compte"),
         ),
       };
 
     case "confirmation-required":
       return {
         kind: "confirmation-required",
-        status: "Confirmation needed",
+        status: "Confirmation nécessaire",
         tone: "caution",
-        heading: "Confirm your email address first",
+        heading: "Confirmez d’abord votre adresse e-mail",
         description:
-          "Gymtrack could not accept this invitation yet, because the account it was addressed to has not confirmed its email address. The invitation itself is still valid and still saved in this browser.",
+          "Gymtrack n’a pas encore pu accepter cette invitation, car le compte invité n’a pas confirmé son adresse e-mail. L’invitation reste valable et enregistrée dans ce navigateur.",
         steps: [
-          "Open the Gymtrack confirmation email sent to the invited address.",
-          "Follow the confirmation link in that email.",
-          "Return to this page and accept the invitation.",
+          "Ouvrez l’e-mail de confirmation Gymtrack envoyé à l’adresse invitée.",
+          "Suivez le lien de confirmation de cet e-mail.",
+          "Revenez sur cette page et acceptez l’invitation.",
         ],
         // No resend endpoint exists, so the honest actions are: re-check once
         // the visitor says they have confirmed, or go sign in.
         actions: [
-          { kind: "retry", label: "I have confirmed — check again" },
-          ...links(linkAction("/login", "Sign in"), linkAction("/", "Back to home")),
+          { kind: "retry", label: "J’ai confirmé : vérifier de nouveau" },
+          ...links(linkAction("/login", "Se connecter"), linkAction("/", "Retour à l’accueil")),
         ],
       };
 
     case "invalid-invitation":
       return {
         kind: "invalid-invitation",
-        status: "Not valid",
+        status: "Non valide",
         tone: "critical",
-        heading: "This invitation is no longer valid",
+        heading: "Cette invitation n’est plus valide",
         description:
-          "Gymtrack reports that this invitation cannot be used: it may have expired, been replaced, revoked, or already been used. Nothing about your account has changed.",
+          "Cette invitation ne peut pas être utilisée : elle a peut-être expiré, été remplacée, révoquée ou déjà utilisée. Rien n’a changé dans votre compte.",
         actions: links(
-          linkAction("/login", "Sign in"),
-          linkAction("/", "Back to home"),
+          linkAction("/login", "Se connecter"),
+          linkAction("/", "Retour à l’accueil"),
         ),
       };
 
     case "storage-unavailable":
       return {
         kind: "storage-unavailable",
-        status: "Storage unavailable",
+        status: "Stockage indisponible",
         tone: "caution",
-        heading: "Browser storage is unavailable",
+        heading: "Le stockage du navigateur est indisponible",
         description:
-          "Gymtrack could not save this invitation in this browser, so it has not been checked or rejected. Allow storage for Gymtrack in this browser, then open the invitation link from your email again on this device to continue.",
-        actions: links(linkAction("/", "Back to home")),
+          "Gymtrack n’a pas pu enregistrer cette invitation dans ce navigateur : elle n’a été ni vérifiée ni refusée. Autorisez le stockage pour Gymtrack dans ce navigateur, puis ouvrez de nouveau le lien d’invitation de votre e-mail sur cet appareil.",
+        actions: links(linkAction("/", "Retour à l’accueil")),
       };
 
     case "unavailable":
       return {
         kind: "unavailable",
-        status: "Service problem",
+        status: "Problème de service",
         tone: "caution",
-        heading: "Invitation check is unavailable",
+        heading: "Vérification de l’invitation indisponible",
         description:
-          "Gymtrack could not be reached, so this invitation has not been checked yet. Your invitation is saved and has not been rejected — this is a temporary service problem, not a decision about the invitation.",
-        actions: [{ kind: "retry", label: "Try again" }, ...links(linkAction("/login", "Sign in"))],
+          "Gymtrack ne répond pas : cette invitation n’a pas encore été vérifiée. Votre invitation est enregistrée et n’a pas été refusée. C’est un problème de service temporaire, pas une décision sur l’invitation.",
+        actions: [{ kind: "retry", label: "Réessayer" }, ...links(linkAction("/login", "Se connecter"))],
       };
 
     case "failed":
       return {
         kind: "failed",
-        status: "Could not process",
+        status: "Non traitée",
         tone: "caution",
-        heading: "We could not process this invitation",
+        heading: "Nous n’avons pas pu traiter cette invitation",
         description:
-          "Gymtrack answered with an unexpected result, so nothing was changed. Your invitation is saved and has not been rejected.",
-        actions: [{ kind: "retry", label: "Try again" }, ...links(linkAction("/login", "Sign in"))],
+          "Gymtrack a renvoyé un résultat inattendu : rien n’a été modifié. Votre invitation est enregistrée et n’a pas été refusée.",
+        actions: [{ kind: "retry", label: "Réessayer" }, ...links(linkAction("/login", "Se connecter"))],
       };
 
     case "ready": {
       const rows = invitationDetailsWithLabels(summaryLines);
-      const organization = rows.find((row) => row.label === "Organization")?.value;
-      const role = rows.find((row) => row.label === "Role")?.value;
+      const organization = rows.find((row) => row.label === "Salle")?.value;
+      const role = rows.find((row) => row.label === "Rôle")?.value;
       return {
         kind: "ready",
-        status: "Invitation ready",
+        status: "Invitation prête",
         tone: "positive",
-        heading: "You have been invited",
+        heading: "Vous avez reçu une invitation",
         description: organization
-          ? `Accept to join ${organization}${role ? ` as ${role}` : ""}. Accepting adds your account to that organization.`
-          : "Accept to join the organization that invited you.",
+          ? `Acceptez pour rejoindre ${organization}${role ? ` avec le rôle ${role}` : ""}. Votre compte sera ajouté à cette salle.`
+          : "Acceptez pour rejoindre la salle qui vous invite.",
         details: rows,
-        actions: [{ kind: "accept", label: "Accept invitation", pendingLabel: "Accepting…" }],
+        actions: [{ kind: "accept", label: "Accepter l’invitation", pendingLabel: "Acceptation…" }],
       };
     }
   }

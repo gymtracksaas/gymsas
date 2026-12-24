@@ -102,13 +102,13 @@ test("a custom-role staff member is accepted as null and never presented as a Ma
   // rejected as malformed, and must not be labelled a Manager.
   const custom = { ...STAFF, role: null };
   assert.equal(validateStaffMember(custom).role, null);
-  assert.equal(staffAccountRoleLabel(custom), "Custom role account");
-  assert.equal(staffRoleDetailLabel(custom), "Custom role");
-  assert.notEqual(staffAccountRoleLabel(custom), "Manager account");
+  assert.equal(staffAccountRoleLabel(custom), "Compte avec un rôle personnalisé");
+  assert.equal(staffRoleDetailLabel(custom), "Rôle personnalisé");
+  assert.notEqual(staffAccountRoleLabel(custom), "Compte Manager");
   // The legacy labels are unchanged.
-  assert.equal(staffAccountRoleLabel(STAFF), "Manager account");
-  assert.equal(staffAccountRoleLabel({ ...STAFF, role: "owner" }), "Owner account");
-  assert.equal(staffRoleDetailLabel({ ...STAFF, role: "owner" }), "Owner (protected)");
+  assert.equal(staffAccountRoleLabel(STAFF), "Compte Manager");
+  assert.equal(staffAccountRoleLabel({ ...STAFF, role: "owner" }), "Compte propriétaire");
+  assert.equal(staffRoleDetailLabel({ ...STAFF, role: "owner" }), "Propriétaire (protégé)");
 });
 
 test("deactivation outcome must be the deactivated account in the expected organization", () => {
@@ -138,25 +138,25 @@ test("only an Owner can be offered the Deactivate control, and only while active
 });
 
 test("staff state and failure copy stay truthful and distinct", () => {
-  assert.equal(staffStateLabel(STAFF), "Active");
-  assert.equal(staffStateLabel(DEACTIVATED), "Deactivated");
+  assert.equal(staffStateLabel(STAFF), "Actif");
+  assert.equal(staffStateLabel(DEACTIVATED), "Désactivé");
   const messages = [
     "unauthenticated", "forbidden", "validation", "not-found",
     "organization-inactive", "conflict", "uncertain-mutation",
     "contract-error", "unavailable",
   ].map(staffFailureMessage);
   assert.equal(new Set(messages).size, messages.length);
-  assert.match(staffFailureMessage("not-found"), /unavailable in the selected organization/i);
-  assert.match(staffFailureMessage("organization-inactive"), /read-only/i);
-  assert.match(staffFailureMessage("unavailable"), /temporarily unavailable/i);
+  assert.match(staffFailureMessage("not-found"), /pas disponible dans la salle choisie/i);
+  assert.match(staffFailureMessage("organization-inactive"), /lecture seule/i);
+  assert.match(staffFailureMessage("unavailable"), /temporairement indisponible/i);
 });
 
 test("a custom role label is displayed but never becomes a Manager claim", () => {
   const custom = { ...STAFF, role: null, customRoleName: "Front desk" };
-  assert.equal(staffRoleDetailLabel(custom), "Custom role: Front desk");
+  assert.equal(staffRoleDetailLabel(custom), "Rôle personnalisé : Front desk");
   assert.equal(staffDisplayLabel(custom), "Yassine Staff");
   assert.equal(staffDisplayLabel({ ...custom, displayName: null }), "yassine@example.test");
-  assert.equal(staffDisplayLabel({ ...custom, displayName: null, contactEmail: null }), "Custom role account");
+  assert.equal(staffDisplayLabel({ ...custom, displayName: null, contactEmail: null }), "Compte avec un rôle personnalisé");
 });
 
 test("staff creation outcome accepts only the two durable statuses", () => {
@@ -218,28 +218,28 @@ test("staff destinations carry only organization context", () => {
   assert.equal(staffDetailHref(STAFF.id, ORG), `/dashboard/staff/${STAFF.id}?organization=${ORG}`);
 });
 
-test("staffSiteAccessLabel shows All sites · Owner for active owners and truthful site names otherwise", () => {
+test("staffSiteAccessLabel shows Tous les sites · Propriétaire for active owners and truthful site names otherwise", () => {
   const siteId = (n) => `00000000-0000-4000-8000-0000000000${20 + n}`;
   const sites = [1, 2, 3, 4].map((n) => ({ id: siteId(n), name: `Site ${n}` }));
   const activeOwner = { ...STAFF, role: "owner", status: "active", siteIds: [] };
   const deactivatedOwner = { ...DEACTIVATED, role: "owner", status: "deactivated", siteIds: [] };
   const at = (...siteIds) => ({ ...STAFF, role: null, siteIds });
 
-  assert.equal(staffSiteAccessLabel(activeOwner, sites), "All sites · Owner");
-  assert.equal(staffSiteAccessLabel(deactivatedOwner, sites), "No site access");
-  assert.equal(staffSiteAccessLabel(at(), sites), "No site access");
+  assert.equal(staffSiteAccessLabel(activeOwner, sites), "Tous les sites · Propriétaire");
+  assert.equal(staffSiteAccessLabel(deactivatedOwner, sites), "Aucun accès à un site");
+  assert.equal(staffSiteAccessLabel(at(), sites), "Aucun accès à un site");
   assert.equal(staffSiteAccessLabel(at(siteId(2).toUpperCase(), siteId(1)), sites, 2), "Site 2, Site 1");
   assert.equal(staffSiteAccessLabel(at(...sites.map(({ id }) => id)), sites, 2), "Site 1, Site 2 +2");
   assert.equal(staffSiteAccessLabel(at(...sites.map(({ id }) => id)), sites), "Site 1, Site 2, Site 3, Site 4");
   assert.equal(staffSiteAccessLabel(at(siteId(9), siteId(1)), sites, 2), "Site 1", "a site outside the active list is not counted");
-  assert.equal(staffSiteAccessLabel(at(siteId(9)), sites, 2), "No site access");
+  assert.equal(staffSiteAccessLabel(at(siteId(9)), sites, 2), "Aucun accès à un site");
 });
 
 test("a list row names the role and adds the email only when the name does not identify the person", () => {
   assert.equal(staffRowRoleLabel(STAFF), "Manager");
   assert.equal(staffRowRoleLabel({ ...STAFF, role: null, customRoleName: "Front desk" }), "Front desk");
-  assert.equal(staffRowRoleLabel({ ...STAFF, role: null, customRoleName: null }), "Custom role");
-  assert.equal(staffRowRoleLabel({ ...STAFF, role: "owner" }), "Owner");
+  assert.equal(staffRowRoleLabel({ ...STAFF, role: null, customRoleName: null }), "Rôle personnalisé");
+  assert.equal(staffRowRoleLabel({ ...STAFF, role: "owner" }), "Propriétaire");
 
   const person = (displayName, contactEmail) => ({ ...STAFF, displayName, contactEmail });
   const rows = staffRows([
@@ -251,7 +251,7 @@ test("a list row names the role and adds the email only when the name does not i
   assert.deepEqual(rows.map(({ name, email }) => [name, email]), [
     ["Sara Demo", "sara.one@example.test"],
     ["Karim Demo", null],
-    ["sara demo", "Email unavailable"],
-    ["Name unavailable", "unnamed@example.test"],
+    ["sara demo", "E-mail indisponible"],
+    ["Nom indisponible", "unnamed@example.test"],
   ]);
 });

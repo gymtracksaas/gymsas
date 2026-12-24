@@ -51,13 +51,13 @@ export default async function () {
     if (page.url().split('?')[0] !== `${web}/login`) {
       throw new Error('Gymtrack sign-in page redirected unexpectedly.');
     }
-    await page.getByLabel('Email', { exact: true }).fill(email);
-    await page.getByLabel('Password', { exact: true }).fill(password);
-    await page.getByRole('button', { name: 'Sign in', exact: true }).click();
+    await page.getByLabel('E-mail', { exact: true }).fill(email);
+    await page.getByLabel('Mot de passe', { exact: true }).fill(password);
+    await page.getByRole('button', { name: 'Se connecter', exact: true }).click();
     await page.waitForURL(/\/dashboard(?:[/?#]|$)/, { waitUntil: 'domcontentloaded' });
     stage = 'loading Members';
     await page.goto(`${web}/dashboard/members`, { waitUntil: 'domcontentloaded' });
-    await page.getByLabel('Search members', { exact: true }).waitFor({ state: 'visible' });
+    await page.getByLabel('Rechercher des membres', { exact: true }).waitFor({ state: 'visible' });
   } catch {
     check(false, { 'signed in and loaded Members': (result) => result });
     fail(`Gymtrack browser check failed while ${stage}.`);

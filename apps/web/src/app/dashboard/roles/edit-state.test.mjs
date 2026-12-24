@@ -42,7 +42,7 @@ test("unknown confirmation remains blocked until reconciliation", () => {
 
 test("successful confirmation refreshes selected permissions from the server role", () => {
   const role = { id: "role", organizationId: "gym", name: "Desk", catalogVersion: 1, permissions: ["plans.read"], createdAt: "2026-10-23T12:00:00.000Z" };
-  const next = applyRoleEditConfirmation(initial, { ok: true, unknown: false, message: "Permissions updated.", role });
+  const next = applyRoleEditConfirmation(initial, { ok: true, unknown: false, message: "Autorisations mises à jour.", role });
   assert.deepEqual(next.selected, role.permissions);
   assert.equal(next.preview, null);
   assert.equal(next.unknown, false);

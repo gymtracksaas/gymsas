@@ -136,6 +136,7 @@ export function CreateOrganizationForm() {
       </div>
 
       <TimeZoneCombobox
+        locale="en"
         id={fieldId("timezone")}
         value={timezone}
         onValueChange={setTimezone}

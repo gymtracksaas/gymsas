@@ -6,6 +6,7 @@ import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
 import { createCustomerApiRequester } from "@/lib/api/customer-api";
 import { SESSION_INVALIDATED_REAUTH_PATH } from "@/lib/api/workspace-bootstrap";
+import { formatCount } from "@/lib/ui/presentation";
 import { DASHBOARD_EYEBROW } from "@/lib/ui/staff-shell";
 import { WorkspaceScopeClear } from "../_components/dashboard-shell";
 import { WorkspaceShell } from "../_components/workspace-shell";
@@ -42,7 +43,7 @@ export default async function SitesPage({ searchParams }: {
     if (result.failure === "forbidden") {
       const refused = await resolveRefusedWorkspace(requestedId, request, result);
       if (refused) {
-        return <WorkspaceRefusal organization={refused.organization} workspace={refused.workspace} page="sites" title="Sites are unavailable" />;
+        return <WorkspaceRefusal organization={refused.organization} workspace={refused.workspace} page="sites" title="Sites indisponibles" />;
       }
     }
     return <SitesUnavailable denied={result.failure === "forbidden"} />;
@@ -54,7 +55,7 @@ export default async function SitesPage({ searchParams }: {
   const defaultTimezone = items[0]?.timezone ?? "Africa/Casablanca";
   const addSiteAction = readOnly ? null : items.length >= siteLimit ? (
     <div className="flex items-center gap-2">
-      <Button className="h-11 px-4" disabled type="button">Add site</Button>
+      <Button className="h-11 px-4" disabled type="button">Ajouter un site</Button>
       <SiteLimitDialog />
     </div>
   ) : (
@@ -67,14 +68,14 @@ export default async function SitesPage({ searchParams }: {
         <section id="sites-region" tabIndex={-1} aria-labelledby="sites-heading" className="flex flex-col gap-5">
           <PageHeader
             actions={addSiteAction}
-            description={readOnly ? "This organization is read-only." : siteCount(items.length)}
+            description={readOnly ? "Cette salle est en lecture seule." : siteCount(items.length)}
             headingId="sites-heading"
             title="Sites"
           />
 
           <Card className="gap-0 overflow-hidden rounded-2xl p-0">
             {items.length === 0 ? (
-              <p className="p-5 text-sm text-muted-foreground">No sites yet.</p>
+              <p className="p-5 text-sm text-muted-foreground">Aucun site pour le moment.</p>
             ) : (
               <ul className="divide-y divide-border">
                 {items.map((site) => (
@@ -101,16 +102,16 @@ function SitesUnavailable({ denied = false }: { denied?: boolean }) {
       <WorkspaceScopeClear />
       <AppScreen
         eyebrow={DASHBOARD_EYEBROW}
-        title="Sites are unavailable"
-        lead={denied ? "Only the organization owner can manage its sites." : "Sites could not be loaded. Try again from your dashboard."}
+        title="Sites indisponibles"
+        lead={denied ? "Seul un propriétaire peut gérer les sites de la salle." : "Les sites n’ont pas pu être chargés. Réessayez depuis votre tableau de bord."}
         width="wide"
       >
-        <ActionLink emphasis="primary" href="/dashboard">Back to dashboard</ActionLink>
+        <ActionLink emphasis="primary" href="/dashboard">Retour au tableau de bord</ActionLink>
       </AppScreen>
     </>
   );
 }
 
 function siteCount(count: number) {
-  return `${count} ${count === 1 ? "site" : "sites"} in this organization`;
+  return `${formatCount(count, "site")} dans cette salle`;
 }

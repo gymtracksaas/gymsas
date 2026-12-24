@@ -94,7 +94,7 @@ test("dashboard view preserves role, lifecycle, count and platform Admin flag", 
   assert.equal(rendered.signedInEmail, "owner@example.com");
   assert.equal(rendered.organizationCount, 3);
   assert.equal(rendered.platformAdmin, true);
-  assert.equal(DASHBOARD_EYEBROW, "Gymtrack · Staff workspace");
+  assert.equal(DASHBOARD_EYEBROW, "Gymtrack · Espace de travail");
 });
 
 test("picker uses validated dashboard links and lifecycle-aware summaries", () => {
@@ -110,39 +110,39 @@ test("picker uses validated dashboard links and lifecycle-aware summaries", () =
     "/dashboard?organization=o1", "/dashboard?organization=o2",
     "/dashboard?organization=o3", "/dashboard?organization=o4",
   ]);
-  assert.equal(options[0].siteSummary, "Awaiting activation");
-  assert.match(options[1].siteSummary, /read-only/i);
-  assert.match(options[2].siteSummary, /read context/i);
-  assert.equal(options[3].siteSummary, "1 assigned site");
+  assert.equal(options[0].siteSummary, "En attente d’activation");
+  assert.match(options[1].siteSummary, /lecture seule/i);
+  assert.match(options[2].siteSummary, /^1 site en lecture seule$/);
+  assert.equal(options[3].siteSummary, "1 site attribué");
   assert.doesNotMatch(options.map((x) => x.siteSummary).join(" "), /site actif|site inactif/i);
 });
 
 test("picker text includes organization count and switch guidance", () => {
-  assert.match(organizationPickerCopy(1).lead, /1 organization\./);
-  assert.match(organizationPickerCopy(4).lead, /4 organizations\./);
-  assert.match(organizationPickerCopy(4).lead, /switch later/i);
+  assert.match(organizationPickerCopy(1).lead, /1 organisation\./);
+  assert.match(organizationPickerCopy(4).lead, /4 organisations\./);
+  assert.match(organizationPickerCopy(4).lead, /changer plus tard/i);
 });
 
 test("no access is a neutral access fact, never an outage", () => {
   const screen = noAccessState();
   assert.equal(screen.state.tone, "neutral");
-  assert.equal(screen.state.status, "No workspace");
-  assert.match(screen.lead, /not staff in any organization/i);
-  assert.match(screen.state.description, /access fact, not a service problem/i);
+  assert.equal(screen.state.status, "Aucun espace");
+  assert.match(screen.lead, /ne fait encore partie d’aucune équipe/i);
+  assert.match(screen.state.description, /ne fait partie de l’équipe d’aucune salle/i);
   assert.equal(screen.state.steps.length, 3);
 
   const copy = `${screen.state.title} ${screen.state.description}`.toLowerCase();
   for (const forbidden of [
-    "temporarily unavailable",
-    "could not reach",
-    "try again",
-    "unavailable",
+    "temporairement",
+    "ne répond pas",
+    "réessay",
+    "indisponible",
   ]) {
     assert.equal(copy.includes(forbidden), false, `no access must not say "${forbidden}"`);
   }
   // It disclaims being a service problem outright, so the two states can never be
   // read as the same thing.
-  assert.match(screen.state.description, /not a service problem/i);
+  assert.match(screen.state.description, /pas un problème de service/i);
 });
 
 test("no access offers the two real recovery paths, including sign-out", () => {
@@ -161,8 +161,8 @@ test("no sites is a different state from no access, and says so", () => {
 
   assert.notEqual(access.status, sites.status);
   assert.notEqual(access.title, sites.title);
-  assert.match(sites.title, /not assigned to a site/i);
-  assert.match(sites.description, /site scope, not about your account/i);
+  assert.match(sites.title, /aucun site ne vous est encore attribué/i);
+  assert.match(sites.description, /vos sites, pas votre compte/i);
   assert.equal(sites.actions[0].href, "/select-organization");
   assert.equal(sites.logout, "secondary");
 });

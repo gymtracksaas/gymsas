@@ -65,7 +65,7 @@ for (const role of roles) {
         `/dashboard?organization=${process.env[`E2E_${role}_ORGANIZATION_ID`]}`,
       );
       await expect(
-        page.getByRole("heading", { name: "Sign in", exact: true }),
+        page.getByRole("heading", { name: "Se connecter", exact: true }),
       ).toHaveCount(0);
     }
     if (role === "PROVISIONING_OWNER") {

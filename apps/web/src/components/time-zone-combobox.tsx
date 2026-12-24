@@ -13,10 +13,37 @@ import {
   toTimeZoneOption,
 } from "@/lib/time-zones";
 
-const DEFAULT_TIME_ZONE_HINT =
-  "Used for cash totals, due dates and membership expiry at this site.";
+const COPY = {
+  fr: {
+    label: "Fuseau horaire",
+    hint: "Utilisé pour les totaux de caisse, les échéances et la fin des abonnements de ce site.",
+    placeholder: "Rechercher par ville, région ou pays",
+    show: "Afficher les choix",
+    unavailable: "Les fuseaux horaires n’ont pas pu être chargés.",
+    retry: "Réessayer",
+    more: "Afficher plus de fuseaux horaires",
+    loading: "Recherche des fuseaux horaires…",
+    count: (count: number) => `${count} ${count < 2 ? "fuseau horaire" : "fuseaux horaires"}`,
+    empty: "Aucun fuseau horaire disponible.",
+    noMatch: (query: string) => `Aucun fuseau horaire ne correspond à « ${query} ».`,
+  },
+  en: {
+    label: "Time zone",
+    hint: "Used for cash totals, due dates and membership expiry at this site.",
+    placeholder: "Search by city, region, or country",
+    show: "Show options",
+    unavailable: "Time zones could not be loaded.",
+    retry: "Retry",
+    more: "Load more time zones",
+    loading: "Searching time zones…",
+    count: (count: number) => (count === 1 ? "1 time zone" : `${count} time zones`),
+    empty: "No time zones available.",
+    noMatch: (query: string) => `No time zone matches “${query}”.`,
+  },
+};
 
 export interface TimeZoneComboboxProps {
+  locale?: "fr" | "en";
   value?: string;
   defaultValue?: string;
   onValueChange?: (value: string) => void;
@@ -33,12 +60,13 @@ export interface TimeZoneComboboxProps {
 }
 
 export function TimeZoneCombobox({
+  locale = "fr",
   value,
   defaultValue,
   onValueChange,
   name = "timezone",
-  label = "Time zone",
-  hint = DEFAULT_TIME_ZONE_HINT,
+  label = COPY[locale].label,
+  hint = COPY[locale].hint,
   error,
   errorKey,
   disabled = false,
@@ -47,6 +75,7 @@ export function TimeZoneCombobox({
   id,
   inputRef,
 }: TimeZoneComboboxProps) {
+  const copy = COPY[locale];
   const isControlled = value !== undefined;
   const [uncontrolled, setUncontrolled] = useState(
     () => (defaultValue?.trim() ? defaultValue : DEFAULT_TIME_ZONE),
@@ -82,18 +111,14 @@ export function TimeZoneCombobox({
         id={id}
         inputRef={inputRef}
         label={label}
-        placeholder="Search by city, region, or country"
-        triggerLabel="Show options"
-        unavailable="Time zones could not be loaded."
-        retryLabel="Retry"
-        moreLabel="Load more time zones"
-        loadingLabel="Searching time zones…"
-        countLabel={(count) => (count === 1 ? "1 time zone" : `${count} time zones`)}
-        emptyLabel={(query) =>
-          query.trim()
-            ? `No time zone matches “${query.trim()}”.`
-            : "No time zones available."
-        }
+        placeholder={copy.placeholder}
+        triggerLabel={copy.show}
+        unavailable={copy.unavailable}
+        retryLabel={copy.retry}
+        moreLabel={copy.more}
+        loadingLabel={copy.loading}
+        countLabel={copy.count}
+        emptyLabel={(query) => (query.trim() ? copy.noMatch(query.trim()) : copy.empty)}
         hint={hint}
         error={error}
         errorKey={errorKey}

@@ -157,7 +157,7 @@ export function PasswordChangeForm({
             className="rounded-lg border border-border bg-card p-3 text-sm text-foreground"
             role="status"
           >
-            Password changed. Opening your workspace…
+            Mot de passe modifié. Ouverture de votre espace…
           </p>
         ) : state !== null ? (
           <p
@@ -165,28 +165,28 @@ export function PasswordChangeForm({
             className="rounded-lg border border-border bg-card p-3 text-sm text-foreground"
             role="status"
           >
-            {state.kind === "changed" ? "Password changed. Sign in with your new password." : null}
+            {state.kind === "changed" ? "Mot de passe modifié. Connectez-vous avec votre nouveau mot de passe." : null}
             {state.kind === "expired"
-              ? "This temporary credential expired. Ask a Platform Admin to issue a new one."
+              ? "Ce mot de passe temporaire a expiré. Demandez-en un nouveau à un administrateur de la plateforme."
               : null}
             {state.kind === "rejected"
-              ? "Check your current password and enter a matching new password of at least 8 characters."
+              ? "Vérifiez votre mot de passe actuel, puis saisissez deux fois le même nouveau mot de passe d’au moins 8 caractères."
               : null}
             {state.kind === "reconciliation_required"
-              ? "An earlier password update needs confirmation. Refresh the credential status to confirm that update without changing the password again. If it remains unconfirmed, contact a Platform Admin."
+              ? "Un changement de mot de passe précédent doit être confirmé. Actualisez l’état pour le confirmer sans changer de nouveau le mot de passe. S’il reste non confirmé, contactez un administrateur de la plateforme."
               : null}
             {state.kind === "blocked"
-              ? "This credential operation cannot continue. Refresh its status or contact a Platform Admin."
+              ? "Cette opération sur le mot de passe ne peut pas continuer. Actualisez son état ou contactez un administrateur de la plateforme."
               : null}
-            {state.kind === "sign_in" ? "Sign in again with your current credential to continue." : null}
+            {state.kind === "sign_in" ? "Reconnectez-vous avec votre mot de passe actuel pour continuer." : null}
             {state.kind !== "changed" && (state.code || state.status) ? (
               <span className="mt-2 block">
-                Reference: {state.code ?? "REQUEST_FAILED"}
+                Référence : {state.code ?? "REQUEST_FAILED"}
                 {state.status ? ` (HTTP ${state.status})` : ""}
               </span>
             ) : null}
             {state.kind === "unavailable"
-              ? "We could not confirm the password change. Refresh the credential status or contact a Platform Admin before submitting another password."
+              ? "Nous n’avons pas pu confirmer le changement de mot de passe. Actualisez l’état ou contactez un administrateur de la plateforme avant d’envoyer un autre mot de passe."
               : null}
           </p>
         ) : null}
@@ -195,14 +195,14 @@ export function PasswordChangeForm({
             className="inline-flex rounded-lg bg-primary px-4 py-2 font-semibold text-primary-foreground"
             href="/login"
           >
-            Go to sign in
+            Aller à la connexion
           </a>
         ) : state && state.kind !== "rejected" ? (
           <a
             className="inline-flex rounded-lg border border-border px-4 py-2 font-semibold text-foreground"
             href={state.kind === "sign_in" ? "/login" : "/start"}
           >
-            {state.kind === "sign_in" ? "Go to sign in" : "Refresh credential status"}
+            {state.kind === "sign_in" ? "Aller à la connexion" : "Actualiser l’état"}
           </a>
         ) : mode === "resume" ? (
           <Button
@@ -211,12 +211,12 @@ export function PasswordChangeForm({
             type="submit"
             variant="unstyled"
           >
-            {pending ? "Confirming password change…" : "Confirm existing password change"}
+            {pending ? "Confirmation du changement…" : "Confirmer le changement déjà demandé"}
           </Button>
         ) : (
           <>
             <label className="block space-y-2 text-sm font-medium text-foreground">
-              <span>Current temporary password</span>
+              <span>Mot de passe temporaire actuel</span>
               <input
                 autoComplete="current-password"
                 className="w-full rounded-lg border border-border bg-background px-3 py-2"
@@ -227,7 +227,7 @@ export function PasswordChangeForm({
               />
             </label>
             <label className="block space-y-2 text-sm font-medium text-foreground">
-              <span>New password</span>
+              <span>Nouveau mot de passe</span>
               <input
                 autoComplete="new-password"
                 className="w-full rounded-lg border border-border bg-background px-3 py-2"
@@ -240,7 +240,7 @@ export function PasswordChangeForm({
               />
             </label>
             <label className="block space-y-2 text-sm font-medium text-foreground">
-              <span>Confirm new password</span>
+              <span>Confirmer le nouveau mot de passe</span>
               <input
                 autoComplete="new-password"
                 className="w-full rounded-lg border border-border bg-background px-3 py-2"
@@ -258,7 +258,7 @@ export function PasswordChangeForm({
               type="submit"
               variant="unstyled"
             >
-              {pending ? "Changing password…" : "Change password"}
+              {pending ? "Modification du mot de passe…" : "Modifier le mot de passe"}
             </Button>
           </>
         )}

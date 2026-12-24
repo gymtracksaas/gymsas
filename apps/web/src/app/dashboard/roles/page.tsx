@@ -62,7 +62,7 @@ export default async function RolesPage({
     if (selection.failure === "forbidden") {
       const refused = await resolveRefusedWorkspace(params.organization, request, selection);
       if (refused) {
-        return <WorkspaceRefusal organization={refused.organization} workspace={refused.workspace} page="roles" title="Roles are unavailable" />;
+        return <WorkspaceRefusal organization={refused.organization} workspace={refused.workspace} page="roles" title="Rôles indisponibles" />;
       }
     }
     return <RolesFailure failure={selection.failure} />;
@@ -74,23 +74,23 @@ export default async function RolesPage({
     <WorkspaceShell
       organization={selection.organization}
       workspace={selection.result.workspace}
-      trail={[{ label: "Roles" }]}
+      trail={[{ label: "Rôles" }]}
     >
       <PageHeader
         actions={
           readOnly ? null : (
             <ActionLink emphasis="primary" href={roleCreateHref(selection.organizationId)} scroll={false}>
-              Create role
+              Créer un rôle
             </ActionLink>
           )
         }
         description={
           readOnly
-            ? "This organization is read-only, so roles cannot be created."
-            : "Custom roles you define for this gym. A role gives access only to what its permissions allow."
+            ? "Cette salle est en lecture seule : aucun rôle ne peut être créé."
+            : "Les rôles personnalisés de votre salle. Un rôle donne accès seulement à ce que ses autorisations permettent."
         }
         headingId="roles-heading"
-        title="Roles"
+        title="Rôles"
       />
 
       <RoleRows roles={selection.result} organizationId={selection.organizationId} offset={offset} />
@@ -111,8 +111,8 @@ function RoleRows({ roles, organizationId, offset }: { roles: { data: StaffRoleP
   return <>
     {roles.data.items.length === 0 ? (
       <EmptyState
-        description="Roles you create for this gym appear here. Nothing is assigned to a staff member by creating a role."
-        title="No custom roles yet"
+        description="Les rôles que vous créez pour cette salle apparaissent ici. Créer un rôle ne l’attribue à personne."
+        title="Aucun rôle personnalisé pour le moment"
       />
     ) : (
       <Card className="gap-0 overflow-hidden rounded-2xl p-0">
@@ -131,7 +131,7 @@ function RoleRows({ roles, organizationId, offset }: { roles: { data: StaffRoleP
                   href={roleDetailHref(role.id, organizationId)}
                   prefetch={false}
                 >
-                  View role
+                  Voir le rôle
                 </Link>
               </div>
               {role.permissions.length === 0 ? null : (
@@ -163,8 +163,8 @@ function RoleRows({ roles, organizationId, offset }: { roles: { data: StaffRoleP
       </Card>
     )}
 
-    <Pagination label="Role pages" previous={previous} next={next}>
-      Showing {offset + (roles.data.items.length ? 1 : 0)}–
+    <Pagination label="Pages des rôles" previous={previous} next={next}>
+      Résultats {offset + (roles.data.items.length ? 1 : 0)}–
         {offset + roles.data.items.length}
     </Pagination>
   </>;

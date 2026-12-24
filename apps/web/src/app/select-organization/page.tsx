@@ -24,7 +24,7 @@ import { organizationOptions, organizationPickerCopy } from "@/lib/ui/staff-shel
  */
 
 /** Certified outage headline; a service problem is never "no organizations". */
-const PICKER_SERVICE_PROBLEM_TITLE = "Organizations are temporarily unavailable";
+const PICKER_SERVICE_PROBLEM_TITLE = "Organisations temporairement indisponibles";
 
 export const dynamic = "force-dynamic";
 
@@ -85,7 +85,7 @@ export default async function SelectOrganizationPage() {
                 {option.siteSummary}
               </span>
               <span className="mt-auto flex items-center justify-between gap-3 pt-4">
-                <span className="text-sm font-semibold text-primary">Open {option.name}</span>
+                <span className="text-sm font-semibold text-primary">Ouvrir {option.name}</span>
                 <ChevronRight
                   aria-hidden="true"
                   className="size-4 shrink-0 text-primary/60 transition-transform group-hover:translate-x-0.5 group-hover:text-primary"
@@ -96,11 +96,11 @@ export default async function SelectOrganizationPage() {
         ))}
       </ul>
       <SectionNote>
-        Organization switching stays available from any organization&apos;s header.
+        Vous pouvez changer d’organisation à tout moment depuis l’en-tête.
       </SectionNote>
       <div className="mt-6">
         <ActionLink emphasis="secondary" href="/">
-          Back to home
+          Retour à l’accueil
         </ActionLink>
       </div>
     </AppScreen>

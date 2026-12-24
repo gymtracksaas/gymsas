@@ -14,7 +14,7 @@ shadcn/ui copies component source into this repository; we own that source.
 
 ## First Owner for a manually created organization
 
-The Platform Admin organization detail offers **Créer un compte propriétaire** while the organization is in setup and has no active Owner. The panel shows provisioning and credential delivery status and offers recovery for a pending operation. An existing email returns a conflict. The new Owner completes the temporary-password flow before setting up the first site.
+The Platform Admin organization detail offers **Create Owner account** while the organization is in setup and has no active Owner. The panel shows provisioning and credential delivery status and offers recovery for a pending operation. An existing email returns a conflict. The new Owner completes the temporary-password flow before setting up the first site.
 
 ## Where things belong
 
@@ -111,15 +111,15 @@ The Platform Admin organization detail offers **Créer un compte propriétaire**
 
 ## Visual and interaction rules
 
-- The login form announces “Signing in…” while submitting credentials and
-  “Opening workspace…” during navigation. After the first-time password change
+- The login form announces “Connexion…” while submitting credentials and
+  “Ouverture de votre espace…” during navigation. After the first-time password change
   on `/start`, the browser clears the form and deadline copy, announces
-  “Password changed. Opening your workspace…” while signing in with the new
+  “Mot de passe modifié. Ouverture de votre espace…” while signing in with the new
   password against the API’s `sessionValidAfter` cutoff (retrying at most once
   when the first token falls in the cutoff second), and enters first-site setup
   or the Dashboard via the same post-sign-in handoff; if automatic sign-in
-  fails or the cutoff is absent, it announces “Password changed. Sign in with
-  your new password.” with a link to `/login`. On password sign-in, the dashboard
+  fails or the cutoff is absent, it announces “Mot de passe modifié. Connectez-vous
+  avec votre nouveau mot de passe.” with a link to `/login`. On password sign-in, the dashboard
   shows a loading shell while the browser checks for a pending staff invitation.
   On the normal streamed single-organization path, the login or bare dashboard
   overview supplies the workspace and permitted sections, or a route, without a
@@ -219,19 +219,19 @@ The Platform Admin organization detail offers **Créer un compte propriétaire**
   collection day and never on late-payment receipts), and
   **Paiement dû le** (day a period should have been paid). Dashboard deadline
   cards use the payment statuses of Échéances (`paymentLabels`).
-- Staff shows the team first, then Payment PIN. The Owner is left out of the list. Each row is one link to the staff page with the name, role, first two site names (then "+N") and state. The email appears only when the name is missing or shared by two people on the page. A read-only gym shows the list without **Add staff** and without the Payment PIN change.
-- **Add staff**, in the header and in the empty list, opens the creation form in the shared dialog. Role options are read when the dialog opens. The dialog cannot be closed while an account is being created. A refused field keeps every value and takes the focus.
+- **Équipe** shows the team first, then **Code de caisse**. The Owner is left out of the list. Each row is one link to the staff page with the name, role, first two site names (then "+N") and state. The email appears only when the name is missing or shared by two people on the page. A read-only gym shows the list without **Ajouter une personne** and without the cash code change.
+- **Ajouter une personne**, in the header and in the empty list, opens the creation form in the shared dialog. Role options are read when the dialog opens. The dialog cannot be closed while an account is being created. A refused field keeps every value and takes the focus.
 - The Staff creation form lists the Caissier preset even when there are no custom roles. Review its cashier permissions and choose at least one site before creating the account. The form identifies unavailable permissions and same-name role conflicts.
 - Staff details shows organization-wide site access for the protected Owner.
-  For other staff accounts, it shows their assigned site names or No site access.
+  For other staff accounts, it shows their assigned site names or **Aucun accès à un site**.
   It shows the deactivation date only for a deactivated person.
-- Staff and role pages never show an identifier, a permission key, a catalogue version or an unformatted date. A key without a catalogue label reads "This permission is no longer available". The role page says nothing about who has the role, because it does not read assignments. The role edit preview links to each affected staff member in a new tab and names their sites.
-- After a confirmed staff creation, a success dialog titled "Staff account created" shows the person's name, email, role and sites, with the next step "They must sign in with the temporary password and change it within 72 hours." It never shows a password. The form dialog closes first. Closing the success dialog returns focus to **Add staff**; Create another account opens an empty form with focus on Name. A refused or uncertain creation keeps the form dialog open, keeps the entered name, email, role and sites, and shows its message with an error or warning style and icon. The role and site choices are restored after React resets the form, because they are controlled fields.
+- Staff and role pages never show an identifier, a permission key, a catalogue version or an unformatted date. The web application gives each permission key its French name and one-sentence explanation in `roles/permission-words.ts`; `permission-words.test.mjs` fails when the API catalogue has a key without them, and the screen then shows the API label. A key that left the catalogue reads "Cette autorisation n’est plus disponible". The role page says nothing about who has the role, because it does not read assignments. The role edit preview links to each affected staff member in a new tab and names their sites.
+- After a confirmed staff creation, a success dialog titled **Compte créé** shows the person's name, email, role and sites, with the next step "Cette personne doit se connecter avec le mot de passe temporaire et le changer dans les 72 heures." It never shows a password. The form dialog closes first. Closing the success dialog returns focus to **Ajouter une personne**; **Créer un autre compte** opens an empty form with focus on **Nom**. A refused or uncertain creation keeps the form dialog open, keeps the entered name, email, role and sites, and shows its message with an error or warning style and icon. The role and site choices are restored after React resets the form, because they are controlled fields.
 - **Destinataires** offers **Toute l’équipe**, **Sites**, **Rôles** and **Personnes** as stacked choices. Changing the choice keeps the title, the message and each selection. **Personnes** searches active staff by name, shows the email beside the name and keeps the chosen people in a removable list. The form and the review say how many people receive the announcement besides the Owner; the first change in the form starts this count, never the opening of the page. Zero is a warning, except for **Personnes**, which needs one active person, and **Publier** waits until the number is known. The history names the audience and folds a list longer than 10.
 - The bell number and its accessible name count unread announcements. Each item says **Non lue** or **Lue** in words, with a dot and a light background for unread; an announcement without tracking shows neither. A short sentence in the bell and the banner tells staff that the Owner sees the readings; Owners do not see it. In the history, each tracked announcement shows "2 / 4 lues" and **Voir les lectures** opens the list below it, inside its own scroll: **Non lue** first, then **Lue** with date and time in Morocco. The names load only on that click. Other texts are "Lectures non suivies" and "Aucun destinataire".
 - **Vérifier avant de publier** opens the announcement review; only **Publier** in that dialog publishes. A confirmed result shows "Annonce publiée : <title>" or "Annonce retirée : <title>" above the form and moves the focus to it. The next entry in the form or the next confirmation removes it. An unconfirmed result stays in the dialog, never shows this message, and a retry of the same text publishes once. A refused request says that nothing changed. Cancelling returns the focus to the button that opened the dialog.
-- Preview exact change opens a dialog "Change access for <name>?" with the role before and after, sites removed, sites added, then Can no longer (danger tokens, icon) before Can now (success tokens, icon). Permission keys are shown with the role editor's catalog labels. The proposal ID and expiry time are not shown. Removing the last site adds "<name> will not see any site until you assign one." An unchanged selection shows "Nothing to change." without a confirm button. Cancel, Close or Escape keeps the selection and returns focus to Preview exact change. Confirming sends only the reviewed proposal once; success changes the dialog to "Access updated" and leaves a success message on the page. A conflict or expired review closes the dialog and asks for a new preview; an unknown result stays in the dialog without a confirm button and blocks another preview until reload. Deactivation keeps its warning and confirmation steps; its result uses the same success or error style.
-- Create role displays catalog task names, availability and prerequisites together.
+- **Voir la modification exacte** opens a dialog "Modifier l’accès de <name> ?" with the role before and after, sites removed, sites added, then **Ne pourra plus** (danger tokens, icon) before **Pourra maintenant** (success tokens, icon). Permission keys are shown with the role editor's catalog labels. The proposal ID and expiry time are not shown. Removing the last site adds "<name> ne verra aucun site tant que vous n’en attribuez pas." An unchanged selection shows "Rien à modifier." without a confirm button. **Annuler**, **Fermer** or Escape keeps the selection and returns focus to **Voir la modification exacte**. Confirming sends only the reviewed proposal once; success changes the dialog to "Accès mis à jour" and leaves a success message on the page. A conflict or expired review closes the dialog and asks for a new preview; an unknown result stays in the dialog without a confirm button and blocks another preview until reload. Deactivation keeps its warning and confirmation steps; its result uses the same success or error style.
+- **Créer un rôle** displays catalog task names, availability and prerequisites together.
   Requirements are explained beside the checkbox and never selected automatically.
 - Preserve component accessibility props, ARIA relationships, keyboard handling,
   focus visibility and dialog focus restoration. Give icon-only buttons an

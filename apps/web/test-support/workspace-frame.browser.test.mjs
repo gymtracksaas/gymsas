@@ -58,7 +58,7 @@ test("Log out submits one POST from the account menu and from a page without ver
   }
 });
 
-test("Switch organization and the page path ask before unsaved entries are lost", async () => {
+test("Changer d’organisation and the page path ask before unsaved entries are lost", async () => {
   const screen = await open();
   const { page } = screen;
   try {

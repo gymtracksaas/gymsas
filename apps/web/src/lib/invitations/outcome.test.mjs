@@ -122,11 +122,11 @@ test("rendered invitation detail uses only backend-returned fields", () => {
 
 test("the invited address is omitted entirely when the backend did not return one", () => {
   const lines = invitationSummaryLines({ ...RESOLVED.invitation, targetEmail: null });
-  assert.equal(lines.some((line) => line.startsWith("Invited address")), false);
+  assert.equal(lines.some((line) => line.startsWith("Adresse invitée")), false);
   assert.equal(lines.some((line) => line.includes("null")), false);
 });
 
-test("an unparsable expiry renders as 'not reported' rather than a fabricated date", () => {
+test("an unparsable expiry renders as 'non communiquée' rather than a fabricated date", () => {
   const lines = invitationSummaryLines({ ...RESOLVED.invitation, expiresAt: "whenever" });
-  assert.equal(lines.some((line) => line.includes("not reported")), true);
+  assert.equal(lines.some((line) => line.includes("non communiquée")), true);
 });

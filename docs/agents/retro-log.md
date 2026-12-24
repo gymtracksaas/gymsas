@@ -12,11 +12,17 @@ Rolling ledger of recent non-trivial Gymtrack tasks used by the [workflow skill]
 
 ## Entries (newest first)
 
+### 2026-12-24 — Issue #649 (sign-in, access, Équipe, Rôles and Sites in French)
+- **Lane & model(s):** Standard — Claude Opus, solo.
+- **Friction / mistake observed:** Finding English words in the journeys was not enough. One journey still waited for "No active members match", which #648 had already translated, and the optional Grafana browser check still looked for the English sign-in form.
+- **Root cause:** Journeys and monitoring scripts repeat the words of the screens, and neither runs on a pull request.
+- **Guardrail proposal:** Propose a check on every pull request that each fixed text used as a journey selector exists in the web source. Used by hand here, it found both leftovers of the browser journeys. Waiting for owner approval.
+
 ### 2026-12-24 — Issue #648 (daily screens in French)
 - **Lane & model(s):** Standard — Claude Opus, solo.
 - **Friction / mistake observed:** Browser journeys find elements by their English name, and they do not run on a pull request. A bulk replacement also translated names typed by test gyms and texts of screens that stay English.
 - **Root cause:** Screen words are repeated in many tests, and Playwright matches a name as a part of a longer one: "Nom" also finds "Prénom".
-- **Guardrail proposal:** None (one-off). `screen-language.test.mjs` now refuses English in the translated folders on every pull request. #649 removes its list of screens that are still English.
+- **Guardrail proposal:** None (one-off). `screen-language.test.mjs` now refuses English in the translated folders on every pull request.
 
 ### 2026-12-24 — Issue #645 (who has read an announcement)
 - **Lane & model(s):** Delusional Perf — Claude Opus, solo.
@@ -130,10 +136,3 @@ Rolling ledger of recent non-trivial Gymtrack tasks used by the [workflow skill]
 - **Second finding:** CI selected 5 of 25 migration runner tests by name, so 20 failure tests never ran while the job stayed green. The filter is gone, and a test rejects a new one. Read the skipped counts before trusting a green job.
 - **Third finding:** The first pipeline needed 17 secrets, a private repository and a test gym before one release had ever run. The owner cut it to 6 steps and 7 secrets. Ship the shortest safe path first and add protection when real customer data needs it.
 - **Fourth finding:** After v1.8.0 the guides still described two release procedures with opposite tag timing, and one said production automation was off. The rollout runbook now has one entry point. When a procedure changes, search every guide for the old one in the same pull request. A review then found recovery states that the new text missed. Check a recovery guide against the order of operations in the script, including a stop between two of them.
-
-### 2026-12-23 — Issue #641, PR #686 (Caisse date shortcuts)
-- **Lane & source:** Standard, solo implementation from `develop` `af62d630`, implementation commit `754e50ae`.
-- **Observed friction:** The Windows smart runner rejected its absolute test-reporter path; the disposable browser journey lacked PostgreSQL 17 and a running Docker engine.
-- **Root cause:** Local toolchain and host prerequisites, independent of the Caisse code.
-- **Resolution:** Ran 2 date tests and 49 Caisse data tests directly with Node 24.24.0, plus focused lint and type checks; kept browser proof explicitly pending in the draft PR.
-- **Guardrail proposal:** None (one-off).

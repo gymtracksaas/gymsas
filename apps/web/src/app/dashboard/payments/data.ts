@@ -287,14 +287,14 @@ function narrowCollectorSearchInput(input: unknown): { organizationId: string; q
 
 function staffFailureMessage(failure: CustomerFailure): string {
   switch (failure) {
-    case "unauthenticated": return "Your session has ended. Sign in again.";
-    case "forbidden": return "Only the gym Owner can manage staff.";
-    case "validation": return "Check the staff details and try again.";
-    case "not-found": return "This staff member is unavailable in the selected organization.";
-    case "organization-inactive": return "This organization is read-only while it is inactive.";
-    case "conflict": return "This change conflicts with the current staff record.";
-    case "uncertain-mutation": return "We could not confirm whether the staff change was saved. Reload before trying again.";
-    case "contract-error": return "The service returned an unexpected staff response.";
-    case "unavailable": return "Staff administration is temporarily unavailable. Try again shortly.";
+    case "unauthenticated": return "Votre session est terminée. Reconnectez-vous.";
+    case "forbidden": return "Seul un propriétaire peut gérer l’équipe.";
+    case "validation": return "Vérifiez les informations de la personne et réessayez.";
+    case "not-found": return "Cette personne n’est pas disponible dans la salle choisie.";
+    case "organization-inactive": return "Cette salle est en lecture seule tant qu’elle n’est pas active.";
+    case "conflict": return "Cette modification ne correspond plus à la fiche actuelle de la personne.";
+    case "uncertain-mutation": return "Nous n’avons pas pu confirmer l’enregistrement de la modification. Rechargez la page avant de réessayer.";
+    case "contract-error": return "Le service a renvoyé une réponse inattendue pour l’équipe.";
+    case "unavailable": return "La gestion de l’équipe est temporairement indisponible. Réessayez dans un instant.";
   }
 }

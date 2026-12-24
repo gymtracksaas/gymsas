@@ -1,5 +1,6 @@
 import type { CustomerFailure, ResponseValidator } from "@/lib/api/customer-api";
 import type { MeContextOrganization } from "@/lib/api/me-context";
+import { permissionInFrench } from "./permission-words.ts";
 
 /**
  * Owner role-directory contracts (GYM-82).
@@ -96,6 +97,7 @@ export interface StaffRolePermission {
    * A truthful limit of the operation, or null when it has none.
    */
   limitation: string | null;
+  explanation: string | null;
 }
 
 export interface StaffRolePermissionCatalog {
@@ -242,14 +244,17 @@ export const validateStaffRolePermissionCatalog: ResponseValidator<StaffRolePerm
     }
     items.push({
       key: item.key,
-      label: item.label,
-      group: item.group,
+      ...permissionInFrench({
+        key: item.key,
+        label: item.label,
+        group: item.group,
+        limitation: item.limitation as string | null,
+      }),
       boundary: item.boundary,
       grantable: item.grantable,
       implemented: item.implemented,
       activated: item.activated,
       requires: [...(item.requires as string[])],
-      limitation: item.limitation as string | null,
     });
   }
   if (record.cashierPreset === undefined) return { catalogVersion: record.catalogVersion, items };
@@ -356,21 +361,21 @@ export function permissionAvailabilityLabel(
 ): string {
   switch (availability) {
     case "owner-only":
-      return "Owner only — cannot be assigned to a custom role.";
+      return "Réservée au propriétaire — ne peut pas être donnée à un rôle personnalisé.";
     case "unavailable":
-      return "Not available yet. It cannot be given to a role.";
+      return "Pas encore disponible. Elle ne peut pas être donnée à un rôle.";
     case "not-activated":
-      return "Not available yet. It gives no access for now.";
+      return "Pas encore disponible. Elle ne donne aucun accès pour le moment.";
     case "active":
-      return "Available";
+      return "Disponible";
   }
 }
 
-export const UNKNOWN_PERMISSION_LABEL = "This permission is no longer available";
+export const UNKNOWN_PERMISSION_LABEL = "Cette autorisation n’est plus disponible";
 
 export function permissionCountLabel(count: number): string {
-  if (count === 0) return "This role gives no access.";
-  return count === 1 ? "1 permission" : `${count} permissions`;
+  if (count === 0) return "Ce rôle ne donne aucun accès.";
+  return count === 1 ? "1 autorisation" : `${count} autorisations`;
 }
 
 /**
@@ -388,9 +393,9 @@ export function permissionRequirementLabel(
 ): string | null {
   if (permission.requires.length === 0) return null;
   const requirements = permission.requires.map(
-    (key) => labels.get(key) ?? "another permission that isn’t listed",
+    (key) => labels.get(key) ?? "une autre autorisation absente de la liste",
   );
-  return `Requires ${[...new Set(requirements)].join(", ")}`;
+  return `Nécessite : ${[...new Set(requirements)].join(", ")}`;
 }
 
 /** Group the catalogue for rendering, preserving the server's group order. */
@@ -438,40 +443,40 @@ export function roleForbiddenMessage(
   dispatched: boolean,
 ): string {
   if (dispatched) {
-    return "Your access to role management changed since this page was loaded. Reload the page and try again.";
+    return "Votre accès à la gestion des rôles a changé depuis le chargement de cette page. Rechargez la page et réessayez.";
   }
   if (
     organization !== undefined &&
     organization.role === "owner" &&
     organization.status !== "active"
   ) {
-    return "This organization is read-only while it is inactive, so roles cannot change.";
+    return "Cette salle est en lecture seule tant qu’elle n’est pas active : les rôles ne peuvent pas changer.";
   }
-  return "Only the gym Owner can manage roles.";
+  return "Seul un propriétaire peut gérer les rôles.";
 }
 
 export function roleFailureMessage(failure: CustomerFailure): string {
   switch (failure) {
     case "unauthenticated":
-      return "Your session has ended. Sign in again.";
+      return "Votre session est terminée. Reconnectez-vous.";
     case "forbidden":
       return roleForbiddenMessage(undefined, false);
     case "validation":
-      return "Check the role name and permissions and try again.";
+      return "Vérifiez le nom et les autorisations du rôle, puis réessayez.";
     case "not-found":
-      return "This role is unavailable in the selected organization.";
+      return "Ce rôle n’est pas disponible dans la salle choisie.";
     case "organization-inactive":
-      return "This organization is read-only while it is inactive, so roles cannot change.";
+      return "Cette salle est en lecture seule tant qu’elle n’est pas active : les rôles ne peuvent pas changer.";
     case "conflict":
-      return "A role with this name already exists in this gym.";
+      return "Un rôle porte déjà ce nom dans cette salle.";
     case "uncertain-mutation":
       // The write may or may not have reached the API. A reload does not
       // prove it failed, so the Owner is sent to the role directory instead.
-      return "We could not confirm whether the role was saved. Check the role directory before starting again: the role may already exist.";
+      return "Nous n’avons pas pu confirmer l’enregistrement du rôle. Vérifiez la liste des rôles avant de recommencer : le rôle existe peut-être déjà.";
     case "contract-error":
-      return "The service returned an unexpected role response.";
+      return "Le service a renvoyé une réponse inattendue pour les rôles.";
     case "unavailable":
-      return "Role management is temporarily unavailable. Try again shortly.";
+      return "La gestion des rôles est temporairement indisponible. Réessayez dans un instant.";
   }
 }
 

@@ -39,10 +39,10 @@ export function TelemetryScreen({ context, sessionRevision }: { context: string;
 
   if (!screen || !telemetryConfig().analytics) return null;
   return (
-    <aside aria-label="Optional analytics" className="flex flex-wrap items-center gap-3 border-b border-border bg-background px-4 py-2 text-sm text-foreground">
-      <p className="flex-1">Optional analytics sends screen names and setup outcomes to PostHog EU. No recordings or form values. You can change this choice here.</p>
-      <Button size="compact" variant="outline" aria-pressed={permission === "granted"} onClick={() => setAnalyticsPermission(true)}>Allow analytics</Button>
-      <Button size="compact" variant="outline" aria-pressed={permission !== "granted"} onClick={() => setAnalyticsPermission(false)}>Disable analytics</Button>
+    <aside aria-label="Statistiques facultatives" className="flex flex-wrap items-center gap-3 border-b border-border bg-background px-4 py-2 text-sm text-foreground">
+      <p className="flex-1">Les statistiques facultatives envoient les noms des écrans et les résultats de la configuration à PostHog EU. Aucun enregistrement d’écran, aucune valeur saisie. Vous pouvez changer ce choix ici.</p>
+      <Button size="compact" variant="outline" aria-pressed={permission === "granted"} onClick={() => setAnalyticsPermission(true)}>Autoriser les statistiques</Button>
+      <Button size="compact" variant="outline" aria-pressed={permission !== "granted"} onClick={() => setAnalyticsPermission(false)}>Désactiver les statistiques</Button>
     </aside>
   );
 }

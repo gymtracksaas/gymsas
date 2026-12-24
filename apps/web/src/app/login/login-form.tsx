@@ -26,7 +26,7 @@ export default function LoginForm() {
   const [error, setError] = useState<string | null>(null);
   const [stage, setStage] = useState<"idle" | "signing-in" | "opening-workspace">("idle");
   const pending = stage !== "idle";
-  const label = stage === "opening-workspace" ? "Opening workspace…" : submitLabel("login", pending);
+  const label = stage === "opening-workspace" ? "Ouverture de votre espace…" : submitLabel("login", pending);
 
   async function handleSubmit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -56,7 +56,7 @@ export default function LoginForm() {
   return (
     <form className="space-y-5" onSubmit={handleSubmit}>
       {error ? (
-        <StatusMessage id="login-error" label="Sign-in failed" tone="critical">
+        <StatusMessage id="login-error" label="Échec de la connexion" tone="critical">
           {error}
         </StatusMessage>
       ) : null}
@@ -97,7 +97,7 @@ export default function LoginForm() {
         onClick={() => rememberRecoveryEmail(values.email ?? "")}
         prefetch={false}
       >
-        Forgot password?
+        Mot de passe oublié ?
       </Link>
     </form>
   );
