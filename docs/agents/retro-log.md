@@ -17,6 +17,7 @@ Rolling ledger of recent non-trivial Gymtrack tasks used by the [workflow skill]
 - **Friction / mistake observed:** Finding English words in the journeys was not enough. One journey still waited for "No active members match", which #648 had already translated, and the optional Grafana browser check still looked for the English sign-in form.
 - **Root cause:** Journeys and monitoring scripts repeat the words of the screens, and neither runs on a pull request.
 - **Guardrail proposal:** Propose a check on every pull request that each fixed text used as a journey selector exists in the web source. Used by hand here, it found both leftovers of the browser journeys. Waiting for owner approval.
+- **Second finding:** The Caisse collector search compares the typed text with the word "Owner" inside an API query, so an owner without a name could not be found by the new word on the screen. The release gate found it. Before translating a label, search the API for the same word.
 
 ### 2026-12-24 — Issue #648 (daily screens in French)
 - **Lane & model(s):** Standard — Claude Opus, solo.
