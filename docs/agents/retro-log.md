@@ -12,6 +12,13 @@ Rolling ledger of recent non-trivial Gymtrack tasks used by the [workflow skill]
 
 ## Entries (newest first)
 
+### 2026-12-24 — Issue #643 (announcements for roles and people)
+- **Lane & model(s):** Standard — Claude Opus, solo.
+- **Friction / mistake observed:** The feed, the count and the workspace summary each had their own copy of the "who receives it" SQL. A third and fourth audience kind would have made six copies, plus the recipient count.
+- **Second friction:** The migration committed on DEV, then the catalog check refused it. An earlier column was dropped from `app.announcements` on DEV, so the new column has raw number 14 there and 13 everywhere else.
+- **Root cause:** The site rule was small enough to repeat, so no shared rule existed. The catalog check compared PostgreSQL's raw column number, which a dropped column never gives back.
+- **Guardrail:** `receivesAnnouncement` owns the rule, and the integration test compares the feed, the count, the summary and a direct database read for every reader. The catalog check now compares column order, and `workflow.test.mjs` still refuses missing, extra and reordered columns.
+
 ### 2026-12-23 — Issue #637 (the team first on Staff)
 - **Lane & model(s):** Standard — Claude Opus, solo.
 - **Friction / mistake observed:** The first design put one **Add staff** dialog in the header and one in the empty list. The first creation fills the list, so the dialog of the empty list would disappear before it could confirm the result.
@@ -125,8 +132,3 @@ Rolling ledger of recent non-trivial Gymtrack tasks used by the [workflow skill]
 - **Friction / mistake observed:** Draft PR #674 was pushed without local execution and failed `app-validation` on `tsc --noEmit` (`Property 'cache-control' does not exist` in `password-recovery.integration.test.ts`) plus an `unbound-method` lint warning on `vi.mocked(service.deliver)`.
 - **Root cause:** Spreading untyped supertest `response.headers` alongside `date: undefined` narrowed the inferred object literal type to `{ date: undefined }` under strict TypeScript.
 - **Guardrail status:** Fixed in `password-recovery.integration.test.ts` with explicit `Record<string, string | undefined>` typing and stored `vi.spyOn` handles; verified locally with `pnpm run check`, isolated PostgreSQL 17 integration suite, and Playwright across desktop/mobile and light/dark themes.
-### 2026-12-23 — Issue #617 (Open workspace automatically after first-time password change)
-- **Lane & model(s):** Standard — Grok Bot.
-- **Observed friction:** Initial `read` with a 1000-line limit truncated two >1000-line API integration tests during bulk edits, caught immediately by `oxlint`; structural tests (`staff-surfaces.test.mjs` and `gym-31-architecture.test.mjs`) also pinned raw `login-form.tsx` post-sign-in expressions before extraction to `post-sign-in.ts`.
-- **Root cause:** Large integration test files exceeded single-window read limits; existing source-scan tests asserted inline implementation rather than the shared post-sign-in helper.
-- **Guardrail proposal:** None (one-off).

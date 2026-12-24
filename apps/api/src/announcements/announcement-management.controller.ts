@@ -13,23 +13,32 @@ import { deferredInput, readCustomerScope, withCustomerWrite, type CustomerScope
 import { bodyRecord } from '../customer-domain/validation/body.js';
 import { pagination, queryRecord, rawCustomerQuery } from '../customer-domain/validation/query.js';
 import { trimmedText, uuid } from '../customer-domain/validation/scalars.js';
-import { DatabaseService } from '../database/database.service.js';
+import { DatabaseService, type DatabaseTransaction } from '../database/database.service.js';
 import { announcements } from '../database/schema/announcements.schema.js';
-import { sites, staffMemberships } from '../database/schema/index.js';
+import { staffMemberships } from '../database/schema/index.js';
+import { bindStaffAdminScope } from '../staff/staff-scope.js';
+import {
+  audienceFields,
+  audienceTargetNames,
+  insertAudienceTargets,
+  measureAudience,
+  publicationAudience,
+  recipientsAudience,
+} from './announcement-audience.js';
 
 function requireOwner(scope: CustomerScope) {
   if (scope.role !== 'owner') throw new CustomerDomainError('FORBIDDEN', 'permission_denied');
   if (scope.organizationStatus !== 'active') throw new CustomerDomainError('ORGANIZATION_NOT_ACTIVE');
 }
 
-const audience = {
-  expiresAt: announcements.expiresAt,
-  siteIds: sql<string[] | null>`CASE WHEN ${announcements.targeted} THEN to_jsonb(ARRAY(
-    SELECT s.site_id FROM app.announcement_sites s
-    WHERE s.organization_id = ${announcements.organizationId} AND s.announcement_id = ${announcements.id}
-    ORDER BY s.site_id
-  )) END`,
-};
+async function audiencePeople(tx: DatabaseTransaction, scope: CustomerScope, ids: string[]) {
+  if (!ids.length) return [];
+  await bindStaffAdminScope(tx, scope);
+  return tx.select({ id: staffMemberships.id, name: staffMemberships.displayName, email: staffMemberships.contactEmail })
+    .from(staffMemberships)
+    .where(and(eq(staffMemberships.organizationId, scope.organizationId), inArray(staffMemberships.id, [...new Set(ids)])))
+    .orderBy(staffMemberships.displayName, staffMemberships.id);
+}
 
 function expiration(value: unknown) {
   if (value === undefined || value === null) return null;
@@ -39,17 +48,13 @@ function expiration(value: unknown) {
 }
 
 function publication(raw: unknown, key: unknown) {
-  const input = bodyRecord(raw, ['title', 'body', 'siteIds', 'expiresAt', 'priority']);
+  const input = bodyRecord(raw, ['title', 'body', 'siteIds', 'audience', 'expiresAt', 'priority']);
   const title = trimmedText(input.title, 150);
   const body = trimmedText(input.body, 4000);
   if (title.includes('\0') || body.includes('\0')) invalidRequest();
   const priority = input.priority === undefined ? 'normal' : input.priority;
   if (priority !== 'normal' && priority !== 'important') invalidRequest();
-  const ids = input.siteIds;
-  if (ids != null && (!Array.isArray(ids) || !ids.length || ids.length > 100)) invalidRequest();
-  const siteIds = ids == null ? null : ids.map(uuid).sort();
-  if (siteIds && new Set(siteIds).size !== siteIds.length) invalidRequest();
-  return { title, body, priority, siteIds, expiresAt: expiration(input.expiresAt), publicationKey: uuid(key) };
+  return { title, body, priority, audience: publicationAudience(input), expiresAt: expiration(input.expiresAt), publicationKey: uuid(key) };
 }
 
 @CustomerDomainHttp()
@@ -74,14 +79,36 @@ export class AnnouncementManagementController {
         requireOwner(scope);
         const { offset, limit } = pagination(queryRecord(rawCustomerQuery(request.originalUrl), ['limit', 'offset']));
         const { id, title, body, publishedAt, withdrawnAt } = announcements;
-        const rows = await db.select({ id, title, body, publishedAt, withdrawnAt, priority: announcements.priority, ...audience,
+        const rows = await db.select({ id, title, body, publishedAt, withdrawnAt, priority: announcements.priority,
+          expiresAt: announcements.expiresAt, ...audienceFields, targets: audienceTargetNames,
           expired: sql<boolean>`coalesce(${announcements.expiresAt} <= now(), false)`,
         }).from(announcements)
           .where(eq(announcements.organizationId, scope.organizationId))
           .orderBy(desc(publishedAt), desc(id)).limit(limit + 1).offset(offset);
-        return { items: rows.slice(0, limit).map(row => ({
-          ...row, expiresAt: row.expiresAt?.toISOString() ?? null, publishedAt: row.publishedAt.toISOString(), withdrawnAt: row.withdrawnAt?.toISOString() ?? null,
+        const page = rows.slice(0, limit);
+        const people = await audiencePeople(db, scope, page.flatMap(row => row.audienceKind === 'people' ? row.targetIds : []));
+        return { items: page.map(({ audienceKind, targetIds, targets, ...row }) => ({
+          ...row, siteIds: audienceKind === 'sites' ? targetIds : null,
+          audience: { kind: audienceKind, targets: audienceKind === 'people' ? people.filter(person => targetIds.includes(person.id)) : targets },
+          expiresAt: row.expiresAt?.toISOString() ?? null, publishedAt: row.publishedAt.toISOString(), withdrawnAt: row.withdrawnAt?.toISOString() ?? null,
         })), limit, offset, hasMore: rows.length > limit };
+      }), budget));
+  }
+
+  @CredentialGateExempt()
+  @Get('recipients')
+  recipients(
+    @CurrentUser() user: AuthenticatedUser,
+    @Headers('x-organization-id') organizationHeader: unknown,
+    @Req() request: Request,
+    @Res({ passthrough: true }) response: Response,
+  ) {
+    return boundedRead(response, (budget) => this.gate.withAllowedIdentityRead(user, tx =>
+      readCustomerScope(tx, user, { organizationHeader, resource: 'announcements' }, async (db, scope) => {
+        requireOwner(scope);
+        const audience = recipientsAudience(rawCustomerQuery(request.originalUrl));
+        await bindStaffAdminScope(db, scope);
+        return measureAudience(db, scope.organizationId, audience);
       }), budget));
   }
 
@@ -99,36 +126,35 @@ export class AnnouncementManagementController {
         isNull(staffMemberships.revokedAt),
       )))[0]?.id;
       if (!actorId) throw new CustomerDomainError('FORBIDDEN');
-      const [previous] = await tx.select({ id: announcements.id, createdBy: announcements.createdBy, title: announcements.title, body: announcements.body, priority: announcements.priority, ...audience }).from(announcements).where(and(
+      const [previous] = await tx.select({ id: announcements.id, createdBy: announcements.createdBy, title: announcements.title, body: announcements.body, priority: announcements.priority, expiresAt: announcements.expiresAt, ...audienceFields }).from(announcements).where(and(
         eq(announcements.organizationId, organizationId), eq(announcements.publicationKey, values.publicationKey),
       ));
       if (previous) {
         if (previous.createdBy !== actorId || previous.title !== values.title || previous.body !== values.body
           || previous.priority !== values.priority
           || (previous.expiresAt?.toISOString() ?? null) !== values.expiresAt
-          || JSON.stringify(previous.siteIds) !== JSON.stringify(values.siteIds))
+          || previous.audienceKind !== values.audience.kind
+          || JSON.stringify(previous.targetIds) !== JSON.stringify(values.audience.ids))
           throw new CustomerDomainError('BUSINESS_CONFLICT');
         return { id: previous.id };
       }
-      const { siteIds, expiresAt } = values;
-      if (siteIds) {
-        const selected = await tx.select({ id: sites.id }).from(sites)
-          .where(and(eq(sites.organizationId, organizationId), inArray(sites.id, siteIds)));
-        if (selected.length !== siteIds.length) invalidRequest();
+      const { audience, expiresAt } = values;
+      if (audience.kind === 'people') await bindStaffAdminScope(tx, scope);
+      if (audience.kind !== 'everyone') {
+        const { recipients } = await measureAudience(tx, organizationId, audience);
+        if (audience.kind === 'people' && !recipients) invalidRequest();
       }
+      const audienceKind = audience.kind === 'roles' || audience.kind === 'people' ? audience.kind : null;
       const [inserted] = await tx.execute(sql`
-        INSERT INTO app.announcements (organization_id, created_by, title, body, priority, publication_key, targeted, expires_at)
-        SELECT ${organizationId}, ${actorId}, ${values.title}, ${values.body}, ${values.priority}, ${values.publicationKey}, ${siteIds !== null}, ${expiresAt}::timestamptz
+        INSERT INTO app.announcements (organization_id, created_by, title, body, priority, publication_key, targeted, audience_kind, expires_at)
+        SELECT ${organizationId}, ${actorId}, ${values.title}, ${values.body}, ${values.priority}, ${values.publicationKey}, ${audience.kind !== 'everyone'}, ${audienceKind}::text, ${expiresAt}::timestamptz
         WHERE ${expiresAt}::timestamptz IS NULL OR ${expiresAt}::timestamptz > now()
         RETURNING id
       `);
       if (!inserted) invalidRequest();
       const id = inserted['id'];
       if (typeof id !== 'string') throw new CustomerDomainError('INTERNAL_ERROR');
-      if (siteIds) {
-        await tx.execute(sql`INSERT INTO app.announcement_sites (organization_id, announcement_id, site_id)
-          VALUES ${sql.join(siteIds.map(siteId => sql`(${organizationId}, ${id}, ${siteId})`), sql`, `)}`);
-      }
+      await insertAudienceTargets(tx, organizationId, id, audience);
       await this.audit.record(tx, { actorAuthUserId: user.id, organizationId, resourceType: 'announcement',
         resourceId: id, eventType: 'announcement.published' });
       return { id };

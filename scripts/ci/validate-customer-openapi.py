@@ -207,7 +207,8 @@ def validate_customer():
     paths = sorted(doc["paths"])
     expected = sorted([
         "/staff", "/members", "/members/{memberId}", "/members/register-and-collect",
-        "/announcements", "/announcements/count", "/announcements/history", "/announcements/{id}/withdraw",
+        "/announcements", "/announcements/count", "/announcements/history", "/announcements/recipients",
+        "/announcements/{id}/withdraw",
         "/membership-plans", "/membership-plans/{planId}",
         "/memberships", "/memberships/{membershipId}",
         "/dashboard-overview", "/membership-deadlines", "/membership-deadlines/export",
@@ -245,7 +246,7 @@ def validate_customer():
                 check("409" in responses, f"{label}: missing 409")
                 check(op["requestBody"]["required"] is True,
                       f"{label}: requestBody not required")
-    check(ops == 22, f"expected 22 operations, found {ops}")
+    check(ops == 23, f"expected 23 operations, found {ops}")
 
     # --- query allowlists --------------------------------------------------------
     def params(path, method, location="query"):
@@ -259,6 +260,7 @@ def validate_customer():
         check("X-Gymtrack-Workspace" in params(projected, "get", "header"),
               f"{projected} list must accept the workspace projection header")
 
+    check(params("/announcements/recipients", "get") == ["ids", "kind"], "recipient count query keys")
     check(params("/members", "get") == ["afterId", "limit", "offset", "q", "siteId", "status"],
           f"member list query keys: {params('/members', 'get')}")
     check(params("/membership-plans", "get") == ["isActive", "limit", "offset", "q"],

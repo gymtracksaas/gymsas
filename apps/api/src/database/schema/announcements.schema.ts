@@ -11,6 +11,7 @@ export const announcements = pgSchema('app').table('announcements', {
   publishedAt: timestamp('published_at', { withTimezone: true }).notNull(),
   createdAt: timestamp('created_at', { withTimezone: true }).notNull(),
   targeted: boolean('targeted').notNull(),
+  audienceKind: text('audience_kind', { enum: ['roles', 'people'] }),
   expiresAt: timestamp('expires_at', { withTimezone: true }),
   withdrawnAt: timestamp('withdrawn_at', { withTimezone: true }),
 });

@@ -33,6 +33,9 @@ describe('owner staff administration scope', () => {
       '/staff?excludeOwner=1',
       '/staff?excludeOwner=TRUE',
       '/staff?excludeOwner=true&excludeOwner=true',
+      '/staff?activeOnly=',
+      '/staff?activeOnly=1',
+      '/staff?activeOnly=true&activeOnly=true',
     ]) {
       expect(() => staffQuery(url)).toThrowError(
         expect.objectContaining({ status: 400 }),
@@ -44,6 +47,14 @@ describe('owner staff administration scope', () => {
     expect(staffQuery('/staff').excludeOwner).toBeUndefined();
     expect(staffQuery('/staff?excludeOwner=false').excludeOwner).toBe(false);
     expect(staffQuery('/staff?excludeOwner=true&limit=25')).toEqual({ limit: 25, offset: 0, excludeOwner: true });
+  });
+
+  it('leaves deactivated people out only when the caller asks for it', () => {
+    expect(staffQuery('/staff').activeOnly).toBeUndefined();
+    expect(staffQuery('/staff?activeOnly=false').activeOnly).toBe(false);
+    expect(staffQuery('/staff?activeOnly=true&excludeOwner=true')).toEqual({
+      limit: 25, offset: 0, excludeOwner: true, activeOnly: true,
+    });
   });
 
   it('binds the transaction-local organization for the reviewed RLS policies', async () => {

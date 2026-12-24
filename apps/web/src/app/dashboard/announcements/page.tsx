@@ -46,7 +46,7 @@ export default async function AnnouncementsPage({ searchParams }: {
   const href = (start: number) => `/dashboard/announcements?organization=${organizationId}&offset=${start}`;
   return (
     <WorkspaceShell organization={organization} workspace={result.workspace} trail={[{ label: "Annonces" }]}>
-      <PageHeader title="Annonces" description="Publiez un message dans la cloche du personnel des sites de votre organisation." />
+      <PageHeader title="Annonces" description="Publiez un message dans la cloche de toute l’équipe, de certains sites, de certains rôles ou de personnes choisies." />
       <AnnouncementEditor key={JSON.stringify([organizationId, revision])} organizationId={organizationId}
         sites={organization.sites.map(({ id, name }) => ({ id, name }))} organizationName={organization.name} revision={revision} items={result.data.items} />
       {offset > 0 || result.data.hasMore ? (
