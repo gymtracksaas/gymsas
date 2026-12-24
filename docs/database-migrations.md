@@ -59,6 +59,7 @@ The owner authorizes each production release ([standing authorization](../AGENTS
 - Deliveries missing applied migrations in their manifests can fail verification; preserve the deployed API during pre-merge SQL application.
 - Abandoning a branch does not remove its applied SQL. Keep exactly one applied-but-unmerged candidate and clear the blocker only after the exact SQL/checksums are merged and reconciled.
 - A failed post-application check can follow successful SQL writes. Inspect history/catalog before retrying; use a reviewed forward correction, never a reset or replay.
+- Verification compares the order of each table's live columns, not PostgreSQL's raw column number. A dropped column leaves a permanent gap in that number, and DEV has one in `app.announcements`. Missing, extra or reordered columns still fail.
 
 ## Local tooling
 

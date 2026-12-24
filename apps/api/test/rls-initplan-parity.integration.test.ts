@@ -403,3 +403,20 @@ describe.concurrent('announcement reads for every active staff member', () => {
     }
   });
 });
+
+describe.concurrent('announcement audiences for roles and people', () => {
+  const compare = () => compareVersions('20261223014539', '20261223235800', true, () => Promise.resolve(null));
+  let compared: Awaited<ReturnType<typeof compare>>;
+  beforeAll(async () => {
+    compared = await compare();
+  }, 360_000);
+
+  it('keeps the readers and the write outcomes of announcements that already exist', () => {
+    const { tables, previous, candidate } = compared;
+    expectCompleteEvidence(tables, previous.matrix);
+    expectWriteEvidence(previous.matrix);
+    expect(parityDifferences(previous.matrix, candidate.matrix)).toEqual([]);
+    expect(visibleIds(candidate.matrix, 'custom role, cash summary only', 'none', 'app.announcements').sort()).toEqual([id(880), id(881)]);
+    expect(visibleIds(candidate.matrix, 'custom role, members only', 'none', 'app.announcements')).toEqual([id(880)]);
+  });
+});

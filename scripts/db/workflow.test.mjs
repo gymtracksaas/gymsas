@@ -468,6 +468,27 @@ test('catalog expectations follow the live history prefix for an added column', 
   assert.notDeepEqual(expectedCatalogAt([oldVersion],load).businessCatalog,changed);
 });
 
+test('a gap left by a dropped column passes while missing, extra or reordered columns fail', () => {
+  const live=(key,change)=>{
+    const catalog=structuredClone(after[key]);
+    const table=catalog.columns[0].name;
+    return {...after,[key]:{...catalog,columns:change(catalog.columns,catalog.columns.filter(row=>row.name===table))}};
+  };
+  for(const key of ['businessCatalog','adminCatalog']) {
+    assert.ok(after[key].columns.filter(row=>row.name===after[key].columns[0].name).length>2);
+    const last=table=>table.at(-1);
+    assert.equal(verifyFixtureSnapshot('after',live(key,(columns,table)=>
+      columns.map(row=>row===last(table)?{...row,position:row.position+1}:row))).runtimeApplied,true);
+    for(const change of [
+      (columns,table)=>columns.filter(row=>row!==last(table)),
+      (columns,table)=>columns.toSpliced(table.length,0,{...last(table),position:last(table).position+1,column:'fixture_note'}),
+      (columns,table)=>columns.map(row=>row===last(table)?{...row,position:table[0].position}:row===table[0]?{...row,position:last(table).position}:row),
+      (columns,table)=>columns.map(row=>row===last(table)?{...row,position:table[0].position}:row),
+      (columns,table)=>columns.toSpliced(table.length-2,2,{...last(table),position:table.at(-2).position},{...table.at(-2),position:last(table).position}),
+    ]) assert.throws(()=>verifyFixtureSnapshot('after',live(key,change)));
+  }
+});
+
 test('empty bootstrap requires no application schema, tables, policies or runtime role', () => {
   const empty={history:[],tables:[],businessTables:[],policies:[],runtimeRoles:[],privateSchema:false,appSchema:false,migrationCreator:fixtureCreator};
   assert.equal(verifyFixtureSnapshot('before',empty).bootstrap,true);

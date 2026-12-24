@@ -258,6 +258,141 @@ it('projects the same bell summary in the selected workspace as the count route'
   expect(revokedRows[0]?.['summary']).toBeNull();
 });
 
+it('delivers role and people announcements to the chosen staff only, with one rule for every reader', async () => {
+  const { atlas, rif, atlasOwner, atlasManager, dualUser, zeroSiteManager, revokedManager, atlasOne, atlasTwo, rifOnly } = customerFixture;
+  const { admin, database, close } = await startCustomerPostgres();
+  onTestFinished(close);
+  const gate = new CredentialGateService(database);
+  const management = new AnnouncementManagementController(database, gate, new AdminAuditService());
+  const feed = new AnnouncementsController(gate, new RbacRolloutState(['members.read']));
+  const owner = { id: atlasOwner };
+  const [desk, coach] = [id(200), id(201)];
+  const [deskRole, coachRole, rifRole] = [id(210), id(211), id(212)];
+  const [deskStaff, coachStaff, managerStaff, revokedStaff] = [id(220), id(221), id(33), id(35)];
+  await admin`INSERT INTO auth.users (id) VALUES (${desk}), (${coach})`;
+  await admin`INSERT INTO app.staff_roles(id, organization_id, name) VALUES
+    (${deskRole}, ${atlas}, 'Desk'), (${coachRole}, ${atlas}, 'Coach'), (${rifRole}, ${rif}, 'Desk')`;
+  await admin`INSERT INTO app.staff_memberships(id, organization_id, auth_user_id, custom_role_id, display_name, contact_email) VALUES
+    (${deskStaff}, ${atlas}, ${desk}, ${deskRole}, 'Amina', 'amina.desk@example.test'),
+    (${coachStaff}, ${atlas}, ${coach}, ${coachRole}, 'Amina', 'amina.coach@example.test')`;
+  await admin`INSERT INTO app.site_assignments(organization_id, staff_membership_id, site_id)
+    VALUES (${atlas}, ${coachStaff}, ${atlasOne})`;
+  const response = { on: () => response, off: () => response, destroyed: false, writableEnded: false } as unknown as Response;
+  const recipients = (query: string, user = atlasOwner, organization = atlas) =>
+    management.recipients({ id: user }, organization, { originalUrl: `/announcements/recipients?${query}` } as Request, response);
+  const publish = (audience: unknown, key: string, extra: Record<string, unknown> = {}) =>
+    management.publish(owner, atlas, { title: 'Chosen', body: 'Private', audience, ...extra }, key);
+  const readers = { owner: atlasOwner, manager: atlasManager, dualUser, zeroSiteManager, desk, coach };
+  const reached = async (announcementId: string) => {
+    const names: string[] = [];
+    for (const [name, identity] of Object.entries(readers)) {
+      const page = await feed.list({ id: identity }, atlas);
+      const count = await feed.count({ id: identity }, atlas);
+      const [projected] = await database.withIdentity(identity, (tx) => tx.execute<{ summary: { total: number } }>(sql`
+        SELECT ${announcementSummaryProjection(identity, atlas)} AS summary`));
+      expect(count.total).toBe(page.total);
+      expect(projected?.summary.total).toBe(page.total);
+      const direct = await database.withIdentity(identity, (tx) =>
+        tx.execute(sql`SELECT id FROM app.announcements WHERE id = ${announcementId}`));
+      const listed = page.items.some((item) => item.id === announcementId);
+      expect(direct).toHaveLength(listed ? 1 : 0);
+      if (listed) names.push(name);
+    }
+    return names;
+  };
+
+  for (const [query, total] of [
+    ['kind=everyone', 5], [`kind=sites&ids=${atlasOne}`, 3], [`kind=sites&ids=${atlasTwo}`, 0],
+    [`kind=roles&ids=${deskRole}`, 1], [`kind=roles&ids=${deskRole},${coachRole}`, 2],
+    [`kind=people&ids=${managerStaff},${revokedStaff}`, 1], [`kind=people&ids=${revokedStaff}`, 0],
+  ] as const) {
+    expect(await recipients(query), query).toEqual({ recipients: total });
+  }
+  const tooMany = Array.from({ length: 101 }, (_, index) => id(3000 + index)).join(',');
+  for (const query of ['', 'kind=all', 'kind=roles', 'kind=roles&ids=', `kind=everyone&ids=${deskRole}`,
+    `kind=roles&ids=${deskRole},${deskRole}`, `kind=roles&ids=${rifRole}`, `kind=roles&ids=${deskRole},${rifRole}`,
+    `kind=sites&ids=${rifOnly}`, `kind=people&ids=${id(31)}`, `kind=people&ids=${id(32)}`, `kind=people&ids=${deskRole}`,
+    `kind=people&ids=${tooMany}`, `kind=roles&ids=${deskRole}&extra=1`]) {
+    await expect(recipients(query), query).rejects.toMatchObject({ status: 400 });
+  }
+  for (const [user, organization] of [[atlasManager, atlas], [desk, atlas], [revokedManager, atlas], [atlasOwner, rif]] as const) {
+    for (const query of [`kind=roles&ids=${deskRole}`, `kind=roles&ids=${rifRole}`]) {
+      await expect(recipients(query, user, organization)).rejects.toMatchObject({ status: 403 });
+    }
+  }
+
+  for (const audience of [{ kind: 'roles', ids: [] }, { kind: 'roles' }, { kind: 'everyone', ids: [deskRole] }, { kind: 'team' },
+    { kind: 'roles', ids: [deskRole, rifRole] }, { kind: 'people', ids: [managerStaff, id(31)] }, { kind: 'people', ids: [id(32)] },
+    { kind: 'people', ids: [revokedStaff] }, { kind: 'roles', ids: [deskRole], extra: true }, null]) {
+    await expect(publish(audience, id(230)), JSON.stringify(audience)).rejects.toMatchObject({ status: 400 });
+  }
+  await expect(publish({ kind: 'roles', ids: [deskRole] }, id(230), { siteIds: null })).rejects.toMatchObject({ status: 400 });
+  await expect(management.publish({ id: desk }, atlas,
+    { title: 'Chosen', body: 'Private', audience: { kind: 'roles', ids: [deskRole] } }, id(230))).rejects.toMatchObject({ status: 403 });
+  expect(await admin`SELECT id FROM app.announcements`).toHaveLength(0);
+
+  const roles = await publish({ kind: 'roles', ids: [deskRole] }, id(231));
+  expect(await publish({ kind: 'roles', ids: [deskRole] }, id(231))).toEqual(roles);
+  for (const audience of [{ kind: 'roles', ids: [coachRole] }, { kind: 'roles', ids: [deskRole, coachRole] },
+    { kind: 'people', ids: [deskStaff] }, { kind: 'everyone' }]) {
+    await expect(publish(audience, id(231))).rejects.toMatchObject({ status: 409 });
+  }
+  expect(await reached(roles.id)).toEqual(['owner', 'desk']);
+  await admin`UPDATE app.staff_memberships SET custom_role_id = ${deskRole} WHERE id = ${coachStaff}`;
+  expect(await reached(roles.id)).toEqual(['owner', 'desk', 'coach']);
+  await admin`UPDATE app.staff_memberships SET custom_role_id = ${coachRole} WHERE id IN (${coachStaff}, ${deskStaff})`;
+  expect(await reached(roles.id)).toEqual(['owner']);
+  await admin`UPDATE app.staff_memberships SET custom_role_id = ${deskRole} WHERE id = ${deskStaff}`;
+
+  const people = await publish({ kind: 'people', ids: [managerStaff, deskStaff, coachStaff, revokedStaff] }, id(232));
+  expect(await publish({ kind: 'people', ids: [revokedStaff, coachStaff, deskStaff, managerStaff] }, id(232))).toEqual(people);
+  expect(await reached(people.id)).toEqual(['owner', 'manager', 'desk', 'coach']);
+  const targets = (identity: string) => database.withIdentity(identity, (tx) => tx.execute(sql`
+    SELECT role_id AS id FROM app.announcement_roles UNION ALL SELECT staff_membership_id FROM app.announcement_people`));
+  expect((await targets(desk)).map((row) => row['id'])).toEqual([deskRole, deskStaff]);
+  expect((await targets(coach)).map((row) => row['id'])).toEqual([coachStaff]);
+  expect(await targets(zeroSiteManager)).toEqual([]);
+  expect(await targets(revokedManager)).toEqual([]);
+
+  const refused = async (identity: string, statement: ReturnType<typeof sql>, code: string) => expectDatabaseCode(
+    await database.withIdentityWrite(identity, (tx) => tx.execute(statement)).catch((error: unknown) => error), code);
+  await refused(desk, sql`INSERT INTO app.announcement_people(organization_id, announcement_id, staff_membership_id)
+    VALUES (${atlas}, ${people.id}, ${id(34)})`, '42501');
+  await refused(desk, sql`INSERT INTO app.announcement_roles(organization_id, announcement_id, role_id)
+    VALUES (${atlas}, ${roles.id}, ${coachRole})`, '42501');
+  await refused(atlasOwner, sql`INSERT INTO app.announcement_people(organization_id, announcement_id, staff_membership_id)
+    VALUES (${atlas}, ${people.id}, ${id(34)})`, '23503');
+  await refused(atlasOwner, sql`INSERT INTO app.announcement_roles(organization_id, announcement_id, role_id)
+    VALUES (${atlas}, ${roles.id}, ${coachRole})`, '23503');
+
+  const everyone = await publish({ kind: 'everyone' }, id(233));
+  const site = await publish({ kind: 'sites', ids: [atlasOne] }, id(234));
+  expect(await management.publish(owner, atlas, { title: 'Chosen', body: 'Private', siteIds: [atlasOne] }, id(234))).toEqual(site);
+  expect(await management.publish(owner, atlas, { title: 'Chosen', body: 'Private' }, id(233))).toEqual(everyone);
+  expect(await reached(site.id)).toEqual(['owner', 'manager', 'dualUser', 'coach']);
+  expect(await reached(everyone.id)).toEqual(Object.keys(readers));
+
+  await admin`UPDATE app.staff_memberships SET revoked_at = now() WHERE id = ${coachStaff}`;
+  await expect(feed.list({ id: coach }, atlas)).rejects.toMatchObject({ status: 403 });
+  expect(await database.withIdentity(coach, (tx) => tx.execute(sql`SELECT id FROM app.announcements`))).toHaveLength(0);
+  const history = await management.history(owner, atlas, { originalUrl: '/announcements/history' } as Request, response);
+  const audiences = Object.fromEntries(history.items.map(({ id: announcementId, siteIds, audience }) => [announcementId, { siteIds, audience }]));
+  expect(audiences[everyone.id]).toEqual({ siteIds: null, audience: { kind: 'everyone', targets: [] } });
+  expect(audiences[site.id]).toEqual({ siteIds: [atlasOne], audience: { kind: 'sites', targets: [{ id: atlasOne, name: 'Atlas One' }] } });
+  expect(audiences[roles.id]).toEqual({ siteIds: null, audience: { kind: 'roles', targets: [{ id: deskRole, name: 'Desk' }] } });
+  expect(audiences[people.id]?.siteIds).toBeNull();
+  expect(audiences[people.id]?.audience.kind).toBe('people');
+  expect(audiences[people.id]?.audience.targets).toHaveLength(4);
+  expect(audiences[people.id]?.audience.targets).toEqual(expect.arrayContaining([
+    { id: deskStaff, name: 'Amina', email: 'amina.desk@example.test' },
+    { id: coachStaff, name: 'Amina', email: 'amina.coach@example.test' },
+    { id: managerStaff, name: null, email: null }, { id: revokedStaff, name: null, email: null },
+  ]));
+
+  await management.withdraw(owner, atlas, people.id, { confirm: true });
+  expect((await feed.list({ id: desk }, atlas)).items.map((item) => item.id).sort()).toEqual([roles.id, everyone.id].sort());
+});
+
 it('authorizes realtime announcement channels and realtime.messages without SECURITY DEFINER SELECT helpers, enforces credential generation/cutoff, and invalidates on access changes', async () => {
   const {
     atlas, rif, atlasOwner, atlasManager, atlasOne, atlasTwo,
@@ -437,6 +572,21 @@ it('authorizes realtime announcement channels and realtime.messages without SECU
   expect(await sentTopics()).toEqual(
     [deskTopic, managerTopic, ownerTopic, `announcements:${atlas}:${customerFixture.dualUser}`].sort(),
   );
+
+  await admin`TRUNCATE realtime.sent_hints`;
+  const toRole = await management.publish(owner, atlas,
+    { title: 'Desk', body: 'Desk only', audience: { kind: 'roles', ids: [id(95)] } }, id(100));
+  expect(await sentTopics()).toEqual([deskTopic, ownerTopic].sort());
+  await admin`TRUNCATE realtime.sent_hints`;
+  const toPeople = await management.publish(owner, atlas,
+    { title: 'Manager', body: 'One person', audience: { kind: 'people', ids: [id(33)] } }, id(101));
+  expect(await sentTopics()).toEqual([managerTopic, ownerTopic].sort());
+  await admin`TRUNCATE realtime.sent_hints`;
+  await management.withdraw(owner, atlas, toRole.id, { confirm: true });
+  expect(await sentTopics()).toEqual([deskTopic, ownerTopic].sort());
+  await admin`TRUNCATE realtime.sent_hints`;
+  await management.withdraw(owner, atlas, toPeople.id, { confirm: true });
+  expect(await sentTopics()).toEqual([managerTopic, ownerTopic].sort());
 
   await admin`TRUNCATE realtime.sent_hints`;
   await admin`UPDATE app.site_assignments SET revoked_at = now()

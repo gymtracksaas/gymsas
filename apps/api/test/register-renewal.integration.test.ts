@@ -211,7 +211,7 @@ describe('AC1 atomic register-and-collect for a paid plan', () => {
       .expect(201);
 
     const body = result.body as Record<string, unknown>;
-    const member = body.member as { id: string };
+    const member = body.member as { id: string; memberNumber: string };
     const receipt = body.receipt as Record<string, Record<string, unknown> | string | boolean>;
     expect(Object.keys(body).sort()).toEqual(['member', 'membership', 'periodId', 'receipt']);
     const membership = body.membership as Record<string, unknown>;
@@ -224,7 +224,7 @@ describe('AC1 atomic register-and-collect for a paid plan', () => {
         firstName: 'Salma',
         lastName: 'Bennis',
         phone: '+212601020304',
-        memberNumber: (receipt.member as Record<string, unknown>).memberNumber,
+        memberNumber: member.memberNumber,
       },
       site: { id: siteOne, name: 'Atlas One' },
       plan: { id: paidPlan, name: 'Mensuel', durationMonths: 1 },

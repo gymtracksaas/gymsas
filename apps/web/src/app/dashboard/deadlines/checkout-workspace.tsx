@@ -9,7 +9,7 @@ const CheckoutDialog = dynamic(() => import("./checkout-dialog"), {
   loading: () => <p className="fixed right-4 bottom-4 z-50 rounded-lg border border-border bg-card px-4 py-2 shadow-lg" role="status" lang="fr-MA">Chargement…</p>,
 });
 
-const Workspace = createContext<(CheckoutCapabilities & { open: (task: CheckoutTask) => void; codeSavedVersion: number }) | null>(null);
+const Workspace = createContext<(CheckoutCapabilities & { open: (task: CheckoutTask, trigger: HTMLElement) => void; codeSavedVersion: number }) | null>(null);
 
 export function useCheckoutWorkspace() {
   return useContext(Workspace);
@@ -28,9 +28,8 @@ export function CheckoutWorkspace({ capabilities, children }: { capabilities: Ch
   const value = useMemo(() => ({
     ...effectiveCapabilities,
     codeSavedVersion,
-    open: (next: CheckoutTask) => {
-      const focused = document.activeElement;
-      opener.current = focused instanceof HTMLElement ? focused : null;
+    open: (next: CheckoutTask, trigger: HTMLElement) => {
+      opener.current = trigger;
       setTask(next);
     },
   }), [effectiveCapabilities, codeSavedVersion]);

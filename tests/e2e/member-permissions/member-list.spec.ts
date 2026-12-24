@@ -2,7 +2,7 @@ import { randomUUID } from 'node:crypto';
 import type { Page } from '@playwright/test';
 import { captureProofScreenshot } from '../proof-screenshot.ts';
 import { ownerFunctionalTest, expect } from './journey-fixtures.ts';
-import { membersUrl, signIn } from './browser-steps.ts';
+import { expectContainedViewport, membersUrl, memberUrl, signIn } from './browser-steps.ts';
 import { identityContextOptions } from './evidence.ts';
 import { JOURNEY_FIXTURES, JOURNEY_SITES, LOCAL_WEB_URL } from './local-harness.ts';
 
@@ -18,12 +18,15 @@ const test = ownerFunctionalTest.extend<{}, { listRequests: string[] }>({
 test('finds a member number from the dashboard and members list', async ({ page, acceptance }) => {
   const owner = JOURNEY_FIXTURES.owner;
   const memberId = randomUUID();
+  const twinId = randomUUID();
   const number = '987654321012345';
   const displayed = 'GT-' + number;
   acceptance.harness.adminSql(`
-    INSERT INTO app.customers (id, organization_id, site_id, first_name, last_name, status, member_number)
+    INSERT INTO app.customers (id, organization_id, site_id, first_name, last_name, phone, status, member_number)
     OVERRIDING SYSTEM VALUE
-    VALUES ('${memberId}', '${owner.organizationId}', '${JOURNEY_SITES.primary.id}', 'NumberSearch', 'Fixture', 'active', ${number});
+    VALUES
+      ('${memberId}', '${owner.organizationId}', '${JOURNEY_SITES.primary.id}', 'NumberSearch', 'Fixture', '+212612345678', 'active', ${number}),
+      ('${twinId}', '${owner.organizationId}', '${JOURNEY_SITES.secondary.id}', 'NumberSearch', 'Fixture-${'e'.repeat(60)}', NULL, 'inactive', 987654321012346);
   `);
   try {
     await page.goto(`${LOCAL_WEB_URL}/dashboard?organization=${encodeURIComponent(owner.organizationId)}`);
@@ -39,10 +42,20 @@ test('finds a member number from the dashboard and members list', async ({ page,
     await expect(page.getByRole('status').filter({ hasText: 'Updating results...' })).toHaveCount(0);
     await expect(page.getByRole('link', { name: 'View member', exact: true })).toHaveCount(1);
     await expect(page.getByText('NumberSearch Fixture')).toBeVisible();
+    await expect(page.getByRole('listitem').filter({ hasText: displayed })).toContainText(`+212612345678 · ${JOURNEY_SITES.primary.name}`);
     await page.getByRole('link', { name: 'View member', exact: true }).click();
     await expect(page).toHaveURL(new RegExp(memberId));
+    await expect(page.getByRole('main').getByText(displayed, { exact: true })).toBeVisible();
+
+    await expectContainedViewport(page, { path: `${membersUrl(owner.organizationId)}&q=NumberSearch`, width: 390, height: 844 });
+    await expect(page.getByRole('link', { name: 'View member', exact: true })).toHaveCount(2);
+    const twin = page.getByRole('listitem').filter({ hasText: 'GT-987654321012346' });
+    await expect(twin).toContainText(`No phone · ${JOURNEY_SITES.secondary.name}`);
+    await expect(twin.getByText('Inactive', { exact: true })).toBeVisible();
+    await expectContainedViewport(page, { path: memberUrl(twinId, owner.organizationId), width: 390, height: 844 });
+    await expect(page.getByRole('main').getByText('GT-987654321012346', { exact: true })).toBeVisible();
   } finally {
-    acceptance.harness.adminSql(`DELETE FROM app.customers WHERE id = '${memberId}';`);
+    acceptance.harness.adminSql(`DELETE FROM app.customers WHERE id IN ('${memberId}', '${twinId}');`);
   }
 });
 
@@ -94,8 +107,18 @@ test('member search, site and status filters survive pagination and can be clear
         ('${secondaryId}', '${owner.organizationId}', '${secondary.id}', '${prefix}', 'Secondary', 'active', now()),
         ('${foreignId}', '${foreign.organizationId}', '${foreign.id}', '${prefix}', 'Foreign', 'active', now());`);
 
+      const clear = filters.getByRole('link', { name: 'Clear filters', exact: true });
+      const search = filters.getByLabel('Search members', { exact: true });
+      const status = filters.getByLabel('Status', { exact: true });
       await page.goto(membersUrl(owner.organizationId));
-      await filters.getByLabel('Search members', { exact: true }).fill(prefix);
+      await expect(search).toBeEnabled();
+      await expect(clear).toHaveCount(0);
+      const before = [await search.boundingBox(), await status.boundingBox()];
+      await search.fill('   ');
+      await expect(clear).toHaveCount(0);
+      await search.fill(prefix);
+      await expect(clear).toBeVisible();
+      expect([await search.boundingBox(), await status.boundingBox()], 'the fields stay in place').toEqual(before);
       await filters.getByLabel('Site', { exact: true }).selectOption({ label: primary.name });
       await filters.getByLabel('Status', { exact: true }).selectOption({ label: 'Active' });
       await expect(page).toHaveURL((url) => url.searchParams.get('q') === prefix && url.searchParams.get('status') === 'active');
@@ -292,6 +315,8 @@ test('member search, site and status filters survive pagination and can be clear
       await expect(filters.getByLabel('Status', { exact: true }), 'status is cleared').toHaveValue('');
       await expect(page.getByRole('heading', { name: 'No matching members', exact: true }), 'the list recovers from its empty state').toHaveCount(0);
       await expect(links, 'the cleared list contains records again').toHaveCount(25);
+      await expect(clearFilters, 'the action leaves with the filters').toHaveCount(0);
+      await expect(filters.getByLabel('Search members', { exact: true })).toBeFocused();
     });
 
     await test.step('keep Staff site scope and profile membership pagination independent', async () => {
@@ -305,6 +330,7 @@ test('member search, site and status filters survive pagination and can be clear
         await staffPage.goto(expectedList.href);
         await expectRestoredList(staffPage);
         await expect(staffPage.getByRole('option', { name: secondary.name })).toHaveCount(0);
+        await expect(staffPage.getByRole('listitem').filter({ hasText: `${prefix} Active0` })).toContainText(`No phone · ${primary.name}`);
         await staffPage.getByRole('link', { name: 'View member', exact: true }).click();
         await expect(staffPage.getByRole('heading', { name: `${prefix} Active0`, exact: true })).toBeVisible();
         const back = staffPage.getByRole('link', { name: 'Back to Members', exact: true });
@@ -335,6 +361,8 @@ test('member search, site and status filters survive pagination and can be clear
           await back.click();
           await expect(staffPage.getByText('You do not have access to this organization or site.')).toBeVisible();
           await expect(staffPage.getByRole('link', { name: 'View member', exact: true })).toHaveCount(0);
+          await staffPage.getByRole('link', { name: 'Clear filters', exact: true }).click();
+          await expect(staffPage).toHaveURL(membersUrl(owner.organizationId));
         }
       } finally {
         await staffContext.close();

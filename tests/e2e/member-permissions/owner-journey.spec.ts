@@ -174,5 +174,14 @@ test('legacy Owner completes plan, member and membership creation with rollout d
     const historyLink = page.getByRole('link', { name: `View membership: ${planName}, ${startDate}`, exact: true });
     await expect(historyLink, 'member history links the created membership').toBeVisible();
     await expect(historyLink, 'member history link targets the created membership in scope').toHaveAttribute('href', `/dashboard/memberships/${membershipId}?organization=${organizationId}`);
+    const [stored] = acceptance.harness.queryRows(`SELECT member_number::text AS number FROM app.customers WHERE id = '${memberId}'`);
+    const memberNumber = `GT-${String(stored?.number).padStart(6, '0')}`;
+    await expect(page.getByRole('main').getByText(memberNumber, { exact: true }), 'member detail shows the stored number').toBeVisible();
+    await page.getByRole('button', { name: 'Renouveler', exact: true }).click();
+    const renewal = page.getByRole('dialog', { name: 'Renouveler l’abonnement', exact: true });
+    await expect(renewal.getByText(`${memberName} · ${memberNumber} · ${siteName}`, { exact: true }), 'renewal names the member and number').toBeVisible();
+    await expect(renewal.getByText('Chargement…', { exact: true })).toHaveCount(0);
+    await page.keyboard.press('Escape');
+    await expect(renewal).toHaveCount(0);
   });
 });

@@ -23,6 +23,8 @@ info:
     PostgreSQL RLS is the final guard. No physical deletion is supported.
     Staff directory reads used for ledger collector resolution accept an optional
     exact authUserId filter under the same Owner authority and tenant checks.
+    The Staff page adds excludeOwner=true; the default keeps the Owner. The
+    announcement people search also adds activeOnly=true.
     Core customer-domain list responses are {items, limit, offset, hasMore} (the
     membership-deadlines list in docs/api-notes.md returns {items, hasMore}).
     There is no total: hasMore is computed by fetching one extra authorized row.
@@ -268,7 +270,7 @@ paths:
         - $ref: "#/components/parameters/WorkspaceProjection"
       responses:
         "200":
-          description: Latest active announcements visible to the caller. Every active staff member reads all-sites announcements; chosen-site announcements reach Owners and staff assigned to one of those sites.
+          description: Latest active announcements visible to the caller. Owners read every announcement; other active staff read those for everyone, for one of their current sites, for their current role, or addressed to them.
           headers: *cache
           content:
             application/json:
@@ -302,8 +304,28 @@ paths:
                 title: { type: string, minLength: 1, maxLength: 150 }
                 body: { type: string, minLength: 1, maxLength: 4000 }
                 priority: { type: string, enum: [normal, important], default: normal }
+                audience:
+                  description: Who receives the announcement besides the Owners. Not accepted together with siteIds.
+                  oneOf:
+                    - type: object
+                      additionalProperties: false
+                      required: [kind]
+                      properties:
+                        kind: { const: everyone }
+                    - type: object
+                      additionalProperties: false
+                      required: [kind, ids]
+                      properties:
+                        kind: { enum: [sites, roles, people] }
+                        ids:
+                          description: Site, staff role or staff membership identifiers of this organization, according to kind.
+                          type: array
+                          uniqueItems: true
+                          minItems: 1
+                          maxItems: 100
+                          items: { type: string, format: uuid }
                 siteIds: &announcementSites
-                  description: Omitted or null targets all sites in this organization only.
+                  description: Earlier form of the audience, still accepted. Null means the audience is not a site selection; omitted or null with no audience publishes to everyone in this organization.
                   type: [array, "null"]
                   uniqueItems: true
                   minItems: 1
@@ -337,7 +359,7 @@ paths:
         - $ref: "#/components/parameters/WorkspaceProjection"
       responses:
         "200":
-          description: Active announcement total for the caller's bell badge, with the same site rule as the feed
+          description: Active announcement total for the caller's bell badge, with the same audience rule as the feed
           headers: *cache
           content:
             application/json:
@@ -399,6 +421,40 @@ paths:
                 oneOf:
                   - $ref: "#/components/schemas/AnnouncementHistory"
                   - $ref: "#/components/schemas/WorkspaceEnvelope"
+        "400": *bad
+        "401": *unauth
+        "403": *forbidden
+        "409": *conflict
+        "500": *internal
+        "503": *unavailable
+  /announcements/recipients:
+    parameters:
+      - $ref: "#/components/parameters/Organization"
+    get:
+      operationId: countAnnouncementRecipients
+      description: Owner only. Counts who would receive an announcement now, without publishing it.
+      parameters:
+        - name: kind
+          in: query
+          required: true
+          schema: { type: string, enum: [everyone, sites, roles, people] }
+        - name: ids
+          in: query
+          required: false
+          description: Comma-separated identifiers, 1 to 100, required for every kind except everyone.
+          schema: { type: string }
+      responses:
+        "200":
+          description: Active staff who would receive the announcement, without Owners and deactivated people
+          headers: *cache
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: false
+                required: [recipients]
+                properties:
+                  recipients: { type: integer, minimum: 0 }
         "400": *bad
         "401": *unauth
         "403": *forbidden
@@ -1218,6 +1274,7 @@ components:
           id,
           organizationId,
           siteId,
+          memberNumber,
           firstName,
           lastName,
           phone,
@@ -1228,6 +1285,7 @@ components:
         ]
       properties:
         siteId: { $ref: "#/components/schemas/Uuid" }
+        memberNumber: { type: string, pattern: '^GT-[0-9]{6,}$' }
         firstName: { $ref: "#/components/schemas/Name" }
         lastName: { $ref: "#/components/schemas/Name" }
         phone: { $ref: "#/components/schemas/Phone" }
@@ -1433,7 +1491,7 @@ components:
           items:
             type: object
             additionalProperties: false
-            required: [id, title, body, priority, publishedAt, withdrawnAt, siteIds, expiresAt, expired]
+            required: [id, title, body, priority, publishedAt, withdrawnAt, siteIds, audience, expiresAt, expired]
             properties:
               id: { type: string, format: uuid }
               title: { type: string, minLength: 1, maxLength: 150 }
@@ -1442,6 +1500,24 @@ components:
               withdrawnAt: { type: [string, "null"], format: date-time }
               priority: { type: string, enum: [normal, important] }
               siteIds: *announcementSites
+              audience:
+                type: object
+                additionalProperties: false
+                required: [kind, targets]
+                properties:
+                  kind: { type: string, enum: [everyone, sites, roles, people] }
+                  targets:
+                    description: Current names. Only people carry an email, and deactivated people stay listed.
+                    type: array
+                    maxItems: 100
+                    items:
+                      type: object
+                      additionalProperties: false
+                      required: [id, name]
+                      properties:
+                        id: { type: string, format: uuid }
+                        name: { type: [string, "null"] }
+                        email: { type: [string, "null"] }
               expiresAt: { type: [string, "null"], format: date-time }
               expired: { type: boolean }
     ImportantAnnouncement:

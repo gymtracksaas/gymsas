@@ -1,4 +1,5 @@
 export * from './contracts/resources.js';
+export * from './contracts/member-number.js';
 export * from './contracts/requests.js';
 export * from './contracts/customer-http.decorator.js';
 export * from './contracts/customer-cache.interceptor.js';

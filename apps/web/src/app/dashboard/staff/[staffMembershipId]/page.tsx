@@ -2,6 +2,7 @@ import Link from "next/link";
 
 import { Card } from "@/components/ui/card";
 import { createCustomerApiRequester } from "@/lib/api/customer-api";
+import { formatSiteDateTime, MOROCCO_TIME_ZONE } from "@/lib/format";
 import { WorkspaceShell } from "../../_components/workspace-shell";
 import { WorkspaceRefusal, resolveRefusedWorkspace } from "../../_components/workspace-refusal";
 import { StaffFailure } from "../_components/staff-state";
@@ -9,7 +10,7 @@ import { DeactivateStaffSection } from "../_components/deactivate-staff";
 import { AssignStaffForm } from "../_components/assign-staff";
 import { ResetCashPinButton } from "../../payments/pin-controls";
 import { deactivateStaffAction } from "../actions";
-import { canDeactivateStaff, staffAccountRoleLabel, staffDisplayLabel, staffListHref, staffMemberResponseValidator, staffRoleDetailLabel, staffStateLabel, validUuid, type StaffMember } from "../contracts";
+import { canDeactivateStaff, staffAccountRoleLabel, staffDisplayLabel, staffListHref, staffMemberResponseValidator, staffRoleDetailLabel, staffSiteAccessLabel, staffStateLabel, validUuid, type StaffMember } from "../contracts";
 import { staffRolePageResponseValidator, type StaffRolePage } from "../../roles/contracts";
 import { selectedOrganization } from "@/app/dashboard/_lib/selected-organization";
 
@@ -51,13 +52,8 @@ export default async function StaffDetailPage({ params, searchParams }: {
     validateResponse: staffRolePageResponseValidator(result.organizationId, 100, 0),
     authorizeOrganization: (viewed) => viewed.role === "owner",
   }) : null;
-  const activeSites = staff.siteIds
-    .map((siteId) => organization.sites.find((site) => site.id.toLowerCase() === siteId.toLowerCase())?.name)
-    .filter((name): name is string => typeof name === "string");
   const deactivated = staff.status === "deactivated";
-  const siteAccess = staff.role === "owner" && !deactivated
-    ? "All sites · Owner"
-    : activeSites.join(", ") || "No site access";
+  const siteAccess = staffSiteAccessLabel(staff, organization.sites);
   const listHref = staffListHref(result.organizationId);
 
   return (
@@ -92,10 +88,13 @@ export default async function StaffDetailPage({ params, searchParams }: {
           <Detail label="Email" value={staff.contactEmail ?? "Email unavailable"} />
           <Detail label="Role" value={staffRoleDetailLabel(staff)} />
           <Detail label="Access" value={deactivated ? "Revoked" : "Active"} />
-          <Detail label="Auth account" value={staff.authUserId} />
-          <Detail label="Staff membership" value={staff.id} />
           <Detail label="Site access" value={siteAccess} />
-          <Detail label="Deactivated at" value={staff.revokedAt ?? "Not deactivated"} />
+          {staff.revokedAt ? (
+            <Detail
+              label="Deactivated on"
+              value={formatSiteDateTime(staff.revokedAt, organization.sites[0]?.timezone ?? MOROCCO_TIME_ZONE)}
+            />
+          ) : null}
         </dl>
 
         {deactivated ? (
@@ -103,10 +102,9 @@ export default async function StaffDetailPage({ params, searchParams }: {
             className="rounded-lg border border-warning-border bg-warning/40 p-4 text-sm text-warning-foreground"
             role="status"
           >
-            This staff account is deactivated. Its access to this gym is revoked
-            immediately, including with an access token that is still valid. Its
-            sign-in and any other gym membership are unchanged. Reactivation is
-            not available in this release.
+            This person is deactivated. Their access to this gym ended immediately. Their
+            account, their access to other gyms and their history are kept. You cannot
+            reactivate this person.
           </p>
         ) : null}
         {!deactivated && organization.status !== "active" ? (
@@ -127,9 +125,8 @@ export default async function StaffDetailPage({ params, searchParams }: {
           <Card className="max-w-3xl gap-4 rounded-2xl p-5 sm:p-7">
             <h2 className="text-lg font-semibold" id="assign-staff-title">Change role and site access</h2>
             <p className="text-sm leading-relaxed text-muted-foreground">
-              Preview the exact role and site change, then confirm it. Access is
-              re-evaluated from the live assignment on the next request, including
-              with an access token that is still valid. The password is unchanged.
+              Preview the exact role and site change, then confirm it. The new access
+              applies immediately. The password does not change.
             </p>
             <div>
               {rolesResult && !rolesResult.ok ? (
