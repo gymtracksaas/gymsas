@@ -139,15 +139,6 @@ describe('the application credential mail adapter', () => {
       temporaryPassword: PASSWORD,
       loginUrl: 'https://app.example.ma/login',
     });
-  const readable = (html: string) =>
-    html
-      .replace(/<br>|<\/(?:p|li)>/g, '\n')
-      .replace(/<[^>]+>/g, '')
-      .replaceAll('&#39;', "'")
-      .replaceAll('&quot;', '"')
-      .replaceAll('&gt;', '>')
-      .replaceAll('&lt;', '<')
-      .replaceAll('&amp;', '&');
 
   it('tells a new owner that the gym is ready and what to do first', () => {
     const { subject, text, html } = build('owner');
@@ -179,15 +170,22 @@ describe('the application credential mail adapter', () => {
   });
 
   it('says the same thing in the text and html versions, and never puts the password in the subject', () => {
+    const gym = `<b>A&B</b> "Fit" l'Atlas`;
+    const escapedGym = '&lt;b&gt;A&amp;B&lt;/b&gt; &quot;Fit&quot; l&#39;Atlas';
+    const loginUrl = 'https://app.example.ma/login';
     for (const recipient of ['owner', 'staff'] as const) {
-      const { subject, text, html } = build(recipient, `<b>A&B</b> "Fit" l'Atlas`);
-      const shown = readable(html).split('\n').map((line) => line.trim());
+      const { subject, text, html } = build(recipient, gym);
+      expect(text).toContain(gym);
+      expect(html).not.toContain(gym);
       for (const line of text.split('\n').filter(Boolean)) {
-        expect(shown, recipient).toContain(line.replace(/^\d\. /, ''));
+        const shown = line
+          .replace(/^\d\. /, '')
+          .replace(gym, `<strong>${escapedGym}</strong>`)
+          .replace(PASSWORD, `<code>${PASSWORD}</code>`)
+          .replace(loginUrl, `<a href="${loginUrl}">${loginUrl}</a>`);
+        expect(html, recipient).toContain(shown);
       }
-      expect(html).toContain('href="https://app.example.ma/login"');
-      expect(html).not.toContain('<b>');
-      expect(html).toContain('&lt;b&gt;A&amp;B&lt;/b&gt; &quot;Fit&quot; l&#39;Atlas');
+      expect(subject).toContain(gym);
       expect(subject).not.toContain(PASSWORD);
     }
   });
