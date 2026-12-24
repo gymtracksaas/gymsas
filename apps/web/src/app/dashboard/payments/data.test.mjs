@@ -570,7 +570,7 @@ test("the overview resolves each section as its line arrives before the stream c
 
 test("the overview stream supplies the selected workspace before sections are decided", async () => {
   const fallback = respond;
-  const summary = { total: 2, importantAnnouncement: null, refreshAfterMs: 5000 };
+  const summary = { total: 2, unread: 1, importantAnnouncement: null, refreshAfterMs: 5000 };
   respond = ({ url }) => url.endsWith("/dashboard-overview")
     ? overviewResponse(
       { workspace: { user: { id: id(10), email: "staff@example.test" }, organization: currentOrganization, organizationCount: 1, platformAdmin: false, announcementSummary: summary } },
@@ -584,7 +584,7 @@ test("the overview stream supplies the selected workspace before sections are de
   const opened = await result.workspace;
   assert.equal(opened.ok, true);
   assert.equal(opened.data.organization.id, ORGANIZATION_ID);
-  assert.deepEqual(opened.data.announcementSummary, { total: 2, important: null, refreshAfterMs: 5000 });
+  assert.deepEqual(opened.data.announcementSummary, { total: 2, unread: 1, important: null, refreshAfterMs: 5000 });
   decision.resolve({ showDeadlines: true, showCash: true, showOverdue: false });
   assert.deepEqual((await result.upcoming).items, []);
   assert.equal((await result.summary).today.netAmountMinor, "30000");
@@ -613,7 +613,7 @@ test("an overview without a workspace frame resolves as unsupported while a 503 
 });
 
 test("a login entry overview sends no organization header and adopts only a single verified workspace", async () => {
-  const summary = { total: 0, importantAnnouncement: null, refreshAfterMs: 5000 };
+  const summary = { total: 0, unread: 0, importantAnnouncement: null, refreshAfterMs: 5000 };
   const workspace = (overrides = {}) => ({
     user: { id: id(10), email: "staff@example.test" },
     organization: currentOrganization,
@@ -631,7 +631,7 @@ test("a login entry overview sends no organization header and adopts only a sing
   const opened = await result.workspace;
   assert.equal(opened.ok, true);
   assert.equal(opened.data.organization.id, ORGANIZATION_ID);
-  assert.deepEqual(opened.data.announcementSummary, { total: 0, important: null, refreshAfterMs: 5000 });
+  assert.deepEqual(opened.data.announcementSummary, { total: 0, unread: 0, important: null, refreshAfterMs: 5000 });
   decision.resolve({ showDeadlines: true, showCash: true, showOverdue: false });
   assert.equal((await result.summary).today.netAmountMinor, "30000");
   const [call] = dispatched("/dashboard-overview");

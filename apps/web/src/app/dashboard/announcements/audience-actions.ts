@@ -5,7 +5,9 @@ import { cookies } from "next/headers";
 import { createCustomerApiRequester } from "@/lib/api/customer-api";
 import { SESSION_REVISION_COOKIE } from "@/lib/auth/session-revision";
 import { staffPageResponseValidator, validUuid } from "../staff/contracts";
-import { audienceNames, maximumTargets, peoplePageSize, recipientCount, type Audience, type AudienceTarget } from "./contracts";
+import {
+  audienceNames, maximumTargets, peoplePageSize, readersPage, readersPageSize, recipientCount, type Audience, type AudienceTarget,
+} from "./contracts";
 
 async function allowed(organizationId: string, revision: string | null) {
   return typeof organizationId === "string" && validUuid(organizationId)
@@ -44,4 +46,15 @@ export async function searchPeople(
     items: result.data.items.map(({ id, displayName, contactEmail }) => ({ id, name: displayName, email: contactEmail })),
     hasMore: result.data.hasMore,
   };
+}
+
+export async function loadReaders(organizationId: string, revision: string | null, announcementId: string, offset: number) {
+  if (typeof announcementId !== "string" || !validUuid(announcementId)
+    || !Number.isInteger(offset) || offset < 0 || offset > 100000) return null;
+  if (!await allowed(organizationId, revision)) return null;
+  const result = await createCustomerApiRequester().lookup({
+    path: `/announcements/${announcementId}/readers?limit=${readersPageSize}&offset=${offset}`, organizationId,
+    validateResponse: value => readersPage(value, offset),
+  });
+  return result.ok ? result.data : null;
 }

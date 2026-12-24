@@ -208,7 +208,7 @@ def validate_customer():
     expected = sorted([
         "/staff", "/members", "/members/{memberId}", "/members/register-and-collect",
         "/announcements", "/announcements/count", "/announcements/history", "/announcements/recipients",
-        "/announcements/{id}/withdraw",
+        "/announcements/{id}/withdraw", "/announcements/{id}/read", "/announcements/{id}/readers",
         "/membership-plans", "/membership-plans/{planId}",
         "/memberships", "/memberships/{membershipId}",
         "/dashboard-overview", "/membership-deadlines", "/membership-deadlines/export",
@@ -238,7 +238,7 @@ def validate_customer():
             for required in ("400", "401", "403", "500", "503"):
                 check(required in responses, f"{label}: missing {required}")
             if method == "post":
-                success_code = "200" if path in ("/staff", "/announcements/{id}/withdraw") else "201"
+                success_code = "200" if path in ("/staff", "/announcements/{id}/withdraw", "/announcements/{id}/read") else "201"
                 check(success_code in responses, f"{label}: missing {success_code}")
             if method == "patch" or (method == "get" and "{" in path):
                 check("404" in responses, f"{label}: missing 404")
@@ -246,7 +246,7 @@ def validate_customer():
                 check("409" in responses, f"{label}: missing 409")
                 check(op["requestBody"]["required"] is True,
                       f"{label}: requestBody not required")
-    check(ops == 23, f"expected 23 operations, found {ops}")
+    check(ops == 25, f"expected 25 operations, found {ops}")
 
     # --- query allowlists --------------------------------------------------------
     def params(path, method, location="query"):
@@ -261,6 +261,7 @@ def validate_customer():
               f"{projected} list must accept the workspace projection header")
 
     check(params("/announcements/recipients", "get") == ["ids", "kind"], "recipient count query keys")
+    check(params("/announcements/{id}/readers", "get") == ["limit", "offset"], "announcement reader query keys")
     check(params("/members", "get") == ["afterId", "limit", "offset", "q", "siteId", "status"],
           f"member list query keys: {params('/members', 'get')}")
     check(params("/membership-plans", "get") == ["isActive", "limit", "offset", "q"],

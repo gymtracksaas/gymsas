@@ -6,7 +6,7 @@ import { renderDashboardFile, signInForPageRender } from "../../../../test-suppo
 const id = (n) => `00000000-0000-4000-8000-${String(n).padStart(12, "0")}`;
 const user = { id: id(10), email: "owner@example.test" };
 signInForPageRender(user);
-const { countRecipients, searchPeople } = await import("./audience-actions.ts");
+const { countRecipients, loadReaders, searchPeople } = await import("./audience-actions.ts");
 const { submitAnnouncement } = await import("./actions.ts");
 
 const organization = {
@@ -91,7 +91,7 @@ test("publishing sends the audience, and a refusal differs from an unconfirmed r
 
 const announcement = (n, audience, overrides = {}) => ({
   id: id(n), priority: "normal", title: `Annonce ${n}`, body: "Message", publishedAt: "2026-12-20T10:00:00.000Z",
-  withdrawnAt: null, expired: false, expiresAt: null, siteIds: null, audience, ...overrides,
+  withdrawnAt: null, expired: false, expiresAt: null, siteIds: null, audience, readings: { recipients: 4, read: 2 }, ...overrides,
 });
 const text = (html) => html.replaceAll("<!-- -->", "").split("<")
   .map((piece) => piece.slice(piece.indexOf(">") + 1).trim()).filter(Boolean).join(" | ");
@@ -134,6 +134,61 @@ test("the recipient count warns when nobody else receives the announcement and o
   assert.match(await shown(0, "people"), /Choisissez au moins une personne active/);
   assert.equal(await shown(1), "1 personne recevra cette annonce, en plus de vous.");
   assert.equal(await shown(12), "12 personnes recevront cette annonce, en plus de vous.");
+});
+
+test("the history shows readings, recipients and untracked announcements without another request", async () => {
+  const everyone = { kind: "everyone", targets: [] };
+  const page = await announcementsPage([
+    announcement(50, everyone),
+    announcement(51, everyone, { readings: { recipients: 4, read: 0 }, withdrawnAt: "2026-12-21T10:00:00.000Z" }),
+    announcement(52, everyone, { readings: { recipients: 0, read: 0 } }),
+    announcement(53, everyone, { readings: null }),
+  ]);
+  const card = (n) => page.slice(page.indexOf(`Annonce ${n} |`), n === 53 ? undefined : page.indexOf(`Annonce ${n + 1} |`));
+  assert.match(card(50), /\| 2 \/ 4 lues \| Voir les lectures/);
+  assert.match(card(51), /\| 0 \/ 4 lues \| Voir les lectures/);
+  assert.match(card(52), /\| Aucun destinataire/);
+  assert.doesNotMatch(card(52), /Voir les lectures/);
+  assert.match(card(53), /\| Lectures non suivies/);
+  assert.doesNotMatch(card(53), /Voir les lectures/);
+});
+
+test("a history with unusable readings is refused, not guessed", async () => {
+  for (const readings of [undefined, {}, { recipients: 1, read: 2 }, { recipients: -1, read: 0 }, { recipients: "4", read: 2 }]) {
+    calls.length = 0;
+    assert.match(await announcementsPage([announcement(50, { kind: "everyone", targets: [] }, { readings })]), /Annonces indisponibles/);
+  }
+});
+
+test("the list of readings keeps the order of the API and shows Morocco time", async () => {
+  const items = [
+    { id: id(30), name: "Karim", email: "karim@example.test", readAt: null },
+    { id: id(31), name: null, email: null, readAt: null },
+    { id: id(32), name: "Salma", email: null, readAt: "2026-12-20T11:42:00.000Z" },
+  ];
+  respond = () => Response.json({ items, limit: 100, offset: 100, hasMore: true });
+  const page = await loadReaders(organization.id, null, id(50), 100);
+  assert.deepEqual(calls.map(({ path }) => path), [`/announcements/${id(50)}/readers?limit=100&offset=100`]);
+  assert.equal(page.hasMore, true);
+  assert.deepEqual(page.items.map(({ name, readLabel }) => [name, readLabel === null]), [
+    ["Karim (karim@example.test)", true], ["Personne sans nom", true], ["Salma", false],
+  ]);
+  assert.match(page.items[2].readLabel, /20.*2026.*12:42/);
+});
+
+test("the list of readings is never guessed and never asked with a malformed request", async () => {
+  const valid = { items: [], limit: 100, offset: 0, hasMore: false };
+  for (const answer of [failure(403), failure(404), failure(503), Response.json({ ...valid, offset: 100 }), Response.json({ ...valid, hasMore: null }),
+    Response.json({ ...valid, items: [{ id: id(30), name: "Karim", email: null }] }), Response.json({ ...valid, items: [{ name: "Karim", readAt: null }] }),
+    Response.json({ ...valid, items: [{ id: id(30), name: "Karim", email: null, readAt: "midi" }] })]) {
+    respond = () => answer;
+    assert.equal(await loadReaders(organization.id, null, id(50), 0), null);
+  }
+  calls.length = 0;
+  assert.equal(await loadReaders(organization.id, "other", id(50), 0), null);
+  assert.equal(await loadReaders(organization.id, null, "../staff", 0), null);
+  assert.equal(await loadReaders(organization.id, null, id(50), -1), null);
+  assert.equal(calls.length, 0);
 });
 
 test("a history without a readable audience is refused, not guessed", async () => {

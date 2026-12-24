@@ -10,7 +10,7 @@ import { BudgetReport, REQUEST_BUDGETS, RequestRecorder, budgetViolations, evalu
 type Completion = { method: string; path: string; status: number };
 type ApiEvent = { phase: "start" | "end"; path: string };
 type Hold = { path: string; gate: Promise<void> };
-type Fault = { path: string; status: number };
+type Fault = { path: string; status: number; method?: string };
 
 type ApiSink = { recorder?: RequestRecorder };
 
@@ -26,7 +26,7 @@ const test = journeyTest.extend<{}, { completions: Completion[]; events: ApiEven
       apiSink.recorder?.apiStarted({ method, path });
       const held = method === "GET" ? holds.find(hold => pathOnly(path) === hold.path) : undefined;
       if (held) await held.gate;
-      const fault = method === "GET" ? faults.findIndex(item => pathOnly(path) === item.path) : -1;
+      const fault = faults.findIndex(item => (item.method ?? "GET") === method && pathOnly(path) === item.path);
       return fault < 0 ? undefined : faults.splice(fault, 1)[0]!.status;
     });
   }, { scope: "worker" }],
@@ -1046,9 +1046,12 @@ test("notification bell reads active announcements once per opening", async ({ p
     await expect(titles.first()).toContainText(`Second ${stamp}`);
     await titles.first().press("Enter");
     await expect(panel.getByText(`Information Second ${stamp}`)).toBeVisible();
+    const remaining = page.getByRole("button", { name: "Notifications (1)", exact: true });
+    await expect(remaining).toBeVisible();
+    await settled(completions);
     await page.keyboard.press("Escape");
-    await expect(bell).toBeFocused();
-    await bell.click();
+    await expect(remaining).toBeFocused();
+    await remaining.click();
     await expect(titles.first()).toContainText(`Second ${stamp}`);
     await page.keyboard.press("Escape");
     await settled(completions);
@@ -1058,6 +1061,123 @@ test("notification bell reads active announcements once per opening", async ({ p
     await page.reload();
     await page.getByRole("button", { name: "Notifications", exact: true }).click();
     await expect(page.getByText("Aucune annonce active.")).toBeVisible();
+  } finally {
+    acceptance.harness.adminSql(`DELETE FROM app.announcements WHERE organization_id = '${org}' AND title IN ('First ${stamp}', 'Second ${stamp}')`);
+  }
+});
+
+test("staff see what they have not read and the owner sees who has read", async ({ page, browser, acceptance, completions, faults }) => {
+  const { scopedStaff, manager } = JOURNEY_FIXTURES;
+  const org = owner.organizationId;
+  const stamp = randomUUID().slice(0, 8);
+  const [first, second, old] = [`First ${stamp}`, `Second ${stamp}`, `Old ${stamp}`];
+  const name = (membershipId: string, value: string) => acceptance.harness.adminSql(
+    `UPDATE app.staff_memberships SET display_name = ${value} WHERE id = '${membershipId}'`);
+  const desk = await browser.newPage({ baseURL: LOCAL_WEB_URL });
+  const managerPage = await browser.newPage({ baseURL: LOCAL_WEB_URL });
+  const bell = (on: Page, unread: number) => on.getByRole("button", { name: unread ? `Notifications (${unread})` : "Notifications", exact: true });
+  const panel = desk.getByRole("dialog", { name: "Notifications" });
+  const item = (title: string) => panel.locator("summary").filter({ hasText: title });
+  const recorded = () => acceptance.harness.queryRows(`SELECT r.staff_membership_id AS person FROM app.announcement_reads r
+    JOIN app.announcements a ON a.id = r.announcement_id WHERE a.title IN ('${first}', '${second}', '${old}')`).map(({ person }) => person);
+  try {
+    name(scopedStaff.staffMembershipId, "'Amina Desk'");
+    name(manager.staffMembershipId, "'Karim Manager'");
+    acceptance.harness.adminSql(`INSERT INTO app.announcements(organization_id, created_by, title, body, published_at, reads_tracked)
+      SELECT '${org}', '${owner.staffMembershipId}', entries.title, 'Texte ' || entries.title, entries.published, entries.tracked
+      FROM (VALUES ('${old}', now() - interval '2 minutes', false), ('${first}', now() - interval '1 minute', true), ('${second}', now(), true)
+      ) AS entries(title, published, tracked)`);
+    await settled(completions);
+    const start = completions.length;
+    const calls = () => completions.slice(start).map(({ method, path }) => `${method} ${pathOnly(path)}`).filter(call => call.includes("/announcements"));
+    const writes = () => calls().filter(call => call === "POST /announcements/:id/read").length;
+
+    await signIn(desk, scopedStaff);
+    await bell(desk, 2).click();
+    await expect(panel).toContainText("Le propriétaire de la salle voit quelles annonces vous avez lues.");
+    await expect(item(first)).toContainText("Non lue");
+    await expect(item(second)).toContainText("Non lue");
+    await expect(item(old)).not.toContainText(/lue/i);
+    await desk.keyboard.press("Escape");
+    await expect(bell(desk, 2), "opening the bell marks nothing").toBeVisible();
+    expect(recorded()).toEqual([]);
+
+    faults.push({ path: "/announcements/:id/read", status: 503, method: "POST" });
+    await bell(desk, 2).click();
+    await item(second).click();
+    await expect.poll(writes).toBe(1);
+    await expect(bell(desk, 2), "an unsaved reading stays unread").toBeVisible();
+    await expect(item(second)).toContainText("Non lue");
+    await expect(panel.getByText(`Texte ${second}`)).toBeVisible();
+    await item(second).click();
+    await item(second).click();
+    await expect(item(second)).toContainText("Lue");
+    await expect(bell(desk, 1)).toBeVisible();
+    await expect.poll(recorded).toEqual([scopedStaff.staffMembershipId]);
+    await item(second).click();
+    await item(second).click();
+    await item(old).click();
+    await expect(panel.getByText(`Texte ${old}`)).toBeVisible();
+    await settled(completions);
+    expect(calls(), "two openings of the bell, one failed write and one retry").toEqual([
+      "GET /announcements", "GET /announcements", "POST /announcements/:id/read", "POST /announcements/:id/read",
+    ]);
+    await desk.reload();
+    await expect(bell(desk, 1), "the reading is kept").toBeVisible();
+    await signIn(managerPage, manager);
+    await expect(bell(managerPage, 2), "another person keeps their own state").toBeVisible();
+
+    await signIn(page, owner);
+    await page.setViewportSize({ width: 390, height: 844 });
+    await page.goto(scoped("/dashboard/announcements"));
+    const card = (title: string) => page.getByRole("region", { name: "Historique des annonces" }).locator("[data-slot=card]").filter({ hasText: title });
+    await expect(card(first)).toContainText(/0 \/ \d+ lues/);
+    await expect(card(second)).toContainText(/1 \/ \d+ lues/);
+    await expect(card(old)).toContainText("Lectures non suivies");
+    await card(second).getByRole("button", { name: `Voir les lectures : ${second}` }).click();
+    const readers = page.getByRole("group", { name: `Lectures : ${second}` });
+    await expect(readers.getByRole("region", { name: "Non lue", exact: true })).toContainText("Karim Manager");
+    await expect(readers.getByRole("region", { name: "Lue", exact: true })).toContainText("Amina Desk");
+    await expect(readers.getByRole("region", { name: "Lue", exact: true }).getByRole("listitem")).toHaveCount(1);
+    expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth), "the readings fit a phone").toBe(true);
+  } finally {
+    faults.length = 0;
+    await desk.close();
+    await managerPage.close();
+    name(scopedStaff.staffMembershipId, "NULL");
+    name(manager.staffMembershipId, "NULL");
+    acceptance.harness.adminSql(`DELETE FROM app.announcements WHERE organization_id = '${org}' AND title IN ('${first}', '${second}', '${old}')`);
+  }
+});
+
+test("a page restored from history does not bring back a read announcement", async ({ page, acceptance, completions }) => {
+  const org = owner.organizationId;
+  const stamp = randomUUID().slice(0, 8);
+  const sidebar = page.getByRole("complementary", { name: "Workspace sidebar" });
+  const bell = (unread: number) => page.getByRole("button", { name: `Notifications (${unread})`, exact: true });
+  acceptance.harness.adminSql(`INSERT INTO app.announcements(organization_id, created_by, title, body, published_at)
+    VALUES ('${org}', '${owner.staffMembershipId}', 'First ${stamp}', 'Texte complet', now() - interval '1 minute'),
+      ('${org}', '${owner.staffMembershipId}', 'Second ${stamp}', 'Texte complet', now())`);
+  try {
+    await page.setViewportSize({ width: 1280, height: 800 });
+    await signIn(page, owner);
+    await sidebar.getByRole("link", { name: "Members", exact: true }).click();
+    await expect(page.getByRole("heading", { level: 1, name: "Members" })).toBeVisible();
+    await bell(2).click();
+    await page.getByRole("dialog", { name: "Notifications" }).locator("summary").filter({ hasText: `First ${stamp}` }).click();
+    await expect(bell(1)).toBeVisible();
+    await settled(completions);
+    await page.keyboard.press("Escape");
+    await sidebar.getByRole("link", { name: "Plans", exact: true }).click();
+    await expect(page.getByRole("heading", { level: 1, name: "Membership plans" })).toBeVisible();
+    await expect(bell(1)).toBeVisible();
+    await settled(completions);
+    const from = completions.length;
+    await page.goBack();
+    await expect(page.getByRole("heading", { level: 1, name: "Members" })).toBeVisible();
+    await settled(completions);
+    await expect(bell(1)).toBeVisible();
+    expect(completions.slice(from).filter(({ path }) => path.startsWith("/announcements")), "the return needs no announcement request").toHaveLength(0);
   } finally {
     acceptance.harness.adminSql(`DELETE FROM app.announcements WHERE organization_id = '${org}' AND title IN ('First ${stamp}', 'Second ${stamp}')`);
   }
@@ -1292,6 +1412,8 @@ publicationTest("owner publishes an announcement for staff and preserves withdra
     await expect(staff.getByRole("region", { name: "Annonce importante" })).toContainText(title);
     await staff.getByRole("dialog", { name: "Notifications" }).getByText(title).click();
     await expect(staff.getByRole("dialog", { name: "Notifications" }).getByText(message)).toBeVisible();
+    await expect.poll(() => acceptance.harness.queryRows(`SELECT r.read_at FROM app.announcement_reads r JOIN app.announcements a ON a.id = r.announcement_id
+      WHERE a.title = '${title}' AND r.staff_membership_id = '${JOURNEY_FIXTURES.manager.staffMembershipId}'`).length, { message: "opening the text records one reading" }).toBe(1);
     await staff.keyboard.press("Escape");
     const moveManager = (siteId: string) => acceptance.harness.adminSql(
       `UPDATE app.site_assignments SET site_id = '${siteId}' WHERE staff_membership_id = '${JOURNEY_FIXTURES.manager.staffMembershipId}' AND revoked_at IS NULL`,
@@ -1316,6 +1438,7 @@ publicationTest("owner publishes an announcement for staff and preserves withdra
     await dialog.getByRole("button", { name: "Confirmer le retrait" }).click();
     await expect(page.getByRole("status").filter({ hasText: "Annonce retirée : " + title })).toBeFocused();
     await expect(history.getByText(/Retirée le/)).toBeVisible();
+    await expect(history.getByText(/^1 \/ \d+ lues$/), "a withdrawn announcement keeps its readings").toBeVisible();
     await expect(history.getByText(title)).toBeVisible();
     await expect(page).toHaveURL(path);
     await expect(page.getByLabel("Titre", { exact: true })).toHaveValue(draftTitle);

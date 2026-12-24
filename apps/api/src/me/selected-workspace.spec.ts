@@ -132,24 +132,34 @@ describe('SelectedWorkspaceInterceptor', () => {
 });
 
 describe('loadSelectedWorkspace announcement summary', () => {
-  const important = { id: '00000000-0000-4000-8000-000000000031', title: 'Closed', body: 'Friday', publishedAt: '2026-12-17T08:00:00+00:00', priority: 'important' };
+  const important = { id: '00000000-0000-4000-8000-000000000031', title: 'Closed', body: 'Friday', publishedAt: '2026-12-17T08:00:00+00:00', priority: 'important', read: false };
 
   it('projects the bell summary from the same workspace statement', async () => {
     const statements: string[] = [];
     const workspace = await loadSelectedWorkspace(
-      txReturning(ORG_A, statements, { total: 3, delay: 1500.2, importantAnnouncement: important }),
+      txReturning(ORG_A, statements, { total: 3, unread: 2, delay: 1500.2, importantAnnouncement: important }),
       { id: USER }, ORG_A, RbacRolloutState.disabled(),
     );
     expect(statements).toHaveLength(1);
-    expect(workspace?.announcementSummary).toEqual({ total: 3, importantAnnouncement: important, refreshAfterMs: 1501 });
+    expect(workspace?.announcementSummary).toEqual({ total: 3, unread: 2, importantAnnouncement: important, refreshAfterMs: 1501 });
   });
 
   it('omits the refresh hint when nothing expires and drops a malformed important announcement', async () => {
     const workspace = await loadSelectedWorkspace(
-      txReturning(ORG_A, [], { total: 1, delay: null, importantAnnouncement: { ...important, priority: 'normal' } }),
+      txReturning(ORG_A, [], { total: 1, unread: 0, delay: null, importantAnnouncement: { ...important, priority: 'normal' } }),
       { id: USER }, ORG_A, RbacRolloutState.disabled(),
     );
-    expect(workspace?.announcementSummary).toEqual({ total: 1, importantAnnouncement: null });
+    expect(workspace?.announcementSummary).toEqual({ total: 1, unread: 0, importantAnnouncement: null });
+  });
+
+  it('keeps an announcement without reading records apart from a read or an unread one', async () => {
+    for (const [stored, read] of [[true, true], [false, false], [null, null], [undefined, null], ['yes', null]] as const) {
+      const workspace = await loadSelectedWorkspace(
+        txReturning(ORG_A, [], { total: 1, unread: read === false ? 1 : 0, delay: null, importantAnnouncement: { ...important, read: stored } }),
+        { id: USER }, ORG_A, RbacRolloutState.disabled(),
+      );
+      expect(workspace?.announcementSummary?.importantAnnouncement?.read).toBe(read);
+    }
   });
 
   it('returns no summary when the database withholds it for an inactive organization', async () => {
