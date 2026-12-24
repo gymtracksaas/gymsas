@@ -730,7 +730,7 @@ function buildTelemetry(
           }
 
           const warning = durationSeconds >= slowRequestSeconds || fields.outcome === 'timeout' ||
-            Boolean(auth && category !== 'read_cancelled' && !category?.endsWith('_denied'));
+            auth?.status === 401 || (auth?.status === 503 && category !== 'read_cancelled');
           logger.emit({
             severityNumber: warning ? SeverityNumber.WARN : SeverityNumber.INFO,
             severityText: warning ? 'WARN' : 'INFO',

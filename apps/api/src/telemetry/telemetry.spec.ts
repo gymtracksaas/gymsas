@@ -214,14 +214,17 @@ describe('telemetry request observations', () => {
     { status: 503, category: 'jwks_unavailable', durationMs: 20, severity: 'WARN' },
     { status: 503, category: 'verification_unavailable', durationMs: 20, severity: 'WARN' },
     { status: 503, category: 'read_deadline_exceeded', durationMs: 20, severity: 'WARN' },
+    { status: 401, category: 'invalid_token', durationMs: 20, severity: 'WARN' },
+    { status: 401, category: 'credential_gate_denied', durationMs: 20, severity: 'WARN' },
     { status: 503, category: 'read_cancelled', durationMs: 20, severity: 'INFO' },
     { status: 403, category: 'permission_denied', durationMs: 20, severity: 'INFO' },
     { status: 403, category: 'credential_gate_denied', durationMs: 20, severity: 'INFO' },
+    { status: 403, category: 'permission_denied', durationMs: 1200, severity: 'WARN' },
     { status: 404, category: undefined, durationMs: 20, severity: 'INFO' },
     { status: 400, category: undefined, durationMs: 20, severity: 'INFO' },
     { status: 200, category: undefined, durationMs: 20, severity: 'INFO' },
-    { status: 200, category: undefined, durationMs: 950, severity: 'INFO' },
-    { status: 200, category: undefined, durationMs: 1050, severity: 'WARN' },
+    { status: 200, category: undefined, durationMs: 999, severity: 'INFO' },
+    { status: 200, category: undefined, durationMs: 1000, severity: 'WARN' },
     { status: 200, category: undefined, durationMs: 1200, severity: 'WARN' },
     { status: 408, category: undefined, durationMs: 20, severity: 'WARN' },
     { status: 504, category: undefined, durationMs: 20, severity: 'WARN' },
@@ -230,10 +233,10 @@ describe('telemetry request observations', () => {
     const item = harness();
     const response = fakeResponse(status);
     const request = fakeRequest({ route: { path: '/members/:id' } });
-    const started = process.hrtime.bigint();
+    const clock = vi.spyOn(process.hrtime, 'bigint').mockReturnValue(0n);
     invoke(item.telemetry, request, response);
     if (category) authenticationFailures.set(request, category);
-    const clock = vi.spyOn(process.hrtime, 'bigint').mockReturnValue(started + BigInt(durationMs) * 1_000_000n);
+    clock.mockReturnValue(BigInt(durationMs) * 1_000_000n);
     response.finish();
     clock.mockRestore();
     await item.telemetry.flush();
@@ -241,6 +244,24 @@ describe('telemetry request observations', () => {
       JSON.parse(String(body)).event === 'http.server.request.completed');
     expect(completions).toHaveLength(1);
     expect(completions[0]).toMatchObject({ severityText: severity });
+  });
+
+  it.each([
+    { durationMs: 20, severity: 'INFO' },
+    { durationMs: 1000, severity: 'WARN' },
+  ])('uses $severity when the user leaves after $durationMs ms', async ({ durationMs, severity }) => {
+    const item = harness();
+    const response = fakeResponse();
+    const clock = vi.spyOn(process.hrtime, 'bigint').mockReturnValue(0n);
+    invoke(item.telemetry, fakeRequest({ route: { path: '/members' } }), response);
+    clock.mockReturnValue(BigInt(durationMs) * 1_000_000n);
+    response.close();
+    clock.mockRestore();
+    await item.telemetry.flush();
+    const records = item.logs.getFinishedLogRecords();
+    expect(records).toHaveLength(1);
+    expect(records[0]).toMatchObject({ severityText: severity });
+    expect(JSON.parse(String(records[0]?.body))).toMatchObject({ outcome: 'aborted' });
   });
 
   it.each([
