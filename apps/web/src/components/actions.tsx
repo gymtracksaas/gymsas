@@ -86,7 +86,7 @@ export function ActionList({
 
 export function LogoutForm({
   emphasis = "secondary",
-  label = "Log out",
+  label = "Se déconnecter",
   className,
 }: {
   emphasis?: ActionEmphasis;

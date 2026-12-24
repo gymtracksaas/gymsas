@@ -9,18 +9,18 @@ export function QuickMemberSearch({ organizationId }: { organizationId: string }
     <Form action="/dashboard/members" prefetch={false} className="flex min-w-0 flex-col items-stretch gap-3 sm:flex-row sm:flex-wrap sm:items-end">
       <input type="hidden" name="organization" value={organizationId} />
       <div className="flex min-w-0 flex-1 flex-col gap-1.5 sm:min-w-44 sm:max-w-md">
-        <Label htmlFor="dashboard-member-search">Find a member</Label>
+        <Label htmlFor="dashboard-member-search">Rechercher un membre</Label>
         <Input
           autoComplete="off"
           className="h-11"
           id="dashboard-member-search"
           maxLength={100}
           name="q"
-          placeholder="Name, phone or member number"
+          placeholder="Nom, téléphone ou matricule"
           type="search"
         />
       </div>
-      <Button className="min-h-11" type="submit">Search</Button>
+      <Button className="min-h-11" type="submit">Rechercher</Button>
     </Form>
   );
 }

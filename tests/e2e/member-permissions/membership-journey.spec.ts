@@ -39,7 +39,7 @@ const planTest = test.extend<{}, { planTraffic: PlanTraffic }>({
   },
 });
 
-planTest('Add membership explains empty plan results and keeps the dialog context when clearing search', async ({ page, acceptance, planTraffic }, testInfo) => {
+planTest('Create membership explains empty plan results and keeps the dialog context when clearing search', async ({ page, acceptance, planTraffic }, testInfo) => {
   const { harness } = acceptance;
   const { owner, manager } = JOURNEY_FIXTURES;
   const organization = randomUUID();
@@ -60,24 +60,24 @@ planTest('Add membership explains empty plan results and keeps the dialog contex
 
   await signIn(page, manager);
   await page.goto(listPath);
-  await page.getByRole('link', { name: 'Add membership', exact: true }).click();
-  const dialog = page.getByRole('dialog', { name: 'Create membership' });
+  await page.getByRole('link', { name: 'Créer un abonnement', exact: true }).click();
+  const dialog = page.getByRole('dialog', { name: 'Créer un abonnement' });
   const siteField = dialog.getByRole('combobox', { name: 'Site', exact: true });
-  await expect(dialog.getByText('Choose a site to see its members.')).toBeVisible();
+  await expect(dialog.getByText('Choisissez un site pour voir ses membres.')).toBeVisible();
   const beforeSite = planTraffic.requests.length;
   await siteField.selectOption(site);
   await expect(page).toHaveURL(createPath);
   await test.step('explain the empty active catalog to Staff', async () => {
     await captureProofScreenshot(page, testInfo, 'staff-empty-catalog');
-    await expect(dialog.getByRole('heading', { name: 'No active membership plans' }), 'staff see active plan setup guidance').toBeVisible();
+    await expect(dialog.getByRole('heading', { name: 'Aucune formule active' }), 'staff see active plan setup guidance').toBeVisible();
   });
-  await expect(dialog.getByText('Ask an owner to add or reactivate a plan before creating a membership.')).toBeVisible();
-  await expect(dialog.getByRole('link', { name: 'Go to Plans' })).toHaveCount(0);
-  await expect(dialog.getByRole('button', { name: 'Create membership' })).toHaveCount(0);
+  await expect(dialog.getByText('Demandez au propriétaire d’ajouter ou de réactiver une formule avant de créer un abonnement.')).toBeVisible();
+  await expect(dialog.getByRole('link', { name: 'Ouvrir les formules' })).toHaveCount(0);
+  await expect(dialog.getByRole('button', { name: 'Créer un abonnement' })).toHaveCount(0);
   expect(planTraffic.requests.slice(beforeSite), 'site selection needs only its normal active plan request').toEqual([activePlanPath]);
 
-  await dialog.getByRole('link', { name: 'Back to memberships' }).click();
-  await page.getByRole('button', { name: 'Discard changes', exact: true }).click();
+  await dialog.getByRole('link', { name: 'Retour aux abonnements' }).click();
+  await page.getByRole('button', { name: 'Abandonner', exact: true }).click();
   await expect(dialog).toBeHidden();
   await signOut(page);
   await expect(page).toHaveURL(/\/$/);
@@ -86,32 +86,32 @@ planTest('Add membership explains empty plan results and keeps the dialog contex
   `);
   await signIn(page, owner);
   await page.goto(createPath);
-  await expect(page.getByRole('heading', { name: 'No active membership plans' })).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'Aucune formule active' })).toBeVisible();
   await captureProofScreenshot(page, testInfo, 'owner-inactive-catalog');
-  await page.getByRole('link', { name: 'Go to Plans' }).click();
+  await page.getByRole('link', { name: 'Ouvrir les formules' }).click();
   await expect(page).toHaveURL(`/dashboard/plans?organization=${organization}`);
 
   planTraffic.fail = true;
   await page.goto(createPath);
-  await expect(page.getByRole('heading', { name: 'Memberships unavailable' })).toBeVisible();
-  await expect(page.getByRole('heading', { name: /No (matching )?active/ })).toHaveCount(0);
+  await expect(page.getByRole('heading', { name: 'Abonnements indisponibles' })).toBeVisible();
+  await expect(page.getByRole('heading', { name: /^Aucune formule active/ })).toHaveCount(0);
   planTraffic.fail = false;
 
   harness.adminSql(`UPDATE app.membership_plans SET is_active=true WHERE id='${plan}';`);
   await page.goto(listPath);
-  await page.getByRole('link', { name: 'Add membership', exact: true }).click();
+  await page.getByRole('link', { name: 'Créer un abonnement', exact: true }).click();
   await siteField.selectOption(site);
-  const memberField = dialog.getByRole('combobox', { name: 'Active member' });
+  const memberField = dialog.getByRole('combobox', { name: 'Membre actif' });
   await memberField.fill('Mina');
-  const planSearch = dialog.getByRole('textbox', { name: 'Find plan', exact: true });
+  const planSearch = dialog.getByRole('textbox', { name: 'Rechercher une formule', exact: true });
   const beforeSearch = planTraffic.requests.length;
   await planSearch.fill('No such plan');
-  await expect(dialog.getByRole('heading', { name: 'No matching active plans' })).toBeVisible();
+  await expect(dialog.getByRole('heading', { name: 'Aucune formule active ne correspond' })).toBeVisible();
   expect(planTraffic.requests.slice(beforeSearch), 'a filtered empty result needs a single filtered request').toEqual([`${activePlanPath}&q=No+such+plan`]);
   await captureProofScreenshot(page, testInfo, 'owner-no-matching-plans');
 
   const beforeClear = planTraffic.requests.length;
-  await dialog.getByRole('link', { name: 'Clear search' }).click();
+  await dialog.getByRole('link', { name: 'Effacer la recherche' }).click();
   await expect(page).toHaveURL(createPath);
   await expect(siteField).toHaveValue(site);
   await expect(planSearch).toHaveValue('');
@@ -122,13 +122,13 @@ planTest('Add membership explains empty plan results and keeps the dialog contex
 
   await planSearch.fill('Monthly');
   await expect(page).toHaveURL(`${createPath}&planQ=Monthly`);
-  await dialog.getByRole('button', { name: 'Show members' }).click();
+  await dialog.getByRole('button', { name: 'Afficher les membres' }).click();
   await dialog.getByRole('option', { name: 'Mina Test', exact: false }).click();
   await expect(memberField).toHaveValue('Mina Test');
-  await dialog.getByLabel('Plan', { exact: true }).selectOption(plan);
-  await dialog.getByLabel('Start date', { exact: true }).fill(dayOffset(0));
-  await dialog.getByLabel('End date', { exact: true }).fill(dayOffset(30));
-  await dialog.getByRole('button', { name: 'Create membership', exact: true }).click();
+  await dialog.getByLabel('Formule', { exact: true }).selectOption(plan);
+  await dialog.getByLabel('Date de début', { exact: true }).fill(dayOffset(0));
+  await dialog.getByLabel('Date de fin', { exact: true }).fill(dayOffset(30));
+  await dialog.getByRole('button', { name: 'Créer un abonnement', exact: true }).click();
   await expect(page).toHaveURL(/\/dashboard\/memberships\/[0-9a-f-]{36}/);
   expect(harness.queryRows(`SELECT id FROM app.memberships WHERE customer_id='${member}' AND membership_plan_id='${plan}'`)).toHaveLength(1);
 });
@@ -164,8 +164,8 @@ test('standard creation filters member choices by site and saves only the chosen
   await test.step('sign in and open standard membership creation', async () => {
     await signIn(page, owner);
     await page.goto(`${LOCAL_WEB_URL}/dashboard/memberships?organization=${encodeURIComponent(organizationId)}`);
-    await page.getByRole('link', { name: 'Add membership', exact: true }).click();
-    await expect(page.getByRole('dialog', { name: 'Create membership' })).toBeVisible();
+    await page.getByRole('link', { name: 'Créer un abonnement', exact: true }).click();
+    await expect(page.getByRole('dialog', { name: 'Créer un abonnement' })).toBeVisible();
     await expect(page, 'memberships list opens the creation surface').toHaveURL(/\/dashboard\/memberships\/new/);
     expect(organizationOf(page.url()), 'creation stays scoped to the organization').toBe(organizationId);
   });
@@ -179,10 +179,10 @@ test('standard creation filters member choices by site and saves only the chosen
     });
     await page.getByRole('combobox', { name: 'Site', exact: true }).selectOption({ label: primarySite.name });
     await expect(page, 'choice loading keeps the selected site').toHaveURL(new RegExp(`siteId=${primarySite.id}`));
-    const picker = page.getByRole('combobox', { name: 'Active member' });
+    const picker = page.getByRole('combobox', { name: 'Membre actif' });
     await expect(picker).toBeVisible();
     expect(lookupRequests, 'mounting the member picker does not request options').toEqual([]);
-    await page.getByRole('button', { name: 'Show members' }).click();
+    await page.getByRole('button', { name: 'Afficher les membres' }).click();
     await expect(page.getByRole('option', { name: new RegExp(memberName) })).toBeVisible();
     expect(lookupRequests).toEqual([{ organizationId, siteId: primarySite.id, query: '', offset: 0 }]);
     await expectNoMembershipMember(page, `Choice${stamp}`, otherMemberName, memberName);
@@ -190,18 +190,18 @@ test('standard creation filters member choices by site and saves only the chosen
 
   await test.step('create the membership for the chosen member and plan', async () => {
     await chooseMembershipMember(page, `Choice${stamp}`, memberName);
-    await page.getByLabel('Plan', { exact: true }).selectOption({ label: `${planName} · 120,00 MAD` });
-    await page.getByLabel('Start date', { exact: true }).fill(startDate);
-    await page.getByLabel('End date', { exact: true }).fill(endDate);
-    await page.getByLabel('Recorded status', { exact: true }).selectOption('active');
-    await page.getByRole('button', { name: 'Create membership', exact: true }).click();
+    await page.getByLabel('Formule', { exact: true }).selectOption({ label: `${planName} · 120,00 MAD` });
+    await page.getByLabel('Date de début', { exact: true }).fill(startDate);
+    await page.getByLabel('Date de fin', { exact: true }).fill(endDate);
+    await page.getByLabel('Statut enregistré', { exact: true }).selectOption('active');
+    await page.getByRole('button', { name: 'Créer un abonnement', exact: true }).click();
     await expect(page, 'creation lands on the membership detail page').toHaveURL(/\/dashboard\/memberships\/[0-9a-f-]{36}/, { timeout: 30_000 });
   });
 
   await test.step('confirm the detail names the intended member and plan and the stored row matches', async () => {
     expect(organizationOf(page.url()), 'membership detail stays scoped to the organization').toBe(organizationId);
     const membershipId = new URL(page.url()).pathname.split('/').pop() ?? '';
-    await expect(page.getByRole('heading', { name: 'Membership details', exact: true }), 'membership detail heading is shown').toBeVisible();
+    await expect(page.getByRole('heading', { name: 'Détails de l’abonnement', exact: true }), 'membership detail heading is shown').toBeVisible();
     const memberLink = page.getByRole('link', { name: memberName, exact: true });
     await expect(memberLink, 'detail links the chosen member').toHaveAttribute('href', `/dashboard/members/${memberId}?organization=${organizationId}`);
     const planLink = page.getByRole('link', { name: planName, exact: true });
@@ -247,22 +247,22 @@ test('editing recorded status and dates persists on details and history after re
 
   await test.step('change recorded status and end date', async () => {
     await page.goto(`${LOCAL_WEB_URL}/dashboard/memberships/${membershipId}?organization=${encodeURIComponent(organizationId)}`);
-    await expect(page.getByText('Recorded status: Active.', { exact: true }), 'detail starts with the arranged recorded status').toBeVisible();
-    await page.getByRole('link', { name: 'Edit membership', exact: true }).click();
-    await expect(page.getByRole('dialog', { name: 'Edit membership' })).toBeVisible();
+    await expect(page.getByText('Statut enregistré : Actif.', { exact: true }), 'detail starts with the arranged recorded status').toBeVisible();
+    await page.getByRole('link', { name: 'Modifier l’abonnement', exact: true }).click();
+    await expect(page.getByRole('dialog', { name: 'Modifier l’abonnement' })).toBeVisible();
     await expect(page, 'edit surface opens for the arranged membership').toHaveURL(new RegExp(`/dashboard/memberships/${membershipId}/edit`));
-    await page.getByLabel('Recorded status', { exact: true }).selectOption('suspended');
-    await page.getByLabel('End date', { exact: true }).fill(updatedEndDate);
-    await page.getByRole('button', { name: 'Save membership', exact: true }).click();
+    await page.getByLabel('Statut enregistré', { exact: true }).selectOption('suspended');
+    await page.getByLabel('Date de fin', { exact: true }).fill(updatedEndDate);
+    await page.getByRole('button', { name: 'Enregistrer l’abonnement', exact: true }).click();
     await expect(page, 'save returns to the membership detail page').toHaveURL(new RegExp(`/dashboard/memberships/${membershipId}(\\?|$)`), { timeout: 30_000 });
   });
 
   await test.step('confirm the persisted detail, reload and member history', async () => {
-    await expect(page.getByText('Recorded status: Suspended.', { exact: true }), 'detail shows the edited recorded status').toBeVisible();
+    await expect(page.getByText('Statut enregistré : Suspendu.', { exact: true }), 'detail shows the edited recorded status').toBeVisible();
     const displayUpdatedEndDate = updatedEndDate.split('-').reverse().join('/');
     await expect(page.getByText(displayUpdatedEndDate, { exact: true }), 'detail shows the edited end date').toBeVisible();
     await page.reload();
-    await expect(page.getByText('Recorded status: Suspended.', { exact: true }), 'edited recorded status persists across reload').toBeVisible();
+    await expect(page.getByText('Statut enregistré : Suspendu.', { exact: true }), 'edited recorded status persists across reload').toBeVisible();
     await expect(page.getByText(displayUpdatedEndDate, { exact: true }), 'edited end date persists across reload').toBeVisible();
     const rows = acceptance.harness.queryRows(`SELECT status::text AS status, end_date::text AS end_date, membership_plan_id::text AS membership_plan_id, customer_id::text AS customer_id FROM app.memberships WHERE id = '${membershipId}'`);
     expect(rows, 'the arranged membership row still exists once').toHaveLength(1);
@@ -271,10 +271,10 @@ test('editing recorded status and dates persists on details and history after re
     expect(columnText(rows[0], 'membership_plan_id'), 'edit keeps the arranged plan').toBe(planId);
     expect(columnText(rows[0], 'customer_id'), 'edit keeps the arranged member').toBe(memberId);
     await page.goto(`${LOCAL_WEB_URL}/dashboard/members/${memberId}?organization=${encodeURIComponent(organizationId)}`);
-    const historyLink = page.getByRole('link', { name: `View membership: ${planName}, ${startDate}`, exact: true });
+    const historyLink = page.getByRole('link', { name: `Voir l’abonnement : ${planName}, ${startDate.split('-').reverse().join('/')}`, exact: true });
     await expect(historyLink, 'member history still links the edited membership').toBeVisible();
     await expect(historyLink, 'member history link stays in scope').toHaveAttribute('href', `/dashboard/memberships/${membershipId}?organization=${organizationId}`);
-    await expect(page.getByRole('main').getByText(`${startDate} – ${updatedEndDate} · Suspended`, { exact: true }), 'member history reflects the edited dates and status').toBeVisible();
+    await expect(page.getByRole('main').getByText(`${startDate.split('-').reverse().join('/')} – ${displayUpdatedEndDate} · Suspendu`, { exact: true }), 'member history reflects the edited dates and status').toBeVisible();
   });
 });
 
@@ -309,15 +309,15 @@ test('cancelling an edit and leaving creation preserves the existing membership 
 
   await test.step('discard an edit through Cancel without saving', async () => {
     await page.goto(`${LOCAL_WEB_URL}/dashboard/memberships/${membershipId}/edit?organization=${encodeURIComponent(organizationId)}`);
-    await page.getByLabel('Recorded status', { exact: true }).selectOption('cancelled');
-    await page.getByLabel('End date', { exact: true }).fill(dayOffset(10));
-    await page.getByRole('link', { name: 'Cancel', exact: true }).click();
-    await page.getByRole('button', { name: 'Discard changes', exact: true }).click();
+    await page.getByLabel('Statut enregistré', { exact: true }).selectOption('cancelled');
+    await page.getByLabel('Date de fin', { exact: true }).fill(dayOffset(10));
+    await page.getByRole('link', { name: 'Annuler', exact: true }).click();
+    await page.getByRole('button', { name: 'Abandonner', exact: true }).click();
     await expect(page, 'Cancel returns to the membership detail page').toHaveURL(new RegExp(`/dashboard/memberships/${membershipId}(\\?|$)`));
   });
 
   await test.step('confirm the existing membership is unchanged', async () => {
-    await expect(page.getByText('Recorded status: Active.', { exact: true }), 'cancelled edit leaves the recorded status').toBeVisible();
+    await expect(page.getByText('Statut enregistré : Actif.', { exact: true }), 'cancelled edit leaves the recorded status').toBeVisible();
     await expect(page.getByText(endDate.split('-').reverse().join('/'), { exact: true }), 'cancelled edit leaves the end date').toBeVisible();
     const rows = acceptance.harness.queryRows(membershipQuery);
     expect(rows, 'cancelled edit preserves the observed membership').toEqual(before);
@@ -331,11 +331,11 @@ test('cancelling an edit and leaving creation preserves the existing membership 
     await page.goto(`${LOCAL_WEB_URL}/dashboard/memberships/new?organization=${encodeURIComponent(organizationId)}`);
     await page.getByRole('combobox', { name: 'Site', exact: true }).selectOption({ label: site.name });
     await chooseMembershipMember(page, `Cancel${stamp}`, memberName);
-    await page.getByLabel('Plan', { exact: true }).selectOption({ label: `${planName} · 200,00 MAD` });
-    await page.getByLabel('Start date', { exact: true }).fill(startDate);
-    await page.getByLabel('End date', { exact: true }).fill(endDate);
-    await page.getByRole('link', { name: 'Back to memberships', exact: true }).click();
-    await page.getByRole('button', { name: 'Discard changes', exact: true }).click();
+    await page.getByLabel('Formule', { exact: true }).selectOption({ label: `${planName} · 200,00 MAD` });
+    await page.getByLabel('Date de début', { exact: true }).fill(startDate);
+    await page.getByLabel('Date de fin', { exact: true }).fill(endDate);
+    await page.getByRole('link', { name: 'Retour aux abonnements', exact: true }).click();
+    await page.getByRole('button', { name: 'Abandonner', exact: true }).click();
     await expect(page, 'back navigation returns to the memberships list').toHaveURL(/\/dashboard\/memberships\?/);
   });
 

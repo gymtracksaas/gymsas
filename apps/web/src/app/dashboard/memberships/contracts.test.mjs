@@ -70,8 +70,8 @@ test("membership list supports the API member filter, preserves it on pagination
 test("non-active provisioning and suspended organizations receive accurate read-only wording", () => {
   const list = readFileSync(new URL("./page.tsx", import.meta.url), "utf8");
   const create = readFileSync(new URL("./new/screen.tsx", import.meta.url), "utf8");
-  assert.match(list, /Membership changes are unavailable while this organization is in the \{organization\.status\} state/);
-  assert.match(create, /This organization is read-only while it is in the \{organization\.status\} state/);
+  assert.match(list, /Les abonnements ne peuvent pas être modifiés tant que cette salle n’est pas active/);
+  assert.match(create, /Cette salle est en lecture seule tant qu’elle n’est pas active/);
 });
 
 test("historical suspended Manager memberships remain visible while active scope stays site-bound", () => {
@@ -159,21 +159,21 @@ test("a refused membership operation is described by what the role actually hold
   const memberReader = { ...owner, role: "custom", customRole: { id: "role-7", name: "Member reader", permissions: ["members.read"] } };
 
   // A legacy role keeps the historical wording.
-  assert.equal(membershipForbiddenMessage(owner, "update"), "You do not have access to this organization or site.");
+  assert.equal(membershipForbiddenMessage(owner, "update"), "Vous n’avez pas accès à cette salle ou à ce site.");
   // A role that holds the update grant is never told it has no access to the
   // organization: it is told what the API refused.
   const refused = membershipForbiddenMessage(editor, "update");
-  assert.notEqual(refused, "You do not have access to this organization or site.");
+  assert.notEqual(refused, "Vous n’avez pas accès à cette salle ou à ce site.");
   assert.match(refused, /recorded status only/);
   // A role that holds the read grant but not the write grant is told what it
   // cannot do, not that the whole organization is closed to it.
-  assert.equal(membershipForbiddenMessage(reader, "update"), "Your role cannot edit memberships in this organization.");
-  assert.equal(membershipForbiddenMessage(memberReader, "read"), "Your role cannot read memberships in this organization.");
+  assert.equal(membershipForbiddenMessage(reader, "update"), "Votre rôle ne permet pas de modifier les abonnements de cette salle.");
+  assert.equal(membershipForbiddenMessage(memberReader, "read"), "Votre rôle ne permet pas de voir les abonnements de cette salle.");
   // The failure message carries the same wording, and the context-free
   // message keeps the historical one.
   assert.equal(membershipFailureMessage("forbidden", { organization: editor, capability: "update" }), refused);
-  assert.equal(membershipFailureMessage("forbidden"), "You do not have access to this organization or site.");
-  assert.equal(membershipFailureMessage("not-found", { organization: editor, capability: "update" }), "This membership or a related record is unavailable in the selected organization.");
+  assert.equal(membershipFailureMessage("forbidden"), "Vous n’avez pas accès à cette salle ou à ce site.");
+  assert.equal(membershipFailureMessage("not-found", { organization: editor, capability: "update" }), "Cet abonnement ou une fiche liée n’est pas disponible dans la salle sélectionnée.");
 });
 
 test("a refused write names its reason in the API's own order", () => {
@@ -186,20 +186,20 @@ test("a refused write names its reason in the API's own order", () => {
 
   // The grants come first: a role that lacks one is told which capability it
   // lacks, whatever the organization state is.
-  assert.equal(membershipWriteRefusalMessage(createOnly, "create"), "Your role cannot create memberships in this organization.");
-  assert.equal(membershipWriteRefusalMessage(reader, "update"), "Your role cannot edit memberships in this organization.");
+  assert.equal(membershipWriteRefusalMessage(createOnly, "create"), "Votre rôle ne permet pas de créer des abonnements dans cette salle.");
+  assert.equal(membershipWriteRefusalMessage(reader, "update"), "Votre rôle ne permet pas de modifier les abonnements de cette salle.");
   // The organization state comes next: a role that holds the route's grants
   // is told that the organization is read-only.
-  assert.equal(membershipWriteRefusalMessage({ ...creator, status: "suspended" }, "create"), "This organization is read-only while it is inactive.");
-  assert.equal(membershipWriteRefusalMessage({ ...editor, status: "suspended" }, "update"), "This organization is read-only while it is inactive.");
+  assert.equal(membershipWriteRefusalMessage({ ...creator, status: "suspended" }, "create"), "Cette salle est en lecture seule tant qu’elle n’est pas active.");
+  assert.equal(membershipWriteRefusalMessage({ ...editor, status: "suspended" }, "update"), "Cette salle est en lecture seule tant qu’elle n’est pas active.");
   // A legacy role holds the grants implicitly, so the organization state is
   // the only reason left for it.
-  assert.equal(membershipWriteRefusalMessage({ ...owner, status: "suspended" }, "update"), "This organization is read-only while it is inactive.");
+  assert.equal(membershipWriteRefusalMessage({ ...owner, status: "suspended" }, "update"), "Cette salle est en lecture seule tant qu’elle n’est pas active.");
   // The site scope comes last: a role that holds the grants in an active
   // organization is refused for the site.
-  assert.equal(membershipWriteRefusalMessage(creator, "create"), "Your role cannot create a membership at this site.");
-  assert.equal(membershipWriteRefusalMessage(editor, "update"), "You cannot edit memberships at this site.");
-  assert.equal(membershipWriteRefusalMessage(owner, "create"), "You do not have access to this organization or site.");
+  assert.equal(membershipWriteRefusalMessage(creator, "create"), "Votre rôle ne permet pas de créer un abonnement sur ce site.");
+  assert.equal(membershipWriteRefusalMessage(editor, "update"), "Vous ne pouvez pas modifier les abonnements de ce site.");
+  assert.equal(membershipWriteRefusalMessage(owner, "create"), "Vous n’avez pas accès à cette salle ou à ce site.");
 });
 
 test("a read that names a member is refused for the member read", () => {
@@ -210,14 +210,14 @@ test("a read that names a member is refused for the member read", () => {
 
   // The API resolves the filtered Member through the Member policies, so the
   // member read decides a read that names a member: the refusal names it.
-  assert.equal(membershipForbiddenMessage(reader, "read", { memberFiltered: true }), "Your role cannot read members, so memberships cannot be filtered by member here.");
+  assert.equal(membershipForbiddenMessage(reader, "read", { memberFiltered: true }), "Votre rôle ne permet pas de voir les membres : vous ne pouvez donc pas filtrer les abonnements par membre.");
   assert.equal(membershipForbiddenMessage(reader, "read", { memberFiltered: true }), MEMBERSHIP_MEMBER_FILTER_UNAVAILABLE);
   // A plain read keeps the scope wording.
-  assert.equal(membershipForbiddenMessage(reader, "read"), "Your role cannot read every membership this request asks for.");
+  assert.equal(membershipForbiddenMessage(reader, "read"), "Votre rôle ne permet pas de voir tous les abonnements demandés.");
   // A role that holds the member read is never refused for it.
-  assert.equal(membershipForbiddenMessage(memberReader, "read", { memberFiltered: true }), "Your role cannot read every membership this request asks for.");
+  assert.equal(membershipForbiddenMessage(memberReader, "read", { memberFiltered: true }), "Votre rôle ne permet pas de voir tous les abonnements demandés.");
   // A legacy role keeps the historical wording: no catalogue key binds it.
-  assert.equal(membershipForbiddenMessage(owner, "read", { memberFiltered: true }), "You do not have access to this organization or site.");
+  assert.equal(membershipForbiddenMessage(owner, "read", { memberFiltered: true }), "Vous n’avez pas accès à cette salle ou à ce site.");
   // The failure message carries the same wording.
   assert.equal(membershipFailureMessage("forbidden", { organization: reader, capability: "read", request: { memberFiltered: true } }), MEMBERSHIP_MEMBER_FILTER_UNAVAILABLE);
 });
@@ -431,5 +431,5 @@ test("an unknown create outcome blocks a second submission until the list is che
   // itself.
   assert.match(createAction, /if \(state\.outcomeUnknown\) return state/);
   assert.match(form, /disabled=\{Boolean\(state\.outcomeUnknown\)\}/);
-  assert.match(form, /Check the membership record/);
+  assert.match(form, /Vérifiez l’abonnement avant de réessayer/);
 });

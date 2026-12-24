@@ -70,7 +70,7 @@ function AdminWorkspaceHeader() {
           </p>
         </div>
         <div className="flex flex-wrap items-center gap-2">
-          <ThemeSwitch />
+          <ThemeSwitch locale="en" />
           <Link href={SWITCH_WORKSPACE_PATH} className={secondaryControlClass} prefetch={false}>
             Switch workspace
           </Link>
@@ -84,7 +84,7 @@ function AdminWorkspaceHeader() {
 /** The authorized Admin workspace: banner, section nav, and one main landmark. */
 export function AdminShell({ children }: { children: ReactNode }) {
   return (
-    <div className="flex min-h-screen flex-col bg-background text-foreground">
+    <div className="flex min-h-screen flex-col bg-background text-foreground" lang="en">
       <a
         href="#admin-content"
         className={`sr-only focus:not-sr-only focus:absolute focus:left-4 focus:top-4 focus:z-10 focus:rounded-lg focus:bg-card focus:px-4 focus:py-2 focus:font-semibold focus:text-foreground ${FOCUS}`}
@@ -113,11 +113,11 @@ export function AdminShell({ children }: { children: ReactNode }) {
  */
 export function AdminUnavailableState() {
   return (
-    <div className="flex min-h-screen flex-col bg-background text-foreground">
+    <div className="flex min-h-screen flex-col bg-background text-foreground" lang="en">
       <header className="border-b border-border">
         <div className="mx-auto flex w-full max-w-7xl items-center justify-between gap-4 px-4 py-4 sm:px-6">
           <AdminBreadcrumbs label="Workspace" items={[{ label: "Gymtrack" }]} />
-          <ThemeSwitch />
+          <ThemeSwitch locale="en" />
         </div>
       </header>
       <main className="flex flex-1 items-center justify-center px-4 py-12 sm:px-6">

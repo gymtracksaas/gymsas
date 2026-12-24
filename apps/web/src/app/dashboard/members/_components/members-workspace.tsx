@@ -19,7 +19,7 @@ export function MembersWorkspace({
     <WorkspaceShell
       organization={organization}
       workspace={workspace}
-      trail={trail ?? [{ label: "Members" }]}
+      trail={trail ?? [{ label: "Membres" }]}
     >
       {children}
     </WorkspaceShell>

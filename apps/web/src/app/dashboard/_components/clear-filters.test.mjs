@@ -30,18 +30,18 @@ async function render(file, params, status = 200) {
   const html = await renderDashboardFile(file, "default", {
     searchParams: Promise.resolve({ organization: organization.id, ...params }),
   });
-  const clear = [...html.matchAll(/<a[^>]*href="([^"]*)"[^>]*>(?:Clear filters|Réinitialiser)<\/a>/g)].map((match) => match[1]);
+  const clear = [...html.matchAll(/<a[^>]*href="([^"]*)"[^>]*>Réinitialiser<\/a>/g)].map((match) => match[1]);
   return { html, clear, requests };
 }
 
 for (const [file, path, blank, unavailable] of [
-  ["members/page.tsx", "/dashboard/members", { q: "  ", siteId: "" }, "Members are unavailable"],
-  ["plans/page.tsx", "/dashboard/plans", { q: "  " }, "Plans are unavailable"],
-  ["memberships/page.tsx", "/dashboard/memberships", { siteId: "", memberId: "" }, "Memberships unavailable"],
+  ["members/page.tsx", "/dashboard/members", { q: "  ", siteId: "" }, "Membres indisponibles"],
+  ["plans/page.tsx", "/dashboard/plans", { q: "  " }, "Formules indisponibles"],
+  ["memberships/page.tsx", "/dashboard/memberships", { siteId: "", memberId: "" }, "Abonnements indisponibles"],
 ]) {
   const target = `${path}?organization=${organization.id}`;
 
-  test(`${path} offers Clear filters only while the address holds a filter`, async () => {
+  test(`${path} offers the reset link only while the address holds a filter`, async () => {
     for (const params of [{}, { offset: "25" }, blank]) {
       const list = await render(file, params);
       assert.deepEqual(list.clear, [], JSON.stringify(params));
@@ -52,7 +52,7 @@ for (const [file, path, blank, unavailable] of [
     assert.equal(filtered.requests, 1);
   });
 
-  test(`${path} keeps Clear filters when the filter is invalid or the list fails`, async () => {
+  test(`${path} keeps the reset link when the filter is invalid or the list fails`, async () => {
     const invalid = await render(file, { status: "unknown" });
     assert.match(invalid.html, new RegExp(unavailable));
     assert.deepEqual(invalid.clear, [target]);
@@ -66,7 +66,7 @@ for (const [file, path, blank, unavailable] of [
   });
 }
 
-test("Caisse keeps Réinitialiser when the filter is invalid or the ledger fails", async () => {
+test("Caisse keeps the reset link when the filter is invalid or the ledger fails", async () => {
   const target = `/dashboard/payments?organization=${organization.id}`;
   const invalid = await render("payments/page.tsx", { reversal: "unknown" });
   assert.match(invalid.html, /Caisse indisponible/);
@@ -89,7 +89,7 @@ test("a filter on a site outside the reader's access can still be cleared", asyn
       searchParams: Promise.resolve({ organization: organization.id, siteId, status: "active" }),
     });
     assert.match(html, new RegExp(`data-shell="${organization.id}"`));
-    return [...html.matchAll(/<a[^>]*href="([^"]*)"[^>]*>(?:Clear filters|Réinitialiser)<\/a>/g)].map((match) => match[1]);
+    return [...html.matchAll(/<a[^>]*href="([^"]*)"[^>]*>Réinitialiser<\/a>/g)].map((match) => match[1]);
   };
   for (const page of ["members", "memberships", "plans", "payments"]) {
     assert.deepEqual(await refuse(`${page}/page.tsx`, organization), [`/dashboard/${page}?organization=${organization.id}`], page);

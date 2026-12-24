@@ -662,11 +662,11 @@ test.describe("admin onboarding from public demo request to owner workspace", ()
       await signInAsPlatformAdmin(page);
       await page.goto(`/dashboard/members?organization=${organizationId}`);
       await expect(
-        page.getByRole("heading", { name: "Members are unavailable" }),
+        page.getByRole("heading", { name: "Membres indisponibles" }),
         "customer data stays closed without membership",
       ).toBeVisible();
       await expect(
-        page.getByText("You do not have access to this organization or site."),
+        page.getByText("Vous n’avez pas accès à cette salle ou à ce site."),
       ).toBeVisible();
     });
   });

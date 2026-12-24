@@ -65,7 +65,7 @@ export interface DashboardView {
 }
 
 /** Actual site collection is operational/read context, not a site activation fact. */
-export const NO_SITES_SUMMARY = "No sites in this organization yet.";
+export const NO_SITES_SUMMARY = "Aucun site dans cette salle pour le moment.";
 
 export function dashboardSitesView(
   organization: MeContextOrganization,
@@ -75,54 +75,54 @@ export function dashboardSitesView(
   // A suspended non-Owner has no operational site choices by API contract; this
   // does NOT prove there are no assigned sites or authorized historical reads.
   if (status === "suspended" && role !== "owner") {
-    const summary = "Operational site choices are unavailable while this organization is suspended.";
+    const summary = "Le choix des sites est indisponible tant que cette salle est suspendue.";
     return {
       kind: "empty",
       summary,
       headline: summary,
-      explanation: "This does not determine whether previous assignments or records are readable. The relevant domain API decides authorized reads.",
+      explanation: "Vos anciennes fiches peuvent rester visibles selon votre accès.",
     };
   }
 
   if (status === "provisioning") {
-    const summary = "Awaiting organization activation.";
+    const summary = "En attente de l’activation de la salle.";
     return {
       kind: "empty",
       summary,
       headline: summary,
-      explanation: "Operational site choices and changes are unavailable until the organization is activated.",
+      explanation: "Le choix des sites et les modifications sont indisponibles jusqu’à l’activation de la salle.",
     };
   }
 
   if (sites.length === 0) {
     const summary = role === "owner"
       ? NO_SITES_SUMMARY
-      : "No site is currently assigned to you.";
+      : "Aucun site ne vous est attribué pour le moment.";
     return {
       kind: "empty",
       summary,
       headline: summary,
       explanation: role === "owner"
-        ? "You can continue using the organization workspace while site setup is incomplete."
-        : "You can still open the organization workspace. Ask an Owner for a site assignment to use site-scoped features.",
+        ? "Vous pouvez continuer à utiliser l’espace de la salle pendant la configuration des sites."
+        : "Vous pouvez toujours ouvrir l’espace de la salle. Demandez au propriétaire de vous attribuer un site pour utiliser les fonctions liées aux sites.",
     };
   }
 
   const readOnly = status === "suspended";
   const siteScoped = role !== "owner";
   const summary = siteScoped
-    ? `${formatCount(sites.length, "site")} assigned to you`
-    : `${formatCount(sites.length, "site")} in this organization`;
+    ? `${formatCount(sites.length, "site")} ${sites.length === 1 ? "attribué" : "attribués"}`
+    : `${formatCount(sites.length, "site")} dans cette salle`;
   return {
     kind: "list",
     summary,
     headline: summary,
     explanation: readOnly
-      ? "This organization is suspended: site context is readable, but changes are unavailable."
+      ? "Cette salle est suspendue : les sites restent visibles, mais les modifications sont indisponibles."
       : siteScoped
-        ? "You can work only within the assigned sites returned for this organization."
-        : "These are the sites returned for your organization.",
-    siteCaption: readOnly ? "Read-only site context" : siteScoped ? "Assigned to you" : "Organization site",
+        ? "Vous pouvez travailler seulement sur les sites qui vous sont attribués dans cette salle."
+        : "Voici les sites de votre salle.",
+    siteCaption: readOnly ? "Site en lecture seule" : siteScoped ? "Site attribué" : "Site de la salle",
     sites: sites.map((site) => ({ id: site.id, name: site.name, timezone: site.timezone })),
   };
 }

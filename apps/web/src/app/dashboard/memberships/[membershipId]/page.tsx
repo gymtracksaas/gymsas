@@ -41,7 +41,7 @@ export default async function MembershipDetailPage({ params, searchParams }: { p
     if (membershipResult.failure === "forbidden") {
       const refused = await resolveRefusedWorkspace(organizationId, request, membershipResult);
       if (refused) {
-        return <WorkspaceRefusal organization={refused.organization} workspace={refused.workspace} page="memberships" title="Memberships unavailable" message={membershipFailureMessage("forbidden", { organization: refused.organization, capability: "read" })} />;
+        return <WorkspaceRefusal organization={refused.organization} workspace={refused.workspace} page="memberships" title="Abonnements indisponibles" message={membershipFailureMessage("forbidden", { organization: refused.organization, capability: "read" })} />;
       }
     }
     return <MembershipFailure failure={membershipResult.failure} code={membershipResult.code} />;
@@ -79,27 +79,27 @@ export default async function MembershipDetailPage({ params, searchParams }: { p
   return <WorkspaceShell
     organization={membershipResult.organization}
     workspace={membershipResult.workspace}
-    trail={[{ label: "Memberships", href: listHref }, { label: "Membership details" }]}
+    trail={[{ label: "Abonnements", href: listHref }, { label: "Détails de l’abonnement" }]}
   >
     <section aria-labelledby="membership-heading" className="flex flex-col gap-3">
-      <h1 className="text-3xl font-semibold tracking-tight break-words sm:text-4xl" id="membership-heading">Membership details</h1>
-      <p className="max-w-3xl text-[15px] leading-relaxed text-muted-foreground">Dates, current validity and the linked member and plan.</p>
+      <h1 className="text-3xl font-semibold tracking-tight break-words sm:text-4xl" id="membership-heading">Détails de l’abonnement</h1>
+      <p className="max-w-3xl text-[15px] leading-relaxed text-muted-foreground">Dates, validité actuelle, membre et formule liés.</p>
     </section>
 
-    {membershipResult.organization.status !== "active" ? <p className="rounded-lg border border-warning-border bg-warning/40 p-4 text-sm text-warning-foreground">This organization is read-only. Historical memberships remain visible where your access permits.</p> : null}
+    {membershipResult.organization.status !== "active" ? <p className="rounded-lg border border-warning-border bg-warning/40 p-4 text-sm text-warning-foreground">Cette salle est en lecture seule. Les anciens abonnements restent visibles selon votre accès.</p> : null}
 
     <Card className="max-w-3xl gap-5 rounded-2xl p-5 sm:p-7">
       <dl className="grid gap-4 sm:grid-cols-2">
-        <Detail label="Member">{memberResult.ok ? <Link className={MEMBERSHIP_LINK} href={workspaceHref(`/dashboard/members/${membership.memberId}`, membershipResult.organizationId)} prefetch={false}>{memberResult.data.firstName} {memberResult.data.lastName}</Link> : <span className="text-muted-foreground">{membershipRelationLabel(memberResult.failure, "member")}</span>}</Detail>
-        <Detail label="Plan">{planResult.ok ? <><Link className={MEMBERSHIP_LINK} href={workspaceHref(`/dashboard/plans/${membership.planId}`, membershipResult.organizationId)} prefetch={false}>{planResult.data.name}</Link> · {formatPrice(planResult.data.price, planResult.data.currency)}</> : <span className="text-muted-foreground">{membershipRelationLabel(planResult.failure, "plan")}</span>}</Detail>
-        <Detail label="Site">{site?.name ?? "Authorized site"}</Detail>
-        <Detail label="Current status"><MembershipValidityView membership={membership} /></Detail>
-        <Detail label="Start date"><time dateTime={membership.startDate}>{formatSiteDate(membership.startDate)}</time></Detail><Detail label={dateMeaningLabels.en.membershipEnds}><time dateTime={membership.endDate}>{formatSiteDate(membership.endDate)}</time></Detail>
-        <Detail label="Duration">{planResult.ok ? <>{planResult.data.durationMonths} {planResult.data.durationMonths === 1 ? "month" : "months"} (display only)</> : <span className="text-muted-foreground">{membershipRelationLabel(planResult.failure, "duration")}</span>}</Detail>
+        <Detail label="Membre">{memberResult.ok ? <Link className={MEMBERSHIP_LINK} href={workspaceHref(`/dashboard/members/${membership.memberId}`, membershipResult.organizationId)} prefetch={false}>{memberResult.data.firstName} {memberResult.data.lastName}</Link> : <span className="text-muted-foreground">{membershipRelationLabel(memberResult.failure, "member")}</span>}</Detail>
+        <Detail label="Formule">{planResult.ok ? <><Link className={MEMBERSHIP_LINK} href={workspaceHref(`/dashboard/plans/${membership.planId}`, membershipResult.organizationId)} prefetch={false}>{planResult.data.name}</Link> · {formatPrice(planResult.data.price, planResult.data.currency)}</> : <span className="text-muted-foreground">{membershipRelationLabel(planResult.failure, "plan")}</span>}</Detail>
+        <Detail label="Site">{site?.name ?? "Site autorisé"}</Detail>
+        <Detail label="Statut actuel"><MembershipValidityView membership={membership} /></Detail>
+        <Detail label="Date de début"><time dateTime={membership.startDate}>{formatSiteDate(membership.startDate)}</time></Detail><Detail label={dateMeaningLabels.membershipEnds}><time dateTime={membership.endDate}>{formatSiteDate(membership.endDate)}</time></Detail>
+        <Detail label="Durée">{planResult.ok ? <>{planResult.data.durationMonths} mois (à titre indicatif)</> : <span className="text-muted-foreground">{membershipRelationLabel(planResult.failure, "duration")}</span>}</Detail>
       </dl>
       <div className="flex flex-wrap gap-3">
-        {canWrite ? <ActionLink emphasis="primary" href={`/dashboard/memberships/${encodeURIComponent(membership.id)}/edit?organization=${encodeURIComponent(membershipResult.organizationId)}`} scroll={false}>Edit membership</ActionLink> : null}
-        <Link className="inline-flex min-h-11 items-center rounded-lg border border-border px-4 no-underline font-medium transition-colors hover:bg-muted/50 focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-background focus-visible:outline-none" href={listHref} prefetch={false}>Back to memberships</Link>
+        {canWrite ? <ActionLink emphasis="primary" href={`/dashboard/memberships/${encodeURIComponent(membership.id)}/edit?organization=${encodeURIComponent(membershipResult.organizationId)}`} scroll={false}>Modifier l’abonnement</ActionLink> : null}
+        <Link className="inline-flex min-h-11 items-center rounded-lg border border-border px-4 no-underline font-medium transition-colors hover:bg-muted/50 focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-background focus-visible:outline-none" href={listHref} prefetch={false}>Retour aux abonnements</Link>
       </div>
     </Card>
 
@@ -112,7 +112,7 @@ export default async function MembershipDetailPage({ params, searchParams }: { p
               {periods.map(period => (
                 <li key={period.id} className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-border bg-card px-4 py-3">
                   <span className="text-sm">
-                    {dateMeaningLabels.fr.paymentDueOn} <time dateTime={period.dueDate}>{formatSiteDate(period.dueDate)}</time> · {paymentLabels[period.paymentState]}
+                    {dateMeaningLabels.paymentDueOn} <time dateTime={period.dueDate}>{formatSiteDate(period.dueDate)}</time> · {paymentLabels[period.paymentState]}
                   </span>
                   <PeriodCashButton paymentState={period.paymentState} target={{ ...cashTarget, periodId: period.id }} />
                 </li>

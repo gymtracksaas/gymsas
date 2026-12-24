@@ -85,10 +85,10 @@ for (const [name, action, write, expectedRedirect] of [
 
   test(`plan ${name} keeps every API refusal definite`, async () => {
     for (const [status, code, message] of [
-      [403, "FORBIDDEN", "Only an Owner can manage plans in this organization."],
-      [409, "ORGANIZATION_NOT_ACTIVE", "This organization is read-only while it is inactive."],
-      [404, "NOT_FOUND", "This plan is unavailable in the selected organization."],
-      [401, "UNAUTHENTICATED", "Your session has ended. Sign in again."],
+      [403, "FORBIDDEN", "Seul un propriétaire peut gérer les formules de cette salle."],
+      [409, "ORGANIZATION_NOT_ACTIVE", "Cette salle est en lecture seule tant qu’elle n’est pas active."],
+      [404, "NOT_FOUND", "Cette formule n’est pas disponible dans la salle sélectionnée."],
+      [401, "UNAUTHENTICATED", "Votre session est terminée. Reconnectez-vous."],
     ]) {
       calls.length = 0;
       respond = () => Response.json({ statusCode: status, code, message: "refused" }, { status });
@@ -108,7 +108,7 @@ for (const [name, action, write, expectedRedirect] of [
       calls.length = 0;
       respond = answer;
       const state = await action({ message: null }, planForm());
-      assert.match(state.message, /could not confirm/);
+      assert.match(state.message, /pas pu confirmer/);
       assert.deepEqual(calls, [write], "the save is dispatched once");
     }
     assert.deepEqual(probe.revalidated, []);

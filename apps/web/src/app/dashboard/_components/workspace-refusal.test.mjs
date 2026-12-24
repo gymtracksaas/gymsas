@@ -38,26 +38,26 @@ beforeEach(() => {
   paths = [];
 });
 
-const roleDenied = /Your role does not include/;
+const roleDenied = /Votre rôle ne (?:donne pas accès|permet pas de voir)/;
 const screens = [
-  ["members/page.tsx", "default", "Members", roleDenied],
-  ["members/[memberId]/page.tsx", "default", "Members", roleDenied],
-  ["members/[memberId]/edit/screen.tsx", "EditMemberScreen", "Members", roleDenied],
-  ["memberships/page.tsx", "default", "Memberships", /Your role cannot (?:read|edit|create) memberships/],
-  ["memberships/[membershipId]/page.tsx", "default", "Memberships", /Your role cannot (?:read|edit|create) memberships/],
-  ["memberships/[membershipId]/edit/screen.tsx", "EditMembershipScreen", "Memberships", /Your role cannot (?:read|edit|create) memberships/],
-  ["memberships/new/screen.tsx", "NewMembershipScreen", "Memberships", /Your role cannot (?:read|edit|create) memberships/, { memberId: RECORD }],
-  ["plans/page.tsx", "default", "Plans", roleDenied],
-  ["plans/[planId]/page.tsx", "default", "Plans", roleDenied],
+  ["members/page.tsx", "default", "Membres", roleDenied],
+  ["members/[memberId]/page.tsx", "default", "Membres", roleDenied],
+  ["members/[memberId]/edit/screen.tsx", "EditMemberScreen", "Membres", roleDenied],
+  ["memberships/page.tsx", "default", "Abonnements", /Votre rôle ne permet pas de (?:voir|modifier|créer) (?:les|des) abonnements/],
+  ["memberships/[membershipId]/page.tsx", "default", "Abonnements", /Votre rôle ne permet pas de (?:voir|modifier|créer) (?:les|des) abonnements/],
+  ["memberships/[membershipId]/edit/screen.tsx", "EditMembershipScreen", "Abonnements", /Votre rôle ne permet pas de (?:voir|modifier|créer) (?:les|des) abonnements/],
+  ["memberships/new/screen.tsx", "NewMembershipScreen", "Abonnements", /Votre rôle ne permet pas de (?:voir|modifier|créer) (?:les|des) abonnements/, { memberId: RECORD }],
+  ["plans/page.tsx", "default", "Formules", roleDenied],
+  ["plans/[planId]/page.tsx", "default", "Formules", roleDenied],
   ["deadlines/page.tsx", "default", "Échéances", roleDenied],
   ["payments/page.tsx", "default", "Caisse", roleDenied],
   ["sites/page.tsx", "default", "Sites", roleDenied],
-  ["staff/page.tsx", "default", "Staff", roleDenied],
-  ["staff/[staffMembershipId]/page.tsx", "default", "Staff", roleDenied],
+  ["staff/page.tsx", "default", "Équipe", roleDenied],
+  ["staff/[staffMembershipId]/page.tsx", "default", "Équipe", roleDenied],
   ["announcements/page.tsx", "default", "Annonces", roleDenied],
-  ["roles/page.tsx", "default", "Roles", roleDenied],
-  ["roles/[roleId]/page.tsx", "default", "Roles", roleDenied],
-  ["roles/new/screen.tsx", "NewRoleScreen", "Roles", roleDenied],
+  ["roles/page.tsx", "default", "Rôles", roleDenied],
+  ["roles/[roleId]/page.tsx", "default", "Rôles", roleDenied],
+  ["roles/new/screen.tsx", "NewRoleScreen", "Rôles", roleDenied],
 ];
 
 function render(file, name, search = {}, props = {}) {
@@ -76,7 +76,7 @@ for (const [file, name, label, message, search] of screens) {
     assert.match(html, new RegExp(`data-trail="${label}"`));
     assert.doesNotMatch(html, /data-cleared/);
     assert.match(html, message);
-    assert.doesNotMatch(html, /access to this organization|propriétaire/);
+    assert.doesNotMatch(html, /pas accès à cette salle|propriétaire/);
     assert.match(html, new RegExp(`href="/dashboard\\?organization=${ORGANIZATION}"`));
     assert.ok(paths.filter((path) => path === "/v1/me/context").length <= 1, paths.join(" "));
   });
@@ -92,7 +92,7 @@ for (const [file, name, label, message, search] of screens) {
     businessStatus = 503;
     const html = await render(file, name, search);
     assert.match(html, /data-cleared/);
-    assert.doesNotMatch(html, /data-shell|does not include/);
+    assert.doesNotMatch(html, /data-shell|Votre rôle/);
     assert.ok(!paths.includes("/v1/me/context"), paths.join(" "));
   });
 }

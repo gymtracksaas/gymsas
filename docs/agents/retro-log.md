@@ -12,6 +12,12 @@ Rolling ledger of recent non-trivial Gymtrack tasks used by the [workflow skill]
 
 ## Entries (newest first)
 
+### 2026-12-24 — Issue #648 (daily screens in French)
+- **Lane & model(s):** Standard — Claude Opus, solo.
+- **Friction / mistake observed:** Browser journeys find elements by their English name, and they do not run on a pull request. A bulk replacement also translated names typed by test gyms and texts of screens that stay English.
+- **Root cause:** Screen words are repeated in many tests, and Playwright matches a name as a part of a longer one: "Nom" also finds "Prénom".
+- **Guardrail proposal:** None (one-off). `screen-language.test.mjs` now refuses English in the translated folders on every pull request. #649 removes its list of screens that are still English.
+
 ### 2026-12-24 — Issue #645 (who has read an announcement)
 - **Lane & model(s):** Delusional Perf — Claude Opus, solo.
 - **Friction / mistake observed:** The first catalog snapshot missed the new table, because the list of inspected tables is written by hand. A page restored from the browser history also brought back the old unread number.
@@ -131,8 +137,3 @@ Rolling ledger of recent non-trivial Gymtrack tasks used by the [workflow skill]
 - **Root cause:** Local toolchain and host prerequisites, independent of the Caisse code.
 - **Resolution:** Ran 2 date tests and 49 Caisse data tests directly with Node 24.24.0, plus focused lint and type checks; kept browser proof explicitly pending in the draft PR.
 - **Guardrail proposal:** None (one-off).
-### 2026-12-23 — Issue #628 (warn before leaving full-page forms with unsaved entries)
-- **Lane & model(s):** Standard — Grok Bot executor.
-- **Friction / mistake observed:** `announcements/editor.tsx` inputs had no `name` attributes and its radio buttons had no distinct `value` attributes, which would have made `enteredValues()` ignore every field. Also, `loading-boundaries.test.mjs` matches `<Link...prefetch={false}>` statically up to the first `>`, so placing arrow-function props before `prefetch={false}` tripped the static check.
-- **Root cause:** Controlled React forms do not require `name`/`value` for their own state, whereas the shared DOM-level `enteredValues()` comparison relies on named controls.
-- **Guardrail proposal:** None (one-off). Documented named-control and distinct radio/checkbox `value` requirements in `docs/UI-UX.md` and covered Annonces, Register & collect cash, and Create staff account in desktop + mobile E2E journeys.

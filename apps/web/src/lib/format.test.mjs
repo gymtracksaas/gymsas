@@ -29,21 +29,20 @@ test("calendar dates and minor units format without timezone conversion or preci
   assert.equal(formatMad("9007199254740993123"), "90\u00a0071\u00a0992\u00a0547\u00a0409\u00a0931,23\u00a0MAD");
 });
 
-test("amounts group thousands without a breaking space in French and English", () => {
-  for (const [price, french, english] of [
-    ["0.00", "0,00", "0.00"],
-    ["0.05", "0,05", "0.05"],
-    ["999.99", "999,99", "999.99"],
-    ["1000.00", "1\u00a0000,00", "1,000.00"],
-    ["12000.00", "12\u00a0000,00", "12,000.00"],
-    ["120000.00", "120\u00a0000,00", "120,000.00"],
-    ["9999999999.99", "9\u00a0999\u00a0999\u00a0999,99", "9,999,999,999.99"],
+test("amounts group thousands without a breaking space", () => {
+  for (const [price, expected] of [
+    ["0.00", "0,00"],
+    ["0.05", "0,05"],
+    ["999.99", "999,99"],
+    ["1000.00", "1\u00a0000,00"],
+    ["12000.00", "12\u00a0000,00"],
+    ["120000.00", "120\u00a0000,00"],
+    ["9999999999.99", "9\u00a0999\u00a0999\u00a0999,99"],
   ]) {
     const minor = price.replace(".", "");
-    assert.equal(formatPrice(price), `${french}\u00a0MAD`);
-    assert.equal(formatMad(minor), `${french}\u00a0MAD`);
-    assert.equal(formatMad(minor, "en"), `${english}\u00a0MAD`);
-    assert.doesNotMatch(formatPrice(price) + formatMad(minor, "en"), / /);
+    assert.equal(formatPrice(price), `${expected}\u00a0MAD`);
+    assert.equal(formatMad(minor), `${expected}\u00a0MAD`);
+    assert.doesNotMatch(formatPrice(price) + formatMad(minor), / /);
   }
   assert.equal(formatPrice("1250.00", "EUR"), "1\u00a0250,00\u00a0EUR");
 });

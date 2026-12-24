@@ -111,7 +111,7 @@ const stubs = new Map([
   [
     "@/components/theme-switch",
     `import { createElement } from ${JSON.stringify(REACT_URL)};
-     export const ThemeSwitch = () => createElement("button", { type: "button", "aria-label": "Light mode", className: "size-11" }, "Theme");`,
+     export const ThemeSwitch = () => createElement("button", { type: "button", "aria-label": "Mode clair", className: "size-11" }, "Theme");`,
   ],
   [
     "@/lib/utils",
@@ -238,7 +238,7 @@ test("accountInitials and sameWorkspaceHeaderMeta handle edge cases", () => {
 
   const meta = {
     pathname: "/dashboard/members/m1",
-    trail: [{ label: "Members", href: "/dashboard/members" }, { label: "Ali" }],
+    trail: [{ label: "Membres", href: "/dashboard/members" }, { label: "Ali" }],
     siteLabel: { kind: "count", summary: "2 sites" },
   };
   assert.equal(sameWorkspaceHeaderMeta(null, meta), false);
@@ -253,7 +253,7 @@ test("accountInitials and sameWorkspaceHeaderMeta handle edge cases", () => {
 test("the page path never names the previous page while another one loads or fails", () => {
   const meta = {
     pathname: "/dashboard/members",
-    trail: [{ label: "Members" }],
+    trail: [{ label: "Membres" }],
     siteLabel: { kind: "count", summary: "2 sites" },
   };
   assert.equal(headerMetaForPath(meta, "/dashboard/members"), meta);
@@ -271,11 +271,11 @@ test("header links to another page keep the unsaved changes warning", () => {
       state: "verified",
       headerMeta: {
         pathname: "/dashboard/members/register",
-        trail: [{ label: "Members", href: "/dashboard/members" }, { label: "Register & collect cash" }],
+        trail: [{ label: "Membres", href: "/dashboard/members" }, { label: "Nouveau membre et encaissement" }],
         siteLabel: null,
       },
       organizationName: "Atlas Gym",
-      roleLabel: "Owner",
+      roleLabel: "Propriétaire",
       signedInEmail: "owner@atlas.ma",
       showSwitchOrganization: true,
       organizationCount: 2,
@@ -307,10 +307,10 @@ test("AC-07: checking state hides email, role, gym, and bell while showing a neu
   const html = renderToStaticMarkup(
     createElement(WorkspaceHeader, {
       state: "checking",
-      headerMeta: { trail: [{ label: "Members" }], siteLabel: { kind: "count", summary: "2 sites" } },
+      headerMeta: { trail: [{ label: "Membres" }], siteLabel: { kind: "count", summary: "2 sites" } },
       bell: createElement("button", { type: "button", "aria-label": "Notifications (1)" }),
       organizationName: "Secret Gym",
-      roleLabel: "Owner",
+      roleLabel: "Propriétaire",
       signedInEmail: "secret@gym.ma",
       showSwitchOrganization: true,
       organizationCount: 2,
@@ -321,10 +321,10 @@ test("AC-07: checking state hides email, role, gym, and bell while showing a neu
   assert.match(html, /data-account-placeholder="true"/);
   assert.doesNotMatch(html, /Secret Gym/);
   assert.doesNotMatch(html, /secret@gym.ma/);
-  assert.doesNotMatch(html, /Owner/);
+  assert.doesNotMatch(html, /Propriétaire/);
   assert.doesNotMatch(html, /Notifications/);
-  assert.doesNotMatch(html, /Switch organization/);
-  assert.match(html, /aria-label="Light mode"/);
+  assert.doesNotMatch(html, /Changer d’organisation/);
+  assert.match(html, /aria-label="Mode clair"/);
 });
 
 test("AC-07: refused/cleared state keeps Theme and Log out usable with zero identity or bell", () => {
@@ -334,7 +334,7 @@ test("AC-07: refused/cleared state keeps Theme and Log out usable with zero iden
       headerMeta: null,
       bell: createElement("button", { type: "button", "aria-label": "Notifications (1)" }),
       organizationName: "Secret Gym",
-      roleLabel: "Owner",
+      roleLabel: "Propriétaire",
       signedInEmail: "secret@gym.ma",
       showSwitchOrganization: true,
       organizationCount: 2,
@@ -342,13 +342,13 @@ test("AC-07: refused/cleared state keeps Theme and Log out usable with zero iden
     }),
   );
 
-  assert.match(html, /aria-label="Light mode"/);
+  assert.match(html, /aria-label="Mode clair"/);
   assert.match(html, /action="\/logout" method="POST"/);
-  assert.match(html, /Log out/);
+  assert.match(html, /Se déconnecter/);
   assert.doesNotMatch(html, /Secret Gym/);
   assert.doesNotMatch(html, /secret@gym.ma/);
   assert.doesNotMatch(html, /Notifications/);
-  assert.doesNotMatch(html, /Switch organization/);
+  assert.doesNotMatch(html, /Changer d’organisation/);
 });
 
 test("AC-01, AC-03, AC-04: verified header renders breadcrumb, site label, bell, theme, and account menu", () => {
@@ -356,12 +356,12 @@ test("AC-01, AC-03, AC-04: verified header renders breadcrumb, site label, bell,
     createElement(WorkspaceHeader, {
       state: "verified",
       headerMeta: {
-        trail: [{ label: "Members" }],
+        trail: [{ label: "Membres" }],
         siteLabel: { kind: "single", name: "Anfa Club", timezone: "Africa/Casablanca" },
       },
       bell: createElement("button", { type: "button", "aria-label": "Notifications (2)" }),
       organizationName: "Atlas Gym",
-      roleLabel: "Owner",
+      roleLabel: "Propriétaire",
       signedInEmail: "owner@atlas.ma",
       showSwitchOrganization: true,
       organizationCount: 2,
@@ -369,16 +369,16 @@ test("AC-01, AC-03, AC-04: verified header renders breadcrumb, site label, bell,
     }),
   );
 
-  assert.equal(html.match(/aria-label="Breadcrumb"/g)?.length, 1);
+  assert.equal(html.match(/aria-label="Fil d’Ariane"/g)?.length, 1);
   assert.equal(html.match(/Anfa Club<\/span>/g)?.length, 1);
   assert.match(html, /Atlas Gym/);
-  assert.match(html, /Members/);
+  assert.match(html, /Membres/);
   assert.match(html, /Anfa Club/);
   assert.match(html, /Notifications \(2\)/);
-  assert.match(html, /aria-label="Light mode"/);
-  assert.match(html, /aria-label="Account menu"/);
+  assert.match(html, /aria-label="Mode clair"/);
+  assert.match(html, /aria-label="Menu du compte"/);
   assert.match(html, /owner@atlas.ma/);
-  assert.match(html, /Switch organization \(2\)/);
+  assert.match(html, /Changer d’organisation \(2\)/);
   assert.match(html, /action="\/logout" method="POST"/);
 
   const singleGymHtml = renderToStaticMarkup(
@@ -394,13 +394,13 @@ test("AC-01, AC-03, AC-04: verified header renders breadcrumb, site label, bell,
       showMobileMenu: true,
     }),
   );
-  assert.doesNotMatch(singleGymHtml, /Switch organization/);
+  assert.doesNotMatch(singleGymHtml, /Changer d’organisation/);
   assert.match(singleGymHtml, /cashier@solo.ma/);
   assert.match(singleGymHtml, /Caissier/);
   assert.match(singleGymHtml, /Solo Gym/);
 });
 
-test("AC-05: sidebar contains navigation only — no bell, theme, account card, Switch organization or Log out", () => {
+test("AC-05: sidebar contains navigation only — no bell, theme, account card, organization switch or sign-out", () => {
   const navigation = dashboardNavigation({
     organizationId: ORG_ID,
     role: "owner",
@@ -416,17 +416,17 @@ test("AC-05: sidebar contains navigation only — no bell, theme, account card, 
         neutral: false,
         onToggleCollapse: () => {},
         organizationName: "Atlas Gym",
-        roleLabel: "Owner",
+        roleLabel: "Propriétaire",
       }),
     );
 
-    assert.doesNotMatch(html, /Light mode/);
+    assert.doesNotMatch(html, /Mode clair/);
     assert.doesNotMatch(html, /Notifications/);
-    assert.doesNotMatch(html, /Switch organization/);
-    assert.doesNotMatch(html, /Log out/);
+    assert.doesNotMatch(html, /Changer d’organisation/);
+    assert.doesNotMatch(html, /Se déconnecter/);
     assert.doesNotMatch(html, /action="\/logout"/);
-    assert.doesNotMatch(html, /aria-label="Account"/);
-    assert.match(html, /Members/);
+    assert.doesNotMatch(html, /aria-label="Compte"/);
+    assert.match(html, /Membres/);
   }
 });
 
@@ -479,5 +479,5 @@ test("the bell names each unread announcement and tells staff that the owner see
 test("AC-06: Dashboard page uses shared WorkspaceShell and has no duplicated breadcrumb markup", () => {
   const pageSrc = readFileSync(new URL("../page.tsx", import.meta.url), "utf8");
   assert.match(pageSrc, /<WorkspaceShell\b/);
-  assert.doesNotMatch(pageSrc, /aria-label="Breadcrumb"/);
+  assert.doesNotMatch(pageSrc, /aria-label="Fil d’Ariane"/);
 });

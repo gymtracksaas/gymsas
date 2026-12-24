@@ -20,8 +20,8 @@ test('the test browser applies the current, earlier and unaffected Morocco clock
 });
 
 for (const scenario of [
-  { label: 'Upcoming', startDays: 30, endDays: 90 },
-  { label: 'Expired', startDays: -90, endDays: -30 },
+  { label: 'À venir', startDays: 30, endDays: 90 },
+  { label: 'Expiré', startDays: -90, endDays: -30 },
 ]) {
   test(`${scenario.label} validity is rendered independently of recorded Active status on details and history`, async ({ page, acceptance }) => {
     const owner = JOURNEY_FIXTURES.owner;
@@ -49,12 +49,12 @@ for (const scenario of [
       });
       await test.step('read computed validity with identity, dates and timezone on details', async () => {
         await page.goto(`${LOCAL_WEB_URL}/dashboard/memberships/${membershipId}?organization=${owner.organizationId}`);
-        await expect(page.getByRole('heading', { name: 'Membership details', exact: true }), 'the arranged membership is readable').toBeVisible();
+        await expect(page.getByRole('heading', { name: 'Détails de l’abonnement', exact: true }), 'the arranged membership is readable').toBeVisible();
         await expect(page.getByRole('link', { name: memberName, exact: true }), 'detail identifies the arranged member').toHaveAttribute('href', `/dashboard/members/${memberId}?organization=${owner.organizationId}`);
         await expect(page.getByRole('link', { name: planName, exact: true }), 'detail identifies the arranged plan').toHaveAttribute('href', `/dashboard/plans/${planId}?organization=${owner.organizationId}`);
         await expect(page.getByText(scenario.label, { exact: true }), 'computed validity reflects the date interval').toBeVisible();
-        await expect(page.getByText('Recorded status: Active.', { exact: true }), 'the recorded status remains separately explained').toBeVisible();
-        await expect(page.getByText(/As of .*Africa\/Casablanca\. The end date is included\./), 'the display explains its local-date basis').toBeVisible();
+        await expect(page.getByText('Statut enregistré : Actif.', { exact: true }), 'the recorded status remains separately explained').toBeVisible();
+        await expect(page.getByText(/Au .*Africa\/Casablanca\. La date de fin est incluse\./), 'the display explains its local-date basis').toBeVisible();
         await expect(page.getByText(startDate.split('-').reverse().join('/'), { exact: true }), 'start date is visible').toBeVisible();
         await expect(page.getByText(endDate.split('-').reverse().join('/'), { exact: true }), 'end date is visible').toBeVisible();
         await page.reload();
@@ -62,10 +62,10 @@ for (const scenario of [
       });
       await test.step('show the same computed validity in member history without changing stored status', async () => {
         await page.getByRole('link', { name: memberName, exact: true }).click();
-        const historyLink = page.getByRole('link', { name: `View membership: ${planName}, ${startDate}`, exact: true });
+        const historyLink = page.getByRole('link', { name: `Voir l’abonnement : ${planName}, ${startDate.split('-').reverse().join('/')}`, exact: true });
         await expect(historyLink, 'history identifies the same membership').toHaveAttribute('href', `/dashboard/memberships/${membershipId}?organization=${owner.organizationId}`);
         const row = page.getByRole('listitem').filter({ has: historyLink });
-        await expect(row, 'history agrees with detail dates and computed validity').toContainText(`${startDate} – ${endDate} · ${scenario.label}`);
+        await expect(row, 'history agrees with detail dates and computed validity').toContainText(`${startDate.split('-').reverse().join('/')} – ${endDate.split('-').reverse().join('/')} · ${scenario.label}`);
         expect(acceptance.harness.queryRows(`SELECT status, start_date::text, end_date::text FROM app.memberships WHERE id = '${membershipId}'`),
           'reading computed validity never rewrites the recorded status').toEqual([{ status: 'active', start_date: startDate, end_date: endDate }]);
       });

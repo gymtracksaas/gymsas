@@ -67,28 +67,28 @@ export default async function RegisterCollectPage({ searchParams }: { searchPara
   }
 
   const listHref = `/dashboard/members?organization=${encodeURIComponent(organization.id)}`;
-  const trail = [{ label: "Members", href: listHref }, { label: REGISTER_COLLECT_LABEL }];
+  const trail = [{ label: "Membres", href: listHref }, { label: REGISTER_COLLECT_LABEL }];
 
   if (!canRegisterAndCollect(organization)) {
     const reason = organization.status !== "active"
-      ? "This organization is read-only while it is not active."
+      ? "Cette salle est en lecture seule tant qu’elle n’est pas active."
       : !canCollectCash(organization)
-        ? "Your role does not include cash collection. Ask the gym owner to check your role permissions."
+        ? "Votre rôle ne permet pas d’encaisser. Demandez au propriétaire de la salle de vérifier les droits de votre rôle."
         : organization.role === "custom"
-          ? "This role does not include member registration with cash collection. Ask the gym owner to check your role permissions."
-          : "No active authorized site is available for registration. Ask the gym owner to check your site access.";
+          ? "Ce rôle ne permet pas d’inscrire un membre avec encaissement. Demandez au propriétaire de la salle de vérifier les droits de votre rôle."
+          : "Aucun site actif autorisé n’est disponible pour l’inscription. Demandez au propriétaire de la salle de vérifier votre accès aux sites.";
     return (
       <MembersWorkspace organization={organization} workspace={workspace} trail={trail}>
         <section aria-labelledby="register-state-heading" className="flex flex-col gap-3">
           <h1 className="text-3xl font-semibold tracking-tight break-words sm:text-4xl" id="register-state-heading">
-            Registration is unavailable
+            Inscription indisponible
           </h1>
           <p className="max-w-3xl text-[15px] leading-relaxed text-muted-foreground">{reason}</p>
         </section>
         <Card className="gap-4 rounded-2xl p-5">
           <div className="flex flex-wrap gap-3">
-            <ActionLink emphasis="secondary" href={listHref}>Back to Members</ActionLink>
-            <ActionLink emphasis="secondary" href={dashboardReturnHref(organization.id)}>Back to dashboard</ActionLink>
+            <ActionLink emphasis="secondary" href={listHref}>Retour aux membres</ActionLink>
+            <ActionLink emphasis="secondary" href={dashboardReturnHref(organization.id)}>Retour au tableau de bord</ActionLink>
           </div>
         </Card>
       </MembersWorkspace>
@@ -110,14 +110,14 @@ export default async function RegisterCollectPage({ searchParams }: { searchPara
     return (
       <MembersWorkspace organization={organization} workspace={workspace} trail={trail}>
         <h1 className="text-3xl font-semibold tracking-tight break-words sm:text-4xl">
-          Register a member &amp; collect cash
+          Nouveau membre et encaissement
         </h1>
         {recovery}
         <EmptyState
-          title="No active membership plans"
+          title="Aucune formule active"
           description={isOwner
-            ? "Add or reactivate a plan before registering a member with cash."
-            : "Ask an owner to add or reactivate a plan before registering a member with cash."}
+            ? "Ajoutez ou réactivez une formule avant d’inscrire un membre avec encaissement."
+            : "Demandez au propriétaire d’ajouter ou de réactiver une formule avant d’inscrire un membre avec encaissement."}
           action={(
             <>
               {isOwner ? (
@@ -126,10 +126,10 @@ export default async function RegisterCollectPage({ searchParams }: { searchPara
                   href={`/dashboard/plans?organization=${encodeURIComponent(organization.id)}`}
                   prefetch={false}
                 >
-                  Go to Plans
+                  Ouvrir les formules
                 </Link>
               ) : null}
-              <ActionLink emphasis="secondary" href={listHref}>Back to Members</ActionLink>
+              <ActionLink emphasis="secondary" href={listHref}>Retour aux membres</ActionLink>
             </>
           )}
         />
@@ -139,13 +139,13 @@ export default async function RegisterCollectPage({ searchParams }: { searchPara
 
   return (
     <MembersWorkspace organization={organization} workspace={workspace} trail={trail}>
-      <CheckoutWorkspace capabilities={checkoutCapabilities(organization, "en")}>
+      <CheckoutWorkspace capabilities={checkoutCapabilities(organization)}>
       <section aria-labelledby="register-heading" className="flex flex-col gap-3">
         <h1 className="text-3xl font-semibold tracking-tight break-words sm:text-4xl" id="register-heading">
-          Register a member &amp; collect cash
+          Nouveau membre et encaissement
         </h1>
         <p className="max-w-3xl text-[15px] leading-relaxed text-muted-foreground">
-          One screen: member details, plan and cash confirmation. The receipt summary appears after confirmation.
+          Un seul écran : informations du membre, formule et confirmation de l’encaissement. Le reçu apparaît après la confirmation.
         </p>
       </section>
 

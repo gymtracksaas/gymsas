@@ -39,35 +39,35 @@ test('Owner plan edits persist and deactivation preserves history while removing
     });
 
     await test.step('edit the plan through its real form and refresh the saved details', async () => {
-      await page.getByRole('link', { name: 'Edit plan', exact: true }).click();
-      await expect(page.getByRole('dialog', { name: 'Edit membership plan' })).toBeVisible();
-      await page.getByLabel('Plan name', { exact: true }).fill(updatedName);
+      await page.getByRole('link', { name: 'Modifier la formule', exact: true }).click();
+      await expect(page.getByRole('dialog', { name: 'Modifier la formule' })).toBeVisible();
+      await page.getByLabel('Nom de la formule', { exact: true }).fill(updatedName);
       await page.getByLabel('Description', { exact: true }).fill(description);
-      await page.getByLabel('Duration (months)', { exact: true }).fill('3');
-      await page.getByLabel('Price', { exact: true }).fill('350.5');
-      await expect(page.getByLabel('Currency', { exact: true })).toHaveValue('MAD');
-      await expect(page.getByLabel('Currency', { exact: true })).not.toBeEditable();
-      await page.getByRole('button', { name: 'Save plan', exact: true }).click();
+      await page.getByLabel('Durée (mois)', { exact: true }).fill('3');
+      await page.getByLabel('Prix', { exact: true }).fill('350.5');
+      await expect(page.getByLabel('Devise', { exact: true })).toHaveValue('MAD');
+      await expect(page.getByLabel('Devise', { exact: true })).not.toBeEditable();
+      await page.getByRole('button', { name: 'Enregistrer la formule', exact: true }).click();
       await expect(page, 'saving returns to this plan in the same organization').toHaveURL(planUrl);
       await page.reload();
       await expect(page.getByRole('heading', { name: updatedName, exact: true }), 'the updated name survives refresh').toBeVisible();
       await expect(page.getByText('350,50 MAD', { exact: true }), 'the exact edited price is rendered').toBeVisible();
-      await expect(page.getByText('3 months', { exact: true }), 'the edited duration is rendered').toBeVisible();
+      await expect(page.getByText('3 mois', { exact: true }), 'the edited duration is rendered').toBeVisible();
       await expect(page.getByText(description, { exact: true }), 'the edited description is rendered').toBeVisible();
       expect(acceptance.harness.queryRows(`SELECT name, description, duration_months, price::text, currency, is_active FROM app.membership_plans WHERE id = '${planId}'`),
         'the persisted plan matches all edited fields').toEqual([{ name: updatedName, description, duration_months: 3, price: '350.50', currency: 'MAD', is_active: true }]);
     });
 
     await test.step('deactivate the plan without rewriting its existing membership', async () => {
-      await page.getByRole('link', { name: 'Edit plan', exact: true }).click();
-      await page.getByLabel('Status', { exact: true }).selectOption({ label: 'Inactive' });
-      await page.getByRole('button', { name: 'Save plan', exact: true }).click();
+      await page.getByRole('link', { name: 'Modifier la formule', exact: true }).click();
+      await page.getByLabel('Statut', { exact: true }).selectOption({ label: 'Inactive' });
+      await page.getByRole('button', { name: 'Enregistrer la formule', exact: true }).click();
       await expect(page, 'deactivation returns to plan details').toHaveURL(planUrl);
       await page.reload();
       await expect(page.getByText('Inactive', { exact: true }), 'deactivation survives refresh').toBeVisible();
       expect(acceptance.harness.queryRows(`SELECT is_active FROM app.membership_plans WHERE id = '${planId}'`), 'the inactive state is stored').toEqual([{ is_active: false }]);
       await page.goto(membershipUrl);
-      await expect(page.getByRole('heading', { name: 'Membership details', exact: true }), 'existing membership remains readable').toBeVisible();
+      await expect(page.getByRole('heading', { name: 'Détails de l’abonnement', exact: true }), 'existing membership remains readable').toBeVisible();
       await expect(page.getByRole('link', { name: updatedName, exact: true }), 'history still links the same inactive plan').toHaveAttribute('href', `/dashboard/plans/${planId}?organization=${owner.organizationId}`);
       await expect(page.getByText(startDate.split('-').reverse().join('/'), { exact: true }), 'the original start date remains visible').toBeVisible();
       await expect(page.getByText(endDate.split('-').reverse().join('/'), { exact: true }), 'the original end date remains visible').toBeVisible();
@@ -77,13 +77,13 @@ test('Owner plan edits persist and deactivation preserves history while removing
 
     await test.step('filter the plan list by name and status as each field changes', async () => {
       await page.goto(`${LOCAL_WEB_URL}/dashboard/plans?organization=${owner.organizationId}`);
-      const search = page.getByLabel('Search plans');
+      const search = page.getByLabel('Rechercher des formules');
       await search.fill(stamp.slice(1));
-      await expect(page.getByText('No matching plans', { exact: true })).toBeVisible();
+      await expect(page.getByText('Aucune formule ne correspond', { exact: true })).toBeVisible();
       await search.fill(stamp);
-      const results = page.getByRole('link', { name: 'View plan', exact: true });
+      const results = page.getByRole('link', { name: 'Voir la formule', exact: true });
       await expect(results).toHaveCount(2);
-      await page.getByLabel('Status', { exact: true }).selectOption('inactive');
+      await page.getByLabel('Statut', { exact: true }).selectOption('inactive');
       await expect(results).toHaveCount(1);
       await expect(page.getByText(updatedName, { exact: true })).toBeVisible();
     });
@@ -93,7 +93,7 @@ test('Owner plan edits persist and deactivation preserves history while removing
       const scripts = new Promise<void>((resolve) => { releaseScripts = resolve; });
       const pattern = /\/_next\/static\/.*\.js(?:\?|$)/;
       const siteFilter = page.getByRole('combobox', { name: 'Site', exact: true });
-      const planFilter = page.getByLabel('Find plan', { exact: true });
+      const planFilter = page.getByLabel('Rechercher une formule', { exact: true });
       await page.route(pattern, async (route) => {
         await scripts;
         await route.continue();
@@ -115,7 +115,7 @@ test('Owner plan edits persist and deactivation preserves history while removing
         searchParams.get('siteId') === site.id &&
         searchParams.get('planQ') === stamp);
       await expect(siteFilter).toHaveValue(site.id);
-      const plans = page.getByLabel('Plan', { exact: true });
+      const plans = page.getByLabel('Formule', { exact: true });
       await expect(plans, 'the creation form loads usable plan choices').toBeVisible();
       await expect(plans.locator(`option[value="${fallbackPlanId}"]`), 'an active comparison plan remains selectable').toHaveText(`${fallbackName} · 200,00 MAD`);
       await expect(plans.locator(`option[value="${planId}"]`), 'the inactive plan cannot be selected for a new membership').toHaveCount(0);
@@ -138,15 +138,15 @@ test('Owner plan price keeps a typed or pasted decimal comma as the exact saved 
   try {
     await signIn(page, owner);
     await page.goto(`${LOCAL_WEB_URL}/dashboard/plans/new?organization=${owner.organizationId}`);
-    await page.getByLabel('Plan name', { exact: true }).fill(planName);
-    const price = page.getByLabel('Price', { exact: true });
+    await page.getByLabel('Nom de la formule', { exact: true }).fill(planName);
+    const price = page.getByLabel('Prix', { exact: true });
     await price.pressSequentially('300,00');
     await expect(price, 'the comma is kept in the field').toHaveValue('300,00');
-    await expect(page.getByText('Amount to confirm: 300,00 MAD', { exact: true })).toBeVisible();
-    await page.getByRole('button', { name: 'Create plan', exact: true }).click();
+    await expect(page.getByText('Montant à confirmer : 300,00 MAD', { exact: true })).toBeVisible();
+    await page.getByRole('button', { name: 'Ajouter la formule', exact: true }).click();
     await expect(page).toHaveURL(({ pathname, searchParams }) =>
       pathname === '/dashboard/plans' && searchParams.get('organization') === owner.organizationId);
-    await expect(page.getByRole('status').filter({ hasText: 'Plan created:' })).toHaveText(`Plan created: ${planName}`);
+    await expect(page.getByRole('status').filter({ hasText: 'Formule créée :' })).toHaveText(`Formule créée : ${planName}`);
     await expect(page.locator('li', { hasText: planName }).first()).toContainText('300,00 MAD');
     const [created] = acceptance.harness.queryRows(
       `SELECT id::text, price::text FROM app.membership_plans WHERE organization_id = '${owner.organizationId}' AND name = '${planName}'`);
@@ -155,16 +155,16 @@ test('Owner plan price keeps a typed or pasted decimal comma as the exact saved 
     expect(created.price, 'the typed comma amount is stored as 300.00').toBe('300.00');
 
     await page.goto(`${LOCAL_WEB_URL}/dashboard/plans/${planId}?organization=${owner.organizationId}`);
-    await page.getByRole('link', { name: 'Edit plan', exact: true }).click();
-    const editPrice = page.getByLabel('Price', { exact: true });
+    await page.getByRole('link', { name: 'Modifier la formule', exact: true }).click();
+    const editPrice = page.getByLabel('Prix', { exact: true });
     await editPrice.fill('');
     await page.context().grantPermissions(['clipboard-read', 'clipboard-write']);
     await page.evaluate(() => navigator.clipboard.writeText('299,90'));
     await editPrice.focus();
     await page.keyboard.press('ControlOrMeta+V');
     await expect(editPrice, 'the pasted comma is kept in the field').toHaveValue('299,90');
-    await expect(page.getByText('Amount to confirm: 299,90 MAD', { exact: true })).toBeVisible();
-    await page.getByRole('button', { name: 'Save plan', exact: true }).click();
+    await expect(page.getByText('Montant à confirmer : 299,90 MAD', { exact: true })).toBeVisible();
+    await page.getByRole('button', { name: 'Enregistrer la formule', exact: true }).click();
     await expect(page).toHaveURL(`${LOCAL_WEB_URL}/dashboard/plans/${planId}?organization=${owner.organizationId}`);
     await page.reload();
     await expect(page.getByText('299,90 MAD', { exact: true }), 'the exact amount survives a reload').toBeVisible();
@@ -173,8 +173,8 @@ test('Owner plan price keeps a typed or pasted decimal comma as the exact saved 
 
     await page.goto(`${LOCAL_WEB_URL}/dashboard/memberships/new?organization=${owner.organizationId}`);
     await page.getByRole('combobox', { name: 'Site', exact: true }).selectOption(site.id);
-    await page.getByLabel('Find plan', { exact: true }).fill(stamp);
-    await expect(page.getByLabel('Plan', { exact: true }).locator(`option[value="${planId}"]`),
+    await page.getByLabel('Rechercher une formule', { exact: true }).fill(stamp);
+    await expect(page.getByLabel('Formule', { exact: true }).locator(`option[value="${planId}"]`),
       'the signup flow offers the exact saved amount').toHaveText(`${planName} · 299,90 MAD`);
   } finally {
     acceptance.harness.adminSql(`DELETE FROM app.membership_plans WHERE organization_id = '${owner.organizationId}' AND name = '${planName}'`);

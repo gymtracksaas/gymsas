@@ -22,19 +22,19 @@ export async function signIn(
 }
 
 export async function signOut(page: Page): Promise<void> {
-  const accountMenu = page.getByRole("button", { name: "Account menu", exact: true });
-  const logOut = page.getByRole("button", { name: "Log out", exact: true });
+  const accountMenu = page.getByRole("button", { name: "Menu du compte", exact: true });
+  const logOut = page.getByRole("button", { name: /^(Se déconnecter|Log out)$/ });
   await expect(accountMenu.or(logOut)).toBeVisible();
   if (await accountMenu.isVisible()) {
     await accountMenu.click();
-    await page.getByRole("menuitem", { name: "Log out", exact: true }).click();
+    await page.getByRole("menuitem", { name: "Se déconnecter", exact: true }).click();
     return;
   }
   await logOut.click();
 }
 
 export async function openAccountMenuAs(page: Page, email: string): Promise<void> {
-  await page.getByRole("button", { name: "Account menu", exact: true }).click();
+  await page.getByRole("button", { name: "Menu du compte", exact: true }).click();
   await expect(page.getByRole("menu").getByText(email, { exact: true })).toBeVisible();
 }
 
@@ -58,7 +58,7 @@ export function membersUrl(organizationId: string): string {
  * separate fallback, so denial cases still check that route explicitly.
  */
 export function addMemberControl(page: Page) {
-  return page.getByRole("button", { name: "Add member", exact: true });
+  return page.getByRole("button", { name: "Ajouter un membre", exact: true });
 }
 
 /**
@@ -69,7 +69,7 @@ export function addMemberControl(page: Page) {
  */
 export async function expectNoAddMemberControl(page: Page): Promise<void> {
   await expect(addMemberControl(page)).toHaveCount(0);
-  await expect(page.getByRole("link", { name: "Add member" })).toHaveCount(0);
+  await expect(page.getByRole("link", { name: "Ajouter un membre" })).toHaveCount(0);
 }
 
 export async function expectContainedViewport(
@@ -103,7 +103,7 @@ export function memberUrl(memberId: string, organizationId: string): string {
 }
 
 export function membershipMemberPicker(page: Page) {
-  return page.getByRole("combobox", { name: "Active member", exact: true });
+  return page.getByRole("combobox", { name: "Membre actif", exact: true });
 }
 
 export async function chooseMembershipMember(

@@ -52,9 +52,9 @@ test("members with the same name are told apart by number, phone and site in one
       member(1234567, { id: id(60), siteId: id(4), status: "inactive" }),
     ]),
   });
-  assert.match(text, /Amine Demo GT-000011 \+212600000011 · Centre Active View member/);
-  assert.match(text, /Amine Demo GT-000012 No phone · Marina Active View member/);
-  assert.match(text, /Amine Demo GT-1234567 \+212600000011 · Authorized historical site Inactive View member/);
+  assert.match(text, /Amine Demo GT-000011 \+212600000011 · Centre Actif Voir le membre/);
+  assert.match(text, /Amine Demo GT-000012 Sans téléphone · Marina Actif Voir le membre/);
+  assert.match(text, /Amine Demo GT-1234567 \+212600000011 · Ancien site autorisé Inactif Voir le membre/);
   assert.doesNotMatch(text, /amine@example\.test/);
   assert.deepEqual(paths, ["/members"]);
 });
@@ -65,7 +65,7 @@ test("the member page shows the number beside the name and keeps its other detai
     "/memberships": page([]),
   });
   assert.match(text, /Amine Demo GT-000001 active/);
-  assert.match(text, /Phone \+212600000011 Email amine@example\.test Site Centre/);
+  assert.match(text, /Téléphone \+212600000011 E-mail amine@example\.test Site Centre/);
   assert.deepEqual(paths.sort(), [`/members/${id(51)}`, "/memberships"]);
 });
 
@@ -73,7 +73,7 @@ test("both pages work with the previous API, which sends no member number", asyn
   const previous = member(1);
   delete previous.memberNumber;
   const list = await render("members/page.tsx", { "/members": page([previous]) });
-  assert.match(list.text, /Amine Demo \+212600000011 · Centre Active View member/);
+  assert.match(list.text, /Amine Demo \+212600000011 · Centre Actif Voir le membre/);
   const detail = await render("members/[memberId]/page.tsx", { [`/members/${id(51)}`]: previous, "/memberships": page([]) });
   assert.match(detail.text, /Amine Demo active/);
   for (const { text } of [list, detail]) assert.doesNotMatch(text, /GT-/);

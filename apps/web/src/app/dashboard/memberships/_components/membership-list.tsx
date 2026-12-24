@@ -4,7 +4,8 @@ import Link from "next/link";
 import type { ReactNode } from "react";
 import type { MembershipWithRelations } from "../relations";
 import { MAX_OFFSET, workspaceHref } from "../navigation";
-import { membershipStatusLabel } from "../validity";
+import { formatSiteDate } from "@/lib/format";
+import { membershipStatusLabel } from "../status-label";
 
 export const MEMBERSHIP_LINK = "text-sm font-semibold text-primary underline underline-offset-4 focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-ring";
 
@@ -21,22 +22,22 @@ export function MembershipList({ items, organizationId, appearance = "legacy", r
       <div className="min-w-0 space-y-2">
         <p>{membership.member ? <Link className={linkClass} href={workspaceHref(`/dashboard/members/${membership.memberId}`, organizationId)} prefetch={false}>
           {membership.member.firstName} {membership.member.lastName}
-        </Link> : <span className="text-muted-foreground">Member unavailable</span>}</p>
+        </Link> : <span className="text-muted-foreground">Membre indisponible</span>}</p>
         <p>{membership.plan ? <Link className={linkClass} href={workspaceHref(`/dashboard/plans/${membership.planId}`, organizationId)} prefetch={false}>
           {membership.plan.name}
-        </Link> : <span className="text-muted-foreground">Plan unavailable</span>}</p>
-        <p className={workspace ? "text-sm text-muted-foreground tabular-nums" : "text-sm text-foreground/80 tabular-nums"}>{membership.startDate} – {membership.endDate} · {membershipStatusLabel(membership.validity.status)}</p>
+        </Link> : <span className="text-muted-foreground">Formule indisponible</span>}</p>
+        <p className={workspace ? "text-sm text-muted-foreground tabular-nums" : "text-sm text-foreground/80 tabular-nums"}>{formatSiteDate(membership.startDate)} – {formatSiteDate(membership.endDate)} · {membershipStatusLabel(membership.validity.status)}</p>
       </div>
       <div className="flex flex-wrap items-center gap-3">
         {rowAction?.(membership)}
-        <Link aria-label={`View membership: ${membership.plan?.name ?? "unavailable plan"}, ${membership.startDate}`} className={linkClass}
-          href={workspaceHref(`/dashboard/memberships/${membership.id}`, organizationId)} prefetch={false}>View membership</Link>
+        <Link aria-label={`Voir l’abonnement : ${membership.plan?.name ?? "formule indisponible"}, ${formatSiteDate(membership.startDate)}`} className={linkClass}
+          href={workspaceHref(`/dashboard/memberships/${membership.id}`, organizationId)} prefetch={false}>Voir l’abonnement</Link>
       </div>
     </li>)}
   </ul>;
 }
 
-export function MembershipPagination({ offset, limit, count, hasMore, href, label = "Membership pages", appearance = "legacy" }: {
+export function MembershipPagination({ offset, limit, count, hasMore, href, label = "Pages des abonnements", appearance = "legacy" }: {
   offset: number; limit: number; count: number; hasMore: boolean;
   href: (offset: number) => string; label?: string; appearance?: "legacy" | "workspace";
 }) {
@@ -48,6 +49,6 @@ export function MembershipPagination({ offset, limit, count, hasMore, href, labe
     previous={offset > 0 ? href(Math.max(0, offset - limit)) : null}
     next={hasMore && offset + limit <= MAX_OFFSET ? href(offset + limit) : null}
   >
-    Showing {offset + (count ? 1 : 0)}–{offset + count}
+    Résultats {offset + (count ? 1 : 0)}–{offset + count}
   </Pagination>;
 }

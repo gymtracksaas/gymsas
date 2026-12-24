@@ -77,9 +77,9 @@ test("dashboard links to Members, Plans and Memberships with the verified organi
   assert.match(dashboard, /resolveStaffOrganization\(/);
   assert.match(dashboard, /const organization = selection\.organization/);
   for (const [feature, label] of [
-    ["members", "Members"],
-    ["plans", "Plans"],
-    ["memberships", "Memberships"],
+    ["members", "Membres"],
+    ["plans", "Formules"],
+    ["memberships", "Abonnements"],
   ]) {
     const expectedHref =
       `href={\`/dashboard/${feature}?organization=\${encodeURIComponent(organization.id)}\`}`;
@@ -182,7 +182,7 @@ test("the dashboard keeps failure mapping and never denies an entire workspace f
   assert.doesNotMatch(page, /redirect\("\/no-sites"\)/);
   assert.match(page, /resolveStaffOrganization\(/);
   assert.match(page, /redirect\("\/select-organization"\)/);
-  assert.match(page, /Dashboard is temporarily unavailable/);
+  assert.match(page, /Tableau de bord temporairement indisponible/);
   // The empty-owner copy is asserted in staff-shell.test.mjs; here we only check
   // the page renders it from the view model rather than re-inventing it.
   assert.match(page, /sites\.summary/);

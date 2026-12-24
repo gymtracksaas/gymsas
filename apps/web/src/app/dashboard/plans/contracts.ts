@@ -124,27 +124,27 @@ export { canReadPlans };
 export function planReadDeniedMessage(
   organization: MeContextOrganization | undefined,
 ): string {
-  if (!organization) return "You do not have access to this organization.";
+  if (!organization) return "Vous n’avez pas accès à cette salle.";
   if (organization.role !== "custom") {
-    return "You do not have permission to view plans in this organization.";
+    return "Vous n’avez pas l’autorisation de voir les formules de cette salle.";
   }
   if (!canReadPlans(organization)) {
-    return "Your role does not include permission to view membership plans.";
+    return "Votre rôle ne permet pas de voir les formules.";
   }
-  return "Your access to plans changed. Reload the page and try again.";
+  return "Votre accès aux formules a changé. Rechargez la page et réessayez.";
 }
 
 export function planFailureMessage(failure: CustomerFailure): string {
   switch (failure) {
-    case "unauthenticated": return "Your session has ended. Sign in again.";
-    case "forbidden": return "You do not have access to this organization.";
-    case "validation": return "Check the plan details and try again.";
-    case "not-found": return "This plan is unavailable in the selected organization.";
-    case "organization-inactive": return "This organization is read-only while it is inactive.";
-    case "conflict": return "This change conflicts with the current plan records.";
-    case "uncertain-mutation": return "We could not confirm whether the plan was saved. Reload the plans before trying again.";
-    case "contract-error": return "The service returned an unexpected plan response.";
-    case "unavailable": return "Plans are temporarily unavailable. Try again shortly.";
+    case "unauthenticated": return "Votre session est terminée. Reconnectez-vous.";
+    case "forbidden": return "Vous n’avez pas accès à cette salle.";
+    case "validation": return "Vérifiez les informations de la formule, puis réessayez.";
+    case "not-found": return "Cette formule n’est pas disponible dans la salle sélectionnée.";
+    case "organization-inactive": return "Cette salle est en lecture seule tant qu’elle n’est pas active.";
+    case "conflict": return "Cette modification est en conflit avec les formules actuelles.";
+    case "uncertain-mutation": return "Nous n’avons pas pu confirmer l’enregistrement de la formule. Rechargez les formules avant de réessayer.";
+    case "contract-error": return "Le service a renvoyé une réponse inattendue pour cette formule.";
+    case "unavailable": return "Les formules sont temporairement indisponibles. Réessayez dans un instant.";
   }
 }
 
@@ -169,10 +169,10 @@ export function parsePlanPrice(value: string):
 
 export function planPriceMessage(reason: PlanPriceError): string {
   switch (reason) {
-    case "empty": return "Enter a price.";
-    case "separator": return "Use one decimal separator only: a comma or a dot, not both.";
-    case "precision": return "Use at most 2 decimals; thousands separators are not accepted.";
-    case "format": return "Enter zero or a positive amount in digits, with an optional comma or dot and up to 2 decimals.";
+    case "empty": return "Saisissez un prix.";
+    case "separator": return "Utilisez un seul séparateur décimal : une virgule ou un point, pas les deux.";
+    case "precision": return "Utilisez 2 décimales au maximum. Les séparateurs de milliers ne sont pas acceptés.";
+    case "format": return "Saisissez zéro ou un montant positif en chiffres, avec une virgule ou un point facultatif et 2 décimales au maximum.";
   }
 }
 

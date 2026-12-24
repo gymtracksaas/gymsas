@@ -36,7 +36,7 @@ function BreadcrumbTrail({
   trail: readonly WorkspaceBreadcrumbItem[];
 }) {
   return (
-    <nav aria-label="Breadcrumb" className="min-w-0 text-[13px] text-muted-foreground">
+    <nav aria-label="Fil d’Ariane" className="min-w-0 text-[13px] text-muted-foreground">
       <ol className="flex min-w-0 flex-wrap items-center gap-1.5">
         <li>Gymtrack</li>
         <li aria-hidden="true">/</li>
@@ -151,7 +151,7 @@ export function WorkspaceHeader({
             <div className="lg:hidden">
               <SheetTrigger asChild>
                 <Button
-                  aria-label="Open navigation"
+                  aria-label="Ouvrir le menu"
                   className="focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-background"
                   size="icon-operational"
                   type="button"

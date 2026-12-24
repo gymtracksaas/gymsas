@@ -52,11 +52,11 @@ async function createMemberAtSite(
 ): Promise<void> {
   await page.goto(membersUrl(organizationId));
   await addMemberControl(page).click();
-  const dialog = page.getByRole("dialog", { name: "Add member" });
+  const dialog = page.getByRole("dialog", { name: "Ajouter un membre" });
   await dialog.getByLabel("Site", { exact: true }).selectOption(siteId);
-  await dialog.getByLabel("First name", { exact: true }).fill(firstName);
-  await dialog.getByLabel("Last name", { exact: true }).fill("Scope");
-  await dialog.getByRole("button", { name: "Create member" }).click();
+  await dialog.getByLabel("Prénom", { exact: true }).fill(firstName);
+  await dialog.getByLabel("Nom", { exact: true }).fill("Scope");
+  await dialog.getByRole("button", { name: "Ajouter le membre" }).click();
   await expect(
     page,
     "the scoped create lands on its detail page",
@@ -135,14 +135,14 @@ test.describe("session scope isolation", () => {
           "the secondary record never leaks into the primary list",
         ).toHaveCount(0);
         await expect(
-          memberRecord(page, primaryFirst).getByRole("link", { name: "View member" }),
+          memberRecord(page, primaryFirst).getByRole("link", { name: "Voir le membre" }),
           "list links stay scoped to the selected organization",
         ).toHaveAttribute("href", new RegExp(`organization=${primary.id}`));
       });
       await test.step("the organization switch shows only the secondary record", async () => {
         await page.goto(membersUrl(primary.id));
-        await page.getByRole("button", { name: "Account menu", exact: true }).click();
-        await page.getByRole("menuitem", { name: /^Switch organization/ }).click();
+        await page.getByRole("button", { name: "Menu du compte", exact: true }).click();
+        await page.getByRole("menuitem", { name: /^Changer d’organisation/ }).click();
         await expect(page, "the switcher opens").toHaveURL(/\/select-organization/);
         await page.getByRole("link", { name: secondary.name }).click();
         await expect(page, "the secondary workspace opens").toHaveURL(
@@ -161,11 +161,11 @@ test.describe("session scope isolation", () => {
       await test.step("direct navigation, refresh and back stay scoped", async () => {
         await page.goto(memberUrl(primaryMemberId, secondary.id));
         await expect(
-          page.getByText("This member is unavailable in the selected organization."),
+          page.getByText("Ce membre n’est pas disponible dans la salle sélectionnée."),
           "a cross-organization detail read is denied",
         ).toBeVisible();
         await expect(
-          page.getByRole("link", { name: "Edit member" }),
+          page.getByRole("link", { name: "Modifier le membre" }),
           "the denied detail offers no edit control",
         ).toHaveCount(0);
         await page.goto(membersUrl(secondary.id));
@@ -260,7 +260,7 @@ test.describe("session scope isolation", () => {
       await test.step("a foreign site query and a foreign organization stay denied", async () => {
         await page.goto(`${membersUrl(primary.id)}&siteId=${JOURNEY_SITES.foreign.id}`);
         await expect(
-          page.getByText("You do not have access to this organization or site."),
+          page.getByText("Vous n’avez pas accès à cette salle ou à ce site."),
           "a foreign site filter is denied instead of displayed",
         ).toBeVisible();
         await expect(
@@ -269,7 +269,7 @@ test.describe("session scope isolation", () => {
         ).toHaveCount(0);
         await page.goto(membersUrl(JOURNEY_ORGANIZATIONS.secondary.id));
         await expect(
-          page.getByText("You do not have access to this organization or site."),
+          page.getByText("Vous n’avez pas accès à cette salle ou à ce site."),
           "another tenant list is denied instead of displayed",
         ).toBeVisible();
       });
@@ -296,40 +296,40 @@ test.describe("session scope isolation", () => {
       await test.step("member data shows the genuine no-site state", async () => {
         await page.goto(membersUrl(organization.id));
         await expect(
-          page.getByRole("heading", { name: "Members", exact: true }),
+          page.getByRole("heading", { name: "Membres", exact: true }),
           "the members workspace still renders",
         ).toBeVisible();
         await expect(
           page.getByText(
-            "No site access is available in the current context for member creation. Existing members can still be viewed when authorized.",
+            "Aucun site n’est accessible pour créer un membre. Vous pouvez toujours voir les membres existants que votre accès autorise.",
           ),
           "zero sites explain the missing creation control",
         ).toBeVisible();
         await expect(
-          page.getByRole("button", { name: "Add member", exact: true }),
+          page.getByRole("button", { name: "Ajouter un membre", exact: true }),
           "no create button is offered without a site",
         ).toHaveCount(0);
         await expect(
-          page.getByRole("link", { name: "Add member" }),
+          page.getByRole("link", { name: "Ajouter un membre" }),
           "no create link is offered without a site",
         ).toHaveCount(0);
         await expect(
-          page.getByText("Members are unavailable"),
+          page.getByText("Membres indisponibles"),
           "the no-site state is not a workspace denial",
         ).toHaveCount(0);
       });
       await test.step("plan list and detail reads stay organization-wide", async () => {
         await page.goto(plansUrl(organization.id));
         await expect(
-          page.getByRole("heading", { name: "Membership plans" }),
+          page.getByRole("heading", { name: "Formules", exact: true }),
           "the plans workspace still renders",
         ).toBeVisible();
         await expect(
-          page.getByText("Your role does not include permission to view membership plans."),
+          page.getByText("Votre rôle ne permet pas de voir les formules."),
           "plan reads are not denied for zero sites",
         ).toHaveCount(0);
         const planRow = page.getByRole("listitem").filter({ hasText: planName });
-        const viewPlan = planRow.getByRole("link", { name: "View plan" });
+        const viewPlan = planRow.getByRole("link", { name: "Voir la formule" });
         await expect(
           viewPlan,
           "the distinct organization plan appears with a readable detail link",
@@ -338,7 +338,7 @@ test.describe("session scope isolation", () => {
           `/dashboard/plans/${planId}?organization=${organization.id}`,
         );
         await expect(
-          page.getByRole("link", { name: "Add plan" }),
+          page.getByRole("link", { name: "Ajouter une formule" }),
           "a manager receives no Owner plan creation control",
         ).toHaveCount(0);
         await viewPlan.click();
@@ -347,11 +347,11 @@ test.describe("session scope isolation", () => {
           "the selected plan detail loads",
         ).toBeVisible();
         await expect(page.getByText("137,25 MAD", { exact: true }), "the plan price is readable").toBeVisible();
-        await expect(page.getByText("3 months", { exact: true }), "the plan duration is readable").toBeVisible();
+        await expect(page.getByText("3 mois", { exact: true }), "the plan duration is readable").toBeVisible();
         await expect(page.getByText("Active", { exact: true }), "the plan status is readable").toBeVisible();
-        await expect(page.getByText("No description", { exact: true }), "the plan description state is readable").toBeVisible();
+        await expect(page.getByText("Sans description", { exact: true }), "the plan description state is readable").toBeVisible();
         await expect(
-          page.getByRole("link", { name: "Edit plan" }),
+          page.getByRole("link", { name: "Modifier la formule" }),
           "a manager receives no Owner plan edit control",
         ).toHaveCount(0);
       });
@@ -399,10 +399,10 @@ test.describe("session scope isolation", () => {
       await expect(page.getByText("Assigned History", { exact: true })).toBeVisible();
       await expect(page.getByText("Unassigned History", { exact: true })).toHaveCount(0);
       await expect(page.locator("select[name=siteId]")).toHaveCount(0);
-      await expect(page.getByRole("link", { name: "Add membership", exact: true })).toHaveCount(0);
+      await expect(page.getByRole("link", { name: "Créer un abonnement", exact: true })).toHaveCount(0);
 
       await page.goto(editMemberUrl(assignedMember, organizationId));
-      await expect(page.getByText("Member is read-only")).toBeVisible();
+      await expect(page.getByText("Membre en lecture seule")).toBeVisible();
     } finally {
       acceptance.harness.adminSql(`
         BEGIN;
@@ -438,46 +438,46 @@ test.describe("session scope isolation", () => {
         "the suspended record remains visible",
       ).toBeVisible();
       await expect(
-        page.getByText("This organization is read-only. You can view this member but cannot change it."),
+        page.getByText("Cette salle est en lecture seule. Vous pouvez voir ce membre, mais pas le modifier."),
         "the suspended detail names its read-only state",
       ).toBeVisible();
       await expect(
-        page.getByRole("link", { name: "Edit member" }),
+        page.getByRole("link", { name: "Modifier le membre" }),
         "the suspended detail offers no edit control",
       ).toHaveCount(0);
     });
     await test.step("direct edit navigation stays read-only", async () => {
       await page.goto(editMemberUrl(memberId, suspended.id));
       await expect(
-        page.getByText("Member is read-only"),
+        page.getByText("Membre en lecture seule"),
         "direct edit navigation names its read-only state",
       ).toBeVisible();
       await expect(
-        page.getByText("Your current organization or site access does not allow editing this member."),
+        page.getByText("Votre accès actuel à la salle ou au site ne permet pas de modifier ce membre."),
         "the direct edit states the reason",
       ).toBeVisible();
       await expect(
-        page.getByRole("button", { name: "Save member" }),
+        page.getByRole("button", { name: "Enregistrer le membre" }),
         "the read-only edit offers no save control",
       ).toHaveCount(0);
     });
     await test.step("lists offer no write controls in the suspended organization", async () => {
       await page.goto(membersUrl(suspended.id));
       await expect(
-        page.getByText("This organization is read-only. You can still view members allowed by your current access."),
+        page.getByText("Cette salle est en lecture seule. Vous pouvez toujours voir les membres que votre accès actuel autorise."),
         "the suspended list names its read-only state",
       ).toBeVisible();
       await expect(
-        page.getByRole("button", { name: "Add member", exact: true }),
+        page.getByRole("button", { name: "Ajouter un membre", exact: true }),
         "the suspended list offers no creation control",
       ).toHaveCount(0);
       await page.goto(plansUrl(suspended.id));
       await expect(
-        page.getByText("This organization is read-only. You can view plans allowed by your current access."),
+        page.getByText("Cette salle est en lecture seule. Vous pouvez voir les formules que votre accès actuel autorise."),
         "the suspended plans list names its read-only state",
       ).toBeVisible();
       await expect(
-        page.getByRole("link", { name: "Add plan" }),
+        page.getByRole("link", { name: "Ajouter une formule" }),
         "the suspended plans list offers no creation control",
       ).toHaveCount(0);
     });
@@ -520,29 +520,29 @@ test.describe("session scope isolation", () => {
         expect(before, "the editable row exists before site revocation").toHaveLength(1);
         await page.goto(editMemberUrl(memberId, organizationId));
         await expect(
-          page.getByRole("button", { name: "Save member" }),
+          page.getByRole("button", { name: "Enregistrer le membre" }),
           "the edit form is writable before revocation",
         ).toBeVisible();
-        await page.getByLabel("First name", { exact: true }).fill(changedName);
+        await page.getByLabel("Prénom", { exact: true }).fill(changedName);
       });
       acceptance.harness.adminSql(
         `DELETE FROM app.site_assignments WHERE staff_membership_id = '${manager.staffMembershipId}' AND revoked_at IS NULL;`,
       );
       await test.step("the next dispatched write is denied live", async () => {
-        await page.getByRole("button", { name: "Save member" }).click();
+        await page.getByRole("button", { name: "Enregistrer le membre" }).click();
         await expect(
           page.getByRole("main").getByRole("alert"),
           "the live site check denies the dispatched write",
-        ).toHaveText("This member is unavailable in the selected organization.", { timeout: 30_000 });
+        ).toHaveText("Ce membre n’est pas disponible dans la salle sélectionnée.", { timeout: 30_000 });
         await expect(
-          page.getByRole("button", { name: "Save member" }),
+          page.getByRole("button", { name: "Enregistrer le membre" }),
           "the denied form stays open for recovery",
         ).toBeVisible();
       });
       await test.step("a reload denies too and the stored row is unchanged", async () => {
         await page.reload();
         await expect(
-          page.getByText("This member is unavailable in the selected organization."),
+          page.getByText("Ce membre n’est pas disponible dans la salle sélectionnée."),
           "the reload repeats the denial instead of the form",
         ).toBeVisible();
         const stored = acceptance.harness.queryRows(

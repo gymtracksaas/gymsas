@@ -39,19 +39,19 @@ function PlanCreationHarness() {
       return { message: null };
     }
     if (mode === "uncertain") {
-      return { message: "We could not confirm whether the plan was saved. Reload the plans before trying again." };
+      return { message: "Nous n’avons pas pu confirmer l’enregistrement de la formule. Rechargez les formules avant de réessayer." };
     }
     const name = String(data.get("name") ?? "").trim();
-    return { message: name === "Refuse" ? "Check the plan details and try again." : null };
+    return { message: name === "Refuse" ? "Vérifiez les informations de la formule, puis réessayez." : null };
   };
 
   if (mode === "banner") {
     return (
       <main className="space-y-4 p-4">
-        <h1>Membership plans</h1>
+        <h1>Formules</h1>
         <PlanCreatedBanner planId={bannerPlanId} planName={bannerPlanName} />
         <section aria-label="Filters">
-          <label htmlFor="q">Search plans</label>
+          <label htmlFor="q">Rechercher des formules</label>
           <input id="q" name="q" />
         </section>
       </main>

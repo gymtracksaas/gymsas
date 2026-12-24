@@ -40,19 +40,19 @@ export function RegistrationReceiptDialog({
       >
         <div className="flex items-start justify-between gap-3">
           <div className="min-w-0 space-y-1">
-            <DialogTitle className="text-lg font-semibold leading-snug text-foreground">Member registered</DialogTitle>
+            <DialogTitle className="text-lg font-semibold leading-snug text-foreground">Membre inscrit</DialogTitle>
             <DialogDescription className="text-sm text-muted-foreground break-words">
               {formatRegisteredMemberLabel(receipt)}
             </DialogDescription>
           </div>
           <DialogClose asChild>
-            <Button aria-label="Close" className="shrink-0" size="icon-operational" type="button" variant="ghost">
+            <Button aria-label="Fermer" className="shrink-0" size="icon-operational" type="button" variant="ghost">
               <X aria-hidden="true" className="size-4" />
             </Button>
           </DialogClose>
         </div>
 
-        <ReceiptSummaryCard className="mt-4 w-full" locale="en" operation="registration" receipt={receipt} timeZone={timeZone} />
+        <ReceiptSummaryCard className="mt-4 w-full" operation="registration" receipt={receipt} timeZone={timeZone} />
 
         <div className="mt-4 flex flex-col gap-2 sm:flex-row sm:flex-wrap sm:items-center">
           {actions}

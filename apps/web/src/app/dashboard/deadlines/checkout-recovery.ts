@@ -1,4 +1,4 @@
-import { cashCodeCopy, type CashCodeLocale } from "./cash-code-copy.ts";
+import { cashCodeCopy } from "./cash-code-copy.ts";
 
 export type CashRecovery = "invalid" | "required" | "locked" | "permission";
 
@@ -15,14 +15,14 @@ export function cashRecovery(input: { code?: string; failure?: string }): CashRe
   return input.failure === "forbidden" ? "permission" : null;
 }
 
-export function cashRecoveryMessage(recovery: CashRecovery, locale: CashCodeLocale): string {
-  return cashCodeCopy[locale].recovery[recovery];
+export function cashRecoveryMessage(recovery: CashRecovery): string {
+  return cashCodeCopy.recovery[recovery];
 }
 
 export function checkoutRetryNotice(refusal: { code?: string; failure?: string; message: string }, maybeRecorded: boolean): string {
   const recovery = cashRecovery(refusal);
-  const notice = recovery ? cashRecoveryMessage(recovery, "fr") : refusal.message;
-  return maybeRecorded ? `${notice} ${cashCodeCopy.fr.unconfirmed}` : notice;
+  const notice = recovery ? cashRecoveryMessage(recovery) : refusal.message;
+  return maybeRecorded ? `${notice} ${cashCodeCopy.unconfirmed}` : notice;
 }
 
 export function cashRecoveryNext(recovery: CashRecovery): CashRecoveryNext {

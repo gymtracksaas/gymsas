@@ -52,7 +52,7 @@ export interface LedgerPage {
 }
 
 export function collectorLabel(member: { displayName: string | null; role: "owner" | "manager" | null }): string {
-  return member.displayName?.trim() || (member.role === "owner" ? "Owner" : "Assistant");
+  return member.displayName?.trim() || (member.role === "owner" ? "Propriétaire" : "Assistant");
 }
 
 export const ledgerPage: ResponseValidator<LedgerPage> = (value) => {

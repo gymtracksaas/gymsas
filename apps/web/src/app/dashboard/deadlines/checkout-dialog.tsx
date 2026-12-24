@@ -35,7 +35,7 @@ export default function CheckoutDialog({ capabilities, task, dismiss, onCloseAut
   onCodeSaved?: () => void;
 }) {
   const router = useRouter();
-  const { organizationId: org, cashPinRequired, hasCashPin, cashCodeLocale } = capabilities;
+  const { organizationId: org, cashPinRequired, hasCashPin } = capabilities;
   const [period, setPeriod] = useState<CashRead["period"]>();
   const [options, setOptions] = useState<Extract<CheckoutReadResult, { kind: "renew" }>["options"]>();
   const [receipt, setReceipt] = useState<Receipt>();
@@ -61,7 +61,6 @@ export default function CheckoutDialog({ capabilities, task, dismiss, onCloseAut
   const free = plan?.price === "0.00";
   const end = plan && start ? membershipWindow(start, plan.months).endDate : "";
   const showCode = task.kind === "code" || codeMode;
-  const dialogCopy = cashCodeCopy[showCode ? cashCodeLocale : "fr"];
   const permissionDenied = recovery === "permission";
   const pinShown = !showCode && (
     (task.kind === "cash" && (cashPinRequired || pinFallback)) ||
@@ -113,7 +112,7 @@ export default function CheckoutDialog({ capabilities, task, dismiss, onCloseAut
     if (task.kind !== "code" && result.uncertain) {
       maybeRecorded.current = true;
       setLockedFields(fields);
-      setNotice(dialogCopy.uncertain);
+      setNotice(cashCodeCopy.uncertain);
       return;
     }
     setLockedFields(null);
@@ -134,12 +133,12 @@ export default function CheckoutDialog({ capabilities, task, dismiss, onCloseAut
     if (showCode) {
       const pin = String(data.get("pin") ?? "");
       const confirmation = String(data.get("confirmation") ?? "");
-      if (pin !== confirmation) { setNotice(dialogCopy.mismatch); return; }
+      if (pin !== confirmation) { setNotice(cashCodeCopy.mismatch); return; }
       form.querySelectorAll<HTMLInputElement>('input[type="password"]').forEach(input => { input.value = ""; });
       setNotice("");
       startTransition(async () => {
         try {
-          const result = await configureCode(org, pin, String(data.get("password")), cashCodeLocale);
+          const result = await configureCode(org, pin, String(data.get("password")));
           if (!result.ok) return setNotice(result.message);
           setRecovery(null);
           setPinFallback(true);
@@ -147,13 +146,13 @@ export default function CheckoutDialog({ capabilities, task, dismiss, onCloseAut
           onCodeSaved?.();
           if (task.kind === "code") {
             setDone(true);
-            setNotice(dialogCopy.saved);
+            setNotice(cashCodeCopy.saved);
           } else {
             setCodeMode(false);
-            setNotice(checkoutRetryNotice({ message: cashCodeCopy.fr.resume }, maybeRecorded.current));
+            setNotice(checkoutRetryNotice({ message: cashCodeCopy.resume }, maybeRecorded.current));
           }
         } catch {
-          setNotice(dialogCopy.uncertain);
+          setNotice(cashCodeCopy.uncertain);
         }
       });
       return;
@@ -208,7 +207,7 @@ export default function CheckoutDialog({ capabilities, task, dismiss, onCloseAut
       } catch {
         maybeRecorded.current = true;
         setLockedFields(fields);
-        setNotice(dialogCopy.uncertain);
+        setNotice(cashCodeCopy.uncertain);
       }
     });
   }
@@ -216,32 +215,32 @@ export default function CheckoutDialog({ capabilities, task, dismiss, onCloseAut
   const timeZone = period?.timeZone ?? (summary ? capabilities.siteTimeZones[summary.site.id.toLowerCase()] : undefined) ?? MOROCCO_TIME_ZONE;
   const canCollect = capabilities.canCollect && period && !receipt && !period.paymentId && ["unpaid", "overdue"].includes(period.state);
   const ready = !done && (showCode || !!canCollect || correction || (task.kind === "renew" && !!plan && !!end));
-  const title = showCode ? dialogCopy.title : task.kind === "renew" ? "Renouveler l’abonnement" :
+  const title = showCode ? cashCodeCopy.title : task.kind === "renew" ? "Renouveler l’abonnement" :
     correction ? "Corriger l’encaissement" : receipt ? "Reçu d’encaissement" : "Confirmer l’encaissement";
   return <Dialog open onOpenChange={open => { if (!open && !pending && !lockedFields) dismiss(); }}>
-    <DialogContent onCloseAutoFocus={onCloseAutoFocus} lang={showCode && cashCodeLocale === "en" ? "en" : "fr-MA"} className="max-h-[90dvh] p-6 sm:max-w-md">
+    <DialogContent onCloseAutoFocus={onCloseAutoFocus} lang="fr-MA" className="max-h-[90dvh] p-6 sm:max-w-md">
       <DialogTitle className="text-xl font-semibold">{title}</DialogTitle>
       <DialogDescription className="my-2 text-sm text-muted-foreground">{showCode ?
-        dialogCopy.description :
+        cashCodeCopy.description :
         task.row.name + (task.row.memberNumber ? " · " + task.row.memberNumber : "") + " · " + task.row.site}</DialogDescription>
       {!showCode && task.kind === "cash" && period && <p className="my-3 tabular-nums">Espèces · <strong>{formatMad(period.amount)}</strong><br/>
         Du {formatSiteDate(period.from)} au {formatSiteDate(new Date(Date.parse(period.until + "T00:00:00Z") - 86400000).toISOString().slice(0,10))}</p>}
-      {!showCode && summary && <ReceiptSummaryCard className="my-3" locale="fr" operation={task.kind === "renew" ? "renewal" : "late-payment"} receipt={summary} timeZone={timeZone} />}
+      {!showCode && summary && <ReceiptSummaryCard className="my-3" operation={task.kind === "renew" ? "renewal" : "late-payment"} receipt={summary} timeZone={timeZone} />}
       {!showCode && receipt && !summary && <p className="my-3 break-all text-sm tabular-nums">Reçu {receipt.id}<br/>{receipt.receivedAtText || formatSiteDateTime(receipt.receivedAt, timeZone)}</p>}
       {!showCode && capabilities.canReverse && receipt && !receipt.reversed && !correction && <Button type="button" variant="outline" onClick={() => {
         setCorrection(true); setDone(false); setNotice("");
       }}>Corriger ce règlement</Button>}
       {!showCode && !lockedFields && !permissionDenied &&
         (recovery === "required" || (pinShown && !hasCashPin && !codeSaved)) &&
-        <Button type="button" size="operational" variant="outline" disabled={pending} onClick={openCode}>{cashCodeCopy.fr.recovery.configure}</Button>}
+        <Button type="button" size="operational" variant="outline" disabled={pending} onClick={openCode}>{cashCodeCopy.recovery.configure}</Button>}
       {!showCode && permissionDenied && <div className="my-3 flex flex-col items-start gap-2">
-        <Link prefetch={false} className={homeLinkClass} href="/dashboard">{cashCodeCopy.fr.recovery.backHome}</Link>
+        <Link prefetch={false} className={homeLinkClass} href="/dashboard">{cashCodeCopy.recovery.backHome}</Link>
       </div>}
       <form onSubmit={submit} className="mt-4 space-y-4">
         {showCode && !done && <>
-          <label className="block">{dialogCopy.password}<Input name="password" autoComplete="current-password" type="password" required /></label>
-          <label className="block">{dialogCopy.code}<Input name="pin" type="password" inputMode="numeric" pattern="[0-9]{4}" minLength={4} maxLength={4} autoComplete="off" required /></label>
-          <label className="block">{dialogCopy.confirmation}<Input name="confirmation" type="password" inputMode="numeric" pattern="[0-9]{4}" maxLength={4} autoComplete="off" required /></label>
+          <label className="block">{cashCodeCopy.password}<Input name="password" autoComplete="current-password" type="password" required /></label>
+          <label className="block">{cashCodeCopy.code}<Input name="pin" type="password" inputMode="numeric" pattern="[0-9]{4}" minLength={4} maxLength={4} autoComplete="off" required /></label>
+          <label className="block">{cashCodeCopy.confirmation}<Input name="confirmation" type="password" inputMode="numeric" pattern="[0-9]{4}" maxLength={4} autoComplete="off" required /></label>
         </>}
         {!showCode && task.kind === "renew" && options && !done && !correction && <>
           {options.isLate && <div className="rounded-lg border border-warning-border bg-warning/40 px-3 py-2 text-sm">
@@ -261,16 +260,16 @@ export default function CheckoutDialog({ capabilities, task, dismiss, onCloseAut
           <Input ref={pinRef} name="pin" type="password" inputMode="numeric" pattern="[0-9]{4}" minLength={4} maxLength={4} autoComplete="off" required /></label>}
         {!showCode && ready && pinShown && !lockedFields && !hasCashPin && !codeSaved && !permissionDenied &&
           <p className="text-sm text-muted-foreground">Aucun code de caisse n’est encore enregistré pour votre compte.</p>}
-        <p role="status" aria-live="polite">{pending ? dialogCopy.saving : notice || (!showCode && !options && !period ? "Chargement…" : "")}</p>
+        <p role="status" aria-live="polite">{pending ? cashCodeCopy.saving : notice || (!showCode && !options && !period ? "Chargement…" : "")}</p>
         <div className="flex flex-wrap gap-2">
-          {ready && !permissionDenied && <Button type="submit" size="operational" disabled={pending}>{showCode ? dialogCopy.save :
+          {ready && !permissionDenied && <Button type="submit" size="operational" disabled={pending}>{showCode ? cashCodeCopy.save :
             lockedFields ? "Vérifier le résultat" : correction ? "Confirmer la correction" :
               task.kind === "renew" ? free ? "Confirmer la formule gratuite" : "Confirmer le renouvellement" :
                 "Confirmer les " + formatMad(period!.amount)}</Button>}
           {codeMode && !done && <Button type="button" size="operational" variant="outline" disabled={pending} onClick={() => {
             setCodeMode(false); setRecovery(null); setNotice("");
-          }}>{cashCodeCopy.fr.cancel}</Button>}
-          {!codeMode && <Button type="button" size="operational" variant="outline" disabled={pending || !!lockedFields} onClick={dismiss}>{done || receipt && !correction ? dialogCopy.close : dialogCopy.cancel}</Button>}
+          }}>{cashCodeCopy.cancel}</Button>}
+          {!codeMode && <Button type="button" size="operational" variant="outline" disabled={pending || !!lockedFields} onClick={dismiss}>{done || receipt && !correction ? cashCodeCopy.close : cashCodeCopy.cancel}</Button>}
         </div>
       </form>
     </DialogContent>

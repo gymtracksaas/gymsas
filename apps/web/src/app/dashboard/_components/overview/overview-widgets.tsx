@@ -4,17 +4,18 @@ import { Card } from "@/components/ui/card";
 import { Skeleton } from "@/components/ui/skeleton";
 import { ReminderButtons } from "../../deadlines/reminder-buttons";
 import { formatMad, formatSiteDate } from "@/lib/format";
+import { formatCount } from "@/lib/ui/presentation";
 import { loadDashboardOverview } from "../../payments/data";
 import { collectorBreakdownRows, type CashBucket, type CashSummary, type CollectorBreakdownRow } from "../../payments/summary-contracts";
 import { RenewButton } from "../../deadlines/checkout-triggers";
-import { dashboardPaymentLabels, dateMeaningLabels, PLAN_UNKNOWN_LABEL } from "../../deadlines/contracts";
+import { dateMeaningLabels, paymentLabels, PLAN_UNKNOWN_LABEL } from "../../deadlines/contracts";
 
 type OverviewRequest = ReturnType<typeof loadDashboardOverview>;
 
 export const DASHBOARD_LINK_CLASS =
   "inline-flex min-h-11 w-fit items-center text-sm font-semibold text-primary transition-colors hover:text-success-foreground focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-background focus-visible:outline-none";
 
-const DASHBOARD_LIST_NOTICE = "This list is temporarily unavailable. Try again from the dashboard.";
+const DASHBOARD_LIST_NOTICE = "Cette liste est temporairement indisponible. Réessayez depuis le tableau de bord.";
 
 export function dashboardWidgetLayout(upcoming: ReactNode, expired: ReactNode, cash: ReactNode, overdue: ReactNode) {
   return (
@@ -44,12 +45,12 @@ export function dashboardWidgets({ organizationId, identityId, showCash, showDea
   const overview = started ?? loadDashboardOverview(organizationId, identityId, { showCash, showDeadlines, showOverdue });
   return dashboardWidgetLayout(
     showDeadlines ? (
-      <Suspense fallback={<WidgetSkeleton title="Expiring soon" />}>
+      <Suspense fallback={<WidgetSkeleton title="Abonnements bientôt expirés" />}>
         <DeadlineWidget organizationId={organizationId} overview={overview} view="upcoming" />
       </Suspense>
     ) : null,
     showDeadlines ? (
-      <Suspense fallback={<WidgetSkeleton title="Expired" />}>
+      <Suspense fallback={<WidgetSkeleton title="Abonnements expirés" />}>
         <DeadlineWidget organizationId={organizationId} overview={overview} view="expired" />
       </Suspense>
     ) : null,
@@ -59,7 +60,7 @@ export function dashboardWidgets({ organizationId, identityId, showCash, showDea
       </Suspense>
     ) : null,
     showOverdue ? (
-      <Suspense fallback={<WidgetSkeleton title="Overdue payments" />}>
+      <Suspense fallback={<WidgetSkeleton title="Paiements en retard" />}>
         <DeadlineWidget organizationId={organizationId} overview={overview} view="overdue" />
       </Suspense>
     ) : null,
@@ -68,14 +69,14 @@ export function dashboardWidgets({ organizationId, identityId, showCash, showDea
 
 export function CashWidgetSkeleton() {
   return (
-    <section aria-label="Cash overview" aria-busy="true" className="flex flex-col gap-3">
+    <section aria-label="Résumé de la caisse" aria-busy="true" className="flex flex-col gap-3">
       <div className="flex min-w-0 flex-wrap items-center justify-between gap-2">
-        <h2 className="text-base font-semibold">Cash overview</h2>
+        <h2 className="text-base font-semibold">Résumé de la caisse</h2>
         <Skeleton className="h-11 w-36" />
       </div>
-      <p className="sr-only" role="status">Loading cash overview</p>
+      <p className="sr-only" role="status">Chargement du résumé de la caisse</p>
       <div className="grid gap-3 sm:grid-cols-3">
-        {["Today", "This week", "This month"].map((title) => (
+        {["Aujourd’hui", "Cette semaine", "Ce mois"].map((title) => (
           <Card aria-hidden="true" className="gap-1.5 rounded-2xl p-4" key={title}>
             <span className="text-[11px] font-semibold tracking-[0.1em] text-muted-foreground uppercase">{title}</span>
             <Skeleton className="h-8 w-28" />
@@ -84,7 +85,7 @@ export function CashWidgetSkeleton() {
         ))}
       </div>
       <div className="grid gap-4 lg:grid-cols-2 lg:items-start">
-        {["By site", "By assistant"].map((title) => (
+        {["Par site", "Par encaisseur"].map((title) => (
           <Card aria-hidden="true" className="gap-2 rounded-2xl p-5" key={title}>
             <span className="text-[11px] font-semibold tracking-[0.1em] text-muted-foreground uppercase">{title}</span>
             <div className="flex flex-col gap-2.5">
@@ -130,25 +131,25 @@ export function WidgetSkeleton({ title }: { title: string }) {
 
 const deadlineLists = {
   overdue: {
-    title: "Overdue payments",
-    empty: "No overdue payment.",
+    title: "Paiements en retard",
+    empty: "Aucun paiement en retard.",
     kind: "overdue",
-    dateLabel: dateMeaningLabels.en.paymentDueOn,
-    viewAll: "View all overdue payments",
+    dateLabel: dateMeaningLabels.paymentDueOn,
+    viewAll: "Voir tout : paiements en retard",
   },
   upcoming: {
-    title: "Expiring soon",
-    empty: "No membership expires in the next 7 days.",
+    title: "Abonnements bientôt expirés",
+    empty: "Aucun abonnement n’expire dans les 7 prochains jours.",
     kind: "expiring",
-    dateLabel: dateMeaningLabels.en.membershipEnds,
-    viewAll: "View all memberships expiring soon",
+    dateLabel: dateMeaningLabels.membershipEnds,
+    viewAll: "Voir tout : abonnements bientôt expirés",
   },
   expired: {
-    title: "Expired",
-    empty: "No expired membership needs renewal.",
+    title: "Abonnements expirés",
+    empty: "Aucun abonnement expiré n’est à renouveler.",
     kind: "expired",
-    dateLabel: dateMeaningLabels.en.membershipEnds,
-    viewAll: "View all expired memberships",
+    dateLabel: dateMeaningLabels.membershipEnds,
+    viewAll: "Voir tout : abonnements expirés",
   },
 } as const;
 
@@ -165,8 +166,8 @@ async function DeadlineWidget({ organizationId, overview, view }: {
 async function CashWidget({ overview, ledgerHref }: { overview: OverviewRequest; ledgerHref: string | null }) {
   const summary = await overview.summary;
   return summary ? <CashOverview ledgerHref={ledgerHref} summary={summary} /> : (
-    <section aria-label="Cash overview" className="flex flex-col gap-3">
-      <h2 className="text-base font-semibold">Cash overview</h2>
+    <section aria-label="Résumé de la caisse" className="flex flex-col gap-3">
+      <h2 className="text-base font-semibold">Résumé de la caisse</h2>
       <p className="rounded-2xl border border-border bg-card px-4 py-3 text-sm leading-relaxed text-muted-foreground" role="status">
         {DASHBOARD_LIST_NOTICE}
       </p>
@@ -192,7 +193,7 @@ function DeadlineList({ list, view, organizationId }: {
           href={`/dashboard/deadlines?organization=${encodeURIComponent(organizationId)}&view=${view}`}
           prefetch={false}
         >
-          View all
+          Voir tout
         </Link>
       </div>
       {!list ? (
@@ -226,7 +227,7 @@ function DeadlineList({ list, view, organizationId }: {
                 </span>
               </div>
               <p className="min-w-0 text-xs break-words text-muted-foreground tabular-nums">
-                {item.memberNumber} · {item.site} · {item.plan ?? PLAN_UNKNOWN_LABEL} · {dashboardPaymentLabels[item.paymentState]}
+                {item.memberNumber} · {item.site} · {item.plan ?? PLAN_UNKNOWN_LABEL} · {paymentLabels[item.paymentState]}
               </p>
               <div className="flex min-w-0 flex-wrap items-center gap-2">
                 {view === "overdue" ? null : (
@@ -254,10 +255,10 @@ function BucketCard({ title, bucket }: { title: string; bucket: CashBucket }) {
     <Card aria-label={title} className="gap-1.5 rounded-2xl p-4">
       <h3 className="text-[11px] font-semibold tracking-[0.1em] text-muted-foreground uppercase">{title}</h3>
       <p className="text-2xl font-semibold tracking-tight break-words tabular-nums">{formatMad(bucket.netAmountMinor)}</p>
-      <p className="text-sm text-muted-foreground tabular-nums">{bucket.count} collection{bucket.count === 1 ? "" : "s"}</p>
+      <p className="text-sm text-muted-foreground tabular-nums">{formatCount(bucket.count, "encaissement")}</p>
       {bucket.reversedCount > 0 ? (
         <p className="text-sm text-warning-foreground tabular-nums">
-          Reversed: {formatMad(bucket.reversedAmountMinor)} ({bucket.reversedCount})
+          Inversé : {formatMad(bucket.reversedAmountMinor)} ({bucket.reversedCount})
         </p>
       ) : null}
     </Card>
@@ -272,7 +273,7 @@ function CashOverview({ summary, ledgerHref }: { summary: CashSummary; ledgerHre
         <li className="flex min-w-0 flex-wrap items-baseline justify-between gap-x-4 gap-y-1 py-2.5" key={entry.key}>
           <span className={`min-w-0 break-words text-sm ${entry.emphasized ? "font-semibold text-foreground" : "font-medium"}`}>{entry.label}</span>
           <span className={`min-w-0 text-sm break-words tabular-nums ${entry.emphasized ? "font-semibold text-foreground" : "text-muted-foreground"}`}>
-            Today {formatMad(entry.today.netAmountMinor)} · This week {formatMad(entry.week.netAmountMinor)} · This month {formatMad(entry.month.netAmountMinor)}
+            Aujourd’hui {formatMad(entry.today.netAmountMinor)} · Cette semaine {formatMad(entry.week.netAmountMinor)} · Ce mois {formatMad(entry.month.netAmountMinor)}
           </span>
         </li>
       ))}
@@ -282,35 +283,35 @@ function CashOverview({ summary, ledgerHref }: { summary: CashSummary; ledgerHre
     <section aria-labelledby="cash-overview-heading" className="flex flex-col gap-3">
       <div className="flex min-w-0 flex-wrap items-center justify-between gap-2">
         <h2 className="text-base font-semibold" id="cash-overview-heading">
-          Cash overview
+          Résumé de la caisse
         </h2>
         {ledgerHref ? (
           <Link className={DASHBOARD_LINK_CLASS} href={ledgerHref} prefetch={false}>
-            Open the cash ledger
+            Ouvrir la caisse
           </Link>
         ) : null}
       </div>
       <div className="grid gap-3 sm:grid-cols-3">
-        <BucketCard bucket={summary.today} title="Today" />
-        <BucketCard bucket={summary.week} title="This week" />
-        <BucketCard bucket={summary.month} title="This month" />
+        <BucketCard bucket={summary.today} title="Aujourd’hui" />
+        <BucketCard bucket={summary.week} title="Cette semaine" />
+        <BucketCard bucket={summary.month} title="Ce mois" />
       </div>
       <div className="grid gap-4 lg:grid-cols-2 lg:items-start">
         <Card aria-labelledby="cash-sites-heading" className="gap-2 rounded-2xl p-5">
           <h3 className="text-[11px] font-semibold tracking-[0.1em] text-muted-foreground uppercase" id="cash-sites-heading">
-            By site
+            Par site
           </h3>
           {summary.sites.length
             ? breakdownRows(summary.sites.map((site) => ({ key: site.siteId, label: site.siteName, ...site })))
-            : <p className="text-sm text-muted-foreground">No collections yet.</p>}
+            : <p className="text-sm text-muted-foreground">Aucun encaissement pour le moment.</p>}
         </Card>
         <Card aria-labelledby="cash-assistants-heading" className="gap-2 rounded-2xl p-5">
           <h3 className="text-[11px] font-semibold tracking-[0.1em] text-muted-foreground uppercase" id="cash-assistants-heading">
-            By assistant
+            Par encaisseur
           </h3>
           {collectorRows.length
             ? breakdownRows(collectorRows)
-            : <p className="text-sm text-muted-foreground">No collections yet.</p>}
+            : <p className="text-sm text-muted-foreground">Aucun encaissement pour le moment.</p>}
         </Card>
       </div>
     </section>

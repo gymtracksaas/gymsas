@@ -34,8 +34,8 @@ test("Owner adds and edits their sites in place and sees the quota dialog", asyn
   await expect(create.getByRole("combobox", { name: "Time zone" })).toHaveValue("Africa/Casablanca");
   await create.getByLabel("Site name").fill("Cancelled site");
   await create.getByRole("button", { name: "Cancel" }).click();
-  const question = page.getByRole("alertdialog", { name: "Discard your changes?" });
-  await question.getByRole("button", { name: "Discard changes" }).click();
+  const question = page.getByRole("alertdialog", { name: "Abandonner vos modifications ?" });
+  await question.getByRole("button", { name: "Abandonner" }).click();
   await expect(create).toHaveCount(0);
   await expect(add).toBeFocused();
   await expect(page.getByText("Cancelled site", { exact: true })).toHaveCount(0);
@@ -48,7 +48,7 @@ test("Owner adds and edits their sites in place and sees the quota dialog", asyn
   await expect(create).toBeVisible();
   await expect(create.getByLabel("Site name")).toHaveValue("Second site");
   await create.getByRole("button", { name: "Close dialog" }).click();
-  await question.getByRole("button", { name: "Keep editing" }).click();
+  await question.getByRole("button", { name: "Continuer la saisie" }).click();
   await create.getByRole("combobox", { name: "Time zone" }).fill("maroc");
   await page.getByRole("option", { name: /Africa\/Casablanca/ }).click();
   await create.getByRole("button", { name: "Create site" }).click();
@@ -71,7 +71,7 @@ test("Owner adds and edits their sites in place and sees the quota dialog", asyn
   await page.getByRole("button", { name: "Edit site Second site" }).click();
   await edit.getByLabel("Site name").fill("Discarded name");
   await page.keyboard.press("Escape");
-  await question.getByRole("button", { name: "Discard changes" }).click();
+  await question.getByRole("button", { name: "Abandonner" }).click();
   await expect(edit).toHaveCount(0);
   await page.getByRole("button", { name: "Edit site Second site" }).click();
   await expect(edit.getByLabel("Site name")).toHaveValue("Second site");

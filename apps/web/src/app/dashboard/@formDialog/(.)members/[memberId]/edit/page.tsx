@@ -4,7 +4,7 @@ import { EditMemberScreen } from "@/app/dashboard/members/[memberId]/edit/screen
 
 export default function EditMemberPage(props: Omit<ComponentProps<typeof EditMemberScreen>, "inDialog">) {
   return (
-    <DashboardFormDialog title="Edit member">
+    <DashboardFormDialog title="Modifier le membre">
       <EditMemberScreen {...props} inDialog />
     </DashboardFormDialog>
   );

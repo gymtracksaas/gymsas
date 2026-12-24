@@ -111,15 +111,15 @@ test("page predicates match canOpenWorkspacePage for every permission combinatio
 });
 
 test("pageAccessDeniedMessage names the missing access and never blames org membership or ownership falsely", () => {
-  assert.equal(pageAccessDeniedMessage("members", custom([])), "Your role does not include access to Members.");
-  assert.equal(pageAccessDeniedMessage("memberships", custom([])), "Your role does not include access to Memberships.");
-  assert.equal(pageAccessDeniedMessage("plans", custom([])), "Your role does not include permission to view membership plans.");
-  assert.equal(pageAccessDeniedMessage("deadlines", custom(["members.read"])), "Your role does not include access to Échéances.");
+  assert.equal(pageAccessDeniedMessage("members", custom([])), "Votre rôle ne donne pas accès à la page Membres.");
+  assert.equal(pageAccessDeniedMessage("memberships", custom([])), "Votre rôle ne donne pas accès à la page Abonnements.");
+  assert.equal(pageAccessDeniedMessage("plans", custom([])), "Votre rôle ne permet pas de voir les formules.");
+  assert.equal(pageAccessDeniedMessage("deadlines", custom(["members.read"])), "Votre rôle ne donne pas accès à la page Échéances.");
   assert.equal(
     pageAccessDeniedMessage("deadlines", custom(["members.read", "memberships.read"], "suspended")),
-    "Échéances is unavailable while this organization is inactive.",
+    "Les échéances sont indisponibles tant que cette salle n’est pas active.",
   );
-  assert.equal(pageAccessDeniedMessage("payments", custom([])), "Your role does not include access to Caisse.");
+  assert.equal(pageAccessDeniedMessage("payments", custom([])), "Votre rôle ne donne pas accès à la page Caisse.");
 });
 
 test("dashboardReturnHref preserves a valid selected organization and falls back cleanly", () => {
@@ -134,22 +134,22 @@ test("dashboardReturnHref preserves a valid selected organization and falls back
 test("a backend 403 on a page the role can open names site, view or changed access instead of a missing role grant", () => {
   const memberReader = custom(["members.read"]);
   assert.equal(canReadMembers(memberReader), true);
-  assert.equal(pageRefusalMessage("members", memberReader), "You do not have access to this organization or site.");
-  assert.equal(pageRefusalMessage("members", org({ role: "manager" })), "You do not have access to this organization or site.");
+  assert.equal(pageRefusalMessage("members", memberReader), "Vous n’avez pas accès à cette salle ou à ce site.");
+  assert.equal(pageRefusalMessage("members", org({ role: "manager" })), "Vous n’avez pas accès à cette salle ou à ce site.");
 
   const deadlineReader = custom(["members.read", "memberships.read"]);
   assert.equal(canViewDeadlines(deadlineReader), true);
-  assert.equal(pageRefusalMessage("deadlines", deadlineReader), "You do not have access to this Échéances view or site.");
-  assert.equal(pageRefusalMessage("deadlines", org({ role: "manager" })), "You do not have access to this Échéances view or site.");
+  assert.equal(pageRefusalMessage("deadlines", deadlineReader), "Vous n’avez pas accès à cette vue des échéances ou à ce site.");
+  assert.equal(pageRefusalMessage("deadlines", org({ role: "manager" })), "Vous n’avez pas accès à cette vue des échéances ou à ce site.");
 });
 
 test("a refusal on a page the role cannot open still names the missing role access", () => {
   const accounts = custom(["payments.summary.read"]);
-  assert.equal(pageRefusalMessage("members", accounts), "Your role does not include access to Members.");
-  assert.equal(pageRefusalMessage("deadlines", accounts), "Your role does not include access to Échéances.");
-  assert.equal(pageRefusalMessage("deadlines", custom(["members.read"])), "Your role does not include access to Échéances.");
+  assert.equal(pageRefusalMessage("members", accounts), "Votre rôle ne donne pas accès à la page Membres.");
+  assert.equal(pageRefusalMessage("deadlines", accounts), "Votre rôle ne donne pas accès à la page Échéances.");
+  assert.equal(pageRefusalMessage("deadlines", custom(["members.read"])), "Votre rôle ne donne pas accès à la page Échéances.");
   assert.equal(
     pageRefusalMessage("deadlines", custom(["members.read", "memberships.read"], "suspended")),
-    "Échéances is unavailable while this organization is inactive.",
+    "Les échéances sont indisponibles tant que cette salle n’est pas active.",
   );
 });
