@@ -60,12 +60,23 @@ test("the scan reports English text in markup, attributes, constants and templat
   assert.deepEqual(englishTexts(`const copy = { title: "Forgot password?" };`, "sample.ts"), ["sample.ts:1 Forgot password?"]);
 });
 
-test("every screen outside the administration contains no English text", () => {
-  const files = readdirSync(WEB_SRC, { recursive: true }).filter((file) =>
+function gymScreenFiles() {
+  return readdirSync(WEB_SRC, { recursive: true }).filter((file) =>
     /\.tsx?$/.test(file) && FRENCH.some((path) => file.startsWith(path)) && !ENGLISH.some((path) => file.startsWith(path)));
+}
+
+test("every screen outside the administration contains no English text", () => {
+  const files = gymScreenFiles();
   for (const path of [...FRENCH, ...ENGLISH]) assert.ok(existsSync(`${WEB_SRC}${path}`), `${path} is missing`);
   for (const file of ["app/dashboard/members/page.tsx", "app/dashboard/roles/page.tsx", "app/login/page.tsx", "app/global-error.tsx", "lib/auth/callback-flow.ts"]) {
     assert.ok(files.includes(file), `${file} is not checked`);
   }
   assert.deepEqual(files.flatMap((file) => englishTexts(readFileSync(`${WEB_SRC}${file}`, "utf8"), file)), []);
+});
+
+test("a message about the open gym says salle, not organisation", () => {
+  const wrongWord = /(?:votre|cette|de l’|dans l’) ?organisation(?![\p{L}])/iu;
+  assert.match("Seul le propriétaire de l’organisation peut consulter la caisse.", wrongWord);
+  assert.doesNotMatch("Choisissez une organisation. Changer d’organisation. Organisation et accès", wrongWord);
+  assert.deepEqual(gymScreenFiles().filter((file) => wrongWord.test(readFileSync(`${WEB_SRC}${file}`, "utf8"))), []);
 });
