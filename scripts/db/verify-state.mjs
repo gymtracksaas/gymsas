@@ -9,7 +9,7 @@ import { describeError } from './redact.mjs';
 
 const migrations = new URL('../../supabase/migrations/', import.meta.url);
 export const businessTables = ['organizations', 'site_assignments', 'sites', 'staff_memberships'];
-export const inspectedBusinessTables = ['announcement_sites', 'announcements', 'customers', 'dashboard_cash_collectors', 'dashboard_cash_daily', 'dashboard_cash_site_state', 'membership_periods', 'membership_plans', 'memberships', 'organization_cash_settings', 'payment_reversals', 'payments', 'period_settlements', 'staff_roles', 'staff_role_permissions', ...businessTables].sort((a, b) => a.localeCompare(b));
+export const inspectedBusinessTables = ['announcement_people', 'announcement_roles', 'announcement_sites', 'announcements', 'customers', 'dashboard_cash_collectors', 'dashboard_cash_daily', 'dashboard_cash_site_state', 'membership_periods', 'membership_plans', 'memberships', 'organization_cash_settings', 'payment_reversals', 'payments', 'period_settlements', 'staff_roles', 'staff_role_permissions', ...businessTables].sort((a, b) => a.localeCompare(b));
 export const expectedPolicies = JSON.parse(readFileSync(new URL('./context-policies.json', import.meta.url), 'utf8'));
 export const expectedBusinessCatalog = JSON.parse(readFileSync(new URL('./business-catalog.json', import.meta.url), 'utf8'));
 // Operator-supplied authorized read-only DEV audit captured 2026-10-01.
@@ -635,6 +635,12 @@ export async function inspectCatalog(tx, creatorContract = 'dev') {
             AND p.pronargs = 0 AND p.prorettype = 'trigger'::regtype
             AND p.prosecdef
             AND COALESCE(p.proconfig, ARRAY[]::text[]) = ARRAY['search_path=pg_catalog'])
+          AND NOT (${history.some(row => row.version === '20261223235800')}
+            AND p.proname = 'send_announcement_target_hints'
+            AND pg_get_function_identity_arguments(p.oid) = ''
+            AND p.pronargs = 0 AND p.prorettype = 'trigger'::regtype
+            AND p.prosecdef
+            AND COALESCE(p.proconfig, ARRAY[]::text[]) = ARRAY['search_path=pg_catalog'])
           AND NOT (${history.some(row => row.version === '20261023020001')}
             AND p.proname = 'staff_email_has_membership'
             AND pg_get_function_identity_arguments(p.oid) = 'p_email text'
@@ -675,6 +681,13 @@ export async function inspectCatalog(tx, creatorContract = 'dev') {
               'actor_visible_owner_organization_ids',
               'actor_visible_assigned_site_ids'
             )
+            AND pg_get_function_identity_arguments(p.oid) = ''
+            AND p.pronargs = 0 AND NOT p.proretset
+            AND p.prorettype = 'uuid[]'::regtype AND NOT p.prosecdef AND p.provolatile = 's'
+            AND p.prolang = (SELECT oid FROM pg_language WHERE lanname = 'plpgsql')
+            AND COALESCE(p.proconfig, ARRAY[]::text[]) = ARRAY['search_path=pg_catalog'])
+          AND NOT (${history.some(row => row.version === '20261223235800')}
+            AND p.proname IN ('actor_custom_role_ids', 'actor_staff_membership_ids')
             AND pg_get_function_identity_arguments(p.oid) = ''
             AND p.pronargs = 0 AND NOT p.proretset
             AND p.prorettype = 'uuid[]'::regtype AND NOT p.prosecdef AND p.provolatile = 's'

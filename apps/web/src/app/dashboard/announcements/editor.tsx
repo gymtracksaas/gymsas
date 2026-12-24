@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { CheckCircle2 } from "lucide-react";
 import { useRouter } from "next/navigation";
 import { Button } from "@/components/ui/button";
@@ -11,9 +11,13 @@ import { useSurroundingUnsavedChanges, useUnsavedChanges } from "@/components/un
 import { notifyAnnouncementChange } from "@/lib/announcements/refresh";
 import { currentSessionRevision, observeSessionRevision } from "@/lib/auth/session-revision";
 import { previewExpiration, submitAnnouncement } from "./actions";
-import type { historyPage } from "./contracts";
+import { countRecipients } from "./audience-actions";
+import { AudienceField, AudienceSummary, RecipientCount, type ChosenTargets } from "./audience-field";
+import { maximumTargets, type Audience, type AudienceKind, type historyPage } from "./contracts";
 
 type Items = ReturnType<typeof historyPage>["items"];
+const noTargets: ChosenTargets = { sites: [], roles: [], people: [] };
+
 export function AnnouncementEditor({ organizationId, organizationName, revision, items, sites }: {
   sites: { id: string; name: string }[];
   organizationId: string; organizationName: string; revision: string | null; items: Items;
@@ -27,16 +31,22 @@ export function AnnouncementEditor({ organizationId, organizationName, revision,
   const [title, setTitle] = useState("");
   const [body, setBody] = useState("");
   const [priority, setPriority] = useState<"normal" | "important">("normal");
-  const [siteIds, setSiteIds] = useState<string[] | null>(null);
+  const [kind, setKind] = useState<AudienceKind>("everyone");
+  const [chosen, setChosen] = useState(noTargets);
+  const targets = kind === "everyone" ? [] : chosen[kind];
+  const chosenOk = kind === "everyone" || (targets.length > 0 && targets.length <= maximumTargets);
+  const audience = useMemo<Audience>(() => kind === "everyone" ? { kind } : { kind, ids: chosen[kind].map(({ id }) => id) }, [kind, chosen]);
+  const [started, setStarted] = useState(false);
+  const [attempt, setAttempt] = useState(0);
+  const [counted, setCounted] = useState<{ audience: Audience; attempt: number; recipients: number | null } | null>(null);
+  const recipients = counted?.audience === audience && counted.attempt === attempt ? counted.recipients : undefined;
   const [deadline, setDeadline] = useState("");
   const [dateError, setDateError] = useState(false);
   const [expiration, setExpiration] = useState<Awaited<ReturnType<typeof previewExpiration>>>(null);
   const [previewFailed, setPreviewFailed] = useState(false);
-  const siteNames = (ids: string[] | null) => ids === null ? "Tous mes sites"
-    : ids.map(id => sites.find(site => site.id === id)?.name ?? "Site indisponible").join(", ");
   const [dialog, setDialog] = useState<"publish" | Items[number] | null>(null);
   const [busy, setBusy] = useState(false);
-  const [failed, setFailed] = useState(false);
+  const [failed, setFailed] = useState<"refused" | "unconfirmed" | null>(null);
   const [expired, setExpired] = useState(false);
   const [notice, setNotice] = useState<string | null>(null);
   const key = useRef<string | null>(null);
@@ -53,39 +63,51 @@ export function AnnouncementEditor({ organizationId, organizationName, revision,
     return observeSessionRevision(check);
   }, [revision]);
 
+  useEffect(() => {
+    if (!started || !chosenOk) return;
+    let current = true;
+    const timer = setTimeout(async () => {
+      const result = await countRecipients(organizationId, revision, audience).catch(() => null);
+      if (current) setCounted({ audience, attempt, recipients: result });
+    }, 300);
+    return () => { current = false; clearTimeout(timer); };
+  }, [started, chosenOk, organizationId, revision, audience, attempt]);
+
   if (expired) return <p role="alert">Session modifiée. Rechargez la page.</p>;
 
   async function confirm() {
     if (busy || !dialog) return;
     if (currentSessionRevision() !== revision) return setExpired(true);
     setBusy(true);
-    setFailed(false);
+    setFailed(null);
     setNotice(null);
     const publishing = dialog === "publish";
-    const ok = await submitAnnouncement(organizationId, revision, publishing
-      ? { kind: "publish", priority, title, body, siteIds, expiresAt: expiration?.iso ?? null, key: key.current ??= crypto.randomUUID() }
-      : { kind: "withdraw", id: dialog.id }).catch(() => false);
-    if (ok) {
+    const outcome = await submitAnnouncement(organizationId, revision, publishing
+      ? { kind: "publish", priority, title, body, audience, expiresAt: expiration?.iso ?? null, key: key.current ??= crypto.randomUUID() }
+      : { kind: "withdraw", id: dialog.id }).catch(() => "unconfirmed" as const);
+    if (outcome === "done") {
       if (publishing) {
         key.current = null;
         setTitle("");
         setBody("");
         setPriority("normal");
-        setSiteIds(null);
+        setKind("everyone");
+        setChosen(noTargets);
+        setStarted(false);
         setDeadline("");
         setDateError(false);
         saved();
       }
       setNotice(publishing ? "Annonce publiée : " + title.trim() : "Annonce retirée : " + dialog.title);
       confirmed.current = true;
-      setFailed(false);
+      setFailed(null);
       setBusy(false);
       setDialog(null);
       notifyAnnouncementChange(organizationId);
       router.refresh();
       return;
     }
-    setFailed(true);
+    setFailed(outcome);
     setBusy(false);
   }
 
@@ -100,9 +122,9 @@ export function AnnouncementEditor({ organizationId, organizationName, revision,
       ) : null}
       <Card className="gap-4 p-5">
         <h2 className="text-lg font-semibold">Nouvelle annonce</h2>
-        <form ref={attachForm} onChange={() => setNotice(null)} onSubmit={async event => {
+        <form ref={attachForm} onChange={() => { setNotice(null); setStarted(true); }} onSubmit={async event => {
           event.preventDefault();
-          if (busy || !title.trim() || !body.trim() || siteIds?.length === 0) return;
+          if (busy || !title.trim() || !body.trim() || !chosenOk) return;
           setPreviewFailed(false);
           setBusy(true);
           try {
@@ -110,6 +132,7 @@ export function AnnouncementEditor({ organizationId, organizationName, revision,
             if (deadline && !next) return setDateError(true);
             setExpiration(next);
             returnFocusTo.current = previewButton.current;
+            setAttempt(previous => previous + 1);
             setDialog("publish");
           } catch {
             setPreviewFailed(true);
@@ -127,26 +150,11 @@ export function AnnouncementEditor({ organizationId, organizationName, revision,
                 className="resize-y rounded-lg border border-input bg-background p-3 font-normal focus-visible:ring-2 focus-visible:ring-ring"
                 onChange={event => { key.current = null; setBody(event.target.value); }} />
             </label>
-            <fieldset className="space-y-2 text-sm" onChange={() => { key.current = null; }}>
-              <legend className="font-medium">Destinataires · {organizationName}</legend>
-              <label className="flex items-center gap-2">
-                <input type="radio" name="scope" value="all" checked={siteIds === null} onChange={() => setSiteIds(null)} />
-                Tous mes sites
-              </label>
-              <label className="flex items-center gap-2">
-                <input type="radio" name="scope" value="selected" checked={siteIds !== null} onChange={() => setSiteIds([])} />
-                Choisir un ou plusieurs sites
-              </label>
-              {siteIds && <div className="max-h-48 space-y-2 overflow-auto rounded-lg border p-3">
-                {sites.map(site => <label key={site.id} className="flex items-center gap-2 break-words">
-                  <input type="checkbox" name="siteIds" value={site.id} checked={siteIds.includes(site.id)}
-                    onChange={event => setSiteIds(event.target.checked ? [...siteIds, site.id] : siteIds.filter(id => id !== site.id))} />
-                  {site.name}
-                </label>)}
-                {siteIds.length > 100 && <p role="alert">Sélectionnez au maximum 100 sites.</p>}
-                {!siteIds.length && <p className="text-muted-foreground">Sélectionnez au moins un site.</p>}
-              </div>}
-            </fieldset>
+            <AudienceField organizationId={organizationId} organizationName={organizationName} revision={revision} sites={sites}
+              kind={kind} chosen={chosen}
+              onKindChange={next => { key.current = null; setKind(next); }}
+              onChosenChange={(changed, next) => { key.current = null; setChosen(previous => ({ ...previous, [changed]: next })); }} />
+            {started && chosenOk ? <RecipientCount kind={kind} count={recipients} onRetry={() => setAttempt(attempt + 1)} /> : null}
             <fieldset className="space-y-2 text-sm">
               <legend className="font-medium">Priorité</legend>
               <div className="flex flex-wrap gap-5">
@@ -167,7 +175,7 @@ export function AnnouncementEditor({ organizationId, organizationName, revision,
             {dateError && <p role="alert" className="text-sm text-destructive">Choisissez une heure future valide et non ambiguë à Casablanca.</p>}
             <div className="flex flex-wrap items-center justify-between gap-3">
               <span className="text-sm text-muted-foreground">{body.length} / 4 000</span>
-              <Button ref={previewButton} type="submit" disabled={busy || siteIds?.length === 0 || (siteIds?.length ?? 0) > 100 || !title.trim() || !body.trim()}>Vérifier avant de publier</Button>
+              <Button ref={previewButton} type="submit" disabled={busy || !chosenOk || !title.trim() || !body.trim()}>Vérifier avant de publier</Button>
             </div>
             {previewFailed && <p role="alert">Vérification impossible. Réessayez.</p>}
           </fieldset>
@@ -184,9 +192,9 @@ export function AnnouncementEditor({ organizationId, organizationName, revision,
                 {item.withdrawnAt ? "Retirée le " + item.withdrawnLabel : item.expired ? "Expirée" : "Active"}
               </span>
             </div>
-            <p className="text-sm text-muted-foreground">
-              {item.priority === "important" && <strong>Importante · </strong>}{siteNames(item.siteIds)}{item.expiresAt && " · Expiration le " + item.expirationLabel}
-            </p>
+            <div className="text-sm text-muted-foreground">
+              {item.priority === "important" && <strong>Importante · </strong>}<AudienceSummary {...item.audience} />{item.expiresAt && " · Expiration le " + item.expirationLabel}
+            </div>
             <h3 className="font-semibold break-words">{item.title}</h3>
             <p className="text-sm whitespace-pre-wrap break-words">{item.body}</p>
             {!item.withdrawnAt && !item.expired ? (
@@ -196,7 +204,7 @@ export function AnnouncementEditor({ organizationId, organizationName, revision,
         ))}
       </section>
       <Dialog open={dialog !== null} onOpenChange={open => {
-        if (!open && !busy) { setDialog(null); setFailed(false); }
+        if (!open && !busy) { setDialog(null); setFailed(null); }
       }}>
         <DialogContent className="space-y-4" onCloseAutoFocus={event => {
           event.preventDefault();
@@ -205,17 +213,25 @@ export function AnnouncementEditor({ organizationId, organizationName, revision,
         }}>
           <DialogTitle className="text-xl font-semibold">{dialog === "publish" ? "Publier cette annonce ?" : "Retirer cette annonce ?"}</DialogTitle>
           <DialogDescription className="text-sm text-muted-foreground">
-            {dialog === "publish" ? organizationName + " · " + siteNames(siteIds)
-              + (priority === "important" ? " · Importante" : " · Normale")
+            {dialog === "publish" ? organizationName + (priority === "important" ? " · Importante" : " · Normale")
               + (expiration ? " · Expiration le " + expiration.label + " (Casablanca)" : " · Sans expiration")
               : "Cette annonce ne sera plus visible au prochain chargement. Elle restera dans votre historique."}
           </DialogDescription>
           <h3 className="font-semibold break-words">{dialog === "publish" ? title.trim() : dialog?.title}</h3>
+          {dialog === "publish" ? (
+            <div className="max-h-40 space-y-2 overflow-auto text-sm">
+              <AudienceSummary kind={kind} targets={targets} />
+              <RecipientCount kind={kind} count={recipients} onRetry={() => setAttempt(attempt + 1)} />
+            </div>
+          ) : null}
           <p className="max-h-60 overflow-auto text-sm whitespace-pre-wrap break-words">{dialog === "publish" ? body.trim() : dialog?.body}</p>
-          {failed ? <p role="alert" className="text-destructive">Opération non confirmée. Réessayez sans modifier le message.</p> : null}
+          {failed ? <p role="alert" className="text-destructive">
+            {failed === "refused" ? "Demande refusée, rien n’a changé. Vérifiez les destinataires et l’expiration."
+              : "Opération non confirmée. Réessayez sans modifier l’annonce."}
+          </p> : null}
           <div className="flex flex-wrap justify-end gap-2">
-            <Button disabled={busy} variant="outline" onClick={() => { setDialog(null); setFailed(false); }}>Annuler</Button>
-            <Button disabled={busy} variant={dialog === "publish" ? "default" : "destructive"} onClick={confirm}>
+            <Button disabled={busy} variant="outline" onClick={() => { setDialog(null); setFailed(null); }}>Annuler</Button>
+            <Button disabled={busy || (dialog === "publish" && (recipients == null || (kind === "people" && recipients === 0)))} variant={dialog === "publish" ? "default" : "destructive"} onClick={confirm}>
               {busy ? "En cours…" : dialog === "publish" ? "Publier" : "Confirmer le retrait"}
             </Button>
           </div>

@@ -1176,11 +1176,11 @@ publicationTest("owner publishes an announcement for staff and preserves withdra
     await page.getByRole("textbox", { name: "Message", exact: true }).fill(message);
     await preview.click();
     const dialog = page.getByRole("dialog");
-    await expect(dialog).toContainText("Tous mes sites");
+    await expect(dialog).toContainText("Toute l’équipe");
     await dialog.getByRole("button", { name: "Annuler" }).click();
     await expect(preview, "cancelling returns the focus to the button").toBeFocused();
     await expect(page.getByLabel("Titre", { exact: true })).toHaveValue(title);
-    await page.getByRole("radio", { name: "Choisir un ou plusieurs sites" }).check();
+    await page.getByRole("radio", { name: "Sites", exact: true }).check();
     await expect(preview).toBeDisabled();
     await expect(page.getByRole("checkbox", { name: JOURNEY_SITES.foreign.name })).toHaveCount(0);
     await page.getByRole("checkbox", { name: site.name }).check();
@@ -1269,6 +1269,85 @@ publicationTest("owner publishes an announcement for staff and preserves withdra
     acceptance.harness.adminSql(`DELETE FROM app.announcement_sites WHERE announcement_id IN
       (SELECT id FROM app.announcements WHERE organization_id = '${owner.organizationId}' AND title = '${title}');
       DELETE FROM app.announcements WHERE organization_id = '${owner.organizationId}' AND title = '${title}'`);
+  }
+});
+
+journeyTest("owner publishes to one role, then to one person, and only they receive it", async ({ page, browser, acceptance }) => {
+  const { scopedStaff, manager } = JOURNEY_FIXTURES;
+  const stamp = randomUUID().slice(0, 8);
+  const [roleTitle, personTitle] = [`Role ${stamp}`, `Person ${stamp}`];
+  const name = (membershipId: string, value: string) => acceptance.harness.adminSql(
+    `UPDATE app.staff_memberships SET display_name = ${value} WHERE id = '${membershipId}'`);
+  const desk = await browser.newPage({ baseURL: LOCAL_WEB_URL });
+  const managerPage = await browser.newPage({ baseURL: LOCAL_WEB_URL });
+  const radio = (label: string) => page.getByRole("radio", { name: label, exact: true });
+  const role = page.getByRole("checkbox", { name: "Journey Front Desk", exact: true });
+  const preview = page.getByRole("button", { name: "Vérifier avant de publier", exact: true });
+  const dialog = page.getByRole("dialog");
+  const history = page.getByRole("region", { name: "Historique des annonces" });
+  const total = page.getByRole("status").filter({ hasText: "1 personne recevra cette annonce" });
+  try {
+    name(scopedStaff.staffMembershipId, "'Amina Desk'");
+    name(manager.staffMembershipId, "'Karim Manager'");
+    await signIn(page, owner);
+    await page.setViewportSize({ width: 390, height: 844 });
+    await page.goto(scoped("/dashboard/announcements"));
+    await page.getByLabel("Titre", { exact: true }).fill(roleTitle);
+    await page.getByRole("textbox", { name: "Message", exact: true }).fill("Message choisi.");
+    await radio("Rôles").check();
+    await expect(preview, "a role is required").toBeDisabled();
+    await role.check();
+    await expect(total).toBeVisible();
+    await radio("Personnes").check();
+    await expect(preview, "a person is required").toBeDisabled();
+    await page.getByLabel("Rechercher une personne par son nom").fill("karim");
+    await expect(page.getByRole("checkbox", { name: "Amina Desk" })).toHaveCount(0);
+    await page.getByRole("checkbox", { name: "Karim Manager" }).check();
+    await expect(page.getByRole("list", { name: "Personnes sélectionnées" })).toContainText("Karim Manager");
+    expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth), "the choices fit a phone").toBe(true);
+    await radio("Rôles").check();
+    await expect(role, "changing the kind keeps each selection").toBeChecked();
+    await expect(page.getByLabel("Titre", { exact: true })).toHaveValue(roleTitle);
+    await preview.click();
+    await expect(dialog).toContainText("Rôles : Journey Front Desk");
+    await expect(dialog.getByRole("status")).toContainText("1 personne recevra cette annonce");
+    await dialog.getByRole("button", { name: "Publier" }).click();
+    await expect(page.getByRole("status").filter({ hasText: "Annonce publiée : " + roleTitle })).toBeFocused();
+    await expect(history.getByText("Rôles : Journey Front Desk")).toBeVisible();
+    await expect(radio("Toute l’équipe")).toBeChecked();
+
+    await signIn(desk, scopedStaff);
+    await desk.getByRole("button", { name: "Notifications (1)", exact: true }).click();
+    await expect(desk.getByRole("dialog", { name: "Notifications" })).toContainText(roleTitle);
+    await signIn(managerPage, manager);
+    await expect(managerPage.getByRole("button", { name: "Notifications", exact: true })).toBeVisible();
+
+    await page.getByLabel("Titre", { exact: true }).fill(personTitle);
+    await page.getByRole("textbox", { name: "Message", exact: true }).fill("Message choisi.");
+    await radio("Personnes").check();
+    await page.getByLabel("Rechercher une personne par son nom").fill("karim");
+    await page.getByRole("checkbox", { name: "Karim Manager" }).check();
+    await preview.click();
+    await expect(dialog).toContainText("Personnes : Karim Manager");
+    await dialog.getByRole("button", { name: "Publier" }).click();
+    await expect(page.getByRole("status").filter({ hasText: "Annonce publiée : " + personTitle })).toBeFocused();
+    await expect(history.getByText("Personnes : Karim Manager")).toBeVisible();
+    await managerPage.goto(scoped("/dashboard"));
+    await managerPage.getByRole("button", { name: "Notifications (1)", exact: true }).click();
+    await expect(managerPage.getByRole("dialog", { name: "Notifications" })).toContainText(personTitle);
+    await desk.goto(scoped("/dashboard/members"));
+    await expect(desk.getByRole("button", { name: "Notifications (1)", exact: true })).toBeVisible();
+  } finally {
+    await desk.close();
+    await managerPage.close();
+    name(scopedStaff.staffMembershipId, "NULL");
+    name(manager.staffMembershipId, "NULL");
+    const published = `SELECT id FROM app.announcements WHERE organization_id = '${owner.organizationId}' AND title IN ('${roleTitle}', '${personTitle}')`;
+    acceptance.harness.adminSql(`
+      DELETE FROM app.announcement_roles WHERE announcement_id IN (${published});
+      DELETE FROM app.announcement_people WHERE announcement_id IN (${published});
+      DELETE FROM app.announcements WHERE organization_id = '${owner.organizationId}' AND title IN ('${roleTitle}', '${personTitle}');
+    `);
   }
 });
 

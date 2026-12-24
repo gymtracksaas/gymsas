@@ -1,4 +1,5 @@
 import { sql } from 'drizzle-orm';
+import { receivesAnnouncement, storedAudience } from './announcement-audience.js';
 
 export type ImportantAnnouncement = {
   id: string;
@@ -37,13 +38,7 @@ export function membershipAnnouncementSummary() {
         AND a.withdrawn_at IS NULL
         AND a.published_at <= now()
         AND (a.expires_at IS NULL OR a.expires_at > now())
-        AND (m.role = 'owner' OR NOT a.targeted OR EXISTS (
-          SELECT 1 FROM app.announcement_sites AS s
-          JOIN app.site_assignments AS sa
-            ON sa.organization_id = s.organization_id AND sa.site_id = s.site_id
-          WHERE s.organization_id = a.organization_id AND s.announcement_id = a.id
-            AND sa.staff_membership_id = m.id AND sa.revoked_at IS NULL
-        ))
+        AND (m.role = 'owner' OR ${receivesAnnouncement(storedAudience('a'))})
     ) END`;
 }
 

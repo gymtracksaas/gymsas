@@ -297,10 +297,17 @@ describe('staff directory authUserId filter', () => {
       expect((await list(`limit=${team.length}`)).hasMore).toBe(true);
       const second = await list('limit=1&offset=1&excludeOwner=true');
       expect(second.items).toEqual(team.slice(1, 2));
+      const working = team.filter(({ status }) => status === 'active');
+      expect(working.length).toBeGreaterThan(0);
+      expect(await list(`limit=${working.length}&excludeOwner=true&activeOnly=true`))
+        .toMatchObject({ items: working, hasMore: false });
+      expect((await list('limit=100&activeOnly=false')).items).toEqual(everyone.items);
 
       await api('manager').get('/staff?excludeOwner=true').expect(403);
       await api('owner', rif).get('/staff?excludeOwner=true').expect(403);
       await api().get('/staff?excludeOwner=yes').expect(400);
+      await api('manager').get('/staff?activeOnly=true').expect(403);
+      await api().get('/staff?activeOnly=yes').expect(400);
     } finally {
       await admin`UPDATE app.staff_memberships SET role = 'manager', custom_role_id = NULL
         WHERE organization_id = ${atlas} AND auth_user_id = ${id(12)}`;
