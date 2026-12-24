@@ -25,6 +25,7 @@ import {
   publicationAudience,
   recipientsAudience,
 } from './announcement-audience.js';
+import { announcementReaders, readingCounts } from './announcement-readings.js';
 
 function requireOwner(scope: CustomerScope) {
   if (scope.role !== 'owner') throw new CustomerDomainError('FORBIDDEN', 'permission_denied');
@@ -33,7 +34,6 @@ function requireOwner(scope: CustomerScope) {
 
 async function audiencePeople(tx: DatabaseTransaction, scope: CustomerScope, ids: string[]) {
   if (!ids.length) return [];
-  await bindStaffAdminScope(tx, scope);
   return tx.select({ id: staffMemberships.id, name: staffMemberships.displayName, email: staffMemberships.contactEmail })
     .from(staffMemberships)
     .where(and(eq(staffMemberships.organizationId, scope.organizationId), inArray(staffMemberships.id, [...new Set(ids)])))
@@ -78,9 +78,10 @@ export class AnnouncementManagementController {
       readCustomerScope(tx, user, { organizationHeader, resource: 'announcements' }, async (db, scope) => {
         requireOwner(scope);
         const { offset, limit } = pagination(queryRecord(rawCustomerQuery(request.originalUrl), ['limit', 'offset']));
+        await bindStaffAdminScope(db, scope);
         const { id, title, body, publishedAt, withdrawnAt } = announcements;
         const rows = await db.select({ id, title, body, publishedAt, withdrawnAt, priority: announcements.priority,
-          expiresAt: announcements.expiresAt, ...audienceFields, targets: audienceTargetNames,
+          expiresAt: announcements.expiresAt, ...audienceFields, targets: audienceTargetNames, readings: readingCounts,
           expired: sql<boolean>`coalesce(${announcements.expiresAt} <= now(), false)`,
         }).from(announcements)
           .where(eq(announcements.organizationId, scope.organizationId))
@@ -109,6 +110,25 @@ export class AnnouncementManagementController {
         const audience = recipientsAudience(rawCustomerQuery(request.originalUrl));
         await bindStaffAdminScope(db, scope);
         return measureAudience(db, scope.organizationId, audience);
+      }), budget));
+  }
+
+  @CredentialGateExempt()
+  @Get(':id/readers')
+  readers(
+    @CurrentUser() user: AuthenticatedUser,
+    @Headers('x-organization-id') organizationHeader: unknown,
+    @Param('id') rawId: unknown,
+    @Req() request: Request,
+    @Res({ passthrough: true }) response: Response,
+  ) {
+    return boundedRead(response, (budget) => this.gate.withAllowedIdentityRead(user, tx =>
+      readCustomerScope(tx, user, { organizationHeader, resource: 'announcements' }, async (db, scope) => {
+        requireOwner(scope);
+        const id = uuid(rawId);
+        const page = pagination(queryRecord(rawCustomerQuery(request.originalUrl), ['limit', 'offset']));
+        await bindStaffAdminScope(db, scope);
+        return announcementReaders(db, scope.organizationId, id, page);
       }), budget));
   }
 

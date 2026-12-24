@@ -48,19 +48,28 @@ const ANNOUNCEMENT_EXPIRY_TOLERANCE_MS = 1_000;
 
 export interface ReceivedAnnouncementSummary extends WorkspaceAnnouncementSummary {
   readonly receivedAt: number;
+  readonly firstReceivedAt: number;
   readonly expiresAt: number | null;
 }
+
+const firstReceived = new WeakMap<WorkspaceAnnouncementSummary, number>();
 
 export function receivedAnnouncementSummary(
   summary: WorkspaceAnnouncementSummary | null | undefined,
   now: number,
 ): ReceivedAnnouncementSummary | null | undefined {
   if (!summary) return summary;
-  return { ...summary, receivedAt: now, expiresAt: summary.refreshAfterMs ? now + summary.refreshAfterMs : null };
+  const firstReceivedAt = firstReceived.get(summary) ?? now;
+  firstReceived.set(summary, firstReceivedAt);
+  return { ...summary, receivedAt: now, firstReceivedAt, expiresAt: summary.refreshAfterMs ? now + summary.refreshAfterMs : null };
 }
 
 function isReceivedAnnouncementSummary(summary: WorkspaceAnnouncementSummary): summary is ReceivedAnnouncementSummary {
   return typeof (summary as Partial<ReceivedAnnouncementSummary>).receivedAt === "number";
+}
+
+export function receivedBefore(summary: WorkspaceAnnouncementSummary | null | undefined, reading: number | undefined) {
+  return reading !== undefined && !!summary && isReceivedAnnouncementSummary(summary) && summary.firstReceivedAt <= reading;
 }
 
 export function announcementSchedule(summary: WorkspaceAnnouncementSummary, now: number) {
@@ -71,7 +80,7 @@ export function announcementSchedule(summary: WorkspaceAnnouncementSummary, now:
 function sameImportantAnnouncement(previous: WorkspaceAnnouncement | null | undefined, next: WorkspaceAnnouncement | null | undefined) {
   if (!previous || !next) return previous === next;
   return previous.id === next.id && previous.title === next.title && previous.body === next.body
-    && previous.publishedAt === next.publishedAt;
+    && previous.publishedAt === next.publishedAt && previous.read === next.read;
 }
 
 function sameExpiry(previous: number | null, next: number | null) {
@@ -85,6 +94,7 @@ function sameAnnouncementSummary(
 ): boolean {
   if (!previous || !next) return previous === next;
   return previous.total === next.total
+    && previous.unread === next.unread
     && sameImportantAnnouncement(previous.important, next.important)
     && (isReceivedAnnouncementSummary(previous) && isReceivedAnnouncementSummary(next)
       ? sameExpiry(previous.expiresAt, next.expiresAt)

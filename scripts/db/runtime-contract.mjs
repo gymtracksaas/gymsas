@@ -192,6 +192,11 @@ reviewedSelectColumns['20261223235800'] = {
   'app.announcement_people': ['organization_id', 'announcement_id', 'staff_membership_id'],
   'app.announcement_roles': ['organization_id', 'announcement_id', 'role_id'],
 };
+reviewedSelectColumns['20261224072227'] = {
+  ...reviewedSelectColumns['20261223235800'],
+  'app.announcements': [...reviewedSelectColumns['20261223235800']['app.announcements'], 'reads_tracked'],
+  'app.announcement_reads': ['organization_id', 'announcement_id', 'staff_membership_id', 'read_at'],
+};
 
 /**
  * The reviewed column-scoped SELECT pins of one catalog version.

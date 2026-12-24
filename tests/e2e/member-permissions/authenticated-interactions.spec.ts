@@ -249,8 +249,8 @@ test("an open announcement bell refreshes from the feed and falls back to the co
   const countPath = watchedPaths.announcements;
   const feedPath = watchedPaths.announcementFeed;
   const before = new Map(traffic.requests);
-  traffic.responses.set(countPath, { status: 200, body: { total: 7, importantAnnouncement: null } });
-  traffic.responses.set(feedPath, { status: 200, body: { total: 0, items: [], importantAnnouncement: null } });
+  traffic.responses.set(countPath, { status: 200, body: { total: 7, unread: 7, importantAnnouncement: null } });
+  traffic.responses.set(feedPath, { status: 200, body: { total: 0, unread: 0, items: [], importantAnnouncement: null } });
   try {
     await signIn(page, JOURNEY_FIXTURES.owner);
     await expect(page.getByRole("button", { name: "Notifications", exact: true })).toBeVisible();
@@ -273,7 +273,7 @@ test("an open announcement bell refreshes from the feed and falls back to the co
     expect(traffic.count(countPath)).toBe(countAfterOpen);
 
     traffic.responses.set(feedPath, { status: 503, body: { message: "Unavailable" } });
-    traffic.responses.set(countPath, { status: 200, body: { total: 3, importantAnnouncement: null } });
+    traffic.responses.set(countPath, { status: 200, body: { total: 3, unread: 3, importantAnnouncement: null } });
     await page.evaluate(() => window.dispatchEvent(new Event("gymtrack:announcements-changed")));
     await expect(page.getByText("Notifications indisponibles.")).toBeVisible();
     await expect(page.getByRole("button", { name: "Notifications (3)", exact: true })).toBeVisible();
@@ -297,8 +297,8 @@ test("closing the announcement bell reuses a count request already in flight", a
   const before = new Map(traffic.requests);
   const countResponse = streamGate();
   const feedResponse = streamGate();
-  traffic.responses.set(countPath, { status: 200, body: { total: 7, importantAnnouncement: null }, release: countResponse.promise });
-  traffic.responses.set(feedPath, { status: 200, body: { total: 0, items: [], importantAnnouncement: null }, release: feedResponse.promise });
+  traffic.responses.set(countPath, { status: 200, body: { total: 7, unread: 7, importantAnnouncement: null }, release: countResponse.promise });
+  traffic.responses.set(feedPath, { status: 200, body: { total: 0, unread: 0, items: [], importantAnnouncement: null }, release: feedResponse.promise });
   try {
     await signIn(page, JOURNEY_FIXTURES.owner);
     await expect(page.getByRole("button", { name: "Notifications", exact: true })).toBeVisible();
@@ -325,7 +325,7 @@ test("an announcement change hint from another tab refreshes the badge of every 
   const owner = JOURNEY_FIXTURES.owner;
   const countPath = watchedPaths.announcements;
   const entryCounts = traffic.count(countPath);
-  traffic.responses.set(countPath, { status: 200, body: { total: 7, importantAnnouncement: null } });
+  traffic.responses.set(countPath, { status: 200, body: { total: 7, unread: 7, importantAnnouncement: null } });
   const second = await context.newPage();
   try {
     await signIn(page, owner);
@@ -338,7 +338,7 @@ test("an announcement change hint from another tab refreshes the badge of every 
     await expect(page.getByRole("button", { name: "Notifications (7)", exact: true })).toBeVisible();
     await expect(second.getByRole("button", { name: "Notifications (7)", exact: true })).toBeVisible();
     const before = traffic.count(countPath);
-    traffic.responses.set(countPath, { status: 200, body: { total: 8, importantAnnouncement: null } });
+    traffic.responses.set(countPath, { status: 200, body: { total: 8, unread: 8, importantAnnouncement: null } });
     await page.evaluate(() => {
       const sender = new BroadcastChannel("gymtrack-announcement-hints");
       sender.postMessage({ type: "announcements.changed", organizationId: new URLSearchParams(location.search).get("organization"), sender: "other-tab" });

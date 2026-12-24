@@ -72,6 +72,12 @@ export function receivesAnnouncement(audience: AudienceTargets): SQL {
   END`;
 }
 
+export function currentRecipientOf(announcement: 'a' | 'announcements'): SQL {
+  return sql`m.organization_id = ${sql.raw(announcement)}.organization_id
+    AND m.revoked_at IS NULL AND m.role IS DISTINCT FROM 'owner'
+    AND ${receivesAnnouncement(storedAudience(announcement))}`;
+}
+
 export const audienceFields = {
   audienceKind: sql<AnnouncementAudience['kind']>`${stored.kind}`,
   targetIds: sql<string[]>`to_jsonb(CASE ${stored.kind}

@@ -117,7 +117,7 @@ export function DashboardFrame({
           signedInEmail={signedInEmail}
           state={headerState}
         />
-        {home && feed.important && <AnnouncementBanner key={feed.important.id} item={feed.important} />}
+        {home && feed.important && <AnnouncementBanner key={feed.important.id} item={feed.important} ownerSeesReadings={feed.ownerSeesReadings} markRead={feed.markRead} />}
         {children}
       </div>
     </MobileNavSheet>

@@ -329,7 +329,7 @@ it('keeps active and expired credential-gated identities outside every business 
   const expiredIssuedAt = new Date(expiredAt.getTime() - 72 * 60 * 60 * 1000);
   const businessTables = [
     'organizations', 'sites', 'site_assignments', 'staff_memberships', 'customers',
-    'announcement_people', 'announcement_roles', 'announcement_sites', 'announcements', 'membership_plans', 'memberships', 'membership_periods', 'payments',
+    'announcement_people', 'announcement_reads', 'announcement_roles', 'announcement_sites', 'announcements', 'membership_plans', 'memberships', 'membership_periods', 'payments',
     'period_settlements', 'payment_reversals', 'staff_roles', 'staff_role_permissions',
   ];
   try {

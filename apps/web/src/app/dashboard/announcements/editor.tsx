@@ -14,6 +14,7 @@ import { previewExpiration, submitAnnouncement } from "./actions";
 import { countRecipients } from "./audience-actions";
 import { AudienceField, AudienceSummary, RecipientCount, type ChosenTargets } from "./audience-field";
 import { maximumTargets, type Audience, type AudienceKind, type historyPage } from "./contracts";
+import { Readings } from "./readings";
 
 type Items = ReturnType<typeof historyPage>["items"];
 const noTargets: ChosenTargets = { sites: [], roles: [], people: [] };
@@ -197,6 +198,7 @@ export function AnnouncementEditor({ organizationId, organizationName, revision,
             </div>
             <h3 className="font-semibold break-words">{item.title}</h3>
             <p className="text-sm whitespace-pre-wrap break-words">{item.body}</p>
+            <Readings organizationId={organizationId} revision={revision} announcementId={item.id} title={item.title} readings={item.readings} />
             {!item.withdrawnAt && !item.expired ? (
               <Button variant="outline" className="self-start" onClick={event => { returnFocusTo.current = event.currentTarget; setDialog(item); }}>Retirer</Button>
             ) : null}

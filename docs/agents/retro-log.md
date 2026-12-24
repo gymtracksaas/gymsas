@@ -12,6 +12,12 @@ Rolling ledger of recent non-trivial Gymtrack tasks used by the [workflow skill]
 
 ## Entries (newest first)
 
+### 2026-12-24 — Issue #645 (who has read an announcement)
+- **Lane & model(s):** Delusional Perf — Claude Opus, solo.
+- **Friction / mistake observed:** The first catalog snapshot missed the new table, because the list of inspected tables is written by hand. A page restored from the browser history also brought back the old unread number.
+- **Root cause:** `inspectedBusinessTables` does not follow the migrations. The bell trusted every page summary as new, although a restored page carries an old one.
+- **Guardrail proposal:** Propose a check that every table created in `app` by a migration is in `inspectedBusinessTables`. Waiting for owner approval.
+
 ### 2026-12-24 — Issue #650 (owner and staff sign-in emails)
 - **Lane & model(s):** Standard — Claude Opus, solo.
 - **Friction / mistake observed:** The browser test mail server finds the password by its English label, so a change of text alone would have stopped every sign-in journey. Those journeys do not run on a pull request.
@@ -130,9 +136,3 @@ Rolling ledger of recent non-trivial Gymtrack tasks used by the [workflow skill]
 - **Friction / mistake observed:** `announcements/editor.tsx` inputs had no `name` attributes and its radio buttons had no distinct `value` attributes, which would have made `enteredValues()` ignore every field. Also, `loading-boundaries.test.mjs` matches `<Link...prefetch={false}>` statically up to the first `>`, so placing arrow-function props before `prefetch={false}` tripped the static check.
 - **Root cause:** Controlled React forms do not require `name`/`value` for their own state, whereas the shared DOM-level `enteredValues()` comparison relies on named controls.
 - **Guardrail proposal:** None (one-off). Documented named-control and distinct radio/checkbox `value` requirements in `docs/UI-UX.md` and covered Annonces, Register & collect cash, and Create staff account in desktop + mobile E2E journeys.
-
-### 2026-12-23 — Issue #623 (Clear staff creation and access-change feedback)
-- **Lane & model(s):** Standard — Grok Bot
-- **Friction / mistake observed:** A refused creation kept the typed name and email but reset the controlled role and site choices to the first option, which the old neutral message hid. A browser fixture rendered nothing until `process` was defined by a side-effect module imported before React.
-- **Root cause:** React 19 resets the form after an action, and controlled fields whose state does not change are not re-synced. Imports run before inline statements in the same module.
-- **Guardrail proposal:** None (one-off). The refused-creation browser test now asserts the role and sites stay selected.
