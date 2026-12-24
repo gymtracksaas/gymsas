@@ -12,6 +12,12 @@ Rolling ledger of recent non-trivial Gymtrack tasks used by the [workflow skill]
 
 ## Entries (newest first)
 
+### 2026-12-24 — Issue #650 (owner and staff sign-in emails)
+- **Lane & model(s):** Standard — Claude Opus, solo.
+- **Friction / mistake observed:** The browser test mail server finds the password by its English label, so a change of text alone would have stopped every sign-in journey. Those journeys do not run on a pull request.
+- **Root cause:** The text and HTML versions, and the test mail server, each repeated the words. Nothing compared them.
+- **Guardrail proposal:** None (one-off). A unit test now checks that every line of the text version is also in the HTML version.
+
 ### 2026-12-24 — Issue #652, PR #692 (API warning levels)
 - **Lane & source:** Standard. Started by Amine8M (Codex), finished by Claude Opus.
 - **Friction / mistake observed:** The first version kept a revoked session in INFO. Its category ends in `_denied` like the role refusals, but its status is 401.
@@ -130,9 +136,3 @@ Rolling ledger of recent non-trivial Gymtrack tasks used by the [workflow skill]
 - **Friction / mistake observed:** A refused creation kept the typed name and email but reset the controlled role and site choices to the first option, which the old neutral message hid. A browser fixture rendered nothing until `process` was defined by a side-effect module imported before React.
 - **Root cause:** React 19 resets the form after an action, and controlled fields whose state does not change are not re-synced. Imports run before inline statements in the same module.
 - **Guardrail proposal:** None (one-off). The refused-creation browser test now asserts the role and sites stay selected.
-
-### 2026-12-23 — Issue #622 (Fixed plan currency & return to plans list after creation)
-- **Lane & model(s):** Fast — Grok Bot
-- **Observed friction:** None
-- **Root cause:** N/A (read-only currency input looked editable and remained in Tab order; default Next.js `redirect` pushed history in a Server Action so Browser Back reopened the finished form).
-- **Guardrail proposal:** None (one-off)

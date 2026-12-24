@@ -20,6 +20,7 @@ function configured(overrides: Record<string, string> = {}): ResendCredentialMai
 }
 
 const MAIL = {
+  recipient: 'owner' as const,
   to: 'salma@example.ma',
   gymName: 'Atlas Gym',
   temporaryPassword: PASSWORD,
@@ -80,10 +81,13 @@ describe('the application credential mail adapter', () => {
     const body = JSON.parse(init.body as string) as Record<string, unknown>;
     expect(body['from']).toBe('Gymtrack <owners@example.ma>');
     expect(body['to']).toEqual(['salma@example.ma']);
-    expect(body['subject']).toContain('Atlas Gym');
+    expect(body['subject']).toBe('Votre espace Gymtrack pour Atlas Gym est prêt');
     expect(body['text']).toContain(PASSWORD);
     expect(body['text']).toContain('https://app.example.ma/login');
-    expect(body['text']).toContain('expires 72 hours');
+    expect(body['html']).toContain(PASSWORD);
+    for (const [name, value] of Object.entries({ ...body, ...headers })) {
+      if (name !== 'text' && name !== 'html') expect(JSON.stringify(value), name).not.toContain(PASSWORD);
+    }
   });
 
   it('distinguishes a known refusal from an unknown outcome without reading the body', async () => {
@@ -128,13 +132,77 @@ describe('the application credential mail adapter', () => {
     expect(body['text']).toContain('If you did not ask for this, ignore this email.');
   });
 
-  it('escapes gym text in the html body', () => {
-    const content = buildCredentialMailContent({
-      gymName: '<script>alert(1)</script>',
+  const build = (recipient: 'owner' | 'staff', gymName = 'Atlas Gym') =>
+    buildCredentialMailContent({
+      recipient,
+      gymName,
       temporaryPassword: PASSWORD,
       loginUrl: 'https://app.example.ma/login',
     });
-    expect(content.html).not.toContain('<script>');
-    expect(content.html).toContain('&lt;script&gt;');
+
+  it('tells a new owner that the gym is ready and what to do first', () => {
+    const { subject, text, html } = build('owner');
+    expect(subject).toBe('Votre espace Gymtrack pour Atlas Gym est prêt');
+    expect(text.split('\n')).toEqual([
+      'L’espace de votre salle Atlas Gym est prêt.',
+      '',
+      'Adresse de connexion : https://app.example.ma/login',
+      `Mot de passe provisoire : ${PASSWORD}`,
+      'Il expire 72 heures après sa création.',
+      '',
+      'Pour commencer :',
+      '1. Connectez-vous avec l’adresse e-mail qui a reçu ce message.',
+      '2. Choisissez votre mot de passe. C’est obligatoire à la première connexion.',
+      '3. Créez votre premier site.',
+      '',
+      'Vous n’attendiez pas ce message ? Ne vous connectez pas.',
+    ]);
+    expect(`${subject}${text}${html}`).not.toMatch(/staff|équipe|support/i);
+  });
+
+  it('tells a staff member which gym created the access and whom to ask', () => {
+    const { subject, text } = build('staff');
+    expect(subject).toBe('Votre accès Gymtrack pour Atlas Gym');
+    expect(text).toContain('Atlas Gym vous a créé un accès à Gymtrack.');
+    expect(text).toContain('Ne vous connectez pas et prévenez le propriétaire de la salle.');
+    expect(text).toContain('Il expire 72 heures après sa création.');
+    expect(text).not.toContain('premier site');
+  });
+
+  it('says the same thing in the text and html versions, and never puts the password in the subject', () => {
+    const gym = `<b>A&B</b> "Fit" l'Atlas`;
+    const escapedGym = '&lt;b&gt;A&amp;B&lt;/b&gt; &quot;Fit&quot; l&#39;Atlas';
+    const loginUrl = 'https://app.example.ma/login';
+    for (const recipient of ['owner', 'staff'] as const) {
+      const { subject, text, html } = build(recipient, gym);
+      expect(text).toContain(gym);
+      expect(html).not.toContain(gym);
+      for (const line of text.split('\n').filter(Boolean)) {
+        const shown = line
+          .replace(/^\d\. /, '')
+          .replace(gym, `<strong>${escapedGym}</strong>`)
+          .replace(PASSWORD, `<code>${PASSWORD}</code>`)
+          .replace(loginUrl, `<a href="${loginUrl}">${loginUrl}</a>`);
+        expect(html, recipient).toContain(shown);
+      }
+      expect(subject).toContain(gym);
+      expect(subject).not.toContain(PASSWORD);
+    }
+  });
+
+  it('stays readable without a gym name and with a very long one', () => {
+    expect(build('owner', '  ')).toMatchObject({
+      subject: 'Votre espace Gymtrack est prêt',
+      text: expect.stringContaining('L’espace de votre salle est prêt.'),
+      html: expect.stringContaining('<p>L’espace de votre salle est prêt.</p>'),
+    });
+    expect(build('staff', '')).toMatchObject({
+      subject: 'Votre accès Gymtrack',
+      text: expect.stringContaining('Votre salle vous a créé un accès à Gymtrack.'),
+      html: expect.stringContaining('<p>Votre salle vous a créé un accès à Gymtrack.</p>'),
+    });
+    const long = build('owner', `Atlas\r\n${'x'.repeat(140)}`);
+    expect(long.subject).toBe(`Votre espace Gymtrack pour Atlas ${'x'.repeat(53)}… est prêt`);
+    expect(long.text).toContain(`Atlas ${'x'.repeat(140)}`);
   });
 });

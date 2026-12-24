@@ -318,6 +318,8 @@ test.describe("admin onboarding from public demo request to owner workspace", ()
 
     await test.step("receive the provisioned temporary credential", async () => {
       await waitForCredentialMail(acceptance, applicant.email, 1);
+      expect(acceptance.mail.messages().find((message) => message.to.includes(applicant.email))?.subject, "the mail is written for an owner")
+        .toMatch(/^Votre espace Gymtrack pour \S.* est prêt$/);
     });
 
     const ownerContext: BrowserContext = await browser.newContext(identityContextOptions());

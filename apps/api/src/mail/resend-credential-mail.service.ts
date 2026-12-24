@@ -33,7 +33,10 @@ export type MailDeliveryOutcome =
   /** The adapter has no verified sender, key or login URL configured. */
   | { readonly kind: 'unavailable' };
 
+type CredentialMailRecipient = 'owner' | 'staff';
+
 export type CredentialMail = {
+  readonly recipient: CredentialMailRecipient;
   readonly to: string;
   readonly gymName: string;
   readonly temporaryPassword: string;
@@ -44,6 +47,7 @@ export type CredentialMail = {
 const REQUEST_TIMEOUT_MS = 10_000;
 const DEFAULT_RESEND_URL = 'https://api.resend.com';
 const RECOVERY_PAGE_PATH = '/reset-password';
+const SUBJECT_GYM_NAME_LIMIT = 60;
 
 type MailContent = { readonly subject: string; readonly text: string; readonly html: string };
 
@@ -56,33 +60,76 @@ function escapeHtml(value: string): string {
     .replaceAll("'", '&#39;');
 }
 
+function subjectGymName(gym: string): string {
+  const letters = [...gym];
+  return letters.length > SUBJECT_GYM_NAME_LIMIT
+    ? `${letters.slice(0, SUBJECT_GYM_NAME_LIMIT - 1).join('').trimEnd()}…`
+    : gym;
+}
+
+const CREDENTIAL_MAIL_WORDS: Record<
+  CredentialMailRecipient,
+  {
+    readonly subject: (gym: string) => string;
+    readonly intro: (gym: string) => string;
+    readonly lastSteps: readonly string[];
+    readonly unexpected: string;
+  }
+> = {
+  owner: {
+    subject: (gym) => (gym ? `Votre espace Gymtrack pour ${gym} est prêt` : 'Votre espace Gymtrack est prêt'),
+    intro: (gym) => (gym ? `L’espace de votre salle ${gym} est prêt.` : 'L’espace de votre salle est prêt.'),
+    lastSteps: ['Créez votre premier site.'],
+    unexpected: 'Vous n’attendiez pas ce message ? Ne vous connectez pas.',
+  },
+  staff: {
+    subject: (gym) => (gym ? `Votre accès Gymtrack pour ${gym}` : 'Votre accès Gymtrack'),
+    intro: (gym) => `${gym || 'Votre salle'} vous a créé un accès à Gymtrack.`,
+    lastSteps: [],
+    unexpected:
+      'Vous n’attendiez pas ce message ? Ne vous connectez pas et prévenez le propriétaire de la salle.',
+  },
+};
+
 export function buildCredentialMailContent(input: {
+  recipient: CredentialMailRecipient;
   gymName: string;
   temporaryPassword: string;
   loginUrl: string;
-}): { readonly subject: string; readonly text: string; readonly html: string } {
-  const gym = input.gymName.trim().length > 0 ? input.gymName.trim() : 'your gym';
-  const subject = `Your Gymtrack staff sign-in for ${gym}`;
+}): MailContent {
+  const words = CREDENTIAL_MAIL_WORDS[input.recipient];
+  const gym = input.gymName.replace(/\s+/g, ' ').trim();
+  const steps = [
+    'Connectez-vous avec l’adresse e-mail qui a reçu ce message.',
+    'Choisissez votre mot de passe. C’est obligatoire à la première connexion.',
+    ...words.lastSteps,
+  ];
+  const expiry = 'Il expire 72 heures après sa création.';
   const text = [
-    `Your Gymtrack staff account for ${gym} is ready.`,
+    words.intro(gym),
     '',
-    `Sign in at: ${input.loginUrl}`,
-    `Email: the address this message was sent to`,
-    `Temporary password: ${input.temporaryPassword}`,
+    `Adresse de connexion : ${input.loginUrl}`,
+    `Mot de passe provisoire : ${input.temporaryPassword}`,
+    expiry,
     '',
-    'You must choose a new password the first time you sign in.',
-    'This temporary password expires 72 hours after it was issued.',
+    'Pour commencer :',
+    ...steps.map((step, index) => `${index + 1}. ${step}`),
     '',
-    'If you did not expect this message, do not sign in and contact Gymtrack support.',
+    words.unexpected,
   ].join('\n');
+  const loginUrl = escapeHtml(input.loginUrl);
   const html = [
-    `<p>Your Gymtrack staff account for <strong>${escapeHtml(gym)}</strong> is ready.</p>`,
-    `<p><a href="${escapeHtml(input.loginUrl)}">Sign in to Gymtrack</a></p>`,
-    `<p>Temporary password: <code>${escapeHtml(input.temporaryPassword)}</code></p>`,
-    '<p>You must choose a new password the first time you sign in. This temporary password expires 72 hours after it was issued.</p>',
-    '<p>If you did not expect this message, do not sign in and contact Gymtrack support.</p>',
+    '<div lang="fr">',
+    `<p>${words.intro(gym ? `<strong>${escapeHtml(gym)}</strong>` : '')}</p>`,
+    `<p>Adresse de connexion : <a href="${loginUrl}">${loginUrl}</a></p>`,
+    `<p>Mot de passe provisoire : <code>${escapeHtml(input.temporaryPassword)}</code><br>${expiry}</p>`,
+    '<p><strong>Pour commencer :</strong></p>',
+    `<ol>${steps.map((step) => `<li>${step}</li>`).join('')}</ol>`,
+    `<p><a href="${loginUrl}" style="display:inline-block;padding:12px 20px;border-radius:8px;background:#047857;color:#ffffff;text-decoration:none">Se connecter à Gymtrack</a></p>`,
+    `<p>${words.unexpected}</p>`,
+    '</div>',
   ].join('\n');
-  return { subject, text, html };
+  return { subject: words.subject(subjectGymName(gym)), text, html };
 }
 
 function buildPasswordRecoveryContent(recoveryUrl: string): MailContent {
@@ -135,6 +182,7 @@ export class ResendCredentialMailService {
       mail.to,
       (loginUrl) =>
         buildCredentialMailContent({
+          recipient: mail.recipient,
           gymName: mail.gymName,
           temporaryPassword: mail.temporaryPassword,
           loginUrl,

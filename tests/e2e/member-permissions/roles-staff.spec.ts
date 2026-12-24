@@ -449,7 +449,7 @@ test.describe("Owner role and staff journeys govern member access", () => {
           );
           expect(delivered, "delivery exists for the new address").toBeDefined();
           if (delivered === undefined) throw new Error("delivery is missing for the new address");
-          expect(delivered.subject.length, "delivery carries a subject").toBeGreaterThan(0);
+          expect(delivered.subject, "the mail is written for a staff member").toMatch(/^Votre accès Gymtrack pour \S/);
           const temporaryPassword = acceptance.mail.credentialFor(staffEmail);
           expect(temporaryPassword.length, "delivered credential is non-empty").toBeGreaterThan(0);
 

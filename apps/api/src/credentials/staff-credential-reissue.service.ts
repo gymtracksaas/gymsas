@@ -328,6 +328,7 @@ export class StaffCredentialReissueService {
     }
     await this.markAuthUpdated(admin.id, claim);
     const mail = await this.mail.sendCredential({
+      recipient: 'staff',
       to: claim.email,
       gymName: claim.gymName,
       temporaryPassword: password,
