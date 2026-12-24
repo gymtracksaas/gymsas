@@ -461,7 +461,7 @@ test("the bell names each unread announcement and tells staff that the owner see
 
   const staff = bell({ unread: 1, feed: { total: 3, unread: 1, items } });
   assert.ok(staff.includes(notice));
-  assert.match(staff, /\| 1 \| non lue \|/);
+  assert.match(staff, /\| 1 non lue \|/);
   assert.match(staff.slice(staff.indexOf("Horaires"), staff.indexOf("Ramadan")), /\| Non lue \|/);
   assert.match(staff.slice(staff.indexOf("Ramadan"), staff.indexOf("Ancienne")), /\| Lue \|/);
   assert.doesNotMatch(staff.slice(staff.indexOf("Ancienne")), /lue/i);

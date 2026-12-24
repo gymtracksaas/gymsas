@@ -164,7 +164,7 @@ test("the list of readings keeps the order of the API and shows Morocco time", a
   const items = [
     { id: id(30), name: "Karim", email: "karim@example.test", readAt: null },
     { id: id(31), name: null, email: null, readAt: null },
-    { id: id(32), name: "Salma", email: null, readAt: "2026-12-20T11:42:00.000Z" },
+    { id: id(32), name: "Salma", email: null, readAt: "2025-12-20T11:42:00.000Z" },
   ];
   respond = () => Response.json({ items, limit: 100, offset: 100, hasMore: true });
   const page = await loadReaders(organization.id, null, id(50), 100);
@@ -173,7 +173,7 @@ test("the list of readings keeps the order of the API and shows Morocco time", a
   assert.deepEqual(page.items.map(({ name, readLabel }) => [name, readLabel === null]), [
     ["Karim (karim@example.test)", true], ["Personne sans nom", true], ["Salma", false],
   ]);
-  assert.match(page.items[2].readLabel, /20.*2026.*12:42/);
+  assert.match(page.items[2].readLabel, /20.*2025.*12:42/);
 });
 
 test("the list of readings is never guessed and never asked with a malformed request", async () => {

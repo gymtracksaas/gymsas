@@ -46,7 +46,7 @@ export function recipientCount(value: unknown) {
   return value.recipients;
 }
 
-export function announcement(item: unknown) {
+function announcement(item: unknown) {
   if (!item || typeof item !== "object" || !("id" in item) || typeof item.id !== "string"
     || !("priority" in item) || (item.priority !== "normal" && item.priority !== "important")
     || !("title" in item) || typeof item.title !== "string" || !item.title.trim()
