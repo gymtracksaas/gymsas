@@ -4,6 +4,7 @@ import { createContext, useCallback, useContext, useState, type ReactNode } from
 import { UserRound } from "lucide-react";
 
 import { AsyncCombobox } from "@/components/ui/async-combobox";
+import { formatCount } from "@/lib/ui/presentation";
 
 import {
   MEMBER_SEARCH_LIMIT,
@@ -39,10 +40,10 @@ export function MemberCombobox({
         body: JSON.stringify({ organizationId, siteId, query, offset: page * MEMBER_SEARCH_LIMIT }),
         signal,
       });
-      if (!response.ok) throw new Error("Member search is unavailable.");
+      if (!response.ok) throw new Error("La recherche de membres est indisponible.");
       const payload: unknown = await response.json();
       const outcome = parseMemberSearchOutcome(payload);
-      if (!outcome) throw new Error("Member search is unavailable.");
+      if (!outcome) throw new Error("La recherche de membres est indisponible.");
       if (!outcome.ok) throw new Error(outcome.message);
       return { items: outcome.items, hasMore: outcome.hasMore };
     },
@@ -53,16 +54,16 @@ export function MemberCombobox({
     <AsyncCombobox
       name="memberId"
       picker
-      label="Active member"
-      placeholder="Search by name or phone"
-      triggerLabel="Show members"
-      unavailable="Member search is unavailable."
-      retryLabel="Retry"
-      moreLabel="Load more members"
-      loadingLabel="Searching members…"
-      countLabel={(count) => count === 1 ? "1 member" : `${count} members`}
-      emptyLabel={(query) => query ? `No active members match “${query}”.` : "No active members are available at this site."}
-      hint="Search matches the start of a first name, last name, or phone number. Search one term at a time. Only active members at the selected site are available."
+      label="Membre actif"
+      placeholder="Rechercher par nom ou téléphone"
+      triggerLabel="Afficher les membres"
+      unavailable="La recherche de membres est indisponible."
+      retryLabel="Réessayer"
+      moreLabel="Afficher plus de membres"
+      loadingLabel="Recherche des membres…"
+      countLabel={(count) => formatCount(count, "membre")}
+      emptyLabel={(query) => query ? `Aucun membre actif ne correspond à « ${query} ».` : "Aucun membre actif sur ce site."}
+      hint="La recherche porte sur le début du prénom, du nom ou du numéro de téléphone. Saisissez un seul terme à la fois. Seuls les membres actifs du site sélectionné sont proposés."
       leading={<UserRound className="size-3.5" />}
       load={load}
       defaultQuery={defaultQuery}

@@ -89,7 +89,7 @@ export function DashboardFrame({
       roleLabel={roleLabel}
     >
       <aside
-        aria-label="Workspace sidebar"
+        aria-label="Menu latéral"
         className={cn(
           "hidden shrink-0 flex-col border-r border-border bg-card/40 lg:sticky lg:top-0 lg:flex lg:h-screen",
           collapsed ? "w-[76px] p-3" : "w-[248px] p-4",

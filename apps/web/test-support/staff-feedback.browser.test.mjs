@@ -337,7 +337,7 @@ test("a created account is not unsaved, and closing the dialog asks only about t
   await expect(name).toHaveValue("");
 
   const addStaff = page.getByRole("button", { name: "Add staff", exact: true });
-  const discardDialog = page.getByRole("alertdialog", { name: "Discard your changes?" });
+  const discardDialog = page.getByRole("alertdialog", { name: "Abandonner vos modifications ?" });
   for (const leave of [
     () => page.getByRole("button", { name: "Cancel", exact: true }).click(),
     () => page.getByRole("button", { name: "Close add staff dialog" }).click(),
@@ -352,13 +352,13 @@ test("a created account is not unsaved, and closing the dialog asks only about t
     await name.fill("Second Draft");
     await leave();
     await expect(discardDialog).toBeVisible();
-    await discardDialog.getByRole("button", { name: "Keep editing" }).click();
+    await discardDialog.getByRole("button", { name: "Continuer la saisie" }).click();
     await expect(discardDialog).toHaveCount(0);
     await expect(name).toHaveValue("Second Draft");
     await expect(name).toBeFocused();
 
     await leave();
-    await discardDialog.getByRole("button", { name: "Discard changes" }).click();
+    await discardDialog.getByRole("button", { name: "Abandonner" }).click();
     await expect(form).toHaveCount(0);
     await expect(addStaff).toBeFocused();
     await openCreation(page);

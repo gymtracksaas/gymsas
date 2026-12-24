@@ -139,7 +139,7 @@ export function MembershipRowsSkeleton({ rows = 2 }: { rows?: number }) {
   return (
     <div aria-busy="true" className="flex flex-col gap-2">
       <p className="sr-only" role="status">
-        Loading memberships
+        Chargement des abonnements
       </p>
       <div
         aria-hidden="true"
@@ -164,7 +164,7 @@ export function MemberSearchCardSkeleton({ announce = true }: { announce?: boole
     >
       {announce ? (
         <p className="sr-only" role="status">
-          Loading member search
+          Chargement de la recherche de membres
         </p>
       ) : null}
       <div aria-hidden="true" className="flex flex-col gap-3">

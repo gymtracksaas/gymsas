@@ -25,11 +25,11 @@ test.describe("form validation layers", () => {
 
     await page.goto(membersUrl(JOURNEY_ORGANIZATIONS.primary.id));
     await addMemberControl(page).click();
-    const dialog = page.getByRole("dialog", { name: "Add member" });
+    const dialog = page.getByRole("dialog", { name: "Ajouter un membre" });
     await dialog.getByLabel("Site", { exact: true }).selectOption(JOURNEY_SITES.primary.id);
-    await dialog.getByLabel("Last name", { exact: true }).fill(lastName);
+    await dialog.getByLabel("Nom", { exact: true }).fill(lastName);
     await test.step("submit with the required first name missing", async () => {
-      await dialog.getByRole("button", { name: "Create member" }).click();
+      await dialog.getByRole("button", { name: "Ajouter le membre" }).click();
       await expect(
         dialog,
         "native validation keeps the dialog open instead of dispatching",
@@ -43,7 +43,7 @@ test.describe("form validation layers", () => {
         "no server message appears when the browser blocks the submit",
       ).toHaveCount(0);
       const valueMissing = await dialog
-        .getByLabel("First name", { exact: true })
+        .getByLabel("Prénom", { exact: true })
         .evaluate((element) => {
           if (!(element instanceof HTMLInputElement)) {
             throw new Error("Expected the first name control to be an input");
@@ -69,29 +69,29 @@ test.describe("form validation layers", () => {
     ), "the native-validation plan does not exist before submission").toHaveLength(0);
 
     await page.goto(newPlanUrl(JOURNEY_ORGANIZATIONS.primary.id));
-    await page.getByLabel("Plan name").fill(planName);
-    const duration = page.getByLabel("Duration (months)");
-    await expect(duration).toHaveAccessibleDescription("Maximum: 2 years.");
+    await page.getByLabel("Nom de la formule").fill(planName);
+    const duration = page.getByLabel("Durée (mois)");
+    await expect(duration).toHaveAccessibleDescription("Maximum : 2 ans.");
     await duration.fill("0");
     await expect(duration).not.toHaveJSProperty("validationMessage", "");
     await duration.fill("25");
     await expect(duration).toHaveValue("24");
     await expect(duration).toHaveJSProperty("validationMessage", "");
-    const price = page.getByLabel("Price");
+    const price = page.getByLabel("Prix");
     await price.pressSequentially("a12e.3");
     await expect(price).toHaveValue("a12e.3");
     await expect(price).toHaveAttribute("aria-invalid", "true");
-    await expect(page.getByRole("button", { name: "Create plan" })).toBeDisabled();
+    await expect(page.getByRole("button", { name: "Ajouter la formule" })).toBeDisabled();
     await price.fill("12.345");
     await expect(price).toHaveValue("12.345");
     await expect(price).toHaveAttribute("aria-invalid", "true");
-    await expect(page.getByRole("button", { name: "Create plan" })).toBeDisabled();
-    await expect(page.getByLabel("Currency")).toHaveValue("MAD");
-    await expect(page.getByLabel("Currency")).not.toBeEditable();
-    await expect(page.getByText("All prices are in Moroccan dirhams (MAD).", { exact: true })).toBeVisible();
+    await expect(page.getByRole("button", { name: "Ajouter la formule" })).toBeDisabled();
+    await expect(page.getByLabel("Devise")).toHaveValue("MAD");
+    await expect(page.getByLabel("Devise")).not.toBeEditable();
+    await expect(page.getByText("Tous les prix sont en dirhams marocains (MAD).", { exact: true })).toBeVisible();
     await price.focus();
     await page.keyboard.press("Tab");
-    await expect(page.getByLabel("Status", { exact: true }), "Tab skips fixed Currency and focuses Status").toBeFocused();
+    await expect(page.getByLabel("Statut", { exact: true }), "Tab skips fixed Currency and focuses Status").toBeFocused();
     await expect(page).toHaveURL(newPlanUrl(JOURNEY_ORGANIZATIONS.primary.id));
     await expect(page.getByRole("main").getByRole("alert")).toHaveCount(0);
     const stored = acceptance.harness.queryRows(
@@ -113,13 +113,13 @@ test.describe("form validation layers", () => {
     try {
       await page.goto(newPlanUrl(primary.id));
       const form = page.locator("form").filter({
-        has: page.getByRole("button", { name: "Create plan", exact: true }),
+        has: page.getByRole("button", { name: "Ajouter la formule", exact: true }),
       });
       await expect(form, "the plan submit identifies one target form").toHaveCount(1);
-      await page.getByLabel("Plan name").fill(planName);
-      await page.getByLabel("Duration (months)").fill("6");
-      const price = page.getByLabel("Price");
-      const submit = page.getByRole("button", { name: "Create plan" });
+      await page.getByLabel("Nom de la formule").fill(planName);
+      await page.getByLabel("Durée (mois)").fill("6");
+      const price = page.getByLabel("Prix");
+      const submit = page.getByRole("button", { name: "Ajouter la formule" });
       await price.fill("12.34");
       await expect(submit).toBeEnabled();
       await test.step("submit an invalid price past client validation", async () => {
@@ -133,7 +133,7 @@ test.describe("form validation layers", () => {
         await expect(
           form.getByRole("alert"),
           "the server explains the invalid price",
-        ).toHaveText("Use at most 2 decimals; thousands separators are not accepted.", {
+        ).toHaveText("Utilisez 2 décimales au maximum. Les séparateurs de milliers ne sont pas acceptés.", {
           timeout: 30_000,
         });
         await expect(
@@ -141,7 +141,7 @@ test.describe("form validation layers", () => {
           "the denied parse never leaves the creation page",
         ).toHaveURL(newPlanUrl(primary.id));
         await expect(
-          page.getByRole("button", { name: "Create plan" }),
+          page.getByRole("button", { name: "Ajouter la formule" }),
           "the submit control is interactive again after the denial",
         ).toBeEnabled();
       });
@@ -150,10 +150,10 @@ test.describe("form validation layers", () => {
       );
       expect(denied.length, "the denied parse wrote no plan row").toBe(0);
       await test.step("create with a whole-number price and a 24-month duration", async () => {
-        await page.getByLabel("Plan name").fill(planName);
-        await page.getByLabel("Duration (months)").fill("24");
-        await page.getByLabel("Price").fill("200");
-        await page.getByRole("button", { name: "Create plan" }).click();
+        await page.getByLabel("Nom de la formule").fill(planName);
+        await page.getByLabel("Durée (mois)").fill("24");
+        await page.getByLabel("Prix").fill("200");
+        await page.getByRole("button", { name: "Ajouter la formule" }).click();
         await expect(
           page,
           "the corrected create returns to the plans list",
@@ -162,13 +162,13 @@ test.describe("form validation layers", () => {
           { timeout: 30_000 },
         );
         await expect(
-          page.getByRole("status").filter({ hasText: "Plan created:" }),
+          page.getByRole("status").filter({ hasText: "Formule créée :" }),
           "the plans list confirms the created plan",
-        ).toHaveText(`Plan created: ${planName}`);
+        ).toHaveText(`Formule créée : ${planName}`);
         const createdRow = page.locator("li", { hasText: planName }).first();
         await expect(createdRow, "the corrected create stored its record").toBeVisible();
         await expect(createdRow).toContainText("200,00 MAD");
-        await expect(createdRow).toContainText("24 months");
+        await expect(createdRow).toContainText("24 mois");
         expect(acceptance.harness.queryRows(
           `SELECT price::text FROM app.membership_plans WHERE organization_id = '${primary.id}' AND name = '${planName}'`,
         )).toEqual([{ price: "200.00" }]);

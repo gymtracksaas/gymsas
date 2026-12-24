@@ -28,7 +28,7 @@ export function AnnouncementEditor({ organizationId, organizationName, revision,
   const own = useUnsavedChanges();
   const guard = surrounding ?? own;
   const { track, saved } = guard;
-  const attachForm = useCallback((form: HTMLFormElement | null) => track(form, { locale: "fr", markSubmittedOnSubmit: false }), [track]);
+  const attachForm = useCallback((form: HTMLFormElement | null) => track(form, { markSubmittedOnSubmit: false }), [track]);
   const [title, setTitle] = useState("");
   const [body, setBody] = useState("");
   const [priority, setPriority] = useState<"normal" | "important">("normal");

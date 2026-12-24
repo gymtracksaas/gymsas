@@ -35,7 +35,7 @@ export async function EditMembershipScreen({ params, searchParams, inDialog = fa
     if (membershipResult.failure === "forbidden") {
       const refused = await resolveRefusedWorkspace(organizationId, request, membershipResult);
       if (refused) {
-        return <WorkspaceRefusal organization={refused.organization} workspace={refused.workspace} page="memberships" title="Memberships unavailable" message={membershipFailureMessage("forbidden", { organization: refused.organization, capability: "update" })} inDialog={inDialog} />;
+        return <WorkspaceRefusal organization={refused.organization} workspace={refused.workspace} page="memberships" title="Abonnements indisponibles" message={membershipFailureMessage("forbidden", { organization: refused.organization, capability: "update" })} inDialog={inDialog} />;
       }
     }
     return <MembershipFailure failure={membershipResult.failure} code={membershipResult.code} />;
@@ -45,9 +45,9 @@ export async function EditMembershipScreen({ params, searchParams, inDialog = fa
   const membershipsHref = `/dashboard/memberships?organization=${encodeURIComponent(membershipResult.organizationId)}`;
   const membershipHref = `/dashboard/memberships/${encodeURIComponent(membership.id)}?organization=${encodeURIComponent(membershipResult.organizationId)}`;
   const trail = [
-    { label: "Memberships", href: membershipsHref },
-    { label: "Membership details", href: membershipHref },
-    { label: "Edit membership" },
+    { label: "Abonnements", href: membershipsHref },
+    { label: "Détails de l’abonnement", href: membershipHref },
+    { label: "Modifier l’abonnement" },
   ];
   // The write capability is checked before the dependent plan choices are
   // fetched: a permission revoked after the list loaded lands here with a
@@ -56,11 +56,11 @@ export async function EditMembershipScreen({ params, searchParams, inDialog = fa
   if (!canUpdateMembershipAtSite(membershipResult.organization, membership.siteId)) {
     return <FormWorkspace organization={membershipResult.organization} workspace={membershipResult.workspace} trail={trail}>
       <section aria-labelledby="edit-membership-state-heading" className="flex flex-col gap-3">
-        <h1 className="text-3xl font-semibold tracking-tight break-words sm:text-4xl" id="edit-membership-state-heading">Edit membership</h1>
-        <p className="max-w-3xl text-[15px] leading-relaxed text-muted-foreground">Memberships at this organization or site are read-only.</p>
+        <h1 className="text-3xl font-semibold tracking-tight break-words sm:text-4xl" id="edit-membership-state-heading">Modifier l’abonnement</h1>
+        <p className="max-w-3xl text-[15px] leading-relaxed text-muted-foreground">Les abonnements de cette salle ou de ce site sont en lecture seule.</p>
       </section>
       <Card className="max-w-2xl gap-4 rounded-2xl p-5">
-        <ActionLink emphasis="secondary" href={membershipHref}>View membership</ActionLink>
+        <ActionLink emphasis="secondary" href={membershipHref}>Voir l’abonnement</ActionLink>
       </Card>
     </FormWorkspace>;
   }
@@ -102,9 +102,9 @@ export async function EditMembershipScreen({ params, searchParams, inDialog = fa
   plans = membershipPlanOptions(plans, membership.planId);
   return <FormWorkspace organization={membershipResult.organization} workspace={membershipResult.workspace} trail={trail}>
     <section aria-labelledby="edit-membership-heading" className="flex flex-col gap-3">
-      <h1 className="text-3xl font-semibold tracking-tight break-words sm:text-4xl" id="edit-membership-heading">Edit membership</h1>
-      <p className="max-w-3xl text-[15px] leading-relaxed text-muted-foreground">Member, site, and organization are fixed. Dates remain exact calendar dates, and plan duration does not change them.</p>
-      {agreementLocked ? <p className="max-w-3xl text-[15px] leading-relaxed text-muted-foreground">This role can change the recorded status only. The plan and the dates of an existing membership are fixed for it, because the billing coverage behind them is not readable for this role.</p> : null}
+      <h1 className="text-3xl font-semibold tracking-tight break-words sm:text-4xl" id="edit-membership-heading">Modifier l’abonnement</h1>
+      <p className="max-w-3xl text-[15px] leading-relaxed text-muted-foreground">Le membre, le site et la salle ne changent pas. Les dates restent celles que vous saisissez : la durée de la formule ne les modifie pas.</p>
+      {agreementLocked ? <p className="max-w-3xl text-[15px] leading-relaxed text-muted-foreground">Ce rôle peut modifier seulement le statut enregistré. La formule et les dates d’un abonnement existant ne changent pas, car ce rôle ne peut pas voir les règlements liés.</p> : null}
     </section>
     <Card className="max-w-2xl gap-4 rounded-2xl p-5">
       <MembershipValidityView membership={membership} />
@@ -116,12 +116,12 @@ export async function EditMembershipScreen({ params, searchParams, inDialog = fa
       {agreementLocked ? null : <Card className="max-w-2xl rounded-2xl p-5">
         <LiveFilterForm refreshCurrentPage={!inDialog} className="grid gap-3 sm:grid-cols-[1fr_auto] sm:items-end">
           <input name="organization" type="hidden" value={membershipResult.organizationId} />
-          <label className="text-sm font-medium text-foreground" htmlFor="planQ">Find another plan<input className="mt-1.5 w-full rounded-lg border border-border bg-background px-3 py-2.5 text-base text-foreground focus:border-primary focus:outline-none focus-visible:ring-2 focus-visible:ring-ring sm:text-sm" defaultValue={planQ} id="planQ" maxLength={100} name="planQ" /></label>
+          <label className="text-sm font-medium text-foreground" htmlFor="planQ">Rechercher une autre formule<input className="mt-1.5 w-full rounded-lg border border-border bg-background px-3 py-2.5 text-base text-foreground focus:border-primary focus:outline-none focus-visible:ring-2 focus-visible:ring-ring sm:text-sm" defaultValue={planQ} id="planQ" maxLength={100} name="planQ" /></label>
         </LiveFilterForm>
       </Card>}
-      {morePlans ? <p className="text-sm text-muted-foreground">More than 100 plans match. Search to find additional plans.</p> : null}
+      {morePlans ? <p className="text-sm text-muted-foreground">Plus de 100 formules correspondent. Faites une recherche pour en trouver d’autres.</p> : null}
       <div>
-        <FormCancelLink className="inline-flex min-h-11 items-center text-sm font-semibold text-primary transition-colors hover:text-success-foreground focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-background focus-visible:outline-none" href={membershipHref}>Cancel</FormCancelLink>
+        <FormCancelLink className="inline-flex min-h-11 items-center text-sm font-semibold text-primary transition-colors hover:text-success-foreground focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-background focus-visible:outline-none" href={membershipHref}>Annuler</FormCancelLink>
       </div>
     </UnsavedChangesScope>
   </FormWorkspace>;

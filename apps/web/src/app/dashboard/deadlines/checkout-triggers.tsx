@@ -10,7 +10,7 @@ export function CodeButton() {
   const workspace = useCheckoutWorkspace();
   if (!workspace?.canCollect) return null;
   return <Button className="max-sm:h-11" size="standard" type="button" variant="outline" onClick={event => workspace.open({ kind: "code" }, event.currentTarget)}>
-    {cashCodeCopy[workspace.cashCodeLocale].title}
+    {cashCodeCopy.title}
   </Button>;
 }
 

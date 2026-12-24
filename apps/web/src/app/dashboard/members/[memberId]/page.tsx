@@ -39,7 +39,7 @@ export default async function MemberDetailPage({ params, searchParams }: {
     if (result.failure === "forbidden") {
       const refused = await resolveRefusedWorkspace(selection.organizationId, request, result);
       if (refused) {
-        return <WorkspaceRefusal organization={refused.organization} workspace={refused.workspace} page="members" title="Members are unavailable" message={pageRefusalMessage("members", refused.organization)} />;
+        return <WorkspaceRefusal organization={refused.organization} workspace={refused.workspace} page="members" title="Membres indisponibles" message={pageRefusalMessage("members", refused.organization)} />;
       }
     }
     return <MemberFailure failure={result.failure} />;
@@ -61,7 +61,7 @@ export default async function MemberDetailPage({ params, searchParams }: {
   const listHref = memberListHref(result.organizationId, query);
   const memberName = `${member.firstName} ${member.lastName}`;
 
-  return <MembersWorkspace organization={organization} workspace={result.workspace} trail={[{ label: "Members", href: listHref }, { label: memberName }]}>
+  return <MembersWorkspace organization={organization} workspace={result.workspace} trail={[{ label: "Membres", href: listHref }, { label: memberName }]}>
     <CheckoutWorkspace capabilities={checkoutCapabilities(organization)}>
     <section aria-labelledby="member-heading" className="flex flex-col gap-3">
       <div className="flex flex-wrap items-center gap-x-3.5 gap-y-2">
@@ -70,37 +70,37 @@ export default async function MemberDetailPage({ params, searchParams }: {
         </h1>
         {member.memberNumber ? <span className="text-base text-muted-foreground tabular-nums">{member.memberNumber}</span> : null}
         <span className="inline-flex items-center rounded-full border border-border bg-card px-2.5 py-1 text-xs font-semibold tracking-wide text-foreground uppercase">
-          {member.status}
+          {member.status === "active" ? "Actif" : "Inactif"}
         </span>
       </div>
       <p className="max-w-3xl text-[15px] leading-relaxed text-muted-foreground">
-        Member details and linked memberships.
+        Fiche du membre et abonnements liés.
       </p>
     </section>
 
     <Card className="max-w-3xl gap-5 rounded-2xl p-5 sm:p-7">
       <dl className="grid gap-4 sm:grid-cols-2">
-        <Detail label="First name" value={member.firstName} />
-        <Detail label="Last name" value={member.lastName} />
-        <Detail label="Phone" value={member.phone ?? "Not provided"} />
-        <Detail label="Email" value={member.email ?? "Not provided"} />
+        <Detail label="Prénom" value={member.firstName} />
+        <Detail label="Nom" value={member.lastName} />
+        <Detail label="Téléphone" value={member.phone ?? "Non renseigné"} />
+        <Detail label="E-mail" value={member.email ?? "Non renseigné"} />
         <Detail label="Site" value={memberSiteName(organization, member.siteId)} />
       </dl>
-      {organization.status !== "active" ? <p className="rounded-lg border border-warning-border bg-warning/40 p-4 text-sm text-warning-foreground">This organization is read-only. You can view this member but cannot change it.</p> : null}
+      {organization.status !== "active" ? <p className="rounded-lg border border-warning-border bg-warning/40 p-4 text-sm text-warning-foreground">Cette salle est en lecture seule. Vous pouvez voir ce membre, mais pas le modifier.</p> : null}
       <div className="flex flex-wrap gap-3">
         <CodeButton />
-        {canEdit ? <Link className="inline-flex min-h-11 items-center rounded-lg bg-primary px-4 font-semibold text-primary-foreground transition-colors hover:bg-primary/90 focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-background focus-visible:outline-none" href={memberEditHref(member.id, result.organizationId)} scroll={false} prefetch={false}>Edit member</Link> : null}
-        <Link className="inline-flex min-h-11 items-center rounded-lg border border-border px-4 no-underline font-medium transition-colors hover:bg-muted/50 focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-background focus-visible:outline-none" href={listHref} prefetch={false}>Back to Members</Link>
+        {canEdit ? <Link className="inline-flex min-h-11 items-center rounded-lg bg-primary px-4 font-semibold text-primary-foreground transition-colors hover:bg-primary/90 focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-background focus-visible:outline-none" href={memberEditHref(member.id, result.organizationId)} scroll={false} prefetch={false}>Modifier le membre</Link> : null}
+        <Link className="inline-flex min-h-11 items-center rounded-lg border border-border px-4 no-underline font-medium transition-colors hover:bg-muted/50 focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-background focus-visible:outline-none" href={listHref} prefetch={false}>Retour aux membres</Link>
       </div>
     </Card>
 
     <section aria-labelledby="member-memberships-title" className="flex flex-col gap-4">
       <div className="flex flex-wrap items-center justify-between gap-4">
-        <h2 className="text-base font-semibold" id="member-memberships-title">Memberships</h2>
+        <h2 className="text-base font-semibold" id="member-memberships-title">Abonnements</h2>
         {canCreateMembershipForMember ? <Link className="inline-flex min-h-11 items-center rounded-lg bg-primary px-4 font-semibold text-primary-foreground transition-colors hover:bg-primary/90 focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-background focus-visible:outline-none"
           href={workspaceHref("/dashboard/memberships/new", result.organizationId, { memberId: member.id })} scroll={false}
           prefetch={false}
-        >Create membership</Link> : null}
+        >Créer un abonnement</Link> : null}
       </div>
       <Suspense fallback={<MembershipRowsSkeleton />}>
         {canReadMembershipsForMember
@@ -121,7 +121,7 @@ export default async function MemberDetailPage({ params, searchParams }: {
                 />
               )}
             />
-          : <p className="text-sm text-muted-foreground">Your role cannot read memberships in this organization.</p>}
+          : <p className="text-sm text-muted-foreground">Votre rôle ne permet pas de voir les abonnements de cette salle.</p>}
       </Suspense>
     </section>
     </CheckoutWorkspace>

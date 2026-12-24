@@ -2,6 +2,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import {
   SERVICE_PROBLEM_STATUS,
+  formatCount,
   linkAction,
   serviceProblemState,
   staffRoleLabel,
@@ -13,9 +14,9 @@ test("a custom role shows its own label and is never called Manager", () => {
   // With the Owner-defined name.
   assert.equal(staffRoleLabel("custom", "Front desk"), "Front desk");
   // Without it, a truthful generic label — never "Manager".
-  assert.equal(staffRoleLabel("custom"), "Custom role");
+  assert.equal(staffRoleLabel("custom"), "Rôle personnalisé");
   assert.notEqual(staffRoleLabel("custom"), "Manager");
-  assert.match(staffRoleScope("custom"), /permissions an Owner granted/i);
+  assert.match(staffRoleScope("custom"), /droits que le propriétaire a donnés/i);
   assert.equal(staffRoleScope("custom").includes("Manager"), false);
   const status = staffRoleStatus("custom", "Front desk");
   assert.equal(status.label, "Front desk");
@@ -23,18 +24,18 @@ test("a custom role shows its own label and is never called Manager", () => {
 });
 
 test("an outage is retryable, caution-toned, and never reads as an access decision", () => {
-  const state = serviceProblemState("dashboard", "Dashboard is temporarily unavailable");
+  const state = serviceProblemState("dashboard", "Tableau de bord temporairement indisponible");
 
   assert.equal(state.status, SERVICE_PROBLEM_STATUS);
   assert.equal(state.tone, "caution");
-  assert.equal(state.title, "Dashboard is temporarily unavailable");
-  assert.match(state.description, /try again/i);
+  assert.equal(state.title, "Tableau de bord temporairement indisponible");
+  assert.match(state.description, /réessayez/i);
   // The headline is owned by the page: the shared state never rewrites it.
-  assert.equal(state.actions[0].label, "Try again");
+  assert.equal(state.actions[0].label, "Réessayer");
   assert.equal(state.actions[0].emphasis, "primary");
 
   const serialized = JSON.stringify(state);
-  for (const forbidden of ["no access", "no workspace", "not authorized", "forbidden"]) {
+  for (const forbidden of ["pas accès", "aucun accès", "non autorisé", "refusé"]) {
     assert.equal(
       serialized.toLowerCase().includes(forbidden),
       false,
@@ -74,4 +75,8 @@ test("sign-out is never expressed as a link, only as a POST-only control", () =>
     label: "Sign in",
     emphasis: "secondary",
   });
+});
+
+test("a count is singular for 0 and 1, as French writes it", () => {
+  assert.deepEqual([0, 1, 2].map((count) => formatCount(count, "site")), ["0 site", "1 site", "2 sites"]);
 });

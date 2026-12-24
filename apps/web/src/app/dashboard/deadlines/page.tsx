@@ -53,7 +53,7 @@ export default async function DeadlinesPage({ searchParams }: { searchParams: Pr
     if (result.failure === "forbidden") {
       const refused = await resolveRefusedWorkspace(selectedId, request, result);
       if (refused) {
-        return <WorkspaceRefusal organization={refused.organization} workspace={refused.workspace} page="deadlines" title="Accès refusé" lang="fr-MA" message={pageRefusalMessage("deadlines", refused.organization)} />;
+        return <WorkspaceRefusal organization={refused.organization} workspace={refused.workspace} page="deadlines" title="Accès refusé" message={pageRefusalMessage("deadlines", refused.organization)} />;
       }
     }
     return <Unavailable denied={result.failure === "forbidden"} />;

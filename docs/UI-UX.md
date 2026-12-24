@@ -1,6 +1,13 @@
 # UI/UX guide
 
 Read this for web UI changes, alongside [web rules](../apps/web/AGENTS.md).
+
+Write gym screens in French with the words of [the glossary](../CONTEXT.md#french-words-on-gym-screens),
+including labels that only a screen reader reads, loading texts and errors. The page
+declares French; Platform administration declares and uses English. Show a label for a
+status, never the stored value. `screen-language.test.mjs` refuses English text in the
+translated folders, and `frontend-screens.spec.ts` checks the opened pages.
+
 Use the [official shadcn/ui docs](https://ui.shadcn.com/docs) and
 [component catalog](https://ui.shadcn.com/docs/components) for current APIs.
 shadcn/ui copies component source into this repository; we own that source.
@@ -24,9 +31,9 @@ The Platform Admin organization detail offers **Créer un compte propriétaire**
   content. The same dialog stays mounted as pending content is replaced by the
   form, preserving its backdrop and focus. Escape cancels the form even before
   the dialog appears. Ordinary navigation uses page loading. Confirmed member registration receipts
-  (including recovery via **Check previous registration**) open immediately in
+  (including recovery via **Vérifier l’inscription**) open immediately in
   the shared Dialog, replacing the submitted form and Cancel link with a short
-  confirmation and **View receipt** trigger that receives focus when closed.
+  confirmation and **Voir le reçu** trigger that receives focus when closed.
 - Forms ask before discarding typed values, through
   `apps/web/src/components/unsaved-changes.tsx`. `useUnsavedChanges()` returns a
   guard: put its `track` ref on the element that holds the fields, send every
@@ -41,18 +48,17 @@ The Platform Admin organization detail offers **Créer un compte propriétaire**
   still asks after a refused or uncertain save, and the question never claims
   that nothing was saved. Dialog forms ask on Cancel, the close button and
   Escape, while clicking outside does nothing. Full-page workspace forms
-  (**Register & collect cash**, **Annonces**, and the
+  (**Nouveau membre et encaissement**, **Annonces**, and the
   six dialog forms when opened directly as a page) share the workspace-shell
   guard (`useUnsavedChanges({ beforeUnload: true })`): internal links
-  (sidebar, organization switch, breadcrumbs, Register Cancel and
-  **Check the member list** during an uncertain registration) ask before
+  (sidebar, organization switch, breadcrumbs, registration **Annuler** and
+  **Vérifier la liste des membres** during an uncertain registration) ask before
   leaving (closing the mobile navigation sheet first), modified/new-tab clicks
   and clicks on the already open page never ask, and `beforeunload` is armed
   on the first edit (zero work per keystroke, removed on save, discard, leave
   or unmount) so browser refresh and tab close show the browser's native
-  warning where supported. **Annonces** passes `locale: "fr"` to show the
-  French copy (*Abandonner vos modifications ?*, *Ce que vous avez saisi sera
-  perdu.*, *Continuer la saisie*, *Abandonner*). A save, log out, session change
+  warning where supported. The question reads *Abandonner vos modifications ?*,
+  *Ce que vous avez saisi sera perdu.*, *Continuer la saisie*, *Abandonner*. A save, log out, session change
   and automatic workspace reload are never blocked (`bypass()` disarms
   `beforeunload` and closes any open discard dialog). **Accepted limit:**
   Browser Back and the Android Back gesture leave without asking; browser
@@ -73,7 +79,7 @@ The Platform Admin organization detail offers **Créer un compte propriétaire**
   use the record’s site time zone for timestamps.
 - Write every amount as `12 000,00 MAD`, with no-break spaces so it never splits
   over two lines. `formatPrice` takes a plan price such as `12000.00` and
-  `formatMad` takes minor units. Only the English receipt writes `12,000.00 MAD`.
+  `formatMad` takes minor units.
   `pnpm lint:standards` refuses a raw price in a workspace screen.
 - `apps/web/src/lib/utils.ts` exports `cn()` for merging conditional or supplied
   class names without conflicting Tailwind utilities.
@@ -171,12 +177,12 @@ The Platform Admin organization detail offers **Créer un compte propriétaire**
   restores the search, site, status and page carried from the Members list.
   Dashboard and Members search accept the displayed member number as well as
   names and phone numbers.
-  A Members row shows the name and number, then the phone (or **No phone**) and
+  A Members row shows the name and number, then the phone (or **Sans téléphone**) and
   the site, then the status. The member page shows the number beside the name and
   keeps the email. A site outside the reader's authorized sites is
-  **Authorized historical site** on both pages.
+  **Ancien site autorisé** on both pages.
   A profile opened directly returns to the default Members view.
-- Members, Memberships, Plans and Caisse show **Clear filters** (**Réinitialiser**)
+- Members, Memberships, Plans and Caisse show **Réinitialiser**
   only while the address holds a filter or a search (`_lib/applied-filters.ts`).
   An unavailable list, an invalid filter or a site outside the reader's access keeps
   the action. A role that cannot open the page at all does not get it. Clearing shows the
@@ -186,9 +192,9 @@ The Platform Admin organization detail offers **Créer un compte propriétaire**
   actions (`_components/phone-rows.ts`). The same elements are restyled, so a row
   and its actions exist once. A row carries explicit table roles and a name: the
   member and number, or the amount and date.
-- In the Members action row, Set my cash code opens personal code setup.
-  Register & collect cash opens registration. The registration form uses the
-  same English setup label when it asks for a cash code.
+- In the Members action row, **Mon code de caisse** opens personal code setup and
+  **Nouveau membre et encaissement** opens registration. The registration form uses
+  the same setup label when it asks for a cash code.
 - The dashboard invites an eligible staff member to set up a cash code when the
   gym requires one and they have none for it; the invitation disappears after
   setup and returns after an Owner reset or a policy change. A refused
@@ -207,13 +213,12 @@ The Platform Admin organization detail offers **Créer un compte propriétaire**
   header-only file.
 - Date labels use one shared vocabulary across Dashboard, Échéances, CSV export,
   Membership details, registration preview, cash receipts, and shared receipt
-  text: **Membership ends** / **Fin d'abonnement** (last included day),
-  **Renewal from** / **Renouvellement à partir du** (first day a renewal can
+  text: **Fin d'abonnement** (last included day),
+  **Renouvellement à partir du** (first day a renewal can
   start, shown on registration/renewal receipts only when on or after the site
-  collection day and never on late-payment receipts), and **Payment due on** /
+  collection day and never on late-payment receipts), and
   **Paiement dû le** (day a period should have been paid). Dashboard deadline
-  cards use English payment statuses (**Payment complete**, **Payment due**,
-  **Payment overdue**, **No payment required**, **Payment to check**).
+  cards use the payment statuses of Échéances (`paymentLabels`).
 - Staff shows the team first, then Payment PIN. The Owner is left out of the list. Each row is one link to the staff page with the name, role, first two site names (then "+N") and state. The email appears only when the name is missing or shared by two people on the page. A read-only gym shows the list without **Add staff** and without the Payment PIN change.
 - **Add staff**, in the header and in the empty list, opens the creation form in the shared dialog. Role options are read when the dialog opens. The dialog cannot be closed while an account is being created. A refused field keeps every value and takes the focus.
 - The Staff creation form lists the Caissier preset even when there are no custom roles. Review its cashier permissions and choose at least one site before creating the account. The form identifies unavailable permissions and same-name role conflicts.
@@ -240,19 +245,19 @@ The Platform Admin organization detail offers **Créer un compte propriétaire**
   dark modes and stores the choice in browser local storage, synchronized across
   tabs. Use the semantic surface, foreground and status tokens in
   `globals.css` so forms, dialogs and feedback adapt to both modes.
-- The Dashboard starts with the daily actions: gym name and **New member &
-  cash**, cash-code or gym-status messages, member search, **Overdue payments**,
-  the two membership-end lists, the cash totals, then shortcuts and the closed **Your access** section. The
+- The Dashboard starts with the daily actions: gym name and **Nouveau
+  membre et encaissement**, cash-code or gym-status messages, member search, **Paiements en retard**,
+  the two membership-end lists, the cash totals, then shortcuts and the closed **Votre accès** section. The
   shortcuts repeat the menu, so they show only below 1024 px, where the sidebar
   is hidden. A new daily list goes beside the deadline lists, never above the
-  search. **Overdue payments** has one card per unpaid period with its payment
+  search. **Paiements en retard** has one card per unpaid period with its payment
   due date, a reminder and a link to the membership, and no collection action.
   It is absent for a role that cannot read billing periods.
 - Every `/dashboard` workspace page shares one `WorkspaceHeader` holding the
   breadcrumb trail, factual site label, notification bell (with badge text
   hidden from screen readers so the button's accessible name matches WCAG 2.2
   Label in Name), `ThemeSwitch`, and keyboard-accessible `AccountMenu` (with
-  `Switch organization` only when the user belongs to multiple organizations,
+  **Changer d’organisation** only when the user belongs to multiple organizations,
   and `POST /logout` closing announcement realtime). The sidebar and mobile
   drawer hold navigation only.
 - After a tab return of 60 seconds or more, `SessionCheckScreen` covers the
@@ -294,12 +299,12 @@ keeps the existing error and retry state for a failed current request.
 
 In Add membership, a blank plan search with no active results prompts the Owner
 to manage plans and asks other staff to contact an Owner. A search with no matches
-offers Clear search, which keeps the dialog, selected site and member search.
+offers **Effacer la recherche**, which keeps the dialog, selected site and member search.
 A plan load failure uses the membership error state.
 
-In Add and Edit plan, Currency is rendered as a fixed disabled MAD field with a
+In Add and Edit plan, **Devise** is rendered as a fixed disabled MAD field with a
 muted dashed surface, full-contrast text in both themes, Tab skipping from Price
-to Status, and the explanation "All prices are in Moroccan dirhams (MAD)." The
+to Status, and the explanation "Tous les prix sont en dirhams marocains (MAD)." The
 server ignores any submitted currency and always saves MAD. Creating a plan
 redirects with `RedirectType.replace` to the unfiltered plans list of the same
 organization (`?organization=…&created=…`) so Browser Back never reopens the

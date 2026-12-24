@@ -12,7 +12,7 @@ import type { MemberFormAction } from "../actions";
 import { memberDetailHref, memberListHref, type Member } from "../contracts";
 
 function SubmitButton({ label, pending, blocked }: { label: string; pending: boolean; blocked: boolean }) {
-  return <Button variant="unstyled" className={FORM_SUBMIT_CLASS} disabled={pending || blocked} type="submit">{pending ? "Saving…" : label}</Button>;
+  return <Button variant="unstyled" className={FORM_SUBMIT_CLASS} disabled={pending || blocked} type="submit">{pending ? "Enregistrement…" : label}</Button>;
 }
 
 
@@ -53,7 +53,7 @@ export function MemberForm({
   const recoveryHref = member
     ? memberDetailHref(member.id, organizationId)
     : memberListHref(organizationId);
-  const recoveryLabel = member ? "Open the member record" : "Open the member list";
+  const recoveryLabel = member ? "Voir le membre" : "Vérifier la liste des membres";
   return (
     <form ref={track} action={formAction} aria-busy={pending} className="space-y-5">
       <input name="organizationId" type="hidden" value={organizationId} />
@@ -64,44 +64,44 @@ export function MemberForm({
       <fieldset className="space-y-5 disabled:opacity-70" disabled={pending || unresolved}>
       {member ? (
         <p className="rounded-lg border border-border bg-background px-4 py-3 text-sm text-muted-foreground">
-          Site: {sites.find((site) => site.id === member.siteId)?.name ?? "Assigned site"}. Member site and organization cannot be changed here.
+          Site : {sites.find((site) => site.id === member.siteId)?.name ?? "Site attribué"}. Le site et la salle du membre ne peuvent pas être modifiés ici.
         </p>
       ) : (
         <div>
           <FieldLabel htmlFor="siteId">Site</FieldLabel>
           <NativeSelect className={inputClass} id="siteId" name="siteId" required {...controlled("siteId")}>
-            <option disabled value="">Choose an authorized site</option>
+            <option disabled value="">Choisir un site autorisé</option>
             {sites.map((site) => <option key={site.id} value={site.id}>{site.name}</option>)}
           </NativeSelect>
         </div>
       )}
       <div>
-        <FieldLabel htmlFor="firstName">First name</FieldLabel>
+        <FieldLabel htmlFor="firstName">Prénom</FieldLabel>
         <input autoComplete="given-name" className={inputClass} id="firstName" maxLength={100} name="firstName" required {...controlled("firstName")} />
       </div>
       <div>
-        <FieldLabel htmlFor="lastName">Last name</FieldLabel>
+        <FieldLabel htmlFor="lastName">Nom</FieldLabel>
         <input autoComplete="family-name" className={inputClass} id="lastName" maxLength={100} name="lastName" required {...controlled("lastName")} />
       </div>
       <div>
-        <FieldLabel htmlFor="phone">Phone</FieldLabel>
-        <p className="mt-1 text-sm text-muted-foreground" id="phone-hint">Optional. Use 10 digits starting with 05, 06 or 07, or an international number starting with +.</p>
+        <FieldLabel htmlFor="phone">Téléphone</FieldLabel>
+        <p className="mt-1 text-sm text-muted-foreground" id="phone-hint">Facultatif. Saisissez 10 chiffres commençant par 05, 06 ou 07, ou un numéro international commençant par +.</p>
         <input aria-describedby="phone-hint" autoComplete="tel" className={inputClass} id="phone" name="phone" type="tel" {...controlled("phone")} />
       </div>
       <div>
-        <FieldLabel htmlFor="email">Email</FieldLabel>
-        <p className="mt-1 text-sm text-muted-foreground" id="email-hint">Optional. For example, name@example.com.</p>
+        <FieldLabel htmlFor="email">E-mail</FieldLabel>
+        <p className="mt-1 text-sm text-muted-foreground" id="email-hint">Facultatif. Par exemple nom@exemple.com.</p>
         <input aria-describedby="email-hint" maxLength={255} autoComplete="email" className={inputClass} id="email" name="email" type="email" {...controlled("email")} />
       </div>
       <div>
-        <FieldLabel htmlFor="status">Status</FieldLabel>
+        <FieldLabel htmlFor="status">Statut</FieldLabel>
         <NativeSelect className={inputClass} id="status" name="status" {...controlled("status")}>
-          <option value="active">Active</option>
-          <option value="inactive">Inactive</option>
+          <option value="active">Actif</option>
+          <option value="inactive">Inactif</option>
         </NativeSelect>
       </div>
       {state.message && !unresolved ? <p ref={errorSummary} tabIndex={-1} aria-live="polite" className="rounded-lg border border-danger-border bg-danger/50 px-4 py-3 text-sm text-danger-foreground" role="alert">{state.message}</p> : null}
-      <SubmitButton blocked={unresolved} label={member ? "Save member" : "Create member"} pending={pending} />
+      <SubmitButton blocked={unresolved} label={member ? "Enregistrer le membre" : "Ajouter le membre"} pending={pending} />
       </fieldset>
       {unresolved ? (
         <Link className="inline-block text-sm font-semibold text-primary underline" href={recoveryHref} prefetch={false}>{recoveryLabel}</Link>

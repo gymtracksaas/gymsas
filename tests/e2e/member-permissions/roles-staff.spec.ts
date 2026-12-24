@@ -160,7 +160,7 @@ apiTrackingTest("Staff details shows the viewed account's effective site access"
     const staffPage = await staffContext.newPage();
     await signIn(staffPage, manager);
     await staffPage.goto(staffDetailUrl(owner.staffMembershipId));
-    await expect(staffPage.getByText("Your role does not include access to Staff.")).toBeVisible();
+    await expect(staffPage.getByText("Votre rôle ne donne pas accès à la page Équipe.")).toBeVisible();
   } finally {
     await staffContext.close();
   }
@@ -175,7 +175,7 @@ apiTrackingTest("Staff details shows the viewed account's effective site access"
   try {
     await page.goto(`/dashboard?organization=${organizationId}`);
     await expect(page.getByRole("region", { name: owner.organizationName })
-      .getByText(/you can act in every site of this organization/i)).toBeVisible();
+      .getByText(/vous pouvez agir sur tous les sites/i)).toBeVisible();
     await page.goto(staffUrl());
     await page.getByRole("button", { name: "Notifications", exact: true }).click();
     await expect(page.getByText("Aucune annonce active.")).toBeVisible();
@@ -211,7 +211,7 @@ apiTrackingTest("Create role explains permission prerequisites in the same panel
 
   await signIn(page, manager);
   await page.goto(createRoleUrl);
-  await expect(page.getByText("Your role does not include access to Roles.")).toBeVisible();
+  await expect(page.getByText("Votre rôle ne donne pas accès à la page Rôles.")).toBeVisible();
   await expect(page.getByRole("checkbox")).toHaveCount(0);
 
   await signInWithPassword(page, owner.email, FIXTURE_PASSWORD);
@@ -506,11 +506,11 @@ test.describe("Owner role and staff journeys govern member access", () => {
         createdMemberLastNames.push(stamp);
         await test.step("staff creates a member at the granted site", async () => {
           await addMemberControl(activeStaffPage).click();
-          const dialog = activeStaffPage.getByRole("dialog", { name: "Add member" });
+          const dialog = activeStaffPage.getByRole("dialog", { name: "Ajouter un membre" });
           await dialog.getByLabel("Site", { exact: true }).selectOption(primarySite.id);
-          await dialog.getByLabel("First name", { exact: true }).fill(staffFirst);
-          await dialog.getByLabel("Last name", { exact: true }).fill(stamp);
-          await dialog.getByRole("button", { name: "Create member" }).click();
+          await dialog.getByLabel("Prénom", { exact: true }).fill(staffFirst);
+          await dialog.getByLabel("Nom", { exact: true }).fill(stamp);
+          await dialog.getByRole("button", { name: "Ajouter le membre" }).click();
           await expect(activeStaffPage, "creation redirects to the new member detail").toHaveURL(
             /\/dashboard\/members\/[0-9a-f-]{36}/,
             { timeout: 30_000 },
@@ -524,7 +524,7 @@ test.describe("Owner role and staff journeys govern member access", () => {
 
         await test.step("staff without the update grant is offered no edit control", async () => {
           await expect(
-            activeStaffPage.getByRole("link", { name: "Edit member" }),
+            activeStaffPage.getByRole("link", { name: "Modifier le membre" }),
             "update grant missing so no edit control appears",
           ).toHaveCount(0);
         });
@@ -533,11 +533,11 @@ test.describe("Owner role and staff journeys govern member access", () => {
           await signInWithPassword(page, JOURNEY_FIXTURES.owner.email, FIXTURE_PASSWORD);
           await page.goto(membersUrl(organizationId));
           await addMemberControl(page).click();
-          const dialog = page.getByRole("dialog", { name: "Add member" });
+          const dialog = page.getByRole("dialog", { name: "Ajouter un membre" });
           await dialog.getByLabel("Site", { exact: true }).selectOption(secondarySite.id);
-          await dialog.getByLabel("First name", { exact: true }).fill(ownerFirst);
-          await dialog.getByLabel("Last name", { exact: true }).fill(stamp);
-          await dialog.getByRole("button", { name: "Create member" }).click();
+          await dialog.getByLabel("Prénom", { exact: true }).fill(ownerFirst);
+          await dialog.getByLabel("Nom", { exact: true }).fill(stamp);
+          await dialog.getByRole("button", { name: "Ajouter le membre" }).click();
           await expect(page, "owner creation redirects to its member detail").toHaveURL(
             /\/dashboard\/members\/[0-9a-f-]{36}/,
             { timeout: 30_000 },
@@ -651,7 +651,7 @@ test.describe("Owner role and staff journeys govern member access", () => {
           ).toBeVisible();
           await staffPage.reload();
           await expect(
-            staffPage.getByRole("link", { name: "Edit member" }),
+            staffPage.getByRole("link", { name: "Modifier le membre" }),
             "the existing staff session receives the new update grant on its next read",
           ).toBeVisible();
         });
@@ -772,11 +772,11 @@ test.describe("Owner role and staff journeys govern member access", () => {
         await test.step("creation surface reports the missing grant", async () => {
           await activeStaffPage.goto(newMemberUrl(organizationId));
           await expect(
-            activeStaffPage.getByText("Member creation is unavailable"),
+            activeStaffPage.getByText("Création de membre indisponible"),
             "direct creation navigation is refused without the create grant",
           ).toBeVisible();
           await expect(
-            activeStaffPage.getByRole("button", { name: "Create member" }),
+            activeStaffPage.getByRole("button", { name: "Ajouter le membre" }),
             "no creation submit is offered",
           ).toHaveCount(0);
         });
@@ -786,11 +786,11 @@ test.describe("Owner role and staff journeys govern member access", () => {
           const detailLinks = activeStaffPage
             .getByRole("listitem")
             .filter({ hasText: "OwnerMade" })
-            .getByRole("link", { name: "View member" });
+            .getByRole("link", { name: "Voir le membre" });
           await expect(detailLinks, "granted record opens").toHaveCount(1);
           await detailLinks.click();
           await expect(
-            activeStaffPage.getByRole("link", { name: "Edit member" }),
+            activeStaffPage.getByRole("link", { name: "Modifier le membre" }),
             "update grant offers the edit control at the granted site",
           ).toBeVisible();
         });
@@ -896,20 +896,20 @@ test.describe("Owner role and staff journeys govern member access", () => {
           ).toHaveURL(membersUrl(organizationId));
           await expect(
             activeStaffPage.getByRole("heading", {
-              name: "Members are unavailable",
+              name: "Membres indisponibles",
               level: 1,
             }),
             "revoked staff sees the members access failure state",
           ).toBeVisible();
           await expect(
             activeStaffPage.getByText(
-              "You do not have access to this organization or site.",
+              "Vous n’avez pas accès à cette salle ou à ce site.",
               { exact: true },
             ),
             "the page identifies the missing organization access",
           ).toBeVisible();
           await expect(
-            activeStaffPage.getByRole("link", { name: "View member" }),
+            activeStaffPage.getByRole("link", { name: "Voir le membre" }),
             "access failure offers no member record",
           ).toHaveCount(0);
           await expectNoAddMemberControl(activeStaffPage);
@@ -982,7 +982,7 @@ test.describe("Owner role and staff journeys govern member access", () => {
     const addStaff = page.getByRole("button", { name: "Add staff", exact: true });
     const form = page.getByRole("dialog", { name: "Add staff", exact: true });
     const name = form.getByLabel("Name", { exact: true });
-    const discardDialog = page.getByRole("alertdialog", { name: "Discard your changes?" });
+    const discardDialog = page.getByRole("alertdialog", { name: "Abandonner vos modifications ?" });
 
     await addStaff.click();
     await expect(name).toBeFocused();
@@ -995,10 +995,10 @@ test.describe("Owner role and staff journeys govern member access", () => {
     await name.fill("Discarded Draft");
     await form.getByRole("button", { name: "Close add staff dialog" }).click();
     await expect(discardDialog).toBeVisible();
-    await discardDialog.getByRole("button", { name: "Keep editing" }).click();
+    await discardDialog.getByRole("button", { name: "Continuer la saisie" }).click();
     await expect(name).toHaveValue("Discarded Draft");
     await page.keyboard.press("Escape");
-    await discardDialog.getByRole("button", { name: "Discard changes", exact: true }).click();
+    await discardDialog.getByRole("button", { name: "Abandonner", exact: true }).click();
     await expect(form).toHaveCount(0);
     await expect(addStaff).toBeFocused();
 

@@ -29,11 +29,11 @@ test("TextField wires label focus, aria-describedby, keyboard input and inline v
 test("ThemeSwitch toggles dark/light mode, persists to localStorage and syncs StorageEvent", async () => {
   await using screen = await mountComponent("test-support/component-pilot.fixture.tsx", { htmlClass: "dark" });
   const { page } = screen;
-  const toggle = page.getByRole("button", { name: "Light mode" });
+  const toggle = page.getByRole("button", { name: "Mode clair" });
   await toggle.click();
   assert.equal(await page.evaluate(() => document.documentElement.classList.contains("dark")), false);
   assert.equal(await page.evaluate(() => localStorage.getItem("gymtrack-theme")), "light");
-  assert.equal(await page.getByRole("button", { name: "Dark mode" }).isVisible(), true);
+  assert.equal(await page.getByRole("button", { name: "Mode sombre" }).isVisible(), true);
 
   await page.evaluate(() => {
     window.dispatchEvent(new StorageEvent("storage", { key: "gymtrack-theme", newValue: "dark" }));

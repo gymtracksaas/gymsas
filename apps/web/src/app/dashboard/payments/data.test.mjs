@@ -259,7 +259,7 @@ const contextResponse = (organizations) => Response.json({
 });
 
 for (const [Page, route, listPath, denied, empty] of [
-  [MembersPage, "/dashboard/members", "/members", "Your role does not include access to Members.", "No members yet"],
+  [MembersPage, "/dashboard/members", "/members", "Votre rôle ne donne pas accès à la page Membres.", "Aucun membre pour le moment"],
   [DeadlinesPage, "/dashboard/deadlines", "/membership-deadlines", "Accès refusé", "Aucune échéance"],
 ]) {
   test(`${route} renders from one projected list read with no context call`, async () => {
@@ -958,7 +958,7 @@ test("collector filter identifies an owner without displaying an email address",
   const result = await searchLedgerCollectors({ organizationId: ORGANIZATION_ID, query: "Owner", offset: 0 });
   assert.equal(result.ok, true);
   if (!result.ok) return;
-  assert.equal(result.items[0].label, "Owner");
+  assert.equal(result.items[0].label, "Propriétaire");
   assert.ok(result.items[0].detail.includes(id(107)));
   assert.equal(JSON.stringify(result).includes("private@example.test"), false);
 });

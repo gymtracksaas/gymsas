@@ -1,7 +1,8 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { expectedValidityStatus, validateMembershipDetailRead, validateMembershipRead, membershipStatusLabel } from "./validity.ts";
+import { expectedValidityStatus, validateMembershipDetailRead, validateMembershipRead } from "./validity.ts";
 import { membershipFilters, workspaceHref } from "./navigation.ts";
+import { membershipStatusLabel } from "./status-label.ts";
 
 const id = (n) => `00000000-0000-4000-8000-${String(n).padStart(12, "0")}`;
 const membership = { id: id(1), organizationId: id(2), siteId: id(3), memberId: id(4), planId: id(5), status: "active", startDate: "2024-02-29", endDate: "2024-02-29", createdAt: "2024-01-01T00:00:00Z", updatedAt: "2024-01-01T00:00:00Z" };
@@ -23,7 +24,7 @@ test("read response preserves the recorded status and verifies the supplied eval
   const future = validateMembershipRead({ ...membership, validity: { ...validity, status: "scheduled", localDate: "2024-02-28", evaluatedAt: "2024-02-28T23:59:59Z" } });
   assert.equal(future.status, "active");
   assert.equal(future.validity.status, "scheduled");
-  assert.equal(membershipStatusLabel(future.validity.status), "Upcoming");
+  assert.equal(membershipStatusLabel(future.validity.status), "À venir");
 });
 
 test("malformed or inconsistent validity fails rather than falsely displaying active", () => {

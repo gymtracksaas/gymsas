@@ -106,9 +106,9 @@ test("a full page and later pages keep an exact range", async () => {
   const full = Array.from({ length: 25 }, (_, index) => person(200 + index));
   const only = await staffPage(full);
   assert.match(text(only), /Showing 1–25/);
-  assert.doesNotMatch(text(only), /Next page/);
+  assert.doesNotMatch(text(only), /Page suivante/);
   const second = await staffPage([person(21)], { offset: 25 });
-  assert.match(text(second), /Previous page \| Showing 26–26/);
+  assert.match(text(second), /Page précédente \| Showing 26–26/);
 });
 
 const entry = (overrides = {}) => {

@@ -356,14 +356,14 @@ test("an announcement change hint from another tab refreshes the badge of every 
 test("dashboard quick member search uses a same-document transition", async ({ page }) => {
   const owner = JOURNEY_FIXTURES.owner;
   await signIn(page, owner);
-  const search = page.getByRole("searchbox", { name: "Find a member" });
+  const search = page.getByRole("searchbox", { name: "Rechercher un membre" });
   await expect(search).toBeVisible();
   await page.evaluate(() => { document.documentElement.dataset.documentProbe = "dashboard-search"; });
   await search.focus();
   await expect(search).toBeFocused();
   await search.fill("quick-search-probe");
   await search.press("Enter");
-  await expect(page.getByLabel("Search members", { exact: true })).toHaveValue("quick-search-probe");
+  await expect(page.getByLabel("Rechercher des membres", { exact: true })).toHaveValue("quick-search-probe");
   expect(new URL(page.url()).searchParams.get("organization")).toBe(owner.organizationId);
   await expect(page.locator("html")).toHaveAttribute("data-document-probe", "dashboard-search");
 });
@@ -421,10 +421,10 @@ test("login waits for hydration, announces progress, and loads the dashboard onc
     releaseProvider();
     await expect(page).toHaveURL(url => url.pathname === "/dashboard" && url.search === `?organization=${JOURNEY_FIXTURES.owner.organizationId}`);
     expect(await page.evaluate(() => sessionStorage.getItem("observed-login-handoff"))).toBe("Opening workspace…");
-    await expect(page.getByRole("link", { name: "Open the cash ledger" })).toBeVisible();
-    for (const title of ["Overdue payments", "Expiring soon", "Expired"]) {
+    await expect(page.getByRole("link", { name: "Ouvrir la caisse" })).toBeVisible();
+    for (const title of ["Paiements en retard", "Abonnements bientôt expirés", "Abonnements expirés"]) {
       await expect(page.getByRole("region", { name: title, exact: true })
-        .getByRole("link", { name: "View all" })).toBeVisible();
+        .getByRole("link", { name: "Voir tout" })).toBeVisible();
     }
     const loginRequests = Object.fromEntries(
       [...traffic.requests]
@@ -455,7 +455,7 @@ test("both deadline cards render during Owner login while cash is blocked", asyn
   const closed = once(lock, "close");
   await page.addInitScript(() => {
     const record = () => {
-      if (document.querySelector('section[aria-label="Cash overview"][aria-busy="true"]')) {
+      if (document.querySelector('section[aria-label="Résumé de la caisse"][aria-busy="true"]')) {
         sessionStorage.setItem("observed-cash-busy", "true");
       }
     };
@@ -476,26 +476,26 @@ test("both deadline cards render during Owner login while cash is blocked", asyn
 
     await signIn(page, JOURNEY_FIXTURES.owner);
     await expect(page).toHaveURL(url => url.pathname === "/dashboard" && url.searchParams.get("organization") === JOURNEY_FIXTURES.owner.organizationId);
-    await expect(page.getByRole("link", { name: "New member & cash" })).toBeVisible();
-    await expect(page.getByLabel("Find a member")).toBeVisible();
-    for (const title of ["Overdue payments", "Expiring soon", "Expired"]) {
+    await expect(page.getByRole("link", { name: "Nouveau membre et encaissement" })).toBeVisible();
+    await expect(page.getByLabel("Rechercher un membre")).toBeVisible();
+    for (const title of ["Paiements en retard", "Abonnements bientôt expirés", "Abonnements expirés"]) {
       const deadline = page.getByRole("region", { name: title, exact: true });
-      await expect(deadline.getByRole("link", { name: "View all" })).toBeVisible();
-      await expect(deadline.getByText(/temporarily unavailable/)).toHaveCount(0);
+      await expect(deadline.getByRole("link", { name: "Voir tout" })).toBeVisible();
+      await expect(deadline.getByText(/temporairement indisponible/)).toHaveCount(0);
     }
     expect(traffic.count(watchedPaths.context) - contextBefore).toBe(0);
     expect(traffic.count(watchedPaths.overview) - overviewBefore).toBe(1);
-    const cash = page.getByRole("region", { name: "Cash overview" });
+    const cash = page.getByRole("region", { name: "Résumé de la caisse" });
     await expect.poll(() => page.evaluate(() => sessionStorage.getItem("observed-cash-busy"))).toBe("true");
-    await expect(cash.getByRole("status")).toHaveText("This list is temporarily unavailable. Try again from the dashboard.");
+    await expect(cash.getByRole("status")).toHaveText("Cette liste est temporairement indisponible. Réessayez depuis le tableau de bord.");
     await expect(cash).not.toHaveAttribute("aria-busy", "true");
   } finally {
     lock.stdin.end("ROLLBACK;\n");
     await closed;
   }
   await page.reload();
-  await expect(page.getByRole("heading", { name: "Cash overview" })).toBeVisible();
-  await expect(page.getByRole("link", { name: "Open the cash ledger" })).toBeVisible();
+  await expect(page.getByRole("heading", { name: "Résumé de la caisse" })).toBeVisible();
+  await expect(page.getByRole("link", { name: "Ouvrir la caisse" })).toBeVisible();
 });
 
 test("dashboard delayed cash sidebar return keeps keyboard search focus, stable geometry and deadline order after release", async ({ page, traffic }, testInfo) => {
@@ -532,15 +532,15 @@ test("dashboard delayed cash sidebar return keeps keyboard search focus, stable 
     const delayed = await visitDelayedDashboardViaSidebar(page, traffic);
     collectingOverviewRequest = false;
     hold = delayed.hold;
-    const cash = page.getByRole("region", { name: "Cash overview" });
-    const search = page.getByRole("searchbox", { name: "Find a member" });
+    const cash = page.getByRole("region", { name: "Résumé de la caisse" });
+    const search = page.getByRole("searchbox", { name: "Rechercher un membre" });
     await expect(search).toBeVisible();
     await search.focus();
     await expect(search).toBeFocused();
     await page.keyboard.type("streaming-search-probe");
     await expect(search).toHaveValue("streaming-search-probe");
     await expect(search).toBeFocused();
-    const primary = page.getByRole("link", { name: "New member & cash", exact: true });
+    const primary = page.getByRole("link", { name: "Nouveau membre et encaissement", exact: true });
     await expect(primary).toBeVisible();
     await expect(primary).toBeEnabled();
     await expect(primary).toHaveAttribute("href", `/dashboard/members/register?organization=${owner.organizationId}`);
@@ -553,7 +553,7 @@ test("dashboard delayed cash sidebar return keeps keyboard search focus, stable 
 
     hold.release();
     await expect(cash).not.toHaveAttribute("aria-busy", "true");
-    await expect(page.getByRole("link", { name: "Open the cash ledger" })).toBeVisible();
+    await expect(page.getByRole("link", { name: "Ouvrir la caisse" })).toBeVisible();
     const after = await dashboardGeometry(page);
     expect(after.expiredBeforeCash, "deadline previews remain before the cash breakdown").toBe(true);
     expect(after.searchBeforeLists, "member search still precedes the deadline previews").toBe(true);
@@ -563,13 +563,13 @@ test("dashboard delayed cash sidebar return keeps keyboard search focus, stable 
     await expect(search).toHaveValue("streaming-search-probe");
     expect(traffic.count(watchedPaths.overview) - delayed.overviewBefore, "releasing cash opens no second overview").toBe(1);
     expect(dashboardDocuments.length - documentsBefore, "releasing cash adds no second document").toBe(0);
-    const access = page.locator("details").filter({ has: page.locator("summary", { hasText: "Your access" }) });
+    const access = page.locator("details").filter({ has: page.locator("summary", { hasText: "Votre accès" }) });
     await expect(access, "Your access starts closed").not.toHaveAttribute("open", "");
     await access.locator("summary").focus();
     await page.keyboard.press("Enter");
     await expect(access, "Your access opens from the keyboard").toHaveAttribute("open", "");
     await expect(access.getByRole("heading", { name: "Sites", exact: true })).toBeVisible();
-    await expect(access.getByRole("heading", { name: "Organization and access", exact: true })).toBeVisible();
+    await expect(access.getByRole("heading", { name: "Organisation et accès", exact: true })).toBeVisible();
     const rawMarks = await page.evaluate(() => {
       const target = window as unknown as {
         __dashboardMarks?: {
@@ -689,31 +689,31 @@ test("dashboard slow expired preview keeps upcoming, search and actions usable u
   const owner = JOURNEY_FIXTURES.owner;
   await signInWithLoadedDashboard(page);
   await page.goto(membersUrl(owner.organizationId));
-  await expect(page.getByRole("heading", { name: "Members", exact: true })).toBeVisible();
+  await expect(page.getByRole("heading", { name: "Membres", exact: true })).toBeVisible();
   const overviewBefore = traffic.count(watchedPaths.overview);
   const hold = holdDashboardExpired(traffic);
   try {
-    await followDashboardNavigation(page, "Dashboard");
+    await followDashboardNavigation(page, "Tableau de bord");
     await hold.expired;
     await expect(page).toHaveURL(url => url.pathname === "/dashboard" && url.searchParams.get("organization") === owner.organizationId);
-    const upcoming = page.getByRole("region", { name: "Expiring soon", exact: true });
-    const expired = page.getByRole("region", { name: "Expired", exact: true });
-    const cash = page.getByRole("region", { name: "Cash overview" });
+    const upcoming = page.getByRole("region", { name: "Abonnements bientôt expirés", exact: true });
+    const expired = page.getByRole("region", { name: "Abonnements expirés", exact: true });
+    const cash = page.getByRole("region", { name: "Résumé de la caisse" });
     await expect(page.getByRole("heading", { level: 1, name: owner.organizationName! })).toBeVisible();
-    await expect(upcoming.getByRole("link", { name: "View all" })).toBeVisible();
+    await expect(upcoming.getByRole("link", { name: "Voir tout" })).toBeVisible();
     await expect(expired).toHaveAttribute("aria-busy", "true");
     await expect(cash).toHaveAttribute("aria-busy", "true");
-    await expect(cash.getByRole("status")).toHaveText("Loading cash overview");
+    await expect(cash.getByRole("status")).toHaveText("Chargement du résumé de la caisse");
     expect(traffic.count(watchedPaths.overview) - overviewBefore, "slow expired preview opens one overview").toBe(1);
 
-    const search = page.getByRole("searchbox", { name: "Find a member" });
+    const search = page.getByRole("searchbox", { name: "Rechercher un membre" });
     await expect(search).toBeVisible();
     await search.focus();
     await expect(search).toBeFocused();
     await page.keyboard.type("slow-expired-probe");
     await expect(search).toHaveValue("slow-expired-probe");
     await expect(search).toBeFocused();
-    const action = page.getByRole("link", { name: "New member & cash", exact: true });
+    const action = page.getByRole("link", { name: "Nouveau membre et encaissement", exact: true });
     await expect(action).toBeVisible();
     await expect(action).toBeEnabled();
     await expect(action).toHaveAttribute("href", `/dashboard/members/register?organization=${owner.organizationId}`);
@@ -724,9 +724,9 @@ test("dashboard slow expired preview keeps upcoming, search and actions usable u
 
     hold.release();
     await hold.finished;
-    await expect(expired.getByRole("link", { name: "View all" })).toBeVisible();
-    await expect(page.getByRole("heading", { name: "Cash overview" })).toBeVisible();
-    await expect(page.getByRole("link", { name: "Open the cash ledger" })).toBeVisible();
+    await expect(expired.getByRole("link", { name: "Voir tout" })).toBeVisible();
+    await expect(page.getByRole("heading", { name: "Résumé de la caisse" })).toBeVisible();
+    await expect(page.getByRole("link", { name: "Ouvrir la caisse" })).toBeVisible();
     const after = await dashboardGeometry(page);
     expect(after.expiredPending, "expired preview settled after release").toBe(false);
     expect(after.upcomingBeforeExpired, "upcoming preview remains before released expired preview").toBe(true);
@@ -741,16 +741,16 @@ test("dashboard slow expired preview keeps upcoming, search and actions usable u
   }
 });
 
-test("dashboard delayed cash New member & cash action navigates before cash resolves", async ({ page, traffic }) => {
+test("dashboard delayed cash registration action navigates before cash resolves", async ({ page, traffic }) => {
   const owner = JOURNEY_FIXTURES.owner;
   let hold: ReturnType<typeof holdDashboardCash> | undefined;
   try {
     await signInWithLoadedDashboard(page);
     const delayed = await visitDelayedDashboardViaSidebar(page, traffic);
     hold = delayed.hold;
-    await page.getByRole("link", { name: "New member & cash", exact: true }).click();
+    await page.getByRole("link", { name: "Nouveau membre et encaissement", exact: true }).click();
     await expect(page).toHaveURL(url => url.pathname === "/dashboard/members/register" && url.searchParams.get("organization") === owner.organizationId);
-    await expect(page.getByRole("heading", { name: "Register a member & collect cash", exact: true })).toBeVisible();
+    await expect(page.getByRole("heading", { name: "Nouveau membre et encaissement", exact: true })).toBeVisible();
     expect(traffic.count(watchedPaths.overview) - delayed.overviewBefore, "the action opens no second overview").toBe(1);
   } finally {
     hold?.release();
@@ -778,7 +778,7 @@ test("dashboard delayed cash refresh keeps one overview and deadline previews be
     await expect.poll(() => page.evaluate(() => {
       const expiring = document.querySelector('section[aria-labelledby="expiring-deadlines-heading"]');
       const expired = document.querySelector('section[aria-labelledby="expired-deadlines-heading"]');
-      const cash = document.querySelector('section[aria-label="Cash overview"]');
+      const cash = document.querySelector('section[aria-label="Résumé de la caisse"]');
       return Boolean(
         document.querySelector("#dashboard-heading") &&
         document.querySelector("#dashboard-member-search") &&
@@ -792,8 +792,8 @@ test("dashboard delayed cash refresh keeps one overview and deadline previews be
     expect(traffic.count(watchedPaths.overview) - overviewBefore, "refresh opens one overview").toBe(1);
     expect(dashboardDocuments.length - documentsBefore, "refresh replaces one dashboard document").toBe(1);
     hold.release();
-    await expect(page.getByRole("link", { name: "Open the cash ledger" })).toBeVisible();
-    await expect(page.getByRole("searchbox", { name: "Find a member" })).toBeVisible();
+    await expect(page.getByRole("link", { name: "Ouvrir la caisse" })).toBeVisible();
+    await expect(page.getByRole("searchbox", { name: "Rechercher un membre" })).toBeVisible();
     expect(traffic.count(watchedPaths.overview) - overviewBefore, "refresh release opens no second overview").toBe(1);
     expect(dashboardDocuments.length - documentsBefore, "refresh release adds no second document").toBe(1);
   } finally {
@@ -815,8 +815,8 @@ test("dashboard delayed cash logout revocation hides protected content before na
     try {
       await expect(page).toHaveURL(/\/login(?:\?|$)/);
       await expectNoOwnerDashboard(page);
-      await expect(page.getByLabel("Find a member")).toHaveCount(0);
-      await expect(page.getByRole("link", { name: "New member & cash", exact: true })).toHaveCount(0);
+      await expect(page.getByLabel("Rechercher un membre")).toHaveCount(0);
+      await expect(page.getByRole("link", { name: "Nouveau membre et encaissement", exact: true })).toHaveCount(0);
       await expect(page.getByRole("button", { name: "Sign in", exact: true })).toBeVisible();
     } finally {
       await other.close();
@@ -836,11 +836,11 @@ test("dashboard organization switch replaces the previous organization with one 
   }
   await expect(page).toHaveURL(url => url.pathname === "/dashboard" && url.searchParams.get("organization") === multi.organizationId);
   await expect(page.getByRole("heading", { level: 1, name: multi.organizationName! })).toBeVisible();
-  await expect(page.getByRole("searchbox", { name: "Find a member" })).toBeVisible();
+  await expect(page.getByRole("searchbox", { name: "Rechercher un membre" })).toBeVisible();
   await expect(page.locator("html")).not.toHaveAttribute("data-gymtrack-session-stale", "true");
 
-  await page.getByRole("button", { name: "Account menu", exact: true }).click();
-  await page.getByRole("menuitem", { name: /^Switch organization/ }).click();
+  await page.getByRole("button", { name: "Menu du compte", exact: true }).click();
+  await page.getByRole("menuitem", { name: /^Changer d’organisation/ }).click();
   await expect(page).toHaveURL(url => url.pathname === "/select-organization");
   const overviewBeforeSwitch = traffic.count(watchedPaths.overview);
   await page.getByRole("link", { name: multi.secondaryOrganizationName! }).click();
@@ -848,7 +848,7 @@ test("dashboard organization switch replaces the previous organization with one 
   await expect(page.getByRole("heading", { level: 1, name: multi.secondaryOrganizationName! })).toBeVisible();
   await expect(page.getByRole("heading", { level: 1, name: multi.organizationName! })).toHaveCount(0);
   await expect(page.getByText(multi.organizationName!, { exact: true })).toHaveCount(0);
-  await expect(page.getByRole("searchbox", { name: "Find a member" })).toBeVisible();
+  await expect(page.getByRole("searchbox", { name: "Rechercher un membre" })).toBeVisible();
   await expect(page.locator("html")).not.toHaveAttribute("data-gymtrack-session-stale", "true");
   expect(traffic.count(watchedPaths.overview) - overviewBeforeSwitch, "the switched dashboard opens one overview").toBe(1);
 });
@@ -878,34 +878,34 @@ test("dashboard delayed cash multi-organization cashier switch drops held previo
     }
     await expect(page).toHaveURL(url => url.pathname === "/dashboard" && url.searchParams.get("organization") === primary.organizationId);
     await expect(page.getByRole("heading", { level: 1, name: primary.name })).toBeVisible();
-    await expect(page.getByRole("searchbox", { name: "Find a member" })).toBeVisible();
+    await expect(page.getByRole("searchbox", { name: "Rechercher un membre" })).toBeVisible();
     const delayed = await visitDelayedDashboardViaSidebar(page, traffic, multi);
     hold = delayed.hold;
-    const primarySearch = page.getByRole("searchbox", { name: "Find a member" });
+    const primarySearch = page.getByRole("searchbox", { name: "Rechercher un membre" });
     await expect(primarySearch).toBeVisible();
     await primarySearch.focus();
     await expect(primarySearch).toBeFocused();
     await page.keyboard.type("primary-search-probe");
     await expect(primarySearch).toHaveValue("primary-search-probe");
     await expect(primarySearch).toBeFocused();
-    const primaryAction = page.getByRole("link", { name: "New member & cash", exact: true });
+    const primaryAction = page.getByRole("link", { name: "Nouveau membre et encaissement", exact: true });
     await expect(primaryAction).toBeVisible();
     await expect(primaryAction).toBeEnabled();
     await expect(primaryAction).toHaveAttribute("href", `/dashboard/members/register?organization=${primary.organizationId}`);
     expect(traffic.count(watchedPaths.overview) - delayed.overviewBefore, "primary delayed dashboard opens one overview").toBe(1);
 
     const documentsBeforeSwitch = dashboardDocuments.length;
-    await page.getByRole("button", { name: "Account menu", exact: true }).click();
-    await page.getByRole("menuitem", { name: /^Switch organization/ }).click();
+    await page.getByRole("button", { name: "Menu du compte", exact: true }).click();
+    await page.getByRole("menuitem", { name: /^Changer d’organisation/ }).click();
     await expect(page).toHaveURL(url => url.pathname === "/select-organization");
     const overviewBeforeSecondary = traffic.count(watchedPaths.overview);
     await page.getByRole("link", { name: secondary.name }).click();
     await expect(page).toHaveURL(url => url.pathname === "/dashboard" && url.searchParams.get("organization") === secondary.organizationId);
     await expect(page.getByRole("heading", { level: 1, name: secondary.name })).toBeVisible();
-    await expect(page.getByRole("searchbox", { name: "Find a member" })).toBeVisible();
+    await expect(page.getByRole("searchbox", { name: "Rechercher un membre" })).toBeVisible();
     await expectDashboardDeadlinesVisible(page);
-    await expect(page.getByRole("heading", { name: "Cash overview" })).toBeVisible();
-    await expect(page.getByRole("region", { name: "Cash overview" })).not.toHaveAttribute("aria-busy", "true");
+    await expect(page.getByRole("heading", { name: "Résumé de la caisse" })).toBeVisible();
+    await expect(page.getByRole("region", { name: "Résumé de la caisse" })).not.toHaveAttribute("aria-busy", "true");
     await expect(page.getByRole("heading", { level: 1, name: primary.name })).toHaveCount(0);
     await expect(page.getByText(primary.name, { exact: true })).toHaveCount(0);
     await expect(page.getByText(primary.siteName, { exact: true })).toHaveCount(0);
@@ -913,14 +913,14 @@ test("dashboard delayed cash multi-organization cashier switch drops held previo
     expect(dashboardDocuments.length, "organization switch adds no dashboard document").toBe(documentsBeforeSwitch);
     expect(traffic.count(watchedPaths.overview) - overviewBeforeSecondary, "secondary organization opens one overview").toBe(1);
 
-    const secondarySearch = page.getByRole("searchbox", { name: "Find a member" });
+    const secondarySearch = page.getByRole("searchbox", { name: "Rechercher un membre" });
     await expect(secondarySearch).toHaveValue("");
     await secondarySearch.focus();
     await expect(secondarySearch).toBeFocused();
     await page.keyboard.type("secondary-search-probe");
     await expect(secondarySearch).toHaveValue("secondary-search-probe");
     await expect(secondarySearch).toBeFocused();
-    const secondaryAction = page.getByRole("link", { name: "New member & cash", exact: true });
+    const secondaryAction = page.getByRole("link", { name: "Nouveau membre et encaissement", exact: true });
     await expect(secondaryAction).toBeVisible();
     await expect(secondaryAction).toBeEnabled();
     await expect(secondaryAction).toHaveAttribute("href", `/dashboard/members/register?organization=${secondary.organizationId}`);
@@ -976,8 +976,8 @@ test("direct login during an overview outage keeps workspace access closed witho
     await page.getByLabel("Email", { exact: true }).fill(JOURNEY_FIXTURES.owner.email);
     await page.getByLabel("Password", { exact: true }).fill(FIXTURE_PASSWORD);
     await page.getByRole("button", { name: "Sign in", exact: true }).click();
-    await expect(page.getByRole("heading", { name: "Dashboard is temporarily unavailable" })).toBeVisible();
-    await expect(page.getByRole("heading", { name: "Front desk" })).toHaveCount(0);
+    await expect(page.getByRole("heading", { name: "Tableau de bord temporairement indisponible" })).toBeVisible();
+    await expect(page.getByRole("heading", { name: "Accueil" })).toHaveCount(0);
     expect(traffic.count(watchedPaths.overview) - overviewBefore, "the authoritative bootstrap is tried once").toBe(1);
     expect(traffic.count(watchedPaths.context) - contextBefore, "an outage never falls back to a context read").toBe(0);
     expect(traffic.count(watchedPaths.onboarding) - onboardingBefore, "the outage verifies onboarding once").toBe(1);
@@ -1034,11 +1034,11 @@ for (const [role, fixture] of [
       }
       else {
         await expect(page).toHaveURL(url => url.pathname === "/dashboard" && url.searchParams.get("organization") === fixture.organizationId);
-        await expect(page.getByRole("heading", { name: "Front desk" })).toBeVisible();
-        await expect(page.getByRole("region", { name: "Cash overview" })).toHaveCount(0);
+        await expect(page.getByRole("heading", { name: "Accueil" })).toBeVisible();
+        await expect(page.getByRole("region", { name: "Résumé de la caisse" })).toHaveCount(0);
         if (role === "Manager") {
-          await expect(page.getByRole("region", { name: "Expiring soon", exact: true })
-            .getByRole("link", { name: "View all" })).toBeVisible();
+          await expect(page.getByRole("region", { name: "Abonnements bientôt expirés", exact: true })
+            .getByRole("link", { name: "Voir tout" })).toBeVisible();
         }
       }
       expect(traffic.count(watchedPaths.overview) - overviewBefore, "direct login asks the overview once for its entry").toBe(1);
@@ -1071,7 +1071,7 @@ test("Owner dashboard isolates a failed cash widget and the ledger still loads",
   const [workspaceLine] = (await healthy.text()).split("\n");
   expect(JSON.parse(workspaceLine!)).toHaveProperty("workspace");
   await signIn(page, owner);
-  await expect(page.getByRole("link", { name: "Open the cash ledger" })).toBeVisible();
+  await expect(page.getByRole("link", { name: "Ouvrir la caisse" })).toBeVisible();
   const overviewBefore = traffic.count(watchedPaths.overview);
   const ledgerBefore = traffic.count(watchedPaths.ledger);
   const deadlinePage = { items: [], hasMore: false };
@@ -1081,21 +1081,21 @@ test("Owner dashboard isolates a failed cash widget and the ledger still loads",
   });
   try {
     await page.goto("/dashboard");
-    await expect(page.getByRole("region", { name: "Cash overview" }).getByRole("status"))
-      .toContainText("temporarily unavailable");
+    await expect(page.getByRole("region", { name: "Résumé de la caisse" }).getByRole("status"))
+      .toContainText("temporairement indisponible");
     expect(traffic.count(watchedPaths.overview)).toBe(overviewBefore + 1);
-    const overdue = page.getByRole("region", { name: "Overdue payments", exact: true });
-    await expect(overdue.getByText("No overdue payment.", { exact: true })).toBeVisible();
-    await expect(overdue.getByRole("link", { name: "View all overdue payments", exact: true }))
+    const overdue = page.getByRole("region", { name: "Paiements en retard", exact: true });
+    await expect(overdue.getByText("Aucun paiement en retard.", { exact: true })).toBeVisible();
+    await expect(overdue.getByRole("link", { name: "Voir tout : paiements en retard", exact: true }))
       .toHaveAttribute("href", `/dashboard/deadlines?organization=${owner.organizationId}&view=overdue`);
-    for (const title of ["Overdue payments", "Expiring soon", "Expired"]) {
+    for (const title of ["Paiements en retard", "Abonnements bientôt expirés", "Abonnements expirés"]) {
       const sibling = page.getByRole("region", { name: title, exact: true });
-      await expect(sibling.getByRole("link", { name: "View all" })).toBeVisible();
-      await expect(sibling.getByText(/temporarily unavailable/)).toHaveCount(0);
+      await expect(sibling.getByRole("link", { name: "Voir tout" })).toBeVisible();
+      await expect(sibling.getByText(/temporairement indisponible/)).toHaveCount(0);
     }
-    await page.getByLabel("Find a member").fill("nobodymatches");
-    await page.getByRole("button", { name: "Search", exact: true }).click();
-    await expect(page.getByRole("heading", { name: "No matching members" })).toBeVisible();
+    await page.getByLabel("Rechercher un membre").fill("nobodymatches");
+    await page.getByRole("button", { name: "Rechercher", exact: true }).click();
+    await expect(page.getByRole("heading", { name: "Aucun membre ne correspond" })).toBeVisible();
     await page.goto(`/dashboard/payments?organization=${JOURNEY_FIXTURES.owner.organizationId}`);
     await expect(page.getByRole("heading", { name: "Caisse", exact: true })).toBeVisible();
     expect(traffic.count(watchedPaths.ledger)).toBe(ledgerBefore + 1);
@@ -1207,7 +1207,7 @@ async function signInWithLoadedDashboard(page: import("@playwright/test").Page) 
   const owner = JOURNEY_FIXTURES.owner;
   await signIn(page, owner);
   await expect(page).toHaveURL(url => url.pathname === "/dashboard" && url.searchParams.get("organization") === owner.organizationId);
-  await expect(page.getByRole("link", { name: "Open the cash ledger" })).toBeVisible();
+  await expect(page.getByRole("link", { name: "Ouvrir la caisse" })).toBeVisible();
 }
 
 async function installDashboardTimingMarks(page: import("@playwright/test").Page) {
@@ -1256,7 +1256,7 @@ async function installDashboardTimingMarks(page: import("@playwright/test").Page
         marks.searchReadyAt = now();
       }
       if (marks.cashPendingAt === null
-        && visible(document.querySelector('section[aria-label="Cash overview"][aria-busy="true"]'))) {
+        && visible(document.querySelector('section[aria-label="Résumé de la caisse"][aria-busy="true"]'))) {
         marks.cashPendingAt = now();
       }
       if (marks.completeAt === null && visible(upcoming) && visible(expired)
@@ -1304,17 +1304,17 @@ async function visitDelayedDashboardViaSidebar(
   traffic: ApiTraffic,
   fixture: { organizationId?: string; organizationName?: string } = JOURNEY_FIXTURES.owner,
 ) {
-  await page.getByRole("link", { name: "Members", exact: true }).filter({ visible: true }).first().click();
-  await expect(page.getByRole("heading", { name: "Members", exact: true })).toBeVisible();
+  await page.getByRole("link", { name: "Membres", exact: true }).filter({ visible: true }).first().click();
+  await expect(page.getByRole("heading", { name: "Membres", exact: true })).toBeVisible();
   await installDashboardTimingMarks(page);
   const overviewBefore = traffic.count(watchedPaths.overview);
   const hold = holdDashboardCash(traffic);
   try {
-    await followDashboardNavigation(page, "Dashboard");
+    await followDashboardNavigation(page, "Tableau de bord");
     await hold.deadlines;
     await expect(page).toHaveURL(url => url.pathname === "/dashboard" && url.searchParams.get("organization") === fixture.organizationId);
     await expect(page.getByRole("heading", { level: 1, name: fixture.organizationName! })).toBeVisible();
-    await expect(page.getByRole("searchbox", { name: "Find a member" })).toBeVisible();
+    await expect(page.getByRole("searchbox", { name: "Rechercher un membre" })).toBeVisible();
     await expectDashboardDeadlinesVisible(page);
     await expectDelayedCashPending(page);
     return { hold, overviewBefore };
@@ -1326,28 +1326,28 @@ async function visitDelayedDashboardViaSidebar(
 }
 
 async function expectDashboardDeadlinesVisible(page: import("@playwright/test").Page) {
-  for (const title of ["Overdue payments", "Expiring soon", "Expired"]) {
-    await expect(page.getByRole("region", { name: title, exact: true }).getByRole("link", { name: "View all" })).toBeVisible();
+  for (const title of ["Paiements en retard", "Abonnements bientôt expirés", "Abonnements expirés"]) {
+    await expect(page.getByRole("region", { name: title, exact: true }).getByRole("link", { name: "Voir tout" })).toBeVisible();
   }
 }
 
 async function expectDelayedCashPending(page: import("@playwright/test").Page) {
-  const cash = page.getByRole("region", { name: "Cash overview" });
+  const cash = page.getByRole("region", { name: "Résumé de la caisse" });
   await expect(cash).toHaveAttribute("aria-busy", "true");
-  await expect(cash.getByRole("status")).toHaveText("Loading cash overview");
+  await expect(cash.getByRole("status")).toHaveText("Chargement du résumé de la caisse");
   return cash;
 }
 
 async function followDashboardNavigation(page: import("@playwright/test").Page, name: string | RegExp) {
-  const menu = page.getByRole("button", { name: "Open navigation", exact: true });
+  const menu = page.getByRole("button", { name: "Ouvrir le menu", exact: true });
   if (await menu.isVisible()) await menu.click();
   await page.getByRole("link", { name }).filter({ visible: true }).first().click();
 }
 
 async function dashboardGeometry(page: import("@playwright/test").Page) {
   return page.evaluate(() => {
-    const upcomingSelector = 'section[aria-labelledby="expiring-deadlines-heading"], section[aria-label="Expiring soon"]';
-    const expiredSelector = 'section[aria-labelledby="expired-deadlines-heading"], section[aria-label="Expired"]';
+    const upcomingSelector = 'section[aria-labelledby="expiring-deadlines-heading"], section[aria-label="Abonnements bientôt expirés"]';
+    const expiredSelector = 'section[aria-labelledby="expired-deadlines-heading"], section[aria-label="Abonnements expirés"]';
     const rect = (selector: string) => {
       const element = document.querySelector(selector);
       if (!element) throw new Error(`Missing dashboard element: ${selector}`);
@@ -1363,7 +1363,7 @@ async function dashboardGeometry(page: import("@playwright/test").Page) {
     };
     const upcomingElement = document.querySelector(upcomingSelector);
     const expiredElement = document.querySelector(expiredSelector);
-    const cashElement = document.querySelector('section[aria-labelledby="cash-overview-heading"], section[aria-label="Cash overview"]');
+    const cashElement = document.querySelector('section[aria-labelledby="cash-overview-heading"], section[aria-label="Résumé de la caisse"]');
     if (!upcomingElement || !expiredElement || !cashElement) throw new Error("Missing dashboard overview sections");
     const upcomingBox = upcomingElement.getBoundingClientRect();
     const expiredBox = expiredElement.getBoundingClientRect();
@@ -1394,14 +1394,14 @@ async function dashboardGeometry(page: import("@playwright/test").Page) {
         return Boolean(searchElement && (searchElement.compareDocumentPosition(upcomingElement) & Node.DOCUMENT_POSITION_FOLLOWING));
       })(),
       listsBeforeShortcutsAndAccess: (() => {
-        const shortcuts = document.querySelector('nav[aria-label="Quick access"]');
-        const access = [...document.querySelectorAll("details")].find((node) => node.querySelector("summary")?.textContent?.trim() === "Your access") ?? null;
+        const shortcuts = document.querySelector('nav[aria-label="Accès rapide"]');
+        const access = [...document.querySelectorAll("details")].find((node) => node.querySelector("summary")?.textContent?.trim() === "Votre accès") ?? null;
         const follows = (first: Element, second: Element | null) =>
           Boolean(second && (first.compareDocumentPosition(second) & Node.DOCUMENT_POSITION_FOLLOWING));
         return follows(cashElement, shortcuts) && follows(shortcuts ?? cashElement, access);
       })(),
       expiredPending: expiredElement.getAttribute("aria-busy") === "true",
-      overduePending: Boolean(document.querySelector('section[aria-label="Overdue payments"][aria-busy="true"]')),
+      overduePending: Boolean(document.querySelector('section[aria-label="Paiements en retard"][aria-busy="true"]')),
     };
   });
 }
@@ -1584,19 +1584,19 @@ test("an expired access token refreshes across tabs and revoked refresh cannot s
     await test.step("refresh an expired signed token through a protected request", async () => {
       await replaceAccessToken(context, acceptance.auth.tokenFor(owner, -60));
       await second.goto(membersUrl(owner.organizationId));
-      await expect(second.getByRole("heading", { name: "Members", exact: true })).toBeVisible();
+      await expect(second.getByRole("heading", { name: "Membres", exact: true })).toBeVisible();
       await page.goto(membersUrl(owner.organizationId));
-      await expect(page.getByRole("heading", { name: "Members", exact: true })).toBeVisible();
+      await expect(page.getByRole("heading", { name: "Membres", exact: true })).toBeVisible();
     });
     await addMemberControl(page).click();
-    const dialog = page.getByRole("dialog", { name: "Add member" });
+    const dialog = page.getByRole("dialog", { name: "Ajouter un membre" });
     await dialog.getByLabel("Site", { exact: true }).selectOption(JOURNEY_SITES.primary.id);
-    await dialog.getByLabel("First name", { exact: true }).fill(firstName);
-    await dialog.getByLabel("Last name", { exact: true }).fill("Expired");
+    await dialog.getByLabel("Prénom", { exact: true }).fill(firstName);
+    await dialog.getByLabel("Nom", { exact: true }).fill("Expired");
     await test.step("reject expired access after refresh revocation without a member write", async () => {
       acceptance.auth.revokeSessions(owner);
       await replaceAccessToken(context, acceptance.auth.tokenFor(owner, -60));
-      await dialog.getByRole("button", { name: "Create member", exact: true }).click();
+      await dialog.getByRole("button", { name: "Ajouter le membre", exact: true }).click();
       await expect(page).toHaveURL(/\/login(?:\?|$)/);
       await second.reload();
       await expect(second).toHaveURL(/\/login(?:\?|$)/);
@@ -1604,7 +1604,7 @@ test("an expired access token refreshes across tabs and revoked refresh cannot s
     });
     await signIn(second, owner);
     await second.goto(membersUrl(owner.organizationId));
-    await expect(second.getByRole("heading", { name: "Members", exact: true })).toBeVisible();
+    await expect(second.getByRole("heading", { name: "Membres", exact: true })).toBeVisible();
   } finally {
     await second.close();
     acceptance.harness.adminSql(`DELETE FROM app.customers WHERE organization_id = '${owner.organizationId}' AND first_name = '${firstName}'`);
@@ -1643,7 +1643,7 @@ test("logout ends only the current device and its old session cannot be reused",
     await test.step("the second device still refreshes and stays signed in", async () => {
       await replaceAccessToken(otherDevice, acceptance.auth.tokenFor(owner, -60));
       await other.goto(membersUrl(owner.organizationId));
-      await expect(other.getByRole("heading", { name: "Members", exact: true })).toBeVisible();
+      await expect(other.getByRole("heading", { name: "Membres", exact: true })).toBeVisible();
     });
     expect(revocations, "one logout sends one revocation").toHaveLength(1);
   } finally {
@@ -1658,10 +1658,10 @@ test("a pending member submission disables repeated input and stores exactly one
   await signIn(page, owner);
   await page.goto(membersUrl(owner.organizationId));
   await addMemberControl(page).click();
-  const dialog = page.getByRole("dialog", { name: "Add member" });
+  const dialog = page.getByRole("dialog", { name: "Ajouter un membre" });
   await dialog.getByLabel("Site", { exact: true }).selectOption(JOURNEY_SITES.primary.id);
-  await dialog.getByLabel("First name", { exact: true }).fill(firstName);
-  await dialog.getByLabel("Last name", { exact: true }).fill("Pending");
+  await dialog.getByLabel("Prénom", { exact: true }).fill(firstName);
+  await dialog.getByLabel("Nom", { exact: true }).fill("Pending");
   let release!: () => void;
   const held = new Promise<void>(resolve => { release = resolve; });
   let actions = 0;
@@ -1675,10 +1675,10 @@ test("a pending member submission disables repeated input and stores exactly one
   });
   try {
     await test.step("hold the real action in transit and inspect the pending state", async () => {
-      await dialog.getByRole("button", { name: "Create member", exact: true }).click();
+      await dialog.getByRole("button", { name: "Ajouter le membre", exact: true }).click();
       await expect.poll(() => actions).toBe(1);
-      await expect(dialog.getByRole("button", { name: "Saving…", exact: true })).toBeDisabled();
-      await expect(dialog.getByLabel("First name", { exact: true })).toBeDisabled();
+      await expect(dialog.getByRole("button", { name: "Enregistrement…", exact: true })).toBeDisabled();
+      await expect(dialog.getByLabel("Prénom", { exact: true })).toBeDisabled();
       await page.keyboard.press("Enter");
       expect(acceptance.harness.queryRows(`SELECT id FROM app.customers WHERE organization_id = '${owner.organizationId}' AND first_name = '${firstName}'`), "the held action has not written yet").toHaveLength(0);
     });
@@ -1704,18 +1704,18 @@ test("Owner logout invalidates a second tab on its next protected request", asyn
   const second = await context.newPage();
   try {
     await second.goto(membersUrl(owner.organizationId));
-    await expect(second.getByRole("heading", { name: "Members", exact: true })).toBeVisible();
+    await expect(second.getByRole("heading", { name: "Membres", exact: true })).toBeVisible();
     await signOut(page);
     await expect(page).toHaveURL(/\/$/);
     await test.step("the second tab cannot regain protected data after logout", async () => {
       await second.reload();
       await expect(second).toHaveURL(/\/login(?:\?|$)/);
-      await expect(second.getByRole("heading", { name: "Members", exact: true })).toHaveCount(0);
+      await expect(second.getByRole("heading", { name: "Membres", exact: true })).toHaveCount(0);
       await expect(second.getByRole("button", { name: "Sign in", exact: true })).toBeVisible();
     });
     await signIn(second, owner);
     await second.goto(membersUrl(owner.organizationId));
-    await expect(second.getByRole("heading", { name: "Members", exact: true })).toBeVisible();
+    await expect(second.getByRole("heading", { name: "Membres", exact: true })).toBeVisible();
   } finally {
     await second.close();
   }
@@ -1727,7 +1727,7 @@ test("Owner logout, protected history and re-entry keep organization scope", asy
   await test.step("open the Owner member list", async () => {
     await signIn(page, owner);
     await page.goto(membersUrl(organizationId));
-    await expect(page.getByRole("heading", { name: "Members", exact: true }), "the signed-in Owner sees the scoped member list").toBeVisible();
+    await expect(page.getByRole("heading", { name: "Membres", exact: true }), "the signed-in Owner sees the scoped member list").toBeVisible();
   });
   await test.step("log out and use Back against a protected page", async () => {
     await signOut(page);
@@ -1741,7 +1741,7 @@ test("Owner logout, protected history and re-entry keep organization scope", asy
   await test.step("sign in again and confirm the original organization", async () => {
     await signIn(page, owner);
     await page.goto(membersUrl(organizationId));
-    await expect(page.getByRole("heading", { name: "Members", exact: true }), "re-entry restores an authorized positive page").toBeVisible();
+    await expect(page.getByRole("heading", { name: "Membres", exact: true }), "re-entry restores an authorized positive page").toBeVisible();
     await expect(page, "re-entry preserves the original organization").toHaveURL(membersUrl(organizationId));
   });
 });
@@ -1752,7 +1752,7 @@ test("Owner add-member dialog supports keyboard dismissal and return focus", asy
   await signIn(page, owner);
   await page.goto(membersUrl(owner.organizationId));
   const trigger = addMemberControl(page);
-  const dialog = page.getByRole("dialog", { name: "Add member" });
+  const dialog = page.getByRole("dialog", { name: "Ajouter un membre" });
   await test.step("open and traverse the narrow dialog using the keyboard", async () => {
     await trigger.focus();
     await page.keyboard.press("Enter");
@@ -1760,13 +1760,13 @@ test("Owner add-member dialog supports keyboard dismissal and return focus", asy
     await expect(dialog, "the dialog fits within the narrow viewport").toBeInViewport({ ratio: 1 });
     await expect(dialog.getByLabel("Site", { exact: true }), "initial focus reaches the first form field").toBeFocused();
     await page.keyboard.press("Tab");
-    await expect(dialog.getByLabel("First name", { exact: true }), "Tab advances to first name").toBeFocused();
+    await expect(dialog.getByLabel("Prénom", { exact: true }), "Tab advances to first name").toBeFocused();
     await page.keyboard.press("Tab");
-    await expect(dialog.getByLabel("Last name", { exact: true }), "Tab remains inside the form").toBeFocused();
-    const cancel = dialog.getByRole("button", { name: "Cancel", exact: true });
+    await expect(dialog.getByLabel("Nom", { exact: true }), "Tab remains inside the form").toBeFocused();
+    const cancel = dialog.getByRole("button", { name: "Annuler", exact: true });
     await cancel.focus();
     await page.keyboard.press("Tab");
-    await expect(dialog.getByRole("button", { name: "Close add member dialog", exact: true }), "Tab wraps from the final control inside the modal").toBeFocused();
+    await expect(dialog.getByRole("button", { name: "Fermer la fenêtre d’ajout de membre", exact: true }), "Tab wraps from the final control inside the modal").toBeFocused();
     await page.keyboard.press("Shift+Tab");
     await expect(cancel, "reverse traversal stays trapped inside the modal").toBeFocused();
     await expect.poll(() => page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth), {
@@ -1783,7 +1783,7 @@ test("Owner add-member dialog supports keyboard dismissal and return focus", asy
 
 async function expectNoOwnerDashboard(page: import("@playwright/test").Page) {
   await expect(page.getByText(JOURNEY_FIXTURES.owner.email, { exact: true })).toBeHidden();
-  await expect(page.getByRole("heading", { name: "Cash overview" })).toBeHidden();
+  await expect(page.getByRole("heading", { name: "Résumé de la caisse" })).toBeHidden();
   await expect(page.getByText("Journey Reader", { exact: true })).toBeHidden();
 }
 
@@ -1798,7 +1798,7 @@ test("WP04 owner logout hides the other tab before navigation", async ({ page, c
   const owner = JOURNEY_FIXTURES.owner;
   await signIn(page, owner);
   await page.goto(`/dashboard?organization=${owner.organizationId}`);
-  await expect(page.getByRole("heading", { name: "Cash overview" })).toBeVisible();
+  await expect(page.getByRole("heading", { name: "Résumé de la caisse" })).toBeVisible();
   await openAccountMenuAs(page, owner.email);
   const other = await logoutInOtherTab(context);
   await expect(page).toHaveURL(/\/login(?:\?|$)/);
@@ -1860,7 +1860,7 @@ test("WP04 a delayed previous-identity response cannot restore owner content", a
   const owner = JOURNEY_FIXTURES.owner;
   await signIn(page, owner);
   await page.goto(`/dashboard?organization=${owner.organizationId}`);
-  await expect(page.getByRole("heading", { name: "Cash overview" })).toBeVisible();
+  await expect(page.getByRole("heading", { name: "Résumé de la caisse" })).toBeVisible();
   let release!: () => void;
   const hold = new Promise<void>(resolve => { release = resolve; });
   let captured = false;
@@ -1871,7 +1871,7 @@ test("WP04 a delayed previous-identity response cannot restore owner content", a
     await hold;
     await route.fulfill({ response });
   });
-  await page.getByRole("link", { name: "Members", exact: true }).filter({ visible: true }).first().click();
+  await page.getByRole("link", { name: "Membres", exact: true }).filter({ visible: true }).first().click();
   await expect.poll(() => captured).toBe(true);
   const other = await logoutInOtherTab(context);
   await expect(page.locator("html")).toHaveAttribute("data-gymtrack-session-stale", "true");
@@ -1880,7 +1880,7 @@ test("WP04 a delayed previous-identity response cannot restore owner content", a
   await signIn(other, JOURNEY_FIXTURES.manager);
   release();
   await expect(page.getByText(owner.email, { exact: true }).filter({ visible: true })).toHaveCount(0);
-  await expect(page.getByRole("heading", { name: "Cash overview" })).toBeHidden();
+  await expect(page.getByRole("heading", { name: "Résumé de la caisse" })).toBeHidden();
   await expect(page.getByText("Journey Reader", { exact: true })).toBeHidden();
   await page.goto(`/dashboard?organization=${JOURNEY_FIXTURES.manager.organizationId}`);
   await expectSignedInAs(page, JOURNEY_FIXTURES.manager.email, owner.email);
@@ -1909,7 +1909,7 @@ test("WP04 a frozen tab drops owner content when it resumes", async ({ page, con
   const owner = JOURNEY_FIXTURES.owner;
   await signIn(page, owner);
   await page.goto(`/dashboard?organization=${owner.organizationId}`);
-  await expect(page.getByRole("heading", { name: "Cash overview" })).toBeVisible();
+  await expect(page.getByRole("heading", { name: "Résumé de la caisse" })).toBeVisible();
   await openAccountMenuAs(page, owner.email);
   const cdp = await context.newCDPSession(page);
   await cdp.send("Page.setWebLifecycleState", { state: "frozen" });
@@ -1921,7 +1921,7 @@ test("WP04 a frozen tab drops owner content when it resumes", async ({ page, con
     window.dispatchEvent(new Event("focus"));
     document.dispatchEvent(new Event("visibilitychange"));
   });
-  await expect(page.getByRole("heading", { name: "Cash overview" })).toBeHidden();
+  await expect(page.getByRole("heading", { name: "Résumé de la caisse" })).toBeHidden();
   await expect(page.getByText(owner.email, { exact: true }).filter({ visible: true })).toHaveCount(0);
   await page.goto(`/dashboard?organization=${owner.organizationId}`);
   await expectSignedInAs(page, JOURNEY_FIXTURES.manager.email, owner.email);
@@ -1953,7 +1953,7 @@ test("WP04 storage fallback works when BroadcastChannel is unavailable", async (
   const tab = await context.newPage();
   await signIn(tab, owner);
   await tab.goto(`/dashboard?organization=${owner.organizationId}`);
-  await expect(tab.getByRole("heading", { name: "Cash overview" })).toBeVisible();
+  await expect(tab.getByRole("heading", { name: "Résumé de la caisse" })).toBeVisible();
   const other = await logoutInOtherTab(context);
   await expect(tab).toHaveURL(/\/login(?:\?|$)/);
   await expect(tab.getByText(owner.email, { exact: true })).toBeHidden();
@@ -2013,10 +2013,10 @@ test("WP04 an open dialog closes when another tab logs out", async ({ page, cont
   await signIn(page, owner);
   await page.goto(membersUrl(owner.organizationId));
   await addMemberControl(page).click();
-  await expect(page.getByRole("dialog", { name: "Add member" })).toBeVisible();
+  await expect(page.getByRole("dialog", { name: "Ajouter un membre" })).toBeVisible();
   const other = await logoutInOtherTab(context);
   await expect(page).toHaveURL(/\/login(?:\?|$)/);
-  await expect(page.getByRole("dialog", { name: "Add member" })).toHaveCount(0);
+  await expect(page.getByRole("dialog", { name: "Ajouter un membre" })).toHaveCount(0);
   await expect(page.getByText("Journey Reader", { exact: true })).toHaveCount(0);
   await other.close();
 });
@@ -2025,13 +2025,13 @@ test("WP04 ordinary dashboard navigation does not refresh from session signals",
   const owner = JOURNEY_FIXTURES.owner;
   await signIn(page, owner);
   await page.goto(`/dashboard?organization=${owner.organizationId}`);
-  await expect(page.getByRole("heading", { name: "Cash overview" })).toBeVisible();
+  await expect(page.getByRole("heading", { name: "Résumé de la caisse" })).toBeVisible();
   let documents = 0;
   page.on("request", request => {
     if (request.isNavigationRequest() && request.frame() === page.mainFrame()) documents += 1;
   });
-  await page.getByRole("link", { name: "Members", exact: true }).filter({ visible: true }).first().click();
-  await expect(page.getByRole("heading", { name: "Members", exact: true })).toBeVisible();
+  await page.getByRole("link", { name: "Membres", exact: true }).filter({ visible: true }).first().click();
+  await expect(page.getByRole("heading", { name: "Membres", exact: true })).toBeVisible();
   expect(documents).toBe(0);
   await expect(page.getByText("Session modifiée. Vérification de la session…")).toHaveCount(0);
 });
@@ -2040,7 +2040,7 @@ test("WP04 an offline tab restored later does not show the previous owner", asyn
   const owner = JOURNEY_FIXTURES.owner;
   await signIn(page, owner);
   await page.goto(`/dashboard?organization=${owner.organizationId}`);
-  await expect(page.getByRole("heading", { name: "Cash overview" })).toBeVisible();
+  await expect(page.getByRole("heading", { name: "Résumé de la caisse" })).toBeVisible();
   await openAccountMenuAs(page, owner.email);
   const cdp = await context.newCDPSession(page);
   await cdp.send("Network.enable");
@@ -2053,7 +2053,7 @@ test("WP04 an offline tab restored later does not show the previous owner", asyn
   const other = await logoutInOtherTab(context);
   await signIn(other, JOURNEY_FIXTURES.manager);
   await expect(page.getByText(owner.email, { exact: true }).filter({ visible: true })).toHaveCount(0);
-  await expect(page.getByRole("heading", { name: "Cash overview" })).toBeHidden();
+  await expect(page.getByRole("heading", { name: "Résumé de la caisse" })).toBeHidden();
   await cdp.send("Network.emulateNetworkConditions", {
     offline: false,
     latency: 0,
@@ -2140,8 +2140,8 @@ test("WP04 a long tab return rechecks access and reloads with current page permi
       releaseRequest();
     }
     await response;
-    await expect(page.getByText("Your role does not include access to Members.", { exact: true })).toBeVisible();
-    await expect(page.getByRole("heading", { name: "Members", exact: true })).toHaveCount(0);
+    await expect(page.getByText("Votre rôle ne donne pas accès à la page Membres.", { exact: true })).toBeVisible();
+    await expect(page.getByRole("heading", { name: "Membres", exact: true })).toHaveCount(0);
     await expect(member).toHaveCount(0);
   } finally {
     acceptance.harness.adminSql(`INSERT INTO app.staff_role_permissions(staff_role_id, permission_key)

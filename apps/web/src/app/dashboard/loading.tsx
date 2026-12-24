@@ -4,7 +4,7 @@ import { Skeleton } from "@/components/ui/skeleton";
 
 export default function DashboardLoading() {
   return (
-    <WorkspaceLoading label="Loading dashboard">
+    <WorkspaceLoading label="Chargement du tableau de bord">
       <section className="flex flex-col gap-3">
         <div className="flex flex-wrap items-center gap-x-3.5 gap-y-2">
           <Skeleton className="h-9 w-72 max-w-full sm:h-10" />
@@ -28,10 +28,10 @@ export default function DashboardLoading() {
         </div>
       </div>
       {dashboardWidgetLayout(
-        <WidgetSkeleton title="Expiring soon" />,
-        <WidgetSkeleton title="Expired" />,
+        <WidgetSkeleton title="Abonnements bientôt expirés" />,
+        <WidgetSkeleton title="Abonnements expirés" />,
         <CashWidgetSkeleton />,
-        <WidgetSkeleton title="Overdue payments" />,
+        <WidgetSkeleton title="Paiements en retard" />,
       )}
       <div className="grid grid-cols-2 gap-2 sm:grid-cols-3 lg:hidden">
         {Array.from({ length: 5 }, (_, index) => (

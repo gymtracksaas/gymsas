@@ -49,7 +49,7 @@ export function SidebarPanel({
   onNavigate?: () => void;
   onToggleCollapse?: () => void;
 }) {
-  const workspaceLabel = roleLabel ? `${roleLabel} workspace` : "Staff workspace";
+  const workspaceLabel = roleLabel ? `Espace ${roleLabel}` : "Espace de l’équipe";
 
   return (
     <TooltipProvider delayDuration={0} disableHoverableContent skipDelayDuration={0}>
@@ -57,10 +57,10 @@ export function SidebarPanel({
       <div className={cn("flex items-center", collapsed ? "justify-center" : "gap-1")}>
         {collapsed ? null : <div className="mr-auto"><DashboardBrand /></div>}
         {onToggleCollapse ? (
-          <CollapsedName enabled={collapsed} label="Expand sidebar">
+          <CollapsedName enabled={collapsed} label="Déplier le menu">
           <Button
             aria-expanded={!collapsed}
-            aria-label={collapsed ? "Expand sidebar" : "Collapse sidebar"}
+            aria-label={collapsed ? "Déplier le menu" : "Replier le menu"}
             className={cn("size-9 focus-visible:ring-ring", FOCUS_RING)}
             onClick={onToggleCollapse}
             size="icon-operational"
@@ -77,7 +77,7 @@ export function SidebarPanel({
         ) : null}
         {onClose ? (
           <Button
-            aria-label="Close navigation"
+            aria-label="Fermer le menu"
             className={cn("focus-visible:ring-ring", FOCUS_RING)}
             onClick={onClose}
             size="icon-operational"

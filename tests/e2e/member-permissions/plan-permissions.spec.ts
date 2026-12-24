@@ -29,13 +29,13 @@ for (const activated of [true, false]) {
       await signIn(page, MEMBER_FIXTURES.readOnly);
       await page.goto(list);
       if (activated) {
-        await expect(page.getByRole('link', { name: 'View plan' })).toBeVisible();
+        await expect(page.getByRole('link', { name: 'Voir la formule' })).toBeVisible();
         await page.goto(detail);
         await expect(page.getByRole('heading', { name: 'Integration monthly' })).toBeVisible();
       } else {
-        await expect(page.getByText('Your role does not include permission to view membership plans.')).toBeVisible();
+        await expect(page.getByText('Votre rôle ne permet pas de voir les formules.')).toBeVisible();
         await page.goto(detail);
-        await expect(page.getByText('Your role does not include permission to view membership plans.')).toBeVisible();
+        await expect(page.getByText('Votre rôle ne permet pas de voir les formules.')).toBeVisible();
         const response = await page.request.get(`${LOCAL_API_URL}/membership-plans`, {
           headers: { 'x-organization-id': organization, authorization: `Bearer ${acceptance.auth.tokenFor(MEMBER_FIXTURES.readOnly)}` },
         });
@@ -47,13 +47,13 @@ for (const activated of [true, false]) {
       test('missing read grant denies direct navigation', async ({ page }) => {
         await signIn(page, MEMBER_FIXTURES.createAndRead);
         await page.goto(detail);
-        await expect(page.getByText('Your role does not include permission to view membership plans.')).toBeVisible();
+        await expect(page.getByText('Votre rôle ne permet pas de voir les formules.')).toBeVisible();
       });
 
       test('zero-site staff can read organization-wide plans', async ({ page }) => {
         await signIn(page, MEMBER_FIXTURES.zeroSites);
         await page.goto(list);
-        await expect(page.getByRole('link', { name: 'View plan' })).toBeVisible();
+        await expect(page.getByRole('link', { name: 'Voir la formule' })).toBeVisible();
         await page.goto(detail);
         await expect(page.getByRole('heading', { name: 'Integration monthly' })).toBeVisible();
       });
@@ -61,9 +61,9 @@ for (const activated of [true, false]) {
       test('read grant never exposes or authorizes Owner writes', async ({ page }) => {
         await signIn(page, MEMBER_FIXTURES.readOnly);
         await page.goto(list);
-        await expect(page.getByRole('link', { name: 'Add plan' })).toHaveCount(0);
+        await expect(page.getByRole('link', { name: 'Ajouter une formule' })).toHaveCount(0);
         await page.goto(`${LOCAL_WEB_URL}/dashboard/plans/${planId}/edit?organization=${organization}`);
-        await expect(page.getByText('Only an Owner can manage membership plans.')).toBeVisible();
+        await expect(page.getByText('Seul un propriétaire peut gérer les formules.')).toBeVisible();
         const headers = { 'x-organization-id': organization, authorization: `Bearer ${acceptance.auth.tokenFor(MEMBER_FIXTURES.readOnly)}` };
         const create = await page.request.post(`${LOCAL_API_URL}/membership-plans`, { headers, data: { name: 'Forbidden', durationMonths: 1, price: '1.00', currency: 'MAD' } });
         expect(create.status()).toBe(403);
@@ -77,8 +77,8 @@ for (const activated of [true, false]) {
         await expect(page.getByRole('heading', { name: 'Integration monthly' })).toBeVisible();
         await acceptance.harness.stopApi();
         await page.goto(list);
-        await expect(page.getByText(/temporarily unavailable|could not load|cannot reach|unable to load/i).first()).toBeVisible();
-        await expect(page.getByText('Your role does not include permission to view membership plans.')).toHaveCount(0);
+        await expect(page.getByText(/temporairement indisponible|ne répond pas/i).first()).toBeVisible();
+        await expect(page.getByText('Votre rôle ne permet pas de voir les formules.')).toHaveCount(0);
       });
     }
   });

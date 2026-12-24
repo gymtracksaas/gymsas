@@ -144,15 +144,15 @@ test("each staff screen stays inside its request budget", async ({ page, accepta
   await expect.poll(() => completions.some(({ path }) => pathOnly(path) === "/dashboard-overview"), { timeout: 30_000 }).toBe(true);
 
   const screens: { path: string; heading: string | RegExp; budget: string[]; bell?: 0 }[] = [
-    { path: "/dashboard/members", heading: "Members", budget: ["GET /members"] },
+    { path: "/dashboard/members", heading: "Membres", budget: ["GET /members"] },
     { path: `/dashboard/members/${memberId}`, heading: `Budget${stamp} Member`, budget: ["GET /members/:id", "GET /memberships"] },
-    { path: `/dashboard/members/${memberId}/edit`, heading: "Edit member", budget: ["GET /members/:id"] },
-    { path: "/dashboard/members/register", heading: "Register a member & collect cash", budget: ["GET /membership-plans"] },
-    { path: "/dashboard/plans", heading: "Membership plans", budget: ["GET /membership-plans"], bell: 0 },
+    { path: `/dashboard/members/${memberId}/edit`, heading: "Modifier le membre", budget: ["GET /members/:id"] },
+    { path: "/dashboard/members/register", heading: "Nouveau membre et encaissement", budget: ["GET /membership-plans"] },
+    { path: "/dashboard/plans", heading: "Formules", budget: ["GET /membership-plans"], bell: 0 },
     { path: `/dashboard/plans/${planId}`, heading: `Budget ${stamp}`, budget: ["GET /membership-plans/:id"] },
-    { path: `/dashboard/plans/${planId}/edit`, heading: "Edit membership plan", budget: ["GET /membership-plans/:id"] },
-    { path: "/dashboard/memberships", heading: "Memberships", budget: ["GET /memberships"], bell: 0 },
-    { path: `/dashboard/memberships/${membershipId}`, heading: "Membership details", budget: ["GET /memberships/:id", "GET /membership-periods"] },
+    { path: `/dashboard/plans/${planId}/edit`, heading: "Modifier la formule", budget: ["GET /membership-plans/:id"] },
+    { path: "/dashboard/memberships", heading: "Abonnements", budget: ["GET /memberships"], bell: 0 },
+    { path: `/dashboard/memberships/${membershipId}`, heading: "Détails de l’abonnement", budget: ["GET /memberships/:id", "GET /membership-periods"] },
     { path: "/dashboard/payments", heading: "Caisse", budget: ["GET /payments/ledger-stream"], bell: 0 },
     { path: `/dashboard/payments?recordedByAuthUserId=${owner.userId}`, heading: "Caisse", budget: ["GET /payments/ledger-stream"], bell: 0 },
     { path: `/dashboard/payments?recordedByAuthUserId=${owner.userId}&receivedFrom=2099-01-01`, heading: "Caisse", budget: ["GET /payments/ledger-stream"], bell: 0 },
@@ -205,7 +205,7 @@ test("each staff screen stays inside its request budget", async ({ page, accepta
 });
 
 async function followNavigation(page: Page, name: string): Promise<void> {
-  const menu = page.getByRole("button", { name: "Open navigation", exact: true });
+  const menu = page.getByRole("button", { name: "Ouvrir le menu", exact: true });
   if (await menu.isVisible()) await menu.click();
   await page.getByRole("link", { name, exact: true }).filter({ visible: true }).first().click();
 }
@@ -224,9 +224,9 @@ function hold(holds: Hold[], path: string): () => void {
 test("held list reads show neutral loading feedback before protected content", async ({ page, holds }, testInfo) => {
   const screens = [
     { path: "/dashboard/payments", read: "/payments/ledger-stream", heading: "Caisse", link: "Caisse" },
-    { path: "/dashboard/members", read: "/members", heading: "Members", link: "Members" },
+    { path: "/dashboard/members", read: "/members", heading: "Membres", link: "Membres" },
     { path: "/dashboard/deadlines", read: "/membership-deadlines", heading: "Échéances", link: "Échéances" },
-    { path: "/dashboard/roles", read: "/staff-roles", heading: "Roles", link: "Roles" },
+    { path: "/dashboard/roles", read: "/staff-roles", heading: "Roles", link: "Rôles" },
   ];
   const feedback: { screen: string; navigation: string; feedbackMs: number; contentMs: number }[] = [];
   await signIn(page, owner);
@@ -356,10 +356,10 @@ test("six member filter and paging actions take six business reads and no contex
     `);
   }
   await signIn(page, owner);
-  await open(page, "/dashboard/members", "Members");
+  await open(page, "/dashboard/members", "Membres");
 
-  const search = page.getByLabel("Search members", { exact: true });
-  const status = page.getByLabel("Status", { exact: true });
+  const search = page.getByLabel("Rechercher des membres", { exact: true });
+  const status = page.getByLabel("Statut", { exact: true });
   const calls = await record(completions, async () => {
     for (const [action, query] of [
       [() => search.fill("Filter1"), "q=Filter1"],
@@ -373,7 +373,7 @@ test("six member filter and paging actions take six business reads and no contex
       else await expect(page).not.toHaveURL(/q=/);
       await settled(completions);
     }
-    await page.getByRole("link", { name: /next/i }).first().click();
+    await page.getByRole("link", { name: "Page suivante", exact: true }).click();
     await expect(page).toHaveURL(/offset=25/);
   });
 
@@ -383,13 +383,13 @@ test("six member filter and paging actions take six business reads and no contex
 
 test("an unavailable member read shows its outage with no secondary context read", async ({ page, completions, faults }) => {
   await signIn(page, owner);
-  await open(page, "/dashboard/members", "Members");
-  const search = page.getByLabel("Search members", { exact: true });
+  await open(page, "/dashboard/members", "Membres");
+  const search = page.getByLabel("Rechercher des membres", { exact: true });
   try {
     const calls = await record(completions, async () => {
       faults.push({ path: "/members", status: 503 });
       await search.fill("Outage");
-      await expect(page.getByRole("heading", { level: 1, name: "Members are unavailable" })).toBeVisible();
+      await expect(page.getByRole("heading", { level: 1, name: "Membres indisponibles" })).toBeVisible();
     });
     expect(calls.filter(({ path }) => path.startsWith(CONTEXT)), "an outage never triggers a context read").toHaveLength(0);
     expect(calls.filter(({ method, path }) => method === "GET" && pathOnly(path) === "/members").map(({ status }) => status)).toEqual([503]);
@@ -401,11 +401,11 @@ test("an unavailable member read shows its outage with no secondary context read
 test("a member edit is one scoped PATCH with no pre-write read", async ({ page, acceptance, completions }) => {
   const { memberId } = seed(acceptance);
   await signIn(page, owner);
-  await open(page, `/dashboard/members/${memberId}/edit`, "Edit member");
-  await page.getByLabel("Last name", { exact: true }).fill("Edited");
+  await open(page, `/dashboard/members/${memberId}/edit`, "Modifier le membre");
+  await page.getByLabel("Nom", { exact: true }).fill("Edited");
 
   const calls = await record(completions, async () => {
-    await page.getByRole("button", { name: "Save member", exact: true }).click();
+    await page.getByRole("button", { name: "Enregistrer le membre", exact: true }).click();
     await expect(page).toHaveURL((url) => url.pathname === `/dashboard/members/${memberId}`);
     await expect(page.getByRole("heading", { level: 1, name: /Edited/ })).toBeVisible();
   });
@@ -420,32 +420,32 @@ test("each staff save is authorized by its own write without a context read", as
   await signIn(page, owner);
   const saves = [
     {
-      path: "/dashboard/members/new", heading: "Add a member", submit: "Create member", expected: ["POST /members"],
+      path: "/dashboard/members/new", heading: "Ajouter un membre", submit: "Ajouter le membre", expected: ["POST /members"],
       saved: `Saved${stamp} Member`,
       fill: async () => {
         await page.getByLabel("Site", { exact: true }).selectOption(site.id);
-        await page.getByLabel("First name", { exact: true }).fill(`Saved${stamp}`);
-        await page.getByLabel("Last name", { exact: true }).fill("Member");
+        await page.getByLabel("Prénom", { exact: true }).fill(`Saved${stamp}`);
+        await page.getByLabel("Nom", { exact: true }).fill("Member");
       },
     },
     {
-      path: "/dashboard/plans/new", heading: "Add plan", submit: "Create plan", expected: ["POST /membership-plans"],
-      saved: "Membership plans", statusText: `Plan created: Saved ${stamp}`,
+      path: "/dashboard/plans/new", heading: "Ajouter une formule", submit: "Ajouter la formule", expected: ["POST /membership-plans"],
+      saved: "Formules", statusText: `Formule créée : Saved ${stamp}`,
       fill: async () => {
-        await page.getByLabel("Plan name", { exact: true }).fill(`Saved ${stamp}`);
-        await page.getByLabel("Duration (months)", { exact: true }).fill("1");
-        await page.getByLabel("Price", { exact: true }).fill("100");
+        await page.getByLabel("Nom de la formule", { exact: true }).fill(`Saved ${stamp}`);
+        await page.getByLabel("Durée (mois)", { exact: true }).fill("1");
+        await page.getByLabel("Prix", { exact: true }).fill("100");
       },
     },
     {
-      path: `/dashboard/plans/${planId}/edit`, heading: "Edit membership plan", submit: "Save plan", expected: ["PATCH /membership-plans/:id"],
+      path: `/dashboard/plans/${planId}/edit`, heading: "Modifier la formule", submit: "Enregistrer la formule", expected: ["PATCH /membership-plans/:id"],
       saved: `Edited ${stamp}`,
-      fill: () => page.getByLabel("Plan name", { exact: true }).fill(`Edited ${stamp}`),
+      fill: () => page.getByLabel("Nom de la formule", { exact: true }).fill(`Edited ${stamp}`),
     },
     {
-      path: `/dashboard/memberships/${membershipId}/edit`, heading: "Edit membership", submit: "Save membership",
-      expected: ["GET /memberships/:id", "PATCH /memberships/:id"], saved: "Membership details",
-      fill: () => page.getByLabel("Recorded status", { exact: true }).selectOption("suspended"),
+      path: `/dashboard/memberships/${membershipId}/edit`, heading: "Modifier l’abonnement", submit: "Enregistrer l’abonnement",
+      expected: ["GET /memberships/:id", "PATCH /memberships/:id"], saved: "Détails de l’abonnement",
+      fill: () => page.getByLabel("Statut enregistré", { exact: true }).selectOption("suspended"),
     },
   ];
   for (const { path, heading, submit, expected, saved, statusText, fill } of saves) {
@@ -538,7 +538,7 @@ test("the bare dashboard address opens one gym with one call and sends everyone 
       },
     },
     {
-      who: "API outage", fixture: owner, destination: "/dashboard", heading: "Dashboard is temporarily unavailable", calls: [overview],
+      who: "API outage", fixture: owner, destination: "/dashboard", heading: "Tableau de bord temporairement indisponible", calls: [overview],
       before: async () => {
         for (const path of ["/dashboard-overview", CONTEXT, CONTEXT, CONTEXT]) faults.push({ path, status: 503 });
       },
@@ -747,11 +747,11 @@ budgetTest("sidebar dashboard entry, two registrations and logout stay inside th
     VALUES ('${planId}', '${owner.organizationId}', 'Budget ${stamp}', 1, 100, 'MAD', true);
   `);
   await signIn(page, owner);
-  await open(page, "/dashboard/members", "Members");
+  await open(page, "/dashboard/members", "Membres");
   await recorder.settle();
 
   const sidebar = recorder.mark();
-  await followNavigation(page, "Dashboard");
+  await followNavigation(page, "Tableau de bord");
   await expect(page.getByRole("heading", { level: 1, name: owner.organizationName! })).toBeVisible();
   await expect(page.locator(WIDGETS)).toHaveCount(3);
   const clickToWidgets = recorder.elapsed(sidebar);
@@ -759,19 +759,19 @@ budgetTest("sidebar dashboard entry, two registrations and logout stay inside th
   report.record("entry.sidebar", sidebar, { "url.organizationMissing": organizationMissing(page), "ms.clickToWidgets": clickToWidgets });
 
   const registration = recorder.mark();
-  await open(page, "/dashboard/members/register", "Register a member & collect cash");
+  await open(page, "/dashboard/members/register", "Nouveau membre et encaissement");
   for (const lastName of ["First", "Second"]) {
-    if (lastName === "Second") await page.getByRole("button", { name: "Register another member" }).click();
+    if (lastName === "Second") await page.getByRole("button", { name: "Inscrire un autre membre" }).click();
     await page.getByLabel("Site", { exact: true }).selectOption(site.id);
-    await page.getByLabel("Plan", { exact: true }).selectOption(planId);
-    await page.getByLabel("First name", { exact: true }).fill(`Budget${stamp}`);
-    await page.getByLabel("Last name", { exact: true }).fill(lastName);
-    await page.getByRole("button", { name: "Confirm Cash Received" }).click();
-    await expect(page.getByRole("link", { name: "Open the member record" }), `${lastName} registration is confirmed`).toBeVisible();
+    await page.getByLabel("Formule", { exact: true }).selectOption(planId);
+    await page.getByLabel("Prénom", { exact: true }).fill(`Budget${stamp}`);
+    await page.getByLabel("Nom", { exact: true }).fill(lastName);
+    await page.getByRole("button", { name: "Confirmer l’encaissement" }).click();
+    await expect(page.getByRole("link", { name: "Voir le membre" }), `${lastName} registration is confirmed`).toBeVisible();
     await recorder.settle();
   }
-  await page.getByRole("button", { name: "Close" }).click();
-  await expect(page.getByRole("button", { name: "View receipt" })).toBeVisible();
+  await page.getByRole("button", { name: "Fermer", exact: true }).click();
+  await expect(page.getByRole("button", { name: "Voir le reçu" })).toBeVisible();
   await recorder.settle();
   report.record("registration.twice", registration);
   expect(acceptance.harness.queryRows(`SELECT id FROM app.customers
@@ -807,7 +807,7 @@ test("an unchanged tab return resumes below 60 seconds and rechecks access once 
   await page.clock.install();
   await signIn(page, owner);
   await page.goto(scoped("/dashboard/members"));
-  const heading = page.getByRole("heading", { level: 1, name: "Members" });
+  const heading = page.getByRole("heading", { level: 1, name: "Membres" });
   await expect(heading).toBeVisible();
   let documents = 0;
   const onNavigated = (frame: Frame) => {
@@ -842,7 +842,7 @@ test("an offline long return stays masked and checks access once when the connec
   await page.clock.install();
   await signIn(page, owner);
   await page.goto(scoped("/dashboard/members"));
-  const heading = page.getByRole("heading", { level: 1, name: "Members" });
+  const heading = page.getByRole("heading", { level: 1, name: "Membres" });
   await expect(heading).toBeVisible();
   await settled(completions);
   const from = events.length;
@@ -867,9 +867,9 @@ test("a slow access check explains the wait and gives back the open dialog, type
   await page.clock.install();
   await signIn(page, owner);
   await page.goto(scoped("/dashboard/members"));
-  await page.getByRole("button", { name: "Add member" }).first().click();
-  const dialog = page.getByRole("dialog", { name: "Add member" });
-  const firstName = dialog.getByLabel("First name", { exact: true });
+  await page.getByRole("button", { name: "Ajouter un membre" }).first().click();
+  const dialog = page.getByRole("dialog", { name: "Ajouter un membre" });
+  const firstName = dialog.getByLabel("Prénom", { exact: true });
   await firstName.fill("Typed before the switch");
   await expect(firstName).toBeFocused();
   await settled(completions);
@@ -903,7 +903,7 @@ test("a failed access check keeps the page hidden until a retry gives back the s
   await page.clock.install();
   await signIn(page, owner);
   await page.goto(scoped("/dashboard/members"));
-  const heading = page.getByRole("heading", { level: 1, name: "Members" });
+  const heading = page.getByRole("heading", { level: 1, name: "Membres" });
   await expect(heading).toBeVisible();
   await settled(completions);
   await page.setViewportSize({ width: 390, height: 420 });
@@ -1153,7 +1153,7 @@ test("staff see what they have not read and the owner sees who has read", async 
 test("a page restored from history does not bring back a read announcement", async ({ page, acceptance, completions }) => {
   const org = owner.organizationId;
   const stamp = randomUUID().slice(0, 8);
-  const sidebar = page.getByRole("complementary", { name: "Workspace sidebar" });
+  const sidebar = page.getByRole("complementary", { name: "Menu latéral" });
   const bell = (unread: number) => page.getByRole("button", { name: `Notifications (${unread})`, exact: true });
   acceptance.harness.adminSql(`INSERT INTO app.announcements(organization_id, created_by, title, body, published_at)
     VALUES ('${org}', '${owner.staffMembershipId}', 'First ${stamp}', 'Texte complet', now() - interval '1 minute'),
@@ -1161,20 +1161,20 @@ test("a page restored from history does not bring back a read announcement", asy
   try {
     await page.setViewportSize({ width: 1280, height: 800 });
     await signIn(page, owner);
-    await sidebar.getByRole("link", { name: "Members", exact: true }).click();
-    await expect(page.getByRole("heading", { level: 1, name: "Members" })).toBeVisible();
+    await sidebar.getByRole("link", { name: "Membres", exact: true }).click();
+    await expect(page.getByRole("heading", { level: 1, name: "Membres" })).toBeVisible();
     await bell(2).click();
     await page.getByRole("dialog", { name: "Notifications" }).locator("summary").filter({ hasText: `First ${stamp}` }).click();
     await expect(bell(1)).toBeVisible();
     await settled(completions);
     await page.keyboard.press("Escape");
-    await sidebar.getByRole("link", { name: "Plans", exact: true }).click();
-    await expect(page.getByRole("heading", { level: 1, name: "Membership plans" })).toBeVisible();
+    await sidebar.getByRole("link", { name: "Formules", exact: true }).click();
+    await expect(page.getByRole("heading", { level: 1, name: "Formules" })).toBeVisible();
     await expect(bell(1)).toBeVisible();
     await settled(completions);
     const from = completions.length;
     await page.goBack();
-    await expect(page.getByRole("heading", { level: 1, name: "Members" })).toBeVisible();
+    await expect(page.getByRole("heading", { level: 1, name: "Membres" })).toBeVisible();
     await settled(completions);
     await expect(bell(1)).toBeVisible();
     expect(completions.slice(from).filter(({ path }) => path.startsWith("/announcements")), "the return needs no announcement request").toHaveLength(0);
@@ -1429,7 +1429,7 @@ publicationTest("owner publishes an announcement for staff and preserves withdra
       moveManager(site.id);
     }
     await staff.goto(path);
-    await expect(staff.getByText("Your role does not include access to Annonces.")).toBeVisible();
+    await expect(staff.getByText("Votre rôle ne donne pas accès à la page Annonces.")).toBeVisible();
     const withdraw = history.getByRole("button", { name: "Retirer", exact: true });
     await withdraw.click();
     await dialog.getByRole("button", { name: "Annuler" }).click();
@@ -1540,7 +1540,7 @@ journeyTest("Annonces asks in French before leaving unsaved entries and never as
   const title = "Annonce unsaved " + randomUUID().slice(0, 8);
   const message = "Horaires exceptionnels demain.";
   const openMenuIfMobile = async () => {
-    const toggle = page.getByRole("button", { name: "Open navigation" });
+    const toggle = page.getByRole("button", { name: "Ouvrir le menu" });
     if (await toggle.isVisible()) {
       await toggle.click();
       await expect(page.getByRole("dialog", { name: "Navigation" })).toBeVisible();
@@ -1549,7 +1549,7 @@ journeyTest("Annonces asks in French before leaving unsaved entries and never as
   const clickMenuLink = async (name: string) => {
     await openMenuIfMobile();
     const drawer = page.getByRole("dialog", { name: "Navigation" });
-    const nav = (await drawer.isVisible()) ? drawer : page.getByRole("complementary", { name: "Workspace sidebar" });
+    const nav = (await drawer.isVisible()) ? drawer : page.getByRole("complementary", { name: "Menu latéral" });
     await nav.getByRole("link", { name, exact: true }).click();
   };
 
@@ -1558,14 +1558,14 @@ journeyTest("Annonces asks in French before leaving unsaved entries and never as
     await page.goto(path);
     await expect(page.getByLabel("Titre", { exact: true })).toBeVisible();
 
-    await clickMenuLink("Members");
+    await clickMenuLink("Membres");
     await expect(page).toHaveURL(membersPath);
 
     await page.goto(path);
     await page.getByLabel("Titre", { exact: true }).fill(title);
     await page.getByRole("textbox", { name: "Message", exact: true }).fill(message);
 
-    await clickMenuLink("Members");
+    await clickMenuLink("Membres");
     const frDialog = page.getByRole("alertdialog", { name: "Abandonner vos modifications ?" });
     await expect(frDialog).toBeVisible();
     await expect(frDialog).toContainText("Ce que vous avez saisi sera perdu.");
@@ -1575,7 +1575,7 @@ journeyTest("Annonces asks in French before leaving unsaved entries and never as
     await expect(page.getByLabel("Titre", { exact: true })).toHaveValue(title);
     await expect(page.getByRole("textbox", { name: "Message", exact: true })).toHaveValue(message);
 
-    await clickMenuLink("Members");
+    await clickMenuLink("Membres");
     await expect(frDialog).toBeVisible();
     await frDialog.getByRole("button", { name: "Abandonner", exact: true }).click();
     await expect(page).toHaveURL(membersPath);
@@ -1590,7 +1590,7 @@ journeyTest("Annonces asks in French before leaving unsaved entries and never as
     await expect(previewDialog).toHaveCount(0, { timeout: 30_000 });
     await expect(page.getByLabel("Titre", { exact: true })).toHaveValue("");
 
-    await clickMenuLink("Members");
+    await clickMenuLink("Membres");
     await expect(frDialog).toHaveCount(0);
     await expect(page).toHaveURL(membersPath);
   } finally {

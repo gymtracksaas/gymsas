@@ -294,7 +294,7 @@ export function canFilterMembershipsByMember(
  * reason.
  */
 export const MEMBERSHIP_MEMBER_FILTER_UNAVAILABLE =
-  "Your role cannot read members, so memberships cannot be filtered by member here.";
+  "Votre rôle ne permet pas de voir les membres : vous ne pouvez donc pas filtrer les abonnements par membre.";
 
 /**
  * Whether a custom role holds every listed catalogue key.
@@ -539,20 +539,20 @@ export function membershipForbiddenMessage(
   // A legacy Owner/Manager keeps the historical wording: its denials are
   // organization and site scoped, and the API says nothing more specific.
   if (organization.role !== "custom") {
-    return "You do not have access to this organization or site.";
+    return "Vous n’avez pas accès à cette salle ou à ce site.";
   }
   if (!customRoleHolds(organization, membershipCapabilityGrants[capability])) {
     // The role itself lacks the grant this operation needs. It may still act on
     // the organization in other ways, so it is not told it has no access to it.
-    if (capability === "create") return "Your role cannot create memberships in this organization.";
-    if (capability === "update") return "Your role cannot edit memberships in this organization.";
-    return "Your role cannot read memberships in this organization.";
+    if (capability === "create") return "Votre rôle ne permet pas de créer des abonnements dans cette salle.";
+    if (capability === "update") return "Votre rôle ne permet pas de modifier les abonnements de cette salle.";
+    return "Votre rôle ne permet pas de voir les abonnements de cette salle.";
   }
   if (capability === "update") {
-    return "Your role can change the recorded status only. The plan and the dates of an existing membership are fixed for it, because the billing coverage behind them is not readable for this role.";
+    return "Votre rôle peut modifier seulement le statut enregistré. La formule et les dates d’un abonnement existant ne changent pas, car votre rôle ne peut pas voir les règlements liés.";
   }
   if (capability === "create") {
-    return "Your role cannot create a membership at this site.";
+    return "Votre rôle ne permet pas de créer un abonnement sur ce site.";
   }
   // A read that names a member is refused for the member read, not for the
   // membership read: the API resolves the filtered Member through the Member
@@ -561,7 +561,7 @@ export function membershipForbiddenMessage(
   if (request.memberFiltered && !canFilterMembershipsByMember(organization)) {
     return MEMBERSHIP_MEMBER_FILTER_UNAVAILABLE;
   }
-  return "Your role cannot read every membership this request asks for.";
+  return "Votre rôle ne permet pas de voir tous les abonnements demandés.";
 }
 
 export function membershipFailureMessage(
@@ -577,15 +577,15 @@ export function membershipFailureMessage(
     return membershipForbiddenMessage(context.organization, context.capability, context.request);
   }
   switch (failure) {
-    case "unauthenticated": return "Your session has ended. Sign in again.";
-    case "forbidden": return "You do not have access to this organization or site.";
-    case "validation": return "Check the membership details and try again.";
-    case "not-found": return "This membership or a related record is unavailable in the selected organization.";
-    case "organization-inactive": return "This organization is read-only while it is inactive.";
-    case "conflict": return "This change conflicts with the current member, plan, or membership.";
-    case "uncertain-mutation": return "We could not confirm whether the membership was saved. Reload it before trying again.";
-    case "contract-error": return "The service returned an unexpected membership response.";
-    case "unavailable": return "Memberships are temporarily unavailable. Try again shortly.";
+    case "unauthenticated": return "Votre session est terminée. Reconnectez-vous.";
+    case "forbidden": return "Vous n’avez pas accès à cette salle ou à ce site.";
+    case "validation": return "Vérifiez les informations de l’abonnement, puis réessayez.";
+    case "not-found": return "Cet abonnement ou une fiche liée n’est pas disponible dans la salle sélectionnée.";
+    case "organization-inactive": return "Cette salle est en lecture seule tant qu’elle n’est pas active.";
+    case "conflict": return "Cette modification est en conflit avec le membre, la formule ou l’abonnement actuel.";
+    case "uncertain-mutation": return "Nous n’avons pas pu confirmer l’enregistrement de l’abonnement. Rechargez-le avant de réessayer.";
+    case "contract-error": return "Le service a renvoyé une réponse inattendue pour cet abonnement.";
+    case "unavailable": return "Les abonnements sont temporairement indisponibles. Réessayez dans un instant.";
   }
 }
 
@@ -625,7 +625,7 @@ export function membershipWriteRefusalMessage(
   }
   if (capability === "update") {
     // The historical wording for an update refused at a site, for every role.
-    return "You cannot edit memberships at this site.";
+    return "Vous ne pouvez pas modifier les abonnements de ce site.";
   }
   // A creation refused at a site keeps the wording the create path has always
   // used for the caller's role.
@@ -688,7 +688,7 @@ export function membershipUpdateForbiddenMessage(
  * tried again.
  */
 function membershipAccessChangedMessage(): string {
-  return "Your access to memberships changed since this page was loaded. Reload the page and try again.";
+  return "Votre accès aux abonnements a changé depuis le chargement de cette page. Rechargez la page et réessayez.";
 }
 
 /**
@@ -723,11 +723,11 @@ export function membershipRelationLabel(
   const outcome = membershipRelationOutcome(failure);
   if (outcome === "failed") throw new Error("A failed relation read is not an unreadable relation");
   if (outcome === "denied") {
-    if (relation === "member") return "Member not permitted for your role";
-    if (relation === "plan") return "Plan not permitted for your role";
-    return "Not permitted for your role";
+    if (relation === "member") return "Membre non visible pour votre rôle";
+    if (relation === "plan") return "Formule non visible pour votre rôle";
+    return "Non visible pour votre rôle";
   }
-  if (relation === "member") return "Member unavailable";
-  if (relation === "plan") return "Plan unavailable";
-  return "Unavailable";
+  if (relation === "member") return "Membre indisponible";
+  if (relation === "plan") return "Formule indisponible";
+  return "Indisponible";
 }

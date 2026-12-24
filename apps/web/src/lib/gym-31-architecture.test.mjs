@@ -683,7 +683,7 @@ test(
 
     assert.equal(
       code.includes(
-        "temporarily unavailable",
+        "temporairement indisponible",
       ),
       true,
     );

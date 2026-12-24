@@ -47,7 +47,7 @@ test("a stored write grant disabled by the rollout offers no control", async ({
   // The role stores members.create, but the deployment does not activate it.
   await expectNoAddMemberControl(page);
   await page.goto(newMemberUrl(MEMBER_FIXTURES.createAndRead.organizationId));
-  await expect(page.getByText("Member creation is unavailable")).toBeVisible();
+  await expect(page.getByText("Création de membre indisponible")).toBeVisible();
 
   // The API refuses the mutation too: the stored grant is not effective.
   const response = await page.request.post(`${LOCAL_API_URL}/members`, {

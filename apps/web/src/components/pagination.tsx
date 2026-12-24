@@ -30,9 +30,9 @@ export function Pagination({
   }
   return (
     <nav aria-label={label} className="flex flex-wrap items-center justify-between gap-3">
-      {previous ? <Link className={linkClassName} href={previous} prefetch={false}>Previous page</Link> : <span />}
+      {previous ? <Link className={linkClassName} href={previous} prefetch={false}>Page précédente</Link> : <span />}
       <span className="text-sm text-muted-foreground tabular-nums">{children}</span>
-      {next && <Link className={linkClassName} href={next} prefetch={false}>Next page</Link>}
+      {next && <Link className={linkClassName} href={next} prefetch={false}>Page suivante</Link>}
     </nav>
   );
 }

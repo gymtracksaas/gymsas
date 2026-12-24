@@ -16,10 +16,10 @@ interface MemberFilterProps {
 
 export async function MemberFilter({ organizationId, filters, request }: MemberFilterProps) {
   return <section aria-labelledby="member-filter-title" className="space-y-4 rounded-2xl border border-border bg-card p-5">
-    <h2 className="font-semibold" id="member-filter-title">Find a member</h2>
+    <h2 className="font-semibold" id="member-filter-title">Rechercher un membre</h2>
     {filters.memberId ? <SelectedMember organizationId={organizationId} filters={filters} request={request} /> : null}
     <div className="flex flex-wrap items-end gap-3">
-      <label className="flex-1 text-sm font-medium text-foreground" htmlFor="memberQ">Name or phone
+      <label className="flex-1 text-sm font-medium text-foreground" htmlFor="memberQ">Nom ou téléphone
         <input className="mt-1.5 h-11 w-full rounded-lg border border-border bg-background px-3 text-sm text-foreground focus-visible:border-primary focus-visible:ring-3 focus-visible:ring-ring/50 focus-visible:outline-none" defaultValue={filters.memberQ} id="memberQ" maxLength={100} name="memberQ" />
       </label>
     </div>
@@ -33,9 +33,9 @@ async function SelectedMember({ organizationId, filters, request }: MemberFilter
     validateResponse: memberResponseValidator(organizationId, filters.memberId),
   });
   return <div className="flex flex-wrap items-center gap-3">
-    {result.ok ? <p className="text-sm text-foreground">Selected: {memberChoiceLabel(result.data, result.organization.sites)}</p> :
+    {result.ok ? <p className="text-sm text-foreground">Sélectionné : {memberChoiceLabel(result.data, result.organization.sites)}</p> :
       <p className="text-sm text-danger-foreground" role="alert">{membershipFailureMessage(result.failure)}</p>}
-    <Link className={MEMBERSHIP_LINK} href={workspaceHref(PATH, organizationId, { siteId: filters.siteId, status: filters.status })} prefetch={false}>Clear member filter</Link>
+    <Link className={MEMBERSHIP_LINK} href={workspaceHref(PATH, organizationId, { siteId: filters.siteId, status: filters.status })} prefetch={false}>Retirer le filtre par membre</Link>
   </div>;
 }
 
@@ -50,13 +50,13 @@ async function MemberChoices({ organizationId, filters, request }: MemberFilterP
   const { items, hasMore } = result.data;
   const base = { siteId: filters.siteId, status: filters.status };
   return <div className="space-y-4">
-    <p className="text-sm text-muted-foreground">{items.length ? "Choose a member to filter memberships." : "No matching members. Try another name or phone."}</p>
+    <p className="text-sm text-muted-foreground">{items.length ? "Choisissez un membre pour filtrer les abonnements." : "Aucun membre ne correspond. Essayez un autre nom ou téléphone."}</p>
     <ul className="space-y-3">{items.map((member) => <li key={member.id}>
       <Link className={MEMBERSHIP_LINK} href={workspaceHref(PATH, organizationId, { ...base, memberId: member.id })} prefetch={false}>
-        {memberChoiceLabel(member, result.organization.sites)}{member.status === "inactive" ? " · inactive" : ""}
+        {memberChoiceLabel(member, result.organization.sites)}{member.status === "inactive" ? " · inactif" : ""}
       </Link>
     </li>)}</ul>
-    <MembershipPagination appearance="workspace" count={items.length} hasMore={hasMore} limit={SEARCH_LIMIT} offset={filters.memberOffset} label="Member search pages"
+    <MembershipPagination appearance="workspace" count={items.length} hasMore={hasMore} limit={SEARCH_LIMIT} offset={filters.memberOffset} label="Pages de la recherche de membres"
       href={(memberOffset) => workspaceHref(PATH, organizationId, { ...base, memberId: filters.memberId, memberQ: filters.memberQ, memberOffset })} />
   </div>;
 }
