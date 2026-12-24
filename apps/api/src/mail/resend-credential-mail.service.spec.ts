@@ -1,4 +1,5 @@
 import { ConfigService } from '@nestjs/config';
+import { setActiveTelemetryRuntime, type TelemetryRuntime } from '../telemetry/telemetry.runtime.js';
 
 import {
   ResendCredentialMailService,
@@ -27,7 +28,30 @@ const MAIL = {
 };
 
 describe('the application credential mail adapter', () => {
-  afterEach(() => vi.unstubAllGlobals());
+  afterEach(() => {
+    vi.unstubAllGlobals();
+    setActiveTelemetryRuntime(undefined);
+  });
+
+  it('reports only failed delivery outcomes and keeps logging failures away from the result', async () => {
+    const reportMailFailure = vi.fn();
+    setActiveTelemetryRuntime({
+      reportUnexpectedError: vi.fn(),
+      traceDatabaseOperation: async (_operation, work) => work(() => {}),
+      reportMailFailure,
+    } satisfies TelemetryRuntime);
+    vi.stubGlobal('fetch', vi.fn(async () => new Response('private provider reply', { status: 400 })));
+    await expect(configured().sendCredential(MAIL)).resolves.toEqual({ kind: 'rejected' });
+    vi.stubGlobal('fetch', vi.fn(async () => new Response('private provider reply', { status: 500 })));
+    await expect(configured().sendCredential(MAIL)).resolves.toEqual({ kind: 'unknown' });
+    await expect(configured({ RESEND_API_KEY: '' }).sendCredential(MAIL)).resolves.toEqual({ kind: 'unavailable' });
+    vi.stubGlobal('fetch', vi.fn(async () => new Response('{}', { status: 200 })));
+    await expect(configured().sendCredential(MAIL)).resolves.toEqual({ kind: 'sent' });
+    expect(reportMailFailure.mock.calls).toEqual([['rejected'], ['unknown'], ['unavailable']]);
+    reportMailFailure.mockImplementation(() => { throw new Error('private telemetry failure'); });
+    vi.stubGlobal('fetch', vi.fn(async () => new Response('private provider reply', { status: 400 })));
+    await expect(configured().sendCredential(MAIL)).resolves.toEqual({ kind: 'rejected' });
+  });
 
   it('is unavailable without its own sender, key and login URL', async () => {
     for (const key of ['RESEND_API_KEY', 'MAIL_FROM', 'MAIL_LOGIN_URL']) {

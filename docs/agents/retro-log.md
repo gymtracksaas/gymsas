@@ -12,6 +12,12 @@ Rolling ledger of recent non-trivial Gymtrack tasks used by the [workflow skill]
 
 ## Entries (newest first)
 
+### 2026-12-24 — Issue #652, PR #692 (API warning levels)
+- **Lane & source:** Standard. Started by Amine8M (Codex), finished by Claude Opus.
+- **Friction / mistake observed:** The first version kept a revoked session in INFO. Its category ends in `_denied` like the role refusals, but its status is 401.
+- **Root cause:** Completion logs always used INFO, and the mail adapter returned failures without a log event. The category name alone does not separate a rejected sign-in from a refused action.
+- **Guardrail proposal:** None (one-off). The level follows the status, and the telemetry test covers both statuses of `credential_gate_denied`.
+
 ### 2026-12-24 — Issue #653 (screen for the access check)
 - **Lane & model(s):** Standard — Claude Opus, solo.
 - **Friction / mistake observed:** The page was said to come back "as it was", but hiding it moved the focus to the body and the scroll to the top. No test looked at either.
@@ -130,8 +136,3 @@ Rolling ledger of recent non-trivial Gymtrack tasks used by the [workflow skill]
 - **Observed friction:** None
 - **Root cause:** N/A (read-only currency input looked editable and remained in Tab order; default Next.js `redirect` pushed history in a Server Action so Browser Back reopened the finished form).
 - **Guardrail proposal:** None (one-off)
-### 2026-12-23 — Issue #619 (searchable time zone selection)
-- **Lane & model(s):** `Standard` — Grok Bot, solo.
-- **Friction / mistake observed:** Passing `defaultQuery=""` to `@ui-sdk/react` `Combobox` suppressed `itemToLabel(value)` on initial mount, and `event.stopPropagation()` on `Escape` inside Radix `Dialog` blocked `@ui-sdk/core` from closing the popup.
-- **Root cause:** Controlled `AsyncCombobox` defaulted `defaultQuery` to `""` instead of `undefined`, and Radix `Dialog` prevented the native Escape event before `@ui-sdk/core` handled it.
-- **Guardrail proposal:** None (one-off). Covered by `apps/web/test-support/time-zone-combobox.browser.test.mjs` across desktop/mobile and light/dark themes.

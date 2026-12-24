@@ -1,6 +1,7 @@
 import { Injectable } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { createHash, randomUUID } from 'node:crypto';
+import { getActiveTelemetryRuntime } from '../telemetry/telemetry.runtime.js';
 
 /**
  * The application-owned credential mail adapter (GYM-79).
@@ -173,10 +174,10 @@ export class ResendCredentialMailService {
     const apiKey = this.apiKey();
     const sender = this.sender();
     const loginUrl = this.loginUrl();
-    if (!apiKey || !sender || !loginUrl) return { kind: 'unavailable' };
+    if (!apiKey || !sender || !loginUrl) return this.delivery({ kind: 'unavailable' });
 
     if (!loginUrl.startsWith('https://') && !loginUrl.startsWith('http://')) {
-      return { kind: 'unavailable' };
+      return this.delivery({ kind: 'unavailable' });
     }
 
     const content = build(loginUrl);
@@ -200,12 +201,21 @@ export class ResendCredentialMailService {
         signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS),
       });
     } catch {
-      return { kind: 'unknown' };
+      return this.delivery({ kind: 'unknown' });
     }
 
-    if (response.status >= 500) return { kind: 'unknown' };
+    if (response.status >= 500) return this.delivery({ kind: 'unknown' });
     // Every other non-2xx is a known refusal: no message was accepted.
-    return response.ok ? { kind: 'sent' } : { kind: 'rejected' };
+    return this.delivery(response.ok ? { kind: 'sent' } : { kind: 'rejected' });
+  }
+
+  private delivery(outcome: MailDeliveryOutcome): MailDeliveryOutcome {
+    if (outcome.kind !== 'sent') {
+      try {
+        getActiveTelemetryRuntime()?.reportMailFailure?.(outcome.kind);
+      } catch {}
+    }
+    return outcome;
   }
 
   private apiKey(): string | undefined {
