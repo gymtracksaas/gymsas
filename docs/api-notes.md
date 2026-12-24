@@ -323,7 +323,8 @@ move a cut-off.
   session revision. A changed fingerprint, a denial, a reauthentication, a
   session change during the check or a missing fingerprint reloads the route
   through the existing safe path; an outage or offline return stays masked
-  with a retry, and repeated `online` events coalesce into one check.
+  with a retry, and repeated `online` events coalesce into one check. A retry
+  pressed during a check starts another one only if that check fails.
 - Member and membership details, period reads, receipts, payment summaries,
   renewal options, deadline exports and staff directory detail reads evaluate
   credentials before input validation and reuse the same identity transaction

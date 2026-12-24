@@ -254,6 +254,14 @@ The Platform Admin organization detail offers **Créer un compte propriétaire**
   `Switch organization` only when the user belongs to multiple organizations,
   and `POST /logout` closing announcement realtime). The sidebar and mobile
   drawer hold navigation only.
+- After a tab return of 60 seconds or more, `SessionCheckScreen` covers the
+  workspace while access is checked. The content is hidden from the first
+  instant and the cover stays blank for 400 ms, so a quick check shows no text.
+  Then it shows **Vérification de votre accès…**; after 8 seconds or a failed
+  check it adds **Réessayer**. **Vous êtes hors connexion.** appears at once.
+  The screen shows no name, gym or page data, and announces each state once.
+  When access is confirmed, the open dialog, typed values, scroll position and
+  focus are the same as before (`lib/ui/view-position.ts`).
 - When the desktop sidebar is collapsed, each icon shows its page name beside
   it on pointer hover and keyboard focus (dismissed by `Escape`, leaving or
   selecting). Screen readers hear the name once; the expanded sidebar and the

@@ -12,6 +12,12 @@ Rolling ledger of recent non-trivial Gymtrack tasks used by the [workflow skill]
 
 ## Entries (newest first)
 
+### 2026-12-24 — Issue #653 (screen for the access check)
+- **Lane & model(s):** Standard — Claude Opus, solo.
+- **Friction / mistake observed:** The page was said to come back "as it was", but hiding it moved the focus to the body and the scroll to the top. No test looked at either.
+- **Root cause:** `display: none` drops focus and page height. The return tests only checked that the heading was visible and that the requests were counted.
+- **Guardrail:** The return journeys now assert the open dialog, the typed value, the focus and the scroll position.
+
 ### 2026-12-24 — Issue #646 (one amount format)
 - **Lane & model(s):** Standard — Claude Opus, solo.
 - **Friction / mistake observed:** The shared format and the rule to use it already existed, but seven places printed the raw price beside it.
@@ -129,8 +135,3 @@ Rolling ledger of recent non-trivial Gymtrack tasks used by the [workflow skill]
 - **Friction / mistake observed:** Passing `defaultQuery=""` to `@ui-sdk/react` `Combobox` suppressed `itemToLabel(value)` on initial mount, and `event.stopPropagation()` on `Escape` inside Radix `Dialog` blocked `@ui-sdk/core` from closing the popup.
 - **Root cause:** Controlled `AsyncCombobox` defaulted `defaultQuery` to `""` instead of `undefined`, and Radix `Dialog` prevented the native Escape event before `@ui-sdk/core` handled it.
 - **Guardrail proposal:** None (one-off). Covered by `apps/web/test-support/time-zone-combobox.browser.test.mjs` across desktop/mobile and light/dark themes.
-### 2026-12-23 — Issue #618 (confirmed registration receipt popup)
-- **Lane & model(s):** Standard — Grok Bot executor.
-- **Friction / mistake observed:** None.
-- **Root cause:** Free-plan receipts previously shared the paid `Cash receipt` / `Cash` / `Collected on` labels in `ReceiptSummaryCard` and `receiptText`, and `Cancel` lived in `register/page.tsx` outside `RegisterCollectForm`.
-- **Guardrail proposal:** None (one-off). Covered by `receipt.test.mjs`, `register-contract.test.mjs`, and Playwright desktop/mobile verification.
