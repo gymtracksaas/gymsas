@@ -158,6 +158,7 @@ class FakeAuthAdmin implements Pick<AuthAdminService, 'findCredentialGeneration'
 /** The application mail double: it records that a message was accepted. */
 class FakeCredentialMail {
   readonly sent: Array<{
+    recipient: 'owner' | 'staff';
     to: string;
     gymName: string;
     temporaryPassword: string;
@@ -171,6 +172,7 @@ class FakeCredentialMail {
   }
 
   async sendCredential(mail: {
+    recipient: 'owner' | 'staff';
     to: string;
     gymName: string;
     temporaryPassword: string;
@@ -626,6 +628,7 @@ describe('the approval provisioning flow against real PostgreSQL', () => {
       provider.passwordUpdates[1]?.password,
     );
     expect(mail.sent.map(({ generation }) => generation)).toEqual([1, 2]);
+    expect(mail.sent.map(({ recipient }) => recipient)).toEqual(['owner', 'owner']);
 
     const organizationSlug = provisioningOrganizationSlug(INPUT.gymName, operationId);
     const organizations = await harness.admin`SELECT id, slug FROM app.organizations

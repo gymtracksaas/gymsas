@@ -560,6 +560,7 @@ export class StaffWriteService {
     const outcome =
       authOutcome.kind === 'updated'
         ? await mail.sendCredential({
+            recipient: 'staff',
             to: input.email,
             gymName: finalized.organizationName,
             temporaryPassword: password,

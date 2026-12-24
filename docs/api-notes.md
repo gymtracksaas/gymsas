@@ -233,6 +233,14 @@ Owner-only routes (`Cache-Control: private, no-store`):
 
 The Caisse stream sends `application/x-ndjson` with `private, no-store, no-transform`. The credential, Owner, and site checks run before the first frame in the same scoped read transaction. The stream ignores the legacy `X-Gymtrack-Workspace: selected` projection header; the workspace frame is already included. The web renders authorized filters from the first frame and checks the second frame before displaying rows. It does not retry on the legacy endpoint or fetch a second workspace. Deploy the stream-capable API before its web consumer; reverse that order on rollback.
 
+## Sign-in emails
+
+`ResendCredentialMailService.sendCredential` sends the temporary password in French. `recipient` chooses the text, and each caller knows it: `owner` for the first Owner of a gym, `staff` for a staff creation or reissue. A resend uses the same text as the first email.
+
+- Both give the sign-in address, the temporary password, the 72 hours and the duty to change it. The Owner text adds the first site; the staff text names the gym and says to tell its owner when the message is unexpected.
+- The Owner text names no contact until #651 chooses one that is read.
+- Text and HTML carry the same information. The password is in the body only, never in the subject, a header or a log. A gym name is escaped in HTML and cut at 60 characters in the subject.
+
 ## Password recovery by email
 
 Owners, staff and Platform Admins recover a password through two public routes
