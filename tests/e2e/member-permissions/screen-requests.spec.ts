@@ -848,7 +848,8 @@ test("an offline long return stays masked and checks access once when the connec
   const from = events.length;
   await page.evaluate(() => Object.defineProperty(navigator, "onLine", { configurable: true, value: false }));
   expect(await hiddenFor(page, 61_000)).toEqual({ stale: "true", contentShown: false });
-  await expect(page.getByText("Hors connexion. Reconnectez-vous pour vérifier la session.")).toBeVisible();
+  await expect(page.getByRole("status").filter({ hasText: "Vous êtes hors connexion." })).toContainText("Votre page revient dès que la connexion est rétablie.");
+  await expect(page.getByRole("button", { name: "Réessayer", exact: true })).toBeVisible();
   await expect(heading).toBeHidden();
   await settled(completions);
   expect(apiStarts(events, from).filter(path => path === "/access-check"), "an offline return never reveals or checks").toHaveLength(0);
@@ -860,6 +861,65 @@ test("an offline long return stays masked and checks access once when the connec
   await expect(heading).toBeVisible();
   await settled(completions);
   expect(apiStarts(events, from).filter(path => path === "/access-check"), "repeated online events coalesce into one check").toHaveLength(1);
+});
+
+test("a slow access check explains the wait and gives back the open dialog, typed text and focus", async ({ page, completions, events, holds }) => {
+  await page.clock.install();
+  await signIn(page, owner);
+  await page.goto(scoped("/dashboard/members"));
+  await page.getByRole("button", { name: "Add member" }).first().click();
+  const dialog = page.getByRole("dialog", { name: "Add member" });
+  const firstName = dialog.getByLabel("First name", { exact: true });
+  await firstName.fill("Typed before the switch");
+  await expect(firstName).toBeFocused();
+  await settled(completions);
+  const from = events.length;
+  const checking = page.getByRole("status").filter({ hasText: "Vérification de votre accès…" });
+  const retry = page.getByRole("button", { name: "Réessayer", exact: true });
+  const release = hold(holds, "/access-check");
+  try {
+    expect(await hiddenFor(page, 61_000)).toEqual({ stale: "true", contentShown: false });
+    await expect(dialog).toBeHidden();
+    await expect(checking).toContainText("Votre page revient dans un instant.");
+    await expect(retry).toHaveCount(0);
+    await page.clock.fastForward(8_000);
+    await expect(checking).toContainText("Cela prend plus de temps que d’habitude.");
+    await page.keyboard.press("Escape");
+    await retry.click();
+    await expect(checking).toContainText("Votre page revient dans un instant.");
+    await expect(dialog).toBeHidden();
+  } finally {
+    release();
+  }
+  await expect(dialog).toBeVisible();
+  await expect(checking).toHaveCount(0);
+  await expect(firstName).toHaveValue("Typed before the switch");
+  await expect(firstName).toBeFocused();
+  await settled(completions);
+  expect(apiStarts(events, from).filter(path => path === "/access-check"), "a retry during a check that succeeds adds no request").toHaveLength(1);
+});
+
+test("a failed access check keeps the page hidden until a retry gives back the same position", async ({ page, completions, events, faults }) => {
+  await page.clock.install();
+  await signIn(page, owner);
+  await page.goto(scoped("/dashboard/members"));
+  const heading = page.getByRole("heading", { level: 1, name: "Members" });
+  await expect(heading).toBeVisible();
+  await settled(completions);
+  await page.setViewportSize({ width: 390, height: 420 });
+  const scrollTop = () => page.evaluate(() => Math.round(window.scrollY));
+  await page.evaluate(() => window.scrollTo({ top: 120, behavior: "instant" }));
+  await expect.poll(scrollTop).toBe(120);
+  const from = events.length;
+  faults.push({ path: "/access-check", status: 503 });
+  expect(await hiddenFor(page, 61_000)).toEqual({ stale: "true", contentShown: false });
+  await expect(page.getByRole("status").filter({ hasText: "Vérification de votre accès…" })).toContainText("Cela prend plus de temps que d’habitude.");
+  await expect(heading).toBeHidden();
+  await page.getByRole("button", { name: "Réessayer", exact: true }).click();
+  await expect(page.locator("html")).not.toHaveAttribute("data-gymtrack-session-stale", "true");
+  await expect.poll(scrollTop).toBe(120);
+  await settled(completions);
+  expect(apiStarts(events, from).filter(path => path === "/access-check"), "the failed check and the retry are the only two").toHaveLength(2);
 });
 
 function announcementVisibility(page: Page, value: "visible" | "hidden"): Promise<void> {

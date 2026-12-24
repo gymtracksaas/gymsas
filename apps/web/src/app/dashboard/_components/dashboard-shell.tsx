@@ -18,7 +18,9 @@ import { usePathname, useRouter, useSearchParams } from "next/navigation";
 import { closeAnnouncementRealtime } from "@/lib/announcements/realtime";
 import { currentSessionRevision, observeSessionRevision, STALE_ATTRIBUTE } from "@/lib/auth/session-revision";
 import { accessCheckOutcome, decideResume, WORKSPACE_RESUMED_EVENT, type AccessCheckResult } from "@/lib/auth/workspace-resume";
+import { captureViewPosition } from "@/lib/ui/view-position";
 import { checkWorkspaceAccess } from "./check-workspace-access";
+import { SessionCheckScreen } from "./session-check-screen";
 import { ViewDataProvider } from "@/lib/view-data/view-data-context";
 import { claimDashboardHistoryRefresh, resetDashboardDataChanges } from "@/lib/view-data/route-freshness";
 import { createViewDataStore, type ViewDataScope } from "@/lib/view-data/view-data-store";
@@ -108,7 +110,8 @@ function SessionStaleGate({
   const requested = useRef<string | null | undefined>(undefined);
   const retriedOnline = useRef<string | null | undefined>(undefined);
   const [returnPending, setReturnPending] = useState(false);
-  const [offline, setOffline] = useState(false);
+  const [checkAttempt, setCheckAttempt] = useState(0);
+  const [checkFailed, setCheckFailed] = useState(false);
   const pendingReload = useRef(false);
   const reloadStarted = useRef(false);
   const hiddenSince = useRef<number | null>(null);
@@ -116,6 +119,8 @@ function SessionStaleGate({
   const accessRef = useRef(access);
   const checkPending = useRef(false);
   const checkInFlight = useRef(false);
+  const retryAfterCheck = useRef(false);
+  const restoreView = useRef<(() => void) | null>(null);
   const checkGeneration = useRef(0);
   const resumeAfterUnmask = useRef(false);
   const leaving = useRef(false);
@@ -207,6 +212,7 @@ function SessionStaleGate({
     function maskForReload() {
       onProtectedStateLost();
       resumeAfterUnmask.current = false;
+      restoreView.current = null;
       root.setAttribute(STALE_ATTRIBUTE, "true");
       pendingReload.current = true;
       setReturnPending(true);
@@ -215,17 +221,16 @@ function SessionStaleGate({
       checkGeneration.current++;
       checkPending.current = false;
       maskForReload();
-      if (!navigator.onLine) {
-        setOffline(true);
-        return;
-      }
-      setOffline(false);
+      if (!navigator.onLine) return;
+      setCheckFailed(false);
       if (reloadStarted.current && !manual) return;
+      if (manual) setCheckAttempt(value => value + 1);
       reloadStarted.current = true;
       window.location.reload();
     }
     function maskForCheck() {
       resumeAfterUnmask.current = false;
+      restoreView.current ??= captureViewPosition();
       root.setAttribute(STALE_ATTRIBUTE, "true");
       checkPending.current = true;
       setReturnPending(true);
@@ -241,13 +246,12 @@ function SessionStaleGate({
         return;
       }
       maskForCheck();
-      if (!navigator.onLine) {
-        setOffline(true);
-        return;
-      }
-      setOffline(false);
+      if (!navigator.onLine) return;
       if (checkInFlight.current) return;
       checkInFlight.current = true;
+      retryAfterCheck.current = false;
+      setCheckFailed(false);
+      setCheckAttempt(value => value + 1);
       const generation = ++checkGeneration.current;
       const revision = renderedRevisionRef.current;
       let result: AccessCheckResult;
@@ -270,7 +274,8 @@ function SessionStaleGate({
         sameRevision,
       );
       if (outcome === "retry") {
-        setOffline(!navigator.onLine);
+        if (retryAfterCheck.current && navigator.onLine) void checkAccess();
+        else setCheckFailed(true);
         return;
       }
       if (outcome === "reset" || document.visibilityState === "hidden") {
@@ -278,7 +283,6 @@ function SessionStaleGate({
         return;
       }
       checkPending.current = false;
-      setOffline(false);
       resumeAfterUnmask.current = true;
       setReturnPending(false);
     }
@@ -317,12 +321,18 @@ function SessionStaleGate({
     function onOnline() {
       if (document.visibilityState === "hidden") return;
       if (pendingReload.current) reloadFresh();
-      else if (checkPending.current) void checkAccess();
+      else if (checkPending.current) {
+        retryAfterCheck.current = checkInFlight.current;
+        void checkAccess();
+      }
     }
 
     retryReturn.current = () => {
-      if (!pendingReload.current && checkPending.current) void checkAccess();
-      else reloadFresh(true);
+      if (pendingReload.current || !checkPending.current) reloadFresh(true);
+      else if (checkInFlight.current && navigator.onLine) {
+        retryAfterCheck.current = true;
+        setCheckAttempt(value => value + 1);
+      } else void checkAccess();
     };
     window.addEventListener("pagehide", onPageHide);
     window.addEventListener("pageshow", onPageShow);
@@ -350,6 +360,8 @@ function SessionStaleGate({
     root.removeAttribute(STALE_ATTRIBUTE);
     if (resumeAfterUnmask.current) {
       resumeAfterUnmask.current = false;
+      restoreView.current?.();
+      restoreView.current = null;
       window.dispatchEvent(new Event(WORKSPACE_RESUMED_EVENT));
     }
   }, [masked]);
@@ -359,14 +371,7 @@ function SessionStaleGate({
   return (
     <>
       {masked ? (
-        <div className="flex flex-wrap items-center gap-3 p-6 text-sm text-muted-foreground">
-          <p role="status">
-            {offline ? "Hors connexion. Reconnectez-vous pour vérifier la session." : "Vérification de la session…"}
-          </p>
-          <button type="button" className="underline" onClick={() => retryReturn.current?.()}>
-            Réessayer
-          </button>
-        </div>
+        <SessionCheckScreen attempt={checkAttempt} failed={checkFailed} onRetry={() => retryReturn.current?.()} />
       ) : null}
       <div
         key={contentGeneration}
