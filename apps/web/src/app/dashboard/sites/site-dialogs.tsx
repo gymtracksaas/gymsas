@@ -36,7 +36,7 @@ function SiteDialogContent({ title, description, children, onCloseAutoFocus }: {
           <DialogDescription className="mt-1 text-sm leading-relaxed text-muted-foreground">{description}</DialogDescription>
         </div>
         <DialogClose asChild>
-          <Button aria-label="Close dialog" size="icon-operational" type="button" variant="ghost">
+          <Button aria-label="Fermer la fenêtre" size="icon-operational" type="button" variant="ghost">
             <X aria-hidden="true" />
           </Button>
         </DialogClose>
@@ -50,11 +50,11 @@ export function SiteLimitDialog() {
   return (
     <Dialog>
       <DialogTrigger asChild>
-        <Button aria-label="Site limit information" size="icon-operational" type="button" variant="outline">
+        <Button aria-label="Informations sur la limite de sites" size="icon-operational" type="button" variant="outline">
           <Info aria-hidden="true" />
         </Button>
       </DialogTrigger>
-      <SiteDialogContent title="Site limit reached" description={SITE_LIMIT_MESSAGE} />
+      <SiteDialogContent title="Limite de sites atteinte" description={SITE_LIMIT_MESSAGE} />
     </Dialog>
   );
 }
@@ -73,8 +73,8 @@ export function SiteFormController({ organizationId, children }: { organizationI
         <UnsavedChangesProvider guard={guard}>
           <Dialog open onOpenChange={open => { if (!open) guard.run(close); }}>
             <SiteDialogContent
-              title={selection.site ? "Edit site" : "Add site"}
-              description="Set the site name and local time zone."
+              title={selection.site ? "Modifier le site" : "Ajouter un site"}
+              description="Indiquez le nom du site et son fuseau horaire."
               onCloseAutoFocus={event => {
                 event.preventDefault();
                 const { trigger } = selection;
@@ -93,11 +93,11 @@ export function SiteFormController({ organizationId, children }: { organizationI
 
 export function SiteFormTrigger({ site, defaultTimezone }: Omit<SiteSelection, "trigger">) {
   const open = useContext(OpenSiteForm);
-  const title = site ? "Edit site" : "Add site";
+  const title = site ? "Modifier le site" : "Ajouter un site";
   return (
     <Button
       aria-haspopup="dialog"
-      aria-label={site ? `Edit site ${site.name}` : title}
+      aria-label={site ? `Modifier le site ${site.name}` : title}
       className="h-11 px-4"
       type="button"
       variant={site ? "outline" : "default"}
@@ -146,7 +146,7 @@ function SiteForm({ organizationId, site, defaultTimezone, onClose }: {
     <form action={submit} onSubmit={() => setErrorKey((count) => count + 1)} className="mt-5 space-y-5" noValidate ref={track}>
       <fieldset className="space-y-4" disabled={pending || needsRefresh}>
         <div className="space-y-2">
-          <Label htmlFor={nameId}>Site name</Label>
+          <Label htmlFor={nameId}>Nom du site</Label>
           <Input
             aria-describedby={nameError ? nameErrorId : undefined}
             aria-invalid={nameError ? true : undefined}
@@ -177,12 +177,12 @@ function SiteForm({ organizationId, site, defaultTimezone, onClose }: {
       {formError ? <p key={errorKey} className="text-sm text-destructive" role="alert">{formError}</p> : null}
       <div className="flex flex-wrap justify-end gap-2">
         <DialogClose asChild>
-          <Button className="h-11 px-4" type="button" variant="outline">Cancel</Button>
+          <Button className="h-11 px-4" type="button" variant="outline">Annuler</Button>
         </DialogClose>
         {needsRefresh ? (
-          <Button className="h-11 px-4" type="button" onClick={() => { router.refresh(); onClose(); }}>Refresh Sites</Button>
+          <Button className="h-11 px-4" type="button" onClick={() => { router.refresh(); onClose(); }}>Actualiser les sites</Button>
         ) : (
-          <Button className="h-11 px-4" disabled={pending} type="submit">{pending ? "Saving..." : site ? "Save site" : "Create site"}</Button>
+          <Button className="h-11 px-4" disabled={pending} type="submit">{pending ? "Enregistrement…" : site ? "Enregistrer le site" : "Créer le site"}</Button>
         )}
       </div>
     </form>

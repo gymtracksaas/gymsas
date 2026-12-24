@@ -53,7 +53,7 @@ function englishTexts(page: Page): Promise<string[]> {
         texts.push(element.getAttribute(name) ?? "");
       }
     }
-    return [...new Set(texts.map((text) => text.trim()).filter((text) => forbidden.test(text)))];
+    return [...new Set(texts.map((text) => text.replace(/« (?:Owner|platform_admin) »/g, "").trim()).filter((text) => forbidden.test(text)))];
   }, { source: ENGLISH_LABELS.source, flags: ENGLISH_LABELS.flags });
 }
 
@@ -199,33 +199,33 @@ test("every staff page renders for an Owner with its own heading and control", a
       },
       {
         path: "/dashboard/staff",
-        heading: "Staff",
-        probe: (p) => p.getByRole("button", { name: "Add staff", exact: true }),
+        heading: "Équipe",
+        probe: (p) => p.getByRole("button", { name: "Ajouter une personne", exact: true }),
       },
       {
         path: `/dashboard/staff/${staff.staffMembershipId}`,
-        heading: /journey-frontdesk@example\.test|Custom role account|Journey Front Desk/,
-        probe: (p) => p.getByRole("heading", { name: "Staff details", exact: true }),
+        heading: /journey-frontdesk@example\.test|Compte avec un rôle personnalisé|Journey Front Desk/,
+        probe: (p) => p.getByRole("heading", { name: "Informations de la personne", exact: true }),
       },
       {
         path: "/dashboard/roles",
-        heading: "Roles",
-        probe: (p) => p.getByRole("link", { name: "Create role", exact: true }),
+        heading: "Rôles",
+        probe: (p) => p.getByRole("link", { name: "Créer un rôle", exact: true }),
       },
       {
         path: `/dashboard/roles/${staff.customRoleId}`,
         heading: "Journey Front Desk",
-        probe: (p) => p.getByRole("heading", { name: "Permissions", exact: true }),
+        probe: (p) => p.getByRole("heading", { name: "Autorisations", exact: true }),
       },
       {
         path: "/dashboard/roles/new",
-        heading: "Create a role",
-        probe: (p) => p.getByLabel("Role name", { exact: true }),
+        heading: "Créer un rôle",
+        probe: (p) => p.getByLabel("Nom du rôle", { exact: true }),
       },
       {
         path: "/dashboard/sites",
         heading: "Sites",
-        probe: (p) => p.getByRole("button", { name: "Add site", exact: true }),
+        probe: (p) => p.getByRole("button", { name: "Ajouter un site", exact: true }),
       },
       {
         path: "/dashboard/deadlines",
@@ -360,9 +360,9 @@ test("public screens render without an authenticated workspace", async ({ page }
     },
     {
       path: "/login",
-      heading: "Sign in",
+      heading: "Se connecter",
       organizationScoped: false,
-      probe: (p) => p.getByLabel("Email", { exact: true }),
+      probe: (p) => p.getByLabel("E-mail", { exact: true }),
     },
   ];
 
@@ -701,6 +701,93 @@ test("daily gym screens show no English text and stay inside narrow screens", as
   }
 });
 
+test("access and management screens show no English text and stay inside narrow screens", async ({ page, acceptance }) => {
+  const stamp = randomUUID().slice(0, 8);
+  const organizationId = randomUUID();
+  const siteId = randomUUID();
+  const roleId = randomUUID();
+  const [staffId, formerStaffId] = [randomUUID(), randomUUID()];
+  const [staffUserId, formerStaffUserId] = [randomUUID(), randomUUID()];
+  acceptance.harness.adminSql(`
+    INSERT INTO app.organizations (id, name, slug, status)
+    VALUES ('${organizationId}', 'Salle Atlas', 'salle-equipe-${stamp}', 'active');
+    INSERT INTO app.sites (id, organization_id, name, timezone)
+    VALUES ('${siteId}', '${organizationId}', 'Site Agdal', 'Africa/Casablanca');
+    INSERT INTO app.staff_roles (id, organization_id, name, catalog_version)
+    VALUES ('${roleId}', '${organizationId}', 'Accueil', 1);
+    INSERT INTO app.staff_role_permissions (staff_role_id, permission_key)
+    VALUES ('${roleId}', 'members.read'), ('${roleId}', 'memberships.read'), ('${roleId}', 'memberships.update'), ('${roleId}', 'plans.read');
+    INSERT INTO auth.users (id) VALUES ('${staffUserId}'), ('${formerStaffUserId}');
+    INSERT INTO app.staff_memberships (id, organization_id, auth_user_id, role, custom_role_id, display_name, revoked_at)
+    VALUES ('${randomUUID()}', '${organizationId}', '${owner.userId}', 'owner', NULL, 'Nadia Alami', NULL),
+      ('${staffId}', '${organizationId}', '${staffUserId}', NULL, '${roleId}', 'Karim Idrissi', NULL),
+      ('${formerStaffId}', '${organizationId}', '${formerStaffUserId}', NULL, '${roleId}', 'Salma Bennani', now());
+    INSERT INTO app.site_assignments (organization_id, staff_membership_id, site_id)
+    VALUES ('${organizationId}', '${staffId}', '${siteId}');
+  `);
+  const scoped = (path: string) => `${LOCAL_WEB_URL}${path}?organization=${organizationId}`;
+
+  async function expectFrenchPages(paths: readonly string[]): Promise<void> {
+    for (const path of paths) {
+      for (const width of [1280, 390, 320]) {
+        await test.step(`${path} at ${width}px`, async () => {
+          await expectContainedViewport(page, { path, width, height: 844, requireSelector: "main h1" });
+          await expectFrenchScreen(page, path);
+        });
+      }
+    }
+  }
+
+  try {
+    await expectFrenchPages([
+      "/login", "/forgot-password", "/reset-password", "/invite", "/invite/account", "/adresse-inconnue",
+    ].map((path) => `${LOCAL_WEB_URL}${path}`));
+
+    await page.setViewportSize({ width: 1280, height: 844 });
+    await signIn(page, owner);
+    await expectFrenchPages([
+      "/dashboard/staff",
+      `/dashboard/staff/${staffId}`,
+      `/dashboard/staff/${formerStaffId}`,
+      "/dashboard/roles",
+      `/dashboard/roles/${roleId}`,
+      "/dashboard/roles/new",
+      "/dashboard/sites",
+    ].map(scoped));
+
+    await test.step("the staff, role and site dialogs are French", async () => {
+      await page.goto(scoped("/dashboard/staff"));
+      await page.getByRole("button", { name: "Ajouter une personne", exact: true }).click();
+      const staffForm = page.getByRole("dialog", { name: "Ajouter une personne", exact: true });
+      await staffForm.getByLabel("Rôle personnalisé").selectOption({ label: "Accueil" });
+      await expectFrenchScreen(page, "the add-person form");
+      await page.goto(scoped("/dashboard/roles"));
+      await page.getByRole("link", { name: "Créer un rôle", exact: true }).click();
+      await expect(page.getByRole("dialog", { name: "Créer un rôle", exact: true })
+        .getByRole("checkbox", { name: "Voir les membres", exact: true })).toBeVisible();
+      await expectFrenchScreen(page, "the new role dialog");
+      await page.goto(scoped("/dashboard/sites"));
+      await page.getByRole("button", { name: "Modifier le site Site Agdal", exact: true }).click();
+      await expect(page.getByRole("dialog", { name: "Modifier le site", exact: true })).toBeVisible();
+      await expectFrenchScreen(page, "the site form");
+    });
+
+    for (const [identity, path] of [
+      [JOURNEY_FIXTURES.multiOrganization, "/select-organization"],
+      [JOURNEY_FIXTURES.zeroSiteManager, "/no-sites"],
+      [JOURNEY_FIXTURES.platformAdmin, "/no-access"],
+    ] as const) {
+      await page.setViewportSize({ width: 1280, height: 844 });
+      await page.goto(`${LOCAL_WEB_URL}/logout`);
+      await signIn(page, identity);
+      await expectFrenchPages([`${LOCAL_WEB_URL}${path}`]);
+      await expect(page).toHaveURL(`${LOCAL_WEB_URL}${path}`);
+    }
+  } finally {
+    acceptance.harness.adminSql(`UPDATE app.staff_memberships SET revoked_at = now() WHERE organization_id = '${organizationId}' AND revoked_at IS NULL`);
+  }
+});
+
 test("semantic text keeps WCAG AA contrast in both themes", async ({ page }) => {
   await signIn(page, owner);
   await page.goto(dashboard("/dashboard"));
@@ -820,7 +907,7 @@ test("dialog forms and their full pages ask before discarding typed values", asy
     { title: "Modifier la formule", from: `/dashboard/plans/${planId}`, opener: "link", openerName: "Modifier la formule", field: "Nom de la formule", typed: "Typed", fullPage: `/dashboard/plans/${planId}/edit` },
     { title: "Créer un abonnement", from: "/dashboard/memberships", opener: "link", openerName: "Créer un abonnement", field: "Date de début", typed: "2031-01-05", cancelName: "Retour aux abonnements", fullPage: "/dashboard/memberships/new", chooseSite: true },
     { title: "Modifier l’abonnement", from: `/dashboard/memberships/${membershipId}`, opener: "link", openerName: "Modifier l’abonnement", field: "Date de fin", typed: "2031-01-05", fullPage: `/dashboard/memberships/${membershipId}/edit` },
-    { title: "Create a role", from: "/dashboard/roles", opener: "link", openerName: "Create role", field: "Role name", typed: "Typed", cancelName: "Cancel", fullPage: "/dashboard/roles/new" },
+    { title: "Créer un rôle", from: "/dashboard/roles", opener: "link", openerName: "Créer un rôle", field: "Nom du rôle", typed: "Typed", cancelName: "Annuler", fullPage: "/dashboard/roles/new" },
   ];
 
   try {
@@ -939,14 +1026,14 @@ test("dialog forms and their full pages ask before discarding typed values", asy
       await expect(keep).toBeFocused();
     });
 
-    await test.step("Cancel in Add staff", async () => {
+    await test.step("Cancel in the add-person form", async () => {
       await page.goto(dashboard("/dashboard/staff"));
-      const addStaff = page.getByRole("button", { name: "Add staff", exact: true });
-      const form = page.getByRole("dialog", { name: "Add staff", exact: true });
-      const name = form.getByLabel("Name", { exact: true });
-      const email = form.getByLabel("Email", { exact: true });
+      const addStaff = page.getByRole("button", { name: "Ajouter une personne", exact: true });
+      const form = page.getByRole("dialog", { name: "Ajouter une personne", exact: true });
+      const name = form.getByLabel("Nom", { exact: true });
+      const email = form.getByLabel("E-mail", { exact: true });
       const access = form.getByRole("checkbox", { name: site.name, exact: true });
-      const cancel = form.getByRole("button", { name: "Cancel", exact: true });
+      const cancel = form.getByRole("button", { name: "Annuler", exact: true });
 
       await addStaff.click();
       await cancel.click();
@@ -964,7 +1051,7 @@ test("dialog forms and their full pages ask before discarding typed values", asy
       await cancel.click();
       await discard.click();
       await expect(form).toHaveCount(0);
-      await expect(addStaff, "focus returns to Add staff").toBeFocused();
+      await expect(addStaff, "focus returns to its opener").toBeFocused();
       await addStaff.click();
       await expect(name).toHaveValue("");
       await expect(email).toHaveValue("");

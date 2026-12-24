@@ -49,11 +49,11 @@ export async function createStaffAction(_state: CreateStaffState, data: FormData
   const idempotencyKey = field(data, "idempotencyKey");
   const siteIds = data.getAll("siteIds").filter((entry): entry is string => typeof entry === "string");
   const preserved = { displayName, email, customRoleId, siteIds, idempotencyKey };
-  if (!displayName) return { ...preserved, field: "displayName", message: "Enter the person's name." };
+  if (!displayName) return { ...preserved, field: "displayName", message: "Saisissez le nom de la personne." };
   if (email.length > 254 || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) {
-    return { ...preserved, field: "email", message: "Enter a complete email address, such as name@example.com." };
+    return { ...preserved, field: "email", message: "Saisissez une adresse e-mail complète, par exemple nom@exemple.com." };
   }
-  if (!customRoleId) return { ...preserved, field: "customRoleId", message: "Choose a role." };
+  if (!customRoleId) return { ...preserved, field: "customRoleId", message: "Choisissez un rôle." };
   if (!organizationId || !/^[A-Za-z0-9._:-]{16,200}$/.test(idempotencyKey)) {
     return { ...preserved, message: staffFailureMessage("validation") };
   }
@@ -71,13 +71,13 @@ export async function createStaffAction(_state: CreateStaffState, data: FormData
       return { ...preserved, outcomeUnknown: true, message: STAFF_CREATION_UNKNOWN_MESSAGE };
     }
     if (customRoleId === "cashier" && result.failure === "conflict") {
-      return { ...preserved, message: "Creation conflict. Check for an existing account, a Caissier role with different rights, or a disabled permission." };
+      return { ...preserved, message: "Création impossible en l’état. Vérifiez si le compte existe déjà, si un rôle Caissier a d’autres droits ou si une autorisation est désactivée." };
     }
     return { ...preserved, message: staffFailureMessage(result.failure) };
   }
   revalidatePath("/dashboard/staff");
   if (result.data.status === "reconciliation_required") {
-    return { ...preserved, outcomeUnknown: true, message: "The request needs reconciliation. Retry with the same details; the operation key prevents duplicate accounts." };
+    return { ...preserved, outcomeUnknown: true, message: "Le résultat de la demande doit être vérifié. Réessayez avec les mêmes informations : aucun compte ne sera créé en double." };
   }
   return { message: null, created: { displayName, email, customRoleId, siteIds } };
 }
@@ -113,10 +113,10 @@ export async function deactivateStaffAction(
   const organizationId = value(data, "organizationId");
   const staffMembershipId = value(data, "staffMembershipId");
   if (!organizationId || !staffMembershipId) {
-    return { message: "Choose a staff member to deactivate.", outcome: "error" };
+    return { message: "Choisissez la personne à désactiver.", outcome: "error" };
   }
   if (value(data, "confirm") !== CONFIRM_VALUE) {
-    return { message: "Confirm the deactivation before continuing.", outcome: "error" };
+    return { message: "Confirmez la désactivation avant de continuer.", outcome: "error" };
   }
 
   const result = await createCustomerApiRequester().mutate<DeactivateStaffOutcome>({
@@ -132,8 +132,8 @@ export async function deactivateStaffAction(
   revalidatePath(`/dashboard/staff/${staffMembershipId.toLowerCase()}`);
   return {
     message: result.data.changed
-      ? "Access to this gym is revoked. The account keeps its sign-in and any other gym memberships."
-      : "This staff member was already deactivated.",
+      ? "L’accès à cette salle est révoqué. Le compte garde sa connexion et ses accès à d’autres salles."
+      : "Cette personne était déjà désactivée.",
     outcome: "success",
   };
 }
@@ -152,7 +152,7 @@ export async function previewAssignmentAction(input: {
   siteIds: string[];
 }): Promise<AssignmentPreviewResult> {
   if (!input.organizationId || !input.staffMembershipId || !input.customRoleId) {
-    return { ok: false, message: "Select one custom role and any sites before previewing." };
+    return { ok: false, message: "Choisissez un rôle personnalisé et les sites avant de voir la modification." };
   }
   const result = await createCustomerApiRequester().mutate<StaffAssignmentPreview>({
     path: `/staff/${encodeURIComponent(input.staffMembershipId)}/assignment-edits`,
@@ -164,7 +164,7 @@ export async function previewAssignmentAction(input: {
   if (!result.ok) {
     return { ok: false, message: staffFailureMessage(result.failure) };
   }
-  return { ok: true, message: "Review the exact change, then confirm it.", preview: result.data };
+  return { ok: true, message: "Vérifiez la modification exacte, puis confirmez-la.", preview: result.data };
 }
 
 export interface AssignmentConfirmResult {
@@ -188,10 +188,10 @@ export async function confirmAssignmentAction(input: {
   });
   if (!result.ok) {
     if (result.failure === "uncertain-mutation") {
-      return { ok: false, unknown: true, message: "The result is unknown. Reload this employee before making another change; no automatic retry was sent." };
+      return { ok: false, unknown: true, message: "Le résultat est inconnu. Rechargez la fiche de cette personne avant toute autre modification. Aucune nouvelle tentative n’a été envoyée." };
     }
     if (result.failure === "conflict") {
-      return { ok: false, unknown: false, message: "The employee or the selected role changed. Preview the current values again." };
+      return { ok: false, unknown: false, message: "La personne ou le rôle choisi a changé. Vérifiez de nouveau la modification avec les valeurs actuelles." };
     }
     return { ok: false, unknown: false, message: staffFailureMessage(result.failure) };
   }
@@ -201,7 +201,7 @@ export async function confirmAssignmentAction(input: {
     ok: true,
     unknown: false,
     message: result.data.changed
-      ? "Role and site access updated. New requests use the new grants immediately."
-      : "No change was needed. The reviewed proposal already matches the current assignment.",
+      ? "Rôle et sites mis à jour. Le nouvel accès s’applique immédiatement."
+      : "Aucune modification nécessaire. L’accès actuel correspond déjà à votre choix.",
   };
 }

@@ -48,7 +48,7 @@ export default async function RoleDetailPage({
     if (selection.failure === "forbidden") {
       const refused = await resolveRefusedWorkspace(query.organization, request, selection);
       if (refused) {
-        return <WorkspaceRefusal organization={refused.organization} workspace={refused.workspace} page="roles" title="Roles are unavailable" />;
+        return <WorkspaceRefusal organization={refused.organization} workspace={refused.workspace} page="roles" title="Rôles indisponibles" />;
       }
     }
     return <RolesFailure failure={selection.failure} />;
@@ -64,7 +64,7 @@ export default async function RoleDetailPage({
     <WorkspaceShell
       organization={selection.organization}
       workspace={selection.result.workspace}
-      trail={[{ label: "Roles", href: rolesHref }, { label: "Role details" }]}
+      trail={[{ label: "Rôles", href: rolesHref }, { label: "Détails du rôle" }]}
     >
       <section aria-labelledby="role-detail-heading" className="flex flex-col gap-3">
         <h1
@@ -74,14 +74,14 @@ export default async function RoleDetailPage({
           {role.data.name}
         </h1>
         <p className="max-w-3xl text-[15px] leading-relaxed text-muted-foreground">
-          Role details
+          Détails du rôle
         </p>
       </section>
 
       <Card className="max-w-3xl gap-5 rounded-2xl p-5 sm:p-7">
         <dl className="grid gap-4 sm:grid-cols-2">
-          <Detail label="Name" value={role.data.name} />
-          <Detail label="Created" value={created} />
+          <Detail label="Nom" value={role.data.name} />
+          <Detail label="Créé le" value={created} />
         </dl>
 
         <section aria-labelledby="role-permissions-heading" className="flex flex-col gap-3">
@@ -89,7 +89,7 @@ export default async function RoleDetailPage({
             className="text-lg font-semibold"
             id="role-permissions-heading"
           >
-            Permissions
+            Autorisations
           </h2>
           {role.data.permissions.length === 0 ? (
             <p className="text-sm leading-relaxed text-muted-foreground">
@@ -113,10 +113,15 @@ export default async function RoleDetailPage({
                     <p className="font-medium text-foreground">
                       {permission?.label ?? UNKNOWN_PERMISSION_LABEL}
                     </p>
+                    {permission?.explanation ? (
+                      <p className="mt-1 text-sm leading-relaxed text-foreground/80">
+                        {permission.explanation}
+                      </p>
+                    ) : null}
                     <p className="mt-2 text-sm leading-relaxed text-muted-foreground">
                       {availability
                         ? permissionAvailabilityLabel(availability)
-                        : "It gives no access."}
+                        : "Elle ne donne aucun accès."}
                     </p>
                     {requirement ? (
                       <p className="mt-1 text-sm leading-relaxed text-muted-foreground">
@@ -137,7 +142,7 @@ export default async function RoleDetailPage({
 
         <div>
           <Link className={BACK_LINK_CLASS} href={rolesHref} prefetch={false}>
-            Back to Roles
+            Retour aux rôles
           </Link>
         </div>
       </Card>

@@ -146,7 +146,7 @@ export function dashboardViewFor(input: {
   };
 }
 
-export const DASHBOARD_EYEBROW = "Gymtrack · Staff workspace";
+export const DASHBOARD_EYEBROW = "Gymtrack · Espace de travail";
 
 /* Organization picker ------------------------------------------------------ */
 
@@ -173,16 +173,16 @@ export function organizationOptions(
 ): OrganizationOption[] {
   return organizations.map((organization) => {
     const siteSummary = organization.status === "provisioning"
-      ? "Awaiting activation"
+      ? "En attente d’activation"
       : organization.status === "suspended" && organization.role !== "owner"
-        ? "Read-only — operational sites unavailable"
+        ? "Lecture seule : sites indisponibles"
         : organization.status === "suspended"
-          ? `${formatCount(organization.sites.length, "site")} in read context`
+          ? `${formatCount(organization.sites.length, "site")} en lecture seule`
           : organization.sites.length === 0
-            ? organization.role === "owner" ? "No sites set up" : "No assigned site scope"
+            ? organization.role === "owner" ? "Aucun site configuré" : "Aucun site attribué"
             : organization.role !== "owner"
-              ? `${formatCount(organization.sites.length, "assigned site")}`
-              : `${formatCount(organization.sites.length, "site")} returned`;
+              ? formatCount(organization.sites.length, "site attribué", "sites attribués")
+              : formatCount(organization.sites.length, "site");
     return {
       id: organization.id,
       href: organizationHref(organization.id),
@@ -196,9 +196,9 @@ export function organizationOptions(
 
 export function organizationPickerCopy(organizationCount: number): PageCopy {
   return {
-    eyebrow: "Gymtrack Space",
-    title: "Choose an organization",
-    lead: `You are staff in ${formatCount(organizationCount, "organization")}. Pick the one to open; you can switch later from the workspace header.`,
+    eyebrow: "Espace Gymtrack",
+    title: "Choisissez une organisation",
+    lead: `Vous faites partie de ${formatCount(organizationCount, "organisation")}. Choisissez celle à ouvrir ; vous pourrez changer plus tard depuis l’en-tête.`,
   };
 }
 
@@ -216,22 +216,22 @@ export interface RecoveryScreen {
  */
 export function noAccessState(): RecoveryScreen {
   return {
-    eyebrow: "Gymtrack Space",
-    lead: "You are signed in to Gymtrack, and this account is not staff in any organization yet.",
+    eyebrow: "Espace Gymtrack",
+    lead: "Vous êtes connecté à Gymtrack, mais ce compte ne fait encore partie d’aucune équipe.",
     state: {
-      status: "No workspace",
+      status: "Aucun espace",
       tone: "neutral",
-      title: "No Gymtrack workspace for this account",
+      title: "Aucun espace Gymtrack pour ce compte",
       description:
-        "This is an access fact, not a service problem: Gymtrack answered, and this account is not linked as staff to any organization. Nothing about your sign-in is broken.",
+        "Ce n’est pas un problème de service : Gymtrack a répondu, et ce compte ne fait partie de l’équipe d’aucune salle. Votre connexion fonctionne normalement.",
       steps: [
-        "Ask an organization owner to send this email address a Gymtrack invitation.",
-        "Open the invitation link from that email on this device.",
-        "Sign in with the invited address, or create that account if you do not have it yet.",
+        "Demandez au propriétaire d’une salle d’envoyer une invitation Gymtrack à cette adresse e-mail.",
+        "Ouvrez le lien d’invitation de cet e-mail sur cet appareil.",
+        "Connectez-vous avec l’adresse invitée, ou créez ce compte si vous ne l’avez pas encore.",
       ],
       actions: [
-        linkAction("/invite", "I have an invitation link", "primary"),
-        linkAction("/", "Back to home"),
+        linkAction("/invite", "J’ai un lien d’invitation", "primary"),
+        linkAction("/", "Retour à l’accueil"),
       ],
       logout: "secondary",
     },
@@ -245,22 +245,22 @@ export function noAccessState(): RecoveryScreen {
  */
 export function noSitesState(): RecoveryScreen {
   return {
-    eyebrow: "Gymtrack Space",
-    lead: "You are a Manager without an operational site assignment in the selected organization.",
+    eyebrow: "Espace Gymtrack",
+    lead: "Vous êtes Manager, mais aucun site ne vous est attribué dans la salle choisie.",
     state: {
-      status: "No site scope",
+      status: "Aucun site",
       tone: "caution",
-      title: "You are not assigned to a site yet",
+      title: "Aucun site ne vous est encore attribué",
       description:
-        "Site-scoped operations require an assignment, but organization-wide read-only features can still be available. This is about site scope, not about your account.",
+        "Il faut un site attribué pour travailler sur un site, mais les fonctions en lecture seule de toute la salle peuvent rester disponibles. Cela concerne vos sites, pas votre compte.",
       steps: [
-        "Open the selected organization workspace for organization-wide features.",
-        "Ask an Owner to assign you to an operational site.",
-        "Return to the workspace after the assignment is updated.",
+        "Ouvrez l’espace de la salle choisie pour les fonctions valables pour toute la salle.",
+        "Demandez à un propriétaire de vous attribuer un site.",
+        "Revenez dans l’espace après la mise à jour.",
       ],
       actions: [
-        linkAction("/select-organization", "Choose another organization", "primary"),
-        linkAction("/", "Back to home"),
+        linkAction("/select-organization", "Choisir une autre organisation", "primary"),
+        linkAction("/", "Retour à l’accueil"),
       ],
       logout: "secondary",
     },

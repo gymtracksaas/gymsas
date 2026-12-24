@@ -5,12 +5,12 @@ export async function login(page: Page, role: QaRole): Promise<void> {
   try {
     await page.goto("/login");
     await page
-      .getByLabel("Email", { exact: true })
+      .getByLabel("E-mail", { exact: true })
       .fill(process.env[`E2E_${role}_EMAIL`]!);
     await page
-      .getByLabel("Password", { exact: true })
+      .getByLabel("Mot de passe", { exact: true })
       .fill(process.env[`E2E_${role}_PASSWORD`]!);
-    await page.getByRole("button", { name: "Sign in", exact: true }).click();
+    await page.getByRole("button", { name: "Se connecter", exact: true }).click();
     await expect(page).toHaveURL(
       /\/(start|dashboard|admin|select-organization)(?:\?|$)/,
     );

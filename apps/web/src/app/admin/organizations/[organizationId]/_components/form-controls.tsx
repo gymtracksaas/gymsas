@@ -71,6 +71,7 @@ export function AdminTimeZoneField({
 
   return (
     <TimeZoneCombobox
+      locale="en"
       defaultValue={defaultValue}
       disabled={disabled}
       error={error}

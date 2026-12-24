@@ -70,9 +70,9 @@ test("sign-out is never expressed as a link, only as a POST-only control", () =>
       `${subject} must not offer sign-out as a link`,
     );
   }
-  assert.deepEqual(linkAction("/login", "Sign in"), {
+  assert.deepEqual(linkAction("/login", "Se connecter"), {
     href: "/login",
-    label: "Sign in",
+    label: "Se connecter",
     emphasis: "secondary",
   });
 });

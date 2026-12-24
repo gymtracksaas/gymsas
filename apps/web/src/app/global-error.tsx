@@ -9,5 +9,5 @@ export default function GlobalError({ error, retry }: { error: Error & { digest?
       void import("@/lib/telemetry/sentry-browser").then(({ captureBoundaryError }) => captureBoundaryError(error, "global")).catch(() => {});
     }
   }, [error]);
-  return <html lang="en"><body><main><h1>Something went wrong</h1><p>Please try again.</p><button type="button" onClick={retry}>Try again</button></main></body></html>;
+  return <html lang="fr"><body><main><h1>Un problème est survenu</h1><p>Veuillez réessayer.</p><button type="button" onClick={retry}>Réessayer</button></main></body></html>;
 }

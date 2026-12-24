@@ -55,14 +55,14 @@ const text = (html) => html.replaceAll("<!-- -->", "").split("<")
 const rows = (html) => html.split("<li").slice(1).map((part) => part.split("</li>")[0]);
 const count = (html, label) => text(html).split(" | ").filter((part) => part === label).length;
 
-test("Staff shows the team first, then Payment PIN, with one read and no permanent form", async () => {
+test("Staff shows the team first, then Code de caisse, with one read and no permanent form", async () => {
   const html = await staffPage([person(21), person(22)]);
-  const order = ["Staff", "Add staff", "Person 21", "Person 22", "Payment PIN"].map((label) => text(html).indexOf(label));
+  const order = ["Équipe", "Ajouter une personne", "Person 21", "Person 22", "Code de caisse"].map((label) => text(html).indexOf(label));
   assert.deepEqual(order, order.toSorted((left, right) => left - right));
   assert.ok(order.every((position) => position >= 0));
-  assert.equal(count(html, "Add staff"), 1);
-  assert.doesNotMatch(html, /<form|name="displayName"|Create staff account/);
-  assert.match(text(html), /Showing 1–2/);
+  assert.equal(count(html, "Ajouter une personne"), 1);
+  assert.doesNotMatch(html, /<form|name="displayName"|Créer le compte/);
+  assert.match(text(html), /Résultats 1–2/);
 });
 
 test("each row is one link with the name, role, first site names and state", async () => {
@@ -75,11 +75,11 @@ test("each row is one link with the name, role, first site names and state", asy
   ]);
   const listed = rows(html);
   assert.deepEqual(listed.map(text), [
-    "Person 21 | person-21@example.test | Front desk · Site 2, Site 3 +1 | Active",
-    "Person 22 | Manager · No site access | Active",
-    "Person 23 | Front desk · No site access | Deactivated",
-    "Person 21 | person-24@example.test | Front desk · Site 2 | Active",
-    "Name unavailable | person-25@example.test | Front desk · Site 2 | Active",
+    "Person 21 | person-21@example.test | Front desk · Site 2, Site 3 +1 | Actif",
+    "Person 22 | Manager · Aucun accès à un site | Actif",
+    "Person 23 | Front desk · Aucun accès à un site | Désactivé",
+    "Person 21 | person-24@example.test | Front desk · Site 2 | Actif",
+    "Nom indisponible | person-25@example.test | Front desk · Site 2 | Actif",
   ]);
   listed.forEach((row, index) => {
     assert.equal(row.split("<a ").length - 1, 1, "one target per row");
@@ -87,28 +87,28 @@ test("each row is one link with the name, role, first site names and state", asy
   });
 });
 
-test("an owner alone sees the explanation and Add staff, without an empty page range", async () => {
+test("an owner alone sees the explanation and Ajouter une personne, without an empty page range", async () => {
   const html = await staffPage([]);
-  assert.match(text(html), /No staff yet \| Add the people who work in this gym/);
-  assert.equal(count(html, "Add staff"), 2, "in the header and in the explanation");
-  assert.doesNotMatch(text(html), /Showing/);
-  assert.match(text(html), /Payment PIN/);
+  assert.match(text(html), /Aucune personne dans l’équipe \| Ajoutez les personnes qui travaillent dans cette salle/);
+  assert.equal(count(html, "Ajouter une personne"), 2, "in the header and in the explanation");
+  assert.doesNotMatch(text(html), /Résultats/);
+  assert.match(text(html), /Code de caisse/);
 });
 
-test("a read-only gym lists the team without Add staff or the Payment PIN change", async () => {
+test("a read-only gym lists the team without Ajouter une personne or the Code de caisse change", async () => {
   const html = await staffPage([person(21)], { organization: { ...owner, status: "suspended" } });
-  assert.match(text(html), /This organization is read-only/);
+  assert.match(text(html), /Cette salle est en lecture seule/);
   assert.match(text(html), /Person 21/);
-  assert.doesNotMatch(text(html), /Add staff|Payment PIN/);
+  assert.doesNotMatch(text(html), /Ajouter une personne|Code de caisse/);
 });
 
 test("a full page and later pages keep an exact range", async () => {
   const full = Array.from({ length: 25 }, (_, index) => person(200 + index));
   const only = await staffPage(full);
-  assert.match(text(only), /Showing 1–25/);
+  assert.match(text(only), /Résultats 1–25/);
   assert.doesNotMatch(text(only), /Page suivante/);
   const second = await staffPage([person(21)], { offset: 25 });
-  assert.match(text(second), /Page précédente \| Showing 26–26/);
+  assert.match(text(second), /Page précédente \| Résultats 26–26/);
 });
 
 const entry = (overrides = {}) => {

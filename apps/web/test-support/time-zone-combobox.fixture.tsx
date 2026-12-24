@@ -34,7 +34,7 @@ function TimeZoneHarness() {
             type="button"
             variant="outline"
             onClick={() => {
-              setError("Choose a valid time zone.");
+              setError("Choisissez un fuseau horaire valide.");
               setErrorKey((count) => count + 1);
             }}
           >
@@ -45,6 +45,7 @@ function TimeZoneHarness() {
 
       <form data-testid="utc-form" onSubmit={handleSubmit} className="space-y-4">
         <TimeZoneCombobox
+          locale="en"
           label="Legacy time zone"
           value={utcZone}
           onValueChange={setUtcZone}
@@ -63,8 +64,8 @@ function TimeZoneHarness() {
             }
           }}
         >
-          <DialogTitle>Edit site</DialogTitle>
-          <DialogDescription>Set the site local time zone.</DialogDescription>
+          <DialogTitle>Modifier le site</DialogTitle>
+          <DialogDescription>Indiquez le fuseau horaire du site.</DialogDescription>
           <form
             data-testid="dialog-form"
             onSubmit={(event) => {

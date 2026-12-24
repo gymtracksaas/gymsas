@@ -36,7 +36,7 @@ export function FirstSiteForm({ timezone, sessionRevision }: { timezone: string;
     if (pending) return;
     const trimmedName = name.trim();
     if (!trimmedName || trimmedName.length > 150) {
-      setNameError("Enter a site name.");
+      setNameError("Saisissez le nom du site.");
       setZoneError(null);
       setResult(null);
       setErrorKey((count) => count + 1);
@@ -52,7 +52,7 @@ export function FirstSiteForm({ timezone, sessionRevision }: { timezone: string;
     try {
       const outcome = await createFirstSiteAction(formData);
       if (outcome === "invalid") {
-        setZoneError("Choose a valid time zone. Your site name has been kept.");
+        setZoneError("Choisissez un fuseau horaire valide. Le nom du site a été conservé.");
         setResult(null);
         setErrorKey((count) => count + 1);
         captureProductEvent({ event: "first_site_submit_failed", reason: outcome }, epoch);
@@ -82,12 +82,11 @@ export function FirstSiteForm({ timezone, sessionRevision }: { timezone: string;
       className="space-y-6 rounded-2xl border border-border bg-card p-5 sm:p-6"
     >
       <p className="text-sm leading-relaxed text-muted-foreground">
-        Password changed. Next: create your first site. Gymtrack will activate
-        your organization when all checks pass.
+        Mot de passe modifié. Étape suivante : créez votre premier site. Gymtrack activera votre salle quand toutes les vérifications seront réussies.
       </p>
       <div className="space-y-4">
         <div className="space-y-1.5">
-          <label className="block text-sm font-medium text-foreground" htmlFor={nameId}>Site name</label>
+          <label className="block text-sm font-medium text-foreground" htmlFor={nameId}>Nom du site</label>
           <input
             aria-describedby={nameError ? nameErrorId : undefined}
             aria-invalid={nameError ? true : undefined}
@@ -118,7 +117,7 @@ export function FirstSiteForm({ timezone, sessionRevision }: { timezone: string;
             if (zoneError) setZoneError(null);
           }}
           readOnly={pending}
-          hint={`Defaults to ${timezone}. Used for cash totals, due dates and membership expiry at this site.`}
+          hint={`Par défaut : ${timezone}. Utilisé pour les totaux de caisse, les échéances et la fin des abonnements de ce site.`}
           error={zoneError}
           errorKey={errorKey}
           inputRef={zoneRef}
@@ -131,12 +130,12 @@ export function FirstSiteForm({ timezone, sessionRevision }: { timezone: string;
           className={`text-sm leading-relaxed ${resultTone(result)}`}
         >
           {result === "denied"
-            ? "Access changed. Sign in again or contact your administrator."
+            ? "Votre accès a changé. Reconnectez-vous ou contactez votre administrateur."
             : result === "blocked"
-              ? "Setup needs administrator review. No additional site was created."
+              ? "La configuration doit être vérifiée par un administrateur. Aucun autre site n’a été créé."
               : result === "completed"
-                ? "Site created. Opening your workspace…"
-                : "The result could not be confirmed. Check setup status before retrying; retry with the same details to recover safely."}
+                ? "Site créé. Ouverture de votre espace…"
+                : "Le résultat n’a pas pu être confirmé. Vérifiez l’état de la configuration avant de réessayer, puis réessayez avec les mêmes informations."}
         </p>
       ) : null}
       <div className="flex flex-wrap items-center gap-x-5 gap-y-3 border-t border-border pt-5">
@@ -145,10 +144,10 @@ export function FirstSiteForm({ timezone, sessionRevision }: { timezone: string;
           disabled={pending || result === "completed"}
           type="submit"
         >
-          {pending ? "Creating site…" : "Create first site"}
+          {pending ? "Création du site…" : "Créer le premier site"}
         </Button>
         <a className={onboardingLinkClass} href="/onboarding/first-site">
-          Check setup status
+          Vérifier l’état de la configuration
         </a>
       </div>
     </form></>

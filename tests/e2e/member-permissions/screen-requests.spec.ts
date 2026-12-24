@@ -157,9 +157,9 @@ test("each staff screen stays inside its request budget", async ({ page, accepta
     { path: `/dashboard/payments?recordedByAuthUserId=${owner.userId}`, heading: "Caisse", budget: ["GET /payments/ledger-stream"], bell: 0 },
     { path: `/dashboard/payments?recordedByAuthUserId=${owner.userId}&receivedFrom=2099-01-01`, heading: "Caisse", budget: ["GET /payments/ledger-stream"], bell: 0 },
     { path: "/dashboard/deadlines", heading: "Échéances", budget: ["GET /membership-deadlines"], bell: 0 },
-    { path: "/dashboard/staff", heading: "Staff", budget: ["GET /staff"], bell: 0 },
-    { path: "/dashboard/roles", heading: "Roles", budget: ["GET /staff-roles"] },
-    { path: "/dashboard/roles/new", heading: "Create a role", budget: ["GET /staff-roles/permissions"] },
+    { path: "/dashboard/staff", heading: "Équipe", budget: ["GET /staff"], bell: 0 },
+    { path: "/dashboard/roles", heading: "Rôles", budget: ["GET /staff-roles"] },
+    { path: "/dashboard/roles/new", heading: "Créer un rôle", budget: ["GET /staff-roles/permissions"] },
     { path: "/dashboard/sites", heading: "Sites", budget: ["GET /sites"], bell: 0 },
   ];
 
@@ -226,7 +226,7 @@ test("held list reads show neutral loading feedback before protected content", a
     { path: "/dashboard/payments", read: "/payments/ledger-stream", heading: "Caisse", link: "Caisse" },
     { path: "/dashboard/members", read: "/members", heading: "Membres", link: "Membres" },
     { path: "/dashboard/deadlines", read: "/membership-deadlines", heading: "Échéances", link: "Échéances" },
-    { path: "/dashboard/roles", read: "/staff-roles", heading: "Roles", link: "Rôles" },
+    { path: "/dashboard/roles", read: "/staff-roles", heading: "Rôles", link: "Rôles" },
   ];
   const feedback: { screen: string; navigation: string; feedbackMs: number; contentMs: number }[] = [];
   await signIn(page, owner);
@@ -254,29 +254,29 @@ test("held list reads show neutral loading feedback before protected content", a
   await testInfo.attach("loading-feedback.json", { body: JSON.stringify({ project: testInfo.project.name, feedback }, null, 2), contentType: "application/json" });
 });
 
-test("Staff reads role options once when Add staff opens and never for a list-only visit", async ({ page, completions }) => {
+test("Staff reads role options once when the add-person form opens and never for a list-only visit", async ({ page, completions }) => {
   await signIn(page, owner);
   const listOnly = await record(completions, async () => {
-    await open(page, "/dashboard/staff", "Staff");
+    await open(page, "/dashboard/staff", "Équipe");
   });
   expect(listOnly.filter(({ path }) => pathOnly(path) === "/staff-roles"), "a list-only visit reads no role options").toHaveLength(0);
 
-  const dialog = page.getByRole("dialog", { name: "Add staff", exact: true });
+  const dialog = page.getByRole("dialog", { name: "Ajouter une personne", exact: true });
   const opened = await record(completions, async () => {
-    await page.getByRole("button", { name: "Add staff", exact: true }).click();
+    await page.getByRole("button", { name: "Ajouter une personne", exact: true }).click();
     await expect(dialog).toBeVisible();
-    await expect(dialog.getByText("Loading custom roles…")).toHaveCount(0);
-    await dialog.getByLabel("Email", { exact: true }).focus();
-    await dialog.getByLabel("Custom role").focus();
+    await expect(dialog.getByText("Chargement des rôles personnalisés…")).toHaveCount(0);
+    await dialog.getByLabel("E-mail", { exact: true }).focus();
+    await dialog.getByLabel("Rôle personnalisé").focus();
   });
   expect(opened.filter(({ method, path }) => method === "GET" && pathOnly(path) === "/staff-roles"), "opening the dialog reads role options once").toHaveLength(1);
-  await expect(dialog.getByText("Custom roles are unavailable right now.")).toHaveCount(0);
+  await expect(dialog.getByText("Les rôles personnalisés sont indisponibles pour le moment.")).toHaveCount(0);
 
   const reopened = await record(completions, async () => {
     await page.keyboard.press("Escape");
     await expect(dialog).toHaveCount(0);
-    await page.getByRole("button", { name: "Add staff", exact: true }).click();
-    await expect(dialog.getByText("Loading custom roles…")).toHaveCount(0);
+    await page.getByRole("button", { name: "Ajouter une personne", exact: true }).click();
+    await expect(dialog.getByText("Chargement des rôles personnalisés…")).toHaveCount(0);
   });
   expect(reopened.filter(({ path }) => pathOnly(path) === "/staff-roles"), "a second opening reuses the fresh role options").toHaveLength(0);
 });
@@ -531,7 +531,7 @@ test("the bare dashboard address opens one gym with one call and sends everyone 
       restore: `DELETE FROM private.credential_gates WHERE auth_user_id = '${scopedStaff.userId}';`,
     },
     {
-      who: "expired session", fixture: owner, destination: "/login", heading: "Sign in", calls: [],
+      who: "expired session", fixture: owner, destination: "/login", heading: "Se connecter", calls: [],
       before: async () => {
         acceptance.auth.revokeSessions(owner);
         await page.context().clearCookies();
@@ -609,9 +609,9 @@ test("direct login lands on its workspace without a dashboard → start bounce",
     const started = events.length;
     const calls = await record(completions, async () => {
       await page.goto(`${LOCAL_WEB_URL}/login`);
-      await page.getByLabel("Email", { exact: true }).fill(fixture.email);
-      await page.getByLabel("Password", { exact: true }).fill(FIXTURE_PASSWORD);
-      await page.getByRole("button", { name: "Sign in", exact: true }).click();
+      await page.getByLabel("E-mail", { exact: true }).fill(fixture.email);
+      await page.getByLabel("Mot de passe", { exact: true }).fill(FIXTURE_PASSWORD);
+      await page.getByRole("button", { name: "Se connecter", exact: true }).click();
       await expect(page).toHaveURL((url) => url.pathname === destination && url.searchParams.get("entry") !== "login");
       if (fixture === owner) {
         await expect(page).toHaveURL((url) => url.searchParams.get("organization") === owner.organizationId);
@@ -652,8 +652,8 @@ function setVisibility(page: Page, value: "visible" | "hidden"): Promise<void> {
 }
 
 async function fillCredentials(page: Page, password: string): Promise<void> {
-  await page.getByLabel("Email", { exact: true }).fill(owner.email);
-  await page.getByLabel("Password", { exact: true }).fill(password);
+  await page.getByLabel("E-mail", { exact: true }).fill(owner.email);
+  await page.getByLabel("Mot de passe", { exact: true }).fill(password);
 }
 
 budgetTest("password login stays inside its staged request budget and a duplicated context read is caught", async ({ page, acceptance, budget: { recorder, report } }) => {
@@ -661,7 +661,7 @@ budgetTest("password login stays inside its staged request budget and a duplicat
   await fillCredentials(page, "incorrect-fixture-password");
   await recorder.settle();
   const failure = recorder.mark();
-  await page.getByRole("button", { name: "Sign in", exact: true }).click();
+  await page.getByRole("button", { name: "Se connecter", exact: true }).click();
   await expect(page.locator("#login-error"), "a rejected password reports the sign-in failure").toBeVisible();
   await recorder.settle();
   await expect(page).toHaveURL(url => url.pathname === "/login");
@@ -670,7 +670,7 @@ budgetTest("password login stays inside its staged request budget and a duplicat
   await fillCredentials(page, FIXTURE_PASSWORD);
   await recorder.settle();
   const login = recorder.mark();
-  await page.getByRole("button", { name: "Sign in", exact: true }).click();
+  await page.getByRole("button", { name: "Se connecter", exact: true }).click();
   await expect(page.getByRole("heading", { level: 1, name: owner.organizationName! })).toBeVisible({ timeout: 30_000 });
   const clickToShell = recorder.elapsed(login);
   const authToShell = recorder.sinceFirst(login, "auth", "POST /auth/v1/token?grant_type=password");

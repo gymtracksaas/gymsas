@@ -6,7 +6,7 @@ test("AUTH-04 anonymous dashboard request returns to login without arbitrary red
   await page.goto("/dashboard?entry=login&next=https://untrusted.invalid");
   await expect(page).toHaveURL(/\/login$/);
   await expect(
-    page.getByRole("heading", { name: "Sign in", exact: true }),
+    page.getByRole("heading", { name: "Se connecter", exact: true }),
   ).toBeVisible();
 });
 
@@ -32,7 +32,7 @@ for (const path of protectedBrowserRoutes) {
     await page.goto(`${path}?next=https://untrusted.invalid`);
     await expect(page).toHaveURL(/\/login$/);
     await expect(
-      page.getByRole("heading", { name: "Sign in", exact: true }),
+      page.getByRole("heading", { name: "Se connecter", exact: true }),
     ).toBeVisible();
   });
 }
@@ -62,23 +62,23 @@ for (const status of [400, 429]) {
     });
     await page.goto("/login");
     await page
-      .getByLabel("Email", { exact: true })
+      .getByLabel("E-mail", { exact: true })
       .fill("qa-invalid@example.invalid");
     await page
-      .getByLabel("Password", { exact: true })
+      .getByLabel("Mot de passe", { exact: true })
       .fill("synthetic-invalid-password");
     try {
-      await page.getByRole("button", { name: "Sign in", exact: true }).click();
-      await expect(page.getByRole("status").filter({ hasText: "Signing in…" })).toBeAttached();
-      await expect(page.getByRole("button", { name: "Signing in…" })).toBeDisabled();
+      await page.getByRole("button", { name: "Se connecter", exact: true }).click();
+      await expect(page.getByRole("status").filter({ hasText: "Connexion…" })).toBeAttached();
+      await expect(page.getByRole("button", { name: "Connexion…" })).toBeDisabled();
     } finally {
       releaseProvider();
     }
     await expect(
-      page.getByRole("alert").filter({ hasText: "Sign-in failed" }),
-    ).toHaveText("Sign-in failed: Invalid email or password.");
+      page.getByRole("alert").filter({ hasText: "Échec de la connexion" }),
+    ).toHaveText("Échec de la connexion : Adresse e-mail ou mot de passe incorrect.");
     await expect(
-      page.getByRole("button", { name: "Sign in", exact: true }),
+      page.getByRole("button", { name: "Se connecter", exact: true }),
     ).toBeEnabled();
     await expect(page.locator("body")).not.toContainText(
       "PRIVATE_PROVIDER_DETAIL",
@@ -96,11 +96,11 @@ test("AUTH-07/REG-09 callback rejects missing code and ignores injected destinat
   );
   expect(response?.status()).toBe(400);
   await expect(
-    page.getByRole("heading", { name: "Sign in could not be completed" }),
+    page.getByRole("heading", { name: "Connexion non terminée" }),
   ).toBeVisible();
   await expect(page.locator("body")).not.toContainText(
     "PRIVATE_PROVIDER_DETAIL",
   );
-  await page.getByRole("link", { name: "Back to sign in" }).click();
+  await page.getByRole("link", { name: "Retour à la connexion" }).click();
   await expect(page).toHaveURL(/\/login$/);
 });

@@ -12,9 +12,9 @@ const TONE_CLASS: Record<StaffResultTone, string> = {
 };
 
 const TONE_LABEL: Record<StaffResultTone, string> = {
-  success: "Success:",
-  error: "Not saved:",
-  warning: "Result unknown:",
+  success: "Réussi :",
+  error: "Non enregistré :",
+  warning: "Résultat inconnu :",
 };
 
 export function StaffResultMessage({ tone, title, message, focusOnMount = false, className = "", id }: {

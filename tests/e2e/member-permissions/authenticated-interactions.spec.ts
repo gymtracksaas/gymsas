@@ -382,7 +382,7 @@ test("login waits for hydration, announces progress, and loads the dashboard onc
     if (location.pathname !== "/login") return;
     new MutationObserver(() => {
       const status = document.querySelector('p[role="status"][aria-live="polite"]');
-      if (status?.textContent === "Opening workspace…") {
+      if (status?.textContent === "Ouverture de votre espace…") {
         sessionStorage.setItem("observed-login-handoff", status.textContent);
       }
     }).observe(document, { childList: true, subtree: true, characterData: true });
@@ -398,9 +398,9 @@ test("login waits for hydration, announces progress, and loads the dashboard onc
   });
   try {
     await page.goto(`${LOCAL_WEB_URL}/login`, { waitUntil: "commit" });
-    const email = page.getByLabel("Email", { exact: true });
-    const password = page.getByLabel("Password", { exact: true });
-    const submit = page.getByRole("button", { name: "Sign in", exact: true });
+    const email = page.getByLabel("E-mail", { exact: true });
+    const password = page.getByLabel("Mot de passe", { exact: true });
+    const submit = page.getByRole("button", { name: "Se connecter", exact: true });
     await test.step("login controls wait for client hydration", async () => {
       await expect(email, "email waits for hydration").toBeDisabled();
       await expect(password).toBeDisabled();
@@ -414,13 +414,13 @@ test("login waits for hydration, announces progress, and loads the dashboard onc
     await password.fill(FIXTURE_PASSWORD);
     const before = new Map(traffic.requests);
     await submit.click({ noWaitAfter: true });
-    const progress = page.getByRole("status").filter({ hasText: /Signing in|Opening workspace/ });
-    await expect(progress).toHaveText("Signing in…");
+    const progress = page.getByRole("status").filter({ hasText: /Connexion…|Ouverture de votre espace/ });
+    await expect(progress).toHaveText("Connexion…");
     await expect(email).toBeDisabled();
     await expect(password).toBeDisabled();
     releaseProvider();
     await expect(page).toHaveURL(url => url.pathname === "/dashboard" && url.search === `?organization=${JOURNEY_FIXTURES.owner.organizationId}`);
-    expect(await page.evaluate(() => sessionStorage.getItem("observed-login-handoff"))).toBe("Opening workspace…");
+    expect(await page.evaluate(() => sessionStorage.getItem("observed-login-handoff"))).toBe("Ouverture de votre espace…");
     await expect(page.getByRole("link", { name: "Ouvrir la caisse" })).toBeVisible();
     for (const title of ["Paiements en retard", "Abonnements bientôt expirés", "Abonnements expirés"]) {
       await expect(page.getByRole("region", { name: title, exact: true })
@@ -817,7 +817,7 @@ test("dashboard delayed cash logout revocation hides protected content before na
       await expectNoOwnerDashboard(page);
       await expect(page.getByLabel("Rechercher un membre")).toHaveCount(0);
       await expect(page.getByRole("link", { name: "Nouveau membre et encaissement", exact: true })).toHaveCount(0);
-      await expect(page.getByRole("button", { name: "Sign in", exact: true })).toBeVisible();
+      await expect(page.getByRole("button", { name: "Se connecter", exact: true })).toBeVisible();
     } finally {
       await other.close();
     }
@@ -973,9 +973,9 @@ test("direct login during an overview outage keeps workspace access closed witho
   traffic.responses.set(watchedPaths.overview, { status: 503, body: { code: "SERVICE_UNAVAILABLE" } });
   try {
     await page.goto("/login");
-    await page.getByLabel("Email", { exact: true }).fill(JOURNEY_FIXTURES.owner.email);
-    await page.getByLabel("Password", { exact: true }).fill(FIXTURE_PASSWORD);
-    await page.getByRole("button", { name: "Sign in", exact: true }).click();
+    await page.getByLabel("E-mail", { exact: true }).fill(JOURNEY_FIXTURES.owner.email);
+    await page.getByLabel("Mot de passe", { exact: true }).fill(FIXTURE_PASSWORD);
+    await page.getByRole("button", { name: "Se connecter", exact: true }).click();
     await expect(page.getByRole("heading", { name: "Tableau de bord temporairement indisponible" })).toBeVisible();
     await expect(page.getByRole("heading", { name: "Accueil" })).toHaveCount(0);
     expect(traffic.count(watchedPaths.overview) - overviewBefore, "the authoritative bootstrap is tried once").toBe(1);
@@ -995,7 +995,7 @@ test("a context-only outage keeps workspace access closed", async ({ page, traff
   traffic.responses.set(watchedPaths.context, { status: 503, body: { code: "SERVICE_UNAVAILABLE" } });
   try {
     await page.goto("/start");
-    await expect(page.getByRole("heading", { name: "We could not load your workspaces" })).toBeVisible();
+    await expect(page.getByRole("heading", { name: "Nous n’avons pas pu charger vos espaces" })).toBeVisible();
     await expect(page).toHaveURL(/\/start$/);
     expect(traffic.count(watchedPaths.onboarding)).toBeGreaterThan(onboardingBefore);
   } finally {
@@ -1030,7 +1030,7 @@ for (const [role, fixture] of [
       await signIn(page, fixture);
       if (role === "denied") await expect(page).toHaveURL(/\/no-access$/);
       else if (role === "credential-gated") {
-        await expect(page.getByRole("heading", { name: "Credential access revoked" })).toBeVisible();
+        await expect(page.getByRole("heading", { name: "Accès révoqué" })).toBeVisible();
       }
       else {
         await expect(page).toHaveURL(url => url.pathname === "/dashboard" && url.searchParams.get("organization") === fixture.organizationId);
@@ -1711,7 +1711,7 @@ test("Owner logout invalidates a second tab on its next protected request", asyn
       await second.reload();
       await expect(second).toHaveURL(/\/login(?:\?|$)/);
       await expect(second.getByRole("heading", { name: "Membres", exact: true })).toHaveCount(0);
-      await expect(second.getByRole("button", { name: "Sign in", exact: true })).toBeVisible();
+      await expect(second.getByRole("button", { name: "Se connecter", exact: true })).toBeVisible();
     });
     await signIn(second, owner);
     await second.goto(membersUrl(owner.organizationId));
@@ -1734,7 +1734,7 @@ test("Owner logout, protected history and re-entry keep organization scope", asy
     await expect(page).toHaveURL(/\/$/);
     await page.goBack();
     await expect(page, "history navigation must return to the login boundary").toHaveURL(/\/login(?:\?|$)/);
-    await expect(page.getByRole("button", { name: "Sign in", exact: true }), "logged-out history renders the login form").toBeVisible();
+    await expect(page.getByRole("button", { name: "Se connecter", exact: true }), "logged-out history renders the login form").toBeVisible();
     await page.goto(membersUrl(organizationId));
     await expect(page, "direct protected navigation also requires sign-in").toHaveURL(/\/login(?:\?|$)/);
   });
@@ -1803,7 +1803,7 @@ test("WP04 owner logout hides the other tab before navigation", async ({ page, c
   const other = await logoutInOtherTab(context);
   await expect(page).toHaveURL(/\/login(?:\?|$)/);
   await expectNoOwnerDashboard(page);
-  await expect(page.getByRole("button", { name: "Sign in", exact: true })).toBeVisible();
+  await expect(page.getByRole("button", { name: "Se connecter", exact: true })).toBeVisible();
   await other.close();
 });
 

@@ -20,10 +20,10 @@ import {
 } from "../contracts";
 
 const AVAILABILITY_LABELS: Record<PermissionAvailability, string> = {
-  "owner-only": "Owner only",
-  unavailable: "Unavailable",
-  "not-activated": "Can be selected · Access unavailable",
-  active: "Available",
+  "owner-only": "Réservée au propriétaire",
+  unavailable: "Indisponible",
+  "not-activated": "Peut être choisie · Accès indisponible",
+  active: "Disponible",
 };
 
 /**
@@ -92,7 +92,7 @@ export function RoleForm({
       <input name="organizationId" type="hidden" value={organizationId} />
       <div>
         <label className="block text-sm font-medium text-foreground" htmlFor="name">
-          Role name
+          Nom du rôle
         </label>
         <input
           aria-describedby="name-hint"
@@ -108,15 +108,14 @@ export function RoleForm({
           value={name}
         />
         <p className="mt-2 text-xs text-muted-foreground" id="name-hint">
-          Up to 60 characters. The name must be unique in this gym. &ldquo;Owner&rdquo; and
-          &ldquo;platform_admin&rdquo; are reserved and cannot be used.
+          60 caractères au maximum. Le nom doit être unique dans cette salle. « Owner » et « platform_admin » sont réservés et ne peuvent pas être utilisés.
         </p>
       </div>
 
       <fieldset className="space-y-5 border-0 p-0" disabled={blocked}>
-        <legend className="text-sm font-medium text-foreground">Permissions</legend>
+        <legend className="text-sm font-medium text-foreground">Autorisations</legend>
         <p className="text-xs text-muted-foreground">
-          Select the permissions this role needs, including any listed requirements.
+          Choisissez les autorisations nécessaires à ce rôle, avec celles indiquées comme requises.
         </p>
         {groups.map((group) => (
           <fieldset className="rounded-xl border border-border bg-card p-4" key={group.group}>
@@ -145,6 +144,9 @@ export function RoleForm({
                         {permission.label}
                       </label>
                       <span className="mt-0.5 block space-y-0.5 text-xs" id={`${id}-description`}>
+                        {permission.explanation ? (
+                          <span className="block text-foreground/80">{permission.explanation}</span>
+                        ) : null}
                         <span className="block text-muted-foreground">{AVAILABILITY_LABELS[availability]}</span>
                         {requirement ? <span className="block text-foreground/80">{requirement}</span> : null}
                         {permission.limitation ? (
@@ -168,15 +170,14 @@ export function RoleForm({
         >
           <p>{state.message}</p>
           <p className="mt-2">
-            This form will not send another request. Check whether the role exists
-            before you start again.
+            Ce formulaire n’enverra pas d’autre demande. Vérifiez si le rôle existe avant de recommencer.
           </p>
           <Link
             className="mt-2 inline-block text-sm font-semibold text-primary underline"
             href={roleListHref(organizationId)}
             prefetch={false}
           >
-            Check roles
+            Vérifier les rôles
           </Link>
         </div>
       ) : state.message ? (
@@ -190,10 +191,10 @@ export function RoleForm({
       ) : null}
       <Button variant="unstyled" className={FORM_SUBMIT_CLASS} disabled={blocked} type="submit">
         {pending
-          ? "Creating role…"
+          ? "Création du rôle…"
           : uncertain
-            ? "Check roles before creating again"
-            : "Create role"}
+            ? "Vérifiez les rôles avant de recommencer"
+            : "Créer le rôle"}
       </Button>
     </form>
   );

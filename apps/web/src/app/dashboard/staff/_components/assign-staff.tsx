@@ -55,7 +55,7 @@ export function AssignStaffForm({
   const [applying, setApplying] = useState(false);
 
   const siteName = (id: string) =>
-    sites.find((site) => site.id.toLowerCase() === id.toLowerCase())?.name ?? "Unavailable site";
+    sites.find((site) => site.id.toLowerCase() === id.toLowerCase())?.name ?? "Site indisponible";
   const permissionName = (key: string) =>
     permissions.find((permission) => permission.key === key)?.label ?? UNKNOWN_PERMISSION_LABEL;
 
@@ -100,7 +100,7 @@ export function AssignStaffForm({
         });
         if (response.ok) {
           setPhase({ kind: "applied", message: response.message });
-          setResult({ tone: "success", title: "Access updated", message: response.message });
+          setResult({ tone: "success", title: "Accès mis à jour", message: response.message });
           setPreview(null);
         } else if (response.unknown) {
           setUnknown(true);
@@ -108,7 +108,7 @@ export function AssignStaffForm({
         } else {
           setPreview(null);
           setDialogOpen(false);
-          setResult({ tone: "error", title: "Review the change again", message: response.message });
+          setResult({ tone: "error", title: "Vérifiez de nouveau la modification", message: response.message });
         }
       } finally {
         setApplying(false);
@@ -137,25 +137,23 @@ export function AssignStaffForm({
   return (
     <div className="grid gap-4">
       <label className="grid gap-1 text-sm">
-        Replacement custom role
+        Nouveau rôle personnalisé
         <NativeSelect
           className="rounded-lg border border-border bg-background px-3 py-2"
           disabled={pending || unknown}
           onChange={(event) => { setRoleId(event.target.value); setPreview(null); }}
           value={roleId}
         >
-          <option disabled value="">Select one role</option>
+          <option disabled value="">Choisissez un rôle</option>
           {roles.map((role) => (
             <option key={role.id} value={role.id}>{role.name}</option>
           ))}
         </NativeSelect>
       </label>
       <fieldset className="grid gap-2">
-        <legend className="text-sm font-semibold">Complete site access</legend>
+        <legend className="text-sm font-semibold">Accès complet aux sites</legend>
         <p className="text-sm text-muted-foreground">
-          The checked sites replace this employee&apos;s site access. Leaving all
-          unchecked removes every site-scoped grant; organization-wide plan
-          permissions still follow the selected role.
+          Les sites cochés remplacent les sites actuels de cette personne. Si aucun site n’est coché, elle perd tous les droits liés aux sites. Les autorisations sur les formules, valables pour toute la salle, suivent toujours le rôle choisi.
         </p>
         {sites.map((site) => (
           <label className="flex items-center gap-2 text-sm" key={site.id}>
@@ -168,7 +166,7 @@ export function AssignStaffForm({
             {site.name}
           </label>
         ))}
-        {sites.length === 0 ? <p className="text-sm text-muted-foreground">There are no sites in this gym.</p> : null}
+        {sites.length === 0 ? <p className="text-sm text-muted-foreground">Cette salle n’a aucun site.</p> : null}
       </fieldset>
       <div className="flex flex-wrap items-center gap-3">
         <Button variant="unstyled"
@@ -178,7 +176,7 @@ export function AssignStaffForm({
           ref={previewButton}
           type="button"
         >
-          {pending && !dialogOpen ? "Preparing preview…" : "Preview exact change"}
+          {pending && !dialogOpen ? "Préparation de l’aperçu…" : "Voir la modification exacte"}
         </Button>
       </div>
       {result ? (
@@ -205,7 +203,7 @@ export function AssignStaffForm({
                 </span>
                 <div className="min-w-0 space-y-1">
                   <DialogTitle className="text-lg font-semibold leading-snug text-success-foreground outline-none" ref={appliedHeading} tabIndex={-1}>
-                    Access updated
+                    Accès mis à jour
                   </DialogTitle>
                   <DialogDescription className="break-words text-sm text-muted-foreground">
                     {staffName}: {phase.message}
@@ -213,7 +211,7 @@ export function AssignStaffForm({
                 </div>
               </div>
               <div className="flex flex-col gap-2 sm:flex-row sm:justify-end">
-                <Button className={PRIMARY_ACTION_CLASS} onClick={() => setDialogOpen(false)} type="button" variant="unstyled">Close</Button>
+                <Button className={PRIMARY_ACTION_CLASS} onClick={() => setDialogOpen(false)} type="button" variant="unstyled">Fermer</Button>
               </div>
             </div>
           ) : preview ? (
@@ -221,55 +219,55 @@ export function AssignStaffForm({
               <div className="flex items-start justify-between gap-3">
                 <div className="min-w-0 space-y-1">
                   <DialogTitle className="break-words text-lg font-semibold leading-snug text-foreground">
-                    Change access for {staffName}?
+                    Modifier l’accès de {staffName} ?
                   </DialogTitle>
                   <DialogDescription className="text-sm text-muted-foreground">
                     {unchanged
-                      ? "The selected role and sites are the current ones."
-                      : "Review the change before confirming. Nothing is saved until you confirm."}
+                      ? "Le rôle et les sites choisis sont déjà ceux de cette personne."
+                      : "Vérifiez la modification avant de confirmer. Rien n’est enregistré avant votre confirmation."}
                   </DialogDescription>
                 </div>
-                <Button aria-label="Close dialog" className="shrink-0" disabled={pending} onClick={closeDialog} size="icon-operational" type="button" variant="ghost">
+                <Button aria-label="Fermer la fenêtre" className="shrink-0" disabled={pending} onClick={closeDialog} size="icon-operational" type="button" variant="ghost">
                   <X aria-hidden="true" className="size-4" />
                 </Button>
               </div>
 
               {unchanged ? (
                 <p className="rounded-lg border border-border bg-muted/40 px-4 py-3 text-sm text-foreground" role="status">
-                  Nothing to change.
+                  Rien à modifier.
                 </p>
               ) : (
                 <dl className="grid gap-3 text-sm">
                   <div>
-                    <dt className="text-[11px] font-semibold uppercase tracking-[0.1em] text-muted-foreground">Role</dt>
+                    <dt className="text-[11px] font-semibold uppercase tracking-[0.1em] text-muted-foreground">Rôle</dt>
                     <dd className="mt-1 flex flex-wrap items-center gap-2 break-words text-foreground">
-                      <span>{preview.currentRole.name ?? "Unavailable role"}</span>
+                      <span>{preview.currentRole.name ?? "Rôle indisponible"}</span>
                       {preview.currentRole.id !== preview.proposedRole.id ? (
                         <>
                           <ArrowRight aria-hidden="true" className="size-4 text-muted-foreground" />
-                          <span className="sr-only">changes to</span>
-                          <span className="font-semibold">{preview.proposedRole.name ?? "Unavailable role"}</span>
+                          <span className="sr-only">devient</span>
+                          <span className="font-semibold">{preview.proposedRole.name ?? "Rôle indisponible"}</span>
                         </>
                       ) : (
-                        <span className="text-muted-foreground">(unchanged)</span>
+                        <span className="text-muted-foreground">(inchangé)</span>
                       )}
                     </dd>
                   </div>
                   {preview.removedSiteIds.length ? (
                     <div>
-                      <dt className="text-[11px] font-semibold uppercase tracking-[0.1em] text-muted-foreground">Sites removed</dt>
+                      <dt className="text-[11px] font-semibold uppercase tracking-[0.1em] text-muted-foreground">Sites retirés</dt>
                       <dd className="mt-1 break-words text-foreground">{preview.removedSiteIds.map(siteName).join(", ")}</dd>
                     </div>
                   ) : null}
                   {preview.addedSiteIds.length ? (
                     <div>
-                      <dt className="text-[11px] font-semibold uppercase tracking-[0.1em] text-muted-foreground">Sites added</dt>
+                      <dt className="text-[11px] font-semibold uppercase tracking-[0.1em] text-muted-foreground">Sites ajoutés</dt>
                       <dd className="mt-1 break-words text-foreground">{preview.addedSiteIds.map(siteName).join(", ")}</dd>
                     </div>
                   ) : null}
                   {preview.effectiveRemoved.length ? (
                     <div className="rounded-lg border border-danger-border bg-danger/50 px-3 py-2.5 text-danger-foreground">
-                      <dt className="flex items-center gap-1.5 font-semibold"><MinusCircle aria-hidden="true" className="size-4" />Can no longer</dt>
+                      <dt className="flex items-center gap-1.5 font-semibold"><MinusCircle aria-hidden="true" className="size-4" />Ne pourra plus</dt>
                       <dd className="mt-1">
                         <ul className="list-disc space-y-0.5 pl-5">
                           {preview.effectiveRemoved.map((key) => <li className="break-words" key={key}>{permissionName(key)}</li>)}
@@ -279,7 +277,7 @@ export function AssignStaffForm({
                   ) : null}
                   {preview.effectiveAdded.length ? (
                     <div className="rounded-lg border border-success-border bg-success px-3 py-2.5 text-success-foreground">
-                      <dt className="flex items-center gap-1.5 font-semibold"><PlusCircle aria-hidden="true" className="size-4" />Can now</dt>
+                      <dt className="flex items-center gap-1.5 font-semibold"><PlusCircle aria-hidden="true" className="size-4" />Pourra maintenant</dt>
                       <dd className="mt-1">
                         <ul className="list-disc space-y-0.5 pl-5">
                           {preview.effectiveAdded.map((key) => <li className="break-words" key={key}>{permissionName(key)}</li>)}
@@ -302,11 +300,11 @@ export function AssignStaffForm({
 
               <div className="flex flex-col-reverse gap-2 sm:flex-row sm:justify-end">
                 <Button className={SECONDARY_ACTION_CLASS} disabled={applying} onClick={closeDialog} type="button" variant="unstyled">
-                  {unchanged || phase.kind === "refused" ? "Close" : "Cancel"}
+                  {unchanged || phase.kind === "refused" ? "Fermer" : "Annuler"}
                 </Button>
                 {!unchanged && phase.kind === "review" ? (
                   <Button className={PRIMARY_ACTION_CLASS} disabled={pending || unknown} onClick={confirm} type="button" variant="unstyled">
-                    {pending ? "Applying…" : "Confirm change"}
+                    {pending ? "Application…" : "Confirmer la modification"}
                   </Button>
                 ) : null}
               </div>
@@ -319,5 +317,5 @@ export function AssignStaffForm({
 }
 
 function AlertText({ name }: { name: string }) {
-  return <>{name} will not see any site until you assign one.</>;
+  return <>{name} ne verra aucun site tant que vous n’en attribuez pas.</>;
 }
