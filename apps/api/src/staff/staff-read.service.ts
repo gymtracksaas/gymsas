@@ -24,7 +24,7 @@ function staffSearchPredicate(search: string) {
     nullif(btrim(${staffMemberships.contactEmail}, ${labelWhitespace}), ''),
     ${userId}
   )`;
-  return sql`(${label} ilike ${pattern} escape '!' or ${userId} ilike ${pattern} escape '!' or (case when ${staffMemberships.role} = 'owner' then 'Owner' else 'Assistant' end) ilike ${pattern} escape '!')`;
+  return sql`(${label} ilike ${pattern} escape '!' or ${userId} ilike ${pattern} escape '!' or (case when ${staffMemberships.role} = 'owner' then 'Propriétaire Owner' else 'Assistant' end) ilike ${pattern} escape '!')`;
 }
 
 @Injectable()
