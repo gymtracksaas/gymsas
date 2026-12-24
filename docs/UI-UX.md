@@ -174,7 +174,8 @@ The Platform Admin organization detail offers **Créer un compte propriétaire**
   A profile opened directly returns to the default Members view.
 - Members, Memberships, Plans and Caisse show **Clear filters** (**Réinitialiser**)
   only while the address holds a filter or a search (`_lib/applied-filters.ts`).
-  An unavailable list or an invalid filter keeps the action. Clearing shows the
+  An unavailable list, an invalid filter or a site outside the reader's access keeps
+  the action. A role that cannot open the page at all does not get it. Clearing shows the
   complete list and moves the focus to the first filter field. The fields never
   move when the action appears.
 - Under 640 px, Échéances and Caisse show each table row as a card with its

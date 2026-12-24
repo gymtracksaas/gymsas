@@ -36,6 +36,7 @@ Rolling ledger of recent non-trivial Gymtrack tasks used by the [workflow skill]
 - **Friction / mistake observed:** The Caisse reset rebuilt its fields inside the click, before the link could navigate, so the browser could reload the whole page. The issue also expects filters to work without JavaScript, but the fields stay disabled until the page is ready.
 - **Root cause:** React applies a state change from a document listener before the event reaches the link.
 - **Guardrail:** None (one-off). The Caisse journey now checks the address, the focus and the removed action after a reset.
+- **Found by the v1.10.0 release gate:** A filtered list refused because of its site has its own page, `WorkspaceRefusal`, which did not get the clear action. `clear-filters.test.mjs` now covers that refusal on the four lists, so the pull request checks catch it before the browser run.
 
 ### 2026-12-23 — Issue #639 (member number, phone and site)
 - **Lane & model(s):** Standard — Claude Opus, solo.

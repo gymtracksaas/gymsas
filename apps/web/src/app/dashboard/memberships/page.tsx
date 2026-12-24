@@ -54,7 +54,7 @@ export default async function MembershipsPage({ searchParams }: { searchParams: 
     if (result.failure === "forbidden") {
       const refused = await resolveRefusedWorkspace(organizationId, request, result);
       if (refused) {
-        return <WorkspaceRefusal organization={refused.organization} workspace={refused.workspace} page="memberships" title="Memberships unavailable" message={membershipFailureMessage("forbidden", { organization: refused.organization, capability: "read", request: { memberFiltered: Boolean(filters.memberId) } })} />;
+        return <WorkspaceRefusal clearHref={clearHref} organization={refused.organization} workspace={refused.workspace} page="memberships" title="Memberships unavailable" message={membershipFailureMessage("forbidden", { organization: refused.organization, capability: "read", request: { memberFiltered: Boolean(filters.memberId) } })} />;
       }
     }
     return <MembershipFailure clearHref={clearHref} failure={result.failure} code={result.code} />;

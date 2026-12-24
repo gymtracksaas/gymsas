@@ -69,7 +69,7 @@ export default async function PlansPage({ searchParams }: { searchParams: Promis
     if (result.failure === "forbidden") {
       const refused = await resolveRefusedWorkspace(organizationId, request, result);
       if (refused) {
-        return <WorkspaceRefusal organization={refused.organization} workspace={refused.workspace} page="plans" title="Plans are unavailable" message={planReadDeniedMessage(refused.organization)} />;
+        return <WorkspaceRefusal clearHref={clearHref} organization={refused.organization} workspace={refused.workspace} page="plans" title="Plans are unavailable" message={planReadDeniedMessage(refused.organization)} />;
       }
     }
     return <PlanFailure clearHref={clearHref} failure={result.failure} />;

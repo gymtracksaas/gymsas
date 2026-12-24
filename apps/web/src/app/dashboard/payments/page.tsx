@@ -65,7 +65,7 @@ export default async function PaymentsPage({ searchParams }: PageParams) {
     if (projected.failure === "forbidden") {
       const refused = await resolveRefusedWorkspace(params.organization, request);
       if (refused) {
-        return <WorkspaceRefusal organization={refused.organization} workspace={refused.workspace} page="payments" title="Accès refusé" lang="fr-MA" />;
+        return <WorkspaceRefusal clearHref={clearHref} organization={refused.organization} workspace={refused.workspace} page="payments" title="Accès refusé" lang="fr-MA" />;
       }
     }
     return <Unavailable clearHref={clearHref} denied={projected.failure === "forbidden"} retry={projected.failure !== "forbidden"} />;
@@ -77,7 +77,7 @@ export default async function PaymentsPage({ searchParams }: PageParams) {
     if (selection.failure === "forbidden") {
       const refused = await resolveRefusedWorkspace(params.organization, request, selection);
       if (refused) {
-        return <WorkspaceRefusal organization={refused.organization} workspace={refused.workspace} page="payments" title="Accès refusé" lang="fr-MA" />;
+        return <WorkspaceRefusal clearHref={clearHref} organization={refused.organization} workspace={refused.workspace} page="payments" title="Accès refusé" lang="fr-MA" />;
       }
     }
     return <Unavailable clearHref={clearHref} denied={selection.failure === "forbidden"} retry={selection.failure !== "forbidden"} />;

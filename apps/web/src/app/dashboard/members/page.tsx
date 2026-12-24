@@ -74,7 +74,7 @@ export default async function MembersPage({ searchParams }: { searchParams: Prom
     if (result.failure === "forbidden") {
       const refused = await resolveRefusedWorkspace(selectedId, request, result);
       if (refused) {
-        return <WorkspaceRefusal organization={refused.organization} workspace={refused.workspace} page="members" title="Members are unavailable" message={pageRefusalMessage("members", refused.organization)} />;
+        return <WorkspaceRefusal clearHref={clearHref} organization={refused.organization} workspace={refused.workspace} page="members" title="Members are unavailable" message={pageRefusalMessage("members", refused.organization)} />;
       }
     }
     return <MemberFailure clearHref={clearHref} failure={result.failure} />;
