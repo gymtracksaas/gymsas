@@ -6,6 +6,7 @@ import type { MeContextOrganization, SelectedWorkspace } from "@/lib/api/me-cont
 import { SESSION_INVALIDATED_REAUTH_PATH } from "@/lib/api/workspace-bootstrap";
 import {
   WORKSPACE_PAGE_LABELS,
+  canOpenWorkspacePage,
   dashboardReturnHref,
   pageRefusalMessage,
   type WorkspacePageKey,
@@ -70,6 +71,7 @@ export async function WorkspaceRefusal({
   title,
   message,
   lang,
+  clearHref,
   inDialog = false,
 }: {
   organization: MeContextOrganization;
@@ -81,6 +83,7 @@ export async function WorkspaceRefusal({
   title: string;
   message?: string;
   lang?: string;
+  clearHref?: string;
   inDialog?: boolean;
 }) {
   const isFrench = lang === "fr-MA";
@@ -114,6 +117,11 @@ export async function WorkspaceRefusal({
           <ActionLink emphasis="primary" href={backHref}>
             {isFrench ? "Retour au tableau de bord" : "Back to dashboard"}
           </ActionLink>
+          {clearHref && canOpenWorkspacePage(organization, page) ? (
+            <ActionLink emphasis="secondary" href={clearHref}>
+              {isFrench ? "Réinitialiser" : "Clear filters"}
+            </ActionLink>
+          ) : null}
           {showSwitch ? (
             <ActionLink emphasis="secondary" href="/select-organization">
               {isFrench ? "Changer d’organisation" : "Switch organization"}

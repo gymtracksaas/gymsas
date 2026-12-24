@@ -77,3 +77,22 @@ test("Caisse keeps Réinitialiser when the filter is invalid or the ledger fails
   assert.deepEqual(failed.clear, [target]);
   assert.deepEqual((await render("payments/page.tsx", {}, 503)).clear, []);
 });
+
+test("a filter on a site outside the reader's access can still be cleared", async () => {
+  const siteId = id(3);
+  const reader = { ...organization, role: "custom", customRole: { id: id(9), name: "Reader", permissions: [] } };
+  const refuse = async (file, member) => {
+    globalThis.fetch = async (url) => new URL(String(url)).pathname === "/v1/me/context"
+      ? Response.json({ user, organizations: [member], platformAdmin: false })
+      : Response.json({ code: "FORBIDDEN" }, { status: 403 });
+    const html = await renderDashboardFile(file, "default", {
+      searchParams: Promise.resolve({ organization: organization.id, siteId, status: "active" }),
+    });
+    assert.match(html, new RegExp(`data-shell="${organization.id}"`));
+    return [...html.matchAll(/<a[^>]*href="([^"]*)"[^>]*>(?:Clear filters|Réinitialiser)<\/a>/g)].map((match) => match[1]);
+  };
+  for (const page of ["members", "memberships", "plans", "payments"]) {
+    assert.deepEqual(await refuse(`${page}/page.tsx`, organization), [`/dashboard/${page}?organization=${organization.id}`], page);
+    assert.deepEqual(await refuse(`${page}/page.tsx`, reader), [], `${page} without the permission`);
+  }
+});
