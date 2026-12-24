@@ -19,8 +19,8 @@ import {
 
 const PROBLEMS: Record<Exclude<RecoveryRequestOutcome, "sent">, string> = {
   limited: RECOVERY_LIMIT_MESSAGE,
-  invalid: "Enter a valid email address.",
-  unavailable: "We could not send your request. Try again in a moment.",
+  invalid: "Saisissez une adresse e-mail valide.",
+  unavailable: "Nous n’avons pas pu envoyer votre demande. Réessayez dans un instant.",
 };
 
 function subscribeToHydration() {
@@ -35,7 +35,7 @@ export default function ForgotPasswordForm() {
   const inFlight = useRef(false);
   const confirmation = useRef<HTMLDivElement>(null);
   const problem = outcome === null || outcome === "sent" ? null : PROBLEMS[outcome];
-  const label = pending ? "Sending…" : "Send reset link";
+  const label = pending ? "Envoi…" : "Envoyer le lien";
 
   useEffect(() => {
     if (outcome === "sent") confirmation.current?.focus();
@@ -56,11 +56,11 @@ export default function ForgotPasswordForm() {
   if (outcome === "sent") {
     return (
       <div className="space-y-4 focus:outline-none" ref={confirmation} tabIndex={-1}>
-        <StatusMessage label="Check your email" tone="positive">
+        <StatusMessage label="Consultez votre e-mail" tone="positive">
           {RECOVERY_CONFIRMATION_MESSAGE}
         </StatusMessage>
         <Link className={`${TEXT_LINK_CLASS} w-full`} href="/login" prefetch={false}>
-          Back to sign in
+          Retour à la connexion
         </Link>
       </div>
     );
@@ -69,7 +69,7 @@ export default function ForgotPasswordForm() {
   return (
     <form className="space-y-5" onSubmit={handleSubmit}>
       {problem ? (
-        <StatusMessage id="recovery-error" label="Not sent" tone="critical">
+        <StatusMessage id="recovery-error" label="Non envoyé" tone="critical">
           {problem}
         </StatusMessage>
       ) : null}
@@ -79,10 +79,10 @@ export default function ForgotPasswordForm() {
         disabled={pending || !hydrated}
         id="email"
         inputMode="email"
-        label="Email"
+        label="E-mail"
         name="email"
         onChange={setEmail}
-        placeholder="you@example.com"
+        placeholder="vous@exemple.com"
         required
         type="email"
         value={email}
@@ -100,7 +100,7 @@ export default function ForgotPasswordForm() {
         {pending ? label : ""}
       </p>
       <Link className={`${TEXT_LINK_CLASS} w-full`} href="/login" prefetch={false}>
-        Back to sign in
+        Retour à la connexion
       </Link>
     </form>
   );

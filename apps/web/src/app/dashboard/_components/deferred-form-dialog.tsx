@@ -12,7 +12,7 @@ function PendingForm({ reveal }: { reveal: () => void }) {
   }, [reveal]);
 
   return <div className="space-y-4">
-    <p className="sr-only" role="status">Loading form</p>
+    <p className="sr-only" role="status">Chargement du formulaire</p>
     <div aria-hidden="true">
       <Skeleton className="mb-4 h-7 w-56 max-w-full" />
       <FormFieldsSkeleton fields={4} />

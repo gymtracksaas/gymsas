@@ -47,13 +47,13 @@ export default async function NewMemberPage({ searchParams }: { searchParams: Pr
     !customRoleAllows(organization, "members.create");
   const unavailableReason = !canCreateMember(organization)
     ? organization.status !== "active"
-      ? "This organization is read-only while it is not active."
+      ? "Cette salle est en lecture seule tant qu’elle n’est pas active."
       : lacksCreateGrant
-        ? "This role does not include member creation."
-        : "No active authorized site is available for member creation."
+        ? "Ce rôle ne permet pas de créer un membre."
+        : "Aucun site actif autorisé n’est disponible pour créer un membre."
     : null;
   const listHref = `/dashboard/members?organization=${encodeURIComponent(organization.id)}`;
-  const trail = [{ label: "Members", href: listHref }, { label: "Add a member" }];
+  const trail = [{ label: "Membres", href: listHref }, { label: "Ajouter un membre" }];
 
   if (unavailableReason !== null) {
     return (
@@ -63,7 +63,7 @@ export default async function NewMemberPage({ searchParams }: { searchParams: Pr
             className="text-3xl font-semibold tracking-tight break-words sm:text-4xl"
             id="new-member-state-heading"
           >
-            Member creation is unavailable
+            Création de membre indisponible
           </h1>
           <p className="max-w-3xl text-[15px] leading-relaxed text-muted-foreground">
             {unavailableReason}
@@ -71,7 +71,7 @@ export default async function NewMemberPage({ searchParams }: { searchParams: Pr
         </section>
         <Card className="gap-4 rounded-2xl p-5">
           <ActionLink emphasis="secondary" href={listHref}>
-            Back to Members
+            Retour aux membres
           </ActionLink>
         </Card>
       </MembersWorkspace>
@@ -85,10 +85,10 @@ export default async function NewMemberPage({ searchParams }: { searchParams: Pr
           className="text-3xl font-semibold tracking-tight break-words sm:text-4xl"
           id="new-member-heading"
         >
-          Add a member
+          Ajouter un membre
         </h1>
         <p className="max-w-3xl text-[15px] leading-relaxed text-muted-foreground">
-          Member details are saved in the selected organization and site.
+          Les informations du membre sont enregistrées dans la salle et le site sélectionnés.
         </p>
       </section>
 
@@ -104,7 +104,7 @@ export default async function NewMemberPage({ searchParams }: { searchParams: Pr
             href={listHref}
             prefetch={false}
           >
-            Cancel
+            Annuler
           </Link>
         </div>
       </Card>

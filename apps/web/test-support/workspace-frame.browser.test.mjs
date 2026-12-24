@@ -21,11 +21,11 @@ test("the account menu opens, moves and closes with the keyboard and returns foc
   const screen = await open();
   const { page } = screen;
   try {
-    const trigger = page.getByRole("button", { name: "Account menu", exact: true });
+    const trigger = page.getByRole("button", { name: "Menu du compte", exact: true });
     await trigger.focus();
     await page.keyboard.press("Enter");
-    const switchItem = page.getByRole("menuitem", { name: "Switch organization (2)", exact: true });
-    const logOut = page.getByRole("menuitem", { name: "Log out", exact: true });
+    const switchItem = page.getByRole("menuitem", { name: "Changer d’organisation (2)", exact: true });
+    const logOut = page.getByRole("menuitem", { name: "Se déconnecter", exact: true });
     await expect(switchItem).toBeFocused();
     await page.keyboard.press("ArrowDown");
     await expect(logOut).toBeFocused();
@@ -43,41 +43,41 @@ test("Log out submits one POST from the account menu and from a page without ver
   const screen = await open("?gyms=1");
   const { page } = screen;
   try {
-    await page.getByRole("button", { name: "Account menu", exact: true }).click();
+    await page.getByRole("button", { name: "Menu du compte", exact: true }).click();
     await expect(page.getByRole("menuitem")).toHaveCount(1);
     await page.keyboard.press("ArrowDown");
     await page.keyboard.press("Enter");
     await expect.poll(screen.events).toEqual(["post /logout"]);
 
     await page.goto(`${screen.origin}/?state=cleared`);
-    await expect(page.getByRole("button", { name: "Account menu" })).toHaveCount(0);
-    await page.getByRole("button", { name: "Log out", exact: true }).click();
+    await expect(page.getByRole("button", { name: "Menu du compte" })).toHaveCount(0);
+    await page.getByRole("button", { name: "Se déconnecter", exact: true }).click();
     await expect.poll(screen.events).toEqual(["post /logout"]);
   } finally {
     await screen.dispose();
   }
 });
 
-test("Switch organization and the page path ask before unsaved entries are lost", async () => {
+test("Changer d’organisation and the page path ask before unsaved entries are lost", async () => {
   const screen = await open();
   const { page } = screen;
   try {
-    const field = page.getByLabel("First name");
-    const discard = page.getByRole("alertdialog", { name: "Discard your changes?" });
+    const field = page.getByLabel("Prénom");
+    const discard = page.getByRole("alertdialog", { name: "Abandonner vos modifications ?" });
     await field.fill("Salma");
-    await page.getByRole("button", { name: "Account menu", exact: true }).click();
-    await page.getByRole("menuitem", { name: /^Switch organization/ }).click();
+    await page.getByRole("button", { name: "Menu du compte", exact: true }).click();
+    await page.getByRole("menuitem", { name: /^Changer d’organisation/ }).click();
     await expect(discard).toBeVisible();
     await expect(page.getByRole("menu")).toHaveCount(0);
-    await discard.getByRole("button", { name: "Keep editing" }).click();
+    await discard.getByRole("button", { name: "Continuer la saisie" }).click();
     await expect(discard).toHaveCount(0);
     await expect(field).toHaveValue("Salma");
     await expect(page.locator("body")).not.toHaveCSS("pointer-events", "none");
     assert.deepEqual(await screen.events(), []);
 
-    await page.getByRole("banner").getByRole("link", { name: "Members", exact: true }).click();
+    await page.getByRole("banner").getByRole("link", { name: "Membres", exact: true }).click();
     await expect(discard).toBeVisible();
-    await discard.getByRole("button", { name: "Discard changes" }).click();
+    await discard.getByRole("button", { name: "Abandonner" }).click();
     await expect.poll(screen.events).toEqual(["push /dashboard/members"]);
   } finally {
     await screen.dispose();
@@ -88,7 +88,7 @@ test("each collapsed icon shows its name at once on pointer and focus, one at a 
   const screen = await open("?sidebar=collapsed");
   const { page } = screen;
   try {
-    const sidebar = page.getByRole("complementary", { name: "Workspace sidebar" });
+    const sidebar = page.getByRole("complementary", { name: "Menu latéral" });
     const names = page.locator("[data-radix-popper-content-wrapper]");
     const links = await sidebar.getByRole("link").all();
     assert.equal(links.length, 10);
@@ -105,9 +105,9 @@ test("each collapsed icon shows its name at once on pointer and focus, one at a 
     await page.mouse.move(900, 600);
     await expect(names).toHaveCount(0);
 
-    const plans = sidebar.getByRole("link", { name: "Plans", exact: true });
+    const plans = sidebar.getByRole("link", { name: "Formules", exact: true });
     await plans.focus();
-    await expect(names).toContainText("Plans");
+    await expect(names).toContainText("Formules");
     await expect(plans).not.toHaveAttribute("aria-describedby");
     await expect(page.getByRole("tooltip")).toHaveCount(0);
     await page.keyboard.press("Escape");
@@ -115,7 +115,7 @@ test("each collapsed icon shows its name at once on pointer and focus, one at a 
     await expect(plans).toBeFocused();
     await page.keyboard.press("Tab");
     await expect(names).toContainText("Échéances");
-    await sidebar.getByRole("link", { name: "Members", exact: true }).click();
+    await sidebar.getByRole("link", { name: "Membres", exact: true }).click();
     await expect(names).toHaveCount(0);
     assert.deepEqual(await screen.events(), ["push /dashboard/members?organization=00000000-0000-4000-8000-000000000001"]);
     assert.deepEqual(screen.pageErrors, []);
@@ -128,17 +128,17 @@ test("opening and closing the sidebar keeps the keyboard focus and adds no name 
   const screen = await open("?sidebar=collapsed");
   const { page } = screen;
   try {
-    const sidebar = page.getByRole("complementary", { name: "Workspace sidebar" });
+    const sidebar = page.getByRole("complementary", { name: "Menu latéral" });
     const names = page.locator("[data-radix-popper-content-wrapper]");
-    const expand = sidebar.getByRole("button", { name: "Expand sidebar", exact: true });
+    const expand = sidebar.getByRole("button", { name: "Déplier le menu", exact: true });
     await expand.focus();
-    await expect(names).toContainText("Expand sidebar");
+    await expect(names).toContainText("Déplier le menu");
     await page.keyboard.press("Enter");
-    const collapse = sidebar.getByRole("button", { name: "Collapse sidebar", exact: true });
+    const collapse = sidebar.getByRole("button", { name: "Replier le menu", exact: true });
     await expect(collapse).toBeFocused();
     await expect(names).toHaveCount(0);
-    await sidebar.getByRole("link", { name: "Plans", exact: true }).hover();
-    await sidebar.getByRole("link", { name: "Plans", exact: true }).focus();
+    await sidebar.getByRole("link", { name: "Formules", exact: true }).hover();
+    await sidebar.getByRole("link", { name: "Formules", exact: true }).focus();
     await expect(names).toHaveCount(0);
     await collapse.focus();
     await page.keyboard.press("Enter");

@@ -28,7 +28,7 @@ export default async function AnnouncementsPage({ searchParams }: {
     if (selection.failure === "forbidden") {
       const refused = await resolveRefusedWorkspace(params.organization, request, selection);
       if (refused) {
-        return <WorkspaceRefusal organization={refused.organization} workspace={refused.workspace} page="announcements" title="Annonces indisponibles" lang="fr-MA" />;
+        return <WorkspaceRefusal organization={refused.organization} workspace={refused.workspace} page="announcements" title="Annonces indisponibles" />;
       }
     }
     return (

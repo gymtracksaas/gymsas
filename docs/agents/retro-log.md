@@ -12,6 +12,49 @@ Rolling ledger of recent non-trivial Gymtrack tasks used by the [workflow skill]
 
 ## Entries (newest first)
 
+### 2026-12-24 — Issue #649 (sign-in, access, Équipe, Rôles and Sites in French)
+- **Lane & model(s):** Standard — Claude Opus, solo.
+- **Friction / mistake observed:** Finding English words in the journeys was not enough. One journey still waited for "No active members match", which #648 had already translated, and the optional Grafana browser check still looked for the English sign-in form.
+- **Root cause:** Journeys and monitoring scripts repeat the words of the screens, and neither runs on a pull request.
+- **Guardrail proposal:** Propose a check on every pull request that each fixed text used as a journey selector exists in the web source. Used by hand here, it found both leftovers of the browser journeys. Waiting for owner approval.
+- **Second finding:** The Caisse collector search compares the typed text with the word "Owner" inside an API query, so an owner without a name could not be found by the new word on the screen. The release gate found it. Before translating a label, search the API for the same word.
+
+### 2026-12-24 — Issue #648 (daily screens in French)
+- **Lane & model(s):** Standard — Claude Opus, solo.
+- **Friction / mistake observed:** Browser journeys find elements by their English name, and they do not run on a pull request. A bulk replacement also translated names typed by test gyms and texts of screens that stay English.
+- **Root cause:** Screen words are repeated in many tests, and Playwright matches a name as a part of a longer one: "Nom" also finds "Prénom".
+- **Guardrail proposal:** None (one-off). `screen-language.test.mjs` now refuses English in the translated folders on every pull request.
+
+### 2026-12-24 — Issue #645 (who has read an announcement)
+- **Lane & model(s):** Delusional Perf — Claude Opus, solo.
+- **Friction / mistake observed:** The first catalog snapshot missed the new table, because the list of inspected tables is written by hand. A page restored from the browser history also brought back the old unread number.
+- **Root cause:** `inspectedBusinessTables` does not follow the migrations. The bell trusted every page summary as new, although a restored page carries an old one.
+- **Guardrail proposal:** Propose a check that every table created in `app` by a migration is in `inspectedBusinessTables`. Waiting for owner approval.
+
+### 2026-12-24 — Issue #650 (owner and staff sign-in emails)
+- **Lane & model(s):** Standard — Claude Opus, solo.
+- **Friction / mistake observed:** The browser test mail server finds the password by its English label, so a change of text alone would have stopped every sign-in journey. Those journeys do not run on a pull request.
+- **Root cause:** The text and HTML versions, and the test mail server, each repeated the words. Nothing compared them.
+- **Guardrail proposal:** None (one-off). A unit test now checks that every line of the text version is also in the HTML version.
+
+### 2026-12-24 — Issue #652, PR #692 (API warning levels)
+- **Lane & source:** Standard. Started by Amine8M (Codex), finished by Claude Opus.
+- **Friction / mistake observed:** The first version kept a revoked session in INFO. Its category ends in `_denied` like the role refusals, but its status is 401.
+- **Root cause:** Completion logs always used INFO, and the mail adapter returned failures without a log event. The category name alone does not separate a rejected sign-in from a refused action.
+- **Guardrail proposal:** None (one-off). The level follows the status, and the telemetry test covers both statuses of `credential_gate_denied`.
+
+### 2026-12-24 — Issue #653 (screen for the access check)
+- **Lane & model(s):** Standard — Claude Opus, solo.
+- **Friction / mistake observed:** The page was said to come back "as it was", but hiding it moved the focus to the body and the scroll to the top. No test looked at either.
+- **Root cause:** `display: none` drops focus and page height. The return tests only checked that the heading was visible and that the requests were counted.
+- **Guardrail:** The return journeys now assert the open dialog, the typed value, the focus and the scroll position.
+
+### 2026-12-24 — Issue #646 (one amount format)
+- **Lane & model(s):** Standard — Claude Opus, solo.
+- **Friction / mistake observed:** The shared format and the rule to use it already existed, but seven places printed the raw price beside it.
+- **Root cause:** Payments arrive in minor units and plan prices as decimal text. The shared helper only accepted the first, so the second was printed as received.
+- **Guardrail:** `formatPrice` accepts the plan price, and `pnpm lint:standards` refuses a raw price in a workspace screen (requested by the issue).
+
 ### 2026-12-24 — Issue #643 (announcements for roles and people)
 - **Lane & model(s):** Standard — Claude Opus, solo.
 - **Friction / mistake observed:** The feed, the count and the workspace summary each had their own copy of the "who receives it" SQL. A third and fourth audience kind would have made six copies, plus the recipient count.
@@ -94,42 +137,3 @@ Rolling ledger of recent non-trivial Gymtrack tasks used by the [workflow skill]
 - **Second finding:** CI selected 5 of 25 migration runner tests by name, so 20 failure tests never ran while the job stayed green. The filter is gone, and a test rejects a new one. Read the skipped counts before trusting a green job.
 - **Third finding:** The first pipeline needed 17 secrets, a private repository and a test gym before one release had ever run. The owner cut it to 6 steps and 7 secrets. Ship the shortest safe path first and add protection when real customer data needs it.
 - **Fourth finding:** After v1.8.0 the guides still described two release procedures with opposite tag timing, and one said production automation was off. The rollout runbook now has one entry point. When a procedure changes, search every guide for the old one in the same pull request. A review then found recovery states that the new text missed. Check a recovery guide against the order of operations in the script, including a stop between two of them.
-
-### 2026-12-23 — Issue #641, PR #686 (Caisse date shortcuts)
-- **Lane & source:** Standard, solo implementation from `develop` `af62d630`, implementation commit `754e50ae`.
-- **Observed friction:** The Windows smart runner rejected its absolute test-reporter path; the disposable browser journey lacked PostgreSQL 17 and a running Docker engine.
-- **Root cause:** Local toolchain and host prerequisites, independent of the Caisse code.
-- **Resolution:** Ran 2 date tests and 49 Caisse data tests directly with Node 24.24.0, plus focused lint and type checks; kept browser proof explicitly pending in the draft PR.
-- **Guardrail proposal:** None (one-off).
-### 2026-12-23 — Issue #628 (warn before leaving full-page forms with unsaved entries)
-- **Lane & model(s):** Standard — Grok Bot executor.
-- **Friction / mistake observed:** `announcements/editor.tsx` inputs had no `name` attributes and its radio buttons had no distinct `value` attributes, which would have made `enteredValues()` ignore every field. Also, `loading-boundaries.test.mjs` matches `<Link...prefetch={false}>` statically up to the first `>`, so placing arrow-function props before `prefetch={false}` tripped the static check.
-- **Root cause:** Controlled React forms do not require `name`/`value` for their own state, whereas the shared DOM-level `enteredValues()` comparison relies on named controls.
-- **Guardrail proposal:** None (one-off). Documented named-control and distinct radio/checkbox `value` requirements in `docs/UI-UX.md` and covered Annonces, Register & collect cash, and Create staff account in desktop + mobile E2E journeys.
-
-### 2026-12-23 — Issue #623 (Clear staff creation and access-change feedback)
-- **Lane & model(s):** Standard — Grok Bot
-- **Friction / mistake observed:** A refused creation kept the typed name and email but reset the controlled role and site choices to the first option, which the old neutral message hid. A browser fixture rendered nothing until `process` was defined by a side-effect module imported before React.
-- **Root cause:** React 19 resets the form after an action, and controlled fields whose state does not change are not re-synced. Imports run before inline statements in the same module.
-- **Guardrail proposal:** None (one-off). The refused-creation browser test now asserts the role and sites stay selected.
-
-### 2026-12-23 — Issue #622 (Fixed plan currency & return to plans list after creation)
-- **Lane & model(s):** Fast — Grok Bot
-- **Observed friction:** None
-- **Root cause:** N/A (read-only currency input looked editable and remained in Tab order; default Next.js `redirect` pushed history in a Server Action so Browser Back reopened the finished form).
-- **Guardrail proposal:** None (one-off)
-### 2026-12-23 — Issue #619 (searchable time zone selection)
-- **Lane & model(s):** `Standard` — Grok Bot, solo.
-- **Friction / mistake observed:** Passing `defaultQuery=""` to `@ui-sdk/react` `Combobox` suppressed `itemToLabel(value)` on initial mount, and `event.stopPropagation()` on `Escape` inside Radix `Dialog` blocked `@ui-sdk/core` from closing the popup.
-- **Root cause:** Controlled `AsyncCombobox` defaulted `defaultQuery` to `""` instead of `undefined`, and Radix `Dialog` prevented the native Escape event before `@ui-sdk/core` handled it.
-- **Guardrail proposal:** None (one-off). Covered by `apps/web/test-support/time-zone-combobox.browser.test.mjs` across desktop/mobile and light/dark themes.
-### 2026-12-23 — Issue #618 (confirmed registration receipt popup)
-- **Lane & model(s):** Standard — Grok Bot executor.
-- **Friction / mistake observed:** None.
-- **Root cause:** Free-plan receipts previously shared the paid `Cash receipt` / `Cash` / `Collected on` labels in `ReceiptSummaryCard` and `receiptText`, and `Cancel` lived in `register/page.tsx` outside `RegisterCollectForm`.
-- **Guardrail proposal:** None (one-off). Covered by `receipt.test.mjs`, `register-contract.test.mjs`, and Playwright desktop/mobile verification.
-### 2026-12-23 — Issue #616, PR #674 (password reset by email with Resend)
-- **Lane & model(s):** `Standard` — takeover and verification on `feat/616-password_reset_by_email`.
-- **Friction / mistake observed:** Draft PR #674 was pushed without local execution and failed `app-validation` on `tsc --noEmit` (`Property 'cache-control' does not exist` in `password-recovery.integration.test.ts`) plus an `unbound-method` lint warning on `vi.mocked(service.deliver)`.
-- **Root cause:** Spreading untyped supertest `response.headers` alongside `date: undefined` narrowed the inferred object literal type to `{ date: undefined }` under strict TypeScript.
-- **Guardrail status:** Fixed in `password-recovery.integration.test.ts` with explicit `Record<string, string | undefined>` typing and stored `vi.spyOn` handles; verified locally with `pnpm run check`, isolated PostgreSQL 17 integration suite, and Playwright across desktop/mobile and light/dark themes.

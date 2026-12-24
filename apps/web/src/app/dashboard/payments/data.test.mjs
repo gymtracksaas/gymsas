@@ -259,7 +259,7 @@ const contextResponse = (organizations) => Response.json({
 });
 
 for (const [Page, route, listPath, denied, empty] of [
-  [MembersPage, "/dashboard/members", "/members", "Your role does not include access to Members.", "No members yet"],
+  [MembersPage, "/dashboard/members", "/members", "Votre rôle ne donne pas accès à la page Membres.", "Aucun membre pour le moment"],
   [DeadlinesPage, "/dashboard/deadlines", "/membership-deadlines", "Accès refusé", "Aucune échéance"],
 ]) {
   test(`${route} renders from one projected list read with no context call`, async () => {
@@ -363,7 +363,7 @@ test("a list-only Staff visit makes one directory read and no role option read",
   };
 
   const html = await renderPage(StaffPage, { organization: ORGANIZATION_ID, offset: "25" });
-  assert.match(html, /No staff yet/);
+  assert.match(html, /Aucune personne dans l’équipe/);
   assert.deepEqual(requestedPaths(), ["/staff"]);
   assert.equal(new URL(calls[0].url).searchParams.get("excludeOwner"), "true");
   assert.equal(dispatched("/staff-roles").length, 0, "role options wait for the dialog");
@@ -484,11 +484,11 @@ test("invalid filters and foreign organizations retain the existing page errors"
   assert.deepEqual(requestedPaths(), [ledgerPath, "/v1/me/context"]);
 
   calls.length = 0;
-  assert.match(await renderPage(StaffPage, { organization: ["invalid"] }), /Check the staff details/);
-  assert.match(await renderPage(StaffPage, { organization: "invalid" }), /Check the staff details/);
+  assert.match(await renderPage(StaffPage, { organization: ["invalid"] }), /Vérifiez les informations de la personne/);
+  assert.match(await renderPage(StaffPage, { organization: "invalid" }), /Vérifiez les informations de la personne/);
   assert.deepEqual(requestedPaths(), []);
 
-  assert.match(await renderPage(StaffPage, { organization: id(99) }), /Only the gym Owner/);
+  assert.match(await renderPage(StaffPage, { organization: id(99) }), /Seul un propriétaire/);
   assert.equal(dispatched("/staff-roles").length, 0);
 });
 
@@ -500,9 +500,9 @@ test("suspended staff organizations stay read-only without a role lookup", async
     : fallback(request);
 
   const html = await renderPage(StaffPage, { organization: ORGANIZATION_ID });
-  assert.match(html, /This organization is read-only/);
-  assert.match(html, /No staff yet/);
-  assert.doesNotMatch(html, /Payment PIN/);
+  assert.match(html, /Cette salle est en lecture seule/);
+  assert.match(html, /Aucune personne dans l’équipe/);
+  assert.doesNotMatch(html, /Code de caisse/);
   assert.deepEqual(requestedPaths(), ["/staff"]);
 });
 
@@ -570,7 +570,7 @@ test("the overview resolves each section as its line arrives before the stream c
 
 test("the overview stream supplies the selected workspace before sections are decided", async () => {
   const fallback = respond;
-  const summary = { total: 2, importantAnnouncement: null, refreshAfterMs: 5000 };
+  const summary = { total: 2, unread: 1, importantAnnouncement: null, refreshAfterMs: 5000 };
   respond = ({ url }) => url.endsWith("/dashboard-overview")
     ? overviewResponse(
       { workspace: { user: { id: id(10), email: "staff@example.test" }, organization: currentOrganization, organizationCount: 1, platformAdmin: false, announcementSummary: summary } },
@@ -584,7 +584,7 @@ test("the overview stream supplies the selected workspace before sections are de
   const opened = await result.workspace;
   assert.equal(opened.ok, true);
   assert.equal(opened.data.organization.id, ORGANIZATION_ID);
-  assert.deepEqual(opened.data.announcementSummary, { total: 2, important: null, refreshAfterMs: 5000 });
+  assert.deepEqual(opened.data.announcementSummary, { total: 2, unread: 1, important: null, refreshAfterMs: 5000 });
   decision.resolve({ showDeadlines: true, showCash: true, showOverdue: false });
   assert.deepEqual((await result.upcoming).items, []);
   assert.equal((await result.summary).today.netAmountMinor, "30000");
@@ -613,7 +613,7 @@ test("an overview without a workspace frame resolves as unsupported while a 503 
 });
 
 test("a login entry overview sends no organization header and adopts only a single verified workspace", async () => {
-  const summary = { total: 0, importantAnnouncement: null, refreshAfterMs: 5000 };
+  const summary = { total: 0, unread: 0, importantAnnouncement: null, refreshAfterMs: 5000 };
   const workspace = (overrides = {}) => ({
     user: { id: id(10), email: "staff@example.test" },
     organization: currentOrganization,
@@ -631,7 +631,7 @@ test("a login entry overview sends no organization header and adopts only a sing
   const opened = await result.workspace;
   assert.equal(opened.ok, true);
   assert.equal(opened.data.organization.id, ORGANIZATION_ID);
-  assert.deepEqual(opened.data.announcementSummary, { total: 0, important: null, refreshAfterMs: 5000 });
+  assert.deepEqual(opened.data.announcementSummary, { total: 0, unread: 0, important: null, refreshAfterMs: 5000 });
   decision.resolve({ showDeadlines: true, showCash: true, showOverdue: false });
   assert.equal((await result.summary).today.netAmountMinor, "30000");
   const [call] = dispatched("/dashboard-overview");
@@ -958,7 +958,7 @@ test("collector filter identifies an owner without displaying an email address",
   const result = await searchLedgerCollectors({ organizationId: ORGANIZATION_ID, query: "Owner", offset: 0 });
   assert.equal(result.ok, true);
   if (!result.ok) return;
-  assert.equal(result.items[0].label, "Owner");
+  assert.equal(result.items[0].label, "Propriétaire");
   assert.ok(result.items[0].detail.includes(id(107)));
   assert.equal(JSON.stringify(result).includes("private@example.test"), false);
 });

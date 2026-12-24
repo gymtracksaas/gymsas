@@ -30,28 +30,28 @@ test('finds a member number from the dashboard and members list', async ({ page,
   `);
   try {
     await page.goto(`${LOCAL_WEB_URL}/dashboard?organization=${encodeURIComponent(owner.organizationId)}`);
-    await page.getByRole('searchbox', { name: 'Find a member' }).fill('  ' + displayed.toLowerCase() + '  ');
-    await page.getByRole('button', { name: 'Search', exact: true }).click();
-    await expect(page.getByRole('link', { name: 'View member', exact: true })).toHaveCount(1);
+    await page.getByRole('searchbox', { name: 'Rechercher un membre' }).fill('  ' + displayed.toLowerCase() + '  ');
+    await page.getByRole('button', { name: 'Rechercher', exact: true }).click();
+    await expect(page.getByRole('link', { name: 'Voir le membre', exact: true })).toHaveCount(1);
     await expect(page.getByText('NumberSearch Fixture')).toBeVisible();
-    await page.getByRole('link', { name: 'View member', exact: true }).click();
+    await page.getByRole('link', { name: 'Voir le membre', exact: true }).click();
     await expect(page).toHaveURL(new RegExp(memberId));
     await page.goto(membersUrl(owner.organizationId));
-    await page.getByLabel('Search members', { exact: true }).fill(displayed);
+    await page.getByLabel('Rechercher des membres', { exact: true }).fill(displayed);
     await expect(page).toHaveURL((url) => url.searchParams.get('q') === displayed);
-    await expect(page.getByRole('status').filter({ hasText: 'Updating results...' })).toHaveCount(0);
-    await expect(page.getByRole('link', { name: 'View member', exact: true })).toHaveCount(1);
+    await expect(page.getByRole('status').filter({ hasText: 'Actualisation des résultats…' })).toHaveCount(0);
+    await expect(page.getByRole('link', { name: 'Voir le membre', exact: true })).toHaveCount(1);
     await expect(page.getByText('NumberSearch Fixture')).toBeVisible();
     await expect(page.getByRole('listitem').filter({ hasText: displayed })).toContainText(`+212612345678 · ${JOURNEY_SITES.primary.name}`);
-    await page.getByRole('link', { name: 'View member', exact: true }).click();
+    await page.getByRole('link', { name: 'Voir le membre', exact: true }).click();
     await expect(page).toHaveURL(new RegExp(memberId));
     await expect(page.getByRole('main').getByText(displayed, { exact: true })).toBeVisible();
 
     await expectContainedViewport(page, { path: `${membersUrl(owner.organizationId)}&q=NumberSearch`, width: 390, height: 844 });
-    await expect(page.getByRole('link', { name: 'View member', exact: true })).toHaveCount(2);
+    await expect(page.getByRole('link', { name: 'Voir le membre', exact: true })).toHaveCount(2);
     const twin = page.getByRole('listitem').filter({ hasText: 'GT-987654321012346' });
-    await expect(twin).toContainText(`No phone · ${JOURNEY_SITES.secondary.name}`);
-    await expect(twin.getByText('Inactive', { exact: true })).toBeVisible();
+    await expect(twin).toContainText(`Sans téléphone · ${JOURNEY_SITES.secondary.name}`);
+    await expect(twin.getByText('Inactif', { exact: true })).toBeVisible();
     await expectContainedViewport(page, { path: memberUrl(twinId, owner.organizationId), width: 390, height: 844 });
     await expect(page.getByRole('main').getByText('GT-987654321012346', { exact: true })).toBeVisible();
   } finally {
@@ -77,8 +77,8 @@ test('member search, site and status filters survive pagination and can be clear
   const href = (id: string) => `/dashboard/members/${id}?organization=${owner.organizationId}`;
   const identityHref = (id: string) => new RegExp(`^${href(id).replace('?', '\\?')}(?:&|$)`);
   const profile = page.getByRole('heading', { name: `${prefix} Active0`, exact: true });
-  const links = page.getByRole('link', { name: 'View member', exact: true });
-  const filters = page.getByRole('form', { name: 'Filter members', exact: true });
+  const links = page.getByRole('link', { name: 'Voir le membre', exact: true });
+  const filters = page.getByRole('form', { name: 'Filtrer les membres', exact: true });
   const expectedList = new URL(membersUrl(owner.organizationId));
   expectedList.searchParams.set('q', prefix);
   expectedList.searchParams.set('siteId', primary.id);
@@ -88,12 +88,12 @@ test('member search, site and status filters survive pagination and can be clear
 
   async function expectRestoredList(currentPage: Page) {
     await expect(currentPage, 'the profile return restores the filtered Members page').toHaveURL(expectedList.href);
-    await expect(currentPage.getByLabel('Search members', { exact: true })).toHaveValue(prefix);
+    await expect(currentPage.getByLabel('Rechercher des membres', { exact: true })).toHaveValue(prefix);
     await expect(currentPage.getByLabel('Site', { exact: true })).toHaveValue(primary.id);
-    await expect(currentPage.getByLabel('Status', { exact: true })).toHaveValue('active');
-    await expect(currentPage.getByRole('link', { name: 'View member', exact: true })).toHaveCount(1);
-    await expect(currentPage.getByRole('link', { name: 'View member', exact: true })).toHaveAttribute('href', identityHref(oldestId));
-    await expect(currentPage.getByRole('navigation', { name: 'Member pages' })).toContainText('Showing 26–26');
+    await expect(currentPage.getByLabel('Statut', { exact: true })).toHaveValue('active');
+    await expect(currentPage.getByRole('link', { name: 'Voir le membre', exact: true })).toHaveCount(1);
+    await expect(currentPage.getByRole('link', { name: 'Voir le membre', exact: true })).toHaveAttribute('href', identityHref(oldestId));
+    await expect(currentPage.getByRole('navigation', { name: 'Pages des membres' })).toContainText('Résultats 26–26');
   }
 
   try {
@@ -107,9 +107,9 @@ test('member search, site and status filters survive pagination and can be clear
         ('${secondaryId}', '${owner.organizationId}', '${secondary.id}', '${prefix}', 'Secondary', 'active', now()),
         ('${foreignId}', '${foreign.organizationId}', '${foreign.id}', '${prefix}', 'Foreign', 'active', now());`);
 
-      const clear = filters.getByRole('link', { name: 'Clear filters', exact: true });
-      const search = filters.getByLabel('Search members', { exact: true });
-      const status = filters.getByLabel('Status', { exact: true });
+      const clear = filters.getByRole('link', { name: 'Réinitialiser', exact: true });
+      const search = filters.getByLabel('Rechercher des membres', { exact: true });
+      const status = filters.getByLabel('Statut', { exact: true });
       await page.goto(membersUrl(owner.organizationId));
       await expect(search).toBeEnabled();
       await expect(clear).toHaveCount(0);
@@ -120,12 +120,12 @@ test('member search, site and status filters survive pagination and can be clear
       await expect(clear).toBeVisible();
       expect([await search.boundingBox(), await status.boundingBox()], 'the fields stay in place').toEqual(before);
       await filters.getByLabel('Site', { exact: true }).selectOption({ label: primary.name });
-      await filters.getByLabel('Status', { exact: true }).selectOption({ label: 'Active' });
+      await filters.getByLabel('Statut', { exact: true }).selectOption({ label: 'Actif' });
       await expect(page).toHaveURL((url) => url.searchParams.get('q') === prefix && url.searchParams.get('status') === 'active');
     });
 
     await test.step('start searching on the first character and keep newer results when a request is slow', async () => {
-      const search = filters.getByLabel('Search members', { exact: true });
+      const search = filters.getByLabel('Rechercher des membres', { exact: true });
       const firstQuery = (url: URL) => url.pathname === '/dashboard/members' && url.searchParams.get('q') === 'Z';
       let releaseSlowRequest!: () => void;
       const slowRequest = new Promise<void>((resolve) => { releaseSlowRequest = resolve; });
@@ -144,12 +144,12 @@ test('member search, site and status filters survive pagination and can be clear
           body: JSON.stringify({ inputToRequestObservedMs: observedDelay }),
           contentType: 'application/json',
         });
-        await expect(page.getByRole('status').filter({ hasText: 'Updating results...' })).toBeVisible();
+        await expect(page.getByRole('status').filter({ hasText: 'Actualisation des résultats…' })).toBeVisible();
         await search.fill(prefix);
         await expect(page).toHaveURL((url) => url.searchParams.get('q') === prefix);
         await expect(search).toHaveValue(prefix);
         await expect(search).toBeFocused();
-        await expect(page.getByRole('status').filter({ hasText: 'Updating results...' })).toHaveCount(0);
+        await expect(page.getByRole('status').filter({ hasText: 'Actualisation des résultats…' })).toHaveCount(0);
       } finally {
         await page.unrouteAll({ behavior: "ignoreErrors" });
         releaseSlowRequest();
@@ -157,16 +157,16 @@ test('member search, site and status filters survive pagination and can be clear
     });
 
     await test.step('rapid typing coalesces into one filtered list request', async () => {
-      const search = filters.getByLabel('Search members', { exact: true });
+      const search = filters.getByLabel('Rechercher des membres', { exact: true });
       const rapidStartQuery = `${prefix}-rapid-start`;
       const rapidFinalQuery = `${prefix}-coalesce`;
       await search.fill(rapidStartQuery);
       await expect(page).toHaveURL((url) => url.searchParams.get('q') === rapidStartQuery);
-      await expect(page.getByRole('status').filter({ hasText: 'Updating results...' })).toHaveCount(0);
+      await expect(page.getByRole('status').filter({ hasText: 'Actualisation des résultats…' })).toHaveCount(0);
 
       await search.fill('');
       await expect(page).toHaveURL((url) => !url.searchParams.has('q'));
-      await expect(page.getByRole('status').filter({ hasText: 'Updating results...' })).toHaveCount(0);
+      await expect(page.getByRole('status').filter({ hasText: 'Actualisation des résultats…' })).toHaveCount(0);
 
       const rscRequests: string[] = [];
       const onRscRequest = (request: any) => {
@@ -179,7 +179,7 @@ test('member search, site and status filters survive pagination and can be clear
       await search.fill(rapidFinalQuery.slice(0, -3));
       await search.pressSequentially(rapidFinalQuery.slice(-3), { delay: 175 });
       await expect(page).toHaveURL((url) => url.searchParams.get('q') === rapidFinalQuery);
-      await expect(page.getByRole('status').filter({ hasText: 'Updating results...' })).toHaveCount(0);
+      await expect(page.getByRole('status').filter({ hasText: 'Actualisation des résultats…' })).toHaveCount(0);
       page.off('request', onRscRequest);
       const upstreamCount = listRequests.length - beforeUpstream;
       const rscCount = rscRequests.length - beforeRsc;
@@ -191,12 +191,12 @@ test('member search, site and status filters survive pagination and can be clear
     });
 
     await test.step('held older transition applies after newer request commits', async () => {
-      const search = filters.getByLabel('Search members', { exact: true });
+      const search = filters.getByLabel('Rechercher des membres', { exact: true });
       const older = 'held-older';
       const newer = 'held-newer';
       await search.fill(older);
       await expect(page).toHaveURL((url) => url.searchParams.get('q') === older);
-      await expect(page.getByRole('status').filter({ hasText: 'Updating results...' })).toHaveCount(0);
+      await expect(page.getByRole('status').filter({ hasText: 'Actualisation des résultats…' })).toHaveCount(0);
 
       const newerQuery = (url: URL) => url.pathname === '/dashboard/members' && url.searchParams.get('q') === newer;
       let releaseSlowRequest!: () => void;
@@ -215,7 +215,7 @@ test('member search, site and status filters survive pagination and can be clear
         releaseSlowRequest();
         await expect(page).toHaveURL((url) => url.searchParams.get('q') === older, { timeout: 5000 });
         await expect(search).toHaveValue(older);
-        await expect(page.getByRole('status').filter({ hasText: 'Updating results...' })).toHaveCount(0);
+        await expect(page.getByRole('status').filter({ hasText: 'Actualisation des résultats…' })).toHaveCount(0);
       } finally {
         await page.unrouteAll({ behavior: 'ignoreErrors' });
         releaseSlowRequest();
@@ -223,10 +223,10 @@ test('member search, site and status filters survive pagination and can be clear
     });
 
     await test.step('restore prefix before original pagination', async () => {
-      const search = filters.getByLabel('Search members', { exact: true });
+      const search = filters.getByLabel('Rechercher des membres', { exact: true });
       await search.fill(prefix);
       await expect(page).toHaveURL((url) => url.searchParams.get('q') === prefix);
-      await expect(page.getByRole('status').filter({ hasText: 'Updating results...' })).toHaveCount(0);
+      await expect(page.getByRole('status').filter({ hasText: 'Actualisation des résultats…' })).toHaveCount(0);
       await expect(links).toHaveCount(25);
     });
 
@@ -240,7 +240,7 @@ test('member search, site and status filters survive pagination and can be clear
       await expect.poll(identities, {
         message: 'page one contains the arranged identities in newest-first order',
       }).toEqual(expectedFirstPage);
-      const next = page.getByRole('link', { name: 'Next page', exact: true });
+      const next = page.getByRole('link', { name: 'Page suivante', exact: true });
       await next.click();
       await expect(page, 'pagination preserves all filters and organization').toHaveURL((url) =>
         url.searchParams.get('organization') === owner.organizationId &&
@@ -255,8 +255,8 @@ test('member search, site and status filters survive pagination and can be clear
       await links.click();
       await expect(profile).toBeVisible();
       const before = listRequests.length;
-      await page.getByRole('link', { name: 'Back to Members', exact: true }).click();
-      await expect(page.getByRole('heading', { name: 'Members', exact: true })).toBeVisible();
+      await page.getByRole('link', { name: 'Retour aux membres', exact: true }).click();
+      await expect(page.getByRole('heading', { name: 'Membres', exact: true })).toBeVisible();
       await captureProofScreenshot(page, testInfo, 'members-return');
       await expectRestoredList(page);
       expect(listRequests.slice(before), 'Back to Members issues one filtered list request').toEqual([expectedRequest]);
@@ -266,7 +266,7 @@ test('member search, site and status filters survive pagination and can be clear
       await links.click();
       await expect(profile).toBeVisible();
       const before = listRequests.length;
-      await page.getByRole('navigation', { name: 'Breadcrumb', exact: true }).getByRole('link', { name: 'Members', exact: true }).click();
+      await page.getByRole('navigation', { name: 'Fil d’Ariane', exact: true }).getByRole('link', { name: 'Membres', exact: true }).click();
       await expectRestoredList(page);
       expect(listRequests.slice(before), 'the breadcrumb issues one filtered list request').toEqual([expectedRequest]);
       await links.click();
@@ -279,7 +279,7 @@ test('member search, site and status filters survive pagination and can be clear
 
     await test.step('return from page two to the first page of the same results', async () => {
       const expectedFirstPage = activeIds.slice(1).reverse().map(identityHref);
-      await page.getByRole('link', { name: 'Previous page', exact: true }).click();
+      await page.getByRole('link', { name: 'Page précédente', exact: true }).click();
       await expect(links, 'Previous returns to the same 25 records').toHaveCount(25);
       await expect.poll(() => links.evaluateAll((nodes) => nodes.map((node) => node.getAttribute('href'))), {
         message: 'backward pagination preserves the original record set',
@@ -287,36 +287,36 @@ test('member search, site and status filters survive pagination and can be clear
     });
 
     await test.step('change status and site without leaking other records', async () => {
-      await filters.getByLabel('Status', { exact: true }).selectOption({ label: 'Inactive' });
+      await filters.getByLabel('Statut', { exact: true }).selectOption({ label: 'Inactif' });
       await expect(links, 'status filtering returns one inactive member').toHaveCount(1);
       await expect(links, 'the inactive result is the arranged primary-site member').toHaveAttribute('href', identityHref(inactiveId));
       await filters.getByLabel('Site', { exact: true }).selectOption({ label: secondary.name });
-      await filters.getByLabel('Status', { exact: true }).selectOption({ label: 'Active' });
+      await filters.getByLabel('Statut', { exact: true }).selectOption({ label: 'Actif' });
       await expect(links, 'site filtering returns one active secondary-site member').toHaveCount(1);
       await expect(links, 'the secondary result excludes the foreign organization').toHaveAttribute('href', identityHref(secondaryId));
     });
 
     await test.step('recover from empty search results by clearing filters', async () => {
-      await filters.getByLabel('Search members', { exact: true }).fill(prefix.slice(1));
-      await expect(page.getByRole('heading', { name: 'No matching members', exact: true }), 'empty search has an explicit result state').toBeVisible();
+      await filters.getByLabel('Rechercher des membres', { exact: true }).fill(prefix.slice(1));
+      await expect(page.getByRole('heading', { name: 'Aucun membre ne correspond', exact: true }), 'empty search has an explicit result state').toBeVisible();
       await expect(links, 'empty search contains no member links').toHaveCount(0);
-      await expect(filters.getByLabel('Search members', { exact: true })).toBeFocused();
-      const clearFilters = filters.getByRole('link', { name: 'Clear filters', exact: true });
+      await expect(filters.getByLabel('Rechercher des membres', { exact: true })).toBeFocused();
+      const clearFilters = filters.getByRole('link', { name: 'Réinitialiser', exact: true });
       const newTab = page.context().waitForEvent('page');
       await clearFilters.click({ modifiers: ['ControlOrMeta'] });
       const clearedTab = await newTab;
       await expect(clearedTab).toHaveURL(membersUrl(owner.organizationId));
-      await expect(filters.getByLabel('Search members', { exact: true })).toHaveValue(prefix.slice(1));
+      await expect(filters.getByLabel('Rechercher des membres', { exact: true })).toHaveValue(prefix.slice(1));
       await clearedTab.close();
       await clearFilters.click();
       await expect(page, 'clearing retains organization scope').toHaveURL(membersUrl(owner.organizationId));
-      await expect(filters.getByLabel('Search members', { exact: true }), 'search is cleared').toHaveValue('');
+      await expect(filters.getByLabel('Rechercher des membres', { exact: true }), 'search is cleared').toHaveValue('');
       await expect(filters.getByLabel('Site', { exact: true }), 'site is cleared').toHaveValue('');
-      await expect(filters.getByLabel('Status', { exact: true }), 'status is cleared').toHaveValue('');
-      await expect(page.getByRole('heading', { name: 'No matching members', exact: true }), 'the list recovers from its empty state').toHaveCount(0);
+      await expect(filters.getByLabel('Statut', { exact: true }), 'status is cleared').toHaveValue('');
+      await expect(page.getByRole('heading', { name: 'Aucun membre ne correspond', exact: true }), 'the list recovers from its empty state').toHaveCount(0);
       await expect(links, 'the cleared list contains records again').toHaveCount(25);
       await expect(clearFilters, 'the action leaves with the filters').toHaveCount(0);
-      await expect(filters.getByLabel('Search members', { exact: true })).toBeFocused();
+      await expect(filters.getByLabel('Rechercher des membres', { exact: true })).toBeFocused();
     });
 
     await test.step('keep Staff site scope and profile membership pagination independent', async () => {
@@ -330,17 +330,17 @@ test('member search, site and status filters survive pagination and can be clear
         await staffPage.goto(expectedList.href);
         await expectRestoredList(staffPage);
         await expect(staffPage.getByRole('option', { name: secondary.name })).toHaveCount(0);
-        await expect(staffPage.getByRole('listitem').filter({ hasText: `${prefix} Active0` })).toContainText(`No phone · ${primary.name}`);
-        await staffPage.getByRole('link', { name: 'View member', exact: true }).click();
+        await expect(staffPage.getByRole('listitem').filter({ hasText: `${prefix} Active0` })).toContainText(`Sans téléphone · ${primary.name}`);
+        await staffPage.getByRole('link', { name: 'Voir le membre', exact: true }).click();
         await expect(staffPage.getByRole('heading', { name: `${prefix} Active0`, exact: true })).toBeVisible();
-        const back = staffPage.getByRole('link', { name: 'Back to Members', exact: true });
+        const back = staffPage.getByRole('link', { name: 'Retour aux membres', exact: true });
         const profilePage = new URL(staffPage.url());
         profilePage.searchParams.set('membershipOffset', '25');
         await staffPage.goto(profilePage.href);
-        const membershipPages = staffPage.getByRole('navigation', { name: 'Membership pages' });
-        await expect(membershipPages).toContainText('Showing 25–25');
-        await membershipPages.getByRole('link', { name: 'Previous page', exact: true }).click();
-        await expect(membershipPages).toContainText('Showing 0–0');
+        const membershipPages = staffPage.getByRole('navigation', { name: 'Pages des abonnements' });
+        await expect(membershipPages).toContainText('Résultats 25–25');
+        await membershipPages.getByRole('link', { name: 'Page précédente', exact: true }).click();
+        await expect(membershipPages).toContainText('Résultats 0–0');
         const before = listRequests.length;
         await back.click();
         await expectRestoredList(staffPage);
@@ -350,18 +350,18 @@ test('member search, site and status filters survive pagination and can be clear
         await staffPage.goto(href(oldestId));
         await back.click();
         await expect(staffPage).toHaveURL(membersUrl(owner.organizationId));
-        await expect(staffPage.getByLabel('Search members', { exact: true })).toHaveValue('');
+        await expect(staffPage.getByLabel('Rechercher des membres', { exact: true })).toHaveValue('');
 
         await staffPage.goto(`${href(oldestId)}&status=invalid`);
         await back.click();
-        await expect(staffPage.getByText('Check the member details and try again.')).toBeVisible();
+        await expect(staffPage.getByText('Vérifiez les informations du membre, puis réessayez.')).toBeVisible();
 
         for (const site of [secondary, foreign]) {
           await staffPage.goto(`${href(oldestId)}&siteId=${site.id}`);
           await back.click();
-          await expect(staffPage.getByText('You do not have access to this organization or site.')).toBeVisible();
-          await expect(staffPage.getByRole('link', { name: 'View member', exact: true })).toHaveCount(0);
-          await staffPage.getByRole('link', { name: 'Clear filters', exact: true }).click();
+          await expect(staffPage.getByText('Vous n’avez pas accès à cette salle ou à ce site.')).toBeVisible();
+          await expect(staffPage.getByRole('link', { name: 'Voir le membre', exact: true })).toHaveCount(0);
+          await staffPage.getByRole('link', { name: 'Réinitialiser', exact: true }).click();
           await expect(staffPage).toHaveURL(membersUrl(owner.organizationId));
         }
       } finally {

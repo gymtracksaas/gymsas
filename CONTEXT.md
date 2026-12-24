@@ -22,6 +22,36 @@ For local development, web and API use shared Supabase DEV Auth/database; Postgr
 
 Three verification surfaces stay distinct. Disposable automated acceptance uses isolated PostgreSQL and the bounded browser journey without hosted data. Shared DEV is the local web/API with restricted `gymtrack_runtime` and owned synthetic fixtures. Owner-hosted verification covers provider deployment identity, environment values and hosted smoke. Local or CI results establish none of the hosted claims. The canonical merge gate is [Git/CI shipping](docs/ci-cd.md) with independent exact-SHA review under [REVIEW](REVIEW.md); nothing here authorizes a merge or release.
 
+## French words on gym screens
+
+The Owner approved the first nine words on 2026-12-24 (#647). The others are already used on the French screens or follow from them. Use one word for one thing in the menu, titles, buttons and messages, and address the reader with "vous".
+
+| Term in code and API | Word on the screen |
+|---|---|
+| Dashboard | Tableau de bord |
+| Member | Membre |
+| Customer membership | Abonnement |
+| Plan | Formule |
+| Staff | Équipe; one person is "une personne de l’équipe" |
+| Role | Rôle |
+| Owner | Propriétaire |
+| Set my cash code | Mon code de caisse |
+| Register and collect | Nouveau membre et encaissement |
+| Gym, organization | Salle; Organisation only for the setting or the choice between several |
+| Site, Manager | Site, Manager |
+| Deadlines, cash ledger, announcements | Échéances, Caisse, Annonces |
+| Collection, receipt, collector | Encaissement, Reçu, Encaisseur |
+| Active, inactive, suspended | Actif, Inactif, Suspendu (agree with the noun) |
+| Overdue, due, expired | En retard, À payer, Expiré |
+| Clear filters | Réinitialiser |
+| Permission | Autorisation |
+| Billing period | Période de règlement |
+| Sign in, log out | Se connecter, Se déconnecter |
+| Temporary password | Mot de passe temporaire |
+| Save, cancel, close, retry | Enregistrer, Annuler, Fermer, Réessayer |
+
+Never translate what a gym typed, such as a role, plan or site name. Addresses, API fields, error codes and stored values stay in English.
+
 ## Initial customer-business access contract
 
 | Actor or state | Customers and customer memberships | Plans |

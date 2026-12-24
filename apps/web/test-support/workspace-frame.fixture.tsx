@@ -42,9 +42,9 @@ function Frame() {
           navigation={navigation}
           neutral={state !== "verified"}
           organizationName="Atlas Gym"
-          roleLabel="Owner"
+          roleLabel="Propriétaire"
         >
-          <aside aria-label="Workspace sidebar" style={{ width: collapsed ? 76 : 248, height: 720, overflow: "hidden" }}>
+          <aside aria-label="Menu latéral" style={{ width: collapsed ? 76 : 248, height: 720, overflow: "hidden" }}>
             <SidebarPanel
               activeKey="members"
               collapsed={collapsed}
@@ -52,20 +52,20 @@ function Frame() {
               neutral={state !== "verified"}
               onToggleCollapse={() => setCollapsed((value) => !value)}
               organizationName="Atlas Gym"
-              roleLabel="Owner"
+              roleLabel="Propriétaire"
             />
           </aside>
           <WorkspaceHeader
-            headerMeta={{ pathname: "/", trail: [{ label: "Members", href: "/dashboard/members" }, { label: "Register" }], siteLabel: { kind: "single", name: "Casablanca Anfa Centre", timezone: "Africa/Casablanca" } }}
+            headerMeta={{ pathname: "/", trail: [{ label: "Membres", href: "/dashboard/members" }, { label: "Register" }], siteLabel: { kind: "single", name: "Casablanca Anfa Centre", timezone: "Africa/Casablanca" } }}
             organizationCount={2}
             organizationName="Atlas Gym"
-            roleLabel="Owner"
+            roleLabel="Propriétaire"
             showMobileMenu={state === "verified"}
             showSwitchOrganization={params.get("gyms") !== "1"}
             signedInEmail="owner@atlas.test"
             state={state}
           />
-          <UnsavedEntry><label>First name <input name="firstName" /></label></UnsavedEntry>
+          <UnsavedEntry><label>Prénom <input name="firstName" /></label></UnsavedEntry>
         </MobileNavSheet>
         <DiscardChangesDialog guard={guard} />
       </UnsavedChangesProvider>

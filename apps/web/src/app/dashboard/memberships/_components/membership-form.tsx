@@ -6,9 +6,11 @@ import { useActionState, useState, type ChangeEvent } from "react";
 import { useFormStatus } from "react-dom";
 import { FORM_SUBMIT_CLASS } from "@/components/actions";
 import { useSurroundingUnsavedChanges } from "@/components/unsaved-changes";
+import { formatPrice } from "@/lib/format";
 import Link from "next/link";
 import type { MembershipFormAction } from "../actions";
 import type { Membership } from "../contracts";
+import { membershipStatusLabel } from "../status-label";
 import { MemberCombobox } from "./member-combobox";
 
 const INPUT = "mt-1.5 w-full rounded-lg border border-border bg-background px-3 py-2.5 text-base text-foreground focus:border-primary focus:outline-none focus-visible:ring-2 focus-visible:ring-ring sm:text-sm";
@@ -22,8 +24,8 @@ function useAvailableChoice(options: ReadonlyArray<{ id: string }> | undefined, 
 
 function Submit({ editing }: { editing: boolean }) {
   const { pending } = useFormStatus();
-  const idleLabel = editing ? "Save membership" : "Create membership";
-  return <Button variant="unstyled" className={FORM_SUBMIT_CLASS} disabled={pending} type="submit">{pending ? "Saving…" : idleLabel}</Button>;
+  const idleLabel = editing ? "Enregistrer l’abonnement" : "Créer un abonnement";
+  return <Button variant="unstyled" className={FORM_SUBMIT_CLASS} disabled={pending} type="submit">{pending ? "Enregistrement…" : idleLabel}</Button>;
 }
 
 export function MembershipForm({ action, organizationId, siteId, sites, memberPicker, plans, membership, selectedMember, agreementLocked }: {
@@ -41,21 +43,21 @@ export function MembershipForm({ action, organizationId, siteId, sites, memberPi
   const planChoice = useAvailableChoice(plans, membership?.planId);
   const track = useSurroundingUnsavedChanges()?.track;
   return <form ref={track} action={formAction} className="space-y-5">
-    {state.outcomeUnknown ? <p aria-live="polite" className="rounded-lg border border-warning-border bg-warning/50 px-4 py-3 text-sm text-warning-foreground" role="status">{state.message} Check the membership record before trying again.</p> : null}
+    {state.outcomeUnknown ? <p aria-live="polite" className="rounded-lg border border-warning-border bg-warning/50 px-4 py-3 text-sm text-warning-foreground" role="status">{state.message} Vérifiez l’abonnement avant de réessayer.</p> : null}
     <fieldset className="space-y-5" disabled={Boolean(state.outcomeUnknown)}>
     <input name="organizationId" type="hidden" value={organizationId} />
-    {selectedMember ? <div><input name="memberId" type="hidden" value={selectedMember.id} /><p className="text-sm text-foreground">Member: {selectedMember.name}</p></div> : null}
+    {selectedMember ? <div><input name="memberId" type="hidden" value={selectedMember.id} /><p className="text-sm text-foreground">Membre : {selectedMember.name}</p></div> : null}
     {membership ? <input name="membershipId" type="hidden" value={membership.id} /> : <input name="siteId" type="hidden" value={siteId ?? ""} />}
-    {!membership && siteId && sites ? <p className="rounded-lg border border-border bg-card px-4 py-3 text-sm text-foreground/80">Site: {sites.find((site) => site.id === siteId)?.name ?? "Authorized site"}.</p> : null}
+    {!membership && siteId && sites ? <p className="rounded-lg border border-border bg-card px-4 py-3 text-sm text-foreground/80">Site : {sites.find((site) => site.id === siteId)?.name ?? "Site autorisé"}.</p> : null}
     {!membership && memberPicker && siteId ? <MemberCombobox key={`${organizationId}:${siteId}`} organizationId={organizationId} siteId={siteId} /> : null}
-    {agreementLocked && membership ? <div><input name="planId" type="hidden" value={membership.planId} /><p className="text-sm text-foreground">Plan: {plans.find((plan) => plan.id.toLowerCase() === membership.planId.toLowerCase())?.name ?? "Current plan"}</p></div> :
-      <div><label className="block text-sm font-medium text-foreground" htmlFor="planId">Plan</label><NativeSelect className={INPUT} {...planChoice} id="planId" name="planId" required><option disabled value="">Choose a plan</option>{plans.map((plan) => <option key={plan.id} value={plan.id}>{plan.name} · {plan.price} {plan.currency}{plan.isActive ? "" : " · inactive"}</option>)}</NativeSelect></div>}
-    <div><label className="block text-sm font-medium text-foreground" htmlFor="startDate">Start date</label><input className={INPUT} defaultValue={membership?.startDate ?? ""} id="startDate" name="startDate" readOnly={Boolean(agreementLocked)} required type="date" /></div>
-    <div><label className="block text-sm font-medium text-foreground" htmlFor="endDate">End date</label><input className={INPUT} defaultValue={membership?.endDate ?? ""} id="endDate" name="endDate" readOnly={Boolean(agreementLocked)} required type="date" /></div>
-    <div><label className="block text-sm font-medium text-foreground" htmlFor="membership-recorded-status">Recorded status</label><NativeSelect aria-describedby="membership-status-help" className={INPUT} defaultValue={membership?.status ?? "active"} id="membership-recorded-status" name="status">{STATUSES.map((status) => <option key={status} value={status}>{status[0].toUpperCase() + status.slice(1)}</option>)}</NativeSelect><p className="mt-2 text-sm text-muted-foreground" id="membership-status-help">Active records are shown as upcoming, active or expired according to their dates in the site timezone. Suspended, cancelled and manually expired records keep that status.</p></div>
+    {agreementLocked && membership ? <div><input name="planId" type="hidden" value={membership.planId} /><p className="text-sm text-foreground">Formule : {plans.find((plan) => plan.id.toLowerCase() === membership.planId.toLowerCase())?.name ?? "Formule actuelle"}</p></div> :
+      <div><label className="block text-sm font-medium text-foreground" htmlFor="planId">Formule</label><NativeSelect className={INPUT} {...planChoice} id="planId" name="planId" required><option disabled value="">Choisir une formule</option>{plans.map((plan) => <option key={plan.id} value={plan.id}>{plan.name} · {formatPrice(plan.price, plan.currency)}{plan.isActive ? "" : " · inactive"}</option>)}</NativeSelect></div>}
+    <div><label className="block text-sm font-medium text-foreground" htmlFor="startDate">Date de début</label><input className={INPUT} defaultValue={membership?.startDate ?? ""} id="startDate" name="startDate" readOnly={Boolean(agreementLocked)} required type="date" /></div>
+    <div><label className="block text-sm font-medium text-foreground" htmlFor="endDate">Date de fin</label><input className={INPUT} defaultValue={membership?.endDate ?? ""} id="endDate" name="endDate" readOnly={Boolean(agreementLocked)} required type="date" /></div>
+    <div><label className="block text-sm font-medium text-foreground" htmlFor="membership-recorded-status">Statut enregistré</label><NativeSelect aria-describedby="membership-status-help" className={INPUT} defaultValue={membership?.status ?? "active"} id="membership-recorded-status" name="status">{STATUSES.map((status) => <option key={status} value={status}>{membershipStatusLabel(status)}</option>)}</NativeSelect><p className="mt-2 text-sm text-muted-foreground" id="membership-status-help">Un abonnement actif s’affiche comme À venir, Actif ou Expiré selon ses dates et le fuseau horaire du site. Un abonnement suspendu, annulé ou marqué expiré garde ce statut.</p></div>
     {state.message && !state.outcomeUnknown ? <p aria-live="polite" className="rounded-lg border border-danger-border bg-danger/50 px-4 py-3 text-sm text-danger-foreground" role="alert">{state.message}</p> : null}
     <Submit editing={Boolean(membership)} />
     </fieldset>
-    {state.outcomeUnknown ? <Link className="inline-block text-sm font-semibold text-primary underline" href={`/dashboard/memberships?organization=${encodeURIComponent(organizationId)}`} prefetch={false}>Check memberships</Link> : null}
+    {state.outcomeUnknown ? <Link className="inline-block text-sm font-semibold text-primary underline" href={`/dashboard/memberships?organization=${encodeURIComponent(organizationId)}`} prefetch={false}>Vérifier les abonnements</Link> : null}
   </form>;
 }

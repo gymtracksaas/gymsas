@@ -8,10 +8,10 @@ import { getFirstSite } from "@/lib/api/first-site";
 import { FirstSiteForm } from "./first-site-form";
 
 const blockedMessages = {
-  hold: "Organization setup is on hold. A Platform Admin must review and resume it before you create a site.",
-  owner_count: "Activation requires exactly one active Owner. A Platform Admin must review the organization memberships.",
-  site_exists: "This organization already has a site. A Platform Admin must review setup before activation.",
-  already_completed: "Setup was already completed with different details. Check setup status to open your workspace.",
+  hold: "La configuration de la salle est en pause. Un administrateur de la plateforme doit la vérifier et la reprendre avant que vous puissiez créer un site.",
+  owner_count: "L’activation demande un seul propriétaire actif. Un administrateur de la plateforme doit vérifier les accès de la salle.",
+  site_exists: "Cette salle a déjà un site. Un administrateur de la plateforme doit vérifier la configuration avant l’activation.",
+  already_completed: "La configuration a déjà été terminée avec d’autres informations. Vérifiez son état pour ouvrir votre espace.",
 };
 
 export const dynamic = "force-dynamic";
@@ -20,9 +20,9 @@ export default async function FirstSitePage() {
   const result = await getFirstSite();
   if (result.kind === "unauthenticated") {
     return (
-      <OnboardingFrame eyebrow="Gymtrack" title="Sign in again" lead="Your session can no longer open setup.">
-        <p className="text-muted-foreground">Sign out, then sign in with your current password to continue.</p>
-        <div className="mt-5"><LogoutForm label="Sign out" /></div>
+      <OnboardingFrame eyebrow="Gymtrack" title="Reconnectez-vous" lead="Votre session ne permet plus d’ouvrir la configuration.">
+        <p className="text-muted-foreground">Déconnectez-vous, puis connectez-vous avec votre mot de passe actuel pour continuer.</p>
+        <div className="mt-5"><LogoutForm label="Se déconnecter" /></div>
       </OnboardingFrame>
     );
   }
@@ -31,8 +31,8 @@ export default async function FirstSitePage() {
   return (
     <OnboardingFrame
       eyebrow="Gymtrack"
-      title="Create your first site"
-      lead="Complete your organization setup."
+      title="Créez votre premier site"
+      lead="Terminez la configuration de votre salle."
     >
       {result.kind === "loaded" && result.status.state === "ready" ? (
         <FirstSiteForm timezone={result.status.timezone} sessionRevision={(await cookies()).get(SESSION_REVISION_COOKIE)?.value ?? null} />
@@ -43,24 +43,24 @@ export default async function FirstSitePage() {
             role="status"
           >
             {result.kind === "unavailable"
-              ? "Setup status is unavailable. Try again; no setup decision was made."
+              ? "L’état de la configuration est indisponible. Réessayez ; rien n’a été décidé."
               : result.kind === "loaded" && result.status.state === "blocked"
                 ? blockedMessages[result.status.reason]
                 : result.kind === "denied" && result.credentialReview
-                  ? "Credential onboarding must be reviewed before first-site setup."
-                  : "First-site access could not be confirmed. A Platform Admin must review this account's provisioning record."}
+                  ? "La vérification de votre mot de passe doit être terminée avant de créer le premier site."
+                  : "L’accès au premier site n’a pas pu être confirmé. Un administrateur de la plateforme doit vérifier la création de ce compte."}
           </p>
           <div className="mt-5 flex flex-wrap items-center gap-x-5 gap-y-3">
             {result.kind === "denied" && result.credentialReview ? (
               <a className={onboardingLinkClass} href="/start">
-                Review credential onboarding
+                Vérifier mon mot de passe
               </a>
             ) : result.kind === "unavailable" ? (
               <a className={onboardingLinkClass} href="/onboarding/first-site">
-                Try again
+                Réessayer
               </a>
             ) : null}
-            <LogoutForm label="Sign out" />
+            <LogoutForm label="Se déconnecter" />
           </div>
         </div>
       )}

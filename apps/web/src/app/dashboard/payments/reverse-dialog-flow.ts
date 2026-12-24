@@ -46,11 +46,11 @@ export function reversalPinSetupNeeded(state: ReverseDialogState, cashPinRequire
   return !hasCashPin;
 }
 
-const CODE_REQUIRED_NOTICE = cashCodeCopy.fr.recovery.required;
+const CODE_REQUIRED_NOTICE = cashCodeCopy.recovery.required;
 
 export function reversalDisplayNotice(state: ReverseDialogState, codeSavedVersion = 0): string {
   if (reversalPinDemandResolved(state, codeSavedVersion) && state.notice === CODE_REQUIRED_NOTICE) {
-    return cashCodeCopy.fr.resume;
+    return cashCodeCopy.resume;
   }
   return state.notice;
 }

@@ -65,26 +65,26 @@ test("the Roles list counts permissions in plain words", async () => {
     { ...role, id: id(23), name: "Older", permissions: ["members.archive"] },
   ];
   const { text, paths } = await render("roles/page.tsx", { "/staff-roles": { items: roles, limit: 25, offset: 0, hasMore: false, catalog } });
-  assert.match(text, /Front desk 1 permission View role/);
-  assert.match(text, /Desk and sales 2 permissions View role/);
-  assert.match(text, /Empty This role gives no access\./);
-  assert.match(text, /This permission is no longer available/);
+  assert.match(text, /Front desk 1 autorisation Voir le rôle/);
+  assert.match(text, /Desk and sales 2 autorisations Voir le rôle/);
+  assert.match(text, /Empty Ce rôle ne donne aucun accès\./);
+  assert.match(text, /Cette autorisation n’est plus disponible/);
   assert.deepEqual(paths, ["/staff-roles"]);
 });
 
 test("a role shows its date and explains each permission without a claim about its staff", async () => {
   const { text, paths } = await roleDetail({ permissions: ["members.read", "members.create", "members.archive"] });
-  assert.match(text, /Created 20\/10\/2026/);
-  assert.match(text, /View members Available/);
-  assert.match(text, /Add members Not available yet\. It gives no access for now\. Requires View members/);
-  assert.match(text, /This permission is no longer available It gives no access\./);
-  assert.doesNotMatch(text, /no staff member|nobody|assigned to this role here/i);
+  assert.match(text, /Créé le 20\/10\/2026/);
+  assert.match(text, /Voir les membres Voir la liste et la fiche des membres des sites attribués\. Disponible/);
+  assert.match(text, /Ajouter des membres Inscrire un nouveau membre sur un site attribué\. Pas encore disponible\. Elle ne donne aucun accès pour le moment\. Nécessite : Voir les membres/);
+  assert.match(text, /Cette autorisation n’est plus disponible Elle ne donne aucun accès\./);
+  assert.doesNotMatch(text, /aucune personne|personne n’a|attribué à ce rôle/i);
   assert.deepEqual(paths, [`/staff-roles/${role.id}`]);
 });
 
 test("a role without a permission says that it gives no access", async () => {
   const { text } = await roleDetail({ permissions: [] });
-  assert.match(text, /This role gives no access\./);
+  assert.match(text, /Ce rôle ne donne aucun accès\./);
 });
 
 test("an active staff member has no deactivation field and an immediate consequence in plain words", async () => {
@@ -92,9 +92,9 @@ test("an active staff member has no deactivation field and an immediate conseque
     [`/staff/${staff.id}`]: staff,
     "/staff-roles": { items: [role], limit: 100, offset: 0, hasMore: false, catalog },
   });
-  assert.doesNotMatch(text, /Deactivated on|Not deactivated/);
-  assert.match(text, /This person loses access to this gym immediately\. Their account, their access to other gyms and their history are kept\./);
-  assert.match(text, /The new access applies immediately\./);
+  assert.doesNotMatch(text, /Désactivé le|Non désactivé/);
+  assert.match(text, /Cette personne perd immédiatement l’accès à cette salle\. Son compte, son accès à d’autres salles et son historique sont conservés\./);
+  assert.match(text, /Le nouvel accès s’applique immédiatement\./);
   assert.deepEqual(paths, [`/staff/${staff.id}`, "/staff-roles"]);
 });
 
@@ -102,7 +102,7 @@ test("a deactivated staff member shows a readable date, and stays readable witho
   const { text } = await render("staff/[staffMembershipId]/page.tsx", {
     [`/staff/${staff.id}`]: { ...staff, displayName: null, contactEmail: null, status: "deactivated", revokedAt: "2026-11-18T08:00:00.000Z", siteIds: [] },
   });
-  assert.match(text, /Deactivated on 18\/11\/2026/);
-  assert.match(text, /Name unavailable/);
-  assert.match(text, /Their access to this gym ended immediately\. Their account, their access to other gyms and their history are kept\./);
+  assert.match(text, /Désactivé le 18\/11\/2026/);
+  assert.match(text, /Nom indisponible/);
+  assert.match(text, /Son accès à cette salle a pris fin immédiatement\. Son compte, son accès à d’autres salles et son historique sont conservés\./);
 });

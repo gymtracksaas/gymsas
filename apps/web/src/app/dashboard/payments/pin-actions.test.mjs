@@ -175,7 +175,7 @@ test("a mid-session withdrawal of the Owner grant is a graceful refusal", async 
   };
   const result = await setCashPinPolicy(ORGANIZATION_ID, true);
   assert.equal(result.ok, false);
-  assert.match(result.message, /Owner/);
+  assert.match(result.message, /Seul un propriétaire/);
   assert.equal(result.ok === true, false, "no invented success");
 });
 

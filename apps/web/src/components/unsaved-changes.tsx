@@ -17,33 +17,21 @@ import {
 import { Button } from "@/components/ui/button";
 import { enteredValues, hasChanged, isSamePageNavigation, type EnteredValues } from "@/lib/unsaved-changes";
 
-export type UnsavedChangesLocale = "en" | "fr";
-
 interface TrackOptions {
-  locale?: UnsavedChangesLocale;
   markSubmittedOnSubmit?: boolean;
 }
 
 interface TrackedEntry {
   start: EnteredValues | null;
   submitted: boolean;
-  locale: UnsavedChangesLocale;
   rearm: () => void;
 }
 
-const COPY: Record<UnsavedChangesLocale, { title: string; description: string; keep: string; discard: string }> = {
-  en: {
-    title: "Discard your changes?",
-    description: "What you entered in this form will be lost.",
-    keep: "Keep editing",
-    discard: "Discard changes",
-  },
-  fr: {
-    title: "Abandonner vos modifications ?",
-    description: "Ce que vous avez saisi sera perdu.",
-    keep: "Continuer la saisie",
-    discard: "Abandonner",
-  },
+const COPY = {
+  title: "Abandonner vos modifications ?",
+  description: "Ce que vous avez saisi sera perdu.",
+  keep: "Continuer la saisie",
+  discard: "Abandonner",
 };
 
 const FIELDS = "input, select, textarea";
@@ -54,7 +42,7 @@ const read = (root: HTMLElement) =>
 const differs = (root: HTMLElement, entry: TrackedEntry) => entry.start !== null && hasChanged(entry.start, read(root));
 
 function createUnsavedChanges(
-  setAsking: (asking: UnsavedChangesLocale | false) => void,
+  setAsking: (asking: boolean) => void,
   beforeUnload: boolean,
 ) {
   const mounted = new Map<HTMLElement, TrackedEntry>();
@@ -102,7 +90,6 @@ function createUnsavedChanges(
   function track(root: HTMLElement | null, options?: TrackOptions) {
     if (!root) return;
     bypassed = false;
-    const locale = options?.locale ?? "en";
     const markSubmitted = options?.markSubmittedOnSubmit ?? true;
     const existing = known.get(root);
     let armListenersAttached = false;
@@ -124,8 +111,8 @@ function createUnsavedChanges(
     };
 
     const entry: TrackedEntry = existing
-      ? { ...existing, locale, rearm }
-      : { start: read(root), submitted: false, locale, rearm };
+      ? { ...existing, rearm }
+      : { start: read(root), submitted: false, rearm };
     known.set(root, entry);
     mounted.set(root, entry);
 
@@ -176,7 +163,7 @@ function createUnsavedChanges(
       }
       pendingLeave = leave;
       returnTargets = [lastField, document.activeElement];
-      setAsking(changed.locale);
+      setAsking(true);
     },
     discard() {
       const leave = pendingLeave;
@@ -216,7 +203,7 @@ function createUnsavedChanges(
 
 export function useUnsavedChanges(options?: { beforeUnload?: boolean }) {
   const beforeUnload = options?.beforeUnload === true;
-  const [asking, setAsking] = useState<UnsavedChangesLocale | false>(false);
+  const [asking, setAsking] = useState(false);
   const [actions] = useState(() => createUnsavedChanges(setAsking, beforeUnload));
 
   useEffect(() => {
@@ -296,7 +283,6 @@ export function WorkspaceLink({
 
 export function DiscardChangesDialog({ guard }: { guard: UnsavedChanges }) {
   const { asking, keep } = guard;
-  const copy = COPY[asking || "en"];
 
   useLayoutEffect(() => {
     if (!asking) return;
@@ -311,7 +297,7 @@ export function DiscardChangesDialog({ guard }: { guard: UnsavedChanges }) {
   }, [asking, keep]);
 
   return (
-    <AlertDialog.Root open={Boolean(asking)} onOpenChange={(open) => { if (!open) guard.keep(); }}>
+    <AlertDialog.Root open={asking} onOpenChange={(open) => { if (!open) guard.keep(); }}>
       <AlertDialog.Portal>
         <AlertDialog.Overlay className="fixed inset-0 z-50 bg-black/70 motion-safe:animate-in motion-safe:fade-in-0" />
         <AlertDialog.Content
@@ -321,13 +307,13 @@ export function DiscardChangesDialog({ guard }: { guard: UnsavedChanges }) {
             guard.restoreFocus();
           }}
         >
-          <AlertDialog.Title className="text-xl font-semibold tracking-tight">{copy.title}</AlertDialog.Title>
-          <AlertDialog.Description className="mt-2 text-sm leading-relaxed text-muted-foreground">{copy.description}</AlertDialog.Description>
+          <AlertDialog.Title className="text-xl font-semibold tracking-tight">{COPY.title}</AlertDialog.Title>
+          <AlertDialog.Description className="mt-2 text-sm leading-relaxed text-muted-foreground">{COPY.description}</AlertDialog.Description>
           <div className="mt-5 flex flex-col gap-2 sm:flex-row-reverse">
             <AlertDialog.Cancel asChild>
-              <Button size="operational" type="button" variant="outline">{copy.keep}</Button>
+              <Button size="operational" type="button" variant="outline">{COPY.keep}</Button>
             </AlertDialog.Cancel>
-            <Button size="operational" type="button" variant="destructive" onClick={guard.discard}>{copy.discard}</Button>
+            <Button size="operational" type="button" variant="destructive" onClick={guard.discard}>{COPY.discard}</Button>
           </div>
         </AlertDialog.Content>
       </AlertDialog.Portal>

@@ -107,10 +107,10 @@ export function RegisterCollectWorkspace({
     return (
       <div className="space-y-3">
         <p className="text-sm text-muted-foreground" role="status">
-          No active membership plan is available any more. Ask an owner to add or reactivate a plan before registering another member.
+          Aucune formule active n’est plus disponible. Demandez au propriétaire d’ajouter ou de réactiver une formule avant d’inscrire un autre membre.
         </p>
         <Link className="inline-flex min-h-11 items-center text-sm font-semibold text-primary underline" href={listHref} prefetch={false}>
-          Back to Members
+          Retour aux membres
         </Link>
       </div>
     );

@@ -46,14 +46,14 @@ export function AccountMenu({
     return (
       <form action="/logout" method="POST">
         <Button
-          aria-label="Log out"
+          aria-label="Se déconnecter"
           className="min-h-11 min-w-11 px-2.5 sm:px-3"
           size="operational"
           type="submit"
           variant="outline"
         >
           <LogOut aria-hidden="true" className="size-4 shrink-0" />
-          <span className="hidden sm:inline">Log out</span>
+          <span className="hidden sm:inline">Se déconnecter</span>
         </Button>
       </form>
     );
@@ -62,14 +62,14 @@ export function AccountMenu({
   const initials = accountInitials(signedInEmail);
   const switchLabel =
     organizationCount && organizationCount > 1
-      ? `Switch organization (${organizationCount})`
-      : "Switch organization";
+      ? `Changer d’organisation (${organizationCount})`
+      : "Changer d’organisation";
 
   return (
     <DropdownMenu.Root>
       <DropdownMenu.Trigger asChild>
         <Button
-          aria-label="Account menu"
+          aria-label="Menu du compte"
           className="group inline-flex size-11 shrink-0 items-center justify-center rounded-full focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring"
           type="button"
           variant="unstyled"
@@ -95,7 +95,7 @@ export function AccountMenu({
               className="truncate text-sm font-semibold text-foreground"
               title={signedInEmail ?? undefined}
             >
-              {signedInEmail ?? "This Gymtrack account"}
+              {signedInEmail ?? "Ce compte Gymtrack"}
             </p>
             {roleLabel ? (
               <p
@@ -135,7 +135,7 @@ export function AccountMenu({
               }}
             >
               <LogOut aria-hidden="true" className="size-4 shrink-0 text-muted-foreground" />
-              <span>Log out</span>
+              <span>Se déconnecter</span>
             </DropdownMenu.Item>
           </form>
         </DropdownMenu.Content>

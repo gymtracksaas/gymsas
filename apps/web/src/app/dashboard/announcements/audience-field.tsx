@@ -130,7 +130,7 @@ export function AudienceField({ organizationId, organizationName, revision, site
               <>
                 <TargetOptions kind="roles" name="roleIds" options={roles.items} chosen={chosen.roles}
                   onChange={next => onChosenChange("roles", next)} />
-                {roles.items.length ? null : <p className="text-muted-foreground">Aucun rôle n’existe encore dans votre organisation.</p>}
+                {roles.items.length ? null : <p className="text-muted-foreground">Aucun rôle n’existe encore dans votre salle.</p>}
                 {roles.hasMore ? <p className="text-muted-foreground">Seuls les 100 premiers rôles sont affichés.</p> : null}
               </>
             ) : (
@@ -169,7 +169,7 @@ export function RecipientCount({ kind, count, onRetry }: { kind: AudienceKind; c
   return (
     <p role="status" className={count === 0 ? "rounded-lg border border-warning-border bg-warning px-3 py-2 text-sm text-warning-foreground" : "text-sm font-medium"}>
       {count === undefined ? "Calcul du nombre de destinataires…"
-        : count === 0 ? kind === "people" ? "Les personnes choisies n’ont plus accès à votre organisation. Choisissez au moins une personne active."
+        : count === 0 ? kind === "people" ? "Les personnes choisies n’ont plus accès à votre salle. Choisissez au moins une personne active."
           : "Attention : personne d’autre que vous ne recevra cette annonce pour le moment. Vous pouvez la publier pour les personnes qui arriveront plus tard."
           : count === 1 ? "1 personne recevra cette annonce, en plus de vous."
             : `${count} personnes recevront cette annonce, en plus de vous.`}

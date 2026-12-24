@@ -25,7 +25,7 @@ import {
  * failed and changes nothing; the recovery state below is about site scope only
  * and never reads as an outage.
  */
-const NO_SITES_SERVICE_PROBLEM_TITLE = "Site check is temporarily unavailable";
+const NO_SITES_SERVICE_PROBLEM_TITLE = "Vérification des sites temporairement indisponible";
 
 export const dynamic = "force-dynamic";
 
@@ -79,7 +79,7 @@ export default async function NoSitesPage({
       <StateCardView headingId="no-sites-recovery" headingLevel={1} state={screen.state} />
       <div className="mt-4">
         <ActionLink emphasis="primary" href={organizationHref(organization.id)}>
-          Return to organization workspace
+          Retour à l’espace de la salle
         </ActionLink>
       </div>
     </RecoveryFrame>

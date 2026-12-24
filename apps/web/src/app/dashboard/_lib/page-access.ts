@@ -16,16 +16,16 @@ export const WORKSPACE_PAGE_KEYS = [
 export type WorkspacePageKey = (typeof WORKSPACE_PAGE_KEYS)[number];
 
 export const WORKSPACE_PAGE_LABELS: Record<WorkspacePageKey, string> = {
-  dashboard: "Dashboard",
-  members: "Members",
-  memberships: "Memberships",
-  plans: "Plans",
+  dashboard: "Tableau de bord",
+  members: "Membres",
+  memberships: "Abonnements",
+  plans: "Formules",
   deadlines: "Échéances",
   payments: "Caisse",
   sites: "Sites",
-  staff: "Staff",
+  staff: "Équipe",
   announcements: "Annonces",
-  roles: "Roles",
+  roles: "Rôles",
 };
 
 const UUID_PATTERN =
@@ -96,7 +96,7 @@ export function pageAccessDeniedMessage(
   organization?: MeContextOrganization,
 ): string {
   if (page === "plans") {
-    return "Your role does not include permission to view membership plans.";
+    return "Votre rôle ne permet pas de voir les formules.";
   }
   if (
     page === "deadlines" &&
@@ -104,9 +104,9 @@ export function pageAccessDeniedMessage(
     organization.role !== "owner" &&
     organization.status !== "active"
   ) {
-    return "Échéances is unavailable while this organization is inactive.";
+    return "Les échéances sont indisponibles tant que cette salle n’est pas active.";
   }
-  return `Your role does not include access to ${WORKSPACE_PAGE_LABELS[page]}.`;
+  return `Votre rôle ne donne pas accès à la page ${WORKSPACE_PAGE_LABELS[page]}.`;
 }
 
 export function pageRefusalMessage(
@@ -114,13 +114,13 @@ export function pageRefusalMessage(
   organization: MeContextOrganization,
 ): string {
   if (page === "members" && canReadMembers(organization)) {
-    return "You do not have access to this organization or site.";
+    return "Vous n’avez pas accès à cette salle ou à ce site.";
   }
   if (page === "deadlines" && canViewDeadlines(organization)) {
-    return "You do not have access to this Échéances view or site.";
+    return "Vous n’avez pas accès à cette vue des échéances ou à ce site.";
   }
   if (canOpenWorkspacePage(organization, page)) {
-    return `Your access to ${WORKSPACE_PAGE_LABELS[page]} changed. Reload the page and try again.`;
+    return `Votre accès à la page ${WORKSPACE_PAGE_LABELS[page]} a changé. Rechargez la page et réessayez.`;
   }
   return pageAccessDeniedMessage(page, organization);
 }

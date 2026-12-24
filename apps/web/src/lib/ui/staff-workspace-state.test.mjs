@@ -71,8 +71,8 @@ test("suspended Managers expose no operational sites and make no historical read
   assert.deepEqual(result.readContextSites, []);
   assert.equal(result.mayOfferSiteScopedWrites, false);
   assert.equal(result.mayOfferPlanWrites, false);
-  assert.match(result.description, /does not mean/i);
-  assert.match(result.description, /domain APIs determine access/i);
+  assert.match(result.description, /Aucun site n’est affiché/i);
+  assert.match(result.description, /peuvent rester visibles selon votre accès/i);
 });
 
 test("provisioning Owners and Managers await activation without writes", () => {

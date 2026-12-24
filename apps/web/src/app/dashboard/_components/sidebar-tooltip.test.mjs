@@ -110,7 +110,7 @@ const stubs = new Map([
   [
     "@/components/theme-switch",
     `import { createElement } from ${JSON.stringify(REACT_URL)};
-     export const ThemeSwitch = () => createElement("button", { type: "button", "aria-label": "Light mode", className: "size-11" }, "Theme");`,
+     export const ThemeSwitch = () => createElement("button", { type: "button", "aria-label": "Mode clair", className: "size-11" }, "Theme");`,
   ],
   [
     "@/lib/utils",
@@ -134,7 +134,7 @@ const stubs = new Map([
   ],
   [
     "./load-notifications",
-    `export const loadNotifications = async () => null; export const loadNotificationCount = async () => null;`,
+    `export const loadNotifications = async () => null; export const loadNotificationCount = async () => null; export const markAnnouncementRead = async () => false;`,
   ],
 ]);
 
@@ -150,6 +150,7 @@ module.registerHooks({
       if (specifier === "./dashboard-brand") return { url: DASHBOARD_BRAND_URL, shortCircuit: true };
       if (specifier === "./dashboard-navigation") return { url: DASHBOARD_NAV_URL, shortCircuit: true };
       if (specifier === "./dashboard-navigation-model") return { url: DASHBOARD_NAV_MODEL_URL, shortCircuit: true };
+      if (specifier === "./notification-readings") return nextResolve(new URL("./notification-readings.ts", import.meta.url).href, context);
       if (specifier === "@/lib/ui/presentation") return nextResolve(new URL("lib/ui/presentation.ts", WEB_SRC).href, context);
       if (specifier.startsWith("@/")) return nextResolve(new URL(`${specifier.slice(2)}.ts`, WEB_SRC).href, context);
     }
@@ -183,7 +184,7 @@ function render(navigation, collapsed, extra = {}) {
       neutral: false,
       onToggleCollapse: () => {},
       organizationName: "Atlas Gym",
-      roleLabel: "Owner",
+      roleLabel: "Propriétaire",
       ...extra,
     }),
   );
@@ -202,7 +203,7 @@ test("#636 AC-05: expanded sidebar and mobile sheet render no tooltip markup", (
   assert.doesNotMatch(expanded, /role="tooltip"|data-state=/);
   const sheet = render(ownerNav, false, { onClose: () => {}, onToggleCollapse: undefined });
   assert.doesNotMatch(sheet, /role="tooltip"|data-state=/);
-  assert.match(sheet, /Members/);
+  assert.match(sheet, /Membres/);
 });
 
 test("#636 AC-04: collapsed links keep one name and no aria-label duplicate", () => {
@@ -214,7 +215,7 @@ test("#636 AC-04: collapsed links keep one name and no aria-label duplicate", ()
     }
   }
   assert.doesNotMatch(html, /<a[^>]*aria-label=/);
-  assert.match(html, /aria-label="Expand sidebar"/);
+  assert.match(html, /aria-label="Déplier le menu"/);
 });
 
 test("#636: names are dynamic over the navigation passed in, so filtered pages never reappear", () => {
@@ -228,7 +229,7 @@ test("#636: names are dynamic over the navigation passed in, so filtered pages n
   const removed = ownerNav.groups.flatMap((g) => g.items).filter((i) => i.key === "plans" || i.key === "deadlines");
   assert.equal(removed.length, 2);
   for (const item of removed) assert.ok(!html.includes(`>${item.label}</span>`), item.label);
-  assert.match(html, /Members/);
+  assert.match(html, /Membres/);
   assert.match(source, /label=\{item\.label\}/);
   assert.doesNotMatch(source, /href="\/dashboard/);
 });

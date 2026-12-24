@@ -237,6 +237,15 @@ describe('staff directory authUserId filter', () => {
     await api('owner', rif).get('/staff?q=Owner').expect(403);
   });
 
+  it('finds the owner, and only the owner, by the French word of the Caisse screen', async () => {
+    for (const word of ['Propriétaire', 'propriét']) {
+      const path = '/staff?q=' + encodeURIComponent(word);
+      const { body } = await api().get(path).expect(200);
+      expect(body.items.map(({ role }: { role: string }) => role), word).toEqual(['owner']);
+      await api('manager').get(path).expect(403);
+    }
+  });
+
   it('returns only the matching staff member for an owner', async () => {
     const response = await request(app.getHttpServer())
       .get(`/staff?limit=10&offset=0&authUserId=${id(12)}`)

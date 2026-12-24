@@ -84,6 +84,7 @@ export const skipDatabaseTiming: DatabaseTimingRecorder = () => undefined;
 
 export type TelemetryRuntime = {
   reportUnexpectedError(input: UnexpectedErrorInput): void;
+  reportMailFailure?(outcome: 'rejected' | 'unknown' | 'unavailable'): void;
   traceDatabaseOperation<T>(
     operation: DatabaseOperationName,
     work: (recordTiming: DatabaseTimingRecorder) => Promise<T>,

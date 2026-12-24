@@ -145,10 +145,10 @@ export function CreateStaffForm({
     const snapshot = submitted.current;
     const roleName = snapshot?.customRoleId === result.customRoleId && snapshot.roleName
       ? snapshot.roleName
-      : roles.find((role) => role.id === result.customRoleId)?.name ?? catalog?.cashierPreset?.name ?? "Selected role";
+      : roles.find((role) => role.id === result.customRoleId)?.name ?? catalog?.cashierPreset?.name ?? "Rôle choisi";
     const siteNames = snapshot?.customRoleId === result.customRoleId
       ? snapshot.siteNames
-      : result.siteIds.map((id) => sites.find((site) => site.id === id)?.name ?? "Unavailable site");
+      : result.siteIds.map((id) => sites.find((site) => site.id === id)?.name ?? "Site indisponible");
     onCreated({ displayName: result.displayName, email: result.email, roleName, siteNames });
   });
   useEffect(() => {
@@ -188,7 +188,7 @@ export function CreateStaffForm({
           return;
         }
         const select = formRef.current?.querySelector<HTMLSelectElement>('select[name="customRoleId"]');
-        const roleName = (select?.selectedOptions[0]?.textContent ?? "").replace(/ \(preset\)$/, "");
+        const roleName = (select?.selectedOptions[0]?.textContent ?? "").replace(/ \(prédéfini\)$/, "");
         submitted.current = {
           customRoleId: roleId,
           roleName,
@@ -198,56 +198,56 @@ export function CreateStaffForm({
     >
       <input name="organizationId" type="hidden" value={organizationId} />
       <input name="idempotencyKey" type="hidden" value={state.idempotencyKey ?? idempotencyKey} />
-      <label className="grid gap-1 text-sm">Name
+      <label className="grid gap-1 text-sm">Nom
         <input {...issue("displayName")} autoComplete="name" className={FIELD_CLASS} defaultValue={name} maxLength={120} name="displayName" required />
       </label>
-      <label className="grid gap-1 text-sm">Email
+      <label className="grid gap-1 text-sm">E-mail
         <input {...issue("email")} autoComplete="email" className={FIELD_CLASS} defaultValue={email} name="email" type="email" required />
       </label>
-      <label className="grid gap-1 text-sm sm:col-span-2">Custom role
+      <label className="grid gap-1 text-sm sm:col-span-2">Rôle personnalisé
         <NativeSelect aria-invalid={state.field === "customRoleId" || undefined} aria-describedby={state.field === "customRoleId" ? "staff-role-status staff-create-issue" : "staff-role-status"} aria-busy={roleOptions.status === "loading"} className={FIELD_CLASS} value={roleId} onChange={event => setRoleId(event.target.value)} name="customRoleId" required>
-          <option value="" disabled>{roleOptions.status === "loading" ? "Loading roles…" : "Select one role"}</option>
-          {catalog?.cashierPreset && <option value="cashier">{catalog.cashierPreset.name} (preset)</option>}
+          <option value="" disabled>{roleOptions.status === "loading" ? "Chargement des rôles…" : "Choisissez un rôle"}</option>
+          {catalog?.cashierPreset && <option value="cashier">{catalog.cashierPreset.name} (prédéfini)</option>}
           {roles.map((role) => <option key={role.id} value={role.id}>{role.name}</option>)}
         </NativeSelect>
       </label>
       <div className="sm:col-span-2" id="staff-role-status">
-        {roleOptions.status === "loading" ? <p className="text-sm text-muted-foreground" role="status">Loading custom roles…</p> : null}
+        {roleOptions.status === "loading" ? <p className="text-sm text-muted-foreground" role="status">Chargement des rôles personnalisés…</p> : null}
         {roleOptions.status === "failed" ? (
           <p className="flex flex-wrap items-center gap-3 text-sm text-warning-foreground" role="status">
-            {roleOptions.denied ? "Custom roles are not available for your current access. Reload Staff." : "Custom roles are unavailable right now."}
-            {roleOptions.denied ? null : <Button size="operational" type="button" variant="outline" onClick={retryRoles}>Retry loading roles</Button>}
+            {roleOptions.denied ? "Votre accès actuel ne permet pas de voir les rôles personnalisés. Rechargez la page Équipe." : "Les rôles personnalisés sont indisponibles pour le moment."}
+            {roleOptions.denied ? null : <Button size="operational" type="button" variant="outline" onClick={retryRoles}>Réessayer le chargement des rôles</Button>}
           </p>
         ) : null}
         {roleOptions.status === "ready" && roles.length === 0 && !catalog?.cashierPreset ? (
-          <p className="text-sm text-muted-foreground">Create a custom role first in <Link className={INLINE_LINK_CLASS} href={`/dashboard/roles?organization=${encodeURIComponent(organizationId)}`} prefetch={false}>Roles</Link>.</p>
+          <p className="text-sm text-muted-foreground">Créez d’abord un rôle personnalisé dans <Link className={INLINE_LINK_CLASS} href={`/dashboard/roles?organization=${encodeURIComponent(organizationId)}`} prefetch={false}>Rôles</Link>.</p>
         ) : null}
       </div>
-      {preset && <section className="grid gap-1 sm:col-span-2" aria-label="Caissier permissions">
-        <p>Register and renew memberships, collect cash and issue receipts at assigned sites.</p>
+      {preset && <section className="grid gap-1 sm:col-span-2" aria-label="Autorisations du rôle Caissier">
+        <p>Inscrire des membres, renouveler les abonnements, encaisser et remettre des reçus sur les sites attribués.</p>
         <ul>{preset.permissionKeys.map((key, index) => {
           const item = permissions?.[index];
           return <li key={key}>{item?.label ?? UNKNOWN_PERMISSION_LABEL}{key === "periods.generate" && " — Permet de créer la période à régler lors d’une inscription ou d’un renouvellement."}
-            {(!item?.grantable || !item.activated || !item.implemented) && " (unavailable)"}</li>;
+            {(!item?.grantable || !item.activated || !item.implemented) && " (indisponible)"}</li>;
         })}</ul>
-        {conflict && <p role="alert">An existing Caissier role has different permissions.</p>}
+        {conflict && <p role="alert">Un rôle Caissier existe déjà avec d’autres autorisations.</p>}
       </section>}
       <fieldset className="grid gap-2 sm:col-span-2">
-        <legend className="text-sm font-semibold">Active site access</legend>
-        <p className="text-sm text-muted-foreground">{preset ? "Choose at least one active site." : "Choose any sites. Leaving all unchecked gives no site access; organization-wide plan permissions remain organization-wide."}</p>
+        <legend className="text-sm font-semibold">Accès aux sites actifs</legend>
+        <p className="text-sm text-muted-foreground">{preset ? "Choisissez au moins un site actif." : "Choisissez les sites. Si aucun site n’est coché, la personne n’a accès à aucun site. Les autorisations sur les formules restent valables pour toute la salle."}</p>
         {sites.map((site) => (
           <label className="flex min-h-11 items-center gap-2 text-sm break-words" key={site.id}>
             <input checked={selectedSites.includes(site.id)} onChange={event => setSelectedSites(event.target.checked ? [...selectedSites, site.id] : selectedSites.filter(id => id !== site.id))} name="siteIds" type="checkbox" value={site.id} />{site.name}
           </label>
         ))}
-        {sites.length === 0 ? <p className="text-sm text-muted-foreground">There are no active sites.</p> : null}
+        {sites.length === 0 ? <p className="text-sm text-muted-foreground">Aucun site actif.</p> : null}
       </fieldset>
       <div className="flex flex-wrap items-center gap-3 sm:col-span-2">
         <Button variant="unstyled" className={PRIMARY_ACTION_CLASS} disabled={pending || !roleId || Boolean(preset && (unavailable || conflict || !selectedSites.length))} type="submit">
-          {pending ? "Creating…" : state.outcomeUnknown ? "Retry reconciliation safely" : "Create staff account"}
+          {pending ? "Création…" : state.outcomeUnknown ? "Vérifier et réessayer sans doublon" : "Créer le compte"}
         </Button>
-        <Button size="operational" type="button" variant="outline" disabled={pending} onClick={onCancel}>Cancel</Button>
-        <p className="text-xs text-muted-foreground">A temporary credential is sent through the approved delivery flow and is never shown here.</p>
+        <Button size="operational" type="button" variant="outline" disabled={pending} onClick={onCancel}>Annuler</Button>
+        <p className="text-xs text-muted-foreground">Un mot de passe temporaire est envoyé par le canal prévu. Il n’est jamais affiché ici.</p>
       </div>
       {state.message ? (
         <StaffResultMessage

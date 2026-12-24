@@ -127,7 +127,7 @@ test("a custom role refused by the API is told what it cannot do, not that it ha
     organizationId, siteId, memberId, fields,
   });
   assert.equal(refused.ok, false);
-  assert.equal(refused.message, "Your role cannot create memberships in this organization.");
+  assert.equal(refused.message, "Votre rôle ne permet pas de créer des abonnements dans cette salle.");
   assert.equal(withoutCoGrants.calls.length, 1, "one attempt is recorded; the fake requester records the attempt before the rule refuses it");
 
   // A role that holds every grant but is not assigned the site: the rule
@@ -139,7 +139,7 @@ test("a custom role refused by the API is told what it cannot do, not that it ha
     organizationId, siteId, memberId, fields,
   });
   assert.equal(siteScoped.ok, false);
-  assert.equal(siteScoped.message, "Your role cannot create a membership at this site.");
+  assert.equal(siteScoped.message, "Votre rôle ne permet pas de créer un abonnement sur ce site.");
 
   // A role that holds every grant the creation needs and is still refused by
   // the API: the request WAS dispatched, so the context does not explain the
@@ -149,8 +149,8 @@ test("a custom role refused by the API is told what it cannot do, not that it ha
     organizationId, siteId, memberId, fields,
   });
   assert.equal(dispatched.ok, false);
-  assert.match(dispatched.message, /access to memberships changed/);
-  assert.doesNotMatch(dispatched.message, /at this site/);
+  assert.match(dispatched.message, /accès aux abonnements a changé/);
+  assert.doesNotMatch(dispatched.message, /sur ce site/);
 
   // A legacy role is refused the same way when the request was dispatched.
   const legacy = requester({ organization: owner, refusal: { failure: "forbidden" } });
@@ -158,7 +158,7 @@ test("a custom role refused by the API is told what it cannot do, not that it ha
     organizationId, siteId, memberId, fields,
   });
   assert.equal(legacyRefusal.ok, false);
-  assert.match(legacyRefusal.message, /access to memberships changed/);
+  assert.match(legacyRefusal.message, /accès aux abonnements a changé/);
 
   // A refusal whose context could not be read keeps the generic wording: the
   // web never invents an authorization conclusion it cannot prove.
@@ -167,7 +167,7 @@ test("a custom role refused by the API is told what it cannot do, not that it ha
     organizationId, siteId, memberId, fields,
   });
   assert.equal(generic.ok, false);
-  assert.equal(generic.message, "You do not have access to this organization or site.");
+  assert.equal(generic.message, "Vous n’avez pas accès à cette salle ou à ce site.");
 });
 
 test("a refused create never leaves the browser", async () => {
@@ -194,7 +194,7 @@ test("a refused create never leaves the browser", async () => {
     });
     const refused = await createMembership(request, { organizationId, siteId, memberId, fields });
     assert.equal(refused.ok, false);
-    assert.equal(refused.message, "Your role cannot create memberships in this organization.");
+    assert.equal(refused.message, "Votre rôle ne permet pas de créer des abonnements dans cette salle.");
     assert.deepEqual(calls, [`GET ${API_URL}/v1/me/context`], "the write is never dispatched");
   });
 });
@@ -208,7 +208,7 @@ test("a create refused for a non-active organization names the organization", as
     organizationId, siteId, memberId, fields,
   });
   assert.equal(refused.ok, false);
-  assert.equal(refused.message, "This organization is read-only while it is inactive.");
+  assert.equal(refused.message, "Cette salle est en lecture seule tant qu’elle n’est pas active.");
 
   // The same holds for a legacy role: a non-active organization refuses
   // every write, for every role.
@@ -217,7 +217,7 @@ test("a create refused for a non-active organization names the organization", as
     organizationId, siteId, memberId, fields,
   });
   assert.equal(legacyRefused.ok, false);
-  assert.equal(legacyRefused.message, "This organization is read-only while it is inactive.");
+  assert.equal(legacyRefused.message, "Cette salle est en lecture seule tant qu’elle n’est pas active.");
 });
 
 test("a create refused in a non-active organization names the missing grant first", async () => {
@@ -230,7 +230,7 @@ test("a create refused in a non-active organization names the missing grant firs
     organizationId, siteId, memberId, fields,
   });
   assert.equal(refused.ok, false);
-  assert.equal(refused.message, "Your role cannot create memberships in this organization.");
+  assert.equal(refused.message, "Votre rôle ne permet pas de créer des abonnements dans cette salle.");
 });
 
 test("an update refusal names the reason the API would answer", async () => {
@@ -246,7 +246,7 @@ test("an update refusal names the reason the API would answer", async () => {
     organizationId, membershipId, fields: statusFields,
   });
   assert.equal(refused.ok, false);
-  assert.equal(refused.message, "This organization is read-only while it is inactive.");
+  assert.equal(refused.message, "Cette salle est en lecture seule tant qu’elle n’est pas active.");
 
   // A role that lacks one of the update grants is told which capability it
   // lacks: the API checks the grants before the organization state.
@@ -255,7 +255,7 @@ test("an update refusal names the reason the API would answer", async () => {
     organizationId, membershipId, fields: statusFields,
   });
   assert.equal(grantRefused.ok, false);
-  assert.equal(grantRefused.message, "Your role cannot edit memberships in this organization.");
+  assert.equal(grantRefused.message, "Votre rôle ne permet pas de modifier les abonnements de cette salle.");
 
   // A legacy role is refused the same way in a non-active organization: the
   // API answers ORGANIZATION_NOT_ACTIVE for every role, and the legacy
@@ -265,7 +265,7 @@ test("an update refusal names the reason the API would answer", async () => {
     organizationId, membershipId, fields: statusFields,
   });
   assert.equal(legacyRefused.ok, false);
-  assert.equal(legacyRefused.message, "This organization is read-only while it is inactive.");
+  assert.equal(legacyRefused.message, "Cette salle est en lecture seule tant qu’elle n’est pas active.");
 
   // An active organization and a site the role is not assigned to: the
   // refusal is site-scoped, and it keeps the historical wording.
@@ -276,7 +276,7 @@ test("an update refusal names the reason the API would answer", async () => {
     organizationId, membershipId, fields: statusFields,
   });
   assert.equal(siteRefused.ok, false);
-  assert.equal(siteRefused.message, "You cannot edit memberships at this site.");
+  assert.equal(siteRefused.message, "Vous ne pouvez pas modifier les abonnements de ce site.");
 });
 
 test("a created membership is confirmed against the submitted agreement", async () => {
@@ -334,7 +334,7 @@ test("a role that may not change the plan never sends a plan-named request", asy
     fields: { planId: id(6), startDate: membership.startDate, endDate: membership.endDate, status: "active" },
   });
   assert.equal(refused.ok, false);
-  assert.match(refused.message, /recorded status only/);
+  assert.match(refused.message, /seulement le statut enregistré/);
   assert.equal(calls.length, 1, "no write is dispatched for a refused agreement correction");
 });
 
@@ -348,7 +348,7 @@ test("a PATCH the API refuses is described by what the requester can account for
     const { request, calls } = adapter(custom(["memberships.read"]));
     const refused = await updateMembership(request, { organizationId, membershipId, fields: statusFields });
     assert.equal(refused.ok, false);
-    assert.equal(refused.message, "Your role cannot edit memberships in this organization.");
+    assert.equal(refused.message, "Votre rôle ne permet pas de modifier les abonnements de cette salle.");
     assert.deepEqual(calls, [`GET ${API_URL}/memberships/${membershipId}`]);
   });
 
@@ -358,8 +358,8 @@ test("a PATCH the API refuses is described by what the requester can account for
     ));
     const unexplained = await updateMembership(request, { organizationId, membershipId, fields: statusFields });
     assert.equal(unexplained.ok, false);
-    assert.match(unexplained.message, /access to memberships changed/);
-    assert.doesNotMatch(unexplained.message, /recorded status only/);
+    assert.match(unexplained.message, /accès aux abonnements a changé/);
+    assert.doesNotMatch(unexplained.message, /seulement le statut enregistré/);
     assert.deepEqual(calls, savedCalls);
   });
 
@@ -368,7 +368,7 @@ test("a PATCH the API refuses is described by what the requester can account for
       { statusCode: 409, error: "Conflict", code: "ORGANIZATION_NOT_ACTIVE", message: "Organization is not active" }, { status: 409 },
     ));
     const suspended = await updateMembership(request, { organizationId, membershipId, fields: statusFields });
-    assert.deepEqual(suspended, { ok: false, message: "This organization is read-only while it is inactive." });
+    assert.deepEqual(suspended, { ok: false, message: "Cette salle est en lecture seule tant qu’elle n’est pas active." });
     assert.deepEqual(calls, savedCalls);
   });
 
@@ -380,7 +380,7 @@ test("a PATCH the API refuses is described by what the requester can account for
     organizationId, membershipId, fields: statusFields,
   });
   assert.equal(legacyRefusal.ok, false);
-  assert.match(legacyRefusal.message, /access to memberships changed/);
+  assert.match(legacyRefusal.message, /accès aux abonnements a changé/);
   assert.equal(legacy.calls.length, 2, "the write is attempted exactly once and never resubmitted");
 });
 
@@ -396,7 +396,7 @@ test("a membership save is one read-back and one PATCH, and a lost answer is nev
     const unknown = await updateMembership(lost.request, { organizationId, membershipId, fields: submitted });
     assert.equal(unknown.ok, false);
     assert.equal(unknown.outcomeUnknown, true);
-    assert.match(unknown.message, /could not confirm/);
+    assert.match(unknown.message, /pas pu confirmer/);
     assert.deepEqual(lost.calls, savedCalls);
   });
 });
@@ -441,9 +441,9 @@ test("a create the API refuses after the context was resolved is described as a 
     });
     const refused = await createMembership(request, { organizationId, siteId, memberId, fields });
     assert.equal(refused.ok, false);
-    assert.match(refused.message, /access to memberships changed/);
-    assert.doesNotMatch(refused.message, /cannot create a membership at this site/);
-    assert.doesNotMatch(refused.message, /cannot create memberships in this organization/);
+    assert.match(refused.message, /accès aux abonnements a changé/);
+    assert.doesNotMatch(refused.message, /pas de créer un abonnement sur ce site/);
+    assert.doesNotMatch(refused.message, /pas de créer des abonnements dans cette salle/);
     assert.deepEqual(
       calls.filter((call) => call.startsWith("POST")),
       [`POST ${API_URL}/memberships`],
@@ -454,7 +454,7 @@ test("a create the API refuses after the context was resolved is described as a 
     // though the request was dispatched and the context cannot explain it.
     assert.equal(
       previousCreateMessage(creator, "forbidden"),
-      "Your role cannot create a membership at this site.",
+      "Votre rôle ne permet pas de créer un abonnement sur ce site.",
     );
   });
 });
@@ -464,5 +464,5 @@ test("an uncertain write blocks the form instead of reporting a success", async 
   const outcome = await createMembership(request, { organizationId, siteId, memberId, fields });
   assert.equal(outcome.ok, false);
   assert.equal(outcome.outcomeUnknown, true);
-  assert.match(outcome.message, /could not confirm/);
+  assert.match(outcome.message, /pas pu confirmer/);
 });

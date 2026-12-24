@@ -4,7 +4,7 @@ import { EditMembershipScreen } from "@/app/dashboard/memberships/[membershipId]
 
 export default function EditMembershipPage(props: Omit<ComponentProps<typeof EditMembershipScreen>, "inDialog">) {
   return (
-    <DashboardFormDialog title="Edit membership" wide>
+    <DashboardFormDialog title="Modifier l’abonnement" wide>
       <EditMembershipScreen {...props} inDialog />
     </DashboardFormDialog>
   );

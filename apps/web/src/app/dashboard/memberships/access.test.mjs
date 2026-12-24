@@ -119,10 +119,10 @@ test("a dependent relation tells a denial apart from a missing record", () => {
     assert.throws(() => membershipRelationLabel(failure, "member"));
   }
 
-  assert.equal(membershipRelationLabel("forbidden", "member"), "Member not permitted for your role");
-  assert.equal(membershipRelationLabel("forbidden", "plan"), "Plan not permitted for your role");
-  assert.equal(membershipRelationLabel("forbidden", "duration"), "Not permitted for your role");
-  assert.equal(membershipRelationLabel("not-found", "member"), "Member unavailable");
-  assert.equal(membershipRelationLabel("not-found", "plan"), "Plan unavailable");
-  assert.equal(membershipRelationLabel("not-found", "duration"), "Unavailable");
+  assert.equal(membershipRelationLabel("forbidden", "member"), "Membre non visible pour votre rôle");
+  assert.equal(membershipRelationLabel("forbidden", "plan"), "Formule non visible pour votre rôle");
+  assert.equal(membershipRelationLabel("forbidden", "duration"), "Non visible pour votre rôle");
+  assert.equal(membershipRelationLabel("not-found", "member"), "Membre indisponible");
+  assert.equal(membershipRelationLabel("not-found", "plan"), "Formule indisponible");
+  assert.equal(membershipRelationLabel("not-found", "duration"), "Indisponible");
 });

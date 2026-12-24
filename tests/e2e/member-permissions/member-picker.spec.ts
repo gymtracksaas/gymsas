@@ -28,16 +28,16 @@ function dates(): { start: string; end: string } {
 
 async function fillMembership(page: Page, planLabel: string) {
   const { start, end } = dates();
-  await page.getByLabel("Plan", { exact: true }).selectOption({ label: planLabel });
-  await page.getByLabel("Start date", { exact: true }).fill(start);
-  await page.getByLabel("End date", { exact: true }).fill(end);
-  await page.getByLabel("Recorded status", { exact: true }).selectOption("active");
+  await page.getByLabel("Formule", { exact: true }).selectOption({ label: planLabel });
+  await page.getByLabel("Date de début", { exact: true }).fill(start);
+  await page.getByLabel("Date de fin", { exact: true }).fill(end);
+  await page.getByLabel("Statut enregistré", { exact: true }).selectOption("active");
 }
 
 async function submittedMemberId(page: Page): Promise<string> {
   return page.evaluate(() => {
     const form = [...document.querySelectorAll("form")].find((candidate) =>
-      /Create membership|Save membership/.test(candidate.textContent ?? ""),
+      /Créer un abonnement|Enregistrer l’abonnement/.test(candidate.textContent ?? ""),
     );
     const value = form ? new FormData(form).get("memberId") : null;
     return typeof value === "string" ? value : "";
@@ -45,14 +45,14 @@ async function submittedMemberId(page: Page): Promise<string> {
 }
 
 function memberOption(page: Page, label: string) {
-  return page.getByRole("listbox", { name: "Active member" }).getByRole("option", { name: label, exact: false });
+  return page.getByRole("listbox", { name: "Membre actif" }).getByRole("option", { name: label, exact: false });
 }
 
 async function loadMore(page: Page, expected: number) {
-  await page.getByRole("button", { name: "Load more members", exact: true }).click();
+  await page.getByRole("button", { name: "Afficher plus de membres", exact: true }).click();
   await expect
     .poll(
-      () => page.getByRole("listbox", { name: "Active member" }).getByRole("option").count(),
+      () => page.getByRole("listbox", { name: "Membre actif" }).getByRole("option").count(),
       { timeout: 20_000 },
     )
     .toBeGreaterThan(expected);
@@ -87,7 +87,7 @@ test("pagination loads later pages, resets on a new query and still reaches the 
     await page.goto(creationUrl());
     await page.getByRole("combobox", { name: "Site", exact: true }).selectOption({ label: primary.name });
     const picker = membershipMemberPicker(page);
-    const listbox = page.getByRole("listbox", { name: "Active member" });
+    const listbox = page.getByRole("listbox", { name: "Membre actif" });
 
     await picker.fill(`Bulk${stamp}`);
     await expect(listbox.getByRole("option"), "the first page contains ten rows").toHaveCount(10);
@@ -107,8 +107,8 @@ test("pagination loads later pages, resets on a new query and still reaches the 
     await picker.fill(target.firstName);
     await memberOption(page, `${target.firstName} Picker`).click();
     await expect.poll(() => submittedMemberId(page)).toBe(target.id);
-    await fillMembership(page, `${planName} · 120.00 MAD`);
-    await page.getByRole("button", { name: "Create membership", exact: true }).click();
+    await fillMembership(page, `${planName} · 120,00 MAD`);
+    await page.getByRole("button", { name: "Créer un abonnement", exact: true }).click();
     await expect(page).toHaveURL(/\/dashboard\/memberships\/[0-9a-f-]{36}/, { timeout: 30_000 });
     expect(
       acceptance.harness.queryRows(
@@ -151,7 +151,7 @@ test("duplicate names stay distinguishable across pages and a site change clears
     const site = page.getByRole("combobox", { name: "Site", exact: true });
     await site.selectOption({ label: primary.name });
     const picker = membershipMemberPicker(page);
-    const listbox = page.getByRole("listbox", { name: "Active member" });
+    const listbox = page.getByRole("listbox", { name: "Membre actif" });
 
     await picker.fill(`Twin${stamp}`);
     await expect(listbox.getByRole("option")).toHaveCount(10);
@@ -170,7 +170,7 @@ test("duplicate names stay distinguishable across pages and a site change clears
     await site.selectOption({ label: secondary.name });
     await expect.poll(() => submittedMemberId(page), "a scope change clears the old member id").toBe("");
     expect(await picker.inputValue(), "a scope change clears the old label").toBe("");
-    const submit = page.getByRole("button", { name: "Create membership", exact: true });
+    const submit = page.getByRole("button", { name: "Créer un abonnement", exact: true });
     await submit.click();
     await expect(page, "submission is blocked until a member is selected").toHaveURL(/\/dashboard\/memberships\/new/);
     expect(
@@ -183,7 +183,7 @@ test("duplicate names stay distinguishable across pages and a site change clears
     await expect(listbox.getByRole("option"), "the other site exposes exactly its own member").toHaveCount(1);
     await memberOption(page, label).click();
     expect(await submittedMemberId(page)).toBe(secondaryTwin);
-    await fillMembership(page, `${planName} · 90.00 MAD`);
+    await fillMembership(page, `${planName} · 90,00 MAD`);
     await submit.click();
     await expect(page).toHaveURL(/\/dashboard\/memberships\/[0-9a-f-]{36}/, { timeout: 30_000 });
     expect(
@@ -222,7 +222,7 @@ test("multi-word queries are explicit, rapid typing and delayed responses stay s
 
     await test.step("a genuine full-name query explains the supported prefix behavior", async () => {
       await picker.fill(`${firstName} Picker`);
-      await expect(page.getByText("No active members match", { exact: false })).toBeVisible();
+      await expect(page.getByText("Aucun membre actif ne correspond à", { exact: false })).toBeVisible();
       await expect(listbox.getByRole("option")).toHaveCount(0);
     });
 
@@ -267,9 +267,9 @@ test("multi-word queries are explicit, rapid typing and delayed responses stay s
       });
       try {
         await picker.fill(firstName.slice(0, 6));
-        const alert = page.getByRole("alert").filter({ hasText: "Member search is unavailable." });
+        const alert = page.getByRole("alert").filter({ hasText: "La recherche de membres est indisponible." });
         await expect(alert).toBeVisible();
-        const retry = alert.getByRole("button", { name: "Retry", exact: true });
+        const retry = alert.getByRole("button", { name: "Réessayer", exact: true });
         await picker.press("Shift+Tab");
         await expect(retry).toBeFocused();
         await page.keyboard.press("Enter");
@@ -285,7 +285,7 @@ test("multi-word queries are explicit, rapid typing and delayed responses stay s
       await page.keyboard.press("ArrowDown");
       await page.keyboard.press("Enter");
       await expect(picker).toHaveValue(`${firstName} Picker`);
-      await page.getByRole("button", { name: "Show members", exact: true }).click();
+      await page.getByRole("button", { name: "Afficher les membres", exact: true }).click();
       await expect(listbox).toBeVisible();
       await page.keyboard.press("Escape");
       await expect(listbox).toBeHidden();
@@ -300,11 +300,11 @@ test("multi-word queries are explicit, rapid typing and delayed responses stay s
     await test.step("the intercepted dialog keeps the popup inside the viewport", async () => {
       await page.setViewportSize({ width: 390, height: 844 });
       await page.goto(`${LOCAL_WEB_URL}/dashboard/memberships?organization=${encodeURIComponent(owner.organizationId)}`);
-      await page.getByRole("link", { name: "Add membership", exact: true }).click();
-      const dialog = page.getByRole("dialog", { name: "Create membership" });
+      await page.getByRole("link", { name: "Créer un abonnement", exact: true }).click();
+      const dialog = page.getByRole("dialog", { name: "Créer un abonnement" });
       await expect(dialog).toBeVisible();
       await dialog.getByRole("combobox", { name: "Site", exact: true }).selectOption({ label: primary.name });
-      await dialog.getByRole("combobox", { name: "Active member", exact: true }).click();
+      await dialog.getByRole("combobox", { name: "Membre actif", exact: true }).click();
       const popup = page.locator("[data-gymtrack-member-picker]:visible");
       await expect(popup.getByRole("option").first()).toBeVisible();
       const box = await popup.boundingBox();
@@ -344,14 +344,14 @@ test("memberQ deep links survive plan filtering, refresh and back navigation", a
     const picker = membershipMemberPicker(page);
     await expect(picker, "the deep-link query seeds the picker").toHaveValue(firstName);
 
-    await page.getByLabel("Find plan", { exact: true }).fill("Deep");
+    await page.getByLabel("Rechercher une formule", { exact: true }).fill("Deep");
     const matchesFilteredCreation = (target: URL) =>
       target.pathname === "/dashboard/memberships/new" &&
       target.searchParams.get("planQ") === "Deep" &&
       target.searchParams.get("memberQ") === firstName;
     await expect(page).toHaveURL(matchesFilteredCreation);
-    await expect(page.getByLabel("Plan", { exact: true }).locator("option"))
-      .toHaveText(["Choose a plan", `Deep Plan ${stamp} · 60.00 MAD`]);
+    await expect(page.getByLabel("Formule", { exact: true }).locator("option"))
+      .toHaveText(["Choisir une formule", `Deep Plan ${stamp} · 60,00 MAD`]);
     await page.reload();
     await expect(picker).toHaveValue(firstName);
     await page.goto(`${LOCAL_WEB_URL}/dashboard/memberships?organization=${owner.organizationId}`);
@@ -391,7 +391,7 @@ test("revoking the manager's site access makes the next search fail closed", asy
       DELETE FROM app.site_assignments WHERE staff_membership_id = '${manager.staffMembershipId}' AND site_id = '${primary.id}';
     `);
     await picker.fill(`${firstName.slice(0, 5)}M`);
-    await expect(page.getByRole("alert").filter({ hasText: "Member search is unavailable." })).toBeVisible();
+    await expect(page.getByRole("alert").filter({ hasText: "La recherche de membres est indisponible." })).toBeVisible();
     await expect(page.getByRole("option", { name: `${firstName} Member`, exact: false })).toHaveCount(0);
   } finally {
     acceptance.harness.adminSql(`

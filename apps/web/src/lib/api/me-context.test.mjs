@@ -755,21 +755,29 @@ test("context preserves only allowlisted gate codes on authentication failures",
 });
 
 test("workspace announcement summary is validated without rejecting the workspace", () => {
-  const important = { id: "a1", priority: "important", title: "Fermeture", body: "Vendredi", publishedAt: "2026-12-17T08:00:00+00:00" };
-  assert.deepEqual(normalizeWorkspaceAnnouncementSummary({ total: 2, importantAnnouncement: important, refreshAfterMs: 1500 }),
-    { total: 2, important, refreshAfterMs: 1500 });
-  assert.deepEqual(normalizeWorkspaceAnnouncementSummary({ total: 0, importantAnnouncement: null }),
-    { total: 0, important: null, refreshAfterMs: null });
+  const important = { id: "a1", priority: "important", title: "Fermeture", body: "Vendredi", publishedAt: "2026-12-17T08:00:00+00:00", read: false };
+  assert.deepEqual(normalizeWorkspaceAnnouncementSummary({ total: 2, unread: 1, importantAnnouncement: important, refreshAfterMs: 1500 }),
+    { total: 2, unread: 1, important, refreshAfterMs: 1500 });
+  assert.deepEqual(normalizeWorkspaceAnnouncementSummary({ total: 1, unread: 0, importantAnnouncement: { ...important, read: null } }),
+    { total: 1, unread: 0, important: { ...important, read: null }, refreshAfterMs: null });
+  assert.deepEqual(normalizeWorkspaceAnnouncementSummary({ total: 0, unread: 0, importantAnnouncement: null }),
+    { total: 0, unread: 0, important: null, refreshAfterMs: null });
   assert.equal(normalizeWorkspaceAnnouncementSummary(null), null);
   for (const invalid of [
     undefined,
-    { total: -1, importantAnnouncement: null },
-    { total: 1.5, importantAnnouncement: null },
-    { total: 0, importantAnnouncement: important },
-    { total: 1, importantAnnouncement: { ...important, priority: "normal" } },
-    { total: 1, importantAnnouncement: { ...important, title: " " } },
-    { total: 1, importantAnnouncement: null, refreshAfterMs: 0 },
-    { total: 1 },
+    { total: -1, unread: 0, importantAnnouncement: null },
+    { total: 1.5, unread: 0, importantAnnouncement: null },
+    { total: 0, unread: 0, importantAnnouncement: important },
+    { total: 1, unread: 1, importantAnnouncement: { ...important, priority: "normal" } },
+    { total: 1, unread: 1, importantAnnouncement: { ...important, title: " " } },
+    { total: 1, unread: 1, importantAnnouncement: { ...important, read: undefined } },
+    { total: 1, unread: 1, importantAnnouncement: { ...important, read: "false" } },
+    { total: 1, importantAnnouncement: null },
+    { total: 1, unread: 2, importantAnnouncement: null },
+    { total: 1, unread: -1, importantAnnouncement: null },
+    { total: 1, unread: "1", importantAnnouncement: null },
+    { total: 1, unread: 1, importantAnnouncement: null, refreshAfterMs: 0 },
+    { total: 1, unread: 1 },
   ]) {
     assert.equal(normalizeWorkspaceAnnouncementSummary(invalid), undefined);
   }
@@ -779,8 +787,8 @@ test("workspace announcement summary is validated without rejecting the workspac
     sites: [], cashPinRequired: false, hasCashPin: true,
   };
   const base = { user: { id: "user-1" }, organization, organizationCount: 1, platformAdmin: false };
-  const withSummary = normalizeSelectedWorkspace({ ...base, announcementSummary: { total: 1, importantAnnouncement: null } }, auth.user, organization.id);
-  assert.deepEqual(withSummary?.announcementSummary, { total: 1, important: null, refreshAfterMs: null });
+  const withSummary = normalizeSelectedWorkspace({ ...base, announcementSummary: { total: 1, unread: 1, importantAnnouncement: null } }, auth.user, organization.id);
+  assert.deepEqual(withSummary?.announcementSummary, { total: 1, unread: 1, important: null, refreshAfterMs: null });
   const withheld = normalizeSelectedWorkspace({ ...base, announcementSummary: null }, auth.user, organization.id);
   assert.equal(withheld?.announcementSummary, null);
   const malformed = normalizeSelectedWorkspace({ ...base, announcementSummary: { total: "1" } }, auth.user, organization.id);

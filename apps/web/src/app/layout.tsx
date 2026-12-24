@@ -5,12 +5,12 @@ import { SessionRevisionAnnouncer } from "@/lib/auth/session-revision-announcer"
 
 export const metadata: Metadata = {
   title: "Gymtrack",
-  description: "Gymtrack — gym management",
+  description: "Gymtrack — gestion de salle de sport",
 };
 
 export default function RootLayout({ children }: LayoutProps<"/">) {
   return (
-    <html className="dark" lang="en" suppressHydrationWarning>
+    <html className="dark" lang="fr" suppressHydrationWarning>
       <head>
         <script dangerouslySetInnerHTML={{ __html: 'try{document.documentElement.classList.toggle("dark",localStorage.getItem("gymtrack-theme")!=="light")}catch{}' }} />
       </head>

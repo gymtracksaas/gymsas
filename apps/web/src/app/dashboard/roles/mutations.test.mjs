@@ -91,8 +91,8 @@ test("a timeout leaves the outcome unresolved and the entered values intact", as
 
     assert.equal(outcome.ok, false);
     assert.equal(outcome.outcomeUnknown, true, "the write may or may not have been applied");
-    assert.match(outcome.message, /could not confirm/i);
-    assert.doesNotMatch(outcome.message, /reload/i);
+    assert.match(outcome.message, /pas pu confirmer/i);
+    assert.doesNotMatch(outcome.message, /recharge/i);
     // What the Owner entered is preserved, so nothing is lost while the
     // outcome is unresolved.
     assert.equal(outcome.name, "Front desk");
@@ -129,7 +129,7 @@ test("a success the contract does not match leaves the outcome unresolved", asyn
     assert.equal(outcome.outcomeUnknown, true);
     // The write may have been applied, so the answer is the unresolved one,
     // not "the service sent something odd": the role may exist.
-    assert.match(outcome.message, /could not confirm/i);
+    assert.match(outcome.message, /pas pu confirmer/i);
     assert.equal(outcome.name, "Front desk");
     assert.equal(posts(calls).length, 1);
   });
@@ -173,7 +173,7 @@ test("an ordinary validation or conflict failure stays recoverable", async () =>
     const refused = await submitRole(conflict.request, input, { message: null });
     assert.equal(refused.ok, false);
     assert.equal(refused.outcomeUnknown, undefined, "a refusal is not an unresolved write");
-    assert.match(refused.message, /already exists/i);
+    assert.match(refused.message, /porte déjà ce nom/i);
     // The values survive, so the Owner can correct the name and submit again.
     assert.equal(refused.name, "Front desk");
     assert.deepEqual(refused.permissions, ["members.read"]);
@@ -191,7 +191,7 @@ test("an ordinary validation or conflict failure stays recoverable", async () =>
     const rejected = await submitRole(invalid.request, input, { message: null });
     assert.equal(rejected.ok, false);
     assert.equal(rejected.outcomeUnknown, undefined);
-    assert.match(rejected.message, /role name and permissions/i);
+    assert.match(rejected.message, /le nom et les autorisations du rôle/i);
   });
 });
 
@@ -219,8 +219,8 @@ test("a suspended or provisioning Owner is told the organization is read-only", 
       });
       const outcome = await submitRole(request, input, { message: null });
       assert.equal(outcome.ok, false);
-      assert.match(outcome.message, /read-only/i);
-      assert.doesNotMatch(outcome.message, /Only the gym Owner/);
+      assert.match(outcome.message, /lecture seule/i);
+      assert.doesNotMatch(outcome.message, /Seul un propriétaire/);
       assert.equal(posts(calls).length, 0, "the write is never dispatched");
     });
   }
@@ -236,8 +236,8 @@ test("a caller who is not the Owner is told that role administration is not thei
     });
     const outcome = await submitRole(request, input, { message: null });
     assert.equal(outcome.ok, false);
-    assert.match(outcome.message, /Only the gym Owner/i);
-    assert.doesNotMatch(outcome.message, /read-only/i);
+    assert.match(outcome.message, /Seul un propriétaire/i);
+    assert.doesNotMatch(outcome.message, /lecture seule/i);
     assert.equal(posts(calls).length, 0, "the write is never dispatched");
   });
 });
@@ -257,8 +257,8 @@ test("an unavailable context is an outage, not a permission problem", async () =
     });
     const outcome = await submitRole(broken, input, { message: null });
     assert.equal(outcome.ok, false);
-    assert.match(outcome.message, /temporarily unavailable/i);
-    assert.doesNotMatch(outcome.message, /Only the gym Owner/);
+    assert.match(outcome.message, /temporairement indisponible/i);
+    assert.doesNotMatch(outcome.message, /Seul un propriétaire/);
     assert.equal(outcome.outcomeUnknown, undefined, "an outage is not an unresolved write");
     assert.equal(posts(calls).length, 0, "the write is never dispatched");
   });
@@ -284,7 +284,7 @@ test("an organization suspended on the server answers with the inactive response
     const outcome = await submitRole(request, input, { message: null });
     assert.equal(outcome.ok, false);
     assert.equal(outcome.outcomeUnknown, undefined);
-    assert.match(outcome.message, /read-only/i);
+    assert.match(outcome.message, /lecture seule/i);
     assert.equal(posts(calls).length, 1, "the write was dispatched and the API refused it");
   });
 });
@@ -304,9 +304,9 @@ test("an Owner membership revoked after the context was read is a change in acce
     });
     const outcome = await submitRole(request, input, { message: null });
     assert.equal(outcome.ok, false);
-    assert.match(outcome.message, /access to role management changed/i);
-    assert.doesNotMatch(outcome.message, /Only the gym Owner/);
-    assert.doesNotMatch(outcome.message, /read-only/i);
+    assert.match(outcome.message, /accès à la gestion des rôles a changé/i);
+    assert.doesNotMatch(outcome.message, /Seul un propriétaire/);
+    assert.doesNotMatch(outcome.message, /lecture seule/i);
     assert.equal(posts(calls).length, 1, "the write was dispatched and the API refused it");
   });
 });
@@ -324,11 +324,11 @@ test("the form refuses to submit without an organization or a name", async () =>
       { message: null },
     );
     assert.equal(withoutOrganization.ok, false);
-    assert.match(withoutOrganization.message, /Choose an organization/i);
+    assert.match(withoutOrganization.message, /Choisissez une salle/i);
 
     const withoutName = await submitRole(request, { ...input, name: "" }, { message: null });
     assert.equal(withoutName.ok, false);
-    assert.match(withoutName.message, /Enter a name/i);
+    assert.match(withoutName.message, /Saisissez le nom/i);
     assert.equal(posts(calls).length, 0, "nothing is dispatched");
   });
 });

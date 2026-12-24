@@ -14,14 +14,14 @@ const ownerActive = (organization: MeContextOrganization) =>
 function outcome<T>(result: CustomerApiResult<T>): PinOutcome<T> {
   if (result.ok) return { ok: true as const, data: result.data };
   const messages: Record<string, string> = {
-    FORBIDDEN: "Only the gym Owner can change this setting.",
+    FORBIDDEN: "Seul un propriétaire peut modifier ce réglage.",
   };
   return {
     ok: false as const,
     message: messages[result.code ?? ""] ??
       (result.failure === "uncertain-mutation"
-        ? "The result is unknown. Reload Staff and check the setting before retrying."
-        : "The operation is unavailable. Check your access and try again."),
+        ? "Le résultat est inconnu. Rechargez la page Équipe et vérifiez le réglage avant de réessayer."
+        : "L’opération est indisponible. Vérifiez votre accès et réessayez."),
   };
 }
 

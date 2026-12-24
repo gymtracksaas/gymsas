@@ -18,11 +18,11 @@ test("the typed email is carried in memory, trimmed", () => {
 
 test("the password rule is checked before the link is used", () => {
   for (const password of ["short", "        ", "a".repeat(73)]) {
-    assert.equal(newPasswordProblem(password, password), "Use 8 to 72 characters.");
+    assert.equal(newPasswordProblem(password, password), "Utilisez de 8 à 72 caractères.");
   }
   const accented = "é".repeat(37);
-  assert.match(newPasswordProblem(accented, accented) ?? "", /too long/);
-  assert.equal(newPasswordProblem("long-enough-1", "long-enough-2"), "The two passwords do not match.");
+  assert.match(newPasswordProblem(accented, accented) ?? "", /trop long/);
+  assert.equal(newPasswordProblem("long-enough-1", "long-enough-2"), "Les deux mots de passe sont différents.");
   assert.equal(newPasswordProblem("long-enough-1", "long-enough-1"), null);
 });
 

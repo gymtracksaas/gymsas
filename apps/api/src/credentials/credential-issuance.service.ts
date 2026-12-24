@@ -567,6 +567,7 @@ export class CredentialIssuanceService {
     await this.recordMutationOutcome(adminAuthUserId, claim, 'auth_updated');
 
     const mailOutcome = await this.mail.sendCredential({
+      recipient: 'owner',
       to: claim.email,
       gymName: claim.gymName,
       temporaryPassword,

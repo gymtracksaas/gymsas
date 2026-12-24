@@ -3,7 +3,7 @@ export async function previewAssignmentAction(input: { customRoleId: string; sit
   const ROLE_A = "00000000-0000-4000-8000-000000000201";
   const NORTH = "00000000-0000-4000-8000-000000000301";
   const mode = new URLSearchParams(window.location.search).get("mode") ?? "success";
-  if (mode === "preview-refused") return { ok: false, message: "Staff administration is temporarily unavailable. Try again shortly." };
+  if (mode === "preview-refused") return { ok: false, message: "La gestion de l’équipe est temporairement indisponible. Réessayez dans un instant." };
   const currentSites = [NORTH];
   const proposed = input.siteIds;
   const sameRole = input.customRoleId === ROLE_A;
@@ -12,7 +12,7 @@ export async function previewAssignmentAction(input: { customRoleId: string; sit
   const unchanged = sameRole && added.length === 0 && removed.length === 0;
   return {
     ok: true,
-    message: "Review the exact change, then confirm it.",
+    message: "Vérifiez la modification exacte, puis confirmez-la.",
     preview: {
       staffMembershipId: "00000000-0000-4000-8000-000000000101",
       organizationId: "00000000-0000-4000-8000-000000000001",
@@ -36,7 +36,7 @@ export async function confirmAssignmentAction() {
   (window as unknown as { staffCalls: string[] }).staffCalls.push("POST /staff/{id}/assignment-edits/confirm");
   const mode = new URLSearchParams(window.location.search).get("mode") ?? "success";
   await new Promise((resolve) => setTimeout(resolve, mode === "slow" ? 1500 : 50));
-  if (mode === "conflict") return { ok: false, unknown: false, message: "The employee or the selected role changed. Preview the current values again." };
-  if (mode === "unknown") return { ok: false, unknown: true, message: "The result is unknown. Reload this employee before making another change; no automatic retry was sent." };
-  return { ok: true, unknown: false, message: "Role and site access updated. New requests use the new grants immediately." };
+  if (mode === "conflict") return { ok: false, unknown: false, message: "La personne ou le rôle choisi a changé. Vérifiez de nouveau la modification avec les valeurs actuelles." };
+  if (mode === "unknown") return { ok: false, unknown: true, message: "Le résultat est inconnu. Rechargez la fiche de cette personne avant toute autre modification. Aucune nouvelle tentative n’a été envoyée." };
+  return { ok: true, unknown: false, message: "Rôle et sites mis à jour. Le nouvel accès s’applique immédiatement." };
 }

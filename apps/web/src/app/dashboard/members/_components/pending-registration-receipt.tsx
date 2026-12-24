@@ -58,33 +58,33 @@ export function PendingRegistrationReceipt({ attemptScope, organizationId, sites
 
   const acknowledgeButton = (
     <Button onClick={acknowledge} size="operational" type="button" variant="outline">
-      Acknowledge receipt and open member record
+      Voir le membre
     </Button>
   );
   const acknowledgeError = error ? (
     <p className="text-sm text-danger-foreground" role="alert">
-      The receipt is confirmed, but the local retry could not be cleared. Try again.
+      Le reçu est confirmé, mais la reprise enregistrée sur cet appareil n’a pas pu être effacée. Réessayez.
     </p>
   ) : null;
 
   return (
     <>
-      <section className="space-y-3 rounded-xl border border-border p-4" aria-label="Previous registration">
+      <section className="space-y-3 rounded-xl border border-border p-4" aria-label="Inscription précédente">
         {receipt ? (
           <>
             <p className="text-base font-semibold text-foreground break-words" role="status">
-              Member registered: {formatRegisteredMemberLabel(receipt)}
+              Membre inscrit : {formatRegisteredMemberLabel(receipt)}
             </p>
             <div className="flex flex-col gap-2 sm:flex-row sm:flex-wrap sm:items-center">
               <Button onClick={() => setReceiptOpen(true)} ref={viewReceiptRef} size="operational" type="button">
-                View receipt
+                Voir le reçu
               </Button>
               {acknowledgeButton}
             </div>
           </>
         ) : (
           <>
-            <p>Check whether the previous registration was recorded. Do not collect cash again while its status is unconfirmed.</p>
+            <p>Vérifiez si l’inscription précédente a été enregistrée. N’encaissez pas de nouveau tant que son état n’est pas confirmé.</p>
             <Button type="button" size="operational" disabled={pending} onClick={() => {
               startTransition(async () => {
                 try {
@@ -94,11 +94,11 @@ export function PendingRegistrationReceipt({ attemptScope, organizationId, sites
                   setResult({ status: "unavailable" });
                 }
               });
-            }}>{pending ? "Checking…" : "Check previous registration"}</Button>
+            }}>{pending ? "Vérification…" : "Vérifier l’inscription"}</Button>
           </>
         )}
-        {result?.status === "unconfirmed" ? <p role="status">No receipt is confirmed yet. The attempt remains protected. Check again before collecting cash.</p> : null}
-        {result?.status === "unavailable" ? <p role="alert">The receipt could not be checked. Nothing was cleared. Try again.</p> : null}
+        {result?.status === "unconfirmed" ? <p role="status">Aucun reçu n’est encore confirmé. La tentative reste protégée. Vérifiez de nouveau avant d’encaisser.</p> : null}
+        {result?.status === "unavailable" ? <p role="alert">Le reçu n’a pas pu être vérifié. Rien n’a été effacé. Réessayez.</p> : null}
         {acknowledgeError}
       </section>
 

@@ -42,7 +42,7 @@ test("emailRedirectTo never embeds an invitation token or a return target", () =
 test("signup confirmation messaging is neutral and provider-safe", () => {
   assert.equal(
     SIGNUP_CONFIRMATION_MESSAGE,
-    "If confirmation is required, check your email to continue.",
+    "Si une confirmation est nécessaire, consultez votre e-mail pour continuer.",
   );
   const forbidden = [
     "already registered",

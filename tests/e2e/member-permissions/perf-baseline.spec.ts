@@ -11,12 +11,12 @@ test("profile a fresh login, repeated navigation and two concurrent gyms", async
   await expect(widgets).toHaveCount(3);
   const documentStart = await page.evaluate(() => performance.timeOrigin);
   for (let pass = 0; pass < 3; pass++) {
-    const menu = page.getByRole("button", { name: "Open navigation", exact: true });
+    const menu = page.getByRole("button", { name: "Ouvrir le menu", exact: true });
     if (await menu.isVisible()) await menu.click();
-    await page.getByRole("link", { name: "Members", exact: true }).first().click();
-    await expect(page.getByRole("heading", { level: 1, name: "Members", exact: true })).toBeVisible();
+    await page.getByRole("link", { name: "Membres", exact: true }).first().click();
+    await expect(page.getByRole("heading", { level: 1, name: "Membres", exact: true })).toBeVisible();
     if (await menu.isVisible()) await menu.click();
-    await page.getByRole("link", { name: "Dashboard", exact: true }).first().click();
+    await page.getByRole("link", { name: "Tableau de bord", exact: true }).first().click();
     await expect(page).toHaveURL(/\/dashboard(?:\?|$)/);
     await expect(widgets).toHaveCount(3);
     await expect(page.getByRole("heading", { level: 1 }).first()).toBeVisible();
@@ -36,7 +36,7 @@ test("profile a fresh login, repeated navigation and two concurrent gyms", async
           const url = membersUrl(gym.id);
           await tab.goto(url);
           await expect(tab).toHaveURL(url);
-          await expect(tab.getByRole("heading", { level: 1, name: "Members", exact: true })).toBeVisible();
+          await expect(tab.getByRole("heading", { level: 1, name: "Membres", exact: true })).toBeVisible();
         }));
       }
     }, info, "secondary");
@@ -54,14 +54,14 @@ test("profile member search, intercepted edit and save", async ({ page, acceptan
   try {
     await signIn(page, owner);
     await page.goto(membersUrl(owner.organizationId));
-    await page.getByLabel("Search members", { exact: true }).fill(name);
+    await page.getByLabel("Rechercher des membres", { exact: true }).fill(name);
     await expect(page).toHaveURL((url) => url.searchParams.get("q") === name);
-    await page.getByRole("link", { name: "View member", exact: true }).click();
-    await page.getByRole("link", { name: "Edit member", exact: true }).click();
-    const dialog = page.getByRole("dialog", { name: "Edit member", exact: true });
+    await page.getByRole("link", { name: "Voir le membre", exact: true }).click();
+    await page.getByRole("link", { name: "Modifier le membre", exact: true }).click();
+    const dialog = page.getByRole("dialog", { name: "Modifier le membre", exact: true });
     await expect(dialog).toBeVisible();
-    await dialog.getByLabel("First name", { exact: true }).fill("Updated");
-    await dialog.getByRole("button", { name: "Save member", exact: true }).click();
+    await dialog.getByLabel("Prénom", { exact: true }).fill("Updated");
+    await dialog.getByRole("button", { name: "Enregistrer le membre", exact: true }).click();
     await expect(dialog).toBeHidden();
     await expect(page.getByRole("heading", { level: 1, name: "Updated Journey" })).toBeVisible();
   } finally {

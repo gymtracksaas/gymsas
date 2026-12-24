@@ -154,15 +154,15 @@ test("a custom role reads organization plans only with the effective plans.read 
 
 test("a Plan read denial names the real reason and never an outage", () => {
   // No access to the organization at all.
-  assert.match(planReadDeniedMessage(undefined), /do not have access to this organization/);
+  assert.match(planReadDeniedMessage(undefined), /pas accès à cette salle/);
   // A custom role without the Plan-read grant.
-  assert.match(planReadDeniedMessage(custom([])), /does not include permission to view membership plans/);
+  assert.match(planReadDeniedMessage(custom([])), /rôle ne permet pas de voir les formules/);
   // The grant changed between the context read and the request.
-  assert.match(planReadDeniedMessage(custom(["plans.read"])), /access to plans changed/);
+  assert.match(planReadDeniedMessage(custom(["plans.read"])), /accès aux formules a changé/);
   // A legacy role denied for another reason.
-  assert.match(planReadDeniedMessage(legacy), /do not have permission to view plans/);
+  assert.match(planReadDeniedMessage(legacy), /pas l’autorisation de voir les formules/);
   // An outage keeps its own message and is never phrased as a denial.
-  assert.match(planFailureMessage("unavailable"), /temporarily unavailable/);
+  assert.match(planFailureMessage("unavailable"), /temporairement indisponibles/);
   assert.doesNotMatch(planFailureMessage("unavailable"), /permission/);
 });
 
@@ -177,7 +177,7 @@ test("custom staff are offered no Plan write control or form, and the API decide
   // is told the truth instead of a Plan-read denial.
   const edit = await readFile(new URL("./[planId]/edit/screen.tsx", import.meta.url), "utf8");
   assert.match(edit, /organization\.role !== "owner"/);
-  assert.match(edit, /Only an Owner can manage membership plans/);
+  assert.match(edit, /Seul un propriétaire peut gérer les formules/);
   const actions = await readFile(new URL("./actions.ts", import.meta.url), "utf8");
   assert.equal(actions.match(/createCustomerApiRequester\(\)\.mutate<MembershipPlan>/g)?.length, 2);
   assert.doesNotMatch(actions, /authorizeOrganization|getContext|requestCustomerApi/);

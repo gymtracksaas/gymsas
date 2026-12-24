@@ -371,9 +371,9 @@ test("the legacy signup URL recovers to invitation-scoped account creation", asy
 }) => {
   await page.goto("/signup");
   await expect(page).toHaveURL(/\/invite\/account$/);
-  await expect(page.getByRole("heading", { name: "Open your invitation link" })).toBeVisible();
-  await expect(page.getByRole("textbox", { name: "Email address" })).toHaveCount(0);
-  await expect(page.getByRole("link", { name: "Request a demo" })).toHaveAttribute(
+  await expect(page.getByRole("heading", { name: "Ouvrez votre lien d’invitation" })).toBeVisible();
+  await expect(page.getByRole("textbox")).toHaveCount(0);
+  await expect(page.getByRole("link", { name: "Demander une démo" })).toHaveAttribute(
     "href",
     "/book-demo",
   );

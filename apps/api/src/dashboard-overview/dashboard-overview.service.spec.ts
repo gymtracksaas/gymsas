@@ -59,7 +59,7 @@ const WORKSPACE = {
   organization: { id: ORGANIZATION, name: 'Atlas', role: 'owner', status: 'active', sites: [], cashPinRequired: false, hasCashPin: true },
   organizationCount: 1,
   platformAdmin: false,
-  announcementSummary: { total: 0, importantAnnouncement: null },
+  announcementSummary: { total: 0, unread: 0, importantAnnouncement: null },
   accessFingerprint: 'fingerprint',
 } as const;
 

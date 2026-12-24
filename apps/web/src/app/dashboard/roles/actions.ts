@@ -64,7 +64,7 @@ export async function previewRoleEditAction(input: { organizationId: string; rol
     method: "POST", body: { permissions: input.permissions },
     validateResponse: (value) => validateStaffRoleEditPreview(value, input.organizationId, input.roleId),
   });
-  if (!response.ok) return { ok: false as const, unknown: response.failure === "uncertain-mutation", message: response.failure === "uncertain-mutation" ? "Preview outcome is unknown. Reload the role before continuing." : "Could not create the preview. Check access and try again.", preview: null };
+  if (!response.ok) return { ok: false as const, unknown: response.failure === "uncertain-mutation", message: response.failure === "uncertain-mutation" ? "Le résultat de l’aperçu est inconnu. Rechargez le rôle avant de continuer." : "L’aperçu n’a pas pu être préparé. Vérifiez votre accès et réessayez.", preview: null };
   return { ok: true as const, unknown: false, message: null, preview: response.data };
 }
 
@@ -73,7 +73,7 @@ export async function confirmRoleEditAction(input: { organizationId: string; rol
     path: `/staff-roles/${input.roleId}/permission-edits/confirm`, organizationId: input.organizationId,
     method: "POST", body: { intent: input.intent }, validateResponse: staffRoleResponseValidator(input.organizationId, input.roleId),
   });
-  if (!response.ok) return { ok: false as const, unknown: response.failure === "uncertain-mutation", message: response.failure === "uncertain-mutation" ? "Confirmation outcome is unknown. Reload this role to reconcile before making another change." : "The preview expired or the role impact changed. Create a fresh preview.", role: null };
+  if (!response.ok) return { ok: false as const, unknown: response.failure === "uncertain-mutation", message: response.failure === "uncertain-mutation" ? "Le résultat de la confirmation est inconnu. Rechargez ce rôle pour vérifier son état avant toute autre modification." : "L’aperçu a expiré ou les personnes concernées ont changé. Préparez un nouvel aperçu.", role: null };
   revalidatePath(`/dashboard/roles/${input.roleId}`);
-  return { ok: true as const, unknown: false, message: "Permissions updated.", role: response.data };
+  return { ok: true as const, unknown: false, message: "Autorisations mises à jour.", role: response.data };
 }

@@ -451,7 +451,7 @@ describe('dashboard overdue preview', () => {
 
   it('limits the list to assigned sites and the organization, and refuses a role without billing periods', async () => {
     const early1 = await addPeriod(9, { site: early });
-    const late1 = await addPeriod(8, { site: late });
+    const late1 = await addPeriod(5, { site: late });
     const foreign = await addPeriod(7, { site: otherSite, organization: otherOrg });
     expect(periodsOf((await readLate(ownerUser)).overdue)).toEqual([early1.periodId, late1.periodId]);
     expect(periodsOf((await readLate(managerUser)).overdue)).toEqual([late1.periodId]);

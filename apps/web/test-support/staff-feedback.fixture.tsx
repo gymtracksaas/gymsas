@@ -45,18 +45,18 @@ const createAction: CreateStaffAction = async (_state, data) => {
   const email = String(data.get("email") ?? "");
   const customRoleId = String(data.get("customRoleId") ?? "");
   const siteIds = data.getAll("siteIds").map(String);
-  if (mode === "field") return { message: "Enter a complete email address, such as name@example.com.", field: "email", displayName, email, customRoleId, siteIds };
-  if (mode === "refused") return { message: "Creation conflict. Check for an existing account, a Caissier role with different rights, or a disabled permission.", displayName, email, customRoleId, siteIds };
-  if (mode === "uncertain") return { message: "The result is unknown. Retry reconciliation with the same details to safely resolve this request.", outcomeUnknown: true, displayName, email, customRoleId, siteIds };
+  if (mode === "field") return { message: "Saisissez une adresse e-mail complète, par exemple nom@exemple.com.", field: "email", displayName, email, customRoleId, siteIds };
+  if (mode === "refused") return { message: "Création impossible en l’état. Vérifiez si le compte existe déjà, si un rôle Caissier a d’autres droits ou si une autorisation est désactivée.", displayName, email, customRoleId, siteIds };
+  if (mode === "uncertain") return { message: "Le résultat est inconnu. Réessayez avec les mêmes informations : la demande sera vérifiée sans créer de doublon.", outcomeUnknown: true, displayName, email, customRoleId, siteIds };
   return { message: null, created: { displayName, email, customRoleId, siteIds } };
 };
 
 const deactivateAction: DeactivateStaffAction = async (_state, data) => {
   calls.push("POST /staff/deactivate");
-  if (data.get("confirm") !== "confirmed") return { message: "Confirm the deactivation before continuing.", outcome: "error" };
-  if (mode === "refused") return { message: "Staff administration is temporarily unavailable. Try again shortly.", outcome: "error" };
+  if (data.get("confirm") !== "confirmed") return { message: "Confirmez la désactivation avant de continuer.", outcome: "error" };
+  if (mode === "refused") return { message: "La gestion de l’équipe est temporairement indisponible. Réessayez dans un instant.", outcome: "error" };
   setTimeout(() => window.dispatchEvent(new Event("staff-deactivated")), 0);
-  return { message: "Access to this gym is revoked. The account keeps its sign-in and any other gym memberships.", outcome: "success" };
+  return { message: "L’accès à cette salle est révoqué. Le compte garde sa connexion et ses accès à d’autres salles.", outcome: "success" };
 };
 
 const store = createViewDataStore();

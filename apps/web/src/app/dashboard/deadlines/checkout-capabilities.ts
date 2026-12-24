@@ -1,5 +1,4 @@
 import type { MeContextOrganization } from "@/lib/api/me-context";
-import type { CashCodeLocale } from "./cash-code-copy";
 import { canCollectCash, canReadCashReceipts, canRenewWithCollect, canReverseCash, type Deadline } from "./contracts";
 
 export interface CheckoutCapabilities {
@@ -10,11 +9,10 @@ export interface CheckoutCapabilities {
   canReverse: boolean;
   cashPinRequired: boolean;
   hasCashPin: boolean;
-  cashCodeLocale: CashCodeLocale;
   siteTimeZones: Record<string, string>;
 }
 
-export function checkoutCapabilities(organization: MeContextOrganization, cashCodeLocale: CashCodeLocale = "fr"): CheckoutCapabilities {
+export function checkoutCapabilities(organization: MeContextOrganization): CheckoutCapabilities {
   const canRenew = canRenewWithCollect(organization);
   return {
     organizationId: organization.id,
@@ -24,7 +22,6 @@ export function checkoutCapabilities(organization: MeContextOrganization, cashCo
     canReverse: canReverseCash(organization),
     cashPinRequired: organization.cashPinRequired,
     hasCashPin: organization.hasCashPin,
-    cashCodeLocale,
     siteTimeZones: canRenew ? Object.fromEntries(organization.sites.map(site => [site.id.toLowerCase(), site.timezone])) : {},
   };
 }

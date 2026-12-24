@@ -70,7 +70,6 @@ export async function WorkspaceRefusal({
   page,
   title,
   message,
-  lang,
   clearHref,
   inDialog = false,
 }: {
@@ -82,11 +81,9 @@ export async function WorkspaceRefusal({
   page: WorkspacePageKey;
   title: string;
   message?: string;
-  lang?: string;
   clearHref?: string;
   inDialog?: boolean;
 }) {
-  const isFrench = lang === "fr-MA";
   const label = WORKSPACE_PAGE_LABELS[page];
   const RefusalFrame = inDialog ? FormDialogBody : WorkspaceShell;
   const backHref = dashboardReturnHref(organization.id);
@@ -99,7 +96,6 @@ export async function WorkspaceRefusal({
       trail={[{ label }]}
     >
       <section
-        lang={lang}
         role="alert"
         aria-labelledby="workspace-refusal-heading"
         className="mx-auto w-full max-w-2xl rounded-2xl border border-border bg-card p-6"
@@ -110,21 +106,21 @@ export async function WorkspaceRefusal({
         >
           {title}
         </h1>
-        <p lang={lang ? "en" : undefined} className="mt-2 text-sm leading-relaxed text-muted-foreground">
+        <p className="mt-2 text-sm leading-relaxed text-muted-foreground">
           {message ?? pageRefusalMessage(page, organization)}
         </p>
         <div className="mt-5 flex flex-col gap-3 sm:flex-row">
           <ActionLink emphasis="primary" href={backHref}>
-            {isFrench ? "Retour au tableau de bord" : "Back to dashboard"}
+            Retour au tableau de bord
           </ActionLink>
           {clearHref && canOpenWorkspacePage(organization, page) ? (
             <ActionLink emphasis="secondary" href={clearHref}>
-              {isFrench ? "Réinitialiser" : "Clear filters"}
+              Réinitialiser
             </ActionLink>
           ) : null}
           {showSwitch ? (
             <ActionLink emphasis="secondary" href="/select-organization">
-              {isFrench ? "Changer d’organisation" : "Switch organization"}
+              Changer d’organisation
             </ActionLink>
           ) : null}
         </div>

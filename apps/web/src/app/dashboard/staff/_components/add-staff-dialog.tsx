@@ -24,7 +24,7 @@ export function AddStaffButton() {
       size="operational"
       type="button"
     >
-      Add staff
+      Ajouter une personne
     </Button>
   );
 }
@@ -80,12 +80,12 @@ export function AddStaffProvider({ action, organizationId, sessionRevision, site
         >
           <div className="flex items-start justify-between gap-4">
             <div className="min-w-0">
-              <DialogTitle className="text-xl font-semibold tracking-tight">Add staff</DialogTitle>
+              <DialogTitle className="text-xl font-semibold tracking-tight">Ajouter une personne</DialogTitle>
               <DialogDescription className="mt-1 text-sm leading-relaxed text-muted-foreground">
-                Choose Caissier or an existing custom role. A staff member must change their temporary password within 72 hours. Owners cannot resend credentials themselves.
+                Choisissez Caissier ou un rôle personnalisé existant. La personne doit changer son mot de passe temporaire dans les 72 heures. Un propriétaire ne peut pas renvoyer lui-même les identifiants.
               </DialogDescription>
             </div>
-            <Button aria-label="Close add staff dialog" disabled={busy} onClick={close} size="icon-operational" type="button" variant="ghost">
+            <Button aria-label="Fermer la fenêtre" disabled={busy} onClick={close} size="icon-operational" type="button" variant="ghost">
               <X aria-hidden="true" />
             </Button>
           </div>
