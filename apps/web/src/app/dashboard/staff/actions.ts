@@ -4,6 +4,7 @@ import { revalidatePath } from "next/cache";
 
 import { createCustomerApiRequester } from "@/lib/api/customer-api";
 import {
+  STAFF_CREATION_UNKNOWN_MESSAGE,
   validateCreateStaffOutcome,
   validateStaffAssignmentPreview,
   updateStaffAssignmentResponseValidator,
@@ -23,6 +24,7 @@ export interface CreateStaffState {
   customRoleId?: string;
   siteIds?: string[];
   idempotencyKey?: string;
+  field?: "displayName" | "email" | "customRoleId";
   created?: CreatedStaffResult;
 }
 
@@ -47,8 +49,13 @@ export async function createStaffAction(_state: CreateStaffState, data: FormData
   const idempotencyKey = field(data, "idempotencyKey");
   const siteIds = data.getAll("siteIds").filter((entry): entry is string => typeof entry === "string");
   const preserved = { displayName, email, customRoleId, siteIds, idempotencyKey };
-  if (!organizationId || !displayName || !email || !customRoleId || !/^[A-Za-z0-9._:-]{16,200}$/.test(idempotencyKey)) {
-    return { ...preserved, message: "Enter a name, email, custom role, and valid site selection." };
+  if (!displayName) return { ...preserved, field: "displayName", message: "Enter the person's name." };
+  if (email.length > 254 || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) {
+    return { ...preserved, field: "email", message: "Enter a complete email address, such as name@example.com." };
+  }
+  if (!customRoleId) return { ...preserved, field: "customRoleId", message: "Choose a role." };
+  if (!organizationId || !/^[A-Za-z0-9._:-]{16,200}$/.test(idempotencyKey)) {
+    return { ...preserved, message: staffFailureMessage("validation") };
   }
 
   const result = await createCustomerApiRequester().mutate<CreateStaffOutcome>({
@@ -61,7 +68,7 @@ export async function createStaffAction(_state: CreateStaffState, data: FormData
   });
   if (!result.ok) {
     if (result.failure === "uncertain-mutation") {
-      return { ...preserved, outcomeUnknown: true, message: "The result is unknown. Retry reconciliation with the same details to safely resolve this request." };
+      return { ...preserved, outcomeUnknown: true, message: STAFF_CREATION_UNKNOWN_MESSAGE };
     }
     if (customRoleId === "cashier" && result.failure === "conflict") {
       return { ...preserved, message: "Creation conflict. Check for an existing account, a Caissier role with different rights, or a disabled permission." };

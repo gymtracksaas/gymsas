@@ -25,8 +25,19 @@ export function formatSiteDate(date: string): string {
   return parts ? `${parts[3]}/${parts[2]}/${parts[1]}` : "";
 }
 
-export function formatMad(amountMinor: string, separator: "," | "." = ","): string {
+const AMOUNT_MARKS = {
+  fr: { thousands: "\u00a0", decimal: "," },
+  en: { thousands: ",", decimal: "." },
+} as const;
+
+export function formatMad(amountMinor: string, locale: keyof typeof AMOUNT_MARKS = "fr", currency = "MAD"): string {
   if (!/^\d+$/.test(amountMinor)) return "";
+  const { thousands, decimal } = AMOUNT_MARKS[locale];
   const digits = amountMinor.padStart(3, "0");
-  return digits.slice(0, -2) + separator + digits.slice(-2) + " MAD";
+  const whole = digits.slice(0, -2).replace(/\B(?=(?:\d{3})+$)/g, thousands);
+  return `${whole}${decimal}${digits.slice(-2)}\u00a0${currency}`;
+}
+
+export function formatPrice(price: string, currency?: string): string {
+  return /^\d+\.\d{2}$/.test(price) ? formatMad(price.replace(".", ""), "fr", currency) : "";
 }

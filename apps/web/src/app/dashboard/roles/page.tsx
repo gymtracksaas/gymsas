@@ -8,14 +8,17 @@ import { PageHeader } from "@/components/page-header";
 import { Card } from "@/components/ui/card";
 import { createCustomerApiRequester } from "@/lib/api/customer-api";
 import { RolesFailure } from "./_components/role-state";
+import { WorkspaceRefusal, resolveRefusedWorkspace } from "../_components/workspace-refusal";
 import {
   canCreateRole,
   permissionAvailability,
   permissionAvailabilityLabel,
+  permissionCountLabel,
   roleCreateHref,
   roleDetailHref,
   roleListHref,
   staffRolePageResponseValidator,
+  UNKNOWN_PERMISSION_LABEL,
   type StaffRolePage,
 } from "./contracts";
 import { selectedOwnerRead } from "@/app/dashboard/_lib/selected-organization";
@@ -55,7 +58,15 @@ export default async function RolesPage({
       validateResponse: staffRolePageResponseValidator(organizationId, LIMIT, offset),
     }) : Promise.resolve({ ok: false as const, failure: "validation" as const }),
   );
-  if ("failure" in selection) return <RolesFailure failure={selection.failure} />;
+  if ("failure" in selection) {
+    if (selection.failure === "forbidden") {
+      const refused = await resolveRefusedWorkspace(params.organization, request, selection);
+      if (refused) {
+        return <WorkspaceRefusal organization={refused.organization} workspace={refused.workspace} page="roles" title="Roles are unavailable" />;
+      }
+    }
+    return <RolesFailure failure={selection.failure} />;
+  }
 
   const readOnly = !canCreateRole(selection.organization);
 
@@ -76,7 +87,7 @@ export default async function RolesPage({
         description={
           readOnly
             ? "This organization is read-only, so roles cannot be created."
-            : "Custom roles you define for this gym. A role starts with no permission, and a stored permission only grants access once its operation is implemented and activated for this deployment."
+            : "Custom roles you define for this gym. A role gives access only to what its permissions allow."
         }
         headingId="roles-heading"
         title="Roles"
@@ -112,10 +123,7 @@ function RoleRows({ roles, organizationId, offset }: { roles: { data: StaffRoleP
                 <div className="min-w-0">
                   <p className="font-medium break-words">{role.name}</p>
                   <p className="mt-1 text-sm break-words text-muted-foreground">
-                    {role.permissions.length === 0
-                      ? "No permission stored"
-                      : `${role.permissions.length} permission(s) stored`}{" "}
-                    · catalogue v{role.catalogVersion}
+                    {permissionCountLabel(role.permissions.length)}
                   </p>
                 </div>
                 <Link
@@ -138,7 +146,7 @@ function RoleRows({ roles, organizationId, offset }: { roles: { data: StaffRoleP
                         className="rounded-full border border-border bg-muted/40 px-3 py-1 text-xs text-foreground"
                         key={key}
                       >
-                        {permission?.label ?? key}
+                        {permission?.label ?? UNKNOWN_PERMISSION_LABEL}
                         {availability ? (
                           <span className="ml-2 text-muted-foreground">
                             {permissionAvailabilityLabel(availability)}

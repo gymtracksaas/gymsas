@@ -22,9 +22,27 @@ export async function signIn(
 }
 
 export async function signOut(page: Page): Promise<void> {
-  const navigation = page.getByRole("button", { name: "Open navigation", exact: true });
-  if (await navigation.isVisible()) await navigation.click();
-  await page.getByRole("button", { name: "Log out", exact: true }).click();
+  const accountMenu = page.getByRole("button", { name: "Account menu", exact: true });
+  const logOut = page.getByRole("button", { name: "Log out", exact: true });
+  await expect(accountMenu.or(logOut)).toBeVisible();
+  if (await accountMenu.isVisible()) {
+    await accountMenu.click();
+    await page.getByRole("menuitem", { name: "Log out", exact: true }).click();
+    return;
+  }
+  await logOut.click();
+}
+
+export async function openAccountMenuAs(page: Page, email: string): Promise<void> {
+  await page.getByRole("button", { name: "Account menu", exact: true }).click();
+  await expect(page.getByRole("menu").getByText(email, { exact: true })).toBeVisible();
+}
+
+export async function expectSignedInAs(page: Page, email: string, previousEmail: string): Promise<void> {
+  await openAccountMenuAs(page, email);
+  await expect(page.getByText(previousEmail, { exact: true })).toHaveCount(0);
+  await page.keyboard.press("Escape");
+  await expect(page.getByRole("menu")).toHaveCount(0);
 }
 
 /** The Members list for an organization. */

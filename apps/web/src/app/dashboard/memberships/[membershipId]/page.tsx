@@ -5,15 +5,15 @@ import { ActionLink } from "@/components/actions";
 import { Card } from "@/components/ui/card";
 import { createCustomerApiRequester } from "@/lib/api/customer-api";
 import { WorkspaceShell } from "../../_components/workspace-shell";
+import { WorkspaceRefusal, resolveRefusedWorkspace } from "../../_components/workspace-refusal";
 import { MembershipFailure } from "../_components/membership-state";
-import { canUpdateMembershipAtSite, membershipRelationLabel, membershipRelationsVerdict, validUuid, type MembershipMemberSummary, type MembershipPlanSummary, type MembershipRelationResult } from "../contracts";
+import { canReadMemberships, canUpdateMembershipAtSite, membershipFailureMessage, membershipRelationLabel, membershipRelationsVerdict, validUuid, type MembershipMemberSummary, type MembershipPlanSummary, type MembershipRelationResult } from "../contracts";
 import { validateMembershipDetailRead } from "../validity";
 import { MembershipValidityView } from "../_components/membership-validity";
 import { selectedOrganization } from "@/app/dashboard/_lib/selected-organization";
-import { membershipRefusalMessage } from "../refusal-message";
 import { workspaceHref } from "../navigation";
 import { MEMBERSHIP_LINK } from "../_components/membership-list";
-import { formatSiteDate } from "@/lib/format";
+import { formatPrice, formatSiteDate } from "@/lib/format";
 import { CheckoutWorkspace } from "../../deadlines/checkout-workspace";
 import { checkoutCapabilities } from "../../deadlines/checkout-capabilities";
 import { PeriodCashButton } from "../../deadlines/checkout-triggers";
@@ -36,9 +36,15 @@ export default async function MembershipDetailPage({ params, searchParams }: { p
     validateResponse: membershipPeriodsPage(membershipId),
     authorizeOrganization: organization => canCollectCash(organization) || canReadCashReceipts(organization),
   }).catch(() => null);
-  const membershipResult = await request({ path: `/memberships/${membershipId}?include=relations`, organizationId, validateResponse: validateMembershipDetailRead });
+  const membershipResult = await request({ path: `/memberships/${membershipId}?include=relations`, organizationId, authorizeOrganization: canReadMemberships, validateResponse: validateMembershipDetailRead });
   if (!membershipResult.ok) {
-    return <MembershipFailure failure={membershipResult.failure} message={await membershipRefusalMessage(membershipResult.failure, organizationId, "read", {}, request)} />;
+    if (membershipResult.failure === "forbidden") {
+      const refused = await resolveRefusedWorkspace(organizationId, request, membershipResult);
+      if (refused) {
+        return <WorkspaceRefusal organization={refused.organization} workspace={refused.workspace} page="memberships" title="Memberships unavailable" message={membershipFailureMessage("forbidden", { organization: refused.organization, capability: "read" })} />;
+      }
+    }
+    return <MembershipFailure failure={membershipResult.failure} code={membershipResult.code} />;
   }
   if (membershipResult.data.id.toLowerCase() !== membershipId.toLowerCase()) return <MembershipFailure failure="contract-error" />;
   const membership = membershipResult.data;
@@ -85,7 +91,7 @@ export default async function MembershipDetailPage({ params, searchParams }: { p
     <Card className="max-w-3xl gap-5 rounded-2xl p-5 sm:p-7">
       <dl className="grid gap-4 sm:grid-cols-2">
         <Detail label="Member">{memberResult.ok ? <Link className={MEMBERSHIP_LINK} href={workspaceHref(`/dashboard/members/${membership.memberId}`, membershipResult.organizationId)} prefetch={false}>{memberResult.data.firstName} {memberResult.data.lastName}</Link> : <span className="text-muted-foreground">{membershipRelationLabel(memberResult.failure, "member")}</span>}</Detail>
-        <Detail label="Plan">{planResult.ok ? <><Link className={MEMBERSHIP_LINK} href={workspaceHref(`/dashboard/plans/${membership.planId}`, membershipResult.organizationId)} prefetch={false}>{planResult.data.name}</Link> · {planResult.data.price} {planResult.data.currency}</> : <span className="text-muted-foreground">{membershipRelationLabel(planResult.failure, "plan")}</span>}</Detail>
+        <Detail label="Plan">{planResult.ok ? <><Link className={MEMBERSHIP_LINK} href={workspaceHref(`/dashboard/plans/${membership.planId}`, membershipResult.organizationId)} prefetch={false}>{planResult.data.name}</Link> · {formatPrice(planResult.data.price, planResult.data.currency)}</> : <span className="text-muted-foreground">{membershipRelationLabel(planResult.failure, "plan")}</span>}</Detail>
         <Detail label="Site">{site?.name ?? "Authorized site"}</Detail>
         <Detail label="Current status"><MembershipValidityView membership={membership} /></Detail>
         <Detail label="Start date"><time dateTime={membership.startDate}>{formatSiteDate(membership.startDate)}</time></Detail><Detail label={dateMeaningLabels.en.membershipEnds}><time dateTime={membership.endDate}>{formatSiteDate(membership.endDate)}</time></Detail>

@@ -41,11 +41,10 @@ The Platform Admin organization detail offers **Créer un compte propriétaire**
   still asks after a refused or uncertain save, and the question never claims
   that nothing was saved. Dialog forms ask on Cancel, the close button and
   Escape, while clicking outside does nothing. Full-page workspace forms
-  (**Register & collect cash**, **Create staff account**, **Annonces**, and the
+  (**Register & collect cash**, **Annonces**, and the
   six dialog forms when opened directly as a page) share the workspace-shell
   guard (`useUnsavedChanges({ beforeUnload: true })`): internal links
-  (sidebar, organization switch, breadcrumbs, Register Cancel, the Staff list's
-  **View staff** links, the **Roles** link shown when no custom role exists, and
+  (sidebar, organization switch, breadcrumbs, Register Cancel and
   **Check the member list** during an uncertain registration) ask before
   leaving (closing the mobile navigation sheet first), modified/new-tab clicks
   and clicks on the already open page never ask, and `beforeunload` is armed
@@ -57,8 +56,7 @@ The Platform Admin organization detail offers **Créer un compte propriétaire**
   and automatic workspace reload are never blocked (`bypass()` disarms
   `beforeunload` and closes any open discard dialog). **Accepted limit:**
   Browser Back and the Android Back gesture leave without asking; browser
-  history is never modified or intercepted. Staff list pagination
-  (**Previous page** / **Next page**) is not guarded and leaves without asking.
+  history is never modified or intercepted.
 - Use AsyncCombobox for searchable options. Keep permissions, endpoint queries,
   result validation and option labels in the feature that owns the data.
 - Use `TimeZoneCombobox` (`apps/web/src/components/time-zone-combobox.tsx`) for
@@ -73,6 +71,10 @@ The Platform Admin organization detail offers **Créer un compte propriétaire**
 - Use `apps/web/src/lib/format.ts` for site-local dates and timestamps and for
   MAD amounts in exact minor units. Format a calendar date as a date and
   use the record’s site time zone for timestamps.
+- Write every amount as `12 000,00 MAD`, with no-break spaces so it never splits
+  over two lines. `formatPrice` takes a plan price such as `12000.00` and
+  `formatMad` takes minor units. Only the English receipt writes `12,000.00 MAD`.
+  `pnpm lint:standards` refuses a raw price in a workspace screen.
 - `apps/web/src/lib/utils.ts` exports `cn()` for merging conditional or supplied
   class names without conflicting Tailwind utilities.
 - `apps/web/src/app/globals.css` owns semantic theme tokens and radius.
@@ -169,7 +171,21 @@ The Platform Admin organization detail offers **Créer un compte propriétaire**
   restores the search, site, status and page carried from the Members list.
   Dashboard and Members search accept the displayed member number as well as
   names and phone numbers.
+  A Members row shows the name and number, then the phone (or **No phone**) and
+  the site, then the status. The member page shows the number beside the name and
+  keeps the email. A site outside the reader's authorized sites is
+  **Authorized historical site** on both pages.
   A profile opened directly returns to the default Members view.
+- Members, Memberships, Plans and Caisse show **Clear filters** (**Réinitialiser**)
+  only while the address holds a filter or a search (`_lib/applied-filters.ts`).
+  An unavailable list, an invalid filter or a site outside the reader's access keeps
+  the action. A role that cannot open the page at all does not get it. Clearing shows the
+  complete list and moves the focus to the first filter field. The fields never
+  move when the action appears.
+- Under 640 px, Échéances and Caisse show each table row as a card with its
+  actions (`_components/phone-rows.ts`). The same elements are restyled, so a row
+  and its actions exist once. A row carries explicit table roles and a name: the
+  member and number, or the amount and date.
 - In the Members action row, Set my cash code opens personal code setup.
   Register & collect cash opens registration. The registration form uses the
   same English setup label when it asks for a cash code.
@@ -198,11 +214,17 @@ The Platform Admin organization detail offers **Créer un compte propriétaire**
   **Paiement dû le** (day a period should have been paid). Dashboard deadline
   cards use English payment statuses (**Payment complete**, **Payment due**,
   **Payment overdue**, **No payment required**, **Payment to check**).
+- Staff shows the team first, then Payment PIN. The Owner is left out of the list. Each row is one link to the staff page with the name, role, first two site names (then "+N") and state. The email appears only when the name is missing or shared by two people on the page. A read-only gym shows the list without **Add staff** and without the Payment PIN change.
+- **Add staff**, in the header and in the empty list, opens the creation form in the shared dialog. Role options are read when the dialog opens. The dialog cannot be closed while an account is being created. A refused field keeps every value and takes the focus.
 - The Staff creation form lists the Caissier preset even when there are no custom roles. Review its cashier permissions and choose at least one site before creating the account. The form identifies unavailable permissions and same-name role conflicts.
 - Staff details shows organization-wide site access for the protected Owner.
   For other staff accounts, it shows their assigned site names or No site access.
-- After a confirmed staff creation, a success dialog titled "Staff account created" shows the person's name, email, role and sites, with the next step "They must sign in with the temporary password and change it within 72 hours." It never shows a password. Closing it or choosing Create another account leaves the whole form empty, including role and sites, and moves focus to Name. A refused or uncertain creation shows no dialog, keeps the entered name, email, role and sites, and shows its message with an error or warning style and icon. The role and site choices are restored after React resets the form, because they are controlled fields.
-- Preview exact change opens a dialog "Change access for <name>?" with the role before and after, sites removed, sites added, then Can no longer (danger tokens, icon) before Can now (success tokens, icon). Permission keys are shown with the role editor's catalog labels, and the key only when no label exists. The proposal ID and expiry time are not shown. Removing the last site adds "<name> will not see any site until you assign one." An unchanged selection shows "Nothing to change." without a confirm button. Cancel, Close or Escape keeps the selection and returns focus to Preview exact change. Confirming sends only the reviewed proposal once; success changes the dialog to "Access updated" and leaves a success message on the page. A conflict or expired review closes the dialog and asks for a new preview; an unknown result stays in the dialog without a confirm button and blocks another preview until reload. Deactivation keeps its warning and confirmation steps; its result uses the same success or error style.
+  It shows the deactivation date only for a deactivated person.
+- Staff and role pages never show an identifier, a permission key, a catalogue version or an unformatted date. A key without a catalogue label reads "This permission is no longer available". The role page says nothing about who has the role, because it does not read assignments. The role edit preview links to each affected staff member in a new tab and names their sites.
+- After a confirmed staff creation, a success dialog titled "Staff account created" shows the person's name, email, role and sites, with the next step "They must sign in with the temporary password and change it within 72 hours." It never shows a password. The form dialog closes first. Closing the success dialog returns focus to **Add staff**; Create another account opens an empty form with focus on Name. A refused or uncertain creation keeps the form dialog open, keeps the entered name, email, role and sites, and shows its message with an error or warning style and icon. The role and site choices are restored after React resets the form, because they are controlled fields.
+- **Destinataires** offers **Toute l’équipe**, **Sites**, **Rôles** and **Personnes** as stacked choices. Changing the choice keeps the title, the message and each selection. **Personnes** searches active staff by name, shows the email beside the name and keeps the chosen people in a removable list. The form and the review say how many people receive the announcement besides the Owner; the first change in the form starts this count, never the opening of the page. Zero is a warning, except for **Personnes**, which needs one active person, and **Publier** waits until the number is known. The history names the audience and folds a list longer than 10.
+- **Vérifier avant de publier** opens the announcement review; only **Publier** in that dialog publishes. A confirmed result shows "Annonce publiée : <title>" or "Annonce retirée : <title>" above the form and moves the focus to it. The next entry in the form or the next confirmation removes it. An unconfirmed result stays in the dialog, never shows this message, and a retry of the same text publishes once. A refused request says that nothing changed. Cancelling returns the focus to the button that opened the dialog.
+- Preview exact change opens a dialog "Change access for <name>?" with the role before and after, sites removed, sites added, then Can no longer (danger tokens, icon) before Can now (success tokens, icon). Permission keys are shown with the role editor's catalog labels. The proposal ID and expiry time are not shown. Removing the last site adds "<name> will not see any site until you assign one." An unchanged selection shows "Nothing to change." without a confirm button. Cancel, Close or Escape keeps the selection and returns focus to Preview exact change. Confirming sends only the reviewed proposal once; success changes the dialog to "Access updated" and leaves a success message on the page. A conflict or expired review closes the dialog and asks for a new preview; an unknown result stays in the dialog without a confirm button and blocks another preview until reload. Deactivation keeps its warning and confirmation steps; its result uses the same success or error style.
 - Create role displays catalog task names, availability and prerequisites together.
   Requirements are explained beside the checkbox and never selected automatically.
 - Preserve component accessibility props, ARIA relationships, keyboard handling,
@@ -217,6 +239,33 @@ The Platform Admin organization detail offers **Créer un compte propriétaire**
   dark modes and stores the choice in browser local storage, synchronized across
   tabs. Use the semantic surface, foreground and status tokens in
   `globals.css` so forms, dialogs and feedback adapt to both modes.
+- The Dashboard starts with the daily actions: gym name and **New member &
+  cash**, cash-code or gym-status messages, member search, **Overdue payments**,
+  the two membership-end lists, the cash totals, then shortcuts and the closed **Your access** section. The
+  shortcuts repeat the menu, so they show only below 1024 px, where the sidebar
+  is hidden. A new daily list goes beside the deadline lists, never above the
+  search. **Overdue payments** has one card per unpaid period with its payment
+  due date, a reminder and a link to the membership, and no collection action.
+  It is absent for a role that cannot read billing periods.
+- Every `/dashboard` workspace page shares one `WorkspaceHeader` holding the
+  breadcrumb trail, factual site label, notification bell (with badge text
+  hidden from screen readers so the button's accessible name matches WCAG 2.2
+  Label in Name), `ThemeSwitch`, and keyboard-accessible `AccountMenu` (with
+  `Switch organization` only when the user belongs to multiple organizations,
+  and `POST /logout` closing announcement realtime). The sidebar and mobile
+  drawer hold navigation only.
+- After a tab return of 60 seconds or more, `SessionCheckScreen` covers the
+  workspace while access is checked. The content is hidden from the first
+  instant and the cover stays blank for 400 ms, so a quick check shows no text.
+  Then it shows **Vérification de votre accès…**; after 8 seconds or a failed
+  check it adds **Réessayer**. **Vous êtes hors connexion.** appears at once.
+  The screen shows no name, gym or page data, and announces each state once.
+  When access is confirmed, the open dialog, typed values, scroll position and
+  focus are the same as before (`lib/ui/view-position.ts`).
+- When the desktop sidebar is collapsed, each icon shows its page name beside
+  it on pointer hover and keyboard focus (dismissed by `Escape`, leaving or
+  selecting). Screen readers hear the name once; the expanded sidebar and the
+  phone menu are unchanged.
 
 ## Vercel UI SDK pilot
 

@@ -10,12 +10,14 @@ import { Card } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { createCustomerApiRequester } from "@/lib/api/customer-api";
+import { formatPrice } from "@/lib/format";
 import { canReadPlans, findCreatedPlan, planReadDeniedMessage, validateMembershipPlanPage, validPlanUuid, type MembershipPlanPage } from "./contracts";
 import { PlanCreatedBanner } from "./_components/plan-created-banner";
 import { PlanFailure } from "./_components/plan-state";
 import { selectedOrganization } from "@/app/dashboard/_lib/selected-organization";
-import { planWorkspace } from "./plan-access";
+import { hasAppliedFilter } from "../_lib/applied-filters";
 import { WorkspaceShell } from "../_components/workspace-shell";
+import { WorkspaceRefusal, resolveRefusedWorkspace } from "../_components/workspace-refusal";
 
 export const dynamic = "force-dynamic";
 const LIMIT = 25;
@@ -39,6 +41,9 @@ export default async function PlansPage({ searchParams }: { searchParams: Promis
   if ("failure" in selection) return <PlanFailure failure={selection.failure} />;
 
   const organizationId = params.organization;
+  const clearHref = hasAppliedFilter(params) && typeof organizationId === "string" && validPlanUuid(organizationId)
+    ? `/dashboard/plans?organization=${encodeURIComponent(organizationId)}`
+    : undefined;
   const q = typeof params.q === "string" ? params.q.trim() : "";
   const status = typeof params.status === "string" ? params.status : "";
   const offsetRaw = typeof params.offset === "string" ? params.offset : "0";
@@ -49,7 +54,7 @@ export default async function PlansPage({ searchParams }: { searchParams: Promis
       (params.offset !== undefined && typeof params.offset !== "string") || q.length > 100 ||
       (status !== "" && status !== "active" && status !== "inactive") ||
       !Number.isSafeInteger(offset) || offset < 0 || offset > MAX_OFFSET) {
-    return <PlanFailure failure="validation" />;
+    return <PlanFailure clearHref={clearHref} failure="validation" />;
   }
 
   const query = new URLSearchParams({ limit: String(LIMIT), offset: String(offset) });
@@ -62,10 +67,13 @@ export default async function PlansPage({ searchParams }: { searchParams: Promis
     validateResponse: (value) => validateMembershipPlanPage(value, { limit: LIMIT, offset }),
   });
   if (!result.ok) {
-    if (result.failure !== "forbidden") return <PlanFailure failure={result.failure} />;
-    const workspace = await planWorkspace(organizationId, request);
-    if ("failure" in workspace) return <PlanFailure failure={workspace.failure} />;
-    return <PlanFailure failure="forbidden" message={canReadPlans(workspace.organization) ? undefined : planReadDeniedMessage(workspace.organization)} />;
+    if (result.failure === "forbidden") {
+      const refused = await resolveRefusedWorkspace(organizationId, request, result);
+      if (refused) {
+        return <WorkspaceRefusal clearHref={clearHref} organization={refused.organization} workspace={refused.workspace} page="plans" title="Plans are unavailable" message={planReadDeniedMessage(refused.organization)} />;
+      }
+    }
+    return <PlanFailure clearHref={clearHref} failure={result.failure} />;
   }
   const { organization } = result;
   const canWrite = organization.role === "owner" && organization.status === "active";
@@ -119,15 +127,13 @@ export default async function PlansPage({ searchParams }: { searchParams: Promis
               <option value="inactive">Inactive</option>
             </NativeSelect>
           </div>
-          <div className="flex flex-wrap items-center gap-x-5 gap-y-2 sm:col-span-2">
-            <Link data-clear-filters
-              className={workspaceLinkClass}
-              href={`/dashboard/plans?organization=${encodeURIComponent(organizationId)}`}
-              prefetch={false}
-            >
-              Clear filters
-            </Link>
-          </div>
+          {clearHref ? (
+            <div className="flex flex-wrap items-center gap-x-5 gap-y-2 sm:col-span-2">
+              <Link data-clear-filters className={workspaceLinkClass} href={clearHref} prefetch={false}>
+                Clear filters
+              </Link>
+            </div>
+          ) : null}
         </LiveFilterForm>
       </Card>
 
@@ -165,7 +171,7 @@ function PlanRows({ result, offset, q, status, canWrite }: { result: { data: Mem
               <div className="min-w-0">
                 <p className="font-medium break-words">{plan.name}</p>
                 <p className="mt-1 text-sm break-words text-muted-foreground">
-                  {plan.price} {plan.currency} · {plan.durationMonths} {plan.durationMonths === 1 ? "month" : "months"} · {plan.isActive ? "Active" : "Inactive"}
+                  {formatPrice(plan.price, plan.currency)} · {plan.durationMonths} {plan.durationMonths === 1 ? "month" : "months"} · {plan.isActive ? "Active" : "Inactive"}
                 </p>
               </div>
               <Link

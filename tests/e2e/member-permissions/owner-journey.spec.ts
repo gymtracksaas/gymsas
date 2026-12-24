@@ -70,7 +70,7 @@ test('legacy Owner completes plan, member and membership creation with rollout d
     await expect(page.getByLabel('Search plans'), 'returning after creation clears previous filters').toHaveValue('');
     const createdRow = page.locator('li', { hasText: planName }).first();
     await expect(createdRow, 'new plan is visible in the list even after a prior search').toBeVisible();
-    await expect(createdRow, 'list row shows the saved price and currency').toContainText('300.00 MAD');
+    await expect(createdRow, 'list row shows the saved price and currency').toContainText('300,00 MAD');
     await page.goBack();
     await expect(page.getByRole('dialog', { name: 'Add plan' }), 'browser Back never reopens the finished form').toHaveCount(0);
     await page.goto(`${LOCAL_WEB_URL}/dashboard/plans?organization=${encodeURIComponent(organizationId)}`);
@@ -85,10 +85,10 @@ test('legacy Owner completes plan, member and membership creation with rollout d
     expect(organizationOf(page.url()), 'plan detail stays scoped to the Owner organization').toBe(organizationId);
     planId = recordId(page.url());
     await expect(page.getByRole('heading', { name: planName, exact: true }), 'detail heading shows the created plan name').toBeVisible();
-    await expect(page.getByText('300.00 MAD'), 'detail shows the saved price and currency').toBeVisible();
+    await expect(page.getByText('300,00 MAD'), 'detail shows the saved price and currency').toBeVisible();
     await page.reload();
     await expect(page.getByRole('heading', { name: planName, exact: true }), 'plan name persists across reload').toBeVisible();
-    await expect(page.getByText('300.00 MAD'), 'plan price persists across reload').toBeVisible();
+    await expect(page.getByText('300,00 MAD'), 'plan price persists across reload').toBeVisible();
   });
 
   let memberId = '';
@@ -137,7 +137,7 @@ test('legacy Owner completes plan, member and membership creation with rollout d
     await expect(page, 'member action opens prefilled membership creation').toHaveURL(new RegExp(`/dashboard/memberships/new\\?.*memberId=${memberId}`));
     expect(organizationOf(page.url()), 'prefilled creation stays scoped to the Owner organization').toBe(organizationId);
     await expect(page.getByText(`Create a membership for ${memberName}.`), 'prefilled creation names the saved member').toBeVisible();
-    await page.getByLabel('Plan', { exact: true }).selectOption({ label: `${planName} · 300.00 MAD` });
+    await page.getByLabel('Plan', { exact: true }).selectOption({ label: `${planName} · 300,00 MAD` });
     await page.getByLabel('Start date', { exact: true }).fill(startDate);
     await page.getByLabel('End date', { exact: true }).fill(endDate);
     await page.getByLabel('Recorded status', { exact: true }).selectOption('active');
@@ -174,5 +174,14 @@ test('legacy Owner completes plan, member and membership creation with rollout d
     const historyLink = page.getByRole('link', { name: `View membership: ${planName}, ${startDate}`, exact: true });
     await expect(historyLink, 'member history links the created membership').toBeVisible();
     await expect(historyLink, 'member history link targets the created membership in scope').toHaveAttribute('href', `/dashboard/memberships/${membershipId}?organization=${organizationId}`);
+    const [stored] = acceptance.harness.queryRows(`SELECT member_number::text AS number FROM app.customers WHERE id = '${memberId}'`);
+    const memberNumber = `GT-${String(stored?.number).padStart(6, '0')}`;
+    await expect(page.getByRole('main').getByText(memberNumber, { exact: true }), 'member detail shows the stored number').toBeVisible();
+    await page.getByRole('button', { name: 'Renouveler', exact: true }).click();
+    const renewal = page.getByRole('dialog', { name: 'Renouveler l’abonnement', exact: true });
+    await expect(renewal.getByText(`${memberName} · ${memberNumber} · ${siteName}`, { exact: true }), 'renewal names the member and number').toBeVisible();
+    await expect(renewal.getByText('Chargement…', { exact: true })).toHaveCount(0);
+    await page.keyboard.press('Escape');
+    await expect(renewal).toHaveCount(0);
   });
 });

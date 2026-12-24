@@ -116,7 +116,7 @@ planTest('Add membership explains empty plan results and keeps the dialog contex
   await expect(siteField).toHaveValue(site);
   await expect(planSearch).toHaveValue('');
   await expect(memberField).toHaveValue('Mina');
-  await expect(dialog.getByRole('option', { name: 'Monthly · 300.00 MAD' })).toHaveCount(1);
+  await expect(dialog.getByRole('option', { name: 'Monthly · 300,00 MAD' })).toHaveCount(1);
   expect(planTraffic.requests.slice(beforeClear), 'clearing uses the normal unfiltered plan request').toEqual([activePlanPath]);
   await captureProofScreenshot(page, testInfo, 'owner-cleared-plan-search');
 
@@ -190,7 +190,7 @@ test('standard creation filters member choices by site and saves only the chosen
 
   await test.step('create the membership for the chosen member and plan', async () => {
     await chooseMembershipMember(page, `Choice${stamp}`, memberName);
-    await page.getByLabel('Plan', { exact: true }).selectOption({ label: `${planName} · 120.00 MAD` });
+    await page.getByLabel('Plan', { exact: true }).selectOption({ label: `${planName} · 120,00 MAD` });
     await page.getByLabel('Start date', { exact: true }).fill(startDate);
     await page.getByLabel('End date', { exact: true }).fill(endDate);
     await page.getByLabel('Recorded status', { exact: true }).selectOption('active');
@@ -274,7 +274,7 @@ test('editing recorded status and dates persists on details and history after re
     const historyLink = page.getByRole('link', { name: `View membership: ${planName}, ${startDate}`, exact: true });
     await expect(historyLink, 'member history still links the edited membership').toBeVisible();
     await expect(historyLink, 'member history link stays in scope').toHaveAttribute('href', `/dashboard/memberships/${membershipId}?organization=${organizationId}`);
-    await expect(page.getByText(`${startDate} – ${updatedEndDate} · Suspended`, { exact: true }), 'member history reflects the edited dates and status').toBeVisible();
+    await expect(page.getByRole('main').getByText(`${startDate} – ${updatedEndDate} · Suspended`, { exact: true }), 'member history reflects the edited dates and status').toBeVisible();
   });
 });
 
@@ -331,7 +331,7 @@ test('cancelling an edit and leaving creation preserves the existing membership 
     await page.goto(`${LOCAL_WEB_URL}/dashboard/memberships/new?organization=${encodeURIComponent(organizationId)}`);
     await page.getByRole('combobox', { name: 'Site', exact: true }).selectOption({ label: site.name });
     await chooseMembershipMember(page, `Cancel${stamp}`, memberName);
-    await page.getByLabel('Plan', { exact: true }).selectOption({ label: `${planName} · 200.00 MAD` });
+    await page.getByLabel('Plan', { exact: true }).selectOption({ label: `${planName} · 200,00 MAD` });
     await page.getByLabel('Start date', { exact: true }).fill(startDate);
     await page.getByLabel('End date', { exact: true }).fill(endDate);
     await page.getByRole('link', { name: 'Back to memberships', exact: true }).click();

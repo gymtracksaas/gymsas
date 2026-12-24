@@ -12,6 +12,7 @@ import {
   cssImportViolations,
   isAllowedComment,
   overflowViolations,
+  rawAmountViolations,
   runCheckDiffStandards,
   sqlMigrationGuardViolations,
   webCallGuardViolations,
@@ -69,6 +70,39 @@ test('overflow guard does not treat hover:relative or sm:relative as containment
   assert.equal(overflowViolations(source, 'test.tsx').length, 1);
   const source2 = 'export function T() { return <div className="sm:relative overflow-x-auto"><span className="sr-only">x</span></div>; }';
   assert.equal(overflowViolations(source2, 'test.tsx').length, 1);
+});
+
+test('amount guard rejects a raw price in text, labels and joined strings', () => {
+  for (const body of [
+    '<p>{plan.price} {plan.currency}</p>',
+    '<option>{item.name} · {item.price} MAD</option>',
+    '<p>{total}&nbsp;MAD</p>',
+    '<strong>{free ? "0.00 MAD (Free plan)" : `${plan?.price} MAD`}</strong>',
+    '<p>{ready && plan.price}</p>',
+    '<p>{total + " MAD"}</p>',
+    '<p>{bucket.netAmountMinor}</p>',
+    '<p>Total 300.00 MAD</p>',
+    '<tr aria-label={`${row.amountMinor} · paid`} />',
+  ]) {
+    assert.notDeepEqual(rawAmountViolations(`const Screen = () => ${body};`), [], body);
+  }
+  assert.deepEqual(rawAmountViolations('const Screen = () => (\n  <p>{plan.price}</p>\n);'), [
+    'apps/web/src/app/dashboard/input.tsx:2: raw amount on screen; use formatPrice or formatMad',
+  ]);
+});
+
+test('amount guard allows formatted amounts, form values and screens outside the workspace', () => {
+  for (const body of [
+    '<p>{formatPrice(plan.price, plan.currency)} · {plan.name}</p>',
+    '<tr aria-label={`${formatMad(item.amountMinor)} · ${received}`} />',
+    '<input name="price" value={price} />',
+    '<Dialog amountMinor={item.amountMinor} currency="MAD" />',
+    '<p>{plan.price === "0.00" ? "Free" : formatPrice(plan.price)}</p>',
+    '<p>All prices are in Moroccan dirhams (MAD).</p>',
+  ]) {
+    assert.deepEqual(rawAmountViolations(`const Screen = () => ${body};`), [], body);
+  }
+  assert.deepEqual(rawAmountViolations('const Screen = () => <p>{plan.price}</p>;', 'apps/web/src/app/page.tsx'), []);
 });
 
 test('css import guard strips comments and matches url variants', () => {

@@ -133,6 +133,8 @@ describe('dashboard benchmark outcomes', () => {
     });
     expect(sectionFailure('dashboard_cash_summary', databaseError('55P03', 'canceling statement due to lock timeout'), admitted)?.category).toBe('lock_timeout');
     expect(sectionFailure('dashboard_expired', new Error('boom'), admitted)).toEqual({ section: 'expired', operation: 'dashboard_expired', category: 'unexpected' });
+    expect(sectionFailure('dashboard_overdue', new Error('boom'), admitted)).toEqual({ section: 'overdue', operation: 'dashboard_overdue', category: 'unexpected' });
+    expect(sectionFailure('dashboard_expired_overdue', new Error('boom'), admitted)).toEqual({ section: 'deadlines', operation: 'dashboard_expired_overdue', category: 'unexpected' });
     expect(sectionFailure('identity_read', databaseError('ETIMEDOUT', 'x'), queued)?.category).toBe('admission_deadline');
     expect(sectionFailure('identity_read', new CustomerDomainError('FORBIDDEN', 'organization_denied'), admitted)).toBeUndefined();
     expect(sectionFailure('register_and_collect', timeout, admitted)).toBeUndefined();

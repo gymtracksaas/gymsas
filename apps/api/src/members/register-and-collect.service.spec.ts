@@ -217,7 +217,9 @@ describe('register-and-collect PIN gate', () => {
     }));
 
     const result = await register(body({ pin: '1234' })) as Record<string, unknown>;
-    expect(result.member).toMatchObject({ id: newMemberId, firstName: 'Nouvelle', phone: '+212600000009' });
+    expect(result.member).toMatchObject({
+      id: newMemberId, firstName: 'Nouvelle', phone: '+212600000009', memberNumber: 'GT-000001',
+    });
     expect(result.membership).toMatchObject({ id: membershipId, memberId: newMemberId, planId });
     expect(result.periodId).toBe(periodId);
     expect(result.receipt).toEqual({

@@ -2,25 +2,26 @@
 
 import { Button } from "@/components/ui/button";
 import { NativeSelect } from "@/components/ui/select";
-import { WorkspaceLink as Link } from "@/components/unsaved-changes";
+import { WorkspaceLink as Link, useSurroundingUnsavedChanges } from "@/components/unsaved-changes";
+import { unstable_isUnrecognizedActionError, unstable_rethrow } from "next/navigation";
 import { useActionState, useCallback, useEffect, useEffectEvent, useRef, useState } from "react";
 import type { CreateStaffAction, CreateStaffState } from "../actions";
+import { STAFF_CREATION_UNKNOWN_MESSAGE } from "../contracts";
 import { loadStaffRoleOptions } from "../role-options";
-import type { StaffRolePage } from "../../roles/contracts";
-import { SECONDARY_ACTION_CLASS } from "@/components/actions";
-import { DiscardChangesDialog, useSurroundingUnsavedChanges, useUnsavedChanges } from "@/components/unsaved-changes";
-import { StaffCreatedDialog, type CreatedStaffSummary } from "./staff-created-dialog";
+import { UNKNOWN_PERMISSION_LABEL, type StaffRolePage } from "../../roles/contracts";
+import { PRIMARY_ACTION_CLASS } from "@/components/actions";
+import type { CreatedStaffSummary } from "./staff-created-dialog";
 import { StaffResultMessage } from "./staff-result-message";
 import { useInvalidatingAction, useViewData } from "@/lib/view-data/view-data-context";
 
 const initial: CreateStaffState = { message: null };
 const ROLE_OPTIONS_FRESH_MS = 300_000;
 const ROLE_OPTIONS_FILTERS = { limit: 100, offset: 0 };
+const FIELD_CLASS = "min-h-11 rounded-lg border border-border bg-background px-3 py-2 aria-invalid:border-danger-foreground";
 const INLINE_LINK_CLASS =
   "font-medium text-primary underline decoration-primary/60 underline-offset-2 transition-colors hover:text-success-foreground focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none";
 
 type RoleOptions =
-  | { status: "idle" }
   | { status: "loading" }
   | { status: "ready"; page: StaffRolePage }
   | { status: "failed"; denied: boolean };
@@ -33,38 +34,60 @@ function isStaffRolePage(value: unknown): value is StaffRolePage {
 const shouldInvalidateStaffRoles = (result: CreateStaffState) =>
   Boolean(result.created) || result.outcomeUnknown === true;
 
+const entry = (data: FormData, name: string) => {
+  const value = data.get(name);
+  return typeof value === "string" ? value : "";
+};
+
+const unconfirmedCreation = (data: FormData): CreateStaffState => ({
+  message: STAFF_CREATION_UNKNOWN_MESSAGE,
+  outcomeUnknown: true,
+  displayName: entry(data, "displayName"),
+  email: entry(data, "email"),
+  customRoleId: entry(data, "customRoleId"),
+  siteIds: data.getAll("siteIds").filter((value): value is string => typeof value === "string"),
+  idempotencyKey: entry(data, "idempotencyKey"),
+});
+
 export function CreateStaffForm({
-  action, organizationId, sites, idempotencyKey, sessionRevision,
+  action, organizationId, sites, sessionRevision, onBusyChange, onCancel, onCreated,
 }: {
   action: CreateStaffAction;
   organizationId: string;
   sites: { id: string; name: string }[];
-  idempotencyKey: string;
   sessionRevision: string | null;
+  onBusyChange: (busy: boolean) => void;
+  onCancel: () => void;
+  onCreated: (created: CreatedStaffSummary) => void;
 }) {
   const invalidatingAction = useInvalidatingAction(action, "role-changed", shouldInvalidateStaffRoles);
-  const [state, formAction, pending] = useActionState(invalidatingAction, initial);
+  const confirmedAction = useCallback(async (previous: CreateStaffState, data: FormData) => {
+    try {
+      return await invalidatingAction(previous, data);
+    } catch (error) {
+      unstable_rethrow(error);
+      if (unstable_isUnrecognizedActionError(error)) throw error;
+      return unconfirmedCreation(data);
+    }
+  }, [invalidatingAction]);
+  const [state, formAction, pending] = useActionState(confirmedAction, initial);
+  const [idempotencyKey] = useState(() => crypto.randomUUID());
   const { read } = useViewData();
-  const [roleOptions, setRoleOptions] = useState<RoleOptions>({ status: "idle" });
-  const requested = useRef(false);
+  const [roleOptions, setRoleOptions] = useState<RoleOptions>({ status: "loading" });
   const request = useRef<AbortController | null>(null);
   const formRef = useRef<HTMLFormElement>(null);
-  const surrounding = useSurroundingUnsavedChanges();
-  const own = useUnsavedChanges();
-  const guard = surrounding ?? own;
-  const { track, saved } = guard;
+  const guard = useSurroundingUnsavedChanges();
+  const track = guard?.track;
+  const saved = guard?.saved;
   const attachForm = useCallback((form: HTMLFormElement | null) => {
     formRef.current = form;
-    return track(form);
+    return track?.(form);
   }, [track]);
-  useEffect(() => () => request.current?.abort(), []);
 
-  function loadRoles(quiet = false) {
-    requested.current = true;
+  function readRoles() {
     request.current?.abort();
     const controller = new AbortController();
     request.current = controller;
-    if (!quiet) setRoleOptions({ status: "loading" });
     void read({
       organizationId,
       resource: "role-options",
@@ -80,13 +103,23 @@ export function CreateStaffForm({
     }).then(({ data }) => {
       if (!controller.signal.aborted) setRoleOptions({ status: "ready", page: data });
     }, (error: unknown) => {
-      if (controller.signal.aborted || quiet) return;
+      if (controller.signal.aborted) return;
       setRoleOptions({ status: "failed", denied: error instanceof Error && error.message === "denied" });
     });
   }
+  const retryRoles = () => {
+    setRoleOptions({ status: "loading" });
+    readRoles();
+  };
+  const startRoles = useEffectEvent(readRoles);
+  useEffect(() => {
+    startRoles();
+    return () => request.current?.abort();
+  }, []);
+  const reportBusy = useEffectEvent(onBusyChange);
+  useEffect(() => reportBusy(pending), [pending]);
   const [roleId, setRoleId] = useState("");
   const [selectedSites, setSelectedSites] = useState<string[]>([]);
-  const [popup, setPopup] = useState<CreatedStaffSummary | null>(null);
   const handledResult = useRef<CreateStaffState | null>(null);
   const [seenResult, setSeenResult] = useState(state);
   const [resultCount, setResultCount] = useState(0);
@@ -95,7 +128,6 @@ export function CreateStaffForm({
     setResultCount(resultCount + 1);
   }
   const submitted = useRef<{ customRoleId: string; roleName: string; siteNames: string[] } | null>(null);
-  const nameRef = useRef<HTMLInputElement>(null);
   const roles = roleOptions.status === "ready" ? roleOptions.page.items : [];
   const catalog = roleOptions.status === "ready" ? roleOptions.page.catalog : null;
   const restoreSelection = useEffectEvent(() => {
@@ -109,7 +141,6 @@ export function CreateStaffForm({
     }
   });
 
-  const refreshRoles = useEffectEvent(() => loadRoles(true));
   const showCreated = useEffectEvent((result: NonNullable<CreateStaffState["created"]>) => {
     const snapshot = submitted.current;
     const roleName = snapshot?.customRoleId === result.customRoleId && snapshot.roleName
@@ -118,35 +149,20 @@ export function CreateStaffForm({
     const siteNames = snapshot?.customRoleId === result.customRoleId
       ? snapshot.siteNames
       : result.siteIds.map((id) => sites.find((site) => site.id === id)?.name ?? "Unavailable site");
-    setPopup({ displayName: result.displayName, email: result.email, roleName, siteNames });
-    setRoleId("");
-    setSelectedSites([]);
+    onCreated({ displayName: result.displayName, email: result.email, roleName, siteNames });
   });
   useEffect(() => {
     if (handledResult.current === state) return;
     handledResult.current = state;
     if (!state.created) {
       if (state.customRoleId !== undefined) restoreSelection();
+      if (state.field) formRef.current?.querySelector<HTMLElement>(`[name="${state.field}"]`)?.focus();
       return;
     }
-    saved();
+    saved?.();
     showCreated(state.created);
-    if (requested.current) refreshRoles();
   }, [state, saved]);
 
-  const closePopup = () => {
-    setPopup(null);
-    requestAnimationFrame(() => nameRef.current?.focus());
-  };
-  const clearForm = () => {
-    const form = formRef.current;
-    form?.reset();
-    for (const field of form?.querySelectorAll<HTMLInputElement>('input[name="displayName"], input[name="email"]') ?? []) {
-      field.value = "";
-    }
-    setRoleId("");
-    setSelectedSites([]);
-  };
   const name = state.displayName ?? "";
   const email = state.email ?? "";
   const preset = roleId === "cashier" ? catalog?.cashierPreset : undefined;
@@ -156,25 +172,16 @@ export function CreateStaffForm({
     preset.permissionKeys.some(key => !existing.permissions.includes(key)));
   const unavailable = permissions?.some(item => !item?.grantable || !item.activated || !item.implemented);
 
-  const ensureRoles = () => {
-    if (!requested.current) loadRoles();
-  };
-  const loadFocusedOnMount = useEffectEvent(() => {
-    if (!requested.current && formRef.current?.contains(document.activeElement)) loadRoles();
-  });
-  useEffect(() => {
-    loadFocusedOnMount();
-  }, []);
+  const issue = (field: NonNullable<CreateStaffState["field"]>) => state.field === field
+    ? { "aria-invalid": true, "aria-describedby": "staff-create-issue" }
+    : {};
 
   return (
-    <>
     <form
       ref={attachForm}
       action={formAction}
       aria-busy={pending}
       className="grid gap-4 sm:grid-cols-2"
-      onFocusCapture={ensureRoles}
-      onPointerDownCapture={ensureRoles}
       onSubmit={(event) => {
         if (pending) {
           event.preventDefault();
@@ -192,25 +199,24 @@ export function CreateStaffForm({
       <input name="organizationId" type="hidden" value={organizationId} />
       <input name="idempotencyKey" type="hidden" value={state.idempotencyKey ?? idempotencyKey} />
       <label className="grid gap-1 text-sm">Name
-        <input ref={nameRef} autoComplete="name" className="rounded-lg border border-border bg-background px-3 py-2" defaultValue={name} maxLength={120} name="displayName" required />
+        <input {...issue("displayName")} autoComplete="name" className={FIELD_CLASS} defaultValue={name} maxLength={120} name="displayName" required />
       </label>
       <label className="grid gap-1 text-sm">Email
-        <input autoComplete="email" className="rounded-lg border border-border bg-background px-3 py-2" defaultValue={email} name="email" type="email" required />
+        <input {...issue("email")} autoComplete="email" className={FIELD_CLASS} defaultValue={email} name="email" type="email" required />
       </label>
       <label className="grid gap-1 text-sm sm:col-span-2">Custom role
-        <NativeSelect aria-describedby="staff-role-status" aria-busy={roleOptions.status === "loading"} className="rounded-lg border border-border bg-background px-3 py-2" value={roleId} onChange={event => setRoleId(event.target.value)} name="customRoleId" required>
+        <NativeSelect aria-invalid={state.field === "customRoleId" || undefined} aria-describedby={state.field === "customRoleId" ? "staff-role-status staff-create-issue" : "staff-role-status"} aria-busy={roleOptions.status === "loading"} className={FIELD_CLASS} value={roleId} onChange={event => setRoleId(event.target.value)} name="customRoleId" required>
           <option value="" disabled>{roleOptions.status === "loading" ? "Loading roles…" : "Select one role"}</option>
           {catalog?.cashierPreset && <option value="cashier">{catalog.cashierPreset.name} (preset)</option>}
           {roles.map((role) => <option key={role.id} value={role.id}>{role.name}</option>)}
         </NativeSelect>
       </label>
       <div className="sm:col-span-2" id="staff-role-status">
-        {roleOptions.status === "idle" ? <p className="text-sm text-muted-foreground">Roles load when you start this form.</p> : null}
         {roleOptions.status === "loading" ? <p className="text-sm text-muted-foreground" role="status">Loading custom roles…</p> : null}
         {roleOptions.status === "failed" ? (
           <p className="flex flex-wrap items-center gap-3 text-sm text-warning-foreground" role="status">
             {roleOptions.denied ? "Custom roles are not available for your current access. Reload Staff." : "Custom roles are unavailable right now."}
-            {roleOptions.denied ? null : <Button type="button" variant="outline" onClick={() => loadRoles()}>Retry loading roles</Button>}
+            {roleOptions.denied ? null : <Button size="operational" type="button" variant="outline" onClick={retryRoles}>Retry loading roles</Button>}
           </p>
         ) : null}
         {roleOptions.status === "ready" && roles.length === 0 && !catalog?.cashierPreset ? (
@@ -221,7 +227,7 @@ export function CreateStaffForm({
         <p>Register and renew memberships, collect cash and issue receipts at assigned sites.</p>
         <ul>{preset.permissionKeys.map((key, index) => {
           const item = permissions?.[index];
-          return <li key={key}>{item?.label ?? key}{key === "periods.generate" && " — Permet de créer la période à régler lors d’une inscription ou d’un renouvellement."}
+          return <li key={key}>{item?.label ?? UNKNOWN_PERMISSION_LABEL}{key === "periods.generate" && " — Permet de créer la période à régler lors d’une inscription ou d’un renouvellement."}
             {(!item?.grantable || !item.activated || !item.implemented) && " (unavailable)"}</li>;
         })}</ul>
         {conflict && <p role="alert">An existing Caissier role has different permissions.</p>}
@@ -230,38 +236,29 @@ export function CreateStaffForm({
         <legend className="text-sm font-semibold">Active site access</legend>
         <p className="text-sm text-muted-foreground">{preset ? "Choose at least one active site." : "Choose any sites. Leaving all unchecked gives no site access; organization-wide plan permissions remain organization-wide."}</p>
         {sites.map((site) => (
-          <label className="flex items-center gap-2 text-sm" key={site.id}>
+          <label className="flex min-h-11 items-center gap-2 text-sm break-words" key={site.id}>
             <input checked={selectedSites.includes(site.id)} onChange={event => setSelectedSites(event.target.checked ? [...selectedSites, site.id] : selectedSites.filter(id => id !== site.id))} name="siteIds" type="checkbox" value={site.id} />{site.name}
           </label>
         ))}
         {sites.length === 0 ? <p className="text-sm text-muted-foreground">There are no active sites.</p> : null}
       </fieldset>
       <div className="flex flex-wrap items-center gap-3 sm:col-span-2">
-        <Button variant="unstyled" className={SECONDARY_ACTION_CLASS} disabled={pending || !roleId || Boolean(preset && (unavailable || conflict || !selectedSites.length))} type="submit">
+        <Button variant="unstyled" className={PRIMARY_ACTION_CLASS} disabled={pending || !roleId || Boolean(preset && (unavailable || conflict || !selectedSites.length))} type="submit">
           {pending ? "Creating…" : state.outcomeUnknown ? "Retry reconciliation safely" : "Create staff account"}
         </Button>
-        <Button type="button" variant="outline" disabled={pending} onClick={() => guard.run(clearForm)}>Cancel</Button>
+        <Button size="operational" type="button" variant="outline" disabled={pending} onClick={onCancel}>Cancel</Button>
         <p className="text-xs text-muted-foreground">A temporary credential is sent through the approved delivery flow and is never shown here.</p>
       </div>
       {state.message ? (
         <StaffResultMessage
           className="sm:col-span-2"
-          focusOnMount
+          focusOnMount={!state.field}
+          id="staff-create-issue"
           key={resultCount}
           message={state.message}
           tone={state.outcomeUnknown ? "warning" : "error"}
         />
       ) : null}
     </form>
-    {popup ? (
-      <StaffCreatedDialog
-        created={popup}
-        onClose={closePopup}
-        onCreateAnother={closePopup}
-        open
-      />
-    ) : null}
-    {surrounding ? null : <DiscardChangesDialog guard={own} />}
-    </>
   );
 }

@@ -12,12 +12,106 @@ Rolling ledger of recent non-trivial Gymtrack tasks used by the [workflow skill]
 
 ## Entries (newest first)
 
-### 2026-12-23 — Issue #652 (API warning levels)
-- **Lane & source:** Standard, solo implementation from `develop` `76d8a569`.
-- **Observed friction:** None.
-- **Root cause:** Completion logs always used INFO, and the mail adapter returned failures without a log event.
-- **Resolution:** Select WARN for unusual request completions and emit one sanitized warning for each failed mail send; cover both boundaries with focused tests.
-- **Guardrail proposal:** None (one-off).
+### 2026-12-24 — Issue #652, PR #692 (API warning levels)
+- **Lane & source:** Standard. Started by Amine8M (Codex), finished by Claude Opus.
+- **Friction / mistake observed:** The first version kept a revoked session in INFO. Its category ends in `_denied` like the role refusals, but its status is 401.
+- **Root cause:** Completion logs always used INFO, and the mail adapter returned failures without a log event. The category name alone does not separate a rejected sign-in from a refused action.
+- **Guardrail proposal:** None (one-off). The level follows the status, and the telemetry test covers both statuses of `credential_gate_denied`.
+
+### 2026-12-24 — Issue #653 (screen for the access check)
+- **Lane & model(s):** Standard — Claude Opus, solo.
+- **Friction / mistake observed:** The page was said to come back "as it was", but hiding it moved the focus to the body and the scroll to the top. No test looked at either.
+- **Root cause:** `display: none` drops focus and page height. The return tests only checked that the heading was visible and that the requests were counted.
+- **Guardrail:** The return journeys now assert the open dialog, the typed value, the focus and the scroll position.
+
+### 2026-12-24 — Issue #646 (one amount format)
+- **Lane & model(s):** Standard — Claude Opus, solo.
+- **Friction / mistake observed:** The shared format and the rule to use it already existed, but seven places printed the raw price beside it.
+- **Root cause:** Payments arrive in minor units and plan prices as decimal text. The shared helper only accepted the first, so the second was printed as received.
+- **Guardrail:** `formatPrice` accepts the plan price, and `pnpm lint:standards` refuses a raw price in a workspace screen (requested by the issue).
+
+### 2026-12-24 — Issue #643 (announcements for roles and people)
+- **Lane & model(s):** Standard — Claude Opus, solo.
+- **Friction / mistake observed:** The feed, the count and the workspace summary each had their own copy of the "who receives it" SQL. A third and fourth audience kind would have made six copies, plus the recipient count.
+- **Second friction:** The migration committed on DEV, then the catalog check refused it. An earlier column was dropped from `app.announcements` on DEV, so the new column has raw number 14 there and 13 everywhere else.
+- **Root cause:** The site rule was small enough to repeat, so no shared rule existed. The catalog check compared PostgreSQL's raw column number, which a dropped column never gives back.
+- **Guardrail:** `receivesAnnouncement` owns the rule, and the integration test compares the feed, the count, the summary and a direct database read for every reader. The catalog check now compares column order, and `workflow.test.mjs` still refuses missing, extra and reordered columns.
+
+### 2026-12-23 — Issue #637 (the team first on Staff)
+- **Lane & model(s):** Standard — Claude Opus, solo.
+- **Friction / mistake observed:** The first design put one **Add staff** dialog in the header and one in the empty list. The first creation fills the list, so the dialog of the empty list would disappear before it could confirm the result.
+- **Root cause:** The state of a dialog lived beside a button that its own success removes.
+- **Guardrail:** None (one-off). One provider around the page owns the dialog, and the cashier journey creates from the empty list and checks the confirmation and the focus.
+
+### 2026-12-23 — Issue #644 (Échéances and Caisse on a phone)
+- **Lane & model(s):** Standard — Claude Opus, solo.
+- **Friction / mistake observed:** The checkout remembered the focused element to return to, but Safari on iPhone does not focus a button that is touched, so closing the dialog could not return to the row.
+- **Root cause:** The opener was read from `document.activeElement` instead of the event.
+- **Guardrail:** None (one-off). `CheckoutWorkspace.open` now requires the button, and the journey checks the focus after closing.
+
+### 2026-12-23 — Issue #640 (Clear filters only when a filter is active)
+- **Lane & model(s):** Simple — Claude Opus, solo.
+- **Friction / mistake observed:** The Caisse reset rebuilt its fields inside the click, before the link could navigate, so the browser could reload the whole page. The issue also expects filters to work without JavaScript, but the fields stay disabled until the page is ready.
+- **Root cause:** React applies a state change from a document listener before the event reaches the link.
+- **Guardrail:** None (one-off). The Caisse journey now checks the address, the focus and the removed action after a reset.
+- **Found by the v1.10.0 release gate:** A filtered list refused because of its site has its own page, `WorkspaceRefusal`, which did not get the clear action. `clear-filters.test.mjs` now covers that refusal on the four lists, so the pull request checks catch it before the browser run.
+
+### 2026-12-23 — Issue #639 (member number, phone and site)
+- **Lane & model(s):** Standard — Claude Opus, solo.
+- **Friction / mistake observed:** The `GT-` form was written three times in SQL and once in TypeScript, although the receipt query already read the complete member row.
+- **Root cause:** Each reader built the displayed number locally because no shared helper existed.
+- **Guardrail:** None (one-off). `contracts/member-number.ts` owns the form, and `contracts.spec.ts` checks that search accepts every published number.
+
+### 2026-12-23 — Issue #642 (announcement button and confirmation)
+- **Lane & model(s):** Simple — Claude Opus, solo.
+- **Friction / mistake observed:** Cancelling the review or a withdrawal also lost the keyboard focus, although the issue described this only after publishing.
+- **Root cause:** A Radix dialog opened without `DialogTrigger` cancels its own focus return and has no trigger to focus.
+- **Guardrail:** None (one-off). The publication journey checks the focus after each way of closing. Give a dialog without a trigger its own `onCloseAutoFocus`.
+
+### 2026-12-23 — Issue #638 (plain words on staff and role pages)
+- **Lane & model(s):** Simple — Claude Opus, solo.
+- **Friction / mistake observed:** The issue named the detail pages, but the role edit preview on the same page also listed staff and site identifiers, permission keys and a machine date.
+- **Root cause:** The requirement label had an optional name map, so a caller that forgot it printed raw keys.
+- **Guardrail:** Shipped: the name map is required, and `access-pages.test.mjs` searches the rendered text of four pages for identifiers and keys.
+
+### 2026-12-23 — Issue #627, PR #688 (overdue payments on the Dashboard)
+- **Lane & model(s):** Delusional Perf — Grok Bot executor; integration and review by Claude Opus.
+- **Friction / mistake observed:** The draft added a seventh Owner statement and left 40 tests red. Its query looked fast on sample data with old debts, and took 0.4 s with 100,000 payments when nobody owed anything.
+- **Root cause:** The query stopped at the seventh unpaid row, so the healthy gym was the slow case, and only the easy case had been measured.
+- **Guardrail:** None (one-off). Measure a limited list with no match, recent matches and old matches before choosing its query.
+
+### 2026-12-23 — Issue #634, PR #687 (Dashboard starts with the daily actions)
+- **Lane & model(s):** Standard — Grok Bot executor; integration and review by Claude Opus.
+- **Friction / mistake observed:** A browser journey moved the focus to **Your access** and then expected it still in the search. It could only fail, but nobody had run it, and required CI does not run journeys.
+- **Root cause:** The order of the page was checked by reading the source text, not by rendering it.
+- **Guardrail:** Shipped: `dashboard-page.test.mjs` renders the Dashboard for five roles and states and checks the order, the shortcuts and the single request.
+
+### 2026-12-23 — Issue #635, PR #669 (role-filtered navigation and refusal screens)
+- **Lane & model(s):** Standard — Grok Bot executor; integration and review by Claude Opus.
+- **Friction / mistake observed:** The list pages kept the menu on a refusal, but six detail and form pages still emptied it. A new optional field also broke a client contract test, because a synthetic error code was added to a refusal that was never sent.
+- **Root cause:** Every page builds its own refusal, and the first version covered only the pages named in the issue.
+- **Guardrail:** Shipped: `workspace-refusal.test.mjs` renders 18 workspace pages as a refused role, after lost access and during an outage. Add a new page to its list.
+
+### 2026-12-23 — Issue #636, PR #671 (names beside the collapsed sidebar icons)
+- **Lane & model(s):** Standard — Grok Bot executor; integration and review by Claude Opus.
+- **Friction / mistake observed:** Radix Tooltip describes the trigger with the same text as its name, so each page would be announced twice. Wrapping the button only when the sidebar is collapsed also remounted it, so a keyboard user lost the focus on every toggle.
+- **Root cause:** Radix follows the APG description pattern, and React remounts a child whose parent element changes.
+- **Guardrail proposal:** None (one-off). `workspace-frame.browser.test.mjs` checks the description, Escape and the kept focus.
+
+### 2026-12-23 — Issue #632, PR #668 (one workspace header)
+- **Lane & model(s):** Standard — Grok Bot executor; integration and review by Claude Opus.
+- **Friction / mistake observed:** Both branches passed CI alone, but together the new breadcrumb and **Switch organization** links skipped the unsaved-changes warning that #628 had added to the links they replaced. One browser journey still looked for Log out in the sidebar, and required CI does not run it.
+- **Root cause:** Controls moved to new files while another change was protecting the old ones, so Git showed the conflict only on the deleted side.
+- **Guardrail proposal:** None (one-off). `workspace-header.test.mjs` now checks that both links use `WorkspaceLink`.
+
+### 2026-12-23 — Issue #663 (complete the release pipeline)
+- **Lane & model(s):** Standard — Claude Opus, solo; PRs #693 to #700.
+- **Friction / mistake observed:** The strict schema check refused both hosted databases after their PostgreSQL upgrade, and nothing noticed for hours. A rebuilt schema prints some rules in another form. The release would have stopped at its first migration step.
+- **Root cause:** The upgrade was verified with app checks and row counts, not with the check that migrations depend on.
+- **Guardrail:** Shipped: the readiness check runs the strict schema check first, and CI restores a dump and checks it. After any database upgrade, run the readiness check.
+- **Second finding:** CI selected 5 of 25 migration runner tests by name, so 20 failure tests never ran while the job stayed green. The filter is gone, and a test rejects a new one. Read the skipped counts before trusting a green job.
+- **Third finding:** The first pipeline needed 17 secrets, a private repository and a test gym before one release had ever run. The owner cut it to 6 steps and 7 secrets. Ship the shortest safe path first and add protection when real customer data needs it.
+- **Fourth finding:** After v1.8.0 the guides still described two release procedures with opposite tag timing, and one said production automation was off. The rollout runbook now has one entry point. When a procedure changes, search every guide for the old one in the same pull request. A review then found recovery states that the new text missed. Check a recovery guide against the order of operations in the script, including a stop between two of them.
 
 ### 2026-12-23 — Issue #641, PR #686 (Caisse date shortcuts)
 - **Lane & source:** Standard, solo implementation from `develop` `af62d630`, implementation commit `754e50ae`.
@@ -42,87 +136,3 @@ Rolling ledger of recent non-trivial Gymtrack tasks used by the [workflow skill]
 - **Observed friction:** None
 - **Root cause:** N/A (read-only currency input looked editable and remained in Tab order; default Next.js `redirect` pushed history in a Server Action so Browser Back reopened the finished form).
 - **Guardrail proposal:** None (one-off)
-### 2026-12-23 — Issue #619 (searchable time zone selection)
-- **Lane & model(s):** `Standard` — Grok Bot, solo.
-- **Friction / mistake observed:** Passing `defaultQuery=""` to `@ui-sdk/react` `Combobox` suppressed `itemToLabel(value)` on initial mount, and `event.stopPropagation()` on `Escape` inside Radix `Dialog` blocked `@ui-sdk/core` from closing the popup.
-- **Root cause:** Controlled `AsyncCombobox` defaulted `defaultQuery` to `""` instead of `undefined`, and Radix `Dialog` prevented the native Escape event before `@ui-sdk/core` handled it.
-- **Guardrail proposal:** None (one-off). Covered by `apps/web/test-support/time-zone-combobox.browser.test.mjs` across desktop/mobile and light/dark themes.
-### 2026-12-23 — Issue #618 (confirmed registration receipt popup)
-- **Lane & model(s):** Standard — Grok Bot executor.
-- **Friction / mistake observed:** None.
-- **Root cause:** Free-plan receipts previously shared the paid `Cash receipt` / `Cash` / `Collected on` labels in `ReceiptSummaryCard` and `receiptText`, and `Cancel` lived in `register/page.tsx` outside `RegisterCollectForm`.
-- **Guardrail proposal:** None (one-off). Covered by `receipt.test.mjs`, `register-contract.test.mjs`, and Playwright desktop/mobile verification.
-### 2026-12-23 — Issue #616, PR #674 (password reset by email with Resend)
-- **Lane & model(s):** `Standard` — takeover and verification on `feat/616-password_reset_by_email`.
-- **Friction / mistake observed:** Draft PR #674 was pushed without local execution and failed `app-validation` on `tsc --noEmit` (`Property 'cache-control' does not exist` in `password-recovery.integration.test.ts`) plus an `unbound-method` lint warning on `vi.mocked(service.deliver)`.
-- **Root cause:** Spreading untyped supertest `response.headers` alongside `date: undefined` narrowed the inferred object literal type to `{ date: undefined }` under strict TypeScript.
-- **Guardrail status:** Fixed in `password-recovery.integration.test.ts` with explicit `Record<string, string | undefined>` typing and stored `vi.spyOn` handles; verified locally with `pnpm run check`, isolated PostgreSQL 17 integration suite, and Playwright across desktop/mobile and light/dark themes.
-### 2026-12-23 — Issue #617 (Open workspace automatically after first-time password change)
-- **Lane & model(s):** Standard — Grok Bot.
-- **Observed friction:** Initial `read` with a 1000-line limit truncated two >1000-line API integration tests during bulk edits, caught immediately by `oxlint`; structural tests (`staff-surfaces.test.mjs` and `gym-31-architecture.test.mjs`) also pinned raw `login-form.tsx` post-sign-in expressions before extraction to `post-sign-in.ts`.
-- **Root cause:** Large integration test files exceeded single-window read limits; existing source-scan tests asserted inline implementation rather than the shared post-sign-in helper.
-- **Guardrail proposal:** None (one-off).
-### 2026-12-23 — Issue #615 (owner & collector attribution, safe repair preview)
-- **Lane & model(s):** `Standard` — executor solo. No additional Dashboard requests or SQL statements (same statement count; non-owner staff summary skips `app.staff_memberships` entirely).
-- **Friction / mistake observed:** Initial `read` with a line limit truncated two long API files (`admin-approval.service.ts`, `customer-scope.ts`) before writing them back; caught immediately by `tsc --noEmit`.
-- **Root cause:** Reading a file for full-content replacement without passing a limit exceeding `totalLines`.
-- **Guardrail proposal:** None (one-off). Always check `totalLines` before writing back a read buffer.
-### 2026-12-23 — Issue #620 (distinguish payment due dates from membership end dates)
-- **Lane & model(s):** `Standard` — solo implementation.
-- **Friction / mistake observed:** None. Grepping all `getByText(*Date)` assertions across E2E specs before finishing caught three additional ISO-date assertions on Membership details in `membership-journey.spec.ts` beyond the four specs named in the issue.
-- **Root cause:** Membership details switched from ISO `YYYY-MM-DD` to `DD/MM/YYYY` to unify date formatting with its payment periods list.
-- **Guardrail proposal:** None (one-off).
-
-### 2026-12-22 — Issue #193 (Infisical DEV settings and agent setup)
-- **Lane & model(s):** Standard — Codex, then Claude Opus.
-- **Friction / mistake observed:** API startup rejected hosted Observe credentials. A new Infisical variable would have stopped every branch that did not list it. The work started from the retired GitLab `develop`, 120 commits behind GitHub.
-- **Root cause:** The local API expects a separate Observe application. The launcher treated the shared store as if it matched one branch. The checkout's `origin` still points to GitLab.
-- **Guardrail status:** Tests require hosted Observe keys to be dropped and local telemetry to have its own pair, and unlisted variables to be skipped by name.
-
-### 2026-12-22 — Issue #633, PR #659 (announcements for all staff)
-- **Lane & model(s):** `Standard` — Claude Opus review and integration, two Claude Sonnet implementation agents at the owner's request.
-- **Friction / mistake observed:** Four unmerged migrations were applied to shared DEV, the first older than the latest `develop` migration. The branch could no longer pass the history guard, and targeted announcements stopped sending live hints to owners.
-- **Root cause:** SQL was applied to DEV before the branch was rebased and before database CI passed.
-- **Guardrail proposal:** None (one-off). `check-history.mjs` and the realtime channel test caught both problems.
-
-### 2026-12-22 — Issues #654 and #655 (fast develop CI)
-- **Lane & model(s):** `Delusional Perf` — Claude Opus, solo.
-- **Friction / mistake observed:** The database step hid failed tests in 3 of 119 runs, and #607 was merged with two of them.
-- **Root cause:** The move from containers to native runners changed the default shell, and `bash -e` without `pipefail` reports only the last command of a pipeline.
-- **Guardrail status:** Shipped with the fix: `ci-config.test.mjs` runs the real step text against a failing command and requires `bash` for every workflow step.
-
-### 2026-12-22 — Local verification (base `8280b61b`)
-- **Lane & model(s)** Standard, Codex solo.
-- **Friction** Web lint and the focused runner both scheduled diff standards.
-- **Root cause** Agent instructions and package scripts described overlapping checks.
-- **Guardrail** Smart final plans include standards through web lint once. A regression fixture checks discovery and deferred work.
-
-### 2026-12-22 — Issue #613 (T12–T22)
-- **Lane & model(s):** `Delusional Perf` — Claude Opus, solo.
-- **Friction / mistake observed:** Cheaper read policies made the first ledger page slower at 100,000 members (37 → 425 ms) while every 10,000-member result improved. The VM rebooted during `db:register`; checksums were written, catalogs were not, and the measurement databases in `/tmp` were gone.
-- **Root cause:** A reusable plan guessed the size of a variable `LIMIT`, and the cheaper policies changed its choice of join. Work stayed uncommitted for hours.
-- **Guardrail proposal:** None (one-off). The scale comparison is now written into the [helper rules](architecture.md#design-principles-yagni-kiss-dry). Commit a registered migration as soon as its catalog exists.
-
-### 2026-12-22 — Issue #613 (T0–T10)
-- **Lane & model(s):** `Delusional Perf` — Claude Opus, solo, with a separate reviewer thread.
-- **Friction / mistake observed:** A performance capture never started because `package.json` changed without the lockfile, and the wait loop hid it: `pgrep -f` matched its own command line. The first DEV pool workload sent bursts that overloaded DEV before its rate was reduced.
-- **Root cause:** The exit code of a background job was not read before waiting for its result, and the workload was not tried at a low rate first.
-- **Guardrail proposal:** None (one-off). Wait on a saved PID or a background task and read its exit code; try a DEV workload with one round first.
-
-### 2026-12-21 — PRs #230, #232, #234, #233, #231 (`#227`, `#228`, `#229`)
-- **Lane & model(s):** Standard — Claude Opus lead; one Claude Sonnet 5.6 thread per PR; sequential merges.
-- **Friction / mistake observed:** Branch claims predated postgres.js 4 and Vitest 5; moving Admin checks into the transaction dropped the `platform_admin_denied` telemetry; new `lower()` search indexes cannot serve member search under RLS; #233's CI failed once on a `/proc` read race in `checks-changed.test.mjs`; the lead reported a staff-role regression that `develop`'s error filter disproved.
-- **Root cause:** Old green results were reused after dependency upgrades; behavior carried by guards was not listed before removing them; index use was not checked as the runtime role; the lead read one layer of the error path instead of the whole path.
-- **Guardrail status:** Shipped: Admin route inventory test (#234), auth failure category test (#230), race fix (#233). **Proposed, awaiting owner approval:** make CI fail when regenerated SQL catalogs differ from the committed ones, instead of only printing the diff.
-
-### 2026-12-21 — Dependabot and GitHub security hardening
-- Simple lane, Composer. No application or database calls.
-- Added Dependabot, CODEOWNERS, SECURITY.md, dependency review, and CodeQL; documented main vs develop update targets.
-- Gitleaks history scan: 38 heuristic hits, all classified benign test/fixture/checksum content.
-- Guardrail proposal: None (one-off).
-
-### 2026-12-21 — Retire legacy CI
-- Standard lane, Codex. No additional app calls or queries.
-- Removed external automation and moved the release guard to GitHub.
-- Verified both release ref checks and isolated browser deadlines locally.
-- Keep deployment evidence separate from passing validation.

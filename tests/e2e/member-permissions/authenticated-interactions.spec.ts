@@ -3,7 +3,7 @@ import { createServer, request as sendHttp } from "node:http";
 import { once } from "node:events";
 import { randomUUID } from "node:crypto";
 import { test as baseTest, expect, type BrowserContext, type Frame } from "@playwright/test";
-import { addMemberControl, membersUrl, signIn, signOut } from "./browser-steps.ts";
+import { addMemberControl, expectSignedInAs, membersUrl, openAccountMenuAs, signIn, signOut } from "./browser-steps.ts";
 import { JOURNEY_FIXTURES, JOURNEY_SITES, LOCAL_API_URL, LOCAL_WEB_URL, TRACE_PROXY_HEADER_ENABLED, SERVER_TIMINGS_ENABLED, journeyTemplatePort, observeServerTimings, pgProgram, startMemberAcceptanceHarness, type MemberAcceptanceHarness } from "./local-harness.ts";
 import { FIXTURE_PASSWORD } from "./local-auth-server.ts";
 
@@ -422,7 +422,7 @@ test("login waits for hydration, announces progress, and loads the dashboard onc
     await expect(page).toHaveURL(url => url.pathname === "/dashboard" && url.search === `?organization=${JOURNEY_FIXTURES.owner.organizationId}`);
     expect(await page.evaluate(() => sessionStorage.getItem("observed-login-handoff"))).toBe("Opening workspace…");
     await expect(page.getByRole("link", { name: "Open the cash ledger" })).toBeVisible();
-    for (const title of ["Expiring soon", "Expired"]) {
+    for (const title of ["Overdue payments", "Expiring soon", "Expired"]) {
       await expect(page.getByRole("region", { name: title, exact: true })
         .getByRole("link", { name: "View all" })).toBeVisible();
     }
@@ -478,7 +478,7 @@ test("both deadline cards render during Owner login while cash is blocked", asyn
     await expect(page).toHaveURL(url => url.pathname === "/dashboard" && url.searchParams.get("organization") === JOURNEY_FIXTURES.owner.organizationId);
     await expect(page.getByRole("link", { name: "New member & cash" })).toBeVisible();
     await expect(page.getByLabel("Find a member")).toBeVisible();
-    for (const title of ["Expiring soon", "Expired"]) {
+    for (const title of ["Overdue payments", "Expiring soon", "Expired"]) {
       const deadline = page.getByRole("region", { name: title, exact: true });
       await expect(deadline.getByRole("link", { name: "View all" })).toBeVisible();
       await expect(deadline.getByText(/temporarily unavailable/)).toHaveCount(0);
@@ -548,17 +548,28 @@ test("dashboard delayed cash sidebar return keeps keyboard search focus, stable 
     expect(dashboardDocuments.length - documentsBefore, "sidebar return keeps the document").toBe(0);
     const before = await dashboardGeometry(page);
     expect(before.expiredBeforeCash, "deadline previews precede the pending cash section").toBe(true);
+    expect(before.searchBeforeLists, "member search precedes the deadline previews").toBe(true);
+    expect(before.listsBeforeShortcutsAndAccess, "shortcuts and Your access follow the cash section").toBe(true);
 
     hold.release();
     await expect(cash).not.toHaveAttribute("aria-busy", "true");
     await expect(page.getByRole("link", { name: "Open the cash ledger" })).toBeVisible();
     const after = await dashboardGeometry(page);
     expect(after.expiredBeforeCash, "deadline previews remain before the cash breakdown").toBe(true);
+    expect(after.searchBeforeLists, "member search still precedes the deadline previews").toBe(true);
+    expect(after.listsBeforeShortcutsAndAccess, "shortcuts and Your access still follow the cash section").toBe(true);
     assertStableDashboardGeometry(before, after);
     await expect(search).toBeFocused();
     await expect(search).toHaveValue("streaming-search-probe");
     expect(traffic.count(watchedPaths.overview) - delayed.overviewBefore, "releasing cash opens no second overview").toBe(1);
     expect(dashboardDocuments.length - documentsBefore, "releasing cash adds no second document").toBe(0);
+    const access = page.locator("details").filter({ has: page.locator("summary", { hasText: "Your access" }) });
+    await expect(access, "Your access starts closed").not.toHaveAttribute("open", "");
+    await access.locator("summary").focus();
+    await page.keyboard.press("Enter");
+    await expect(access, "Your access opens from the keyboard").toHaveAttribute("open", "");
+    await expect(access.getByRole("heading", { name: "Sites", exact: true })).toBeVisible();
+    await expect(access.getByRole("heading", { name: "Organization and access", exact: true })).toBeVisible();
     const rawMarks = await page.evaluate(() => {
       const target = window as unknown as {
         __dashboardMarks?: {
@@ -799,7 +810,7 @@ test("dashboard delayed cash logout revocation hides protected content before na
     await signInWithLoadedDashboard(page);
     const delayed = await visitDelayedDashboardViaSidebar(page, traffic);
     hold = delayed.hold;
-    await expect(page.getByText(owner.email, { exact: true }).filter({ visible: true }).first()).toBeVisible();
+    await openAccountMenuAs(page, owner.email);
     const other = await logoutInOtherTab(context);
     try {
       await expect(page).toHaveURL(/\/login(?:\?|$)/);
@@ -828,7 +839,8 @@ test("dashboard organization switch replaces the previous organization with one 
   await expect(page.getByRole("searchbox", { name: "Find a member" })).toBeVisible();
   await expect(page.locator("html")).not.toHaveAttribute("data-gymtrack-session-stale", "true");
 
-  await followDashboardNavigation(page, /^Switch organization/);
+  await page.getByRole("button", { name: "Account menu", exact: true }).click();
+  await page.getByRole("menuitem", { name: /^Switch organization/ }).click();
   await expect(page).toHaveURL(url => url.pathname === "/select-organization");
   const overviewBeforeSwitch = traffic.count(watchedPaths.overview);
   await page.getByRole("link", { name: multi.secondaryOrganizationName! }).click();
@@ -883,7 +895,8 @@ test("dashboard delayed cash multi-organization cashier switch drops held previo
     expect(traffic.count(watchedPaths.overview) - delayed.overviewBefore, "primary delayed dashboard opens one overview").toBe(1);
 
     const documentsBeforeSwitch = dashboardDocuments.length;
-    await followDashboardNavigation(page, /^Switch organization/);
+    await page.getByRole("button", { name: "Account menu", exact: true }).click();
+    await page.getByRole("menuitem", { name: /^Switch organization/ }).click();
     await expect(page).toHaveURL(url => url.pathname === "/select-organization");
     const overviewBeforeSecondary = traffic.count(watchedPaths.overview);
     await page.getByRole("link", { name: secondary.name }).click();
@@ -1064,14 +1077,18 @@ test("Owner dashboard isolates a failed cash widget and the ledger still loads",
   const deadlinePage = { items: [], hasMore: false };
   traffic.responses.set(watchedPaths.overview, {
     status: 200,
-    body: [workspaceLine, JSON.stringify({ upcoming: deadlinePage }), JSON.stringify({ expired: deadlinePage }), JSON.stringify({ summary: null }), ""].join("\n"),
+    body: [workspaceLine, JSON.stringify({ upcoming: deadlinePage }), JSON.stringify({ expired: deadlinePage }), JSON.stringify({ overdue: deadlinePage }), JSON.stringify({ summary: null }), ""].join("\n"),
   });
   try {
     await page.goto("/dashboard");
     await expect(page.getByRole("region", { name: "Cash overview" }).getByRole("status"))
       .toContainText("temporarily unavailable");
     expect(traffic.count(watchedPaths.overview)).toBe(overviewBefore + 1);
-    for (const title of ["Expiring soon", "Expired"]) {
+    const overdue = page.getByRole("region", { name: "Overdue payments", exact: true });
+    await expect(overdue.getByText("No overdue payment.", { exact: true })).toBeVisible();
+    await expect(overdue.getByRole("link", { name: "View all overdue payments", exact: true }))
+      .toHaveAttribute("href", `/dashboard/deadlines?organization=${owner.organizationId}&view=overdue`);
+    for (const title of ["Overdue payments", "Expiring soon", "Expired"]) {
       const sibling = page.getByRole("region", { name: title, exact: true });
       await expect(sibling.getByRole("link", { name: "View all" })).toBeVisible();
       await expect(sibling.getByText(/temporarily unavailable/)).toHaveCount(0);
@@ -1309,7 +1326,7 @@ async function visitDelayedDashboardViaSidebar(
 }
 
 async function expectDashboardDeadlinesVisible(page: import("@playwright/test").Page) {
-  for (const title of ["Expiring soon", "Expired"]) {
+  for (const title of ["Overdue payments", "Expiring soon", "Expired"]) {
     await expect(page.getByRole("region", { name: title, exact: true }).getByRole("link", { name: "View all" })).toBeVisible();
   }
 }
@@ -1358,7 +1375,6 @@ async function dashboardGeometry(page: import("@playwright/test").Page) {
       header: rect("#dashboard-heading"),
       search: rect("#dashboard-member-search"),
       primary: rect('a[href^="/dashboard/members/register?"]'),
-      quickAccess: rect('nav[aria-label="Quick access"]'),
       frontDesk: rect("#front-desk-heading"),
       upcoming: rect(upcomingSelector),
       expired: rect(expiredSelector),
@@ -1373,7 +1389,19 @@ async function dashboardGeometry(page: import("@playwright/test").Page) {
       upcomingBeforeExpired,
       expiredBeforeCash: Boolean(expiredElement.compareDocumentPosition(cashElement) & Node.DOCUMENT_POSITION_FOLLOWING)
         && cashBox.top + 1 >= expiredBox.bottom,
+      searchBeforeLists: (() => {
+        const searchElement = document.querySelector("#dashboard-member-search");
+        return Boolean(searchElement && (searchElement.compareDocumentPosition(upcomingElement) & Node.DOCUMENT_POSITION_FOLLOWING));
+      })(),
+      listsBeforeShortcutsAndAccess: (() => {
+        const shortcuts = document.querySelector('nav[aria-label="Quick access"]');
+        const access = [...document.querySelectorAll("details")].find((node) => node.querySelector("summary")?.textContent?.trim() === "Your access") ?? null;
+        const follows = (first: Element, second: Element | null) =>
+          Boolean(second && (first.compareDocumentPosition(second) & Node.DOCUMENT_POSITION_FOLLOWING));
+        return follows(cashElement, shortcuts) && follows(shortcuts ?? cashElement, access);
+      })(),
       expiredPending: expiredElement.getAttribute("aria-busy") === "true",
+      overduePending: Boolean(document.querySelector('section[aria-label="Overdue payments"][aria-busy="true"]')),
     };
   });
 }
@@ -1382,9 +1410,11 @@ function assertStableDashboardGeometry(
   before: Awaited<ReturnType<typeof dashboardGeometry>>,
   after: Awaited<ReturnType<typeof dashboardGeometry>>,
 ) {
-  for (const key of ["header", "search", "primary", "quickAccess", "frontDesk", "upcoming", "expired"] as const) {
+  for (const key of ["header", "search", "primary", "frontDesk", "upcoming", "expired"] as const) {
     if (key === "expired" && (before.expiredPending || after.expiredPending)) continue;
+    const belowSettledOverdue = (key === "upcoming" || key === "expired") && before.overduePending !== after.overduePending;
     for (const edge of ["left", "top", "right", "bottom", "width", "height"] as const) {
+      if (belowSettledOverdue && (edge === "top" || edge === "bottom")) continue;
       expect(Math.abs(before[key][edge] - after[key][edge]), `${key}.${edge} stays stable while the dashboard settles`).toBeLessThanOrEqual(1);
     }
   }
@@ -1440,16 +1470,23 @@ test("a truncated Caisse response preserves an active collector for the next fil
 test("Caisse clears a pending collector before applying another filter", async ({ page }) => {
   const owner = JOURNEY_FIXTURES.owner;
   await signIn(page, owner);
+  const reset = page.getByRole("link", { name: "Réinitialiser", exact: true });
   await page.goto(`/dashboard/payments?organization=${owner.organizationId}`);
+  await expect(page.locator("#ledger-site")).toBeEnabled();
+  await expect(reset).toHaveCount(0);
+  await page.goto(`/dashboard/payments?organization=${owner.organizationId}&reversal=active`);
   await page.getByRole("button", { name: "Afficher les encaisseurs", exact: true }).click();
   await page.getByRole("option", { name: new RegExp(JOURNEY_FIXTURES.manager.userId) }).click();
   const collector = page.locator('input[name="recordedByAuthUserId"]');
   await expect(collector).toHaveValue(JOURNEY_FIXTURES.manager.userId);
   await expect(page.getByText("Les filtres ont changé. La liste affiche encore les filtres précédents.")).toBeVisible();
-  await page.getByRole("link", { name: "Réinitialiser", exact: true }).click();
+  await reset.click();
   await test.step("clear pending collector", async () => {
     await expect(collector, "pending collector must be cleared").toHaveValue("");
   });
+  await expect(page).toHaveURL(url => !url.searchParams.has("reversal"));
+  await expect(reset).toHaveCount(0);
+  await expect(page.locator("#ledger-site")).toBeFocused();
   await page.locator("#ledger-site").selectOption(JOURNEY_SITES.primary.id);
   await page.getByRole("button", { name: "Appliquer les filtres" }).click();
   await expect(page).toHaveURL(url => url.searchParams.get("siteId") === JOURNEY_SITES.primary.id &&
@@ -1762,6 +1799,7 @@ test("WP04 owner logout hides the other tab before navigation", async ({ page, c
   await signIn(page, owner);
   await page.goto(`/dashboard?organization=${owner.organizationId}`);
   await expect(page.getByRole("heading", { name: "Cash overview" })).toBeVisible();
+  await openAccountMenuAs(page, owner.email);
   const other = await logoutInOtherTab(context);
   await expect(page).toHaveURL(/\/login(?:\?|$)/);
   await expectNoOwnerDashboard(page);
@@ -1779,8 +1817,7 @@ test("WP04 owner switching to staff replaces the other tab", async ({ page, cont
   await signIn(other, JOURNEY_FIXTURES.manager);
   await expect(page.getByText(owner.email, { exact: true })).toHaveCount(0);
   await page.goto(`/dashboard?organization=${owner.organizationId}`);
-  await expect(page.getByText(JOURNEY_FIXTURES.manager.email, { exact: true }).filter({ visible: true }).first()).toBeVisible();
-  await expect(page.getByText(owner.email, { exact: true })).toHaveCount(0);
+  await expectSignedInAs(page, JOURNEY_FIXTURES.manager.email, owner.email);
   await other.close();
 });
 
@@ -1788,14 +1825,13 @@ test("WP04 staff switching to owner replaces the other tab", async ({ page, cont
   const manager = JOURNEY_FIXTURES.manager;
   await signIn(page, manager);
   await page.goto(`/dashboard?organization=${manager.organizationId}`);
-  await expect(page.getByText(manager.email, { exact: true }).filter({ visible: true }).first()).toBeVisible();
+  await openAccountMenuAs(page, manager.email);
   const other = await logoutInOtherTab(context);
   await expect(page).toHaveURL(/\/login(?:\?|$)/);
   await expect(page.getByText(manager.email, { exact: true })).toHaveCount(0);
   await signIn(other, JOURNEY_FIXTURES.owner);
   await page.goto(`/dashboard?organization=${JOURNEY_FIXTURES.owner.organizationId}`);
-  await expect(page.getByText(JOURNEY_FIXTURES.owner.email, { exact: true }).filter({ visible: true }).first()).toBeVisible();
-  await expect(page.getByText(manager.email, { exact: true })).toHaveCount(0);
+  await expectSignedInAs(page, JOURNEY_FIXTURES.owner.email, manager.email);
   await other.close();
 });
 
@@ -1847,8 +1883,7 @@ test("WP04 a delayed previous-identity response cannot restore owner content", a
   await expect(page.getByRole("heading", { name: "Cash overview" })).toBeHidden();
   await expect(page.getByText("Journey Reader", { exact: true })).toBeHidden();
   await page.goto(`/dashboard?organization=${JOURNEY_FIXTURES.manager.organizationId}`);
-  await expect(page.getByText(JOURNEY_FIXTURES.manager.email, { exact: true }).filter({ visible: true }).first()).toBeVisible();
-  await expect(page.getByText(owner.email, { exact: true })).toHaveCount(0);
+  await expectSignedInAs(page, JOURNEY_FIXTURES.manager.email, owner.email);
   await page.unrouteAll({ behavior: "ignoreErrors" });
   await other.close();
 });
@@ -1866,8 +1901,7 @@ test("WP04 back after logout does not restore owner content", async ({ page, con
   await signIn(other, JOURNEY_FIXTURES.manager);
   await page.goForward().catch(() => undefined);
   await page.goto(`/dashboard?organization=${owner.organizationId}`);
-  await expect(page.getByText(JOURNEY_FIXTURES.manager.email, { exact: true }).filter({ visible: true }).first()).toBeVisible();
-  await expect(page.getByText(owner.email, { exact: true })).toHaveCount(0);
+  await expectSignedInAs(page, JOURNEY_FIXTURES.manager.email, owner.email);
   await other.close();
 });
 
@@ -1876,6 +1910,7 @@ test("WP04 a frozen tab drops owner content when it resumes", async ({ page, con
   await signIn(page, owner);
   await page.goto(`/dashboard?organization=${owner.organizationId}`);
   await expect(page.getByRole("heading", { name: "Cash overview" })).toBeVisible();
+  await openAccountMenuAs(page, owner.email);
   const cdp = await context.newCDPSession(page);
   await cdp.send("Page.setWebLifecycleState", { state: "frozen" });
   const other = await logoutInOtherTab(context);
@@ -1889,8 +1924,7 @@ test("WP04 a frozen tab drops owner content when it resumes", async ({ page, con
   await expect(page.getByRole("heading", { name: "Cash overview" })).toBeHidden();
   await expect(page.getByText(owner.email, { exact: true }).filter({ visible: true })).toHaveCount(0);
   await page.goto(`/dashboard?organization=${owner.organizationId}`);
-  await expect(page.getByText(JOURNEY_FIXTURES.manager.email, { exact: true }).filter({ visible: true }).first()).toBeVisible();
-  await expect(page.getByText(owner.email, { exact: true })).toHaveCount(0);
+  await expectSignedInAs(page, JOURNEY_FIXTURES.manager.email, owner.email);
   await other.close();
 });
 
@@ -1925,8 +1959,7 @@ test("WP04 storage fallback works when BroadcastChannel is unavailable", async (
   await expect(tab.getByText(owner.email, { exact: true })).toBeHidden();
   await signIn(other, JOURNEY_FIXTURES.manager);
   await tab.goto(`/dashboard?organization=${owner.organizationId}`);
-  await expect(tab.getByText(JOURNEY_FIXTURES.manager.email, { exact: true }).filter({ visible: true }).first()).toBeVisible();
-  await expect(tab.getByText(owner.email, { exact: true })).toHaveCount(0);
+  await expectSignedInAs(tab, JOURNEY_FIXTURES.manager.email, owner.email);
   await tab.close();
   await other.close();
 });
@@ -1962,15 +1995,15 @@ test("WP04 repeated logout and login never leaves the previous identity visible"
   const manager = JOURNEY_FIXTURES.manager;
   await signIn(page, owner);
   await page.goto(`/dashboard?organization=${owner.organizationId}`);
-  await expect(page.getByText(owner.email, { exact: true }).filter({ visible: true }).first()).toBeVisible();
+  await openAccountMenuAs(page, owner.email);
   for (const next of [manager, owner, manager]) {
     const other = await logoutInOtherTab(context);
     await expect(page).toHaveURL(/\/login(?:\?|$)/);
     await signIn(other, next);
     await page.goto(`/dashboard?organization=${next.organizationId}`);
-      await expect(page.getByText(next.email, { exact: true }).filter({ visible: true }).first()).toBeVisible();
     const previous = next.email === owner.email ? manager.email : owner.email;
-    await expect(page.getByText(previous, { exact: true })).toHaveCount(0);
+    await expectSignedInAs(page, next.email, previous);
+    await openAccountMenuAs(page, next.email);
     await other.close();
   }
 });
@@ -2008,6 +2041,7 @@ test("WP04 an offline tab restored later does not show the previous owner", asyn
   await signIn(page, owner);
   await page.goto(`/dashboard?organization=${owner.organizationId}`);
   await expect(page.getByRole("heading", { name: "Cash overview" })).toBeVisible();
+  await openAccountMenuAs(page, owner.email);
   const cdp = await context.newCDPSession(page);
   await cdp.send("Network.enable");
   await cdp.send("Network.emulateNetworkConditions", {
@@ -2028,8 +2062,7 @@ test("WP04 an offline tab restored later does not show the previous owner", asyn
   });
   await page.evaluate(() => window.dispatchEvent(new Event("online")));
   await expect(page).toHaveURL(url => url.pathname === "/dashboard" && url.searchParams.get("organization") === owner.organizationId);
-  await expect(page.getByText(JOURNEY_FIXTURES.manager.email, { exact: true }).filter({ visible: true }).first()).toBeVisible();
-  await expect(page.getByText(owner.email, { exact: true })).toHaveCount(0);
+  await expectSignedInAs(page, JOURNEY_FIXTURES.manager.email, owner.email);
   await other.close();
 });
 
@@ -2107,7 +2140,7 @@ test("WP04 a long tab return rechecks access and reloads with current page permi
       releaseRequest();
     }
     await response;
-    await expect(page.getByText("You do not have access to this organization or site.", { exact: true })).toBeVisible();
+    await expect(page.getByText("Your role does not include access to Members.", { exact: true })).toBeVisible();
     await expect(page.getByRole("heading", { name: "Members", exact: true })).toHaveCount(0);
     await expect(member).toHaveCount(0);
   } finally {

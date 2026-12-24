@@ -1,5 +1,6 @@
 import { createHash, randomUUID } from "node:crypto";
 import { captureProofScreenshot } from "../proof-screenshot.ts";
+import type { Locator, Page } from "@playwright/test";
 import { expect, noCustomActionsTest as test, test as defaultActionsTest } from "./journey-fixtures.ts";
 import { signIn, signOut } from "./browser-steps.ts";
 import { FIXTURE_PASSWORD } from "./local-auth-server.ts";
@@ -16,6 +17,28 @@ function renewalEnd(start: string) {
   date.setUTCMonth(date.getUTCMonth() + 2, 0);
   date.setUTCDate(Math.min(day, date.getUTCDate()) - 1);
   return date.toISOString().slice(0, 10);
+}
+
+async function expectPhoneCard(page: Page, row: Locator, controls: string[]) {
+  const original = page.viewportSize();
+  for (const width of [390, 320]) {
+    await page.setViewportSize({ width, height: 844 });
+    await expect(page.getByRole("columnheader")).toHaveCount(0);
+    await expect(row.locator("a, button")).toHaveText(controls);
+    await expect.poll(() => page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth))
+      .toBeLessThanOrEqual(1);
+    const card = (await row.boundingBox())!;
+    expect(card.x).toBeGreaterThanOrEqual(0);
+    expect(card.x + card.width).toBeLessThanOrEqual(width);
+    for (const control of await row.locator("a, button").all()) {
+      const name = await control.innerText();
+      const box = (await control.boundingBox())!;
+      expect(box.x, `${name} starts inside the ${width}px card`).toBeGreaterThanOrEqual(card.x);
+      expect(box.x + box.width, `${name} ends inside the ${width}px card`).toBeLessThanOrEqual(card.x + card.width);
+      if (!name.includes("Member")) expect(box.height, `${name} is easy to touch`).toBeGreaterThanOrEqual(43.5);
+    }
+  }
+  if (original) await page.setViewportSize(original);
 }
 
 const activePlanPath = "/membership-plans?limit=100&offset=0&isActive=true";
@@ -472,6 +495,7 @@ test("Owner confirms cash with a personal code, corrects a receipt and renews on
     const startInput = dialog.getByLabel("Date de début");
     const start = await startInput.inputValue();
     expect(start).toBe(siteToday());
+    await expect(dialog.getByLabel("Formule").locator("option:checked")).toHaveText("Mensuel · 300,00 MAD");
     await dialog.getByLabel("Code de caisse", { exact: true }).fill(pin);
     await dialog.getByRole("button", { name: "Confirmer le renouvellement" }).click();
     await expect(dialog.getByText(/Abonnement renouvelé du/)).toBeVisible();
@@ -535,7 +559,7 @@ test("ledger credits the original collector after the owner corrects the assista
     INSERT INTO app.staff_memberships(id,organization_id,auth_user_id,role) VALUES ('${managerMembership}','${org}','${manager.userId}','manager');
     INSERT INTO app.sites(id,organization_id,name,timezone) VALUES ('${site}','${org}','Collector site','Africa/Casablanca');
     INSERT INTO app.site_assignments(organization_id,staff_membership_id,site_id) VALUES ('${org}','${managerMembership}','${site}');
-    INSERT INTO app.customers(id,organization_id,site_id,first_name,last_name) VALUES ('${member}','${org}','${site}','Assistantpay','Member');
+    INSERT INTO app.customers(id,organization_id,site_id,first_name,last_name,phone) VALUES ('${member}','${org}','${site}','Assistantpay','Member','+212600000644');
     INSERT INTO app.membership_plans(id,organization_id,name,duration_months,price) VALUES ('${plan}','${org}','Mensuel',1,100);
     INSERT INTO app.membership_plans(id,organization_id,name,duration_months,price) VALUES ('${ownerPlan}','${org}','Annuel',12,300);
     INSERT INTO app.memberships(id,organization_id,site_id,customer_id,membership_plan_id,start_date,end_date)
@@ -547,8 +571,15 @@ test("ledger credits the original collector after the owner corrects the assista
   await page.goto("/dashboard/deadlines?organization=" + org + "&view=overdue");
   const dueRow = page.getByRole("row").filter({ hasText: "Assistantpay" });
   await expect(dueRow).toBeVisible();
-  await dueRow.getByRole("button", { name: "Encaisser", exact: true }).click();
+  await expectPhoneCard(page, dueRow, ["Assistantpay Member", "Encaisser", "Renouveler", "Rappel WhatsApp", "Copier le message"]);
+  const collect = dueRow.getByRole("button", { name: "Encaisser", exact: true });
   const collectDialog = page.getByRole("dialog");
+  await collect.click();
+  await expect(collectDialog).toBeVisible();
+  await page.keyboard.press("Escape");
+  await expect(collectDialog).toHaveCount(0);
+  await expect(collect, "closing returns to the same member").toBeFocused();
+  await collect.click();
   await collectDialog.getByRole("button", { name: "Confirmer les 100,00 MAD" }).click();
   await expect(collectDialog.getByText("Paiement enregistré.")).toBeVisible();
   await collectDialog.getByRole("button", { name: "Fermer" }).click();
@@ -572,6 +603,7 @@ test("ledger credits the original collector after the owner corrects the assista
   await expect(assistantRow).not.toContainText("Auteur inconnu");
   await expect(ownerRow).toContainText("Owner");
   await expect(ownerRow).not.toContainText("Auteur inconnu");
+  await expectPhoneCard(page, ownerRow, ["Corriger", "Voir l’abonnement"]);
 
   await assistantRow.getByRole("button", { name: "Corriger", exact: true }).click();
   const correctionDialog = page.getByRole("dialog");
@@ -585,6 +617,7 @@ test("ledger credits the original collector after the owner corrects the assista
   await expect(page.getByRole("row").filter({ hasText: "100,00 MAD" })).toContainText("Assistant");
   await expect(page.getByRole("row").filter({ hasText: "100,00 MAD" })).toContainText("Inversé");
   await expect(page.getByRole("row").filter({ hasText: "100,00 MAD" })).toContainText("Erreur signalée en test");
+  await expectPhoneCard(page, assistantRow, []);
   await expect(page.getByRole("row").filter({ hasText: "300,00 MAD" })).toContainText("Owner");
 
   expect(harness.queryRows(`SELECT p.recorded_by_auth_user_id AS recorder, r.reversed_by_auth_user_id AS corrector, p.amount_minor::text AS amount
@@ -833,9 +866,10 @@ defaultActionsTest("cashier preset provisions two staff with one restricted role
   const roles = () => harness.queryRows(`SELECT id FROM app.staff_roles WHERE organization_id='${organization}'`);
   await signIn(page, owner);
   await page.goto(`/dashboard/staff?organization=${organization}`);
-  const name = page.getByLabel("Name", { exact: true });
-  await expect(name).toBeVisible();
-  await name.focus();
+  await expect(page.getByText("No staff yet", { exact: true })).toBeVisible();
+  const addStaff = page.getByRole("button", { name: "Add staff", exact: true });
+  await expect(addStaff, "the header and the empty team both offer Add staff").toHaveCount(2);
+  await addStaff.last().click();
   await page.getByLabel("Custom role").selectOption("cashier");
   await expect(page.getByText(/Permet de créer la période/)).toBeVisible();
   await expect(page.getByRole("button", { name: "Create staff account" })).toBeDisabled();
@@ -855,6 +889,7 @@ defaultActionsTest("cashier preset provisions two staff with one restricted role
   const results = await Promise.all([create(email), create(`second-${randomUUID()}@example.test`)]);
   for (const response of results) expect(await response.json()).toMatchObject({status:"provisioned"});
   expect(roles()).toHaveLength(1);
+  await addStaff.last().click();
   await page.getByLabel("Name", {exact:true}).fill("Third cashier");
   await page.getByLabel("Email", {exact:true}).fill(`third-${randomUUID()}@example.test`);
   await page.getByLabel("Custom role").selectOption("cashier");
@@ -865,6 +900,8 @@ defaultActionsTest("cashier preset provisions two staff with one restricted role
   await expect(cashierDialog).toContainText("Third cashier");
   await cashierDialog.getByRole("button", { name: "Close", exact: true }).click();
   await expect(cashierDialog).toHaveCount(0);
+  await expect(page.getByRole("list", { name: "Staff members" }).getByRole("link", { name: /Third cashier/ })).toBeVisible();
+  await expect(addStaff, "focus returns to the remaining button").toBeFocused();
   expect(roles()).toHaveLength(1);
   const [row] = harness.queryRows(`SELECT auth_user_id FROM private.staff_provisioning_operations WHERE organization_id='${organization}' AND contact_email='${email}'`);
   const identity = {email, userId:String(row?.auth_user_id)};
@@ -912,9 +949,7 @@ test("cashier preset explains unavailable permissions and missing sites before c
   `);
   await signIn(page, owner);
   await page.goto(`/dashboard/staff?organization=${organization}`);
-  const name = page.getByLabel("Name", { exact: true });
-  await expect(name).toBeVisible();
-  await name.focus();
+  await page.getByRole("button", { name: "Add staff", exact: true }).first().click();
   await page.getByLabel("Custom role").selectOption("cashier");
   await expect(page.getByText("There are no active sites.")).toBeVisible();
   await expect(page.getByRole("listitem").filter({hasText:"Generate billing periods"})).toContainText("(unavailable)");
@@ -931,7 +966,7 @@ test("Register & collect cash asks before leaving unsaved entries, handles refre
   const planId = randomUUID();
   acceptance.harness.adminSql(`
     INSERT INTO app.membership_plans(id, organization_id, name, duration_months, price)
-    VALUES ('${planId}', '${orgId}', 'Unsaved 628 Plan ${stamp}', 1, 250)
+    VALUES ('${planId}', '${orgId}', 'Unsaved 628 Plan ${stamp}', 1, 1250)
   `);
   const clickMenuLink = async (name: string) => {
     const toggle = page.getByRole("button", { name: "Open navigation" });
@@ -995,9 +1030,12 @@ test("Register & collect cash asks before leaving unsaved entries, handles refre
   await page.getByLabel("First name").fill("Nadia");
   await page.getByLabel("Last name").fill(`Unsaved628-${stamp}`);
   await page.getByLabel("Plan").selectOption(planId);
+  await expect(page.getByLabel("Plan").locator("option:checked")).toHaveText(`Unsaved 628 Plan ${stamp} · 1 250,00 MAD`);
+  await expect(page.getByTestId("register-preview")).toContainText("Amount: 1 250,00 MAD");
   await page.getByRole("button", { name: /Confirm/ }).click();
   const receiptDialog = page.getByRole("dialog", { name: "Member registered" });
   await expect(receiptDialog).toBeVisible({ timeout: 20_000 });
+  await expect(receiptDialog).toContainText("1,250.00 MAD");
   await receiptDialog.getByRole("button", { name: "Register another member" }).click();
   await expect(receiptDialog).toHaveCount(0);
   await expect(page.getByLabel("First name")).toHaveValue("");
@@ -1025,13 +1063,6 @@ test("Register & collect cash never blocks logout, session changes or browser Ba
     INSERT INTO app.membership_plans(id, organization_id, name, duration_months, price)
     VALUES ('${planId}', '${orgId}', 'Unsaved 628 Logout Plan ${stamp}', 1, 250)
   `);
-  const openMenuIfMobile = async () => {
-    const toggle = page.getByRole("button", { name: "Open navigation" });
-    if (await toggle.isVisible()) {
-      await toggle.click();
-      await expect(page.getByRole("dialog", { name: "Navigation" })).toBeVisible();
-    }
-  };
 
   await signIn(page, owner);
   await page.goto(membersPath);
@@ -1051,10 +1082,7 @@ test("Register & collect cash never blocks logout, session changes or browser Ba
     }
   };
   page.on("dialog", onUnexpected);
-  await openMenuIfMobile();
-  const drawer = page.getByRole("dialog", { name: "Navigation" });
-  const nav = (await drawer.isVisible()) ? drawer : page.getByRole("complementary", { name: "Workspace sidebar" });
-  await nav.getByRole("button", { name: "Log out" }).click();
+  await signOut(page);
   await expect(page).toHaveURL(new URL("/", page.url()).href);
   await expect(page.getByRole("heading", { level: 1 })).toContainText("Votre salle");
   await expect(page.getByRole("link", { name: "Demander une démo" }).first()).toBeVisible();

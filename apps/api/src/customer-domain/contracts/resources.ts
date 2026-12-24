@@ -3,6 +3,7 @@ import type {
   membershipPlans,
   memberships,
 } from '../../database/schema/index.js';
+import { formatMemberNumber } from './member-number.js';
 
 type PublicTimestamps = { createdAt: string; updatedAt: string };
 /**
@@ -21,7 +22,7 @@ export type Member = Pick<
   | 'email'
   | 'status'
 > &
-  PublicTimestamps;
+  PublicTimestamps & { memberNumber: string };
 export type MembershipPlan = Omit<
   typeof membershipPlans.$inferSelect,
   keyof PublicTimestamps | 'calendarRuleId'
@@ -77,6 +78,7 @@ export function toMember(row: typeof customers.$inferSelect): Member {
     id: row.id,
     organizationId: row.organizationId,
     siteId: row.siteId,
+    memberNumber: formatMemberNumber(row.memberNumber),
     firstName: row.firstName,
     lastName: row.lastName,
     phone: row.phone,

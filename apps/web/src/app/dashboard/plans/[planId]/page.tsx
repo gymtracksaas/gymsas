@@ -4,11 +4,12 @@ import type { ReactNode } from "react";
 import { ActionLink } from "@/components/actions";
 import { Card } from "@/components/ui/card";
 import { createCustomerApiRequester } from "@/lib/api/customer-api";
-import { planReadDeniedMessage, validateMembershipPlan, validPlanUuid } from "../contracts";
+import { formatPrice } from "@/lib/format";
+import { canReadPlans, planReadDeniedMessage, validateMembershipPlan, validPlanUuid } from "../contracts";
 import { PlanFailure } from "../_components/plan-state";
 import { selectedOrganization } from "@/app/dashboard/_lib/selected-organization";
-import { planWorkspace } from "../plan-access";
 import { WorkspaceShell } from "../../_components/workspace-shell";
+import { WorkspaceRefusal, resolveRefusedWorkspace } from "../../_components/workspace-refusal";
 
 export const dynamic = "force-dynamic";
 
@@ -28,15 +29,15 @@ export default async function PlanDetailPage({ params, searchParams }: {
   const result = await request({
     path: `/membership-plans/${planId}`,
     organizationId: query.organization,
+    authorizeOrganization: canReadPlans,
     validateResponse: validateMembershipPlan,
   });
   if (!result.ok) {
     if (result.failure === "forbidden") {
-      // The API is authoritative. Fresh context names the real reason for the
-      // denial, so the page never claims an outage for a permission decision.
-      const workspace = await planWorkspace(query.organization, request);
-      const organization = "organization" in workspace ? workspace.organization : undefined;
-      return <PlanFailure failure="forbidden" message={planReadDeniedMessage(organization)} />;
+      const refused = await resolveRefusedWorkspace(query.organization, request, result);
+      if (refused) {
+        return <WorkspaceRefusal organization={refused.organization} workspace={refused.workspace} page="plans" title="Plans are unavailable" message={planReadDeniedMessage(refused.organization)} />;
+      }
     }
     return <PlanFailure failure={result.failure} />;
   }
@@ -62,7 +63,7 @@ export default async function PlanDetailPage({ params, searchParams }: {
     <Card className="max-w-3xl gap-5 rounded-2xl p-5 sm:p-7">
       <dl className="grid gap-4 sm:grid-cols-2">
         <Detail label="Status">{plan.isActive ? "Active" : "Inactive"}</Detail>
-        <Detail label="Price">{plan.price} {plan.currency}</Detail>
+        <Detail label="Price">{formatPrice(plan.price, plan.currency)}</Detail>
         <Detail label="Duration">{plan.durationMonths} {plan.durationMonths === 1 ? "month" : "months"}</Detail>
         <Detail label="Description">{plan.description || "No description"}</Detail>
       </dl>

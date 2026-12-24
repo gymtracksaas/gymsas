@@ -48,9 +48,8 @@ export function DeactivateStaffSection({
       <Card className="max-w-3xl gap-4 rounded-2xl p-5 sm:p-7">
         <h2 className="text-lg font-semibold" id="deactivate-staff-title">Deactivate staff access</h2>
         <p className="text-sm leading-relaxed text-muted-foreground">
-          The staff member loses access to this gym immediately, including
-          with an access token that is still valid. Their sign-in and any
-          other gym membership are unchanged, and their history is retained.
+          This person loses access to this gym immediately. Their account, their
+          access to other gyms and their history are kept.
         </p>
         <div>
           <form action={formAction} aria-busy={pending} className="space-y-4">
@@ -62,11 +61,9 @@ export function DeactivateStaffSection({
                   className="rounded-lg border border-danger-border bg-danger/50 px-4 py-3 text-sm text-danger-foreground"
                   role="alert"
                 >
-                  Deactivating revokes this account&apos;s access to this gym
-                  immediately, including with an access token that is still valid. The
-                  sign-in and any other gym membership are unchanged. Historical
-                  members, payments, reversals and audit records are kept. Reactivation
-                  is not available in this release.
+                  This person will lose access to this gym immediately. Their account,
+                  their access to other gyms and their history, including members and
+                  payments, are kept. You cannot reactivate this person later.
                 </p>
                 <input name="confirm" type="hidden" value="confirmed" />
                 <div className="flex flex-col gap-3 sm:flex-row">

@@ -207,7 +207,8 @@ def validate_customer():
     paths = sorted(doc["paths"])
     expected = sorted([
         "/staff", "/members", "/members/{memberId}", "/members/register-and-collect",
-        "/announcements", "/announcements/count", "/announcements/history", "/announcements/{id}/withdraw",
+        "/announcements", "/announcements/count", "/announcements/history", "/announcements/recipients",
+        "/announcements/{id}/withdraw",
         "/membership-plans", "/membership-plans/{planId}",
         "/memberships", "/memberships/{membershipId}",
         "/dashboard-overview", "/membership-deadlines", "/membership-deadlines/export",
@@ -245,7 +246,7 @@ def validate_customer():
                 check("409" in responses, f"{label}: missing 409")
                 check(op["requestBody"]["required"] is True,
                       f"{label}: requestBody not required")
-    check(ops == 22, f"expected 22 operations, found {ops}")
+    check(ops == 23, f"expected 23 operations, found {ops}")
 
     # --- query allowlists --------------------------------------------------------
     def params(path, method, location="query"):
@@ -259,6 +260,7 @@ def validate_customer():
         check("X-Gymtrack-Workspace" in params(projected, "get", "header"),
               f"{projected} list must accept the workspace projection header")
 
+    check(params("/announcements/recipients", "get") == ["ids", "kind"], "recipient count query keys")
     check(params("/members", "get") == ["afterId", "limit", "offset", "q", "siteId", "status"],
           f"member list query keys: {params('/members', 'get')}")
     check(params("/membership-plans", "get") == ["isActive", "limit", "offset", "q"],
@@ -273,14 +275,14 @@ def validate_customer():
     overview = resolve(media["application/x-ndjson"]["x-ndjson-line-schema"])
     check(overview["minProperties"] == overview["maxProperties"] == 1,
           "each overview line carries exactly one section")
-    check(set(overview["properties"]) == {"workspace", "route", "upcoming", "expired", "summary"},
+    check(set(overview["properties"]) == {"workspace", "route", "upcoming", "expired", "overdue", "summary"},
           "overview section names")
     check(overview["properties"]["route"]["enum"] == ["start", "admin", "choose", "no-access"],
           "overview entry routes are allowlisted")
     check(overview["properties"]["workspace"] == {"$ref": "#/components/schemas/SelectedWorkspace"},
           "overview workspace frame is the selected-workspace projection")
     check(not overview.get("required") and all(
-        {"type": "null"} in overview["properties"][name]["oneOf"] for name in ("upcoming", "expired", "summary")
+        {"type": "null"} in overview["properties"][name]["oneOf"] for name in ("upcoming", "expired", "overdue", "summary")
     ), "overview sections support omission and null")
     check(params("/membership-deadlines", "get") == ["limit", "offset", "siteId", "view"],
           "deadline list query keys")

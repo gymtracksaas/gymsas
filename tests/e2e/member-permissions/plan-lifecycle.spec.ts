@@ -51,7 +51,7 @@ test('Owner plan edits persist and deactivation preserves history while removing
       await expect(page, 'saving returns to this plan in the same organization').toHaveURL(planUrl);
       await page.reload();
       await expect(page.getByRole('heading', { name: updatedName, exact: true }), 'the updated name survives refresh').toBeVisible();
-      await expect(page.getByText('350.50 MAD', { exact: true }), 'the exact edited price is rendered').toBeVisible();
+      await expect(page.getByText('350,50 MAD', { exact: true }), 'the exact edited price is rendered').toBeVisible();
       await expect(page.getByText('3 months', { exact: true }), 'the edited duration is rendered').toBeVisible();
       await expect(page.getByText(description, { exact: true }), 'the edited description is rendered').toBeVisible();
       expect(acceptance.harness.queryRows(`SELECT name, description, duration_months, price::text, currency, is_active FROM app.membership_plans WHERE id = '${planId}'`),
@@ -117,7 +117,7 @@ test('Owner plan edits persist and deactivation preserves history while removing
       await expect(siteFilter).toHaveValue(site.id);
       const plans = page.getByLabel('Plan', { exact: true });
       await expect(plans, 'the creation form loads usable plan choices').toBeVisible();
-      await expect(plans.locator(`option[value="${fallbackPlanId}"]`), 'an active comparison plan remains selectable').toHaveText(`${fallbackName} · 200.00 MAD`);
+      await expect(plans.locator(`option[value="${fallbackPlanId}"]`), 'an active comparison plan remains selectable').toHaveText(`${fallbackName} · 200,00 MAD`);
       await expect(plans.locator(`option[value="${planId}"]`), 'the inactive plan cannot be selected for a new membership').toHaveCount(0);
     });
   } finally {
@@ -147,7 +147,7 @@ test('Owner plan price keeps a typed or pasted decimal comma as the exact saved 
     await expect(page).toHaveURL(({ pathname, searchParams }) =>
       pathname === '/dashboard/plans' && searchParams.get('organization') === owner.organizationId);
     await expect(page.getByRole('status').filter({ hasText: 'Plan created:' })).toHaveText(`Plan created: ${planName}`);
-    await expect(page.locator('li', { hasText: planName }).first()).toContainText('300.00 MAD');
+    await expect(page.locator('li', { hasText: planName }).first()).toContainText('300,00 MAD');
     const [created] = acceptance.harness.queryRows(
       `SELECT id::text, price::text FROM app.membership_plans WHERE organization_id = '${owner.organizationId}' AND name = '${planName}'`);
     if (!created) throw new Error('the created plan was not found');
@@ -167,7 +167,7 @@ test('Owner plan price keeps a typed or pasted decimal comma as the exact saved 
     await page.getByRole('button', { name: 'Save plan', exact: true }).click();
     await expect(page).toHaveURL(`${LOCAL_WEB_URL}/dashboard/plans/${planId}?organization=${owner.organizationId}`);
     await page.reload();
-    await expect(page.getByText('299.90 MAD', { exact: true }), 'the exact amount survives a reload').toBeVisible();
+    await expect(page.getByText('299,90 MAD', { exact: true }), 'the exact amount survives a reload').toBeVisible();
     expect(acceptance.harness.queryRows(`SELECT price::text FROM app.membership_plans WHERE id = '${planId}'`),
       'the pasted comma amount is stored as 299.90').toEqual([{ price: '299.90' }]);
 
@@ -175,7 +175,7 @@ test('Owner plan price keeps a typed or pasted decimal comma as the exact saved 
     await page.getByRole('combobox', { name: 'Site', exact: true }).selectOption(site.id);
     await page.getByLabel('Find plan', { exact: true }).fill(stamp);
     await expect(page.getByLabel('Plan', { exact: true }).locator(`option[value="${planId}"]`),
-      'the signup flow offers the exact saved amount').toHaveText(`${planName} · 299.90 MAD`);
+      'the signup flow offers the exact saved amount').toHaveText(`${planName} · 299,90 MAD`);
   } finally {
     acceptance.harness.adminSql(`DELETE FROM app.membership_plans WHERE organization_id = '${owner.organizationId}' AND name = '${planName}'`);
   }

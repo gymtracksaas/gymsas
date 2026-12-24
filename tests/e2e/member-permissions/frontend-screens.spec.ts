@@ -22,6 +22,21 @@ function dashboard(path: string): string {
   return `${LOCAL_WEB_URL}${path}${path.includes("?") ? "&" : "?"}${organizationQuery}`;
 }
 
+function amountLines(page: Page, amount: string): Promise<number> {
+  return page.getByRole("main").evaluate((main, text) => {
+    const walker = document.createTreeWalker(main, NodeFilter.SHOW_TEXT);
+    for (let node = walker.nextNode(); node; node = walker.nextNode()) {
+      const start = (node.nodeValue ?? "").indexOf(text);
+      if (start < 0) continue;
+      const range = document.createRange();
+      range.setStart(node, start);
+      range.setEnd(node, start + text.length);
+      return new Set(Array.from(range.getClientRects(), (rect) => Math.round(rect.top))).size;
+    }
+    return 0;
+  }, amount);
+}
+
 function discardQuestion(page: Page) {
   const question = page.getByRole("alertdialog", { name: "Discard your changes?", exact: true });
   return {
@@ -95,7 +110,7 @@ test("every staff page renders for an Owner with its own heading and control", a
       {
         path: "/dashboard",
         heading: JOURNEY_ORGANIZATIONS.primary.name,
-        probe: (p) => p.getByRole("navigation", { name: "Quick access" }),
+        probe: (p) => p.getByRole("searchbox", { name: "Find a member", exact: true }),
       },
       {
         path: "/dashboard/members",
@@ -160,7 +175,7 @@ test("every staff page renders for an Owner with its own heading and control", a
       {
         path: "/dashboard/staff",
         heading: "Staff",
-        probe: (p) => p.getByRole("heading", { name: "Create staff account", exact: true }),
+        probe: (p) => p.getByRole("button", { name: "Add staff", exact: true }),
       },
       {
         path: `/dashboard/staff/${staff.staffMembershipId}`,
@@ -175,7 +190,7 @@ test("every staff page renders for an Owner with its own heading and control", a
       {
         path: `/dashboard/roles/${staff.customRoleId}`,
         heading: "Journey Front Desk",
-        probe: (p) => p.getByRole("heading", { name: "Stored permissions", exact: true }),
+        probe: (p) => p.getByRole("heading", { name: "Permissions", exact: true }),
       },
       {
         path: "/dashboard/roles/new",
@@ -418,11 +433,12 @@ test("navigation and button-style links stay un-underlined in both themes", asyn
 
   const active = page.getByRole("navigation", { name: "Workspace", exact: true }).getByRole("link", { name: "Dashboard", exact: true });
   await expect(active).toHaveCSS("text-decoration-line", "none");
-  const account = page.getByRole("navigation", { name: "Account", exact: true });
-  const switchOrganization = account.getByRole("link", { name: /Switch organization/ });
+  await page.getByRole("button", { name: "Account menu", exact: true }).click();
+  const switchOrganization = page.getByRole("menuitem", { name: /Switch organization/ });
   if (await switchOrganization.count()) {
     await expect(switchOrganization).toHaveCSS("text-decoration-line", "none");
   }
+  await page.keyboard.press("Escape");
 
   await page.goto(dashboard("/dashboard/memberships"));
   const addMembership = page.getByRole("link", { name: "Add membership", exact: true });
@@ -478,13 +494,13 @@ test("staff routes do not overflow the document at mobile and desktop widths", a
     INSERT INTO app.customers (id, organization_id, site_id, first_name, last_name, status)
     VALUES ('${memberId}', '${organizationId}', '${siteId}', 'Overflow${stamp}', 'Member', 'active');
     INSERT INTO app.membership_plans (id, organization_id, name, duration_months, price, currency, is_active)
-    VALUES ('${planId}', '${organizationId}', 'Overflow ${stamp}', 1, 300, 'MAD', true);
+    VALUES ('${planId}', '${organizationId}', 'Overflow ${stamp}', 1, 12000, 'MAD', true);
     INSERT INTO app.memberships (id, organization_id, site_id, customer_id, membership_plan_id, start_date, end_date, status)
     VALUES ('${membershipId}', '${organizationId}', '${siteId}', '${memberId}', '${planId}', '2020-01-01', '2020-01-31', 'active');
     INSERT INTO app.membership_periods (id, organization_id, site_id, customer_id, membership_id, starts_on, ends_on_exclusive, due_date, price_minor)
-    VALUES ('${periodId}', '${organizationId}', '${siteId}', '${memberId}', '${membershipId}', '2020-01-01', '2020-02-01', '2020-01-01', 30000);
+    VALUES ('${periodId}', '${organizationId}', '${siteId}', '${memberId}', '${membershipId}', '2020-01-01', '2020-02-01', '2020-01-01', 1200000);
     INSERT INTO app.payments (id, organization_id, membership_period_id, amount_minor, currency, method, received_at, recorded_by_auth_user_id, collected_site_id)
-    VALUES ('${paymentId}', '${organizationId}', '${periodId}', 30000, 'MAD', 'cash', now(), '${owner.userId}', '${siteId}');
+    VALUES ('${paymentId}', '${organizationId}', '${periodId}', 1200000, 'MAD', 'cash', now(), '${owner.userId}', '${siteId}');
   `);
 
   await signIn(page, owner);
@@ -534,6 +550,15 @@ test("staff routes do not overflow the document at mobile and desktop widths", a
         .toBe(true);
       await dialog.getByRole("button", { name: "Annuler", exact: true }).click();
       await expect(dialog).toHaveCount(0);
+    });
+  }
+  await page.setViewportSize({ width: 320, height: 844 });
+  for (const path of ["/dashboard/plans", "/dashboard/payments"]) {
+    await test.step(`${path} keeps an amount on one line at 320px`, async () => {
+      await page.goto(`${LOCAL_WEB_URL}${path}?organization=${organizationId}`);
+      await expect
+        .poll(() => amountLines(page, "12\u00a0000,00\u00a0MAD"), { message: `${path} must not split the amount` })
+        .toBe(1);
     });
   }
 });
@@ -776,16 +801,20 @@ test("dialog forms and their full pages ask before discarding typed values", asy
       await expect(keep).toBeFocused();
     });
 
-    await test.step("Cancel in Create staff account", async () => {
+    await test.step("Cancel in Add staff", async () => {
       await page.goto(dashboard("/dashboard/staff"));
-      const form = page.locator("form").filter({ has: page.getByRole("button", { name: "Create staff account", exact: true }) });
+      const addStaff = page.getByRole("button", { name: "Add staff", exact: true });
+      const form = page.getByRole("dialog", { name: "Add staff", exact: true });
       const name = form.getByLabel("Name", { exact: true });
       const email = form.getByLabel("Email", { exact: true });
       const access = form.getByRole("checkbox", { name: site.name, exact: true });
       const cancel = form.getByRole("button", { name: "Cancel", exact: true });
 
+      await addStaff.click();
       await cancel.click();
       await expect(question, "an untouched form is not questioned").toHaveCount(0);
+      await expect(form).toHaveCount(0);
+      await addStaff.click();
       await name.fill("Typed staff");
       await email.fill(`typed-${stamp}@example.test`);
       await access.check();
@@ -796,10 +825,12 @@ test("dialog forms and their full pages ask before discarding typed values", asy
       await expect(access).toBeChecked();
       await cancel.click();
       await discard.click();
+      await expect(form).toHaveCount(0);
+      await expect(addStaff, "focus returns to Add staff").toBeFocused();
+      await addStaff.click();
       await expect(name).toHaveValue("");
       await expect(email).toHaveValue("");
       await expect(access).not.toBeChecked();
-      await expect(form.locator(":focus"), "focus returns to the form").toHaveCount(1);
     });
 
     expect(acceptance.harness.queryRows(records), "discarding saved nothing").toEqual(stored);

@@ -186,19 +186,10 @@ test("the catalogue carries what each operation needs and what it may not do", (
   // The prerequisites are information: they are shown, they never select a
   // grant, and they never make a definition invalid.
   const byKey = new Map(validated.items.map((item) => [item.key, item]));
-  assert.equal(permissionRequirementLabel(byKey.get("members.read")), null);
-  assert.equal(
-    permissionRequirementLabel(byKey.get("members.create")),
-    "Also needs: members.read",
-  );
-  assert.equal(
-    permissionRequirementLabel(byKey.get("memberships.create")),
-    "Also needs: memberships.read, members.read, plans.read",
-  );
-  assert.equal(
-    permissionRequirementLabel(byKey.get("memberships.update")),
-    "Also needs: memberships.read",
-  );
+  assert.deepEqual(byKey.get("members.read").requires, []);
+  assert.deepEqual(byKey.get("members.create").requires, ["members.read"]);
+  assert.deepEqual(byKey.get("memberships.create").requires, ["memberships.read", "members.read", "plans.read"]);
+  assert.deepEqual(byKey.get("memberships.update").requires, ["memberships.read"]);
   // The browser keeps no registry of its own: the requirement arrives with the
   // catalogue, and the limit arrives with it too.
   assert.equal(
@@ -241,7 +232,7 @@ test("unimplemented, implemented-but-disabled and active permissions are three d
     permissionAvailabilityLabel,
   );
   assert.equal(new Set(labels).size, labels.length);
-  assert.match(permissionAvailabilityLabel("not-activated"), /does not enable access/i);
+  assert.match(permissionAvailabilityLabel("not-activated"), /gives no access/i);
 });
 
 test("the catalogue is grouped for rendering without losing the server order", () => {

@@ -1,7 +1,7 @@
 "use server";
 
 import { MOROCCO_TIME_ZONE } from "@/lib/format";
-import { dateFormat } from "./contracts";
+import { dateFormat, type Audience } from "./contracts";
 import { cookies } from "next/headers";
 import { SESSION_REVISION_COOKIE } from "@/lib/auth/session-revision";
 import { createCustomerApiRequester } from "@/lib/api/customer-api";
@@ -21,20 +21,22 @@ export async function previewExpiration(value: string) {
   return { iso: instant.toISOString(), label: dateFormat.format(instant) };
 }
 
-type Command = { kind: "publish"; priority: "normal" | "important"; title: string; body: string; siteIds: string[] | null; expiresAt: string | null; key: string } | { kind: "withdraw"; id: string };
+type SubmitOutcome = "done" | "refused" | "unconfirmed";
 
-export async function submitAnnouncement(organizationId: string, revision: string | null, command: Command) {
-  if (((await cookies()).get(SESSION_REVISION_COOKIE)?.value ?? null) !== revision) return false;
-  if (!command || (command.kind !== "publish" && command.kind !== "withdraw")) return false;
-  if (command.kind === "withdraw" && (typeof command.id !== "string" || !/^[0-9a-f-]{36}$/i.test(command.id))) return false;
-  if (command.kind === "publish" && (command.siteIds === undefined || command.expiresAt === undefined)) return false;
+type Command = { kind: "publish"; priority: "normal" | "important"; title: string; body: string; audience: Audience; expiresAt: string | null; key: string } | { kind: "withdraw"; id: string };
+
+export async function submitAnnouncement(organizationId: string, revision: string | null, command: Command): Promise<SubmitOutcome> {
+  if (((await cookies()).get(SESSION_REVISION_COOKIE)?.value ?? null) !== revision) return "unconfirmed";
+  if (!command || (command.kind !== "publish" && command.kind !== "withdraw")) return "unconfirmed";
+  if (command.kind === "withdraw" && (typeof command.id !== "string" || !/^[0-9a-f-]{36}$/i.test(command.id))) return "unconfirmed";
+  if (command.kind === "publish" && (!command.audience || command.expiresAt === undefined)) return "unconfirmed";
   const request = createCustomerApiRequester();
   const result = await request.mutate({
     method: "POST",
     organizationId,
     ...(command.kind === "publish" ? {
       path: "/announcements", idempotencyKey: command.key, body: {
-        priority: command.priority, title: command.title, body: command.body, siteIds: command.siteIds, expiresAt: command.expiresAt,
+        priority: command.priority, title: command.title, body: command.body, audience: command.audience, expiresAt: command.expiresAt,
       },
     } : {
       path: `/announcements/${command.id}/withdraw`, body: { confirm: true },
@@ -45,5 +47,6 @@ export async function submitAnnouncement(organizationId: string, revision: strin
       return value.id;
     },
   });
-  return result.ok;
+  if (result.ok) return "done";
+  return result.failure === "validation" ? "refused" : "unconfirmed";
 }

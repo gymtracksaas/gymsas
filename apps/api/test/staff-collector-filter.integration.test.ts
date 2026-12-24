@@ -276,6 +276,45 @@ describe('staff directory authUserId filter', () => {
     }
   });
 
+  it('leaves only the Owner out on request, before paging, and keeps the default directory', async () => {
+    const roleId = id(9637);
+    type Row = { id: string; role: string | null; status: string };
+    const list = async (query: string) => (await api().get('/staff?' + query).expect(200)).body as { items: Row[]; hasMore: boolean };
+    await admin`INSERT INTO app.staff_roles(id, organization_id, name, catalog_version) VALUES (${roleId}, ${atlas}, 'Exclude Owner Role', 1)`;
+    await admin`UPDATE app.staff_memberships SET role = NULL, custom_role_id = ${roleId}
+      WHERE organization_id = ${atlas} AND auth_user_id = ${id(12)}`;
+    try {
+      const everyone = await list('limit=100');
+      expect(everyone.items.some(({ role }) => role === 'owner')).toBe(true);
+      expect(await list('limit=100&excludeOwner=false')).toEqual({ ...everyone });
+      const team = everyone.items.filter(({ role }) => role !== 'owner');
+      expect(team.some(({ role }) => role === null)).toBe(true);
+      expect(team.some(({ status }) => status === 'deactivated')).toBe(true);
+
+      const fullPage = await list(`limit=${team.length}&excludeOwner=true`);
+      expect(fullPage.items).toEqual(team);
+      expect(fullPage.hasMore).toBe(false);
+      expect((await list(`limit=${team.length}`)).hasMore).toBe(true);
+      const second = await list('limit=1&offset=1&excludeOwner=true');
+      expect(second.items).toEqual(team.slice(1, 2));
+      const working = team.filter(({ status }) => status === 'active');
+      expect(working.length).toBeGreaterThan(0);
+      expect(await list(`limit=${working.length}&excludeOwner=true&activeOnly=true`))
+        .toMatchObject({ items: working, hasMore: false });
+      expect((await list('limit=100&activeOnly=false')).items).toEqual(everyone.items);
+
+      await api('manager').get('/staff?excludeOwner=true').expect(403);
+      await api('owner', rif).get('/staff?excludeOwner=true').expect(403);
+      await api().get('/staff?excludeOwner=yes').expect(400);
+      await api('manager').get('/staff?activeOnly=true').expect(403);
+      await api().get('/staff?activeOnly=yes').expect(400);
+    } finally {
+      await admin`UPDATE app.staff_memberships SET role = 'manager', custom_role_id = NULL
+        WHERE organization_id = ${atlas} AND auth_user_id = ${id(12)}`;
+      await admin`DELETE FROM app.staff_roles WHERE id = ${roleId}`;
+    }
+  });
+
   it.each(['q=' + 'x'.repeat(101), 'q=%00', 'q=desk&q=staff'])('rejects invalid search input %s', async (query) => {
     await api().get('/staff?' + query).expect(400);
   });

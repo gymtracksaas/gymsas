@@ -254,33 +254,31 @@ test("held list reads show neutral loading feedback before protected content", a
   await testInfo.attach("loading-feedback.json", { body: JSON.stringify({ project: testInfo.project.name, feedback }, null, 2), contentType: "application/json" });
 });
 
-test("Staff reads role options once on the first form intent and never for a list-only visit", async ({ page, completions }) => {
+test("Staff reads role options once when Add staff opens and never for a list-only visit", async ({ page, completions }) => {
   await signIn(page, owner);
   const listOnly = await record(completions, async () => {
     await open(page, "/dashboard/staff", "Staff");
   });
   expect(listOnly.filter(({ path }) => pathOnly(path) === "/staff-roles"), "a list-only visit reads no role options").toHaveLength(0);
-  await expect(page.getByText("Roles load when you start this form.")).toBeVisible();
 
-  const intent = await record(completions, async () => {
-    await page.getByLabel("Name", { exact: true }).focus();
-    await expect(page.getByText("Roles load when you start this form.")).toHaveCount(0);
-    await expect(page.getByText("Loading custom roles…")).toHaveCount(0);
-    await page.getByLabel("Email", { exact: true }).focus();
-    await page.getByLabel("Custom role").focus();
+  const dialog = page.getByRole("dialog", { name: "Add staff", exact: true });
+  const opened = await record(completions, async () => {
+    await page.getByRole("button", { name: "Add staff", exact: true }).click();
+    await expect(dialog).toBeVisible();
+    await expect(dialog.getByText("Loading custom roles…")).toHaveCount(0);
+    await dialog.getByLabel("Email", { exact: true }).focus();
+    await dialog.getByLabel("Custom role").focus();
   });
-  expect(intent.filter(({ method, path }) => method === "GET" && pathOnly(path) === "/staff-roles"), "the first intent reads role options once").toHaveLength(1);
-  await expect(page.getByText("Custom roles are unavailable right now.")).toHaveCount(0);
+  expect(opened.filter(({ method, path }) => method === "GET" && pathOnly(path) === "/staff-roles"), "opening the dialog reads role options once").toHaveLength(1);
+  await expect(dialog.getByText("Custom roles are unavailable right now.")).toHaveCount(0);
 
-  const preHydration = await record(completions, async () => {
-    await page.goto(scoped("/dashboard/staff"));
-    const name = page.getByLabel("Name", { exact: true });
-    await expect(name).toBeVisible();
-    await name.focus();
-    await expect(page.getByText("Roles load when you start this form.")).toHaveCount(0);
-    await expect(page.getByText("Loading custom roles…")).toHaveCount(0);
+  const reopened = await record(completions, async () => {
+    await page.keyboard.press("Escape");
+    await expect(dialog).toHaveCount(0);
+    await page.getByRole("button", { name: "Add staff", exact: true }).click();
+    await expect(dialog.getByText("Loading custom roles…")).toHaveCount(0);
   });
-  expect(preHydration.filter(({ method, path }) => method === "GET" && pathOnly(path) === "/staff-roles"), "focus straight after goto still reads role options once").toHaveLength(1);
+  expect(reopened.filter(({ path }) => pathOnly(path) === "/staff-roles"), "a second opening reuses the fresh role options").toHaveLength(0);
 });
 
 test("Caisse applies a shortcut at once, groups manual edits and keeps prior rows visible while a filter read is held", async ({ page, completions, holds }) => {
@@ -850,7 +848,8 @@ test("an offline long return stays masked and checks access once when the connec
   const from = events.length;
   await page.evaluate(() => Object.defineProperty(navigator, "onLine", { configurable: true, value: false }));
   expect(await hiddenFor(page, 61_000)).toEqual({ stale: "true", contentShown: false });
-  await expect(page.getByText("Hors connexion. Reconnectez-vous pour vérifier la session.")).toBeVisible();
+  await expect(page.getByRole("status").filter({ hasText: "Vous êtes hors connexion." })).toContainText("Votre page revient dès que la connexion est rétablie.");
+  await expect(page.getByRole("button", { name: "Réessayer", exact: true })).toBeVisible();
   await expect(heading).toBeHidden();
   await settled(completions);
   expect(apiStarts(events, from).filter(path => path === "/access-check"), "an offline return never reveals or checks").toHaveLength(0);
@@ -862,6 +861,65 @@ test("an offline long return stays masked and checks access once when the connec
   await expect(heading).toBeVisible();
   await settled(completions);
   expect(apiStarts(events, from).filter(path => path === "/access-check"), "repeated online events coalesce into one check").toHaveLength(1);
+});
+
+test("a slow access check explains the wait and gives back the open dialog, typed text and focus", async ({ page, completions, events, holds }) => {
+  await page.clock.install();
+  await signIn(page, owner);
+  await page.goto(scoped("/dashboard/members"));
+  await page.getByRole("button", { name: "Add member" }).first().click();
+  const dialog = page.getByRole("dialog", { name: "Add member" });
+  const firstName = dialog.getByLabel("First name", { exact: true });
+  await firstName.fill("Typed before the switch");
+  await expect(firstName).toBeFocused();
+  await settled(completions);
+  const from = events.length;
+  const checking = page.getByRole("status").filter({ hasText: "Vérification de votre accès…" });
+  const retry = page.getByRole("button", { name: "Réessayer", exact: true });
+  const release = hold(holds, "/access-check");
+  try {
+    expect(await hiddenFor(page, 61_000)).toEqual({ stale: "true", contentShown: false });
+    await expect(dialog).toBeHidden();
+    await expect(checking).toContainText("Votre page revient dans un instant.");
+    await expect(retry).toHaveCount(0);
+    await page.clock.fastForward(8_000);
+    await expect(checking).toContainText("Cela prend plus de temps que d’habitude.");
+    await page.keyboard.press("Escape");
+    await retry.click();
+    await expect(checking).toContainText("Votre page revient dans un instant.");
+    await expect(dialog).toBeHidden();
+  } finally {
+    release();
+  }
+  await expect(dialog).toBeVisible();
+  await expect(checking).toHaveCount(0);
+  await expect(firstName).toHaveValue("Typed before the switch");
+  await expect(firstName).toBeFocused();
+  await settled(completions);
+  expect(apiStarts(events, from).filter(path => path === "/access-check"), "a retry during a check that succeeds adds no request").toHaveLength(1);
+});
+
+test("a failed access check keeps the page hidden until a retry gives back the same position", async ({ page, completions, events, faults }) => {
+  await page.clock.install();
+  await signIn(page, owner);
+  await page.goto(scoped("/dashboard/members"));
+  const heading = page.getByRole("heading", { level: 1, name: "Members" });
+  await expect(heading).toBeVisible();
+  await settled(completions);
+  await page.setViewportSize({ width: 390, height: 420 });
+  const scrollTop = () => page.evaluate(() => Math.round(window.scrollY));
+  await page.evaluate(() => window.scrollTo({ top: 120, behavior: "instant" }));
+  await expect.poll(scrollTop).toBe(120);
+  const from = events.length;
+  faults.push({ path: "/access-check", status: 503 });
+  expect(await hiddenFor(page, 61_000)).toEqual({ stale: "true", contentShown: false });
+  await expect(page.getByRole("status").filter({ hasText: "Vérification de votre accès…" })).toContainText("Cela prend plus de temps que d’habitude.");
+  await expect(heading).toBeHidden();
+  await page.getByRole("button", { name: "Réessayer", exact: true }).click();
+  await expect(page.locator("html")).not.toHaveAttribute("data-gymtrack-session-stale", "true");
+  await expect.poll(scrollTop).toBe(120);
+  await settled(completions);
+  expect(apiStarts(events, from).filter(path => path === "/access-check"), "the failed check and the retry are the only two").toHaveLength(2);
 });
 
 function announcementVisibility(page: Page, value: "visible" | "hidden"): Promise<void> {
@@ -1173,14 +1231,16 @@ publicationTest("owner publishes an announcement for staff and preserves withdra
     await signIn(page, owner);
     await page.goto(path);
     await page.getByLabel("Titre", { exact: true }).fill(title);
-    const preview = page.getByRole("button", { name: "Aperçu" });
+    const preview = page.getByRole("button", { name: "Vérifier avant de publier", exact: true });
     await expect(preview).toBeDisabled();
     await page.getByRole("textbox", { name: "Message", exact: true }).fill(message);
     await preview.click();
     const dialog = page.getByRole("dialog");
-    await expect(dialog).toContainText("Tous mes sites");
+    await expect(dialog).toContainText("Toute l’équipe");
     await dialog.getByRole("button", { name: "Annuler" }).click();
-    await page.getByRole("radio", { name: "Choisir un ou plusieurs sites" }).check();
+    await expect(preview, "cancelling returns the focus to the button").toBeFocused();
+    await expect(page.getByLabel("Titre", { exact: true })).toHaveValue(title);
+    await page.getByRole("radio", { name: "Sites", exact: true }).check();
     await expect(preview).toBeDisabled();
     await expect(page.getByRole("checkbox", { name: JOURNEY_SITES.foreign.name })).toHaveCount(0);
     await page.getByRole("checkbox", { name: site.name }).check();
@@ -1194,16 +1254,25 @@ publicationTest("owner publishes an announcement for staff and preserves withdra
     await expect(dialog).toContainText("Importante");
     await dialog.getByRole("button", { name: "Publier" }).click();
     await expect(dialog.getByRole("alert")).toContainText("Opération non confirmée");
+    await expect(page.getByText(/Annonce publiée/), "an unconfirmed result is never shown as published").toHaveCount(0);
     await dialog.getByRole("button", { name: "Annuler" }).click();
     await expect(page.getByLabel("Titre", { exact: true })).toHaveValue(title);
     await expect(page.getByRole("textbox", { name: "Message", exact: true })).toHaveValue(message);
     await preview.click();
+    const desktop = page.viewportSize();
+    await page.setViewportSize({ width: 390, height: 844 });
     await dialog.getByRole("button", { name: "Publier" }).click();
+    const published = page.getByRole("status").filter({ hasText: "Annonce publiée : " + title });
+    await expect(published).toBeFocused();
+    await expect(published, "the message is visible on a phone without scrolling").toBeInViewport({ ratio: 1 });
+    if (desktop) await page.setViewportSize(desktop);
     const history = page.getByRole("region", { name: "Historique des annonces" });
     await expect(history.getByText(title)).toBeVisible();
     await publicationTest.step("Verify Casablanca expiry", async () => {
-      const [saved] = acceptance.harness.queryRows(`SELECT expires_at AS expiry FROM app.announcements
+      const rows = acceptance.harness.queryRows(`SELECT expires_at AS expiry FROM app.announcements
         WHERE organization_id = '${owner.organizationId}' AND title = '${title}'`);
+      expect(rows, "the retry published once").toHaveLength(1);
+      const [saved] = rows;
       const localTime = new Intl.DateTimeFormat("sv-SE", {
         timeZone: "Africa/Casablanca", year: "numeric", month: "2-digit", day: "2-digit", hour: "2-digit", minute: "2-digit",
       });
@@ -1216,6 +1285,7 @@ publicationTest("owner publishes an announcement for staff and preserves withdra
     const draftTitle = "Brouillon " + randomUUID();
     const draftMessage = "Brouillon conservé pendant le retrait.";
     await page.getByLabel("Titre", { exact: true }).fill(draftTitle);
+    await expect(published, "a new announcement clears the previous message").toHaveCount(0);
     await page.getByRole("textbox", { name: "Message", exact: true }).fill(draftMessage);
     await signIn(staff, JOURNEY_FIXTURES.manager);
     await staff.getByRole("button", { name: "Notifications (1)", exact: true }).click();
@@ -1237,9 +1307,14 @@ publicationTest("owner publishes an announcement for staff and preserves withdra
       moveManager(site.id);
     }
     await staff.goto(path);
-    await expect(staff.getByText("Cette page est réservée au propriétaire.")).toBeVisible();
-    await history.getByRole("button", { name: "Retirer", exact: true }).click();
+    await expect(staff.getByText("Your role does not include access to Annonces.")).toBeVisible();
+    const withdraw = history.getByRole("button", { name: "Retirer", exact: true });
+    await withdraw.click();
+    await dialog.getByRole("button", { name: "Annuler" }).click();
+    await expect(withdraw, "cancelling a withdrawal returns the focus to its button").toBeFocused();
+    await withdraw.click();
     await dialog.getByRole("button", { name: "Confirmer le retrait" }).click();
+    await expect(page.getByRole("status").filter({ hasText: "Annonce retirée : " + title })).toBeFocused();
     await expect(history.getByText(/Retirée le/)).toBeVisible();
     await expect(history.getByText(title)).toBeVisible();
     await expect(page).toHaveURL(path);
@@ -1254,6 +1329,85 @@ publicationTest("owner publishes an announcement for staff and preserves withdra
     acceptance.harness.adminSql(`DELETE FROM app.announcement_sites WHERE announcement_id IN
       (SELECT id FROM app.announcements WHERE organization_id = '${owner.organizationId}' AND title = '${title}');
       DELETE FROM app.announcements WHERE organization_id = '${owner.organizationId}' AND title = '${title}'`);
+  }
+});
+
+journeyTest("owner publishes to one role, then to one person, and only they receive it", async ({ page, browser, acceptance }) => {
+  const { scopedStaff, manager } = JOURNEY_FIXTURES;
+  const stamp = randomUUID().slice(0, 8);
+  const [roleTitle, personTitle] = [`Role ${stamp}`, `Person ${stamp}`];
+  const name = (membershipId: string, value: string) => acceptance.harness.adminSql(
+    `UPDATE app.staff_memberships SET display_name = ${value} WHERE id = '${membershipId}'`);
+  const desk = await browser.newPage({ baseURL: LOCAL_WEB_URL });
+  const managerPage = await browser.newPage({ baseURL: LOCAL_WEB_URL });
+  const radio = (label: string) => page.getByRole("radio", { name: label, exact: true });
+  const role = page.getByRole("checkbox", { name: "Journey Front Desk", exact: true });
+  const preview = page.getByRole("button", { name: "Vérifier avant de publier", exact: true });
+  const dialog = page.getByRole("dialog");
+  const history = page.getByRole("region", { name: "Historique des annonces" });
+  const total = page.getByRole("status").filter({ hasText: "1 personne recevra cette annonce" });
+  try {
+    name(scopedStaff.staffMembershipId, "'Amina Desk'");
+    name(manager.staffMembershipId, "'Karim Manager'");
+    await signIn(page, owner);
+    await page.setViewportSize({ width: 390, height: 844 });
+    await page.goto(scoped("/dashboard/announcements"));
+    await page.getByLabel("Titre", { exact: true }).fill(roleTitle);
+    await page.getByRole("textbox", { name: "Message", exact: true }).fill("Message choisi.");
+    await radio("Rôles").check();
+    await expect(preview, "a role is required").toBeDisabled();
+    await role.check();
+    await expect(total).toBeVisible();
+    await radio("Personnes").check();
+    await expect(preview, "a person is required").toBeDisabled();
+    await page.getByLabel("Rechercher une personne par son nom").fill("karim");
+    await expect(page.getByRole("checkbox", { name: "Amina Desk" })).toHaveCount(0);
+    await page.getByRole("checkbox", { name: "Karim Manager" }).check();
+    await expect(page.getByRole("list", { name: "Personnes sélectionnées" })).toContainText("Karim Manager");
+    expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth), "the choices fit a phone").toBe(true);
+    await radio("Rôles").check();
+    await expect(role, "changing the kind keeps each selection").toBeChecked();
+    await expect(page.getByLabel("Titre", { exact: true })).toHaveValue(roleTitle);
+    await preview.click();
+    await expect(dialog).toContainText("Rôles : Journey Front Desk");
+    await expect(dialog.getByRole("status")).toContainText("1 personne recevra cette annonce");
+    await dialog.getByRole("button", { name: "Publier" }).click();
+    await expect(page.getByRole("status").filter({ hasText: "Annonce publiée : " + roleTitle })).toBeFocused();
+    await expect(history.getByText("Rôles : Journey Front Desk")).toBeVisible();
+    await expect(radio("Toute l’équipe")).toBeChecked();
+
+    await signIn(desk, scopedStaff);
+    await desk.getByRole("button", { name: "Notifications (1)", exact: true }).click();
+    await expect(desk.getByRole("dialog", { name: "Notifications" })).toContainText(roleTitle);
+    await signIn(managerPage, manager);
+    await expect(managerPage.getByRole("button", { name: "Notifications", exact: true })).toBeVisible();
+
+    await page.getByLabel("Titre", { exact: true }).fill(personTitle);
+    await page.getByRole("textbox", { name: "Message", exact: true }).fill("Message choisi.");
+    await radio("Personnes").check();
+    await page.getByLabel("Rechercher une personne par son nom").fill("karim");
+    await page.getByRole("checkbox", { name: "Karim Manager" }).check();
+    await preview.click();
+    await expect(dialog).toContainText("Personnes : Karim Manager");
+    await dialog.getByRole("button", { name: "Publier" }).click();
+    await expect(page.getByRole("status").filter({ hasText: "Annonce publiée : " + personTitle })).toBeFocused();
+    await expect(history.getByText("Personnes : Karim Manager")).toBeVisible();
+    await managerPage.goto(scoped("/dashboard"));
+    await managerPage.getByRole("button", { name: "Notifications (1)", exact: true }).click();
+    await expect(managerPage.getByRole("dialog", { name: "Notifications" })).toContainText(personTitle);
+    await desk.goto(scoped("/dashboard/members"));
+    await expect(desk.getByRole("button", { name: "Notifications (1)", exact: true })).toBeVisible();
+  } finally {
+    await desk.close();
+    await managerPage.close();
+    name(scopedStaff.staffMembershipId, "NULL");
+    name(manager.staffMembershipId, "NULL");
+    const published = `SELECT id FROM app.announcements WHERE organization_id = '${owner.organizationId}' AND title IN ('${roleTitle}', '${personTitle}')`;
+    acceptance.harness.adminSql(`
+      DELETE FROM app.announcement_roles WHERE announcement_id IN (${published});
+      DELETE FROM app.announcement_people WHERE announcement_id IN (${published});
+      DELETE FROM app.announcements WHERE organization_id = '${owner.organizationId}' AND title IN ('${roleTitle}', '${personTitle}');
+    `);
   }
 });
 
@@ -1306,7 +1460,7 @@ journeyTest("Annonces asks in French before leaving unsaved entries and never as
     await page.goto(path);
     await page.getByLabel("Titre", { exact: true }).fill(title);
     await page.getByRole("textbox", { name: "Message", exact: true }).fill(message);
-    await page.getByRole("button", { name: "Aperçu" }).click();
+    await page.getByRole("button", { name: "Vérifier avant de publier", exact: true }).click();
     const previewDialog = page.getByRole("dialog");
     await expect(previewDialog).toBeVisible();
     await previewDialog.getByRole("button", { name: "Publier" }).click();
