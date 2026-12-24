@@ -147,7 +147,7 @@ describe('the application credential mail adapter', () => {
       'L’espace de votre salle Atlas Gym est prêt.',
       '',
       'Adresse de connexion : https://app.example.ma/login',
-      `Mot de passe provisoire : ${PASSWORD}`,
+      `Mot de passe temporaire : ${PASSWORD}`,
       'Il expire 72 heures après sa création.',
       '',
       'Pour commencer :',

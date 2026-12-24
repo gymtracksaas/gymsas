@@ -2033,7 +2033,7 @@ test("WP04 ordinary dashboard navigation does not refresh from session signals",
   await page.getByRole("link", { name: "Membres", exact: true }).filter({ visible: true }).first().click();
   await expect(page.getByRole("heading", { name: "Membres", exact: true })).toBeVisible();
   expect(documents).toBe(0);
-  await expect(page.getByText("Session modifiée. Vérification de la session…")).toHaveCount(0);
+  await expect(page.getByText("Vérification de votre accès…")).toHaveCount(0);
 });
 
 test("WP04 an offline tab restored later does not show the previous owner", async ({ page, context }) => {
