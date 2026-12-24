@@ -164,7 +164,7 @@ test("a refused membership operation is described by what the role actually hold
   // organization: it is told what the API refused.
   const refused = membershipForbiddenMessage(editor, "update");
   assert.notEqual(refused, "Vous n’avez pas accès à cette salle ou à ce site.");
-  assert.match(refused, /recorded status only/);
+  assert.match(refused, /seulement le statut enregistré/);
   // A role that holds the read grant but not the write grant is told what it
   // cannot do, not that the whole organization is closed to it.
   assert.equal(membershipForbiddenMessage(reader, "update"), "Votre rôle ne permet pas de modifier les abonnements de cette salle.");

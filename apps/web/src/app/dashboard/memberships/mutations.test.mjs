@@ -334,7 +334,7 @@ test("a role that may not change the plan never sends a plan-named request", asy
     fields: { planId: id(6), startDate: membership.startDate, endDate: membership.endDate, status: "active" },
   });
   assert.equal(refused.ok, false);
-  assert.match(refused.message, /recorded status only/);
+  assert.match(refused.message, /seulement le statut enregistré/);
   assert.equal(calls.length, 1, "no write is dispatched for a refused agreement correction");
 });
 
@@ -359,7 +359,7 @@ test("a PATCH the API refuses is described by what the requester can account for
     const unexplained = await updateMembership(request, { organizationId, membershipId, fields: statusFields });
     assert.equal(unexplained.ok, false);
     assert.match(unexplained.message, /accès aux abonnements a changé/);
-    assert.doesNotMatch(unexplained.message, /recorded status only/);
+    assert.doesNotMatch(unexplained.message, /seulement le statut enregistré/);
     assert.deepEqual(calls, savedCalls);
   });
 

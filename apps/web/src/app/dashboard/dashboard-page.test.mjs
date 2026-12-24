@@ -105,9 +105,9 @@ test("the overdue list shows one card per unpaid period with its due date and op
   const section = overdueSection(html);
   assert.equal(section.match(/<li/g).length, 2);
   assert.ok(section.indexOf('dateTime="2026-11-11"') < section.indexOf('dateTime="2026-11-12"'));
-  assert.match(section, /À payer/);
+  assert.match(section, /Paiement dû le/);
   assert.match(section, /Late Member/);
-  assert.match(section.replaceAll("<!-- -->", ""), /GT-000123 · Centre · Quarterly · [A-Z][a-z]+/);
+  assert.match(section.replaceAll("<!-- -->", ""), /GT-000123 · Centre · Quarterly · En retard/);
   assert.match(section, new RegExp(`aria-label="Voir tout : paiements en retard"[^>]*href="/dashboard/deadlines\\?organization=${owner.id}&amp;view=overdue"`));
   assert.match(section, new RegExp(`href="/dashboard/memberships/${id(70)}\\?organization=${owner.id}"`));
   assert.doesNotMatch(section, /Renouveler|Encaisser/);

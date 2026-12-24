@@ -228,8 +228,8 @@ test("member failure messages include a safe fallback", () => {
 
 
 test("member contact failures give safe correction guidance only for validation", () => {
-  assert.match(memberFailureMessage("validation", "INVALID_MEMBER_PHONE"), /Moroccan phone/);
-  assert.match(memberFailureMessage("validation", "INVALID_MEMBER_EMAIL"), /valid email/);
+  assert.match(memberFailureMessage("validation", "INVALID_MEMBER_PHONE"), /10 chiffres commençant par 05, 06 ou 07/);
+  assert.match(memberFailureMessage("validation", "INVALID_MEMBER_EMAIL"), /adresse e-mail valide/);
   assert.equal(memberFailureMessage("validation", "UNRECOGNIZED"), memberFailureMessage("validation"));
   assert.equal(memberFailureMessage("forbidden", "INVALID_MEMBER_PHONE"), memberFailureMessage("forbidden"));
 });

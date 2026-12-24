@@ -64,7 +64,7 @@ test("the member page shows the number beside the name and keeps its other detai
     [`/members/${id(51)}`]: member(1),
     "/memberships": page([]),
   });
-  assert.match(text, /Amine Demo GT-000001 active/);
+  assert.match(text, /Amine Demo GT-000001 Actif/);
   assert.match(text, /Téléphone \+212600000011 E-mail amine@example\.test Site Centre/);
   assert.deepEqual(paths.sort(), [`/members/${id(51)}`, "/memberships"]);
 });
@@ -75,6 +75,6 @@ test("both pages work with the previous API, which sends no member number", asyn
   const list = await render("members/page.tsx", { "/members": page([previous]) });
   assert.match(list.text, /Amine Demo \+212600000011 · Centre Actif Voir le membre/);
   const detail = await render("members/[memberId]/page.tsx", { [`/members/${id(51)}`]: previous, "/memberships": page([]) });
-  assert.match(detail.text, /Amine Demo active/);
+  assert.match(detail.text, /Amine Demo Actif/);
   for (const { text } of [list, detail]) assert.doesNotMatch(text, /GT-/);
 });

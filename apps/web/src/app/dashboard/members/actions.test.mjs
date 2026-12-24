@@ -379,8 +379,8 @@ after(() => {
 });
 
 for (const [code, guidance] of [
-  ["INVALID_MEMBER_PHONE", /Moroccan phone/],
-  ["INVALID_MEMBER_EMAIL", /valid email/],
+  ["INVALID_MEMBER_PHONE", /10 chiffres commençant par 05, 06 ou 07/],
+  ["INVALID_MEMBER_EMAIL", /adresse e-mail valide/],
 ]) {
   for (const [method, action, form] of [
     ["POST", createMemberAction, createForm],
