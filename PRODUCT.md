@@ -13,7 +13,7 @@ Gymtrack is operational software for Moroccan gym operators running one or more 
 
 Gym staff work at busy front desks and across multiple sites where speed, accuracy, and access control matter equally. Gymtrack replaces spreadsheets and ad-hoc cash tracking with a single workspace where authorized staff locate a member quickly, verify exact membership and payment state, and execute permitted actions without cross-site errors or unrecorded cash changes.
 
-Defaults match Moroccan gym operations: `MAD` currency and `Africa/Casablanca` timezone. Public marketing, demo intake, and deadlines views use French copy; some staff dashboard routes (such as Members) currently use English copy.
+Defaults match Moroccan gym operations: `MAD` currency and `Africa/Casablanca` timezone. **Language (Owner decision of 2026-12-24, #647):** every public and gym screen is in French, without a language choice. Platform administration stays in English, because only the GymTrack team uses it. The words are in [the glossary](CONTEXT.md#french-words-on-gym-screens). Until #648 and #649 are both delivered, some gym screens are still in English; deliver both in the same release.
 
 ## Audience
 
