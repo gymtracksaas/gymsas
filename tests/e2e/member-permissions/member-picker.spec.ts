@@ -107,7 +107,7 @@ test("pagination loads later pages, resets on a new query and still reaches the 
     await picker.fill(target.firstName);
     await memberOption(page, `${target.firstName} Picker`).click();
     await expect.poll(() => submittedMemberId(page)).toBe(target.id);
-    await fillMembership(page, `${planName} · 120.00 MAD`);
+    await fillMembership(page, `${planName} · 120,00 MAD`);
     await page.getByRole("button", { name: "Create membership", exact: true }).click();
     await expect(page).toHaveURL(/\/dashboard\/memberships\/[0-9a-f-]{36}/, { timeout: 30_000 });
     expect(
@@ -183,7 +183,7 @@ test("duplicate names stay distinguishable across pages and a site change clears
     await expect(listbox.getByRole("option"), "the other site exposes exactly its own member").toHaveCount(1);
     await memberOption(page, label).click();
     expect(await submittedMemberId(page)).toBe(secondaryTwin);
-    await fillMembership(page, `${planName} · 90.00 MAD`);
+    await fillMembership(page, `${planName} · 90,00 MAD`);
     await submit.click();
     await expect(page).toHaveURL(/\/dashboard\/memberships\/[0-9a-f-]{36}/, { timeout: 30_000 });
     expect(
@@ -351,7 +351,7 @@ test("memberQ deep links survive plan filtering, refresh and back navigation", a
       target.searchParams.get("memberQ") === firstName;
     await expect(page).toHaveURL(matchesFilteredCreation);
     await expect(page.getByLabel("Plan", { exact: true }).locator("option"))
-      .toHaveText(["Choose a plan", `Deep Plan ${stamp} · 60.00 MAD`]);
+      .toHaveText(["Choose a plan", `Deep Plan ${stamp} · 60,00 MAD`]);
     await page.reload();
     await expect(picker).toHaveValue(firstName);
     await page.goto(`${LOCAL_WEB_URL}/dashboard/memberships?organization=${owner.organizationId}`);

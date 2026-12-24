@@ -6,6 +6,7 @@ import { useActionState, useState, type ChangeEvent } from "react";
 import { useFormStatus } from "react-dom";
 import { FORM_SUBMIT_CLASS } from "@/components/actions";
 import { useSurroundingUnsavedChanges } from "@/components/unsaved-changes";
+import { formatPrice } from "@/lib/format";
 import Link from "next/link";
 import type { MembershipFormAction } from "../actions";
 import type { Membership } from "../contracts";
@@ -49,7 +50,7 @@ export function MembershipForm({ action, organizationId, siteId, sites, memberPi
     {!membership && siteId && sites ? <p className="rounded-lg border border-border bg-card px-4 py-3 text-sm text-foreground/80">Site: {sites.find((site) => site.id === siteId)?.name ?? "Authorized site"}.</p> : null}
     {!membership && memberPicker && siteId ? <MemberCombobox key={`${organizationId}:${siteId}`} organizationId={organizationId} siteId={siteId} /> : null}
     {agreementLocked && membership ? <div><input name="planId" type="hidden" value={membership.planId} /><p className="text-sm text-foreground">Plan: {plans.find((plan) => plan.id.toLowerCase() === membership.planId.toLowerCase())?.name ?? "Current plan"}</p></div> :
-      <div><label className="block text-sm font-medium text-foreground" htmlFor="planId">Plan</label><NativeSelect className={INPUT} {...planChoice} id="planId" name="planId" required><option disabled value="">Choose a plan</option>{plans.map((plan) => <option key={plan.id} value={plan.id}>{plan.name} · {plan.price} {plan.currency}{plan.isActive ? "" : " · inactive"}</option>)}</NativeSelect></div>}
+      <div><label className="block text-sm font-medium text-foreground" htmlFor="planId">Plan</label><NativeSelect className={INPUT} {...planChoice} id="planId" name="planId" required><option disabled value="">Choose a plan</option>{plans.map((plan) => <option key={plan.id} value={plan.id}>{plan.name} · {formatPrice(plan.price, plan.currency)}{plan.isActive ? "" : " · inactive"}</option>)}</NativeSelect></div>}
     <div><label className="block text-sm font-medium text-foreground" htmlFor="startDate">Start date</label><input className={INPUT} defaultValue={membership?.startDate ?? ""} id="startDate" name="startDate" readOnly={Boolean(agreementLocked)} required type="date" /></div>
     <div><label className="block text-sm font-medium text-foreground" htmlFor="endDate">End date</label><input className={INPUT} defaultValue={membership?.endDate ?? ""} id="endDate" name="endDate" readOnly={Boolean(agreementLocked)} required type="date" /></div>
     <div><label className="block text-sm font-medium text-foreground" htmlFor="membership-recorded-status">Recorded status</label><NativeSelect aria-describedby="membership-status-help" className={INPUT} defaultValue={membership?.status ?? "active"} id="membership-recorded-status" name="status">{STATUSES.map((status) => <option key={status} value={status}>{status[0].toUpperCase() + status.slice(1)}</option>)}</NativeSelect><p className="mt-2 text-sm text-muted-foreground" id="membership-status-help">Active records are shown as upcoming, active or expired according to their dates in the site timezone. Suspended, cancelled and manually expired records keep that status.</p></div>

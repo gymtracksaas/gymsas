@@ -10,6 +10,7 @@ import { Card } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { createCustomerApiRequester } from "@/lib/api/customer-api";
+import { formatPrice } from "@/lib/format";
 import { canReadPlans, findCreatedPlan, planReadDeniedMessage, validateMembershipPlanPage, validPlanUuid, type MembershipPlanPage } from "./contracts";
 import { PlanCreatedBanner } from "./_components/plan-created-banner";
 import { PlanFailure } from "./_components/plan-state";
@@ -170,7 +171,7 @@ function PlanRows({ result, offset, q, status, canWrite }: { result: { data: Mem
               <div className="min-w-0">
                 <p className="font-medium break-words">{plan.name}</p>
                 <p className="mt-1 text-sm break-words text-muted-foreground">
-                  {plan.price} {plan.currency} · {plan.durationMonths} {plan.durationMonths === 1 ? "month" : "months"} · {plan.isActive ? "Active" : "Inactive"}
+                  {formatPrice(plan.price, plan.currency)} · {plan.durationMonths} {plan.durationMonths === 1 ? "month" : "months"} · {plan.isActive ? "Active" : "Inactive"}
                 </p>
               </div>
               <Link

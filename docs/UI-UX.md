@@ -71,6 +71,10 @@ The Platform Admin organization detail offers **Créer un compte propriétaire**
 - Use `apps/web/src/lib/format.ts` for site-local dates and timestamps and for
   MAD amounts in exact minor units. Format a calendar date as a date and
   use the record’s site time zone for timestamps.
+- Write every amount as `12 000,00 MAD`, with no-break spaces so it never splits
+  over two lines. `formatPrice` takes a plan price such as `12000.00` and
+  `formatMad` takes minor units. Only the English receipt writes `12,000.00 MAD`.
+  `pnpm lint:standards` refuses a raw price in a workspace screen.
 - `apps/web/src/lib/utils.ts` exports `cn()` for merging conditional or supplied
   class names without conflicting Tailwind utilities.
 - `apps/web/src/app/globals.css` owns semantic theme tokens and radius.

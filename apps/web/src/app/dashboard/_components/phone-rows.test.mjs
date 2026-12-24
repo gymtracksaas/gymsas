@@ -88,11 +88,11 @@ test("Caisse renders each payment once and offers no action on a cancelled payme
   ]);
   assert.deepEqual(rest, []);
   assert.equal(collected.role, "row");
-  assert.match(collected.name, /^100,00 MAD · .*22\/12\/2026/);
-  for (const part of ["100,00 MAD", "Centre", "Sara Demo", "Encaissé", "Corriger", "Voir l’abonnement"]) {
+  assert.match(collected.name, /^100,00\u00a0MAD · .*22\/12\/2026/);
+  for (const part of ["100,00\u00a0MAD", "Centre", "Sara Demo", "Encaissé", "Corriger", "Voir l’abonnement"]) {
     assert.equal(count(collected.text, part), 1, part);
   }
-  assert.match(cancelled.name, /^200,00 MAD · /);
+  assert.match(cancelled.name, /^200,00\u00a0MAD · /);
   assert.match(cancelled.text, /Inversé.*Montant saisi deux fois/);
   for (const action of ["Corriger", "Voir l’abonnement"]) assert.equal(count(cancelled.text, action), 0, action);
 });

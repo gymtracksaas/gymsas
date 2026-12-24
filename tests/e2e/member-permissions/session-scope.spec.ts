@@ -346,7 +346,7 @@ test.describe("session scope isolation", () => {
           page.getByRole("heading", { name: planName, exact: true }),
           "the selected plan detail loads",
         ).toBeVisible();
-        await expect(page.getByText("137.25 MAD", { exact: true }), "the plan price is readable").toBeVisible();
+        await expect(page.getByText("137,25 MAD", { exact: true }), "the plan price is readable").toBeVisible();
         await expect(page.getByText("3 months", { exact: true }), "the plan duration is readable").toBeVisible();
         await expect(page.getByText("Active", { exact: true }), "the plan status is readable").toBeVisible();
         await expect(page.getByText("No description", { exact: true }), "the plan description state is readable").toBeVisible();

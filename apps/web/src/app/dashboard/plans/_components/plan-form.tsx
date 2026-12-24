@@ -6,7 +6,7 @@ import { useActionState, useState } from "react";
 import { useFormStatus } from "react-dom";
 
 import { FORM_SUBMIT_CLASS } from "@/components/actions";
-import { formatMad } from "@/lib/format";
+import { formatPrice } from "@/lib/format";
 import { MAX_PLAN_FORM_DURATION_MONTHS, PLAN_FORM_CURRENCY, parsePlanPrice, planPriceMessage, type MembershipPlan } from "../contracts";
 import type { PlanFormAction } from "../actions";
 import { useInvalidatingAction } from "@/lib/view-data/view-data-context";
@@ -31,7 +31,7 @@ export function PlanForm({ action, organizationId, plan }: { action: PlanFormAct
   const track = useSurroundingUnsavedChanges()?.track;
   const parsedPrice = parsePlanPrice(price);
   const priceError = price.trim() && !parsedPrice.ok ? planPriceMessage(parsedPrice.reason) : null;
-  const pricePreview = parsedPrice.ok ? formatMad(parsedPrice.price.replace(".", "")) : null;
+  const pricePreview = parsedPrice.ok ? formatPrice(parsedPrice.price) : null;
   return (
     <form
       ref={track}
