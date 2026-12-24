@@ -239,7 +239,7 @@ test("a list row names the role and adds the email only when the name does not i
   assert.equal(staffRowRoleLabel(STAFF), "Manager");
   assert.equal(staffRowRoleLabel({ ...STAFF, role: null, customRoleName: "Front desk" }), "Front desk");
   assert.equal(staffRowRoleLabel({ ...STAFF, role: null, customRoleName: null }), "Rôle personnalisé");
-  assert.equal(staffRowRoleLabel({ ...STAFF, role: "owner" }), "Owner");
+  assert.equal(staffRowRoleLabel({ ...STAFF, role: "owner" }), "Propriétaire");
 
   const person = (displayName, contactEmail) => ({ ...STAFF, displayName, contactEmail });
   const rows = staffRows([
