@@ -94,7 +94,7 @@ export default async function PaymentsPage({ searchParams }: PageParams) {
         <ReversePaymentController organizationId={organizationId} cashPinRequired={organization.cashPinRequired} hasCashPin={organization.hasCashPin}>
           <section id="payments-region" tabIndex={-1} lang="fr-MA" aria-labelledby="payments-heading" className="flex flex-col gap-5">
             <PageHeader
-              description="Tous les encaissements de l’organisation. Filtrez par site, encaisseur et date d’encaissement."
+              description="Tous les encaissements de la salle. Filtrez par site, encaisseur et date d’encaissement."
               headingId="payments-heading"
               title="Caisse"
             />
@@ -209,7 +209,7 @@ function Unavailable({ clearHref, embedded = false, denied = false, retry = fals
     <>
       <WorkspaceScopeClear />
       <AppScreen lang="fr-MA" embedded={embedded} eyebrow="Gymtrack · Espace de travail" title={denied ? "Accès refusé" : "Caisse indisponible"}
-        lead={denied ? "Seul le propriétaire de l’organisation peut consulter la caisse." : retry ? "La liste des paiements n’a pas pu être chargée. Vos filtres sont conservés." : "Vérifiez les filtres ou réessayez depuis le tableau de bord."}
+        lead={denied ? "Seul le propriétaire de la salle peut consulter la caisse." : retry ? "La liste des paiements n’a pas pu être chargée. Vos filtres sont conservés." : "Vérifiez les filtres ou réessayez depuis le tableau de bord."}
         width="wide">
         {retry ? <RetryLedger /> : null}
         {clearHref ? <ActionLink emphasis="secondary" href={clearHref}>Réinitialiser</ActionLink> : null}

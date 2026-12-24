@@ -105,7 +105,7 @@ function Unavailable({ denied = false }: { denied?: boolean }) {
     <>
       <WorkspaceScopeClear />
       <AppScreen lang="fr-MA" eyebrow="Gymtrack · Espace de travail" title={denied ? "Accès refusé" : "Échéances indisponibles"}
-        lead={denied ? "Vérifiez que vous êtes propriétaire de cette organisation et que le site lui appartient." : "Vérifiez les filtres ou réessayez depuis le tableau de bord."}
+        lead={denied ? "Vérifiez que vous êtes propriétaire de cette salle et que le site lui appartient." : "Vérifiez les filtres ou réessayez depuis le tableau de bord."}
         width="wide">
         <ActionLink emphasis="primary" href="/dashboard">Retour au tableau de bord</ActionLink>
       </AppScreen>
