@@ -15,8 +15,9 @@ Rolling ledger of recent non-trivial Gymtrack tasks used by the [workflow skill]
 ### 2026-12-24 — Issue #643 (announcements for roles and people)
 - **Lane & model(s):** Standard — Claude Opus, solo.
 - **Friction / mistake observed:** The feed, the count and the workspace summary each had their own copy of the "who receives it" SQL. A third and fourth audience kind would have made six copies, plus the recipient count.
-- **Root cause:** The site rule was small enough to repeat, so no shared rule existed.
-- **Guardrail:** None (one-off). `receivesAnnouncement` owns the rule, and the integration test compares the feed, the count, the summary and a direct database read for every reader.
+- **Second friction:** The migration committed on DEV, then the catalog check refused it. An earlier column was dropped from `app.announcements` on DEV, so the new column has raw number 14 there and 13 everywhere else.
+- **Root cause:** The site rule was small enough to repeat, so no shared rule existed. The catalog check compared PostgreSQL's raw column number, which a dropped column never gives back.
+- **Guardrail:** `receivesAnnouncement` owns the rule, and the integration test compares the feed, the count, the summary and a direct database read for every reader. The catalog check now compares column order, and `workflow.test.mjs` still refuses missing, extra and reordered columns.
 
 ### 2026-12-23 — Issue #637 (the team first on Staff)
 - **Lane & model(s):** Standard — Claude Opus, solo.

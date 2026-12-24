@@ -109,8 +109,15 @@ function normalizeConstraints(constraints) {
   return constraints?.map(row => ({ ...row, definition: asReprinted(row.definition) }));
 }
 
+function normalizeColumnOrder(columns) {
+  const positions = new Map();
+  for (const { name, position } of columns ?? []) positions.set(name, [...(positions.get(name) ?? []), position]);
+  for (const taken of positions.values()) taken.sort((a, b) => a - b);
+  return columns?.map(row => ({ ...row, position: positions.get(row.name).indexOf(row.position) + 1 }));
+}
+
 function normalizeBusinessCatalog(catalog) {
-  return { ...catalog, constraints: normalizeConstraints(catalog.constraints) };
+  return { ...catalog, columns: normalizeColumnOrder(catalog.columns), constraints: normalizeConstraints(catalog.constraints) };
 }
 
 export function loadCatalog(version) {
@@ -127,7 +134,7 @@ export function latestRegisteredCatalog() {
 export function normalizeAdminCatalog(catalog) {
   return {
     tables: catalog?.tables ?? [],
-    columns: catalog?.columns ?? [],
+    columns: normalizeColumnOrder(catalog?.columns) ?? [],
     constraints: normalizeConstraints(catalog?.constraints) ?? [],
     indexes: catalog?.indexes ?? [],
     functions: catalog?.functions ?? [],
