@@ -82,6 +82,8 @@ The offline hint checks for the CLI and project ID or local files. It cannot ver
 
 The hook installer, advisory comparisons, and linked-worktree fallback use Git from standard system locations on Linux, system or Homebrew locations on macOS, and the system-wide Git for Windows installation. With Git installed only in a custom location, configure hooks manually and keep local env files in the current worktree.
 
+The API requires HTTPS for remote `SUPABASE_URL` values. Only `localhost`, `127.0.0.1` and `[::1]` can use HTTP when `NODE_ENV` is unset or set to `development` or `test`.
+
 ### Add or change a variable
 
 1. **Change a value:** edit it in Infisical, then restart the app. Everyone gets it on their next start.

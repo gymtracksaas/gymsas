@@ -55,7 +55,7 @@ const roundMs = positiveInteger('round-seconds', values['round-seconds'], 120) *
 const instanceOffsetMs = roundMs / 12;
 if (!values['password-file']) throw new Error('--password-file is required');
 const supabaseUrl = required('SUPABASE_URL');
-if (new URL(supabaseUrl).hostname !== `${DEV_PROJECT_REF}.supabase.co` || !required('DATABASE_URL').includes(DEV_PROJECT_REF)) {
+if (new URL(supabaseUrl).origin !== `https://${DEV_PROJECT_REF}.supabase.co` || !required('DATABASE_URL').includes(DEV_PROJECT_REF)) {
   throw new Error('This script only runs against the DEV project');
 }
 const publishableKey = required('SUPABASE_PUBLISHABLE_KEY');
