@@ -226,12 +226,12 @@ and detail. Allow up to 45 minutes and run it in the background.
 
 - **It is an outside service.** Never send an undisclosed vulnerability, a secret or private data.
 - **It must stay free.** The command starts no review when the organization can be charged, or when the free
-  allowance is used up or cannot be read. It never passes `--use-credits` and drops `CODERABBIT_API_KEY`. The check
+  allowance is used up, or when CodeRabbit's usage answer fails or is unclear. It never passes `--use-credits` and drops `CODERABBIT_API_KEY`. The check
   relies on what CodeRabbit reports, so sign in with an organization on the Free or open-source plan. Do not start
   a trial, add a payment method or install the GitHub App without the owner's approval.
 - **Exit 2 means no usable result, never a blocked change.** Read `status` and `reason`, note them on the pull
   request and continue. Do not retry in a loop when the allowance is used up.
-- `INCOMPLETE` and `STALE` can still list findings, but they do not cover the whole change or the current head.
+- Only `COMPLETED` and `NOTHING_TO_REVIEW` exit 0. `INCOMPLETE` and `STALE` can still list findings, but they do not cover the whole change or the current head.
 
 [REVIEW.md](../../REVIEW.md#automated-findings) says how to handle the findings.
 
