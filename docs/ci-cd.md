@@ -22,12 +22,26 @@ and are not referenced outside the production job.
 and `main` with read-only tokens. [CodeQL](../.github/workflows/codeql.yml) scans
 `javascript-typescript` on push and pull request to those branches and on a weekly schedule.
 
-[Sonar](../.github/workflows/sonar.yml) scans same-repository pull requests into `develop` on every
-push, and `develop` after each merge. Fork and Dependabot pull requests are skipped. The result is
-advisory: `validation-gate` stays the only required check. [sonar-project.properties](../sonar-project.properties)
-owns the scan scope. The job signs in through GitHub OIDC, so no Sonar token is stored. It depends on
-three SonarQube Cloud settings: automatic analysis off, the project's main branch named `develop`
-(the Free plan only analyses pull requests into that branch), and secretless analysis on for GitHub Actions.
+### SonarQube Cloud scan
+
+[Sonar](../.github/workflows/sonar.yml) scans each same-repository pull request into `develop` on every
+push, and `develop` after each merge. The result is advisory: `validation-gate` stays the only required check on `develop`, so a
+failed scan or gate never blocks a merge. Record what you did with its findings on the pull request.
+[sonar-project.properties](../sonar-project.properties) owns the scan scope.
+
+- **No stored token:** the job signs in through GitHub OIDC. Only this job has `id-token: write`, and it checks
+  out the pull request without installing or running its code.
+- **Fork and Dependabot pull requests are skipped,** because they must not receive a sign-in token. A skipped
+  scan is not a clean result.
+- **Owner settings in SonarQube Cloud:** automatic analysis off, the project's main branch named `develop` (the
+  Free plan only analyses pull requests into that branch), and secretless analysis on for GitHub Actions.
+
+**Baseline:** pull requests are compared with the last `develop` scan. After a merge, open the `Sonar` push run
+and check that the `develop` revision below equals the merged SHA. If the run failed, rerun it.
+
+```bash
+curl -s 'https://sonarcloud.io/api/project_branches/list?project=gymtracksaas_gymsas'
+```
 
 ## GitHub cutover
 
