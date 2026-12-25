@@ -440,7 +440,7 @@ This proves the mounted form's pending guard, not durable idempotency across tab
 These interactions also run in the optional Chromium mobile-emulation project.
 
 The optional `firefox-journey-smoke` and `webkit-journey-smoke` projects run the
-Owner and authenticated interaction journeys through the same disposable stack.
+Owner, authenticated interaction and profile photo journeys through the same disposable stack.
 Install their pinned binaries with `pnpm exec playwright install firefox webkit`,
 then select each with `pnpm qa:journeys --project=<project>`. They do not expand
 the required GitHub Actions Chromium selection. WebKit on Windows is browser-engine

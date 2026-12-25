@@ -183,6 +183,8 @@ function applyAllMigrations(adminDatabaseUrl) {
       CREATE ROLE anon;
       CREATE ROLE authenticated;
       CREATE ROLE service_role;
+      CREATE SCHEMA storage; CREATE TABLE storage.objects (id uuid PRIMARY KEY, bucket_id text NOT NULL);
+      ALTER TABLE storage.objects ENABLE ROW LEVEL SECURITY;
       CREATE SCHEMA auth;
       CREATE TABLE auth.users (id uuid PRIMARY KEY);
       CREATE SCHEMA supabase_migrations;
