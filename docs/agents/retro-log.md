@@ -18,6 +18,13 @@ Rolling ledger of recent non-trivial Gymtrack tasks used by the [workflow skill]
 - **Root cause:** Storage was mocked at the service boundary and only refusals were tested for staff.
 - **Guardrail proposal:** None (one-off). The integration test now covers a successful Owner read against restricted PostgreSQL.
 
+### 2026-12-25 — Discord routing from ada75a26
+- Standard, Codex.
+- Discord metadata requests returned HTTP 403.
+- The VM could not verify channel delivery.
+- Routing tests use simulated events and no live posts.
+- Guardrail proposal: None (one-off).
+
 ### 2026-12-25 — Issues #683 and #684 (automated review findings)
 - **Lane & model(s):** Standard — Claude Opus, delegated implementer.
 - **Friction / mistake observed:** `pnpm sonar:pr` asked for a token although the results are public, and it reported a Sonar outage as a missing scan.
@@ -130,9 +137,3 @@ Rolling ledger of recent non-trivial Gymtrack tasks used by the [workflow skill]
 - **Friction / mistake observed:** The draft added a seventh Owner statement and left 40 tests red. Its query looked fast on sample data with old debts, and took 0.4 s with 100,000 payments when nobody owed anything.
 - **Root cause:** The query stopped at the seventh unpaid row, so the healthy gym was the slow case, and only the easy case had been measured.
 - **Guardrail:** None (one-off). Measure a limited list with no match, recent matches and old matches before choosing its query.
-
-### 2026-12-23 — Issue #634, PR #687 (Dashboard starts with the daily actions)
-- **Lane & model(s):** Standard — Grok Bot executor; integration and review by Claude Opus.
-- **Friction / mistake observed:** A browser journey moved the focus to **Your access** and then expected it still in the search. It could only fail, but nobody had run it, and required CI does not run journeys.
-- **Root cause:** The order of the page was checked by reading the source text, not by rendering it.
-- **Guardrail:** Shipped: `dashboard-page.test.mjs` renders the Dashboard for five roles and states and checks the order, the shortcuts and the single request.
