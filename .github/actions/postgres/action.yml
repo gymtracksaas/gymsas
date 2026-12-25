@@ -7,9 +7,18 @@ runs:
       shell: bash
       run: |
         if ! test -x /usr/lib/postgresql/17/bin/initdb; then
-          curl -fsSL --retry 3 -o "$RUNNER_TEMP/pgdg.asc" https://www.postgresql.org/media/keys/ACCC4CF8.asc
+          key_dir="$(mktemp -d "$RUNNER_TEMP/pgdg.XXXXXX")"
+          trap 'rm -rf -- "$key_dir"' EXIT
+          curl -fsSL --proto '=https' --proto-redir '=https' --retry 3 \
+            -o "$key_dir/pgdg.asc" https://www.postgresql.org/media/keys/ACCC4CF8.asc
+          fingerprint="$(gpg --homedir "$key_dir" --batch --with-colons --show-keys "$key_dir/pgdg.asc" |
+            awk -F: '$1 == "pub" { primary = 1 } $1 == "sub" { primary = 0 } $1 == "fpr" && primary { print $10; primary = 0 }')"
+          if [[ "$fingerprint" != "B97B0AFCAA1A47F044F244A07FCC7D46ACCC4CF8" ]]; then
+            echo "::error::Unexpected PostgreSQL APT signing key fingerprint"
+            exit 1
+          fi
           sudo install -d /usr/share/postgresql-common/pgdg
-          sudo install -m 0644 "$RUNNER_TEMP/pgdg.asc" /usr/share/postgresql-common/pgdg/apt.postgresql.org.asc
+          sudo install -m 0644 "$key_dir/pgdg.asc" /usr/share/postgresql-common/pgdg/apt.postgresql.org.asc
           . /etc/os-release
           printf 'deb [signed-by=/usr/share/postgresql-common/pgdg/apt.postgresql.org.asc] https://apt.postgresql.org/pub/repos/apt %s-pgdg main\n' "$VERSION_CODENAME" | sudo tee /etc/apt/sources.list.d/pgdg.list >/dev/null
           install_packages() { sudo apt-get install -y -o Acquire::Retries=3 postgresql-17 postgresql-contrib-17; }
