@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdtempSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import {
@@ -71,6 +71,9 @@ test('token discovery supports --env-file path', (t) => {
   writeFileSync(envFile, 'CIRCLE_TOKEN=custom-token\n');
   const result = discoverCircleToken({}, { cwd: dir, envFile });
   assert.equal(result.token, 'custom-token');
+  mkdirSync(join(dir, 'config'));
+  writeFileSync(join(dir, 'config', 'custom.env'), 'CIRCLE_TOKEN=nested-token\n');
+  assert.equal(discoverCircleToken({}, { cwd: dir, envFile: 'config/custom.env' }).token, 'nested-token');
 });
 
 test('explicit env-file rejects a path outside the checkout', (t) => {

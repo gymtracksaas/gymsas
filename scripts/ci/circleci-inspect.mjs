@@ -1,5 +1,5 @@
 import { execFileSync } from 'node:child_process';
-import { existsSync, readFileSync, realpathSync, statSync } from 'node:fs';
+import { existsSync, readFileSync, readdirSync, realpathSync, statSync } from 'node:fs';
 import { isAbsolute, join, relative, resolve, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { parseArgs, parseEnv } from 'node:util';
@@ -36,12 +36,25 @@ export function loadEnvFile(path) {
 }
 
 function explicitEnvFilePath(cwd, envFile) {
-  const path = realpathSync(resolve(cwd, envFile));
-  const roots = [cwd, primaryCheckoutRoot(cwd)].map((root) => realpathSync(root));
-  if (!statSync(path).isFile() || !roots.some((root) => {
+  const roots = [cwd, primaryCheckoutRoot(cwd)].map((root) => resolve(root));
+  const requested = resolve(cwd, envFile);
+  const inside = (root, path) => {
     const within = relative(root, path);
-    return within !== '..' && !within.startsWith(`..${sep}`) && !isAbsolute(within);
-  })) throw new Error('Explicit env-file is outside the checkout or is not a regular file.');
+    return within !== '' && within !== '..' && !within.startsWith(`..${sep}`) && !isAbsolute(within);
+  };
+  const root = roots.find((candidate) => inside(candidate, requested));
+  if (!root) throw new Error('Explicit env-file is outside the checkout or is not a regular file.');
+  const allowedRoots = roots.map((allowed) => realpathSync(allowed));
+  let path = realpathSync(root);
+  for (const name of relative(root, requested).split(sep)) {
+    const entry = readdirSync(path).find((item) => item === name);
+    if (!entry) throw new Error('Explicit env-file does not exist in the checkout.');
+    path = realpathSync(join(path, entry));
+    if (!allowedRoots.some((allowed) => inside(allowed, path))) {
+      throw new Error('Explicit env-file is outside the checkout or is not a regular file.');
+    }
+  }
+  if (!statSync(path).isFile()) throw new Error('Explicit env-file is outside the checkout or is not a regular file.');
   return path;
 }
 
@@ -281,7 +294,7 @@ async function verifyFeatureDatabaseEvidence({ pipeline, jobs, sha, cwd, token, 
   const ran = receipts[0].path === 'database-run-receipt' && logs.length === 1;
   let expectedSkip;
   if (receipts[0].path === 'database-skip-receipt' && logs.length === 0) {
-    expectedSkip = execFileSync('bash', [fileURLToPath(new URL('./database-validation-diff.sh', import.meta.url)), commitSha(sha)], {
+    expectedSkip = execFileSync('bash', [fileURLToPath(new URL('./database-validation-diff.sh', import.meta.url)), sha], {
       cwd,
       encoding: 'utf8',
       timeout: 30000,
