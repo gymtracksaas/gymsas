@@ -123,10 +123,23 @@ test('an operator crops, saves, reuses and removes a large member photo', async 
   expect(statuses).toHaveLength(1);
   await captureProofScreenshot(page, testInfo, 'profile-photo-member');
 
+  const setVersion = (version: string) => acceptance.harness.adminSql(`UPDATE app.customers SET photo_version = ${version} WHERE id = '${memberId}';`);
+  const savedVersion = stored[0].slice(stored[0].lastIndexOf('/') + 1, -'.webp'.length);
+  setVersion('NULL');
+  await page.getByRole('link', { name: 'Modifier le membre' }).click();
+  const edit = page.getByRole('dialog', { name: 'Modifier le membre' });
+  await edit.getByLabel('Nom', { exact: true }).fill('Edited');
+  await edit.getByRole('button', { name: 'Enregistrer le membre' }).click();
+  await expect(edit).toBeHidden();
+  await expect(page.getByRole('img', { name: 'Aucune photo de profil' })).toBeVisible();
+  setVersion(`'${savedVersion}'`);
+  await page.reload();
+  await expectLoadedPhoto(page, 'Photo de Photo Edited');
+
   const removal = page.getByRole('button', { name: 'Supprimer la photo' });
   await page.route('**/api/profile-photos/**', (route) => route.fulfill({ status: 503 }), { times: 1 });
   await removal.click();
-  await expect(page.getByRole('status').filter({ hasText: 'Impossible de supprimer la photo.' })).toBeVisible();
+  await expect(page.getByRole('alert').filter({ hasText: 'Impossible de supprimer la photo.' })).toBeVisible();
   await expect(removal).toBeFocused();
   await removal.press('Enter');
   await expect(page.getByRole('img', { name: 'Aucune photo de profil' })).toBeVisible();

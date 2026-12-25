@@ -1,6 +1,6 @@
-import Link from "next/link";
 import { redirect } from "next/navigation";
 
+import { ActionLink, ActionRow, LogoutForm } from "@/components/actions";
 import { AppScreen } from "@/components/app-screen";
 import { StateCardView } from "@/components/state-card";
 import { Card } from "@/components/ui/card";
@@ -27,10 +27,10 @@ export default async function ProfilePage() {
         <p className="text-xs font-semibold tracking-wide text-muted-foreground uppercase">Adresse e-mail</p>
         <p className="mt-1 break-all text-sm">{email}</p>
       </div>
-      <div className="flex flex-wrap gap-3">
-        <Link className="inline-flex min-h-11 items-center rounded-lg border border-border px-4 font-medium no-underline hover:bg-muted/50" href="/dashboard" prefetch={false}>Retour au tableau de bord</Link>
-        <form action="/logout" method="POST"><button className="min-h-11 rounded-lg border border-border px-4 font-medium hover:bg-muted/50" type="submit">Se déconnecter</button></form>
-      </div>
+      <ActionRow>
+        <ActionLink emphasis="secondary" href="/dashboard">Retour au tableau de bord</ActionLink>
+        <LogoutForm />
+      </ActionRow>
     </Card>
   </AppScreen>;
 }

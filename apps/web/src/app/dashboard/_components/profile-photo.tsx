@@ -38,9 +38,15 @@ export function ProfilePhoto({ kind, id, organizationId, label, photoVersion, ed
   const chooser = useRef<HTMLButtonElement>(null);
   const remover = useRef<HTMLButtonElement>(null);
   const [version, setVersion] = useState(photoVersion);
+  const [receivedVersion, setReceivedVersion] = useState(photoVersion);
   const [failedUrl, setFailedUrl] = useState<string | null>(null);
   const [pending, setPending] = useState(false);
   const [message, setMessage] = useState<string | null>(null);
+  const [failure, setFailure] = useState<string | null>(null);
+  if (receivedVersion !== photoVersion) {
+    setReceivedVersion(photoVersion);
+    setVersion(photoVersion);
+  }
   const query = new URLSearchParams({
     ...(organizationId ? { organization: organizationId } : {}),
     ...(version ? { v: version } : {}),
@@ -70,12 +76,14 @@ export function ProfilePhoto({ kind, id, organizationId, label, photoVersion, ed
     if (pending) return;
     setPending(true);
     setMessage(null);
+    setFailure(null);
     const removed = await fetch(url, { method: "DELETE", cache: "no-store", signal: AbortSignal.timeout(UPLOAD_TIMEOUT_MS) })
       .then((response) => response.ok, () => false);
     flushSync(() => {
       setPending(false);
       if (removed) setVersion(null);
-      setMessage(removed ? "Photo supprimée." : "Impossible de supprimer la photo. Réessayez.");
+      setMessage(removed ? "Photo supprimée." : null);
+      setFailure(removed ? null : "Impossible de supprimer la photo. Réessayez.");
     });
     (removed ? chooser : remover).current?.focus();
   };
@@ -84,7 +92,8 @@ export function ProfilePhoto({ kind, id, organizationId, label, photoVersion, ed
     if (fileInput.current) fileInput.current.value = "";
     if (!chosen) return;
     const problem = photoFileError(chosen);
-    setMessage(problem);
+    setMessage(null);
+    setFailure(problem);
     if (!problem) setFile(chosen);
   };
 
@@ -100,7 +109,8 @@ export function ProfilePhoto({ kind, id, organizationId, label, photoVersion, ed
         {removable ? <Button className="min-h-11" disabled={pending} onClick={remove} ref={remover} type="button" variant="outline">Supprimer la photo</Button> : null}
       </div>
       <p className="text-xs text-muted-foreground">JPEG, PNG ou WebP, jusqu’à 25 Mo. Vous pourrez la recadrer.</p>
-      <p aria-live="polite" className="text-sm" role="status">{message}</p>
+      {failure ? <p className="text-sm text-destructive" role="alert">{failure}</p> : null}
+      <p className="text-sm" role="status">{message}</p>
     </div> : null}
     {file ? <PhotoCropDialog file={file} onClose={() => setFile(null)} onCloseAutoFocus={() => chooser.current?.focus()} onSave={save} /> : null}
   </div>;
