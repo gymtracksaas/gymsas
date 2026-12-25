@@ -12,6 +12,12 @@ Rolling ledger of recent non-trivial Gymtrack tasks used by the [workflow skill]
 
 ## Entries (newest first)
 
+### 2026-12-25 — Issue #740 (Sonar web regex findings)
+- **Lane & model(s):** Standard — Codex, solo.
+- **Friction / mistake observed:** Sonar flagged four regex patterns whose matching cost grows on long input.
+- **Root cause:** Grouping, path trimming and email validation used lookaheads or ambiguous repetition.
+- **Guardrail proposal:** None (one-off). Focused long-input and validation cases protect the replacement loops.
+
 ### 2026-12-25 — Issue #737 (Sonar accessibility findings)
 - **Lane & model(s):** Standard — Codex, solo.
 - **Friction / mistake observed:** The focused runner rejected an absolute reporter path on Windows; review found that the readings load-more button lost focus when it disappeared.
@@ -132,9 +138,3 @@ Rolling ledger of recent non-trivial Gymtrack tasks used by the [workflow skill]
 - **Friction / mistake observed:** Cancelling the review or a withdrawal also lost the keyboard focus, although the issue described this only after publishing.
 - **Root cause:** A Radix dialog opened without `DialogTrigger` cancels its own focus return and has no trigger to focus.
 - **Guardrail:** None (one-off). The publication journey checks the focus after each way of closing. Give a dialog without a trigger its own `onCloseAutoFocus`.
-
-### 2026-12-23 — Issue #638 (plain words on staff and role pages)
-- **Lane & model(s):** Simple — Claude Opus, solo.
-- **Friction / mistake observed:** The issue named the detail pages, but the role edit preview on the same page also listed staff and site identifiers, permission keys and a machine date.
-- **Root cause:** The requirement label had an optional name map, so a caller that forgot it printed raw keys.
-- **Guardrail:** Shipped: the name map is required, and `access-pages.test.mjs` searches the rendered text of four pages for identifiers and keys.

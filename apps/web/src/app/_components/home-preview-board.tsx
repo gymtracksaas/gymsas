@@ -1,6 +1,7 @@
 "use client";
 
 import { Button } from "@/components/ui/button";
+import { groupThousands } from "@/lib/format";
 import { useState } from "react";
 import { Check, RotateCcw } from "lucide-react";
 import styles from "../page.module.css";
@@ -38,7 +39,7 @@ const INITIAL_MEMBERS: readonly DemoMember[] = [
 ];
 
 function formatMad(value: number): string {
-  return value.toString().replace(/\B(?=(\d{3})+(?!\d))/g, "\u00A0");
+  return groupThousands(value.toString());
 }
 
 export function HomePreviewBoard() {

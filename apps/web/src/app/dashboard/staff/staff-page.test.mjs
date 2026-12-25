@@ -126,6 +126,8 @@ test("a refused field is named, keeps every value and sends nothing", async () =
   for (const [overrides, field] of [
     [{ displayName: "   " }, "displayName"],
     [{ email: "sara@example" }, "email"],
+    [{ email: "sara@sub@domain.test" }, "email"],
+    [{ email: "sara@sub. test" }, "email"],
     [{ email: `${"a".repeat(250)}@example.test` }, "email"],
     [{ customRoleId: "" }, "customRoleId"],
   ]) {

@@ -59,6 +59,8 @@ test("route normalizer covers exactly the real App Router routes and never retur
     [undefined, "unknown_route"],
   ];
   for (const [input, expected] of cases) assert.equal(routeTemplate(input, origin), expected, String(input));
+  assert.equal(routeTemplate(`/dashboard/members/${"a".repeat(30_000)}`, origin), "/dashboard/members/[memberId]");
+  assert.equal(routeTemplate(`/dashboard/members/${"a".repeat(30_000)}/`, origin), "/dashboard/members/[memberId]");
 });
 
 test("route attribution survives encoded, relative, protocol-relative and malformed inputs across pageload, navigation, fetch and server actions", () => {

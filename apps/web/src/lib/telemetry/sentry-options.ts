@@ -55,7 +55,9 @@ export function routeTemplate(input: string | undefined, appOrigin?: string, cur
   try { url = new URL(input, currentHref && new URL(currentHref).origin === origin ? currentHref : origin); }
   catch { return "unknown_route"; }
   if (url.origin !== origin) return "external_request";
-  const path = url.pathname.length > 1 ? url.pathname.replace(/\/+$/, "") : url.pathname;
+  let end = url.pathname.length;
+  while (end > 1 && url.pathname[end - 1] === "/") end--;
+  const path = url.pathname.slice(0, end);
   const segments = decodedSegments(path);
   if (!segments) return "unknown_route";
   const match = compiledRoutes.find((route) => route.length === segments.length &&

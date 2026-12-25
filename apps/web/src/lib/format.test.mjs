@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { formatMad, formatPrice, formatSiteDate, formatSiteDateTime } from "./format.ts";
+import { formatMad, formatPrice, formatSiteDate, formatSiteDateTime, groupThousands } from "./format.ts";
 
 test("the configured site zone controls the displayed day across host timezones", () => {
   const previous = process.env.TZ;
@@ -50,4 +50,10 @@ test("amounts group thousands without a breaking space", () => {
 test("an invalid amount shows nothing instead of an invented value", () => {
   for (const price of ["", "300", "300.5", "300,00", "300.000", "-300.00", "1e3", "1 000.00", "undefined"]) assert.equal(formatPrice(price), "");
   for (const minor of ["", "-1", "12.50", "12x"]) assert.equal(formatMad(minor), "");
+});
+
+test("long amounts group in linear chunks without losing digits", () => {
+  const digits = "123".repeat(10_000);
+  assert.equal(groupThousands(digits), Array(10_000).fill("123").join("\u00a0"));
+  assert.equal(formatMad(`${digits}45`), `${Array(10_000).fill("123").join("\u00a0")},45\u00a0MAD`);
 });
