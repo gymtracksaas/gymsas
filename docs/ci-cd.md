@@ -19,8 +19,29 @@ the `production` job guard in [GymTrack release](../.github/workflows/release.ym
 and are not referenced outside the production job.
 
 [Dependency review](../.github/workflows/dependency-review.yml) runs on pull requests to `develop`
-and `main` with read-only tokens. [CodeQL](../.github/workflows/codeql.yml) scans
-`javascript-typescript` on push and pull request to those branches and on a weekly schedule.
+and `main` with read-only tokens.
+
+### CodeQL
+
+[CodeQL](../.github/workflows/codeql.yml) runs the `security-extended` suite on pull requests and pushes to
+`develop` and `main`, and every Monday from `main`. Two parallel jobs scan `javascript-typescript` and `actions`
+(workflow files) and upload separate results. It does not scan SQL: the PostgreSQL policy suites cover RLS and
+migrations. **Today it is advisory: no rule requires its results.**
+
+Handle every new alert: fix it, or dismiss it on GitHub with a written reason. Never disable a query to get a
+clean result. The repository is public, so follow [SECURITY.md](../SECURITY.md) for a real vulnerability and do
+not describe it in an issue or pull request.
+
+Blocking merges comes in stages. Stages 2 and 3 change GitHub settings, and each needs the owner's separate approval:
+
+| Stage | Before it starts | What changes |
+|---|---|---|
+| 1. Advisory | Now | Alerts appear on the pull request. Nothing is blocked |
+| 2. `develop` | Both languages have results on `develop`, every alert is fixed or dismissed with a reason, and a normal and a Dependabot pull request pass | A branch rule on `develop` requires **code scanning results** from CodeQL: security alerts **High or higher**, other alerts **None** |
+| 3. `main` | Stage 2 blocks a throwaway draft pull request with an unsafe sample, and a release has put this workflow and its results on `main` | The same rule covers `main` |
+
+The rule also blocks a pull request while CodeQL is running, failed or missing. If CodeQL is down, only the owner
+can lift the rule. `validation-gate` and `release-gate` do not change at any stage.
 
 ### SonarQube Cloud scan
 
