@@ -889,7 +889,8 @@ async function visibleColumn(
       .expect(forbiddenBody);
 
     // The same identities are allowed in the activated deployment.
-    await api(app, 'paymentsRead').get('/payments').expect(200);
+    const activated = await api(app, 'paymentsRead').get('/payments').expect(200);
+    expect(activated.body.items.map((item: { id: string }) => item.id)).toContain(paymentAtlasOne);
   });
 
   it('keeps the legacy Owner and Manager paths unchanged', async () => {

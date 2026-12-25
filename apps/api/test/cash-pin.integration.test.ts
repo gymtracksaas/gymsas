@@ -249,11 +249,11 @@ describe('staff cash collection with the 4-digit PIN', () => {
   });
 
   it('fails closed for unassigned sites, missing grants and suspended organizations', async () => {
-    await api('collector')
+    const unassignedSite = await api('collector')
       .post('/payments')
       .set('Idempotency-Key', 'cash-ac5-unassigned-site-000001')
-      .send({ periodId: periodATwo, amountMinor: '25000', pin: '4321' })
-      .expect(404);
+      .send({ periodId: periodATwo, amountMinor: '25000', pin: '4321' });
+    expect(unassignedSite.status).toBe(404);
     await api('limitedCollector')
       .post('/payments')
       .set('Idempotency-Key', 'cash-ac5-missing-grant-000001')
@@ -273,6 +273,7 @@ describe('staff cash collection with the 4-digit PIN', () => {
 
   it('never admits a payments.collect holder to the reversal table', async () => {
     const [payment] = await harness.admin`SELECT id FROM app.payments WHERE organization_id = ${orgA} LIMIT 1`;
+    expect(payment?.id).toBeDefined();
     const rejection = harness.database
       .withIdentityWrite(collector, async (tx) =>
         tx.execute(

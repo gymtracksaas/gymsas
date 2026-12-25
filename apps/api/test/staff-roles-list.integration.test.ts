@@ -170,7 +170,8 @@ describe('staff roles list credential parity', () => {
       }),
     );
     try {
-      await api().get('/staff-roles').expect(403);
+      const response = await api().get('/staff-roles');
+      expect(response.status).toBe(403);
     } finally {
       intercept.mockRestore();
       await admin`DELETE FROM private.credential_gates WHERE auth_user_id = ${atlasOwner}`;

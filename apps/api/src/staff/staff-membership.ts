@@ -37,10 +37,10 @@ export async function loadActiveSiteIds(
   organizationId: string,
   membershipIds: readonly string[],
 ): Promise<Map<string, string[]>> {
+  if (membershipIds.length === 0) return new Map();
   const byMembership = new Map<string, string[]>(
     membershipIds.map((id) => [id, []]),
   );
-  if (membershipIds.length === 0) return byMembership;
   const predicates: SQL[] = [
     eq(siteAssignments.organizationId, organizationId),
     inArray(siteAssignments.staffMembershipId, [...membershipIds]),

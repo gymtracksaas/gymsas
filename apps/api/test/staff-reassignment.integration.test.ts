@@ -404,10 +404,11 @@ describe('Owner reassigns staff through real restricted-role PostgreSQL (GYM-89)
   it('refuses protected, revoked, legacy, foreign and non-Owner targets', async () => {
     const role = await createRole(['plans.read']);
     // Protected Owner.
-    await api().post(`/staff/${id(32)}/assignment-edits`, {
+    const protectedOwner = await api().post(`/staff/${id(32)}/assignment-edits`, {
       customRoleId: role,
       siteIds: [],
-    }).expect(403);
+    });
+    expect(protectedOwner.status).toBe(403);
     // Legacy Manager conversion is not approved.
     await api().post(`/staff/${id(33)}/assignment-edits`, {
       customRoleId: role,
@@ -478,8 +479,9 @@ describe('Owner reassigns staff through real restricted-role PostgreSQL (GYM-89)
       intent: preview.body.intent,
     }).expect(403);
     // The original actor still holds the valid intent.
-    await api().post(`/staff/${employeeMembership}/assignment-edits/confirm`, {
+    const confirmed = await api().post(`/staff/${employeeMembership}/assignment-edits/confirm`, {
       intent: preview.body.intent,
-    }).expect(200);
+    });
+    expect(confirmed.status).toBe(200);
   });
 });

@@ -192,7 +192,7 @@ export class AdminProvisioningService {
             ? 1
             : typeof pageInput === 'string' && /^[1-9][0-9]*$/.test(pageInput)
               ? Number(pageInput)
-              : NaN;
+              : Number.NaN;
         if (
           !Number.isSafeInteger(page) ||
           page < 1 ||

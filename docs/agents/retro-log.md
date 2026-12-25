@@ -12,6 +12,12 @@ Rolling ledger of recent non-trivial Gymtrack tasks used by the [workflow skill]
 
 ## Entries (newest first)
 
+### 2026-12-25 — Issue #750 (explicit assertions)
+- **Lane & models** Standard, GPT-6.2 Sol low and Codex review.
+- **Friction** Sonar missed assertions chained through Supertest.
+- **Root cause** The test runner and static analyzer recognize different assertion forms.
+- **Guardrail proposal** None (one-off). Check HTTP results directly with Vitest and preserve the same requests.
+
 ### 2026-12-25 — Issue #748 (input handling)
 - **Lane & models** Standard, GPT-6.2 Sol low and Codex review.
 - **Friction** Two Casablanca tests differed between Node versions.
@@ -131,9 +137,3 @@ Rolling ledger of recent non-trivial Gymtrack tasks used by the [workflow skill]
 - **Friction / mistake observed:** The first design put one **Add staff** dialog in the header and one in the empty list. The first creation fills the list, so the dialog of the empty list would disappear before it could confirm the result.
 - **Root cause:** The state of a dialog lived beside a button that its own success removes.
 - **Guardrail:** None (one-off). One provider around the page owns the dialog, and the cashier journey creates from the empty list and checks the confirmation and the focus.
-
-### 2026-12-23 — Issue #644 (Échéances and Caisse on a phone)
-- **Lane & model(s):** Standard — Claude Opus, solo.
-- **Friction / mistake observed:** The checkout remembered the focused element to return to, but Safari on iPhone does not focus a button that is touched, so closing the dialog could not return to the row.
-- **Root cause:** The opener was read from `document.activeElement` instead of the event.
-- **Guardrail:** None (one-off). `CheckoutWorkspace.open` now requires the button, and the journey checks the focus after closing.

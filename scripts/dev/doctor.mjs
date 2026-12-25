@@ -218,7 +218,12 @@ export function formatJson(report) {
   return `${JSON.stringify(report, null, 2)}\n`;
 }
 
-export function run(argv, io = { out: text => process.stdout.write(text), err: text => process.stderr.write(text) }) {
+const defaultIo = {
+  out: text => process.stdout.write(text),
+  err: text => process.stderr.write(text),
+};
+
+export function run(argv, io = defaultIo) {
   const parsed = parseArguments(argv);
   if (parsed.kind === 'usage') {
     io.out(`${USAGE}\n`);

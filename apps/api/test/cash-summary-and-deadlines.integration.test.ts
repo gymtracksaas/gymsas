@@ -1234,24 +1234,36 @@ describe('issue 62 cash summary (AC1, AC2)', () => {
   });
 
   it('denies a legacy Manager with 403 instead of zeroed totals', async () => {
-    await api(app, 'manager').get('/payments/summary').expect(403).expect(forbiddenBody);
+    const response = await api(app, 'manager').get('/payments/summary');
+    expect(response.status).toBe(403);
+    expect(response.body).toEqual(forbiddenBody);
   });
 
   it('denies a payments.collect-only custom role with 403', async () => {
-    await api(app, 'collectOnly').get('/payments/summary').expect(403).expect(forbiddenBody);
+    const response = await api(app, 'collectOnly').get('/payments/summary');
+    expect(response.status).toBe(403);
+    expect(response.body).toEqual(forbiddenBody);
   });
 
   it('denies a custom role whose stored grant the rollout has not activated', async () => {
-    await api(disabledApp, 'summary').get('/payments/summary').expect(403).expect(forbiddenBody);
+    const response = await api(disabledApp, 'summary').get('/payments/summary');
+    expect(response.status).toBe(403);
+    expect(response.body).toEqual(forbiddenBody);
   });
 
   it('denies a foreign organization header', async () => {
-    await api(app, 'foreign', atlas).get('/payments/summary').expect(403).expect(forbiddenBody);
-    await api(app, 'owner', rif).get('/payments/summary').expect(403).expect(forbiddenBody);
+    const foreignStaff = await api(app, 'foreign', atlas).get('/payments/summary');
+    expect(foreignStaff.status).toBe(403);
+    expect(foreignStaff.body).toEqual(forbiddenBody);
+    const foreignOwner = await api(app, 'owner', rif).get('/payments/summary');
+    expect(foreignOwner.status).toBe(403);
+    expect(foreignOwner.body).toEqual(forbiddenBody);
   });
 
   it('denies a revoked staff member', async () => {
-    await api(app, 'revoked').get('/payments/summary').expect(403).expect(forbiddenBody);
+    const response = await api(app, 'revoked').get('/payments/summary');
+    expect(response.status).toBe(403);
+    expect(response.body).toEqual(forbiddenBody);
   });
 });
 
@@ -1367,7 +1379,9 @@ describe('issue 625 cash totals follow the next request', () => {
   });
 
   it('refuses a platform administrator without a membership', async () => {
-    await api(app, 'platformAdmin', cashGym).get('/payments/summary').expect(403).expect(forbiddenBody);
+    const response = await api(app, 'platformAdmin', cashGym).get('/payments/summary');
+    expect(response.status).toBe(403);
+    expect(response.body).toEqual(forbiddenBody);
   });
 });
 
@@ -1539,12 +1553,12 @@ describe('issue 62 cash ledger filters (AC3)', () => {
   });
 
   it('rejects invalid filter combinations with the validation contract', async () => {
-    await api(app, 'owner')
-      .get('/payments?receivedFrom=2026-01-10&receivedTo=2026-01-01')
-      .expect(400);
-    await api(app, 'owner').get('/payments?receivedFrom=not-a-date').expect(400);
-    await api(app, 'owner').get('/payments?recordedByAuthUserId=not-a-uuid').expect(400);
-    await api(app, 'owner').get('/membership-periods?receivedFrom=2026-01-01').expect(400);
+    const invertedRange = await api(app, 'owner')
+      .get('/payments?receivedFrom=2026-01-10&receivedTo=2026-01-01');
+    expect(invertedRange.status).toBe(400);
+    expect((await api(app, 'owner').get('/payments?receivedFrom=not-a-date')).status).toBe(400);
+    expect((await api(app, 'owner').get('/payments?recordedByAuthUserId=not-a-uuid')).status).toBe(400);
+    expect((await api(app, 'owner').get('/membership-periods?receivedFrom=2026-01-01')).status).toBe(400);
   });
 });
 
@@ -1583,8 +1597,10 @@ describe('deadline list credential transaction', () => {
         (auth_user_id, generation, state, organization_id, issued_at, expires_at, invalid_before, completed_at)
         VALUES (${atlasOwner}, 1, 'completed', ${atlas}, ${issued},
           ${new Date(issued.getTime() + 72 * 60 * 60 * 1000)}, ${cutoff}, ${cutoff})`;
-      await api(app, 'owner').get('/membership-deadlines').expect(200).expect('Cache-Control', 'private, no-store');
-      await api(app, 'owner').get('/membership-deadlines/export').expect(200);
+      const list = await api(app, 'owner').get('/membership-deadlines');
+      expect(list.status).toBe(200);
+      expect(list.headers['cache-control']).toBe('private, no-store');
+      expect((await api(app, 'owner').get('/membership-deadlines/export')).status).toBe(200);
     } finally {
       jwt.mockRestore();
       await admin`DELETE FROM private.credential_gates WHERE auth_user_id = ${atlasOwner}`;
@@ -1614,8 +1630,10 @@ describe('deadline list credential transaction', () => {
           ${new Date(issued.getTime() + 72 * 60 * 60 * 1000)}, ${issued}, ${issued})`;
       return work(tx);
     }));
-    try { await api(app, 'owner').get('/membership-deadlines').expect(403); }
-    finally {
+    try {
+      const response = await api(app, 'owner').get('/membership-deadlines');
+      expect(response.status).toBe(403);
+    } finally {
       intercept.mockRestore();
       await admin`DELETE FROM private.credential_gates WHERE auth_user_id = ${atlasOwner}`;
     }
@@ -1834,55 +1852,55 @@ describe('issue 62 expired deadlines (AC4)', () => {
   });
 
   it('denies the overdue view to roles without effective periods.read', async () => {
-    await api(app, 'deadlinesMinimal')
-      .get('/membership-deadlines?view=overdue')
-      .expect(403)
-      .expect(forbiddenBody);
-    await api(partialApp, 'deadlinesPartial')
-      .get('/membership-deadlines?view=overdue')
-      .expect(403)
-      .expect(forbiddenBody);
-    await api(app, 'collectDeadlines')
-      .get('/membership-deadlines?view=overdue')
-      .expect(403)
-      .expect(forbiddenBody);
-    await api(app, 'deadlines')
-      .get('/membership-deadlines?view=overdue')
-      .expect(200);
+    const minimal = await api(app, 'deadlinesMinimal')
+      .get('/membership-deadlines?view=overdue');
+    expect(minimal.status).toBe(403);
+    expect(minimal.body).toEqual(forbiddenBody);
+    const partial = await api(partialApp, 'deadlinesPartial')
+      .get('/membership-deadlines?view=overdue');
+    expect(partial.status).toBe(403);
+    expect(partial.body).toEqual(forbiddenBody);
+    const collect = await api(app, 'collectDeadlines')
+      .get('/membership-deadlines?view=overdue');
+    expect(collect.status).toBe(403);
+    expect(collect.body).toEqual(forbiddenBody);
+    const fullAccess = await api(app, 'deadlines')
+      .get('/membership-deadlines?view=overdue');
+    expect(fullAccess.status).toBe(200);
   });
 
   it('denies an unassigned site, a foreign organization and a revoked member', async () => {
-    await api(app, 'deadlines')
-      .get(`/membership-deadlines?view=expired&siteId=${atlasTwo}`)
-      .expect(403)
-      .expect(forbiddenBody);
-    await api(app, 'manager')
-      .get(`/membership-deadlines?view=expired&siteId=${atlasTwo}`)
-      .expect(403)
-      .expect(forbiddenBody);
-    await api(app, 'foreign', atlas)
-      .get('/membership-deadlines?view=expired')
-      .expect(403)
-      .expect(forbiddenBody);
-    await api(app, 'owner', rif)
-      .get('/membership-deadlines?view=expired')
-      .expect(403)
-      .expect(forbiddenBody);
-    await api(app, 'revoked')
-      .get('/membership-deadlines?view=expired')
-      .expect(403)
-      .expect(forbiddenBody);
+    const deadlineReader = await api(app, 'deadlines')
+      .get(`/membership-deadlines?view=expired&siteId=${atlasTwo}`);
+    expect(deadlineReader.status).toBe(403);
+    expect(deadlineReader.body).toEqual(forbiddenBody);
+    const manager = await api(app, 'manager')
+      .get(`/membership-deadlines?view=expired&siteId=${atlasTwo}`);
+    expect(manager.status).toBe(403);
+    expect(manager.body).toEqual(forbiddenBody);
+    const foreignStaff = await api(app, 'foreign', atlas)
+      .get('/membership-deadlines?view=expired');
+    expect(foreignStaff.status).toBe(403);
+    expect(foreignStaff.body).toEqual(forbiddenBody);
+    const foreignOwner = await api(app, 'owner', rif)
+      .get('/membership-deadlines?view=expired');
+    expect(foreignOwner.status).toBe(403);
+    expect(foreignOwner.body).toEqual(forbiddenBody);
+    const revoked = await api(app, 'revoked')
+      .get('/membership-deadlines?view=expired');
+    expect(revoked.status).toBe(403);
+    expect(revoked.body).toEqual(forbiddenBody);
   });
 
   it('denies a custom role without the members.read co-grant and unactivated grants', async () => {
-    await api(app, 'membershipsOnly')
-      .get('/membership-deadlines?view=expired')
-      .expect(403)
-      .expect(forbiddenBody);
-    await api(disabledApp, 'deadlines')
-      .get('/membership-deadlines?view=expired')
-      .expect(403)
-      .expect(forbiddenBody);
+    const missingCoGrant = await api(app, 'membershipsOnly')
+      .get('/membership-deadlines?view=expired');
+    expect(missingCoGrant.status).toBe(403);
+    expect(missingCoGrant.body).toEqual(forbiddenBody);
+    const disabledGrant = await api(disabledApp, 'deadlines')
+      .get('/membership-deadlines?view=expired');
+    expect(disabledGrant.status).toBe(403);
+    expect(disabledGrant.body).toEqual(forbiddenBody);
   });
 
   it('returns the typed size error before sending a CSV attachment', async () => {

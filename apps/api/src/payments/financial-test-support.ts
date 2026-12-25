@@ -44,7 +44,7 @@
  * PostgreSQL suite (`apps/api/test/financial-rbac.integration.test.ts`),
  * which has not been executed.
  */
-import { getTableName, SQL, sql } from 'drizzle-orm';
+import { getTableName, QueryPromise, SQL, sql } from 'drizzle-orm';
 import { PgDialect } from 'drizzle-orm/pg-core';
 
 import type {
@@ -238,7 +238,7 @@ function conditionParams(conditions: readonly unknown[]): unknown[] {
   return params;
 }
 
-type SelectBuilder = {
+type SelectBuilder = QueryPromise<unknown[]> & {
   getSQL: () => ReturnType<typeof sql>;
   from: (table: unknown) => SelectBuilder;
   as: (name: string) => SelectBuilder;
@@ -251,10 +251,6 @@ type SelectBuilder = {
   limit: (count: number) => SelectBuilder;
   offset: (count: number) => SelectBuilder;
   $dynamic: () => SelectBuilder;
-  then: <TResult1 = unknown, TResult2 = never>(
-    onfulfilled?: ((value: unknown[]) => TResult1 | PromiseLike<TResult1>) | null,
-    onrejected?: ((reason: unknown) => TResult2 | PromiseLike<TResult2>) | null,
-  ) => PromiseLike<TResult1 | TResult2>;
 };
 
 /**
@@ -273,77 +269,86 @@ function selectBuilder(
   let limit: number | undefined;
   let offset = 0;
 
-  const builder: SelectBuilder = {
-    getSQL: () => sql`SELECT 1`,
-    from(next) {
+  class FinancialSelect extends QueryPromise<unknown[]> {
+    getSQL() {
+      return sql`SELECT 1`;
+    }
+    from(next: unknown) {
       if (next instanceof SQL && dialect.sqlToQuery(next).sql.startsWith('private.payment_ledger_first_page(')) {
         table = 'payments';
-        return builder;
+        return this;
       }
       if (next && typeof next === 'object' && '__sourceTable' in next) {
         const sub = next as { __sourceTable: string | null; __sourceConditions?: unknown[] };
         table = sub.__sourceTable;
         if (sub.__sourceConditions) conditions.push(...sub.__sourceConditions);
-        return builder;
+        return this;
       }
       try {
         table = getTableName(next as never);
       } catch {
         table = null;
       }
-      return builder;
-    },
+      return this;
+    }
+
     as() {
       return Object.assign({}, projection ?? {}, {
         __sourceTable: table,
         __sourceConditions: [...conditions],
       }) as unknown as SelectBuilder;
-    },
-    innerJoin(_next, condition) {
+    }
+
+    innerJoin(_next: unknown, condition?: unknown) {
       if (condition !== undefined) conditions.push(condition);
-      return builder;
-    },
+      return this;
+    }
+
     leftJoinLateral() {
-      return builder;
-    },
-    leftJoin(_next, condition) {
+      return this;
+    }
+
+    leftJoin(_next: unknown, condition?: unknown) {
       if (condition !== undefined) conditions.push(condition);
-      return builder;
-    },
-    where(condition) {
+      return this;
+    }
+
+    where(condition?: unknown) {
       if (condition !== undefined) conditions.push(condition);
-      return builder;
-    },
+      return this;
+    }
+
     groupBy() {
-      return builder;
-    },
+      return this;
+    }
+
     orderBy() {
-      return builder;
-    },
-    limit(count) {
+      return this;
+    }
+
+    limit(count: number) {
       limit = count;
-      return builder;
-    },
-    offset(count) {
+      return this;
+    }
+
+    offset(count: number) {
       offset = count;
-      return builder;
-    },
+      return this;
+    }
+
     $dynamic() {
-      return builder;
-    },
-    // The Drizzle query builder this fake stands in for is itself a thenable,
-    // and the services await it directly, so the fake must be one too.
-    // oxlint-disable-next-line unicorn/no-thenable
-    then(onfulfilled, onrejected) {
+      return this;
+    }
+
+    async execute(): Promise<unknown[]> {
       const rows = resolve(table, conditionParams(conditions));
-      const paged =
-        limit === undefined
-          ? rows.slice(offset)
-          : rows.slice(offset, offset + limit);
-      return Promise.resolve(paged).then(onfulfilled, onrejected);
-    },
-  };
-  return builder;
+      return limit === undefined
+        ? rows.slice(offset)
+        : rows.slice(offset, offset + limit);
+    }
+  }
+
+  return new FinancialSelect();
 }
 /**
  * Whether a row's site is visible to the caller's scope.
