@@ -50,7 +50,16 @@ export async function createStaffAction(_state: CreateStaffState, data: FormData
   const siteIds = data.getAll("siteIds").filter((entry): entry is string => typeof entry === "string");
   const preserved = { displayName, email, customRoleId, siteIds, idempotencyKey };
   if (!displayName) return { ...preserved, field: "displayName", message: "Saisissez le nom de la personne." };
-  if (email.length > 254 || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) {
+  const atIndex = email.indexOf("@");
+  const domainDotIndex = email.indexOf(".", atIndex + 2);
+  if (
+    email.length > 254 ||
+    atIndex <= 0 ||
+    atIndex !== email.lastIndexOf("@") ||
+    domainDotIndex === -1 ||
+    domainDotIndex === email.length - 1 ||
+    /\s/.test(email)
+  ) {
     return { ...preserved, field: "email", message: "Saisissez une adresse e-mail complète, par exemple nom@exemple.com." };
   }
   if (!customRoleId) return { ...preserved, field: "customRoleId", message: "Choisissez un rôle." };

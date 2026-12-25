@@ -24,7 +24,7 @@ import {
 const root = realpathSync(resolve(dirname(fileURLToPath(import.meta.url)), '../..'));
 const LOAD_PLAN_ID = '00000000-0000-4000-8000-000000000701';
 const LOAD_CASH_PIN = '1234';
-const VALID_PROFILES = new Set(['smoke', 'load', 'stress']);
+const VALID_PROFILES = ['smoke', 'load', 'stress'];
 const LOOPBACK_HOSTS = new Set(['localhost', '127.0.0.1', '::1', '[::1]']);
 const FORBIDDEN_TARGET_SUFFIXES = ['.vercel.app', '.supabase.co'];
 const ALLOWED_API_TELEMETRY_KEYS = [
@@ -48,7 +48,8 @@ const { values } = parseArgs({
   },
 });
 
-if (!VALID_PROFILES.has(values.profile)) {
+const profile = VALID_PROFILES.find(candidate => candidate === values.profile);
+if (profile === undefined) {
   throw new Error(`Unsupported --profile ${values.profile}. Use smoke, load, or stress.`);
 }
 
@@ -373,11 +374,11 @@ function runK6(scriptPath, k6Overrides, reportPath, testId) {
 
 async function main() {
   const timestamp = new Date().toISOString().replaceAll(':', '-');
-  const artifactDir = join(root, '.cache/perf', `${timestamp}-${values.profile}`);
+  const artifactDir = join(root, '.cache/perf', `${timestamp}-${profile}`);
   mkdirSync(artifactDir, { recursive: true });
   const reportPath = join(artifactDir, 'report.html');
-  const scriptPath = join(root, 'tests/performance', `${values.profile}.ts`);
-  const testId = `${gitSha(true)}-${values.profile}-${Date.now()}`;
+  const scriptPath = join(root, 'tests/performance', `${profile}.ts`);
+  const testId = `${gitSha(true)}-${profile}-${Date.now()}`;
   const externalTarget = (values.target || mergedInput.GYMTRACK_LOAD_BASE_URL || '').trim();
 
   if (externalTarget) {

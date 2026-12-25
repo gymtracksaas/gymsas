@@ -234,6 +234,19 @@ describe('telemetry settings', () => {
     });
   });
 
+  it.each([
+    ['///', ''],
+    ['/otlp//collector///', '/otlp//collector'],
+  ])('removes trailing slashes from endpoint path %s', (path, expectedPath) => {
+    const origin = 'https://otlp-gateway-prod-eu-west-0.grafana.net';
+    expect(
+      readTelemetrySettings({
+        ...localCredentials,
+        GRAFANA_LOCAL_OTLP_ENDPOINT: origin + path,
+      }),
+    ).toMatchObject({ enabled: true, endpoint: origin + expectedPath });
+  });
+
   it('appends signal paths to the approved endpoint', () => {
     expect(
       otlpSignalUrl('https://otlp-gateway-prod-eu-west-0.grafana.net/otlp', 'traces'),

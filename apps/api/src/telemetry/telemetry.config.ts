@@ -140,7 +140,10 @@ function normalizeOtlpEndpoint(value: string | undefined): string | null {
   if (parsed.username || parsed.password) return null;
   if (parsed.search || parsed.hash) return null;
   if (!parsed.hostname.endsWith(approvedIngestionHostSuffix)) return null;
-  return `${parsed.origin}${parsed.pathname.replace(/\/+$/, '')}`;
+  const { pathname } = parsed;
+  let end = pathname.length;
+  while (end > 0 && pathname[end - 1] === '/') end--;
+  return `${parsed.origin}${pathname.slice(0, end)}`;
 }
 
 function parseOtlpHeaders(value: string | undefined): Record<string, string> | null {

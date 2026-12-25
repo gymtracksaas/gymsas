@@ -132,7 +132,7 @@ export function redactSecrets(text, secrets = []) {
     /([?&](?:x-amz-signature|x-amz-credential|x-amz-security-token|x-amz-signedheaders|x-goog-signature|x-goog-credential|x-goog-signedheaders|awsaccesskeyid|key-pair-id|signature|sig|googleaccessid|token|access_token|refresh_token|api_key|apikey|policy|expires|key))=[^&\s"'<>}#]+/gi,
     '$1=[REDACTED]',
   );
-  output = output.replace(/([a-z][a-z\d+.-]*:\/\/)[^/\s:@]+:[^/\s:@]+@/gi, '$1[REDACTED]:[REDACTED]@');
+  output = output.replace(/(?<![a-z\d+.-])([\d+.-]*[a-z][a-z\d+.-]*:\/\/)[^/\s:@]+:[^/\s:@]+@/gi, '$1[REDACTED]:[REDACTED]@');
   output = output.replace(
     /(["']?(?:authorization|token|access_token|refresh_token|private[-_]?token|password|secret|api[-_]?key|circle[-_]?token)["']?\s*[:=]\s*)"(?:\\.|[^"\\])*"/gi,
     '$1"[REDACTED]"',
@@ -344,10 +344,16 @@ export async function fetchJobDetail(projectSlug, jobNumber, token) {
 function projectSlugFromGit(cwd) {
   try {
     const remote = git(cwd, ['config', '--get', 'remote.origin.url']);
-    const match = /[:/]([^/]+)\/([^/]+?)(?:\.git)?$/.exec(remote);
-    if (!match) return null;
-    if (/github\.com/i.test(remote)) return `gh/${match[1]}/${match[2]}`;
-    if (/bitbucket\.org/i.test(remote)) return `bb/${match[1]}/${match[2]}`;
+    const repoStart = remote.lastIndexOf('/');
+    if (repoStart <= 0 || repoStart === remote.length - 1) return null;
+    const previousSlash = remote.lastIndexOf('/', repoStart - 1);
+    const ownerStart = previousSlash === -1 ? remote.indexOf(':') : previousSlash;
+    if (ownerStart === -1 || ownerStart >= repoStart - 1) return null;
+    const owner = remote.slice(ownerStart + 1, repoStart);
+    const repo = remote.slice(repoStart + 1);
+    const name = repo.length > 4 && repo.endsWith('.git') ? repo.slice(0, -4) : repo;
+    if (/github\.com/i.test(remote)) return `gh/${owner}/${name}`;
+    if (/bitbucket\.org/i.test(remote)) return `bb/${owner}/${name}`;
   } catch {
   }
   return null;

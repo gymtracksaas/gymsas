@@ -1,6 +1,7 @@
 "use client";
 
 import { Button } from "@/components/ui/button";
+import { groupDecimalDigits } from "@/lib/format";
 import { useState } from "react";
 import { Check, RotateCcw } from "lucide-react";
 import styles from "../page.module.css";
@@ -36,10 +37,6 @@ const INITIAL_MEMBERS: readonly DemoMember[] = [
   { id: "m8", siteId: "ocean", name: "Othmane L.", code: "GT-002041", plan: "Mensuel", due: "dans 19 jours", amountMad: 350, status: "Actif", tone: "actif" },
   { id: "m9", siteId: "ocean", name: "Nadia S.", code: "GT-002058", plan: "Semestriel", due: "dans 3 mois", amountMad: 1600, status: "Actif", tone: "actif" },
 ];
-
-function formatMad(value: number): string {
-  return value.toString().replace(/\B(?=(\d{3})+(?!\d))/g, "\u00A0");
-}
 
 export function HomePreviewBoard() {
   const [siteId, setSiteId] = useState<"atlas" | "ocean">("atlas");
@@ -118,7 +115,7 @@ export function HomePreviewBoard() {
         <div className={styles["total-money"]}>
           <dt>Enregistré ce mois</dt>
           <dd>
-            {formatMad(site.collectedBase + collectedDelta)}{" "}
+            {groupDecimalDigits(String(site.collectedBase + collectedDelta))}{" "}
             <abbr title="dirhams marocains">MAD</abbr>
           </dd>
         </div>
@@ -205,7 +202,7 @@ export function HomePreviewBoard() {
                 </span>
                 <span className={styles.amount}>
                   <span className={styles.sr}>Montant : </span>
-                  {formatMad(member.amountMad)} MAD
+                  {groupDecimalDigits(String(member.amountMad))} MAD
                 </span>
                 <span className={styles.status}>
                   <span className={styles.sr}>Statut : </span>

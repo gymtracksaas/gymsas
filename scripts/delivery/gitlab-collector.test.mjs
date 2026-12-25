@@ -326,6 +326,33 @@ test('two-page notes pagination still accepts when complete', async () => {
   assert.equal(result.accepted, true, JSON.stringify(result.reason));
 });
 
+test('Link pagination reads only the page number after a malformed entry', async () => {
+  const scenario = loadScenario('review-valid.json');
+  const responses = clone(scenario.responses);
+  const [first, botNote] = responses.notesPages[0].body;
+  responses.notesPages = [
+    {
+      body: [first],
+      headers: {
+        link: [
+          '<'.repeat(16_384),
+          '<https://elsewhere.invalid/?page=1>; rel="prev"',
+          '<https://elsewhere.invalid/unrelated?page=2>; rel="next"',
+        ].join(', '),
+      },
+    },
+    { body: [botNote], headers: { 'x-next-page': '0' } },
+  ];
+  const client = mockClient(responses);
+  const result = await collectGitLabEvidence({ client, ...reviewInputs(scenario) });
+
+  assert.equal(result.accepted, true, JSON.stringify(result.reason));
+  const notesPath = '/projects/880001/merge_requests/4/notes';
+  const notesCalls = client.calls.filter(({ path }) => path === notesPath);
+  assert.deepEqual(notesCalls.map(({ query }) => query.page), [1, 2]);
+  assert.ok(client.calls.every(({ path }) => path.startsWith('/projects/880001/')));
+});
+
 test('cyclic pagination denies with no complete-history advertisement', async () => {
   const scenario = loadScenario('review-valid.json');
   const responses = clone(scenario.responses);

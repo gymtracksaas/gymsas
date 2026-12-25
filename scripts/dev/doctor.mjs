@@ -128,12 +128,14 @@ export function versionSatisfies(version, range) {
   const found = parseVersion(version);
   const specification = typeof range === 'string' ? range.trim() : '';
   if (!found || !specification) return null;
-  const match = /^(\^|~|>=|<=|>|<|=)?\s*(.+)$/.exec(specification);
-  const operator = match[1] ?? '=';
-  const tokens = match[2].split('.');
+  const prefix = /^(\^|~|>=|<=|>|<|=)/.exec(specification)?.[0] ?? '';
+  const operator = prefix || '=';
+  const targetSpec = specification.slice(prefix.length).trimStart();
+  if (!/^.+$/.test(targetSpec)) return null;
+  const tokens = targetSpec.split('.');
   const wildcard = tokens.some(token => token === 'x' || token === 'X' || token === '*');
   if (operator === '=' && wildcard) return wildcardSatisfies(found, tokens);
-  const target = parseVersion(match[2]);
+  const target = parseVersion(targetSpec);
   if (!target) return null;
   const order = compareParts(found, target);
   if (operator === '=') return order === 0;
@@ -453,7 +455,7 @@ function redactReport(value, secrets, home) {
 function redact(text, secrets, home) {
   let output = String(text ?? '');
   for (const secret of secrets) output = output.split(secret).join('***');
-  output = output.replace(/([a-z][a-z0-9+.-]*:\/\/)[^\s/@]+@/gi, '$1***@');
+  output = output.replace(/(?<![a-z0-9+.-])([0-9+.-]*[a-z][a-z0-9+.-]*:\/\/)[^\s/@]+@/gi, '$1***@');
   return home ? output.split(home).join('~') : output;
 }
 
@@ -754,7 +756,7 @@ function firstLine(text) {
 
 function extractVersion(text) {
   if (!text) return null;
-  const match = /\d+\.\d+(\.\d+)?/.exec(text);
+  const match = /(?<!\d)\d+\.\d+(?:\.\d+)?/.exec(text);
   return match ? match[0] : null;
 }
 

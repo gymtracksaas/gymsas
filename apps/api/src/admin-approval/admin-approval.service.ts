@@ -87,7 +87,13 @@ function manualOwnerInput(body: unknown): ManualOwnerInput {
   }
   const name = body.name.trim();
   const email = body.email.trim().toLowerCase();
-  if (!name || name.length > 120 || email.length > 254 || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) {
+  const atIndex = email.indexOf('@');
+  const domainDotIndex = email.indexOf('.', atIndex + 2);
+  if (
+    !name || name.length > 120 || email.length > 254 ||
+    atIndex <= 0 || atIndex !== email.lastIndexOf('@') ||
+    domainDotIndex === -1 || domainDotIndex === email.length - 1 || /\s/.test(email)
+  ) {
     throw new BadRequestException('Enter a name and a valid email address');
   }
   return { name, email };

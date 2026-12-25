@@ -25,10 +25,19 @@ export function formatSiteDate(date: string): string {
   return parts ? `${parts[3]}/${parts[2]}/${parts[1]}` : "";
 }
 
+export function groupDecimalDigits(digits: string): string {
+  const firstGroupLength = digits.length % 3 || 3;
+  const groups = [digits.slice(0, firstGroupLength)];
+  for (let offset = firstGroupLength; offset < digits.length; offset += 3) {
+    groups.push(digits.slice(offset, offset + 3));
+  }
+  return groups.join("\u00a0");
+}
+
 export function formatMad(amountMinor: string, currency = "MAD"): string {
   if (!/^\d+$/.test(amountMinor)) return "";
   const digits = amountMinor.padStart(3, "0");
-  const whole = digits.slice(0, -2).replace(/\B(?=(?:\d{3})+$)/g, "\u00a0");
+  const whole = groupDecimalDigits(digits.slice(0, -2));
   return `${whole},${digits.slice(-2)}\u00a0${currency}`;
 }
 
