@@ -88,7 +88,7 @@ const dbCountInstrument = 'gymtrack.db.transaction.count';
 
 type RequestOutcome = 'success' | 'denied' | 'timeout' | 'aborted' | 'error';
 
-function isTraceSampled(traceFlags: TraceFlags): boolean {
+function isTraceSampled(traceFlags: number): boolean {
   return (traceFlags & TraceFlags.SAMPLED) === TraceFlags.SAMPLED;
 }
 
