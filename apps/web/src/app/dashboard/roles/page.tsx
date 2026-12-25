@@ -8,14 +8,17 @@ import { PageHeader } from "@/components/page-header";
 import { Card } from "@/components/ui/card";
 import { createCustomerApiRequester } from "@/lib/api/customer-api";
 import { RolesFailure } from "./_components/role-state";
+import { WorkspaceRefusal, resolveRefusedWorkspace } from "../_components/workspace-refusal";
 import {
   canCreateRole,
   permissionAvailability,
   permissionAvailabilityLabel,
+  permissionCountLabel,
   roleCreateHref,
   roleDetailHref,
   roleListHref,
   staffRolePageResponseValidator,
+  UNKNOWN_PERMISSION_LABEL,
   type StaffRolePage,
 } from "./contracts";
 import { selectedOwnerRead } from "@/app/dashboard/_lib/selected-organization";
@@ -55,7 +58,15 @@ export default async function RolesPage({
       validateResponse: staffRolePageResponseValidator(organizationId, LIMIT, offset),
     }) : Promise.resolve({ ok: false as const, failure: "validation" as const }),
   );
-  if ("failure" in selection) return <RolesFailure failure={selection.failure} />;
+  if ("failure" in selection) {
+    if (selection.failure === "forbidden") {
+      const refused = await resolveRefusedWorkspace(params.organization, request, selection);
+      if (refused) {
+        return <WorkspaceRefusal organization={refused.organization} workspace={refused.workspace} page="roles" title="Rôles indisponibles" />;
+      }
+    }
+    return <RolesFailure failure={selection.failure} />;
+  }
 
   const readOnly = !canCreateRole(selection.organization);
 
@@ -63,23 +74,23 @@ export default async function RolesPage({
     <WorkspaceShell
       organization={selection.organization}
       workspace={selection.result.workspace}
-      trail={[{ label: "Roles" }]}
+      trail={[{ label: "Rôles" }]}
     >
       <PageHeader
         actions={
           readOnly ? null : (
             <ActionLink emphasis="primary" href={roleCreateHref(selection.organizationId)} scroll={false}>
-              Create role
+              Créer un rôle
             </ActionLink>
           )
         }
         description={
           readOnly
-            ? "This organization is read-only, so roles cannot be created."
-            : "Custom roles you define for this gym. A role starts with no permission, and a stored permission only grants access once its operation is implemented and activated for this deployment."
+            ? "Cette salle est en lecture seule : aucun rôle ne peut être créé."
+            : "Les rôles personnalisés de votre salle. Un rôle donne accès seulement à ce que ses autorisations permettent."
         }
         headingId="roles-heading"
-        title="Roles"
+        title="Rôles"
       />
 
       <RoleRows roles={selection.result} organizationId={selection.organizationId} offset={offset} />
@@ -100,8 +111,8 @@ function RoleRows({ roles, organizationId, offset }: { roles: { data: StaffRoleP
   return <>
     {roles.data.items.length === 0 ? (
       <EmptyState
-        description="Roles you create for this gym appear here. Nothing is assigned to a staff member by creating a role."
-        title="No custom roles yet"
+        description="Les rôles que vous créez pour cette salle apparaissent ici. Créer un rôle ne l’attribue à personne."
+        title="Aucun rôle personnalisé pour le moment"
       />
     ) : (
       <Card className="gap-0 overflow-hidden rounded-2xl p-0">
@@ -112,10 +123,7 @@ function RoleRows({ roles, organizationId, offset }: { roles: { data: StaffRoleP
                 <div className="min-w-0">
                   <p className="font-medium break-words">{role.name}</p>
                   <p className="mt-1 text-sm break-words text-muted-foreground">
-                    {role.permissions.length === 0
-                      ? "No permission stored"
-                      : `${role.permissions.length} permission(s) stored`}{" "}
-                    · catalogue v{role.catalogVersion}
+                    {permissionCountLabel(role.permissions.length)}
                   </p>
                 </div>
                 <Link
@@ -123,7 +131,7 @@ function RoleRows({ roles, organizationId, offset }: { roles: { data: StaffRoleP
                   href={roleDetailHref(role.id, organizationId)}
                   prefetch={false}
                 >
-                  View role
+                  Voir le rôle
                 </Link>
               </div>
               {role.permissions.length === 0 ? null : (
@@ -138,7 +146,7 @@ function RoleRows({ roles, organizationId, offset }: { roles: { data: StaffRoleP
                         className="rounded-full border border-border bg-muted/40 px-3 py-1 text-xs text-foreground"
                         key={key}
                       >
-                        {permission?.label ?? key}
+                        {permission?.label ?? UNKNOWN_PERMISSION_LABEL}
                         {availability ? (
                           <span className="ml-2 text-muted-foreground">
                             {permissionAvailabilityLabel(availability)}
@@ -155,8 +163,8 @@ function RoleRows({ roles, organizationId, offset }: { roles: { data: StaffRoleP
       </Card>
     )}
 
-    <Pagination label="Role pages" previous={previous} next={next}>
-      Showing {offset + (roles.data.items.length ? 1 : 0)}–
+    <Pagination label="Pages des rôles" previous={previous} next={next}>
+      Résultats {offset + (roles.data.items.length ? 1 : 0)}–
         {offset + roles.data.items.length}
     </Pagination>
   </>;

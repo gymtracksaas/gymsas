@@ -48,12 +48,15 @@ const permission = (overrides) => ({
 });
 
 const CATALOG = { catalogVersion: 1, items: [permission({})] };
+const inFrench = (key, label, group, explanation, overrides = {}) => permission({ key, label, group, explanation, ...overrides });
+const MEMBERS_READ = inFrench("members.read", "Voir les membres", "Membres", "Voir la liste et la fiche des membres des sites attribués.");
+const FRENCH_CATALOG = { catalogVersion: 1, items: [MEMBERS_READ] };
 
 test("role validators accept the canonical definition and bounded page contract", () => {
   assert.deepEqual(validateStaffRole(ROLE), ROLE);
   assert.deepEqual(
     validateStaffRolePage({ items: [ROLE], limit: 25, offset: 0, hasMore: false, catalog: CATALOG }),
-    { items: [ROLE], limit: 25, offset: 0, hasMore: false, catalog: CATALOG },
+    { items: [ROLE], limit: 25, offset: 0, hasMore: false, catalog: FRENCH_CATALOG },
   );
 });
 
@@ -97,7 +100,7 @@ test("role edit previews bind the tenant, exact diff, affected identities and ex
 test("role page response enforces requested bounds and organization per item", () => {
   const validate = staffRolePageResponseValidator(ORG, 25, 0);
   assert.deepEqual(validate({ items: [ROLE], limit: 25, offset: 0, hasMore: false, catalog: CATALOG }), {
-    items: [ROLE], limit: 25, offset: 0, hasMore: false, catalog: CATALOG,
+    items: [ROLE], limit: 25, offset: 0, hasMore: false, catalog: FRENCH_CATALOG,
   });
   assert.throws(() => validate({ items: [ROLE], limit: 50, offset: 0, hasMore: false, catalog: CATALOG }));
   assert.throws(() => validate({ items: [ROLE], limit: 25, offset: 25, hasMore: false, catalog: CATALOG }));
@@ -117,7 +120,7 @@ test("role page response enforces requested bounds and organization per item", (
 
 test("role detail carries the permission catalogue in the same response", () => {
   const validate = staffRoleDetailResponseValidator(ORG, ROLE.id);
-  assert.deepEqual(validate({ ...ROLE, catalog: CATALOG }), { ...ROLE, catalog: CATALOG });
+  assert.deepEqual(validate({ ...ROLE, catalog: CATALOG }), { ...ROLE, catalog: FRENCH_CATALOG });
   assert.throws(() => validate(ROLE));
   assert.throws(() => validate({ ...ROLE, catalog: { catalogVersion: 1, items: [permission({ key: "" })] } }));
   assert.throws(() => validate({ ...ROLE, organizationId: OTHER_ORG, catalog: CATALOG }));
@@ -145,7 +148,10 @@ test("permission catalogue validation rejects a malformed entry", () => {
     catalogVersion: 1,
     items: [permission({}), permission({ key: "plans.read", label: "View membership plans", group: "Membership plans", boundary: "organization" })],
   };
-  assert.deepEqual(validateStaffRolePermissionCatalog(catalogue), catalogue);
+  assert.deepEqual(validateStaffRolePermissionCatalog(catalogue), {
+    catalogVersion: 1,
+    items: [MEMBERS_READ, inFrench("plans.read", "Voir les formules", "Formules", "Voir les formules de toute la salle et leurs prix.", { boundary: "organization" })],
+  });
   for (const invalid of [
     { ...catalogue, catalogVersion: 0 },
     { ...catalogue, items: {} },
@@ -181,29 +187,21 @@ test("the catalogue carries what each operation needs and what it may not do", (
     ],
   };
   const validated = validateStaffRolePermissionCatalog(catalogue);
-  assert.deepEqual(validated, catalogue);
+  const untranslated = ({ key, boundary, grantable, implemented, activated, requires }) => ({ key, boundary, grantable, implemented, activated, requires });
+  assert.deepEqual(validated.items.map(untranslated), catalogue.items.map(untranslated));
 
   // The prerequisites are information: they are shown, they never select a
   // grant, and they never make a definition invalid.
   const byKey = new Map(validated.items.map((item) => [item.key, item]));
-  assert.equal(permissionRequirementLabel(byKey.get("members.read")), null);
-  assert.equal(
-    permissionRequirementLabel(byKey.get("members.create")),
-    "Also needs: members.read",
-  );
-  assert.equal(
-    permissionRequirementLabel(byKey.get("memberships.create")),
-    "Also needs: memberships.read, members.read, plans.read",
-  );
-  assert.equal(
-    permissionRequirementLabel(byKey.get("memberships.update")),
-    "Also needs: memberships.read",
-  );
+  assert.deepEqual(byKey.get("members.read").requires, []);
+  assert.deepEqual(byKey.get("members.create").requires, ["members.read"]);
+  assert.deepEqual(byKey.get("memberships.create").requires, ["memberships.read", "members.read", "plans.read"]);
+  assert.deepEqual(byKey.get("memberships.update").requires, ["memberships.read"]);
   // The browser keeps no registry of its own: the requirement arrives with the
   // catalogue, and the limit arrives with it too.
   assert.equal(
     byKey.get("memberships.update").limitation,
-    "Only the recorded status can be changed.",
+    "Seul le statut enregistré peut être modifié. Un changement de formule ou de dates est refusé pour un rôle personnalisé, car ce rôle ne peut pas lire les périodes de règlement de l’abonnement.",
   );
 });
 
@@ -215,7 +213,7 @@ test("role creation resolves prerequisites from the catalog and describes missin
   ]);
   assert.equal(
     permissionRequirementLabel(add, labels),
-    "Requires View members, View membership plans, another permission that isn’t listed",
+    "Nécessite : View members, View membership plans, une autre autorisation absente de la liste",
   );
   assert.equal(permissionRequirementLabel(permission({}), labels), null);
 });
@@ -241,7 +239,7 @@ test("unimplemented, implemented-but-disabled and active permissions are three d
     permissionAvailabilityLabel,
   );
   assert.equal(new Set(labels).size, labels.length);
-  assert.match(permissionAvailabilityLabel("not-activated"), /does not enable access/i);
+  assert.match(permissionAvailabilityLabel("not-activated"), /ne donne aucun accès/i);
 });
 
 test("the catalogue is grouped for rendering without losing the server order", () => {
@@ -276,41 +274,41 @@ test("role failure copy stays truthful and distinct", () => {
     "contract-error", "unavailable",
   ].map(roleFailureMessage);
   assert.equal(new Set(messages).size, messages.length);
-  assert.match(roleFailureMessage("forbidden"), /Owner/i);
-  assert.match(roleFailureMessage("conflict"), /already exists/i);
-  assert.match(roleFailureMessage("organization-inactive"), /read-only/i);
-  assert.match(roleFailureMessage("unavailable"), /temporarily unavailable/i);
+  assert.match(roleFailureMessage("forbidden"), /propriétaire/i);
+  assert.match(roleFailureMessage("conflict"), /porte déjà ce nom/i);
+  assert.match(roleFailureMessage("organization-inactive"), /lecture seule/i);
+  assert.match(roleFailureMessage("unavailable"), /temporairement indisponible/i);
   // An unresolved write is not reported as a failed one: a reload does not
   // prove the write failed, so the Owner is sent to the role directory.
-  assert.match(roleFailureMessage("uncertain-mutation"), /could not confirm/i);
-  assert.match(roleFailureMessage("uncertain-mutation"), /role directory/i);
-  assert.doesNotMatch(roleFailureMessage("uncertain-mutation"), /reload/i);
+  assert.match(roleFailureMessage("uncertain-mutation"), /pas pu confirmer/i);
+  assert.match(roleFailureMessage("uncertain-mutation"), /liste des rôles/i);
+  assert.doesNotMatch(roleFailureMessage("uncertain-mutation"), /recharge/i);
 });
 
 test("a refusal before dispatch names the Owner or the organization, not both", () => {
   const owner = { id: ORG, name: "Gym", role: "owner", status: "active", sites: [] };
 
   // A caller who is not the Owner has no access to role administration.
-  assert.match(roleForbiddenMessage(owner, false), /Owner/i);
-  assert.match(roleForbiddenMessage({ ...owner, role: "manager" }, false), /Owner/i);
-  assert.match(roleForbiddenMessage({ ...owner, role: "custom" }, false), /Owner/i);
+  assert.match(roleForbiddenMessage(owner, false), /propriétaire/i);
+  assert.match(roleForbiddenMessage({ ...owner, role: "manager" }, false), /propriétaire/i);
+  assert.match(roleForbiddenMessage({ ...owner, role: "custom" }, false), /propriétaire/i);
   // An Owner whose organization is not active has access, but not a writable
   // organization: that is a different reason and it is named as one.
   for (const status of ["suspended", "provisioning"]) {
     const inactive = roleForbiddenMessage({ ...owner, status }, false);
-    assert.match(inactive, /read-only/i);
-    assert.doesNotMatch(inactive, /Only the gym Owner/);
+    assert.match(inactive, /lecture seule/i);
+    assert.doesNotMatch(inactive, /Seul un propriétaire/);
   }
   // A refusal the context cannot explain keeps the generic wording.
-  assert.match(roleForbiddenMessage(undefined, false), /Owner/i);
+  assert.match(roleForbiddenMessage(undefined, false), /propriétaire/i);
 
   // A refusal the API sent after the request left the browser is not
   // explained by the context: the access changed, and the web says so instead
   // of blaming a reason it cannot prove.
   const changed = roleForbiddenMessage(owner, true);
-  assert.match(changed, /access to role management changed/i);
-  assert.doesNotMatch(changed, /Only the gym Owner/);
-  assert.doesNotMatch(changed, /read-only/i);
+  assert.match(changed, /accès à la gestion des rôles a changé/i);
+  assert.doesNotMatch(changed, /Seul un propriétaire/);
+  assert.doesNotMatch(changed, /lecture seule/i);
 });
 
 test("the role form starts from an empty state", () => {

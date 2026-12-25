@@ -6,7 +6,7 @@ import InviteReceiver from "./invite-receiver";
 
 export const metadata: Metadata = {
   title: "Invitation · Gymtrack",
-  description: "Accept your Gymtrack organization invitation.",
+  description: "Acceptez votre invitation dans une salle Gymtrack.",
 };
 
 /**
@@ -24,8 +24,8 @@ export default function InvitePage() {
   return (
     <InviteFrame
       eyebrow={APP_EYEBROW}
-      lead="Check who invited you and what you are being invited into, then accept to join their Gymtrack organization."
-      title="Organization invitation"
+      lead="Vérifiez qui vous invite et dans quelle salle, puis acceptez pour la rejoindre sur Gymtrack."
+      title="Invitation dans une salle"
     >
       <InviteReceiver />
     </InviteFrame>

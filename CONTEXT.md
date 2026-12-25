@@ -10,7 +10,7 @@ Gymtrack helps Moroccan gym operators manage organizations, sites and gym member
 - **Site:** an Owner can consult and edit sites in their own organization and create sites until the organization has two, including the first site added during onboarding. A Platform Admin can add more through the provisioning workspace. See [Owner site management](docs/api-notes.md#owner-site-management).
 - **Demo request:** a public, unauthenticated application for review submitted through "Demander une démo". It is a private pending record, not an Auth user, organization, staff membership, role grant or scheduled appointment. A Platform Admin reviews, rejects or approves it; approval leads to provisioning.
 - **Owner / manager:** organization staff roles conveyed by a live staff membership. A manager's site assignments can be revoked. Revoked staff have no business access.
-- **Custom staff role:** an organization-defined role that stores explicit catalogue permission keys. Exactly one role governs a staff membership and site assignments stay separate; `owner` and `platform_admin` are not selectable roles and staff/role administration is never grantable. An Owner can create, list and inspect role definitions, and preview/confirm edits to an assigned role and reassign staff: these are implemented operations that change stored definitions and memberships only. Enforcement is deny-by-default and **disabled until an environment explicitly activates the exact actions through `RBAC_CUSTOM_ROLE_ACTIONS`**, so custom staff have no business access in a deployment that has not done so. Once any action is activated, every active custom role also reads all-sites announcements and those for its assigned sites without a stored grant; publishing, withdrawing and announcement history stay Owner-only. A stored grant, a role assignment or a route binding in `apps/api/src/authorization/implemented-actions.ts` never activates rollout; that file lists the actions implemented routes bind today (Member, Membership, Plan-read and financial bindings).
+- **Custom staff role:** an organization-defined role that stores explicit catalogue permission keys. Exactly one role governs a staff membership and site assignments stay separate; `owner` and `platform_admin` are not selectable roles and staff/role administration is never grantable. An Owner can create, list and inspect role definitions, and preview/confirm edits to an assigned role and reassign staff: these are implemented operations that change stored definitions and memberships only. Enforcement is deny-by-default and **disabled until an environment explicitly activates the exact actions through `RBAC_CUSTOM_ROLE_ACTIONS`**, so custom staff have no business access in a deployment that has not done so. Once any action is activated, every active custom role also reads the announcements for the whole team, its assigned sites, that role or the person without a stored grant; publishing, withdrawing and announcement history stay Owner-only. A stored grant, a role assignment or a route binding in `apps/api/src/authorization/implemented-actions.ts` never activates rollout; that file lists the actions implemented routes bind today (Member, Membership, Plan-read and financial bindings).
 - **Member:** product term for a gym customer; current SQL names the record `app.customers`. A customer need not have a Supabase Auth identity.
 - **Staff membership:** access relationship between an Auth user and an organization. **Customer membership:** commercial relationship between a customer and a plan. These are different concepts.
 - **Membership plan:** organization-scoped offer. Customers and customer memberships have site scope; a customer membership references a customer at that site and a plan in the same organization.
@@ -21,6 +21,36 @@ The current customer, plan and membership constraints and policies are in [versi
 For local development, web and API use shared Supabase DEV Auth/database; PostgreSQL/Docker are optional for disposable automated acceptance only. See [local setup and migration workflow](docs/database-migrations.md#local-application-development).
 
 Three verification surfaces stay distinct. Disposable automated acceptance uses isolated PostgreSQL and the bounded browser journey without hosted data. Shared DEV is the local web/API with restricted `gymtrack_runtime` and owned synthetic fixtures. Owner-hosted verification covers provider deployment identity, environment values and hosted smoke. Local or CI results establish none of the hosted claims. The canonical merge gate is [Git/CI shipping](docs/ci-cd.md) with independent exact-SHA review under [REVIEW](REVIEW.md); nothing here authorizes a merge or release.
+
+## French words on gym screens
+
+The Owner approved the first nine words on 2026-12-24 (#647). The others are already used on the French screens or follow from them. Use one word for one thing in the menu, titles, buttons and messages, and address the reader with "vous".
+
+| Term in code and API | Word on the screen |
+|---|---|
+| Dashboard | Tableau de bord |
+| Member | Membre |
+| Customer membership | Abonnement |
+| Plan | Formule |
+| Staff | Équipe; one person is "une personne de l’équipe" |
+| Role | Rôle |
+| Owner | Propriétaire |
+| Set my cash code | Mon code de caisse |
+| Register and collect | Nouveau membre et encaissement |
+| Gym, organization | Salle; Organisation only for the setting or the choice between several |
+| Site, Manager | Site, Manager |
+| Deadlines, cash ledger, announcements | Échéances, Caisse, Annonces |
+| Collection, receipt, collector | Encaissement, Reçu, Encaisseur |
+| Active, inactive, suspended | Actif, Inactif, Suspendu (agree with the noun) |
+| Overdue, due, expired | En retard, À payer, Expiré |
+| Clear filters | Réinitialiser |
+| Permission | Autorisation |
+| Billing period | Période de règlement |
+| Sign in, log out | Se connecter, Se déconnecter |
+| Temporary password | Mot de passe temporaire |
+| Save, cancel, close, retry | Enregistrer, Annuler, Fermer, Réessayer |
+
+Never translate what a gym typed, such as a role, plan or site name. Addresses, API fields, error codes and stored values stay in English.
 
 ## Initial customer-business access contract
 

@@ -28,7 +28,7 @@ export function message<T>(result: CustomerApiResult<T>): CheckoutOutcome<T> {
     BUSINESS_CONFLICT: "La situation a changé. Vérifiez la période ou le reçu avant de recommencer.",
   };
   const fallback = recovery
-    ? cashCodeCopy.fr.recovery[recovery]
+    ? cashCodeCopy.recovery[recovery]
     : result.failure === "uncertain-mutation"
       ? "Confirmation indisponible. Réessayez la même opération pour vérifier son résultat."
       : "Opération indisponible. Vérifiez votre accès et réessayez.";

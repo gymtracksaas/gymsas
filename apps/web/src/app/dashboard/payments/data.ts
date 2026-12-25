@@ -78,9 +78,9 @@ function parseSection<T>(value: unknown, parse: (value: unknown) => T): T | null
   }
 }
 
-export type DashboardOverviewSections = { showDeadlines: boolean; showCash: boolean };
+export type DashboardOverviewSections = { showDeadlines: boolean; showCash: boolean; showOverdue: boolean };
 
-type OverviewSection = "upcoming" | "expired" | "summary";
+type OverviewSection = "upcoming" | "expired" | "overdue" | "summary";
 
 const dashboardSections = channel("gymtrack.web.dashboard");
 
@@ -126,6 +126,7 @@ export function loadDashboardOverview(
   const upcoming = Promise.withResolvers<ReturnType<typeof deadlinePage> | null>();
   const expired = Promise.withResolvers<ReturnType<typeof deadlinePage> | null>();
   const summary = Promise.withResolvers<ReturnType<typeof cashSummary> | null>();
+  const overdue = Promise.withResolvers<ReturnType<typeof deadlinePage> | null>();
   const workspace = Promise.withResolvers<DashboardWorkspaceResult>();
   const controller = new AbortController();
   const started = performance.now();
@@ -136,7 +137,8 @@ export function loadDashboardOverview(
     wanted = value;
     if (value?.showDeadlines) unsettled.add("upcoming").add("expired");
     if (value?.showCash) unsettled.add("summary");
-    if (!value || (!value.showDeadlines && !value.showCash)) controller.abort();
+    if (value?.showOverdue) unsettled.add("overdue");
+    if (!value || (!value.showDeadlines && !value.showCash && !value.showOverdue)) controller.abort();
     return value;
   }, () => {
     wanted = null;
@@ -200,6 +202,7 @@ export function loadDashboardOverview(
             if (current.showDeadlines && "upcoming" in data) settle("upcoming", upcoming, data.upcoming, deadlinePage);
             if (current.showDeadlines && "expired" in data) settle("expired", expired, data.expired, deadlinePage);
             if (current.showCash && "summary" in data) settle("summary", summary, data.summary, cashSummary);
+            if (current.showOverdue && "overdue" in data) settle("overdue", overdue, data.overdue, deadlinePage);
           }
         }
       } finally {
@@ -214,11 +217,12 @@ export function loadDashboardOverview(
       upcoming.resolve(null);
       expired.resolve(null);
       summary.resolve(null);
+      overdue.resolve(null);
     }
   }
 
   void read();
-  return { upcoming: upcoming.promise, expired: expired.promise, summary: summary.promise, workspace: workspace.promise };
+  return { upcoming: upcoming.promise, expired: expired.promise, overdue: overdue.promise, summary: summary.promise, workspace: workspace.promise };
 }
 
 export type LedgerCollectorResult =
@@ -283,14 +287,14 @@ function narrowCollectorSearchInput(input: unknown): { organizationId: string; q
 
 function staffFailureMessage(failure: CustomerFailure): string {
   switch (failure) {
-    case "unauthenticated": return "Your session has ended. Sign in again.";
-    case "forbidden": return "Only the gym Owner can manage staff.";
-    case "validation": return "Check the staff details and try again.";
-    case "not-found": return "This staff member is unavailable in the selected organization.";
-    case "organization-inactive": return "This organization is read-only while it is inactive.";
-    case "conflict": return "This change conflicts with the current staff record.";
-    case "uncertain-mutation": return "We could not confirm whether the staff change was saved. Reload before trying again.";
-    case "contract-error": return "The service returned an unexpected staff response.";
-    case "unavailable": return "Staff administration is temporarily unavailable. Try again shortly.";
+    case "unauthenticated": return "Votre session est terminée. Reconnectez-vous.";
+    case "forbidden": return "Seul un propriétaire peut gérer l’équipe.";
+    case "validation": return "Vérifiez les informations de la personne et réessayez.";
+    case "not-found": return "Cette personne n’est pas disponible dans la salle choisie.";
+    case "organization-inactive": return "Cette salle est en lecture seule tant qu’elle n’est pas active.";
+    case "conflict": return "Cette modification ne correspond plus à la fiche actuelle de la personne.";
+    case "uncertain-mutation": return "Nous n’avons pas pu confirmer l’enregistrement de la modification. Rechargez la page avant de réessayer.";
+    case "contract-error": return "Le service a renvoyé une réponse inattendue pour l’équipe.";
+    case "unavailable": return "La gestion de l’équipe est temporairement indisponible. Réessayez dans un instant.";
   }
 }

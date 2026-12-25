@@ -92,7 +92,7 @@ export function inviteScreenStateForAccept(
 
 function formatExpiry(expiresAt: string): string {
   const parsed = new Date(expiresAt);
-  if (Number.isNaN(parsed.getTime())) return "not reported";
+  if (Number.isNaN(parsed.getTime())) return "non communiquée";
   return parsed.toISOString().replace("T", " ").replace(/\.\d+Z$/, " UTC");
 }
 
@@ -104,14 +104,14 @@ function formatExpiry(expiresAt: string): string {
  */
 export function invitationSummaryLines(invitation: ResolvedInvitation): string[] {
   const lines = [
-    `Organization: ${invitation.organization.name}`,
-    `Organization id: ${invitation.organization.id}`,
-    `Role: ${invitation.targetRole}`,
-    `Organization status: ${invitation.organization.status}`,
-    `Expires: ${formatExpiry(invitation.expiresAt)}`,
+    `Salle: ${invitation.organization.name}`,
+    `Identifiant de la salle: ${invitation.organization.id}`,
+    `Rôle: ${invitation.targetRole}`,
+    `État de la salle: ${invitation.organization.status}`,
+    `Expire le: ${formatExpiry(invitation.expiresAt)}`,
   ];
   if (invitation.targetEmail) {
-    lines.push(`Invited address: ${invitation.targetEmail}`);
+    lines.push(`Adresse invitée: ${invitation.targetEmail}`);
   }
   return lines;
 }

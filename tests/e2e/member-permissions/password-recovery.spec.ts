@@ -64,13 +64,13 @@ for (const width of [1280, 412]) {
 
       await test.step("ask for a link from the sign-in screen", async () => {
         await page.goto(`${LOCAL_WEB_URL}/login`);
-        await page.getByLabel("Email", { exact: true }).fill(account.email);
-        await page.getByRole("link", { name: "Forgot password?" }).click();
-        await expect(page.getByRole("heading", { name: "Forgot password?", exact: true })).toBeVisible();
-        await expect(page.getByLabel("Email", { exact: true }), "the typed address is kept").toHaveValue(account.email);
-        await page.getByRole("button", { name: "Send reset link", exact: true }).click();
+        await page.getByLabel("E-mail", { exact: true }).fill(account.email);
+        await page.getByRole("link", { name: "Mot de passe oublié ?" }).click();
+        await expect(page.getByRole("heading", { name: "Mot de passe oublié ?", exact: true })).toBeVisible();
+        await expect(page.getByLabel("E-mail", { exact: true }), "the typed address is kept").toHaveValue(account.email);
+        await page.getByRole("button", { name: "Envoyer le lien", exact: true }).click();
         await expect(
-          page.getByText("If an account exists for this email, we have sent a reset link. Check your spam folder too."),
+          page.getByText("Si un compte existe pour cette adresse, nous avons envoyé un lien pour choisir un nouveau mot de passe. Vérifiez aussi vos courriers indésirables."),
         ).toBeVisible();
       });
 
@@ -79,12 +79,12 @@ for (const width of [1280, 412]) {
           .poll(() => recoveryLink(acceptance, account.email), { message: "the reset mail reaches the sink" })
           .toContain(`${LOCAL_WEB_URL}/reset-password#`);
         await page.goto(recoveryLink(acceptance, account.email));
-        await expect(page.getByRole("heading", { name: "Choose a new password", exact: true })).toBeVisible();
-        await page.getByLabel("New password", { exact: true }).fill(replacement);
+        await expect(page.getByRole("heading", { name: "Choisissez un nouveau mot de passe", exact: true })).toBeVisible();
+        await page.getByLabel("Nouveau mot de passe", { exact: true }).fill(replacement);
         await expect(page, "the secret leaves the address bar").toHaveURL(`${LOCAL_WEB_URL}/reset-password`);
-        await page.getByLabel("Confirm new password", { exact: true }).fill(replacement);
-        await page.getByRole("button", { name: "Change password", exact: true }).click();
-        await expect(page.getByText("Password changed. Sign in with your new password.")).toBeVisible({
+        await page.getByLabel("Confirmer le nouveau mot de passe", { exact: true }).fill(replacement);
+        await page.getByRole("button", { name: "Modifier le mot de passe", exact: true }).click();
+        await expect(page.getByText("Mot de passe modifié. Connectez-vous avec votre nouveau mot de passe.")).toBeVisible({
           timeout: 30_000,
         });
         expect(
@@ -96,16 +96,16 @@ for (const width of [1280, 412]) {
       await test.step("the other session is refused on its next request", async () => {
         await otherPage.goto(`${LOCAL_WEB_URL}/dashboard`);
         await expect(otherPage).toHaveURL(`${LOCAL_WEB_URL}/login?reauth=1`);
-        await expect(otherPage.getByRole("heading", { name: "Sign in", exact: true })).toBeVisible();
+        await expect(otherPage.getByRole("heading", { name: "Se connecter", exact: true })).toBeVisible();
       });
 
       await test.step("only the new password signs in", async () => {
-        await page.getByRole("link", { name: "Go to sign in" }).click();
-        await page.getByLabel("Email", { exact: true }).fill(account.email);
-        await page.getByLabel("Password", { exact: true }).fill(initial);
-        await page.getByRole("button", { name: "Sign in", exact: true }).click();
-        await expect(page.getByRole("alert").filter({ hasText: "Sign-in failed" })).toHaveText(
-          "Sign-in failed: Invalid email or password.",
+        await page.getByRole("link", { name: "Aller à la connexion" }).click();
+        await page.getByLabel("E-mail", { exact: true }).fill(account.email);
+        await page.getByLabel("Mot de passe", { exact: true }).fill(initial);
+        await page.getByRole("button", { name: "Se connecter", exact: true }).click();
+        await expect(page.getByRole("alert").filter({ hasText: "Échec de la connexion" })).toHaveText(
+          "Échec de la connexion : Adresse e-mail ou mot de passe incorrect.",
         );
         const [gate] = acceptance.harness.queryRows(
           `SELECT floor(extract(epoch FROM invalid_before)) AS cutoff FROM private.credential_gates WHERE auth_user_id = '${account.userId}'`,

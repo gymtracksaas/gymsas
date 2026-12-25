@@ -21,7 +21,7 @@ import { noAccessState } from "@/lib/ui/staff-shell";
  */
 
 /** Certified outage headline; an outage is never rendered as "no access". */
-const NO_ACCESS_SERVICE_PROBLEM_TITLE = "Access check is temporarily unavailable";
+const NO_ACCESS_SERVICE_PROBLEM_TITLE = "Vérification de l’accès temporairement indisponible";
 
 export const dynamic = "force-dynamic";
 

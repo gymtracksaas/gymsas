@@ -53,25 +53,27 @@ const { default: DashboardLoading } = await import("./loading.tsx");
 const ORGANIZATION_ID = "00000000-0000-4000-8000-000000000001";
 const IDENTITY_ID = "00000000-0000-4000-8000-000000000010";
 
-test("dashboardWidgetLayout renders upcoming then expired deadlines before cash", () => {
+test("dashboardWidgetLayout renders overdue payments, then upcoming and expired deadlines, before cash", () => {
   const html = renderToStaticMarkup(dashboardWidgetLayout(
     createElement("p", null, "UPCOMING"),
     createElement("p", null, "EXPIRED"),
     createElement("p", null, "CASH"),
+    createElement("p", null, "OVERDUE"),
   ));
   assert.ok(html.indexOf("UPCOMING") < html.indexOf("EXPIRED"));
   assert.ok(html.indexOf("EXPIRED") < html.indexOf("CASH"));
-  assert.match(html, /^<div class="grid gap-4 lg:grid-cols-2 lg:items-start"><p>UPCOMING<\/p><p>EXPIRED<\/p><\/div><p>CASH<\/p>$/);
+  assert.match(html, /^<p>OVERDUE<\/p><div class="grid gap-4 lg:grid-cols-2 lg:items-start"><p>UPCOMING<\/p><p>EXPIRED<\/p><\/div><p>CASH<\/p>$/);
 
-  const cashOnly = renderToStaticMarkup(dashboardWidgetLayout(null, null, createElement("p", null, "CASH")));
+  const cashOnly = renderToStaticMarkup(dashboardWidgetLayout(null, null, createElement("p", null, "CASH"), null));
   assert.equal(cashOnly, "<p>CASH</p>");
 
   const deadlinesOnly = renderToStaticMarkup(dashboardWidgetLayout(
     createElement("p", null, "UPCOMING"),
     createElement("p", null, "EXPIRED"),
     null,
+    null,
   ));
-  assert.doesNotMatch(deadlinesOnly, /CASH/);
+  assert.doesNotMatch(deadlinesOnly, /CASH|OVERDUE/);
 });
 
 test("dashboardWidgets keeps independent deadline and cash Suspense fallbacks in final order", () => {
@@ -79,6 +81,7 @@ test("dashboardWidgets keeps independent deadline and cash Suspense fallbacks in
   const overview = {
     upcoming: pending,
     expired: pending,
+    overdue: pending,
     summary: pending,
     workspace: pending,
   };
@@ -87,62 +90,74 @@ test("dashboardWidgets keeps independent deadline and cash Suspense fallbacks in
     identityId: IDENTITY_ID,
     showCash: true,
     showDeadlines: true,
+    showOverdue: true,
     ledgerHref: `/dashboard/payments?organization=${ORGANIZATION_ID}`,
     overview,
   }));
-  const upcoming = html.indexOf('aria-label="Expiring soon"');
-  const expired = html.indexOf('aria-label="Expired"');
-  const cash = html.indexOf('aria-label="Cash overview"');
-  assert.ok(upcoming >= 0 && expired > upcoming && cash > expired);
-  assert.match(html, /Loading cash overview/);
+  const overdue = html.indexOf('aria-label="Paiements en retard"');
+  const upcoming = html.indexOf('aria-label="Abonnements bientôt expirés"');
+  const expired = html.indexOf('aria-label="Abonnements expirés"');
+  const cash = html.indexOf('aria-label="Résumé de la caisse"');
+  assert.ok(overdue >= 0 && upcoming > overdue && expired > upcoming && cash > expired);
+  assert.match(html, /Chargement du résumé de la caisse/);
 
   const deadlinesOnly = renderToStaticMarkup(dashboardWidgets({
     organizationId: ORGANIZATION_ID,
     identityId: IDENTITY_ID,
     showCash: false,
     showDeadlines: true,
+    showOverdue: false,
     ledgerHref: null,
     overview,
   }));
-  assert.ok(deadlinesOnly.indexOf('aria-label="Expiring soon"') < deadlinesOnly.indexOf('aria-label="Expired"'));
-  assert.doesNotMatch(deadlinesOnly, /Cash overview/);
+  assert.ok(deadlinesOnly.indexOf('aria-label="Abonnements bientôt expirés"') < deadlinesOnly.indexOf('aria-label="Abonnements expirés"'));
+  assert.doesNotMatch(deadlinesOnly, /Résumé de la caisse|Paiements en retard/);
 
   const cashOnly = renderToStaticMarkup(dashboardWidgets({
     organizationId: ORGANIZATION_ID,
     identityId: IDENTITY_ID,
     showCash: true,
     showDeadlines: false,
+    showOverdue: false,
     ledgerHref: null,
     overview,
   }));
-  assert.match(cashOnly, /aria-label="Cash overview"/);
-  assert.doesNotMatch(cashOnly, /Expiring soon|Expired/);
+  assert.match(cashOnly, /aria-label="Résumé de la caisse"/);
+  assert.doesNotMatch(cashOnly, /Abonnements bientôt expirés|Abonnements expirés|Paiements en retard/);
 });
 
 test("dashboard loading skeleton mirrors the final deadline-before-cash order and geometry", () => {
   const html = renderToStaticMarkup(createElement(DashboardLoading));
-  const upcoming = html.indexOf("Expiring soon");
-  const expired = html.indexOf("Expired");
-  const cash = html.indexOf("Cash overview");
-  assert.ok(upcoming >= 0 && expired > upcoming && cash > expired, "loading renders both deadline skeletons before cash");
+  const overdue = html.indexOf("Paiements en retard");
+  const upcoming = html.indexOf("Abonnements bientôt expirés");
+  const expired = html.indexOf("Abonnements expirés");
+  const cash = html.indexOf("Résumé de la caisse");
+  assert.ok(overdue >= 0 && upcoming > overdue && expired > upcoming && cash > expired, "loading renders every deadline skeleton before cash");
 
-  assert.match(html, /grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-5/);
-  assert.match(html, /<div class="h-\[60px\] rounded-2xl"><\/div>/);
-  assert.match(html, /min-w-44 flex-1 flex-col gap-1\.5 sm:max-w-md/);
+  assert.match(html, /grid grid-cols-2 gap-2 sm:grid-cols-3 lg:hidden/);
+  assert.match(html, /<div class="h-11 rounded-2xl"><\/div>/);
+  assert.match(html, /min-w-0 flex-1 flex-col gap-1\.5 sm:min-w-44 sm:max-w-md/);
+  assert.match(html, /flex min-w-0 flex-col items-stretch gap-3 sm:flex-row sm:flex-wrap sm:items-end/);
   assert.match(html, /grid gap-4 lg:grid-cols-2 lg:items-start/);
   assert.match(html, /grid gap-3 sm:grid-cols-3/);
-  assert.ok(html.indexOf('<div class="h-11 w-14"></div>') < cash, "deadline header reserves the View all action row");
-  assert.ok(html.includes("By site") && html.includes("By assistant"));
-  assert.match(html, /lg:grid-cols-\[minmax\(0,7fr\)_minmax\(0,5fr\)\]/);
+  assert.ok(html.indexOf('<div class="h-11 w-14"></div>') < cash, "deadline header reserves the view-all action row");
+  assert.ok(html.includes("Par site") && html.includes("Par encaisseur"));
+  assert.doesNotMatch(html, /lg:grid-cols-\[minmax\(0,7fr\)_minmax\(0,5fr\)\]/);
+  const search = html.indexOf("h-11 w-24 rounded-lg");
+  const shortcuts = html.indexOf("grid grid-cols-2 gap-2 sm:grid-cols-3 lg:hidden");
+  const access = html.lastIndexOf("h-5 w-28");
+  assert.ok(search >= 0 && search < overdue, "loading renders the search before the deadline skeletons");
+  assert.ok(shortcuts > cash && access > shortcuts, "loading renders phone shortcuts after cash and the closed access row last");
 });
 
 test("DirectLogin fallback builds deadline skeletons before the cash skeleton", () => {
   const page = readFileSync(new URL("./page.tsx", import.meta.url), "utf8");
   const fallback = page.slice(page.indexOf("fallback={dashboardWidgetLayout("), page.indexOf(")} />", page.indexOf("fallback={dashboardWidgetLayout(")));
-  const upcoming = fallback.indexOf('WidgetSkeleton title="Expiring soon"');
-  const expired = fallback.indexOf('WidgetSkeleton title="Expired"');
+  const overdue = fallback.indexOf('WidgetSkeleton title="Paiements en retard"');
+  const upcoming = fallback.indexOf('WidgetSkeleton title="Abonnements bientôt expirés"');
+  const expired = fallback.indexOf('WidgetSkeleton title="Abonnements expirés"');
   const cash = fallback.indexOf("CashWidgetSkeleton");
-  assert.ok(upcoming >= 0 && expired > upcoming && cash > expired, fallback);
+  assert.ok(upcoming >= 0 && expired > upcoming && cash > expired && overdue > cash, fallback);
   const widgets = page.indexOf("dashboardWidgets({ ...widgetOptions, overview: startedOverview })");
   assert.ok(widgets > 0, "normal workspace path reuses the started overview");
 });
@@ -150,16 +165,44 @@ test("DirectLogin fallback builds deadline skeletons before the cash skeleton", 
 test("dashboard workspace keeps search and primary actions ahead of the suspended widgets", () => {
   const page = readFileSync(new URL("./page.tsx", import.meta.url), "utf8");
   const workspace = page.indexOf("const workspace = (");
-  const scope = page.indexOf("<WorkspaceScope", workspace);
-  const registerAction = page.indexOf("New member &amp; cash", scope);
+  const scope = page.indexOf("<WorkspaceShell", workspace);
+  const registerAction = page.indexOf("Nouveau membre et encaissement", scope);
   const frontDesk = page.indexOf('id="front-desk-heading"', scope);
   const search = page.indexOf("<QuickMemberSearch organizationId={organization.id} />", scope);
   const widgets = page.indexOf("dashboardWidgets({ ...widgetOptions, overview: startedOverview })", scope);
   assert.ok(workspace > 0 && scope > workspace && registerAction > scope && frontDesk > registerAction && search > frontDesk && widgets > search);
+  const cashSetup = page.indexOf("{cashSetupNeeded(organization) ? <CashSetupPrompt /> : null}", scope);
+  const gymStatus = page.indexOf('id="workspace-state-heading"', scope);
+  const shortcuts = page.indexOf('aria-label="Accès rapide"', scope);
+  const access = page.indexOf("<details ", scope);
+  assert.ok(cashSetup > registerAction && gymStatus > cashSetup && frontDesk > gymStatus,
+    "cash-code and gym-status messages stay between the header and the search");
+  assert.ok(shortcuts > widgets && access > shortcuts, "phone shortcuts follow the lists and cash, and the access section closes the page");
+  assert.equal(page.indexOf('id="workspace-state-heading"', gymStatus + 1), -1, "the gym-status message renders once");
+  assert.equal(page.indexOf("<QuickMemberSearch", search + 1), -1, "the member search renders once");
+});
+
+test("dashboard shortcuts are hidden from the permanent sidebar width and the access details are one closed native section", () => {
+  const page = readFileSync(new URL("./page.tsx", import.meta.url), "utf8");
+  assert.match(page, /aria-label="Accès rapide"\s+className="grid grid-cols-2 gap-2 sm:grid-cols-3 lg:hidden"/);
+  const details = page.slice(page.indexOf("<details "), page.indexOf("</details>"));
+  assert.doesNotMatch(details.slice(0, details.indexOf(">") + 1), /\sopen[\s>]/, "the access section starts closed");
+  assert.match(details, /<summary[^>]*>\s*Votre accès/);
+  for (const id of ["sites-heading", "role-heading", "lifecycle-heading", "access-heading"]) {
+    assert.ok(details.includes(`id="${id}"`), `${id} stays inside the access section`);
+  }
+  assert.ok(details.includes("site.timezone"), "sites keep their time zone inside the access section");
+  assert.ok(details.includes('href="/select-organization"'), "the organization switch link stays inside the access section");
+});
+
+test("member search stacks its button below the field on phones", () => {
+  const search = readFileSync(new URL("./_components/quick-member-search.tsx", import.meta.url), "utf8");
+  assert.match(search, /flex min-w-0 flex-col items-stretch gap-3 sm:flex-row/);
+  assert.match(search, /placeholder="Nom, téléphone ou matricule"/);
 });
 
 test("loading and widget skeletons keep the same card shells", () => {
-  const deadline = renderToStaticMarkup(createElement(WidgetSkeleton, { title: "Expiring soon" }));
+  const deadline = renderToStaticMarkup(createElement(WidgetSkeleton, { title: "Abonnements bientôt expirés" }));
   const cash = renderToStaticMarkup(createElement(CashWidgetSkeleton));
   assert.match(deadline, /flex min-w-0 flex-wrap items-center justify-between gap-2/);
   assert.match(deadline, /rounded-xl border border-border bg-background px-3\.5 py-3/);

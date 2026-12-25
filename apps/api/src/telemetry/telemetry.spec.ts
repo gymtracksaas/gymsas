@@ -196,6 +196,74 @@ describe('telemetry disabled mode', () => {
 });
 
 describe('telemetry request observations', () => {
+  it('exports a sanitized warning for a failed mail delivery', async () => {
+    const item = harness();
+    item.telemetry.reportMailFailure?.('rejected');
+    await item.telemetry.flush();
+    const records = item.logs.getFinishedLogRecords();
+    expect(records).toHaveLength(1);
+    expect(records[0]).toMatchObject({ severityText: 'WARN', severityNumber: 13 });
+    expect(JSON.parse(String(records[0]?.body))).toEqual({
+      event: 'mail.delivery.failed', release: 'local-dev', outcome: 'rejected',
+    });
+  });
+
+  it.each([
+    { status: 401, category: 'expired_token', durationMs: 20, severity: 'WARN' },
+    { status: 401, category: 'missing_bearer', durationMs: 20, severity: 'WARN' },
+    { status: 503, category: 'jwks_unavailable', durationMs: 20, severity: 'WARN' },
+    { status: 503, category: 'verification_unavailable', durationMs: 20, severity: 'WARN' },
+    { status: 503, category: 'read_deadline_exceeded', durationMs: 20, severity: 'WARN' },
+    { status: 401, category: 'invalid_token', durationMs: 20, severity: 'WARN' },
+    { status: 401, category: 'credential_gate_denied', durationMs: 20, severity: 'WARN' },
+    { status: 503, category: 'read_cancelled', durationMs: 20, severity: 'INFO' },
+    { status: 403, category: 'permission_denied', durationMs: 20, severity: 'INFO' },
+    { status: 403, category: 'credential_gate_denied', durationMs: 20, severity: 'INFO' },
+    { status: 403, category: 'permission_denied', durationMs: 1200, severity: 'WARN' },
+    { status: 404, category: undefined, durationMs: 20, severity: 'INFO' },
+    { status: 400, category: undefined, durationMs: 20, severity: 'INFO' },
+    { status: 200, category: undefined, durationMs: 20, severity: 'INFO' },
+    { status: 200, category: undefined, durationMs: 999, severity: 'INFO' },
+    { status: 200, category: undefined, durationMs: 1000, severity: 'WARN' },
+    { status: 200, category: undefined, durationMs: 1200, severity: 'WARN' },
+    { status: 408, category: undefined, durationMs: 20, severity: 'WARN' },
+    { status: 504, category: undefined, durationMs: 20, severity: 'WARN' },
+    { status: 500, category: undefined, durationMs: 20, severity: 'INFO' },
+  ] as const)('uses $severity for status $status, $category and $durationMs ms', async ({ status, category, durationMs, severity }) => {
+    const item = harness();
+    const response = fakeResponse(status);
+    const request = fakeRequest({ route: { path: '/members/:id' } });
+    const clock = vi.spyOn(process.hrtime, 'bigint').mockReturnValue(0n);
+    invoke(item.telemetry, request, response);
+    if (category) authenticationFailures.set(request, category);
+    clock.mockReturnValue(BigInt(durationMs) * 1_000_000n);
+    response.finish();
+    clock.mockRestore();
+    await item.telemetry.flush();
+    const completions = item.logs.getFinishedLogRecords().filter(({ body }) =>
+      JSON.parse(String(body)).event === 'http.server.request.completed');
+    expect(completions).toHaveLength(1);
+    expect(completions[0]).toMatchObject({ severityText: severity });
+  });
+
+  it.each([
+    { durationMs: 20, severity: 'INFO' },
+    { durationMs: 1000, severity: 'WARN' },
+  ])('uses $severity when the user leaves after $durationMs ms', async ({ durationMs, severity }) => {
+    const item = harness();
+    const response = fakeResponse();
+    const clock = vi.spyOn(process.hrtime, 'bigint').mockReturnValue(0n);
+    invoke(item.telemetry, fakeRequest({ route: { path: '/members' } }), response);
+    clock.mockReturnValue(BigInt(durationMs) * 1_000_000n);
+    response.close();
+    clock.mockRestore();
+    await item.telemetry.flush();
+    const records = item.logs.getFinishedLogRecords();
+    expect(records).toHaveLength(1);
+    expect(records[0]).toMatchObject({ severityText: severity });
+    expect(JSON.parse(String(records[0]?.body))).toMatchObject({ outcome: 'aborted' });
+  });
+
   it.each([
     'missing_bearer', 'malformed_bearer', 'invalid_token', 'expired_token',
     'jwks_unavailable', 'verification_unavailable', 'credential_gate_unavailable',

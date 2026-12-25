@@ -1,9 +1,7 @@
 import Link from "next/link";
-import { cookies } from "next/headers";
-import { SESSION_REVISION_COOKIE } from "@/lib/auth/session-revision";
 import { redirect } from "next/navigation";
 import { timeDashboardRender } from "@/lib/api/server-api";
-import { MapPin } from "lucide-react";
+import { ChevronDown, MapPin } from "lucide-react";
 
 import { AppScreen } from "@/components/app-screen";
 import { StateCardView } from "@/components/state-card";
@@ -21,7 +19,9 @@ import { APP_EYEBROW, serviceProblemState } from "@/lib/ui/presentation";
 import { dashboardViewFor } from "@/lib/ui/staff-shell";
 import { resolveStaffOrganization } from "@/lib/ui/staff-workspace-routing";
 import { directLoginRedirect, toStartRoutingContext } from "@/lib/auth/start-routing";
-import { WorkspaceScope, WorkspaceScopeClear } from "./_components/dashboard-shell";
+import { WorkspaceScopeClear } from "./_components/dashboard-shell";
+import { WorkspaceShell } from "./_components/workspace-shell";
+import { canOpenWorkspacePage } from "./_lib/page-access";
 import { DirectLoginCanonicalUrl, DirectLoginInvitation, DirectLoginOverview } from "./_components/direct-login-invitation";
 import DashboardLoading from "./loading";
 import { QuickAccessTile } from "./_components/overview/quick-access-tile";
@@ -31,19 +31,16 @@ import { checkoutCapabilities } from "./deadlines/checkout-capabilities";
 import { CheckoutWorkspace } from "./deadlines/checkout-workspace";
 import { CodeButton } from "./deadlines/checkout-triggers";
 import { CashSetupPrompt } from "./deadlines/cash-setup-prompt";
-import { canCollectCash, canReadCashSummary, canRegisterAndCollect, canViewDeadlines, cashSetupNeeded } from "./deadlines/contracts";
+import { canCollectCash, canReadCashSummary, canRegisterAndCollect, canViewDeadlines, canViewOverduePayments, cashSetupNeeded } from "./deadlines/contracts";
 import { validUuid } from "./members/contracts";
 import { DASHBOARD_ENTRY_PATHS, loadDashboardOverview, type DashboardOverviewSections } from "./payments/data";
 import type { MeContextOrganization, SelectedWorkspace, WorkspaceAnnouncementSummary } from "@/lib/api/me-context";
 
 /** Certified outage headline. A service problem is never phrased as no access. */
-const DASHBOARD_SERVICE_PROBLEM_TITLE = "Dashboard is temporarily unavailable";
-
-/** One horizontal box for the top bar and the page content. */
-const DASHBOARD_CONTAINER = "max-w-[90rem]";
+const DASHBOARD_SERVICE_PROBLEM_TITLE = "Tableau de bord temporairement indisponible";
 
 
-const DASHBOARD_PADDING = "px-4 sm:px-6 lg:px-8";
+
 
 export const dynamic = "force-dynamic";
 
@@ -75,7 +72,7 @@ async function renderDashboard({
     const opened = await overview.workspace;
     if (opened.ok && streamedWorkspaceIsSufficient(opened.data)) {
       const { organization, user, organizationCount, platformAdmin, announcementSummary, accessFingerprint } = opened.data;
-      decision.resolve({ showCash: canReadCashSummary(organization), showDeadlines: canViewDeadlines(organization) });
+      decision.resolve(overviewSections(organization));
       return await renderReadyWorkspace({
         organization,
         signedInEmail: user.email,
@@ -110,7 +107,7 @@ async function renderDirectLogin(params: DashboardSearchParams) {
     const opened = await overview.workspace;
     if (opened.ok && streamedWorkspaceIsSufficient(opened.data)) {
       const { organization, user, organizationCount, platformAdmin, announcementSummary, accessFingerprint } = opened.data;
-      decision.resolve({ showCash: canReadCashSummary(organization), showDeadlines: canViewDeadlines(organization) });
+      decision.resolve(overviewSections(organization));
       return await renderReadyWorkspace({
         organization,
         signedInEmail: user.email,
@@ -133,6 +130,14 @@ async function renderDirectLogin(params: DashboardSearchParams) {
   } finally {
     decision.resolve(null);
   }
+}
+
+function overviewSections(organization: MeContextOrganization): DashboardOverviewSections {
+  return {
+    showCash: canReadCashSummary(organization),
+    showDeadlines: canViewDeadlines(organization),
+    showOverdue: canViewOverduePayments(organization),
+  };
 }
 
 function streamedWorkspaceIsSufficient(workspace: SelectedWorkspace): boolean {
@@ -200,7 +205,7 @@ async function renderWorkspace(
   const organization = selection.organization;
   const identityId = result.context.user.id;
   const reusable = early && early.identityId === identityId && early.organizationId === organization.id.toLowerCase();
-  if (reusable) early.decide({ showCash: canReadCashSummary(organization), showDeadlines: canViewDeadlines(organization) });
+  if (reusable) early.decide(overviewSections(organization));
   return renderReadyWorkspace({
     organization,
     signedInEmail: result.context.user.email,
@@ -247,72 +252,33 @@ async function renderReadyWorkspace({
   });
   const sites = view.sites;
 
-  const singleSite = sites.kind === "list" && sites.sites.length === 1 ? sites.sites[0] : null;
   const isOwner = organization.role === "owner";
   const organizationQuery = encodeURIComponent(organization.id);
   const registerHref = canRegisterAndCollect(organization)
     ? `/dashboard/members/register?organization=${organizationQuery}`
     : null;
   const ledgerHref = isOwner ? `/dashboard/payments?organization=${organizationQuery}` : null;
-  const showCash = canReadCashSummary(organization);
-  const showDeadlines = canViewDeadlines(organization);
-  const sessionRevision = (await cookies()).get(SESSION_REVISION_COOKIE)?.value ?? null;
+  const { showCash, showDeadlines, showOverdue } = overviewSections(organization);
+  const shortcuts = (["members", "memberships", "plans", "staff", "roles"] as const)
+    .filter((shortcut) => canOpenWorkspacePage(organization, shortcut));
   const organizationId = organization.id;
-  const widgetOptions = { organizationId, identityId, showCash, showDeadlines, ledgerHref };
+  const widgetOptions = { organizationId, identityId, showCash, showDeadlines, showOverdue, ledgerHref };
   async function openOverview() {
     "use server";
     return dashboardWidgets(widgetOptions);
   }
 
   const workspace = (
-    <WorkspaceScope
-      sessionRevision={sessionRevision}
-      organizationId={organization.id}
-      organizationName={view.organizationName}
-      role={organization.role}
-      customRoleName={organization.customRole?.name}
-      signedInEmail={view.signedInEmail}
-      organizationCount={view.organizationCount}
-      showSwitchOrganization={view.organizationCount > 1}
-      announcementSummary={announcementSummary}
-      accessFingerprint={accessFingerprint}
+    <WorkspaceShell
+      organization={organization}
+      workspace={{
+        organizationCount: view.organizationCount,
+        user: { id: identityId, email: view.signedInEmail },
+        announcementSummary,
+        accessFingerprint,
+      }}
+      trail={[{ label: "Tableau de bord" }]}
     >
-      <main className="min-w-0">
-        <div className={DASHBOARD_CONTAINER}>
-            <div
-              className={`flex flex-wrap items-center justify-between gap-3 pt-5 lg:min-h-[72px] lg:border-b lg:border-border lg:py-4 ${DASHBOARD_PADDING}`}
-            >
-              <nav aria-label="Breadcrumb" className="min-w-0 text-[13px] text-muted-foreground">
-                <ol className="flex min-w-0 flex-wrap items-center gap-1.5">
-                  <li>Gymtrack</li>
-                  <li aria-hidden="true">/</li>
-                  <li className="max-w-[14rem] truncate" title={view.organizationName}>
-                    {view.organizationName}
-                  </li>
-                  <li aria-hidden="true">/</li>
-                  <li aria-current="page" className="font-medium text-foreground">
-                    Dashboard
-                  </li>
-                </ol>
-              </nav>
-
-              {/* The context has no dashboard-level site selection, so this is a
-                  factual label only: one operational site can be named, several
-                  are reported as a count, and none renders nothing. */}
-              {singleSite ? (
-                <div className="inline-flex h-9 max-w-full items-center gap-2 rounded-lg border border-border bg-card px-3 text-sm">
-                  <span aria-hidden="true" className="size-1.5 shrink-0 rounded-full bg-primary" />
-                  <span className="truncate font-medium">{singleSite.name}</span>
-                  <span className="truncate text-muted-foreground">{singleSite.timezone}</span>
-                </div>
-              ) : sites.kind === "list" ? (
-                <div className="inline-flex h-9 max-w-full items-center rounded-lg border border-border bg-card px-3 text-sm font-medium">
-                  {sites.summary}
-                </div>
-              ) : null}
-            </div>
-
-            <div className={`flex flex-col gap-4 pt-6 pb-10 ${DASHBOARD_PADDING}`}>
               <CheckoutWorkspace capabilities={checkoutCapabilities(organization)} key={organization.id}>
               <section aria-labelledby="dashboard-heading" className="flex flex-col gap-3">
                 <div className="flex flex-wrap items-center gap-x-3.5 gap-y-2">
@@ -332,7 +298,7 @@ async function renderReadyWorkspace({
                   <div className="flex min-w-0 flex-wrap items-center gap-2">
                     {registerHref ? (
                       <Button asChild className="min-h-11">
-                        <Link href={registerHref} prefetch={false}>New member &amp; cash</Link>
+                        <Link href={registerHref} prefetch={false}>Nouveau membre et encaissement</Link>
                       </Button>
                     ) : null}
                     <CodeButton />
@@ -341,45 +307,6 @@ async function renderReadyWorkspace({
               </section>
 
               {cashSetupNeeded(organization) ? <CashSetupPrompt /> : null}
-
-              <nav
-                aria-label="Quick access"
-                className={
-                  isOwner
-                    ? "grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-5"
-                    : "grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-3"
-                }
-              >
-                <QuickAccessTile
-                  href={`/dashboard/members?organization=${encodeURIComponent(organization.id)}`}
-                  label="Members"
-                  navKey="members"
-                />
-                <QuickAccessTile
-                  href={`/dashboard/memberships?organization=${encodeURIComponent(organization.id)}`}
-                  label="Memberships"
-                  navKey="memberships"
-                />
-                <QuickAccessTile
-                  href={`/dashboard/plans?organization=${encodeURIComponent(organization.id)}`}
-                  label="Plans"
-                  navKey="plans"
-                />
-                {isOwner ? (
-                  <>
-                    <QuickAccessTile
-                      href={`/dashboard/staff?organization=${encodeURIComponent(organization.id)}`}
-                      label="Staff"
-                      navKey="staff"
-                    />
-                    <QuickAccessTile
-                      href={`/dashboard/roles?organization=${encodeURIComponent(organization.id)}`}
-                      label="Roles"
-                      navKey="roles"
-                    />
-                  </>
-                ) : null}
-              </nav>
 
               {view.workspace.mode !== "operational" ? (
                 <section
@@ -395,145 +322,194 @@ async function renderReadyWorkspace({
                 </section>
               ) : null}
 
-              <Card aria-labelledby="front-desk-heading" className="gap-4 rounded-2xl p-5">
-                <h2 className="text-base font-semibold" id="front-desk-heading">
-                  Front desk
-                </h2>
-                <QuickMemberSearch organizationId={organization.id} />
-              </Card>
+              {canOpenWorkspacePage(organization, "members") ? (
+                <Card aria-labelledby="front-desk-heading" className="gap-4 rounded-2xl p-5">
+                  <h2 className="text-base font-semibold" id="front-desk-heading">
+                    Accueil
+                  </h2>
+                  <QuickMemberSearch organizationId={organization.id} />
+                </Card>
+              ) : null}
 
               {directLogin ? <DirectLoginCanonicalUrl organizationId={organization.id} /> : null}
               {directLogin && !startedOverview ? (
                 <DirectLoginOverview openOverview={openOverview} fallback={dashboardWidgetLayout(
-                  showDeadlines ? <WidgetSkeleton title="Expiring soon" /> : null,
-                  showDeadlines ? <WidgetSkeleton title="Expired" /> : null,
+                  showDeadlines ? <WidgetSkeleton title="Abonnements bientôt expirés" /> : null,
+                  showDeadlines ? <WidgetSkeleton title="Abonnements expirés" /> : null,
                   showCash ? <CashWidgetSkeleton /> : null,
+                  showOverdue ? <WidgetSkeleton title="Paiements en retard" /> : null,
                 )} />
               ) : dashboardWidgets({ ...widgetOptions, overview: startedOverview })}
 
-              <div className="grid gap-4 lg:grid-cols-[minmax(0,7fr)_minmax(0,5fr)] lg:items-start">
-                <Card aria-labelledby="sites-heading" className="gap-4 rounded-2xl p-5">
-                  <div className="flex items-center gap-2">
-                    <h2 className="text-base font-semibold" id="sites-heading">
-                      Sites
-                    </h2>
-                    {sites.kind === "list" ? (
+              {shortcuts.length ? (
+                <nav
+                  aria-label="Accès rapide"
+                  className="grid grid-cols-2 gap-2 sm:grid-cols-3 lg:hidden"
+                >
+                  {shortcuts.includes("members") ? (
+                    <QuickAccessTile
+                      href={`/dashboard/members?organization=${encodeURIComponent(organization.id)}`}
+                      label="Membres"
+                      navKey="members"
+                    />
+                  ) : null}
+                  {shortcuts.includes("memberships") ? (
+                    <QuickAccessTile
+                      href={`/dashboard/memberships?organization=${encodeURIComponent(organization.id)}`}
+                      label="Abonnements"
+                      navKey="memberships"
+                    />
+                  ) : null}
+                  {shortcuts.includes("plans") ? (
+                    <QuickAccessTile
+                      href={`/dashboard/plans?organization=${encodeURIComponent(organization.id)}`}
+                      label="Formules"
+                      navKey="plans"
+                    />
+                  ) : null}
+                  {shortcuts.includes("staff") ? (
+                    <QuickAccessTile
+                      href={`/dashboard/staff?organization=${encodeURIComponent(organization.id)}`}
+                      label="Équipe"
+                      navKey="staff"
+                    />
+                  ) : null}
+                  {shortcuts.includes("roles") ? (
+                    <QuickAccessTile
+                      href={`/dashboard/roles?organization=${encodeURIComponent(organization.id)}`}
+                      label="Rôles"
+                      navKey="roles"
+                    />
+                  ) : null}
+                </nav>
+              ) : null}
+
+              <details className="group rounded-2xl border border-border bg-card">
+                <summary className="flex min-h-11 cursor-pointer list-none items-center justify-between gap-3 rounded-2xl px-5 py-3 text-base font-semibold focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-background focus-visible:outline-none [&::-webkit-details-marker]:hidden">
+                  Votre accès
+                  <ChevronDown aria-hidden="true" className="size-4 shrink-0 text-muted-foreground transition-transform group-open:rotate-180" />
+                </summary>
+                <div className="grid gap-4 border-t border-border p-5 lg:grid-cols-[minmax(0,7fr)_minmax(0,5fr)] lg:items-start">
+                  <Card aria-labelledby="sites-heading" className="gap-4 rounded-2xl p-5">
+                    <div className="flex items-center gap-2">
+                      <h2 className="text-base font-semibold" id="sites-heading">
+                        Sites
+                      </h2>
+                      {sites.kind === "list" ? (
+                        <>
+                          <span aria-hidden="true" className="text-[13px] text-muted-foreground tabular-nums">
+                            {sites.sites.length}
+                          </span>
+                          <span className="sr-only">{sites.summary}</span>
+                        </>
+                      ) : null}
+                    </div>
+
+                    {sites.kind === "empty" ? (
                       <>
-                        <span aria-hidden="true" className="text-[13px] text-muted-foreground tabular-nums">
-                          {sites.sites.length}
-                        </span>
-                        <span className="sr-only">{sites.summary}</span>
+                        <p className="rounded-xl border border-border bg-background px-4 py-3 text-sm leading-relaxed">
+                          {sites.summary}
+                        </p>
+                        <p className="text-sm leading-relaxed text-muted-foreground">
+                          {sites.explanation}
+                        </p>
                       </>
-                    ) : null}
-                  </div>
-
-                  {sites.kind === "empty" ? (
-                    <>
-                      <p className="rounded-xl border border-border bg-background px-4 py-3 text-sm leading-relaxed">
-                        {sites.summary}
-                      </p>
-                      <p className="text-sm leading-relaxed text-muted-foreground">
-                        {sites.explanation}
-                      </p>
-                    </>
-                  ) : (
-                    <>
-                      <ul className="flex flex-col gap-2">
-                        {sites.sites.map((site) => (
-                          <li
-                            className="flex items-center gap-3.5 rounded-xl border border-border bg-background px-3.5 py-3.5"
-                            key={site.id}
-                          >
-                            <span className="flex size-9 shrink-0 items-center justify-center rounded-xl border border-border bg-card text-primary">
-                              <MapPin aria-hidden="true" className="size-[18px]" />
-                            </span>
-                            <span className="min-w-0 flex-1">
-                              <span className="block text-sm font-semibold break-words">
-                                {site.name}
+                    ) : (
+                      <>
+                        <ul className="flex flex-col gap-2">
+                          {sites.sites.map((site) => (
+                            <li
+                              className="flex items-center gap-3.5 rounded-xl border border-border bg-background px-3.5 py-3.5"
+                              key={site.id}
+                            >
+                              <span className="flex size-9 shrink-0 items-center justify-center rounded-xl border border-border bg-card text-primary">
+                                <MapPin aria-hidden="true" className="size-[18px]" />
                               </span>
-                              <span className="mt-1 block text-xs tracking-[0.04em] text-muted-foreground uppercase">
-                                {sites.siteCaption} · {site.timezone}
+                              <span className="min-w-0 flex-1">
+                                <span className="block text-sm font-semibold break-words">
+                                  {site.name}
+                                </span>
+                                <span className="mt-1 block text-xs tracking-[0.04em] text-muted-foreground uppercase">
+                                  {sites.siteCaption} · {site.timezone}
+                                </span>
                               </span>
-                            </span>
-                          </li>
-                        ))}
-                      </ul>
-                      <p className="text-sm leading-relaxed text-muted-foreground">
-                        {sites.explanation}
-                      </p>
-                    </>
-                  )}
-                </Card>
-
-                <div className="flex flex-col gap-4">
-                  <div className="grid gap-4 sm:grid-cols-2">
-                    <Card aria-labelledby="role-heading" className="gap-2 rounded-2xl p-5">
-                      <h2
-                        className="text-[11px] font-semibold tracking-[0.1em] text-muted-foreground uppercase"
-                        id="role-heading"
-                      >
-                        Role
-                      </h2>
-                      <p className="text-2xl font-semibold tracking-tight break-words">
-                        {view.role.label}
-                      </p>
-                      <p className="text-sm leading-relaxed text-muted-foreground">
-                        {view.role.description}
-                      </p>
-                    </Card>
-
-                    <Card aria-labelledby="lifecycle-heading" className="gap-2 rounded-2xl p-5">
-                      <h2
-                        className="text-[11px] font-semibold tracking-[0.1em] text-muted-foreground uppercase"
-                        id="lifecycle-heading"
-                      >
-                        Lifecycle
-                      </h2>
-                      <p className="text-2xl font-semibold tracking-tight break-words">
-                        {view.lifecycle.label}
-                      </p>
-                      <p className="text-sm leading-relaxed text-muted-foreground">
-                        {view.lifecycle.description}
-                      </p>
-                    </Card>
-                  </div>
-
-                  <Card aria-labelledby="access-heading" className="gap-4 rounded-2xl p-5">
-                    <h2 className="text-base font-semibold" id="access-heading">
-                      Organization and access
-                    </h2>
-                    <dl className="flex flex-col divide-y divide-border">
-                      <Row label="Signed in as">
-                        {view.signedInEmail ?? "This Gymtrack account"}
-                      </Row>
-                      <Row label="Organizations">
-                        {view.organizationCount === 1
-                          ? "This is the only organization on your account."
-                          : `Staff in ${view.organizationCount} organizations.`}
-                      </Row>
-                    </dl>
-                    {view.organizationCount > 1 || view.platformAdmin ? (
-                      <div className="flex flex-wrap items-center gap-x-5 gap-y-1">
-                        {view.organizationCount > 1 ? (
-                          <Link className={DASHBOARD_LINK_CLASS} href="/select-organization" prefetch={false}>
-                            Choose another organization
-                          </Link>
-                        ) : null}
-                        {view.platformAdmin ? (
-                          <Link className={DASHBOARD_LINK_CLASS} href="/admin" prefetch={false}>
-                            Platform administration
-                          </Link>
-                        ) : null}
-                      </div>
-                    ) : null}
+                            </li>
+                          ))}
+                        </ul>
+                        <p className="text-sm leading-relaxed text-muted-foreground">
+                          {sites.explanation}
+                        </p>
+                      </>
+                    )}
                   </Card>
+
+                  <div className="flex flex-col gap-4">
+                    <div className="grid gap-4 sm:grid-cols-2">
+                      <Card aria-labelledby="role-heading" className="gap-2 rounded-2xl p-5">
+                        <h2
+                          className="text-[11px] font-semibold tracking-[0.1em] text-muted-foreground uppercase"
+                          id="role-heading"
+                        >
+                          Rôle
+                        </h2>
+                        <p className="text-2xl font-semibold tracking-tight break-words">
+                          {view.role.label}
+                        </p>
+                        <p className="text-sm leading-relaxed text-muted-foreground">
+                          {view.role.description}
+                        </p>
+                      </Card>
+
+                      <Card aria-labelledby="lifecycle-heading" className="gap-2 rounded-2xl p-5">
+                        <h2
+                          className="text-[11px] font-semibold tracking-[0.1em] text-muted-foreground uppercase"
+                          id="lifecycle-heading"
+                        >
+                          État de la salle
+                        </h2>
+                        <p className="text-2xl font-semibold tracking-tight break-words">
+                          {view.lifecycle.label}
+                        </p>
+                        <p className="text-sm leading-relaxed text-muted-foreground">
+                          {view.lifecycle.description}
+                        </p>
+                      </Card>
+                    </div>
+
+                    <Card aria-labelledby="access-heading" className="gap-4 rounded-2xl p-5">
+                      <h2 className="text-base font-semibold" id="access-heading">
+                        Organisation et accès
+                      </h2>
+                      <dl className="flex flex-col divide-y divide-border">
+                        <Row label="Connecté avec">
+                          {view.signedInEmail ?? "Ce compte Gymtrack"}
+                        </Row>
+                        <Row label="Organisations">
+                          {view.organizationCount === 1
+                            ? "C’est la seule organisation de votre compte."
+                            : `Vous faites partie de ${view.organizationCount} organisations.`}
+                        </Row>
+                      </dl>
+                      {view.organizationCount > 1 || view.platformAdmin ? (
+                        <div className="flex flex-wrap items-center gap-x-5 gap-y-1">
+                          {view.organizationCount > 1 ? (
+                            <Link className={DASHBOARD_LINK_CLASS} href="/select-organization" prefetch={false}>
+                              Choisir une autre organisation
+                            </Link>
+                          ) : null}
+                          {view.platformAdmin ? (
+                            <Link className={DASHBOARD_LINK_CLASS} href="/admin" prefetch={false}>
+                              Administration de la plateforme
+                            </Link>
+                          ) : null}
+                        </div>
+                      ) : null}
+                    </Card>
+                  </div>
                 </div>
-              </div>
+              </details>
               </CheckoutWorkspace>
-            </div>
-        </div>
-      </main>
-    </WorkspaceScope>
+    </WorkspaceShell>
   );
   return directLogin ? (
     <DirectLoginInvitation fallback={<DashboardLoading />}>{workspace}</DirectLoginInvitation>

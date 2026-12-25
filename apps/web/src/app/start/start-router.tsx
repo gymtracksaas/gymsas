@@ -90,10 +90,10 @@ export default function StartRouter({ context }: { context: StartRoutingContext 
     const state: StateCard = {
       ...serviceProblemState(
         "workspaces",
-        "We could not load your workspaces",
-        "The Gymtrack service could not be reached. This says nothing about your access — please try again in a moment.",
+        "Nous n’avons pas pu charger vos espaces",
+        "Le service Gymtrack ne répond pas. Cela ne dit rien de votre accès : réessayez dans un instant.",
       ),
-      actions: [linkAction("/start", "Try again", "primary")],
+      actions: [linkAction("/start", "Réessayer", "primary")],
       logout: "secondary",
     };
     return (
@@ -107,12 +107,12 @@ export default function StartRouter({ context }: { context: StartRoutingContext 
         headingId="start-state"
         live
         state={{
-          status: "Access denied",
+          status: "Accès refusé",
           tone: "critical",
-          title: "Gymtrack refused this request",
+          title: "Gymtrack a refusé cette demande",
           description:
-            "The Gymtrack service explicitly refused this request, so no workspace data was loaded. If you believe this is a mistake, contact your organization owner.",
-          actions: [linkAction("/no-access", "See what this means", "primary")],
+            "Le service Gymtrack a refusé cette demande : aucune donnée n’a été chargée. Si vous pensez qu’il s’agit d’une erreur, contactez le propriétaire de votre salle.",
+          actions: [linkAction("/no-access", "Voir ce que cela signifie", "primary")],
           logout: "secondary",
         }}
       />
@@ -129,7 +129,7 @@ export default function StartRouter({ context }: { context: StartRoutingContext 
           className="text-lg font-semibold tracking-tight text-balance"
           id="workspace-chooser"
         >
-          Choose a workspace
+          Choisissez un espace
         </h2>
         <p className="mt-3 text-[15px] leading-relaxed text-muted-foreground">
           {chooserIntro(context)}
@@ -157,7 +157,7 @@ export default function StartRouter({ context }: { context: StartRoutingContext 
                 </span>
                 <span className="mt-auto flex items-center justify-between gap-3 pt-5">
                   <span className="text-sm font-semibold text-primary">
-                    Open {choice.title.toLowerCase()}
+                    Ouvrir
                   </span>
                   <ChevronRight
                     aria-hidden="true"
@@ -183,10 +183,10 @@ function WaitingCard() {
       headingId="start-waiting"
       live
       state={{
-        status: "Checking",
+        status: "Vérification",
         tone: "neutral",
-        title: "One moment…",
-        description: "Gymtrack is confirming which workspace this account can open.",
+        title: "Un instant…",
+        description: "Gymtrack vérifie quel espace ce compte peut ouvrir.",
         actions: [],
       }}
     />

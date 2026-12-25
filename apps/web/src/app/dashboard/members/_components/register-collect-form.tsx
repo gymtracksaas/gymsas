@@ -5,6 +5,8 @@ import { Button } from "@/components/ui/button";
 import { NativeSelect } from "@/components/ui/select";
 import { startTransition, useActionState, useEffect, useEffectEvent, useMemo, useRef, useState, useSyncExternalStore, useTransition, type FormEvent } from "react";
 import Link from "next/link";
+import { useRouter } from "next/navigation";
+import { DiscardChangesDialog, useSurroundingUnsavedChanges, useUnsavedChanges } from "@/components/unsaved-changes";
 
 import { FORM_SUBMIT_CLASS } from "@/components/actions";
 import { lookupRegistrationReceiptAction, registerAndCollectAction, type RegisterCollectFormState } from "../actions";
@@ -16,8 +18,8 @@ import { authorizedChoice, cashCodeSetupResolved, registerPinRequired, replayabl
 import { cashCodeCopy } from "../../deadlines/cash-code-copy";
 import { CodeButton } from "../../deadlines/checkout-triggers";
 import { useCheckoutWorkspace } from "../../deadlines/checkout-workspace";
-import { formatSiteDate, MOROCCO_TIME_ZONE } from "@/lib/format";
-import { membershipWindow, siteToday } from "../../deadlines/receipt";
+import { formatPrice, formatSiteDate, MOROCCO_TIME_ZONE } from "@/lib/format";
+import { membershipWindow, receiptLabels, siteToday } from "../../deadlines/receipt";
 import type { ReceiptSummary } from "../../deadlines/receipt";
 import { formatRegisteredMemberLabel, RegistrationReceiptDialog } from "./registration-receipt-dialog";
 
@@ -55,6 +57,11 @@ export function RegisterCollectForm({
   onReceipt: (receipt: ReceiptSummary) => void;
   onRegisterAnother: () => void;
 }) {
+  const router = useRouter();
+  const surrounding = useSurroundingUnsavedChanges();
+  const own = useUnsavedChanges();
+  const guard = surrounding ?? own;
+  const { track, saved } = guard;
   const [freshKey] = useState(() => crypto.randomUUID());
   const [storageFault, setStorageFault] = useState(false);
   const [acknowledgementFailed, setAcknowledgementFailed] = useState(false);
@@ -196,8 +203,10 @@ export function RegisterCollectForm({
   }, [restarted, sites.length]);
   const reportReceipt = useEffectEvent(onReceipt);
   useEffect(() => {
-    if (receipt) reportReceipt(receipt);
-  }, [receipt]);
+    if (!receipt) return;
+    saved();
+    reportReceipt(receipt);
+  }, [receipt, saved]);
 
   function acknowledgeReceipt(): boolean {
     try {
@@ -265,7 +274,7 @@ export function RegisterCollectForm({
     const timeZone = sites.find((site) => site.id === receipt.site.id)?.timezone ?? MOROCCO_TIME_ZONE;
     const registerAnotherButton = (
       <Button disabled={anotherStatus === "loading"} onClick={handleRegisterAnother} size="operational" type="button" variant="outline">
-        {anotherStatus === "loading" ? "Preparing…" : "Register another member"}
+        {anotherStatus === "loading" ? "Préparation…" : "Inscrire un autre membre"}
       </Button>
     );
     const memberRecordLink = memberId ? (
@@ -278,27 +287,27 @@ export function RegisterCollectForm({
           }}
           prefetch={false}
         >
-          Open the member record
+          Voir le membre
         </Link>
       </Button>
     ) : null;
     const confirmationAlerts = (anotherStatus === "failed" || anotherStatus === "denied" || acknowledgementFailed) ? (
       <>
-        {anotherStatus === "failed" ? <p className="text-sm text-danger-foreground" role="alert">The plan options could not be refreshed. Try again.</p> : null}
-        {anotherStatus === "denied" ? <p className="text-sm text-danger-foreground" role="alert">Your access no longer allows registration. Reload the page.</p> : null}
-        {acknowledgementFailed ? <p className="text-sm text-danger-foreground" role="alert">The receipt is confirmed, but the local retry could not be cleared. Try again.</p> : null}
+        {anotherStatus === "failed" ? <p className="text-sm text-danger-foreground" role="alert">Les formules n’ont pas pu être actualisées. Réessayez.</p> : null}
+        {anotherStatus === "denied" ? <p className="text-sm text-danger-foreground" role="alert">Votre accès ne permet plus l’inscription. Rechargez la page.</p> : null}
+        {acknowledgementFailed ? <p className="text-sm text-danger-foreground" role="alert">Le reçu est confirmé, mais la reprise enregistrée sur cet appareil n’a pas pu être effacée. Réessayez.</p> : null}
       </>
     ) : null;
 
     return (
       <>
-        <section aria-label="Registration confirmed" className="space-y-4">
+        <section aria-label="Inscription confirmée" className="space-y-4">
           <p className="text-base font-semibold text-foreground break-words" role="status">
-            Member registered: {memberLabel}
+            Membre inscrit : {memberLabel}
           </p>
           <div className="flex flex-col gap-2 sm:flex-row sm:flex-wrap sm:items-center">
             <Button onClick={() => setReceiptOpen(true)} ref={viewReceiptRef} size="operational" type="button">
-              View receipt
+              Voir le reçu
             </Button>
             {registerAnotherButton}
             {memberRecordLink}
@@ -327,7 +336,9 @@ export function RegisterCollectForm({
   }
 
   return (
+    <>
     <form
+      ref={track}
       method="post"
       onSubmit={submit}
       aria-busy={pending || retryPending || lookupPending}
@@ -338,12 +349,12 @@ export function RegisterCollectForm({
       {sites.map((site) => <input key={site.id} name={`siteTimeZone:${site.id}`} type="hidden" value={site.timezone} />)}
       {recovering ? (
         <p className="rounded-lg border border-warning-border bg-warning/50 px-4 py-3 text-sm text-warning-foreground" role="status">
-          A previous registration still needs confirmation. Re-enter the same details and enter your cash code again to recover that attempt. Do not collect cash again.
+          Une inscription précédente n’est pas encore confirmée. Saisissez de nouveau les mêmes informations et votre code de caisse pour la reprendre. N’encaissez pas de nouveau.
         </p>
       ) : null}
       {storageFault || (recovery.ready && recovery.key === undefined) ? (
         <p className="rounded-lg border border-danger-border bg-danger/50 px-4 py-3 text-sm text-danger-foreground" role="alert">
-          Registration is paused because this browser cannot protect your retry. Reload with session storage enabled. If a collection was already submitted, check the member record before collecting again.
+          L’inscription est suspendue, car ce navigateur ne peut pas protéger une nouvelle tentative. Rechargez la page avec le stockage de session activé. Si un encaissement a déjà été envoyé, vérifiez la fiche du membre avant d’encaisser de nouveau.
         </p>
       ) : null}
       {unresolved ? (
@@ -354,64 +365,64 @@ export function RegisterCollectForm({
       {recovering ? (
         <div className="space-y-2">
           <Button disabled={pending || retryPending || lookupPending} onClick={checkPreviousRegistration} size="operational" type="button">
-            {lookupPending ? "Checking…" : "Check previous registration"}
+            {lookupPending ? "Vérification…" : "Vérifier l’inscription"}
           </Button>
-          {lookupResult?.status === "unconfirmed" ? <p role="status">No receipt is confirmed yet. Do not collect cash again while this attempt is unconfirmed.</p> : null}
-          {lookupResult?.status === "unavailable" ? <p role="alert">The receipt could not be checked. Nothing was cleared. Try again.</p> : null}
+          {lookupResult?.status === "unconfirmed" ? <p role="status">Aucun reçu n’est encore confirmé. N’encaissez pas de nouveau tant que cette tentative n’est pas confirmée.</p> : null}
+          {lookupResult?.status === "unavailable" ? <p role="alert">Le reçu n’a pas pu être vérifié. Rien n’a été effacé. Réessayez.</p> : null}
         </div>
       ) : null}
       <fieldset className="space-y-5 disabled:opacity-70" disabled={pending || lookupPending || unresolved}>
         <div>
           <label className={LABEL} htmlFor="register-site">Site</label>
           <NativeSelect className={`mt-1.5 ${operationalFieldClass}`} id="register-site" name="siteId" onChange={updateSite} required value={siteId}>
-            <option disabled value="">Choose an authorized site</option>
+            <option disabled value="">Choisir un site autorisé</option>
             {sites.map((site) => <option key={site.id} value={site.id}>{site.name}</option>)}
           </NativeSelect>
-          {sites.length === 1 ? <p className={HINT}>Your only assigned site is selected.</p> : null}
+          {sites.length === 1 ? <p className={HINT}>Votre seul site attribué est sélectionné.</p> : null}
         </div>
         <div>
-          <label className={LABEL} htmlFor="register-firstName">First name</label>
+          <label className={LABEL} htmlFor="register-firstName">Prénom</label>
           <input autoComplete="given-name" className={`mt-1.5 ${operationalFieldClass}`} id="register-firstName" maxLength={100} name="firstName" onChange={update("firstName")} required value={draft.firstName} />
         </div>
         <div>
-          <label className={LABEL} htmlFor="register-lastName">Last name</label>
+          <label className={LABEL} htmlFor="register-lastName">Nom</label>
           <input autoComplete="family-name" className={`mt-1.5 ${operationalFieldClass}`} id="register-lastName" maxLength={100} name="lastName" onChange={update("lastName")} required value={draft.lastName} />
         </div>
         <div>
-          <label className={LABEL} htmlFor="register-phone">Phone</label>
-          <p className={HINT} id="register-phone-hint">Optional. Use 10 digits starting with 05, 06 or 07, or an international number starting with +. A Moroccan phone enables the WhatsApp receipt.</p>
+          <label className={LABEL} htmlFor="register-phone">Téléphone</label>
+          <p className={HINT} id="register-phone-hint">Facultatif. Saisissez 10 chiffres commençant par 05, 06 ou 07, ou un numéro international commençant par +. Un numéro marocain permet d’envoyer le reçu par WhatsApp.</p>
           <input aria-describedby="register-phone-hint" autoComplete="tel" className={`mt-1.5 ${operationalFieldClass}`} id="register-phone" inputMode="tel" name="phone" onChange={update("phone")} type="tel" value={draft.phone} />
         </div>
         <div>
-          <label className={LABEL} htmlFor="register-email">Email</label>
-          <p className={HINT} id="register-email-hint">Optional. For example, name@example.com.</p>
+          <label className={LABEL} htmlFor="register-email">E-mail</label>
+          <p className={HINT} id="register-email-hint">Facultatif. Par exemple nom@exemple.com.</p>
           <input aria-describedby="register-email-hint" autoComplete="email" className={`mt-1.5 ${operationalFieldClass}`} id="register-email" maxLength={255} name="email" onChange={update("email")} type="email" value={draft.email} />
         </div>
         <div>
-          <label className={LABEL} htmlFor="register-plan">Plan</label>
+          <label className={LABEL} htmlFor="register-plan">Formule</label>
           <NativeSelect className={`mt-1.5 ${operationalFieldClass}`} id="register-plan" name="planId" onChange={update("planId")} required value={planId}>
-            <option disabled value="">Choose a plan</option>
-            {plans.map((item) => <option key={item.id} value={item.id}>{item.name} · {item.price} MAD</option>)}
+            <option disabled value="">Choisir une formule</option>
+            {plans.map((item) => <option key={item.id} value={item.id}>{item.name} · {formatPrice(item.price)}</option>)}
           </NativeSelect>
         </div>
         <div>
-          <label className={LABEL} htmlFor="register-startDate">Start date</label>
+          <label className={LABEL} htmlFor="register-startDate">Date de début</label>
           <input className={`mt-1.5 ${operationalFieldClass}`} id="register-startDate" name="startDate" onChange={update("startDate")} required type="date" value={draft.startDate} />
         </div>
         {preview?.endDate ? (
           <div aria-live="polite" className="rounded-xl border border-border bg-background px-4 py-3 text-sm tabular-nums" data-testid="register-preview">
-            <p>Membership ends: <strong>{formatSiteDate(preview.endDate)}</strong></p>
-            {previewRenewalFrom ? <p>Renewal from: <strong>{formatSiteDate(previewRenewalFrom)}</strong></p> : null}
-            <p>Amount: <strong>{free ? "0.00 MAD (Free plan)" : `${plan?.price} MAD`}</strong></p>
+            <p>{receiptLabels.membershipEnds} : <strong>{formatSiteDate(preview.endDate)}</strong></p>
+            {previewRenewalFrom ? <p>{receiptLabels.renewalFrom} : <strong>{formatSiteDate(previewRenewalFrom)}</strong></p> : null}
+            <p>Montant : <strong>{plan ? formatPrice(plan.price) : ""}{free ? " (Formule gratuite)" : ""}</strong></p>
           </div>
         ) : null}
         {pinRequired ? (
           <div>
-            <label className={LABEL} htmlFor="register-pin">Cash code (4 digits)</label>
+            <label className={LABEL} htmlFor="register-pin">Code de caisse (4 chiffres)</label>
             <p className={HINT} id="register-pin-hint">
               {effectiveHasCashPin && activeRecovery !== "required"
-                ? "Your personal cash code confirms this collection."
-                : `Cash collection on paid plans needs your personal cash code. Choose “${cashCodeCopy.en.title}” before confirming.`}
+                ? "Votre code de caisse personnel confirme cet encaissement."
+                : `L’encaissement d’une formule payante demande votre code de caisse personnel. Choisissez « ${cashCodeCopy.title} » avant de confirmer.`}
             </p>
             {setupNeeded ? <CodeButton /> : null}
             <input aria-describedby="register-pin-hint" autoComplete="off" className={`mt-1.5 ${operationalFieldClass}`} id="register-pin" inputMode="numeric" maxLength={4} minLength={4} name="pin" pattern="[0-9]{4}" ref={pinRef} required type="password" />
@@ -421,7 +432,7 @@ export function RegisterCollectForm({
           <p aria-live="polite" className="rounded-lg border border-danger-border bg-danger/50 px-4 py-3 text-sm text-danger-foreground" role="alert">{state.message}</p>
         ) : null}
         <Button variant="unstyled" className={FORM_SUBMIT_CLASS} disabled={!hydrated || !storageReady || pending || lookupPending || unresolved} type="submit">
-          {pending ? "Saving…" : recovering ? "Recover previous registration" : free ? "Confirm Free Membership" : "Confirm Cash Received"}
+          {pending ? "Enregistrement…" : recovering ? "Reprendre l’inscription précédente" : free ? "Confirmer la formule gratuite" : "Confirmer l’encaissement"}
         </Button>
       </fieldset>
       {unresolved && attempt ? (
@@ -434,9 +445,19 @@ export function RegisterCollectForm({
             submittedKey.current = retryKey;
             submittedAt.current = performance.now();
             startRetry(() => formAction(attempt));
-          }} type="button">Retry the same collection</Button>
-          <Link className="inline-flex min-h-11 items-center text-sm font-semibold text-primary underline" href={memberListHref(organizationId)} prefetch={false}>
-            Check the member list
+          }} type="button">Réessayer le même encaissement</Button>
+          <Link
+            className="inline-flex min-h-11 items-center text-sm font-semibold text-primary underline"
+            href={memberListHref(organizationId)}
+            onNavigate={(event) => {
+              if (guard.isChanged()) {
+                event.preventDefault();
+                guard.run(() => router.push(memberListHref(organizationId)));
+              }
+            }}
+            prefetch={false}
+          >
+            Vérifier la liste des membres
           </Link>
         </div>
       ) : null}
@@ -444,11 +465,19 @@ export function RegisterCollectForm({
         <Link
           className="inline-flex min-h-11 items-center text-sm font-semibold text-primary transition-colors hover:text-success-foreground focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-background focus-visible:outline-none"
           href={listHref}
+          onNavigate={(event) => {
+            if (guard.isChanged()) {
+              event.preventDefault();
+              guard.run(() => router.push(listHref));
+            }
+          }}
           prefetch={false}
         >
-          Cancel
+          Annuler
         </Link>
       </div>
     </form>
+    {surrounding ? null : <DiscardChangesDialog guard={own} />}
+    </>
   );
 }

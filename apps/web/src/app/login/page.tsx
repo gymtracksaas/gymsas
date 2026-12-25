@@ -6,8 +6,8 @@ import { crossNavigation, pageCopyFor } from "@/lib/ui/auth";
 import LoginForm from "./login-form";
 
 export const metadata: Metadata = {
-  title: "Sign in · Gymtrack",
-  description: "Sign in to Gymtrack.",
+  title: "Connexion · Gymtrack",
+  description: "Connectez-vous à Gymtrack.",
 };
 
 /**
@@ -32,7 +32,7 @@ export default function LoginPage() {
       <div className="rounded-2xl border border-border bg-card p-5 shadow-sm sm:p-6">
         <LoginForm />
       </div>
-      <nav aria-label="Create a Gymtrack account" className="mt-8 border-t border-border pt-6">
+      <nav aria-label="Créer un compte Gymtrack" className="mt-8 border-t border-border pt-6">
         <p className="text-sm leading-relaxed text-muted-foreground">{navigation.prompt}</p>
         <ActionRow>
           {navigation.actions.map((action) => (

@@ -5,7 +5,6 @@ import { join } from 'node:path';
 import { rootCertificates } from 'node:tls';
 import test from 'node:test';
 import {
-  detectDestructiveSql,
   formatProductionPlan,
   main,
   parseCiApplyRelease,
@@ -279,17 +278,6 @@ test('ci-apply argument parsing validates tag, sha, optional boundary, and json 
   }
 });
 
-test('destructive SQL detector flags DROP, TRUNCATE, and ALTER COLUMN TYPE while ignoring comments', () => {
-  const safe = detectDestructiveSql([{ name: 'a.sql' }], () => '-- DROP TABLE app.customers;\n/* TRUNCATE app.customers; */\nALTER POLICY p ON app.customers USING (true);');
-  assert.deepEqual(safe, []);
-  const dropped = detectDestructiveSql([{ name: 'b.sql' }], () => 'DROP TABLE app.customers;');
-  assert.equal(dropped.length, 1);
-  const truncated = detectDestructiveSql([{ name: 'c.sql' }], () => 'TRUNCATE app.customers;');
-  assert.equal(truncated.length, 1);
-  const altered = detectDestructiveSql([{ name: 'd.sql' }], () => 'ALTER TABLE app.customers ALTER COLUMN phone TYPE varchar(20);');
-  assert.equal(altered.length, 1);
-});
-
 test('ci-apply refuses unauthorized environments, skips when up to date, blocks destructive SQL, and verifies post-apply head', async (t) => {
   const caFile = planCaFile(t);
   const ciArgs = ['--ci-apply', '--release', tag, '--sha', sha, '--json'];
@@ -322,14 +310,17 @@ test('ci-apply refuses unauthorized environments, skips when up to date, blocks 
       env: { ...github, ...override },
     })), /authorized|differs from GitHub/);
   }
-  const githubDeps = planDeps(caFile, versions, [], {
+  const withRefs = (refs) => planDeps(caFile, versions, [], {
     env: github, verifyRefs: undefined,
-    fetchImpl: async () => ({ ok: true, json: async () => ({ object: { type: 'commit', sha } }) }),
+    fetchImpl: async (url) => {
+      const commit = refs[url.split('/ref/')[1].split('/')[0]];
+      return commit ? Response.json({ object: { type: 'commit', sha: commit } }) : new Response('', { status: 404 });
+    },
   });
-  assert.equal((await runCiProductionMigration(ciArgs, githubDeps)).skipped, true);
-  await assert.rejects(runCiProductionMigration(ciArgs, {
-    ...githubDeps, fetchImpl: async () => ({ ok: true, json: async () => ({ object: { type: 'commit', sha: 'bad' } }) }),
-  }), /lightweight release tag/);
+  assert.equal((await runCiProductionMigration(ciArgs, withRefs({ heads: sha }))).skipped, true);
+  assert.equal((await runCiProductionMigration(ciArgs, withRefs({ heads: sha, tags: sha }))).skipped, true);
+  await assert.rejects(runCiProductionMigration(ciArgs, withRefs({ heads: 'bad' })), /main must still be the approved SHA/);
+  await assert.rejects(runCiProductionMigration(ciArgs, withRefs({ heads: sha, tags: 'bad' })), /tag already points to another commit/);
 
   const skipped = await runCiProductionMigration(ciArgs, planDeps(caFile, versions, [], {
     env: github,
@@ -342,11 +333,11 @@ test('ci-apply refuses unauthorized environments, skips when up to date, blocks 
 
   await assert.rejects(
     runCiProductionMigration(ciArgs, planDeps(caFile, versions.slice(0, -1), [], {
-      env: github,
       readSql: () => 'DROP TABLE app.customers;',
-      execute: () => assert.fail('must block destructive SQL before execute'),
+      env: { ...github, GYMTRACK_ALLOW_DESTRUCTIVE_SQL: '1' },
+      execute: () => assert.fail('must block unreviewed SQL before execute'),
     })),
-    /destructive or locking SQL/,
+    /unreviewed SQL/,
   );
 
   let openCalls = 0;

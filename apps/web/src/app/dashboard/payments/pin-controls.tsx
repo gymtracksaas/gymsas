@@ -4,7 +4,7 @@ import { useState, useTransition } from "react";
 import { Button } from "@/components/ui/button";
 import { resetStaffCashPin, setCashPinPolicy } from "./pin-actions";
 
-const CATCH_ALL_MESSAGE = "The operation is unavailable. Check your access and try again.";
+const CATCH_ALL_MESSAGE = "L’opération est indisponible. Vérifiez votre accès et réessayez.";
 
 export function CashPinToggle({ organizationId, cashPinRequired: initialRequired }: {
   organizationId: string;
@@ -27,8 +27,8 @@ export function CashPinToggle({ organizationId, cashPinRequired: initialRequired
         if (!result.ok) return setNotice(result.message);
         setCashPinRequired(result.data.cashPinRequired);
         setNotice(result.data.cashPinRequired === next
-          ? next ? "Cash collections now require the 4-digit PIN." : "Cash collections no longer require a PIN."
-          : "The setting changed elsewhere. This page now shows the current state.");
+          ? next ? "Les encaissements demandent maintenant le code à 4 chiffres." : "Les encaissements ne demandent plus de code."
+          : "Le réglage a été modifié ailleurs. Cette page affiche maintenant l’état actuel.");
       } catch {
         setNotice(CATCH_ALL_MESSAGE);
       }
@@ -38,14 +38,14 @@ export function CashPinToggle({ organizationId, cashPinRequired: initialRequired
     <div className="flex min-w-0 flex-col items-start gap-3">
       <p className="text-sm leading-relaxed text-muted-foreground">
         {cashPinRequired
-          ? "Cash collections and corrections currently require the collector's personal 4-digit PIN. Staff without a configured PIN are asked to set one first."
-          : "Cash collections do not require a PIN. Turn the PIN on so every collector must confirm their personal 4-digit code."}
+          ? "Les encaissements et les corrections demandent le code personnel à 4 chiffres de l’encaisseur. Une personne sans code doit d’abord en créer un."
+          : "Les encaissements ne demandent pas de code. Activez le code pour que chaque encaisseur confirme avec son code personnel à 4 chiffres."}
       </p>
       <Button className="min-h-11" disabled={pending} type="button" variant="outline" onClick={toggle}>
-        {cashPinRequired ? "Turn payment PIN off" : "Turn payment PIN on"}
+        {cashPinRequired ? "Désactiver le code de caisse" : "Activer le code de caisse"}
       </Button>
       <p aria-live="polite" role="status" className="text-sm text-muted-foreground">
-        {pending ? "Saving…" : notice}
+        {pending ? "Enregistrement…" : notice}
       </p>
     </div>
   );
@@ -65,7 +65,7 @@ export function ResetCashPinButton({ organizationId, staffMembershipId }: {
         const result = await resetStaffCashPin(organizationId, staffMembershipId);
         if (!result.ok) return setNotice(result.message);
         setArmed(false);
-        setNotice("The cash PIN was reset. The staff member can configure a new one with their password.");
+        setNotice("Le code de caisse a été réinitialisé. La personne peut en créer un nouveau avec son mot de passe.");
       } catch {
         setNotice(CATCH_ALL_MESSAGE);
       }
@@ -77,20 +77,20 @@ export function ResetCashPinButton({ organizationId, staffMembershipId }: {
         {armed ? (
           <>
             <Button className="min-h-11" disabled={pending} type="button" variant="destructive" onClick={reset}>
-              Confirm reset
+              Confirmer la réinitialisation
             </Button>
             <Button className="min-h-11" disabled={pending} type="button" variant="outline" onClick={() => setArmed(false)}>
-              Cancel
+              Annuler
             </Button>
           </>
         ) : (
           <Button className="min-h-11" disabled={pending} type="button" variant="outline" onClick={() => { setNotice(""); setArmed(true); }}>
-            Reset cash PIN
+            Réinitialiser le code de caisse
           </Button>
         )}
       </div>
       <p aria-live="polite" role="status" className="text-sm text-muted-foreground">
-        {pending ? "Resetting…" : notice}
+        {pending ? "Réinitialisation…" : notice}
       </p>
     </div>
   );

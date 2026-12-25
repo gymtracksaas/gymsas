@@ -56,6 +56,8 @@ export type CustomerApiResult<T> =
       correlationKey?: string;
       requestGeneration?: string | number;
       mutationOutcome?: CustomerMutationOutcome;
+      organization?: MeContextOrganization;
+      workspace?: Pick<SelectedWorkspace, "organizationCount" | "user" | "announcementSummary" | "accessFingerprint">;
     };
 
 export interface CustomerApiRequest<T = unknown> {
@@ -129,6 +131,8 @@ function failure(
     correlationKey?: string;
     requestGeneration?: string | number;
     mutationOutcome?: CustomerMutationOutcome;
+    organization?: MeContextOrganization;
+    workspace?: Pick<SelectedWorkspace, "organizationCount" | "user" | "announcementSummary" | "accessFingerprint">;
   } = {},
 ): CustomerApiResult<never> {
   return { ok: false, failure: reason, ...options };
@@ -259,6 +263,7 @@ export function createCustomerApiRequester(
 
     const resolveOrganization = (
       verified: VerifiedRequestContext,
+      projectedWorkspace?: SelectedWorkspace,
     ): { ok: true; organization: MeContextOrganization } | { ok: false; result: CustomerApiResult<never> } => {
       if (!verified.ok) return { ok: false, result: preDispatchFailure(verified.reason) };
       const organization = verified.context.organizations.find(
@@ -268,7 +273,20 @@ export function createCustomerApiRequester(
       if (request.authorizeOrganization) {
         try {
           if (!request.authorizeOrganization(organization)) {
-            return { ok: false, result: preDispatchFailure("forbidden") };
+            const refusedWorkspace = projectedWorkspace ?? {
+              user: verified.context.user,
+              organizationCount: verified.context.organizations.length,
+            };
+            return {
+              ok: false,
+              result: failure("forbidden", {
+                correlationKey,
+                requestGeneration: request.requestGeneration,
+                organization,
+                workspace: refusedWorkspace,
+                ...(mutation ? { mutationOutcome: "not-dispatched" as const } : {}),
+              }),
+            };
           }
         } catch {
           return { ok: false, result: preDispatchFailure("unavailable") };
@@ -392,7 +410,7 @@ export function createCustomerApiRequester(
       }
       const access = resolveOrganization({ ok: true, auth, context: {
         user: workspace.user, organizations: [workspace.organization], platformAdmin: workspace.platformAdmin,
-      } });
+      } }, workspace);
       if (!access.ok) return access.result;
       return complete(access.organization, { ...result, data: envelope.data }, workspace);
     }

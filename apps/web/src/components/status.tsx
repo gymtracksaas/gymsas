@@ -72,7 +72,7 @@ export function StatusMessage({
       role={role}
       className={TONE_PILL_CLASS[tone]}
     >
-      <span className="font-semibold">{label}: </span>
+      <span className="font-semibold">{label} : </span>
       {children}
     </Alert>
   );

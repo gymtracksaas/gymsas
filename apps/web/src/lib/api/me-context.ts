@@ -328,10 +328,12 @@ export interface WorkspaceAnnouncement {
   title: string;
   body: string;
   publishedAt: string;
+  read: boolean | null;
 }
 
 export interface WorkspaceAnnouncementSummary {
   total: number;
+  unread: number;
   important: WorkspaceAnnouncement | null;
   refreshAfterMs: number | null;
 }
@@ -357,14 +359,16 @@ function normalizeWorkspaceAnnouncement(value: unknown): WorkspaceAnnouncement |
   if (!record || record.priority !== "important" || typeof record.id !== "string"
     || typeof record.title !== "string" || !record.title.trim()
     || typeof record.body !== "string" || !record.body.trim()
-    || typeof record.publishedAt !== "string" || !Number.isFinite(Date.parse(record.publishedAt))) return undefined;
-  return { id: record.id, priority: "important", title: record.title, body: record.body, publishedAt: record.publishedAt };
+    || typeof record.publishedAt !== "string" || !Number.isFinite(Date.parse(record.publishedAt))
+    || (record.read !== null && typeof record.read !== "boolean")) return undefined;
+  return { id: record.id, priority: "important", title: record.title, body: record.body, publishedAt: record.publishedAt, read: record.read };
 }
 
 export function normalizeWorkspaceAnnouncementSummary(value: unknown): WorkspaceAnnouncementSummary | null | undefined {
   if (value === null) return null;
   const record = asRecord(value);
-  if (!record || typeof record.total !== "number" || !Number.isSafeInteger(record.total) || record.total < 0) return undefined;
+  if (!record || typeof record.total !== "number" || !Number.isSafeInteger(record.total) || record.total < 0
+    || typeof record.unread !== "number" || !Number.isSafeInteger(record.unread) || record.unread < 0 || record.unread > record.total) return undefined;
   const important = normalizeWorkspaceAnnouncement(record.importantAnnouncement);
   if (important === undefined || (important && record.total === 0)) return undefined;
   let refreshAfterMs: number | null = null;
@@ -372,7 +376,7 @@ export function normalizeWorkspaceAnnouncementSummary(value: unknown): Workspace
     if (typeof record.refreshAfterMs !== "number" || !Number.isSafeInteger(record.refreshAfterMs) || record.refreshAfterMs <= 0) return undefined;
     refreshAfterMs = record.refreshAfterMs;
   }
-  return { total: record.total, important, refreshAfterMs };
+  return { total: record.total, unread: record.unread, important, refreshAfterMs };
 }
 
 export function normalizeSelectedWorkspace(

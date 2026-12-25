@@ -12,9 +12,11 @@ export async function saveSiteAction(
 ): Promise<SiteFormState> {
   const name = formData.get("name");
   const timezone = formData.get("timezone");
-  if (typeof name !== "string" || typeof timezone !== "string" || !name.trim() ||
-    name.length > 150 || !timezone.trim() || timezone.length > 50) {
-    return { status: "error", message: "Enter a site name and a valid time zone." };
+  if (typeof name !== "string" || !name.trim() || name.length > 150) {
+    return { status: "error", field: "name", message: "Saisissez le nom du site." };
+  }
+  if (typeof timezone !== "string" || !timezone.trim() || timezone.length > 50) {
+    return { status: "error", field: "timezone", message: "Choisissez un fuseau horaire valide." };
   }
   const result = await createCustomerApiRequester().mutate({
     path: siteId ? `/sites/${encodeURIComponent(siteId)}` : "/sites",
@@ -28,12 +30,12 @@ export async function saveSiteAction(
       return { status: "error", message: SITE_LIMIT_MESSAGE, refresh: true };
     }
     if (result.failure === "uncertain-mutation") {
-      return { status: "error", message: "The save could not be confirmed. Refresh Sites to check the result.", refresh: true };
+      return { status: "error", message: "L’enregistrement n’a pas pu être confirmé. Actualisez les sites pour vérifier le résultat.", refresh: true };
     }
     if (result.failure === "validation") {
-      return { status: "error", message: "Enter a site name and a valid time zone." };
+      return { status: "error", field: "timezone", message: "Choisissez un fuseau horaire valide." };
     }
-    return { status: "error", message: "The site could not be saved. Check your access and try again." };
+    return { status: "error", message: "Le site n’a pas pu être enregistré. Vérifiez votre accès et réessayez." };
   }
   revalidatePath("/dashboard/sites");
   return { status: "saved" };

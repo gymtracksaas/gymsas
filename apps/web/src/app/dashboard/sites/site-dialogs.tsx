@@ -1,12 +1,13 @@
 "use client";
 
 import { Info, X } from "lucide-react";
-import { createContext, useActionState, useCallback, useContext, useEffect, useId, useState, type ReactNode } from "react";
+import { createContext, useActionState, useCallback, useContext, useEffect, useId, useRef, useState, type ReactNode } from "react";
 import { useRouter } from "next/navigation";
 import { Dialog, DialogClose, DialogContent, DialogDescription, DialogTitle, DialogTrigger } from "@/components/ui/dialog";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
+import { TimeZoneCombobox } from "@/components/time-zone-combobox";
 import { DiscardChangesDialog, UnsavedChangesProvider, useSurroundingUnsavedChanges, useUnsavedChanges } from "@/components/unsaved-changes";
 import { saveSiteAction } from "./actions";
 import { SITE_LIMIT_MESSAGE, type Site, type SiteFormState } from "./contracts";
@@ -21,6 +22,11 @@ function SiteDialogContent({ title, description, children, onCloseAutoFocus }: {
           firstInput.focus();
         }
       }}
+      onEscapeKeyDown={(event) => {
+        if (document.querySelector('[role="combobox"][aria-expanded="true"]')) {
+          event.preventDefault();
+        }
+      }}
       onCloseAutoFocus={onCloseAutoFocus}
       onPointerDownOutside={(event) => event.preventDefault()}
     >
@@ -30,7 +36,7 @@ function SiteDialogContent({ title, description, children, onCloseAutoFocus }: {
           <DialogDescription className="mt-1 text-sm leading-relaxed text-muted-foreground">{description}</DialogDescription>
         </div>
         <DialogClose asChild>
-          <Button aria-label="Close dialog" size="icon-operational" type="button" variant="ghost">
+          <Button aria-label="Fermer la fenêtre" size="icon-operational" type="button" variant="ghost">
             <X aria-hidden="true" />
           </Button>
         </DialogClose>
@@ -44,11 +50,11 @@ export function SiteLimitDialog() {
   return (
     <Dialog>
       <DialogTrigger asChild>
-        <Button aria-label="Site limit information" size="icon-operational" type="button" variant="outline">
+        <Button aria-label="Informations sur la limite de sites" size="icon-operational" type="button" variant="outline">
           <Info aria-hidden="true" />
         </Button>
       </DialogTrigger>
-      <SiteDialogContent title="Site limit reached" description={SITE_LIMIT_MESSAGE} />
+      <SiteDialogContent title="Limite de sites atteinte" description={SITE_LIMIT_MESSAGE} />
     </Dialog>
   );
 }
@@ -67,8 +73,8 @@ export function SiteFormController({ organizationId, children }: { organizationI
         <UnsavedChangesProvider guard={guard}>
           <Dialog open onOpenChange={open => { if (!open) guard.run(close); }}>
             <SiteDialogContent
-              title={selection.site ? "Edit site" : "Add site"}
-              description="Set the site name and local time zone."
+              title={selection.site ? "Modifier le site" : "Ajouter un site"}
+              description="Indiquez le nom du site et son fuseau horaire."
               onCloseAutoFocus={event => {
                 event.preventDefault();
                 const { trigger } = selection;
@@ -87,11 +93,11 @@ export function SiteFormController({ organizationId, children }: { organizationI
 
 export function SiteFormTrigger({ site, defaultTimezone }: Omit<SiteSelection, "trigger">) {
   const open = useContext(OpenSiteForm);
-  const title = site ? "Edit site" : "Add site";
+  const title = site ? "Modifier le site" : "Ajouter un site";
   return (
     <Button
       aria-haspopup="dialog"
-      aria-label={site ? `Edit site ${site.name}` : title}
+      aria-label={site ? `Modifier le site ${site.name}` : title}
       className="h-11 px-4"
       type="button"
       variant={site ? "outline" : "default"}
@@ -111,39 +117,72 @@ function SiteForm({ organizationId, site, defaultTimezone, onClose }: {
   onClose: () => void;
 }) {
   const nameId = useId();
-  const timezoneId = useId();
+  const nameErrorId = `${nameId}-error`;
+  const nameRef = useRef<HTMLInputElement | null>(null);
+  const timezoneRef = useRef<HTMLInputElement | null>(null);
   const router = useRouter();
   const track = useSurroundingUnsavedChanges()?.track;
   const [name, setName] = useState(site?.name ?? "");
   const [timezone, setTimezone] = useState(site?.timezone ?? defaultTimezone);
+  const [errorKey, setErrorKey] = useState(0);
   const [state, submit, pending] = useActionState(saveSiteAction.bind(null, organizationId, site?.id ?? null), INITIAL);
   const needsRefresh = state.status === "error" && state.refresh;
+  const nameError = state.status === "error" && state.field === "name" ? state.message : null;
+  const timezoneError = state.status === "error" && state.field === "timezone" ? state.message : null;
+  const formError = state.status === "error" && !state.field ? state.message : null;
 
   useEffect(() => {
-    if (state.status === "saved") onClose();
-  }, [state.status, onClose]);
+    if (state.status === "saved") {
+      onClose();
+      return;
+    }
+    if (state.status === "error") {
+      if (state.field === "name") nameRef.current?.focus();
+      else if (state.field === "timezone") timezoneRef.current?.focus();
+    }
+  }, [state, onClose]);
 
   return (
-    <form action={submit} className="mt-5 space-y-5" ref={track}>
+    <form action={submit} onSubmit={() => setErrorKey((count) => count + 1)} className="mt-5 space-y-5" noValidate ref={track}>
       <fieldset className="space-y-4" disabled={pending || needsRefresh}>
         <div className="space-y-2">
-          <Label htmlFor={nameId}>Site name</Label>
-          <Input className="h-11" id={nameId} maxLength={150} name="name" onChange={(event) => setName(event.target.value)} value={name} required />
+          <Label htmlFor={nameId}>Nom du site</Label>
+          <Input
+            aria-describedby={nameError ? nameErrorId : undefined}
+            aria-invalid={nameError ? true : undefined}
+            className="h-11 aria-invalid:border-danger-foreground"
+            id={nameId}
+            maxLength={150}
+            name="name"
+            onChange={(event) => setName(event.target.value)}
+            ref={nameRef}
+            required
+            value={name}
+          />
+          {nameError ? (
+            <p key={errorKey} className="text-xs font-medium text-danger-foreground" id={nameErrorId} role="alert">
+              {nameError}
+            </p>
+          ) : null}
         </div>
-        <div className="space-y-2">
-          <Label htmlFor={timezoneId}>Time zone</Label>
-          <Input className="h-11" id={timezoneId} maxLength={50} name="timezone" onChange={(event) => setTimezone(event.target.value)} value={timezone} required />
-        </div>
+        <TimeZoneCombobox
+          value={timezone}
+          onValueChange={setTimezone}
+          disabled={pending || needsRefresh}
+          error={timezoneError}
+          errorKey={errorKey}
+          inputRef={timezoneRef}
+        />
       </fieldset>
-      {state.status === "error" ? <p className="text-sm text-destructive" role="alert">{state.message}</p> : null}
+      {formError ? <p key={errorKey} className="text-sm text-destructive" role="alert">{formError}</p> : null}
       <div className="flex flex-wrap justify-end gap-2">
         <DialogClose asChild>
-          <Button className="h-11 px-4" type="button" variant="outline">Cancel</Button>
+          <Button className="h-11 px-4" type="button" variant="outline">Annuler</Button>
         </DialogClose>
         {needsRefresh ? (
-          <Button className="h-11 px-4" type="button" onClick={() => { router.refresh(); onClose(); }}>Refresh Sites</Button>
+          <Button className="h-11 px-4" type="button" onClick={() => { router.refresh(); onClose(); }}>Actualiser les sites</Button>
         ) : (
-          <Button className="h-11 px-4" disabled={pending} type="submit">{pending ? "Saving..." : site ? "Save site" : "Create site"}</Button>
+          <Button className="h-11 px-4" disabled={pending} type="submit">{pending ? "Enregistrement…" : site ? "Enregistrer le site" : "Créer le site"}</Button>
         )}
       </div>
     </form>

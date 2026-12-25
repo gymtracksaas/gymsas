@@ -13,7 +13,7 @@ export async function searchMembers(
 ): Promise<MemberSearchOutcome> {
   const narrowed = narrowMemberSearchInput(input);
   if (!narrowed) {
-    return { ok: false, message: "Check the member search and try again." };
+    return { ok: false, message: "Vérifiez la recherche de membres, puis réessayez." };
   }
   const { organizationId, siteId, query, offset } = narrowed;
 

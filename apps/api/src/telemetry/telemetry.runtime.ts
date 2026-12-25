@@ -28,6 +28,8 @@ export type DatabaseOperationName =
   | 'dashboard_entry'
   | 'dashboard_upcoming'
   | 'dashboard_expired'
+  | 'dashboard_expired_overdue'
+  | 'dashboard_overdue'
   | 'dashboard_deadlines_pair'
   | 'dashboard_cash_summary'
   | 'dashboard_statement_timeout_setup'
@@ -82,6 +84,7 @@ export const skipDatabaseTiming: DatabaseTimingRecorder = () => undefined;
 
 export type TelemetryRuntime = {
   reportUnexpectedError(input: UnexpectedErrorInput): void;
+  reportMailFailure?(outcome: 'rejected' | 'unknown' | 'unavailable'): void;
   traceDatabaseOperation<T>(
     operation: DatabaseOperationName,
     work: (recordTiming: DatabaseTimingRecorder) => Promise<T>,

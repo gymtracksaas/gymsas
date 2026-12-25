@@ -1,7 +1,6 @@
 import { Pagination } from "@/components/pagination";
-import { workspaceLinkClass } from "@/components/ui/link-styles";
-import Link from "next/link";
-import { randomUUID } from "node:crypto";
+import { WorkspaceLink as Link } from "@/components/unsaved-changes";
+import { ChevronRight } from "lucide-react";
 import { cookies } from "next/headers";
 
 import { EmptyState } from "@/components/empty-state";
@@ -10,15 +9,17 @@ import { Card } from "@/components/ui/card";
 import { createCustomerApiRequester } from "@/lib/api/customer-api";
 import { SESSION_REVISION_COOKIE } from "@/lib/auth/session-revision";
 import { StaffFailure } from "./_components/staff-state";
-import { CreateStaffForm } from "./_components/create-staff-form";
+import { WorkspaceRefusal, resolveRefusedWorkspace } from "../_components/workspace-refusal";
+import { AddStaffButton, AddStaffProvider } from "./_components/add-staff-dialog";
 import { createStaffAction } from "./actions";
 import { CashPinToggle } from "../payments/pin-controls";
-import { staffDisplayLabel, staffPageResponseValidator, staffSiteAccessLabel, staffStateLabel, type StaffPage } from "./contracts";
+import { staffDetailHref, staffPageResponseValidator, staffRowRoleLabel, staffRows, staffSiteAccessLabel, staffStateLabel, type StaffPage } from "./contracts";
 import { selectedOrganization } from "@/app/dashboard/_lib/selected-organization";
 import { WorkspaceShell } from "../_components/workspace-shell";
 
 export const dynamic = "force-dynamic";
 const LIMIT = 25;
+const ROW_SITES = 2;
 const MAX_OFFSET = 100_000;
 
 interface SearchParams {
@@ -41,15 +42,23 @@ export default async function StaffPage({ searchParams }: { searchParams: Promis
   }
 
   const result = await request<StaffPage>({
-    path: `/staff?limit=${LIMIT}&offset=${offset}`,
+    path: `/staff?limit=${LIMIT}&offset=${offset}&excludeOwner=true`,
     organizationId: selection.organizationId,
     validateResponse: staffPageResponseValidator(selection.organizationId, LIMIT, offset),
   });
-  if (!result.ok) return <StaffFailure failure={result.failure} />;
+  if (!result.ok) {
+    if (result.failure === "forbidden") {
+      const refused = await resolveRefusedWorkspace(selection.organizationId, request, result);
+      if (refused) {
+        return <WorkspaceRefusal organization={refused.organization} workspace={refused.workspace} page="staff" title="Équipe indisponible" />;
+      }
+    }
+    return <StaffFailure failure={result.failure} />;
+  }
 
   const readOnly = result.organization.status !== "active";
-  const isOwner = result.organization.role === "owner";
-  const sessionRevision = isOwner && !readOnly ? (await cookies()).get(SESSION_REVISION_COOKIE)?.value ?? null : null;
+  const canManage = result.organization.role === "owner" && !readOnly;
+  const sessionRevision = canManage ? (await cookies()).get(SESSION_REVISION_COOKIE)?.value ?? null : null;
   const next = result.data.hasMore && offset <= MAX_OFFSET - LIMIT
     ? `/dashboard/staff?organization=${encodeURIComponent(result.organizationId)}&offset=${offset + LIMIT}`
     : null;
@@ -57,62 +66,47 @@ export default async function StaffPage({ searchParams }: { searchParams: Promis
     ? `/dashboard/staff?organization=${encodeURIComponent(result.organizationId)}&offset=${Math.max(0, offset - LIMIT)}`
     : null;
 
-  return (
-    <WorkspaceShell organization={result.organization} workspace={result.workspace} trail={[{ label: "Staff" }]}>
+  const { items } = result.data;
+  const content = (
+    <>
       <PageHeader
+        actions={canManage ? <AddStaffButton /> : null}
         description={
           readOnly
-            ? "This organization is read-only. Staff access cannot change while it is inactive."
-            : "Owner controls for staff access. Deactivating a staff member revokes access to this gym immediately; history is kept."
+            ? "Cette salle est en lecture seule. Les accès de l’équipe ne peuvent pas changer tant qu’elle n’est pas active."
+            : "Gérez les accès de votre équipe. Désactiver une personne retire immédiatement son accès à cette salle ; son historique est conservé."
         }
         headingId="staff-heading"
-        title="Staff"
+        title="Équipe"
       />
 
-      {isOwner && !readOnly ? (
-        <Card className="gap-3 rounded-2xl p-5">
-          <section aria-labelledby="create-staff-title" className="flex flex-col gap-3">
-            <h2 className="text-lg font-semibold" id="create-staff-title">Create staff account</h2>
-            <p className="text-sm leading-relaxed text-muted-foreground">Choose Caissier or an existing custom role. A staff member must change their temporary password within 72 hours. Owners cannot resend credentials themselves.</p>
-            <CreateStaffForm action={createStaffAction} idempotencyKey={randomUUID()} key={result.organizationId} organizationId={result.organization.id} sessionRevision={sessionRevision} sites={result.organization.sites} />
-          </section>
-        </Card>
-      ) : null}
-
-      {isOwner && !readOnly ? (
-        <Card className="gap-3 rounded-2xl p-5">
-          <section aria-labelledby="cash-pin-heading" className="flex flex-col gap-3">
-            <h2 className="text-lg font-semibold" id="cash-pin-heading">Payment PIN</h2>
-            <CashPinToggle key={result.organizationId} cashPinRequired={result.organization.cashPinRequired} organizationId={result.organizationId} />
-          </section>
-        </Card>
-      ) : null}
-
-      {result.data.items.length === 0 ? (
+      {items.length === 0 ? (
         <EmptyState
-          description="Staff accounts will appear here once they exist."
-          title="No staff yet"
+          action={canManage ? <AddStaffButton /> : null}
+          description={canManage
+            ? "Ajoutez les personnes qui travaillent dans cette salle. Chacune a sa propre connexion, son rôle et ses sites."
+            : "Les comptes de l’équipe apparaîtront ici."}
+          title="Aucune personne dans l’équipe"
         />
       ) : (
         <Card className="gap-0 overflow-hidden rounded-2xl p-0">
-          <ul className="divide-y divide-border">
-            {result.data.items.map((staff) => (
-              <li className="flex flex-wrap items-center justify-between gap-3 px-5 py-4" key={staff.id}>
-                <div className="min-w-0">
-                  <p className="font-medium break-words">
-                    {staffDisplayLabel(staff)}
-                  </p>
-                  <p className="mt-1 text-sm break-words text-muted-foreground">
-                    {staff.contactEmail ?? "Email unavailable"} · {staffStateLabel(staff)} ·{" "}
-                    {staffSiteAccessLabel(staff)}
-                  </p>
-                </div>
+          <ul aria-label="Personnes de l’équipe" className="divide-y divide-border">
+            {staffRows(items).map(({ staff, name, email }) => (
+              <li key={staff.id}>
                 <Link
-                  className={workspaceLinkClass}
-                  href={`/dashboard/staff/${encodeURIComponent(staff.id)}?organization=${encodeURIComponent(result.organizationId)}`}
+                  className="flex min-h-16 items-center gap-3 px-5 py-4 no-underline transition-colors hover:bg-muted/50 focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none focus-visible:ring-inset"
+                  href={staffDetailHref(staff.id, result.organizationId)}
                   prefetch={false}
                 >
-                  View staff
+                  <span className="min-w-0 flex-1">
+                    <span className="block font-medium break-words">{name}</span>{" "}
+                    {email ? <><span className="mt-1 block text-sm break-all text-muted-foreground">{email}</span>{" "}</> : null}
+                    <span className="mt-1 block text-sm break-words text-muted-foreground">
+                      {staffRowRoleLabel(staff)} · {staffSiteAccessLabel(staff, result.organization.sites, ROW_SITES)}
+                    </span>
+                  </span>{" "}
+                  <span className="shrink-0 rounded-full border border-border px-3 py-1 text-sm">{staffStateLabel(staff)}</span>
+                  <ChevronRight aria-hidden="true" className="size-4 shrink-0 text-muted-foreground" />
                 </Link>
               </li>
             ))}
@@ -120,10 +114,30 @@ export default async function StaffPage({ searchParams }: { searchParams: Promis
         </Card>
       )}
 
-      <Pagination label="Staff pages" previous={previous} next={next}>
-      Showing {offset + (result.data.items.length ? 1 : 0)}–{offset + result.data.items.length}
-    </Pagination>
+      {items.length > 0 || offset > 0 ? (
+        <Pagination label="Pages de l’équipe" previous={previous} next={next}>
+          Résultats {offset + (items.length ? 1 : 0)}–{offset + items.length}
+        </Pagination>
+      ) : null}
+
+      {canManage ? (
+        <Card className="gap-3 rounded-2xl p-5">
+          <section aria-labelledby="cash-pin-heading" className="flex flex-col gap-3">
+            <h2 className="text-lg font-semibold" id="cash-pin-heading">Code de caisse</h2>
+            <CashPinToggle key={result.organizationId} cashPinRequired={result.organization.cashPinRequired} organizationId={result.organizationId} />
+          </section>
+        </Card>
+      ) : null}
+    </>
+  );
+
+  return (
+    <WorkspaceShell organization={result.organization} workspace={result.workspace} trail={[{ label: "Équipe" }]}>
+      {canManage ? (
+        <AddStaffProvider action={createStaffAction} key={result.organizationId} organizationId={result.organization.id} sessionRevision={sessionRevision} sites={result.organization.sites}>
+          {content}
+        </AddStaffProvider>
+      ) : content}
     </WorkspaceShell>
   );
 }
-

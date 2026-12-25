@@ -1,10 +1,11 @@
-import { describe, expect, it } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { SQL } from 'drizzle-orm';
 import { PgDialect } from 'drizzle-orm/pg-core';
 import { RbacRolloutState } from '../src/authorization/rbac-rollout.js';
-import { resolveScope } from '../src/customer-domain/scope/customer-scope.js';
+import { type CustomerScope, resolveScope } from '../src/customer-domain/scope/customer-scope.js';
+import type { DatabaseTransaction } from '../src/database/database.service.js';
 import { MembershipDeadlinesService } from '../src/membership-deadlines/membership-deadlines.service.js';
-import { customerFixture, id, startCustomerPostgres } from './support/customer-postgres-harness.js';
+import { customerFixture, type CustomerPostgresHarness, id, startCustomerPostgres } from './support/customer-postgres-harness.js';
 
 const { atlas, atlasManager, atlasOwner, atlasOne, atlasTwo } = customerFixture;
 const plan = id(60);
@@ -285,6 +286,195 @@ describe('deadline preview pagination', () => {
     } finally {
       await harness.close();
     }
+  });
+});
+
+describe('dashboard overdue preview', () => {
+  const org = id(24000);
+  const otherOrg = id(24001);
+  const [monthly, freePlan, otherPlan] = [id(24002), id(24003), id(24004)];
+  const [early, late, otherSite] = [id(24010), id(24011), id(24012)];
+  const [ownerUser, managerUser, periodUser, minimalUser, otherOwner] = [id(24020), id(24021), id(24022), id(24023), id(24024)];
+  const sixRows = { limit: 6, offset: 0 };
+  let harness: CustomerPostgresHarness;
+  let service: MembershipDeadlinesService;
+  let sequence = 24_100;
+
+  type Unpaid = { membershipId: string; periodId: string; customerId: string };
+  type UnpaidOptions = {
+    site?: string;
+    clock?: string;
+    months?: number;
+    status?: 'expected' | 'exempt' | 'cancelled';
+    membershipStatus?: 'active' | 'expired' | 'cancelled';
+    organization?: string;
+  };
+
+  async function addPeriod(daysLate: number, options: UnpaidOptions = {}): Promise<Unpaid> {
+    const { site = early, clock = site, months = 12, status = 'expected', membershipStatus = 'active', organization = org } = options;
+    const plan = organization === otherOrg ? otherPlan : status === 'exempt' ? freePlan : monthly;
+    const [customerId, membershipId, periodId] = [id(sequence++), id(sequence++), id(sequence++)];
+    await harness.admin.begin(async (tx) => {
+      await tx`INSERT INTO app.customers(id, organization_id, site_id, first_name, last_name, phone, status)
+        VALUES (${customerId}, ${organization}, ${site}, 'Overdue', ${String(sequence)}, '+212600000000', 'active')`;
+      await tx`INSERT INTO app.memberships(id, organization_id, site_id, customer_id, membership_plan_id, start_date, end_date, status)
+        SELECT ${membershipId}, ${organization}, ${site}, ${customerId}, ${plan}, due.on_date,
+          (due.on_date + make_interval(months => ${months}::int) - interval '1 day')::date, ${membershipStatus}
+        FROM (SELECT (now() AT TIME ZONE timezone)::date - ${daysLate}::int AS on_date FROM app.sites WHERE id = ${clock}) due`;
+      await tx`INSERT INTO app.membership_periods(id, organization_id, site_id, customer_id, membership_id,
+          starts_on, ends_on_exclusive, due_date, price_minor, status, exempt_reason)
+        SELECT ${periodId}, organization_id, site_id, customer_id, id, start_date, (start_date + interval '1 month')::date, start_date,
+          price_minor, ${status}, ${status === 'exempt' ? 'Synthetic waiver' : null}
+        FROM app.memberships WHERE id = ${membershipId}`;
+    });
+    return { membershipId, periodId, customerId };
+  }
+
+  async function addNextPeriod(unpaid: Unpaid): Promise<string> {
+    const periodId = id(sequence++);
+    await harness.admin`INSERT INTO app.membership_periods(id, organization_id, site_id, customer_id, membership_id,
+        starts_on, ends_on_exclusive, due_date, price_minor, status)
+      SELECT ${periodId}, organization_id, site_id, customer_id, membership_id, ends_on_exclusive, (starts_on + interval '2 months')::date,
+        ends_on_exclusive, price_minor, 'expected'
+      FROM app.membership_periods WHERE id = ${unpaid.periodId}`;
+    return periodId;
+  }
+
+  async function collect(periodId: string, site = early) {
+    const paymentId = id(sequence++);
+    await harness.admin.begin(async (tx) => {
+      await tx`INSERT INTO app.payments(id, organization_id, membership_period_id, amount_minor, received_at, recorded_by_auth_user_id, collected_site_id)
+        VALUES (${paymentId}, ${org}, ${periodId}, 25000, now(), ${ownerUser}, ${site})`;
+      await tx`INSERT INTO app.period_settlements(organization_id, membership_period_id, payment_id)
+        VALUES (${org}, ${periodId}, ${paymentId})`;
+    });
+  }
+
+  function readAs<T>(userId: string, work: (tx: DatabaseTransaction, scope: CustomerScope) => Promise<T>, organization = org) {
+    return harness.database.withIdentity(userId, async (tx) => work(tx, await resolveScope(tx, userId, organization)));
+  }
+
+  const readLate = (userId: string, organization = org) => readAs(userId, async (tx, scope) => {
+    const together = await service.readLatePreviewPages(tx, scope, sixRows);
+    expect(together.overdue).toEqual(await service.readPage(tx, scope, { view: 'overdue' }, sixRows));
+    expect(together.expired).toEqual(await service.readPage(tx, scope, { view: 'expired' }, sixRows));
+    expect(await service.readPreviewPage(tx, scope, { view: 'overdue' }, sixRows)).toEqual(together.overdue);
+    return together;
+  }, organization);
+
+  const periodsOf = (page: { items: { periodId: string | null }[] }) => page.items.map((item) => item.periodId);
+
+  beforeEach(async () => {
+    harness = await startCustomerPostgres({ isolation: 'template' });
+    service = new MembershipDeadlinesService(
+      harness.database, new RbacRolloutState(['members.read', 'memberships.read', 'periods.read', 'plans.read']),
+    );
+    await harness.admin.begin(async (tx) => {
+      await tx`INSERT INTO app.organizations(id, name, slug, status) VALUES
+        (${org}, 'Overdue Gym', 'overdue-gym', 'active'), (${otherOrg}, 'Other Gym', 'other-gym', 'active')`;
+      await tx`INSERT INTO app.membership_plans(id, organization_id, name, duration_months, price) VALUES
+        (${monthly}, ${org}, 'Overdue Monthly', 1, 250), (${freePlan}, ${org}, 'Overdue Free', 1, 0),
+        (${otherPlan}, ${otherOrg}, 'Other Monthly', 1, 250)`;
+      await tx`INSERT INTO app.sites(id, organization_id, name, timezone) VALUES
+        (${early}, ${org}, 'Early Site', 'Pacific/Kiritimati'), (${late}, ${org}, 'Late Site', 'Pacific/Pago_Pago'),
+        (${otherSite}, ${otherOrg}, 'Other Site', 'Africa/Casablanca')`;
+      await tx`INSERT INTO auth.users(id) VALUES (${ownerUser}), (${managerUser}), (${periodUser}), (${minimalUser}), (${otherOwner})`;
+      await tx`INSERT INTO app.staff_roles(id, organization_id, name, catalog_version) VALUES
+        (${id(24030)}, ${org}, 'Overdue periods', 1), (${id(24031)}, ${org}, 'Overdue minimal', 1)`;
+      await tx`INSERT INTO app.staff_role_permissions(staff_role_id, permission_key) VALUES
+        (${id(24030)}, 'members.read'), (${id(24030)}, 'memberships.read'), (${id(24030)}, 'periods.read'),
+        (${id(24031)}, 'members.read'), (${id(24031)}, 'memberships.read')`;
+      await tx`INSERT INTO app.staff_memberships(id, organization_id, auth_user_id, role, custom_role_id) VALUES
+        (${id(24040)}, ${org}, ${ownerUser}, 'owner', NULL), (${id(24041)}, ${org}, ${managerUser}, 'manager', NULL),
+        (${id(24042)}, ${org}, ${periodUser}, NULL, ${id(24030)}), (${id(24043)}, ${org}, ${minimalUser}, NULL, ${id(24031)}),
+        (${id(24044)}, ${otherOrg}, ${otherOwner}, 'owner', NULL)`;
+      await tx`INSERT INTO app.site_assignments(id, organization_id, staff_membership_id, site_id) VALUES
+        (${id(24050)}, ${org}, ${id(24041)}, ${late}), (${id(24051)}, ${org}, ${id(24042)}, ${early}),
+        (${id(24052)}, ${org}, ${id(24043)}, ${early})`;
+    });
+  });
+
+  afterEach(async () => {
+    await harness.close();
+  });
+
+  it('shows the six oldest unpaid periods in the order of the full list and says when there are more', async () => {
+    expect((await readLate(ownerUser)).overdue).toEqual({ items: [], hasMore: false });
+    const unpaid: Unpaid[] = [];
+    for (const daysLate of [20, 40, 30, 30, 30, 10]) unpaid.push(await addPeriod(daysLate));
+    const tied = [unpaid[2]!, unpaid[3]!, unpaid[4]!].sort((left, right) => left.membershipId.localeCompare(right.membershipId));
+    const ordered = [unpaid[1]!, ...tied, unpaid[0]!, unpaid[5]!].map(({ periodId }) => periodId);
+    const six = (await readLate(ownerUser)).overdue;
+    expect(periodsOf(six)).toEqual(ordered);
+    expect(six.hasMore).toBe(false);
+    expect(six.items[0]).toMatchObject({ plan: 'Overdue Monthly', paymentState: 'overdue', site: 'Early Site' });
+
+    const oldest = await addPeriod(50);
+    const seven = (await readLate(ownerUser)).overdue;
+    expect(periodsOf(seven)).toEqual([oldest.periodId, ...ordered.slice(0, 5)]);
+    expect(seven.hasMore).toBe(true);
+  });
+
+  it('lists a payment from the day after its due date in the time zone of its own site', async () => {
+    await addPeriod(0, { site: late });
+    const alreadyTomorrow = await addPeriod(0, { site: early, clock: late });
+    await addPeriod(0, { site: early });
+    await addPeriod(-3, { site: early });
+    const yesterday = await addPeriod(1, { site: late });
+    expect(periodsOf((await readLate(ownerUser)).overdue)).toEqual([yesterday.periodId, alreadyTomorrow.periodId]);
+  });
+
+  it('leaves out paid, exempt and cancelled periods and drops a period once it is collected', async () => {
+    const paid = await addPeriod(9);
+    await collect(paid.periodId);
+    await addPeriod(9, { status: 'exempt' });
+    await addPeriod(9, { status: 'cancelled' });
+    const first = await addPeriod(45);
+    const second = await addNextPeriod(first);
+    const other = await addPeriod(2);
+    expect(periodsOf((await readLate(ownerUser)).overdue)).toEqual([first.periodId, second, other.periodId]);
+    await collect(first.periodId);
+    expect(periodsOf((await readLate(ownerUser)).overdue)).toEqual([second, other.periodId]);
+  });
+
+  it('keeps the debt of a cancelled, ended or renewed membership', async () => {
+    const cancelled = await addPeriod(50, { membershipStatus: 'cancelled' });
+    const ended = await addPeriod(40, { months: 1, membershipStatus: 'expired' });
+    const renewed = await addPeriod(35, { months: 1 });
+    await harness.admin`INSERT INTO app.memberships(id, organization_id, site_id, customer_id, membership_plan_id, start_date, end_date, status)
+      SELECT ${id(sequence++)}, organization_id, site_id, customer_id, membership_plan_id, end_date + 1, end_date + 90, 'active'
+      FROM app.memberships WHERE id = ${renewed.membershipId}`;
+    const pages = await readLate(ownerUser);
+    expect(periodsOf(pages.overdue)).toEqual([cancelled.periodId, ended.periodId, renewed.periodId]);
+    expect(periodsOf(pages.expired)).toEqual([ended.periodId]);
+  });
+
+  it('limits the list to assigned sites and the organization, and refuses a role without billing periods', async () => {
+    const early1 = await addPeriod(9, { site: early });
+    const late1 = await addPeriod(5, { site: late });
+    const foreign = await addPeriod(7, { site: otherSite, organization: otherOrg });
+    expect(periodsOf((await readLate(ownerUser)).overdue)).toEqual([early1.periodId, late1.periodId]);
+    expect(periodsOf((await readLate(managerUser)).overdue)).toEqual([late1.periodId]);
+    const custom = (await readLate(periodUser)).overdue;
+    expect(periodsOf(custom)).toEqual([early1.periodId]);
+    expect(custom.items[0]?.plan).toBeNull();
+    expect(periodsOf((await readLate(otherOwner, otherOrg)).overdue)).toEqual([foreign.periodId]);
+    await expect(readAs(minimalUser, (tx, scope) => service.readLatePreviewPages(tx, scope, sixRows)))
+      .rejects.toMatchObject({ response: { code: 'FORBIDDEN' } });
+    await expect(readAs(minimalUser, (tx, scope) => service.readPreviewPage(tx, scope, { view: 'overdue' }, sixRows)))
+      .rejects.toMatchObject({ response: { code: 'FORBIDDEN' } });
+    expect((await readAs(minimalUser, (tx, scope) => service.readPreviewPage(tx, scope, { view: 'expired' }, sixRows))).items).toEqual([]);
+  });
+
+  it('reads the expired and overdue lists in one statement', async () => {
+    await addPeriod(9);
+    await readAs(ownerUser, async (tx, scope) => {
+      const execute = vi.spyOn(tx, 'execute');
+      const select = vi.spyOn(tx, 'select');
+      await service.readLatePreviewPages(tx, scope, sixRows);
+      expect(execute).toHaveBeenCalledOnce();
+      expect(select).not.toHaveBeenCalled();
+    });
   });
 });
 

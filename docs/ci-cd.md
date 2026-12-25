@@ -14,7 +14,7 @@ security-driven lockfile PRs as authoritative; coordinate with the parallel depe
 workstream when routine bumps fail CI.
 
 Dependabot and fork pull requests run the same validation workflows as other PRs. They never satisfy
-the `production` job guard in [GymTrack CI](../.github/workflows/ci.yml) (`push` to `main` only,
+the `production` job guard in [GymTrack release](../.github/workflows/release.yml) (`push` to `main` only,
 `PRODUCTION_ENABLED`, and not `dependabot[bot]`). Repository secrets are unavailable to fork PRs
 and are not referenced outside the production job.
 
@@ -31,17 +31,30 @@ three SonarQube Cloud settings: automatic analysis off, the project's main branc
 
 ## GitHub cutover
 
-[GymTrack CI](../.github/workflows/ci.yml) validates PR merge commits and pushes to develop and main on
-standard GitHub-hosted `ubuntu-24.04` runners without containers. Every step uses `bash` with `pipefail`,
-so a failing command in a pipeline fails its step. Require `validation-gate` on both protected branches.
+Two workflows validate PR merge commits and pushes on standard GitHub-hosted `ubuntu-24.04` runners without
+containers: [GymTrack CI](../.github/workflows/ci.yml) for develop and
+[GymTrack release](../.github/workflows/release.yml) for main. Both call the shared
+[validation jobs](../.github/workflows/validation.yml). Every step uses `bash` with `pipefail`, so a failing
+command in a pipeline fails its step.
 
 | Job | Checks | Runs for |
 |---|---|---|
-| `app-validation` | Web and API lint, types, unit tests and builds, then a start of the built API | develop and main |
-| `delivery-validation` | Diff standards, unused code, API contracts, script tests, migration history, E2E lint and types, API HTTP tests | develop and main |
-| `database-validation` | PostgreSQL 17 acceptance on two runners: `suites` (most files and the SQL catalogs) and `policies` (policy comparison, security and release rehearsal) | develop and main |
-| `browser-tests` | Four browser shards plus the sign-in and access smoke test | main only |
-| `validation-gate` | Every job above passed. It accepts skipped browser tests only when the target is not main | develop and main |
+| `validation / app-validation` | Web and API lint, types, unit tests and builds, then a start of the built API | develop and main |
+| `validation / delivery-validation` | Diff standards, unused code, API contracts, script tests, migration history, E2E lint and types, API HTTP tests | develop and main |
+| `validation / database-validation` | PostgreSQL 17 acceptance on two runners: `suites` (most files and the SQL catalogs) and `policies` (policy comparison, security and the [release rehearsal](production/database-release.md#2-rehearse-the-migration-before-touching-prod)) | develop and main |
+| `candidate` | main receives a merge commit of develop, with exactly the files of that develop commit | main |
+| `browser-tests` | Four browser shards plus the sign-in and access smoke test | main |
+| `previous-app` | The app that main serves today passes its own browser journeys on a database with the new migrations | main |
+| `validation-gate` | Every job above that applies to the branch passed | develop and main |
+| `release-gate` | Every job above passed. Only the release workflow reports it | main |
+
+### Required checks
+
+Require `validation-gate` on develop and `release-gate` on main. A pull request from develop to main has the
+same head commit as the last push to develop, and GitHub matches a required check by name only. That push has
+already reported `validation-gate` without browser tests, so on main this name proves nothing. The release
+workflow still reports it, so that main accepts merges until its rule names `release-gate`. The `production`
+job needs `release-gate` whatever the rule says. [How to check it](production/main-release-gate.md) before a release.
 
 ### Browser tests
 
@@ -49,25 +62,35 @@ so a failing command in a pipeline fails its step. Require `validation-gate` on 
 API output, runs four shards and checks the receipts: every selected test must pass exactly once. Two
 workflows call it:
 
-- GymTrack CI, for pull requests to main and pushes to main.
+- GymTrack release, for pull requests to main and pushes to main.
 - [Daily browser tests](../.github/workflows/daily-browser-tests.yml), every day at 06:07 UTC against the
   latest develop commit. A failed scheduled run opens the issue `Daily browser tests are failing on develop`
   or comments on the open one. Close it once a later run passes.
 
-GitHub starts schedules and manual runs only from workflow files on main, and it can start a scheduled run
-hours late. To test a branch before merge, run `gh workflow run daily-browser-tests.yml --ref <branch>`
-or the affected journey locally.
+The daily run never tests main: started from main, by the schedule or by hand, it takes the latest develop
+commit. To test a branch before merge, run `gh workflow run daily-browser-tests.yml --ref <branch>` or the
+affected journey locally. GitHub reads the schedule only from the default branch, `main`, and it can start a
+scheduled run hours late. To start a full daily run on time from elsewhere, run
+`gh workflow run daily-browser-tests.yml --ref develop -f daily=true`. It reports failures and prepares the
+release like the scheduled run.
+
+### Release pull request
+
+[Release pull request](../.github/workflows/release-pr.yml) prepares `develop` → `main` with
+[release-pr.mjs](../scripts/delivery/release-pr.mjs): the next version, the merged pull requests, the waiting
+migrations and the risks found in the changed files. It never merges.
+
+- A passing daily run opens it, and so does **Run workflow** on that page. Every push to develop updates an open one.
+- Only the text between its two `release` markers is replaced. Notes outside them stay.
+- Opening needs the repository setting **Allow GitHub Actions to create and approve pull requests**. Without it,
+  the job shows a link and the text, a person opens it once, and later runs update it.
+- GitHub holds the checks of a pull request opened by Actions until a person selects **Approve workflows to run**.
+- While it is open, every push to develop also runs the full release gate.
+- Opening it runs the full gate, and merging it can deploy production on its own. Follow the [automated release](production/rollout.md#automated-release).
 
 Build and receipt artifacts are named by workflow run ID and overwritten on rerun, while receipts bind the
 exact source SHA and run ID. You can rerun all jobs, failed jobs or one job; rerun `receipts` after
 rerunning a browser shard.
-
-Production stays off until the production environment is restricted to main, reviewers are configured,
-all secrets listed under the production job are populated, and legacy production triggers are disabled.
-Set repository variable `PRODUCTION_ENABLED=true` last. Only a validated main push can start
-[release.sh](../.github/scripts/release.sh). It tags, checks SQL, stages both services, verifies smoke
-and domain state, then promotes API and web and records a GitHub release. On failure inspect the SQL
-ledger, tag and both aliases before rerunning. Disabling the variable stops future releases only.
 
 ## Vercel Git deployments
 
@@ -81,15 +104,16 @@ After rollout, verify that a new feature revision creates no failing web or API
 Vercel deployment check and that both projects deploy the resulting merged
 `develop` SHA. The policy is versioned configuration, not proof of hosted behavior.
 To restore the prior branch policy, revert the configuration change on both
-projects through a reviewed MR; retain `main` Git suppression and the manual
-paired PROD staging procedure. See [Vercel Git configuration](https://vercel.com/docs/project-configuration/git-configuration).
+projects through a reviewed MR; retain `main` Git suppression, because only the
+[automated release](production/rollout.md#automated-release) may deploy `main`. See [Vercel Git configuration](https://vercel.com/docs/project-configuration/git-configuration).
 
 ## Full GitHub validation
 
 Open a pull request to develop or a release pull request from develop to main.
 GitHub Actions automatically validates the merge commit. Check the current head,
-base and workflow run together, and require validation-gate. A pull request to develop
-skips `browser-tests`; a release pull request to main must pass it.
+base and workflow run together, and require validation-gate on develop or release-gate on main.
+Only develop can be released to main, and only with a merge commit: a fix for production goes through
+develop first.
 After merge, verify the separate push run on the resulting SHA.
 
 Use `pnpm ci:status` for recent runs, `pnpm ci:evidence <run-id>` for details
@@ -101,17 +125,17 @@ develop and cannot substitute for the pull request check.
 Record reviewer, commit, evidence and any explicit owner exception in the PR.
 A merge exception grants no production deployment or database authority.
 
-## Production enablement checklist (Phase 4.6 readiness)
+## One-time production setup
 
-Keep repository variable `PRODUCTION_ENABLED` unset until every item below is verified.
-Contributors need only `gh` and GitHub Actions evidence.
+Set these up once. Read their live values before each release, and change them only with the owner's authorization. The steps of a routine release are in the [automated release](production/rollout.md#automated-release).
 
-| Prerequisite | Verification |
-|---|---|
-| Protected `main` branch rules | Required `validation-gate` on pushes; production environment restricted to `main` |
-| Vercel controls | `autoAssignCustomDomains` OFF and no competing deploy hooks on web and API projects ([rollout](production/rollout.md)) |
-| Legacy production triggers | No legacy production workflows, hooks or deploy triggers remain enabled |
-| Repository variable | `PRODUCTION_ENABLED=true` set **last** after secrets exist |
+| Setting | Expected | Where to look |
+|---|---|---|
+| `production` environment | Accepts only `main` and holds the secrets below | GitHub **Settings → Environments** |
+| `main` branch rules | Require `release-gate` and one review. If the rule names another check, follow the [gate policy](production/main-release-gate.md#1-policy-and-the-github-rule) and report it | GitHub **Settings → Rules** |
+| Vercel projects | Automatic production domains are OFF and there are no deploy hooks, for web and API | The [readiness check](production/rollout.md#readiness-check) tests both |
+| Other triggers | Nothing else deploys `main`: `git.deploymentEnabled` in both `vercel.json` files turns it off | [Vercel Git deployments](#vercel-git-deployments) |
+| `PRODUCTION_ENABLED` | `true`. Set it last when you set up a new repository. Turning it off stops future releases, not a running one | `gh variable get PRODUCTION_ENABLED` |
 
 ### GitHub `production` environment secrets
 
@@ -124,11 +148,6 @@ Populate these in the GitHub **production** environment (names only — never co
 - `VERCEL_ORG_ID`
 - `VERCEL_WEB_PROJECT_ID`
 - `VERCEL_API_PROJECT_ID`
-- `PROD_SMOKE_OWNER_EMAIL`
-- `PROD_SMOKE_OWNER_PASSWORD`
-- `PROD_SUPABASE_PUBLISHABLE_KEY`
-- `VERCEL_API_PROTECTION_BYPASS_SECRET`
-- `VERCEL_WEB_PROTECTION_BYPASS_SECRET`
 
 The job also receives `GH_TOKEN` from `github.token` and a non-secret `PIPELINE_URL` for the workflow run.
-Secret presence is validated through `scripts/delivery/release-guards.mjs assert-secrets` before `release.sh` runs.
+Its first step stops when a secret is missing. Each later step receives only the secrets it needs.

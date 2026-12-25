@@ -27,14 +27,14 @@ export interface RegisterCollectFormState {
 }
 
 const REGISTER_UNCERTAIN_MESSAGE =
-  "We could not confirm whether the registration and the cash collection went through. Retry the same operation with the same details to verify its result, or check the member list before collecting again.";
+  "Nous n’avons pas pu confirmer l’inscription et l’encaissement. Réessayez la même opération avec les mêmes informations pour vérifier son résultat, ou vérifiez la liste des membres avant d’encaisser de nouveau.";
 
 const EMPTY_STATE: MemberFormState = { message: null };
 
 const CREATE_UNCERTAIN_MESSAGE =
-  "We could not confirm whether the member was created. Check the member list for this organization before creating another member.";
+  "Nous n’avons pas pu confirmer la création du membre. Vérifiez la liste des membres de cette salle avant d’en créer un autre.";
 const UPDATE_UNCERTAIN_MESSAGE =
-  "We could not confirm whether the member was saved. Open the member record before trying again.";
+  "Nous n’avons pas pu confirmer l’enregistrement du membre. Ouvrez sa fiche avant de réessayer.";
 
 const value = (data: FormData, key: string): string => {
   const entry = data.get(key);
@@ -56,7 +56,7 @@ export async function createMemberAction(state: MemberFormState, data: FormData)
   const organizationId = value(data, "organizationId");
   const siteId = value(data, "siteId");
   const payload = fields(data);
-  if (!payload || !siteId) return { message: "Enter a first and last name and choose a site." };
+  if (!payload || !siteId) return { message: "Saisissez un prénom et un nom, puis choisissez un site." };
 
   const result = await createCustomerApiRequester().mutate<Member>({
     path: "/members",
@@ -93,12 +93,12 @@ export async function lookupRegistrationReceiptAction(
   if (!result.ok) return { status: "unavailable" };
   if (result.data.status !== "found") return result.data;
   const { receipt } = result.data;
-  return { status: "found", receipt: withRecordedAtText(receipt, "en", siteTimeZones?.[receipt.site.id]) };
+  return { status: "found", receipt: withRecordedAtText(receipt, siteTimeZones?.[receipt.site.id]) };
 }
 
 export async function registerAndCollectAction(state: RegisterCollectFormState, data: FormData): Promise<RegisterCollectFormState> {
   const fields = registerCollectFields(data);
-  if (!fields) return { message: "Enter the member details, choose a site and a plan, and retry." };
+  if (!fields) return { message: "Saisissez les informations du membre, choisissez un site et une formule, puis réessayez." };
 
   const request = createCustomerApiRequester();
   const result = await request.mutate<RegisterCollectResult>({
@@ -122,7 +122,7 @@ export async function registerAndCollectAction(state: RegisterCollectFormState, 
   return {
     message: null,
     memberId: result.data.member.id,
-    receipt: withRecordedAtText(result.data.receipt, "en", value(data, "siteTimeZone:" + fields.siteId)),
+    receipt: withRecordedAtText(result.data.receipt, value(data, "siteTimeZone:" + fields.siteId)),
   };
 }
 
@@ -147,7 +147,7 @@ export async function updateMemberAction(state: MemberFormState, data: FormData)
   const organizationId = value(data, "organizationId");
   const memberId = value(data, "memberId");
   const payload = fields(data);
-  if (!payload || !memberId) return { message: "Enter valid member details." };
+  if (!payload || !memberId) return { message: "Saisissez des informations de membre valides." };
 
   const updated = await createCustomerApiRequester().mutate<Member>({
     path: `/members/${memberId}`,

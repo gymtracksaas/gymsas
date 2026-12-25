@@ -65,23 +65,23 @@ for (const role of roles) {
         `/dashboard?organization=${process.env[`E2E_${role}_ORGANIZATION_ID`]}`,
       );
       await expect(
-        page.getByRole("heading", { name: "Sign in", exact: true }),
+        page.getByRole("heading", { name: "Se connecter", exact: true }),
       ).toHaveCount(0);
     }
     if (role === "PROVISIONING_OWNER") {
       await expect(
-        page.getByRole("heading", { name: "Awaiting organization activation" }),
+        page.getByRole("heading", { name: "En attente de l’activation de la salle" }),
       ).toBeVisible();
     }
     if (role === "SUSPENDED_OWNER") {
       await expect(
-        page.getByRole("heading", { name: "Read-only workspace" }),
+        page.getByRole("heading", { name: "Espace en lecture seule" }),
       ).toBeVisible();
     }
     if (role === "OWNER" || role === "MANAGER") {
       await expect(
         page.getByRole("heading", {
-          name: "Operational workspace",
+          name: "Espace actif",
           exact: true,
         }),
       ).toBeVisible();
@@ -103,7 +103,8 @@ test("AUTH-05 application logout prevents dashboard re-entry", async ({
   await page.goto(
     `/dashboard?organization=${process.env.E2E_OWNER_ORGANIZATION_ID}`,
   );
-  await page.getByRole("button", { name: "Log out", exact: true }).click();
+  await page.getByRole("button", { name: "Menu du compte", exact: true }).click();
+  await page.getByRole("menuitem", { name: "Se déconnecter", exact: true }).click();
   await page.goto("/dashboard");
   await expect(page).toHaveURL(/\/login$/);
 });

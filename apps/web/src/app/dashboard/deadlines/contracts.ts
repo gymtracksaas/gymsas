@@ -1,5 +1,6 @@
 import type { MeContextOrganization } from "@/lib/api/me-context";
 
+import { canViewDeadlines } from "../_lib/page-access.ts";
 import { customGrantedPermissions } from "../members/contracts.ts";
 
 export const views = [
@@ -12,23 +13,16 @@ export const views = [
 export type DeadlineView = typeof views[number]["key"];
 
 export const dateMeaningLabels = {
-  en: {
-    membershipEnds: "Membership ends",
-    renewalFrom: "Renewal from",
-    paymentDueOn: "Payment due on",
-  },
-  fr: {
-    membershipEnds: "Fin d'abonnement",
-    renewalFrom: "Renouvellement à partir du",
-    paymentDueOn: "Paiement dû le",
-  },
+  membershipEnds: "Fin d'abonnement",
+  renewalFrom: "Renouvellement à partir du",
+  paymentDueOn: "Paiement dû le",
 } as const;
 
 export const deadlineDateLabels = {
-  today: dateMeaningLabels.fr.membershipEnds,
-  upcoming: dateMeaningLabels.fr.membershipEnds,
-  expired: dateMeaningLabels.fr.membershipEnds,
-  overdue: dateMeaningLabels.fr.paymentDueOn,
+  today: dateMeaningLabels.membershipEnds,
+  upcoming: dateMeaningLabels.membershipEnds,
+  expired: dateMeaningLabels.membershipEnds,
+  overdue: dateMeaningLabels.paymentDueOn,
 } as const satisfies Record<DeadlineView, string>;
 
 export const paymentLabels = {
@@ -38,14 +32,6 @@ export const paymentLabels = {
   exempt: "Exonéré",
   review: "À vérifier",
 } as const;
-
-export const dashboardPaymentLabels = {
-  paid: "Payment complete",
-  unpaid: "Payment due",
-  overdue: "Payment overdue",
-  exempt: "No payment required",
-  review: "Payment to check",
-} as const satisfies Record<keyof typeof paymentLabels, string>;
 
 export type Deadline = {
   membershipId: string;
@@ -124,11 +110,10 @@ function activeStaff(organization: MeContextOrganization): boolean {
   return organization.status === "active" && organization.role !== "custom";
 }
 
-export function canViewDeadlines(organization: MeContextOrganization): boolean {
-  if (organization.role === "owner") return true;
-  if (organization.status !== "active") return false;
-  return organization.role === "manager" ||
-    customRoleHolds(organization, ["memberships.read", "members.read"]);
+export { canViewDeadlines };
+
+export function canViewOverduePayments(organization: MeContextOrganization): boolean {
+  return canViewDeadlines(organization) && (organization.role !== "custom" || customRoleHolds(organization, ["periods.read"]));
 }
 
 export function canReadCashSummary(organization: MeContextOrganization): boolean {

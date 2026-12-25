@@ -181,11 +181,11 @@ test("a free plan never requires a PIN, even after a cash-code recovery signal",
 });
 
 test("registration names the real cash blocker and its next action", () => {
-  assert.match(registerCollectFailureMessage("conflict", "CASH_CODE_INVALID"), /Incorrect cash code\. Try again\./);
-  assert.match(registerCollectFailureMessage("conflict", "CASH_CODE_REQUIRED"), /cash code isn’t set up.*Set my cash code.*retry the same collection/);
-  assert.match(registerCollectFailureMessage("conflict", "CASH_CODE_LOCKED"), /Too many attempts\. Try again in 15 minutes\./);
-  assert.match(registerCollectFailureMessage("forbidden", undefined, "cash"), /permission to collect cash.*gym owner.*role permissions/);
-  assert.match(registerCollectFailureMessage("forbidden", undefined), /do not have access to this organization or site/);
+  assert.match(registerCollectFailureMessage("conflict", "CASH_CODE_INVALID"), /Code de caisse incorrect\. Réessayez\./);
+  assert.match(registerCollectFailureMessage("conflict", "CASH_CODE_REQUIRED"), /code de caisse n’est pas configuré.*Mon code de caisse.*réessayez le même encaissement/);
+  assert.match(registerCollectFailureMessage("conflict", "CASH_CODE_LOCKED"), /Trop de tentatives\. Réessayez dans 15 minutes\./);
+  assert.match(registerCollectFailureMessage("forbidden", undefined, "cash"), /pas l’autorisation d’encaisser.*propriétaire de la salle.*droits de votre rôle/);
+  assert.match(registerCollectFailureMessage("forbidden", undefined), /pas accès à cette salle ou à ce site/);
 });
 
 test("a retry is single-flight: an in-flight or missing attempt blocks the dispatch", () => {
@@ -256,7 +256,7 @@ test("confirmed registration receipt opens in a dialog outside the form and repl
   const pending = readFileSync(new URL("./_components/pending-registration-receipt.tsx", import.meta.url), "utf8");
   const dialog = readFileSync(new URL("./_components/registration-receipt-dialog.tsx", import.meta.url), "utf8");
 
-  assert.match(dialog, /DialogTitle[^>]*>Member registered</, "popup announces Member registered");
+  assert.match(dialog, /DialogTitle[^>]*>Membre inscrit</, "popup announces the registration");
   assert.match(dialog, /DialogDescription/, "popup announces the registered member");
   assert.match(dialog, /DialogClose/, "popup offers a visible close button");
   assert.match(dialog, /onCloseAutoFocus/, "closing the popup returns focus instead of dropping to body");
@@ -264,12 +264,12 @@ test("confirmed registration receipt opens in a dialog outside the form and repl
   assert.match(dialog, /size="icon-operational"/, "close control meets 44 px touch target");
 
   assert.match(form, /<RegistrationReceiptDialog/, "registration form opens the shared receipt popup");
-  assert.match(form, /Member registered:/, "closed popup shows who was registered on the page");
-  assert.match(form, /View receipt/, "closed popup offers View receipt to reopen without extra requests");
-  assert.match(form, /Cancel/, "Cancel lives inside the unsaved form so it disappears once saved");
-  assert.doesNotMatch(page, />\s*Cancel\s*<\/Link>/, "register page does not leave a stale Cancel link outside the form");
+  assert.match(form, /Membre inscrit :/, "closed popup shows who was registered on the page");
+  assert.match(form, /Voir le reçu/, "closed popup offers to reopen the receipt without extra requests");
+  assert.match(form, /Annuler/, "Cancel lives inside the unsaved form so it disappears once saved");
+  assert.doesNotMatch(page, />\s*Annuler\s*<\/Link>/, "register page does not leave a stale Cancel link outside the form");
 
   assert.match(pending, /<RegistrationReceiptDialog/, "pending recovery opens the same receipt popup");
-  assert.match(pending, /View receipt/, "pending recovery lets the user reopen the receipt popup");
-  assert.match(pending, /Acknowledge receipt and open member record/, "pending recovery keeps the acknowledge action");
+  assert.match(pending, /Voir le reçu/, "pending recovery lets the user reopen the receipt popup");
+  assert.match(pending, /Voir le membre/, "pending recovery keeps the acknowledge action");
 });

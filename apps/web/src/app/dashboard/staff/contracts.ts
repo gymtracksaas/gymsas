@@ -257,9 +257,9 @@ export function canDeactivateStaff(organization: MeContextOrganization, staff: S
 
 /** List-row account label: truthful for Owner, Manager and custom roles alike. */
 export function staffAccountRoleLabel(staff: StaffMember): string {
-  if (staff.role === "owner") return "Owner account";
-  if (staff.role === "manager") return "Manager account";
-  return "Custom role account";
+  if (staff.role === "owner") return "Compte propriétaire";
+  if (staff.role === "manager") return "Compte Manager";
+  return "Compte avec un rôle personnalisé";
 }
 
 export function staffDisplayLabel(staff: StaffMember): string {
@@ -268,33 +268,64 @@ export function staffDisplayLabel(staff: StaffMember): string {
 
 /** Detail-row role label; the protected Owner is called out as such. */
 export function staffRoleDetailLabel(staff: StaffMember): string {
-  if (staff.role === "owner") return "Owner (protected)";
+  if (staff.role === "owner") return "Propriétaire (protégé)";
   if (staff.role === "manager") return "Manager";
-  return staff.customRoleName ? `Custom role: ${staff.customRoleName}` : "Custom role";
+  return staff.customRoleName ? `Rôle personnalisé : ${staff.customRoleName}` : "Rôle personnalisé";
 }
 
 /** Truthful state copy: deactivated is terminal in Sprint 2 (no reactivation). */
 export function staffStateLabel(staff: StaffMember): string {
-  return staff.status === "deactivated" ? "Deactivated" : "Active";
+  return staff.status === "deactivated" ? "Désactivé" : "Actif";
 }
 
-export function staffSiteAccessLabel(staff: StaffMember): string {
-  if (staff.role === "owner" && staff.status === "active") return "All sites · Owner";
-  if (staff.siteIds.length === 0) return "No site access";
-  return `${staff.siteIds.length} site(s)`;
+export function staffRowRoleLabel(staff: StaffMember): string {
+  if (staff.role === "owner") return "Propriétaire";
+  if (staff.role === "manager") return "Manager";
+  return staff.customRoleName?.trim() || "Rôle personnalisé";
 }
+
+export function staffSiteAccessLabel(
+  staff: StaffMember,
+  sites: readonly { id: string; name: string }[],
+  shown = Number.POSITIVE_INFINITY,
+): string {
+  if (staff.role === "owner" && staff.status === "active") return "Tous les sites · Propriétaire";
+  const names = staff.siteIds
+    .map((siteId) => sites.find((site) => site.id.toLowerCase() === siteId.toLowerCase())?.name)
+    .filter((name): name is string => typeof name === "string");
+  if (names.length === 0) return "Aucun accès à un site";
+  const hidden = names.length - shown;
+  return hidden > 0 ? `${names.slice(0, shown).join(", ")} +${hidden}` : names.join(", ");
+}
+
+export function staffRows(items: readonly StaffMember[]): { staff: StaffMember; name: string; email: string | null }[] {
+  const label = (staff: StaffMember) => staff.displayName?.trim() || "Nom indisponible";
+  const counts = new Map<string, number>();
+  for (const staff of items) {
+    const key = label(staff).toLowerCase();
+    counts.set(key, (counts.get(key) ?? 0) + 1);
+  }
+  return items.map((staff) => {
+    const name = label(staff);
+    const ambiguous = !staff.displayName?.trim() || (counts.get(name.toLowerCase()) ?? 0) > 1;
+    return { staff, name, email: ambiguous ? staff.contactEmail?.trim() || "E-mail indisponible" : null };
+  });
+}
+
+export const STAFF_CREATION_UNKNOWN_MESSAGE =
+  "Le résultat est inconnu. Réessayez avec les mêmes informations : la demande sera vérifiée sans créer de doublon.";
 
 export function staffFailureMessage(failure: CustomerFailure): string {
   switch (failure) {
-    case "unauthenticated": return "Your session has ended. Sign in again.";
-    case "forbidden": return "Only the gym Owner can manage staff.";
-    case "validation": return "Check the staff details and try again.";
-    case "not-found": return "This staff member is unavailable in the selected organization.";
-    case "organization-inactive": return "This organization is read-only while it is inactive, so staff access cannot change.";
-    case "conflict": return "This change conflicts with the current staff record.";
-    case "uncertain-mutation": return "We could not confirm whether the staff change was saved. Reload before trying again.";
-    case "contract-error": return "The service returned an unexpected staff response.";
-    case "unavailable": return "Staff administration is temporarily unavailable. Try again shortly.";
+    case "unauthenticated": return "Votre session est terminée. Reconnectez-vous.";
+    case "forbidden": return "Seul un propriétaire peut gérer l’équipe.";
+    case "validation": return "Vérifiez les informations de la personne et réessayez.";
+    case "not-found": return "Cette personne n’est pas disponible dans la salle choisie.";
+    case "organization-inactive": return "Cette salle est en lecture seule tant qu’elle n’est pas active : les accès de l’équipe ne peuvent pas changer.";
+    case "conflict": return "Cette modification ne correspond plus à la fiche actuelle de la personne.";
+    case "uncertain-mutation": return "Nous n’avons pas pu confirmer l’enregistrement de la modification. Rechargez la page avant de réessayer.";
+    case "contract-error": return "Le service a renvoyé une réponse inattendue pour l’équipe.";
+    case "unavailable": return "La gestion de l’équipe est temporairement indisponible. Réessayez dans un instant.";
   }
 }
 

@@ -93,7 +93,7 @@ export async function startLocalMailServer(): Promise<LocalMailServer> {
     credentialFor: (email) => {
       for (const message of [...stored].reverse()) {
         if (!message.to.includes(email)) continue;
-        const match = /Temporary password: ([^\s<]+)/.exec(message.text);
+        const match = /Mot de passe temporaire : ([^\s<]+)/.exec(message.text);
         if (match?.[1]) return match[1];
       }
       throw new Error(`No delivered credential for ${email}.`);

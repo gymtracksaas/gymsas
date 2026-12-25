@@ -1,9 +1,11 @@
 ---
 name: ship
-description: Prepare, validate, and ship a Gymtrack MR to develop safely through GitHub Actions CI. Use when opening an MR, running CI gates, or merging.
+description: Prepare, validate, and ship a Gymtrack MR to develop safely through GitHub Actions CI. Use when opening an MR, running CI gates, or merging. Also routes requests to assess, prepare, ship or resume a production release.
 ---
 
 # Ship a Gymtrack MR
+
+**Production, `main` or a `prod-v*` version?** Stop here and follow the [automated release](../../../docs/production/rollout.md#automated-release). The checklist below only covers changes into `develop`.
 
 Follow [docs/ci-cd.md](../../../docs/ci-cd.md) and [workflow.md](../../../docs/agents/workflow.md).
 
@@ -15,7 +17,7 @@ Follow [docs/ci-cd.md](../../../docs/ci-cd.md) and [workflow.md](../../../docs/a
    - GitHub runs validation automatically. Verify the current merge commit and validation-gate before merging.
 4. **Respect merge and release authority:**
    - Merge readiness alone never authorizes a merge. Require independent human review at the exact SHA — or explicit owner-authorized autonomous `develop` merge recorded per [ci-cd.md](../../../docs/ci-cd.md#record-review-or-an-owner-exception).
-   - Never merge into `main` or execute PROD deployment/SQL without explicit per-release owner authorization under [standing authorization](../../../AGENTS.md#standing-authorization) and [rollout.md](../../../docs/production/rollout.md).
+   - Never merge into `main` or execute PROD deployment/SQL without explicit per-release owner authorization under [standing authorization](../../../AGENTS.md#standing-authorization) and the [automated release](../../../docs/production/rollout.md#automated-release).
 5. **Post-merge verification and live reality check (after authorized `develop` merge):**
    - Verify the push run on the actual merged develop commit.
    - After DEV deploys, verify real live DEV behavior (health endpoints, affected user path, and Sentry/Grafana telemetry when available)—green CI alone does not prove live DEV health.

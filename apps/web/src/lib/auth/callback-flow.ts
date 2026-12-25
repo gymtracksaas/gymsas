@@ -19,7 +19,7 @@
 
 import type { CookieOptions } from "@supabase/ssr";
 
-export const CALLBACK_FAILURE_MESSAGE = "Unable to complete sign in.";
+export const CALLBACK_FAILURE_MESSAGE = "La connexion n’a pas pu être terminée.";
 export const CALLBACK_FAILURE_STATUS = 400;
 
 /** The single parameter the callback is allowed to read. */
@@ -109,18 +109,18 @@ function escapeHtml(value: string): string {
 export function callbackFailureHtml(message: string = CALLBACK_FAILURE_MESSAGE): string {
   const safeMessage = escapeHtml(message);
   return `<!doctype html>
-<html lang="en">
+<html lang="fr">
   <head>
     <meta charset="utf-8" />
     <meta name="robots" content="noindex" />
-    <title>Gymtrack — sign in</title>
+    <title>Gymtrack — connexion</title>
   </head>
   <body style="background:#020617;color:#e2e8f0;font-family:system-ui,sans-serif;margin:0;padding:3rem 1.5rem;">
     <main style="max-width:32rem;margin:0 auto;">
-      <h1 style="font-size:1.5rem;margin:0 0 0.75rem;">Sign in could not be completed</h1>
+      <h1 style="font-size:1.5rem;margin:0 0 0.75rem;">Connexion non terminée</h1>
       <p style="line-height:1.6;color:#cbd5e1;">${safeMessage}</p>
       <p style="line-height:1.6;color:#cbd5e1;">
-        <a style="color:#34d399;" href="/login">Back to sign in</a>
+        <a style="color:#34d399;" href="/login">Retour à la connexion</a>
       </p>
     </main>
   </body>

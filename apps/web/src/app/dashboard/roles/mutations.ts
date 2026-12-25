@@ -63,10 +63,10 @@ export async function submitRole(
     };
   }
   if (!input.organizationId) {
-    return { ok: false, message: "Choose an organization before saving a role." };
+    return { ok: false, message: "Choisissez une salle avant d’enregistrer un rôle." };
   }
   if (!input.name) {
-    return { ok: false, message: "Enter a name for the role." };
+    return { ok: false, message: "Saisissez le nom du rôle." };
   }
 
   // The context the requester holds is the only evidence about the caller, so

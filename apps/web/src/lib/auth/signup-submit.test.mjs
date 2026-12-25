@@ -120,7 +120,7 @@ test("confirmation required is reported with neutral, provider-safe copy", async
   });
   assert.deepEqual(result, {
     kind: "confirmation-required",
-    message: "If confirmation is required, check your email to continue.",
+    message: "Si une confirmation est nécessaire, consultez votre e-mail pour continuer.",
   });
   assert.equal(result.kind === "confirmation-required" && result.message, SIGNUP_CONFIRMATION_MESSAGE);
 });

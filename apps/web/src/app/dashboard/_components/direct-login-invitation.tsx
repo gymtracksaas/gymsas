@@ -43,7 +43,7 @@ export function DirectLoginOverview({ openOverview, fallback }: {
       return;
     }
     void openOverview().then(setWidgets, () => {
-      setWidgets(<p role="status">Dashboard widgets are temporarily unavailable.</p>);
+      setWidgets(<p role="status">Les blocs du tableau de bord sont temporairement indisponibles.</p>);
     });
   }, [openOverview, router]);
   return widgets;

@@ -681,21 +681,30 @@ test("a refused zone is linked to its field and marks it invalid", () => {
   const require = createRequire(new URL("../../../package.json", import.meta.url));
   const React = require("react");
   const { renderToStaticMarkup } = require("react-dom/server");
-  const { TimezoneField } = loadAdminModule("_components/form-controls.tsx", {
+  const { AdminTimeZoneField } = loadAdminModule("_components/form-controls.tsx", {
     "@/components/ui/button": { Button: "button" },
+    "@/components/time-zone-combobox": {
+      TimeZoneCombobox: ({ defaultValue, error, errorKey }) => React.createElement(
+        "div",
+        { "data-default": defaultValue, "data-error": error ?? "", "data-error-key": errorKey ?? "" },
+      ),
+    },
   });
   const render = (state) => renderToStaticMarkup(
-    React.createElement(TimezoneField, { state, defaultValue: "+01:00" }, "Timezone"),
+    React.createElement(AdminTimeZoneField, {
+      state,
+      defaultValue: "+01:00",
+      error: state.timezoneError,
+      errorKey: 2,
+      required: true,
+    }),
   );
 
   const refused = render({ error: null, timezoneError: createFields.TIMEZONE_ERROR_MESSAGE });
-  const [, errorId] = refused.match(/aria-describedby="([^"]+)"/);
-  const [, inputId] = refused.match(/<input[^>]* id="([^"]+)"/);
-  assert.ok(refused.includes(`id="${errorId}">${createFields.TIMEZONE_ERROR_MESSAGE}</p>`));
-  assert.ok(refused.includes(`for="${inputId}"`));
-  assert.match(refused, /aria-invalid="true"/);
-  assert.match(refused, /<p role="alert"/);
-  assert.doesNotMatch(render({ error: null }), /aria-invalid=|aria-describedby=|<p/);
+  assert.ok(refused.includes(`data-error="${createFields.TIMEZONE_ERROR_MESSAGE}"`), "the refusal reaches the time zone list");
+  assert.match(refused, /data-error-key="2"/);
+  assert.match(refused, /data-default="\+01:00"/, "a stored legacy zone stays selected");
+  assert.match(render({ error: null }), /data-error=""/);
 });
 
 test("the page never rebuilds transport, auth or header logic", () => {

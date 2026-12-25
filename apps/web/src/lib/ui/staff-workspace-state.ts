@@ -63,10 +63,10 @@ export function staffWorkspaceStateFor(
     return {
       ...capabilities,
       mode: "read-only",
-      title: "Read-only workspace",
+      title: "Espace en lecture seule",
       description: owner
-        ? "This organization is suspended. Changes are unavailable. The returned sites are read context only; domain APIs determine accessible records."
-        : "This organization is suspended. Changes are unavailable. An empty operational site list does not mean previous assignments or readable records are absent; domain APIs determine access.",
+        ? "Cette salle est suspendue. Les modifications sont indisponibles. Les sites et les fiches restent visibles selon votre accès."
+        : "Cette salle est suspendue. Les modifications sont indisponibles. Aucun site n’est affiché, mais vos anciennes fiches peuvent rester visibles selon votre accès.",
     };
   }
 
@@ -74,8 +74,8 @@ export function staffWorkspaceStateFor(
     return {
       ...capabilities,
       mode: "awaiting-activation",
-      title: "Awaiting organization activation",
-      description: "This organization is not operational yet. No site-scoped or Plan changes are available until activation.",
+      title: "En attente de l’activation de la salle",
+      description: "Cette salle n’est pas encore active. Aucune modification des sites ou des formules n’est possible avant son activation.",
     };
   }
 
@@ -83,8 +83,8 @@ export function staffWorkspaceStateFor(
     return {
       ...capabilities,
       mode: "no-site-scope",
-      title: "No assigned site scope",
-      description: "You can use the organization workspace and future organization-wide Plan reads. Site-scoped Member and Membership changes require an actual assignment.",
+      title: "Aucun site attribué",
+      description: "Vous pouvez utiliser l’espace de la salle et voir les formules. Pour modifier les membres et les abonnements, un site doit vous être attribué.",
     };
   }
 
@@ -92,17 +92,17 @@ export function staffWorkspaceStateFor(
     return {
       ...capabilities,
       mode: "site-setup",
-      title: "Site setup needed",
-      description: "You can use the organization workspace and manage organization-level Plans. Site-scoped Member and Membership changes require a site.",
+      title: "Site à configurer",
+      description: "Vous pouvez utiliser l’espace de la salle et gérer les formules. Pour modifier les membres et les abonnements, il faut un site.",
     };
   }
 
   return {
     ...capabilities,
     mode: "operational",
-    title: "Operational workspace",
+    title: "Espace actif",
     description: owner
-      ? "Site-scoped changes apply only within authorized organization sites."
-      : "Site-scoped changes apply only within your assigned sites. Plan changes remain Owner-only.",
+      ? "Les modifications s’appliquent seulement aux sites autorisés de la salle."
+      : "Les modifications s’appliquent seulement aux sites qui vous sont attribués. Seul le propriétaire peut modifier les formules.",
   };
 }

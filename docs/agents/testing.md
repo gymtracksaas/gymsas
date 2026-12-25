@@ -11,7 +11,7 @@ Always record the exact command, environment, role/path, and outcome.
 | **1. Focused unit, HTTP & standards** | `pnpm verify:smart`, `pnpm checks:changed` (`--test`, `--name`, `--with-lint`), `pnpm lint:standards`, `pnpm lint:web` / `typecheck:web`, `pnpm lint:api` / `typecheck:api`, `pnpm check:contract` | Pinned Node/pnpm; no hosted server/DB | Fast proof of changed logic, validators, mappers, HTTP routing, diff standards | Real PostgreSQL RLS/constraints, rendered browser UX, hosted deployment |
 | **2. Disposable PostgreSQL 17 acceptance** | `pnpm test:database` or `pnpm checks:changed --test apps/api/test/<file>.integration.test.ts` | Local PostgreSQL 17 binaries (loopback-only) | Real SQL migrations, grants, constraints, and RLS under `gymtrack_runtime` | Hosted DEV/PROD state or browser integration |
 | **3. Disposable browser journeys *(default local acceptance)*** | `pnpm qa:journeys` (`--record` for video), or `pnpm checks:changed --test tests/e2e/<file>.spec.ts --project <proj>` | Local web + API + disposable PG 17 + synthetic auth ([tests/e2e/README.md](../../tests/e2e/README.md)) | Rendered controls, desktop/mobile UI, focus, custom-role activation (`RBAC_CUSTOM_ROLE_ACTIONS`), persistence | Hosted Supabase Auth, Vercel routing, provider config |
-| **4. Shared Supabase DEV** | `pnpm dev:api` + `pnpm dev:web` | [Infisical DEV](../../README.md#develop-locally), `pnpm env:check`, owned synthetic fixtures | Real DEV Auth & `gymtrack_runtime` | Hosted deployment or hosted acceptance |
+| **4. Shared Supabase DEV** | `pnpm dev:api` + `pnpm dev:web` | [Infisical or local env files](../../AGENTS.md#env-variables), `pnpm env:check`, owned synthetic fixtures | Real DEV Auth & `gymtrack_runtime` | Hosted deployment or hosted acceptance |
 | **5. Hosted acceptance *(owner-controlled by default)*** | Owner verifies deployed URLs & smoke (or authorized agent under [standing authorization](../../AGENTS.md#standing-authorization)) | Live deployment | Live hosted routing, Auth callbacks, environment health | Never inferred from local runs or CI |
 
 ### Minimum useful validation by change
@@ -32,6 +32,7 @@ targeted tests; full app/repo suites (`check:web`, `check:api`, `check`) stay
 in CI unless diagnosing a broader failure or explicitly requested.
 
 ```sh
+# Add --base <verified-target-sha> to each command if origin/develop is stale.
 pnpm verify:smart --plan
 pnpm verify:smart --quick
 pnpm verify:smart --final
@@ -50,7 +51,7 @@ pnpm checks:changed --test tests/e2e/member-permissions/owner-journey.spec.ts --
 - `--with-lint` runs recommended lint/typecheck, standards for code, hygiene for
   test changes, and contract checks for changed API YAML. Otherwise those
   commands are listed separately.
-  `pnpm lint:standards` enforces diff comment/TODO, API DB/pool (`.prepare()`, `prepare: true`, direct `database.db`), web low-call/caching (`revalidatePath(..., "layout")`, `"use cache"`, `unstable_cache`, dashboard `setInterval`), new SQL RLS (`InitPlan` `current_setting()`, no row-parameterized `private.*` helpers in `FOR SELECT`), and web CSS/overflow guards.
+  `pnpm lint:standards` enforces diff comment/TODO, API DB/pool (`.prepare()`, `prepare: true`, direct `database.db`), web low-call/caching (`revalidatePath(..., "layout")`, `"use cache"`, `unstable_cache`, dashboard `setInterval`), new SQL RLS (`InitPlan` `current_setting()`, no row-parameterized `private.*` helpers in `FOR SELECT`), and web CSS, overflow and raw-amount guards.
 - Web unit tests use Node `--test` with `--import ./apps/web/test-support/server-only-hook.mjs`;
   opt-in isolated React client-component browser tests run via
   `pnpm test:web:browser` (`apps/web/test-support/*.browser.test.mjs`, not part
@@ -138,7 +139,8 @@ Options: `--profile=smoke|load|stress` (default `smoke`), `--members=<count>` (d
 
 ```sh
 GYMTRACK_DEV_OWNER_EMAIL=<owner> GYMTRACK_DEV_STAFF_EMAIL=<staff> \
-  node --env-file=.env.dev scripts/perf/compare-dev-pool.mjs \
+  pnpm env:run DATABASE_URL,SUPABASE_URL,SUPABASE_PUBLISHABLE_KEY,GRAFANA_TOKEN \
+  node scripts/perf/compare-dev-pool.mjs \
   --setups=4:2,2:1 --runs=3 --password-file=<file> --output=<file>
 ```
 
@@ -173,10 +175,10 @@ in the browser journey.
 Cloud as an advisory check. Read one pull request's result locally with:
 
 ```sh
-pnpm sonar:pr <iid>
+pnpm env:run SONARQUBE_CLI_TOKEN pnpm sonar:pr <iid>
 ```
 
-Reads `SONARQUBE_CLI_TOKEN` / `SONARQUBE_CLI_ORG` (or `SONARQUBE_TOKEN` /
+Use the [DEV key lookup](../../README.md#use-a-key-the-apps-do-not-load) above when the token is in Infisical or `.env.dev`. For an existing Sonar-only setup, `pnpm sonar:pr <iid>` reads `SONARQUBE_CLI_TOKEN` / `SONARQUBE_CLI_ORG` (or `SONARQUBE_TOKEN` /
 `SONARQUBE_ORG`, env or ignored `.config/sonar/sonarqube.env`), optionally uses
 `GITHUB_TOKEN` / `GH_TOKEN` for GitHub API rate limits, and fetches PR-filtered
 issues for `gymtracksaas/gymsas`. Reports `UNVERIFIED` if the PR scope or exact

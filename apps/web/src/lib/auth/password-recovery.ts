@@ -1,8 +1,8 @@
 export const RECOVERY_SECRET_PATTERN = /^[A-Za-z0-9_-]{20,128}$/;
 export const RECOVERY_CONFIRMATION_MESSAGE =
-  "If an account exists for this email, we have sent a reset link. Check your spam folder too.";
-export const RECOVERY_LIMIT_MESSAGE = "Too many attempts. Try again later.";
-export const PASSWORD_RULE_HINT = "8 to 72 characters.";
+  "Si un compte existe pour cette adresse, nous avons envoyé un lien pour choisir un nouveau mot de passe. Vérifiez aussi vos courriers indésirables.";
+export const RECOVERY_LIMIT_MESSAGE = "Trop de tentatives. Réessayez plus tard.";
+export const PASSWORD_RULE_HINT = "De 8 à 72 caractères.";
 
 const PASSWORD_MIN_LENGTH = 8;
 const PASSWORD_MAX_LENGTH = 72;
@@ -23,12 +23,12 @@ export function newPasswordProblem(password: string, confirmation: string): stri
     password.length > PASSWORD_MAX_LENGTH ||
     password.trim().length === 0
   ) {
-    return "Use 8 to 72 characters.";
+    return "Utilisez de 8 à 72 caractères.";
   }
   if (new TextEncoder().encode(password).length > PASSWORD_MAX_LENGTH) {
-    return "This password is too long. Use fewer accented letters or symbols.";
+    return "Ce mot de passe est trop long. Utilisez moins de lettres accentuées ou de symboles.";
   }
-  return password === confirmation ? null : "The two passwords do not match.";
+  return password === confirmation ? null : "Les deux mots de passe sont différents.";
 }
 
 export type RecoveryRequestOutcome = "sent" | "limited" | "invalid" | "unavailable";

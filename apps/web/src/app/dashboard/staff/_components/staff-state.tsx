@@ -10,10 +10,10 @@ export function StaffFailure({ failure }: { failure: CustomerFailure }) {
   return (
     <>
       <WorkspaceScopeClear />
-      <AppScreen eyebrow={APP_EYEBROW} title="Staff are unavailable" lead={staffFailureMessage(failure)} width="wide">
+      <AppScreen eyebrow={APP_EYEBROW} title="Équipe indisponible" lead={staffFailureMessage(failure)} width="wide">
       <div className="flex flex-col gap-3 sm:flex-row">
-        <ActionLink emphasis="primary" href={auth ? "/login" : "/dashboard"}>{auth ? "Sign in" : "Back to dashboard"}</ActionLink>
-        <ActionLink emphasis="secondary" href="/select-organization">Switch organization</ActionLink>
+        <ActionLink emphasis="primary" href={auth ? "/login" : "/dashboard"}>{auth ? "Se connecter" : "Retour au tableau de bord"}</ActionLink>
+        <ActionLink emphasis="secondary" href="/select-organization">Changer d’organisation</ActionLink>
       </div>
     </AppScreen>
     </>

@@ -22,7 +22,7 @@ Report the whole bug class and affected instances together. Exclude style prefer
 Every review must emit two blocks:
 
 1. **Code Verdict (`PASS` / `HOLD`):** `HOLD` for P0–P2 defects and any P3 finding that violates a mandatory acceptance criterion; record non-blocking P3 follow-ups in GitHub without triggering an unnecessary correction cycle. Re-reviews inspect only the delta plus previously open findings.
-2. **Merge Checklist (READY / BLOCKED)** Require validation-gate on the current PR, complete evidence and independent approval or an explicit owner exception.
+2. **Merge Checklist (READY / BLOCKED)** Require `validation-gate` for `develop` or `release-gate` for `main` on the current PR, complete evidence and independent approval or an explicit owner exception.
 
 ## Fix and converge
 

@@ -115,7 +115,7 @@ function UnavailableState({ message }: { message: string }) {
 async function FirstOwner({ organizationId, eligible }: { organizationId: string; eligible: boolean }) {
   const initial = await getFirstOwner(organizationId).catch(() => null);
   if (!initial) {
-    return <p role="alert">Le statut de création du propriétaire est indisponible.</p>;
+    return <p role="alert">Owner creation status is unavailable.</p>;
   }
   if (initial.status === "not_started" && !eligible) return null;
   return <FirstOwnerForm organizationId={organizationId} eligible={eligible} initial={initial} />;
@@ -328,7 +328,7 @@ export default async function OrganizationDetailPage({
                   ? `${readiness.activeOwnerCount} active Owner memberships are present. Gymtrack requires exactly one before activation.`
                   : "No active Owner membership is set up yet."}
             </p>
-            <Suspense fallback={<p role="status">Chargement du statut du propriétaire…</p>}>
+            <Suspense fallback={<p role="status">Loading Owner status…</p>}>
               <FirstOwner organizationId={organization.id} eligible={status === "provisioning" && readiness.activeOwnerCount === 0} />
             </Suspense>
             {invitations.length > 0 ? (

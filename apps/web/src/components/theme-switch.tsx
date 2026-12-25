@@ -38,11 +38,16 @@ function selectTheme(theme: string) {
   applyTheme(theme);
 }
 
-export function ThemeSwitch() {
+const LABELS = {
+  fr: { light: "Mode clair", dark: "Mode sombre" },
+  en: { light: "Light mode", dark: "Dark mode" },
+} as const;
+
+export function ThemeSwitch({ locale = "fr" }: { locale?: keyof typeof LABELS }) {
   const theme = useSyncExternalStore(subscribe, currentTheme, () => "dark");
   const light = theme === "dark";
   const Icon = light ? Sun : Moon;
-  const label = light ? "Light mode" : "Dark mode";
+  const label = LABELS[locale][light ? "light" : "dark"];
   return (
     <Button variant="unstyled"
       aria-label={label}

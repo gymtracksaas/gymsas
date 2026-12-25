@@ -133,7 +133,6 @@ export function siteToday(timezone: string, instant: Date = new Date()): string 
   }
 }
 
-export type ReceiptLocale = "fr" | "en";
 export type ReceiptOperation = "registration" | "renewal" | "late-payment";
 
 export function receiptRenewalFrom(
@@ -152,80 +151,56 @@ export function receiptRenewalFrom(
 }
 
 export const receiptLabels = {
-  fr: {
-    title: "Reçu d’encaissement",
-    freeTitle: "Reçu d’inscription",
-    member: "Membre",
-    site: "Site",
-    plan: "Formule",
-    period: "Période",
-    membershipEnds: "Fin d'abonnement",
-    renewalFrom: "Renouvellement à partir du",
-    amount: "Montant",
-    receipt: "Reçu",
-    free: "Formule gratuite",
-    cash: "Espèces",
-    whatsapp: "Envoyer le reçu WhatsApp",
-    copy: "Copier le reçu",
-    copied: "Reçu copié.",
-    copyFailed: "Copie impossible. Sélectionnez le texte du reçu.",
-    recorded: "Encaissé le",
-    recordedFree: "Enregistré le",
-    exempt: "Exonéré",
-  },
-  en: {
-    title: "Cash receipt",
-    freeTitle: "Free plan receipt",
-    member: "Member",
-    site: "Site",
-    plan: "Plan",
-    period: "Period",
-    membershipEnds: "Membership ends",
-    renewalFrom: "Renewal from",
-    amount: "Amount",
-    receipt: "Receipt",
-    free: "Free plan",
-    cash: "Cash",
-    whatsapp: "Send WhatsApp Receipt",
-    copy: "Copy Receipt",
-    copied: "Receipt copied.",
-    copyFailed: "Copy failed. Select the receipt text instead.",
-    recorded: "Collected on",
-    recordedFree: "Recorded on",
-    exempt: "Exempt",
-  },
+  title: "Reçu d’encaissement",
+  freeTitle: "Reçu d’inscription",
+  member: "Membre",
+  site: "Site",
+  plan: "Formule",
+  period: "Période",
+  membershipEnds: "Fin d'abonnement",
+  renewalFrom: "Renouvellement à partir du",
+  amount: "Montant",
+  receipt: "Reçu",
+  free: "Formule gratuite",
+  cash: "Espèces",
+  whatsapp: "Envoyer le reçu WhatsApp",
+  copy: "Copier le reçu",
+  copied: "Reçu copié.",
+  copyFailed: "Copie impossible. Sélectionnez le texte du reçu.",
+  recorded: "Encaissé le",
+  recordedFree: "Enregistré le",
+  exempt: "Exonéré",
 } as const;
 
-export function receiptAmountLine(receipt: ReceiptSummary, locale: ReceiptLocale): string {
-  const amount = formatMad(receipt.amountMinor, locale === "fr" ? "," : ".");
-  return receipt.exempt ? `${amount} (${receiptLabels[locale].free})` : amount;
+export function receiptAmountLine(receipt: ReceiptSummary): string {
+  const amount = formatMad(receipt.amountMinor);
+  return receipt.exempt ? `${amount} (${receiptLabels.free})` : amount;
 }
 
-function formatRecordedAt(receipt: ReceiptSummary, locale: ReceiptLocale, timeZone: string): string {
-  return formatSiteDateTime(receipt.recordedAt, timeZone, locale === "fr" ? "fr-MA" : "en-GB");
+function formatRecordedAt(receipt: ReceiptSummary, timeZone: string): string {
+  return formatSiteDateTime(receipt.recordedAt, timeZone);
 }
 
-export function receiptRecordedAt(receipt: ReceiptSummary, locale: ReceiptLocale, timeZone: string): string {
-  return receipt.recordedAtText || formatRecordedAt(receipt, locale, timeZone);
+export function receiptRecordedAt(receipt: ReceiptSummary, timeZone: string): string {
+  return receipt.recordedAtText || formatRecordedAt(receipt, timeZone);
 }
 
-export function withRecordedAtText(receipt: ReceiptSummary, locale: ReceiptLocale, timeZone: unknown): ReceiptSummary {
-  const recordedAtText = typeof timeZone === "string" && timeZone ? formatRecordedAt(receipt, locale, timeZone) : "";
+export function withRecordedAtText(receipt: ReceiptSummary, timeZone: unknown): ReceiptSummary {
+  const recordedAtText = typeof timeZone === "string" && timeZone ? formatRecordedAt(receipt, timeZone) : "";
   return recordedAtText ? { ...receipt, recordedAtText } : receipt;
 }
 
 export function receiptText(
   receipt: ReceiptSummary,
-  locale: ReceiptLocale,
   timeZone = MOROCCO_TIME_ZONE,
   operation: ReceiptOperation = "registration",
 ): string {
-  const copy = receiptLabels[locale];
+  const copy = receiptLabels;
   const member = `${receipt.member.firstName} ${receipt.member.lastName} (${receipt.member.memberNumber})`;
-  const plan = `${receipt.plan.name} · ${receipt.plan.durationMonths} ${locale === "fr" ? "mois" : "month(s)"}`;
+  const plan = `${receipt.plan.name} · ${receipt.plan.durationMonths} mois`;
   const period = `${formatSiteDate(receipt.startDate)} – ${formatSiteDate(receipt.endDate)}`;
   const renewalFrom = receiptRenewalFrom(receipt, operation, timeZone);
-  const recorded = receiptRecordedAt(receipt, locale, timeZone);
+  const recorded = receiptRecordedAt(receipt, timeZone);
   const title = receipt.exempt ? copy.freeTitle : copy.title;
   const recordedLabel = receipt.exempt ? copy.recordedFree : copy.recorded;
   const reference = receipt.paymentId
@@ -238,7 +213,7 @@ export function receiptText(
     `${copy.period} : ${period}`,
     `${copy.membershipEnds} : ${formatSiteDate(receipt.endDate)}`,
     ...(renewalFrom ? [`${copy.renewalFrom} : ${formatSiteDate(renewalFrom)}`] : []),
-    `${copy.amount} : ${receiptAmountLine(receipt, locale)}`,
+    `${copy.amount} : ${receiptAmountLine(receipt)}`,
     `${reference} · ${recordedLabel} ${recorded}`,
   ].join("\n");
 }

@@ -1,4 +1,5 @@
 import { sql } from 'drizzle-orm';
+import { receivesAnnouncement, storedAudience } from './announcement-audience.js';
 
 export type ImportantAnnouncement = {
   id: string;
@@ -6,17 +7,20 @@ export type ImportantAnnouncement = {
   body: string;
   publishedAt: string;
   priority: 'important';
+  read: boolean | null;
 };
 
 export type AnnouncementSummary = {
   total: number;
+  unread: number;
   importantAnnouncement: ImportantAnnouncement | null;
   refreshAfterMs?: number;
 };
 
-export function announcementSummary(row?: { total: number; delay: number | null; importantAnnouncement: ImportantAnnouncement | null }): AnnouncementSummary {
+export function announcementSummary(row?: { total: number; unread: number; delay: number | null; importantAnnouncement: ImportantAnnouncement | null }): AnnouncementSummary {
   return {
     total: row?.total ?? 0,
+    unread: row?.unread ?? 0,
     importantAnnouncement: row?.importantAnnouncement ?? null,
     ...(row?.delay == null ? {} : { refreshAfterMs: Math.max(1, Math.ceil(row.delay)) }),
   };
@@ -26,24 +30,22 @@ export function membershipAnnouncementSummary() {
   return sql`CASE WHEN o.status = 'active' THEN (
       SELECT jsonb_build_object(
         'total', count(*),
+        'unread', count(*) FILTER (WHERE a.reads_tracked AND own.announcement_id IS NULL),
         'delay', extract(epoch from (min(a.expires_at) - now())) * 1000,
         'importantAnnouncement', (array_agg(jsonb_build_object(
           'id', a.id, 'title', a.title, 'body', a.body,
-          'publishedAt', a.published_at, 'priority', a.priority
+          'publishedAt', a.published_at, 'priority', a.priority,
+          'read', CASE WHEN a.reads_tracked THEN own.announcement_id IS NOT NULL END
         ) ORDER BY a.published_at DESC, a.id DESC) FILTER (WHERE a.priority = 'important'))[1]
       )
       FROM app.announcements AS a
+      LEFT JOIN app.announcement_reads AS own ON own.organization_id = m.organization_id
+        AND own.staff_membership_id = m.id AND own.announcement_id = a.id
       WHERE a.organization_id = m.organization_id
         AND a.withdrawn_at IS NULL
         AND a.published_at <= now()
         AND (a.expires_at IS NULL OR a.expires_at > now())
-        AND (m.role = 'owner' OR NOT a.targeted OR EXISTS (
-          SELECT 1 FROM app.announcement_sites AS s
-          JOIN app.site_assignments AS sa
-            ON sa.organization_id = s.organization_id AND sa.site_id = s.site_id
-          WHERE s.organization_id = a.organization_id AND s.announcement_id = a.id
-            AND sa.staff_membership_id = m.id AND sa.revoked_at IS NULL
-        ))
+        AND (m.role = 'owner' OR ${receivesAnnouncement(storedAudience('a'))})
     ) END`;
 }
 
@@ -63,19 +65,24 @@ function isRecord(value: unknown): value is Record<string, unknown> {
 
 function importantAnnouncement(value: unknown): ImportantAnnouncement | null {
   if (!isRecord(value)) return null;
-  const { id, title, body, publishedAt, priority } = value;
+  const { id, title, body, publishedAt, priority, read } = value;
   if (typeof id !== 'string' || typeof title !== 'string' || typeof body !== 'string'
     || typeof publishedAt !== 'string' || priority !== 'important') return null;
-  return { id, title, body, publishedAt, priority };
+  return { id, title, body, publishedAt, priority, read: typeof read === 'boolean' ? read : null };
+}
+
+function countOf(value: unknown): number {
+  const count = Number(value);
+  return Number.isSafeInteger(count) && count >= 0 ? count : 0;
 }
 
 export function workspaceAnnouncementSummary(value: unknown): AnnouncementSummary | null {
   if (!isRecord(value)) return null;
   const row = value;
-  const total = Number(row['total']);
   const delay = row['delay'] === null || row['delay'] === undefined ? null : Number(row['delay']);
   return announcementSummary({
-    total: Number.isSafeInteger(total) && total >= 0 ? total : 0,
+    total: countOf(row['total']),
+    unread: countOf(row['unread']),
     delay: delay !== null && Number.isFinite(delay) ? delay : null,
     importantAnnouncement: importantAnnouncement(row['importantAnnouncement']),
   });

@@ -7,10 +7,10 @@ This is the current, authoritative guide: the guarded manual premerge DEV proced
 Local web and API use shared Supabase DEV Auth and PostgreSQL. No local PostgreSQL, Supabase stack or Docker is required. API runs at `http://localhost:3001`; web at `http://localhost:3000`.
 
 - Install with the pinned Node/pnpm versions and `pnpm install --frozen-lockfile`; follow [agent execution](agents/workflow.md). Do not reinstall before every check or mutate another task's dependency tree.
-- Follow the [Infisical setup](../README.md#develop-locally) and run `pnpm env:check`. The API and web read their respective DEV folders at startup. Use the same DEV Auth URL and publishable key in both.
+- Follow [local setup](../README.md#develop-locally) and run `pnpm env:check`. The API and web read their DEV folders in Infisical at startup, or your local env files. Use the same DEV Auth URL and publishable key in both.
 - Allow `http://localhost:3000` and `http://localhost:3000/auth/callback` in the existing DEV Auth URL configuration; ask the environment owner if the entry is missing.
 - Start `pnpm dev:api` and `pnpm dev:web`; sign in through DEV Auth and make a protected request through web/API. Never call business tables from the browser.
-- Approved DEV env files may be read as data with Node `--env-file`; never source, print or commit them. The API-only `DATABASE_URL` uses transaction mode (port `6543`). `MIGRATION_DATABASE_URL` uses session mode (port `5432`) for advisory locks and stays out of `.env`, `.env.local`, web config and persistent shell profiles.
+- Use the named-key commands below. Never source, print or commit env files. The API-only `DATABASE_URL` uses transaction mode (port `6543`). `MIGRATION_DATABASE_URL` uses session mode (port `5432`) for advisory locks and stays out of `.env`, `.env.local`, web config and persistent shell profiles.
 
 ## Author and apply
 
@@ -19,7 +19,7 @@ This is the routine agent path for DEV. See [PROD releases](#prod-releases-owner
 1. Read the tracker issue/PR, dependencies and active shared-DEV blockers; coordinate the single applied-but-unmerged candidate in the GitHub issue/PR per [agents/workflow.md](agents/workflow.md).
 2. Create SQL with `pnpm db:new <name>`, write forward-only SQL plus application changes, then `pnpm db:register`. Registration updates `manifest.json` and auto-generates an unpublished catalog snapshot locally with PG 17 when available (seeding a prior catalog fallback when PG 17 is absent locally; real regeneration and CI verification remain required). Review checksums and catalog — registration does not prove correctness.
 3. Run relevant local checks, commit and push the candidate. Open/update the MR and inspect required CI. Risky changes (grants, RLS, destructive changes, heavy locks) need successful isolated database CI and SQL review before application; a new SQL/catalog revision invalidates that evidence. Use [focused checks](agents/testing.md#changed-test-runner-and-focused-checks) while editing.
-4. Preview with `pnpm db:plan:dev` (or `pnpm db:apply:dev --plan`), then apply interactively with `pnpm db:apply:dev` and enter `APPLY DEV` when prompted (uses `MIGRATION_DATABASE_URL` from the environment, for example [injected from Infisical](../README.md#use-a-key-the-apps-do-not-load), otherwise from `.env.dev`; DEV-only `hlycqcypnlycidpgkkyb`, single `postgres.js` executor, secret-free `migration-dev-receipt.json`). Do not bypass confirmation with `--yes` during routine agent runs. If the plan flags a staged cutover / writer-lock migration, implicit apply refuses to cross it: retire and drain legacy writers first, then apply with an explicit `--through <version>` boundary. Under [standing authorization](../AGENTS.md#standing-authorization) an agent may apply task-required migrations to the verified DEV target and enter `APPLY DEV`; all checks and slot requirements still apply. Preserve each receipt before a later apply replaces it.
+4. Preview with `pnpm env:run MIGRATION_DATABASE_URL pnpm db:plan:dev`, then apply interactively with `pnpm env:run MIGRATION_DATABASE_URL pnpm db:apply:dev` and enter `APPLY DEV` when prompted ([key lookup](../README.md#use-a-key-the-apps-do-not-load), DEV-only `hlycqcypnlycidpgkkyb`, single `postgres.js` executor, secret-free `migration-dev-receipt.json`). Do not bypass confirmation with `--yes` during routine agent runs. If the plan flags a staged cutover / writer-lock migration, implicit apply refuses to cross it: retire and drain legacy writers first, then apply with an explicit `--through <version>` boundary. Under [standing authorization](../AGENTS.md#standing-authorization) an agent may apply task-required migrations to the verified DEV target and enter `APPLY DEV`; all checks and slot requirements still apply. Preserve each receipt before a later apply replaces it.
 5. After applying in DEV, verify `/health/database`, affected success and denial paths with owned synthetic fixtures under restricted `gymtrack_runtime`, and compatibility with the deployed app. Run disposable PostgreSQL acceptance as well. If live shared-DEV runtime verification is blocked or unavailable, keep the MR draft or on hold and record the missing verification as a merge blocker until it is completed or explicitly reconciled by the owner. Stop on any failed, timed-out or partial result and inspect live history and catalog before retrying or writing a forward correction. Attach the receipt summary (commit SHA, versions/checksums, DEV target, verification) to the MR, map it to the exact final MR SHA if merge changes it, and merge to `develop` only after the verification gate and other merge requirements are satisfied. The merge records the applied migration without reapplying it.
 
 ### Risk policy and MR evidence
@@ -47,12 +47,11 @@ The additive migration `20261219090000_dashboard_cash_projection.sql` adds the d
 
 ## PROD releases (owner-controlled)
 
-PROD SQL migrations, provider operations, deployments and promotions, merges to `main`, and hosted acceptance are never automatic and remain owner-controlled by default. An agent may execute reviewed PROD steps only under explicit per-release user authorization in the conversation, as defined in [standing authorization](../AGENTS.md#standing-authorization). Full gates, rehearsal and evidence requirements are in [production/database-release.md](production/database-release.md).
+The owner authorizes each production release ([standing authorization](../AGENTS.md#standing-authorization)). An authorized merge of `develop` into `main` can then apply the waiting reviewed migrations, as one step of the [automated release](production/rollout.md#automated-release). Nobody runs PROD SQL by hand next to it. Gates, rehearsal and recovery are in [production/database-release.md](production/database-release.md).
 
-1. Merge `develop` -> `main` (`vercel.json` disables auto-deploy on `main`).
-2. Wait for `main` CI green and tag `prod-vX.Y.Z`.
-3. Run `pnpm db:plan:prod --release <tag> --sha <sha>` -> `pnpm db:apply:prod ...`. SQL must stay backward-compatible with the live API; use Expand -> Deploy -> Contract for renames/drops.
-4. Stage Vercel API + Web, verify `/health/database` and smoke test, then promote API then Web.
+- SQL must stay backward-compatible with the live app. Use Expand -> Deploy -> Contract for renames and drops.
+- Risky SQL needs a [review entry](production/database-release.md#review-risky-sql) in the pull request that adds it.
+- `pnpm db:plan:prod` and `pnpm db:apply:prod` belong to the [manual release](production/rollout.md#manual-release). Both need a tag on the live `main` SHA, so they cannot plan an automated release before it is published.
 
 ## Shared DEV coordination
 
@@ -60,10 +59,11 @@ PROD SQL migrations, provider operations, deployments and promotions, merges to 
 - Deliveries missing applied migrations in their manifests can fail verification; preserve the deployed API during pre-merge SQL application.
 - Abandoning a branch does not remove its applied SQL. Keep exactly one applied-but-unmerged candidate and clear the blocker only after the exact SQL/checksums are merged and reconciled.
 - A failed post-application check can follow successful SQL writes. Inspect history/catalog before retrying; use a reviewed forward correction, never a reset or replay.
+- Verification compares the order of each table's live columns, not PostgreSQL's raw column number. A dropped column leaves a permanent gap in that number, and DEV has one in `app.announcements`. Missing, extra or reordered columns still fail.
 
 ## Local tooling
 
-- Running the app needs only the workspace and authenticated Infisical CLI with DEV access; no local PostgreSQL, Supabase CLI or Docker.
+- Running the app needs only the workspace and DEV settings from Infisical or local env files; no local PostgreSQL, Supabase CLI or Docker.
 - Migration scripts read `MIGRATION_DATABASE_URL` from the process environment and reject it when it equals runtime `DATABASE_URL`.
 - The pinned CLI is invoked by `scripts/db/supabase.sh` (`pnpm dlx supabase@<.supabase-cli-version>`, currently 2.118.0); no global install or local stack is required.
 - `pnpm test:database` is separate disposable PostgreSQL 17 acceptance (`scripts/db/test-isolated.sh` discovers PostgreSQL 17 on PATH or in standard install locations, with `GYMTRACK_TEST_PG_BIN` as an override); it never connects to hosted DEV/PROD. Full app/repository suites and `pnpm check` are CI gates, not default local handoff requirements.
@@ -80,6 +80,6 @@ Historical Oct 2026 cutover notes (`GYM-77`, `GYM-78/79`, `GYM-90/91`) are prese
 - Never weaken tests, grants or policies to obtain a pass; never reset shared DEV or replay a migration blindly.
 - Stop and inspect live history/catalog on any uncertain or failed result — a failed post-apply check can follow a successful write. A deployment rollback does not undo SQL.
 - Keep one applied-but-unmerged candidate. The advisory lock serializes execution, not compatibility decisions; abandoning a branch does not remove its SQL.
-- PROD automation stays disabled. Follow the [production release authority](../AGENTS.md#standing-authorization) for every PROD step. Keep credentials and values out of logs and reports.
+- PROD SQL runs only inside an authorized release. Follow the [production release authority](../AGENTS.md#standing-authorization) for every PROD step. Keep credentials and values out of logs and reports.
 
 See [security](agents/architecture.md#database-and-authorization-boundary) and [delivery](delivery.md). Verify the live PostgreSQL version, creator and target at execution time; CI's PostgreSQL version does not establish the hosted version.

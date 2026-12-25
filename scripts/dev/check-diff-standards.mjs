@@ -163,6 +163,64 @@ export function overflowViolations(source, file = 'input.tsx') {
   return [...new Set(violations)];
 }
 
+const RAW_AMOUNT_NAME = /^(?:price|currency|amountMinor|\w+AmountMinor)$/;
+const WRITTEN_AMOUNT = /\d[.,]\d{2}\s*MAD\b/;
+const SPOKEN_ATTRIBUTES = new Set(['aria-label', 'label', 'title']);
+
+function rawAmountNodes(node) {
+  if (!node) return [];
+  if (ts.isParenthesizedExpression(node) || ts.isNonNullExpression(node) || ts.isAsExpression(node)) {
+    return rawAmountNodes(node.expression);
+  }
+  if (ts.isConditionalExpression(node)) return [...rawAmountNodes(node.whenTrue), ...rawAmountNodes(node.whenFalse)];
+  if (ts.isBinaryExpression(node)) {
+    const left = node.operatorToken.kind === ts.SyntaxKind.AmpersandAmpersandToken ? [] : rawAmountNodes(node.left);
+    return [...left, ...rawAmountNodes(node.right)];
+  }
+  if (ts.isTemplateExpression(node)) {
+    return [
+      ...(WRITTEN_AMOUNT.test(node.head.text) ? [node.head] : []),
+      ...node.templateSpans.flatMap((span) => [
+        ...rawAmountNodes(span.expression),
+        ...(/^\s*MAD\b/.test(span.literal.text) || WRITTEN_AMOUNT.test(span.literal.text) ? [span.literal] : []),
+      ]),
+    ];
+  }
+  if (ts.isStringLiteralLike(node)) return /^\s+MAD\b/.test(node.text) || WRITTEN_AMOUNT.test(node.text) ? [node] : [];
+  if (ts.isPropertyAccessExpression(node)) return RAW_AMOUNT_NAME.test(node.name.text) ? [node] : [];
+  return ts.isIdentifier(node) && RAW_AMOUNT_NAME.test(node.text) ? [node] : [];
+}
+
+export function rawAmountViolations(source, file = 'apps/web/src/app/dashboard/input.tsx') {
+  const text = String(source ?? '');
+  const path = normalizedFile(file);
+  if (!path.startsWith('apps/web/src/app/dashboard/') || !/price|currency|amountMinor|MAD/i.test(text)) return [];
+  const sourceFile = ts.createSourceFile(path, text, ts.ScriptTarget.Latest, true, ts.ScriptKind.TSX);
+  const violations = [];
+  const report = (nodes) => {
+    for (const node of nodes) {
+      violations.push(`${path}:${nodeLineRange(sourceFile, node).startLine}: raw amount on screen; use formatPrice or formatMad`);
+    }
+  };
+  function visit(node) {
+    if (ts.isJsxElement(node) || ts.isJsxFragment(node)) {
+      node.children.forEach((child, index) => {
+        if (ts.isJsxExpression(child)) report(rawAmountNodes(child.expression));
+        if (!ts.isJsxText(child)) return;
+        const written = child.text.replaceAll('&nbsp;', ' ');
+        const previous = node.children[index - 1];
+        if (WRITTEN_AMOUNT.test(written) || (previous && ts.isJsxExpression(previous) && /^\s*MAD\b/.test(written))) report([child]);
+      });
+    }
+    if (ts.isJsxAttribute(node) && SPOKEN_ATTRIBUTES.has(node.name.getText(sourceFile)) && node.initializer) {
+      report(rawAmountNodes(ts.isJsxExpression(node.initializer) ? node.initializer.expression : node.initializer));
+    }
+    ts.forEachChild(node, visit);
+  }
+  visit(sourceFile);
+  return [...new Set(violations)];
+}
+
 function normalizeChangedSet(changedLines) {
   return changedLines instanceof Set
     ? changedLines
@@ -680,6 +738,7 @@ function main(argv = process.argv.slice(2), cwd = root, env = process.env) {
       const file = relative(cwd, fullPath).replaceAll(sep, '/');
       const source = readFileSync(fullPath, 'utf8');
       allViolations.push(...overflowViolations(source, file));
+      allViolations.push(...rawAmountViolations(source, file));
     }
   }
   if (allViolations.length > 0) {

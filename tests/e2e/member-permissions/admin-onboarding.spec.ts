@@ -64,9 +64,9 @@ function asInt(value: unknown, key: string): number {
 
 async function signIn(page: Page, email: string, password: string): Promise<void> {
   await page.goto("/login");
-  await page.getByLabel("Email", { exact: true }).fill(email);
-  await page.getByLabel("Password", { exact: true }).fill(password);
-  await page.getByRole("button", { name: "Sign in", exact: true }).click();
+  await page.getByLabel("E-mail", { exact: true }).fill(email);
+  await page.getByLabel("Mot de passe", { exact: true }).fill(password);
+  await page.getByRole("button", { name: "Se connecter", exact: true }).click();
   await expect(page, "sign-in reaches a post-authentication route").toHaveURL(
     ({ pathname }) => /^\/(start|dashboard|admin(?:\/organizations)?|select-organization|onboarding\/first-site)$/.test(pathname),
     { timeout: 30_000 },
@@ -163,24 +163,41 @@ const TIMEZONE_ERROR = "Enter a valid time zone name, for example Africa/Casabla
 
 async function expectRefusedTimezone(
   page: Page,
-  form: { scope: Locator; zone: Locator; submit: Locator; kept: Locator; keptValue: string; description: string | RegExp },
+  form: { scope: Locator; zone: Locator; submit: Locator; kept: Locator; keptValue: string; selected: string },
 ): Promise<void> {
   const attempts = [
-    { viewport: { width: 1280, height: 720 }, zone: "Africa/casablanca" },
-    { viewport: { width: 412, height: 915 }, zone: "+01:00" },
+    {
+      viewport: { width: 1280, height: 720 },
+      zone: "Africa/casablanca",
+      listed: page.getByRole("option", { name: /^Africa\/Casablanca/ }),
+    },
+    {
+      viewport: { width: 412, height: 915 },
+      zone: "+01:00",
+      listed: page.getByText(/No time zone matches/).first(),
+    },
   ];
-  for (const { viewport, zone } of attempts) {
+  const submitted = form.scope.locator('input[name="timezone"]');
+  for (const { viewport, zone, listed } of attempts) {
     await page.setViewportSize(viewport);
     await form.zone.fill(zone);
+    await expect(listed, `${zone} leads only to the valid zone or to no match`).toBeVisible();
+    await form.zone.press("Escape");
+    await expect(form.zone, "unknown text keeps the selected zone").toHaveValue(form.selected);
+    await submitted.evaluate((input: HTMLInputElement, value) => { input.value = value; }, zone);
     await form.submit.click();
     await expect(form.zone, `${zone} moves focus to the time zone field`).toBeFocused();
     await expect(form.zone).toHaveAttribute("aria-invalid", "true");
-    await expect(form.zone).toHaveAccessibleDescription(form.description);
+    await expect(form.zone).toHaveAccessibleDescription(new RegExp(escapeRegExp(TIMEZONE_ERROR)));
     await expect(form.scope.getByText(TIMEZONE_ERROR, { exact: true })).toBeVisible();
-    await expect(form.zone, "the refused entry is kept").toHaveValue(zone);
     await expect(form.kept, "the other entry is kept").toHaveValue(form.keptValue);
   }
   await page.setViewportSize(attempts[0].viewport);
+}
+
+async function chooseTimeZone(page: Page, zone: Locator, query: string, option: RegExp): Promise<void> {
+  await zone.fill(query);
+  await page.getByRole("option", { name: option }).click();
 }
 
 test.describe("admin onboarding from public demo request to owner workspace", () => {
@@ -301,6 +318,8 @@ test.describe("admin onboarding from public demo request to owner workspace", ()
 
     await test.step("receive the provisioned temporary credential", async () => {
       await waitForCredentialMail(acceptance, applicant.email, 1);
+      expect(acceptance.mail.messages().find((message) => message.to.includes(applicant.email))?.subject, "the mail is written for an owner")
+        .toMatch(/^Votre espace Gymtrack pour \S.* est prêt$/);
     });
 
     const ownerContext: BrowserContext = await browser.newContext(identityContextOptions());
@@ -324,7 +343,7 @@ test.describe("admin onboarding from public demo request to owner workspace", ()
       await test.step("sign in with the provisioned credential", async () => {
         await signIn(ownerPage, applicant.email, temporaryPassword);
         await expect(
-          ownerPage.getByRole("heading", { name: "Credential onboarding" }),
+          ownerPage.getByRole("heading", { name: "Choisissez votre mot de passe" }),
         ).toBeVisible({ timeout: 30_000 });
       });
       await ownerPage.unroute("**/auth/v1/token?**");
@@ -342,10 +361,10 @@ test.describe("admin onboarding from public demo request to owner workspace", ()
       await verifyHotReadDenials(403, "PASSWORD_CHANGE_REQUIRED");
 
       await test.step("change the temporary password and continue automatically to first-site setup", async () => {
-        await ownerPage.getByLabel("Current temporary password").fill(temporaryPassword);
-        await ownerPage.getByLabel("New password", { exact: true }).fill(replacementPassword);
-        await ownerPage.getByLabel("Confirm new password").fill(replacementPassword);
-        await ownerPage.getByRole("button", { name: "Change password" }).click();
+        await ownerPage.getByLabel("Mot de passe temporaire actuel").fill(temporaryPassword);
+        await ownerPage.getByLabel("Nouveau mot de passe", { exact: true }).fill(replacementPassword);
+        await ownerPage.getByLabel("Confirmer le nouveau mot de passe").fill(replacementPassword);
+        await ownerPage.getByRole("button", { name: "Modifier le mot de passe" }).click();
         await expect(ownerPage, "onboarding continues automatically at first-site setup").toHaveURL(
           /\/onboarding\/first-site/,
           { timeout: 30_000 },
@@ -364,13 +383,13 @@ test.describe("admin onboarding from public demo request to owner workspace", ()
           expect(recovery.status(), "invalidated onboarding returns a recovery page").toBe(200);
           const stalePage = await staleContext.newPage();
           await stalePage.goto("/onboarding/first-site");
-          await expect(stalePage.getByRole("heading", { name: "Sign in again", exact: true })).toBeVisible();
-          await expect(stalePage.getByRole("button", { name: "Create first site" })).toHaveCount(0);
+          await expect(stalePage.getByRole("heading", { name: "Reconnectez-vous", exact: true })).toBeVisible();
+          await expect(stalePage.getByRole("button", { name: "Créer le premier site" })).toHaveCount(0);
           for (const path of ["/dashboard?entry=login", "/start", "/admin", "/select-organization"]) {
             await stalePage.goto(path);
             await expect(stalePage).toHaveURL(/\/login\?reauth=1$/);
           }
-          await expect(stalePage.getByRole("button", { name: "Sign in", exact: true })).toBeVisible();
+          await expect(stalePage.getByRole("button", { name: "Se connecter", exact: true })).toBeVisible();
         } finally {
           await staleContext.close();
         }
@@ -378,12 +397,12 @@ test.describe("admin onboarding from public demo request to owner workspace", ()
 
       await test.step("create the first site and open the workspace", async () => {
         await expect(
-          ownerPage.getByRole("heading", { name: "Create your first site" }),
+          ownerPage.getByRole("heading", { name: "Créez votre premier site" }),
         ).toBeVisible();
-        await ownerPage.getByLabel("Site name").fill(`Atlas Casa ${Date.now()}`);
+        await ownerPage.getByLabel("Nom du site").fill(`Atlas Casa ${Date.now()}`);
         const attemptStart = contextRequests.length;
         const completionStart = contextCompletions.length;
-        await ownerPage.getByRole("button", { name: "Create first site" }).click();
+        await ownerPage.getByRole("button", { name: "Créer le premier site" }).click();
         await expect(ownerPage, "first site unlocks the dashboard").toHaveURL(/\/dashboard/, { timeout: 30_000 });
         await expect(
           ownerPage.locator("#dashboard-heading"),
@@ -555,14 +574,14 @@ test.describe("admin onboarding from public demo request to owner workspace", ()
         const ownerPage = await ownerContext.newPage();
         try {
           await ownerPage.goto("/login");
-          await ownerPage.getByLabel("Email", { exact: true }).fill(applicant.email);
-          await ownerPage.getByLabel("Password", { exact: true }).fill(firstPassword);
-          await ownerPage.getByRole("button", { name: "Sign in", exact: true }).click();
-          await expect(ownerPage.getByRole("main").getByRole("alert"), "the previous credential cannot sign in").toHaveText("Sign-in failed: Invalid email or password.");
+          await ownerPage.getByLabel("E-mail", { exact: true }).fill(applicant.email);
+          await ownerPage.getByLabel("Mot de passe", { exact: true }).fill(firstPassword);
+          await ownerPage.getByRole("button", { name: "Se connecter", exact: true }).click();
+          await expect(ownerPage.getByRole("main").getByRole("alert"), "the previous credential cannot sign in").toHaveText("Échec de la connexion : Adresse e-mail ou mot de passe incorrect.");
           await expect(ownerPage, "the replaced credential leaves the caller signed out").toHaveURL(/\/login(?:\?|$)/);
           await signIn(ownerPage, applicant.email, currentPassword);
           await expect(
-            ownerPage.getByRole("heading", { name: "Credential onboarding" }),
+            ownerPage.getByRole("heading", { name: "Choisissez votre mot de passe" }),
           ).toBeVisible({ timeout: 30_000 });
         } finally {
           await ownerContext.close();
@@ -591,17 +610,17 @@ test.describe("admin onboarding from public demo request to owner workspace", ()
 
     await signInAsPlatformAdmin(page);
     await page.goto(`/admin/organizations/${organizationId}`);
-    await page.getByLabel("Nom", { exact: true }).fill(applicant.fullName);
-    await page.getByLabel("Adresse e-mail", { exact: true }).fill(JOURNEY_FIXTURES.owner.email);
-    const createOwner = page.getByRole("button", { name: "Créer un compte propriétaire" });
+    await page.getByLabel("Name", { exact: true }).fill(applicant.fullName);
+    await page.getByLabel("Email address", { exact: true }).fill(JOURNEY_FIXTURES.owner.email);
+    const createOwner = page.getByRole("button", { name: "Create Owner account" });
     await createOwner.click();
-    await expect(page.getByRole("alert").filter({ hasText: "Cette adresse e-mail" })).toContainText("Cette adresse e-mail est déjà utilisée.");
+    await expect(page.getByRole("alert").filter({ hasText: "This email address" })).toContainText("This email address is already in use.");
     expect(acceptance.harness.queryRows(`SELECT id FROM app.staff_memberships WHERE organization_id = '${organizationId}'`)).toEqual([]);
 
-    await page.getByLabel("Nom", { exact: true }).fill(applicant.fullName);
-    await page.getByLabel("Adresse e-mail", { exact: true }).fill(applicant.email);
+    await page.getByLabel("Name", { exact: true }).fill(applicant.fullName);
+    await page.getByLabel("Email address", { exact: true }).fill(applicant.email);
     await createOwner.click();
-    await expect(page.getByText("Compte propriétaire créé. Les identifiants temporaires ont été envoyés.")).toBeVisible();
+    await expect(page.getByText("Owner account created. The temporary credentials were sent.")).toBeVisible();
 
     const adminToken = acceptance.auth.tokenFor(JOURNEY_FIXTURES.platformAdmin);
     const replay = () => request.post(path, {
@@ -622,14 +641,14 @@ test.describe("admin onboarding from public demo request to owner workspace", ()
       const temporary = acceptance.mail.credentialFor(applicant.email);
       const replacement = `Owner-manual-${randomUUID()}!`;
       await signIn(ownerPage, applicant.email, temporary);
-      await expect(ownerPage.getByRole("heading", { name: "Credential onboarding" })).toBeVisible();
-      await ownerPage.getByLabel("Current temporary password").fill(temporary);
-      await ownerPage.getByLabel("New password", { exact: true }).fill(replacement);
-      await ownerPage.getByLabel("Confirm new password").fill(replacement);
-      await ownerPage.getByRole("button", { name: "Change password" }).click();
-      await expect(ownerPage.getByRole("heading", { name: "Create your first site" })).toBeVisible({ timeout: 30_000 });
-      await ownerPage.getByLabel("Site name").fill("Atlas First Site");
-      await ownerPage.getByRole("button", { name: "Create first site" }).click();
+      await expect(ownerPage.getByRole("heading", { name: "Choisissez votre mot de passe" })).toBeVisible();
+      await ownerPage.getByLabel("Mot de passe temporaire actuel").fill(temporary);
+      await ownerPage.getByLabel("Nouveau mot de passe", { exact: true }).fill(replacement);
+      await ownerPage.getByLabel("Confirmer le nouveau mot de passe").fill(replacement);
+      await ownerPage.getByRole("button", { name: "Modifier le mot de passe" }).click();
+      await expect(ownerPage.getByRole("heading", { name: "Créez votre premier site" })).toBeVisible({ timeout: 30_000 });
+      await ownerPage.getByLabel("Nom du site").fill("Atlas First Site");
+      await ownerPage.getByRole("button", { name: "Créer le premier site" }).click();
       await expect(ownerPage.locator("#dashboard-heading")).toContainText(gymName);
       expect(await siteCountFor(acceptance, organizationId)).toBe(1);
     } finally {
@@ -643,11 +662,11 @@ test.describe("admin onboarding from public demo request to owner workspace", ()
       await signInAsPlatformAdmin(page);
       await page.goto(`/dashboard/members?organization=${organizationId}`);
       await expect(
-        page.getByRole("heading", { name: "Members are unavailable" }),
+        page.getByRole("heading", { name: "Membres indisponibles" }),
         "customer data stays closed without membership",
       ).toBeVisible();
       await expect(
-        page.getByText("You do not have access to this organization or site."),
+        page.getByText("Vous n’avez pas accès à cette salle ou à ce site."),
       ).toBeVisible();
     });
   });
@@ -669,7 +688,7 @@ test.describe("admin onboarding from public demo request to owner workspace", ()
     const organizationId = await test.step("refuse, then create the organization", async () => {
       await page.goto("/admin/organizations/new");
       const name = page.getByRole("textbox", { name: "Organization name", exact: true });
-      const zone = page.getByRole("textbox", { name: "Timezone", exact: true });
+      const zone = page.getByRole("combobox", { name: "Time zone", exact: true });
       const submit = page.getByRole("button", { name: "Create organization", exact: true });
       await name.fill(gymName);
       await page.getByRole("textbox", { name: "Slug", exact: true }).fill(slug);
@@ -679,11 +698,11 @@ test.describe("admin onboarding from public demo request to owner workspace", ()
         submit,
         kept: name,
         keptValue: gymName,
-        description: new RegExp(escapeRegExp(TIMEZONE_ERROR)),
+        selected: "Africa/Casablanca",
       });
       expect(acceptance.harness.queryRows(`SELECT id FROM app.organizations WHERE slug = '${slug}'`), "a refused zone creates nothing").toEqual([]);
 
-      await zone.fill("Europe/Paris");
+      await chooseTimeZone(page, zone, "paris", /Europe\/Paris/);
       await submit.click();
       await expect(page).toHaveURL(/\/admin\/organizations\/[0-9a-f-]{36}$/);
       await expect(page.getByRole("heading", { level: 1, name: gymName, exact: true })).toBeVisible();
@@ -707,37 +726,37 @@ test.describe("admin onboarding from public demo request to owner workspace", ()
 
     await test.step("refuse, then save the organization details", async () => {
       const name = details.getByRole("textbox", { name: "Organization name", exact: true });
-      const zone = details.getByRole("textbox", { name: "Timezone", exact: true });
+      const zone = details.getByRole("combobox", { name: "Time zone", exact: true });
       const submit = details.getByRole("button", { name: "Save organization details", exact: true });
       await name.fill(renamed);
-      await expectRefusedTimezone(page, { scope: details, zone, submit, kept: name, keptValue: renamed, description: TIMEZONE_ERROR });
+      await expectRefusedTimezone(page, { scope: details, zone, submit, kept: name, keptValue: renamed, selected: "Europe/Paris" });
       await page.reload();
       await expect(name).toHaveValue(gymName);
       await expect(zone).toHaveValue("Europe/Paris");
       expect(storedOrganization(organizationId)).toEqual([{ name: gymName, timezone: "Europe/Paris" }]);
 
       await name.fill(renamed);
-      await zone.fill("UTC");
+      await chooseTimeZone(page, zone, "london", /Europe\/London/);
       await submit.click();
       await expect(page.getByRole("heading", { level: 1, name: renamed, exact: true })).toBeVisible();
-      expect(storedOrganization(organizationId)).toEqual([{ name: renamed, timezone: "UTC" }]);
+      expect(storedOrganization(organizationId)).toEqual([{ name: renamed, timezone: "Europe/London" }]);
       await page.reload();
     });
 
     await test.step("refuse, then save the site", async () => {
       await expect(siteRows).toHaveCount(1);
       const name = siteRows.getByRole("textbox", { name: "Site name", exact: true });
-      const zone = siteRows.getByRole("textbox", { name: "Timezone", exact: true });
+      const zone = siteRows.getByRole("combobox", { name: "Time zone", exact: true });
       const submit = siteRows.getByRole("button", { name: "Save", exact: true });
       await name.fill("Front desk");
-      await expectRefusedTimezone(page, { scope: siteRows, zone, submit, kept: name, keptValue: "Front desk", description: TIMEZONE_ERROR });
+      await expectRefusedTimezone(page, { scope: siteRows, zone, submit, kept: name, keptValue: "Front desk", selected: "Europe/Paris" });
       await page.reload();
       await expect(name).toHaveValue("Main site");
       await expect(zone).toHaveValue("Europe/Paris");
       expect(storedSites(organizationId)).toEqual([{ name: "Main site", timezone: "Europe/Paris" }]);
 
       await name.fill("Front desk");
-      await zone.fill("Africa/Casablanca");
+      await chooseTimeZone(page, zone, "maroc", /Africa\/Casablanca/);
       await submit.click();
       await expect.poll(() => storedSites(organizationId)).toEqual([{ name: "Front desk", timezone: "Africa/Casablanca" }]);
       await page.reload();
@@ -746,23 +765,23 @@ test.describe("admin onboarding from public demo request to owner workspace", ()
     });
 
     await test.step("refuse, then add exactly one site and empty the form", async () => {
-      const form = sites.locator("form").filter({ hasText: "blank uses" });
+      const form = sites.locator("form").filter({ has: page.getByRole("button", { name: "Add site", exact: true }) });
       const name = form.getByRole("textbox", { name: "Site name", exact: true });
-      const zone = form.getByRole("textbox", { name: /^Timezone/ });
+      const zone = form.getByRole("combobox", { name: "Time zone", exact: true });
       const submit = form.getByRole("button", { name: "Add site", exact: true });
       await name.fill("Second site");
-      await expectRefusedTimezone(page, { scope: form, zone, submit, kept: name, keptValue: "Second site", description: TIMEZONE_ERROR });
+      await expectRefusedTimezone(page, { scope: form, zone, submit, kept: name, keptValue: "Second site", selected: "Europe/London" });
       expect(storedSites(organizationId), "a refused zone adds no site").toHaveLength(1);
 
-      await zone.fill("");
+      await expect(zone, "Add site starts on the organization zone").toHaveValue("Europe/London");
       await submit.click();
       await expect(siteRows).toHaveCount(2);
       await expect(name, "a successful add empties the form").toHaveValue("");
-      await expect(zone).toHaveValue("");
+      await expect(zone, "a successful add returns to the organization zone").toHaveValue("Europe/London");
       await expect(form.getByText(TIMEZONE_ERROR, { exact: true })).toHaveCount(0);
       expect(storedSites(organizationId)).toEqual([
         { name: "Front desk", timezone: "Africa/Casablanca" },
-        { name: "Second site", timezone: "UTC" },
+        { name: "Second site", timezone: "Europe/London" },
       ]);
     });
 

@@ -6,22 +6,26 @@ import Link from "next/link";
 
 import { EmptyState } from "@/components/empty-state";
 import { PageHeader } from "@/components/page-header";
+import { StatusPill } from "@/components/status";
 import { Card } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { createCustomerApiRequester } from "@/lib/api/customer-api";
-import type { MeContextOrganization } from "@/lib/api/me-context";
 import { createMemberAction } from "./actions";
 import { AddMemberDialog } from "./_components/add-member-dialog";
 import { MemberForm } from "./_components/member-form";
 import { MemberFailure } from "./_components/member-state";
+import { WorkspaceRefusal, resolveRefusedWorkspace } from "../_components/workspace-refusal";
+import { canReadMembers, pageRefusalMessage } from "../_lib/page-access";
+import { hasAppliedFilter } from "../_lib/applied-filters";
 import { MembersWorkspace } from "./_components/members-workspace";
 import { canRegisterAndCollect } from "../deadlines/contracts";
 import { checkoutCapabilities } from "../deadlines/checkout-capabilities";
 import { CheckoutWorkspace } from "../deadlines/checkout-workspace";
 import { CodeButton } from "../deadlines/checkout-triggers";
-import { canCreateMember, canFilterBySite, customGrantedPermissions, memberDetailHref, memberListHref, memberPageResponseValidator, validUuid, type MemberListFilters, type MemberPage } from "./contracts";
+import { canCreateMember, canFilterBySite, memberDetailHref, memberListHref, memberPageResponseValidator, memberSiteName, validUuid, type MemberListFilters, type MemberPage } from "./contracts";
 import { REGISTER_COLLECT_LABEL } from "./register-contract";
+import type { MeContextOrganization } from "@/lib/api/me-context";
 import { selectedOrganization } from "@/app/dashboard/_lib/selected-organization";
 
 export const dynamic = "force-dynamic";
@@ -33,12 +37,6 @@ interface SearchParams extends MemberListFilters {
   organization?: string | string[];
 }
 
-function canReadMembers(organization: MeContextOrganization): boolean {
-  return organization.role === "custom"
-    ? customGrantedPermissions(organization).includes("members.read")
-    : true;
-}
-
 export default async function MembersPage({ searchParams }: { searchParams: Promise<SearchParams> }) {
   const params = await searchParams;
   const request = createCustomerApiRequester();
@@ -46,6 +44,7 @@ export default async function MembersPage({ searchParams }: { searchParams: Prom
   if ("failure" in selection) return <MemberFailure failure={selection.failure} />;
   if (typeof selection.organizationId !== "string" || !validUuid(selection.organizationId)) return <MemberFailure failure="validation" />;
 
+  const clearHref = hasAppliedFilter(params) ? memberListHref(selection.organizationId) : undefined;
   const q = typeof params.q === "string" ? params.q.trim() : "";
   const siteId = typeof params.siteId === "string" ? params.siteId : "";
   const status = typeof params.status === "string" ? params.status : "";
@@ -56,7 +55,7 @@ export default async function MembersPage({ searchParams }: { searchParams: Prom
       q.length > 100 || (siteId && !validUuid(siteId)) || (status && status !== "active" && status !== "inactive") ||
       (params.afterId !== undefined && (typeof params.afterId !== "string" || !validUuid(params.afterId))) ||
       !Number.isSafeInteger(offset) || offset < 0 || offset > MAX_OFFSET) {
-    return <MemberFailure failure="validation" />;
+    return <MemberFailure clearHref={clearHref} failure="validation" />;
   }
 
   const query = new URLSearchParams({ limit: String(LIMIT), offset: String(offset) });
@@ -71,7 +70,15 @@ export default async function MembersPage({ searchParams }: { searchParams: Prom
     validateResponse: memberPageResponseValidator(selectedId, LIMIT, offset),
     authorizeOrganization: canReadMembers,
   });
-  if (!result.ok) return <MemberFailure failure={result.failure} />;
+  if (!result.ok) {
+    if (result.failure === "forbidden") {
+      const refused = await resolveRefusedWorkspace(selectedId, request, result);
+      if (refused) {
+        return <WorkspaceRefusal clearHref={clearHref} organization={refused.organization} workspace={refused.workspace} page="members" title="Membres indisponibles" message={pageRefusalMessage("members", refused.organization)} />;
+      }
+    }
+    return <MemberFailure clearHref={clearHref} failure={result.failure} />;
+  }
   const organization = result.organization;
   const organizationId = organization.id;
 
@@ -86,7 +93,7 @@ export default async function MembersPage({ searchParams }: { searchParams: Prom
   const filters = { q: q || undefined, siteId: siteId || undefined, status: status || undefined };
   return (
     <MembersWorkspace organization={organization} workspace={result.workspace}>
-      <CheckoutWorkspace capabilities={checkoutCapabilities(organization, "en")}>
+      <CheckoutWorkspace capabilities={checkoutCapabilities(organization)}>
       <PageHeader
         actions={
           <>
@@ -109,22 +116,22 @@ export default async function MembersPage({ searchParams }: { searchParams: Prom
         }
         description={
           readOnly
-            ? "This organization is read-only. You can still view members allowed by your current access."
-            : "Find and manage gym members in the selected organization."
+            ? "Cette salle est en lecture seule. Vous pouvez toujours voir les membres que votre accès actuel autorise."
+            : "Recherchez et gérez les membres de la salle sélectionnée."
         }
         headingId="members-heading"
-        title="Members"
+        title="Membres"
       />
 
       {!readOnly && sites.length === 0 ? (
         <p className="rounded-xl border border-border bg-card px-4 py-3 text-sm leading-relaxed text-muted-foreground">
-          No site access is available in the current context for member creation. Existing members can still be viewed when authorized.
+          Aucun site n’est accessible pour créer un membre. Vous pouvez toujours voir les membres existants que votre accès autorise.
         </p>
       ) : null}
 
       <Card className="gap-4 rounded-2xl p-5">
         <h2 className="sr-only" id="member-filters-heading">
-          Filter members
+          Filtrer les membres
         </h2>
         <LiveFilterForm
           key={organizationId}
@@ -133,21 +140,21 @@ export default async function MembersPage({ searchParams }: { searchParams: Prom
         >
           <input name="organization" type="hidden" value={organizationId} />
           <div className="flex flex-col gap-1.5 sm:col-span-2">
-            <Label htmlFor="member-search">Search members</Label>
+            <Label htmlFor="member-search">Rechercher des membres</Label>
             <Input
               className="h-11 rounded-lg border-border bg-background px-3 dark:bg-background"
               defaultValue={q}
               id="member-search"
               maxLength={100}
               name="q"
-              placeholder="Name, phone or member number"
+              placeholder="Nom, téléphone ou matricule"
             />
           </div>
           {canFilterBySite(organization) ? (
             <div className="flex flex-col gap-1.5">
               <Label htmlFor="member-site">Site</Label>
               <NativeSelect defaultValue={siteId} id="member-site" name="siteId">
-                <option value="">All authorized sites</option>
+                <option value="">Tous les sites autorisés</option>
                 {sites.map((site) => (
                   <option key={site.id} value={site.id}>
                     {site.name}
@@ -158,36 +165,35 @@ export default async function MembersPage({ searchParams }: { searchParams: Prom
           ) : (
             <p className="flex flex-col gap-1.5 text-sm">
               <span className="font-medium">Site</span>
-              <span className="leading-relaxed text-muted-foreground">No site choices are available in this context. Authorized records remain visible.</span>
+              <span className="leading-relaxed text-muted-foreground">Aucun choix de site n’est disponible. Les fiches autorisées restent visibles.</span>
             </p>
           )}
           <div className="flex flex-col gap-1.5">
-            <Label htmlFor="member-status">Status</Label>
+            <Label htmlFor="member-status">Statut</Label>
             <NativeSelect defaultValue={status} id="member-status" name="status">
-              <option value="">All statuses</option>
-              <option value="active">Active</option>
-              <option value="inactive">Inactive</option>
+              <option value="">Tous les statuts</option>
+              <option value="active">Actif</option>
+              <option value="inactive">Inactif</option>
             </NativeSelect>
           </div>
-          <div className="flex flex-wrap items-center gap-x-5 gap-y-2 sm:col-span-2 lg:col-span-4">
-            <Link data-clear-filters
-              className={workspaceLinkClass}
-              href={memberListHref(organizationId)}
-              prefetch={false}
-            >
-              Clear filters
-            </Link>
-          </div>
+          {clearHref ? (
+            <div className="flex flex-wrap items-center gap-x-5 gap-y-2 sm:col-span-2 lg:col-span-4">
+              <Link data-clear-filters className={workspaceLinkClass} href={clearHref} prefetch={false}>
+                Réinitialiser
+              </Link>
+            </div>
+          ) : null}
         </LiveFilterForm>
       </Card>
 
-      <MemberRows page={result.data} organizationId={organizationId} canCreate={canCreate} filters={filters} offset={offset} />
+      <MemberRows page={result.data} organization={organization} canCreate={canCreate} filters={filters} offset={offset} />
       </CheckoutWorkspace>
     </MembersWorkspace>
   );
 }
 
-function MemberRows({ page, organizationId, canCreate, filters, offset }: { page: MemberPage; organizationId: string; canCreate: boolean; filters: MemberListFilters; offset: number }) {
+function MemberRows({ page, organization, canCreate, filters, offset }: { page: MemberPage; organization: MeContextOrganization; canCreate: boolean; filters: MemberListFilters; offset: number }) {
+  const organizationId = organization.id;
   const last = page.items.at(-1);
   const next = last && page.hasMore && offset <= MAX_OFFSET - LIMIT
     ? `${memberListHref(organizationId, { ...filters, offset: String(offset + LIMIT) })}&afterId=${encodeURIComponent(last.id)}`
@@ -200,44 +206,58 @@ function MemberRows({ page, organizationId, canCreate, filters, offset }: { page
       <EmptyState
         description={
           filters.q || filters.siteId || filters.status
-            ? "Change or clear the filters to see other members."
+            ? "Modifiez ou réinitialisez les filtres pour voir d’autres membres."
             : canCreate
-              ? "Create a member to get started."
-              : "Authorized records will appear here when available."
+              ? "Créez un membre pour commencer."
+              : "Les fiches autorisées apparaîtront ici."
         }
-        title={filters.q || filters.siteId || filters.status ? "No matching members" : "No members yet"}
+        title={filters.q || filters.siteId || filters.status ? "Aucun membre ne correspond" : "Aucun membre pour le moment"}
       />
     ) : (
       <Card className="gap-0 overflow-hidden rounded-2xl p-0">
         <ul className="divide-y divide-border">
           {page.items.map((member) => (
             <li
-              className="flex flex-wrap items-center justify-between gap-3 px-5 py-4"
+              className="flex flex-wrap items-center justify-between gap-x-4 gap-y-3 px-5 py-4"
               key={member.id}
             >
               <div className="min-w-0">
-                <p className="font-medium break-words">
-                  {member.firstName} {member.lastName}
+                <p className="break-words">
+                  <span className="font-medium">
+                    {member.firstName} {member.lastName}
+                  </span>
+                  {member.memberNumber ? (
+                    <>
+                      {" "}
+                      <span className="text-sm whitespace-nowrap text-muted-foreground tabular-nums">{member.memberNumber}</span>
+                    </>
+                  ) : null}
                 </p>
                 <p className="mt-1 text-sm break-words text-muted-foreground">
-                  {member.email ?? member.phone ?? "No contact details"} · {member.status}
+                  {member.phone ?? "Sans téléphone"} · {memberSiteName(organization, member.siteId)}
                 </p>
               </div>
-              <Link
-                className={workspaceLinkClass}
-                href={memberDetailHref(member.id, organizationId, profileFilters)}
-                prefetch={false}
-              >
-                View member
-              </Link>
+              <div className="flex items-center gap-4">
+                <StatusPill
+                  label={member.status === "active" ? "Actif" : "Inactif"}
+                  tone={member.status === "active" ? "positive" : "neutral"}
+                />
+                <Link
+                  className={workspaceLinkClass}
+                  href={memberDetailHref(member.id, organizationId, profileFilters)}
+                  prefetch={false}
+                >
+                  Voir le membre
+                </Link>
+              </div>
             </li>
           ))}
         </ul>
       </Card>
     )}
 
-    <Pagination label="Member pages" previous={previous} next={next}>
-      Showing {offset + (page.items.length ? 1 : 0)}–{offset + page.items.length}
+    <Pagination label="Pages des membres" previous={previous} next={next}>
+      Résultats {offset + (page.items.length ? 1 : 0)}–{offset + page.items.length}
     </Pagination>
   </>;
 }

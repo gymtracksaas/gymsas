@@ -7,7 +7,7 @@ const API_LIBRARY_PATH = new URL("../../../lib/api/", import.meta.url).href;
 
 const stubs = {
   "test-stub:next-cache": "export function revalidatePath(path) { globalThis.__planActionsProbe.revalidated.push(path); }",
-  "test-stub:next-navigation": "export function redirect(url) { throw new Error('NEXT_REDIRECT:' + url); }",
+  "test-stub:next-navigation": "export const RedirectType = { push: 'push', replace: 'replace' }; export function redirect(url, type = 'push') { throw new Error('NEXT_REDIRECT:' + type + ':' + url); }",
   "test-stub:api-auth": "export async function getRequestAuth() { return globalThis.__planActionsProbe.auth; }",
 };
 
@@ -44,15 +44,18 @@ const plan = {
 };
 
 const calls = [];
+const bodies = [];
 let respond;
 const realFetch = globalThis.fetch;
 globalThis.fetch = async (url, init = {}) => {
   calls.push(`${init.method ?? "GET"} ${new URL(url).pathname}`);
+  bodies.push(typeof init.body === "string" ? JSON.parse(init.body) : null);
   return respond();
 };
 after(() => { globalThis.fetch = realFetch; });
 beforeEach(() => {
   calls.length = 0;
+  bodies.length = 0;
   probe.revalidated = [];
 });
 
@@ -64,25 +67,28 @@ function planForm() {
   return form;
 }
 
-for (const [name, action, write] of [
-  ["create", createPlanAction, "POST /membership-plans"],
-  ["update", updatePlanAction, `PATCH /membership-plans/${PLAN_ID}`],
+for (const [name, action, write, expectedRedirect] of [
+  ["create", createPlanAction, "POST /membership-plans", `NEXT_REDIRECT:replace:/dashboard/plans?organization=${ORGANIZATION_ID}&created=${PLAN_ID}`],
+  ["update", updatePlanAction, `PATCH /membership-plans/${PLAN_ID}`, `NEXT_REDIRECT:push:/dashboard/plans/${PLAN_ID}?organization=${ORGANIZATION_ID}`],
 ]) {
-  test(`plan ${name} is one scoped write and redirects to the saved plan`, async () => {
+  test(`plan ${name} is one scoped write and redirects to the expected destination`, async () => {
     respond = () => Response.json(plan);
-    await assert.rejects(action({ message: null }, planForm()), {
-      message: `NEXT_REDIRECT:/dashboard/plans/${PLAN_ID}?organization=${ORGANIZATION_ID}`,
+    const tampered = planForm();
+    tampered.set("currency", "EUR");
+    await assert.rejects(action({ message: null }, tampered), {
+      message: expectedRedirect,
     });
     assert.deepEqual(calls, [write]);
+    assert.equal(bodies[0]?.currency, "MAD");
     assert.equal(probe.revalidated[0], "/dashboard/plans");
   });
 
   test(`plan ${name} keeps every API refusal definite`, async () => {
     for (const [status, code, message] of [
-      [403, "FORBIDDEN", "Only an Owner can manage plans in this organization."],
-      [409, "ORGANIZATION_NOT_ACTIVE", "This organization is read-only while it is inactive."],
-      [404, "NOT_FOUND", "This plan is unavailable in the selected organization."],
-      [401, "UNAUTHENTICATED", "Your session has ended. Sign in again."],
+      [403, "FORBIDDEN", "Seul un propriétaire peut gérer les formules de cette salle."],
+      [409, "ORGANIZATION_NOT_ACTIVE", "Cette salle est en lecture seule tant qu’elle n’est pas active."],
+      [404, "NOT_FOUND", "Cette formule n’est pas disponible dans la salle sélectionnée."],
+      [401, "UNAUTHENTICATED", "Votre session est terminée. Reconnectez-vous."],
     ]) {
       calls.length = 0;
       respond = () => Response.json({ statusCode: status, code, message: "refused" }, { status });
@@ -102,7 +108,7 @@ for (const [name, action, write] of [
       calls.length = 0;
       respond = answer;
       const state = await action({ message: null }, planForm());
-      assert.match(state.message, /could not confirm/);
+      assert.match(state.message, /pas pu confirmer/);
       assert.deepEqual(calls, [write], "the save is dispatched once");
     }
     assert.deepEqual(probe.revalidated, []);

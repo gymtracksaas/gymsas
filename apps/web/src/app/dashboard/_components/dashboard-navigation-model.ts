@@ -1,4 +1,5 @@
 import type { StaffRole, WorkspaceAnnouncement, WorkspaceAnnouncementSummary } from "@/lib/api/me-context";
+import type { WorkspacePageKey } from "../_lib/page-access";
 
 export type DashboardNavKey =
   | "dashboard"
@@ -10,8 +11,7 @@ export type DashboardNavKey =
   | "sites"
   | "staff"
   | "announcements"
-  | "roles"
-  | "switch-organization";
+  | "roles";
 
 export interface DashboardNavItem {
   readonly key: DashboardNavKey;
@@ -27,7 +27,6 @@ export interface DashboardNavGroup {
 
 export interface DashboardNavigation {
   readonly groups: readonly DashboardNavGroup[];
-  readonly utilities: readonly DashboardNavItem[];
 }
 
 export interface WorkspaceProjection {
@@ -42,25 +41,35 @@ export interface WorkspaceProjection {
   readonly showSwitchOrganization: boolean;
   readonly announcementSummary?: WorkspaceAnnouncementSummary | null;
   readonly accessFingerprint?: string;
+  readonly allowedPages?: readonly WorkspacePageKey[];
 }
 
 const ANNOUNCEMENT_EXPIRY_TOLERANCE_MS = 1_000;
 
 export interface ReceivedAnnouncementSummary extends WorkspaceAnnouncementSummary {
   readonly receivedAt: number;
+  readonly firstReceivedAt: number;
   readonly expiresAt: number | null;
 }
+
+const firstReceived = new WeakMap<WorkspaceAnnouncementSummary, number>();
 
 export function receivedAnnouncementSummary(
   summary: WorkspaceAnnouncementSummary | null | undefined,
   now: number,
 ): ReceivedAnnouncementSummary | null | undefined {
   if (!summary) return summary;
-  return { ...summary, receivedAt: now, expiresAt: summary.refreshAfterMs ? now + summary.refreshAfterMs : null };
+  const firstReceivedAt = firstReceived.get(summary) ?? now;
+  firstReceived.set(summary, firstReceivedAt);
+  return { ...summary, receivedAt: now, firstReceivedAt, expiresAt: summary.refreshAfterMs ? now + summary.refreshAfterMs : null };
 }
 
 function isReceivedAnnouncementSummary(summary: WorkspaceAnnouncementSummary): summary is ReceivedAnnouncementSummary {
   return typeof (summary as Partial<ReceivedAnnouncementSummary>).receivedAt === "number";
+}
+
+export function receivedBefore(summary: WorkspaceAnnouncementSummary | null | undefined, reading: number | undefined) {
+  return reading !== undefined && !!summary && isReceivedAnnouncementSummary(summary) && summary.firstReceivedAt <= reading;
 }
 
 export function announcementSchedule(summary: WorkspaceAnnouncementSummary, now: number) {
@@ -71,7 +80,7 @@ export function announcementSchedule(summary: WorkspaceAnnouncementSummary, now:
 function sameImportantAnnouncement(previous: WorkspaceAnnouncement | null | undefined, next: WorkspaceAnnouncement | null | undefined) {
   if (!previous || !next) return previous === next;
   return previous.id === next.id && previous.title === next.title && previous.body === next.body
-    && previous.publishedAt === next.publishedAt;
+    && previous.publishedAt === next.publishedAt && previous.read === next.read;
 }
 
 function sameExpiry(previous: number | null, next: number | null) {
@@ -85,10 +94,20 @@ function sameAnnouncementSummary(
 ): boolean {
   if (!previous || !next) return previous === next;
   return previous.total === next.total
+    && previous.unread === next.unread
     && sameImportantAnnouncement(previous.important, next.important)
     && (isReceivedAnnouncementSummary(previous) && isReceivedAnnouncementSummary(next)
       ? sameExpiry(previous.expiresAt, next.expiresAt)
       : previous.refreshAfterMs === next.refreshAfterMs);
+}
+
+function sameAllowedPages(
+  previous: readonly WorkspacePageKey[] | undefined,
+  next: readonly WorkspacePageKey[] | undefined,
+): boolean {
+  if (!previous || !next) return previous === next;
+  if (previous.length !== next.length) return false;
+  return previous.every((page, index) => page === next[index]);
 }
 
 export function sameWorkspaceProjection(
@@ -106,6 +125,7 @@ export function sameWorkspaceProjection(
     && previous.organizationCount === next.organizationCount
     && previous.showSwitchOrganization === next.showSwitchOrganization
     && previous.accessFingerprint === next.accessFingerprint
+    && sameAllowedPages(previous.allowedPages, next.allowedPages)
     && sameAnnouncementSummary(previous.announcementSummary, next.announcementSummary);
 }
 
@@ -125,54 +145,50 @@ function dashboardHref(organizationId: string): string {
 export function dashboardNavigation({
   organizationId,
   role,
-  organizationCount,
+  allowedPages,
 }: {
   organizationId: string;
   role: StaffRole;
-  organizationCount: number;
+  allowedPages: readonly WorkspacePageKey[];
 }): DashboardNavigation {
   const href = (path: string) =>
     `${path}?organization=${encodeURIComponent(organizationId)}`;
 
   const workspace: DashboardNavItem[] = [
-    { key: "dashboard", label: "Dashboard", href: dashboardHref(organizationId) },
+    { key: "dashboard", label: "Tableau de bord", href: dashboardHref(organizationId) },
   ];
 
-  const manage: DashboardNavItem[] = [
-    { key: "members", label: "Members", href: href("/dashboard/members") },
-    { key: "memberships", label: "Memberships", href: href("/dashboard/memberships") },
-    { key: "plans", label: "Plans", href: href("/dashboard/plans") },
+  const allowed = new Set<DashboardNavKey>(allowedPages ?? ["dashboard"]);
+
+  const manageAll: DashboardNavItem[] = [
+    { key: "members", label: "Membres", href: href("/dashboard/members") },
+    { key: "memberships", label: "Abonnements", href: href("/dashboard/memberships") },
+    { key: "plans", label: "Formules", href: href("/dashboard/plans") },
     { key: "deadlines", label: "Échéances", href: href("/dashboard/deadlines") },
   ];
+  const manage = manageAll.filter((item) => allowed.has(item.key));
 
-  const organization: DashboardNavItem[] =
+  const organizationAll: DashboardNavItem[] =
     role === "owner"
       ? [
           { key: "payments", label: "Caisse", href: href("/dashboard/payments") },
           { key: "sites", label: "Sites", href: href("/dashboard/sites") },
-          { key: "staff", label: "Staff", href: href("/dashboard/staff") },
+          { key: "staff", label: "Équipe", href: href("/dashboard/staff") },
           { key: "announcements", label: "Annonces", href: href("/dashboard/announcements") },
-          { key: "roles", label: "Roles", href: href("/dashboard/roles") },
+          { key: "roles", label: "Rôles", href: href("/dashboard/roles") },
         ]
       : [];
-
-  const utilities: DashboardNavItem[] = [];
-  if (organizationCount > 1) {
-    utilities.push({
-      key: "switch-organization",
-      label: `Switch organization (${organizationCount})`,
-      href: "/select-organization",
-    });
-  }
+  const organization = organizationAll.filter((item) => allowed.has(item.key));
 
   return {
     groups: [
-      { id: "workspace", label: "Workspace", items: workspace },
-      { id: "manage", label: "Manage", items: manage },
+      { id: "workspace", label: "Espace de travail", items: workspace },
+      ...(manage.length
+        ? [{ id: "manage" as const, label: "Gestion", items: manage }]
+        : []),
       ...(organization.length
-        ? [{ id: "organization" as const, label: "Organization", items: organization }]
+        ? [{ id: "organization" as const, label: "Organisation", items: organization }]
         : []),
     ],
-    utilities,
   };
 }
