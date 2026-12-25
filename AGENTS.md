@@ -103,7 +103,7 @@ Run from the repository root with the Node and pnpm versions declared in `packag
 | Full app or repo pipelines (CI or justified diagnosis) | `pnpm check:api` / `pnpm check:web` / `pnpm check` |
 | Delivery and script tests | `pnpm test:delivery` |
 | Read the Sonar result of a pull request (no credential needed) | `pnpm sonar:pr <number>` |
-| Attempt CodeRabbit before pushing substantial changes when free quota is available ([limits](docs/agents/testing.md#coderabbit-review)) | `pnpm --silent review:coderabbit` |
+| Optional free CodeRabbit review of committed changes ([limits](docs/agents/testing.md#optional-coderabbit-review)) | `pnpm --silent review:coderabbit` |
 | Inspect GitHub Actions | `pnpm ci:status` and `pnpm ci:evidence <run-id>` |
 | Inspect protected `main` GitHub Actions validation | `pnpm ci:status` / `pnpm ci:logs` / `pnpm ci:evidence` |
 
