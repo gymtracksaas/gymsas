@@ -112,6 +112,6 @@ export function ProfilePhoto({ kind, id, organizationId, label, photoVersion, ed
       {failure ? <p className="text-sm text-destructive" role="alert">{failure}</p> : null}
       <p className="text-sm" role="status">{message}</p>
     </div> : null}
-    {file ? <PhotoCropDialog file={file} onClose={() => setFile(null)} onCloseAutoFocus={() => chooser.current?.focus()} onSave={save} /> : null}
+    {file && !pending ? <PhotoCropDialog file={file} onClose={() => setFile(null)} onCloseAutoFocus={() => chooser.current?.focus()} onSave={save} /> : null}
   </div>;
 }

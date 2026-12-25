@@ -141,6 +141,24 @@ test('an operator crops, saves, reuses and removes a large member photo', async 
   await removal.click();
   await expect(page.getByRole('alert').filter({ hasText: 'Impossible de supprimer la photo.' })).toBeVisible();
   await expect(removal).toBeFocused();
+
+  let settleRemoval = () => {};
+  const removalHeld = new Promise<void>((resolve) => { settleRemoval = resolve; });
+  await page.route('**/api/profile-photos/**', async (route) => {
+    await removalHeld;
+    await route.fulfill({ status: 503 });
+  }, { times: 1 });
+  await removal.press('Enter');
+  await expect(removal).toBeDisabled();
+  await choose(page, original);
+  await page.evaluate(() => new Promise((resolve) => setTimeout(resolve, 500)));
+  await expect(dialog).toBeHidden();
+  settleRemoval();
+  await expect(dialog.getByRole('img', { name: 'Aperçu de la photo recadrée' })).toBeVisible();
+  await expect.poll(() => dialog.evaluate((element) => element.contains(document.activeElement))).toBe(true);
+  await dialog.getByRole('button', { name: 'Annuler' }).click();
+  await expect(page.getByRole('button', { name: 'Changer la photo' })).toBeFocused();
+
   await removal.press('Enter');
   await expect(page.getByRole('img', { name: 'Aucune photo de profil' })).toBeVisible();
   await expect(page.getByRole('button', { name: 'Choisir une photo' })).toBeFocused();
