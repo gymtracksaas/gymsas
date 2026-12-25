@@ -12,15 +12,15 @@ test("PlanForm renders Currency as fixed MAD with explanation and skips it on Ta
     await using screen = await mountComponent("test-support/plan-creation.fixture.tsx");
     const { page, origin } = screen;
     await page.goto(`${origin}/?mode=${mode}`);
-    const currency = page.getByLabel("Currency", { exact: true });
+    const currency = page.getByLabel("Devise", { exact: true });
     await expect(currency).toBeVisible();
 
     await expect(currency).toBeDisabled();
     await expect(currency).toHaveValue("MAD");
     assert.equal(await currency.getAttribute("aria-describedby"), "currency-help");
-    await expect(page.locator("#currency-help")).toHaveText("All prices are in Moroccan dirhams (MAD).");
+    await expect(page.locator("#currency-help")).toHaveText("Tous les prix sont en dirhams marocains (MAD).");
 
-    const price = page.getByLabel("Price", { exact: true });
+    const price = page.getByLabel("Prix", { exact: true });
     await price.focus();
     await page.keyboard.press("Tab");
     assert.equal(
@@ -37,12 +37,12 @@ test("PlanForm renders Currency as fixed MAD with explanation and skips it on Ta
 test("PlanForm guards rapid double submission and keeps values on refused or unconfirmed results", async () => {
   await using slowScreen = await mountComponent("test-support/plan-creation.fixture.tsx");
   await slowScreen.page.goto(`${slowScreen.origin}/?mode=slow`);
-  await slowScreen.page.getByLabel("Plan name", { exact: true }).fill("Student");
-  await slowScreen.page.getByLabel("Price", { exact: true }).fill("200");
-  const submit = slowScreen.page.getByRole("button", { name: "Create plan", exact: true });
+  await slowScreen.page.getByLabel("Nom de la formule", { exact: true }).fill("Student");
+  await slowScreen.page.getByLabel("Prix", { exact: true }).fill("200");
+  const submit = slowScreen.page.getByRole("button", { name: "Ajouter la formule", exact: true });
   await submit.click();
-  await expect(slowScreen.page.getByRole("button", { name: "Saving…", exact: true })).toBeDisabled();
-  await slowScreen.page.getByLabel("Plan name", { exact: true }).press("Enter");
+  await expect(slowScreen.page.getByRole("button", { name: "Enregistrement…", exact: true })).toBeDisabled();
+  await slowScreen.page.getByLabel("Nom de la formule", { exact: true }).press("Enter");
   await slowScreen.page.evaluate(() => document.dispatchEvent(new Event("resolve-submit")));
   await expect(slowScreen.page.getByTestId("done-count")).toHaveText("1");
   await expect(slowScreen.page.getByTestId("submit-count")).toHaveText("1");
@@ -51,12 +51,12 @@ test("PlanForm guards rapid double submission and keeps values on refused or unc
 
   await using uncertainScreen = await mountComponent("test-support/plan-creation.fixture.tsx");
   await uncertainScreen.page.goto(`${uncertainScreen.origin}/?mode=uncertain`);
-  await uncertainScreen.page.getByLabel("Plan name", { exact: true }).fill("Student");
-  await uncertainScreen.page.getByLabel("Price", { exact: true }).fill("200");
-  await uncertainScreen.page.getByRole("button", { name: "Create plan", exact: true }).click();
-  await expect(uncertainScreen.page.getByRole("alert")).toContainText("Reload the plans before trying again");
+  await uncertainScreen.page.getByLabel("Nom de la formule", { exact: true }).fill("Student");
+  await uncertainScreen.page.getByLabel("Prix", { exact: true }).fill("200");
+  await uncertainScreen.page.getByRole("button", { name: "Ajouter la formule", exact: true }).click();
+  await expect(uncertainScreen.page.getByRole("alert")).toContainText("Rechargez les formules avant de réessayer");
   await expect(uncertainScreen.page.getByRole("status")).toHaveCount(0);
-  await expect(uncertainScreen.page.getByLabel("Plan name", { exact: true })).toHaveValue("Student");
+  await expect(uncertainScreen.page.getByLabel("Nom de la formule", { exact: true })).toHaveValue("Student");
   assert.deepEqual(uncertainScreen.consoleErrors, []);
   assert.deepEqual(uncertainScreen.pageErrors, []);
 });
@@ -74,7 +74,7 @@ test("PlanCreatedBanner announces status once, receives focus, and strips create
   await expect(status).toBeVisible();
 
   await expect(status).toHaveCount(1);
-  await expect(status).toHaveText(`Plan created: ${longName}`);
+  await expect(status).toHaveText(`Formule créée : ${longName}`);
   await expect(status).toBeFocused();
   const currentUrl = new URL(page.url());
   assert.equal(currentUrl.searchParams.get("organization"), orgId);

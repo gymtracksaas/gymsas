@@ -12,17 +12,18 @@ const TONE_CLASS: Record<StaffResultTone, string> = {
 };
 
 const TONE_LABEL: Record<StaffResultTone, string> = {
-  success: "Success:",
-  error: "Not saved:",
-  warning: "Result unknown:",
+  success: "Réussi :",
+  error: "Non enregistré :",
+  warning: "Résultat inconnu :",
 };
 
-export function StaffResultMessage({ tone, title, message, focusOnMount = false, className = "" }: {
+export function StaffResultMessage({ tone, title, message, focusOnMount = false, className = "", id }: {
   tone: StaffResultTone;
   title?: string;
   message: string;
   focusOnMount?: boolean;
   className?: string;
+  id?: string;
 }) {
   const ref = useRef<HTMLDivElement>(null);
   useEffect(() => {
@@ -32,6 +33,7 @@ export function StaffResultMessage({ tone, title, message, focusOnMount = false,
   return (
     <div
       className={`flex items-start gap-2.5 rounded-lg border px-4 py-3 text-sm leading-relaxed focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-background ${TONE_CLASS[tone]} ${className}`}
+      id={id}
       ref={ref}
       role={tone === "success" ? "status" : "alert"}
       tabIndex={-1}

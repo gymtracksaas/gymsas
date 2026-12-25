@@ -56,7 +56,3 @@ export function validateMembershipDetailRead(value: unknown): MembershipDetailRe
   const row = value as Record<string, unknown>;
   return { ...read, relations: validateMembershipDetailRelations(row.relations) };
 }
-
-export function membershipStatusLabel(status: EffectiveMembershipStatus): string {
-  return status === "scheduled" ? "Upcoming" : status[0].toUpperCase() + status.slice(1);
-}

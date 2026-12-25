@@ -7,8 +7,8 @@ import { crossNavigation, pageCopyFor } from "@/lib/ui/auth";
 import SignupForm from "../../signup/signup-form";
 
 export const metadata: Metadata = {
-  title: "Create account · Gymtrack",
-  description: "Create your Gymtrack account.",
+  title: "Créer un compte · Gymtrack",
+  description: "Créez votre compte Gymtrack.",
 };
 
 /**
@@ -32,7 +32,7 @@ export default async function SignupPage() {
   return (
     <AccountFrame eyebrow={copy.eyebrow} lead={copy.lead} note={copy.note} title={copy.title}>
       <SignupForm authenticated={Boolean(user)} />
-      <nav aria-label="Already have an account" className="mt-8 border-t border-border pt-6">
+      <nav aria-label="Vous avez déjà un compte" className="mt-8 border-t border-border pt-6">
         <p className="text-sm leading-relaxed text-muted-foreground">{navigation.prompt}</p>
         <ActionRow>
           {navigation.actions.map((action) => (

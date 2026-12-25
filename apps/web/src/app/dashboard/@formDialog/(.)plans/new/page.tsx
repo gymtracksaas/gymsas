@@ -4,7 +4,7 @@ import { NewPlanScreen } from "@/app/dashboard/plans/new/screen";
 
 export default function NewPlanPage(props: Omit<ComponentProps<typeof NewPlanScreen>, "inDialog">) {
   return (
-    <DashboardFormDialog title="Add plan">
+    <DashboardFormDialog title="Ajouter une formule">
       <NewPlanScreen {...props} inDialog />
     </DashboardFormDialog>
   );

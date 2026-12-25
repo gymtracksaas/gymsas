@@ -9,13 +9,13 @@ after(async () => {
 test("TimeZoneCombobox searches by city, capitals, Morocco/Maroc, keeps previous zone on unknown text, and submits exact IANA name", async () => {
   await using screen = await mountComponent("test-support/time-zone-combobox.fixture.tsx");
   const { page } = screen;
-  const input = page.getByTestId("standalone-form").getByRole("combobox", { name: "Time zone" });
+  const input = page.getByTestId("standalone-form").getByRole("combobox", { name: "Fuseau horaire" });
   assert.equal(await input.inputValue(), "Africa/Casablanca");
   await input.click();
   await input.fill("maroc");
   await page.getByRole("option", { name: /Africa\/Casablanca/ }).waitFor({ state: "visible" });
   await input.fill("NotARealZone");
-  await page.getByText(/No time zone matches/).first().waitFor({ state: "visible" });
+  await page.getByText(/Aucun fuseau horaire ne correspond à/).first().waitFor({ state: "visible" });
   await page.keyboard.press("Enter");
   await page.getByRole("button", { name: "Save standalone" }).click();
   assert.equal(await page.getByTestId("submitted-zone").textContent(), "Africa/Casablanca");
@@ -27,6 +27,10 @@ test("TimeZoneCombobox searches by city, capitals, Morocco/Maroc, keeps previous
   assert.equal(await page.getByTestId("submitted-zone").textContent(), "America/New_York");
   const legacyInput = page.getByRole("combobox", { name: "Legacy time zone" });
   assert.equal(await legacyInput.inputValue(), "UTC");
+  await legacyInput.click();
+  await legacyInput.fill("NotARealZone");
+  await page.getByText(/No time zone matches/).first().waitFor({ state: "visible" });
+  await page.keyboard.press("Enter");
   await page.getByRole("button", { name: "Save legacy" }).click();
   assert.equal(await page.getByTestId("submitted-zone").textContent(), "UTC");
   await page.getByRole("button", { name: "Trigger error" }).click();
@@ -45,7 +49,7 @@ test("TimeZoneCombobox inside Dialog supports keyboard selection and Escape clos
   await using screen = await mountComponent("test-support/time-zone-combobox.fixture.tsx");
   const { page } = screen;
   await page.getByRole("button", { name: "Open site dialog" }).click();
-  const dialog = page.getByRole("dialog", { name: "Edit site" });
+  const dialog = page.getByRole("dialog", { name: "Modifier le site" });
   await dialog.waitFor({ state: "visible" });
 
   const combo = dialog.getByRole("combobox", { name: "Dialog time zone" });
@@ -79,14 +83,14 @@ for (const theme of ["light", "dark"]) {
       await using screen = await mountComponent("test-support/time-zone-combobox.fixture.tsx", { htmlClass: theme });
       const { page } = screen;
       await page.setViewportSize({ width: viewport.width, height: viewport.height });
-      const input = page.getByTestId("standalone-form").getByRole("combobox", { name: "Time zone" });
+      const input = page.getByTestId("standalone-form").getByRole("combobox", { name: "Fuseau horaire" });
       await input.click();
       await input.fill("casa");
       const option = page.getByRole("option", { name: /Africa\/Casablanca/ });
       await option.waitFor({ state: "visible" });
 
       const inputClass = (await input.getAttribute("class")) ?? "";
-      const triggerClass = (await page.getByTestId("standalone-form").getByRole("button", { name: "Show options" }).first().getAttribute("class")) ?? "";
+      const triggerClass = (await page.getByTestId("standalone-form").getByRole("button", { name: "Afficher les choix" }).first().getAttribute("class")) ?? "";
       const optionClass = (await option.getAttribute("class")) ?? "";
       assert.match(inputClass, /\bh-11\b/, "input must use 44px h-11 touch target");
       assert.match(triggerClass, /\bw-11\b/, "trigger must use 44px w-11 touch target");

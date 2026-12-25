@@ -121,11 +121,12 @@ beforeEach(() => {
 const dispatched = (fragment, method = "POST") =>
   calls.filter((call) => call.url.includes(fragment) && call.method === method);
 
-test("English cash-code setup still checks permission before sending the code", async () => {
+test("cash-code setup still checks permission before sending the code", async () => {
   organization = { ...organization, role: "custom", customRole: customRole(["members.read"]) };
 
-  const result = await configureCode(ORGANIZATION_ID, "5614", "fixture-password", "en");
-  assert.deepEqual(result, { ok: false, message: "You don’t have permission to set a cash code." });
+  const result = await configureCode(ORGANIZATION_ID, "5614", "fixture-password");
+  assert.equal(result.ok, false);
+  assert.match(result.message, /pas l’autorisation d’encaisser.*propriétaire de la salle/);
   assert.equal(dispatched("/payments/cash-code").length, 0);
 });
 

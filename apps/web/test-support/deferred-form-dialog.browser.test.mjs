@@ -33,7 +33,7 @@ test("a slow form keeps its dialog and focus when the content arrives", async ()
   const { page } = screen;
   await page.getByRole("button", { name: "Open slow form" }).click();
   const dialog = page.getByRole("dialog", { name: "Membership" });
-  await expect(dialog.getByRole("status")).toHaveText("Loading form");
+  await expect(dialog.getByRole("status")).toHaveText("Chargement du formulaire");
   await dialog.evaluate((element) => { element.dataset.originalDialog = "true"; });
   const close = dialog.getByRole("button", { name: "Close form" });
   await close.focus();
@@ -53,7 +53,7 @@ test("dismissing a pending dialog discards its unfinished form", async () => {
   await using screen = await mountComponent(fixture);
   const { page } = screen;
   await page.getByRole("button", { name: "Open slow form" }).click();
-  await expect(page.getByRole("status")).toHaveText("Loading form");
+  await expect(page.getByRole("status")).toHaveText("Chargement du formulaire");
   await page.keyboard.press("Escape");
   await expect(page.getByRole("dialog")).toHaveCount(0);
   await page.evaluate(() => document.dispatchEvent(new Event("resolve-form")));

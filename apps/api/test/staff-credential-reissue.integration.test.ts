@@ -217,6 +217,7 @@ describe('Admin staff credential reissue through restricted PostgreSQL (GYM-83)'
   it('reissues with only the granted insert columns and links the new intent', async () => {
     const result = await service().reissue({ id: adminUser }, operationId);
     expect(result).toEqual({ status: 'sent' });
+    expect(sent.mock.calls[0]?.[0]).toMatchObject({ recipient: 'staff', generation: 2 });
 
     const [gate] = await admin`SELECT generation, state, mutation_id, mutation_status,
       staff_operation_id, expires_at FROM private.credential_gates

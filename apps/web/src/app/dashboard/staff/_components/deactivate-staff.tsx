@@ -34,7 +34,7 @@ export function DeactivateStaffSection({
     <StaffResultMessage
       focusOnMount
       message={state.message}
-      title={state.outcome === "success" ? "Staff access deactivated" : undefined}
+      title={state.outcome === "success" ? "Accès désactivé" : undefined}
       tone={state.outcome === "success" ? "success" : "error"}
     />
   ) : null;
@@ -46,11 +46,9 @@ export function DeactivateStaffSection({
   return (
     <section aria-labelledby="deactivate-staff-title">
       <Card className="max-w-3xl gap-4 rounded-2xl p-5 sm:p-7">
-        <h2 className="text-lg font-semibold" id="deactivate-staff-title">Deactivate staff access</h2>
+        <h2 className="text-lg font-semibold" id="deactivate-staff-title">Désactiver l’accès</h2>
         <p className="text-sm leading-relaxed text-muted-foreground">
-          The staff member loses access to this gym immediately, including
-          with an access token that is still valid. Their sign-in and any
-          other gym membership are unchanged, and their history is retained.
+          Cette personne perd immédiatement l’accès à cette salle. Son compte, son accès à d’autres salles et son historique sont conservés.
         </p>
         <div>
           <form action={formAction} aria-busy={pending} className="space-y-4">
@@ -62,16 +60,12 @@ export function DeactivateStaffSection({
                   className="rounded-lg border border-danger-border bg-danger/50 px-4 py-3 text-sm text-danger-foreground"
                   role="alert"
                 >
-                  Deactivating revokes this account&apos;s access to this gym
-                  immediately, including with an access token that is still valid. The
-                  sign-in and any other gym membership are unchanged. Historical
-                  members, payments, reversals and audit records are kept. Reactivation
-                  is not available in this release.
+                  Cette personne perdra immédiatement l’accès à cette salle. Son compte, son accès à d’autres salles et son historique, y compris les membres et les paiements, sont conservés. Vous ne pourrez pas la réactiver plus tard.
                 </p>
                 <input name="confirm" type="hidden" value="confirmed" />
                 <div className="flex flex-col gap-3 sm:flex-row">
                   <Button variant="unstyled" className={DESTRUCTIVE_ACTION_CLASS} disabled={pending} type="submit">
-                    {pending ? "Deactivating…" : "Confirm deactivation"}
+                    {pending ? "Désactivation…" : "Confirmer la désactivation"}
                   </Button>
                   <Button variant="unstyled"
                     className={SECONDARY_ACTION_CLASS}
@@ -79,7 +73,7 @@ export function DeactivateStaffSection({
                     onClick={() => setConfirming(false)}
                     type="button"
                   >
-                    Cancel
+                    Annuler
                   </Button>
                 </div>
               </>
@@ -89,7 +83,7 @@ export function DeactivateStaffSection({
                 onClick={() => setConfirming(true)}
                 type="button"
               >
-                Deactivate staff
+                Désactiver cette personne
               </Button>
             )}
             {result}

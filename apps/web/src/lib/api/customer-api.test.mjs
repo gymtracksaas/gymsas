@@ -731,7 +731,11 @@ test("feature authorization denial discards the read payload", async () => {
         return customerResponse();
       },
     });
-    assert.deepEqual(result, { ok: false, failure: "forbidden", requestGeneration: undefined });
+    assert.equal(result.ok, false);
+    assert.equal(result.failure, "forbidden");
+    assert.equal("data" in result, false);
+    assert.equal(result.organization?.id, ORG_A);
+    assert.equal(result.workspace?.organizationCount, 1);
     assert.equal(customerCalls, 1, "the read races the context and the denied payload is discarded");
   });
 });

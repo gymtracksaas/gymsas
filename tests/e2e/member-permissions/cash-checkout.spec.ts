@@ -1,5 +1,6 @@
 import { createHash, randomUUID } from "node:crypto";
 import { captureProofScreenshot } from "../proof-screenshot.ts";
+import type { Locator, Page } from "@playwright/test";
 import { expect, noCustomActionsTest as test, test as defaultActionsTest } from "./journey-fixtures.ts";
 import { signIn, signOut } from "./browser-steps.ts";
 import { FIXTURE_PASSWORD } from "./local-auth-server.ts";
@@ -16,6 +17,28 @@ function renewalEnd(start: string) {
   date.setUTCMonth(date.getUTCMonth() + 2, 0);
   date.setUTCDate(Math.min(day, date.getUTCDate()) - 1);
   return date.toISOString().slice(0, 10);
+}
+
+async function expectPhoneCard(page: Page, row: Locator, controls: string[]) {
+  const original = page.viewportSize();
+  for (const width of [390, 320]) {
+    await page.setViewportSize({ width, height: 844 });
+    await expect(page.getByRole("columnheader")).toHaveCount(0);
+    await expect(row.locator("a, button")).toHaveText(controls);
+    await expect.poll(() => page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth))
+      .toBeLessThanOrEqual(1);
+    const card = (await row.boundingBox())!;
+    expect(card.x).toBeGreaterThanOrEqual(0);
+    expect(card.x + card.width).toBeLessThanOrEqual(width);
+    for (const control of await row.locator("a, button").all()) {
+      const name = await control.innerText();
+      const box = (await control.boundingBox())!;
+      expect(box.x, `${name} starts inside the ${width}px card`).toBeGreaterThanOrEqual(card.x);
+      expect(box.x + box.width, `${name} ends inside the ${width}px card`).toBeLessThanOrEqual(card.x + card.width);
+      if (!name.includes("Member")) expect(box.height, `${name} is easy to touch`).toBeGreaterThanOrEqual(43.5);
+    }
+  }
+  if (original) await page.setViewportSize(original);
 }
 
 const activePlanPath = "/membership-plans?limit=100&offset=0&isActive=true";
@@ -48,7 +71,7 @@ const cashCopyTest = test.extend<{}, { cashCopyRequests: string[] }>({
   },
 });
 
-cashCopyTest("Members cash actions use consistent English for Staff and Owner", async ({ page, acceptance, cashCopyRequests }, testInfo) => {
+cashCopyTest("Members cash actions use consistent French for Staff and Owner", async ({ page, acceptance, cashCopyRequests }, testInfo) => {
   const { harness } = acceptance;
   const { manager, owner } = JOURNEY_FIXTURES;
   const organization = randomUUID();
@@ -57,7 +80,7 @@ cashCopyTest("Members cash actions use consistent English for Staff and Owner", 
   const plan = randomUUID();
   const membersPath = `/dashboard/members?organization=${organization}`;
   const registerPath = `/dashboard/members/register?organization=${organization}`;
-  const cashCodeName = /^(Set my cash code|Mon code de caisse)$/;
+  const cashCodeName = /^Mon code de caisse$/;
   const labels: Record<string, string | null> = {};
   const traffic: Record<string, string[]> = {};
   harness.adminSql(`
@@ -74,10 +97,10 @@ cashCopyTest("Members cash actions use consistent English for Staff and Owner", 
     await signIn(page, actor);
     const listStart = cashCopyRequests.length;
     await page.goto(membersPath);
-    const header = page.locator("header").filter({ has: page.getByRole("heading", { name: "Members", exact: true }) });
+    const header = page.locator("header").filter({ has: page.getByRole("heading", { name: "Membres", exact: true }) });
     const codeButton = header.getByRole("button", { name: cashCodeName });
-    const registerLink = header.getByRole("link", { name: "Register & collect cash", exact: true });
-    const addMember = header.getByRole("button", { name: "Add member" });
+    const registerLink = header.getByRole("link", { name: "Nouveau membre et encaissement", exact: true });
+    const addMember = header.getByRole("button", { name: "Ajouter un membre" });
     await expect(codeButton).toBeVisible();
     await expect(registerLink).toBeVisible();
     await expect(addMember).toBeVisible();
@@ -90,30 +113,30 @@ cashCopyTest("Members cash actions use consistent English for Staff and Owner", 
     await captureProofScreenshot(page, testInfo, `${role}-members-actions`);
     await codeButton.press("Enter");
     const dialog = page.getByRole("dialog", { name: cashCodeName });
-    const password = dialog.getByLabel(/^(Gymtrack password|Mot de passe Gymtrack)$/);
+    const password = dialog.getByLabel("Mot de passe Gymtrack", { exact: true });
     await expect(password).toBeFocused();
     labels[`${role} cash-code dialog`] = await dialog.getByRole("heading").textContent();
     await captureProofScreenshot(page, testInfo, `${role}-cash-code-dialog`, { fullPage: false });
     traffic[`${role} members and code dialog`] = cashCopyRequests.slice(listStart);
     if (actor === owner) {
       const setupStart = cashCopyRequests.length;
-      const code = dialog.getByLabel(/^(New 4-digit cash code|Nouveau code à 4 chiffres)$/);
-      const confirmation = dialog.getByLabel(/^(Confirm the new code|Confirmer le nouveau code)$/);
-      const save = dialog.getByRole("button", { name: /^(Save my cash code|Enregistrer mon code)$/ });
+      const code = dialog.getByLabel("Nouveau code à 4 chiffres", { exact: true });
+      const confirmation = dialog.getByLabel("Confirmer le nouveau code", { exact: true });
+      const save = dialog.getByRole("button", { name: "Enregistrer mon code", exact: true });
       await password.fill("incorrect-fixture-password");
       await code.fill("5614");
       await confirmation.fill("5614");
       await save.click();
       const status = dialog.getByRole("status");
-      await expect(status).toHaveText(/^(Your password couldn’t be verified\.|Votre mot de passe n’a pas été confirmé\.)$/);
+      await expect(status).toHaveText("Votre mot de passe n’a pas été confirmé.");
       labels["owner cash-code reauthentication error"] = await status.textContent();
       await password.fill(FIXTURE_PASSWORD);
       await code.fill("5614");
       await confirmation.fill("5614");
       await save.click();
-      await expect(status).toHaveText(/^(Your cash code was saved\.|Votre code de caisse a été enregistré\.)$/);
+      await expect(status).toHaveText("Votre code de caisse a été enregistré.");
       labels["owner cash-code confirmation"] = await status.textContent();
-      await dialog.getByRole("button", { name: /^(Close|Fermer)$/ }).click();
+      await dialog.getByRole("button", { name: "Fermer", exact: true }).click();
       traffic["owner cash-code setup"] = cashCopyRequests.slice(setupStart);
       expect(harness.queryRows(`SELECT 1 FROM private.staff_cash_pin_verifiers
         WHERE organization_id='${organization}' AND auth_user_id='${owner.userId}'`)).toHaveLength(1);
@@ -127,21 +150,21 @@ cashCopyTest("Members cash actions use consistent English for Staff and Owner", 
     const registerStart = cashCopyRequests.length;
     await registerLink.press("Enter");
     await expect(page).toHaveURL(registerPath);
-    await expect(page.getByRole("heading", { name: "Register a member & collect cash" })).toBeVisible();
-    const breadcrumb = page.getByRole("navigation", { name: "Breadcrumb" });
-    await expect(breadcrumb.locator('[aria-current="page"]')).toHaveText("Register & collect cash");
-    await expect(breadcrumb.getByRole("link", { name: "Members" })).toHaveAttribute("href", membersPath);
-    await page.getByLabel("Plan", { exact: true }).selectOption(plan);
+    await expect(page.getByRole("heading", { name: "Nouveau membre et encaissement" })).toBeVisible();
+    const breadcrumb = page.getByRole("navigation", { name: "Fil d’Ariane" });
+    await expect(breadcrumb.locator('[aria-current="page"]')).toHaveText("Nouveau membre et encaissement");
+    await expect(breadcrumb.getByRole("link", { name: "Membres" })).toHaveAttribute("href", membersPath);
+    await page.getByLabel("Formule", { exact: true }).selectOption(plan);
     traffic[`${role} registration navigation`] = cashCopyRequests.slice(registerStart);
     if (actor === manager) {
       await captureProofScreenshot(page, testInfo, "staff-registration");
       harness.adminSql(`INSERT INTO app.organization_cash_settings(organization_id, cash_pin_required, updated_by_auth_user_id)
         VALUES ('${organization}', true, '${owner.userId}');`);
-      await page.getByLabel("First name", { exact: true }).fill("Test");
-      await page.getByLabel("Last name", { exact: true }).fill("Member");
+      await page.getByLabel("Prénom", { exact: true }).fill("Test");
+      await page.getByLabel("Nom", { exact: true }).fill("Member");
       const recoveryStart = cashCopyRequests.length;
-      await page.getByRole("button", { name: "Confirm Cash Received" }).click();
-      const recovery = page.getByRole("alert").filter({ hasText: "Your cash code isn’t set up." });
+      await page.getByRole("button", { name: "Confirmer l’encaissement" }).click();
+      const recovery = page.getByRole("alert").filter({ hasText: "Votre code de caisse n’est pas configuré." });
       await expect(recovery).toBeVisible();
       const setup = page.getByRole("button", { name: cashCodeName });
       await expect(setup).toBeVisible();
@@ -156,25 +179,25 @@ cashCopyTest("Members cash actions use consistent English for Staff and Owner", 
       await expect(dialog).toHaveCount(0);
       await expect(setup).toBeFocused();
       await expect(page).toHaveURL(registerPath);
-      await expect(page.getByLabel("First name", { exact: true })).toHaveValue("Test");
+      await expect(page.getByLabel("Prénom", { exact: true })).toHaveValue("Test");
       traffic["staff registration recovery"] = cashCopyRequests.slice(recoveryStart);
       expect(harness.queryRows(`SELECT id FROM app.payments WHERE organization_id='${organization}'`)).toHaveLength(0);
 
       await setup.press("Enter");
       await expect(dialog).toBeVisible();
-      await dialog.getByLabel("Gymtrack password").fill(FIXTURE_PASSWORD);
-      await dialog.getByLabel("New 4-digit cash code").fill("5614");
-      await dialog.getByLabel("Confirm the new code").fill("5614");
-      await dialog.getByRole("button", { name: "Save my cash code" }).click();
-      await expect(dialog.getByRole("status")).toHaveText("Your cash code was saved.");
-      await dialog.getByRole("button", { name: "Close" }).click();
+      await dialog.getByLabel("Mot de passe Gymtrack").fill(FIXTURE_PASSWORD);
+      await dialog.getByLabel("Nouveau code à 4 chiffres").fill("5614");
+      await dialog.getByLabel("Confirmer le nouveau code").fill("5614");
+      await dialog.getByRole("button", { name: "Enregistrer mon code" }).click();
+      await expect(dialog.getByRole("status")).toHaveText("Votre code de caisse a été enregistré.");
+      await dialog.getByRole("button", { name: "Fermer" }).click();
       await expect(dialog).toHaveCount(0);
-      await expect(page.getByRole("alert").filter({ hasText: "Your cash code isn’t set up." })).toHaveCount(0);
+      await expect(page.getByRole("alert").filter({ hasText: "Votre code de caisse n’est pas configuré." })).toHaveCount(0);
       await expect(page.getByRole("button", { name: cashCodeName })).toHaveCount(0);
-      await expect(page.locator("#register-pin-hint")).toHaveText("Your personal cash code confirms this collection.");
-      await expect(page.getByLabel("Cash code (4 digits)")).toBeFocused();
-      await expect(page.getByLabel("First name", { exact: true })).toHaveValue("Test");
-      await expect(page.getByLabel("Last name", { exact: true })).toHaveValue("Member");
+      await expect(page.locator("#register-pin-hint")).toHaveText("Votre code de caisse personnel confirme cet encaissement.");
+      await expect(page.getByLabel("Code de caisse (4 chiffres)")).toBeFocused();
+      await expect(page.getByLabel("Prénom", { exact: true })).toHaveValue("Test");
+      await expect(page.getByLabel("Nom", { exact: true })).toHaveValue("Member");
       expect(harness.queryRows(`SELECT id FROM app.payments WHERE organization_id='${organization}'`)).toHaveLength(0);
       expect(harness.queryRows(`SELECT id FROM app.customers WHERE organization_id='${organization}'`)).toHaveLength(0);
 
@@ -189,10 +212,10 @@ cashCopyTest("Members cash actions use consistent English for Staff and Owner", 
       const registrationKey = page.locator('input[name="idempotencyKey"]');
       await expect(registrationKey).toHaveValue(/^[0-9a-f-]{36}$/i);
       const keyBeforeRetry = await registrationKey.inputValue();
-      const pinInput = page.getByLabel("Cash code (4 digits)");
+      const pinInput = page.getByLabel("Code de caisse (4 chiffres)");
       await pinInput.fill("0000");
-      await page.getByRole("button", { name: "Confirm Cash Received" }).click();
-      await expect(page.getByRole("alert").filter({ hasText: "Incorrect cash code. Try again." })).toBeVisible();
+      await page.getByRole("button", { name: "Confirmer l’encaissement" }).click();
+      await expect(page.getByRole("alert").filter({ hasText: "Code de caisse incorrect. Réessayez." })).toBeVisible();
       await expect(pinInput).toBeFocused();
       await expect(pinInput).toHaveValue("");
       for (const { input, value } of draft) await expect(input).toHaveValue(value);
@@ -202,11 +225,11 @@ cashCopyTest("Members cash actions use consistent English for Staff and Owner", 
       expect(harness.queryRows(`SELECT id FROM app.customers WHERE organization_id='${organization}'`)).toHaveLength(0);
 
       await pinInput.fill("5614");
-      await page.getByRole("button", { name: "Confirm Cash Received" }).click();
-      const originalReceipt = page.getByRole("link", { name: "Open the member record" });
+      await page.getByRole("button", { name: "Confirmer l’encaissement" }).click();
+      const originalReceipt = page.getByRole("link", { name: "Voir le membre" });
       await expect(originalReceipt).toBeVisible();
-      await expect(page.getByText(/A previous registration still needs confirmation/)).toHaveCount(0);
-      await expect(page.getByRole("button", { name: "Check previous registration" })).toHaveCount(0);
+      await expect(page.getByText(/Une inscription précédente n’est pas encore confirmée/)).toHaveCount(0);
+      await expect(page.getByRole("button", { name: "Vérifier l’inscription" })).toHaveCount(0);
       const receiptHref = await originalReceipt.getAttribute("href");
       expect(receiptHref).toBeTruthy();
       expect(harness.queryRows(`SELECT id FROM app.payments WHERE organization_id='${organization}'`)).toHaveLength(1);
@@ -219,13 +242,13 @@ cashCopyTest("Members cash actions use consistent English for Staff and Owner", 
       await page.goto(registerPath);
       await expect(registrationKey).toHaveValue(/^[0-9a-f-]{36}$/i);
       await expect(registrationKey).not.toHaveValue(keyBeforeRetry);
-      await expect(page.getByText(/A previous registration still needs confirmation/)).toHaveCount(0);
-      await expect(page.getByRole("button", { name: "Confirm Cash Received" })).toBeVisible();
+      await expect(page.getByText(/Une inscription précédente n’est pas encore confirmée/)).toHaveCount(0);
+      await expect(page.getByRole("button", { name: "Confirmer l’encaissement" })).toBeVisible();
 
       await page.evaluate(({ key, attempt }) => sessionStorage.setItem(key, attempt), { key: storageKey, attempt: keyBeforeRetry });
       await page.reload();
       await expect(registrationKey).toHaveValue(keyBeforeRetry);
-      await expect(page.getByText(/A previous registration still needs confirmation/)).toBeVisible();
+      await expect(page.getByText(/Une inscription précédente n’est pas encore confirmée/)).toBeVisible();
       async function restoreDraft() {
         for (const { input, value } of draft) {
           if (await input.evaluate(element => element.tagName === "SELECT")) await input.selectOption(value);
@@ -234,16 +257,16 @@ cashCopyTest("Members cash actions use consistent English for Staff and Owner", 
       }
       await restoreDraft();
       await pinInput.fill("0000");
-      await page.getByRole("button", { name: "Recover previous registration" }).click();
-      await expect(page.getByRole("alert").filter({ hasText: "Incorrect cash code. Try again." })).toBeVisible();
+      await page.getByRole("button", { name: "Reprendre l’inscription précédente" }).click();
+      await expect(page.getByRole("alert").filter({ hasText: "Code de caisse incorrect. Réessayez." })).toBeVisible();
       await page.reload();
       await expect(registrationKey).toHaveValue(keyBeforeRetry);
       expect(harness.queryRows(`SELECT id FROM app.payments WHERE organization_id='${organization}'`)).toHaveLength(1);
       expect(harness.queryRows(`SELECT id FROM app.customers WHERE organization_id='${organization}'`)).toHaveLength(1);
-      await page.getByRole("button", { name: "Check previous registration" }).click();
+      await page.getByRole("button", { name: "Vérifier l’inscription" }).click();
       await expect(originalReceipt).toHaveAttribute("href", receiptHref ?? "");
-      await expect(page.getByText(/A previous registration still needs confirmation/)).toHaveCount(0);
-      await expect(page.getByRole("button", { name: "Recover previous registration" })).toHaveCount(0);
+      await expect(page.getByText(/Une inscription précédente n’est pas encore confirmée/)).toHaveCount(0);
+      await expect(page.getByRole("button", { name: "Reprendre l’inscription précédente" })).toHaveCount(0);
       expect(harness.queryRows(`SELECT id FROM app.payments WHERE organization_id='${organization}'`)).toHaveLength(1);
       expect(harness.queryRows(`SELECT id FROM app.customers WHERE organization_id='${organization}'`)).toHaveLength(1);
 
@@ -263,16 +286,16 @@ cashCopyTest("Members cash actions use consistent English for Staff and Owner", 
       harness.adminSql(`UPDATE app.membership_plans SET is_active=false WHERE id='${plan}';`);
       try {
         await page.reload();
-        await expect(page.getByText("No active membership plans", { exact: true })).toBeVisible();
-        await page.getByRole("button", { name: "Check previous registration" }).click();
-        const acknowledge = page.getByRole("button", { name: "Acknowledge receipt and open member record" });
+        await expect(page.getByText("Aucune formule active", { exact: true })).toBeVisible();
+        await page.getByRole("button", { name: "Vérifier l’inscription" }).click();
+        const acknowledge = page.getByRole("button", { name: "Voir le membre" });
         await expect(acknowledge).toBeVisible();
         expect(harness.queryRows(`SELECT id FROM app.payments WHERE organization_id='${organization}'`)).toHaveLength(1);
         expect(harness.queryRows(`SELECT id FROM app.customers WHERE organization_id='${organization}'`)).toHaveLength(1);
         await acknowledge.click();
         await expect(page).toHaveURL(receiptHref ?? "");
         await page.goto(registerPath);
-        await expect(page.getByRole("button", { name: "Check previous registration" })).toHaveCount(0);
+        await expect(page.getByRole("button", { name: "Vérifier l’inscription" })).toHaveCount(0);
       } finally {
         harness.adminSql(`UPDATE app.membership_plans SET is_active=true WHERE id='${plan}';`);
       }
@@ -282,17 +305,17 @@ cashCopyTest("Members cash actions use consistent English for Staff and Owner", 
   }
 
   await testInfo.attach("cash-action-api-requests", { body: JSON.stringify(traffic), contentType: "application/json" });
-  await test.step("use the same English label on both cash-code entry points", () => {
-    expect(labels, "Members and recovery use the same English cash-code action").toEqual({
-      "staff cash-code button": "Set my cash code",
-      "staff cash-code dialog": "Set my cash code",
-      "staff recovery button": "Set my cash code",
-      "staff recovery hint": expect.stringContaining("Set my cash code"),
-      "staff recovery alert": expect.stringContaining("Set my cash code"),
-      "owner cash-code button": "Set my cash code",
-      "owner cash-code dialog": "Set my cash code",
-      "owner cash-code reauthentication error": "Your password couldn’t be verified.",
-      "owner cash-code confirmation": "Your cash code was saved.",
+  await test.step("use the same French label on both cash-code entry points", () => {
+    expect(labels, "Members and recovery use the same French cash-code action").toEqual({
+      "staff cash-code button": "Mon code de caisse",
+      "staff cash-code dialog": "Mon code de caisse",
+      "staff recovery button": "Mon code de caisse",
+      "staff recovery hint": expect.stringContaining("Mon code de caisse"),
+      "staff recovery alert": expect.stringContaining("Mon code de caisse"),
+      "owner cash-code button": "Mon code de caisse",
+      "owner cash-code dialog": "Mon code de caisse",
+      "owner cash-code reauthentication error": "Votre mot de passe n’a pas été confirmé.",
+      "owner cash-code confirmation": "Votre code de caisse a été enregistré.",
     });
   });
 });
@@ -318,15 +341,15 @@ registrationTest("cash registration explains unavailable plans before asking for
   await signIn(page, manager);
   const planRequestsBeforeRegistration = traffic.planRequests.length;
   await page.goto(registerPath);
-  await expect(page.getByRole("heading", { name: "Register a member & collect cash" })).toBeVisible();
+  await expect(page.getByRole("heading", { name: "Nouveau membre et encaissement" })).toBeVisible();
   await test.step("show the staff plan blocker before personal information", async () => {
     await captureProofScreenshot(page, testInfo, "staff-without-active-plans");
-    await expect(page.getByRole("heading", { name: "No active membership plans" }), "the plan blocker appears before personal information").toBeVisible();
+    await expect(page.getByRole("heading", { name: "Aucune formule active" }), "the plan blocker appears before personal information").toBeVisible();
   });
-  await expect(page.getByText("Ask an owner to add or reactivate a plan", { exact: false })).toBeVisible();
-  await expect(page.getByRole("link", { name: "Go to Plans" })).toHaveCount(0);
-  await expect(page.getByLabel("First name", { exact: true })).toHaveCount(0);
-  await expect(page.getByRole("button", { name: "Confirm Cash Received" })).toHaveCount(0);
+  await expect(page.getByText("Demandez au propriétaire d’ajouter ou de réactiver une formule", { exact: false })).toBeVisible();
+  await expect(page.getByRole("link", { name: "Ouvrir les formules" })).toHaveCount(0);
+  await expect(page.getByLabel("Prénom", { exact: true })).toHaveCount(0);
+  await expect(page.getByRole("button", { name: "Confirmer l’encaissement" })).toHaveCount(0);
   expect(traffic.planRequests.slice(planRequestsBeforeRegistration), "the blocked navigation makes one active plan request").toEqual([activePlanPath]);
   expect(traffic.registrationPosts, "the blocked Staff flow sends no registration mutation").toBe(0);
   expect(harness.queryRows(`SELECT id FROM app.payments WHERE organization_id='${organization}'`)).toHaveLength(0);
@@ -337,30 +360,30 @@ registrationTest("cash registration explains unavailable plans before asking for
     VALUES ('${plan}', '${organization}', 'Monthly', 1, 300, false);`);
   await signIn(page, owner);
   await page.goto(registerPath);
-  await expect(page.getByRole("heading", { name: "No active membership plans" })).toBeVisible();
+  await expect(page.getByRole("heading", { name: "Aucune formule active" })).toBeVisible();
   await captureProofScreenshot(page, testInfo, "owner-with-inactive-plan");
-  await page.getByRole("link", { name: "Go to Plans" }).click();
+  await page.getByRole("link", { name: "Ouvrir les formules" }).click();
   await expect(page).toHaveURL(`/dashboard/plans?organization=${organization}`);
-  await expect(page.getByRole("heading", { name: "Membership plans" })).toBeVisible();
+  await expect(page.getByRole("heading", { name: "Formules", exact: true })).toBeVisible();
 
   traffic.failCatalog = true;
   await page.goto(registerPath);
-  await expect(page.getByRole("heading", { name: "Members are unavailable" })).toBeVisible();
-  await expect(page.getByRole("heading", { name: "No active membership plans" })).toHaveCount(0);
+  await expect(page.getByRole("heading", { name: "Membres indisponibles" })).toBeVisible();
+  await expect(page.getByRole("heading", { name: "Aucune formule active" })).toHaveCount(0);
   traffic.failCatalog = false;
 
   harness.adminSql(`UPDATE app.membership_plans SET is_active=true WHERE id='${plan}';`);
   const planRequestsBeforeOwnerRegistration = traffic.planRequests.length;
   await page.goto(registerPath);
   await page.getByLabel("Site", { exact: true }).selectOption(site);
-  await page.getByLabel("Plan", { exact: true }).selectOption(plan);
+  await page.getByLabel("Formule", { exact: true }).selectOption(plan);
   expect(traffic.planRequests.slice(planRequestsBeforeOwnerRegistration), "changing site uses the already loaded plan catalog").toEqual([activePlanPath]);
-  await page.getByLabel("First name", { exact: true }).fill("Test");
-  await page.getByLabel("Last name", { exact: true }).fill("Registration");
+  await page.getByLabel("Prénom", { exact: true }).fill("Test");
+  await page.getByLabel("Nom", { exact: true }).fill("Registration");
   harness.adminSql(`UPDATE app.membership_plans SET is_active=false WHERE id='${plan}';`);
-  await page.getByRole("button", { name: "Confirm Cash Received" }).click();
+  await page.getByRole("button", { name: "Confirmer l’encaissement" }).click();
   await expect(page.getByRole("alert").filter({
-    hasText: "This registration conflicts with the current member or plan records.",
+    hasText: "Cette inscription est en conflit avec les fiches actuelles du membre ou de la formule.",
   })).toBeVisible();
   expect(harness.queryRows(`SELECT id FROM app.customers WHERE organization_id='${organization}'`)).toHaveLength(0);
   expect(harness.queryRows(`SELECT id FROM app.payments WHERE organization_id='${organization}'`)).toHaveLength(0);
@@ -373,24 +396,24 @@ registrationTest("cash registration explains unavailable plans before asking for
   const storageKey = "gymtrack-register-attempt:" + createHash("sha256")
     .update(JSON.stringify([owner.userId, organization])).digest("hex");
   await page.getByLabel("Site", { exact: true }).selectOption(site);
-  await page.getByLabel("Plan", { exact: true }).selectOption(plan);
-  await page.getByLabel("First name", { exact: true }).fill("Test");
-  await page.getByLabel("Last name", { exact: true }).fill("Registration");
+  await page.getByLabel("Formule", { exact: true }).selectOption(plan);
+  await page.getByLabel("Prénom", { exact: true }).fill("Test");
+  await page.getByLabel("Nom", { exact: true }).fill("Registration");
   traffic.failNextRegistration = true;
-  await page.getByRole("button", { name: "Confirm Cash Received" }).click();
-  const retryButton = page.getByRole("button", { name: "Retry the same collection" });
+  await page.getByRole("button", { name: "Confirmer l’encaissement" }).click();
+  const retryButton = page.getByRole("button", { name: "Réessayer le même encaissement" });
   await expect(retryButton).toBeVisible();
   expect(await page.evaluate(key => sessionStorage.getItem(key), storageKey)).toBe(keyBeforeUnknown);
   await retryButton.click();
-  await expect(page.getByRole("link", { name: "Open the member record" })).toBeVisible();
-  await expect(page.getByText(/A previous registration still needs confirmation/)).toHaveCount(0);
+  await expect(page.getByRole("link", { name: "Voir le membre" })).toBeVisible();
+  await expect(page.getByText(/Une inscription précédente n’est pas encore confirmée/)).toHaveCount(0);
   await expect.poll(() => page.evaluate(key => sessionStorage.getItem(key), storageKey)).toBeNull();
   expect(traffic.registrationPosts).toBe(3);
   expect(harness.queryRows(`SELECT id FROM app.payments WHERE organization_id='${organization}'`)).toHaveLength(1);
   await page.goto(registerPath);
   await expect(registrationKey).toHaveValue(/^[0-9a-f-]{36}$/i);
   await expect(registrationKey).not.toHaveValue(keyBeforeUnknown);
-  await expect(page.getByText(/A previous registration still needs confirmation/)).toHaveCount(0);
+  await expect(page.getByText(/Une inscription précédente n’est pas encore confirmée/)).toHaveCount(0);
 });
 
 test("Owner confirms cash with a personal code, corrects a receipt and renews once", async ({ page, request, acceptance }) => {
@@ -472,6 +495,7 @@ test("Owner confirms cash with a personal code, corrects a receipt and renews on
     const startInput = dialog.getByLabel("Date de début");
     const start = await startInput.inputValue();
     expect(start).toBe(siteToday());
+    await expect(dialog.getByLabel("Formule").locator("option:checked")).toHaveText("Mensuel · 300,00 MAD");
     await dialog.getByLabel("Code de caisse", { exact: true }).fill(pin);
     await dialog.getByRole("button", { name: "Confirmer le renouvellement" }).click();
     await expect(dialog.getByText(/Abonnement renouvelé du/)).toBeVisible();
@@ -535,7 +559,7 @@ test("ledger credits the original collector after the owner corrects the assista
     INSERT INTO app.staff_memberships(id,organization_id,auth_user_id,role) VALUES ('${managerMembership}','${org}','${manager.userId}','manager');
     INSERT INTO app.sites(id,organization_id,name,timezone) VALUES ('${site}','${org}','Collector site','Africa/Casablanca');
     INSERT INTO app.site_assignments(organization_id,staff_membership_id,site_id) VALUES ('${org}','${managerMembership}','${site}');
-    INSERT INTO app.customers(id,organization_id,site_id,first_name,last_name) VALUES ('${member}','${org}','${site}','Assistantpay','Member');
+    INSERT INTO app.customers(id,organization_id,site_id,first_name,last_name,phone) VALUES ('${member}','${org}','${site}','Assistantpay','Member','+212600000644');
     INSERT INTO app.membership_plans(id,organization_id,name,duration_months,price) VALUES ('${plan}','${org}','Mensuel',1,100);
     INSERT INTO app.membership_plans(id,organization_id,name,duration_months,price) VALUES ('${ownerPlan}','${org}','Annuel',12,300);
     INSERT INTO app.memberships(id,organization_id,site_id,customer_id,membership_plan_id,start_date,end_date)
@@ -547,8 +571,15 @@ test("ledger credits the original collector after the owner corrects the assista
   await page.goto("/dashboard/deadlines?organization=" + org + "&view=overdue");
   const dueRow = page.getByRole("row").filter({ hasText: "Assistantpay" });
   await expect(dueRow).toBeVisible();
-  await dueRow.getByRole("button", { name: "Encaisser", exact: true }).click();
+  await expectPhoneCard(page, dueRow, ["Assistantpay Member", "Encaisser", "Renouveler", "Rappel WhatsApp", "Copier le message"]);
+  const collect = dueRow.getByRole("button", { name: "Encaisser", exact: true });
   const collectDialog = page.getByRole("dialog");
+  await collect.click();
+  await expect(collectDialog).toBeVisible();
+  await page.keyboard.press("Escape");
+  await expect(collectDialog).toHaveCount(0);
+  await expect(collect, "closing returns to the same member").toBeFocused();
+  await collect.click();
   await collectDialog.getByRole("button", { name: "Confirmer les 100,00 MAD" }).click();
   await expect(collectDialog.getByText("Paiement enregistré.")).toBeVisible();
   await collectDialog.getByRole("button", { name: "Fermer" }).click();
@@ -559,19 +590,20 @@ test("ledger credits the original collector after the owner corrects the assista
   await signIn(page, owner);
   await page.goto(`/dashboard/members/register?organization=${org}`);
   await page.getByLabel("Site", { exact: true }).selectOption(site);
-  await page.getByLabel("Plan", { exact: true }).selectOption(ownerPlan);
-  await page.getByLabel("First name", { exact: true }).fill("Ownerpay");
-  await page.getByLabel("Last name", { exact: true }).fill("Member");
-  await page.getByRole("button", { name: "Confirm Cash Received" }).click();
-  await expect(page.getByRole("link", { name: "Open the member record" })).toBeVisible();
+  await page.getByLabel("Formule", { exact: true }).selectOption(ownerPlan);
+  await page.getByLabel("Prénom", { exact: true }).fill("Ownerpay");
+  await page.getByLabel("Nom", { exact: true }).fill("Member");
+  await page.getByRole("button", { name: "Confirmer l’encaissement" }).click();
+  await expect(page.getByRole("link", { name: "Voir le membre" })).toBeVisible();
 
   await page.goto("/dashboard/payments?organization=" + org);
   const assistantRow = page.getByRole("row").filter({ hasText: "100,00 MAD" });
   const ownerRow = page.getByRole("row").filter({ hasText: "300,00 MAD" });
   await expect(assistantRow).toContainText("Assistant");
   await expect(assistantRow).not.toContainText("Auteur inconnu");
-  await expect(ownerRow).toContainText("Owner");
+  await expect(ownerRow).toContainText("Propriétaire");
   await expect(ownerRow).not.toContainText("Auteur inconnu");
+  await expectPhoneCard(page, ownerRow, ["Corriger", "Voir l’abonnement"]);
 
   await assistantRow.getByRole("button", { name: "Corriger", exact: true }).click();
   const correctionDialog = page.getByRole("dialog");
@@ -585,7 +617,8 @@ test("ledger credits the original collector after the owner corrects the assista
   await expect(page.getByRole("row").filter({ hasText: "100,00 MAD" })).toContainText("Assistant");
   await expect(page.getByRole("row").filter({ hasText: "100,00 MAD" })).toContainText("Inversé");
   await expect(page.getByRole("row").filter({ hasText: "100,00 MAD" })).toContainText("Erreur signalée en test");
-  await expect(page.getByRole("row").filter({ hasText: "300,00 MAD" })).toContainText("Owner");
+  await expectPhoneCard(page, assistantRow, []);
+  await expect(page.getByRole("row").filter({ hasText: "300,00 MAD" })).toContainText("Propriétaire");
 
   expect(harness.queryRows(`SELECT p.recorded_by_auth_user_id AS recorder, r.reversed_by_auth_user_id AS corrector, p.amount_minor::text AS amount
     FROM app.payments p JOIN app.payment_reversals r ON r.payment_id = p.id
@@ -598,8 +631,8 @@ test("ledger credits the original collector after the owner corrects the assista
   ]);
 
   await page.getByRole("button", { name: "Afficher les encaisseurs", exact: true }).click();
-  await page.getByRole("combobox", { name: "Encaissé par" }).fill("Owner");
-  const ownerOption = page.getByRole("option", { name: /Owner/ });
+  await page.getByRole("combobox", { name: "Encaissé par" }).fill("Propriétaire");
+  const ownerOption = page.getByRole("option", { name: /Propriétaire/ });
   await expect(ownerOption).toBeVisible();
   await ownerOption.click();
   await expect(page).not.toHaveURL(/recordedByAuthUserId=/);
@@ -809,12 +842,12 @@ defaultActionsTest("a role without cash permission is sent to the Owner instead 
   const organization = JOURNEY_ORGANIZATIONS.primary.id;
   await signIn(page, JOURNEY_FIXTURES.scopedStaff);
   await page.goto(`/dashboard/members/register?organization=${organization}`);
-  await expect(page.getByRole("heading", { name: "Registration is unavailable" })).toBeVisible();
-  await expect(page.getByText("Your role does not include cash collection. Ask the gym owner to check your role permissions.")).toBeVisible();
-  await expect(page.getByLabel(/cash code/i)).toHaveCount(0);
-  await expect(page.getByRole("button", { name: /set my cash code/i })).toHaveCount(0);
-  await expect(page.getByRole("link", { name: "Back to dashboard" })).toBeVisible();
-  await expect(page.getByRole("link", { name: "Back to Members" })).toBeVisible();
+  await expect(page.getByRole("heading", { name: "Inscription indisponible" })).toBeVisible();
+  await expect(page.getByText("Votre rôle ne permet pas d’encaisser. Demandez au propriétaire de la salle de vérifier les droits de votre rôle.")).toBeVisible();
+  await expect(page.getByLabel(/code de caisse/i)).toHaveCount(0);
+  await expect(page.getByRole("button", { name: /code de caisse/i })).toHaveCount(0);
+  await expect(page.getByRole("link", { name: "Retour au tableau de bord" })).toBeVisible();
+  await expect(page.getByRole("link", { name: "Retour aux membres" })).toBeVisible();
 });
 
 defaultActionsTest("cashier preset provisions two staff with one restricted role", async ({ page, request, acceptance }) => {
@@ -833,15 +866,16 @@ defaultActionsTest("cashier preset provisions two staff with one restricted role
   const roles = () => harness.queryRows(`SELECT id FROM app.staff_roles WHERE organization_id='${organization}'`);
   await signIn(page, owner);
   await page.goto(`/dashboard/staff?organization=${organization}`);
-  const name = page.getByLabel("Name", { exact: true });
-  await expect(name).toBeVisible();
-  await name.focus();
-  await page.getByLabel("Custom role").selectOption("cashier");
+  await expect(page.getByText("Aucune personne dans l’équipe", { exact: true })).toBeVisible();
+  const addStaff = page.getByRole("button", { name: "Ajouter une personne", exact: true });
+  await expect(addStaff, "the header and the empty team both offer the add button").toHaveCount(2);
+  await addStaff.last().click();
+  await page.getByLabel("Rôle personnalisé").selectOption("cashier");
   await expect(page.getByText(/Permet de créer la période/)).toBeVisible();
-  await expect(page.getByRole("button", { name: "Create staff account" })).toBeDisabled();
+  await expect(page.getByRole("button", { name: "Créer le compte" })).toBeDisabled();
   await page.getByLabel("Site A", {exact:true}).check();
-  await page.getByRole("button", {name:"Cancel",exact:true}).click();
-  await page.getByRole("alertdialog", {name:"Discard your changes?",exact:true}).getByRole("button", {name:"Discard changes",exact:true}).click();
+  await page.getByRole("button", {name:"Annuler",exact:true}).click();
+  await page.getByRole("alertdialog", {name:"Abandonner vos modifications ?",exact:true}).getByRole("button", {name:"Abandonner",exact:true}).click();
   expect(roles()).toEqual([]);
   const own = { authorization: `Bearer ${auth.tokenFor(owner)}`, "x-organization-id": organization };
   const create = (email: string, siteIds = [siteA]) => request.post(`${LOCAL_API_URL}/staff`, {
@@ -855,27 +889,30 @@ defaultActionsTest("cashier preset provisions two staff with one restricted role
   const results = await Promise.all([create(email), create(`second-${randomUUID()}@example.test`)]);
   for (const response of results) expect(await response.json()).toMatchObject({status:"provisioned"});
   expect(roles()).toHaveLength(1);
-  await page.getByLabel("Name", {exact:true}).fill("Third cashier");
-  await page.getByLabel("Email", {exact:true}).fill(`third-${randomUUID()}@example.test`);
-  await page.getByLabel("Custom role").selectOption("cashier");
+  await addStaff.last().click();
+  await page.getByLabel("Nom", {exact:true}).fill("Third cashier");
+  await page.getByLabel("E-mail", {exact:true}).fill(`third-${randomUUID()}@example.test`);
+  await page.getByLabel("Rôle personnalisé").selectOption("cashier");
   await page.getByLabel("Site A", {exact:true}).check();
-  await page.getByRole("button", {name:"Create staff account"}).click();
-  const cashierDialog = page.getByRole("dialog", { name: "Staff account created" });
+  await page.getByRole("button", {name:"Créer le compte"}).click();
+  const cashierDialog = page.getByRole("dialog", { name: "Compte créé" });
   await expect(cashierDialog).toBeVisible();
   await expect(cashierDialog).toContainText("Third cashier");
-  await cashierDialog.getByRole("button", { name: "Close", exact: true }).click();
+  await cashierDialog.getByRole("button", { name: "Fermer", exact: true }).click();
   await expect(cashierDialog).toHaveCount(0);
+  await expect(page.getByRole("list", { name: "Personnes de l’équipe" }).getByRole("link", { name: /Third cashier/ })).toBeVisible();
+  await expect(addStaff, "focus returns to the remaining button").toBeFocused();
   expect(roles()).toHaveLength(1);
   const [row] = harness.queryRows(`SELECT auth_user_id FROM private.staff_provisioning_operations WHERE organization_id='${organization}' AND contact_email='${email}'`);
   const identity = {email, userId:String(row?.auth_user_id)};
   await page.goto("/logout");
   const temporary = mail.credentialFor(email);
   await signIn(page, identity, temporary);
-  await page.getByLabel("Current temporary password").fill(temporary);
+  await page.getByLabel("Mot de passe temporaire actuel").fill(temporary);
   const replacement = `Changed-${randomUUID()}!`;
-  await page.getByLabel("New password",{exact:true}).fill(replacement);
-  await page.getByLabel("Confirm new password").fill(replacement);
-  await page.getByRole("button",{name:"Change password"}).click();
+  await page.getByLabel("Nouveau mot de passe",{exact:true}).fill(replacement);
+  await page.getByLabel("Confirmer le nouveau mot de passe").fill(replacement);
+  await page.getByRole("button",{name:"Modifier le mot de passe"}).click();
   await expect(page).toHaveURL(/\/dashboard/, { timeout: 30_000 });
   const headers = {authorization:`Bearer ${auth.tokenFor(identity)}`, "x-organization-id": organization};
   const post = (path:string, data:Record<string,unknown>) => request.post(LOCAL_API_URL+path,{headers:{...headers,"idempotency-key":randomUUID()},data});
@@ -912,16 +949,14 @@ test("cashier preset explains unavailable permissions and missing sites before c
   `);
   await signIn(page, owner);
   await page.goto(`/dashboard/staff?organization=${organization}`);
-  const name = page.getByLabel("Name", { exact: true });
-  await expect(name).toBeVisible();
-  await name.focus();
-  await page.getByLabel("Custom role").selectOption("cashier");
-  await expect(page.getByText("There are no active sites.")).toBeVisible();
-  await expect(page.getByRole("listitem").filter({hasText:"Generate billing periods"})).toContainText("(unavailable)");
-  await expect(page.getByRole("button",{name:"Create staff account"})).toBeDisabled();
+  await page.getByRole("button", { name: "Ajouter une personne", exact: true }).first().click();
+  await page.getByLabel("Rôle personnalisé").selectOption("cashier");
+  await expect(page.getByText("Aucun site actif.")).toBeVisible();
+  await expect(page.getByRole("listitem").filter({hasText:"Créer des périodes de règlement"})).toContainText("(indisponible)");
+  await expect(page.getByRole("button",{name:"Créer le compte"})).toBeDisabled();
 });
 
-test("Register & collect cash asks before leaving unsaved entries, handles refresh, receipt popup and full-page dialog forms", async ({ page, acceptance }) => {
+test("Register & collect asks before leaving unsaved entries, handles refresh, receipt popup and full-page dialog forms", async ({ page, acceptance }) => {
   const owner = JOURNEY_FIXTURES.owner;
   const orgId = JOURNEY_ORGANIZATIONS.primary.id;
   const registerPath = `/dashboard/members/register?organization=${encodeURIComponent(orgId)}`;
@@ -931,54 +966,54 @@ test("Register & collect cash asks before leaving unsaved entries, handles refre
   const planId = randomUUID();
   acceptance.harness.adminSql(`
     INSERT INTO app.membership_plans(id, organization_id, name, duration_months, price)
-    VALUES ('${planId}', '${orgId}', 'Unsaved 628 Plan ${stamp}', 1, 250)
+    VALUES ('${planId}', '${orgId}', 'Unsaved 628 Plan ${stamp}', 1, 1250)
   `);
   const clickMenuLink = async (name: string) => {
-    const toggle = page.getByRole("button", { name: "Open navigation" });
+    const toggle = page.getByRole("button", { name: "Ouvrir le menu" });
     if (await toggle.isVisible()) {
       await toggle.click();
       await expect(page.getByRole("dialog", { name: "Navigation" })).toBeVisible();
     }
     const drawer = page.getByRole("dialog", { name: "Navigation" });
-    const nav = (await drawer.isVisible()) ? drawer : page.getByRole("complementary", { name: "Workspace sidebar" });
+    const nav = (await drawer.isVisible()) ? drawer : page.getByRole("complementary", { name: "Menu latéral" });
     await nav.getByRole("link", { name, exact: true }).click();
   };
 
   await signIn(page, owner);
   await page.goto(registerPath);
-  await expect(page.getByLabel("First name")).toBeVisible();
+  await expect(page.getByLabel("Prénom")).toBeVisible();
 
-  await page.getByRole("link", { name: "Cancel", exact: true }).click();
+  await page.getByRole("link", { name: "Annuler", exact: true }).click();
   await expect(page).toHaveURL(membersPath);
 
   await page.goto(registerPath);
-  await page.getByLabel("First name").fill("Salma");
-  await page.getByLabel("Phone").fill("0612345678");
+  await page.getByLabel("Prénom").fill("Salma");
+  await page.getByLabel("Téléphone").fill("0612345678");
 
-  await page.getByRole("link", { name: "Cancel", exact: true }).click();
-  const discardDialog = page.getByRole("alertdialog", { name: "Discard your changes?" });
+  await page.getByRole("link", { name: "Annuler", exact: true }).click();
+  const discardDialog = page.getByRole("alertdialog", { name: "Abandonner vos modifications ?" });
   await expect(discardDialog).toBeVisible();
-  await expect(discardDialog.getByRole("button", { name: "Keep editing" })).toBeFocused();
-  await discardDialog.getByRole("button", { name: "Keep editing" }).click();
+  await expect(discardDialog.getByRole("button", { name: "Continuer la saisie" })).toBeFocused();
+  await discardDialog.getByRole("button", { name: "Continuer la saisie" }).click();
   await expect(discardDialog).toHaveCount(0);
-  await expect(page.getByLabel("First name")).toHaveValue("Salma");
-  await expect(page.getByLabel("Phone")).toHaveValue("0612345678");
+  await expect(page.getByLabel("Prénom")).toHaveValue("Salma");
+  await expect(page.getByLabel("Téléphone")).toHaveValue("0612345678");
 
-  await clickMenuLink("Members");
+  await clickMenuLink("Membres");
   await expect(page.getByRole("dialog", { name: "Navigation" })).toHaveCount(0);
   await expect(discardDialog).toBeVisible();
-  await discardDialog.getByRole("button", { name: "Keep editing" }).click();
+  await discardDialog.getByRole("button", { name: "Continuer la saisie" }).click();
   await expect(discardDialog).toHaveCount(0);
-  await expect(page.getByLabel("First name")).toHaveValue("Salma");
+  await expect(page.getByLabel("Prénom")).toHaveValue("Salma");
 
   const beforeUnload = page.waitForEvent("dialog", (dialog) => dialog.type() === "beforeunload");
   await page.evaluate(() => { setTimeout(() => window.location.reload(), 0); });
   const unloadDialog = await beforeUnload;
   await unloadDialog.dismiss();
-  await expect(page.getByLabel("First name")).toHaveValue("Salma");
+  await expect(page.getByLabel("Prénom")).toHaveValue("Salma");
 
-  await page.getByLabel("First name").fill("");
-  await page.getByLabel("Phone").fill("");
+  await page.getByLabel("Prénom").fill("");
+  await page.getByLabel("Téléphone").fill("");
   let revertedUnload = 0;
   const onReverted = async (dialog: import("@playwright/test").Dialog) => {
     if (dialog.type() === "beforeunload") {
@@ -992,29 +1027,32 @@ test("Register & collect cash asks before leaving unsaved entries, handles refre
   page.off("dialog", onReverted);
 
   await page.getByLabel("Site").selectOption(JOURNEY_SITES.primary.id);
-  await page.getByLabel("First name").fill("Nadia");
-  await page.getByLabel("Last name").fill(`Unsaved628-${stamp}`);
-  await page.getByLabel("Plan").selectOption(planId);
-  await page.getByRole("button", { name: /Confirm/ }).click();
-  const receiptDialog = page.getByRole("dialog", { name: "Member registered" });
+  await page.getByLabel("Prénom").fill("Nadia");
+  await page.getByLabel("Nom", { exact: true }).fill(`Unsaved628-${stamp}`);
+  await page.getByLabel("Formule").selectOption(planId);
+  await expect(page.getByLabel("Formule").locator("option:checked")).toHaveText(`Unsaved 628 Plan ${stamp} · 1 250,00 MAD`);
+  await expect(page.getByTestId("register-preview")).toContainText("Montant : 1 250,00 MAD");
+  await page.getByRole("button", { name: "Confirmer l’encaissement", exact: true }).click();
+  const receiptDialog = page.getByRole("dialog", { name: "Membre inscrit" });
   await expect(receiptDialog).toBeVisible({ timeout: 20_000 });
-  await receiptDialog.getByRole("button", { name: "Register another member" }).click();
+  await expect(receiptDialog).toContainText("1 250,00 MAD");
+  await receiptDialog.getByRole("button", { name: "Inscrire un autre membre" }).click();
   await expect(receiptDialog).toHaveCount(0);
-  await expect(page.getByLabel("First name")).toHaveValue("");
-  await clickMenuLink("Members");
+  await expect(page.getByLabel("Prénom")).toHaveValue("");
+  await clickMenuLink("Membres");
   await expect(discardDialog).toHaveCount(0);
   await expect(page).toHaveURL(membersPath);
 
   await page.goto(plansNewPath);
-  await expect(page.getByRole("heading", { name: "Add plan" })).toBeVisible();
-  await page.getByLabel("Plan name").fill("Full Page Plan");
-  await clickMenuLink("Members");
+  await expect(page.getByRole("heading", { name: "Ajouter une formule" })).toBeVisible();
+  await page.getByLabel("Nom de la formule").fill("Full Page Plan");
+  await clickMenuLink("Membres");
   await expect(discardDialog).toBeVisible();
-  await discardDialog.getByRole("button", { name: "Discard changes" }).click();
+  await discardDialog.getByRole("button", { name: "Abandonner" }).click();
   await expect(page).toHaveURL(membersPath);
 });
 
-test("Register & collect cash never blocks logout, session changes or browser Back", async ({ page, acceptance }) => {
+test("Register & collect never blocks logout, session changes or browser Back", async ({ page, acceptance }) => {
   const owner = JOURNEY_FIXTURES.owner;
   const orgId = JOURNEY_ORGANIZATIONS.primary.id;
   const registerPath = `/dashboard/members/register?organization=${encodeURIComponent(orgId)}`;
@@ -1025,24 +1063,17 @@ test("Register & collect cash never blocks logout, session changes or browser Ba
     INSERT INTO app.membership_plans(id, organization_id, name, duration_months, price)
     VALUES ('${planId}', '${orgId}', 'Unsaved 628 Logout Plan ${stamp}', 1, 250)
   `);
-  const openMenuIfMobile = async () => {
-    const toggle = page.getByRole("button", { name: "Open navigation" });
-    if (await toggle.isVisible()) {
-      await toggle.click();
-      await expect(page.getByRole("dialog", { name: "Navigation" })).toBeVisible();
-    }
-  };
 
   await signIn(page, owner);
   await page.goto(membersPath);
   await page.goto(registerPath);
-  await page.getByLabel("First name").fill("BackTest");
+  await page.getByLabel("Prénom").fill("BackTest");
   await page.goBack();
   await expect(page).toHaveURL(membersPath);
-  await expect(page.getByRole("alertdialog", { name: "Discard your changes?" })).toHaveCount(0);
+  await expect(page.getByRole("alertdialog", { name: "Abandonner vos modifications ?" })).toHaveCount(0);
 
   await page.goto(registerPath);
-  await page.getByLabel("First name").fill("LogoutTest");
+  await page.getByLabel("Prénom").fill("LogoutTest");
   let unexpectedUnload = 0;
   const onUnexpected = async (dialog: import("@playwright/test").Dialog) => {
     if (dialog.type() === "beforeunload") {
@@ -1051,10 +1082,7 @@ test("Register & collect cash never blocks logout, session changes or browser Ba
     }
   };
   page.on("dialog", onUnexpected);
-  await openMenuIfMobile();
-  const drawer = page.getByRole("dialog", { name: "Navigation" });
-  const nav = (await drawer.isVisible()) ? drawer : page.getByRole("complementary", { name: "Workspace sidebar" });
-  await nav.getByRole("button", { name: "Log out" }).click();
+  await signOut(page);
   await expect(page).toHaveURL(new URL("/", page.url()).href);
   await expect(page.getByRole("heading", { level: 1 })).toContainText("Votre salle");
   await expect(page.getByRole("link", { name: "Demander une démo" }).first()).toBeVisible();
@@ -1063,13 +1091,13 @@ test("Register & collect cash never blocks logout, session changes or browser Ba
 
   await signIn(page, owner);
   await page.goto(registerPath);
-  await page.getByLabel("First name").fill("OtherTabSession");
+  await page.getByLabel("Prénom").fill("OtherTabSession");
   page.on("dialog", onUnexpected);
   const secondPage = await page.context().newPage();
   await secondPage.goto("/logout");
   await signIn(secondPage, JOURNEY_FIXTURES.manager);
   await secondPage.close();
-  await expect(page.getByLabel("First name")).toHaveCount(0, { timeout: 20_000 });
+  await expect(page.getByLabel("Prénom")).toHaveCount(0, { timeout: 20_000 });
   expect(unexpectedUnload, "session change reload never triggers beforeunload").toBe(0);
   page.off("dialog", onUnexpected);
 });
@@ -1094,30 +1122,30 @@ registrationTest("an uncertain registration asks before Check the member list le
   await expect(registrationKey).toHaveValue(/^[0-9a-f-]{36}$/i);
   const keyBeforeUnknown = await registrationKey.inputValue();
   await page.getByLabel("Site", { exact: true }).selectOption(site);
-  await page.getByLabel("Plan", { exact: true }).selectOption(plan);
-  await page.getByLabel("First name", { exact: true }).fill("Uncertain");
-  await page.getByLabel("Last name", { exact: true }).fill("Link");
+  await page.getByLabel("Formule", { exact: true }).selectOption(plan);
+  await page.getByLabel("Prénom", { exact: true }).fill("Uncertain");
+  await page.getByLabel("Nom", { exact: true }).fill("Link");
   const postsBefore = traffic.registrationPosts;
   traffic.failNextRegistration = true;
-  await page.getByRole("button", { name: "Confirm Cash Received" }).click();
-  const retryButton = page.getByRole("button", { name: "Retry the same collection" });
+  await page.getByRole("button", { name: "Confirmer l’encaissement" }).click();
+  const retryButton = page.getByRole("button", { name: "Réessayer le même encaissement" });
   await expect(retryButton).toBeVisible();
-  const checkList = page.getByRole("link", { name: "Check the member list" });
+  const checkList = page.getByRole("link", { name: "Vérifier la liste des membres" });
   await expect(checkList).toBeVisible();
 
   await checkList.click();
-  const discardDialog = page.getByRole("alertdialog", { name: "Discard your changes?" });
+  const discardDialog = page.getByRole("alertdialog", { name: "Abandonner vos modifications ?" });
   await expect(discardDialog).toBeVisible();
-  await expect(discardDialog).toContainText("What you entered in this form will be lost.");
-  await discardDialog.getByRole("button", { name: "Keep editing" }).click();
+  await expect(discardDialog).toContainText("Ce que vous avez saisi sera perdu.");
+  await discardDialog.getByRole("button", { name: "Continuer la saisie" }).click();
   await expect(discardDialog).toHaveCount(0);
   await expect(page).toHaveURL(registerPath);
   await expect(retryButton).toBeVisible();
   await expect(registrationKey).toHaveValue(keyBeforeUnknown);
-  await expect(page.getByLabel("First name", { exact: true })).toHaveValue("Uncertain");
+  await expect(page.getByLabel("Prénom", { exact: true })).toHaveValue("Uncertain");
 
   await retryButton.click();
-  await expect(page.getByRole("dialog", { name: "Member registered" })).toBeVisible();
+  await expect(page.getByRole("dialog", { name: "Membre inscrit" })).toBeVisible();
   expect(traffic.registrationPosts - postsBefore).toBe(2);
   expect(harness.queryRows(`SELECT id FROM app.payments WHERE organization_id='${organization}'`)).toHaveLength(1);
 });

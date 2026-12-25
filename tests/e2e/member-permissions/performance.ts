@@ -60,8 +60,8 @@ export async function profilePage(
       if (link) {
         navigation = click;
         mark("navigation", click);
-      } else if (button && /retry|try again/i.test(button.textContent ?? "")) mark("retry", click);
-      else if (button && /refresh/i.test(button.textContent ?? "")) mark("refresh", click);
+      } else if (button && /retry|try again|réessayer/i.test(button.textContent ?? "")) mark("retry", click);
+      else if (button && /refresh|actualiser/i.test(button.textContent ?? "")) mark("refresh", click);
     }, true);
     document.addEventListener("input", (event) => {
       const field = event.target;

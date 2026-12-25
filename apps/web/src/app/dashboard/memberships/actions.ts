@@ -20,7 +20,7 @@ export async function createMembershipAction(state: MembershipFormState, data: F
   const siteId = value(data, "siteId");
   const memberId = value(data, "memberId");
   const fields = membershipFormFields(data);
-  if (!fields || !siteId || !memberId) return { message: "Choose a site, active member, and active plan, then check the dates." };
+  if (!fields || !siteId || !memberId) return { message: "Choisissez un site, un membre actif et une formule active, puis vérifiez les dates." };
   const outcome = await createMembership(createCustomerApiRequester(), { organizationId, siteId, memberId, fields });
   if (!outcome.ok) return { ...EMPTY, message: outcome.message, ...(outcome.outcomeUnknown ? { outcomeUnknown: true } : {}) };
   revalidatePath("/dashboard/memberships");
@@ -33,7 +33,7 @@ export async function updateMembershipAction(state: MembershipFormState, data: F
   const organizationId = value(data, "organizationId");
   const membershipId = value(data, "membershipId");
   const fields = membershipFormFields(data);
-  if (!fields || !membershipId) return { message: "Check the membership details and try again." };
+  if (!fields || !membershipId) return { message: "Vérifiez les informations de l’abonnement, puis réessayez." };
 
   const outcome = await updateMembership(createCustomerApiRequester(), { organizationId, membershipId, fields });
   if (!outcome.ok) return { ...EMPTY, message: outcome.message, ...(outcome.outcomeUnknown ? { outcomeUnknown: true } : {}) };

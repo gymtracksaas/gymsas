@@ -6,7 +6,7 @@ import { useActionState, useState } from "react";
 import { useFormStatus } from "react-dom";
 
 import { FORM_SUBMIT_CLASS } from "@/components/actions";
-import { formatMad } from "@/lib/format";
+import { formatPrice } from "@/lib/format";
 import { MAX_PLAN_FORM_DURATION_MONTHS, PLAN_FORM_CURRENCY, parsePlanPrice, planPriceMessage, type MembershipPlan } from "../contracts";
 import type { PlanFormAction } from "../actions";
 import { useInvalidatingAction } from "@/lib/view-data/view-data-context";
@@ -17,7 +17,7 @@ const FIXED_INPUT_CLASS = "mt-1.5 w-full cursor-not-allowed rounded-lg border bo
 
 function SubmitButton({ editing, disabled }: { editing: boolean; disabled: boolean }) {
   const { pending } = useFormStatus();
-  return <Button variant="unstyled" className={FORM_SUBMIT_CLASS} disabled={pending || disabled} type="submit">{pending ? "Saving…" : editing ? "Save plan" : "Create plan"}</Button>;
+  return <Button variant="unstyled" className={FORM_SUBMIT_CLASS} disabled={pending || disabled} type="submit">{pending ? "Enregistrement…" : editing ? "Enregistrer la formule" : "Ajouter la formule"}</Button>;
 }
 
 export function PlanForm({ action, organizationId, plan }: { action: PlanFormAction; organizationId: string; plan?: MembershipPlan }) {
@@ -31,7 +31,7 @@ export function PlanForm({ action, organizationId, plan }: { action: PlanFormAct
   const track = useSurroundingUnsavedChanges()?.track;
   const parsedPrice = parsePlanPrice(price);
   const priceError = price.trim() && !parsedPrice.ok ? planPriceMessage(parsedPrice.reason) : null;
-  const pricePreview = parsedPrice.ok ? formatMad(parsedPrice.price.replace(".", "")) : null;
+  const pricePreview = parsedPrice.ok ? formatPrice(parsedPrice.price) : null;
   return (
     <form
       ref={track}
@@ -44,7 +44,7 @@ export function PlanForm({ action, organizationId, plan }: { action: PlanFormAct
       <input name="organizationId" type="hidden" value={organizationId} />
       {plan ? <input name="planId" type="hidden" value={plan.id} /> : null}
       <div>
-        <label className="block text-sm font-medium text-foreground" htmlFor="name">Plan name</label>
+        <label className="block text-sm font-medium text-foreground" htmlFor="name">Nom de la formule</label>
         <input
           className={INPUT_CLASS}
           id="name"
@@ -69,7 +69,7 @@ export function PlanForm({ action, organizationId, plan }: { action: PlanFormAct
       </div>
       <div className="grid gap-5 sm:grid-cols-2">
         <div>
-          <label className="block text-sm font-medium text-foreground" htmlFor="durationMonths">Duration (months)</label>
+          <label className="block text-sm font-medium text-foreground" htmlFor="durationMonths">Durée (mois)</label>
           <input
             aria-describedby="duration-help"
             className={INPUT_CLASS}
@@ -88,10 +88,10 @@ export function PlanForm({ action, organizationId, plan }: { action: PlanFormAct
             type="number"
             value={durationMonths}
           />
-          <p className="mt-1 text-xs text-muted-foreground" id="duration-help">Maximum: 2 years.</p>
+          <p className="mt-1 text-xs text-muted-foreground" id="duration-help">Maximum : 2 ans.</p>
         </div>
         <div>
-          <label className="block text-sm font-medium text-foreground" htmlFor="price">Price</label>
+          <label className="block text-sm font-medium text-foreground" htmlFor="price">Prix</label>
           <input
             aria-describedby="price-help"
             aria-invalid={priceError ? true : undefined}
@@ -101,7 +101,7 @@ export function PlanForm({ action, organizationId, plan }: { action: PlanFormAct
             inputMode="decimal"
             name="price"
             onChange={({ currentTarget }) => setPrice(currentTarget.value)}
-            placeholder="300 or 300,00"
+            placeholder="300 ou 300,00"
             required
             value={price}
           />
@@ -109,14 +109,14 @@ export function PlanForm({ action, organizationId, plan }: { action: PlanFormAct
             {priceError
               ? <span className="text-danger-foreground">{priceError}</span>
               : pricePreview
-                ? <>Amount to confirm: <strong>{pricePreview}</strong></>
-                : "Use a comma or a dot for decimals, for example 300,00."}
+                ? <>Montant à confirmer : <strong>{pricePreview}</strong></>
+                : "Utilisez une virgule ou un point pour les décimales, par exemple 300,00."}
           </p>
         </div>
       </div>
       <div className="grid gap-5 sm:grid-cols-2">
         <div>
-          <label className="block text-sm font-medium text-foreground" htmlFor="currency">Currency</label>
+          <label className="block text-sm font-medium text-foreground" htmlFor="currency">Devise</label>
           <input
             aria-describedby="currency-help"
             className={FIXED_INPUT_CLASS}
@@ -124,10 +124,10 @@ export function PlanForm({ action, organizationId, plan }: { action: PlanFormAct
             id="currency"
             value={PLAN_FORM_CURRENCY}
           />
-          <p className="mt-1 text-xs text-muted-foreground" id="currency-help">All prices are in Moroccan dirhams (MAD).</p>
+          <p className="mt-1 text-xs text-muted-foreground" id="currency-help">Tous les prix sont en dirhams marocains (MAD).</p>
         </div>
         <div>
-          <label className="block text-sm font-medium text-foreground" htmlFor="isActive">Status</label>
+          <label className="block text-sm font-medium text-foreground" htmlFor="isActive">Statut</label>
           <NativeSelect
             className={INPUT_CLASS}
             id="isActive"

@@ -92,14 +92,14 @@ test("custom role with all membership co-grants creates a membership", async ({ 
       await test.step("create a membership through the fully granted browser role", async () => {
         await signIn(page, staff);
         await page.goto(`${LOCAL_WEB_URL}/dashboard/memberships?organization=${encodeURIComponent(organizationId)}`);
-        await page.getByRole("link", { name: "Add membership", exact: true }).click();
+        await page.getByRole("link", { name: "Créer un abonnement", exact: true }).click();
         await expect(page, "membership list opens creation for the fully granted role").toHaveURL(/\/dashboard\/memberships\/new/);
         await page.getByRole("combobox", { name: "Site", exact: true }).selectOption({ label: site.name });
         await chooseMembershipMember(page, `Grant${stamp}`, memberName);
-        await page.getByLabel("Plan", { exact: true }).selectOption({ label: `${planName} · 120.00 MAD` });
-        await page.getByLabel("Start date", { exact: true }).fill(start);
-        await page.getByLabel("End date", { exact: true }).fill(end);
-        await page.getByRole("button", { name: "Create membership", exact: true }).click();
+        await page.getByLabel("Formule", { exact: true }).selectOption({ label: `${planName} · 120,00 MAD` });
+        await page.getByLabel("Date de début", { exact: true }).fill(start);
+        await page.getByLabel("Date de fin", { exact: true }).fill(end);
+        await page.getByRole("button", { name: "Créer un abonnement", exact: true }).click();
         await expect(page, "creation lands on its membership detail").toHaveURL(/\/dashboard\/memberships\/[0-9a-f-]{36}/, { timeout: 30_000 });
       });
       await test.step("confirm the stored membership matches the selected member and plan", async () => {
@@ -141,13 +141,13 @@ test("missing plan read co-grant hides creation and refuses its direct URL", asy
       await test.step("verify the creation control and direct route are denied", async () => {
         await signIn(page, staff);
         await page.goto(`${LOCAL_WEB_URL}/dashboard/memberships?organization=${encodeURIComponent(organizationId)}`);
-        await expect(page.getByRole("heading", { name: "Memberships", exact: true }), "membership list loads for the readable custom role").toBeVisible();
-        await expect(page.getByRole("link", { name: "Add membership", exact: true }), "missing plan read grant removes membership creation control").toHaveCount(0);
+        await expect(page.getByRole("heading", { name: "Abonnements", exact: true }), "membership list loads for the readable custom role").toBeVisible();
+        await expect(page.getByRole("link", { name: "Créer un abonnement", exact: true }), "missing plan read grant removes membership creation control").toHaveCount(0);
         await page.goto(`${LOCAL_WEB_URL}/dashboard/memberships/new?organization=${encodeURIComponent(organizationId)}`);
-        await expect(page.getByRole("heading", { name: "Create membership", exact: true }), "direct route remains on its refusal surface").toBeVisible();
-        await expect(page.getByText("This role does not include membership creation.", { exact: true }), "direct creation navigation is refused").toBeVisible();
-        await expect(page.getByLabel("Find member", { exact: true }), "refused creation offers no choice-loading form").toHaveCount(0);
-        await expect(page.getByRole("button", { name: "Create membership", exact: true }), "refused creation offers no submit control").toHaveCount(0);
+        await expect(page.getByRole("heading", { name: "Créer un abonnement", exact: true }), "direct route remains on its refusal surface").toBeVisible();
+        await expect(page.getByText("Ce rôle ne permet pas de créer un abonnement.", { exact: true }), "direct creation navigation is refused").toBeVisible();
+        await expect(page.getByLabel("Membre actif", { exact: true }), "refused creation offers no choice-loading form").toHaveCount(0);
+        await expect(page.getByRole("button", { name: "Créer un abonnement", exact: true }), "refused creation offers no submit control").toHaveCount(0);
         expect(acceptance.harness.queryRows(`SELECT id::text AS id FROM app.memberships WHERE organization_id = '${organizationId}' AND customer_id = '${memberId}'`), "refused navigation creates no membership row").toHaveLength(0);
       });
     });
@@ -181,21 +181,21 @@ test("status-only role can update status while the membership agreement stays lo
       await signIn(page, staff);
       await test.step("confirm the membership and enter the status-only edit surface", async () => {
         await page.goto(`${LOCAL_WEB_URL}/dashboard/memberships/${membershipId}?organization=${encodeURIComponent(organizationId)}`);
-        await expect(page.getByRole("heading", { name: "Membership details", exact: true }), "membership remains readable without dependent relation grants").toBeVisible();
-        await page.getByRole("link", { name: "Edit membership", exact: true }).click();
-        await expect(page.getByText("This role can change the recorded status only.", { exact: false }), "agreement restriction is explained").toBeVisible();
-        await expect(page.getByText("Plan: Current plan", { exact: true }), "unreadable plan remains a locked recorded value").toBeVisible();
-        await expect(page.getByLabel("Start date", { exact: true }), "start date is locked").toHaveAttribute("readonly", "");
-        await expect(page.getByLabel("End date", { exact: true }), "end date is locked").toHaveAttribute("readonly", "");
-        await expect(page.getByLabel("Plan", { exact: true }), "plan is not editable").toHaveCount(0);
+        await expect(page.getByRole("heading", { name: "Détails de l’abonnement", exact: true }), "membership remains readable without dependent relation grants").toBeVisible();
+        await page.getByRole("link", { name: "Modifier l’abonnement", exact: true }).click();
+        await expect(page.getByText("Ce rôle peut modifier seulement le statut enregistré.", { exact: false }), "agreement restriction is explained").toBeVisible();
+        await expect(page.getByText("Formule : Formule actuelle", { exact: true }), "unreadable plan remains a locked recorded value").toBeVisible();
+        await expect(page.getByLabel("Date de début", { exact: true }), "start date is locked").toHaveAttribute("readonly", "");
+        await expect(page.getByLabel("Date de fin", { exact: true }), "end date is locked").toHaveAttribute("readonly", "");
+        await expect(page.getByLabel("Formule", { exact: true }), "plan is not editable").toHaveCount(0);
       });
       await test.step("change only recorded status and verify the persisted agreement", async () => {
-        await page.getByLabel("Recorded status", { exact: true }).selectOption("suspended");
-        await page.getByRole("button", { name: "Save membership", exact: true }).click();
+        await page.getByLabel("Statut enregistré", { exact: true }).selectOption("suspended");
+        await page.getByRole("button", { name: "Enregistrer l’abonnement", exact: true }).click();
         await expect(page, "status save returns to the scoped membership detail").toHaveURL(`${LOCAL_WEB_URL}/dashboard/memberships/${membershipId}?organization=${organizationId}`, { timeout: 30_000 });
-        await expect(page.getByText("Recorded status: Suspended.", { exact: true }), "detail shows updated recorded status").toBeVisible();
+        await expect(page.getByText("Statut enregistré : Suspendu.", { exact: true }), "detail shows updated recorded status").toBeVisible();
         await page.reload();
-        await expect(page.getByText("Recorded status: Suspended.", { exact: true }), "status remains after reload").toBeVisible();
+        await expect(page.getByText("Statut enregistré : Suspendu.", { exact: true }), "status remains after reload").toBeVisible();
         const rows = acceptance.harness.queryRows(`SELECT status::text AS status, membership_plan_id::text AS plan_id, start_date::text AS start_date, end_date::text AS end_date FROM app.memberships WHERE id = '${membershipId}'`);
         expect(rows, "updated membership remains stored once").toHaveLength(1);
         expect(rows[0]?.status, "recorded status is persisted").toBe("suspended");

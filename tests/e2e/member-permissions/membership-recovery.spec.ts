@@ -32,12 +32,12 @@ test('a stale plan selection shows a recoverable conflict and refreshed choices 
       await signIn(page, owner);
       await page.goto(`${LOCAL_WEB_URL}/dashboard/memberships/new?organization=${owner.organizationId}`);
       await page.getByRole('combobox', { name: 'Site', exact: true }).selectOption({ label: site.name });
-      await page.getByLabel('Find plan', { exact: true }).fill(stamp);
+      await page.getByLabel('Rechercher une formule', { exact: true }).fill(stamp);
       await expect(page).toHaveURL((url) => url.searchParams.get('planQ') === stamp);
       await chooseMembershipMember(page, `Recovery${stamp}`, memberName);
-      await page.getByLabel('Plan', { exact: true }).selectOption({ label: `${stalePlanName} · 300.00 MAD` });
-      const planSearch = page.getByLabel('Find plan', { exact: true });
-      const planChoice = page.getByLabel('Plan', { exact: true });
+      await page.getByLabel('Formule', { exact: true }).selectOption({ label: `${stalePlanName} · 300,00 MAD` });
+      const planSearch = page.getByLabel('Rechercher une formule', { exact: true });
+      const planChoice = page.getByLabel('Formule', { exact: true });
       await planSearch.fill(currentPlanName);
       await expect(planChoice.locator(`option[value="${stalePlanId}"]`)).toHaveCount(0);
       await expect(planChoice, 'filtering out the selected plan requires a new choice').toHaveValue('');
@@ -45,36 +45,36 @@ test('a stale plan selection shows a recoverable conflict and refreshed choices 
       await expect(planChoice.locator(`option[value="${stalePlanId}"]`)).toHaveCount(1);
       await expect(planChoice, 'broadening the filter keeps the choice empty').toHaveValue('');
       await planChoice.selectOption(stalePlanId);
-      await page.getByLabel('Start date', { exact: true }).fill(startDate);
-      await page.getByLabel('End date', { exact: true }).fill(endDate);
-      await page.getByLabel('Recorded status', { exact: true }).selectOption({ label: 'Active' });
+      await page.getByLabel('Date de début', { exact: true }).fill(startDate);
+      await page.getByLabel('Date de fin', { exact: true }).fill(endDate);
+      await page.getByLabel('Statut enregistré', { exact: true }).selectOption({ label: 'Actif' });
       expect(rows(), 'no membership exists before the stale submission').toEqual([]);
     });
 
     await test.step('deactivate the selected plan while the filled form remains open', async () => {
       acceptance.harness.adminSql(`UPDATE app.membership_plans SET is_active = false WHERE id = '${stalePlanId}';`);
-      await page.getByRole('button', { name: 'Create membership', exact: true }).click();
-      await expect(page.getByRole('main').getByRole('alert'), 'the server rejection has actionable conflict feedback').toHaveText('This change conflicts with the current member, plan, or membership.');
+      await page.getByRole('button', { name: 'Créer un abonnement', exact: true }).click();
+      await expect(page.getByRole('main').getByRole('alert'), 'the server rejection has actionable conflict feedback').toHaveText('Cette modification est en conflit avec le membre, la formule ou l’abonnement actuel.');
       await expect(page, 'a rejected save keeps the user on creation').toHaveURL((url) => url.pathname === '/dashboard/memberships/new' && url.searchParams.get('organization') === owner.organizationId);
-      await expect(page.getByRole('button', { name: 'Create membership', exact: true }), 'the form recovers from pending state').toBeEnabled();
+      await expect(page.getByRole('button', { name: 'Créer un abonnement', exact: true }), 'the form recovers from pending state').toBeEnabled();
       expect(rows(), 'the rejected stale selection writes no membership').toEqual([]);
     });
 
     await test.step('refresh choices and submit an available plan', async () => {
-      await page.getByLabel('Find plan', { exact: true }).fill(currentPlanName);
-      const plans = page.getByLabel('Plan', { exact: true });
-      await expect(plans.locator(`option[value="${currentPlanId}"]`), 'refresh retains the available plan').toHaveText(`${currentPlanName} · 200.00 MAD`);
+      await page.getByLabel('Rechercher une formule', { exact: true }).fill(currentPlanName);
+      const plans = page.getByLabel('Formule', { exact: true });
+      await expect(plans.locator(`option[value="${currentPlanId}"]`), 'refresh retains the available plan').toHaveText(`${currentPlanName} · 200,00 MAD`);
       await expect(plans.locator(`option[value="${stalePlanId}"]`), 'refresh removes the inactive selection').toHaveCount(0);
       await chooseMembershipMember(page, `Recovery${stamp}`, memberName);
-      await plans.selectOption({ label: `${currentPlanName} · 200.00 MAD` });
-      await page.getByLabel('Start date', { exact: true }).fill(startDate);
-      await page.getByLabel('End date', { exact: true }).fill(endDate);
-      await page.getByLabel('Recorded status', { exact: true }).selectOption({ label: 'Active' });
-      await page.getByRole('button', { name: 'Create membership', exact: true }).click();
+      await plans.selectOption({ label: `${currentPlanName} · 200,00 MAD` });
+      await page.getByLabel('Date de début', { exact: true }).fill(startDate);
+      await page.getByLabel('Date de fin', { exact: true }).fill(endDate);
+      await page.getByLabel('Statut enregistré', { exact: true }).selectOption({ label: 'Actif' });
+      await page.getByRole('button', { name: 'Créer un abonnement', exact: true }).click();
       await expect(page, 'the corrected save opens its scoped membership detail').toHaveURL((url) =>
         /^\/dashboard\/memberships\/[0-9a-f-]{36}$/.test(url.pathname) && url.searchParams.get('organization') === owner.organizationId);
       await page.reload();
-      await expect(page.getByRole('heading', { name: 'Membership details', exact: true }), 'the recovered result survives refresh').toBeVisible();
+      await expect(page.getByRole('heading', { name: 'Détails de l’abonnement', exact: true }), 'the recovered result survives refresh').toBeVisible();
       await expect(page.getByRole('link', { name: memberName, exact: true }), 'the result belongs to the intended member').toHaveAttribute('href', `/dashboard/members/${memberId}?organization=${owner.organizationId}`);
       await expect(page.getByRole('link', { name: currentPlanName, exact: true }), 'the result uses the corrected plan').toHaveAttribute('href', `/dashboard/plans/${currentPlanId}?organization=${owner.organizationId}`);
       await expect(page.getByText(startDate.split('-').reverse().join('/'), { exact: true }), 'the recovered result retains the chosen start date').toBeVisible();

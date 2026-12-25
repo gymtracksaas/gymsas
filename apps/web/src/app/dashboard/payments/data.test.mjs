@@ -20,11 +20,13 @@ const pageModules = new Set([
   new URL("../members/_components/member-state.tsx", import.meta.url).href,
   new URL("../staff/page.tsx", import.meta.url).href,
   new URL("../staff/_components/staff-state.tsx", import.meta.url).href,
+  new URL("../_components/workspace-refusal.tsx", import.meta.url).href,
 ]);
 const presentationModules = new Map([
   ["next/link", "export default ({ children }) => children"],
   ["@/components/pagination", "export const Pagination = () => null"],
   ["@/components/ui/skeleton", "export const Skeleton = () => null"],
+  ["@/components/status", "export const StatusPill = ({ label }) => label"],
   ["@/components/ui/badge", "export const Badge = ({ children }) => children"],
   ["@/components/ui/select", "export const NativeSelect = ({ children }) => children"],
   ["@/components/ui/table", "export const Table = ({ children }) => children"],
@@ -41,6 +43,7 @@ const presentationModules = new Map([
   ["../deadlines/checkout-triggers", "export const CodeButton = () => null"],
   ["./checkout-workspace", "export const CheckoutWorkspace = ({ children }) => children"],
   ["./checkout-triggers", "export const CodeButton = () => null; export const RowActions = () => null"],
+  ["./action-cells", "export const ActionCells = ({ reminder, actions }) => [reminder, actions]"],
   ["./deadline-export", "export const DeadlineExport = () => null"],
   ["./reminder-buttons", "export const ReminderButtons = () => null"],
   ["./_components/add-member-dialog", "export const AddMemberDialog = () => null"],
@@ -51,13 +54,15 @@ const presentationModules = new Map([
   ["../_components/live-filter-form", "export const LiveFilterForm = ({ children }) => children"],
   ["@/app/dashboard/_components/live-filter-form", "export const LiveFilterForm = ({ children }) => children"],
   ["../_components/workspace-shell", "export const WorkspaceShell = ({ children }) => children"],
+  ["./workspace-shell", "export const WorkspaceShell = ({ children }) => children"],
+  ["./dashboard-form-dialog", "export const FormDialogBody = ({ children }) => children"],
   ["../_components/dashboard-shell", "export const WorkspaceScopeClear = () => null"],
   ["../../_components/dashboard-shell", "export const WorkspaceScopeClear = () => null"],
   ["./ledger-shortcuts", "export const LedgerShortcuts = () => null"],
   ["./ledger-retry", "export const RetryLedger = () => 'Réessayer'"],
   ["./collector-combobox", "export const LedgerCollectorCombobox = ({ selectedLabel }) => selectedLabel"],
   ["./reverse-dialog", "export const ReversePaymentController = ({ children }) => children; export const ReversePaymentTrigger = () => null"],
-  ["./_components/create-staff-form", "export const CreateStaffForm = () => null"],
+  ["./_components/add-staff-dialog", "export const AddStaffButton = () => null; export const AddStaffProvider = ({ children }) => children"],
   ["../payments/pin-controls", "export const CashPinToggle = () => null"],
   ["next/headers", "export const cookies = async () => ({ get: () => undefined })"],
 ]);
@@ -83,6 +88,7 @@ module.registerHooks({
     if (specifier === "next/navigation") return nextResolve("next/dist/client/components/redirect.js", context);
     if (specifier === "./_components/staff-state") return nextResolve("./_components/staff-state.tsx", context);
     if (specifier === "./_components/member-state") return nextResolve("./_components/member-state.tsx", context);
+    if (specifier === "../_components/workspace-refusal") return nextResolve("../_components/workspace-refusal.tsx", context);
     if (specifier === "@/lib/api/server-api") return nextResolve(new URL("server-api.ts", API_LIBRARY_PATH).href, context);
     if (specifier === "@/lib/api/customer-api") return { url: CUSTOMER_API_PATH, shortCircuit: true };
     if (specifier === "./auth.ts" && context.parentURL?.startsWith(API_LIBRARY_PATH)) {
@@ -253,7 +259,7 @@ const contextResponse = (organizations) => Response.json({
 });
 
 for (const [Page, route, listPath, denied, empty] of [
-  [MembersPage, "/dashboard/members", "/members", "You do not have access", "No members yet"],
+  [MembersPage, "/dashboard/members", "/members", "Votre rôle ne donne pas accès à la page Membres.", "Aucun membre pour le moment"],
   [DeadlinesPage, "/dashboard/deadlines", "/membership-deadlines", "Accès refusé", "Aucune échéance"],
 ]) {
   test(`${route} renders from one projected list read with no context call`, async () => {
@@ -357,9 +363,10 @@ test("a list-only Staff visit makes one directory read and no role option read",
   };
 
   const html = await renderPage(StaffPage, { organization: ORGANIZATION_ID, offset: "25" });
-  assert.match(html, /No staff yet/);
+  assert.match(html, /Aucune personne dans l’équipe/);
   assert.deepEqual(requestedPaths(), ["/staff"]);
-  assert.equal(dispatched("/staff-roles").length, 0, "role options wait for the first form intent");
+  assert.equal(new URL(calls[0].url).searchParams.get("excludeOwner"), "true");
+  assert.equal(dispatched("/staff-roles").length, 0, "role options wait for the dialog");
 });
 
 test("Payments ledger failures never render the selected collector", async () => {
@@ -395,6 +402,15 @@ test("both pages redirect revoked or denied unscoped sessions to no access", asy
       await assert.rejects(renderPage(Page, {}), { digest: `NEXT_REDIRECT;replace;${destination};307;` });
       assert.deepEqual(requestedPaths(), ["/v1/me/context"]);
     }
+  }
+});
+
+test("Caisse offers Réinitialiser only for a filter in the address, including an invalid date", async () => {
+  const page = (params) => renderPage(PaymentsPage, { organization: ORGANIZATION_ID, ...params });
+  assert.doesNotMatch(await page({}), /Réinitialiser/);
+  assert.doesNotMatch(await page({ siteId: "", receivedFrom: "" }), /Réinitialiser/);
+  for (const params of [{ reversal: "active" }, { siteId: id(2) }, { receivedFrom: "2026-11-01" }, { receivedFrom: "2026-02-31" }]) {
+    assert.equal((await page(params)).match(/Réinitialiser/g)?.length, 1, JSON.stringify(params));
   }
 });
 
@@ -465,14 +481,14 @@ test("invalid filters and foreign organizations retain the existing page errors"
   assert.match(await renderPage(PaymentsPage, { organization: ORGANIZATION_ID, offset: "invalid" }), /Caisse indisponible/);
   assert.deepEqual(requestedPaths(), [], "an invalid query dispatches nothing");
   assert.match(await renderPage(PaymentsPage, { organization: id(99) }), /Accès refusé/);
-  assert.deepEqual(requestedPaths(), [ledgerPath]);
+  assert.deepEqual(requestedPaths(), [ledgerPath, "/v1/me/context"]);
 
   calls.length = 0;
-  assert.match(await renderPage(StaffPage, { organization: ["invalid"] }), /Check the staff details/);
-  assert.match(await renderPage(StaffPage, { organization: "invalid" }), /Check the staff details/);
+  assert.match(await renderPage(StaffPage, { organization: ["invalid"] }), /Vérifiez les informations de la personne/);
+  assert.match(await renderPage(StaffPage, { organization: "invalid" }), /Vérifiez les informations de la personne/);
   assert.deepEqual(requestedPaths(), []);
 
-  assert.match(await renderPage(StaffPage, { organization: id(99) }), /Only the gym Owner/);
+  assert.match(await renderPage(StaffPage, { organization: id(99) }), /Seul un propriétaire/);
   assert.equal(dispatched("/staff-roles").length, 0);
 });
 
@@ -484,12 +500,14 @@ test("suspended staff organizations stay read-only without a role lookup", async
     : fallback(request);
 
   const html = await renderPage(StaffPage, { organization: ORGANIZATION_ID });
-  assert.match(html, /This organization is read-only/);
+  assert.match(html, /Cette salle est en lecture seule/);
+  assert.match(html, /Aucune personne dans l’équipe/);
+  assert.doesNotMatch(html, /Code de caisse/);
   assert.deepEqual(requestedPaths(), ["/staff"]);
 });
 
 test("an owner fetches all three sections with one overview request", async () => {
-  const result = loadDashboardOverview(ORGANIZATION_ID, id(10), { showDeadlines: true, showCash: true });
+  const result = loadDashboardOverview(ORGANIZATION_ID, id(10), { showDeadlines: true, showCash: true, showOverdue: false });
   assert.equal((await result.summary).today.netAmountMinor, "30000");
   assert.deepEqual((await result.upcoming).items, []);
   assert.deepEqual((await result.expired).items, []);
@@ -513,7 +531,7 @@ test("the overview resolves each section as its line arrives before the stream c
       },
     }), { headers: { "content-type": "application/x-ndjson" } });
   };
-  const result = loadDashboardOverview(ORGANIZATION_ID, id(10), { showDeadlines: true, showCash: true });
+  const result = loadDashboardOverview(ORGANIZATION_ID, id(10), { showDeadlines: true, showCash: true, showOverdue: false });
   await streamReady.promise;
   let opened;
   let upcoming;
@@ -552,7 +570,7 @@ test("the overview resolves each section as its line arrives before the stream c
 
 test("the overview stream supplies the selected workspace before sections are decided", async () => {
   const fallback = respond;
-  const summary = { total: 2, importantAnnouncement: null, refreshAfterMs: 5000 };
+  const summary = { total: 2, unread: 1, importantAnnouncement: null, refreshAfterMs: 5000 };
   respond = ({ url }) => url.endsWith("/dashboard-overview")
     ? overviewResponse(
       { workspace: { user: { id: id(10), email: "staff@example.test" }, organization: currentOrganization, organizationCount: 1, platformAdmin: false, announcementSummary: summary } },
@@ -566,8 +584,8 @@ test("the overview stream supplies the selected workspace before sections are de
   const opened = await result.workspace;
   assert.equal(opened.ok, true);
   assert.equal(opened.data.organization.id, ORGANIZATION_ID);
-  assert.deepEqual(opened.data.announcementSummary, { total: 2, important: null, refreshAfterMs: 5000 });
-  decision.resolve({ showDeadlines: true, showCash: true });
+  assert.deepEqual(opened.data.announcementSummary, { total: 2, unread: 1, important: null, refreshAfterMs: 5000 });
+  decision.resolve({ showDeadlines: true, showCash: true, showOverdue: false });
   assert.deepEqual((await result.upcoming).items, []);
   assert.equal((await result.summary).today.netAmountMinor, "30000");
   assert.equal(dispatched("/dashboard-overview").length, 1);
@@ -595,7 +613,7 @@ test("an overview without a workspace frame resolves as unsupported while a 503 
 });
 
 test("a login entry overview sends no organization header and adopts only a single verified workspace", async () => {
-  const summary = { total: 0, importantAnnouncement: null, refreshAfterMs: 5000 };
+  const summary = { total: 0, unread: 0, importantAnnouncement: null, refreshAfterMs: 5000 };
   const workspace = (overrides = {}) => ({
     user: { id: id(10), email: "staff@example.test" },
     organization: currentOrganization,
@@ -613,8 +631,8 @@ test("a login entry overview sends no organization header and adopts only a sing
   const opened = await result.workspace;
   assert.equal(opened.ok, true);
   assert.equal(opened.data.organization.id, ORGANIZATION_ID);
-  assert.deepEqual(opened.data.announcementSummary, { total: 0, important: null, refreshAfterMs: 5000 });
-  decision.resolve({ showDeadlines: true, showCash: true });
+  assert.deepEqual(opened.data.announcementSummary, { total: 0, unread: 0, important: null, refreshAfterMs: 5000 });
+  decision.resolve({ showDeadlines: true, showCash: true, showOverdue: false });
   assert.equal((await result.summary).today.netAmountMinor, "30000");
   const [call] = dispatched("/dashboard-overview");
   assert.equal(new URL(call.url).search, "?entry=login");
@@ -685,7 +703,7 @@ test("an overview with a malformed workspace frame resolves as unsupported", asy
   const decision = Promise.withResolvers();
   const result = loadDashboardOverview(ORGANIZATION_ID, null, decision.promise);
   assert.deepEqual(await result.workspace, { ok: false, failure: "unsupported" });
-  decision.resolve({ showDeadlines: true, showCash: false });
+  decision.resolve({ showDeadlines: true, showCash: false, showOverdue: false });
   assert.equal(await result.summary, null);
 });
 
@@ -696,7 +714,7 @@ test("Manager and custom non-revenue roles discard summary fields", async () => 
   ]) {
     currentOrganization = role;
     assert.equal(canReadCashSummary(role), false);
-    const result = loadDashboardOverview(ORGANIZATION_ID, id(10), { showDeadlines: true, showCash: canReadCashSummary(role) });
+    const result = loadDashboardOverview(ORGANIZATION_ID, id(10), { showDeadlines: true, showCash: canReadCashSummary(role), showOverdue: false });
     assert.deepEqual((await result.upcoming).items, []);
     assert.equal(await result.summary, null);
   }
@@ -728,7 +746,7 @@ test("an invalid, degraded or omitted section leaves valid sibling data availabl
     ? overviewResponse({ upcoming: { items: [], hasMore: false } }, { expired: null }, { summary: {} })
     : fallback({ url });
   const { values: [upcoming, expired, summary], outcomes } = await attributedSections(
-    () => loadDashboardOverview(ORGANIZATION_ID, id(10), { showDeadlines: true, showCash: true }),
+    () => loadDashboardOverview(ORGANIZATION_ID, id(10), { showDeadlines: true, showCash: true, showOverdue: false }),
   );
   assert.deepEqual(upcoming.items, []);
   assert.equal(expired, null);
@@ -739,7 +757,7 @@ test("an invalid, degraded or omitted section leaves valid sibling data availabl
     ? overviewResponse({ upcoming: { items: [], hasMore: false } })
     : fallback({ url });
   const omitted = await attributedSections(
-    () => loadDashboardOverview(ORGANIZATION_ID, id(10), { showDeadlines: true, showCash: false }),
+    () => loadDashboardOverview(ORGANIZATION_ID, id(10), { showDeadlines: true, showCash: false, showOverdue: false }),
   );
   assert.deepEqual(omitted.outcomes, { upcoming: "ok", expired: "missing" });
 });
@@ -751,14 +769,14 @@ test("refused overviews carry no data and emit no section telemetry", async () =
       ? Response.json({ code: status === 401 ? "SESSION_INVALIDATED" : "FORBIDDEN", message: "refused" }, { status })
       : fallback({ url });
     const { values, records } = await attributedSections(
-      () => loadDashboardOverview(ORGANIZATION_ID, id(10), { showDeadlines: true, showCash: true }),
+      () => loadDashboardOverview(ORGANIZATION_ID, id(10), { showDeadlines: true, showCash: true, showOverdue: false }),
     );
     assert.deepEqual(values, [null, null, null]);
     assert.deepEqual(records, [], status + " is a refusal, not a missing section");
   }
   respond = fallback;
   const mismatch = await attributedSections(
-    () => loadDashboardOverview(ORGANIZATION_ID, id(11), { showDeadlines: true, showCash: true }),
+    () => loadDashboardOverview(ORGANIZATION_ID, id(11), { showDeadlines: true, showCash: true, showOverdue: false }),
   );
   assert.deepEqual(mismatch.values, [null, null, null]);
   assert.deepEqual(mismatch.records, []);
@@ -766,7 +784,7 @@ test("refused overviews carry no data and emit no section telemetry", async () =
   globalThis.__ledgerProbe.auth = { user: null, accessToken: null };
   try {
     const signedOut = await attributedSections(
-      () => loadDashboardOverview(ORGANIZATION_ID, id(10), { showDeadlines: true, showCash: true }),
+      () => loadDashboardOverview(ORGANIZATION_ID, id(10), { showDeadlines: true, showCash: true, showOverdue: false }),
     );
     assert.deepEqual(signedOut.values, [null, null, null]);
     assert.deepEqual(signedOut.records, []);
@@ -782,7 +800,7 @@ test("an authorized overview that fails or is interrupted reports each unread se
     ? Response.json({ code: "SERVICE_UNAVAILABLE", message: "unavailable" }, { status: 503 })
     : fallback({ url });
   const failed = await attributedSections(
-    () => loadDashboardOverview(ORGANIZATION_ID, id(10), { showDeadlines: true, showCash: true }),
+    () => loadDashboardOverview(ORGANIZATION_ID, id(10), { showDeadlines: true, showCash: true, showOverdue: false }),
   );
   assert.deepEqual(failed.values, [null, null, null]);
   assert.deepEqual(failed.outcomes, { upcoming: "missing", expired: "missing", summary: "missing" });
@@ -804,7 +822,7 @@ test("an authorized overview that fails or is interrupted reports each unread se
     }, { highWaterMark: 0 }), { headers: { "content-type": "application/x-ndjson" } })
     : fallback({ url });
   const interrupted = await attributedSections(
-    () => loadDashboardOverview(ORGANIZATION_ID, id(10), { showDeadlines: true, showCash: true }),
+    () => loadDashboardOverview(ORGANIZATION_ID, id(10), { showDeadlines: true, showCash: true, showOverdue: false }),
   );
   assert.deepEqual(interrupted.values[0].items, []);
   assert.deepEqual(interrupted.values[1].items, []);
@@ -828,7 +846,7 @@ test("a deferred overview starts before its decision and keeps only the granted 
   );
   await started.promise;
   assert.equal(dispatched("/dashboard-overview").length, 1, "the overview is in flight before its decision");
-  decision.resolve({ identityId: id(10), sections: { showDeadlines: true, showCash: false } });
+  decision.resolve({ identityId: id(10), sections: { showDeadlines: true, showCash: false, showOverdue: false } });
   assert.deepEqual((await result.upcoming).items, []);
   assert.equal(await result.summary, null, "an ungranted section is discarded");
 });
@@ -836,7 +854,7 @@ test("a deferred overview starts before its decision and keeps only the granted 
 test("a refused or foreign deferred decision aborts the overview without data", async () => {
   let signal;
   const fallback = respond;
-  const foreign = { identityId: id(11), sections: { showDeadlines: true, showCash: true } };
+  const foreign = { identityId: id(11), sections: { showDeadlines: true, showCash: true, showOverdue: false } };
   for (const [value, unavailable] of [[null, false], [foreign, false], [foreign, true]]) {
     respond = (request) => {
       if (!request.url.endsWith("/dashboard-overview")) return fallback(request);
@@ -877,7 +895,7 @@ test("a deferred identity mismatch stays refused when cancelling an errored over
         decision.promise.then((next) => next?.identityId ?? null),
         decision.promise.then((next) => next?.sections ?? null),
       );
-      decision.resolve({ identityId: id(11), sections: { showDeadlines: true, showCash: true } });
+      decision.resolve({ identityId: id(11), sections: { showDeadlines: true, showCash: true, showOverdue: false } });
       return result;
     });
     assert.deepEqual(values, [null, null, null]);
@@ -940,7 +958,7 @@ test("collector filter identifies an owner without displaying an email address",
   const result = await searchLedgerCollectors({ organizationId: ORGANIZATION_ID, query: "Owner", offset: 0 });
   assert.equal(result.ok, true);
   if (!result.ok) return;
-  assert.equal(result.items[0].label, "Owner");
+  assert.equal(result.items[0].label, "Propriétaire");
   assert.ok(result.items[0].detail.includes(id(107)));
   assert.equal(JSON.stringify(result).includes("private@example.test"), false);
 });
@@ -1116,6 +1134,7 @@ test("one collector lookup issues one authorized staff request with no context o
   assert.equal(calls.length, 1);
   const [call] = calls;
   assert.equal(new URL(call.url).pathname, "/staff");
+  assert.equal(new URL(call.url).searchParams.has("excludeOwner"), false, "Caisse still names cash the Owner collected");
   const headers = Object.fromEntries(Object.entries(call.headers ?? {}).map(([name, value]) => [name.toLowerCase(), value]));
   assert.equal(headers["x-organization-id"], ORGANIZATION_ID);
   assert.equal(headers.authorization, "Bearer verified-token");
@@ -1200,4 +1219,32 @@ test("resolveLedgerCollector keeps a held old-organization lookup from shadowing
 
 after(() => {
   globalThis.fetch = realFetch;
+});
+
+test("the overdue section is delivered, attributed and kept apart from its siblings", async () => {
+  const fallback = respond;
+  const overdueRow = {
+    membershipId: id(70), periodId: id(71), name: "Late Member", memberNumber: "GT-000123", phone: null,
+    site: "Centre", plan: null, date: "2026-11-22", paymentState: "overdue",
+  };
+  const page = { items: [], hasMore: false };
+  const read = async (overdue, showOverdue = true) => {
+    respond = ({ url }) => url.endsWith("/dashboard-overview")
+      ? overviewResponse({ upcoming: page }, { expired: page }, ...(overdue === undefined ? [] : [{ overdue }]))
+      : fallback({ url });
+    let list;
+    const { values: [upcoming, expired], outcomes } = await attributedSections(() => {
+      const overview = loadDashboardOverview(ORGANIZATION_ID, id(10), { showDeadlines: true, showCash: false, showOverdue });
+      list = overview.overdue;
+      return overview;
+    });
+    assert.deepEqual([upcoming.items, expired.items], [[], []]);
+    return { list: await list, outcome: outcomes.overdue };
+  };
+  const delivered = await read({ items: [overdueRow], hasMore: true });
+  assert.deepEqual(delivered, { list: { items: [overdueRow], hasMore: true }, outcome: "ok" });
+  assert.deepEqual(await read(null), { list: null, outcome: "degraded" });
+  assert.deepEqual(await read({ items: "none" }), { list: null, outcome: "invalid" });
+  assert.deepEqual(await read(undefined), { list: null, outcome: "missing" });
+  assert.deepEqual(await read({ items: [overdueRow], hasMore: false }, false), { list: null, outcome: undefined });
 });

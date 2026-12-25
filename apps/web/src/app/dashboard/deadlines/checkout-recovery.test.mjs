@@ -25,12 +25,10 @@ test("each recovery carries one next action", () => {
   assert.equal(cashRecoveryNext("permission"), "back-home");
 });
 
-test("messages stay in the screen language and name the real cause", () => {
-  assert.equal(cashRecoveryMessage("invalid", "fr"), "Code de caisse incorrect. Réessayez.");
-  assert.equal(cashRecoveryMessage("required", "fr"), "Votre code de caisse n’est pas configuré.");
-  assert.match(cashRecoveryMessage("permission", "fr"), /propriétaire de la salle/);
-  assert.equal(cashRecoveryMessage("invalid", "en"), "Incorrect cash code. Try again.");
-  assert.match(cashRecoveryMessage("permission", "en"), /gym owner/);
+test("messages name the real cause", () => {
+  assert.equal(cashRecoveryMessage("invalid"), "Code de caisse incorrect. Réessayez.");
+  assert.equal(cashRecoveryMessage("required"), "Votre code de caisse n’est pas configuré.");
+  assert.match(cashRecoveryMessage("permission"), /propriétaire de la salle/);
 });
 
 test("a refusal that follows an unconfirmed attempt says it may already be recorded", () => {
@@ -39,7 +37,7 @@ test("a refusal that follows an unconfirmed attempt says it may already be recor
   const locked = { code: "CASH_CODE_LOCKED", message: "ignored" };
 
   assert.equal(checkoutRetryNotice(conflict, false), "La situation a changé.");
-  assert.equal(checkoutRetryNotice(locked, false), cashRecoveryMessage("locked", "fr"));
+  assert.equal(checkoutRetryNotice(locked, false), cashRecoveryMessage("locked"));
   assert.equal(checkoutRetryNotice(conflict, true), `La situation a changé. ${warning}`);
-  assert.equal(checkoutRetryNotice(locked, true), `${cashRecoveryMessage("locked", "fr")} ${warning}`);
+  assert.equal(checkoutRetryNotice(locked, true), `${cashRecoveryMessage("locked")} ${warning}`);
 });

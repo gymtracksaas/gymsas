@@ -274,6 +274,7 @@ describe('Owner staff creation through real restricted-role PostgreSQL (GYM-83)'
     // reached storage, logs under test or the HTTP response.
     expect(sent).toHaveBeenCalledTimes(1);
     expect(sent.mock.calls[0]?.[0]?.temporaryPassword.length).toBeGreaterThanOrEqual(16);
+    expect(sent.mock.calls[0]?.[0]).toMatchObject({ recipient: 'staff' });
     const columns = await admin`SELECT column_name FROM information_schema.columns
       WHERE table_schema = 'private' AND table_name = 'credential_gates'
         AND column_name ILIKE '%password%'`;

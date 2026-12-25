@@ -13,10 +13,14 @@ import { PageHeader } from "@/components/page-header";
 import { Card } from "@/components/ui/card";
 import { formatSiteDate } from "@/lib/format";
 import { WorkspaceScopeClear } from "../_components/dashboard-shell";
+import { WorkspaceRefusal, resolveRefusedWorkspace } from "../_components/workspace-refusal";
+import { pageRefusalMessage } from "../_lib/page-access";
 import { LiveFilterForm } from "../_components/live-filter-form";
+import { phoneRows } from "../_components/phone-rows";
 import { WorkspaceShell } from "../_components/workspace-shell";
 import { selectedOrganization } from "@/app/dashboard/_lib/selected-organization";
 import { validUuid } from "../members/contracts";
+import { ActionCells } from "./action-cells";
 import { DeadlineExport } from "./deadline-export";
 import { checkoutCapabilities } from "./checkout-capabilities";
 import { CheckoutWorkspace } from "./checkout-workspace";
@@ -45,6 +49,12 @@ export default async function DeadlinesPage({ searchParams }: { searchParams: Pr
   if (!result.ok) {
     if (result.failure === "unauthenticated") {
       redirect(result.code === "SESSION_INVALIDATED" ? SESSION_INVALIDATED_REAUTH_PATH : "/login");
+    }
+    if (result.failure === "forbidden") {
+      const refused = await resolveRefusedWorkspace(selectedId, request, result);
+      if (refused) {
+        return <WorkspaceRefusal organization={refused.organization} workspace={refused.workspace} page="deadlines" title="Accès refusé" message={pageRefusalMessage("deadlines", refused.organization)} />;
+      }
     }
     return <Unavailable denied={result.failure === "forbidden"} />;
   }
@@ -95,7 +105,7 @@ function Unavailable({ denied = false }: { denied?: boolean }) {
     <>
       <WorkspaceScopeClear />
       <AppScreen lang="fr-MA" eyebrow="Gymtrack · Espace de travail" title={denied ? "Accès refusé" : "Échéances indisponibles"}
-        lead={denied ? "Vérifiez que vous êtes propriétaire de cette organisation et que le site lui appartient." : "Vérifiez les filtres ou réessayez depuis le tableau de bord."}
+        lead={denied ? "Vérifiez que vous êtes propriétaire de cette salle et que le site lui appartient." : "Vérifiez les filtres ou réessayez depuis le tableau de bord."}
         width="wide">
         <ActionLink emphasis="primary" href="/dashboard">Retour au tableau de bord</ActionLink>
       </AppScreen>
@@ -108,32 +118,37 @@ function DeadlineRows({ result, organizationId, filters, offset, canOperate, rem
   const columns = ["Nom complet", "Matricule", "Site", "Formule", deadlineDateLabels[filters.view], "Règlement", "Rappel"];
   return <>
       {data.items.length ? (
-        <Card className="gap-0 overflow-x-auto rounded-2xl p-0">
-          <Table className="w-full min-w-[42rem] text-left text-sm">
-            <thead className="border-b border-border bg-muted/50 text-muted-foreground">
+        <Card className={phoneRows.frame}>
+          <Table role="table" className={`${phoneRows.table} sm:min-w-[42rem]`}>
+            <thead className={phoneRows.head}>
               <tr>{[...columns, ...(canOperate ? ["Actions"] : [])].map(column => <th key={column} scope="col" className="px-4 py-3 font-medium">{column}</th>)}</tr>
             </thead>
-            <tbody className="divide-y divide-border">
+            <tbody role="rowgroup" className={phoneRows.body}>
               {data.items.map(item => (
-                <tr key={item.periodId ?? item.membershipId}>
-                  <td className="px-4 py-3 font-medium">
+                <tr key={item.periodId ?? item.membershipId} role="row" aria-label={`${item.name} ${item.memberNumber}`} className={phoneRows.row}>
+                  <td role="cell" className={`${phoneRows.cell} font-medium`}>
                     <Link prefetch={false} className="text-primary underline-offset-4 hover:underline"
                       href={`/dashboard/memberships/${item.membershipId}?organization=${organizationId}`}
                     >{item.name}</Link>
                   </td>
-                  <td className="whitespace-nowrap px-4 py-3">{item.memberNumber}</td>
-                  <td className="px-4 py-3">{item.site}</td>
-                  <td className="px-4 py-3">{item.plan ?? PLAN_UNKNOWN_LABEL}</td>
-                  <td className="whitespace-nowrap px-4 py-3"><time dateTime={item.date}>{formatSiteDate(item.date)}</time></td>
-                  <td className="whitespace-nowrap px-4 py-3">
+                  <td role="cell" className={`${phoneRows.cell} whitespace-nowrap`}>{item.memberNumber}</td>
+                  <td role="cell" className={`${phoneRows.cell} ${phoneRows.wide}`}>{item.site}</td>
+                  <td role="cell" className={`${phoneRows.cell} ${phoneRows.wide}`}>{item.plan ?? PLAN_UNKNOWN_LABEL}</td>
+                  <td role="cell" className={`${phoneRows.cell} sm:whitespace-nowrap`}>
+                    <span className={phoneRows.label}>{deadlineDateLabels[filters.view]} </span>
+                    <time dateTime={item.date}>{formatSiteDate(item.date)}</time>
+                  </td>
+                  <td role="cell" className={`${phoneRows.cell} whitespace-nowrap`}>
                     {item.paymentState === "paid"
                       ? <Badge className="border-success-border bg-success px-2.5 py-1 font-semibold text-success-foreground">Payé</Badge>
                       : paymentLabels[item.paymentState]}
                   </td>
-                  <td className="px-4 py-3">
-                    <ReminderButtons date={item.date} kind={reminderKind} name={item.name} phone={item.phone} />
-                  </td>
-                  {canOperate && <td className="px-4 py-3"><RowActions row={item} /></td>}
+                  <ActionCells
+                    reminder={<td role="cell" className={`${phoneRows.cell} ${phoneRows.actions} max-sm:order-last`}>
+                      <ReminderButtons date={item.date} kind={reminderKind} name={item.name} phone={item.phone} />
+                    </td>}
+                    actions={canOperate ? <td role="cell" className={`${phoneRows.cell} ${phoneRows.actions}`}><RowActions row={item} /></td> : null}
+                  />
                 </tr>
               ))}
             </tbody>

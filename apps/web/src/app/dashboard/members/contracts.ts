@@ -5,6 +5,7 @@ export interface Member {
   id: string;
   organizationId: string;
   siteId: string;
+  memberNumber: string | null;
   firstName: string;
   lastName: string;
   phone: string | null;
@@ -22,14 +23,17 @@ export interface MemberPage {
 }
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
+const MEMBER_NUMBER = /^GT-\d{6,}$/;
 const text = (value: unknown): value is string => typeof value === "string";
 const nullableText = (value: unknown): value is string | null => value === null || text(value);
 
 export const validateMember: ResponseValidator<Member> = (value) => {
   if (!value || typeof value !== "object" || Array.isArray(value)) throw new Error("Invalid member");
   const record = value as Record<string, unknown>;
+  const memberNumber = record.memberNumber ?? null;
   if (!text(record.id) || !UUID.test(record.id) || !text(record.organizationId) || !UUID.test(record.organizationId) ||
-      !text(record.siteId) || !UUID.test(record.siteId) || !text(record.firstName) || !text(record.lastName) ||
+      !text(record.siteId) || !UUID.test(record.siteId) ||
+      (memberNumber !== null && (!text(memberNumber) || !MEMBER_NUMBER.test(memberNumber))) || !text(record.firstName) || !text(record.lastName) ||
       !nullableText(record.phone) || !nullableText(record.email) ||
       (record.status !== "active" && record.status !== "inactive") ||
       !validTimestamp(record.createdAt) || !validTimestamp(record.updatedAt)) {
@@ -39,6 +43,7 @@ export const validateMember: ResponseValidator<Member> = (value) => {
     id: record.id,
     organizationId: record.organizationId,
     siteId: record.siteId,
+    memberNumber,
     firstName: record.firstName,
     lastName: record.lastName,
     phone: record.phone,
@@ -99,18 +104,18 @@ export function validUuid(value: string | undefined): value is string {
 
 export function memberFailureMessage(failure: CustomerFailure, code?: string): string {
   switch (failure) {
-    case "unauthenticated": return "Your session has ended. Sign in again.";
-    case "forbidden": return "You do not have access to this organization or site.";
+    case "unauthenticated": return "Votre session est terminée. Reconnectez-vous.";
+    case "forbidden": return "Vous n’avez pas accès à cette salle ou à ce site.";
     case "validation":
-      if (code === "INVALID_MEMBER_PHONE") return "Enter a 10-digit Moroccan phone starting with 05, 06 or 07, or an international number starting with +. You can also leave Phone blank.";
-      if (code === "INVALID_MEMBER_EMAIL") return "Enter a valid email address such as name@example.com, or leave Email blank.";
-      return "Check the member details and try again.";
-    case "not-found": return "This member is unavailable in the selected organization.";
-    case "organization-inactive": return "This organization is read-only while it is inactive.";
-    case "conflict": return "This change conflicts with the current member record.";
-    case "uncertain-mutation": return "We could not confirm whether the change was saved. Reload the member before trying again.";
-    case "contract-error": return "The service returned an unexpected member response.";
-    default: return "Members are temporarily unavailable. Try again shortly.";
+      if (code === "INVALID_MEMBER_PHONE") return "Saisissez un numéro marocain de 10 chiffres commençant par 05, 06 ou 07, ou un numéro international commençant par +. Vous pouvez aussi laisser le champ Téléphone vide.";
+      if (code === "INVALID_MEMBER_EMAIL") return "Saisissez une adresse e-mail valide, par exemple nom@exemple.com, ou laissez le champ E-mail vide.";
+      return "Vérifiez les informations du membre, puis réessayez.";
+    case "not-found": return "Ce membre n’est pas disponible dans la salle sélectionnée.";
+    case "organization-inactive": return "Cette salle est en lecture seule tant qu’elle n’est pas active.";
+    case "conflict": return "Cette modification est en conflit avec la fiche actuelle du membre.";
+    case "uncertain-mutation": return "Nous n’avons pas pu confirmer l’enregistrement de la modification. Rechargez la fiche du membre avant de réessayer.";
+    case "contract-error": return "Le service a renvoyé une réponse inattendue pour ce membre.";
+    default: return "Les membres sont temporairement indisponibles. Réessayez dans un instant.";
   }
 }
 
@@ -132,6 +137,10 @@ function memberNavigationQuery(organizationId: string, filters: MemberListFilter
 
 export function memberListHref(organizationId: string, filters: MemberListFilters = {}): string {
   return `/dashboard/members?${memberNavigationQuery(organizationId, filters)}`;
+}
+
+export function memberSiteName(organization: MeContextOrganization, siteId: string): string {
+  return organization.sites.find((site) => site.id.toLowerCase() === siteId.toLowerCase())?.name ?? "Ancien site autorisé";
 }
 
 export function memberDetailHref(

@@ -23,10 +23,10 @@ type FinalOutcome = Exclude<RecoveryCompletionOutcome, RetryOutcome>;
 type Stage = "reading" | "form" | FinalOutcome;
 
 const RETRY_PROBLEMS: Record<RetryOutcome, string> = {
-  rejected_password: "Use 8 to 72 characters.",
+  rejected_password: "Utilisez de 8 à 72 caractères.",
   limited: RECOVERY_LIMIT_MESSAGE,
   unavailable:
-    "Password recovery is unavailable. Try again. If the link no longer works, request a new one.",
+    "Le changement de mot de passe est indisponible. Réessayez. Si le lien ne fonctionne plus, demandez-en un nouveau.",
 };
 
 const RESULTS: Record<
@@ -34,39 +34,39 @@ const RESULTS: Record<
   { label: string; tone: StatusTone; message: string; signIn: boolean; newLink: boolean }
 > = {
   changed: {
-    label: "Done",
+    label: "Terminé",
     tone: "positive",
-    message: "Password changed. Sign in with your new password.",
+    message: "Mot de passe modifié. Connectez-vous avec votre nouveau mot de passe.",
     signIn: true,
     newLink: false,
   },
   invalid_link: {
-    label: "Link",
+    label: "Lien",
     tone: "caution",
-    message: "This link is no longer valid.",
+    message: "Ce lien n’est plus valide.",
     signIn: false,
     newLink: true,
   },
   same_password: {
-    label: "Not changed",
+    label: "Non modifié",
     tone: "caution",
     message:
-      "Choose a password that differs from your current one. This link has been used.",
+      "Choisissez un mot de passe différent de l’actuel. Ce lien a été utilisé.",
     signIn: false,
     newLink: true,
   },
   not_changed: {
-    label: "Not changed",
+    label: "Non modifié",
     tone: "critical",
-    message: "Your password was not changed. This link has been used.",
+    message: "Votre mot de passe n’a pas été modifié. Ce lien a été utilisé.",
     signIn: false,
     newLink: true,
   },
   unknown: {
-    label: "Not confirmed",
+    label: "Non confirmé",
     tone: "critical",
     message:
-      "We could not confirm that your password changed. Try signing in with the new password. If that fails, request a new link.",
+      "Nous n’avons pas pu confirmer le changement de votre mot de passe. Essayez de vous connecter avec le nouveau. En cas d’échec, demandez un nouveau lien.",
     signIn: true,
     newLink: true,
   },
@@ -85,7 +85,7 @@ export default function ResetPasswordForm() {
   const secret = useRef<string | null>(null);
   const inFlight = useRef(false);
   const result = useRef<HTMLDivElement>(null);
-  const label = pending ? "Changing password…" : "Change password";
+  const label = pending ? "Modification du mot de passe…" : "Modifier le mot de passe";
 
   useEffect(() => {
     let active = true;
@@ -143,7 +143,7 @@ export default function ResetPasswordForm() {
   }
 
   if (stage === "reading") {
-    return <p className="text-sm text-muted-foreground" role="status">Opening your link…</p>;
+    return <p className="text-sm text-muted-foreground" role="status">Ouverture de votre lien…</p>;
   }
 
   if (stage !== "form") {
@@ -155,18 +155,18 @@ export default function ResetPasswordForm() {
         </StatusMessage>
         {stage === "changed" ? (
           <p className="mt-3 text-sm leading-relaxed text-muted-foreground">
-            If the first sign-in is refused, try once more.
+            Si la première connexion est refusée, réessayez une fois.
           </p>
         ) : null}
         <ActionRow>
           {view.signIn ? (
             <ActionLink emphasis="primary" href="/login?reauth=1">
-              Go to sign in
+              Aller à la connexion
             </ActionLink>
           ) : null}
           {view.newLink ? (
             <ActionLink emphasis={view.signIn ? "secondary" : "primary"} href="/forgot-password">
-              Request a new link
+              Demander un nouveau lien
             </ActionLink>
           ) : null}
         </ActionRow>
@@ -178,7 +178,7 @@ export default function ResetPasswordForm() {
   return (
     <form className="space-y-5" onSubmit={handleSubmit}>
       {problem ? (
-        <StatusMessage id="reset-error" label="Not changed" tone="critical">
+        <StatusMessage id="reset-error" label="Non modifié" tone="critical">
           {problem}
         </StatusMessage>
       ) : null}
@@ -188,11 +188,11 @@ export default function ResetPasswordForm() {
         disabled={pending}
         hint={PASSWORD_RULE_HINT}
         id="new-password"
-        label="New password"
+        label="Nouveau mot de passe"
         minLength={8}
         name="new-password"
         onChange={setPassword}
-        placeholder="New password"
+        placeholder="Nouveau mot de passe"
         required
         type="password"
         value={password}
@@ -202,11 +202,11 @@ export default function ResetPasswordForm() {
         describedBy={describedBy}
         disabled={pending}
         id="confirm-password"
-        label="Confirm new password"
+        label="Confirmer le nouveau mot de passe"
         minLength={8}
         name="confirm-password"
         onChange={setConfirmation}
-        placeholder="Repeat the new password"
+        placeholder="Répétez le nouveau mot de passe"
         required
         type="password"
         value={confirmation}

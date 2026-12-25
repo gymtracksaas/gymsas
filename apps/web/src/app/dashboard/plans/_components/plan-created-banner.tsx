@@ -37,7 +37,7 @@ export function PlanCreatedBanner({ planId, planName }: { planId: string; planNa
     >
       <CheckCircle2 aria-hidden="true" className="mt-0.5 size-4 shrink-0" />
       <span className="min-w-0 break-words">
-        Plan created: <strong className="font-semibold">{planName}</strong>
+        Formule créée : <strong className="font-semibold">{planName}</strong>
       </span>
     </Alert>
   );

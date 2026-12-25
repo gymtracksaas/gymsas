@@ -33,31 +33,31 @@ export async function NewPlanScreen({ searchParams, inDialog = false }: { inDial
     platformAdmin: context.context.platformAdmin,
   };
   const plansHref = `/dashboard/plans?organization=${encodeURIComponent(organization.id)}`;
-  const trail = [{ label: "Plans", href: plansHref }, { label: "Add plan" }];
+  const trail = [{ label: "Formules", href: plansHref }, { label: "Ajouter une formule" }];
   // Owner-only write surface: the capability is decided from fresh context
   // before any form is rendered, and the create Server Action re-checks the
   // live Owner role before writing.
   if (organization.role !== "owner" || organization.status !== "active") {
     return <FormWorkspace organization={organization} workspace={workspace} trail={trail}>
       <section aria-labelledby="plan-creation-state-heading" className="flex flex-col gap-3">
-        <h1 className="text-3xl font-semibold tracking-tight break-words sm:text-4xl" id="plan-creation-state-heading">Plan creation is unavailable</h1>
-        <p className="max-w-3xl text-[15px] leading-relaxed text-muted-foreground">{organization.status !== "active" ? "This organization is read-only while it is not active." : "Only an Owner can manage membership plans."}</p>
+        <h1 className="text-3xl font-semibold tracking-tight break-words sm:text-4xl" id="plan-creation-state-heading">Création de formule indisponible</h1>
+        <p className="max-w-3xl text-[15px] leading-relaxed text-muted-foreground">{organization.status !== "active" ? "Cette salle est en lecture seule tant qu’elle n’est pas active." : "Seul un propriétaire peut gérer les formules."}</p>
       </section>
       <Card className="gap-4 rounded-2xl p-5">
-        <ActionLink emphasis="secondary" href={plansHref}>Back to plans</ActionLink>
+        <ActionLink emphasis="secondary" href={plansHref}>Retour aux formules</ActionLink>
       </Card>
     </FormWorkspace>;
   }
   return <FormWorkspace organization={organization} workspace={workspace} trail={trail}>
     <section aria-labelledby="add-plan-heading" className="flex flex-col gap-3">
-      <h1 className="text-3xl font-semibold tracking-tight break-words sm:text-4xl" id="add-plan-heading">Add plan</h1>
-      <p className="max-w-3xl text-[15px] leading-relaxed text-muted-foreground">Prices are saved to two decimal places without rounding. Duration does not calculate membership dates.</p>
+      <h1 className="text-3xl font-semibold tracking-tight break-words sm:text-4xl" id="add-plan-heading">Ajouter une formule</h1>
+      <p className="max-w-3xl text-[15px] leading-relaxed text-muted-foreground">Les prix sont enregistrés avec deux décimales, sans arrondi. La durée ne calcule pas les dates des abonnements.</p>
     </section>
     <Card className="max-w-2xl gap-4 rounded-2xl p-5 sm:p-7">
       <UnsavedChangesScope>
         <PlanForm action={createPlanAction} organizationId={organization.id} />
         <div>
-          <FormCancelLink className={workspaceLinkClass} href={plansHref}>Cancel</FormCancelLink>
+          <FormCancelLink className={workspaceLinkClass} href={plansHref}>Annuler</FormCancelLink>
         </div>
       </UnsavedChangesScope>
     </Card>

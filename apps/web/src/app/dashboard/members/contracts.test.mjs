@@ -13,6 +13,7 @@ import {
   memberListHref,
   memberPageResponseValidator,
   memberResponseValidator,
+  memberSiteName,
   validateMember,
   validateMemberPage,
 } from "./contracts.ts";
@@ -23,6 +24,7 @@ const MEMBER = {
   id: "00000000-0000-4000-8000-000000000055",
   organizationId: ORG,
   siteId: SITE_A,
+  memberNumber: "GT-000011",
   firstName: "Ranya",
   lastName: "Idrissi",
   phone: null,
@@ -37,6 +39,23 @@ test("member validators accept canonical resource and bounded page contract", ()
   assert.deepEqual(validateMemberPage({ items: [MEMBER], limit: 25, offset: 0, hasMore: false }), {
     items: [MEMBER], limit: 25, offset: 0, hasMore: false,
   });
+});
+
+test("a response from the previous API has no member number and stays valid", () => {
+  const { memberNumber: _absent, ...previous } = MEMBER;
+  assert.equal("memberNumber" in previous, false);
+  assert.deepEqual(memberResponseValidator(ORG, MEMBER.id)(previous), { ...MEMBER, memberNumber: null });
+  assert.deepEqual(memberPageResponseValidator(ORG, 25, 0)({ items: [previous, MEMBER], limit: 25, offset: 0, hasMore: false }).items, [
+    { ...MEMBER, memberNumber: null }, MEMBER,
+  ]);
+  assert.equal(validateMember({ ...MEMBER, memberNumber: "GT-9223372036854775807" }).memberNumber, "GT-9223372036854775807");
+});
+
+test("a member site is named from the authorized sites of the page", () => {
+  const organization = { id: ORG, name: "Gym", role: "manager", status: "active", sites: [{ id: SITE_A, name: "Centre", timezone: "Africa/Casablanca" }] };
+  assert.equal(memberSiteName(organization, SITE_A.toUpperCase()), "Centre");
+  assert.equal(memberSiteName(organization, "00000000-0000-4000-8000-000000000022"), "Ancien site autorisé");
+  assert.equal(memberSiteName({ ...organization, sites: [] }, SITE_A), "Ancien site autorisé");
 });
 
 test("member responses bind organization and identity and return only allowlisted fields", () => {
@@ -84,6 +103,10 @@ test("member validators reject malformed ids, statuses, contacts, and page envel
     { ...MEMBER, organizationId: "foreign" },
     { ...MEMBER, status: "deleted" },
     { ...MEMBER, email: 7 },
+    { ...MEMBER, memberNumber: 11 },
+    { ...MEMBER, memberNumber: "" },
+    { ...MEMBER, memberNumber: "GT-11" },
+    { ...MEMBER, memberNumber: "000011" },
     { ...MEMBER, siteId: "00000000-0000-0000-0000-000000000021" },
   ]) assert.throws(() => validateMember(invalid));
   assert.throws(() => validateMemberPage({ items: [null], limit: 25, offset: 0, hasMore: false }));
@@ -175,7 +198,7 @@ test("custom-role creation guard is enforced on the member creation surface", ()
   // /dashboard/members/new is reachable by direct URL, so the page must refuse
   // without the live members.create grant as well as the gated list link.
   const create = readFileSync(new URL("./new/page.tsx", import.meta.url), "utf8");
-  assert.match(create, /does not include member creation/);
+  assert.match(create, /ne permet pas de créer un membre/);
   assert.match(create, /canCreateMember/);
   // The denied reason follows the effective rule (action + read co-grant),
   // not the stored action grant alone.
@@ -196,17 +219,17 @@ test("write-only roles receive no edit surface", () => {
 });
 
 test("member failure messages include a safe fallback", () => {
-  assert.match(memberFailureMessage("unauthenticated"), /Sign in/);
-  assert.match(memberFailureMessage("forbidden"), /access/);
-  assert.match(memberFailureMessage("validation"), /details/);
-  assert.equal(memberFailureMessage("unavailable"), "Members are temporarily unavailable. Try again shortly.");
+  assert.match(memberFailureMessage("unauthenticated"), /Reconnectez-vous/);
+  assert.match(memberFailureMessage("forbidden"), /pas accès/);
+  assert.match(memberFailureMessage("validation"), /informations du membre/);
+  assert.equal(memberFailureMessage("unavailable"), "Les membres sont temporairement indisponibles. Réessayez dans un instant.");
   assert.equal(memberFailureMessage("private unexpected detail"), memberFailureMessage("unavailable"));
 });
 
 
 test("member contact failures give safe correction guidance only for validation", () => {
-  assert.match(memberFailureMessage("validation", "INVALID_MEMBER_PHONE"), /Moroccan phone/);
-  assert.match(memberFailureMessage("validation", "INVALID_MEMBER_EMAIL"), /valid email/);
+  assert.match(memberFailureMessage("validation", "INVALID_MEMBER_PHONE"), /10 chiffres commençant par 05, 06 ou 07/);
+  assert.match(memberFailureMessage("validation", "INVALID_MEMBER_EMAIL"), /adresse e-mail valide/);
   assert.equal(memberFailureMessage("validation", "UNRECOGNIZED"), memberFailureMessage("validation"));
   assert.equal(memberFailureMessage("forbidden", "INVALID_MEMBER_PHONE"), memberFailureMessage("forbidden"));
 });

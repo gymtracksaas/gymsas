@@ -11,15 +11,15 @@ export type PlanFormAction = (state: PlanFormState, data: FormData) => Promise<P
 
 const failureMessage = (failure: string): string => {
   switch (failure) {
-    case "unauthenticated": return "Your session has ended. Sign in again.";
-    case "forbidden": return "Only an Owner can manage plans in this organization.";
-    case "validation": return "Check the plan details and try again.";
-    case "not-found": return "This plan is unavailable in the selected organization.";
-    case "organization-inactive": return "This organization is read-only while it is inactive.";
-    case "conflict": return "This change conflicts with the current plan records.";
-    case "uncertain-mutation": return "We could not confirm whether the plan was saved. Reload the plans before trying again.";
-    case "contract-error": return "The service returned an unexpected plan response.";
-    default: return "Plans are temporarily unavailable. Try again shortly.";
+    case "unauthenticated": return "Votre session est terminée. Reconnectez-vous.";
+    case "forbidden": return "Seul un propriétaire peut gérer les formules de cette salle.";
+    case "validation": return "Vérifiez les informations de la formule, puis réessayez.";
+    case "not-found": return "Cette formule n’est pas disponible dans la salle sélectionnée.";
+    case "organization-inactive": return "Cette salle est en lecture seule tant qu’elle n’est pas active.";
+    case "conflict": return "Cette modification est en conflit avec les formules actuelles.";
+    case "uncertain-mutation": return "Nous n’avons pas pu confirmer l’enregistrement de la formule. Rechargez les formules avant de réessayer.";
+    case "contract-error": return "Le service a renvoyé une réponse inattendue pour cette formule.";
+    default: return "Les formules sont temporairement indisponibles. Réessayez dans un instant.";
   }
 };
 
@@ -31,7 +31,7 @@ function value(data: FormData, key: string): string {
 export async function createPlanAction(_state: PlanFormState, data: FormData): Promise<PlanFormState> {
   const organizationId = value(data, "organizationId");
   const form = parsePlanForm(data);
-  if (!form.ok) return { message: form.priceError ?? "Enter a valid name, duration, price, currency, and status." };
+  if (!form.ok) return { message: form.priceError ?? "Saisissez un nom, une durée, un prix, une devise et un statut valides." };
 
   const result = await createCustomerApiRequester().mutate<MembershipPlan>({
     path: "/membership-plans",
@@ -53,8 +53,8 @@ export async function updatePlanAction(_state: PlanFormState, data: FormData): P
   const organizationId = value(data, "organizationId");
   const planId = value(data, "planId");
   const form = parsePlanForm(data);
-  if (!form.ok) return { message: form.priceError ?? "Enter valid plan details." };
-  if (!planId) return { message: "Enter valid plan details." };
+  if (!form.ok) return { message: form.priceError ?? "Saisissez des informations de formule valides." };
+  if (!planId) return { message: "Saisissez des informations de formule valides." };
 
   const result = await createCustomerApiRequester().mutate<MembershipPlan>({
     path: `/membership-plans/${planId}`,

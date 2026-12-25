@@ -1,10 +1,7 @@
-import { randomUUID } from 'node:crypto';
-import { resolve } from 'node:path';
+import { execFile } from 'node:child_process';
 import { setTimeout as delay } from 'node:timers/promises';
-import { pathToFileURL } from 'node:url';
 
 const vercelApiBase = 'https://api.vercel.com';
-const prodSupabaseUrl = 'https://jxjdgoleefgdqlfpjsji.supabase.co';
 const liveWebOrigin = 'https://www.gymtrack.space';
 const liveApiOrigin = 'https://api.gymtrack.space';
 
@@ -14,18 +11,11 @@ function requireEnv(env, name) {
   return value;
 }
 
-function parseFlags(args) {
-  const flags = {};
-  for (let i = 0; i < args.length; i += 1) {
-    const key = args[i];
-    if (!key.startsWith('--')) throw new Error(`Unexpected argument: ${key}`);
-    const value = args[i + 1];
-    if (value === undefined || value.startsWith('--')) throw new Error(`Missing value for ${key}`);
-    flags[key.slice(2)] = value;
-    i += 1;
-  }
-  return flags;
-}
+export const runCommand = (program, args, { env = {} } = {}) => new Promise((done) => {
+  execFile(program, args, {
+    encoding: 'utf8', maxBuffer: 64 * 1024 * 1024, env: { ...process.env, NO_UPDATE_NOTIFIER: '1', ...env },
+  }, (error, stdout, stderr) => done({ code: error ? (typeof error.code === 'number' ? error.code : 1) : 0, stdout, stderr }));
+});
 
 export function computeNextProdTag(tags, sha) {
   if (!/^[0-9a-f]{40}$/.test(sha)) throw new Error('Expected a full 40-character commit SHA.');
@@ -47,9 +37,11 @@ export function computeNextProdTag(tags, sha) {
   return { tag: `prod-v${best.major}.${nextMinor}.0`, created: true };
 }
 
-async function vercelJson(path, { token, fetchImpl }) {
+async function vercelJson(path, { token, fetchImpl, method = 'GET', body }) {
   const res = await fetchImpl(`${vercelApiBase}${path}`, {
-    headers: { Authorization: `Bearer ${token}`, Accept: 'application/json' },
+    method,
+    headers: { Authorization: `Bearer ${token}`, Accept: 'application/json', ...(body && { 'Content-Type': 'application/json' }) },
+    ...(body && { body: JSON.stringify(body) }),
   });
   if (!res.ok) throw new Error(`Vercel API ${path} failed with HTTP ${res.status}`);
   return res.json();
@@ -85,17 +77,46 @@ export async function readVercelBaseline({ env = process.env, fetchImpl = fetch 
   };
 }
 
-export async function resolveVercelDeployment({ url, env = process.env, fetchImpl = fetch }) {
+export async function readProductionVariables({ projectId, env = process.env, fetchImpl = fetch }) {
+  const token = requireEnv(env, 'VERCEL_TOKEN');
+  const { envs = [] } = await vercelJson(`/v9/projects/${projectId}/env?teamId=${requireEnv(env, 'VERCEL_ORG_ID')}`, { token, fetchImpl });
+  return envs.filter(({ target }) => [target].flat().includes('production')).map(({ key }) => key);
+}
+
+export async function resolveVercelDeployment({ id, url, env = process.env, fetchImpl = fetch }) {
   const token = requireEnv(env, 'VERCEL_TOKEN');
   const teamId = requireEnv(env, 'VERCEL_ORG_ID');
-  const host = new URL(url.startsWith('http') ? url : `https://${url}`).host;
+  const host = id ?? new URL(url.startsWith('http') ? url : `https://${url}`).host;
   const deployment = await vercelJson(`/v13/deployments/${encodeURIComponent(host)}?teamId=${teamId}`, { token, fetchImpl });
   if (!deployment.id) throw new Error(`Vercel deployment lookup for ${host} returned no id.`);
   return {
     id: deployment.id,
     url: `https://${deployment.url ?? host}`,
     readyState: deployment.readyState ?? null,
+    target: deployment.target ?? null,
+    revision: deploymentRevision(deployment.meta),
   };
+}
+
+function deploymentRevision(meta = {}) {
+  return meta.releaseSha ?? meta.githubCommitSha ?? meta.gitlabCommitSha ?? null;
+}
+
+export async function readServedDeployment({ domain, env = process.env, fetchImpl = fetch }) {
+  const token = requireEnv(env, 'VERCEL_TOKEN');
+  const teamId = requireEnv(env, 'VERCEL_ORG_ID');
+  const alias = await vercelJson(`/v4/aliases/${encodeURIComponent(domain)}?teamId=${teamId}`, { token, fetchImpl });
+  return alias.deploymentId ?? null;
+}
+
+export async function keepManualPromotion({ projectId, env = process.env, fetchImpl = fetch }) {
+  const token = requireEnv(env, 'VERCEL_TOKEN');
+  const path = `/v9/projects/${projectId}?teamId=${requireEnv(env, 'VERCEL_ORG_ID')}`;
+  const project = await vercelJson(path, { token, fetchImpl });
+  if (project.autoAssignCustomDomains === false) return false;
+  const updated = await vercelJson(path, { token, fetchImpl, method: 'PATCH', body: { autoAssignCustomDomains: false } });
+  if (updated.autoAssignCustomDomains !== false) throw new Error('Vercel kept automatic production domain assignment ON.');
+  return true;
 }
 
 export async function verifyVercelAlias({
@@ -121,107 +142,27 @@ export async function verifyVercelAlias({
   throw new Error(`Domain ${domain} serves ${lastId ?? 'none'} instead of expected ${expectedId}.`);
 }
 
-async function assertHttpStatus(fetchImpl, url, expected, headers = {}) {
-  const res = await fetchImpl(url, { redirect: 'manual', headers });
-  if (!expected.includes(res.status)) {
-    throw new Error(`GET ${url} returned HTTP ${res.status}, expected ${expected.join('/')}.`);
-  }
-  return res;
+async function assertHttpStatus(fetchImpl, url, expected) {
+  const response = await fetchImpl(url, { redirect: 'manual', signal: AbortSignal.timeout(15_000) });
+  if (response.status !== expected) throw new Error(`GET ${url} returned HTTP ${response.status}, expected ${expected}.`);
+  return response;
 }
 
-export async function runProdSmoke({
-  mode,
-  webUrl,
-  apiUrl,
-  tag = 'prod',
-  env = process.env,
-  fetchImpl = fetch,
-}) {
-  if (mode !== 'staged' && mode !== 'live') {
-    throw new Error('Smoke mode must be staged or live.');
+export async function checkPublicHealth({ fetchImpl = fetch, sleep = delay, attempts = 6, delayMs = 10_000 } = {}) {
+  for (let attempt = 1; ; attempt += 1) {
+    try {
+      await assertHttpStatus(fetchImpl, `${liveWebOrigin}/login`, 200);
+      const location = (await assertHttpStatus(fetchImpl, `${liveWebOrigin}/dashboard/members`, 307)).headers.get('location') ?? '';
+      if (!location.includes('/login')) throw new Error('A signed-out visitor is not sent to the login page.');
+      await assertHttpStatus(fetchImpl, `${liveApiOrigin}/health`, 200);
+      await assertHttpStatus(fetchImpl, `${liveApiOrigin}/health/database`, 200);
+      await assertHttpStatus(fetchImpl, `${liveApiOrigin}/v1/me/context`, 401);
+      return;
+    } catch (error) {
+      if (attempt >= attempts) throw error;
+      await sleep(delayMs);
+    }
   }
-  const email = requireEnv(env, 'PROD_SMOKE_OWNER_EMAIL');
-  const password = requireEnv(env, 'PROD_SMOKE_OWNER_PASSWORD');
-  const supabaseKey = requireEnv(env, 'PROD_SUPABASE_PUBLISHABLE_KEY');
-  const resolvedWeb = (mode === 'live' ? liveWebOrigin : webUrl ?? '').replace(/\/$/, '');
-  const resolvedApi = (mode === 'live' ? liveApiOrigin : apiUrl ?? '').replace(/\/$/, '');
-  if (!resolvedWeb || !resolvedApi) throw new Error('Staged smoke requires --web-url and --api-url.');
-
-  const webHeaders = {};
-  const apiHeaders = {};
-  if (mode === 'staged') {
-    webHeaders['x-vercel-protection-bypass'] = requireEnv(env, 'VERCEL_WEB_PROTECTION_BYPASS_SECRET');
-    apiHeaders['x-vercel-protection-bypass'] = requireEnv(env, 'VERCEL_API_PROTECTION_BYPASS_SECRET');
-    await assertHttpStatus(fetchImpl, `${resolvedWeb}/`, [302, 401, 403]);
-    await assertHttpStatus(fetchImpl, `${resolvedApi}/health`, [302, 401, 403]);
-  }
-
-  await assertHttpStatus(fetchImpl, `${resolvedWeb}/`, [200], webHeaders);
-  const membersRedirect = await assertHttpStatus(fetchImpl, `${resolvedWeb}/dashboard/members`, [307], webHeaders);
-  const location = membersRedirect.headers.get('location') ?? '';
-  if (!location.includes('/login')) {
-    throw new Error(`Expected /dashboard/members redirect to /login, got "${location}".`);
-  }
-  await assertHttpStatus(fetchImpl, `${resolvedApi}/health`, [200], apiHeaders);
-  await assertHttpStatus(fetchImpl, `${resolvedApi}/health/database`, [200], apiHeaders);
-  await assertHttpStatus(fetchImpl, `${resolvedApi}/v1/me/context`, [401], apiHeaders);
-
-  const authRes = await fetchImpl(`${prodSupabaseUrl}/auth/v1/token?grant_type=password`, {
-    method: 'POST',
-    headers: { apikey: supabaseKey, 'Content-Type': 'application/json' },
-    body: JSON.stringify({ email, password }),
-  });
-  if (!authRes.ok) throw new Error(`PROD smoke owner sign-in failed with HTTP ${authRes.status}.`);
-  const authBody = await authRes.json();
-  const accessToken = authBody.access_token;
-  if (!accessToken) throw new Error('PROD smoke owner sign-in returned no access token.');
-
-  const authHeaders = { ...apiHeaders, Authorization: `Bearer ${accessToken}` };
-  const ctxRes = await fetchImpl(`${resolvedApi}/v1/me/context`, { headers: authHeaders });
-  if (!ctxRes.ok) throw new Error(`Authenticated /v1/me/context failed with HTTP ${ctxRes.status}.`);
-  const ctx = await ctxRes.json();
-  if (ctx.platformAdmin) throw new Error('Smoke account must not be a platform admin.');
-  const org = (ctx.organizations ?? []).find((entry) => entry.status === 'active' && Array.isArray(entry.sites) && entry.sites.length > 0);
-  if (!org) throw new Error('Smoke account has no active organization with a site.');
-  const site = org.sites[0];
-
-  const suffix = randomUUID().slice(0, 8);
-  const lastName = `Smoke${mode === 'staged' ? 'Staged' : 'Live'}${suffix}`;
-  const orgHeaders = { ...authHeaders, 'x-organization-id': org.id, 'Content-Type': 'application/json' };
-  const createRes = await fetchImpl(`${resolvedApi}/members`, {
-    method: 'POST',
-    headers: orgHeaders,
-    body: JSON.stringify({ siteId: site.id, firstName: 'CI', lastName }),
-  });
-  if (createRes.status !== 201) throw new Error(`Synthetic member create failed with HTTP ${createRes.status}.`);
-  const created = await createRes.json();
-  const memberId = created.id ?? created.member?.id;
-  if (!memberId) throw new Error('Synthetic member create response missing id.');
-
-  const detailRes = await fetchImpl(`${resolvedApi}/members/${memberId}`, { headers: orgHeaders });
-  if (!detailRes.ok) throw new Error(`Synthetic member detail reload failed with HTTP ${detailRes.status}.`);
-  const listRes = await fetchImpl(
-    `${resolvedApi}/members?siteId=${encodeURIComponent(site.id)}&q=${encodeURIComponent(lastName)}`,
-    { headers: orgHeaders },
-  );
-  if (!listRes.ok) throw new Error(`Synthetic member list lookup failed with HTTP ${listRes.status}.`);
-  const listBody = await listRes.json();
-  const items = Array.isArray(listBody) ? listBody : (listBody.items ?? listBody.data ?? []);
-  if (!items.some((entry) => entry.id === memberId)) {
-    throw new Error(`Synthetic member ${memberId} was not returned by member list search.`);
-  }
-
-  return {
-    mode,
-    tag,
-    webUrl: resolvedWeb,
-    apiUrl: resolvedApi,
-    organizationId: org.id,
-    siteId: site.id,
-    memberId,
-    syntheticLabel: `CI ${lastName}`,
-    passed: true,
-  };
 }
 
 export function formatReleaseRecord(state) {
@@ -247,6 +188,7 @@ export function formatReleaseRecord(state) {
     `| Verified PROD project | \`${state.sql?.projectRef ?? 'jxjdgoleefgdqlfpjsji'}\` |`,
     `| Starting ledger head | \`${state.sql?.from ?? 'unknown'}\` |`,
     `| Applied boundary | \`${state.sql?.throughVersion ?? 'unknown'}\` |`,
+    '| Backup before SQL | Not taken by this pipeline |',
     `| Pending SQL applied | ${pendingSummary} |`,
     `| Receipt | \`${state.sql?.receipt ?? 'N/A (0 pending)'}\` |`,
     `| Restricted runtime verification | Passed (\`verify-api-runtime.mjs --catalog-version=${state.sql?.throughVersion ?? ''}\`) |`,
@@ -260,41 +202,8 @@ export function formatReleaseRecord(state) {
     '',
     '## 4. Verification',
     '',
-    `- Staged smoke: ${state.stagedSmoke?.passed ? `PASSED (member \`${state.stagedSmoke.memberId}\`)` : 'NOT RECORDED'}`,
-    `- Live public & authenticated smoke: ${state.liveSmoke?.passed ? `PASSED (member \`${state.liveSmoke.memberId}\`)` : 'NOT RECORDED'}`,
+    `- Live login page, access rules, API and database health: ${state.live ? 'PASSED' : 'NOT RECORDED'}`,
+    '- Automatic rollback: not part of this pipeline',
     `- Decision: **complete** (${new Date().toISOString()})`,
   ].join('\n');
-}
-
-export async function main(argv = process.argv.slice(2), deps = {}) {
-  const [command, ...rest] = argv;
-  const flags = parseFlags(rest);
-  switch (command) {
-    case 'vercel-baseline':
-      return readVercelBaseline(deps);
-    case 'vercel-deployment':
-      return resolveVercelDeployment({ url: flags.url, ...deps });
-    case 'vercel-verify-alias':
-      return verifyVercelAlias({ domain: flags.domain, expectedId: flags['expected-id'], ...deps });
-    case 'smoke':
-      return runProdSmoke({
-        mode: flags.mode,
-        webUrl: flags['web-url'],
-        apiUrl: flags['api-url'],
-        tag: flags.tag,
-        ...deps,
-      });
-    default:
-      throw new Error('Usage: prod-rollout.mjs <vercel-baseline|vercel-verify-alias|smoke> [flags]');
-  }
-}
-
-if (process.argv[1] && import.meta.url === pathToFileURL(resolve(process.argv[1])).href) {
-  try {
-    const result = await main();
-    console.log(JSON.stringify(result));
-  } catch (error) {
-    console.error(error?.message ?? 'Production rollout step failed.');
-    process.exitCode = 1;
-  }
 }

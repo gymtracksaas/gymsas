@@ -2,13 +2,15 @@ import Link from "next/link";
 
 import { Card } from "@/components/ui/card";
 import { createCustomerApiRequester } from "@/lib/api/customer-api";
+import { formatSiteDateTime, MOROCCO_TIME_ZONE } from "@/lib/format";
 import { WorkspaceShell } from "../../_components/workspace-shell";
+import { WorkspaceRefusal, resolveRefusedWorkspace } from "../../_components/workspace-refusal";
 import { StaffFailure } from "../_components/staff-state";
 import { DeactivateStaffSection } from "../_components/deactivate-staff";
 import { AssignStaffForm } from "../_components/assign-staff";
 import { ResetCashPinButton } from "../../payments/pin-controls";
 import { deactivateStaffAction } from "../actions";
-import { canDeactivateStaff, staffAccountRoleLabel, staffDisplayLabel, staffListHref, staffMemberResponseValidator, staffRoleDetailLabel, staffStateLabel, validUuid, type StaffMember } from "../contracts";
+import { canDeactivateStaff, staffAccountRoleLabel, staffDisplayLabel, staffListHref, staffMemberResponseValidator, staffRoleDetailLabel, staffSiteAccessLabel, staffStateLabel, validUuid, type StaffMember } from "../contracts";
 import { staffRolePageResponseValidator, type StaffRolePage } from "../../roles/contracts";
 import { selectedOrganization } from "@/app/dashboard/_lib/selected-organization";
 
@@ -30,7 +32,15 @@ export default async function StaffDetailPage({ params, searchParams }: {
     organizationId: selection.organizationId,
     validateResponse: staffMemberResponseValidator(selection.organizationId, staffMembershipId),
   });
-  if (!result.ok) return <StaffFailure failure={result.failure} />;
+  if (!result.ok) {
+    if (result.failure === "forbidden") {
+      const refused = await resolveRefusedWorkspace(selection.organizationId, request, result);
+      if (refused) {
+        return <WorkspaceRefusal organization={refused.organization} workspace={refused.workspace} page="staff" title="Équipe indisponible" />;
+      }
+    }
+    return <StaffFailure failure={result.failure} />;
+  }
 
   const staff = result.data;
   const organization = result.organization;
@@ -42,20 +52,15 @@ export default async function StaffDetailPage({ params, searchParams }: {
     validateResponse: staffRolePageResponseValidator(result.organizationId, 100, 0),
     authorizeOrganization: (viewed) => viewed.role === "owner",
   }) : null;
-  const activeSites = staff.siteIds
-    .map((siteId) => organization.sites.find((site) => site.id.toLowerCase() === siteId.toLowerCase())?.name)
-    .filter((name): name is string => typeof name === "string");
   const deactivated = staff.status === "deactivated";
-  const siteAccess = staff.role === "owner" && !deactivated
-    ? "All sites · Owner"
-    : activeSites.join(", ") || "No site access";
+  const siteAccess = staffSiteAccessLabel(staff, organization.sites);
   const listHref = staffListHref(result.organizationId);
 
   return (
     <WorkspaceShell
       organization={organization}
       workspace={result.workspace}
-      trail={[{ label: "Staff", href: listHref }, { label: "Staff member" }]}
+      trail={[{ label: "Équipe", href: listHref }, { label: "Personne" }]}
     >
       <section aria-labelledby="staff-detail-heading" className="flex flex-col gap-3">
         <div className="flex flex-wrap items-start justify-between gap-4">
@@ -77,16 +82,19 @@ export default async function StaffDetailPage({ params, searchParams }: {
       </section>
 
       <Card className="max-w-3xl gap-5 rounded-2xl p-5 sm:p-7">
-        <h2 className="text-lg font-semibold">Staff details</h2>
+        <h2 className="text-lg font-semibold">Informations de la personne</h2>
         <dl className="grid gap-4 sm:grid-cols-2">
-          <Detail label="Name" value={staff.displayName ?? "Name unavailable"} />
-          <Detail label="Email" value={staff.contactEmail ?? "Email unavailable"} />
-          <Detail label="Role" value={staffRoleDetailLabel(staff)} />
-          <Detail label="Access" value={deactivated ? "Revoked" : "Active"} />
-          <Detail label="Auth account" value={staff.authUserId} />
-          <Detail label="Staff membership" value={staff.id} />
-          <Detail label="Site access" value={siteAccess} />
-          <Detail label="Deactivated at" value={staff.revokedAt ?? "Not deactivated"} />
+          <Detail label="Nom" value={staff.displayName ?? "Nom indisponible"} />
+          <Detail label="E-mail" value={staff.contactEmail ?? "E-mail indisponible"} />
+          <Detail label="Rôle" value={staffRoleDetailLabel(staff)} />
+          <Detail label="Accès" value={deactivated ? "Révoqué" : "Actif"} />
+          <Detail label="Accès aux sites" value={siteAccess} />
+          {staff.revokedAt ? (
+            <Detail
+              label="Désactivé le"
+              value={formatSiteDateTime(staff.revokedAt, organization.sites[0]?.timezone ?? MOROCCO_TIME_ZONE)}
+            />
+          ) : null}
         </dl>
 
         {deactivated ? (
@@ -94,21 +102,18 @@ export default async function StaffDetailPage({ params, searchParams }: {
             className="rounded-lg border border-warning-border bg-warning/40 p-4 text-sm text-warning-foreground"
             role="status"
           >
-            This staff account is deactivated. Its access to this gym is revoked
-            immediately, including with an access token that is still valid. Its
-            sign-in and any other gym membership are unchanged. Reactivation is
-            not available in this release.
+            Cette personne est désactivée. Son accès à cette salle a pris fin immédiatement. Son compte, son accès à d’autres salles et son historique sont conservés. Vous ne pouvez pas réactiver cette personne.
           </p>
         ) : null}
         {!deactivated && organization.status !== "active" ? (
           <p className="rounded-lg border border-warning-border bg-warning/40 p-4 text-sm text-warning-foreground" role="status">
-            This organization is inactive, so staff access cannot change right now.
+            Cette salle n’est pas active : les accès de l’équipe ne peuvent pas changer pour le moment.
           </p>
         ) : null}
 
         <div className="flex flex-wrap gap-3">
           <Link className="inline-flex min-h-11 items-center rounded-lg border border-border px-4 no-underline font-medium transition-colors hover:bg-muted/50 focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-background focus-visible:outline-none" href={listHref} prefetch={false}>
-            Back to Staff
+            Retour à l’équipe
           </Link>
         </div>
       </Card>
@@ -116,15 +121,13 @@ export default async function StaffDetailPage({ params, searchParams }: {
       {canReassign ? (
         <section aria-labelledby="assign-staff-title">
           <Card className="max-w-3xl gap-4 rounded-2xl p-5 sm:p-7">
-            <h2 className="text-lg font-semibold" id="assign-staff-title">Change role and site access</h2>
+            <h2 className="text-lg font-semibold" id="assign-staff-title">Modifier le rôle et les sites</h2>
             <p className="text-sm leading-relaxed text-muted-foreground">
-              Preview the exact role and site change, then confirm it. Access is
-              re-evaluated from the live assignment on the next request, including
-              with an access token that is still valid. The password is unchanged.
+              Vérifiez la modification exacte du rôle et des sites, puis confirmez-la. Le nouvel accès s’applique immédiatement. Le mot de passe ne change pas.
             </p>
             <div>
               {rolesResult && !rolesResult.ok ? (
-                <p className="text-sm text-warning-foreground" role="status">Custom roles are unavailable right now; reload to edit this assignment.</p>
+                <p className="text-sm text-warning-foreground" role="status">Les rôles personnalisés sont indisponibles pour le moment. Rechargez la page pour modifier cet accès.</p>
               ) : rolesResult?.ok ? (
                 <AssignStaffForm
                   currentRoleId={staff.customRoleId}
@@ -154,12 +157,9 @@ export default async function StaffDetailPage({ params, searchParams }: {
       {canDeactivateStaff(organization, staff) ? (
         <section aria-labelledby="reset-cash-pin-title">
           <Card className="max-w-3xl gap-4 rounded-2xl p-5 sm:p-7">
-            <h2 className="text-lg font-semibold" id="reset-cash-pin-title">Reset cash PIN</h2>
+            <h2 className="text-lg font-semibold" id="reset-cash-pin-title">Réinitialiser le code de caisse</h2>
             <p className="text-sm leading-relaxed text-muted-foreground">
-              Removes this staff member&apos;s personal 4-digit cash code in this
-              gym. The next collection attempt by them is refused until they
-              configure a new code with their own password. Their sign-in,
-              role and site access are unchanged.
+              Supprime le code de caisse personnel à 4 chiffres de cette personne dans cette salle. Son prochain encaissement est refusé tant qu’elle n’a pas créé un nouveau code avec son mot de passe. Sa connexion, son rôle et ses sites ne changent pas.
             </p>
             <ResetCashPinButton organizationId={result.organizationId} staffMembershipId={staff.id} />
           </Card>

@@ -47,7 +47,7 @@ export function AddMemberDialog({
             )}
             type="button"
           >
-            Add member
+            Ajouter un membre
           </Button>
         </DialogTrigger>
         <DialogContent
@@ -65,14 +65,14 @@ export function AddMemberDialog({
           <div className="flex items-start justify-between gap-4">
             <div className="min-w-0">
               <DialogTitle className="text-xl font-semibold tracking-tight">
-                Add member
+                Ajouter un membre
               </DialogTitle>
               <DialogDescription className="mt-1 text-sm leading-relaxed text-muted-foreground">
-                Create a member in {organizationName} at one of your authorized sites.
+                Créez un membre dans {organizationName}, sur l’un de vos sites autorisés.
               </DialogDescription>
             </div>
             <DialogClose asChild>
-              <Button aria-label="Close add member dialog" size="icon-operational" type="button" variant="ghost">
+              <Button aria-label="Fermer la fenêtre d’ajout de membre" size="icon-operational" type="button" variant="ghost">
                 <X aria-hidden="true" />
               </Button>
             </DialogClose>
@@ -83,7 +83,7 @@ export function AddMemberDialog({
           <div className="mt-4 flex justify-end">
             <DialogClose asChild>
               <Button className="h-11 px-4" type="button" variant="outline">
-                Cancel
+                Annuler
               </Button>
             </DialogClose>
           </div>

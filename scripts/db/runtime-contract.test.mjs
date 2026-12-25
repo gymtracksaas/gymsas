@@ -193,6 +193,17 @@ selectedColumns['20261222105720'] = selectedColumns['20261222105715'];
 selectedColumns['20261222215217'] = selectedColumns['20261222105720'];
 selectedColumns['20261223014500'] = selectedColumns['20261222215217'];
 selectedColumns['20261223014539'] = selectedColumns['20261223014500'];
+selectedColumns['20261223235800'] = {
+  ...selectedColumns['20261223014539'],
+  'app.announcements': [...selectedColumns['20261223014539']['app.announcements'], 'audience_kind'],
+  'app.announcement_people': ['organization_id', 'announcement_id', 'staff_membership_id'],
+  'app.announcement_roles': ['organization_id', 'announcement_id', 'role_id'],
+};
+selectedColumns['20261224072227'] = {
+  ...selectedColumns['20261223235800'],
+  'app.announcements': [...selectedColumns['20261223235800']['app.announcements'], 'reads_tracked'],
+  'app.announcement_reads': ['organization_id', 'announcement_id', 'staff_membership_id', 'read_at'],
+};
 
 test('financial indexes and policy changes retain all reviewed column grants', () => {
   const before = reviewedSelectColumnsFor('20261212095226');

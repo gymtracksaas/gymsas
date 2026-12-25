@@ -191,7 +191,7 @@ test("a creation the API could not confirm is dispatched once and never again", 
   assert.equal(writes("POST").length, 1, "the unresolved creation is dispatched once, not twice");
   assert.equal(calls.length, 1, "the API-authoritative creation makes no pre-write context call");
   assert.equal(first.outcomeUnknown, true, "the dispatched write is reported as unresolved");
-  assert.match(first.message, /could not confirm/);
+  assert.match(first.message, /pas pu confirmer/);
   assert.doesNotMatch(
     first.message,
     /[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}/i,
@@ -213,7 +213,7 @@ test("an update the API could not confirm dispatches one PATCH and never again",
 
   assert.equal(writes("PATCH").length, 1, "the unresolved update is dispatched once, not twice");
   assert.equal(first.outcomeUnknown, true, "the dispatched write is reported as unresolved");
-  assert.match(first.message, /could not confirm/);
+  assert.match(first.message, /pas pu confirmer/);
   assert.equal(writes("GET").length, 0, "the API-authoritative update makes no pre-write read or context call");
   assert.equal(calls.length, 1, "exactly one scoped PATCH leaves the server");
   assert.deepEqual(second, first, "the unresolved state is returned unchanged");
@@ -233,7 +233,7 @@ test("a rejected creation can be corrected and submitted again", async () => {
 
   const rejected = await createMemberAction({ message: null }, createForm());
   assert.equal(rejected.outcomeUnknown, undefined, "a definite rejection is not an unresolved write");
-  assert.equal(rejected.message, "Check the member details and try again.");
+  assert.equal(rejected.message, "Vérifiez les informations du membre, puis réessayez.");
   assert.equal(writes("POST").length, 1);
   assert.deepEqual(probe.redirects, []);
 
@@ -256,7 +256,7 @@ test("a rejected update can be corrected and submitted again", async () => {
 
   const rejected = await updateMemberAction({ message: null }, updateForm());
   assert.equal(rejected.outcomeUnknown, undefined, "a definite rejection is not an unresolved write");
-  assert.equal(rejected.message, "Check the member details and try again.");
+  assert.equal(rejected.message, "Vérifiez les informations du membre, puis réessayez.");
   assert.equal(writes("PATCH").length, 1);
 
   const destination = await captureRedirect(() => updateMemberAction(rejected, updateForm({ status: "inactive" })));
@@ -270,10 +270,10 @@ for (const [method, action, form] of [
 ]) {
   test(`${method} is one scoped write whose API refusals stay definite and correctable`, async () => {
     for (const [status, code, message] of [
-      [403, "FORBIDDEN", "You do not have access to this organization or site."],
-      [404, "NOT_FOUND", "This member is unavailable in the selected organization."],
-      [409, "ORGANIZATION_NOT_ACTIVE", "This organization is read-only while it is inactive."],
-      [401, "UNAUTHENTICATED", "Your session has ended. Sign in again."],
+      [403, "FORBIDDEN", "Vous n’avez pas accès à cette salle ou à ce site."],
+      [404, "NOT_FOUND", "Ce membre n’est pas disponible dans la salle sélectionnée."],
+      [409, "ORGANIZATION_NOT_ACTIVE", "Cette salle est en lecture seule tant qu’elle n’est pas active."],
+      [401, "UNAUTHENTICATED", "Votre session est terminée. Reconnectez-vous."],
     ]) {
       calls.length = 0;
       respond = ({ method: requestMethod }) => requestMethod === method ? clientError(status, code) : serverError();
@@ -290,8 +290,8 @@ for (const [method, action, form] of [
     respond = () => { throw new TypeError("fetch failed"); };
     const state = await action({ message: null }, form());
     assert.equal(state.outcomeUnknown, true);
-    assert.match(state.message, /could not confirm/);
-    assert.doesNotMatch(state.message, /unavailable/);
+    assert.match(state.message, /pas pu confirmer/);
+    assert.doesNotMatch(state.message, /indisponible/);
     assert.deepEqual(await action(state, form()), state);
     assert.deepEqual(calls.map(({ method: requestMethod }) => requestMethod), [method], "the save is dispatched once");
   });
@@ -307,17 +307,17 @@ test("a forged member or organization id is refused before dispatch", async () =
 
 test("an incomplete form dispatches no write at all", async () => {
   const create = await createMemberAction({ message: null }, createForm({ firstName: "" }));
-  assert.equal(create.message, "Enter a first and last name and choose a site.");
+  assert.equal(create.message, "Saisissez un prénom et un nom, puis choisissez un site.");
   assert.equal(writes("POST").length, 0);
   assert.equal(calls.length, 0, "not even the context is read");
 
   const update = await updateMemberAction({ message: null }, updateForm({ lastName: "" }));
-  assert.equal(update.message, "Enter valid member details.");
+  assert.equal(update.message, "Saisissez des informations de membre valides.");
   assert.equal(writes("PATCH").length, 0);
   assert.equal(calls.length, 0, "not even the context is read");
 
   const withoutMember = await updateMemberAction({ message: null }, createForm());
-  assert.equal(withoutMember.message, "Enter valid member details.");
+  assert.equal(withoutMember.message, "Saisissez des informations de membre valides.");
   assert.equal(writes("PATCH").length, 0);
   assert.equal(calls.length, 0, "not even the context is read");
 });
@@ -330,7 +330,7 @@ test("a forbidden write stays a definite refusal, distinct from an unknown outco
 
   const state = await createMemberAction({ message: null }, createForm());
   assert.equal(state.outcomeUnknown, undefined, "a refusal is not an unresolved write");
-  assert.equal(state.message, "You do not have access to this organization or site.");
+  assert.equal(state.message, "Vous n’avez pas accès à cette salle ou à ce site.");
   assert.equal(writes("POST").length, 1);
   assert.deepEqual(probe.redirects, [], "a refusal never redirects");
   assert.deepEqual(probe.revalidated, [], "a refusal never revalidates");
@@ -344,7 +344,7 @@ test("a response the member contract rejects is an unresolved write, not a succe
 
   const state = await createMemberAction({ message: null }, createForm());
   assert.equal(state.outcomeUnknown, true, "a malformed post-dispatch answer is unresolved");
-  assert.match(state.message, /could not confirm/);
+  assert.match(state.message, /pas pu confirmer/);
   assert.equal(writes("POST").length, 1);
   assert.deepEqual(probe.redirects, [], "an unresolved write never redirects");
   assert.deepEqual(probe.revalidated, [], "an unresolved write never revalidates");
@@ -379,8 +379,8 @@ after(() => {
 });
 
 for (const [code, guidance] of [
-  ["INVALID_MEMBER_PHONE", /Moroccan phone/],
-  ["INVALID_MEMBER_EMAIL", /valid email/],
+  ["INVALID_MEMBER_PHONE", /10 chiffres commençant par 05, 06 ou 07/],
+  ["INVALID_MEMBER_EMAIL", /adresse e-mail valide/],
 ]) {
   for (const [method, action, form] of [
     ["POST", createMemberAction, createForm],

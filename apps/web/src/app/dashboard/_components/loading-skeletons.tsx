@@ -1,6 +1,7 @@
 import type { ReactNode } from "react";
 
 import { Skeleton } from "@/components/ui/skeleton";
+import { phoneRows } from "./phone-rows";
 
 /**
  * Content-only loading placeholders for converted staff screens.
@@ -27,12 +28,6 @@ export function WorkspaceLoading({
         {label}
       </p>
       <div className="max-w-[90rem]">
-        <div
-          aria-hidden="true"
-          className="flex items-center px-4 pt-5 sm:px-6 lg:min-h-[72px] lg:border-b lg:border-border lg:px-8 lg:py-4"
-        >
-          <div className="h-3 w-56 max-w-full animate-pulse rounded bg-muted/60 motion-reduce:animate-none" />
-        </div>
         <div className="flex flex-col gap-4 px-4 pt-6 pb-10 sm:px-6 lg:px-8">
           {children}
         </div>
@@ -144,7 +139,7 @@ export function MembershipRowsSkeleton({ rows = 2 }: { rows?: number }) {
   return (
     <div aria-busy="true" className="flex flex-col gap-2">
       <p className="sr-only" role="status">
-        Loading memberships
+        Chargement des abonnements
       </p>
       <div
         aria-hidden="true"
@@ -169,7 +164,7 @@ export function MemberSearchCardSkeleton({ announce = true }: { announce?: boole
     >
       {announce ? (
         <p className="sr-only" role="status">
-          Loading member search
+          Chargement de la recherche de membres
         </p>
       ) : null}
       <div aria-hidden="true" className="flex flex-col gap-3">
@@ -285,12 +280,13 @@ export function OperationalListSkeleton({ label, filterCount = 0, action, descri
 export function ListRowsSkeleton({ label, table = false }: { label: string; table?: boolean }) {
   return <div aria-busy="true">
     <p className="sr-only" role="status">{label}</p>
-    <div className="divide-y divide-border rounded-2xl border border-border bg-card">
-      {table && <div className="bg-muted/50 px-4 py-3"><Skeleton className="h-5 w-32" /></div>}
+    <div className={table ? `${phoneRows.body} sm:rounded-2xl sm:border sm:border-border sm:bg-card` : "divide-y divide-border rounded-2xl border border-border bg-card"}>
+      {table && <div className="bg-muted/50 px-4 py-3 max-sm:hidden"><Skeleton className="h-5 w-32" /></div>}
       {Array.from({ length: 4 }, (_, index) => (
-        <div className="flex items-center justify-between gap-3 px-4 py-3.5" key={index}>
+        <div className={`flex items-center justify-between gap-3 px-4 py-3.5 ${table ? phoneRows.row : ""}`} key={index}>
           <Skeleton className="h-6 w-36 max-w-full" />
           <Skeleton className="h-6 w-20" />
+          {table && <div className="col-span-2 flex flex-col gap-3 sm:hidden"><Skeleton className="h-10 w-48 max-w-full" /><Skeleton className="h-11 w-full rounded-lg" /></div>}
         </div>
       ))}
     </div>

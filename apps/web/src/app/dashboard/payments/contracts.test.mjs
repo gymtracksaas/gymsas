@@ -46,7 +46,7 @@ test("ledger retains collector identity and accepts older API responses", () => 
 test("ledger distinguishes an omitted selected collector from an explicit unavailable one", () => {
   assert.equal("selectedCollector" in ledgerPage({ items: [], hasMore: false }), false);
   assert.equal(ledgerPage({ items: [], hasMore: false, selectedCollector: null }).selectedCollector, null);
-  assert.deepEqual(ledgerPage({ items: [], hasMore: false, selectedCollector: { authUserId: id(3), displayName: " ", role: "owner" } }).selectedCollector, { authUserId: id(3), label: "Owner" });
+  assert.deepEqual(ledgerPage({ items: [], hasMore: false, selectedCollector: { authUserId: id(3), displayName: " ", role: "owner" } }).selectedCollector, { authUserId: id(3), label: "Propriétaire" });
   for (const selectedCollector of [{}, { authUserId: "x", displayName: null, role: null }, { authUserId: id(3), displayName: 1, role: null }, { authUserId: id(3), displayName: null, role: "admin" }, "Nadia"]) {
     assert.throws(() => ledgerPage({ items: [], hasMore: false, selectedCollector }));
   }

@@ -2,24 +2,16 @@ import test from "node:test";
 import assert from "node:assert/strict";
 
 import {
-  dashboardPaymentLabels,
   dateMeaningLabels,
   deadlineDateLabels,
   paymentLabels,
 } from "./contracts.ts";
 
-test("dateMeaningLabels defines the canonical EN and FR vocabulary", () => {
+test("dateMeaningLabels defines one name for each date", () => {
   assert.deepEqual(dateMeaningLabels, {
-    en: {
-      membershipEnds: "Membership ends",
-      renewalFrom: "Renewal from",
-      paymentDueOn: "Payment due on",
-    },
-    fr: {
-      membershipEnds: "Fin d'abonnement",
-      renewalFrom: "Renouvellement à partir du",
-      paymentDueOn: "Paiement dû le",
-    },
+    membershipEnds: "Fin d'abonnement",
+    renewalFrom: "Renouvellement à partir du",
+    paymentDueOn: "Paiement dû le",
   });
 });
 
@@ -30,15 +22,14 @@ test("deadlineDateLabels maps each Échéances view to its exact date meaning", 
   assert.equal(deadlineDateLabels.overdue, "Paiement dû le");
 });
 
-test("dashboardPaymentLabels uses English payment wording and hides overdue for review", () => {
-  assert.deepEqual(dashboardPaymentLabels, {
-    paid: "Payment complete",
-    unpaid: "Payment due",
-    overdue: "Payment overdue",
-    exempt: "No payment required",
-    review: "Payment to check",
+test("paymentLabels name each payment state and never call a review or an exemption late", () => {
+  assert.deepEqual(paymentLabels, {
+    paid: "Payé",
+    unpaid: "À payer",
+    overdue: "En retard",
+    exempt: "Exonéré",
+    review: "À vérifier",
   });
-  assert.doesNotMatch(dashboardPaymentLabels.review, /overdue/i);
-  assert.doesNotMatch(dashboardPaymentLabels.exempt, /due|overdue|owed/i);
-  assert.deepEqual(Object.keys(dashboardPaymentLabels).sort(), Object.keys(paymentLabels).sort());
+  assert.doesNotMatch(paymentLabels.review, /retard/i);
+  assert.doesNotMatch(paymentLabels.exempt, /dû|payer|retard/i);
 });

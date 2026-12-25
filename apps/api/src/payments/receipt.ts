@@ -1,4 +1,4 @@
-import { and, asc, eq, sql } from 'drizzle-orm';
+import { and, asc, eq } from 'drizzle-orm';
 import { conflict } from './calendar.js';
 import type { DatabaseTransaction } from '../database/database.service.js';
 import {
@@ -9,6 +9,7 @@ import {
   payments,
   sites,
 } from '../database/schema/index.js';
+import { formatMemberNumber } from '../customer-domain/contracts/member-number.js';
 import { CustomerDomainError } from '../customer-domain/errors/customer-domain.error.js';
 import { customerPredicate, type CustomerScope } from '../customer-domain/scope/customer-scope.js';
 
@@ -31,11 +32,6 @@ export type CashReceipt = {
   currency: 'MAD';
   recordedAt: string;
 };
-
-function formatMemberNumber(value: bigint | number | string): string {
-  const digits = String(value);
-  return digits.startsWith('GT-') ? digits : `GT-${digits.padStart(6, '0')}`;
-}
 
 export function buildImmediateCashReceipt(input: {
   member: {
@@ -77,14 +73,11 @@ export function buildImmediateCashReceipt(input: {
   };
 }
 
-const memberNumber = sql<string>`'GT-' || lpad(${customers.memberNumber}::text, greatest(6, length(${customers.memberNumber}::text)), '0')`;
-
 export async function readCashResult(tx: DatabaseTransaction, scope: CustomerScope,
   membershipId: string) {
   const [row] = await tx.select({
     membership: memberships,
     member: customers,
-    memberNumber,
     site: { id: sites.id, name: sites.name },
     plan: { id: membershipPlans.id, name: membershipPlans.name, durationMonths: membershipPlans.durationMonths },
     period: { id: membershipPeriods.id, status: membershipPeriods.status, createdAt: membershipPeriods.createdAt },
@@ -110,7 +103,7 @@ export async function readCashResult(tx: DatabaseTransaction, scope: CustomerSco
     exempt,
     member: {
       id: member.id, firstName: member.firstName, lastName: member.lastName,
-      phone: member.phone, memberNumber: row.memberNumber,
+      phone: member.phone, memberNumber: formatMemberNumber(member.memberNumber),
     },
     site: { id: site.id, name: site.name },
     plan: { id: plan.id, name: plan.name, durationMonths: plan.durationMonths },

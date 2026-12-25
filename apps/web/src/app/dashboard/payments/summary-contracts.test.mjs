@@ -143,14 +143,14 @@ test("collectorBreakdownRows formats owner labels, deactivated staff, unknown co
       { key: "00000000-0000-4000-8000-000000000011", label: "Yassine (yassine.a@example.test)" },
       { key: "00000000-0000-4000-8000-000000000012", label: "Yassine (yassine.b@example.test)" },
       { key: "00000000-0000-4000-8000-000000000013", label: "cashier@example.test" },
-      { key: "00000000-0000-4000-8000-000000000014", label: "Owner" },
-      { key: "00000000-0000-4000-8000-000000000015", label: "Former Staff (deactivated)" },
-      { key: "00000000-0000-4000-8000-000000000016", label: "Unknown collector" },
+      { key: "00000000-0000-4000-8000-000000000014", label: "Propriétaire" },
+      { key: "00000000-0000-4000-8000-000000000015", label: "Former Staff (compte désactivé)" },
+      { key: "00000000-0000-4000-8000-000000000016", label: "Encaisseur inconnu" },
     ],
   );
 });
 
-test("collectorBreakdownRows renders You, Other collectors, and Total for staff viewers", () => {
+test("collectorBreakdownRows renders the viewer, the other collectors and the total for staff viewers", () => {
   const parsed = cashSummary(summary({
     today: bucket({ count: 3, netAmountMinor: "280000" }),
     week: bucket({ count: 3, netAmountMinor: "280000" }),
@@ -166,8 +166,8 @@ test("collectorBreakdownRows renders You, Other collectors, and Total for staff 
   assert.deepEqual(
     rows.map((r) => ({ key: r.key, label: r.label, today: r.today.netAmountMinor, emphasized: Boolean(r.emphasized) })),
     [
-      { key: "viewer", label: "You", today: "120000", emphasized: false },
-      { key: "others", label: "Other collectors", today: "160000", emphasized: false },
+      { key: "viewer", label: "Vous", today: "120000", emphasized: false },
+      { key: "others", label: "Autres encaisseurs", today: "160000", emphasized: false },
       { key: "total", label: "Total", today: "280000", emphasized: true },
     ],
   );

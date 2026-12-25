@@ -4,32 +4,29 @@ import { useState } from "react";
 import { formatSiteDate } from "@/lib/format";
 import { Button } from "@/components/ui/button";
 
-import { receiptAmountLine, receiptLabels, receiptRecordedAt, receiptRenewalFrom, receiptText, whatsappHref, type ReceiptLocale, type ReceiptOperation, type ReceiptSummary } from "./receipt";
+import { receiptAmountLine, receiptLabels, receiptRecordedAt, receiptRenewalFrom, receiptText, whatsappHref, type ReceiptOperation, type ReceiptSummary } from "./receipt";
 
-const labels = receiptLabels;
-
-export function ReceiptSummaryCard({ receipt, locale, operation, timeZone, className }: {
+export function ReceiptSummaryCard({ receipt, operation, timeZone, className }: {
   receipt: ReceiptSummary;
-  locale: ReceiptLocale;
   operation: ReceiptOperation;
   timeZone: string;
   className?: string;
 }) {
   const [copyState, setCopyState] = useState<"idle" | "copied" | "failed">("idle");
   const renewalFrom = receiptRenewalFrom(receipt, operation, timeZone);
-  const text = receiptText(receipt, locale, timeZone, operation);
+  const text = receiptText(receipt, timeZone, operation);
   const whatsapp = receipt.member.phone ? whatsappHref(receipt.member.phone, text) : "";
-  const title = receipt.exempt ? labels[locale].freeTitle : labels[locale].title;
-  const methodLabel = receipt.exempt ? labels[locale].free : labels[locale].cash;
+  const title = receipt.exempt ? receiptLabels.freeTitle : receiptLabels.title;
+  const methodLabel = receipt.exempt ? receiptLabels.free : receiptLabels.cash;
   const rows: Array<[string, string]> = [
-    [labels[locale].member, `${receipt.member.firstName} ${receipt.member.lastName} · ${receipt.member.memberNumber}`],
-    [labels[locale].site, receipt.site.name],
-    [labels[locale].plan, `${receipt.plan.name} · ${receipt.plan.durationMonths} ${locale === "fr" ? "mois" : "month(s)"}`],
-    [labels[locale].period, `${formatSiteDate(receipt.startDate)} – ${formatSiteDate(receipt.endDate)}`],
-    [labels[locale].membershipEnds, formatSiteDate(receipt.endDate)],
-    ...(renewalFrom ? [[labels[locale].renewalFrom, formatSiteDate(renewalFrom)] as [string, string]] : []),
-    [labels[locale].amount, receiptAmountLine(receipt, locale)],
-    [labels[locale].receipt, receipt.paymentId ?? labels[locale].exempt],
+    [receiptLabels.member, `${receipt.member.firstName} ${receipt.member.lastName} · ${receipt.member.memberNumber}`],
+    [receiptLabels.site, receipt.site.name],
+    [receiptLabels.plan, `${receipt.plan.name} · ${receipt.plan.durationMonths} mois`],
+    [receiptLabels.period, `${formatSiteDate(receipt.startDate)} – ${formatSiteDate(receipt.endDate)}`],
+    [receiptLabels.membershipEnds, formatSiteDate(receipt.endDate)],
+    ...(renewalFrom ? [[receiptLabels.renewalFrom, formatSiteDate(renewalFrom)] as [string, string]] : []),
+    [receiptLabels.amount, receiptAmountLine(receipt)],
+    [receiptLabels.receipt, receipt.paymentId ?? receiptLabels.exempt],
   ];
   async function copy() {
     try {
@@ -47,12 +44,12 @@ export function ReceiptSummaryCard({ receipt, locale, operation, timeZone, class
         <dd className="break-all text-right font-medium">{value}</dd>
       </div>)}
     </dl>
-    <p className="mt-2 text-xs text-muted-foreground">{methodLabel} · {receiptRecordedAt(receipt, locale, timeZone)}</p>
+    <p className="mt-2 text-xs text-muted-foreground">{methodLabel} · {receiptRecordedAt(receipt, timeZone)}</p>
     <div className="mt-3 flex flex-wrap gap-2">
-      {whatsapp ? <Button asChild size="operational"><a href={whatsapp} rel="noreferrer" target="_blank">{labels[locale].whatsapp}</a></Button> : null}
-      <Button type="button" variant="outline" size="operational" onClick={copy}>{labels[locale].copy}</Button>
+      {whatsapp ? <Button asChild size="operational"><a href={whatsapp} rel="noreferrer" target="_blank">{receiptLabels.whatsapp}</a></Button> : null}
+      <Button type="button" variant="outline" size="operational" onClick={copy}>{receiptLabels.copy}</Button>
       <p aria-live="polite" className="w-full text-sm text-muted-foreground">
-        {copyState === "copied" ? labels[locale].copied : copyState === "failed" ? labels[locale].copyFailed : ""}
+        {copyState === "copied" ? receiptLabels.copied : copyState === "failed" ? receiptLabels.copyFailed : ""}
       </p>
     </div>
   </section>;

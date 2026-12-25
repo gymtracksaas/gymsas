@@ -27,58 +27,58 @@ test("Owner adds and edits their sites in place and sees the quota dialog", asyn
   await expect(page.getByRole("region", { name: "Sites" }).getByText("Existing site", { exact: true })).toBeVisible();
   await expect(page.getByText(foreign.name, { exact: true })).toHaveCount(0);
 
-  const add = page.getByRole("button", { name: "Add site", exact: true });
+  const add = page.getByRole("button", { name: "Ajouter un site", exact: true });
   await add.click();
-  const create = page.getByRole("dialog", { name: "Add site" });
-  await expect(create.getByLabel("Site name")).toBeFocused();
-  await expect(create.getByRole("combobox", { name: "Time zone" })).toHaveValue("Africa/Casablanca");
-  await create.getByLabel("Site name").fill("Cancelled site");
-  await create.getByRole("button", { name: "Cancel" }).click();
-  const question = page.getByRole("alertdialog", { name: "Discard your changes?" });
-  await question.getByRole("button", { name: "Discard changes" }).click();
+  const create = page.getByRole("dialog", { name: "Ajouter un site" });
+  await expect(create.getByLabel("Nom du site")).toBeFocused();
+  await expect(create.getByRole("combobox", { name: "Fuseau horaire" })).toHaveValue("Africa/Casablanca");
+  await create.getByLabel("Nom du site").fill("Cancelled site");
+  await create.getByRole("button", { name: "Annuler" }).click();
+  const question = page.getByRole("alertdialog", { name: "Abandonner vos modifications ?" });
+  await question.getByRole("button", { name: "Abandonner" }).click();
   await expect(create).toHaveCount(0);
   await expect(add).toBeFocused();
   await expect(page.getByText("Cancelled site", { exact: true })).toHaveCount(0);
 
   await add.click();
-  await create.getByLabel("Site name").fill("Second site");
-  await create.getByRole("combobox", { name: "Time zone" }).fill("Invalid/TimeZone");
-  await expect(page.getByText(/No time zone matches/i).first()).toBeVisible();
-  await create.getByRole("combobox", { name: "Time zone" }).press("Escape");
+  await create.getByLabel("Nom du site").fill("Second site");
+  await create.getByRole("combobox", { name: "Fuseau horaire" }).fill("Invalid/TimeZone");
+  await expect(page.getByText(/Aucun fuseau horaire ne correspond à/i).first()).toBeVisible();
+  await create.getByRole("combobox", { name: "Fuseau horaire" }).press("Escape");
   await expect(create).toBeVisible();
-  await expect(create.getByLabel("Site name")).toHaveValue("Second site");
-  await create.getByRole("button", { name: "Close dialog" }).click();
-  await question.getByRole("button", { name: "Keep editing" }).click();
-  await create.getByRole("combobox", { name: "Time zone" }).fill("maroc");
+  await expect(create.getByLabel("Nom du site")).toHaveValue("Second site");
+  await create.getByRole("button", { name: "Fermer la fenêtre" }).click();
+  await question.getByRole("button", { name: "Continuer la saisie" }).click();
+  await create.getByRole("combobox", { name: "Fuseau horaire" }).fill("maroc");
   await page.getByRole("option", { name: /Africa\/Casablanca/ }).click();
-  await create.getByRole("button", { name: "Create site" }).click();
+  await create.getByRole("button", { name: "Créer le site" }).click();
   await expect(create).toHaveCount(0);
   await expect(question).toHaveCount(0);
   await expect(page).toHaveURL(sitesUrl(organizationId));
   await expect(page.getByText("Second site", { exact: true })).toBeVisible();
   await expect(add).toBeDisabled();
 
-  await page.getByRole("button", { name: "Site limit information" }).click();
-  const quota = page.getByRole("dialog", { name: "Site limit reached" });
+  await page.getByRole("button", { name: "Informations sur la limite de sites" }).click();
+  const quota = page.getByRole("dialog", { name: "Limite de sites atteinte" });
   await expect(quota.getByText(/Contactez les administrateurs de la plateforme/)).toBeVisible();
-  await quota.getByRole("button", { name: "Close dialog" }).click();
+  await quota.getByRole("button", { name: "Fermer la fenêtre" }).click();
 
-  await page.getByRole("button", { name: "Edit site Second site" }).click();
-  const edit = page.getByRole("dialog", { name: "Edit site" });
-  await expect(edit.getByLabel("Site name")).toHaveValue("Second site");
+  await page.getByRole("button", { name: "Modifier le site Second site" }).click();
+  const edit = page.getByRole("dialog", { name: "Modifier le site" });
+  await expect(edit.getByLabel("Nom du site")).toHaveValue("Second site");
   await page.keyboard.press("Escape");
   await expect(edit).toHaveCount(0);
-  await page.getByRole("button", { name: "Edit site Second site" }).click();
-  await edit.getByLabel("Site name").fill("Discarded name");
+  await page.getByRole("button", { name: "Modifier le site Second site" }).click();
+  await edit.getByLabel("Nom du site").fill("Discarded name");
   await page.keyboard.press("Escape");
-  await question.getByRole("button", { name: "Discard changes" }).click();
+  await question.getByRole("button", { name: "Abandonner" }).click();
   await expect(edit).toHaveCount(0);
-  await page.getByRole("button", { name: "Edit site Second site" }).click();
-  await expect(edit.getByLabel("Site name")).toHaveValue("Second site");
-  await edit.getByLabel("Site name").fill("Renamed site");
-  await edit.getByRole("combobox", { name: "Time zone" }).fill("paris");
+  await page.getByRole("button", { name: "Modifier le site Second site" }).click();
+  await expect(edit.getByLabel("Nom du site")).toHaveValue("Second site");
+  await edit.getByLabel("Nom du site").fill("Renamed site");
+  await edit.getByRole("combobox", { name: "Fuseau horaire" }).fill("paris");
   await page.getByRole("option", { name: /Europe\/Paris/ }).click();
-  await edit.getByRole("button", { name: "Save site" }).click();
+  await edit.getByRole("button", { name: "Enregistrer le site" }).click();
   await expect(edit).toHaveCount(0);
   await expect(question).toHaveCount(0);
 
@@ -88,7 +88,7 @@ test("Owner adds and edits their sites in place and sees the quota dialog", asyn
   await expect(add).toBeDisabled();
 
   await page.goto(sitesUrl(JOURNEY_ORGANIZATIONS.secondary.id));
-  await expect(page.getByRole("heading", { name: "Sites are unavailable" })).toBeVisible();
+  await expect(page.getByRole("heading", { name: "Sites indisponibles" })).toBeVisible();
   await expect(page.getByText(foreign.name, { exact: true })).toHaveCount(0);
 });
 

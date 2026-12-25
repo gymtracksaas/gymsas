@@ -146,6 +146,18 @@ gcx --context gymtrack logs query -d grafanacloud-logs --since 10m --limit 5 \
 
 Keep the existing rules until the matching environment reports completion events from the approved deployment. Review the queries in both matching manifests, then apply each file with `gcx --context gymtrack resources push alertrules -p <file>`. Read back the dashboard and confirm `health=ok` after the rules evaluate. The DEV rules use the `gymtrack-dev-email` contact point and the PROD rules use `gymtrack-prod-email`. Create the PROD contact point in Grafana before you push a PROD rule, keep its address out of the repository, and test delivery in both environments. This Grafana plan sends alert email only to members of the Grafana organization, so the recipient must be a member first.
 
+### Log levels
+
+| Level | Used for |
+| --- | --- |
+| `ERROR` | An unexpected 5xx (`http.server.error`). Its completion line follows separately |
+| `WARN` | A completion line for a rejected sign-in (401 with an `auth_failure`, including a revoked session), an unavailable sign-in check (503 with an `auth_failure`, except `read_cancelled`), outcome `timeout`, or a duration of at least one second. Also `mail.delivery.failed` |
+| `INFO` | Every other line, including 403 refusals, missing routes, validation errors, a 5xx without one of the conditions above and a client that leaves within one second |
+
+A request writes one completion line, whatever its level. Event names and fields do not depend on the level, so panels and alerts must keep filtering on them. The scheduled API authentication check sends no token on purpose: expect its `WARN` lines with `missing_bearer`.
+
+An email that is not sent adds one `mail.delivery.failed` line with only the release and the outcome: `rejected`, `unknown` or `unavailable` (not configured). It never contains an address, a name, a password, message content or a provider answer. A sent email adds no line. A failed password-recovery email also keeps its own `ERROR` event with its failure code. Every email goes through `ResendCredentialMailService`, so a new account email follows the same rule.
+
 ## Schedule and verify external checks
 
 Put `GRAFANA_PROVIDER_SYNTH_SM_URL` and `GRAFANA_PROVIDER_SYNTH_SM_TOKEN` in an ignored, private `.env.grafana-sm` file. The token comes from the [Synthetic Monitoring API](https://grafana.com/docs/grafana-cloud/observe-and-act/testing/synthetic-monitoring/api-reference/). Load only this env file for Synthetic Monitoring commands.

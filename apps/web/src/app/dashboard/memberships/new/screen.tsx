@@ -56,10 +56,10 @@ function CreationWorkspace({ organization, workspace, organizationId, children, 
   return <FormWorkspace
     organization={organization}
     workspace={workspace}
-    trail={[{ label: "Memberships", href: workspaceHref("/dashboard/memberships", organizationId) }, { label: "Create membership" }]}
+    trail={[{ label: "Abonnements", href: workspaceHref("/dashboard/memberships", organizationId) }, { label: "Créer un abonnement" }]}
   >
     <section aria-labelledby="membership-creation-heading" className="flex flex-col gap-3">
-      <h1 className="text-3xl font-semibold tracking-tight break-words sm:text-4xl" id="membership-creation-heading">Create membership</h1>
+      <h1 className="text-3xl font-semibold tracking-tight break-words sm:text-4xl" id="membership-creation-heading">Créer un abonnement</h1>
     </section>
     {children}
   </FormWorkspace>;
@@ -95,13 +95,13 @@ async function StandardCreation({ organizationId, filters, inDialog, request }: 
     };
   }
   if (!canCreateMembership(contextOrganization)) {
-    return <CreationWorkspace inDialog={inDialog} organization={contextOrganization} workspace={workspace} organizationId={organizationId}><p className="rounded-lg border border-warning-border bg-warning/40 p-4 text-sm text-warning-foreground">{contextOrganization.status !== "active" ? `This organization is read-only while it is in the ${contextOrganization.status} state.` : contextOrganization.role === "custom" ? "This role does not include membership creation." : "No active authorized site is available for membership creation."}</p></CreationWorkspace>;
+    return <CreationWorkspace inDialog={inDialog} organization={contextOrganization} workspace={workspace} organizationId={organizationId}><p className="rounded-lg border border-warning-border bg-warning/40 p-4 text-sm text-warning-foreground">{contextOrganization.status !== "active" ? "Cette salle est en lecture seule tant qu’elle n’est pas active." : contextOrganization.role === "custom" ? "Ce rôle ne permet pas de créer un abonnement." : "Aucun site actif autorisé n’est disponible pour créer un abonnement."}</p></CreationWorkspace>;
   }
   if (!plansResult.ok) return <MembershipFailure failure={plansResult.failure} />;
   const wrongPlans = plansResult.data.items.some((item) => item.organizationId.toLowerCase() !== organizationId || !item.isActive);
   if (wrongPlans) return <MembershipFailure failure="contract-error" />;
   const organization = plansResult.organization;
-  if (organization.status !== "active") return <CreationWorkspace inDialog={inDialog} organization={organization} workspace={workspace} organizationId={organizationId}><p className="rounded-lg border border-warning-border bg-warning/40 p-4 text-sm text-warning-foreground">This organization is read-only while it is in the {organization.status} state.</p></CreationWorkspace>;
+  if (organization.status !== "active") return <CreationWorkspace inDialog={inDialog} organization={organization} workspace={workspace} organizationId={organizationId}><p className="rounded-lg border border-warning-border bg-warning/40 p-4 text-sm text-warning-foreground">Cette salle est en lecture seule tant qu’elle n’est pas active.</p></CreationWorkspace>;
   return <CreationWorkspace inDialog={inDialog} organization={organization} workspace={workspace} organizationId={organizationId}>
     <UnsavedChangesScope>
       <ChoiceFilters organization={organization} filters={filters} inDialog={inDialog} />
@@ -109,10 +109,10 @@ async function StandardCreation({ organizationId, filters, inDialog, request }: 
         <CreationForm organization={organization} filters={filters} plans={plansResult.data.items} />
       </MembershipMemberSearch>
       <div>
-        <FormCancelLink className={workspaceLinkClass} href={workspaceHref("/dashboard/memberships", organizationId)}>Back to memberships</FormCancelLink>
+        <FormCancelLink className={workspaceLinkClass} href={workspaceHref("/dashboard/memberships", organizationId)}>Retour aux abonnements</FormCancelLink>
       </div>
     </UnsavedChangesScope>
-    {plansResult.data.hasMore ? <p className="text-sm text-muted-foreground">More than 100 plans match. Refine the plan search to find additional choices.</p> : null}
+    {plansResult.data.hasMore ? <p className="text-sm text-muted-foreground">Plus de 100 formules correspondent. Précisez la recherche pour voir d’autres choix.</p> : null}
   </CreationWorkspace>;
 }
 
@@ -120,8 +120,8 @@ function ChoiceFilters({ organization, filters, inDialog }: { organization: MeCo
   return <LiveFilterForm refreshCurrentPage={!inDialog} className="grid gap-4 rounded-2xl border border-border bg-card p-5 sm:grid-cols-2 sm:p-6">
     <input name="organization" type="hidden" value={organization.id} />
     <input name="memberQ" type="hidden" value={filters.memberQ} />
-    <UnsavedEntry><label className="flex flex-col gap-1.5 text-sm font-medium text-foreground" htmlFor="membership-create-siteId">Site<NativeSelect className={operationalFieldClass} defaultValue={filters.siteId} id="membership-create-siteId" name="siteId"><option value="">Choose a site</option>{organization.sites.map((site) => <option key={site.id} value={site.id}>{site.name}</option>)}</NativeSelect></label></UnsavedEntry>
-    <label className="flex flex-col gap-1.5 text-sm font-medium text-foreground" htmlFor="membership-create-planQ">Find plan<input className={operationalFieldClass} defaultValue={filters.planQ} id="membership-create-planQ" maxLength={100} name="planQ" /></label>
+    <UnsavedEntry><label className="flex flex-col gap-1.5 text-sm font-medium text-foreground" htmlFor="membership-create-siteId">Site<NativeSelect className={operationalFieldClass} defaultValue={filters.siteId} id="membership-create-siteId" name="siteId"><option value="">Choisir un site</option>{organization.sites.map((site) => <option key={site.id} value={site.id}>{site.name}</option>)}</NativeSelect></label></UnsavedEntry>
+    <label className="flex flex-col gap-1.5 text-sm font-medium text-foreground" htmlFor="membership-create-planQ">Rechercher une formule<input className={operationalFieldClass} defaultValue={filters.planQ} id="membership-create-planQ" maxLength={100} name="planQ" /></label>
   </LiveFilterForm>;
 }
 
@@ -130,36 +130,36 @@ function CreationForm({ organization, filters, plans }: {
   plans: Array<{ id: string; name: string; price: string; currency: string; isActive: boolean }>;
 }) {
   const site = organization.sites.find((entry) => entry.id.toLowerCase() === filters.siteId);
-  if (!site) return <p className="rounded-2xl border border-border bg-card p-5 text-sm text-muted-foreground">Choose a site to see its members.</p>;
+  if (!site) return <p className="rounded-2xl border border-border bg-card p-5 text-sm text-muted-foreground">Choisissez un site pour voir ses membres.</p>;
   if (!plans.length) {
     if (filters.planQ) {
       return <EmptyState
-        title="No matching active plans"
-        description="Try a different search or clear the search to see active plans."
+        title="Aucune formule active ne correspond"
+        description="Essayez une autre recherche ou effacez-la pour voir les formules actives."
         action={<Link
           className={actionClass("secondary")}
           href={workspaceHref(PATH, organization.id, { siteId: site.id, memberQ: filters.memberQ })}
           prefetch={false}
           replace
           scroll={false}
-        >Clear search</Link>}
+        >Effacer la recherche</Link>}
       />;
     }
     const isOwner = organization.role === "owner";
     return <EmptyState
-      title="No active membership plans"
+      title="Aucune formule active"
       description={isOwner
-        ? "Add or reactivate a plan before creating a membership."
-        : "Ask an owner to add or reactivate a plan before creating a membership."}
+        ? "Ajoutez ou réactivez une formule avant de créer un abonnement."
+        : "Demandez au propriétaire d’ajouter ou de réactiver une formule avant de créer un abonnement."}
       action={isOwner ? <Link
         className={actionClass("primary")}
         href={workspaceHref("/dashboard/plans", organization.id)}
         prefetch={false}
-      >Go to Plans</Link> : undefined}
+      >Ouvrir les formules</Link> : undefined}
     />;
   }
   return <section className="flex flex-col gap-4 rounded-2xl border border-border bg-card p-5 sm:p-7">
-    <p className="text-sm text-muted-foreground">Choose the start and end dates for this membership.</p>
+    <p className="text-sm text-muted-foreground">Choisissez les dates de début et de fin de cet abonnement.</p>
     <MembershipForm action={createMembershipAction} organizationId={organization.id} siteId={site.id} sites={organization.sites} memberPicker plans={plans} />
   </section>;
 }

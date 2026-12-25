@@ -50,7 +50,7 @@ pnpm checks:changed --test tests/e2e/member-permissions/owner-journey.spec.ts --
 - `--with-lint` runs recommended lint/typecheck, standards for code, hygiene for
   test changes, and contract checks for changed API YAML. Otherwise those
   commands are listed separately.
-  `pnpm lint:standards` enforces diff comment/TODO, API DB/pool (`.prepare()`, `prepare: true`, direct `database.db`), web low-call/caching (`revalidatePath(..., "layout")`, `"use cache"`, `unstable_cache`, dashboard `setInterval`), new SQL RLS (`InitPlan` `current_setting()`, no row-parameterized `private.*` helpers in `FOR SELECT`), and web CSS/overflow guards.
+  `pnpm lint:standards` enforces diff comment/TODO, API DB/pool (`.prepare()`, `prepare: true`, direct `database.db`), web low-call/caching (`revalidatePath(..., "layout")`, `"use cache"`, `unstable_cache`, dashboard `setInterval`), new SQL RLS (`InitPlan` `current_setting()`, no row-parameterized `private.*` helpers in `FOR SELECT`), and web CSS, overflow and raw-amount guards.
 - Web unit tests use Node `--test` with `--import ./apps/web/test-support/server-only-hook.mjs`;
   opt-in isolated React client-component browser tests run via
   `pnpm test:web:browser` (`apps/web/test-support/*.browser.test.mjs`, not part

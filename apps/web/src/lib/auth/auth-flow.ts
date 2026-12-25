@@ -28,8 +28,8 @@ const INVITE_PATH = "/invite";
  * Neutral, provider-safe copy. Never names a provider error, an error code, or
  * the submitted address, so it cannot be used to enumerate accounts.
  */
-export const SIGNUP_GENERIC_ERROR = "We could not create your account. Please check your details and try again.";
-export const SIGNUP_CONFIRMATION_MESSAGE = "If confirmation is required, check your email to continue.";
+export const SIGNUP_GENERIC_ERROR = "Nous n’avons pas pu créer votre compte. Vérifiez vos informations et réessayez.";
+export const SIGNUP_CONFIRMATION_MESSAGE = "Si une confirmation est nécessaire, consultez votre e-mail pour continuer.";
 
 /**
  * The only URL `signUp` may hand back to the auth provider.

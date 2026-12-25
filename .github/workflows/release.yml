@@ -1,0 +1,170 @@
+name: GymTrack release
+on:
+  pull_request:
+    branches: [main]
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+defaults:
+  run:
+    shell: bash
+
+concurrency:
+  group: release-${{ github.event.pull_request.number || github.run_id }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+env:
+  PLAYWRIGHT_SKIP_BROWSER_DOWNLOAD: '1'
+  NEXT_TELEMETRY_DISABLED: '1'
+  RELEASE_SOURCE: origin/develop
+
+jobs:
+  candidate:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    outputs:
+      previous: ${{ steps.candidate.outputs.previous }}
+      source: ${{ steps.candidate.outputs.source }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce
+        with:
+          node-version: 24.24.0
+      - name: Identify the exact release candidate
+        id: candidate
+        env:
+          HEAD_REF: ${{ github.event.pull_request.head.ref }}
+          HEAD_REPOSITORY: ${{ github.event.pull_request.head.repo.full_name }}
+        run: node scripts/delivery/release-candidate.mjs
+
+  validation:
+    needs: candidate
+    uses: ./.github/workflows/validation.yml
+
+  browser-tests:
+    needs: candidate
+    uses: ./.github/workflows/browser-tests.yml
+    with:
+      sha: ${{ github.sha }}
+
+  previous-app:
+    needs: candidate
+    uses: ./.github/workflows/previous-app.yml
+    with:
+      previous: ${{ needs.candidate.outputs.previous }}
+      candidate: ${{ github.sha }}
+
+  release-gate:
+    if: always()
+    needs: [candidate, validation, browser-tests, previous-app]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - name: Require every job
+        env:
+          NEEDS: ${{ toJSON(needs) }}
+          REQUIRED: candidate validation browser-tests previous-app
+        run: |
+          jq -e --arg required "$REQUIRED" '
+            (keys == ($required | split(" ") | sort)) and all(.[]; .result == "success")
+          ' <<< "$NEEDS"
+
+  validation-gate:
+    if: always()
+    needs: release-gate
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - name: Repeat the release gate under the shared check name
+        env:
+          RELEASE_GATE: ${{ needs.release-gate.result }}
+        run: test "$RELEASE_GATE" = success
+
+  production:
+    needs: release-gate
+    if: >-
+      github.repository == 'gymtracksaas/gymsas'
+      && github.event_name == 'push'
+      && github.ref == 'refs/heads/main'
+      && vars.PRODUCTION_ENABLED == 'true'
+      && github.actor != 'dependabot[bot]'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 110
+    environment: production
+    concurrency:
+      group: gymtrack-production
+      cancel-in-progress: false
+    permissions:
+      contents: write
+    env:
+      PIPELINE_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce
+        with:
+          node-version: 24.24.0
+      - run: |
+          corepack enable
+          pnpm install --frozen-lockfile --filter gymsas --filter api...
+          npm install -g vercel@59.17.0
+      - name: Check that the release can start
+        id: check
+        timeout-minutes: 10
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PROD_MIGRATION_CA_PEM_B64: ${{ secrets.PROD_MIGRATION_CA_PEM_B64 }}
+          PROD_MIGRATION_DATABASE_URL: ${{ secrets.PROD_MIGRATION_DATABASE_URL }}
+          PROD_RUNTIME_DATABASE_URL: ${{ secrets.PROD_RUNTIME_DATABASE_URL }}
+          VERCEL_TOKEN: ${{ secrets.VERCEL_TOKEN }}
+          VERCEL_ORG_ID: ${{ secrets.VERCEL_ORG_ID }}
+          VERCEL_WEB_PROJECT_ID: ${{ secrets.VERCEL_WEB_PROJECT_ID }}
+          VERCEL_API_PROJECT_ID: ${{ secrets.VERCEL_API_PROJECT_ID }}
+        run: node scripts/delivery/release.mjs check
+      - name: Build both apps without moving a domain
+        if: steps.check.outputs.live != 'true'
+        timeout-minutes: 40
+        env:
+          VERCEL_TOKEN: ${{ secrets.VERCEL_TOKEN }}
+          VERCEL_ORG_ID: ${{ secrets.VERCEL_ORG_ID }}
+          VERCEL_WEB_PROJECT_ID: ${{ secrets.VERCEL_WEB_PROJECT_ID }}
+          VERCEL_API_PROJECT_ID: ${{ secrets.VERCEL_API_PROJECT_ID }}
+        run: node scripts/delivery/release.mjs stage
+      - name: Apply migrations and check the previous app
+        if: steps.check.outputs.live != 'true'
+        timeout-minutes: 15
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PROD_MIGRATION_CA_PEM_B64: ${{ secrets.PROD_MIGRATION_CA_PEM_B64 }}
+          PROD_MIGRATION_DATABASE_URL: ${{ secrets.PROD_MIGRATION_DATABASE_URL }}
+          PROD_RUNTIME_DATABASE_URL: ${{ secrets.PROD_RUNTIME_DATABASE_URL }}
+        run: node scripts/delivery/release.mjs migrate
+      - name: Move the API domain, then the web domain
+        if: steps.check.outputs.live != 'true'
+        timeout-minutes: 15
+        env:
+          VERCEL_TOKEN: ${{ secrets.VERCEL_TOKEN }}
+          VERCEL_ORG_ID: ${{ secrets.VERCEL_ORG_ID }}
+          VERCEL_WEB_PROJECT_ID: ${{ secrets.VERCEL_WEB_PROJECT_ID }}
+          VERCEL_API_PROJECT_ID: ${{ secrets.VERCEL_API_PROJECT_ID }}
+        run: node scripts/delivery/release.mjs promote
+      - name: Check the live web, API and database
+        timeout-minutes: 10
+        env:
+          VERCEL_TOKEN: ${{ secrets.VERCEL_TOKEN }}
+          VERCEL_ORG_ID: ${{ secrets.VERCEL_ORG_ID }}
+          VERCEL_WEB_PROJECT_ID: ${{ secrets.VERCEL_WEB_PROJECT_ID }}
+          VERCEL_API_PROJECT_ID: ${{ secrets.VERCEL_API_PROJECT_ID }}
+        run: node scripts/delivery/release.mjs test-live
+      - name: Create the version tag and the release record
+        timeout-minutes: 5
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: node scripts/delivery/release.mjs publish

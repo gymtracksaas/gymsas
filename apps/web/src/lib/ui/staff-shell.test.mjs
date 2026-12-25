@@ -29,15 +29,15 @@ test("active Owner without sites keeps the workspace in a setup state", () => {
   const sites = dashboardSitesView(organization());
   assert.equal(sites.kind, "empty");
   assert.equal(sites.summary, NO_SITES_SUMMARY);
-  assert.doesNotMatch(`${sites.summary} ${sites.explanation}`, /no access|inactive|active site/i);
+  assert.doesNotMatch(`${sites.summary} ${sites.explanation}`, /pas accès|inactive|site actif/i);
 });
 
 test("provisioning Owner and Manager have awaiting-activation state", () => {
   for (const role of ["owner", "manager"]) {
     const sites = dashboardSitesView(organization({ role, status: "provisioning", sites: [] }));
     assert.equal(sites.kind, "empty");
-    assert.match(sites.summary, /awaiting.*activation/i);
-    assert.doesNotMatch(sites.explanation, /assignments removed|no staff access/i);
+    assert.match(sites.summary, /en attente de l’activation/i);
+    assert.doesNotMatch(sites.explanation, /retiré|pas accès/i);
   }
 });
 
@@ -46,41 +46,41 @@ test("active Owner sees every returned site with its original timezone", () => {
     sites: [site("s1", "Casablanca Centre"), site("s2", "Rabat Agdal", "UTC")],
   }));
   assert.equal(sites.kind, "list");
-  assert.equal(sites.summary, "2 sites in this organization");
-  assert.equal(sites.siteCaption, "Organization site");
+  assert.equal(sites.summary, "2 sites dans cette salle");
+  assert.equal(sites.siteCaption, "Site de la salle");
   assert.deepEqual(sites.sites, [site("s1", "Casablanca Centre"), site("s2", "Rabat Agdal", "UTC")]);
-  assert.doesNotMatch(sites.headline, /active site|inactive site/i);
+  assert.doesNotMatch(sites.headline, /site actif|site inactif/i);
 });
 
 test("active Manager sees only API-returned assignments", () => {
   const sites = dashboardSitesView(organization({ role: "manager", sites: [site("s1", "Tangier")] }));
   assert.equal(sites.kind, "list");
-  assert.equal(sites.summary, "1 site assigned to you");
-  assert.equal(sites.siteCaption, "Assigned to you");
+  assert.equal(sites.summary, "1 site attribué");
+  assert.equal(sites.siteCaption, "Site attribué");
   assert.deepEqual(sites.sites, [site("s1", "Tangier")]);
 });
 
 test("active zero-site Manager gets site-scope copy, not account denial", () => {
   const sites = dashboardSitesView(organization({ role: "manager" }));
   assert.equal(sites.kind, "empty");
-  assert.match(sites.summary, /no site.*assigned/i);
-  assert.match(sites.explanation, /organization workspace/i);
+  assert.match(sites.summary, /aucun site.*attribué/i);
+  assert.match(sites.explanation, /espace de la salle/i);
 });
 
 test("suspended Manager has no operational choices but records are unknown", () => {
   const sites = dashboardSitesView(organization({ role: "manager", status: "suspended", sites: [] }));
   assert.equal(sites.kind, "empty");
-  assert.match(sites.summary, /suspended/i);
-  assert.match(sites.explanation, /does not determine/i);
-  assert.doesNotMatch(`${sites.summary} ${sites.explanation}`, /no sites are assigned|no historical records/i);
+  assert.match(sites.summary, /suspendue/i);
+  assert.match(sites.explanation, /anciennes fiches peuvent rester visibles/i);
+  assert.doesNotMatch(`${sites.summary} ${sites.explanation}`, /aucun site.*attribué|aucune fiche/i);
 });
 
 test("suspended Owner retains returned read-only site context", () => {
   const sites = dashboardSitesView(organization({ status: "suspended", sites: [site("s1", "Rabat")] }));
   assert.equal(sites.kind, "list");
-  assert.equal(sites.siteCaption, "Read-only site context");
+  assert.equal(sites.siteCaption, "Site en lecture seule");
   assert.deepEqual(sites.sites, [site("s1", "Rabat")]);
-  assert.match(sites.explanation, /changes are unavailable/i);
+  assert.match(sites.explanation, /modifications sont indisponibles/i);
 });
 
 test("dashboard view preserves role, lifecycle, count and platform Admin flag", () => {
@@ -88,13 +88,13 @@ test("dashboard view preserves role, lifecycle, count and platform Admin flag", 
     { organizationCount: 3, platformAdmin: true });
   assert.equal(rendered.organizationName, "Atlas Gym");
   assert.equal(rendered.role.label, "Manager");
-  assert.equal(rendered.lifecycle.label, "Provisioning");
+  assert.equal(rendered.lifecycle.label, "En préparation");
   assert.equal(rendered.workspace.mode, "awaiting-activation");
   assert.equal(rendered.workspace.mayOfferPlanWrites, false);
   assert.equal(rendered.signedInEmail, "owner@example.com");
   assert.equal(rendered.organizationCount, 3);
   assert.equal(rendered.platformAdmin, true);
-  assert.equal(DASHBOARD_EYEBROW, "Gymtrack · Staff workspace");
+  assert.equal(DASHBOARD_EYEBROW, "Gymtrack · Espace de travail");
 });
 
 test("picker uses validated dashboard links and lifecycle-aware summaries", () => {
@@ -110,39 +110,39 @@ test("picker uses validated dashboard links and lifecycle-aware summaries", () =
     "/dashboard?organization=o1", "/dashboard?organization=o2",
     "/dashboard?organization=o3", "/dashboard?organization=o4",
   ]);
-  assert.equal(options[0].siteSummary, "Awaiting activation");
-  assert.match(options[1].siteSummary, /read-only/i);
-  assert.match(options[2].siteSummary, /read context/i);
-  assert.equal(options[3].siteSummary, "1 assigned site");
-  assert.doesNotMatch(options.map((x) => x.siteSummary).join(" "), /active site|inactive site/i);
+  assert.equal(options[0].siteSummary, "En attente d’activation");
+  assert.match(options[1].siteSummary, /lecture seule/i);
+  assert.match(options[2].siteSummary, /^1 site en lecture seule$/);
+  assert.equal(options[3].siteSummary, "1 site attribué");
+  assert.doesNotMatch(options.map((x) => x.siteSummary).join(" "), /site actif|site inactif/i);
 });
 
 test("picker text includes organization count and switch guidance", () => {
-  assert.match(organizationPickerCopy(1).lead, /1 organization\./);
-  assert.match(organizationPickerCopy(4).lead, /4 organizations\./);
-  assert.match(organizationPickerCopy(4).lead, /switch later/i);
+  assert.match(organizationPickerCopy(1).lead, /1 organisation\./);
+  assert.match(organizationPickerCopy(4).lead, /4 organisations\./);
+  assert.match(organizationPickerCopy(4).lead, /changer plus tard/i);
 });
 
 test("no access is a neutral access fact, never an outage", () => {
   const screen = noAccessState();
   assert.equal(screen.state.tone, "neutral");
-  assert.equal(screen.state.status, "No workspace");
-  assert.match(screen.lead, /not staff in any organization/i);
-  assert.match(screen.state.description, /access fact, not a service problem/i);
+  assert.equal(screen.state.status, "Aucun espace");
+  assert.match(screen.lead, /ne fait encore partie d’aucune équipe/i);
+  assert.match(screen.state.description, /ne fait partie de l’équipe d’aucune salle/i);
   assert.equal(screen.state.steps.length, 3);
 
   const copy = `${screen.state.title} ${screen.state.description}`.toLowerCase();
   for (const forbidden of [
-    "temporarily unavailable",
-    "could not reach",
-    "try again",
-    "unavailable",
+    "temporairement",
+    "ne répond pas",
+    "réessay",
+    "indisponible",
   ]) {
     assert.equal(copy.includes(forbidden), false, `no access must not say "${forbidden}"`);
   }
   // It disclaims being a service problem outright, so the two states can never be
   // read as the same thing.
-  assert.match(screen.state.description, /not a service problem/i);
+  assert.match(screen.state.description, /pas un problème de service/i);
 });
 
 test("no access offers the two real recovery paths, including sign-out", () => {
@@ -161,8 +161,8 @@ test("no sites is a different state from no access, and says so", () => {
 
   assert.notEqual(access.status, sites.status);
   assert.notEqual(access.title, sites.title);
-  assert.match(sites.title, /not assigned to a site/i);
-  assert.match(sites.description, /site scope, not about your account/i);
+  assert.match(sites.title, /aucun site ne vous est encore attribué/i);
+  assert.match(sites.description, /vos sites, pas votre compte/i);
   assert.equal(sites.actions[0].href, "/select-organization");
   assert.equal(sites.logout, "secondary");
 });

@@ -10,12 +10,14 @@ import { Card } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { createCustomerApiRequester } from "@/lib/api/customer-api";
+import { formatPrice } from "@/lib/format";
 import { canReadPlans, findCreatedPlan, planReadDeniedMessage, validateMembershipPlanPage, validPlanUuid, type MembershipPlanPage } from "./contracts";
 import { PlanCreatedBanner } from "./_components/plan-created-banner";
 import { PlanFailure } from "./_components/plan-state";
 import { selectedOrganization } from "@/app/dashboard/_lib/selected-organization";
-import { planWorkspace } from "./plan-access";
+import { hasAppliedFilter } from "../_lib/applied-filters";
 import { WorkspaceShell } from "../_components/workspace-shell";
+import { WorkspaceRefusal, resolveRefusedWorkspace } from "../_components/workspace-refusal";
 
 export const dynamic = "force-dynamic";
 const LIMIT = 25;
@@ -39,6 +41,9 @@ export default async function PlansPage({ searchParams }: { searchParams: Promis
   if ("failure" in selection) return <PlanFailure failure={selection.failure} />;
 
   const organizationId = params.organization;
+  const clearHref = hasAppliedFilter(params) && typeof organizationId === "string" && validPlanUuid(organizationId)
+    ? `/dashboard/plans?organization=${encodeURIComponent(organizationId)}`
+    : undefined;
   const q = typeof params.q === "string" ? params.q.trim() : "";
   const status = typeof params.status === "string" ? params.status : "";
   const offsetRaw = typeof params.offset === "string" ? params.offset : "0";
@@ -49,7 +54,7 @@ export default async function PlansPage({ searchParams }: { searchParams: Promis
       (params.offset !== undefined && typeof params.offset !== "string") || q.length > 100 ||
       (status !== "" && status !== "active" && status !== "inactive") ||
       !Number.isSafeInteger(offset) || offset < 0 || offset > MAX_OFFSET) {
-    return <PlanFailure failure="validation" />;
+    return <PlanFailure clearHref={clearHref} failure="validation" />;
   }
 
   const query = new URLSearchParams({ limit: String(LIMIT), offset: String(offset) });
@@ -62,39 +67,42 @@ export default async function PlansPage({ searchParams }: { searchParams: Promis
     validateResponse: (value) => validateMembershipPlanPage(value, { limit: LIMIT, offset }),
   });
   if (!result.ok) {
-    if (result.failure !== "forbidden") return <PlanFailure failure={result.failure} />;
-    const workspace = await planWorkspace(organizationId, request);
-    if ("failure" in workspace) return <PlanFailure failure={workspace.failure} />;
-    return <PlanFailure failure="forbidden" message={canReadPlans(workspace.organization) ? undefined : planReadDeniedMessage(workspace.organization)} />;
+    if (result.failure === "forbidden") {
+      const refused = await resolveRefusedWorkspace(organizationId, request, result);
+      if (refused) {
+        return <WorkspaceRefusal clearHref={clearHref} organization={refused.organization} workspace={refused.workspace} page="plans" title="Formules indisponibles" message={planReadDeniedMessage(refused.organization)} />;
+      }
+    }
+    return <PlanFailure clearHref={clearHref} failure={result.failure} />;
   }
   const { organization } = result;
   const canWrite = organization.role === "owner" && organization.status === "active";
   const createdPlan = findCreatedPlan(result.data.items, params.created, result.organizationId);
 
   return (
-    <WorkspaceShell organization={organization} workspace={result.workspace} trail={[{ label: "Plans" }]}>
+    <WorkspaceShell organization={organization} workspace={result.workspace} trail={[{ label: "Formules" }]}>
       <PageHeader
         actions={
           canWrite ? (
-            <Link className={PRIMARY_LINK_CLASS} href={`/dashboard/plans/new?organization=${encodeURIComponent(organizationId)}`} scroll={false} prefetch={false}>Add plan</Link>
+            <Link className={PRIMARY_LINK_CLASS} href={`/dashboard/plans/new?organization=${encodeURIComponent(organizationId)}`} scroll={false} prefetch={false}>Ajouter une formule</Link>
           ) : null
         }
         description={
           organization.status === "active"
             ? organization.role === "custom"
-              ? "Your role can view the membership plans of this organization. Only an Owner can create or change them."
-              : "Plans describe the available membership terms. Managers can view plans; Owners can manage them."
-            : "This organization is read-only. You can view plans allowed by your current access."
+              ? "Votre rôle permet de voir les formules de cette salle. Seul un propriétaire peut les créer ou les modifier."
+              : "Les formules décrivent les conditions des abonnements. Un Manager peut les voir ; un propriétaire peut les gérer."
+            : "Cette salle est en lecture seule. Vous pouvez voir les formules que votre accès actuel autorise."
         }
         headingId="plans-heading"
-        title="Membership plans"
+        title="Formules"
       />
 
       {createdPlan ? <PlanCreatedBanner key={createdPlan.id} planId={createdPlan.id} planName={createdPlan.name} /> : null}
 
       <Card className="gap-4 rounded-2xl p-5">
         <h2 className="sr-only" id="plan-filters-heading">
-          Filter plans
+          Filtrer les formules
         </h2>
         <LiveFilterForm
           aria-labelledby="plan-filters-heading"
@@ -102,7 +110,7 @@ export default async function PlansPage({ searchParams }: { searchParams: Promis
         >
           <input name="organization" type="hidden" value={organizationId} />
           <div className="flex flex-col gap-1.5">
-            <Label htmlFor="q">Search plans</Label>
+            <Label htmlFor="q">Rechercher des formules</Label>
             <Input
               className="h-11 rounded-lg border-border bg-background px-3 dark:bg-background"
               defaultValue={q}
@@ -112,22 +120,20 @@ export default async function PlansPage({ searchParams }: { searchParams: Promis
             />
           </div>
           <div className="flex flex-col gap-1.5">
-            <Label htmlFor="status">Status</Label>
+            <Label htmlFor="status">Statut</Label>
             <NativeSelect defaultValue={status} id="status" name="status">
-              <option value="">All plans</option>
+              <option value="">Toutes les formules</option>
               <option value="active">Active</option>
               <option value="inactive">Inactive</option>
             </NativeSelect>
           </div>
-          <div className="flex flex-wrap items-center gap-x-5 gap-y-2 sm:col-span-2">
-            <Link data-clear-filters
-              className={workspaceLinkClass}
-              href={`/dashboard/plans?organization=${encodeURIComponent(organizationId)}`}
-              prefetch={false}
-            >
-              Clear filters
-            </Link>
-          </div>
+          {clearHref ? (
+            <div className="flex flex-wrap items-center gap-x-5 gap-y-2 sm:col-span-2">
+              <Link data-clear-filters className={workspaceLinkClass} href={clearHref} prefetch={false}>
+                Réinitialiser
+              </Link>
+            </div>
+          ) : null}
         </LiveFilterForm>
       </Card>
 
@@ -154,8 +160,8 @@ function PlanRows({ result, offset, q, status, canWrite }: { result: { data: Mem
   return <>
     {result.data.items.length === 0 ? (
       <EmptyState
-        description={q || status ? "Change or clear the filters to see other plans." : canWrite ? "Create a plan to get started." : "Plans will appear here when available."}
-        title={q || status ? "No matching plans" : "No plans yet"}
+        description={q || status ? "Modifiez ou réinitialisez les filtres pour voir d’autres formules." : canWrite ? "Créez une formule pour commencer." : "Les formules apparaîtront ici."}
+        title={q || status ? "Aucune formule ne correspond" : "Aucune formule pour le moment"}
       />
     ) : (
       <Card className="gap-0 overflow-hidden rounded-2xl p-0">
@@ -165,7 +171,7 @@ function PlanRows({ result, offset, q, status, canWrite }: { result: { data: Mem
               <div className="min-w-0">
                 <p className="font-medium break-words">{plan.name}</p>
                 <p className="mt-1 text-sm break-words text-muted-foreground">
-                  {plan.price} {plan.currency} · {plan.durationMonths} {plan.durationMonths === 1 ? "month" : "months"} · {plan.isActive ? "Active" : "Inactive"}
+                  {formatPrice(plan.price, plan.currency)} · {plan.durationMonths} mois · {plan.isActive ? "Active" : "Inactive"}
                 </p>
               </div>
               <Link
@@ -173,7 +179,7 @@ function PlanRows({ result, offset, q, status, canWrite }: { result: { data: Mem
                 href={`/dashboard/plans/${encodeURIComponent(plan.id)}?organization=${encodeURIComponent(result.organizationId)}`}
                 prefetch={false}
               >
-                View plan
+                Voir la formule
               </Link>
             </li>
           ))}
@@ -181,8 +187,8 @@ function PlanRows({ result, offset, q, status, canWrite }: { result: { data: Mem
       </Card>
     )}
 
-    <Pagination label="Plan pages" previous={previous} next={next}>
-      Showing {offset + (result.data.items.length ? 1 : 0)}–{offset + result.data.items.length}
+    <Pagination label="Pages des formules" previous={previous} next={next}>
+      Résultats {offset + (result.data.items.length ? 1 : 0)}–{offset + result.data.items.length}
     </Pagination>
   </>;
 }

@@ -68,7 +68,7 @@ export interface StateCard {
 }
 
 /** Brand eyebrow shared by every unauthenticated and workspace-neutral screen. */
-export const APP_EYEBROW = "Gymtrack Space";
+export const APP_EYEBROW = "Espace Gymtrack";
 
 export function linkAction(
   href: string,
@@ -83,9 +83,9 @@ export function linkAction(
  * name; without it a custom role reads as "Custom role" and never as "Manager".
  */
 export function staffRoleLabel(role: StaffRole, customRoleName?: string): string {
-  if (role === "owner") return "Owner";
+  if (role === "owner") return "Propriétaire";
   if (role === "manager") return "Manager";
-  return customRoleName ?? "Custom role";
+  return customRoleName ?? "Rôle personnalisé";
 }
 
 /**
@@ -95,10 +95,10 @@ export function staffRoleLabel(role: StaffRole, customRoleName?: string): string
  */
 export function staffRoleScope(role: StaffRole): string {
   return role === "owner"
-    ? "Organization-wide: you can act in every site of this organization."
+    ? "Toute la salle : vous pouvez agir sur tous les sites."
     : role === "manager"
-      ? "Site-scoped: you can act only in the sites assigned to you."
-      : "Site-scoped: your actions follow the permissions an Owner granted this role, within the sites assigned to you.";
+      ? "Par site : vous pouvez agir seulement sur les sites qui vous sont attribués."
+      : "Par site : vos actions suivent les droits que le propriétaire a donnés à ce rôle, sur les sites qui vous sont attribués.";
 }
 
 export function staffRoleStatus(role: StaffRole, customRoleName?: string): StatusCopy {
@@ -119,32 +119,32 @@ export function organizationLifecycle(status: OrganizationStatus): StatusCopy {
       return {
         tone: "positive",
         label: "Active",
-        description: "Gymtrack treats this organization as active.",
+        description: "Cette salle est active dans Gymtrack.",
       };
     case "provisioning":
       return {
         tone: "info",
-        label: "Provisioning",
+        label: "En préparation",
         description:
-          "Setup is still in progress. An organization becomes active once it has a site and exactly one active Owner.",
+          "La configuration est en cours. Une salle devient active dès qu’elle a un site et un seul propriétaire actif.",
       };
     case "suspended":
       return {
         tone: "critical",
-        label: "Suspended",
+        label: "Suspendue",
         description:
-          "Gymtrack has suspended this organization. If that is unexpected, contact the organization owner or Platform administration.",
+          "Gymtrack a suspendu cette salle. Si ce n’est pas prévu, contactez le propriétaire de la salle ou l’administration de la plateforme.",
       };
   }
 }
 
 /** `1 site` / `2 sites`, without a second pluralisation rule per screen. */
 export function formatCount(count: number, singular: string, plural?: string): string {
-  return `${count} ${count === 1 ? singular : (plural ?? `${singular}s`)}`;
+  return `${count} ${count < 2 ? singular : (plural ?? `${singular}s`)}`;
 }
 
 /** The label every temporary-outage state carries, so they read alike. */
-export const SERVICE_PROBLEM_STATUS = "Service problem";
+export const SERVICE_PROBLEM_STATUS = "Problème de service";
 
 /**
  * Which screens a service problem can appear on. Each one keeps its own
@@ -176,10 +176,10 @@ export function serviceProblemState(
     title,
     description:
       description ??
-      "We could not reach the Gymtrack service. Your access has not changed — please try again in a moment.",
+      "Le service Gymtrack ne répond pas. Votre accès n’a pas changé : réessayez dans un instant.",
     actions: [
-      linkAction(SERVICE_PROBLEM_RETRY_HREF[subject], "Try again", "primary"),
-      linkAction("/", "Back to home"),
+      linkAction(SERVICE_PROBLEM_RETRY_HREF[subject], "Réessayer", "primary"),
+      linkAction("/", "Retour à l’accueil"),
     ],
   };
 }

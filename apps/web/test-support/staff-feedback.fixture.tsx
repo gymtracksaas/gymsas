@@ -2,8 +2,8 @@ import "./staff-feedback-stubs/process-shim.ts";
 import { createRoot } from "react-dom/client";
 import { useEffect, useState } from "react";
 
+import { AddStaffButton, AddStaffProvider } from "@/app/dashboard/staff/_components/add-staff-dialog";
 import { AssignStaffForm } from "@/app/dashboard/staff/_components/assign-staff";
-import { CreateStaffForm } from "@/app/dashboard/staff/_components/create-staff-form";
 import { DeactivateStaffSection } from "@/app/dashboard/staff/_components/deactivate-staff";
 import type { CreateStaffAction, DeactivateStaffAction } from "@/app/dashboard/staff/actions";
 import type { StaffRoleDefinition, StaffRolePermission } from "@/app/dashboard/roles/contracts";
@@ -28,6 +28,8 @@ const permissions = [permission("payments.collect", "Collect cash payments"), pe
 
 const calls: string[] = [];
 (window as unknown as { staffCalls: string[] }).staffCalls = calls;
+const keys: string[] = [];
+(window as unknown as { staffKeys: string[] }).staffKeys = keys;
 
 const params = new URLSearchParams(window.location.search);
 const view = params.get("view") ?? "create";
@@ -36,22 +38,25 @@ const wait = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
 
 const createAction: CreateStaffAction = async (_state, data) => {
   calls.push("POST /staff");
+  keys.push(String(data.get("idempotencyKey") ?? ""));
+  if (mode === "lost" && calls.length === 1) throw new TypeError("connection lost");
   if (mode === "slow") await wait(1500);
   const displayName = String(data.get("displayName") ?? "");
   const email = String(data.get("email") ?? "");
   const customRoleId = String(data.get("customRoleId") ?? "");
   const siteIds = data.getAll("siteIds").map(String);
-  if (mode === "refused") return { message: "Creation conflict. Check for an existing account, a Caissier role with different rights, or a disabled permission.", displayName, email, customRoleId, siteIds };
-  if (mode === "uncertain") return { message: "The result is unknown. Retry reconciliation with the same details to safely resolve this request.", outcomeUnknown: true, displayName, email, customRoleId, siteIds };
+  if (mode === "field") return { message: "Saisissez une adresse e-mail complète, par exemple nom@exemple.com.", field: "email", displayName, email, customRoleId, siteIds };
+  if (mode === "refused") return { message: "Création impossible en l’état. Vérifiez si le compte existe déjà, si un rôle Caissier a d’autres droits ou si une autorisation est désactivée.", displayName, email, customRoleId, siteIds };
+  if (mode === "uncertain") return { message: "Le résultat est inconnu. Réessayez avec les mêmes informations : la demande sera vérifiée sans créer de doublon.", outcomeUnknown: true, displayName, email, customRoleId, siteIds };
   return { message: null, created: { displayName, email, customRoleId, siteIds } };
 };
 
 const deactivateAction: DeactivateStaffAction = async (_state, data) => {
   calls.push("POST /staff/deactivate");
-  if (data.get("confirm") !== "confirmed") return { message: "Confirm the deactivation before continuing.", outcome: "error" };
-  if (mode === "refused") return { message: "Staff administration is temporarily unavailable. Try again shortly.", outcome: "error" };
+  if (data.get("confirm") !== "confirmed") return { message: "Confirmez la désactivation avant de continuer.", outcome: "error" };
+  if (mode === "refused") return { message: "La gestion de l’équipe est temporairement indisponible. Réessayez dans un instant.", outcome: "error" };
   setTimeout(() => window.dispatchEvent(new Event("staff-deactivated")), 0);
-  return { message: "Access to this gym is revoked. The account keeps its sign-in and any other gym memberships.", outcome: "success" };
+  return { message: "L’accès à cette salle est révoqué. Le compte garde sa connexion et ses accès à d’autres salles.", outcome: "success" };
 };
 
 const store = createViewDataStore();
@@ -79,8 +84,9 @@ function Harness() {
   return (
     <ViewDataProvider scope={{ sessionRevision: null, organizationId: ORG, accessFingerprint: "fixture" }} store={store}>
       <main className="p-4">
-        <h2>Create staff account</h2>
-        <CreateStaffForm action={createAction} idempotencyKey="fixture-idempotency-key-0001" organizationId={ORG} sessionRevision={null} sites={sites} />
+        <AddStaffProvider action={createAction} organizationId={ORG} sessionRevision={null} sites={sites}>
+          <AddStaffButton />
+        </AddStaffProvider>
       </main>
     </ViewDataProvider>
   );
@@ -95,7 +101,7 @@ function DeactivatePage() {
   }, []);
   return (
     <main className="p-4">
-      {deactivated ? <p role="status">This staff account is deactivated.</p> : null}
+      {deactivated ? <p role="status">This person is deactivated.</p> : null}
       <DeactivateStaffSection action={deactivateAction} canDeactivate={!deactivated} organizationId={ORG} staffMembershipId={STAFF} />
     </main>
   );

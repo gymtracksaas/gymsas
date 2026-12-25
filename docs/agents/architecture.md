@@ -75,6 +75,11 @@ transports. Avoid sibling-controller calls and `forwardRef` cycles.
     `app.sites (organization_id, id)`. `membership_periods` gets it through
     its key to `memberships`, and `dashboard_cash_daily` through its key to
     `dashboard_cash_collectors`. Keep one of these forms on a new table.
+  - `actor_custom_role_ids` and `actor_staff_membership_ids` decide who reads
+    `announcement_roles` and `announcement_people`. Those tables have a
+    composite key to `app.staff_roles` and `app.staff_memberships` by
+    `(organization_id, id)`. `announcement_reads` uses the second helper for
+    the reader's own rows and has the same key to `app.staff_memberships`.
   - `actor_visible_*` covers the caller's own memberships plus the staff
     administration and invitation settings. A new `SELECT` policy on
     `app.staff_memberships` does not widen `app.organizations` or `app.sites`

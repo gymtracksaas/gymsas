@@ -119,9 +119,9 @@ function parseCollector(value: unknown): CollectorSummary {
 }
 
 function roleLabel(role: "owner" | "manager" | null): string {
-  if (role === "owner") return "Owner";
+  if (role === "owner") return "Propriétaire";
   if (role === "manager") return "Manager";
-  return "Staff";
+  return "Personne de l’équipe";
 }
 
 function baseStaffLabel(entry: Extract<CollectorSummary, { kind: "staff" }>): {
@@ -132,7 +132,7 @@ function baseStaffLabel(entry: Extract<CollectorSummary, { kind: "staff" }>): {
   const name = entry.displayName?.trim() || null;
   const email = entry.email?.trim() || null;
   const core = name ?? email ?? roleLabel(entry.role);
-  const base = entry.deactivated ? `${core} (deactivated)` : core;
+  const base = entry.deactivated ? `${core} (compte désactivé)` : core;
   return { core, base, email };
 }
 
@@ -140,7 +140,7 @@ export function collectorBreakdownRows(summary: CashSummary): CollectorBreakdown
   if (summary.collectors === null) {
     return summary.assistants.map((assistant) => ({
       key: assistant.authUserId,
-      label: assistant.email?.trim() || "Unknown collector",
+      label: assistant.email?.trim() || "Encaisseur inconnu",
       today: assistant.today,
       week: assistant.week,
       month: assistant.month,
@@ -151,8 +151,8 @@ export function collectorBreakdownRows(summary: CashSummary): CollectorBreakdown
   const others = summary.collectors.find((entry) => entry.kind === "others");
   if (viewer !== undefined && others !== undefined) {
     return [
-      { key: "viewer", label: "You", today: viewer.today, week: viewer.week, month: viewer.month },
-      { key: "others", label: "Other collectors", today: others.today, week: others.week, month: others.month },
+      { key: "viewer", label: "Vous", today: viewer.today, week: viewer.week, month: viewer.month },
+      { key: "others", label: "Autres encaisseurs", today: others.today, week: others.week, month: others.month },
       { key: "total", label: "Total", today: summary.today, week: summary.week, month: summary.month, emphasized: true },
     ];
   }
@@ -162,7 +162,7 @@ export function collectorBreakdownRows(summary: CashSummary): CollectorBreakdown
       entry.kind === "staff" || entry.kind === "unknown")
     .map((entry) => {
       if (entry.kind === "unknown") {
-        return { entry, core: "Unknown collector", base: "Unknown collector", email: null as string | null };
+        return { entry, core: "Encaisseur inconnu", base: "Encaisseur inconnu", email: null as string | null };
       }
       return { entry, ...baseStaffLabel(entry) };
     });

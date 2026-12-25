@@ -41,6 +41,7 @@ for (const name of ["app/error", "app/global-error", "components/workspace-error
     boundary.setState = (patch) => { boundary.state = { ...boundary.state, ...patch }; };
     const control = retryControl(Component({
       error: boundary.state.error.thrownValue,
+      boundary: "dashboard",
       reset: boundary.reset,
       retry: boundary.retry,
     }));

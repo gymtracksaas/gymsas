@@ -1,5 +1,5 @@
 import { Injectable } from '@nestjs/common';
-import { and, asc, eq, sql } from 'drizzle-orm';
+import { and, asc, eq, isNull, sql } from 'drizzle-orm';
 import { CredentialGateReadException, CredentialGateService } from '../auth/credential-gate.service.js';
 import type { AuthenticatedUser } from '../auth/auth-user.js';
 import { DatabaseService, type IdentityReadBudget } from '../database/database.service.js';
@@ -24,7 +24,7 @@ function staffSearchPredicate(search: string) {
     nullif(btrim(${staffMemberships.contactEmail}, ${labelWhitespace}), ''),
     ${userId}
   )`;
-  return sql`(${label} ilike ${pattern} escape '!' or ${userId} ilike ${pattern} escape '!' or (case when ${staffMemberships.role} = 'owner' then 'Owner' else 'Assistant' end) ilike ${pattern} escape '!')`;
+  return sql`(${label} ilike ${pattern} escape '!' or ${userId} ilike ${pattern} escape '!' or (case when ${staffMemberships.role} = 'owner' then 'Propriétaire Owner' else 'Assistant' end) ilike ${pattern} escape '!')`;
 }
 
 @Injectable()
@@ -55,6 +55,8 @@ export class StaffReadService {
               eq(staffMemberships.organizationId, scope.organizationId),
               query.authUserId ? eq(staffMemberships.authUserId, query.authUserId) : undefined,
               query.search ? staffSearchPredicate(query.search) : undefined,
+              query.excludeOwner ? sql`${staffMemberships.role} is distinct from 'owner'` : undefined,
+              query.activeOnly ? isNull(staffMemberships.revokedAt) : undefined,
             ),
           )
           .orderBy(asc(staffMemberships.createdAt), asc(staffMemberships.id))

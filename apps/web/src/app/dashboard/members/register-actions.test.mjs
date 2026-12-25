@@ -242,7 +242,7 @@ test("a retry after an unknown outcome reuses the same idempotency key and verif
 
   const uncertain = await registerAndCollectAction({ message: null }, registrationForm());
   assert.equal(uncertain.outcomeUnknown, true, "an unconfirmed collection is reported as unresolved");
-  assert.match(uncertain.message, /could not confirm/);
+  assert.match(uncertain.message, /pas pu confirmer/);
   assert.equal(registerCalls().length, 1);
   assert.deepEqual(probe.revalidated, [], "an unresolved collection never revalidates");
 
@@ -264,7 +264,7 @@ test("a definite refusal keeps its guidance and never revalidates", async () => 
 
   const refused = await registerAndCollectAction({ message: null }, registrationForm());
   assert.equal(refused.outcomeUnknown, undefined);
-  assert.match(refused.message, /Moroccan phone/);
+  assert.match(refused.message, /10 chiffres commençant par 05, 06 ou 07/);
   assert.equal(registerCalls().length, 1);
   assert.deepEqual(probe.revalidated, []);
 
@@ -273,13 +273,13 @@ test("a definite refusal keeps its guidance and never revalidates", async () => 
     return clientError(403, "FORBIDDEN");
   };
   const forbidden = await registerAndCollectAction({ message: null }, registrationForm());
-  assert.equal(forbidden.message, "You do not have access to this organization or site.");
+  assert.equal(forbidden.message, "Vous n’avez pas accès à cette salle ou à ce site.");
   assert.equal(registerCalls().length, 2);
 });
 
 test("an incomplete form dispatches nothing at all", async () => {
   const state = await registerAndCollectAction({ message: null }, registrationForm({ idempotencyKey: undefined }));
-  assert.match(state.message, /Enter the member details/);
+  assert.match(state.message, /Saisissez les informations du membre/);
   assert.equal(calls.length, 0, "not even the context is read");
   assert.deepEqual(probe.revalidated, []);
 });
@@ -295,7 +295,7 @@ test("an API refusal for an unassigned site is phrased from live context and nev
   };
 
   const state = await registerAndCollectAction({ message: null }, registrationForm());
-  assert.equal(state.message, "You do not have access to this organization or site.");
+  assert.equal(state.message, "Vous n’avez pas accès à cette salle ou à ce site.");
   assert.equal(state.outcomeUnknown, undefined);
   assert.equal(state.memberId, undefined);
   assert.equal(registerCalls().length, 1);
@@ -316,7 +316,7 @@ test("a mid-session cash-code requirement is a recovery signal, not a dead end",
   const refused = await registerAndCollectAction({ message: null }, registrationForm());
   assert.equal(refused.outcomeUnknown, undefined);
   assert.equal(refused.code, "CASH_CODE_REQUIRED", "the state carries the recovery signal");
-  assert.match(refused.message, /“Set my cash code”/);
+  assert.match(refused.message, /« Mon code de caisse »/);
   assert.equal(registerCalls().length, 1);
   assert.deepEqual(probe.revalidated, []);
 
@@ -344,7 +344,7 @@ test("a custom role without the collect grants is told the real cause of the API
   }];
   const state = await registerAndCollectAction({ message: null }, registrationForm());
   assert.equal(state.recovery, "permission", "the form can hide the code request");
-  assert.match(state.message, /permission to collect cash.*gym owner.*role permissions/);
+  assert.match(state.message, /pas l’autorisation d’encaisser.*propriétaire de la salle.*droits de votre rôle/);
   assert.equal(state.memberId, undefined);
   assert.equal(registerCalls().length, 1);
   assert.deepEqual(probe.revalidated, []);

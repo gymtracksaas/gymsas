@@ -12,16 +12,16 @@ export function RolesFailure({ embedded = false, failure }: { embedded?: boolean
       <WorkspaceScopeClear />
       <AppScreen embedded={embedded}
       eyebrow={APP_EYEBROW}
-      title="Roles are unavailable"
+      title="Rôles indisponibles"
       lead={roleFailureMessage(failure)}
       width="wide"
     >
       <div className="flex flex-col gap-3 sm:flex-row">
         <ActionLink emphasis="primary" href={auth ? "/login" : "/dashboard"}>
-          {auth ? "Sign in" : "Back to dashboard"}
+          {auth ? "Se connecter" : "Retour au tableau de bord"}
         </ActionLink>
         <ActionLink emphasis="secondary" href="/select-organization">
-          Switch organization
+          Changer d’organisation
         </ActionLink>
       </div>
     </AppScreen>

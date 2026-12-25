@@ -6,7 +6,7 @@ import { cashCodeCopy } from "../deadlines/cash-code-copy.ts";
 import { cashRecovery } from "../deadlines/checkout-recovery.ts";
 import { parseReceiptSummary, type ReceiptSummary } from "../deadlines/receipt.ts";
 
-export const REGISTER_COLLECT_LABEL = "Register & collect cash";
+export const REGISTER_COLLECT_LABEL = "Nouveau membre et encaissement";
 
 export interface RegisterCollectResult {
   member: Member;
@@ -144,23 +144,23 @@ export function registerPinRequired(input: { cashPinRequired: boolean; recoveryC
 
 export function registerCollectFailureMessage(failure: CustomerFailure, code?: string, denial: "access" | "cash" = "access"): string {
   const recovery = cashRecovery({ failure, code });
-  if (recovery === "required") return `${cashCodeCopy.en.recovery.required} Choose “${cashCodeCopy.en.title}”, then retry the same collection.`;
+  if (recovery === "required") return `${cashCodeCopy.recovery.required} Choisissez « ${cashCodeCopy.title} », puis réessayez le même encaissement.`;
   if (recovery === "permission") {
-    return denial === "cash" ? cashCodeCopy.en.recovery.permission : "You do not have access to this organization or site.";
+    return denial === "cash" ? cashCodeCopy.recovery.permission : "Vous n’avez pas accès à cette salle ou à ce site.";
   }
-  if (recovery) return cashCodeCopy.en.recovery[recovery];
+  if (recovery) return cashCodeCopy.recovery[recovery];
   switch (code) {
-    case "INVALID_MEMBER_PHONE": return "Enter a 10-digit Moroccan phone starting with 05, 06 or 07, or an international number starting with +. You can also leave Phone blank.";
-    case "INVALID_MEMBER_EMAIL": return "Enter a valid email address such as name@example.com, or leave Email blank.";
+    case "INVALID_MEMBER_PHONE": return "Saisissez un numéro marocain de 10 chiffres commençant par 05, 06 ou 07, ou un numéro international commençant par +. Vous pouvez aussi laisser le champ Téléphone vide.";
+    case "INVALID_MEMBER_EMAIL": return "Saisissez une adresse e-mail valide, par exemple nom@exemple.com, ou laissez le champ E-mail vide.";
   }
   switch (failure) {
-    case "unauthenticated": return "Your session has ended. Sign in again.";
-    case "forbidden": return "You do not have access to this organization or site.";
-    case "validation": return "Check the member details and try again.";
-    case "not-found": return "This plan or site is unavailable in the selected organization.";
-    case "organization-inactive": return "This organization is read-only while it is inactive.";
-    case "conflict": return "This registration conflicts with the current member or plan records.";
-    case "contract-error": return "The service returned an unexpected registration response.";
-    default: return "Registration is temporarily unavailable. Retry the same operation to verify its result.";
+    case "unauthenticated": return "Votre session est terminée. Reconnectez-vous.";
+    case "forbidden": return "Vous n’avez pas accès à cette salle ou à ce site.";
+    case "validation": return "Vérifiez les informations du membre, puis réessayez.";
+    case "not-found": return "Cette formule ou ce site n’est pas disponible dans la salle sélectionnée.";
+    case "organization-inactive": return "Cette salle est en lecture seule tant qu’elle n’est pas active.";
+    case "conflict": return "Cette inscription est en conflit avec les fiches actuelles du membre ou de la formule.";
+    case "contract-error": return "Le service a renvoyé une réponse inattendue pour cette inscription.";
+    default: return "L’inscription est temporairement indisponible. Réessayez la même opération pour vérifier son résultat.";
   }
 }
