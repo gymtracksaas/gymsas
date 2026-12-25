@@ -1,6 +1,6 @@
 "use client";
 
-import { useId, useRef, useState } from "react";
+import { useId, useState } from "react";
 
 import { Button } from "@/components/ui/button";
 import { loadReaders } from "./audience-actions";
@@ -30,7 +30,6 @@ export function Readings({ organizationId, revision, announcementId, title, read
 }) {
   const [open, setOpen] = useState(false);
   const [list, setList] = useState<ReaderList | null>(null);
-  const area = useRef<HTMLDivElement>(null);
   const areaId = useId();
 
   if (!readings) return <p className="text-sm text-muted-foreground">Lectures non suivies</p>;
@@ -49,6 +48,9 @@ export function Readings({ organizationId, revision, announcementId, title, read
     if (!open && list?.state !== "loading") void load([], 0);
   }
 
+  const loadingMore = list?.state === "loading" && list.items.length > 0;
+  const allShown = list?.state === "ready" && list.next > readersPageSize && !list.hasMore;
+
   return (
     <div className="space-y-2 text-sm">
       <div className="flex flex-wrap items-center justify-between gap-2">
@@ -59,18 +61,18 @@ export function Readings({ organizationId, revision, announcementId, title, read
         </Button>
       </div>
       {open ? (
-        <div ref={area} id={areaId} role="group" aria-label={"Lectures : " + title} aria-busy={list?.state === "loading"} tabIndex={0}
-          className="max-h-72 space-y-3 overflow-auto rounded-lg border p-3 focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none">
+        <div id={areaId} role="group" aria-label={"Lectures : " + title} aria-busy={list?.state === "loading"}
+          className="space-y-3 rounded-lg border p-3">
           <ReaderGroup label="Non lue" readers={list?.items.filter(({ readLabel }) => !readLabel) ?? []} />
           <ReaderGroup label="Lue" readers={list?.items.filter(({ readLabel }) => readLabel) ?? []} />
           <p role="status" className="text-muted-foreground empty:hidden">
             {list?.state === "loading" ? "Chargement des lectures…" : list?.state === "failed" ? "Liste des lectures indisponible."
               : list?.items.length ? "" : "Aucun destinataire"}
           </p>
-          {list?.state === "failed" || list?.hasMore ? (
-            <Button type="button" variant="outline" size="compact"
-              onClick={() => { void load(list.items, list.next); area.current?.focus(); }}>
-              {list.state === "failed" ? "Réessayer" : "Afficher plus de personnes"}
+          {list?.state === "failed" || list?.hasMore || loadingMore || allShown ? (
+            <Button type="button" variant="outline" size="compact" aria-disabled={loadingMore || allShown}
+              onClick={() => { if (!loadingMore && !allShown) void load(list.items, list.next); }}>
+              {loadingMore ? "Chargement…" : list.state === "failed" ? "Réessayer" : allShown ? "Toutes les personnes affichées" : "Afficher plus de personnes"}
             </Button>
           ) : null}
         </div>

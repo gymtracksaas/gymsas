@@ -18,6 +18,12 @@ Rolling ledger of recent non-trivial Gymtrack tasks used by the [workflow skill]
 - **Root cause:** Storage was mocked at the service boundary and only refusals were tested for staff.
 - **Guardrail proposal:** None (one-off). The integration test now covers a successful Owner read against restricted PostgreSQL.
 
+### 2026-12-25 — Issue #737 (Sonar accessibility findings)
+- **Lane & model(s):** Standard — Codex, solo.
+- **Friction / mistake observed:** The focused runner rejected an absolute reporter path on Windows; review found that the readings load-more button lost focus when it disappeared.
+- **Root cause:** The reporter path was not a file URL, and the removed scroll container had previously received focus after a load-more click.
+- **Guardrail:** None — one-off. Direct tests and Chromium, Firefox and WebKit rendering checked tables; a client browser check confirmed focus through the last readings page.
+
 ### 2026-12-25 — Issue #735 (SonarQube first batch)
 - Standard, Codex with six Sol implementers.
 - The local browser harness passed production mode to its disposable API.
@@ -132,9 +138,3 @@ Rolling ledger of recent non-trivial Gymtrack tasks used by the [workflow skill]
 - **Friction / mistake observed:** Cancelling the review or a withdrawal also lost the keyboard focus, although the issue described this only after publishing.
 - **Root cause:** A Radix dialog opened without `DialogTrigger` cancels its own focus return and has no trigger to focus.
 - **Guardrail:** None (one-off). The publication journey checks the focus after each way of closing. Give a dialog without a trigger its own `onCloseAutoFocus`.
-
-### 2026-12-23 — Issue #638 (plain words on staff and role pages)
-- **Lane & model(s):** Simple — Claude Opus, solo.
-- **Friction / mistake observed:** The issue named the detail pages, but the role edit preview on the same page also listed staff and site identifiers, permission keys and a machine date.
-- **Root cause:** The requirement label had an optional name map, so a caller that forgot it printed raw keys.
-- **Guardrail:** Shipped: the name map is required, and `access-pages.test.mjs` searches the rendered text of four pages for identifiers and keys.

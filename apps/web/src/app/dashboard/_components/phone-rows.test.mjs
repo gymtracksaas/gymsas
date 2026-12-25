@@ -46,8 +46,10 @@ async function rows(file, organization, items) {
   };
   const html = await renderDashboardFile(file, "default", { searchParams: Promise.resolve({ organization: organization.id }) });
   assert.equal(requests.length, 1, "phone and desktop share one read");
+  assert.match(html, /<thead class="[^"]*max-sm:sr-only/);
   return html.split("<tr ").slice(1).map((part) => {
     const row = part.split("</tr>")[0];
+    assert.doesNotMatch(row, /<td[^>]* role=/);
     return {
       name: row.match(/aria-label="([^"]*)"/)?.[1],
       role: row.match(/role="([^"]*)"/)?.[1],
@@ -66,7 +68,7 @@ test("Échéances renders each member once with a named row and the actions of t
   ];
   const [unpaid, review, paid, ...rest] = await rows("deadlines/page.tsx", owner, items);
   assert.deepEqual(rest, []);
-  assert.deepEqual([unpaid.name, unpaid.role], ["Member 1 GT-000001", "row"]);
+  assert.deepEqual([unpaid.name, unpaid.role], ["Member 1 GT-000001", undefined]);
   for (const part of ["Member 1", "GT-000001", "Centre", "Mensuel", "02/12/2026", "En retard", "Encaisser", "Renouveler", "Rappel WhatsApp", "Copier le message"]) {
     assert.equal(count(unpaid.text, part), 1, part);
   }
@@ -87,7 +89,7 @@ test("Caisse renders each payment once and offers no action on a cancelled payme
     payment(2, { reversal: { reason: "Montant saisi deux fois", reversedAt: "2026-12-22T10:00:00Z" } }),
   ]);
   assert.deepEqual(rest, []);
-  assert.equal(collected.role, "row");
+  assert.equal(collected.role, undefined);
   assert.match(collected.name, /^100,00\u00a0MAD · .*22\/12\/2026/);
   for (const part of ["100,00\u00a0MAD", "Centre", "Sara Demo", "Encaissé", "Corriger", "Voir l’abonnement"]) {
     assert.equal(count(collected.text, part), 1, part);
