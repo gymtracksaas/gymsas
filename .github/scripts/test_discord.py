@@ -11,6 +11,14 @@ class Routing(unittest.TestCase):
                              head_branch="develop", head_sha="abc", display_title="fix",
                              conclusion="success", html_url="run")
 
+    @patch("discord.HTTPSConnection")
+    def test_api_rejects_unexpected_endpoints_before_connecting(self, connection):
+        for path in ("../secrets", "releases?redirect=1", "actions/runs/1/attempts/1/../jobs",
+                     "commits/prod-v1%2F..", "issues"):
+            with self.assertRaises(ValueError):
+                discord.api(path)
+        connection.assert_not_called()
+
     def test_push(self):
         event = dict(ref="refs/heads/develop", head_commit={"message": "fix"},
                      sender={"login": "dev"}, compare="diff")
