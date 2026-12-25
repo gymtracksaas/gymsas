@@ -160,23 +160,23 @@ function LedgerRow({ item, organizationId, siteName, timeZone, canReverse }: {
 }) {
   const received = formatSiteDateTime(item.receivedAt, timeZone);
   return (
-    <tr role="row" aria-label={`${formatMad(item.amountMinor)} · ${received}`} className={phoneRows.row}>
-      <td role="cell" className={`${phoneRows.cell} ${phoneRows.wide} sm:whitespace-nowrap`}><time dateTime={item.receivedAt}>{received}</time></td>
-      <td role="cell" className={`${phoneRows.cell} font-medium max-sm:order-first max-sm:text-base sm:whitespace-nowrap`}>{formatMad(item.amountMinor)}</td>
-      <td role="cell" className={`${phoneRows.cell} ${phoneRows.wide}`}>{siteName}</td>
-      <td role="cell" className={`${phoneRows.cell} ${phoneRows.wide}`}><span className={phoneRows.label}>Encaissé par </span>{item.recordedBy.displayName?.trim() || (item.recordedBy.role === "owner" ? "Propriétaire" : item.recordedBy.identified ? "Assistant" : "Auteur inconnu")}</td>
+    <tr aria-label={`${formatMad(item.amountMinor)} · ${received}`} className={phoneRows.row}>
+      <td className={`${phoneRows.cell} ${phoneRows.wide} sm:whitespace-nowrap`}><time dateTime={item.receivedAt}>{received}</time></td>
+      <td className={`${phoneRows.cell} font-medium max-sm:order-first max-sm:text-base sm:whitespace-nowrap`}>{formatMad(item.amountMinor)}</td>
+      <td className={`${phoneRows.cell} ${phoneRows.wide}`}>{siteName}</td>
+      <td className={`${phoneRows.cell} ${phoneRows.wide}`}><span className={phoneRows.label}>Encaissé par </span>{item.recordedBy.displayName?.trim() || (item.recordedBy.role === "owner" ? "Propriétaire" : item.recordedBy.identified ? "Assistant" : "Auteur inconnu")}</td>
       {item.reversal ? (
-        <td role="cell" className={`${phoneRows.cell} ${phoneRows.wide} max-sm:order-first`}>
+        <td className={`${phoneRows.cell} ${phoneRows.wide} max-sm:order-first`}>
           <Badge className="border-warning-border bg-warning/40 px-2 py-0.5 font-medium text-warning-foreground">Inversé</Badge>
           <span className="mt-1 block break-words text-xs text-muted-foreground">
             Motif de l’inversion — {item.reversal.reason} · {formatSiteDateTime(item.reversal.reversedAt, timeZone)}
           </span>
         </td>
       ) : (
-        <td role="cell" className={`${phoneRows.cell} whitespace-nowrap max-sm:order-first`}>Encaissé</td>
+        <td className={`${phoneRows.cell} whitespace-nowrap max-sm:order-first`}>Encaissé</td>
       )}
       {canReverse && (
-        <td role="cell" className={`${phoneRows.cell} ${phoneRows.actions}`}>
+        <td className={`${phoneRows.cell} ${phoneRows.actions}`}>
           {item.reversal ? null : (
             <div className="flex min-w-0 flex-wrap gap-2 max-sm:gap-3">
               <ReversePaymentTrigger amountMinor={item.amountMinor} paymentId={item.id} />
@@ -254,11 +254,11 @@ async function LedgerRows({ ledgerRequest, organizationId, organization, filters
       <p className="text-sm font-medium text-foreground">Période affichée : {period}</p>
       {ledger.data.items.length ? (
         <Card className={phoneRows.frame}>
-          <Table role="table" className={`${phoneRows.table} sm:min-w-[48rem]`}>
+          <Table className={`${phoneRows.table} sm:min-w-[48rem]`}>
             <thead className={phoneRows.head}>
               <tr>{[...columns, ...(canReverse ? ["Actions"] : [])].map(column => <th key={column} scope="col" className="px-4 py-3 font-medium">{column}</th>)}</tr>
             </thead>
-            <tbody role="rowgroup" className={phoneRows.body}>
+            <tbody className={phoneRows.body}>
               {ledger.data.items.map(item => {
                 const site = sites.get(item.siteId.toLowerCase());
                 const collectionSite = sites.get(item.collectedSiteId.toLowerCase());

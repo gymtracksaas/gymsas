@@ -1,6 +1,6 @@
 "use client";
 
-import { useId, useRef, useState } from "react";
+import { useId, useState } from "react";
 
 import { Button } from "@/components/ui/button";
 import { loadReaders } from "./audience-actions";
@@ -30,7 +30,6 @@ export function Readings({ organizationId, revision, announcementId, title, read
 }) {
   const [open, setOpen] = useState(false);
   const [list, setList] = useState<ReaderList | null>(null);
-  const area = useRef<HTMLDivElement>(null);
   const areaId = useId();
 
   if (!readings) return <p className="text-sm text-muted-foreground">Lectures non suivies</p>;
@@ -59,8 +58,8 @@ export function Readings({ organizationId, revision, announcementId, title, read
         </Button>
       </div>
       {open ? (
-        <div ref={area} id={areaId} role="group" aria-label={"Lectures : " + title} aria-busy={list?.state === "loading"} tabIndex={0}
-          className="max-h-72 space-y-3 overflow-auto rounded-lg border p-3 focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none">
+        <div id={areaId} role="group" aria-label={"Lectures : " + title} aria-busy={list?.state === "loading"}
+          className="space-y-3 rounded-lg border p-3">
           <ReaderGroup label="Non lue" readers={list?.items.filter(({ readLabel }) => !readLabel) ?? []} />
           <ReaderGroup label="Lue" readers={list?.items.filter(({ readLabel }) => readLabel) ?? []} />
           <p role="status" className="text-muted-foreground empty:hidden">
@@ -69,7 +68,7 @@ export function Readings({ organizationId, revision, announcementId, title, read
           </p>
           {list?.state === "failed" || list?.hasMore ? (
             <Button type="button" variant="outline" size="compact"
-              onClick={() => { void load(list.items, list.next); area.current?.focus(); }}>
+              onClick={() => { void load(list.items, list.next); }}>
               {list.state === "failed" ? "Réessayer" : "Afficher plus de personnes"}
             </Button>
           ) : null}

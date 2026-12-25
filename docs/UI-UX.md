@@ -237,6 +237,10 @@ The Platform Admin organization detail offers **Create Owner account** while the
   focus visibility and dialog focus restoration. Give icon-only buttons an
   accessible name. Use `lucide-react` icons with consistent sizing, normally
   `size-4`; decorative icons should be hidden from assistive technology.
+- Payment and deadline rows use native table semantics at every width. Keep the
+  column headers available to assistive technology when rows become mobile cards;
+  do not replace native table roles with redundant ARIA roles. Announcement
+  readings expand in the page flow so the full list scrolls with the keyboard.
 - Use confirmation dialogs for consequential destructive actions. Use inline
   feedback or toasts where appropriate; do not add a toast dependency for every
   successful interaction. Add overlays, tables or form libraries only when needed.
