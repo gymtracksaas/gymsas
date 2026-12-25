@@ -12,6 +12,13 @@ Rolling ledger of recent non-trivial Gymtrack tasks used by the [workflow skill]
 
 ## Entries (newest first)
 
+### 2026-12-25 — Issues #683 and #684 (automated review findings)
+- **Lane & model(s):** Standard — Claude Opus, delegated implementer.
+- **Friction / mistake observed:** `pnpm sonar:pr` asked for a token although the results are public, and it reported a Sonar outage as a missing scan.
+- **Root cause:** The command was written for a private project, and a failed request left the same empty value as a pull request without a scan.
+- **Second finding:** Review found that the first version accepted a failed usage answer as free, a partial review as complete, and an old green scan after the pull request changed target. Each check read one good field and ignored the evidence around it.
+- **Guardrail:** None (one-off). The new tests drive a fake CLI and API through failed, conflicting and incomplete answers.
+
 ### 2026-12-24 — Issue #649 (sign-in, access, Équipe, Rôles and Sites in French)
 - **Lane & model(s):** Standard — Claude Opus, solo.
 - **Friction / mistake observed:** Finding English words in the journeys was not enough. One journey still waited for "No active members match", which #648 had already translated, and the optional Grafana browser check still looked for the English sign-in form.
@@ -129,9 +136,3 @@ Rolling ledger of recent non-trivial Gymtrack tasks used by the [workflow skill]
 - **Friction / mistake observed:** The list pages kept the menu on a refusal, but six detail and form pages still emptied it. A new optional field also broke a client contract test, because a synthetic error code was added to a refusal that was never sent.
 - **Root cause:** Every page builds its own refusal, and the first version covered only the pages named in the issue.
 - **Guardrail:** Shipped: `workspace-refusal.test.mjs` renders 18 workspace pages as a refused role, after lost access and during an outage. Add a new page to its list.
-
-### 2026-12-23 — Issue #636, PR #671 (names beside the collapsed sidebar icons)
-- **Lane & model(s):** Standard — Grok Bot executor; integration and review by Claude Opus.
-- **Friction / mistake observed:** Radix Tooltip describes the trigger with the same text as its name, so each page would be announced twice. Wrapping the button only when the sidebar is collapsed also remounted it, so a keyboard user lost the focus on every toggle.
-- **Root cause:** Radix follows the APG description pattern, and React remounts a child whose parent element changes.
-- **Guardrail proposal:** None (one-off). `workspace-frame.browser.test.mjs` checks the description, Escape and the kept focus.

@@ -102,6 +102,8 @@ Run from the repository root with the Node and pnpm versions declared in `packag
 | Diagnose local prerequisites (offline) | `pnpm run doctor` |
 | Full app or repo pipelines (CI or justified diagnosis) | `pnpm check:api` / `pnpm check:web` / `pnpm check` |
 | Delivery and script tests | `pnpm test:delivery` |
+| Read the Sonar result of a pull request (no credential needed) | `pnpm sonar:pr <number>` |
+| Optional free CodeRabbit review of committed changes ([limits](docs/agents/testing.md#optional-coderabbit-review)) | `pnpm --silent review:coderabbit` |
 | Inspect GitHub Actions | `pnpm ci:status` and `pnpm ci:evidence <run-id>` |
 | Inspect protected `main` GitHub Actions validation | `pnpm ci:status` / `pnpm ci:logs` / `pnpm ci:evidence` |
 
@@ -122,7 +124,7 @@ Use the [smart runner](docs/agents/testing.md#changed-test-runner-and-focused-ch
 | Verification paths, focused tests and debugging | [docs/agents/testing.md](docs/agents/testing.md) |
 | Testing Keep Bar, Sacred Keep List and test hygiene | [docs/TESTING.md](docs/TESTING.md) |
 | Workflow, delegation, shells, GitHub tasks, and retro log | [docs/agents/workflow.md](docs/agents/workflow.md), [docs/agents/retro-log.md](docs/agents/retro-log.md) |
-| Review format and defect reporting | [REVIEW.md](REVIEW.md) |
+| Review format, defect reporting and [automated findings](REVIEW.md#automated-findings) | [REVIEW.md](REVIEW.md) |
 | CI/CD, evidence and merge gates | [docs/ci-cd.md](docs/ci-cd.md) |
 | Delivery, DEV coordination and internals | [docs/delivery.md](docs/delivery.md) |
 | Production release: automated path, resume, recovery, manual path | [docs/production/rollout.md](docs/production/rollout.md) |
