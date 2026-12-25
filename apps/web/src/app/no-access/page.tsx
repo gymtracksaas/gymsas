@@ -1,4 +1,5 @@
 import type { ReactNode } from "react";
+import Link from "next/link";
 import { redirect } from "next/navigation";
 
 import { StateCardView } from "@/components/state-card";
@@ -56,6 +57,7 @@ export default async function NoAccessPage() {
         headingLevel={1}
         state={screen.state}
       />
+      <Link className="mt-4 inline-flex min-h-11 items-center rounded-lg border border-border px-4 font-medium no-underline hover:bg-muted/50" href="/profile" prefetch={false}>Mon profil</Link>
     </RecoveryFrame>
   );
 }

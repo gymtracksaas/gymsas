@@ -1,5 +1,7 @@
 # SQL migration workflow
 
+The profile-photo migration `20261225100557` creates the private `gymtrack-profile-photos` Storage bucket with a 1 MiB JPEG/PNG/WebP limit. Its restrictive `storage.objects` policy blocks direct client access to this bucket even if a broader permissive Storage policy exists. Only the API uses the server-side secret key after current Member, Staff or own-account authorization. Check the bucket configuration and direct JWT denial during DEV verification; an isolated PostgreSQL fixture models the required Storage catalog for migration tests.
+
 This is the current, authoritative guide: the guarded manual premerge DEV procedure plus the owner-controlled PROD release. Independent exact-revision review follows [REVIEW.md](../REVIEW.md); coordinate work through the GitHub issue/PR per [agents/workflow.md](agents/workflow.md). The only schema history is the ordered SQL under [supabase/migrations](../supabase/migrations/) and its `manifest.json`; Drizzle maps and queries runtime data but owns no second history.
 
 ## Local application development

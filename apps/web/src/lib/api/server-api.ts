@@ -137,6 +137,8 @@ export interface GymtrackApiRequestInit {
   method?: string;
   /** JSON request body. Callers must never place secrets in a URL instead. */
   body?: unknown;
+  binaryBody?: Uint8Array;
+  binaryContentType?: string;
   /** Feature-provided stable key for an idempotent mutation. */
   idempotencyKey?: string;
   /** Validated customer organization selection; never caller-controlled headers. */
@@ -446,6 +448,13 @@ async function fetchGymtrackApi(
       });
     }
   }
+  if (init.binaryBody !== undefined) {
+    if (init.body !== undefined || !init.binaryContentType || init.binaryBody.byteLength > 1_048_576) {
+      throw new GymtrackApiError("validation", "Invalid photo request.", { status: 400, code: "INVALID_PHOTO" });
+    }
+    headers["content-type"] = init.binaryContentType;
+    requestInit.body = new Uint8Array(init.binaryBody);
+  }
 
   const fetcher: GymtrackApiFetcher = init.fetcher ?? fetch;
   const finishTrace = process.env.GYMTRACK_TRACE_SIGNING_KEY
@@ -670,6 +679,21 @@ function timedStream({ response, trace }: GymtrackApiFetchResult) {
       return reader.cancel(reason);
     },
   }, { highWaterMark: 0 });
+}
+
+export async function tryRequestGymtrackPhoto(
+  path: string,
+  init: Pick<GymtrackApiRequestInit, "method" | "organizationId" | "binaryBody" | "binaryContentType" | "resolveAuth" | "fetcher" | "signal">,
+): Promise<GymtrackApiResult<Response>> {
+  try {
+    if (!/^\/profile-photos\/(?:members\/[0-9a-f-]{36}|staff\/[0-9a-f-]{36}|me)$/.test(path)) {
+      throw new GymtrackApiError("validation", "Invalid photo path.", { status: 400, code: "INVALID_PHOTO" });
+    }
+    const { response } = await fetchGymtrackApi(path, init);
+    return { ok: true, status: response.status, data: response };
+  } catch (error) {
+    return { ok: false, error: toGymtrackApiError(error) };
+  }
 }
 
 export async function tryRequestGymtrackDeadlineCsv(

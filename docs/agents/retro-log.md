@@ -12,6 +12,12 @@ Rolling ledger of recent non-trivial Gymtrack tasks used by the [workflow skill]
 
 ## Entries (newest first)
 
+### 2026-12-25 — Issue #728 (private profile photos)
+- **Lane & model(s):** Standard — Codex, solo.
+- **Friction / mistake observed:** The customer-domain OpenAPI spec is frozen to its existing paths; adding photo routes there failed its exact contract check. PostgreSQL 17 and Playwright Chromium are unavailable on this machine.
+- **Root cause:** The photos are a separate API surface, and local proof depends on optional runtime tools.
+- **Guardrail proposal:** None (one-off). A separate tracked photo contract now passes structural validation; database and browser acceptance remain for CI or a configured machine.
+
 ### 2026-12-24 — Issue #649 (sign-in, access, Équipe, Rôles and Sites in French)
 - **Lane & model(s):** Standard — Claude Opus, solo.
 - **Friction / mistake observed:** Finding English words in the journeys was not enough. One journey still waited for "No active members match", which #648 had already translated, and the optional Grafana browser check still looked for the English sign-in form.
@@ -128,12 +134,3 @@ Rolling ledger of recent non-trivial Gymtrack tasks used by the [workflow skill]
 - **Friction / mistake observed:** Both branches passed CI alone, but together the new breadcrumb and **Switch organization** links skipped the unsaved-changes warning that #628 had added to the links they replaced. One browser journey still looked for Log out in the sidebar, and required CI does not run it.
 - **Root cause:** Controls moved to new files while another change was protecting the old ones, so Git showed the conflict only on the deleted side.
 - **Guardrail proposal:** None (one-off). `workspace-header.test.mjs` now checks that both links use `WorkspaceLink`.
-
-### 2026-12-23 — Issue #663 (complete the release pipeline)
-- **Lane & model(s):** Standard — Claude Opus, solo; PRs #693 to #700.
-- **Friction / mistake observed:** The strict schema check refused both hosted databases after their PostgreSQL upgrade, and nothing noticed for hours. A rebuilt schema prints some rules in another form. The release would have stopped at its first migration step.
-- **Root cause:** The upgrade was verified with app checks and row counts, not with the check that migrations depend on.
-- **Guardrail:** Shipped: the readiness check runs the strict schema check first, and CI restores a dump and checks it. After any database upgrade, run the readiness check.
-- **Second finding:** CI selected 5 of 25 migration runner tests by name, so 20 failure tests never ran while the job stayed green. The filter is gone, and a test rejects a new one. Read the skipped counts before trusting a green job.
-- **Third finding:** The first pipeline needed 17 secrets, a private repository and a test gym before one release had ever run. The owner cut it to 6 steps and 7 secrets. Ship the shortest safe path first and add protection when real customer data needs it.
-- **Fourth finding:** After v1.8.0 the guides still described two release procedures with opposite tag timing, and one said production automation was off. The rollout runbook now has one entry point. When a procedure changes, search every guide for the old one in the same pull request. A review then found recovery states that the new text missed. Check a recovery guide against the order of operations in the script, including a stop between two of them.

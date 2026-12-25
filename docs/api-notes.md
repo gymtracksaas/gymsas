@@ -1,5 +1,11 @@
 # Domain API notes
 
+## Private profile photos
+
+`GET`, `PUT` and `DELETE /profile-photos/members/:memberId` use live Member read or update rights and the member's current site. `GET /profile-photos/staff/:staffMembershipId` is Owner-only and reads the associated Auth account photo. `GET`, `PUT` and `DELETE /profile-photos/me` operate on the verified caller's own account, including an account with no current gym membership. All routes pass the credential gate, return private/no-store responses, and never accept a submitted account ID as authority. Staff account photos are edited by their owner through **Mon profil**.
+
+PUT accepts raw JPEG, PNG or WebP bytes up to 1 MiB. The API checks type and signature after authorization, then uses the server-only `SUPABASE_SECRET_KEY` to replace a deterministic object in the private `gymtrack-profile-photos` bucket. DELETE removes that object through Storage. A missing image returns 404 on GET and is a successful DELETE. No photo bytes or signed URLs are included in Member/Staff JSON or list responses; the image route adds one authorized request and one short database transaction only when a profile photo is displayed. The SQL migration creates the bucket with matching size/type limits and a restrictive object policy that denies direct client access, including where broader Storage policies exist.
+
 Shared customer-domain routes require a verified Supabase bearer token and
 `X-Organization-Id`, return static error payloads, and set
 `Cache-Control: private, no-store`. Organization selection narrows the request;
@@ -20,6 +26,7 @@ Public demo intake and invitation account eligibility use one database slot per
 API instance, wait at most one second for it and queue at most eight callers.
 
 Machine-validated OpenAPI specifications live in:
+- [profile-photos-api.yaml](profile-photos-api.yaml)
 - [customer-domain-api-contract.yaml](customer-domain-api-contract.yaml)
 - [payment-periods-api.yaml](payment-periods-api.yaml)
 - [demo-requests-api.yaml](demo-requests-api.yaml)

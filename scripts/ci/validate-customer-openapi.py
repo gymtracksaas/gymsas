@@ -22,6 +22,7 @@ TRACKED = {
     "payment-periods-api.yaml",
     "demo-requests-api.yaml",
     "password-recovery-api.yaml",
+    "profile-photos-api.yaml",
 }
 HTTP_METHODS = {"get", "post", "patch", "put", "delete", "head", "options", "trace"}
 
@@ -163,7 +164,7 @@ def validate_base(document, label):
                 f"{tag}: incomplete parameter",
             )
         if "requestBody" in operation:
-            body = operation["requestBody"]
+            body = deref(operation["requestBody"], document)
             check(isinstance(body, dict) and isinstance(body.get("content"), dict), f"{tag}: malformed requestBody")
         identifier = operation.get("operationId")
         if identifier is not None:

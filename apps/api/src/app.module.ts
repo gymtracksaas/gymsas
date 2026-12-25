@@ -1,4 +1,5 @@
 import { OwnerOnboardingModule } from './owner-onboarding/owner-onboarding.module.js';
+import { ProfilePhotosModule } from './profile-photos/profile-photos.module.js';
 import { Module } from '@nestjs/common';
 import { ConfigModule } from '@nestjs/config';
 import { APP_FILTER } from '@nestjs/core';
@@ -54,6 +55,7 @@ import { DemoRequestScopedExceptionFilter } from './demo-requests/demo-requests.
     AdminApprovalModule,
     CredentialsModule,
     OwnerOnboardingModule,
+    ProfilePhotosModule,
   ],
   controllers: [AppController],
   providers: [

@@ -1,7 +1,7 @@
 "use client";
 
 import { useRef } from "react";
-import { Building2, LogOut } from "lucide-react";
+import { Building2, LogOut, UserRound } from "lucide-react";
 import { DropdownMenu } from "radix-ui";
 
 import { Button } from "@/components/ui/button";
@@ -116,6 +116,13 @@ export function AccountMenu({
           </div>
 
           <DropdownMenu.Separator className="my-1 h-px bg-border" />
+
+          <DropdownMenu.Item asChild className={MENU_ITEM_CLASS}>
+            <Link href="/profile" prefetch={false}>
+              <UserRound aria-hidden="true" className="size-4 shrink-0 text-muted-foreground" />
+              <span>Mon profil</span>
+            </Link>
+          </DropdownMenu.Item>
 
           {showSwitchOrganization ? (
             <DropdownMenu.Item asChild className={MENU_ITEM_CLASS}>
