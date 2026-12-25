@@ -5,6 +5,7 @@ import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync
 import { tmpdir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
 import { createRequire } from 'node:module';
+import { fileURLToPath } from 'node:url';
 import { assertVitestSelection, browserJourneys, changedPaths, commandDecisions, explicitPath, makePlan, runCommand, testKind } from './checks-changed.mjs';
 import { pnpmPath } from '../qa/pnpm-path.mjs';
 
@@ -159,6 +160,14 @@ test('all existing runners receive explicit files and optional case filters', t 
   assert.ok(browserFilter.test('/repo/tests/e2e/member-permissions/owner-journey.spec.ts'));
   assert.equal(browserFilter.test('/repo/tests/e2e/member-permissions/owner-journeyXspec.ts'), false);
   assert.equal(plan.automaticInstall, false);
+});
+
+test('CLI rejects an invalid --name regex before planning', () => {
+  const script = fileURLToPath(new URL('./checks-changed.mjs', import.meta.url));
+  const result = spawnSync(process.execPath, [script, '--plan', '--name', '['], { encoding: 'utf8' });
+  assert.equal(result.status, 1);
+  assert.equal(result.stdout, '');
+  assert.match(result.stderr, /^Invalid --name regex:/);
 });
 
 test('database security and templated database tests get separate jobs', t => {

@@ -363,7 +363,13 @@ export async function main(argv) {
   if (values['reuse-build'] && values.rebuild) throw new Error('--reuse-build and --rebuild are mutually exclusive');
   const timeout = Number(values['timeout-ms']);
   if (!Number.isSafeInteger(timeout) || timeout < 1 || timeout > 2147483647) throw new Error('--timeout-ms must be a positive integer no greater than 2147483647');
-  if (values.name) new RegExp(values.name);
+  if (values.name) {
+    try {
+      RegExp(values.name);
+    } catch (error) {
+      throw new Error(`Invalid --name regex: ${error.message}`, { cause: error });
+    }
+  }
   const plan = makePlan(root, values);
   if (values.json) console.log(JSON.stringify(plan, null, 2));
   else {
