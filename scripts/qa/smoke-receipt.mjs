@@ -2,6 +2,11 @@ import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { pathToFileURL } from 'node:url';
 
+function compareUtf16(left, right) {
+  if (left === right) return 0;
+  return left < right ? -1 : 1;
+}
+
 const ID_SHAPE = /^[0-9a-f]+-[0-9a-f]+$/;
 const SHA_SHAPE = /^[a-f0-9]{40}$/;
 const REQUIRED_PROJECTS = [
@@ -23,8 +28,8 @@ function ids(entries, label) {
 }
 
 function equalSets(actual, expected, label) {
-  const left = [...actual].sort();
-  const right = [...expected].sort();
+  const left = [...actual].sort(compareUtf16);
+  const right = [...expected].sort(compareUtf16);
   if (left.length !== right.length || left.some((value, index) => value !== right[index])) fail(`${label} does not match`);
 }
 
@@ -54,7 +59,7 @@ function distribution(entries, fileOf) {
   }
   return [...grouped.entries()]
     .sort(([left], [right]) => left.localeCompare(right))
-    .map(([project, group]) => ({ project, files: [...group.files].sort(), count: group.count }));
+    .map(([project, group]) => ({ project, files: [...group.files].sort(compareUtf16), count: group.count }));
 }
 
 export function smokeReceipt({ expected, inventory, executed, manifest, report, sourceSha, runId }) {
@@ -118,7 +123,7 @@ export function smokeReceipt({ expected, inventory, executed, manifest, report, 
     runId,
     result: 'passed',
     cleanup: manifest.cleanup,
-    ids: [...expectedIds].sort(),
+    ids: [...expectedIds].sort(compareUtf16),
     counts,
     projects: reportDistribution.map(({ project, files, count }) => ({ project, files, count })),
   };

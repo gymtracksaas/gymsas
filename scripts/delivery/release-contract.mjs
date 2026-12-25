@@ -180,7 +180,7 @@ function canonical(value) {
     return `[${value.map((item) => canonical(item)).join(',')}]`;
   }
   if (isPlainObject(value)) {
-    const keys = Object.keys(value).sort();
+    const keys = Object.keys(value).sort((a, b) => (a < b ? -1 : a > b ? 1 : 0));
     const parts = keys.map((key) => `${JSON.stringify(key)}:${canonical(value[key])}`);
     return `{${parts.join(',')}}`;
   }

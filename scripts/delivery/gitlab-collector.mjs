@@ -295,14 +295,14 @@ function mapDiscussion(discussion) {
 
 function validPriorHistory(value) {
   if (!isPlainObject(value) ||
-      Object.keys(value).sort().join(',') !== 'approvals,complete,revocations' ||
+      Object.keys(value).sort((a, b) => (a < b ? -1 : a > b ? 1 : 0)).join(',') !== 'approvals,complete,revocations' ||
       typeof value.complete !== 'boolean') return false;
   const ids = new Set();
   for (const entries of [value.approvals, value.revocations]) {
     if (!Array.isArray(entries)) return false;
     for (const entry of entries) {
       if (!isPlainObject(entry) ||
-          Object.keys(entry).sort().join(',') !== 'authorId,contentHash,mrId,noteId,subject' ||
+          Object.keys(entry).sort((a, b) => (a < b ? -1 : a > b ? 1 : 0)).join(',') !== 'authorId,contentHash,mrId,noteId,subject' ||
           !isPositiveInt(entry.noteId) || !isPositiveInt(entry.authorId) ||
           !isPositiveInt(entry.mrId) || typeof entry.subject !== 'string' ||
           entry.subject.length === 0 || typeof entry.contentHash !== 'string' ||
