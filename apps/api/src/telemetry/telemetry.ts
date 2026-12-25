@@ -682,7 +682,7 @@ function buildTelemetry(
             status_class: statusClass,
             outcome: requestOutcome(status, statusClass, databaseWork.timedOut),
             ...(caller ? { caller } : {}),
-            ...(traceFlags & TraceFlags.SAMPLED ? { trace_id: traceId } : {}),
+            ...((traceFlags & TraceFlags.SAMPLED) !== 0 ? { trace_id: traceId } : {}),
           };
           completion = { at: closedAt, attempts: snapshot.db_transactions, fields };
           const metricAttributes: Attributes = {
