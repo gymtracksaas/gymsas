@@ -10,6 +10,7 @@ description: Diagnose and fix a failing Gymtrack CI run cleanly without over-eng
    - **Real branch defect:** lint, typecheck, `lint:standards`, `lint:tests`, `knip`, OpenAPI contract, unit/HTTP/DB test, or browser journey failure caused by the diff.
    - **Sync mismatch:** unregistered migration catalog/checksum (`pnpm db:register`), stale lockfile, or mismatched pinned workflow SHA.
    - **External flake/infra:** runner outage or transient GitHub/network error (prove from logs before re-dispatching).
+   - **Advisory scan:** `sonar-scan`, SonarQube Cloud and CodeQL are [not required checks today](../../../docs/ci-cd.md#codeql). Handle their findings under [REVIEW.md](../../../REVIEW.md#automated-findings). Report an outage and continue, and never change a scan's scope to make it green.
 3. **Reproduce that single check locally:** Map the failing CI job to its local command (`pnpm lint:standards`, `pnpm lint:tests`, `pnpm check:contract`, `pnpm checks:changed --test <file>`, `pnpm test:database`, or targeted `pnpm qa:journeys --ephemeral-ports`). Never "debug by push" across repeated CI runs.
 4. **Apply the smallest root-cause fix — hard bans:**
    - Never weaken test assertions, loosen lint/tsconfig rules, add retries/sleeps/timeout overrides, or skip tests without `// quarantine: #<iid> <reason>`.

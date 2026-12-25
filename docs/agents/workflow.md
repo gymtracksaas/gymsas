@@ -79,6 +79,7 @@ Update affected owning docs in the **same MR** (also surfaced by `node scripts/d
 - [ ] No debug logs, unreasoned `any`, explanatory code comments, or unrelated edits.
 - [ ] Affected owning docs updated in this MR (or verified `None` with reason in `## Docs impact`).
 - [ ] Hot-path SQL/RLS and screen-request budgets checked (no raw `current_setting(...)`, repeated RLS-table refs, correlated `EXISTS` on high-row tables, `.prepare()` / `max > 4`, `57014` → `500`, lock-order inversions, async waterfalls, N+1 loops, `setInterval` polling, `"use cache"`, `revalidatePath("/", "layout")`, deep `OFFSET`, or redundant `getContext()` calls).
+- [ ] Every automated finding on the final SHA has a [recorded disposition](../../REVIEW.md#automated-findings), or the tool that gave no result is named.
 - [ ] Both self-review passes completed on the final SHA; every acceptance criterion has real observed proof (commands + non-zero counts, plus 1–2 screenshots for UI changes) or a named blocker in `## Outcome`.
 
 Verify the current GitHub pull request `validation-gate` for `develop` or `release-gate` for `main`, then check the separate post-merge push run.
