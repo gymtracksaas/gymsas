@@ -16,7 +16,8 @@ Rolling ledger of recent non-trivial Gymtrack tasks used by the [workflow skill]
 - **Lane & model(s):** Standard — Claude Opus, delegated implementer.
 - **Friction / mistake observed:** `pnpm sonar:pr` asked for a token although the results are public, and it reported a Sonar outage as a missing scan.
 - **Root cause:** The command was written for a private project, and a failed request left the same empty value as a pull request without a scan.
-- **Guardrail proposal:** None (one-off). The two states now have different names. Tests still have to be updated and run.
+- **Second finding:** Review found that the first version accepted a failed usage answer as free, a partial review as complete, and an old green scan after the pull request changed target. Each check read one good field and ignored the evidence around it.
+- **Guardrail:** None (one-off). The new tests drive a fake CLI and API through failed, conflicting and incomplete answers.
 
 ### 2026-12-24 — Issue #649 (sign-in, access, Équipe, Rôles and Sites in French)
 - **Lane & model(s):** Standard — Claude Opus, solo.
