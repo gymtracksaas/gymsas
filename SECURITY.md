@@ -27,6 +27,6 @@ Feature branches and forks are not supported lines unless explicitly agreed for 
 
 This project is **public on GitHub** under a proprietary **All Rights Reserved** [LICENSE](LICENSE). Public visibility does **not** grant a license to copy, redistribute, or self-host the software beyond GitHub’s Terms of Service mechanics (viewing and forking on GitHub.com).
 
-**This repository must never contain** production secrets, API keys, database credentials, signing keys, or private environment configuration. Configuration values and credentials live in the separate private config repository and in GitHub / Vercel / Supabase secret stores—not in git history here.
+**This repository must never contain** production secrets, API keys, database credentials, signing keys, or private environment configuration. Configuration values and credentials live in Infisical (local DEV), the separate private config repository and GitHub / Vercel / Supabase secret stores—not in git history here.
 
 If you believe secret material was committed, report it immediately through private vulnerability reporting so we can rotate credentials and purge exposure.

@@ -8,7 +8,9 @@
   },
   "scripts": {
     "agent:setup": "pnpm install --frozen-lockfile && pnpm exec playwright install chromium && pnpm env:check",
+    "prepare": "node scripts/dev/install-hooks.mjs",
     "env:check": "node scripts/dev/infisical.mjs check",
+    "env:run": "node scripts/dev/infisical.mjs run",
     "dev:web": "node scripts/dev/infisical.mjs web",
     "dev:api": "node scripts/dev/infisical.mjs api",
     "lint:web": "pnpm --filter web lint",

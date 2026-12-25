@@ -5,7 +5,7 @@ This guide defines how Gymtrack agents execute work, communicate, verify changes
 ## 1. Establish the sprint slice
 
 1. Read root/app `AGENTS.md`, [CODE-STANDARDS.md](../../CODE-STANDARDS.md), [CONTEXT.md](../../CONTEXT.md), and the approved GitHub issue, acceptance criteria, and blockers. Inspect `git status`, current branch, target branch, and affected code, tests, and contracts. Use `pnpm run doctor` for offline checks.
-2. Resume an existing authorized branch without discarding unrelated edits; start new application work from updated `develop`. Config changes belong in `trackgym101/-gymsas-config` (`main`).
+2. Check the [repository and DEV setup](../../AGENTS.md#start-here) before relying on local tracking refs. For shared DEV, follow [Env variables](../../AGENTS.md#env-variables). Resume an existing authorized branch without discarding unrelated edits; start new application work from updated `develop`. Hosted config changes belong in `trackgym101/-gymsas-config` (`main`).
 3. **Check official docs before guessing:** Whenever changing Next.js, React, NestJS, Drizzle, PostgreSQL, Supabase, Vercel, Playwright, Vitest, Sentry, or Grafana behavior—or investigating a non-obvious bug or performance issue—verify in order: (1) exact `package.json` versions, installed `.d.ts` types, and local bundled docs (`apps/web/node_modules/next/dist/docs/`), (2) connected vendor MCP `search_docs` (`supabase`, `sentry`, `grafana`), (3) domain-filtered official vendor web docs (`nextjs.org/docs`, `react.dev`, `docs.nestjs.com`, `supabase.com/docs`, `vercel.com/docs`, `postgresql.org/docs/17`, `orm.drizzle.team/docs`), or (4) Context7 MCP if installed. If an optional local tool, MCP, CLI, or `.env` file is missing on a teammate's machine, fall back automatically to the next working layer, still deliver what you found, and include a 1-line setup heads-up.
 4. Pick a lane (`Simple`, `Standard`, or `Delusional Perf`—freeze a real baseline on representative data before optimizing) and state the user-visible outcome, affected boundaries, **3-number call/query budget** (new HTTP/API calls, new DB transactions/SQL statements, and 10k/100k index, seek-cursor, or projection path), and smallest useful verification before editing. Keep CI, runner, delivery, and unrelated cleanup out of feature scope unless they directly block the outcome.
 5. Apply [standing authorization](../../AGENTS.md#standing-authorization): complete authorized work without repeated confirmation; stop only for a missing product decision or missing authority.
@@ -67,6 +67,7 @@ Update affected owning docs in the **same MR** (also surfaced by `node scripts/d
 | `.github/workflows/*`, `.github/actions/*`, `scripts/ci/*` | [docs/ci-cd.md](../ci-cd.md), [docs/production/main-release-gate.md](../production/main-release-gate.md) |
 | `supabase/migrations/*`, `scripts/db/*` | [docs/database-migrations.md](../database-migrations.md), [docs/production/database-release.md](../production/database-release.md), `reviewedSelectColumns` in `scripts/db/runtime-contract.mjs` |
 | `package.json` scripts or `scripts/dev/*` | [AGENTS.md](../../AGENTS.md) (`## Commands`), [docs/agents/testing.md](testing.md) |
+| `scripts/dev/infisical.mjs`, `.githooks/*`, `apps/*/.env.example` | [README.md](../../README.md#develop-locally), [AGENTS.md](../../AGENTS.md#env-variables) |
 | `apps/api/src/**` (routes, DTOs, auth, contracts) | Matching OpenAPI in `docs/*-api*.yaml`, [docs/api-notes.md](../api-notes.md), [CONTEXT.md](../../CONTEXT.md) |
 | `apps/web/src/app/**` or UI patterns | [apps/web/AGENTS.md](../../apps/web/AGENTS.md), [docs/UI-UX.md](../UI-UX.md) |
 | `apps/*/vercel.json`, `docs/environments.json`, prod scripts | [docs/production/rollout.md](../production/rollout.md), [docs/production/vercel-controls.md](../production/vercel-controls.md) |
@@ -80,7 +81,7 @@ Update affected owning docs in the **same MR** (also surfaced by `node scripts/d
 - [ ] Hot-path SQL/RLS and screen-request budgets checked (no raw `current_setting(...)`, repeated RLS-table refs, correlated `EXISTS` on high-row tables, `.prepare()` / `max > 4`, `57014` → `500`, lock-order inversions, async waterfalls, N+1 loops, `setInterval` polling, `"use cache"`, `revalidatePath("/", "layout")`, deep `OFFSET`, or redundant `getContext()` calls).
 - [ ] Both self-review passes completed on the final SHA; every acceptance criterion has real observed proof (commands + non-zero counts, plus 1–2 screenshots for UI changes) or a named blocker in `## Outcome`.
 
-Verify the current GitHub pull request validation-gate, then check the separate post-merge push run.
+Verify the current GitHub pull request `validation-gate` for `develop` or `release-gate` for `main`, then check the separate post-merge push run.
 
 ## 5. GitHub issues, branches and handoff
 

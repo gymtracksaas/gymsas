@@ -62,6 +62,13 @@ Rolling ledger of recent non-trivial Gymtrack tasks used by the [workflow skill]
 - **Root cause:** The site rule was small enough to repeat, so no shared rule existed. The catalog check compared PostgreSQL's raw column number, which a dropped column never gives back.
 - **Guardrail:** `receivesAnnouncement` owns the rule, and the integration test compares the feed, the count, the summary and a direct database read for every reader. The catalog check now compares column order, and `workflow.test.mjs` still refuses missing, extra and reordered columns.
 
+### 2026-12-23 — Issue #193 (Infisical first, local env otherwise)
+- **Lane & model(s):** Standard — Claude Opus, solo.
+- **Friction / mistake observed:** After the first Infisical change, `pnpm dev:api` and `pnpm dev:web` refused machines that still used local env files, and several guides still named `.env.dev` as the only source.
+- **Root cause:** The launcher treated Infisical as mandatory, and the first docs pass updated setup pages without searching every env mention.
+- **Review (2026-12-25, Codex):** Old checkout remotes, shared env links and a retired migration workflow could mislead agents. Verify the GitHub base and use named DEV keys.
+- **Guardrail status:** Cover local and mixed sources, target and credential isolation, linked worktrees, Observe and real Git operations including non-current refs and CI skips.
+
 ### 2026-12-23 — Issue #637 (the team first on Staff)
 - **Lane & model(s):** Standard — Claude Opus, solo.
 - **Friction / mistake observed:** The first design put one **Add staff** dialog in the header and one in the empty list. The first creation fills the list, so the dialog of the empty list would disappear before it could confirm the result.
@@ -128,12 +135,3 @@ Rolling ledger of recent non-trivial Gymtrack tasks used by the [workflow skill]
 - **Friction / mistake observed:** Both branches passed CI alone, but together the new breadcrumb and **Switch organization** links skipped the unsaved-changes warning that #628 had added to the links they replaced. One browser journey still looked for Log out in the sidebar, and required CI does not run it.
 - **Root cause:** Controls moved to new files while another change was protecting the old ones, so Git showed the conflict only on the deleted side.
 - **Guardrail proposal:** None (one-off). `workspace-header.test.mjs` now checks that both links use `WorkspaceLink`.
-
-### 2026-12-23 — Issue #663 (complete the release pipeline)
-- **Lane & model(s):** Standard — Claude Opus, solo; PRs #693 to #700.
-- **Friction / mistake observed:** The strict schema check refused both hosted databases after their PostgreSQL upgrade, and nothing noticed for hours. A rebuilt schema prints some rules in another form. The release would have stopped at its first migration step.
-- **Root cause:** The upgrade was verified with app checks and row counts, not with the check that migrations depend on.
-- **Guardrail:** Shipped: the readiness check runs the strict schema check first, and CI restores a dump and checks it. After any database upgrade, run the readiness check.
-- **Second finding:** CI selected 5 of 25 migration runner tests by name, so 20 failure tests never ran while the job stayed green. The filter is gone, and a test rejects a new one. Read the skipped counts before trusting a green job.
-- **Third finding:** The first pipeline needed 17 secrets, a private repository and a test gym before one release had ever run. The owner cut it to 6 steps and 7 secrets. Ship the shortest safe path first and add protection when real customer data needs it.
-- **Fourth finding:** After v1.8.0 the guides still described two release procedures with opposite tag timing, and one said production automation was off. The rollout runbook now has one entry point. When a procedure changes, search every guide for the old one in the same pull request. A review then found recovery states that the new text missed. Check a recovery guide against the order of operations in the script, including a stop between two of them.

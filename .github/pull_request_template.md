@@ -31,7 +31,7 @@ Refs #<issue-number>
 ## Validation and review
 
 - Final source SHA:
-- GitHub Actions run URL, commit SHA and validation-gate result:
+- GitHub Actions run URL, commit SHA and `validation-gate` for `develop` or `release-gate` for `main` result:
 - Independent reviewer and reviewed SHA, or explicit owner exception for this PR and SHA:
 - 2-pass self-review completed on final SHA (Pass 1 correctness/boundaries/clarity, Pass 2 perf/standards/proof): yes / no
 - Visual / real-behavior proof (1–2 screenshots for UI changes, or N/A):

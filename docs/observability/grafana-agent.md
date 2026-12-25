@@ -14,11 +14,11 @@ Gymtrack uses a hosted Grafana Cloud stack ([https://mintkitchen2093.grafana.net
    If the session exposes `grafana` MCP tools (`list_datasources`, `query_prometheus`, `query_loki_logs`, `search_tempo_traces`, `get_tempo_trace`, `search_dashboards`, `alerting_rules_read`, etc.), use them directly with the datasource UIDs in [section 3](#3-discover-data-sources-and-environment-selectors).
 2. **GCX CLI (`gcx --context gymtrack`):**
    If `grafana` MCP is not connected in the session, verify and use `gcx` as documented below.
-3. **Local `.env.dev` / `.env.prod` HTTP fallback (machines without MCP or GCX):**
-   When neither MCP nor GCX is available, check whether gitignored `.env.dev` (or `.env.prod`) defines `GRAFANA_TOKEN` and run bounded read-only API calls against `https://mintkitchen2093.grafana.net` via `node --env-file=.env.dev` (never source the file or print the token):
+3. **`GRAFANA_TOKEN` HTTP fallback (machines without MCP or GCX):**
+   When neither MCP nor GCX is available, run bounded read-only API calls against `https://mintkitchen2093.grafana.net`. [`pnpm env:run`](../../README.md#use-a-key-the-apps-do-not-load) takes the token from the shell, Infisical DEV or root `.env.dev`. Only for authorized PROD checks, use `node --env-file=.env.prod` in a clean shell (never source the file or print the token):
 
    ```bash
-   node --env-file=.env.dev --input-type=module -e '
+   pnpm env:run GRAFANA_TOKEN node --input-type=module -e '
    const token = process.env.GRAFANA_TOKEN;
    if (!token) { console.error("GRAFANA_TOKEN missing"); process.exit(2); }
    const res = await fetch("https://mintkitchen2093.grafana.net/api/datasources", {
@@ -54,11 +54,11 @@ The multiline examples use Bash. In PowerShell, run each command on one line and
 
 ### Stop and report when live access is unavailable
 
-For a task that requires live Grafana, stop only the Grafana-dependent work if MCP, GCX, and the `.env.dev`/`.env.prod` `GRAFANA_TOKEN` fallback are all unavailable or fail authentication from the agent's environment. Report the failed check, mark live Grafana verification as `BLOCKED`, and continue any independent work (code reading, local reproduction, tests, or fixes).
+For a task that requires live Grafana, stop only the Grafana-dependent work if MCP, GCX, and the `GRAFANA_TOKEN` fallback are all unavailable or fail authentication from the agent's environment. Report the failed check, mark live Grafana verification as `BLOCKED`, and continue any independent work (code reading, local reproduction, tests, or fixes).
 
 > Live Grafana access is unavailable from my execution environment (no Grafana MCP, GCX context, or working `GRAFANA_TOKEN` fallback). I marked live Grafana verification as `BLOCKED` and continued the independent work.
 
-The developer can set up Grafana MCP, GCX, or a read-only `GRAFANA_TOKEN` in their gitignored env file and ask the agent to retry after an authenticated read succeeds. If the developer lacks stack access, they can request the appropriate role from a Gymtrack Grafana administrator.
+The developer can set up Grafana MCP, GCX, or a read-only `GRAFANA_TOKEN` in Infisical or their gitignored env file and ask the agent to retry after an authenticated read succeeds. If the developer lacks stack access, they can request the appropriate role from a Gymtrack Grafana administrator.
 
 ### Developer browser workflow
 

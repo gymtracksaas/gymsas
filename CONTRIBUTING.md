@@ -31,6 +31,8 @@ pnpm verify:smart --final       # once before handoff
 
 Complete applicable boundary checks. Leave full suites to CI unless diagnosing a wider failure. See the command table in [AGENTS.md](AGENTS.md).
 
+To run the apps, use Infisical if you have access, or the local env files you already have. See [Develop locally](README.md#develop-locally).
+
 ## Pull requests, review, and CI
 
 - Fill in [.github/pull_request_template.md](.github/pull_request_template.md), including the acceptance evidence table, docs impact, final source SHA, and checks run.
