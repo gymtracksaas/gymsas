@@ -136,6 +136,32 @@ check('catalog preserves customer policies and restricts credential-gated access
     assert.ok(!grants.updateColumns.includes('organization_id'));
   }
 });
+check('profile photo bucket stays private even beside a permissive object policy', async () => {
+  const [bucket] = await sql`SELECT public, file_size_limit, allowed_mime_types
+    FROM storage.buckets WHERE id='gymtrack-profile-photos'`;
+  assert.equal(bucket.public, false);
+  assert.equal(Number(bucket.file_size_limit), 1048576);
+  assert.deepEqual(bucket.allowed_mime_types, ['image/jpeg', 'image/png', 'image/webp']);
+  const [policy] = await sql`SELECT permissive, cmd, qual, with_check FROM pg_policies
+    WHERE schemaname='storage' AND tablename='objects' AND policyname='gymtrack_profile_photos_server_only'`;
+  assert.equal(policy.permissive, 'RESTRICTIVE');
+  assert.equal(policy.cmd, 'ALL');
+  assert.match(policy.qual, /bucket_id.*gymtrack-profile-photos/);
+  assert.match(policy.with_check, /bucket_id.*gymtrack-profile-photos/);
+  await sql.unsafe(`GRANT USAGE ON SCHEMA storage TO authenticated;
+    GRANT SELECT, INSERT ON storage.objects TO authenticated;
+    CREATE POLICY synthetic_other_objects ON storage.objects FOR ALL TO authenticated USING (true) WITH CHECK (true);`);
+  await sql`INSERT INTO storage.objects (id, bucket_id) VALUES (${id(996)}, 'gymtrack-profile-photos'), (${id(997)}, 'other')`;
+  const visible = await sql.begin(async tx => {
+    await tx.unsafe('SET LOCAL ROLE authenticated');
+    return tx`SELECT id FROM storage.objects ORDER BY id`;
+  });
+  assert.deepEqual(visible.map(row => row.id), [id(997)]);
+  await assert.rejects(sql.begin(async tx => {
+    await tx.unsafe('SET LOCAL ROLE authenticated');
+    await tx`INSERT INTO storage.objects (id, bucket_id) VALUES (${id(998)}, 'gymtrack-profile-photos')`;
+  }), { code: '42501' });
+});
 check('owner reads only their tenant; manager reads assigned sites and organization plans', async () => {
   for (const [name, count] of [['customers',2], ['membership_plans',1], ['memberships',2]]) {
     assert.equal((await asUser(10, tx => tx.unsafe(`SELECT id FROM app.${name}`))).length, count);

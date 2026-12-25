@@ -2,13 +2,14 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import module from "node:module";
 import { existsSync } from "node:fs";
-import { resolve } from "node:path";
-import { pathToFileURL } from "node:url";
+import { fileURLToPath, pathToFileURL } from "node:url";
+
+const source = new URL("../../../", import.meta.url);
 
 const hooks = module.registerHooks({
   resolve(specifier, context, nextResolve) {
     if (specifier.startsWith("@/")) {
-      const base = resolve(process.cwd(), "apps/web/src", specifier.slice(2));
+      const base = fileURLToPath(new URL(specifier.slice(2), source));
       for (const ext of [".ts", ".tsx", ".mjs", ".js"]) {
         if (existsSync(base + ext)) return nextResolve(pathToFileURL(base + ext).href, context);
       }

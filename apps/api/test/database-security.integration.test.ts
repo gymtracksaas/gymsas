@@ -74,6 +74,11 @@ let migrationClient: ReturnType<typeof postgres>;
 beforeAll(async () => {
   await admin.unsafe(`CREATE ROLE anon; CREATE ROLE authenticated; CREATE ROLE service_role;
     CREATE SCHEMA auth; CREATE TABLE auth.users (id uuid PRIMARY KEY);
+    CREATE SCHEMA storage;
+    CREATE TABLE storage.buckets (id text PRIMARY KEY, name text NOT NULL, public boolean NOT NULL,
+      file_size_limit bigint, allowed_mime_types text[]);
+    CREATE TABLE storage.objects (id uuid PRIMARY KEY, bucket_id text NOT NULL);
+    ALTER TABLE storage.objects ENABLE ROW LEVEL SECURITY;
     CREATE SCHEMA supabase_migrations; CREATE TABLE supabase_migrations.schema_migrations (version text PRIMARY KEY);`);
   await admin`CREATE ROLE gymtrack_migrator LOGIN NOSUPERUSER CREATEROLE NOCREATEDB NOBYPASSRLS`;
   await admin`GRANT USAGE ON SCHEMA supabase_migrations TO gymtrack_migrator`;
@@ -1650,6 +1655,11 @@ describe('Admin Lite reconciliation paths', () => {
       onnotice: () => {},
     });
     await transitional.unsafe(`CREATE SCHEMA auth; CREATE TABLE auth.users (id uuid PRIMARY KEY);
+      CREATE SCHEMA storage;
+      CREATE TABLE storage.buckets (id text PRIMARY KEY, name text NOT NULL, public boolean NOT NULL,
+        file_size_limit bigint, allowed_mime_types text[]);
+      CREATE TABLE storage.objects (id uuid PRIMARY KEY, bucket_id text NOT NULL);
+      ALTER TABLE storage.objects ENABLE ROW LEVEL SECURITY;
       CREATE SCHEMA supabase_migrations;
       CREATE TABLE supabase_migrations.schema_migrations (version text PRIMARY KEY);`);
     for (const prefix of ['20260928225500', '20260929120000', '20260930120000']) {

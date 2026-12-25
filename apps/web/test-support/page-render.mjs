@@ -18,6 +18,8 @@ const stubs = new Map([
     export default ({ children, className, href, "aria-label": label }) => createElement("a", { "aria-label": label, className, href }, children);`],
   ["next/form", `import { createElement } from ${JSON.stringify(import.meta.resolve("react"))};
     export default ({ children, className, action }) => createElement("form", { action, className }, children);`],
+  ["next/image", `import { createElement } from ${JSON.stringify(import.meta.resolve("react"))};
+    export default ({ src, alt, className }) => createElement("img", { src, alt, className });`],
   ["workspace-shell", `import { createElement } from ${JSON.stringify(import.meta.resolve("react"))};
     export const WorkspaceShell = ({ children, organization, trail }) => createElement("div", {
       "data-shell": organization.id, "data-trail": trail.map((item) => item.label).join(" / "),

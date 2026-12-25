@@ -2,7 +2,7 @@ import type { Request } from 'express';
 import { CustomerDomainError } from '../customer-domain/errors/customer-domain.error.js';
 
 export const MAX_PROFILE_PHOTO_BYTES = 1_048_576;
-export const PROFILE_PHOTO_TYPES = ['image/jpeg', 'image/png', 'image/webp'] as const;
+const PROFILE_PHOTO_TYPES = ['image/jpeg', 'image/png', 'image/webp'] as const;
 export type ProfilePhotoType = (typeof PROFILE_PHOTO_TYPES)[number];
 
 export function isProfilePhotoType(value: unknown): value is ProfilePhotoType {
@@ -29,7 +29,7 @@ export async function readProfilePhoto(request: Pick<Request, 'headers'> & Async
   return { bytes, type };
 }
 
-export function matchesPhotoType(bytes: Buffer, type: ProfilePhotoType): boolean {
+function matchesPhotoType(bytes: Buffer, type: ProfilePhotoType): boolean {
   if (type === 'image/png') return bytes.length >= 24 && bytes.subarray(0, 8).equals(Buffer.from([137, 80, 78, 71, 13, 10, 26, 10]))
     && bytes.readUInt32BE(8) === 13 && bytes.toString('ascii', 12, 16) === 'IHDR';
   if (type === 'image/jpeg') return bytes.length >= 4 && bytes[0] === 255 && bytes[1] === 216 && bytes[2] === 255 && bytes.at(-2) === 255 && bytes.at(-1) === 217;

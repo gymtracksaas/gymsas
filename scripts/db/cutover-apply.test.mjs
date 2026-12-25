@@ -87,6 +87,13 @@ async function startExpandedCluster({ bootstrapUser = 'postgres', startingPrefix
         CREATE SCHEMA auth; CREATE TABLE auth.users(id uuid PRIMARY KEY);
         GRANT USAGE ON SCHEMA auth TO postgres;
         GRANT REFERENCES ON auth.users TO postgres;
+        CREATE SCHEMA storage AUTHORIZATION postgres;
+        CREATE TABLE storage.buckets (id text PRIMARY KEY, name text NOT NULL, public boolean NOT NULL,
+          file_size_limit bigint, allowed_mime_types text[]);
+        CREATE TABLE storage.objects (id uuid PRIMARY KEY, bucket_id text NOT NULL);
+        ALTER TABLE storage.objects ENABLE ROW LEVEL SECURITY;
+        ALTER TABLE storage.buckets OWNER TO postgres;
+        ALTER TABLE storage.objects OWNER TO postgres;
       `);
     } else {
       await bootstrap.unsafe('CREATE ROLE postgres LOGIN SUPERUSER CREATEROLE');
@@ -119,6 +126,11 @@ async function installExpandedSchema(sql, startingPrefix) {
   // The history table in the shape the pinned Supabase CLI creates.
   await sql.unsafe(`CREATE ROLE anon; CREATE ROLE authenticated; CREATE ROLE service_role;
     CREATE SCHEMA auth; CREATE TABLE auth.users(id uuid PRIMARY KEY);
+    CREATE SCHEMA storage;
+    CREATE TABLE storage.buckets (id text PRIMARY KEY, name text NOT NULL, public boolean NOT NULL,
+      file_size_limit bigint, allowed_mime_types text[]);
+    CREATE TABLE storage.objects (id uuid PRIMARY KEY, bucket_id text NOT NULL);
+    ALTER TABLE storage.objects ENABLE ROW LEVEL SECURITY;
     CREATE SCHEMA IF NOT EXISTS supabase_migrations;
     CREATE TABLE IF NOT EXISTS supabase_migrations.schema_migrations (version text NOT NULL PRIMARY KEY);
     ALTER TABLE supabase_migrations.schema_migrations ADD COLUMN IF NOT EXISTS statements text[];
