@@ -38,7 +38,7 @@ export function computeNextProdTag(tags, sha) {
 }
 
 function vercelId(value, prefix) {
-  if (typeof value !== 'string' || !value.startsWith(prefix) || value.length <= prefix.length || /[^a-zA-Z0-9_]/.test(value)) {
+  if (typeof value !== 'string' || !/^(?:prj|dpl)_\w+$/.test(value) || !value.startsWith(prefix)) {
     throw new Error(`Invalid Vercel ${prefix} identifier.`);
   }
   return value;
@@ -55,11 +55,12 @@ async function vercelJson(path, { env, fetchImpl, method = 'GET', body }) {
   const token = requireEnv(env, 'VERCEL_TOKEN');
   const teamId = requireEnv(env, 'VERCEL_ORG_ID');
   if (/[^a-zA-Z0-9_-]/.test(teamId)) throw new Error('Invalid Vercel organization identifier.');
-  const url = new URL(path, vercelApiBase);
+  const url = new URL(vercelApiBase);
   const trustedPath = /^\/(?:v9\/projects\/prj_\w+(?:\/env)?|v4\/aliases\/[a-z0-9.-]+|v13\/deployments\/[a-zA-Z0-9_.-]+)$/;
-  if (url.origin !== vercelApiBase || !trustedPath.test(url.pathname) || url.search || url.hash) {
+  if (!trustedPath.test(path)) {
     throw new Error('Unexpected Vercel release API endpoint.');
   }
+  url.pathname = path;
   url.searchParams.set('teamId', teamId);
   const res = await fetchImpl(url.href, {
     method,
@@ -108,7 +109,7 @@ export async function resolveVercelDeployment({ id, url, env = process.env, fetc
   const lookup = id == null
     ? hostname(typeof url === 'string' ? url.replace(/^https:\/\//i, '').replace(/\/$/, '') : url)
     : vercelId(id, 'dpl_');
-  const deployment = await vercelJson(`/v13/deployments/${lookup}`, { env, fetchImpl });
+  const deployment = await vercelJson(`/v13/deployments/${encodeURIComponent(lookup)}`, { env, fetchImpl });
   return {
     id: vercelId(deployment.id, 'dpl_'),
     url: `https://${deployment.url == null ? lookup : hostname(deployment.url)}`,

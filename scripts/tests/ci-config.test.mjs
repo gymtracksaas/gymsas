@@ -77,7 +77,6 @@ test('PGDG key download is HTTPS-only and only the pinned primary key reaches su
   const postgres = yaml('../../.github/actions/postgres/action.yml');
   const [{ run }] = postgres.runs.steps;
   assert.match(run, /curl .* --proto '=https' --proto-redir '=https'/);
-  assert.match(run, /https:\/\/www\.postgresql\.org\/media\/keys\/ACCC4CF8\.asc/);
 
   const pinned = 'B97B0AFCAA1A47F044F244A07FCC7D46ACCC4CF8';
   const other = '0000000000000000000000000000000000000000';
@@ -91,7 +90,7 @@ test('PGDG key download is HTTPS-only and only the pinned primary key reaches su
     const result = runStep(`test() { return 1; }\n${run}`, {
       env: { RUNNER_TEMP: tmpdir(), PGDG_KEYS: keys },
       commands: {
-        curl: 'exit 0',
+        curl: '[[ "${!#}" == "https://www.postgresql.org/media/keys/ACCC4CF8.asc" ]]',
         gpg: 'printf "%s" "$PGDG_KEYS"',
         sudo: 'echo sudo >> "$CALLS"; exit 91',
       },

@@ -1,6 +1,6 @@
 import { spawn } from 'node:child_process';
 import { randomBytes } from 'node:crypto';
-import { cpSync, lstatSync, mkdtempDisposableSync, readFileSync, realpathSync, writeFileSync } from 'node:fs';
+import { cpSync, lstatSync, mkdtempDisposableSync, readdirSync, readFileSync, realpathSync, writeFileSync } from 'node:fs';
 import { createServer } from 'node:net';
 import { dirname, join, resolve, sep } from 'node:path';
 import { createInterface } from 'node:readline';
@@ -81,16 +81,15 @@ function replaceOnce(file, pairs) {
 }
 
 function resolveDist(apiRoot, value) {
-  const dist = resolve(root, value);
-  if (!dist.startsWith(apiRoot + sep) || realpathSync(apiRoot) !== apiRoot) {
+  const requested = resolve(root, value);
+  if (!requested.startsWith(apiRoot + sep) || realpathSync(apiRoot) !== apiRoot) {
     throw new Error('--dist must be a directory inside apps/api with no symlinks');
   }
-  const entry = lstatSync(dist, { throwIfNoEntry: false });
-  if (!entry) {
-    throw new Error('Build the API first with pnpm build:api');
-  }
-  if (!entry.isDirectory() || realpathSync(dist) !== dist) {
-    throw new Error('--dist must be a directory inside apps/api with no symlinks');
+  let dist = apiRoot;
+  for (const segment of requested.slice(apiRoot.length + 1).split(sep)) {
+    const entry = readdirSync(dist, { withFileTypes: true }).find(item => item.name === segment);
+    if (!entry?.isDirectory()) throw new Error('Build the API first with pnpm build:api and select a directory without symlinks');
+    dist = join(dist, entry.name);
   }
   if (!lstatSync(join(dist, 'main.js'), { throwIfNoEntry: false })?.isFile()) {
     throw new Error('Build the API first with pnpm build:api (main.js must be a regular file)');
