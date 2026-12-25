@@ -19,7 +19,10 @@ function chosenAudience(kind: unknown, ids: unknown): AnnouncementAudience {
     return { kind: chosenKind, ids: [] };
   }
   if (!Array.isArray(ids) || !ids.length || ids.length > maximumTargets) invalidRequest();
-  const chosen = ids.map(uuid).sort();
+  const chosen = ids.map(uuid).sort((left, right) => {
+    if (left === right) return 0;
+    return left < right ? -1 : 1;
+  });
   if (new Set(chosen).size !== chosen.length) invalidRequest();
   return { kind: chosenKind, ids: chosen };
 }
