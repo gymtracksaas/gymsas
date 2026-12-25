@@ -1,3 +1,4 @@
 #!/bin/sh
+[ -z "$CI$VERCEL" ] || exit 0
 [ "$1" = rebase ] && command -v node >/dev/null 2>&1 && node scripts/dev/infisical.mjs sync pull 2>/dev/null
 exit 0

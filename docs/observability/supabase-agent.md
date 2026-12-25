@@ -15,7 +15,7 @@ Use the first available path on the machine:
 2. **Local Supabase CLI (`supabase`):**
    If `supabase` CLI is installed and authenticated (`supabase projects list`), use read-only inspection commands (`supabase inspect db outliers`, `blocking`, `seq-scans`, `index-usage`, `unused-indexes`, `bloat`, `vacuum-stats`, `table-sizes`) only after verifying the exact linked project ref. Check `supabase --version` and `--help` first because CLI v2 and v3 flags differ.
 3. **`SUPABASE_ACCESS_TOKEN` API fallback (machines without MCP or CLI):**
-   When neither MCP nor CLI is configured on the machine, query the Supabase Management API (`https://api.supabase.com/v1`) with `SUPABASE_ACCESS_TOKEN` (`sbp_...`). [`pnpm env:run`](../../README.md#use-a-key-the-apps-do-not-load) takes it from Infisical or `.env.dev`; with only `.env.prod`, use `node --env-file=.env.prod` instead (never source the file or print tokens).
+   When neither MCP nor CLI is configured on the machine, query the Supabase Management API (`https://api.supabase.com/v1`) with `SUPABASE_ACCESS_TOKEN` (`sbp_...`). [`pnpm env:run`](../../README.md#use-a-key-the-apps-do-not-load) takes it from the shell, Infisical DEV or root `.env.dev`. Only for authorized PROD checks, use `node --env-file=.env.prod` in a clean shell (never source the file or print tokens).
    - **Always pass `"read_only": true`** on `POST /v1/projects/<ref>/database/query` so PostgreSQL rejects any accidental write at the transaction boundary.
    - **Do not use `MIGRATION_DATABASE_URL` (`postgres`)** for routine read-only debugging unless explicitly authorized; it carries DDL/write privileges.
 4. **Graceful fallback when no Supabase access exists:**

@@ -17,9 +17,9 @@ Follow [docs/database-migrations.md](../../../docs/database-migrations.md).
    - Every new/altered RLS policy must wrap `current_setting(...)` in a scalar `(SELECT ...)` InitPlan, name explicit target roles (`TO gymtrack_runtime` / `TO authenticated`), and have B-tree index coverage for its filter columns. Avoid correlated `EXISTS` subplans on high-row tables (`payments`, `membership_periods`, `customers`) without proving both selective and scan plans via `EXPLAIN (ANALYZE, BUFFERS)`. Check DDL/index lock impact on live tables (`app.payments`, `app.customers`) and keep `SET LOCAL lock_timeout` / `statement_timeout` bounded.
 3. **Run isolated PostgreSQL 17 acceptance first:**
    - Run `pnpm test:database` with both positive and negative tenant/site/role assertions under restricted `gymtrack_runtime`.
-   - For **risky changes** (grants, RLS, destructive DDL, data rewrites, heavy locks), push a Draft MR and obtain SQL review plus green `database-validation` for the exact SQL and catalog revision **before** applying to DEV using standalone `validation-gate` (auto-discovery skips drafts and the status publisher rejects reporting to drafts). Once the MR is Ready at that exact SHA, run `validation-gate` — it automatically reuses the passing run's trusted `plan-policy-1` artifact to publish the GitHub status via `publish-verified-status.yml` without re-running full CI.
+   - For **risky changes** (grants, RLS, destructive DDL, data rewrites, heavy locks), push a Draft PR to `develop`. Before applying to DEV, obtain SQL review and verify both `database-validation` jobs (`suites` and `policies`) on the automatic [GymTrack CI](../../../docs/ci-cd.md#github-cutover) run for the current revision. Recheck after SQL or catalog changes.
 4. **Apply to shared DEV only through the guarded CLI:**
-   - Preview with `pnpm db:plan:dev` (on a machine without `.env.dev`, prefix both commands with `pnpm env:run MIGRATION_DATABASE_URL`), then apply interactively with `pnpm db:apply:dev` and type `APPLY DEV` (never bypass with `--yes`, never mix `MIGRATION_DATABASE_URL` port `5432` with runtime `DATABASE_URL` port `6543`, never point DEV commands at PROD).
+   - Preview with `pnpm env:run MIGRATION_DATABASE_URL pnpm db:plan:dev`, then apply interactively with `pnpm env:run MIGRATION_DATABASE_URL pnpm db:apply:dev` and type `APPLY DEV` (never bypass with `--yes`, never mix `MIGRATION_DATABASE_URL` port `5432` with runtime `DATABASE_URL` port `6543`, never point DEV commands at PROD).
    - If the plan flags a staged cutover / writer-lock migration, retire and drain legacy writers first, then apply with an explicit `--through <version>` boundary.
    - Preserve each `migration-dev-receipt.json` before a later apply replaces it. Stop immediately on any failed, timed-out, or partial result and inspect live history/catalog before retrying or writing a forward correction.
 5. **Verify and record evidence (with merge hold):**
@@ -29,5 +29,5 @@ Follow [docs/database-migrations.md](../../../docs/database-migrations.md).
 
 ## Done when
 
-- Forward-only SQL is registered with verified checksums and `pnpm test:database` is green (plus standalone `validation-gate` `database-validation` and SQL review before DEV apply for risky changes).
+- Forward-only SQL is registered with verified checksums and `pnpm test:database` is green (plus both GitHub database checks and SQL review before DEV apply for risky changes).
 - Shared DEV slot, compatibility check, restricted-runtime verification (or explicit Draft/hold merge blocker), and preserved secret-free receipt summary are mapped to the exact MR SHA with zero secrets printed or committed.

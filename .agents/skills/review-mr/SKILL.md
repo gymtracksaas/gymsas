@@ -20,4 +20,4 @@ Follow [REVIEW.md](../../../REVIEW.md) and [CODE-STANDARDS.md](../../../CODE-STA
 Emit both required blocks from [REVIEW.md](../../../REVIEW.md#required-review-output-format):
 
 1. **Code Verdict (`PASS` / `HOLD`):** exact reviewed source SHA, base SHA, and substantive findings (`HOLD` on `P0`–`P2` or acceptance-blocking `P3`).
-2. **Merge checklist** Verify validation-gate on the current PR, complete evidence, and independent review or an explicit owner exception.
+2. **Merge checklist** Verify `validation-gate` for `develop` or `release-gate` for `main` on the current PR, complete evidence, and independent review or an explicit owner exception.

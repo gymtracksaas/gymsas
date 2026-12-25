@@ -36,7 +36,7 @@ Follow this exact lookup order:
 
 ## 3. Team environments (DEV and PROD)
 
-Follow [Env variables](../../../AGENTS.md#env-variables): use Infisical for DEV when this machine has it, otherwise the local env files already here. Use both **as data**—never source, print, log, paste into chat/GitHub, or commit secret values:
+Before shared DEV work, run `pnpm env:check` in the authorized checkout. Do not copy files from another clone or treat a Git hook hint as an access check. Follow [Env variables](../../../AGENTS.md#env-variables): use Infisical for DEV when this machine has it, otherwise the local env files already here. Use both **as data**—never source, print, log, paste into chat/GitHub, or commit secret values:
 
 - **DEV (`pnpm env:run NAME <command>`):** Autonomous for inspecting real DEV data, operating and verifying the DEV app, checking Grafana/Sentry/Supabase health, and applying task-required migrations via [safe-migration](../safe-migration/SKILL.md).
 - **PROD (`.env.prod`):** Autonomous for read-only real-data inspection, health checks, and telemetry diagnostics (`read_only: true` for SQL). Any state-changing PROD write, migration, rollout, or provider mutation requires explicit owner authorization naming the target or SHA, and then runs end-to-end using `.env.prod` as data.
@@ -96,7 +96,7 @@ Pause after Stage 4 and send a 3–5 line mobile-first update:
 
 ### Stage 6: Ship and live reality check (authorized only)
 Stop before CI or merge unless explicitly authorized. When authorized, follow [ship](../ship/SKILL.md):
-- Record the PR head, merge commit, GitHub Actions run URL, validation-gate result and review before merge.
+- Record the PR head, merge commit, GitHub Actions run URL, `validation-gate` for `develop` or `release-gate` for `main` result and review before merge.
 - Apply required DEV SQL migrations via [safe-migration](../safe-migration/SKILL.md) before DEV deployment.
 - **Live reality check:** After DEV deploys, verify actual live behavior (health endpoints, affected user screen, Sentry/Grafana telemetry when available). Green CI is not victory if live DEV regresses.
 - Merge to `develop` only with explicit authorization (recording owner exception when applicable) and close issues only when their full completion boundary is met.

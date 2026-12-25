@@ -1,3 +1,4 @@
 #!/bin/sh
-command -v node >/dev/null 2>&1 && node scripts/dev/infisical.mjs sync push 2>/dev/null
+[ -z "$CI$VERCEL" ] || exit 0
+command -v node >/dev/null 2>&1 && node scripts/dev/infisical.mjs sync push "$1" 2>/dev/null
 exit 0

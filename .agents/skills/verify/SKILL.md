@@ -5,7 +5,7 @@ description: Select and run the right local Gymtrack checks before pushing so CI
 
 # Verify Gymtrack changes
 
-1. **Plan** with `pnpm verify:smart --plan`. Before setup use `node scripts/dev/checks-changed.mjs --smart --plan`. Run `pnpm run doctor` for a new environment or prerequisite failure. Install only for missing or stale dependencies.
+1. **Plan** against the verified [GitHub target](../../../AGENTS.md#start-here). When `origin/develop` is stale or points elsewhere, append `--base <fetched-target-sha>` to each smart check. Start with `pnpm verify:smart --plan`. Before setup use `node scripts/dev/checks-changed.mjs --smart --plan`. Run `pnpm run doctor` for a new environment or prerequisite failure. Install only for missing or stale dependencies.
 2. **Edit** with `pnpm verify:smart --quick`, optionally targeting `--test <path> --name "<regex>"`. **Finish** with one `pnpm verify:smart --final` (the default). Here `--test` adds coverage. Inspect REVIEW items and complete required boundary checks. Verify Markdown links, anchors, commands and policy manually. If no behavior test runs, add a relevant test selection or report missing proof.
    - Reuse final evidence across review and ship only if source including untracked edits, base, toolchain, dependencies, configuration, outputs and environment still match. If uncertain, rerun. Record commands, test counts, timings and cache hits. Keep CI and live acceptance separate.
 3. **Check test delta and dead exports:** Run `pnpm test:delta` (advisory check for the [Testing Keep Bar](../../../docs/TESTING.md)) when adding or editing tests, and `pnpm knip` when deleting or refactoring exports.

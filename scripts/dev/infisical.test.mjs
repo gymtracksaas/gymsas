@@ -107,9 +107,9 @@ test('a machine without Infisical starts on its own env files and never calls th
   const shared = machine(context, { '.env.dev': dotenv({ ...api, ...web, MIGRATION_DATABASE_URL: 'private-marker' }) });
   assert.deepEqual(load('api', parent, connect(parent, run), { ...shared, run }).env, { PATH: '/bin', ...api });
   assert.deepEqual(load('web', parent, connect(parent, run), { ...shared, run }).env, { PATH: '/bin', ...web });
-  const own = machine(context, { 'apps/api/.env': dotenv({ DATABASE_URL: 'postgresql://localhost/mine', PORT: '3001' }) });
+  const own = machine(context, { 'apps/api/.env': dotenv({ ...api, DATABASE_URL: 'postgresql://localhost/mine' }) });
   assert.deepEqual(load('api', { ...parent, PORT: '4001' }, connect(parent, run), { ...own, run }).env,
-    { DATABASE_URL: 'postgresql://localhost/mine', PORT: '4001', PATH: '/bin' });
+    { ...api, DATABASE_URL: 'postgresql://localhost/mine', PORT: '4001', PATH: '/bin' });
   assert.doesNotMatch(JSON.stringify(warn.mock.calls.map((call) => call.arguments)), /private-marker/);
 });
 
@@ -152,7 +152,7 @@ test('Infisical wins when it works and any failure falls back to the local file'
   const warn = context.mock.method(console, 'warn', () => {});
   context.mock.method(console, 'log', () => {});
   const parent = { INFISICAL_PROJECT_ID: 'project', INFISICAL_TOKEN: 'given' };
-  const both = machine(context, { 'apps/web/.env.local': 'NEXT_PUBLIC_API_URL=local' });
+  const both = machine(context, { 'apps/web/.env.local': dotenv(web) });
   const answer = (result) => load('web', parent, connect(parent), { ...both, run: () => result });
   const working = answer({ status: 0, stdout: JSON.stringify(rows(web)) });
   assert.equal(working.source, 'Infisical');
@@ -161,10 +161,31 @@ test('Infisical wins when it works and any failure falls back to the local file'
   for (const result of [{ status: 1, stdout: '' }, { status: null, stdout: null }, { status: 0, stdout: '{}' }, { status: 0, stdout: '[]' }]) {
     const fallback = answer(result);
     assert.equal(fallback.source, 'apps/web/.env.local');
-    assert.deepEqual(fallback.env, {});
+    assert.deepEqual(fallback.env, web);
   }
   const empty = machine(context);
   assert.throws(() => load('web', {}, connect({}), empty), /not set up on this machine.*No local env file.*README/);
+});
+
+test('legacy shared files cannot inject operational credentials or redirect local web traffic', (context) => {
+  context.mock.method(console, 'warn', () => {});
+  context.mock.method(console, 'log', () => {});
+  const extra = { INFISICAL_TOKEN: 'private-marker', MIGRATION_DATABASE_URL: 'private-marker', GRAFANA_TOKEN: 'private-marker' };
+  const stale = { GYMTRACK_API_URL: 'https://api.gymtrack.space' };
+  const files = machine(context, {
+    'apps/api/.env': dotenv({ ...api, ...extra }),
+    'apps/web/.env.local': dotenv({ ...web, ...extra, ...stale }),
+  });
+  const local = load('api', { GH_TOKEN: 'private-marker' }, connect({}), files);
+  assert.doesNotMatch(JSON.stringify(local.env), /private-marker/);
+  assert.throws(() => load('web', {}, connect({}), files), /unsafe|PROD/);
+  for (const [app, settings] of Object.entries({ api, web })) {
+    const run = () => ({ status: 0, stdout: JSON.stringify(rows(settings)) });
+    const selected = load(app, {}, { session: {} }, { ...files, run });
+    assert.equal(selected.source, 'Infisical');
+    for (const key of Object.keys(extra)) assert.equal(selected.env[key], '');
+    if (app === 'web') assert.equal(selected.env.GYMTRACK_API_URL || selected.env.NEXT_PUBLIC_API_URL, web.NEXT_PUBLIC_API_URL);
+  }
 });
 
 test('a key is found by name in Infisical, then in .env.dev, and a missing one is named without values', (context) => {
@@ -185,7 +206,7 @@ test('the machine check separates Infisical, local files and nothing', (context)
   const local = machine(context, { '.env.dev': '' });
   const empty = machine(context);
   const ready = { INFISICAL_PROJECT_ID: 'project', PATH: ['/missing', bin.directory].join(delimiter) };
-  assert.match(describeMachine(ready, local.base), /^using Infisical/);
+  assert.match(describeMachine(ready, local.base), /^Infisical CLI and project ID found/);
   assert.match(describeMachine({ ...ready, PATH: '/missing' }, local.base), /^using your local env files/);
   assert.match(describeMachine({}, local.base), /^using your local env files/);
   assert.match(describeMachine({}, empty.base), /^not set up/);
@@ -220,13 +241,31 @@ test('pull and push report new names, never start the CLI, never block and leave
 
   writeFileSync(join(author, 'apps/web/.env.example'), `${readFileSync(join(author, 'apps/web/.env.example'), 'utf8')}\nNEXT_PUBLIC_NEW_FLAG=\n`);
   commit();
-  assert.match(run(author, 'git', 'push', 'origin', 'develop'), /using Infisical[\s\S]*new for apps\/web: NEXT_PUBLIC_NEW_FLAG/);
+  assert.match(run(author, 'git', 'push', 'origin', 'develop'), /Infisical CLI and project ID found[\s\S]*new for apps\/web: NEXT_PUBLIC_NEW_FLAG/);
   delete env.INFISICAL_PROJECT_ID;
   const pulled = run(teammate, 'git', 'pull', 'origin', 'develop');
   assert.match(pulled, /using your local env files[\s\S]*new for apps\/web: NEXT_PUBLIC_NEW_FLAG/);
   assert.doesNotMatch(pulled, /private-marker/);
   assert.equal(readFileSync(join(teammate, '.env.dev'), 'utf8'), 'NEXT_PUBLIC_NEW_FLAG=private-marker\n');
 
+  run(author, 'git', 'branch', 'outgoing');
+  run(author, 'git', 'push', '-q', 'origin', 'outgoing');
+  run(author, 'git', 'switch', '-q', 'outgoing');
+  const example = join(author, 'apps/web/.env.example');
+  writeFileSync(example, readFileSync(example, 'utf8') + '\nNEXT_PUBLIC_OUTGOING=\n');
+  commit();
+  run(author, 'git', 'switch', '-q', 'develop');
+  writeFileSync(example, readFileSync(example, 'utf8') + '\nNEXT_PUBLIC_UNCOMMITTED=\n');
+  const pushed = run(author, 'git', 'push', 'origin', 'outgoing');
+  assert.match(pushed, /NEXT_PUBLIC_OUTGOING/);
+  assert.doesNotMatch(pushed, /NEXT_PUBLIC_UNCOMMITTED/);
+  for (const flag of ['CI', 'VERCEL']) {
+    env[flag] = '1';
+    for (const hook of ['post-merge', 'post-rewrite', 'pre-push']) {
+      assert.equal(run(author, 'sh', '.githooks/' + hook, 'rebase'), '');
+    }
+    delete env[flag];
+  }
   writeFileSync(join(author, 'scripts/dev/infisical.mjs'), 'broken(');
   commit();
   run(author, 'git', 'push', '-q', 'origin', 'develop');

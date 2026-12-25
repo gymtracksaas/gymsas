@@ -43,7 +43,13 @@ function validDatabase(value) {
     && db.search === '?sslmode=require' && !db.hash;
 }
 
-export function runtimeEnv(app, rows, parent) {
+function loopback(value, protocols) {
+  if (!URL.canParse(value)) return false;
+  const url = new URL(value);
+  return protocols.includes(url.protocol) && ['localhost', '127.0.0.1', '[::1]'].includes(url.hostname);
+}
+
+export function runtimeEnv(app, rows, parent, local = false) {
   const allowed = allowedNames(app);
   const env = Object.fromEntries(system.filter((key) => parent[key] !== undefined).map((key) => [key, parent[key]]));
   if (!Array.isArray(rows)) throw new Error('Invalid DEV export');
@@ -56,11 +62,14 @@ export function runtimeEnv(app, rows, parent) {
     }
     env[row.key] = row.value;
   }
-  const valid = app === 'api'
-    ? validDatabase(env.DATABASE_URL) && env.SUPABASE_URL === dev.apiUrl && env.SUPABASE_PUBLISHABLE_KEY?.trim()
-      && env.PORT === '3001' && env.CORS_ALLOWED_ORIGINS?.split(',').some((origin) => origin.trim() === 'http://localhost:3000')
-    : env.NEXT_PUBLIC_SUPABASE_URL === dev.apiUrl && env.NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY?.trim()
-      && env.NEXT_PUBLIC_API_URL === 'http://localhost:3001';
+  const localHttp = (url) => local && loopback(url, ['http:', 'https:']);
+  const auth = app === 'api' ? env.SUPABASE_URL : env.NEXT_PUBLIC_SUPABASE_URL;
+  const valid = (auth === dev.apiUrl || localHttp(auth)) && (app === 'api'
+    ? (validDatabase(env.DATABASE_URL) || (local && loopback(env.DATABASE_URL, ['postgres:', 'postgresql:'])))
+      && env.SUPABASE_PUBLISHABLE_KEY?.trim()
+      && (local || (env.PORT === '3001' && env.CORS_ALLOWED_ORIGINS?.split(',').some((origin) => origin.trim() === 'http://localhost:3000')))
+    : env.NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY?.trim()
+      && (env.NEXT_PUBLIC_API_URL === 'http://localhost:3001' || localHttp(env.NEXT_PUBLIC_API_URL)));
   if (!valid) throw new Error(`Missing or unsafe DEV /${app} settings. Check README.md and docs/environments.json.`);
   if (app === 'api') {
     delete env.OBSERVE_APP_KEY;
@@ -105,14 +114,34 @@ function readRows(session, args, label, run = spawnSync) {
 
 const readFolder = (app, session, run) => readRows(session, ['export', `--path=/${app}`, '--format=json'], `DEV /${app}`, run);
 
-export function localEnv(app, parent, base = root) {
+function appFiles(app, base) {
   const directory = new URL(`apps/${app}/`, base);
   const files = localFiles[app].filter((name) => existsSync(new URL(name, directory)));
+  const values = Object.assign({}, ...files.map((name) => readEnv(new URL(name, directory))).reverse());
+  return { files, values };
+}
+
+function maskFrameworkEnvOverrides(env, values) {
+  for (const key of Object.keys(values)) if (!Object.hasOwn(env, key)) env[key] = '';
+  return env;
+}
+
+export function localEnv(app, parent, base = root) {
+  const { files, values } = appFiles(app, base);
   if (files.length) {
-    const values = Object.assign({}, ...files.map((name) => readEnv(new URL(name, directory))).reverse(), withoutInfisical(parent));
-    const targets = ['DATABASE_URL', 'SUPABASE_URL', 'NEXT_PUBLIC_SUPABASE_URL'].map((name) => values[name] ?? '');
-    if (targets.some((value) => value.includes(prod.projectRef))) throw new Error(`apps/${app}/${files[0]} points to PROD. Local apps never start against PROD.`);
-    return { env: app === 'api' ? localObserve(values) : withoutInfisical(parent), source: `apps/${app}/${files[0]}` };
+    const merged = { ...values, ...parent };
+    const source = `apps/${app}/${files[0]}`;
+    const targets = ['DATABASE_URL', 'SUPABASE_URL', 'NEXT_PUBLIC_SUPABASE_URL'].map((name) => merged[name] ?? '');
+    if (targets.some((value) => value.includes(prod.projectRef))) throw new Error(`${source} points to PROD. Local apps never start against PROD.`);
+    if (app === 'web' && merged.GYMTRACK_API_URL) {
+      if (!loopback(merged.GYMTRACK_API_URL, ['http:', 'https:'])) throw new Error(`Missing or unsafe GYMTRACK_API_URL in ${source} or the shell.`);
+      merged.NEXT_PUBLIC_API_URL ??= merged.GYMTRACK_API_URL;
+    }
+    const names = allowedNames(app);
+    const rows = Object.entries(merged).filter(([key]) => names.has(key)).map(([key, value]) => ({ key, value }));
+    const env = runtimeEnv(app, rows, parent, true);
+    if (app === 'web' && merged.GYMTRACK_API_URL) env.GYMTRACK_API_URL = merged.GYMTRACK_API_URL;
+    return { env: maskFrameworkEnvOverrides(env, values), source };
   }
   const shared = sharedFile(base);
   if (!shared) return null;
@@ -131,10 +160,10 @@ export function load(app, parent, { session, reason } = connect(parent), { base 
       const rows = readFolder(app, session, run);
       const env = runtimeEnv(app, rows, session);
       console.log(`Validated DEV /${app} (${rows.length} variables)`);
-      const leftover = localFiles[app].find((name) => existsSync(new URL(`apps/${app}/${name}`, base)));
-      if (!leftover) return { env, source: 'Infisical' };
-      console.warn(`apps/${app}/${leftover} also exists. Infisical values win, but its extra names still load. Move it away when you no longer need it.`);
-      return { env: app === 'api' ? { OBSERVE_ENABLED: 'false', ...env } : env, source: 'Infisical' };
+      const { files, values } = appFiles(app, base);
+      if (files.length) console.warn(`apps/${app}/${files[0]} also exists. Infisical values win.`);
+      if (app === 'api' && files.length) env.OBSERVE_ENABLED ??= 'false';
+      return { env: maskFrameworkEnvOverrides(env, values), source: 'Infisical' };
     } catch (error) {
       reason = error.message;
     }
@@ -179,7 +208,7 @@ export function pickKeys(names, parent, { session, reason } = connect(parent), {
 export function describeMachine(parent, base = root) {
   const cli = (parent.PATH ?? '').split(delimiter).some((directory) => directory
     && ['infisical', 'infisical.exe'].some((name) => existsSync(join(directory, name))));
-  if (parent.INFISICAL_PROJECT_ID && cli) return 'using Infisical. The apps read the latest DEV values each time they start.';
+  if (parent.INFISICAL_PROJECT_ID && cli) return 'Infisical CLI and project ID found. Run pnpm env:check to verify access.';
   const local = sharedFile(base)
     || Object.entries(localFiles).some(([app, names]) => names.some((name) => existsSync(new URL(`apps/${app}/${name}`, base))));
   return local
@@ -187,22 +216,37 @@ export function describeMachine(parent, base = root) {
     : 'not set up on this machine yet. See README.md#develop-locally.';
 }
 
-function addedNames(app, before) {
-  const file = `apps/${app}/.env.example`;
-  const old = spawnSync('git', ['show', `${before}:${file}`], { cwd: root, encoding: 'utf8', timeout: 2000 });
-  if (old.status !== 0) return [];
-  const known = allowedNames(app, old.stdout);
-  return [...allowedNames(app)].filter((name) => !known.has(name));
-}
-
-function sync(event) {
+function sync(event, remote) {
+  if (process.env.CI || process.env.VERCEL) return;
   console.log(`Env: ${describeMachine(process.env)}`);
-  const before = event === 'pull' ? 'ORIG_HEAD'
-    : spawnSync('git', ['merge-base', 'HEAD', 'origin/develop'], { cwd: root, encoding: 'utf8', timeout: 2000 }).stdout?.trim();
-  if (!before) return;
-  for (const app of ['api', 'web']) {
-    const names = addedNames(app, before);
-    if (names.length) console.log(`Env: new for apps/${app}: ${names.join(', ')}. The values belong in Infisical DEV /${app}, or in your local env.`);
+  const deadline = Date.now() + 750;
+  const git = (...args) => {
+    const timeout = deadline - Date.now();
+    if (timeout <= 0) return null;
+    const result = spawnSync('git', args, {
+      cwd: root, encoding: 'utf8', timeout, env: { ...process.env, GIT_NO_LAZY_FETCH: '1', GIT_TERMINAL_PROMPT: '0' },
+    });
+    return result.status === 0 ? result.stdout : null;
+  };
+  const compare = (before, after) => {
+    if (!before || before === after) return;
+    for (const app of ['api', 'web']) {
+      const file = `apps/${app}/.env.example`;
+      const old = git('show', `${before}:${file}`);
+      const current = git('show', `${after}:${file}`);
+      if (old === null || current === null) continue;
+      const known = allowedNames(app, old);
+      const names = [...allowedNames(app, current)].filter((name) => !known.has(name));
+      if (names.length) console.log(`Env: new for apps/${app}: ${names.join(', ')}. The values belong in Infisical DEV /${app}, or in your local env.`);
+    }
+  };
+  if (event === 'pull') return compare('ORIG_HEAD', 'HEAD');
+  if (event !== 'push' || process.stdin.isTTY) return;
+  for (const line of readFileSync(0, 'utf8').split('\n')) {
+    const [, after, ref, old] = line.split(' ');
+    if (!ref?.startsWith('refs/heads/') || /^0+$/.test(after)) continue;
+    const before = /^0+$/.test(old) ? git('merge-base', after, `refs/remotes/${remote}/develop`)?.trim() : old;
+    compare(before, after);
   }
 }
 
@@ -219,7 +263,7 @@ function start(command, args, options) {
 function main(app) {
   if (app === 'sync') {
     try {
-      sync(process.argv[3]);
+      sync(process.argv[3], process.argv[4]);
     } catch {
       console.log('Env: check skipped.');
     }
@@ -236,8 +280,8 @@ function main(app) {
     const access = connect(process.env);
     const api = load('api', process.env, access);
     const web = load('web', process.env, access);
-    if (api.source === 'Infisical' && web.source === 'Infisical' && api.env.SUPABASE_PUBLISHABLE_KEY !== web.env.NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY) {
-      throw new Error('DEV publishable keys disagree');
+    if (api.env.SUPABASE_URL !== web.env.NEXT_PUBLIC_SUPABASE_URL || api.env.SUPABASE_PUBLISHABLE_KEY !== web.env.NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY) {
+      throw new Error('DEV Auth URLs or publishable keys disagree');
     }
     return;
   }

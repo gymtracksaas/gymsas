@@ -15,7 +15,7 @@ Use the first available path in this order:
 2. **Local Sentry MCP / CLI (`sentry-mcp`):**
    If `sentry-mcp` is installed and authenticated on the host (`sentry-mcp auth status`), it shares credentials from `~/.config/sentry/cli.db` for organization `gymtrack-y2`.
 3. **`SENTRY_API_TOKEN` API fallback (machines without MCP or CLI):**
-   When MCP and CLI are unavailable, query the EU Sentry REST API (`https://de.sentry.io/api/0`) with `SENTRY_API_TOKEN`. [`pnpm env:run`](../../README.md#use-a-key-the-apps-do-not-load) takes it from Infisical or `.env.dev`; with only `.env.prod`, use `node --env-file=.env.prod` instead, so credentials stay in memory and are never sourced or printed.
+   When MCP and CLI are unavailable, query the EU Sentry REST API (`https://de.sentry.io/api/0`) with `SENTRY_API_TOKEN`. [`pnpm env:run`](../../README.md#use-a-key-the-apps-do-not-load) takes it from the shell, Infisical DEV or root `.env.dev`. Only for authorized PROD checks, use `node --env-file=.env.prod` in a clean shell, so credentials stay in memory and are never sourced or printed.
    - **Important:** Do **not** use `SENTRY_AUTH_TOKEN` for queries. `SENTRY_AUTH_TOKEN` is a build-only Organization Auth Token (`sntrys_...`, scope `org:ci`) for source-map uploads and returns `403` on issues, events, and traces.
    - Use **`SENTRY_API_TOKEN`** (a User Auth Token `sntryu_...` with `org:read`, `project:read`, `team:read`, `event:read`, plus write scopes only if explicitly authorized for triage).
 4. **Graceful fallback when no Sentry access exists:**

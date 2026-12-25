@@ -14,6 +14,8 @@ Gymtrack helps Moroccan gym operators manage organizations, sites, members, plan
 
 ## Start here
 
+**Check the checkout first.** Verify the remote host and repository without printing embedded credentials. Use GitHub `gymtracksaas/gymsas` for application work. If `origin` still points to GitLab, use the verified GitHub remote for fetch, comparison and push. Pass the fetched target SHA to `pnpm verify:smart --plan --base <sha>` and the final check. Preserve local work and remote settings.
+
 1. **Deliver one sprint slice at a time:** Follow the [workflow skill](.agents/skills/workflow/SKILL.md) and [task workflow](docs/agents/workflow.md). Inspect git status, current branch, and head. Read the approved sprint issue, acceptance criteria, dependencies, and blockers. State the user-visible outcome, task lane (`Simple`, `Standard`, or `Delusional Perf`), 3-number call/DB budget, and smallest complete vertical slice. Keep CI, runner, delivery, and unrelated cleanup out of feature scope unless they directly block that outcome or have their own approved issue. Preserve unrelated edits; resume the authorized branch or start new work from updated `develop`.
 2. **Trace and check official docs before editing:** Read [CODE-STANDARDS.md](CODE-STANDARDS.md) and the relevant app `AGENTS.md`. Trace the existing caller, contract, implementation, and tests. Never guess framework or platform behavior—check installed versions and local bundled docs (`apps/web/node_modules/next/dist/docs/`), connected vendor MCP `search_docs`, or domain-filtered official vendor docs first (falling back gracefully with a 1-line setup heads-up if a local tool is missing). Extend the nearest established helper instead of creating a parallel path; report any conflict with a security boundary or explicit rule rather than copying it.
 3. **Verify honestly, communicate concisely, and hand off cleanly:** Run the 2-pass self-review and tiered local proof (never blind full local suites; attach 1–2 real screenshots for UI changes). Lead updates and handoffs with a 3–5 line mobile-first block (**Status / Proof / Next**), put details in compact tables below, and keep quick Q&As to 5 lines or fewer. **Keep `docs/` accurate and minimal on every task:** check the [path-to-doc trigger map](docs/agents/workflow.md#docs-impact-trigger-map), update affected owning docs in the same MR, prune stale sections instead of adding one-off ticket/plan files, and verify links/anchors. Use [REVIEW.md](REVIEW.md) for review, [CI/CD](docs/ci-cd.md) for the merge gate, [delivery](docs/delivery.md) for DEV coordination, and the [automated release](docs/production/rollout.md#automated-release) for PROD. Record a 5-line mini-retro in the MR and [retro-log.md](docs/agents/retro-log.md) on non-trivial tasks. Complete authorized work without repeated confirmation; stop only for a missing product decision or authority. Merge readiness alone authorizes no merge or release outside [standing authorization](#standing-authorization).
@@ -22,9 +24,9 @@ Use the local Factory skill when installed, and use the shared repo skills below
 
 ## Env variables
 
-1. **Use Infisical when this machine has it.** `pnpm env:check` shows which source the apps use. `pnpm dev:api` and `pnpm dev:web` choose by themselves. In a linked worktree they also find the main checkout's `.env.dev`.
-2. **Otherwise stay on the local env files already here.** A missing Infisical setup is normal, not a blocker. Do not stop, ask for credentials or tell the user to migrate.
-3. **For any other DEV key, run `pnpm env:run NAME <command>`.** It works on both kinds of machine. If the key is missing, skip only that step and continue.
+1. **For shared DEV, run `pnpm env:check` from the repo root.** Then use `pnpm dev:api` and `pnpm dev:web`. Each tries Infisical first, then its own local files, then the checkout's `.env.dev` or the primary worktree's copy. Hook and doctor messages only detect setup. Restart the apps to refresh values.
+2. **If Infisical is unavailable, keep the local files already here.** A missing Infisical setup is normal, not a blocker. Do not stop, ask for credentials or tell the user to migrate.
+3. **For any other DEV key, run `pnpm env:run NAME <command>`.** The command checks the shell, Infisical DEV and root `.env.dev` in order. If a key is missing, continue independent checks and report missing required proof. Never substitute PROD. For isolated testing use `pnpm qa:journeys`.
 4. **Never print, commit, upload, overwrite or delete an env file or value.** The check on `git pull` and `git push` only reports; it never blocks or changes anything.
 
 `.env.prod` is separate and never comes from Infisical. Setup and messages: [README](README.md#develop-locally). Permissions: [standing authorization](#standing-authorization).
@@ -88,7 +90,7 @@ Run from the repository root with the Node and pnpm versions declared in `packag
 | API lint / typecheck | `pnpm lint:api` / `pnpm typecheck:api` |
 | E2E lint / typecheck | `pnpm lint:e2e` / `pnpm typecheck:e2e` |
 | OpenAPI contract validation | `pnpm check:contract` |
-| SQL migration author / register / DEV plan / DEV apply | `pnpm db:new <name>` / `pnpm db:register` / `pnpm db:plan:dev` / `pnpm db:apply:dev` |
+| SQL migration author / register / DEV plan / DEV apply | `pnpm db:new <name>` / `pnpm db:register` / `pnpm env:run MIGRATION_DATABASE_URL pnpm db:plan:dev` / `pnpm env:run MIGRATION_DATABASE_URL pnpm db:apply:dev` |
 | Disposable PostgreSQL 17 acceptance | `pnpm test:database` |
 | Disposable PostgreSQL 17 performance baseline | `pnpm perf:database` ([options](docs/agents/testing.md#database-performance-baseline)) |
 | Disposable local k6 API load testing | `pnpm perf:load` ([options](docs/agents/testing.md#api-load-testing)) |

@@ -4,9 +4,9 @@ The application repository is [GitHub `gymtracksaas/gymsas`](https://github.com/
 
 ## Develop locally
 
-DEV settings live in one Infisical project, **GymTrack**. The apps read them each time they start, so there is no `.env` file to copy, share or commit.
+DEV settings live in one Infisical project, **GymTrack**. The launchers read them each time they start, so there is no `.env` file to copy, share or commit.
 
-**No Infisical on this machine?** Keep the env files you already have. `pnpm dev:api` and `pnpm dev:web` use them and say so. They look in the app folder first (`apps/api/.env`, `apps/web/.env.local`), then in the root `.env.dev`. A linked worktree uses the `.env.dev` of its main checkout. Infisical wins when both exist. Local apps refuse to start with PROD settings.
+**No Infisical on this machine?** Keep the env files you already have. `pnpm dev:api` and `pnpm dev:web` use them and say so. They look in the app folder first (`apps/api/.env`, `apps/web/.env.local`), then in the root `.env.dev`. A linked worktree uses the `.env.dev` of its main checkout. Infisical wins when both exist. Use DEV or loopback targets only. The launcher checks the database, Auth and web API destinations before startup.
 
 Pick your path:
 
@@ -33,13 +33,15 @@ export INFISICAL_PROJECT_ID='<GymTrack project ID>'
 pnpm env:check
 ```
 
-`INFISICAL_PROJECT_ID` is not a secret. Add it to your shell profile so you set it once. After `env:check` passes with Infisical, you can move old env files out of `apps/api` and `apps/web`. Until then their extra names still load.
+`INFISICAL_PROJECT_ID` is not a secret. Add it to your shell profile so you set it once. After `env:check` passes with Infisical, you can move old env files out of `apps/api` and `apps/web`. Never link a shared credential file into an app directory. Existing local files stay untouched.
 
 **Every day:** run `pnpm dev:api` and `pnpm dev:web` in two terminals. Open [the app](http://localhost:3000/login) and check [API health](http://localhost:3001/health) and [the database](http://localhost:3001/health/database).
 
 ### Run from an agent's own machine
 
-The owner creates one machine identity per agent in **GymTrack → Access control → Machine identities**, with the **Viewer** role and Universal Auth. Set both access token TTLs to `3600`, and give the client secret an expiry and unlimited uses. Store these in the agent's private environment settings, never in Git, a prompt or an issue:
+On a machine that already has local files, run `pnpm env:check` first. Skip the CLI and identity setup when local DEV works. Use `pnpm agent:setup` on a fresh checkout.
+
+For Infisical, the owner creates one machine identity per agent in **GymTrack → Access control → Machine identities**, with the **Viewer** role and Universal Auth. Set both access token TTLs to `3600`, and give the client secret an expiry and unlimited uses. Store these in the agent's private environment settings, never in Git, a prompt or an issue:
 
 | Variable | Value |
 |---|---|
@@ -61,18 +63,22 @@ pnpm agent:setup
 
 ### Use a key the apps do not load
 
-The apps load only their own settings. For an authorized task that needs another DEV key, ask for it by name:
+The launchers select runtime settings from each app’s `.env.example`. Keep operational credentials outside app folders. For an authorized task that needs another DEV key, ask for it by name:
 
 ```sh
 pnpm env:run MIGRATION_DATABASE_URL pnpm db:plan:dev
 pnpm env:run GRAFANA_TOKEN,SENTRY_API_TOKEN node my-script.mjs
 ```
 
-`env:run` uses a value already in your shell, then Infisical, then the root `.env.dev`. Only the command you run receives the keys you name, and their values are never printed. If a key is missing everywhere, it names the key; skip that step and continue. It reads DEV only, never PROD.
+`env:run` looks up each name in the current shell, then across Infisical DEV folders, then in the checkout’s root `.env.dev` (or the primary worktree’s copy). It does not read app files or `.env.prod`. Use a clean DEV shell and a trusted command, which inherits your other shell variables except Infisical credentials. If a required name is missing, report that gap and continue independent checks.
+
+Use `/api` and `/web` for app settings, `/migration` for `MIGRATION_DATABASE_URL`, and `/observability` for monitoring tools such as Sonar. Confirm the destination with the owner for CI and operations keys. Never upload a local file. After an authorized change, verify the key with its consumer without displaying the value. Restart affected apps. If access is revoked, rotate exposed credentials and verify that the old identity cannot fetch new values.
 
 ### Pull and push
 
-`pnpm install` turns on a small check after `git pull` and before `git push`. It says whether this machine uses Infisical or local env files, and names any new variable. It works offline, never signs in, never changes or uploads an env file, and never stops the pull or push. It stays off in CI and when you already have your own Git hooks. Like `pnpm install`, it runs code from the branch you have checked out, so review an outside contributor's branch first. Turn it off with `git config core.hooksPath /dev/null`.
+`pnpm install` enables advisory hooks unless you already have hooks configured. They skip CI and Vercel. A merge or rebase reports changes since `ORIG_HEAD`. An up-to-date pull may run no hook. A push compares each outgoing branch with its previous remote commit, or the merge base with that remote’s local `develop` ref for a new branch. Missing history skips the comparison. Only new variable names are shown.
+
+The offline hint checks for the CLI and project ID or local files. It cannot verify login or access. Use `pnpm env:check` for the actual source. Git never syncs secret values. Hook errors do not block Git. Hooks execute code from the checked-out branch, so review outside contributions first.
 
 ### Add or change a variable
 
@@ -88,14 +94,15 @@ pnpm env:run GRAFANA_TOKEN,SENTRY_API_TOKEN node my-script.mjs
 | `Infisical is not set up on this machine` | Export `INFISICAL_PROJECT_ID` to use Infisical. |
 | `Infisical machine sign-in failed` | The client secret is wrong or expired, or the CLI is missing. Create a new secret and update the agent's settings. |
 | `Cannot read DEV` | Install the CLI, run `infisical login` again, and check your access to GymTrack. |
-| `Missing or unsafe DEV … settings` | Fix the value in Infisical or `.env.dev`. See the rules below. |
+| `Missing or unsafe DEV … settings` | Check the named source and the targets below. Never use PROD as a fallback. |
+| `DEV Auth URLs or publishable keys disagree` | Check both reported sources. Align the DEV project and publishable key before testing sign-in. |
 | `… points to PROD` | Replace the PROD values in that file with DEV values. |
 | `No local env file was found` | This machine has neither source. Set up Infisical, or use `pnpm qa:journeys`. |
-| `… also exists. Infisical values win` | Nothing is broken. Move that file away when you no longer need it. |
+| `… also exists. Infisical values win` | The launcher keeps local values out of the selected Infisical configuration. |
 | `Skipped DEV … names` | Nothing is broken. Update your branch if you need that variable. |
 | `Observe disabled for local DEV` | Nothing is broken. Local Observe needs its own `OBSERVE_LOCAL_APP_KEY` and `OBSERVE_LOCAL_APP_SECRET`. |
 
-`/api` must hold the DEV `gymtrack_runtime` pooler on port 6543 with `?sslmode=require`, `PORT=3001` and `http://localhost:3000` in `CORS_ALLOWED_ORIGINS`. `/web` must hold `NEXT_PUBLIC_API_URL=http://localhost:3001`. Both use the same DEV Auth project and publishable key. See [local setup and migration workflow](docs/database-migrations.md#local-application-development).
+`/api` must hold the DEV `gymtrack_runtime` pooler on port 6543 with `?sslmode=require`, `PORT=3001` and `http://localhost:3000` in `CORS_ALLOWED_ORIGINS`. `/web` must hold `NEXT_PUBLIC_API_URL=http://localhost:3001`. Both use the same DEV Auth project and publishable key. App-local files may also use loopback services. A server-only `GYMTRACK_API_URL` override must point to loopback. Keep the API and web settings complete in their respective files, since an app file takes precedence over the shared fallback. See [local setup and migration workflow](docs/database-migrations.md#local-application-development).
 
 DEV is shared by local development, previews and acceptance; PROD has separate targets. Find target mappings in the [app environment registry](docs/environments.json) and the [config environment guide](https://github.com/trackgym101/-gymsas-config/blob/main/docs/ENVIRONMENTS.md).
 
@@ -105,6 +112,6 @@ Use [focused local checks](docs/agents/testing.md#changed-test-runner-and-focuse
 
 `pnpm check` covers web lint/types/tests/build, API lint/types/unit/HTTP tests/build and delivery tests. `pnpm test:database` runs separate disposable PostgreSQL 17/RLS acceptance in CI (or optionally on a workstation with its binaries); it is not required for app startup. `pnpm db:new <name>` and `pnpm db:register` manage append-only SQL; the [migration workflow](docs/database-migrations.md) explains authorized local DEV application. Application changes branch from and target `develop`; config changes target that repo's `main`. Use the [agent delivery runbook](docs/delivery.md) for the supervised SQL, merge, config and owner-delivery sequence. [Delivery status](docs/delivery.md) owns active and disabled publishing routes.
 
-GitHub Actions validates pull requests and pushes to develop and main. Require the validation-gate check and one review. See [CI and shipping](docs/ci-cd.md).
+GitHub Actions validates pull requests and pushes to develop and main. Check `validation-gate` on `develop`, `release-gate` on `main`, and the applicable review requirements. Browser journeys run separately on the daily `develop` schedule and during release validation. See [CI and shipping](docs/ci-cd.md).
 
 Start with [domain context](CONTEXT.md) and [engineering guidance](AGENTS.md), then [API](apps/api/AGENTS.md) or [web](apps/web/AGENTS.md).

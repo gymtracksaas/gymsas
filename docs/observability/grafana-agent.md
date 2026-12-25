@@ -15,7 +15,7 @@ Gymtrack uses a hosted Grafana Cloud stack ([https://mintkitchen2093.grafana.net
 2. **GCX CLI (`gcx --context gymtrack`):**
    If `grafana` MCP is not connected in the session, verify and use `gcx` as documented below.
 3. **`GRAFANA_TOKEN` HTTP fallback (machines without MCP or GCX):**
-   When neither MCP nor GCX is available, run bounded read-only API calls against `https://mintkitchen2093.grafana.net`. [`pnpm env:run`](../../README.md#use-a-key-the-apps-do-not-load) takes the token from Infisical or `.env.dev`; with only `.env.prod`, use `node --env-file=.env.prod` instead (never source the file or print the token):
+   When neither MCP nor GCX is available, run bounded read-only API calls against `https://mintkitchen2093.grafana.net`. [`pnpm env:run`](../../README.md#use-a-key-the-apps-do-not-load) takes the token from the shell, Infisical DEV or root `.env.dev`. Only for authorized PROD checks, use `node --env-file=.env.prod` in a clean shell (never source the file or print the token):
 
    ```bash
    pnpm env:run GRAFANA_TOKEN node --input-type=module -e '

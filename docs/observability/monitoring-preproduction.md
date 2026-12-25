@@ -226,8 +226,7 @@ credentials. The SDK is opt-in:
 | Disposable E2E | Disabled; the runner removes ambient credentials |
 
 Hosted values use the encrypted configuration workflow; local values go in
-[Infisical DEV `/api`](../../README.md#develop-locally). With Infisical or the root
-`.env.dev`, `pnpm dev:api` turns Observe off when the local pair is missing. Elsewhere, an explicit enablement with missing
+[Infisical DEV `/api`](../../README.md#develop-locally). With any local DEV source, `pnpm dev:api` turns Observe off when the local pair is missing. Elsewhere, an explicit enablement with missing
 credentials fails startup in an eligible environment.
 Trace sampling stays at 10%. Production enablement requires a separately
 approved change.

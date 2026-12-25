@@ -66,7 +66,8 @@ Rolling ledger of recent non-trivial Gymtrack tasks used by the [workflow skill]
 - **Lane & model(s):** Standard — Claude Opus, solo.
 - **Friction / mistake observed:** After the first Infisical change, `pnpm dev:api` and `pnpm dev:web` refused machines that still used local env files, and several guides still named `.env.dev` as the only source.
 - **Root cause:** The launcher treated Infisical as mandatory, and the first docs pass updated setup pages without searching every env mention.
-- **Guardrail status:** Tests cover machines with Infisical, local files or neither, linked worktrees, hosted Observe settings and PROD targets, and run real `git pull` and `git push` with a broken check script.
+- **Review (2026-12-25, Codex):** Old checkout remotes, shared env links and a retired migration workflow could mislead agents. Verify the GitHub base and use named DEV keys.
+- **Guardrail status:** Cover local and mixed sources, target and credential isolation, linked worktrees, Observe and real Git operations including non-current refs and CI skips.
 
 ### 2026-12-23 — Issue #637 (the team first on Staff)
 - **Lane & model(s):** Standard — Claude Opus, solo.

@@ -32,6 +32,7 @@ targeted tests; full app/repo suites (`check:web`, `check:api`, `check`) stay
 in CI unless diagnosing a broader failure or explicitly requested.
 
 ```sh
+# Add --base <verified-target-sha> to each command if origin/develop is stale.
 pnpm verify:smart --plan
 pnpm verify:smart --quick
 pnpm verify:smart --final
@@ -173,10 +174,10 @@ in the browser journey.
 SonarQube Cloud is an optional local diagnostic (not a CI gate):
 
 ```sh
-pnpm sonar:pr <iid>
+pnpm env:run SONARQUBE_CLI_TOKEN pnpm sonar:pr <iid>
 ```
 
-Reads `SONARQUBE_CLI_TOKEN` / `SONARQUBE_CLI_ORG` (or `SONARQUBE_TOKEN` /
+Use the [DEV key lookup](../../README.md#use-a-key-the-apps-do-not-load) above when the token is in Infisical or `.env.dev`. For an existing Sonar-only setup, `pnpm sonar:pr <iid>` reads `SONARQUBE_CLI_TOKEN` / `SONARQUBE_CLI_ORG` (or `SONARQUBE_TOKEN` /
 `SONARQUBE_ORG`, env or ignored `.config/sonar/sonarqube.env`), optionally uses
 `GITHUB_TOKEN` / `GH_TOKEN` for GitHub API rate limits, and fetches PR-filtered
 issues for `gymtracksaas/gymsas`. Reports `UNVERIFIED` if the PR scope or exact
