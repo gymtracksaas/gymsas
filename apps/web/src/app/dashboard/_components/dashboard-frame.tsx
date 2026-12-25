@@ -59,6 +59,7 @@ export function DashboardFrame({
   organizationName,
   roleLabel,
   signedInEmail,
+  ownPhotoVersion,
   showSwitchOrganization,
   organizationCount,
 }: {
@@ -72,6 +73,7 @@ export function DashboardFrame({
   organizationName: string;
   roleLabel: string;
   signedInEmail: string | null;
+  ownPhotoVersion?: string;
   showSwitchOrganization: boolean;
   organizationCount?: number;
 }) {
@@ -115,6 +117,7 @@ export function DashboardFrame({
           showMobileMenu={headerState !== "cleared"}
           showSwitchOrganization={showSwitchOrganization}
           signedInEmail={signedInEmail}
+          ownPhotoVersion={ownPhotoVersion}
           state={headerState}
         />
         {home && feed.important && <AnnouncementBanner key={feed.important.id} item={feed.important} ownerSeesReadings={feed.ownerSeesReadings} markRead={feed.markRead} />}

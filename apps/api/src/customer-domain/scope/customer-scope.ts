@@ -24,7 +24,7 @@ import {
 } from '../../database/schema/index.js';
 import { runObservedDatabaseTransaction } from '../../telemetry/telemetry.database.js';
 import type { ContextSite } from '../../me/me-context.types.js';
-import { visibleMembershipCount } from '../../me/me.service.js';
+import { ownPhotoVersion, visibleMembershipCount } from '../../me/me.service.js';
 import {
   activeWorkspaceCapture,
   noteSelectedWorkspace,
@@ -121,6 +121,7 @@ type SelectedScopeWorkspaceRow = {
   hasCashPin: boolean;
   announcementSummary: unknown;
   platformAdmin: boolean;
+  photoVersion?: string | null;
   organizationCount: number;
   sectionTimeoutSet?: boolean;
 };
@@ -169,6 +170,7 @@ export async function resolveScopeWithWorkspace(
       ) AS "hasCashPin",
       ${membershipAnnouncementSummary()} AS "announcementSummary",
       ${platformAdminEligibility(user.id)} AS "platformAdmin",
+      ${ownPhotoVersion(user.id)} AS "photoVersion",
       ${visibleMembershipCount(user.id, rollout)} AS "organizationCount"
       ${sectionTimeoutMs === undefined
         ? sql``
@@ -204,6 +206,7 @@ export async function resolveScopeWithWorkspace(
     ) ? assignedSites : [];
   const workspace = selectedWorkspaceFromRow({
     platformAdmin: row.platformAdmin === true,
+    photoVersion: row.photoVersion ?? null,
     organizationCount: Number(row.organizationCount) || 0,
     memberships: [{
       id: row.organizationId,

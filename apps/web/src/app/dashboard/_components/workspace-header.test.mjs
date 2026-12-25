@@ -41,6 +41,11 @@ const stubs = new Map([
     `export const useRouter = () => ({ push: () => {} });`,
   ],
   [
+    "next/image",
+    `import { createElement } from ${JSON.stringify(REACT_URL)};
+     export default ({ fill, unoptimized, ...props }) => createElement("img", props);`,
+  ],
+  [
     "@/components/unsaved-changes",
     `import { createElement } from ${JSON.stringify(REACT_URL)};
      export const useSurroundingUnsavedChanges = () => null;
@@ -176,6 +181,7 @@ const {
 const { WorkspaceHeader } = await import("./workspace-header.tsx");
 const { SidebarPanel } = await import("./sidebar-panel.tsx");
 const { NotificationBell } = await import("./notification-bell.tsx");
+const { AccountMenu } = await import("./account-menu.tsx");
 const { dashboardNavigation } = await import("./dashboard-navigation-model.ts");
 const { WORKSPACE_PAGE_KEYS } = await import("../_lib/page-access.ts");
 
@@ -480,4 +486,13 @@ test("AC-06: Dashboard page uses shared WorkspaceShell and has no duplicated bre
   const pageSrc = readFileSync(new URL("../page.tsx", import.meta.url), "utf8");
   assert.match(pageSrc, /<WorkspaceShell\b/);
   assert.doesNotMatch(pageSrc, /aria-label="Fil d’Ariane"/);
+});
+
+test("the account menu requests a photo only when the workspace reports a version", () => {
+  const menu = (props) => renderToStaticMarkup(createElement(AccountMenu, {
+    state: "verified", signedInEmail: "owner@atlas.ma", roleLabel: "", organizationName: "Atlas", showSwitchOrganization: false, ...props,
+  }));
+  assert.match(menu({ ownPhotoVersion: ORG_ID }), new RegExp(`src="/api/profile-photos/me\\?v=${ORG_ID}"`));
+  assert.doesNotMatch(menu({}), /profile-photos/);
+  assert.match(menu({}), />OW</);
 });

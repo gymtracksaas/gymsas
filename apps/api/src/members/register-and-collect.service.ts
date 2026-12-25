@@ -186,6 +186,7 @@ export class RegisterAndCollectService {
           const member = {
             ...inserted,
             memberNumber: BigInt(inserted.memberNumber),
+            photoVersion: null,
             createdAt: inserted.createdAt instanceof Date ? inserted.createdAt : new Date(inserted.createdAt),
             updatedAt: inserted.updatedAt instanceof Date ? inserted.updatedAt : new Date(inserted.updatedAt),
           };

@@ -23,6 +23,7 @@ export interface WorkspaceHeaderProps {
   organizationName: string;
   roleLabel: string;
   signedInEmail: string | null;
+  ownPhotoVersion?: string;
   showSwitchOrganization: boolean;
   organizationCount?: number;
   showMobileMenu: boolean;
@@ -105,6 +106,7 @@ export function WorkspaceHeader({
   organizationName,
   roleLabel,
   signedInEmail,
+  ownPhotoVersion,
   showSwitchOrganization,
   organizationCount,
   showMobileMenu,
@@ -145,6 +147,7 @@ export function WorkspaceHeader({
             roleLabel={roleLabel}
             showSwitchOrganization={showSwitchOrganization}
             signedInEmail={signedInEmail}
+            ownPhotoVersion={ownPhotoVersion}
             state={state}
           />
           {showMobileMenu ? (

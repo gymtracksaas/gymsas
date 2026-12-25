@@ -43,6 +43,11 @@ const stubs = new Map([
     `export const useRouter = () => ({ push: () => {} });`,
   ],
   [
+    "next/image",
+    `import { createElement } from ${JSON.stringify(REACT_URL)};
+     export default ({ fill, unoptimized, ...props }) => createElement("img", props);`,
+  ],
+  [
     "@/components/unsaved-changes",
     `export const useSurroundingUnsavedChanges = () => null;`,
   ],

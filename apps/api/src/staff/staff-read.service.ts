@@ -4,6 +4,7 @@ import { CredentialGateReadException, CredentialGateService } from '../auth/cred
 import type { AuthenticatedUser } from '../auth/auth-user.js';
 import { DatabaseService, type IdentityReadBudget } from '../database/database.service.js';
 import { reserveReadStatement } from '../database/read-budget.js';
+import { accountPhotos } from '../database/schema/account-photos.schema.js';
 import { staffMemberships } from '../database/schema/staff-memberships.schema.js';
 import { staffRoles } from '../database/schema/staff-roles.schema.js';
 import { CustomerDomainError } from '../customer-domain/errors/customer-domain.error.js';
@@ -103,9 +104,10 @@ export class StaffReadService {
             await bindStaffAdminScope(tx, scope);
             await reserveReadStatement(tx, budget);
             const [row] = await tx
-              .select({ membership: staffMemberships, customRoleName: staffRoles.name })
+              .select({ membership: staffMemberships, customRoleName: staffRoles.name, photoVersion: accountPhotos.photoVersion })
               .from(staffMemberships)
               .leftJoin(staffRoles, eq(staffMemberships.customRoleId, staffRoles.id))
+              .leftJoin(accountPhotos, eq(accountPhotos.authUserId, staffMemberships.authUserId))
               .where(
                 and(
                   eq(staffMemberships.organizationId, scope.organizationId),
@@ -118,7 +120,7 @@ export class StaffReadService {
               scope.organizationId,
               [row.membership.id],
             );
-            return toStaffMember(row.membership, siteIds.get(row.membership.id) ?? [], row.customRoleName);
+            return toStaffMember(row.membership, siteIds.get(row.membership.id) ?? [], row.customRoleName, row.photoVersion);
           },
         );
       }, budget);

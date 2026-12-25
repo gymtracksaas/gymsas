@@ -11,6 +11,7 @@ export function toStaffMember(
   row: StaffMembershipRow,
   siteIds: readonly string[],
   customRoleName: string | null = null,
+  photoVersion?: string | null,
 ): StaffMember {
   return {
     id: row.id,
@@ -26,6 +27,7 @@ export function toStaffMember(
     siteIds: [...siteIds],
     assignmentRevision: row.assignmentRevision,
     createdAt: row.createdAt.toISOString(),
+    ...(photoVersion === undefined ? {} : { photoVersion }),
   };
 }
 

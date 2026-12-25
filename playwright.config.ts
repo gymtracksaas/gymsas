@@ -83,7 +83,7 @@ export default defineConfig({
     {
       name: "chromium-member-permissions",
       testMatch:
-        /(?:member-(?:permissions|rollout|lifecycle|list)|member-picker|plan-(?:permissions|lifecycle)|owner-journey|cash-checkout|membership-(?:journey|permissions|validity|recovery|deadlines)|session-scope|validation-layers|admin-(?:directory|onboarding)|roles-staff|site-management|authenticated-interactions|theme|frontend-screens|screen-requests|password-recovery)\.spec\.ts/,
+        /(?:member-(?:permissions|rollout|lifecycle|list)|member-picker|plan-(?:permissions|lifecycle)|owner-journey|cash-checkout|membership-(?:journey|permissions|validity|recovery|deadlines)|session-scope|validation-layers|admin-(?:directory|onboarding)|roles-staff|site-management|authenticated-interactions|theme|frontend-screens|screen-requests|password-recovery|profile-photo)\.spec\.ts/,
       use: { ...devices["Desktop Chrome"], ...journeyEvidence },
     },
     {
@@ -93,7 +93,7 @@ export default defineConfig({
     },
     ...(["Firefox", "Safari"] as const).map((device) => ({
       name: `${device === "Firefox" ? "firefox" : "webkit"}-journey-smoke`,
-      testMatch: /(?:owner-journey|authenticated-interactions)\.spec\.ts/,
+      testMatch: /(?:owner-journey|authenticated-interactions|profile-photo)\.spec\.ts/,
       use: { ...devices[`Desktop ${device}`], ...journeyEvidence },
     })),
   ],

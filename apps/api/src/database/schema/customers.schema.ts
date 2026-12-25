@@ -36,6 +36,7 @@ export const customers = pgSchema('app').table(
       .notNull()
       .defaultNow(),
     memberNumber: bigint('member_number', { mode: 'bigint' }).generatedAlwaysAsIdentity(),
+    photoVersion: uuid('photo_version'),
   },
   (t) => [
     foreignKey({

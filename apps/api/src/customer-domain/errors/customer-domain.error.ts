@@ -9,6 +9,8 @@ export const customerErrorDefinitions = {
   UNAUTHENTICATED: [401, 'Unauthorized', 'Not authenticated'],
   FORBIDDEN: [403, 'Forbidden', 'Access denied'],
   DEADLINE_EXPORT_TOO_LARGE: [413, 'Payload Too Large', 'Too many rows to export'],
+  PHOTO_TOO_LARGE: [413, 'Payload Too Large', 'Profile photo upload exceeds 1 MiB'],
+  INVALID_PHOTO: [400, 'Bad Request', 'Use a JPEG, PNG or WebP image'],
   CASH_CODE_REQUIRED: [409, 'Conflict', 'Configure a personal cash code first'],
   CASH_CODE_INVALID: [403, 'Forbidden', 'Cash code refused'],
   CASH_CODE_LOCKED: [429, 'Too Many Requests', 'Cash code temporarily locked'],

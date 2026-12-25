@@ -21,6 +21,7 @@ export type Member = Pick<
   | 'phone'
   | 'email'
   | 'status'
+  | 'photoVersion'
 > &
   PublicTimestamps & { memberNumber: string };
 export type MembershipPlan = Omit<
@@ -84,6 +85,7 @@ export function toMember(row: typeof customers.$inferSelect): Member {
     phone: row.phone,
     email: row.email,
     status: row.status,
+    photoVersion: row.photoVersion,
     createdAt: row.createdAt.toISOString(),
     updatedAt: row.updatedAt.toISOString(),
   };

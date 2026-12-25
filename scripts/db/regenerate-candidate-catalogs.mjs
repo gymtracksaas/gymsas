@@ -80,6 +80,9 @@ try {
     sql = postgres({ host: '127.0.0.1', port, database: 'postgres', user: 'postgres', max: 1, onnotice: () => {} });
     await sql.unsafe(`CREATE ROLE anon; CREATE ROLE authenticated; CREATE ROLE service_role;
       CREATE SCHEMA auth; CREATE TABLE auth.users(id uuid PRIMARY KEY);
+      CREATE SCHEMA storage;
+      CREATE TABLE storage.objects (id uuid PRIMARY KEY, bucket_id text NOT NULL);
+      ALTER TABLE storage.objects ENABLE ROW LEVEL SECURITY;
       CREATE SCHEMA supabase_migrations; CREATE TABLE supabase_migrations.schema_migrations(version text PRIMARY KEY);`);
     await sql.unsafe(`CREATE ROLE gymtrack_migrator LOGIN NOSUPERUSER CREATEROLE NOCREATEDB NOBYPASSRLS;
       GRANT USAGE ON SCHEMA supabase_migrations TO gymtrack_migrator;
